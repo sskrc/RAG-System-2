@@ -93,6 +93,38 @@ pub(crate) fn take_blocks(count: usize) -> bool {
     })
 }
 
+/// Takes `units` steps at once, for work that is not a walk over siblings but costs by its size
+/// (clearing the set of conflicting items, moving the blocks of a client's list over for a
+/// split, copying the text of a block that is split); `false` when there are not that many left.
+/// RAG-System patch (security-leftovers-fixes-2026-10-30.md 46c).
+pub(crate) fn take_work(units: u64) -> bool {
+    STATE.with(|cell| {
+        let mut state = cell.get();
+        let Some(left) = state.steps_left else {
+            return true;
+        };
+        match left.checked_sub(units) {
+            Some(rest) => {
+                state.steps_left = Some(rest);
+                cell.set(state);
+                true
+            }
+            None => {
+                state.steps_left = Some(0);
+                state.exhausted = true;
+                cell.set(state);
+                false
+            }
+        }
+    })
+}
+
+/// Whether the steps are spent (`with` is running and a scan or a piece of work was cut short or
+/// the steps ran out). An integration loop stops when it is.
+pub(crate) fn spent() -> bool {
+    STATE.with(|cell| cell.get().exhausted)
+}
+
 /// Takes one step of a conflict scan; `false` when the limit is spent (and the scan must stop).
 pub(crate) fn take_scan_step() -> bool {
     STATE.with(|cell| {

@@ -305,6 +305,11 @@ impl Update {
             let mut stack = Vec::new();
 
             while let Some(mut block) = stack_head {
+                // RAG-System patch (46c): the steps are spent (a scan, a split, a clear of the
+                // conflicting items); what is left of the update is not integrated.
+                if crate::work_limit::spent() {
+                    return Err(UpdateError::WorkLimit);
+                }
                 if !block.is_skip() {
                     let id = *block.id();
                     if local_sv.contains(&id) {

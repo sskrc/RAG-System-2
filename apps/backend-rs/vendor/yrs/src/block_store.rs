@@ -89,6 +89,8 @@ impl ClientBlockList {
     /// Inserts a new block at a given `index` position within this block list. This method may
     /// panic if `index` is greater than a length of the list.
     pub(crate) fn insert(&mut self, index: usize, cell: BlockCell) {
+        // RAG-System patch (46c): the cells to the right of `index` move over by one.
+        crate::work_limit::take_work((self.list.len() - index.min(self.list.len())) as u64 / 32 + 1);
         self.list.insert(index, cell);
     }
 

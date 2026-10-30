@@ -26,7 +26,12 @@ impl Decode for Range<u32> {
     fn decode<D: Decoder>(decoder: &mut D) -> Result<Self, Error> {
         let clock = decoder.read_ds_clock()?;
         let len = decoder.read_ds_len()?;
-        Ok(clock..(clock + len))
+        // RAG-System patch (46c): `clock + len` wrapped in release (and panicked in debug), and
+        // made a range that starts after it ends.
+        let end = clock
+            .checked_add(len)
+            .ok_or(crate::encoding::read::Error::UnexpectedValue)?;
+        Ok(clock..end)
     }
 }
 

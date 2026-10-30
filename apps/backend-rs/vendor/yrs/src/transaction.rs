@@ -611,6 +611,11 @@ impl<'doc> TransactionMut<'doc> {
                 let state = blocks.clock();
 
                 for range in ranges.iter() {
+                    // RAG-System patch (46c): each range may split blocks; stop once the
+                    // steps are spent (the caller drops the document then).
+                    if crate::work_limit::spent() {
+                        return Some(unapplied);
+                    }
                     let clock = range.start;
                     let clock_end = range.end;
 

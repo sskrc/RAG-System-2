@@ -158,7 +158,8 @@ pub trait Read: Sized {
     /// Read string of variable length.
     fn read_string(&mut self) -> Result<&str, Error> {
         let buf = self.read_buf()?;
-        Ok(unsafe { std::str::from_utf8_unchecked(buf) })
+        // RAG-System patch (46c): the bytes are checked, not trusted to be UTF-8.
+        std::str::from_utf8(buf).map_err(|_| Error::UnexpectedValue)
     }
 
     /// Read float32 in big endian order

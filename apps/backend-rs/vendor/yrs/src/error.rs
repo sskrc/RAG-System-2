@@ -15,4 +15,8 @@ pub enum Error {
 pub enum UpdateError {
     #[error("block parent {0} must be deleted or shared ref type. Type: {1}")]
     InvalidParent(ID, u8),
+
+    /// RAG-System patch (46c): the work an update may take (`work_limit::with`) is spent.
+    #[error("the work limit of the update is spent")]
+    WorkLimit,
 }

@@ -465,6 +465,13 @@ fn is_document_refusal(error: &str) -> bool {
     error == DOCUMENT_TOO_LARGE || error == DOCUMENT_NOT_TEXT || error == DOCUMENT_TOO_COMPLEX
 }
 
+/// Whether `error` says the session's document was made unusable by an update
+/// (past the work limit, or a block no editor makes), as opposed to merely
+/// being large. Such a session is not kept (46c, [`CollabManager::evict`]).
+fn is_document_spoiled(error: &str) -> bool {
+    error == DOCUMENT_TOO_COMPLEX || error == DOCUMENT_NOT_TEXT
+}
+
 /// What a session's whole Yjs state may take, encoded: the visible text is
 /// held to [`collab_max_bytes`], but a document is also what is not visible -
 /// deleted runs, formats, embeds, other roots, updates waiting for what they
@@ -786,6 +793,22 @@ impl CollabManager {
                 tokio::time::sleep(IDLE_CLEANUP_RETRY).await;
             }
         });
+    }
+
+    /// Takes `session` out of the table, when it is still the file's session,
+    /// after an update spoiled its document ([`is_document_spoiled`]). Left in,
+    /// it stayed closed to edits for everyone, and was reopened to the same
+    /// refusal until nobody was in it for the grace period: one writer with
+    /// a file open could keep the file's collaboration down. Taken out, the
+    /// next one to open the file gets a session made from the file as saved,
+    /// and the connections of this one are closed with the refusal (their
+    /// clients edit without a session, and save what they hold). 46c,
+    /// security-leftovers-fixes-2026-10-30.md.
+    pub(crate) async fn evict(&self, file_uuid: &str, session: &Arc<CollabSession>) {
+        let mut sessions = self.sessions.write().await;
+        if sessions.get(file_uuid).is_some_and(|current| Arc::ptr_eq(current, session)) {
+            sessions.remove(file_uuid);
+        }
     }
 
     pub async fn existing_session(&self, file_uuid: &str) -> Option<Arc<CollabSession>> {
@@ -1625,6 +1648,9 @@ async fn handle_editor_socket(
                                 Ok(CollabClientWsMessage::DocUpdate { updates }) => {
                                     if let Err(err) = session.apply_doc_updates(&client_id, identity.uid, updates).await {
                                         if is_document_refusal(&err) {
+                                            if is_document_spoiled(&err) {
+                                                state.editor_collab.evict(&file_uuid, &session).await;
+                                            }
                                             close_refused(&mut sender, &err).await;
                                             break;
                                         }
@@ -1913,6 +1939,9 @@ pub async fn save_document(
                     .into_response();
             }
             if let Err(err) = session.merge_client_state(&payload.client_id, uid, update).await {
+                if is_document_spoiled(&err) {
+                    state.editor_collab.evict(&file_uuid, &session).await;
+                }
                 let status = if err == CLIENT_ID_IN_USE {
                     StatusCode::CONFLICT
                 } else {
@@ -3214,6 +3243,81 @@ mod tests {
             assert!(cut_short, "{case}: the limit was not spent");
             assert!(started.elapsed() < Duration::from_secs(10), "{case}: {:?}", started.elapsed());
         }
+    }
+
+    /// 46c: the work of splitting blocks (a delete set of one-character
+    /// ranges in a long block moves the list over for every split) and of
+    /// clearing the conflicting items is counted with the steps, and spent
+    /// long before the update is done.
+    #[test]
+    fn the_work_limit_covers_the_splits_of_a_delete_set() {
+        let seed = Doc::with_client_id(5);
+        seed.get_or_insert_text(COLLAB_TEXT_NAME)
+            .insert(&mut seed.transact_mut(), 0, &"a".repeat(100_000));
+        let ranges: u64 = 40_000;
+        let mut update = Vec::new();
+        write_var_u64(&mut update, 0); // no blocks
+        write_var_u64(&mut update, 1); // a client in the delete set
+        write_var_u64(&mut update, 5);
+        write_var_u64(&mut update, ranges);
+        for i in 0..ranges {
+            write_var_u64(&mut update, i * 2); // clock
+            write_var_u64(&mut update, 1); // length
+        }
+        let doc = Doc::new();
+        doc.get_or_insert_text(COLLAB_TEXT_NAME);
+        let whole = seed.transact().encode_state_as_update_v1(&StateVector::default());
+        doc.transact_mut().apply_update(Update::decode_v1(&whole).unwrap()).unwrap();
+        let limit = WorkLimit { max_blocks: 1_000_000, max_scan_steps: 20_000 };
+        let started = std::time::Instant::now();
+        let ((), cut_short) = yrs::work_limit::with(limit, || {
+            let update = Update::decode_v1(&update).unwrap();
+            let _ = doc.transact_mut().apply_update(update);
+        });
+        assert!(cut_short, "the limit was not spent");
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    /// 46c: a string that is not UTF-8 is an error of the decoder, in v1 and
+    /// in v2, not a `&str` of invalid bytes; and a range of the delete set
+    /// whose end is past `u32::MAX` is an error, not a wrapped range (a panic
+    /// in debug).
+    #[test]
+    fn the_decoder_checks_utf8_and_the_end_of_a_range() {
+        let mut bad = Vec::new();
+        write_var_u64(&mut bad, 2);
+        bad.extend_from_slice(&[0xff, 0xfe]);
+        assert!(yrs::encoding::read::Read::read_string(&mut yrs::encoding::read::Cursor::new(&bad)).is_err());
+        let mut good = Vec::new();
+        write_var_u64(&mut good, 2);
+        good.extend_from_slice("é".as_bytes());
+        assert_eq!(yrs::encoding::read::Read::read_string(&mut yrs::encoding::read::Cursor::new(&good)).unwrap(), "é");
+
+        let mut update = Vec::new();
+        write_var_u64(&mut update, 0); // no blocks
+        write_var_u64(&mut update, 1); // a client in the delete set
+        write_var_u64(&mut update, 5);
+        write_var_u64(&mut update, 1); // a range
+        write_var_u64(&mut update, u64::from(u32::MAX)); // clock
+        write_var_u64(&mut update, 5); // length
+        assert!(Update::decode_v1(&update).is_err());
+    }
+
+    /// 46c: a session whose document an update spoiled is taken out of the
+    /// table, so that the next to open the file gets a session made from the
+    /// file; one that was already replaced is left.
+    #[tokio::test]
+    async fn a_spoiled_session_is_not_kept() {
+        let manager = CollabManager::new();
+        let spoiled = Arc::new(CollabSession::new(EditorText::from_file("a")));
+        let other = Arc::new(CollabSession::new(EditorText::from_file("a")));
+        manager.sessions.write().await.insert("f".to_string(), spoiled.clone());
+        manager.evict("f", &other).await;
+        assert!(manager.existing_session("f").await.is_some(), "another session was taken out");
+        manager.evict("f", &spoiled).await;
+        assert!(manager.existing_session("f").await.is_none());
+        assert!(is_document_spoiled(DOCUMENT_TOO_COMPLEX) && is_document_spoiled(DOCUMENT_NOT_TEXT));
+        assert!(!is_document_spoiled(DOCUMENT_TOO_LARGE));
     }
 
     /// SE-63: a value nested in arrays and maps is read by recursion, and

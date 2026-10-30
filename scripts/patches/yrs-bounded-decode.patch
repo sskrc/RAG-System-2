@@ -14,6 +14,13 @@
 # that work (a key's entries, moves, other roots, values) before integrating them (SE-64).
 # Any::decode refuses arrays and maps nested deeper than MAX_ANY_DEPTH (128): a level is
 # 2 bytes, and the recursion past the stack ended the process (SE-63).
+# 46c (security-leftovers-fixes-2026-10-30.md): the work limit also counts what costs by size,
+# not by steps: the clearing of the set of conflicting items, the move of a client's block list
+# for a split (ClientBlockList::insert) and the copy of a split block's text (Item::splice);
+# Update::integrate and TransactionMut::apply_delete stop once the steps are spent
+# (UpdateError::WorkLimit). Read::read_string and the string decoder of v2 check that the bytes
+# are UTF-8 (they used from_utf8_unchecked), and Range<u32>::decode adds clock and length with
+# checked_add (it wrapped in release). Not reported upstream yet: the owner does that.
 # Re-vendor:  copy the new crates.io yrs source (src, Cargo.toml, README.md; no
 # benches directory, the patch drops the [[bench]] tables) into
 # apps/backend-rs/vendor/yrs, then
@@ -120,7 +127,17 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/any.rs b/apps/backend-rs/vendor/yrs/s
 diff -ruN a/apps/backend-rs/vendor/yrs/src/block.rs b/apps/backend-rs/vendor/yrs/src/block.rs
 --- a/apps/backend-rs/vendor/yrs/src/block.rs
 +++ b/apps/backend-rs/vendor/yrs/src/block.rs
-@@ -547,6 +547,11 @@
+@@ -444,6 +444,9 @@
+             let client = item.id.client;
+             let clock = item.id.clock;
+             let len = item.len;
++            // RAG-System patch (46c): a split copies the text on its right (and a block is only
++            // split when it is a part of an update, so this is counted in the update's steps).
++            crate::work_limit::take_work(1 + u64::from(len.saturating_sub(offset)) / 64);
+             let content = item.content.splice(offset as usize, encoding).unwrap();
+             item.len = offset;
+             let mut new = Box::new(Item {
+@@ -547,6 +550,11 @@
                      let mut o = parent_ref.map.get(sub).cloned();
                      while let Some(item) = o.as_deref() {
                          if item.left.is_some() {
@@ -132,7 +149,7 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/block.rs b/apps/backend-rs/vendor/yrs
                              o = item.left.clone();
                              continue;
                          }
-@@ -568,6 +573,10 @@
+@@ -568,6 +576,10 @@
                      if Some(item) == this.right {
                          break;
                      }
@@ -143,7 +160,23 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/block.rs b/apps/backend-rs/vendor/yrs
  
                      items_before_origin.insert(item);
                      conflicting_items.insert(item);
-@@ -624,6 +633,10 @@
+@@ -575,6 +587,7 @@
+                         // case 1
+                         if item.id.client < this.id.client {
+                             left = Some(item.clone());
++                            crate::work_limit::take_work(conflicting_items.capacity() as u64 / 16 + 1);
+                             conflicting_items.clear();
+                         } else if this.right_origin == item.right_origin {
+                             // `self` and `item` are conflicting and point to the same integration
+@@ -591,6 +604,7 @@
+                             if items_before_origin.contains(&origin_ptr) {
+                                 if !conflicting_items.contains(&origin_ptr) {
+                                     left = Some(item.clone());
++                                    crate::work_limit::take_work(conflicting_items.capacity() as u64 / 16 + 1);
+                                     conflicting_items.clear();
+                                 }
+                             } else {
+@@ -624,6 +638,10 @@
                      let mut r = parent_ref.map.get(parent_sub).cloned();
                      while let Some(item) = r {
                          if item.left.is_some() {
@@ -154,7 +187,7 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/block.rs b/apps/backend-rs/vendor/yrs
                              r = item.left;
                          } else {
                              break;
-@@ -1794,6 +1807,8 @@
+@@ -1794,6 +1812,8 @@
              BLOCK_ITEM_JSON_REF_NUMBER => {
                  let mut remaining = decoder.read_len()? as i32;
                  let mut buf = Vec::new();
@@ -163,7 +196,7 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/block.rs b/apps/backend-rs/vendor/yrs
                  buf.try_reserve(remaining as usize)?;
  
                  while remaining >= 0 {
-@@ -1817,6 +1832,8 @@
+@@ -1817,6 +1837,8 @@
              BLOCK_ITEM_ANY_REF_NUMBER => {
                  let len = decoder.read_len()? as usize;
                  let mut values = Vec::new();
@@ -172,6 +205,18 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/block.rs b/apps/backend-rs/vendor/yrs
                  values.try_reserve(len)?;
  
                  let mut i = 0;
+diff -ruN a/apps/backend-rs/vendor/yrs/src/block_store.rs b/apps/backend-rs/vendor/yrs/src/block_store.rs
+--- a/apps/backend-rs/vendor/yrs/src/block_store.rs
++++ b/apps/backend-rs/vendor/yrs/src/block_store.rs
+@@ -89,6 +89,8 @@
+     /// Inserts a new block at a given `index` position within this block list. This method may
+     /// panic if `index` is greater than a length of the list.
+     pub(crate) fn insert(&mut self, index: usize, cell: BlockCell) {
++        // RAG-System patch (46c): the cells to the right of `index` move over by one.
++        crate::work_limit::take_work((self.list.len() - index.min(self.list.len())) as u64 / 32 + 1);
+         self.list.insert(index, cell);
+     }
+ 
 diff -ruN a/apps/backend-rs/vendor/yrs/src/encoding/read.rs b/apps/backend-rs/vendor/yrs/src/encoding/read.rs
 --- a/apps/backend-rs/vendor/yrs/src/encoding/read.rs
 +++ b/apps/backend-rs/vendor/yrs/src/encoding/read.rs
@@ -213,10 +258,46 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/encoding/read.rs b/apps/backend-rs/ve
      /// Read a single byte.
      fn read_u8(&mut self) -> Result<u8, Error> {
          let buf = self.read_exact(1)?;
+@@ -134,7 +158,8 @@
+     /// Read string of variable length.
+     fn read_string(&mut self) -> Result<&str, Error> {
+         let buf = self.read_buf()?;
+-        Ok(unsafe { std::str::from_utf8_unchecked(buf) })
++        // RAG-System patch (46c): the bytes are checked, not trusted to be UTF-8.
++        std::str::from_utf8(buf).map_err(|_| Error::UnexpectedValue)
+     }
+ 
+     /// Read float32 in big endian order
+diff -ruN a/apps/backend-rs/vendor/yrs/src/error.rs b/apps/backend-rs/vendor/yrs/src/error.rs
+--- a/apps/backend-rs/vendor/yrs/src/error.rs
++++ b/apps/backend-rs/vendor/yrs/src/error.rs
+@@ -15,4 +15,8 @@
+ pub enum UpdateError {
+     #[error("block parent {0} must be deleted or shared ref type. Type: {1}")]
+     InvalidParent(ID, u8),
++
++    /// RAG-System patch (46c): the work an update may take (`work_limit::with`) is spent.
++    #[error("the work limit of the update is spent")]
++    WorkLimit,
+ }
 diff -ruN a/apps/backend-rs/vendor/yrs/src/id_set.rs b/apps/backend-rs/vendor/yrs/src/id_set.rs
 --- a/apps/backend-rs/vendor/yrs/src/id_set.rs
 +++ b/apps/backend-rs/vendor/yrs/src/id_set.rs
-@@ -271,6 +271,8 @@
+@@ -26,7 +26,12 @@
+     fn decode<D: Decoder>(decoder: &mut D) -> Result<Self, Error> {
+         let clock = decoder.read_ds_clock()?;
+         let len = decoder.read_ds_len()?;
+-        Ok(clock..(clock + len))
++        // RAG-System patch (46c): `clock + len` wrapped in release (and panicked in debug), and
++        // made a range that starts after it ends.
++        let end = clock
++            .checked_add(len)
++            .ok_or(crate::encoding::read::Error::UnexpectedValue)?;
++        Ok(clock..end)
+     }
+ }
+ 
+@@ -271,6 +276,8 @@
                  Ok(IdRange::Continuous(range))
              }
              len => {
@@ -297,6 +378,21 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/sync/awareness.rs b/apps/backend-rs/v
          let mut clients = HashMap::with_capacity(len);
          for _ in 0..len {
              let client_id: ClientID = decoder.read_var()?;
+diff -ruN a/apps/backend-rs/vendor/yrs/src/transaction.rs b/apps/backend-rs/vendor/yrs/src/transaction.rs
+--- a/apps/backend-rs/vendor/yrs/src/transaction.rs
++++ b/apps/backend-rs/vendor/yrs/src/transaction.rs
+@@ -611,6 +611,11 @@
+                 let state = blocks.clock();
+ 
+                 for range in ranges.iter() {
++                    // RAG-System patch (46c): each range may split blocks; stop once the
++                    // steps are spent (the caller drops the document then).
++                    if crate::work_limit::spent() {
++                        return Some(unapplied);
++                    }
+                     let clock = range.start;
+                     let clock_end = range.end;
+ 
 diff -ruN a/apps/backend-rs/vendor/yrs/src/update.rs b/apps/backend-rs/vendor/yrs/src/update.rs
 --- a/apps/backend-rs/vendor/yrs/src/update.rs
 +++ b/apps/backend-rs/vendor/yrs/src/update.rs
@@ -336,7 +432,19 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/update.rs b/apps/backend-rs/vendor/yr
      /// Check if current update has changes that add new information to a document with given state.
      pub fn extends(&self, state_vector: &StateVector) -> bool {
          for (client_id, blocks) in self.blocks.clients.iter() {
-@@ -800,6 +829,8 @@
+@@ -276,6 +305,11 @@
+             let mut stack = Vec::new();
+ 
+             while let Some(mut block) = stack_head {
++                // RAG-System patch (46c): the steps are spent (a scan, a split, a clear of the
++                // conflicting items); what is left of the update is not integrated.
++                if crate::work_limit::spent() {
++                    return Err(UpdateError::WorkLimit);
++                }
+                 if !block.is_skip() {
+                     let id = *block.id();
+                     if local_sv.contains(&id) {
+@@ -800,6 +834,8 @@
      fn decode<D: Decoder>(decoder: &mut D) -> Result<Self, Error> {
          // read blocks
          let clients_len: u32 = decoder.read_var()?;
@@ -345,7 +453,7 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/update.rs b/apps/backend-rs/vendor/yr
          let mut clients = HashMap::with_hasher(BuildHasherDefault::default());
          clients.try_reserve(clients_len as usize)?;
  
-@@ -809,6 +840,12 @@
+@@ -809,6 +845,12 @@
  
              let client = decoder.read_client()?;
              let mut clock: u32 = decoder.read_var()?;
@@ -373,10 +481,20 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/updates/decoder.rs b/apps/backend-rs/
      fn read_u8(&mut self) -> Result<u8, Error> {
          self.cursor.read_u8()
      }
+@@ -477,7 +482,8 @@
+         let buf = cursor.buf;
+         let mut next = cursor.next;
+         let str_bin = DecoderV2::read_buf(buf, &mut next)?;
+-        let str = unsafe { std::str::from_utf8_unchecked(str_bin) };
++        // RAG-System patch (46c): the bytes are checked, not trusted to be UTF-8.
++        let str = std::str::from_utf8(str_bin).map_err(|_| Error::UnexpectedValue)?;
+         let len_decoder = UIntOptRleDecoder::new(Cursor { buf, next });
+         Ok(StringDecoder {
+             pos: 0,
 diff -ruN a/apps/backend-rs/vendor/yrs/src/work_limit.rs b/apps/backend-rs/vendor/yrs/src/work_limit.rs
 --- a/apps/backend-rs/vendor/yrs/src/work_limit.rs
 +++ b/apps/backend-rs/vendor/yrs/src/work_limit.rs
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,144 @@
 +//! A limit on the work one call may make, for input that is not trusted.
 +//!
 +//! RAG-System patch (yrs-bounded-decode.patch, security-review-2026-10-12.md SE-64): the
@@ -470,6 +588,38 @@ diff -ruN a/apps/backend-rs/vendor/yrs/src/work_limit.rs b/apps/backend-rs/vendo
 +            }
 +        }
 +    })
++}
++
++/// Takes `units` steps at once, for work that is not a walk over siblings but costs by its size
++/// (clearing the set of conflicting items, moving the blocks of a client's list over for a
++/// split, copying the text of a block that is split); `false` when there are not that many left.
++/// RAG-System patch (security-leftovers-fixes-2026-10-30.md 46c).
++pub(crate) fn take_work(units: u64) -> bool {
++    STATE.with(|cell| {
++        let mut state = cell.get();
++        let Some(left) = state.steps_left else {
++            return true;
++        };
++        match left.checked_sub(units) {
++            Some(rest) => {
++                state.steps_left = Some(rest);
++                cell.set(state);
++                true
++            }
++            None => {
++                state.steps_left = Some(0);
++                state.exhausted = true;
++                cell.set(state);
++                false
++            }
++        }
++    })
++}
++
++/// Whether the steps are spent (`with` is running and a scan or a piece of work was cut short or
++/// the steps ran out). An integration loop stops when it is.
++pub(crate) fn spent() -> bool {
++    STATE.with(|cell| cell.get().exhausted)
 +}
 +
 +/// Takes one step of a conflict scan; `false` when the limit is spent (and the scan must stop).

@@ -444,6 +444,9 @@ impl ItemPtr {
             let client = item.id.client;
             let clock = item.id.clock;
             let len = item.len;
+            // RAG-System patch (46c): a split copies the text on its right (and a block is only
+            // split when it is a part of an update, so this is counted in the update's steps).
+            crate::work_limit::take_work(1 + u64::from(len.saturating_sub(offset)) / 64);
             let content = item.content.splice(offset as usize, encoding).unwrap();
             item.len = offset;
             let mut new = Box::new(Item {
@@ -584,6 +587,7 @@ impl ItemPtr {
                         // case 1
                         if item.id.client < this.id.client {
                             left = Some(item.clone());
+                            crate::work_limit::take_work(conflicting_items.capacity() as u64 / 16 + 1);
                             conflicting_items.clear();
                         } else if this.right_origin == item.right_origin {
                             // `self` and `item` are conflicting and point to the same integration
@@ -600,6 +604,7 @@ impl ItemPtr {
                             if items_before_origin.contains(&origin_ptr) {
                                 if !conflicting_items.contains(&origin_ptr) {
                                     left = Some(item.clone());
+                                    crate::work_limit::take_work(conflicting_items.capacity() as u64 / 16 + 1);
                                     conflicting_items.clear();
                                 }
                             } else {
