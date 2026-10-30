@@ -116,6 +116,16 @@ pub struct ChatSession {
     pub preview: Option<String>,
 }
 
+/// What `remove_camera_words` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CameraWordsRemoval {
+    Removed,
+    /// No such camera marker among this user's conversations.
+    NotFound,
+    /// A message of the conversation is being written.
+    TurnRunning,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ChatAttachmentRow {
@@ -1416,6 +1426,58 @@ impl AiChatStore {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
+    }
+
+    /// Delete the words a camera frame left (chat-camera-text-2026-10-30.md):
+    /// the marker row's preview, and `strip` applied to its message's
+    /// `model_content`, so the words are gone from what the next turn sends.
+    ///
+    /// Only between turns: a message of the conversation is still being
+    /// written, and an earlier message must not change under it (a thinking
+    /// signature binds to the messages before it). `marker_mime` is what the
+    /// marker row's MIME type is.
+    pub fn remove_camera_words(
+        &self,
+        attachment_id: &str,
+        owner_uid: u32,
+        marker_mime: &str,
+        strip: &dyn Fn(&str) -> String,
+    ) -> StoreResult<CameraWordsRemoval> {
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        let found: Option<(String, String)> = tx
+            .query_row(
+                "SELECT m.id, m.session_id \
+                 FROM ai_chat_attachments a \
+                 JOIN ai_chat_messages m ON m.id = a.message_id \
+                 JOIN ai_chat_sessions s ON s.id = m.session_id \
+                 WHERE a.id = ?1 AND a.mime = ?2 AND s.owner_uid = ?3",
+                params![attachment_id, marker_mime, owner_uid as i64],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((message_id, session_id)) = found else {
+            return Ok(CameraWordsRemoval::NotFound);
+        };
+        let running: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM ai_chat_messages WHERE session_id = ?1 AND status = 'streaming'",
+            params![session_id],
+            |row| row.get(0),
+        )?;
+        if running > 0 {
+            return Ok(CameraWordsRemoval::TurnRunning);
+        }
+        let model_content: Option<String> =
+            tx.query_row("SELECT model_content FROM ai_chat_messages WHERE id = ?1", params![message_id], |row| row.get(0))?;
+        if let Some(text) = model_content {
+            tx.execute(
+                "UPDATE ai_chat_messages SET model_content = ?2 WHERE id = ?1",
+                params![message_id, strip(&text)],
+            )?;
+        }
+        tx.execute("UPDATE ai_chat_attachments SET preview = NULL WHERE id = ?1", params![attachment_id])?;
+        tx.commit()?;
+        Ok(CameraWordsRemoval::Removed)
     }
 
     /// An attachment row, checked against its owner. Returns the session id

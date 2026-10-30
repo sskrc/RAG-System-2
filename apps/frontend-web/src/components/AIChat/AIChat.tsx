@@ -250,6 +250,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                                     onCopy={copyMessage}
                                     onEdit={editMessage}
                                     onLoadDetails={thread.loadMessageDetails}
+                                    onDeleteCameraWords={thread.loading ? undefined : thread.deleteCameraWords}
                                 />
                             ))}
                         </ChatThreadView>

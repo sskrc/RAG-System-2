@@ -398,6 +398,35 @@ pub async fn save_attachment(
     }
 }
 
+/// `DELETE /ai/chat/attachments/:id/camera-words`: the words a shared camera
+/// frame left in a message (what the bubble shows) are deleted, from the
+/// stored conversation and from what later turns send the model
+/// (chat-camera-text-2026-10-30.md). Only the caller's own conversation, and
+/// only between turns.
+pub async fn delete_camera_words(
+    AuthUid(uid): AuthUid,
+    Path(attachment_id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+) -> impl IntoResponse {
+    use crate::stores::ai_chat_store::CameraWordsRemoval;
+    match state.ai_chat_store.remove_camera_words(
+        &attachment_id,
+        uid,
+        crate::ai_chat::CAMERA_FRAME_MIME,
+        &crate::ai_chat::without_camera_block,
+    ) {
+        Ok(CameraWordsRemoval::Removed) => StatusCode::NO_CONTENT.into_response(),
+        Ok(CameraWordsRemoval::NotFound) => AppError::not_found("Camera frame not found").into_response(),
+        Ok(CameraWordsRemoval::TurnRunning) => AppError::coded(
+            StatusCode::CONFLICT,
+            ErrorCode::TurnInProgress,
+            "This conversation is answering",
+        )
+        .into_response(),
+        Err(error) => internal_error(error),
+    }
+}
+
 /// `POST /ai/chat/uploads`: an audio / video file for the next message,
 /// streamed to disk rather than carried in the chat request
 /// (chat-media-input-2026-09-25.md 3-A).

@@ -31,7 +31,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [sonnet-session-prompts-2026-10-30.md](plan/open/sonnet-session-prompts-2026-10-30.md) | 下の 10-30 の方針を、Sonnet 5.5 のセッションで 1 本ずつ実装するためのプロンプト 19 本と、流す順番 |
-| [chat-features-remaining-2026-10-24.md](plan/open/chat-features-remaining-2026-10-24.md) | AI チャットと AI サービスの機能追加の残り: カメラの文を吹き出しに出して消せる (H4)・実機の確認 (Z)。判断待ちは 10-30 に全部決まった |
+| [chat-features-remaining-2026-10-24.md](plan/open/chat-features-remaining-2026-10-24.md) | AI チャットと AI サービスの機能追加の残り: 実機の確認 (Z)。カメラの文の吹き出しと削除 (H4) は 10-30 に済んだ。判断待ちは 10-30 に全部決まった |
 | [chat-ask-user-remaining-2026-10-29.md](plan/open/chat-ask-user-remaining-2026-10-29.md) | ask_user の実機の確認 (Anthropic の行・音声会話) |
 | [architecture-review-leftovers-2026-10-30.md](plan/open/architecture-review-leftovers-2026-10-30.md) | 設計の監査の残り 14 項目の直し (AR-8・AR-110 は行わない) |
 | [security-leftovers-fixes-2026-10-30.md](plan/open/security-leftovers-fixes-2026-10-30.md) | セキュリティの精査の残り (39・42・45〜47) の直し |

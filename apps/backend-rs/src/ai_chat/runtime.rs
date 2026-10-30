@@ -57,6 +57,7 @@ pub(super) async fn run_chat_request(
         &effective_prompt,
         followup.as_ref().map(|followup| followup.system.as_str()),
         &attachment_ids,
+        attachment_context.camera.as_deref(),
         &tx,
     )
     .await;

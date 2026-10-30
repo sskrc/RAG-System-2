@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiFetch, isAbortLike, apiUrl, routes } from '../../lib/api';
+import { apiClient, apiFetch, isAbortLike, apiUrl, routes } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
 import useFrameBatchedState from '../../hooks/useFrameBatchedState';
 import { randomUUID } from '../../utils/randomId';
@@ -21,6 +21,7 @@ import {
     applyMetadata,
     markStopped,
     numberTurnRows,
+    cameraWordsFromEvent,
     traceItemFromEvent,
     upsertSubagent,
     withEventFilesAndSources,
@@ -184,7 +185,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 // The server has written this turn's rows. The numbers are
                 // what editing a message needs, and the title is what it just
                 // named the conversation (ai-chat-session-storage-2026-09-23.md).
-                setMessages((prev) => numberTurnRows(prev, num(event.user_seq), num(event.assistant_seq)));
+                setMessages((prev) => numberTurnRows(prev, num(event.user_seq), num(event.assistant_seq), cameraWordsFromEvent(event.camera)));
                 const sessionId = str(event.session_id);
                 const title = str(event.title);
                 if (sessionId !== undefined && title !== undefined) sessions.noteTitle(sessionId, title);
@@ -721,11 +722,27 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         }));
     });
 
+    /**
+     * Delete the words a camera frame left in a message: the server drops
+     * them from the stored conversation and from what later turns send.
+     * Only between turns (the server answers 409 otherwise, and the words
+     * stay), so the screen does not offer it while one is being read.
+     */
+    const deleteCameraWords = useEventCallback(async (rowKey: string, attachmentId: string) => {
+        await apiClient.delete(apiUrl(routes.aiChatCameraWords, { attachment_id: attachmentId }));
+        setMessages((prev) => prev.map((candidate) => (candidate.rowKey !== rowKey ? candidate : {
+            ...candidate,
+            attachments: candidate.attachments?.map((attachment) =>
+                attachment.id === attachmentId ? { ...attachment, content: undefined } : attachment),
+        })));
+    });
+
     return {
         messages,
         hasOlder,
         loadOlder,
         loadMessageDetails,
+        deleteCameraWords,
         loading,
         contextUsage,
         /** A turn of this mount is being read (sent here, or joined). */

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CAMERA_FRAME_MIME } from '../cameraCapture';
 import { attachmentPayloads, cameraFrameMarker, isCameraFrameMarker, restoreAttachmentForEditing, sentAttachments } from '../chatAttachments';
-import type { ChatAttachment } from '../chatTypes';
+import type { ChatAttachment, Message } from '../chatTypes';
+import { cameraWordsFromEvent, numberTurnRows } from '../chatStreamEvents';
 
 const frame: ChatAttachment = {
     id: 'f1',
@@ -33,5 +34,19 @@ describe('a shared camera frame', () => {
         expect(isCameraFrameMarker({ mime: CAMERA_FRAME_MIME })).toBe(true);
         expect(isCameraFrameMarker({ mime: 'image/jpeg' })).toBe(false);
         expect(restoreAttachmentForEditing(cameraFrameMarker('f1'))).toBeNull();
+    });
+});
+
+describe('the words a frame showed', () => {
+    it('come back in the session event and go onto the sent message marker, under the server id', () => {
+        const sent: Message = { role: 'user', content: 'これは?', attachments: sentAttachments([frame]) };
+        const answer: Message = { role: 'assistant', content: '', isStreaming: true };
+        const camera = cameraWordsFromEvent({ id: 'srv-1', words: '赤いマグ' });
+        const [user] = numberTurnRows([sent, answer], 1, 2, camera);
+        expect(user.attachments?.[0]).toMatchObject({ id: 'srv-1', mime: CAMERA_FRAME_MIME, content: '赤いマグ' });
+        // No camera field, no change.
+        expect(numberTurnRows([sent, answer], 1, 2)[0].attachments?.[0].content).toBeUndefined();
+        expect(cameraWordsFromEvent({ id: 'x', words: '' })).toBeUndefined();
+        expect(cameraWordsFromEvent(undefined)).toBeUndefined();
     });
 });

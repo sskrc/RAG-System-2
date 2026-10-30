@@ -1,3 +1,4 @@
+import { CAMERA_FRAME_MIME } from './cameraCapture';
 import type { Message, RunCodeFigure, SearchImageItem, SimulationRef, ToolTraceItem } from './chatTypes';
 import {
     mergePresentedFiles,
@@ -264,7 +265,12 @@ export const withEventFilesAndSources = (message: Message, event: ChatStreamPayl
  * The server wrote this turn's rows (`session`): the newest unnumbered
  * assistant and user messages get the numbers editing a message needs.
  */
-export const numberTurnRows = (messages: Message[], userSeq: number | undefined, assistantSeq: number | undefined): Message[] => {
+export const numberTurnRows = (
+    messages: Message[],
+    userSeq: number | undefined,
+    assistantSeq: number | undefined,
+    camera?: CameraWords,
+): Message[] => {
     const next = [...messages];
     for (let index = next.length - 1; index >= 0; index -= 1) {
         if (next[index].role === 'assistant' && next[index].seq === undefined) {
@@ -272,11 +278,31 @@ export const numberTurnRows = (messages: Message[], userSeq: number | undefined,
             continue;
         }
         if (next[index].role === 'user' && next[index].seq === undefined) {
-            next[index] = { ...next[index], seq: userSeq };
+            next[index] = { ...next[index], seq: userSeq, attachments: withCameraWords(next[index].attachments, camera) };
             break;
         }
     }
     return next;
+};
+
+/** What the frame of a turn showed, as the server kept it: the marker's id and the words. */
+export interface CameraWords {
+    id: string;
+    words: string;
+}
+
+/** The camera marker of `attachments` under the server's id, holding the words it kept. */
+const withCameraWords = (attachments: Message['attachments'], camera: CameraWords | undefined): Message['attachments'] =>
+    camera && attachments
+        ? attachments.map((attachment) =>
+            attachment.mime === CAMERA_FRAME_MIME ? { ...attachment, id: camera.id, content: camera.words } : attachment)
+        : attachments;
+
+/** The `camera` field of a `session` event, when it is one. */
+export const cameraWordsFromEvent = (value: unknown): CameraWords | undefined => {
+    if (typeof value !== 'object' || value === null) return undefined;
+    const { id, words } = value as { id?: unknown; words?: unknown };
+    return typeof id === 'string' && typeof words === 'string' && words !== '' ? { id, words } : undefined;
 };
 
 /** A turn stopped (here, or as the request went out): what streamed stays, marked stopped. */

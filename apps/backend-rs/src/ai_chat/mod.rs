@@ -128,6 +128,9 @@ pub struct ExecuteOperationRequest {
 #[derive(Debug, Clone)]
 struct ChatAttachmentContext {
     text: String,
+    /// What a shared camera frame showed, in words (not yet in `text`: it is
+    /// kept and shown apart, `attachments::camera_block`).
+    camera: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -524,6 +527,7 @@ use rag_search::*;
 pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};
 pub(crate) use live_turns::{follow_turn, FollowRefusal};
 pub(crate) use chat_files::{save_to_folder, SaveRefusal};
+pub(crate) use attachments::without_camera_block;
 pub(crate) use runtime::{note_typing, run_operation, start_turn, OperationRefusal, TurnBinding, TurnRefusal};
 use safety::*;
 use schema::*;

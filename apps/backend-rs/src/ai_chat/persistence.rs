@@ -360,15 +360,17 @@ async fn record_attachments(
     message_id: &str,
     request: &ChatRequest,
     ids: &[String],
-) {
+    camera_words: Option<&str>,
+) -> Option<String> {
     // At most one shared camera frame is taken (as the model reads it), and
     // its row is the marker only: no bytes, no file, no preview.
     let mut live_marked = false;
+    let mut marker_id = None;
     for (position, att) in request.attachments.iter().enumerate() {
         if att.live {
             if !live_marked && is_image_attachment(att) {
                 live_marked = true;
-                if let Err(error) = state.ai_chat_store.add_attachment(
+                match state.ai_chat_store.add_attachment(
                     message_id,
                     position as i64,
                     "text",
@@ -376,9 +378,12 @@ async fn record_attachments(
                     CAMERA_FRAME_MIME,
                     0,
                     false,
-                    None,
+                    // The words the model read of it: shown in the bubble,
+                    // and what the user can delete.
+                    camera_words,
                 ) {
-                    tracing::warn!(%error, "AI chat: recording the camera frame's marker failed");
+                    Ok(id) => marker_id = Some(id),
+                    Err(error) => tracing::warn!(%error, "AI chat: recording the camera frame's marker failed"),
                 }
             }
             continue;
@@ -427,6 +432,7 @@ async fn record_attachments(
             tracing::warn!(attachment_id, "AI chat: attachment bytes went nowhere");
         }
     }
+    marker_id
 }
 
 /// Open the turn: the user's message, the follow-up that resumed it, and the
@@ -441,6 +447,7 @@ pub(super) async fn begin_turn(
     effective_prompt: &str,
     followup_system: Option<&str>,
     attachment_ids: &[String],
+    camera_words: Option<&str>,
     tx: &mpsc::Sender<Value>,
 ) -> Option<TurnRecord> {
     let session_id = request.session_id.as_deref()?.trim().to_string();
@@ -485,7 +492,7 @@ pub(super) async fn begin_turn(
         }
     }
 
-    let user_seq = match store.append_message(
+    let (user_seq, camera_marker) = match store.append_message(
         &session_id,
         uid,
         MessageRole::User,
@@ -495,8 +502,8 @@ pub(super) async fn begin_turn(
         request.hidden_user_message,
     ) {
         Ok((message_id, seq)) => {
-            record_attachments(state, uid, &session_id, &message_id, request, attachment_ids).await;
-            seq
+            let marker = record_attachments(state, uid, &session_id, &message_id, request, attachment_ids, camera_words).await;
+            (seq, marker)
         }
         Err(error) => {
             tracing::warn!(%error, "AI chat: recording the user message failed");
@@ -547,6 +554,11 @@ pub(super) async fn begin_turn(
     ];
     if let Some(title) = title.as_ref() {
         fields.push(("title".to_string(), Value::String(title.clone())));
+    }
+    // The words the frame showed, under the marker's id: the bubble shows
+    // them and can delete them (chat-camera-text-2026-10-30.md).
+    if let (Some(id), Some(words)) = (camera_marker, camera_words) {
+        fields.push(("camera".to_string(), json!({"id": id, "words": words})));
     }
     let _ = tx.send(json_event("session", fields)).await;
 
@@ -1350,7 +1362,7 @@ mod camera_frame_tests {
             ],
             ..Default::default()
         };
-        record_attachments(&state, 1000, &session.id, &message_id, &request, &super::attachments::plan_attachment_ids(&request)).await;
+        record_attachments(&state, 1000, &session.id, &message_id, &request, &super::attachments::plan_attachment_ids(&request), None).await;
 
         let rows = state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments;
         assert_eq!(rows.len(), 2, "the marker and the photo: {rows:?}");
@@ -1391,14 +1403,60 @@ mod camera_frame_tests {
         let ids = super::attachments::plan_attachment_ids(&request);
         assert_eq!(ids[0], "");
         assert!(!ids[1].is_empty() && ids[1] != ids[2]);
-        let prompt = request_message_content(&request, &ChatAttachmentContext { text: String::new() }, &ids);
-        record_attachments(&state, 1000, &session.id, &message_id, &request, &ids).await;
+        let prompt = request_message_content(&request, &ChatAttachmentContext { text: String::new(), camera: None }, &ids);
+        record_attachments(&state, 1000, &session.id, &message_id, &request, &ids, None).await;
         let rows = state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments;
         for (name, id) in [("a.jpg", &ids[1]), ("b.jpg", &ids[2])] {
             let row = rows.iter().find(|row| row.name == name).unwrap();
             assert_eq!(&row.id, id, "{name} is filed under the id it was told");
             assert!(prompt.contains(&format!("chat:{id}")), "the prompt names {name} by it: {prompt}");
         }
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// chat-camera-text-2026-10-30.md: the words a frame showed are kept
+    /// beside its marker (for the bubble) and in what the next turn sends;
+    /// deleting them takes both away. Another user cannot, and nobody can
+    /// while a message of the conversation is being written.
+    #[tokio::test]
+    async fn the_words_of_a_camera_frame_can_be_deleted() {
+        use crate::stores::ai_chat_store::CameraWordsRemoval;
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let request = ChatRequest {
+            text: "これは?".to_string(),
+            attachments: vec![picture("camera-live.jpg", b"FRAME", true)],
+            ..Default::default()
+        };
+        let context = ChatAttachmentContext { text: String::new(), camera: Some("机の上に赤いマグカップ".to_string()) };
+        let prompt = request_message_content(&request, &context, &[String::new()]);
+        assert!(prompt.contains("机の上に赤いマグカップ"), "{prompt}");
+        let (message_id, _) = state
+            .ai_chat_store
+            .append_message(&session.id, 1000, MessageRole::User, "これは?", Some(&prompt), MessageStatus::Complete, false)
+            .unwrap();
+        record_attachments(&state, 1000, &session.id, &message_id, &request, &[String::new()], context.camera.as_deref()).await;
+        let marker = state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments.remove(0);
+        assert_eq!(marker.preview.as_deref(), Some("机の上に赤いマグカップ"));
+        let remove = |uid: u32| {
+            state.ai_chat_store.remove_camera_words(&marker.id, uid, CAMERA_FRAME_MIME, &super::attachments::without_camera_block).unwrap()
+        };
+
+        assert_eq!(remove(2000), CameraWordsRemoval::NotFound, "another user's");
+        let (running, _) = state
+            .ai_chat_store
+            .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
+            .unwrap();
+        assert_eq!(remove(1000), CameraWordsRemoval::TurnRunning, "not while a turn is writing");
+        assert_eq!(state.ai_chat_store.list_messages(&session.id).unwrap()[0].attachments[0].preview.as_deref(), Some("机の上に赤いマグカップ"));
+        state.ai_chat_store.finish_message(&running, &Default::default()).unwrap();
+
+        assert_eq!(remove(1000), CameraWordsRemoval::Removed);
+        let after = state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments.remove(0);
+        assert_eq!(after.preview, None);
+        let sent = state.ai_chat_store.history_for_prompt(&session.id, 99, 10).unwrap();
+        assert!(sent.iter().all(|entry| !entry.content.contains("マグカップ") && !entry.content.contains("カメラの映像")), "{sent:?}");
+        assert!(sent[0].content.ends_with("ユーザー依頼:\nこれは?"), "{sent:?}");
         let _ = std::fs::remove_dir_all(&pool);
     }
 
@@ -1420,7 +1478,7 @@ mod camera_frame_tests {
             ..Default::default()
         };
         let request = ChatRequest { text: "hi".to_string(), attachments: vec![not_a_picture], ..Default::default() };
-        record_attachments(&state, 1000, &session.id, &message_id, &request, &super::attachments::plan_attachment_ids(&request)).await;
+        record_attachments(&state, 1000, &session.id, &message_id, &request, &super::attachments::plan_attachment_ids(&request), None).await;
         assert!(state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments.is_empty());
         let _ = std::fs::remove_dir_all(&pool);
     }

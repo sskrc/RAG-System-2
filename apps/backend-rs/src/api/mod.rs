@@ -640,6 +640,11 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/attachments/:attachment_id/save",
             post(ai_chat::save_attachment),
         )
+        // The words a camera frame left in a message, deleted.
+        .route(
+            "/api/fs/ai/chat/attachments/:attachment_id/camera-words",
+            delete(ai_chat::delete_camera_words),
+        )
         // Audio / video for the next message. The upload enforces its own
         // size cap while streaming (AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES), so
         // the router-wide body limit is lifted for this route only.

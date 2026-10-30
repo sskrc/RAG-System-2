@@ -730,6 +730,34 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // chat-camera-text-2026-10-30.md: the words a camera frame showed are
+  // folded under its marker in the user's bubble, and the user can delete them
+  // (the server drops them from the stored conversation; here the mock says so).
+  'camera-words-fold-and-delete': async () => {
+    const conv = conversation('c-cam', 'カメラ', [
+      U('これは?', { attachments: [{ id: 'att-cam', kind: 'text', name: 'camera-frame', mime: 'application/x-camera-frame', size: 0, preview: '机の上に赤いマグカップ' }] }),
+      A('マグカップです。'),
+    ]);
+    const deleted = [];
+    const extra = (url, request) => {
+      if (request.method === 'DELETE' && url.pathname === '/api/fs/ai/chat/attachments/att-cam/camera-words') {
+        deleted.push(url.pathname);
+        return { status: 204, body: '' };
+      }
+    };
+    const cdp = await openChat(routesFor([conv], extra));
+    try {
+      const folded = await waitFor(cdp, `!!document.querySelector('.chat-message details') && document.querySelector('.chat-message details').textContent.includes('机の上に赤いマグカップ')`, 10000);
+      const closed = await evaluate(cdp, `!document.querySelector('.chat-message details').open`);
+      await jsClick(cdp, `document.querySelector('.chat-message details summary')`);
+      if (process.env.SHOT) await (await import('../lib.mjs')).shot(cdp, 'camera-words');
+      await jsClick(cdp, `document.querySelector('button[aria-label="見えたものの文を消す"]')`);
+      const gone = await waitFor(cdp, `!document.querySelector('.chat-message details') && !document.body.textContent.includes('赤いマグカップ')`, 8000);
+      const marker = await evaluate(cdp, `document.body.textContent.includes('カメラ・画面の画像 (保存なし)')`);
+      return { ok: folded && closed && gone && marker && deleted.length === 1, detail: { folded, closed, gone, marker, deleted: deleted.length } };
+    } finally { cdp.close(); }
+  },
+
   'voice-call': async () => {
     const status = { ...AI_STATUS, models: { chat: { ...AI_STATUS.models.chat, available: AI_STATUS.models.chat.available.map((row, index) => (
       index === 0 ? { ...row, thinking: 'toggle', thinking_levels: ['low', 'medium', 'high'], thinking_level: 'medium', images: true, reachable: true } : { ...row, thinking: null, thinking_levels: [], thinking_level: null, images: null, reachable: true })) } } };

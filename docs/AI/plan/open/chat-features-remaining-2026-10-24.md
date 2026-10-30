@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | **T5** | dev の実機: gemma4:e4b で ON/OFF を切り替え、思考の表示が出る・出ないこと。対応しない行で切り替えが出ないこと。llama-server の行。管理者が深さを変えて、送った本体が変わること。[device-verification-pending-2026-10-13.md](../../research/done/device-verification-pending-2026-10-13.md) に書く | ✅ 2026-10-26 にユーザーが問題なしとした |
 | **G3** | リアルタイム (WebSocket のストリーム)。段 G2 のあとに測って決める | ✅ 行わない。2026-10-26 にユーザーが問題なし (ターン制の G2 で足りる) とした |
-| **H4** | カメラの「見えたものの文」を、吹き出しに出し、利用者が消せるようにする (未確定の 4 を 2026-10-30 に (c) に決めた) | |
+| **H4** | カメラの「見えたものの文」を、吹き出しに出し、利用者が消せるようにする (未確定の 4 を 2026-10-30 に (c) に決めた) | ✅ 2026-10-30 [chat-camera-text-2026-10-30.md](../../prs/chat-camera-text-2026-10-30.md)。サーバー (`remove_camera_words`・DELETE の API)・畳んだ欄 (`CameraWordsCard`)・訳・e2e の台本。確かめ方は cargo `ai_chat` 347 本・vitest・tsc・ESLint・e2e `camera-words-fold-and-delete` |
 | **Z** | 各束の終わりに、dev の実機確認を [device-verification-pending-2026-10-13.md](../../research/done/device-verification-pending-2026-10-13.md) に追記し、`docs/ai-features.md` を更新し、記録を `prs/` に残す。声と音・翻訳と生成の束の終わりには、新しい AI サービスとファイルのパーサのセキュリティの見直しを 1 回行う | |
 
 - T5 と、Z の実機確認の追記は、どちらも [device-verification-pending-2026-10-13.md](../../research/done/device-verification-pending-2026-10-13.md) の項目を、実機で 1 つずつ確かめて ✅ にしていく仕事になる。実機は HTTPS の前に立つものがある環境 (マイク・カメラ) と、実物の OpenAI 互換・Anthropic のサーバー・gpt-oss・llama-server が要る。

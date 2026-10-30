@@ -555,6 +555,9 @@ pub(super) fn request_message_content(
     if !attachment_context.text.trim().is_empty() {
         parts.push(attachment_context.text.trim().to_string());
     }
+    if let Some(words) = attachment_context.camera.as_deref().filter(|words| !words.trim().is_empty()) {
+        parts.push(super::attachments::camera_block(words));
+    }
     let text = request.text.trim();
     if !text.is_empty() {
         parts.push(format!("ユーザー依頼:\n{text}"));
@@ -846,7 +849,7 @@ mod tests {
             attachments: vec![attachment("ご依頼65.png", false), attachment("camera", true)],
             ..ChatRequest::default()
         };
-        let context = ChatAttachmentContext { text: "添付ファイルの解析結果:\n少女の絵".to_string() };
+        let context = ChatAttachmentContext { text: "添付ファイルの解析結果:\n少女の絵".to_string(), camera: None };
         let ids = vec!["abc-1".to_string(), String::new()];
         let prompt = request_message_content(&request, &context, &ids);
         assert!(prompt.starts_with("添付ファイルがあります。"), "{prompt}");
@@ -860,7 +863,7 @@ mod tests {
         assert!(request_message_content(&silent, &context, &ids).ends_with("ユーザー依頼:\n添付ファイルの内容を確認してください。"));
         // Neither: the request line alone, as before.
         let empty = ChatRequest::default();
-        assert_eq!(request_message_content(&empty, &ChatAttachmentContext { text: String::new() }, &[]), "ユーザー依頼:\n");
+        assert_eq!(request_message_content(&empty, &ChatAttachmentContext { text: String::new(), camera: None }, &[]), "ユーザー依頼:\n");
     }
 
     #[test]

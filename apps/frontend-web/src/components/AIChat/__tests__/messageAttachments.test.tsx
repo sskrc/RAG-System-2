@@ -71,4 +71,24 @@ describe('MessageAttachments', () => {
         act(() => root.render(<MessageAttachments items={[filed, composing, marker]} />));
         expect(saveButtons()).toHaveLength(0);
     });
+
+    // chat-camera-text-2026-10-30.md: the words a camera frame showed are
+    // folded under its marker, and the user can delete them.
+    it('folds the words of a camera frame under its marker and deletes them on request', async () => {
+        const marker: ChatAttachment = { id: 'm-9', kind: 'text', name: 'camera-frame', mime: 'application/x-camera-frame', size: 0, content: '机の上に赤いマグカップ' };
+        const onDelete = vi.fn(() => Promise.resolve());
+        act(() => root.render(<MessageAttachments items={[marker]} onDeleteCameraWords={onDelete} />));
+        expect(container.querySelector('details')?.textContent).toContain('机の上に赤いマグカップ');
+        const button = container.querySelector('button[aria-label="chat.camera.wordsDelete"]') as HTMLButtonElement;
+        await act(async () => button.click());
+        expect(onDelete).toHaveBeenCalledWith('m-9');
+
+        // Without words there is nothing folded and nothing to delete; while a turn is read, the words show without the button.
+        act(() => root.render(<MessageAttachments items={[{ ...marker, content: undefined }]} onDeleteCameraWords={onDelete} />));
+        expect(container.querySelector('details')).toBeNull();
+        expect(container.querySelector('button')).toBeNull();
+        act(() => root.render(<MessageAttachments items={[marker]} />));
+        expect(container.querySelector('details')).not.toBeNull();
+        expect(container.querySelector('button')).toBeNull();
+    });
 });

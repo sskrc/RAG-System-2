@@ -41,6 +41,8 @@ interface ChatMessageProps {
     onEdit: (index: number, message: Message) => void;
     /** A stored message's folded part, fetched when it is opened (its row key). */
     onLoadDetails: (rowKey: string, part: 'thinking' | 'trace') => Promise<void>;
+    /** Deletes the words a camera frame left in a message (its row key); absent while a turn is being read. */
+    onDeleteCameraWords?: (rowKey: string, attachmentId: string) => Promise<void>;
 }
 
 /** What an answer that has drawn nothing yet is waiting on. */
@@ -84,6 +86,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     onCopy,
     onEdit,
     onLoadDetails,
+    onDeleteCameraWords,
 }) => {
     const { t } = useTranslation();
     const { user } = useUser();
@@ -106,7 +109,13 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                     {/* The user's files come before their words; what an answer
                         carries that no tool line drew (a file a job filed on the
                         message) comes after the work, before the answer. */}
-                    {attachments && !assistant && <MessageAttachments items={attachments} onOpenScore={onOpenScore} />}
+                    {attachments && !assistant && (
+                        <MessageAttachments
+                            items={attachments}
+                            onOpenScore={onOpenScore}
+                            onDeleteCameraWords={onDeleteCameraWords ? (id) => onDeleteCameraWords(message.rowKey ?? '', id) : undefined}
+                        />
+                    )}
                     {assistant && (
                         <StoredThinking message={message} onLoad={() => onLoadDetails(message.rowKey ?? '', 'thinking')} />
                     )}

@@ -3,8 +3,40 @@ use super::*;
 /// The most bytes of a shared camera frame (the composer sends one at most
 /// 1536 pixels on a side, a few hundred KB as a JPEG).
 const LIVE_FRAME_MAX_BYTES: usize = 3 * 1024 * 1024;
-/// How much of what the frame showed is kept in the words of the turn.
-const LIVE_FRAME_CAPTION_CHARS: usize = 600;
+/// How much of what the frame showed is kept in the words of the turn. The
+/// same words are shown in the bubble (the marker row's preview, which holds
+/// this many), so what the user can delete is exactly what was kept.
+const LIVE_FRAME_CAPTION_CHARS: usize = crate::stores::ai_chat_store::MAX_ATTACHMENT_PREVIEW_CHARS;
+
+const CAMERA_OPEN: &str = "カメラの映像 (いま共有されている 1 枚。画像は保存されません):\n";
+const CAMERA_CLOSE: &str = "\n(カメラの映像ここまで)";
+
+/// What the model reads of a camera frame: the words, between two lines that
+/// `without_camera_block` finds again when the user deletes them
+/// (chat-camera-text-2026-10-30.md).
+pub(super) fn camera_block(words: &str) -> String {
+    format!("{CAMERA_OPEN}{}{CAMERA_CLOSE}", words.replace(CAMERA_CLOSE, "\n"))
+}
+
+/// `prompt` without its camera block (and the blank line beside it); the
+/// prompt as it was when it has none.
+pub(crate) fn without_camera_block(prompt: &str) -> String {
+    let Some(start) = prompt.find(CAMERA_OPEN) else {
+        return prompt.to_string();
+    };
+    let Some(close) = prompt[start..].find(CAMERA_CLOSE) else {
+        return prompt.to_string();
+    };
+    let end = start + close + CAMERA_CLOSE.len();
+    let (before, after) = (&prompt[..start], &prompt[end..]);
+    // Its blank line goes with it: the one after, or the one before when it
+    // was the last part.
+    match (after.strip_prefix("\n\n"), before.strip_suffix("\n\n")) {
+        (Some(after), _) => format!("{before}{after}"),
+        (None, Some(before)) => format!("{before}{after}"),
+        (None, None) => format!("{before}{after}"),
+    }
+}
 
 pub(super) fn is_image_attachment(att: &ChatAttachment) -> bool {
     let ext = file_ext_lower(&att.name);
@@ -95,6 +127,7 @@ pub(super) async fn prepare_attachment_context(
     // A shared camera frame is one picture of the moment: the first, as an
     // image no larger than a still from the composer's camera.
     let mut live_taken = false;
+    let mut camera = None;
     for att in &request.attachments {
         if att.live {
             if live_taken || !is_image_attachment(att) {
@@ -173,10 +206,10 @@ pub(super) async fn prepare_attachment_context(
         }
         if att.live {
             // What the camera showed, as words: the model reads it this turn,
-            // and the words (not the picture) are all the history keeps.
+            // and the words (not the picture) are all the history keeps, shown
+            // in the bubble and deletable by the user.
             let words = trim_text(&extracted, LIVE_FRAME_CAPTION_CHARS);
-            total_text_chars += words.chars().count();
-            text_blocks.push(format!("カメラの映像 (いま共有されている 1 枚。保存されません):\n{words}"));
+            camera = Some(words);
             continue;
         }
         total_text_chars += extracted.chars().count();
@@ -194,6 +227,7 @@ pub(super) async fn prepare_attachment_context(
     }
 
     ChatAttachmentContext {
+        camera,
         text: if text_blocks.is_empty() {
             String::new()
         } else {
@@ -208,6 +242,23 @@ pub(super) async fn prepare_attachment_context(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The camera block comes out of a prompt whole, with one blank line, wherever it stands.
+    #[test]
+    fn the_camera_block_comes_out_whole() {
+        let block = camera_block("机の上のマグ\n\n二行目");
+        for (prompt, want) in [
+            (format!("{block}\n\nユーザー依頼:\nx"), "ユーザー依頼:\nx".to_string()),
+            (format!("添付\n\n{block}\n\nユーザー依頼:\nx"), "添付\n\nユーザー依頼:\nx".to_string()),
+            (format!("添付\n\n{block}"), "添付".to_string()),
+            ("ユーザー依頼:\nx".to_string(), "ユーザー依頼:\nx".to_string()),
+        ] {
+            assert_eq!(without_camera_block(&prompt), want);
+        }
+        // Words that carry the closing line do not end the block early.
+        let hostile = camera_block(&format!("a{CAMERA_CLOSE}b"));
+        assert_eq!(without_camera_block(&format!("{hostile}\n\nq")), "q");
+    }
     use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES};
 
     /// SE-60: the reply to a vision request is read up to a limit, as the

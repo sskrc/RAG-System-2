@@ -7,6 +7,8 @@
  * (chat-ui-feedback-2026-10-29.md U8): a phone's player offers no download.
  * Every file of the conversation has one that saves it into a folder of the
  * storage (`AttachmentActions`, chat-files-2026-10-30.md U6c).
+ * A camera frame's marker folds the words it showed under it, deletable
+ * (`CameraWordsCard`, chat-camera-text-2026-10-30.md).
  * A score (a music generation's `.abc`) has one that opens it in the score
  * viewer (yue2-music-backends-2026-10-29.md §6).
  *
@@ -15,10 +17,11 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Camera, FileText, Film, Image as ImageIcon, Music } from 'lucide-react';
+import { FileText, Film, Image as ImageIcon, Music } from 'lucide-react';
 import ZoomableImage from '../common/ZoomableImage';
 import MiniAudioPlayer from './MiniAudioPlayer';
 import AttachmentActions from './AttachmentActions';
+import CameraWordsCard from './CameraWordsCard';
 import type { ChatAttachment } from './chatTypes';
 import { formatBytes, formatDuration, isCameraFrameMarker, isScoreAttachment, mediaKindOfAttachment } from './chatAttachments';
 import styles from './MessageAttachments.module.css';
@@ -29,12 +32,14 @@ interface MessageAttachmentsProps {
     flush?: boolean;
     /** Opens a score in the score viewer; without it, a score is a file like any other. */
     onOpenScore?: (attachment: ChatAttachment) => void;
+    /** Deletes the words a camera frame left; without it they cannot be deleted from here. */
+    onDeleteCameraWords?: (attachmentId: string) => Promise<void>;
 }
 
 /** The size when it is known: a job's output comes by its id alone. */
 const sizeOf = (attachment: ChatAttachment) => (attachment.size > 0 ? formatBytes(attachment.size) : '');
 
-const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = false, onOpenScore }) => {
+const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = false, onOpenScore, onDeleteCameraWords }) => {
     const { t } = useTranslation();
     if (items.length === 0) return null;
     const images = items.filter((attachment) => attachment.kind === 'image');
@@ -108,14 +113,7 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                     );
                 }
                 if (isCameraFrameMarker(attachment)) {
-                    return (
-                        <div key={attachment.id} className={styles.fileCard}>
-                            <Camera size={14} className={styles.fileIcon} />
-                            <div className={styles.fileText}>
-                                <div className={styles.fileName}>{t('chat.camera.unsaved')}</div>
-                            </div>
-                        </div>
-                    );
+                    return <CameraWordsCard key={attachment.id} attachment={attachment} onDelete={onDeleteCameraWords} />;
                 }
 
                 const preview = attachment.kind === 'text'
