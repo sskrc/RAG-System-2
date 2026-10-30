@@ -47,9 +47,45 @@ pub struct Caller {
     gid: u32,
 }
 
+/// The uid a root request from another process is judged as. It is the
+/// kernel's "no mapping" id (-2): no inode is owned by it, no ACL names it,
+/// and no admin source (session grant, NSS group, no-auth operator) resolves
+/// to it, so it is an ordinary account with nothing. Audit rows carry this
+/// number for such a request, not 0.
+pub const FOREIGN_ROOT_UID: u32 = u32::MAX - 1;
+
 impl Caller {
     pub fn new(uid: u32, gid: u32) -> Self {
         Self { uid, gid }
+    }
+
+    /// The caller of a request from `pid`, as the checks are to judge it.
+    /// uid 0 is the administrator everywhere in the app, and the policy lets
+    /// it through without the owner and ACL checks; over the mount that pass
+    /// is for the backend itself (`own_pid`), not for any process that runs
+    /// as root: smbd goes back to root to retry what the FUSE refused a user,
+    /// and the host's own root can open the mount. They are judged as an
+    /// ordinary account ([`FOREIGN_ROOT_UID`]) and take the same refusals
+    /// (security-leftovers-remaining-2026-10-31.md 45a).
+    pub fn of_request(uid: u32, gid: u32, pid: u32, own_pid: u32) -> Self {
+        if uid == 0 && pid != own_pid {
+            return Self::new(FOREIGN_ROOT_UID, gid);
+        }
+        Self::new(uid, gid)
+    }
+
+    /// Whether this is a root request from another process, judged as an
+    /// ordinary account ([`Self::of_request`]).
+    pub fn is_foreign_root(&self) -> bool {
+        self.uid == FOREIGN_ROOT_UID
+    }
+
+    /// The one thing such a request is let do: look at the mount's root
+    /// folder and search it (what smbd does as root when it connects a
+    /// share, before it becomes the user). It sees what every account sees
+    /// there, no more: its own attributes, not what is in it.
+    pub fn may_stat_mount_root(&self, ino: u64) -> bool {
+        self.is_foreign_root() && ino == crate::common::metadata::ROOT_INODE
     }
     pub fn uid(&self) -> u32 {
         self.uid
@@ -61,7 +97,7 @@ impl Caller {
 
 impl From<&fuser::Request<'_>> for Caller {
     fn from(req: &fuser::Request<'_>) -> Self {
-        Self::new(req.uid(), req.gid())
+        Self::of_request(req.uid(), req.gid(), req.pid(), std::process::id())
     }
 }
 
@@ -1578,5 +1614,41 @@ mod tests {
         assert_eq!(content_writer(&vfs), Some(STRANGER));
         vfs.fallocate_inner(&owner, 21, fh, 0, 16, 0).unwrap();
         assert_eq!(content_writer(&vfs), Some(OWNER));
+    }
+
+    /// uid 0 passes the owner and ACL checks over the mount only for the
+    /// backend's own process. Any other root (smbd going back to root, the
+    /// host's root) is judged as an ordinary account and is refused what an
+    /// unrelated user is refused (45a).
+    #[test]
+    fn root_from_another_process_is_judged_as_a_user() {
+        const OWN_PID: u32 = 4242;
+        let (vfs, _root) = create_test_vfs();
+        shared_folder(&vfs);
+        put(&vfs.metadata, 21, "private", 20, FileKind::File, OWNER, 0o600);
+        let file = vfs.metadata.get_inode(21).unwrap().unwrap();
+
+        let own = Caller::of_request(0, 0, OWN_PID, OWN_PID);
+        assert_eq!(own.uid(), 0, "the backend's own request stays root");
+        assert!(vfs.check_acl(&file, own.uid(), Permission::Write));
+        assert!(vfs.is_visible(&file, own.uid(), own.gid()));
+
+        let other = Caller::of_request(0, 0, OWN_PID + 1, OWN_PID);
+        assert_eq!(other.uid(), FOREIGN_ROOT_UID);
+        assert!(!vfs.is_admin_uid(other.uid()));
+        assert!(!vfs.check_acl(&file, other.uid(), Permission::Write));
+        assert!(!vfs.check_acl(&file, other.uid(), Permission::Read));
+        assert!(!vfs.is_visible(&file, other.uid(), other.gid()));
+        assert!(!vfs.can_change_acl(&file, other.uid()));
+        assert_eq!(vfs.authorize_link(other.uid(), other.gid(), &file), Err(libc::ENOENT));
+
+        let user = Caller::of_request(OWNER, OWNER, OWN_PID + 1, OWN_PID);
+        assert_eq!(user.uid(), OWNER, "only uid 0 is changed");
+
+        // smbd, as root, looks at the share's root folder before it becomes
+        // the user: that folder only, and for nobody else.
+        assert!(other.may_stat_mount_root(ROOT_INODE));
+        assert!(!other.may_stat_mount_root(21));
+        assert!(!own.may_stat_mount_root(ROOT_INODE) && !user.may_stat_mount_root(ROOT_INODE));
     }
 }

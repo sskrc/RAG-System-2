@@ -67,7 +67,7 @@ backend が平文のパスワードを受け取るのは、WebDAV の Basic 認�
 SMB でつないだ利用者の uid/gid は SSSD で解決し、FUSE のコールバックが Web API と同じ ACL / 可視性の判定 (`check_acl` / `is_visible`) をその uid で行います。SMB の上で見えるファイルと権限は、Web と一致します。
 カーネルの mode ビットによる判定 (`DefaultPermissions`) は使いません。使うと、ACL で許可した所有者以外のアクセスが、0644/0755 の固定の mode で拒否されてしまうためです。
 
-FUSE には、利用者の uid の要求と、uid 0 に戻った smbd の要求を見分ける手段がありません (uid 0 は持ち主・ACL の判定を通ります)。そのため smb.conf には、smbd が root に戻ってやり直す経路を閉じる 4 つを書きます (`dos filetimes = no`・`store dos attributes = no`・`map archive = no`・`dos filemode = no`)。
+FUSE は、uid 0 の要求のうちバックエンド自身のもの (要求元のプロセスが自分) だけを、持ち主・ACL の判定なしで通します。smbd が root に戻ってやり直す要求や、ホストの root の要求は、どの権限も持たない利用者 (uid 4294967294) として判定します。例外は、共有のルートフォルダを見て search することだけです (smbd が接続のときに root で行います)。smb.conf にも、smbd が root に戻ってやり直す経路を閉じる 4 つを、念のため書きます (`dos filetimes = no`・`store dos attributes = no`・`map archive = no`・`dos filemode = no`)。
 既定のままだと、smbd は時刻の変更や `user.DOSATTRIB` の書き込みが断られたあとに root でやり直し、読めるだけの利用者が他人のファイルの時刻と DOS 属性 (READONLY・HIDDEN など) を変えられます。
 閉じた結果、SMB でも時刻を変えられるのは持ち主と管理者だけで、FUSE を直接使った場合と同じです。代わりに、SMB のクライアントが付ける DOS 属性 (読み取り専用・隠しファイルなど) は保存されません。
 

@@ -90,7 +90,7 @@ impl VirtualFS {
         // Before the row (see `pending_size`).
         let pending = self.pending_size(ino);
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
-            if self.is_visible(&inode, req.uid(), req.gid()) {
+            if req.may_stat_mount_root(ino) || self.is_visible(&inode, req.uid(), req.gid()) {
                 let attr = Self::file_attr_with_pending(ino, &inode, pending);
                 reply.attr(&ttl_for(&inode), &attr);
             } else {
@@ -103,6 +103,17 @@ impl VirtualFS {
 
     pub fn access(&self, req: &Caller, ino: u64, mask: i32, reply: fuser::ReplyEmpty) {
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
+            // The mount's root folder is open to look at and search for a
+            // root request from another process (smbd's connect); never to
+            // write (`Caller::may_stat_mount_root`).
+            if req.may_stat_mount_root(ino) {
+                if (mask as u32) & 2 == 0 {
+                    reply.ok();
+                } else {
+                    reply.error(EACCES);
+                }
+                return;
+            }
             // First check visibility
             if !self.is_visible(&inode, req.uid(), req.gid()) {
                 reply.error(ENOENT);
