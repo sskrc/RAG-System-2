@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo, useEffectEven
 import { useTranslation } from 'react-i18next';
 import { apiClient, errorMessage, errorStatus, apiUrl, routes } from '../lib/api';
 import { motion } from 'framer-motion';
-import { Download, Folder, Lock, AlertCircle, Share2, Loader2, UploadCloud, Trash2, Pencil } from 'lucide-react';
+import { Download, Folder, Lock, AlertCircle, Share2, Loader2, Trash2, Pencil } from 'lucide-react';
 import { formatSize } from '../utils/fileUtils';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { FileList } from '../components/FileExplorer/Components/FileList';
@@ -13,9 +13,19 @@ import RenameModal from '../components/FileExplorer/Modals/RenameModal';
 import ConflictModal from '../components/FileExplorer/Modals/ConflictModal';
 import UploadJobMonitor from '../components/UploadJobMonitor';
 import { FileUploadProvider } from '../contexts/FileUploadProvider';
-import { useFileUploadGlobal } from '../contexts/FileUploadContext';
+import { useFileUploadGlobal, type FileWithOrWithoutPath } from '../contexts/FileUploadContext';
 import useEventCallback from '../hooks/useEventCallback';
-import { useFileNavigatorSelection } from '../components/FileExplorer/utils/fileNavigator';
+import { isKeyboardEditableTarget } from '../components/FileExplorer/utils/fileNavigator';
+import { useExplorerSelection } from '../components/FileExplorer/utils/useExplorerSelection';
+import { useOsFileDrop } from '../components/FileExplorer/utils/useOsFileDrop';
+import { useTouchMultiSelect } from '../components/FileExplorer/utils/useTouchMultiSelect';
+import { useRowSwipeActions } from '../components/FileExplorer/utils/useRowSwipeActions';
+import UploadDropOverlay from '../components/FileExplorer/Components/UploadDropOverlay';
+import MobileActionToolbar from '../components/FileExplorer/Components/MobileActionToolbar';
+import { useNewItemDraft } from '../hooks/useNewItemDraft';
+import { useItemDownload } from '../hooks/useItemDownload';
+import { renameError } from '../hooks/useFileOperations';
+import { useHistoryPop } from '../router';
 import { useExplorerView } from '../components/FileExplorer/utils/useExplorerView';
 import { useExplorerDialog } from '../components/FileExplorer/utils/useExplorerDialog';
 import { usePageStrip } from '../hooks/usePageStrip';
@@ -117,13 +127,11 @@ const getUiText = (t: (key: string) => string) => ({
         delete: t('shared.actions.delete'),
         filesMode: t('shared.actions.filesMode'),
         photosMode: t('shared.actions.photosMode'),
-        newFolderDefault: t('shared.actions.newFolderDefault'),
         newFolderPrompt: t('shared.actions.newFolderPrompt'),
         renamePrompt: t('shared.actions.renamePrompt'),
         directoryContents: t('shared.actions.directoryContents'),
         items: t('shared.actions.items'),
         emptyDir: t('shared.actions.emptyDir'),
-        dropToUpload: t('shared.actions.dropToUpload'),
         downloadSelectedFailed: t('shared.actions.downloadSelectedFailed'),
     },
     table: {
@@ -186,12 +194,11 @@ const SharedView: React.FC = () => {
     const [writeBusy, setWriteBusy] = useState(false);
     const dialogs = useExplorerDialog();
     const dialog = dialogs.dialog;
-    const [isCreatingFolder, setIsCreatingFolder] = useState(false);
-    const [newFolderName, setNewFolderName] = useState('');
-    const [dragUploadActive, setDragUploadActive] = useState(false);
+    const newFolder = useNewItemDraft();
+    const { downloadLoading, handleDownload: downloadItems } = useItemDownload(token);
     const toolbarFileInputRef = useRef<HTMLInputElement | null>(null);
-    const newFolderInputRef = useRef<HTMLInputElement | null>(null);
     const fileNavigatorRef = useRef<HTMLDivElement | null>(null);
+    const filesScrollRef = useRef<HTMLDivElement | null>(null);
     // A number per entry path (`toSharedInode`); 0 is the share itself.
     const rowIdByPathRef = useRef<Map<string, number>>(new Map([['', 0]]));
     const rowIdOf = useCallback((path: string) => {
@@ -203,7 +210,6 @@ const SharedView: React.FC = () => {
         }
         return id;
     }, []);
-    const dragUploadDepthRef = useRef(0);
     const isMobile = useIsMobile(BREAKPOINT.COMPACT);
 
     const needsPassword = contentsDenied || Boolean(info?.has_password && !info.password_verified);
@@ -229,11 +235,34 @@ const SharedView: React.FC = () => {
         document.title = shareName ? `${shareName} | ${baseTitle}` : baseTitle;
     }, [info?.name, instanceName]);
 
+    /** Where an entry of the open folder is in the share. */
+    const pathOf = useCallback((name: string) => (currentPath ? `${currentPath}/${name}` : name), [currentPath]);
+    const mapToInode = useCallback((item: SharedItemInfo): Inode => toSharedInode(item, rowIdOf(pathOf(item.name)), token), [pathOf, rowIdOf, token]);
+
+    const inodes = useMemo(() => contents.map(mapToInode), [contents, mapToInode]);
+    // The explorer's search, sort and dot-file rule (the per-browser preference).
+    const [showHidden] = useShowHidden();
+    const { search, setSearch, sort, sortBy, viewMode, setViewMode, sortedFiles: filteredInodes } = useExplorerView(inodes, showHidden);
+
+    // The explorer's selection: clicks and keys, and on a phone a long press
+    // that starts selecting, taps that add, a finger sweep over a range, and
+    // Back that leaves the mode. A share has no details panel, so a click
+    // selects at once.
+    const selection = useExplorerSelection({
+        files: filteredInodes,
+        allFiles: inodes,
+        selectedFiles,
+        setSelectedFiles,
+        viewMode,
+        fileNavigatorRef,
+    });
+    useHistoryPop(() => { selection.popState(); });
+
     /** Open another folder: nothing stays selected from the last one, and a new folder's name is no longer being asked for. */
     const goToFolder = useEventCallback((nextTrail: ShareStep[]) => {
         setTrail(nextTrail);
-        setSelectedFiles([]);
-        setIsCreatingFolder(false);
+        selection.clear();
+        newFolder.cancel();
     });
 
     const applyInfo = (data: SharedItemInfo) => {
@@ -296,12 +325,6 @@ const SharedView: React.FC = () => {
         }
     }, [token, info?.is_dir, currentDirectoryUuid, needsPassword]);
 
-    useEffect(() => {
-        if (!isCreatingFolder) return;
-        const timer = window.setTimeout(() => newFolderInputRef.current?.select(), 50);
-        return () => window.clearTimeout(timer);
-    }, [isCreatingFolder]);
-
     const handleVerify = async (e: React.FormEvent) => {
         e.preventDefault();
         setVerifying(true);
@@ -324,51 +347,10 @@ const SharedView: React.FC = () => {
         }
     };
 
-    /** Where an entry of the open folder is in the share. */
-    const pathOf = useCallback((name: string) => (currentPath ? `${currentPath}/${name}` : name), [currentPath]);
-    const mapToInode = useCallback((item: SharedItemInfo): Inode => toSharedInode(item, rowIdOf(pathOf(item.name)), token), [pathOf, rowIdOf, token]);
-
-    const inodes = useMemo(() => contents.map(mapToInode), [contents, mapToInode]);
-    // The explorer's search, sort and dot-file rule (the per-browser preference).
-    const [showHidden] = useShowHidden();
-    const { search, setSearch, sort, sortBy, viewMode, setViewMode, sortedFiles: filteredInodes } = useExplorerView(inodes, showHidden);
-
     /** The whole shared folder as a ZIP (a single file downloads from its preview's toolbar). */
     const handleDownload = () => {
         const uuid = info?.file_uuid?.trim() || currentDirectoryUuid;
         window.location.href = apiUrl(routes.download, { share: token, query: { uuid: uuid || undefined } });
-    };
-
-    const handleDownloadSelected = async () => {
-        if (!info?.is_dir || selectedFiles.length === 0) return;
-        const uuids = selectedFiles
-            .map((file) => String(file.file_uuid || '').trim())
-            .filter(Boolean);
-        if (uuids.length === 0) return;
-
-        if (uuids.length === 1) {
-            window.location.href = apiUrl(routes.download, { share: token, query: { uuid: uuids[0] } });
-            return;
-        }
-
-        try {
-            const response = await apiClient.post(
-                apiUrl(routes.download, { share: token }),
-                { uuids },
-                { responseType: 'blob' },
-            );
-            const blobUrl = window.URL.createObjectURL(response.data);
-            const link = document.createElement('a');
-            link.href = blobUrl;
-            link.download = 'selected.zip';
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            window.URL.revokeObjectURL(blobUrl);
-        } catch (e) {
-            // apiClient reads a blob request's error body itself.
-            alert(errorMessage(e, getUiText(t).actions.downloadSelectedFailed));
-        }
     };
 
     const refreshCurrentDirectory = () => {
@@ -384,23 +366,23 @@ const SharedView: React.FC = () => {
     const refreshIfShown = useEventCallback((folderUuid: string) => {
         if (folderUuid === currentDirectoryUuid) refreshCurrentDirectory();
     });
-    const handleUploadFiles = (files: FileList | null) => {
-        if (!files || files.length === 0 || !info?.allow_write || !token || !currentDirectoryUuid) return;
+    const handleUploadFiles = (files: File[] | FileWithOrWithoutPath[]) => {
+        if (files.length === 0 || !info?.allow_write || !token || !currentDirectoryUuid) return;
         const folderUuid = currentDirectoryUuid;
-        void handleUpload(Array.from(files), { kind: 'share', token, folderUuid }, () => refreshIfShown(folderUuid));
+        // A share takes files only: a dropped folder's files go in flat.
+        void handleUpload(files, { kind: 'share', token, folderUuid }, () => refreshIfShown(folderUuid));
     };
 
     const handleStartCreateDirectory = () => {
         if (!info?.allow_write) return;
-        setNewFolderName(getUiText(t).actions.newFolderDefault);
-        setIsCreatingFolder(true);
+        newFolder.begin('folder');
     };
 
     const confirmCreateDirectory = async () => {
         if (!info?.allow_write) return;
-        const name = newFolderName.trim();
+        const name = newFolder.name.trim();
         if (!name) {
-            setIsCreatingFolder(false);
+            newFolder.cancel();
             return;
         }
         setWriteBusy(true);
@@ -410,8 +392,7 @@ const SharedView: React.FC = () => {
                 name,
                 overwrite: false,
             });
-            setIsCreatingFolder(false);
-            setNewFolderName(getUiText(t).actions.newFolderDefault);
+            newFolder.finish();
             refreshCurrentDirectory();
         } catch (e) {
             alert(errorMessage(e, getUiText(t).error.failedContents));
@@ -420,9 +401,9 @@ const SharedView: React.FC = () => {
         }
     };
 
-    const handleRenameSelected = () => {
-        if (!info?.allow_write || selectedFiles.length !== 1 || !selectedFiles[0].file_uuid?.trim()) return;
-        dialogs.rename(selectedFiles[0]);
+    const handleRenameFile = (file: Inode) => {
+        if (!info?.allow_write || !file.file_uuid?.trim()) return;
+        dialogs.rename(file);
     };
 
     /** Rename the row the dialog names (`ino` is its number in this page). */
@@ -435,24 +416,16 @@ const SharedView: React.FC = () => {
                 uuid,
                 new_name: nextName,
             });
-            setSelectedFiles([]);
+            selection.clear();
             refreshCurrentDirectory();
         } catch (e) {
-            if (errorStatus(e) === 409) {
-                throw Object.assign(
-                    new Error(t('shared.actions.renameConflict.message', {
-                        name: nextName,
-                    }) as string),
-                    { code: 'NAME_CONFLICT' }
-                );
-            }
-            throw new Error(t('hooks.renameFailed') as string);
+            throw renameError(e, nextName, t);
         } finally {
             setWriteBusy(false);
         }
     };
 
-    const handleDeleteSelected = (files = selectedFiles) => {
+    const handleDeleteFiles = (files: Inode[]) => {
         if (!info?.allow_write || files.length === 0) return;
         dialogs.open({ kind: 'delete', items: files });
     };
@@ -475,7 +448,7 @@ const SharedView: React.FC = () => {
                     failures.push(`${item.name}: ${errorMessage(e, t('shared.actions.deleteFailedItem'))}`);
                 }
             }
-            setSelectedFiles([]);
+            selection.clear();
             refreshCurrentDirectory();
         } finally {
             setWriteBusy(false);
@@ -507,46 +480,11 @@ const SharedView: React.FC = () => {
     const activePageKey = sharedPages[activePage]?.key || 'download';
     const canDropUpload = Boolean(canWriteShare && activePageKey === 'files' && !writeBusy);
 
-    const dragHasFiles = (event: React.DragEvent<HTMLElement>) =>
-        Array.from(event.dataTransfer.types || []).includes('Files');
-
-    const handleUploadDragEnter = (event: React.DragEvent<HTMLElement>) => {
-        if (!dragHasFiles(event)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (!canDropUpload) return;
-        dragUploadDepthRef.current += 1;
-        setDragUploadActive(true);
-    };
-
-    const handleUploadDragOver = (event: React.DragEvent<HTMLElement>) => {
-        if (!dragHasFiles(event)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (!canDropUpload) return;
-        event.dataTransfer.dropEffect = 'copy';
-        setDragUploadActive(true);
-    };
-
-    const handleUploadDragLeave = (event: React.DragEvent<HTMLElement>) => {
-        if (!dragUploadActive) return;
-        event.preventDefault();
-        event.stopPropagation();
-        dragUploadDepthRef.current = Math.max(0, dragUploadDepthRef.current - 1);
-        if (dragUploadDepthRef.current === 0) {
-            setDragUploadActive(false);
-        }
-    };
-
-    const handleUploadDrop = (event: React.DragEvent<HTMLElement>) => {
-        if (!dragHasFiles(event)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        dragUploadDepthRef.current = 0;
-        setDragUploadActive(false);
-        if (!canDropUpload) return;
-        handleUploadFiles(event.dataTransfer.files);
-    };
+    // Files dragged in from the OS: the explorer's overlay and drop handlers.
+    const osDrop = useOsFileDrop({
+        enabled: canDropUpload,
+        upload: (files) => handleUploadFiles(files),
+    });
 
     const openSharedFile = useCallback((file: Inode) => {
         if (file.kind === 'Directory') {
@@ -591,22 +529,50 @@ const SharedView: React.FC = () => {
         });
     }, [currentDirectoryUuid, info?.file_uuid, previewFile?.parentUuid, previewIndex, previewableInodes]);
 
-    const {
-        cursorId: focusedFileId,
-        focusFile: focusFileWithoutSelection,
-        handleFileClick,
-        handleKeyDown: handleFileNavigatorKeyDown,
-        handleMouseDownCapture: handleFileNavigatorMouseDownCapture,
-    } = useFileNavigatorSelection({
-        files: filteredInodes,
-        selectedFiles,
-        onSelect: setSelectedFiles,
-        viewMode,
-        fileNavigatorRef,
-        disabled: !info?.is_dir || activePageKey !== 'files' || !!previewFile,
-        onOpenFile: openSharedFile,
-        onDeleteFiles: canWriteShare ? handleDeleteSelected : undefined,
-    });
+    // The list's keys: Enter opens and Delete deletes here (the selection's
+    // own keys are the explorer's), as in the explorer's shell.
+    const handleNavigatorKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+        if (!info?.is_dir || activePageKey !== 'files' || previewFile) return;
+        if (event.defaultPrevented || isKeyboardEditableTarget(event.target)) return;
+        selection.cancelPendingClick();
+        if (event.key === 'Enter' && !event.altKey) {
+            const target = selection.cursorFile();
+            if (!target) return;
+            event.preventDefault();
+            openSharedFile(target);
+            return;
+        }
+        if (event.key === 'Delete' && canWriteShare && selectedFiles.length > 0) {
+            event.preventDefault();
+            handleDeleteFiles(selectedFiles);
+            return;
+        }
+        selection.handleKeyDown(event);
+    };
+
+    // iOS-style swipe-to-delete on list rows (a share that can be written
+    // to). Selection mode owns the row instead, so the two never overlap.
+    const rowSwipe = useRowSwipeActions(viewMode === 'list' && canWriteShare && !selection.touchSelectionActive);
+    useTouchMultiSelect(fileNavigatorRef, filesScrollRef, {
+        isSelectionMode: selection.isTouchSelecting,
+        onSweepBegin: selection.beginTouchSelection,
+        onSweepOver: selection.applyTouchSweep,
+        // Nothing moves inside a share: a held row is not dragged anywhere.
+        onDragStart: () => false,
+        onDragMove: () => {},
+        onDragEnd: () => {},
+        swipe: rowSwipe.callbacks,
+    }, Boolean(info?.is_dir) && !needsPassword && !error);
+    // The swiped row can vanish under the panel: navigation, a refresh, or the delete it just started.
+    const swipedFileId = rowSwipe.state.fileId;
+    const closeRowSwipe = rowSwipe.close;
+    useEffect(() => {
+        if (swipedFileId !== null && !inodes.some((file) => file.id === swipedFileId)) closeRowSwipe();
+    }, [closeRowSwipe, inodes, swipedFileId]);
+    const stableConfirmCreate = useEventCallback(() => { void confirmCreateDirectory(); });
+    const stableCancelCreate = useEventCallback(() => newFolder.cancel());
+    const stableSwipeDelete = useEventCallback((file: Inode) => handleDeleteFiles([file]));
+    const stableSwipeClose = useEventCallback(() => rowSwipe.close());
 
     if (loading && !info) {
         return (
@@ -822,10 +788,7 @@ const SharedView: React.FC = () => {
                         className={styles.page}
                     >
                         <div
-                            onDragEnter={handleUploadDragEnter}
-                            onDragOver={handleUploadDragOver}
-                            onDragLeave={handleUploadDragLeave}
-                            onDrop={handleUploadDrop}
+                            {...osDrop.dropHandlers}
                             className={styles.filesDropZone}
                         >
                             <ExplorerToolbar
@@ -840,8 +803,8 @@ const SharedView: React.FC = () => {
                                 toolbarActions={
                                     <div className={styles.toolbarActions}>
                                         <button
-                                            onClick={() => void handleDownloadSelected()}
-                                            disabled={selectedFiles.length === 0}
+                                            onClick={() => void downloadItems(selectedFiles)}
+                                            disabled={selectedFiles.length === 0 || downloadLoading}
                                             className={`glass ${styles.selectionAction} ${(selectedFiles.length > 0) ? styles.selectionActionAvailable : styles.selectionActionUnavailable}`}
                                             title={ui.actions.downloadSelected}
                                         >
@@ -858,7 +821,7 @@ const SharedView: React.FC = () => {
                                         {canWriteShare && (
                                             <>
                                                 <button
-                                                    onClick={() => void handleRenameSelected()}
+                                                    onClick={() => handleRenameFile(selectedFiles[0])}
                                                     disabled={writeBusy || selectedFiles.length !== 1}
                                                     className={`glass ${styles.selectionAction} ${(selectedFiles.length === 1) ? styles.selectionActionAvailable : styles.selectionActionUnavailable}`}
                                                     title={ui.actions.rename}
@@ -869,7 +832,7 @@ const SharedView: React.FC = () => {
                                                     )}
                                                 </button>
                                                 <button
-                                                    onClick={() => handleDeleteSelected()}
+                                                    onClick={() => handleDeleteFiles(selectedFiles)}
                                                     disabled={writeBusy || selectedFiles.length === 0}
                                                     className={`glass ${styles.selectionAction} ${(selectedFiles.length > 0) ? styles.selectionActionAvailable : styles.selectionActionUnavailable}`}
                                                     title={ui.actions.delete}
@@ -886,66 +849,64 @@ const SharedView: React.FC = () => {
                                 onCreateFolder={canWriteShare ? handleStartCreateDirectory : undefined}
                                 fileInputRef={toolbarFileInputRef}
                                 onUpload={canWriteShare ? (event) => {
-                                    handleUploadFiles(event.target.files);
+                                    handleUploadFiles(Array.from(event.target.files ?? []));
                                     event.target.value = '';
                                 } : undefined}
                                 isMobile={isMobile}
                             />
 
-                            {dragUploadActive && (
-                                <div className={`shared-drop-overlay ${styles.dropOverlay}`}
-                                >
-                                    <div className={styles.dropMessage}>
-                                        <UploadCloud size={24} />
-                                        {ui.actions.dropToUpload}
-                                    </div>
-                                </div>
-                            )}
+                            <UploadDropOverlay visible={osDrop.isDragging} folderName={pathStack[pathStack.length - 1].name} />
 
                             <div className={styles.filesPane}>
-                                <div className={styles.filesScroll}>
+                                <div ref={filesScrollRef} className={styles.filesScroll}>
                                     <div
                                         ref={fileNavigatorRef}
                                         tabIndex={0}
-                                        onMouseDownCapture={handleFileNavigatorMouseDownCapture}
-                                        onKeyDown={handleFileNavigatorKeyDown}
+                                        onMouseDownCapture={selection.handleMouseDownCapture}
+                                        onKeyDown={handleNavigatorKeyDown}
                                         className={styles.fileNavigator}
                                     >
                                         {viewMode === 'list' ? (
                                             <FileList
                                                 files={filteredInodes}
                                                 selectedFiles={selectedFiles}
-                                                focusedFileId={focusedFileId}
+                                                focusedFileId={selection.cursorId}
                                                 sortConfig={sort}
                                                 onSort={sortBy}
-                                                onFileClick={handleFileClick}
+                                                onFileClick={selection.handleFileClick}
                                                 onFileDoubleClick={openSharedFile}
-                                                onFileFocus={focusFileWithoutSelection}
-                                                isCreatingFolder={canWriteShare && isCreatingFolder}
-                                                newFolderName={newFolderName}
-                                                setNewFolderName={setNewFolderName}
-                                                newFolderInputRef={newFolderInputRef}
-                                                onConfirmCreateFolder={confirmCreateDirectory}
-                                                onCancelCreateFolder={() => setIsCreatingFolder(false)}
+                                                onFileFocus={selection.focusFile}
+                                                isCreatingFolder={canWriteShare && newFolder.creating}
+                                                newFolderName={newFolder.name}
+                                                setNewFolderName={newFolder.setName}
+                                                newFolderInputRef={newFolder.inputRef}
+                                                onConfirmCreateFolder={stableConfirmCreate}
+                                                onCancelCreateFolder={stableCancelCreate}
                                                 loading={contentsLoading}
                                                 isMobile={isMobile}
+                                                selectionActive={selection.touchSelectionActive}
+                                                swipe={rowSwipe.state}
+                                                onSwipeClose={stableSwipeClose}
+                                                onSwipeDelete={stableSwipeDelete}
                                             />
                                         ) : (
                                             <FileGrid
                                                 files={filteredInodes}
                                                 selectedFiles={selectedFiles}
-                                                focusedFileId={focusedFileId}
+                                                focusedFileId={selection.cursorId}
                                                 loading={contentsLoading}
-                                                onFileClick={handleFileClick}
+                                                onFileClick={selection.handleFileClick}
                                                 onFileDoubleClick={openSharedFile}
-                                                onFileFocus={focusFileWithoutSelection}
-                                                isCreatingFolder={canWriteShare && isCreatingFolder}
-                                                newFolderName={newFolderName}
-                                                setNewFolderName={setNewFolderName}
-                                                newFolderInputRef={newFolderInputRef}
-                                                onConfirmCreateFolder={confirmCreateDirectory}
-                                                onCancelCreateFolder={() => setIsCreatingFolder(false)}
+                                                onFileFocus={selection.focusFile}
+                                                isCreatingFolder={canWriteShare && newFolder.creating}
+                                                newFolderName={newFolder.name}
+                                                setNewFolderName={newFolder.setName}
+                                                newFolderInputRef={newFolder.inputRef}
+                                                onConfirmCreateFolder={stableConfirmCreate}
+                                                onCancelCreateFolder={stableCancelCreate}
                                                 isMobile={isMobile}
+                                                selectionActive={selection.touchSelectionActive}
+                                                scrollContainerRef={filesScrollRef}
                                             />
                                         )}
                                     </div>
@@ -982,6 +943,15 @@ const SharedView: React.FC = () => {
                             hasNext={hasPreviewNext}
                         />
                     </React.Suspense>
+                )}
+                {isMobile && selection.touchSelectionActive && selectedFiles.length >= 1 && (
+                    <MobileActionToolbar
+                        selectedFiles={selectedFiles}
+                        onDownload={(targets) => void downloadItems(targets)}
+                        onRename={canWriteShare ? handleRenameFile : undefined}
+                        onDelete={canWriteShare ? handleDeleteFiles : undefined}
+                        onClose={selection.requestExitTouchMode}
+                    />
                 )}
                 {dialog?.kind === 'delete' && (
                     <DeleteConfirmModal

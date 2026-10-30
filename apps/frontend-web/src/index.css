@@ -5270,10 +5270,6 @@ input:checked+.slider:before {
   padding: var(--space-1) var(--space-2) 0;
 }
 
-.shared-drop-overlay {
-  inset: 72px 24px 24px;
-}
-
 .upscale-backdrop {
   padding: var(--space-8);
 }
@@ -5459,10 +5455,6 @@ input:checked+.slider:before {
 
   .shared-download-note {
     padding: 0;
-  }
-
-  .shared-drop-overlay {
-    inset: 64px 12px 12px;
   }
 
   .upscale-backdrop {

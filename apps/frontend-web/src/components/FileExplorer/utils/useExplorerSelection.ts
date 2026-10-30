@@ -26,16 +26,20 @@ interface ExplorerSelectionOptions {
     setSelectedFiles: React.Dispatch<React.SetStateAction<Inode[]>>;
     viewMode: FileNavigatorViewMode;
     fileNavigatorRef: React.RefObject<HTMLDivElement | null>;
+    /**
+     * The details panel. A page without one (the shared page) leaves these
+     * out: a click then selects at once with nothing to wait for.
+     */
     /** The details panel is on screen now. */
-    detailsShown: boolean;
+    detailsShown?: boolean;
     /** The details panel: shown or not. */
-    setDetailsOpen: (open: boolean) => void;
+    setDetailsOpen?: (open: boolean) => void;
     /** The details panel loads `file` (and shows). */
-    showDetails: (file: Inode) => void;
+    showDetails?: (file: Inode) => void;
     /** The details panel stops loading for the old selection (a multi-selection has none of its own). */
-    detachDetails: () => void;
+    detachDetails?: () => void;
     /** Everything else that belongs to a selection closes with it (the phone's details sheet, the context menu). */
-    onCleared: () => void;
+    onCleared?: () => void;
 }
 
 /** What Back or Forward did to touch selection mode: left its entry (`sameFolder` when the folder in the URL did not change), or nothing. */
@@ -94,19 +98,19 @@ export const useExplorerSelection = (options: ExplorerSelectionOptions) => {
         pendingRevealIdRef.current = null;
         pendingUploadIdsRef.current = null;
         setSelectedFiles([]);
-        options.detachDetails();
-        options.setDetailsOpen(false);
-        options.onCleared();
+        options.detachDetails?.();
+        options.setDetailsOpen?.(false);
+        options.onCleared?.();
     };
     const applyOnly = (file: Inode) => {
-        options.detachDetails();
+        options.detachDetails?.();
         pendingRevealIdRef.current = null;
         setSelectedFiles([file]);
     };
     const applySingle = (file: Inode) => {
         cancelPendingClick();
         applyOnly(file);
-        options.showDetails(file);
+        options.showDetails?.(file);
     };
 
     const onSelect = (next: Inode[], reason: SelectionReason) => {
@@ -117,11 +121,13 @@ export const useExplorerSelection = (options: ExplorerSelectionOptions) => {
             // without first flashing or fetching them for the same file.
             const file = next[0];
             applyOnly(file);
-            options.setDetailsOpen(false);
+            options.setDetailsOpen?.(false);
+            const showDetails = options.showDetails;
+            if (!showDetails) return;
             const timer = window.setTimeout(() => {
                 if (pendingClickRef.current?.fileId !== file.id) return;
                 pendingClickRef.current = null;
-                options.showDetails(file);
+                showDetails(file);
             }, SINGLE_CLICK_ACTIVATION_DELAY_MS);
             pendingClickRef.current = { timer, fileId: file.id };
             return;
@@ -132,9 +138,9 @@ export const useExplorerSelection = (options: ExplorerSelectionOptions) => {
             applySingle(next[0]);
         } else {
             // Several files: the details panel summarises them.
-            options.detachDetails();
+            options.detachDetails?.();
             setSelectedFiles(next);
-            options.setDetailsOpen(true);
+            options.setDetailsOpen?.(true);
         }
     };
 
@@ -177,7 +183,7 @@ export const useExplorerSelection = (options: ExplorerSelectionOptions) => {
     // too, and with it the history entry the mode pushed: Back over it when
     // it is still on top.
     const onEmptied = useEventCallback(() => {
-        options.setDetailsOpen(false);
+        options.setDetailsOpen?.(false);
         nav.clearAnchor();
         const wasInTouchMode = touchModeRef.current;
         touchModeRef.current = false;
@@ -239,7 +245,7 @@ export const useExplorerSelection = (options: ExplorerSelectionOptions) => {
             return 'remove';
         }
         if (!wasSelected) {
-            options.detachDetails();
+            options.detachDetails?.();
             nav.focusFile(file);
             nav.anchorIfUnset(file);
             setSelectedFiles((prev) => (prev.some((candidate) => candidate.id === fileId) ? prev : [...prev, file]));
@@ -290,7 +296,7 @@ export const useExplorerSelection = (options: ExplorerSelectionOptions) => {
             selectOnly(unique[0]);
             return;
         }
-        options.detachDetails();
+        options.detachDetails?.();
         setSelectedFiles(unique);
     });
 
@@ -313,7 +319,7 @@ export const useExplorerSelection = (options: ExplorerSelectionOptions) => {
         }
         pendingUploadIdsRef.current = null;
         if (visible.length > 1) {
-            options.detachDetails();
+            options.detachDetails?.();
             nav.place(visible[0]);
             setSelectedFiles(visible);
         }

@@ -135,7 +135,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         deleteItems,
         handleDownload,
         isCreatingFolder,
-        setIsCreatingFolder,
+        cancelCreateItem,
         createItemKind,
         newFolderName,
         setNewFolderName,
@@ -447,7 +447,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         if (pending.length > 0) void handleBatchMove(pending, currentIno);
     });
     const stableConfirmCreateItem = useEventCallback(() => { void confirmCreateItem(); });
-    const stableCancelCreateItem = useEventCallback(() => setIsCreatingFolder(false));
+    const stableCancelCreateItem = useEventCallback(() => cancelCreateItem());
     const stableSwipeDelete = useEventCallback((file: Inode) => requestDelete([file]));
     const stableSwipeClose = useEventCallback(() => rowSwipe.close());
 

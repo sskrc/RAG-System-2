@@ -428,27 +428,6 @@
   font-weight: var(--weight-semibold);
 }
 
-.dropOverlay {
-  position: absolute;
-  border: 2px dashed var(--accent-border);
-  border-radius: var(--radius-3);
-  background: var(--accent-soft);
-  color: var(--text-primary);
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  box-shadow: inset 0 0 0 1px var(--border-color);
-}
-
-.dropMessage {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  font-weight: var(--weight-bold);
-}
-
 .filesPane {
   flex: 1;
   min-height: 0;

@@ -1,9 +1,10 @@
 import type React from 'react';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
 import { useFileUploadGlobal, type FileWithOrWithoutPath } from '../../../contexts/FileUploadContext';
-import { collectDroppedFiles, isOsFileDrag, readDroppedEntries } from './droppedFiles';
+import { collectDroppedFiles } from './droppedFiles';
+import { useOsFileDrop } from './useOsFileDrop';
 import { scanDirectoryHandle, type FileSystemHandleLike } from './directoryHandles';
 
 interface ExplorerUploadOptions {
@@ -23,7 +24,6 @@ interface ExplorerUploadOptions {
  */
 export const useExplorerUpload = ({ currentIno, putUploaded, reveal }: ExplorerUploadOptions) => {
     const { handleUpload, createDirectories, conflictInfo, setConflictInfo } = useFileUploadGlobal();
-    const [isDragging, setIsDragging] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const folderInputRef = useRef<HTMLInputElement>(null);
 
@@ -94,27 +94,9 @@ export const useExplorerUpload = ({ currentIno, putUploaded, reveal }: ExplorerU
     });
 
     /** On the whole explorer: files dragged in from the OS raise the overlay and upload into the open folder. */
-    const dropHandlers = {
-        onDragOver: useEventCallback((event: React.DragEvent) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (event.dataTransfer.types.includes('Files')) setIsDragging(true);
-        }),
-        onDragLeave: useEventCallback((event: React.DragEvent) => {
-            event.preventDefault();
-            event.stopPropagation();
-            setIsDragging(false);
-        }),
-        onDrop: useEventCallback(async (event: React.DragEvent) => {
-            event.preventDefault();
-            event.stopPropagation();
-            setIsDragging(false);
-            if (!isOsFileDrag(event.dataTransfer)) return;
-            // Read the items before the first await: they are gone afterwards.
-            const { files, emptyDirs } = await collectDroppedFiles(readDroppedEntries(event.dataTransfer));
-            if (files.length > 0 || emptyDirs.length > 0) void upload(files, emptyDirs);
-        }),
-    };
+    const { isDragging, setIsDragging, dropHandlers } = useOsFileDrop({
+        upload: (files, emptyDirs) => { void upload(files, emptyDirs); },
+    });
 
     // OS files dropped on a folder row or tile go into that folder (PA-105).
     // The row stops the event, so the overlay the page's drop zone raised is

@@ -769,6 +769,145 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // A share you may write to: rename (the dialog), delete (the confirmation) and a new folder (the row that asks
+  // for the name) each reach their own route with the row's uuid, and the folder is read again.
+  'shared-write-ops': async () => {
+    const sc = miscScenarios['misc-share-files'];
+    const calls = [];
+    let childReads = 0;
+    const routes = async (url, request, body) => {
+      const p = url.pathname;
+      if (p.endsWith('/files/rename') && request.method === 'POST') { calls.push(['rename', String(body || '')]); return json({ ok: true }); }
+      if (p.endsWith('/files') && request.method === 'DELETE') { calls.push(['delete', url.searchParams.get('uuid')]); return json({ ok: true }); }
+      if (p.endsWith('/directories') && request.method === 'POST') { calls.push(['mkdir', String(body || '')]); return json({ ok: true }, 201); }
+      if (p.endsWith('/children')) childReads += 1;
+      return sc.routes(url, request, body);
+    };
+    const cdp = await launch({ dir: OUT, width: 1440, height: 1000 }); try {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+      await mockApi(cdp, { inodesByParent: {}, routes });
+      await cdp.send('Page.navigate', { url: APP + sc.path });
+      if (!(await waitFor(cdp, sc.ready, 30000))) throw new Error('share not ready');
+      await click(cdp, `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'ファイル')`);
+      await sleep(1200);
+      await waitFor(cdp, `[...document.images].every((i) => i.complete)`, 15000);
+      await sleep(300);
+      // rename
+      await click(cdp, byText('議事録-1013.md'));
+      await sleep(300);
+      await click(cdp, `document.querySelector('button[title="名前変更"]')`);
+      const renameDialog = await waitFor(cdp, `[...document.querySelectorAll('input')].some((i) => i.value === '議事録-1013.md')`, 8000);
+      await sleep(500);
+      await evaluate(cdp, `(() => { const i = [...document.querySelectorAll('input')].find((x) => x.value === '議事録-1013.md'); i.focus(); i.select(); return true; })()`);
+      await cdp.send('Input.insertText', { text: '議事録-確定.md' });
+      await key(cdp, 'Enter', 'Enter', 13, 0, '\r');
+      await sleep(1000);
+      const renamed = calls.find((c) => c[0] === 'rename');
+      // delete (the confirmation names the row)
+      await click(cdp, byText('art.png'));
+      await sleep(300);
+      await click(cdp, `document.querySelector('button[title="削除"]')`);
+      const confirmOpen = await waitFor(cdp, `!!document.querySelector('[role=alertdialog]')`, 8000);
+      await sleep(700);
+      await click(cdp, `[...document.querySelectorAll('[role=alertdialog] button')].find((b) => b.textContent.includes('削除'))`);
+      await sleep(1000);
+      const deleted = calls.find((c) => c[0] === 'delete');
+      // a new folder
+      await click(cdp, `document.querySelector('button[title="新規作成"]')`);
+      await sleep(300);
+      const askRow = await waitFor(cdp, `!!document.querySelector('[data-file-create-row="true"] input, [data-file-create-row="true"]')`, 5000);
+      const folderItem = await evaluate(cdp, `(() => { const b = [...document.querySelectorAll('.file-context-menu-item')].find((x) => x.textContent.trim() === 'フォルダ'); return !!b; })()`);
+      if (folderItem) await click(cdp, `[...document.querySelectorAll('.file-context-menu-item')].find((x) => x.textContent.trim() === 'フォルダ')`);
+      const nameRow = await waitFor(cdp, `!!document.querySelector('[data-file-create-row="true"] input')`, 5000);
+      await sleep(300);
+      const draft = await evaluate(cdp, `document.querySelector('[data-file-create-row="true"] input')?.value`);
+      await key(cdp, 'Enter', 'Enter', 13, 0, '\r');
+      await sleep(1000);
+      const made = calls.find((c) => c[0] === 'mkdir');
+      const ok = renameDialog && renamed && renamed[1].includes(UUID(902)) && renamed[1].includes('議事録-確定.md')
+        && confirmOpen && deleted && deleted[1] === UUID(904)
+        && nameRow && draft === '新しいフォルダ' && made && made[1].includes('"name":"新しいフォルダ"') && made[1].includes(UUID(900))
+        && childReads >= 4;
+      return { ok: !!ok, detail: { renameDialog, renamed, confirmOpen, deleted, askRow, nameRow, draft, made, childReads } };
+    } finally { cdp.close(); }
+  },
+
+  // Files dragged in from the OS over a share's file list upload into the open folder.
+  'shared-drop-upload': async () => {
+    const sc = miscScenarios['misc-share-files'];
+    const uploads = [];
+    const routes = async (url, request, body) => {
+      if (url.pathname.endsWith('/upload') && request.method === 'POST') { uploads.push(String(body || '')); return json({ id: 990, name: 'dropped.txt', parent_id: 2, size: 10 }, 201); }
+      return sc.routes(url, request, body);
+    };
+    const cdp = await launch({ dir: OUT, width: 1440, height: 1000 }); try {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+      await mockApi(cdp, { inodesByParent: {}, routes });
+      await cdp.send('Page.navigate', { url: APP + sc.path });
+      if (!(await waitFor(cdp, sc.ready, 30000))) throw new Error('share not ready');
+      await click(cdp, `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'ファイル')`);
+      await sleep(1200);
+      const at = await evaluate(cdp, `(() => { const r = document.querySelector('[role=listbox]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height - 20 }; })()`);
+      const data = { items: [], files: [join(HERE, 'samples', 'drop', 'dropped.txt')], dragOperationsMask: 1 };
+      await cdp.send('Input.dispatchDragEvent', { type: 'dragEnter', x: at.x, y: at.y, data });
+      await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', x: at.x, y: at.y, data });
+      const overlay = await waitFor(cdp, `document.body.innerText.includes('ドロップ')`, 3000);
+      await cdp.send('Input.dispatchDragEvent', { type: 'drop', x: at.x, y: at.y, data });
+      for (let i = 0; i < 40 && uploads.length === 0; i++) await sleep(150);
+      await sleep(500);
+      const overlayGone = await evaluate(cdp, `!document.body.innerText.includes('ドロップ')`);
+      return { ok: overlay && uploads.length === 1 && uploads[0].includes('dropped.txt') && overlayGone, detail: { overlay, uploads: uploads.length, overlayGone } };
+    } finally { cdp.close(); }
+  },
+
+  // Phone, a share's file list: a long press starts selecting (checkboxes and the dock), a tap adds, Back leaves the mode
+  // and keeps the folder; a swipe left on a row of a share you may write to shows its delete.
+  'shared-touch': async () => {
+    const sc = miscScenarios['misc-share-files'];
+    const cdp = await launch({ dir: OUT, width: 390, height: 844, mobile: true }); try {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+      await mockApi(cdp, { inodesByParent: {}, routes: sc.routes });
+      await cdp.send('Page.navigate', { url: APP + sc.path });
+      if (!(await waitFor(cdp, sc.ready, 30000))) throw new Error('share not ready');
+      await click(cdp, `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'ファイル')`);
+      await sleep(1200);
+      await waitFor(cdp, `[...document.images].every((i) => i.complete)`, 15000);
+      const ids = `[...document.querySelectorAll('[role=listbox] [data-file-id][aria-selected=true]')].map((e) => Number(e.dataset.fileId)).sort((a, b) => a - b)`;
+      const rowAt = (name) => evaluate(cdp, `(() => { const e = [...document.querySelectorAll('[role=listbox] [data-file-id]')].find((r) => r.textContent.includes(${JSON.stringify(name)})); if (!e) throw new Error('no row ' + ${JSON.stringify(name)} + ' in ' + [...document.querySelectorAll('[role=listbox] [data-file-id]')].map((x) => x.textContent.slice(0, 20)).join('|')); const r = e.getBoundingClientRect(); return { x: r.x + r.width * 0.5, y: r.y + r.height / 2, id: Number(e.dataset.fileId) }; })()`);
+      const a = await rowAt('art.png');
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
+      await sleep(900);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(500);
+      const checks = await evaluate(cdp, `document.querySelectorAll('[data-file-check]').length > 0`);
+      const first = await evaluate(cdp, ids);
+      const dock = await evaluate(cdp, `!!document.querySelector('button[aria-label="選択を解除"]')`);
+      const b = await rowAt('tone.mp3');
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x, y: b.y }] });
+      await sleep(60);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(600);
+      const second = await evaluate(cdp, ids);
+      await evaluate(cdp, '(history.back(), true)');
+      await sleep(1000);
+      const afterBack = await evaluate(cdp, ids);
+      const listStill = await evaluate(cdp, `!!(${byText('art.png')})`);
+      if (!listStill) return { ok: false, detail: { checks, first, dock, second, afterBack, listStill, url: await evaluate(cdp, 'location.href') } };
+      // swipe left on a row
+      const c = await rowAt('予算案-2026.pdf');
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x + 100, y: c.y }] });
+      for (let i = 1; i <= 8; i++) {
+        await sleep(25);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: c.x + 100 - i * 14, y: c.y }] });
+      }
+      await sleep(100);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(700);
+      const swipeDelete = await evaluate(cdp, `!!document.querySelector('.file-list-swipe-delete')`);
+      return { ok: checks && first.join() === String(a.id) && dock && second.length === 2 && afterBack.length === 0 && listStill && swipeDelete, detail: { checks, first, dock, second, afterBack, listStill, swipeDelete } };
+    } finally { cdp.close(); }
+  },
+
   // Phone: a long press starts selecting (checkboxes), a tap adds, Back leaves selection mode.
   'touch-select': async () => {
     const cdp = await open(harness(), { mobile: true }); try {

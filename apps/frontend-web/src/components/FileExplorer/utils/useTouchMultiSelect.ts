@@ -92,6 +92,8 @@ export function useTouchMultiSelect(
     containerRef: React.RefObject<HTMLElement | null>,
     scrollRef: React.RefObject<HTMLElement | null>,
     callbacks: TouchFileGestureCallbacks,
+    /** A page whose container is not there from the first render passes whether it is now: the listeners attach when it is. */
+    containerMounted: boolean = true,
 ) {
     const callbacksRef = useRef(callbacks);
 
@@ -465,7 +467,7 @@ export function useTouchMultiSelect(
             container.removeEventListener('touchstart', onTouchStart);
             container.removeEventListener('contextmenu', onContextMenu);
         };
-    }, [containerRef, scrollRef]);
+    }, [containerRef, scrollRef, containerMounted]);
 }
 
 export default useTouchMultiSelect;

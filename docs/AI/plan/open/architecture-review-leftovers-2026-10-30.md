@@ -70,7 +70,7 @@
 | AR-37 | 設定の既定値を Python に重ねない | |
 | AR-80・81 | プレビューでできることをファイルで決める | |
 | AR-82・86 | 形式の対応を表に寄せる・zip の判定を 1 つに | |
-| AR-84 | 共有のページの一覧の操作をエクスプローラと共有 | |
+| AR-84 | 共有のページの一覧の操作をエクスプローラと共有 | ✅ tsc・eslint・vitest 146 ファイル・エクスプローラの台本全部と新しい shared-write-ops・shared-drop-upload・shared-touch が通る (前の版で shared-write-ops・shared-drop-upload は同じく通り shared-touch は無い)・画面 misc-share-files(-mobile) TOTAL 0 ([prs](../../prs/shared-view-state-and-ops-2026-10-30.md)) |
 | AR-89 | 大きさを測る土台を 1 つに | |
 | AR-105 | AI サービスの約束事を同じ例で試験する | |
 | AR-107 | CI に vite build と pub の死蔵 | |

@@ -3419,7 +3419,6 @@
             "delete": "削除",
             "filesMode": "ファイル",
             "photosMode": "写真",
-            "newFolderDefault": "新しいフォルダ",
             "newFolderPrompt": "フォルダ名",
             "renamePrompt": "新しい名前",
             "renameConflict": {
@@ -3430,7 +3429,6 @@
             "directoryContents": "フォルダの内容",
             "items": "個の項目",
             "emptyDir": "このフォルダは空です",
-            "dropToUpload": "ここにドロップしてアップロード",
             "downloadSelectedFailed": "選択項目のダウンロードに失敗しました",
             "deleteFailed": "{{count}} 件のファイルを削除できませんでした",
             "deleteFailedItem": "削除に失敗しました"

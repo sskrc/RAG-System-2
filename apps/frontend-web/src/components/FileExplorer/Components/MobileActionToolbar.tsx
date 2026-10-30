@@ -8,12 +8,15 @@ import styles from './MobileActionToolbar.module.css';
 interface MobileActionToolbarProps {
     selectedFiles: Inode[];
     onDownload: (files: Inode[]) => void;
-    onRename: (file: Inode) => void;
-    onMove: (files: Inode[]) => void;
-    onDelete: (files: Inode[]) => void;
-    onShare: (file: Inode) => void;
+    /** Left out, no rename button (a share that cannot be written to). */
+    onRename?: (file: Inode) => void;
+    /** A page that cannot move, share or show details (a share's) leaves those out, and so does its toolbar. */
+    onMove?: (files: Inode[]) => void;
+    /** Left out, no delete button (a share that cannot be written to). */
+    onDelete?: (files: Inode[]) => void;
+    onShare?: (file: Inode) => void;
     allowSharing?: boolean;
-    onInfo: (file: Inode) => void;
+    onInfo?: (file: Inode) => void;
     onClose: () => void;
 }
 
@@ -50,13 +53,15 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                             </div>
                         )}
 
-                        <button
-                            onClick={() => onMove(selectedFiles)}
-                            className={styles.actionButton}
-                            title={t('common.move') || 'Move'}
-                        >
-                            <Move size={18} />
-                        </button>
+                        {onMove && (
+                            <button
+                                onClick={() => onMove(selectedFiles)}
+                                className={styles.actionButton}
+                                title={t('common.move') || 'Move'}
+                            >
+                                <Move size={18} />
+                            </button>
+                        )}
 
                         <button
                             onClick={() => onDownload(selectedFiles)}
@@ -66,7 +71,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                             <Download size={18} />
                         </button>
 
-                        {isSingle && (
+                        {isSingle && onRename && (
                             <button
                                 onClick={() => onRename(selectedFiles[0])}
                                 className={styles.actionButton}
@@ -76,15 +81,17 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                             </button>
                         )}
 
-                        <button
-                            onClick={() => onDelete(selectedFiles)}
-                            className={styles.deleteButton}
-                            title={t('common.delete') || 'Delete'}
-                        >
-                            <Trash2 size={18} />
-                        </button>
+                        {onDelete && (
+                            <button
+                                onClick={() => onDelete(selectedFiles)}
+                                className={styles.deleteButton}
+                                title={t('common.delete') || 'Delete'}
+                            >
+                                <Trash2 size={18} />
+                            </button>
+                        )}
 
-                        {isSingle && allowSharing && (
+                        {isSingle && onShare && allowSharing && (
                             <button
                                 onClick={() => onShare(selectedFiles[0])}
                                 className={styles.actionButton}
@@ -94,7 +101,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                             </button>
                         )}
 
-                        {isSingle && (
+                        {isSingle && onInfo && (
                             <button
                                 onClick={() => onInfo(selectedFiles[0])}
                                 className={styles.infoButton}

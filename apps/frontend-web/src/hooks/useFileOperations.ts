@@ -1,16 +1,25 @@
-import { useState, useRef, useCallback } from 'react';
+import { useCallback } from 'react';
+import { useEventCallback } from './useEventCallback';
 import { apiClient, buildUploadForm, isApiError, apiUrl, routes } from '../lib/api';
 import { chunkInos, copyFailureKey } from './batchCopy';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../types';
 import { useFileUploadGlobal } from '../contexts/FileUploadContext';
+import { useNewItemDraft } from './useNewItemDraft';
+import { useItemDownload } from './useItemDownload';
 
-type CreateItemKind = 'folder' | 'file';
-
-const createRenameConflictError = (message: string) => {
-    const error = new Error(message) as Error & { code?: string };
-    error.code = 'NAME_CONFLICT';
-    return error;
+/**
+ * The error a rename's dialog shows: a taken name (409) is its own kind
+ * (`NAME_CONFLICT`, with the sentence for it), anything else is the generic
+ * one. The explorer's rename and a share's both end here.
+ */
+export const renameError = (err: unknown, newName: string, t: (key: string, options?: Record<string, unknown>) => unknown): Error => {
+    if (isApiError(err) && err.status === 409) {
+        const error = new Error(t('shared.actions.renameConflict.message', { name: newName }) as string) as Error & { code?: string };
+        error.code = 'NAME_CONFLICT';
+        return error;
+    }
+    return new Error(t('hooks.renameFailed') as string);
 };
 
 interface UseFileOperationsProps {
@@ -28,72 +37,76 @@ interface UseFileOperationsProps {
  */
 export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSuccess, onNameConflict }: UseFileOperationsProps) => {
     const { t } = useTranslation();
-    const [isCreatingFolder, setIsCreatingFolder] = useState(false);
-    const [createItemKind, setCreateItemKind] = useState<CreateItemKind>('folder');
-    const [newFolderName, setNewFolderName] = useState(t('hooks.newFolderDefault'));
-    const newFolderInputRef = useRef<HTMLInputElement>(null);
+    const draft = useNewItemDraft();
+    const { creating: isCreatingFolder, kind: createItemKind, name: newFolderName, setName: setNewFolderName, inputRef: newFolderInputRef } = draft;
+    const { cancel: stopCreating, finish: finishCreating, begin: beginCreating } = draft;
 
-    const [downloadLoading, setDownloadLoading] = useState(false);
+    const { downloadLoading, handleDownload } = useItemDownload();
 
-    const getDefaultCreateName = useCallback((kind: CreateItemKind) => (
-        kind === 'file' ? t('hooks.newFileDefault') : t('hooks.newFolderDefault')
-    ), [t]);
+    /** One try at creating `name` in the open folder (it throws what the server refused with). */
+    const createOnce = async (name: string, overwrite: boolean): Promise<Inode> => {
+        if (createItemKind === 'file') {
+            const formData = buildUploadForm({
+                parentId: currentIno,
+                overwrite,
+                file: new File([''], name, { type: 'text/plain' }),
+            });
+            const response = await apiClient.post<Inode>(apiUrl(routes.upload), formData, {
+                headers: { 'Content-Type': 'multipart/form-data' }
+            });
+            return response.data;
+        }
+        const response = await apiClient.post<Inode>(apiUrl(routes.directories), {
+            parent_id: currentIno,
+            name,
+            overwrite
+        });
+        return response.data;
+    };
 
-    const confirmCreateItem = useCallback(async (overwrite = false) => {
-        if (!newFolderName.trim()) {
-            setIsCreatingFolder(false);
+    const reportCreateFailure = (err: unknown) => {
+        console.error(err);
+        alert(createItemKind === 'file' ? t('hooks.createFileFailed') : t('hooks.createFolderFailed'));
+        finishCreating();
+    };
+
+    /** The name is taken and the answer to the question was "replace". */
+    const createOverwriting = useEventCallback(async (name: string) => {
+        try {
+            const createdInode = await createOnce(name, true);
+            finishCreating();
+            onCreateSuccess?.(createdInode);
+        } catch (err) {
+            reportCreateFailure(err);
+        }
+    });
+
+    const confirmCreateItem = useEventCallback(async () => {
+        const name = newFolderName.trim();
+        if (!name) {
+            stopCreating();
             return;
         }
-        const name = newFolderName.trim();
         try {
-            let createdInode: Inode;
-            if (createItemKind === 'file') {
-                const formData = buildUploadForm({
-                    parentId: currentIno,
-                    overwrite,
-                    file: new File([''], name, { type: 'text/plain' }),
-                });
-                const response = await apiClient.post<Inode>(apiUrl(routes.upload), formData, {
-                    headers: { 'Content-Type': 'multipart/form-data' }
-                });
-                createdInode = response.data;
-            } else {
-                const response = await apiClient.post<Inode>(apiUrl(routes.directories), {
-                    parent_id: currentIno,
-                    name,
-                    overwrite
-                });
-                createdInode = response.data;
-            }
-            setIsCreatingFolder(false);
-            setNewFolderName(getDefaultCreateName(createItemKind));
+            const createdInode = await createOnce(name, false);
+            finishCreating();
             onCreateSuccess?.(createdInode);
         } catch (err) {
             if (isApiError(err) && err.status === 409) {
-                onNameConflict(name, () => { void confirmCreateItem(true); });
+                onNameConflict(name, () => { void createOverwriting(name); });
                 return;
             }
-            console.error(err);
-            alert(createItemKind === 'file' ? t('hooks.createFileFailed') : t('hooks.createFolderFailed'));
-            setIsCreatingFolder(false);
-            setNewFolderName(getDefaultCreateName(createItemKind));
+            reportCreateFailure(err);
         }
-    }, [newFolderName, currentIno, createItemKind, getDefaultCreateName, onCreateSuccess, onNameConflict, t]);
-
-    const handleCreateItem = useCallback((kind: CreateItemKind) => {
-        setCreateItemKind(kind);
-        setIsCreatingFolder(true);
-        setNewFolderName(getDefaultCreateName(kind));
-        setTimeout(() => newFolderInputRef.current?.select(), 50);
-    }, [getDefaultCreateName]);
+    });
 
     const handleCreateFolder = useCallback(() => {
-        handleCreateItem('folder');
-    }, [handleCreateItem]);
+        beginCreating('folder');
+    }, [beginCreating]);
 
     const handleCreateFile = useCallback(() => {
-        handleCreateItem('file');
-    }, [handleCreateItem]);
+        beginCreating('file');
+    }, [beginCreating]);
 
     const { handleDelete: handleJobDelete } = useFileUploadGlobal();
 
@@ -104,42 +117,6 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
         setSelectedFiles([]);
     }, [handleJobDelete, setSelectedFiles]);
 
-    const handleDownload = useCallback(async (items: Inode[]) => {
-        if (items.length === 0) return;
-        setDownloadLoading(true);
-
-        try {
-            const uuids = items.map((item) => item.file_uuid).filter((uuid): uuid is string => Boolean(uuid));
-            if (uuids.length === 0) {
-                alert(t('hooks.noContent'));
-            } else if (uuids.length === 1) {
-                // One file (as an attachment) or one folder (as a ZIP), streamed
-                // to disk by the browser rather than held in memory.
-                const link = document.createElement('a');
-                link.href = apiUrl(routes.download, { query: { uuid: uuids[0] } });
-                link.download = items[0].kind === 'File' ? items[0].name : `${items[0].name}.zip`;
-                document.body.appendChild(link);
-                link.click();
-                link.remove();
-            } else {
-                const response = await apiClient.post(apiUrl(routes.download), { uuids }, { responseType: 'blob' });
-                const url = window.URL.createObjectURL(new Blob([response.data]));
-                const link = document.createElement('a');
-                link.href = url;
-                link.setAttribute('download', 'selected.zip');
-                document.body.appendChild(link);
-                link.click();
-                link.remove();
-                window.URL.revokeObjectURL(url);
-            }
-        } catch (error) {
-            console.error('Download failed:', error);
-            alert(t('hooks.downloadFailed'));
-        } finally {
-            setDownloadLoading(false);
-        }
-    }, [t]);
-
     const handleRename = useCallback(async (ino: number, newName: string) => {
         try {
             await apiClient.post(apiUrl(routes.fileRename, { ino }), {
@@ -147,14 +124,7 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
             });
         } catch (err) {
             console.error("Rename failed:", err);
-            if (isApiError(err) && err.status === 409) {
-                throw createRenameConflictError(
-                    t('shared.actions.renameConflict.message', {
-                        name: newName,
-                    }) as string
-                );
-            }
-            throw new Error(t('hooks.renameFailed') as string);
+            throw renameError(err, newName, t);
         }
     }, [t]);
 
@@ -198,7 +168,7 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
 
     return {
         isCreatingFolder,
-        setIsCreatingFolder, // Exposed for external control if needed
+        cancelCreateItem: stopCreating,
         createItemKind,
         newFolderName,
         setNewFolderName,
