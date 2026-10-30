@@ -69,7 +69,7 @@
 | AR-110 | 行わない (上の理由) | ✅ 行わない |
 | AR-27 | 中継の表を 1 つに | ✅ 描いた Caddyfile を前後で diff (本番・dev とも差 0)・cargo setup_script 30 件・vitest proxyRoutes.contract 5 件・tsc/eslint・Vite の設定を実際に読み込んで 11 経路と FS_API_PORT ([prs](../../prs/architecture-review-proxy-routes-2026-10-30.md)) |
 | AR-28 | 共有のページの HTML を試験で確かめる | ✅ 試験が無かったので足した: cargo `share_page_html` 1 件・`api::shares` 96 件・clippy 指摘なし ([prs](../../prs/share-page-html-test-2026-10-30.md)) |
-| AR-37 | 設定の既定値を Python に重ねない | |
+| AR-37 | 設定の既定値を Python に重ねない | ✅ ai-worker の unittest 133 件 (dev の venv)・番人 test_worker_settings 7 件 (表の既定・足りない値で起動が止まる・表の名前の getenv が戻ると落ちる)・check-settings-registry.sh 全 OK ([prs](../../prs/ai-worker-settings-2026-10-30.md)) |
 | AR-80・81 | プレビューでできることをファイルで決める | |
 | AR-82・86 | 形式の対応を表に寄せる・zip の判定を 1 つに | |
 | AR-84 | 共有のページの一覧の操作をエクスプローラと共有 | ✅ tsc・eslint・vitest 146 ファイル・エクスプローラの台本全部と新しい shared-write-ops・shared-drop-upload・shared-touch が通る (前の版で shared-write-ops・shared-drop-upload は同じく通り shared-touch は無い)・画面 misc-share-files(-mobile) TOTAL 0 ([prs](../../prs/shared-view-state-and-ops-2026-10-30.md)) |

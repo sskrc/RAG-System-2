@@ -181,7 +181,8 @@ BEGIN {
   for (h in known) alt = alt (alt == "" ? "" : "|") h
   if (alt != "") helperRe = "(^|[^A-Za-z0-9_])(" alt ")[ \t]*\\("
   if (SRCLANG == "py")
-    varRe = "(^|[^A-Za-z0-9_.])os\\.(getenv[ \t]*\\(|environ\\.get[ \t]*\\(|environ[ \t]*\\[)"
+    # os.getenv(...) と、WorkerSettings.read (ai_worker_common.py) の variable.text("NAME") などの読み口。
+    varRe = "(^|[^A-Za-z0-9_.])(os\\.(getenv[ \t]*\\(|environ\\.get[ \t]*\\(|environ[ \t]*\\[)|variable\\.(text|whole|flag|paths)[ \t]*\\()"
   else
     varRe = "(^|[^A-Za-z0-9_])env::var(_os)?[ \t]*\\("
   n = 0
