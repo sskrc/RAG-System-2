@@ -3,15 +3,20 @@
 //! and not in the backend's own process (open-research-priority-fixes-2026-10-26.md).
 //!
 //! The backend runs as root and holds every user's files. These read a
-//! stranger's bytes with C code (libunrar, SQLite, zstd) or with an
-//! archive's own bomb to dig through (a 7z header), so a crafted file that
-//! takes the parser over gets the converter user's uid in an empty mount
-//! namespace instead.
+//! stranger's bytes with C code (libunrar, SQLite, zstd), with an archive's
+//! own bomb to dig through (a 7z), or with a decoder of a format of its own
+//! (the `image` crate, `delharc`, `cab`, `icns`, a PE's icon, an ANI cursor),
+//! so a crafted file that takes the parser over gets the converter user's uid
+//! in an empty mount namespace instead (security-leftovers-fixes-2026-10-30.md 39).
+//! What stays in the backend is `yrs` (a collaborative session's state lives
+//! in the backend's memory) and what a converter wrote itself (an
+//! ImageMagick, ffmpeg or heif PNG).
 //!
 //! One command per run, the input file handed over as a descriptor
 //! (`--fd N`) or, for a library that opens a path of its own (libunrar,
-//! SQLite), as a copy in the run's workspace (`--file NAME`: the working
-//! directory is the workspace). A descriptor's own path, `/proc/self/fd/N`,
+//! SQLite) or that must read one file from the check to the end (a 7z: the
+//! backend's file could be replaced between its two reads), as a copy in the
+//! run's workspace (`--file NAME`: the working directory is the workspace). A descriptor's own path, `/proc/self/fd/N`,
 //! leads to the file where the backend sees it, and a converter's mount
 //! namespace does not show the data directory the file is in. The answer is
 //! on stdout and a failure's words on stderr with an exit status of 1. The
@@ -32,6 +37,14 @@ pub mod command {
     pub const RAR_EXTRACT: &str = "rar-extract";
     pub const SEVENZ_LIST: &str = "sevenz-list";
     pub const ZIP_ENTRY: &str = "zip-entry";
+    pub const SEVENZ_EXTRACT: &str = "sevenz-extract";
+    pub const LHA_LIST: &str = "lha-list";
+    pub const CAB_LIST: &str = "cab-list";
+    pub const IMAGE_SIZE: &str = "image-size";
+    pub const IMAGE_DECODE: &str = "image-decode";
+    pub const ANI_FRAME: &str = "ani-frame";
+    pub const PE_ICON: &str = "pe-icon";
+    pub const ICNS_PNG: &str = "icns-png";
 }
 
 /// The file a command reads: a descriptor the backend handed over, or a copy
@@ -78,9 +91,12 @@ pub struct Asked {
     pub limit: u64,
     /// The most a solid archive may decompress to reach the entry.
     pub skip_max: u64,
+    /// The longest side an image is reduced to before it is sent (0: not
+    /// reduced beyond [`IMAGE_OUT_MAX_PIXELS`]).
+    pub max_edge: u32,
 }
 
-/// The command line of a run: `<command> [<subject>] [--limit N] [--skip-max N] --fd N`.
+/// The command line of a run: `<command> [<subject>] [--limit N] [--skip-max N] [--max-edge N] --fd N`.
 pub fn parse_arguments(args: &[String]) -> Result<(Asked, InputArg), String> {
     let mut asked = Asked::default();
     let mut input = None;
@@ -89,11 +105,12 @@ pub fn parse_arguments(args: &[String]) -> Result<(Asked, InputArg), String> {
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--file" => input = Some(InputArg::Named(iter.next().ok_or("--file needs a name")?.clone())),
-            "--fd" | "--limit" | "--skip-max" => {
+            "--fd" | "--limit" | "--skip-max" | "--max-edge" => {
                 let number: u64 = iter.next().and_then(|value| value.parse().ok()).ok_or_else(|| format!("{arg} needs a number"))?;
                 match arg.as_str() {
                     "--fd" => input = Some(InputArg::Fd(i32::try_from(number).map_err(|_| "--fd is too large".to_string())?)),
                     "--limit" => asked.limit = number,
+                    "--max-edge" => asked.max_edge = u32::try_from(number).map_err(|_| "--max-edge is too large".to_string())?,
                     _ => asked.skip_max = number,
                 }
             }
@@ -172,6 +189,39 @@ pub fn dispatch(asked: &Asked, input: Input) -> Result<Vec<u8>, String> {
             json(&listing.into_answer())
         }
         command::ZIP_ENTRY => zip_entry(input.into_file()?, &asked.subject, asked.limit),
+        command::SEVENZ_EXTRACT => sevenz_entry(input.into_file()?, &asked.subject, asked.limit, asked.skip_max),
+        command::LHA_LIST => {
+            let mut listing = ArchiveListing::default();
+            lha_list(input.into_file()?, &mut listing)?;
+            json(&listing.into_answer())
+        }
+        command::CAB_LIST => {
+            let mut listing = ArchiveListing::default();
+            cab_list(input.into_file()?, &mut listing)?;
+            json(&listing.into_answer())
+        }
+        command::IMAGE_SIZE => {
+            let reader = image::ImageReader::new(std::io::BufReader::new(input.into_file()?))
+                .with_guessed_format()
+                .map_err(|error| error.to_string())?;
+            let (width, height) = reader.into_dimensions().map_err(|error| error.to_string())?;
+            json(&[width, height])
+        }
+        command::IMAGE_DECODE => {
+            let bytes = super::thumbnail::read_capped(input.into_file()?)?;
+            let orientation = super::exif_orientation::read_orientation_from_bytes(&bytes).unwrap_or(0);
+            let decoded = super::thumbnail::decode_image(&bytes).map_err(|error| error.to_string())?;
+            Ok(image_answer(decoded, asked.max_edge, orientation))
+        }
+        command::ANI_FRAME => {
+            let frame = super::ani_cursor::first_frame_from_file(input.into_file()?)?;
+            Ok(image_answer(frame, asked.max_edge, 0))
+        }
+        command::PE_ICON => {
+            let icon = super::pe_icon::extract_primary_icon_from_reader(input.into_file()?).ok_or("no icon in this file")?;
+            Ok(image_answer(icon, asked.max_edge, 0))
+        }
+        command::ICNS_PNG => icns_png(input.into_file()?),
         other => Err(format!("no such command: {other}")),
     }
 }
@@ -273,4 +323,231 @@ fn zip_entry(file: File, target_path: &str, limit: u64) -> Result<Vec<u8>, Strin
         return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
     }
     Ok(bytes)
+}
+
+/// The entries of an LHA / LZH archive.
+fn lha_list(file: File, listing: &mut ArchiveListing) -> Result<(), String> {
+    let mut reader = std::io::BufReader::new(file);
+    // delharc::LhaError is generic, use std::io::Error as the generic argument
+    while let Some(header) = delharc::LhaHeader::read(&mut reader).map_err(|e: delharc::LhaError<std::io::Error>| e.to_string())? {
+        let name = header.parse_pathname_to_str();
+        let last_modified = Some(header.last_modified.to_string());
+        if !listing.push(name.as_bytes(), header.original_size, header.is_directory(), last_modified, false) {
+            break;
+        }
+        // The next header is after this entry's packed bytes: a header read
+        // is not a read of the entry (without this, a second entry read the
+        // first's data as a header and the listing failed).
+        let packed = i64::try_from(header.compressed_size).map_err(|_| "an entry is too large".to_string())?;
+        reader.seek_relative(packed).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// The entries of a cabinet.
+fn cab_list(file: File, listing: &mut ArchiveListing) -> Result<(), String> {
+    let cabinet = cab::Cabinet::new(file).map_err(|e| e.to_string())?;
+    'folders: for folder in cabinet.folder_entries() {
+        for entry in folder.file_entries() {
+            if !listing.push(entry.name().as_bytes(), entry.uncompressed_size() as u64, false, None, false) {
+                break 'folders;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The bytes of the entry `target_path` of the 7z in `file`: refused when it
+/// is declared larger than `limit`, and not looked for through more than
+/// `skip_max` bytes of a solid block.
+///
+/// The header is read by [`super::sevenz_open::read`] and the block of the
+/// entry is checked before it is decoded, so a file that declares a header or
+/// a dictionary of gigabytes is refused (SD-2). Only the block the entry is
+/// in is decoded, by one thread. The entries in front of it in the block are
+/// decoded and dropped, up to `skip_max` bytes: the decoder is one stream
+/// through the block, and an entry that was not read left the next one reading
+/// from the wrong place. `file` is the helper's own copy, so what was checked
+/// is what is decoded.
+fn sevenz_entry(mut file: File, target_path: &str, limit: u64, skip_max: u64) -> Result<Vec<u8>, String> {
+    let archive = super::sevenz_open::read(&mut file)?;
+    let Some(file_index) = archive.files.iter().position(|entry| entry.name() == target_path) else {
+        return Err(format!("FILE_NOT_FOUND: {target_path}"));
+    };
+    let entry = &archive.files[file_index];
+    if entry.size() > limit {
+        return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
+    }
+    let block_index = archive.stream_map.file_block_index.get(file_index).copied().flatten().filter(|_| entry.has_stream && entry.size() > 0);
+    let Some(block_index) = block_index else {
+        // A directory or an empty file has no data to decode.
+        return Ok(Vec::new());
+    };
+    super::sevenz_open::check_block(&archive, block_index)?;
+
+    let password = sevenz_rust2::Password::empty();
+    let mut found: Option<Result<Vec<u8>, String>> = None;
+    let mut stopped: Option<String> = None;
+    let mut skipped = 0u64;
+    sevenz_rust2::BlockDecoder::new(1, block_index, &archive, &password, &mut file)
+        .for_each_entries(&mut |current, reader| {
+            let mut chunk = vec![0u8; ARCHIVE_STREAM_CHUNK];
+            if std::ptr::eq(current, entry) {
+                let mut bytes = Vec::new();
+                loop {
+                    let read = reader.read(&mut chunk)?;
+                    if read == 0 {
+                        break;
+                    }
+                    bytes.extend_from_slice(&chunk[..read]);
+                    if bytes.len() as u64 > limit {
+                        found = Some(Err(ARCHIVE_ENTRY_TOO_LARGE.to_string()));
+                        return Ok(false);
+                    }
+                }
+                found = Some(Ok(bytes));
+                return Ok(false);
+            }
+            loop {
+                let read = reader.read(&mut chunk)?;
+                if read == 0 {
+                    return Ok(true);
+                }
+                skipped += read as u64;
+                if skipped > skip_max {
+                    stopped = Some(ARCHIVE_SKIP_TOO_LARGE.to_string());
+                    return Ok(false);
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    if let Some(reason) = stopped {
+        return Err(reason);
+    }
+    found.unwrap_or_else(|| Err(format!("FILE_NOT_FOUND: {target_path}")))
+}
+
+/// The largest icon of an `.icns`, as the PNG the icns crate writes.
+fn icns_png(file: File) -> Result<Vec<u8>, String> {
+    let family = icns::IconFamily::read(file).map_err(|error| error.to_string())?;
+    for icon_type in [
+        icns::IconType::RGBA32_512x512,
+        icns::IconType::RGBA32_256x256,
+        icns::IconType::RGB24_128x128,
+        icns::IconType::RGB24_48x48,
+        icns::IconType::RGB24_32x32,
+        icns::IconType::RGB24_16x16,
+    ] {
+        if let Ok(image) = family.get_icon_with_type(icon_type) {
+            let mut buf = Vec::new();
+            if image.write_png(&mut buf).is_ok() {
+                return Ok(buf);
+            }
+        }
+    }
+    Err("no icon of a size this reads".to_string())
+}
+
+// What the image commands print: the picture as pixels, not as a file format,
+// so the backend decodes nothing of what a stranger wrote.
+
+/// The most pixels an image answer carries: its RGBA bytes must fit the
+/// converter's stdout (256 MiB), and a larger picture is reduced here, in
+/// the helper, whose address space is bounded.
+pub const IMAGE_OUT_MAX_PIXELS: u64 = 60_000_000;
+/// The bytes in front of the pixels: the original's width and height, the
+/// answer's width and height (4 each, little-endian), the EXIF orientation
+/// (2; 0 when the bytes were not one this reads), and whether the picture has
+/// alpha (1).
+const IMAGE_HEADER_BYTES: usize = 19;
+
+/// What an image command answered.
+pub struct DecodedImage {
+    pub image: image::DynamicImage,
+    /// EXIF orientation (1-8) the file's own bytes carry; `None` when they
+    /// are not a format the orientation reader knows.
+    pub orientation: Option<u16>,
+}
+
+/// The picture reduced to `max_edge` (when it is above 0) and to
+/// [`IMAGE_OUT_MAX_PIXELS`], as the bytes the backend reads back
+/// ([`read_image_answer`]).
+fn image_answer(image: image::DynamicImage, max_edge: u32, orientation: u16) -> Vec<u8> {
+    image_answer_within(image, max_edge, orientation, IMAGE_OUT_MAX_PIXELS)
+}
+
+fn image_answer_within(image: image::DynamicImage, max_edge: u32, orientation: u16, max_pixels: u64) -> Vec<u8> {
+    let (original_width, original_height) = (image.width(), image.height());
+    let has_alpha = image.color().has_alpha();
+    let mut image = image;
+    if max_edge > 0 && original_width.max(original_height) > max_edge {
+        image = image.thumbnail(max_edge, max_edge);
+    }
+    let pixels = u64::from(image.width()) * u64::from(image.height());
+    if pixels > max_pixels {
+        let scale = (max_pixels as f64 / pixels as f64).sqrt();
+        image = image.thumbnail(((f64::from(image.width()) * scale) as u32).max(1), ((f64::from(image.height()) * scale) as u32).max(1));
+    }
+    let (width, height) = (image.width(), image.height());
+    let mut out = Vec::with_capacity(IMAGE_HEADER_BYTES + width as usize * height as usize * 4);
+    for value in [original_width, original_height, width, height] {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out.extend_from_slice(&orientation.to_le_bytes());
+    out.push(u8::from(has_alpha));
+    out.extend_from_slice(&image.into_rgba8().into_raw());
+    out
+}
+
+/// The picture an image command printed.
+pub fn read_image_answer(answer: Vec<u8>) -> Result<DecodedImage, String> {
+    if answer.len() < IMAGE_HEADER_BYTES {
+        return Err("the parser helper's picture has no header".to_string());
+    }
+    let number = |at: usize| answer.get(at..at + 4).map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
+    let (Some(width), Some(height)) = (number(8), number(12)) else {
+        return Err("the parser helper's picture has no header".to_string());
+    };
+    let orientation = u16::from_le_bytes([answer[16], answer[17]]);
+    let has_alpha = answer[18] != 0;
+    let expected = u64::from(width) * u64::from(height) * 4;
+    if answer.len() as u64 != IMAGE_HEADER_BYTES as u64 + expected {
+        return Err("the parser helper's picture is not the size it says".to_string());
+    }
+    let pixels = answer[IMAGE_HEADER_BYTES..].to_vec();
+    let image = image::RgbaImage::from_raw(width, height, pixels).ok_or("the parser helper's picture is not the size it says")?;
+    // A picture without alpha comes back without it (the RGBA the helper
+    // prints has an opaque fourth channel).
+    let image = if has_alpha {
+        image::DynamicImage::ImageRgba8(image)
+    } else {
+        image::DynamicImage::ImageRgb8(image::DynamicImage::ImageRgba8(image).to_rgb8())
+    };
+    Ok(DecodedImage {
+        image,
+        orientation: (orientation != 0).then_some(orientation),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A picture past the pixel limit is reduced to it (whatever edge was
+    /// asked for), keeping its shape, so the answer fits the converter's
+    /// stdout; one within it is sent whole.
+    #[test]
+    fn a_picture_past_the_pixel_limit_is_reduced() {
+        let picture = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(400, 200, image::Rgb([1, 2, 3])));
+        let whole = read_image_answer(image_answer_within(picture.clone(), 0, 6, 80_000)).unwrap();
+        assert_eq!((whole.image.width(), whole.image.height(), whole.orientation), (400, 200, Some(6)));
+        let reduced = read_image_answer(image_answer_within(picture, 0, 0, 20_000)).unwrap();
+        assert!(u64::from(reduced.image.width()) * u64::from(reduced.image.height()) <= 20_000);
+        assert_eq!(reduced.image.width() / reduced.image.height(), 2);
+        assert_eq!(reduced.orientation, None);
+        assert!(read_image_answer(vec![0; 10]).is_err());
+        let mut cut = image_answer(image::DynamicImage::ImageRgb8(image::RgbImage::new(4, 4)), 0, 0);
+        cut.pop();
+        assert!(read_image_answer(cut).is_err());
+    }
 }

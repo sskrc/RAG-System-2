@@ -23,7 +23,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [architecture-review-remaining-2026-10-26.md](research/open/architecture-review-remaining-2026-10-26.md) | 設計の監査 (AR-1〜119) の方針が全段済んだ後に残った 14 項目。済んだ AR-39・AR-48・AR-55 は [architecture-review-remaining-2026-10-19.md](research/done/architecture-review-remaining-2026-10-19.md)、そのほかの済んだ部分は [元の文書](research/done/architecture-review-2026-10-10.md)。直し方は [architecture-review-leftovers-2026-10-30.md](plan/open/architecture-review-leftovers-2026-10-30.md) |
-| [security-leftovers-remaining-2026-10-26.md](research/open/security-leftovers-remaining-2026-10-26.md) | セキュリティの精査で見送ったもの・見ていない範囲・直した後に残った別の問題 (旧 remaining.md の 38〜47 の残り)。直し方は [security-leftovers-fixes-2026-10-30.md](plan/open/security-leftovers-fixes-2026-10-30.md) |
+| [security-leftovers-remaining-2026-10-31.md](research/open/security-leftovers-remaining-2026-10-31.md) | セキュリティの精査で見送ったもの・見ていない範囲・直した後に残った別の問題 (旧 remaining.md の 38〜47 の残り。済んだ 39 と 46 の 7z は [security-leftovers-remaining-2026-10-26.md](research/done/security-leftovers-remaining-2026-10-26.md))。直し方は [security-leftovers-fixes-2026-10-30.md](plan/open/security-leftovers-fixes-2026-10-30.md) |
 | [yue2-capabilities-2026-10-29.md](research/open/yue2-capabilities-2026-10-29.md) | YuE2 と YuE2-Turbo でできること。方針 [yue2-music-backends-2026-10-29.md](plan/open/yue2-music-backends-2026-10-29.md) の実機の段が残る |
 
 ### plan/open

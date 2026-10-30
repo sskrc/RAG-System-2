@@ -208,17 +208,9 @@ pub fn list_archive(
         let mut archive = tar::Archive::new(CappedReader::new(file, max_read, &cut, cancel));
         list_tar_entries(archive.entries_with_seek().map_err(|e| e.to_string())?, &cut, &mut listing)?;
     } else if filename.ends_with(".lzh") || filename.ends_with(".lha") {
-        let mut reader = std::io::BufReader::new(file);
-        // delharc::LhaError is generic, use std::io::Error as the generic argument
-        while let Some(header) = delharc::LhaHeader::read(&mut reader)
-            .map_err(|e: delharc::LhaError<std::io::Error>| e.to_string())?
-        {
-            let name = header.parse_pathname_to_str();
-            let last_modified = Some(header.last_modified.to_string());
-            if !listing.push(name.as_bytes(), header.original_size, header.is_directory(), last_modified, false) {
-                break;
-            }
-        }
+        // delharc reads a stranger's bytes: in the parser helper.
+        let answer = crate::common::parse_helper::list(crate::common::parse_run::command::LHA_LIST, path)?;
+        listing.take_answer(answer);
     } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
         // libunrar is C: it reads the file in the parser helper, as the
         // converter user (open-research-priority-fixes-2026-10-26.md).
@@ -236,14 +228,8 @@ pub fn list_archive(
         let mut archive = tar::Archive::new(CappedReader::new(bzip2::read::BzDecoder::new(file), max_read, &cut, cancel));
         list_tar_entries(archive.entries().map_err(|e| e.to_string())?, &cut, &mut listing)?;
     } else if filename.ends_with(".cab") {
-        let cabinet = cab::Cabinet::new(file).map_err(|e| e.to_string())?;
-        'folders: for folder in cabinet.folder_entries() {
-            for file in folder.file_entries() {
-                if !listing.push(file.name().as_bytes(), file.uncompressed_size() as u64, false, None, false) {
-                    break 'folders;
-                }
-            }
-        }
+        let answer = crate::common::parse_helper::list(crate::common::parse_run::command::CAB_LIST, path)?;
+        listing.take_answer(answer);
     } else {
         return Err("Unsupported archive format".to_string());
     }
@@ -474,12 +460,6 @@ impl ArchiveEntrySink {
         }
     }
 
-    /// Whether the client has gone away, for work that goes on between
-    /// sends (reading past entries to reach the one asked for).
-    fn client_is_gone(&self) -> bool {
-        self.chunks.is_gone() || self.head.as_ref().is_some_and(|head| head.is_closed())
-    }
-
     /// The end of the extraction: an error before the first byte becomes the
     /// answer's status; one after it breaks the stream, so the client sees a
     /// failed download rather than a short file.
@@ -505,77 +485,6 @@ fn read_in_process(method: zip::CompressionMethod) -> bool {
     matches!(method, zip::CompressionMethod::Stored | zip::CompressionMethod::Deflated | zip::CompressionMethod::Deflate64)
 }
 
-/// Send the entry `target_path` of the 7z in `file` to `sink`.
-///
-/// The header is read by [`crate::common::sevenz_open::read`] and the block of
-/// the entry is checked before it is decoded, so a file that declares a
-/// header or a dictionary of gigabytes is refused (SD-2). Only the block the
-/// entry is in is decoded, by one thread. The entries in front of it in the
-/// block are decoded and dropped, up to `skip_max` bytes: the decoder is one
-/// stream through the block, and an entry that was not read left the next one
-/// reading from the wrong place (the second file of a solid archive failed its
-/// check).
-pub fn extract_sevenz_entry(
-    mut file: std::fs::File,
-    target_path: &str,
-    sink: &mut ArchiveEntrySink,
-    skip_max: u64,
-) -> Result<(), String> {
-    let archive = crate::common::sevenz_open::read(&mut file)?;
-    let Some(file_index) = archive.files.iter().position(|entry| entry.name() == target_path) else {
-        return Err(format!("FILE_NOT_FOUND: {}", target_path));
-    };
-    let entry = &archive.files[file_index];
-    if entry.size() > sink.limit {
-        return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
-    }
-    let block_index = archive
-        .stream_map
-        .file_block_index
-        .get(file_index)
-        .copied()
-        .flatten()
-        .filter(|_| entry.has_stream && entry.size() > 0);
-    let Some(block_index) = block_index else {
-        // A directory or an empty file has no data to decode.
-        return sink.send(std::io::empty(), Some(0));
-    };
-    crate::common::sevenz_open::check_block(&archive, block_index)?;
-
-    let password = sevenz_rust2::Password::empty();
-    let mut sent: Option<Result<(), String>> = None;
-    let mut stopped: Option<String> = None;
-    let mut skipped = 0u64;
-    sevenz_rust2::BlockDecoder::new(1, block_index, &archive, &password, &mut file)
-        .for_each_entries(&mut |current, reader| {
-            if std::ptr::eq(current, entry) {
-                sent = Some(sink.send(reader, Some(entry.size())));
-                return Ok(false);
-            }
-            let mut buffer = vec![0u8; ARCHIVE_STREAM_CHUNK];
-            loop {
-                if sink.client_is_gone() {
-                    stopped = Some("the client went away".to_string());
-                    return Ok(false);
-                }
-                let read = reader.read(&mut buffer)?;
-                if read == 0 {
-                    return Ok(true);
-                }
-                skipped += read as u64;
-                if skipped > skip_max {
-                    stopped = Some(ARCHIVE_SKIP_TOO_LARGE.to_string());
-                    return Ok(false);
-                }
-            }
-        })
-        .map_err(|e| e.to_string())?;
-    if let Some(reason) = stopped {
-        return Err(reason);
-    }
-    sent.unwrap_or_else(|| Err(format!("FILE_NOT_FOUND: {}", target_path)))
-}
-
 /// Find `target_path` in the archive at `physical_path` and send it to `sink`.
 pub fn extract_archive_entry(
     physical_path: &std::path::Path,
@@ -583,9 +492,8 @@ pub fn extract_archive_entry(
     target_path: &str,
     sink: &mut ArchiveEntrySink,
 ) -> Result<(), String> {
-    let file = std::fs::File::open(physical_path).map_err(|e| e.to_string())?;
-
     if is_zip_container(filename) {
+        let file = std::fs::File::open(physical_path).map_err(|e| e.to_string())?;
         let mut archive = crate::common::zip_open::open(file)?;
         // An entry that a C library decompresses (zstd, bzip2, xz...) is
         // decompressed in the parser helper; the stored, deflate and deflate64
@@ -611,7 +519,11 @@ pub fn extract_archive_entry(
         let declared = entry.size();
         sink.send(entry, Some(declared))
     } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
-        extract_sevenz_entry(file, target_path, sink, ARCHIVE_SOLID_SKIP_MAX_BYTES)
+        // The header is checked and the block decoded in the parser helper,
+        // from a copy of the file that only it holds, whole, within the limit.
+        let bytes = crate::common::parse_helper::sevenz_entry(physical_path, target_path, sink.limit, ARCHIVE_SOLID_SKIP_MAX_BYTES)?;
+        let declared = bytes.len() as u64;
+        sink.send(std::io::Cursor::new(bytes), Some(declared))
     } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
         // libunrar is C: the entry is unpacked in the parser helper, whole,
         // within the limit (a solid archive is not dug through past the
@@ -638,8 +550,10 @@ mod sevenz_reader_tests {
         let (path, entry) = (path.to_path_buf(), entry.to_string());
         let worker = std::thread::spawn(move || {
             let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: outlet, limit };
-            let file = std::fs::File::open(&path).unwrap();
-            let result = extract_sevenz_entry(file, &entry, &mut sink, skip_max);
+            let result = crate::common::parse_helper::sevenz_entry(&path, &entry, limit, skip_max).and_then(|bytes| {
+                let declared = bytes.len() as u64;
+                sink.send(std::io::Cursor::new(bytes), Some(declared))
+            });
             sink.finish(result);
         });
         let head = head_rx.blocking_recv().unwrap();

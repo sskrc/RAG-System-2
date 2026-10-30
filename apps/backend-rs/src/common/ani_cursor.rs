@@ -12,7 +12,6 @@
 
 use image::DynamicImage;
 use std::io::Read;
-use std::path::Path;
 
 /// A larger file is not read: real cursors are a few hundred KB at most.
 pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -261,19 +260,12 @@ pub fn first_frame_from_bytes(buf: &[u8]) -> Result<DynamicImage, &'static str> 
     Ok(image)
 }
 
-/// The first frame of the file at `path`, or `None` when it is not a cursor
-/// this reads.
-pub fn first_frame(path: &Path) -> Option<DynamicImage> {
-    let file = std::fs::File::open(path).ok()?;
+/// The first frame of the cursor in `file`, or why it is not one this reads.
+/// Read in the parser helper (`common::parse_run`), not in the backend.
+pub fn first_frame_from_file(file: std::fs::File) -> Result<DynamicImage, String> {
     let mut buf = Vec::new();
-    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut buf).ok()?;
-    match first_frame_from_bytes(&buf) {
-        Ok(image) => Some(image),
-        Err(error) => {
-            tracing::debug!(path = %path.display(), error, "thumbnail: not an ANI this reads");
-            None
-        }
-    }
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut buf).map_err(|error| error.to_string())?;
+    first_frame_from_bytes(&buf).map_err(str::to_string)
 }
 
 #[cfg(test)]
@@ -360,10 +352,13 @@ mod tests {
         let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "ani-cursor").unwrap();
         let good = dir.path().join("busy.ani");
         std::fs::write(&good, cursor(2, false)).expect("write");
-        assert_eq!(first_frame(&good).map(|i| i.width()), Some(32));
+        assert_eq!(first_frame_from_file(std::fs::File::open(&good).unwrap()).map(|i| i.width()), Ok(32));
+        // And as the parser helper reads it for the backend.
+        assert_eq!(crate::common::parse_helper::ani_frame(&good).map(|frame| frame.image.width()), Ok(32));
         let bad = dir.path().join("fake.ani");
         std::fs::write(&bad, b"RIFF\x04\x00\x00\x00WAVE").expect("write");
-        assert!(first_frame(&bad).is_none());
+        assert!(first_frame_from_file(std::fs::File::open(&bad).unwrap()).is_err());
+        assert!(crate::common::parse_helper::ani_frame(&bad).is_err());
     }
 
     #[test]

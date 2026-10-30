@@ -134,7 +134,9 @@ fn extract_alpha_channel(rgba: &image::RgbaImage) -> GrayImage {
 }
 
 fn decode_with_image_crate(source_path: &Path) -> Option<DynamicImage> {
-    let image = image::ImageReader::open(source_path).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    // Decoded in the parser helper (the `image` crate reads a stranger's
+    // bytes there); a picture past its pixel limit comes reduced.
+    let image = crate::common::parse_helper::image(source_path, 0).ok()?.image;
     let orientation = crate::common::exif_orientation::read_orientation_numeric(source_path);
     Some(crate::common::exif_orientation::apply_orientation(image, orientation))
 }

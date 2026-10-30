@@ -834,10 +834,10 @@ pub async fn generate_photo_preview_file(
             } else if ext == "ani" {
                 // ImageMagick has no ANI reader, so the preview is the first
                 // frame, as the thumbnail is (ani-preview-derivative-2026-10-24.md).
-                crate::common::ani_cursor::first_frame(&read_path)
-                    .ok_or_else(|| "Could not read the first frame of the ANI cursor".to_string())
-                    .and_then(|image| {
-                        crate::common::thumbnail::encode_webp_lossy(&image, quality)
+                crate::common::parse_helper::ani_frame(&read_path)
+                    .map_err(|error| format!("Could not read the first frame of the ANI cursor: {error}"))
+                    .and_then(|frame| {
+                        crate::common::thumbnail::encode_webp_lossy(&frame.image, quality)
                             .ok_or_else(|| "Failed to encode ANI preview as WebP".to_string())
                     })
                     .and_then(|webp| write_derivative(&temp_path, &webp))
@@ -1010,8 +1010,9 @@ pub async fn generate_face_thumbnail_data(
             };
             crate::common::thumbnail::decode_image(&png_data).ok()?
         } else {
-            let image_data = crate::common::thumbnail::read_for_decode(&read_path)?;
-            let decoded = crate::common::thumbnail::decode_image(&image_data).ok()?;
+            // The user's picture is decoded by the parser helper; the crop is
+            // cut from what it sends, which is reduced past its pixel limit.
+            let decoded = crate::common::parse_helper::image(&read_path, 0).ok()?.image;
             let orientation = crate::common::exif_orientation::read_orientation_numeric(&read_path);
             crate::common::exif_orientation::apply_orientation(decoded, orientation)
         };

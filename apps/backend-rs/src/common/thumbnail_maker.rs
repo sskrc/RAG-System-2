@@ -214,6 +214,63 @@ fn decode_thumbnail_image(
     Some((image, true))
 }
 
+/// The thumbnail's WebP of an upright picture.
+fn thumbnail_webp(img: &image::DynamicImage) -> Option<Vec<u8>> {
+    let thumb = img.thumbnail(256, 256);
+    crate::common::thumbnail::encode_thumbnail_webp_lossy(&thumb)
+}
+
+/// The most of a file's head that says it is a HEIF family container.
+const HEIF_HEAD_BYTES: usize = 64 * 1024;
+
+fn file_head(path: &std::path::Path) -> Vec<u8> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    if let Ok(file) = std::fs::File::open(path) {
+        let _ = file.take(HEIF_HEAD_BYTES as u64).read_to_end(&mut head);
+    }
+    head
+}
+
+/// The orientation of a file whose bytes this does not parse, from exiftool
+/// for the formats that carry one.
+fn exiftool_orientation(path: &std::path::Path, extension: &str) -> u16 {
+    if crate::common::media_types::is_exif_rotatable_extension(extension) {
+        crate::common::exif_orientation::read_orientation_numeric(path)
+    } else {
+        1
+    }
+}
+
+/// The upright picture of the user's file at `path` (named `extension`),
+/// decoded by the parser helper (the `image` crate reads a stranger's bytes
+/// there, not in the backend) and reduced to 512 a side. A file the crate
+/// does not read is tried as a HEIF container, then as what its name says
+/// through ImageMagick.
+fn decode_user_picture(path: &std::path::Path, extension: &str) -> Option<image::DynamicImage> {
+    match crate::common::parse_helper::image(path, 512) {
+        Ok(decoded) => {
+            // Direct decodes keep the source orientation metadata, so normalize it here.
+            // The tag was read from the bytes in the helper; only formats
+            // that reader does not parse fall back to exiftool.
+            let orientation = decoded.orientation.unwrap_or_else(|| exiftool_orientation(path, extension));
+            return Some(crate::common::exif_orientation::apply_orientation(decoded.image, orientation));
+        }
+        Err(error) => tracing::debug!(path = %path.display(), %error, "thumbnail: the picture was not decoded directly"),
+    }
+    if looks_like_heif_family_container(&file_head(path)) {
+        let png = crate::common::thumbnail::decode_heic_primary_png(path, Some(512)).ok()?;
+        let image = crate::common::thumbnail::decode_image(&png).ok()?;
+        return Some(crate::common::exif_orientation::apply_orientation(image, exiftool_orientation(path, extension)));
+    }
+    // Read as what its name says, never as whatever its bytes look like: a
+    // `.jpg` of PostScript went to Ghostscript (PA-154).
+    crate::common::imagemagick::coder_for_extension(extension)?;
+    let args = vec!["-auto-orient".to_string(), "-thumbnail".to_string(), "512x512>".to_string()];
+    let output = run_thumbnail_imagemagick(path, extension, false, &args)?;
+    crate::common::thumbnail::decode_image(&output.stdout).ok()
+}
+
 pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> Option<Vec<u8>> {
     let read_path_buf = read_path.to_path_buf();
     let ext_string = ext.to_string();
@@ -299,11 +356,13 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             // Windows executables: render the embedded application icon
             // (icon index 0) with its transparency preserved. No icon group
             // means no thumbnail, and the client falls back to the generic icon.
-            let icon = crate::common::pe_icon::extract_primary_icon(&read_path_buf)?;
-            let icon = if icon.width() > 256 || icon.height() > 256 {
-                icon.thumbnail(256, 256)
-            } else {
-                icon
+            // Read in the parser helper, which reduces it to 256 a side.
+            let icon = match crate::common::parse_helper::pe_icon(&read_path_buf, 256) {
+                Ok(icon) => icon.image,
+                Err(error) => {
+                    tracing::debug!(%error, "thumbnail: no icon of this program");
+                    return None;
+                }
             };
             return crate::common::thumbnail::encode_webp_lossless_rgba(&icon);
         }
@@ -369,31 +428,20 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             output.stdout
         } else if is_ani {
             // ImageMagick has no ANI reader (ani-thumbnail-imagemagick-2026-10-23.md).
-            let frame = crate::common::ani_cursor::first_frame(&read_path_buf)?;
+            let frame = match crate::common::parse_helper::ani_frame(&read_path_buf) {
+                Ok(frame) => frame.image,
+                Err(error) => {
+                    tracing::debug!(path = %read_path_buf.display(), %error, "thumbnail: not an ANI this reads");
+                    return None;
+                }
+            };
             let mut buf = std::io::Cursor::new(Vec::new());
             frame.write_to(&mut buf, ImageFormat::Png).ok()?;
             buf.into_inner()
         } else if is_icns {
-            // Use icns crate to extract the largest icon
-            let file = std::fs::File::open(&read_path_buf).ok()?;
-            let icon_family = icns::IconFamily::read(file).ok()?;
-            // Try to get the highest resolution icon
-            for icon_type in [
-                icns::IconType::RGBA32_512x512,
-                icns::IconType::RGBA32_256x256,
-                icns::IconType::RGB24_128x128,
-                icns::IconType::RGB24_48x48,
-                icns::IconType::RGB24_32x32,
-                icns::IconType::RGB24_16x16,
-            ] {
-                if let Ok(image) = icon_family.get_icon_with_type(icon_type) {
-                    let mut buf = Vec::new();
-                    if image.write_png(&mut buf).is_ok() {
-                        return Some(buf); // Already PNG, image::load_from_memory will handle it
-                    }
-                }
-            }
-            return None;
+            // The icns crate reads it in the parser helper, which sends the
+            // largest icon as the PNG the crate wrote.
+            return crate::common::parse_helper::icns_png(&read_path_buf).ok();
         } else if is_heic {
             match crate::common::thumbnail::decode_heic_primary_png(&read_path_buf, Some(512)) {
                 Ok(bytes) => bytes,
@@ -475,8 +523,10 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             // 3D formats do not have a generic decoder here; provide a deterministic placeholder.
             return make_3d_placeholder();
         } else {
-            // Read image normally, if it is small enough to hold (SR-31)
-            crate::common::thumbnail::read_for_decode(&read_path_buf)?
+            // The user's own picture: decoded in the parser helper, which
+            // holds it only if it is small enough to hold (SR-31).
+            let img = decode_user_picture(&read_path_buf, &ext_string)?;
+            return thumbnail_webp(&img);
         };
 
         let (mut img, baked_orientation) =
@@ -495,8 +545,7 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                 });
             img = crate::common::exif_orientation::apply_orientation(img, orientation);
         }
-        let thumb = img.thumbnail(256, 256);
-        crate::common::thumbnail::encode_thumbnail_webp_lossy(&thumb)
+        thumbnail_webp(&img)
     })
     .await
     .unwrap_or(None)

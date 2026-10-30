@@ -60,16 +60,30 @@ pub const MAX_IN_MEMORY_DECODE_BYTES: u64 = 256 * 1024 * 1024;
 /// The bytes of `path`, unless it is larger than
 /// [`MAX_IN_MEMORY_DECODE_BYTES`] (or grows past it while being read).
 pub fn read_for_decode(path: &Path) -> Option<Vec<u8>> {
-    use std::io::Read;
     let file = std::fs::File::open(path).ok()?;
-    let size = file.metadata().ok()?.len();
+    match read_capped(file) {
+        Ok(bytes) => Some(bytes),
+        Err(error) => {
+            tracing::debug!(path = %path.display(), %error, "not read to decode in memory; no thumbnail");
+            None
+        }
+    }
+}
+
+/// The bytes of `file`, unless it is larger than
+/// [`MAX_IN_MEMORY_DECODE_BYTES`] (or grows past it while being read).
+pub fn read_capped(file: std::fs::File) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let size = file.metadata().map_err(|error| error.to_string())?.len();
     if size > MAX_IN_MEMORY_DECODE_BYTES {
-        tracing::debug!(path = %path.display(), size, "too large to decode in memory; no thumbnail");
-        return None;
+        return Err(format!("{size} bytes, too large to decode in memory"));
     }
     let mut bytes = Vec::with_capacity(size as usize);
-    file.take(MAX_IN_MEMORY_DECODE_BYTES + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() as u64 <= MAX_IN_MEMORY_DECODE_BYTES).then_some(bytes)
+    file.take(MAX_IN_MEMORY_DECODE_BYTES + 1).read_to_end(&mut bytes).map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > MAX_IN_MEMORY_DECODE_BYTES {
+        return Err("grew too large to decode in memory".to_string());
+    }
+    Ok(bytes)
 }
 
 /// The limits an in-memory decode runs under: the ImageMagick policy's 32K

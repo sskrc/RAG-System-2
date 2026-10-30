@@ -8,9 +8,7 @@
 //! installer costs only a handful of small reads.
 
 use image::DynamicImage;
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
 
 const RT_ICON: u32 = 3;
 const RT_GROUP_ICON: u32 = 14;
@@ -370,11 +368,6 @@ fn decode_largest_frame(frames: &[IconFrame]) -> Option<DynamicImage> {
 /// Extracts the primary icon (icon index 0) from a PE executable as an RGBA
 /// image. Returns `None` when the file is not a PE image, has no icon group,
 /// or none of the frames can be decoded.
-pub fn extract_primary_icon(path: &Path) -> Option<DynamicImage> {
-    let file = File::open(path).ok()?;
-    extract_primary_icon_from_reader(file)
-}
-
 pub fn extract_primary_icon_from_reader<R: Read + Seek>(reader: R) -> Option<DynamicImage> {
     let mut pe = PeReader::open(reader)?;
     let frames = pe.extract_primary_group_frames()?;
@@ -384,7 +377,9 @@ pub fn extract_primary_icon_from_reader<R: Read + Seek>(reader: R) -> Option<Dyn
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::File;
     use std::io::Cursor;
+    use std::path::Path;
 
     /// Builds a minimal PE32 image with a single `.rsrc` section containing one
     /// icon group that references the supplied icon frames.
@@ -532,6 +527,24 @@ mod tests {
         assert_eq!(pixel, [10, 200, 30, 255]);
     }
 
+    /// The backend reads the icon through the parser helper, reduced to the
+    /// edge it asks for, and a file that is no program has none.
+    #[test]
+    fn the_parser_helper_sends_the_icon_reduced() {
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-pe-icon").unwrap();
+        let program = dir.path().join("a.exe");
+        std::fs::write(&program, build_test_pe(&[(0, 0, 32, png_frame(256, [10, 200, 30, 255]))])).unwrap();
+        let whole = crate::common::parse_helper::pe_icon(&program, 0).unwrap();
+        assert_eq!((whole.image.width(), whole.image.height()), (256, 256));
+        assert!(whole.image.color().has_alpha());
+        assert_eq!(whole.image.to_rgba8().get_pixel(0, 0).0, [10, 200, 30, 255]);
+        let small = crate::common::parse_helper::pe_icon(&program, 64).unwrap();
+        assert_eq!((small.image.width(), small.image.height()), (64, 64));
+        let text = dir.path().join("b.exe");
+        std::fs::write(&text, b"MZ not a program").unwrap();
+        assert!(crate::common::parse_helper::pe_icon(&text, 0).is_err());
+    }
+
     #[test]
     fn decodes_dib_frames_with_correct_colors() {
         let pe = build_test_pe(&[(32, 32, 32, dib_frame(32, [0, 0, 255, 255]))]);
@@ -563,7 +576,7 @@ mod tests {
         for sample in samples.split(':').filter(|s| !s.is_empty()) {
             let path = Path::new(sample);
             let started = std::time::Instant::now();
-            let icon = extract_primary_icon(path);
+            let icon = extract_primary_icon_from_reader(File::open(path).unwrap());
             let elapsed = started.elapsed();
             match icon {
                 Some(icon) => {

@@ -23,7 +23,7 @@
 | 7 | 設計の監査: 中継の表・共有のページ・CI (AR-27・28・107) | セットアップ・vite.config・CI | なし | |
 | 8 | 設計の監査: AI ワーカーの設定・約束事 (AR-37・105) | Python の AI ワーカー・rag-core | なし | |
 | 9 | 設計の監査: プレビューの機能・形式の表 (AR-80・81・82・86) | FullPreviewOverlay・形式の表 | 4 | |
-| 10 | セキュリティ: パーサを rag_parse へ (39) | バックエンドの書庫・画像 | なし | |
+| 10 | セキュリティ: パーサを rag_parse へ (39) | バックエンドの書庫・画像 | なし | 済 (10-31) |
 | 11 | セキュリティ: root と同じ uid (45) | FUSE・systemd・Collabora | なし | |
 | 12 | セキュリティ: SMB・変換器 (46a・46e) | SMB・変換器・MCP | なし | |
 | 13 | セキュリティ: 共同編集・写真 (46c・46d) | 共同編集・写真 | なし | |
@@ -494,7 +494,7 @@
 # タスク: セキュリティの精査の残りを直す (45a・45b・45c)
 
 - 方針: `docs/AI/plan/open/security-leftovers-fixes-2026-10-30.md`。このセッションで行うのは **45a・45b・45c** の行だけ。
-- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-26.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
+- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-31.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
 - 読む記憶: `security-audit-2026-09.md` と、下の行ごとの記憶。
 
 ## 行ごとの注意
@@ -518,7 +518,7 @@
 
 - 行ごとに prs を書く (欠陥なしで、コードを変えなかった行は不要)。
 - 方針の全行が ✅ になったら、方針を `done/` に移す。
-- 調査 `security-leftovers-remaining-2026-10-26.md` は、次の形に分ける (CLAUDE.md の分け方):
+- 調査 `security-leftovers-remaining-2026-10-31.md` は、次の形に分ける (CLAUDE.md の分け方):
   - 済んだ部分は、元の名前のまま `done/` に置く。
   - 残る部分は、新しい `-remaining` に分ける。精査そのものの限界 (42 の最後の項目) は必ず残る。
 - バックエンドを変えたら、dev の release を作り直す。
@@ -530,7 +530,7 @@
 # タスク: セキュリティの精査の残りを直す (46a・46e)
 
 - 方針: `docs/AI/plan/open/security-leftovers-fixes-2026-10-30.md`。このセッションで行うのは **46a・46e** の行だけ。
-- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-26.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
+- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-31.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
 - 読む記憶: `security-audit-2026-09.md` と、下の行ごとの記憶。
 
 ## 行ごとの注意
@@ -555,7 +555,7 @@
 
 - 行ごとに prs を書く (欠陥なしで、コードを変えなかった行は不要)。
 - 方針の全行が ✅ になったら、方針を `done/` に移す。
-- 調査 `security-leftovers-remaining-2026-10-26.md` は、次の形に分ける (CLAUDE.md の分け方):
+- 調査 `security-leftovers-remaining-2026-10-31.md` は、次の形に分ける (CLAUDE.md の分け方):
   - 済んだ部分は、元の名前のまま `done/` に置く。
   - 残る部分は、新しい `-remaining` に分ける。精査そのものの限界 (42 の最後の項目) は必ず残る。
 - バックエンドを変えたら、dev の release を作り直す。
@@ -567,7 +567,7 @@
 # タスク: セキュリティの精査の残りを直す (46c・46d)
 
 - 方針: `docs/AI/plan/open/security-leftovers-fixes-2026-10-30.md`。このセッションで行うのは **46c・46d** の行だけ。
-- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-26.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
+- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-31.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
 - 読む記憶: `security-audit-2026-09.md` と、下の行ごとの記憶。
 
 ## 行ごとの注意
@@ -596,7 +596,7 @@
 
 - 行ごとに prs を書く (欠陥なしで、コードを変えなかった行は不要)。
 - 方針の全行が ✅ になったら、方針を `done/` に移す。
-- 調査 `security-leftovers-remaining-2026-10-26.md` は、次の形に分ける (CLAUDE.md の分け方):
+- 調査 `security-leftovers-remaining-2026-10-31.md` は、次の形に分ける (CLAUDE.md の分け方):
   - 済んだ部分は、元の名前のまま `done/` に置く。
   - 残る部分は、新しい `-remaining` に分ける。精査そのものの限界 (42 の最後の項目) は必ず残る。
 - バックエンドを変えたら、dev の release を作り直す。
@@ -608,7 +608,7 @@
 # タスク: セキュリティの精査の残りを直す (46b)
 
 - 方針: `docs/AI/plan/open/security-leftovers-fixes-2026-10-30.md`。このセッションで行うのは **46b** の行だけ。
-- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-26.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
+- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-31.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
 - 読む記憶: `security-audit-2026-09.md` と、下の行ごとの記憶。
 
 ## 行ごとの注意
@@ -629,7 +629,7 @@
 
 - 行ごとに prs を書く (欠陥なしで、コードを変えなかった行は不要)。
 - 方針の全行が ✅ になったら、方針を `done/` に移す。
-- 調査 `security-leftovers-remaining-2026-10-26.md` は、次の形に分ける (CLAUDE.md の分け方):
+- 調査 `security-leftovers-remaining-2026-10-31.md` は、次の形に分ける (CLAUDE.md の分け方):
   - 済んだ部分は、元の名前のまま `done/` に置く。
   - 残る部分は、新しい `-remaining` に分ける。精査そのものの限界 (42 の最後の項目) は必ず残る。
 - バックエンドを変えたら、dev の release を作り直す。
@@ -641,7 +641,7 @@
 # タスク: セキュリティの精査の残りを直す (47a・47b・47c・47d・47e)
 
 - 方針: `docs/AI/plan/open/security-leftovers-fixes-2026-10-30.md`。このセッションで行うのは **47a・47b・47c・47d・47e** の行だけ。
-- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-26.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
+- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-31.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
 - 読む記憶: `security-audit-2026-09.md` と、下の行ごとの記憶。
 
 ## 行ごとの注意
@@ -666,7 +666,7 @@
 
 - 行ごとに prs を書く (欠陥なしで、コードを変えなかった行は不要)。
 - 方針の全行が ✅ になったら、方針を `done/` に移す。
-- 調査 `security-leftovers-remaining-2026-10-26.md` は、次の形に分ける (CLAUDE.md の分け方):
+- 調査 `security-leftovers-remaining-2026-10-31.md` は、次の形に分ける (CLAUDE.md の分け方):
   - 済んだ部分は、元の名前のまま `done/` に置く。
   - 残る部分は、新しい `-remaining` に分ける。精査そのものの限界 (42 の最後の項目) は必ず残る。
 - バックエンドを変えたら、dev の release を作り直す。
@@ -678,7 +678,7 @@
 # タスク: セキュリティの精査の残りを直す (47f)
 
 - 方針: `docs/AI/plan/open/security-leftovers-fixes-2026-10-30.md`。このセッションで行うのは **47f** の行だけ。
-- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-26.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
+- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-31.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
 - 読む記憶: `security-audit-2026-09.md` と、下の行ごとの記憶。
 
 ## 行ごとの注意
@@ -702,7 +702,7 @@
 
 - 行ごとに prs を書く (欠陥なしで、コードを変えなかった行は不要)。
 - 方針の全行が ✅ になったら、方針を `done/` に移す。
-- 調査 `security-leftovers-remaining-2026-10-26.md` は、次の形に分ける (CLAUDE.md の分け方):
+- 調査 `security-leftovers-remaining-2026-10-31.md` は、次の形に分ける (CLAUDE.md の分け方):
   - 済んだ部分は、元の名前のまま `done/` に置く。
   - 残る部分は、新しい `-remaining` に分ける。精査そのものの限界 (42 の最後の項目) は必ず残る。
 - バックエンドを変えたら、dev の release を作り直す。
@@ -714,7 +714,7 @@
 # タスク: セキュリティの精査の残りを直す (42a・42b・42c・42d)
 
 - 方針: `docs/AI/plan/open/security-leftovers-fixes-2026-10-30.md`。このセッションで行うのは **42a・42b・42c・42d** の行だけ。
-- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-26.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
+- 元の調査: `docs/AI/research/open/security-leftovers-remaining-2026-10-31.md` の同じ番号。詳しい事実は、`docs/AI/prs/security-review-fixes-2026-10-12.md` の該当する段の「気づいた別の問題」にある。
 - 読む記憶: `security-audit-2026-09.md` と、下の行ごとの記憶。
 
 ## 行ごとの注意
@@ -743,7 +743,7 @@
 
 - 行ごとに prs を書く (欠陥なしで、コードを変えなかった行は不要)。
 - 方針の全行が ✅ になったら、方針を `done/` に移す。
-- 調査 `security-leftovers-remaining-2026-10-26.md` は、次の形に分ける (CLAUDE.md の分け方):
+- 調査 `security-leftovers-remaining-2026-10-31.md` は、次の形に分ける (CLAUDE.md の分け方):
   - 済んだ部分は、元の名前のまま `done/` に置く。
   - 残る部分は、新しい `-remaining` に分ける。精査そのものの限界 (42 の最後の項目) は必ず残る。
 - バックエンドを変えたら、dev の release を作り直す。

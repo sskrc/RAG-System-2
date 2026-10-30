@@ -537,11 +537,9 @@ async fn load_image_bytes_for_analysis(
             .ok_or_else(|| format!("failed to generate thumbnail for {}", file_uuid))
     } else {
         // Read whole only when small enough to hold (SR-31).
-        let bytes = tokio::task::spawn_blocking(move || crate::common::thumbnail::read_for_decode(&read_path))
+        downscale_for_analysis(read_path)
             .await
-            .map_err(|error| format!("photo read task failed: {error}"))?
-            .ok_or_else(|| format!("photo file {file_uuid} is unreadable or too large to analyze"))?;
-        downscale_for_analysis(bytes).await
+            .map_err(|error| format!("photo file {file_uuid} is unreadable or too large to analyze: {error}"))
     }
 }
 
@@ -552,24 +550,20 @@ async fn load_image_bytes_for_analysis(
 /// as JPEG (efficiency-fixes-2026-09-19.md 段 3).
 const PHOTO_ANALYSIS_MAX_EDGE: u32 = 1536;
 
-async fn downscale_for_analysis(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
-    // Cheap header-only probe first; small images go through untouched
-    // (with their EXIF, which the worker still honours).
-    let dimensions = image::ImageReader::new(std::io::Cursor::new(&bytes))
-        .with_guessed_format()
-        .ok()
-        .and_then(|reader| reader.into_dimensions().ok());
-    let Some((width, height)) = dimensions else {
-        return Ok(bytes);
-    };
-    if width.max(height) <= PHOTO_ANALYSIS_MAX_EDGE {
-        return Ok(bytes);
-    }
+async fn downscale_for_analysis(read_path: std::path::PathBuf) -> Result<Vec<u8>, String> {
     tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
-        let decoded = crate::common::thumbnail::decode_image(&bytes).map_err(|error| error.to_string())?;
-        let orientation = crate::common::exif_orientation::read_orientation_from_bytes(&bytes)
-            .unwrap_or(1);
-        let upright = crate::common::exif_orientation::apply_orientation(decoded, orientation);
+        // Cheap header-only probe first; small images go through untouched
+        // (with their EXIF, which the worker still honours). The picture is
+        // read by the parser helper, not by this process: a file the crate
+        // does not read is sent on as it is, as it always was.
+        let small = crate::common::parse_helper::image_size(&read_path)
+            .map(|(width, height)| width.max(height) <= PHOTO_ANALYSIS_MAX_EDGE)
+            .unwrap_or(true);
+        if small {
+            return crate::common::thumbnail::read_for_decode(&read_path).ok_or_else(|| "it cannot be read whole".to_string());
+        }
+        let decoded = crate::common::parse_helper::image(&read_path, PHOTO_ANALYSIS_MAX_EDGE)?;
+        let upright = crate::common::exif_orientation::apply_orientation(decoded.image, decoded.orientation.unwrap_or(1));
         let resized = upright.thumbnail(PHOTO_ANALYSIS_MAX_EDGE, PHOTO_ANALYSIS_MAX_EDGE);
         let rgb = resized.to_rgb8();
         let mut out = std::io::Cursor::new(Vec::with_capacity(512 * 1024));
@@ -1842,10 +1836,18 @@ mod downscale_tests {
         out.into_inner()
     }
 
+    fn stored(name: &str, bytes: &[u8]) -> (crate::common::scratch::ScratchPath, std::path::PathBuf) {
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-downscale").unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        (dir, path)
+    }
+
     #[tokio::test]
     async fn large_images_are_sent_as_a_bounded_jpeg() {
         let bytes = png_bytes(4000, 3000);
-        let out = downscale_for_analysis(bytes.clone()).await.unwrap();
+        let (_dir, path) = stored("big.png", &bytes);
+        let out = downscale_for_analysis(path).await.unwrap();
         assert_ne!(out, bytes);
         let decoded = image::load_from_memory(&out).unwrap();
         assert_eq!(decoded.width().max(decoded.height()), PHOTO_ANALYSIS_MAX_EDGE);
@@ -1858,9 +1860,11 @@ mod downscale_tests {
     #[tokio::test]
     async fn small_and_undecodable_inputs_pass_through_unchanged() {
         let small = png_bytes(800, 600);
-        assert_eq!(downscale_for_analysis(small.clone()).await.unwrap(), small);
+        let (_dir, path) = stored("small.png", &small);
+        assert_eq!(downscale_for_analysis(path).await.unwrap(), small);
         let junk = b"not an image at all".to_vec();
-        assert_eq!(downscale_for_analysis(junk.clone()).await.unwrap(), junk);
+        let (_junk_dir, junk_path) = stored("junk.png", &junk);
+        assert_eq!(downscale_for_analysis(junk_path).await.unwrap(), junk);
     }
 }
 
