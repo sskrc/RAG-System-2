@@ -128,9 +128,10 @@
   - 試験: `node_modules/.bin/vitest run --configLoader runner <paths>`
   - ホストで `pnpm` と `tsc -b` は使わない (node_modules の持ち主が別)。
 - 画面の台本と比較: `apps/frontend-web/e2e/README.md` と記憶 `frontend-e2e-harness.md`。前の版は `e2e/build.sh <着手時の HEAD> <out>`、直した版は `e2e/build.sh WORKTREE <out>`。撮った PNG と dist は終わったら消す。
-- ディスクの空きは約 28GB しかない。
+- ディスクの空きは約 120GB (11-01 に、Claude の作業用の写しの残り 96GB を消した後)。
   - ビルドの前に `df -h /` を見て、15G を切っていたら止めて報告する。
   - 重いコマンド (cargo・全体の tsc・vitest の全件・e2e) を同時に何本も流さない。cargo は別の列のセッションとロックを取り合うので、待たされても止めない。
+  - サブエージェントを worktree の隔離 (`isolation: "worktree"`) で走らせない。写しごとに Rust のビルドを最初からやり直して 7〜13GB を使い、終わっても消えずに残る (11-01 に 11 個・96GB が残っていた)。
   - `free -g` の available が 4G を切っていたら待つ。
 - 作業ツリーは共有なので、他のセッションの書きかけでビルドが落ちることがある。自分が触っていないファイルの誤りなら、少し待ってから流し直す。
 
