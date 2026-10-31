@@ -2373,6 +2373,13 @@
         "title": "AI アシスタント",
         "subtitle": "AI ランタイム",
         "modelSwitcher": "モデル",
+        "answeredBy": "答えた行: {{row}}",
+        "bundle": {
+            "title": "束",
+            "hint": "同じモデルを複数の行で動かしているときの組です。空いている行が答えます。",
+            "rows": "{{rows}} 行",
+            "images": "画像"
+        },
         "placeholder": "何でもどうぞ",
         "placeholderImage": "この画像について質問してください...",
         "placeholderAttachment": "添付ファイルについて質問してください...",
@@ -3099,8 +3106,9 @@
                 "unused": "使わない",
                 "chat": {
                     "title": "チャットの既定",
-                    "hint": "利用者が切り替えないときのモデルです。利用者はチャットの画面で、どの LLM の行にも切り替えられます。",
-                    "unset": "選んでいません"
+                    "hint": "利用者が切り替えないときのモデルです。利用者はチャットの画面で、どの LLM の行や束にも切り替えられます。",
+                    "unset": "選んでいません",
+                    "bundle": "束 · {{rows}} 行 ({{names}})"
                 },
                 "caption": {
                     "title": "画像のインデックス",

@@ -11,6 +11,10 @@ const row = (id: string, reachable: boolean | null): ChatModelOption => ({
     id, label: id, provider: 'ollama', model: id, group: 'gpu1', kind: 'row', members: [], caption: false, chat_default: false, reachable, thinking: null, thinking_levels: [], thinking_level: null, images: null, context_length: null,
 });
 
+const bundle = (id: string, label: string, members: string[], extra: Partial<ChatModelOption> = {}): ChatModelOption => ({
+    ...row(id, true), label, provider: 'bundle', model: members[0], group: '', kind: 'bundle', members, ...extra,
+});
+
 const noThinking: ThinkingChoice = { efforts: ['on'], effort: 'on', picked: false, select: () => undefined, reset: () => undefined };
 
 let host: HTMLElement;
@@ -135,5 +139,47 @@ describe('ChatModelMenu', () => {
         act(() => chip.click());
         expect(host.querySelector('input[type="range"]')).toBeNull();
         expect(host.querySelectorAll('[role="menuitemradio"]')).toHaveLength(1);
+    });
+
+    // ai-router-2026-11-01.md F5: the bundles come after the rows, apart under
+    // their own heading; a bundle says how many rows serve it and what it can
+    // do, and picking it hands its id (the conversation's model) on.
+    it('lists the bundles apart from the rows, each with its rows and its capabilities', () => {
+        const onSelect = vi.fn();
+        const models = [
+            row('a', true),
+            row('b', true),
+            bundle('gemma', 'Gemma', ['a', 'b'], { images: true, thinking: 'toggle', context_length: 32768 }),
+            bundle('plain', 'Plain', ['a'], { images: false, thinking: 'none', context_length: null }),
+        ];
+        act(() => root.render(<ChatModelMenu models={models} active={models[2]} answering={false} onSelect={onSelect} thinking={noThinking} />));
+        act(() => host.querySelector<HTMLButtonElement>('.chat-model-chip')!.click());
+
+        const options = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+        expect(options.map((option) => option.getAttribute('aria-checked'))).toEqual(['false', 'false', 'true', 'false']);
+        const group = host.querySelector('[role="group"]')!;
+        expect(group.getAttribute('aria-label')).toBe('chat.bundle.title');
+        expect(Array.from(group.querySelectorAll('[role="menuitemradio"]')).map((option) => option.querySelector('span span')!.textContent)).toEqual(['Gemma', 'Plain']);
+        // The rows have no second line; a bundle's is its rows and what the least of them can do.
+        expect(options[0].textContent).toBe('a');
+        expect(options[2].textContent).toBe('Gemmachat.bundle.rows · chat.bundle.images · chat.thinking.label · 32K');
+        expect(options[3].textContent).toBe('Plainchat.bundle.rows');
+        expect(host.querySelectorAll('[role="separator"]')).toHaveLength(1);
+
+        act(() => options[3].click());
+        expect(onSelect).toHaveBeenCalledWith('plain');
+    });
+
+    it('has no heading or divider when there are no bundles, and no divider with only bundles', () => {
+        const rowsOnly = [row('a', true)];
+        act(() => root.render(<ChatModelMenu models={rowsOnly} active={rowsOnly[0]} answering={false} onSelect={() => undefined} thinking={noThinking} />));
+        act(() => host.querySelector<HTMLButtonElement>('.chat-model-chip')!.click());
+        expect(host.querySelector('[role="group"]')).toBeNull();
+        expect(host.querySelector('[role="separator"]')).toBeNull();
+
+        const bundlesOnly = [bundle('gemma', 'Gemma', ['a'])];
+        act(() => root.render(<ChatModelMenu models={bundlesOnly} active={bundlesOnly[0]} answering={false} onSelect={() => undefined} thinking={noThinking} />));
+        expect(host.querySelector('[role="group"]')).not.toBeNull();
+        expect(host.querySelector('[role="separator"]')).toBeNull();
     });
 });

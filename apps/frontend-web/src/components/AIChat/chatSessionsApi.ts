@@ -172,6 +172,7 @@ export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string
         // still marked that way belongs to a turn this tab is not watching.
         isStreaming: false,
         seq: message.seq,
+        rowId: message.row_id ?? undefined,
         rowKey: message.id,
         storedId: message.id,
     };

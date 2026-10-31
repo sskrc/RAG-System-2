@@ -33,6 +33,11 @@ const row = (overrides: Partial<StoredMessage>): StoredMessage => ({
 });
 
 describe('hydrateStoredMessage', () => {
+    it('keeps the row that answered', () => {
+        expect(hydrateStoredMessage(row({ row_id: 'row-b' }), 'stopped', attachmentUrl).rowId).toBe('row-b');
+        expect(hydrateStoredMessage(row({}), 'stopped', attachmentUrl).rowId).toBeUndefined();
+    });
+
     it('points an attachment at its URL instead of inlining the bytes', () => {
         const message = hydrateStoredMessage(
             row({

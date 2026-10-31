@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
 import SelectMenu from '../../common/SelectMenu';
 import type { SelectMenuOption } from '../../common/SelectMenu';
-import type { AiAssignments } from '../../../types/settings.generated';
-import { assignChat, assignRows, assignedTranslationRowIds, effectiveCaptionRowIds, effectiveChatRowId } from '../aiAssignments';
+import type { AiAssignments, ModelBundle } from '../../../types/settings.generated';
+import { assignChat, assignRows, assignedTranslationRowIds, chatBundles, effectiveCaptionRowIds, effectiveChatChoice } from '../aiAssignments';
 import { eligibleRows, rowName } from './endpointRows';
 import { PURPOSES } from './kinds';
 import type { AiServiceKind, BackendRow, Purpose } from './kinds';
@@ -17,7 +17,8 @@ const NONE = '';
 /**
  * "何に使うか": the LLM rows each use runs on, written to `ai_assignments`
  * by row id. The three uses have one dropdown each. The chat's takes one
- * row, the model the chat opens on (ai-chat-default-single-2026-10-26.md);
+ * row, the model the chat opens on (ai-chat-default-single-2026-10-26.md),
+ * or a bundle of rows that are the same model (ai-router-2026-11-01.md F5);
  * the captions' and the subtitles' take several (the backend picks one for
  * each piece of work), one by default. Speech, separation and the
  * generators are not here: every row of their service is used
@@ -25,6 +26,8 @@ const NONE = '';
  */
 const UsageAssignments: React.FC<{
     rows: BackendRow[];
+    /** The admin's bundles (`ai_model_bundles`): the chat's default may be one. */
+    bundles: readonly ModelBundle[];
     assignments: AiAssignments;
     kinds: readonly AiServiceKind[];
     /** The captions' rows the server defaults to (`GET /config/ai-backends`), when asked. */
@@ -32,7 +35,7 @@ const UsageAssignments: React.FC<{
     statusOf: (row: BackendRow) => AiBackendRowStatus | undefined;
     disabled: boolean;
     onAssignments: (assignments: AiAssignments) => void;
-}> = ({ rows, assignments, kinds, defaultCaptionRows, statusOf, disabled, onAssignments }) => {
+}> = ({ rows, bundles, assignments, kinds, defaultCaptionRows, statusOf, disabled, onAssignments }) => {
     const { t } = useTranslation();
     const nameOf = (index: number) => rowName(rows[index], t(`settings.aiBackends.services.${rows[index].service}.label`, rows[index].service));
 
@@ -71,8 +74,20 @@ const UsageAssignments: React.FC<{
         }
         const rowOptions: SelectMenuOption[] = indexes.map((index) => ({ value: rows[index].id ?? '', label: nameOf(index), meta: rows[index].group }));
         if (purpose === 'chat') {
+            // The bundles come after the rows, each saying how many rows serve it.
+            const bundleOptions: SelectMenuOption[] = chatBundles(rows, bundles).map((bundle) => ({
+                value: bundle.id,
+                label: bundle.label || bundle.id,
+                meta: t('settings.aiBackends.purposes.chat.bundle', {
+                    rows: bundle.members.length,
+                    names: bundle.members.flatMap((member) => {
+                        const index = rows.findIndex((row) => row.id === member);
+                        return index >= 0 ? [nameOf(index)] : [];
+                    }).join('・'),
+                }),
+            }));
             return (
-                <SelectMenu id={id} value={effectiveChatRowId(rows, assignments) ?? NONE} options={rowOptions} disabled={disabled}
+                <SelectMenu id={id} value={effectiveChatChoice(rows, bundles, assignments) ?? NONE} options={[...rowOptions, ...bundleOptions]} disabled={disabled}
                     placeholder={t('settings.aiBackends.purposes.chat.unset')}
                     onChange={(value) => value && onAssignments(assignChat(assignments, value))} />
             );

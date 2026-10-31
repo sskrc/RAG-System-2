@@ -152,6 +152,7 @@ const AiBackendsSection: React.FC<{
                 </div>
                 <UsageAssignments
                     rows={rows}
+                    bundles={config.ai_model_bundles}
                     assignments={config.ai_assignments}
                     kinds={kinds}
                     defaultCaptionRows={defaultCaptionRows}

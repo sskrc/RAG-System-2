@@ -2373,6 +2373,13 @@
         "title": "AI Assistant",
         "subtitle": "AI Runtime",
         "modelSwitcher": "Model",
+        "answeredBy": "Answered by: {{row}}",
+        "bundle": {
+            "title": "Bundles",
+            "hint": "Rows that run the same model, taken as one. A row that is free answers.",
+            "rows": "{{rows}} rows",
+            "images": "Images"
+        },
         "placeholder": "Ask anything",
         "placeholderImage": "Ask about this image...",
         "placeholderAttachment": "Ask about the attached file...",
@@ -3099,8 +3106,9 @@
                 "unused": "Not used",
                 "chat": {
                     "title": "Chat default",
-                    "hint": "The model when users do not switch. Users can switch to any LLM row in the chat.",
-                    "unset": "Not chosen"
+                    "hint": "The model when users do not switch. Users can switch to any LLM row or bundle in the chat.",
+                    "unset": "Not chosen",
+                    "bundle": "Bundle · {{rows}} rows ({{names}})"
                 },
                 "caption": {
                     "title": "Image indexing",

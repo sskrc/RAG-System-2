@@ -136,6 +136,12 @@ export interface Message {
      */
     seq?: number;
     /**
+     * The endpoint-table row that answered (an answer; under a bundle, the
+     * member that took the turn): the `session` event names it as the turn
+     * opens, a stored message carries it as `row_id`.
+     */
+    rowId?: string;
+    /**
      * The row this message is drawn in: the server's id for a stored message,
      * a new one for a message sent here. It stays while the message streams
      * and is numbered, so the row and the panels open in it belong to this

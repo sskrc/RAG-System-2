@@ -97,6 +97,27 @@ const AI_STATUS = {
   },
 };
 
+// F5 (ai-router-2026-11-01.md): the menu with bundles after the rows. A bundle
+// is a set of rows the admin declared the same model; its entry carries the
+// least its rows can do (api/ai_chat/provider.rs chat_model_rows).
+const bundleEntry = (id, label, members, extra = {}) => ({
+  id, label, service: 'bundle', provider: 'bundle', model: members[0], group: '', kind: 'bundle', members,
+  caption: false, chat_default: false, reachable: true, thinking: null, thinking_levels: [], thinking_level: null, images: null, context_length: null, ...extra,
+});
+const BUNDLE_STATUS = {
+  ...AI_STATUS,
+  models: {
+    chat: {
+      ...AI_STATUS.models.chat,
+      available: [
+        ...AI_STATUS.models.chat.available.map((row) => ({ ...row, kind: 'row', members: [], reachable: true, thinking: null, thinking_levels: [], thinking_level: null, images: null, context_length: null })),
+        bundleEntry('bundle-qwen', 'Qwen3', ['row-qwen14', 'row-qwen8'], { images: false, thinking: 'toggle', context_length: 32768 }),
+        bundleEntry('bundle-vision', 'Qwen3 画像つき', ['row-qwen8', 'row-api'], { images: true, thinking: 'none', context_length: null }),
+      ],
+    },
+  },
+};
+
 const serveBytes = (buf, type, request) => {
   const range = request.headers.Range || request.headers.range;
   if (range) {
@@ -134,6 +155,7 @@ const conversation = (id, title, msgs, extra = {}) => {
     return {
       id: messageId, seq: i + 1, role: m.role, content: m.content ?? '',
       thinking_chars: m.thinking ? [...m.thinking].length : 0, thinking_tail: m.thinking ? lastLine(m.thinking) : null,
+      ...(m.row_id ? { row_id: m.row_id } : {}),
       tool_trace: m.tool_trace ?? null, sources: m.sources ?? null,
       presented_files: m.presented_files ?? null, todos: m.todos ?? null,
       status: m.status ?? 'complete', created_at: T + i * 10, updated_at: T + i * 10,
@@ -187,6 +209,14 @@ const basicConversation = (id, title, extra) => conversation(id, title, [
   U('docs フォルダの 10 月の議事録を要約して、決まったことを表にして'),
   A(MARKDOWN_ANSWER),
 ], extra);
+
+// A conversation on a bundle: each answer names the row that took it (`row_id`).
+const bundleConversation = conversation('c-bundle', '束で答えた会話', [
+  U('docs フォルダの 10 月の議事録を要約して、決まったことを表にして'),
+  A(MARKDOWN_ANSWER, { row_id: 'row-qwen14' }),
+  U('もう少し短く'),
+  A('3 件の決定は、予算・日程・担当です。', { row_id: 'row-qwen8' }),
+], { model_id: 'bundle-qwen', last_prompt_tokens: 2100, last_context_length: 32768 });
 
 const threadConversation = conversation('c-thread', '積分の計算と議事録', [
   U('x^2 を 0 から 1 まで積分すると？'),
@@ -441,7 +471,7 @@ const CHAT_PREFERENCES = {
   prompt_section: '<user_instructions>\nです・ます調で、結論を先に書いてください。\n</user_instructions>',
 };
 
-const chatRoutes = ({ active, hits = [] }) => async (url, request) => {
+const chatRoutes = ({ active, hits = [], status = AI_STATUS }) => async (url, request) => {
   const p = url.pathname; let m;
   // The chat opens on the first empty conversation of the list (a new one
   // otherwise, 05e41768), so the one these scenes show is listed as the empty
@@ -456,7 +486,7 @@ const chatRoutes = ({ active, hits = [] }) => async (url, request) => {
     if (url.searchParams.get('part') === 'thinking') return json({ thinking: text ?? '', thinking_chars: text ? [...text].length : 0 });
     return json({ error: 'not_found' }, 404);
   }
-  if (p === '/api/fs/ai/status') return json(AI_STATUS);
+  if (p === '/api/fs/ai/status') return json(status);
   if (p === '/api/fs/ai/chat/preferences' && request.method === 'GET') return json(CHAT_PREFERENCES);
   if (p === '/api/fs/ai/chat/activity') return json({ ok: true });
   if (p === '/api/fs/ai/chat/search') return json({ hits: (url.searchParams.get('q') || '').trim() ? hits : [] });
@@ -741,6 +771,33 @@ export const chatScenarios = {
       await must(cdp, `document.querySelectorAll('[class*=sessionSnippet]').length === 3`, 'search hits');
       await must(cdp, `[...document.querySelectorAll('audio, video')].every((m) => m.readyState >= 1)`, 'media metadata');
       await evaluate(cdp, `document.activeElement && document.activeElement.blur()`);
+      await imagesSettled(cdp);
+    },
+  },
+  // F5: a conversation on a bundle. Each answer names the row that took it;
+  // the model menu lists the rows, then the bundles apart under their heading
+  // with the rows serving each and what it can do.
+  'ch-model-menu-bundles': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: bundleConversation, status: BUNDLE_STATUS }), ready: threadReady(4),
+    act: async (cdp) => {
+      await must(cdp, `document.querySelectorAll('[class*=answeredBy]').length === 2`, 'answered-by lines');
+      await jsClick(cdp, `document.querySelector('.chat-model-chip')`);
+      // The bundle can switch thinking, so the chip opens on the thinking card; the model's name leads to the list.
+      await must(cdp, `!!document.querySelector('[class*=modelMenu] button[aria-haspopup=menu]')`, 'thinking card');
+      await jsClick(cdp, `document.querySelector('[class*=modelMenu] button[aria-haspopup=menu]')`);
+      await must(cdp, `!!document.querySelector('[class*=modelMenu] [role=group]')`, 'bundle group');
+      await imagesSettled(cdp);
+    },
+  },
+  'ch-model-menu-bundles-mobile': {
+    path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: bundleConversation, status: BUNDLE_STATUS }), ready: threadReady(4),
+    act: async (cdp) => {
+      await must(cdp, `document.querySelectorAll('[class*=answeredBy]').length === 2`, 'answered-by lines');
+      await jsClick(cdp, `document.querySelector('.chat-model-chip')`);
+      // The bundle can switch thinking, so the chip opens on the thinking card; the model's name leads to the list.
+      await must(cdp, `!!document.querySelector('[class*=modelMenu] button[aria-haspopup=menu]')`, 'thinking card');
+      await jsClick(cdp, `document.querySelector('[class*=modelMenu] button[aria-haspopup=menu]')`);
+      await must(cdp, `!!document.querySelector('[class*=modelMenu] [role=group]')`, 'bundle group');
       await imagesSettled(cdp);
     },
   },

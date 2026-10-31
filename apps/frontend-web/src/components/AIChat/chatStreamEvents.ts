@@ -264,18 +264,20 @@ export const withEventFilesAndSources = (message: Message, event: ChatStreamPayl
 
 /**
  * The server wrote this turn's rows (`session`): the newest unnumbered
- * assistant and user messages get the numbers editing a message needs.
+ * assistant and user messages get the numbers editing a message needs, and
+ * the answer the row that took the turn (`rowId`).
  */
 export const numberTurnRows = (
     messages: Message[],
     userSeq: number | undefined,
     assistantSeq: number | undefined,
     camera?: CameraWords,
+    rowId?: string,
 ): Message[] => {
     const next = [...messages];
     for (let index = next.length - 1; index >= 0; index -= 1) {
         if (next[index].role === 'assistant' && next[index].seq === undefined) {
-            next[index] = { ...next[index], seq: assistantSeq };
+            next[index] = { ...next[index], seq: assistantSeq, rowId };
             continue;
         }
         if (next[index].role === 'user' && next[index].seq === undefined) {

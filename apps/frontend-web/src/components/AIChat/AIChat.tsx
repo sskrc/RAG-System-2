@@ -26,6 +26,7 @@ import { useLiveShare } from './useLiveShare';
 import { useVoiceConversation } from './useVoiceConversation';
 import { useOperationApprovals } from './useOperationApprovals';
 import { presentedThumbnailInos } from './presentedThumbnails';
+import { answeringRowLabel } from './chatModels';
 import { useChatHost } from './chatHost';
 import './chatTheme.skin.css';
 import './AIChat.skin.css';
@@ -246,6 +247,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                                     message={msg}
                                     index={i}
                                     isMobile={isMobile}
+                                    answeredBy={answeringRowLabel(agent.models, agent.activeModel, msg.rowId)}
                                     jobRows={jobRows}
                                     onExecuteOperation={approvals.execute}
                                     onRejectOperation={approvals.reject}

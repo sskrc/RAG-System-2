@@ -154,6 +154,7 @@ const runtimeConfig = {
   ai_index_batch_size: 128,
   ai_endpoints: aiEndpoints,
   ai_assignments: { chat: 'llm-gemma4', caption: ['llm-gemma4'] },
+  ai_model_bundles: [],
   external_services: externalServices,
   ai_chat_provider: 'ollama',
   ai_caption_provider: 'ollama',
@@ -274,6 +275,7 @@ const setupDefaults = {
   ],
   ai_endpoints: aiEndpoints.map((row) => (row.api_key ? { ...row, api_key: '' } : row)),
   ai_assignments: { chat: 'llm-gemma4', caption: ['llm-gemma4'] },
+  ai_model_bundles: [],
   external_services: externalServices,
   configured_secrets: ['ai_endpoints', 'oidc_client_secret'],
 };
@@ -390,6 +392,30 @@ export const adminScenarios = {
       await click(cdp, `document.getElementById('ai-usage-caption')`);
       if (!(await waitFor(cdp, `document.querySelectorAll('[role=listbox][aria-multiselectable=true]').length === 1`, 10000))) throw new Error('the captions list did not open');
       await evaluate(cdp, `document.getElementById('ai-usage-chat')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
+      await sleep(500);
+    },
+  },
+  // F5 (ai-router-2026-11-01.md): the chat's default is a bundle of two rows;
+  // the chat's list, opened, offers the bundle after the rows; the captions'
+  // list still has rows only.
+  'settings-ai-usage-bundle': {
+    path: '/settings', user: { is_admin: true }, shell: settingsShell, ready: settingsReady,
+    routes: async (url, request) => {
+      if (url.pathname === '/api/fs/config') {
+        return json({
+          ...runtimeConfig,
+          ai_assignments: { chat: 'cloud-pair', caption: ['llm-gemma4'] },
+          ai_model_bundles: [{ id: 'cloud-pair', label: 'クラウドの 2 行', members: ['llm-openai', 'llm-claude'] }],
+        });
+      }
+      return settingsRoutes(url, request);
+    },
+    act: async (cdp) => {
+      await evaluate(cdp, `document.getElementById('ai-usage-chat')?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await sleep(300);
+      if (!(await evaluate(cdp, `document.getElementById('ai-usage-chat')?.textContent.includes('クラウドの 2 行')`))) throw new Error('the bundle is not the chat default');
+      await click(cdp, `document.getElementById('ai-usage-chat')`);
+      if (!(await waitFor(cdp, `[...document.querySelectorAll('[role=option]')].some((o) => o.textContent.includes('束'))`, 10000))) throw new Error('the chat list has no bundle');
       await sleep(500);
     },
   },

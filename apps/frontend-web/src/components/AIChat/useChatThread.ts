@@ -185,7 +185,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 // The server has written this turn's rows. The numbers are
                 // what editing a message needs, and the title is what it just
                 // named the conversation (ai-chat-session-storage-2026-09-23.md).
-                setMessages((prev) => numberTurnRows(prev, num(event.user_seq), num(event.assistant_seq), cameraWordsFromEvent(event.camera)));
+                setMessages((prev) => numberTurnRows(prev, num(event.user_seq), num(event.assistant_seq), cameraWordsFromEvent(event.camera), str(event.row_id)));
                 const sessionId = str(event.session_id);
                 const title = str(event.title);
                 if (sessionId !== undefined && title !== undefined) sessions.noteTitle(sessionId, title);

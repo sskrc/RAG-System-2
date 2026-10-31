@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import UsageAssignments from '../UsageAssignments';
 import { SERVICE_KINDS } from '../kinds';
 import type { BackendRow } from '../kinds';
-import type { AiAssignments } from '../../../../types/settings.generated';
+import type { AiAssignments, ModelBundle } from '../../../../types/settings.generated';
 
 const rows: BackendRow[] = [
     { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'a', id: 'a' },
@@ -11,9 +11,9 @@ const rows: BackendRow[] = [
     { service: 'image-gen', url: 'http://192.168.5.4:9001', group: 'remote1', id: 'g' },
 ];
 
-const render = (assignments: AiAssignments, table: BackendRow[] = rows) =>
+const render = (assignments: AiAssignments, table: BackendRow[] = rows, bundles: ModelBundle[] = []) =>
     renderToStaticMarkup(
-        <UsageAssignments rows={table} assignments={assignments} kinds={SERVICE_KINDS} defaultCaptionRows={undefined}
+        <UsageAssignments rows={table} bundles={bundles} assignments={assignments} kinds={SERVICE_KINDS} defaultCaptionRows={undefined}
             statusOf={() => undefined} disabled={false} onAssignments={() => undefined} />,
     );
 
@@ -48,5 +48,15 @@ describe('UsageAssignments', () => {
     it('says so when no LLM row can serve', () => {
         const html = render({}, [rows[2]]);
         expect(html.match(/settings\.aiBackends\.purposes\.noRows/g)).toHaveLength(3);
+    });
+
+    // ai-router-2026-11-01.md F5: the chat's default may be a bundle; the
+    // captions and the subtitles still list rows only.
+    it('shows a bundle as the chat default, and lists it after the rows', () => {
+        const bundles: ModelBundle[] = [{ id: 'ab', label: 'A と B', members: ['a', 'b'] }];
+        const html = render({ chat: 'ab' }, rows, bundles);
+        expect(shown(html, 'chat')).toBe('A と B');
+        expect(shown(html, 'caption')).toBe('a');
+        expect(shown(render({ chat: 'b' }, rows, bundles), 'chat')).toBe('b');
     });
 });

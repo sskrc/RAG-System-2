@@ -122,6 +122,15 @@ describe('numberTurnRows', () => {
         ];
         expect(numberTurnRows(rows, 3, 4).map((row) => row.seq)).toEqual([1, 2, 3, 4]);
     });
+
+    it('puts the row that took the turn on the answer, and only on that one', () => {
+        const rows: Message[] = [
+            { role: 'assistant', content: 'old', seq: 2, rowId: 'old-row' },
+            { role: 'user', content: 'q' },
+            { role: 'assistant', content: 'a' },
+        ];
+        expect(numberTurnRows(rows, 3, 4, undefined, 'row-b').map((row) => row.rowId)).toEqual(['old-row', undefined, 'row-b']);
+    });
 });
 
 describe('markStopped', () => {

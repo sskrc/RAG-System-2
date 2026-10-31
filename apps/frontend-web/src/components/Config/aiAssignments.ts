@@ -1,4 +1,4 @@
-import type { AiAssignments, AiEndpoint, Purpose } from '../../types/settings.generated';
+import type { AiAssignments, AiEndpoint, ModelBundle, Purpose } from '../../types/settings.generated';
 import { isLlmService } from '../../types/config';
 
 // What the three uses go to, as the backend reads `ai_assignments`
@@ -21,6 +21,17 @@ export const effectiveChatRowId = (rows: AiEndpoint[], assignments: AiAssignment
     if (chatCapable(rows, assignments.chat)) return assignments.chat;
     return rows.find((row) => isLlmService(row.service) && !!row.model && !!row.id)?.id;
 };
+
+/**
+ * The bundles the chat's default can be: an id no row has, of a bundle that
+ * still has a row to answer (the backend's `Settings::chat_default_bundle`).
+ */
+export const chatBundles = (rows: AiEndpoint[], bundles: readonly ModelBundle[]): ModelBundle[] =>
+    bundles.filter((bundle) => !rows.some((row) => row.id === bundle.id) && bundle.members.some((id) => chatCapable(rows, id)));
+
+/** What the chat opens on: the assigned bundle, else `effectiveChatRowId`. Captions and subtitles never take a bundle. */
+export const effectiveChatChoice = (rows: AiEndpoint[], bundles: readonly ModelBundle[], assignments: AiAssignments): string | undefined =>
+    chatBundles(rows, bundles).find((bundle) => bundle.id === assignments.chat)?.id ?? effectiveChatRowId(rows, assignments);
 
 /**
  * The captions' rows: the assigned ones; `[]` is none. Unassigned, the

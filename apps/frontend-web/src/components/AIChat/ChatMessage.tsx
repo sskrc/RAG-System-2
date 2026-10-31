@@ -26,6 +26,11 @@ interface ChatMessageProps {
     /** Where the message sits in the thread: editing a message cuts the thread there. */
     index: number;
     isMobile: boolean;
+    /**
+     * The row that answered, named under the answer: given only where the
+     * conversation is on a bundle (`answeringRowLabel`).
+     */
+    answeredBy?: string;
     jobRows: { rowFor: (jobId: string) => JobRow };
     onExecuteOperation: (operation: PendingOperation) => Promise<void>;
     onRejectOperation: (operation: PendingOperation) => void;
@@ -75,6 +80,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     message,
     index,
     isMobile,
+    answeredBy,
     jobRows,
     onExecuteOperation,
     onRejectOperation,
@@ -148,6 +154,12 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                     )}
                     {assistant && message.isStreaming && !messageHasTimelineActivity(message) && <StreamingStatus message={message} />}
                 </div>
+
+                {assistant && answeredBy && (
+                    <div className={styles.answeredBy} title={t('chat.answeredBy', { row: answeredBy })}>
+                        <span className="ui-text-ellipsis">{t('chat.answeredBy', { row: answeredBy })}</span>
+                    </div>
+                )}
 
                 {!assistant && (
                     <div className={styles.userMessageActions}>

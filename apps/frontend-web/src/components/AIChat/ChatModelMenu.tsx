@@ -6,6 +6,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, RotateCcw } from 'lucide
 import { ShortcutModalScope } from '../../shortcuts';
 import ThinkingEffortSlider from './ThinkingEffortSlider';
 import type { ChatModelOption, ThinkingChoice, ThinkingEffort } from './chatTypes';
+import { bundleCapabilities, splitModels, windowLabel } from './chatModels';
 import styles from './ChatModelMenu.module.css';
 
 interface ChatModelMenuProps {
@@ -42,6 +43,12 @@ const items = (menu: HTMLElement | null) => Array.from(menu?.querySelectorAll<HT
  * a slot as wide as the widest step left a gap after the name. What must not
  * move when the chip grows are the buttons on the left, and they keep their
  * size in the bar's CSS (chat-composer-narrow-bar-2026-10-29.md).
+ *
+ * Bundles (the admin's sets of rows that are the same model) come after the
+ * rows, apart under their own heading: a bundle's line says how many rows
+ * serve it and what it can do (the least of its rows). Picking one makes it
+ * the conversation's model; which row answers is the message's to say
+ * (ai-router-2026-11-01.md F5).
  *
  * A row whose server did not answer the backend's last check is not in
  * `models` at all: the server leaves it out (ai-feature-availability-2026-10-27.md).
@@ -129,6 +136,39 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, answering
     };
 
     if (models.length === 0) return null;
+    const { rows, bundles } = splitModels(models);
+    /** A bundle's second line: its rows, then what it can do. */
+    const bundleMeta = (model: ChatModelOption) => {
+        const capabilities = bundleCapabilities(model);
+        return [
+            t('chat.bundle.rows', { rows: model.members.length }),
+            capabilities.images ? t('chat.bundle.images') : null,
+            capabilities.thinking ? t('chat.thinking.label') : null,
+            capabilities.window !== null ? windowLabel(capabilities.window) : null,
+        ].filter(Boolean).join(' · ');
+    };
+    const renderOption = (model: ChatModelOption) => {
+        const selected = model.id === active?.id;
+        return (
+            <button
+                key={model.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={selected}
+                className={`file-context-menu-item ${styles.option}${selected ? ` ${styles.optionSelected}` : ''}`}
+                onClick={() => {
+                    onSelect(model.id);
+                    close();
+                }}
+            >
+                <span className={styles.optionText}>
+                    <span className="ui-text-ellipsis">{model.label}</span>
+                    {model.kind === 'bundle' && <span className={`ui-text-ellipsis ${styles.optionMeta}`}>{bundleMeta(model)}</span>}
+                </span>
+                {selected && <Check size={14} className={styles.optionCheck} />}
+            </button>
+        );
+    };
     const onEffortCard = choosable && view === 'effort';
     return (
         <div className={styles.anchor} ref={anchorRef} onKeyDown={handleKeyDown}>
@@ -200,27 +240,16 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, answering
                                     <span className="ui-text-ellipsis">{t('chat.thinking.label')}</span>
                                 </button>
                             )}
-                            {models.map((model) => {
-                                const selected = model.id === active?.id;
-                                return (
-                                    <button
-                                        key={model.id}
-                                        type="button"
-                                        role="menuitemradio"
-                                        aria-checked={selected}
-                                        className={`file-context-menu-item ${styles.option}${selected ? ` ${styles.optionSelected}` : ''}`}
-                                        onClick={() => {
-                                            onSelect(model.id);
-                                            close();
-                                        }}
-                                    >
-                                        <span className={styles.optionText}>
-                                            <span className="ui-text-ellipsis">{model.label}</span>
-                                        </span>
-                                        {selected && <Check size={14} className={styles.optionCheck} />}
-                                    </button>
-                                );
-                            })}
+                            {rows.map((model) => renderOption(model))}
+                            {bundles.length > 0 && (
+                                <>
+                                    {rows.length > 0 && <div role="separator" className={styles.separator} />}
+                                    <div role="group" aria-label={t('chat.bundle.title')} className={styles.group}>
+                                        <div className={styles.groupLabel} title={t('chat.bundle.hint')} aria-hidden="true">{t('chat.bundle.title')}</div>
+                                        {bundles.map((model) => renderOption(model))}
+                                    </div>
+                                </>
+                            )}
                             {answering && <p className={`${styles.nextTurn} ${styles.nextTurnInList}`}>{t('chat.thinking.nextTurn')}</p>}
                         </>
                     )}

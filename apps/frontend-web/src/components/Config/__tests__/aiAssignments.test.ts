@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { assignChat, assignRows, assignedTranslationRowIds, effectiveCaptionRowIds, effectiveChatRowId, withoutRow } from '../aiAssignments';
-import type { AiEndpoint } from '../../../types/settings.generated';
+import { assignChat, assignRows, assignedTranslationRowIds, chatBundles, effectiveCaptionRowIds, effectiveChatChoice, effectiveChatRowId, withoutRow } from '../aiAssignments';
+import type { AiEndpoint, ModelBundle } from '../../../types/settings.generated';
 
 const rows: AiEndpoint[] = [
     { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' },
@@ -42,5 +42,25 @@ describe('aiAssignments', () => {
         expect(withoutRow({ caption: ['a'] }, 'a')).toEqual({});
         expect(withoutRow({ chat: 'a' }, undefined)).toEqual({ chat: 'a' });
         expect(withoutRow({ chat: 'a', subtitle_translation: ['a'] }, 'a', ['chat'])).toEqual({ subtitle_translation: ['a'] });
+    });
+
+    // ai-router-2026-11-01.md F5: the chat's default may be a bundle, read as
+    // the backend's `Settings::chat_default_bundle` does.
+    it('offers the bundles that have a row to answer, and reads a bundle as the chat default', () => {
+        const bundles: ModelBundle[] = [
+            { id: 'ab', members: ['a', 'b'] },
+            { id: 'half', members: ['w', 'gone', 'b'] },
+            { id: 'none', members: ['w', 'no-model'] },
+            { id: 'a', members: ['b'] },
+        ];
+        // `none` has no LLM row with a model; `a` is a row's id.
+        expect(chatBundles(rows, bundles).map((bundle) => bundle.id)).toEqual(['ab', 'half']);
+        expect(effectiveChatChoice(rows, bundles, { chat: 'ab' })).toBe('ab');
+        expect(effectiveChatChoice(rows, bundles, { chat: 'none' })).toBe('a');
+        expect(effectiveChatChoice(rows, bundles, { chat: 'a' })).toBe('a');
+        expect(effectiveChatChoice(rows, bundles, {})).toBe('a');
+        // The captions and the subtitles never take a bundle: they read the chat's row.
+        expect(effectiveCaptionRowIds(rows, { chat: 'ab' })).toEqual(['a']);
+        expect(assignChat({}, 'ab')).toEqual({ chat: 'ab' });
     });
 });
