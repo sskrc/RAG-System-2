@@ -633,6 +633,20 @@ impl GpuClient for BackendClient {
     async fn release_holder(&self, holder: &str) -> ArbiterResult<()> {
         self.tell_queue(arbiter_path::RELEASE_HOLDER, &ReleaseHolderRequest { holder: holder.to_string() }).await
     }
+
+    async fn acquire_model(&self, request: &ModelRequest) -> ArbiterResult<Option<String>> {
+        self.ask_queue::<ModelGrant>(arbiter_path::MODEL_ACQUIRE, request, request.wait_seconds).await.map(|grant| grant.use_id)
+    }
+
+    async fn renew_model(&self, use_id: &str, holder: &str, lease_seconds: u64) -> ArbiterResult<ModelRenewed> {
+        let request = ModelRenewRequest { use_id: use_id.to_string(), holder: holder.to_string(), lease_seconds };
+        self.ask_queue::<ModelRenewed>(arbiter_path::MODEL_RENEW, &request, 0).await
+    }
+
+    async fn release_model(&self, use_id: &str, holder: &str) -> ArbiterResult<()> {
+        let request = ModelReleaseRequest { use_id: use_id.to_string(), holder: holder.to_string() };
+        self.tell_queue(arbiter_path::MODEL_RELEASE, &request).await
+    }
 }
 
 pub(super) fn inode_object(value: &Value) -> &Value {

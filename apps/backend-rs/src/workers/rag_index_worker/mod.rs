@@ -1,7 +1,9 @@
 use crate::common::arbiter::protocol::{
     path as arbiter_path, ArbiterResult, GpuClaims, GpuClient, GpuFree, GpuFreeRequest, GpuGrant, GpuReleaseRequest,
-    GpuRenewRequest, GpuRenewed, GpuRequest, GpuYieldRequest, ReleaseHolderRequest,
+    GpuRenewRequest, GpuRenewed, GpuRequest, GpuYieldRequest, ModelGrant, ModelReleaseRequest, ModelRenewRequest,
+    ModelRequest, ReleaseHolderRequest,
 };
+use crate::common::arbiter::models::ModelRenewed;
 use crate::services::task_queue::protocol::{
     path as task_path, Ack, AckStatus, ChildResult, ClaimAnswer, ClaimRequest, CompleteChildRequest, CompleteRequest,
     FailRequest, HeartbeatRequest, QueueClient, QueueResult, ReleaseRequest, ResetWorkerRequest, SpawnChildrenRequest,

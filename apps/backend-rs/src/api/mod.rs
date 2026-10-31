@@ -751,6 +751,9 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route(&worker_path(arbiter_path::GPU_FREE), post(arbiter::wait_gpu_free))
         .route(&worker_path(arbiter_path::GPU_YIELDED), post(arbiter::set_gpu_yielded))
         .route(&worker_path(arbiter_path::GPU_CLAIMS), get(arbiter::gpu_claims))
+        .route(&worker_path(arbiter_path::MODEL_ACQUIRE), post(arbiter::acquire_model))
+        .route(&worker_path(arbiter_path::MODEL_RENEW), post(arbiter::renew_model))
+        .route(&worker_path(arbiter_path::MODEL_RELEASE), post(arbiter::release_model))
         .route(&worker_path(arbiter_path::RELEASE_HOLDER), post(arbiter::release_holder))
         // Which moments the vision model should describe. Internal: the RAG
         // worker asks before it samples, so the expensive pass follows the

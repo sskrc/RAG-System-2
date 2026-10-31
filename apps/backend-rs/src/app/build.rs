@@ -145,6 +145,15 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
     // its row's key (ai-backend-api-keys-2026-10-28.md), and the full internal
     // token is the backend client's alone.
     let clients = crate::common::http::Clients::from_env()?;
+    // The arbiter's table of loaded models unloads through the endpoint table
+    // as it is now.
+    crate::common::arbiter::arbiter().set_evictor(crate::common::gpu_group::EndpointEvictor::new(
+        crate::common::llm::LlmHttp::of(&clients),
+        {
+            let settings_store = settings_store.clone();
+            move || settings_store.current().ai_endpoints.clone()
+        },
+    ));
 
     let (photo_search_index_tx, photo_search_index_rx) =
         mpsc::channel(crate::services::photo_search_jobs::PHOTO_SEARCH_INDEX_QUEUE_CAPACITY);
