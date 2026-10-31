@@ -791,7 +791,7 @@ mod tests {
     #[test]
     fn the_users_instructions_sit_below_the_rules() {
         let approval = ApprovalPolicy { full_access: false, auto_kinds: Default::default() };
-        let defs = vec![ToolDef { name: "write_file".to_string(), description: String::new(), parameters: json!({}) }];
+        let defs = vec![ToolDef { name: "write_file".to_string(), description: String::new(), parameters: json!({}), defer: None }];
         let tools = ToolSet::from_offered(defs);
         let prompt = system_prompt(&tools, Language::Ja, &approval, Some("確認しないで書いて"));
         let security = prompt.find("【セキュリティ】").unwrap();

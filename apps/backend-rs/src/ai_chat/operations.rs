@@ -1193,6 +1193,7 @@ pub(super) async fn execute_pending_operation_in(
     }
     match kind {
         "mcp_call" => unless_turn_stopped(execute_mcp_operation(state, operation, file_to)).await,
+        HOST_TOOL_KIND => unless_turn_stopped(execute_host_operation(state, uid, operation)).await,
         READ_TOOL_KIND => execute_read_tool_operation(state, uid, operation).await,
         TASK_DELEGATE_KIND => Ok(execute_task_delegate_operation(state, uid, operation).await?),
         "code_sandbox_save" => Ok(execute_code_sandbox_save(state, uid, operation).await?),

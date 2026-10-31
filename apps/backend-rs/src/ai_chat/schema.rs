@@ -5,6 +5,7 @@ pub(super) fn tool_def(name: &str, description: &str, parameters: Value) -> Tool
         name: name.to_string(),
         description: description.to_string(),
         parameters,
+        defer: None,
     }
 }
 
@@ -758,6 +759,7 @@ pub(super) async fn build_tool_definitions(
                 .get("parameters")
                 .cloned()
                 .unwrap_or_else(|| json!({"type":"object","properties":{}})),
+            defer: None,
         });
     }
     tools

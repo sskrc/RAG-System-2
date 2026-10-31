@@ -118,6 +118,11 @@ pub struct ChatRequest {
     /// session; the server runs those at once as well.
     #[serde(default)]
     pub auto_approve_kinds: Vec<String>,
+    /// The tools of the app that calls the chat, besides the built-in ones
+    /// (ai-router-2026-11-01.md B3a). Never read from the request body: the
+    /// route that starts the turn puts the caller's here.
+    #[serde(skip)]
+    pub host_tools: HostToolSet,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -138,6 +143,11 @@ struct ToolDef {
     name: String,
     description: String,
     parameters: Value,
+    /// Whether the tool starts out named in one line instead of given in
+    /// full (`ToolSet`): the app's tools say it themselves (`HostToolSpec::defer`);
+    /// `None` leaves it to the table (a built-in tool's `defer`) and to the
+    /// rule for MCP tools.
+    defer: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -458,6 +468,7 @@ mod followup;
 mod fs_helpers;
 mod generation;
 mod grep_tool;
+mod host_tools;
 mod http_request;
 mod image_copy;
 mod language;
@@ -505,6 +516,7 @@ use events::*;
 use followup::*;
 use fs_helpers::*;
 use grep_tool::*;
+use host_tools::{execute_host_operation, HostToolSet, HOST_TOOL_KIND};
 use http_request::*;
 use live_turns::*;
 use language::ChatPhrases;

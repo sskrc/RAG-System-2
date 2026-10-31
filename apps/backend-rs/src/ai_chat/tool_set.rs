@@ -37,10 +37,11 @@ pub(super) struct ToolSet {
     deferred: Vec<ToolDef>,
 }
 
-/// Whether an offered tool starts out deferred: a built-in by its row, an
-/// MCP tool always (the servers' tools are the ones that pile up).
-fn starts_deferred(name: &str) -> bool {
-    Tool::named(name).is_none_or(|tool| tool.spec().defer)
+/// Whether an offered tool starts out deferred: an app's by its own say, a
+/// built-in by its row, an MCP tool always (the servers' tools are the ones
+/// that pile up).
+fn starts_deferred(def: &ToolDef) -> bool {
+    def.defer.unwrap_or_else(|| Tool::named(&def.name).is_none_or(|tool| tool.spec().defer))
 }
 
 impl ToolSet {
@@ -50,8 +51,15 @@ impl ToolSet {
         Self::from_offered(build_tool_definitions(state, models).await)
     }
 
+    /// The same, and the tools of the app that calls the chat after them.
+    pub(super) async fn for_turn_with(state: &ChatContext, models: Option<&TurnModels>, hosts: &HostToolSet) -> Self {
+        let mut offered = build_tool_definitions(state, models).await;
+        offered.extend(hosts.definitions());
+        Self::from_offered(offered)
+    }
+
     pub(super) fn from_offered(offered: Vec<ToolDef>) -> Self {
-        let (deferred, mut loaded): (Vec<_>, Vec<_>) = offered.into_iter().partition(|def| starts_deferred(&def.name));
+        let (deferred, mut loaded): (Vec<_>, Vec<_>) = offered.into_iter().partition(starts_deferred);
         // Nothing to load: no search for it.
         if deferred.is_empty() {
             loaded.retain(|def| def.name != TOOL_SEARCH_TOOL);
@@ -245,7 +253,7 @@ mod tests {
     use super::*;
 
     fn def(name: &str, description: &str) -> ToolDef {
-        ToolDef { name: name.to_string(), description: description.to_string(), parameters: json!({"type": "object", "properties": {}}) }
+        ToolDef { name: name.to_string(), description: description.to_string(), parameters: json!({"type": "object", "properties": {}}), defer: None }
     }
 
     fn call(name: &str, arguments: Value) -> ToolCall {
@@ -350,6 +358,7 @@ mod tests {
                     "query": {"type": "string", "description": "探す語"},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 100},
                 }, "required": ["owner", "repo"]}),
+                defer: None,
             });
         }
         let approval = ApprovalPolicy::default();

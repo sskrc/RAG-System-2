@@ -40,7 +40,10 @@ pub(super) async fn run_chat_request(
     }
     // The core, with the rest named; the answered card's tool is loaded,
     // since the request carries its call (`ToolSet`).
-    let mut tools = ToolSet::for_turn(&state, Some(&models)).await;
+    // The app's tools are kept by who runs them from here on: the click on
+    // one of their cards is a request of its own.
+    state.chat.hosts.keep(uid, &request.host_tools);
+    let mut tools = ToolSet::for_turn_with(&state, Some(&models), &request.host_tools).await;
     if let Some(followup) = followup.as_ref() {
         tools.load_called(&followup.exchange[0]);
     }
@@ -190,7 +193,8 @@ pub(super) async fn run_chat_request(
         max_agent_steps,
         messages,
         ctx,
-    );
+    )
+    .with_hosts(request.host_tools.clone());
     let mut final_reply = String::new();
     let mut stopped = false;
     let mut step = 1usize;

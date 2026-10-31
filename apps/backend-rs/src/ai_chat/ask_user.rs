@@ -457,7 +457,7 @@ pub(super) fn question_followup(
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::ai_chat) mod tests {
     use super::*;
 
     #[test]
@@ -550,7 +550,7 @@ mod tests {
 
     /// A chat completions server that streams its replies in order, one a
     /// request, and keeps the bodies it was sent.
-    async fn recording_model(replies: Vec<Value>) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+    pub(in crate::ai_chat) async fn recording_model(replies: Vec<Value>) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
         use axum::routing::post;
         let replies = Arc::new(std::sync::Mutex::new(VecDeque::from(replies)));
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));

@@ -37,6 +37,9 @@ pub struct ChatState {
     pub(super) transcriptions: Transcriptions,
     /// The recordings of voice input being transcribed, one per user.
     pub(super) voice_inputs: super::voice::VoiceInputs,
+    /// The apps that gave a turn tools, which run the cards of those tools
+    /// when they are approved.
+    pub(super) hosts: super::host_tools::HostRegistry,
 }
 
 impl ChatState {

@@ -63,6 +63,9 @@ pub(super) struct AgentLoop<'a> {
     pub(super) selected_parent_path: &'a str,
     /// What the model can call, growing as it loads tools (`ToolSet`).
     pub(super) tools: ToolSet,
+    /// The app's tools, offered after the built-in ones (`HostToolSet`);
+    /// empty in a task's child.
+    pub(super) hosts: HostToolSet,
     pub(super) tx: &'a mpsc::Sender<Value>,
     pub(super) role: AgentRole<'a>,
     pub(super) max_steps: usize,
@@ -214,6 +217,7 @@ impl<'a> AgentLoop<'a> {
             turn,
             selected_parent_path,
             tools,
+            hosts: HostToolSet::default(),
             tx,
             role,
             max_steps,
@@ -232,6 +236,13 @@ impl<'a> AgentLoop<'a> {
             #[cfg(test)]
             read_hook: None,
         }
+    }
+
+    /// The loop gives the model the app's tools too (`ToolSet::for_turn_with`
+    /// has put their definitions in `tools`) and runs their calls.
+    pub(super) fn with_hosts(mut self, hosts: HostToolSet) -> Self {
+        self.hosts = hosts;
+        self
     }
 
     fn streams(&self) -> bool {
@@ -493,7 +504,7 @@ impl<'a> AgentLoop<'a> {
             "tool_start",
             [
                 ("tool", Value::String(call.name.clone())),
-                ("label", Value::String(call.name.clone())),
+                ("label", Value::String(self.hosts.label(&call.name).to_string())),
                 ("detail", Value::String(tool_call_detail(&call.name, &call.arguments))),
                 ("call_id", Value::String(call.id.clone())),
                 ("step", Value::Number(step.into())),
@@ -564,6 +575,11 @@ impl<'a> AgentLoop<'a> {
                     return Some(StepEnd::Pending { result: Box::new(result), pending });
                 }
                 result.duration_ms = Some((took + settled.elapsed()).as_millis());
+                // What an app's reading tool brought in is in the conversation
+                // (the built-in reads are marked on the way to their tool).
+                if self.hosts.reads(&call.name) && result.error.is_none() {
+                    self.ctx.has_read = true;
+                }
                 result
             }
             Err(error) => {
@@ -618,6 +634,14 @@ impl<'a> AgentLoop<'a> {
         self.tools.check(&call.name)?;
         if call.name == TOOL_SEARCH_TOOL {
             return Ok(self.tools.search(call, step));
+        }
+        // An app's tool: the app runs it, and decides nothing the loop's
+        // cards do (`run_host_call`).
+        if let Some(entry) = self.hosts.find(&call.name).cloned() {
+            return tokio::select! {
+                outcome = self.run_host_call(&entry, call, step) => outcome,
+                _ = until_turn_stopped() => Err(stopped_error()),
+            };
         }
         if let Some(card) = self.read_card(call, step) {
             return Ok(card);
@@ -1060,7 +1084,7 @@ mod tests {
         for (tool, ask, read_only) in seeded {
             let name = format!("mcp__srv__{tool}");
             state.chat.mcp.seed_for_test(&name, mapping(tool, ask, read_only)).await;
-            offered.push(ToolDef { name, description: String::new(), parameters: json!({"type": "object", "properties": {}}) });
+            offered.push(ToolDef { name, description: String::new(), parameters: json!({"type": "object", "properties": {}}), defer: None });
         }
         let mut tools = ToolSet::from_offered(offered);
         for (tool, _, _) in seeded {

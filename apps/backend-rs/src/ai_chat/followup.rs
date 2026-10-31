@@ -172,6 +172,9 @@ fn call_of(operation: Option<&Value>) -> (String, Value) {
             args.get("arguments").cloned().unwrap_or_else(|| json!({})),
         ),
         TASK_DELEGATE_KIND => (TASK_TOOL_NAME.to_string(), json!({})),
+        // An app's tool is called by its own name, with the arguments the
+        // model gave.
+        HOST_TOOL_KIND => (field_str(args, "tool").unwrap_or(kind).to_string(), args.get("arguments").cloned().unwrap_or_else(|| json!({}))),
         _ => {
             let path = field_str(operation.get("target").unwrap_or(&Value::Null), "path").unwrap_or("");
             (kind.to_string(), json!({"target": trim_text(path, 256)}))
@@ -219,6 +222,9 @@ fn named_row(operation: &Value) -> Option<Option<&str>> {
     match field_str(operation, "kind")? {
         READ_TOOL_KIND => Some(field_str(args, "chat_model_id")),
         TASK_DELEGATE_KIND => Some(field_str(args, "parent_model_id")),
+        // What an app's reading tool returns is a read's result: the row the
+        // card was made on is the one that sees it.
+        HOST_TOOL_KIND if args.get("reads").and_then(Value::as_bool) == Some(true) => field_str(operation, CARD_ROW_FIELD).map(Some),
         kind if brings_outside_data(kind) => field_str(operation, CARD_ROW_FIELD).map(Some),
         _ => None,
     }
