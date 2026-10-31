@@ -13,7 +13,7 @@
 //! headed by how it was made ([`ScoreRecord`]).
 
 use super::output_check;
-use super::remote_ai::{hold_row_group, GroupHold, OutputCheck};
+use super::remote_ai::{hold_job_group, GroupHold, OutputCheck};
 use super::{JobKind, JobRun, StartError};
 use crate::common::ai_service_client::heavy::{MUSIC_LYRICS_MAX_CHARS, MUSIC_OUTPUT_MAX_BYTES, MUSIC_TAGS_MAX_CHARS, SCORE_MAX_CHARS, SCORE_OUTPUT_MAX_BYTES};
 use crate::common::ai_service_client::music::{MusicAskWire, MusicCapabilities, MusicEngine, MusicLength, MusicPlan, MusicSong};
@@ -426,7 +426,7 @@ impl MusicWork {
         // its model stays: it is counted, not emptied.
         let _hold = match engine.loadable() {
             None => GroupHold::Shared(crate::common::arbiter::arbiter().gpu.share(&self.row.group, &format!("music-{}", run.id()))),
-            Some(_) => hold_row_group(&self.row, run, self.beside_turn).await?,
+            Some(_) => hold_job_group(&self.row.group, run, self.beside_turn).await?,
         };
         run.running("starting");
         if engine.loadable().is_some() {

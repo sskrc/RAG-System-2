@@ -88,15 +88,15 @@ pub(super) enum GroupHold {
     Shared(crate::common::arbiter::gpu::SharedUse<'static>),
 }
 
-/// The row's GPU group, held for the job `run` until the hold is dropped:
-/// beside the chat turn that waits for the job, or as a user's job ahead of
-/// the batches. An error when the job is cancelled or the turn cannot have
-/// the group.
-pub(super) async fn hold_row_group(row: &AiEndpoint, run: &JobRun, beside_turn: bool) -> Result<GroupHold, String> {
+/// The GPU group `group`, held for the job `run` until the hold is dropped:
+/// beside the chat turn that waits for the job (the turn claims the group
+/// itself and nothing else is granted it meanwhile, so the job takes a claim
+/// of its own beside it), or as a user's job ahead of the batches. An error
+/// when the job is cancelled or the turn cannot have the group.
+pub(super) async fn hold_job_group(group: &str, run: &JobRun, beside_turn: bool) -> Result<GroupHold, String> {
     if beside_turn {
-        let waiting = || run.stage(format!("waiting for the GPU (group {})", row.group));
-        let holder = format!("generate-{}", run.id());
-        let Some(lease) = crate::common::arbiter::gpu::InteractiveLease::for_tool(&row.group, &holder, TURN_GROUP_WAIT, waiting).await else {
+        let waiting = || run.stage(format!("waiting for the GPU (group {group})"));
+        let Some(lease) = crate::common::arbiter::gpu::InteractiveLease::for_tool(group, run.holder(), TURN_GROUP_WAIT, waiting).await else {
             return Err("the GPU is busy; try again in a moment".to_string());
         };
         if run.cancel().is_cancelled() {
@@ -104,7 +104,7 @@ pub(super) async fn hold_row_group(row: &AiEndpoint, run: &JobRun, beside_turn: 
         }
         Ok(GroupHold::Turn(lease))
     } else {
-        let Some(hold) = run.hold_group(&row.group).await else {
+        let Some(hold) = run.hold_group(group).await else {
             return Err("cancelled".to_string());
         };
         Ok(GroupHold::Own(hold))
@@ -201,7 +201,7 @@ impl RemoteAiWork {
     pub(super) async fn run(self, run: &JobRun) -> Result<(), String> {
         // Held until the job ends, either way: the group's other work (the
         // chat's model among it) is not granted the device meanwhile.
-        let _hold = hold_row_group(&self.row, run, self.beside_turn).await?;
+        let _hold = hold_job_group(&self.row.group, run, self.beside_turn).await?;
         run.running("starting");
         // Two services of a group are never resident at once: the others go
         // first, and this one's model goes when it is done (gpu_group.rs).
@@ -415,6 +415,25 @@ mod tests {
                 let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
             }
         }
+    }
+
+    /// A chat turn claims its group, and no hold is granted while the claim
+    /// lives: a job the turn waits for takes a claim of its own beside it, at
+    /// once, and a job nobody waits for waits (chat-jobs-beside-turn-2026-11-01.md).
+    #[tokio::test]
+    async fn a_job_the_turn_waits_for_takes_the_group_beside_the_turns_claim() {
+        use crate::common::arbiter::gpu::InteractiveLease;
+        let _env = crate::common::arbiter::gpu::POLICY_ENV_TEST.lock().await;
+        let group = format!("test-{}", uuid::Uuid::new_v4().simple());
+        let turn = InteractiveLease::for_turn(&group, "ai-chat");
+        assert!(turn.claimed(), "the turn claims the group");
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-beside-turn").unwrap();
+        let run = JobRun::detached(dir.path().join("out"));
+
+        let beside = tokio::time::timeout(Duration::from_secs(5), hold_job_group(&group, &run, true)).await.expect("it waited for the turn");
+        assert!(matches!(beside, Ok(GroupHold::Turn(_))));
+        let own = tokio::time::timeout(Duration::from_millis(400), hold_job_group(&group, &run, false)).await;
+        assert!(own.is_err(), "a hold of its own waits for the turn's claim to end");
     }
 
     /// A cancel stops the engine's job and leaves nothing.

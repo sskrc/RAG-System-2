@@ -48,7 +48,8 @@ pub(super) async fn make_in_chat(
     let turn = turn.ok_or_else(|| ToolError::from("この呼び出しはチャット欄に出せません".to_string()))?;
     let mut generated = Vec::new();
     for file in files {
-        let job = start_job_on(state, uid, input_of(file), work(), false, None)
+        // Beside the turn's claim: the turn waits for the job below.
+        let job = start_job_on(state, uid, input_of(file), work(), false, None, true)
             .await
             .map_err(|error| ToolError::from(format!("{} を{what}できません: {error}", file.name)))?;
         let job = wait_for_job(state, uid, &job.id).await?;
@@ -132,6 +133,8 @@ pub(super) async fn execute_upscale(state: &ChatContext, uid: u32, args: &Value,
         WorkRequest::Upscale { model_id: Some(model_id) },
         true,
         Some((destination.parent_ino, destination.output_filename)),
+        // A click's job is not waited for by a turn.
+        false,
     )
     .await
     .map_err(|error| format!("Failed to start image upscale job: {error}"))?;

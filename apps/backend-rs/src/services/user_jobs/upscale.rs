@@ -23,11 +23,22 @@ pub struct Upscale {
     pub source_name: String,
     pub model_id: String,
     config: RuntimeConfig,
+    /// A chat turn waits for this job inside its turn: the turn claims the
+    /// GPU group itself, so the model runs beside that claim instead of
+    /// asking for a hold of its own, which the claim would keep from it until
+    /// the turn ended (see `RemoteAiWork::beside_turn`).
+    beside_turn: bool,
 }
 
 impl Upscale {
     pub fn new(source: Arc<crate::storage::local_read::LocalRead>, source_name: String, model_id: String) -> Self {
-        Self { source, source_name, model_id, config: RuntimeConfig::from_env() }
+        Self { source, source_name, model_id, config: RuntimeConfig::from_env(), beside_turn: false }
+    }
+
+    /// Run beside the claim of the chat turn that waits for this job.
+    pub fn beside_turn(mut self) -> Self {
+        self.beside_turn = true;
+        self
     }
 }
 
@@ -273,10 +284,10 @@ fn parse_progress_percent(line: &str) -> Option<f32> {
     line.trim().strip_suffix('%')?.trim().parse::<f32>().ok()
 }
 
-/// The local GPU group, held for this job (`JobRun::hold_group`). A
-/// cancelled job stops waiting.
-async fn hold_gpu(run: &JobRun) -> Option<crate::common::arbiter::gpu::GpuHold<'static>> {
-    run.hold_group(&crate::common::arbiter::arbiter().local_group()).await
+/// The local GPU group, held for this job (`JobRun::hold_group`), or claimed
+/// beside the chat turn that waits for it. A cancelled job stops waiting.
+async fn hold_gpu(run: &JobRun, beside_turn: bool) -> Result<super::remote_ai::GroupHold, String> {
+    super::remote_ai::hold_job_group(&crate::common::arbiter::arbiter().local_group(), run, beside_turn).await
 }
 
 /// How the model is run: on the GPU group held for each device (a job) or
@@ -289,6 +300,8 @@ struct Attempts<'a> {
     scale: u32,
     config: &'a RuntimeConfig,
     hold_gpu: bool,
+    /// The hold is a claim beside the chat turn's (`Upscale::beside_turn`).
+    beside_turn: bool,
     attempt_limit: Option<Duration>,
 }
 
@@ -303,9 +316,11 @@ impl Attempts<'_> {
             // held for it as a stage batch holds it, and waited for when
             // another has it (AR-42).
             let _gpu = match (device, self.hold_gpu) {
-                (DeviceMode::Auto, true) => match hold_gpu(self.run).await {
-                    Some(hold) => Some(hold),
-                    None => return Err(CANCELLED.to_string()),
+                (DeviceMode::Auto, true) => match hold_gpu(self.run, self.beside_turn).await {
+                    Ok(hold) => Some(hold),
+                    // "cancelled" for a cancel (`CANCELLED`), else why the
+                    // turn could not have the group.
+                    Err(error) => return Err(error),
                 },
                 _ => None,
             };
@@ -372,6 +387,7 @@ impl Upscale {
             scale: model_spec.scale,
             config: &self.config,
             hold_gpu: true,
+            beside_turn: self.beside_turn,
             attempt_limit: None,
         }
         .upscale()
@@ -516,6 +532,7 @@ pub async fn benchmark_image_upscale(source_path: &Path, model_id: &str) -> Resu
         scale: model_spec.scale,
         config: &config,
         hold_gpu: false,
+        beside_turn: false,
         attempt_limit: Some(Duration::from_secs(120)),
     }
     .upscale()
@@ -611,6 +628,43 @@ mod tests {
             .unwrap();
         let upscaled = image::open(&output).unwrap();
         assert_eq!((upscaled.width(), upscaled.height()), (16, 12));
+    }
+
+    /// The model's attempts hold the machine's group as a user's job, which a
+    /// chat turn's claim keeps from them; for the upscale a turn waits for
+    /// (`beside_turn`) they take a claim of their own beside it. The binary is
+    /// not there, so an attempt that reaches the model fails at once: the
+    /// answer is how it got there (chat-jobs-beside-turn-2026-11-01.md).
+    #[tokio::test]
+    async fn the_attempts_of_an_upscale_a_turn_waits_for_run_beside_the_turns_claim() {
+        use crate::common::arbiter::gpu::InteractiveLease;
+        let _env = crate::common::arbiter::gpu::POLICY_ENV_TEST.lock().await;
+        let mut config = RuntimeConfig::from_env();
+        config.binary = "/nonexistent/realesrgan-ncnn-vulkan".to_string();
+        config.tile_sizes = vec![64];
+        config.device_policy = "auto".to_string();
+        config.allow_cpu_fallback = false;
+        let (dir, input) = a_small_picture("rag-upscale-beside-turn");
+        let workspace = model_workspace(&input).unwrap();
+        let run = JobRun::detached(dir.path().join("output.png"));
+        let attempts = |beside_turn: bool| Attempts {
+            run: &run,
+            workspace: &workspace,
+            output: run.output(),
+            native_model_name: "realesr-animevideov3",
+            scale: 2,
+            config: &config,
+            hold_gpu: true,
+            beside_turn,
+            attempt_limit: Some(Duration::from_secs(20)),
+        };
+        let turn = InteractiveLease::for_turn(&crate::common::arbiter::arbiter().local_group(), "ai-chat");
+        assert!(turn.claimed(), "the turn claims the machine's group");
+
+        let beside = tokio::time::timeout(Duration::from_secs(10), attempts(true).upscale()).await.expect("it did not wait for the turn");
+        assert!(beside.is_err(), "no binary, no output");
+        let alone = tokio::time::timeout(Duration::from_millis(500), attempts(false).upscale()).await;
+        assert!(alone.is_err(), "a hold of its own waits for the turn's claim to end");
     }
 
     /// SE-40: the upscaler is a converter that asks for the GPU (the

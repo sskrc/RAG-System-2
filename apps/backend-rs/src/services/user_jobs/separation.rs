@@ -111,6 +111,9 @@ pub struct Separation {
     stems: Vec<String>,
     format: StemFormat,
     duration: f64,
+    /// A chat turn waits for this job inside its turn (see
+    /// `RemoteAiWork::beside_turn`).
+    beside_turn: bool,
 }
 
 /// What a start found out before the job is made.
@@ -229,11 +232,18 @@ pub async fn plan(
         stems: chosen.stems.clone(),
         format,
         duration,
+        beside_turn: false,
     };
     Ok(Plan { work, names })
 }
 
 impl Separation {
+    /// Run beside the claim of the chat turn that waits for this job.
+    pub fn beside_turn(mut self) -> Self {
+        self.beside_turn = true;
+        self
+    }
+
     /// About what the outputs take on the data disk: the WAV, each stem as
     /// the engine returns it, and each as it is written.
     pub(super) fn expected_bytes(&self) -> u64 {
@@ -261,7 +271,10 @@ impl Separation {
             .map(|stem| ExpectedOutput::new(Some(stem.clone()), OutputShape::Audio, separation_stem_max_bytes(wav_bytes)))
             .collect();
         let start = RemoteStart::Separate { wav: wav.clone(), options: SeparationOptions { model: self.model.clone(), stems: Some(self.stems.clone()) } };
-        let remote = RemoteAiWork::new(start, expect, self.row.clone(), self.endpoints.clone(), self.clients.clone())?.with_destinations(raw.clone());
+        let mut remote = RemoteAiWork::new(start, expect, self.row.clone(), self.endpoints.clone(), self.clients.clone())?.with_destinations(raw.clone());
+        if self.beside_turn {
+            remote = remote.beside_turn();
+        }
         remote.run(run).await?;
         let _ = std::fs::remove_file(&wav);
         run.stage("converting");
@@ -430,6 +443,52 @@ mod tests {
         assert_eq!(engine.last_body("separate").unwrap(), json!({"model": "two-stems", "stems": ["vocals", "instrumental"]}));
         assert_eq!(engine.jobs(), 0, "the engine's job is gone");
         let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// A chat turn claims its group, and no hold is granted while the claim
+    /// lives. The separation the turn waits for (`beside_turn`) is made
+    /// beside the claim; one nobody waits for (the file browser's, a card's
+    /// click) waits for the claim to end, as it did before
+    /// (chat-jobs-beside-turn-2026-11-01.md).
+    #[tokio::test]
+    async fn a_separation_the_turn_waits_for_is_made_beside_the_turns_claim() {
+        if !crate::common::converter::installed("ffmpeg") {
+            crate::common::converter::skipped("no ffmpeg");
+            return;
+        }
+        use crate::common::arbiter::gpu::InteractiveLease;
+        use crate::services::user_jobs::{start_job_on, JobInput};
+        let _env = crate::common::arbiter::gpu::POLICY_ENV_TEST.lock().await;
+        let (state, engine, source, _folder, pool) = setup(None, 1).await;
+        let group = state.settings.current().ai_endpoints[0].group.clone();
+        let turn = InteractiveLease::for_turn(&group, "ai-chat");
+        assert!(turn.claimed(), "the turn claims the row's group");
+        let start = |beside_turn: bool| {
+            let (state, source) = (state.clone(), source.clone());
+            async move {
+                let read = state.files.read(&source).unwrap();
+                let input = JobInput { read, name: source.name.clone(), parent_ino: Some(source.parent_id) };
+                let work = WorkRequest::Separation { model: None, format: StemFormat::Flac };
+                start_job_on(&state, USER, input, work, false, None, beside_turn).await.unwrap()
+            }
+        };
+
+        let beside = start(true).await;
+        let done = ended(&state, &beside).await;
+        assert_eq!(done.state, JobState::Completed, "{:?}", done.error);
+        assert!(engine.last_body("separate").is_some(), "the engine was given the recording");
+
+        let alone = start(false).await;
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let waiting = state.user_jobs.get(&alone.id, USER, false).unwrap();
+        assert!(!waiting.state.is_over(), "a job nobody waits for stays behind the turn's claim: {waiting:?}");
+        state.user_jobs.cancel(&alone.id);
+        assert_eq!(ended(&state, &alone).await.state, JobState::Cancelled);
+        drop(turn);
+        for job in [&beside, &alone] {
+            let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
+        }
         let _ = std::fs::remove_dir_all(pool);
     }
 

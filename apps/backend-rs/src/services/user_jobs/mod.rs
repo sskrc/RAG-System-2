@@ -432,6 +432,11 @@ impl JobRun {
         &self.id
     }
 
+    /// The name the job holds a GPU group under (`upscale-<id>`).
+    pub fn holder(&self) -> &str {
+        &self.holder
+    }
+
     /// The GPU group `group`, held for this job ahead of the batches
     /// (`LeaseClass::UserJob`), and waited for, the job saying so, while
     /// another has it. `None` when the job is cancelled while it waits.
@@ -982,7 +987,7 @@ pub async fn start_job(
     // tool later could lead outside an fs backend's root by then
     // (security-review-fixes-2026-10-06.md SR-93).
     let read = app.files.read(&source).map_err(|_| StartError::NotFound("Physical file not found"))?;
-    start_job_on(app, uid, JobInput { read, name: source.name.clone(), parent_ino: Some(source.parent_id) }, request.work, request.save_to_storage, request.into).await
+    start_job_on(app, uid, JobInput { read, name: source.name.clone(), parent_ino: Some(source.parent_id) }, request.work, request.save_to_storage, request.into, false).await
 }
 
 /// [`start_job`] on a file the caller has opened and has already checked is
@@ -990,6 +995,14 @@ pub async fn start_job(
 /// conversation, which the chat finds through its one door and kept for
 /// download (`save_to_storage` false). Saving into a folder needs `into`
 /// when the input has no folder of its own.
+///
+/// `beside_turn`: a chat turn waits for this job inside the turn (the
+/// chat's own file jobs). The turn claims the job's GPU group itself, which
+/// no hold is granted while it lives, so the job takes a claim of its own
+/// beside it instead of a hold the claim would keep from it until the turn
+/// ended (`RemoteAiWork::beside_turn`). A job the user started from the
+/// file browser, or by a card's click, is not waited for by a turn and holds
+/// the group as a user's job: false.
 pub async fn start_job_on(
     app: &crate::services::context::AppContext,
     uid: u32,
@@ -997,6 +1010,7 @@ pub async fn start_job_on(
     work: WorkRequest,
     save_to_storage: bool,
     into: Option<(u64, String)>,
+    beside_turn: bool,
 ) -> Result<UserJob, StartError> {
     let settings = app.settings.current();
     if !job_enabled(app, &work) {
@@ -1025,10 +1039,11 @@ pub async fn start_job_on(
         if save_to_storage {
             require_output_folder(app, uid, parent_ino)?;
         }
+        let work = if beside_turn { plan.work.beside_turn() } else { plan.work };
         return app.user_jobs.start(
             uid,
             Some(source_name.clone()),
-            Work::Separation(Box::new(plan.work)),
+            Work::Separation(Box::new(work)),
             Output { names: plan.names, parent_ino, save: save_to_storage },
         );
     }
@@ -1101,7 +1116,10 @@ pub async fn start_job_on(
                 return Err(StartError::Unsupported(format!("Unsupported image for high resolution: .{extension}")));
             }
             let name = upscale_output_name(&source_name, &model_id);
-            let work = upscale::Upscale::new(Arc::new(source_read), source_name.clone(), model_id);
+            let mut work = upscale::Upscale::new(Arc::new(source_read), source_name.clone(), model_id);
+            if beside_turn {
+                work = work.beside_turn();
+            }
             (Work::Upscale(work), name)
         }
     };
