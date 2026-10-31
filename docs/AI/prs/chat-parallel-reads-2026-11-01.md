@@ -57,3 +57,12 @@
 - 画面の細かい揺れ: まとまりの途中で、先に終わった呼び出しの行は、まだ走っている呼び出しの行の下に出る (`callEntries` は、終わった呼び出しを結果の位置に置くため)。全部終わると呼び出しの順に戻る。直すなら `traceTimeline.ts` で、終わった呼び出しを開始の位置に置く。F2 が書き換え中のファイルなので、この段では触っていない。
 - 設定の画面には出していない (周りの行と同じ)。設定ファイルか `PATCH /api/fs/config` で変える。
 - MCP のツールは 1 つずつのまま。並べるには、読むか書くかを MCP の注釈 (`readOnlyHint`) から知る必要がある (A6 の範囲)。
+
+## コミットと dev
+
+- コミット `b0cd6859` (main に push 済み)。`git commit -- <自分のパス>` で入れ、`git show --stat` で他列のファイルが混ざっていないことを確かめた。`traceTimeline.test.ts` は別列が書き換え中だったので、画面の試験は新しいファイル `parallelToolTrace.test.ts` に置いた。
+- dev (rag-system-dev) の release を `b0cd6859` の clean-src (`git archive HEAD`) から作り直し (`fs`・`rag_index_worker`、2 分 31 秒)、`rag-backend` と `rag-index-worker` を入れ直した。`/api/fs/system/version` が `b0cd6859`・`dirty: false`、`/ai/status` が online。スキーマは変えていない (DB の作業なし)。新しい設定は既定値 (読み取り 4・サブエージェント 4) で効く。
+
+## 次に確かめること
+
+- 実機 (dev の DB に試験の会話を書かないため、この段では行っていない): チャットで「この 3 つのフォルダの中身を見て」のように頼み、モデルが 1 回の返事で `list_files` を複数返したとき、画面に `tool_start` が続けて並び、結果が呼び出しの順に付くこと。`AI_CHAT_MAX_PARALLEL_READS=1` で 1 つずつに戻ること。
