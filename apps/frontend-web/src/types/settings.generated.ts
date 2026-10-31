@@ -412,6 +412,20 @@ ai_chat_max_turns_per_user: number,
  */
 ai_llm_slot_wait_seconds: number, 
 /**
+ * How many read tools one reply of the model runs at once (ai-router-2026-11-01.md
+ * A4): the calls that come in a row and only read (the tools of the
+ * class `Read`, not the media tools) start together and their results
+ * reach the model in the order they were called. Any other call ends
+ * the run, and one that asks for a click is not in it. 1 runs them one
+ * by one.
+ */
+ai_chat_max_parallel_reads: number, 
+/**
+ * How many sub-agents one `task` call runs at once, and so how many
+ * `tasks` it may name.
+ */
+ai_chat_max_parallel_subagents: number, 
+/**
  * What one user's jobs may hold for download at once: the outputs of the
  * ones that finished and the room the running ones were admitted for.
  * They go when downloaded or after a day. 0 turns the limit off.
@@ -832,6 +846,8 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_max_turns": 16,
   "ai_chat_max_turns_per_user": 3,
   "ai_llm_slot_wait_seconds": 600,
+  "ai_chat_max_parallel_reads": 4,
+  "ai_chat_max_parallel_subagents": 4,
   "user_job_downloads_max_bytes_per_user": 10737418240,
   "ai_endpoints": [
     {

@@ -22,7 +22,6 @@ use super::*;
 use crate::common::config::{find_llm_model, LlmModel, RowReach};
 
 pub(super) const TASK_TOOL_NAME: &str = "task";
-const MAX_PARALLEL_TASKS: usize = 4;
 const DEFAULT_SUBAGENT_MAX_STEPS: usize = 12;
 const REPORT_CHARS: usize = 6_000;
 
@@ -67,7 +66,9 @@ fn permitted(row: &LlmModel, parent: Option<&LlmModel>) -> bool {
         || parent.is_some_and(|parent| parent.reach() == RowReach::HostedApi && parent.same_origin(row))
 }
 
-pub(super) fn task_tool_definition(models: &[LlmModel]) -> ToolDef {
+/// `max_parallel` is the setting `ai_chat_max_parallel_subagents`: how many
+/// tasks one call may name, and runs at once.
+pub(super) fn task_tool_definition(models: &[LlmModel], max_parallel: usize) -> ToolDef {
     let rows = models
         .iter()
         .map(|row| format!("{} = {} [{}]", row.id, row.label, row.group))
@@ -86,7 +87,7 @@ pub(super) fn task_tool_definition(models: &[LlmModel]) -> ToolDef {
     tool_def(
         TASK_TOOL_NAME,
         &format!(
-            "サブエージェントに作業を委任します。別の LLM 行 (別 GPU など) で独立した文脈のループを回し、最終報告だけが返ります。多数のファイルを読む探索、複数の検索を試す調査、互いに独立した作業の並列実行に使ってください。agent=explore は読み取り専用 (検索・一覧・読み取り・grep・web 検索)、agent=general は編集を含む全ツール (task / todo_write / present_files 以外) を使えます。単発の検索や 1 ファイルの読み取りは自分で行ってください。tasks に複数入れると最大 {MAX_PARALLEL_TASKS} 件を並列に実行します。使える model_id: {rows}"
+            "サブエージェントに作業を委任します。別の LLM 行 (別 GPU など) で独立した文脈のループを回し、最終報告だけが返ります。多数のファイルを読む探索、複数の検索を試す調査、互いに独立した作業の並列実行に使ってください。agent=explore は読み取り専用 (検索・一覧・読み取り・grep・web 検索)、agent=general は編集を含む全ツール (task / todo_write / present_files 以外) を使えます。単発の検索や 1 ファイルの読み取りは自分で行ってください。tasks に複数入れると最大 {max_parallel} 件を並列に実行します。使える model_id: {rows}"
         ),
         object_schema(
             json!({
@@ -94,7 +95,7 @@ pub(super) fn task_tool_definition(models: &[LlmModel]) -> ToolDef {
                 "prompt": {"type": "string"},
                 "agent": {"type": "string", "enum": ["explore", "general"]},
                 "model_id": {"type": "string"},
-                "tasks": {"type": "array", "maxItems": MAX_PARALLEL_TASKS, "items": task_schema},
+                "tasks": {"type": "array", "maxItems": max_parallel, "items": task_schema},
             }),
             &[],
         ),
@@ -136,13 +137,13 @@ fn spec_from_value(value: &Value) -> Result<SubagentSpec, String> {
 }
 
 /// One spec per task: the `tasks` array, else the top-level fields.
-pub(super) fn specs_from_args(args: &Value) -> Result<Vec<SubagentSpec>, String> {
+pub(super) fn specs_from_args(args: &Value, max_parallel: usize) -> Result<Vec<SubagentSpec>, String> {
     if let Some(tasks) = args.get("tasks").and_then(Value::as_array) {
         if tasks.is_empty() {
             return Err("tasks が空です".to_string());
         }
-        if tasks.len() > MAX_PARALLEL_TASKS {
-            return Err(format!("tasks は {MAX_PARALLEL_TASKS} 件までです"));
+        if tasks.len() > max_parallel {
+            return Err(format!("tasks は {max_parallel} 件までです"));
         }
         return tasks.iter().map(spec_from_value).collect();
     }
@@ -583,7 +584,8 @@ pub(super) async fn execute_task_delegate_operation(
     }))
 }
 
-/// Runs every task in `call`, at most `MAX_PARALLEL_TASKS` at once, and
+/// Runs every task in `call`, at most `ai_chat_max_parallel_subagents` at once
+/// (the most `specs_from_args` lets a call name), and
 /// folds the reports into one tool result for the parent.
 pub(super) async fn run_task_tool(
     state: &ChatContext,
@@ -606,7 +608,7 @@ pub(super) async fn run_task_tool(
     if !subagents_available(&delegable_rows(models.rows(), Some(parent), &state.liveness)) {
         return Err("サブエージェントに委任できる LLM 行がありません。".to_string());
     }
-    let specs = specs_from_args(&call.arguments)?;
+    let specs = specs_from_args(&call.arguments, state.settings.current().ai_chat_max_parallel_subagents as usize)?;
     let mut assignments = Vec::with_capacity(specs.len());
     for (index, spec) in specs.into_iter().enumerate() {
         let row = pick_subagent_row(models.rows(), Some(parent), spec.model_id.as_deref(), index, &state.liveness)?;
@@ -785,7 +787,7 @@ mod tests {
 
     #[test]
     fn specs_come_from_tasks_or_top_level_and_default_to_explore() {
-        let specs = specs_from_args(&json!({"prompt": "look around", "agent": "build"})).unwrap();
+        let specs = specs_from_args(&json!({"prompt": "look around", "agent": "build"}), 4).unwrap();
         assert_eq!(specs.len(), 1);
         assert_eq!(specs[0].agent, "general");
         assert_eq!(specs[0].description, "look around");
@@ -793,12 +795,12 @@ mod tests {
         let specs = specs_from_args(&json!({"tasks": [
             {"description": "one", "prompt": "p1"},
             {"description": "two", "prompt": "p2", "agent": "general", "model_id": "b"},
-        ]}))
+        ]}), 4)
         .unwrap();
         assert_eq!(specs[0].agent, "explore");
         assert_eq!(specs[1].model_id.as_deref(), Some("b"));
-        assert!(specs_from_args(&json!({"tasks": []})).is_err());
-        assert!(specs_from_args(&json!({"description": "no prompt"})).is_err());
+        assert!(specs_from_args(&json!({"tasks": []}), 4).is_err());
+        assert!(specs_from_args(&json!({"description": "no prompt"}), 4).is_err());
     }
 
     /// ai-feature-availability-2026-10-27.md: a row whose server was found
@@ -890,9 +892,27 @@ mod tests {
 
     #[test]
     fn task_definition_lists_the_rows() {
-        let def = task_tool_definition(&[row("a", "gpu1"), row("b", "cloud")]);
+        let def = task_tool_definition(&[row("a", "gpu1"), row("b", "cloud")], 4);
         assert_eq!(def.name, TASK_TOOL_NAME);
         assert!(def.description.contains("a = a label [gpu1]"));
         assert!(def.description.contains("b = b label [cloud]"));
+    }
+
+    /// ai-router-2026-11-01.md A4: how many tasks a call may name is the
+    /// setting, in the definition the model reads and in the check of the
+    /// call alike.
+    #[test]
+    fn the_number_of_tasks_is_the_setting() {
+        let tasks = |count: usize| json!({"tasks": (0..count).map(|index| json!({"prompt": format!("p{index}")})).collect::<Vec<_>>()});
+        assert_eq!(specs_from_args(&tasks(2), 2).unwrap().len(), 2);
+        assert!(specs_from_args(&tasks(3), 2).unwrap_err().contains("2 件まで"));
+        assert_eq!(specs_from_args(&tasks(8), 8).unwrap().len(), 8);
+
+        let def = task_tool_definition(&[row("a", "gpu1"), row("b", "cloud")], 6);
+        assert!(def.description.contains("最大 6 件"), "{}", def.description);
+        assert_eq!(def.parameters["properties"]["tasks"]["maxItems"], 6, "{}", def.parameters);
+
+        let settings = crate::common::settings::Settings::default();
+        assert_eq!(settings.ai_chat_max_parallel_subagents, 4);
     }
 }

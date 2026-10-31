@@ -230,6 +230,8 @@ AI_CHAT_FILES_MAX_BYTES_PER_USER|cb|21474836480|1 人の利用者がチャット
 AI_CHAT_MAX_TURNS|cb|16|チャットのターン (1 回の答え) を同時に走らせる数の、全体の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
 AI_CHAT_MAX_TURNS_PER_USER|cb|3|1 人の利用者がチャットのターンを同時に走らせる数の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
 AI_LLM_SLOT_WAIT_SECONDS|cb|600|LLM の行の枠 (その行の max_parallel) が空くのを待つ上限の秒。枠は利用者ごとの順番で渡し、1 人が何本呼んでも、ほかの人が全部待たされることはない。過ぎた呼び出しは失敗にする
+AI_CHAT_MAX_PARALLEL_READS|cb|4|モデルの 1 回の返事の中で続いて並ぶ読み取り系ツールを、同時に走らせる数の上限 (1〜16)。結果は呼び出しの順でモデルに返す。1 で 1 つずつ
+AI_CHAT_MAX_PARALLEL_SUBAGENTS|cb|4|サブエージェント (task) を 1 回の呼び出しで同時に走らせる数の上限 (1〜8)。tasks に入れられる数もこれ
 AI_YTDLP_MAX_FILE_MB|cb|2048|yt-dlp で取得するファイルの上限 (MB)
 USER_JOB_DOWNLOADS_MAX_BYTES_PER_USER|cb|10737418240|1 人の利用者のジョブが、ダウンロード用に抱えられる出力の合計の上限バイト数 (終わったジョブの出力と、動いているジョブが確保した分)。超えるジョブは始めずに断る。0 で検査しない
 AI_READ_TOOL_MAX_FILE_BYTES|cb|16777216|読み取り系 AI ツールが 1 ファイルから読む上限バイト数

@@ -726,7 +726,7 @@ start / end で範囲を、query で語を含む区間 (前後 1 区間付き) �
     }
 
     pub(in crate::ai_chat) fn task(offer: &Offer) -> ToolDef {
-        task_tool_definition(offer.delegable)
+        task_tool_definition(offer.delegable, offer.settings.ai_chat_max_parallel_subagents as usize)
     }
 }
 

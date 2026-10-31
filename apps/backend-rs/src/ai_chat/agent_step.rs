@@ -13,6 +13,10 @@
 //! step; what differs is the [`AgentRole`]: whether the answer streams,
 //! whose row hears what a card returns, and whether the turn's own tools
 //! (`task`, `todo_write`, the media tools' progress) are here.
+//!
+//! The calls of one reply run one by one, except the plain reads that come
+//! in a row: they start together, and their results are taken in the order
+//! they were called (`Batch`, ai-router-2026-11-01.md A4).
 
 use super::runtime::{
     event_result_for_user, generic_tool_result_reprompt, is_generic_help_reply, retryable_tool_error_reprompt,
@@ -80,7 +84,14 @@ pub(super) struct AgentLoop<'a> {
     /// The last step the server counted, against what it was sent: the
     /// gauge's guess before the next step starts from it.
     measured: Option<MeasuredStep>,
+    /// Stands in for the tools of a batch of reads (the tests').
+    #[cfg(test)]
+    read_hook: Option<ReadHook>,
 }
+
+/// A tool call's run, as the tests stand it in for the real tools.
+#[cfg(test)]
+pub(super) type ReadHook = Arc<dyn Fn(ToolCall) -> futures::future::BoxFuture<'static, Result<ToolResult, ToolError>> + Send + Sync>;
 
 /// What a step was sent, as the gauge's guess counts it: the text's bytes,
 /// and the pictures (a base64 picture's bytes say nothing of its tokens).
@@ -143,6 +154,42 @@ fn estimate_prompt(sent: PromptSize, measured: Option<MeasuredStep>) -> u64 {
     }
 }
 
+/// What a read of a batch runs with: the loop's shared parts, copied out so
+/// that the calls run without borrowing the loop, which takes their results
+/// as they finish.
+struct ReadRun<'x> {
+    state: &'x ChatContext,
+    uid: u32,
+    models: &'x TurnModels,
+    turn: Option<&'x TurnRecord>,
+    selected_parent_path: &'x str,
+    language: language::Language,
+    step: usize,
+    #[cfg(test)]
+    hook: Option<ReadHook>,
+}
+
+impl ReadRun<'_> {
+    /// One read, and how long it ran. A stop of the turn drops it
+    /// (`AgentLoop::route` does the same for a single call).
+    async fn call(&self, call: &ToolCall) -> (Result<ToolResult, ToolError>, Duration) {
+        let started = Instant::now();
+        let outcome = tokio::select! {
+            outcome = self.dispatch(call) => outcome,
+            _ = until_turn_stopped() => Err(stopped_error()),
+        };
+        (outcome, started.elapsed())
+    }
+
+    async fn dispatch(&self, call: &ToolCall) -> Result<ToolResult, ToolError> {
+        #[cfg(test)]
+        if let Some(hook) = &self.hook {
+            return hook(call.clone()).await;
+        }
+        dispatch_tool(self.state, self.uid, call, self.step, self.selected_parent_path, self.models, self.turn, self.language).await
+    }
+}
+
 impl<'a> AgentLoop<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
@@ -182,6 +229,8 @@ impl<'a> AgentLoop<'a> {
             after_failure: false,
             refused_early_question: false,
             measured: None,
+            #[cfg(test)]
+            read_hook: None,
         }
     }
 
@@ -299,15 +348,87 @@ impl<'a> AgentLoop<'a> {
         self.after_failure = self.had_retryable_error;
         self.had_retryable_error = false;
         self.had_result = false;
-        for call in reply.tool_calls {
+        let width = self.state.settings.current().ai_chat_max_parallel_reads as usize;
+        let mut calls = std::collections::VecDeque::from(reply.tool_calls);
+        while let Some(call) = calls.pop_front() {
             if turn_stopped() {
                 return StepEnd::Stopped(None);
             }
-            if let Some(pending) = self.run_call(call, step).await {
-                return pending;
+            let mut batch = self.take_batch(call, &mut calls, width, step);
+            let end = match batch.len() {
+                1 => self.run_call(batch.remove(0), step).await,
+                _ => self.run_reads(batch, step).await,
+            };
+            if let Some(end) = end {
+                return end;
             }
         }
         StepEnd::Next
+    }
+
+    /// `first`, and the calls after it that run together with it: while they
+    /// are plain reads (the tools of the class `Read` that the conversation
+    /// does not run itself), up to `width`. Any other call ends the run and
+    /// starts the next one's turn alone, so a tool that changes something
+    /// never overlaps a read; so does a call that is the same as one in the
+    /// run, which the loop guard looks at only after the first one failed.
+    fn take_batch(&self, first: ToolCall, rest: &mut std::collections::VecDeque<ToolCall>, width: usize, step: usize) -> Vec<ToolCall> {
+        let mut batch = vec![first];
+        if width < 2 || !self.runs_alongside(&batch[0], step) {
+            return batch;
+        }
+        let mut signatures = vec![call_signature(&batch[0].name, &batch[0].arguments)];
+        while batch.len() < width {
+            let Some(next) = rest.front() else { break };
+            let signature = call_signature(&next.name, &next.arguments);
+            if signatures.contains(&signature) || !self.runs_alongside(next, step) {
+                break;
+            }
+            signatures.push(signature);
+            batch.extend(rest.pop_front());
+        }
+        batch
+    }
+
+    /// Whether a call may run at the same time as other reads: a read tool of
+    /// the table that this loop has loaded, that the loop guard does not
+    /// refuse, and that is not a card (a row that confirms reads asks the user
+    /// first, and a card stops the loop). Nothing here changes the loop.
+    fn runs_alongside(&self, call: &ToolCall, step: usize) -> bool {
+        let Some(tool) = Tool::named(&call.name) else { return false };
+        tool.class() == ToolClass::Read
+            && !tool.runs_in_the_conversation()
+            && self.tools.loaded().iter().any(|def| def.name == call.name)
+            && self.ctx.repeat_guard.refusal(&call.name, &call_signature(&call.name, &call.arguments)).is_none()
+            && self.read_card(call, step).is_none()
+    }
+
+    /// The row that hears what a card returns, and the ids of the rows that
+    /// see a call's result (a child's and its parent's).
+    fn viewers(&self) -> (&'a LlmModel, Vec<&'a str>) {
+        let models: &'a TurnModels = self.models;
+        let row = models.row();
+        let (receiver, child) = match &self.role {
+            AgentRole::Conversation => (row, None),
+            AgentRole::Task { receiver, .. } => (*receiver, Some(row)),
+        };
+        let seen_by = std::iter::once(receiver.id.as_str()).chain(child.map(|row| row.id.as_str())).collect();
+        (receiver, seen_by)
+    }
+
+    /// The card a read becomes on a row that confirms reads (SR-25).
+    fn read_card(&self, call: &ToolCall, step: usize) -> Option<ToolResult> {
+        let (receiver, seen_by) = self.viewers();
+        read_confirmation_card_seen_by(
+            receiver,
+            &seen_by,
+            self.ctx.confirm_reads,
+            call,
+            step,
+            self.selected_parent_path,
+            self.approval,
+            self.ctx.language,
+        )
     }
 
     /// A reply with no tool call: the answer, or, once in a while, sent back.
@@ -350,8 +471,16 @@ impl<'a> AgentLoop<'a> {
     /// One tool call: its card or its result to the model, or the card that
     /// stops the loop.
     async fn run_call(&mut self, call: ToolCall, step: usize) -> Option<StepEnd> {
-        self.tool_calls += 1;
         let signature = call_signature(&call.name, &call.arguments);
+        self.start_call(&call, step).await;
+        let started = Instant::now();
+        let outcome = self.route(&call, step, &signature).await;
+        self.finish_call(&call, signature, outcome, started.elapsed(), step).await
+    }
+
+    /// The call begins: counted, and shown on the screen as running.
+    async fn start_call(&mut self, call: &ToolCall, step: usize) {
+        self.tool_calls += 1;
         let start_event = json_event(
             "tool_start",
             [
@@ -364,24 +493,80 @@ impl<'a> AgentLoop<'a> {
         );
         self.send(start_event.clone()).await;
         self.ctx.tool_trace.push(start_event);
-        let started = Instant::now();
-        let mut result = match self.route(&call, step, &signature).await {
+    }
+
+    /// A run of reads (`take_batch`): all of them begin, then they run at the
+    /// same time, and each is taken as the ones before it are done, so the
+    /// screen, the trace and the messages to the model are in the order the
+    /// calls were made. A stop of the turn drops what is still running, and
+    /// each of those reports it, as a single call does.
+    async fn run_reads(&mut self, calls: Vec<ToolCall>, step: usize) -> Option<StepEnd> {
+        let mut signatures = Vec::with_capacity(calls.len());
+        for call in &calls {
+            signatures.push(call_signature(&call.name, &call.arguments));
+            self.start_call(call, step).await;
+        }
+        // Every call here is a read (`runs_alongside`): the conversation has
+        // read from now on, as `route` marks it.
+        self.ctx.has_read = true;
+        let run = ReadRun {
+            state: self.state,
+            uid: self.uid,
+            models: self.models,
+            turn: self.turn,
+            selected_parent_path: self.selected_parent_path,
+            language: self.ctx.language,
+            step,
+            #[cfg(test)]
+            hook: self.read_hook.clone(),
+        };
+        let mut done = futures::stream::FuturesOrdered::new();
+        for call in &calls {
+            done.push_back(run.call(call));
+        }
+        let mut stops = None;
+        for (call, signature) in calls.iter().zip(signatures) {
+            let Some((outcome, took)) = futures::StreamExt::next(&mut done).await else { break };
+            if let Some(end) = self.finish_call(call, signature, outcome, took, step).await {
+                stops.get_or_insert(end);
+            }
+        }
+        stops
+    }
+
+    /// A call's outcome, taken: a card the policy runs now is run, a card it
+    /// does not stops the loop; the failure and the ledger; the event for the
+    /// screen; the result to the model. `took` is how long the tool ran.
+    async fn finish_call(
+        &mut self,
+        call: &ToolCall,
+        signature: String,
+        outcome: Result<ToolResult, ToolError>,
+        took: Duration,
+        step: usize,
+    ) -> Option<StepEnd> {
+        let mut result = match outcome {
             Ok(result) => {
                 // Full access / "always allow" run the card now instead of
                 // stopping the loop (chat-agent-upgrade-2026-09-20.md).
-                let (result, still_pending) = settle_pending_result(self.state, self.uid, self.approval, result).await;
+                let settled = Instant::now();
+                let (mut result, still_pending) = settle_pending_result(self.state, self.uid, self.approval, result).await;
                 if let Some(pending) = still_pending {
                     return Some(StepEnd::Pending { result: Box::new(result), pending });
                 }
+                result.duration_ms = Some((took + settled.elapsed()).as_millis());
                 result
             }
-            Err(error) => ToolResult::err(&call.name, &call.id, step, error),
+            Err(error) => {
+                let mut result = ToolResult::err(&call.name, &call.id, step, error);
+                result.duration_ms = Some(took.as_millis());
+                result
+            }
         };
-        result.duration_ms = Some(started.elapsed().as_millis());
         result.mode = Some(self.ctx.mode.clone());
         let failed = result.error.is_some();
         if failed {
-            self.ctx.note_failed_call(&call, signature, &result);
+            self.ctx.note_failed_call(call, signature, &result);
             self.had_retryable_error = result.retryable.unwrap_or(true) || self.had_retryable_error;
         } else {
             self.ctx.file_operations.record(&call.name, &call.arguments, None);
@@ -425,24 +610,10 @@ impl<'a> AgentLoop<'a> {
         if call.name == TOOL_SEARCH_TOOL {
             return Ok(self.tools.search(call, step));
         }
-        let row = self.models.row();
-        let (receiver, child) = match &self.role {
-            AgentRole::Conversation => (row, None),
-            AgentRole::Task { receiver, .. } => (*receiver, Some(row)),
-        };
-        let seen_by = std::iter::once(receiver.id.as_str()).chain(child.map(|row| row.id.as_str())).collect::<Vec<_>>();
-        if let Some(card) = read_confirmation_card_seen_by(
-            receiver,
-            &seen_by,
-            self.ctx.confirm_reads,
-            call,
-            step,
-            self.selected_parent_path,
-            self.approval,
-            self.ctx.language,
-        ) {
+        if let Some(card) = self.read_card(call, step) {
             return Ok(card);
         }
+        let (_, seen_by) = self.viewers();
         if let Some(card) = web_search_confirmation_card(call, step, self.ctx.has_read, &seen_by, self.approval) {
             return Ok(card);
         }
@@ -629,5 +800,312 @@ mod tests {
             StepEnd::Answer(answer) => assert_eq!(answer, "書けませんでした"),
             _ => panic!("the third answer is taken"),
         }
+    }
+
+    // ----- ai-router-2026-11-01.md A4: the reads of one reply run together.
+
+    /// Calls of `list_files`, `c1`, `c2`, … (the arguments differ, so the loop
+    /// guard counts them apart).
+    fn list_calls(count: usize) -> Vec<Value> {
+        (1..=count)
+            .map(|index| {
+                json!({"index": index - 1, "id": format!("c{index}"), "function": {"name": "list_files", "arguments": json!({"target": format!("/d{index}")}).to_string()}})
+            })
+            .collect()
+    }
+
+    /// A scripted model, a row for it, and the settings of the run: `width`
+    /// is `ai_chat_max_parallel_reads`.
+    async fn reads_context(replies: Vec<Value>, width: u64) -> (ChatContext, TurnModels) {
+        let base = scripted_model(replies).await;
+        let state = crate::api::test_support::test_chat();
+        let mut config = state.settings.stored();
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "openai", "url": base, "group": "gpu1", "model": "m", "id": "row"}]).to_string(),
+        ));
+        config.ai_chat_max_parallel_reads = Some(width);
+        state.settings.save(&config).unwrap();
+        let models = TurnModels::resolve(&state, Some("row")).unwrap();
+        (state, models)
+    }
+
+    fn hook<F, Fut>(run: F) -> ReadHook
+    where
+        F: Fn(ToolCall) -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = Result<ToolResult, ToolError>> + Send + 'static,
+    {
+        Arc::new(move |call| futures::FutureExt::boxed(run(call)))
+    }
+
+    fn listed(call: &ToolCall) -> Result<ToolResult, ToolError> {
+        Ok(ToolResult::ok(&call.name, &call.id, 1, format!("listed {}", call.id)))
+    }
+
+    /// What the screen was told of the calls, in order: `tool_start c1`, ….
+    fn calls_told(rx: &mut mpsc::Receiver<Value>) -> Vec<String> {
+        let mut told = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            let kind = event["type"].as_str().unwrap_or("");
+            if matches!(kind, "tool_start" | "tool_result" | "tool_error") {
+                told.push(format!("{kind} {}", event["call_id"].as_str().unwrap_or("")));
+            }
+        }
+        told
+    }
+
+    /// The ids of the tool messages the model will read, in order.
+    fn answered_ids(agent: &AgentLoop) -> Vec<String> {
+        agent
+            .messages
+            .iter()
+            .filter(|message| message["role"] == "tool")
+            .map(|message| message["tool_call_id"].as_str().unwrap_or("").to_string())
+            .collect()
+    }
+
+    async fn run_step(agent: &mut AgentLoop<'_>, step: usize) -> StepEnd {
+        tokio::time::timeout(Duration::from_secs(10), agent.step(step)).await.expect("the step finished: its reads ran together")
+    }
+
+    /// Three reads in a row start before any of them ends: each waits for the
+    /// others at a barrier, which a loop that runs them one by one never
+    /// passes.
+    #[tokio::test]
+    async fn reads_in_a_row_run_together() {
+        let (state, models) = reads_context(vec![json!({"tool_calls": list_calls(3)})], 4).await;
+        let tools = ToolSet::for_turn(&state, None).await;
+        let (tx, mut rx) = mpsc::channel(256);
+        let policy = ApprovalPolicy::default();
+        let messages = vec![json!({"role": "user", "content": "見て"})];
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default());
+        let barrier = Arc::new(tokio::sync::Barrier::new(3));
+        let begun = Arc::new(std::sync::Mutex::new(Vec::new()));
+        agent.read_hook = Some(hook({
+            let (barrier, begun) = (barrier.clone(), begun.clone());
+            move |call| {
+                let (barrier, begun) = (barrier.clone(), begun.clone());
+                async move {
+                    begun.lock().unwrap().push(format!("begin {}", call.id));
+                    barrier.wait().await;
+                    begun.lock().unwrap().push(format!("end {}", call.id));
+                    listed(&call)
+                }
+            }
+        }));
+        assert!(matches!(run_step(&mut agent, 1).await, StepEnd::Next));
+        let log = begun.lock().unwrap().clone();
+        assert!(log[..3].iter().all(|line| line.starts_with("begin")), "{log:?}");
+        assert_eq!(agent.tool_calls, 3);
+        assert_eq!(answered_ids(&agent), ["c1", "c2", "c3"]);
+        assert_eq!(
+            calls_told(&mut rx),
+            ["tool_start c1", "tool_start c2", "tool_start c3", "tool_result c1", "tool_result c2", "tool_result c3"]
+        );
+        assert!(agent.ctx.has_read, "the conversation has read");
+    }
+
+    /// The results are taken in the order of the calls, to the model, to the
+    /// screen and in the trace, whichever read ends first: the first one here
+    /// waits for the last.
+    #[tokio::test]
+    async fn results_keep_the_order_of_the_calls() {
+        let (state, models) = reads_context(vec![json!({"tool_calls": list_calls(3)})], 4).await;
+        let tools = ToolSet::for_turn(&state, None).await;
+        let (tx, mut rx) = mpsc::channel(256);
+        let policy = ApprovalPolicy::default();
+        let messages = vec![json!({"role": "user", "content": "見て"})];
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default());
+        let last_is_done = Arc::new(tokio::sync::Notify::new());
+        agent.read_hook = Some(hook({
+            let last_is_done = last_is_done.clone();
+            move |call| {
+                let last_is_done = last_is_done.clone();
+                async move {
+                    match call.id.as_str() {
+                        "c1" => last_is_done.notified().await,
+                        "c3" => last_is_done.notify_one(),
+                        _ => {}
+                    }
+                    listed(&call)
+                }
+            }
+        }));
+        assert!(matches!(run_step(&mut agent, 1).await, StepEnd::Next));
+        assert_eq!(answered_ids(&agent), ["c1", "c2", "c3"]);
+        let told = calls_told(&mut rx);
+        assert_eq!(told[3..], ["tool_result c1", "tool_result c2", "tool_result c3"], "{told:?}");
+        let traced = agent.ctx.tool_trace.iter().map(|event| event["call_id"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>();
+        assert_eq!(traced, ["c1", "c2", "c3", "c1", "c2", "c3"]);
+    }
+
+    /// A call that is not a read ends the run: the reads before it are done
+    /// before it starts, and the reads after it begin a run of their own.
+    #[tokio::test]
+    async fn a_call_that_is_not_a_read_ends_the_run() {
+        let mut calls = list_calls(5);
+        calls[2] = json!({"index": 2, "id": "c3", "function": {"name": "todo_write", "arguments": json!({"todos": [{"content": "x", "status": "completed"}]}).to_string()}});
+        let (state, models) = reads_context(vec![json!({"tool_calls": calls})], 4).await;
+        let tools = ToolSet::for_turn(&state, None).await;
+        let (tx, mut rx) = mpsc::channel(256);
+        let policy = ApprovalPolicy::default();
+        let messages = vec![json!({"role": "user", "content": "見て"})];
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default());
+        // Each run is two reads: they pass the barrier only together.
+        let barrier = Arc::new(tokio::sync::Barrier::new(2));
+        agent.read_hook = Some(hook({
+            let barrier = barrier.clone();
+            move |call| {
+                let barrier = barrier.clone();
+                async move {
+                    barrier.wait().await;
+                    listed(&call)
+                }
+            }
+        }));
+        assert!(matches!(run_step(&mut agent, 1).await, StepEnd::Next));
+        let told = calls_told(&mut rx).into_iter().filter(|line| !line.contains("todo")).collect::<Vec<_>>();
+        assert_eq!(
+            told,
+            [
+                "tool_start c1", "tool_start c2", "tool_result c1", "tool_result c2",
+                "tool_start c3", "tool_result c3",
+                "tool_start c4", "tool_start c5", "tool_result c4", "tool_result c5",
+            ],
+        );
+        assert_eq!(answered_ids(&agent), ["c1", "c2", "c3", "c4", "c5"]);
+        assert_eq!(agent.ctx.todos.len(), 1, "the checklist ran in between");
+    }
+
+    /// The setting is the most that run together: 1 is one by one, 2 makes
+    /// runs of two.
+    #[tokio::test]
+    async fn the_setting_is_how_many_reads_run_together() {
+        for (width, expected) in [
+            (1, vec!["start c1", "end c1", "start c2", "end c2", "start c3", "end c3"]),
+            (2, vec!["start c1", "start c2", "end c1", "end c2", "start c3", "end c3"]),
+        ] {
+            let (state, models) = reads_context(vec![json!({"tool_calls": list_calls(3)})], width).await;
+            let tools = ToolSet::for_turn(&state, None).await;
+            let (tx, mut rx) = mpsc::channel(256);
+            let policy = ApprovalPolicy::default();
+            let messages = vec![json!({"role": "user", "content": "見て"})];
+            let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default());
+            agent.read_hook = Some(hook(|call| async move { listed(&call) }));
+            assert!(matches!(run_step(&mut agent, 1).await, StepEnd::Next));
+            let told = calls_told(&mut rx).into_iter().map(|line| line.replace("tool_result", "end").replace("tool_error", "end").replace("tool_", "")).collect::<Vec<_>>();
+            // (One by one, a read is the real tool, which has no files here and
+            // fails; the order is what is checked.)
+            assert_eq!(told, expected, "width {width}");
+        }
+    }
+
+    /// The same call twice is not run together: the loop guard counts the
+    /// first one's failure before it looks at the second.
+    #[tokio::test]
+    async fn the_same_call_twice_is_not_run_together() {
+        let same = |id: &str| json!({"index": 0, "id": id, "function": {"name": "list_files", "arguments": "{\"target\": \"/d\"}"}});
+        let (state, models) = reads_context(vec![json!({"tool_calls": [same("c1")]}), json!({"content": "x"})], 4).await;
+        let tools = ToolSet::for_turn(&state, None).await;
+        let (tx, _rx) = mpsc::channel(256);
+        let policy = ApprovalPolicy::default();
+        let agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, vec![], ChatSessionState::default());
+        let mut rest = VecDeque::from(vec![
+            ToolCall { id: "c2".into(), name: "list_files".into(), arguments: json!({"target": "/e"}) },
+            ToolCall { id: "c3".into(), name: "list_files".into(), arguments: json!({"target": "/d"}) },
+        ]);
+        let first = ToolCall { id: "c1".into(), name: "list_files".into(), arguments: json!({"target": "/d"}) };
+        let batch = agent.take_batch(first, &mut rest, 4, 1);
+        assert_eq!(batch.iter().map(|call| call.id.as_str()).collect::<Vec<_>>(), ["c1", "c2"]);
+        assert_eq!(rest.len(), 1, "the repeat waits for the next run");
+    }
+
+    /// What may run together: the plain reads the loop has, not the media
+    /// tools (they report progress and take the GPU), not code, not a tool of
+    /// an MCP server or one the loop does not have.
+    #[tokio::test]
+    async fn only_plain_reads_run_alongside() {
+        let (state, models) = reads_context(vec![], 4).await;
+        let tools = ToolSet::for_turn(&state, None).await;
+        let (tx, _rx) = mpsc::channel(256);
+        let policy = ApprovalPolicy::default();
+        let agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, vec![], ChatSessionState::default());
+        let call = |name: &str| ToolCall { id: "c".into(), name: name.into(), arguments: json!({"target": "/a"}) };
+        for name in ["list_files", "search_files", "read_file", "grep_files", "search_rag"] {
+            assert!(agent.runs_alongside(&call(name), 1), "{name}");
+        }
+        for name in ["write_file", "edit_file_replace", "todo_write", "task", "media_transcript", "video_frames", "run_code", "web_search", "mcp__srv__tool", "nothing"] {
+            assert!(!agent.runs_alongside(&call(name), 1), "{name}");
+        }
+    }
+
+    /// A row that confirms reads makes each read a card, and a card stops the
+    /// loop: nothing runs together, and no call after the card begins.
+    #[tokio::test]
+    async fn a_read_that_is_a_card_is_not_run_together() {
+        let (state, models) = reads_context(vec![json!({"tool_calls": list_calls(3)})], 4).await;
+        let tools = ToolSet::for_turn(&state, None).await;
+        let (tx, mut rx) = mpsc::channel(256);
+        let policy = ApprovalPolicy::default();
+        let ctx = ChatSessionState { confirm_reads: true, ..ChatSessionState::default() };
+        let messages = vec![json!({"role": "user", "content": "見て"})];
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ctx);
+        agent.read_hook = Some(hook(|_| async { panic!("a card does not run its tool") }));
+        assert!(matches!(run_step(&mut agent, 1).await, StepEnd::Pending { .. }));
+        assert_eq!(calls_told(&mut rx), ["tool_start c1"]);
+        assert_eq!(agent.tool_calls, 1);
+    }
+
+    /// A stop of the turn drops every read that is running, and each reports
+    /// it as a single call does; the next step is the stop.
+    #[tokio::test]
+    async fn a_stop_ends_every_running_read() {
+        let (state, models) = reads_context(vec![json!({"tool_calls": list_calls(3)})], 4).await;
+        let tools = ToolSet::for_turn(&state, None).await;
+        let (tx, mut rx) = mpsc::channel(256);
+        let policy = ApprovalPolicy::default();
+        let messages = vec![json!({"role": "user", "content": "見て"})];
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default());
+        let begun = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        agent.read_hook = Some(hook({
+            let (begun, dropped) = (begun.clone(), dropped.clone());
+            move |_| {
+                let (begun, dropped) = (begun.clone(), dropped.clone());
+                async move {
+                    struct Dropped(Arc<std::sync::atomic::AtomicUsize>);
+                    impl Drop for Dropped {
+                        fn drop(&mut self) {
+                            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        }
+                    }
+                    let _on_drop = Dropped(dropped);
+                    begun.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    std::future::pending::<Result<ToolResult, ToolError>>().await
+                }
+            }
+        }));
+        let stop = tokio_util::sync::CancellationToken::new();
+        let stopper = {
+            let (stop, begun) = (stop.clone(), begun.clone());
+            async move {
+                while begun.load(std::sync::atomic::Ordering::SeqCst) < 3 {
+                    tokio::task::yield_now().await;
+                }
+                stop.cancel();
+            }
+        };
+        let (end, _) = tokio::time::timeout(
+            Duration::from_secs(10),
+            async { tokio::join!(crate::ai_chat::persistence::run_turn_stoppable(stop.clone(), async { agent.step(1).await }), stopper) },
+        )
+        .await
+        .expect("the stop ended the reads");
+        assert!(matches!(end, StepEnd::Next));
+        assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 3, "every running read was dropped");
+        let told = calls_told(&mut rx);
+        assert_eq!(told[3..], ["tool_error c1", "tool_error c2", "tool_error c3"], "{told:?}");
+        assert_eq!(answered_ids(&agent), ["c1", "c2", "c3"]);
+        let stopped = crate::ai_chat::persistence::run_turn_stoppable(stop, async { agent.step(2).await }).await;
+        assert!(matches!(stopped, StepEnd::Stopped(None)));
     }
 }
