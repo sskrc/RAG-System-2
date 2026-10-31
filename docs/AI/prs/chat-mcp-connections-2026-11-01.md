@@ -58,7 +58,12 @@
 - 画像の格子 (`structuredContent.images` の URL。SearXNG の形) は今までのまま。URL の画像は取り込まない。
 - 設定の画面には `AI_MCP_IDLE_SECONDS` を出していない (周りの `AI_MCP_*` と同じ)。
 
-## 次に確かめること (dev)
+## dev での確かめ
 
-- MCP のサーバーを設定した環境で、続けて 2 回呼んで、`rag-mcp` のプロセスが 1 つで残ること (`ps -u rag-mcp`)、`AI_MCP_IDLE_SECONDS` 経つと消えること。
-- 画像を返すツールの結果が、会話のファイルとして出て、画像を読める行のモデルがその中身を答えること。
+- コミット `110aa9d5` の clean-src (`git archive HEAD`) から `fs`・`rag_index_worker` を作り直し (2 分 33 秒)、`rag-backend` と `rag-index-worker` を入れ直した。`/api/fs/system/version` が `110aa9d5`・`dirty: false`。スキーマは変えていない。
+- root で動く本物の `rag-mcp` の道で、試験用の stdio サーバー (この段の試験のものと同じ Python) を `AI_MCP_CONFIG_JSON` に一時的に入れ、`AI_MCP_IDLE_SECONDS=25` にして確かめた (確かめた後、`backend.env` を元に戻し、置いたファイルを消した)。`/ai/status` の呼び出しで一覧が取られ、`ps -u rag-mcp` にプロセスが 1 つ (`start` 1 回・`list` 1 回)。続けて `/ai/status` を呼んでも起動は増えず、最後の使用から 25 秒余りで、サーバーが閉じて `rag-mcp` のプロセスが 1 つも残らなかった。
+- 呼び出し (`tools/call`) と画像の取り込みを、dev の会話で通す確かめは行っていない。dev の DB に試験の会話を書かないため。上の試験が、同じ経路を一般の利用者の権限で通している。
+
+## 次に確かめること
+
+- 画像を返すツールを持つ MCP サーバーを設定した環境で、画像の結果が会話のファイルとして出て、画像を読める行のモデルがその中身を答えること。
