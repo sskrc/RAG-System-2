@@ -15,9 +15,9 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, AudioLines, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, FilePen, FileText, FileVideo, FolderInput, Globe, Image as ImageIcon, Layers, ListChecks, Loader2, MessageCircleQuestion, Music, Plug, ShieldCheck, Sparkles, Wrench, X, type LucideIcon } from 'lucide-react';
-import { apiUrl, routes } from '../../lib/api';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
-import { isChatImageSrc } from './chatImagePolicy';
+import { useChatPictures } from './chatImagePolicy';
+import { useChatTransport } from './chatTransport';
 import ZoomableImage from '../common/ZoomableImage';
 import SimulationCard from './SimulationCard';
 import { CodeBlock, DiffBlock } from './CodeBlock';
@@ -85,13 +85,13 @@ const CallIcon: React.FC<{ trace: ToolTraceItem }> = ({ trace }) => {
 };
 
 /** A file a generation kept in the conversation, as a message's attachment. */
-const generatedAttachment = (file: RunCodeFigure): ChatAttachment => ({
+const generatedAttachment = (file: RunCodeFigure, attachmentUrl: (id: string) => string): ChatAttachment => ({
     id: file.id,
     kind: file.mime.startsWith('image/') ? 'image' : 'document',
     name: file.name,
     mime: file.mime,
     size: file.size,
-    previewUrl: apiUrl(routes.aiChatAttachment, { attachment_id: file.id }),
+    previewUrl: attachmentUrl(file.id),
 });
 
 /** Which of a message's panels are open, by key; the toggle opens a closed one and closes an open one. */
@@ -169,6 +169,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     // Thinking, calls, folded runs, diffs and arguments (collapsed until
     // asked for) and sub-agents.
     const panels = useOpenPanels();
+    const transport = useChatTransport();
+    const pictures = useChatPictures();
     if (!traces || traces.length === 0) return null;
 
     const toolName = (trace: ToolTraceItem) => {
@@ -206,7 +208,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         {t(`chat.discardedReply.${trace.discarded}`, { defaultValue: t('chat.discardedReply.default') })}
                     </div>
                 )}
-                <GrowiMarkdownPreview content={content} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />
+                <GrowiMarkdownPreview content={content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} />
             </div>
         );
     };
@@ -254,7 +256,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                                     : known.state === 'failed'
                                         ? t('chat.progress.failed')
                                         : t('jobs.cancelled');
-                    const shown = known?.state === 'completed' ? jobOutputAttachments(known.outputs) : [];
+                    const shown = known?.state === 'completed' ? jobOutputAttachments(known.outputs, transport.fileUrl) : [];
                     return (
                         <div key={jobId || index} className={styles.job}>
                             <div className={styles.jobLine}>
@@ -492,8 +494,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         key={figure.id}
                         className={styles.codeFigure}
                         imageClassName={styles.codeFigureImage}
-                        href={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
-                        src={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
+                        href={transport.attachmentUrl(figure.id)}
+                        src={transport.attachmentUrl(figure.id)}
                         alt={figure.name}
                         loading="lazy"
                     >
@@ -545,7 +547,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     const renderGeneratedFiles = (trace: ToolTraceItem) => {
         const files = generatedFilesOf(trace);
         if (files.length === 0) return null;
-        return <MessageAttachments items={files.map(generatedAttachment)} flush onOpenScore={onOpenScore} />;
+        return <MessageAttachments items={files.map((file) => generatedAttachment(file, transport.attachmentUrl))} flush onOpenScore={onOpenScore} />;
     };
 
     // `video_frames`: the stills the model looked at, each labelled with
@@ -558,7 +560,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 {trace.figures.map((figure) => {
                     const content = (
                         <>
-                            <img src={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })} alt={figure.name} loading="lazy" />
+                            <img src={transport.attachmentUrl(figure.id)} alt={figure.name} loading="lazy" />
                             <span className={styles.frameTime}>{figure.label || figure.name}</span>
                         </>
                     );
@@ -577,8 +579,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         <ZoomableImage
                             key={figure.id}
                             className="chat-frame"
-                            href={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
-                            src={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
+                            href={transport.attachmentUrl(figure.id)}
+                            src={transport.attachmentUrl(figure.id)}
                             alt={figure.name}
                             loading="lazy"
                         >
@@ -594,7 +596,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     // the conversation, each opening the page it is from. One it could not
     // fetch is not drawn (chat-ui-feedback-2026-10-29.md U7).
     const renderSearchImages = (trace: ToolTraceItem) => {
-        const drawn = drawnSearchImages(trace, isChatImageSrc);
+        const drawn = drawnSearchImages(trace, pictures);
         if (drawn.length === 0) return null;
         return (
             <div className={styles.searchImages}>
@@ -685,7 +687,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         )}
                         {info?.report && (
                             <div className={styles.subagentReport}>
-                                <GrowiMarkdownPreview content={info.report} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />
+                                <GrowiMarkdownPreview content={info.report} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} />
                             </div>
                         )}
                         {info?.error && (
@@ -819,7 +821,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
 
     return (
         <div className={styles.traceList}>
-            {foldRuns(callEntries(traces), live).map((entry) => renderEntry(entry, false, live ? traces.length - 1 : -1))}
+            {foldRuns(callEntries(traces), live, pictures).map((entry) => renderEntry(entry, false, live ? traces.length - 1 : -1))}
         </div>
     );
 };

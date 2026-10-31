@@ -1,4 +1,5 @@
-import { apiUrl, routes } from '../../lib/api';
+import { useMemo } from 'react';
+import { useChatTransport, type ChatTransport } from './chatTransport';
 
 /**
  * Which pictures the chat draws by itself.
@@ -12,11 +13,15 @@ import { apiUrl, routes } from '../../lib/api';
  * image grid did not ask at all, and loaded what a search or an MCP server
  * named from anywhere (SC-52).
  *
- * The chat's own pictures are its attachments and figures, served by
- * `api.chatAttachment`, and `data:` / `blob:` ones this page made. Anything
- * else is a link the reader can choose to open.
+ * The chat's own pictures are its attachments and figures, served where the
+ * transport says (`attachmentUrl`), and `data:` / `blob:` ones this page made.
+ * Anything else is a link the reader can choose to open.
  */
-export const isChatImageSrc = (src: string, origin: string = window.location.origin): boolean => {
+export const isChatImageSrc = (
+    src: string,
+    attachmentUrl: ChatTransport['attachmentUrl'],
+    origin: string = window.location.origin,
+): boolean => {
     let url: URL;
     try {
         url = new URL(src, `${origin}/`);
@@ -27,9 +32,30 @@ export const isChatImageSrc = (src: string, origin: string = window.location.ori
     // A `blob:` URL carries the origin that made it.
     if (url.protocol === 'blob:') return url.origin === origin;
     if (url.origin !== origin || url.search !== '' || url.hash !== '') return false;
-    const attachments = new URL(apiUrl(routes.aiChatAttachment, { attachment_id: '_' }), `${origin}/`).pathname.slice(0, -1);
+    const attachments = new URL(attachmentUrl('_'), `${origin}/`).pathname.slice(0, -1);
     const id = url.pathname.startsWith(attachments) ? url.pathname.slice(attachments.length) : '';
     return id !== '' && !id.includes('/');
+};
+
+/**
+ * The pictures of a conversation as a part of it draws them: where its own
+ * are served (`attachmentUrl`), and the check for any other (`mayLoad`, the
+ * `allowImageSrc` a Markdown preview is handed).
+ */
+export interface ChatPictures {
+    attachmentUrl: ChatTransport['attachmentUrl'];
+    mayLoad: (src: string, origin?: string) => boolean;
+}
+
+export const chatPictures = (attachmentUrl: ChatTransport['attachmentUrl']): ChatPictures => ({
+    attachmentUrl,
+    mayLoad: (src, origin) => isChatImageSrc(src, attachmentUrl, origin),
+});
+
+/** The pictures of the transport the chat sits on, one value for as long as it is (the previews handed `mayLoad` are memoized on it). */
+export const useChatPictures = (): ChatPictures => {
+    const { attachmentUrl } = useChatTransport();
+    return useMemo(() => chatPictures(attachmentUrl), [attachmentUrl]);
 };
 
 /**

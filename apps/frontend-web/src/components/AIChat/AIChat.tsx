@@ -7,6 +7,7 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import type { Message } from './chatTypes';
 import { mediaKindOfAttachment, restoreAttachmentsForEditing } from './chatAttachments';
 import { fetchAttachmentDataUrl, fetchAttachmentText } from './chatSessionsApi';
+import { useChatTransport } from './chatTransport';
 import ChatSessionList from './ChatSessionList';
 import ChatHeader from './ChatHeader';
 import ChatMessage from './ChatMessage';
@@ -48,6 +49,7 @@ interface ChatInterfaceProps {
 const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFileUuid, autoFocus, embedded }) => {
     const { t } = useTranslation();
     const host = useChatHost();
+    const transport = useChatTransport();
     // Icon sizes and the labels that drop off the session buttons. Same
     // condition the stylesheet uses, so a short screen gets the compact
     // answer too.
@@ -172,8 +174,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
             composer.showAttachmentNotice(t('chat.attachments.mediaNotRestored', { name: media.map((item) => item.name).join(', ') }));
         }
         const restoring = restoreAttachmentsForEditing(message.attachments || [], {
-            text: fetchAttachmentText,
-            dataUrl: fetchAttachmentDataUrl,
+            text: (id) => fetchAttachmentText(transport, id),
+            dataUrl: (id, mime) => fetchAttachmentDataUrl(transport, id, mime),
         }).then((usable) => {
             if (usable.length > 0 && thread.isShowing(view)) composer.setAttachments(usable);
         });

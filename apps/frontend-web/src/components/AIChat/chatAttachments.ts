@@ -1,6 +1,6 @@
 import type { ChatAttachment, ChatAttachmentPayload } from './chatTypes';
 import type { JobOutput } from '../../types/userJobs.generated';
-import { apiUrl, routes } from '../../lib/api';
+import type { ChatTransport } from './chatTransport';
 import { randomUUID } from '../../utils/randomId';
 import { CAMERA_FRAME_MIME, CAMERA_FRAME_NAME } from './cameraCapture';
 
@@ -203,9 +203,12 @@ export const isCameraFrameMarker = (attachment: Pick<ChatAttachment, 'mime'>): b
  * the storage, and the marker a camera frame leaves are not saved into a
  * folder by it (chat-files-2026-10-30.md U6c).
  */
-export const serverFileId = (attachment: Pick<ChatAttachment, 'id' | 'mime' | 'previewUrl'>): string | null => {
+export const serverFileId = (
+    attachment: Pick<ChatAttachment, 'id' | 'mime' | 'previewUrl'>,
+    attachmentUrl: ChatTransport['attachmentUrl'],
+): string | null => {
     if (isCameraFrameMarker(attachment)) return null;
-    return attachment.previewUrl === apiUrl(routes.aiChatAttachment, { attachment_id: attachment.id }) ? attachment.id : null;
+    return attachment.previewUrl === attachmentUrl(attachment.id) ? attachment.id : null;
 };
 
 export const restoreAttachmentForEditing = (attachment: ChatAttachment): ChatAttachment | null => {
@@ -452,12 +455,12 @@ export const attachmentPayloads = (attachments: ChatAttachment[]): ChatAttachmen
  * filed under its upload id once the turn starts, so the bubble plays it
  * from there; a picture shows its bytes.
  */
-export const sentAttachments = (attachments: ChatAttachment[]): ChatAttachment[] => attachments.map((attachment) => {
+export const sentAttachments = (attachments: ChatAttachment[], attachmentUrl: ChatTransport['attachmentUrl']): ChatAttachment[] => attachments.map((attachment) => {
     // A shared camera frame is not shown back: the bubble gets the marker the
     // server records, whose bytes are nowhere.
     if (attachment.live) return cameraFrameMarker(attachment.id);
     if (mediaKindOfAttachment(attachment) && attachment.uploadId) {
-        return { ...attachment, id: attachment.uploadId, previewUrl: apiUrl(routes.aiChatAttachment, { attachment_id: attachment.uploadId }) };
+        return { ...attachment, id: attachment.uploadId, previewUrl: attachmentUrl(attachment.uploadId) };
     }
     return {
         ...attachment,
@@ -485,10 +488,10 @@ export const isScoreAttachment = (attachment: Pick<ChatAttachment, 'mime' | 'nam
  * user's storage, read by their id; the size is not known here, so none is
  * shown.
  */
-export const jobOutputAttachments = (outputs: JobOutput[]): ChatAttachment[] => outputs.flatMap((output): ChatAttachment[] => {
+export const jobOutputAttachments = (outputs: JobOutput[], fileUrl: ChatTransport['fileUrl']): ChatAttachment[] => outputs.flatMap((output): ChatAttachment[] => {
     if (!output.uuid) return [];
     const ext = fileExtension(output.name);
-    const previewUrl = apiUrl(routes.file, { uuid: output.uuid });
+    const previewUrl = fileUrl(output.uuid);
     if (ext === 'abc') {
         return [{ id: output.uuid, kind: 'document', name: output.name, mime: SCORE_MIME, size: 0, previewUrl, fileUuid: output.uuid }];
     }

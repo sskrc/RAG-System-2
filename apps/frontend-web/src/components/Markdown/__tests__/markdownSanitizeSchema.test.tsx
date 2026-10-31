@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import GrowiMarkdownPreview from '../GrowiMarkdownPreview';
 import { sanitizeSchema } from '../markdownSanitizeSchema';
 import { isLocalImageSrc } from '../imagePolicy';
-import { isChatImageSrc } from '../../AIChat/chatImagePolicy';
+import { chatPictures } from '../../AIChat/chatImagePolicy';
+import { ragChatTransport } from '../../RagSystemChat/ragChatTransport';
 
 // security-review-2026-10-10.md SD-5: `<picture><source srcset>` is an image
 // address the image policy (which reads `<img src>` only) never sees.
@@ -38,7 +39,7 @@ describe('the sanitize table', () => {
 });
 
 describe.each([
-    ['the chat (isChatImageSrc)', (src: string) => isChatImageSrc(src, ORIGIN)],
+    ['the chat (isChatImageSrc)', (src: string) => chatPictures(ragChatTransport.attachmentUrl).mayLoad(src, ORIGIN)],
     ['a file preview with a policy (isLocalImageSrc)', (src: string) => isLocalImageSrc(src, ORIGIN)],
     ['a file preview without a policy', undefined],
 ])('%s', (_name, allow) => {
@@ -64,7 +65,7 @@ describe('an <img> that was inside <picture>', () => {
     it('goes through the image policy as an ordinary <img>', () => {
         const html = render(
             '<picture><source srcset="/api/auth/logout"><img src="https://evil.example/p.png" alt="x"></picture>',
-            (src) => isChatImageSrc(src, ORIGIN),
+            (src) => chatPictures(ragChatTransport.attachmentUrl).mayLoad(src, ORIGIN),
         );
         expect(html).not.toContain('<img');
         expect(html).not.toContain('/api/auth/logout');

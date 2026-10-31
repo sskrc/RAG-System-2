@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiClient, apiFetch, isAbortLike, apiUrl, routes } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
 import useFrameBatchedState from '../../hooks/useFrameBatchedState';
 import { randomUUID } from '../../utils/randomId';
@@ -33,9 +32,9 @@ import {
     type ChatStreamPayload,
 } from './chatStreamEvents';
 import { readChatEvents } from './chatStream';
+import { isChatAbort, useChatTransport } from './chatTransport';
+import type { ChatTurnRequest } from './chatTransport';
 import {
-    fetchChatSession,
-    fetchMessageDetails,
     fetchUserMessageSeq,
     hasRunningTurn,
     hydrateStoredMessages,
@@ -43,7 +42,6 @@ import {
     isTurnInProgress,
     restoreAbridgedTrace,
     stopChatTurn,
-    truncateChatSession,
     waitForTurnToEnd,
 } from './chatSessionsApi';
 import type { ChatSessionDetail } from './chatSessionsApi';
@@ -118,6 +116,7 @@ const records = (value: unknown): Record<string, unknown>[] => (
  */
 export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid, notify }: ChatThreadDeps) => {
     const { t, i18n } = useTranslation();
+    const transport = useChatTransport();
     const [messages, setMessages] = useFrameBatchedState<Message[]>([]);
     // Older messages the server still has above the first one shown (pages of 50).
     const [hasOlder, setHasOlder] = useState(false);
@@ -151,7 +150,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
 
     /** Draw a conversation from the server's rows. */
     const restoreConversation = (detail: ChatSessionDetail) => {
-        const restored = hydrateStoredMessages(detail.messages, t('chat.stopped'))
+        const restored = hydrateStoredMessages(detail.messages, t('chat.stopped'), transport.attachmentUrl)
             .map((message) => ({
                 ...message,
                 presentedFiles: message.presentedFiles ? mergePresentedFiles([], message.presentedFiles) : undefined,
@@ -301,24 +300,21 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         const turn = turns.begin(sessionId, { joined: true });
         const reload = async () => {
             try {
-                const detail = await fetchChatSession(sessionId);
+                const detail = await transport.fetchSession(sessionId);
                 if (turns.isShowing(stamp)) restoreConversation(detail);
             } catch {
                 // The next open of the conversation reads it again.
             }
         };
-        let response: Response;
+        let body: Awaited<ReturnType<typeof transport.followTurn>>;
         try {
-            response = await apiFetch(apiUrl(routes.aiChatSessionStream, { session_id: sessionId }), {
-                headers: { Accept: 'text/event-stream' },
-                signal: turn.controller.signal,
-            });
+            body = await transport.followTurn(sessionId, turn.controller.signal);
         } catch {
             turns.finish(turn);
             return;
         }
         if (!turns.isLive(turn)) return;
-        if (response.status === 204) {
+        if (body === 'idle') {
             // It ended between the two requests: the stored rows are the answer.
             turns.finish(turn);
             await reload();
@@ -336,7 +332,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         }));
         let finished = false;
         try {
-            finished = await readChatEvents(response.body, (event) => {
+            finished = await readChatEvents(body, (event) => {
                 if (turns.isLive(turn)) applyStreamPayload(event, turn.answer);
             });
         } catch {
@@ -369,7 +365,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         }
         void (async () => {
             try {
-                const detail = await fetchChatSession(sessionId);
+                const detail = await transport.fetchSession(sessionId);
                 if (!turns.isShowing(stamp)) return;
                 restoreConversation(detail);
                 if (hasRunningTurn(detail)) void followRunningTurn(stamp);
@@ -386,8 +382,8 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         showConversation(activeSessionId);
     }, [activeSessionId, showConversation]);
 
-    /** The body of `POST /ai/chat`. */
-    const chatRequestBody = (fields: {
+    /** What a turn is asked with. */
+    const turnRequest = (fields: {
         text: string;
         attachments: ChatAttachmentPayload[];
         sessionId: string;
@@ -395,9 +391,9 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         hidden: boolean;
         selectedFileUuid?: string;
         modelId?: string | null;
-    }) => {
+    }): ChatTurnRequest => {
         const settings = agent.current();
-        return JSON.stringify({
+        return {
             text: fields.text,
             attachments: fields.attachments,
             session_id: fields.sessionId,
@@ -411,7 +407,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
             // The approval's follow-up goes through here too, so it carries the same value.
             thinking: settings.thinking,
             thinking_level: settings.thinkingLevel,
-        });
+        };
     };
 
     /**
@@ -422,8 +418,8 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
      * wind down; the returned promise says when it has.
      */
     const stopServerTurn = (sessionId: string): Promise<void> => {
-        const ended = stopChatTurn(sessionId).then((stopped) => (
-            stopped ? waitForTurnToEnd(sessionId, AbortSignal.timeout(STOPPED_TURN_WAIT_MS)) : undefined
+        const ended = stopChatTurn(transport, sessionId).then((stopped) => (
+            stopped ? waitForTurnToEnd(transport, sessionId, AbortSignal.timeout(STOPPED_TURN_WAIT_MS)) : undefined
         ));
         turns.settle(sessionId, ended);
         return ended;
@@ -486,7 +482,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
             role: 'user',
             rowKey: randomUUID(),
             content: text,
-            attachments: sentAttachments(attachments),
+            attachments: sentAttachments(attachments, transport.attachmentUrl),
         };
         const initialAssistantMsg: Message = { role: 'assistant', rowKey: randomUUID(), content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
         // A hidden follow-up continues the last answer's bubble.
@@ -521,20 +517,15 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 return turns.isLive(turn) ? giveBack() : undefined;
             }
             if (!turns.isLive(turn)) return undefined;
-            const response = await apiFetch(apiUrl(routes.aiChat), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-                signal: turn.controller.signal,
-                body: chatRequestBody({
-                    text: requestText,
-                    attachments: attachmentPayloads(attachments),
-                    sessionId,
-                    operationFollowUp: followUp,
-                    hidden: suppressUserBubble,
-                    selectedFileUuid: selectedFileUuid?.trim() || undefined,
-                }),
-            });
-            await readChatEvents(response.body, (event) => {
+            const body = await transport.startTurn(turnRequest({
+                text: requestText,
+                attachments: attachmentPayloads(attachments),
+                sessionId,
+                operationFollowUp: followUp,
+                hidden: suppressUserBubble,
+                selectedFileUuid: selectedFileUuid?.trim() || undefined,
+            }), turn.controller.signal);
+            await readChatEvents(body, (event) => {
                 if (turns.isLive(turn)) applyStreamPayload(event, turn.answer);
             });
             if (turns.isLive(turn)) updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
@@ -550,11 +541,11 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 updateLastAssistantMessage((message) => ({ ...message, content: busyText, isStreaming: false }));
                 return undefined;
             }
-            // apiFetch reports an abort as ApiError(kind='canceled'), not as
+            // The transport reports an abort as a canceled ChatTransportError, not as
             // an AbortError: a stop or an edit while the request was still
             // going out read as a failed connection, and the edit wrote that
             // over the previous answer (PA-284).
-            if (isAbortLike(err)) {
+            if (isChatAbort(err)) {
                 const stoppedText = t('chat.stopped');
                 updateLastAssistantMessage((message) => markStopped(message, stoppedText));
                 return undefined;
@@ -598,10 +589,10 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 // the stopped turn still writes them as it winds down, so wait
                 // for that and find the message there.
                 if (runningEnded) await runningEnded;
-                seq = await fetchUserMessageSeq(sessionId, fromEnd).catch(() => undefined);
+                seq = await fetchUserMessageSeq(transport, sessionId, fromEnd).catch(() => undefined);
             }
             if (seq === undefined) return;
-            await truncateChatSession(sessionId, seq).catch((error) => {
+            await transport.truncateSession(sessionId, seq).catch((error) => {
                 console.warn('Failed to truncate the conversation:', error);
             });
         })());
@@ -640,7 +631,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         for (let attempt = 0; attempt < 2; attempt += 1) {
             // Another tab's turn held the conversation (409): wait for it
             // once, then try again (PA-194).
-            if (attempt > 0) await waitForTurnToEnd(sessionId, AbortSignal.timeout(STOPPED_TURN_WAIT_MS));
+            if (attempt > 0) await waitForTurnToEnd(transport, sessionId, AbortSignal.timeout(STOPPED_TURN_WAIT_MS));
             for (let running = turns.current(); running?.sessionId === sessionId; running = turns.current()) {
                 await running.ended;
             }
@@ -650,20 +641,16 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 continue;
             }
             try {
-                const response = await apiFetch(apiUrl(routes.aiChat), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-                    body: chatRequestBody({
-                        text: resumeText,
-                        attachments: [],
-                        sessionId,
-                        operationFollowUp,
-                        hidden: true,
-                        modelId: origin.modelId,
-                    }),
-                });
+                const body = await transport.startTurn(turnRequest({
+                    text: resumeText,
+                    attachments: [],
+                    sessionId,
+                    operationFollowUp,
+                    hidden: true,
+                    modelId: origin.modelId,
+                }));
                 // Read to the end: a turn whose reader leaves is stored as stopped.
-                await readChatEvents(response.body, () => undefined);
+                await readChatEvents(body, () => undefined);
                 return;
             } catch (error) {
                 if (isTurnInProgress(error)) continue;
@@ -694,9 +681,9 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         if (!hasOlder || !stamp.sessionId || !first || loadingOlderRef.current) return;
         loadingOlderRef.current = true;
         try {
-            const detail = await fetchChatSession(stamp.sessionId, first);
+            const detail = await transport.fetchSession(stamp.sessionId, first);
             if (!turns.isShowing(stamp)) return;
-            const older = hydrateStoredMessages(detail.messages, t('chat.stopped'))
+            const older = hydrateStoredMessages(detail.messages, t('chat.stopped'), transport.attachmentUrl)
                 .map((message) => ({
                     ...message,
                     presentedFiles: message.presentedFiles ? mergePresentedFiles([], message.presentedFiles) : undefined,
@@ -720,7 +707,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         const stamp = turns.view();
         const message = messagesRef.current.find((candidate) => candidate.rowKey === rowKey);
         if (!stamp.sessionId || !message?.storedId) return;
-        const details = await fetchMessageDetails(stamp.sessionId, message.storedId, part);
+        const details = await transport.fetchMessageDetails(stamp.sessionId, message.storedId, part);
         if (!turns.isShowing(stamp)) return;
         setMessages((prev) => prev.map((candidate) => {
             if (candidate.rowKey !== rowKey) return candidate;
@@ -737,7 +724,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
      * stay), so the screen does not offer it while one is being read.
      */
     const deleteCameraWords = useEventCallback(async (rowKey: string, attachmentId: string) => {
-        await apiClient.delete(apiUrl(routes.aiChatCameraWords, { attachment_id: attachmentId }));
+        await transport.deleteCameraWords(attachmentId);
         setMessages((prev) => prev.map((candidate) => (candidate.rowKey !== rowKey ? candidate : {
             ...candidate,
             attachments: candidate.attachments?.map((attachment) =>

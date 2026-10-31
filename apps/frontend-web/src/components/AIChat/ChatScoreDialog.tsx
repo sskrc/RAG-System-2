@@ -13,10 +13,10 @@ import React, { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
-import { apiFetch, isAbortLike } from '../../lib/api';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import StatusPane from '../common/StatusPane';
 import { useChatHost } from './chatHost';
+import { isChatAbort, useChatTransport } from './chatTransport';
 import type { ChatAttachment } from './chatTypes';
 import styles from './ChatScoreDialog.module.css';
 
@@ -29,6 +29,7 @@ const ChatScoreDialog: React.FC<ChatScoreDialogProps> = ({ attachment, onClose }
     const { t } = useTranslation();
     const titleId = useId();
     const { ScoreViewer } = useChatHost();
+    const transport = useChatTransport();
     const layerRef = useModalLayer('all', { onEscape: onClose });
     const url = attachment.previewUrl;
     // The bytes of the score at `url`, or `null` when they could not be read.
@@ -38,16 +39,15 @@ const ChatScoreDialog: React.FC<ChatScoreDialogProps> = ({ attachment, onClose }
     useEffect(() => {
         if (!url) return undefined;
         const controller = new AbortController();
-        apiFetch(url, { signal: controller.signal })
-            .then((response) => response.arrayBuffer())
+        transport.readUrl(url, controller.signal)
             .then((buffer) => setRead({ url, bytes: new Uint8Array(buffer) }))
             .catch((error: unknown) => {
-                if (controller.signal.aborted || isAbortLike(error)) return;
+                if (controller.signal.aborted || isChatAbort(error)) return;
                 console.error('Failed to read the score:', error);
                 setRead({ url, bytes: null });
             });
         return () => controller.abort();
-    }, [url]);
+    }, [url, transport]);
 
     const loading = <StatusPane tone="loading">{t('preview.abcScore.loading')}</StatusPane>;
     let body: React.ReactNode;

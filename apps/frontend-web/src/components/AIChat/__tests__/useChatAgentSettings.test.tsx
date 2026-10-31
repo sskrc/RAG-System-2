@@ -3,15 +3,14 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const get = vi.fn();
-vi.mock('../../../lib/api', async () => {
-    const { apiUrl, routes } = await vi.importActual<typeof import('../../../lib/api/routes')>('../../../lib/api/routes');
-    return { apiClient: { get: (...args: unknown[]) => get(...args) }, apiUrl, routes };
-});
+import { useChatAgentSettings } from '../useChatAgentSettings';
+import { fakeChatHost } from './fakeChatHost';
+import { fakeChatTransport } from './fakeChatTransport';
+import { WithChatHost } from './WithChatHost';
 
-const { useChatAgentSettings } = await import('../useChatAgentSettings');
-const { fakeChatHost } = await import('./fakeChatHost');
-const { WithChatHost } = await import('./WithChatHost');
+// What the transport's `fetchStatus` is asked, and what it answers (`{ data }`: the status).
+const get = vi.fn();
+const TRANSPORT = fakeChatTransport({ fetchStatus: async (options) => (await get(options)).data });
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -37,11 +36,11 @@ const Reader = ({ sessionId, out }: { sessionId: string | null; out: (value: Set
 };
 
 const Probe = ({ out }: { out: (value: Settings) => void }) => (
-    <WithChatHost host={HOST}><Reader sessionId={null} out={out} /></WithChatHost>
+    <WithChatHost host={HOST} transport={TRANSPORT}><Reader sessionId={null} out={out} /></WithChatHost>
 );
 
 const ProbeIn = ({ sessionId, out }: { sessionId: string; out: (value: Settings) => void }) => (
-    <WithChatHost host={HOST}><Reader sessionId={sessionId} out={out} /></WithChatHost>
+    <WithChatHost host={HOST} transport={TRANSPORT}><Reader sessionId={sessionId} out={out} /></WithChatHost>
 );
 
 beforeEach(() => {
@@ -62,7 +61,7 @@ describe('useChatAgentSettings', () => {
     it('reads the rows the table has', async () => {
         get.mockResolvedValue(status);
         await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
-        expect(get).toHaveBeenCalledWith('/api/fs/ai/status', { timeout: 3000 });
+        expect(get).toHaveBeenCalledWith({ timeoutMs: 3000 });
         expect(settings.models.map((model) => model.id)).toEqual(['a', 'b']);
         expect(settings.activeModel?.id).toBe('a');
     });

@@ -10,7 +10,7 @@ import React, { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
-import { apiClient, apiUrl, isApiError, routes } from '../../lib/api';
+import { chatErrorStatus, useChatTransport } from './chatTransport';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import type { ChatPreferences } from '../../types/api.generated';
 import styles from './ChatInstructionsDialog.module.css';
@@ -21,6 +21,7 @@ const ChatInstructionsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) 
     const { t } = useTranslation();
     const titleId = useId();
     const layerRef = useModalLayer('all', { onEscape: onClose });
+    const transport = useChatTransport();
     const [saved, setSaved] = useState<ChatPreferences | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
     const [draft, setDraft] = useState('');
@@ -28,8 +29,8 @@ const ChatInstructionsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) 
 
     useEffect(() => {
         let cancelled = false;
-        apiClient.get<ChatPreferences>(apiUrl(routes.aiChatPreferences))
-            .then(({ data }) => {
+        transport.getPreferences()
+            .then((data) => {
                 if (cancelled) return;
                 setSaved(data);
                 setDraft(data.custom_instructions);
@@ -40,7 +41,7 @@ const ChatInstructionsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) 
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [transport]);
 
     const length = [...draft.trim()].length;
     const tooLong = saved !== null && length > saved.max_chars;
@@ -49,14 +50,14 @@ const ChatInstructionsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) 
     const save = async (text: string) => {
         setStatus({ kind: 'saving' });
         try {
-            const { data } = await apiClient.put<ChatPreferences>(apiUrl(routes.aiChatPreferences), { custom_instructions: text });
+            const data = await transport.setCustomInstructions(text);
             setSaved(data);
             setDraft(data.custom_instructions);
             setStatus({ kind: 'saved' });
         } catch (err) {
             setStatus({
                 kind: 'error',
-                message: isApiError(err) && err.status === 413
+                message: chatErrorStatus(err) === 413
                     ? t('chat.instructions.tooLong', { max: saved?.max_chars ?? 0 })
                     : t('chat.instructions.saveFailed'),
             });

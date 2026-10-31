@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { speechPlayer } from '../lib/speech/audioPlayer';
-import type { PlayerState } from '../lib/speech/audioPlayer';
+import type { AudioPlayer, PlayerState } from '../lib/speech/audioPlayer';
 import { fetchSpeechEngine } from '../lib/speech/speechApi';
 import { speechSegments } from '../lib/speech/speechText';
 import type { SpeechEngine, Voice } from '../types/api.generated';
@@ -9,14 +9,27 @@ import type { SpeechEngine, Voice } from '../types/api.generated';
 /** How long what the engine said of itself is trusted before it is asked again. */
 const ENGINE_TTL_MS = 60_000;
 
-let engineAsked: { at: number; answer: Promise<SpeechEngine | null> } | null = null;
+/**
+ * Where speech comes from: the engine that says what it can do, and the one
+ * player that plays what it makes. RAG-System's own is `ragSpeech`; the chat
+ * is handed the one of its `ChatTransport` (ai-router-2026-11-01.md F3).
+ */
+export interface SpeechSource {
+    fetchEngine(signal?: AbortSignal): Promise<SpeechEngine>;
+    player: AudioPlayer;
+}
+
+export const ragSpeech: SpeechSource = { fetchEngine: fetchSpeechEngine, player: speechPlayer };
+
+const enginesAsked = new WeakMap<SpeechSource, { at: number; answer: Promise<SpeechEngine | null> }>();
 
 /** The engine's answer, asked once for every reader of it in a minute; null when it cannot be asked. */
-const askEngine = (): Promise<SpeechEngine | null> => {
-    if (!engineAsked || Date.now() - engineAsked.at > ENGINE_TTL_MS) {
-        engineAsked = { at: Date.now(), answer: fetchSpeechEngine().catch(() => null) };
-    }
-    return engineAsked.answer;
+const askEngine = (source: SpeechSource): Promise<SpeechEngine | null> => {
+    const asked = enginesAsked.get(source);
+    if (asked && Date.now() - asked.at <= ENGINE_TTL_MS) return asked.answer;
+    const answer = source.fetchEngine().catch(() => null);
+    enginesAsked.set(source, { at: Date.now(), answer });
+    return answer;
 };
 
 /** The voice to read with: the one chosen if the engine has it, else the first of the language's, else the first. */
@@ -33,20 +46,21 @@ export const pickVoice = (voices: readonly Voice[], language: string, chosen: st
  * is not spoken (code, addresses, the marks Markdown draws with) is left out,
  * and the rest is read piece by piece.
  */
-export const useSpeech = () => {
+export const useSpeech = (source: SpeechSource = ragSpeech) => {
     const { i18n } = useTranslation();
     const [engine, setEngine] = useState<SpeechEngine | null>(null);
-    const state: PlayerState = useSyncExternalStore(speechPlayer.subscribe, speechPlayer.getState);
+    const { player } = source;
+    const state: PlayerState = useSyncExternalStore(player.subscribe, player.getState);
 
     useEffect(() => {
         let mounted = true;
-        void askEngine().then((answer) => {
+        void askEngine(source).then((answer) => {
             if (mounted) setEngine(answer);
         });
         return () => {
             mounted = false;
         };
-    }, []);
+    }, [source]);
 
     const voices = engine?.voices ?? [];
     const voice = pickVoice(voices, i18n.language);
@@ -54,8 +68,8 @@ export const useSpeech = () => {
 
     const speak = useCallback((owner: string, text: string) => {
         if (!voice) return;
-        void speechPlayer.read({ owner, segments: speechSegments(text), voice, speed: 1 });
-    }, [voice]);
+        void player.read({ owner, segments: speechSegments(text), voice, speed: 1 });
+    }, [voice, player]);
 
     return {
         engine,
@@ -64,7 +78,7 @@ export const useSpeech = () => {
         voice,
         state,
         speak,
-        stop: () => speechPlayer.stop(),
+        stop: () => player.stop(),
     };
 };
 

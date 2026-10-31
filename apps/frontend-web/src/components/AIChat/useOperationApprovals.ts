@@ -1,4 +1,4 @@
-import { apiClient, isApiError, apiUrl, routes } from '../../lib/api';
+import { useChatTransport } from './chatTransport';
 import useEventCallback from '../../hooks/useEventCallback';
 import type { SourceItem, ToolTraceItem } from './chatTypes';
 import { mergePresentedFiles, mergeSources, presentedFilesFromUploaded } from './chatMessages';
@@ -30,6 +30,7 @@ export const useOperationApprovals = (
     thread: ReturnType<typeof useChatThread>,
     jobs: ReturnType<typeof useChatJobs>,
 ) => {
+    const transport = useChatTransport();
     const reject = useEventCallback((operation: PendingOperation) => {
         const origin = thread.operationOrigin();
         const operationId = String(operation.operation_id || '');
@@ -49,8 +50,7 @@ export const useOperationApprovals = (
         }));
 
         try {
-            const response = await apiClient.post<Json>(apiUrl(routes.aiOperationsExecute), { operation });
-            const result = record(response.data);
+            const result = record(await transport.executeOperation(operation));
             const meta = record(result.meta);
             const isObject = (value: unknown) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
             const operationResult = isObject(meta.operation_result)
@@ -96,7 +96,7 @@ export const useOperationApprovals = (
             );
             void thread.sendFollowUp(origin, { operation_id: operationId, outcome: 'approved' });
         } catch (err) {
-            const detail = isApiError(err) || err instanceof Error ? err.message : String(err);
+            const detail = err instanceof Error ? err.message : String(err);
             thread.updateOperationCardIn(origin, operationId, (trace) => ({
                 ...trace,
                 operation_status: 'error',

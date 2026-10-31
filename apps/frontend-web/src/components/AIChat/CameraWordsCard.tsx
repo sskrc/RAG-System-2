@@ -9,7 +9,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Camera, Trash2 } from 'lucide-react';
-import { errorMessage } from '../../lib/api';
+import { chatErrorMessage } from './chatTransport';
 import type { ChatAttachment } from './chatTypes';
 import styles from './CameraWordsCard.module.css';
 
@@ -31,7 +31,7 @@ const CameraWordsCard: React.FC<CameraWordsCardProps> = ({ attachment, onDelete 
         try {
             await onDelete(attachment.id);
         } catch (error) {
-            setFailure(errorMessage(error, t('chat.camera.wordsDeleteFailed')));
+            setFailure(chatErrorMessage(error, t('chat.camera.wordsDeleteFailed')));
         } finally {
             setDeleting(false);
         }

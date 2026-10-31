@@ -3,7 +3,11 @@ import en from '../../../locales/en/translation.json';
 import ja from '../../../locales/ja/translation.json';
 import { CHAT_TOOLS } from '../../../types/chatTools.generated';
 import type { ToolTraceItem } from '../chatTypes';
+import { chatPictures } from '../chatImagePolicy';
+import { fakeChatTransport } from './fakeChatTransport';
 import { awaitsUser, callEntries, durationText, foldRuns, isPlainLine, operationStatus, runSummary, toolNameKey, type TimelineEntry } from '../traceTimeline';
+
+const pictures = chatPictures(fakeChatTransport().attachmentUrl);
 
 const start = (tool: string, callId: string, extra: Partial<ToolTraceItem> = {}): ToolTraceItem => ({ type: 'tool_start', tool, call_id: callId, label: tool, ...extra });
 const result = (tool: string, callId: string, extra: Partial<ToolTraceItem> = {}): ToolTraceItem => ({ type: 'tool_result', tool, call_id: callId, ...extra });
@@ -53,7 +57,7 @@ describe('folding runs of plain lines', () => {
     ];
 
     it('folds three or more plain lines with two calls among them into one', () => {
-        const entries = foldRuns(callEntries([...plainRun, { type: 'assistant_text', tool: 'assistant', content: '答え' }]), false);
+        const entries = foldRuns(callEntries([...plainRun, { type: 'assistant_text', tool: 'assistant', content: '答え' }]), false, pictures);
         expect(kinds(entries)).toEqual(['run(4)', 'item:6']);
         const [run] = entries;
         expect(run.kind === 'run' && run.index).toBe(0);
@@ -64,20 +68,20 @@ describe('folding runs of plain lines', () => {
             ...plainRun,
             start('run_code', 'c3'), result('run_code', 'c3', { figures: [{ id: 'f1', name: 'chart.png', mime: 'image/png', size: 1 }] }),
             thinking('まとめる'),
-        ]), false);
+        ]), false, pictures);
         expect(kinds(entries)).toEqual(['run(4)', 'call:7', 'item:8']);
     });
 
     it('does not fold fewer than two calls, or fewer than three lines', () => {
-        expect(kinds(foldRuns(callEntries([thinking('一'), thinking('二'), thinking('三')]), false))).toEqual(['item:0', 'item:1', 'item:2']);
-        expect(kinds(foldRuns(callEntries([thinking('一'), result('list_files', 'c1'), thinking('二')]), false))).toEqual(['item:0', 'call:1', 'item:2']);
-        expect(kinds(foldRuns(callEntries([result('list_files', 'c1'), result('read_file', 'c2')]), false))).toEqual(['call:0', 'call:1']);
+        expect(kinds(foldRuns(callEntries([thinking('一'), thinking('二'), thinking('三')]), false, pictures))).toEqual(['item:0', 'item:1', 'item:2']);
+        expect(kinds(foldRuns(callEntries([thinking('一'), result('list_files', 'c1'), thinking('二')]), false, pictures))).toEqual(['item:0', 'call:1', 'item:2']);
+        expect(kinds(foldRuns(callEntries([result('list_files', 'c1'), result('read_file', 'c2')]), false, pictures))).toEqual(['call:0', 'call:1']);
     });
 
     it('leaves the run at the end open while the turn streams', () => {
         const traces = [...plainRun, { type: 'assistant_text', tool: 'assistant', content: '途中' } as ToolTraceItem, ...plainRun];
-        expect(kinds(foldRuns(callEntries(traces), true))).toEqual(['run(4)', 'item:6', 'item:7', 'call:9', 'item:10', 'call:12']);
-        expect(kinds(foldRuns(callEntries(traces), false))).toEqual(['run(4)', 'item:6', 'run(4)']);
+        expect(kinds(foldRuns(callEntries(traces), true, pictures))).toEqual(['run(4)', 'item:6', 'item:7', 'call:9', 'item:10', 'call:12']);
+        expect(kinds(foldRuns(callEntries(traces), false, pictures))).toEqual(['run(4)', 'item:6', 'run(4)']);
     });
 
     it('does not fold a call with a job, a card or a picture', () => {
@@ -86,11 +90,11 @@ describe('folding runs of plain lines', () => {
             result('write_file', 'c2', { pending_operation: { operation_id: 'op', kind: 'write_file' } }),
             result('video_frames', 'c3', { figures: [{ id: 'f', name: 'f.png', mime: 'image/png', size: 1 }] }),
         ]);
-        expect(kinds(foldRuns(entries, false))).toEqual(['call:0', 'call:1', 'call:2']);
+        expect(kinds(foldRuns(entries, false, pictures))).toEqual(['call:0', 'call:1', 'call:2']);
     });
 
     it('says how many calls, how many failed, which tools and how long', () => {
-        const [run] = foldRuns(callEntries(plainRun), false);
+        const [run] = foldRuns(callEntries(plainRun), false, pictures);
         if (run.kind !== 'run') throw new Error('not folded');
         const summary = runSummary(run.entries);
         expect({ ...summary, tools: summary.tools.map((trace) => trace.tool) }).toEqual({ calls: 2, failed: 1, tools: ['search_files', 'read_file'], durationMs: 400 });
@@ -112,10 +116,10 @@ describe('operations', () => {
     });
 
     it('folds an operation that ran, and keeps one waiting, refused or failed in sight', () => {
-        expect(isPlainLine(line(result('write_file', 'c', { auto_approved: 'full_access', operation_result: {} })))).toBe(true);
-        expect(isPlainLine(line(result('write_file', 'c', { pending_operation: op })))).toBe(false);
-        expect(isPlainLine(line(result('write_file', 'c', { pending_operation: op, operation_status: 'rejected' })))).toBe(false);
-        expect(isPlainLine(line(result('write_file', 'c', { pending_operation: op, operation_status: 'error', operation_error: '403' })))).toBe(false);
+        expect(isPlainLine(line(result('write_file', 'c', { auto_approved: 'full_access', operation_result: {} })), pictures)).toBe(true);
+        expect(isPlainLine(line(result('write_file', 'c', { pending_operation: op })), pictures)).toBe(false);
+        expect(isPlainLine(line(result('write_file', 'c', { pending_operation: op, operation_status: 'rejected' })), pictures)).toBe(false);
+        expect(isPlainLine(line(result('write_file', 'c', { pending_operation: op, operation_status: 'error', operation_error: '403' })), pictures)).toBe(false);
     });
 
     it('counts a failed operation among a run\'s failures', () => {

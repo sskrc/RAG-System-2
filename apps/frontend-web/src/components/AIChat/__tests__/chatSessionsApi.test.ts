@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../../../lib/api';
+import { describe, expect, it, vi } from 'vitest';
+import { ChatTransportError } from '../chatTransport';
+import { fakeChatTransport } from './fakeChatTransport';
 import {
     hydrateStoredMessage,
     hydrateStoredMessages,
@@ -7,8 +8,11 @@ import {
     isTurnInProgress,
     restoreAbridgedTrace,
     stopChatTurn,
+    waitForTurnToEnd,
 } from '../chatSessionsApi';
 import type { StoredMessage } from '../chatSessionsApi';
+
+const { attachmentUrl } = fakeChatTransport();
 
 const row = (overrides: Partial<StoredMessage>): StoredMessage => ({
     id: 'm1',
@@ -46,6 +50,7 @@ describe('hydrateStoredMessage', () => {
                 }],
             }),
             'stopped',
+            attachmentUrl,
         );
         expect(message.attachments?.[0].previewUrl).toBe('/api/fs/ai/chat/attachments/att-1');
         // Nothing base64 comes back with the conversation any more.
@@ -68,6 +73,7 @@ describe('hydrateStoredMessage', () => {
                 }],
             }),
             'stopped',
+            attachmentUrl,
         );
         expect(message.attachments?.[0].content).toBe('first lines');
         expect(message.attachments?.[0].truncated).toBe(true);
@@ -80,6 +86,7 @@ describe('hydrateStoredMessage', () => {
                 attachments: [{ id: 'att-3', position: 0, kind: 'text', name: 'a.txt', mime: 'text/plain', size, truncated: false, preview }],
             }),
             'stopped',
+            attachmentUrl,
         ).attachments?.[0];
         expect(text('a'.repeat(512), 4000)?.partialContent).toBe(true);
         // 512 kana are 1536 bytes: a preview that is the whole text is not partial.
@@ -88,7 +95,7 @@ describe('hydrateStoredMessage', () => {
     });
 
     it('labels an interrupted turn that produced nothing', () => {
-        const message = hydrateStoredMessage(row({ status: 'stopped', content: '' }), '中断しました');
+        const message = hydrateStoredMessage(row({ status: 'stopped', content: '' }), '中断しました', attachmentUrl);
         expect(message.content).toBe('中断しました');
     });
 
@@ -96,6 +103,7 @@ describe('hydrateStoredMessage', () => {
         const message = hydrateStoredMessage(
             row({ status: 'stopped', content: '', tool_trace: [{ type: 'tool_start', tool: 'read_file' }] }),
             '中断しました',
+            attachmentUrl,
         );
         // The timeline speaks for itself; a "stopped" line on top reads as
         // if the tools had not run.
@@ -105,21 +113,21 @@ describe('hydrateStoredMessage', () => {
     it('never restores a message as still streaming', () => {
         // The row belongs to a turn some other tab is running; this one is
         // not receiving its tokens and must not show a live cursor.
-        const message = hydrateStoredMessage(row({ status: 'streaming', content: '途中' }), 'stopped');
+        const message = hydrateStoredMessage(row({ status: 'streaming', content: '途中' }), 'stopped', attachmentUrl);
         expect(message.isStreaming).toBe(false);
     });
 
     it('carries the row number an edit truncates from', () => {
-        expect(hydrateStoredMessage(row({ seq: 7 }), 'stopped').seq).toBe(7);
+        expect(hydrateStoredMessage(row({ seq: 7 }), 'stopped', attachmentUrl).seq).toBe(7);
     });
 
     // chat-history-light-2026-10-23.md: the thinking is its length and last
     // line until its card is opened; the id is what the details are fetched by.
     it('keeps the thinking folded, by its length and last line', () => {
-        const message = hydrateStoredMessage(row({ id: 'm9', thinking_chars: 60_000, thinking_tail: '最後の行' }), 'stopped');
+        const message = hydrateStoredMessage(row({ id: 'm9', thinking_chars: 60_000, thinking_tail: '最後の行' }), 'stopped', attachmentUrl);
         expect(message).toMatchObject({ thinkingChars: 60_000, thinkingTail: '最後の行', storedId: 'm9', rowKey: 'm9' });
         expect(message.thinking).toBeUndefined();
-        expect(hydrateStoredMessage(row({}), 'stopped').thinkingChars).toBeUndefined();
+        expect(hydrateStoredMessage(row({}), 'stopped', attachmentUrl).thinkingChars).toBeUndefined();
     });
 });
 
@@ -132,6 +140,7 @@ describe('hydrateStoredMessages', () => {
                 row({ id: 'd', seq: 4, role: 'assistant', content: 'done' }),
             ],
             'stopped',
+            attachmentUrl,
         );
         expect(thread.map((message) => message.content)).toEqual(['hi', 'done']);
     });
@@ -154,36 +163,59 @@ describe('restoreAbridgedTrace', () => {
 });
 
 describe('a turn still running (PA-194)', () => {
-    afterEach(() => {
-        vi.unstubAllGlobals();
-    });
-
     it('tells the server refusing a second turn apart from a failed connection', () => {
-        const refused = new ApiError({ kind: 'client', status: 409, code: 'turn_in_progress', message: 'This conversation is already answering' });
+        const refused = new ChatTransportError({ status: 409, code: 'turn_in_progress', message: 'This conversation is already answering' });
         expect(isTurnInProgress(refused)).toBe(true);
-        expect(isTurnInProgress(new ApiError({ kind: 'client', status: 409, code: 'conflict', message: 'x' }))).toBe(false);
-        expect(isTurnInProgress(new ApiError({ kind: 'network', message: 'Failed to fetch' }))).toBe(false);
+        expect(isTurnInProgress(new ChatTransportError({ status: 409, code: 'conflict', message: 'x' }))).toBe(false);
+        expect(isTurnInProgress(new ChatTransportError({ message: 'Failed to fetch' }))).toBe(false);
         expect(isTurnInProgress(new Error('409'))).toBe(false);
     });
 
     it('tells the busy chat apart from a conversation that is still answering', () => {
-        const busy = new ApiError({ kind: 'client', status: 429, code: 'chat_busy', message: 'The chat is running as many answers as it may' });
+        const busy = new ChatTransportError({ status: 429, code: 'chat_busy', message: 'The chat is running as many answers as it may' });
         expect(isChatBusy(busy)).toBe(true);
         expect(isTurnInProgress(busy)).toBe(false);
-        expect(isChatBusy(new ApiError({ kind: 'client', status: 429, code: 'too_many_requests', message: 'x' }))).toBe(false);
-        expect(isChatBusy(new ApiError({ kind: 'network', message: 'Failed to fetch' }))).toBe(false);
+        expect(isChatBusy(new ChatTransportError({ status: 429, code: 'too_many_requests', message: 'x' }))).toBe(false);
+        expect(isChatBusy(new ChatTransportError({ message: 'Failed to fetch' }))).toBe(false);
     });
 
     it('stops the conversation it is given, and reads 404 as nothing to stop', async () => {
-        const fetch = vi.fn()
-            .mockResolvedValueOnce(new Response(null, { status: 204 }))
-            .mockResolvedValueOnce(new Response('', { status: 404 }));
-        vi.stubGlobal('fetch', fetch);
-        expect(await stopChatTurn('session-1')).toBe(true);
-        const [url, init] = fetch.mock.calls[0];
-        expect(url).toBe('/api/fs/ai/chat/stop');
-        expect(init.method).toBe('POST');
-        expect(JSON.parse(init.body)).toEqual({ session_id: 'session-1' });
-        expect(await stopChatTurn('session-1')).toBe(false);
+        const stopped: string[] = [];
+        const transport = fakeChatTransport({
+            stopTurn: async (sessionId) => {
+                stopped.push(sessionId);
+                if (stopped.length > 1) throw new ChatTransportError({ status: 404, message: 'gone' });
+            },
+        });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        expect(await stopChatTurn(transport, 'session-1')).toBe(true);
+        expect(await stopChatTurn(transport, 'session-1')).toBe(false);
+        expect(stopped).toEqual(['session-1', 'session-1']);
+        // A 404 is no failure to report; another one is.
+        expect(warn).not.toHaveBeenCalled();
+        expect(await stopChatTurn(fakeChatTransport(), 'session-1')).toBe(false);
+        expect(warn).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
+    });
+
+    it('waits for a turn to end by reading its stream, and not at all when there is none', async () => {
+        const events = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode('data: {"type":"turn_end"}\n\n'));
+                controller.close();
+            },
+        });
+        const followed: string[] = [];
+        const transport = fakeChatTransport({
+            followTurn: async (sessionId) => {
+                followed.push(sessionId);
+                return followed.length === 1 ? events : 'idle';
+            },
+        });
+        await waitForTurnToEnd(transport, 'session-1');
+        await waitForTurnToEnd(transport, 'session-1');
+        // A transport that cannot be reached is no reason to hold the caller.
+        await waitForTurnToEnd(fakeChatTransport(), 'session-1');
+        expect(followed).toEqual(['session-1', 'session-1']);
     });
 });

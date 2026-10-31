@@ -4,14 +4,14 @@
  * Until 2026-09-23 a conversation was one IndexedDB entry in this browser and
  * the client decided what survived a reload. The server owns it now
  * (ai-chat-session-storage-2026-09-23.md): these are the shapes it returns
- * and the calls that reach them.
+ * and what the chat makes of them. The calls that reach them are the
+ * `ChatTransport`'s (chatTransport.ts, ai-router-2026-11-01.md F3).
  */
 
-import { apiClient, apiFetch, errorStatus, isApiError, apiUrl, routes } from '../../lib/api';
-import type { MessageDetails, MessageView, SessionDetailResponse } from '../../types/api.generated';
+import type { MessageView, SessionDetailResponse } from '../../types/api.generated';
 import { readChatEvents } from './chatStream';
 import { mergePresentedFiles, presentedFilesFromUploaded } from './chatMessages';
-import type { VoiceTranscript } from '../../types/api.generated';
+import { chatErrorStatus, isChatTransportError, type ChatTransport } from './chatTransport';
 import type { ChatAttachment, Message, PresentedFileItem, SourceItem, TodoItem, ToolTraceItem } from './chatTypes';
 
 export type StoredMessageRole = 'user' | 'assistant' | 'system';
@@ -47,51 +47,6 @@ export interface ChatSessionPatch {
     pinned?: boolean;
 }
 
-export const listChatSessions = async (limit = 100): Promise<ChatSessionSummary[]> => {
-    const response = await apiClient.get(apiUrl(routes.aiChatSessions, { query: { limit } }));
-    const sessions = response.data?.sessions;
-    return Array.isArray(sessions) ? sessions : [];
-};
-
-export const createChatSession = async (modelId?: string | null): Promise<ChatSessionSummary> => {
-    const response = await apiClient.post(apiUrl(routes.aiChatSessions), {
-        model_id: modelId || null,
-    });
-    return response.data;
-};
-
-/** The conversation and its newest page of messages, or the page before the message `before`. */
-export const fetchChatSession = async (id: string, before?: string): Promise<ChatSessionDetail> => {
-    const response = await apiClient.get(apiUrl(routes.aiChatSession, { session_id: id }, before ? { query: { before } } : undefined));
-    return response.data;
-};
-
-/** What a stored message's folded parts hold: the kept thinking, or the trace uncut. */
-export const fetchMessageDetails = async (
-    sessionId: string,
-    messageId: string,
-    part: 'thinking' | 'trace',
-): Promise<MessageDetails> => {
-    const response = await apiClient.get(apiUrl(
-        routes.aiChatMessageDetails,
-        { session_id: sessionId, message_id: messageId },
-        { query: { part } },
-    ));
-    return response.data;
-};
-
-export const patchChatSession = async (
-    id: string,
-    patch: ChatSessionPatch,
-): Promise<ChatSessionSummary> => {
-    const response = await apiClient.patch(apiUrl(routes.aiChatSession, { session_id: id }), patch);
-    return response.data;
-};
-
-export const deleteChatSession = async (id: string): Promise<void> => {
-    await apiClient.delete(apiUrl(routes.aiChatSession, { session_id: id }));
-};
-
 /** One conversation that matched a search, with its best message. */
 export interface ChatSearchHit {
     session_id: string;
@@ -104,20 +59,6 @@ export interface ChatSearchHit {
     snippet: string;
 }
 
-export const searchChatSessions = async (
-    q: string,
-    signal?: AbortSignal,
-): Promise<ChatSearchHit[]> => {
-    const response = await apiClient.get(apiUrl(routes.aiChatSearch, { query: { q } }), { signal });
-    const hits = response.data?.hits;
-    return Array.isArray(hits) ? hits : [];
-};
-
-/** Drop `fromSeq` and everything after it: editing or retrying a message. */
-export const truncateChatSession = async (id: string, fromSeq: number): Promise<void> => {
-    await apiClient.post(apiUrl(routes.aiChatSessionTruncate, { session_id: id }), { from_seq: fromSeq });
-};
-
 /**
  * Stop the caller's running turn in a conversation (PA-194). The server keeps
  * what had streamed as the answer, marked stopped. True when a turn was
@@ -127,32 +68,25 @@ export const truncateChatSession = async (id: string, fromSeq: number): Promise<
  * The request goes out before this returns its promise, so a caller that
  * aborts its own reading right after has still told the server first.
  */
-export const stopChatTurn = async (sessionId: string): Promise<boolean> => {
+export const stopChatTurn = async (transport: ChatTransport, sessionId: string): Promise<boolean> => {
     try {
-        await apiFetch(apiUrl(routes.aiChatStop), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_id: sessionId }),
-        });
+        await transport.stopTurn(sessionId);
         return true;
     } catch (error) {
-        if (errorStatus(error) !== 404) console.warn('Failed to stop the turn:', error);
+        if (chatErrorStatus(error) !== 404) console.warn('Failed to stop the turn:', error);
         return false;
     }
 };
 
 /**
  * Resolves once the conversation has no turn running: the turn's stream is
- * followed to its end (204 when there is none). Never rejects.
+ * followed to its end (`'idle'` when there is none). Never rejects.
  */
-export const waitForTurnToEnd = async (sessionId: string, signal?: AbortSignal): Promise<void> => {
+export const waitForTurnToEnd = async (transport: ChatTransport, sessionId: string, signal?: AbortSignal): Promise<void> => {
     try {
-        const response = await apiFetch(apiUrl(routes.aiChatSessionStream, { session_id: sessionId }), {
-            headers: { Accept: 'text/event-stream' },
-            signal,
-        });
-        if (response.status === 204) return;
-        await readChatEvents(response.body, () => undefined);
+        const body = await transport.followTurn(sessionId, signal);
+        if (body === 'idle') return;
+        await readChatEvents(body, () => undefined);
     } catch {
         // Gone, cut off or given up on: the next request finds out.
     }
@@ -164,7 +98,7 @@ export const waitForTurnToEnd = async (sessionId: string, signal?: AbortSignal):
  * again once that turn ends.
  */
 export const isTurnInProgress = (error: unknown): boolean =>
-    isApiError(error) && error.status === 409 && error.code === 'turn_in_progress';
+    isChatTransportError(error) && error.status === 409 && error.code === 'turn_in_progress';
 
 /**
  * The server refused a message because it is running as many answers as it
@@ -172,7 +106,7 @@ export const isTurnInProgress = (error: unknown): boolean =>
  * Nothing was written: the message can be sent again in a moment.
  */
 export const isChatBusy = (error: unknown): boolean =>
-    isApiError(error) && error.status === 429 && error.code === 'chat_busy';
+    isChatTransportError(error) && error.status === 429 && error.code === 'chat_busy';
 
 /**
  * The number (seq) the server gave the visible message `fromEnd` places
@@ -180,9 +114,9 @@ export const isChatBusy = (error: unknown): boolean =>
  * before the turn's `session` event told the screen the number: that message
  * is on the newest page, while the screen may hold older pages too.
  */
-export const fetchUserMessageSeq = async (sessionId: string, fromEnd: number): Promise<number | undefined> => {
-    const detail = await fetchChatSession(sessionId);
-    const thread = hydrateStoredMessages(detail.messages, '');
+export const fetchUserMessageSeq = async (transport: ChatTransport, sessionId: string, fromEnd: number): Promise<number | undefined> => {
+    const detail = await transport.fetchSession(sessionId);
+    const thread = hydrateStoredMessages(detail.messages, '', transport.attachmentUrl);
     const message = thread[thread.length - fromEnd];
     return message?.role === 'user' ? message.seq : undefined;
 };
@@ -194,7 +128,7 @@ export const fetchUserMessageSeq = async (sessionId: string, fromEnd: number): P
  * fetches when it paints, so opening a long conversation no longer drags
  * every data URL back into memory.
  */
-export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string): Message => {
+export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string, attachmentUrl: ChatTransport['attachmentUrl']): Message => {
     const attachments: ChatAttachment[] = message.attachments.map((attachment) => ({
         id: attachment.id,
         kind: attachment.kind as ChatAttachment['kind'],
@@ -209,7 +143,7 @@ export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string
             && new TextEncoder().encode(attachment.preview ?? '').length < attachment.size
             ? true
             : undefined,
-        previewUrl: apiUrl(routes.aiChatAttachment, { attachment_id: attachment.id }),
+        previewUrl: attachmentUrl(attachment.id),
     }));
     const interrupted = message.status === 'stopped' || message.status === 'error';
     const toolTrace = (message.tool_trace as unknown as ToolTraceItem[] | null) ?? undefined;
@@ -272,10 +206,11 @@ export const hasRunningTurn = (detail: Pick<ChatSessionDetail, 'messages'>): boo
 export const hydrateStoredMessages = (
     messages: StoredMessage[],
     stoppedText: string,
+    attachmentUrl: ChatTransport['attachmentUrl'],
 ): Message[] =>
     messages
         .filter((message) => message.role !== 'system')
-        .map((message) => hydrateStoredMessage(message, stoppedText));
+        .map((message) => hydrateStoredMessage(message, stoppedText, attachmentUrl));
 
 /**
  * An attachment's bytes, back as a data URL.
@@ -287,12 +222,12 @@ export const hydrateStoredMessages = (
  * anything that is not an image as `application/octet-stream`.
  */
 export const fetchAttachmentDataUrl = async (
+    transport: ChatTransport,
     attachmentId: string,
     mime: string,
 ): Promise<string | null> => {
     try {
-        const response = await apiFetch(apiUrl(routes.aiChatAttachment, { attachment_id: attachmentId }));
-        const bytes = await response.arrayBuffer();
+        const bytes = await transport.readUrl(transport.attachmentUrl(attachmentId));
         const blob = new Blob([bytes], { type: mime || 'application/octet-stream' });
         return await new Promise<string | null>((resolve) => {
             const reader = new FileReader();
@@ -309,10 +244,9 @@ export const fetchAttachmentDataUrl = async (
  * A text attachment's whole content, as the server stored it. `null` when it
  * cannot be read (gone, or the request failed).
  */
-export const fetchAttachmentText = async (attachmentId: string): Promise<string | null> => {
+export const fetchAttachmentText = async (transport: ChatTransport, attachmentId: string): Promise<string | null> => {
     try {
-        const response = await apiFetch(apiUrl(routes.aiChatAttachment, { attachment_id: attachmentId }));
-        return new TextDecoder().decode(await response.arrayBuffer());
+        return new TextDecoder().decode(await transport.readUrl(transport.attachmentUrl(attachmentId)));
     } catch {
         return null;
     }
@@ -329,55 +263,9 @@ export interface ChatMediaUpload {
     has_video: boolean | null;
 }
 
-/**
- * Stream a recording to the server ahead of the message that sends it
- * (chat-media-input-2026-09-25.md 3-A). A phone video does not fit the chat
- * request's 12 MB of base64, and the upload is what starts the transcription.
- */
-export const uploadChatMedia = async (
-    file: File,
-    onProgress: (fraction: number) => void,
-    signal?: AbortSignal,
-): Promise<ChatMediaUpload> => {
-    const form = new FormData();
-    form.append('file', file, file.name);
-    const response = await apiClient.post<ChatMediaUpload>(apiUrl(routes.aiChatUploads), form, {
-        signal,
-        // A multi-GB file is minutes of upload; the default timeout would
-        // cut it off.
-        timeout: 0,
-        onUploadProgress: (event) => {
-            if (event.total) onProgress(Math.min(1, event.loaded / event.total));
-        },
-    });
-    return response.data;
-};
-
-/** The words of a voice recording: what the composer's microphone hears (chat-media-input-2026-10-24.md). */
-export const transcribeVoice = async (
-    recording: Blob,
-    filename: string,
-    signal?: AbortSignal,
-): Promise<{ text: string; language: string }> => {
-    const form = new FormData();
-    form.append('audio', recording, filename);
-    const response = await apiClient.post<VoiceTranscript>(apiUrl(routes.aiChatTranscribe), form, { signal, timeout: 120_000 });
-    return response.data;
-};
-
 export interface ChatUploadStatus {
     transcript: 'none' | 'running' | 'ready' | 'failed';
     detail?: string;
     chunks?: number;
     chars?: number;
 }
-
-/** Where the transcription an upload started stands. */
-export const fetchChatUploadStatus = async (id: string): Promise<ChatUploadStatus | null> => {
-    try {
-        const response = await apiClient.get<ChatUploadStatus>(apiUrl(routes.aiChatUpload, { upload_id: id }));
-        return response.data;
-    } catch {
-        return null;
-    }
-};

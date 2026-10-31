@@ -1,5 +1,6 @@
 import type { Inode } from '../../types';
-import { apiClient, apiUrl, routes } from '../../lib/api';
+import type { ChatPictures } from './chatImagePolicy';
+import type { ChatTransport } from './chatTransport';
 import { isImageFile, isVideoFile } from '../../utils/fileUtils';
 import type { ContextUsage, Message, PresentedFileItem, RunCodeFigure, SearchImageItem, SourceItem, TodoItem, TodoStatus, ToolTraceItem } from './chatTypes';
 
@@ -72,10 +73,10 @@ export const generatedFilesOf = (trace: ToolTraceItem): RunCodeFigure[] => {
  * elsewhere and are never loaded (security-review-2026-10-07.md SC-52); drawn
  * as empty frames they said nothing (chat-ui-feedback-2026-10-29.md U7).
  */
-export const drawnSearchImages = (trace: ToolTraceItem, mayLoad: (src: string) => boolean): Array<{ image: SearchImageItem; src: string }> => (
+export const drawnSearchImages = (trace: ToolTraceItem, pictures: ChatPictures): Array<{ image: SearchImageItem; src: string }> => (
     (trace.images ?? []).flatMap((image) => {
-        if (image.thumbnail_id) return [{ image, src: apiUrl(routes.aiChatAttachment, { attachment_id: image.thumbnail_id }) }];
-        const src = [image.thumbnail_url, image.image_url].find((url) => url && mayLoad(url));
+        if (image.thumbnail_id) return [{ image, src: pictures.attachmentUrl(image.thumbnail_id) }];
+        const src = [image.thumbnail_url, image.image_url].find((url) => url && pictures.mayLoad(url));
         return src ? [{ image, src }] : [];
     })
 );
@@ -154,10 +155,9 @@ export const presentedFileToInode = (file: PresentedFileItem): Inode => ({
 export const previewablePresentedFiles = (items: PresentedFileItem[] = []): PresentedFileItem[] =>
     items.filter((file) => Boolean(file.uuid?.trim()) && !file.is_dir);
 
-export const resolvePresentedFileInode = async (token: string): Promise<Inode | undefined> => {
+export const resolvePresentedFileInode = async (transport: ChatTransport, token: string): Promise<Inode | undefined> => {
     try {
-        const resp = await apiClient.get(apiUrl(routes.metadataByUuid, { uuid: token }));
-        return resp.data as Inode;
+        return await transport.fileRecord(token);
     } catch {
         return undefined;
     }

@@ -1,12 +1,11 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiFetch, isApiError, apiUrl, routes } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
 import useTimedNotice from '../../hooks/useTimedNotice';
 import type { ChatAttachment } from './chatTypes';
 import { attachmentsBackInComposer, readAttachmentFiles, revokeAttachmentPreviewUrl } from './chatAttachments';
-import { fetchChatUploadStatus, uploadChatMedia } from './chatSessionsApi';
+import { isChatAbort, isChatTransportError, useChatTransport } from './chatTransport';
 import { appendDictation } from './voiceRecording';
 
 /**
@@ -19,6 +18,7 @@ import { appendDictation } from './voiceRecording';
  */
 export const useChatComposer = (activityModelId: () => string | null) => {
     const { t } = useTranslation();
+    const transport = useChatTransport();
     const [input, setInput] = useState('');
     const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
     const attachmentsRef = useRef<ChatAttachment[]>([]);
@@ -67,7 +67,7 @@ export const useChatComposer = (activityModelId: () => string | null) => {
         const tick = async () => {
             pollsRef.current.delete(id);
             if (!here()) return;
-            const status = await fetchChatUploadStatus(uploadId);
+            const status = await transport.uploadStatus(uploadId).catch(() => null);
             if (!here()) return;
             if (status) {
                 patchAttachment(id, { transcriptState: status.transcript, transcriptDetail: status.detail });
@@ -83,7 +83,7 @@ export const useChatComposer = (activityModelId: () => string | null) => {
     const startUpload = (id: string, file: File) => {
         const controller = new AbortController();
         uploadsRef.current.set(id, controller);
-        void uploadChatMedia(file, (fraction) => patchAttachment(id, { uploadProgress: fraction }), controller.signal)
+        void transport.uploadMedia(file, (fraction) => patchAttachment(id, { uploadProgress: fraction }), controller.signal)
             .then((uploaded) => {
                 uploadsRef.current.delete(id);
                 patchAttachment(id, {
@@ -98,11 +98,11 @@ export const useChatComposer = (activityModelId: () => string | null) => {
             })
             .catch((error: unknown) => {
                 uploadsRef.current.delete(id);
-                if (isApiError(error) && error.kind === 'canceled') return;
+                if (isChatAbort(error)) return;
                 setAttachments((prev) => prev.filter((attachment) => attachment.id !== id));
                 notice.show(t('chat.attachments.uploadFailed', {
                     name: file.name,
-                    error: isApiError(error) ? error.message : String(error),
+                    error: isChatTransportError(error) ? error.message : String(error),
                 }));
             });
     };
@@ -190,11 +190,7 @@ export const useChatComposer = (activityModelId: () => string | null) => {
         const now = Date.now();
         if (now - lastActivityRef.current < 4000) return;
         lastActivityRef.current = now;
-        void apiFetch(apiUrl(routes.aiChatActivity), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model_id: activityModelId() }),
-        }).catch(() => {});
+        void transport.reportActivity(activityModelId()).catch(() => {});
     });
 
     const onPaste = useEventCallback((event: React.ClipboardEvent<HTMLTextAreaElement>) => {

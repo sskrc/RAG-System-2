@@ -3,13 +3,11 @@ import { useTranslation } from 'react-i18next';
 import useEventCallback from '../../hooks/useEventCallback';
 import { pickVoice, useSpeech } from '../../hooks/useSpeech';
 import { useChatHost } from './chatHost';
-import { errorStatus } from '../../lib/api';
-import { speechPlayer } from '../../lib/speech/audioPlayer';
 import { speechSegments } from '../../lib/speech/speechText';
 import { chatReadingOwner } from './chatMessages';
 import { spokenQuestions } from './askUser';
 import { readChatPreference, writeChatPreference } from './chatPreferences';
-import { transcribeVoice } from './chatSessionsApi';
+import { chatErrorStatus, useChatTransport } from './chatTransport';
 import type { Message } from './chatTypes';
 import type { VoiceFailure } from './useVoiceInput';
 import { VoiceMicrophone } from './voiceMicrophone';
@@ -47,7 +45,9 @@ interface VoiceConversationArgs {
  * user (`chatPreferences` `voice`), or the first of the page's language.
  */
 export const useVoiceConversation = ({ messages, loading, sendText, stopTurn, onFailure }: VoiceConversationArgs) => {
-    const speech = useSpeech();
+    const transport = useChatTransport();
+    const speech = useSpeech(transport.speech);
+    const speechPlayer = transport.speech.player;
     const { t, i18n } = useTranslation();
     const { user } = useChatHost();
     const uid = user?.uid;
@@ -92,13 +92,13 @@ export const useVoiceConversation = ({ messages, loading, sendText, stopTurn, on
         const controller = new AbortController();
         abortRef.current = controller;
         try {
-            const words = await transcribeVoice(recording.blob, recordingFileName(recording.mime), controller.signal);
+            const words = await transport.transcribe(recording.blob, recordingFileName(recording.mime), controller.signal);
             if (controller.signal.aborted) return;
             wordsRef.current = words.text.trim();
             dispatch({ type: 'transcribed', text: words.text });
         } catch (error) {
             if (controller.signal.aborted) return;
-            const status = errorStatus(error);
+            const status = chatErrorStatus(error);
             onFailure(status === 429 ? 'busy' : status === 422 ? 'tooLong' : status === 503 ? 'unavailable' : 'failed');
             dispatch({ type: 'transcribeFailed' });
         } finally {
@@ -204,7 +204,7 @@ export const useVoiceConversation = ({ messages, loading, sendText, stopTurn, on
         micRef.current = null;
         abortRef.current?.abort();
         if (stateRef.current.phase === 'speaking') speechPlayer.stop();
-    }, []);
+    }, [speechPlayer]);
 
     const toggle = useEventCallback(() => {
         dispatch({ type: stateRef.current.phase === 'off' ? 'open' : 'close' });

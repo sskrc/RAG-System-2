@@ -4,13 +4,15 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatPreferences } from '../../../types/api.generated';
 
-const api = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }));
-vi.mock('../../../lib/api', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../../lib/api')>()),
-    apiClient: api,
-}));
-
 import ChatInstructionsDialog from '../ChatInstructionsDialog';
+import { fakeChatTransport } from './fakeChatTransport';
+import { WithChatHost } from './WithChatHost';
+
+const api = { get: vi.fn(), put: vi.fn() };
+const transport = fakeChatTransport({
+    getPreferences: async () => (await api.get()).data,
+    setCustomInstructions: async (text) => (await api.put(text)).data,
+});
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -35,7 +37,7 @@ afterEach(() => {
 });
 
 const render = async () => {
-    await act(async () => root.render(<ChatInstructionsDialog onClose={() => undefined} />));
+    await act(async () => root.render(<WithChatHost transport={transport}><ChatInstructionsDialog onClose={() => undefined} /></WithChatHost>));
 };
 const type = async (text: string) => {
     const box = document.querySelector('textarea')!;
@@ -60,7 +62,7 @@ describe('ChatInstructionsDialog', () => {
         await render();
         await type('短く');
         await act(async () => button('common.save').click());
-        expect(api.put).toHaveBeenCalledWith(expect.stringContaining('ai/chat/preferences'), { custom_instructions: '短く' });
+        expect(api.put).toHaveBeenCalledWith('短く');
         expect(document.querySelector('pre')?.textContent).toContain('短く');
     });
 

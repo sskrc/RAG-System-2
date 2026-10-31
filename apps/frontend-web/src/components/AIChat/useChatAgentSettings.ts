@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { apiClient, apiUrl, routes } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
 import { useChatHost } from './chatHost';
+import { useChatTransport } from './chatTransport';
 import { readAlwaysAllow, readChatPreference, writeAlwaysAllow, writeChatPreference } from './chatPreferences';
 import { cameraOffered as chatCameraOffered } from './chatImagePolicy';
 import { isRowScopedKey, keysInScope, type AlwaysAllowGrant } from './operationFollowUp';
@@ -47,6 +47,7 @@ export const useChatAgentSettings = (
     setSessionModel: (id: string, modelId: string | null) => Promise<void>,
 ) => {
     const { user, fullAccessEnabled } = useChatHost();
+    const transport = useChatTransport();
     const uid = user?.uid;
     const [status, setStatus] = useState<AiStatus | null>(null);
     const [modelId, setModelId] = useState<string>(() => readChatPreference('modelId', uid) || '');
@@ -79,8 +80,8 @@ export const useChatAgentSettings = (
         // waits no longer than any other read.
         const fetchStatus = async () => {
             try {
-                const resp = await apiClient.get<AiStatus>(apiUrl(routes.aiStatus), { timeout: STATUS_TIMEOUT_MS });
-                if (mounted) setStatus(resp.data);
+                const answer = await transport.fetchStatus({ timeoutMs: STATUS_TIMEOUT_MS });
+                if (mounted) setStatus(answer);
             } catch {
                 // A failed read keeps the rows read before: dropping them took
                 // the model switcher away (chat-model-switcher-missing-2026-10-16.md).
@@ -92,7 +93,7 @@ export const useChatAgentSettings = (
             mounted = false;
             window.clearInterval(timer);
         };
-    }, []);
+    }, [transport]);
 
     const chat = status?.models.chat;
     const models = chat?.available ?? [];

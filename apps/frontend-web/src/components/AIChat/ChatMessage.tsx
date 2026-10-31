@@ -5,7 +5,7 @@ import { useChatHost } from './chatHost';
 import { Bot, Copy, Crown, Loader2, Pencil, User } from 'lucide-react';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { formatSize } from '../../utils/fileUtils';
-import { isChatImageSrc } from './chatImagePolicy';
+import { useChatPictures } from './chatImagePolicy';
 import type { ChatAttachment, Message, PresentedFileItem, ToolTraceItem } from './chatTypes';
 import {
     attachmentsToShow,
@@ -91,6 +91,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
 }) => {
     const { t } = useTranslation();
     const { user, PresentedFiles } = useChatHost();
+    const pictures = useChatPictures();
     const assistant = message.role === 'assistant';
     const attachments = attachmentsToShow(message);
     return (
@@ -137,7 +138,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                         />
                     )}
                     {attachments && assistant && <MessageAttachments items={attachments} onOpenScore={onOpenScore} />}
-                    <GrowiMarkdownPreview content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />
+                    <GrowiMarkdownPreview content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} />
                     {assistant && (
                         <PresentedFiles
                             items={message.presentedFiles || []}

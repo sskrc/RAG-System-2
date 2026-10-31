@@ -14,7 +14,7 @@ import ConfirmDialog from '../common/ConfirmDialog';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import ChatInstructionsDialog from './ChatInstructionsDialog';
-import { searchChatSessions } from './chatSessionsApi';
+import { useChatTransport } from './chatTransport';
 import type { ChatSearchHit, ChatSessionSummary } from './chatSessionsApi';
 import styles from './ChatSessionList.module.css';
 
@@ -51,6 +51,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     onDelete,
 }) => {
     const { t } = useTranslation();
+    const transport = useChatTransport();
     // Below COMPACT the list is a drawer over the thread (the module's
     // `.sessions`): a modal dialog while open, inert while closed, since
     // closed it is only moved off the screen. Above it, a column of the page.
@@ -78,7 +79,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
         if (!query) return undefined;
         const controller = new AbortController();
         const timer = window.setTimeout(() => {
-            searchChatSessions(query, controller.signal)
+            transport.searchSessions(query, controller.signal)
                 .then((hits) => setSearchResult({ query, hits }))
                 .catch(() => {
                     if (!controller.signal.aborted) setSearchResult({ query, hits: [] });
@@ -88,7 +89,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
             window.clearTimeout(timer);
             controller.abort();
         };
-    }, [searchQuery]);
+    }, [searchQuery, transport]);
 
     const searching = searchQuery.trim().length > 0;
     // Only the answer to what is in the box now; an older one is not shown.

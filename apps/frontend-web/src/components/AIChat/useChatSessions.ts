@@ -11,13 +11,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-    createChatSession,
-    deleteChatSession,
-    listChatSessions,
-    patchChatSession,
-} from './chatSessionsApi';
-import type { ChatSessionSummary } from './chatSessionsApi';
+import type { ChatSessionPatch, ChatSessionSummary } from './chatSessionsApi';
+import { useChatTransport } from './chatTransport';
 
 export interface UseChatSessions {
     sessions: ChatSessionSummary[];
@@ -38,6 +33,7 @@ export interface UseChatSessions {
 }
 
 export const useChatSessions = (enabled: boolean): UseChatSessions => {
+    const transport = useChatTransport();
     const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
     const [activeId, setActiveId] = useState<string | null>(null);
     const [ready, setReady] = useState(false);
@@ -50,7 +46,7 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
     const refresh = useCallback(async () => {
         const seq = ++loadSeqRef.current;
         try {
-            const listed = await listChatSessions();
+            const listed = await transport.listSessions();
             if (loadSeqRef.current !== seq) return;
             setSessions(listed);
             setError(null);
@@ -58,7 +54,7 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
             if (loadSeqRef.current !== seq) return;
             setError(cause instanceof Error ? cause.message : String(cause));
         }
-    }, []);
+    }, [transport]);
 
     const startNew = useCallback(async (modelId?: string | null) => {
         // A double click on "new chat" would otherwise leave an empty
@@ -66,7 +62,7 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
         if (creatingRef.current) return null;
         creatingRef.current = true;
         try {
-            const created = await createChatSession(modelId ?? null);
+            const created = await transport.createSession(modelId ?? null);
             setSessions((previous) => [created, ...previous]);
             setActiveId(created.id);
             return created.id;
@@ -76,7 +72,7 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
         } finally {
             creatingRef.current = false;
         }
-    }, []);
+    }, [transport]);
 
     // First load: a new conversation. An empty one left by an earlier open is
     // reused, so opening the chat again does not pile up blank conversations.
@@ -86,7 +82,7 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
         const open = async () => {
             let listed: ChatSessionSummary[] = [];
             try {
-                listed = await listChatSessions();
+                listed = await transport.listSessions();
             } catch (cause) {
                 if (cancelled) return;
                 setError(cause instanceof Error ? cause.message : String(cause));
@@ -108,20 +104,20 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
         return () => {
             cancelled = true;
         };
-    }, [enabled, startNew]);
+    }, [enabled, startNew, transport]);
 
     const select = useCallback((id: string) => {
         setActiveId(id);
     }, []);
 
-    const patch = useCallback(async (id: string, body: Parameters<typeof patchChatSession>[1]) => {
+    const patch = useCallback(async (id: string, body: ChatSessionPatch) => {
         // Optimistic: the list is the navigation, and a rename that waits for
         // the server reads as a stutter.
         setSessions((previous) =>
             previous.map((session) => (session.id === id ? { ...session, ...body } as ChatSessionSummary : session)),
         );
         try {
-            const updated = await patchChatSession(id, body);
+            const updated = await transport.patchSession(id, body);
             setSessions((previous) =>
                 previous.map((session) => (session.id === id ? updated : session)),
             );
@@ -129,7 +125,7 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
             setError(cause instanceof Error ? cause.message : String(cause));
             await refresh();
         }
-    }, [refresh]);
+    }, [refresh, transport]);
 
     const rename = useCallback(
         async (id: string, title: string) => {
@@ -160,7 +156,7 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
             return remaining;
         });
         try {
-            await deleteChatSession(id);
+            await transport.deleteSession(id);
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : String(cause));
             await refresh();
@@ -170,7 +166,7 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
             if (current !== id) return current;
             return nextId;
         });
-    }, [refresh]);
+    }, [refresh, transport]);
 
     const noteTitle = useCallback((id: string, title: string) => {
         setSessions((previous) =>

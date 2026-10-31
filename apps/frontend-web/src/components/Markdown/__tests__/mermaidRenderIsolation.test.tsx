@@ -2,7 +2,8 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { isChatImageSrc } from '../../AIChat/chatImagePolicy';
+import { chatPictures } from '../../AIChat/chatImagePolicy';
+import { ragChatTransport } from '../../RagSystemChat/ragChatTransport';
 import GrowiMarkdownPreview from '../GrowiMarkdownPreview';
 import { isLocalImageSrc } from '../imagePolicy';
 import { resetMermaidFrame } from '../mermaidFrameClient';
@@ -75,14 +76,14 @@ const settle = async (ms: number) => {
 
 describe('a Mermaid diagram that names an image', () => {
     it('in the AI chat asks the app window for nothing the chat policy refuses', async () => {
-        expect(isChatImageSrc(CHAT_URL)).toBe(false);
+        expect(chatPictures(ragChatTransport.attachmentUrl).mayLoad(CHAT_URL)).toBe(false);
         host = document.createElement('div');
         document.body.appendChild(host);
         const root = createRoot(host);
         const content = ['```mermaid', 'flowchart TD', `  A@{ img: "${CHAT_URL}", label: "x" }`, '```'].join('\n');
         await act(async () => {
             root.render(
-                <GrowiMarkdownPreview content={content} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />,
+                <GrowiMarkdownPreview content={content} normalizeMathDelimiters zoomableMedia allowImageSrc={chatPictures(ragChatTransport.attachmentUrl).mayLoad} />,
             );
         });
         // Long enough for the settle delay and for the chart to be handed over.

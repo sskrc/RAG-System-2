@@ -3,8 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ToolTraceView from '../ToolTraceView';
 import type { ToolTraceItem } from '../chatTypes';
 import { isChatImageSrc } from '../chatImagePolicy';
+import { fakeChatTransport } from './fakeChatTransport';
+import { WithChatHost } from './WithChatHost';
 
 const ORIGIN = 'https://rag.example';
+const { attachmentUrl } = fakeChatTransport();
 
 describe('isChatImageSrc', () => {
     // security-review-fixes-2026-10-07.md SC-53: the chat draws its own pictures
@@ -16,7 +19,7 @@ describe('isChatImageSrc', () => {
             'data:image/png;base64,AAAA',
             `blob:${ORIGIN}/0b3c7d1e-0000-4000-8000-000000000000`,
         ]) {
-            expect(isChatImageSrc(src, ORIGIN), src).toBe(true);
+            expect(isChatImageSrc(src, attachmentUrl, ORIGIN), src).toBe(true);
         }
     });
 
@@ -35,7 +38,7 @@ describe('isChatImageSrc', () => {
             '//evil.example/p.png',
             'blob:https://evil.example/0b3c7d1e',
         ]) {
-            expect(isChatImageSrc(src, ORIGIN), src).toBe(false);
+            expect(isChatImageSrc(src, attachmentUrl, ORIGIN), src).toBe(false);
         }
     });
 });
@@ -74,16 +77,18 @@ describe('the tool trace image grid', () => {
             }],
         };
         const html = renderToStaticMarkup(
-            <ToolTraceView
-                traces={[trace]}
-                isMobile={false}
-                jobRows={{ rowFor: () => ({ kind: 'unknown' }) }}
-                onExecuteOperation={async () => undefined}
-                onRejectOperation={noop}
-                onAnswerQuestion={noop}
-                onAllowKindAlways={noop}
-                onOpenVideoAt={noop}
-            />,
+            <WithChatHost>
+                <ToolTraceView
+                    traces={[trace]}
+                    isMobile={false}
+                    jobRows={{ rowFor: () => ({ kind: 'unknown' }) }}
+                    onExecuteOperation={async () => undefined}
+                    onRejectOperation={noop}
+                    onAnswerQuestion={noop}
+                    onAllowKindAlways={noop}
+                    onOpenVideoAt={noop}
+                />
+            </WithChatHost>,
         );
         expect(html).not.toMatch(/<img[^>]+evil\.example/);
         // A picture it cannot draw is left out, not drawn as an empty frame.

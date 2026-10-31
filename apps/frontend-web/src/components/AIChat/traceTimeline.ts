@@ -11,7 +11,7 @@
 import { CHAT_TOOLS } from '../../types/chatTools.generated';
 import type { ToolTraceItem } from './chatTypes';
 import { drawnSearchImages, generatedFilesOf } from './chatMessages';
-import { isChatImageSrc } from './chatImagePolicy';
+import type { ChatPictures } from './chatImagePolicy';
 
 /** What the trace draws: an item as it is, a call's line, or a run of lines folded into one. */
 export type TimelineEntry =
@@ -88,13 +88,13 @@ export const awaitsUser = (status: OperationStatus | undefined): boolean => stat
  * operation that ran is one; one waiting, refused or failed says so under
  * its line.
  */
-export const isPlainLine = (entry: TimelineEntry): boolean => {
+export const isPlainLine = (entry: TimelineEntry, pictures: ChatPictures): boolean => {
     if (entry.kind === 'run') return false;
     const { trace } = entry;
     if (entry.kind === 'item') return trace.type === 'thinking' && Boolean(trace.content?.trim());
     if (trace.type === 'tool_start' || CHAT_TOOLS[trace.tool]?.job) return false;
     const operation = operationStatus(trace);
-    return !(trace.figures?.length || drawnSearchImages(trace, isChatImageSrc).length > 0 || trace.jobs?.length || trace.simulation
+    return !(trace.figures?.length || drawnSearchImages(trace, pictures).length > 0 || trace.jobs?.length || trace.simulation
         || generatedFilesOf(trace).length > 0
         || (operation && operation !== 'executed'));
 };
@@ -104,7 +104,7 @@ export const isPlainLine = (entry: TimelineEntry): boolean => {
  * While the turn streams, the run at the end stays open: it is what the
  * model is doing now.
  */
-export const foldRuns = (entries: TimelineEntry[], live: boolean): TimelineEntry[] => {
+export const foldRuns = (entries: TimelineEntry[], live: boolean, pictures: ChatPictures): TimelineEntry[] => {
     const out: TimelineEntry[] = [];
     let run: TimelineEntry[] = [];
     const flush = (atEnd: boolean) => {
@@ -116,7 +116,7 @@ export const foldRuns = (entries: TimelineEntry[], live: boolean): TimelineEntry
         run = [];
     };
     for (const entry of entries) {
-        if (isPlainLine(entry)) {
+        if (isPlainLine(entry, pictures)) {
             run.push(entry);
             continue;
         }

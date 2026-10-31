@@ -3,6 +3,7 @@ import useEventCallback from '../../hooks/useEventCallback';
 import type { Inode } from '../../types';
 import type { ChatAttachment, PresentedFileItem } from './chatTypes';
 import { previewablePresentedFiles, resolvePresentedFileInode } from './chatMessages';
+import { useChatTransport } from './chatTransport';
 
 interface ChatPreviewTarget {
     uuid: string;
@@ -27,13 +28,14 @@ interface ChatPreviewTarget {
  * preview URLs); a slower answer for an earlier click is dropped.
  */
 export const useChatFilePreview = () => {
+    const transport = useChatTransport();
     const [target, setTarget] = useState<ChatPreviewTarget | null>(null);
     const [score, setScore] = useState<ChatAttachment | null>(null);
     const requestSeqRef = useRef(0);
 
     const openResolved = (uuid: string, build: (inode: Inode | undefined) => ChatPreviewTarget) => {
         const requestSeq = ++requestSeqRef.current;
-        void resolvePresentedFileInode(uuid).then((inode) => {
+        void resolvePresentedFileInode(transport, uuid).then((inode) => {
             if (requestSeqRef.current === requestSeq) setTarget(build(inode));
         });
     };

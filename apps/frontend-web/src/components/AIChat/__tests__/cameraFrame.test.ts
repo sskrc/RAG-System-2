@@ -3,6 +3,9 @@ import { CAMERA_FRAME_MIME } from '../cameraCapture';
 import { attachmentPayloads, cameraFrameMarker, isCameraFrameMarker, restoreAttachmentForEditing, sentAttachments } from '../chatAttachments';
 import type { ChatAttachment, Message } from '../chatTypes';
 import { cameraWordsFromEvent, numberTurnRows } from '../chatStreamEvents';
+import { fakeChatTransport } from './fakeChatTransport';
+
+const { attachmentUrl } = fakeChatTransport();
 
 const frame: ChatAttachment = {
     id: 'f1',
@@ -23,7 +26,7 @@ describe('a shared camera frame', () => {
     });
 
     it('is shown in the bubble as the marker, with none of its bytes', () => {
-        const [shown, kept] = sentAttachments([frame, photo]);
+        const [shown, kept] = sentAttachments([frame, photo], attachmentUrl);
         expect(shown).toEqual(cameraFrameMarker('f1'));
         expect(shown.dataUrl).toBeUndefined();
         expect(shown.previewUrl).toBeUndefined();
@@ -39,7 +42,7 @@ describe('a shared camera frame', () => {
 
 describe('the words a frame showed', () => {
     it('come back in the session event and go onto the sent message marker, under the server id', () => {
-        const sent: Message = { role: 'user', content: 'これは?', attachments: sentAttachments([frame]) };
+        const sent: Message = { role: 'user', content: 'これは?', attachments: sentAttachments([frame], attachmentUrl) };
         const answer: Message = { role: 'assistant', content: '', isStreaming: true };
         const camera = cameraWordsFromEvent({ id: 'srv-1', words: '赤いマグ' });
         const [user] = numberTurnRows([sent, answer], 1, 2, camera);

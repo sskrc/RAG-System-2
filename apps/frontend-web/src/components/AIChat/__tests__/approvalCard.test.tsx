@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ToolTraceView from '../ToolTraceView';
+import { WithChatHost } from './WithChatHost';
 import type { ToolTraceItem } from '../chatTypes';
 import { ARGUMENT_PREVIEW_CHARS, alwaysAllowKey, collapsedArguments, isRowScopedKey, keysInScope } from '../operationFollowUp';
 
@@ -27,16 +28,18 @@ const mcpCard = (argumentsText: string): ToolTraceItem => ({
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const view = (trace: ToolTraceItem) => (
-    <ToolTraceView
-        traces={[trace]}
-        isMobile={false}
-        jobRows={{ rowFor: () => ({ kind: 'unknown' }) }}
-        onExecuteOperation={async () => undefined}
-        onRejectOperation={noop}
-        onAnswerQuestion={noop}
-        onAllowKindAlways={noop}
-        onOpenVideoAt={noop}
-    />
+    <WithChatHost>
+        <ToolTraceView
+            traces={[trace]}
+            isMobile={false}
+            jobRows={{ rowFor: () => ({ kind: 'unknown' }) }}
+            onExecuteOperation={async () => undefined}
+            onRejectOperation={noop}
+            onAnswerQuestion={noop}
+            onAllowKindAlways={noop}
+            onOpenVideoAt={noop}
+        />
+    </WithChatHost>
 );
 const render = (trace: ToolTraceItem) => renderToStaticMarkup(view(trace));
 

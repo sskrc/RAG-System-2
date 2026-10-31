@@ -11,7 +11,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, FolderInput } from 'lucide-react';
 import { useChatHost } from './chatHost';
-import { apiClient, apiUrl, errorMessage, routes } from '../../lib/api';
+import { chatErrorMessage, useChatTransport } from './chatTransport';
 import type { ChatAttachment } from './chatTypes';
 import { serverFileId } from './chatAttachments';
 import styles from './AttachmentActions.module.css';
@@ -22,6 +22,7 @@ type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved'; path: 
 const SaveToFolder: React.FC<{ id: string; name: string }> = ({ id, name }) => {
     const { t } = useTranslation();
     const { PathPicker } = useChatHost();
+    const transport = useChatTransport();
     const [picking, setPicking] = useState(false);
     const [state, setState] = useState<SaveState>({ kind: 'idle' });
     const label = t('chat.attachments.saveToFolder', { name });
@@ -30,10 +31,10 @@ const SaveToFolder: React.FC<{ id: string; name: string }> = ({ id, name }) => {
         setPicking(false);
         setState({ kind: 'saving' });
         try {
-            const response = await apiClient.post<{ path: string }>(apiUrl(routes.aiChatAttachmentSave, { attachment_id: id }), { parent_path: parentPath });
-            setState({ kind: 'saved', path: response.data.path });
+            const saved = await transport.saveAttachment(id, parentPath);
+            setState({ kind: 'saved', path: saved.path });
         } catch (error) {
-            setState({ kind: 'failed', message: errorMessage(error, t('chat.attachments.saveFailedUnknown')) });
+            setState({ kind: 'failed', message: chatErrorMessage(error, t('chat.attachments.saveFailedUnknown')) });
         }
     };
 
@@ -88,7 +89,8 @@ interface AttachmentActionsProps {
  */
 const AttachmentActions: React.FC<AttachmentActionsProps> = ({ attachment, href }) => {
     const { t } = useTranslation();
-    const id = serverFileId(attachment);
+    const { attachmentUrl } = useChatTransport();
+    const id = serverFileId(attachment, attachmentUrl);
     if (!href && !id) return null;
     const download = t('chat.attachments.download', { name: attachment.name });
     return (

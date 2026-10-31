@@ -1,0 +1,204 @@
+import { ApiError, apiClient, apiFetch, apiUrl, routes } from '../../lib/api';
+import type { AiStatus, ChatPreferences, MessageDetails, VoiceTranscript } from '../../types/api.generated';
+import type { Inode } from '../../types';
+import { ragSpeech } from '../../hooks/useSpeech';
+import type {
+    ChatMediaUpload,
+    ChatSearchHit,
+    ChatSessionDetail,
+    ChatSessionPatch,
+    ChatSessionSummary,
+    ChatUploadStatus,
+} from '../AIChat/chatSessionsApi';
+import { ChatTransportError, type ChatTransport } from '../AIChat/chatTransport';
+
+/**
+ * RAG-System as the chat's server: the routes of `lib/api/routes.ts`, read
+ * with the app's own client, handed over as the `ChatTransport` the chat asks
+ * for (chatTransport.ts, ai-router-2026-11-01.md F3).
+ *
+ * The chat reads a failure as a `ChatTransportError`, so this is where the
+ * client's `ApiError` becomes one. Nothing here uses `this`: the chat takes
+ * the methods apart (`const { attachmentUrl } = transport`).
+ */
+
+/** What the chat is told of a failure of the app's client. */
+export const chatTransportError = (error: unknown): unknown => (
+    error instanceof ApiError
+        ? new ChatTransportError({
+            message: error.message,
+            status: error.status,
+            code: error.code,
+            detail: error.detail,
+            canceled: error.kind === 'canceled',
+            cause: error,
+        })
+        : error
+);
+
+/** `call`, with its failure told the way the chat reads it. */
+const told = async <T>(call: () => Promise<T>): Promise<T> => {
+    try {
+        return await call();
+    } catch (error) {
+        throw chatTransportError(error);
+    }
+};
+
+const EVENT_STREAM = 'text/event-stream';
+
+export const ragChatTransport: ChatTransport = {
+    listSessions: (limit = 100) => told(async (): Promise<ChatSessionSummary[]> => {
+        const response = await apiClient.get(apiUrl(routes.aiChatSessions, { query: { limit } }));
+        const sessions = response.data?.sessions;
+        return Array.isArray(sessions) ? sessions : [];
+    }),
+
+    createSession: (modelId) => told(async (): Promise<ChatSessionSummary> => {
+        const response = await apiClient.post(apiUrl(routes.aiChatSessions), { model_id: modelId || null });
+        return response.data;
+    }),
+
+    fetchSession: (id, before) => told(async (): Promise<ChatSessionDetail> => {
+        const response = await apiClient.get(apiUrl(routes.aiChatSession, { session_id: id }, before ? { query: { before } } : undefined));
+        return response.data;
+    }),
+
+    fetchMessageDetails: (sessionId, messageId, part) => told(async (): Promise<MessageDetails> => {
+        const response = await apiClient.get(apiUrl(
+            routes.aiChatMessageDetails,
+            { session_id: sessionId, message_id: messageId },
+            { query: { part } },
+        ));
+        return response.data;
+    }),
+
+    patchSession: (id: string, patch: ChatSessionPatch) => told(async (): Promise<ChatSessionSummary> => {
+        const response = await apiClient.patch(apiUrl(routes.aiChatSession, { session_id: id }), patch);
+        return response.data;
+    }),
+
+    deleteSession: (id) => told(async () => {
+        await apiClient.delete(apiUrl(routes.aiChatSession, { session_id: id }));
+    }),
+
+    searchSessions: (q, signal) => told(async (): Promise<ChatSearchHit[]> => {
+        const response = await apiClient.get(apiUrl(routes.aiChatSearch, { query: { q } }), { signal });
+        const hits = response.data?.hits;
+        return Array.isArray(hits) ? hits : [];
+    }),
+
+    truncateSession: (id, fromSeq) => told(async () => {
+        await apiClient.post(apiUrl(routes.aiChatSessionTruncate, { session_id: id }), { from_seq: fromSeq });
+    }),
+
+    startTurn: (request, signal) => told(async () => {
+        const response = await apiFetch(apiUrl(routes.aiChat), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: EVENT_STREAM },
+            signal,
+            body: JSON.stringify(request),
+        });
+        return response.body;
+    }),
+
+    followTurn: (sessionId, signal) => told(async () => {
+        const response = await apiFetch(apiUrl(routes.aiChatSessionStream, { session_id: sessionId }), {
+            headers: { Accept: EVENT_STREAM },
+            signal,
+        });
+        // 204: the conversation has no turn running.
+        return response.status === 204 ? 'idle' : response.body;
+    }),
+
+    stopTurn: (sessionId) => told(async () => {
+        await apiFetch(apiUrl(routes.aiChatStop), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId }),
+        });
+    }),
+
+    reportActivity: (modelId) => told(async () => {
+        await apiFetch(apiUrl(routes.aiChatActivity), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model_id: modelId }),
+        });
+    }),
+
+    executeOperation: (operation) => told(async () => {
+        const response = await apiClient.post<Record<string, unknown>>(apiUrl(routes.aiOperationsExecute), { operation });
+        return response.data;
+    }),
+
+    attachmentUrl: (attachmentId) => apiUrl(routes.aiChatAttachment, { attachment_id: attachmentId }),
+
+    fileUrl: (uuid) => apiUrl(routes.file, { uuid }),
+
+    readUrl: (url, signal) => told(async () => {
+        const response = await apiFetch(url, { signal });
+        return response.arrayBuffer();
+    }),
+
+    saveAttachment: (attachmentId, parentPath) => told(async () => {
+        const response = await apiClient.post<{ path: string }>(
+            apiUrl(routes.aiChatAttachmentSave, { attachment_id: attachmentId }),
+            { parent_path: parentPath },
+        );
+        return response.data;
+    }),
+
+    deleteCameraWords: (attachmentId) => told(async () => {
+        await apiClient.delete(apiUrl(routes.aiChatCameraWords, { attachment_id: attachmentId }));
+    }),
+
+    uploadMedia: (file, onProgress, signal) => told(async () => {
+        const form = new FormData();
+        form.append('file', file, file.name);
+        const response = await apiClient.post<ChatMediaUpload>(apiUrl(routes.aiChatUploads), form, {
+            signal,
+            // A multi-GB file is minutes of upload; the default timeout would
+            // cut it off.
+            timeout: 0,
+            onUploadProgress: (event) => {
+                if (event.total) onProgress(Math.min(1, event.loaded / event.total));
+            },
+        });
+        return response.data;
+    }),
+
+    uploadStatus: (uploadId) => told(async () => {
+        const response = await apiClient.get<ChatUploadStatus>(apiUrl(routes.aiChatUpload, { upload_id: uploadId }));
+        return response.data;
+    }),
+
+    transcribe: (recording, filename, signal) => told(async () => {
+        const form = new FormData();
+        form.append('audio', recording, filename);
+        const response = await apiClient.post<VoiceTranscript>(apiUrl(routes.aiChatTranscribe), form, { signal, timeout: 120_000 });
+        return response.data;
+    }),
+
+    fileRecord: (uuid) => told(async () => {
+        const response = await apiClient.get<Inode>(apiUrl(routes.metadataByUuid, { uuid }));
+        return response.data;
+    }),
+
+    getPreferences: () => told(async () => {
+        const response = await apiClient.get<ChatPreferences>(apiUrl(routes.aiChatPreferences));
+        return response.data;
+    }),
+
+    setCustomInstructions: (text) => told(async () => {
+        const response = await apiClient.put<ChatPreferences>(apiUrl(routes.aiChatPreferences), { custom_instructions: text });
+        return response.data;
+    }),
+
+    fetchStatus: (options) => told(async () => {
+        const response = await apiClient.get<AiStatus>(apiUrl(routes.aiStatus), options?.timeoutMs === undefined ? undefined : { timeout: options.timeoutMs });
+        return response.data;
+    }),
+
+    speech: ragSpeech,
+};

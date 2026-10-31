@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchAttachmentText } from './chatSessionsApi';
+import { useChatTransport } from './chatTransport';
 
 /** The most a page may be: the tool's limit and the frame's own (simulation-frame.html). */
 export const SIMULATION_MAX_CHARS = 200 * 1024;
@@ -23,17 +24,18 @@ export const checkSimulationHtml = (text: string | null): SimulationHtml =>
  * someone asks.
  */
 export const useSimulationHtml = (attachmentId: string, wanted: boolean): SimulationHtml => {
+    const transport = useChatTransport();
     const [loaded, setLoaded] = useState<{ id: string; page: SimulationHtml } | null>(null);
     useEffect(() => {
         if (!wanted || loaded?.id === attachmentId) return undefined;
         let cancelled = false;
-        void fetchAttachmentText(attachmentId).then((text) => {
+        void fetchAttachmentText(transport, attachmentId).then((text) => {
             if (!cancelled) setLoaded({ id: attachmentId, page: checkSimulationHtml(text) });
         });
         return () => {
             cancelled = true;
         };
-    }, [attachmentId, wanted, loaded?.id]);
+    }, [attachmentId, wanted, loaded?.id, transport]);
     if (loaded?.id === attachmentId) return loaded.page;
     return wanted ? { status: 'loading' } : { status: 'idle' };
 };

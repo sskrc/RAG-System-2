@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import useEventCallback from '../../hooks/useEventCallback';
-import { errorStatus } from '../../lib/api';
-import { transcribeVoice } from './chatSessionsApi';
+import { chatErrorStatus, useChatTransport } from './chatTransport';
 import { MAX_VOICE_SECONDS, pickRecordingType, recordingFileName } from './voiceRecording';
 
 export type VoiceState = 'idle' | 'recording' | 'transcribing';
@@ -22,6 +21,7 @@ export type VoiceFailure = 'denied' | 'failed' | 'busy' | 'tooLong' | 'unavailab
  * server's limit the recording stops by itself.
  */
 export const useVoiceInput = (onWords: (words: string) => void, onFailure: (reason: VoiceFailure) => void) => {
+    const transport = useChatTransport();
     const [state, setState] = useState<VoiceState>('idle');
     const [seconds, setSeconds] = useState(0);
     const recorderRef = useRef<MediaRecorder | null>(null);
@@ -46,11 +46,11 @@ export const useVoiceInput = (onWords: (words: string) => void, onFailure: (reas
         const controller = new AbortController();
         abortRef.current = controller;
         try {
-            const words = await transcribeVoice(blob, recordingFileName(mime), controller.signal);
+            const words = await transport.transcribe(blob, recordingFileName(mime), controller.signal);
             if (!controller.signal.aborted) onWords(words.text);
         } catch (error) {
             if (controller.signal.aborted) return;
-            const status = errorStatus(error);
+            const status = chatErrorStatus(error);
             onFailure(status === 429 ? 'busy' : status === 422 ? 'tooLong' : status === 503 ? 'unavailable' : 'failed');
         } finally {
             abortRef.current = null;
