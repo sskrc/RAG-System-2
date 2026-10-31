@@ -51,3 +51,8 @@
 - 画面の設定にターンの上限は出していない (周りの行と同じ)。設定ファイルか `PATCH /api/fs/config` で変える。
 - R2 (AI-Router の互換 API) は `LlmSlots::acquire_noting` を、トークンごとの利用者の文字列で使う。クラスごとの同時実行数と 429 は R2 で足す。
 - GPU の使用 (`use_model`) の待ちは、利用者ごとの順番になっていない (A2a の規則のまま、クラスの順と到着順)。枠を渡した後の話なので、この段の範囲外。
+
+## コミットと dev
+
+- コミット `3e6ccff3` (main に push 済み)。`git commit -- <自分のパス>` で入れ、他列のファイルは混ざっていない。`ChatMessage.tsx` の `slot_wait` の分岐だけは、F2 が書き換え中のため作業ツリーに置いた (F2 の commit に入る)。
+- dev (rag-system-dev) の release を `3e6ccff3` の clean-src から作り直し (`fs`・`rag_index_worker`、2 分 19 秒)、`rag-backend` と `rag-index-worker` を入れ直した。`/api/fs/system/version` が `3e6ccff3`・`dirty: false`、`/ai/status` が online。スキーマは変えていない (DB の作業なし)。新しい設定は既定値で効く (dev の env には足していない)。
