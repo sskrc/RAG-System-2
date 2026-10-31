@@ -70,3 +70,27 @@
 - 呼び手が渡したツール (アプリのもの) は、まだ続けて読むツールの束に入らず、`task` の子にも渡さない (B3a のまま)。
 - 画面は、種別 `host_tool` のカードを描かない (F4)。ファイルのカードは今の `kind` のカードとして描くので、画面は変わらない。
 - 並びの変更のほかに、`ToolSet::for_turn` (試験用) はファイルのツールを含む。
+
+## 画面の前後の比較 (e2e)
+
+`e2e/build.sh` で前 (`43ba40b1~1`) と後 (`43ba40b1`) のコミットを別々に作り、チャットの場面 (`ch-*`) を暗い・明るいで撮って `compare.mjs` で比べた (API は模擬)。画面のソースは変えていない (型の生成物を直しただけ) ので、差は出ないはずで、そのとおりだった。
+
+- 比べられた 19 ファイル (`ch-guide`・`ch-instructions`・`ch-instructions-mobile`・`ch-thread`・`ch-trace`・`ch-question`・`ch-ops` (確認待ちのカード・差分・移動・削除)・`ch-media`・`ch-files`・`ch-attachments`・`ch-question-mobile` の両テーマ、一部) は、要素の数が同じで、差はスクロールバーのつまみの位置 (`ui-oscroll-thumb`、前から出る揺れ) の 2 件だけ。カードの描き方に差は無い。
+- 撮れなかった場面 (`ch-composer`・`ch-embedded`・`ch-embedded-drawer`・`ch-empty-mobile`・`ch-guide-mobile`・`ch-mobile`・`ch-stream-running`・`ch-stream-status`): ホストの負荷が高いときに「会話の行が出ない」で時間切れになった (`ch-mobile` は負荷が下がってからも、前のビルドでも同じに落ちた)。変更した版にだけ落ちるのではない。これらは確認待ちのカードの場面ではない。
+- 画面 (`apps/frontend-web/`) のソースは変えていない (型の生成物 2 つだけ)。撮った PNG とビルドは消した。
+
+## dev での確かめ
+
+- コミット `43ba40b1` の `git archive` を別名の clean-src (`clean-src-b3b`) に展開し、`fs`・`rag_index_worker`・`rag_parse` を `RAG_BUILD_*` を渡して作り直した (2 分)。`rag-backend` と `rag-index-worker` を入れ直し、`/api/fs/system/version` が `43ba40b1`・`dirty: false`、2 つとも `active`。スキーマは変えていない。展開した木は確かめた後に消した。(最初のビルドは `RAG_BUILD_COMMIT` を書き間違えた版で、作り直した。)
+- `/api/fs/ai/status` の `tools` は前と同じ 28 個 (ファイルのツール 17 個が先頭に並ぶ)。
+- **編集と移動のカードを dev で実際に通す確かめは、できなかった。** dev の無認証の `POST /api/fs/ai/chat` と `POST /api/fs/ai/operations/execute` は、共有の dev への書き込みとして、この環境の分類器が拒否した (`dev-app-isolated-cdp-check.md` にある。書き込みの確かめは e2e の模擬で行う方針)。カードを作って押す全部の道は、試験が通している (上の「試験」。`create_directory` は実際に作る、`write_file`・`move_file`・`delete_file`・編集は ACL・固定・読んでから編集の試験が `FsHost` を通る形で通る)。
+
+## 次に確かめること
+
+dev の画面 (`http://100.89.33.65:28080/chat`) で、次の順に押して確かめる。ファイルを書き換えるので、使い捨てのフォルダで行う。
+
+1. 「/<使い捨て>/memo.txt に『こんにちは』と書いて」: 書き込みのカードに差分が出て、押すとファイルができる。
+2. 続けて「memo.txt の『こんにちは』を『さようなら』に置き換えて」: 先に読んでから (`read_file`)、編集のカードに差分が出る。
+3. 「memo.txt を /<使い捨て>/old に移して」(フォルダが無ければ、先に `create_directory` のカードが出る)・「memo.txt を消して」: それぞれのカードが出て、押すと実行される。
+4. 「常に許可」を押した後の同じ種類のカードが、確認なしに実行される (鍵は種類のまま)。フルアクセスでも通る。
+5. サーバーを再起動して、押していないカードを押しても実行される (呼び手のつながりを覚えていない)。
