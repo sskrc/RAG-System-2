@@ -42,6 +42,10 @@
 - `user_jobs::tests::a_job_reserves_the_disk_until_its_work_is_over` が、このホストでは変更の前から落ちる。試験が空き容量の 1/4 (今は約 31GB) を 1 件の出力の見込みにし、利用者ごとのダウンロードの上限 (`user_job_downloads_max_bytes_per_user`) を超えて `OutputQuota` になる。ホストの空きが増えたため。直していない。
 - 作業ツリーでは、別の列の `ai-router` クレート (`router/`) がまだ書きかけで、`cargo clippy --workspace` は読み込めない。`-p fs -p rag-core` で流した。
 
+## dev
+
+- rag-system-dev の release を HEAD (79d40855) の clean-src から作り直し、`rag-backend` と `rag-index-worker` が起動することを確認した。スキーマは変えていない。
+
 ## 次に確かめること
 
 - 実機 (GPU 1 枚の dev): チャットで音声を添付し、`separate_audio` を呼ぶ。ターンが止まらずに分離が終わること、その間 `GET /api/fs/system/...` のアービターの表で、チャットの claim と分離の claim が並ぶこと。高解像度化も同じ。
