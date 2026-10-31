@@ -45,3 +45,13 @@
 - 画面で束を選ぶ・答えた行を出す表示は F5。
 - 束を使う利用者ごとの公平な枠は A3。
 - 束の設定を編集する画面は無い (設定ファイルか `PATCH /api/fs/config` だけ)。
+
+## コミットと dev
+
+- コミット `faae733c`。作業ツリーに別列 (F2) の書きかけがあるので、そのパスは入れていない。F2 が書き換え中の `chatModelMenu.test.tsx` には、`ChatModelRow` の新しい欄 (`kind`・`members`・`context_length`) を足す 1 行の直しを作業ツリーに入れた。コミットは F2 の列が持つ (入るまで、HEAD の `tsc` はこの 1 件で落ちる)。
+- dev (rag-system-dev) の release を `faae733c` の clean-src から作り直し (`fs`・`rag_index_worker`、4 分)、`rag-backend` と `rag-index-worker` を入れ直した。`/api/fs/system/version` が `faae733c`・`dirty: false`、`/ai/status` の行に `kind: "row"` が出ている。
+- スキーマが変わった (`ai_chat_messages.row_id`)。dev の DB は止めて写し (`metadata.db.bak-b2-2026-11-01`)、`ALTER TABLE ai_chat_messages ADD COLUMN row_id TEXT` を足した。ALTER が付ける列の位置は `metadata.sql` と同じ (UNIQUE の前) で、起動時の DDL 比べを通った。
+
+## 次に確かめること
+
+- 実機 (dev の DB に試験の会話を書かないため、この段では行っていない): 設定に `AI_MODEL_BUNDLES` で 2 行の束を足し (dev の GPU は 1 枚なので、同じモデルの行を 2 つ)、チャットのモデルに束を選んで 2 回送る。`/ai/chat/sessions/<id>` の各メッセージに `row_id` が付き、2 回目が同じ行になること。
