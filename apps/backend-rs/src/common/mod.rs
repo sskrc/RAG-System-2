@@ -15,7 +15,6 @@ pub mod disk_floor;
 pub mod embedding_native;
 pub mod embedding_profile;
 pub mod encoding;
-pub mod gpu_group;
 pub mod heavy_read;
 pub mod event;
 pub mod exif_orientation;
@@ -62,6 +61,7 @@ pub use rag_core::{
     egress_proxy,
     env,
     ffmpeg,
+    gpu_group,
     gpu_inventory,
     http,
     image_upscale,

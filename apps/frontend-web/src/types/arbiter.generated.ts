@@ -28,7 +28,12 @@ models: Array<ModelSnapshot>,
 /**
  * The requests that wait for the group's models.
  */
-model_waiting: number, };
+model_waiting: number, 
+/**
+ * What the models may take of the device (its memory less the margin),
+ * when that is known.
+ */
+budget: number | null, };
 
 export type MediaClassSnapshot = { class: string, running: number, queued: number, };
 

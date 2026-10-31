@@ -6,15 +6,19 @@
 //! ai-router-2026-11-01.md section 3) and a tool asks for a use of its model
 //! first: a model in use is never unloaded, a different one waits its turn,
 //! and unloading is [`EndpointEvictor`]'s alone.
+//!
+//! It is here, in `rag-core`, for both of its users: the backend, and the
+//! AI-Router (ai-router-2026-11-01.md section 3), whose rows are the same
+//! endpoint table.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::common::arbiter::gpu::LeaseClass;
-use crate::common::arbiter::models::{Evictor, ModelKey, ModelUse};
-use crate::common::config::{AiEndpoint, LlmModel, RowReach};
-use crate::common::llm::{LlmHttp, LlmServer};
+use crate::arbiter::gpu::{GpuGroups, LeaseClass};
+use crate::arbiter::models::{Evictor, ModelKey, ModelUse};
+use crate::config::{AiEndpoint, LlmModel, RowReach};
+use crate::llm::{LlmHttp, LlmServer};
 
 /// How long a tool of a chat turn (a transcription, a reading aloud) waits
 /// for the models in front of it.
@@ -44,7 +48,7 @@ pub struct ModelHeld(#[allow(dead_code)] Option<ModelUse<'static>>);
 /// Whether a row's calls take a device of ours (or of an AI node of ours):
 /// a hosted API does not.
 pub fn takes_gpu(url: &str) -> bool {
-    crate::common::config::row_reach(url) != RowReach::HostedApi
+    crate::config::row_reach(url) != RowReach::HostedApi
 }
 
 /// The model an endpoint row is. An LLM row is its model of its server; a
@@ -60,9 +64,15 @@ pub fn llm_key(row: &LlmModel) -> ModelKey {
 }
 
 /// A use of `key` for this process, waiting up to `wait` in the group's
-/// queue ([`crate::common::arbiter::gpu::GpuGroups::use_model`]).
+/// queue ([`crate::arbiter::gpu::GpuGroups::use_model`]).
 pub async fn use_key(key: &ModelKey, class: LeaseClass, wait: Duration) -> Result<ModelHeld, ModelBusy> {
-    crate::common::arbiter::arbiter().gpu.use_model(key, class, wait).await.map(|used| ModelHeld(Some(used))).ok_or(ModelBusy)
+    use_key_in(&crate::arbiter::arbiter().gpu, key, class, wait).await
+}
+
+/// [`use_key`] in the groups `groups` (the process's own, [`crate::arbiter::arbiter`],
+/// or a set a test makes).
+pub async fn use_key_in(groups: &'static GpuGroups, key: &ModelKey, class: LeaseClass, wait: Duration) -> Result<ModelHeld, ModelBusy> {
+    groups.use_model(key, class, wait).await.map(|used| ModelHeld(Some(used))).ok_or(ModelBusy)
 }
 
 /// A use of the model of a service row (whisper, a reader, a separator).
@@ -75,10 +85,15 @@ pub async fn use_endpoint(endpoint: &AiEndpoint, class: LeaseClass, wait: Durati
 
 /// A use of the model of an LLM row, for the length of one call.
 pub async fn use_llm(row: &LlmModel, class: LeaseClass, wait: Duration) -> Result<ModelHeld, ModelBusy> {
+    use_llm_in(&crate::arbiter::arbiter().gpu, row, class, wait).await
+}
+
+/// [`use_llm`] in the groups `groups`.
+pub async fn use_llm_in(groups: &'static GpuGroups, row: &LlmModel, class: LeaseClass, wait: Duration) -> Result<ModelHeld, ModelBusy> {
     if !takes_gpu(&row.url) {
         return Ok(ModelHeld(None));
     }
-    use_key(&llm_key(row), class, wait).await
+    use_key_in(groups, &llm_key(row), class, wait).await
 }
 
 /// Ask one service endpoint (whisper, yomitoku, ...) to drop its model,
@@ -86,10 +101,10 @@ pub async fn use_llm(row: &LlmModel, class: LeaseClass, wait: Duration) -> Resul
 /// cannot let its model go (YuE2-Turbo keeps its weights resident and has
 /// no such API) is not asked: its group is its own (`Settings::validate`).
 pub async fn unload_service(client: &reqwest::Client, row: &AiEndpoint) {
-    if !crate::common::ai_backends::traits(&row.service).is_none_or(|traits| traits.can_unload) {
+    if !crate::ai_backends::traits(&row.service).is_none_or(|traits| traits.can_unload) {
         return;
     }
-    let _ = crate::common::ai_service_client::AiService::for_row(client.clone(), row).unload(Duration::from_secs(120)).await;
+    let _ = crate::ai_service_client::AiService::for_row(client.clone(), row).unload(Duration::from_secs(120)).await;
 }
 
 /// Unload one model of the arbiter's table from the endpoints of its group
@@ -137,7 +152,7 @@ impl Evictor for EndpointEvictor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::arbiter::models::Evictor;
+    use crate::arbiter::models::Evictor;
     use axum::extract::State;
     use axum::routing::{get, post};
     use axum::{Json, Router};
@@ -219,7 +234,7 @@ mod tests {
     /// behind B, and B's model is not unloaded while B is in it.
     #[tokio::test]
     async fn a_transcription_waits_for_a_call_and_the_next_call_waits_behind_it() {
-        use crate::common::arbiter::gpu::{GpuGroups, LeaseClass};
+        use crate::arbiter::gpu::{GpuGroups, LeaseClass};
         let servers = Arc::new(Servers::default());
         *servers.loaded.lock() = vec!["gemma4:latest".to_string()];
         let url = serve(servers.clone()).await;
@@ -258,7 +273,7 @@ mod tests {
         assert_eq!(endpoint_key(&ollama), ModelKey::new("gpu1", "ollama", "gemma4"));
         let whisper = row("whisper", "http://127.0.0.1:8604", "gpu1", Some("ignored"));
         assert_eq!(endpoint_key(&whisper), ModelKey::new("gpu1", "whisper", ""));
-        let llm = crate::common::config::llm_models(&[ollama], &Default::default()).remove(0);
+        let llm = crate::config::llm_models(&[ollama], &Default::default()).remove(0);
         assert_eq!(llm_key(&llm), ModelKey::new("gpu1", "ollama", "gemma4"), "the chat's row names the model as the table's row does");
 
         let hosted = row("openai", "https://api.example.com/v1", "cloud", Some("gpt"));
