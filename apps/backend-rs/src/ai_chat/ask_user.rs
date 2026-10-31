@@ -740,7 +740,7 @@ mod tests {
         let call = ToolCall { id: "c".into(), name: ASK_USER_TOOL.into(), arguments: json!({"question": "保存先は？"}) };
         let result = ask_user_impl(&call, 1, &ChatSessionState::default()).unwrap();
         let everything = ApprovalPolicy { full_access: true, auto_kinds: [ASK_USER_TOOL.to_string()].into_iter().collect() };
-        let (_, pending) = settle_pending_result(&state, 1000, &everything, result).await;
+        let (_, pending) = settle_pending_result(&state, 1000, &everything, None, result).await;
         assert!(pending.is_some_and(|pending| is_question(&pending)));
         for agent in ["explore", "general"] {
             assert!(!subagent_tools(&state, agent).await.names().contains(&ASK_USER_TOOL.to_string()), "{agent}");

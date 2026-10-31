@@ -81,6 +81,9 @@ pub(super) async fn settle_pending_result(
     state: &ChatContext,
     uid: u32,
     policy: &ApprovalPolicy,
+    // The message the card's call belongs to: what the card makes in the
+    // conversation goes under it.
+    file_to: Option<&FileTo>,
     mut result: ToolResult,
 ) -> (ToolResult, Option<Value>) {
     let Some(pending) = result.pending_operation.clone() else {
@@ -94,7 +97,7 @@ pub(super) async fn settle_pending_result(
     let Some(reason) = policy.auto_reason(&key) else {
         return (result, Some(pending));
     };
-    match execute_pending_operation(state, uid, &pending).await {
+    match execute_pending_operation_in(state, uid, &pending, file_to).await {
         Ok(outcome) => {
             result.pending_operation = None;
             result.auto_approved = Some(reason.to_string());
@@ -475,6 +478,10 @@ fn lift_operation_outcome(result: &mut ToolResult, outcome: &Value) {
         result.sources = sources.clone();
         result.source_count = Some(sources.len());
     }
+    // The files an MCP call put in the conversation: the call's line shows them.
+    if let Some(generated) = outcome.get("generated").and_then(Value::as_array).filter(|list| !list.is_empty()) {
+        result.payload = ToolPayload::Generated(super::generation::GeneratedPayload { generated: generated.clone() });
+    }
 }
 
 #[cfg(test)]
@@ -533,6 +540,15 @@ mod tests {
         let event = result.into_event();
         assert_eq!(event["uploaded_count"], 1);
         assert!(event.get("jobs").is_none() && event.get("presented_files").is_none(), "{event}");
+
+        // The files an MCP call put in the conversation are the call's line's.
+        let mut result = ToolResult::ok("search", "c3", 1, "x".into());
+        lift_operation_outcome(&mut result, &json!({"generated": [{"id": "f1", "name": "mcp-image-1.jpg", "kind": "image"}]}));
+        let event = result.into_event();
+        assert_eq!(event["generated"][0]["id"], "f1", "{event}");
+        let mut result = ToolResult::ok("search", "c4", 1, "x".into());
+        lift_operation_outcome(&mut result, &json!({"generated": []}));
+        assert!(result.into_event().get("generated").is_none());
     }
 
     #[test]
@@ -746,7 +762,7 @@ mod read_confirmation_tests {
         let result = conversation_route(&state, &list, &ask).await;
         let pending = result.pending_operation.clone().expect("a card, not a listing");
         assert!(!result.content.contains("list_files 結果"), "{}", result.content);
-        let (_, still_pending) = settle_pending_result(&state, 1000, &ask, result).await;
+        let (_, still_pending) = settle_pending_result(&state, 1000, &ask, None, result).await;
         assert!(still_pending.is_some(), "ask leaves it for the user");
 
         let outcome = execute_pending_operation(&state, 1000, &pending).await.unwrap();
@@ -783,7 +799,7 @@ mod stopped_card_tests {
         let stop = tokio_util::sync::CancellationToken::new();
         stop.cancel();
         let (settled, still_pending) =
-            run_turn_stoppable(stop, settle_pending_result(&state, 1000, &everything, result)).await;
+            run_turn_stoppable(stop, settle_pending_result(&state, 1000, &everything, None, result)).await;
         assert!(still_pending.is_none());
         assert_eq!(settled.error.as_deref(), Some(super::super::runtime::STOPPED_TOOL_ERROR), "{settled:?}");
     }

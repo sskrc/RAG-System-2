@@ -973,6 +973,11 @@ pub(super) fn record_card_outcome(state: &ChatContext, session_id: Option<&str>,
             if let Some(count) = uploaded_count {
                 card.insert("uploaded_count".into(), Value::from(count));
             }
+            // The files the card made in the conversation (an MCP result's
+            // pictures and sounds): a reload draws them under the card.
+            if let Some(generated) = answer.get("generated").filter(|list| list.as_array().is_some_and(|list| !list.is_empty())) {
+                card.insert("generated".into(), generated.clone());
+            }
             if let Some(summary) = field_str(answer, "context") {
                 card.insert("operation_summary".into(), Value::from(summary));
             }
@@ -1096,6 +1101,8 @@ mod tests {
             "context": "高解像度化を始めました",
             "jobs": [{"job_id": "j1", "output_name": "a_x4.png", "save_to_storage": true}],
             "uploaded": [{"path": "/pics/a_x4.png", "filename": "a_x4.png"}],
+            // What an MCP call put in the conversation (ai-router-2026-11-01.md A6).
+            "generated": [{"id": "f1", "name": "mcp-image-1.jpg", "mime": "image/jpeg", "size": 3, "kind": "image"}],
         });
         record_card_outcome(&state, Some(&session.id), "op-run", CardOutcome::Executed(&answer));
         record_card_outcome(&state, Some(&session.id), "op-no", CardOutcome::Rejected);
@@ -1110,6 +1117,8 @@ mod tests {
         assert_eq!((run["job_id"].as_str(), run["output_filename"].as_str()), (Some("j1"), Some("a_x4.png")));
         assert_eq!(run["save_to_storage"], true);
         assert_eq!(run["uploaded_count"], 1);
+        assert_eq!(run["generated"][0]["name"], "mcp-image-1.jpg", "a reload draws the card's files");
+        assert!(trace[1].get("generated").is_none());
         assert_eq!(run["operation_result"]["status"], "executed");
         assert_eq!(trace[1]["operation_status"], "rejected");
         assert_eq!(trace[1]["pending_operation"]["operation_id"], "op-no");

@@ -983,7 +983,12 @@ pub(crate) async fn run_operation(
     let outcome = tokio::spawn(async move {
         let stop = turn_guard.stop_token();
         let (watcher, session_alive) = bind_turn_to_session(&task_state, &stop, binding);
-        let result = run_turn_bound(stop, session_alive, execute_pending_operation(&task_state, uid, &stored.operation)).await;
+        // The card's own message, where an MCP result's pictures and sounds go.
+        let file_to = stored.session_id.as_deref().and_then(|session_id| {
+            let message_id = task_state.ai_chat_store.message_holding_card(session_id, &operation_id).ok().flatten()?;
+            Some(FileTo { session_id: session_id.to_string(), message_id })
+        });
+        let result = run_turn_bound(stop, session_alive, execute_pending_operation_in(&task_state, uid, &stored.operation, file_to.as_ref())).await;
         if let Some(watcher) = watcher {
             watcher.abort();
         }

@@ -1,5 +1,7 @@
 use super::*;
 use crate::common::env::{env_optional_f64, env_optional_string, env_string};
+use rust_mcp_sdk::error::McpSdkError;
+use rust_mcp_sdk::TransportError;
 use sha1::{Digest, Sha1};
 
 
@@ -1044,14 +1046,23 @@ struct McpHostState {
     last_config: HashMap<String, Value>,
 }
 
-/// The MCP servers' tools, resources and prompts as discovered, and the
-/// sweep that discovers them. In the chat's state.
+/// The MCP servers' tools, resources and prompts as discovered, the sweep
+/// that discovers them, and the connections the sweep and the calls share
+/// (ai-router-2026-11-01.md A6). In the chat's state.
 pub(super) struct McpHost {
     state: tokio::sync::Mutex<McpHostState>,
-    /// Held for the duration of a discovery sweep. Discovery starts a child
-    /// process per configured server, so concurrent callers must queue here
-    /// instead of each starting their own sweep.
+    /// Held for the duration of a discovery sweep, so that concurrent
+    /// callers queue here instead of each starting their own sweep.
     refresh_lock: tokio::sync::Mutex<()>,
+    /// A server is started once and kept: one connection per server, closed
+    /// when nobody has used it for `AI_MCP_IDLE_SECONDS`.
+    pool: McpPool,
+    /// The tests' own definitions and idle time, so that they do not share
+    /// the process's environment.
+    #[cfg(test)]
+    config_override: Option<Value>,
+    #[cfg(test)]
+    idle_override: Option<Duration>,
 }
 
 impl Default for McpHost {
@@ -1065,10 +1076,34 @@ impl McpHost {
         Self {
             state: tokio::sync::Mutex::new(McpHostState::default()),
             refresh_lock: tokio::sync::Mutex::new(()),
+            pool: McpPool::default(),
+            #[cfg(test)]
+            config_override: None,
+            #[cfg(test)]
+            idle_override: None,
         }
     }
 
+    /// A host over `raw` (the shape of `AI_MCP_CONFIG_JSON`) that closes a
+    /// connection left alone for `idle`.
+    #[cfg(test)]
+    fn with_config(raw: Value, idle: Duration) -> Self {
+        Self { config_override: Some(raw), idle_override: Some(idle), ..Self::new() }
+    }
+
+    fn idle_timeout(&self) -> Duration {
+        #[cfg(test)]
+        if let Some(idle) = self.idle_override {
+            return idle;
+        }
+        mcp_idle_timeout()
+    }
+
     fn load_config(&self) -> HashMap<String, Value> {
+        #[cfg(test)]
+        if let Some(raw) = &self.config_override {
+            return extract_servers(raw);
+        }
         if !mcp_enabled() {
             return HashMap::new();
         }
@@ -1090,9 +1125,9 @@ impl McpHost {
 
     pub(super) async fn status(self: &Arc<Self>, admin: bool) -> Value {
         // Never discover inline: a sweep starts every configured server and
-        // lists its tools sequentially, each with a 20s timeout, so a status
-        // poll would take `20s x servers` whenever one is unreachable. Report
-        // the cached snapshot and let a background sweep refresh it.
+        // lists its tools, each with a 20s timeout, so a status poll would
+        // take that long whenever one is unreachable. Report the cached
+        // snapshot and let a background sweep refresh it.
         // The configured set comes from the live config, so it is right even
         // before the first sweep lands; the counts come from the snapshot.
         let config = self.load_config();
@@ -1103,10 +1138,29 @@ impl McpHost {
         status_value(&config, &guard, admin)
     }
 
-    pub(super) async fn tool_definitions(&self) -> Vec<Value> {
-        self.refresh().await;
+    /// The tools to offer a turn. An old list is returned at once and a new
+    /// one is fetched behind it: a turn does not wait for servers to answer
+    /// again. Only while there is no list (the first turn after a start, or
+    /// after the definitions changed) does it wait, for the servers asked
+    /// together and for `AI_MCP_TIMEOUT_SECONDS` at most.
+    pub(super) async fn tool_definitions(self: &Arc<Self>) -> Vec<Value> {
+        self.listed().await;
         let guard = self.state.lock().await;
         guard.tools.clone()
+    }
+
+    /// Whether a call of `exposed_name` may run beside other reads: a tool
+    /// the server says only reads (`readOnlyHint`) that the admin lets run
+    /// without a card. The hint is the server's word, so it counts only for
+    /// a tool the admin has already let go unasked (`requireApproval`,
+    /// `autoApprove`). Not known while the list is being swapped: not beside.
+    pub(super) fn runs_alongside(&self, exposed_name: &str) -> bool {
+        self.state.try_lock().is_ok_and(|guard| {
+            guard
+                .tool_map
+                .get(exposed_name)
+                .is_some_and(|mapping| mapping.kind == "tool" && mapping.read_only && !mapping.require_approval)
+        })
     }
 
     fn config_signature(config: &HashMap<String, Value>) -> String {
@@ -1125,6 +1179,25 @@ impl McpHost {
             && guard
                 .cache_expires_at
                 .is_some_and(|expires| expires > Instant::now())
+    }
+
+    /// A list for the current definitions: waits for a sweep only when there
+    /// is none, and starts one behind an old list.
+    async fn listed(self: &Arc<Self>) {
+        let signature = Self::config_signature(&self.load_config());
+        let (fresh, known) = {
+            let guard = self.state.lock().await;
+            let known = guard.cache_signature == signature && guard.cache_expires_at.is_some();
+            (known && guard.cache_expires_at.is_some_and(|expires| expires > Instant::now()), known)
+        };
+        if fresh {
+            return;
+        }
+        if known {
+            self.spawn_refresh();
+            return;
+        }
+        self.refresh().await;
     }
 
     /// Refresh off the request path, so a slow or unreachable MCP server
@@ -1159,15 +1232,25 @@ impl McpHost {
         // By name, not in the order the map happens to walk this time.
         let mut ordered = config.iter().collect::<Vec<_>>();
         ordered.sort_by(|a, b| a.0.cmp(b.0));
-        for (server_name, spec) in ordered {
-            match self.discover_server(server_name, spec.clone()).await {
+        // All the servers at once, each for the request timeout at most: the
+        // sweep takes as long as the slowest, not the sum.
+        let limit = mcp_request_timeout();
+        let answers = futures::future::join_all(ordered.iter().map(|(server_name, spec)| async move {
+            let found = tokio::time::timeout(limit, self.discover_server(server_name, (*spec).clone()))
+                .await
+                .unwrap_or_else(|_| Err(format!("MCP server {server_name} did not answer in {} seconds", limit.as_secs())));
+            ((*server_name).clone(), found)
+        }))
+        .await;
+        for (server_name, found) in answers {
+            match found {
                 Ok(discovered) => {
                     resources.insert(server_name.clone(), discovered.resources);
                     resource_templates.insert(server_name.clone(), discovered.resource_templates);
                     prompts.insert(server_name.clone(), discovered.prompts);
                     capabilities.insert(server_name.clone(), discovered.capabilities);
                     for tool in discovered.tools {
-                        register_discovered_tool(&mut tool_map, &mut tools, server_name, tool, &owners);
+                        register_discovered_tool(&mut tool_map, &mut tools, &server_name, tool, &owners);
                     }
                 }
                 Err(error) => {
@@ -1175,6 +1258,8 @@ impl McpHost {
                 }
             }
         }
+        // A server taken out of the definitions is not kept open.
+        self.pool.retain(|name| config.contains_key(name)).await;
         let mut guard = self.state.lock().await;
         guard.cache_signature = signature;
         guard.cache_expires_at = Some(Instant::now() + ttl);
@@ -1195,103 +1280,65 @@ impl McpHost {
     ) -> Result<DiscoveredServer, String> {
         let spec = McpServerSpec::from_value(server_name, &spec)
             .ok_or_else(|| format!("MCP server {server_name} is disabled or invalid"))?;
-        // Before the client (dropped after it): what the server leaves behind
-        // is swept once the last of them is done (SD-64).
-        let _run = StdioRun::begin(&spec);
-        let client = create_mcp_client(&spec)?;
-        client.clone().start().await.map_err(|e| e.to_string())?;
-        let mut tools = Vec::new();
-        let mut resources = Vec::new();
-        let mut resource_templates = Vec::new();
-        let mut prompts = Vec::new();
-        let capabilities = json!({
-            "tools": client.server_has_tools(),
-            "resources": client.server_has_resources(),
-            "prompts": client.server_has_prompts(),
-            "roots": !load_roots().is_empty(),
-            "transport": spec.transport,
-        });
-        if client.server_has_tools().unwrap_or(false) {
-            let list = client
-                .request_tool_list(None)
-                .await
-                .map_err(|e| e.to_string())?;
-            tools.extend(list.tools.into_iter().filter_map(|tool| {
-                let name = tool.name.trim().to_string();
-                if name.is_empty() {
-                    return None;
-                }
-                if !spec.allow_tools.is_empty() && !spec.allow_tools.contains(&name) {
-                    return None;
-                }
-                if spec.deny_tools.contains(&name) {
-                    return None;
-                }
-                let desc = tool.description.unwrap_or_default();
-                let params = serde_json::to_value(tool.input_schema)
-                    .unwrap_or_else(|_| json!({"type":"object","properties":{}}));
-                Some(json!({
-                    "name": format!(
-                        "mcp__{}__{}",
-                        safe_name_with_fallback(server_name, "server"),
-                        safe_name_with_fallback(&name, "tool")
-                    ),
-                    "description": format!("[MCP:{}] {}", server_name, desc),
-                    "parameters": params,
-                    "mcp": {
-                        "server": server_name,
-                        "requires_approval": spec.requires_approval(&name),
-                        "tool": name,
-                        "kind": "tool",
-                    }
-                }))
-            }));
-        }
-        if spec.expose_resources && client.server_has_resources().unwrap_or(false) {
-            if let Ok(list) = client.request_resource_list(None).await {
-                resources.extend(list.resources.into_iter().map(|res| {
-                    json!({
-                        "name": res.name,
-                        "description": res.description,
-                        "uri": res.uri,
-                        "mime_type": res.mime_type,
-                    })
-                }));
-            }
-            if let Ok(list) = client.request_resource_template_list(None).await {
-                resource_templates.extend(list.resource_templates.into_iter().map(|res| {
-                    json!({
-                        "name": res.name,
-                        "description": res.description,
-                        "uri_template": res.uri_template,
-                    })
-                }));
-            }
-            tools.extend(resource_tools(server_name, |tool| spec.requires_approval(tool)));
-        }
-        if spec.expose_prompts && client.server_has_prompts().unwrap_or(false) {
-            if let Ok(list) = client.request_prompt_list(None).await {
-                prompts.extend(list.prompts.into_iter().map(|prompt| {
-                    json!({
-                        "name": prompt.name,
-                        "description": prompt.description,
-                    })
-                }));
-            }
-            tools.extend(prompt_tools(server_name, |tool| spec.requires_approval(tool)));
-        }
-        client.shut_down().await.ok();
-        Ok(DiscoveredServer {
-            tools,
-            resources,
-            resource_templates,
-            prompts,
-            capabilities,
+        let listing = spec.clone();
+        self.with_client(&spec, true, move |client| {
+            let spec = listing.clone();
+            async move { list_server(&client, &spec).await }
         })
+        .await
+    }
+
+    /// `op` on the server's open client, which is opened first when there is
+    /// none. A connection that is gone (a server that died while nobody used
+    /// it, a session the server forgot) is closed and the request goes to a
+    /// new one, once: when the request cannot have been taken (`not_delivered`),
+    /// or does the same twice with no harm (`idempotent`: a list, a read, a
+    /// tool that says it only reads). A request that may have been run is not
+    /// sent again.
+    async fn with_client<T, F, Fut>(&self, spec: &McpServerSpec, idempotent: bool, op: F) -> Result<T, String>
+    where
+        F: Fn(Arc<rust_mcp_sdk::mcp_client::ClientRuntime>) -> Fut,
+        Fut: std::future::Future<Output = Result<T, McpSdkError>>,
+    {
+        let mut again = false;
+        loop {
+            let (connection, _in_flight, was_used) = self.pool.acquire(spec, self.idle_timeout()).await?;
+            match op(connection.client.clone()).await {
+                Ok(value) => {
+                    connection.served();
+                    return Ok(value);
+                }
+                Err(error) => {
+                    let broken = is_connection_error(&error);
+                    if broken {
+                        self.pool.discard(&spec.name, &connection).await;
+                    }
+                    if broken && was_used && !again && (idempotent || not_delivered(&error)) {
+                        again = true;
+                        continue;
+                    }
+                    return Err(error.to_string());
+                }
+            }
+        }
+    }
+
+    /// A tool in the name table, as a sweep would have put it (the tests of
+    /// the loop, which have no server).
+    #[cfg(test)]
+    pub(super) async fn seed_for_test(&self, exposed_name: &str, mapping: McpToolMapping) {
+        self.state.lock().await.tool_map.insert(exposed_name.to_string(), mapping);
+    }
+
+    /// Close every connection (the tests; nothing else ends a host).
+    #[cfg(test)]
+    async fn close_all(&self) {
+        self.pool.retain(|_| false).await;
     }
 
     pub(super) async fn call_tool(
-        &self,
+        self: &Arc<Self>,
+        sink: Option<&McpSink<'_>>,
         exposed_name: &str,
         arguments: Value,
     ) -> Result<ToolResult, String> {
@@ -1307,11 +1354,11 @@ impl McpHost {
                 pending,
             ));
         }
-        self.execute_named_tool(&mapping, arguments).await
+        self.execute_named_tool(&mapping, arguments, sink).await
     }
 
-    async fn mapping_for_exposed_name(&self, exposed_name: &str) -> Result<McpToolMapping, String> {
-        self.refresh().await;
+    async fn mapping_for_exposed_name(self: &Arc<Self>, exposed_name: &str) -> Result<McpToolMapping, String> {
+        self.listed().await;
         let guard = self.state.lock().await;
         guard
             .tool_map
@@ -1320,8 +1367,12 @@ impl McpHost {
             .ok_or_else(|| format!("Unknown MCP tool: {exposed_name}"))
     }
 
-    pub(super) async fn execute_operation(&self, operation: Value) -> Result<Value, String> {
-        self.refresh().await;
+    pub(super) async fn execute_operation(
+        self: &Arc<Self>,
+        operation: Value,
+        sink: Option<&McpSink<'_>>,
+    ) -> Result<Value, String> {
+        self.listed().await;
         let kind = field_str(&operation, "kind").ok_or_else(|| "kind is required".to_string())?;
         let args = operation
             .get("arguments")
@@ -1348,15 +1399,17 @@ impl McpHost {
                     tool_arguments,
                     operation.get("preview").cloned(),
                     &operation,
+                    sink,
                 )
                 .await;
         }
         if let Some(mapping) = mapping {
             if mapping.kind == "tool" {
-                return self.execute_named_tool(&mapping, args).await.map(|res| {
+                return self.execute_named_tool(&mapping, args, sink).await.map(|res| {
                     json!({
                         "context": res.content,
                         "sources": res.sources,
+                        "generated": generated_of(&res),
                         "meta": {
                             "operation": "mcp_call",
                             "pending_operation": null,
@@ -1376,6 +1429,7 @@ impl McpHost {
         &self,
         mapping: &McpToolMapping,
         arguments: Value,
+        sink: Option<&McpSink<'_>>,
     ) -> Result<ToolResult, String> {
         let guard = self.state.lock().await;
         let config = guard
@@ -1386,175 +1440,53 @@ impl McpHost {
         drop(guard);
         let spec = McpServerSpec::from_value(&mapping.server, &config)
             .ok_or_else(|| format!("MCP server {} is disabled or invalid", mapping.server))?;
-        let _run = StdioRun::begin(&spec);
-        let client = create_mcp_client(&spec)?;
-        client.clone().start().await.map_err(|e| e.to_string())?;
-        let result = if mapping.kind == "tool" {
-            let params = arguments.as_object().cloned().unwrap_or_default();
-            let tool_result = client
-                .request_tool_call(CallToolRequestParams {
-                    name: mapping.tool.clone(),
-                    arguments: Some(params),
-                    meta: None,
-                    task: None,
-                })
-                .await
-                .map_err(|e| e.to_string())?;
-            let raw = serde_json::to_value(&tool_result).unwrap_or_else(|_| json!({}));
-            let structured = mcp_structured_content(&raw, tool_result.structured_content.clone());
-            let mut content_parts = Vec::new();
-            for item in tool_result.content.iter() {
-                if let Ok(text) = item.as_text_content() {
-                    content_parts.push(text.text.clone());
-                }
+        match mapping.kind.as_str() {
+            "resource_read" => {
+                field_str(&arguments, "uri").ok_or_else(|| "uri is required".to_string())?;
             }
-            let content = mcp_tool_content(&content_parts, structured.as_ref(), &raw);
-            let is_error = tool_result.is_error.unwrap_or(false);
-            let mut result = if is_error {
-                let mut error = ToolResult::err(
-                    &mapping.tool,
-                    &Uuid::new_v4().simple().to_string(),
-                    0,
-                    content.clone(),
-                );
-                error.detail = Some(format!(
-                    "MCP server={} tool={}",
-                    mapping.server, mapping.tool
-                ));
-                error
-            } else {
-                ToolResult::ok(
-                    &mapping.tool,
-                    &Uuid::new_v4().simple().to_string(),
-                    0,
-                    content.clone(),
-                )
-            };
-            result.images = mcp_visible_images(structured.as_ref());
-            result.raw = Some(raw.clone());
-            result.operation_result = Some(json!({
-                "operation": "mcp_call",
-                "mcp": {
-                    "server": mapping.server,
-                    "tool": mapping.tool,
-                    "kind": mapping.kind,
-                    "structured_content": structured,
-                },
-                "content": content,
-                "raw": raw,
-            }));
-            result
-        } else if mapping.kind == "resource_read" {
-            let uri = field_str(&arguments, "uri").ok_or_else(|| "uri is required".to_string())?;
-            let resource = client
-                .request_resource_read(ReadResourceRequestParams {
-                    uri: uri.to_string(),
-                    meta: None,
-                })
-                .await
-                .map_err(|e| e.to_string())?;
-            let text = serde_json::to_string_pretty(&resource)
-                .unwrap_or_else(|_| "resource read".to_string());
-            let mut result = ToolResult::ok(
-                &mapping.tool,
-                &Uuid::new_v4().simple().to_string(),
-                0,
-                text.clone(),
-            );
-            result.raw = Some(serde_json::to_value(&resource).unwrap_or_else(|_| json!({})));
-            result.operation_result = Some(json!({
-                "operation": "mcp_call",
-                "mcp": {
-                    "server": mapping.server,
-                    "tool": mapping.tool,
-                    "kind": mapping.kind,
-                },
-                "content": text,
-            }));
-            result
-        } else if mapping.kind == "prompt_get" {
-            let name =
+            "prompt_get" => {
                 field_str(&arguments, "name").ok_or_else(|| "name is required".to_string())?;
-            let prompt_args = arguments
-                .get("arguments")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            let prompt = client
-                .request_prompt(GetPromptRequestParams {
-                    name: name.to_string(),
-                    arguments: if prompt_args.is_empty() {
-                        None
-                    } else {
-                        Some(
-                            prompt_args
-                                .into_iter()
-                                .map(|(key, value)| {
-                                    let string_value = value
-                                        .as_str()
-                                        .map(str::to_string)
-                                        .unwrap_or_else(|| value.to_string());
-                                    (key, string_value)
-                                })
-                                .collect::<BTreeMap<_, _>>(),
-                        )
-                    },
-                    meta: None,
-                })
-                .await
-                .map_err(|e| e.to_string())?;
-            let text =
-                serde_json::to_string_pretty(&prompt).unwrap_or_else(|_| "prompt get".to_string());
-            let mut result = ToolResult::ok(
-                &mapping.tool,
-                &Uuid::new_v4().simple().to_string(),
-                0,
-                text.clone(),
-            );
-            result.raw = Some(serde_json::to_value(&prompt).unwrap_or_else(|_| json!({})));
-            result.operation_result = Some(json!({
-                "operation": "mcp_call",
-                "mcp": {
-                    "server": mapping.server,
-                    "tool": mapping.tool,
-                    "kind": mapping.kind,
-                },
-                "content": text,
-            }));
-            result
-        } else {
-            let text = if mapping.kind == "resource_list" {
-                let resources = client
-                    .request_resource_list(None)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                serde_json::to_string_pretty(&resources)
-                    .unwrap_or_else(|_| "resource list".to_string())
-            } else if mapping.kind == "prompt_list" {
-                let prompts = client
-                    .request_prompt_list(None)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                serde_json::to_string_pretty(&prompts).unwrap_or_else(|_| "prompt list".to_string())
-            } else {
-                "MCP operation executed.".to_string()
-            };
-            ToolResult::ok(&mapping.tool, &Uuid::new_v4().simple().to_string(), 0, text)
+            }
+            _ => {}
+        }
+        // A tool that says it only reads may be asked again if the
+        // connection broke on the way; the others are asked once.
+        let idempotent = mapping.kind != "tool" || mapping.read_only;
+        let reply = {
+            let (mapping, arguments) = (mapping.clone(), arguments.clone());
+            self.with_client(&spec, idempotent, move |client| {
+                let (mapping, arguments) = (mapping.clone(), arguments.clone());
+                async move { request(&client, &mapping, &arguments).await }
+            })
+            .await?
         };
-        client.shut_down().await.ok();
+        let (mut result, media) = result_of_reply(mapping, reply);
+        let filed = file_media(sink, media).await;
+        if !filed.notes.is_empty() {
+            result.content = [result.content.trim_end(), &filed.notes.join("\n")]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+        result.llm_images = filed.llm_images;
+        if !filed.generated.is_empty() {
+            result.payload = ToolPayload::Generated(super::generation::GeneratedPayload { generated: filed.generated });
+        }
         Ok(result)
     }
 
     async fn execute_mcp_call(
-        &self,
+        self: &Arc<Self>,
         exposed_name: &str,
         arguments: Value,
         preview: Option<Value>,
         card: &Value,
+        sink: Option<&McpSink<'_>>,
     ) -> Result<Value, String> {
         let mapping = self.mapping_for_exposed_name(exposed_name).await?;
         card_matches_mapping(card, &mapping)?;
-        let result = self.execute_named_tool(&mapping, arguments).await?;
+        let result = self.execute_named_tool(&mapping, arguments, sink).await?;
         let content = result.content.clone();
         let sources = result.sources.clone();
         let operation_result = result.operation_result.clone().unwrap_or_else(|| {
@@ -1571,6 +1503,7 @@ impl McpHost {
         Ok(json!({
             "context": content,
             "sources": sources,
+            "generated": generated_of(&result),
             "meta": {
                 "operation": "mcp_call",
                 "pending_operation": null,
@@ -1578,6 +1511,739 @@ impl McpHost {
                 "preview": preview.unwrap_or_else(|| json!({})),
             }
         }))
+    }
+}
+
+/// The files a result put in the conversation, as its card lists them.
+fn generated_of(result: &ToolResult) -> Vec<Value> {
+    match &result.payload {
+        ToolPayload::Generated(payload) => payload.generated.clone(),
+        _ => Vec::new(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The connections (ai-router-2026-11-01.md A6)
+// ---------------------------------------------------------------------------
+
+/// How long a connection that nobody asked for may stay open
+/// (`AI_MCP_IDLE_SECONDS`).
+fn mcp_idle_timeout() -> Duration {
+    env_optional_f64("AI_MCP_IDLE_SECONDS")
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .map(Duration::from_secs_f64)
+        .unwrap_or_else(|| Duration::from_secs(300))
+}
+
+/// A connection that has been left this long is asked `ping` before it is
+/// used again: a server that died meanwhile is found out before the call, not
+/// by it.
+const MCP_PING_AFTER: Duration = Duration::from_secs(10);
+
+/// One server's open client. The stdio process (or the session of an HTTP
+/// server) lives as long as this does.
+struct McpConnection {
+    client: Arc<rust_mcp_sdk::mcp_client::ClientRuntime>,
+    /// After the client, which drops first: what the server leaves behind is
+    /// swept once the last of the stdio servers is gone (SD-64).
+    _run: StdioRun,
+    /// The definition it was opened for: a changed one opens a new one.
+    signature: String,
+    usage: std::sync::Mutex<ConnectionUse>,
+    closed: std::sync::atomic::AtomicBool,
+}
+
+struct ConnectionUse {
+    /// The requests in progress. A connection with any is not closed for
+    /// being idle.
+    in_flight: usize,
+    last_used: Instant,
+    /// The requests it has answered: none means it was just opened.
+    served: u64,
+}
+
+/// A request in progress on a connection, until it is dropped.
+struct InFlight(Arc<McpConnection>);
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        let mut usage = self.0.usage.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        usage.in_flight = usage.in_flight.saturating_sub(1);
+        usage.last_used = Instant::now();
+    }
+}
+
+impl McpConnection {
+    /// A request starts: the guard, whether the connection had answered
+    /// before, and how long it had been left.
+    fn begin(self: &Arc<Self>) -> (InFlight, bool, Duration) {
+        let mut usage = self.usage.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let idle_for = usage.last_used.elapsed();
+        usage.in_flight += 1;
+        (InFlight(self.clone()), usage.served > 0, idle_for)
+    }
+
+    fn served(&self) {
+        self.usage.lock().unwrap_or_else(std::sync::PoisonError::into_inner).served += 1;
+    }
+
+    fn is_closed(&self) -> bool {
+        self.closed.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Whether the server answers: any answer of its own does (a server with
+    /// no `ping` says so), a connection that is gone or silent does not.
+    async fn answers(&self) -> bool {
+        let limit = mcp_request_timeout().min(Duration::from_secs(5));
+        match tokio::time::timeout(limit, self.client.ping(None, Some(limit))).await {
+            Ok(Ok(_)) => true,
+            Ok(Err(error)) => !is_connection_error(&error),
+            Err(_) => false,
+        }
+    }
+
+    /// Ends the client, and with it the stdio process; what is left of it is
+    /// swept when this is dropped and no other stdio server is running.
+    async fn close(&self) {
+        if self.closed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let _ = tokio::time::timeout(Duration::from_secs(5), self.client.shut_down()).await;
+    }
+}
+
+/// A server's place in the pool. Held while its connection is made, so that
+/// two calls that need it do not start two processes.
+#[derive(Default)]
+struct McpSlot {
+    live: tokio::sync::Mutex<Option<Arc<McpConnection>>>,
+}
+
+#[derive(Default)]
+struct McpPool {
+    slots: std::sync::Mutex<HashMap<String, Arc<McpSlot>>>,
+}
+
+impl McpPool {
+    fn slot(&self, name: &str) -> Arc<McpSlot> {
+        let mut slots = self.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        slots.entry(name.to_string()).or_default().clone()
+    }
+
+    /// The server's connection, opened when there is none, for a request to
+    /// run on; and whether it had answered before (a request that fails on
+    /// such a connection may be put to a new one).
+    async fn acquire(&self, spec: &McpServerSpec, idle: Duration) -> Result<(Arc<McpConnection>, InFlight, bool), String> {
+        let slot = self.slot(&spec.name);
+        for _ in 0..2 {
+            let (connection, in_flight, was_used, idle_for) = Self::checkout(&slot, spec, idle).await?;
+            if was_used && idle_for >= MCP_PING_AFTER && !connection.answers().await {
+                drop(in_flight);
+                self.discard(&spec.name, &connection).await;
+                continue;
+            }
+            return Ok((connection, in_flight, was_used));
+        }
+        Err(format!("MCP server {} did not answer", spec.name))
+    }
+
+    async fn checkout(
+        slot: &Arc<McpSlot>,
+        spec: &McpServerSpec,
+        idle: Duration,
+    ) -> Result<(Arc<McpConnection>, InFlight, bool, Duration), String> {
+        let signature = spec.to_value().to_string();
+        let mut live = slot.live.lock().await;
+        if let Some(connection) = live.clone() {
+            if connection.signature == signature && !connection.is_closed() {
+                let (in_flight, was_used, idle_for) = connection.begin();
+                return Ok((connection, in_flight, was_used, idle_for));
+            }
+            // A definition that changed, or a connection that was closed.
+            *live = None;
+            connection.close().await;
+        }
+        let connection = connect(spec, signature).await?;
+        let (in_flight, was_used, idle_for) = connection.begin();
+        *live = Some(connection.clone());
+        watch_idle(slot.clone(), &connection, idle);
+        Ok((connection, in_flight, was_used, idle_for))
+    }
+
+    /// Takes `connection` out of the pool (if it is still the server's) and
+    /// closes it.
+    async fn discard(&self, name: &str, connection: &Arc<McpConnection>) {
+        let slot = self.slot(name);
+        {
+            let mut live = slot.live.lock().await;
+            if live.as_ref().is_some_and(|current| Arc::ptr_eq(current, connection)) {
+                *live = None;
+            }
+        }
+        connection.close().await;
+    }
+
+    /// Closes the connections of the servers `keep` does not name.
+    async fn retain(&self, keep: impl Fn(&str) -> bool) {
+        let slots = self
+            .slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|(name, _)| !keep(name))
+            .map(|(_, slot)| slot.clone())
+            .collect::<Vec<_>>();
+        for slot in slots {
+            let taken = slot.live.lock().await.take();
+            if let Some(connection) = taken {
+                connection.close().await;
+            }
+        }
+    }
+}
+
+/// A new connection: the process started (or the session opened) and
+/// initialized.
+async fn connect(spec: &McpServerSpec, signature: String) -> Result<Arc<McpConnection>, String> {
+    // Before the client (dropped after it).
+    let run = StdioRun::begin(spec);
+    let client = create_mcp_client(spec)?;
+    client.clone().start().await.map_err(|error| error.to_string())?;
+    Ok(Arc::new(McpConnection {
+        client,
+        _run: run,
+        signature,
+        usage: std::sync::Mutex::new(ConnectionUse { in_flight: 0, last_used: Instant::now(), served: 0 }),
+        closed: std::sync::atomic::AtomicBool::new(false),
+    }))
+}
+
+/// Closes `connection` once it has been left alone for `idle`. The check is
+/// made under the slot's lock, where a request takes the connection, so a
+/// connection is not closed under one that is taking it. The watcher does not
+/// keep the connection alive: one that was closed another way is dropped (and
+/// its stdio process swept for) at once, not when the watcher next wakes.
+fn watch_idle(slot: Arc<McpSlot>, connection: &Arc<McpConnection>, idle: Duration) {
+    let weak = Arc::downgrade(connection);
+    tokio::spawn(async move {
+        loop {
+            let wait = {
+                let Some(connection) = weak.upgrade() else { return };
+                if connection.is_closed() {
+                    return;
+                }
+                let usage = connection.usage.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                if usage.in_flight > 0 {
+                    idle
+                } else {
+                    idle.saturating_sub(usage.last_used.elapsed())
+                }
+            };
+            if !wait.is_zero() {
+                tokio::time::sleep(wait).await;
+                continue;
+            }
+            let mut live = slot.live.lock().await;
+            let Some(connection) = weak.upgrade() else { return };
+            let unused = {
+                let usage = connection.usage.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                usage.in_flight == 0 && usage.last_used.elapsed() >= idle
+            };
+            if !unused {
+                continue;
+            }
+            if live.as_ref().is_some_and(|current| Arc::ptr_eq(current, &connection)) {
+                *live = None;
+            }
+            drop(live);
+            connection.close().await;
+            return;
+        }
+    });
+}
+
+/// A failure of the connection itself, not an answer the server gave: the
+/// process is gone, the session expired, the line broke.
+fn is_connection_error(error: &McpSdkError) -> bool {
+    match error {
+        McpSdkError::Transport(error) => !matches!(error, TransportError::JsonrpcError(_) | TransportError::Configuration { .. }),
+        McpSdkError::Io(_) | McpSdkError::Join(_) => true,
+        // The client's own "no transport" after it was shut down; the server's
+        // answers are errors with a code and a message of their own.
+        McpSdkError::RpcError(error) => error.message.contains("closed") || error.message.contains("does not exist"),
+        _ => false,
+    }
+}
+
+/// A failure that means the request never reached the server: the write that
+/// failed, the session that was gone, the connection that was not made.
+fn not_delivered(error: &McpSdkError) -> bool {
+    match error {
+        McpSdkError::Transport(error) => matches!(
+            error,
+            TransportError::SendFailure(_)
+                | TransportError::SessionExpired
+                | TransportError::FailedToOpenSSEStream(_)
+                | TransportError::Io(_)
+        ),
+        McpSdkError::Io(_) => true,
+        McpSdkError::RpcError(error) => error.message.contains("closed") || error.message.contains("does not exist"),
+        _ => false,
+    }
+}
+
+/// One request of a call, on the open client.
+async fn request(
+    client: &rust_mcp_sdk::mcp_client::ClientRuntime,
+    mapping: &McpToolMapping,
+    arguments: &Value,
+) -> Result<McpReply, McpSdkError> {
+    Ok(match mapping.kind.as_str() {
+        "tool" => McpReply::Tool(
+            client
+                .request_tool_call(CallToolRequestParams {
+                    name: mapping.tool.clone(),
+                    arguments: Some(arguments.as_object().cloned().unwrap_or_default()),
+                    meta: None,
+                    task: None,
+                })
+                .await?,
+        ),
+        "resource_read" => McpReply::Resource(
+            client
+                .request_resource_read(ReadResourceRequestParams {
+                    uri: field_str(arguments, "uri").unwrap_or_default().to_string(),
+                    meta: None,
+                })
+                .await?,
+        ),
+        "prompt_get" => {
+            let prompt_args = arguments
+                .get("arguments")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            McpReply::Prompt(
+                client
+                    .request_prompt(GetPromptRequestParams {
+                        name: field_str(arguments, "name").unwrap_or_default().to_string(),
+                        arguments: if prompt_args.is_empty() {
+                            None
+                        } else {
+                            Some(
+                                prompt_args
+                                    .into_iter()
+                                    .map(|(key, value)| {
+                                        let string_value = value
+                                            .as_str()
+                                            .map(str::to_string)
+                                            .unwrap_or_else(|| value.to_string());
+                                        (key, string_value)
+                                    })
+                                    .collect::<BTreeMap<_, _>>(),
+                            )
+                        },
+                        meta: None,
+                    })
+                    .await?,
+            )
+        }
+        "resource_list" => McpReply::Resources(client.request_resource_list(None).await?),
+        "prompt_list" => McpReply::Prompts(client.request_prompt_list(None).await?),
+        _ => McpReply::Nothing,
+    })
+}
+
+/// What the server answered to a call.
+enum McpReply {
+    Tool(rust_mcp_sdk::schema::CallToolResult),
+    Resource(rust_mcp_sdk::schema::ReadResourceResult),
+    Prompt(rust_mcp_sdk::schema::GetPromptResult),
+    Resources(rust_mcp_sdk::schema::ListResourcesResult),
+    Prompts(rust_mcp_sdk::schema::ListPromptsResult),
+    Nothing,
+}
+
+/// The call's result for the model, and the pictures and sounds in it.
+fn result_of_reply(mapping: &McpToolMapping, reply: McpReply) -> (ToolResult, Vec<McpMedia>) {
+    let operation = |content: &str| {
+        json!({
+            "operation": "mcp_call",
+            "mcp": {
+                "server": mapping.server,
+                "tool": mapping.tool,
+                "kind": mapping.kind,
+            },
+            "content": content,
+        })
+    };
+    let fresh_id = || Uuid::new_v4().simple().to_string();
+    match reply {
+        McpReply::Tool(tool_result) => {
+            let mut raw = serde_json::to_value(&tool_result).unwrap_or_else(|_| json!({}));
+            let structured = mcp_structured_content(&raw, tool_result.structured_content.clone());
+            let mut content_parts = Vec::new();
+            let mut media = Vec::new();
+            for item in tool_result.content.iter() {
+                if let Ok(text) = item.as_text_content() {
+                    content_parts.push(text.text.clone());
+                } else if let Ok(image) = item.as_image_content() {
+                    media.push(McpMedia { sound: false, mime: image.mime_type.clone(), data: image.data.clone() });
+                } else if let Ok(audio) = item.as_audio_content() {
+                    media.push(McpMedia { sound: true, mime: audio.mime_type.clone(), data: audio.data.clone() });
+                }
+            }
+            // The bytes go to the conversation's files, not into the raw
+            // result that the trace and the card keep.
+            strip_media_data(&mut raw);
+            let content = if content_parts.is_empty() && !media.is_empty() {
+                String::new()
+            } else {
+                mcp_tool_content(&content_parts, structured.as_ref(), &raw)
+            };
+            let is_error = tool_result.is_error.unwrap_or(false);
+            let mut result = if is_error {
+                let mut error = ToolResult::err(&mapping.tool, &fresh_id(), 0, content.clone());
+                error.detail = Some(format!("MCP server={} tool={}", mapping.server, mapping.tool));
+                error
+            } else {
+                ToolResult::ok(&mapping.tool, &fresh_id(), 0, content.clone())
+            };
+            result.images = mcp_visible_images(structured.as_ref());
+            result.raw = Some(raw.clone());
+            result.operation_result = Some(json!({
+                "operation": "mcp_call",
+                "mcp": {
+                    "server": mapping.server,
+                    "tool": mapping.tool,
+                    "kind": mapping.kind,
+                    "structured_content": structured,
+                },
+                "content": content,
+                "raw": raw,
+            }));
+            (result, media)
+        }
+        McpReply::Resource(resource) => {
+            let text = serde_json::to_string_pretty(&resource).unwrap_or_else(|_| "resource read".to_string());
+            let mut result = ToolResult::ok(&mapping.tool, &fresh_id(), 0, text.clone());
+            result.raw = Some(serde_json::to_value(&resource).unwrap_or_else(|_| json!({})));
+            result.operation_result = Some(operation(&text));
+            (result, Vec::new())
+        }
+        McpReply::Prompt(prompt) => {
+            let text = serde_json::to_string_pretty(&prompt).unwrap_or_else(|_| "prompt get".to_string());
+            let mut result = ToolResult::ok(&mapping.tool, &fresh_id(), 0, text.clone());
+            result.raw = Some(serde_json::to_value(&prompt).unwrap_or_else(|_| json!({})));
+            result.operation_result = Some(operation(&text));
+            (result, Vec::new())
+        }
+        McpReply::Resources(resources) => {
+            let text = serde_json::to_string_pretty(&resources).unwrap_or_else(|_| "resource list".to_string());
+            (ToolResult::ok(&mapping.tool, &fresh_id(), 0, text), Vec::new())
+        }
+        McpReply::Prompts(prompts) => {
+            let text = serde_json::to_string_pretty(&prompts).unwrap_or_else(|_| "prompt list".to_string());
+            (ToolResult::ok(&mapping.tool, &fresh_id(), 0, text), Vec::new())
+        }
+        McpReply::Nothing => (ToolResult::ok(&mapping.tool, &fresh_id(), 0, "MCP operation executed.".to_string()), Vec::new()),
+    }
+}
+
+/// What the server listed: tools (with whether each says it only reads),
+/// resources and prompts.
+async fn list_server(
+    client: &rust_mcp_sdk::mcp_client::ClientRuntime,
+    spec: &McpServerSpec,
+) -> Result<DiscoveredServer, McpSdkError> {
+    let server_name = spec.name.as_str();
+    let mut tools = Vec::new();
+    let mut resources = Vec::new();
+    let mut resource_templates = Vec::new();
+    let mut prompts = Vec::new();
+    let capabilities = json!({
+        "tools": client.server_has_tools(),
+        "resources": client.server_has_resources(),
+        "prompts": client.server_has_prompts(),
+        "roots": !load_roots().is_empty(),
+        "transport": spec.transport,
+    });
+    if client.server_has_tools().unwrap_or(false) {
+        let list = client.request_tool_list(None).await?;
+        tools.extend(list.tools.into_iter().filter_map(|tool| {
+            let name = tool.name.trim().to_string();
+            if name.is_empty() {
+                return None;
+            }
+            if !spec.allow_tools.is_empty() && !spec.allow_tools.contains(&name) {
+                return None;
+            }
+            if spec.deny_tools.contains(&name) {
+                return None;
+            }
+            let read_only = tool.annotations.as_ref().and_then(|annotations| annotations.read_only_hint).unwrap_or(false);
+            let desc = tool.description.unwrap_or_default();
+            let params = serde_json::to_value(tool.input_schema)
+                .unwrap_or_else(|_| json!({"type":"object","properties":{}}));
+            Some(json!({
+                "name": format!(
+                    "mcp__{}__{}",
+                    safe_name_with_fallback(server_name, "server"),
+                    safe_name_with_fallback(&name, "tool")
+                ),
+                "description": format!("[MCP:{}] {}", server_name, desc),
+                "parameters": params,
+                "mcp": {
+                    "server": server_name,
+                    "requires_approval": spec.requires_approval(&name),
+                    "tool": name,
+                    "kind": "tool",
+                    "read_only": read_only,
+                }
+            }))
+        }));
+    }
+    if spec.expose_resources && client.server_has_resources().unwrap_or(false) {
+        if let Ok(list) = client.request_resource_list(None).await {
+            resources.extend(list.resources.into_iter().map(|res| {
+                json!({
+                    "name": res.name,
+                    "description": res.description,
+                    "uri": res.uri,
+                    "mime_type": res.mime_type,
+                })
+            }));
+        }
+        if let Ok(list) = client.request_resource_template_list(None).await {
+            resource_templates.extend(list.resource_templates.into_iter().map(|res| {
+                json!({
+                    "name": res.name,
+                    "description": res.description,
+                    "uri_template": res.uri_template,
+                })
+            }));
+        }
+        tools.extend(resource_tools(server_name, |tool| spec.requires_approval(tool)));
+    }
+    if spec.expose_prompts && client.server_has_prompts().unwrap_or(false) {
+        if let Ok(list) = client.request_prompt_list(None).await {
+            prompts.extend(list.prompts.into_iter().map(|prompt| {
+                json!({
+                    "name": prompt.name,
+                    "description": prompt.description,
+                })
+            }));
+        }
+        tools.extend(prompt_tools(server_name, |tool| spec.requires_approval(tool)));
+    }
+    Ok(DiscoveredServer {
+        tools,
+        resources,
+        resource_templates,
+        prompts,
+        capabilities,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Pictures and sounds in a result (ai-router-2026-11-01.md A6)
+// ---------------------------------------------------------------------------
+
+/// A picture or a sound a tool returned: base64 as the server sent it, and
+/// the type it said.
+struct McpMedia {
+    sound: bool,
+    mime: String,
+    data: String,
+}
+
+/// How many pictures and sounds of one result are taken, and how large one
+/// may be (decoded).
+const MCP_MEDIA_FILES: usize = 8;
+const MCP_MEDIA_MAX_BYTES: usize = 32 * 1024 * 1024;
+
+/// Where an MCP result's pictures and sounds go: the files of the
+/// conversation (the message that holds the call, or the card), and, when the
+/// turn's row takes images, the model.
+pub(super) struct McpSink<'a> {
+    pub(super) state: &'a ChatContext,
+    pub(super) file_to: Option<&'a FileTo>,
+    /// The turn's rows: with them, a picture is shown to the model too.
+    pub(super) models: Option<&'a TurnModels>,
+}
+
+/// The message of a conversation that the files go under.
+#[derive(Debug, Clone)]
+pub(super) struct FileTo {
+    pub(super) session_id: String,
+    pub(super) message_id: String,
+}
+
+impl FileTo {
+    pub(super) fn of_turn(turn: &TurnRecord) -> Self {
+        Self { session_id: turn.session_id.clone(), message_id: turn.assistant_message_id.clone() }
+    }
+}
+
+/// What came of a result's pictures and sounds.
+#[derive(Default)]
+struct FiledMedia {
+    /// The files put in the conversation, as the card lists them.
+    generated: Vec<Value>,
+    /// Pictures for the model: base64 of the copy a converter made.
+    llm_images: Vec<String>,
+    /// Lines for the model, after the result's text.
+    notes: Vec<String>,
+}
+
+/// The base64 of a result's `data` with the bytes taken out: the raw result
+/// goes into the trace and the card, which are not for megabytes.
+fn strip_media_data(raw: &mut Value) {
+    let Some(items) = raw.get_mut("content").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for item in items {
+        let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
+        if !matches!(kind, "image" | "audio") {
+            continue;
+        }
+        if let Some(object) = item.as_object_mut() {
+            let length = object.get("data").and_then(Value::as_str).map(str::len).unwrap_or(0);
+            object.insert("data".to_string(), Value::String(format!("[{length} characters of base64 left out]")));
+        }
+    }
+}
+
+/// The type of a sound by its first bytes, whatever the server called it: the
+/// stored file is served to the browser as this.
+fn sniff_audio(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+    match bytes {
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'A', b'V', b'E', ..] => Some(("audio/wav", "wav")),
+        [b'O', b'g', b'g', b'S', ..] => Some(("audio/ogg", "ogg")),
+        [b'f', b'L', b'a', b'C', ..] => Some(("audio/flac", "flac")),
+        [b'I', b'D', b'3', ..] => Some(("audio/mpeg", "mp3")),
+        [0x1A, 0x45, 0xDF, 0xA3, ..] => Some(("audio/webm", "webm")),
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => Some(("audio/mp4", "m4a")),
+        // An MPEG audio frame (layer III) or an ADTS one (layer 0).
+        [0xFF, second, ..] if second & 0xE0 == 0xE0 => match (second >> 1) & 3 {
+            1 => Some(("audio/mpeg", "mp3")),
+            0 => Some(("audio/aac", "aac")),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// A result's pictures and sounds, taken into the conversation. A picture is
+/// not kept as the server sent it: what is filed, and what the model sees, is
+/// the copy a converter made (`image_copy`, SC-25). A sound is filed under
+/// the type its bytes say, if they say one of the known; the model is told
+/// of it, and not given it.
+async fn file_media(sink: Option<&McpSink<'_>>, media: Vec<McpMedia>) -> FiledMedia {
+    let mut filed = FiledMedia::default();
+    if media.is_empty() {
+        return filed;
+    }
+    let Some(sink) = sink else {
+        filed.notes.push(format!("(画像・音声 {} 件は、ここでは取り込めません)", media.len()));
+        return filed;
+    };
+    let shows_images = super::fs_helpers::direct_image_input_enabled()
+        && match sink.models {
+            Some(models) => turn_takes_images(sink.state, models).await,
+            None => false,
+        };
+    let total = media.len();
+    // Numbered by kind: the first picture and the first sound are each 1.
+    let (mut pictures, mut sounds) = (0, 0);
+    for item in media.into_iter().take(MCP_MEDIA_FILES) {
+        let counter = if item.sound { &mut sounds } else { &mut pictures };
+        *counter += 1;
+        let number = *counter;
+        let what = if item.sound { "音声" } else { "画像" };
+        if item.data.len() > MCP_MEDIA_MAX_BYTES / 3 * 4 + 4 {
+            filed.notes.push(format!("({what} {number} は大きすぎるので取り込みませんでした)"));
+            continue;
+        }
+        let Ok(bytes) = BASE64_STANDARD.decode(item.data.trim()) else {
+            filed.notes.push(format!("({what} {number} は base64 として読めないので取り込みませんでした)"));
+            continue;
+        };
+        if item.sound {
+            let Some((mime, extension)) = sniff_audio(&bytes) else {
+                filed.notes.push(format!("(音声 {number} ({}) は対応する形式ではないので取り込みませんでした)", item.mime));
+                continue;
+            };
+            let name = format!("mcp-audio-{number}.{extension}");
+            match keep(sink, "document", &name, mime, &bytes).await {
+                Some(file) => {
+                    let reference = super::chat_files::reference(file["id"].as_str().unwrap_or(""));
+                    filed.notes.push(format!(
+                        "音声 {name} ({mime}、{} bytes) をチャット欄に出しました ({reference})。音声の中身はモデルには渡していません。文字にするなら media_transcript に {reference} を渡します。",
+                        bytes.len(),
+                    ));
+                    filed.generated.push(file);
+                }
+                None => filed.notes.push(format!("(音声 {number} は会話に置けませんでした)")),
+            }
+            continue;
+        }
+        let declared = super::image_copy::sniffed_coder(&bytes)
+            .map(|coder| format!("image/{coder}"))
+            .unwrap_or_else(|| item.mime.clone());
+        let copy = match super::image_copy::from_bytes(bytes, &declared).await {
+            Ok(copy) if copy.bytes.len() <= super::fs_helpers::direct_image_max_bytes() => copy,
+            Ok(_) => {
+                filed.notes.push(format!("(画像 {number} は変換しても大きすぎるので取り込みませんでした)"));
+                continue;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "an MCP picture was not taken");
+                filed.notes.push(format!("(画像 {number} は変換できなかったので取り込みませんでした)"));
+                continue;
+            }
+        };
+        let name = format!("mcp-image-{number}.jpg");
+        if let Some(file) = keep(sink, "image", &name, copy.mime, &copy.bytes).await {
+            filed.notes.push(format!(
+                "画像 {name} をチャット欄に出しました ({})。",
+                super::chat_files::reference(file["id"].as_str().unwrap_or(""))
+            ));
+            filed.generated.push(file);
+        }
+        if shows_images {
+            filed.llm_images.push(BASE64_STANDARD.encode(&copy.bytes));
+        }
+    }
+    if total > MCP_MEDIA_FILES {
+        filed.notes.push(format!("(画像・音声は {MCP_MEDIA_FILES} 件までなので、残りの {} 件は取り込みませんでした)", total - MCP_MEDIA_FILES));
+    }
+    if !filed.llm_images.is_empty() {
+        filed.notes.push(format!(
+            "画像 {} 枚は縮小したコピーをこの結果に直接添付しました。添付画像を自分の目で確認してください。座標や大きさは元の画像のものではないので、言うときは比率で言ってください。",
+            filed.llm_images.len()
+        ));
+    } else if filed.generated.iter().any(|file| file["kind"] == "image") {
+        filed.notes.push("画像の中身を見るには、上の chat:<id> を open_original_file に渡します。".to_string());
+    }
+    filed
+}
+
+/// A file put under the message, the bytes first and then the row (a row
+/// whose bytes did not land is drawn as a broken picture). `None` when there
+/// is no message to put it under or it did not land.
+async fn keep(sink: &McpSink<'_>, kind: &str, name: &str, mime: &str, bytes: &[u8]) -> Option<Value> {
+    let file_to = sink.file_to?;
+    let id = Uuid::new_v4().to_string();
+    if !super::persistence::write_attachment_bytes(sink.state, &file_to.session_id, &id, bytes).await {
+        return None;
+    }
+    match sink.state.ai_chat_store.append_attachment_with_id(&id, &file_to.message_id, kind, name, mime, bytes.len() as i64) {
+        Ok(_) => Some(json!({ "id": id, "name": name, "mime": mime, "size": bytes.len(), "kind": kind })),
+        Err(error) => {
+            tracing::warn!(%error, "an MCP file could not be filed");
+            None
+        }
     }
 }
 
@@ -1633,6 +2299,8 @@ fn register_discovered_tool(
             .get("requires_approval")
             .and_then(Value::as_bool)
             .unwrap_or(true),
+        // Unsaid is a write: the hint is the server's, and only a yes counts.
+        read_only: metadata.get("read_only").and_then(Value::as_bool).unwrap_or(false),
     };
     tool_map.insert(name, mapping);
     tools.push(tool);
@@ -1819,6 +2487,7 @@ mod card_tests {
             tool: tool.to_string(),
             kind: "tool".to_string(),
             require_approval: true,
+            read_only: false,
         }
     }
 
@@ -1876,12 +2545,12 @@ mod card_tests {
 
     /// A refresh that had settled, the way `execute_operation` finds it: the
     /// cache is fresh, so no server is started.
-    async fn host_with(tool_map: Vec<(&str, McpToolMapping)>) -> McpHost {
+    async fn host_with(tool_map: Vec<(&str, McpToolMapping)>) -> Arc<McpHost> {
         crate::common::env::set_for_test("AI_MCP_ENABLED", None);
         crate::common::env::set_for_test("AI_MCP_CONFIG_PATH", None);
         crate::common::env::set_for_test("AI_MCP_ROOTS_JSON", None);
         crate::common::env::set_for_test("AI_MCP_CONFIG_JSON", Some("{}"));
-        let host = McpHost::new();
+        let host = Arc::new(McpHost::new());
         {
             let mut state = host.state.lock().await;
             state.cache_signature = McpHost::config_signature(&host.load_config());
@@ -1904,12 +2573,12 @@ mod card_tests {
         let card = mcp_pending_operation("op", "mcp__server__send", &mapping("メール", "send"), json!({"q": "x"}));
         // The name now belongs to the other server.
         let host = host_with(vec![("mcp__server__send", mapping("カレンダー", "send"))]).await;
-        let error = host.execute_operation(card.clone()).await.unwrap_err();
+        let error = host.execute_operation(card.clone(), None).await.unwrap_err();
         assert!(error.contains("カード"), "{error}");
         assert!(!error.contains("is disabled or invalid"), "it reached the other server: {error}");
         // Same server, another tool under that name.
         let host = host_with(vec![("mcp__server__send", mapping("メール", "delete"))]).await;
-        let error = host.execute_operation(card.clone()).await.unwrap_err();
+        let error = host.execute_operation(card.clone(), None).await.unwrap_err();
         assert!(error.contains("カード"), "{error}");
         // Same server and tool, another kind of call: a real `read_resource`
         // tool and the resource-read meta-tool of the same name take
@@ -1917,27 +2586,27 @@ mod card_tests {
         let mut other_kind = mapping("メール", "send");
         other_kind.kind = "resource_read".to_string();
         let host = host_with(vec![("mcp__server__send", other_kind)]).await;
-        let error = host.execute_operation(card.clone()).await.unwrap_err();
+        let error = host.execute_operation(card.clone(), None).await.unwrap_err();
         assert!(error.contains("カード"), "{error}");
         assert!(!error.contains("is disabled or invalid"), "it made the other call: {error}");
         // The name is gone: nothing runs either.
         let host = host_with(vec![]).await;
-        assert!(host.execute_operation(card.clone()).await.is_err());
+        assert!(host.execute_operation(card.clone(), None).await.is_err());
         // Where the name still means the card's server and tool, the call is
         // made (here it stops at the missing definition, before any process).
         let host = host_with(vec![("mcp__server__send", mapping("メール", "send"))]).await;
-        let error = host.execute_operation(card.clone()).await.unwrap_err();
+        let error = host.execute_operation(card.clone(), None).await.unwrap_err();
         assert!(error.contains("is disabled or invalid"), "{error}");
         // A card that does not say what it was made for runs nothing.
         for key in ["server", "tool", "kind"] {
             let mut bare = card.clone();
             bare["target"].as_object_mut().unwrap().remove(key);
-            let error = host.execute_operation(bare).await.unwrap_err();
+            let error = host.execute_operation(bare, None).await.unwrap_err();
             assert!(error.contains("カード"), "{key}: {error}");
         }
         let mut other_key = card.clone();
         other_key["approval_key"] = json!("mcp_call:カレンダー/send");
-        assert!(host.execute_operation(other_key).await.unwrap_err().contains("カード"));
+        assert!(host.execute_operation(other_key, None).await.unwrap_err().contains("カード"));
     }
 
     /// SE-32: the public names do not depend on the order the servers are
@@ -2296,5 +2965,448 @@ mod stdio_env_tests {
                 "{name} reached the server: {seen}"
             );
         }
+    }
+}
+
+
+/// The connections (ai-router-2026-11-01.md A6), over a small MCP server of
+/// our own that talks stdio and keeps a log of what it was asked.
+#[cfg(test)]
+mod connection_tests {
+    use super::*;
+
+    /// Tests that start servers run one at a time: they share a process's
+    /// environment and a machine that is not for a dozen interpreters at once.
+    static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    /// A server written in Python (stdlib only). `<dir>/log` gets a line for
+    /// each start (with its pid) and each request; `<dir>/delay` makes
+    /// `tools/list` answer late; `die` ends the process without answering.
+    const SERVER: &str = r#"
+import sys, json, os, time, base64, struct, zlib, io, wave
+
+d = sys.argv[1]
+
+def log(line):
+    with open(os.path.join(d, "log"), "a") as f:
+        f.write(line + "\n")
+
+log("start %d" % os.getpid())
+
+def png():
+    w = h = 8
+    raw = b"".join(b"\x00" + bytes([200, 50, 50]) * w for _ in range(h))
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+def wav():
+    out = io.BytesIO()
+    w = wave.open(out, "wb")
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b"\x00\x00" * 800)
+    w.close()
+    return out.getvalue()
+
+def b64(data):
+    return base64.b64encode(data).decode()
+
+def send(message):
+    sys.stdout.write(json.dumps(message) + "\n")
+    sys.stdout.flush()
+
+SCHEMA = {"type": "object", "properties": {}}
+TOOLS = [
+    {"name": "echo", "description": "says echo", "inputSchema": SCHEMA},
+    {"name": "snap", "description": "a picture and a sound", "inputSchema": SCHEMA, "annotations": {"readOnlyHint": True}},
+    {"name": "broken", "description": "a picture that is not one", "inputSchema": SCHEMA},
+    {"name": "die", "description": "ends the process", "inputSchema": SCHEMA},
+    {"name": "flaky", "description": "ends the process the first time it is asked", "inputSchema": SCHEMA, "annotations": {"readOnlyHint": True}},
+]
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    request = json.loads(line)
+    method, rid = request.get("method"), request.get("id")
+    if rid is None:
+        continue
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": request["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "probe", "version": "1"}}})
+    elif method == "ping":
+        send({"jsonrpc": "2.0", "id": rid, "result": {}})
+    elif method == "tools/list":
+        log("list")
+        delay = os.path.join(d, "delay")
+        if os.path.exists(delay):
+            time.sleep(float(open(delay).read()))
+        send({"jsonrpc": "2.0", "id": rid, "result": {"tools": TOOLS}})
+    elif method == "tools/call":
+        name = request["params"]["name"]
+        log("call:" + name)
+        if name == "die":
+            os._exit(1)
+        if name == "flaky" and not os.path.exists(os.path.join(d, "flaked")):
+            open(os.path.join(d, "flaked"), "w").close()
+            os._exit(1)
+        content = [{"type": "text", "text": name}]
+        if name == "snap":
+            content += [{"type": "image", "data": b64(png()), "mimeType": "image/png"}, {"type": "audio", "data": b64(wav()), "mimeType": "audio/wav"}]
+        if name == "broken":
+            content += [{"type": "image", "data": b64(b"not a picture at all"), "mimeType": "image/png"}]
+        send({"jsonrpc": "2.0", "id": rid, "result": {"content": content}})
+    else:
+        send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "no such method"}})
+"#;
+
+    /// A directory with the server and its log.
+    struct Probe {
+        dir: std::path::PathBuf,
+    }
+
+    impl Probe {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("rag-mcp-probe-{}", Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("server.py"), SERVER).unwrap();
+            Self { dir }
+        }
+
+        /// The definitions of a server named `probe`; `ask` keeps the cards.
+        fn config(&self, ask: bool) -> Value {
+            self.named("probe", ask)
+        }
+
+        fn named(&self, name: &str, ask: bool) -> Value {
+            json!({"mcpServers": {name: {
+                "command": "python3",
+                "args": [self.dir.join("server.py").to_string_lossy(), self.dir.to_string_lossy()],
+                "requireApproval": ask,
+            }}})
+        }
+
+        fn lines(&self) -> Vec<String> {
+            std::fs::read_to_string(self.dir.join("log")).unwrap_or_default().lines().map(str::to_string).collect()
+        }
+
+        fn count(&self, prefix: &str) -> usize {
+            self.lines().iter().filter(|line| line.starts_with(prefix)).count()
+        }
+
+        fn pids(&self) -> Vec<i32> {
+            self.lines().iter().filter_map(|line| line.strip_prefix("start ")?.parse().ok()).collect()
+        }
+    }
+
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn alive(pid: i32) -> bool {
+        // SAFETY: signal 0 only asks whether the process exists.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    async fn call(host: &Arc<McpHost>, tool: &str) -> Result<ToolResult, String> {
+        host.call_tool(None, &format!("mcp__probe__{tool}"), json!({})).await
+    }
+
+    /// The server is started once: the list and every call after it go to the
+    /// same process.
+    #[tokio::test]
+    async fn a_server_is_started_once_and_kept() {
+        let _alone = ONE_AT_A_TIME.lock().await;
+        let probe = Probe::new();
+        let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
+        let tools = host.tool_definitions().await;
+        let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
+        assert_eq!(
+            names,
+            ["mcp__probe__echo", "mcp__probe__snap", "mcp__probe__broken", "mcp__probe__die", "mcp__probe__flaky"],
+            "{:?}",
+            host.state.lock().await.errors
+        );
+        for _ in 0..3 {
+            assert_eq!(call(&host, "echo").await.unwrap().content, "echo");
+        }
+        assert_eq!(probe.count("start"), 1, "{:?}", probe.lines());
+        assert_eq!(probe.count("list"), 1);
+        assert_eq!(probe.count("call:echo"), 3);
+        host.close_all().await;
+        let pid = probe.pids()[0];
+        for _ in 0..50 {
+            if !alive(pid) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(!alive(pid), "closing the host leaves the server running");
+    }
+
+    /// A list that is old is returned at once and fetched again behind the
+    /// caller; only a host with no list waits for the servers, and for all of
+    /// them together.
+    #[tokio::test]
+    async fn an_old_list_is_not_waited_for_and_the_servers_are_asked_together() {
+        let _alone = ONE_AT_A_TIME.lock().await;
+        let probe = Probe::new();
+        let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
+        assert_eq!(host.tool_definitions().await.len(), 5);
+        // The list has run out, and the server is slow to answer the next one.
+        std::fs::write(probe.dir.join("delay"), "1.5").unwrap();
+        host.state.lock().await.cache_expires_at = Some(Instant::now() - Duration::from_secs(1));
+        let asked = Instant::now();
+        assert_eq!(host.tool_definitions().await.len(), 5, "the old list");
+        assert!(asked.elapsed() < Duration::from_millis(700), "the turn waited {:?}", asked.elapsed());
+        // The new list lands behind it.
+        for _ in 0..100 {
+            if host.state.lock().await.cache_expires_at.is_some_and(|expires| expires > Instant::now()) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(host.state.lock().await.cache_expires_at.is_some_and(|expires| expires > Instant::now()), "not fetched again");
+        assert_eq!(probe.count("list"), 2);
+        host.close_all().await;
+
+        // Two slow servers, no list yet: the wait is the slower one, not both.
+        let (first, second) = (Probe::new(), Probe::new());
+        std::fs::write(first.dir.join("delay"), "1.2").unwrap();
+        std::fs::write(second.dir.join("delay"), "1.2").unwrap();
+        let mut servers = first.named("one", false)["mcpServers"].as_object().unwrap().clone();
+        servers.extend(second.named("two", false)["mcpServers"].as_object().unwrap().clone());
+        let host = Arc::new(McpHost::with_config(json!({"mcpServers": servers}), Duration::from_secs(60)));
+        let asked = Instant::now();
+        assert_eq!(host.tool_definitions().await.len(), 10, "{:?}", host.state.lock().await.errors);
+        assert!(asked.elapsed() < Duration::from_millis(2200), "asked one after the other: {:?}", asked.elapsed());
+        host.close_all().await;
+    }
+
+    /// A connection that nobody asked for is closed, and the next call opens
+    /// a new one.
+    #[tokio::test]
+    async fn an_idle_connection_is_closed() {
+        let _alone = ONE_AT_A_TIME.lock().await;
+        let probe = Probe::new();
+        let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_millis(800)));
+        host.tool_definitions().await;
+        call(&host, "echo").await.unwrap();
+        let pid = probe.pids()[0];
+        assert!(alive(pid));
+        for _ in 0..60 {
+            if !alive(pid) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(!alive(pid), "the server is still running after its idle time");
+        assert_eq!(call(&host, "echo").await.unwrap().content, "echo");
+        assert_eq!(probe.count("start"), 2, "{:?}", probe.lines());
+        host.close_all().await;
+    }
+
+    /// A server that died while nobody used it: the call goes to a new one (it
+    /// was never taken). One that dies in the middle of a call: a tool that
+    /// only reads is asked again; one that may have changed something is told
+    /// as it happened, and not asked again. The next call opens a new
+    /// connection either way.
+    #[tokio::test]
+    async fn a_server_that_died_is_opened_again() {
+        let _alone = ONE_AT_A_TIME.lock().await;
+        let probe = Probe::new();
+        let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
+        host.tool_definitions().await;
+        call(&host, "echo").await.unwrap();
+        // SAFETY: the pid of the probe started above.
+        unsafe { libc::kill(probe.pids()[0], libc::SIGKILL) };
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(call(&host, "echo").await.unwrap().content, "echo", "{:?}", probe.lines());
+        assert_eq!((probe.count("start"), probe.count("call:echo")), (2, 2), "{:?}", probe.lines());
+
+        // Dies while it reads: asked again, on a new server, and answered.
+        assert_eq!(call(&host, "flaky").await.unwrap().content, "flaky", "{:?}", probe.lines());
+        assert_eq!((probe.count("start"), probe.count("call:flaky")), (3, 2), "{:?}", probe.lines());
+
+        // Dies while it may have written: told so, asked once.
+        assert!(call(&host, "die").await.is_err());
+        assert_eq!(probe.count("call:die"), 1, "{:?}", probe.lines());
+        assert_eq!(call(&host, "echo").await.unwrap().content, "echo");
+        assert_eq!(probe.count("start"), 4, "{:?}", probe.lines());
+        host.close_all().await;
+    }
+    /// The tool that only reads is run beside other reads only when the admin
+    /// lets it go unasked; the server's hint alone is no permission.
+    #[tokio::test]
+    async fn only_a_tool_that_reads_and_is_not_asked_runs_alongside() {
+        let _alone = ONE_AT_A_TIME.lock().await;
+        let probe = Probe::new();
+        let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
+        assert!(!host.runs_alongside("mcp__probe__snap"), "nothing is known before the list");
+        host.tool_definitions().await;
+        assert!(host.runs_alongside("mcp__probe__snap"), "says it only reads, and goes unasked");
+        for other in ["mcp__probe__echo", "mcp__probe__die", "mcp__probe__nothing"] {
+            assert!(!host.runs_alongside(other), "{other}");
+        }
+        host.close_all().await;
+        let asked = Arc::new(McpHost::with_config(probe.config(true), Duration::from_secs(60)));
+        asked.tool_definitions().await;
+        assert!(!asked.runs_alongside("mcp__probe__snap"), "a card is not run beside others");
+        asked.close_all().await;
+    }
+
+    fn imagemagick_installed() -> bool {
+        let found = crate::common::imagemagick::PROGRAMS.iter().any(|program| crate::common::converter::installed(program));
+        if !found {
+            crate::common::converter::skipped("ImageMagick is not installed");
+        }
+        found
+    }
+
+    /// A tool's picture and sound are filed in the conversation, the picture
+    /// as the converter's copy and not the server's bytes, and the sound under
+    /// the type its bytes say; the raw result carries no base64, the model is
+    /// told where they are, and a picture that does not convert is left out.
+    #[tokio::test]
+    async fn a_pictures_and_sounds_of_a_result_are_filed_in_the_conversation() {
+        if !imagemagick_installed() {
+            return;
+        }
+        let _alone = ONE_AT_A_TIME.lock().await;
+        const OWNER: u32 = 2000;
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let (turn, _, _) =
+            super::super::chat_files::test_conversation(&state, OWNER, ("memo.txt", "text/plain", b"hi"), ("chart.png", "image/png", b"png")).await;
+        let probe = Probe::new();
+        let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
+        host.tool_definitions().await;
+        let file_to = FileTo::of_turn(&turn);
+        let sink = McpSink { state: &state, file_to: Some(&file_to), models: None };
+
+        let result = host.call_tool(Some(&sink), "mcp__probe__snap", json!({})).await.unwrap();
+        let files = generated_of(&result);
+        assert_eq!(files.len(), 2, "{files:?} {}", result.content);
+        let (image, sound) = (&files[0], &files[1]);
+        assert_eq!((image["kind"].as_str(), image["mime"].as_str(), image["name"].as_str()), (Some("image"), Some("image/jpeg"), Some("mcp-image-1.jpg")));
+        assert_eq!((sound["kind"].as_str(), sound["mime"].as_str(), sound["name"].as_str()), (Some("document"), Some("audio/wav"), Some("mcp-audio-1.wav")));
+        // What is on disk is the converter's JPEG, and the sound's own bytes.
+        let session = Some(turn.session_id.as_str());
+        let stored = |file: &Value| std::fs::read(super::super::chat_files::resolve(&state, OWNER, session, file["id"].as_str().unwrap()).unwrap().path).unwrap();
+        assert!(stored(image).starts_with(&[0xFF, 0xD8, 0xFF]), "not a JPEG the converter wrote");
+        assert!(stored(sound).starts_with(b"RIFF"));
+        // The model reads where they are, the text first; and not the bytes.
+        assert!(result.content.starts_with("snap"), "{}", result.content);
+        for file in &files {
+            assert!(result.content.contains(&format!("chat:{}", file["id"].as_str().unwrap())), "{}", result.content);
+        }
+        assert!(result.llm_images.is_empty(), "no row was asked: nothing is shown");
+        let raw = result.raw.as_ref().unwrap().to_string();
+        assert!(!raw.contains("iVBOR") && !raw.contains("UklGR"), "base64 in the raw result: {raw}");
+        assert!(!result.operation_result.as_ref().unwrap().to_string().contains("iVBOR"));
+        assert!(matches!(&result.payload, ToolPayload::Generated(_)), "the call's card lists the files");
+
+        // A picture that does not convert is told, and nothing is filed for it.
+        let broken = host.call_tool(Some(&sink), "mcp__probe__broken", json!({})).await.unwrap();
+        assert!(generated_of(&broken).is_empty());
+        assert!(broken.content.contains("変換できなかった"), "{}", broken.content);
+
+        // With no message to put them under, there is nothing to file.
+        let loose = McpSink { state: &state, file_to: None, models: None };
+        let none = host.call_tool(Some(&loose), "mcp__probe__snap", json!({})).await.unwrap();
+        assert!(generated_of(&none).is_empty());
+        // And with no sink at all, they are told as left out, not dropped silently.
+        let bare = host.call_tool(None, "mcp__probe__snap", json!({})).await.unwrap();
+        assert!(bare.content.contains("取り込めません"), "{}", bare.content);
+        host.close_all().await;
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// The types of a sound are the bytes' own, whatever the server said.
+    #[test]
+    fn a_sound_is_known_by_its_bytes() {
+        assert_eq!(sniff_audio(b"RIFF\x00\x00\x00\x00WAVEfmt "), Some(("audio/wav", "wav")));
+        assert_eq!(sniff_audio(b"OggS\x00"), Some(("audio/ogg", "ogg")));
+        assert_eq!(sniff_audio(b"ID3\x04"), Some(("audio/mpeg", "mp3")));
+        assert_eq!(sniff_audio(&[0xFF, 0xFB, 0x90]), Some(("audio/mpeg", "mp3")));
+        assert_eq!(sniff_audio(&[0xFF, 0xF1, 0x50]), Some(("audio/aac", "aac")));
+        assert_eq!(sniff_audio(b"\x00\x00\x00\x20ftypM4A "), Some(("audio/mp4", "m4a")));
+        // A page, a script and a picture are not sounds, whatever they are called.
+        for other in [&b"<html>"[..], b"<svg xmlns", b"#!/bin/sh", b"\x89PNG\r\n\x1a\n", b""] {
+            assert_eq!(sniff_audio(other), None, "{other:?}");
+        }
+    }
+    /// A card that is clicked runs on the open connection too, and what its
+    /// result carries goes under the card's message: the outcome lists the
+    /// files, and tells the model where they are.
+    #[tokio::test]
+    async fn a_card_that_is_run_files_the_result_under_its_message() {
+        if !imagemagick_installed() {
+            return;
+        }
+        let _alone = ONE_AT_A_TIME.lock().await;
+        const OWNER: u32 = 2000;
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let (turn, _, _) =
+            super::super::chat_files::test_conversation(&state, OWNER, ("memo.txt", "text/plain", b"hi"), ("chart.png", "image/png", b"png")).await;
+        let probe = Probe::new();
+        let host = Arc::new(McpHost::with_config(probe.config(true), Duration::from_secs(60)));
+        host.tool_definitions().await;
+        let asked = call(&host, "snap").await.unwrap();
+        let card = asked.pending_operation.clone().expect("a card");
+        assert_eq!(probe.count("call:"), 0, "nothing runs before the click");
+        let file_to = FileTo::of_turn(&turn);
+        let sink = McpSink { state: &state, file_to: Some(&file_to), models: None };
+        let outcome = host.execute_operation(card, Some(&sink)).await.unwrap();
+        let generated = outcome["generated"].as_array().unwrap();
+        assert_eq!(generated.len(), 2, "{outcome}");
+        let context = outcome["context"].as_str().unwrap();
+        assert!(context.contains(&format!("chat:{}", generated[0]["id"].as_str().unwrap())), "{context}");
+        assert!(context.contains("open_original_file"), "{context}");
+        assert_eq!(probe.count("start"), 1, "the click used the connection the list opened");
+        host.close_all().await;
+        let _ = std::fs::remove_dir_all(pool);
+    }
+    /// A picture is shown to the model when the turn's row takes images (the
+    /// converter's copy, as `open_original_file` shows it), and only then;
+    /// the sound is never given to it.
+    #[tokio::test]
+    async fn a_picture_is_shown_to_a_row_that_takes_images() {
+        if !imagemagick_installed() {
+            return;
+        }
+        let _alone = ONE_AT_A_TIME.lock().await;
+        const OWNER: u32 = 2000;
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let row = |id: &str, images: bool| json!({"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu1", "model": "m", "id": id, "images": images});
+        let mut config = state.settings.stored();
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([row("sees", true), row("blind", false)]).to_string()));
+        state.settings.save(&config).unwrap();
+        let (turn, _, _) =
+            super::super::chat_files::test_conversation(&state, OWNER, ("memo.txt", "text/plain", b"hi"), ("chart.png", "image/png", b"png")).await;
+        let probe = Probe::new();
+        let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
+        host.tool_definitions().await;
+        let file_to = FileTo::of_turn(&turn);
+
+        let sees = TurnModels::resolve(&state, Some("sees")).unwrap();
+        let sink = McpSink { state: &state, file_to: Some(&file_to), models: Some(&sees) };
+        let result = host.call_tool(Some(&sink), "mcp__probe__snap", json!({})).await.unwrap();
+        assert_eq!(result.llm_images.len(), 1, "{}", result.content);
+        let shown = BASE64_STANDARD.decode(&result.llm_images[0]).unwrap();
+        assert!(shown.starts_with(&[0xFF, 0xD8, 0xFF]), "the model is given the converter's copy");
+        assert!(result.content.contains("直接添付"), "{}", result.content);
+        assert_eq!(generated_of(&result).len(), 2, "and it is on the screen too");
+
+        let blind = TurnModels::resolve(&state, Some("blind")).unwrap();
+        let sink = McpSink { state: &state, file_to: Some(&file_to), models: Some(&blind) };
+        let result = host.call_tool(Some(&sink), "mcp__probe__snap", json!({})).await.unwrap();
+        assert!(result.llm_images.is_empty());
+        assert!(result.content.contains("open_original_file"), "{}", result.content);
+        host.close_all().await;
+        let _ = std::fs::remove_dir_all(pool);
     }
 }

@@ -250,6 +250,7 @@ AI_MCP_CONFIG_PATH|cb||MCP サーバ定義ファイルのパス
 AI_MCP_ROOTS_JSON|cb||MCP roots 定義 (JSON)
 AI_MCP_TOOL_CACHE_SECONDS|cb|60|MCP ツール一覧のキャッシュ秒数
 AI_MCP_TIMEOUT_SECONDS|cb|20|MCP 呼び出しのタイムアウト秒
+AI_MCP_IDLE_SECONDS|cb|300|MCP サーバーへのつなぎを、使われないまま閉じるまでの秒
 RAG_WORKER_ID|cbi||task_queue のリース所有者名 (空=rag-index-worker。1 バックエンドに複数のインデックスワーカーをぶら下げるときだけ変える)
 AI_WEB_SEARCH_ENABLED|cb|true|チャットの web 検索 (組み込みの web_search、SearXNG を使う) を有効にするか
 SEARXNG_VERSION|c|2026.9.20-2e624bed4@sha256:76f9ec5b3832921c8734c06c34248c9538d94a6cae0cf5e579fa5b41c8479789|SearXNG のイメージのタグ (tag@sha256:ダイジェスト。docker.io/searxng/searxng: の後ろに付く)

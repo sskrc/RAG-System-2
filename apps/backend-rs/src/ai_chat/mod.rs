@@ -146,6 +146,8 @@ struct McpToolMapping {
     tool: String,
     kind: String,
     require_approval: bool,
+    /// The server's `readOnlyHint` for the tool (a meta-tool of the host is not).
+    read_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

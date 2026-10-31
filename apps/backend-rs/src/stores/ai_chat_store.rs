@@ -1285,6 +1285,23 @@ impl AiChatStore {
         Ok(true)
     }
 
+    /// The assistant message of `session_id` whose trace holds the card
+    /// `operation_id` (the one [`Self::settle_trace_card`] settles): where
+    /// what the card makes in the conversation is filed.
+    pub fn message_holding_card(&self, session_id: &str, operation_id: &str) -> StoreResult<Option<String>> {
+        let needle = serde_json::to_string(operation_id)?;
+        let conn = self.reader();
+        Ok(conn
+            .query_row(
+                "SELECT id FROM ai_chat_messages \
+                 WHERE session_id = ?1 AND role = 'assistant' AND instr(tool_trace, ?2) > 0 \
+                 ORDER BY seq DESC LIMIT 1",
+                params![session_id, needle],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     /// Rows left `streaming` by a crash: nothing is going to finish them.
     pub fn sweep_orphan_streaming(&self) -> StoreResult<usize> {
         let conn = self.writer();
@@ -2020,6 +2037,12 @@ mod tests {
             .finish_message(&id, &MessageCompletion { tool_trace: Some(trace), ..Default::default() })
             .unwrap();
 
+        // The message that holds the card is found before it is settled (a
+        // card's result files go under it), in its own conversation only.
+        assert_eq!(store.message_holding_card(&session.id, "op-a").unwrap(), Some(id.clone()));
+        assert_eq!(store.message_holding_card(&session.id, "op-none").unwrap(), None);
+        let elsewhere = store.create_session(1000, None, None).unwrap();
+        assert_eq!(store.message_holding_card(&elsewhere.id, "op-a").unwrap(), None);
         let settled = store
             .settle_trace_card(&session.id, "op-a", |card| {
                 card.remove("pending_operation");

@@ -675,6 +675,9 @@
 ## MCP 呼び出しのタイムアウト秒
 #AI_MCP_TIMEOUT_SECONDS = "20"
 
+## MCP サーバーへのつなぎを、使われないまま閉じるまでの秒
+#AI_MCP_IDLE_SECONDS = "300"
+
 ## task_queue のリース所有者名 (空=rag-index-worker。1 バックエンドに複数のインデックスワーカーをぶら下げるときだけ変える)
 #RAG_WORKER_ID = ""
 

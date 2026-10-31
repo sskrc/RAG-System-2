@@ -988,8 +988,11 @@ pub(super) async fn execute_yt_dlp_operation(
     }))
 }
 
-pub(super) async fn execute_mcp_operation(state: &ChatContext, operation: &Value) -> Result<Value, String> {
-    state.chat.mcp.execute_operation(operation.clone()).await
+pub(super) async fn execute_mcp_operation(state: &ChatContext, operation: &Value, file_to: Option<&FileTo>) -> Result<Value, String> {
+    // No models: what the card ran is told to the model after the click, and
+    // a picture in it is the model's to open (`open_original_file`).
+    let sink = McpSink { state, file_to, models: None };
+    state.chat.mcp.execute_operation(operation.clone(), Some(&sink)).await
 }
 
 pub(super) async fn execute_edit_operation(
@@ -1118,10 +1121,23 @@ pub(super) async fn execute_edit_operation(
     }
 }
 
+#[cfg(test)]
 pub(super) async fn execute_pending_operation(
     state: &ChatContext,
     uid: u32,
     operation: &Value,
+) -> Result<Value, ToolError> {
+    execute_pending_operation_in(state, uid, operation, None).await
+}
+
+/// [`execute_pending_operation`] for a card that knows its message: what it
+/// makes in the conversation (an MCP result's pictures and sounds) goes under
+/// `file_to`.
+pub(super) async fn execute_pending_operation_in(
+    state: &ChatContext,
+    uid: u32,
+    operation: &Value,
+    file_to: Option<&FileTo>,
 ) -> Result<Value, ToolError> {
     let kind = field_str(operation, "kind").ok_or_else(|| "kind is required".to_string())?;
     if let Some(tool) = Tool::named(kind) {
@@ -1177,7 +1193,7 @@ pub(super) async fn execute_pending_operation(
         };
     }
     match kind {
-        "mcp_call" => unless_turn_stopped(async { Ok(execute_mcp_operation(state, operation).await?) }).await,
+        "mcp_call" => unless_turn_stopped(async { Ok(execute_mcp_operation(state, operation, file_to).await?) }).await,
         READ_TOOL_KIND => execute_read_tool_operation(state, uid, operation).await,
         TASK_DELEGATE_KIND => Ok(execute_task_delegate_operation(state, uid, operation).await?),
         "code_sandbox_save" => Ok(execute_code_sandbox_save(state, uid, operation).await?),

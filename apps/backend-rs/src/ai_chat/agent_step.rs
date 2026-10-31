@@ -393,9 +393,17 @@ impl<'a> AgentLoop<'a> {
     /// Whether a call may run at the same time as other reads: a read tool of
     /// the table that this loop has loaded, that the loop guard does not
     /// refuse, and that is not a card (a row that confirms reads asks the user
-    /// first, and a card stops the loop). Nothing here changes the loop.
+    /// first, and a card stops the loop). An MCP tool counts when its server
+    /// says it only reads and the admin lets it run unasked. Nothing here
+    /// changes the loop.
     fn runs_alongside(&self, call: &ToolCall, step: usize) -> bool {
-        let Some(tool) = Tool::named(&call.name) else { return false };
+        let Some(tool) = Tool::named(&call.name) else {
+            // An MCP tool its server says only reads, which the admin lets run
+            // unasked (`McpHost::runs_alongside`).
+            return self.state.chat.mcp.runs_alongside(&call.name)
+                && self.tools.loaded().iter().any(|def| def.name == call.name)
+                && self.ctx.repeat_guard.refusal(&call.name, &call_signature(&call.name, &call.arguments)).is_none();
+        };
         tool.class() == ToolClass::Read
             && !tool.runs_in_the_conversation()
             && self.tools.loaded().iter().any(|def| def.name == call.name)
@@ -550,7 +558,8 @@ impl<'a> AgentLoop<'a> {
                 // Full access / "always allow" run the card now instead of
                 // stopping the loop (chat-agent-upgrade-2026-09-20.md).
                 let settled = Instant::now();
-                let (mut result, still_pending) = settle_pending_result(self.state, self.uid, self.approval, result).await;
+                let file_to = self.turn.map(FileTo::of_turn);
+                let (mut result, still_pending) = settle_pending_result(self.state, self.uid, self.approval, file_to.as_ref(), result).await;
                 if let Some(pending) = still_pending {
                     return Some(StepEnd::Pending { result: Box::new(result), pending });
                 }
@@ -1021,7 +1030,8 @@ mod tests {
 
     /// What may run together: the plain reads the loop has, not the media
     /// tools (they report progress and take the GPU), not code, not a tool of
-    /// an MCP server or one the loop does not have.
+    /// an MCP server that the host does not know to be a read, or one the loop
+    /// does not have.
     #[tokio::test]
     async fn only_plain_reads_run_alongside() {
         let (state, models) = reads_context(vec![], 4).await;
@@ -1036,6 +1046,42 @@ mod tests {
         for name in ["write_file", "edit_file_replace", "todo_write", "task", "media_transcript", "video_frames", "run_code", "web_search", "mcp__srv__tool", "nothing"] {
             assert!(!agent.runs_alongside(&call(name), 1), "{name}");
         }
+    }
+
+    /// An MCP tool whose server says it only reads, and that the admin lets
+    /// run unasked, runs beside other reads once the loop has loaded it; one
+    /// that writes, or that asks for a card, does not, and ends the run.
+    #[tokio::test]
+    async fn an_mcp_tool_that_only_reads_runs_alongside() {
+        let (state, models) = reads_context(vec![], 4).await;
+        let mapping = |tool: &str, ask: bool, read_only: bool| McpToolMapping { server: "srv".into(), tool: tool.into(), kind: "tool".into(), require_approval: ask, read_only };
+        let seeded = [("look", false, true), ("look_at", false, true), ("write", false, false), ("ask", true, true)];
+        let mut offered = Vec::new();
+        for (tool, ask, read_only) in seeded {
+            let name = format!("mcp__srv__{tool}");
+            state.chat.mcp.seed_for_test(&name, mapping(tool, ask, read_only)).await;
+            offered.push(ToolDef { name, description: String::new(), parameters: json!({"type": "object", "properties": {}}) });
+        }
+        let mut tools = ToolSet::from_offered(offered);
+        for (tool, _, _) in seeded {
+            assert!(tools.load(&format!("mcp__srv__{tool}")).is_some());
+        }
+        let (tx, _rx) = mpsc::channel(256);
+        let policy = ApprovalPolicy::default();
+        let agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, vec![], ChatSessionState::default());
+        let call = |id: &str, tool: &str, arguments: Value| ToolCall { id: id.into(), name: format!("mcp__srv__{tool}"), arguments };
+        assert!(agent.runs_alongside(&call("c", "look", json!({})), 1));
+        for tool in ["write", "ask", "missing"] {
+            assert!(!agent.runs_alongside(&call("c", tool, json!({})), 1), "{tool}");
+        }
+        let mut rest = std::collections::VecDeque::from(vec![
+            call("c2", "look_at", json!({})),
+            call("c3", "write", json!({})),
+            call("c4", "look", json!({"n": 2})),
+        ]);
+        let batch = agent.take_batch(call("c1", "look", json!({})), &mut rest, 4, 1);
+        assert_eq!(batch.iter().map(|call| call.id.as_str()).collect::<Vec<_>>(), ["c1", "c2"], "the write ends the run");
+        assert_eq!(rest.len(), 2);
     }
 
     /// A row that confirms reads makes each read a card, and a card stops the

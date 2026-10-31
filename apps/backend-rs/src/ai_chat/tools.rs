@@ -200,7 +200,11 @@ pub(super) async fn dispatch_tool(
 ) -> Result<ToolResult, ToolError> {
     let Some(tool) = Tool::named(&call.name) else {
         if call.name.starts_with("mcp__") {
-            let mut result = state.chat.mcp.call_tool(&call.name, call.arguments.clone()).await?;
+            // The pictures and sounds of the result go under the turn's message,
+            // and a picture is shown to the model when its row takes them.
+            let file_to = turn.map(FileTo::of_turn);
+            let sink = McpSink { state, file_to: file_to.as_ref(), models: Some(models) };
+            let mut result = state.chat.mcp.call_tool(Some(&sink), &call.name, call.arguments.clone()).await?;
             result.tool = call.name.clone();
             result.call_id = call.id.clone();
             result.step = step;
@@ -2301,7 +2305,7 @@ mod yt_dlp_card_tests {
             let warning = pending["preview"]["warning"].as_str().unwrap_or("");
             assert!(warning.contains("外部サイト"), "{name}: {warning}");
             // Ask mode leaves the card for the user.
-            let (_, still_pending) = settle_pending_result(&state, 1000, &ask, result).await;
+            let (_, still_pending) = settle_pending_result(&state, 1000, &ask, None, result).await;
             assert!(still_pending.is_some(), "{name}");
         }
     }
