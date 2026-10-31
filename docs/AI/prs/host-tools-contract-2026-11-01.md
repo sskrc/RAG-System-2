@@ -71,4 +71,6 @@
 
 ## dev での確かめ
 
-(下に書く)
+- コミット `13bc0d92` の `git archive HEAD` を別名の clean-src (`clean-src-b3a`) に展開し、`fs`・`rag_index_worker`・`rag_parse` を `RAG_BUILD_*` を渡して作り直した (2 分 54 秒)。`rag-backend` と `rag-index-worker` を入れ直し、`/api/fs/system/version` が `13bc0d92`・`dirty: false`。スキーマは変えていない。展開した木は確かめた後に消した。
+- `/api/fs/ai/status` の `tools` は前と同じ 28 個。呼び手のツールを渡す道が無いので、この段の挙動は呼び手が空のときと変わらないことの確かめ。無認証 dev の `POST /api/fs/ai/chat` (会話を作らない) にひとこと挨拶を頼み、`thinking`・`draft_token`・`context`・`metadata`・`done` が返って、ターンが前どおり通ることを確かめた。
+- 呼び手を実際につないだ確かめは、渡す道ができる B3b (ファイルのツール) 以降。この段の全部の道は試験の呼び手と偽の LLM が通している。
