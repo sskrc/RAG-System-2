@@ -130,7 +130,7 @@ export const mergePresentedFiles = (existing: PresentedFileItem[] = [], incoming
 
 // Minimal Inode for the Thumbnail component; real metadata is resolved when the preview opens.
 // The id and content version let the thumbnail ask again when the worker has
-// made one (usePresentedThumbnails).
+// made one (PresentedThumbnailSync in RagSystemChat).
 export const presentedFileToInode = (file: PresentedFileItem): Inode => ({
     id: file.ino ?? 0,
     content_version: file.content_version ?? undefined,

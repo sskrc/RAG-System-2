@@ -659,7 +659,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // the loop: while a batch runs, the loop keeps going round to drain the
     // cheap queues and to start more batches on groups that are still free
     // (`workers::stage_batch`).
-    let mut stages = StageRunner::new(queue.clone(), gpu, crate::common::llm::LlmHttp::of(&config.clients), &worker_id, TASK_LEASE_SECONDS);
+    let mut stages = StageRunner::new(queue.clone(), gpu, &worker_id, TASK_LEASE_SECONDS);
     let mut gate = IngestionGate::default();
 
     loop {
@@ -743,7 +743,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         };
         if !coordinated.is_empty() {
             progressed = true;
-            let _leases = LeaseKeeper::start(queue.clone(), None, &coordinated, &worker_id, TASK_LEASE_SECONDS, None);
+            let _leases = LeaseKeeper::start(queue.clone(), None, &coordinated, &worker_id, TASK_LEASE_SECONDS);
             for task in &coordinated {
                 tracing::info!(task_id = task.id, kind = %task.kind, "RAG index worker coordinating a task");
                 match coordinate_or_finalize(&config, &backend, &qdrant, task, &remote_flags).await

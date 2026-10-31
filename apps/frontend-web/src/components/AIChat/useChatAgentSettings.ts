@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiClient, apiUrl, routes } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
-import { useConfig } from '../../contexts/ConfigContext';
-import { useUser } from '../UserContext';
+import { useChatHost } from './chatHost';
 import { readAlwaysAllow, readChatPreference, writeAlwaysAllow, writeChatPreference } from './chatPreferences';
 import { cameraOffered as chatCameraOffered } from './chatImagePolicy';
 import { isRowScopedKey, keysInScope, type AlwaysAllowGrant } from './operationFollowUp';
@@ -47,8 +46,7 @@ export const useChatAgentSettings = (
     activeSessionId: string | null,
     setSessionModel: (id: string, modelId: string | null) => Promise<void>,
 ) => {
-    const { config: shellConfig } = useConfig();
-    const { user } = useUser();
+    const { user, fullAccessEnabled } = useChatHost();
     const uid = user?.uid;
     const [status, setStatus] = useState<AiStatus | null>(null);
     const [modelId, setModelId] = useState<string>(() => readChatPreference('modelId', uid) || '');
@@ -108,7 +106,7 @@ export const useChatAgentSettings = (
     const speechOutput = status?.speech_output === true;
     const tools = status?.tools ?? NO_TOOLS;
     const cameraOffered = chatCameraOffered(activeModel, models);
-    const fullAccessAllowed = shellConfig?.ai_chat_full_access_enabled !== false;
+    const fullAccessAllowed = fullAccessEnabled;
     const effectivePermissionMode: PermissionMode = fullAccessAllowed ? permissionMode : 'ask';
 
     const selectModel = useEventCallback((id: string) => {

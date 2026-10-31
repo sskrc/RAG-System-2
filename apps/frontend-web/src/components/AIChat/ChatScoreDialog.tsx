@@ -1,6 +1,6 @@
 /**
  * A score the chat kept (a music generation's `.abc` with `output=chat`),
- * open in the explorer's score viewer over the conversation
+ * open in the host's score viewer over the conversation
  * (yue2-music-backends-2026-10-29.md §6).
  *
  * It is no file of the user's, so the file preview, which reads a file by
@@ -16,10 +16,9 @@ import { X } from 'lucide-react';
 import { apiFetch, isAbortLike } from '../../lib/api';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import StatusPane from '../common/StatusPane';
+import { useChatHost } from './chatHost';
 import type { ChatAttachment } from './chatTypes';
 import styles from './ChatScoreDialog.module.css';
-
-const AbcScoreViewer = React.lazy(() => import('../FileExplorer/Viewers/Specialized/AbcScoreViewer'));
 
 interface ChatScoreDialogProps {
     attachment: ChatAttachment;
@@ -29,6 +28,7 @@ interface ChatScoreDialogProps {
 const ChatScoreDialog: React.FC<ChatScoreDialogProps> = ({ attachment, onClose }) => {
     const { t } = useTranslation();
     const titleId = useId();
+    const { ScoreViewer } = useChatHost();
     const layerRef = useModalLayer('all', { onEscape: onClose });
     const url = attachment.previewUrl;
     // The bytes of the score at `url`, or `null` when they could not be read.
@@ -56,7 +56,7 @@ const ChatScoreDialog: React.FC<ChatScoreDialogProps> = ({ attachment, onClose }
     else {
         body = (
             <React.Suspense fallback={loading}>
-                <AbcScoreViewer fileUuid="" filename={attachment.name} bytes={current.bytes} readOnly />
+                <ScoreViewer filename={attachment.name} bytes={current.bytes} />
             </React.Suspense>
         );
     }

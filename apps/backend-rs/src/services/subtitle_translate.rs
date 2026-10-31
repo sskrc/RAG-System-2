@@ -493,6 +493,14 @@ impl<'a> Translator<'a> {
             serde_json::json!({"role": "user", "content": request_body(context, sources, language, limits.as_deref(), dub.as_ref().and_then(|dub| dub.too_long))}),
         ];
         let _slot = self.slots.acquire(self.client.row()).await;
+        // The row's model, used for the call (the arbiter's table).
+        let _model = crate::common::gpu_group::use_llm(
+            self.client.row(),
+            crate::common::arbiter::gpu::LeaseClass::Interactive,
+            crate::common::gpu_group::CHAT_MODEL_WAIT,
+        )
+        .await
+        .map_err(|busy| busy.to_string())?;
         let reply = tokio::time::timeout(
             CALL_TIMEOUT,
             self.client.chat(self.catalog, messages, None, false, &mut (), std::future::pending()),

@@ -1223,7 +1223,7 @@ pub async fn start_photo_index_worker(
     let queue: &dyn QueueClient = task_queue.as_ref();
     // Who holds the GPU groups: the arbiter, the index worker's too.
     let gpu = crate::common::arbiter::local_gpu();
-    let mut stages = StageRunner::new(task_queue.clone(), gpu.clone(), crate::common::llm::LlmHttp::of(&app.clients), &worker_id, TASK_LEASE_SECONDS);
+    let mut stages = StageRunner::new(task_queue.clone(), gpu.clone(), &worker_id, TASK_LEASE_SECONDS);
     if let Err(error) = queue.reset_worker(&worker_id).await {
         tracing::error!(%error, "photo index worker startup reset failed");
     }
@@ -1370,7 +1370,7 @@ impl StageProcessor for PhotoStages {
 
     async fn run(&self, stage: Stage, turn: Arc<GroupTurn>, batch: Vec<Task>) {
         let task_ai_client = PhotoIndexAiClient::for_row(self.ai.clone(), &turn.chosen);
-        // The runner emptied the group: warm our own model.
+        // The runner took the use of our model: warm it.
         task_ai_client.load().await;
 
         // 画像をまとめて送る。チャット優先の譲渡とリース延長はバッチ境界

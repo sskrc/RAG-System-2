@@ -1,7 +1,7 @@
 import { useRef } from 'react';
-import { useUserJobs, type JobSeed } from '../../contexts/UserJobsContext';
 import useEventCallback from '../../hooks/useEventCallback';
-import type { JobKind } from '../../services/UserJobService';
+import type { JobKind } from '../../types/userJobs.generated';
+import { useChatHost, type JobSeed } from './chatHost';
 
 type JobFields = Record<string, unknown>;
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -31,7 +31,7 @@ export const chatJobSeed = (job: JobFields): JobSeed => ({
  * again are asked about by `useJobRows`.
  */
 export const useChatJobs = () => {
-    const { track } = useUserJobs();
+    const { track } = useChatHost().jobs;
     const registeredRef = useRef(new Set<string>());
 
     const registerJobs = useEventCallback((jobs: JobFields[]) => {

@@ -238,8 +238,6 @@ pub(super) async fn caption_image_payload(
     (caption_text, caption_warnings, failed)
 }
 
-/// Evict whatever is resident on every endpoint of `group` (Ollama models
-/// via keep_alive 0, service processes via their unload API).
 /// Pause at an item boundary while a chat claims the group this batch
 /// holds (`GroupTurn::yield_to_chat`): a chat turn only ever waits for the
 /// item in flight. A batch with no group (captions with no row checked) has
@@ -315,8 +313,8 @@ async fn reused_caption_result(
     Some(result)
 }
 
-/// Caption every claimed task while the vision model is resident, then let
-/// its server go of its models (verified).
+/// Caption every claimed task while the vision model is resident (the batch
+/// holds a use of it at the arbiter, which unloads what was there before).
 pub(super) async fn process_caption_batch(
     backend: &BackendClient,
     ollama_client: &AiServices,
@@ -332,10 +330,6 @@ pub(super) async fn process_caption_batch(
         }
     };
     let captioner = remote_flags.active_caption.as_ref().map(|row| ollama_client.llm(row));
-    // Clear anything resident (e.g. the chat model) before captioning.
-    if let (Some(_), Some(captioner)) = (caption_selection.model.as_ref(), captioner.as_ref()) {
-        captioner.server().release().await;
-    }
     if let (Some(model), Some(row)) = (caption_selection.model.as_deref(), remote_flags.active_caption.as_ref()) {
         if row.reach() == crate::common::config::RowReach::HostedApi {
             // Every image and video frame in this batch leaves the machine
@@ -480,10 +474,6 @@ pub(super) async fn process_caption_batch(
             }
         };
         report_stage_unless_down(backend, task, result, answers).await;
-    }
-
-    if let (Some(_), Some(captioner)) = (caption_selection.model.as_ref(), captioner.as_ref()) {
-        captioner.server().release().await;
     }
 }
 

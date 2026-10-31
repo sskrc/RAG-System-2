@@ -4,7 +4,7 @@ import { parseMidiLinear } from './parseMidiLinear';
 import * as Tone from 'tone';
 import { Square, Music, Volume2, Layers } from 'lucide-react';
 import VerticalResetSlider from './VerticalResetSlider';
-import PlaybackToggleButton from './PlaybackToggleButton';
+import PlaybackToggleButton from '../../../common/PlaybackToggleButton';
 import { UtaformatixService } from '../../../../services/UtaformatixService';
 import { MusicXmlPlaybackService } from '../../../../services/MusicXmlPlaybackService';
 import { isMusicXmlFile } from '../../../../utils/fileUtils';

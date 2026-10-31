@@ -8,10 +8,10 @@ vi.mock('../../../lib/api', async () => {
     const { apiUrl, routes } = await vi.importActual<typeof import('../../../lib/api/routes')>('../../../lib/api/routes');
     return { apiClient: { get: (...args: unknown[]) => get(...args) }, apiUrl, routes };
 });
-vi.mock('../../../contexts/ConfigContext', () => ({ useConfig: () => ({ config: null }) }));
-vi.mock('../../UserContext', () => ({ useUser: () => ({ user: { uid: 1000 } }) }));
 
 const { useChatAgentSettings } = await import('../useChatAgentSettings');
+const { fakeChatHost } = await import('./fakeChatHost');
+const { WithChatHost } = await import('./WithChatHost');
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -29,15 +29,20 @@ let host: HTMLElement;
 let root: Root;
 let settings: Settings;
 
-const Probe = ({ out }: { out: (value: Settings) => void }) => {
-    out(useChatAgentSettings(null, async () => undefined));
-    return null;
-};
+const HOST = fakeChatHost({ user: { uid: 1000, is_admin: false } });
 
-const ProbeIn = ({ sessionId, out }: { sessionId: string; out: (value: Settings) => void }) => {
+const Reader = ({ sessionId, out }: { sessionId: string | null; out: (value: Settings) => void }) => {
     out(useChatAgentSettings(sessionId, async () => undefined));
     return null;
 };
+
+const Probe = ({ out }: { out: (value: Settings) => void }) => (
+    <WithChatHost host={HOST}><Reader sessionId={null} out={out} /></WithChatHost>
+);
+
+const ProbeIn = ({ sessionId, out }: { sessionId: string; out: (value: Settings) => void }) => (
+    <WithChatHost host={HOST}><Reader sessionId={sessionId} out={out} /></WithChatHost>
+);
 
 beforeEach(() => {
     window.localStorage.clear();

@@ -8,11 +8,14 @@
 //! never kept: the scratch file is removed however the request ends.
 //!
 //! The group's priority follows the chat's (`InteractiveLease::for_tool`, held
-//! under a holder named for the user). The chat model is **not** unloaded and
-//! whisper is left loaded: on dev, evicting the model for each recording cost
-//! the next answer 7 to 30 seconds, and keeping both resident cost about one
-//! second (voice-input-whisper-group-2026-10-24.md). Whisper leaves the GPU
-//! when another job takes the group (`gpu_group`), as every service does.
+//! under a holder named for the user), and whisper's model is used through
+//! the arbiter's table (`gpu_group::use_endpoint`): a model another call is
+//! using is waited for, never unloaded, and whisper is not unloaded while a
+//! recording is in it. With no sizes known (ai-router-2026-11-01.md section
+//! 3, rule 4) the idle chat model goes when whisper is loaded, which the old
+//! rule of leaving both resident did not do: it saved the next answer 7 to 30
+//! seconds on dev (voice-input-whisper-group-2026-10-24.md). Groups whose
+//! sizes the router measures (a later step) take both again.
 
 use super::*;
 use crate::common::arbiter::media::MediaJobClass;
@@ -131,10 +134,14 @@ pub(crate) async fn transcribe_voice(state: &ChatContext, uid: u32, recording: V
         return Err(VoiceRefusal::Unavailable("voice input is not available".to_string()));
     };
     // Priority over the index on the group, under this user's name; held for
-    // the request, and the models are left where they are.
+    // the request. Whisper's model is used through the arbiter's table: what
+    // another is using is waited for, and what is idle makes room.
     let holder = format!("voice-input-{uid}");
     let Some(_turn) = crate::common::arbiter::gpu::InteractiveLease::for_tool(&whisper.group, &holder, GROUP_WAIT, || {}).await else {
         return Err(VoiceRefusal::GroupBusy("the GPU is busy with the index; try again in a moment".to_string()));
+    };
+    let Ok(_model) = crate::common::gpu_group::use_endpoint(whisper, crate::common::arbiter::gpu::LeaseClass::Interactive, GROUP_WAIT).await else {
+        return Err(VoiceRefusal::GroupBusy("the GPU is busy with another model; try again in a moment".to_string()));
     };
     let started = Instant::now();
     let result: Result<TranscriptionResult, String> =

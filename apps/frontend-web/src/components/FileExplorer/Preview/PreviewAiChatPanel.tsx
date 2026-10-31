@@ -4,8 +4,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import styles from './PreviewAiChatPanel.module.css';
 
-// Lazy: the chat imports the preview (to open the files it mentions).
-const AIChat = React.lazy(() => import('../../AIChat/AIChat'));
+// Lazy: RAG-System's chat host imports the preview (to open the files the chat mentions).
+const RagSystemChat = React.lazy(() => import('../../RagSystemChat/RagSystemChat'));
 
 interface PreviewAiChatPanelProps {
   open: boolean;
@@ -41,7 +41,7 @@ const PreviewAiChatPanel: React.FC<PreviewAiChatPanelProps> = ({ open, fileUuid,
           </button>
           <div className={styles.aiChatBody}>
             <React.Suspense fallback={<div className="status-pane status-pane--filled">{t('preview.loadingPreview')}</div>}>
-              <AIChat selectedFileUuid={fileUuid} autoFocus embedded />
+              <RagSystemChat selectedFileUuid={fileUuid} autoFocus embedded />
             </React.Suspense>
           </div>
         </motion.aside>

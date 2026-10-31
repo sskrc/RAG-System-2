@@ -105,7 +105,6 @@ pub struct Separation {
     /// The job counts on the row's group from its start to its end, waiting
     /// included (`services::row_choice`).
     _row_use: crate::services::row_choice::RowUse,
-    endpoints: Vec<AiEndpoint>,
     clients: crate::common::http::Clients,
     model: String,
     stems: Vec<String>,
@@ -226,7 +225,6 @@ pub async fn plan(
         source,
         row,
         _row_use: row_use,
-        endpoints: settings.ai_endpoints.clone(),
         clients: app.clients.clone(),
         model: chosen.id.clone(),
         stems: chosen.stems.clone(),
@@ -271,7 +269,7 @@ impl Separation {
             .map(|stem| ExpectedOutput::new(Some(stem.clone()), OutputShape::Audio, separation_stem_max_bytes(wav_bytes)))
             .collect();
         let start = RemoteStart::Separate { wav: wav.clone(), options: SeparationOptions { model: self.model.clone(), stems: Some(self.stems.clone()) } };
-        let mut remote = RemoteAiWork::new(start, expect, self.row.clone(), self.endpoints.clone(), self.clients.clone())?.with_destinations(raw.clone());
+        let mut remote = RemoteAiWork::new(start, expect, self.row.clone(), self.clients.clone())?.with_destinations(raw.clone());
         if self.beside_turn {
             remote = remote.beside_turn();
         }

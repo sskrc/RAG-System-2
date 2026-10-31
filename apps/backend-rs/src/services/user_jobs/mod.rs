@@ -1070,7 +1070,6 @@ pub async fn start_job_on(
             segment_seconds: dubbing::SEGMENT_SECONDS,
             row,
             row_use: Some(row_use),
-            endpoints: settings.ai_endpoints.clone(),
             clients: app.clients.clone(),
         };
         let names = dubbing::segment_names(work.segments());

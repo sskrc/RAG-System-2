@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import ToolTraceView from '../ToolTraceView';
+import { WithChatHost } from './WithChatHost';
 import type { Message, PendingOperation, ToolTraceItem } from '../chatTypes';
 import type { QuestionAnswer } from '../operationFollowUp';
 import { answerLines, answersComplete, answersToSend, choiceAnswersAtOnce, openQuestionId, questionsOf, spokenQuestions, toggleChoice } from '../askUser';
@@ -27,6 +28,7 @@ const mount = (trace: ToolTraceItem) => {
     const host = document.createElement('div');
     const root = createRoot(host);
     act(() => root.render(
+        <WithChatHost>
         <ToolTraceView
             traces={[trace]}
             isMobile={false}
@@ -36,7 +38,8 @@ const mount = (trace: ToolTraceItem) => {
             onAnswerQuestion={(_: PendingOperation, given: QuestionAnswer[]) => { answers.push(given); }}
             onAllowKindAlways={noop}
             onOpenVideoAt={noop}
-        />,
+        />
+        </WithChatHost>,
     ));
     const button = (text: string) => [...host.querySelectorAll('button')].find((item) => item.textContent?.includes(text));
     const type = (index: number, value: string) => {

@@ -290,6 +290,12 @@ async fn hold_gpu(run: &JobRun, beside_turn: bool) -> Result<super::remote_ai::G
     super::remote_ai::hold_job_group(&crate::common::arbiter::arbiter().local_group(), run, beside_turn).await
 }
 
+/// The upscaler's place in the local group's table: its own service, with no
+/// model name (the binary loads the one it is asked for each run).
+fn upscaler_key() -> crate::common::arbiter::models::ModelKey {
+    crate::common::arbiter::models::ModelKey::new(&crate::common::arbiter::arbiter().local_group(), "upscaler", "")
+}
+
 /// How the model is run: on the GPU group held for each device (a job) or
 /// not (the benchmark), each attempt with a time limit or not.
 struct Attempts<'a> {
@@ -322,6 +328,13 @@ impl Attempts<'_> {
                     // turn could not have the group.
                     Err(error) => return Err(error),
                 },
+                _ => None,
+            };
+            // The model is a use of the local group's table, as every model
+            // is: the idle ones of the group go first, and a chat call that
+            // comes meanwhile waits for it.
+            let _model = match (device, self.hold_gpu) {
+                (DeviceMode::Auto, true) => Some(super::remote_ai::use_job_model(&upscaler_key(), self.run, self.beside_turn).await?),
                 _ => None,
             };
             let mut device_failed = false;

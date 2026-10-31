@@ -8,7 +8,7 @@ import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { isExternalUrl } from './hlsManifest';
 import VideoPlayer from '../Video/VideoPlayer';
-import PlaybackToggleButton from '../Audio/PlaybackToggleButton';
+import PlaybackToggleButton from '../../../common/PlaybackToggleButton';
 import { usePlayerShortcuts } from '../Common/mediaShortcuts';
 import { attachHls, type HlsManifest } from '../Video/mediaSources';
 import styles from './PlaylistPreview.module.css';

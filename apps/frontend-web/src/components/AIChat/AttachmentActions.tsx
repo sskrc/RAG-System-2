@@ -10,7 +10,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, FolderInput } from 'lucide-react';
-import PathPickerModal from '../common/PathPickerModal';
+import { useChatHost } from './chatHost';
 import { apiClient, apiUrl, errorMessage, routes } from '../../lib/api';
 import type { ChatAttachment } from './chatTypes';
 import { serverFileId } from './chatAttachments';
@@ -21,6 +21,7 @@ type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved'; path: 
 /** "Save to folder": the folder is chosen in the picker; the answer is said beside the button. */
 const SaveToFolder: React.FC<{ id: string; name: string }> = ({ id, name }) => {
     const { t } = useTranslation();
+    const { PathPicker } = useChatHost();
     const [picking, setPicking] = useState(false);
     const [state, setState] = useState<SaveState>({ kind: 'idle' });
     const label = t('chat.attachments.saveToFolder', { name });
@@ -60,7 +61,7 @@ const SaveToFolder: React.FC<{ id: string; name: string }> = ({ id, name }) => {
                 {said}
             </span>
             {picking && (
-                <PathPickerModal
+                <PathPicker
                     isOpen
                     onClose={() => setPicking(false)}
                     pick="folder"

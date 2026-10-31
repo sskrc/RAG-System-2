@@ -1,29 +1,24 @@
 /**
  * The files an answer pointed at (`present_files`), under its bubble.
  *
- * Split out of `AIChat.tsx` (4,092 lines) as rendering only. Opening a file
- * belongs to the chat, which owns the preview overlay, so both ways of
- * opening one come in as props.
+ * RAG-System's drawing of them (`ChatHost.PresentedFiles`): thumbnails come
+ * from the explorer's own `Thumbnail`. Opening a file belongs to the chat,
+ * which owns the preview overlay, so both ways of opening one come in as
+ * props.
  */
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink } from 'lucide-react';
 import { Thumbnail } from '../FileExplorer/Components/Thumbnail';
-import type { PresentedFileItem } from './chatTypes';
-import { presentedFileFolder, presentedFileLayout, presentedFileToInode } from './chatMessages';
+import type { ChatPresentedFilesProps } from '../AIChat/chatHost';
+import type { PresentedFileItem } from '../AIChat/chatTypes';
+import { presentedFileFolder, presentedFileLayout, presentedFileToInode } from '../AIChat/chatMessages';
 import styles from './PresentedFiles.module.css';
-
-interface PresentedFilesProps {
-    items: PresentedFileItem[];
-    /** Open `file` in the preview overlay, paging through `siblings`. */
-    onOpenPreview: (file: PresentedFileItem, siblings: PresentedFileItem[]) => void;
-    onOpenInExplorer: (file: PresentedFileItem) => void;
-}
 
 // One line per fact: the note once per call, the folder once when shared,
 // pictures as thumbnails (ai-chat-presented-files-layout-2026-09-28.md).
-const PresentedFiles: React.FC<PresentedFilesProps> = ({ items, onOpenPreview, onOpenInExplorer }) => {
+const PresentedFiles: React.FC<ChatPresentedFilesProps> = ({ items, onOpenPreview, onOpenInExplorer }) => {
     const { t } = useTranslation();
     if (items.length === 0) return null;
     const layout = presentedFileLayout(items);

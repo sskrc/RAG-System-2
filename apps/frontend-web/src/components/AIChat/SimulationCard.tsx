@@ -2,7 +2,7 @@ import React, { useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Code2, Maximize2, Play, Square, X } from 'lucide-react';
-import ScriptedPreviewFrame from '../FileExplorer/Viewers/Common/ScriptedPreviewFrame';
+import ScriptedPreviewFrame from '../common/ScriptedPreviewFrame';
 import type { SimulationRef } from './chatTypes';
 import { useSimulationHtml } from './useSimulationHtml';
 import { useModalLayer } from '../../hooks/useModalLayer';

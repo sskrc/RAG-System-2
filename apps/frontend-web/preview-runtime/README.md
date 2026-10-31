@@ -7,7 +7,7 @@ iframe の `sandbox` には `allow-same-origin` を付けないので、中の�
 プレビューするファイルが import できるのもこの 3 つだけで、ほかのモジュールを import するとエラーを表示する。
 
 iframe に文書を渡すのに `srcDoc` は使わない。srcdoc の文書はアプリの CSP を引き継ぎ、その CSP がインラインのスクリプトを許さないためである。
-iframe は `/preview-frame.html` を読み込んで、準備ができたことを親に知らせる。親は組み立てた文書を postMessage で送り、iframe はそれを `document.write` で書き込む (`src/components/FileExplorer/Viewers/Common/ScriptedPreviewFrame.tsx`、`public/preview-frame.js`)。
+iframe は `/preview-frame.html` を読み込んで、準備ができたことを親に知らせる。親は組み立てた文書を postMessage で送り、iframe はそれを `document.write` で書き込む (`src/components/common/ScriptedPreviewFrame.tsx`、`public/preview-frame.js`)。
 本番では、`async-setup.sh` が書く Caddyfile が `/preview-frame.html` にアプリとは別の CSP (`sandbox allow-scripts allow-popups`) を付ける。
 `public/preview-frame.js` はモジュールではなく普通のスクリプトにしてある。先にモジュールが読み込まれていると、書き込んだ文書の importmap をブラウザが受け付けないため。
 

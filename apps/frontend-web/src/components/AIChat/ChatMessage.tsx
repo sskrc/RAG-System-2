@@ -1,7 +1,7 @@
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
-import { useUser } from '../UserContext';
+import { useChatHost } from './chatHost';
 import { Bot, Copy, Crown, Loader2, Pencil, User } from 'lucide-react';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { formatSize } from '../../utils/fileUtils';
@@ -14,7 +14,6 @@ import {
 import { downloadStageLabel } from './chatStreamEvents';
 import type { JobRow } from './useJobRows';
 import MessageAttachments from './MessageAttachments';
-import PresentedFiles from './PresentedFiles';
 import ToolTraceView, { TodoList } from './ToolTraceView';
 import type { QuestionAnswer } from './operationFollowUp';
 import { StoredThinking } from './ThinkingPanel';
@@ -89,7 +88,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     onDeleteCameraWords,
 }) => {
     const { t } = useTranslation();
-    const { user } = useUser();
+    const { user, PresentedFiles } = useChatHost();
     const assistant = message.role === 'assistant';
     const attachments = attachmentsToShow(message);
     return (

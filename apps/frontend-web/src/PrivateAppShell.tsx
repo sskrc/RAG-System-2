@@ -17,7 +17,7 @@ const Dashboard = lazy(() => import('./components/Dashboard/Dashboard'));
 const FileExplorer = lazy(() => import('./components/FileExplorer/FileExplorer'));
 const PhotoExplorer = lazy(() => import('./components/Photos/PhotoExplorer'));
 const LogViewer = lazy(() => import('./components/LogViewer/LogViewer'));
-const ChatInterface = lazy(() => import('./components/AIChat/AIChat'));
+const ChatInterface = lazy(() => import('./components/RagSystemChat/RagSystemChat'));
 const Settings = lazy(() => import('./components/Settings/Settings'));
 const SetupWizard = lazy(() => import('./components/SetupWizard'));
 const BackendOffline = lazy(() => import('./components/BackendOffline'));

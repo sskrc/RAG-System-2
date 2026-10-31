@@ -354,6 +354,52 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // A file opened from the chat takes a history entry (ChatHost.BackLayer):
+  // Back closes the preview and the chat stays; closing it by hand takes the
+  // entry away again, so the next Back does not land on a dead one.
+  'chat-preview-back': async () => {
+    const notes = files[3];
+    const conv = conversation('c-back', 'メモを見せる', [
+      U('メモを見せて'),
+      A('これです。', { presented_files: [{ path: '/docs/notes.md', filename: 'notes.md', uuid: notes.file_uuid, ino: notes.id, content_version: 1, size: notes.size }] }),
+    ]);
+    const base = chatRoutes({ active: conv });
+    const routes = async (u, request) => {
+      if (/\/photos\/assets\/by-file\//.test(u.pathname)) return { status: 404, body: '{"error":"not_found"}' };
+      return base(u, request);
+    };
+    const cdp = await launch({ dir: OUT, width: 1440, height: 1000 });
+    try {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+      await mockApi(cdp, { inodesByParent: { 1: files }, shell: { ai_processing_enabled: true }, routes });
+      await cdp.send('Page.navigate', { url: APP + '/chat' });
+      const row = `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes('メモを見せる'))?.querySelector('button')`;
+      if (!(await waitFor(cdp, `!!(${row})`, 40000))) return { ok: false, detail: 'session list' };
+      await evaluate(cdp, `(${row}).click()`);
+      const tile = `[...document.querySelectorAll('.chat-message button')].find((b) => b.textContent.includes('notes.md') && !b.getAttribute('aria-label'))`;
+      if (!(await waitFor(cdp, `!!(${tile})`, 40000))) return { ok: false, detail: 'tile' };
+      const open = async () => {
+        await evaluate(cdp, `(${tile}).click()`);
+        return waitFor(cdp, `!!document.querySelector('.full-preview-card')`, 30000);
+      };
+      const state = () => evaluate(cdp, `({ path: location.pathname, preview: !!document.querySelector('.full-preview-card'), chat: !!document.querySelector('.chat-message') })`);
+      const opened = await open();
+      await sleep(500);
+      const length = await evaluate(cdp, `history.length`);
+      await evaluate(cdp, `history.back()`);
+      const closedByBack = await waitFor(cdp, `!document.querySelector('.full-preview-card')`, 10000);
+      const afterBack = await state();
+      const reopened = await open();
+      await sleep(500);
+      await pressKey(cdp, 'Escape');
+      const closedByHand = await waitFor(cdp, `!document.querySelector('.full-preview-card')`, 10000);
+      await sleep(500);
+      const afterHand = await state();
+      const ok = opened && closedByBack && afterBack.path === '/chat' && afterBack.chat && reopened && closedByHand && afterHand.path === '/chat' && afterHand.chat;
+      return { ok, detail: { opened, length, closedByBack, afterBack, reopened, closedByHand, afterHand } };
+    } finally { cdp.close(); }
+  },
+
   // A sideways swipe on a phone steps to the next file.
   'swipe': async () => {
     const h = harness();

@@ -2,7 +2,7 @@ import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } f
 import { useTranslation } from 'react-i18next';
 import { Volume2, VolumeX, Settings, Activity, Waves, Image as ImageIcon, FileText } from 'lucide-react';
 import VerticalResetSlider from './VerticalResetSlider';
-import PlaybackToggleButton from './PlaybackToggleButton';
+import PlaybackToggleButton from '../../../common/PlaybackToggleButton';
 import TranscriptPanel from '../Common/TranscriptPanel';
 import {
     FRAME_STEP_SECONDS,

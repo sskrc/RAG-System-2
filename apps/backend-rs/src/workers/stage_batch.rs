@@ -4,15 +4,19 @@
 //! arbiter lends, while the other groups run batches of their own.
 //!
 //! The procedure is one: look for work, take a free group (least contended
-//! first), claim the batch, empty the group, keep the leases alive, step
-//! aside for a chat at each item, empty the group again, give it back. The
-//! RAG and the photo index each wrote it, and it drifted: only the RAG ran
-//! groups side by side, and the photo index neither emptied the group when
+//! first), claim the batch, take a use of the stage's model, keep the leases
+//! alive, step aside for a chat at each item, give the model and the group
+//! back. Emptying the group is the arbiter's table's (`arbiter::models`,
+//! ai-router-2026-11-01.md section 3): the batch holds its model while it
+//! works, and whoever needs the room next has the idle one unloaded. The RAG
+//! and the photo index each wrote the procedure, and it drifted: only the RAG
+//! ran groups side by side, and the photo index neither emptied the group when
 //! it stepped aside for a chat nor after. What a stage does with its items
 //! is the worker's ([`StageProcessor`]).
 
 use crate::common::arbiter::gpu::LeaseClass;
-use crate::common::arbiter::protocol::{GpuClient, GpuRequest};
+use crate::common::arbiter::models::{ModelKey, ModelRenewed};
+use crate::common::arbiter::protocol::{GpuClient, GpuRequest, ModelRequest, MAX_WAIT_SECONDS};
 use crate::common::config::AiEndpoint;
 use crate::services::task_queue::protocol::{ClaimRequest, QueueClient, QueueResult, WaitRequest};
 use crate::stores::task_kind::{Stage, StageFailure, Task, TaskKind};
@@ -47,21 +51,20 @@ pub trait StageProcessor: Send + Sync + 'static {
     /// The tasks of a stage with no endpoint at all: run without a model,
     /// or failed (a table with no row for the service has no such service).
     async fn without_endpoint(&self, stage: Stage, batch: Vec<Task>);
-    /// One batch, on the group `turn` holds, emptied before and after by the
-    /// runner. Calls [`GroupTurn::yield_to_chat`] between items.
+    /// One batch, on the group `turn` holds, with the use of its model the
+    /// runner took. Calls [`GroupTurn::yield_to_chat`] between items.
     async fn run(&self, stage: Stage, turn: Arc<GroupTurn>, batch: Vec<Task>);
 }
 
-/// A batch's hold of a group: the endpoint it runs on, and the means to
-/// step aside for a chat.
+/// A batch's hold of a group: the endpoint it runs on, its use of the
+/// endpoint's model, and the means to step aside for a chat.
 pub struct GroupTurn {
     pub gpu: Arc<dyn GpuClient>,
-    /// The AI client (it unloads the group's models).
-    pub http: crate::common::llm::LlmHttp,
-    /// The endpoint table, to empty the group.
-    pub endpoints: Vec<AiEndpoint>,
     pub chosen: AiEndpoint,
     pub holder: String,
+    /// The id of the batch's use of its model at the arbiter, while it has
+    /// one (never held across an await: the lease keeper reads it).
+    model_use: parking_lot::Mutex<Option<String>>,
 }
 
 impl std::fmt::Debug for GroupTurn {
@@ -71,45 +74,117 @@ impl std::fmt::Debug for GroupTurn {
 }
 
 impl GroupTurn {
+    pub fn new(gpu: Arc<dyn GpuClient>, chosen: AiEndpoint, holder: &str) -> Self {
+        Self { gpu, chosen, holder: holder.to_string(), model_use: parking_lot::Mutex::new(None) }
+    }
+
     /// Whether the batch runs on a device of ours: a hosted API holds no
     /// local GPU, and pausing for a chat would free nothing.
     pub fn is_local(&self) -> bool {
-        crate::common::config::row_reach(&self.chosen.url) != crate::common::config::RowReach::HostedApi
+        crate::common::gpu_group::takes_gpu(&self.chosen.url)
     }
 
-    /// Unload every model of the group, so the next one never overlaps.
-    pub async fn empty_group(&self) {
-        crate::common::gpu_group::unload_group_endpoints(&self.http, &self.endpoints, &self.chosen.group, &[]).await;
+    fn model_key(&self) -> ModelKey {
+        crate::common::gpu_group::endpoint_key(&self.chosen)
     }
 
-    /// Pause at an item boundary while a chat claims the group: empty it,
-    /// mark the hold as yielded (the chat's turn waits for that), wait for
-    /// the claim to end, and empty it again (the chat's model is on it).
-    /// A chat turn only ever waits for the one item in flight.
+    /// Take a use of the batch's model, waiting as long as it takes: the
+    /// arbiter lets the models in use finish and unloads the idle ones. The
+    /// group's hold is kept alive meanwhile by [`LeaseKeeper`]. A batch on a
+    /// hosted API has no model of ours to take.
+    pub async fn take_model(&self) {
+        if !self.is_local() || self.model_use.lock().is_some() {
+            return;
+        }
+        let request = ModelRequest {
+            key: self.model_key(),
+            holder: self.holder.clone(),
+            class: LeaseClass::Batch,
+            lease_seconds: GPU_LEASE_SECONDS,
+            wait_seconds: MAX_WAIT_SECONDS,
+        };
+        loop {
+            match self.gpu.acquire_model(&request).await {
+                Ok(Some(granted)) => {
+                    *self.model_use.lock() = Some(granted);
+                    return;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(group = self.chosen.group, %error, "batch could not ask the arbiter for its model");
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
+        }
+    }
+
+    /// Give the model back: it stays loaded until another needs the room.
+    pub async fn give_model(&self) {
+        let id = self.model_use.lock().take();
+        if let Some(id) = id {
+            if let Err(error) = self.gpu.release_model(&id, &self.holder).await {
+                tracing::warn!(group = self.chosen.group, %error, "batch could not give its model back");
+            }
+        }
+    }
+
+    /// Extend the use of the model, and learn whether another model asks the
+    /// batch to let go (`None`: it holds no use, or the arbiter did not answer).
+    async fn renew_model(&self) -> Option<ModelRenewed> {
+        let id = self.model_use.lock().clone()?;
+        match self.gpu.renew_model(&id, &self.holder, GPU_LEASE_SECONDS).await {
+            Ok(renewed) => Some(renewed),
+            Err(error) => {
+                tracing::warn!(group = self.chosen.group, %error, "batch could not renew its model");
+                None
+            }
+        }
+    }
+
+    /// Pause at an item boundary while a chat claims the group, or a model
+    /// of a more urgent class waits for the room (the arbiter says so when it
+    /// renews the use): give the model back, mark the hold as yielded (the
+    /// chat's turn waits for that), wait for the claim to end, and take the
+    /// model again behind whoever waits. A chat turn only ever waits for the
+    /// one item in flight.
     pub async fn yield_to_chat(&self) {
         if !self.is_local() {
             return;
         }
         let group = self.chosen.group.as_str();
-        if !self.gpu.wait_claims_over(group, 0).await.unwrap_or(false) {
+        let claimed = self.gpu.wait_claims_over(group, 0).await.unwrap_or(false);
+        let asked = match self.renew_model().await {
+            Some(renewed) if !renewed.renewed => {
+                // The use lapsed (the arbiter restarted, or the batch could
+                // not renew): ask again, behind whoever waits.
+                self.model_use.lock().take();
+                self.take_model().await;
+                false
+            }
+            Some(renewed) => renewed.yield_requested,
+            None => false,
+        };
+        if !claimed && !asked {
             return;
         }
-        tracing::info!(group, holder = self.holder, "batch pausing: a chat claims the group");
-        self.empty_group().await;
+        tracing::info!(group, holder = self.holder, claimed, "batch pausing: a chat wants the group");
+        self.give_model().await;
         let _ = self.gpu.set_yielded(group, &self.holder, true).await;
-        loop {
-            match self.gpu.wait_claims_over(group, crate::common::arbiter::protocol::MAX_WAIT_SECONDS).await {
-                Ok(true) => {}
-                Ok(false) => break,
-                Err(error) => {
-                    tracing::warn!(group, %error, "batch could not ask about the chat's claim");
-                    tokio::time::sleep(Duration::from_secs(2)).await;
+        if claimed {
+            loop {
+                match self.gpu.wait_claims_over(group, MAX_WAIT_SECONDS).await {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    Err(error) => {
+                        tracing::warn!(group, %error, "batch could not ask about the chat's claim");
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                    }
                 }
             }
         }
+        self.take_model().await;
         let _ = self.gpu.set_yielded(group, &self.holder, false).await;
-        self.empty_group().await;
-        tracing::info!(group, holder = self.holder, "batch resuming: the chat's claim ended");
+        tracing::info!(group, holder = self.holder, "batch resuming: the group is its own again");
     }
 }
 
@@ -118,23 +193,18 @@ impl GroupTurn {
 pub struct LeaseKeeper(tokio::task::JoinHandle<()>);
 
 impl LeaseKeeper {
-    pub fn start(
-        queue: Arc<dyn QueueClient>,
-        gpu: Option<Arc<dyn GpuClient>>,
-        tasks: &[Task],
-        holder: &str,
-        lease_seconds: u64,
-        group: Option<&str>,
-    ) -> Self {
+    /// `turn`: the group the batch holds and its use of its model, renewed
+    /// along with the tasks.
+    pub fn start(queue: Arc<dyn QueueClient>, turn: Option<Arc<GroupTurn>>, tasks: &[Task], holder: &str, lease_seconds: u64) -> Self {
         let ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
         let holder = holder.to_string();
-        let group = group.map(str::to_string);
         Self(tokio::spawn(async move {
             loop {
                 tokio::time::sleep(LEASE_RENEWAL).await;
                 let _ = queue.heartbeat(&ids, &holder, lease_seconds).await;
-                if let (Some(gpu), Some(group)) = (&gpu, &group) {
-                    match gpu.renew_gpu(group, &holder, GPU_LEASE_SECONDS).await {
+                if let Some(turn) = &turn {
+                    let group = turn.chosen.group.as_str();
+                    match turn.gpu.renew_gpu(group, &holder, GPU_LEASE_SECONDS).await {
                         Ok(true) => {}
                         // Another took it while ours had lapsed (a backend
                         // restart): the batch cannot stop mid-model, but it
@@ -142,6 +212,9 @@ impl LeaseKeeper {
                         Ok(false) => tracing::warn!(group, holder, "a batch lost its hold of the group"),
                         Err(error) => tracing::warn!(group, holder, %error, "a batch could not renew its hold"),
                     }
+                    // A use that lapsed is asked for again at the next item
+                    // boundary (`GroupTurn::yield_to_chat`).
+                    turn.renew_model().await;
                 }
             }
         }))
@@ -321,7 +394,6 @@ pub struct Dispatch {
 pub struct StageRunner {
     queue: Arc<dyn QueueClient>,
     gpu: Arc<dyn GpuClient>,
-    http: crate::common::llm::LlmHttp,
     holder: String,
     lease_seconds: u64,
     running: tokio::task::JoinSet<(Stage, String)>,
@@ -329,11 +401,10 @@ pub struct StageRunner {
 }
 
 impl StageRunner {
-    pub fn new(queue: Arc<dyn QueueClient>, gpu: Arc<dyn GpuClient>, http: crate::common::llm::LlmHttp, holder: &str, lease_seconds: u64) -> Self {
+    pub fn new(queue: Arc<dyn QueueClient>, gpu: Arc<dyn GpuClient>, holder: &str, lease_seconds: u64) -> Self {
         Self {
             queue,
             gpu,
-            http,
             holder: holder.to_string(),
             lease_seconds,
             running: tokio::task::JoinSet::new(),
@@ -442,13 +513,7 @@ impl StageRunner {
         }
         tracing::info!(worker = name, %stage, claimed = batch.len(), endpoint = chosen.url, group = chosen.group, "running a batch");
         let group = chosen.group.clone();
-        let turn = Arc::new(GroupTurn {
-            gpu: self.gpu.clone(),
-            http: self.http.clone(),
-            endpoints: all_endpoints.to_vec(),
-            chosen,
-            holder: self.holder.clone(),
-        });
+        let turn = Arc::new(GroupTurn::new(self.gpu.clone(), chosen, &self.holder));
         self.running.spawn(run_batch(processor.clone(), self.queue.clone(), stage, turn, batch, self.lease_seconds));
         StageOutcome::Started(group)
     }
@@ -528,18 +593,20 @@ async fn run_batch(
 ) -> (Stage, String) {
     use futures::FutureExt;
     let group = turn.chosen.group.clone();
-    // The group is one device: whatever another service left on it goes
-    // first.
-    turn.empty_group().await;
+    let leases = LeaseKeeper::start(queue, Some(turn.clone()), &batch, &turn.holder, lease_seconds);
+    // The group is one device: the model in use finishes first, and the idle
+    // ones are unloaded for this one (the arbiter's table). The leases are
+    // kept alive while it waits.
+    turn.take_model().await;
     crate::common::mem::trim_heap_throttled();
-    let leases = LeaseKeeper::start(queue, Some(turn.gpu.clone()), &batch, &turn.holder, lease_seconds, Some(&group));
     let processed = std::panic::AssertUnwindSafe(processor.run(stage, turn.clone(), batch)).catch_unwind().await;
     if processed.is_err() {
         tracing::error!(worker = processor.name(), %stage, group, "a batch panicked; its tasks return to the queue when the lease expires");
     }
     drop(leases);
-    // The model goes before the device is handed on.
-    turn.empty_group().await;
+    // The model is given back before the device is handed on; it stays
+    // loaded until another needs the room.
+    turn.give_model().await;
     crate::common::mem::trim_heap_throttled();
     if let Err(error) = turn.gpu.release_gpu(&group, &turn.holder).await {
         tracing::error!(worker = processor.name(), group, %error, "could not release the group");
@@ -859,14 +926,99 @@ mod tests {
     /// aside for a chat.
     #[test]
     fn a_hosted_api_is_not_a_local_device() {
-        let turn = |endpoint: AiEndpoint| GroupTurn {
-            gpu: Arc::new(crate::common::arbiter::gpu::GpuGroups::default()),
-            http: crate::common::llm::LlmHttp { ai: reqwest::Client::new(), external: reqwest::Client::new() },
-            endpoints: Vec::new(),
-            chosen: endpoint,
-            holder: "w".to_string(),
-        };
+        let turn = |endpoint: AiEndpoint| GroupTurn::new(Arc::new(crate::common::arbiter::gpu::GpuGroups::default()), endpoint, "w");
         assert!(turn(endpoint("ollama", "http://127.0.0.1:11434", "gpu1")).is_local());
         assert!(!turn(endpoint("openai", "https://api.example.com/v1", "cloud")).is_local());
+    }
+
+    /// A batch's use of its model, as the arbiter's table shows it.
+    fn users_of(groups: &crate::common::arbiter::gpu::GpuGroups, group: &str, service: &str, model: &str) -> Option<usize> {
+        let snapshot = groups.snapshot();
+        let group = snapshot.iter().find(|candidate| candidate.group == group)?;
+        group.models.iter().find(|row| row.service == service && row.model == model).map(|row| row.users)
+    }
+
+    fn vision_row(group: &str) -> AiEndpoint {
+        AiEndpoint { model: Some("vision".to_string()), ..endpoint("ollama", "http://127.0.0.1:11434", group) }
+    }
+
+    /// A chat call waits for the room while the batch holds its model: the
+    /// batch hears it when it renews at an item boundary, gives the model
+    /// back, takes it again behind the call, and the call ran meanwhile.
+    #[tokio::test]
+    async fn a_batch_gives_its_model_to_a_call_that_waits_and_takes_it_back() {
+        use crate::common::arbiter::gpu::{GpuGroups, LeaseClass};
+        use crate::common::arbiter::models::ModelKey;
+        let group = "batch-yield-test";
+        let groups = Arc::new(GpuGroups::default());
+        let turn = GroupTurn::new(groups.clone(), vision_row(group), "worker");
+        turn.take_model().await;
+        assert_eq!(users_of(&groups, group, "ollama", "vision"), Some(1), "the batch holds its model");
+
+        let chat_key = ModelKey::new(group, "ollama", "chat");
+        let chat = groups.use_model(&chat_key, LeaseClass::Interactive, Duration::from_secs(30));
+        tokio::pin!(chat);
+        assert!(tokio::time::timeout(Duration::from_millis(100), &mut chat).await.is_err(), "the call waits for the batch's model");
+
+        let during_the_call = async {
+            let call = chat.as_mut().await.expect("the call is granted once the batch has given its model back");
+            let seen = (users_of(&groups, group, "ollama", "chat"), users_of(&groups, group, "ollama", "vision"));
+            drop(call);
+            seen
+        };
+        let (_, (chat_users, vision_users)) = tokio::join!(turn.yield_to_chat(), during_the_call);
+        assert_eq!((chat_users, vision_users), (Some(1), None), "the batch's model was not under the call");
+        assert_eq!(users_of(&groups, group, "ollama", "vision"), Some(1), "the batch has its model again behind the call");
+        assert_eq!(users_of(&groups, group, "ollama", "chat"), None, "the call's model went for it");
+    }
+
+    /// A chat claim on the group makes the batch give its model back and wait
+    /// for the claim to end; nothing to do without one.
+    #[tokio::test]
+    async fn a_batch_gives_its_model_back_for_the_length_of_a_claim() {
+        use crate::common::arbiter::gpu::GpuGroups;
+        let group = "batch-claim-test";
+        let groups = Arc::new(GpuGroups::default());
+        let turn = GroupTurn::new(groups.clone(), vision_row(group), "worker");
+        turn.take_model().await;
+        turn.yield_to_chat().await;
+        assert_eq!(users_of(&groups, group, "ollama", "vision"), Some(1), "nobody asks: the batch goes on");
+
+        assert!(groups.claim_interactive(group, "chat", Duration::from_secs(30)));
+        let during_the_claim = async {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let held = users_of(&groups, group, "ollama", "vision");
+            groups.end_interactive(group, "chat", Duration::ZERO);
+            held
+        };
+        let (_, held) = tokio::join!(turn.yield_to_chat(), during_the_claim);
+        assert_eq!(held, Some(0), "the model is given back while the claim lasts");
+        assert_eq!(users_of(&groups, group, "ollama", "vision"), Some(1), "and taken again when it ends");
+    }
+
+    /// A use that lapsed (the arbiter restarted) is asked for again at the
+    /// next item boundary.
+    #[tokio::test]
+    async fn a_batch_whose_use_lapsed_asks_again() {
+        use crate::common::arbiter::gpu::GpuGroups;
+        let group = "batch-lapse-test";
+        let groups = Arc::new(GpuGroups::default());
+        let turn = GroupTurn::new(groups.clone(), vision_row(group), "worker");
+        turn.take_model().await;
+        groups.release_holder("worker");
+        assert_eq!(users_of(&groups, group, "ollama", "vision"), Some(0));
+        turn.yield_to_chat().await;
+        assert_eq!(users_of(&groups, group, "ollama", "vision"), Some(1));
+    }
+
+    /// A batch on a hosted API takes no use.
+    #[tokio::test]
+    async fn a_batch_on_a_hosted_api_takes_no_model() {
+        use crate::common::arbiter::gpu::GpuGroups;
+        let groups = Arc::new(GpuGroups::default());
+        let turn = GroupTurn::new(groups.clone(), AiEndpoint { model: Some("gpt".to_string()), ..endpoint("openai", "https://api.example.com/v1", "cloud-batch") }, "worker");
+        turn.take_model().await;
+        turn.yield_to_chat().await;
+        assert!(groups.snapshot().iter().all(|group| group.models.is_empty()));
     }
 }

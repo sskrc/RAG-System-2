@@ -12,8 +12,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Volume2, VolumeX } from 'lucide-react';
-import PlaybackToggleButton from '../FileExplorer/Viewers/Audio/PlaybackToggleButton';
-import { useOwnedAudioContext } from '../FileExplorer/Viewers/Common/useOwnedAudioContext';
+import PlaybackToggleButton from '../common/PlaybackToggleButton';
+import { useOwnedAudioContext } from '../../hooks/useOwnedAudioContext';
 import { formatDuration } from './chatAttachments';
 import styles from './MiniAudioPlayer.module.css';
 

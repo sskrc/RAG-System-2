@@ -186,19 +186,16 @@ impl Speech {
         let (row, lang) = (&rows[at], langs[at].clone());
 
         // The user waits in front of the screen: the group's batches step
-        // aside, and what else is resident on it goes (as for whisper in the
-        // chat).
+        // aside, and the reader's model is used through the arbiter's table
+        // (what else is resident on the group goes when it is idle, as for
+        // whisper in the chat).
         let holder = format!("speech-{uid}");
         let Some(_lease) = crate::common::arbiter::gpu::InteractiveLease::for_tool(&row.group, &holder, GROUP_WAIT, || {}).await else {
             return Err(SpeechError::GroupBusy);
         };
-        crate::common::gpu_group::unload_group_endpoints(
-            &crate::common::llm::LlmHttp::of(&app.clients),
-            &app.settings.current().ai_endpoints,
-            &row.group,
-            &[row.service.as_str()],
-        )
-        .await;
+        let Ok(_model) = crate::common::gpu_group::use_endpoint(row, crate::common::arbiter::gpu::LeaseClass::Interactive, GROUP_WAIT).await else {
+            return Err(SpeechError::GroupBusy);
+        };
 
         let service = AiService::for_row(app.clients.ai.clone(), row);
         let started = Instant::now();

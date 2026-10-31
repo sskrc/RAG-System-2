@@ -15,10 +15,9 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useUserJobs } from '../../contexts/UserJobsContext';
-import { pollFailureIsFinal } from '../../contexts/jobOutcome';
-import { getJob, isActiveState, type JobState, type UserJob } from '../../services/UserJobService';
-import type { JobKind, JobOutput } from '../../types/userJobs.generated';
+import { isActiveState } from '../../services/UserJobService';
+import type { JobKind, JobOutput, JobState, UserJob } from '../../types/userJobs.generated';
+import { useChatHost } from './chatHost';
 import type { Message } from './chatTypes';
 
 /** A job's row: `gone` when the server has no record of it, `unknown` while it is being asked. */
@@ -68,7 +67,7 @@ const jobRow = (job: UserJob | 'gone' | undefined): JobRow => {
 };
 
 export const useJobRows = () => {
-    const { jobs, track } = useUserJobs();
+    const { list: jobs, track, look } = useChatHost().jobs;
     const [finished, setFinished] = useState<Record<string, UserJob | 'gone'>>({});
     // The widget's list as of the last render: a job that finished in it is
     // remembered before the widget lets it go.
@@ -87,9 +86,11 @@ export const useJobRows = () => {
         jobIds.forEach((id) => {
             if (asked.current.has(id)) return;
             asked.current.add(id);
-            void getJob(id)
+            void look(id)
                 .then((job) => {
-                    if (isActiveState(job.state)) {
+                    if (job === 'gone') {
+                        setFinished((previous) => ({ ...previous, [id]: 'gone' }));
+                    } else if (isActiveState(job.state)) {
                         // Followed again, but not downloaded here: the page
                         // that started it did.
                         track(job, { downloaded: true });
@@ -97,16 +98,12 @@ export const useJobRows = () => {
                         setFinished((previous) => ({ ...previous, [id]: job }));
                     }
                 })
-                .catch((error: unknown) => {
-                    if (pollFailureIsFinal(error)) {
-                        setFinished((previous) => ({ ...previous, [id]: 'gone' }));
-                    } else {
-                        // The network or the server: the next open asks again.
-                        asked.current.delete(id);
-                    }
+                .catch(() => {
+                    // The network or the server: the next open asks again.
+                    asked.current.delete(id);
                 });
         });
-    }, [track]);
+    }, [track, look]);
 
     const rowFor = useCallback((jobId: string): JobRow => (
         jobRow(jobs.find((job) => job.id === jobId) ?? finished[jobId])

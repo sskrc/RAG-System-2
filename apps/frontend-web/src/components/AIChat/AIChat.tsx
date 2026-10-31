@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import useTimedNotice from '../../hooks/useTimedNotice';
 import useEventCallback from '../../hooks/useEventCallback';
-import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { Message } from './chatTypes';
 import { mediaKindOfAttachment, restoreAttachmentsForEditing } from './chatAttachments';
@@ -25,7 +24,8 @@ import { useChatThread } from './useChatThread';
 import { useLiveShare } from './useLiveShare';
 import { useVoiceConversation } from './useVoiceConversation';
 import { useOperationApprovals } from './useOperationApprovals';
-import { usePresentedThumbnails } from './usePresentedThumbnails';
+import { presentedThumbnailInos } from './presentedThumbnails';
+import { useChatHost } from './chatHost';
 import styles from './AIChat.module.css';
 
 interface ChatInterfaceProps {
@@ -39,10 +39,13 @@ interface ChatInterfaceProps {
 /**
  * The AI chat: the conversation list, the thread and the composer. Mounted
  * twice — as its tab, and as the file preview's Ctrl+L panel — and each
- * mount reads its own turns.
+ * mount reads its own turns. What it needs of the app around it (the file
+ * viewer, the folder picker, who is signed in, the jobs) comes from the
+ * `ChatHost` it is mounted in (chatHost.ts).
  */
 const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFileUuid, autoFocus, embedded }) => {
     const { t } = useTranslation();
+    const host = useChatHost();
     // Icon sizes and the labels that drop off the session buttons. Same
     // condition the stylesheet uses, so a short screen gets the compact
     // answer too.
@@ -64,7 +67,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
     const composer = useChatComposer(() => agent.current().modelId);
     const thread = useChatThread({ sessions, agent, jobs, jobRows, selectedFileUuid, notify: composerNotice.show });
     const approvals = useOperationApprovals(thread, jobs);
-    usePresentedThumbnails(thread.messages);
+    const thumbnailInos = useMemo(() => presentedThumbnailInos(thread.messages), [thread.messages]);
     // The camera or the screen shown during the spoken conversation: its
     // latest frame rides with the next spoken message, and nowhere else.
     const liveShare = useLiveShare((source, reason) => composerNotice.show(
@@ -245,7 +248,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                                     onAllowKindAlways={agent.allowKindAlways}
                                     onOpenVideoAt={filePreview.openVideoAt}
                                     onOpenPreview={filePreview.open}
-                                    onOpenInExplorer={filePreview.openInExplorer}
+                                    onOpenInExplorer={host.openInExplorer}
                                     onOpenScore={filePreview.openScore}
                                     onCopy={copyMessage}
                                     onEdit={editMessage}
@@ -279,20 +282,29 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                 )}
             </div>
             </div>
-            {filePreview.target && (
-                <FullPreviewOverlay
-                    file={filePreview.target.inode}
-                    fileUuid={filePreview.target.uuid}
-                    filename={filePreview.target.filename}
-                    videoStartMs={filePreview.target.videoStartMs}
-                    onClose={filePreview.close}
-                    onPrev={filePreview.hasPrev ? () => filePreview.move(-1) : undefined}
-                    onNext={filePreview.hasNext ? () => filePreview.move(1) : undefined}
-                    hasPrev={filePreview.hasPrev}
-                    hasNext={filePreview.hasNext}
-                />
+            {thumbnailInos.size > 0 && <host.PresentedThumbnailSync inos={thumbnailInos} />}
+            {filePreview.isOpen && (
+                <host.BackLayer onBack={filePreview.reset}>
+                    {(close) => (
+                        <>
+                            {filePreview.target && (
+                                <host.FilePreview
+                                    file={filePreview.target.inode}
+                                    fileUuid={filePreview.target.uuid}
+                                    filename={filePreview.target.filename}
+                                    videoStartMs={filePreview.target.videoStartMs}
+                                    onClose={close}
+                                    onPrev={filePreview.hasPrev ? () => filePreview.move(-1) : undefined}
+                                    onNext={filePreview.hasNext ? () => filePreview.move(1) : undefined}
+                                    hasPrev={filePreview.hasPrev}
+                                    hasNext={filePreview.hasNext}
+                                />
+                            )}
+                            {filePreview.score && <ChatScoreDialog attachment={filePreview.score} onClose={close} />}
+                        </>
+                    )}
+                </host.BackLayer>
             )}
-            {filePreview.score && <ChatScoreDialog attachment={filePreview.score} onClose={filePreview.close} />}
         </div>
     );
 };

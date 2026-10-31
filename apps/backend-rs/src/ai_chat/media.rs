@@ -672,24 +672,25 @@ async fn run_whisper(
     .await?;
     let extracted_seconds = probe_media(scratch.path()).await.and_then(|probe| probe.duration);
 
-    // Whisper empties its group for the length of a transcription, so the
-    // batch work on the group stands aside first, by the rules a chat turn
-    // follows (AR-43): the chat's claim, with its switch and the group's
-    // break (SR-68); and when that is off or on its break, a hold of the
-    // group ahead of the batches, so whisper waits for the batch instead of
-    // pulling its models out from under it.
+    // The batch work on the group stands aside first, by the rules a chat
+    // turn follows (AR-43): the chat's claim, with its switch and the
+    // group's break (SR-68); and when that is off or on its break, a hold of
+    // the group ahead of the batches. Then whisper's model is used through
+    // the arbiter's table: what another is using (a chat call of another
+    // user among it) is waited for, not unloaded, and what is idle goes
+    // (ai-router-2026-11-01.md section 3).
     let waiting = || progress.say("インデックス処理が GPU を空けるのを待っています");
     let Some(turn) = crate::common::arbiter::gpu::InteractiveLease::for_tool(&whisper.group, "ai-chat-tool", Duration::from_secs(120), waiting).await else {
         return Err("GPU をインデックス処理が使っています。しばらくしてからもう一度試してください".to_string());
     };
     progress.say("GPU を空けています");
-    crate::common::gpu_group::unload_group_endpoints(
-        &crate::common::llm::LlmHttp::of(&state.clients),
-        endpoints,
-        &whisper.group,
-        &["whisper"],
+    let model = crate::common::gpu_group::use_endpoint(
+        &whisper,
+        crate::common::arbiter::gpu::LeaseClass::Interactive,
+        crate::common::gpu_group::TOOL_MODEL_WAIT,
     )
-    .await;
+    .await
+    .map_err(|_| "GPU をほかの処理が使っています。しばらくしてからもう一度試してください".to_string())?;
     if whisper_busy(state, &whisper).await {
         progress.say("Whisper が別のファイルを文字起こし中です。終わるのを待っています");
     }
@@ -713,7 +714,7 @@ async fn run_whisper(
             )),
         }
     };
-    crate::common::gpu_group::unload_service(&state.clients.ai, &whisper).await;
+    drop(model);
     drop(turn);
     tracing::info!(
         target = %source.target,

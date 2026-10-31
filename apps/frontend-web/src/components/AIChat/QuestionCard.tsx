@@ -8,7 +8,7 @@ import React, { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Circle, CircleDot, FolderOpen, MessageCircleQuestion, Send, Square, SquareCheck } from 'lucide-react';
 import { isImeComposing } from '../../utils/ime';
-import PathPickerModal from '../common/PathPickerModal';
+import { useChatHost } from './chatHost';
 import type { PendingOperation, QuestionAnswerRecord } from './chatTypes';
 import type { QuestionAnswer } from './operationFollowUp';
 import {
@@ -36,6 +36,7 @@ interface QuestionCardProps {
  */
 export const QuestionCard: React.FC<QuestionCardProps> = ({ operation, onAnswer }) => {
     const { t } = useTranslation();
+    const { PathPicker } = useChatHost();
     const titleId = useId();
     const questions = questionsOf(operation);
     const [drafts, setDrafts] = useState<AnswerDraft[]>(() => questions.map(emptyDraft));
@@ -133,7 +134,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({ operation, onAnswer 
                 <span className={styles.hint}>{t('chat.question.composerHint')}</span>
             </div>
             {picking !== null && pickedQuestion?.pick && (
-                <PathPickerModal
+                <PathPicker
                     isOpen
                     onClose={() => setPicking(null)}
                     pick={pickedQuestion.pick}

@@ -14,7 +14,8 @@
 //!
 //! A user waits for it in front of the screen, so the row's group is held as
 //! a chat turn holds it (`InteractiveLease`, holder `dub-<job>`): the index's
-//! batches step aside, and the group's other services are let go of first.
+//! batches step aside, and the engine's model is used through the arbiter's
+//! table (the idle ones of the group are unloaded first).
 
 use super::JobRun;
 use crate::common::ai_service_client::heavy::separation_stem_max_bytes;
@@ -45,8 +46,6 @@ pub struct Dubbing {
     /// The job counts on the row's group from its start to its end
     /// (`services::row_choice`).
     pub row_use: Option<crate::services::row_choice::RowUse>,
-    /// The table, for the other services of the row's group.
-    pub endpoints: Vec<AiEndpoint>,
     pub clients: crate::common::http::Clients,
 }
 
@@ -85,18 +84,10 @@ impl Dubbing {
         if run.cancel().is_cancelled() {
             return Err("cancelled".to_string());
         }
+        let _model = super::remote_ai::use_job_model(&crate::common::gpu_group::endpoint_key(&self.row), run, true).await?;
         run.running("starting");
-        crate::common::gpu_group::unload_group_endpoints(
-            &crate::common::llm::LlmHttp::of(&self.clients),
-            &self.endpoints,
-            &self.row.group,
-            &[self.row.service.as_str()],
-        )
-        .await;
         let service = AiService::for_row(self.clients.ai.clone(), &self.row);
-        let result = self.segments_by(&service, run).await;
-        crate::common::gpu_group::unload_service(&self.clients.ai, &self.row).await;
-        result
+        self.segments_by(&service, run).await
     }
 
     /// The model: the first of those the row allows that has an
@@ -200,7 +191,6 @@ mod tests {
             source: crate::storage::local_read::LocalRead::at(path.to_path_buf()),
             duration,
             segment_seconds: 2.0,
-            endpoints: vec![row.clone()],
             row,
             row_use: None,
             clients: crate::common::http::Clients::new(None).unwrap(),

@@ -5,11 +5,11 @@
 //!
 //! The engine is the row's, named by the row's protocol (its family) and
 //! never by its name. The work holds the row's GPU group as a user's job
-//! (`LeaseClass::UserJob`: ahead of the batches, after the chat), empties
-//! the group of the other services, runs the engine's job to its end (its
-//! progress the job's, the job's cancel the engine's), fetches each output
-//! to its file within its limit and of its kind, and lets the engine's
-//! model go again.
+//! (`LeaseClass::UserJob`: ahead of the batches, after the chat), takes a
+//! use of the engine's model in the arbiter's table (the models in use
+//! finish, the idle ones are unloaded), runs the engine's job to its end (its
+//! progress the job's, the job's cancel the engine's), and fetches each output
+//! to its file within its limit and of its kind.
 
 use super::{output_check, JobKind, JobRun};
 use crate::common::ai_service_client::{AiService, ImageRequest, OutputShape, RemoteJob, SeparationOptions};
@@ -111,13 +111,28 @@ pub(super) async fn hold_job_group(group: &str, run: &JobRun, beside_turn: bool)
     }
 }
 
+/// The model `key`, used for the job `run` until the use is dropped: the
+/// arbiter's table lets the models in use finish and unloads the idle ones
+/// (ai-router-2026-11-01.md section 3). Run beside a chat turn the use is
+/// the turn's class, otherwise a user's job. A cancelled job stops waiting.
+pub(super) async fn use_job_model(
+    key: &crate::common::arbiter::models::ModelKey,
+    run: &JobRun,
+    beside_turn: bool,
+) -> Result<crate::common::gpu_group::ModelHeld, String> {
+    use crate::common::arbiter::gpu::LeaseClass;
+    let class = if beside_turn { LeaseClass::Interactive } else { LeaseClass::UserJob };
+    tokio::select! {
+        held = crate::common::gpu_group::use_key(key, class, crate::common::gpu_group::JOB_MODEL_WAIT) => held.map_err(|busy| busy.to_string()),
+        _ = run.cancel().cancelled() => Err("cancelled".to_string()),
+    }
+}
+
 pub struct RemoteAiWork {
     start: RemoteStart,
     /// One per output of the job, in the order of its names.
     expect: Vec<ExpectedOutput>,
     row: AiEndpoint,
-    /// The table, for the other services of the row's group.
-    endpoints: Vec<AiEndpoint>,
     clients: crate::common::http::Clients,
     /// Where the outputs are fetched to instead of the job's own, when the
     /// caller makes them into the job's outputs itself (a separation writes
@@ -145,7 +160,6 @@ impl RemoteAiWork {
         start: RemoteStart,
         expect: Vec<ExpectedOutput>,
         row: AiEndpoint,
-        endpoints: Vec<AiEndpoint>,
         clients: crate::common::http::Clients,
     ) -> Result<Self, String> {
         if crate::common::ai_services::family_of(&row.service) != Some(start.family()) {
@@ -154,7 +168,7 @@ impl RemoteAiWork {
         if expect.is_empty() || expect.len() > crate::common::ai_service_client::heavy::JOB_OUTPUTS_MAX {
             return Err("a job takes 1 to 16 outputs".to_string());
         }
-        Ok(Self { start, expect, row, endpoints, clients, destinations: None, beside_turn: false, row_use: None })
+        Ok(Self { start, expect, row, clients, destinations: None, beside_turn: false, row_use: None })
     }
 
     /// Fetch the outputs to `paths`, one per expected output, in place of the
@@ -202,20 +216,12 @@ impl RemoteAiWork {
         // Held until the job ends, either way: the group's other work (the
         // chat's model among it) is not granted the device meanwhile.
         let _hold = hold_job_group(&self.row.group, run, self.beside_turn).await?;
+        // The engine's model, used until the job ends: another that is in use
+        // is waited for, the idle ones go.
+        let _model = use_job_model(&crate::common::gpu_group::endpoint_key(&self.row), run, self.beside_turn).await?;
         run.running("starting");
-        // Two services of a group are never resident at once: the others go
-        // first, and this one's model goes when it is done (gpu_group.rs).
-        crate::common::gpu_group::unload_group_endpoints(
-            &crate::common::llm::LlmHttp::of(&self.clients),
-            &self.endpoints,
-            &self.row.group,
-            &[self.row.service.as_str()],
-        )
-        .await;
         let service = AiService::for_row(self.clients.ai.clone(), &self.row);
-        let result = self.on_engine(&service, run).await;
-        crate::common::gpu_group::unload_service(&self.clients.ai, &self.row).await;
-        result
+        self.on_engine(&service, run).await
     }
 
     async fn on_engine(&self, service: &AiService, run: &JobRun) -> Result<(), String> {
@@ -320,7 +326,7 @@ mod tests {
         let row = row("image-gen", &engine);
         let state = crate::api::test_support::test_state();
         let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
-        let work = RemoteAiWork::new(image(2), pngs(2), row.clone(), vec![row], clients()).unwrap();
+        let work = RemoteAiWork::new(image(2), pngs(2), row.clone(), clients()).unwrap();
         let names = vec!["lighthouse.png".to_string(), "lighthouse (2).png".to_string()];
         let job = manager.start(7, None, Work::RemoteAi(Box::new(work)), Output { names, parent_ino: crate::common::metadata::ROOT_INODE, save: false }).unwrap();
         assert_eq!((job.kind, job.source_name.as_deref(), job.outputs.len()), (JobKind::ImageGeneration, None, 2));
@@ -357,7 +363,7 @@ mod tests {
         let mine = crate::fsops::OpCtx::user(2000, crate::fsops::Source::Web);
         state.files.create_unique(&mine, folder.id, "a.png", crate::fsops::Origin::Kept(&taken)).await.unwrap();
 
-        let work = RemoteAiWork::new(image(2), pngs(2), row.clone(), vec![row], clients()).unwrap();
+        let work = RemoteAiWork::new(image(2), pngs(2), row.clone(), clients()).unwrap();
         let names = vec!["a.png".to_string(), "b.png".to_string()];
         let job = manager.start(2000, None, Work::RemoteAi(Box::new(work)), Output { names, parent_ino: folder.id, save: true }).unwrap();
         until("the job never ended", || manager.get(&job.id, 2000, false).unwrap().state.is_over()).await;
@@ -379,12 +385,12 @@ mod tests {
     fn the_row_must_speak_the_jobs_protocol() {
         let picture = || vec![ExpectedOutput::new(None, OutputShape::Png, 1)];
         let music_row = AiEndpoint::new("music-gen", "http://127.0.0.1:1", "gpu1");
-        assert!(RemoteAiWork::new(image(1), picture(), music_row, Vec::new(), clients()).is_err());
+        assert!(RemoteAiWork::new(image(1), picture(), music_row, clients()).is_err());
         let unknown = AiEndpoint::new("nobody", "http://127.0.0.1:1", "gpu1");
-        assert!(RemoteAiWork::new(image(1), picture(), unknown, Vec::new(), clients()).is_err());
+        assert!(RemoteAiWork::new(image(1), picture(), unknown, clients()).is_err());
         let image_row = AiEndpoint::new("image-gen", "http://127.0.0.1:1", "gpu1");
-        assert!(RemoteAiWork::new(image(1), Vec::new(), image_row.clone(), Vec::new(), clients()).is_err(), "no output");
-        assert!(RemoteAiWork::new(image(1), picture(), image_row, Vec::new(), clients()).is_ok());
+        assert!(RemoteAiWork::new(image(1), Vec::new(), image_row.clone(), clients()).is_err(), "no output");
+        assert!(RemoteAiWork::new(image(1), picture(), image_row, clients()).is_ok());
         // Rows are picked by the protocol, never by the engine's name: the
         // default table's one speech row is the engine this repository runs.
         let table = crate::common::config::default_ai_endpoints();
@@ -402,7 +408,7 @@ mod tests {
         for (max_side, ends) in [(64, JobState::Completed), (32, JobState::Failed)] {
             let row = row("image-gen", &engine);
             let expect = vec![ExpectedOutput { check: OutputCheck::Picture { max_side }, ..ExpectedOutput::new(None, OutputShape::Png, IMAGE_OUTPUT_MAX_BYTES) }];
-            let work = RemoteAiWork::new(image(1), expect, row.clone(), vec![row], clients()).unwrap();
+            let work = RemoteAiWork::new(image(1), expect, row.clone(), clients()).unwrap();
             let output = Output::one("a.png".to_string(), crate::common::metadata::ROOT_INODE, false);
             let job = manager.start(7, None, Work::RemoteAi(Box::new(work)), output).unwrap();
             until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
@@ -444,7 +450,7 @@ mod tests {
         let row = row("image-gen", &engine);
         let state = crate::api::test_support::test_state();
         let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
-        let work = RemoteAiWork::new(image(1), pngs(1), row.clone(), vec![row], clients()).unwrap();
+        let work = RemoteAiWork::new(image(1), pngs(1), row.clone(), clients()).unwrap();
         let job = manager.start(7, None, Work::RemoteAi(Box::new(work)), Output::one("a.png".to_string(), crate::common::metadata::ROOT_INODE, false)).unwrap();
         until("the engine never got the job", || engine.requests("job") > 0).await;
         manager.cancel(&job.id);
@@ -468,7 +474,7 @@ mod tests {
         ] {
             engine.set(behavior);
             let row = row("image-gen", &engine);
-            let work = RemoteAiWork::new(image(count), pngs(2), row.clone(), vec![row], clients()).unwrap();
+            let work = RemoteAiWork::new(image(count), pngs(2), row.clone(), clients()).unwrap();
             let names = vec!["a.png".to_string(), "b.png".to_string()];
             let job = manager.start(7, None, Work::RemoteAi(Box::new(work)), Output { names, parent_ino: crate::common::metadata::ROOT_INODE, save: false }).unwrap();
             until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;

@@ -333,7 +333,7 @@ pub async fn start_generation(
             let stem = name_stem(request.stem.as_deref().unwrap_or(&ask.tags), "music");
             let names = names_in(app, request.destination, &stem, |stem| planned.names(stem))?;
             let fitted = Fitted::Music { seconds: planned.seconds, changed: planned.length_changed };
-            let mut work = MusicWork::new(&planned, capabilities, row, settings.ai_endpoints.clone(), app.clients.clone(), Some(row_use));
+            let mut work = MusicWork::new(&planned, capabilities, row, app.clients.clone(), Some(row_use));
             if let Some(source) = &ask.source {
                 work = work.with_source(source.clone());
             }
@@ -347,7 +347,7 @@ pub async fn start_generation(
             return Ok(Started { job, fitted });
         }
     };
-    let mut work = RemoteAiWork::new(start, expect, row, settings.ai_endpoints.clone(), app.clients.clone()).map_err(StartError::Failed)?.counting(row_use);
+    let mut work = RemoteAiWork::new(start, expect, row, app.clients.clone()).map_err(StartError::Failed)?.counting(row_use);
     if request.beside_turn {
         work = work.beside_turn();
     }

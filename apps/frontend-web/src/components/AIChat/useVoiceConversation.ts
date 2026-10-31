@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useEventCallback from '../../hooks/useEventCallback';
 import { pickVoice, useSpeech } from '../../hooks/useSpeech';
-import { useUser } from '../UserContext';
+import { useChatHost } from './chatHost';
 import { errorStatus } from '../../lib/api';
 import { speechPlayer } from '../../lib/speech/audioPlayer';
 import { speechSegments } from '../../lib/speech/speechText';
@@ -49,7 +49,7 @@ interface VoiceConversationArgs {
 export const useVoiceConversation = ({ messages, loading, sendText, stopTurn, onFailure }: VoiceConversationArgs) => {
     const speech = useSpeech();
     const { t, i18n } = useTranslation();
-    const { user } = useUser();
+    const { user } = useChatHost();
     const uid = user?.uid;
     const [chosenVoice, setChosenVoice] = useState<string | null>(() => readChatPreference('voice', uid));
     // Another user: their own voice.

@@ -11,6 +11,7 @@ use crate::common::config::{
     caption_models, default_chat_model, find_llm_model,
     LlmModel, DEFAULT_AI_ENDPOINT_GROUP,
 };
+use crate::common::arbiter::gpu::LeaseClass;
 use crate::services::row_choice::RowUse;
 use crate::common::llm::{LlmClient, LlmHttp, ReplySink};
 use crate::common::thinking::{ThinkingAsk, ThinkingLevel};
@@ -222,6 +223,14 @@ pub(super) async fn chat_once(
         slot = state.llm_slots.acquire(client.row()) => slot,
         _ = until_turn_stopped() => return Ok(AssistantReply::default()),
     };
+    // The row's model, used for the call and only for it: another call of
+    // the same model goes on beside it, a different one on the group waits,
+    // and nobody unloads the model while it answers
+    // (ai-router-2026-11-01.md section 3). A hosted API has none to keep.
+    let _model = tokio::select! {
+        held = crate::common::gpu_group::use_llm(client.row(), LeaseClass::Interactive, crate::common::gpu_group::CHAT_MODEL_WAIT) => held.map_err(|busy| busy.to_string())?,
+        _ = until_turn_stopped() => return Ok(AssistantReply::default()),
+    };
     client.chat(&state.llm_models, messages, tools, stream, &mut sink, until_turn_stopped()).await
 }
 
@@ -303,6 +312,11 @@ pub(super) async fn analyze_image(
     mime: &str,
     prompt: &str,
 ) -> Result<String, String> {
+    // The row's model, used for the description (the caption's rows are the
+    // same as the chat's when the model is shared: it is not loaded again).
+    let _model = crate::common::gpu_group::use_llm(row, LeaseClass::Interactive, crate::common::gpu_group::CHAT_MODEL_WAIT)
+        .await
+        .map_err(|busy| busy.to_string())?;
     client_for(state, row)
         .describe_image(&state.llm_models, prompt, bytes, Some(mime), crate::common::http::INFERENCE_REQUEST_TIMEOUT)
         .await
@@ -484,6 +498,40 @@ mod chat_once_tests {
         assert!(reply.content.starts_with("t0t1t2"), "{}", reply.content);
         assert!(streamed <= 4, "at most the chunk already in flight: {streamed}");
         assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    }
+
+    /// The row's model is in use at the arbiter for the length of the call
+    /// and only for it.
+    #[tokio::test]
+    async fn a_call_uses_its_rows_model_until_it_ends() {
+        let state = crate::api::test_support::test_chat();
+        let group = format!("use-test-{}", Uuid::new_v4().simple());
+        let base_url = test_server::slow_stream_server().await;
+        let rows = crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "openai", "url": base_url, "group": group, "model": "used-model", "temperature": "", "context_length": 4096}]).to_string(),
+        );
+        let row = crate::common::config::llm_models(&rows, &Default::default()).remove(0);
+        let users = || {
+            crate::common::arbiter::arbiter()
+                .gpu
+                .snapshot()
+                .into_iter()
+                .find(|snapshot| snapshot.group == group)
+                .and_then(|snapshot| snapshot.models.into_iter().find(|model| model.model == "used-model").map(|model| model.users))
+        };
+        let client = client_for(&state, &row);
+        let call = tokio::spawn({
+            let state = state.clone();
+            async move { chat_once(&state, &client, vec![], None, true, None, None).await }
+        });
+        let started = std::time::Instant::now();
+        while users() != Some(1) {
+            assert!(started.elapsed() < std::time::Duration::from_secs(5), "the call never held its model: {:?}", users());
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        call.abort();
+        let _ = call.await;
+        assert_eq!(users(), Some(0), "the use is given back when the call ends, aborted or not");
     }
 
     /// SD-23: a server that streams one line that never ends, or a body that

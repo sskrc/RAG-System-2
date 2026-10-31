@@ -6,7 +6,7 @@
 //! the request may ask is what the engine said it makes
 //! ([`MusicCapabilities`]): a length or none, a score or none. The work
 //! holds the row's group — a YuE2-Turbo server keeps its weights and orders
-//! its own work, so its group is shared and never emptied — runs the
+//! its own work, so its group is shared and takes no use of a model — runs the
 //! engine's job to its end, and fetches the song and its score to the job's
 //! outputs: the song named by the container the engine made, the score as
 //! the engine wrote it, read by the dialect's reader (`music_score`) and
@@ -325,8 +325,6 @@ pub struct MusicWork {
     cover: Option<CoverInput>,
     /// What heads the score it writes.
     record: ScoreRecord,
-    /// The table, for the other services of the row's group.
-    endpoints: Vec<AiEndpoint>,
     clients: crate::common::http::Clients,
     capabilities: MusicCapabilities,
     wire: MusicAskWire,
@@ -343,7 +341,6 @@ impl MusicWork {
         planned: &MusicPlanned,
         capabilities: MusicCapabilities,
         row: AiEndpoint,
-        endpoints: Vec<AiEndpoint>,
         clients: crate::common::http::Clients,
         row_use: Option<crate::services::row_choice::RowUse>,
     ) -> Self {
@@ -362,7 +359,6 @@ impl MusicWork {
             row,
             cover: None,
             record,
-            endpoints,
             clients,
             capabilities,
             wire,
@@ -428,21 +424,15 @@ impl MusicWork {
             None => GroupHold::Shared(crate::common::arbiter::arbiter().gpu.share(&self.row.group, &format!("music-{}", run.id()))),
             Some(_) => hold_job_group(&self.row.group, run, self.beside_turn).await?,
         };
+        // The engine's model, used until the job ends: another that is in use
+        // is waited for, the idle ones go. A server that cannot let its model
+        // go has no use to take (its group is its own).
+        let _model = match engine.loadable() {
+            Some(_) => Some(super::remote_ai::use_job_model(&crate::common::gpu_group::endpoint_key(&self.row), run, self.beside_turn).await?),
+            None => None,
+        };
         run.running("starting");
-        if engine.loadable().is_some() {
-            crate::common::gpu_group::unload_group_endpoints(
-                &crate::common::llm::LlmHttp::of(&self.clients),
-                &self.endpoints,
-                &self.row.group,
-                &[self.row.service.as_str()],
-            )
-            .await;
-        }
-        let result = self.on_engine(&engine, run).await;
-        if engine.loadable().is_some() {
-            crate::common::gpu_group::unload_service(&self.clients.ai, &self.row).await;
-        }
-        result
+        self.on_engine(&engine, run).await
     }
 
     async fn on_engine(&self, engine: &MusicEngine, run: &JobRun) -> Result<(), String> {
@@ -717,13 +707,14 @@ mod tests {
     }
 
     /// A song of YuE2 alone comes back as the engine's file and its score;
-    /// the engine's model is let go of and its job deleted.
+    /// the engine's model stays for the next use (the arbiter's table unloads
+    /// it when another needs the room) and its job is deleted.
     #[tokio::test]
     async fn a_song_and_its_score_come_back_from_a_music_engine() {
         let engine = MockEngine::start().await;
         let row = row("music-gen", &engine.url, None);
         let planned = plan_of(&yue2(), &row, false, Some("[Verse]\nla"), None, None, false).unwrap();
-        let work = MusicWork::new(&planned, yue2(), row.clone(), vec![row], clients(), None);
+        let work = MusicWork::new(&planned, yue2(), row.clone(), clients(), None);
         let (manager, ended) = run_job(work, planned.names("song")).await;
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
         assert_eq!(ended.outputs.iter().map(|output| output.name.as_str()).collect::<Vec<_>>(), ["song.wav", "song.abc"]);
@@ -735,7 +726,7 @@ mod tests {
         assert!(crate::common::music_score::parse(&score).is_ok(), "the mock's score is the dialect");
         assert!(ended.warnings.is_empty());
         assert_eq!(engine.jobs(), 0, "the engine's job was deleted");
-        assert_eq!(engine.requests("unload"), 1);
+        assert_eq!(engine.requests("unload"), 0, "the model is not unloaded by the job that used it");
         let sent = engine.last_body("generate").unwrap();
         assert_eq!((sent["duration"].is_null(), sent["plan"].as_str(), sent["seed"].as_u64()), (true, Some("full"), Some(5)));
         let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
@@ -749,7 +740,7 @@ mod tests {
         let row = row("yue2-turbo", &server.url, Some(server.key()));
         let capabilities = MusicCapabilities::yue2_turbo();
         let planned = plan_of(&capabilities, &row, true, Some("[Verse]\nla"), None, None, false).unwrap();
-        let work = MusicWork::new(&planned, capabilities, row.clone(), vec![row], clients(), None);
+        let work = MusicWork::new(&planned, capabilities, row.clone(), clients(), None);
         let (_, ended) = run_job(work, planned.names("song")).await;
         if crate::common::converter::installed("ffmpeg") {
             assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
@@ -773,7 +764,7 @@ mod tests {
             (row("yue2-turbo", &server.url, Some(server.key())), MusicCapabilities::yue2_turbo(), true),
         ] {
             let planned = plan_of(&capabilities, &row, turbo, Some("[Verse]\nla"), None, None, false).unwrap();
-            let work = MusicWork::new(&planned, capabilities, row.clone(), vec![row], clients(), None);
+            let work = MusicWork::new(&planned, capabilities, row.clone(), clients(), None);
             let output = Output { names: planned.names("song"), parent_ino: crate::common::metadata::ROOT_INODE, save: false };
             let job = manager.start(7, None, Work::Music(Box::new(work)), output).unwrap();
             until("the engine never got the job", || if turbo { server.requests("status") > 0 } else { engine.requests("job") > 0 }).await;
@@ -795,7 +786,7 @@ mod tests {
         let given = "X:1\nnot the dialect";
         assert!(matches!(cut_to_engine(&yue2(), &row, false, "x", Some("[Verse]\nla"), None, None, None, Some(given), false), Err(StartError::BadRequest(_))));
         let planned = plan_of(&yue2(), &row, false, Some("[Verse]\nla"), None, None, false).unwrap();
-        let work = MusicWork::new(&planned, yue2(), row.clone(), vec![row], clients(), None);
+        let work = MusicWork::new(&planned, yue2(), row.clone(), clients(), None);
         let (_, ended) = run_job(work, planned.names("song")).await;
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
         assert_eq!(ended.warnings, ["truncated"]);
@@ -812,7 +803,7 @@ mod tests {
         let engine = MockEngine::start().await;
         let row_alone = row("music-gen", &engine.url, None);
         let planned = plan_of(&yue2(), &row_alone, false, None, None, None, false).unwrap();
-        let work = MusicWork::new(&planned, yue2(), row_alone.clone(), vec![row_alone.clone()], clients(), None);
+        let work = MusicWork::new(&planned, yue2(), row_alone.clone(), clients(), None);
         let (manager, ended) = run_job(work, planned.names("song")).await;
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
         assert_eq!(engine.requests("generate"), 2);
@@ -828,7 +819,7 @@ mod tests {
         let row_turbo = row("yue2-turbo", &server.url, Some(server.key()));
         let capabilities = MusicCapabilities::yue2_turbo();
         let planned = plan_of(&capabilities, &row_turbo, true, None, None, None, false).unwrap();
-        let work = MusicWork::new(&planned, capabilities, row_turbo.clone(), vec![row_turbo], clients(), None);
+        let work = MusicWork::new(&planned, capabilities, row_turbo.clone(), clients(), None);
         let (_, ended) = run_job(work, planned.names("song")).await;
         assert_eq!(server.requests("submit"), 2, "Turbo plans by making a song, then makes the instrumental");
         assert!(server.last_body("submit").unwrap()["abc"].as_str().is_some());
@@ -860,7 +851,7 @@ mod tests {
         if !crate::common::converter::installed("ffmpeg") {
             return;
         }
-        let work = MusicWork::new(&pair, capabilities.clone(), row_turbo.clone(), vec![row_turbo.clone()], clients(), None);
+        let work = MusicWork::new(&pair, capabilities.clone(), row_turbo.clone(), clients(), None);
         let (manager, ended) = run_job(work, pair.names("song")).await;
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
         assert_eq!(server.last_body("submit").unwrap()["n"], 2);
@@ -869,7 +860,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
 
         server.set(TurboBehavior { fail_second: true, ..TurboBehavior::default() });
-        let work = MusicWork::new(&pair, capabilities, row_turbo.clone(), vec![row_turbo], clients(), None);
+        let work = MusicWork::new(&pair, capabilities, row_turbo.clone(), clients(), None);
         let (_, ended) = run_job(work, pair.names("song")).await;
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
         assert_eq!(ended.outputs.iter().map(|output| output.name.as_str()).collect::<Vec<_>>(), ["song-1.flac", "song-1.abc"]);
@@ -885,7 +876,7 @@ mod tests {
         let row = row("yue2-turbo", &server.url, Some(server.key()));
         let capabilities = MusicCapabilities::yue2_turbo();
         let planned = plan_of(&capabilities, &row, true, Some("[Verse]\nla"), None, None, false).unwrap();
-        let work = MusicWork::new(&planned, capabilities, row.clone(), vec![row], clients(), None);
+        let work = MusicWork::new(&planned, capabilities, row.clone(), clients(), None);
         let (_, ended) = run_job(work, planned.names("song")).await;
         assert_eq!(ended.state, JobState::Failed);
         assert!(ended.error.as_deref().unwrap_or_default().contains("check the score"), "{:?}", ended.error);

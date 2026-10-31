@@ -2,22 +2,17 @@
 import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../../../lib/api';
-import { UserJobsContext } from '../../../contexts/UserJobsContext';
-import type { TrackedJob, UserJobsContextType } from '../../../contexts/UserJobsContext';
-import type { JobState, UserJob } from '../../../services/UserJobService';
+import type { JobState, UserJob } from '../../../types/userJobs.generated';
 import { jobIdsIn, useJobRows } from '../useJobRows';
 import type { JobRow } from '../useJobRows';
+import { fakeChatHost } from './fakeChatHost';
+import { WithChatHost } from './WithChatHost';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const getJob = vi.fn<(id: string) => Promise<UserJob>>();
-vi.mock('../../../services/UserJobService', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../../services/UserJobService')>()),
-    getJob: (id: string) => getJob(id),
-}));
+const look = vi.fn<(id: string) => Promise<UserJob | 'gone'>>();
 
-const job = (id: string, state: JobState, progress = 0): TrackedJob => ({
+const job = (id: string, state: JobState, progress = 0): UserJob => ({
     id,
     kind: 'conversion',
     state,
@@ -31,7 +26,7 @@ const job = (id: string, state: JobState, progress = 0): TrackedJob => ({
     warnings: [],
 });
 
-/** The hook under a fake transfer widget whose job list the test sets. */
+/** The hook under a host whose job list the test sets. */
 const mount = () => {
     const track = vi.fn();
     const seen: { rowFor: (id: string) => JobRow; lookUp: (ids: string[]) => void } = {
@@ -48,16 +43,16 @@ const mount = () => {
     };
     const host = document.createElement('div');
     const root = createRoot(host);
-    const render = (jobs: TrackedJob[]) => act(() => root.render(
-        <UserJobsContext.Provider value={{ jobs, track } as unknown as UserJobsContextType}>
+    const render = (jobs: UserJob[]) => act(() => root.render(
+        <WithChatHost host={fakeChatHost({ jobs: { list: jobs, track, look } })}>
             <Probe />
-        </UserJobsContext.Provider>,
+        </WithChatHost>,
     ));
     return { seen, render, track };
 };
 
 beforeEach(() => {
-    getJob.mockReset();
+    look.mockReset();
 });
 
 describe('useJobRows (PA-287)', () => {
@@ -74,12 +69,12 @@ describe('useJobRows (PA-287)', () => {
     it('asks the server once about the jobs of a conversation opened again', async () => {
         const { seen, render, track } = mount();
         render([]);
-        getJob.mockImplementation(async (id) => {
+        look.mockImplementation(async (id) => {
             if (id === 'done') return job('done', 'completed', 100);
             if (id === 'failed') return job('failed', 'failed');
             if (id === 'running') return job('running', 'running', 10);
-            if (id === 'gone') throw new ApiError({ kind: 'client', status: 404, message: 'Job not found' });
-            throw new ApiError({ kind: 'network', message: 'offline' });
+            if (id === 'gone') return 'gone';
+            throw new Error('offline');
         });
         expect(seen.rowFor('done')).toEqual({ kind: 'unknown' });
         await act(async () => {
@@ -99,7 +94,7 @@ describe('useJobRows (PA-287)', () => {
             await Promise.resolve();
         });
         // Answered jobs are not asked again; a failed request is.
-        expect(getJob.mock.calls.map(([id]) => id)).toEqual(['done', 'failed', 'running', 'gone', 'offline', 'offline']);
+        expect(look.mock.calls.map(([id]) => id)).toEqual(['done', 'failed', 'running', 'gone', 'offline', 'offline']);
     });
 
     it('collects the job ids of the tool cards, whatever the tool', () => {
