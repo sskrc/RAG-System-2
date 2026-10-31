@@ -231,8 +231,8 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
 
 /// A tool's lines for the model (`ToolSpec::guide`), with the list of
 /// upscaling models put in.
-pub(super) fn tool_guide_lines(tool: Tool) -> Vec<String> {
-    let guide = tool.spec().guide;
+pub(super) fn tool_guide_lines(spec: &ToolSpec) -> Vec<String> {
+    let guide = spec.guide;
     if guide.is_empty() {
         return Vec::new();
     }
@@ -253,11 +253,13 @@ pub(super) fn system_prompt(
     // The lines about each tool loaded, in the table's order (`ToolSpec::guide`);
     // a deferred tool's come with its definition (`ToolSet::search`), and the
     // deferred ones are named after them.
-    let offered = tools.loaded().iter().filter_map(|tool| Tool::named(&tool.name)).collect::<HashSet<_>>();
-    let tool_guide = Tool::ALL
-        .iter()
-        .filter(|tool| offered.contains(tool))
-        .flat_map(|tool| tool_guide_lines(*tool))
+    let offered = tools.loaded().iter().map(|tool| tool.name.as_str()).collect::<HashSet<_>>();
+    let files = FileTool::ALL.iter().map(|tool| tool.spec());
+    let table = Tool::ALL.iter().map(|tool| tool.spec());
+    let tool_guide = files
+        .chain(table)
+        .filter(|spec| offered.contains(spec.name))
+        .flat_map(|spec| tool_guide_lines(&spec))
         .map(|line| format!("- {line}\n"))
         .collect::<String>()
         + &tools.index_lines();

@@ -1,6 +1,26 @@
 use super::*;
 use crate::common::arbiter::gpu::InteractiveLease;
 
+/// The folder the screen has open, and the line that tells the model of the
+/// file selected: `"/"` and no line when none is, or the user cannot see it.
+fn selected_folder(state: &ChatContext, uid: u32, request: &ChatRequest) -> (String, Option<String>) {
+    let mut folder = "/".to_string();
+    let mut note = None;
+    let selected_uuid = request.selected_file_uuid.as_deref().map(str::trim).unwrap_or("");
+    if selected_uuid.is_empty() {
+        return (folder, note);
+    }
+    if let Ok(Some(inode)) = state.metadata.get_inode_by_uuid(selected_uuid) {
+        if check_visible(state, &inode, uid) {
+            if let Ok(path) = state.metadata.full_path(inode.id) {
+                folder = if inode.kind == FileKind::Directory { normalize_virtual_path(&path) } else { virtual_parent_and_name(&path).0 };
+                note = Some(format!("選択中のファイルpath: {path}"));
+            }
+        }
+    }
+    (folder, note)
+}
+
 /// One turn on `models` (resolved once by `chat_stream_inner`).
 pub(super) async fn run_chat_request(
     state: ChatContext,
@@ -38,18 +58,9 @@ pub(super) async fn run_chat_request(
     if let Some(note) = followup.as_ref().and_then(|followup| followup.answer_note.as_deref()) {
         effective_prompt = format!("{note}\n\n{effective_prompt}");
     }
-    // The core, with the rest named; the answered card's tool is loaded,
-    // since the request carries its call (`ToolSet`).
-    // The app's tools are kept by who runs them from here on: the click on
-    // one of their cards is a request of its own.
-    state.chat.hosts.keep(uid, &request.host_tools);
-    let mut tools = ToolSet::for_turn_with(&state, Some(&models), &request.host_tools).await;
-    if let Some(followup) = followup.as_ref() {
-        tools.load_called(&followup.exchange[0]);
-    }
-    let tool_schema = tools.schema().to_vec();
-    let tools_enabled = !tool_schema.is_empty();
-    let mut messages = Vec::new();
+    // The folder the screen has open: what a tool that names no folder takes,
+    // and a line the model is told.
+    let (selected_parent_path, selected_note) = selected_folder(&state, uid, &request);
     // The user's message and the empty assistant row go in before the first
     // token: a turn whose reader walks away still ends up in the
     // conversation (ai-chat-session-storage-2026-09-23.md).
@@ -65,6 +76,21 @@ pub(super) async fn run_chat_request(
         &tx,
     )
     .await;
+    // The app's tools: the files' (the server's own, which this turn's
+    // message and folder shape), and the caller's. They are kept by who runs
+    // them from here on: the click on one of their cards is a request of its
+    // own.
+    let hosts = own_hosts(&state, uid, &models, turn.as_ref(), language, &selected_parent_path, &request.host_tools);
+    state.chat.hosts.keep(uid, &hosts);
+    // The core, with the rest named; the answered card's tool is loaded,
+    // since the request carries its call (`ToolSet`).
+    let mut tools = ToolSet::for_turn_with(&state, Some(&models), &hosts).await;
+    if let Some(followup) = followup.as_ref() {
+        tools.load_called(&followup.exchange[0]);
+    }
+    let tool_schema = tools.schema().to_vec();
+    let tools_enabled = !tool_schema.is_empty();
+    let mut messages = Vec::new();
     let custom_instructions = custom_instructions_for(&state, uid);
     let system_content = if tools_enabled {
         system_prompt(&tools, language, &approval, custom_instructions.as_deref())
@@ -107,27 +133,8 @@ pub(super) async fn run_chat_request(
     if let Some(note) = turn.as_ref().and_then(|turn| super::chat_files::recent_note(&state, uid, &turn.session_id, &attachment_ids)) {
         messages.push(json!({"role": "user", "content": note}));
     }
-    let mut selected_parent_path = "/".to_string();
-    if let Some(selected_uuid) = request.selected_file_uuid.as_deref() {
-        let selected_uuid = selected_uuid.trim();
-        if !selected_uuid.is_empty() {
-            if let Ok(Some(inode)) = state.metadata.get_inode_by_uuid(selected_uuid) {
-                if check_visible(&state, &inode, uid) {
-                    if let Ok(path) = state.metadata.full_path(inode.id)
-                    {
-                        selected_parent_path = if inode.kind == FileKind::Directory {
-                            normalize_virtual_path(&path)
-                        } else {
-                            virtual_parent_and_name(&path).0
-                        };
-                        messages.push(json!({
-                            "role": "user",
-                            "content": format!("選択中のファイルpath: {path}"),
-                        }));
-                    }
-                }
-            }
-        }
+    if let Some(note) = &selected_note {
+        messages.push(json!({"role": "user", "content": note}));
     }
     messages.push(json!({"role": "user", "content": effective_prompt}));
     let ctx = ChatSessionState {
@@ -194,7 +201,7 @@ pub(super) async fn run_chat_request(
         messages,
         ctx,
     )
-    .with_hosts(request.host_tools.clone());
+    .with_hosts(hosts);
     let mut final_reply = String::new();
     let mut stopped = false;
     let mut step = 1usize;
@@ -344,12 +351,12 @@ pub(super) async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatS
 
 /// Whether a result's sources are sources of the answer (`ToolSpec::sources`).
 pub(super) fn should_merge_sources(tool_name: &str) -> bool {
-    Tool::named(tool_name).is_some_and(|tool| tool.spec().sources != Sources::Dropped)
+    spec_of(tool_name).is_some_and(|spec| spec.sources != Sources::Dropped)
 }
 
 /// Whether a result's sources go out with its event.
 fn should_send_sources(tool_name: &str) -> bool {
-    Tool::named(tool_name).is_some_and(|tool| tool.spec().sources == Sources::Kept)
+    spec_of(tool_name).is_some_and(|spec| spec.sources == Sources::Kept)
 }
 
 pub(super) fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> ToolResult {
@@ -421,7 +428,7 @@ fn is_outside_tool_event(tool_name: &str) -> bool {
 /// The line next to a running call: the tool's own (`Detail::Own`), or the
 /// arguments its row shows; anything else as compact JSON.
 pub(super) fn tool_call_detail(tool_name: &str, arguments: &Value) -> String {
-    match Tool::named(tool_name).map(|tool| tool.spec().detail) {
+    match spec_of(tool_name).map(|spec| spec.detail) {
         Some(Detail::Own(detail)) => return detail(arguments),
         Some(Detail::Args(keys)) => {
             if let Some(detail) = shown_arguments(keys, arguments) {

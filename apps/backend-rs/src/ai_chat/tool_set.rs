@@ -41,14 +41,15 @@ pub(super) struct ToolSet {
 /// built-in by its row, an MCP tool always (the servers' tools are the ones
 /// that pile up).
 fn starts_deferred(def: &ToolDef) -> bool {
-    def.defer.unwrap_or_else(|| Tool::named(&def.name).is_none_or(|tool| tool.spec().defer))
+    def.defer.unwrap_or_else(|| spec_of(&def.name).is_none_or(|spec| spec.defer))
 }
 
 impl ToolSet {
     /// The turn's tools (`build_tool_definitions`: the rows whose switch is
     /// on, then the MCP servers' tools).
+    #[cfg(test)]
     pub(super) async fn for_turn(state: &ChatContext, models: Option<&TurnModels>) -> Self {
-        Self::from_offered(build_tool_definitions(state, models).await)
+        Self::for_turn_with(state, models, &test_files(state, 1000)).await
     }
 
     /// The same, and the tools of the app that calls the chat after them.
@@ -159,8 +160,8 @@ impl ToolSet {
         for name in found {
             let Some(def) = self.load(&name) else { continue };
             lines.push(format!("- {}: {}", def.name, def.description));
-            if let Some(tool) = Tool::named(&def.name) {
-                lines.extend(tool_guide_lines(tool).into_iter().map(|line| format!("  - {line}")));
+            if let Some(spec) = spec_of(&def.name) {
+                lines.extend(tool_guide_lines(&spec).into_iter().map(|line| format!("  - {line}")));
             }
             names.push(name);
         }

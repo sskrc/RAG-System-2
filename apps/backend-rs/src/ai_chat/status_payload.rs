@@ -180,7 +180,9 @@ fn chat_model_state(settings: &crate::common::settings::Settings, models: &[crat
 fn offered_tool_names(settings: &crate::common::settings::Settings, models: &[crate::common::config::LlmModel], state: &ChatContext) -> Vec<&'static str> {
     use super::tool_spec::{offered_tools, Offer};
     let delegable = super::subagent::delegable_rows(models, crate::common::config::default_chat_model(models), &state.liveness);
-    offered_tools(&Offer::new(settings, &state.liveness, &delegable)).into_iter().map(|tool| tool.name()).collect()
+    let offer = Offer::new(settings, &state.liveness, &delegable);
+    let files = super::fs_host::FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&offer).is_none()).map(|tool| tool.name());
+    files.chain(offered_tools(&offer).into_iter().map(|tool| tool.name())).collect()
 }
 
 /// `admin`: whether the caller may see the MCP servers' definitions

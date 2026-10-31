@@ -163,7 +163,7 @@ pub(super) fn is_web_search(name: &str) -> bool {
 /// whole on the others), so a call of one counts as a read for the flag
 /// that makes a web search a card (security-review-2026-10-10.md SD-67).
 fn edits_storage(name: &str) -> bool {
-    Tool::named(name).is_some_and(|tool| tool.class() == ToolClass::EditText)
+    class_of(name) == Some(ToolClass::EditText)
 }
 
 /// Whether a call of `name` brings what the user can see into the
@@ -172,7 +172,7 @@ fn edits_storage(name: &str) -> bool {
 pub(super) fn tool_reads(name: &str, arguments: &Value) -> bool {
     reads_storage(name, arguments)
         || edits_storage(name)
-        || Tool::named(name).is_some_and(|tool| matches!(tool.class(), ToolClass::Delegate | ToolClass::HttpRequest))
+        || matches!(class_of(name), Some(ToolClass::Delegate | ToolClass::HttpRequest))
         || name.starts_with("mcp__")
 }
 
@@ -261,7 +261,7 @@ const READ_RESULT_CHARS: usize = DEFAULT_MAX_READ_CHARS;
 /// Whether a call reads what the user can see: a read tool, or `run_code`
 /// with files to read (the classes of the table, `Tool::spec`).
 pub(super) fn reads_storage(name: &str, arguments: &Value) -> bool {
-    match Tool::named(name).map(Tool::class) {
+    match class_of(name) {
         Some(ToolClass::Read) => true,
         Some(ToolClass::Code) => run_code_reads_inputs(arguments),
         _ => false,
@@ -748,7 +748,7 @@ mod read_confirmation_tests {
         let tools = ToolSet::for_turn(state, Some(&models)).await;
         let (tx, _rx) = mpsc::channel(16);
         let ctx = ChatSessionState { confirm_reads: models.row().confirm_reads, ..Default::default() };
-        let mut agent = AgentLoop::new(state, 1000, &models, policy, None, "/", tools, &tx, AgentRole::Conversation, 0, Vec::new(), ctx);
+        let mut agent = AgentLoop::new(state, 1000, &models, policy, None, "/", tools, &tx, AgentRole::Conversation, 0, Vec::new(), ctx).with_hosts(test_files(state, 1000));
         agent.route(call, 1, "signature").await.unwrap()
     }
 

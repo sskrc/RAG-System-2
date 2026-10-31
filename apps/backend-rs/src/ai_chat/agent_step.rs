@@ -162,6 +162,7 @@ fn estimate_prompt(sent: PromptSize, measured: Option<MeasuredStep>) -> u64 {
 /// as they finish.
 struct ReadRun<'x> {
     state: &'x ChatContext,
+    hosts: HostToolSet,
     uid: u32,
     models: &'x TurnModels,
     turn: Option<&'x TurnRecord>,
@@ -188,6 +189,10 @@ impl ReadRun<'_> {
         #[cfg(test)]
         if let Some(hook) = &self.hook {
             return hook(call.clone()).await;
+        }
+        // An app's tool: the app runs it (the files' reads, which run together).
+        if let Some(entry) = self.hosts.find(&call.name) {
+            return entry.execute(self.hosts.timeout(), call, self.step).await;
         }
         dispatch_tool(self.state, self.uid, call, self.step, self.selected_parent_path, self.models, self.turn, self.language).await
     }
@@ -408,15 +413,15 @@ impl<'a> AgentLoop<'a> {
     /// says it only reads and the admin lets it run unasked. Nothing here
     /// changes the loop.
     fn runs_alongside(&self, call: &ToolCall, step: usize) -> bool {
-        let Some(tool) = Tool::named(&call.name) else {
+        let Some(spec) = spec_of(&call.name) else {
             // An MCP tool its server says only reads, which the admin lets run
             // unasked (`McpHost::runs_alongside`).
             return self.state.chat.mcp.runs_alongside(&call.name)
                 && self.tools.loaded().iter().any(|def| def.name == call.name)
                 && self.ctx.repeat_guard.refusal(&call.name, &call_signature(&call.name, &call.arguments)).is_none();
         };
-        tool.class() == ToolClass::Read
-            && !tool.runs_in_the_conversation()
+        spec.class == ToolClass::Read
+            && !Tool::named(&call.name).is_some_and(Tool::runs_in_the_conversation)
             && self.tools.loaded().iter().any(|def| def.name == call.name)
             && self.ctx.repeat_guard.refusal(&call.name, &call_signature(&call.name, &call.arguments)).is_none()
             && self.read_card(call, step).is_none()
@@ -530,6 +535,7 @@ impl<'a> AgentLoop<'a> {
         self.ctx.has_read = true;
         let run = ReadRun {
             state: self.state,
+            hosts: self.hosts.clone(),
             uid: self.uid,
             models: self.models,
             turn: self.turn,
@@ -635,14 +641,8 @@ impl<'a> AgentLoop<'a> {
         if call.name == TOOL_SEARCH_TOOL {
             return Ok(self.tools.search(call, step));
         }
-        // An app's tool: the app runs it, and decides nothing the loop's
-        // cards do (`run_host_call`).
-        if let Some(entry) = self.hosts.find(&call.name).cloned() {
-            return tokio::select! {
-                outcome = self.run_host_call(&entry, call, step) => outcome,
-                _ = until_turn_stopped() => Err(stopped_error()),
-            };
-        }
+        // A read on a row that confirms reads is a card first, an app's reading
+        // tool (the files') too: the card is the loop's, by its own key.
         if let Some(card) = self.read_card(call, step) {
             return Ok(card);
         }
@@ -663,19 +663,24 @@ impl<'a> AgentLoop<'a> {
                 (AgentRole::Conversation, Some(tool)) if tool.runs_in_the_conversation() => {
                     self.run_conversation_tool(tool, call, step, had_read).await
                 }
-                _ => {
-                    dispatch_tool(
-                        self.state,
-                        self.uid,
-                        call,
-                        step,
-                        self.selected_parent_path,
-                        self.models,
-                        self.turn,
-                        self.ctx.language,
-                    )
-                    .await
-                }
+                // An app's tool: the app runs it, and decides nothing the loop's
+                // cards do (`run_host_call`).
+                _ => match self.hosts.find(&call.name).cloned() {
+                    Some(entry) => self.run_host_call(&entry, call, step).await,
+                    None => {
+                        dispatch_tool(
+                            self.state,
+                            self.uid,
+                            call,
+                            step,
+                            self.selected_parent_path,
+                            self.models,
+                            self.turn,
+                            self.ctx.language,
+                        )
+                        .await
+                    }
+                },
             }
         };
         tokio::select! {
@@ -824,7 +829,7 @@ mod tests {
         let policy = ApprovalPolicy::default();
         let role = AgentRole::Task { agent_id: "task-1", description: "d", receiver: models.row() };
         let messages = vec![json!({"role": "user", "content": "書いて"})];
-        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, role, 10, messages, ChatSessionState::default());
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, role, 10, messages, ChatSessionState::default()).with_hosts(test_files(&state, 1000));
         assert!(matches!(agent.step(1).await, StepEnd::Next));
         assert_eq!(agent.tool_calls, 1);
         assert!(matches!(agent.step(2).await, StepEnd::Next), "sent back after a retryable failure");
@@ -910,7 +915,7 @@ mod tests {
         let (tx, mut rx) = mpsc::channel(256);
         let policy = ApprovalPolicy::default();
         let messages = vec![json!({"role": "user", "content": "見て"})];
-        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default());
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default()).with_hosts(test_files(&state, 1000));
         let barrier = Arc::new(tokio::sync::Barrier::new(3));
         let begun = Arc::new(std::sync::Mutex::new(Vec::new()));
         agent.read_hook = Some(hook({
@@ -947,7 +952,7 @@ mod tests {
         let (tx, mut rx) = mpsc::channel(256);
         let policy = ApprovalPolicy::default();
         let messages = vec![json!({"role": "user", "content": "見て"})];
-        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default());
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default()).with_hosts(test_files(&state, 1000));
         let last_is_done = Arc::new(tokio::sync::Notify::new());
         agent.read_hook = Some(hook({
             let last_is_done = last_is_done.clone();
@@ -982,7 +987,7 @@ mod tests {
         let (tx, mut rx) = mpsc::channel(256);
         let policy = ApprovalPolicy::default();
         let messages = vec![json!({"role": "user", "content": "見て"})];
-        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default());
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default()).with_hosts(test_files(&state, 1000));
         // Each run is two reads: they pass the barrier only together.
         let barrier = Arc::new(tokio::sync::Barrier::new(2));
         agent.read_hook = Some(hook({
@@ -1022,7 +1027,7 @@ mod tests {
             let (tx, mut rx) = mpsc::channel(256);
             let policy = ApprovalPolicy::default();
             let messages = vec![json!({"role": "user", "content": "見て"})];
-            let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default());
+            let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default()).with_hosts(test_files(&state, 1000));
             agent.read_hook = Some(hook(|call| async move { listed(&call) }));
             assert!(matches!(run_step(&mut agent, 1).await, StepEnd::Next));
             let told = calls_told(&mut rx).into_iter().map(|line| line.replace("tool_result", "end").replace("tool_error", "end").replace("tool_", "")).collect::<Vec<_>>();
@@ -1041,7 +1046,7 @@ mod tests {
         let tools = ToolSet::for_turn(&state, None).await;
         let (tx, _rx) = mpsc::channel(256);
         let policy = ApprovalPolicy::default();
-        let agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, vec![], ChatSessionState::default());
+        let agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, vec![], ChatSessionState::default()).with_hosts(test_files(&state, 1000));
         let mut rest = VecDeque::from(vec![
             ToolCall { id: "c2".into(), name: "list_files".into(), arguments: json!({"target": "/e"}) },
             ToolCall { id: "c3".into(), name: "list_files".into(), arguments: json!({"target": "/d"}) },
@@ -1062,7 +1067,7 @@ mod tests {
         let tools = ToolSet::for_turn(&state, None).await;
         let (tx, _rx) = mpsc::channel(256);
         let policy = ApprovalPolicy::default();
-        let agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, vec![], ChatSessionState::default());
+        let agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, vec![], ChatSessionState::default()).with_hosts(test_files(&state, 1000));
         let call = |name: &str| ToolCall { id: "c".into(), name: name.into(), arguments: json!({"target": "/a"}) };
         for name in ["list_files", "search_files", "read_file", "grep_files", "search_rag"] {
             assert!(agent.runs_alongside(&call(name), 1), "{name}");
@@ -1092,7 +1097,7 @@ mod tests {
         }
         let (tx, _rx) = mpsc::channel(256);
         let policy = ApprovalPolicy::default();
-        let agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, vec![], ChatSessionState::default());
+        let agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, vec![], ChatSessionState::default()).with_hosts(test_files(&state, 1000));
         let call = |id: &str, tool: &str, arguments: Value| ToolCall { id: id.into(), name: format!("mcp__srv__{tool}"), arguments };
         assert!(agent.runs_alongside(&call("c", "look", json!({})), 1));
         for tool in ["write", "ask", "missing"] {
@@ -1118,7 +1123,7 @@ mod tests {
         let policy = ApprovalPolicy::default();
         let ctx = ChatSessionState { confirm_reads: true, ..ChatSessionState::default() };
         let messages = vec![json!({"role": "user", "content": "見て"})];
-        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ctx);
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ctx).with_hosts(test_files(&state, 1000));
         agent.read_hook = Some(hook(|_| async { panic!("a card does not run its tool") }));
         assert!(matches!(run_step(&mut agent, 1).await, StepEnd::Pending { .. }));
         assert_eq!(calls_told(&mut rx), ["tool_start c1"]);
@@ -1134,7 +1139,7 @@ mod tests {
         let (tx, mut rx) = mpsc::channel(256);
         let policy = ApprovalPolicy::default();
         let messages = vec![json!({"role": "user", "content": "見て"})];
-        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default());
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default()).with_hosts(test_files(&state, 1000));
         let begun = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         agent.read_hook = Some(hook({

@@ -17,7 +17,7 @@ const REPEAT_LIMIT: usize = 2;
 /// (`ToolSpec::body`). A retry that only rewrites the body fails the same
 /// way, so the signature leaves them out.
 fn body_arguments(tool: &str) -> &'static [&'static str] {
-    Tool::named(tool).map_or(&[], |tool| tool.spec().body)
+    spec_of(tool).map_or(&[], |spec| spec.body)
 }
 
 /// What counts as "the same call" for the repeat guard.
@@ -96,15 +96,15 @@ pub(super) struct FileOperationLedger {
 /// The path a file operation is about: `None` for any other tool,
 /// `Some(None)` when the arguments name none.
 fn operation_path(tool: &str, args: &Value) -> Option<Option<String>> {
-    let path = match Tool::named(tool)? {
-        Tool::WriteFile => write_file_destination(args).ok().or_else(|| {
+    let path = match FileTool::named(tool)? {
+        FileTool::WriteFile => write_file_destination(args).ok().or_else(|| {
             field_str_any(args, &["target", "path", "file", "filename", "name"])
                 .map(normalize_virtual_path)
         }),
-        Tool::EditFileReplace | Tool::EditFileLines | Tool::DeleteFile | Tool::MoveFile => {
+        FileTool::EditFileReplace | FileTool::EditFileLines | FileTool::DeleteFile | FileTool::MoveFile => {
             field_str_any(args, &["target", "path", "file"]).map(normalize_virtual_path)
         }
-        Tool::CreateDirectory => directory_target(args).ok().map(normalize_virtual_path),
+        FileTool::CreateDirectory => directory_target(args).ok().map(normalize_virtual_path),
         _ => return None,
     };
     Some(path)
@@ -113,7 +113,7 @@ fn operation_path(tool: &str, args: &Value) -> Option<Option<String>> {
 /// Operations that can stand in for each other: a failed `write_file` is
 /// done once the same file is edited instead (the tools that edit text).
 fn family(tool: &str) -> &str {
-    match Tool::named(tool).map(Tool::class) {
+    match class_of(tool) {
         Some(ToolClass::EditText) => "content",
         _ => tool,
     }

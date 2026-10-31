@@ -1139,6 +1139,10 @@ pub(super) async fn execute_pending_operation_in(
     operation: &Value,
     file_to: Option<&FileTo>,
 ) -> Result<Value, ToolError> {
+    // A card of an app that runs in this process: its click is the app's.
+    if operation.get(HOST_CALL_FIELD).is_some() {
+        return execute_own_operation(state, uid, operation).await;
+    }
     let kind = field_str(operation, "kind").ok_or_else(|| "kind is required".to_string())?;
     if let Some(tool) = Tool::named(kind) {
         // A card made before the admin took its tool out does not run after
@@ -1149,19 +1153,12 @@ pub(super) async fn execute_pending_operation_in(
             return Err(refused);
         }
         return match tool {
-            Tool::EditFileReplace
-            | Tool::EditFileLines
-            | Tool::WriteFile
-            | Tool::MoveFile
-            | Tool::DeleteFile
-            | Tool::CreateDirectory => execute_edit_operation(state, uid, operation).await,
             Tool::FfmpegConvert => execute_ffmpeg_operation(state, uid, operation).await,
             Tool::ImageUpscale => execute_image_upscale_operation(state, uid, operation).await,
             Tool::SeparateAudio => super::separation::execute_separation_operation(state, uid, operation).await,
             Tool::GenerateImage | Tool::GenerateMusic | Tool::GenerateMusicTurbo | Tool::CoverMusic => {
                 super::generation::execute_generation_operation(state, uid, tool, operation).await
             }
-            Tool::SaveChatFiles => super::generation::execute_save_chat_files(state, uid, operation).await,
             // What only waits on a program or a server stops with the turn
             // (the card clicked, or run at once under full access); a change
             // of files is not dropped half way (CS1).
@@ -1171,19 +1168,9 @@ pub(super) async fn execute_pending_operation_in(
             Tool::WebSearch => unless_turn_stopped(async { Ok(execute_web_search_operation(state, operation).await?) }).await,
             Tool::HttpRequest => unless_turn_stopped(async { Ok(execute_http_request_operation(state, operation).await?) }).await,
             // The tools whose calls are not cards.
-            Tool::SearchRag
-            | Tool::SearchFiles
-            | Tool::ListFiles
-            | Tool::ListChatFiles
-            | Tool::ReadFile
-            | Tool::OpenOriginalFile
-            | Tool::InspectFile
-            | Tool::GrepFiles
-            | Tool::PhotoSearch
-            | Tool::RunCode
+            Tool::RunCode
             | Tool::MediaTranscript
             | Tool::VideoFrames
-            | Tool::PresentFiles
             | Tool::TodoWrite
             | Tool::AskUser
             | Tool::Task

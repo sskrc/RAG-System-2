@@ -240,10 +240,12 @@ pub(super) fn arguments_for_screen(arguments: &Value) -> Value {
 /// card with the secret headers of its call hidden. The server keeps the
 /// operation whole to run it (`register_pending_operation`).
 pub(super) fn pending_for_screen(pending: &Value) -> Value {
-    if field_str(pending, "kind") != Some(HTTP_REQUEST_KIND) {
-        return pending.clone();
-    }
     let mut shown = pending.clone();
+    // The mark that pins an app's operation on its side is the server's.
+    without_operation_ref(&mut shown);
+    if field_str(pending, "kind") != Some(HTTP_REQUEST_KIND) {
+        return shown;
+    }
     if let Some(call) = shown.pointer_mut("/arguments/arguments") {
         *call = arguments_for_screen(call);
     }

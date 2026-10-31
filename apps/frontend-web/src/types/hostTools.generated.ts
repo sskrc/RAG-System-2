@@ -14,7 +14,13 @@ approval_key?: string,
 /**
  * The app's own kind of card.
  */
-kind?: string, };
+kind?: string, 
+/**
+ * What the app's own kind of card is drawn from: the screen reads
+ * these when it has registered a way to draw `kind`, and draws the
+ * fields above when it has not.
+ */
+fields?: unknown, };
 
 export type HostApproval = "none" | "always" | "after_read";
 
@@ -60,4 +66,26 @@ call_id: string, name: string, arguments: unknown, phase: HostPhase,
  */
 operation_ref?: string, };
 
-export type HostToolOutcome = { "status": "preview", card: ApprovalCard, operation_ref?: string, } | { "status": "done", content: string, summary?: string, } | { "status": "failed", message: string, retryable: boolean, };
+export type HostToolOutcome = { "status": "preview", card: ApprovalCard, operation_ref?: string, } | { "status": "done", content: string, summary?: string, 
+/**
+ * What the answer rests on, as the screen lists them
+ * (files, hits): the answer's sources, if the tool says so.
+ */
+sources?: Array<unknown>, 
+/**
+ * Pictures the model is shown with the result (base64).
+ */
+images: Array<string>, 
+/**
+ * The result's other fields, an object: they go to the screen's
+ * event as they are (`source_count`, `file_count`,
+ * `unit_count`, `raw`, `presented_files`). To an approved card's
+ * `Execute`, what the app says of what it did.
+ */
+data?: unknown, } | { "status": "failed", message: string, retryable: boolean, 
+/**
+ * `message` without what it quotes of the user's files, for a
+ * row whose reads wait for a click (what an edit that did not
+ * match shows of the file is the user's, not the model's).
+ */
+message_without_content?: string, };

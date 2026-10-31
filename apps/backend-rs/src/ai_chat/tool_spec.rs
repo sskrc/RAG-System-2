@@ -35,37 +35,20 @@ macro_rules! tools {
 }
 
 tools! {
-    SearchRag,
-    SearchFiles,
-    ListFiles,
-    ListChatFiles,
-    ReadFile,
-    OpenOriginalFile,
-    InspectFile,
-    GrepFiles,
-    EditFileReplace,
-    EditFileLines,
-    WriteFile,
-    MoveFile,
-    DeleteFile,
-    CreateDirectory,
     YtDlpSearch,
     YtDlpInfo,
     YtDlpDownload,
     YtDlpDownloadSearch,
-    PhotoSearch,
     FfmpegConvert,
     ImageUpscale,
     GenerateImage,
     GenerateMusic,
     GenerateMusicTurbo,
     CoverMusic,
-    SaveChatFiles,
     SeparateAudio,
     RunCode,
     MediaTranscript,
     VideoFrames,
-    PresentFiles,
     WebSearch,
     TodoWrite,
     AskUser,
@@ -265,6 +248,20 @@ pub(super) struct ToolSpec {
     pub(super) defer: bool,
 }
 
+impl ToolSpec {
+    /// Why the tool is not to be offered or run now: its switch is off, or
+    /// the policy (when it applies to the tool) takes it out.
+    pub(super) fn refusal(&self, offer: &Offer, policy_applies: bool) -> Option<ToolError> {
+        if !self.switch.on(offer) {
+            return Some(self.switch.off_error(self.name));
+        }
+        if policy_applies && !offer.policy.allows(self.provider.key(), self.name) {
+            return Some(ToolError::final_error(format!("{} は方針で使えません", self.name)));
+        }
+        None
+    }
+}
+
 impl Tool {
     pub(super) fn named(name: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|tool| tool.name() == name)
@@ -274,10 +271,6 @@ impl Tool {
         self.spec().name
     }
 
-    pub(super) fn class(self) -> ToolClass {
-        self.spec().class
-    }
-
     /// Why the tool is not to be offered or run now, if it is not: its
     /// switch is off (the settings, the engines), or the policy takes it out.
     /// What a turn offers, what a call runs and what a card runs all ask
@@ -285,14 +278,7 @@ impl Tool {
     /// `tool_search` is the one the policy cannot take out: it loads what was
     /// offered and gives nothing that was not.
     pub(super) fn refusal(self, offer: &Offer) -> Option<ToolError> {
-        let spec = self.spec();
-        if !spec.switch.on(offer) {
-            return Some(spec.switch.off_error(spec.name));
-        }
-        if self != Tool::SearchTools && !offer.policy.allows(spec.provider.key(), spec.name) {
-            return Some(ToolError::final_error(format!("{} は方針で使えません", spec.name)));
-        }
-        None
+        self.spec().refusal(offer, self != Tool::SearchTools)
     }
 
     /// The tools the conversation runs in its own loop (`AgentLoop`): the
@@ -304,52 +290,9 @@ impl Tool {
     }
 
     pub(super) fn spec(self) -> ToolSpec {
-        use self::Sources::{AnswerOnly, Dropped, Kept};
+        use self::Sources::{Dropped, Kept};
         use ToolClass::*;
         match self {
-            Tool::SearchRag => row("search_rag", P::Files, Read, Switch::Always, defs::search_rag, Detail::Args(&["query", "queries", "query_match", "top_k"]), Kept),
-            Tool::SearchFiles => row("search_files", P::Files, Read, Switch::Always, defs::search_files, Detail::Args(&["query", "exact_name", "include_dirs", "max_results", "max_depth"]), Dropped),
-            Tool::ListFiles => row("list_files", P::Files, Read, Switch::Always, defs::list_files, Detail::Args(&["target", "max_entries"]), Dropped),
-            Tool::ListChatFiles => ToolSpec {
-                guide: &["この会話の添付 (利用者のもの・AI が作ったもの) は、path ではなく chat:<id> で指します。ターンの頭に最近のファイルの id が書かれています。全部は list_chat_files で引けます。chat:<id> は read_file・inspect_file・open_original_file・image_upscale・ffmpeg_convert・separate_audio・media_transcript・video_frames・run_code の input_files に渡せます。入力が chat:<id> で、保存先を言われていなければ、できたファイルも会話のファイルになります。"],
-                ..row("list_chat_files", P::Files, Read, Switch::Always, defs::list_chat_files, Detail::Args(&[]), Dropped)
-            },
-            Tool::ReadFile => ToolSpec {
-                guide: &["read_file は start_line / end_line (または limit) で範囲を読めます。大きいファイルは範囲で読んでください。行番号付き出力の行頭「番号|」はファイルの内容ではないので、search や expected_text に含めないでください。"],
-                ..row("read_file", P::Files, Read, Switch::Always, defs::read_file, Detail::Args(&["target", "query", "start_line", "end_line", "limit", "max_chars"]), Dropped)
-            },
-            Tool::OpenOriginalFile => ToolSpec {
-                guide: &["検索でヒットした画像がユーザーの探しているものか確信が持てない場合は、open_original_file で画像本体を確認してから答えてください。tool 結果に images が添付されている場合はその画像を直接確認できます。"],
-                ..row("open_original_file", P::Files, Read, Switch::Always, defs::open_original_file, Detail::Args(&["target", "query", "max_chars"]), Kept)
-            },
-            Tool::InspectFile => row("inspect_file", P::Files, Read, Switch::Always, defs::inspect_file, Detail::Args(&["target"]), Dropped),
-            Tool::GrepFiles => ToolSpec {
-                guide: &["ファイル本文の字句 (識別子・設定キー・固有の文言) を探すときは grep_files を使ってください。結果の path:行番号 は read_file の start_line / edit_file_lines にそのまま使えます。意味で探すときは search_rag です。"],
-                ..row(GREP_TOOL_NAME, P::Files, Read, Switch::Always, defs::grep_files, Detail::Args(&["pattern", "path", "glob", "max_results"]), Dropped)
-            },
-            Tool::EditFileReplace => ToolSpec {
-                body: &["replace", "newString", "new_string", "new"],
-                guide: &[
-                    "edit_file_replace / edit_file_lines / 既存ファイルへの write_file の前には、必ず read_file で対象ファイルの最新内容を読んでください。読まずに編集提案するとエラーになります。",
-                    "edit_file_replace の search はインデント・空白の違いを自動で吸収しますが、複数箇所に一致すると失敗します。前後の行を含めて一意にしてください。確認待ち操作の preview.diff に変更差分が入るので、意図と違えば作り直してください。",
-                ],
-                ..row("edit_file_replace", P::Files, EditText, Switch::Always, defs::edit_file_replace, Detail::Args(&["target", "search", "old", "oldString", "replace_all"]), Dropped)
-            },
-            Tool::EditFileLines => ToolSpec {
-                body: &["replacement", "new_content"],
-                ..row("edit_file_lines", P::Files, EditText, Switch::Always, defs::edit_file_lines, Detail::Args(&["target", "start_line", "start", "end_line", "end"]), Dropped)
-            },
-            Tool::WriteFile => ToolSpec {
-                body: &["content", "new_content", "text"],
-                guide: &["既存ファイル全体の上書きは write_file に overwrite=true を明示した場合だけ実行できます。部分的な変更は edit_file_replace を優先してください。"],
-                ..row("write_file", P::Files, EditText, Switch::Always, defs::write_file, Detail::Args(&["target", "overwrite"]), Dropped)
-            },
-            Tool::MoveFile => row("move_file", P::Files, ChangeFiles, Switch::Always, defs::move_file, Detail::Args(&["target", "destination", "new_name"]), Dropped),
-            Tool::DeleteFile => row("delete_file", P::Files, ChangeFiles, Switch::Always, defs::delete_file, Detail::Args(&["target"]), Dropped),
-            Tool::CreateDirectory => ToolSpec {
-                guide: &["フォルダを作るときは create_directory を使ってください (途中のフォルダもまとめて作成されます)。まだ無いフォルダへ move_file / write_file するときは、先に create_directory で作成してください。"],
-                ..row("create_directory", P::Files, ChangeFiles, Switch::Always, defs::create_directory, Detail::Args(&["target"]), Dropped)
-            },
             Tool::YtDlpSearch => ToolSpec {
                 job: Some(ToolJob::YtDlp),
                 defer: true,
@@ -385,23 +328,6 @@ impl Tool {
                     defs::yt_dlp_download_search,
                     Detail::Args(&["query", "queries", "search_source", "format", "target_format", "output_path", "limit"]),
                     Dropped,
-                )
-            },
-            Tool::PhotoSearch => ToolSpec {
-                guide: &[
-                    "写真・動画を、画像内容、登録人物/顔、カメラ、場所、撮影日時のいずれか、またはそれらの組み合わせで探す場合は photo_search を使ってください。一般文書など画像以外も含む横断的な内容検索には search_rag を使ってください。",
-                    "photo_search では異なるカテゴリ（画像内容・人物・カメラ・場所・日時）をANDで組み合わせます。同じカテゴリのOR条件は配列と *_match=any、AND条件は配列と *_match=all を使ってください。",
-                    "photo_search の query/queries には「船の前」「ピースしている」など画像内容だけを入れ、人物名は people、カメラは cameras、地名・施設名は places、撮影範囲は date_from/date_to に分けてください。",
-                    "例: nubia Z80 Ultraで千葉県にて佐藤と鈴木が船の前でピースしている画像は、photo_search の people=[佐藤,鈴木], people_match=all, cameras=[nubia Z80 Ultra], places=[千葉県], queries=[船の前,ピースしている], query_match=all とします。",
-                ],
-                ..row(
-                    "photo_search",
-                    P::Photos,
-                    Read,
-                    Switch::PhotoExplorer,
-                    defs::photo_search,
-                    Detail::Args(&["query", "queries", "query_match", "people", "people_match", "cameras", "camera_match", "places", "place_match", "date_from", "date_to", "media_type", "limit"]),
-                    AnswerOnly,
                 )
             },
             Tool::FfmpegConvert => ToolSpec {
@@ -446,11 +372,6 @@ impl Tool {
                 guide: &[super::music::COVER_GUIDE],
                 ..row("cover_music", P::Generate, Outbound, Switch::MusicTurbo, defs::cover_music, Detail::Args(&["source", "start", "end", "tags", "title", "parent_path"]), Dropped)
             },
-            Tool::SaveChatFiles => ToolSpec {
-                defer: true,
-                guide: &["会話のファイル (利用者の添付も、generate_image / generate_music を output=chat で作ったものも) は、フォルダに保存されていません。ユーザーが保存を頼んだら save_chat_files に、list_chat_files や結果に書かれたファイルの id と保存先の parent_path を渡します。"],
-                ..row("save_chat_files", P::Files, ChangeFiles, Switch::Always, defs::save_chat_files, Detail::Args(&["parent_path"]), Dropped)
-            },
             Tool::SeparateAudio => ToolSpec {
                 job: Some(ToolJob::Separation),
                 defer: true,
@@ -469,10 +390,6 @@ impl Tool {
             Tool::VideoFrames => ToolSpec {
                 guide: &["動画の画面に何が映っているか確かめたいときは video_frames を使ってください。発話の時刻が分かっていれば timestamps に、映っている内容で探すなら query に入れます。答えにフレームの時刻を添えると、ユーザーが該当場面を開けます。"],
                 ..row(VIDEO_FRAMES_TOOL, P::Media, Read, Switch::Always, defs::video_frames, Detail::Args(&["target", "timestamps", "start", "end", "count", "query"]), Kept)
-            },
-            Tool::PresentFiles => ToolSpec {
-                guide: &["present_files はユーザーに見せるべきファイルだけに使ってください。"],
-                ..row("present_files", P::Files, Bookkeeping, Switch::Always, defs::present_files, Detail::Args(&["paths", "note"]), Dropped)
             },
             Tool::WebSearch => ToolSpec {
                 guide: &["最新情報、ニュース、価格、仕様、公開ウェブ情報の確認が必要なときは web_search を使ってください。"],
@@ -514,7 +431,7 @@ const MUSIC_ALONE_GUIDE: &str = "generate_music は YuE2 単体のエンジン�
 const MUSIC_TURBO_GUIDE: &str = "generate_music_turbo は YuE2-Turbo で作ります。速く、並べて作れます。楽譜だけを作ることはできません。generate_music も出ているときは、急ぐときや何曲も続けて作るときにこちらを使います。";
 
 /// A row without body arguments or guide lines.
-fn row(
+pub(super) fn row(
     name: &'static str,
     provider: P,
     class: ToolClass,
@@ -531,9 +448,25 @@ pub(super) fn offered_tools(offer: &Offer) -> Vec<Tool> {
     Tool::ALL.iter().copied().filter(|tool| tool.refusal(offer).is_none()).collect()
 }
 
-/// The tools that ask first, for the prompt's sentence about cards.
+/// Every row, the files' (the app's) first, then the table's.
+#[cfg(test)]
+pub(super) fn all_specs() -> Vec<ToolSpec> {
+    FileTool::ALL.iter().map(|tool| tool.spec()).chain(Tool::ALL.iter().map(|tool| tool.spec())).collect()
+}
+
+/// The names `offer` offers: the files' app's tools, then the table's.
+#[cfg(test)]
+pub(super) fn offered_names(offer: &Offer) -> Vec<&'static str> {
+    let files = FileTool::ALL.iter().copied().filter(|tool| tool.refusal(offer).is_none()).map(FileTool::name);
+    files.chain(offered_tools(offer).into_iter().map(Tool::name)).collect()
+}
+
+/// The tools that ask first, for the prompt's sentence about cards: the
+/// files' (the app's) and the table's.
 pub(super) fn tools_that_ask_first() -> Vec<&'static str> {
-    Tool::ALL.iter().filter(|tool| tool.class().asks_first()).map(|tool| tool.name()).collect()
+    let files = FileTool::ALL.iter().map(|tool| tool.spec());
+    let table = Tool::ALL.iter().map(|tool| tool.spec());
+    files.chain(table).filter(|spec| spec.class.asks_first()).map(|spec| spec.name).collect()
 }
 
 /// Why a tool call failed, and whether the same call could succeed if tried
@@ -613,7 +546,7 @@ mod tests {
         let mut two = rows.rows().to_vec();
         two.push(LlmModel { id: "second".to_string(), group: "gpu2".to_string(), ..rows.row().clone() });
         let offer = Offer::new(&settings, &state.liveness, &two);
-        Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer)).collect()
+        all_specs().iter().map(|spec| (spec.definition)(&offer)).collect()
     }
 
     /// The table is what the chat offers: each row's definition has the
@@ -622,14 +555,18 @@ mod tests {
     fn each_row_defines_the_tool_it_names() {
         let state = crate::api::test_support::test_chat();
         let defs = everything_on(&state);
-        for (tool, def) in Tool::ALL.iter().zip(&defs) {
-            assert_eq!(def.name, tool.name(), "{tool:?}");
-            assert_eq!(Tool::named(&def.name), Some(*tool));
+        let specs = all_specs();
+        assert_eq!(defs.len(), specs.len());
+        for (spec, def) in specs.iter().zip(&defs) {
+            assert_eq!(def.name, spec.name);
+            assert!(spec_of(&def.name).is_some(), "{}", spec.name);
         }
         let mut names = defs.iter().map(|def| def.name.as_str()).collect::<Vec<_>>();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), Tool::ALL.len());
+        assert_eq!(names.len(), Tool::ALL.len() + FileTool::ALL.len());
+        // The table and the files' app share no name: a name is one tool.
+        assert!(Tool::ALL.iter().all(|tool| FileTool::named(tool.name()).is_none()));
     }
 
     /// Every argument a card shows is one the tool offers; the body
@@ -639,17 +576,17 @@ mod tests {
     fn the_shown_arguments_are_in_the_schema() {
         let state = crate::api::test_support::test_chat();
         let defs = everything_on(&state);
-        for (tool, def) in Tool::ALL.iter().zip(&defs) {
-            let properties = def.parameters["properties"].as_object().unwrap_or_else(|| panic!("{tool:?} has no properties"));
-            if let Detail::Args(shown) = tool.spec().detail {
+        for (spec, def) in all_specs().iter().zip(&defs) {
+            let properties = def.parameters["properties"].as_object().unwrap_or_else(|| panic!("{} has no properties", spec.name));
+            if let Detail::Args(shown) = spec.detail {
                 for arg in shown {
-                    assert!(properties.contains_key(*arg), "{}: {arg} is shown but not offered", tool.name());
+                    assert!(properties.contains_key(*arg), "{}: {arg} is shown but not offered", spec.name);
                 }
             }
-            if !tool.spec().body.is_empty() {
-                assert!(matches!(tool.class(), ToolClass::EditText | ToolClass::Outbound), "{tool:?}");
+            if !spec.body.is_empty() {
+                assert!(matches!(spec.class, ToolClass::EditText | ToolClass::Outbound), "{}", spec.name);
             }
-            assert_eq!(tool.spec().job.is_some(), tool.class() == ToolClass::Outbound, "{tool:?}: a card that starts a job says which");
+            assert_eq!(spec.job.is_some(), spec.class == ToolClass::Outbound, "{}: a card that starts a job says which", spec.name);
         }
     }
 
@@ -698,7 +635,7 @@ mod tests {
     /// (ai-router-2026-11-01.md B1).
     #[test]
     fn every_tool_has_one_of_the_providers() {
-        let of = |provider: P| Tool::ALL.iter().filter(|tool| tool.spec().provider == provider).map(|tool| tool.name()).collect::<Vec<_>>();
+        let of = |provider: P| all_specs().into_iter().filter(|spec| spec.provider == provider).map(|spec| spec.name).collect::<Vec<_>>();
         for provider in P::ALL {
             assert!(!of(provider).is_empty(), "{} has no tool", provider.key());
         }
@@ -733,7 +670,7 @@ mod tests {
         let rows = TurnModels::for_test(state);
         let mut two = rows.rows().to_vec();
         two.push(LlmModel { id: "second".to_string(), group: "gpu2".to_string(), ..rows.row().clone() });
-        offered_tools(&Offer::new(&settings, &state.liveness, &two)).into_iter().map(Tool::name).collect()
+        offered_names(&Offer::new(&settings, &state.liveness, &two))
     }
 
     /// A provider that is off takes its tools and only its tools; one tool
@@ -811,8 +748,7 @@ mod tests {
              export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {\n",
         )
         .replace("{PROVIDERS}", &P::ALL.iter().map(|provider| format!("'{}'", provider.key())).collect::<Vec<_>>().join(" | "));
-        for tool in Tool::ALL {
-            let spec = tool.spec();
+        for spec in all_specs() {
             match spec.job {
                 Some(started) => out.push_str(&format!("    {}: {{ class: '{}', provider: '{}', job: '{}' }},\n", spec.name, class(spec.class), spec.provider.key(), job(started))),
                 None => out.push_str(&format!("    {}: {{ class: '{}', provider: '{}' }},\n", spec.name, class(spec.class), spec.provider.key())),
@@ -853,14 +789,14 @@ mod tests {
     /// off the rows.
     #[test]
     fn the_lists_are_read_off_the_rows() {
-        let reads = Tool::ALL.iter().filter(|tool| tool.class() == ToolClass::Read).map(|tool| tool.name()).collect::<Vec<_>>();
+        let reads = all_specs().into_iter().filter(|spec| spec.class == ToolClass::Read).map(|spec| spec.name).collect::<Vec<_>>();
         assert_eq!(
             reads,
             ["search_rag", "search_files", "list_files", "list_chat_files", "read_file", "open_original_file", "inspect_file", GREP_TOOL_NAME, "photo_search", MEDIA_TRANSCRIPT_TOOL, VIDEO_FRAMES_TOOL]
         );
         assert_eq!(
             tools_that_ask_first(),
-            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale", "generate_image", "generate_music", "generate_music_turbo", "cover_music", "save_chat_files", "separate_audio"]
+            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "save_chat_files", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale", "generate_image", "generate_music", "generate_music_turbo", "cover_music", "separate_audio"]
         );
     }
 }

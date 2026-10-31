@@ -208,10 +208,10 @@ pub(super) fn pick_subagent_row(
 }
 
 /// Tools the child may call for `agent`, loaded or waiting to be (`ToolSet`).
-pub(super) async fn subagent_tools(state: &ChatContext, agent: &str) -> ToolSet {
+pub(super) async fn subagent_tools(state: &ChatContext, agent: &str, hosts: &HostToolSet) -> ToolSet {
     // No rows: a child is offered no `task`.
-    ToolSet::for_turn(state, None).await.retain(|tool| {
-        let class = Tool::named(&tool.name).map(Tool::class);
+    ToolSet::for_turn_with(state, None, hosts).await.retain(|tool| {
+        let class = class_of(&tool.name);
         // The turn's own bookkeeping (the checklist, the files shown)
         // is the parent's, and so is asking the user: a child reports what
         // it could not decide.
@@ -341,7 +341,10 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
     // raises, let go when the run ends.
     let lease = crate::common::arbiter::gpu::InteractiveLease::for_turn(&row.group, "ai-chat-subagent");
     let models = run.parent.on(run.state, &row);
-    let tools = subagent_tools(run.state, &spec.agent).await;
+    // The files' tools, with the child's row (a picture is shown to the row
+    // that reads it) and the parent's message and folder.
+    let hosts = own_hosts(run.state, run.uid, &models, run.turn, run.language, run.selected_parent_path, &HostToolSet::default());
+    let tools = subagent_tools(run.state, &spec.agent, &hosts).await;
     let messages = vec![
         json!({
             "role": "system",
@@ -372,7 +375,8 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
         max_steps,
         messages,
         ctx,
-    );
+    )
+    .with_hosts(hosts);
     let mut step = 1usize;
     while step <= max_steps {
         outcome.steps = step;

@@ -743,7 +743,7 @@ pub(in crate::ai_chat) mod tests {
         let (_, pending) = settle_pending_result(&state, 1000, &everything, None, result).await;
         assert!(pending.is_some_and(|pending| is_question(&pending)));
         for agent in ["explore", "general"] {
-            assert!(!subagent_tools(&state, agent).await.names().contains(&ASK_USER_TOOL.to_string()), "{agent}");
+            assert!(!subagent_tools(&state, agent, &HostToolSet::default()).await.names().contains(&ASK_USER_TOOL.to_string()), "{agent}");
         }
     }
 

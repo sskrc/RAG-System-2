@@ -242,6 +242,9 @@ enum ToolPayload {
     Simulation(SimulationPayload),
     /// What a generation filed in the conversation (`output=chat`).
     Generated(generation::GeneratedPayload),
+    /// The fields an app's tool gave its result for the screen, beyond the
+    /// ones every result has (`HostToolOutcome::Done::data`).
+    Fields(Map<String, Value>),
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -361,6 +364,13 @@ impl ToolResult {
         out
     }
 
+    /// A failure that quotes the user's files, and the same told without them.
+    fn err_without_content(tool: &str, call_id: &str, step: usize, message: String, without_content: String) -> Self {
+        let mut out = Self::err(tool, call_id, step, message);
+        out.file_free_error = Some(without_content);
+        out
+    }
+
     /// The failure as the model is told it. A row whose reads wait for a
     /// click is not told what the failure quotes of a file: that is a read
     /// without a card (security-review-2026-10-10.md SD-66). Every place the
@@ -466,6 +476,7 @@ mod edit_match;
 mod events;
 mod followup;
 mod fs_helpers;
+mod fs_host;
 mod generation;
 mod grep_tool;
 mod host_tools;
@@ -515,8 +526,9 @@ use edit_match::*;
 use events::*;
 use followup::*;
 use fs_helpers::*;
+use fs_host::*;
 use grep_tool::*;
-use host_tools::{execute_host_operation, HostToolSet, HOST_TOOL_KIND};
+use host_tools::{execute_host_operation, execute_own_operation, without_operation_ref, HostToolSet, HOST_CALL_FIELD, HOST_TOOL_KIND};
 use http_request::*;
 use live_turns::*;
 use language::ChatPhrases;

@@ -444,7 +444,7 @@ pub(super) async fn save_chat_files_pending(
     let names = files.iter().filter_map(|file| file["name"].as_str()).collect::<Vec<_>>().join(", ");
     let summary = format!("{parent_path} に {} 件保存します: {names}", files.len());
     let pending = pending_operation(
-        Tool::SaveChatFiles.name(),
+        FileTool::SaveChatFiles.name(),
         json!({ "parent_path": parent_path, "files": files }),
         parent_path,
         names,

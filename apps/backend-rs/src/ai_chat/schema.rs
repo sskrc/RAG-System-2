@@ -749,7 +749,7 @@ pub(super) async fn build_tool_definitions(
         .collect::<Vec<_>>();
     for tool in state.chat.mcp.tool_definitions(offer.policy).await {
         let name = tool.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-        if name.is_empty() || Tool::named(&name).is_some() || tools.iter().any(|def| def.name == name) {
+        if name.is_empty() || is_builtin_name(&name) || tools.iter().any(|def| def.name == name) {
             continue;
         }
         tools.push(ToolDef {
@@ -771,7 +771,8 @@ pub(super) async fn build_tool_definitions(
 pub(super) fn all_definitions(state: &ChatContext) -> Vec<ToolDef> {
     let settings = state.settings.current();
     let offer = Offer::new(&settings, &state.liveness, &[]);
-    Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer)).collect()
+    let files = FileTool::ALL.iter().map(|tool| (tool.spec().definition)(&offer));
+    files.chain(Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer))).collect()
 }
 
 pub(super) fn native_tool_schema(tools: &[ToolDef]) -> Vec<Value> {

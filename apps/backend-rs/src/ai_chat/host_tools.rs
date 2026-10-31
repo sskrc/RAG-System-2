@@ -176,6 +176,12 @@ mod contract {
         /// The app's own kind of card.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub kind: Option<String>,
+        /// What the app's own kind of card is drawn from: the screen reads
+        /// these when it has registered a way to draw `kind`, and draws the
+        /// fields above when it has not.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(type = "unknown"))]
+        pub fields: Option<Value>,
     }
 
     /// The caller's answer to a [`HostToolCall`].
@@ -191,18 +197,54 @@ mod contract {
             operation_ref: Option<String>,
         },
         /// To `Execute`: what the model reads, and what the user is shown of it
-        /// (the content, cut, when left out).
+        /// (the content, cut, when left out). To `Preview`, when there is
+        /// nothing to approve (the folder is there already): the call is done
+        /// and no card is made.
         Done {
             content: String,
             #[serde(default, skip_serializing_if = "Option::is_none")]
             summary: Option<String>,
+            /// What the answer rests on, as the screen lists them
+            /// (files, hits): the answer's sources, if the tool says so.
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            #[cfg_attr(test, ts(type = "Array<unknown>"))]
+            sources: Vec<Value>,
+            /// Pictures the model is shown with the result (base64).
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            images: Vec<String>,
+            /// The result's other fields, an object: they go to the screen's
+            /// event as they are (`source_count`, `file_count`,
+            /// `unit_count`, `raw`, `presented_files`). To an approved card's
+            /// `Execute`, what the app says of what it did.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[cfg_attr(test, ts(type = "unknown"))]
+            data: Option<Value>,
         },
         /// The tool failed. `retryable`: other arguments may do it.
         Failed {
             message: String,
             #[serde(default = "retryable")]
             retryable: bool,
+            /// `message` without what it quotes of the user's files, for a
+            /// row whose reads wait for a click (what an edit that did not
+            /// match shows of the file is the user's, not the model's).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            message_without_content: Option<String>,
         },
+    }
+
+    impl HostToolOutcome {
+        /// A result that is the text alone.
+        #[cfg_attr(not(test), allow(dead_code))]
+        pub fn done(content: impl Into<String>) -> Self {
+            Self::Done { content: content.into(), summary: None, sources: Vec::new(), images: Vec::new(), data: None }
+        }
+
+        /// A failure that is the message alone.
+        #[cfg_attr(not(test), allow(dead_code))]
+        pub fn failed(message: impl Into<String>, retryable: bool) -> Self {
+            Self::Failed { message: message.into(), retryable, message_without_content: None }
+        }
     }
 
     fn retryable() -> bool {
@@ -218,6 +260,17 @@ mod contract {
 
         /// The tools, read once when the turn starts.
         fn tools(&self) -> Vec<HostToolSpec>;
+
+        /// Whether this app runs in the server's own process, in the server's
+        /// own name (the files). Its calls are not timed (the tools wait on
+        /// what they wait on), its cards take the `kind` they name and are
+        /// kept by that kind ("always allow" remembers the kind), and a click
+        /// on one is run by a host built for it (`local_host`), not by one a
+        /// turn left in the registry: it needs no connection. An app that
+        /// the server only talks to is never in process.
+        fn in_process(&self) -> bool {
+            false
+        }
 
         /// Runs one call. Never returns while it waits for a person: the user's
         /// click is the turn's, not the app's.
@@ -341,7 +394,8 @@ impl HostToolSet {
                 if !callable_name(&spec.name) {
                     return Err(HostToolError::InvalidName(spec.name));
                 }
-                if Tool::named(&spec.name).is_some() || spec.name.starts_with("mcp__") {
+                // The server's own app has the files' names; no other app may.
+                if (is_builtin_name(&spec.name) && !host.in_process()) || spec.name.starts_with("mcp__") {
                     return Err(HostToolError::TakenByBuiltin(spec.name));
                 }
                 if entries.iter().any(|entry| entry.spec.name == spec.name) {
@@ -356,11 +410,30 @@ impl HostToolSet {
         Ok(Self { entries, timeout: HOST_CALL_TIMEOUT })
     }
 
+    /// This set with one more app, put first: the tools of the server's own
+    /// (the files) come before the tools of whoever calls the chat. The same
+    /// checks as `new`: the set is not made when a name could mean two tools.
+    pub(super) fn with_host(&self, host: Arc<dyn HostTools>) -> Result<Self, HostToolError> {
+        let mut hosts = vec![host];
+        for entry in &self.entries {
+            if !hosts.iter().any(|kept| kept.id() == entry.host.id()) {
+                hosts.push(entry.host.clone());
+            }
+        }
+        let mut set = Self::new(hosts)?;
+        set.timeout = self.timeout;
+        Ok(set)
+    }
+
     /// How long one call may take (the tests').
     #[cfg(test)]
     pub(super) fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
+    }
+
+    pub(super) fn timeout(&self) -> Duration {
+        self.timeout
     }
 
     pub(super) fn find(&self, name: &str) -> Option<&HostEntry> {
@@ -395,7 +468,8 @@ impl HostToolSet {
 /// The apps whose cards may be waiting for a click, by user and id. An
 /// approved card is run by the app that made it, and the click is a request
 /// of its own, which carries no tools (`run_operation`), so the apps a
-/// turn held are kept here from its start. A host kept again under its id
+/// turn held are kept here from its start (the server's own, which run in
+/// the process, are built again for the click: `local_host`). A host kept again under its id
 /// replaces the one before. What a restart loses is the apps' connections,
 /// and the card of an app that is not back says so when it is clicked.
 #[derive(Default)]
@@ -404,7 +478,7 @@ pub(super) struct HostRegistry(std::sync::Mutex<HashMap<(u32, String), Arc<dyn H
 impl HostRegistry {
     pub(super) fn keep(&self, uid: u32, hosts: &HostToolSet) {
         let Ok(mut kept) = self.0.lock() else { return };
-        for entry in &hosts.entries {
+        for entry in hosts.entries.iter().filter(|entry| !entry.host.in_process()) {
             kept.insert((uid, entry.host.id().to_string()), entry.host.clone());
         }
     }
@@ -428,17 +502,67 @@ fn broke_the_contract(host: &str, tool: &str, phase: HostPhase) -> ToolError {
     ToolError::final_error(format!("{tool}: {host} の答えが {phase:?} への答えの形ではありません"))
 }
 
+/// A failure the app reported, as the loop takes it: an error to the model, or
+/// (for one that quotes the user's files, and has the same text without them)
+/// a failed result that carries both (`ToolResult::error_for_model` picks by
+/// the row).
+fn failed(call: &ToolCall, step: usize, message: String, retryable: bool, without_content: Option<String>) -> Result<ToolResult, ToolError> {
+    match without_content {
+        Some(without) => Ok(ToolResult::err_without_content(&call.name, &call.id, step, message, without)),
+        None => Err(failure(message, retryable)),
+    }
+}
+
+/// An app's finished call as a result: the text, and the fields it says the
+/// screen reads (`HostToolOutcome::Done`).
+fn done(call: &ToolCall, step: usize, content: String, summary: Option<String>, sources: Vec<Value>, images: Vec<String>, data: Option<Value>) -> ToolResult {
+    let mut result = ToolResult::ok(&call.name, &call.id, step, content);
+    result.summary = summary;
+    result.sources = sources;
+    result.llm_images = images;
+    if let Some(Value::Object(mut fields)) = data {
+        let count = |fields: &mut Map<String, Value>, key: &str| fields.remove(key).and_then(|value| value.as_u64()).map(|count| count as usize);
+        result.source_count = count(&mut fields, "source_count");
+        result.file_count = count(&mut fields, "file_count");
+        result.unit_count = count(&mut fields, "unit_count");
+        result.raw = fields.remove("raw");
+        if let Some(Value::Array(files)) = fields.remove("presented_files") {
+            result.payload = ToolPayload::Presented(PresentedPayload { presented_files: files });
+        } else if !fields.is_empty() {
+            result.payload = ToolPayload::Fields(fields);
+        }
+    }
+    result
+}
+
 impl HostEntry {
-    /// One call, and no longer than `timeout`.
+    /// One call, and no longer than `timeout`. An app of this process is not
+    /// timed: its tools wait on what they wait on, as they did before they
+    /// were an app's.
     async fn ask(&self, timeout: Duration, call: HostToolCall) -> Result<HostToolOutcome, ToolError> {
+        if self.host.in_process() {
+            return Ok(self.host.call(call).await);
+        }
         let name = call.name.clone();
         tokio::time::timeout(timeout, self.host.call(call))
             .await
             .map_err(|_| ToolError::final_error(format!("{name}: {} が {} 秒以内に答えませんでした", self.host.id(), timeout.as_secs())))
     }
 
+    /// A call of the tool, as the loop makes it: a card or the app's answer
+    /// now (`HostToolSpec::needs_card`). `confirm_reads` does not make a card
+    /// of an app's own reading tool: the loop's read card did already, by its
+    /// own key (`AgentLoop::read_card`).
+    pub(super) async fn run(&self, timeout: Duration, call: &ToolCall, step: usize, has_read: bool, confirm_reads: bool) -> Result<ToolResult, ToolError> {
+        if self.spec.needs_card(has_read, confirm_reads && !self.host.in_process()) {
+            self.propose(timeout, call, step).await
+        } else {
+            self.execute(timeout, call, step).await
+        }
+    }
+
     /// A call that is not a card: run now.
-    async fn execute(&self, timeout: Duration, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+    pub(super) async fn execute(&self, timeout: Duration, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
         let outcome = self
             .ask(
                 timeout,
@@ -446,18 +570,15 @@ impl HostEntry {
             )
             .await?;
         match outcome {
-            HostToolOutcome::Done { content, summary } => {
-                let mut result = ToolResult::ok(&call.name, &call.id, step, content);
-                result.summary = summary;
-                Ok(result)
-            }
-            HostToolOutcome::Failed { message, retryable } => Err(failure(message, retryable)),
+            HostToolOutcome::Done { content, summary, sources, images, data } => Ok(done(call, step, content, summary, sources, images, data)),
+            HostToolOutcome::Failed { message, retryable, message_without_content } => failed(call, step, message, retryable, message_without_content),
             HostToolOutcome::Preview { .. } => Err(broke_the_contract(self.host.id(), &call.name, HostPhase::Execute)),
         }
     }
 
     /// A call that is a card: what the user is shown (the app's, or one of
-    /// the arguments), as a result that holds the card for the user.
+    /// the arguments), as a result that holds the card for the user. An app
+    /// that finds nothing to approve says `Done`, and the call is over.
     async fn propose(&self, timeout: Duration, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
         let (card, operation_ref) = if self.spec.preview {
             let outcome = self
@@ -468,12 +589,17 @@ impl HostEntry {
                 .await?;
             match outcome {
                 HostToolOutcome::Preview { card, operation_ref } => (card, operation_ref),
-                HostToolOutcome::Failed { message, retryable } => return Err(failure(message, retryable)),
-                HostToolOutcome::Done { .. } => return Err(broke_the_contract(self.host.id(), &call.name, HostPhase::Preview)),
+                HostToolOutcome::Done { content, summary, sources, images, data } => return Ok(done(call, step, content, summary, sources, images, data)),
+                HostToolOutcome::Failed { message, retryable, message_without_content } => return failed(call, step, message, retryable, message_without_content),
             }
         } else {
             (self.card_of_arguments(call), None)
         };
+        if self.host.in_process() {
+            if let Some(result) = self.own_card(call, step, &card, operation_ref.as_deref()) {
+                return Ok(result);
+            }
+        }
         let pending = self.pending_operation(call, card, operation_ref);
         let summary = pending["preview"]["summary"].as_str().unwrap_or("").to_string();
         Ok(ToolResult::pending(
@@ -483,6 +609,22 @@ impl HostEntry {
             format!("{summary} ユーザーの確認待ちです。確認されると、結果が次のメッセージで届きます。"),
             pending,
         ))
+    }
+
+    /// The card of an app that runs in this process, made as the card of a
+    /// built-in tool always was: the card is the `kind` it names, with the
+    /// fields it draws from (`ApprovalCard::fields`), and "always allow"
+    /// remembers the kind. What runs on the click is `host_call`: the app, the
+    /// tool and the mark `Preview` gave. `None` when the card has no such
+    /// fields: it is then made as an app's card is.
+    fn own_card(&self, call: &ToolCall, step: usize, card: &ApprovalCard, operation_ref: Option<&str>) -> Option<ToolResult> {
+        let mut pending = card.fields.clone().filter(|fields| fields.get("operation_id").is_some() && fields.get("kind").is_some())?;
+        let summary = pending.pointer("/preview/summary").and_then(Value::as_str).unwrap_or(&card.summary).to_string();
+        pending.as_object_mut()?.insert(
+            HOST_CALL_FIELD.to_string(),
+            json!({"host": self.host.id(), "tool": call.name, "call_id": call.id, "operation_ref": operation_ref}),
+        );
+        Some(ToolResult::pending(&call.name, &call.id, step, summary, pending))
     }
 
     /// The card of a tool whose app does not make one.
@@ -497,6 +639,7 @@ impl HostEntry {
             }),
             approval_key: None,
             kind: None,
+            fields: None,
         }
     }
 
@@ -537,12 +680,20 @@ impl<'a> AgentLoop<'a> {
     /// a card is the tool's own facts (`HostToolSpec::needs_card`); whether the
     /// card runs without a click is `settle_pending_result`'s, after this.
     pub(super) async fn run_host_call(&mut self, entry: &HostEntry, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
-        let timeout = self.hosts.timeout;
-        if entry.spec.needs_card(self.ctx.has_read, self.ctx.confirm_reads) {
-            entry.propose(timeout, call, step).await
-        } else {
-            entry.execute(timeout, call, step).await
-        }
+        entry.run(self.hosts.timeout, call, step, self.ctx.has_read, self.ctx.confirm_reads).await
+    }
+}
+
+/// Where a card of an app that runs in this process says what runs on the
+/// click: `{host, tool, call_id, operation_ref}`. It is top level, beside the
+/// card's own fields, which are the ones the screen has always read.
+pub(super) const HOST_CALL_FIELD: &str = "host_call";
+
+/// The card as the screen is shown it: without the mark that pins the
+/// operation on the app's side (`operation_ref`), which is the server's.
+pub(super) fn without_operation_ref(pending: &mut Value) {
+    if let Some(call) = pending.get_mut(HOST_CALL_FIELD).and_then(Value::as_object_mut) {
+        call.remove("operation_ref");
     }
 }
 
@@ -570,14 +721,48 @@ pub(super) async fn execute_host_operation(state: &ChatContext, uid: u32, operat
     let outcome = tokio::time::timeout(HOST_CALL_TIMEOUT, host.call(call))
         .await
         .map_err(|_| ToolError::final_error(format!("{tool}: {host_id} が {} 秒以内に答えませんでした", HOST_CALL_TIMEOUT.as_secs())))?;
+    approved_outcome(host_id, tool, outcome)
+}
+
+/// An approved card of an app that runs in this process, run (`host_call`).
+/// The app is the one built for the click (`local_host`) and is asked with
+/// the card's own arguments; what it says of what it did is the card's result
+/// as the screen has always been given it.
+pub(super) async fn execute_own_operation(state: &ChatContext, uid: u32, operation: &Value) -> Result<Value, ToolError> {
+    let call = operation.get(HOST_CALL_FIELD).unwrap_or(&Value::Null);
+    let (Some(host_id), Some(tool)) = (field_str(call, "host"), field_str(call, "tool")) else {
+        return Err(ToolError::final_error("host and tool are required"));
+    };
+    let Some(host) = local_host(state, uid, host_id) else {
+        return Err(ToolError::final_error(format!("{host_id} はこのサーバーの中の呼び手ではありません")));
+    };
+    let call = HostToolCall {
+        call_id: field_str(call, "call_id").unwrap_or("approved").to_string(),
+        name: tool.to_string(),
+        arguments: operation.get("arguments").cloned().unwrap_or_else(|| json!({})),
+        phase: HostPhase::Execute,
+        operation_ref: field_str(call, "operation_ref").map(str::to_string),
+    };
+    approved_outcome(host_id, tool, host.call(call).await)
+}
+
+/// What an approved card's `Execute` came to, as the card's result.
+fn approved_outcome(host_id: &str, tool: &str, outcome: HostToolOutcome) -> Result<Value, ToolError> {
     match outcome {
-        HostToolOutcome::Done { content, summary } => Ok(json!({
+        // An app that says what it did in its own fields gives the card's
+        // result as it is.
+        HostToolOutcome::Done { data: Some(Value::Object(mut data)), .. } => {
+            data.entry("status").or_insert_with(|| json!("executed"));
+            data.entry("action").or_insert_with(|| json!(tool));
+            Ok(Value::Object(data))
+        }
+        HostToolOutcome::Done { content, summary, .. } => Ok(json!({
             "status": "executed",
             "action": tool,
             "context": content,
             "summary": summary,
         })),
-        HostToolOutcome::Failed { message, retryable } => Err(failure(message, retryable)),
+        HostToolOutcome::Failed { message, retryable, .. } => Err(failure(message, retryable)),
         HostToolOutcome::Preview { .. } => Err(broke_the_contract(host_id, tool, HostPhase::Execute)),
     }
 }
@@ -633,12 +818,13 @@ mod tests {
                 futures::future::pending::<()>().await;
             }
             if self.wrong_answer.load(Ordering::SeqCst) {
-                return HostToolOutcome::Done { content: "not a preview".into(), summary: None };
+                let card = ApprovalCard { title: "t".into(), summary: "s".into(), preview: None, approval_key: None, kind: None, fields: None };
+                return HostToolOutcome::Preview { card, operation_ref: None };
             }
             match (call.name.as_str(), call.phase) {
-                ("find_note", HostPhase::Execute) => HostToolOutcome::Done { content: "メモ: 買い物リスト".into(), summary: Some("1 件見つかりました".into()) },
+                ("find_note", HostPhase::Execute) => HostToolOutcome::Done { content: "メモ: 買い物リスト".into(), summary: Some("1 件見つかりました".into()), sources: Vec::new(), images: Vec::new(), data: None },
                 ("save_note", HostPhase::Preview) if self.preview_fails.load(Ordering::SeqCst) => {
-                    HostToolOutcome::Failed { message: "title is required".into(), retryable: true }
+                    HostToolOutcome::Failed { message: "title is required".into(), retryable: true, message_without_content: None }
                 }
                 ("save_note", HostPhase::Preview) => HostToolOutcome::Preview {
                     card: ApprovalCard {
@@ -647,18 +833,19 @@ mod tests {
                         preview: Some(CardPreview { format: CardFormat::Diff, body: "+牛乳".into() }),
                         approval_key: Some("save".into()),
                         kind: Some("note_diff".into()),
+                        fields: None,
                     },
                     operation_ref: Some("ref-1".into()),
                 },
                 ("save_note", HostPhase::Execute) if self.execute_fails.load(Ordering::SeqCst) => {
-                    HostToolOutcome::Failed { message: "disk full".into(), retryable: false }
+                    HostToolOutcome::Failed { message: "disk full".into(), retryable: false, message_without_content: None }
                 }
                 ("save_note", HostPhase::Execute) if call.operation_ref.as_deref() == Some("ref-1") => {
-                    HostToolOutcome::Done { content: format!("saved:{}", call.arguments["title"].as_str().unwrap_or("")), summary: None }
+                    HostToolOutcome::Done { content: format!("saved:{}", call.arguments["title"].as_str().unwrap_or("")), summary: None, sources: Vec::new(), images: Vec::new(), data: None }
                 }
-                ("rename_note", HostPhase::Execute) => HostToolOutcome::Done { content: "renamed".into(), summary: None },
-                ("trash_note", HostPhase::Execute) => HostToolOutcome::Done { content: "trashed".into(), summary: None },
-                (name, phase) => HostToolOutcome::Failed { message: format!("{name} cannot {phase:?} here"), retryable: false },
+                ("rename_note", HostPhase::Execute) => HostToolOutcome::Done { content: "renamed".into(), summary: None, sources: Vec::new(), images: Vec::new(), data: None },
+                ("trash_note", HostPhase::Execute) => HostToolOutcome::Done { content: "trashed".into(), summary: None, sources: Vec::new(), images: Vec::new(), data: None },
+                (name, phase) => HostToolOutcome::Failed { message: format!("{name} cannot {phase:?} here"), retryable: false, message_without_content: None },
             }
         }
     }
@@ -725,8 +912,8 @@ mod tests {
         assert_eq!(serde_json::to_value(&executing).unwrap()["operation_ref"], "r");
 
         let outcomes = [
-            (json!({"status": "done", "content": "ok"}), HostToolOutcome::Done { content: "ok".into(), summary: None }),
-            (json!({"status": "failed", "message": "no"}), HostToolOutcome::Failed { message: "no".into(), retryable: true }),
+            (json!({"status": "done", "content": "ok"}), HostToolOutcome::Done { content: "ok".into(), summary: None, sources: Vec::new(), images: Vec::new(), data: None }),
+            (json!({"status": "failed", "message": "no"}), HostToolOutcome::Failed { message: "no".into(), retryable: true, message_without_content: None }),
             (
                 json!({"status": "preview", "card": {"title": "t", "summary": "s", "preview": {"format": "markdown", "body": "b"}}, "operation_ref": "r"}),
                 HostToolOutcome::Preview {
@@ -736,6 +923,7 @@ mod tests {
                         preview: Some(CardPreview { format: CardFormat::Markdown, body: "b".into() }),
                         approval_key: None,
                         kind: None,
+                        fields: None,
                     },
                     operation_ref: Some("r".into()),
                 },
@@ -779,7 +967,7 @@ mod tests {
                 vec![HostToolSpec::new(self.1.clone(), "d", self.2.clone())]
             }
             async fn call(&self, _: HostToolCall) -> HostToolOutcome {
-                HostToolOutcome::Done { content: String::new(), summary: None }
+                HostToolOutcome::Done { content: String::new(), summary: None, sources: Vec::new(), images: Vec::new(), data: None }
             }
         }
         let object = json!({"type": "object"});
@@ -816,7 +1004,7 @@ mod tests {
         let hosts = set_of(&host);
         let mut tools = ToolSet::for_turn_with(&state, None, &hosts).await;
         let names = tools.names();
-        let built_in = ToolSet::for_turn(&state, None).await.names();
+        let built_in = ToolSet::from_offered(build_tool_definitions(&state, None).await).names();
         assert_eq!(names[..built_in.len()], built_in[..], "the built-in tools keep their places");
         assert_eq!(names[built_in.len()..], ["find_note", "save_note", "rename_note", "trash_note"]);
         assert!(!names.contains(&"archive_notes".to_string()));
@@ -1015,13 +1203,13 @@ mod tests {
         assert!(events.iter().all(|event| event.get("pending_operation").is_none_or(Value::is_null)), "no card for a failed preview");
         host.preview_fails.store(false, Ordering::SeqCst);
 
-        // An answer of the wrong kind: said, and not retried.
+        // An answer of the wrong kind (a card to a call that runs): said, and not retried.
         host.wrong_answer.store(true, Ordering::SeqCst);
-        let (base, _) = recording_model(vec![calls("c1", "save_note", json!({"title": "a"})), json!({"content": "x"})]).await;
+        let (base, _) = recording_model(vec![calls("c1", "find_note", json!({})), json!({"content": "x"})]).await;
         let state = state_on(&base);
         let events = run_turn(&state, request(&state, &set_of(&host))).await;
-        let error = tool_error(&events, "save_note");
-        assert!(error["error"].as_str().unwrap().contains("Preview") && error["retryable"] == false, "{error}");
+        let error = tool_error(&events, "find_note");
+        assert!(error["error"].as_str().unwrap().contains("Execute") && error["retryable"] == false, "{error}");
         host.wrong_answer.store(false, Ordering::SeqCst);
 
         // No answer: the turn waits as long as the set says, and then goes on.
