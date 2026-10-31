@@ -44,8 +44,8 @@ pub struct Dubbing {
     pub segment_seconds: f64,
     pub row: AiEndpoint,
     /// The job counts on the row's group from its start to its end
-    /// (`services::row_choice`).
-    pub row_use: Option<crate::services::row_choice::RowUse>,
+    /// (`common::row_choice`).
+    pub row_use: Option<crate::common::row_choice::RowUse>,
     pub clients: crate::common::http::Clients,
 }
 

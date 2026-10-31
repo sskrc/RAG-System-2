@@ -85,7 +85,7 @@ impl ModelAnswers {
         Some(facts.images.or(row.images).unwrap_or(row.caption))
     }
 
-    fn put(&self, row: &LlmModel, facts: ModelFacts, now: Instant) {
+    pub(crate) fn put(&self, row: &LlmModel, facts: ModelFacts, now: Instant) {
         let mut answers = self.answers.write();
         answers.insert(key(row), ModelAnswer { facts, asked_at: now });
     }

@@ -103,8 +103,8 @@ pub struct Separation {
     pub source: crate::storage::local_read::LocalRead,
     row: AiEndpoint,
     /// The job counts on the row's group from its start to its end, waiting
-    /// included (`services::row_choice`).
-    _row_use: crate::services::row_choice::RowUse,
+    /// included (`common::row_choice`).
+    _row_use: crate::common::row_choice::RowUse,
     clients: crate::common::http::Clients,
     model: String,
     stems: Vec<String>,

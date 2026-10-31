@@ -7,8 +7,6 @@ pub mod access;
 pub mod clip;
 pub mod context;
 pub mod liveness;
-pub mod llm_slots;
-pub mod row_choice;
 pub mod subtitle_translate;
 pub mod model_answers;
 pub mod media_metadata;

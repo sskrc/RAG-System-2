@@ -52,6 +52,11 @@ pub struct MessageView {
     pub status: MessageStatus,
     pub created_at: i64,
     pub updated_at: i64,
+    /// The endpoint-table row that answered (an assistant message); under a
+    /// bundle, the member that took the turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub row_id: Option<String>,
     pub attachments: Vec<ChatAttachmentRow>,
 }
 
@@ -71,6 +76,7 @@ impl From<ChatMessage> for MessageView {
             status: message.status,
             created_at: message.created_at,
             updated_at: message.updated_at,
+            row_id: message.row_id,
             attachments: message.attachments,
         }
     }

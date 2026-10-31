@@ -117,6 +117,13 @@ pub struct Liveness {
     pub models: crate::services::model_answers::ModelAnswers,
 }
 
+/// The choice among rows (`common::row_choice`) reads the register as it is.
+impl crate::common::row_choice::RowLiveness for Liveness {
+    fn answers(&self, service: &str, url: &str) -> bool {
+        Liveness::answers(self, service, url)
+    }
+}
+
 impl Liveness {
     pub fn snapshot(&self) -> Arc<Snapshot> {
         self.snapshot.read().clone()
@@ -143,7 +150,7 @@ impl Liveness {
 
     /// Whether the server `service` at `url` may be given work: the last
     /// round did not find it down. One not asked yet counts as up, as it
-    /// does when a row is picked (`services::row_choice`).
+    /// does when a row is picked (`common::row_choice`).
     pub fn answers(&self, service: &str, url: &str) -> bool {
         matches!(self.reach_of(service, url), Reach::Up | Reach::Unknown)
     }
@@ -153,7 +160,7 @@ impl Liveness {
     /// (ai-feature-availability-2026-10-27.md).
     /// No row, or every row down, is the same answer: the feature is not
     /// shown, and the chat is not given its tool.
-    pub fn serves<T: crate::services::row_choice::Row>(&self, rows: &[T]) -> bool {
+    pub fn serves<T: crate::common::row_choice::Row>(&self, rows: &[T]) -> bool {
         rows.iter().any(|row| self.answers(row.service(), row.url()))
     }
 

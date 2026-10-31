@@ -138,9 +138,22 @@ pub struct ResourcePolicy {
     pub note: &'static str,
 }
 
-/// The default chat row as the status reports it.
-fn chat_model_state(models: &[crate::common::config::LlmModel], admin: bool, state: &ChatContext) -> ChatModelState {
-    let available = chat_model_rows(models, admin, &state.liveness, &state.llm_models);
+/// The default chat model as the status reports it: the bundle the
+/// assignments name, else the default row.
+fn chat_model_state(settings: &crate::common::settings::Settings, models: &[crate::common::config::LlmModel], admin: bool, state: &ChatContext) -> ChatModelState {
+    let available = chat_model_rows(settings, models, admin, &state.liveness, &state.llm_models);
+    if let Some(bundle) = settings.chat_default_bundle() {
+        let first = bundle.rows(models).into_iter().next();
+        return ChatModelState {
+            provider: "bundle",
+            model: first.map_or_else(|| "none".to_string(), |row| row.model.clone()),
+            base_url: None,
+            id: Some(bundle.id.clone()),
+            label: Some(bundle.display_label().to_string()),
+            group: None,
+            available,
+        };
+    }
     match crate::common::config::default_chat_model(models) {
         Some(row) => ChatModelState {
             provider: row.provider.as_str(),
@@ -190,7 +203,7 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus
         return AiStatus {
             status: "online",
             models: AiModels {
-                chat: chat_model_state(&models, false, state),
+                chat: chat_model_state(&app, &models, false, state),
                 caption: None,
                 embedding: None,
                 ocr: None,
@@ -265,7 +278,7 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus
     AiStatus {
         status: "online",
         models: AiModels {
-            chat: chat_model_state(&models, true, state),
+            chat: chat_model_state(&app, &models, true, state),
             caption: Some(caption),
             embedding: Some(NativeModelState {
                 provider: "llama.cpp",

@@ -20,7 +20,7 @@ const ENCODE_TIMEOUT: Duration = Duration::from_secs(20);
 /// one instead of silently comparing incomparable numbers.
 ///
 /// The `clip` row is picked as every use picks among rows
-/// (`services::row_choice`): one found down goes last, and a second row
+/// (`common::row_choice`): one found down goes last, and a second row
 /// shares the load (ai-row-parallelism-2026-10-27.md). Its use is held for
 /// the request. The rows are to run one model; a vector of another is
 /// refused where it is compared.

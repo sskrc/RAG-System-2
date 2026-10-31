@@ -145,8 +145,8 @@ pub struct RemoteAiWork {
     /// (chat-generation-waits-2026-10-25.md).
     beside_turn: bool,
     /// The job counts on the row's group from its start to its end
-    /// (`services::row_choice`).
-    row_use: Option<crate::services::row_choice::RowUse>,
+    /// (`common::row_choice`).
+    row_use: Option<crate::common::row_choice::RowUse>,
 }
 
 /// How long a job run beside a chat turn waits for the batches to step
@@ -179,7 +179,7 @@ impl RemoteAiWork {
     }
 
     /// Count on the row's group until the job ends.
-    pub fn counting(mut self, row_use: crate::services::row_choice::RowUse) -> Self {
+    pub fn counting(mut self, row_use: crate::common::row_choice::RowUse) -> Self {
         self.row_use = Some(row_use);
         self
     }

@@ -3240,6 +3240,8 @@
             "one_root_mount": "only one backend can be mounted at /",
             "not_a_uid": "must be a uid or *",
             "group_of_its_own": "give a YuE2-Turbo row a GPU group of its own (Turbo cannot unload its model)",
+            "id_taken": "a row or another bundle already has this id",
+            "not_an_llm_row": "pick an LLM row of the endpoint table that has a model",
             "set_at_setup": "is set by the setup only"
         }
     },

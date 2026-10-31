@@ -448,6 +448,7 @@ pub(super) async fn begin_turn(
     followup_system: Option<&str>,
     attachment_ids: &[String],
     camera_words: Option<&str>,
+    row_id: &str,
     tx: &mpsc::Sender<Value>,
 ) -> Option<TurnRecord> {
     let session_id = request.session_id.as_deref()?.trim().to_string();
@@ -542,6 +543,13 @@ pub(super) async fn begin_turn(
         },
     };
 
+    // The row that answers goes on the message as the turn opens it, so a
+    // turn that is cut off still says who it was, and the next turn on a
+    // bundle goes on with that row (`llm_bundles::choose_member`).
+    if let Err(error) = store.set_message_row(&assistant_message_id, row_id) {
+        tracing::warn!(%error, "AI chat: recording the answering row failed");
+    }
+
     // The client needs the row numbers to edit or retry a message it has
     // only just sent, without refetching the conversation.
     let mut fields = vec![
@@ -551,6 +559,7 @@ pub(super) async fn begin_turn(
             "assistant_seq".to_string(),
             Value::Number(assistant_seq.into()),
         ),
+        ("row_id".to_string(), Value::String(row_id.to_string())),
     ];
     if let Some(title) = title.as_ref() {
         fields.push(("title".to_string(), Value::String(title.clone())));

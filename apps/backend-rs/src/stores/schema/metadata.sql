@@ -900,6 +900,11 @@ CREATE TABLE ai_chat_messages (
                     CHECK (status IN ('complete', 'streaming', 'stopped', 'error')),
     created_at      INTEGER NOT NULL,
     updated_at      INTEGER NOT NULL,
+    -- The endpoint-table row that answered (an assistant message). A model
+    -- named by a bundle (llm_bundles) is one of its rows, so this is what
+    -- the next turn keeps the conversation on and what the screen can say
+    -- answered. NULL for the user's messages.
+    row_id          TEXT,
     UNIQUE (session_id, seq)
 );
 -- Also the FK child index for session_id.

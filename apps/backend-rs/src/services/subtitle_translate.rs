@@ -21,7 +21,7 @@
 //! A translation is the user's own action and waits on a screen, so it runs
 //! as chat does: the row's group is claimed for it (`InteractiveLease`,
 //! holder `subtitle-translate-<uid>`) and the call holds one of the row's
-//! slots (`services::llm_slots`) only while it calls. Thinking is off where
+//! slots (`common::llm_slots`) only while it calls. Thinking is off where
 //! the model can stop (`ThinkingAsk::Least`).
 
 use crate::common::config::LlmModel;
@@ -265,7 +265,7 @@ pub fn cues_of(payload: &Value) -> Vec<Cue> {
 /// The rows that may translate: the ones the assignments give the use (the
 /// chat's rows when none is assigned, `AiAssignments::rows_for`), in the
 /// table's order; each translation runs on one of them
-/// (`services::row_choice`). The one place that asks.
+/// (`common::row_choice`). The one place that asks.
 pub fn translation_rows(settings: &crate::common::settings::Settings) -> Vec<LlmModel> {
     use crate::common::ai_backends::Purpose;
     let models = settings.llm_models();
@@ -465,7 +465,7 @@ struct DubAsk<'a> {
 pub struct Translator<'a> {
     client: LlmClient,
     catalog: &'a ModelCatalog<Pulls>,
-    slots: &'a crate::services::llm_slots::LlmSlots,
+    slots: &'a crate::common::llm_slots::LlmSlots,
     cache: &'a TranslationCache,
 }
 
@@ -474,7 +474,7 @@ impl<'a> Translator<'a> {
         row: &LlmModel,
         http: &LlmHttp,
         catalog: &'a ModelCatalog<Pulls>,
-        slots: &'a crate::services::llm_slots::LlmSlots,
+        slots: &'a crate::common::llm_slots::LlmSlots,
         cache: &'a TranslationCache,
     ) -> Self {
         Self { client: LlmClient::new(row, http).with_thinking(ThinkingAsk::Least), catalog, slots, cache }
@@ -679,7 +679,7 @@ mod tests {
         units_of(&cues(texts))
     }
 
-    type Parts = (ModelCatalog<Pulls>, crate::services::llm_slots::LlmSlots, TranslationCache);
+    type Parts = (ModelCatalog<Pulls>, crate::common::llm_slots::LlmSlots, TranslationCache);
 
     fn translator<'a>(row: &LlmModel, parts: &'a Parts) -> Translator<'a> {
         let http = LlmHttp { ai: reqwest::Client::new(), external: reqwest::Client::new() };

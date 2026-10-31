@@ -13,7 +13,7 @@
 //!
 //! Every `tts` row of the table reads: the voices offered are those of all
 //! of them, and a request goes to one whose engine has its voice
-//! (`services::row_choice` picks; ai-purpose-assignments-2026-10-26.md).
+//! (`common::row_choice` picks; ai-purpose-assignments-2026-10-26.md).
 
 mod split;
 mod wav;

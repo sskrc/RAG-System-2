@@ -167,6 +167,9 @@ pub struct ChatMessage {
     pub status: MessageStatus,
     pub created_at: i64,
     pub updated_at: i64,
+    /// The endpoint-table row that answered (an assistant message): for a
+    /// model named by a bundle, the member that took the turn.
+    pub row_id: Option<String>,
     pub attachments: Vec<ChatAttachmentRow>,
 }
 
@@ -381,7 +384,7 @@ fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
 
 const MESSAGE_COLUMNS: &str = "id, seq, role, content, thinking, tool_trace, \
      sources, presented_files, todos, hidden, status, created_at, updated_at, \
-     thinking_chars, thinking_tail";
+     thinking_chars, thinking_tail, row_id";
 
 fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
     Ok(ChatMessage {
@@ -400,6 +403,7 @@ fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
         updated_at: row.get(12)?,
         thinking_chars: row.get(13)?,
         thinking_tail: row.get(14)?,
+        row_id: row.get(15)?,
         attachments: Vec::new(),
     })
 }
@@ -946,6 +950,29 @@ impl AiChatStore {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Record the row that answers an assistant message, when its turn
+    /// opens it (`row_id`).
+    pub fn set_message_row(&self, message_id: &str, row_id: &str) -> StoreResult<()> {
+        self.writer().execute("UPDATE ai_chat_messages SET row_id = ?2 WHERE id = ?1", params![message_id, row_id])?;
+        Ok(())
+    }
+
+    /// The row that answered the conversation's last assistant message that
+    /// has one: where a turn on a bundle goes on (`llm_bundles::choose_member`).
+    pub fn last_answering_row(&self, session_id: &str) -> StoreResult<Option<String>> {
+        let conn = self.reader();
+        let row = conn
+            .query_row(
+                "SELECT row_id FROM ai_chat_messages \
+                 WHERE session_id = ?1 AND role = 'assistant' AND row_id IS NOT NULL \
+                 ORDER BY seq DESC LIMIT 1",
+                params![session_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(row)
     }
 
     /// One message by id, without its attachments. Used when a continuation

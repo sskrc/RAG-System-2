@@ -333,7 +333,7 @@ pub struct MusicWork {
     parts: Vec<(usize, Part)>,
     /// See `RemoteAiWork::beside_turn`.
     beside_turn: bool,
-    _row_use: Option<crate::services::row_choice::RowUse>,
+    _row_use: Option<crate::common::row_choice::RowUse>,
 }
 
 impl MusicWork {
@@ -342,7 +342,7 @@ impl MusicWork {
         capabilities: MusicCapabilities,
         row: AiEndpoint,
         clients: crate::common::http::Clients,
-        row_use: Option<crate::services::row_choice::RowUse>,
+        row_use: Option<crate::common::row_choice::RowUse>,
     ) -> Self {
         let wire = planned.wire.clone();
         // An instrumental's record has no words (what it was sent are its

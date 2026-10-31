@@ -211,6 +211,22 @@ caption?: Array<string>,
  */
 subtitle_translation?: Array<string>, };
 
+export type ModelBundle = { 
+/**
+ * What names the bundle where a row's id goes. Not the id of any row,
+ * nor of another bundle ([`check_model_bundles`]).
+ */
+id: string, 
+/**
+ * The name the model menu shows. Absent = the id.
+ */
+label?: string, 
+/**
+ * The ids of the rows of the endpoint table that serve it, in the order
+ * they are tried: each an LLM row with a model.
+ */
+members: Array<string>, };
+
 export type Family = "llm" | "ai-worker" | "whisper" | "tts" | "separation" | "image-gen" | "music-gen" | "yue2-turbo";
 
 export type RowField = "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_levels" | "thinking_wire" | "max_parallel" | "benchmark" | "max_images" | "max_image_side" | "max_duration" | "license_note" | "allowed_models";
@@ -405,6 +421,13 @@ ai_services_declined: Array<string>,
  */
 ai_assignments: AiAssignments, 
 /**
+ * Rows of `ai_endpoints` the admin declares to be one model, each under
+ * a name (`llm_bundles`): the chat's model menu and the assignments'
+ * chat can name a bundle where they name a row, and a turn runs on the
+ * member that is up and has a free slot. A bundle's id is not a row's.
+ */
+ai_model_bundles: Array<ModelBundle>, 
+/**
  * The third-party hosts the web UI may contact, and the backend's
  * reverse geocoder.
  */
@@ -424,9 +447,9 @@ oidc_issuer_url: string, oidc_client_id: string, oidc_client_secret: string, oid
  */
 backends: Array<BackendConfig>, };
 
-export type Invalid = { "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" };
+export type Invalid = { "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" };
 
-export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" });
+export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" });
 
 /** The services an endpoint row may name (`deploy/ai-services.json`). */
 export const AI_ENDPOINT_SERVICES = ['ollama', 'openai', 'anthropic', 'whisper', 'yomitoku', 'face', 'clip', 'kokoro', 'separator', 'image-gen', 'music-gen', 'yue2-turbo'] as const;
@@ -836,6 +859,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   ],
   "ai_services_declined": [],
   "ai_assignments": {},
+  "ai_model_bundles": [],
   "external_services": {
     "enabled": true,
     "services": {

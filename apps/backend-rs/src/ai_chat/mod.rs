@@ -514,7 +514,7 @@ pub use prompt::user_instructions_section;
 pub(crate) use status_info::status_payload;
 /// The answer's types, for the web app's generated types (api/response_types.rs).
 #[cfg(test)]
-pub(crate) use provider::ChatModelRow;
+pub(crate) use provider::{ChatModelKind, ChatModelRow};
 #[cfg(test)]
 pub(crate) use status_info::{
     AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelState, FeatureState, NativeModelState, ResourcePolicy,

@@ -6,7 +6,7 @@
 #[cfg(test)]
 mod tests {
     use crate::ai_chat::{
-        AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelRow, ChatModelState, FeatureState, NativeModelState, VoiceTranscript,
+        AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelKind, ChatModelRow, ChatModelState, FeatureState, NativeModelState, VoiceTranscript,
         ResourcePolicy, WebSearchState,
     };
     use crate::api::ai_backends::{AiBackendRow, AiBackendsReport, AutoAnswers, PinnedSetting, PurposeRows};
@@ -121,6 +121,7 @@ mod tests {
             SystemStats::decl(&cfg),
             UsageNode::decl(&cfg),
             // The AI status (the chat's model menu, the dashboard).
+            ChatModelKind::decl(&cfg),
             ChatModelRow::decl(&cfg),
             ChatModelState::decl(&cfg),
             CaptionModelRow::decl(&cfg),

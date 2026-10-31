@@ -361,7 +361,26 @@ export type UsageNode = { name: string,
  */
 kind: string, size: number, children?: Array<UsageNode>, };
 
-export type ChatModelRow = { id: string, label: string, provider: string, model: string, group: string, 
+export type ChatModelKind = "row" | "bundle";
+
+export type ChatModelRow = { id: string, label: string, 
+/**
+ * A bundle's entry takes the kind's name, `bundle`, for its provider.
+ */
+provider: string, 
+/**
+ * A bundle's: its first available member's model.
+ */
+model: string, 
+/**
+ * A bundle's: empty (its members are on groups of their own).
+ */
+group: string, kind: ChatModelKind, 
+/**
+ * A bundle's members, by row id, in the order they are tried; empty
+ * for a row.
+ */
+members: Array<string>, 
 /**
  * Checked for the RAG index's captions.
  */
@@ -394,6 +413,13 @@ thinking_level: ThinkingLevel | null,
  * not asked yet.
  */
 images: boolean | null, 
+/**
+ * The window the admin wrote on the row, in tokens (the gauge's own
+ * answer is the server's, while the call runs); null where none is
+ * written. A bundle's: the shortest of its members', null when one of
+ * them has none.
+ */
+context_length: number | null, 
 /**
  * Where the row's server is: an admin's only (SR-51).
  */
@@ -589,7 +615,12 @@ thinking_tail: string | null,
 /**
  * The trace, its long strings cut (see [`abridge_trace`]).
  */
-tool_trace: Array<Record<string, unknown>> | null, sources: Array<Record<string, unknown>> | null, presented_files: Array<Record<string, unknown>> | null, todos: Array<Record<string, unknown>> | null, status: MessageStatus, created_at: number, updated_at: number, attachments: Array<ChatAttachmentRow>, };
+tool_trace: Array<Record<string, unknown>> | null, sources: Array<Record<string, unknown>> | null, presented_files: Array<Record<string, unknown>> | null, todos: Array<Record<string, unknown>> | null, status: MessageStatus, created_at: number, updated_at: number, 
+/**
+ * The endpoint-table row that answered (an assistant message); under a
+ * bundle, the member that took the turn.
+ */
+row_id?: string, attachments: Array<ChatAttachmentRow>, };
 
 export type SessionDetailResponse = { 
 /**

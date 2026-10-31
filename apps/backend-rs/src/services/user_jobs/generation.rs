@@ -233,7 +233,7 @@ fn too_long(what: &str, max: usize) -> StartError {
 }
 
 /// Start the generation `request` asks for, for `uid`, on the engine of one
-/// of the rows of its family (`services::row_choice`). The files go into the folder one by one when they
+/// of the rows of its family (`common::row_choice`). The files go into the folder one by one when they
 /// are made (`UserJobManager::finish`).
 pub async fn start_generation(
     app: &crate::services::context::AppContext,

@@ -9,8 +9,12 @@
 //! children holds none, so a row of one slot still runs the parent and the
 //! children one after another. The index's captions wait in the GPU
 //! arbiter's own queue and are not counted here.
+//!
+//! Which row of a bundle takes a turn asks whether a row's slots are free
+//! ([`LlmSlots::is_free`], `llm_bundles`); the AI-Router holds the same
+//! slots for its own callers (ai-router-2026-11-01.md section 6).
 
-use crate::common::config::LlmModel;
+use crate::config::LlmModel;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -37,6 +41,16 @@ impl LlmSlots {
         };
         semaphore.acquire_owned().await.expect("a row's slots are never closed")
     }
+
+    /// Whether a call on `row` would not wait now: one of its slots is free
+    /// (a row not called yet has all of them).
+    pub fn is_free(&self, row: &LlmModel) -> bool {
+        let limit = row.max_parallel.max(1);
+        match self.rows.lock().get(&row.id) {
+            Some((held_limit, semaphore)) if *held_limit == limit => semaphore.available_permits() > 0,
+            _ => true,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -49,7 +63,7 @@ mod tests {
         if let Some(limit) = max_parallel {
             spec["max_parallel"] = serde_json::json!(limit);
         }
-        crate::common::config::llm_models(&crate::common::config::parse_ai_endpoints(&serde_json::json!([spec]).to_string()), &Default::default()).remove(0)
+        crate::config::llm_models(&crate::config::parse_ai_endpoints(&serde_json::json!([spec]).to_string()), &Default::default()).remove(0)
     }
 
     async fn waits(slots: &LlmSlots, row: &LlmModel) -> bool {
@@ -65,8 +79,10 @@ mod tests {
         let held = slots.acquire(&one).await;
         assert!(waits(&slots, &one).await, "a second call on a row of one slot waits");
         assert!(!waits(&slots, &row("b", None)).await, "another row does not wait");
+        assert!(!slots.is_free(&one), "the one slot is held");
+        assert!(slots.is_free(&row("b", None)), "another row is free");
         drop(held);
-        assert!(!waits(&slots, &one).await);
+        assert!(slots.is_free(&one) && !waits(&slots, &one).await);
 
         let two = row("a", Some(2));
         let first = slots.acquire(&two).await;

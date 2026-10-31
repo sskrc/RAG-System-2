@@ -522,8 +522,11 @@
 ## 設定画面で表から外した、入れたサービスの名前 (空白かカンマ区切り)。保存した表には、あとから入れたサービスの行が無いので、ここに名前が無ければ既定の行を足す。AI_ENDPOINTS を環境に書いたときは、その表がそのまま使われる
 #AI_SERVICES_DECLINED = ""
 
-## AI の用途の割り当て (JSON オブジェクト: chat に AI_ENDPOINTS の LLM の行の id を 1 つ、caption・subtitle_translation に id の配列)。配列に複数書くと、空いている行に振り分ける。書かない用途は既定の行 (chat は最初の LLM の行。caption と subtitle_translation はチャットの行) を使う。caption を [] にするとキャプションを付けない。読み上げ・音の分離・画像生成・音楽生成は割り当てず、表にある行を全部使う
+## AI の用途の割り当て (JSON オブジェクト: chat に AI_ENDPOINTS の LLM の行の id か AI_MODEL_BUNDLES の束の id を 1 つ、caption・subtitle_translation に id の配列)。配列に複数書くと、空いている行に振り分ける。書かない用途は既定の行 (chat は最初の LLM の行。caption と subtitle_translation はチャットの行) を使う。caption を [] にするとキャプションを付けない。読み上げ・音の分離・画像生成・音楽生成は割り当てず、表にある行を全部使う
 #AI_ASSIGNMENTS = ""
+
+## LLM の束 (JSON 配列: {id, label, members})。同じモデルと宣言した AI_ENDPOINTS の LLM の行の組を、名前 1 つで見せる。members は行の id (その順に試す)。id は行の id や別の束の id と重ねない。チャットのモデルの切り替えと AI_ASSIGNMENTS の chat に、行の id と同じように束の id を書ける。ターンの初めに、応答している行から、前のターンの行の枠が空いていればそれ、空いていなければ空いている行を選び、ターンの間は変えない
+#AI_MODEL_BUNDLES = ""
 
 ## 埋め込みベクトルの次元数
 #AI_VECTOR_SIZE = "1024"

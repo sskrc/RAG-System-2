@@ -5,31 +5,42 @@
 //! row is called through `common::llm::LlmClient`, which alone knows its API
 //! family (architecture-review-llm-client-2026-10-18.md), so the agent loop
 //! never asks which.
+//!
+//! `model_id` may also name a bundle of rows the admin declared to be one
+//! model (`common::llm_bundles`): the turn then runs on the member that is up
+//! and has a slot free, and stays on it. The row that answered is recorded on
+//! the message (ai-router-2026-11-01.md section 6).
 
 use super::*;
 use crate::common::config::{
-    caption_models, default_chat_model, find_llm_model,
+    caption_models,
     LlmModel, DEFAULT_AI_ENDPOINT_GROUP,
 };
 use crate::common::arbiter::gpu::LeaseClass;
-use crate::services::row_choice::RowUse;
+use crate::common::llm_bundles::{choose_member, chat_target, ChatTarget};
+use crate::common::row_choice::RowUse;
 use crate::common::llm::{LlmClient, LlmHttp, ReplySink};
 use crate::common::thinking::{ThinkingAsk, ThinkingLevel};
 
-/// Every LLM row with a model, in table order (what the chat switcher lists).
-pub(super) fn chat_models(state: &ChatContext) -> Vec<LlmModel> {
-    let app = state.settings.current();
-    app.llm_models()
-}
-
-/// The row a turn runs on: the one named by `model_id` when it still exists,
-/// else the `chat_default` row (else the first row). `None` only when the
+/// The row a turn runs on, and the use of its group the turn holds while it
+/// runs. `model_id` names a row, or a bundle (the member that takes the turn
+/// is chosen here: `previous` is the row that answered the turn before); one
+/// the table no longer has falls to the default (the assignments' bundle,
+/// else the `chat_default` row, else the first row). `None` only when the
 /// table has no LLM row with a model.
-pub(super) fn selected_chat_model(state: &ChatContext, model_id: Option<&str>) -> Option<LlmModel> {
-    let models = chat_models(state);
-    model_id
-        .and_then(|id| find_llm_model(&models, id).cloned())
-        .or_else(|| default_chat_model(&models).cloned())
+fn pick_turn_row(state: &ChatContext, model_id: Option<&str>, previous: Option<&str>) -> Option<(LlmModel, Vec<LlmModel>, RowUse)> {
+    let app = state.settings.current();
+    let rows = app.llm_models();
+    let default_bundle = app.chat_default_bundle().map(|bundle| bundle.id.as_str());
+    let (row, used) = match chat_target(&rows, &app.ai_model_bundles, default_bundle, model_id)? {
+        ChatTarget::Row(row) => (row.clone(), state.row_choice.use_row(row)),
+        ChatTarget::Bundle(bundle) => {
+            let members = bundle.rows(&rows);
+            let (row, used) = choose_member(&state.row_choice, &state.llm_slots, &state.liveness, &members, previous)?;
+            (row.clone(), used)
+        }
+    };
+    Some((row, rows, used))
 }
 
 /// `row`, ready to call.
@@ -62,24 +73,22 @@ pub(super) struct TurnModels {
 }
 
 impl TurnModels {
-    /// The row named by `model_id` when the table still has it, else the
-    /// `chat_default` row (else the first). `Err` when the table has no LLM
-    /// row with a model.
+    /// The row named by `model_id` when the table still has it (a bundle:
+    /// the member that takes the turn), else the default (the assignments'
+    /// bundle, else the `chat_default` row, else the first). `Err` when the
+    /// table has no LLM row with a model. For what runs outside a turn's
+    /// start (a card's follow-up, a task): no row answered before.
     pub(super) fn resolve(state: &ChatContext, model_id: Option<&str>) -> Result<Self, String> {
-        Self::resolve_for_turn(state, model_id).map(|(models, _)| models)
+        Self::resolve_for_turn(state, model_id, None).map(|(models, _)| models)
     }
 
     /// [`Self::resolve`], with the use of the row the turn holds while it
     /// runs: the other uses that pick among rows (the captions' and the
-    /// subtitles') count it (`services::row_choice`).
-    pub(super) fn resolve_for_turn(state: &ChatContext, model_id: Option<&str>) -> Result<(Self, RowUse), String> {
-        let rows = chat_models(state);
-        let row = model_id
-            .and_then(|id| find_llm_model(&rows, id))
-            .or_else(|| default_chat_model(&rows))
-            .cloned()
-            .ok_or_else(no_chat_model_error)?;
-        let used = state.row_choice.use_row(&row);
+    /// subtitles') count it (`common::row_choice`). `previous` is the row
+    /// that answered the turn before, which a bundle keeps the conversation
+    /// on while it can.
+    pub(super) fn resolve_for_turn(state: &ChatContext, model_id: Option<&str>, previous: Option<&str>) -> Result<(Self, RowUse), String> {
+        let (row, rows, used) = pick_turn_row(state, model_id, previous).ok_or_else(no_chat_model_error)?;
         Ok((Self { client: client_for(state, &row), rows: Arc::new(rows), thinking: None, thinking_level: None }, used))
     }
 
@@ -146,8 +155,8 @@ impl TurnModels {
 /// GPU group of the selected chat row (the default group when there is no
 /// row at all, which is also what the batch workers assume).
 pub(super) fn chat_group(state: &ChatContext, model_id: Option<&str>) -> String {
-    selected_chat_model(state, model_id)
-        .map(|row| row.group)
+    pick_turn_row(state, model_id, None)
+        .map(|(row, ..)| row.group)
         .unwrap_or_else(|| DEFAULT_AI_ENDPOINT_GROUP.to_string())
 }
 
@@ -322,16 +331,34 @@ pub(super) async fn analyze_image(
         .await
 }
 
-/// One LLM row as the chat's model menu (and the dashboard) reads it from
-/// `/ai/status`.
+/// What a menu entry is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum ChatModelKind {
+    /// A row of the endpoint table.
+    Row,
+    /// Rows the admin declared to be one model (`common::llm_bundles`).
+    Bundle,
+}
+
+/// One LLM row, or one bundle of rows, as the chat's model menu (and the
+/// dashboard) reads it from `/ai/status`.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ChatModelRow {
     pub id: String,
     pub label: String,
+    /// A bundle's entry takes the kind's name, `bundle`, for its provider.
     pub provider: &'static str,
+    /// A bundle's: its first available member's model.
     pub model: String,
+    /// A bundle's: empty (its members are on groups of their own).
     pub group: String,
+    pub kind: ChatModelKind,
+    /// A bundle's members, by row id, in the order they are tried; empty
+    /// for a row.
+    pub members: Vec<String>,
     /// Checked for the RAG index's captions.
     pub caption: bool,
     pub chat_default: bool,
@@ -353,6 +380,11 @@ pub struct ChatModelRow {
     /// Whether the model takes images (its server, else the row); null is
     /// not asked yet.
     pub images: Option<bool>,
+    /// The window the admin wrote on the row, in tokens (the gauge's own
+    /// answer is the server's, while the call runs); null where none is
+    /// written. A bundle's: the shortest of its members', null when one of
+    /// them has none.
+    pub context_length: Option<u64>,
     /// Where the row's server is: an admin's only (SR-51).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -360,40 +392,86 @@ pub struct ChatModelRow {
 }
 
 /// The rows the chat's model menu offers: those whose server was not found
-/// down by the last liveness round (one not asked yet is offered). A row
-/// that does not answer is not shown, as a feature whose engine does not
-/// answer is not (ai-feature-availability-2026-10-27.md); it comes back with
-/// its server.
+/// down by the last liveness round (one not asked yet is offered), then the
+/// bundles that still have a member that is. A row that does not answer is
+/// not shown, as a feature whose engine does not answer is not
+/// (ai-feature-availability-2026-10-27.md); it comes back with its server.
+///
+/// A bundle offers what every one of its available members does
+/// (`llm_bundles::Capabilities::least`): a member that is down cannot take a
+/// turn, so it does not hold the others back.
 pub(super) fn chat_model_rows(
+    settings: &crate::common::settings::Settings,
     models: &[LlmModel],
     with_urls: bool,
     liveness: &crate::services::liveness::Liveness,
     catalog: &crate::common::llm::ModelCatalog<crate::common::ollama::Pulls>,
 ) -> Vec<ChatModelRow> {
+    use crate::common::llm_bundles::Capabilities;
     use crate::services::liveness::Reach;
-    let default_id = default_chat_model(models).map(|row| row.id.clone());
-    models
+    let default_id = settings
+        .chat_default_bundle()
+        .map(|bundle| bundle.id.clone())
+        .or_else(|| crate::common::config::default_chat_model(models).map(|row| row.id.clone()));
+    let facts = |row: &LlmModel| {
+        let thinking_levels = liveness.models.choosable_levels(row, catalog.refuses_thinking(&row.id), &catalog.refused_levels(&row.id));
+        (thinking_levels, liveness.models.thinking(row, catalog.refuses_thinking(&row.id)), liveness.models.images(row))
+    };
+    let mut entries: Vec<ChatModelRow> = models
         .iter()
         .filter(|row| liveness.answers(row.provider.as_str(), &row.url))
         .map(|row| {
-            let thinking_levels = liveness.models.choosable_levels(row, catalog.refuses_thinking(&row.id), &catalog.refused_levels(&row.id));
+            let (thinking_levels, thinking, images) = facts(row);
             ChatModelRow {
                 id: row.id.clone(),
                 label: row.label.clone(),
                 provider: row.provider.as_str(),
                 model: row.model.clone(),
                 group: row.group.clone(),
+                kind: ChatModelKind::Row,
+                members: Vec::new(),
                 caption: row.caption,
                 chat_default: default_id.as_deref() == Some(row.id.as_str()),
                 reachable: (liveness.reach_of(row.provider.as_str(), &row.url) == Reach::Up).then_some(true),
-                thinking: liveness.models.thinking(row, catalog.refuses_thinking(&row.id)),
+                thinking,
                 thinking_level: row.thinking_level.filter(|level| thinking_levels.contains(level)),
                 thinking_levels,
-                images: liveness.models.images(row),
+                images,
+                context_length: row.context_length,
                 url: with_urls.then(|| row.url.clone()),
             }
         })
-        .collect()
+        .collect();
+    for bundle in &settings.ai_model_bundles {
+        let members: Vec<&LlmModel> = bundle.rows(models).into_iter().filter(|row| liveness.answers(row.provider.as_str(), &row.url)).collect();
+        let Some(first) = members.first() else { continue };
+        let least = Capabilities::least(members.iter().map(|row| {
+            let (thinking_levels, thinking, images) = facts(row);
+            Capabilities { images, thinking, thinking_levels, context_length: row.context_length }
+        }))
+        .expect("a bundle with a member has capabilities");
+        entries.push(ChatModelRow {
+            id: bundle.id.clone(),
+            label: bundle.display_label().to_string(),
+            provider: "bundle",
+            model: first.model.clone(),
+            group: String::new(),
+            kind: ChatModelKind::Bundle,
+            members: bundle.members.clone(),
+            caption: false,
+            chat_default: default_id.as_deref() == Some(bundle.id.as_str()),
+            reachable: members.iter().any(|row| liveness.reach_of(row.provider.as_str(), &row.url) == Reach::Up).then_some(true),
+            thinking: least.thinking,
+            // The depth the row offers in common: a member's own default
+            // is not the bundle's, so none is checked.
+            thinking_level: None,
+            thinking_levels: least.thinking_levels,
+            images: least.images,
+            context_length: least.context_length,
+            url: None,
+        });
+    }
+    entries
 }
 
 /// A stand-in OpenAI-compatible server for the tests of the turn loop.
@@ -424,6 +502,22 @@ pub(super) mod test_server {
                     .header("Content-Type", "text/event-stream")
                     .body(axum::body::Body::from_stream(chunks))
                     .unwrap()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{address}/v1")
+    }
+
+    /// A chat completions endpoint that answers `ok` at once.
+    pub(in crate::ai_chat) async fn quick_answer_server() -> String {
+        use axum::routing::post;
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(|| async {
+                let body = format!("data: {}\n\ndata: [DONE]\n\n", json!({"choices": [{"delta": {"content": "ok"}}]}));
+                axum::response::Response::builder().header("Content-Type", "text/event-stream").body(axum::body::Body::from(body)).unwrap()
             }),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -755,5 +849,155 @@ mod image_row_tests {
         assert_eq!(events[0]["target"], "/a.md");
         assert_eq!((events[0]["step"].as_u64(), events[0]["index"].as_u64()), (Some(2), Some(1)));
         assert!(events.iter().all(|event| event.get("content").is_none() && event.get("message").is_none()));
+    }
+}
+
+#[cfg(test)]
+mod bundle_tests {
+    use super::*;
+    use crate::common::llm_bundles::ModelBundle;
+    use crate::services::liveness::Reach;
+
+    /// Three rows, `a`, `bb` and `ccc`, on groups of their own, and a bundle
+    /// `trio` of them in that order; the settings' chat default is the
+    /// bundle when `default_bundle`.
+    fn state_with_bundle(urls: [&str; 3], default_bundle: bool) -> ChatContext {
+        let state = crate::api::test_support::test_chat();
+        let rows: Vec<Value> = [("a", urls[0]), ("bb", urls[1]), ("ccc", urls[2])]
+            .iter()
+            .map(|(id, url)| json!({"service": "openai", "url": url, "group": format!("bundle-{id}"), "model": format!("m-{id}"), "id": id, "temperature": ""}))
+            .collect();
+        let mut config = state.settings.stored();
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&Value::Array(rows).to_string()));
+        config.ai_model_bundles = Some(vec![ModelBundle { id: "trio".to_string(), label: Some("Trio".to_string()), members: vec!["a".into(), "bb".into(), "ccc".into()] }]);
+        if default_bundle {
+            config.ai_assignments = Some(crate::common::ai_backends::AiAssignments { chat: Some("trio".to_string()), ..Default::default() });
+        }
+        state.settings.save(&config).unwrap();
+        state
+    }
+
+    const URLS: [&str; 3] = ["http://127.0.0.1:9001/v1", "http://127.0.0.1:9002/v1", "http://127.0.0.1:9003/v1"];
+
+    fn row_of(state: &ChatContext, model_id: Option<&str>, previous: Option<&str>) -> String {
+        TurnModels::resolve_for_turn(state, model_id, previous).unwrap().0.row().id.clone()
+    }
+
+    /// A model that names a bundle runs on one of its rows: the one that
+    /// answered before while it can, else a row that is up with a slot free;
+    /// a row named is that row; the assignments' bundle is the default.
+    #[tokio::test]
+    async fn a_turn_on_a_bundle_runs_on_the_member_that_can_take_it() {
+        let state = state_with_bundle(URLS, false);
+        assert_eq!(row_of(&state, Some("trio"), None), "a", "the first member");
+        assert_eq!(row_of(&state, Some("trio"), Some("bb")), "bb", "the row that answered before");
+        assert_eq!(row_of(&state, Some("bb"), Some("ccc")), "bb", "a row named is that row");
+        assert_eq!(row_of(&state, None, None), "a", "without a bundle in the assignments, the default row");
+
+        let row = |id: &str| state.settings.current().llm_models().into_iter().find(|row| row.id == id).unwrap();
+        let held = state.llm_slots.acquire(&row("bb")).await;
+        assert_eq!(row_of(&state, Some("trio"), Some("bb")), "a", "its slot is held");
+        drop(held);
+
+        state.liveness.found("openai", URLS[1], Reach::Down);
+        assert_eq!(row_of(&state, Some("trio"), Some("bb")), "a", "its server is down");
+        state.liveness.found("openai", URLS[0], Reach::Down);
+        assert_eq!(row_of(&state, Some("trio"), None), "ccc");
+
+        let default = state_with_bundle(URLS, true);
+        assert_eq!(row_of(&default, None, Some("ccc")), "ccc", "the assignments' bundle is the default");
+        assert_eq!(chat_group(&default, Some("trio")), "bundle-a");
+    }
+
+    /// The menu lists the bundle after the rows, with what every available
+    /// member offers; a member that is down does not hold it back, and a
+    /// bundle with none up is not listed.
+    #[test]
+    fn the_menu_lists_a_bundle_with_what_all_its_members_offer() {
+        let state = crate::api::test_support::test_chat();
+        let rows = json!([
+            {"service": "openai", "url": URLS[0], "group": "g-a", "model": "m", "id": "a", "images": true, "context_length": 32768, "thinking": "toggle", "thinking_levels": ["low", "high"]},
+            {"service": "openai", "url": URLS[1], "group": "g-b", "model": "m", "id": "bb", "images": false, "context_length": 8192, "thinking": "toggle", "thinking_levels": ["high"]},
+            {"service": "openai", "url": URLS[2], "group": "g-c", "model": "m", "id": "ccc", "images": true, "context_length": 4096},
+        ]);
+        let mut config = state.settings.stored();
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&rows.to_string()));
+        config.ai_model_bundles = Some(vec![
+            ModelBundle { id: "pair".to_string(), label: Some("Pair".to_string()), members: vec!["a".into(), "bb".into()] },
+            ModelBundle { id: "solo".to_string(), label: None, members: vec!["ccc".into()] },
+        ]);
+        config.ai_assignments = Some(crate::common::ai_backends::AiAssignments { chat: Some("pair".to_string()), ..Default::default() });
+        state.settings.save(&config).unwrap();
+
+        let settings = state.settings.current();
+        let models = settings.llm_models();
+        // The servers have been asked (a hosted API says nothing, so the rows say).
+        for row in &models {
+            state.liveness.models.put(row, crate::common::llm::ModelFacts::default(), std::time::Instant::now());
+        }
+        let menu = |state: &ChatContext| chat_model_rows(&settings, &models, false, &state.liveness, &state.llm_models);
+        let entries = menu(&state);
+        let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+        assert_eq!(ids, ["a", "bb", "ccc", "pair", "solo"], "the rows, then the bundles");
+        let by_id = |entries: &[ChatModelRow], id: &str| entries.iter().find(|entry| entry.id == id).cloned().unwrap();
+        let pair = by_id(&entries, "pair");
+        assert_eq!((pair.kind, pair.provider, pair.label.as_str()), (ChatModelKind::Bundle, "bundle", "Pair"));
+        assert_eq!(pair.members, ["a", "bb"]);
+        assert_eq!((pair.images, pair.context_length), (Some(false), Some(8192)), "the least of both");
+        assert_eq!(pair.thinking_levels, by_id(&entries, "bb").thinking_levels);
+        assert!(pair.chat_default && !by_id(&entries, "a").chat_default, "the default is the bundle, not the first row");
+        assert_eq!(by_id(&entries, "solo").label, "solo", "no label: the id");
+
+        state.liveness.found("openai", URLS[1], Reach::Down);
+        let entries = menu(&state);
+        let pair = by_id(&entries, "pair");
+        assert_eq!((pair.images, pair.context_length), (Some(true), Some(32768)), "the member that is down does not hold it back");
+        assert!(entries.iter().all(|entry| entry.id != "bb"));
+        state.liveness.found("openai", URLS[0], Reach::Down);
+        assert!(menu(&state).iter().all(|entry| entry.id != "pair"), "no member up: not listed");
+    }
+
+    /// A turn on a bundle writes the row that answered on its message; the
+    /// next turn goes on with that row, though the first member is free, and
+    /// moves to another only when it cannot take it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_turn_on_a_bundle_records_its_row_and_the_next_goes_on_with_it() {
+        let base = test_server::quick_answer_server().await;
+        let state = state_with_bundle([&base, &base, &base], false);
+        let session = state.ai_chat_store.create_session(1000, None, Some("trio")).unwrap();
+        let turn = |state: ChatContext, text: &str| {
+            let request = ChatRequest { text: text.to_string(), session_id: Some(session.id.clone()), model_id: Some("trio".to_string()), ..Default::default() };
+            async move {
+                let (tx, mut rx) = mpsc::channel::<Value>(256);
+                let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+                runtime::chat_stream_inner(state, 1000, request, None, tx).await;
+                drain.await.unwrap();
+            }
+        };
+        let answered = |state: &ChatContext| state.ai_chat_store.last_answering_row(&session.id).unwrap();
+
+        turn(state.clone(), "one").await;
+        assert_eq!(answered(&state).as_deref(), Some("a"), "nothing before: the first member");
+
+        // The row is on the message the screen reads too.
+        let messages = state.ai_chat_store.list_messages(&session.id).unwrap();
+        let assistant = messages.iter().rev().find(|message| message.role == crate::stores::ai_chat_store::MessageRole::Assistant).unwrap();
+        assert_eq!(assistant.row_id.as_deref(), Some("a"));
+        assert_eq!(assistant.content, "ok");
+        assert!(messages.iter().filter(|message| message.role == crate::stores::ai_chat_store::MessageRole::User).all(|message| message.row_id.is_none()));
+
+        // Another row answered the last turn: this one goes on with it.
+        state.ai_chat_store.set_message_row(&assistant.id, "bb").unwrap();
+        turn(state.clone(), "two").await;
+        assert_eq!(answered(&state).as_deref(), Some("bb"));
+
+        // Its slot is held: another row takes the turn.
+        let held = {
+            let row = state.settings.current().llm_models().into_iter().find(|row| row.id == "bb").unwrap();
+            state.llm_slots.acquire(&row).await
+        };
+        turn(state.clone(), "three").await;
+        assert_eq!(answered(&state).as_deref(), Some("a"));
+        drop(held);
     }
 }

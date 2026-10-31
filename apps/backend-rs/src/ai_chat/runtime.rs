@@ -58,6 +58,7 @@ pub(super) async fn run_chat_request(
         followup.as_ref().map(|followup| followup.system.as_str()),
         &attachment_ids,
         attachment_context.camera.as_deref(),
+        &models.row().id,
         &tx,
     )
     .await;
@@ -751,8 +752,14 @@ pub(super) async fn chat_stream_inner(
     // The rows of the turn, once: every step, tool and card of it asks these
     // (architecture-review-turn-context-2026-10-18.md).
     // The row's use is held until the turn ends: the uses that pick among
-    // rows count it (`services::row_choice`).
-    let (models, _row_use) = match TurnModels::resolve_for_turn(&state, request.model_id.as_deref()) {
+    // rows count it (`common::row_choice`).
+    // On a bundle the turn goes on with the row that answered the one
+    // before, while that row can take it (`llm_bundles::choose_member`).
+    let previous_row = request
+        .session_id
+        .as_deref()
+        .and_then(|session_id| state.ai_chat_store.last_answering_row(session_id).ok().flatten());
+    let (models, _row_use) = match TurnModels::resolve_for_turn(&state, request.model_id.as_deref(), previous_row.as_deref()) {
         Ok((models, used)) => (models.with_thinking(request.thinking).with_thinking_level(request.thinking_level), used),
         Err(error) => {
             let _ = tx

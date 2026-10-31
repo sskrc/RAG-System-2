@@ -33,7 +33,7 @@ fn subagent_max_steps() -> usize {
 /// The tool is offered when there is a row to delegate to, the
 /// conversation's own included (`models` being the rows `delegable_rows`
 /// leaves; chat-features-2026-10-22.md L). A child on the parent's row waits
-/// for the row's slot (`services::llm_slots`), which the parent does not
+/// for the row's slot (`common::llm_slots`), which the parent does not
 /// hold while it waits for the children.
 pub(super) fn subagents_available(models: &[LlmModel]) -> bool {
     !models.is_empty()

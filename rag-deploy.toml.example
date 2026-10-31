@@ -73,6 +73,8 @@ PUBLIC_BIND_ADDRESS = ""
 ## 用途の割り当て: 用途ごとに、使う行の id。書かない用途は既定 (受けられる最初の行。caption と
 ## subtitle_translation はチャットの行)。caption は複数可で、[] ならキャプションを付けない。
 #AI_ASSIGNMENTS = '{"chat":"chat","caption":["chat","vl"]}'
+## LLM の束: 同じモデルと宣言した行 (id) の組を名前 1 つで出す。チャットのモデルの切り替えと AI_ASSIGNMENTS の chat に、行の id と同じように束の id を書ける。
+#AI_MODEL_BUNDLES = '[{"id":"gemma","label":"Gemma 4","members":["chat","chat-2"]}]'
 #OPENAI_API_KEY = ""                  # 行の api_key が空の openai 行に使う
 #ANTHROPIC_API_KEY = ""               # 行の api_key が空の anthropic 行に使う
 
