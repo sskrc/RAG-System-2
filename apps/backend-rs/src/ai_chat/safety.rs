@@ -38,7 +38,7 @@ pub(super) fn register_pending_operation(
     let Some(operation_id) = field_str(pending, "operation_id") else {
         return;
     };
-    if let Err(error) = state.ai_chat_store.put_pending_operation(
+    if let Err(error) = state.pending.put(
         operation_id,
         uid,
         session_id,
@@ -68,11 +68,8 @@ pub(super) fn take_pending_operation(
     if operation_id.is_empty() {
         return Err("operation_id がありません。".to_string());
     }
-    use crate::stores::ai_chat_store::PendingTake;
-    match state
-        .ai_chat_store
-        .take_pending_operation(operation_id, uid, pending_operation_ttl_secs())
-    {
+    use super::ports::PendingTake;
+    match state.pending.take(operation_id, uid, pending_operation_ttl_secs()) {
         Ok(PendingTake::Found { operation, session_id }) => Ok(TakenOperation { operation, session_id }),
         Ok(PendingTake::Missing) => Err(
             "この確認待ち操作はサーバーに存在しないか期限切れです。AI に再度依頼して新しい確認待ち操作を作成してください。"
@@ -246,7 +243,7 @@ pub(super) struct BackupRoot {
 pub(super) fn edit_backup_root(state: &ChatContext) -> BackupRoot {
     backup_root_choice(
         env_optional_string("AI_EDIT_BACKUP_DIR"),
-        state.storage.online_pool_paths().into_iter().next(),
+        state.app.storage.online_pool_paths().into_iter().next(),
         crate::common::data_dir::configured(),
     )
 }
@@ -442,7 +439,7 @@ pub(super) fn backup_inode_file(
     }
     let uuid = inode.file_uuid.as_str();
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let Some(readable) = state.files.read_uuid(uuid).ok() else {
+    let Some(readable) = state.app.files.read_uuid(uuid).ok() else {
         return Ok(None);
     };
     let source = readable.path();
@@ -495,7 +492,7 @@ pub(super) fn backup_tree_for_delete(
     let mut queue = VecDeque::from([(root_inode.clone(), virtual_path.to_string())]);
     while let Some((inode, path)) = queue.pop_front() {
         if inode.kind == FileKind::Directory {
-            for child in state.metadata.get_children_metadata(inode.id).unwrap_or_default() {
+            for child in state.app.metadata.get_children_metadata(inode.id).unwrap_or_default() {
                 let name = &child.name;
                 {
                     let child_path = if path == "/" {

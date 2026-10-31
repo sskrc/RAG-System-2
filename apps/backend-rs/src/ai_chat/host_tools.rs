@@ -861,11 +861,11 @@ mod tests {
     /// A state whose only chat row is the scripted model's.
     fn state_on(base: &str) -> ChatContext {
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "row"}]).to_string(),
         ));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         state
     }
 
@@ -881,7 +881,7 @@ mod tests {
     }
 
     fn request(state: &ChatContext, hosts: &HostToolSet) -> ChatRequest {
-        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
         ChatRequest { text: "メモを保存して".into(), session_id: Some(session.id), model_id: Some("row".into()), host_tools: hosts.clone(), ..Default::default() }
     }
 
@@ -1142,7 +1142,7 @@ mod tests {
         assert!(card["card"]["preview"]["body"].as_str().unwrap().contains("\"title\": \"b\""), "{card}");
         assert_eq!(card["arguments"]["operation_ref"], Value::Null);
         // The conversation is marked as one that read, for the turns after.
-        let session = state.ai_chat_store.list_sessions(1000, 10, 0).unwrap().into_iter().next().unwrap();
+        let session = state.app.ai_chat_store.list_sessions(1000, 10, 0).unwrap().into_iter().next().unwrap();
         assert!(conversation_has_read(&state, &session.id));
     }
 
@@ -1153,11 +1153,11 @@ mod tests {
     async fn a_row_that_confirms_reads_makes_a_card_of_the_apps_read() {
         let (base, seen) = recording_model(vec![calls("c1", "find_note", json!({})), json!({"content": "x"})]).await;
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "row", "confirm_reads": true}]).to_string(),
         ));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         let host = Arc::new(NoteHost::default());
         let hosts = set_of(&host);
         let first = request(&state, &hosts);

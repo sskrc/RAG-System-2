@@ -393,7 +393,7 @@ impl FsHost {
                 format!("read_file: {target}\n\n{}", trim_text(&content, max_chars))
             };
             let mut result = ToolResult::ok(&call.name, &call.id, step, result_text);
-            let path = state.metadata.full_path(inode.id)
+            let path = state.app.metadata.full_path(inode.id)
                 .unwrap_or_else(|_| target.to_string());
             record_text_read_for_edit(state, uid, &inode, &path);
             result.sources = vec![build_file_source(
@@ -441,7 +441,7 @@ impl FsHost {
                 ),
             );
             result.llm_images = content.llm_images;
-            let path = state.metadata.full_path(inode.id)
+            let path = state.app.metadata.full_path(inode.id)
                 .unwrap_or_else(|_| target.to_string());
             if !super::image_copy::can_copy(&file_ext_lower(&inode.name)) {
                 record_text_read_for_edit(state, uid, &inode, &path);
@@ -465,7 +465,7 @@ impl FsHost {
                 return Ok(ToolResult::ok(&call.name, &call.id, step, super::chat_files::describe(&file)));
             }
             let inode = resolve_inode_by_path(state, target, uid).await?;
-            let path = state.metadata.full_path(inode.id)
+            let path = state.app.metadata.full_path(inode.id)
                 .unwrap_or_else(|_| target.to_string());
             let text = summarize_file(&inode, &path);
             let mut result = ToolResult::ok(&call.name, &call.id, step, text);
@@ -605,10 +605,10 @@ impl FsHost {
                 if parent.kind != FileKind::Directory {
                     return Err(format!("{parent_path} はフォルダではありません").into());
                 }
-                if !check_writable(state, &parent, uid) {
+                if !check_writable(&state.app, &parent, uid) {
                     return Err(ToolError::final_error("write access denied"));
                 }
-                if matches!(state.metadata.lookup(parent.id, &name), Ok(Some(_))) {
+                if matches!(state.app.metadata.lookup(parent.id, &name), Ok(Some(_))) {
                     return Err(name_taken_error(&normalized_target).into());
                 }
             }
@@ -1020,8 +1020,8 @@ mod tests {
         let state = test_chat();
         let mut folder = make_inode(100, ROOT_INODE, "bob", FileKind::Directory, BOB);
         folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
-        state.metadata.save_inode(Arc::new(folder)).unwrap();
-        state.metadata.link_child(ROOT_INODE, "bob", 100).unwrap();
+        state.app.metadata.save_inode(Arc::new(folder)).unwrap();
+        state.app.metadata.link_child(ROOT_INODE, "bob", 100).unwrap();
         state
     }
 
@@ -1183,9 +1183,9 @@ mod tests {
         let script = || vec![calls("c1", "create_directory", json!({"target": "/bob/memo"})), json!({"content": "作りました"})];
         let state_on = |base: &str| {
             let state = state_with_bob();
-            let mut config = state.settings.stored();
+            let mut config = state.app.settings.stored();
             config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "row"}]).to_string()));
-            state.settings.save(&config).unwrap();
+            state.app.settings.save(&config).unwrap();
             state
         };
         let run_turn = |state: &ChatContext, request: ChatRequest| {
@@ -1202,7 +1202,7 @@ mod tests {
             }
         };
         let request = |state: &ChatContext, kinds: &[&str]| {
-            let session = state.ai_chat_store.create_session(BOB, None, None).unwrap();
+            let session = state.app.ai_chat_store.create_session(BOB, None, None).unwrap();
             ChatRequest { text: "メモを書いて".into(), session_id: Some(session.id), model_id: Some("row".into()), auto_approve_kinds: kinds.iter().map(|kind| kind.to_string()).collect(), ..Default::default() }
         };
 

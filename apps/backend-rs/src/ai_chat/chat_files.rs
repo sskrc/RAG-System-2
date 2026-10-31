@@ -11,8 +11,8 @@
 //! The door only reads. Nothing reaches the user's storage unless the user
 //! chooses a folder for it (`save_chat_files`, the screen's "save to folder").
 
+use super::ports::{ListedFile, Maker};
 use super::*;
-use crate::stores::ai_chat_store::{MessageRole, SessionFile};
 
 /// The head of the name a tool is given in place of a path.
 pub(super) const PREFIX: &str = "chat:";
@@ -27,15 +27,6 @@ const RECENT_FILES: usize = 12;
 
 /// The most files `list_chat_files` names in one answer.
 const LISTED_FILES: usize = 100;
-
-/// Whose a file is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Maker {
-    /// The user attached it.
-    User,
-    /// A tool made it for the conversation.
-    Assistant,
-}
 
 impl Maker {
     fn label(self) -> &'static str {
@@ -86,16 +77,8 @@ pub(super) fn bare_id(id: &str) -> &str {
 
 /// Whether a row is a file of the conversation: not a search's thumbnail,
 /// and not the marker a shared camera frame leaves.
-fn is_file(row: &crate::stores::ai_chat_store::ChatAttachmentRow) -> bool {
+fn is_file(row: &super::ports::FileRow) -> bool {
     !(row.name.starts_with(SEARCH_THUMBNAIL_PREFIX) || row.mime == CAMERA_FRAME_MIME)
-}
-
-fn maker_of(role: MessageRole) -> Maker {
-    if role == MessageRole::User {
-        Maker::User
-    } else {
-        Maker::Assistant
-    }
 }
 
 /// The file `id` of the conversation `session` that `uid` owns.
@@ -110,10 +93,10 @@ pub(super) fn resolve(state: &ChatContext, uid: u32, session: Option<&str>, id: 
     if id.is_empty() {
         return Err("chat:<id> の id がありません".into());
     }
-    let found = state.ai_chat_store.get_attachment(id, uid).map_err(|error| error.to_string())?;
+    let found = state.chat_files.find(uid, id)?;
     let Some((owner_session, row)) = found else {
         // Not on a message yet: the upload the next message carries.
-        let staged = super::uploads::staged_upload(state, uid, id).ok_or_else(|| ToolError::from(format!("chat:{id} が見つかりません")))?;
+        let staged = state.chat_files.staged(uid, id).ok_or_else(|| ToolError::from(format!("chat:{id} が見つかりません")))?;
         return Ok(ChatFile {
             id: id.to_string(),
             name: staged.name,
@@ -131,24 +114,21 @@ pub(super) fn resolve(state: &ChatContext, uid: u32, session: Option<&str>, id: 
         return Err(ToolError::final_error(format!("chat:{id} は会話のファイルではありません")));
     }
     let path = state
-        .storage
-        .ai_chat_attachment_paths(&owner_session, &row.id)
-        .into_iter()
-        .find(|path| path.exists())
+        .chat_files
+        .path_of(&owner_session, &row.id)
         .ok_or_else(|| ToolError::from(format!("chat:{id} の実体が見つかりません (会話のファイルは消えたか、期限切れです)")))?;
     let made_by = state
-        .ai_chat_store
-        .list_session_files(&owner_session, uid)
-        .map_err(|error| error.to_string())?
+        .chat_files
+        .list(uid, &owner_session)?
         .into_iter()
         .find(|file| file.row.id == row.id)
-        .map_or(Maker::Assistant, |file| maker_of(file.made_by));
+        .map_or(Maker::Assistant, |file| file.made_by);
     Ok(ChatFile { id: row.id, name: row.name, mime: row.mime, kind: row.kind, size: row.size.max(0) as u64, path, made_by })
 }
 
 /// The files of the conversation, newest first.
-fn files_of(state: &ChatContext, uid: u32, session: &str) -> Result<Vec<SessionFile>, ToolError> {
-    let mut files = state.ai_chat_store.list_session_files(session, uid).map_err(|error| error.to_string())?;
+fn files_of(state: &ChatContext, uid: u32, session: &str) -> Result<Vec<ListedFile>, ToolError> {
+    let mut files = state.chat_files.list(uid, session)?;
     files.retain(|file| is_file(&file.row));
     Ok(files)
 }
@@ -179,13 +159,13 @@ fn size_label(bytes: i64) -> String {
 
 /// One line of a list: the name, what it is, how big, whose, and the
 /// `chat:<id>` a tool takes.
-fn line_of(file: &SessionFile) -> String {
+fn line_of(file: &ListedFile) -> String {
     format!(
         "- {} ({}, {}, {}) {}",
         file.row.name,
         kind_label(&file.row.name, &file.row.mime, &file.row.kind),
         size_label(file.row.size),
-        maker_of(file.made_by).label(),
+        file.made_by.label(),
         reference(&file.row.id),
     )
 }
@@ -196,7 +176,7 @@ fn line_of(file: &SessionFile) -> String {
 /// `None` when there are none.
 pub(super) fn recent_note(state: &ChatContext, uid: u32, session: &str, this_turn: &[String]) -> Option<String> {
     let files = files_of(state, uid, session).ok()?;
-    let before: Vec<&SessionFile> = files.iter().filter(|file| !this_turn.contains(&file.row.id)).collect();
+    let before: Vec<&ListedFile> = files.iter().filter(|file| !this_turn.contains(&file.row.id)).collect();
     if before.is_empty() {
         return None;
     }
@@ -309,26 +289,24 @@ pub(super) fn describe(file: &ChatFile) -> String {
 pub(super) async fn save_into(state: &ChatContext, uid: u32, id: &str, folder: &Inode, parent_path: &str) -> Result<Value, ToolError> {
     // Found as the owner's, wherever in their conversations it is: the user
     // chose the file and the folder on the screen, or a card named them.
-    let Some((session, row)) = state.ai_chat_store.get_attachment(bare_id(id), uid).map_err(|error| error.to_string())? else {
+    let Some((session, row)) = state.chat_files.find(uid, bare_id(id))? else {
         return Err("ファイルが見つかりません (会話が消えたか、期限切れです)".to_string().into());
     };
     if !is_file(&row) {
         return Err("このファイルは保存できません".to_string().into());
     }
     let source = state
-        .storage
-        .ai_chat_attachment_paths(&session, &row.id)
-        .into_iter()
-        .find(|path| path.exists())
+        .chat_files
+        .path_of(&session, &row.id)
         .ok_or_else(|| ToolError::from("ファイルの実体が見つかりません".to_string()))?;
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
     let written = state
-        .files
+        .app.files
         .create_unique(&ctx, folder.id, &row.name, crate::fsops::Origin::Kept(&source))
         .await
         .map_err(|error| error.to_string())?;
     let inode = written.inode;
-    let path = state.metadata.full_path(inode.id).unwrap_or_else(|_| format!("{}/{}", parent_path.trim_end_matches('/'), inode.name));
+    let path = state.app.metadata.full_path(inode.id).unwrap_or_else(|_| format!("{}/{}", parent_path.trim_end_matches('/'), inode.name));
     Ok(json!({ "path": path, "filename": inode.name, "uuid": inode.file_uuid, "size": inode.size, "is_dir": false }))
 }
 
@@ -346,7 +324,7 @@ pub(crate) enum SaveRefusal {
 /// model's `save_chat_files` does at its card's click, for any file of the
 /// user's conversations.
 pub(crate) async fn save_to_folder(state: &ChatContext, uid: u32, id: &str, parent_path: &str) -> Result<Value, SaveRefusal> {
-    if state.ai_chat_store.get_attachment(id, uid).ok().flatten().is_none() {
+    if state.chat_files.find(uid, id).ok().flatten().is_none() {
         return Err(SaveRefusal::NotFound("Attachment not found".to_string()));
     }
     let path = normalize_virtual_path(if parent_path.trim().is_empty() { "/" } else { parent_path });
@@ -354,7 +332,7 @@ pub(crate) async fn save_to_folder(state: &ChatContext, uid: u32, id: &str, pare
     if folder.kind != FileKind::Directory {
         return Err(SaveRefusal::BadRequest("The destination is not a folder".to_string()));
     }
-    if !check_writable(state, &folder, uid) {
+    if !check_writable(&state.app, &folder, uid) {
         return Err(SaveRefusal::Denied("Write access denied".to_string()));
     }
     save_into(state, uid, id, &folder, &path).await.map_err(|error| SaveRefusal::Failed(error.message))
@@ -370,18 +348,18 @@ pub(super) async fn test_conversation(
     sent: (&str, &str, &[u8]),
     made: (&str, &str, &[u8]),
 ) -> (TurnRecord, String, String) {
-    use crate::stores::ai_chat_store::MessageStatus;
-    let session = state.ai_chat_store.create_session(uid, None, None).unwrap().id;
-    let (user_message, user_seq) =
-        state.ai_chat_store.append_message(&session, uid, MessageRole::User, "見て", None, MessageStatus::Complete, false).unwrap();
+    use crate::stores::ai_chat_store::{MessageRole, MessageStatus};
+    let session = state.app.ai_chat_store.create_session(uid, None, None).unwrap().id;
+    let (user_message, _) =
+        state.app.ai_chat_store.append_message(&session, uid, MessageRole::User, "見て", None, MessageStatus::Complete, false).unwrap();
     let (assistant_message, _) =
-        state.ai_chat_store.append_message(&session, uid, MessageRole::Assistant, "", None, MessageStatus::Streaming, false).unwrap();
+        state.app.ai_chat_store.append_message(&session, uid, MessageRole::Assistant, "", None, MessageStatus::Streaming, false).unwrap();
     let kind = |mime: &str| if mime.starts_with("image/") { "image" } else if mime.starts_with("text/") { "text" } else { "document" };
-    let sent_id = state.ai_chat_store.add_attachment(&user_message, 0, kind(sent.1), sent.0, sent.1, sent.2.len() as i64, false, None).unwrap();
-    assert!(super::persistence::write_attachment_bytes(state, &session, &sent_id, sent.2).await);
-    let made_id = state.ai_chat_store.append_attachment(&assistant_message, kind(made.1), made.0, made.1, made.2.len() as i64).unwrap();
-    assert!(super::persistence::write_attachment_bytes(state, &session, &made_id, made.2).await);
-    let turn = TurnRecord { session_id: session, assistant_message_id: assistant_message, user_seq, appending: false, auto_title: None };
+    let sent_id = state.app.ai_chat_store.add_attachment(&user_message, 0, kind(sent.1), sent.0, sent.1, sent.2.len() as i64, false, None).unwrap();
+    assert!(state.chat_files.write_bytes(&session, &sent_id, sent.2).await);
+    let made_id = state.app.ai_chat_store.append_attachment(&assistant_message, kind(made.1), made.0, made.1, made.2.len() as i64).unwrap();
+    assert!(state.chat_files.write_bytes(&session, &made_id, made.2).await);
+    let turn = TurnRecord { session_id: session, assistant_message_id: assistant_message };
     (turn, sent_id, made_id)
 }
 
@@ -438,10 +416,10 @@ mod tests {
         let (state, pool, _floor) = chat();
         let (turn, sent, made) = conversation(&state, OWNER).await;
         let thumbnail = state
-            .ai_chat_store
+            .app.ai_chat_store
             .append_attachment(&turn.assistant_message_id, "image", "search-thumbnail-1.webp", "image/webp", 3)
             .unwrap();
-        super::super::persistence::write_attachment_bytes(&state, &turn.session_id, &thumbnail, b"x").await;
+        state.chat_files.write_bytes(&turn.session_id, &thumbnail, b"x").await;
         let call = ToolCall { id: "c".into(), name: "list_chat_files".into(), arguments: json!({}) };
         let listed = list_chat_files(&state, OWNER, &call, 1, Some(&turn)).unwrap().content;
         assert!(listed.contains("memo.txt") && listed.contains("利用者の添付") && listed.contains(&reference(&sent)), "{listed}");
@@ -498,14 +476,14 @@ mod tests {
     #[tokio::test]
     async fn a_file_is_saved_into_a_chosen_folder_for_its_owner_only() {
         let (state, pool, _floor) = chat();
-        let folder = state.files.mkdir(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "docs", None).unwrap();
-        state.metadata.update_inode(folder.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(OWNER), ..Default::default() }).unwrap();
+        let folder = state.app.files.mkdir(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "docs", None).unwrap();
+        state.app.metadata.update_inode(folder.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(OWNER), ..Default::default() }).unwrap();
         let (turn, sent, _) = conversation(&state, OWNER).await;
         let saved = save_to_folder(&state, OWNER, &sent, "/docs").await.unwrap();
         assert_eq!(saved["path"], "/docs/memo.txt");
         let again = save_to_folder(&state, OWNER, &sent, "/docs").await.unwrap();
         assert_ne!(again["path"], "/docs/memo.txt", "the free name after it");
-        assert!(state.metadata.lookup(folder.id, "memo.txt").unwrap().is_some());
+        assert!(state.app.metadata.lookup(folder.id, "memo.txt").unwrap().is_some());
         assert!(resolve(&state, OWNER, Some(&turn.session_id), &sent).is_ok(), "the conversation keeps its own");
         assert!(matches!(save_to_folder(&state, 3000, &sent, "/docs").await, Err(SaveRefusal::NotFound(_))), "another user's file");
         assert!(matches!(save_to_folder(&state, OWNER, &sent, "/docs/memo.txt").await, Err(SaveRefusal::BadRequest(_))), "not a folder");

@@ -176,19 +176,6 @@ pub(super) fn tool_reads(name: &str, arguments: &Value) -> bool {
         || name.starts_with("mcp__")
 }
 
-/// Whether the conversation has read something: the flag the turns set
-/// (`mark_session_read`, from `finish_turn` and from a turn that brings an
-/// attachment). A store that cannot say counts as having read.
-pub(super) fn conversation_has_read(state: &ChatContext, session_id: &str) -> bool {
-    match state.ai_chat_store.session_has_read(session_id) {
-        Ok(read) => read,
-        Err(error) => {
-            tracing::warn!(%error, "AI chat: could not tell whether the conversation read anything");
-            true
-        }
-    }
-}
-
 /// For a conversation that has read files, search results or MCP results,
 /// the card a web search becomes, unless the policy runs it now. The query
 /// goes to the search engines SearXNG asks, and a prompt injection in what
@@ -594,9 +581,9 @@ mod read_confirmation_tests {
         if let Some(confirm) = confirm_reads {
             row["confirm_reads"] = json!(confirm);
         }
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(parse_ai_endpoints(&json!([row]).to_string()));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         state.clone()
     }
 
@@ -872,7 +859,7 @@ mod web_search_card_tests {
     #[test]
     fn a_conversation_that_read_is_remembered_by_its_flag() {
         let state = crate::api::test_support::test_chat();
-        let store = &state.ai_chat_store;
+        let store = &state.app.ai_chat_store;
         let session = store.create_session(1000, None, None).unwrap();
         assert!(!conversation_has_read(&state, &session.id), "a new conversation has read nothing");
 

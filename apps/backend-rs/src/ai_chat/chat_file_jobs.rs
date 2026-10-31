@@ -49,7 +49,7 @@ pub(super) async fn make_in_chat(
     let mut generated = Vec::new();
     for file in files {
         // Beside the turn's claim: the turn waits for the job below.
-        let job = start_job_on(state, uid, input_of(file), work(), false, None, true)
+        let job = start_job_on(&state.app, uid, input_of(file), work(), false, None, true)
             .await
             .map_err(|error| ToolError::from(format!("{} を{what}できません: {error}", file.name)))?;
         let job = wait_for_job(state, uid, &job.id).await?;
@@ -127,7 +127,7 @@ pub(super) async fn execute_upscale(state: &ChatContext, uid: u32, args: &Value,
     let file = chat_files::resolve(state, uid, field_str(args, "chat_session"), id)?;
     let destination = super::tools::resolve_image_upscale_output_destination(state, uid, "/", &file.name, &model_id, args, true).await?;
     let job = start_job_on(
-        state,
+        &state.app,
         uid,
         input_of(&file),
         WorkRequest::Upscale { model_id: Some(model_id) },
@@ -202,9 +202,9 @@ mod tests {
     async fn a_job_call_does_not_mix_the_two_and_needs_a_conversation() {
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
         let _floor = crate::common::disk_floor::FloorForTest::set(1);
-        let mut layer = state.settings.stored();
+        let mut layer = state.app.settings.stored();
         layer.media_conversion_enabled = Some(true);
-        state.settings.save(&layer).unwrap();
+        state.app.settings.save(&layer).unwrap();
         let (turn, sent, _) = test_conversation(&state, USER, ("talk.wav", "audio/wav", b"RIFF"), ("chart.png", "image/png", b"png")).await;
         let reference = chat_files::reference(&sent);
         let mixed = dispatch(&state, USER, Some(&turn), "ffmpeg_convert", json!({"sources": [reference, "/a.wav"], "target_format": "mp3"})).await.unwrap_err();

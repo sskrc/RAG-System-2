@@ -336,13 +336,13 @@ async fn attach_thumbnails(
         // The bytes first, then the row: a row without them would be drawn
         // as a broken picture.
         let id = uuid::Uuid::new_v4().to_string();
-        if !super::persistence::write_attachment_bytes(state, &turn.session_id, &id, &copy.bytes).await {
+        if !state.chat_files.write_bytes(&turn.session_id, &id, &copy.bytes).await {
             continue;
         }
         let name = format!("{}{}.webp", super::chat_files::SEARCH_THUMBNAIL_PREFIX, index + 1);
         let filed = state
-            .ai_chat_store
-            .append_attachment_with_id(&id, &turn.assistant_message_id, "image", &name, copy.mime, copy.bytes.len() as i64);
+            .chat_files
+            .append(&turn.assistant_message_id, Some(&id), "image", &name, copy.mime, copy.bytes.len() as i64);
         match (filed, images.get_mut(index).and_then(Value::as_object_mut)) {
             (Ok(_), Some(image)) => {
                 image.insert("thumbnail_id".to_string(), Value::String(id));
@@ -863,12 +863,12 @@ mod tests {
         let base = format!("http://{address}");
 
         let (state, _pool) = crate::api::test_support::test_chat_with_pool();
-        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
         let (assistant, _) = state
-            .ai_chat_store
+            .app.ai_chat_store
             .append_message(&session.id, 1000, crate::stores::ai_chat_store::MessageRole::Assistant, "", None, crate::stores::ai_chat_store::MessageStatus::Streaming, false)
             .unwrap();
-        let turn = TurnRecord { session_id: session.id.clone(), assistant_message_id: assistant, user_seq: 1, appending: false, auto_title: None };
+        let turn = TurnRecord { session_id: session.id.clone(), assistant_message_id: assistant };
         let egress = state
             .clients
             .egress_with(crate::common::egress_proxy::EgressPolicy::custom(vec![address.port()], |ip| ip.is_loopback()))
@@ -887,9 +887,9 @@ mod tests {
 
         for image in &images[..2] {
             let id = image["thumbnail_id"].as_str().unwrap_or_else(|| panic!("{image}"));
-            let (session_id, row) = state.ai_chat_store.get_attachment(id, 1000).unwrap().unwrap();
+            let (session_id, row) = state.app.ai_chat_store.get_attachment(id, 1000).unwrap().unwrap();
             assert_eq!((row.kind.as_str(), row.mime.as_str()), ("image", "image/webp"));
-            let path = state.storage.ai_chat_attachment_paths(&session_id, &row.id).into_iter().find(|path| path.exists()).unwrap();
+            let path = state.app.storage.ai_chat_attachment_paths(&session_id, &row.id).into_iter().find(|path| path.exists()).unwrap();
             let bytes = std::fs::read(path).unwrap();
             assert_eq!(super::super::image_copy::sniffed_coder(&bytes), Some("webp"));
             let size = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().unwrap().into_dimensions().unwrap();

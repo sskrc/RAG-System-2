@@ -89,18 +89,18 @@ async fn read_named(state: &ChatContext, uid: u32, reference: &str, max_bytes: u
         if inode.size > max_bytes {
             return Err(ToolError::final_error(format!("楽譜のファイルが大きすぎます: {path}")));
         }
-        let read = state.files.read(&inode).map_err(|error| error.to_string())?;
+        let read = state.app.files.read(&inode).map_err(|error| error.to_string())?;
         (read.path().to_path_buf(), inode.name.clone(), path)
     } else {
         // Only the user's own conversations' files are found.
-        let Some((session_id, row)) = state.ai_chat_store.get_attachment(reference, uid).map_err(|error| error.to_string())? else {
+        let Some((session_id, row)) = state.app.ai_chat_store.get_attachment(reference, uid).map_err(|error| error.to_string())? else {
             return Err(ToolError::final_error(format!("その楽譜はありません: {reference} (ファイルの path か、チャット欄のファイルの id を渡します)")));
         };
         if row.size as u64 > max_bytes {
             return Err(ToolError::final_error("楽譜のファイルが大きすぎます"));
         }
         let path = state
-            .storage
+            .app.storage
             .ai_chat_attachment_paths(&session_id, &row.id)
             .into_iter()
             .find(|path| path.exists())
@@ -346,11 +346,11 @@ pub(super) async fn job_scores(state: &ChatContext, job: &crate::services::user_
     for (index, output) in job.outputs.iter().enumerate().filter(|(_, output)| output.name.ends_with(".abc")) {
         let path = match &output.uuid {
             Some(uuid) => {
-                let Some(inode) = state.metadata.get_inode_by_uuid(uuid).ok().flatten() else { continue };
-                let Ok(read) = state.files.read(&inode) else { continue };
+                let Some(inode) = state.app.metadata.get_inode_by_uuid(uuid).ok().flatten() else { continue };
+                let Ok(read) = state.app.files.read(&inode) else { continue };
                 read.path().to_path_buf()
             }
-            None => match state.user_jobs.download(&job.id, index) {
+            None => match state.app.user_jobs.download(&job.id, index) {
                 Some((path, _)) => path,
                 None => continue,
             },

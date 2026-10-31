@@ -779,11 +779,11 @@ mod tests {
     async fn the_conversation_gets_the_guess_before_the_answer() {
         let base = scripted_model(vec![json!({"content": "こんにちは"})]).await;
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "gpu1", "model": "m", "id": "row", "context_length": 32000}]).to_string(),
         ));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         let models = TurnModels::resolve(&state, Some("row")).unwrap();
         let (tx, mut rx) = mpsc::channel(256);
         let policy = ApprovalPolicy::default();
@@ -818,11 +818,11 @@ mod tests {
         ])
         .await;
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "gpu1", "model": "m", "id": "row"}]).to_string(),
         ));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         let models = TurnModels::resolve(&state, Some("row")).unwrap();
         let tools = ToolSet::for_turn(&state, None).await;
         let (tx, _rx) = mpsc::channel(256);
@@ -857,12 +857,12 @@ mod tests {
     async fn reads_context(replies: Vec<Value>, width: u64) -> (ChatContext, TurnModels) {
         let base = scripted_model(replies).await;
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "gpu1", "model": "m", "id": "row"}]).to_string(),
         ));
         config.ai_chat_max_parallel_reads = Some(width);
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         let models = TurnModels::resolve(&state, Some("row")).unwrap();
         (state, models)
     }

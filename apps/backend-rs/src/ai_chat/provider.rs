@@ -767,7 +767,7 @@ mod chat_once_tests {
         let url = format!("http://{}/v1", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([
                 {"service": "openai", "url": url, "group": "cloud", "model": "a", "id": "a", "thinking": "toggle", "thinking_level": "high", "thinking_levels": ["low", "high"]},
@@ -775,7 +775,7 @@ mod chat_once_tests {
             ])
             .to_string(),
         ));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         let efforts = || bodies.lock().unwrap().drain(..).map(|body| body["reasoning_effort"].clone()).collect::<Vec<_>>();
 
         let on = TurnModels::resolve(&state, None).unwrap();
@@ -808,9 +808,9 @@ mod image_row_tests {
 
     fn state_with_rows(rows: Value) -> ChatContext {
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&rows.to_string()));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         state.clone()
     }
 
@@ -823,9 +823,9 @@ mod image_row_tests {
         let other = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu2", "model": "qwen", "id": "other", "confirm_reads": true});
         let state = state_with_rows(json!([local.clone(), other]));
         let models = TurnModels::resolve(&state, Some("other")).unwrap();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local]).to_string()));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         assert_eq!(models.row().id, "other");
         assert!(models.row().confirm_reads);
         assert_eq!(models.rows().len(), 2);
@@ -912,13 +912,13 @@ mod bundle_tests {
             .iter()
             .map(|(id, url)| json!({"service": "openai", "url": url, "group": format!("bundle-{id}"), "model": format!("m-{id}"), "id": id, "temperature": ""}))
             .collect();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&Value::Array(rows).to_string()));
         config.ai_model_bundles = Some(vec![ModelBundle { id: "trio".to_string(), label: Some("Trio".to_string()), members: vec!["a".into(), "bb".into(), "ccc".into()] }]);
         if default_bundle {
             config.ai_assignments = Some(crate::common::ai_backends::AiAssignments { chat: Some("trio".to_string()), ..Default::default() });
         }
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         state
     }
 
@@ -965,14 +965,14 @@ mod bundle_tests {
             {"service": "openai", "url": URLS[1], "group": "g-b", "model": "m", "id": "bb", "images": false, "context_length": 8192, "thinking": "toggle", "thinking_levels": ["high"]},
             {"service": "openai", "url": URLS[2], "group": "g-c", "model": "m", "id": "ccc", "images": true, "context_length": 4096},
         ]);
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&rows.to_string()));
         config.ai_model_bundles = Some(vec![
             ModelBundle { id: "pair".to_string(), label: Some("Pair".to_string()), members: vec!["a".into(), "bb".into()] },
             ModelBundle { id: "solo".to_string(), label: None, members: vec!["ccc".into()] },
         ]);
         config.ai_assignments = Some(crate::common::ai_backends::AiAssignments { chat: Some("pair".to_string()), ..Default::default() });
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
 
         let settings = state.settings.current();
         let models = settings.llm_models();
@@ -1009,7 +1009,7 @@ mod bundle_tests {
     async fn a_turn_on_a_bundle_records_its_row_and_the_next_goes_on_with_it() {
         let base = test_server::quick_answer_server().await;
         let state = state_with_bundle([&base, &base, &base], false);
-        let session = state.ai_chat_store.create_session(1000, None, Some("trio")).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, Some("trio")).unwrap();
         let turn = |state: ChatContext, text: &str| {
             let request = ChatRequest { text: text.to_string(), session_id: Some(session.id.clone()), model_id: Some("trio".to_string()), ..Default::default() };
             async move {
@@ -1019,20 +1019,20 @@ mod bundle_tests {
                 drain.await.unwrap();
             }
         };
-        let answered = |state: &ChatContext| state.ai_chat_store.last_answering_row(&session.id).unwrap();
+        let answered = |state: &ChatContext| state.app.ai_chat_store.last_answering_row(&session.id).unwrap();
 
         turn(state.clone(), "one").await;
         assert_eq!(answered(&state).as_deref(), Some("a"), "nothing before: the first member");
 
         // The row is on the message the screen reads too.
-        let messages = state.ai_chat_store.list_messages(&session.id).unwrap();
+        let messages = state.app.ai_chat_store.list_messages(&session.id).unwrap();
         let assistant = messages.iter().rev().find(|message| message.role == crate::stores::ai_chat_store::MessageRole::Assistant).unwrap();
         assert_eq!(assistant.row_id.as_deref(), Some("a"));
         assert_eq!(assistant.content, "ok");
         assert!(messages.iter().filter(|message| message.role == crate::stores::ai_chat_store::MessageRole::User).all(|message| message.row_id.is_none()));
 
         // Another row answered the last turn: this one goes on with it.
-        state.ai_chat_store.set_message_row(&assistant.id, "bb").unwrap();
+        state.app.ai_chat_store.set_message_row(&assistant.id, "bb").unwrap();
         turn(state.clone(), "two").await;
         assert_eq!(answered(&state).as_deref(), Some("bb"));
 
@@ -1063,9 +1063,9 @@ mod slot_tests {
 
     fn state_waiting(seconds: u64) -> ChatContext {
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_llm_slot_wait_seconds = Some(seconds);
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         state
     }
 

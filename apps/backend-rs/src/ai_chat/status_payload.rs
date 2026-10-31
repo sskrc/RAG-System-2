@@ -335,7 +335,7 @@ mod tests {
     async fn an_ordinary_user_is_not_told_the_services_addresses() {
         let state = crate::api::test_support::test_chat();
         state
-            .settings
+            .app.settings
             .save(&crate::common::settings::SettingsLayer {
                 ai_endpoints: Some(crate::common::config::parse_ai_endpoints(
                     r#"[{"service":"ollama","url":"http://10.9.8.7:11434","group":"gpu1","model":"llama3","label":"Llama"}]"#,
@@ -378,7 +378,7 @@ mod tests {
         });
         let state = crate::api::test_support::test_chat();
         state
-            .settings
+            .app.settings
             .save(&crate::common::settings::SettingsLayer {
                 ai_endpoints: Some(crate::common::config::parse_ai_endpoints(
                     &json!([{"service": "ollama", "url": url, "group": "gpu1", "model": "m"}]).to_string(),
@@ -409,7 +409,7 @@ mod tests {
         };
         let tools = |payload: &Value| payload["tools"].as_array().unwrap().iter().map(|tool| tool.as_str().unwrap().to_string()).collect::<Vec<_>>();
         state
-            .settings
+            .app.settings
             .save(&crate::common::settings::SettingsLayer { ai_endpoints: Some(crate::common::config::parse_ai_endpoints("[]")), ..Default::default() })
             .unwrap();
         let none = status(&state).await;
@@ -418,7 +418,7 @@ mod tests {
         assert!(tools(&none).contains(&"search_rag".to_string()), "{none}");
 
         state
-            .settings
+            .app.settings
             .save(&crate::common::settings::SettingsLayer {
                 ai_endpoints: Some(crate::common::config::parse_ai_endpoints(
                     &json!([
@@ -453,7 +453,7 @@ mod tests {
         use crate::services::liveness::Reach;
         let state = crate::api::test_support::test_chat();
         state
-            .settings
+            .app.settings
             .save(&crate::common::settings::SettingsLayer {
                 ai_endpoints: Some(crate::common::config::parse_ai_endpoints(
                     &json!([

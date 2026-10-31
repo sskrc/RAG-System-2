@@ -56,7 +56,7 @@ pub(super) async fn resolve_image_upscale_output_destination(
         let normalized_output = normalize_virtual_path(requested_output_path);
         match resolve_inode_by_path(state, &normalized_output, uid).await {
             Ok(inode) if inode.kind == FileKind::Directory => {
-                if !check_writable(state, &inode, uid) {
+                if !check_writable(&state.app, &inode, uid) {
                     return Err("Write access denied".to_string());
                 }
                 let output_filename = image_upscale_output_filename(source_name, model_id);
@@ -75,7 +75,7 @@ pub(super) async fn resolve_image_upscale_output_destination(
                 if parent.kind != FileKind::Directory {
                     return Err("Output destination is not a directory".to_string());
                 }
-                if !check_writable(state, &parent, uid) {
+                if !check_writable(&state.app, &parent, uid) {
                     return Err("Write access denied".to_string());
                 }
                 let output_filename = image_upscale_output_filename_from_name(&name);
@@ -95,7 +95,7 @@ pub(super) async fn resolve_image_upscale_output_destination(
     if parent.kind != FileKind::Directory {
         return Err("Output destination is not a directory".to_string());
     }
-    if !check_writable(state, &parent, uid) {
+    if !check_writable(&state.app, &parent, uid) {
         return Err("Write access denied".to_string());
     }
 
@@ -141,12 +141,12 @@ pub(super) async fn resolve_pinned_image_upscale_source(
         .filter(|uuid| !uuid.is_empty())
         .ok_or_else(|| "source_uuid is missing".to_string())?;
     let pinned = state
-        .metadata
+        .app.metadata
         .get_inode_by_uuid(source_uuid)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "Source file not found".to_string())?;
     let path =
-        state.metadata.full_path(pinned.id).map_err(|e| e.to_string())?;
+        state.app.metadata.full_path(pinned.id).map_err(|e| e.to_string())?;
     let inode = resolve_inode_by_path(state, &path, uid).await?;
     if inode.id != pinned.id {
         return Err("Source file not found".to_string());
@@ -163,7 +163,7 @@ fn image_upscale_source_parts(
         return Err("source is a directory".to_string());
     }
     let source_uuid = inode.file_uuid.clone();
-    let source_path = state.metadata.full_path(inode.id)
+    let source_path = state.app.metadata.full_path(inode.id)
         .unwrap_or_else(|_| requested.to_string());
     Ok((inode, source_uuid, source_path))
 }
@@ -883,7 +883,7 @@ fn resolve_photo_people(
         if requested_name.trim().is_empty() {
             continue;
         }
-        let matches = crate::services::photo_visibility::people_named(state, requested_name, uid);
+        let matches = crate::services::photo_visibility::people_named(&state.app, requested_name, uid);
         if matches.is_empty() {
             resolved.unresolved_terms.push(requested_name.clone());
             continue;
@@ -970,7 +970,7 @@ async fn unified_photo_records(
 ) -> Result<(Vec<crate::stores::photo_store::PhotoAsset>, usize), String> {
     use crate::search::photos::{filtered_newest_first, ranked_assets, SearchPhotosRequest, SearchScope};
 
-    let scope = SearchScope::owner(state, uid);
+    let scope = SearchScope::owner(&state.app, uid);
     let build = |query: Option<String>| SearchPhotosRequest {
         query,
         filter: crate::stores::photo_store::MediaFilter {
@@ -994,14 +994,14 @@ async fn unified_photo_records(
         // model to send for "佐藤さんの写真". The gallery's path for that, not
         // the retrievers, which have nothing to rank by (PA-19).
         let (assets, _, _) =
-            filtered_newest_first(state, &scope, &build(None), filters.limit_i64(), 0)
+            filtered_newest_first(&state.app, &scope, &build(None), filters.limit_i64(), 0)
                 .map_err(|error| error.to_string())?;
         return Ok((assets, 0));
     }
 
     let mut per_term: Vec<Vec<crate::stores::photo_store::PhotoAsset>> = Vec::new();
     for term in &filters.query_terms {
-        let (rows, _) = ranked_assets(state, &scope, &build(Some(term.clone())))
+        let (rows, _) = ranked_assets(&state.app, &scope, &build(Some(term.clone())))
             .await
             .map_err(|error| error.to_string())?;
         per_term.push(rows.into_iter().map(|row| row.asset).collect());
@@ -1127,11 +1127,11 @@ pub(super) async fn photo_search_impl(
     let mut visible_assets = Vec::new();
     for asset in records {
         let inode_visible = state
-            .metadata
+            .app.metadata
             .get_inode(asset.ino)
             .ok()
             .flatten()
-            .map(|inode| check_visible(state, &inode, uid))
+            .map(|inode| check_visible(&state.app, &inode, uid))
             .unwrap_or(false);
         if !inode_visible {
             continue;
@@ -1531,20 +1531,20 @@ mod tests {
     async fn the_chat_only_names_people_the_user_can_see() {
         use crate::api::test_support::{seed_photo_asset, test_chat};
         let state = test_chat();
-        seed_photo_asset(&state, 10, "mine.jpg", "image", None);
-        seed_photo_asset(&state, 11, "theirs.jpg", "image", None);
-        let mut theirs = (*state.metadata.get_inode(11).unwrap().unwrap()).clone();
+        seed_photo_asset(&state.app, 10, "mine.jpg", "image", None);
+        seed_photo_asset(&state.app, 11, "theirs.jpg", "image", None);
+        let mut theirs = (*state.app.metadata.get_inode(11).unwrap().unwrap()).clone();
         theirs.owner_uid = 2000;
         theirs.mode = 0o600;
-        state.metadata.save_inode(Arc::new(theirs)).unwrap();
-        let mine = state.photo_store.seed_face_for_tests(10, "face_mine");
-        let theirs = state.photo_store.seed_face_for_tests(11, "face_theirs");
+        state.app.metadata.save_inode(Arc::new(theirs)).unwrap();
+        let mine = state.app.photo_store.seed_face_for_tests(10, "face_mine");
+        let theirs = state.app.photo_store.seed_face_for_tests(11, "face_theirs");
         let taro = state
-            .photo_store
+            .app.photo_store
             .create_person("田中太郎".to_string(), Vec::new(), vec![mine])
             .unwrap();
         state
-            .photo_store
+            .app.photo_store
             .create_person("田中花子".to_string(), Vec::new(), vec![theirs])
             .unwrap();
 
@@ -1562,20 +1562,20 @@ mod tests {
     async fn people_without_words_are_found_and_all_means_every_one() {
         use crate::api::test_support::{seed_photo_asset, test_chat};
         let state = test_chat();
-        seed_photo_asset(&state, 10, "sato.jpg", "image", None);
-        seed_photo_asset(&state, 11, "suzuki.jpg", "image", None);
-        seed_photo_asset(&state, 12, "both.jpg", "image", None);
-        seed_photo_asset(&state, 13, "nobody.jpg", "image", None);
-        let sato = state.photo_store.seed_face_for_tests(10, "face_sato");
-        state.photo_store.seed_face_for_tests(12, "face_sato");
-        let suzuki = state.photo_store.seed_face_for_tests(11, "face_suzuki");
-        state.photo_store.seed_face_for_tests(12, "face_suzuki");
+        seed_photo_asset(&state.app, 10, "sato.jpg", "image", None);
+        seed_photo_asset(&state.app, 11, "suzuki.jpg", "image", None);
+        seed_photo_asset(&state.app, 12, "both.jpg", "image", None);
+        seed_photo_asset(&state.app, 13, "nobody.jpg", "image", None);
+        let sato = state.app.photo_store.seed_face_for_tests(10, "face_sato");
+        state.app.photo_store.seed_face_for_tests(12, "face_sato");
+        let suzuki = state.app.photo_store.seed_face_for_tests(11, "face_suzuki");
+        state.app.photo_store.seed_face_for_tests(12, "face_suzuki");
         state
-            .photo_store
+            .app.photo_store
             .create_person("佐藤".to_string(), Vec::new(), vec![sato])
             .unwrap();
         state
-            .photo_store
+            .app.photo_store
             .create_person("鈴木".to_string(), Vec::new(), vec![suzuki])
             .unwrap();
 
@@ -1832,9 +1832,9 @@ mod yt_dlp_card_tests {
         .pending_operation
         .unwrap();
 
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_chat_ytdlp_enabled = Some(false);
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         assert!(names(&state).is_empty());
         let error = dispatch_tool(
             &state,
@@ -1869,9 +1869,9 @@ mod yt_dlp_card_tests {
                 .collect::<Vec<_>>()
         };
         let policy = |json: &str| {
-            let mut config = state.settings.stored();
+            let mut config = state.app.settings.stored();
             config.ai_tool_policy = Some(serde_json::from_str(json).unwrap());
-            state.settings.save(&config).unwrap();
+            state.app.settings.save(&config).unwrap();
         };
         let run = |name: &str, arguments: Value| {
             let state = &state;
@@ -1906,9 +1906,9 @@ mod yt_dlp_card_tests {
 
         // The switch comes first: the policy cannot offer what it has taken out.
         policy(r#"{"tools": {"yt_dlp_info": true}}"#);
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_chat_ytdlp_enabled = Some(false);
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         assert_eq!(ytdlp(&state), ["list_files"]);
         let error = run("yt_dlp_info", info).await.unwrap_err();
         assert_eq!(error, Switch::YtDlp.off_error("yt_dlp_info"));

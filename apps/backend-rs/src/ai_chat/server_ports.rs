@@ -1,0 +1,145 @@
+//! The server's side of `ports.rs`: the cards and the conversation's files in
+//! SQLite and the pools, and the settings in the settings store.
+//!
+//! The only place the loop's three questions are answered with a store. It is
+//! made with the handles (`ChatContext::new`), so a test that makes its own
+//! handles has its own.
+
+use super::ports::{ChatFiles, CurrentSettings, FileRow, ListedFile, Maker, PendingStore, PendingTake, StagedFile};
+use super::*;
+use crate::common::disk_floor::DiskFloor;
+use crate::stores::ai_chat_store::{AiChatStore, MessageRole, PendingTake as StoredTake};
+use crate::stores::settings_store::SettingsStore;
+
+impl CurrentSettings for SettingsStore {
+    fn current(&self) -> Arc<crate::common::settings::Settings> {
+        SettingsStore::current(self)
+    }
+}
+
+/// The cards waiting for a click, in the conversation store's table
+/// (`ai_chat_pending_operations`).
+pub(super) struct SqlitePending {
+    pub(super) store: Arc<AiChatStore>,
+}
+
+impl PendingStore for SqlitePending {
+    fn put(
+        &self,
+        operation_id: &str,
+        owner_uid: u32,
+        session_id: Option<&str>,
+        operation: &Value,
+        ttl_secs: i64,
+        max_per_owner: i64,
+    ) -> Result<(), String> {
+        self.store
+            .put_pending_operation(operation_id, owner_uid, session_id, operation, ttl_secs, max_per_owner)
+            .map_err(|error| error.to_string())
+    }
+
+    fn take(&self, operation_id: &str, owner_uid: u32, ttl_secs: i64) -> Result<PendingTake, String> {
+        self.store
+            .take_pending_operation(operation_id, owner_uid, ttl_secs)
+            .map(|taken| match taken {
+                StoredTake::Found { operation, session_id } => PendingTake::Found { operation, session_id },
+                StoredTake::Missing => PendingTake::Missing,
+                StoredTake::Forbidden => PendingTake::Forbidden,
+            })
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// The conversations' files: the rows in the conversation store, the bytes
+/// in the pools' `ai-chat-attachments` (`<pool>/<session>/<id>`), and the
+/// recordings staged in `ai-chat-uploads`.
+pub(super) struct PoolChatFiles {
+    pub(super) store: Arc<AiChatStore>,
+    pub(super) storage: crate::storage::Storage,
+}
+
+#[async_trait::async_trait]
+impl ChatFiles for PoolChatFiles {
+    fn find(&self, uid: u32, id: &str) -> Result<Option<(String, FileRow)>, String> {
+        let found = self.store.get_attachment(id, uid).map_err(|error| error.to_string())?;
+        Ok(found.map(|(session_id, row)| {
+            (session_id, FileRow { id: row.id, name: row.name, mime: row.mime, kind: row.kind, size: row.size })
+        }))
+    }
+
+    fn list(&self, uid: u32, session_id: &str) -> Result<Vec<ListedFile>, String> {
+        let files = self.store.list_session_files(session_id, uid).map_err(|error| error.to_string())?;
+        Ok(files
+            .into_iter()
+            .map(|file| ListedFile {
+                row: FileRow { id: file.row.id, name: file.row.name, mime: file.row.mime, kind: file.row.kind, size: file.row.size },
+                made_by: if file.made_by == MessageRole::User { Maker::User } else { Maker::Assistant },
+            })
+            .collect())
+    }
+
+    fn path_of(&self, session_id: &str, id: &str) -> Option<PathBuf> {
+        self.storage.ai_chat_attachment_paths(session_id, id).into_iter().find(|path| path.exists())
+    }
+
+    fn staged(&self, uid: u32, id: &str) -> Option<StagedFile> {
+        super::uploads::staged_upload(&self.storage, uid, id)
+    }
+
+    /// Into every pool that has a directory for the session. Under the
+    /// free-space floor like every write of a user's bytes (SE-58): a pool's
+    /// disk is measured where this lands, and an attachment the disk has no
+    /// room for is not written.
+    async fn write_bytes(&self, session_id: &str, id: &str, bytes: &[u8]) -> bool {
+        let mut written = false;
+        for path in self.storage.ai_chat_attachment_paths(session_id, id) {
+            if let Some(parent) = path.parent() {
+                let mut floor = match DiskFloor::enter_at(parent.to_path_buf(), bytes.len() as u64) {
+                    Ok(floor) => floor,
+                    Err(reason) => {
+                        tracing::warn!(?path, %reason, "AI chat: an attachment was not written");
+                        continue;
+                    }
+                };
+                if floor.wrote(bytes.len() as u64).is_err() || fs::create_dir_all(parent).await.is_err() {
+                    continue;
+                }
+            }
+            match fs::write(&path, bytes).await {
+                Ok(()) => written = true,
+                Err(error) => {
+                    tracing::warn!(?path, %error, "AI chat: writing an attachment failed");
+                }
+            }
+        }
+        written
+    }
+
+    fn append(&self, message_id: &str, id: Option<&str>, kind: &str, name: &str, mime: &str, size: i64) -> Result<String, String> {
+        match id {
+            Some(id) => self.store.append_attachment_with_id(id, message_id, kind, name, mime, size),
+            None => self.store.append_attachment(message_id, kind, name, mime, size),
+        }
+        .map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod attachment_floor_tests {
+    /// SE-58: an attachment that came in a request's data URL is written
+    /// under the free-space floor too (SC-40), in every pool.
+    #[tokio::test]
+    async fn an_attachment_keeps_the_disks_floor() {
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let path = pool.join("ai-chat-attachments/s/a");
+        {
+            let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
+            assert!(!state.chat_files.write_bytes("s", "a", b"x").await);
+            assert!(!path.exists());
+        }
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        assert!(state.chat_files.write_bytes("s", "a", b"x").await);
+        assert_eq!(std::fs::read(&path).unwrap(), b"x");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+}

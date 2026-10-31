@@ -11,9 +11,8 @@
 //! failure is logged and the turn carries on with what it has.
 
 use super::*;
-use crate::common::disk_floor::DiskFloor;
 use crate::stores::ai_chat_store::{
-    thinking_tail, ChatMessage, MessageCompletion, MessageRole, PromptEntry, ThinkingSummary, MAX_ATTACHMENT_PREVIEW_CHARS,
+    thinking_tail, ChatMessage, MessageCompletion, MessageRole, ThinkingSummary, MAX_ATTACHMENT_PREVIEW_CHARS,
 };
 // Re-exported so the loop can name the state it is closing a turn in.
 pub(super) use crate::stores::ai_chat_store::MessageStatus;
@@ -304,12 +303,12 @@ pub(super) async fn unless_turn_stopped<T>(
     }
 }
 
-/// The rows one turn owns, handed from the start of the turn to its end.
+/// The rows one turn owns, handed from the start of the turn to its end: the
+/// driver's. The loop is told the conversation and the message only
+/// (`TurnRecord`).
 #[derive(Debug, Clone)]
-pub(super) struct TurnRecord {
-    pub session_id: String,
-    /// The assistant row to fill in when the turn ends.
-    pub assistant_message_id: String,
+pub(super) struct OpenTurn {
+    pub record: TurnRecord,
     /// The user row this turn opened with. The prompt's history stops just
     /// before it, because the loop appends the current message itself.
     pub user_seq: i64,
@@ -364,44 +363,6 @@ fn attachment_kind(att: &ChatAttachment) -> &'static str {
     }
 }
 
-/// Write one attachment's bytes into every pool that has a directory for the
-/// session. Returns false when nothing could be written.
-pub(super) async fn write_attachment_bytes(
-    state: &ChatContext,
-    session_id: &str,
-    attachment_id: &str,
-    bytes: &[u8],
-) -> bool {
-    let mut written = false;
-    for path in state
-        .storage
-        .ai_chat_attachment_paths(session_id, attachment_id)
-    {
-        if let Some(parent) = path.parent() {
-            // Under the free-space floor like every write of a user's bytes
-            // (SE-58): a pool's disk is measured where this lands, and an
-            // attachment the disk has no room for is not written.
-            let mut floor = match DiskFloor::enter_at(parent.to_path_buf(), bytes.len() as u64) {
-                Ok(floor) => floor,
-                Err(reason) => {
-                    tracing::warn!(?path, %reason, "AI chat: an attachment was not written");
-                    continue;
-                }
-            };
-            if floor.wrote(bytes.len() as u64).is_err() || fs::create_dir_all(parent).await.is_err() {
-                continue;
-            }
-        }
-        match fs::write(&path, bytes).await {
-            Ok(()) => written = true,
-            Err(error) => {
-                tracing::warn!(?path, %error, "AI chat: writing an attachment failed");
-            }
-        }
-    }
-    written
-}
-
 async fn record_attachments(
     state: &ChatContext,
     uid: u32,
@@ -419,7 +380,7 @@ async fn record_attachments(
         if att.live {
             if !live_marked && is_image_attachment(att) {
                 live_marked = true;
-                match state.ai_chat_store.add_attachment(
+                match state.app.ai_chat_store.add_attachment(
                     message_id,
                     position as i64,
                     "text",
@@ -459,7 +420,7 @@ async fn record_attachments(
         };
         // Under the id the prompt told the model (`plan_attachment_ids`).
         let planned = ids.get(position).filter(|id| !id.is_empty()).cloned().unwrap_or_else(|| Uuid::new_v4().to_string());
-        let attachment_id = match state.ai_chat_store.add_attachment_as(
+        let attachment_id = match state.app.ai_chat_store.add_attachment_as(
             &planned,
             message_id,
             position as i64,
@@ -476,7 +437,7 @@ async fn record_attachments(
                 continue;
             }
         };
-        if !write_attachment_bytes(state, session_id, &attachment_id, &bytes).await {
+        if !state.chat_files.write_bytes(session_id, &attachment_id, &bytes).await {
             // The row would then point at nothing; better no row at all.
             tracing::warn!(attachment_id, "AI chat: attachment bytes went nowhere");
         }
@@ -499,12 +460,12 @@ pub(super) async fn begin_turn(
     camera_words: Option<&str>,
     row_id: &str,
     tx: &mpsc::Sender<Value>,
-) -> Option<TurnRecord> {
+) -> Option<OpenTurn> {
     let session_id = request.session_id.as_deref()?.trim().to_string();
     if session_id.is_empty() {
         return None;
     }
-    let store = &state.ai_chat_store;
+    let store = &state.app.ai_chat_store;
     if store.get_session(&session_id, uid).ok().flatten().is_none() {
         tracing::warn!(session_id, uid, "AI chat: turn for an unknown session");
         return None;
@@ -620,9 +581,8 @@ pub(super) async fn begin_turn(
     }
     let _ = tx.send(json_event("session", fields)).await;
 
-    Some(TurnRecord {
-        session_id,
-        assistant_message_id,
+    Some(OpenTurn {
+        record: TurnRecord { session_id, assistant_message_id },
         user_seq,
         appending,
         auto_title: title,
@@ -692,7 +652,7 @@ fn clip_chars(text: &str, limit: usize) -> String {
 pub(super) async fn name_first_turn(
     state: &ChatContext,
     uid: u32,
-    record: Option<&TurnRecord>,
+    record: Option<&OpenTurn>,
     client: &crate::common::llm::LlmClient,
     question: &str,
     answer: &str,
@@ -741,15 +701,15 @@ pub(super) async fn name_first_turn(
         return;
     };
     match state
-        .ai_chat_store
-        .replace_auto_title(&record.session_id, uid, auto_title, &title)
+        .app.ai_chat_store
+        .replace_auto_title(&record.record.session_id, uid, auto_title, &title)
     {
         Ok(true) => {
             let _ = tx
                 .send(json_event(
                     "session",
                     vec![
-                        ("session_id".to_string(), Value::String(record.session_id.clone())),
+                        ("session_id".to_string(), Value::String(record.record.session_id.clone())),
                         ("title".to_string(), Value::String(title)),
                     ],
                 ))
@@ -760,92 +720,16 @@ pub(super) async fn name_first_turn(
     }
 }
 
-/// A token count that errs high: UTF-8 bytes over three. A Japanese
-/// character is three bytes and rarely less than one token; English runs
-/// about four characters to a token, so this over-counts it by a third. Over
-/// is the safe side — an under-count overflows the window.
-pub(super) fn estimate_tokens(text: &str) -> usize {
-    text.len().div_ceil(3)
-}
-
-/// The share of the window the prompt may fill before the turn starts. The
-/// rest is for what the turn itself adds: tool results, then the answer.
-const HISTORY_WINDOW_SHARE: f64 = 0.5;
-
-/// Tokens the history may take, or `None` when the window is unknown (the
-/// first turn of a conversation, or a hosted API that does not say).
-///
-/// The fixed part — system prompt, tool definitions, this message — was
-/// measured at 7,541 tokens of a 32,768 window on 2026-09-28, and it grows
-/// with every tool added; a fixed count of past messages cannot know that.
-pub(super) fn history_budget(window: Option<u64>, fixed_tokens: usize) -> Option<usize> {
-    let window = window.filter(|window| *window > 0)? as f64;
-    Some(((window * HISTORY_WINDOW_SHARE) as usize).saturating_sub(fixed_tokens))
-}
-
-/// The newest entries that fit `budget`, oldest first, starting on a user
-/// message so the model does not read an answer to a question it never saw.
-fn fit_history(entries: Vec<PromptEntry>, budget: Option<usize>) -> Vec<PromptEntry> {
-    let Some(budget) = budget else {
-        return entries;
-    };
-    let mut kept = Vec::new();
-    let mut used = 0usize;
-    for entry in entries.into_iter().rev() {
-        let cost = estimate_tokens(&entry.content);
-        if used + cost > budget {
-            break;
-        }
-        used += cost;
-        kept.push(entry);
-    }
-    kept.reverse();
-    while kept
-        .first()
-        .is_some_and(|entry| entry.role == MessageRole::Assistant)
-    {
-        kept.remove(0);
-    }
-    kept
-}
-
-/// The turns before this one, as prompt messages.
+/// The turns before this one, as the server kept them, for the loop to fit to
+/// the window (`turn_loop::TurnInput::previous`).
 ///
 /// `before_seq` is the row the loop is about to send itself, so the current
 /// message is not handed to the model twice. `AI_CHAT_HISTORY_MESSAGES` is
-/// the most it reads; of those it keeps the newest that fit what the window
-/// has left once `fixed_tokens` are in (see [`history_budget`]).
-pub(super) fn load_history(
-    state: &ChatContext,
-    session_id: &str,
-    before_seq: i64,
-    window: Option<u64>,
-    fixed_tokens: usize,
-) -> Vec<Value> {
+/// the most it reads.
+pub(super) fn read_history(state: &ChatContext, session_id: &str, before_seq: i64) -> Vec<Prior> {
     let limit = chat_history_messages();
-    match state
-        .ai_chat_store
-        .history_for_prompt(session_id, before_seq, limit)
-    {
-        Ok(entries) => {
-            let read = entries.len();
-            let budget = history_budget(window, fixed_tokens);
-            let kept = fit_history(entries, budget);
-            if kept.len() < read {
-                tracing::debug!(
-                    session_id,
-                    read,
-                    kept = kept.len(),
-                    ?window,
-                    fixed_tokens,
-                    ?budget,
-                    "AI chat: history trimmed to the window"
-                );
-            }
-            kept.into_iter()
-                .map(|entry| json!({"role": entry.role.as_str(), "content": entry.content}))
-                .collect()
-        }
+    match state.app.ai_chat_store.history_for_prompt(session_id, before_seq, limit) {
+        Ok(entries) => entries.into_iter().map(|entry| Prior { role: entry.role.as_str(), content: entry.content }).collect(),
         Err(error) => {
             tracing::warn!(%error, "AI chat: reading the conversation history failed");
             Vec::new()
@@ -866,13 +750,13 @@ fn array_column(items: &[Value]) -> Option<Value> {
 /// window accounting the composer's gauge restores from.
 pub(super) fn finish_turn(
     state: &ChatContext,
-    record: &TurnRecord,
+    turn: &OpenTurn,
     ctx: &ChatSessionState,
     final_reply: &str,
     final_thinking: &str,
     status: MessageStatus,
 ) {
-    let store = &state.ai_chat_store;
+    let store = &state.app.ai_chat_store;
     let mut completion = MessageCompletion {
         content: final_reply.to_string(),
         thinking: Some(final_thinking.to_string()),
@@ -883,7 +767,8 @@ pub(super) fn finish_turn(
         todos: array_column(&ctx.todos),
         status: Some(status),
     };
-    if record.appending {
+    let record = &turn.record;
+    if turn.appending {
         completion = merge_with_existing(store, &record.assistant_message_id, completion);
     }
     if let Err(error) = store.finish_message(&record.assistant_message_id, &completion) {
@@ -904,10 +789,40 @@ pub(super) fn finish_turn(
     }
 }
 
+/// Whether the conversation has read something: the flag the turns set
+/// (`mark_session_read`, from `finish_turn` and from a turn that brings an
+/// attachment). A store that cannot say counts as having read.
+pub(super) fn conversation_has_read(state: &ChatContext, session_id: &str) -> bool {
+    match state.app.ai_chat_store.session_has_read(session_id) {
+        Ok(read) => read,
+        Err(error) => {
+            tracing::warn!(%error, "AI chat: could not tell whether the conversation read anything");
+            true
+        }
+    }
+}
+
+/// The instructions the user keeps for every conversation, while the admin
+/// leaves the feature on (`ai_chat_custom_instructions_enabled`). The main
+/// turn only: a subagent works for the parent model, not for the user, and
+/// the user's tone would only bend its report (chat-features-2026-10-22.md D0).
+pub(super) fn custom_instructions_for(state: &ChatContext, uid: u32) -> Option<String> {
+    if !state.settings.current().ai_chat_custom_instructions_enabled {
+        return None;
+    }
+    match state.app.ai_chat_store.custom_instructions(uid) {
+        Ok(text) => text,
+        Err(error) => {
+            tracing::warn!(uid, error = %error, "chat: the user's instructions could not be read");
+            None
+        }
+    }
+}
+
 /// Record that the conversation has read something (SD-65). A failed write is
 /// logged and nothing more: the turn's own flag still holds for the turn.
 pub(super) fn mark_conversation_read(state: &ChatContext, session_id: &str) {
-    if let Err(error) = state.ai_chat_store.mark_session_read(session_id) {
+    if let Err(error) = state.app.ai_chat_store.mark_session_read(session_id) {
         tracing::warn!(%error, "AI chat: recording that the conversation read something failed");
     }
 }
@@ -925,6 +840,17 @@ pub(super) enum CardOutcome<'a> {
     Skipped,
 }
 
+/// Writes how a card was answered, as a follow-up of a turn reports it
+/// (`CardRecord`), into the conversation's record.
+pub(super) fn record_answer(state: &ChatContext, record: &CardRecord) {
+    let outcome = match &record.answer {
+        CardAnswer::Rejected => CardOutcome::Rejected,
+        CardAnswer::Answered(answers) => CardOutcome::Answered(answers),
+        CardAnswer::Skipped => CardOutcome::Skipped,
+    };
+    record_card_outcome(state, record.session_id.as_deref(), &record.operation_id, outcome);
+}
+
 /// The first of `values` that is a list.
 fn first_list<'a>(values: impl IntoIterator<Item = Option<&'a Value>>) -> Option<&'a Value> {
     values.into_iter().flatten().find(|value| value.is_array())
@@ -939,7 +865,7 @@ pub(super) fn record_card_outcome(state: &ChatContext, session_id: Option<&str>,
     let Some(session_id) = session_id.filter(|id| !id.is_empty()) else {
         return;
     };
-    let settled = state.ai_chat_store.settle_trace_card(session_id, operation_id, |card| match outcome {
+    let settled = state.app.ai_chat_store.settle_trace_card(session_id, operation_id, |card| match outcome {
         CardOutcome::Executed(answer) => {
             let meta_result = answer.get("meta").and_then(|meta| meta.get("operation_result")).filter(|value| value.is_object());
             let result = meta_result
@@ -1086,7 +1012,7 @@ mod tests {
     fn a_cards_outcome_reaches_the_record() {
         use crate::stores::ai_chat_store::{MessageCompletion, MessageRole, MessageStatus};
         let state = crate::api::test_support::test_chat();
-        let store = &state.ai_chat_store;
+        let store = &state.app.ai_chat_store;
         let session = store.create_session(1000, None, None).unwrap();
         let (id, _) = store
             .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
@@ -1138,44 +1064,6 @@ mod tests {
         let title = auto_title(&"あ".repeat(60));
         assert_eq!(title.chars().count(), 41);
         assert!(title.ends_with('…'));
-    }
-
-    fn entry(role: MessageRole, text: &str) -> PromptEntry {
-        PromptEntry {
-            role,
-            content: text.to_string(),
-        }
-    }
-
-    #[test]
-    fn the_history_keeps_the_newest_turns_that_fit_and_starts_on_a_question() {
-        let entries = vec![
-            entry(MessageRole::User, &"あ".repeat(100)),       // 100 tokens
-            entry(MessageRole::Assistant, &"い".repeat(100)),  // 100
-            entry(MessageRole::User, &"う".repeat(100)),       // 100
-            entry(MessageRole::Assistant, &"え".repeat(100)),  // 100
-        ];
-        // Room for three: the oldest question goes, and the answer to it
-        // would open the history, so it goes too.
-        let kept = fit_history(entries.clone(), Some(320));
-        assert_eq!(kept.len(), 2);
-        assert_eq!(kept[0].role, MessageRole::User);
-        assert!(kept[0].content.starts_with('う'));
-        // Unknown window: everything that was read.
-        assert_eq!(fit_history(entries.clone(), None).len(), 4);
-        // No room at all.
-        assert!(fit_history(entries, Some(10)).is_empty());
-    }
-
-    #[test]
-    fn the_budget_is_half_the_window_less_the_fixed_part() {
-        assert_eq!(history_budget(Some(32_768), 7_541), Some(16_384 - 7_541));
-        assert_eq!(history_budget(Some(8_192), 7_541), Some(0));
-        assert_eq!(history_budget(None, 100), None);
-        assert_eq!(history_budget(Some(0), 100), None);
-        // Japanese is three bytes a character: about a token each.
-        assert_eq!(estimate_tokens("こんにちは"), 5);
-        assert_eq!(estimate_tokens("hello world!"), 4);
     }
 
     #[test]
@@ -1445,9 +1333,9 @@ mod camera_frame_tests {
     async fn a_shared_camera_frame_leaves_a_marker_and_no_bytes() {
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
         let _floor = crate::common::disk_floor::FloorForTest::set(1);
-        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
         let (message_id, _) = state
-            .ai_chat_store
+            .app.ai_chat_store
             .append_message(&session.id, 1000, MessageRole::User, "what is this?", None, MessageStatus::Complete, false)
             .unwrap();
         let request = ChatRequest {
@@ -1461,7 +1349,7 @@ mod camera_frame_tests {
         };
         record_attachments(&state, 1000, &session.id, &message_id, &request, &super::attachments::plan_attachment_ids(&request), None).await;
 
-        let rows = state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments;
+        let rows = state.app.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments;
         assert_eq!(rows.len(), 2, "the marker and the photo: {rows:?}");
         let marker = rows.iter().find(|row| row.mime == CAMERA_FRAME_MIME).unwrap();
         assert_eq!((marker.size, marker.preview.as_deref()), (0, None));
@@ -1487,9 +1375,9 @@ mod camera_frame_tests {
     async fn the_files_are_filed_under_the_ids_the_prompt_told() {
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
         let _floor = crate::common::disk_floor::FloorForTest::set(1);
-        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
         let (message_id, _) = state
-            .ai_chat_store
+            .app.ai_chat_store
             .append_message(&session.id, 1000, MessageRole::User, "look", None, MessageStatus::Complete, false)
             .unwrap();
         let request = ChatRequest {
@@ -1502,7 +1390,7 @@ mod camera_frame_tests {
         assert!(!ids[1].is_empty() && ids[1] != ids[2]);
         let prompt = request_message_content(&request, &ChatAttachmentContext { text: String::new(), camera: None }, &ids);
         record_attachments(&state, 1000, &session.id, &message_id, &request, &ids, None).await;
-        let rows = state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments;
+        let rows = state.app.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments;
         for (name, id) in [("a.jpg", &ids[1]), ("b.jpg", &ids[2])] {
             let row = rows.iter().find(|row| row.name == name).unwrap();
             assert_eq!(&row.id, id, "{name} is filed under the id it was told");
@@ -1519,7 +1407,7 @@ mod camera_frame_tests {
     async fn the_words_of_a_camera_frame_can_be_deleted() {
         use crate::stores::ai_chat_store::CameraWordsRemoval;
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
-        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
         let request = ChatRequest {
             text: "これは?".to_string(),
             attachments: vec![picture("camera-live.jpg", b"FRAME", true)],
@@ -1529,29 +1417,29 @@ mod camera_frame_tests {
         let prompt = request_message_content(&request, &context, &[String::new()]);
         assert!(prompt.contains("机の上に赤いマグカップ"), "{prompt}");
         let (message_id, _) = state
-            .ai_chat_store
+            .app.ai_chat_store
             .append_message(&session.id, 1000, MessageRole::User, "これは?", Some(&prompt), MessageStatus::Complete, false)
             .unwrap();
         record_attachments(&state, 1000, &session.id, &message_id, &request, &[String::new()], context.camera.as_deref()).await;
-        let marker = state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments.remove(0);
+        let marker = state.app.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments.remove(0);
         assert_eq!(marker.preview.as_deref(), Some("机の上に赤いマグカップ"));
         let remove = |uid: u32| {
-            state.ai_chat_store.remove_camera_words(&marker.id, uid, CAMERA_FRAME_MIME, &super::attachments::without_camera_block).unwrap()
+            state.app.ai_chat_store.remove_camera_words(&marker.id, uid, CAMERA_FRAME_MIME, &super::attachments::without_camera_block).unwrap()
         };
 
         assert_eq!(remove(2000), CameraWordsRemoval::NotFound, "another user's");
         let (running, _) = state
-            .ai_chat_store
+            .app.ai_chat_store
             .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
             .unwrap();
         assert_eq!(remove(1000), CameraWordsRemoval::TurnRunning, "not while a turn is writing");
-        assert_eq!(state.ai_chat_store.list_messages(&session.id).unwrap()[0].attachments[0].preview.as_deref(), Some("机の上に赤いマグカップ"));
-        state.ai_chat_store.finish_message(&running, &Default::default()).unwrap();
+        assert_eq!(state.app.ai_chat_store.list_messages(&session.id).unwrap()[0].attachments[0].preview.as_deref(), Some("机の上に赤いマグカップ"));
+        state.app.ai_chat_store.finish_message(&running, &Default::default()).unwrap();
 
         assert_eq!(remove(1000), CameraWordsRemoval::Removed);
-        let after = state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments.remove(0);
+        let after = state.app.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments.remove(0);
         assert_eq!(after.preview, None);
-        let sent = state.ai_chat_store.history_for_prompt(&session.id, 99, 10).unwrap();
+        let sent = state.app.ai_chat_store.history_for_prompt(&session.id, 99, 10).unwrap();
         assert!(sent.iter().all(|entry| !entry.content.contains("マグカップ") && !entry.content.contains("カメラの映像")), "{sent:?}");
         assert!(sent[0].content.ends_with("ユーザー依頼:\nこれは?"), "{sent:?}");
         let _ = std::fs::remove_dir_all(&pool);
@@ -1561,9 +1449,9 @@ mod camera_frame_tests {
     #[tokio::test]
     async fn a_shared_frame_that_is_not_a_picture_is_ignored() {
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
-        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
         let (message_id, _) = state
-            .ai_chat_store
+            .app.ai_chat_store
             .append_message(&session.id, 1000, MessageRole::User, "hi", None, MessageStatus::Complete, false)
             .unwrap();
         let not_a_picture = ChatAttachment {
@@ -1576,29 +1464,7 @@ mod camera_frame_tests {
         };
         let request = ChatRequest { text: "hi".to_string(), attachments: vec![not_a_picture], ..Default::default() };
         record_attachments(&state, 1000, &session.id, &message_id, &request, &super::attachments::plan_attachment_ids(&request), None).await;
-        assert!(state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments.is_empty());
-        let _ = std::fs::remove_dir_all(&pool);
-    }
-}
-
-#[cfg(test)]
-mod attachment_floor_tests {
-    use super::*;
-
-    /// SE-58: an attachment that came in a request's data URL is written
-    /// under the free-space floor too (SC-40), in every pool.
-    #[tokio::test]
-    async fn an_attachment_keeps_the_disks_floor() {
-        let (state, pool) = crate::api::test_support::test_chat_with_pool();
-        let path = pool.join("ai-chat-attachments/s/a");
-        {
-            let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
-            assert!(!write_attachment_bytes(&state, "s", "a", b"x").await);
-            assert!(!path.exists());
-        }
-        let _floor = crate::common::disk_floor::FloorForTest::set(1);
-        assert!(write_attachment_bytes(&state, "s", "a", b"x").await);
-        assert_eq!(std::fs::read(&path).unwrap(), b"x");
+        assert!(state.app.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments.is_empty());
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

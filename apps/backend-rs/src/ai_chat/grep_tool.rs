@@ -196,7 +196,7 @@ fn walk_and_grep(
             return;
         }
         // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-        let Some(readable) = state.files.read(inode).ok() else {
+        let Some(readable) = state.app.files.read(inode).ok() else {
             return;
         };
         let read_path = readable.path();
@@ -257,11 +257,11 @@ fn walk_and_grep(
         }
         stats.dirs_scanned += 1;
         let mut children = state
-            .metadata
+            .app.metadata
             .get_children_metadata(dir.id)
             .map_err(|error| error.to_string())?
             .into_iter()
-            .filter(|child| check_visible(&state, child, uid))
+            .filter(|child| check_visible(&state.app, child, uid))
             .collect::<Vec<_>>();
         children.sort_by(|left, right| {
             let left_is_file = left.kind != FileKind::Directory;
@@ -361,7 +361,7 @@ pub(super) async fn grep_files_impl(
 ) -> Result<ToolResult, String> {
     let options = GrepOptions::from_args(args)?;
     let root = resolve_inode_by_path(state, &options.root, uid).await?;
-    let root_path = state.metadata.full_path(root.id)
+    let root_path = state.app.metadata.full_path(root.id)
         .map(|path| normalize_virtual_path(&path))
         .unwrap_or_else(|_| options.root.clone());
     let state_for_walk = state.clone();

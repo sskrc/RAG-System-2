@@ -137,7 +137,7 @@ pub(crate) fn follow_turn(
     uid: u32,
     session_id: &str,
 ) -> Result<Option<Sse<impl Stream<Item = Result<Event, Infallible>>>>, FollowRefusal> {
-    match state.ai_chat_store.get_session(session_id, uid) {
+    match state.app.ai_chat_store.get_session(session_id, uid) {
         Ok(Some(_)) => {}
         Ok(None) => return Err(FollowRefusal::SessionNotFound),
         Err(error) => return Err(FollowRefusal::Store(error.to_string())),

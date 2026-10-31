@@ -469,23 +469,6 @@ pub(super) fn direct_system_prompt(language: Language, custom: Option<&str>) -> 
     prompt
 }
 
-/// The instructions the user keeps for every conversation, while the admin
-/// leaves the feature on (`ai_chat_custom_instructions_enabled`). The main
-/// turn only: a subagent works for the parent model, not for the user, and
-/// the user's tone would only bend its report (chat-features-2026-10-22.md D0).
-pub(super) fn custom_instructions_for(state: &ChatContext, uid: u32) -> Option<String> {
-    if !state.settings.current().ai_chat_custom_instructions_enabled {
-        return None;
-    }
-    match state.ai_chat_store.custom_instructions(uid) {
-        Ok(text) => text,
-        Err(error) => {
-            tracing::warn!(uid, error = %error, "chat: the user's instructions could not be read");
-            None
-        }
-    }
-}
-
 const USER_INSTRUCTIONS_OPEN: &str = "<user_instructions>";
 const USER_INSTRUCTIONS_CLOSE: &str = "</user_instructions>";
 
@@ -824,12 +807,12 @@ mod tests {
     #[test]
     fn the_admin_switch_takes_them_out() {
         let state = crate::api::test_support::test_chat();
-        state.ai_chat_store.set_custom_instructions(1000, "丁寧に").unwrap().unwrap();
+        state.app.ai_chat_store.set_custom_instructions(1000, "丁寧に").unwrap().unwrap();
         assert_eq!(custom_instructions_for(&state, 1000).as_deref(), Some("丁寧に"));
         assert_eq!(custom_instructions_for(&state, 1001), None);
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_chat_custom_instructions_enabled = Some(false);
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         assert_eq!(custom_instructions_for(&state, 1000), None);
     }
 

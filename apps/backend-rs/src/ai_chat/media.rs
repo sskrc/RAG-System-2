@@ -180,10 +180,10 @@ pub(super) async fn resolve_media_source(
     let kind = media_kind_of(&inode.name, None)
         .ok_or_else(|| format!("{} は音声・動画ファイルではありません", inode.name))?;
     let uuid = inode.file_uuid.clone();
-    let read = state.files.read_uuid(&uuid).ok()
+    let read = state.app.files.read_uuid(&uuid).ok()
         .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
     let local_path = read.path().to_path_buf();
-    let path = state.metadata.full_path(inode.id)
+    let path = state.app.metadata.full_path(inode.id)
         .unwrap_or_else(|_| target.to_string());
     Ok(MediaSource {
         target: path.clone(),
@@ -405,7 +405,7 @@ fn stored_transcript(state: &ChatContext, source: &MediaSource) -> Option<Transc
     match &source.origin {
         MediaOrigin::Storage { inode, uuid, .. } => {
             let stored = state
-                .media_metadata_store
+                .app.media_metadata_store
                 .get_fresh_transcription_by_uuid(uuid, ContentFingerprint::of(inode))
                 .ok()
                 .flatten()?;
@@ -442,7 +442,7 @@ async fn save_transcript(
             let Some(started_from) = started_from else {
                 return;
             };
-            let current = match state.metadata.get_inode_by_uuid(uuid) {
+            let current = match state.app.metadata.get_inode_by_uuid(uuid) {
                 Ok(Some(inode)) => inode,
                 _ => return,
             };
@@ -452,7 +452,7 @@ async fn save_transcript(
             }
             // A photo's transcript is in its search document: the table marks
             // it out of date (`photo_search_dirty`).
-            if let Err(error) = state.media_metadata_store.upsert_transcription(
+            if let Err(error) = state.app.media_metadata_store.upsert_transcription(
                 uuid,
                 current.id,
                 &payload,
@@ -1103,7 +1103,7 @@ async fn moments_matching_query(
     };
     let ino = inode.id as i64;
     let frames = state
-        .photo_store
+        .app.photo_store
         .clip_publish_frames(ino)
         .map_err(|error| error.to_string())?;
     if frames.is_empty() {
@@ -1112,11 +1112,11 @@ async fn moments_matching_query(
         ));
     }
     let stored_model = state
-        .photo_store
+        .app.photo_store
         .embedding_model_for(ino)
         .map_err(|error| error.to_string())?;
     let (model, vectors) =
-        crate::services::clip::encode_texts(state, &[query.to_string()]).await?;
+        crate::services::clip::encode_texts(&state.app, &[query.to_string()]).await?;
     if stored_model.as_deref().is_some_and(|stored| stored != model) {
         return Err(format!(
             "この動画の索引は別のモデル ({}) で作られているため query で照合できません。{fallback}",
@@ -1167,8 +1167,9 @@ async fn store_frames(
     let mut stored = Vec::new();
     for (seconds, bytes) in frames {
         let name = format!("{stem} {}.jpg", clock_for_filename(*seconds));
-        let attachment_id = match state.ai_chat_store.append_attachment(
+        let attachment_id = match state.chat_files.append(
             &turn.assistant_message_id,
+            None,
             "image",
             &name,
             "image/jpeg",
@@ -1180,7 +1181,7 @@ async fn store_frames(
                 continue;
             }
         };
-        if !write_attachment_bytes(state, &turn.session_id, &attachment_id, bytes).await {
+        if !state.chat_files.write_bytes(&turn.session_id, &attachment_id, bytes).await {
             tracing::warn!(attachment_id, "video_frames: frame bytes went nowhere");
             continue;
         }
@@ -1448,7 +1449,7 @@ pub(super) async fn media_overview(
     let fingerprint = ContentFingerprint::of(inode);
     let uuid = inode.file_uuid.as_str();
     let transcript = state
-        .media_metadata_store
+        .app.media_metadata_store
         .get_fresh_transcription_by_uuid(uuid, fingerprint)
         .ok()
         .flatten()
@@ -1469,7 +1470,7 @@ pub(super) async fn media_overview(
     }
     if kind == MediaKind::Video {
         let captions = state
-            .media_metadata_store
+            .app.media_metadata_store
             .get_fresh_frame_captions_by_uuid(uuid, fingerprint)
             .ok()
             .flatten()
@@ -1778,11 +1779,11 @@ mod media_overview_tests {
         let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let whisper = fake_whisper(calls.clone()).await;
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints =
             Some(crate::common::config::parse_ai_endpoints(&json!([{"service": "whisper", "url": whisper, "group": "gpu-test"}]).to_string()));
         config.whisper_transcription_enabled = Some(true);
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "pa200").unwrap();
         let source = |name: &str, path: PathBuf| MediaSource {
             target: format!("attachment:{name}"),

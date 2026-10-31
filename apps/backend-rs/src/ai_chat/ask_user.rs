@@ -277,7 +277,9 @@ fn questions_of(operation: &Value) -> Vec<Question> {
 
 /// Where a chosen place is, as the user sees it: its path, or why it is not
 /// one the question takes.
-type Place<'a> = &'a dyn Fn(&str, Option<Pick>) -> Result<String, String>;
+/// Where a path a question's answer names is looked for: the caller's, which
+/// knows its storage.
+pub(super) type Place<'a> = &'a dyn Fn(&str, Option<Pick>) -> Result<String, String>;
 
 /// One answer as the model and the record get it: the labels the question
 /// offered (one for a single choice), the text, cut, and the place chosen,
@@ -339,19 +341,6 @@ fn checked_answers(questions: &[Question], answers: &[QuestionAnswer], place: Pl
     questions.iter().enumerate().map(|(index, question)| checked_answer(Some(question), answers.get(index), place)).collect()
 }
 
-/// `place` against storage: the path as `uid` sees it, of the kind the
-/// question asks for.
-fn place_in_storage(state: &ChatContext, uid: u32, path: &str, pick: Option<Pick>, language: language::Language) -> Result<String, String> {
-    let en = language == language::Language::En;
-    let inode = lookup_path(state, path, uid).map_err(|_| if en { "not found" } else { "見つかりません" }.to_string())?;
-    let folder = inode.kind == FileKind::Directory;
-    match (pick, folder) {
-        (Some(Pick::Folder), false) => Err(if en { "not a folder" } else { "フォルダではありません" }.to_string()),
-        (Some(Pick::File), true) => Err(if en { "not a file" } else { "ファイルではありません" }.to_string()),
-        _ => Ok(normalize_virtual_path(path)),
-    }
-}
-
 /// The lines the follow-up's user message starts with: what the user chose
 /// and wrote, under the heading of each question. They are the user's own
 /// words, and they stay in the conversation for the turns after this one,
@@ -391,6 +380,7 @@ pub(super) fn question_followup(
     uid: u32,
     request: &OperationFollowUpRequest,
     language: language::Language,
+    place: Place,
 ) -> Option<OperationFollowup> {
     let answered = request.outcome == "answered";
     let operation_id = request.operation_id.trim();
@@ -407,17 +397,21 @@ pub(super) fn question_followup(
     }
     let questions = taken.as_ref().map(|taken| questions_of(&taken.operation)).unwrap_or_default();
     let en = language == language::Language::En;
+    let mut records = Vec::new();
     let (result, note) = if answered {
-        let place = |path: &str, pick: Option<Pick>| place_in_storage(state, uid, path, pick, language);
-        let answers = checked_answers(&questions, &request.answers, &place);
+        let answers = checked_answers(&questions, &request.answers, place);
         if let Some(taken) = &taken {
-            record_card_outcome(state, taken.session_id.as_deref(), operation_id, CardOutcome::Answered(&Value::Array(answers.clone())));
+            records.push(CardRecord {
+                session_id: taken.session_id.clone(),
+                operation_id: operation_id.to_string(),
+                answer: CardAnswer::Answered(Value::Array(answers.clone())),
+            });
         }
         let note = answer_note(&questions, &answers, language);
         (json!({"answers": answers}), Some(note))
     } else {
         if let Some(taken) = &taken {
-            record_card_outcome(state, taken.session_id.as_deref(), operation_id, CardOutcome::Skipped);
+            records.push(CardRecord { session_id: taken.session_id.clone(), operation_id: operation_id.to_string(), answer: CardAnswer::Skipped });
         }
         let note = if en {
             "The user did not answer on the question's card and sent the next message instead."
@@ -453,6 +447,7 @@ pub(super) fn question_followup(
         reads: false,
         answer_note: note,
         answered_questions: AnsweredQuestions::new(&questions, answered),
+        records,
     })
 }
 
@@ -603,12 +598,12 @@ pub(in crate::ai_chat) mod tests {
         ])
         .await;
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "row"}]).to_string(),
         ));
-        state.settings.save(&config).unwrap();
-        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        state.app.settings.save(&config).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
 
         let events = run_turn(
             &state,
@@ -656,7 +651,7 @@ pub(in crate::ai_chat) mod tests {
         let refused = events.iter().find(|event| event["type"] == "tool_error").expect("the same question again");
         assert!(refused["error"].as_str().unwrap().contains("答えています"), "{refused}");
 
-        let stored = state.ai_chat_store.list_messages(&session.id).unwrap();
+        let stored = state.app.ai_chat_store.list_messages(&session.id).unwrap();
         let asked = stored
             .iter()
             .filter_map(|message| message.tool_trace.as_ref())
@@ -665,14 +660,14 @@ pub(in crate::ai_chat) mod tests {
             .expect("the card in the record");
         assert_eq!(asked["operation_status"], "answered");
         assert_eq!(asked["question_answers"][0]["selected"], json!(["webm"]));
-        let history = state.ai_chat_store.history_for_prompt(&session.id, i64::MAX, 50).unwrap();
+        let history = state.app.ai_chat_store.history_for_prompt(&session.id, i64::MAX, 50).unwrap();
         assert!(history.iter().any(|entry| entry.content.contains("1. 形式: webm")), "the answer stays for the later turns");
 
         // Answered once: the card is gone, and a second answer is the user's
         // words without the question.
         followup.operation_followup.as_mut().unwrap().answers = vec![QuestionAnswer { text: "やっぱり mp4".into(), ..Default::default() }];
         assert!(execute_pending_operation(&state, 1000, &card).await.is_err(), "a question is not run");
-        let again = question_followup(&state, 1000, followup.operation_followup.as_ref().unwrap(), language::Language::Ja).unwrap();
+        let again = question_followup(&state, 1000, followup.operation_followup.as_ref().unwrap(), language::Language::Ja, &|path, pick| place_in_storage(&state, 1000, path, pick, language::Language::Ja)).unwrap();
         assert_eq!(again.exchange[0]["tool_calls"][0]["function"]["arguments"], json!({}));
         assert!(again.text.contains("やっぱり mp4"), "{}", again.text);
     }
@@ -689,12 +684,12 @@ pub(in crate::ai_chat) mod tests {
         ])
         .await;
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "row"}]).to_string(),
         ));
-        state.settings.save(&config).unwrap();
-        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        state.app.settings.save(&config).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
         let events = run_turn(
             &state,
             ChatRequest { text: "要約して".into(), session_id: Some(session.id.clone()), model_id: Some("row".into()), ..Default::default() },
@@ -720,16 +715,16 @@ pub(in crate::ai_chat) mod tests {
         let card = ask_user_impl(&call, 1, &ChatSessionState::default()).unwrap().pending_operation.unwrap();
         register_pending_operation(&state, &card, 1000, None);
         let skipped = OperationFollowUpRequest { operation_id: field_str(&card, "operation_id").unwrap().into(), outcome: "skipped".into(), answers: vec![] };
-        let followup = question_followup(&state, 1000, &skipped, language::Language::Ja).expect("a follow-up");
+        let followup = question_followup(&state, 1000, &skipped, language::Language::Ja, &|path, pick| place_in_storage(&state, 1000, path, pick, language::Language::Ja)).expect("a follow-up");
         assert!(followup.answer_note.is_none() && !followup.reads);
         assert!(followup.text.contains("\"answered\":false"), "{}", followup.text);
         assert!(followup.system.contains("メッセージ"), "{}", followup.system);
-        assert!(question_followup(&state, 1000, &skipped, language::Language::Ja).is_none(), "taken once; nothing more to say");
+        assert!(question_followup(&state, 1000, &skipped, language::Language::Ja, &|path, pick| place_in_storage(&state, 1000, path, pick, language::Language::Ja)).is_none(), "taken once; nothing more to say");
 
         let edit = pending_operation("delete_file", json!({}), "/a.txt".into(), "a.txt".into(), "削除".into(), "");
         register_pending_operation(&state, &edit, 1000, None);
         let wrong = OperationFollowUpRequest { operation_id: field_str(&edit, "operation_id").unwrap().into(), outcome: "answered".into(), answers: vec![] };
-        assert!(question_followup(&state, 1000, &wrong, language::Language::Ja).is_none());
+        assert!(question_followup(&state, 1000, &wrong, language::Language::Ja, &|path, pick| place_in_storage(&state, 1000, path, pick, language::Language::Ja)).is_none());
         assert!(take_pending_operation(&state, &wrong.operation_id, 1000).is_ok(), "the card was put back");
     }
 

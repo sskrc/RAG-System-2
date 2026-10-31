@@ -12,13 +12,13 @@ pub(super) async fn apply_text_edit(
         return Err("target is a directory".to_string().into());
     }
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
-    state.files.plan_replace(&ctx, inode.id).map_err(|_| ToolError::final_error("write access denied"))?;
+    state.app.files.plan_replace(&ctx, inode.id).map_err(|_| ToolError::final_error("write access denied"))?;
     let uuid = inode.file_uuid.as_str();
     let normalized_target = normalize_virtual_path(target);
     let backup_path = backup_inode_file(state, inode.as_ref(), &normalized_target, "edit")?;
     let hash = sha256_text(&content);
     let updated = state
-        .files
+        .app.files
         .replace_contents(&ctx, inode.id, crate::fsops::Contents::Bytes(content.into_bytes()))
         .await
         .map_err(|e| e.to_string())?;
@@ -65,7 +65,7 @@ pub(super) async fn resolve_move_destination(
         .trim();
     let (parent, name) = if dest_text.is_empty() {
         let parent = state
-            .metadata
+            .app.metadata
             .get_inode(inode.parent_id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| "parent not found".to_string())?;
@@ -107,13 +107,13 @@ pub(super) async fn resolve_move_destination(
     if parent.kind != FileKind::Directory {
         return Err("destination is not a directory".to_string().into());
     }
-    if !check_writable(state, &parent, uid) {
+    if !check_writable(&state.app, &parent, uid) {
         return Err(ToolError::final_error("destination forbidden"));
     }
-    if matches!(state.metadata.lookup(parent.id, &name), Ok(Some(_))) {
+    if matches!(state.app.metadata.lookup(parent.id, &name), Ok(Some(_))) {
         return Err("destination name already exists".to_string().into());
     }
-    let parent_path = state.metadata.full_path(parent.id)
+    let parent_path = state.app.metadata.full_path(parent.id)
         .unwrap_or_else(|_| "/".to_string());
     let path = format!("{}/{name}", parent_path.trim_end_matches('/'));
     Ok(MoveDestination { parent, name, path })
@@ -224,7 +224,7 @@ pub(super) async fn plan_create_directory(
         crate::common::names::validate_component_name(name)?;
     }
     let mut base = state
-        .metadata
+        .app.metadata
         .get_inode(ROOT_INODE)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "root not found".to_string())?;
@@ -232,7 +232,7 @@ pub(super) async fn plan_create_directory(
     let mut existing = 0;
     for name in &names {
         let Some(ino) = state
-            .metadata
+            .app.metadata
             .lookup(base.id, name)
             .map_err(|e| e.to_string())?
         else {
@@ -240,14 +240,14 @@ pub(super) async fn plan_create_directory(
         };
         let child_path = format!("{}/{name}", base_path.trim_end_matches('/'));
         let child = state
-            .metadata
+            .app.metadata
             .get_inode(ino)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("path not found: {child_path}"))?;
         // Someone else's name: a name taken only where the caller may
         // create, else as any folder it may not create in (SC-55).
-        if !check_visible(state, &child, uid) {
-            if !check_writable(state, &base, uid) {
+        if !check_visible(&state.app, &child, uid) {
+            if !check_writable(&state.app, &base, uid) {
                 return Err(ToolError::final_error(format!("{base_path} にフォルダを作成する書き込み権限がありません")));
             }
             return Err(name_taken_error(&child_path).into());
@@ -266,7 +266,7 @@ pub(super) async fn plan_create_directory(
         .map(|name| name.to_string())
         .collect::<Vec<_>>();
     // The same answer, final too, as for a hidden name above (SC-55).
-    if !missing.is_empty() && !check_writable(state, &base, uid) {
+    if !missing.is_empty() && !check_writable(&state.app, &base, uid) {
         return Err(ToolError::final_error(format!("{base_path} にフォルダを作成する書き込み権限がありません")));
     }
     // The longest path this makes is the last level's: measure each level
@@ -276,7 +276,7 @@ pub(super) async fn plan_create_directory(
     let mut parent_path = base_path.clone();
     for (index, name) in missing.iter().enumerate() {
         if index == 0 {
-            crate::services::access::ensure_new_folder_fits(state, base.id, name)?;
+            crate::services::access::ensure_new_folder_fits(&state.app, base.id, name)?;
         } else {
             crate::common::names::ensure_path_fits(&parent_path, name)?;
         }
@@ -303,13 +303,13 @@ pub(super) async fn execute_create_directory(
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
     let names: Vec<&str> = plan.missing.iter().map(String::as_str).collect();
     let chain = state
-        .files
+        .app.files
         .mkdir_p(&ctx, plan.base.id, &names)
         .map_err(|e| format!("{} を作成できませんでした: {e}", plan.path))?;
     let created: Vec<String> = chain
         .created
         .iter()
-        .map(|dir| state.metadata.get_path(dir.id).ok().flatten().unwrap_or_else(|| dir.name.clone()))
+        .map(|dir| state.app.metadata.get_path(dir.id).ok().flatten().unwrap_or_else(|| dir.name.clone()))
         .collect();
     let context = if created.is_empty() {
         format!("{} は既にあります。", plan.path)
@@ -340,7 +340,7 @@ pub(super) async fn execute_move_file(
     // the same as the Web move (PA-307). This used to check the item's own
     // Write and the destination only.
     let source_parent = state
-        .metadata
+        .app.metadata
         .get_inode(inode_arc.parent_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "parent not found".to_string())?;
@@ -352,7 +352,7 @@ pub(super) async fn execute_move_file(
     // Only if the name still points at the inode that was authorized above;
     // `resolve_move_destination` awaited in between (SE-19).
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
-    state.files.rename(&ctx, &inode, dest_parent_ino, &final_name).map_err(|error| {
+    state.app.files.rename(&ctx, &inode, dest_parent_ino, &final_name).map_err(|error| {
         use crate::common::fs_error::FsError;
         match error {
             FsError::Changed => "移動の対象の名前が、確認した後に別のものを指すようになったため、移動しませんでした".to_string(),
@@ -385,7 +385,7 @@ pub(super) async fn execute_delete_file(
     // same as the Web delete. This used to check only the target's own Write
     // (PA-8).
     let parent = state
-        .metadata
+        .app.metadata
         .get_inode(inode_arc.parent_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "parent not found".to_string())?;
@@ -394,7 +394,7 @@ pub(super) async fn execute_delete_file(
     let backup = backup_tree_for_delete(state, inode_arc.as_ref(), &normalized_target)?;
     state.chat.reads.forget(uid, &normalized_target);
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
-    state.files.delete(&ctx, inode_arc.as_ref()).await.map_err(|e| e.to_string())?;
+    state.app.files.delete(&ctx, inode_arc.as_ref()).await.map_err(|e| e.to_string())?;
     Ok(json!({
         "status": "executed",
         "action": "delete_file",
@@ -417,11 +417,11 @@ pub(super) async fn ensure_conversion_output_writable(
 ) -> Result<Arc<Inode>, ToolError> {
     let inode = resolve_inode_by_path(state, source, uid).await?;
     let parent = state
-        .metadata
+        .app.metadata
         .get_inode(inode.parent_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("{source} の親フォルダが見つかりません"))?;
-    if !check_writable(state, &parent, uid) {
+    if !check_writable(&state.app, &parent, uid) {
         return Err(format!(
             "{source} の変換結果を保存するフォルダに書き込み権限がありません"
         ).into());
@@ -491,7 +491,7 @@ pub(super) async fn execute_ffmpeg_operation(
             save_to_storage: true,
             into: None,
         };
-        let job = crate::services::user_jobs::start_job(state, uid, request)
+        let job = crate::services::user_jobs::start_job(&state.app, uid, request)
             .await
             .map_err(|error| error.to_string())?;
         lines.push(format!("- {source}"));
@@ -559,7 +559,7 @@ pub(super) async fn execute_image_upscale_operation(
         save_to_storage,
         into,
     };
-    let job = crate::services::user_jobs::start_job(state, uid, request)
+    let job = crate::services::user_jobs::start_job(&state.app, uid, request)
         .await
         .map_err(|error| format!("Failed to start image upscale job: {error}"))?;
     let output_path = output_path.unwrap_or_else(|| job.output_name().to_string());
@@ -641,7 +641,7 @@ async fn resolve_ytdlp_destination(
     if dest_dir.kind != FileKind::Directory {
         return Err("保存先はディレクトリである必要があります".to_string().into());
     }
-    if !check_writable(state, &dest_dir, uid) {
+    if !check_writable(&state.app, &dest_dir, uid) {
         return Err(ToolError::final_error("write access denied"));
     }
     Ok((dest_dir, output_filename, dest_path))
@@ -921,7 +921,7 @@ pub(super) async fn execute_yt_dlp_operation(
         // (it keeps its shares and links). Taking it in used to refuse a
         // taken name whatever `overwrite` said.
         let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
-        let plan = state.files.plan_create(&ctx, dest_dir.id, &filename, overwrite).map_err(|error| match error {
+        let plan = state.app.files.plan_create(&ctx, dest_dir.id, &filename, overwrite).map_err(|error| match error {
             crate::common::fs_error::FsError::AlreadyExists { .. } => format!(
                 "保存先に同名ファイルが既に存在します: {}/{}",
                 save_path.trim_end_matches('/'),
@@ -930,12 +930,12 @@ pub(super) async fn execute_yt_dlp_operation(
             other => other.to_string(),
         })?;
         let imported = state
-            .files
+            .app.files
             .commit_create(&ctx, &plan, crate::fsops::Origin::Spent(path))
             .await
             .map_err(|error| error.to_string())?
             .inode;
-        let path_str = state.metadata.full_path(imported.id)
+        let path_str = state.app.metadata.full_path(imported.id)
             .unwrap_or_else(|_| format!("{}/{}", save_path.trim_end_matches('/'), filename));
         // The card of a just-made file: its thumbnail comes later, by the inode.
         uploaded.push(build_presented_file(&path_str, Some(&imported), "", "yt_dlp_download"));
@@ -1083,7 +1083,7 @@ pub(super) async fn execute_edit_operation(
                 // Made as the Web makes a file: owner, group and ACL by the
                 // folder, and the requester recorded as the writer (AR-14).
                 let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
-                let plan = state.files.plan_create(&ctx, parent.id, &name, false).map_err(|error| match error {
+                let plan = state.app.files.plan_create(&ctx, parent.id, &name, false).map_err(|error| match error {
                     crate::common::fs_error::FsError::AlreadyExists { .. } => name_taken_error(&normalized).into(),
                     crate::common::fs_error::FsError::Denied(_) => ToolError::final_error("write access denied"),
                     other => ToolError::from(other.to_string()),
@@ -1093,10 +1093,10 @@ pub(super) async fn execute_edit_operation(
                         .join(format!("ai-chat-write-{}.txt", Uuid::new_v4())),
                 );
                 fs::write(tmp.path(), content).await.map_err(|e| e.to_string())?;
-                let imported = state.files.commit_create(&ctx, &plan, crate::fsops::Origin::Spent(tmp.path())).await;
+                let imported = state.app.files.commit_create(&ctx, &plan, crate::fsops::Origin::Spent(tmp.path())).await;
                 drop(tmp);
                 let inode = imported.map_err(|e| e.to_string())?.inode;
-                let path = state.metadata.full_path(inode.id)
+                let path = state.app.metadata.full_path(inode.id)
                     .unwrap_or_else(|_| normalized.clone());
                 // 作成した内容は AI が既知なので、続けて編集できるように read 記録を残す
                 state.chat.reads.record(uid, &normalized, &sha256_text(content));
@@ -1198,7 +1198,7 @@ fn authorize_unlink(
     uid: u32,
     with_contents: bool,
 ) -> Result<(), String> {
-    state.files.policy().authorize_unlink(parent, target, uid, with_contents).map_err(|denied| match denied {
+    state.app.files.policy().authorize_unlink(parent, target, uid, with_contents).map_err(|denied| match denied {
         crate::common::fs_error::FsError::NotFound => "File not found".to_string(),
         other => other.to_string(),
     })
@@ -1221,8 +1221,8 @@ mod conversion_output_tests {
         video.acl.entries.insert("*".into(), vec![Permission::Read]);
         for inode in [folder, video] {
             let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
-            state.metadata.save_inode(Arc::new(inode)).unwrap();
-            state.metadata.link_child(parent, &name, id).unwrap();
+            state.app.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.app.metadata.link_child(parent, &name, id).unwrap();
         }
         let err = ensure_conversion_output_writable(&state, 10000, "/bob/clip.mp4")
             .await
@@ -1276,8 +1276,8 @@ mod hidden_name_tests {
         theirs.mode = 0o600;
         for inode in [shared, mine, secret, theirs] {
             let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
-            state.metadata.save_inode(Arc::new(inode)).unwrap();
-            state.metadata.link_child(parent, &name, id).unwrap();
+            state.app.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.app.metadata.link_child(parent, &name, id).unwrap();
         }
         let read = |path: &'static str| {
             let state = state.clone();
@@ -1321,13 +1321,13 @@ mod conversion_card_tests {
     async fn a_conversion_card_shows_every_file_and_has_a_cap() {
         let state = test_chat();
         let folder = make_inode(2, ROOT_INODE, "mine", FileKind::Directory, 1000);
-        state.metadata.save_inode(Arc::new(folder)).unwrap();
-        state.metadata.link_child(ROOT_INODE, "mine", 2).unwrap();
+        state.app.metadata.save_inode(Arc::new(folder)).unwrap();
+        state.app.metadata.link_child(ROOT_INODE, "mine", 2).unwrap();
         for index in 0..=MAX_CONVERSIONS_PER_CARD {
             let id = 10 + index as u64;
             let name = format!("v{index:02}.mov");
-            state.metadata.save_inode(Arc::new(make_inode(id, 2, &name, FileKind::File, 1000))).unwrap();
-            state.metadata.link_child(2, &name, id).unwrap();
+            state.app.metadata.save_inode(Arc::new(make_inode(id, 2, &name, FileKind::File, 1000))).unwrap();
+            state.app.metadata.link_child(2, &name, id).unwrap();
         }
         let call = |count: usize| ToolCall {
             id: "c1".into(),
@@ -1362,10 +1362,10 @@ mod conversion_card_tests {
     async fn a_conversion_card_made_before_the_switch_does_not_run_after() {
         let state = test_chat();
         let folder = make_inode(2, ROOT_INODE, "mine", FileKind::Directory, 1000);
-        state.metadata.save_inode(Arc::new(folder)).unwrap();
-        state.metadata.link_child(ROOT_INODE, "mine", 2).unwrap();
-        state.metadata.save_inode(Arc::new(make_inode(10, 2, "v.mov", FileKind::File, 1000))).unwrap();
-        state.metadata.link_child(2, "v.mov", 10).unwrap();
+        state.app.metadata.save_inode(Arc::new(folder)).unwrap();
+        state.app.metadata.link_child(ROOT_INODE, "mine", 2).unwrap();
+        state.app.metadata.save_inode(Arc::new(make_inode(10, 2, "v.mov", FileKind::File, 1000))).unwrap();
+        state.app.metadata.link_child(2, "v.mov", 10).unwrap();
         let call = ToolCall {
             id: "c1".into(),
             name: "ffmpeg_convert".into(),
@@ -1377,9 +1377,9 @@ mod conversion_card_tests {
             .pending_operation
             .unwrap();
 
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.media_conversion_enabled = Some(false);
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         // The switch of the tool's row, final either way.
         let off = Switch::MediaConversion.off_error("ffmpeg_convert");
         assert_eq!(off.kind, Failure::Final);
@@ -1412,8 +1412,8 @@ mod image_upscale_source_tests {
         }
         for inode in [folder, picture] {
             let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
-            state.metadata.save_inode(Arc::new(inode)).unwrap();
-            state.metadata.link_child(parent, &name, id).unwrap();
+            state.app.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.app.metadata.link_child(parent, &name, id).unwrap();
         }
         state.clone()
     }
@@ -1443,7 +1443,7 @@ mod image_upscale_source_tests {
     async fn the_card_follows_a_rename_and_checks_the_folders_above() {
         let state = state_with_picture(false);
         let card = json!({"source": "/bob/pic.png", "source_uuid": "uuid-3"});
-        state.metadata.rename_entry(2, "pic.png", 2, "renamed.png").unwrap();
+        state.app.metadata.rename_entry(2, "pic.png", 2, "renamed.png").unwrap();
         let (inode, _, path) = resolve_pinned_image_upscale_source(&state, 10000, &card)
             .await
             .unwrap();
@@ -1480,8 +1480,8 @@ mod create_directory_tests {
         let notes = make_inode(102, 100, "notes.txt", FileKind::File, 12000);
         for inode in [folder, clip, notes] {
             let (parent, name, id) = (inode.parent_id, inode.name.clone(), inode.id);
-            state.metadata.save_inode(Arc::new(inode)).unwrap();
-            state.metadata.link_child(parent, &name, id).unwrap();
+            state.app.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.app.metadata.link_child(parent, &name, id).unwrap();
         }
         state.clone()
     }

@@ -198,7 +198,7 @@ mod tests {
     fn chat_with_whisper(url: &str) -> ChatContext {
         let state = crate::api::test_support::test_chat();
         state
-            .settings
+            .app.settings
             .save(&crate::common::settings::SettingsLayer {
                 ai_endpoints: Some(crate::common::config::parse_ai_endpoints(&format!(
                     r#"[{{"service":"whisper","url":"{url}","group":"voice-test-{}"}}]"#,
@@ -226,7 +226,7 @@ mod tests {
         let state = crate::api::test_support::test_chat();
         let run = Uuid::new_v4().simple().to_string();
         state
-            .settings
+            .app.settings
             .save(&crate::common::settings::SettingsLayer {
                 ai_endpoints: Some(crate::common::config::parse_ai_endpoints(&format!(
                     r#"[{{"service":"whisper","url":"{a}","group":"voice-a-{run}"}},{{"service":"whisper","url":"{b}","group":"voice-b-{run}"}}]"#
@@ -316,7 +316,7 @@ mod tests {
     async fn without_a_whisper_row_or_with_voice_off_there_is_no_voice_input() {
         let state = crate::api::test_support::test_chat();
         state
-            .settings
+            .app.settings
             .save(&crate::common::settings::SettingsLayer {
                 ai_endpoints: Some(crate::common::config::parse_ai_endpoints("[]")),
                 ..Default::default()
@@ -331,7 +331,7 @@ mod tests {
         state.liveness.found("whisper", "http://127.0.0.1:9", crate::services::liveness::Reach::Up);
         assert!(voice_input_available(&state));
         state
-            .settings
+            .app.settings
             .save(&crate::common::settings::SettingsLayer { whisper_transcription_enabled: Some(false), ..Default::default() })
             .unwrap();
         assert!(!voice_input_available(&state));

@@ -47,7 +47,7 @@ async fn source_of(state: &ChatContext, uid: u32, args: &Value) -> Result<(Arc<I
 
 /// The model a call asks for among the ones its rows allow.
 async fn chosen_model(state: &ChatContext, args: &Value) -> Result<crate::common::ai_service_client::SeparationModel, ToolError> {
-    let allowed = allowed_models(state).await.map_err(|error| ToolError::final_error(error.to_string()))?.models();
+    let allowed = allowed_models(&state.app).await.map_err(|error| ToolError::final_error(error.to_string()))?.models();
     let chosen = choose_model(&allowed, field_str_any(args, &["model", "model_id"])).map_err(|error| {
         let usable = allowed.iter().map(|model| model.id.as_str()).collect::<Vec<_>>().join(", ");
         ToolError::final_error(format!("{error}。使える model: {usable}"))
@@ -118,7 +118,7 @@ pub(super) async fn execute_separation_operation(state: &ChatContext, uid: u32, 
         save_to_storage: true,
         into: None,
     };
-    let job = start_job(state, uid, request).await.map_err(|error| error.to_string())?;
+    let job = start_job(&state.app, uid, request).await.map_err(|error| error.to_string())?;
     let names: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
     Ok(json!({
         "status": "executed",
@@ -149,20 +149,20 @@ mod tests {
     /// A chat whose `/music` is `USER`'s, with a recording and a text file in it.
     fn chat_with_recording() -> (ChatContext, u64, std::path::PathBuf) {
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
-        let folder = state.files.mkdir(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "music", None).unwrap();
-        state.metadata.update_inode(folder.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(USER), ..Default::default() }).unwrap();
+        let folder = state.app.files.mkdir(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "music", None).unwrap();
+        state.app.metadata.update_inode(folder.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(USER), ..Default::default() }).unwrap();
         for (name, bytes) in [("song.wav", wav_bytes(24_000)), ("notes.txt", b"words".to_vec())] {
             let upload = pool.join(name);
             std::fs::write(&upload, bytes).unwrap();
-            state.files.sources().native().import_file(folder.id, name, &upload, USER, USER, 0o600, crate::common::inode::Acl::default()).unwrap();
+            state.app.files.sources().native().import_file(folder.id, name, &upload, USER, USER, 0o600, crate::common::inode::Acl::default()).unwrap();
         }
         (state, folder.id, pool)
     }
 
     fn rows(state: &ChatContext, rows: Vec<AiEndpoint>) {
-        let mut layer = state.settings.stored();
+        let mut layer = state.app.settings.stored();
         layer.ai_endpoints = Some(rows);
-        state.settings.save(&layer).unwrap();
+        state.app.settings.save(&layer).unwrap();
     }
 
     async fn dispatch(state: &ChatContext, uid: u32, args: Value) -> Result<ToolResult, ToolError> {
@@ -215,7 +215,7 @@ mod tests {
         let id = started["jobs"][0]["job_id"].as_str().expect("a job").to_string();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let job = loop {
-            let job = state.user_jobs.get(&id, USER, false).expect("the job");
+            let job = state.app.user_jobs.get(&id, USER, false).expect("the job");
             if job.state.is_over() {
                 break job;
             }
@@ -224,7 +224,7 @@ mod tests {
         };
         assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
         for name in ["song (ボーカル).mp3", "song (伴奏).mp3"] {
-            assert!(state.metadata.lookup(folder, name).unwrap().is_some(), "{name} is in the folder");
+            assert!(state.app.metadata.lookup(folder, name).unwrap().is_some(), "{name} is in the folder");
         }
         rows(&state, Vec::new());
         let gone = execute_pending_operation(&state, USER, &card).await.unwrap_err();
@@ -259,13 +259,13 @@ mod tests {
 
         let made = run(USER, &sent).await.unwrap();
         assert!(made.pending_operation.is_none(), "no card: nothing of the storage is written");
-        let files = state.ai_chat_store.list_session_files(&turn.session_id, USER).unwrap();
+        let files = state.app.ai_chat_store.list_session_files(&turn.session_id, USER).unwrap();
         for name in ["song (ボーカル).mp3", "song (伴奏).mp3"] {
             let file = files.iter().find(|file| file.row.name == name).unwrap_or_else(|| panic!("{name} is filed in the conversation"));
             assert_eq!(file.made_by, crate::stores::ai_chat_store::MessageRole::Assistant);
             assert!(made.content.contains(&crate::ai_chat::chat_files::reference(&file.row.id)), "the result names it: {}", made.content);
         }
-        assert!(state.metadata.lookup(ROOT_INODE, "song (ボーカル).mp3").unwrap().is_none(), "nothing in the storage");
+        assert!(state.app.metadata.lookup(ROOT_INODE, "song (ボーカル).mp3").unwrap().is_none(), "nothing in the storage");
         let _ = std::fs::remove_dir_all(pool);
     }
 }

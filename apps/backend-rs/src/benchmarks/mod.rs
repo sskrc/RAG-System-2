@@ -1758,7 +1758,7 @@ mod readiness_tests {
     #[test]
     fn worker_urls_come_from_the_settings_table() {
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([
                 {"service": "yomitoku", "url": "http://ocr.example:7001", "group": "gpu1"},
@@ -1766,11 +1766,11 @@ mod readiness_tests {
             ])
             .to_string(),
         ));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         let app = state.settings.current();
-        assert_eq!(ai_worker_service(&state, &app, "yomitoku").base_url(), "http://ocr.example:7001");
-        assert_eq!(ai_worker_service(&state, &app, "face").base_url(), "http://face.example:7002");
-        assert_eq!(ai_worker_service(&state, &app, "clip").base_url(), "", "no row, no service");
+        assert_eq!(ai_worker_service(&state.app, &app, "yomitoku").base_url(), "http://ocr.example:7001");
+        assert_eq!(ai_worker_service(&state.app, &app, "face").base_url(), "http://face.example:7002");
+        assert_eq!(ai_worker_service(&state.app, &app, "clip").base_url(), "", "no row, no service");
     }
 
     /// PA-136: a run with a failed item is not kept for reuse.

@@ -54,7 +54,7 @@ pub(super) async fn rag_search_impl(
     let search_result = if queries.len() == 1 {
         let profile = build_query_profile(&queries[0], top_k);
         let mut result = search_units(
-            state,
+            &state.app,
             uid,
             &queries[0],
             top_k,
@@ -74,7 +74,7 @@ pub(super) async fn rag_search_impl(
         result
     } else {
         search_units_boolean(
-            state,
+            &state.app,
             uid,
             &queries,
             query_match,

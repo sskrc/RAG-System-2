@@ -595,7 +595,7 @@ mod tests {
     #[tokio::test]
     async fn the_chat_offers_the_table() {
         let state = crate::api::test_support::test_chat();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.photo_explorer_enabled = Some(true);
         config.media_conversion_enabled = Some(true);
         config.image_upscale_enabled = Some(true);
@@ -609,7 +609,7 @@ mod tests {
         let separation = json!({"service": "separator", "url": "http://127.0.0.1:9", "group": "remote3"});
         let turbo = json!({"service": "yue2-turbo", "url": "http://127.0.0.1:9", "group": "remote4"});
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local, image, music, separation, turbo]).to_string()));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         let models = TurnModels::resolve(&state, None).unwrap();
         let offered = build_tool_definitions(&state, Some(&models)).await;
         let names = offered.iter().map(|def| def.name.as_str()).collect::<Vec<_>>();
@@ -622,9 +622,9 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(names, table);
         // Off by default: without the admin's switch the tool is not offered.
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_chat_http_request_enabled = Some(false);
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         let off = build_tool_definitions(&state, Some(&models)).await;
         assert!(off.iter().all(|def| def.name != HTTP_REQUEST_TOOL));
     }

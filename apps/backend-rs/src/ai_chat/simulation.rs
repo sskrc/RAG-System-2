@@ -79,13 +79,13 @@ pub(super) async fn create_simulation_impl(
         return Err(ToolError::final_error("この会話は保存されていないので、シミュレーションを出せません"));
     };
     let attachment_id = state
-        .ai_chat_store
-        .append_attachment(&turn.assistant_message_id, "document", "simulation.html", "text/html", html.len() as i64)
+        .chat_files
+        .append(&turn.assistant_message_id, None, "document", "simulation.html", "text/html", html.len() as i64)
         .map_err(|error| {
             tracing::warn!(%error, "create_simulation: recording the page failed");
             ToolError::final_error("シミュレーションを保存できませんでした")
         })?;
-    if !write_attachment_bytes(state, &turn.session_id, &attachment_id, html.as_bytes()).await {
+    if !state.chat_files.write_bytes(&turn.session_id, &attachment_id, html.as_bytes()).await {
         return Err(ToolError::final_error("シミュレーションを保存できませんでした"));
     }
     let mut content = format!(
@@ -129,12 +129,12 @@ mod tests {
     #[tokio::test]
     async fn the_page_is_kept_in_the_conversation_and_the_trace_holds_only_its_id() {
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
-        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
         let (assistant, _) = state
-            .ai_chat_store
+            .app.ai_chat_store
             .append_message(&session.id, 1000, crate::stores::ai_chat_store::MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
             .unwrap();
-        let turn = TurnRecord { session_id: session.id.clone(), assistant_message_id: assistant, user_seq: 1, appending: false, auto_title: None };
+        let turn = TurnRecord { session_id: session.id.clone(), assistant_message_id: assistant };
         let html = "<!doctype html><canvas id=c></canvas><script>document.title='x'</script>";
         let result = create_simulation_impl(&state, &call(json!({"title": "  振り子   の運動 ", "html": html})), 1, Some(&turn)).await.unwrap();
         let event = result.into_event();
@@ -142,11 +142,11 @@ mod tests {
         assert_eq!(event["simulation"]["size"], html.len());
         assert!(!event.to_string().contains("canvas"), "the page is not in the event: {event}");
         let id = event["simulation"]["id"].as_str().unwrap();
-        let (found_session, attachment) = state.ai_chat_store.get_attachment(id, 1000).unwrap().unwrap();
+        let (found_session, attachment) = state.app.ai_chat_store.get_attachment(id, 1000).unwrap().unwrap();
         assert_eq!(found_session, session.id);
         assert_eq!((attachment.mime.as_str(), attachment.size), ("text/html", html.len() as i64));
         // Another user cannot read it.
-        assert!(state.ai_chat_store.get_attachment(id, 1001).unwrap().is_none());
+        assert!(state.app.ai_chat_store.get_attachment(id, 1001).unwrap().is_none());
         let _ = std::fs::remove_dir_all(pool);
     }
 

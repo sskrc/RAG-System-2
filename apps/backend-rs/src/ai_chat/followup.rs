@@ -124,6 +124,29 @@ pub(super) struct OperationFollowup {
     pub answer_note: Option<String>,
     /// The questions answered, which the turn does not ask again.
     pub answered_questions: AnsweredQuestions,
+    /// How the card was answered, for the conversation's record: the driver
+    /// writes it, as the loop keeps no conversation.
+    pub records: Vec<CardRecord>,
+}
+
+/// How a card was answered, for its line in the conversation's record
+/// (`persistence::CardOutcome`, with the answer owned).
+#[derive(Debug, Clone)]
+pub(super) struct CardRecord {
+    /// The conversation the card was asked for in (none for a card not tied
+    /// to one).
+    pub session_id: Option<String>,
+    pub operation_id: String,
+    pub answer: CardAnswer,
+}
+
+#[derive(Debug, Clone)]
+pub(super) enum CardAnswer {
+    Rejected,
+    /// A question answered on its card: the answers as the model got them.
+    Answered(Value),
+    /// A question gone past with a message from the composer.
+    Skipped,
 }
 
 impl OperationFollowup {
@@ -263,13 +286,15 @@ pub(super) fn operation_followup(
     request: &ChatRequest,
     models: &TurnModels,
     language: language::Language,
+    place: Place,
 ) -> Option<OperationFollowup> {
     let followup = request.operation_followup.as_ref()?;
     if matches!(followup.outcome.as_str(), "answered" | "skipped") {
-        return question_followup(state, uid, followup, language);
+        return question_followup(state, uid, followup, language, place);
     }
     let operation_id = followup.operation_id.trim();
     let en = language == language::Language::En;
+    let mut records = Vec::new();
     let (outcome, operation, detail) = match followup.outcome.as_str() {
         "approved" => match state.chat.operation_runs.take(uid, operation_id) {
             Some(OperationRun::Executed { operation, context }) => {
@@ -286,7 +311,7 @@ pub(super) fn operation_followup(
             // the conversation's record says so.
             let taken = take_pending_operation(state, operation_id, uid).ok();
             if let Some(taken) = &taken {
-                record_card_outcome(state, taken.session_id.as_deref(), operation_id, CardOutcome::Rejected);
+                records.push(CardRecord { session_id: taken.session_id.clone(), operation_id: operation_id.to_string(), answer: CardAnswer::Rejected });
             }
             ("rejected", taken.map(|taken| taken.operation), None)
         }
@@ -377,6 +402,7 @@ pub(super) fn operation_followup(
         reads: true,
         answer_note: None,
         answered_questions: AnsweredQuestions::default(),
+        records,
     })
 }
 
@@ -387,7 +413,7 @@ mod tests {
     /// `operation_followup` on the turn the request names.
     fn followup_on_turn(state: &ChatContext, uid: u32, request: &ChatRequest, language: language::Language) -> Option<OperationFollowup> {
         let models = TurnModels::resolve(state, request.model_id.as_deref()).unwrap_or_else(|_| TurnModels::for_test(state));
-        operation_followup(state, uid, request, &models, language)
+        operation_followup(state, uid, request, &models, language, &|path, pick| place_in_storage(state, uid, path, pick, language))
     }
 
     fn request(operation_id: &str, outcome: &str) -> ChatRequest {
@@ -529,7 +555,7 @@ mod tests {
 
     /// Two rows of the table, `row-x` (the default) and `row-y`.
     fn two_rows(state: &ChatContext) {
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([
                 {"service": "openai", "url": "http://127.0.0.1:1", "group": "g0", "model": "m", "id": "row-x", "confirm_reads": true},
@@ -537,7 +563,7 @@ mod tests {
             ])
             .to_string(),
         ));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
     }
 
     fn request_on(operation_id: &str, model_id: Option<&str>) -> ChatRequest {

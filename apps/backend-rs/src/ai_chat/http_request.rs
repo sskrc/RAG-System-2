@@ -806,9 +806,9 @@ mod tests {
         let state = crate::api::test_support::test_chat();
         let error = run_http_request(&state, &json!({"url": "https://example.com/"}), "c", 1).await.unwrap_err();
         assert!(error.contains("無効"), "{error}");
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_chat_http_request_enabled = Some(true);
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         // On: a private address is still refused, before any connection.
         let error = run_http_request(&state, &json!({"url": "http://127.0.0.1:8080/"}), "c", 1).await.unwrap_err();
         assert!(error.contains("http_request"), "{error}");

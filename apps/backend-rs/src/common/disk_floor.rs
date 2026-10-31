@@ -505,7 +505,7 @@ mod disk_floor_tests {
             "src/api/upload.rs",
             "src/api/shares.rs",
             "src/ai_chat/uploads.rs",
-            "src/ai_chat/persistence.rs",
+            "src/ai_chat/server_ports.rs",
             "src/fsops/staging.rs",
             "src/storage/native.rs",
             "src/services/user_jobs/mod.rs",

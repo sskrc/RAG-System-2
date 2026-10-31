@@ -95,7 +95,7 @@ async fn output_folder(state: &ChatContext, uid: u32, args: &Value, selected_par
     if folder.kind != FileKind::Directory {
         return Err("保存先はフォルダである必要があります".to_string().into());
     }
-    if !check_writable(state, &folder, uid) {
+    if !check_writable(&state.app, &folder, uid) {
         return Err(ToolError::final_error("Write access denied"));
     }
     Ok((folder, path))
@@ -220,7 +220,7 @@ struct CancelUnlessOver<'a> {
 
 impl Drop for CancelUnlessOver<'_> {
     fn drop(&mut self) {
-        self.state.user_jobs.cancel(self.id);
+        self.state.app.user_jobs.cancel(self.id);
     }
 }
 
@@ -232,7 +232,7 @@ pub(super) async fn wait_for_job(state: &ChatContext, uid: u32, id: &str) -> Res
     let stopped = super::persistence::until_turn_stopped();
     tokio::pin!(stopped);
     loop {
-        let job = state.user_jobs.get(id, uid, false).ok_or_else(|| ToolError::from("the job is gone".to_string()))?;
+        let job = state.app.user_jobs.get(id, uid, false).ok_or_else(|| ToolError::from("the job is gone".to_string()))?;
         match job.state {
             JobState::Completed => return Ok(job),
             JobState::Failed => return Err(format!("生成に失敗しました: {}", job.error.unwrap_or_default()).into()),
@@ -286,7 +286,7 @@ pub(super) async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &c
     let (session_id, message_id) = (turn.session_id.as_str(), turn.assistant_message_id.as_str());
     let mut kept = Vec::new();
     for index in 0..job.outputs.len() {
-        let (path, name) = state.user_jobs.download(&job.id, index).ok_or_else(|| ToolError::from("the file is gone".to_string()))?;
+        let (path, name) = state.app.user_jobs.download(&job.id, index).ok_or_else(|| ToolError::from("the file is gone".to_string()))?;
         let size = tokio::fs::metadata(&path).await.map_err(|error| error.to_string())?.len();
         if size > CHAT_FILE_MAX_BYTES {
             return Err(ToolError::final_error("できたファイルが大きすぎてチャット欄に置けません。output を省いてフォルダに保存してください"));
@@ -294,11 +294,8 @@ pub(super) async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &c
         let bytes = tokio::fs::read(&path).await.map_err(|error| error.to_string())?;
         let mime = mime_of(&name);
         let kind = if mime.starts_with("image/") { "image" } else { "document" };
-        let id = state
-            .ai_chat_store
-            .append_attachment(message_id, kind, &name, &mime, bytes.len() as i64)
-            .map_err(|error| error.to_string())?;
-        if !super::persistence::write_attachment_bytes(state, session_id, &id, &bytes).await {
+        let id = state.chat_files.append(message_id, None, kind, &name, &mime, bytes.len() as i64)?;
+        if !state.chat_files.write_bytes(session_id, &id, &bytes).await {
             return Err("できたファイルを会話に置けませんでした (空き容量を確かめてください)".to_string().into());
         }
         kept.push(json!({ "id": id, "name": name, "mime": mime, "size": bytes.len(), "kind": kind }));
@@ -340,7 +337,7 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
         stem: field_str(args, "title").map(str::to_string),
         beside_turn: true,
     };
-    let started = start_generation(state, uid, request).await.map_err(|error| error.to_string())?;
+    let started = start_generation(&state.app, uid, request).await.map_err(|error| error.to_string())?;
     // The call ends when the files are made, as a download's does: a turn
     // that runs the card (full access) does not go on to the chat's model
     // while the engine has the device.
@@ -376,7 +373,7 @@ async fn generate_into_chat(state: &ChatContext, uid: u32, tool: Tool, call: &To
         stem: field_str(&call.arguments, "title").map(str::to_string),
         beside_turn: true,
     };
-    let started = start_generation(state, uid, request).await.map_err(|error| error.to_string())?;
+    let started = start_generation(&state.app, uid, request).await.map_err(|error| error.to_string())?;
     let job = wait_for_job(state, uid, &started.job.id).await?;
     let music = super::music::family_of(tool).is_some();
     let scores = if music { super::music::job_scores(state, &job).await } else { Vec::new() };
@@ -433,7 +430,7 @@ pub(super) async fn save_chat_files_pending(
     let mut files = Vec::new();
     for id in &ids {
         // Only the user's own conversations' attachments are found.
-        let Some((_, row)) = state.ai_chat_store.get_attachment(id, uid).map_err(|error| error.to_string())? else {
+        let Some((_, row)) = state.app.ai_chat_store.get_attachment(id, uid).map_err(|error| error.to_string())? else {
             return Err(format!("チャット欄にそのファイルはありません: {id}").into());
         };
         if row.name.starts_with(super::chat_files::SEARCH_THUMBNAIL_PREFIX) || row.mime == CAMERA_FRAME_MIME {
@@ -492,15 +489,15 @@ mod tests {
     /// A chat whose folder `/art` is `USER`'s.
     fn chat_with_folder() -> (ChatContext, u64, std::path::PathBuf) {
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
-        let folder = state.files.mkdir(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "art", None).unwrap();
-        state.metadata.update_inode(folder.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(USER), ..Default::default() }).unwrap();
+        let folder = state.app.files.mkdir(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "art", None).unwrap();
+        state.app.metadata.update_inode(folder.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(USER), ..Default::default() }).unwrap();
         (state, folder.id, pool)
     }
 
     fn rows(state: &ChatContext, rows: Vec<AiEndpoint>) {
-        let mut layer = state.settings.stored();
+        let mut layer = state.app.settings.stored();
         layer.ai_endpoints = Some(rows);
-        state.settings.save(&layer).unwrap();
+        state.app.settings.save(&layer).unwrap();
     }
 
     fn row(service: &str, engine: &MockEngine) -> AiEndpoint {
@@ -520,7 +517,7 @@ mod tests {
         let id = result["jobs"][0]["job_id"].as_str().expect("a job").to_string();
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         loop {
-            let job = state.user_jobs.get(&id, USER, false).expect("the job");
+            let job = state.app.user_jobs.get(&id, USER, false).expect("the job");
             if job.state.is_over() {
                 return job;
             }
@@ -562,15 +559,15 @@ mod tests {
         let started = execute_pending_operation(&state, USER, &card).await.unwrap();
         assert_eq!(started["action"], "generate_image");
         let id = started["jobs"][0]["job_id"].as_str().unwrap();
-        assert!(state.user_jobs.get(id, USER, false).unwrap().state.is_over(), "the call ends when the files are made, not when the job starts");
+        assert!(state.app.user_jobs.get(id, USER, false).unwrap().state.is_over(), "the call ends when the files are made, not when the job starts");
         assert!(started["context"].as_str().unwrap().contains("a-lighthouse-at-dawn-1.png"), "{started}");
         let job = finished(&state, &started).await;
         assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
         let names: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
         assert_eq!(names, ["a-lighthouse-at-dawn-1.png", "a-lighthouse-at-dawn-2.png"]);
         for name in names {
-            let ino = state.metadata.lookup(folder, name).unwrap().expect("the file is in the folder");
-            let inode = state.metadata.get_inode(ino).unwrap().unwrap();
+            let ino = state.app.metadata.lookup(folder, name).unwrap().expect("the file is in the folder");
+            let inode = state.app.metadata.get_inode(ino).unwrap().unwrap();
             assert!(inode.size > 0 && inode.owner_uid == USER);
         }
         let body = engine.last_body("generate").unwrap();
@@ -700,7 +697,7 @@ mod tests {
         assert!(!call.is_finished(), "the turn waits while the engine works");
         stop.cancel();
         assert!(call.await.unwrap().is_none(), "the loop dropped the call");
-        let jobs = state.user_jobs.list(USER);
+        let jobs = state.app.user_jobs.list(USER);
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].state, JobState::Cancelled, "the dropped call's job is cancelled");
         let _ = std::fs::remove_dir_all(pool);
@@ -723,7 +720,7 @@ mod tests {
         assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
         let names: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
         assert_eq!(names, ["jazz-piano.wav", "jazz-piano.abc"], "the mock's engine makes WAVs, and YuE2 a score");
-        assert!(state.metadata.lookup(folder, "jazz-piano.abc").unwrap().is_some());
+        assert!(state.app.metadata.lookup(folder, "jazz-piano.abc").unwrap().is_some());
         assert!(engine.last_body("generate").unwrap()["duration"].is_null(), "YuE2 is asked no length");
         let told = started["context"].as_str().unwrap();
         assert!(told.contains("楽譜 (YuE2 の ABC の方言): 4 小節") && told.contains("```abc\nX:1"), "the model is given the score: {told}");
@@ -778,7 +775,7 @@ mod tests {
         let card = dispatch(&state, USER, "generate_music", first).await.unwrap().pending_operation.expect("a card");
         let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
         assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
-        assert!(state.metadata.lookup(folder, "piano-pop.abc").unwrap().is_some());
+        assert!(state.app.metadata.lookup(folder, "piano-pop.abc").unwrap().is_some());
 
         let jazz = SAMPLE_SCORE.replace("\"G\"D4F4G8", "\"G7\"D4F4G8");
         let edit = json!({"based_on": "/art/piano-pop.abc", "score": jazz, "tags": "jazz piano", "parent_path": "/art"});
@@ -820,8 +817,8 @@ mod tests {
         let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
         if crate::common::converter::installed("ffmpeg") {
             assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
-            assert!(state.metadata.lookup(folder, "city-pop.flac").unwrap().is_some());
-            assert!(state.metadata.lookup(folder, "city-pop.abc").unwrap().is_some());
+            assert!(state.app.metadata.lookup(folder, "city-pop.flac").unwrap().is_some());
+            assert!(state.app.metadata.lookup(folder, "city-pop.abc").unwrap().is_some());
         }
         assert_eq!(turbo.requests("submit"), 1);
         let _ = std::fs::remove_dir_all(pool);
@@ -842,7 +839,7 @@ mod tests {
         let (state, folder, pool) = chat_with_folder();
         let upload = pool.join("song.wav");
         std::fs::write(&upload, wav_bytes(48_000)).unwrap();
-        state.files.sources().native().import_file(folder, "song.wav", &upload, USER, USER, 0o600, crate::common::inode::Acl::default()).unwrap();
+        state.app.files.sources().native().import_file(folder, "song.wav", &upload, USER, USER, 0o600, crate::common::inode::Acl::default()).unwrap();
         let turbo = MockTurbo::start("a-key-of-sixteen-chars").await;
         let row = AiEndpoint {
             api_key: Some(turbo.key().to_string()),
@@ -862,9 +859,9 @@ mod tests {
         let sent = turbo.cover_audio().unwrap();
         assert!(sent.starts_with(b"fLaC"), "a FLAC made of the recording is sent");
         assert_eq!(turbo.last_body("cover").unwrap()["lyrics"], "[Verse]\nla la");
-        let score = state.metadata.lookup(folder, "jazz-sax.abc").unwrap().expect("the melody's score");
-        let inode = state.metadata.get_inode(score).unwrap().unwrap();
-        let text = std::fs::read_to_string(state.files.read(&inode).unwrap().path()).unwrap();
+        let score = state.app.metadata.lookup(folder, "jazz-sax.abc").unwrap().expect("the melody's score");
+        let inode = state.app.metadata.get_inode(score).unwrap().unwrap();
+        let text = std::fs::read_to_string(state.app.files.read(&inode).unwrap().path()).unwrap();
         assert!(text.contains("% rag-music source: /art/song.wav"), "{text}");
         let _ = std::fs::remove_dir_all(pool);
     }
@@ -885,7 +882,7 @@ mod tests {
 </measure></part></score-partwise>"#;
         let upload = pool.join("tune.musicxml");
         std::fs::write(&upload, xml).unwrap();
-        state.files.sources().native().import_file(folder, "tune.musicxml", &upload, USER, USER, 0o600, crate::common::inode::Acl::default()).unwrap();
+        state.app.files.sources().native().import_file(folder, "tune.musicxml", &upload, USER, USER, 0o600, crate::common::inode::Acl::default()).unwrap();
         let engine = MockEngine::start().await;
         rows(&state, vec![row("music-gen", &engine)]);
         let args = json!({"score_path": "/art/tune.musicxml", "plan": "melody", "tags": "folk", "parent_path": "/art"});
@@ -916,12 +913,12 @@ mod tests {
     /// A turn of `USER`'s, as the loop has it: the conversation and its
     /// assistant message.
     fn turn_of(state: &ChatContext) -> TurnRecord {
-        let session = state.ai_chat_store.create_session(USER, None, None).unwrap();
+        let session = state.app.ai_chat_store.create_session(USER, None, None).unwrap();
         let (assistant, _) = state
-            .ai_chat_store
+            .app.ai_chat_store
             .append_message(&session.id, USER, crate::stores::ai_chat_store::MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
             .unwrap();
-        TurnRecord { session_id: session.id, assistant_message_id: assistant, user_seq: 1, appending: false, auto_title: None }
+        TurnRecord { session_id: session.id, assistant_message_id: assistant }
     }
 
     /// `output=chat`: no card, nothing goes to a folder. The call makes the
@@ -946,15 +943,15 @@ mod tests {
         assert!(made.pending_operation.is_none(), "no card");
         let event = serde_json::to_value(&made).unwrap();
         assert!(event.get("jobs").is_none() && event.get("job_id").is_none(), "no job for the transfer widget: {event}");
-        assert!(state.metadata.lookup(folder, "jazz-piano.wav").unwrap().is_none(), "nothing is written to a folder");
+        assert!(state.app.metadata.lookup(folder, "jazz-piano.wav").unwrap().is_none(), "nothing is written to a folder");
         let generated = event["generated"].as_array().unwrap();
         assert_eq!(generated.len(), 1);
         let (id, mime) = (generated[0]["id"].as_str().unwrap().to_string(), generated[0]["mime"].as_str().unwrap());
         assert_eq!((mime, generated[0]["name"].as_str().unwrap()), ("audio/wav", "jazz-piano.wav"));
         assert!(made.content.contains(&id), "the model is told the id: {}", made.content);
-        let (found_session, row) = state.ai_chat_store.get_attachment(&id, USER).unwrap().expect("filed under the conversation");
+        let (found_session, row) = state.app.ai_chat_store.get_attachment(&id, USER).unwrap().expect("filed under the conversation");
         assert_eq!((found_session.as_str(), row.mime.as_str()), (turn.session_id.as_str(), "audio/wav"));
-        assert!(state.ai_chat_store.get_attachment(&id, 3000).unwrap().is_none(), "another user cannot reach it");
+        assert!(state.app.ai_chat_store.get_attachment(&id, 3000).unwrap().is_none(), "another user cannot reach it");
 
         // Saved twice: the second takes a free name.
         let ask = |ids: Value| json!({"ids": ids, "parent_path": "/art"});
@@ -964,10 +961,10 @@ mod tests {
             let saved = execute_pending_operation(&state, USER, &card).await.unwrap();
             assert_eq!(saved["uploaded_count"], 1);
         }
-        let first = state.metadata.lookup(folder, "jazz-piano.wav").unwrap().expect("the file is in the folder");
-        assert!(state.metadata.get_inode(first).unwrap().unwrap().size > 0);
-        assert!(state.metadata.lookup(folder, "jazz-piano_1.wav").unwrap().is_some(), "the second copy has its own name");
-        assert!(state.ai_chat_store.get_attachment(&id, USER).unwrap().is_some(), "the conversation keeps its own");
+        let first = state.app.metadata.lookup(folder, "jazz-piano.wav").unwrap().expect("the file is in the folder");
+        assert!(state.app.metadata.get_inode(first).unwrap().unwrap().size > 0);
+        assert!(state.app.metadata.lookup(folder, "jazz-piano_1.wav").unwrap().is_some(), "the second copy has its own name");
+        assert!(state.app.ai_chat_store.get_attachment(&id, USER).unwrap().is_some(), "the conversation keeps its own");
 
         // Not someone else's file, and not a file that is not there.
         assert!(dispatch(&state, 3000, "save_chat_files", ask(json!([id]))).await.is_err());

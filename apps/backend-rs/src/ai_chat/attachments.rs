@@ -425,16 +425,16 @@ mod request_limit_tests {
         let together = (0..3).map(|n| data_file(&format!("{n}.pdf"), 11 * 1024 * 1024)).collect();
         assert_eq!(ok(request(together)).await, Err(AttachmentRefusal::TooLarge), "each is within, all of them are not");
 
-        let mut layer = state.settings.stored();
+        let mut layer = state.app.settings.stored();
         layer.ai_chat_files_max_bytes_per_user = Some(5000);
-        state.settings.save(&layer).unwrap();
+        state.app.settings.save(&layer).unwrap();
         assert_eq!(ok(request(vec![data_file("a.pdf", 3000)])).await, Ok(()));
         assert_eq!(ok(request(vec![data_file("a.pdf", 3000), data_file("b.pdf", 3000)])).await, Err(AttachmentRefusal::Quota));
         let mut staged = data_file("clip.mp3", 10 * 1024 * 1024);
         staged.upload_id = Some("0123456789abcdef".to_string());
         assert_eq!(ok(request(vec![staged])).await, Ok(()), "a recording by id is counted when it is staged");
         layer.ai_chat_files_max_bytes_per_user = Some(0);
-        state.settings.save(&layer).unwrap();
+        state.app.settings.save(&layer).unwrap();
         assert_eq!(ok(request(vec![data_file("a.pdf", 3000), data_file("b.pdf", 3000)])).await, Ok(()), "0 is no limit");
     }
 }

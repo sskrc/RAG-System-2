@@ -83,6 +83,90 @@ mod layering {
     }
 }
 
+/// What the chat's loop may reach. The loop (the turn's steps, the prompt, the
+/// approval, the tools it runs itself) is given the earlier turns and a few
+/// handles (`ChatContext`: the settings, the HTTP clients, the models' state,
+/// the cards and the conversation's files through `ports`), and gives back what
+/// happened; it moves to a crate of its own that cannot name the server's
+/// stores, the tree or the pools (ai-router-2026-11-01.md B4, B5). Until it
+/// does, this reads its sources for the server's handles and for the driver's
+/// own functions (`turn_driver`, `persistence`): a loop file that names one has
+/// taken the conversation's store or the tree back into the loop.
+#[cfg(test)]
+mod loop_boundary {
+    use crate::common::source_scan::{production_lines, rust_sources};
+
+    /// The loop's files, under `src/ai_chat/` (and the helpers it shares that
+    /// need nothing of the server).
+    const LOOP: &[&str] = &[
+        "agent_step", "approval", "ask_user", "config", "events", "followup", "host_tools", "http_request", "image_copy", "language", "lines",
+        "loop_guard", "mcp", "ports", "prompt", "provider", "schema", "searxng", "simulation", "subagent", "todo_tool", "tool_set", "tool_spec",
+        "trace", "turn_loop", "util",
+    ];
+
+    /// The files on the server's side, which the loop does not name (it is
+    /// given what they make): the tools of the files and the media, the cards'
+    /// runs, the driver of a turn and what it writes, the uploads, the API's
+    /// answers. `chat_files` (the lookups the loop makes go through
+    /// `ports::ChatFiles`; the save into the user's storage is the server's)
+    /// and `run_code` (its inputs are read from the user's files and its
+    /// outputs saved into them; the sandbox is not) hold both, and B5 splits
+    /// them. `tools` is the loop's dispatch to every tool, the server's among
+    /// them (the media tools become a host in B5).
+    const SERVER_SIDE: &[&str] = &[
+        "attachments", "chat_file_jobs", "chat_files", "context", "edit_match", "fs_helpers", "fs_host", "generation", "grep_tool", "live_turns",
+        "media", "mod", "music", "operations", "persistence", "rag_search", "run_code", "runtime", "safety", "separation", "server_ports",
+        "status_payload", "text_diff", "tools", "turn_driver", "uploads", "voice", "ytdlp_post",
+    ];
+
+    /// The server's handles, and the driver's functions that read or write the
+    /// conversation.
+    const SERVER: &str = r"\.app\b|\bAppContext\b|\bai_chat_store\b|\bAiChatStore\b|\bcrate::(stores|storage|fsops|vfs|api)\b|\bTreeStore\b|\bFileOps\b|\bbegin_turn\b|\bfinish_turn\b|\bread_history\b|\brecord_card_outcome\b|\bmark_conversation_read\b|\bconversation_has_read\b|\bcustom_instructions_for\b|\bname_first_turn\b|\brecord_answer\b|\bOpenTurn\b|\blookup_path\b|\bresolve_inode_by_path\b|\bcheck_visible\b|\bcheck_writable\b";
+
+    #[test]
+    fn the_loop_does_not_name_the_servers_handles() {
+        let server = regex::Regex::new(SERVER).unwrap();
+        let mut found = Vec::new();
+        for (rel, file) in rust_sources() {
+            let Some(name) = rel.strip_prefix("src/ai_chat/").and_then(|rest| rest.strip_suffix(".rs")) else {
+                continue;
+            };
+            if !LOOP.contains(&name) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&file).unwrap();
+            for (n, line) in production_lines(&text) {
+                let code = line.split("//").next().unwrap_or_default();
+                if let Some(hit) = server.find(code) {
+                    found.push(format!("{rel}:{}: names `{}`: {}", n + 1, hit.as_str(), line.trim()));
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "the chat's loop names what the server owns; take it through `ports` or give it to the driver (turn_driver.rs):\n{}",
+            found.join("\n")
+        );
+    }
+
+    /// Every file of the chat is on a side, on purpose: a new one is placed,
+    /// not left outside the check.
+    #[test]
+    fn every_file_of_the_chat_has_a_side() {
+        let present: Vec<String> = rust_sources()
+            .into_iter()
+            .filter_map(|(rel, _)| rel.strip_prefix("src/ai_chat/").and_then(|rest| rest.strip_suffix(".rs")).map(str::to_string))
+            .collect();
+        for name in LOOP.iter().chain(SERVER_SIDE) {
+            assert!(present.iter().any(|file| file == name), "{name} is not a file of the chat");
+        }
+        for name in &present {
+            let sides = LOOP.iter().chain(SERVER_SIDE).filter(|listed| *listed == name).count();
+            assert_eq!(sides, 1, "{name} must be in LOOP or SERVER_SIDE, once");
+        }
+    }
+}
+
 /// Every static that holds more than a value computed once is listed here,
 /// with why it is the process's (architecture-review-2026-10-10.md AR-7).
 /// What the work keeps between calls (registries of what is running, caches

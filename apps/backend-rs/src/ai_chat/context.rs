@@ -62,24 +62,48 @@ impl ChatState {
     }
 }
 
-/// The chat's handles: the shared ones (`AppContext`, which it derefs to)
-/// and the chat's state. Cloned where a turn moves to a task of its own.
+/// The chat's handles. The loop (the turn's steps and the tools it runs
+/// itself) is given the narrow ones: the settings, the HTTP clients, the
+/// models' state and slots, the registers of what answers, the cards waiting
+/// for a click and the conversation's files. The server's shared handles
+/// (`AppContext`: the tree, the files, the stores, the jobs) are `app`, which
+/// the server's own side of the chat reads (the driver of a turn, the tools of
+/// the files and the media, the cards' runs) and the loop does not: a guard
+/// reads the loop's sources for it (`loop_boundary`). It does not deref to
+/// `AppContext`, so reaching it is written, and seen.
+/// Cloned where a turn moves to a task of its own.
 #[derive(Clone)]
 pub struct ChatContext {
+    /// The server's shared handles. Not the loop's.
     pub app: AppContext,
     pub chat: Arc<ChatState>,
+    pub settings: Arc<dyn super::ports::CurrentSettings>,
+    pub clients: crate::common::http::Clients,
+    pub llm_models: Arc<crate::common::llm::ModelCatalog<crate::common::ollama::Pulls>>,
+    pub llm_slots: Arc<crate::common::llm_slots::LlmSlots>,
+    pub row_choice: Arc<crate::common::row_choice::RowChoice>,
+    pub liveness: Arc<crate::services::liveness::Liveness>,
+    /// The cards waiting for a click (`ports::PendingStore`).
+    pub pending: Arc<dyn super::ports::PendingStore>,
+    /// The files of the conversations (`ports::ChatFiles`).
+    pub chat_files: Arc<dyn super::ports::ChatFiles>,
 }
 
 impl ChatContext {
+    /// The chat over the server's handles: the cards in SQLite, the files in
+    /// the pools, the settings in the settings store (`server_ports`).
     pub fn new(app: AppContext, chat: Arc<ChatState>) -> Self {
-        Self { app, chat }
-    }
-}
-
-impl std::ops::Deref for ChatContext {
-    type Target = AppContext;
-
-    fn deref(&self) -> &AppContext {
-        &self.app
+        Self {
+            settings: app.settings.clone(),
+            clients: app.clients.clone(),
+            llm_models: app.llm_models.clone(),
+            llm_slots: app.llm_slots.clone(),
+            row_choice: app.row_choice.clone(),
+            liveness: app.liveness.clone(),
+            pending: Arc::new(super::server_ports::SqlitePending { store: app.ai_chat_store.clone() }),
+            chat_files: Arc::new(super::server_ports::PoolChatFiles { store: app.ai_chat_store.clone(), storage: app.storage.clone() }),
+            app,
+            chat,
+        }
     }
 }

@@ -2272,10 +2272,10 @@ async fn file_media(sink: Option<&McpSink<'_>>, media: Vec<McpMedia>) -> FiledMe
 async fn keep(sink: &McpSink<'_>, kind: &str, name: &str, mime: &str, bytes: &[u8]) -> Option<Value> {
     let file_to = sink.file_to?;
     let id = Uuid::new_v4().to_string();
-    if !super::persistence::write_attachment_bytes(sink.state, &file_to.session_id, &id, bytes).await {
+    if !sink.state.chat_files.write_bytes(&file_to.session_id, &id, bytes).await {
         return None;
     }
-    match sink.state.ai_chat_store.append_attachment_with_id(&id, &file_to.message_id, kind, name, mime, bytes.len() as i64) {
+    match sink.state.chat_files.append(&file_to.message_id, Some(&id), kind, name, mime, bytes.len() as i64) {
         Ok(_) => Some(json!({ "id": id, "name": name, "mime": mime, "size": bytes.len(), "kind": kind })),
         Err(error) => {
             tracing::warn!(%error, "an MCP file could not be filed");
@@ -3483,9 +3483,9 @@ for line in sys.stdin:
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
         let _floor = crate::common::disk_floor::FloorForTest::set(1);
         let row = |id: &str, images: bool| json!({"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu1", "model": "m", "id": id, "images": images});
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([row("sees", true), row("blind", false)]).to_string()));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         let (turn, _, _) =
             super::super::chat_files::test_conversation(&state, OWNER, ("memo.txt", "text/plain", b"hi"), ("chart.png", "image/png", b"png")).await;
         let probe = Probe::new();

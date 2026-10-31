@@ -78,7 +78,7 @@ pub(super) fn read_edit_text_for_inode(state: &ChatContext, inode: &Inode) -> Re
         )));
     }
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let readable = state.files.read(inode).ok()
+    let readable = state.app.files.read(inode).ok()
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
@@ -1101,7 +1101,7 @@ pub(super) fn lookup_path(state: &ChatContext, path: &str, uid: u32) -> Result<A
         PathMissing::Failed(error.to_string())
     }
     let root = state
-        .metadata
+        .app.metadata
         .get_inode(ROOT_INODE)
         .map_err(failed)?
         .ok_or_else(|| PathMissing::Failed("root not found".to_string()))?;
@@ -1115,19 +1115,19 @@ pub(super) fn lookup_path(state: &ChatContext, path: &str, uid: u32) -> Result<A
         .filter(|s| !s.is_empty())
     {
         let next_id = state
-            .metadata
+            .app.metadata
             .lookup(current.id, segment)
             .map_err(failed)?
             .ok_or_else(|| PathMissing::NotFound(normalized.clone()))?;
         let next = state
-            .metadata
+            .app.metadata
             .get_inode(next_id)
             .map_err(failed)?
             .ok_or_else(|| PathMissing::NotFound(normalized.clone()))?;
         // The same words for a name the caller cannot see as for one that
         // is not there: "permission denied" told which names a folder of
         // someone else's held (security-review-fixes-2026-10-07.md SC-55).
-        if !check_visible(state, &next, uid) {
+        if !check_visible(&state.app, &next, uid) {
             return Err(PathMissing::NotFound(normalized));
         }
         current = next;
@@ -1152,7 +1152,7 @@ pub(super) async fn list_children_as_values(
     uid: u32,
     limit: usize,
 ) -> Result<Vec<Value>, String> {
-    let dir_path = state.metadata.full_path(dir.id)
+    let dir_path = state.app.metadata.full_path(dir.id)
         .unwrap_or_else(|_| "/".to_string());
     let dir_prefix = if dir_path == "/" {
         String::new()
@@ -1161,7 +1161,7 @@ pub(super) async fn list_children_as_values(
     };
     let mut out = Vec::new();
     for child in state
-        .metadata
+        .app.metadata
         .get_children_metadata(dir.id)
         .map_err(|e| e.to_string())?
     {
@@ -1170,7 +1170,7 @@ pub(super) async fn list_children_as_values(
         }
         let name = child.name.clone();
         {
-            if check_visible(state, &child, uid) {
+            if check_visible(&state.app, &child, uid) {
                 let path = format!("{dir_prefix}/{name}");
                 out.push(json!({
                     "ino": child.id,
@@ -1214,7 +1214,7 @@ pub(super) async fn read_file_content(
     max_chars: usize,
 ) -> Result<String, String> {
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let readable = state.files.read(inode).ok()
+    let readable = state.app.files.read(inode).ok()
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
     let ext = file_ext_lower(&inode.name);
@@ -1244,7 +1244,7 @@ pub(super) async fn read_file_content(
 /// The path a tool result names a file by, or its bare name when the tree
 /// walk fails.
 fn display_path_of(state: &ChatContext, inode: &Inode) -> String {
-    state.metadata.full_path(inode.id).unwrap_or_else(|_| inode.name.clone())
+    state.app.metadata.full_path(inode.id).unwrap_or_else(|_| inode.name.clone())
 }
 
 /// open_original_file の解析結果。
@@ -1321,7 +1321,7 @@ pub(super) async fn analyze_original_file(
     language: super::language::Language,
 ) -> Result<OriginalFileContent, String> {
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    let readable = state.files.read(inode).ok()
+    let readable = state.app.files.read(inode).ok()
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
     let ext = file_ext_lower(&inode.name);
@@ -1378,7 +1378,7 @@ pub(super) async fn search_files_impl(
         }
         scanned_dirs += 1;
 
-        let Some(dir) = state.metadata.get_inode(ino).map_err(|e| e.to_string())? else {
+        let Some(dir) = state.app.metadata.get_inode(ino).map_err(|e| e.to_string())? else {
             continue;
         };
         if dir.kind != FileKind::Directory {
@@ -1387,11 +1387,11 @@ pub(super) async fn search_files_impl(
 
         let mut children = Vec::new();
         for child in state
-            .metadata
+            .app.metadata
             .get_children_metadata(dir.id)
             .map_err(|e| e.to_string())?
         {
-            if !check_visible(state, &child, uid) {
+            if !check_visible(&state.app, &child, uid) {
                 continue;
             }
             let child_path = join_virtual_child_path(&path, &child.name);

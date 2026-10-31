@@ -1,27 +1,8 @@
 use super::*;
 use crate::common::arbiter::gpu::InteractiveLease;
 
-/// The folder the screen has open, and the line that tells the model of the
-/// file selected: `"/"` and no line when none is, or the user cannot see it.
-fn selected_folder(state: &ChatContext, uid: u32, request: &ChatRequest) -> (String, Option<String>) {
-    let mut folder = "/".to_string();
-    let mut note = None;
-    let selected_uuid = request.selected_file_uuid.as_deref().map(str::trim).unwrap_or("");
-    if selected_uuid.is_empty() {
-        return (folder, note);
-    }
-    if let Ok(Some(inode)) = state.metadata.get_inode_by_uuid(selected_uuid) {
-        if check_visible(state, &inode, uid) {
-            if let Ok(path) = state.metadata.full_path(inode.id) {
-                folder = if inode.kind == FileKind::Directory { normalize_virtual_path(&path) } else { virtual_parent_and_name(&path).0 };
-                note = Some(format!("選択中のファイルpath: {path}"));
-            }
-        }
-    }
-    (folder, note)
-}
-
-/// One turn on `models` (resolved once by `chat_stream_inner`).
+/// One turn on `models` (resolved once by `chat_stream_inner`): the driver
+/// reads for the loop, runs it and writes what it made (`TurnDriver`).
 pub(super) async fn run_chat_request(
     state: ChatContext,
     uid: u32,
@@ -30,278 +11,7 @@ pub(super) async fn run_chat_request(
     accept_language: Option<String>,
     tx: mpsc::Sender<Value>,
 ) {
-    let language = language::Language::resolve(
-        request.language.as_deref(),
-        accept_language.as_deref(),
-        state.settings.current().default_language,
-    );
-    let approval = ApprovalPolicy::from_request(&state, &request);
-    let request_text = normalize_whitespace(&request.text);
-    let attachment_context = prepare_attachment_context(
-        &state,
-        uid,
-        &request,
-        &models,
-        &request_text,
-        language,
-        &Progress::Status { tx: tx.clone() },
-    )
-    .await;
-    let attachment_ids = plan_attachment_ids(&request);
-    let mut effective_prompt = request_message_content(&request, &attachment_context, &attachment_ids);
-    // An answered card: the server's own sentence as `system`, the card and
-    // its result as what a tool returned, ahead of the user message (SC-56,
-    // SD-70). The user message holds only what the user sent.
-    let followup = operation_followup(&state, uid, &request, &models, language);
-    // A question's answers are what the user sent: they start the user
-    // message, where the later turns find them (chat-ask-user-2026-10-29.md).
-    if let Some(note) = followup.as_ref().and_then(|followup| followup.answer_note.as_deref()) {
-        effective_prompt = format!("{note}\n\n{effective_prompt}");
-    }
-    // The folder the screen has open: what a tool that names no folder takes,
-    // and a line the model is told.
-    let (selected_parent_path, selected_note) = selected_folder(&state, uid, &request);
-    // The user's message and the empty assistant row go in before the first
-    // token: a turn whose reader walks away still ends up in the
-    // conversation (ai-chat-session-storage-2026-09-23.md).
-    let turn = begin_turn(
-        &state,
-        uid,
-        &request,
-        &effective_prompt,
-        followup.as_ref().map(|followup| followup.system.as_str()),
-        &attachment_ids,
-        attachment_context.camera.as_deref(),
-        &models.row().id,
-        &tx,
-    )
-    .await;
-    // The app's tools: the files' (the server's own, which this turn's
-    // message and folder shape), and the caller's. They are kept by who runs
-    // them from here on: the click on one of their cards is a request of its
-    // own.
-    let hosts = own_hosts(&state, uid, &models, turn.as_ref(), language, &selected_parent_path, &request.host_tools);
-    state.chat.hosts.keep(uid, &hosts);
-    // The core, with the rest named; the answered card's tool is loaded,
-    // since the request carries its call (`ToolSet`).
-    let mut tools = ToolSet::for_turn_with(&state, Some(&models), &hosts).await;
-    if let Some(followup) = followup.as_ref() {
-        tools.load_called(&followup.exchange[0]);
-    }
-    let tool_schema = tools.schema().to_vec();
-    let tools_enabled = !tool_schema.is_empty();
-    let mut messages = Vec::new();
-    let custom_instructions = custom_instructions_for(&state, uid);
-    let system_content = if tools_enabled {
-        system_prompt(&tools, language, &approval, custom_instructions.as_deref())
-    } else {
-        direct_system_prompt(language, custom_instructions.as_deref())
-    };
-    let history: Vec<Value> = match turn.as_ref() {
-        Some(turn) => {
-            // What this turn sends no matter what: the history gets what the
-            // window has left after it.
-            let fixed_tokens = estimate_tokens(&system_content)
-                + estimate_tokens(&serde_json::to_string(&tool_schema).unwrap_or_default())
-                + estimate_tokens(&effective_prompt)
-                + followup.as_ref().map_or(0, |followup| estimate_tokens(&followup.text));
-            // The last step's window; the first turn has none, and no history.
-            let window = state
-                .ai_chat_store
-                .get_session(&turn.session_id, uid)
-                .ok()
-                .flatten()
-                .and_then(|session| session.last_context_length)
-                .and_then(|length| u64::try_from(length).ok());
-            load_history(&state, &turn.session_id, turn.user_seq, window, fixed_tokens)
-        }
-        None => Vec::new(),
-    };
-    let normalized_history_count = history.len();
-    messages.push(json!({
-        "role": "system",
-        "content": system_content,
-    }));
-    messages.extend(history);
-    if let Some(followup) = followup.as_ref() {
-        followup.splice_into(&mut messages);
-    }
-    // The files the conversation held before this turn, by id: its own
-    // message ahead of this turn's, and not kept in the history, so the
-    // earlier messages are not rewritten (a thinking signature binds to
-    // them). It is the same all through the turn.
-    if let Some(note) = turn.as_ref().and_then(|turn| super::chat_files::recent_note(&state, uid, &turn.session_id, &attachment_ids)) {
-        messages.push(json!({"role": "user", "content": note}));
-    }
-    if let Some(note) = &selected_note {
-        messages.push(json!({"role": "user", "content": note}));
-    }
-    messages.push(json!({"role": "user", "content": effective_prompt}));
-    let ctx = ChatSessionState {
-        mode: if tools_enabled {
-            "native_tools".to_string()
-        } else {
-            "direct_no_tool".to_string()
-        },
-        language,
-        // An attachment, or an earlier turn that read something, is in the
-        // window already (SC-51).
-        confirm_reads: models.row().confirm_reads,
-        // A turn that brings an attachment, or answers a card (its result is
-        // in the prompt), has read; so has a conversation that did before.
-        has_read: !request.attachments.is_empty()
-            || followup.as_ref().is_some_and(|followup| followup.reads)
-            || turn
-                .as_ref()
-                .is_some_and(|turn| conversation_has_read(&state, &turn.session_id)),
-        answered_questions: followup.as_ref().map(|followup| followup.answered_questions.clone()).unwrap_or_default(),
-        ..Default::default()
-    };
-    // Put on the conversation now, not only when the turn ends: a turn that
-    // is cut off still left the attachment in the history (SD-65).
-    if ctx.has_read {
-        if let Some(turn) = turn.as_ref() {
-            mark_conversation_read(&state, &turn.session_id);
-        }
-    }
-    let max_agent_steps = agent_max_steps();
-    log_chat_trace(
-        &state.chat.trace,
-        "chat_request",
-        || json!({
-            "mode": ctx.mode,
-            "session_id": request.session_id.clone(),
-            "normalized_history_count": normalized_history_count,
-            "message_count": messages.len(),
-            "tools_enabled": tools_enabled,
-            "tools_count": tool_schema.len(),
-            "tool_names": tools.names(),
-            "permission_mode": approval.mode_label(),
-            "auto_approve_kinds": approval.auto_kinds.iter().cloned().collect::<Vec<_>>(),
-            "selected_file_uuid": request.selected_file_uuid.clone(),
-            "text": request_text.clone(),
-            "effective_prompt": effective_prompt.clone(),
-            "initial_messages": messages.clone(),
-        }),
-    )
-    .await;
-
-    // The steps (`AgentLoop`, the same as a task's child's).
-    let mut agent = AgentLoop::new(
-        &state,
-        uid,
-        &models,
-        &approval,
-        turn.as_ref(),
-        &selected_parent_path,
-        tools,
-        &tx,
-        AgentRole::Conversation,
-        max_agent_steps,
-        messages,
-        ctx,
-    )
-    .with_hosts(hosts);
-    let mut final_reply = String::new();
-    let mut stopped = false;
-    let mut step = 1usize;
-    while max_agent_steps == 0 || step <= max_agent_steps {
-        match agent.step(step).await {
-            StepEnd::Next => step += 1,
-            // Already on screen: its `draft_token`s are the answer.
-            StepEnd::Answer(answer) => {
-                final_reply = answer;
-                break;
-            }
-            StepEnd::Stopped(written) => {
-                if let Some(written) = written {
-                    final_reply = written;
-                }
-                stopped = true;
-                break;
-            }
-            StepEnd::Failed(error) => {
-                // What streamed before the failure is not kept: the row
-                // holds the error alone.
-                take_back_draft(&tx, &mut agent.ctx, step, "", None).await;
-                let message = format!("(エラー: {})", shown_error(&error));
-                let _ = tx.send(json_event("token", [("content", Value::String(message.clone()))])).await;
-                let _ = tx.send(json!({"type":"done"})).await;
-                if let Some(turn) = turn.as_ref() {
-                    finish_turn(&state, turn, &agent.ctx, &message, &agent.thinking, MessageStatus::Error);
-                }
-                return;
-            }
-            StepEnd::Pending { mut result, mut pending } => {
-                let ctx = &mut agent.ctx;
-                // The row this turn runs on: a card of outside data goes
-                // back to it only (SE-33).
-                stamp_card_row(&mut pending, &models.row().id);
-                // 承認時はサーバー側に登録した内容だけを実行する
-                register_pending_operation(&state, &pending, uid, turn.as_ref().map(|turn| turn.session_id.as_str()));
-                // What the screen and the trace hold of a request's card has
-                // its secret headers hidden; the server runs the whole one.
-                let pending = pending_for_screen(&pending);
-                ctx.pending_operations.push(pending.clone());
-                result.pending_operation = Some(pending);
-                let event = result.clone().into_event();
-                ctx.tool_trace.push(event.clone());
-                let _ = tx.send(event).await;
-                ctx.final_answer = final_reply.clone();
-                name_first_turn(&state, uid, turn.as_ref(), models.client(), &request.text, &final_reply, &tx).await;
-                send_metadata_and_done(&tx, &agent.ctx).await;
-                // The turn is over even though the answer is not: the
-                // conversation holds the card the user has to click, and
-                // the continuation appends to this row.
-                if let Some(turn) = turn.as_ref() {
-                    finish_turn(&state, turn, &agent.ctx, &final_reply, &agent.thinking, MessageStatus::Complete);
-                }
-                return;
-            }
-        }
-    }
-    let final_thinking = std::mem::take(&mut agent.thinking);
-    let mut ctx = std::mem::take(&mut agent.ctx);
-    drop(agent);
-
-    if !stopped && max_agent_steps > 0 && step > max_agent_steps && final_reply.trim().is_empty() {
-        final_reply = "最大ステップ数に到達しました。現在の Tool 実行結果から判断できる範囲で処理を停止しました。".to_string();
-        let _ = tx
-            .send(json_event(
-                "token",
-                [("content", Value::String(final_reply.clone()))],
-            ))
-            .await;
-    }
-
-    ctx.final_answer = final_reply.clone();
-    name_first_turn(
-        &state,
-        uid,
-        turn.as_ref(),
-        models.client(),
-        &request.text,
-        &final_reply,
-        &tx,
-    )
-    .await;
-    send_metadata_and_done(&tx, &ctx).await;
-    if let Some(turn) = turn.as_ref() {
-        // A closed channel means the reader is gone. The loop was let run to
-        // the end anyway, so the answer is here when they come back — it is
-        // just marked as the interrupted turn it was.
-        // Nobody reading any more — neither the first reader nor anyone who
-        // came back to follow the turn.
-        let reader_left = turn_has_reader(&state.chat.live_turns, &turn.session_id)
-            .map(|has_reader| !has_reader)
-            .unwrap_or_else(|| tx.is_closed());
-        let status = if stopped || reader_left {
-            MessageStatus::Stopped
-        } else {
-            MessageStatus::Complete
-        };
-        finish_turn(&state, turn, &ctx, &final_reply, &final_thinking, status);
-    }
+    TurnDriver::new(state, uid, tx).run(request, models, accept_language).await;
 }
 
 /// What a tool that was running when the user stopped the turn reports.
@@ -583,7 +293,7 @@ fn web_search_result_for_user(content: &str) -> String {
     }
 }
 
-fn agent_max_steps() -> usize {
+pub(super) fn agent_max_steps() -> usize {
     crate::common::env::env_optional_string("AI_AGENT_MAX_STEPS")
         .and_then(|value| value.parse::<isize>().ok())
         .map(|value| value.max(0) as usize)
@@ -769,7 +479,7 @@ pub(super) async fn chat_stream_inner(
     let previous_row = request
         .session_id
         .as_deref()
-        .and_then(|session_id| state.ai_chat_store.last_answering_row(session_id).ok().flatten());
+        .and_then(|session_id| state.app.ai_chat_store.last_answering_row(session_id).ok().flatten());
     let (models, _row_use) = match TurnModels::resolve_for_turn(&state, request.model_id.as_deref(), previous_row.as_deref()) {
         Ok((models, used)) => (models.with_thinking(request.thinking).with_thinking_level(request.thinking_level), used),
         Err(error) => {
@@ -825,13 +535,13 @@ pub(super) fn bind_turn_to_session(
                 })
             };
             let state = state.clone();
-            let alive: SessionAlive = Arc::new(move || binding.still_holds(&state));
+            let alive: SessionAlive = Arc::new(move || binding.still_holds(&state.app));
             (Some(watcher), Some(alive))
         }
         Some(TurnBinding::NoAuth(binding)) => {
-            let auth = state.admins.auth().clone();
+            let auth = state.app.admins.auth().clone();
             let watcher = {
-                let (stop, news, auth) = (stop.clone(), state.session_news.clone(), auth.clone());
+                let (stop, news, auth) = (stop.clone(), state.app.session_news.clone(), auth.clone());
                 tokio::spawn(async move {
                     crate::services::sessions::no_auth_ended(news, auth, binding).await;
                     stop.cancel();
@@ -932,7 +642,7 @@ pub(crate) async fn start_turn(
         .map(str::trim)
         .filter(|id| !id.is_empty())
     {
-        match state.ai_chat_store.get_session(session_id, uid) {
+        match state.app.ai_chat_store.get_session(session_id, uid) {
             Ok(Some(_)) => {}
             Ok(None) => return Err(TurnRefusal::SessionNotFound),
             Err(error) => return Err(TurnRefusal::Store(error.to_string())),
@@ -996,7 +706,7 @@ pub(crate) async fn run_operation(
         let (watcher, session_alive) = bind_turn_to_session(&task_state, &stop, binding);
         // The card's own message, where an MCP result's pictures and sounds go.
         let file_to = stored.session_id.as_deref().and_then(|session_id| {
-            let message_id = task_state.ai_chat_store.message_holding_card(session_id, &operation_id).ok().flatten()?;
+            let message_id = task_state.app.ai_chat_store.message_holding_card(session_id, &operation_id).ok().flatten()?;
             Some(FileTo { session_id: session_id.to_string(), message_id })
         });
         let result = run_turn_bound(stop, session_alive, execute_pending_operation_in(&task_state, uid, &stored.operation, file_to.as_ref())).await;
@@ -1108,13 +818,13 @@ mod stop_tests {
     async fn a_stopped_turn_keeps_what_was_shown() {
         let state = crate::api::test_support::test_chat();
         let base = super::super::provider::test_server::slow_stream_server().await;
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
                 .to_string(),
         ));
-        state.settings.save(&config).unwrap();
-        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        state.app.settings.save(&config).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
         let request = ChatRequest {
             text: "hello".to_string(),
             session_id: Some(session.id.clone()),
@@ -1146,7 +856,7 @@ mod stop_tests {
             .unwrap();
         drop(guard);
 
-        let messages = state.ai_chat_store.list_messages(&session.id).unwrap();
+        let messages = state.app.ai_chat_store.list_messages(&session.id).unwrap();
         let answer = messages
             .iter()
             .rev()
@@ -1188,13 +898,13 @@ mod session_end_tests {
         cut: impl FnOnce(),
     ) -> crate::stores::ai_chat_store::ChatMessage {
         let base = super::super::provider::test_server::slow_stream_server().await;
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
                 .to_string(),
         ));
-        state.settings.save(&config).unwrap();
-        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        state.app.settings.save(&config).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
         let request = ChatRequest {
             text: "hello".to_string(),
             session_id: Some(session.id.clone()),
@@ -1228,7 +938,7 @@ mod session_end_tests {
             watcher.abort();
         }
         drop(guard);
-        let messages = state.ai_chat_store.list_messages(&session.id).unwrap();
+        let messages = state.app.ai_chat_store.list_messages(&session.id).unwrap();
         messages
             .into_iter()
             .rev()
@@ -1242,12 +952,12 @@ mod session_end_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_turn_ends_with_the_session_it_was_started_from() {
         let state = crate::api::test_support::test_chat();
-        let cookie = crate::services::sessions::issue_session(&state, 1000, false, None).unwrap();
-        let (_, binding) = crate::services::sessions::resolve_session_binding(&state, &cookie).unwrap();
+        let cookie = crate::services::sessions::issue_session(&state.app, 1000, false, None).unwrap();
+        let (_, binding) = crate::services::sessions::resolve_session_binding(&state.app, &cookie).unwrap();
         let answer = turn_cut_after_three_tokens(&state, Some(TurnBinding::Session(binding)), || {
             // The logout: the row goes, and the turn is told.
-            assert!(crate::services::sessions::end_session(&state, &cookie).is_some());
-            state.session_news.announce();
+            assert!(crate::services::sessions::end_session(&state.app, &cookie).is_some());
+            state.app.session_news.announce();
         })
         .await;
         assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);
@@ -1259,9 +969,9 @@ mod session_end_tests {
     #[tokio::test]
     async fn a_turn_started_without_a_sign_in_ends_when_authentication_is_turned_on() {
         let state = crate::api::test_support::test_chat();
-        state.admins.auth().set_disabled(true);
-        let binding = state.admins.auth().binding();
-        let (auth, news) = (state.admins.auth().clone(), state.session_news.clone());
+        state.app.admins.auth().set_disabled(true);
+        let binding = state.app.admins.auth().binding();
+        let (auth, news) = (state.app.admins.auth().clone(), state.app.session_news.clone());
         let answer = turn_cut_after_three_tokens(&state, Some(TurnBinding::NoAuth(binding)), move || {
             auth.set_disabled(false);
             news.announce();
@@ -1326,7 +1036,7 @@ mod approved_operation_session_tests {
         uid: u32,
         base: &str,
     ) -> tokio::task::JoinHandle<Result<Value, OperationRefusal>> {
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([
                 {"service": "openai", "url": base, "group": "g0", "model": "m", "id": "a", "confirm_reads": false},
@@ -1334,7 +1044,7 @@ mod approved_operation_session_tests {
             ])
             .to_string(),
         ));
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
         let pending = super::fs_helpers::pending_operation(
             super::subagent::TASK_DELEGATE_KIND,
             json!({
@@ -1351,8 +1061,8 @@ mod approved_operation_session_tests {
         );
         let operation_id = field_str(&pending, "operation_id").unwrap().to_string();
         register_pending_operation(state, &pending, uid, None);
-        let cookie = crate::services::sessions::issue_session(state, uid, false, None).unwrap();
-        let (_, binding) = crate::services::sessions::resolve_session_binding(state, &cookie).unwrap();
+        let cookie = crate::services::sessions::issue_session(&state.app, uid, false, None).unwrap();
+        let (_, binding) = crate::services::sessions::resolve_session_binding(&state.app, &cookie).unwrap();
         let state = state.clone();
         tokio::spawn(async move {
             run_operation(
@@ -1469,7 +1179,7 @@ mod session_owner_tests {
     #[tokio::test]
     async fn a_turn_for_someone_elses_conversation_takes_nothing() {
         let state = crate::api::test_support::test_chat();
-        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
         let request = ChatRequest {
             text: "hello".to_string(),
             session_id: Some(session.id.clone()),
@@ -1526,10 +1236,10 @@ mod turn_limit_tests {
     async fn a_turn_past_the_limits_is_refused_with_chat_busy() {
         let api = crate::api::test_support::test_state();
         let state = api.chat_context();
-        let mut config = state.settings.stored();
+        let mut config = state.app.settings.stored();
         config.ai_chat_max_turns = Some(2);
         config.ai_chat_max_turns_per_user = Some(1);
-        state.settings.save(&config).unwrap();
+        state.app.settings.save(&config).unwrap();
 
         let limits = TurnLimits::of(&state.settings.current());
         let _mine = SessionTurnGuard::acquire_within(&state.chat.active_turns, None, 1000, limits).unwrap();

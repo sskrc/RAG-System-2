@@ -44,12 +44,8 @@ struct UploadMeta {
     created_at: i64,
 }
 
-pub(super) struct StagedUpload {
-    pub path: PathBuf,
-    pub name: String,
-    pub mime: String,
-    pub size: u64,
-}
+/// A recording sent ahead of its message (`ports::StagedFile`).
+pub(super) type StagedUpload = super::ports::StagedFile;
 
 fn now_secs() -> i64 {
     std::time::SystemTime::now()
@@ -65,9 +61,8 @@ pub(super) fn valid_upload_id(id: &str) -> bool {
 
 /// One pool (the first online one) is enough for a file that is either sent
 /// within the day or thrown away.
-fn upload_dir(state: &ChatContext, uid: u32) -> Option<PathBuf> {
-    state
-        .storage
+fn upload_dir(storage: &crate::storage::Storage, uid: u32) -> Option<PathBuf> {
+    storage
         .area_dirs(crate::storage::PoolArea::ChatUploads)
         .into_iter()
         .next()
@@ -78,11 +73,11 @@ fn meta_path(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.json"))
 }
 
-pub(super) fn staged_upload(state: &ChatContext, uid: u32, id: &str) -> Option<StagedUpload> {
+pub(super) fn staged_upload(storage: &crate::storage::Storage, uid: u32, id: &str) -> Option<StagedUpload> {
     if !valid_upload_id(id) {
         return None;
     }
-    let dir = upload_dir(state, uid)?;
+    let dir = upload_dir(storage, uid)?;
     let path = dir.join(id);
     if !path.is_file() {
         return None;
@@ -153,13 +148,13 @@ fn spawn_upload_transcription(state: ChatContext, uid: u32, id: String) {
 /// Where the transcript of attachment `id` stands: a sidecar next to the
 /// bytes (staged or filed) means it is done.
 pub(crate) fn upload_status(state: &ChatContext, uid: u32, id: &str) -> Option<Value> {
-    let media_path = match state.ai_chat_store.get_attachment(id, uid).ok().flatten() {
+    let media_path = match state.app.ai_chat_store.get_attachment(id, uid).ok().flatten() {
         Some((session_id, row)) => state
-            .storage
+            .app.storage
             .ai_chat_attachment_paths(&session_id, &row.id)
             .into_iter()
             .find(|path| path.exists())?,
-        None => staged_upload(state, uid, id)?.path,
+        None => staged_upload(&state.app.storage, uid, id)?.path,
     };
     if let Some(stored) = std::fs::read(transcript_sidecar(&media_path))
         .ok()
@@ -187,7 +182,7 @@ pub(crate) async fn run_staged_upload_sweeper(state: ChatContext) {
     let mut every_hour = tokio::time::interval(Duration::from_secs(3600));
     loop {
         every_hour.tick().await;
-        for root in state.storage.area_dirs(crate::storage::PoolArea::ChatUploads) {
+        for root in state.app.storage.area_dirs(crate::storage::PoolArea::ChatUploads) {
             let Ok(mut uids) = fs::read_dir(&root).await else {
                 continue;
             };
@@ -289,11 +284,11 @@ pub(super) fn chat_files_limit(state: &ChatContext) -> Option<u64> {
 /// What `uid` holds in the chat's files now: the recordings waiting to be
 /// sent (less `skip`) and what their conversations hold.
 pub(super) async fn chat_files_held(state: &ChatContext, uid: u32, skip: Option<&Path>) -> Result<u64, String> {
-    let staged = match upload_dir(state, uid) {
+    let staged = match upload_dir(&state.app.storage, uid) {
         Some(dir) => staged_held(&dir, skip).await.0,
         None => 0,
     };
-    let filed = state.ai_chat_store.attachment_bytes_of(uid).map_err(|error| error.to_string())?;
+    let filed = state.app.ai_chat_store.attachment_bytes_of(uid).map_err(|error| error.to_string())?;
     Ok(staged.saturating_add(filed))
 }
 
@@ -349,7 +344,7 @@ pub(crate) async fn receive_upload(
     uid: u32,
     mut multipart: Multipart,
 ) -> Result<Value, UploadRefusal> {
-    let dir = upload_dir(&state, uid).ok_or_else(|| {
+    let dir = upload_dir(&state.app.storage, uid).ok_or_else(|| {
         UploadRefusal::Unavailable("no storage pool for uploads".to_string())
     })?;
     fs::create_dir_all(&dir)
@@ -488,11 +483,11 @@ pub(super) async fn file_staged_upload(
     position: i64,
     id: &str,
 ) -> bool {
-    let Some(staged) = staged_upload(state, uid, id) else {
+    let Some(staged) = staged_upload(&state.app.storage, uid, id) else {
         return false;
     };
     let Some(target) = state
-        .storage
+        .app.storage
         .ai_chat_attachment_paths(session_id, id)
         .into_iter()
         .next()
@@ -513,10 +508,10 @@ pub(super) async fn file_staged_upload(
     if sidecar.exists() {
         let _ = move_file(&sidecar, &transcript_sidecar(&target)).await;
     }
-    if let Some(dir) = upload_dir(state, uid) {
+    if let Some(dir) = upload_dir(&state.app.storage, uid) {
         let _ = fs::remove_file(meta_path(&dir, id)).await;
     }
-    if let Err(error) = state.ai_chat_store.add_attachment_with_id(
+    if let Err(error) = state.app.ai_chat_store.add_attachment_with_id(
         id,
         message_id,
         position,
@@ -691,9 +686,9 @@ mod tests {
     }
 
     fn set_chat_files_limit(state: &ChatContext, bytes: u64) {
-        let mut layer = state.settings.stored();
+        let mut layer = state.app.settings.stored();
         layer.ai_chat_files_max_bytes_per_user = Some(bytes);
-        state.settings.save(&layer).unwrap();
+        state.app.settings.save(&layer).unwrap();
     }
 
     /// 46b: what one user holds in the chat's files is limited: the next
@@ -723,12 +718,12 @@ mod tests {
         let other = media_upload(&state, 1001, 1024).await.expect("another user is not held up");
         assert_eq!(other["size"], 1024);
         // What a conversation holds counts toward the same limit.
-        let session = state.ai_chat_store.create_session(1002, None, None).unwrap();
+        let session = state.app.ai_chat_store.create_session(1002, None, None).unwrap();
         let (message, _) = state
-            .ai_chat_store
+            .app.ai_chat_store
             .append_message(&session.id, 1002, MessageRole::User, "x", None, MessageStatus::Complete, false)
             .unwrap();
-        state.ai_chat_store.add_attachment(&message, 0, "document", "big.pdf", "application/pdf", 2500, false, None).unwrap();
+        state.app.ai_chat_store.add_attachment(&message, 0, "document", "big.pdf", "application/pdf", 2500, false, None).unwrap();
         let refused = media_upload(&state, 1002, 1024).await.unwrap_err();
         assert!(matches!(refused, UploadRefusal::Quota(_)), "{refused:?}");
         set_chat_files_limit(&state, 0);

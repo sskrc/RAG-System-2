@@ -71,7 +71,7 @@ async fn collect_inputs(
                 return Err(format!("{target} はディレクトリです。ファイルを指定してください"));
             }
             // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-            let held = state.files.read(&inode).ok()
+            let held = state.app.files.read(&inode).ok()
                 .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
             path = held.path().to_path_buf();
             (display_name, size, _held) = (inode.name.clone(), inode.size, Some(held));
@@ -207,8 +207,9 @@ async fn store_outputs(
         } else {
             "document"
         };
-        let attachment_id = match state.ai_chat_store.append_attachment(
+        let attachment_id = match state.chat_files.append(
             &turn.assistant_message_id,
+            None,
             kind,
             &output.name,
             &output.mime,
@@ -220,7 +221,7 @@ async fn store_outputs(
                 continue;
             }
         };
-        if !write_attachment_bytes(state, &turn.session_id, &attachment_id, &output.bytes).await {
+        if !state.chat_files.write_bytes(&turn.session_id, &attachment_id, &output.bytes).await {
             tracing::warn!(attachment_id, "run_code: output bytes went nowhere");
             continue;
         }
@@ -272,12 +273,12 @@ async fn build_save_operation(
     if parent.kind != FileKind::Directory {
         return Err(format!("{parent_path} はディレクトリではありません"));
     }
-    if !check_writable(state, &parent, uid) {
+    if !check_writable(&state.app, &parent, uid) {
         return Err("Write access denied".to_string());
     }
     for file in stored {
         let name = file.get("name").and_then(Value::as_str).unwrap_or("");
-        if matches!(state.metadata.lookup(parent.id, name), Ok(Some(_))) {
+        if matches!(state.app.metadata.lookup(parent.id, name), Ok(Some(_))) {
             return Err(format!(
                 "保存先に同名ファイルが既にあります: {}/{name}。コード側で別の名前にしてください",
                 parent_path.trim_end_matches('/')
@@ -338,19 +339,19 @@ pub(super) async fn execute_code_sandbox_save(
     for file in files {
         let attachment_id = field_str(file, "id").unwrap_or("");
         let Some((session_id, row)) = state
-            .ai_chat_store
+            .app.ai_chat_store
             .get_attachment(attachment_id, uid)
             .map_err(|error| error.to_string())?
         else {
             return Err("成果物が見つかりません (会話が消えたか、期限切れです)".to_string());
         };
         let source = state
-            .storage
+            .app.storage
             .ai_chat_attachment_paths(&session_id, &row.id)
             .into_iter()
             .find(|path| path.exists())
             .ok_or_else(|| "成果物の実体が見つかりません".to_string())?;
-        let plan = state.files.plan_create(&ctx, parent.id, &row.name, false).map_err(|error| match error {
+        let plan = state.app.files.plan_create(&ctx, parent.id, &row.name, false).map_err(|error| match error {
             crate::common::fs_error::FsError::AlreadyExists { .. } => format!(
                 "保存先に同名ファイルが既にあります: {}/{}",
                 parent_path.trim_end_matches('/'),
@@ -360,12 +361,12 @@ pub(super) async fn execute_code_sandbox_save(
         })?;
         // The attachment stays with the conversation: copied, not moved.
         let imported = state
-            .files
+            .app.files
             .commit_create(&ctx, &plan, crate::fsops::Origin::Kept(&source))
             .await
             .map_err(|error| error.to_string())?
             .inode;
-        let path_str = state.metadata.full_path(imported.id)
+        let path_str = state.app.metadata.full_path(imported.id)
             .unwrap_or_else(|_| format!("{}/{}", parent_path.trim_end_matches('/'), row.name));
         uploaded.push(json!({
             "path": path_str,
