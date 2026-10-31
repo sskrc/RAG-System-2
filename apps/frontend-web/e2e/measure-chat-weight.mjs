@@ -68,18 +68,18 @@ try {
   });
   const started = Date.now();
   await cdp.send('Page.navigate', { url: APP + '/chat' });
-  if (!(await waitFor(cdp, `document.querySelectorAll('.chat-message').length >= ${Math.min(visible, 2)}`, 120000))) throw new Error('chat not ready');
+  if (!(await waitFor(cdp, `document.querySelectorAll('[data-row-key]').length >= ${Math.min(visible, 2)}`, 120000))) throw new Error('chat not ready');
   // The thread is drawn when the last message is (all of them, or the window).
-  await waitFor(cdp, `(() => { const n = document.querySelectorAll('.chat-message').length; const prev = window.__n; window.__n = n; return n > 0 && n === prev; })()`, 120000);
+  await waitFor(cdp, `(() => { const n = document.querySelectorAll('[data-row-key]').length; const prev = window.__n; window.__n = n; return n > 0 && n === prev; })()`, 120000);
   const openMs = Date.now() - started;
   await sleep(1000);
   await cdp.send('HeapProfiler.collectGarbage');
   const heap = await cdp.send('Runtime.getHeapUsage');
   const nodes = await evaluate(cdp, 'document.getElementsByTagName("*").length');
-  const drawn = await evaluate(cdp, `document.querySelectorAll('.chat-message').length`);
+  const drawn = await evaluate(cdp, `document.querySelectorAll('[data-row-key]').length`);
 
   // A turn of thinking: CHUNKS chunks of ~40 characters, a line every 4.
-  await evaluate(cdp, `(() => { const t = document.querySelector('.chat-composer-input'); t.focus(); return true; })()`);
+  await evaluate(cdp, `(() => { const t = document.querySelector('[class*=composerInput]'); t.focus(); return true; })()`);
   await cdp.send('Input.insertText', { text: '続けて' });
   await waitFor(cdp, `!document.querySelector('.chat-send-button').disabled`, 5000);
   await evaluate(cdp, `(document.querySelector('.chat-send-button').click(), true)`);
@@ -95,7 +95,7 @@ try {
     }
     return true;
   })()`);
-  const shown = await waitFor(cdp, `document.querySelector('.chat-thread')?.innerText.includes(${JSON.stringify(last)})`, 120000);
+  const shown = await waitFor(cdp, `document.querySelector('[class*=messageList]')?.innerText.includes(${JSON.stringify(last)})`, 120000);
   const streamMs = Date.now() - streamStart;
   const after = { task: await metric(cdp, 'TaskDuration'), script: await metric(cdp, 'ScriptDuration'), layout: await metric(cdp, 'LayoutDuration') };
   await evaluate(cdp, `(window.__chatPush([{ type: 'token', content: 'おわり' }, { type: 'done' }]), window.__chatClose(), true)`);

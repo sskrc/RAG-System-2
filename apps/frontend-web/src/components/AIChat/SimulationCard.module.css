@@ -1,9 +1,9 @@
 .card {
   margin-top: var(--space-4);
   padding: var(--space-5);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--chat-border-color);
   border-radius: var(--radius-2);
-  background: var(--surface-hover);
+  background: var(--chat-surface-hover);
 }
 
 .header {
@@ -21,14 +21,14 @@
 .size {
   flex-shrink: 0;
   font-size: var(--text-2);
-  color: var(--text-muted);
+  color: var(--chat-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .note {
   margin: var(--space-3) 0 var(--space-4);
   font-size: var(--text-2);
-  color: var(--text-muted);
+  color: var(--chat-text-muted);
   line-height: var(--leading-normal);
 }
 
@@ -48,7 +48,7 @@
 .error {
   margin: var(--space-4) 0 0;
   font-size: var(--text-2);
-  color: var(--danger);
+  color: var(--chat-danger);
 }
 
 .frame {
@@ -56,13 +56,9 @@
   width: 100%;
   height: min(70vh, 560px);
   margin-top: var(--space-4);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--chat-border-color);
   border-radius: var(--radius-2);
-  background: var(--surface-hover);
-}
-
-.source {
-  margin-top: var(--space-4);
+  background: var(--chat-surface-hover);
 }
 
 /* The enlarged view is a second frame in a dialog over the app, so the
@@ -79,9 +75,9 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--chat-border-color);
   border-radius: var(--radius-2);
-  background: var(--surface-hover);
+  background: var(--chat-surface-hover);
 }
 
 .expandedHeader {
@@ -90,8 +86,8 @@
   justify-content: space-between;
   gap: var(--space-4);
   padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--border-color);
-  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--chat-border-color);
+  background: var(--chat-bg-elevated);
 }
 
 .expandedTitle {

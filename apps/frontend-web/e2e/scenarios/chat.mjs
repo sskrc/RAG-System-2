@@ -29,7 +29,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { evaluate, waitFor, sleep } from '../lib.mjs';
+import { evaluate, waitFor, sleep, makeInodes, byText, dblclick, key } from '../lib.mjs';
 
 const SNAP = new URL('..', import.meta.url).pathname;
 const sample = (f) => readFileSync(join(SNAP, 'samples', f));
@@ -491,7 +491,7 @@ const chatRoutes = ({ active, hits = [] }) => async (url, request) => {
 const jsClick = (cdp, expr) => evaluate(cdp, `(() => { const el = (${expr}); if (!el) throw new Error('no element: ' + ${JSON.stringify(expr.slice(0, 80))}); el.click(); return true; })()`);
 const byButtonText = (text, scope = 'document') => `[...${scope}.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
 /** A line of the tool trace that opens, by the name it starts with (the time follows the name). */
-const traceLineOf = (name) => `[...document.querySelectorAll('.chat-message button[aria-expanded]')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(name)}))`;
+const traceLineOf = (name) => `[...document.querySelectorAll('[data-row-key] button[aria-expanded]')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(name)}))`;
 /** A thinking line, the message's or the trace's. */
 const THINKING_LINE = '[role=button][aria-label="Thinking"]';
 const must = async (cdp, expr, what, timeout = 15000, detail) => {
@@ -506,28 +506,28 @@ const must = async (cdp, expr, what, timeout = 15000, detail) => {
  * leave the thread at the bottom, where it opens.
  */
 const imagesSettled = async (cdp) => {
-  const [height, view] = await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); return t ? [t.scrollHeight, t.clientHeight] : [0, 0]; })()`);
+  const [height, view] = await evaluate(cdp, `(() => { const t = document.querySelector('[class*=messageList]'); return t ? [t.scrollHeight, t.clientHeight] : [0, 0]; })()`);
   for (let y = 0; y < height; y += Math.max(150, Math.floor(view / 2))) {
-    await evaluate(cdp, `document.querySelector('.chat-thread').scrollTop = ${y}`);
+    await evaluate(cdp, `document.querySelector('[class*=messageList]').scrollTop = ${y}`);
     await sleep(200);
   }
   // A thumbnail whose observer missed the walk (seen in about one run in four)
   // is brought into view on its own until it has asked for its picture.
   for (let round = 0; round < 5; round++) {
-    const left = await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); const miss = t ? [...t.querySelectorAll('img.thumbnail-image:not([src])')] : []; if (miss[0]) miss[0].scrollIntoView({ block: 'nearest' }); for (let e = t && t.parentElement; e; e = e.parentElement) { e.scrollTop = 0; e.scrollLeft = 0; } return miss.length; })()`);
+    const left = await evaluate(cdp, `(() => { const t = document.querySelector('[class*=messageList]'); const miss = t ? [...t.querySelectorAll('img.thumbnail-image:not([src])')] : []; if (miss[0]) miss[0].scrollIntoView({ block: 'nearest' }); for (let e = t && t.parentElement; e; e = e.parentElement) { e.scrollTop = 0; e.scrollLeft = 0; } return miss.length; })()`);
     if (!left) break;
     await sleep(400);
   }
-  await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); if (t) t.scrollTop = t.scrollHeight; return true; })()`);
+  await evaluate(cdp, `(() => { const t = document.querySelector('[class*=messageList]'); if (t) t.scrollTop = t.scrollHeight; return true; })()`);
   await waitFor(cdp, `[...document.images].filter((i) => i.getAttribute('src')).every((i) => i.complete)`, 15000);
   await sleep(400);
-  await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); if (t) t.scrollTop = t.scrollHeight; return true; })()`);
+  await evaluate(cdp, `(() => { const t = document.querySelector('[class*=messageList]'); if (t) t.scrollTop = t.scrollHeight; return true; })()`);
 };
 const typeInto = async (cdp, selector, text) => {
   await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)}).focus()`);
   await cdp.send('Input.insertText', { text });
 };
-const threadReady = (n) => `document.querySelectorAll('.chat-message').length >= ${n} && !!document.querySelector('.chat-session-row.is-active')`;
+const threadReady = (n) => `document.querySelectorAll('[data-row-key]').length >= ${n} && !!document.querySelector('.chat-session-row.is-active')`;
 
 /**
  * Answer `POST /api/fs/ai/chat` in the page with `events` and keep the
@@ -549,7 +549,7 @@ const holdStreamWith = (events) => `(() => {
 })()`;
 const sendWithStream = (text, events) => async (cdp) => {
   await evaluate(cdp, holdStreamWith(events));
-  await typeInto(cdp, '.chat-composer-input', text);
+  await typeInto(cdp, '[class*=composerInput]', text);
   await must(cdp, `!document.querySelector('.chat-send-button').disabled`, 'send enabled');
   await jsClick(cdp, `document.querySelector('.chat-send-button')`);
   await must(cdp, `!!document.querySelector('.chat-send-button.is-stop')`, 'turn streaming');
@@ -559,7 +559,7 @@ const sendWithStream = (text, events) => async (cdp) => {
 // recording that uploads, a video left uploading, and a binary it turns away.
 const PHOTO_B64 = sample('photo.png').toString('base64');
 const DROP_FILES = `(() => {
-  const root = document.querySelector('.chat-header').parentElement;
+  const root = document.querySelector('[class*=chatHeader]').parentElement;
   const dt = new DataTransfer();
   const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const at = 1760000000000;
@@ -580,7 +580,7 @@ const KEEP_NOTICES = `(() => {
   return true;
 })()`;
 const DRAG_OVER = `(() => {
-  const root = document.querySelector('.chat-header').parentElement;
+  const root = document.querySelector('[class*=chatHeader]').parentElement;
   const dt = new DataTransfer();
   dt.items.add(new File(['x'], 'メモ.txt', { type: 'text/plain', lastModified: 1760000000000 }));
   root.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
@@ -594,6 +594,20 @@ const guideConversation = basicConversation('c-guide', '議事録の要約', { l
 
 const STREAM_BASE = basicConversation('c-stream', '議事録の要約 (続き)', { last_prompt_tokens: 2100, last_context_length: 8192 });
 
+// The file preview with the chat opened beside it (Ctrl+L).
+const embeddedRoutes = () => {
+  const inner = chatRoutes({ active: guideConversation });
+  return async (url, request) => (/\/photos\/assets\/by-file\//.test(url.pathname) ? json({ error: 'not_found' }, 404) : inner(url, request));
+};
+const embeddedChat = async (cdp) => {
+  await dblclick(cdp, byText('photo.png'));
+  await must(cdp, `!!document.querySelector('.full-preview-card')`, 'preview open');
+  await sleep(1000);
+  await key(cdp, 'l', { code: 'KeyL', keyCode: 76, modifiers: 2 });
+  await must(cdp, `!!document.querySelector('.chat-model-chip')`, 'chat panel open', 15000);
+  await sleep(800);
+};
+
 export const chatScenarios = {
   // Session column (active, pinned, untitled, long title; one row being renamed),
   // the capabilities guide with every section, a markdown answer, gauge at 76%.
@@ -602,9 +616,9 @@ export const chatScenarios = {
     routes: chatRoutes({ active: guideConversation }), ready: threadReady(2),
     act: async (cdp) => {
       await jsClick(cdp, byButtonText('できること'));
-      await must(cdp, `!!document.querySelector('.chat-result-grid')`, 'guide open');
+      await must(cdp, `!!document.querySelector('[class*=capabilityGuide]')`, 'guide open');
       await jsClick(cdp, `[...document.querySelectorAll('.chat-session-row')][1].querySelector('button[aria-label="名前を変える"]')`);
-      await must(cdp, `!!document.querySelector('.chat-session-rename input')`, 'rename form');
+      await must(cdp, `!!document.querySelector('[class*=sessionRename] input')`, 'rename form');
       await imagesSettled(cdp);
     },
   },
@@ -622,7 +636,7 @@ export const chatScenarios = {
     path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: guideConversation }), ready: threadReady(2),
     act: async (cdp) => {
       await jsClick(cdp, `document.querySelector('button[aria-label="会話の一覧"]')`);
-      await must(cdp, `!!document.querySelector('.chat-sessions.is-open')`, 'drawer open');
+      await must(cdp, `!!document.querySelector('[class*=sessionsOpen]')`, 'drawer open');
       await sleep(600);
     },
   },
@@ -648,13 +662,13 @@ export const chatScenarios = {
   'ch-trace': {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: traceConversation }), ready: threadReady(2),
     act: async (cdp) => {
-      await must(cdp, `!!document.querySelector('.chat-todo')`, 'todo list');
+      await must(cdp, `!!document.querySelector('[class*=todoList]')`, 'todo list');
       await jsClick(cdp, `document.querySelector(${JSON.stringify(THINKING_LINE)})`);
       await must(cdp, `!!document.querySelector('${THINKING_LINE}[aria-expanded=true]') && !document.querySelector('${THINKING_LINE}[aria-expanded=true] .animate-spin')`, 'thinking opened');
       await jsClick(cdp, traceLineOf('ツールを 3 回使いました'));
       await jsClick(cdp, traceLineOf('フォルダの中を見る'));
       await jsClick(cdp, traceLineOf('コードを実行'));
-      await must(cdp, `!!document.querySelector('.chat-code-source')`, 'code source');
+      await must(cdp, `!!document.querySelector('[class*=codeSource]')`, 'code source');
       await imagesSettled(cdp);
     },
   },
@@ -684,10 +698,10 @@ export const chatScenarios = {
     act: async (cdp) => {
       await jsClick(cdp, byButtonText('全 12 行を表示'));
       await jsClick(cdp, traceLineOf('ファイルを書く'));
-      await must(cdp, `[...document.querySelectorAll('.chat-diff')].some((d) => d.textContent.includes('status: final'))`, 'settled diff opened');
+      await must(cdp, `[...document.querySelectorAll('[class*=codeDiff]')].some((d) => d.textContent.includes('status: final'))`, 'settled diff opened');
       await jsClick(cdp, `[...document.querySelectorAll('.chat-subagent-toggle')][0]`);
       await jsClick(cdp, `[...document.querySelectorAll('.chat-subagent-toggle')][2]`);
-      await must(cdp, `document.querySelectorAll('.chat-subagent-body').length === 2`, 'sub-agents opened');
+      await must(cdp, `document.querySelectorAll('[class*=subagentBody]').length === 2`, 'sub-agents opened');
       await imagesSettled(cdp);
     },
   },
@@ -701,7 +715,7 @@ export const chatScenarios = {
     act: async (cdp) => {
       await must(cdp, `document.body.innerText.includes('完了') && document.body.innerText.includes('サーバーに記録がありません')`, 'job rows');
       // The finished jobs' pictures and sounds, and the generations kept in the chat.
-      await must(cdp, `document.querySelectorAll('.chat-message audio').length === 3 && document.querySelectorAll('.chat-message img[alt="whiteboard_x4.png"], .chat-message img[alt="会議室のイメージ.png"]').length === 2`, 'job outputs');
+      await must(cdp, `document.querySelectorAll('[data-row-key] audio').length === 3 && document.querySelectorAll('[data-row-key] img[alt="whiteboard_x4.png"], [data-row-key] img[alt="会議室のイメージ.png"]').length === 2`, 'job outputs');
       await imagesSettled(cdp);
     },
   },
@@ -722,9 +736,9 @@ export const chatScenarios = {
     act: async (cdp) => {
       await evaluate(cdp, KEEP_NOTICES);
       await jsClick(cdp, `document.querySelector('.chat-mode-chip')`);
-      await must(cdp, `!!document.querySelector('.chat-composer-notice')`, 'composer notice');
-      await typeInto(cdp, '.chat-sessions-search input', '予算');
-      await must(cdp, `document.querySelectorAll('.chat-session-snippet').length === 3`, 'search hits');
+      await must(cdp, `!!document.querySelector('[class*=composerNotice]')`, 'composer notice');
+      await typeInto(cdp, '[class*=sessionsSearch] input', '予算');
+      await must(cdp, `document.querySelectorAll('[class*=sessionSnippet]').length === 3`, 'search hits');
       await must(cdp, `[...document.querySelectorAll('audio, video')].every((m) => m.readyState >= 1)`, 'media metadata');
       await evaluate(cdp, `document.activeElement && document.activeElement.blur()`);
       await imagesSettled(cdp);
@@ -740,9 +754,9 @@ export const chatScenarios = {
       await evaluate(cdp, DROP_FILES);
       await must(cdp, `document.body.innerText.includes('文字起こし済み') && document.body.innerText.includes('firmware.bin')`, 'chips + notice', 20000);
       await jsClick(cdp, `document.querySelector('.chat-mode-chip')`);
-      await must(cdp, `!!document.querySelector('.chat-composer-shell.is-full')`, 'full access');
+      await must(cdp, `!!document.querySelector('[class*=composerShellFull]')`, 'full access');
       await jsClick(cdp, `document.querySelector('.chat-model-chip')`);
-      await must(cdp, `!!document.querySelector('.chat-model-menu')`, 'model menu');
+      await must(cdp, `!!document.querySelector('[class*=modelMenu]')`, 'model menu');
       await imagesSettled(cdp);
     },
   },
@@ -784,7 +798,7 @@ export const chatScenarios = {
         { type: 'draft_token', step: 3, content: 'ここまでの' },
         { type: 'draft_token', step: 3, content: '結果をまとめます…' },
       ])(cdp);
-      await must(cdp, `!!document.querySelector('.chat-tool-progress-line') && !!document.querySelector('.chat-subagent.is-running')`, 'running cards');
+      await must(cdp, `!!document.querySelector('[class*=toolProgressLine]') && !!document.querySelector('[class*=subagent][data-status=running]')`, 'running cards');
       await imagesSettled(cdp);
     },
   },
@@ -795,28 +809,47 @@ export const chatScenarios = {
   // (chat-ui-feedback-2026-10-29.md U5).
   'ch-empty-mobile': {
     path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: conversation('c-empty', '', []) }),
-    ready: `document.body.innerText.includes('お手伝い') && !!document.querySelector('.chat-composer')`,
+    ready: `document.body.innerText.includes('お手伝い') && !!document.querySelector('[class*=composerFrame]')`,
     act: async (cdp) => {
-      await must(cdp, `(() => { const text = [...document.querySelectorAll('.chat-thread p')].find((p) => p.textContent.includes('お手伝い')); return text && text.getBoundingClientRect().bottom <= document.querySelector('.chat-composer').getBoundingClientRect().top; })()`, 'greeting above the composer');
+      await must(cdp, `(() => { const text = [...document.querySelectorAll('[class*=messageList] p')].find((p) => p.textContent.includes('お手伝い')); return text && text.getBoundingClientRect().bottom <= document.querySelector('[class*=composerFrame]').getBoundingClientRect().top; })()`, 'greeting above the composer');
     },
   },
   // The capabilities guide on a phone: at most part of the screen and
   // scrolling inside, with the conversation still under it (U5).
   'ch-guide-mobile': {
     path: '/chat', mobile: true, shell: { ...SHELL, media_conversion_enabled: true, image_upscale_enabled: true },
-    routes: chatRoutes({ active: guideConversation }), ready: `document.querySelectorAll('.chat-message').length >= 2`,
+    routes: chatRoutes({ active: guideConversation }), ready: `document.querySelectorAll('[data-row-key]').length >= 2`,
     act: async (cdp) => {
       await jsClick(cdp, `document.querySelector('button[aria-label="できること"]')`);
-      await must(cdp, `(() => { const g = document.querySelector('.chat-result-grid'); const c = document.querySelector('.chat-composer'); return g && g.scrollHeight > g.clientHeight && c.getBoundingClientRect().bottom <= window.innerHeight + 1 && document.querySelector('.chat-thread').clientHeight > 100; })()`, 'guide scrolls, conversation stays');
+      await must(cdp, `(() => { const g = document.querySelector('[class*=capabilityGuide]'); const c = document.querySelector('[class*=composerFrame]'); return g && g.scrollHeight > g.clientHeight && c.getBoundingClientRect().bottom <= window.innerHeight + 1 && document.querySelector('[class*=messageList]').clientHeight > 100; })()`, 'guide scrolls, conversation stays');
     },
   },
   'ch-mobile': {
-    path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: mediaConversation }), ready: `document.querySelectorAll('.chat-message').length >= 2`,
+    path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: mediaConversation }), ready: `document.querySelectorAll('[data-row-key]').length >= 2`,
     act: async (cdp) => {
       await must(cdp, `document.body.innerText.includes('完了')`, 'job rows');
-      await jsClick(cdp, `document.querySelector('.chat-header-session')`);
-      await must(cdp, `!!document.querySelector('.chat-sessions.is-open')`, 'drawer open');
+      await jsClick(cdp, `document.querySelector('[class*=headerSession]')`);
+      await must(cdp, `!!document.querySelector('[class*=sessionsOpen]')`, 'drawer open');
       await imagesSettled(cdp);
+    },
+  },
+  // The editor's Ctrl+L chat: the file preview with the chat beside it. The
+  // conversation list is a drawer at every width, closed until the header's
+  // title button opens it (the second scene).
+  'ch-embedded': {
+    path: '/', inodesByParent: { 1: makeInodes([{ name: 'photo.png', path: join(SNAP, 'samples', 'photo-a.png') }]) },
+    shell: SHELL, routes: embeddedRoutes(),
+    ready: `!!(${byText('photo.png')})`,
+    act: embeddedChat,
+  },
+  'ch-embedded-drawer': {
+    path: '/', inodesByParent: { 1: makeInodes([{ name: 'photo.png', path: join(SNAP, 'samples', 'photo-a.png') }]) },
+    shell: SHELL, routes: embeddedRoutes(),
+    ready: `!!(${byText('photo.png')})`,
+    act: async (cdp) => {
+      await embeddedChat(cdp);
+      await jsClick(cdp, `document.querySelector('button[aria-label="会話の一覧"]')`);
+      await sleep(800);
     },
   },
 };

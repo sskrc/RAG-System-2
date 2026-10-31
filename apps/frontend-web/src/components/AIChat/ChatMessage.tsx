@@ -51,11 +51,13 @@ const StreamingStatus: React.FC<{ message: Message }> = ({ message }) => {
         ? `${t('chat.stageTranscribing')}${message.statusDetail ? ` — ${message.statusDetail}` : ''}`
         : message.statusStage === 'queue_wait'
             ? t('chat.stageQueueWait')
-            : message.statusStage === 'model_downloading'
-                ? downloadStageLabel(message.statusProgress, t('chat.stageModelDownloading'), formatSize)
-                : message.statusStage === 'model_loading'
-                    ? t('chat.stageModelLoading')
-                    : t('chat.thinking.label');
+            : message.statusStage === 'slot_wait'
+                ? t('chat.stageSlotWait', { ahead: message.statusAhead ?? 0 })
+                : message.statusStage === 'model_downloading'
+                    ? downloadStageLabel(message.statusProgress, t('chat.stageModelDownloading'), formatSize)
+                    : message.statusStage === 'model_loading'
+                        ? t('chat.stageModelLoading')
+                        : t('chat.thinking.label');
     return <div className={styles.streamingStatus}>{label}</div>;
 };
 
@@ -93,18 +95,18 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     const attachments = attachmentsToShow(message);
     return (
         <motion.div
-            className={`chat-message ${styles.messageRow} ${assistant ? styles.messageRowAssistant : styles.messageRowUser}`}
+            className={`${styles.messageRow} ${assistant ? styles.messageRowAssistant : styles.messageRowUser}`}
             data-row-key={message.rowKey}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
         >
-            <div className={`chat-avatar ${styles.messageAvatar} ${assistant ? styles.messageAvatarAssistant : (user?.is_admin ? styles.messageAvatarAdmin : styles.messageAvatarUser)}`}>
+            <div className={`${styles.messageAvatar} ${assistant ? styles.messageAvatarAssistant : (user?.is_admin ? styles.messageAvatarAdmin : styles.messageAvatarUser)}`}>
                 {assistant
                     ? (message.isStreaming ? <Loader2 size={16} className="animate-spin" /> : <Bot size={16} />)
                     : (user?.is_admin ? <Crown size={isMobile ? 14 : 16} /> : <User size={isMobile ? 14 : 16} />)}
             </div>
-            <div className={assistant ? styles.answerColumn : `chat-bubble-wrap ${styles.bubbleColumn}`}>
-                <div className={`markdown-content ${assistant ? styles.answer : `chat-bubble ${styles.messageBubble}`}`}>
+            <div className={assistant ? styles.answerColumn : styles.bubbleColumn}>
+                <div className={`markdown-content ${assistant ? styles.answer : styles.messageBubble}`}>
                     {/* The user's files come before their words; what an answer
                         carries that no tool line drew (a file a job filed on the
                         message) comes after the work, before the answer. */}

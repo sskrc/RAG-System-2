@@ -9,9 +9,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  border: 1px solid var(--warning-border);
-  background: var(--warning-soft);
-  color: var(--warning);
+  border: 1px solid var(--chat-warning-border);
+  background: var(--chat-warning-soft);
+  color: var(--chat-warning);
   border-radius: var(--radius-2);
   padding: var(--space-4);
   font-size: var(--text-2);
@@ -27,8 +27,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  border: 1px solid var(--border-color);
-  background: var(--surface-color);
+  border: 1px solid var(--chat-border-color);
+  background: var(--chat-surface-color);
   border-radius: var(--radius-2);
   max-width: 280px;
   position: relative;
@@ -43,7 +43,7 @@
 }
 
 .chipIcon {
-  color: var(--text-muted);
+  color: var(--chat-text-muted);
   flex-shrink: 0;
 }
 
@@ -54,12 +54,12 @@
 
 .chipName {
   font-size: var(--text-2);
-  color: var(--text-primary);
+  color: var(--chat-text-primary);
 }
 
 .chipMeta {
   font-size: var(--text-2);
-  color: var(--text-muted);
+  color: var(--chat-text-muted);
 }
 
 .removeButton {
@@ -68,13 +68,13 @@
   right: 6px;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--chat-border-color);
   border-radius: var(--radius-pill);
   /* A near-opaque plate, not a surface tint: the button overlaps */
   /* the chip (and, for an image attachment, its thumbnail), so it */
   /* has to carry --text-primary on its own ground in both themes. */
-  background: var(--panel-strong);
-  color: var(--text-primary);
+  background: var(--chat-panel-strong);
+  color: var(--chat-text-primary);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -91,4 +91,17 @@
 
 .chipNonImage {
   padding: var(--space-4) var(--space-10) var(--space-4) var(--space-4);
+}
+
+/* What an upload has sent so far, under the file's name
+   (chat-media-input-2026-09-25.md). */
+.uploadTrack {
+  margin-top: var(--space-2);
+}
+
+.uploadBar {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--chat-info-solid);
+  transition: width var(--duration-base) var(--ease-standard);
 }

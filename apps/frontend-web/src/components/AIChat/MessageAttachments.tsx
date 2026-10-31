@@ -96,18 +96,18 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                         );
                     }
                     return (
-                        <div key={attachment.id} className="chat-media-attachment">
-                            <div className="chat-media-attachment-head">
+                        <div key={attachment.id} className={styles.mediaCard}>
+                            <div className={styles.mediaHead}>
                                 {mediaKind === 'video' ? <Film size={14} /> : <Music size={14} />}
-                                <span className="chat-media-attachment-name">{attachment.name}</span>
-                                <span className="chat-media-attachment-meta">
+                                <span className={`ui-text-ellipsis ${styles.mediaName}`}>{attachment.name}</span>
+                                <span className={styles.mediaMeta}>
                                     {sizeOf(attachment)}
                                     {typeof attachment.duration === 'number' ? ` · ${formatDuration(attachment.duration)}` : ''}
                                 </span>
                                 <AttachmentActions attachment={attachment} href={source} />
                             </div>
                             {source && mediaKind === 'video' && (
-                                <video className="chat-media-player" src={source} controls preload={preload} />
+                                <video className={styles.mediaPlayer} src={source} controls preload={preload} />
                             )}
                         </div>
                     );

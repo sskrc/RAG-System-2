@@ -20,8 +20,8 @@
   max-width: min(480px, 100%);
   border-radius: var(--radius-2);
   overflow: hidden;
-  border: 1px solid var(--border-color);
-  background: var(--surface-color);
+  border: 1px solid var(--chat-border-color);
+  background: var(--chat-surface-color);
   position: relative;
 }
 
@@ -53,8 +53,8 @@
   justify-content: center;
   flex-direction: column;
   gap: var(--space-3);
-  background: var(--surface-color);
-  color: var(--text-muted);
+  background: var(--chat-surface-color);
+  color: var(--chat-text-muted);
 }
 
 .imagePlaceholderName {
@@ -71,7 +71,7 @@
   max-width: 100%;
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
   font-size: var(--text-2);
-  color: var(--text-muted);
+  color: var(--chat-text-muted);
 }
 
 .imageCaptionText {
@@ -81,8 +81,8 @@
 
 .fileCard {
   border-radius: var(--radius-2);
-  border: 1px solid var(--border-color);
-  background: var(--surface-color);
+  border: 1px solid var(--chat-border-color);
+  background: var(--chat-surface-color);
   padding: var(--space-4);
   display: flex;
   gap: var(--space-4);
@@ -93,7 +93,7 @@
 .fileIcon {
   flex-shrink: 0;
   margin-top: var(--space-1);
-  color: var(--text-muted);
+  color: var(--chat-text-muted);
 }
 
 .fileText {
@@ -112,7 +112,7 @@
 
 .fileMeta {
   font-size: var(--text-2);
-  color: var(--text-muted);
+  color: var(--chat-text-muted);
 }
 
 /* A score's "open" button, at the card's end. */
@@ -125,10 +125,52 @@
 
 .filePreview {
   font-size: var(--text-2);
-  color: var(--text-muted);
+  color: var(--chat-text-muted);
   overflow-wrap: anywhere;
 }
 
 .attachmentListSpaced {
   margin-bottom: var(--space-5);
+}
+
+/* A recording attached to a message, playable in place
+   (chat-media-input-2026-09-25.md). */
+.mediaCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(420px, 100%);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--chat-border-color);
+  border-radius: var(--radius-2);
+  background: var(--chat-surface-color);
+}
+
+.mediaHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--chat-text-muted);
+  font-size: var(--text-2);
+}
+
+.mediaName {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--chat-text-primary);
+  font-weight: var(--weight-bold);
+}
+
+.mediaMeta {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.mediaPlayer {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  border-radius: var(--radius-1);
 }

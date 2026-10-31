@@ -8,7 +8,7 @@ import type { ChatModelOption, ThinkingChoice } from '../chatTypes';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const row = (id: string, reachable: boolean | null): ChatModelOption => ({
-    id, label: id, provider: 'ollama', model: id, group: 'gpu1', caption: false, chat_default: false, reachable, thinking: null, thinking_levels: [], thinking_level: null, images: null,
+    id, label: id, provider: 'ollama', model: id, group: 'gpu1', kind: 'row', members: [], caption: false, chat_default: false, reachable, thinking: null, thinking_levels: [], thinking_level: null, images: null, context_length: null,
 });
 
 const noThinking: ThinkingChoice = { efforts: ['on'], effort: 'on', picked: false, select: () => undefined, reset: () => undefined };
@@ -73,7 +73,7 @@ describe('ChatModelMenu', () => {
         const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
         // Only the step in use is on the chip: no slot for the others' words
         // (chat-composer-narrow-bar-2026-10-29.md).
-        expect(chip.querySelector('.chat-model-chip-effort')!.textContent).toBe('chat.thinking.efforts.high');
+        expect(chip.querySelector('[class*=chipEffort]')!.textContent).toBe('chat.thinking.efforts.high');
 
         act(() => chip.click());
         const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
@@ -131,7 +131,7 @@ describe('ChatModelMenu', () => {
         const models = [row('up', true)];
         act(() => root.render(<ChatModelMenu models={models} active={models[0]} answering={false} onSelect={() => undefined} thinking={noThinking} />));
         const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
-        expect(chip.querySelector('.chat-model-chip-effort')).toBeNull();
+        expect(chip.querySelector('[class*=chipEffort]')).toBeNull();
         act(() => chip.click());
         expect(host.querySelector('input[type="range"]')).toBeNull();
         expect(host.querySelectorAll('[role="menuitemradio"]')).toHaveLength(1);

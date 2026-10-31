@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { ContextUsage } from './chatTypes';
 import { contextUsageLevel, contextUsagePercent } from './chatMessages';
+import styles from './ContextGauge.module.css';
 
 /**
  * The composer's context gauge: a small ring that fills as the window does
@@ -35,6 +36,7 @@ const ContextGauge: React.FC<ContextGaugeProps> = ({ usage }) => {
     if (usage === null || percent === null || usage.contextLength === null) return null;
 
     const level = contextUsageLevel(percent);
+    const tone = level === 'danger' ? ` ${styles.danger}` : level === 'warn' ? ` ${styles.warn}` : '';
     const title = t(usage.estimated ? 'chat.context.tooltipEstimated' : 'chat.context.tooltip', {
         percent,
         used: usage.promptTokens.toLocaleString(),
@@ -43,15 +45,15 @@ const ContextGauge: React.FC<ContextGaugeProps> = ({ usage }) => {
 
     return (
         <span
-            className={`chat-context-gauge is-${level}${usage.estimated ? ' is-estimated' : ''}`}
+            className={`${styles.gauge}${tone}${usage.estimated ? ` ${styles.estimated}` : ''}`}
             role="img"
             aria-label={title}
             title={title}
         >
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-                <circle className="chat-context-gauge-track" cx="10" cy="10" r={RADIUS} />
+            <svg viewBox="0 0 20 20" aria-hidden="true" className={styles.ring}>
+                <circle className={styles.track} cx="10" cy="10" r={RADIUS} />
                 <circle
-                    className="chat-context-gauge-fill"
+                    className={styles.fill}
                     cx="10"
                     cy="10"
                     r={RADIUS}
@@ -60,7 +62,7 @@ const ContextGauge: React.FC<ContextGaugeProps> = ({ usage }) => {
                     transform="rotate(-90 10 10)"
                 />
             </svg>
-            <span className="chat-context-gauge-value">{percent}%</span>
+            <span className={styles.value}>{percent}%</span>
         </span>
     );
 };

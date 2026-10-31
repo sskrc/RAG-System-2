@@ -12,7 +12,7 @@
   inset: 2px 0;
   overflow: hidden;
   border-radius: var(--radius-pill);
-  background: var(--surface-active);
+  background: var(--chat-surface-active);
 }
 
 .fill {
@@ -21,7 +21,7 @@
   bottom: 0;
   left: 0;
   border-radius: var(--radius-pill);
-  background: var(--accent-solid);
+  background: var(--chat-accent-solid);
 }
 
 .dot {
@@ -30,12 +30,12 @@
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: var(--text-muted);
+  background: var(--chat-text-muted);
   transform: translate(-50%, -50%);
 }
 
 .dotFilled {
-  background: var(--text-on-accent);
+  background: var(--chat-text-on-accent);
   opacity: 0.7;
 }
 
@@ -69,8 +69,8 @@
   height: var(--thumb);
   border: 0;
   border-radius: 50%;
-  background: var(--text-on-accent);
-  box-shadow: var(--shadow-sm), 0 0 0 1px var(--border-color);
+  background: var(--chat-text-on-accent);
+  box-shadow: var(--shadow-sm), 0 0 0 1px var(--chat-border-color);
   appearance: none;
 }
 
@@ -79,8 +79,8 @@
   height: var(--thumb);
   border: 0;
   border-radius: 50%;
-  background: var(--text-on-accent);
-  box-shadow: var(--shadow-sm), 0 0 0 1px var(--border-color);
+  background: var(--chat-text-on-accent);
+  box-shadow: var(--shadow-sm), 0 0 0 1px var(--chat-border-color);
 }
 
 .unset .input::-webkit-slider-thumb {

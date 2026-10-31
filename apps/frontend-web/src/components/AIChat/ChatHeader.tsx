@@ -13,6 +13,8 @@ interface ChatHeaderProps {
     onNewConversation: () => void;
     /** Below COMPACT the new-conversation button drops its label. */
     compact: boolean;
+    /** The editor's side panel: the compact header at any window width, with room for the panel's own close button. */
+    embedded?: boolean;
     /** Which parts of the capability guide apply: the tools the chat is given now (`/ai/status` `tools`), and whether a model can be chosen. */
     guide: { tools: readonly string[]; modelChoice: boolean };
 }
@@ -47,11 +49,14 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
     onOpenSessions,
     onNewConversation,
     compact,
+    embedded,
     guide,
 }) => {
     const { t } = useTranslation();
     const [guideOpen, setGuideOpen] = useState(false);
     const guideRef = useRef<HTMLDivElement>(null);
+    // The side panel's changes to the header's own classes.
+    const on = (base: string, embeddedClass: string) => (embedded ? `${base} ${embeddedClass}` : base);
     const visibleSections = guideOpen
         ? GUIDE.filter(({ section, tools }) => (tools ? tools.some((tool) => guide.tools.includes(tool)) : section !== 'subagents' || guide.modelChoice))
             .map(({ section }) => ({
@@ -62,25 +67,25 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
 
     return (
         <>
-            <header className="chat-header">
+            <header className={on(styles.chatHeader, styles.headerEmbedded)}>
                 {onMenuClick && <DrawerMenuButton onClick={onMenuClick} />}
-                <div className="chat-header-heading">
+                <div className={on(styles.heading, styles.headingEmbedded)}>
                     {/* Below COMPACT this replaces the page name: the title of
                         the conversation you are in, and the way back to the
                         list. It replaced a second `ui-drawer-button` that sat
                         next to the nav drawer's and looked identical to it. */}
                     <button
                         type="button"
-                        className="chat-header-session"
+                        className={on(styles.headerSession, styles.headerSessionEmbedded)}
                         onClick={onOpenSessions}
                         aria-label={t('chat.sessions.open')}
                     >
                         <span className="ui-text-ellipsis">{sessionTitle}</span>
                         <ChevronDown size={14} className={styles.sessionChevron} />
                     </button>
-                    <h2 className="chat-header-title">
-                        <Sparkles size={20} className={`gradient-text chat-header-spark ${styles.titleIcon}`} />
-                        <span className="chat-header-name">{t('chat.title')}</span>
+                    <h2 className={on(styles.title, styles.titleEmbedded)}>
+                        <Sparkles size={20} className={`gradient-text ${styles.titleIcon}`} />
+                        <span className={`ui-text-ellipsis ${styles.name}`}>{t('chat.title')}</span>
                     </h2>
                 </div>
                 <div className={styles.headerActions}>
@@ -93,7 +98,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                         className={`${styles.guideButton} ${guideOpen ? styles.guideButtonOpen : styles.guideButtonClosed}`}
                     >
                         <Info size={14} />
-                        <span className="chat-guide-label">{t('chat.capabilities.button')}</span>
+                        <span className={on(styles.guideLabel, styles.guideLabelEmbedded)}>{t('chat.capabilities.button')}</span>
                     </button>
                     <button
                         type="button"
@@ -111,7 +116,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                 sections are taller than the screen, and the conversation
                 under them was pushed off it (chat-ui-feedback-2026-10-29.md U5). */}
             {visibleSections.length > 0 && (
-                <div ref={guideRef} className={`chat-result-grid ui-oscroll ${styles.capabilityGuide}`}>
+                <div ref={guideRef} className={`ui-oscroll ${styles.capabilityGuide}`}>
                     {visibleSections.map((section) => (
                         <div key={section.title} className={styles.guideSection}>
                             <Sparkles size={14} className={styles.guideSectionIcon} />

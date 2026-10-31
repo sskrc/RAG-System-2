@@ -5,6 +5,7 @@ import { Code2, Maximize2, Play, Square, X } from 'lucide-react';
 import ScriptedPreviewFrame from '../common/ScriptedPreviewFrame';
 import type { SimulationRef } from './chatTypes';
 import { useSimulationHtml } from './useSimulationHtml';
+import { CodeBlock } from './CodeBlock';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import styles from './SimulationCard.module.css';
 
@@ -75,7 +76,7 @@ const SimulationCard: React.FC<SimulationCardProps> = ({ simulation }) => {
                     className={styles.frame}
                 />
             )}
-            {showSource && page.status === 'ready' && <pre className={`chat-code-source ${styles.source}`}>{page.html}</pre>}
+            {showSource && page.status === 'ready' && <CodeBlock kind="source" spaced>{page.html}</CodeBlock>}
             {running && expanded && page.status === 'ready' && createPortal(
                 <div className={`modal-backdrop ${styles.overlay}`}>
                     <div ref={layerRef} role="dialog" aria-modal="true" aria-labelledby={titleId} className={styles.expanded}>

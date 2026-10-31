@@ -20,6 +20,7 @@ import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { isChatImageSrc } from './chatImagePolicy';
 import ZoomableImage from '../common/ZoomableImage';
 import SimulationCard from './SimulationCard';
+import { CodeBlock, DiffBlock } from './CodeBlock';
 import MessageAttachments from './MessageAttachments';
 import type { ChatAttachment, Message, RunCodeFigure, ToolTraceItem } from './chatTypes';
 import { drawnSearchImages, generatedFilesOf } from './chatMessages';
@@ -111,19 +112,19 @@ export const TodoList: React.FC<{ message: Message }> = ({ message }) => {
     if (todos.length === 0) return null;
     const completed = todos.filter((item) => item.status === 'completed').length;
     return (
-        <div className="chat-todo">
-            <div className="chat-todo-title">
+        <div className={styles.todo}>
+            <div className={styles.todoTitle}>
                 <ListChecks size={13} />
                 <span>{t('chat.todo.title')}</span>
                 <span className={styles.todoCount}>{completed}/{todos.length}</span>
             </div>
-            <ul className="chat-todo-list">
+            <ul className={styles.todoList}>
                 {todos.map((item) => (
-                    <li key={item.id} className={`chat-todo-item is-${item.status}`}>
-                        {item.status === 'completed' ? <CircleCheck size={14} className={styles.todoIconCompleted} />
-                            : item.status === 'in_progress' ? (message.isStreaming ? <Loader2 size={14} className={`animate-spin ${styles.todoIconInProgress}`} /> : <CircleDot size={14} className={styles.todoIconInProgress} />)
-                                : item.status === 'cancelled' ? <CircleX size={14} className={styles.todoIconCancelled} />
-                                    : <Circle size={14} className={styles.todoIconPending} />}
+                    <li key={item.id} className={`${styles.todoItem}${item.status === 'completed' ? ` ${styles.todoItemCompleted}` : item.status === 'cancelled' ? ` ${styles.todoItemCancelled}` : item.status === 'in_progress' ? ` ${styles.todoItemInProgress}` : ''}`}>
+                        {item.status === 'completed' ? <CircleCheck size={14} className={`${styles.todoIcon} ${styles.todoIconCompleted}`} />
+                            : item.status === 'in_progress' ? (message.isStreaming ? <Loader2 size={14} className={`animate-spin ${styles.todoIcon} ${styles.todoIconInProgress}`} /> : <CircleDot size={14} className={`${styles.todoIcon} ${styles.todoIconInProgress}`} />)
+                                : item.status === 'cancelled' ? <CircleX size={14} className={`${styles.todoIcon} ${styles.todoIconCancelled}`} />
+                                    : <Circle size={14} className={`${styles.todoIcon} ${styles.todoIconPending}`} />}
                         <span>{item.content}</span>
                     </li>
                 ))}
@@ -285,12 +286,6 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         const expanded = panels.isOpen(key);
         const limit = 8;
         const shown = expanded ? lines : lines.slice(0, limit);
-        const lineClass = (line: string) => (
-            line.startsWith('+') ? 'chat-diff-line--add'
-                : line.startsWith('-') ? 'chat-diff-line--del'
-                    : (line.startsWith('@@') || line.startsWith('...')) ? 'chat-diff-line--hunk'
-                        : ''
-        );
         return (
             <div className={styles.diffBlock}>
                 <div className={styles.diffHeader}>
@@ -309,14 +304,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         </button>
                     )}
                 </div>
-                <pre className="chat-diff">
-                    {shown.map((line, index) => (
-                        <span key={index} className={lineClass(line)}>{line}{'\n'}</span>
-                    ))}
-                    {!expanded && lines.length > limit && (
-                        <span className="chat-diff-line--hunk">{`... (+${lines.length - limit})`}</span>
-                    )}
-                </pre>
+                <DiffBlock lines={shown} hidden={expanded ? 0 : Math.max(lines.length - limit, 0)} />
             </div>
         );
     };
@@ -344,7 +332,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         </button>
                     )}
                 </div>
-                <pre className="chat-code-output">{expanded || collapsed === null ? text : collapsed}</pre>
+                <CodeBlock kind="output">{expanded || collapsed === null ? text : collapsed}</CodeBlock>
             </div>
         );
     };
@@ -479,13 +467,13 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 {trace.code && (
                     <>
                         <div className={styles.bodyLabel}>{t('chat.runCode.source')}</div>
-                        <pre className="chat-code-source">{trace.code}</pre>
+                        <CodeBlock kind="source">{trace.code}</CodeBlock>
                     </>
                 )}
                 {output && (
                     <>
                         <div className={styles.bodyLabel}>{t('chat.toolTrace.output')}</div>
-                        <pre className="chat-code-output">{output}</pre>
+                        <CodeBlock kind="output">{output}</CodeBlock>
                     </>
                 )}
             </>
@@ -498,17 +486,18 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     const renderCodeFigures = (trace: ToolTraceItem) => {
         if (CHAT_TOOLS[trace.tool]?.class !== 'code' || !trace.figures || trace.figures.length === 0) return null;
         return (
-            <div className="chat-code-figures">
+            <div className={styles.codeFigures}>
                 {trace.figures.map((figure) => (
                     <ZoomableImage
                         key={figure.id}
-                        className="chat-code-figure"
+                        className={styles.codeFigure}
+                        imageClassName={styles.codeFigureImage}
                         href={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
                         src={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
                         alt={figure.name}
                         loading="lazy"
                     >
-                        <div className="chat-code-figure-caption">{figure.name}</div>
+                        <div className={styles.codeFigureCaption}>{figure.name}</div>
                     </ZoomableImage>
                 ))}
             </div>
@@ -565,12 +554,12 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         // Frames a read tool took (a code run's pictures are in its own block).
         if (CHAT_TOOLS[trace.tool]?.class !== 'read' || !trace.figures || trace.figures.length === 0) return null;
         return (
-            <div className="chat-frame-grid">
+            <div className={styles.frameGrid}>
                 {trace.figures.map((figure) => {
                     const content = (
                         <>
                             <img src={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })} alt={figure.name} loading="lazy" />
-                            <span className="chat-frame-time">{figure.label || figure.name}</span>
+                            <span className={styles.frameTime}>{figure.label || figure.name}</span>
                         </>
                     );
                     const sourceUuid = figure.source_uuid;
@@ -593,7 +582,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             alt={figure.name}
                             loading="lazy"
                         >
-                            <span className="chat-frame-time">{figure.label || figure.name}</span>
+                            <span className={styles.frameTime}>{figure.label || figure.name}</span>
                         </ZoomableImage>
                     );
                 })}
@@ -608,8 +597,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         const drawn = drawnSearchImages(trace, isChatImageSrc);
         if (drawn.length === 0) return null;
         return (
-            <div className={`chat-image-results ${styles.searchImages}`}>
-                <div className={`chat-image-grid ${styles.searchImageGrid}`}>
+            <div className={styles.searchImages}>
+                <div className={styles.searchImageGrid}>
                     {drawn.map(({ image, src }, imageIndex) => {
                         const targetUrl = image.page_url || image.image_url;
                         const title = image.title || image.page_url || image.image_url || t('chat.toolTrace.imageFallback');
@@ -623,7 +612,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                                 title={title}
                                 className={styles.searchImageCard}
                             >
-                                <div className={`chat-image-frame ${styles.searchImagePreview}`}>
+                                <div className={styles.searchImagePreview}>
                                     <img src={src} alt={title} loading="lazy" className={styles.searchImageThumbnail} />
                                     {image.page_url && (
                                         <div className={styles.searchImageLinkBadge}>
@@ -665,16 +654,16 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 : t('chat.subagent.done');
         const children = trace.children || [];
         return (
-            <div key={`subagent-${trace.agent_id || traceIndex}`} className={`chat-subagent is-${status}`}>
+            <div key={`subagent-${trace.agent_id || traceIndex}`} className={styles.subagent} data-status={status}>
                 <button
                     type="button"
                     className="chat-subagent-toggle"
                     onClick={() => panels.toggle(key)}
                     aria-expanded={expanded}
                 >
-                    {status === 'running' ? <Loader2 size={14} className="animate-spin" /> : status === 'error' ? <CircleX size={14} className="chat-subagent-failed" /> : <Bot size={14} />}
-                    <span className="chat-subagent-title">{trace.label || info?.description || t('chat.subagent.title')}</span>
-                    <span className="chat-subagent-meta">
+                    {status === 'running' ? <Loader2 size={14} className="animate-spin" /> : status === 'error' ? <CircleX size={14} className={styles.subagentFailed} /> : <Bot size={14} />}
+                    <span className={`ui-text-ellipsis ${styles.subagentTitle}`}>{trace.label || info?.description || t('chat.subagent.title')}</span>
+                    <span className={`ui-text-ellipsis ${styles.subagentMeta}`}>
                         {[
                             info?.model_label,
                             info?.agent,
@@ -684,18 +673,18 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             typeof trace.duration_ms === 'number' ? duration(trace.duration_ms) : '',
                         ].filter(Boolean).join(' · ')}
                     </span>
-                    <span className="chat-subagent-status">{statusLabel}</span>
+                    <span className={`${styles.subagentStatus}${status === 'error' ? ` ${styles.subagentStatusFailed}` : ''}`}>{statusLabel}</span>
                     {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                 </button>
                 {expanded && (
-                    <div className="chat-subagent-body">
+                    <div className={styles.subagentBody}>
                         {children.length > 0 && (
                             <div className={styles.subagentChildren}>
                                 {callEntries(children).map((entry) => renderEntry(entry, true, status === 'running' ? children.length - 1 : -1))}
                             </div>
                         )}
                         {info?.report && (
-                            <div className="chat-subagent-report">
+                            <div className={styles.subagentReport}>
                                 <GrowiMarkdownPreview content={info.report} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />
                             </div>
                         )}
@@ -764,7 +753,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 )}
                 <div className={styles.callShown}>
                     {trace.type === 'tool_start' && trace.progress && (
-                        <div className="chat-tool-progress-line">{trace.progress}</div>
+                        <div className={styles.toolProgressLine}>{trace.progress}</div>
                     )}
                     {renderCodeFigures(trace)}
                     {trace.simulation && <SimulationCard simulation={trace.simulation} />}

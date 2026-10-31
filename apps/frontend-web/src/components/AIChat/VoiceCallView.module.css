@@ -17,8 +17,8 @@
   justify-content: center;
   padding: var(--space-8);
   background:
-    radial-gradient(ellipse 60% 50% at 50% 45%, var(--accent-soft), transparent 70%),
-    radial-gradient(ellipse 40% 35% at 62% 58%, var(--accent-secondary-soft), transparent 70%);
+    radial-gradient(ellipse 60% 50% at 50% 45%, var(--chat-accent-soft), transparent 70%),
+    radial-gradient(ellipse 40% 35% at 62% 58%, var(--chat-accent-secondary-soft), transparent 70%);
 }
 
 .presence {
@@ -42,7 +42,7 @@
   gap: var(--space-5);
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-4);
-  background: var(--on-media-plate);
+  background: var(--chat-on-media-plate);
 }
 
 .picture {
@@ -53,7 +53,7 @@
   height: calc(100% - var(--space-6) * 2);
   object-fit: cover;
   border-radius: var(--radius-4);
-  background: var(--surface-hover);
+  background: var(--chat-surface-hover);
 }
 
 /* A screen is read, not framed: all of it shows. */
@@ -70,8 +70,8 @@
   gap: var(--space-3);
   padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-pill);
-  background: var(--on-media-plate);
-  color: var(--on-media-danger);
+  background: var(--chat-on-media-plate);
+  color: var(--chat-on-media-danger);
   font-size: var(--text-2);
   font-weight: var(--weight-medium);
 }
@@ -81,7 +81,7 @@
   width: 8px;
   height: 8px;
   border-radius: var(--radius-pill);
-  background: var(--danger-solid);
+  background: var(--chat-danger-solid);
   animation: liveBlink 1.4s ease-in-out infinite;
 }
 
@@ -102,7 +102,7 @@
   position: absolute;
   inset: -18%;
   border-radius: var(--radius-pill);
-  background: conic-gradient(from 0deg, var(--accent-primary), var(--accent-secondary), var(--accent-primary));
+  background: conic-gradient(from 0deg, var(--chat-accent-primary), var(--chat-accent-secondary), var(--chat-accent-primary));
   filter: blur(28px);
   opacity: 0.5;
   animation: orbSpin 9s linear infinite;
@@ -113,8 +113,8 @@
   position: absolute;
   inset: 0;
   border-radius: var(--radius-pill);
-  background: radial-gradient(circle at 32% 28%, var(--accent-secondary-soft), transparent 45%),
-    linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+  background: radial-gradient(circle at 32% 28%, var(--chat-accent-secondary-soft), transparent 45%),
+    linear-gradient(135deg, var(--chat-accent-primary), var(--chat-accent-secondary));
 }
 
 .stage[data-sharing='on'] .orb {
@@ -151,7 +151,7 @@
   max-height: 7.5em;
   margin: 0;
   overflow-y: auto;
-  color: var(--text-primary);
+  color: var(--chat-text-primary);
   font-size: var(--text-4);
   line-height: var(--leading-normal);
   text-align: center;
@@ -161,19 +161,13 @@
 
 .stage[data-sharing='on'] .caption {
   max-height: 4.5em;
-  color: var(--on-media-text);
+  color: var(--chat-on-media-text);
   font-size: var(--text-3);
   text-align: left;
 }
 
 .captionMine {
   opacity: 0.65;
-}
-
-/* The box, in its place: the border the composer has above it. */
-.bar {
-  flex-shrink: 0;
-  border-top: 1px solid var(--border-color);
 }
 
 /* The voice menu takes the width of a name, not the bar's. */
@@ -187,7 +181,7 @@
   min-height: 40px;
   margin: 0;
   padding: var(--space-3) var(--space-2);
-  color: var(--text-secondary);
+  color: var(--chat-text-secondary);
   font-size: var(--text-3);
   line-height: var(--leading-normal);
 }
@@ -219,7 +213,7 @@
 
 @keyframes orbSpeak {
   0% {
-    box-shadow: 0 0 0 0 var(--accent-border);
+    box-shadow: 0 0 0 0 var(--chat-accent-border);
   }
 
   100% {

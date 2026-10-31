@@ -131,7 +131,7 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, answering
     if (models.length === 0) return null;
     const onEffortCard = choosable && view === 'effort';
     return (
-        <div className="chat-model-menu-anchor" ref={anchorRef} onKeyDown={handleKeyDown}>
+        <div className={styles.anchor} ref={anchorRef} onKeyDown={handleKeyDown}>
             {open && <ShortcutModalScope onClose={choosable && view === 'models' ? () => show('effort') : close} />}
             <button
                 ref={chipRef}
@@ -144,14 +144,14 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, answering
                 title={[active?.label, choosable && currentEffort ? `${t('chat.thinking.label')}: ${currentEffort}` : undefined].filter(Boolean).join(' · ') || undefined}
             >
                 <span className="ui-text-ellipsis">{active?.label}</span>
-                {chipEffort && <span className="chat-model-chip-effort">{chipEffort}</span>}
-                <ChevronDown size={14} className="chat-model-chevron" />
+                {chipEffort && <span className={styles.chipEffort}>{chipEffort}</span>}
+                <ChevronDown size={14} className={`${styles.chevron}${open ? ` ${styles.chevronOpen}` : ''}`} />
             </button>
             {open && (
                 <motion.div
                     key={onEffortCard ? 'effort' : 'models'}
                     ref={panelRef}
-                    className={`chat-model-menu${onEffortCard ? ` ${styles.card}` : ''}`}
+                    className={`${styles.modelMenu}${onEffortCard ? ` ${styles.card}` : ''}`}
                     role={onEffortCard ? 'group' : 'menu'}
                     aria-label={onEffortCard ? t('chat.thinking.label') : t('chat.modelSwitcher')}
                     initial={{ opacity: 0, scale: 0.97, y: 6 }}
@@ -195,9 +195,9 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, answering
                     ) : (
                         <>
                             {choosable && (
-                                <button type="button" role="menuitem" className={`file-context-menu-item chat-model-option ${styles.back}`} onClick={() => show('effort')}>
+                                <button type="button" role="menuitem" className={`file-context-menu-item ${styles.option} ${styles.back}`} onClick={() => show('effort')}>
                                     <ChevronLeft size={14} aria-hidden="true" />
-                                    <span className="chat-model-option-label">{t('chat.thinking.label')}</span>
+                                    <span className="ui-text-ellipsis">{t('chat.thinking.label')}</span>
                                 </button>
                             )}
                             {models.map((model) => {
@@ -208,16 +208,16 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, answering
                                         type="button"
                                         role="menuitemradio"
                                         aria-checked={selected}
-                                        className={`file-context-menu-item chat-model-option${selected ? ' is-selected' : ''}`}
+                                        className={`file-context-menu-item ${styles.option}${selected ? ` ${styles.optionSelected}` : ''}`}
                                         onClick={() => {
                                             onSelect(model.id);
                                             close();
                                         }}
                                     >
-                                        <span className="chat-model-option-text">
-                                            <span className="chat-model-option-label">{model.label}</span>
+                                        <span className={styles.optionText}>
+                                            <span className="ui-text-ellipsis">{model.label}</span>
                                         </span>
-                                        {selected && <Check size={14} className="chat-model-option-check" />}
+                                        {selected && <Check size={14} className={styles.optionCheck} />}
                                     </button>
                                 );
                             })}

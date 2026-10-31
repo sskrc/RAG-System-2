@@ -26,6 +26,8 @@ import { useVoiceConversation } from './useVoiceConversation';
 import { useOperationApprovals } from './useOperationApprovals';
 import { presentedThumbnailInos } from './presentedThumbnails';
 import { useChatHost } from './chatHost';
+import './chatTheme.skin.css';
+import './AIChat.skin.css';
 import styles from './AIChat.module.css';
 
 interface ChatInterfaceProps {
@@ -187,7 +189,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
 
     return (
         <div
-            className={`animate-fade ${styles.chatPage}${embedded ? ' chat-embedded' : ''}`}
+            className={`animate-fade ${styles.chatPage}`}
             {...composer.dropHandlers}
         >
             <ChatHeader
@@ -196,10 +198,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                 onOpenSessions={() => setSessionsDrawerOpen(true)}
                 onNewConversation={handleNewConversation}
                 compact={compactHeader}
+                embedded={embedded}
                 guide={{ tools: agent.tools, modelChoice: agent.models.length >= 2 }}
             />
 
-            <div className="chat-with-sessions">
+            <div className={`${styles.withSessions}${embedded ? ` ${styles.withSessionsEmbedded}` : ''}`}>
             <ChatSessionList
                 sessions={sessions.sessions}
                 activeId={sessions.activeId}

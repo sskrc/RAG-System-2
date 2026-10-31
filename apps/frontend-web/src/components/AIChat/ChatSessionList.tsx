@@ -2,8 +2,8 @@
  * The conversation list beside the chat.
  *
  * A column on the desktop, a drawer below the compact breakpoint. Which of
- * the two is a question about width, so it is answered by `.chat-sessions`
- * and one `@media` block in `index.css` — never by a ternary on `isMobile`
+ * the two is a question about width, so it is answered by `.sessions` and
+ * one `@media` block in the module — never by a ternary on `isMobile`
  * (responsive-css-single-mechanism).
  */
 
@@ -51,8 +51,8 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     onDelete,
 }) => {
     const { t } = useTranslation();
-    // Below COMPACT the list is a drawer over the thread (index.css,
-    // `.chat-sessions`): a modal dialog while open, inert while closed, since
+    // Below COMPACT the list is a drawer over the thread (the module's
+    // `.sessions`): a modal dialog while open, inert while closed, since
     // closed it is only moved off the screen. Above it, a column of the page.
     const isDrawerWidth = useIsMobile() || Boolean(alwaysDrawer);
     const drawerOpen = isDrawerWidth && open;
@@ -115,7 +115,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
             {/* Only ever visible under the drawer; the desktop column has no
                 scrim because it takes no space from the thread. */}
             <div
-                className={`chat-sessions-scrim${open ? ' is-open' : ''}`}
+                className={`${styles.scrim}${open ? ` ${styles.scrimOpen}` : ''}${alwaysDrawer ? ` ${styles.scrimEmbedded}` : ''}`}
                 onClick={onClose}
                 aria-hidden="true"
                 data-modal-backdrop
@@ -124,18 +124,18 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                 ref={drawerOpen ? drawerLayerRef : undefined}
                 role={drawerOpen ? 'dialog' : undefined}
                 aria-modal={drawerOpen ? true : undefined}
-                className={`chat-sessions glass${open ? ' is-open' : ''}`}
+                className={`${styles.sessions} glass${open ? ` ${styles.sessionsOpen}` : ''}${alwaysDrawer ? ` ${styles.sessionsEmbedded}` : ''}`}
                 aria-label={t('chat.sessions.title')}
                 inert={isDrawerWidth && !open}
             >
-                <div className="chat-sessions-header">
+                <div className={styles.sessionsHeader}>
                     <button type="button" className="chat-sessions-new" onClick={onNew}>
                         <Plus size={16} />
                         <span>{t('chat.sessions.new')}</span>
                     </button>
                     <button
                         type="button"
-                        className="ui-icon-button chat-sessions-close"
+                        className={`ui-icon-button ${styles.close}${alwaysDrawer ? ` ${styles.closeEmbedded}` : ''}`}
                         onClick={onClose}
                         aria-label={t('common.close')}
                     >
@@ -143,11 +143,11 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                     </button>
                 </div>
 
-                <label className="chat-sessions-search">
-                    <Search size={14} aria-hidden="true" />
+                <label className={styles.sessionsSearch}>
+                    <Search size={14} aria-hidden="true" className={styles.searchIcon} />
                     <input
                         type="search"
-                        className="glass-input"
+                        className={`glass-input ${styles.searchInput}`}
                         value={searchText}
                         placeholder={t('chat.sessions.searchPlaceholder')}
                         aria-label={t('chat.sessions.search')}
@@ -173,9 +173,9 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                 </label>
 
                 {searching ? (
-                    <ul className="chat-sessions-list" aria-busy={hits === null}>
+                    <ul className={styles.list} aria-busy={hits === null}>
                         {hits !== null && hits.length === 0 && (
-                            <li className="chat-sessions-empty">{t('chat.sessions.noMatches')}</li>
+                            <li className={styles.empty}>{t('chat.sessions.noMatches')}</li>
                         )}
                         {(hits ?? []).map((hit) => (
                             <li
@@ -184,25 +184,25 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                             >
                                 <button
                                     type="button"
-                                    className="chat-session-open"
+                                    className={styles.rowOpen}
                                     onClick={() => onSelect(hit.session_id)}
                                     title={hit.title.trim() || t('chat.sessions.untitled')}
                                 >
-                                    <Search size={14} className="chat-session-icon" />
-                                    <span className="chat-session-text">
-                                        <span className="chat-session-title ui-text-ellipsis">
+                                    <Search size={14} className={styles.rowIcon} />
+                                    <span className={styles.rowText}>
+                                        <span className={`${styles.rowTitle} ui-text-ellipsis`}>
                                             {hit.title.trim() || t('chat.sessions.untitled')}
                                         </span>
-                                        <span className="chat-session-snippet">{hit.snippet}</span>
+                                        <span className={styles.sessionSnippet}>{hit.snippet}</span>
                                     </span>
                                 </button>
                             </li>
                         ))}
                     </ul>
                 ) : (
-                <ul className="chat-sessions-list">
+                <ul className={styles.list}>
                     {sessions.length === 0 && (
-                        <li className="chat-sessions-empty">{t('chat.sessions.empty')}</li>
+                        <li className={styles.empty}>{t('chat.sessions.empty')}</li>
                     )}
                     {sessions.map((session) => {
                         const isActive = session.id === activeId;
@@ -214,7 +214,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                             >
                                 {renamingId === session.id ? (
                                     <form
-                                        className="chat-session-rename"
+                                        className={styles.sessionRename}
                                         onSubmit={(event) => {
                                             event.preventDefault();
                                             commitRename();
@@ -243,17 +243,17 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                                     <>
                                         <button
                                             type="button"
-                                            className="chat-session-open"
+                                            className={styles.rowOpen}
                                             onClick={() => onSelect(session.id)}
                                             title={title}
                                         >
-                                            <MessageSquare size={14} className="chat-session-icon" />
-                                            <span className="chat-session-text">
-                                                <span className="chat-session-title ui-text-ellipsis">
+                                            <MessageSquare size={14} className={styles.rowIcon} />
+                                            <span className={styles.rowText}>
+                                                <span className={`${styles.rowTitle} ui-text-ellipsis`}>
                                                     {title}
                                                 </span>
                                                 {session.preview && (
-                                                    <span className="chat-session-preview ui-text-ellipsis">
+                                                    <span className={`${styles.rowPreview} ui-text-ellipsis`}>
                                                         {session.preview}
                                                     </span>
                                                 )}

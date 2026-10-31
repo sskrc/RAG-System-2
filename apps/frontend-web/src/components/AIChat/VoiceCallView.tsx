@@ -8,6 +8,7 @@ import type { LiveShare, ShareSource } from './useLiveShare';
 import { SHARE_FRAME_INTERVAL_MS } from './useLiveShare';
 import type { VoiceConversation } from './useVoiceConversation';
 import ChatModelMenu from './ChatModelMenu';
+import { ComposerBar, ComposerFrame, ComposerNotice, ComposerShell, ComposerSpacer } from './ComposerFrame';
 import SelectMenu from '../common/SelectMenu';
 import styles from './VoiceCallView.module.css';
 
@@ -112,12 +113,12 @@ const VoiceCallView: React.FC<VoiceCallViewProps> = ({
                 </div>
             </div>
 
-            <div className={`chat-composer ${styles.bar}`}>
-                <div className="chat-composer-shell">
+            <ComposerFrame>
+                <ComposerShell>
                     <p className={styles.phase} role="status">
                         {phase === 'off' ? null : t(`chat.voiceChat.phases.${phase}`)}
                     </p>
-                    <div className="chat-composer-bar">
+                    <ComposerBar>
                         {shareChip('camera', camera, <Video size={14} aria-hidden="true" />)}
                         {shareChip('screen', screen, <MonitorUp size={14} aria-hidden="true" />)}
                         {conversation.voices.length > 1 && conversation.voice && (
@@ -131,7 +132,7 @@ const VoiceCallView: React.FC<VoiceCallViewProps> = ({
                                 />
                             </div>
                         )}
-                        <div className="chat-composer-spacer" />
+                        <ComposerSpacer />
                         <ChatModelMenu
                             models={models}
                             active={activeModel}
@@ -148,10 +149,10 @@ const VoiceCallView: React.FC<VoiceCallViewProps> = ({
                         >
                             <PhoneOff size={16} aria-hidden="true" />
                         </button>
-                    </div>
-                </div>
-                {notice && <div className="chat-composer-notice" role="status">{notice}</div>}
-            </div>
+                    </ComposerBar>
+                </ComposerShell>
+                {notice && <ComposerNotice>{notice}</ComposerNotice>}
+            </ComposerFrame>
         </section>
     );
 };

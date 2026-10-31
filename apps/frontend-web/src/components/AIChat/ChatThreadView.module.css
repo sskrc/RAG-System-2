@@ -24,11 +24,14 @@
   /* The list keeps its own place (useStickToBottom, the page above): the
      browser's anchoring would move scrollTop when rows change height. */
   overflow-anchor: none;
+  gap: var(--space-7);
+  padding: var(--space-8);
 }
 
 /* The list takes the focus when the reader clicks in it (tabIndex -1), so a
    key that scrolls it reaches useStickToBottom; it is not a control. */
 .messageList:focus {
+  /* no-outline: focus target for the list's key handling, not a control the user aims at */
   outline: none;
 }
 
@@ -38,10 +41,17 @@
   align-self: center;
   margin: var(--space-4) 0;
   padding: var(--space-2) var(--space-5);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--chat-border-color);
   border-radius: var(--radius-pill);
-  background: var(--surface-color);
-  color: var(--text-secondary);
+  background: var(--chat-surface-color);
+  color: var(--chat-text-secondary);
   font-size: var(--text-1);
   cursor: pointer;
+}
+
+@media (max-width: 768px), (max-height: 480px) {
+  .messageList {
+    gap: var(--space-6);
+    padding: var(--space-5);
+  }
 }

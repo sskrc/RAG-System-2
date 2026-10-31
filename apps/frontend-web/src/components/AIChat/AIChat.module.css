@@ -10,6 +10,25 @@
   overflow: hidden;
 }
 
+/* The chat and its list side by side. */
+.withSessions {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  gap: var(--space-5);
+}
+
+@media (max-width: 768px) {
+  .withSessions {
+    gap: 0;
+  }
+}
+
+/* The editor's Ctrl+L chat: the list is a drawer, so it takes no column. */
+.withSessions.withSessionsEmbedded {
+  gap: 0;
+}
+
 .conversationPanel {
   flex: 1;
   min-height: 0;
@@ -22,14 +41,14 @@
 .dropOverlay {
   position: absolute;
   inset: 12px;
-  border: 1px dashed var(--accent-primary);
-  background: var(--accent-soft);
+  border: 1px dashed var(--chat-accent-primary);
+  background: var(--chat-accent-soft);
   border-radius: var(--radius-3);
   z-index: 5;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-primary);
+  color: var(--chat-text-primary);
   font-size: var(--text-3);
   pointer-events: none;
 }

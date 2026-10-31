@@ -40,7 +40,7 @@ const ChatThreadView: React.FC<ChatThreadViewProps> = ({ messages, older, childr
     const firstKeyRef = useRef<string | undefined>(undefined);
 
     const rowTop = (element: HTMLElement, key: string) => {
-        const row = [...element.querySelectorAll<HTMLElement>('.chat-message')].find((candidate) => candidate.dataset.rowKey === key);
+        const row = [...element.querySelectorAll<HTMLElement>('[data-row-key]')].find((candidate) => candidate.dataset.rowKey === key);
         return row ? row.getBoundingClientRect().top - element.getBoundingClientRect().top : null;
     };
     const loadOlder = useEventCallback(() => {
@@ -93,7 +93,7 @@ const ChatThreadView: React.FC<ChatThreadViewProps> = ({ messages, older, childr
 
     return (
         <>
-            <div className={`chat-thread ui-oscroll ${styles.messageList}`} ref={scrollRef} onScroll={onScroll} onKeyDown={follow.onKeyDown} tabIndex={-1}>
+            <div className={`ui-oscroll ${styles.messageList}`} ref={scrollRef} onScroll={onScroll} onKeyDown={follow.onKeyDown} tabIndex={-1}>
                 {/* In the list, centred in what is above the composer: laid
                     over the whole panel, a short one put it under the box
                     (chat-ui-feedback-2026-10-29.md U5). */}

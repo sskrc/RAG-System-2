@@ -333,7 +333,7 @@ const TESTS = {
       const row = `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes('メモを見せる'))?.querySelector('button')`;
       if (!(await waitFor(cdp, `!!(${row})`, 40000))) return { ok: false, detail: 'session list' };
       await evaluate(cdp, `(${row}).click()`);
-      const tile = `[...document.querySelectorAll('.chat-message button')].find((b) => b.textContent.includes('notes.md') && !b.getAttribute('aria-label'))`;
+      const tile = `[...document.querySelectorAll('[data-row-key] button')].find((b) => b.textContent.includes('notes.md') && !b.getAttribute('aria-label'))`;
       if (!(await waitFor(cdp, `!!(${tile})`, 40000))) return { ok: false, detail: 'tile' };
       await evaluate(cdp, `(${tile}).click()`);
       if (!(await waitFor(cdp, `!!document.querySelector('.full-preview-card .monaco-editor .view-lines')`, 60000))) return { ok: false, detail: 'editor' };
@@ -376,13 +376,13 @@ const TESTS = {
       const row = `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes('メモを見せる'))?.querySelector('button')`;
       if (!(await waitFor(cdp, `!!(${row})`, 40000))) return { ok: false, detail: 'session list' };
       await evaluate(cdp, `(${row}).click()`);
-      const tile = `[...document.querySelectorAll('.chat-message button')].find((b) => b.textContent.includes('notes.md') && !b.getAttribute('aria-label'))`;
+      const tile = `[...document.querySelectorAll('[data-row-key] button')].find((b) => b.textContent.includes('notes.md') && !b.getAttribute('aria-label'))`;
       if (!(await waitFor(cdp, `!!(${tile})`, 40000))) return { ok: false, detail: 'tile' };
       const open = async () => {
         await evaluate(cdp, `(${tile}).click()`);
         return waitFor(cdp, `!!document.querySelector('.full-preview-card')`, 30000);
       };
-      const state = () => evaluate(cdp, `({ path: location.pathname, preview: !!document.querySelector('.full-preview-card'), chat: !!document.querySelector('.chat-message') })`);
+      const state = () => evaluate(cdp, `({ path: location.pathname, preview: !!document.querySelector('.full-preview-card'), chat: !!document.querySelector('[data-row-key]') })`);
       const opened = await open();
       await sleep(500);
       const length = await evaluate(cdp, `history.length`);

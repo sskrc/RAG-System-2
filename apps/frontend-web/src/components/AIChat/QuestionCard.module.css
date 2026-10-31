@@ -1,9 +1,9 @@
 .card {
   border-radius: var(--radius-2);
-  border: 1px solid var(--info-border);
-  background: var(--info-soft);
+  border: 1px solid var(--chat-info-border);
+  background: var(--chat-info-soft);
   padding: var(--space-4) var(--space-5);
-  color: var(--text-primary);
+  color: var(--chat-text-primary);
   font-size: var(--text-2);
   line-height: var(--leading-normal);
   display: flex;
@@ -15,7 +15,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  color: var(--info);
+  color: var(--chat-info);
   font-weight: var(--weight-semibold);
 }
 
@@ -40,8 +40,8 @@
   margin-right: var(--space-3);
   padding: 0 var(--space-3);
   border-radius: var(--radius-1);
-  border: 1px solid var(--info-border);
-  color: var(--info);
+  border: 1px solid var(--chat-info-border);
+  color: var(--chat-info);
   font-size: var(--text-1);
   font-weight: var(--weight-normal);
 }
@@ -58,9 +58,9 @@
   gap: var(--space-3);
   width: 100%;
   text-align: left;
-  border: 1px solid var(--border-color);
-  background: var(--surface-color);
-  color: var(--text-primary);
+  border: 1px solid var(--chat-border-color);
+  background: var(--chat-surface-color);
+  color: var(--chat-text-primary);
   border-radius: var(--radius-2);
   padding: var(--space-3) var(--space-4);
   cursor: pointer;
@@ -68,14 +68,14 @@
 }
 
 .optionChosen {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
+  border-color: var(--chat-accent-border);
+  background: var(--chat-accent-soft);
 }
 
 .optionMark {
   flex-shrink: 0;
   margin-top: var(--space-1);
-  color: var(--text-muted);
+  color: var(--chat-text-muted);
 }
 
 .optionText {
@@ -89,7 +89,7 @@
 }
 
 .optionDescription {
-  color: var(--text-muted);
+  color: var(--chat-text-muted);
   font-size: var(--text-1);
   overflow-wrap: anywhere;
 }
@@ -106,9 +106,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-  border: 1px solid var(--border-color);
-  background: var(--surface-color);
-  color: var(--text-primary);
+  border: 1px solid var(--chat-border-color);
+  background: var(--chat-surface-color);
+  color: var(--chat-text-primary);
   border-radius: var(--radius-2);
   padding: var(--space-3) var(--space-4);
   cursor: pointer;
@@ -124,9 +124,9 @@
   width: 100%;
   box-sizing: border-box;
   resize: vertical;
-  border: 1px solid var(--border-color);
-  background: var(--surface-color);
-  color: var(--text-primary);
+  border: 1px solid var(--chat-border-color);
+  background: var(--chat-surface-color);
+  color: var(--chat-text-primary);
   border-radius: var(--radius-2);
   padding: var(--space-3) var(--space-4);
   font: inherit;
@@ -143,9 +143,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-  border: 1px solid var(--info-border);
-  background: var(--surface-color);
-  color: var(--info);
+  border: 1px solid var(--chat-info-border);
+  background: var(--chat-surface-color);
+  color: var(--chat-info);
   border-radius: var(--radius-2);
   padding: var(--space-3) var(--space-4);
   cursor: pointer;
@@ -158,12 +158,12 @@
 }
 
 .hint {
-  color: var(--text-muted);
+  color: var(--chat-text-muted);
   font-size: var(--text-1);
 }
 
 .outcome {
-  color: var(--text-muted);
+  color: var(--chat-text-muted);
   font-size: var(--text-2);
   display: flex;
   flex-direction: column;
@@ -182,6 +182,6 @@
 }
 
 .outcomeAnswer {
-  color: var(--text-primary);
+  color: var(--chat-text-primary);
   overflow-wrap: anywhere;
 }

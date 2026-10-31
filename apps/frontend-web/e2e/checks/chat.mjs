@@ -15,7 +15,7 @@ const json = (o, status = 200) => ({ status, body: JSON.stringify(o) });
 const jsClick = (cdp, expr) => evaluate(cdp, `(() => { const el = (${expr}); if (!el) throw new Error('no element: ' + ${JSON.stringify(expr.slice(0, 80))}); el.click(); return true; })()`);
 const byButtonText = (text) => `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
 /** A line of the tool trace that opens, by the tool's name on it (the time follows the name). */
-const traceLine = (name) => `[...document.querySelectorAll('.chat-message button[aria-expanded]')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(name)}))`;
+const traceLine = (name) => `[...document.querySelectorAll('[data-row-key] button[aria-expanded]')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(name)}))`;
 const key = async (cdp, k, code, vk, modifiers = 0) => {
   await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers });
@@ -95,19 +95,19 @@ const openChat = async (routes, { height = 1000, inodes = [], init = '', args = 
     if (!(await waitFor(cdp, `!!(${row})`, 40000))) throw new Error('session list not ready');
     await jsClick(cdp, row);
   }
-  if (!(await waitFor(cdp, `document.querySelectorAll('.chat-message').length >= 2 && !!document.querySelector('.chat-session-row.is-active')`, 40000))) throw new Error('chat not ready');
+  if (!(await waitFor(cdp, `document.querySelectorAll('[data-row-key]').length >= 2 && !!document.querySelector('.chat-session-row.is-active')`, 40000))) throw new Error('chat not ready');
   await sleep(800);
   return cdp;
 };
 const send = async (cdp, text) => {
-  await evaluate(cdp, `(() => { const t = document.querySelector('.chat-composer-input'); t.focus(); return true; })()`);
+  await evaluate(cdp, `(() => { const t = document.querySelector('[class*=composerInput]'); t.focus(); return true; })()`);
   if (text) await cdp.send('Input.insertText', { text });
   if (!(await waitFor(cdp, `!document.querySelector('.chat-send-button').disabled`, 5000))) throw new Error('send disabled');
   await jsClick(cdp, `document.querySelector('.chat-send-button')`);
   if (!(await waitFor(cdp, `!!document.querySelector('.chat-send-button.is-stop')`, 8000))) throw new Error('not streaming');
 };
-const atBottom = `(() => { const t = document.querySelector('.chat-thread'); return t.scrollHeight - t.scrollTop - t.clientHeight < 4; })()`;
-const scrollTop = `document.querySelector('.chat-thread').scrollTop`;
+const atBottom = `(() => { const t = document.querySelector('[class*=messageList]'); return t.scrollHeight - t.scrollTop - t.clientHeight < 4; })()`;
+const scrollTop = `document.querySelector('[class*=messageList]').scrollTop`;
 
 /** A copy of a conversation under another id (its messages get their own ids). */
 const renamed = (conv, id, title) => conversation(id, title, conv.detail.messages.map((m) => ({ ...m, attachments: m.attachments })));
@@ -132,7 +132,7 @@ const TESTS = {
       const selected = await waitFor(cdp, `[...document.querySelectorAll('[role=listbox] [data-file-id][aria-selected=true]')].map((e) => e.dataset.fileId).join() === '711'`, 15000);
       const explorerTab = await evaluate(cdp, `!!document.querySelector('.ui-nav-item.is-active')?.textContent.includes('エクスプローラー')`);
       await evaluate(cdp, '(history.back(), true)');
-      const backInChat = await waitFor(cdp, `location.pathname === '/chat' && !!document.querySelector('.chat-thread')`, 10000);
+      const backInChat = await waitFor(cdp, `location.pathname === '/chat' && !!document.querySelector('[class*=messageList]')`, 10000);
       return { ok: at && selected && explorerTab && backInChat, detail: { at, selected, explorerTab, backInChat } };
     } finally { cdp.close(); }
   },
@@ -156,7 +156,7 @@ const TESTS = {
     };
     const cdp = await openChat(routesFor([conv], extra), { init: FAKE_FS_EVENTS });
     try {
-      const tile = `[...document.querySelectorAll('.chat-message')].pop()`;
+      const tile = `[...document.querySelectorAll('[data-row-key]')].pop()`;
       const fallback = await waitFor(cdp, `!!${tile}?.querySelector('.thumbnail-fallback')`, 10000);
       ready = true;
       await evaluate(cdp, `(window.__fsEmit({ type: 'attributes_changed', ino: 731, parent_ino: 2 }), true)`);
@@ -202,13 +202,13 @@ const TESTS = {
     const cdp = await openChat(routesFor([traceConversation, b]));
     try {
       await jsClick(cdp, traceLine('コードを実行'));
-      const opened = await waitFor(cdp, `!!document.querySelector('.chat-code-source')`, 5000);
+      const opened = await waitFor(cdp, `!!document.querySelector('[class*=codeSource]')`, 5000);
       await jsClick(cdp, traceLine('ツールを 3 回使いました'));
       const run = await waitFor(cdp, `${traceLine('ツールを 3 回使いました')}.getAttribute('aria-expanded') === 'true'`, 5000);
       await jsClick(cdp, `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes('(写し)')).querySelector('button')`);
-      const switched = await waitFor(cdp, `[...document.querySelectorAll('.chat-session-row.is-active')].some((r) => r.textContent.includes('(写し)')) && document.querySelectorAll('.chat-message').length >= 2 && !!${traceLine('コードを実行')}`, 10000);
+      const switched = await waitFor(cdp, `[...document.querySelectorAll('.chat-session-row.is-active')].some((r) => r.textContent.includes('(写し)')) && document.querySelectorAll('[data-row-key]').length >= 2 && !!${traceLine('コードを実行')}`, 10000);
       await sleep(600);
-      const codeAfter = await evaluate(cdp, `!!document.querySelector('.chat-code-source')`);
+      const codeAfter = await evaluate(cdp, `!!document.querySelector('[class*=codeSource]')`);
       const runAfter = await evaluate(cdp, `${traceLine('ツールを 3 回使いました')}.getAttribute('aria-expanded') === 'true'`);
       return { ok: opened && run && switched && !codeAfter && !runAfter, detail: { opened, run, switched, codeAfter, runAfter } };
     } finally { cdp.close(); }
@@ -220,17 +220,17 @@ const TESTS = {
     try {
       await evaluate(cdp, CONTROLLED_STREAM);
       await jsClick(cdp, traceLine('コードを実行'));
-      const opened = await waitFor(cdp, `!!document.querySelector('.chat-code-source')`, 5000);
-      await jsClick(cdp, `document.querySelector('.chat-message button[aria-label="編集"]')`);
-      const inComposer = await waitFor(cdp, `document.querySelector('.chat-composer-input').value.includes('1 + 1')`, 5000);
-      const cut = await waitFor(cdp, `document.querySelectorAll('.chat-message').length === 0`, 5000);
+      const opened = await waitFor(cdp, `!!document.querySelector('[class*=codeSource]')`, 5000);
+      await jsClick(cdp, `document.querySelector('[data-row-key] button[aria-label="編集"]')`);
+      const inComposer = await waitFor(cdp, `document.querySelector('[class*=composerInput]').value.includes('1 + 1')`, 5000);
+      const cut = await waitFor(cdp, `document.querySelectorAll('[data-row-key]').length === 0`, 5000);
       await send(cdp, '');
       await evaluate(cdp, `window.__chatPush([
         { type: 'session', session_id: 'c-code', title: '計算', user_seq: 1, assistant_seq: 2 },
         { type: 'tool_result', tool: 'run_code', call_id: 'r2', step: 1, label: 'run_code', code: 'print(2 + 2)', content: '4' },
       ])`);
       const redrawn = await waitFor(cdp, `!!${traceLine('コードを実行')}`, 8000);
-      const codeAfter = await evaluate(cdp, `!!document.querySelector('.chat-code-source')`);
+      const codeAfter = await evaluate(cdp, `!!document.querySelector('[class*=codeSource]')`);
       return { ok: opened && inComposer && cut && redrawn && !codeAfter, detail: { opened, inComposer, cut, redrawn, codeAfter } };
     } finally { cdp.close(); }
   },
@@ -248,9 +248,9 @@ const TESTS = {
       const followed = await evaluate(cdp, atBottom);
       // The reader scrolls up with the wheel: only that lets go of the bottom
       // (chat-stop-and-follow-2026-10-30.md CF1).
-      const box = await evaluate(cdp, `(() => { const r = document.querySelector('.chat-thread').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      const box = await evaluate(cdp, `(() => { const r = document.querySelector('[class*=messageList]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       for (let i = 0; i < 6; i += 1) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: -1500 });
-      await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); t.scrollTop = 0; return true; })()`);
+      await evaluate(cdp, `(() => { const t = document.querySelector('[class*=messageList]'); t.scrollTop = 0; return true; })()`);
       await sleep(300);
       await evaluate(cdp, `window.__chatPush([{ type: 'token', content: ${JSON.stringify('\n\n' + MARKDOWN_ANSWER)} }])`);
       await sleep(800);
@@ -274,9 +274,9 @@ const TESTS = {
     try {
       await evaluate(cdp, `(() => { const st = window.setTimeout; window.setTimeout = function (fn, ms, ...rest) { return ms === 7000 ? 0 : st.call(window, fn, ms, ...rest); }; return true; })()`);
       await send(cdp, '次の質問').catch(() => {});
-      const back = await waitFor(cdp, `document.querySelector('.chat-composer-input').value === '次の質問'`, 15000);
-      const notice = await evaluate(cdp, `document.querySelector('.chat-composer-notice')?.textContent || ''`);
-      const rows = await evaluate(cdp, `document.querySelectorAll('.chat-message').length`);
+      const back = await waitFor(cdp, `document.querySelector('[class*=composerInput]').value === '次の質問'`, 15000);
+      const notice = await evaluate(cdp, `document.querySelector('[class*=composerNotice]')?.textContent || ''`);
+      const rows = await evaluate(cdp, `document.querySelectorAll('[data-row-key]').length`);
       const idle = await evaluate(cdp, `!document.querySelector('.chat-send-button.is-stop')`);
       return { ok: back && notice.length > 0 && rows === 2 && idle, detail: { back, notice, rows, idle } };
     } finally { cdp.close(); }
@@ -287,14 +287,14 @@ const TESTS = {
     const cdp = await openChat(routesFor([runCodeConv]));
     try {
       const { root } = await cdp.send('DOM.getDocument', { depth: -1 });
-      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.chat-composer input[type=file]' });
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '[class*=composerFrame] input[type=file]' });
       await cdp.send('DOM.setFileInputFiles', { nodeId, files: [S('photo.png')] });
-      const picked = await waitFor(cdp, `document.querySelector('.chat-composer').textContent.includes('photo.png')`, 8000);
-      await evaluate(cdp, `(() => { const dt = new DataTransfer(); dt.items.add(new File(['# メモ\\n'], 'メモ.md', { type: 'text/markdown' })); const e = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }); document.querySelector('.chat-composer-input').dispatchEvent(e); return true; })()`);
-      const pasted = await waitFor(cdp, `document.querySelector('.chat-composer').textContent.includes('メモ.md')`, 8000);
-      const placeholder = await evaluate(cdp, `document.querySelector('.chat-composer-input').placeholder`);
-      await jsClick(cdp, `[...document.querySelectorAll('.chat-composer img[alt="photo.png"]')][0].parentElement.querySelector('button')`);
-      const removed = await waitFor(cdp, `!document.querySelector('.chat-composer').textContent.includes('photo.png')`, 5000);
+      const picked = await waitFor(cdp, `document.querySelector('[class*=composerFrame]').textContent.includes('photo.png')`, 8000);
+      await evaluate(cdp, `(() => { const dt = new DataTransfer(); dt.items.add(new File(['# メモ\\n'], 'メモ.md', { type: 'text/markdown' })); const e = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }); document.querySelector('[class*=composerInput]').dispatchEvent(e); return true; })()`);
+      const pasted = await waitFor(cdp, `document.querySelector('[class*=composerFrame]').textContent.includes('メモ.md')`, 8000);
+      const placeholder = await evaluate(cdp, `document.querySelector('[class*=composerInput]').placeholder`);
+      await jsClick(cdp, `[...document.querySelectorAll('[class*=composerFrame] img[alt="photo.png"]')][0].parentElement.querySelector('button')`);
+      const removed = await waitFor(cdp, `!document.querySelector('[class*=composerFrame]').textContent.includes('photo.png')`, 5000);
       const sendEnabled = await evaluate(cdp, `!document.querySelector('.chat-send-button').disabled`);
       return { ok: picked && pasted && removed && sendEnabled, detail: { picked, pasted, placeholder, removed, sendEnabled } };
     } finally { cdp.close(); }
@@ -307,16 +307,16 @@ const TESTS = {
     const cdp = await openChat(routesFor([opsConversation], execute));
     try {
       await evaluate(cdp, CONTROLLED_STREAM);
-      const count = (label) => `[...document.querySelectorAll('.chat-message span')].filter((e) => e.textContent.trim() === ${JSON.stringify(label)}).length`;
+      const count = (label) => `[...document.querySelectorAll('[data-row-key] span')].filter((e) => e.textContent.trim() === ${JSON.stringify(label)}).length`;
       // A card that ran goes: its operation is its line (chat-media-output-and-noise-2026-10-28.md).
-      const cards = `[...document.querySelectorAll('.chat-message button')].filter((b) => b.textContent.trim() === '実行').length`;
+      const cards = `[...document.querySelectorAll('[data-row-key] button')].filter((b) => b.textContent.trim() === '実行').length`;
       const cardsBefore = await evaluate(cdp, cards);
       const rejectedBefore = await evaluate(cdp, count('却下しました'));
-      await jsClick(cdp, `[...document.querySelectorAll('.chat-message button')].find((b) => b.textContent.trim() === '実行')`);
+      await jsClick(cdp, `[...document.querySelectorAll('[data-row-key] button')].find((b) => b.textContent.trim() === '実行')`);
       const executed = await waitFor(cdp, `${cards} === ${cardsBefore - 1}`, 8000);
       const followUp = await waitFor(cdp, `(window.__chatBodies || []).some((b) => b.operation_followup && b.operation_followup.operation_id === 'op-1' && b.operation_followup.outcome === 'approved' && b.hidden_user_message === true)`, 8000);
-      const rowsWhileFollowing = await evaluate(cdp, `document.querySelectorAll('.chat-message').length`);
-      await jsClick(cdp, `[...document.querySelectorAll('.chat-message button')].find((b) => b.textContent.trim() === '却下')`);
+      const rowsWhileFollowing = await evaluate(cdp, `document.querySelectorAll('[data-row-key]').length`);
+      await jsClick(cdp, `[...document.querySelectorAll('[data-row-key] button')].find((b) => b.textContent.trim() === '却下')`);
       const rejected = await waitFor(cdp, `${count('却下しました')} === ${rejectedBefore + 1}`, 5000);
       const waited = await evaluate(cdp, `!(window.__chatBodies || []).some((b) => b.operation_followup && b.operation_followup.outcome === 'rejected')`);
       await evaluate(cdp, `(window.__chatPush([{ type: 'token', content: '直しました。' }]), window.__chatClose(), true)`);
@@ -345,9 +345,9 @@ const TESTS = {
     };
     const cdp = await openChat(routesFor([running], replay));
     try {
-      const filled = await waitFor(cdp, `[...document.querySelectorAll('.chat-message')].pop().textContent.includes('再生された答えです。')`, 10000);
-      const card = await evaluate(cdp, `[...document.querySelectorAll('.chat-message')].pop().textContent.includes('query="議事録"')`);
-      const settled = await waitFor(cdp, `!document.querySelector('.chat-send-button.is-stop') && !document.querySelector('.chat-message .animate-spin')`, 8000);
+      const filled = await waitFor(cdp, `[...document.querySelectorAll('[data-row-key]')].pop().textContent.includes('再生された答えです。')`, 10000);
+      const card = await evaluate(cdp, `[...document.querySelectorAll('[data-row-key]')].pop().textContent.includes('query="議事録"')`);
+      const settled = await waitFor(cdp, `!document.querySelector('.chat-send-button.is-stop') && !document.querySelector('[data-row-key] .animate-spin')`, 8000);
       return { ok: filled && card && settled && streams === 1, detail: { filled, card, settled, streams } };
     } finally { cdp.close(); }
   },
@@ -361,7 +361,7 @@ const TESTS = {
     try {
       await evaluate(cdp, CONTROLLED_STREAM);
       await send(cdp, '考えて');
-      const card = `[...document.querySelectorAll('.chat-message')].at(-1).querySelector('[role=button][aria-expanded]')`;
+      const card = `[...document.querySelectorAll('[data-row-key]')].at(-1).querySelector('[role=button][aria-expanded]')`;
       // The row in the window: its line, where it ends in the line, and
       // whether a row of the line sits on the window's top edge.
       const shown = `(() => {
@@ -409,7 +409,7 @@ const TESTS = {
       if (process.env.SHOT) { const { shot } = await import('../lib.mjs'); await shot(cdp, 'thinking-window'); }
 
       const looks = await evaluate(cdp, `(() => {
-        const rows = [...document.querySelectorAll('.chat-message')];
+        const rows = [...document.querySelectorAll('[data-row-key]')];
         const user = rows.at(-2).querySelector('.markdown-content'), answer = rows.at(-1).querySelector('.markdown-content');
         const style = (e) => { const s = getComputedStyle(e); return { border: s.borderTopWidth, background: s.backgroundColor }; };
         const row = rows.at(-1).getBoundingClientRect(), column = answer.parentElement.getBoundingClientRect();
@@ -436,7 +436,7 @@ const TESTS = {
   'hover-copy': async () => {
     const cdp = await openChat(routesFor([runCodeConv]));
     try {
-      const btn = `document.querySelector('.chat-message button[aria-label="コピー"]')`;
+      const btn = `document.querySelector('[data-row-key] button[aria-label="コピー"]')`;
       const rest = await evaluate(cdp, `(() => { const s = getComputedStyle(${btn}); return [s.backgroundColor, s.color, s.borderRadius]; })()`);
       const box = await evaluate(cdp, `(() => { const r = ${btn}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
@@ -474,10 +474,10 @@ const TESTS = {
       if (!panel) { const { shot } = await import('./lib.mjs'); await shot(cdp, 'menu-debug'); return { ok: false, detail: { panel, text: (await evaluate(cdp, 'document.body.innerText')).slice(0, 400), errors: cdp.errors().slice(0, 3) } }; }
       await sleep(600);
       await click(cdp, `document.querySelector('.chat-model-chip')`);
-      const menu = await waitFor(cdp, `!!document.querySelector('.chat-model-menu')`, 5000);
+      const menu = await waitFor(cdp, `!!document.querySelector('[class*=modelMenu]')`, 5000);
       await key(cdp, 'Escape', 'Escape', 27);
       await sleep(600);
-      const menuGone = await evaluate(cdp, `!document.querySelector('.chat-model-menu')`);
+      const menuGone = await evaluate(cdp, `!document.querySelector('[class*=modelMenu]')`);
       const previewOpen = await evaluate(cdp, `!!document.querySelector('.full-preview-card')`);
       const panelOpen = await evaluate(cdp, `!!document.querySelector('.chat-model-chip')`);
       return { ok: panel && menu && menuGone && previewOpen && panelOpen, detail: { panel, menu, menuGone, previewOpen, panelOpen } };
@@ -494,7 +494,7 @@ const TESTS = {
     const cdp = await openChat(routesFor([long]));
     try {
       const openedAtBottom = await waitFor(cdp, atBottom, 8000);
-      const tail = await evaluate(cdp, `[...document.querySelectorAll('.chat-message')].at(-1).textContent.includes('最後の行 49')`);
+      const tail = await evaluate(cdp, `[...document.querySelectorAll('[data-row-key]')].at(-1).textContent.includes('最後の行 49')`);
       await evaluate(cdp, CONTROLLED_STREAM);
       await send(cdp, '続けて');
       await evaluate(cdp, `(async () => { for (let i = 0; i < 400; i += 1) { window.__chatPush([{ type: 'token', content: i % 10 === 9 ? '\\n\\n' : '答えの続き。' }]); if (i % 20 === 19) await new Promise((r) => setTimeout(r, 16)); } return true; })()`);
@@ -518,7 +518,7 @@ const TESTS = {
       await push(100);
       const followedFirst = await waitFor(cdp, atBottom, 8000);
       // The reader turns the wheel up over the list.
-      const box = await evaluate(cdp, `(() => { const r = document.querySelector('.chat-thread').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      const box = await evaluate(cdp, `(() => { const r = document.querySelector('[class*=messageList]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: -600 });
       await sleep(400);
       const left = await evaluate(cdp, scrollTop);
@@ -527,7 +527,7 @@ const TESTS = {
       const stayed = Math.abs((await evaluate(cdp, scrollTop)) - left) < 4;
       const notAtBottom = !(await evaluate(cdp, atBottom));
       // Back at the bottom (the reader's scroll), the next growth is followed again.
-      await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); t.scrollTop = t.scrollHeight; return true; })()`);
+      await evaluate(cdp, `(() => { const t = document.querySelector('[class*=messageList]'); t.scrollTop = t.scrollHeight; return true; })()`);
       await sleep(300);
       await push(100);
       const followedAgain = await waitFor(cdp, atBottom, 8000);
@@ -547,7 +547,7 @@ const TESTS = {
         { type: 'tool_draft', index: 0, tool: 'write_file', step: 1, lines: 0, bytes: 12 },
         { type: 'tool_draft', index: 0, tool: 'write_file', step: 1, lines: 40, bytes: 900, target: '/メモ/議事録.md' },
       ]), true)`);
-      const text = `document.querySelector('.chat-thread').innerText`;
+      const text = `document.querySelector('[class*=messageList]').innerText`;
       const growing = await waitFor(cdp, `${text}.includes('/メモ/議事録.md に書いています') && ${text}.includes('40 行')`, 5000);
       const cards = await evaluate(cdp, `[...document.querySelectorAll('[role=status]')].length`);
       await evaluate(cdp, `(window.__chatPush([
@@ -576,11 +576,11 @@ const TESTS = {
     };
     const cdp = await openChat(routesFor([newest], pages));
     try {
-      const first = `[...document.querySelectorAll('.chat-message')].find((m) => m.textContent.includes('質問 41'))`;
+      const first = `[...document.querySelectorAll('[data-row-key]')].find((m) => m.textContent.includes('質問 41'))`;
       const button = await waitFor(cdp, `!!${byButtonText('前のメッセージを読み込む')}`, 5000);
       // Scrolling to the top reads the page by itself (the button is for a reader who does not scroll).
-      const topBefore = await evaluate(cdp, `(() => { document.querySelector('.chat-thread').scrollTop = 0; return ${first}.getBoundingClientRect().top; })()`);
-      const loaded = await waitFor(cdp, `[...document.querySelectorAll('.chat-message')][0].textContent.includes('古い質問 0')`, 5000);
+      const topBefore = await evaluate(cdp, `(() => { document.querySelector('[class*=messageList]').scrollTop = 0; return ${first}.getBoundingClientRect().top; })()`);
+      const loaded = await waitFor(cdp, `[...document.querySelectorAll('[data-row-key]')][0].textContent.includes('古い質問 0')`, 5000);
       await sleep(300);
       const topAfter = await evaluate(cdp, `${first}.getBoundingClientRect().top`);
       const buttonGone = await evaluate(cdp, `!${byButtonText('前のメッセージを読み込む')}`);
@@ -604,10 +604,10 @@ const TESTS = {
     const cdp = await openChat(routesFor([cut], whole));
     try {
       await jsClick(cdp, traceLine('コードを実行'));
-      const note = await waitFor(cdp, `document.querySelector('.chat-thread').innerText.includes('以下略 (5000 字)')`, 5000);
+      const note = await waitFor(cdp, `document.querySelector('[class*=messageList]').innerText.includes('以下略 (5000 字)')`, 5000);
       await jsClick(cdp, byButtonText('全文を読み込む'));
-      const gone = await waitFor(cdp, `!document.querySelector('.chat-thread').innerText.includes('以下略')`, 5000);
-      const full = await waitFor(cdp, `document.querySelector('.chat-thread').innerText.includes('先頭だけではない全文の出力')`, 5000);
+      const gone = await waitFor(cdp, `!document.querySelector('[class*=messageList]').innerText.includes('以下略')`, 5000);
+      const full = await waitFor(cdp, `document.querySelector('[class*=messageList]').innerText.includes('先頭だけではない全文の出力')`, 5000);
       return { ok: note && gone && full, detail: { note, gone, full } };
     } finally { cdp.close(); }
   },
@@ -627,17 +627,17 @@ const TESTS = {
       await waitFor(cdp, `!!(${chip})`, 8000);
       // The chip grows and shrinks with the depth's word, but the buttons on
       // the bar's left stay where they are (chat-composer-narrow-bar-2026-10-29.md).
-      const icons = `[...document.querySelectorAll('.chat-composer-bar > .chat-composer-icon, .chat-composer-bar > .chat-mode-chip')].map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)].join(':'); }).join(' ')`;
+      const icons = `[...document.querySelectorAll('[class*=composerBar] > .chat-composer-icon, [class*=composerBar] > .chat-mode-chip')].map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)].join(':'); }).join(' ')`;
       const iconsBefore = await evaluate(cdp, icons);
       await jsClick(cdp, chip);
-      const slider = `document.querySelector('.chat-model-menu input[type="range"]')`;
+      const slider = `document.querySelector('[class*=modelMenu] input[type="range"]')`;
       const shown = await waitFor(cdp, `!!(${slider})`, 4000);
       const range = await evaluate(cdp, `[${slider}.max, ${slider}.value, ${slider}.getAttribute('aria-valuetext')]`);
       if (process.env.SHOT) { const { shot } = await import('../lib.mjs'); await shot(cdp, 'thinking-slider'); }
       await evaluate(cdp, `(() => { const el = ${slider}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '5'); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       const label = await evaluate(cdp, `${slider}.getAttribute('aria-valuetext')`);
       if (process.env.SHOT) { const { shot } = await import('../lib.mjs'); await shot(cdp, 'thinking-slider-max'); }
-      const chipText = await evaluate(cdp, `${chip}.querySelector('.chat-model-chip-effort')?.textContent ?? ''`);
+      const chipText = await evaluate(cdp, `${chip}.querySelector('[class*=chipEffort]')?.textContent ?? ''`);
       const iconsAfter = await evaluate(cdp, icons);
       const kept = await evaluate(cdp, `localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('aiChat.thinkingLevel')) || '')`);
       await key(cdp, 'Escape', 'Escape', 27);
@@ -646,10 +646,10 @@ const TESTS = {
       // While it answers the menu still opens, says the pick is for the next
       // message, and a pick goes with the next one (U1).
       await jsClick(cdp, chip);
-      const whileAnswering = await waitFor(cdp, `!!(${slider}) && document.querySelector('.chat-model-menu').textContent.includes('次のメッセージから')`, 4000);
+      const whileAnswering = await waitFor(cdp, `!!(${slider}) && document.querySelector('[class*=modelMenu]').textContent.includes('次のメッセージから')`, 4000);
       if (process.env.SHOT) { const { shot } = await import('../lib.mjs'); await shot(cdp, 'thinking-while-answering'); }
       await evaluate(cdp, `(() => { const el = ${slider}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '0'); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-      const chipOff = await evaluate(cdp, `${chip}.querySelector('.chat-model-chip-effort')?.textContent ?? ''`);
+      const chipOff = await evaluate(cdp, `${chip}.querySelector('[class*=chipEffort]')?.textContent ?? ''`);
       const iconsOff = await evaluate(cdp, icons);
       const ok = shown && range.join(',') === '5,2,中' && label === '最大' && chipText === '最大' && kept === 'max' && body?.thinking_level === 'max' && body?.thinking === true
         && whileAnswering && chipOff === 'Thinking なし' && iconsBefore === iconsAfter && iconsBefore === iconsOff;
@@ -673,8 +673,8 @@ const TESTS = {
         await waitFor(cdp, `!!(${sendButton})`, 8000);
         await sleep(600);
         await jsClick(cdp, byButtonText('できること'));
-        await waitFor(cdp, `!!document.querySelector('.chat-result-grid')`, 4000);
-        const guide = await evaluate(cdp, `document.querySelector('.chat-result-grid').textContent`);
+        await waitFor(cdp, `!!document.querySelector('[class*=capabilityGuide]')`, 4000);
+        const guide = await evaluate(cdp, `document.querySelector('[class*=capabilityGuide]').textContent`);
         return { mic: await evaluate(cdp, mic), greySend: await evaluate(cdp, greySend), imageGuide: guide.includes('画像生成'), musicGuide: guide.includes('音楽生成') };
       } finally { cdp.close(); }
     };
@@ -719,12 +719,12 @@ const TESTS = {
         return true;
       };
       const picked = offered && (await pick());
-      const said = await waitFor(cdp, `document.querySelector('.chat-message [role="status"]')?.textContent.includes('/docs/街.jpg に保存しました')`, 8000);
+      const said = await waitFor(cdp, `document.querySelector('[data-row-key] [role="status"]')?.textContent.includes('/docs/街.jpg に保存しました')`, 8000);
       if (process.env.SHOT) await (await import('../lib.mjs')).shot(cdp, 'file-saved');
       const body = saved[0];
       refuse = true;
       const pickedAgain = await pick();
-      const refused = await waitFor(cdp, `document.querySelector('.chat-message [role="status"]')?.textContent.includes('保存できませんでした')`, 8000);
+      const refused = await waitFor(cdp, `document.querySelector('[data-row-key] [role="status"]')?.textContent.includes('保存できませんでした')`, 8000);
       const closed = await evaluate(cdp, `!document.querySelector('[role="dialog"]')`);
       return { ok: offered && picked && said && body?.parent_path === '/docs' && pickedAgain && refused && closed && saved.length === 2, detail: { offered, picked, said, body, pickedAgain, refused, closed, saved: saved.length } };
     } finally { cdp.close(); }
@@ -747,12 +747,12 @@ const TESTS = {
     };
     const cdp = await openChat(routesFor([conv], extra));
     try {
-      const folded = await waitFor(cdp, `!!document.querySelector('.chat-message details') && document.querySelector('.chat-message details').textContent.includes('机の上に赤いマグカップ')`, 10000);
-      const closed = await evaluate(cdp, `!document.querySelector('.chat-message details').open`);
-      await jsClick(cdp, `document.querySelector('.chat-message details summary')`);
+      const folded = await waitFor(cdp, `!!document.querySelector('[data-row-key] details') && document.querySelector('[data-row-key] details').textContent.includes('机の上に赤いマグカップ')`, 10000);
+      const closed = await evaluate(cdp, `!document.querySelector('[data-row-key] details').open`);
+      await jsClick(cdp, `document.querySelector('[data-row-key] details summary')`);
       if (process.env.SHOT) await (await import('../lib.mjs')).shot(cdp, 'camera-words');
       await jsClick(cdp, `document.querySelector('button[aria-label="見えたものの文を消す"]')`);
-      const gone = await waitFor(cdp, `!document.querySelector('.chat-message details') && !document.body.textContent.includes('赤いマグカップ')`, 8000);
+      const gone = await waitFor(cdp, `!document.querySelector('[data-row-key] details') && !document.body.textContent.includes('赤いマグカップ')`, 8000);
       const marker = await evaluate(cdp, `document.body.textContent.includes('カメラ・画面の画像 (保存なし)')`);
       return { ok: folded && closed && gone && marker && deleted.length === 1, detail: { folded, closed, gone, marker, deleted: deleted.length } };
     } finally { cdp.close(); }
@@ -773,7 +773,7 @@ const TESTS = {
       const sendAt = await evaluate(cdp, rect(sendButton));
       await jsClick(cdp, sendButton);
       const call = `document.querySelector('section[aria-label="音声会話"]')`;
-      const opened = await waitFor(cdp, `!!(${call}) && !document.querySelector('.chat-composer-input') && !document.querySelector('.chat-thread')`, 8000);
+      const opened = await waitFor(cdp, `!!(${call}) && !document.querySelector('[class*=composerInput]') && !document.querySelector('[class*=messageList]')`, 8000);
       const listening = await waitFor(cdp, `${call}.textContent.includes('聞いています')`, 8000);
       // The end is where the button that opened the conversation was.
       const endButton = `${call}.querySelector('button[aria-label="終了"]')`;
@@ -782,7 +782,7 @@ const TESTS = {
       const thinkingOff = await evaluate(cdp, `${chip}.textContent.includes('Thinking なし')`);
       await SHOT(cdp, 'voice-call');
       await jsClick(cdp, chip);
-      const slider = `document.querySelector('.chat-model-menu input[type="range"]')`;
+      const slider = `document.querySelector('[class*=modelMenu] input[type="range"]')`;
       const sliderShown = await waitFor(cdp, `!!(${slider})`, 4000);
       await evaluate(cdp, `(() => { const el = ${slider}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '3'); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await SHOT(cdp, 'voice-call-thinking');
@@ -805,10 +805,10 @@ const TESTS = {
       const screen = await waitFor(cdp, shown('screen'), 8000);
       await SHOT(cdp, 'voice-call-screen');
       await jsClick(cdp, endButton);
-      const closed = await waitFor(cdp, `!(${call}) && !!document.querySelector('.chat-composer-input')`, 8000);
+      const closed = await waitFor(cdp, `!(${call}) && !!document.querySelector('[class*=composerInput]')`, 8000);
       // The box's own thinking is as it was: nothing of the call was kept.
       const kept = await evaluate(cdp, `[localStorage.getItem('aiChat.thinking.1000'), localStorage.getItem('aiChat.thinkingLevel.1000')]`);
-      const noReadButtons = await evaluate(cdp, `![...document.querySelectorAll('.chat-message button')].some((b) => b.getAttribute('aria-label') === '読み上げ')`);
+      const noReadButtons = await evaluate(cdp, `![...document.querySelectorAll('[data-row-key] button')].some((b) => b.getAttribute('aria-label') === '読み上げ')`);
       const samePlace = JSON.stringify(sendAt) === JSON.stringify(endAt);
       const ok = offered && opened && listening && samePlace && thinkingOff && sliderShown && thinkingHigh && voiceKept && camera && cameraWide && screen && closed
         && kept.every((v) => v === null) && noReadButtons;

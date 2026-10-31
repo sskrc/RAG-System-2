@@ -87,9 +87,9 @@ const ComposerAttachments: React.FC<ComposerAttachmentsProps> = ({ attachments, 
                                                 : t('chat.attachments.text')} · ${formatBytes(attachment.size)}`}
                                 </div>
                                 {attachment.uploadState === 'uploading' && (
-                                    <div className="ai-tool-progress-track chat-media-upload-track">
+                                    <div className={`ai-tool-progress-track ${styles.uploadTrack}`}>
                                         <div
-                                            className="chat-media-upload-bar"
+                                            className={styles.uploadBar}
                                             style={{ width: `${Math.round((attachment.uploadProgress ?? 0) * 100)}%` }}
                                         />
                                     </div>
