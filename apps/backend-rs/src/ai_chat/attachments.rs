@@ -187,6 +187,26 @@ pub(super) fn text_from_bytes(bytes: &[u8], max_chars: usize) -> String {
     trim_text(&text, max_chars)
 }
 
+/// The words of a document (PDF, Office, OpenDocument, RTF) as the model
+/// reads them, cut to `max_chars`: the extraction the index uses, through the
+/// converter sandbox (ai-router-2026-11-01.md A5). The bytes of such a file
+/// are not text, so when no words come out the answer is what the model is
+/// told instead, never the bytes.
+pub(super) async fn document_words(name: &str, bytes: Vec<u8>, max_chars: usize) -> Result<String, String> {
+    let config = crate::common::document_text::DocumentTextConfig::from_env(super::CHAT_WORK_KIND);
+    let result = crate::common::document_text::extract_document_text_async(name.to_string(), bytes, config).await;
+    let words = trim_text(&result.text, max_chars);
+    if !words.is_empty() {
+        return Ok(words);
+    }
+    tracing::warn!(name, method = %result.method, warnings = %result.warnings.join("; "), "no words came out of a document of the chat");
+    Err(if result.retry {
+        format!("{name} から文字を取り出せませんでした。文書を読む仕組みが今は動いていません。")
+    } else {
+        format!("{name} から文字を取り出せませんでした。壊れているか、文字のない文書 (画像だけをスキャンした PDF など) かもしれません。")
+    })
+}
+
 pub(super) async fn prepare_attachment_context(
     state: &ChatContext,
     uid: u32,
@@ -279,10 +299,14 @@ pub(super) async fn prepare_attachment_context(
                 } else {
                     extracted = "画像を読み取れませんでした。".to_string();
                 }
+            } else if is_document_attachment(att) {
+                // Before the text arm: a document whose MIME type begins with
+                // `text/` (an RTF) is still not text.
+                extracted = document_words(name, bytes, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS / 2)
+                    .await
+                    .unwrap_or_else(|told| told);
             } else if is_text_attachment(att) {
                 extracted = text_from_bytes(&bytes, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS);
-            } else if is_document_attachment(att) {
-                extracted = text_from_bytes(&bytes, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS / 2);
             }
         } else {
             extracted = trim_text(payload, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS);
@@ -414,3 +438,80 @@ mod request_limit_tests {
         assert_eq!(ok(request(vec![data_file("a.pdf", 3000), data_file("b.pdf", 3000)])).await, Ok(()), "0 is no limit");
     }
 }
+
+/// A docx that says `text`: a zip with the one part the extraction reads.
+#[cfg(test)]
+pub(super) fn docx_saying(text: &str) -> Vec<u8> {
+    use std::io::Write;
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    writer
+        .start_file("word/document.xml", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated))
+        .unwrap();
+    writer.write_all(format!("<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:t>{text}</w:t></w:p></w:body></w:document>").as_bytes()).unwrap();
+    writer.finish().unwrap().into_inner()
+}
+
+#[cfg(test)]
+mod document_tests {
+    use super::*;
+
+    fn document(name: &str, mime: &str, bytes: &[u8]) -> ChatAttachment {
+        ChatAttachment {
+            kind: "document".to_string(),
+            name: name.to_string(),
+            mime: mime.to_string(),
+            size: bytes.len(),
+            data: Some(format!("data:{mime};base64,{}", BASE64_STANDARD.encode(bytes))),
+            ..Default::default()
+        }
+    }
+
+    /// The words of a docx and an rtf come out, cut where asked; a file that
+    /// is no docx is told as "no words came out" and its bytes are not given.
+    #[tokio::test]
+    async fn a_documents_words_come_out_and_a_broken_one_is_told() {
+        let docx = docx_saying("Hello docx words");
+        assert_eq!(document_words("a.docx", docx.clone(), 1000).await.unwrap(), "Hello docx words");
+        assert_eq!(document_words("a.docx", docx, 5).await.unwrap(), "Hello", "cut to the limit");
+        assert_eq!(document_words("a.rtf", br"{\rtf1\ansi Hello rtf\par}".to_vec(), 1000).await.unwrap(), "Hello rtf");
+        let told = document_words("broken.docx", b"PK-not-a-zip SECRETBYTES".to_vec(), 1000).await.unwrap_err();
+        assert!(told.contains("broken.docx") && told.contains("文字を取り出せませんでした"), "{told}");
+        assert!(!told.contains("SECRETBYTES"), "{told}");
+    }
+
+    /// An attachment that is a document gives the model its words (an RTF
+    /// whose MIME type begins with `text/` too), and one that gives none
+    /// says so, in place of the bytes read as text.
+    #[tokio::test]
+    async fn a_document_attachment_reaches_the_model_as_words() {
+        let state = crate::api::test_support::test_chat();
+        let request = ChatRequest {
+            text: "読んで".to_string(),
+            attachments: vec![
+                document("memo.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", &docx_saying("Quarterly budget")),
+                document("note.rtf", "text/rtf", br"{\rtf1\ansi Meeting notes\par}"),
+                document("broken.docx", "application/octet-stream", b"not a zip SECRETBYTES"),
+                document("scan.pdf", "application/pdf", b"%PDF-1.4 SECRETBYTES"),
+            ],
+            ..Default::default()
+        };
+        let context = prepare_attachment_context(
+            &state,
+            1000,
+            &request,
+            &TurnModels::for_test(&state),
+            "読んで",
+            super::super::language::Language::Ja,
+            &Progress::Silent,
+        )
+        .await;
+        let text = context.text;
+        assert!(text.contains("Quarterly budget") && text.contains("Meeting notes"), "{text}");
+        for name in ["broken.docx", "scan.pdf"] {
+            let block = text.split("---").find(|block| block.contains(name)).unwrap_or_default();
+            assert!(block.contains("文字を取り出せませんでした"), "{name}: {text}");
+        }
+        assert!(!text.contains("SECRETBYTES") && !text.contains("PK"), "{text}");
+    }
+}
+

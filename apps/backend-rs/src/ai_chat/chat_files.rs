@@ -235,10 +235,19 @@ pub(super) fn list_chat_files(state: &ChatContext, uid: u32, call: &ToolCall, st
 }
 
 /// A text the file reads as, for `read_file`: what is text is read, a
-/// recording is told to be read with the media tools, and the rest is its
-/// bytes as text, as a file of the storage is.
+/// recording is told to be read with the media tools, a document gives its
+/// words (a document that gives none is an error), and the rest is its bytes
+/// as text, as a file of the storage is.
 pub(super) async fn read_text(file: &ChatFile, max_chars: usize) -> Result<String, ToolError> {
     let ext = file.extension();
+    if is_document_extension(&ext) {
+        // Its words, not its bytes (a PDF's bytes are no text), whatever MIME
+        // type it was sent as.
+        let bytes = super::fs_helpers::read_capped(&file.path, super::fs_helpers::read_tool_max_file_bytes())
+            .await
+            .map_err(ToolError::final_error)?;
+        return super::attachments::document_words(&file.name, bytes, max_chars).await.map_err(ToolError::final_error);
+    }
     let is_text = file.kind == "text"
         || file.mime.starts_with("text/")
         || crate::common::media_types::ext_info_at_async(&ext, &file.path)
@@ -463,6 +472,22 @@ mod tests {
         let recording = ChatFile { name: "talk.mp3".into(), mime: "audio/mpeg".into(), kind: "document".into(), ..file };
         let said = read_text(&recording, 100).await.unwrap();
         assert!(said.contains("media_transcript") && said.contains(&recording.reference()), "{said}");
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// A document of the conversation reads as its words; one that gives none
+    /// is an error that does not repeat, not its bytes as text.
+    #[tokio::test]
+    async fn a_document_is_read_as_its_words() {
+        let (state, pool, _floor) = chat();
+        let docx = super::super::attachments::docx_saying("Hello chat docx");
+        let (turn, sent, _) = test_conversation(&state, OWNER, ("memo.docx", "application/octet-stream", &docx), ("chart.png", "image/png", b"png")).await;
+        let file = resolve(&state, OWNER, Some(&turn.session_id), &sent).unwrap();
+        assert_eq!(read_text(&file, 100).await.unwrap(), "Hello chat docx");
+        std::fs::write(&file.path, b"not a zip SECRETBYTES").unwrap();
+        let error = read_text(&file, 100).await.unwrap_err();
+        assert!(error.contains("文字を取り出せませんでした") && !error.contains("SECRETBYTES"), "{error}");
+        assert_eq!(error.kind, Failure::Final);
         let _ = std::fs::remove_dir_all(pool);
     }
 

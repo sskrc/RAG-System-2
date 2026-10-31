@@ -1,31 +1,43 @@
-//! Document text extraction (PDF / Office / XML / RTF) and the subprocess plumbing it needs.
+//! The text of a document (PDF / Office / OpenDocument / XML / RTF) and the
+//! subprocess plumbing it needs, for everything that reads a document: the
+//! RAG index worker and the chat (an attachment, a file of the conversation).
 //!
-//! Split out of the former single workers/rag_index_worker.rs (6,628 lines).
+//! The index kept this to itself (the old workers/rag_index_worker/documents.rs)
+//! while the chat read a PDF as its bytes (ai-router-2026-11-01.md A5). One
+//! extraction, through the converter sandbox, serves both
+//! (chat-document-text-2026-11-01.md).
 
-use super::*;
+use crate::common::media_types::is_document_extension;
+use crate::common::text::{decode_text_bytes, normalize_whitespace};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::sync::OnceLock;
+use std::time::Duration;
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub(super) struct DocumentTextResult {
-    pub(super) text: String,
-    pub(super) method: String,
-    pub(super) warnings: Vec<String>,
+pub struct DocumentTextResult {
+    pub text: String,
+    pub method: String,
+    pub warnings: Vec<String>,
     /// Nothing was learned about the document: the extractor did not run (the
     /// converter broker was out of reach, or dropped the run), which says
     /// nothing of the document, and a later try may read it. A document that
     /// an extractor ran on and could not read is not this: it is indexed by
     /// its name (security-review-2026-10-10.md SD-16).
     #[serde(default)]
-    pub(super) retry: bool,
+    pub retry: bool,
 }
 
 /// A scratch directory `<prefix>-<uuid>` that goes when dropped.
-pub(super) fn temp_workspace(prefix: &str) -> crate::common::scratch::ScratchPath {
-    let dir = crate::common::scratch::work_dir(super::WORK_KIND).join(format!("{}-{}", prefix, Uuid::new_v4()));
+fn temp_workspace(work_kind: &str, prefix: &str) -> crate::common::scratch::ScratchPath {
+    let dir = crate::common::scratch::work_dir(work_kind).join(format!("{}-{}", prefix, Uuid::new_v4()));
     let _ = std::fs::create_dir_all(&dir);
     crate::common::scratch::ScratchPath::new(dir)
 }
 
-pub(super) fn extract_xml_text(data: &[u8]) -> String {
+fn extract_xml_text(data: &[u8]) -> String {
     let Ok(text) = std::str::from_utf8(data) else {
         return String::new();
     };
@@ -79,10 +91,10 @@ fn xlsx_sheet_pattern() -> &'static Regex {
 /// stop at the size an entry declares, so a small document could unpack to
 /// tens of GB into memory (security-review-2026-10-06.md SR-30). A part past
 /// its limit is skipped with a warning; the index keeps 4 MiB of text anyway.
-pub(super) const ZIP_XML_PART_MAX_BYTES: u64 = 32 * 1024 * 1024;
-pub(super) const ZIP_XML_TOTAL_MAX_BYTES: u64 = 64 * 1024 * 1024;
+const ZIP_XML_PART_MAX_BYTES: u64 = 32 * 1024 * 1024;
+const ZIP_XML_TOTAL_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
-pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult {
+fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult {
     use std::io::Cursor;
     let mut warnings = Vec::new();
     let mut archive = match crate::common::zip_open::open(Cursor::new(data)) {
@@ -167,7 +179,7 @@ fn rtf_patterns() -> &'static [Regex; 3] {
     })
 }
 
-pub(super) fn extract_rtf_text(data: &[u8], mime: &str) -> DocumentTextResult {
+fn extract_rtf_text(data: &[u8], mime: &str) -> DocumentTextResult {
     let decoded = decode_text_bytes(data, mime, None);
     let text = rtf_patterns()
         .iter()
@@ -228,7 +240,7 @@ fn extraction_result(
 /// (rag-index), so one that a crafted document took over kept its HOME and
 /// scratch directory, and with them the documents of whoever was indexed
 /// after (security-review-2026-10-07.md SC-18).
-pub(super) fn extract_pdf_text(source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
+fn extract_pdf_text(source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
     if which("pdftotext").is_none() {
         return DocumentTextResult {
             text: String::new(),
@@ -250,7 +262,7 @@ fn pdf_text(mut command: crate::common::converter::Converter, source_path: &Path
     extraction_result("pdftotext", output, |text| text.trim().to_string())
 }
 
-pub(super) fn extract_with_soffice(source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
+fn extract_with_soffice(source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
     let Some(program) = ["soffice", "libreoffice"].into_iter().find(|name| which(name).is_some()) else {
         return DocumentTextResult {
             text: String::new(),
@@ -282,52 +294,103 @@ fn soffice_text(mut command: crate::common::converter::Converter, source_path: &
     extraction_result("soffice", output, normalize_whitespace)
 }
 
-pub(super) fn extract_document_text(
-    filename: &str,
-    file_bytes: &[u8],
-    config: &RuntimeConfig,
-) -> DocumentTextResult {
-    let ext = file_ext_lower(filename);
-    match ext.as_str() {
-        "pdf" => {
-            let workspace = temp_workspace("rag-pdf");
-            let input_path = workspace.path().join(format!("input.{}", ext));
-            let _ = std::fs::write(&input_path, file_bytes);
-            let result = extract_pdf_text(&input_path, config.pdf_to_text_timeout_seconds);
-            drop(workspace);
-            result
-        }
-        "docx" | "pptx" | "xlsx" | "odt" | "ods" | "odp" => extract_zip_xml_text(file_bytes, &ext),
-        "rtf" => extract_rtf_text(file_bytes, "text/rtf"),
-        "doc" | "ppt" | "xls" => {
-            let workspace = temp_workspace("rag-soffice-src");
-            let input_path = workspace.path().join(format!("input.{}", ext));
-            let _ = std::fs::write(&input_path, file_bytes);
-            let result = extract_with_soffice(&input_path, config.soffice_timeout_seconds);
-            drop(workspace);
-            result
-        }
-        _ => {
-            if is_document_extension(&ext) {
-                let workspace = temp_workspace("rag-doc");
-                let input_path = workspace.path().join(format!("input.{}", ext));
-                let _ = std::fs::write(&input_path, file_bytes);
-                let result = extract_with_soffice(&input_path, config.soffice_timeout_seconds);
-                drop(workspace);
-                result
-            } else {
-                DocumentTextResult {
-                    text: String::new(),
-                    method: "none".to_string(),
-                    warnings: vec![format!("unsupported document extension: {ext}")],
-                    ..Default::default()
-                }
-            }
+/// Where and how long the extractors run. The index worker and the chat each
+/// have a work directory of their own (`scratch::work_dir`), and read the
+/// timeouts from the same settings.
+#[derive(Debug, Clone)]
+pub struct DocumentTextConfig {
+    /// The kind of the work directory the input is written in.
+    pub work_kind: &'static str,
+    pub pdf_to_text_timeout_seconds: u64,
+    pub soffice_timeout_seconds: u64,
+}
+
+impl DocumentTextConfig {
+    const DEFAULT_PDFTOTEXT_TIMEOUT_SECONDS: u64 = 60;
+    const DEFAULT_SOFFICE_TIMEOUT_SECONDS: u64 = 60;
+
+    pub fn from_env(work_kind: &'static str) -> Self {
+        Self {
+            work_kind,
+            pdf_to_text_timeout_seconds: crate::common::env::env_u64(
+                "AI_DOCUMENT_PDFTOTEXT_TIMEOUT_SECONDS",
+                Self::DEFAULT_PDFTOTEXT_TIMEOUT_SECONDS,
+            ),
+            soffice_timeout_seconds: crate::common::env::env_u64(
+                "AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS",
+                Self::DEFAULT_SOFFICE_TIMEOUT_SECONDS,
+            ),
         }
     }
 }
 
-pub(super) fn which(program: &str) -> Option<String> {
+/// `file_bytes` in a file of the work directory (named `input.<ext>`, which
+/// is all the extractor sees of the name), and `run` on it. The file goes
+/// when this returns. A file that could not be written says nothing of the
+/// document, so it is tried again later.
+fn with_input_file(
+    config: &DocumentTextConfig,
+    prefix: &str,
+    ext: &str,
+    file_bytes: &[u8],
+    run: impl FnOnce(&Path) -> DocumentTextResult,
+) -> DocumentTextResult {
+    let workspace = temp_workspace(config.work_kind, prefix);
+    let input_path = workspace.path().join(format!("input.{ext}"));
+    if let Err(error) = std::fs::write(&input_path, file_bytes) {
+        return DocumentTextResult {
+            method: "workspace".to_string(),
+            warnings: vec![format!("failed to write the input: {error}")],
+            retry: true,
+            ..Default::default()
+        };
+    }
+    run(&input_path)
+}
+
+/// The text of a document (PDF / Office / OpenDocument / RTF) by its name's
+/// extension, through the converter sandbox. Blocking: pdftotext and soffice
+/// run up to their timeouts ([`extract_document_text_async`] for a caller on
+/// the runtime).
+pub fn extract_document_text(filename: &str, file_bytes: &[u8], config: &DocumentTextConfig) -> DocumentTextResult {
+    let ext = crate::common::media_types::extension_lower(filename).unwrap_or_default();
+    match ext.as_str() {
+        "pdf" => with_input_file(config, "rag-pdf", &ext, file_bytes, |path| {
+            extract_pdf_text(path, config.pdf_to_text_timeout_seconds)
+        }),
+        "docx" | "pptx" | "xlsx" | "odt" | "ods" | "odp" => extract_zip_xml_text(file_bytes, &ext),
+        "rtf" => extract_rtf_text(file_bytes, "text/rtf"),
+        // The old binary formats, and any other kind the app calls a document.
+        _ if is_document_extension(&ext) => with_input_file(config, "rag-soffice-src", &ext, file_bytes, |path| {
+            extract_with_soffice(path, config.soffice_timeout_seconds)
+        }),
+        _ => DocumentTextResult {
+            text: String::new(),
+            method: "none".to_string(),
+            warnings: vec![format!("unsupported document extension: {ext}")],
+            ..Default::default()
+        },
+    }
+}
+
+/// [`extract_document_text`] on a blocking thread. A thread that did not
+/// finish says nothing of the document either, so it is tried again.
+pub async fn extract_document_text_async(
+    filename: String,
+    file_bytes: Vec<u8>,
+    config: DocumentTextConfig,
+) -> DocumentTextResult {
+    tokio::task::spawn_blocking(move || extract_document_text(&filename, &file_bytes, &config))
+        .await
+        .unwrap_or_else(|error| DocumentTextResult {
+            method: "extraction".to_string(),
+            warnings: vec![format!("the extraction did not finish: {error}")],
+            retry: true,
+            ..Default::default()
+        })
+}
+
+fn which(program: &str) -> Option<String> {
     let path = crate::common::env::env_raw("PATH")?;
     for candidate in std::env::split_paths(&path) {
         let full = candidate.join(program);
@@ -362,13 +425,6 @@ mod tests {
         assert!(!run(Ok(ran(1, ""))).retry, "a document it could not read");
         let text = run(Ok(ran(0, " the words \n")));
         assert!(!text.retry && text.text == "the words");
-
-        let cannot_run = DocumentTextResult { method: "pdftotext".to_string(), warnings: vec!["no broker".to_string()], retry: true, ..Default::default() };
-        let error = super::units::document_units_from("a.pdf", Some("/a.pdf"), cannot_run).unwrap_err();
-        assert!(error.contains("pdftotext") && error.contains("no broker"), "{error}");
-        let unreadable = DocumentTextResult { method: "pdftotext".to_string(), warnings: vec!["exited with 1".to_string()], ..Default::default() };
-        let units = super::units::document_units_from("a.pdf", Some("/a.pdf"), unreadable).unwrap();
-        assert_eq!(units.len(), 1, "indexed by its name");
     }
 
     /// A one-page PDF that says `text`, with its cross-reference table.
@@ -536,5 +592,46 @@ mod tests {
         let result = extract_rtf_text(rtf, "application/rtf");
         assert_eq!(result.method, "rtf");
         assert_eq!(result.text, "Hello world");
+    }
+
+    fn config() -> DocumentTextConfig {
+        DocumentTextConfig { work_kind: "document-text-tests", pdf_to_text_timeout_seconds: 60, soffice_timeout_seconds: 120 }
+    }
+
+    /// By the name's extension, with no tool to run: a docx and an odt are
+    /// read from their XML, an rtf from its text, and the same bytes under a
+    /// name this does not know are not read at all.
+    #[test]
+    fn a_document_is_read_by_its_extension() {
+        let docx = ooxml(&[("word/document.xml", b"<w:document xmlns:w=\"urn:w\"><w:p><w:t>Hello docx</w:t></w:p></w:document>")]);
+        let result = extract_document_text("memo.DOCX", &docx, &config());
+        assert_eq!((result.text.as_str(), result.method.as_str()), ("Hello docx", "zip_xml"), "{result:?}");
+        let odt = ooxml(&[("content.xml", b"<office:document-content xmlns:office=\"urn:o\" xmlns:text=\"urn:t\"><text:p>Hello odt</text:p></office:document-content>")]);
+        assert_eq!(extract_document_text("memo.odt", &odt, &config()).text, "Hello odt");
+        let rtf = extract_document_text("memo.rtf", br"{\rtf1\ansi Hello rtf\par}", &config());
+        assert_eq!((rtf.text.as_str(), rtf.method.as_str()), ("Hello rtf", "rtf"), "{rtf:?}");
+        let unknown = extract_document_text("memo.xyzzy", &docx, &config());
+        assert!(unknown.text.is_empty() && unknown.method == "none" && !unknown.retry, "{unknown:?}");
+    }
+
+    /// A file that is not what its name says gives no text and a reason, and
+    /// is no reason to try it again (the extractor ran, the document is
+    /// what is wrong).
+    #[test]
+    fn a_broken_document_gives_no_text_and_a_reason() {
+        let result = extract_document_text("memo.docx", b"this is not a zip", &config());
+        assert!(result.text.is_empty() && !result.retry, "{result:?}");
+        assert!(result.warnings.iter().any(|warning| warning.contains("failed to open archive")), "{result:?}");
+        // An archive with none of a docx's parts has nothing to read either.
+        let empty = ooxml(&[("other.xml", b"<a>x</a>")]);
+        assert!(extract_document_text("memo.docx", &empty, &config()).text.is_empty());
+    }
+
+    /// The async door gives what the blocking one does.
+    #[tokio::test]
+    async fn the_async_door_gives_the_same_text() {
+        let docx = ooxml(&[("word/document.xml", b"<d><t>Hello async</t></d>")]);
+        let result = extract_document_text_async("a.docx".to_string(), docx, config()).await;
+        assert_eq!(result.text, "Hello async");
     }
 }

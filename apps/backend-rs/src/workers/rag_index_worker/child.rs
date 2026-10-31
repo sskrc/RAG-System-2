@@ -69,12 +69,14 @@ mod tests {
         let converters = ["ffmpeg::ffmpeg(", "ffmpeg::ffprobe(", "Converter::new(", "Converter::in_workspace(", "Converter::with_network("];
         let (mut contained_seen, mut converters_seen) = (0, 0);
         // This worker's files, and the Whisper service's, which runs the
-        // whisper.cpp binaries.
+        // whisper.cpp binaries; and the document extraction the worker shares
+        // with the chat, which starts pdftotext and soffice.
         let entries = ["src/workers/rag_index_worker", "core/src/whisper_service"]
             .into_iter()
-            .flat_map(|dir| std::fs::read_dir(root.join(dir)).unwrap());
-        for entry in entries {
-            let path = entry.unwrap().path();
+            .flat_map(|dir| std::fs::read_dir(root.join(dir)).unwrap())
+            .map(|entry| entry.unwrap().path())
+            .chain([root.join("src/common/document_text.rs")]);
+        for path in entries {
             let source = std::fs::read_to_string(&path).unwrap();
             // The code, not its tests.
             let code = source.split("#[cfg(test)]").next().unwrap_or_default();
@@ -93,7 +95,7 @@ mod tests {
             }
         }
         // The two whisper.cpp binaries (the Whisper service's); ffmpeg for
-        // the Whisper service's audio, pdftotext and soffice. A video's
+        // the Whisper service's audio, pdftotext and soffice (`common::document_text`). A video's
         // frames are `common::video_extract`'s, built on the converter.
         assert!(contained_seen >= 2, "found only {contained_seen} commands; did the files move?");
         assert!(converters_seen >= 3, "found only {converters_seen} converters; did the files move?");

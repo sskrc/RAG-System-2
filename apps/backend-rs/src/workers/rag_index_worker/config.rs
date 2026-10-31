@@ -22,8 +22,6 @@ pub(super) const DELETE_QUEUE_NAME: &str = TaskKind::RagDelete.queue();
 /// Renames / moves land here instead of on the index queue: updating the
 /// stored name and path needs no GPU stage.
 pub(super) const REPATH_QUEUE_NAME: &str = TaskKind::RagRepath.queue();
-pub(super) const DEFAULT_PDFTOTEXT_TIMEOUT_SECONDS: u64 = 60;
-pub(super) const DEFAULT_SOFFICE_TIMEOUT_SECONDS: u64 = 60;
 pub(super) const DEFAULT_REMOTE_CONFIG_REFRESH_SECONDS: u64 = 30;
 pub(super) const DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS: u64 = 180;
 pub(super) const DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS: u64 = 300;
@@ -45,8 +43,7 @@ pub(super) struct RuntimeConfig {
     pub(super) vector_size: usize,
     pub(super) embedding: EmbeddingRuntime,
     pub(super) remote_config_refresh_seconds: u64,
-    pub(super) pdf_to_text_timeout_seconds: u64,
-    pub(super) soffice_timeout_seconds: u64,
+    pub(super) document_text: crate::common::document_text::DocumentTextConfig,
 }
 
 /// What the worker reads from the backend's settings, and what the batch
@@ -90,14 +87,7 @@ impl RuntimeConfig {
                 "AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS",
                 DEFAULT_REMOTE_CONFIG_REFRESH_SECONDS,
             ),
-            pdf_to_text_timeout_seconds: env_u64(
-                "AI_DOCUMENT_PDFTOTEXT_TIMEOUT_SECONDS",
-                DEFAULT_PDFTOTEXT_TIMEOUT_SECONDS,
-            ),
-            soffice_timeout_seconds: env_u64(
-                "AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS",
-                DEFAULT_SOFFICE_TIMEOUT_SECONDS,
-            ),
+            document_text: crate::common::document_text::DocumentTextConfig::from_env(WORK_KIND),
         })
     }
 }
