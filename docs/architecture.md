@@ -22,10 +22,11 @@ GPU を使うモデル (OCR・顔・画像埋め込み・文字起こし・埋�
 
 ## backend-rs の内部構成
 
-backend-rs は 2 つのクレートの Cargo の workspace です。
+backend-rs は 3 つのクレートの Cargo の workspace です。
 
 - rag-core ([apps/backend-rs/core/](../apps/backend-rs/core/)): バックエンドが無くても動くものと、バックエンドが土台にするもの。設定と環境・HTTP のクライアント・GPU の調停とインベントリ・変換器とその仲介・ネイティブのバイナリの選び方・文字起こし・Whisper サービス。バイナリは `whisper_service`・`rag_convert_run`・`llama-native-launcher` で、AI ノードはこのクレートの前の 2 つだけを組みます (バックエンドのクレートは組まない)。
 - fs ([apps/backend-rs/src/](../apps/backend-rs/src/)): バックエンド。rag-core のモジュールを `common::*` として再エクスポートし、その上に下の役割を持ちます。ライブラリが外に出すのは、バイナリの入口 (`entry`) だけです (使われない `pub` の項目は、rustc の dead_code と CI の clippy が止めます)。
+- ai-router ([apps/backend-rs/router/](../apps/backend-rs/router/)): AI の機能を RAG-System から分けるサーバー AI-Router。rag-core だけに頼り、fs は使いません。バイナリは `ai_router`。いま動くのは骨組み (トークン・表・束・`/v1/capabilities`・管理の CLI) までで、[ai-router.md](ai-router.md) に書いてあります。
 
 バックエンドは 1 プロセスで次の役割を兼ねる Rust モノリスです。
 
