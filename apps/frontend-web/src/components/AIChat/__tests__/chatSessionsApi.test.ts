@@ -3,6 +3,7 @@ import { ApiError } from '../../../lib/api';
 import {
     hydrateStoredMessage,
     hydrateStoredMessages,
+    isChatBusy,
     isTurnInProgress,
     restoreAbridgedTrace,
     stopChatTurn,
@@ -163,6 +164,14 @@ describe('a turn still running (PA-194)', () => {
         expect(isTurnInProgress(new ApiError({ kind: 'client', status: 409, code: 'conflict', message: 'x' }))).toBe(false);
         expect(isTurnInProgress(new ApiError({ kind: 'network', message: 'Failed to fetch' }))).toBe(false);
         expect(isTurnInProgress(new Error('409'))).toBe(false);
+    });
+
+    it('tells the busy chat apart from a conversation that is still answering', () => {
+        const busy = new ApiError({ kind: 'client', status: 429, code: 'chat_busy', message: 'The chat is running as many answers as it may' });
+        expect(isChatBusy(busy)).toBe(true);
+        expect(isTurnInProgress(busy)).toBe(false);
+        expect(isChatBusy(new ApiError({ kind: 'client', status: 429, code: 'too_many_requests', message: 'x' }))).toBe(false);
+        expect(isChatBusy(new ApiError({ kind: 'network', message: 'Failed to fetch' }))).toBe(false);
     });
 
     it('stops the conversation it is given, and reads 404 as nothing to stop', async () => {

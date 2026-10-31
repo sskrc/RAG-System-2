@@ -167,6 +167,14 @@ export const isTurnInProgress = (error: unknown): boolean =>
     isApiError(error) && error.status === 409 && error.code === 'turn_in_progress';
 
 /**
+ * The server refused a message because it is running as many answers as it
+ * may, in all or for this user (`chat_busy`, ai-router-2026-11-01.md A3).
+ * Nothing was written: the message can be sent again in a moment.
+ */
+export const isChatBusy = (error: unknown): boolean =>
+    isApiError(error) && error.status === 429 && error.code === 'chat_busy';
+
+/**
  * The number (seq) the server gave the visible message `fromEnd` places
  * from the end (1 = the last), if it is a user message. For an edit made
  * before the turn's `session` event told the screen the number: that message

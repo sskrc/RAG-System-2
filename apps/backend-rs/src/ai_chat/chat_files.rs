@@ -267,6 +267,7 @@ pub(super) async fn read_text(file: &ChatFile, max_chars: usize) -> Result<Strin
 /// to the model as a storage's picture is, the rest is read.
 pub(super) async fn open_original(
     state: &ChatContext,
+    uid: u32,
     file: &ChatFile,
     query: &str,
     max_chars: usize,
@@ -274,7 +275,7 @@ pub(super) async fn open_original(
     language: super::language::Language,
 ) -> Result<OriginalFileContent, ToolError> {
     if super::image_copy::can_copy(&file.extension()) {
-        return Ok(super::fs_helpers::analyze_image_at(state, &file.name, &file.path, &file.extension(), query, models, language).await?);
+        return Ok(super::fs_helpers::analyze_image_at(state, uid, &file.name, &file.path, &file.extension(), query, models, language).await?);
     }
     Ok(OriginalFileContent { text: read_text(file, max_chars).await?, llm_images: Vec::new() })
 }

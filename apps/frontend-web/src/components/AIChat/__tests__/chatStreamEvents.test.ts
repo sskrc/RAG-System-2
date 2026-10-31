@@ -96,6 +96,8 @@ describe('progress lines', () => {
     it("says what the turn waits on, with a download's bytes", () => {
         expect(withStatus(answering(), { stage: 'model_downloading', completed: 5, total: 10 })).toMatchObject({ statusStage: 'model_downloading', statusProgress: { completed: 5, total: 10 } });
         expect(withStatus(answering(), { stage: 'queue_wait', total: 0 }).statusProgress).toBeUndefined();
+        expect(withStatus(answering(), { stage: 'slot_wait', ahead: 3 })).toMatchObject({ statusStage: 'slot_wait', statusAhead: 3 });
+        expect(withStatus(answering(), { stage: 'inference' }).statusAhead).toBeUndefined();
         expect(downloadStageLabel({ completed: 5, total: 10 }, 'DL', (n) => `${n}B`)).toBe('DL 50% (5B / 10B)');
         expect(downloadStageLabel(undefined, 'DL', String)).toBe('DL');
     });

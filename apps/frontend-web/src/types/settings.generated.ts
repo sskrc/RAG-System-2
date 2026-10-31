@@ -394,6 +394,24 @@ separation_max_minutes: number,
  */
 ai_chat_files_max_bytes_per_user: number, 
 /**
+ * How many chat turns run at once, in all (ai-router-2026-11-01.md A3):
+ * a turn started past it is refused with `chat_busy`. A turn is the
+ * whole of an answer, including a conversation's own turns and a
+ * request that names no conversation. 0 turns the limit off.
+ */
+ai_chat_max_turns: number, 
+/**
+ * How many chat turns one user runs at once (refused with `chat_busy`
+ * past it). 0 turns the limit off.
+ */
+ai_chat_max_turns_per_user: number, 
+/**
+ * How long a call waits for a free slot of a model row (the row's
+ * `max_parallel`) before it fails. The slots go to the users in turn
+ * (`llm_slots`), so a user with many calls does not hold up the rest.
+ */
+ai_llm_slot_wait_seconds: number, 
+/**
  * What one user's jobs may hold for download at once: the outputs of the
  * ones that finished and the room the running ones were admitted for.
  * They go when downloaded or after a day. 0 turns the limit off.
@@ -811,6 +829,9 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_index_batch_size": 128,
   "separation_max_minutes": 30,
   "ai_chat_files_max_bytes_per_user": 21474836480,
+  "ai_chat_max_turns": 16,
+  "ai_chat_max_turns_per_user": 3,
+  "ai_llm_slot_wait_seconds": 600,
   "user_job_downloads_max_bytes_per_user": 10737418240,
   "ai_endpoints": [
     {

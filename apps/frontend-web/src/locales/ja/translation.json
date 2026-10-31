@@ -2413,6 +2413,7 @@
         },
         "olderMessages": "前のメッセージを読み込む",
         "stageQueueWait": "キューで待機中...",
+        "stageSlotWait": "順番待ち (前に {{ahead}} 件)",
         "stageModelLoading": "モデル読み込み中...",
         "stageModelDownloading": "モデルをダウンロード中...",
         "stageTranscribing": "文字起こし中",
@@ -2549,7 +2550,8 @@
         },
         "errors": {
             "failedToConnect": "エラー: AI サービスへの接続に失敗しました。",
-            "turnInProgress": "この会話では前の返答をまだ生成しています。終わってからもう一度送信してください。"
+            "turnInProgress": "この会話では前の返答をまだ生成しています。終わってからもう一度送信してください。",
+            "chatBusy": "いま混み合っていて、返答を始められません。少し待ってからもう一度送信してください。"
         },
         "toolTrace": {
             "sourceFile": "元ファイル",

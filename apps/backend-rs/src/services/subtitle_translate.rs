@@ -467,6 +467,10 @@ pub struct Translator<'a> {
     catalog: &'a ModelCatalog<Pulls>,
     slots: &'a crate::common::llm_slots::LlmSlots,
     cache: &'a TranslationCache,
+    /// Whose calls these are, for the order the row's slots are given in,
+    /// and how long a call waits for one.
+    user: String,
+    slot_wait: std::time::Duration,
 }
 
 impl<'a> Translator<'a> {
@@ -476,8 +480,10 @@ impl<'a> Translator<'a> {
         catalog: &'a ModelCatalog<Pulls>,
         slots: &'a crate::common::llm_slots::LlmSlots,
         cache: &'a TranslationCache,
+        user: String,
+        slot_wait: std::time::Duration,
     ) -> Self {
-        Self { client: LlmClient::new(row, http).with_thinking(ThinkingAsk::Least), catalog, slots, cache }
+        Self { client: LlmClient::new(row, http).with_thinking(ThinkingAsk::Least), catalog, slots, cache, user, slot_wait }
     }
 
     /// One call: the model's translation of each of `sources` (`None` where
@@ -492,7 +498,7 @@ impl<'a> Translator<'a> {
             serde_json::json!({"role": "system", "content": system}),
             serde_json::json!({"role": "user", "content": request_body(context, sources, language, limits.as_deref(), dub.as_ref().and_then(|dub| dub.too_long))}),
         ];
-        let _slot = self.slots.acquire(self.client.row()).await;
+        let _slot = self.slots.acquire(self.client.row(), &self.user, self.slot_wait).await.map_err(|timeout| timeout.to_string())?;
         // The row's model, used for the call (the arbiter's table).
         let _model = crate::common::gpu_group::use_llm(
             self.client.row(),
@@ -683,7 +689,7 @@ mod tests {
 
     fn translator<'a>(row: &LlmModel, parts: &'a Parts) -> Translator<'a> {
         let http = LlmHttp { ai: reqwest::Client::new(), external: reqwest::Client::new() };
-        Translator::new(row, &http, &parts.0, &parts.1, &parts.2)
+        Translator::new(row, &http, &parts.0, &parts.1, &parts.2, "uid:1".to_string(), std::time::Duration::from_secs(5))
     }
 
     fn texts(cues: &[TranslatedCue]) -> Vec<&str> {

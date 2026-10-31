@@ -1269,6 +1269,7 @@ pub(super) fn direct_image_max_bytes() -> usize {
 /// path.
 pub(super) async fn analyze_image_at(
     state: &ChatContext,
+    uid: u32,
     name: &str,
     path: &FsPath,
     ext: &str,
@@ -1303,7 +1304,7 @@ pub(super) async fn analyze_image_at(
     }
     let model = resolve_image_model(state, models).await?;
     let prompt = language.image_description_prompt(query);
-    let caption = analyze_image(state, &model, &copy.bytes, copy.mime, &prompt).await?;
+    let caption = analyze_image(state, &model, uid, &copy.bytes, copy.mime, &prompt).await?;
     Ok(OriginalFileContent {
         text: caption,
         llm_images: Vec::new(),
@@ -1312,6 +1313,7 @@ pub(super) async fn analyze_image_at(
 
 pub(super) async fn analyze_original_file(
     state: &ChatContext,
+    uid: u32,
     inode: &Inode,
     query: &str,
     max_chars: usize,
@@ -1331,7 +1333,7 @@ pub(super) async fn analyze_original_file(
         });
     }
     if super::image_copy::can_copy(&ext) {
-        return analyze_image_at(state, &inode.name, &path, &ext, query, models, language).await;
+        return analyze_image_at(state, uid, &inode.name, &path, &ext, query, models, language).await;
     }
     let text = read_text_file_blocking(&path, max_chars)?;
     Ok(OriginalFileContent {

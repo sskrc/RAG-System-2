@@ -268,7 +268,7 @@ pub(super) async fn prepare_attachment_context(
                     if let Ok(caption) = match copy {
                         Ok(copy) => {
                             let prompt = language.image_description_prompt(query_text);
-                            analyze_image(state, model, &copy.bytes, copy.mime, &prompt).await
+                            analyze_image(state, model, uid, &copy.bytes, copy.mime, &prompt).await
                         }
                         Err(error) => Err(error),
                     } {
@@ -359,7 +359,7 @@ mod tests {
             &json!([{"service": "ollama", "url": server.url, "group": "gpu1", "model": "m"}]).to_string(),
         );
         let row = crate::common::config::llm_models(&rows, &Default::default()).remove(0);
-        let result = endless_server::within(analyze_image(&state, &row, b"x", "image/png", "q")).await;
+        let result = endless_server::within(analyze_image(&state, &row, 1000, b"x", "image/png", "q")).await;
         assert!(result.unwrap_err().contains("larger than"));
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
     }

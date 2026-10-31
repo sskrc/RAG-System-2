@@ -18,6 +18,7 @@ use crate::common::config::{
 };
 use crate::common::arbiter::gpu::LeaseClass;
 use crate::common::llm_bundles::{choose_member, chat_target, ChatTarget};
+use crate::common::llm_slots::Patience;
 use crate::common::row_choice::RowUse;
 use crate::common::llm::{LlmClient, LlmHttp, ReplySink};
 use crate::common::thinking::{ThinkingAsk, ThinkingLevel};
@@ -213,12 +214,13 @@ impl ReplySink for StepEvents<'_> {
     }
 }
 
-/// One model step of the agent loop. While streaming, the pieces go to
-/// `events` (`StepEvents`), and a stop of the turn ends the reply where it
-/// is (PA-194).
+/// One model step of the agent loop, for `uid`. While streaming, the pieces
+/// go to `events` (`StepEvents`), and a stop of the turn ends the reply where
+/// it is (PA-194).
 pub(super) async fn chat_once(
     state: &ChatContext,
     client: &LlmClient,
+    uid: u32,
     messages: Vec<Value>,
     tools: Option<Vec<Value>>,
     stream: bool,
@@ -227,11 +229,31 @@ pub(super) async fn chat_once(
 ) -> Result<AssistantReply, String> {
     let mut sink = StepEvents { tx: events, step, drafts: Default::default() };
     // One of the row's slots for the call, and only for it
-    // (chat-features-2026-10-22.md L). A turn stopped while waiting gets no reply.
-    let _slot = tokio::select! {
-        slot = state.llm_slots.acquire(client.row()) => slot,
+    // (chat-features-2026-10-22.md L). The slots go to the users in turn, and
+    // a call that waits says how many are ahead of it. A turn stopped while
+    // waiting gets no reply.
+    let waited = std::sync::atomic::AtomicBool::new(false);
+    let user = slot_user(uid);
+    let slot = tokio::select! {
+        slot = state.llm_slots.acquire_noting(
+            client.row(),
+            &user,
+            Patience::up_to(slot_wait(state)),
+            |ahead| {
+                waited.store(true, std::sync::atomic::Ordering::Relaxed);
+                if let Some(tx) = events {
+                    let _ = tx.try_send(json!({"type": "status", "stage": "slot_wait", "ahead": ahead}));
+                }
+            },
+        ) => slot.map_err(|timeout| timeout.to_string())?,
         _ = until_turn_stopped() => return Ok(AssistantReply::default()),
     };
+    let _slot = slot;
+    // The wait is over: the answer's status goes back to what it was before
+    // the queue.
+    if let (true, Some(tx)) = (waited.load(std::sync::atomic::Ordering::Relaxed), events) {
+        let _ = tx.try_send(json!({"type": "status", "stage": "inference"}));
+    }
     // The row's model, used for the call and only for it: another call of
     // the same model goes on beside it, a different one on the group waits,
     // and nobody unloads the model while it answers
@@ -241,6 +263,20 @@ pub(super) async fn chat_once(
         _ = until_turn_stopped() => return Ok(AssistantReply::default()),
     };
     client.chat(&state.llm_models, messages, tools, stream, &mut sink, until_turn_stopped()).await
+}
+
+/// The user the tests' calls are made for.
+#[cfg(test)]
+const TEST_UID: u32 = 1000;
+
+/// The user a call of `uid`'s is, for the order the row's slots are given in.
+fn slot_user(uid: u32) -> String {
+    crate::common::llm_slots::user_of_uid(uid)
+}
+
+/// How long a call waits for a slot of a row, as the settings say.
+fn slot_wait(state: &ChatContext) -> Duration {
+    Duration::from_secs(state.settings.current().ai_llm_slot_wait_seconds)
 }
 
 /// A model the index worker needs (`api::ai_chat::make_llm_ready`): its
@@ -317,12 +353,21 @@ pub(super) async fn resolve_image_model(state: &ChatContext, models: &TurnModels
 pub(super) async fn analyze_image(
     state: &ChatContext,
     row: &LlmModel,
+    uid: u32,
     bytes: &[u8],
     mime: &str,
     prompt: &str,
 ) -> Result<String, String> {
-    // The row's model, used for the description (the caption's rows are the
-    // same as the chat's when the model is shared: it is not loaded again).
+    // One of the row's slots, as a step of the chat takes (the description
+    // is a call of the same row; before, it took none and went past the
+    // slots' limit and their order), and then the row's model, used for the
+    // description (the caption's rows are the same as the chat's when the
+    // model is shared: it is not loaded again).
+    let _slot = state
+        .llm_slots
+        .acquire(row, &slot_user(uid), slot_wait(state))
+        .await
+        .map_err(|timeout| timeout.to_string())?;
     let _model = crate::common::gpu_group::use_llm(row, LeaseClass::Interactive, crate::common::gpu_group::CHAT_MODEL_WAIT)
         .await
         .map_err(|busy| busy.to_string())?;
@@ -584,7 +629,7 @@ mod chat_once_tests {
             })
         };
         let started = std::time::Instant::now();
-        let reply = run_turn_stoppable(stop, async { chat_once(&state, &client, vec![], None, true, Some(&tx), Some(1)).await })
+        let reply = run_turn_stoppable(stop, async { chat_once(&state, &client, TEST_UID, vec![], None, true, Some(&tx), Some(1)).await })
             .await
             .expect("a stopped reply is still a reply");
         drop(tx);
@@ -616,7 +661,7 @@ mod chat_once_tests {
         let client = client_for(&state, &row);
         let call = tokio::spawn({
             let state = state.clone();
-            async move { chat_once(&state, &client, vec![], None, true, None, None).await }
+            async move { chat_once(&state, &client, TEST_UID, vec![], None, true, None, None).await }
         });
         let started = std::time::Instant::now();
         while users() != Some(1) {
@@ -637,7 +682,7 @@ mod chat_once_tests {
         let chat = |base: String, stream: bool| {
             let client = client_for(&state, &openai_row(base));
             let state = state.clone();
-            async move { chat_once(&state, &client, vec![], None, stream, None, None).await }
+            async move { chat_once(&state, &client, TEST_UID, vec![], None, stream, None, None).await }
         };
         let started = std::time::Instant::now();
         // A streamed line with no newline.
@@ -690,7 +735,7 @@ mod chat_once_tests {
                     &json!([{"service": "openai", "url": url, "group": "gpu1", "model": format!("m{limit}"), "max_parallel": limit}]).to_string(),
                 );
                 let client = client_for(&state, &crate::common::config::llm_models(&rows, &Default::default())[0]);
-                let calls = (0..3).map(|_| chat_once(&state, &client, vec![], None, false, None, None));
+                let calls = (0..3).map(|_| chat_once(&state, &client, TEST_UID, vec![], None, false, None, None));
                 futures::future::join_all(calls).await.into_iter().for_each(|reply| assert_eq!(reply.unwrap().content, "ok"));
             }
         };
@@ -734,25 +779,25 @@ mod chat_once_tests {
         let efforts = || bodies.lock().unwrap().drain(..).map(|body| body["reasoning_effort"].clone()).collect::<Vec<_>>();
 
         let on = TurnModels::resolve(&state, None).unwrap();
-        chat_once(&state, on.client(), vec![], None, false, None, None).await.unwrap();
+        chat_once(&state, on.client(), TEST_UID, vec![], None, false, None, None).await.unwrap();
         let child = on.on(&state, &on.rows()[1]);
-        chat_once(&state, child.client(), vec![], None, false, None, None).await.unwrap();
+        chat_once(&state, child.client(), TEST_UID, vec![], None, false, None, None).await.unwrap();
         assert_eq!(efforts(), [json!("high"), json!("low")]);
 
         let off = TurnModels::resolve(&state, None).unwrap().with_thinking(Some(false));
         assert_eq!(off.thinking_switch(), Some(false));
-        chat_once(&state, off.client(), vec![], None, false, None, None).await.unwrap();
+        chat_once(&state, off.client(), TEST_UID, vec![], None, false, None, None).await.unwrap();
         let child = off.on(&state, &off.rows()[1]);
-        chat_once(&state, child.client(), vec![], None, false, None, None).await.unwrap();
+        chat_once(&state, child.client(), TEST_UID, vec![], None, false, None, None).await.unwrap();
         assert_eq!(efforts(), [json!("none"), json!("none")]);
 
         // The depth the user chose: a row uses it where it offers it, and a
         // task's child follows it by the same rule.
         let medium = TurnModels::resolve(&state, None).unwrap().with_thinking_level(Some(ThinkingLevel::Medium));
         assert_eq!(medium.thinking_level_chosen(), Some(ThinkingLevel::Medium));
-        chat_once(&state, medium.client(), vec![], None, false, None, None).await.unwrap();
+        chat_once(&state, medium.client(), TEST_UID, vec![], None, false, None, None).await.unwrap();
         let child = medium.on(&state, &medium.rows()[1]);
-        chat_once(&state, child.client(), vec![], None, false, None, None).await.unwrap();
+        chat_once(&state, child.client(), TEST_UID, vec![], None, false, None, None).await.unwrap();
         assert_eq!(efforts(), [json!("high"), json!("medium")], "the first row does not offer medium; the second does");
     }
 }
@@ -895,7 +940,7 @@ mod bundle_tests {
         assert_eq!(row_of(&state, None, None), "a", "without a bundle in the assignments, the default row");
 
         let row = |id: &str| state.settings.current().llm_models().into_iter().find(|row| row.id == id).unwrap();
-        let held = state.llm_slots.acquire(&row("bb")).await;
+        let held = state.llm_slots.acquire(&row("bb"), "u", Duration::from_secs(5)).await.unwrap();
         assert_eq!(row_of(&state, Some("trio"), Some("bb")), "a", "its slot is held");
         drop(held);
 
@@ -994,10 +1039,94 @@ mod bundle_tests {
         // Its slot is held: another row takes the turn.
         let held = {
             let row = state.settings.current().llm_models().into_iter().find(|row| row.id == "bb").unwrap();
-            state.llm_slots.acquire(&row).await
+            state.llm_slots.acquire(&row, "u", Duration::from_secs(5)).await.unwrap()
         };
         turn(state.clone(), "three").await;
         assert_eq!(answered(&state).as_deref(), Some("a"));
         drop(held);
+    }
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+
+    /// A row of one slot, its server somewhere nothing listens: a call that
+    /// gets the slot fails at the connection, one that does not fails at the
+    /// wait.
+    fn one_slot_row() -> LlmModel {
+        let rows = crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "slot-tests", "model": "m", "id": "slot-row", "temperature": ""}]).to_string(),
+        );
+        crate::common::config::llm_models(&rows, &Default::default()).remove(0)
+    }
+
+    fn state_waiting(seconds: u64) -> ChatContext {
+        let state = crate::api::test_support::test_chat();
+        let mut config = state.settings.stored();
+        config.ai_llm_slot_wait_seconds = Some(seconds);
+        state.settings.save(&config).unwrap();
+        state
+    }
+
+    /// A step that waits for the row's slot says how many are ahead of it,
+    /// and past the limit of the wait it fails with the reason, and the
+    /// status goes back to what it was when the wait ends.
+    #[tokio::test]
+    async fn a_step_that_waits_for_its_rows_slot_says_so_and_gives_up() {
+        let state = state_waiting(3);
+        let row = one_slot_row();
+        let held = state.llm_slots.acquire(&row, "uid:7", Duration::from_secs(5)).await.unwrap();
+        let client = client_for(&state, &row);
+        let (tx, mut rx) = mpsc::channel::<Value>(16);
+        let started = std::time::Instant::now();
+        let error = chat_once(&state, &client, 8, vec![], None, true, Some(&tx), Some(1)).await.unwrap_err();
+        assert!(error.contains("busy"), "{error}");
+        assert!(started.elapsed() >= Duration::from_secs(3) && started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        drop(tx);
+        let mut events = Vec::new();
+        while let Some(event) = rx.recv().await {
+            events.push(event);
+        }
+        assert_eq!(events.len(), 1, "said once: {events:?}");
+        assert_eq!(events[0], json!({"type": "status", "stage": "slot_wait", "ahead": 0}));
+        drop(held);
+        assert_eq!(state.llm_slots.waiting(&row), 0, "the step that gave up is not left in the queue");
+    }
+
+    /// A step that waited and then got its slot puts the status back.
+    #[tokio::test]
+    async fn the_status_goes_back_when_the_wait_ends() {
+        let state = state_waiting(30);
+        let row = one_slot_row();
+        let held = state.llm_slots.acquire(&row, "uid:7", Duration::from_secs(5)).await.unwrap();
+        let client = client_for(&state, &row);
+        let (tx, mut rx) = mpsc::channel::<Value>(16);
+        let call = tokio::spawn({
+            let state = state.clone();
+            async move { chat_once(&state, &client, 8, vec![], None, true, Some(&tx), Some(1)).await }
+        });
+        let first = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("the wait was said").unwrap();
+        assert_eq!((first["stage"].as_str(), first["ahead"].as_u64()), (Some("slot_wait"), Some(0)));
+        drop(held);
+        let second = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("the end of the wait was said").unwrap();
+        assert_eq!(second["stage"], "inference");
+        // The call went on to the connection, and failed there.
+        let error = call.await.unwrap().unwrap_err();
+        assert!(!error.contains("busy"), "{error}");
+    }
+
+    /// A description of a picture takes a slot of its row, as a step does:
+    /// held, it waits and fails at the limit of the wait; free, it goes on.
+    #[tokio::test]
+    async fn a_picture_description_takes_a_slot() {
+        let state = state_waiting(1);
+        let row = one_slot_row();
+        let held = state.llm_slots.acquire(&row, "uid:7", Duration::from_secs(5)).await.unwrap();
+        let error = analyze_image(&state, &row, 8, b"x", "image/png", "q").await.unwrap_err();
+        assert!(error.contains("busy"), "while the slot is held: {error}");
+        drop(held);
+        let error = analyze_image(&state, &row, 8, b"x", "image/png", "q").await.unwrap_err();
+        assert!(!error.contains("busy"), "with the slot free it reaches the server: {error}");
     }
 }

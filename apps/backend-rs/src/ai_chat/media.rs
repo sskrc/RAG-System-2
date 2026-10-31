@@ -1364,7 +1364,7 @@ pub(super) async fn video_frames_impl(
                         source.name,
                         format_clock(*seconds)
                     ));
-                    let caption = analyze_image(state, &model, bytes, "image/jpeg", &prompt)
+                    let caption = analyze_image(state, &model, uid, bytes, "image/jpeg", &prompt)
                     .await
                     .unwrap_or_else(|error| format!("(説明できませんでした: {error})"));
                     lines.push(format!("{}: {}", label(index, *seconds), caption.trim()));

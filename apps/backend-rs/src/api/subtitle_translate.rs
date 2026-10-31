@@ -114,6 +114,7 @@ pub async fn translate_subtitles(
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(4);
     let tag = request.lang.clone();
     let app = state.app.clone();
+    let slot_wait_seconds = state.settings.current().ai_llm_slot_wait_seconds;
     tokio::spawn(async move {
         let running = running;
         let _row_use = row_use;
@@ -122,7 +123,15 @@ pub async fn translate_subtitles(
         let lease = crate::common::arbiter::gpu::InteractiveLease::for_turn(&row.group, &format!("subtitle-translate-{uid}"));
         lease.wait_for_batches(BATCH_WAIT, || {}).await;
         let http = crate::common::llm::LlmHttp::of(&app.clients);
-        let translator = translate::Translator::new(&row, &http, &app.llm_models, &app.llm_slots, &app.subtitle_translations);
+        let translator = translate::Translator::new(
+            &row,
+            &http,
+            &app.llm_models,
+            &app.llm_slots,
+            &app.subtitle_translations,
+            crate::common::llm_slots::user_of_uid(uid),
+            std::time::Duration::from_secs(slot_wait_seconds),
+        );
         let first = match request.at.filter(|seconds| seconds.is_finite()) {
             Some(seconds) => units.partition_point(|unit| unit.end <= seconds),
             None => units.partition_point(|unit| unit.last < request.from),

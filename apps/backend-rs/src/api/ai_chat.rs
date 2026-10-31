@@ -24,6 +24,9 @@ use std::sync::Arc;
 type SessionExtension = Option<axum::Extension<crate::services::sessions::SessionBinding>>;
 type NoAuthExtension = Option<axum::Extension<crate::common::no_auth::NoAuthBinding>>;
 
+/// How long a refused turn is asked to wait before it is sent again.
+const CHAT_BUSY_RETRY_SECONDS: u64 = 5;
+
 /// `POST /ai/chat`: a turn, streamed as SSE.
 pub async fn chat(
     AuthUid(uid): AuthUid,
@@ -46,12 +49,20 @@ pub async fn chat(
         // A code the page tells apart from a failed connection, so it can say
         // the previous answer is still being written and keep the message
         // (PA-194).
-        Err(crate::ai_chat::TurnRefusal::InProgress) => AppError::coded(
+        Err(crate::ai_chat::TurnRefusal::Busy(crate::ai_chat::TurnBusy::Conversation)) => AppError::coded(
             StatusCode::CONFLICT,
             ErrorCode::TurnInProgress,
             "This conversation is already answering",
         )
         .into_response(),
+        // The chat or the user is running as many turns as the settings
+        // allow (`ai_chat_max_turns`, `ai_chat_max_turns_per_user`): a code
+        // the page turns into its own words, and a moment to wait.
+        Err(crate::ai_chat::TurnRefusal::Busy(crate::ai_chat::TurnBusy::Everyone | crate::ai_chat::TurnBusy::User)) => {
+            AppError::coded(StatusCode::TOO_MANY_REQUESTS, ErrorCode::ChatBusy, "The chat is running as many answers as it may")
+                .retry_after(CHAT_BUSY_RETRY_SECONDS)
+                .into_response()
+        }
         // What the request carries is past what a request or the user may
         // (46b): 413 for its own size, 507 for the user's room.
         Err(crate::ai_chat::TurnRefusal::Attachments(refusal)) => {

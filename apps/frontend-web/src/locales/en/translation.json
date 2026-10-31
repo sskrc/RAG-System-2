@@ -2413,6 +2413,7 @@
         },
         "olderMessages": "Load earlier messages",
         "stageQueueWait": "Waiting for the GPU queue...",
+        "stageSlotWait": "Waiting for a turn ({{ahead}} ahead)",
         "stageModelLoading": "Loading the model...",
         "stageModelDownloading": "Downloading the model...",
         "stageTranscribing": "Transcribing",
@@ -2549,7 +2550,8 @@
         },
         "errors": {
             "failedToConnect": "Error: Failed to connect to AI service.",
-            "turnInProgress": "This conversation is still writing its previous answer. Send again once it has finished."
+            "turnInProgress": "This conversation is still writing its previous answer. Send again once it has finished.",
+            "chatBusy": "The chat is busy and cannot start an answer now. Wait a moment and send again."
         },
         "toolTrace": {
             "sourceFile": "Source file",

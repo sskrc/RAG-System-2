@@ -880,8 +880,9 @@ pub(super) async fn with_sse_stream(
 pub(crate) enum TurnRefusal {
     /// The conversation is not the caller's (or does not exist).
     SessionNotFound,
-    /// The conversation is already answering (PA-194).
-    InProgress,
+    /// The conversation is already answering (PA-194), or the chat or the
+    /// user is running as many turns as the settings allow.
+    Busy(TurnBusy),
     /// What the request carries is past what a request or the user may.
     Attachments(AttachmentRefusal),
     Store(String),
@@ -928,9 +929,9 @@ pub(crate) async fn start_turn(
     }
     // Held to what a request and a user may carry before a turn is made of it.
     check_request_attachments(&state, uid, &request).await.map_err(TurnRefusal::Attachments)?;
-    let Some(turn_guard) = SessionTurnGuard::acquire(&state.chat.active_turns, request.session_id.as_deref(), uid) else {
-        return Err(TurnRefusal::InProgress);
-    };
+    let limits = TurnLimits::of(&state.settings.current());
+    let turn_guard = SessionTurnGuard::acquire_within(&state.chat.active_turns, request.session_id.as_deref(), uid, limits)
+        .map_err(TurnRefusal::Busy)?;
     Ok(with_sse_stream(state, uid, request, accept_language, turn_guard, binding).await)
 }
 
@@ -1495,5 +1496,52 @@ mod chat_priority_tests {
         let state = crate::api::test_support::test_chat();
         assert!(note_typing(&state, 4242003, None));
         assert!(!note_typing(&state, 4242003, None), "a ping too soon");
+    }
+}
+
+#[cfg(test)]
+mod turn_limit_tests {
+    use super::*;
+
+    /// A turn past the limits is refused before anything is written, with a
+    /// code the page turns into its words, 429 and a time to wait; the
+    /// limits are the settings' (ai-router-2026-11-01.md A3).
+    #[tokio::test]
+    async fn a_turn_past_the_limits_is_refused_with_chat_busy() {
+        let api = crate::api::test_support::test_state();
+        let state = api.chat_context();
+        let mut config = state.settings.stored();
+        config.ai_chat_max_turns = Some(2);
+        config.ai_chat_max_turns_per_user = Some(1);
+        state.settings.save(&config).unwrap();
+
+        let limits = TurnLimits::of(&state.settings.current());
+        let _mine = SessionTurnGuard::acquire_within(&state.chat.active_turns, None, 1000, limits).unwrap();
+        let refused = |uid: u32| {
+            let (api, request) = (api.clone(), ChatRequest { text: "hi".to_string(), ..Default::default() });
+            async move {
+                crate::api::ai_chat::chat(
+                    crate::api::util::AuthUid(uid),
+                    axum::http::HeaderMap::new(),
+                    axum::extract::State(api),
+                    None,
+                    None,
+                    axum::Json(request),
+                )
+                .await
+            }
+        };
+        let response = refused(1000).await;
+        assert_eq!(response.status(), axum::http::StatusCode::TOO_MANY_REQUESTS, "one user's second turn");
+        assert_eq!(response.headers().get(axum::http::header::RETRY_AFTER).and_then(|value| value.to_str().ok()), Some("5"));
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["error"], "chat_busy");
+
+        let _other = SessionTurnGuard::acquire_within(&state.chat.active_turns, None, 1001, limits).unwrap();
+        assert_eq!(refused(1002).await.status(), axum::http::StatusCode::TOO_MANY_REQUESTS, "the chat's own limit, for a user with none");
+        drop(_other);
+        // Once a turn ends its place is free.
+        assert!(SessionTurnGuard::acquire_within(&state.chat.active_turns, None, 1002, limits).is_ok());
     }
 }

@@ -40,6 +40,9 @@ pub enum ErrorCode {
     SessionNotFound,
     /// The conversation is still answering the previous message.
     TurnInProgress,
+    /// The chat runs as many turns as the settings allow, in all or for the
+    /// caller (`ai_chat_max_turns`, `ai_chat_max_turns_per_user`).
+    ChatBusy,
     /// An album share would hold a photo its creator may only read.
     AlbumPhotoNotWritable,
     SmbDisabled,
@@ -75,6 +78,7 @@ impl ErrorCode {
             Self::SetupInProgress => "setup_in_progress",
             Self::SessionNotFound => "session_not_found",
             Self::TurnInProgress => "turn_in_progress",
+            Self::ChatBusy => "chat_busy",
             Self::AlbumPhotoNotWritable => "album_photo_not_writable",
             Self::SmbDisabled => "smb_disabled",
             Self::UserLookupFailed => "user_lookup_failed",

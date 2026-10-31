@@ -31,6 +31,36 @@ pub(super) use crate::stores::ai_chat_store::MessageStatus;
 struct ActiveTurn {
     owner_uid: u32,
     stop: tokio_util::sync::CancellationToken,
+    /// A turn of the chat, as against the run of an approved card, which the
+    /// limits of the turns do not count (`TurnLimits`).
+    counted: bool,
+}
+
+/// How many turns may run at once, as the settings say: in all, and for one
+/// user. `None` is no limit (ai-router-2026-11-01.md A3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct TurnLimits {
+    pub(super) total: Option<usize>,
+    pub(super) per_user: Option<usize>,
+}
+
+impl TurnLimits {
+    /// What the settings hold now (`ai_chat_max_turns`, `ai_chat_max_turns_per_user`).
+    pub(super) fn of(settings: &crate::common::settings::Settings) -> Self {
+        let limit = |value: u64| usize::try_from(value).ok().filter(|value| *value > 0);
+        Self { total: limit(settings.ai_chat_max_turns), per_user: limit(settings.ai_chat_max_turns_per_user) }
+    }
+}
+
+/// Why a turn was not let in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TurnBusy {
+    /// The conversation is already answering (PA-194).
+    Conversation,
+    /// The chat is running as many turns as it may in all.
+    Everyone,
+    /// The user is running as many turns as they may.
+    User,
 }
 
 type TurnTable = Arc<std::sync::Mutex<HashMap<String, ActiveTurn>>>;
@@ -56,23 +86,42 @@ impl SessionTurnGuard {
     /// A request with no conversation takes no lock (there is nothing to
     /// scramble), but is listed under a key of its own, so that whoever the
     /// turn runs as can still be asked about it ([`ActiveTurns::stop_all_of`]).
+    /// No limit on how many turns run (what the tests and the card runs
+    /// that are not turns ask for); a request asks [`Self::acquire_within`].
     pub(super) fn acquire(active: &ActiveTurns, session_id: Option<&str>, owner_uid: u32) -> Option<Self> {
+        Self::acquire_within(active, session_id, owner_uid, TurnLimits::default()).ok()
+    }
+
+    /// [`Self::acquire`], refused too when the chat already runs as many
+    /// turns as `limits` allow: in all, or for `owner_uid`. A request with no
+    /// conversation is counted as one with (it makes the same load).
+    pub(super) fn acquire_within(
+        active: &ActiveTurns,
+        session_id: Option<&str>,
+        owner_uid: u32,
+        limits: TurnLimits,
+    ) -> Result<Self, TurnBusy> {
         let stop = tokio_util::sync::CancellationToken::new();
-        let mut turns = active.turns.lock().ok()?;
-        let Some(session_id) = session_id.map(str::trim).filter(|id| !id.is_empty()) else {
-            // A key no conversation id can have (ids are uuids).
-            let key = format!(
-                "\0turn-without-conversation-{}",
-                active.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            );
-            turns.insert(key.clone(), ActiveTurn { owner_uid, stop: stop.clone() });
-            return Some(Self { turns: active.turns.clone(), session_id: Some(key), stop });
+        let Ok(mut turns) = active.turns.lock() else {
+            return Err(TurnBusy::Everyone);
         };
-        if turns.contains_key(session_id) {
-            return None;
+        let session_id = session_id.map(str::trim).filter(|id| !id.is_empty());
+        if session_id.is_some_and(|id| turns.contains_key(id)) {
+            return Err(TurnBusy::Conversation);
         }
-        turns.insert(session_id.to_string(), ActiveTurn { owner_uid, stop: stop.clone() });
-        Some(Self { turns: active.turns.clone(), session_id: Some(session_id.to_string()), stop })
+        let running = turns.values().filter(|turn| turn.counted);
+        if limits.total.is_some_and(|total| running.clone().count() >= total) {
+            return Err(TurnBusy::Everyone);
+        }
+        if limits.per_user.is_some_and(|per_user| running.filter(|turn| turn.owner_uid == owner_uid).count() >= per_user) {
+            return Err(TurnBusy::User);
+        }
+        let key = session_id.map(str::to_string).unwrap_or_else(|| {
+            // A key no conversation id can have (ids are uuids).
+            format!("\0turn-without-conversation-{}", active.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+        });
+        turns.insert(key.clone(), ActiveTurn { owner_uid, stop: stop.clone(), counted: true });
+        Ok(Self { turns: active.turns.clone(), session_id: Some(key), stop })
     }
 
     /// The run of the approved card `operation_id` (`run_operation`): listed
@@ -87,7 +136,7 @@ impl SessionTurnGuard {
         if turns.contains_key(&key) {
             return None;
         }
-        turns.insert(key.clone(), ActiveTurn { owner_uid, stop: stop.clone() });
+        turns.insert(key.clone(), ActiveTurn { owner_uid, stop: stop.clone(), counted: false });
         Some(Self { turns: active.turns.clone(), session_id: Some(key), stop })
     }
 
@@ -674,7 +723,7 @@ pub(super) async fn name_first_turn(
     let client = client.clone().with_thinking(crate::common::thinking::ThinkingAsk::Least);
     let reply = match tokio::time::timeout(
         LLM_TITLE_TIMEOUT,
-        chat_once(state, &client, messages, None, false, None, None),
+        chat_once(state, &client, uid, messages, None, false, None, None),
     )
     .await
     {
@@ -1169,6 +1218,36 @@ mod turn_guard_tests {
         assert!(SessionTurnGuard::acquire(&turns, None, 1000).is_some());
         assert!(SessionTurnGuard::acquire(&turns, None, 1000).is_some());
         assert!(SessionTurnGuard::acquire(&turns, Some("   "), 1000).is_some());
+    }
+
+    /// ai-router-2026-11-01.md A3: turns are counted in all and for each
+    /// user, with or without a conversation, and a card's run is not one;
+    /// a turn that ends (or is dropped) leaves its place.
+    #[test]
+    fn turns_are_limited_in_all_and_for_one_user() {
+        let turns = ActiveTurns::default();
+        let limits = TurnLimits { total: Some(4), per_user: Some(2) };
+        let take = |session: Option<&str>, uid| SessionTurnGuard::acquire_within(&turns, session, uid, limits);
+        let first = take(Some("a"), 1000).unwrap();
+        let _second = take(None, 1000).unwrap();
+        assert_eq!(take(Some("c"), 1000).err(), Some(TurnBusy::User), "a third of one user's");
+        assert_eq!(take(Some("a"), 1001).err(), Some(TurnBusy::Conversation), "a conversation answers one at a time, whoever asks");
+        let _third = take(Some("d"), 1001).unwrap();
+        let _fourth = take(None, 1002).unwrap();
+        assert_eq!(take(Some("e"), 1003).err(), Some(TurnBusy::Everyone), "the chat's own limit");
+        // A card's run is listed, and is not counted.
+        let card = SessionTurnGuard::acquire_operation(&turns, "op-1", 1003).unwrap();
+        drop(first);
+        let again = take(Some("e"), 1003).unwrap();
+        assert!(take(Some("f"), 1003).is_err());
+        drop((card, again));
+        // No limit: 0 in the settings.
+        let none = TurnLimits::of(&crate::common::settings::Settings { ai_chat_max_turns: 0, ai_chat_max_turns_per_user: 0, ..Default::default() });
+        assert_eq!(none, TurnLimits::default());
+        let some = TurnLimits::of(&Default::default());
+        assert_eq!((some.total, some.per_user), (Some(16), Some(3)), "the defaults");
+        let many: Vec<_> = (0..40).map(|n| SessionTurnGuard::acquire_within(&turns, None, 2000 + n, TurnLimits::default()).unwrap()).collect();
+        assert_eq!(many.len(), 40);
     }
 
     /// PA-194: the one who started a turn can stop it; anyone else is told

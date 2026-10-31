@@ -377,7 +377,7 @@ pub(super) async fn dispatch_tool(
             let query = field_str(&call.arguments, "query").unwrap_or("");
             if let Some(id) = super::chat_files::reference_id(target) {
                 let file = super::chat_files::resolve(state, uid, session, id)?;
-                let content = super::chat_files::open_original(state, &file, query, max_chars, models, language).await?;
+                let content = super::chat_files::open_original(state, uid, &file, query, max_chars, models, language).await?;
                 let mut result = ToolResult::ok(
                     &call.name,
                     &call.id,
@@ -392,7 +392,7 @@ pub(super) async fn dispatch_tool(
                 return Err(directory_read_error(target).into());
             }
             let content =
-                analyze_original_file(state, &inode, query, max_chars, models, language).await?;
+                analyze_original_file(state, uid, &inode, query, max_chars, models, language).await?;
             let mut result = ToolResult::ok(
                 &call.name,
                 &call.id,

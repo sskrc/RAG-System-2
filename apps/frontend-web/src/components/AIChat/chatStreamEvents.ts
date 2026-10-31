@@ -240,6 +240,7 @@ export const withStatus = (message: Message, event: ChatStreamPayload): Message 
         statusStage: str(event.stage) ?? '',
         statusDetail: str(event.detail),
         statusProgress: total === null ? undefined : { completed: num(event.completed) ?? 0, total },
+        statusAhead: num(event.ahead) ?? undefined,
     };
 };
 

@@ -240,6 +240,7 @@ impl<'a> AgentLoop<'a> {
         let reply = match chat_once(
             self.state,
             self.models.client(),
+            self.uid,
             self.messages.clone(),
             tools_offered.then(|| self.tools.schema().to_vec()),
             true,

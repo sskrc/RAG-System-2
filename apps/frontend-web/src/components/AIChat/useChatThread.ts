@@ -39,6 +39,7 @@ import {
     fetchUserMessageSeq,
     hasRunningTurn,
     hydrateStoredMessages,
+    isChatBusy,
     isTurnInProgress,
     restoreAbridgedTrace,
     stopChatTurn,
@@ -542,6 +543,13 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
             // ended the turn has drawn the bubble already.
             if (!turns.isLive(turn)) return undefined;
             if (isTurnInProgress(err)) return giveBack();
+            // Refused before anything was written, as the busy chat could not take it:
+            // the bubble says so, in words, where the answer would be.
+            if (isChatBusy(err)) {
+                const busyText = t('chat.errors.chatBusy');
+                updateLastAssistantMessage((message) => ({ ...message, content: busyText, isStreaming: false }));
+                return undefined;
+            }
             // apiFetch reports an abort as ApiError(kind='canceled'), not as
             // an AbortError: a stop or an edit while the request was still
             // going out read as a failed connection, and the edit wrote that

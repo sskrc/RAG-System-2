@@ -126,6 +126,8 @@ export interface Message {
     statusDetail?: string;
     /** Bytes of the blob Ollama is pulling while `statusStage` is `model_downloading`. */
     statusProgress?: { completed: number; total: number };
+    /** How many answers are ahead while `statusStage` is `slot_wait` (the model's slots go to the users in turn). */
+    statusAhead?: number;
     /**
      * Where this message sits in its conversation, once the server has
      * written it. Editing a message truncates the conversation from here
