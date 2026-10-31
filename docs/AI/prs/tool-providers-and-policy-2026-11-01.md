@@ -50,4 +50,7 @@
 
 ## dev での確かめ
 
-(下に書く)
+- コミット `a3db4c96` の `git archive HEAD` を別名の clean-src (`clean-src-b1`) に展開して `fs`・`rag_index_worker`・`rag_parse` を作り直し (2 分 28 秒)、`rag-backend` と `rag-index-worker` を入れ直した。`/api/fs/system/version` が `a3db4c96`・`dirty: false`。スキーマは変えていない。作業ツリーの書きかけ (F3) は入っていない。展開した木は確かめた後に消した。
+- 方針の既定 (空) で、`/api/fs/ai/status` の `tools` に yt-dlp の 4 つを含む組み込みツールが出る。
+- `backend.env` に一時的に `AI_TOOL_POLICY={"providers":{"builtin:web":false,"builtin:code":false},"tools":{"http_request":true}}` を足して `rag-backend` を再起動すると、`tools` から yt-dlp の 4 つが消え、`http_request` だけが web から残った (`run_code` は dev では元から切れている)。確かめた後、`backend.env` を元に戻して再起動し、方針の行が無いこと・`tools` が元の 28 個に戻ることを確かめた。
+- 会話を通した確かめ (モデルが切ったツールを名前で呼ぶ・MCP のサーバーを切る) は、dev の DB に試験の会話を書かないため行っていない。同じ経路は試験が通している。
