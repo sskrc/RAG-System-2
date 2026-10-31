@@ -201,6 +201,7 @@ AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/
 AI_SERVICES_DECLINED|cb||設定画面で表から外した、入れたサービスの名前 (空白かカンマ区切り)。保存した表には、あとから入れたサービスの行が無いので、ここに名前が無ければ既定の行を足す。AI_ENDPOINTS を環境に書いたときは、その表がそのまま使われる
 AI_ASSIGNMENTS|cb||AI の用途の割り当て (JSON オブジェクト: chat に AI_ENDPOINTS の LLM の行の id か AI_MODEL_BUNDLES の束の id を 1 つ、caption・subtitle_translation に id の配列)。配列に複数書くと、空いている行に振り分ける。書かない用途は既定の行 (chat は最初の LLM の行。caption と subtitle_translation はチャットの行) を使う。caption を [] にするとキャプションを付けない。読み上げ・音の分離・画像生成・音楽生成は割り当てず、表にある行を全部使う
 AI_MODEL_BUNDLES|cb||LLM の束 (JSON 配列: {id, label, members})。同じモデルと宣言した AI_ENDPOINTS の LLM の行の組を、名前 1 つで見せる。members は行の id (その順に試す)。id は行の id や別の束の id と重ねない。チャットのモデルの切り替えと AI_ASSIGNMENTS の chat に、行の id と同じように束の id を書ける。ターンの初めに、応答している行から、前のターンの行の枠が空いていればそれ、空いていなければ空いている行を選び、ターンの間は変えない
+AI_TOOL_POLICY|cb||チャットが出すツールの方針 (JSON オブジェクト: {"providers": {名前: true/false}, "tools": {名前: true/false}})。providers は提供元 (builtin:files・builtin:photos・builtin:media・builtin:web・builtin:generate・builtin:code・builtin:agent、外部 MCP は mcp:<サーバー名>)、tools はツールの名前 (外部 MCP のツールは mcp__<サーバー>__<ツール>)。ツール自身の指定が提供元の指定に勝つ。書かないものは on。出すツールを減らすだけで、各ツールの設定のスイッチ (code_sandbox_enabled など) と MCP の allowTools・denyTools が先に効く。設定画面には出さない
 AI_VECTOR_SIZE|cbi|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す
 AI_CHAT_TRACE_ENABLED|cb|false|AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)

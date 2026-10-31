@@ -183,7 +183,7 @@ mod tests {
         let engine = MockEngine::start().await;
         let offered = |state: &ChatContext| {
             let settings = state.settings.current();
-            Switch::Separation.on(&Offer { settings: &settings, liveness: &state.liveness, delegable: &[] })
+            Switch::Separation.on(&Offer::new(&settings, &state.liveness, &[]))
         };
         rows(&state, Vec::new());
         assert!(!offered(&state), "no row, no tool");

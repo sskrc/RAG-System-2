@@ -1054,7 +1054,7 @@ mod tests {
     #[tokio::test]
     async fn an_mcp_tool_that_only_reads_runs_alongside() {
         let (state, models) = reads_context(vec![], 4).await;
-        let mapping = |tool: &str, ask: bool, read_only: bool| McpToolMapping { server: "srv".into(), tool: tool.into(), kind: "tool".into(), require_approval: ask, read_only };
+        let mapping = |tool: &str, ask: bool, read_only: bool| McpToolMapping { exposed_name: format!("mcp__srv__{tool}"), server: "srv".into(), tool: tool.into(), kind: "tool".into(), require_approval: ask, read_only };
         let seeded = [("look", false, true), ("look_at", false, true), ("write", false, false), ("ask", true, true)];
         let mut offered = Vec::new();
         for (tool, ask, read_only) in seeded {

@@ -227,6 +227,8 @@ label?: string,
  */
 members: Array<string>, };
 
+export type ToolPolicy = { providers: { [key in string]: boolean }, tools: { [key in string]: boolean }, };
+
 export type Family = "llm" | "ai-worker" | "whisper" | "tts" | "separation" | "image-gen" | "music-gen" | "yue2-turbo";
 
 export type RowField = "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_levels" | "thinking_wire" | "max_parallel" | "benchmark" | "max_images" | "max_image_side" | "max_duration" | "license_note" | "allowed_models";
@@ -459,6 +461,14 @@ ai_assignments: AiAssignments,
  * member that is up and has a free slot. A bundle's id is not a row's.
  */
 ai_model_bundles: Array<ModelBundle>, 
+/**
+ * Which tools the chat may offer, by provider (`builtin:files`,
+ * `builtin:web`, `mcp:<server>`) and by tool; the tool's own switch
+ * beats its provider's (`tool_policy`). Not named = on. It only takes
+ * tools out: the switches of the tools and an MCP server's `denyTools`
+ * still decide first. The settings screen does not show it.
+ */
+ai_tool_policy: ToolPolicy, 
 /**
  * The third-party hosts the web UI may contact, and the backend's
  * reverse geocoder.
@@ -897,6 +907,10 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_services_declined": [],
   "ai_assignments": {},
   "ai_model_bundles": [],
+  "ai_tool_policy": {
+    "providers": {},
+    "tools": {}
+  },
   "external_services": {
     "enabled": true,
     "services": {

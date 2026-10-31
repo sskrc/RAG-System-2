@@ -86,6 +86,7 @@ pub use rag_core::{
     text_tokens,
     thinking,
     tool_draft,
+    tool_policy,
     transcription,
     util,
     xml_depth,

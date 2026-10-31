@@ -1,5 +1,6 @@
 use super::*;
 use crate::common::env::{env_optional_f64, env_optional_string, env_string};
+use crate::common::tool_policy::{mcp_provider, ToolPolicy};
 use rust_mcp_sdk::error::McpSdkError;
 use rust_mcp_sdk::TransportError;
 use sha1::{Digest, Sha1};
@@ -923,6 +924,24 @@ fn mcp_approval_key(mapping: &McpToolMapping) -> String {
     format!("mcp_call:{}/{}", mapping.server, mapping.tool)
 }
 
+impl McpToolMapping {
+    /// Whether the policy lets the tool be offered and run: the server is
+    /// its provider, and its public name is what a policy's `tools` names.
+    fn allowed_by(&self, policy: &ToolPolicy) -> bool {
+        policy.allows(&mcp_provider(&self.server), &self.exposed_name)
+    }
+
+    /// The error of a call, or of a card's click, of a tool the policy has
+    /// taken out: the same call will meet it again.
+    fn refusal(&self, policy: &ToolPolicy) -> Result<(), ToolError> {
+        if self.allowed_by(policy) {
+            Ok(())
+        } else {
+            Err(ToolError::final_error(format!("{} は方針で使えません", self.exposed_name)))
+        }
+    }
+}
+
 /// What the click runs is what the card named (security-review-2026-10-12.md
 /// SE-32). The card carries the public name, but the name table is built
 /// again (restart, config change, a server that did not answer), and a name
@@ -1142,11 +1161,21 @@ impl McpHost {
     /// one is fetched behind it: a turn does not wait for servers to answer
     /// again. Only while there is no list (the first turn after a start, or
     /// after the definitions changed) does it wait, for the servers asked
-    /// together and for `AI_MCP_TIMEOUT_SECONDS` at most.
-    pub(super) async fn tool_definitions(self: &Arc<Self>) -> Vec<Value> {
+    /// together and for `AI_MCP_TIMEOUT_SECONDS` at most. What `policy` takes
+    /// out (a server's provider `mcp:<server>`, or a tool by its name) is not
+    /// in it.
+    pub(super) async fn tool_definitions(self: &Arc<Self>, policy: &ToolPolicy) -> Vec<Value> {
         self.listed().await;
         let guard = self.state.lock().await;
-        guard.tools.clone()
+        guard
+            .tools
+            .iter()
+            .filter(|tool| {
+                let name = tool.get("name").and_then(Value::as_str).unwrap_or("");
+                guard.tool_map.get(name).is_none_or(|mapping| mapping.allowed_by(policy))
+            })
+            .cloned()
+            .collect()
     }
 
     /// Whether a call of `exposed_name` may run beside other reads: a tool
@@ -1327,6 +1356,7 @@ impl McpHost {
     /// the loop, which have no server).
     #[cfg(test)]
     pub(super) async fn seed_for_test(&self, exposed_name: &str, mapping: McpToolMapping) {
+        let mapping = McpToolMapping { exposed_name: exposed_name.to_string(), ..mapping };
         self.state.lock().await.tool_map.insert(exposed_name.to_string(), mapping);
     }
 
@@ -1338,11 +1368,13 @@ impl McpHost {
 
     pub(super) async fn call_tool(
         self: &Arc<Self>,
+        policy: &ToolPolicy,
         sink: Option<&McpSink<'_>>,
         exposed_name: &str,
         arguments: Value,
-    ) -> Result<ToolResult, String> {
+    ) -> Result<ToolResult, ToolError> {
         let mapping = self.mapping_for_exposed_name(exposed_name).await?;
+        mapping.refusal(policy)?;
         if mapping.require_approval {
             let operation_id = Uuid::new_v4().simple().to_string();
             let pending = mcp_pending_operation(&operation_id, exposed_name, &mapping, arguments);
@@ -1354,7 +1386,7 @@ impl McpHost {
                 pending,
             ));
         }
-        self.execute_named_tool(&mapping, arguments, sink).await
+        Ok(self.execute_named_tool(&mapping, arguments, sink).await?)
     }
 
     async fn mapping_for_exposed_name(self: &Arc<Self>, exposed_name: &str) -> Result<McpToolMapping, String> {
@@ -1369,9 +1401,10 @@ impl McpHost {
 
     pub(super) async fn execute_operation(
         self: &Arc<Self>,
+        policy: &ToolPolicy,
         operation: Value,
         sink: Option<&McpSink<'_>>,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, ToolError> {
         self.listed().await;
         let kind = field_str(&operation, "kind").ok_or_else(|| "kind is required".to_string())?;
         let args = operation
@@ -1395,6 +1428,7 @@ impl McpHost {
                 .unwrap_or_else(|| json!({}));
             return self
                 .execute_mcp_call(
+                    policy,
                     exposed_name,
                     tool_arguments,
                     operation.get("preview").cloned(),
@@ -1405,7 +1439,8 @@ impl McpHost {
         }
         if let Some(mapping) = mapping {
             if mapping.kind == "tool" {
-                return self.execute_named_tool(&mapping, args, sink).await.map(|res| {
+                mapping.refusal(policy)?;
+                return Ok(self.execute_named_tool(&mapping, args, sink).await.map(|res| {
                     json!({
                         "context": res.content,
                         "sources": res.sources,
@@ -1419,10 +1454,10 @@ impl McpHost {
                             }
                         }
                     })
-                });
+                })?);
             }
         }
-        Err(format!("Unsupported operation kind: {kind}"))
+        Err(format!("Unsupported operation kind: {kind}").into())
     }
 
     async fn execute_named_tool(
@@ -1478,13 +1513,15 @@ impl McpHost {
 
     async fn execute_mcp_call(
         self: &Arc<Self>,
+        policy: &ToolPolicy,
         exposed_name: &str,
         arguments: Value,
         preview: Option<Value>,
         card: &Value,
         sink: Option<&McpSink<'_>>,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, ToolError> {
         let mapping = self.mapping_for_exposed_name(exposed_name).await?;
+        mapping.refusal(policy)?;
         card_matches_mapping(card, &mapping)?;
         let result = self.execute_named_tool(&mapping, arguments, sink).await?;
         let content = result.content.clone();
@@ -2291,6 +2328,7 @@ fn register_discovered_tool(
         }
     }
     let mapping = McpToolMapping {
+        exposed_name: name.clone(),
         server: metadata.get("server").and_then(Value::as_str).unwrap_or(server_name).to_string(),
         tool: mcp_tool,
         kind: metadata.get("kind").and_then(Value::as_str).unwrap_or("tool").to_string(),
@@ -2483,6 +2521,7 @@ mod card_tests {
 
     fn mapping(server: &str, tool: &str) -> McpToolMapping {
         McpToolMapping {
+            exposed_name: format!("mcp__{server}__{tool}"),
             server: server.to_string(),
             tool: tool.to_string(),
             kind: "tool".to_string(),
@@ -2557,7 +2596,7 @@ mod card_tests {
             state.cache_expires_at = Some(Instant::now() + Duration::from_secs(3600));
             state.tool_map = tool_map
                 .into_iter()
-                .map(|(name, mapping)| (name.to_string(), mapping))
+                .map(|(name, mapping)| (name.to_string(), McpToolMapping { exposed_name: name.to_string(), ..mapping }))
                 .collect();
         }
         host
@@ -2573,12 +2612,12 @@ mod card_tests {
         let card = mcp_pending_operation("op", "mcp__server__send", &mapping("メール", "send"), json!({"q": "x"}));
         // The name now belongs to the other server.
         let host = host_with(vec![("mcp__server__send", mapping("カレンダー", "send"))]).await;
-        let error = host.execute_operation(card.clone(), None).await.unwrap_err();
+        let error = host.execute_operation(&ToolPolicy::default(), card.clone(), None).await.unwrap_err();
         assert!(error.contains("カード"), "{error}");
         assert!(!error.contains("is disabled or invalid"), "it reached the other server: {error}");
         // Same server, another tool under that name.
         let host = host_with(vec![("mcp__server__send", mapping("メール", "delete"))]).await;
-        let error = host.execute_operation(card.clone(), None).await.unwrap_err();
+        let error = host.execute_operation(&ToolPolicy::default(), card.clone(), None).await.unwrap_err();
         assert!(error.contains("カード"), "{error}");
         // Same server and tool, another kind of call: a real `read_resource`
         // tool and the resource-read meta-tool of the same name take
@@ -2586,27 +2625,27 @@ mod card_tests {
         let mut other_kind = mapping("メール", "send");
         other_kind.kind = "resource_read".to_string();
         let host = host_with(vec![("mcp__server__send", other_kind)]).await;
-        let error = host.execute_operation(card.clone(), None).await.unwrap_err();
+        let error = host.execute_operation(&ToolPolicy::default(), card.clone(), None).await.unwrap_err();
         assert!(error.contains("カード"), "{error}");
         assert!(!error.contains("is disabled or invalid"), "it made the other call: {error}");
         // The name is gone: nothing runs either.
         let host = host_with(vec![]).await;
-        assert!(host.execute_operation(card.clone(), None).await.is_err());
+        assert!(host.execute_operation(&ToolPolicy::default(), card.clone(), None).await.is_err());
         // Where the name still means the card's server and tool, the call is
         // made (here it stops at the missing definition, before any process).
         let host = host_with(vec![("mcp__server__send", mapping("メール", "send"))]).await;
-        let error = host.execute_operation(card.clone(), None).await.unwrap_err();
+        let error = host.execute_operation(&ToolPolicy::default(), card.clone(), None).await.unwrap_err();
         assert!(error.contains("is disabled or invalid"), "{error}");
         // A card that does not say what it was made for runs nothing.
         for key in ["server", "tool", "kind"] {
             let mut bare = card.clone();
             bare["target"].as_object_mut().unwrap().remove(key);
-            let error = host.execute_operation(bare, None).await.unwrap_err();
+            let error = host.execute_operation(&ToolPolicy::default(), bare, None).await.unwrap_err();
             assert!(error.contains("カード"), "{key}: {error}");
         }
         let mut other_key = card.clone();
         other_key["approval_key"] = json!("mcp_call:カレンダー/send");
-        assert!(host.execute_operation(other_key, None).await.unwrap_err().contains("カード"));
+        assert!(host.execute_operation(&ToolPolicy::default(), other_key, None).await.unwrap_err().contains("カード"));
     }
 
     /// SE-32: the public names do not depend on the order the servers are
@@ -3109,8 +3148,8 @@ for line in sys.stdin:
         unsafe { libc::kill(pid, 0) == 0 }
     }
 
-    async fn call(host: &Arc<McpHost>, tool: &str) -> Result<ToolResult, String> {
-        host.call_tool(None, &format!("mcp__probe__{tool}"), json!({})).await
+    async fn call(host: &Arc<McpHost>, tool: &str) -> Result<ToolResult, ToolError> {
+        host.call_tool(&ToolPolicy::default(), None, &format!("mcp__probe__{tool}"), json!({})).await
     }
 
     /// The server is started once: the list and every call after it go to the
@@ -3120,7 +3159,7 @@ for line in sys.stdin:
         let _alone = ONE_AT_A_TIME.lock().await;
         let probe = Probe::new();
         let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
-        let tools = host.tool_definitions().await;
+        let tools = host.tool_definitions(&ToolPolicy::default()).await;
         let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
         assert_eq!(
             names,
@@ -3145,6 +3184,68 @@ for line in sys.stdin:
         assert!(!alive(pid), "closing the host leaves the server running");
     }
 
+    fn policy(json: &str) -> ToolPolicy {
+        serde_json::from_str(json).unwrap()
+    }
+
+    /// The policy takes an MCP server out by its provider `mcp:<server>` and a
+    /// tool by its public name, the tool's word beating the server's: what a
+    /// turn is offered, and a call (ai-router-2026-11-01.md B1). A call that is
+    /// refused is not made, and a tool that asks first does not make a card.
+    #[tokio::test]
+    async fn the_policy_takes_a_server_or_a_tool_out() {
+        let _alone = ONE_AT_A_TIME.lock().await;
+        let probe = Probe::new();
+        let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
+        let names = |tools: Vec<Value>| tools.iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect::<Vec<_>>();
+        let all = names(host.tool_definitions(&ToolPolicy::default()).await);
+        assert_eq!(all.len(), 5);
+
+        let server_off = policy(r#"{"providers": {"mcp:probe": false}}"#);
+        assert!(host.tool_definitions(&server_off).await.is_empty());
+        let refused = host.call_tool(&server_off, None, "mcp__probe__echo", json!({})).await.unwrap_err();
+        assert_eq!((refused.kind, refused.message.as_str()), (Failure::Final, "mcp__probe__echo は方針で使えません"));
+        assert_eq!(probe.count("call"), 0, "a refused call is not made");
+
+        let one_kept = policy(r#"{"providers": {"mcp:probe": false}, "tools": {"mcp__probe__echo": true}}"#);
+        assert_eq!(names(host.tool_definitions(&one_kept).await), ["mcp__probe__echo"]);
+        assert_eq!(host.call_tool(&one_kept, None, "mcp__probe__echo", json!({})).await.unwrap().content, "echo");
+        assert!(host.call_tool(&one_kept, None, "mcp__probe__snap", json!({})).await.is_err());
+
+        let one_out = policy(r#"{"tools": {"mcp__probe__echo": false}}"#);
+        let rest = names(host.tool_definitions(&one_out).await);
+        assert_eq!(rest, all.iter().filter(|name| *name != "mcp__probe__echo").cloned().collect::<Vec<_>>());
+        assert!(host.call_tool(&one_out, None, "mcp__probe__echo", json!({})).await.is_err());
+
+        let other_server = policy(r#"{"providers": {"mcp:other": false}}"#);
+        assert_eq!(names(host.tool_definitions(&other_server).await), all);
+        assert_eq!(probe.count("call"), 1, "{:?}", probe.lines());
+        host.close_all().await;
+    }
+
+    /// A tool that asks first is refused before its card, and the click of a
+    /// card made before the policy took it out runs nothing.
+    #[tokio::test]
+    async fn a_card_of_a_tool_the_policy_took_out_runs_nothing() {
+        let _alone = ONE_AT_A_TIME.lock().await;
+        let probe = Probe::new();
+        let host = Arc::new(McpHost::with_config(probe.config(true), Duration::from_secs(60)));
+        host.tool_definitions(&ToolPolicy::default()).await;
+        let card = host.call_tool(&ToolPolicy::default(), None, "mcp__probe__echo", json!({})).await.unwrap().pending_operation.unwrap();
+
+        let server_off = policy(r#"{"providers": {"mcp:probe": false}}"#);
+        let made = host.call_tool(&server_off, None, "mcp__probe__echo", json!({})).await;
+        assert!(made.is_err(), "no card is made for a tool that is out");
+        let refused = host.execute_operation(&server_off, card.clone(), None).await.unwrap_err();
+        assert_eq!((refused.kind, refused.message.as_str()), (Failure::Final, "mcp__probe__echo は方針で使えません"));
+        assert_eq!(probe.count("call"), 0, "{:?}", probe.lines());
+
+        let outcome = host.execute_operation(&ToolPolicy::default(), card, None).await.unwrap();
+        assert_eq!(outcome["context"], "echo");
+        assert_eq!(probe.count("call:echo"), 1);
+        host.close_all().await;
+    }
+
     /// A list that is old is returned at once and fetched again behind the
     /// caller; only a host with no list waits for the servers, and for all of
     /// them together.
@@ -3153,12 +3254,12 @@ for line in sys.stdin:
         let _alone = ONE_AT_A_TIME.lock().await;
         let probe = Probe::new();
         let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
-        assert_eq!(host.tool_definitions().await.len(), 5);
+        assert_eq!(host.tool_definitions(&ToolPolicy::default()).await.len(), 5);
         // The list has run out, and the server is slow to answer the next one.
         std::fs::write(probe.dir.join("delay"), "1.5").unwrap();
         host.state.lock().await.cache_expires_at = Some(Instant::now() - Duration::from_secs(1));
         let asked = Instant::now();
-        assert_eq!(host.tool_definitions().await.len(), 5, "the old list");
+        assert_eq!(host.tool_definitions(&ToolPolicy::default()).await.len(), 5, "the old list");
         assert!(asked.elapsed() < Duration::from_millis(700), "the turn waited {:?}", asked.elapsed());
         // The new list lands behind it.
         for _ in 0..100 {
@@ -3179,7 +3280,7 @@ for line in sys.stdin:
         servers.extend(second.named("two", false)["mcpServers"].as_object().unwrap().clone());
         let host = Arc::new(McpHost::with_config(json!({"mcpServers": servers}), Duration::from_secs(60)));
         let asked = Instant::now();
-        assert_eq!(host.tool_definitions().await.len(), 10, "{:?}", host.state.lock().await.errors);
+        assert_eq!(host.tool_definitions(&ToolPolicy::default()).await.len(), 10, "{:?}", host.state.lock().await.errors);
         assert!(asked.elapsed() < Duration::from_millis(2200), "asked one after the other: {:?}", asked.elapsed());
         host.close_all().await;
     }
@@ -3191,7 +3292,7 @@ for line in sys.stdin:
         let _alone = ONE_AT_A_TIME.lock().await;
         let probe = Probe::new();
         let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_millis(800)));
-        host.tool_definitions().await;
+        host.tool_definitions(&ToolPolicy::default()).await;
         call(&host, "echo").await.unwrap();
         let pid = probe.pids()[0];
         assert!(alive(pid));
@@ -3217,7 +3318,7 @@ for line in sys.stdin:
         let _alone = ONE_AT_A_TIME.lock().await;
         let probe = Probe::new();
         let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
-        host.tool_definitions().await;
+        host.tool_definitions(&ToolPolicy::default()).await;
         call(&host, "echo").await.unwrap();
         // SAFETY: the pid of the probe started above.
         unsafe { libc::kill(probe.pids()[0], libc::SIGKILL) };
@@ -3244,14 +3345,14 @@ for line in sys.stdin:
         let probe = Probe::new();
         let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
         assert!(!host.runs_alongside("mcp__probe__snap"), "nothing is known before the list");
-        host.tool_definitions().await;
+        host.tool_definitions(&ToolPolicy::default()).await;
         assert!(host.runs_alongside("mcp__probe__snap"), "says it only reads, and goes unasked");
         for other in ["mcp__probe__echo", "mcp__probe__die", "mcp__probe__nothing"] {
             assert!(!host.runs_alongside(other), "{other}");
         }
         host.close_all().await;
         let asked = Arc::new(McpHost::with_config(probe.config(true), Duration::from_secs(60)));
-        asked.tool_definitions().await;
+        asked.tool_definitions(&ToolPolicy::default()).await;
         assert!(!asked.runs_alongside("mcp__probe__snap"), "a card is not run beside others");
         asked.close_all().await;
     }
@@ -3281,11 +3382,11 @@ for line in sys.stdin:
             super::super::chat_files::test_conversation(&state, OWNER, ("memo.txt", "text/plain", b"hi"), ("chart.png", "image/png", b"png")).await;
         let probe = Probe::new();
         let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
-        host.tool_definitions().await;
+        host.tool_definitions(&ToolPolicy::default()).await;
         let file_to = FileTo::of_turn(&turn);
         let sink = McpSink { state: &state, file_to: Some(&file_to), models: None };
 
-        let result = host.call_tool(Some(&sink), "mcp__probe__snap", json!({})).await.unwrap();
+        let result = host.call_tool(&ToolPolicy::default(), Some(&sink), "mcp__probe__snap", json!({})).await.unwrap();
         let files = generated_of(&result);
         assert_eq!(files.len(), 2, "{files:?} {}", result.content);
         let (image, sound) = (&files[0], &files[1]);
@@ -3308,16 +3409,16 @@ for line in sys.stdin:
         assert!(matches!(&result.payload, ToolPayload::Generated(_)), "the call's card lists the files");
 
         // A picture that does not convert is told, and nothing is filed for it.
-        let broken = host.call_tool(Some(&sink), "mcp__probe__broken", json!({})).await.unwrap();
+        let broken = host.call_tool(&ToolPolicy::default(), Some(&sink), "mcp__probe__broken", json!({})).await.unwrap();
         assert!(generated_of(&broken).is_empty());
         assert!(broken.content.contains("変換できなかった"), "{}", broken.content);
 
         // With no message to put them under, there is nothing to file.
         let loose = McpSink { state: &state, file_to: None, models: None };
-        let none = host.call_tool(Some(&loose), "mcp__probe__snap", json!({})).await.unwrap();
+        let none = host.call_tool(&ToolPolicy::default(), Some(&loose), "mcp__probe__snap", json!({})).await.unwrap();
         assert!(generated_of(&none).is_empty());
         // And with no sink at all, they are told as left out, not dropped silently.
-        let bare = host.call_tool(None, "mcp__probe__snap", json!({})).await.unwrap();
+        let bare = host.call_tool(&ToolPolicy::default(), None, "mcp__probe__snap", json!({})).await.unwrap();
         assert!(bare.content.contains("取り込めません"), "{}", bare.content);
         host.close_all().await;
         let _ = std::fs::remove_dir_all(pool);
@@ -3353,13 +3454,13 @@ for line in sys.stdin:
             super::super::chat_files::test_conversation(&state, OWNER, ("memo.txt", "text/plain", b"hi"), ("chart.png", "image/png", b"png")).await;
         let probe = Probe::new();
         let host = Arc::new(McpHost::with_config(probe.config(true), Duration::from_secs(60)));
-        host.tool_definitions().await;
+        host.tool_definitions(&ToolPolicy::default()).await;
         let asked = call(&host, "snap").await.unwrap();
         let card = asked.pending_operation.clone().expect("a card");
         assert_eq!(probe.count("call:"), 0, "nothing runs before the click");
         let file_to = FileTo::of_turn(&turn);
         let sink = McpSink { state: &state, file_to: Some(&file_to), models: None };
-        let outcome = host.execute_operation(card, Some(&sink)).await.unwrap();
+        let outcome = host.execute_operation(&ToolPolicy::default(), card, Some(&sink)).await.unwrap();
         let generated = outcome["generated"].as_array().unwrap();
         assert_eq!(generated.len(), 2, "{outcome}");
         let context = outcome["context"].as_str().unwrap();
@@ -3389,12 +3490,12 @@ for line in sys.stdin:
             super::super::chat_files::test_conversation(&state, OWNER, ("memo.txt", "text/plain", b"hi"), ("chart.png", "image/png", b"png")).await;
         let probe = Probe::new();
         let host = Arc::new(McpHost::with_config(probe.config(false), Duration::from_secs(60)));
-        host.tool_definitions().await;
+        host.tool_definitions(&ToolPolicy::default()).await;
         let file_to = FileTo::of_turn(&turn);
 
         let sees = TurnModels::resolve(&state, Some("sees")).unwrap();
         let sink = McpSink { state: &state, file_to: Some(&file_to), models: Some(&sees) };
-        let result = host.call_tool(Some(&sink), "mcp__probe__snap", json!({})).await.unwrap();
+        let result = host.call_tool(&ToolPolicy::default(), Some(&sink), "mcp__probe__snap", json!({})).await.unwrap();
         assert_eq!(result.llm_images.len(), 1, "{}", result.content);
         let shown = BASE64_STANDARD.decode(&result.llm_images[0]).unwrap();
         assert!(shown.starts_with(&[0xFF, 0xD8, 0xFF]), "the model is given the converter's copy");
@@ -3403,7 +3504,7 @@ for line in sys.stdin:
 
         let blind = TurnModels::resolve(&state, Some("blind")).unwrap();
         let sink = McpSink { state: &state, file_to: Some(&file_to), models: Some(&blind) };
-        let result = host.call_tool(Some(&sink), "mcp__probe__snap", json!({})).await.unwrap();
+        let result = host.call_tool(&ToolPolicy::default(), Some(&sink), "mcp__probe__snap", json!({})).await.unwrap();
         assert!(result.llm_images.is_empty());
         assert!(result.content.contains("open_original_file"), "{}", result.content);
         host.close_all().await;

@@ -75,6 +75,8 @@ PUBLIC_BIND_ADDRESS = ""
 #AI_ASSIGNMENTS = '{"chat":"chat","caption":["chat","vl"]}'
 ## LLM の束: 同じモデルと宣言した行 (id) の組を名前 1 つで出す。チャットのモデルの切り替えと AI_ASSIGNMENTS の chat に、行の id と同じように束の id を書ける。
 #AI_MODEL_BUNDLES = '[{"id":"gemma","label":"Gemma 4","members":["chat","chat-2"]}]'
+## チャットが出すツールの方針: 提供元 (builtin:files・photos・media・web・generate・code・agent、MCP は mcp:<サーバー>) とツールごとの on/off。ツール自身の指定が勝つ。書かないものは on。
+#AI_TOOL_POLICY = '{"providers":{"builtin:web":false},"tools":{"web_search":true}}'
 #OPENAI_API_KEY = ""                  # 行の api_key が空の openai 行に使う
 #ANTHROPIC_API_KEY = ""               # 行の api_key が空の anthropic 行に使う
 

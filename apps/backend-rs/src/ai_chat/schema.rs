@@ -741,12 +741,12 @@ pub(super) async fn build_tool_definitions(
 ) -> Vec<ToolDef> {
     let settings = state.settings.current();
     let delegable = models.map(|models| delegable_rows(models.rows(), Some(models.row()), &state.liveness)).unwrap_or_default();
-    let offer = Offer { settings: &settings, liveness: &state.liveness, delegable: &delegable };
+    let offer = Offer::new(&settings, &state.liveness, &delegable);
     let mut tools = offered_tools(&offer)
         .into_iter()
         .map(|tool| (tool.spec().definition)(&offer))
         .collect::<Vec<_>>();
-    for tool in state.chat.mcp.tool_definitions().await {
+    for tool in state.chat.mcp.tool_definitions(offer.policy).await {
         let name = tool.get("name").and_then(Value::as_str).unwrap_or("").to_string();
         if name.is_empty() || Tool::named(&name).is_some() || tools.iter().any(|def| def.name == name) {
             continue;
@@ -768,7 +768,7 @@ pub(super) async fn build_tool_definitions(
 #[cfg(test)]
 pub(super) fn all_definitions(state: &ChatContext) -> Vec<ToolDef> {
     let settings = state.settings.current();
-    let offer = Offer { settings: &settings, liveness: &state.liveness, delegable: &[] };
+    let offer = Offer::new(&settings, &state.liveness, &[]);
     Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer)).collect()
 }
 

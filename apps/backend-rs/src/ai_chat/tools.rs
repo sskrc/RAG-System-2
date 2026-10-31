@@ -198,13 +198,14 @@ pub(super) async fn dispatch_tool(
     // What a vision model is asked for in a tool's image descriptions.
     language: super::language::Language,
 ) -> Result<ToolResult, ToolError> {
+    let settings = state.settings.current();
     let Some(tool) = Tool::named(&call.name) else {
         if call.name.starts_with("mcp__") {
             // The pictures and sounds of the result go under the turn's message,
             // and a picture is shown to the model when its row takes them.
             let file_to = turn.map(FileTo::of_turn);
             let sink = McpSink { state, file_to: file_to.as_ref(), models: Some(models) };
-            let mut result = state.chat.mcp.call_tool(Some(&sink), &call.name, call.arguments.clone()).await?;
+            let mut result = state.chat.mcp.call_tool(&settings.ai_tool_policy, Some(&sink), &call.name, call.arguments.clone()).await?;
             result.tool = call.name.clone();
             result.call_id = call.id.clone();
             result.step = step;
@@ -212,13 +213,12 @@ pub(super) async fn dispatch_tool(
         }
         return Err(ToolError::final_error(format!("Unknown tool: {}", call.name)));
     };
-    // The switch of the tool's row, now: a tool the admin took out while the
-    // turn ran does not run (the dispatch used to look again in some arms).
-    let spec = tool.spec();
-    let settings = state.settings.current();
+    // The switch of the tool's row and the policy, now: a tool the admin took
+    // out while the turn ran does not run (the dispatch used to look again in
+    // some arms).
     let delegable = delegable_rows(models.rows(), Some(models.row()), &state.liveness);
-    if !spec.switch.on(&Offer { settings: &settings, liveness: &state.liveness, delegable: &delegable }) {
-        return Err(spec.switch.off_error(spec.name));
+    if let Some(refused) = tool.refusal(&Offer::new(&settings, &state.liveness, &delegable)) {
+        return Err(refused);
     }
     // The conversation the call runs in: where a `chat:<id>` is looked for.
     let session = turn.map(|turn| turn.session_id.as_str());
@@ -1051,7 +1051,7 @@ pub(super) async fn dispatch_tool(
         Tool::HttpRequest => Ok(run_http_request(state, &call.arguments, &call.id, step).await?),
         Tool::CreateSimulation => create_simulation_impl(state, call, step, turn).await,
         // The turn's own tools run in its loop (`AgentLoop`).
-        Tool::TodoWrite | Tool::AskUser | Tool::Task | Tool::SearchTools => Err(ToolError::final_error(format!("{} is the conversation's own tool", spec.name))),
+        Tool::TodoWrite | Tool::AskUser | Tool::Task | Tool::SearchTools => Err(ToolError::final_error(format!("{} is the conversation's own tool", tool.name()))),
     }
 }
 
@@ -2359,7 +2359,7 @@ mod yt_dlp_card_tests {
         let state = crate::api::test_support::test_chat();
         let names = |state: &ChatContext| {
             let settings = state.settings.current();
-            offered_tools(&Offer { settings: &settings, liveness: &state.liveness, delegable: &[] })
+            offered_tools(&Offer::new(&settings, &state.liveness, &[]))
                 .into_iter()
                 .map(Tool::name)
                 .filter(|name| name.starts_with("yt_dlp_"))
@@ -2399,6 +2399,68 @@ mod yt_dlp_card_tests {
         .unwrap_err();
         assert_eq!(error, Switch::YtDlp.off_error("yt_dlp_info"));
         let error = execute_pending_operation(&state, 1000, &card).await.unwrap_err();
+        assert_eq!(error, Switch::YtDlp.off_error("yt_dlp_info"));
+    }
+
+    /// The policy (`ai_tool_policy`) takes a tool out in the three places the
+    /// switch does (ai-router-2026-11-01.md B1): the list, a call by name, and
+    /// the click of a card made before. The tool's own word beats its
+    /// provider's, and a tool the switch has taken out stays out whatever the
+    /// policy says.
+    #[tokio::test]
+    async fn the_policy_takes_tools_out_of_the_list_the_call_and_the_card() {
+        let state = crate::api::test_support::test_chat();
+        let ytdlp = |state: &ChatContext| {
+            let settings = state.settings.current();
+            offered_tools(&Offer::new(&settings, &state.liveness, &[]))
+                .into_iter()
+                .map(Tool::name)
+                .filter(|name| name.starts_with("yt_dlp_") || *name == "list_files")
+                .collect::<Vec<_>>()
+        };
+        let policy = |json: &str| {
+            let mut config = state.settings.stored();
+            config.ai_tool_policy = Some(serde_json::from_str(json).unwrap());
+            state.settings.save(&config).unwrap();
+        };
+        let run = |name: &str, arguments: Value| {
+            let state = &state;
+            let name = name.to_string();
+            async move {
+                dispatch_tool(state, 1000, &call(&name, arguments), 1, "/", &TurnModels::for_test(state), None, language::Language::Ja).await
+            }
+        };
+        let info = json!({"url": "https://example.com/watch"});
+        assert_eq!(ytdlp(&state), ["list_files", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search"]);
+        let card = run("yt_dlp_info", info.clone()).await.unwrap().pending_operation.unwrap();
+
+        // The provider is off: its tools go, the others stay.
+        policy(r#"{"providers": {"builtin:web": false}}"#);
+        assert_eq!(ytdlp(&state), ["list_files"]);
+        let refused = run("yt_dlp_info", info.clone()).await.unwrap_err();
+        assert_eq!((refused.kind, refused.message.as_str()), (Failure::Final, "yt_dlp_info は方針で使えません"));
+        assert_eq!(execute_pending_operation(&state, 1000, &card).await.unwrap_err(), refused, "a card made before does not run after");
+
+        // The tool's own word beats the provider's: one of the web's tools
+        // comes back, and the others stay out.
+        policy(r#"{"providers": {"builtin:web": false}, "tools": {"yt_dlp_info": true}}"#);
+        assert_eq!(ytdlp(&state), ["list_files", "yt_dlp_info"]);
+        assert!(run("yt_dlp_info", info.clone()).await.unwrap().pending_operation.is_some());
+        assert_eq!(run("yt_dlp_download", info.clone()).await.unwrap_err().kind, Failure::Final);
+
+        // A tool off on a provider that is on, and a read tool by its name.
+        policy(r#"{"tools": {"list_files": false}}"#);
+        assert_eq!(ytdlp(&state), ["yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search"]);
+        let refused = run("list_files", json!({"target": "/"})).await.unwrap_err();
+        assert_eq!((refused.kind, refused.message.as_str()), (Failure::Final, "list_files は方針で使えません"));
+
+        // The switch comes first: the policy cannot offer what it has taken out.
+        policy(r#"{"tools": {"yt_dlp_info": true}}"#);
+        let mut config = state.settings.stored();
+        config.ai_chat_ytdlp_enabled = Some(false);
+        state.settings.save(&config).unwrap();
+        assert_eq!(ytdlp(&state), ["list_files"]);
+        let error = run("yt_dlp_info", info).await.unwrap_err();
         assert_eq!(error, Switch::YtDlp.off_error("yt_dlp_info"));
     }
 }

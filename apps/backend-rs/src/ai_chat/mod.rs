@@ -142,6 +142,9 @@ struct ToolDef {
 
 #[derive(Debug, Clone)]
 struct McpToolMapping {
+    /// The name the model sees (`mcp__<server>__<tool>`, with the suffix a
+    /// taken name gets): what a policy's `tools` names.
+    exposed_name: String,
     server: String,
     tool: String,
     kind: String,

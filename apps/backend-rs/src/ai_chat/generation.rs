@@ -539,7 +539,7 @@ mod tests {
         let engine = MockEngine::start().await;
         let offer = |state: &ChatContext| {
             let settings = state.settings.current();
-            let offered = Offer { settings: &settings, liveness: &state.liveness, delegable: &[] };
+            let offered = Offer::new(&settings, &state.liveness, &[]);
             (Switch::ImageGeneration.on(&offered), (Tool::GenerateImage.spec().definition)(&offered))
         };
         assert!(!offer(&state).0, "no row, no tool");
@@ -607,7 +607,7 @@ mod tests {
         let engine = MockEngine::start().await;
         let offered = |state: &ChatContext| {
             let settings = state.settings.current();
-            Switch::MusicGeneration.on(&Offer { settings: &settings, liveness: &state.liveness, delegable: &[] })
+            Switch::MusicGeneration.on(&Offer::new(&settings, &state.liveness, &[]))
         };
         rows(&state, vec![row("music-gen", &engine)]);
         assert!(offered(&state), "not asked yet counts as up");
@@ -752,7 +752,7 @@ mod tests {
         rows(&state, vec![row("music-gen", &engine), turbo_row]);
         let offered = |state: &ChatContext| {
             let settings = state.settings.current();
-            let offer = Offer { settings: &settings, liveness: &state.liveness, delegable: &[] };
+            let offer = Offer::new(&settings, &state.liveness, &[]);
             (Switch::MusicGeneration.on(&offer), Switch::MusicTurbo.on(&offer))
         };
         assert_eq!(offered(&state), (true, true));
