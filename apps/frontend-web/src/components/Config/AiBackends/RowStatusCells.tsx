@@ -40,7 +40,13 @@ const None: React.FC = () => <span className={styles.none}>—</span>;
  * apply (no model to unload, the benchmark switched off) is a dash. A row not
  * saved yet has no state; one cell across the three says so.
  */
-const RowStatusCells: React.FC<{ status: AiBackendRowStatus | undefined; canUnload: boolean; measured: boolean }> = ({ status, canUnload, measured }) => {
+const RowStatusCells: React.FC<{
+    status: AiBackendRowStatus | undefined;
+    canUnload: boolean;
+    measured: boolean;
+    /** Whether there is a benchmark cell; the AI-Router's admin screen has none. */
+    benchmark?: boolean;
+}> = ({ status, canUnload, measured, benchmark: showBenchmark = true }) => {
     const { t } = useTranslation();
     if (!status) {
         return (
@@ -64,9 +70,11 @@ const RowStatusCells: React.FC<{ status: AiBackendRowStatus | undefined; canUnlo
                     </State>
                 ) : <None />}
             </Cell>
-            <Cell label={t('settings.aiBackends.columns.benchmark')}>
-                {benchmark ? <State tone={benchmark.tone} title={benchmark.detail}>{benchmark.text}</State> : <None />}
-            </Cell>
+            {showBenchmark && (
+                <Cell label={t('settings.aiBackends.columns.benchmark')}>
+                    {benchmark ? <State tone={benchmark.tone} title={benchmark.detail}>{benchmark.text}</State> : <None />}
+                </Cell>
+            )}
         </>
     );
 };

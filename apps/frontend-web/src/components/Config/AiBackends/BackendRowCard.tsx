@@ -16,13 +16,22 @@ import type { RowSort, SortColumn } from './rowOrder';
 import type { RowEditorProps } from './rowEditor';
 import styles from './BackendRowCard.module.css';
 
+/** The class of a line that has the status columns, with the benchmark column or without. */
+const lineLive = (benchmark: boolean): string => (benchmark ? styles.lineLive : styles.lineLiveNoBenchmark);
+
 /**
  * The head of the rows' table: the columns each row's line fills. The name,
  * the group and the connection sort the table. The other headings are hidden
  * from screen readers (each cell reads out its own label) and on a narrow
  * screen (where each cell shows its label), where only the sort buttons stay.
  */
-export const BackendRowsHead: React.FC<{ live: boolean; sort: RowSort; onSort: (column: SortColumn) => void }> = ({ live, sort, onSort }) => {
+export const BackendRowsHead: React.FC<{
+    live: boolean;
+    /** Whether the table has the benchmark column; the AI-Router's admin screen has none. */
+    benchmark?: boolean;
+    sort: RowSort;
+    onSort: (column: SortColumn) => void;
+}> = ({ live, benchmark = true, sort, onSort }) => {
     const { t } = useTranslation();
     const sortButton = (column: SortColumn) => {
         const label = t(`settings.aiBackends.columns.${column}`);
@@ -40,14 +49,14 @@ export const BackendRowsHead: React.FC<{ live: boolean; sort: RowSort; onSort: (
     };
     const heading = (column: string) => <span className={styles.headStatic} aria-hidden="true">{t(`settings.aiBackends.columns.${column}`)}</span>;
     return (
-        <div className={`${styles.line} ${live ? styles.lineLive : ''} ${styles.head}`}>
+        <div className={`${styles.line} ${live ? lineLive(benchmark) : ''} ${styles.head}`}>
             {sortButton('name')}
             {sortButton('group')}
             {live && (
                 <>
                     {sortButton('liveness')}
                     {heading('loaded')}
-                    {heading('benchmark')}
+                    {benchmark && heading('benchmark')}
                 </>
             )}
             <span className={styles.headStatic} />
@@ -73,8 +82,10 @@ const BackendRowCard: React.FC<RowEditorProps & {
     onServiceChange: (service: string) => void;
     /** Whether status is shown at all (not on the setup page). */
     live: boolean;
+    /** Whether the status has the benchmark cell; the AI-Router's admin screen has none. */
+    benchmark?: boolean;
 }> = (props) => {
-    const { row, kind, status, open, onToggle, onRemove, notices, onUndo, live, disabled, idPrefix } = props;
+    const { row, kind, status, open, onToggle, onRemove, notices, onUndo, live, benchmark = true, disabled, idPrefix } = props;
     const { t } = useTranslation();
     const serviceLabel = t(`settings.aiBackends.services.${row.service}.label`, row.service);
     const name = rowName(row, serviceLabel);
@@ -94,7 +105,7 @@ const BackendRowCard: React.FC<RowEditorProps & {
 
     return (
         <section className={styles.card} aria-labelledby={`${idPrefix}-name`}>
-            <div className={`${styles.line} ${live ? styles.lineLive : ''}`}>
+            <div className={`${styles.line} ${live ? lineLive(benchmark) : ''}`}>
                 <div className={styles.nameCell}>
                     <span className={styles.icon} aria-hidden="true">{serviceIcon(row.service, kind?.family, 18)}</span>
                     <div className={styles.title}>
@@ -111,7 +122,7 @@ const BackendRowCard: React.FC<RowEditorProps & {
                 <Cell label={t('settings.aiBackends.columns.group')}>
                     <span className="ui-text-ellipsis">{row.group || '—'}</span>
                 </Cell>
-                {live && <RowStatusCells status={status} canUnload={Boolean(kind?.can_unload)} measured={row.benchmark ?? status?.benchmark_default ?? kind?.benchmark_by_default ?? true} />}
+                {live && <RowStatusCells status={status} canUnload={Boolean(kind?.can_unload)} benchmark={benchmark} measured={row.benchmark ?? status?.benchmark_default ?? kind?.benchmark_by_default ?? true} />}
                 <div className={styles.actions}>
                     <button type="button" className="ui-icon-button" aria-expanded={open} aria-controls={bodyId}
                         aria-label={t(open ? 'settings.aiBackends.row.collapse' : 'settings.aiBackends.row.expand')}
