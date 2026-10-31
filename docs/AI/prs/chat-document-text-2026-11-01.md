@@ -43,6 +43,12 @@
 - `cargo test -p fs --lib` 全件: 1625 件通る、4 件落ちる。上の 1 件・前から落ちる `a_child_cannot_read_the_workers_environment` (`/proc/<pid>/environ`)・`a_job_reserves_the_disk_until_its_work_is_over` (`OutputQuota`。このホストのディスクの量に頼る試験で、今回の変更と関係しない)・`a_stop_ends_the_reply_where_the_stream_is` (全件では落ち、1 件だけ流すと通る。時間に頼る試験)。
 - `cargo clippy -p fs --all-targets -- -D warnings`: 前からの 1 件 (`subtitle_translate.rs` の `await_holding_lock`) だけ。
 
+## dev での確かめ
+
+- dev (`rag-system-dev`) の release を `git archive HEAD` → `clean-src` で作り直した (コミット `7ae91509`。作業ツリーには他の列の書きかけがあったため)。`rag-backend`・`rag-index-worker` を入れ直し、バイナリに入ったコミットが `7ae91509` なのを確かめた。
+- 無認証の dev に、1 ページの PDF (`report.pdf`) と壊れた PDF (`broken.pdf`、中身は `%PDF-1.4` で始まる文字列) を添付して、「`report.pdf` の内容を教えて。壊れたファイルがあれば教えて」と聞いた (ホストの Ollama の gemma4:e4b)。モデルは `report.pdf` の本文 (PDF に書いた文) を答え、`broken.pdf` は「文字を取り出せませんでした」と答えた。バイト列の文字化けは出ていない。
+- 本文の末尾が欠けて見えたが、試験用に作った PDF の文が紙の幅 (400) からはみ出していて、`pdftotext` が紙の外を落としたため。コンテナの `pdftotext` を直接動かしても同じ。
+
 ## 残したこと
 
 - ストレージのファイルの `read_file`・`open_original_file` は、PDF・Office を今もバイト列の UTF-8 読みにする (`ai_chat/fs_helpers.rs` の `read_text_file_blocking`)。同じ取り出しを使えば直るが、A5 の範囲 (添付と `chat:<id>`) の外なので変えていない。
