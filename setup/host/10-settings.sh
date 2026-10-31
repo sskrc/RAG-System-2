@@ -187,7 +187,7 @@ LLAMA_CPP_BACKEND|cbiwl|auto|llama.cpp の計算バックエンド固定 (auto/c
 AI_EMBEDDING_NATIVE_BIN|cbiwl||llama-embedding バイナリの明示パス (空=自動探索)
 LLAMA_CPP_LIBRARY_PATH|cbiwl||llama.cpp 共有ライブラリの明示パス (空=自動)
 LLAMA_CPP_EMBEDDING_SERVER_HOST|cb|127.0.0.1|埋め込みサーバのバインドアドレス
-LLAMA_CPP_EMBEDDING_SERVER_PORT|cb|6900|埋め込みサーバのポート
+LLAMA_CPP_EMBEDDING_SERVER_PORT|cb|$(ai_service_port embedding)|埋め込みサーバのポート (既定は deploy/ai-services.json の embedding)
 LLAMA_CPP_EMBEDDING_SERVER_URL|cbiwl|http://${LLAMA_CPP_EMBEDDING_SERVER_HOST}:${LLAMA_CPP_EMBEDDING_SERVER_PORT}|バックエンドから見た埋め込みサーバURL
 LLAMA_CPP_EMBEDDING_SERVER_API_KEY|cbi|!secret:36|埋め込みサーバ (llama-server) の APIキー (自動生成。埋め込みサーバには embedding.env の LLAMA_API_KEY で渡し、バックエンドと索引ワーカーが Bearer で付ける。/health と /v1/models だけはキー無しで通る)
 AI_EMBEDDING_NATIVE_MODEL|cbi|$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf|埋め込みモデル (native-stack の llama の束と一緒に置く bge-m3)

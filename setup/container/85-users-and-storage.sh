@@ -270,7 +270,7 @@ PY
 # units of rag-ai (the parsers of uploaded files, Whisper and the embedding
 # server) share one uid, so each has a PID namespace of its own (PrivatePIDs=yes,
 # systemd 257: require_private_pids): a taken-over parser sees no other unit's
-# process, cannot signal llama-server and take 127.0.0.1:6900 before systemd
+# process, cannot signal llama-server and take the embedding server's loopback port before systemd
 # starts it again (security-review-2026-10-12.md SE-38). Only the caller that
 # passes keep-pids as the fourth argument keeps the host's: Ollama's drop-in,
 # which a user of its own needs no namespace for and which is written before

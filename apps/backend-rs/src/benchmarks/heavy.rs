@@ -46,7 +46,7 @@ impl Kind {
             Family::Separation => Some(Kind::Separation),
             Family::ImageGen => Some(Kind::Image),
             Family::MusicGen | Family::Yue2Turbo => Some(Kind::Music),
-            Family::Llm | Family::AiWorker | Family::Whisper => None,
+            Family::Llm | Family::AiWorker | Family::Whisper | Family::Embedding => None,
         }
     }
 

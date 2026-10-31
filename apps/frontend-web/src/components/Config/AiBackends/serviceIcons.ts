@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import type { ReactElement } from 'react';
-import { AudioLines, AudioWaveform, Cloud, ImagePlus, Images, Music, ScanFace, ScanText, Server, Volume2 } from 'lucide-react';
+import { AudioLines, AudioWaveform, Binary, Cloud, ImagePlus, Images, Music, ScanFace, ScanText, Server, Volume2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { Family } from '../../../types/settings.generated';
 
@@ -14,6 +14,7 @@ const FAMILY_ICON: Record<Family, LucideIcon> = {
     'image-gen': ImagePlus,
     'music-gen': Music,
     'yue2-turbo': Music,
+    'embedding': Binary,
 };
 
 /** The three ai-worker services do different things, so they get their own; hosted APIs get a cloud. */

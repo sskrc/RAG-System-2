@@ -78,11 +78,7 @@ guard_owner_table() {
 # The unit of an owner table's service, from the file's tail ("<name>.nft").
 guard_owner_unit() {  # <name>.nft
   local name="${1%.nft}"
-  if [[ "$name" == "embedding" ]]; then
-    printf 'rag-llama-embedding'
-  else
-    ai_services | awk -v name="$name" '$1 == name { print $3 }'
-  fi
+  ai_services | awk -v name="$name" '$1 == name { print $3 }'
 }
 
 # The owner tables of the AI services this node's units serve: <dir>/owner-<name>.nft

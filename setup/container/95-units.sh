@@ -408,7 +408,7 @@ start_app_units() {
     else
       systemctl disable --now "$ai_unit" </dev/null >/dev/null 2>&1 || true
     fi
-  done < <(ai_services | awk '$2 != "llm" && $3 != "-" {print $3, $4}')
+  done < <(ai_services | awk '$7 == "ai-worker" || $7 == "whisper" {print $3, $4}')
 }
 
 quiet_container_units() {

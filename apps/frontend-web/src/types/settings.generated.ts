@@ -229,7 +229,7 @@ members: Array<string>, };
 
 export type ToolPolicy = { providers: { [key in string]: boolean }, tools: { [key in string]: boolean }, };
 
-export type Family = "llm" | "ai-worker" | "whisper" | "tts" | "separation" | "image-gen" | "music-gen" | "yue2-turbo";
+export type Family = "llm" | "ai-worker" | "whisper" | "tts" | "separation" | "image-gen" | "music-gen" | "yue2-turbo" | "embedding";
 
 export type RowField = "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_levels" | "thinking_wire" | "max_parallel" | "benchmark" | "max_images" | "max_image_side" | "max_duration" | "license_note" | "allowed_models";
 
@@ -494,7 +494,7 @@ export type Invalid = { "code": "at_least", min: number, } | { "code": "between"
 export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" });
 
 /** The services an endpoint row may name (`deploy/ai-services.json`). */
-export const AI_ENDPOINT_SERVICES = ['ollama', 'openai', 'anthropic', 'whisper', 'yomitoku', 'face', 'clip', 'kokoro', 'separator', 'image-gen', 'music-gen', 'yue2-turbo'] as const;
+export const AI_ENDPOINT_SERVICES = ['ollama', 'openai', 'anthropic', 'whisper', 'yomitoku', 'face', 'clip', 'kokoro', 'separator', 'image-gen', 'music-gen', 'yue2-turbo', 'embedding'] as const;
 
 export type AiServiceName = (typeof AI_ENDPOINT_SERVICES)[number];
 
@@ -753,6 +753,22 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "thinking_wires": [],
     "thinking_levels": [],
     "url_example": ""
+  },
+  {
+    "service": "embedding",
+    "family": "embedding",
+    "fields": [
+      "model",
+      "max_parallel"
+    ],
+    "can_pull": false,
+    "can_unload": false,
+    "benchmark_by_default": false,
+    "purposes": [],
+    "default_group": "gpu1",
+    "thinking_wires": [],
+    "thinking_levels": [],
+    "url_example": "http://127.0.0.1:6900"
   }
 ];
 

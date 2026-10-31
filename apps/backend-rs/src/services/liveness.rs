@@ -331,6 +331,8 @@ fn targets(app: &AppContext) -> Vec<Target> {
             None => match crate::common::ai_services::family_of(&endpoint.service) {
                 Some(crate::common::ai_services::Family::MusicGen) => Probe::Music(endpoint.api_key_to_send()),
                 Some(crate::common::ai_services::Family::Yue2Turbo) => Probe::Turbo(endpoint.api_key_to_send()),
+                // An embedding server's `/health` (the one of the setup's own server too).
+                Some(crate::common::ai_services::Family::Embedding) => Probe::Embedding,
                 _ => Probe::AiService(endpoint.api_key_to_send()),
             },
         };
