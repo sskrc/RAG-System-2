@@ -288,10 +288,27 @@ guard_app_output_rules() {
   printf '    tcp dport %s fib daddr type local meta skuid != 0 reject with tcp reset\n' "$APP_SERVICE_PORT"
 }
 
+# The uids a converter runs as: `CONVERTER_UID_BASE` and the `CONVERTER_UID_COUNT - 1`
+# above it, which rag_core::converter hands out (a test holds these two numbers to
+# its constants).
+# shellcheck disable=SC2034 # used by write_loopback_guard
+CONVERTER_UID_FIRST=3000000
+# shellcheck disable=SC2034
+CONVERTER_UID_LAST=3004095
+
 # With "require", Collabora's network has to be there (guard_office_table_for_setup).
 write_loopback_guard() {
   local dir="$LOOPBACK_GUARD_DIR" rules="" uids port subnet ai_uid office_table
   ai_uid="$(guard_uid "$RAG_AI_USER")"
+
+  # A converter has the empty network of its own but for one: yt-dlp keeps the
+  # host's, and reaches the world through the proxy of the router, which holds it
+  # to public addresses (`--proxy`). yt-dlp is held to that by nothing but its own
+  # word, and it parses what any site sends it. So no converter's uid may send
+  # anything out of the machine: the loopback is all its network, whatever it
+  # does with the proxy's address (ai-router-security-review-2026-11-01.md RS-5).
+  rules+="    meta skuid ${CONVERTER_UID_FIRST}-${CONVERTER_UID_LAST} oifname != \"lo\" drop
+"
 
   if [[ "${INSTALL_OLLAMA:-true}" == "true" ]]; then
     port="${OLLAMA_HOST##*:}"

@@ -51,6 +51,21 @@ install_ai_router_cli() {
   ln -sfn "$BACKEND_TARGET_DIR/release/ai_router" /usr/local/bin/ai_router
 }
 
+# The places of the RAG-System beside AI-Router that its converters (ffmpeg,
+# yt-dlp, the picture child, the upscaler) and its stdio MCP servers do not see:
+# the data directory, and what ai_unit_hide_lines hides from the AI units (the
+# FUSE mount's parent, the places the storage is put in, the pools outside the
+# data directory), one directory to a line. AI-Router knows nothing of the
+# RAG-System's settings, so the setup says; it is as of this setup, and storage
+# the admin adds later under another place is covered by the next one
+# (ai-router-security-review-2026-11-01.md RS-4). A node without the backend has
+# none.
+ai_router_hide_paths() {
+  [[ "${INSTALL_BACKEND:-true}" == "true" ]] || return 0
+  printf '%s\n' "$RAG_CONTAINER_DATA_DIR"
+  ai_unit_hide_lines | sed -n -e 's/^TemporaryFileSystem=\(.*\):ro$/\1/p' -e 's/^InaccessiblePaths=-\(.*\)$/\1/p'
+}
+
 # What the setup writes of /etc/rag-system/ai-router.toml, and AI_ROUTER_EXTRA_TOML
 # merged into it: a table the two both have is merged key by key, and the extra
 # text wins where they say the same key (the operator's word over the setup's
@@ -119,7 +134,11 @@ write_ai_router_config() {
     drop_file "$AI_ROUTER_CONFIG"
     return 0
   fi
-  local searxng="${AI_ROUTER_SEARXNG_URL:-}" sizes="" size text
+  local searxng="${AI_ROUTER_SEARXNG_URL:-}" sizes="" size text hide="" place
+  while IFS= read -r place; do
+    [[ -n "$place" && "$place" == /* && "$place" != *[[:cntrl:]]* ]] || continue
+    hide+="${hide:+, }$(toml_string "$place")"
+  done < <(ai_router_hide_paths)
   # The SearXNG of this machine, where the support services have one.
   if [[ -z "$searxng" && "${RAG_NODE_ROLE:-full}" != "ai" && "${INSTALL_BACKEND:-true}" == "true" ]]; then
     searxng="${SEARXNG_URL:-}"
@@ -135,6 +154,9 @@ write_ai_router_config() {
       printf 'public_url = %s\n' "$(toml_string "${AI_ROUTER_PUBLIC_URL%/}")"
     fi
     printf 'admin_ui_dir = %s\n' "$(toml_string "$AI_ROUTER_ADMIN_UI_DIR")"
+    if [[ -n "$hide" ]]; then
+      printf 'hide_paths = [%s]\n' "$hide"
+    fi
     printf '\n[upscale]\nbinary = %s\nmodel_dir = %s\nhelper = %s\n' \
       "$(toml_string "$AI_IMAGE_UPSCALE_BINARY")" "$(toml_string "$AI_IMAGE_UPSCALE_MODEL_DIR")" \
       "$(toml_string "$BACKEND_TARGET_DIR/release/ai_router_image")"
@@ -166,6 +188,34 @@ write_ai_router_env() {
     env_line RAG_DATA_DIR "$AI_ROUTER_DATA_DIR"
     env_line MALLOC_ARENA_MAX 2
   } | write_env_file "$AI_ROUTER_ENV"
+}
+
+# What the unit may not do, for a root process that faces the network and reads
+# what strangers send (ai-router-security-review-2026-11-01.md RS-6). Only what
+# its children need is left, found by taking each capability away from the unit
+# in rag-system-dev and running a converter (yt-dlp) and a stdio MCP server
+# under it: becoming a converter's uid (CAP_SETUID, CAP_SETGID), a namespace of
+# its own for each (CAP_SYS_ADMIN), the workspaces' files that are the
+# converter's (CAP_CHOWN, CAP_DAC_OVERRIDE), and, not shown by those two runs
+# but done by the code, stopping a converter of another uid (CAP_KILL) and
+# changing what it left (CAP_FOWNER). The system calls are a service's
+# (@system-service has unshare and setns), the mounts of the converters and the
+# MCP servers' /dev (@mount), and the seccomp filter a converter installs on
+# itself (@sandbox). Not set: PrivateDevices (the upscaler keeps the GPU's
+# nodes), ProtectControlGroups (the cgroups it delegates), RestrictNamespaces
+# and the system calls of user namespaces (an MCP server of this machine may be
+# a browser, which makes its own). The writable places are the data directory,
+# the converters' workspaces, the MCP servers' home and /run (the converters'
+# uid claims, the MCP servers' private /dev).
+ai_router_unit_sandbox_lines() {
+  printf '%s\n' NoNewPrivileges=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes \
+    ProtectKernelTunables=yes ProtectKernelModules=yes ProtectKernelLogs=yes ProtectClock=yes ProtectHostname=yes \
+    LockPersonality=yes RestrictRealtime=yes RestrictSUIDSGID=yes SystemCallArchitectures=native \
+    'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK' \
+    'SystemCallFilter=@system-service @mount @sandbox' SystemCallErrorNumber=EPERM \
+    'CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_KILL CAP_SETGID CAP_SETUID CAP_SYS_ADMIN' \
+    "ReadWritePaths=${AI_ROUTER_DATA_DIR} -${RAG_CONVERT_WORKSPACES} -${RAG_MCP_HOME} /run" \
+    LimitNOFILE=65536 TasksMax=16384
 }
 
 # The unit. Root, like the backend: the converters it starts (ffmpeg, yt-dlp,
@@ -209,6 +259,7 @@ Restart=always
 RestartSec=5
 Delegate=yes
 LimitCORE=0
+$(ai_router_unit_sandbox_lines)
 
 [Install]
 WantedBy=multi-user.target
