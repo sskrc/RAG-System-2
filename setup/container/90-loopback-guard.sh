@@ -84,6 +84,11 @@ guard_owner_unit() {
     printf '%s\n' rag-ai-router
     return 0
   fi
+  # Nor is Ollama (owner-ollama.nft).
+  if [[ "$name" == "ollama" ]]; then
+    printf '%s\n' ollama
+    return 0
+  fi
   ai_services | awk -v name="$name" '$1 == name { print $3 }'
 }
 
@@ -109,6 +114,17 @@ write_owner_guards() {  # <dir>
       emit_file "$dir/owner-router.nft" 0644
   else
     drop_file "$dir/owner-router.nft"
+  fi
+  # Ollama's API port, as the others': while ollama.service is down no other uid takes it, and AI-Router (root)
+  # would otherwise connect to whoever listens there first (ai-router-security-review-2026-11-01.md RS-11).
+  # What its runners listen on is not fixed, and is not covered here (ollama.nft covers who may connect).
+  if [[ "${INSTALL_OLLAMA:-true}" == "true" ]]; then
+    local ollama_port="${OLLAMA_HOST##*:}"
+    [[ "$ollama_port" =~ ^[0-9]+$ ]] || die "OLLAMA_HOST のポートが分かりません: $OLLAMA_HOST"
+    guard_owner_table rag_own_ollama system.slice/ollama.service "$ollama_port" |
+      emit_file "$dir/owner-ollama.nft" 0644
+  else
+    drop_file "$dir/owner-ollama.nft"
   fi
 }
 
@@ -422,6 +438,7 @@ After=rag-loopback-guard.service
 
 [Service]
 ExecStartPre=+/usr/sbin/nft -f ${dir}/ollama.nft
+ExecStartPre=+/usr/sbin/nft -f ${dir}/owner-ollama.nft
 EOF
   else
     drop_file /etc/systemd/system/ollama.service.d/guard.conf

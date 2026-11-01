@@ -199,7 +199,7 @@ AI サービスは、要求の本文で受け取った画像・音声・文だ�
 
 | 口 | 繋げる利用者 |
 | --- | --- |
-| Ollama (API のポートと、モデルごとの runner のポートの全部) | root (AI-Router・バックエンド)・ollama |
+| Ollama (API のポートと、モデルごとの runner のポートの全部) | root (AI-Router・バックエンド)・ollama。API のポートを待ち受けられるのは ollama.service だけ (`owner-ollama.nft`。runner のポートは起動ごとに変わるので、この表の外) |
 | ai-worker のモードと Whisper サービスのポート (`deploy/ai-services.json` の 8601〜8606) | root (AI-Router)。サービス自身の rag-ai・rag-index は繋げない。Caddy も繋げない |
 | 埋め込みサーバー (6900) | 待ち受けられるのは持ち主のユニットだけ (`owner-embedding.nft`)。繋げる利用者は絞らず、サーバー自身が鍵 (`LLAMA_API_KEY`) を求める |
 | whisper-server (起動ごとのポート。Whisper サービス自身のポートは除く) | root・rag-ai |
