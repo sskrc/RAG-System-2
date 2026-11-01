@@ -51,8 +51,11 @@ const MAX_TRANSLATION_CHARS: usize = 4_000;
 pub const CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 /// The most translated units kept.
 const CACHE_ENTRIES: usize = 20_000;
-/// One call's time.
-const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+/// One call's time, the router's wait for the model's turn and for its load
+/// included (it gives up on a model that stays busy after ten minutes; the first
+/// call after the model was away took longer than two on the dev machine,
+/// while the index still ordered the GPU on its own).
+const CALL_TIMEOUT: Duration = Duration::from_secs(600);
 /// The warmth the model is asked at: low, as the rows' default is.
 const TEMPERATURE: f64 = 0.2;
 
