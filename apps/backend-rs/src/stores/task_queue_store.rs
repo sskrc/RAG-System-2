@@ -50,7 +50,7 @@ pub enum EnqueueOutcome {
 
 /// The dashboard's queue monitor (`/api/fs/tasks/status` and its event
 /// stream): the counts per queue, and the tasks running, next and failed.
-/// The API adds who holds the arbiter's resources (`resources`).
+/// The API adds the load of the media pool (`resources`).
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct QueueStatus {
@@ -58,7 +58,16 @@ pub struct QueueStatus {
     pub running: Vec<RunningTaskView>,
     pub next_pending: Vec<PendingTaskView>,
     pub failed: Vec<FailedTaskView>,
-    pub resources: Option<crate::common::arbiter::ArbiterSnapshot>,
+    pub resources: Option<QueueResources>,
+}
+
+/// What the backend holds for the work of the queue: the media pool's load
+/// (`common::arbiter::media`). The GPU's order is AI-Router's, which shows it
+/// in its own screen (ai-removed-from-rag-system-2026-11-01.md).
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct QueueResources {
+    pub media: crate::common::arbiter::media::MediaJobSnapshot,
 }
 
 /// One queue's tasks by state.

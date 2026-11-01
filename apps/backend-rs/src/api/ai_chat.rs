@@ -76,28 +76,14 @@ pub async fn chat(
     }
 }
 
-/// Called by the frontend while the user is typing in the chat box. Raises
-/// the GPU priority claim ahead of the actual request so the batch workers
-/// are already paused (and models unloaded) by the time the user hits send.
-/// The claim expires on its own once the input has been quiet for the
-/// standby window, so no explicit release is needed.
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct ChatActivityRequest {
-    /// The row the chat is switched to, so standby claims its group.
-    #[serde(default)]
-    pub model_id: Option<String>,
-}
-
-pub async fn chat_activity(
-    AuthUid(uid): AuthUid,
-    State(state): State<Arc<ApiState>>,
-    Json(request): Json<ChatActivityRequest>,
-) -> StatusCode {
-    if crate::ai_chat::note_typing(&state.chat_context(), uid, request.model_id.as_deref()) {
-        StatusCode::OK
-    } else {
-        StatusCode::TOO_MANY_REQUESTS
-    }
+/// Called by the frontend while the user is typing in the chat box. It used
+/// to raise the GPU priority ahead of the request, so the batch workers were
+/// paused by the time the user hit send. AI-Router orders the GPU by the class
+/// of each request and the chat's turn is `interactive` from its first one, so
+/// there is nothing to raise here; the ping is answered so that the page's
+/// does not fail (ai-removed-from-rag-system-2026-11-01.md).
+pub async fn chat_activity(AuthUid(_uid): AuthUid) -> StatusCode {
+    StatusCode::OK
 }
 
 #[derive(Debug, Deserialize)]
@@ -689,29 +675,5 @@ mod tests {
         .await
         .into_response();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    }
-}
-
-/// A model the index worker needs made ready: the model of a row of the
-/// endpoint table only (`ai_chat::make_ready`, which pulls a missing Ollama
-/// model in the chat's progress table, one per model at a time;
-/// architecture-review-llm-client-2026-10-18.md). Answered when the model is
-/// there.
-#[derive(serde::Deserialize)]
-pub struct LlmReadyRequest {
-    pub base_url: String,
-    pub model: String,
-}
-
-pub async fn make_llm_ready(State(state): State<Arc<ApiState>>, Json(request): Json<LlmReadyRequest>) -> axum::response::Response {
-    use axum::response::IntoResponse;
-    let base_url = request.base_url.trim().trim_end_matches('/');
-    let models = state.settings.current().llm_models();
-    let Some(row) = models.iter().find(|row| row.url == base_url && row.model == request.model.trim()) else {
-        return crate::api::error::AppError::bad_request("not a model row of the endpoint table").into_response();
-    };
-    match crate::ai_chat::make_ready(&state.chat_context(), row).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => crate::api::error::AppError::new(StatusCode::BAD_GATEWAY, error).into_response(),
     }
 }

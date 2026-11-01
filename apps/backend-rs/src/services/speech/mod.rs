@@ -17,11 +17,6 @@
 
 mod wav;
 
-/// Seconds of sound in a PCM WAV (for the benchmark's figure).
-pub fn seconds_of(wav: &[u8]) -> Option<f64> {
-    wav::seconds(wav)
-}
-
 use crate::common::ai_service_client::{EngineAbout, Voice};
 use crate::common::ai_services::ServiceKind;
 use crate::services::context::AppContext;

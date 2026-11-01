@@ -498,7 +498,9 @@ mod disk_floor_tests {
     /// SE-58, SE-59: the writers of a user's bytes keep the floor, the ones
     /// that receive them and the ones that make them on the server (a copy,
     /// a job's output, a download's take-in). A writer added later is added
-    /// to this list.
+    /// to this list. A job's outputs are reserved when it starts
+    /// (`user_jobs/mod.rs`), whatever engine makes them: the upscale's own
+    /// copy out of a workspace went with the local engine.
     #[test]
     fn the_writers_of_a_users_bytes_enter_the_floor() {
         for file in [
@@ -509,7 +511,6 @@ mod disk_floor_tests {
             "src/fsops/staging.rs",
             "src/storage/native.rs",
             "src/services/user_jobs/mod.rs",
-            "src/services/user_jobs/upscale.rs",
             "src/ai_chat/operations.rs",
             "src/ai_chat/safety.rs",
         ] {

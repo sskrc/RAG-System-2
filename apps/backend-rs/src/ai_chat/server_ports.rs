@@ -137,8 +137,10 @@ impl ChatFiles for PoolChatFiles {
 /// What the loop asks of the register of what answers (`Reachability`): the
 /// register itself.
 impl Reachability for crate::services::liveness::Liveness {
-    fn music_capabilities(&self, service: &str, url: &str) -> Option<crate::common::ai_service_client::music::MusicCapabilities> {
-        crate::services::liveness::Liveness::music_capabilities(self, service, url)
+    /// What a music engine makes is AI-Router's to say (its engine info); the
+    /// loop that asks runs in tests only.
+    fn music_capabilities(&self, _service: &str, _url: &str) -> Option<crate::common::ai_service_client::music::MusicCapabilities> {
+        None
     }
 
     fn deployment(&self) -> &dyn ai_harness::Deployment {
@@ -189,6 +191,13 @@ impl OwnHosts for ServerHosts {
 /// there is none. They are what a `ChatContext` has to hold.
 pub(super) struct NoCodeFiles;
 
+/// What the loop is told when it asks to save a code result.
+const NO_CODE_SAVE: &str = "コードの結果の保存は AI-Router のターンにはありません";
+
+/// What the loop is told when it asks for the copy of a picture.
+#[cfg(not(test))]
+const NO_IMAGE_COPY: &str = "画像の写しは AI-Router のターンが作ります";
+
 #[async_trait::async_trait]
 impl CodeFiles for NoCodeFiles {
     async fn open_input(&self, _: &ChatContext, _: u32, target: &str) -> Result<CodeInput, String> {
@@ -196,11 +205,11 @@ impl CodeFiles for NoCodeFiles {
     }
 
     async fn check_save(&self, _: &ChatContext, _: u32, _: &str, _: &[String]) -> Result<(), String> {
-        Err("コードの結果の保存は AI-Router のターンにはありません".to_string())
+        Err(NO_CODE_SAVE.to_string())
     }
 
     async fn save(&self, _: &ChatContext, _: u32, _: &str, _: &[Value]) -> Result<Vec<Value>, String> {
-        Err("コードの結果の保存は AI-Router のターンにはありません".to_string())
+        Err(NO_CODE_SAVE.to_string())
     }
 }
 
@@ -228,11 +237,11 @@ impl ImageCopies for ServerImages {
 #[async_trait::async_trait]
 impl ImageCopies for NoImageCopies {
     async fn copy_bytes(&self, _: Vec<u8>, _: &str) -> Result<ImageCopy, String> {
-        Err("画像の写しは AI-Router のターンが作ります".to_string())
+        Err(NO_IMAGE_COPY.to_string())
     }
 
     async fn copy_thumbnail(&self, _: Vec<u8>, _: &'static str) -> Result<ImageCopy, String> {
-        Err("画像の写しは AI-Router のターンが作ります".to_string())
+        Err(NO_IMAGE_COPY.to_string())
     }
 }
 

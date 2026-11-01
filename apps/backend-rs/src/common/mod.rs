@@ -6,13 +6,11 @@ pub mod ai_unit_storage;
 pub mod archive;
 pub mod build_version;
 pub mod catch_up;
-pub mod code_sandbox;
 pub mod dead_props;
 pub mod deployment;
 pub mod directory_accounts;
 pub mod document_text;
 pub mod disk_floor;
-pub mod embedding_native;
 pub mod embedding_profile;
 pub mod encoding;
 pub mod heavy_read;
@@ -53,14 +51,12 @@ pub use rag_core::{
     ai_services,
     arbiter,
     audit,
-    backend_runtime,
     config,
     converter,
     converter_sandbox,
     data_dir,
     env,
     ffmpeg,
-    gpu_group,
     gpu_inventory,
     http,
     image_upscale,
@@ -68,14 +64,12 @@ pub use rag_core::{
     keyed_locks,
     language,
     llm,
-    llm_slots,
     loopback_owner,
     media_types,
     metadata,
     music_score,
     names,
     native_binaries,
-    ollama,
     process,
     row_choice,
     scratch,

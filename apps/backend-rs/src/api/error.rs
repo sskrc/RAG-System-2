@@ -262,14 +262,14 @@ impl From<crate::ai_chat::SaveRefusal> for AppError {
     }
 }
 
-/// A voice recording not turned into words: no whisper 503, bad audio 400,
-/// too large 413, too long 422, the user's last one still running 429, the
-/// group held by the index 503, the service failing 502.
+/// A voice recording not turned into words: no transcription 503, bad audio
+/// 400, too large 413, too long 422, the user's last one still running 429,
+/// AI-Router with no room 503, the router failing 502.
 impl From<crate::ai_chat::VoiceRefusal> for AppError {
     fn from(refusal: crate::ai_chat::VoiceRefusal) -> Self {
         use crate::ai_chat::VoiceRefusal;
         match refusal {
-            VoiceRefusal::Unavailable(why) | VoiceRefusal::GroupBusy(why) => Self::new(StatusCode::SERVICE_UNAVAILABLE, why),
+            VoiceRefusal::Unavailable(why) | VoiceRefusal::RouterBusy(why) => Self::new(StatusCode::SERVICE_UNAVAILABLE, why),
             VoiceRefusal::BadRequest(why) => Self::bad_request(why),
             VoiceRefusal::TooLarge(why) => Self::new(StatusCode::PAYLOAD_TOO_LARGE, why),
             VoiceRefusal::TooLong(why) => Self::new(StatusCode::UNPROCESSABLE_ENTITY, why),
@@ -398,7 +398,9 @@ mod tests {
         let mut found = Vec::new();
         for (rel, path) in rust_sources() {
             let in_api = ["src/api/", "src/ai_chat/", "src/bootstrap/"].iter().any(|dir| rel.starts_with(dir));
-            if !in_api || rel == "src/api/webdav.rs" || rel == "src/api/error.rs" {
+            // `fake_turns.rs` is a stand-in for AI-Router's turn API in the
+            // tests: it answers this app, its client, with the router's statuses.
+            if !in_api || rel == "src/api/webdav.rs" || rel == "src/api/error.rs" || rel == "src/ai_chat/fake_turns.rs" {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();

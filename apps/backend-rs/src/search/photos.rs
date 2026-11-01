@@ -933,7 +933,7 @@ async fn text_candidates(
         .zip(scores)
         .filter_map(|(ino, score)| ino.map(|ino| (ino, score)))
         .collect();
-    Ok(Retrieved::cut("text", query, embedding_profile::configured_text().photo_text_floor, scored_inos))
+    Ok(Retrieved::cut("text", query, embedding_profile::configured_text(&crate::services::index_router::embedding_model(state)).photo_text_floor, scored_inos))
 }
 
 /// The lexical index: exact words, names and identifiers the vectors blur.

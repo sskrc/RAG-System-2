@@ -37,9 +37,6 @@ pub struct Dubbing {
     pub duration: f64,
     pub segment_seconds: f64,
     pub router: RouterClient,
-    /// A user waits for it in front of the screen: the router is asked in the
-    /// chat's class.
-    pub beside_turn: bool,
     /// The model that separates an instrumental: the first the rows' admins
     /// allow that has the stem (`instrumental_model`).
     pub model: String,
@@ -124,7 +121,7 @@ impl Dubbing {
     }
 }
 
-super::router_job::runs_on_router!(Dubbing);
+super::router_job::runs_on_router!(Dubbing, ai_router_client::LeaseClass::Interactive);
 
 #[cfg(test)]
 mod tests {
@@ -171,7 +168,6 @@ mod tests {
             duration,
             segment_seconds: 2.0,
             router: router.client(),
-            beside_turn: true,
             model: "two-stems".to_string(),
         }
     }

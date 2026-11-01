@@ -287,7 +287,7 @@ pub async fn search_units(
         }
     };
     let acl_prefilter = search_prefilter(state, uid, modalities, only_uuids);
-    let text_profile = embedding_profile::configured_text();
+    let text_profile = embedding_profile::configured_text(&crate::services::index_router::embedding_model(state));
     let mut searched_embeddings: Vec<Vec<f64>> = Vec::new();
     for (variant, embedding) in search_variants.iter().zip(embeddings) {
         if searched_embeddings

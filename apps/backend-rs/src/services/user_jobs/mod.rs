@@ -22,10 +22,6 @@ pub mod dubbing;
 pub mod conversion_advanced;
 #[cfg(test)]
 pub(crate) mod fake_router;
-pub mod generation;
-mod image_job;
-pub mod music;
-mod output_check;
 pub mod router_job;
 pub mod separation;
 pub mod upscale;
@@ -63,10 +59,6 @@ pub enum JobKind {
     Upscale,
     /// The stems of a recording (a `separation` engine).
     Separation,
-    /// Images from a prompt (an `image-gen` engine).
-    ImageGeneration,
-    /// Music from tags and lyrics (a `music-gen` engine).
-    MusicGeneration,
     /// The instrumental of a video's sound, for a dub (`dubbing`).
     Dubbing,
 }
@@ -78,8 +70,6 @@ impl JobKind {
             JobKind::Conversion => "conversion",
             JobKind::Upscale => "upscale",
             JobKind::Separation => "separation",
-            JobKind::ImageGeneration => "image-generation",
-            JobKind::MusicGeneration => "music-generation",
             JobKind::Dubbing => "dubbing",
         }
     }
@@ -89,8 +79,6 @@ impl JobKind {
             JobKind::Conversion => crate::fsops::Source::Conversion,
             JobKind::Upscale => crate::fsops::Source::Upscale,
             JobKind::Separation => crate::fsops::Source::Separation,
-            JobKind::ImageGeneration => crate::fsops::Source::ImageGeneration,
-            JobKind::MusicGeneration => crate::fsops::Source::MusicGeneration,
             JobKind::Dubbing => crate::fsops::Source::Dubbing,
         }
     }
@@ -221,10 +209,6 @@ impl std::fmt::Display for StartError {
 pub enum Work {
     Conversion(conversion::Conversion),
     Upscale(upscale::Upscale),
-    /// Images from a prompt, on AI-Router.
-    Image(Box<image_job::ImageWork>),
-    /// A piece of music and its score, on a `music-gen` engine or YuE2-Turbo.
-    Music(Box<music::MusicWork>),
     /// A recording's stems, in the user's format (`separation`).
     Separation(Box<separation::Separation>),
     /// The instrumental of a video's sound, a minute at a time.
@@ -236,8 +220,6 @@ impl Work {
         match self {
             Work::Conversion(_) => JobKind::Conversion,
             Work::Upscale(_) => JobKind::Upscale,
-            Work::Image(_) => JobKind::ImageGeneration,
-            Work::Music(work) => work.kind(),
             Work::Separation(_) => JobKind::Separation,
             Work::Dubbing(_) => JobKind::Dubbing,
         }
@@ -251,8 +233,6 @@ impl Work {
         match self {
             Work::Conversion(work) => source_bytes(work.source.path()),
             Work::Upscale(work) => source_bytes(work.source.path()),
-            Work::Image(work) => work.expected_bytes(),
-            Work::Music(work) => work.expected_bytes(),
             Work::Separation(work) => work.expected_bytes(),
             Work::Dubbing(work) => work.expected_bytes(),
         }
@@ -263,8 +243,6 @@ impl Work {
         match self {
             Work::Conversion(work) => work.target.describe(),
             Work::Upscale(work) => format!("Model: {}", work.model_id),
-            Work::Image(work) => work.describe(),
-            Work::Music(work) => work.describe(),
             Work::Separation(work) => work.describe(),
             Work::Dubbing(work) => work.describe(),
         }
@@ -274,8 +252,6 @@ impl Work {
         match self {
             Work::Conversion(work) => work.run(run).await,
             Work::Upscale(work) => work.run(run).await,
-            Work::Image(work) => work.run(run).await,
-            Work::Music(work) => work.run(run).await,
             Work::Separation(work) => work.run(run).await,
             Work::Dubbing(work) => work.run(run).await,
         }
@@ -408,27 +384,6 @@ impl JobRun {
         &self.dir
     }
 
-    /// Output `index` takes the extension `extension`, its stem as it was:
-    /// for an engine that says what it made only when it is made (music in
-    /// any of the audio containers). The file is renamed in the work
-    /// directory and the job names it so from now on (`finish` reads the
-    /// names off the table).
-    pub fn name_output(&self, index: usize, extension: &str) -> Result<(), String> {
-        let current = self.table.output_name(&self.id, index).ok_or("no such output")?;
-        let stem = Path::new(&current).file_stem().and_then(|stem| stem.to_str()).unwrap_or("output");
-        let renamed = format!("{stem}.{extension}");
-        if renamed == current {
-            return Ok(());
-        }
-        std::fs::rename(self.dir.join(&current), self.dir.join(&renamed)).map_err(|error| format!("failed to name the output: {error}"))?;
-        self.table.update(&self.id, |job| {
-            if let Some(output) = job.outputs.get_mut(index) {
-                output.name = renamed;
-            }
-        });
-        Ok(())
-    }
-
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -443,17 +398,6 @@ impl JobRun {
                 job.stage = Some(stage);
             }
         });
-    }
-
-    /// The output `index` will not be made after all (one of a pair of songs
-    /// the engine failed): the job completes with the others, which there
-    /// must be.
-    pub fn forgo_output(&self, index: usize) {
-        if let Some(entry) = self.table.entries.lock().get_mut(&self.id) {
-            if !entry.forgone.contains(&index) {
-                entry.forgone.push(index);
-            }
-        }
     }
 
     /// The output `index` is whole: it may be fetched before the job ends.
@@ -483,8 +427,12 @@ impl JobRun {
         self.table.update(&self.id, |job| job.stage = Some(stage));
     }
 
-    /// A run of no job, for a work run outside the framework (the start-up
-    /// benchmark, the tests): what it says goes nowhere.
+}
+
+#[cfg(test)]
+impl JobRun {
+    /// A run of no job, for a work run outside the framework (the tests):
+    /// what it says goes nowhere.
     pub fn detached(output: PathBuf) -> Self {
         let dir = output.parent().map(Path::to_path_buf).unwrap_or_default();
         Self { id: String::new(), table: Arc::new(Table::new()), cancel: CancellationToken::new(), dir, outputs: vec![output] }
@@ -981,7 +929,7 @@ pub async fn start_job(
     // tool later could lead outside an fs backend's root by then
     // (security-review-fixes-2026-10-06.md SR-93).
     let read = app.files.read(&source).map_err(|_| StartError::NotFound("Physical file not found"))?;
-    start_job_on(app, uid, JobInput { read, name: source.name.clone(), parent_ino: Some(source.parent_id) }, request.work, request.save_to_storage, request.into, false).await
+    start_job_on(app, uid, JobInput { read, name: source.name.clone(), parent_ino: Some(source.parent_id) }, request.work, request.save_to_storage, request.into).await
 }
 
 /// [`start_job`] on a file the caller has opened and has already checked is
@@ -990,16 +938,7 @@ pub async fn start_job(
 /// download (`save_to_storage` false). Saving into a folder needs `into`
 /// when the input has no folder of its own.
 ///
-/// `beside_turn`: a chat turn waits for this job inside the turn (the
-/// chat's own file jobs). The turn claims the job's GPU group itself, which
-/// no hold is granted while it lives, so the job takes a claim of its own
-/// beside it instead of a hold the claim would keep from it until the turn
-/// ended. With the jobs on AI-Router the app holds no group for them, so a job
-/// is asked of the router in the chat's class (`router_job::class_of`) and
-/// the turn is not kept waiting by a claim of its own
-/// (file-jobs-on-ai-router-2026-11-01.md). A job the user started from the
-/// file browser, or by a card's click, is not waited for by a turn and is a
-/// user's job: false.
+/// The jobs run on AI-Router, which orders them (file-jobs-on-ai-router-2026-11-01.md).
 pub async fn start_job_on(
     app: &crate::services::context::AppContext,
     uid: u32,
@@ -1007,7 +946,6 @@ pub async fn start_job_on(
     work: WorkRequest,
     save_to_storage: bool,
     into: Option<(u64, String)>,
-    beside_turn: bool,
 ) -> Result<UserJob, StartError> {
     if !job_enabled(app, &work) {
         return Err(StartError::Disabled);
@@ -1035,7 +973,7 @@ pub async fn start_job_on(
         if save_to_storage {
             require_output_folder(app, uid, parent_ino)?;
         }
-        let work = if beside_turn { plan.work.beside_turn() } else { plan.work };
+        let work = plan.work;
         return app.user_jobs.start(
             uid,
             Some(source_name.clone()),
@@ -1060,7 +998,7 @@ pub async fn start_job_on(
         }
         let router = router_job::router_of(app).ok_or(StartError::Disabled)?;
         let model = dubbing::instrumental_model(app).await?;
-        let work = dubbing::Dubbing { source: source_read, duration, segment_seconds: dubbing::SEGMENT_SECONDS, router, beside_turn: true, model };
+        let work = dubbing::Dubbing { source: source_read, duration, segment_seconds: dubbing::SEGMENT_SECONDS, router, model };
         let names = dubbing::segment_names(work.segments());
         return app.user_jobs.start(uid, Some(source_name.clone()), Work::Dubbing(Box::new(work)), Output { names, parent_ino: source_parent.unwrap_or(0), save: false });
     }
@@ -1105,10 +1043,7 @@ pub async fn start_job_on(
             }
             let name = upscale_output_name(&source_name, &model_id);
             let router = router_job::router_of(app).ok_or(StartError::Disabled)?;
-            let mut work = upscale::Upscale::new(Arc::new(source_read), source_name.clone(), model_id, router);
-            if beside_turn {
-                work = work.beside_turn();
-            }
+            let work = upscale::Upscale::new(Arc::new(source_read), source_name.clone(), model_id, router);
             (Work::Upscale(work), name)
         }
     };
@@ -1381,7 +1316,10 @@ mod tests {
         }
         let work = crate::common::scratch::work_dir(USER_JOBS_WORK_KIND);
         let free = crate::common::scratch::free_bytes(&work).unwrap();
-        let each = free / 4;
+        // The size a job is admitted for is its source's: a quarter of the
+        // free space would be past the per-user output quota on a large
+        // disk, which is another refusal than the floor's.
+        let each = (free / 4).min(1 << 30);
         let source = work.join(format!("source-{}", uuid::Uuid::new_v4()));
         std::fs::File::create(&source).unwrap().set_len(each).unwrap();
         let _floor = crate::common::disk_floor::FloorUnderForTest::set(&work, free - each * 3 / 2);

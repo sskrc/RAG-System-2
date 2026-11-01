@@ -111,22 +111,16 @@ impl Conversion {
         // the hardware encoder it names, with no second try without it.
         let preset = matches!(self.target, Target::Preset { .. });
         let mut hw = if preset && self.media_type == "video" { crate::common::hwaccel::ffmpeg_hwaccel() } else { None };
-        let named_hw = match &self.target {
-            Target::Advanced(plan) => plan.hardware(),
-            Target::Preset { .. } => None,
-        };
 
         // Made here and handed to ffmpeg open (see build_ffmpeg_command);
         // emptied before each attempt.
         let target = run.output();
         let target_file = crate::common::converter::create_output(target);
-        let arbiter = crate::common::arbiter::arbiter();
-        let local_group = arbiter.local_group();
         loop {
             // A hardware decode and NVENC encode use the machine's GPU beside
-            // whatever model is on it: a share of its group, counted by the
-            // arbiter (AR-42), not a hold that would wait for a batch.
-            let _gpu_share = hw.or(named_hw).map(|_| arbiter.gpu.share(&local_group, &format!("convert-{}", run.id())));
+            // whatever AI-Router has on it: the router keeps a margin of its
+            // VRAM for them (`[arbiter] margin_mb`), so nothing is asked for
+            // here.
             let attempt = match &target_file {
                 Ok(file) => match crate::common::converter::rewind_output(file)
                     .map_err(|error| error.to_string())

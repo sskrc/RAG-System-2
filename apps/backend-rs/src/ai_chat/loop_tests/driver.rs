@@ -40,12 +40,10 @@ fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
 /// frontend ignores status events once real tokens arrive, so this poller
 /// runs beside the chat request.
 fn spawn_model_status_poller(
-    state: ServerChat,
     tx: mpsc::Sender<Value>,
     client: crate::common::llm::LlmClient,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let row = client.row();
         let mut last_sent: Option<Value> = None;
         let mut polls_without_download = 0usize;
         while polls_without_download < 240 {
@@ -53,13 +51,9 @@ fn spawn_model_status_poller(
                 send_status_stage(&tx, "inference");
                 return;
             }
-            let event = match crate::common::ollama::active_pull(&state.app.llm_models.puller().progress, &row.url, &row.model) {
-                Some(progress) => download_status_event(&progress),
-                None => {
-                    polls_without_download += 1;
-                    LoopEvent::stage("model_loading").into_value()
-                }
-            };
+            // No model is fetched here (the chat's models are AI-Router's).
+            polls_without_download += 1;
+            let event = LoopEvent::stage("model_loading").into_value();
             if last_sent.as_ref() != Some(&event) {
                 let _ = tx.try_send(event.clone());
                 last_sent = Some(event);
@@ -67,12 +61,6 @@ fn spawn_model_status_poller(
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
     })
-}
-
-/// `{"type":"status","stage":"model_downloading","completed":N,"total":M}`;
-/// the byte fields are absent until Ollama has resolved the manifest.
-fn download_status_event(progress: &crate::common::ollama::PullProgress) -> Value {
-    LoopEvent::Status { stage: "model_downloading".to_string(), ahead: None, completed: progress.completed, total: progress.total, detail: None }.into_value()
 }
 
 pub(crate) async fn chat_stream_inner(
@@ -105,7 +93,7 @@ pub(crate) async fn chat_stream_inner(
     // (bounded). Let go when the turn ends, a panic included.
     let lease = InteractiveLease::for_turn(&models.row().group, "ai-chat");
     lease.wait_for_batches(Duration::from_secs(60), || send_status_stage(&tx, "queue_wait")).await;
-    let status_poller = spawn_model_status_poller(state.clone(), tx.clone(), models.client().clone());
+    let status_poller = spawn_model_status_poller(tx.clone(), models.client().clone());
     run_chat_request(state, uid, request, models, accept_language, tx).await;
     status_poller.abort();
     drop(lease);

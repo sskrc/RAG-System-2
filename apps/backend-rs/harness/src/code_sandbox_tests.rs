@@ -1,7 +1,9 @@
-//! The sandbox of `run_code` is the harness's (`ai_harness::code_sandbox`); what stays here
-//! are the tests that start its containers, in the backend's own tree.
+//! The tests of the sandbox of `run_code` (`code_sandbox`) that start its
+//! containers. They were in the backend's tree until `run_code` moved to
+//! AI-Router (ai-removed-from-rag-system-2026-11-01.md).
 
-pub use ai_harness::code_sandbox::*;
+use crate::code_sandbox::*;
+use crate::Deployment;
 #[cfg(test)]
 use std::path::Path;
 #[cfg(test)]
@@ -23,7 +25,7 @@ mod tests {
     /// process's, `rag-code-*`) is removed; anything else there is not.
     #[test]
     fn a_run_directory_left_behind_is_swept_at_the_start() {
-        let base = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-sc49").unwrap();
+        let base = rag_core::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-sc49").unwrap();
         let left = base.path().join("rag-code-left");
         std::fs::create_dir_all(left.join("workspace")).unwrap();
         std::fs::write(left.join("workspace/main.py"), b"print(1)").unwrap();
@@ -107,7 +109,7 @@ mod tests {
     /// behind must come back as nothing, not as the host file it points at.
     #[tokio::test]
     async fn a_real_run_cannot_export_a_host_file_through_a_symlink() {
-        let limits = ai_harness::Deployment::sandbox(&crate::ai_chat::deployment_env::ENV_DEPLOYMENT).limits;
+        let limits = crate::FixedDeployment::default().sandbox().limits;
         if skipped(&limits).await {
             return;
         }
@@ -125,7 +127,7 @@ open('ok.txt', 'w').write('fine')
 
     #[tokio::test]
     async fn a_real_run_computes_and_draws() {
-        let limits = ai_harness::Deployment::sandbox(&crate::ai_chat::deployment_env::ENV_DEPLOYMENT).limits;
+        let limits = crate::FixedDeployment::default().sandbox().limits;
         if skipped(&limits).await {
             return;
         }
@@ -182,7 +184,7 @@ except OSError as error:
     /// The network is the one thing a sandbox escape would want.
     #[tokio::test]
     async fn a_real_run_has_no_network() {
-        let limits = ai_harness::Deployment::sandbox(&crate::ai_chat::deployment_env::ENV_DEPLOYMENT).limits;
+        let limits = crate::FixedDeployment::default().sandbox().limits;
         if skipped(&limits).await {
             return;
         }
@@ -202,7 +204,7 @@ except OSError as error:
     /// A loop that never ends costs one container and one timeout.
     #[tokio::test]
     async fn a_real_run_is_cut_off_at_the_timeout() {
-        let mut limits = ai_harness::Deployment::sandbox(&crate::ai_chat::deployment_env::ENV_DEPLOYMENT).limits;
+        let mut limits = crate::FixedDeployment::default().sandbox().limits;
         if skipped(&limits).await {
             return;
         }
@@ -219,7 +221,7 @@ except OSError as error:
     /// (security-review-2026-10-06.md SR-27).
     #[tokio::test]
     async fn a_real_run_that_floods_its_output_comes_back_with_the_end() {
-        let limits = ai_harness::Deployment::sandbox(&crate::ai_chat::deployment_env::ENV_DEPLOYMENT).limits;
+        let limits = crate::FixedDeployment::default().sandbox().limits;
         if skipped(&limits).await {
             return;
         }
@@ -247,7 +249,7 @@ sys.stderr.write('END OF STDERR\n')
     /// container's side as well (SR-27).
     #[tokio::test]
     async fn a_real_run_cannot_write_past_its_workspace() {
-        let mut limits = ai_harness::Deployment::sandbox(&crate::ai_chat::deployment_env::ENV_DEPLOYMENT).limits;
+        let mut limits = crate::FixedDeployment::default().sandbox().limits;
         if skipped(&limits).await {
             return;
         }
@@ -279,7 +281,7 @@ except OSError as error:
     /// it, and the slot must not come back before it has (SR-27).
     #[tokio::test]
     async fn a_run_dropped_midway_takes_its_container_with_it() {
-        let limits = ai_harness::Deployment::sandbox(&crate::ai_chat::deployment_env::ENV_DEPLOYMENT).limits;
+        let limits = crate::FixedDeployment::default().sandbox().limits;
         if skipped(&limits).await {
             return;
         }
@@ -406,7 +408,7 @@ except OSError as error:
         std::fs::write(work.join("chart.png"), b"png-bytes").unwrap();
         std::fs::write(work.join("huge.bin"), vec![0u8; 64]).unwrap();
 
-        let mut limits = ai_harness::Deployment::sandbox(&crate::ai_chat::deployment_env::ENV_DEPLOYMENT).limits;
+        let mut limits = crate::FixedDeployment::default().sandbox().limits;
         limits.max_output_bytes = 32;
         let (outputs, dropped) = collect_outputs(&work, &[], &limits);
         let names: Vec<_> = outputs.iter().map(|o| o.name.as_str()).collect();
@@ -532,7 +534,7 @@ except OSError as error:
         drop(workspace);
         std::fs::remove_dir_all(&base).unwrap();
 
-        let limits = ai_harness::Deployment::sandbox(&crate::ai_chat::deployment_env::ENV_DEPLOYMENT).limits;
+        let limits = crate::FixedDeployment::default().sandbox().limits;
         if skipped(&limits).await {
             return;
         }

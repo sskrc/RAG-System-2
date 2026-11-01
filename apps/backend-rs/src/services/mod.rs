@@ -13,7 +13,6 @@ pub(crate) mod fake_router;
 pub mod index_router;
 pub mod liveness;
 pub mod subtitle_translate;
-pub mod model_answers;
 pub mod media_metadata;
 pub mod photo_derivatives;
 pub mod photo_search_jobs;

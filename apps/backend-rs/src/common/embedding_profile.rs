@@ -161,10 +161,11 @@ pub fn configured_image() -> ImageProfile {
     profile
 }
 
-/// The configured text model's profile (`AI_EMBEDDING_NATIVE_MODEL`), with the
+/// The profile of the text model whose vectors the index holds (the one
+/// AI-Router's embedding answered with, `services::index_router`), with the
 /// photo search's and the RAG's cuts set by hand when they are.
-pub fn configured_text() -> TextProfile {
-    let mut profile = text(&crate::common::embedding_native::EmbeddingSettings::from_env().model);
+pub fn configured_text(model: &str) -> TextProfile {
+    let mut profile = text(model);
     if let Some(floor) = env_optional_f64("PHOTO_SEARCH_TEXT_MIN_SCORE") {
         profile.photo_text_floor = floor;
     }
@@ -174,8 +175,10 @@ pub fn configured_text() -> TextProfile {
     profile
 }
 
-/// Say, once at start, which configured model has no row and is read on the
-/// default model's scale.
+/// Say, once at start, whether the configured image model has no row and is
+/// read on the default model's scale. The text model is AI-Router's to name:
+/// it is not known until the router answers, so [`warn_if_text_model_unprofiled`]
+/// says it then.
 pub fn warn_about_unprofiled_models() {
     let image_model = crate::common::photo_embedding::model_id();
     if row_of(IMAGE, &image_model).is_none() {
@@ -184,12 +187,13 @@ pub fn warn_about_unprofiled_models() {
             "the image model has no embedding profile; its cosines are cut on the default model's scale"
         );
     }
-    let text_model = crate::common::embedding_native::EmbeddingSettings::from_env().model;
-    if row_of(TEXT, &text_model).is_none() {
-        tracing::warn!(
-            model = text_model,
-            "the text model has no embedding profile; its cosines are cut on the default model's scale"
-        );
+}
+
+/// Say that the text model AI-Router's embedding answers with has no row and
+/// is read on the default model's scale.
+pub fn warn_if_text_model_unprofiled(model: &str) {
+    if row_of(TEXT, model).is_none() {
+        tracing::warn!(model, "the text model has no embedding profile; its cosines are cut on the default model's scale");
     }
 }
 

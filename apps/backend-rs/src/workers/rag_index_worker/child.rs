@@ -99,17 +99,6 @@ mod tests {
         // frames are `common::video_extract`'s, built on the converter.
         assert!(contained_seen >= 2, "found only {contained_seen} commands; did the files move?");
         assert!(converters_seen >= 3, "found only {converters_seen} converters; did the files move?");
-
-        let embedding = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/common/embedding_native.rs"),
-        )
-        .unwrap();
-        let cli = embedding
-            .split("async fn run_llama_embedding_cli(")
-            .nth(1)
-            .and_then(|rest| rest.split("\nasync fn ").next())
-            .unwrap();
-        assert!(cli.contains("clear_environment("), "the embedding CLI keeps the worker's environment");
     }
 
     /// A child of the same user can read this process's `/proc/<pid>/environ`
@@ -156,16 +145,19 @@ mod tests {
         let environ = format!("/proc/{}/task/{thread}/environ", std::process::id());
         let read = || {
             contained(std::process::Command::new("cat"))
+                // The message is the C locale's, whatever this machine speaks.
+                .env("LC_ALL", "C")
                 .arg(&environ)
                 .output()
                 .unwrap()
         };
         let before = read();
-        assert!(
-            before.status.success(),
-            "a child should read it before: {}",
-            String::from_utf8_lossy(&before.stderr)
-        );
+        if !before.status.success() {
+            // Where the kernel keeps a same-user child from reading it anyway
+            // (ptrace_scope, a container), the test has nothing to show.
+            crate::common::converter::skipped(&format!("a child cannot read the environment even before: {}", String::from_utf8_lossy(&before.stderr).trim()));
+            return;
+        }
         assert!(String::from_utf8_lossy(&before.stdout).contains("RAG_SR38_UNDUMPABLE_COPY"));
 
         forbid_inspection().unwrap();

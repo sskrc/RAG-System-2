@@ -5,7 +5,6 @@ mod bootstrap;
 mod common;
 mod fsops;
 mod search;
-mod benchmarks;
 mod services;
 mod storage;
 mod stores;
@@ -37,7 +36,7 @@ mod layering {
     use crate::common::source_scan::{production_lines, rust_sources};
 
     const LAYERS: &[&str] =
-        &["common", "stores", "storage", "fsops", "services", "search", "benchmarks", "workers", "ai_chat", "vfs", "api", "bootstrap", "app"];
+        &["common", "stores", "storage", "fsops", "services", "search", "workers", "ai_chat", "vfs", "api", "bootstrap", "app"];
 
     fn rank(module: &str) -> Option<usize> {
         LAYERS.iter().position(|layer| *layer == module)
@@ -97,10 +96,7 @@ mod chat_files_of_the_server {
     use crate::common::source_scan::rust_sources;
 
     const FILES: &[&str] = &[
-        "attachments", "chat_file_jobs", "chat_files", "code_files", "config", "context", "deployment_env", "edit_match", "fs_helpers", "fs_host", "generation",
-        "grep_tool", "host_schema", "image_copy", "live_turns", "loop_tests", "media", "media_host", "mod", "music", "operations", "persistence",
-        "provider", "rag_search", "runtime", "safety", "separation", "server_ports", "status_payload", "test_helpers", "text_diff", "tools",
-        "turn_driver", "uploads", "util", "voice", "ytdlp_post",
+        "attachments", "chat_files", "config", "context", "deployment_env", "edit_match", "fs_helpers", "fs_host", "grep_tool", "host_schema", "image_copy", "live_turns", "media_kind", "mod", "operations", "persistence", "provider", "rag_search", "router_cards", "router_files", "router_screen", "router_turn", "router_vision", "runtime", "safety", "save_files", "server_ports", "status_payload", "text_diff", "tools", "turn_context", "uploads", "util", "voice",
     ];
 
     #[test]
@@ -147,7 +143,6 @@ mod mutable_statics {
         ("src/common/heavy_read.rs", "REQUESTER"),
         // The hardware and the installed programs, probed once.
         ("core/src/native_binaries.rs", "CACHE"),
-        ("src/common/embedding_native.rs", "LAST_GOOD"),
         // Bounds on the machine's resources: CPU (Argon2, the editor's
         // merges), memory (the JSON saves), the disks' reads, the arbiter
         // (the GPU groups, the media tools' slots and their leases), the

@@ -1,63 +1,5 @@
 use super::*;
 
-/// Resource group of the model row the chat turn runs on; batch workers on
-/// this group yield to interactive turns. A hosted API sits in its own
-/// group, so the claim pauses nothing.
-pub(super) fn chat_gpu_group(state: &ServerChat, model_id: Option<&str>) -> String {
-    chat_group(state, model_id)
-}
-
-/// When each user last raised the typing standby. In the chat's state.
-#[derive(Default)]
-pub(super) struct GpuPriority {
-    typing: std::sync::Mutex<HashMap<u32, Instant>>,
-}
-
-impl GpuPriority {
-    /// Whether `uid` may raise the typing standby at `now`; records it when so.
-    fn typing_allowed(&self, uid: u32, now: Instant) -> bool {
-        let Ok(mut last) = self.typing.lock() else {
-            return true;
-        };
-        if last
-            .get(&uid)
-            .is_some_and(|at| now.saturating_duration_since(*at) < CHAT_TYPING_MIN_INTERVAL)
-        {
-            return false;
-        }
-        last.insert(uid, now);
-        true
-    }
-}
-
-fn chat_typing_standby_seconds() -> u64 {
-    crate::common::env::env_u64("AI_CHAT_TYPING_STANDBY_SECONDS", 15)
-}
-
-/// The fastest one user may raise the typing standby
-/// (security-review-fixes-2026-10-06.md SR-68). The page pings at most every 4
-/// seconds while the user types.
-const CHAT_TYPING_MIN_INTERVAL: Duration = Duration::from_secs(3);
-
-/// A typing ping from the chat's composer: the GPU group the chat would use
-/// is held for it a while, so the batch workers yield before the turn comes.
-/// `false` when the user pings more often than the limit allows.
-pub(crate) fn note_typing(state: &ServerChat, uid: u32, model_id: Option<&str>) -> bool {
-    let gpu = &crate::common::arbiter::arbiter().gpu;
-    if !gpu.policy().enabled() {
-        return true;
-    }
-    // One user, one ping every few seconds; the group's run of chat claims
-    // has a length after which it takes a break, the arbiter's
-    // (security-review-fixes-2026-10-06.md SR-68).
-    if !state.chat.gpu_priority.typing_allowed(uid, Instant::now()) {
-        return false;
-    }
-    let group = chat_gpu_group(state, model_id);
-    gpu.claim_interactive(&group, &format!("ai-chat-typing-{uid}"), Duration::from_secs(chat_typing_standby_seconds()));
-    true
-}
-
 /// What a turn was started under, and so what has to go on holding for it to
 /// go on: a session, or no sign-in at all while authentication was off.
 #[derive(Clone)]
@@ -320,33 +262,6 @@ mod reply_language_tests {
 }
 
 #[cfg(test)]
-mod priority_guard_tests {
-    use super::*;
-    use crate::common::arbiter::gpu::InteractiveLease;
-
-    /// PA-251: a turn that panics still lets go of the GPU priority it held.
-    #[tokio::test]
-    async fn a_panicking_turn_releases_the_gpu_priority() {
-        let _env = crate::common::arbiter::gpu::POLICY_ENV_TEST.lock().await;
-        crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS", Some("0"));
-        // A group of its own: the arbiter is the process's, and other tests
-        // claim the default one.
-        let group = "gpu-priority-guard-test".to_string();
-        let guard = InteractiveLease::for_turn(&group, "ai-chat");
-        assert!(guard.claimed(), "priority is on by default");
-        let gpu = &crate::common::arbiter::arbiter().gpu;
-        assert!(gpu.wait_claims_over(&group, Duration::ZERO).await);
-        let turn = tokio::spawn(async move {
-            let _guard = guard;
-            panic!("the turn failed");
-        });
-        assert!(turn.await.is_err());
-        assert!(!gpu.wait_claims_over(&group, Duration::ZERO).await);
-        crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS", None);
-    }
-}
-
-#[cfg(test)]
 mod session_end_tests {
     use super::*;
 
@@ -398,28 +313,6 @@ mod session_owner_tests {
         };
         let refused = start_turn(state.clone(), 1000, request, None, None).await.err();
         assert!(matches!(refused, Some(TurnRefusal::SessionNotFound)));
-    }
-}
-
-#[cfg(test)]
-mod chat_priority_tests {
-    use super::*;
-
-    #[test]
-    fn one_user_pings_at_most_every_few_seconds() {
-        let priority = GpuPriority::default();
-        let now = Instant::now();
-        assert!(priority.typing_allowed(4_242_001, now));
-        assert!(!priority.typing_allowed(4_242_001, now + Duration::from_secs(1)));
-        assert!(priority.typing_allowed(4_242_002, now + Duration::from_secs(1)), "another user");
-        assert!(priority.typing_allowed(4_242_001, now + CHAT_TYPING_MIN_INTERVAL));
-    }
-
-    #[tokio::test]
-    async fn a_ping_too_soon_is_refused() {
-        let state = crate::api::test_support::test_chat();
-        assert!(note_typing(&state, 4242003, None));
-        assert!(!note_typing(&state, 4242003, None), "a ping too soon");
     }
 }
 

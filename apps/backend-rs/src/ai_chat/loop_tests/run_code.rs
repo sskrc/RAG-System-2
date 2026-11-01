@@ -11,7 +11,7 @@ use ai_harness::code_sandbox::{
 #[cfg(test)]
 mod figure_tests {
     use super::*;
-    use crate::common::code_sandbox::SandboxOutput;
+    use ai_harness::code_sandbox::SandboxOutput;
 
     fn output(name: &str, mime: &str, bytes: Vec<u8>) -> SandboxOutput {
         SandboxOutput { name: name.to_string(), mime: mime.to_string(), bytes }

@@ -194,6 +194,13 @@ pub struct EmbeddingIndexStatus {
     pub router_model: Option<String>,
 }
 
+/// The text model whose vectors the search compares with: the one the index
+/// holds (the record), else the one AI-Router's embedding answers with, else
+/// none (the default model's profile then).
+pub fn embedding_model(app: &crate::services::context::AppContext) -> String {
+    recorded(app).map(|record| record.model).or_else(|| current_row(app).and_then(|row| row.model)).unwrap_or_default()
+}
+
 /// The router's embedding row now, as the last liveness round saw it.
 pub fn current_row(app: &crate::services::context::AppContext) -> Option<EmbeddingRow> {
     app.liveness.router().capabilities().and_then(EmbeddingRow::of)

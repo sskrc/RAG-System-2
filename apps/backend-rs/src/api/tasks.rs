@@ -120,9 +120,8 @@ fn enrich_queue_status(mut status: QueueStatus) -> QueueStatus {
     }
     ordered.extend(existing);
     status.queues = ordered;
-    // Who holds the GPU groups, the chat's claims, and the media pool's
-    // load: the arbiter's (`common::arbiter`).
-    status.resources = Some(crate::common::arbiter::arbiter().snapshot());
+    // The media pool's load: the arbiter's (`common::arbiter::media`).
+    status.resources = Some(crate::stores::task_queue_store::QueueResources { media: crate::common::arbiter::arbiter().media.snapshot() });
     status
 }
 

@@ -107,9 +107,6 @@ pub struct Separation {
     stems: Vec<String>,
     format: StemFormat,
     duration: f64,
-    /// A chat turn waits for this job inside its turn: the router is asked
-    /// in the chat's class (`router_job::class_of`).
-    beside_turn: bool,
 }
 
 /// What a start found out before the job is made.
@@ -187,18 +184,11 @@ pub async fn plan(
         stems: chosen.stems.clone(),
         format,
         duration,
-        beside_turn: false,
     };
     Ok(Plan { work, names })
 }
 
 impl Separation {
-    /// Ask the router in the chat's class: a turn waits for this job.
-    pub fn beside_turn(mut self) -> Self {
-        self.beside_turn = true;
-        self
-    }
-
     /// About what the outputs take on the data disk: the WAV, each stem as
     /// the engine returns it, and each as it is written.
     pub(super) fn expected_bytes(&self) -> u64 {
@@ -315,7 +305,7 @@ impl Separation {
     }
 }
 
-super::router_job::runs_on_router!(Separation);
+super::router_job::runs_on_router!(Separation, ai_router_client::LeaseClass::UserJob);
 
 #[cfg(test)]
 mod tests {
@@ -430,51 +420,6 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "the router's job and files were never taken out");
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-    }
-
-    /// A chat turn claims its group, which keeps every hold from it, and the
-    /// separation the turn waits for is made all the same: the app holds no
-    /// group for a job (AI-Router orders the GPU), so the claim of the turn
-    /// keeps nothing waiting, and the router is asked in the chat's class for
-    /// the job the turn waits for, a user's job's for the others
-    /// (chat-jobs-beside-turn-2026-11-01.md, file-jobs-on-ai-router-2026-11-01.md).
-    #[tokio::test]
-    async fn a_separation_the_turn_waits_for_is_made_while_the_turn_claims_the_group() {
-        if !crate::common::converter::installed("ffmpeg") {
-            crate::common::converter::skipped("no ffmpeg");
-            return;
-        }
-        use crate::common::arbiter::gpu::InteractiveLease;
-        use crate::services::user_jobs::{start_job_on, JobInput};
-        let _env = crate::common::arbiter::gpu::POLICY_ENV_TEST.lock().await;
-        let (state, router, source, _folder, pool) = setup(None, 1).await;
-        let turn = InteractiveLease::for_turn("separation-test", "ai-chat");
-        assert!(turn.claimed(), "the turn claims a group");
-        let start = |beside_turn: bool| {
-            let (state, source) = (state.clone(), source.clone());
-            async move {
-                let read = state.files.read(&source).unwrap();
-                let input = JobInput { read, name: source.name.clone(), parent_ino: Some(source.parent_id) };
-                let work = WorkRequest::Separation { model: None, format: StemFormat::Flac };
-                start_job_on(&state, USER, input, work, false, None, beside_turn).await.unwrap()
-            }
-        };
-
-        let beside = start(true).await;
-        let done = ended(&state, &beside).await;
-        assert_eq!(done.state, JobState::Completed, "{:?}", done.error);
-        assert_eq!(router.last("jobs").unwrap().class.as_deref(), Some("interactive"), "the job a turn waits for is asked in the chat's class");
-
-        let alone = start(false).await;
-        let done = ended(&state, &alone).await;
-        assert_eq!(done.state, JobState::Completed, "a job nobody waits for is not held behind the turn's claim either: {:?}", done.error);
-        assert_eq!(router.last("jobs").unwrap().class.as_deref(), Some("user_job"));
-        assert!(turn.claimed(), "the turn's claim was never needed to be let go");
-        drop(turn);
-        for job in [&beside, &alone] {
-            let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
-        }
-        let _ = std::fs::remove_dir_all(pool);
     }
 
     /// mp3 and wav stems are what they say too.

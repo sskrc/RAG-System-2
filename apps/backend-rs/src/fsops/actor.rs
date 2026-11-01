@@ -80,8 +80,6 @@ pub enum Source {
     Conversion,
     Upscale,
     Separation,
-    ImageGeneration,
-    MusicGeneration,
     Dubbing,
     Mount,
 }
@@ -98,8 +96,6 @@ impl Source {
             Source::Conversion => "conversion",
             Source::Upscale => "upscale",
             Source::Separation => "separation",
-            Source::ImageGeneration => "image-generation",
-            Source::MusicGeneration => "music-generation",
             Source::Dubbing => "dubbing",
             Source::Mount => "mount",
         }

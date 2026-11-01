@@ -162,7 +162,7 @@ use live_turns::*;
 use ai_harness::{language, lines, ports};
 use ai_harness::*;
 pub(crate) use ai_harness::CAMERA_FRAME_MIME;
-pub use ai_harness::{make_ready, user_instructions_section};
+pub use ai_harness::user_instructions_section;
 use language::ChatPhrases;
 use media_kind::*;
 use operations::*;
@@ -173,8 +173,7 @@ pub(crate) use status_info::status_payload;
 pub(crate) use provider::{ChatModelKind, ChatModelRow};
 #[cfg(test)]
 pub(crate) use status_info::{
-    AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelState, FeatureState, NativeModelState, ResourcePolicy,
-    WebSearchState,
+    AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelState, FeatureState,
 };
 use provider::*;
 use rag_search::*;
@@ -183,7 +182,7 @@ pub(crate) use live_turns::{follow_turn, FollowRefusal};
 pub(crate) use chat_files::{save_to_folder, SaveRefusal};
 pub(crate) use attachments::{without_camera_block, AttachmentRefusal};
 pub(crate) use persistence::TurnBusy;
-pub(crate) use runtime::{note_typing, run_operation, start_turn, OperationRefusal, TurnBinding, TurnRefusal};
+pub(crate) use runtime::{run_operation, start_turn, OperationRefusal, TurnBinding, TurnRefusal};
 use safety::*;
 use text_diff::*;
 use tools::*;

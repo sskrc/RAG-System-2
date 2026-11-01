@@ -2,7 +2,7 @@
 // by its test `the_frontend_types_are_generated_from_the_answers`. Not to be
 // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.
 
-import type { ArbiterSnapshot } from '@rag-system/ai-types/arbiter';
+import type { MediaJobSnapshot } from '@rag-system/ai-types/arbiter';
 import type { Reach } from '@rag-system/ai-types/aiApi';
 
 export type PhotoAsset = { id: number, file_uuid: string, ino: number, virtual_path: string, filename: string, media_type: string, mime: string | null, extension: string, size: number, width: number | null, height: number | null, duration_ms: number | null, captured_at: string | null, modified_at: number | null, gps_lat: number | null, gps_lon: number | null, gps_alt: number | null, place_label: string | null, full_address: string | null, postal_code: string | null, camera_make: string | null, camera_model: string | null, lens_model: string | null, iso: string | null, f_number: string | null, exposure_time: string | null, focal_length: string | null, orientation: string | null, face_count: number, photo_index_status: string, last_indexed_at: number | null, last_error: string | null, derivative_status: string, derivative_error: string | null, derivative_updated_at: number | null, };
@@ -194,42 +194,17 @@ export type ScoreDialect = "abc-yue2";
 
 export type ServiceHealth = { 
 /**
- * Stable within one answer: the service, numbered when it has several
- * servers.
+ * Stable within one answer.
  */
 id: string, 
 /**
- * The table's service (`ollama`, `yomitoku`, ...) or `office`,
- * `qdrant`, `embedding`.
+ * `office`, `qdrant` or `ai-router`.
  */
 service: string, 
 /**
  * `infra` or `ai`.
  */
-kind: string, 
-/**
- * An AI endpoint's group.
- */
-group?: string, url: string, state: Reach, latency_ms?: number, error?: string, version?: string, 
-/**
- * An AI service running an inference: healthy, just occupied, so a long
- * transcription does not read as an outage.
- */
-busy?: boolean, 
-/**
- * An LLM server: the models the table lists on it (one row per model,
- * one probe per server).
- */
-models?: Array<string>, 
-/**
- * An LLM server that says which models it holds in memory (Ollama's
- * `/api/ps`): those.
- */
-resident?: Array<string>, 
-/**
- * An AI service: whether its model is in memory (the status's `loaded`).
- */
-loaded?: boolean, 
+kind: string, url: string, state: Reach, latency_ms?: number, error?: string, version?: string, 
 /**
  * When it was last asked (ms since the epoch); none before.
  */
@@ -239,14 +214,9 @@ checked_at?: number,
  */
 changed_at?: number, 
 /**
- * An AI service's own status (`ocr`, `face`): the dashboard's model lines.
+ * What the target said of itself: AI-Router's status.
  */
-detail: unknown, 
-/**
- * A music engine: what it makes (`music-gen`'s `GET /api/ai/music`,
- * YuE2-Turbo's fixed), what the chat's tools are cut to.
- */
-music?: MusicCapabilities, };
+detail: unknown, };
 
 export type BuildVersion = { 
 /**
@@ -301,7 +271,9 @@ export type PendingTaskView = { id: string, queue: string, task_type: string, pa
 
 export type FailedTaskView = { id: string, queue: string, task_type: string, payload: unknown, attempts: number, last_error: string | null, age_seconds: number, };
 
-export type QueueStatus = { queues: Array<QueueCounts>, running: Array<RunningTaskView>, next_pending: Array<PendingTaskView>, failed: Array<FailedTaskView>, resources: ArbiterSnapshot | null, };
+export type QueueStatus = { queues: Array<QueueCounts>, running: Array<RunningTaskView>, next_pending: Array<PendingTaskView>, failed: Array<FailedTaskView>, resources: QueueResources | null, };
+
+export type QueueResources = { media: MediaJobSnapshot, };
 
 export type PerformanceStats = { latency_us: number, seq_read_mbps: number, seq_write_mbps: number, rand_read_iops: number, };
 

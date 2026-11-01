@@ -579,7 +579,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/config/favicon",
             post(branding::upload_branding_favicon),
         )
-        .route("/api/fs/config/code-sandbox", get(config::get_code_sandbox_readiness))
         .route(
             "/api/fs/config/ai-backends",
             get(ai_backends::get_ai_backends).layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
@@ -707,9 +706,6 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/v1/worker/metadata/uuid/:uuid",
             get(files::get_metadata_by_uuid),
         )
-        // The index worker's models made ready: a missing Ollama model is
-        // pulled by the backend (the chat's table).
-        .route("/api/v1/worker/llm/ready", post(ai_chat::make_llm_ready))
         // The index reads a file's content.
         .route("/api/v1/worker/files/:uuid", get(files::get_file_content))
         .route(
@@ -748,16 +744,6 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route(&worker_path(arbiter_path::MEDIA_ACQUIRE), post(arbiter::acquire_media))
         .route(&worker_path(arbiter_path::MEDIA_RENEW), post(arbiter::renew_media))
         .route(&worker_path(arbiter_path::MEDIA_RELEASE), post(arbiter::release_media))
-        .route(&worker_path(arbiter_path::GPU_ACQUIRE), post(arbiter::acquire_gpu))
-        .route(&worker_path(arbiter_path::GPU_RENEW), post(arbiter::renew_gpu))
-        .route(&worker_path(arbiter_path::GPU_RELEASE), post(arbiter::release_gpu))
-        .route(&worker_path(arbiter_path::GPU_FREE), post(arbiter::wait_gpu_free))
-        .route(&worker_path(arbiter_path::GPU_YIELDED), post(arbiter::set_gpu_yielded))
-        .route(&worker_path(arbiter_path::GPU_CLAIMS), get(arbiter::gpu_claims))
-        .route(&worker_path(arbiter_path::MODEL_ACQUIRE), post(arbiter::acquire_model))
-        .route(&worker_path(arbiter_path::MODEL_RENEW), post(arbiter::renew_model))
-        .route(&worker_path(arbiter_path::MODEL_RELEASE), post(arbiter::release_model))
-        .route(&worker_path(arbiter_path::RELEASE_HOLDER), post(arbiter::release_holder))
         // Which moments the vision model should describe. Internal: the RAG
         // worker asks before it samples, so the expensive pass follows the
         // cheap one instead of a fixed interval.

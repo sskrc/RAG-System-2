@@ -12,12 +12,10 @@
 #[cfg(test)]
 mod tests {
     use crate::ai_chat::{
-        AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelKind, ChatModelRow, ChatModelState, FeatureState, NativeModelState, VoiceTranscript,
-        ResourcePolicy, WebSearchState,
+        AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelKind, ChatModelRow, ChatModelState, FeatureState, VoiceTranscript,
     };
     use crate::services::assignments::{AssignableModel, ModelKind};
-    use crate::api::ai_backends::{AiBackendRow, AiBackendsReport, AutoAnswers, PinnedSetting, PurposeRows};
-    use crate::common::config::RowReach;
+    use crate::api::ai_backends::{AiBackendsReport, PinnedSetting, PurposeRows};
     use crate::api::photos::{
         AssignClusterRequest, CreatePersonGroupRequest, CreatePersonRequest, FaceClusterPage, FaceMoveRequest, MergePersonRequest,
         MovePeopleToPersonGroupRequest, PatchPersonGroupRequest, PatchPersonRequest, PhotoAssetDetailResponse, PhotoAssetResponse,
@@ -26,7 +24,6 @@ mod tests {
     use crate::api::ai_chat_view::{MessageDetails, MessageView, SessionDetailResponse};
     use crate::api::music_score::{ScoreRender, ScoreRenderRequest};
     use crate::common::music_score as score;
-    use crate::benchmarks::{StartupBenchmarkItem, StartupBenchmarksSnapshot};
     use crate::stores::ai_chat_store::{ChatAttachmentRow, ChatSession, MessageRole, MessageStatus};
     use crate::api::service_health::ServiceHealthReply;
     use crate::common::build_version::BuildVersion;
@@ -45,7 +42,7 @@ mod tests {
     use crate::storage::{PerformanceStats, PoolStats};
     use crate::stores::db::{HistogramSnapshot, WriterHoldSite, WriterHoldSnapshot};
     use crate::stores::photo_store::{ManualStatus, PhotoAsset, PhotoAssetFace, PhotoFaceCluster, PhotoPerson, PhotoPersonGroup};
-    use crate::stores::task_queue_store::{FailedTaskView, PendingTaskView, QueueCounts, QueueStatus, RunningTaskView};
+    use crate::stores::task_queue_store::{FailedTaskView, PendingTaskView, QueueCounts, QueueResources, QueueStatus, RunningTaskView};
     use crate::common::source_scan::{settle_generated, GeneratedHome};
     use ts_rs::TS;
 
@@ -60,7 +57,7 @@ mod tests {
             "// Made from the API's answer types (apps/backend-rs/src/api/response_types.rs)\n\
              // by its test `the_frontend_types_are_generated_from_the_answers`. Not to be\n\
              // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
-             import type { ArbiterSnapshot } from '@rag-system/ai-types/arbiter';\n\
+             import type { MediaJobSnapshot } from '@rag-system/ai-types/arbiter';\n\
              import type { Reach } from '@rag-system/ai-types/aiApi';\n\n",
         );
         for declaration in [
@@ -114,6 +111,7 @@ mod tests {
             PendingTaskView::decl(&cfg),
             FailedTaskView::decl(&cfg),
             QueueStatus::decl(&cfg),
+            QueueResources::decl(&cfg),
             PerformanceStats::decl(&cfg),
             PoolStats::decl(&cfg),
             FuseBenchmark::decl(&cfg),
@@ -136,10 +134,10 @@ mod tests {
             "// Made from the API's answer types (apps/backend-rs/src/api/response_types.rs)\n\
              // by its test `the_frontend_types_are_generated_from_the_answers`. Not to be\n\
              // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
-             import type { Purpose, ThinkingLevel, ThinkingSupport, ThinkingWire } from './aiSettings.generated';\n\n",
+             import type { Purpose, ThinkingLevel, ThinkingSupport } from './aiSettings.generated';\n\n",
         );
         for declaration in [
-            // What a service answers to a reach check (the dashboard's, and an AI backend row's).
+            // What a service answers to a reach check (the dashboard's).
             Reach::decl(&cfg),
             // The AI status (the chat's model menu, the dashboard).
             ChatModelKind::decl(&cfg),
@@ -147,22 +145,14 @@ mod tests {
             ChatModelState::decl(&cfg),
             CaptionModelRow::decl(&cfg),
             CaptionModelState::decl(&cfg),
-            NativeModelState::decl(&cfg),
             AiModels::decl(&cfg),
             FeatureState::decl(&cfg),
-            WebSearchState::decl(&cfg),
-            ResourcePolicy::decl(&cfg),
-            StartupBenchmarkItem::decl(&cfg),
-            StartupBenchmarksSnapshot::decl(&cfg),
             AiStatus::decl(&cfg),
             VoiceTranscript::decl(&cfg),
             // The user's instructions to the chat (settings).
             ChatPreferences::decl(&cfg),
             ChatPreferencesUpdate::decl(&cfg),
             // The settings screen's AI backends.
-            RowReach::decl(&cfg),
-            AutoAnswers::decl(&cfg),
-            AiBackendRow::decl(&cfg),
             ModelKind::decl(&cfg),
             AssignableModel::decl(&cfg),
             PurposeRows::decl(&cfg),

@@ -14,15 +14,10 @@ use super::*;
 pub struct ServerState {
     /// What the loop keeps.
     pub core: Arc<ChatState>,
-    /// The measurements of the AI services at start and after a settings
-    /// change.
-    pub startup_benchmarks: Arc<crate::benchmarks::StartupBenchmarks>,
     /// The turns running now, by conversation, and who started them.
     pub(super) active_turns: ActiveTurns,
     /// The running turns' events, for a reader who comes back.
     pub(super) live_turns: LiveTurns,
-    /// The GPU groups' runs of chat claims, and the typing pings (SR-68).
-    pub(super) gpu_priority: super::runtime::GpuPriority,
     /// What the model read, for the edits and deletes that require it.
     pub(super) reads: ReadRecords,
     /// The recordings each user has on their way, for the limit of how many
@@ -39,10 +34,8 @@ impl Default for ServerState {
     fn default() -> Self {
         Self {
             core: Arc::new(ChatState::new(Arc::new(super::deployment_env::EnvDeployment))),
-            startup_benchmarks: Default::default(),
             active_turns: Default::default(),
             live_turns: Default::default(),
-            gpu_priority: Default::default(),
             reads: Default::default(),
             upload_slots: Default::default(),
             voice_inputs: Default::default(),
@@ -118,9 +111,11 @@ impl ServerChat {
             chat: chat.core.clone(),
             settings: app.settings.clone(),
             clients: app.clients.clone(),
-            llm_models: Arc::new(ChatCatalog::Pulling(app.llm_models.clone())),
-            llm_slots: app.llm_slots.clone(),
-            row_choice: app.row_choice.clone(),
+            // The loop runs in tests only (the chat's turns run on AI-Router):
+            // it is given no model state of its own.
+            llm_models: Arc::new(ChatCatalog::refusing()),
+            llm_slots: Default::default(),
+            row_choice: Default::default(),
             liveness: app.liveness.clone(),
             pending: Arc::new(super::server_ports::SqlitePending { store: app.ai_chat_store.clone() }),
             chat_files: Arc::new(super::server_ports::PoolChatFiles { store: app.ai_chat_store.clone(), storage: app.storage.clone() }),

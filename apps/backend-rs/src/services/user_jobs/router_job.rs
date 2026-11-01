@@ -20,10 +20,10 @@
 //! inside its turn is not kept waiting by a claim of the turn's own
 //! (chat-jobs-beside-turn-2026-11-01.md).
 
-use super::{output_check, JobRun};
+use super::JobRun;
 use ai_router_client::files::StoredFile;
 use ai_router_client::jobs::{Job, JobOutput, JobRequest, JobState};
-use ai_router_client::{CallOptions, LeaseClass, RouterClient};
+use ai_router_client::{LeaseClass, RouterClient};
 use crate::common::ai_service_client::OutputShape;
 use parking_lot::Mutex;
 use std::path::Path;
@@ -65,12 +65,13 @@ pub async fn remove_left_jobs(router: RouterClient) {
 
 /// Give a work the `run` of one that deals with the router: `on_router` is
 /// the work, and what it put in the router's store is taken out at the end,
-/// however it ends. The work holds `router` and `beside_turn`.
+/// however it ends. The work holds `router`; `$class` is what the router is
+/// asked in.
 macro_rules! runs_on_router {
-    ($work:ty) => {
+    ($work:ty, $class:expr) => {
         impl $work {
             pub(super) async fn run(self, run: &super::JobRun) -> Result<(), String> {
-                let remote = super::router_job::Remote::new(run, &self.router, self.beside_turn);
+                let remote = super::router_job::Remote::new(run, &self.router, $class);
                 let made = self.on_router(run, &remote).await;
                 remote.clear().await;
                 made
@@ -91,39 +92,17 @@ const JOB_MAX_WAIT: Duration = Duration::from_secs(3 * 3600);
 /// How many times the router is asked to delete what a job put there.
 const CLEAR_TRIES: u32 = 3;
 
-/// What a fetched output is looked at for, beyond its first bytes. The
-/// router has checked it; it is still a machine on the network
-/// (docs/ai-service-protocols.md, "形の確かめ").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OutputCheck {
-    None,
-    /// A PNG that decodes, no larger than `max_side` either way.
-    Picture { max_side: u32 },
-    /// Audio that ffmpeg decodes to its end, no longer than `max_seconds`.
-    Sound { max_seconds: u32 },
-}
-
 /// What a job's output is expected to be.
 #[derive(Debug, Clone, Copy)]
 pub struct Expect {
     pub shape: OutputShape,
     pub max_bytes: u64,
-    pub check: OutputCheck,
 }
 
 impl Expect {
     /// An output of `shape` within `max_bytes`, taken as it is.
     pub fn new(shape: OutputShape, max_bytes: u64) -> Self {
-        Self { shape, max_bytes, check: OutputCheck::None }
-    }
-}
-
-/// The class a job is asked for: the chat's while a turn waits for it.
-pub fn class_of(beside_turn: bool) -> LeaseClass {
-    if beside_turn {
-        LeaseClass::Interactive
-    } else {
-        LeaseClass::UserJob
+        Self { shape, max_bytes }
     }
 }
 
@@ -182,13 +161,8 @@ struct Held {
 }
 
 impl<'a> Remote<'a> {
-    pub fn new(run: &'a JobRun, router: &'a RouterClient, beside_turn: bool) -> Self {
-        Self { run, router, class: class_of(beside_turn), held: Mutex::new(Held::default()) }
-    }
-
-    /// The options of a call of the service API made for this job.
-    pub fn options(&self) -> CallOptions {
-        CallOptions::class(self.class)
+    pub fn new(run: &'a JobRun, router: &'a RouterClient, class: LeaseClass) -> Self {
+        Self { run, router, class, held: Mutex::new(Held::default()) }
     }
 
     fn cancelled(&self) -> Result<(), String> {
@@ -271,8 +245,8 @@ impl<'a> Remote<'a> {
     }
 
     /// The output `output` of a finished job taken to `path`: only while it
-    /// stays within `expect.max_bytes`, is what it says it is, and (for a
-    /// picture or a sound) is looked at. Nothing is left on a failure.
+    /// stays within `expect.max_bytes`, and is what it says it is.
+    /// Nothing is left on a failure.
     pub async fn fetch(&self, output: &JobOutput, expect: Expect, path: &Path) -> Result<u64, String> {
         self.fetch_file(&output.file_id, &output.name, output.bytes, expect, path).await
     }
@@ -284,17 +258,10 @@ impl<'a> Remote<'a> {
             fetched = self.fetch_into(file_id, name, bytes, expect, path) => fetched,
             _ = self.run.cancel().cancelled() => Err("cancelled".to_string()),
         };
-        let checked = match fetched {
-            Ok(bytes) => tokio::select! {
-                looked = output_check::look(expect.check, path) => looked.map(|()| bytes),
-                _ = self.run.cancel().cancelled() => Err("cancelled".to_string()),
-            },
-            Err(error) => Err(error),
-        };
-        if checked.is_err() {
+        if fetched.is_err() {
             let _ = tokio::fs::remove_file(path).await;
         }
-        checked
+        fetched
     }
 
     async fn fetch_into(&self, file_id: &str, name: &str, bytes: u64, expect: Expect, path: &Path) -> Result<u64, String> {
@@ -326,12 +293,6 @@ impl<'a> Remote<'a> {
             return Err(format!("the output {name} is not what it says it is"));
         }
         Ok(written)
-    }
-
-    /// The file `id` of the router's store is this work's to take out at the
-    /// end (a picture a call kept there).
-    pub fn adopt_file(&self, id: &str) {
-        self.held.lock().files.push(id.to_string());
     }
 
     async fn delete_job(&self, id: &str) {
@@ -399,7 +360,7 @@ mod tests {
         router.set(Behavior { hold_job_answer: true, ..Behavior::default() });
         let (_dir, run) = a_run();
         let client = router.client();
-        let remote = Remote::new(&run, &client, false);
+        let remote = Remote::new(&run, &client, LeaseClass::UserJob);
         let asked = remote.job(JobRequest::new(JobKind::Music), 0.0, 100.0);
         let cancelling = async {
             router.job_made().await;
@@ -421,7 +382,7 @@ mod tests {
         let input = dir.path().join("in.wav");
         std::fs::write(&input, crate::common::ai_service_client::mock::wav_bytes(100)).unwrap();
         let client = router.client();
-        let remote = Remote::new(&run, &client, false);
+        let remote = Remote::new(&run, &client, LeaseClass::UserJob);
         let stored = remote.upload(&input, "in.wav").await.unwrap();
         let mut request = JobRequest::new(JobKind::Separation);
         request.input_file_id = Some(stored.id.clone());
@@ -439,14 +400,14 @@ mod tests {
     async fn a_router_that_is_away_or_refuses_is_told_in_words() {
         let (_dir, run) = a_run();
         let away = RouterClient::of(&crate::common::http::Clients::new(None).unwrap(), "http://127.0.0.1:9", "air_x").unwrap();
-        let error = Remote::new(&run, &away, false).job(JobRequest::new(JobKind::Music), 0.0, 100.0).await.unwrap_err();
+        let error = Remote::new(&run, &away, LeaseClass::UserJob).job(JobRequest::new(JobKind::Music), 0.0, 100.0).await.unwrap_err();
         assert_eq!(error, "AI-Router did not answer");
 
         let router = FakeRouter::start().await;
         let client = router.client();
         for (code, said) in [("model_down", "The AI engine is down"), ("files_full", "AI-Router has no room for the files"), ("invalid_params", "AI-Router refused the job (invalid_params)")] {
             router.set(Behavior { refuse_jobs: Some((400, code)), ..Behavior::default() });
-            let error = Remote::new(&run, &client, false).job(JobRequest::new(JobKind::Music), 0.0, 100.0).await.unwrap_err();
+            let error = Remote::new(&run, &client, LeaseClass::UserJob).job(JobRequest::new(JobKind::Music), 0.0, 100.0).await.unwrap_err();
             assert_eq!(error, said);
         }
         assert_eq!(failure_text("restarted"), "AI-Router restarted while the job was running");

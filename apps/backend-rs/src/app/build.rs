@@ -133,27 +133,11 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
     if waiting > 0 {
         tracing::info!(waiting, "entries of the mounts wait again to be found under another name");
     }
-    // The group of this machine's GPU follows the endpoint table's edits:
-    // the upscaler and the NVENC conversions borrow it.
-    crate::common::arbiter::arbiter().read_local_group_from({
-        let settings_store = settings_store.clone();
-        move || crate::common::arbiter::local_group(&settings_store.current().ai_endpoints)
-    });
     let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone(), settings_store.clone()));
 
-    // The AI client carries no credential: a request to an AI service takes
-    // its row's key (ai-backend-api-keys-2026-10-28.md), and the full internal
-    // token is the backend client's alone.
+    // No client carries a credential but the backend's own (SD-45); AI-Router
+    // is asked with its token (`ai_router_client`).
     let clients = crate::common::http::Clients::from_env()?;
-    // The arbiter's table of loaded models unloads through the endpoint table
-    // as it is now.
-    crate::common::arbiter::arbiter().set_evictor(crate::common::gpu_group::EndpointEvictor::new(
-        crate::common::llm::LlmHttp::of(&clients),
-        {
-            let settings_store = settings_store.clone();
-            move || settings_store.current().ai_endpoints.clone()
-        },
-    ));
 
     let (photo_search_index_tx, photo_search_index_rx) =
         mpsc::channel(crate::services::photo_search_jobs::PHOTO_SEARCH_INDEX_QUEUE_CAPACITY);
@@ -188,9 +172,6 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         derivative_runs: Default::default(),
         clip_queries: Default::default(),
         catch_ups: Default::default(),
-        llm_models: Default::default(),
-        llm_slots: Default::default(),
-        row_choice: Default::default(),
         speech: Default::default(),
         subtitle_translations: Default::default(),
         qdrant,

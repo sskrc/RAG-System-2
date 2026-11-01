@@ -101,16 +101,6 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
         WorkerSpec::new("user-jobs-cleanup", Kind::Restartable, with!(app, |app| {
             app.user_jobs.clone().run_cleanup()
         })),
-        // run_code's containers a failed removal leaves, every ten minutes
-        // (security-review-2026-10-07.md SC-49).
-        WorkerSpec::new("code-sandbox-sweep", Kind::Restartable, || async {
-            let mut every = tokio::time::interval(std::time::Duration::from_secs(600));
-            every.tick().await;
-            loop {
-                every.tick().await;
-                crate::common::code_sandbox::sweep_containers(&std::env::temp_dir(), false).await;
-            }
-        }),
         // Abandoned chunked-upload sessions would otherwise accumulate forever.
         WorkerSpec::new("upload-cleanup", Kind::Restartable, with!(app, |app| {
             crate::api::upload::run_upload_temp_cleanup(app.share_uploads.clone())
@@ -128,9 +118,6 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
         })),
         // The start-up passes. (The photos' is the catch-up walk the photo
         // event worker asks for when it starts.)
-        WorkerSpec::new("startup-benchmarks", Kind::Once, with!(api, |api| async move {
-            crate::benchmarks::spawn_startup_benchmarks((*api.app).clone(), api.chat.startup_benchmarks.clone());
-        })),
         // The status page, the chat and the index ask which native binaries
         // to run; the first answer probes the hardware, so it is paid here
         // (PA-116).

@@ -167,27 +167,11 @@ async fn apply_changes(state: &Arc<ApiState>, uid: u32, before: &Settings, after
         let _ = tokio::task::spawn_blocking(move || files.attach_configured(&backends)).await;
     }
 
-    // Re-run startup benchmarks so dashboard metrics reflect the new config.
-    crate::benchmarks::spawn_startup_benchmarks((*state.app).clone(), state.chat.startup_benchmarks.clone());
-
     let _ = state.system.log_audit(
         crate::common::audit::AuditEntry::by(uid, "web", "config", "settings")
             .gid(crate::fsops::actor::primary_gid(uid))
             .detail("Updated one or more system configuration entries"),
     );
-}
-
-/// Whether the chat's `run_code` can run here (admin only): the screen
-/// offers its switch only when the setup made the image (AR-40).
-pub async fn get_code_sandbox_readiness(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    State(state): State<Arc<ApiState>>,
-) -> impl IntoResponse {
-    if !state.is_admin_uid(uid) {
-        return AppError::forbidden("Admin privileges required").into_response();
-    }
-    let limits = ai_harness::Deployment::sandbox(&crate::ai_chat::deployment_env::ENV_DEPLOYMENT).limits;
-    Json(serde_json::json!({ "readiness": crate::common::code_sandbox::readiness(&limits).await })).into_response()
 }
 
 /// The external mounts, the ones the settings no longer name too (admin
