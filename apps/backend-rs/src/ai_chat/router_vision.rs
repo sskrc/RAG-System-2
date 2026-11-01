@@ -24,17 +24,28 @@ fn row_takes_images(capabilities: &Capabilities, row: &str) -> bool {
         || capabilities.bundles.iter().any(|bundle| bundle.name == row && bundle.images == Some(true))
 }
 
-/// The model that describes: `prefer` when it takes images, else the first row
-/// that takes them and is not found down, else a bundle that does.
+/// Whether the row or bundle `id` may take images: its abilities say so, or say
+/// nothing (the router knows only what the admin wrote; an Ollama model says what it
+/// takes when it is asked, and a picture sent to one that does not is answered in words
+/// that say so).
+fn may_take_images(capabilities: &Capabilities, id: &str) -> bool {
+    capabilities.rows_of(ServiceKind::Llm).any(|llm| llm.id == id && llm.images != Some(false) && llm.state != Reach::Down)
+        || capabilities.bundles.iter().any(|bundle| bundle.name == id && bundle.images != Some(false) && bundle.state.answers())
+}
+
+/// The model that describes: `prefer` when it may take images, else a row that is
+/// said to take them, else one that is not said not to, never one found down; else a
+/// bundle of the same.
 pub(super) fn vision_model(capabilities: &Capabilities, prefer: Option<&str>) -> Option<String> {
-    if let Some(prefer) = prefer.filter(|row| row_takes_images(capabilities, row)) {
+    if let Some(prefer) = prefer.filter(|row| may_take_images(capabilities, row)) {
         return Some(prefer.to_string());
     }
-    capabilities
-        .rows_of(ServiceKind::Llm)
-        .find(|row| row.images == Some(true) && row.state != Reach::Down)
+    let rows = || capabilities.rows_of(ServiceKind::Llm).filter(|row| row.state != Reach::Down);
+    rows()
+        .find(|row| row.images == Some(true))
+        .or_else(|| rows().find(|row| row.images.is_none()))
         .map(|row| row.id.clone())
-        .or_else(|| capabilities.bundles.iter().find(|bundle| bundle.images == Some(true) && bundle.state.answers()).map(|bundle| bundle.name.clone()))
+        .or_else(|| capabilities.bundles.iter().find(|bundle| bundle.images != Some(false) && bundle.state.answers()).map(|bundle| bundle.name.clone()))
 }
 
 /// What the picture `bytes` of type `mime` shows, in the words `prompt` asks for.
@@ -75,6 +86,9 @@ mod tests {
         ]);
         let capabilities = capabilities(rows, json!([]));
         assert_eq!(vision_model(&capabilities, Some("text")).as_deref(), Some("eyes"), "the turn's row does not, another does");
+        let unsaid = self::capabilities(json!([{"id": "unsaid", "service": "ollama", "kind": "llm", "state": "up", "external": false}]), json!([]));
+        assert_eq!(vision_model(&unsaid, Some("unsaid")).as_deref(), Some("unsaid"), "a row that is not said not to take images may");
+        assert!(!row_takes_images(&unsaid, "unsaid"), "but is not shown a picture straight: only a row that is said to");
         assert_eq!(vision_model(&capabilities, Some("eyes")).as_deref(), Some("eyes"));
         assert_eq!(vision_model(&capabilities, None).as_deref(), Some("eyes"), "not the one found down");
         let blind = self::capabilities(json!([{"id": "text", "service": "ollama", "kind": "llm", "state": "up", "external": false, "images": false}]), json!([]));
