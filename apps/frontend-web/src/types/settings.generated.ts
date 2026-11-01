@@ -235,6 +235,13 @@ ai_router_url: string,
  */
 ai_router_token: string, 
 /**
+ * Whether `ai_router_url` may be an `http://` address of another machine. Not by
+ * default: the token (`air_...`) and what the users send the AI would cross the
+ * network unencrypted. For a closed network the operator trusts; a loopback
+ * address needs no such word (ai-router-security-review-2026-11-01.md RS-10).
+ */
+ai_router_allow_plaintext: boolean, 
+/**
  * Which LLM rows of `ai_endpoints` each use may run on, by row id: the
  * chat's default, the captions, the subtitles' translation. Unset uses
  * take their default row (`ai_backends::AiAssignments`).
@@ -275,9 +282,9 @@ oidc_issuer_url: string, oidc_client_id: string, oidc_client_secret: string, oid
  */
 backends: Array<BackendConfig>, };
 
-export type Invalid = { "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" };
+export type Invalid = { "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" } | { "code": "plaintext_off_machine" };
 
-export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" });
+export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" } | { "code": "plaintext_off_machine" });
 
 /** The rows the public shell configuration carries. */
 export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_explorer_enabled' | 'photo_derivative_generation_enabled' | 'photo_heic_high_quality_enabled' | 'media_conversion_enabled' | 'image_upscale_enabled' | 'ai_chat_full_access_enabled' | 'ai_processing_enabled' | 'external_services' | 'default_language' | 'instance_name';
@@ -383,6 +390,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_endpoints": [],
   "ai_router_url": "",
   "ai_router_token": "",
+  "ai_router_allow_plaintext": false,
   "ai_assignments": {},
   "ai_model_bundles": [],
   "ai_tool_policy": {

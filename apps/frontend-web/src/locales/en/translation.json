@@ -2428,6 +2428,8 @@
                 "lead": "AI-Router provides the AI features. The app offers what AI-Router says this token can use. While it is out of reach, the file features go on and only the AI features stop.",
                 "url": "AI-Router URL",
                 "urlHint": "For example http://127.0.0.1:8700. Empty offers no AI features",
+                "allowPlaintext": "Allow plain http:// to another machine",
+                "allowPlaintextHint": "Only for a closed network you trust. The token and what users send the AI are not encrypted. Not needed for 127.0.0.1",
                 "token": "Access token",
                 "tokenHint": "A token its administrator made (air_…). Left empty, the configured one stays",
                 "reach": {
@@ -2578,6 +2580,7 @@
             "group_of_its_own": "give a YuE2-Turbo row a GPU group of its own (Turbo cannot unload its model)",
             "id_taken": "a row or another bundle already has this id",
             "not_an_llm_row": "pick an LLM row of the endpoint table that has a model",
+            "plaintext_off_machine": "is a plain http:// address of another machine: the token would cross the network unencrypted. Use https://, or allow it below",
             "set_at_setup": "is set by the setup only"
         }
     },

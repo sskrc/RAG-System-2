@@ -65,7 +65,7 @@
 
 | 番号 | 内容 | 直し方 | 状態 |
 | --- | --- | --- | --- |
-| RS-10 | `ai_router_url` が非ループバックの `http://` を受ける | `http_url_or_empty` の隣に、ループバックでない host の `http://` を断る (または警告する) 検査を足す (SSSD の `ldap://` と同じ前例)。`print_ai_router_plain_http_warning` を full ノードの完了表示からも呼ぶ | **未 (11-02)**。直す場所が `rag-core` の `settings.rs` (`http_url_or_empty`。指示で `rag-core` を変えない範囲、かつ RAG-System の設定の検査) なので、直していない。前例 (SSSD の `ldap://`) のとおり、ループバックでない host の `http://` を断るか警告だけにするかも決めてほしい |
+| RS-10 | `ai_router_url` が非ループバックの `http://` を受ける | `http_url_or_empty` の隣に、ループバックでない host の `http://` を断る (または警告する) 検査を足す (SSSD の `ldap://` と同じ前例)。`print_ai_router_plain_http_warning` を full ノードの完了表示からも呼ぶ | ✅ 11-02。`Settings::validate()` が、`ai_router_url` が別の機械の平文の `http://` (ループバックと `localhost` は除く) のとき、`Invalid::PlaintextOffMachine` で断る。許すのは新しい設定 `ai_router_allow_plaintext` (環境変数 `AI_ROUTER_ALLOW_PLAINTEXT`、既定 false) だけ。`rag-core` の `settings.rs` を、この 1 件の範囲で変えた。設定の画面 (チェック欄と誤りの言葉 ja/en)・セットアップの表・生成した型・docs を直した。試験 `the_router_rows_are_a_url_and_a_secret`・設定の表の検査 |
 | RS-11 | Ollama の口に持ち主の表が無い | `write_owner_guards` に `owner-ollama.nft` を足す (`guard_owner_table rag_own_ollama system.slice/ollama.service <port>`)。Ollama のユニットが `ExecStartPre` で読み直す | **未 (11-02)**。`write_owner_guards` に `owner-ollama.nft` を足し、Ollama のユニットが `ExecStartPre` で読み直す変更は、既存の Ollama の起動の道 (ゲストの `ollama.service.d`) に触れ、dev で Ollama が起動しなくなる危険があるので、試験のできる段で別にやる |
 | RS-12 | `rag-system` のトークンが広く、index worker にも渡る | index worker 用に別のトークンを作る (`embedding`・`whisper`・`ocr`・`faces`・`clip` だけ。`tools` は空)。`rag-system` のトークンも、実際に呼ぶサービスだけにする | **未 (11-02)**。index worker 用に別のトークンを作る変更は、RAG-System 側の index worker の設定 (`rag_index_worker/config.rs`、C5 の範囲) と、トークンの作り方 (セットアップのトークンが 2 つになる) を同時に変えるので、C5 が済んでから。`rag-system` のトークンの `services` を実際に呼ぶものだけに絞ることも同じ段で |
 
@@ -95,7 +95,7 @@
 1. ~~RS-28 の枠~~ (決まり、直した。U-1 の行)。
 2. ~~RS-8~~ (決まり、直した)。
 3. ~~RS-9~~ (決まり、直した)。
-4. **RS-10**: `ai_router_url` の平文の `http://` を断るか警告か (`rag-core` の `settings.rs` を変えることになる)。
+4. ~~RS-10~~ (決まり、直した)。
 5. **RS-13**: 認証の結果を表で引く遅れを許すか・失敗のログの粒度。
 6. **RS-21**: `run_code` のトークンごとの上限の数と、ファイルの持ち主に `end_user` を入れるか。
 7. **RS-23**: SDK が `reads` の既定を変えるか (文書は書いた)。

@@ -121,3 +121,11 @@
 .quiet {
   color: var(--text-muted);
 }
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-3);
+  color: var(--text-primary);
+}

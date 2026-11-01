@@ -58,6 +58,12 @@ const AiRouterPart: React.FC<{
                         value={config.ai_router_url} placeholder="http://127.0.0.1:8700"
                         onChange={(e) => setConfig((prev) => ({ ...prev, ai_router_url: e.target.value }))} />
                     <div className="ui-field-hint">{t('settings.aiBackends.router.urlHint')}</div>
+                    <label className={styles.check}>
+                        <input type="checkbox" disabled={pinned} checked={config.ai_router_allow_plaintext}
+                            onChange={(e) => setConfig((prev) => ({ ...prev, ai_router_allow_plaintext: e.target.checked }))} />
+                        {t('settings.aiBackends.router.allowPlaintext')}
+                    </label>
+                    <div className="ui-field-hint">{t('settings.aiBackends.router.allowPlaintextHint')}</div>
                 </div>
                 <div className={styles.field}>
                     <label className="ui-field-label" htmlFor="ai-router-token">

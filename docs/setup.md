@@ -189,6 +189,7 @@ AI の機能 (LLM と AI サービスの振り分け・GPU の割り振り・互
 
 - **RAG-System と同じ機械** (既定。`INSTALL_AI_ROUTER = true`): AI-Router はコンテナの 127.0.0.1 だけで待ち、外には開きません。RAG-System の側の設定は `AI_ROUTER_URL` (書かなければ `http://127.0.0.1:8700`) と `AI_ROUTER_TOKEN` です。**RAG-System は、このトークンで使えるものを AI-Router に尋ね (`GET /v1/capabilities`)、AI の機能をその答えのとおりに出します** (使える機能は設定画面の AI の節に出ます)。AI-Router に届かない間は、ファイルの機能はそのままで AI の機能だけが止まります。URL かトークンが無ければ AI の機能は出ません。AI サービスを呼ぶ所は、段 C2〜C4 まで今までどおり直に呼びます。セットアップが `rag-system` のトークンを作り、コンテナの `/etc/rag-system/ai-router-tokens/rag-system` (root の 0600) に置き、`AI_ROUTER_TOKEN` を書かなければ、その中身を `backend.env` に書いてバックエンドを起こし直します (最初の入れ方では、トークンはユニットが動いてから作るので、作ったあとに設定を当て直します)
 - **AI-Router のノード** (`RAG_NODE_ROLE = "ai"`): GPU を持つ別の機械に、AI-Router と選んだ AI サービス (Ollama / OCR / 顔認識 / CLIP / Whisper / 読み上げ / 音源の分離) と埋め込みサーバーだけを置き、AI-Router の 1 ポート (`AI_ROUTER_PORT`、既定 28090) だけを外に開きます。1 つのノードを、複数の RAG-System やほかのアプリから使えます。同じ [async-setup.sh](../async-setup.sh) を使い、LXD コンテナの作成・GPU パススルー・torch/ONNX の GPU 判定・native-stack の CUDA/Vulkan フォールバックは通常のノードと同じです。バックエンド・フロントエンド・Authentik・Docker・SMB は入りません
+  RAG-System から別の機械の AI-Router を使うとき、`AI_ROUTER_URL` に**平文の `http://` を書くと、設定の検査が断ります** (トークンと、利用者が AI に送る内容が暗号化されずに流れるため。同じ機械の `127.0.0.1` は除く)。`https://` を書くか、TLS の無い閉じた LAN を信頼するときだけ `AI_ROUTER_ALLOW_PLAINTEXT = true` で許します。
 
 以前の「AI ゲートウェイ」(Caddy が `/ollama/*` などを鍵つきで中継していたもの。設定の名前は「ゲートウェイ」と「API キー」を含む 3 つ) は、AI-Router に置き換えました。**後方互換はありません**: 古い設定の名前は「未知の設定」で止まります。呼び出し元ごとの鍵は、AI-Router のアクセストークン (トークンごとに使えるモデル・サービス・ツールを方針で決める) になりました。
 
