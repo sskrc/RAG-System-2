@@ -1,6 +1,6 @@
 # カスタム要素 `<ai-chat>` と、組み込みの口 (段 F6d、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の F6d。前の段は F6c の [chat-ui-package-2026-11-01.md](chat-ui-package-2026-11-01.md)。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の F6d。前の段は F6c の [chat-ui-package-2026-11-01.md](chat-ui-package-2026-11-01.md)。
 
 **状態: 済み (実機を除く)。実機 (人が画面を操作すること・`:hover`) は未。**
 

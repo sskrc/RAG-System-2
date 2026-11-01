@@ -1,6 +1,6 @@
 # GPU の呼び手を `use_model` に載せ替えた (段 A2b、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の A2b (設計は §3)。調査は [ai-router-current-state-2026-11-01.md](../research/open/ai-router-current-state-2026-11-01.md) の §2。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の A2b (設計は §3)。調査は [ai-router-current-state-2026-11-01.md](../research/done/ai-router-current-state-2026-11-01.md) の §2。
 表と `use_model` を足した前の段は [model-table-in-arbiter-2026-11-01.md](model-table-in-arbiter-2026-11-01.md) (A2a)。
 
 ## 何が起きていたか

@@ -1,6 +1,6 @@
 # ターンの上限と、利用者ごとに公平な行の枠 (段 A3、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の A3。調査は [ai-router-current-state-2026-11-01.md](../research/open/ai-router-current-state-2026-11-01.md) の §1。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の A3。調査は [ai-router-current-state-2026-11-01.md](../research/done/ai-router-current-state-2026-11-01.md) の §1。
 行の枠 `llm_slots` を `rag-core` へ移した前の段は [llm-bundles-2026-11-01.md](llm-bundles-2026-11-01.md) (B2)。
 
 ## 何が起きていたか

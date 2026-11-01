@@ -1,6 +1,6 @@
 # チャットの閉包から `lib/api`・`services/`・`config/` を切る (段 F6a、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の F6a。出発点の測定は [chat-ui-package-scope-2026-11-01.md](../research/open/chat-ui-package-scope-2026-11-01.md) の §1。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の F6a。出発点の測定は [chat-ui-package-scope-2026-11-01.md](../research/open/chat-ui-package-scope-2026-11-01.md) の §1。
 前の段は [chat-host-2026-11-01.md](chat-host-2026-11-01.md) (F1)・[chat-transport-2026-11-01.md](chat-transport-2026-11-01.md) (F3)・[generic-approval-card-2026-11-01.md](generic-approval-card-2026-11-01.md) (F4)。
 
 **見た目と振る舞いは変えていない。** 変わったのは、チャットが (推移的に) 読むファイルの顔ぶれだけ。

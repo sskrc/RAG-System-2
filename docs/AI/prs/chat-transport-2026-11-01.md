@@ -1,6 +1,6 @@
 # チャットの通信の差し込み口 `ChatTransport` (段 F3、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の F3。F1 ([chat-host-2026-11-01.md](chat-host-2026-11-01.md))・F2 ([chat-styles-in-component-2026-11-01.md](chat-styles-in-component-2026-11-01.md)) の続き。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の F3。F1 ([chat-host-2026-11-01.md](chat-host-2026-11-01.md))・F2 ([chat-styles-in-component-2026-11-01.md](chat-styles-in-component-2026-11-01.md)) の続き。
 
 ## 何が問題だったか
 

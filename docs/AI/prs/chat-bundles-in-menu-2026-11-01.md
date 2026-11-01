@@ -1,6 +1,6 @@
 # 束をモデルのメニューに出す (段 F5、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の F5。B2 ([llm-bundles-2026-11-01.md](llm-bundles-2026-11-01.md)) が API に足した `kind: "bundle"` とメッセージの `row_id` を、画面に出した。F3 ([chat-transport-2026-11-01.md](chat-transport-2026-11-01.md)) の `ChatTransport` の上で、`AIChat/` は `lib/api` を読まないまま。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の F5。B2 ([llm-bundles-2026-11-01.md](llm-bundles-2026-11-01.md)) が API に足した `kind: "bundle"` とメッセージの `row_id` を、画面に出した。F3 ([chat-transport-2026-11-01.md](chat-transport-2026-11-01.md)) の `ChatTransport` の上で、`AIChat/` は `lib/api` を読まないまま。
 
 ## 何を変えたか
 

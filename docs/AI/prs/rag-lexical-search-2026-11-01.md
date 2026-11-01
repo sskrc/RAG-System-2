@@ -1,6 +1,6 @@
 # RAG の文書の検索に字句の索引を足し、C2 が呼び手で回避した 3 点を直す (段 C2b、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の C2b。前の段は [index-on-ai-router-2026-11-01.md](index-on-ai-router-2026-11-01.md) (C2)。利用者向けの文書は [docs/ai-router.md](../../ai-router.md) の「インデックスと検索 (段 C2)」の「字句の索引」。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の C2b。前の段は [index-on-ai-router-2026-11-01.md](index-on-ai-router-2026-11-01.md) (C2)。利用者向けの文書は [docs/ai-router.md](../../ai-router.md) の「インデックスと検索 (段 C2)」の「字句の索引」。
 
 ## 何が起きていたか
 

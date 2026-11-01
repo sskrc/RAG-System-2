@@ -1,6 +1,6 @@
 # 呼び手のツールの取り決め (段 B3a、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の B3a (設計は §7 の `HostToolSpec`・確認待ちの流れ・カードの形)。調査は [ai-router-current-state-2026-11-01.md](../research/open/ai-router-current-state-2026-11-01.md)。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の B3a (設計は §7 の `HostToolSpec`・確認待ちの流れ・カードの形)。調査は [ai-router-current-state-2026-11-01.md](../research/done/ai-router-current-state-2026-11-01.md)。
 前の段は [tool-providers-and-policy-2026-11-01.md](tool-providers-and-policy-2026-11-01.md) (B1)。B1 の `Offer::policy` は、呼び手が `builtin` で狭めた方針を渡す入口として用意したもので、ここでは使っていない (R6 の範囲)。
 
 ## 何を変えたか

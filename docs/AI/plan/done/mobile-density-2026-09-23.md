@@ -150,7 +150,7 @@ WIDE (1024) で切り替わっているので、768〜1024 の帯ではタイト
 **4c. 入力欄を詰める**。`.chat-composer` の padding を COMPACT で `--space-5` → `--space-4`、
 shell の padding を 1 段下げる (121 → 約 105px)。
 
-触る先: [`AIChat.tsx:3028`](../../../../apps/frontend-web/src/components/AIChat/AIChat.tsx#L3028) 付近、
+触る先: `AIChat.tsx:3028` 付近、
 `index.css` の `.chat-composer` / `.chat-composer-shell` / `.chat-sessions-toggle`。
 
 **検証**: 390px でヘッダの要素の矩形が互いに重ならないこと (`getBoundingClientRect` の

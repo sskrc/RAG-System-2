@@ -1,6 +1,6 @@
 # LLM の束 (段 B2、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の B2 (設計は §6)。調査は [ai-router-current-state-2026-11-01.md](../research/open/ai-router-current-state-2026-11-01.md) の §3。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の B2 (設計は §6)。調査は [ai-router-current-state-2026-11-01.md](../research/done/ai-router-current-state-2026-11-01.md) の §3。
 10-26 にチャットの既定を 1 行に戻した理由は [ai-chat-default-single-2026-10-26.md](ai-chat-default-single-2026-10-26.md)。
 
 ## 何を変えたか

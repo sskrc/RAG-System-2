@@ -1,6 +1,6 @@
 # チャットの見た目を部品の中へ (段 F2、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の F2。F1 ([chat-host-2026-11-01.md](chat-host-2026-11-01.md)) の続き。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の F2。F1 ([chat-host-2026-11-01.md](chat-host-2026-11-01.md)) の続き。
 
 ## 何が問題だったか
 

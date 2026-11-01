@@ -1,6 +1,6 @@
 # ループから保存を外す: `turn_loop` と `TurnDriver` (段 B4、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の B4 (設計は §7 の `transcript_append`)。調査は [ai-router-current-state-2026-11-01.md](../research/open/ai-router-current-state-2026-11-01.md) の §1・§8。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の B4 (設計は §7 の `transcript_append`)。調査は [ai-router-current-state-2026-11-01.md](../research/done/ai-router-current-state-2026-11-01.md) の §1・§8。
 前の段は [files-as-host-2026-11-01.md](files-as-host-2026-11-01.md) (B3b、ファイルのツールを `FsHost` に)。次の B5 でループを `ai-harness` に移す。
 
 **振る舞いは変えていない。** 画面に流す出来事の形・順、会話の行に書くもの、確認待ちのカード、「常に許可」、ターンの上限は、そのまま。変わったのは、誰がそれを読み書きするかだけ。

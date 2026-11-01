@@ -104,7 +104,7 @@ push (main) と PR のたびに `pnpm lint` / `pnpm test` / `tsc -b` を走ら�
 | 720 | [VideoPlayer.tsx:756](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Video/VideoPlayer.tsx#L756) `const BREAKPOINT = 720` | ローカル写し。**識別子名が `theme/breakpoints.ts` の export と衝突している** |
 | 720 | [AudioAnalysisPlayer.tsx:139](../../../../apps/frontend-web/src/components/FileExplorer/Viewers/Audio/AudioAnalysisPlayer.tsx#L139) `const BREAKPOINT = 720` | 同上 |
 | 700 / 560 | `index.css:1534` / `:1546` `@container file-list` | 4 つ目の機構。`container-type` は `index.css:1447`。ビューポート幅ではないので `@media` の 2 値とは別軸だが、**その判断はどこにも書かれておらず検査もされていない** |
-| 768 | [useIsMobile.ts:10](../../../../apps/frontend-web/src/hooks/useIsMobile.ts#L10) `breakpoint: number = 768` | **既定値が数値リテラル**で `BREAKPOINT.COMPACT` を参照していない。今は一致しているが、一致させ続ける仕組みが無い。テストの正規表現 `useIsMobile\(\s*(\d+)\s*\)` は既定引数を見ない |
+| 768 | `useIsMobile.ts:10` `breakpoint: number = 768` | **既定値が数値リテラル**で `BREAKPOINT.COMPACT` を参照していない。今は一致しているが、一致させ続ける仕組みが無い。テストの正規表現 `useIsMobile\(\s*(\d+)\s*\)` は既定引数を見ない |
 
 明示的な呼び出し側 (`useIsMobile(BREAKPOINT.WIDE)` など 3 箇所) は正しく定数を通している。
 

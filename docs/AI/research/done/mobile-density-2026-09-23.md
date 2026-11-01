@@ -25,7 +25,7 @@ dev (`http://100.89.33.65:28080`、無認証) を headless Chrome + CDP で開�
 2. **卓上の部品がそのまま降りてきている** —— ファイル一覧の列見出し (43px)、写真のタブ帯 (36px)。
    どちらも狭い幅では中身が減る / はみ出すのに、高さは払い続けている。
 3. **レイアウトが変わる条件が幅 2 本しかなく、高さを一度も見ていない** ——
-   [`breakpoints.ts`](../../../../apps/frontend-web/src/theme/breakpoints.ts) の
+   `breakpoints.ts` の
    `COMPACT: 768` / `WIDE: 1024` だけ。横持ちは**幅 844px** なので写真とチャットは
    COMPACT にすら入らず、縦 390px の窓にデスクトップ相当の縦クロムが入る。
 
@@ -130,7 +130,7 @@ div.          @[188,17] 178x35       ← 右のボタン群はここから
 
 `<header>` は `justifyContent: 'space-between'` の flex で、中央の `<div>` は
 `flex: 1; minWidth: 0`、`<h2>` も `minWidth: 0` を持つ
-([`AIChat.tsx:3028`](../../../../apps/frontend-web/src/components/AIChat/AIChat.tsx#L3028))。
+(`AIChat.tsx:3028`)。
 しかし **`overflow` がどこにも無く**、タイトルの `<span>` は `whiteSpace: 'nowrap'`。
 結果、h2 の**ボックスは 44px まで縮むのに文字は 271px まで伸び**、x=188 から始まる
 ボタン群と **83px 重なる**。スクリーンショットでは「AI アシスタント」が
@@ -154,14 +154,14 @@ div.          @[188,17] 178x35       ← 右のボタン群はここから
 ### 4.3 ドロワーを開くボタンが 2 つ並ぶ
 
 アプリのナビ (`ui-drawer-button`、36px) と会話一覧 (`chat-sessions-toggle`、36px) が
-ヘッダの左に連続して置かれる ([`AIChat.tsx:3029`](../../../../apps/frontend-web/src/components/AIChat/AIChat.tsx#L3029))。
+ヘッダの左に連続して置かれる (`AIChat.tsx:3029`)。
 見た目が同じ部品なので、どちらがどちらか押すまで分からない。
 この 2 つで横 88px (390px の 22%) をタイトルより先に取る。
 
 ## 5. 横持ちが最悪ケースである理由
 
 `useIsMobile` は `window.innerWidth` しか見ない
-([`useIsMobile.ts`](../../../../apps/frontend-web/src/hooks/useIsMobile.ts))。
+(`useIsMobile.ts`)。
 CSS 側も `@media` は `max-width` だけで、`breakpoints.test.ts` が
 「レイアウトが変わる幅は 2 つだけ」を固定している。高さは設計に登場しない。
 

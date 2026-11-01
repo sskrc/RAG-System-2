@@ -1,6 +1,6 @@
 # チャットの PDF・Office の添付から文字を取り出す (段 A5、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の A5。調査は [ai-router-current-state-2026-11-01.md](../research/open/ai-router-current-state-2026-11-01.md) の §4。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の A5。調査は [ai-router-current-state-2026-11-01.md](../research/done/ai-router-current-state-2026-11-01.md) の §4。
 
 ## 何が起きていたか
 

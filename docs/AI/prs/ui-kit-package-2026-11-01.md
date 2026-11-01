@@ -1,6 +1,6 @@
 # 共通の部品のパッケージ `apps/ui-kit/` (段 F6b、2026-11-01) — 途中
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の F6b。出発点の測定は [chat-ui-package-scope-2026-11-01.md](../research/open/chat-ui-package-scope-2026-11-01.md)、切ったあとの閉包は [chat-closure-cut-2026-11-01.md](chat-closure-cut-2026-11-01.md) (F6a)、workspace は [pnpm-workspace-2026-11-01.md](pnpm-workspace-2026-11-01.md) (F6w)、管理画面は [ai-router-admin-2026-11-01.md](ai-router-admin-2026-11-01.md) (F7)。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の F6b。出発点の測定は [chat-ui-package-scope-2026-11-01.md](../research/open/chat-ui-package-scope-2026-11-01.md)、切ったあとの閉包は [chat-closure-cut-2026-11-01.md](chat-closure-cut-2026-11-01.md) (F6a)、workspace は [pnpm-workspace-2026-11-01.md](pnpm-workspace-2026-11-01.md) (F6w)、管理画面は [ai-router-admin-2026-11-01.md](ai-router-admin-2026-11-01.md) (F7)。
 
 **状態は「途中」。** ui-kit は出来て、frontend-web と管理画面が読んでいる。残るのは管理画面が frontend-web のソースを読む形の一部だけで、その理由と決めてほしいことは「残り」に書いた。
 

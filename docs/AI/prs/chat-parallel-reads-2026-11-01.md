@@ -1,6 +1,6 @@
 # 1 段の中の読むツールを並列に、サブエージェントの数を設定に (段 A4、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の A4。調査は [ai-router-current-state-2026-11-01.md](../research/open/ai-router-current-state-2026-11-01.md) の §1。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の A4。調査は [ai-router-current-state-2026-11-01.md](../research/done/ai-router-current-state-2026-11-01.md) の §1。
 前の段は [chat-turn-limits-and-fair-slots-2026-11-01.md](chat-turn-limits-and-fair-slots-2026-11-01.md) (A3)。
 
 ## 何が起きていたか

@@ -1,8 +1,10 @@
 # AI-Router: Sonnet 5.5 のセッションに渡すプロンプト (2026-11-01)
 
 方針 [ai-router-2026-11-01.md](ai-router-2026-11-01.md) の段を、Sonnet 5.5 のセッションで 1 本ずつ実装するためのプロンプト。
-元の調査は [ai-router-current-state-2026-11-01.md](../../research/open/ai-router-current-state-2026-11-01.md)。
+元の調査は [ai-router-current-state-2026-11-01.md](../../research/done/ai-router-current-state-2026-11-01.md)。
 形は [sonnet-session-prompts-2026-10-30.md](../done/sonnet-session-prompts-2026-10-30.md) に合わせた。
+
+**2026-11-02 に `done/` へ移した** (方針と同じ扱い)。タスクの大半 (D2 を除く全部) は済んでいる。D2 の手順は、今のツリーのパスで書き直して、[ai-router-remaining-2026-11-02.md](../open/ai-router-remaining-2026-11-02.md) の「D2 の手順」に移した。下の「タスク D2」は元の短い形で、実行するときは移した手順を使う。
 
 ## 使い方
 
@@ -90,12 +92,12 @@
 # 共通の前提
 
 あなたは `/home/riichi/Desktop/RAG-System-2` で作業する。このあとに続く「タスク」に書いた段を実装する。
-全体の方針は `docs/AI/plan/open/ai-router-2026-11-01.md`。AI の機能を RAG-System から別のサーバー AI-Router に分ける計画で、タスクはその段の 1 つ。
+全体の方針は `docs/AI/plan/done/ai-router-2026-11-01.md`。AI の機能を RAG-System から別のサーバー AI-Router に分ける計画で、タスクはその段の 1 つ。
 
 ## 最初に読むもの
 
 - リポジトリ直下の `CLAUDE.md` (作業記録の規約。自動で読み込まれている)。
-- 方針 `docs/AI/plan/open/ai-router-2026-11-01.md` の全部と、元の調査 `docs/AI/research/open/ai-router-current-state-2026-11-01.md`。調査の行番号は 11-01 の時点なので、コードを読み直してから直す。
+- 方針 `docs/AI/plan/done/ai-router-2026-11-01.md` の全部と、元の調査 `docs/AI/research/done/ai-router-current-state-2026-11-01.md`。調査の行番号は 11-01 の時点なので、コードを読み直してから直す。
 - 先に要るタスクの `docs/AI/prs/` の文書 (方針の進捗表からたどる)。方針と実際のコードが違ったら、コードに合わせ、違いを方針の文に書き足す。
 - 記憶の索引 `/home/riichi/.claude/projects/-home-riichi-Desktop-RAG-System-2/memory/MEMORY.md` と、タスクに挙げた記憶のファイル。
 

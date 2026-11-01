@@ -1,6 +1,6 @@
 # 画面から AI の表の編集を消し、管理画面の `@rag-web` の別名を廃止 (段 C5 の画面側、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の C5 (「管理画面の `@rag-web` 別名の廃止 (行の編集の部品を `mv` で管理画面へ)」と「C3 から回った分」)。前の段は [assignments-on-router-models-2026-11-01.md](assignments-on-router-models-2026-11-01.md) (C5a)・[ai-types-package-2026-11-01.md](ai-types-package-2026-11-01.md) (F6g)・[ui-kit-package-2026-11-01.md](ui-kit-package-2026-11-01.md) (F6b)。Rust 側 (`AiBackendsReport` の `rows` の廃止、表と設定の項目の削除) は別の担当が同時に直している。この文書は画面 (`apps/frontend-web`・`apps/ai-router-admin`・`apps/ai-types` の生成された型) の分だけ。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の C5 (「管理画面の `@rag-web` 別名の廃止 (行の編集の部品を `mv` で管理画面へ)」と「C3 から回った分」)。前の段は [assignments-on-router-models-2026-11-01.md](assignments-on-router-models-2026-11-01.md) (C5a)・[ai-types-package-2026-11-01.md](ai-types-package-2026-11-01.md) (F6g)・[ui-kit-package-2026-11-01.md](ui-kit-package-2026-11-01.md) (F6b)。Rust 側 (`AiBackendsReport` の `rows` の廃止、表と設定の項目の削除) は別の担当が同時に直している。この文書は画面 (`apps/frontend-web`・`apps/ai-router-admin`・`apps/ai-types` の生成された型) の分だけ。
 
 ## 何が起きていたか
 

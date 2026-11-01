@@ -1,6 +1,6 @@
 # ツールの提供元と方針 (段 B1、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の B1 (設計は §7 の「組み込みツールの方針」と §5 の `tools`)。調査は [ai-router-current-state-2026-11-01.md](../research/open/ai-router-current-state-2026-11-01.md) の §5。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の B1 (設計は §7 の「組み込みツールの方針」と §5 の `tools`)。調査は [ai-router-current-state-2026-11-01.md](../research/done/ai-router-current-state-2026-11-01.md) の §5。
 前の段は [chat-mcp-connections-2026-11-01.md](chat-mcp-connections-2026-11-01.md) (A6)。MCP のつなぎっぱなしのホストの方針も、ここで提供元 `mcp:<サーバー>` で切れるようにした。
 
 ## 何を変えたか

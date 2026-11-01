@@ -1,6 +1,6 @@
 # 外部 MCP: 一覧の取り直しで待たせない・つなぎっぱなし・結果の画像と音声 (段 A6、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の A6。調査は [ai-router-current-state-2026-11-01.md](../research/open/ai-router-current-state-2026-11-01.md) の §5。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の A6。調査は [ai-router-current-state-2026-11-01.md](../research/done/ai-router-current-state-2026-11-01.md) の §5。
 前の段は [chat-document-text-2026-11-01.md](chat-document-text-2026-11-01.md) (A5)。A4 の報告 ([chat-parallel-reads-2026-11-01.md](chat-parallel-reads-2026-11-01.md)) が「MCP のツールを並列に入れるには `readOnlyHint` が要る」と残したので、その分もここで扱った。
 
 ## 何が起きていたか

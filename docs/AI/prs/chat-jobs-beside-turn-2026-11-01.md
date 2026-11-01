@@ -1,6 +1,6 @@
 # チャットの中の分離と高解像度化を、ターンの横で走らせる (段 A1、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の A1。調査は [ai-router-current-state-2026-11-01.md](../research/open/ai-router-current-state-2026-11-01.md) の §2。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の A1。調査は [ai-router-current-state-2026-11-01.md](../research/done/ai-router-current-state-2026-11-01.md) の §2。
 生成を同じ形で直した記録は [chat-generation-waits-2026-10-25.md](chat-generation-waits-2026-10-25.md)。
 
 ## 何が起きていたか

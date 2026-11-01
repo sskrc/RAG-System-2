@@ -1,6 +1,6 @@
 # 順番待ちにモデルの表を足す (段 A2a、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の A2a (設計は §3)。調査は [ai-router-current-state-2026-11-01.md](../research/open/ai-router-current-state-2026-11-01.md) の §2。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の A2a (設計は §3)。調査は [ai-router-current-state-2026-11-01.md](../research/done/ai-router-current-state-2026-11-01.md) の §2。
 呼び手を表に載せ替えるのは次の段 A2b。この段では呼び手を一切変えていない。
 
 ## 何が起きていたか

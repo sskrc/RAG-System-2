@@ -1,6 +1,6 @@
 # 汎用の確認カードと、種類ごとの描き方の登録 (段 F4、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の F4 (設計は §7 のカードの形)。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の F4 (設計は §7 のカードの形)。
 前の段は [host-tools-contract-2026-11-01.md](host-tools-contract-2026-11-01.md) (B3a、カードの型 `ApprovalCard`)・[files-as-host-2026-11-01.md](files-as-host-2026-11-01.md) (B3b、今のカードに `host_call` を足した形)・[chat-host-2026-11-01.md](chat-host-2026-11-01.md) (F1、`ChatHost`)・[chat-transport-2026-11-01.md](chat-transport-2026-11-01.md) (F3)。
 
 **RAG-System のカードの見た目は変えていない。** 変わったのは、カードの本文を誰が描くかだけ。

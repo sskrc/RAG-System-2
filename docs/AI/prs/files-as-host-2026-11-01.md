@@ -1,6 +1,6 @@
 # ファイルのツールを `FsHost` に載せ替える (段 B3b、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の B3b (設計は §7)。調査は [ai-router-current-state-2026-11-01.md](../research/open/ai-router-current-state-2026-11-01.md) の §8。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の B3b (設計は §7)。調査は [ai-router-current-state-2026-11-01.md](../research/done/ai-router-current-state-2026-11-01.md) の §8。
 前の段は [host-tools-contract-2026-11-01.md](host-tools-contract-2026-11-01.md) (B3a、呼び手のツールの取り決め)。呼び手を実際に渡す道は、ここで初めて付いた。
 
 **振る舞いは変えていない。** ファイルのツール 17 個の引数・ACL の確かめ方・uuid と SHA-256 で固定するカード・読んでから編集の規則 (`safety.rs`)・読みを確認する行の `read_tool` カード・差分のプレビュー・「常に許可」の鍵・`ask_user` の pick・`present_files` のカードは、そのまま。変わったのは、誰がそれを走らせるかだけ。
