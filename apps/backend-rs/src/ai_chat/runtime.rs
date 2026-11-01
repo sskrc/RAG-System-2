@@ -99,7 +99,7 @@ fn spawn_model_status_poller(
                 send_status_stage(&tx, "inference");
                 return;
             }
-            let event = match crate::common::ollama::active_pull(&state.llm_models.puller().progress, &row.url, &row.model) {
+            let event = match crate::common::ollama::active_pull(&state.app.llm_models.puller().progress, &row.url, &row.model) {
                 Some(progress) => download_status_event(&progress),
                 None => {
                     polls_without_download += 1;

@@ -141,7 +141,7 @@ pub struct ResourcePolicy {
 /// The default chat model as the status reports it: the bundle the
 /// assignments name, else the default row.
 fn chat_model_state(settings: &crate::common::settings::Settings, models: &[crate::common::config::LlmModel], admin: bool, state: &ServerChat) -> ChatModelState {
-    let available = chat_model_rows(settings, models, admin, &state.liveness, &state.llm_models);
+    let available = chat_model_rows(settings, models, admin, &state.liveness, &state.app.llm_models);
     if let Some(bundle) = settings.chat_default_bundle() {
         let first = bundle.rows(models).into_iter().next();
         return ChatModelState {

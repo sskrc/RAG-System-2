@@ -39,7 +39,7 @@ mod status_tests {
     #[test]
     fn a_user_sees_names_counts_and_errors_only() {
         let (config, state) = configured();
-        let public = status_value(&config, &state, false);
+        let public = status_value(&config, &state, false, mcp_enabled(), root_count());
         let text = public.to_string();
         for secret in ["hunter2", "sk-live-123", "user:pw", "key=abc", "server-postgres", "npx", "DATABASE_URL"] {
             assert!(!text.contains(secret), "{secret} in {text}");
@@ -56,7 +56,7 @@ mod status_tests {
     #[test]
     fn an_admin_still_sees_the_definitions() {
         let (config, state) = configured();
-        let admin = status_value(&config, &state, true);
+        let admin = status_value(&config, &state, true, mcp_enabled(), root_count());
         assert_eq!(admin["config"]["db"]["command"], "npx");
         assert!(admin["errors"][0]["error"].as_str().unwrap().contains("mcp.example.com"));
         // The key-name redaction still applies for an admin.
@@ -141,7 +141,7 @@ mod card_tests {
         let host = Arc::new(McpHost::new());
         {
             let mut state = host.state.lock().await;
-            state.cache_signature = McpHost::config_signature(&host.load_config());
+            state.cache_signature = host.config_signature(&host.load_config());
             state.cache_expires_at = Some(Instant::now() + Duration::from_secs(3600));
             state.tool_map = tool_map
                 .into_iter()
@@ -244,7 +244,7 @@ mod card_tests {
             "b": {"command": "x"}
         }});
         let signatures = (0..64)
-            .map(|_| McpHost::config_signature(&extract_servers(&raw)))
+            .map(|_| McpHost::new().config_signature(&extract_servers(&raw)))
             .collect::<HashSet<_>>();
         assert_eq!(signatures.len(), 1);
     }

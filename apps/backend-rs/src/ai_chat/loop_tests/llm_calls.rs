@@ -474,7 +474,7 @@ mod bundle_tests {
         for row in &models {
             state.liveness.models.put(row, crate::common::llm::ModelFacts::default(), std::time::Instant::now());
         }
-        let menu = |state: &ServerChat| chat_model_rows(&settings, &models, false, &state.liveness, &state.llm_models);
+        let menu = |state: &ServerChat| chat_model_rows(&settings, &models, false, &state.liveness, &state.app.llm_models);
         let entries = menu(&state);
         let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
         assert_eq!(ids, ["a", "bb", "ccc", "pair", "solo"], "the rows, then the bundles");

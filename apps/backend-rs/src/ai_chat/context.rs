@@ -104,7 +104,7 @@ impl ServerChat {
             chat: chat.core.clone(),
             settings: app.settings.clone(),
             clients: app.clients.clone(),
-            llm_models: app.llm_models.clone(),
+            llm_models: Arc::new(ChatCatalog::Pulling(app.llm_models.clone())),
             llm_slots: app.llm_slots.clone(),
             row_choice: app.row_choice.clone(),
             liveness: app.liveness.clone(),
