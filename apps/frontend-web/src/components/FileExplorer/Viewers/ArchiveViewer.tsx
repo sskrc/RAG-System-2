@@ -1,8 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Folder, File as FileIconLucide, ChevronRight, CornerLeftUp, Lock } from 'lucide-react';
-import { formatSize } from '../../../utils/fileUtils';
-import StatusPane from '../../common/StatusPane';
+import { formatSize } from '@rag-system/ui-kit/utils/fileUtils';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import styles from './ArchiveViewer.module.css';
 
 export interface ArchiveEntry {

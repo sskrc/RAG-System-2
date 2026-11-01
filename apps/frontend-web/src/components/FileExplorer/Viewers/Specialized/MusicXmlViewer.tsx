@@ -11,7 +11,7 @@ import { useTextFileSave } from '../Code/useTextFileSave';
 import type { ViewerBytesProps, ViewerFileProps } from '../Registry';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import styles from './MusicXmlViewer.module.css';
 
 const decodeUtf8 = (buffer: ArrayBuffer) => new TextDecoder('utf-8').decode(buffer).replace(/^\uFEFF/, '');

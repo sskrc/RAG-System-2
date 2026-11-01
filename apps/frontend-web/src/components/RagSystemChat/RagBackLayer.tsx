@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import useEventCallback from '../../hooks/useEventCallback';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 import { goBack, historyMark, markId, onHistoryPop, pushEntry } from '../../router';
 import type { ChatBackLayerProps } from '../AIChat/chatHost';
 

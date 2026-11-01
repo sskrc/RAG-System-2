@@ -1,8 +1,8 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
-import SelectMenu from '../../common/SelectMenu';
-import type { SelectMenuOption } from '../../common/SelectMenu';
+import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
+import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
 import type { AiAssignments, ModelBundle } from '../../../types/settings.generated';
 import { assignChat, assignRows, assignedTranslationRowIds, chatBundles, effectiveCaptionRowIds, effectiveChatChoice } from '../aiAssignments';
 import { eligibleRows, rowName } from './endpointRows';

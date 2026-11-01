@@ -5,6 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import { readFileSync } from 'node:fs'
+import { clipboardRule, historySelector, keyboardListenerRule } from '@rag-system/ui-kit/eslint-rules'
 
 // Files that still carry `any` (frontend-design-decisions-2026-10-13.md). The rule
 // is 'warn' inside this list and 'error' everywhere else, so a new file — or a
@@ -63,27 +64,13 @@ const rangeHeaderRule = {
   message: 'Read part of a file with fetchHead / readRange / openRangeBuffer from lib/rangeBuffer.ts.',
 }
 
-// The keyboard has one listener, the shortcut dispatcher's: a component
-// declares a scope and registers handlers in the registry. Window and
-// document listeners each decided for themselves whether a dialog was open,
-// and an Escape closed the dialog and the preview under it
-// (architecture-review-shortcuts-2026-10-18.md). A focused widget's own
-// React onKeyDown is fine.
-const keyboardListenerRule = {
-  selector:
-    "CallExpression[callee.property.name='addEventListener'] > Literal.arguments:first-child[value=/^key(down|up|press)$/], AssignmentExpression > MemberExpression.left[property.name=/^onkey(down|up|press)$/]",
-  message:
-    'Do not listen for keys on the window or the document. Add a row to src/shortcuts/registry.ts and handle it with useShortcutScope + useShortcuts (a dialog: useModalLayer({ onEscape }); a menu: <ShortcutModalScope onClose>).',
-}
-
 // The browser's history has one owner, src/router/: a page's place is its
 // URL, a link to it comes from the page that owns it, and what an entry has
 // open is a mark in history.state. Ten files wrote history themselves, eight
 // listened for popstate, and the photos page was reached from the preview
 // with a fake PopStateEvent (architecture-review-router-2026-10-18.md).
 const historyRule = {
-  selector:
-    "MemberExpression[object.name='window'][property.name='history'], MemberExpression[object.name='history'][property.name=/^(pushState|replaceState|back|forward|go|state)$/], CallExpression[callee.property.name='addEventListener'] > Literal.arguments:first-child[value='popstate'], NewExpression[callee.name='PopStateEvent']",
+  selector: historySelector,
   message:
     'Do not touch window.history or popstate. Use src/router: navigate / pushEntry / replaceEntry / setQuery / goBack, a historyMark for what an entry has open, and useHistoryPop for Back and Forward.',
 }
@@ -174,14 +161,6 @@ export default defineConfig([
     },
   },
   {
-    // The dispatcher itself: the one keydown listener.
-    files: ['src/shortcuts/**/*.{ts,tsx}'],
-    ignores: ['src/**/__tests__/**'],
-    rules: {
-      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule, historyRule],
-    },
-  },
-  {
     // The router itself: the one owner of the history.
     files: ['src/router/**/*.{ts,tsx}'],
     ignores: ['src/**/__tests__/**'],
@@ -220,21 +199,11 @@ export default defineConfig([
     },
   },
   {
-    // navigator.clipboard does not exist over plain HTTP (the dev instance and
-    // LAN installs are not a secure context). Direct calls copied nothing and
-    // still showed the check mark (PA-260). utils/clipboard.ts falls back and
-    // reports whether anything was copied.
+    // The kit's utils/clipboard.ts is the one module that touches
+    // navigator.clipboard (ui-kit/eslint-rules.js).
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/utils/clipboard.ts'],
     rules: {
-      'no-restricted-properties': [
-        'error',
-        {
-          property: 'clipboard',
-          message:
-            'Use copyTextToClipboard (or copyBlobToClipboard) from utils/clipboard.ts: navigator.clipboard is undefined outside a secure context. Show a failure when it returns false.',
-        },
-      ],
+      'no-restricted-properties': clipboardRule,
     },
   },
 ])

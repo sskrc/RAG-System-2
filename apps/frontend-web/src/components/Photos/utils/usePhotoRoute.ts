@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import useEventCallback from '../../../hooks/useEventCallback';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 import { currentUrl, useHistoryPop } from '../../../router';
 import { getAlbumIdFromUrl, setAlbumIdInUrl } from '../albumShared';
 import { clearPlacesDetailHistory } from '../placesShared';

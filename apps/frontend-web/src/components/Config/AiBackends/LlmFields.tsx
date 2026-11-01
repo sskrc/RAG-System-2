@@ -1,8 +1,8 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import SelectMenu from '../../common/SelectMenu';
-import type { SelectMenuOption } from '../../common/SelectMenu';
+import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
+import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
 import RowField from './RowField';
 import { hasField } from './kinds';
 import type { ThinkingLevel, ThinkingSupport, ThinkingWire } from '../../../types/settings.generated';

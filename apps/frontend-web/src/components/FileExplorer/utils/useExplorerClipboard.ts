@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Inode } from '../../../types';
-import useEventCallback from '../../../hooks/useEventCallback';
-import { copyTextToClipboard } from '../../../utils/clipboard';
-import type { ShortcutScopeHandle } from '../../../shortcuts';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
+import { copyTextToClipboard } from '@rag-system/ui-kit/utils/clipboard';
+import type { ShortcutScopeHandle } from '@rag-system/ui-kit/shortcuts';
 import { collectClipboardUploads } from './directoryHandles';
 import { isKeyboardEditableTarget } from './fileNavigator';
 

@@ -4,7 +4,7 @@ import '../../../../vendor/x3dom.css';
 import { useFileUrls } from '../Common/ShareContext';
 import { createAssetResolver, isResolvedAssetUrl } from '../Common/siblings';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import { STAGE } from '../Common/viewerPalette';
 import styles from './X3dPreview.module.css';
 

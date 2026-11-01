@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatSize } from '../../../utils/fileUtils';
+import { formatSize } from '@rag-system/ui-kit/utils/fileUtils';
 import type { PreviewText } from '../utils/previewText';
 import type { TextEditorChangeMeta } from './previewTypes';
 

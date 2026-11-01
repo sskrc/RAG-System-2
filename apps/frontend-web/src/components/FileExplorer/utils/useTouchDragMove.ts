@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Inode } from '../../../types';
-import useEventCallback from '../../../hooks/useEventCallback';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 import type { TouchDragTarget } from './useTouchMultiSelect';
 import type { TouchDragGhostState } from '../Components/TouchDragGhost';
 

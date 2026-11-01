@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, ChevronDown, Film, Image as ImageIcon, Images, MapPin, Search, Users, X } from 'lucide-react';
 
-import SelectMenu from '../common/SelectMenu';
-import { ShortcutModalScope } from '../../shortcuts';
+import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
+import { ShortcutModalScope } from '@rag-system/ui-kit/shortcuts';
 import { useImeAwareDebouncedInput } from '../../hooks/useImeAwareDebouncedInput';
-import { isImeComposing } from '../../utils/ime';
+import { isImeComposing } from '@rag-system/ui-kit/utils/ime';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import PhotoDatePicker from './PhotoDatePicker';
 import type { GpsBoundsValue } from './MapAreaPicker';

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import useEventCallback from './useEventCallback';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 
 /**
  * A line of text that goes away by itself `ms` after it was last shown.

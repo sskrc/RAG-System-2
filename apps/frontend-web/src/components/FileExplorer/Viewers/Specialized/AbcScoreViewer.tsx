@@ -11,7 +11,7 @@ import { useTextFileSave } from '../Code/useTextFileSave';
 import type { ViewerBytesProps, ViewerFileProps } from '../Registry';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import type { ScoreProblem, ScoreRender, ScoreSummary } from '../../../../types/api.generated';
 import { useScoreRender, type ScoreRenderFailure } from './abcScore/useScoreRender';
 import styles from './AbcScoreViewer.module.css';

@@ -14,7 +14,7 @@ import { apiFetch } from '../../../../lib/api';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeObject3D } from '../Common/disposeThreeScene';
 import { createThreeHost } from '../Common/threeHost';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import styles from './ThreeDPreview.module.css';
 
 interface ThreeDPreviewProps {

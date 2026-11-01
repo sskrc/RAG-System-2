@@ -31,10 +31,16 @@ const findUnusedExports = (): string[] => {
         },
     );
     if (!parsed) throw new Error('tsconfig.app.json did not parse');
-    const program = ts.createProgram(parsed.fileNames, parsed.options);
+    // The kit's own tests are the kit's users of what only they call: they are
+    // roots of the program too.
+    const kitTests = ts.sys.readDirectory(path.join(root, '..', 'ui-kit', 'src'), ['.ts', '.tsx']).filter(isTest);
+    const program = ts.createProgram([...parsed.fileNames, ...kitTests], parsed.options);
     const checker = program.getTypeChecker();
     const srcDir = path.join(root, 'src') + path.sep;
-    const sources = program.getSourceFiles().filter((f) => f.fileName.startsWith(srcDir) && !f.isDeclarationFile);
+    // The kit's files are read too: what only the kit's own modules use is as
+    // unused as it is in the app, and an app's use of a kit export counts.
+    const kitDir = path.join(root, '..', 'ui-kit', 'src') + path.sep;
+    const sources = program.getSourceFiles().filter((f) => (f.fileName.startsWith(srcDir) || f.fileName.startsWith(kitDir)) && !f.isDeclarationFile);
 
     // Declaration node -> the files that name it.
     const usedIn = new Map<ts.Node, Set<string>>();

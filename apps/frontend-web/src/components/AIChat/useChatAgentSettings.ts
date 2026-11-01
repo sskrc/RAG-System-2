@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import useEventCallback from '../../hooks/useEventCallback';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 import { useChatHost } from './chatHost';
 import { useChatTransport } from './chatTransport';
 import { readAlwaysAllow, readChatPreference, writeAlwaysAllow, writeChatPreference } from './chatPreferences';

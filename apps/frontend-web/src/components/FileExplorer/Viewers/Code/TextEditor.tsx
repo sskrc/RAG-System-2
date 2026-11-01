@@ -17,9 +17,9 @@ import yaml from 'js-yaml';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { MONACO_THEME } from '../Common/viewerPalette';
 import { createAssetResolver } from '../Common/siblings';
-import { schemeOfTheme, useTheme } from '../../../../theme';
-import StatusPane from '../../../common/StatusPane';
-import { below } from '../../../../theme/breakpoints';
+import { schemeOfTheme, useTheme } from '@rag-system/ui-kit/theme';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
+import { below } from '@rag-system/ui-kit/theme/breakpoints';
 import { pickEditorPreview } from './editorPreviews';
 import { editorLanguageOf } from '../../../../utils/editorLanguages';
 

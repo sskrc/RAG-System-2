@@ -1,8 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { relOf, sourceRoots } from './sourceRoots';
 
 /**
  * A `//` comment among JSX children is not a comment: it is text, and it is
@@ -12,7 +12,6 @@ import { describe, expect, it } from 'vitest';
  * line with `// `.
  */
 
-const srcDir = fileURLToPath(new URL('..', import.meta.url));
 
 const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -50,6 +49,6 @@ describe('JSX text comments', () => {
     });
 
     it('draws no comment as text', () => {
-        expect(walk(srcDir).flatMap((path) => slashText(readFileSync(path, 'utf8'), path.slice(srcDir.length)))).toEqual([]);
+        expect(sourceRoots.flatMap(walk).flatMap((path) => slashText(readFileSync(path, 'utf8'), relOf(path)))).toEqual([]);
     });
 });

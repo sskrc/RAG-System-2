@@ -16,10 +16,10 @@ import {
 } from 'lucide-react';
 import ShareDeleteConfirmModal from '../FileExplorer/Modals/ShareDeleteConfirmModal';
 import { isAlbumPhotoNotWritable, readError } from './photoShared';
-import { copyTextToClipboard } from '../../utils/clipboard';
+import { copyTextToClipboard } from '@rag-system/ui-kit/utils/clipboard';
 import type { PhotoAlbum } from './AlbumsView';
 import styles from './AlbumShareModal.module.css';
-import { useModalLayer } from '../../hooks/useModalLayer';
+import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
 import { ownShareListings, type OwnShareListing } from '../../utils/shareLinks';
 
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useEventCallback } from '../../../../hooks/useEventCallback';
+import { useEventCallback } from '@rag-system/ui-kit/hooks/useEventCallback';
 import { useTranslation } from 'react-i18next';
 import { apiClient, errorMessage } from '../../../../lib/api';
 import { Database, Table, AlertCircle, Loader2, RefreshCw } from 'lucide-react';

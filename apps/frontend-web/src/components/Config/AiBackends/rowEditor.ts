@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import type { SelectMenuOption } from '../../common/SelectMenu';
+import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
 import type { AiServiceKind, BackendRow } from './kinds';
 import type { AiBackendRowStatus } from './rowStatus';
 

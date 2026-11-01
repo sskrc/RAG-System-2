@@ -269,8 +269,10 @@ const MERMAID_FRAME_FILE = 'mermaid-frame.js'
 
 const mermaidFramePlugin = (): Plugin => {
   const projectRoot = fileURLToPath(new URL('./', import.meta.url))
-  const entry = join(projectRoot, 'src', 'mermaidFrame', 'entry.ts')
-  const sourceDir = join(projectRoot, 'src', 'mermaidFrame')
+  // The frame is the Markdown's (the kit's); this app serves it.
+  const kitRoot = fileURLToPath(new URL('../ui-kit/', import.meta.url))
+  const sourceDir = join(kitRoot, 'src', 'markdown', 'mermaidFrame')
+  const entry = join(sourceDir, 'entry.ts')
   let pending: Promise<string> | null = null
 
   // Beside Vite's own cache when the service sets XDG_CACHE_HOME (as the TSX
@@ -282,8 +284,8 @@ const mermaidFramePlugin = (): Plugin => {
   const cacheKey = (): string | null => {
     try {
       const hash = createHash('sha256')
-      for (const name of ['mermaid', 'vite']) {
-        const pkg = JSON.parse(fs.readFileSync(join(projectRoot, 'node_modules', name, 'package.json'), 'utf8')) as { version?: string }
+      for (const [name, root] of [['mermaid', kitRoot], ['vite', projectRoot]] as const) {
+        const pkg = JSON.parse(fs.readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')) as { version?: string }
         hash.update(`${name}@${pkg.version ?? '?'}|`)
       }
       // What mermaid's own dependencies resolve to is in the lock file (the

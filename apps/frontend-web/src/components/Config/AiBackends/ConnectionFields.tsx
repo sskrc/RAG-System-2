@@ -1,8 +1,8 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyRound } from 'lucide-react';
-import SelectMenu from '../../common/SelectMenu';
-import type { SelectMenuOption } from '../../common/SelectMenu';
+import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
+import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
 import GroupPicker from './GroupPicker';
 import RowField from './RowField';
 import type { RowEditorProps } from './rowEditor';

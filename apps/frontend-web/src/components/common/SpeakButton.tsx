@@ -2,7 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Square, Volume2 } from 'lucide-react';
 import { useRagSpeech } from '../../hooks/useRagSpeech';
-import { speechSegments } from '../../lib/speech/speechText';
+import { speechSegments } from '@rag-system/ui-kit/speech/speechText';
 import styles from './SpeakButton.module.css';
 
 interface SpeakButtonProps {

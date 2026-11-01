@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { Inode } from '../../../types';
 import { FileIcon } from './FileIcon';
-import { hasServerThumbnail, isImageFile } from '../../../utils/fileUtils';
+import { hasServerThumbnail, isImageFile } from '@rag-system/ui-kit/utils/fileUtils';
 import { apiUrl, routes } from '../../../lib/api';
 import { useThumbnailNonce } from '../../../hooks/useThumbnailNonce';
 

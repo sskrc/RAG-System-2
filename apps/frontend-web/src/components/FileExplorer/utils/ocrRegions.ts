@@ -5,7 +5,7 @@
 // list of comparable regions is pure data work. Extracted from
 // FullPreviewOverlay so it can be tested without a DOM.
 
-import { clamp } from '../../../utils/previewZoomMath';
+import { clamp } from '@rag-system/ui-kit/utils/previewZoomMath';
 
 export type OcrCoordinateSpace = 'normalized' | 'absolute' | string;
 

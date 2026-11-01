@@ -1,6 +1,6 @@
 @import "./widgets.css";
 @import "./viewers.css";
-@import "./markdown.css";
+@import "@rag-system/ui-kit/markdown/markdown.css";
 
 /* No webfont @import: this ships as a self-hosted product and often runs on a
    LAN with no route to fonts.googleapis.com, where the request just stalls and

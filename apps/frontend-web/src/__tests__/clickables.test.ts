@@ -1,8 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { relOf, sourceRoots } from './sourceRoots';
 
 /**
  * Whatever reacts to a click can be reached from the keyboard.
@@ -27,7 +27,6 @@ import { describe, expect, it } from 'vitest';
  * styleConventions.test.ts gives: `<` in ordinary code is not a tag.
  */
 
-const srcDir = fileURLToPath(new URL('..', import.meta.url));
 
 const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -125,7 +124,7 @@ describe('clickable elements', () => {
         });
     });
 
-    const results = walk(srcDir).map((path) => ({ file: path.slice(srcDir.length), ...unreachable(readFileSync(path, 'utf8'), path.slice(srcDir.length)) }));
+    const results = sourceRoots.flatMap(walk).map((path) => ({ file: relOf(path), ...unreachable(readFileSync(path, 'utf8'), relOf(path)) }));
 
     it('leaves no click without a key', () => {
         expect(results.flatMap((r) => r.found)).toEqual([]);
@@ -145,7 +144,7 @@ describe('clickable elements', () => {
             'components/FileExplorer/Viewers/Specialized/PlaylistPreview.tsx',
             'components/FileExplorer/Viewers/Specialized/SequencePreview.tsx',
             'components/FileExplorer/Viewers/Specialized/VcdPreview.tsx',
-            'components/Markdown/GrowiMarkdownPreview.tsx',
+            'ui-kit/markdown/GrowiMarkdownPreview.tsx',
         ]);
     });
 });

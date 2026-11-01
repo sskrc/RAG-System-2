@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import useEventCallback from '../../hooks/useEventCallback';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 import type { Inode } from '../../types';
 import type { ChatAttachment, PresentedFileItem } from './chatTypes';
 import { previewablePresentedFiles, resolvePresentedFileInode } from './chatMessages';

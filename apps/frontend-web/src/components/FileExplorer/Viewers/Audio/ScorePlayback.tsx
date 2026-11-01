@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 
 const MidiDAWPlayer = React.lazy(() => import('./MidiDAWPlayer'));
 

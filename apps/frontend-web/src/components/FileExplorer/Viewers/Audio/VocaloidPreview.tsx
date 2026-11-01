@@ -10,11 +10,11 @@ import type { RenderedNote } from '../../../../lib/webutau/TrackPlayer';
 import { lyricToMorae, moraVowelFallback } from '../../../../lib/webutau/LyricConverter';
 import { TempoMap } from '../../../../lib/webutau/TempoMap';
 import { Play, Pause, CheckCircle2, Circle, Music, Loader2 } from 'lucide-react';
-import { formatMediaTime } from '../../../../utils/fileUtils';
+import { formatMediaTime } from '@rag-system/ui-kit/utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '../../../common/StatusPane';
-import { useOwnedAudioContext } from '../../../../hooks/useOwnedAudioContext';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
+import { useOwnedAudioContext } from '@rag-system/ui-kit/hooks/useOwnedAudioContext';
 import styles from './VocaloidPreview.module.css';
 
 interface VocaloidPreviewProps {

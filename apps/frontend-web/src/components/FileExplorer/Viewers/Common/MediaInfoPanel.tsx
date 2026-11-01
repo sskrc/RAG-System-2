@@ -2,9 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Info } from 'lucide-react';
 import { buildContentUrl } from './fileUrls';
-import { formatSize } from '../../../../utils/fileUtils';
+import { formatSize } from '@rag-system/ui-kit/utils/fileUtils';
 import { fetchHead } from '../../../../lib/rangeBuffer';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import styles from './MediaInfoPanel.module.css';
 
 // Codec/track details for media the browser cannot play, via MediaInfoLib

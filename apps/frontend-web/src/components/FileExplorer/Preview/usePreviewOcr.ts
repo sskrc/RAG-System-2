@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { apiFetch } from '../../../lib/api';
-import useEventCallback from '../../../hooks/useEventCallback';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 import type { PreviewOcrMetadata } from '../utils/ocrRegions';
 import type { OcrMetadataStatus } from '../ZoomablePreviewImage';
 

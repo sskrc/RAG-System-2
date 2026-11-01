@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Check, Folder, Loader2, Pencil, Trash2, X } from 'lucide-react';
-import { useModalLayer } from '../../hooks/useModalLayer';
-import { isImeComposing } from '../../utils/ime';
+import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
+import { isImeComposing } from '@rag-system/ui-kit/utils/ime';
 import type { PersonGroup } from './peopleTypes';
 import styles from './PersonFolderDialog.module.css';
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { apiClient, apiUrl, routes } from '../../../lib/api';
 import type { Inode } from '../../../types';
-import useEventCallback from '../../../hooks/useEventCallback';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 import { currentUrl, onHistoryPop } from '../../../router';
 import {
     DIR_QUERY_PARAM,

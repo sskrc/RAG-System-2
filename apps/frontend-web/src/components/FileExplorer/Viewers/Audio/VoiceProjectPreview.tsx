@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import SpeakButton from '../../../common/SpeakButton';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import { useVoiceProject } from './useVoiceProject';
 import styles from './VoiceProjectPreview.module.css';
 

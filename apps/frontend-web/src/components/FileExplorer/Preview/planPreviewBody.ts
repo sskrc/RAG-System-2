@@ -1,5 +1,5 @@
 import type { ArchiveRoute } from './archiveRoute';
-import { isArchiveFile, isAudioFile, isBinaryFile, isImageFile, isTextFile, isVideoFile } from '../../../utils/fileUtils';
+import { isArchiveFile, isAudioFile, isBinaryFile, isImageFile, isTextFile, isVideoFile } from '@rag-system/ui-kit/utils/fileUtils';
 import { MPEG_TS_SNIFF_BYTES, isMpegTsHead } from '../utils/mpegTsSniff';
 import { headLooksBinary } from '../utils/previewText';
 

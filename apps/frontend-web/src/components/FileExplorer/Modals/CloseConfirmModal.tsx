@@ -4,7 +4,7 @@ import { Save, LogOut, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import styles from './CloseConfirmModal.module.css';
-import { useModalLayer } from '../../../hooks/useModalLayer';
+import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
 
 interface CloseConfirmModalProps {
     isOpen: boolean;

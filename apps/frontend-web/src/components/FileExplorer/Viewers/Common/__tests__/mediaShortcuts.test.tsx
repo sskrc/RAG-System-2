@@ -2,7 +2,7 @@
 import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ShortcutProvider, useShortcutScope, useShortcuts } from '../../../../../shortcuts';
+import { ShortcutProvider, useShortcutScope, useShortcuts } from '@rag-system/ui-kit/shortcuts';
 import { MEDIA_SHORTCUT_ROOT_PROPS, usePlayerShortcuts, type MediaShortcutCommands } from '../mediaShortcuts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

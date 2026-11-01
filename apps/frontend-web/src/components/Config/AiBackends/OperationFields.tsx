@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import SelectMenu from '../../common/SelectMenu';
+import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
 import BenchmarkField from './BenchmarkField';
 import RowField from './RowField';
 import { hasField } from './kinds';

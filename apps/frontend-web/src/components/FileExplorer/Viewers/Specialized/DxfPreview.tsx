@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Minus, Plus } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import { STAGE } from '../Common/viewerPalette';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { walkDxfEntities } from './dxfWalk';

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import useEventCallback from '../../hooks/useEventCallback';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 import type { JobKind } from '../../types/userJobs.generated';
 import { useChatHost, type JobSeed } from './chatHost';
 

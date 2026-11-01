@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import gerberToSvg from 'gerber-to-svg';
 import pcbStackup from 'pcb-stackup';
 import type { GerberSide, GerberType } from 'whats-that-gerber';
-import { replaceWithSvgMarkup, sanitizeSvgMarkup } from '../../../../utils/svgSanitize';
+import { replaceWithSvgMarkup, sanitizeSvgMarkup } from '@rag-system/ui-kit/utils/svgSanitize';
 import { buildArchiveExtractUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import ViewModeTabs from '../Common/ViewModeTabs';

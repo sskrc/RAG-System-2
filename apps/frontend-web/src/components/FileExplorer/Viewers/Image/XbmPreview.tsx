@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { apiClient, errorMessage } from '../../../../lib/api';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import ImageStage from './ImageStage';
 
 interface XbmPreviewProps {

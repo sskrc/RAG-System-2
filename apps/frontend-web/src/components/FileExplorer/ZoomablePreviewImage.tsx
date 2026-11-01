@@ -36,7 +36,7 @@ import {
     type ZoomAnchor,
     type ZoomPoint,
     type ZoomSize,
-} from '../../utils/previewZoomMath';
+} from '@rag-system/ui-kit/utils/previewZoomMath';
 import {
     OCR_LONG_PRESS_DELAY_MS,
     OCR_LONG_PRESS_MOVE_TOLERANCE,
@@ -46,8 +46,8 @@ import {
     type OcrRegion,
     type PreviewOcrMetadata,
 } from './utils/ocrRegions';
-import { useShortcutScope, useShortcuts } from '../../shortcuts';
-import { copyBlobToClipboard, copyTextToClipboard } from '../../utils/clipboard';
+import { useShortcutScope, useShortcuts } from '@rag-system/ui-kit/shortcuts';
+import { copyBlobToClipboard, copyTextToClipboard } from '@rag-system/ui-kit/utils/clipboard';
 import styles from './ZoomablePreviewImage.module.css';
 
 type OcrMetadataStatus = 'idle' | 'loading' | 'ready' | 'empty' | 'error';

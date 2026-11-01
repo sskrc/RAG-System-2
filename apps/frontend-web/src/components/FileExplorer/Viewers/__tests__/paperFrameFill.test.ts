@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { styleSites } from '../../../../theme/__tests__/styleSites';
+import { styleSites } from '../../../../__tests__/style/styleSites';
 
 /**
  * `.vw-paper-frame` deliberately has no height: a notebook's output frame is

@@ -3,7 +3,7 @@ import { ArrowLeft, FolderPlus, UploadCloud, Search, List, LayoutGrid, Plus, Fil
 import { useTranslation } from 'react-i18next';
 import Breadcrumbs from './Breadcrumbs';
 import styles from './ExplorerToolbar.module.css';
-import DrawerMenuButton from '../../common/DrawerMenuButton';
+import DrawerMenuButton from '@rag-system/ui-kit/components/DrawerMenuButton';
 
 interface ExplorerToolbarProps {
     onMenuClick?: () => void;

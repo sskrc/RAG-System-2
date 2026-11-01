@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Inode } from '../../../types';
-import useEventCallback from '../../../hooks/useEventCallback';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 
 /**
  * The explorer's dialogs, one at a time, and the only place that says which

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { useEventCallback } from '../../../hooks/useEventCallback';
+import { useEventCallback } from '@rag-system/ui-kit/hooks/useEventCallback';
 import { apiClient, errorMessage, isValidPageSlug, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../../lib/api';
-import { copyTextToClipboard } from '../../../utils/clipboard';
+import { copyTextToClipboard } from '@rag-system/ui-kit/utils/clipboard';
 import { Copy, Trash2, Check, ExternalLink, Lock as LockIcon, Calendar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';

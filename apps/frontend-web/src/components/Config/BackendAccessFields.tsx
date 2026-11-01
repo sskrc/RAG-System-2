@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Shield, Trash2 } from 'lucide-react';
 import type { BackendConfig, BackendPermission } from '../../types/config';
-import { randomUUID } from '../../utils/randomId';
+import { randomUUID } from '@rag-system/ui-kit/utils/randomId';
 import styles from './BackendAccessFields.module.css';
 
 /**

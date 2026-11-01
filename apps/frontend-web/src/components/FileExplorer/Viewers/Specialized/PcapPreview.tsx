@@ -4,8 +4,8 @@ import { ArrowLeft, ChevronDown, ChevronRight, Clock, Filter, Network, Palette, 
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementSize, useElementWidth } from '../Common/useElementWidth';
-import { BREAKPOINT } from '../../../../theme/breakpoints';
-import StatusPane from '../../../common/StatusPane';
+import { BREAKPOINT } from '@rag-system/ui-kit/theme/breakpoints';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import { CaptureError, linktypeName, MAX_PACKETS, parseCapture } from './pcap/capture';
 import type { Field, Layer } from './pcap/dissect';

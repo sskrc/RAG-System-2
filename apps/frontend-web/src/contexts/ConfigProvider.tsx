@@ -3,7 +3,7 @@ import { apiClient, isApiError, apiUrl, routes } from '../lib/api';
 import type { ShellConfig } from '../types/config';
 import { defaultShellConfig, normalizeShellConfig } from '../types/config';
 import { DEFAULT_EXTERNAL_SERVICES, ExternalServicesContext, resolveExternalService } from '../config';
-import { PlantUmlServerContext, type PlantUmlServer } from '../components/Markdown/plantUmlServer';
+import { PlantUmlServerContext, type PlantUmlServer } from '@rag-system/ui-kit/markdown/plantUmlServer';
 import { ConfigContext, type ConfigLoadError } from './ConfigContext';
 
 /**

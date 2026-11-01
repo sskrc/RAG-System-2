@@ -1,8 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { relOf, sourceRoots } from './sourceRoots';
 
 /**
  * Every modal dialog is a dialog, has a name, and keeps the app behind it out
@@ -27,7 +27,6 @@ import { describe, expect, it } from 'vitest';
  * styleConventions.test.ts gives: `<` in ordinary code is not a tag.
  */
 
-const srcDir = fileURLToPath(new URL('..', import.meta.url));
 
 const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -127,12 +126,12 @@ describe('modal dialogs', () => {
     });
 
     it('finds the dialogs (parser health)', () => {
-        const files = walk(srcDir).filter((path) => readFileSync(path, 'utf8').includes('aria-modal'));
+        const files = sourceRoots.flatMap(walk).filter((path) => readFileSync(path, 'utf8').includes('aria-modal'));
         expect(files.length).toBeGreaterThan(15);
     });
 
     it('makes every modal dialog a named dialog that holds a layer', () => {
-        const found = walk(srcDir).flatMap((path) => problems(readFileSync(path, 'utf8'), path.slice(srcDir.length)));
+        const found = sourceRoots.flatMap(walk).flatMap((path) => problems(readFileSync(path, 'utf8'), relOf(path)));
         expect(found).toEqual([]);
     });
 
@@ -141,11 +140,11 @@ describe('modal dialogs', () => {
     // of its own (the preview overlay). A dialog that said nothing used to
     // pass Escape to the preview under it, which closed (architecture-review-shortcuts-2026-10-18.md).
     it('gives every layer its Escape', () => {
-        const silent = walk(srcDir).flatMap((path) => {
+        const silent = sourceRoots.flatMap(walk).flatMap((path) => {
             const text = readFileSync(path, 'utf8');
             return [...text.matchAll(/useModalLayer(?:<[^>]*>)?\(([^;]*)\);/g)]
                 .filter((call) => !/onEscape|keyboard: false/.test(call[1]))
-                .map((call) => `${path.slice(srcDir.length)}:${text.slice(0, call.index).split('\n').length}`);
+                .map((call) => `${relOf(path)}:${text.slice(0, call.index).split('\n').length}`);
         });
         expect(silent).toEqual([]);
     });

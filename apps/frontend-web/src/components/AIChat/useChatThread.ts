@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import useEventCallback from '../../hooks/useEventCallback';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 import useFrameBatchedState from '../../hooks/useFrameBatchedState';
-import { randomUUID } from '../../utils/randomId';
+import { randomUUID } from '@rag-system/ui-kit/utils/randomId';
 import type { ChatAttachment, ChatAttachmentPayload, ContextUsage, Message, ToolTraceItem } from './chatTypes';
 import { attachmentPayloads, sentAttachments } from './chatAttachments';
 import {

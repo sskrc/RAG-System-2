@@ -2,11 +2,11 @@ import React, { useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Code2, Maximize2, Play, Square, X } from 'lucide-react';
-import ScriptedPreviewFrame from '../common/ScriptedPreviewFrame';
+import ScriptedPreviewFrame from '@rag-system/ui-kit/components/ScriptedPreviewFrame';
 import type { SimulationRef } from './chatTypes';
 import { useSimulationHtml } from './useSimulationHtml';
 import { CodeBlock } from './CodeBlock';
-import { useModalLayer } from '../../hooks/useModalLayer';
+import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
 import styles from './SimulationCard.module.css';
 
 interface SimulationCardProps {

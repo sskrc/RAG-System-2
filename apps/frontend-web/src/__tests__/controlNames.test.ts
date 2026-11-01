@@ -1,8 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { relOf, sourceRoots } from './sourceRoots';
 
 /**
  * Every button and link has a name.
@@ -26,7 +26,6 @@ import { describe, expect, it } from 'vitest';
  * styleConventions.test.ts gives: `<` in ordinary code is not a tag.
  */
 
-const srcDir = fileURLToPath(new URL('..', import.meta.url));
 
 const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -143,7 +142,7 @@ describe('control names', () => {
     });
 
     it('names every button and link in the app', () => {
-        const found = walk(srcDir).flatMap((path) => unnamedControls(readFileSync(path, 'utf8'), path.slice(srcDir.length)));
+        const found = sourceRoots.flatMap(walk).flatMap((path) => unnamedControls(readFileSync(path, 'utf8'), relOf(path)));
         expect(found).toEqual([]);
     });
 });

@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { Folder, File, AlertCircle } from 'lucide-react';
-import { useIsMobile } from '../../hooks/useIsMobile';
+import { useIsMobile } from '@rag-system/ui-kit/hooks/useIsMobile';
 import styles from './StorageTreemap.module.css';
 import type { UsageNode } from '../../types/api.generated';
 

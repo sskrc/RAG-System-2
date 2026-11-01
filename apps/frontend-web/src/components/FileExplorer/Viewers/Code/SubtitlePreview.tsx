@@ -1,8 +1,8 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Captions } from 'lucide-react';
-import { formatMediaTime } from '../../../../utils/fileUtils';
-import StatusPane from '../../../common/StatusPane';
+import { formatMediaTime } from '@rag-system/ui-kit/utils/fileUtils';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import styles from './SubtitlePreview.module.css';
 
 interface SubtitlePreviewProps {

@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import type { AiStatus, ChatPreferences, MessageDetails, VoiceTranscript } from '../../types/api.generated';
 import type { Inode } from '../../types';
 import type { ThinkingLevel } from '../../types/settings.generated';
-import type { SpeechSource } from '../../lib/speech/speechSource';
+import type { SpeechSource } from '@rag-system/ui-kit/speech/speechSource';
 import type {
     ChatMediaUpload,
     ChatSearchHit,

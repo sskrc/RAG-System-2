@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useRef } from 'react';
-import useEventCallback from '../../../hooks/useEventCallback';
-import { below } from '../../../theme/breakpoints';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
+import { below } from '@rag-system/ui-kit/theme/breakpoints';
 import { isPreviewGestureIgnored } from './useInlineMediaPage';
 
 const SWIPE_NAV_MEDIA_QUERY = below('COMPACT');

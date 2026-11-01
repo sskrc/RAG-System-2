@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { SERVER_THUMBNAIL_EXTENSIONS } from '../fileExtensions';
-import { hasServerThumbnail } from '../fileUtils';
+import { SERVER_THUMBNAIL_EXTENSIONS } from '@rag-system/ui-kit/utils/fileExtensions';
+import { hasServerThumbnail } from '@rag-system/ui-kit/utils/fileUtils';
 
 // The frontend's copy of the server's thumbnail table, held to the Rust
 // source it copies (fileExtensions.ts says why it is a copy). The thumbnail

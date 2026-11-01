@@ -7,7 +7,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { createThreeHost } from '../Common/threeHost';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import { parseGCode, type GCodeLayer } from './gcode/parseGCode';
 import styles from './GCodeViewer.module.css';
 

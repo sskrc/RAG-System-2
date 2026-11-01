@@ -1,4 +1,4 @@
-import { randomUUID } from '../../../utils/randomId';
+import { randomUUID } from '@rag-system/ui-kit/utils/randomId';
 import type { AiAssignments } from '../../../types/settings.generated';
 import { withoutRow } from '../aiAssignments';
 import { PURPOSES, hasField, kindOf, takesModel } from './kinds';

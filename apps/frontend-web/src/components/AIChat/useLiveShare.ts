@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import useEventCallback from '../../hooks/useEventCallback';
-import { randomUUID } from '../../utils/randomId';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
+import { randomUUID } from '@rag-system/ui-kit/utils/randomId';
 import { captureFrameDataUrl } from './cameraCapture';
 import type { ChatAttachment } from './chatTypes';
 

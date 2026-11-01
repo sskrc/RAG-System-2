@@ -1,4 +1,5 @@
 import type { ClientRequest, IncomingMessage } from 'node:http'
+import type { HttpProxy, ProxyOptions } from 'vite'
 
 // The dev server's `server.proxy`, built from deploy/proxy-routes.json, the
 // table Caddy's routes come from too (setup/container/80-caddy.sh;
@@ -15,17 +16,9 @@ export type ProxyRoute = {
   why?: string
 }
 
-type ProxyEntry = {
-  target: string
-  changeOrigin: true
-  ws?: true
-  router?: () => string
-  configure?: (proxy: ProxyServer) => void
-}
-
-type ProxyServer = {
-  on: (event: string, listener: (proxyReq: ClientRequest, req: IncomingMessage) => void) => void
-}
+// What Vite's `server.proxy` takes, plus `router`: where one route's target is
+// read from at the time of each request (the Collabora paths).
+type ProxyEntry = ProxyOptions & { router?: () => string }
 
 type ProxyTargets = {
   backendUrl: string
@@ -52,7 +45,7 @@ export function buildProxy(routes: readonly ProxyRoute[], targets: ProxyTargets)
     if (route.target === 'collabora') entry.router = targets.readCollaboraTarget
     const forward = route.forward ?? (route.target === 'collabora' ? 'collabora' : undefined)
     if (forward) {
-      entry.configure = (server) => {
+      entry.configure = (server: HttpProxy.ProxyServer) => {
         server.on('proxyReq', (proxyReq, req) => (forward === 'origin' ? setForwardedOrigin(proxyReq, req) : setCollaboraForwardHeaders(proxyReq, req)))
         // Websocket upgrades fire proxyReqWs, not proxyReq. coolwsd
         // (ssl.termination=true) validates Origin against https://<Host>, so

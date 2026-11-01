@@ -1,4 +1,4 @@
-import { isBrowserViewableImage, isEpsFile, isHeicFile } from '../../../utils/fileUtils';
+import { isBrowserViewableImage, isEpsFile, isHeicFile } from '@rag-system/ui-kit/utils/fileUtils';
 
 interface MediaUrls {
   preview_url?: string | null;

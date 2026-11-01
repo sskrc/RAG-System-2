@@ -15,10 +15,10 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AudioLines, Bot, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, FilePen, FileText, FileVideo, FolderInput, Globe, Image as ImageIcon, Layers, ListChecks, Loader2, MessageCircleQuestion, Music, Plug, Sparkles, Wrench, type LucideIcon } from 'lucide-react';
-import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
+import GrowiMarkdownPreview from '@rag-system/ui-kit/markdown/GrowiMarkdownPreview';
 import { useChatPictures } from './chatImagePolicy';
 import { useChatTransport } from './chatTransport';
-import ZoomableImage from '../common/ZoomableImage';
+import ZoomableImage from '@rag-system/ui-kit/components/ZoomableImage';
 import SimulationCard from './SimulationCard';
 import { CodeBlock } from './CodeBlock';
 import MessageAttachments from './MessageAttachments';

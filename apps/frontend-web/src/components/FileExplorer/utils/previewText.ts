@@ -1,5 +1,5 @@
 import { joinRange, readRange } from '../../../lib/rangeBuffer';
-import { isLikelyBinary } from '../../../utils/fileUtils';
+import { isLikelyBinary } from '@rag-system/ui-kit/utils/fileUtils';
 
 // The body a preview shows as text, read without reading the whole file.
 //

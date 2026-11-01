@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Inode } from '../../../types';
-import useEventCallback from '../../../hooks/useEventCallback';
+import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 
 export interface ExplorerSort {
     key: string;

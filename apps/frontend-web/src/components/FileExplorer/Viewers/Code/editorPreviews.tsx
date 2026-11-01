@@ -1,9 +1,9 @@
 import React from 'react';
 import yaml from 'js-yaml';
-import { hasKind } from '../../../../utils/fileExtensions';
+import { hasKind } from '@rag-system/ui-kit/utils/fileExtensions';
 import {
     isDwiFile, isModelFile, isOsuFile, isShaderFile, isTraceFile, isUIFile, isUnityFile, isVectorFile, isVolumeFile,
-} from '../../../../utils/fileUtils';
+} from '@rag-system/ui-kit/utils/fileUtils';
 import { looksLikeCsv } from './csvDetection';
 import type { StructureFormat } from './StructurePreview';
 

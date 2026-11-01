@@ -9,18 +9,18 @@ import type { AiIndexReport } from './Sidebar/aiIndexTypes';
 import AclSection from './Sidebar/AclSection';
 import ShareSection from './Sidebar/ShareSection';
 import type { Inode } from '../../types';
-import { formatSize, isUtaformatixSupported, isMidiFile, isWebPublishable } from '../../utils/fileUtils';
+import { formatSize, isUtaformatixSupported, isMidiFile, isWebPublishable } from '@rag-system/ui-kit/utils/fileUtils';
 import { canOpenAsEmulator, routeArchive } from './Preview/archiveRoute';
 import { canSeparate, canUpscale, conversionMediaType, useJobCapabilities } from '../../services/UserJobService';
 import { apiClient, errorMessage, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
-import { copyTextToClipboard } from '../../utils/clipboard';
+import { copyTextToClipboard } from '@rag-system/ui-kit/utils/clipboard';
 import PublishModal from './Modals/PublishModal';
 import PublishDeleteConfirmModal from './Modals/PublishDeleteConfirmModal';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useApiResource } from '../../hooks/useApiResource';
 import styles from './FileDetailsSidebar.module.css';
 import { describeRichMetadata, type RichMetadata } from './richMetadata';
-import OverlayScrollbar from '../common/OverlayScrollbar';
+import OverlayScrollbar from '@rag-system/ui-kit/components/OverlayScrollbar';
 
 interface FileDetailsSidebarProps {
     selectedFiles: Inode[];

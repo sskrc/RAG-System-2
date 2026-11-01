@@ -11,7 +11,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { chatErrorStatus, useChatTransport } from './chatTransport';
-import { useModalLayer } from '../../hooks/useModalLayer';
+import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
 import type { ChatPreferences } from '../../types/api.generated';
 import styles from './ChatInstructionsDialog.module.css';
 

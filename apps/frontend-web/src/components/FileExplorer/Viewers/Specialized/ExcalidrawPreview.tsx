@@ -4,7 +4,7 @@ import { Excalidraw } from '@excalidraw/excalidraw';
 import '../../../../vendor/excalidraw.css';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import { sanitizeExcalidrawScene, type ExcalidrawScene } from './excalidrawScene';
 import styles from './ExcalidrawPreview.module.css';
 

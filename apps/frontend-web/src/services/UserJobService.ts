@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiClient, apiUrl, routes } from '../lib/api';
-import { extensionOf } from '../utils/fileExtensions';
+import { extensionOf } from '@rag-system/ui-kit/utils/fileExtensions';
 import type { AdvancedCapabilities, AdvancedConversion, JobKind, JobOutput, JobState, UserJob } from '../types/userJobs.generated';
 
 export type { JobKind, JobOutput, JobState, UserJob };

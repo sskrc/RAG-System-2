@@ -17,7 +17,7 @@ import {
     Zap
 } from 'lucide-react';
 import { apiClient, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
-import { copyTextToClipboard } from '../../utils/clipboard';
+import { copyTextToClipboard } from '@rag-system/ui-kit/utils/clipboard';
 import { buildVersionLabel } from '../../lib/buildVersion';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import { useTranslation } from 'react-i18next';
@@ -133,8 +133,8 @@ const getServicePalette = (state: ServiceState) => {
 };
 
 import StorageTreemap from './StorageTreemap';
-import OverlayScrollbar from '../common/OverlayScrollbar';
-import DrawerMenuButton from '../common/DrawerMenuButton';
+import OverlayScrollbar from '@rag-system/ui-kit/components/OverlayScrollbar';
+import DrawerMenuButton from '@rag-system/ui-kit/components/DrawerMenuButton';
 import styles from './Dashboard.module.css';
 import type { HolderSnapshot } from '../../types/arbiter.generated';
 import type {

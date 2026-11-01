@@ -1,8 +1,8 @@
 import React from 'react';
-import * as utils from '../../../utils/fileUtils';
+import * as utils from '@rag-system/ui-kit/utils/fileUtils';
 import {
     FILE_KIND_EXTENSIONS, FILE_NAME_KINDS, basenameOf, suffixesOf, type FileKind,
-} from '../../../utils/fileExtensions';
+} from '@rag-system/ui-kit/utils/fileExtensions';
 import type { RichMetadata } from '../richMetadata';
 import type { PreviewViewerContext } from '../Preview/previewTypes';
 import { looksLikeGameBoyRom } from './Specialized/sequence/gbSniff';

@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Play, Pause, Volume2, VolumeX, Maximize, Minimize2, FileText, Loader2, FastForward, RotateCcw, RotateCw, Gauge, Check } from 'lucide-react';
 import PreviewSourceMenu from '../Common/PreviewSourceMenu';
-import { ShortcutModalScope } from '../../../../shortcuts';
+import { ShortcutModalScope } from '@rag-system/ui-kit/shortcuts';
 import TranscriptPanel from '../Common/TranscriptPanel';
 import TranslatedCaption from '../Common/subtitleTranslation/TranslatedCaption';
 import { usePlayerTranslation } from '../Common/subtitleTranslation/usePlayerTranslation';

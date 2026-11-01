@@ -4,7 +4,7 @@ import { App, AppOptions, ViewConfig } from 'dwv';
 import type { App as DwvApp } from 'dwv';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import './DicomPreview.skin.css';
 import styles from './DicomPreview.module.css';
 

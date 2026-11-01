@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { CalendarDays, FolderOpen, Image as ImageIcon, Layers, MapPin, Search, Users } from 'lucide-react';
-import DrawerMenuButton from '../common/DrawerMenuButton';
+import DrawerMenuButton from '@rag-system/ui-kit/components/DrawerMenuButton';
 import type { PhotoTab } from './photoRoute';
 import styles from './PhotoNavigationHeader.module.css';
 

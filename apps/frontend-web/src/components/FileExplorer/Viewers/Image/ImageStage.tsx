@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Maximize, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
-import { useStagePanZoom } from '../../../../hooks/useStagePanZoom';
+import { useStagePanZoom } from '@rag-system/ui-kit/hooks/useStagePanZoom';
 import styles from './ImageStage.module.css';
 
 interface ImageStageProps {

@@ -5,9 +5,9 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { NARROW_BREAKPOINT, useElementWidth } from '../Common/useElementWidth';
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
 import { apiFetch, apiUrl, routes } from '../../../../lib/api';
-import { useTheme } from '../../../../theme/ThemeContext';
-import { schemeOfTheme } from '../../../../theme/theme';
-import { randomUUID } from '../../../../utils/randomId';
+import { useTheme } from '@rag-system/ui-kit/theme/ThemeContext';
+import { schemeOfTheme } from '@rag-system/ui-kit/theme/theme';
+import { randomUUID } from '@rag-system/ui-kit/utils/randomId';
 import { WEBVENSIM_EMBED_URL, WEBVENSIM_PROTOCOL, isWebVensimMessage, type WebVensimMessage } from './vensim/webvensimEmbed';
 import styles from './VensimPreview.module.css';
 

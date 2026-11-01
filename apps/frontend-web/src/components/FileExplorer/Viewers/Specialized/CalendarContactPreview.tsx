@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Calendar, Clock, Mail, MapPin, Phone, User } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import styles from './CalendarContactPreview.module.css';
 
 // Viewer for iCalendar (.ics) events and vCard (.vcf / .vcard) contacts.

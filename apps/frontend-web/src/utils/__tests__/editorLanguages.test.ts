@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EDITOR_LANGUAGES, editorLanguageOf } from '../editorLanguages';
-import { FILE_KIND_EXTENSIONS, kindsOf } from '../fileExtensions';
+import { FILE_KIND_EXTENSIONS, kindsOf } from '@rag-system/ui-kit/utils/fileExtensions';
 
 const lastSegment = (extension: string) => extension.split('.').pop() ?? extension;
 

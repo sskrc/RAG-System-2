@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { AiIndexReport, AiIndexUnit } from '../../Sidebar/aiIndexTypes';
 import { buildTranscriptUrl } from './fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '../../../common/StatusPane';
+import StatusPane from '@rag-system/ui-kit/components/StatusPane';
 import SubtitleLanguageMenu from './subtitleTranslation/SubtitleLanguageMenu';
 import { translatedRows, type TranslatedCue } from './subtitleTranslation/translationCues';
 import type { TranslationStatus } from './subtitleTranslation/useSubtitleTranslation';
