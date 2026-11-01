@@ -124,6 +124,14 @@ impl ChatFiles for PoolChatFiles {
     }
 }
 
+/// What the loop asks of the register of what answers (`Reachability`): the
+/// register itself.
+impl Reachability for crate::services::liveness::Liveness {
+    fn music_capabilities(&self, service: &str, url: &str) -> Option<crate::common::ai_service_client::music::MusicCapabilities> {
+        crate::services::liveness::Liveness::music_capabilities(self, service, url)
+    }
+}
+
 #[cfg(test)]
 mod attachment_floor_tests {
     /// SE-58: an attachment that came in a request's data URL is written
@@ -141,13 +149,5 @@ mod attachment_floor_tests {
         assert!(state.chat_files.write_bytes("s", "a", b"x").await);
         assert_eq!(std::fs::read(&path).unwrap(), b"x");
         let _ = std::fs::remove_dir_all(&pool);
-    }
-}
-
-/// What the loop asks of the register of what answers (`Reachability`): the
-/// register itself.
-impl Reachability for crate::services::liveness::Liveness {
-    fn music_capabilities(&self, service: &str, url: &str) -> Option<crate::common::ai_service_client::music::MusicCapabilities> {
-        crate::services::liveness::Liveness::music_capabilities(self, service, url)
     }
 }
