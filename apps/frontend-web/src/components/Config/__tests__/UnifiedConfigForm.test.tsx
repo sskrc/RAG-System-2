@@ -20,15 +20,17 @@ const render = (config: UnifiedConfig) =>
 const checkbox = (html: string, name: string) => html.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0] ?? '';
 
 describe('UnifiedConfigForm chat switches', () => {
-    // security-review-2026-10-06.md SR-4: the admin can take the chat's
-    // yt-dlp tools out.
-    it('offers the yt-dlp switch and shows its state', () => {
-        const on = checkbox(render(EXAMPLE_SETTINGS), 'ai_chat_ytdlp_enabled');
-        expect(on).toContain('type="checkbox"');
-        expect(on).toContain('checked');
-        const off = checkbox(render({ ...EXAMPLE_SETTINGS, ai_chat_ytdlp_enabled: false }), 'ai_chat_ytdlp_enabled');
-        expect(off).toContain('type="checkbox"');
-        expect(off).not.toContain('checked');
+    // The yt-dlp, run_code and HTTP-request tools and the external MCP servers
+    // are AI-Router's now (ai-router-2026-11-01.md C5): the form has no switch
+    // for them. The switches that are still the app's stay.
+    it('offers no switch for what AI-Router owns, and keeps the app\'s own', () => {
+        const html = render(EXAMPLE_SETTINGS);
+        for (const name of ['ai_chat_ytdlp_enabled', 'code_sandbox_enabled', 'ai_chat_http_request_enabled', 'ai_chat_http_allow_hosts']) {
+            expect(html, name).not.toContain(`name="${name}"`);
+        }
+        for (const name of ['ai_chat_full_access_enabled', 'ai_chat_custom_instructions_enabled']) {
+            expect(checkbox(html, name), name).toContain('type="checkbox"');
+        }
     });
 });
 

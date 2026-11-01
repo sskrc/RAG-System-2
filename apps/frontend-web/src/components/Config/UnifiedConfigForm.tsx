@@ -30,7 +30,6 @@ import type { AuditLevel } from '../../types/settings.generated';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
 import { applyBrandingFavicon } from '../../utils/favicon';
 import ExternalServicesSection from './ExternalServicesSection';
-import { useApiResource } from '../../hooks/useApiResource';
 import BackendAccessFields from './BackendAccessFields';
 import DetachedMounts from './DetachedMounts';
 import AiBackendsSection from './AiBackends/AiBackendsSection';
@@ -89,10 +88,6 @@ interface UnifiedConfigFormProps {
 
 const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, setConfig, saving, dirty = true, error, notice, onSubmit, submitLabel, beforeBackendsSection }) => {
   const { t } = useTranslation();
-  // Whether the chat's run_code can run here (the settings screen only).
-  const sandboxReadiness = useApiResource<{ readiness: 'ready' | 'no_docker' | 'no_image' }>(
-    mode === 'runtime' ? apiUrl(routes.configCodeSandbox) : null,
-  ).data?.readiness;
   const googleOAuthPendingIndexRef = React.useRef<number | null>(null);
   const faviconInputRef = React.useRef<HTMLInputElement | null>(null);
   const [googleOAuthBusyIndex, setGoogleOAuthBusyIndex] = useState<number | null>(null);
@@ -596,56 +591,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   description={t('settings.ai.chatFullAccessEnabledDesc')}
                 />
                 <ToggleRow
-                  name="code_sandbox_enabled"
-                  checked={config.code_sandbox_enabled}
-                  onChange={handleChange}
-                  label={t('settings.ai.codeSandboxEnabled')}
-                  description={
-                    sandboxReadiness && sandboxReadiness !== 'ready'
-                      ? `${t('settings.ai.codeSandboxEnabledDesc')} ${t(`settings.ai.codeSandboxReadiness.${sandboxReadiness}`)}`
-                      : t('settings.ai.codeSandboxEnabledDesc')
-                  }
-                  // The image is the setup's (INSTALL_CODE_SANDBOX): without it the
-                  // switch would turn on a tool that always fails (AR-40). A switch
-                  // already on stays reachable, to turn it off.
-                  disabled={Boolean(sandboxReadiness && sandboxReadiness !== 'ready' && !config.code_sandbox_enabled)}
-                />
-                <ToggleRow
-                  name="ai_chat_ytdlp_enabled"
-                  checked={config.ai_chat_ytdlp_enabled}
-                  onChange={handleChange}
-                  label={t('settings.ai.chatYtdlpEnabled')}
-                  description={t('settings.ai.chatYtdlpEnabledDesc')}
-                />
-                <ToggleRow
                   name="ai_chat_custom_instructions_enabled"
                   checked={config.ai_chat_custom_instructions_enabled}
                   onChange={handleChange}
                   label={t('settings.ai.chatCustomInstructionsEnabled')}
                   description={t('settings.ai.chatCustomInstructionsEnabledDesc')}
                 />
-                <ToggleRow
-                  name="ai_chat_http_request_enabled"
-                  checked={config.ai_chat_http_request_enabled}
-                  onChange={handleChange}
-                  label={t('settings.ai.chatHttpRequestEnabled')}
-                  description={t('settings.ai.chatHttpRequestEnabledDesc')}
-                />
-                {config.ai_chat_http_request_enabled && (
-                  <div className={styles.indentedField}>
-                    <label className="ui-field-label" htmlFor="ai_chat_http_allow_hosts">{t('settings.ai.chatHttpAllowHosts')}</label>
-                    <input
-                      id="ai_chat_http_allow_hosts"
-                      type="text"
-                      name="ai_chat_http_allow_hosts"
-                      value={config.ai_chat_http_allow_hosts}
-                      onChange={handleChange}
-                      className="glass-input"
-                      placeholder="example.com, *.docs.example.org"
-                    />
-                    <div className="ui-field-hint">{t('settings.ai.chatHttpAllowHostsDesc')}</div>
-                  </div>
-                )}
               </div>
 
               <div

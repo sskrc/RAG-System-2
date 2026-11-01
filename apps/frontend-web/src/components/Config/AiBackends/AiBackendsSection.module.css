@@ -16,18 +16,6 @@
   color: var(--info);
 }
 
-.locked {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-2);
-  border: 1px solid var(--warning-border);
-  background: var(--warning-soft);
-  color: var(--warning);
-  font-size: var(--text-2);
-}
-
 .part {
   display: flex;
   flex-direction: column;
@@ -45,13 +33,4 @@
   font-size: var(--text-4);
   font-weight: var(--weight-semibold);
   color: var(--text-primary);
-}
-
-.rows {
-  display: flex;
-  flex-direction: column;
-}
-
-.add {
-  max-width: 320px;
 }

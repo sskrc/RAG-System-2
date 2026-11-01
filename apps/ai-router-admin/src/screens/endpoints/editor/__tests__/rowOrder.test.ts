@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { nextSort, sortedIndices } from '../rowOrder';
 import type { BackendRow } from '../kinds';
-import type { AiBackendRowStatus } from '../rowStatus';
+import type { RowStatus } from '../../../../api/types';
 
 const row = (id: string, group: string): BackendRow => ({ service: 'ollama', url: 'http://127.0.0.1:11434', group, model: id, id });
 const rows = [row('b', 'gpu2'), row('a', 'gpu10'), row('c', 'gpu2'), { service: 'whisper', url: '', group: 'cloud' }];
-const liveness: Record<string, AiBackendRowStatus['liveness']> = { a: 'down', b: 'up', c: 'unknown' };
-const statusOf = (r: BackendRow) => (r.id ? ({ liveness: liveness[r.id] } as AiBackendRowStatus) : undefined);
+const liveness: Record<string, RowStatus['liveness']> = { a: 'down', b: 'up', c: 'unknown' };
+const statusOf = (r: BackendRow) => (r.id ? ({ liveness: liveness[r.id] } as RowStatus) : undefined);
 const nameOf = (index: number) => rows[index].model ?? 'Whisper';
 
 describe('sortedIndices', () => {

@@ -25,7 +25,6 @@ import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
 import ShareDeleteConfirmModal from '../FileExplorer/Modals/ShareDeleteConfirmModal';
 import PublishDeleteConfirmModal from '../FileExplorer/Modals/PublishDeleteConfirmModal';
-import BenchmarkCard from './BenchmarkCard';
 import FusePerformancePanel, { type FuseMeasure } from './FusePerformancePanel';
 
 /** A GPU group's holder, with the group it holds. */
@@ -492,19 +491,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     // the face detector the face service's).
     const aiWorkerOcrStatus = (services.find((item) => item.service === 'yomitoku')?.detail as AiWorkerDetail | undefined)?.ocr;
     const aiWorkerFaceStatus = (services.find((item) => item.service === 'face')?.detail as AiWorkerDetail | undefined)?.face;
-    const startupBenchmarkItems = status?.benchmarks?.items ?? [];
-    const startupBenchmarkOverallStatus = status?.benchmarks?.status.trim().toLowerCase();
-    const startupBenchmarkOverallLabel = startupBenchmarkOverallStatus === 'complete'
-        ? t('dashboard.benchmarks.complete')
-        : startupBenchmarkOverallStatus === 'running'
-            ? t('dashboard.benchmarks.running')
-            : startupBenchmarkOverallStatus === 'pending'
-                ? t('dashboard.benchmarks.pending')
-                : startupBenchmarkOverallStatus === 'error'
-                    ? t('dashboard.benchmarks.error')
-                    : startupBenchmarkOverallStatus || t('dashboard.benchmarks.pending');
-    const startupBenchmarkCompleted = startupBenchmarkItems.filter((item) => (item.status || '').trim().toLowerCase() === 'operational').length;
-
     const serviceStateFromHealth = (item: ServiceHealth): ServiceState => {
         switch (item.state) {
             case 'up':
@@ -804,12 +790,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         )}
                     </div>
                 </div>
-
-                    <BenchmarkCard
-                        items={startupBenchmarkItems}
-                        overallLabel={startupBenchmarkOverallLabel}
-                        completedCount={startupBenchmarkCompleted}
-                    />
 
                     {isAdmin && (
                         <div className={`glass ${styles.queuePanel}`}>

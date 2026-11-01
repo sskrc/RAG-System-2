@@ -3,13 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
 import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
 import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
-import type { AiAssignments } from '@rag-system/ai-types/aiSettings';
+import type { AiAssignments, Purpose } from '@rag-system/ai-types/aiSettings';
 import type { AiBackendsReport } from '@rag-system/ai-types/aiApi';
 import { assignChat, assignModels, captionChoice, chatChoice, choicesFor, routerAway, translationChoice } from '../aiAssignments';
 import type { ModelChoice } from '../aiAssignments';
-import { PURPOSES } from './kinds';
-import type { Purpose } from './kinds';
 import styles from './UsageAssignments.module.css';
+
+/**
+ * Every use this panel assigns models to, in the order it lists them. Speech,
+ * separation and the generators are not assigned: the router picks among
+ * their rows (ai-purpose-assignments-2026-10-26.md).
+ */
+const PURPOSES: readonly Purpose[] = ['chat', 'caption', 'subtitle_translation'];
 
 /** The choice that is not a model: "使わない" for the captions, "チャットの既定と同じ" for the subtitles. */
 const NONE = '';

@@ -16,7 +16,6 @@ const models: AssignableModel[] = [
 ];
 
 const report = (patch: Partial<AiBackendsReport> = {}): AiBackendsReport => ({
-    rows: [],
     purposes: [
         { purpose: 'chat', models: ['a'], assigned: false },
         { purpose: 'caption', models: ['a'], assigned: false },

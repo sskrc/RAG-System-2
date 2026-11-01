@@ -37,21 +37,6 @@ const systemStats = {
   config: { mount_point: '/mnt/rag' },
 };
 
-const benchmarkItems = [
-  { key: 'llm:chat-gemma', label: 'Gemma 4 E4B @ gpu1', enabled: true, status: 'operational', binary: null, backend: 'cuda',
-    duration_ms: 1840, metric_label: 'tokens/sec', metric_value: 72.4, detail: 'http://127.0.0.1:11434 · prompt "Hi" · think=false', error: null },
-  { key: 'rag_embedding', label: null, enabled: true, status: 'operational', binary: '/opt/rag/prebuilt-binaries/llama.cpp/cuda-modern/llama-server', backend: 'cuda-modern',
-    duration_ms: 42, metric_label: null, metric_value: null, detail: 'unique sentence (2nd request) · 1024 dims', error: null },
-  { key: 'yomitoku', label: null, enabled: true, status: 'running', binary: null, backend: 'cuda',
-    detail: 'benchmarks/ocr-sample.png', error: null },
-  { key: 'face_detection', label: null, enabled: true, status: 'operational', binary: null, backend: 'cpu',
-    duration_ms: 712, detail: 'benchmarks/faces.jpg · det_size 640', error: null },
-  { key: 'whisper', label: null, enabled: true, status: 'error', binary: '/opt/rag/prebuilt-binaries/whisper.cpp/vulkan/whisper-cli', backend: 'vulkan',
-    duration_ms: 30512, detail: 'benchmarks/speech-ja.wav · model ggml-large-v3-turbo.bin', error: 'whisper-cli exited with status 1: failed to initialize Vulkan device' },
-  { key: 'photo_embedding', label: null, enabled: true, status: 'pending', binary: null, backend: null, detail: 'model ViT-L-14 · 8 queries (2nd request)', error: null },
-  { key: 'image_upscale', label: null, enabled: false, status: 'disabled', binary: null, backend: null, detail: 'benchmarks/upscale.jpg · model realesrgan-x4plus', error: null },
-];
-
 const aiStatus = {
   status: 'online',
   qdrant: { status: 'operational', available: true, base_url: 'http://127.0.0.1:6333', error: null, latency_ms: 3, monitored_by: 'Rust' },
@@ -60,7 +45,6 @@ const aiStatus = {
     ocr: { provider: 'yomitoku', configured_device: 'auto', actual_device: 'cuda:0', device: 'cuda:0', loaded: true, supported_devices: ['cpu', 'cuda'], status: 'ready', error: null },
     face: { provider: 'insightface', backend: 'onnxruntime', device: 'cuda:0', loaded: false, execution_provider: 'CUDAExecutionProvider', execution_providers: ['CUDAExecutionProvider', 'CPUExecutionProvider'], ctx_id: 0, det_size: 640, error: null },
   },
-  benchmarks: { status: 'running', items: benchmarkItems },
   models: {
     chat: { provider: 'ollama', model: 'gemma4:e4b', base_url: 'http://127.0.0.1:11434', id: 'chat-gemma', label: 'Gemma 4 E4B', group: 'gpu1', available: [] },
     caption: {
@@ -74,7 +58,6 @@ const aiStatus = {
     ocr: { provider: 'disabled', model: 'none' },
     transcription: { provider: 'whisper.cpp', device: 'vulkan', model: 'ggml-large-v3-turbo.bin', binary: 'vulkan/whisper-cli' },
   },
-  mcp: { status: 'disabled' },
   photo: { status: 'enabled' },
   ollama: { status: 'operational', available: true, base_url: 'http://127.0.0.1:11434', version: '0.12.6', latency_ms: 7, monitored_by: 'Rust', error: null },
   openai: null,
@@ -86,6 +69,8 @@ const aiStatus = {
 // Topology children: infra (dependency rows) and ai (important rows) with one
 // failing service, one busy service and one not configured.
 const services = {
+  core: { version: '0.1.0', commit: '8a4adb3c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a', committed_at: '2026-10-29T08:54:00+09:00', dirty: false },
+  checked_at: 1790812800000,
   services: [
     { id: 'core', service: 'core', kind: 'core', status: 'operational', available: true, version: '0.42.0' },
     { id: 'office', service: 'office', kind: 'infra', url: 'http://127.0.0.1:28080', status: 'operational', available: true, latency_ms: 18 },

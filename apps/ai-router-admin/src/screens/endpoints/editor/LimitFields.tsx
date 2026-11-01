@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import RowField from './RowField';
+import RowField from '../../../components/RowField';
 import { hasField } from './kinds';
 import { parseModelIds } from './modelIds';
 import type { RowField as Field } from './kinds';
@@ -37,9 +37,9 @@ const AllowedModelsField: React.FC<RowEditorProps> = ({ row, disabled, idPrefix,
         if (parseModelIds(draft).join(', ') !== saved) setDraft(saved);
     }
     return (
-        <RowField wide label={t('settings.aiBackends.fields.allowedModels')} htmlFor={`${idPrefix}-allowed-models`} hint={t('settings.aiBackends.limits.allowedModels')}>
+        <RowField wide label={t('rowEditor.fields.allowedModels')} htmlFor={`${idPrefix}-allowed-models`} hint={t('rowEditor.limits.allowedModels')}>
             <input id={`${idPrefix}-allowed-models`} type="text" className="glass-input" disabled={disabled}
-                value={draft} placeholder={t('settings.aiBackends.limits.allowedModelsPlaceholder')}
+                value={draft} placeholder={t('rowEditor.limits.allowedModelsPlaceholder')}
                 onChange={(e) => {
                     setDraft(e.target.value);
                     const ids = parseModelIds(e.target.value);
@@ -56,7 +56,7 @@ const LimitFields: React.FC<RowEditorProps> = (props) => {
     return (
         <>
             {NUMBER_FIELDS.filter(({ field }) => hasField(kind, field)).map(({ field, key, min, empty }) => (
-                <RowField key={field} label={t(`settings.aiBackends.fields.${key}`)} htmlFor={id(key)} hint={t(`settings.aiBackends.limits.${key}`)}>
+                <RowField key={field} label={t(`rowEditor.fields.${key}`)} htmlFor={id(key)} hint={t(`rowEditor.limits.${key}`)}>
                     <input id={id(key)} type="number" min={min} step={1} className="glass-input" disabled={disabled}
                         value={row[field] ?? ''} placeholder={String(empty)}
                         onChange={(e) => {
@@ -67,9 +67,9 @@ const LimitFields: React.FC<RowEditorProps> = (props) => {
                 </RowField>
             ))}
             {hasField(kind, 'license_note') && (
-                <RowField wide label={t('settings.aiBackends.fields.licenseNote')} htmlFor={id('license')} hint={t('settings.aiBackends.limits.licenseNote')}>
+                <RowField wide label={t('rowEditor.fields.licenseNote')} htmlFor={id('license')} hint={t('rowEditor.limits.licenseNote')}>
                     <input id={id('license')} type="text" className="glass-input" disabled={disabled}
-                        value={row.license_note ?? ''} placeholder={t('settings.aiBackends.limits.licensePlaceholder')}
+                        value={row.license_note ?? ''} placeholder={t('rowEditor.limits.licensePlaceholder')}
                         onChange={(e) => onPatch(e.target.value ? { license_note: e.target.value } : {}, e.target.value ? [] : ['license_note'])} />
                 </RowField>
             )}

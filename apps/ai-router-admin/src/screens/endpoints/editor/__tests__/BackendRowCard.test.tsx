@@ -4,16 +4,15 @@ import BackendRowCard from '../BackendRowCard';
 import { parseModelIds } from '../modelIds';
 import { SERVICE_KINDS, kindOf } from '../kinds';
 import type { BackendRow } from '../kinds';
-import type { AiBackendRowStatus } from '../rowStatus';
+import type { RowStatus } from '../../../../api/types';
 
-const render = (row: BackendRow, status?: AiBackendRowStatus) =>
+const render = (row: BackendRow, status?: RowStatus) =>
     renderToStaticMarkup(
         <BackendRowCard
             idPrefix="r"
             row={row}
             kind={kindOf(SERVICE_KINDS, row.service)}
             status={status}
-            live
             disabled={false}
             open
             onToggle={() => undefined}
@@ -28,10 +27,8 @@ const render = (row: BackendRow, status?: AiBackendRowStatus) =>
         />,
     );
 
-const status = (patch: Partial<AiBackendRowStatus>): AiBackendRowStatus => ({
-    id: 'a', service: 'ollama', reach: 'this_machine', liveness: 'up', loaded: true,
-    auto: { images: true, context_length: 32768, thinking: 'toggle', thinking_wire: null },
-    benchmark_default: true, ...patch,
+const status = (patch: Partial<RowStatus>): RowStatus => ({
+    id: 'a', service: 'ollama', reach: 'this_machine', liveness: 'up', latency_ms: null, error: null, busy: null, loaded: true, ...patch,
 });
 
 describe('BackendRowCard', () => {
@@ -39,63 +36,41 @@ describe('BackendRowCard', () => {
     // reads wait for a click.
     it('offers the confirm-reads choice on model rows only', () => {
         const model = render({ service: 'ollama', url: 'http://100.119.12.1:11434', group: 'remote1', model: 'm', id: 'a' });
-        expect(model).toContain('settings.aiBackends.fields.confirmReads');
+        expect(model).toContain('rowEditor.fields.confirmReads');
         const whisper = render({ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' });
-        expect(whisper).not.toContain('settings.aiBackends.fields.confirmReads');
+        expect(whisper).not.toContain('rowEditor.fields.confirmReads');
     });
 
     it('shows no temperature on anthropic', () => {
         const anthropic = render({ service: 'anthropic', url: 'https://api.anthropic.com', group: 'cloud', model: 'c', id: 'b' });
-        expect(anthropic).not.toContain('settings.aiBackends.fields.temperature');
-    });
-
-    it('shows the server answer instead of a manual images field where the server decides', () => {
-        const row: BackendRow = { service: 'openai', url: 'http://127.0.0.1:8080/v1', group: 'gpu1', model: 'm', id: 'a' };
-        expect(render(row, status({}))).toContain('settings.aiBackends.images.answered');
-        expect(render(row, status({ auto: { images: null, context_length: null, thinking: 'none', thinking_wire: null } }))).toContain('settings.aiBackends.images.hint');
-    });
-
-    it('warns about billing when a hosted API row is measured', () => {
-        const row: BackendRow = { service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'g', id: 'c', benchmark: true };
-        const hosted = status({ reach: 'hosted_api', benchmark_default: false });
-        expect(render(row, hosted)).toContain('settings.aiBackends.benchmark.billing');
-        expect(render({ ...row, benchmark: undefined }, hosted)).not.toContain('settings.aiBackends.benchmark.billing');
-    });
-
-    it('puts the benchmark switch on every kind of row', () => {
-        for (const row of [
-            { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' },
-            { service: 'image-gen', url: 'http://192.168.5.4:9001', group: 'remote1', id: 'g' },
-        ] as BackendRow[]) {
-            expect(render(row)).toContain('settings.aiBackends.fields.benchmark');
-        }
+        expect(anthropic).not.toContain('rowEditor.fields.temperature');
     });
 
     it('hides the depth when the row does not think', () => {
         const row: BackendRow = { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a', thinking: 'none' };
-        expect(render(row, status({}))).not.toContain('settings.aiBackends.fields.thinkingLevel');
-        expect(render({ ...row, thinking: 'always' }, status({}))).toContain('settings.aiBackends.fields.thinkingLevel');
+        expect(render(row, status({}))).not.toContain('rowEditor.fields.thinkingLevel');
+        expect(render({ ...row, thinking: 'always' }, status({}))).toContain('rowEditor.fields.thinkingLevel');
     });
 
     it('shows each generator only the limits its service takes', () => {
         const image = render({ service: 'image-gen', url: 'http://192.168.5.4:9001', group: 'remote1', id: 'g', max_images: 6, license_note: 'FLUX.2 [klein] 4B' });
-        expect(image).toContain('settings.aiBackends.fields.maxImages');
-        expect(image).toContain('settings.aiBackends.fields.maxImageSide');
+        expect(image).toContain('rowEditor.fields.maxImages');
+        expect(image).toContain('rowEditor.fields.maxImageSide');
         expect(image).toContain('value="FLUX.2 [klein] 4B"');
-        expect(image).not.toContain('settings.aiBackends.fields.maxDuration');
+        expect(image).not.toContain('rowEditor.fields.maxDuration');
         const music = render({ service: 'music-gen', url: 'http://192.168.5.4:9000', group: 'remote1', id: 'm' });
-        expect(music).toContain('settings.aiBackends.fields.maxDuration');
-        expect(music).not.toContain('settings.aiBackends.fields.maxImages');
-        expect(render({ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' })).not.toContain('settings.aiBackends.blocks.limits');
+        expect(music).toContain('rowEditor.fields.maxDuration');
+        expect(music).not.toContain('rowEditor.fields.maxImages');
+        expect(render({ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' })).not.toContain('rowEditor.blocks.limits');
     });
 
     it('gives a separation row its allowed models, and no other row', () => {
         const row: BackendRow = { service: 'separator', url: 'http://127.0.0.1:8606', group: 'gpu1', id: 's', allowed_models: ['UVR-MDX-NET-Inst_HQ_3', 'htdemucs'] };
         const html = render(row);
-        expect(html).toContain('settings.aiBackends.fields.allowedModels');
+        expect(html).toContain('rowEditor.fields.allowedModels');
         expect(html).toContain('value="UVR-MDX-NET-Inst_HQ_3, htdemucs"');
-        expect(html).not.toContain('settings.aiBackends.fields.maxImages');
-        expect(render({ service: 'kokoro', url: 'http://127.0.0.1:8605', group: 'gpu1', id: 'k' })).not.toContain('settings.aiBackends.fields.allowedModels');
+        expect(html).not.toContain('rowEditor.fields.maxImages');
+        expect(render({ service: 'kokoro', url: 'http://127.0.0.1:8605', group: 'gpu1', id: 'k' })).not.toContain('rowEditor.fields.allowedModels');
         expect(parseModelIds(' a, b  c,,a、d ')).toEqual(['a', 'b', 'c', 'd']);
     });
 
@@ -105,27 +80,27 @@ describe('BackendRowCard', () => {
     it('gives every row its key field, with how the key travels', () => {
         for (const service of ['ollama', 'whisper', 'yomitoku', 'kokoro', 'separator', 'image-gen', 'music-gen']) {
             const html = render({ service, url: 'https://engine.example.org', group: 'remote1', id: 'o' }, status({ reach: 'hosted_api', service }));
-            expect(html).toContain('settings.aiBackends.fields.apiKey');
-            expect(html).toContain('settings.aiBackends.apiKey.hint');
+            expect(html).toContain('rowEditor.fields.apiKey');
+            expect(html).toContain('rowEditor.apiKey.hint');
             expect(html).not.toContain('publicWarning');
         }
-        expect(render({ service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'g', id: 'c' })).toContain('settings.aiBackends.apiKey.hintOpenAi');
-        expect(render({ service: 'anthropic', url: 'https://api.anthropic.com', group: 'cloud', model: 'c', id: 'a' })).toContain('settings.aiBackends.apiKey.hintAnthropic');
+        expect(render({ service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'g', id: 'c' })).toContain('rowEditor.apiKey.hintOpenAi');
+        expect(render({ service: 'anthropic', url: 'https://api.anthropic.com', group: 'cloud', model: 'c', id: 'a' })).toContain('rowEditor.apiKey.hintAnthropic');
         const configured = render({ service: 'whisper', url: 'http://10.0.0.5:28090/whisper', group: 'remote1', id: 'w', api_key: '' });
-        expect(configured).toContain('setup.fields.secretConfigured');
+        expect(configured).toContain('rowEditor.apiKey.configured');
     });
 
     // T (10-24): the admin ticks the depths users may choose, on a model row that thinks.
     it('offers the depths users may choose on a model row, not on a row that never thinks', () => {
         const model = render({ service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a', thinking_levels: ['low', 'high'] });
-        expect(model).toContain('settings.aiBackends.fields.thinkingLevels');
-        const group = /aria-label="settings.aiBackends.fields.thinkingLevels">(.*?)<\/div>/.exec(model)?.[1] ?? '';
+        expect(model).toContain('rowEditor.fields.thinkingLevels');
+        const group = /aria-label="rowEditor.fields.thinkingLevels">(.*?)<\/div>/.exec(model)?.[1] ?? '';
         expect(group.match(/checked=""/g)).toHaveLength(2);
         expect(group).toContain('low');
         const none = render({ service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a', thinking: 'none' });
-        expect(none).not.toContain('settings.aiBackends.fields.thinkingLevels');
+        expect(none).not.toContain('rowEditor.fields.thinkingLevels');
         const whisper = render({ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' });
-        expect(whisper).not.toContain('settings.aiBackends.fields.thinkingLevels');
+        expect(whisper).not.toContain('rowEditor.fields.thinkingLevels');
     });
 
     // thinking-levels-all-2026-10-24.md: each family offers the depths its API takes, and
@@ -133,7 +108,7 @@ describe('BackendRowCard', () => {
     it('offers each family the depths its API takes', () => {
         const depths = (row: BackendRow) => {
             const html = render(row, status({ service: row.service }));
-            const group = /aria-label="settings.aiBackends.fields.thinkingLevels">(.*?)<\/div>/.exec(html)?.[1] ?? '';
+            const group = /aria-label="rowEditor.fields.thinkingLevels">(.*?)<\/div>/.exec(html)?.[1] ?? '';
             return Array.from(group.matchAll(/<span>([a-z]+)<\/span>/g), (match) => match[1]);
         };
         expect(depths({ service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a' })).toEqual(['low', 'medium', 'high']);

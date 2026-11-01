@@ -4,13 +4,22 @@ import { KeyRound } from 'lucide-react';
 import type { AiRouterServiceStatus, AiRouterStatus } from '@rag-system/ai-types/aiApi';
 import type { UnifiedConfig } from '../../../types/config';
 import { apiClient, apiUrl, errorMessage, routes } from '../../../lib/api';
-import type { Tone } from './benchmarkText';
-import RowField from './RowField';
-import { State } from './RowStatusCells';
 import styles from './AiRouterPart.module.css';
+
+type Tone = 'good' | 'bad' | 'quiet';
+
+const TONE_CLASS: Record<Tone, string> = { good: styles.good, bad: styles.bad, quiet: styles.quiet };
 
 const REACH_TONE: Record<AiRouterStatus['reach'], Tone> = { up: 'good', down: 'bad', unknown: 'quiet', disabled: 'quiet' };
 const SERVICE_TONE: Record<AiRouterServiceStatus['state'], Tone> = { up: 'good', down: 'bad', unknown: 'quiet', unavailable: 'quiet' };
+
+/** A state with its dot. */
+const State: React.FC<{ tone: Tone; title?: string; children: React.ReactNode }> = ({ tone, title, children }) => (
+    <span className={`${styles.state} ${TONE_CLASS[tone]}`} title={title}>
+        <span className={styles.dot} aria-hidden="true" />
+        {children}
+    </span>
+);
 
 /**
  * Where AI-Router is, and what the app can use of it (ai-router-2026-11-01.md C1).
@@ -43,19 +52,24 @@ const AiRouterPart: React.FC<{
                 <p className={styles.lead}>{t('settings.aiBackends.router.lead')}</p>
             </div>
             <div className={`glass ${styles.fields}`}>
-                <RowField wide label={t('settings.aiBackends.router.url')} htmlFor="ai-router-url" hint={t('settings.aiBackends.router.urlHint')}>
+                <div className={styles.field}>
+                    <label className="ui-field-label" htmlFor="ai-router-url">{t('settings.aiBackends.router.url')}</label>
                     <input id="ai-router-url" type="text" className="glass-input" disabled={pinned}
                         value={config.ai_router_url} placeholder="http://127.0.0.1:8700"
                         onChange={(e) => setConfig((prev) => ({ ...prev, ai_router_url: e.target.value }))} />
-                </RowField>
-                <RowField wide label={<span className={styles.keyLabel}><KeyRound size={12} aria-hidden="true" /> {t('settings.aiBackends.router.token')}</span>}
-                    htmlFor="ai-router-token" hint={t('settings.aiBackends.router.tokenHint')}>
+                    <div className="ui-field-hint">{t('settings.aiBackends.router.urlHint')}</div>
+                </div>
+                <div className={styles.field}>
+                    <label className="ui-field-label" htmlFor="ai-router-token">
+                        <span className={styles.keyLabel}><KeyRound size={12} aria-hidden="true" /> {t('settings.aiBackends.router.token')}</span>
+                    </label>
                     <input id="ai-router-token" type="password" autoComplete="off" className="glass-input" disabled={pinned}
                         value={config.ai_router_token}
                         // The setup page sends a configured token as '' (it keeps it when left blank).
                         placeholder={status?.configured && !config.ai_router_token ? t('setup.fields.secretConfigured') : 'air_…'}
                         onChange={(e) => setConfig((prev) => ({ ...prev, ai_router_token: e.target.value }))} />
-                </RowField>
+                    <div className="ui-field-hint">{t('settings.aiBackends.router.tokenHint')}</div>
+                </div>
             </div>
             {status && (
                 <div className={`glass ${styles.status}`} aria-live="polite">

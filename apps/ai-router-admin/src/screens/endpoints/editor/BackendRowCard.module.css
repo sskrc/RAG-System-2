@@ -19,12 +19,6 @@
 }
 
 .lineLive {
-  grid-template-columns: minmax(0, 1fr) 7rem 7rem 7.5rem 8.5rem 4rem;
-}
-
-/* The AI-Router's admin screen: it measures no benchmark, so its table has
-   no column for one. */
-.lineLiveNoBenchmark {
   grid-template-columns: minmax(0, 1fr) 7rem 7rem 7.5rem 4rem;
 }
 
@@ -91,8 +85,7 @@
    the first line, the cells (RowStatusCells) wrap under it. */
 @media (max-width: 768px) {
   .line,
-  .lineLive,
-  .lineLiveNoBenchmark {
+  .lineLive {
     display: flex;
     flex-wrap: wrap;
     row-gap: var(--space-3);

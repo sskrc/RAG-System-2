@@ -14,10 +14,8 @@ import { hasField, hasLimitFields } from './kinds';
 import { serviceIcon } from './serviceIcons';
 import type { RowSort, SortColumn } from './rowOrder';
 import type { RowEditorProps } from './rowEditor';
+import type { RowStatus } from '../../../api/types';
 import styles from './BackendRowCard.module.css';
-
-/** The class of a line that has the status columns, with the benchmark column or without. */
-const lineLive = (benchmark: boolean): string => (benchmark ? styles.lineLive : styles.lineLiveNoBenchmark);
 
 /**
  * The head of the rows' table: the columns each row's line fills. The name,
@@ -26,39 +24,31 @@ const lineLive = (benchmark: boolean): string => (benchmark ? styles.lineLive : 
  * screen (where each cell shows its label), where only the sort buttons stay.
  */
 export const BackendRowsHead: React.FC<{
-    live: boolean;
-    /** Whether the table has the benchmark column; the AI-Router's admin screen has none. */
-    benchmark?: boolean;
     sort: RowSort;
     onSort: (column: SortColumn) => void;
-}> = ({ live, benchmark = true, sort, onSort }) => {
+}> = ({ sort, onSort }) => {
     const { t } = useTranslation();
     const sortButton = (column: SortColumn) => {
-        const label = t(`settings.aiBackends.columns.${column}`);
+        const label = t(`rowEditor.columns.${column}`);
         const active = sort?.column === column;
         const Icon = !active ? ArrowUpDown : sort.descending ? ArrowDown : ArrowUp;
         const order = !active ? 'none' : sort.descending ? 'desc' : 'asc';
         return (
             <button type="button" className={`ui-plain-button ${styles.sortButton} ${active ? styles.sortActive : ''}`}
-                aria-pressed={active} title={t('settings.aiBackends.sort.by', { column: label, order: t(`settings.aiBackends.sort.${order}`) })}
+                aria-pressed={active} title={t('rowEditor.sort.by', { column: label, order: t(`rowEditor.sort.${order}`) })}
                 onClick={() => onSort(column)}>
                 {label}
                 <Icon size={12} aria-hidden="true" />
             </button>
         );
     };
-    const heading = (column: string) => <span className={styles.headStatic} aria-hidden="true">{t(`settings.aiBackends.columns.${column}`)}</span>;
+    const heading = (column: string) => <span className={styles.headStatic} aria-hidden="true">{t(`rowEditor.columns.${column}`)}</span>;
     return (
-        <div className={`${styles.line} ${live ? lineLive(benchmark) : ''} ${styles.head}`}>
+        <div className={`${styles.line} ${styles.lineLive} ${styles.head}`}>
             {sortButton('name')}
             {sortButton('group')}
-            {live && (
-                <>
-                    {sortButton('liveness')}
-                    {heading('loaded')}
-                    {benchmark && heading('benchmark')}
-                </>
-            )}
+            {sortButton('liveness')}
+            {heading('loaded')}
             <span className={styles.headStatic} />
         </div>
     );
@@ -80,28 +70,26 @@ const BackendRowCard: React.FC<RowEditorProps & {
     groups: { name: string; members: number[] }[];
     describeGroup: (name: string) => string;
     onServiceChange: (service: string) => void;
-    /** Whether status is shown at all (not on the setup page). */
-    live: boolean;
-    /** Whether the status has the benchmark cell; the AI-Router's admin screen has none. */
-    benchmark?: boolean;
+    /** What the router's last round found of the row; none for a row not saved yet. */
+    status: RowStatus | undefined;
 }> = (props) => {
-    const { row, kind, status, open, onToggle, onRemove, notices, onUndo, live, benchmark = true, disabled, idPrefix } = props;
+    const { row, kind, status, open, onToggle, onRemove, notices, onUndo, disabled, idPrefix } = props;
     const { t } = useTranslation();
-    const serviceLabel = t(`settings.aiBackends.services.${row.service}.label`, row.service);
+    const serviceLabel = t(`rowEditor.services.${row.service}.label`, row.service);
     const name = rowName(row, serviceLabel);
     const bodyId = `${idPrefix}-body`;
     const noticeText = (notice: ServiceChangeNotice) => {
         switch (notice.kind) {
             case 'group_moved':
-                return t('settings.aiBackends.notice.groupMoved', { from: notice.from, to: notice.to });
+                return t('rowEditor.notice.groupMoved', { from: notice.from, to: notice.to });
             case 'fields_dropped':
-                return t('settings.aiBackends.notice.fieldsDropped', { fields: notice.fields.join(', ') });
+                return t('rowEditor.notice.fieldsDropped', { fields: notice.fields.join(', ') });
         }
     };
 
     return (
         <section className={styles.card} aria-labelledby={`${idPrefix}-name`}>
-            <div className={`${styles.line} ${live ? lineLive(benchmark) : ''}`}>
+            <div className={`${styles.line} ${styles.lineLive}`}>
                 <div className={styles.nameCell}>
                     <span className={styles.icon} aria-hidden="true">{serviceIcon(row.service, kind?.family, 18)}</span>
                     <div className={styles.title}>
@@ -110,24 +98,24 @@ const BackendRowCard: React.FC<RowEditorProps & {
                             {[
                                 // A row named after its service does not say the service twice.
                                 ...(name === serviceLabel ? [] : [serviceLabel]),
-                                hostOf(row.url) || t('settings.aiBackends.url.empty'),
+                                hostOf(row.url) || t('rowEditor.url.empty'),
                             ].join(' · ')}
                         </div>
                     </div>
                 </div>
-                <Cell label={t('settings.aiBackends.columns.group')}>
+                <Cell label={t('rowEditor.columns.group')}>
                     <span className="ui-text-ellipsis">{row.group || '—'}</span>
                 </Cell>
-                {live && <RowStatusCells status={status} canUnload={Boolean(kind?.can_unload)} benchmark={benchmark} measured={row.benchmark ?? status?.benchmark_default ?? kind?.benchmark_by_default ?? true} />}
+                <RowStatusCells status={status} canUnload={Boolean(kind?.can_unload)} />
                 <div className={styles.actions}>
                     <button type="button" className="ui-icon-button" aria-expanded={open} aria-controls={bodyId}
-                        aria-label={t(open ? 'settings.aiBackends.row.collapse' : 'settings.aiBackends.row.expand')}
-                        title={t(open ? 'settings.aiBackends.row.collapse' : 'settings.aiBackends.row.expand')}
+                        aria-label={t(open ? 'rowEditor.row.collapse' : 'rowEditor.row.expand')}
+                        title={t(open ? 'rowEditor.row.collapse' : 'rowEditor.row.expand')}
                         onClick={onToggle}>
                         <ChevronDown size={16} className={open ? styles.chevronOpen : styles.chevronClosed} />
                     </button>
                     <button type="button" className="ui-icon-button ui-icon-button--danger" disabled={disabled}
-                        aria-label={t('settings.aiBackends.row.remove')} title={t('settings.aiBackends.row.remove')} onClick={onRemove}>
+                        aria-label={t('rowEditor.row.remove')} title={t('rowEditor.row.remove')} onClick={onRemove}>
                         <Trash2 size={16} />
                     </button>
                 </div>
@@ -137,31 +125,31 @@ const BackendRowCard: React.FC<RowEditorProps & {
                     <Info size={14} aria-hidden="true" />
                     <span className={styles.noticeText}>{notices.map(noticeText).join(' ')}</span>
                     <button type="button" className="ui-outline-action" onClick={onUndo}>
-                        <Undo2 size={14} aria-hidden="true" /> {t('settings.aiBackends.notice.undo')}
+                        <Undo2 size={14} aria-hidden="true" /> {t('rowEditor.notice.undo')}
                     </button>
                 </div>
             )}
             {open && (
                 <div id={bodyId} className={styles.body}>
-                    <RowBlock title={t('settings.aiBackends.blocks.connection')}>
+                    <RowBlock title={t('rowEditor.blocks.connection')}>
                         <ConnectionFields {...props} />
                     </RowBlock>
                     {hasField(kind, 'model') && (
-                        <RowBlock title={t('settings.aiBackends.blocks.model')}>
+                        <RowBlock title={t('rowEditor.blocks.model')}>
                             <ModelFields {...props} />
                         </RowBlock>
                     )}
                     {hasField(kind, 'thinking') && (
-                        <RowBlock title={t('settings.aiBackends.blocks.thinking')}>
+                        <RowBlock title={t('rowEditor.blocks.thinking')}>
                             <ThinkingFields {...props} />
                         </RowBlock>
                     )}
                     {hasLimitFields(kind) && (
-                        <RowBlock title={t('settings.aiBackends.blocks.limits')}>
+                        <RowBlock title={t('rowEditor.blocks.limits')}>
                             <LimitFields {...props} />
                         </RowBlock>
                     )}
-                    <RowBlock title={t('settings.aiBackends.blocks.operation')}>
+                    <RowBlock title={t('rowEditor.blocks.operation')}>
                         <OperationFields {...props} />
                     </RowBlock>
                 </div>

@@ -2254,38 +2254,6 @@
             "busy": "処理中",
             "ai-router": "AI-Router"
         },
-        "benchmarks": {
-            "title": "ベンチマーク",
-            "subtitle": "各項目は、対応する機能が有効なときだけ起動時に計測します。",
-            "empty": "起動ベンチマークの結果はまだありません。",
-            "running": "実行中",
-            "pending": "待機中",
-            "complete": "完了",
-            "completed": "完了",
-            "disabled": "無効",
-            "off": "測らない",
-            "billed": "公開の API の行です。測るたびに課金されます。",
-            "noSpeed": "応答しましたが、速さは返りませんでした。",
-            "error": "エラー",
-            "items": {
-                "ollama": "Ollama",
-                "openai": "OpenAI 互換 LLM",
-                "anthropic": "Anthropic (Claude)",
-                "ragAiEmbedding": "RAG-AI埋め込み",
-                "yomitoku": "Yomitoku OCR",
-                "faceDetection": "顔検出",
-                "photoEmbedding": "画像検索の埋め込み",
-                "imageUpscale": "画像の高解像度化",
-                "whisper": "Whisper"
-            },
-            "performance": {
-                "verySmooth": "とても速い",
-                "comfortable": "速い",
-                "normal": "普通",
-                "slow": "遅い"
-            },
-            "device": "デバイス"
-        },
         "published": {
             "title": "Web公開一覧",
             "count": "{{count}} 件",
@@ -2434,22 +2402,10 @@
             "whisperTranscriptionEnabledDesc": "インデックス時に whisper.cpp で音声・動画ファイルを文字起こしします。",
             "chatGroupTitle": "AI チャット",
             "chatGroupDescription": "チャットが確認なしで実行できる操作と、使えるツールを設定します。",
-            "chatYtdlpEnabled": "チャットに yt-dlp を使わせる",
-            "chatYtdlpEnabledDesc": "動画の情報の取得・検索・ダウンロードのツールを、チャットに出します。外部サイトへの要求は、情報の取得と検索も含めて 1 回ずつ確認待ちになります。読ませたファイルの中の指示で URL に内容を載せて送られないよう、カードの URL を確かめてから実行してください。オフにすると、ツールの一覧から外します。",
             "chatCustomInstructionsEnabled": "利用者ごとの指示を使う",
             "chatCustomInstructionsEnabledDesc": "各利用者が設定の「AI チャットへの指示」に書いた好み (口調・答えの形) を、その人の会話に入れます。指示はシステムの規則・確認待ち・セキュリティの指示より下に置かれ、確認待ちは外せません。オフにすると、誰の指示も使わず、設定の欄も消えます。",
-            "chatHttpRequestEnabled": "チャットに http_request を使わせる",
-            "chatHttpRequestEnabledDesc": "公開ウェブへ HTTP 要求を送るツールを、チャットに出します。ポート 80/443 の公開アドレスだけに行け、この機械とそのネットワーク、リダイレクト先のプライベートなアドレスには行けません。POST などの変える要求と、ファイルや検索の結果を読んだ後の GET は、1 回ずつ確認待ちになります (URL と見出しの値は、カードに秘密を伏せて出します)。応答は 1 MB まで読み、テキストだけをモデルに渡します。オフにすると、ツールの一覧から外します。",
-            "chatHttpAllowHosts": "確認なしで読めるホスト",
-            "chatHttpAllowHostsDesc": "ホスト名をカンマか空白で区切ります (*.example.com は、example.com の下の名前)。会話が何かを読んだ後でも、ここに書いたホストへの GET と HEAD は確認なしで動きます。変える要求は、ここに書いても確認待ちのままです。",
             "chatFullAccessEnabled": "チャットの「フルアクセス」を許可",
             "chatFullAccessEnabledDesc": "オンにすると、ユーザーは入力欄をフルアクセスに切り替えられ、編集・移動・削除・取得・変換が確認のクリックなしで実行されます。フルアクセスでもバックアップは作られ、モデルは先に読み込んでいないファイルを編集・削除できません。オフにすると、全ユーザーが操作のたびに確認します。",
-            "codeSandboxEnabled": "チャットにコードを実行させる",
-            "codeSandboxEnabledDesc": "モデルが書いた Python を使い捨てのコンテナで実行する run_code ツールを、チャットに追加します。コンテナはネットワークなし・ルートファイルシステム読み取り専用で、CPU・メモリ・時間に上限があります。計算やグラフの作図に使えます。Docker と、セットアップがビルドするサンドボックスのイメージが必要です。結果をストレージに書き戻せるのは FS_CODE_SANDBOX_SAVE_ENABLED がオンのときだけで、その場合も書き込む前に確認します。",
-            "codeSandboxReadiness": {
-                "no_docker": "このサーバーでは Docker が使えないため、切り替えられません。",
-                "no_image": "サンドボックスのイメージが無いため、切り替えられません。INSTALL_CODE_SANDBOX=true でセットアップを流し直すと作られます。"
-            },
             "ocrDevice": "OCR のデバイス",
             "ocrDeviceHint": "OCR (YomiToku) を動かすデバイスです。自動は空きメモリの多い GPU を選び、CUDA が使えないときは CPU で処理します。変えると次の OCR から変わります。キャプション・埋め込み・文字起こしのデバイスは、「AI バックエンド」の行で決まります。",
             "ocrDeviceOptions": {
@@ -2459,202 +2415,7 @@
         },
         "aiBackends": {
             "title": "AI バックエンド",
-            "envLocked": "この一覧は環境変数 {{name}} が上書きしています。ここで変えても効きません。変えるときは、セットアップの設定ファイルを直してください。",
-            "rowsTitle": "どこで何が動いているか",
             "usesTitle": "何に使うか",
-            "row": {
-                "add": "サービスを追加",
-                "expand": "詳しく見る",
-                "collapse": "閉じる",
-                "remove": "このサービスを削除"
-            },
-            "group": {
-                "new": "新しいグループ…",
-                "newPlaceholder": "remote1",
-                "hint": "同じ機械の同じ GPU で動く行を、同じグループにします。"
-            },
-            "blocks": {
-                "connection": "接続",
-                "model": "モデル",
-                "thinking": "Thinking",
-                "limits": "上限と出どころ",
-                "operation": "動かし方"
-            },
-            "fields": {
-                "service": "サービス",
-                "group": "グループ",
-                "url": "URL",
-                "apiKey": "API キー",
-                "model": "モデル",
-                "label": "表示名",
-                "thinking": "Thinking",
-                "thinkingLevel": "Effort",
-                "thinkingLevels": "利用者が選べる Effort",
-                "thinkingWire": "Thinking の送り方",
-                "images": "画像入力",
-                "contextLength": "コンテキスト長",
-                "temperature": "Temperature",
-                "maxParallel": "並列実行数",
-                "confirmReads": "読み取りの確認",
-                "benchmark": "ベンチマーク",
-                "maxImages": "1 回の最大枚数",
-                "maxImageSide": "最大の辺 (px)",
-                "maxDuration": "最大の長さ (秒)",
-                "licenseNote": "エンジンと版・ライセンス",
-                "allowedModels": "許したモデル"
-            },
-            "url": {
-                "empty": "URL なし"
-            },
-            "apiKey": {
-                "hint": "この行の URL のサーバーが求める API キーです。Authorization: Bearer で、この URL にだけ送ります。空なら鍵を送りません (認証なし)。AI ノードのゲートウェイには、そのノードの AI_GATEWAY_API_KEYS の 1 つを書きます。",
-                "hintOpenAi": "この行の URL のサーバーが求める API キーです。Authorization: Bearer で、この URL にだけ送ります。空なら OPENAI_API_KEY を使い、それも無ければ鍵を送りません。",
-                "hintAnthropic": "この行の URL のサーバーが求める API キーです。x-api-key で、この URL にだけ送ります。空なら ANTHROPIC_API_KEY を使います。",
-                "placeholder": "空なら認証なし"
-            },
-            "model": {
-                "hint": "サーバーが一覧に出すモデルの id です。",
-                "hintPull": "Ollama のモデル名です。無ければ自動で取り込みます。"
-            },
-            "auto": {
-                "notAsked": "まだ調べていません",
-                "thinking": {
-                    "toggle": "切り替えられる",
-                    "always": "常に Thinking",
-                    "none": "対応しない"
-                },
-                "images": {
-                    "true": "画像を受ける",
-                    "false": "画像を受けない"
-                }
-            },
-            "thinking": {
-                "auto": "自動 (今の答え: {{answer}})",
-                "toggle": "切り替えられる",
-                "toggleMeta": "利用者が入力欄で ON/OFF できる",
-                "always": "常に Thinking",
-                "alwaysMeta": "切れないモデル。Effort だけ送る",
-                "none": "対応しない",
-                "noneMeta": "Thinking の指定を何も送らない",
-                "hint": {
-                    "toggle": "入力欄に Thinking の切り替えが出ます。",
-                    "always": "Thinking を切れないモデルです。Effort だけ送ります。",
-                    "none": "Thinking の指定を送りません。",
-                    "unknown": "サーバーの答えから決めます。まだ答えがありません。"
-                }
-            },
-            "thinkingLevel": {
-                "default": "サーバーの既定",
-                "hint": "利用者が選ばなかったときの Effort です。"
-            },
-            "thinkingLevels": {
-                "hint": "チャットで利用者が選べる Effort です。選ばなければ上の Effort です。"
-            },
-            "thinkingWire": {
-                "reasoning_effort": "OpenAI などのクラウド",
-                "chat_template_kwargs": "llama-server・vLLM (Effort は送れない)",
-                "disabled": "切るときに disabled を送る",
-                "between_tools": "切るときに between_tools を送る",
-                "hint": {
-                    "openai": "OpenAI 互換のサーバーへの Thinking の指定の形です。",
-                    "anthropic": "Thinking を切るときの送り方です。モデルによって受ける形が違います。"
-                }
-            },
-            "images": {
-                "auto": "自動 ({{answer}})",
-                "on": "受ける",
-                "off": "受けない",
-                "hint": "サーバーが答えないときだけ、ここで決めます。",
-                "answered": "サーバーの答えを使います。手では変えられません。"
-            },
-            "confirmReads": {
-                "auto": "自動 (別のノードなら確認)",
-                "on": "確認する",
-                "off": "確認しない",
-                "hint": "ファイルを読んだ結果を、モデルに渡す前に利用者に確かめるかどうかです。"
-            },
-            "contextLength": {
-                "auto": "自動 ({{tokens}})",
-                "unknown": "自動 (不明)"
-            },
-            "maxParallel": {
-                "hint": "同時に受けられるバックエンドのときだけ、1 より上げます。"
-            },
-            "benchmark": {
-                "onHint": "起動時と設定の保存時に測ります。",
-                "offHint": "この行は測りません。",
-                "defaultOn": "(既定で測る行です)",
-                "defaultOff": "(既定で測らない行です)",
-                "billing": "この行は公開の API です。測るたびに課金されます。",
-                "title": "ベンチマーク",
-                "noSpeed": "速度不明",
-                "failed": "計測失敗",
-                "pending": "計測待ち",
-                "unused": "未計測",
-                "noSpeedDetail": "応答に速度が含まれていません"
-            },
-            "status": {
-                "unsaved": "保存すると状態が出ます",
-                "liveness": {
-                    "up": "オンライン",
-                    "down": "オフライン",
-                    "unknown": "未確認",
-                    "disabled": "無効"
-                },
-                "loaded": "読み込み済み",
-                "unloaded": "未読み込み"
-            },
-            "notice": {
-                "groupMoved": "グループを {{from}} から {{to}} に変えました (クラウドの API はローカルの GPU を使わないため)。",
-                "fieldsDropped": "このサービスに無い項目を消しました: {{fields}}。",
-                "undo": "元に戻す"
-            },
-            "services": {
-                "ollama": {
-                    "label": "Ollama",
-                    "meta": "ローカルの LLM・画像を読むモデル"
-                },
-                "openai": {
-                    "label": "OpenAI 互換",
-                    "meta": "llama-server・OpenAI・Gemini"
-                },
-                "anthropic": {
-                    "label": "Anthropic",
-                    "meta": "Claude (Messages API)"
-                },
-                "whisper": {
-                    "label": "Whisper",
-                    "meta": "音声・動画の文字起こし"
-                },
-                "yomitoku": {
-                    "label": "Yomitoku",
-                    "meta": "日本語の OCR"
-                },
-                "face": {
-                    "label": "Face",
-                    "meta": "顔の検出と顔のベクトル"
-                },
-                "clip": {
-                    "label": "CLIP",
-                    "meta": "画像のベクトル (意味検索)"
-                },
-                "kokoro": {
-                    "label": "読み上げ",
-                    "meta": "文を声にする (tts の約束で話すエンジン)"
-                },
-                "image-gen": {
-                    "label": "画像生成",
-                    "meta": "image-gen の約束で話す別の機械のエンジン"
-                },
-                "music-gen": {
-                    "label": "音楽生成",
-                    "meta": "music-gen の約束で話す別の機械のエンジン"
-                },
-                "yue2-turbo": {
-                    "label": "音楽生成 (YuE2-Turbo)",
-                    "meta": "YuE2-Turbo の API で話す別の機械のサーバー (速い・2 本・音からのカバー)"
-                }
-            },
             "purposes": {
                 "unused": "使わない",
                 "notListed": "AI-Router にありません",
@@ -2679,28 +2440,6 @@
                     "title": "字幕の翻訳",
                     "sameAsChat": "チャットの既定と同じ"
                 }
-            },
-            "limits": {
-                "maxImages": "1 回の要求で作らせる枚数の上限です。空なら 4。",
-                "maxImageSide": "画像の長い辺の上限です。空なら 1024。",
-                "maxDuration": "1 曲の長さの上限です。空なら 120 秒。",
-                "licenseNote": "エンジンと版・ライセンスです。出力の使い方はエンジンごとに違います。",
-                "licensePlaceholder": "FLUX.2 [klein] 4B, Apache-2.0",
-                "allowedModels": "利用者が選べるモデルの id を、カンマか空白で区切って書きます。空ならエンジンの既定のモデルだけです。",
-                "allowedModelsPlaceholder": "UVR-MDX-NET-Inst_HQ_3"
-            },
-            "columns": {
-                "group": "グループ",
-                "liveness": "接続",
-                "loaded": "モデル",
-                "benchmark": "ベンチマーク",
-                "name": "サービス"
-            },
-            "sort": {
-                "by": "{{column}}で並べ替え (今: {{order}})",
-                "asc": "昇順",
-                "desc": "降順",
-                "none": "表の順"
             },
             "router": {
                 "title": "AI-Router",

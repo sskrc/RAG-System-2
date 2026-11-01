@@ -1,14 +1,14 @@
 import type { BackendRow } from './kinds';
-import type { AiBackendRowStatus } from './rowStatus';
+import type { RowStatus } from '../../../api/types';
 
 /** The columns the rows' table sorts by. */
 export type SortColumn = 'name' | 'group' | 'liveness';
 /** How the table is sorted; null is the table's own order (the saved one). */
 export type RowSort = { column: SortColumn; descending: boolean } | null;
 
-/** Reachable first, then the ones nobody has checked, switched off, down; a row not saved yet last. */
-const LIVENESS_RANK: Record<AiBackendRowStatus['liveness'], number> = { up: 0, unknown: 1, disabled: 2, down: 3 };
-const UNSAVED_RANK = 4;
+/** Reachable first, then the ones nobody has checked, then down; a row not saved yet last. */
+const LIVENESS_RANK: Record<RowStatus['liveness'], number> = { up: 0, unknown: 1, down: 2 };
+const UNSAVED_RANK = 3;
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -21,7 +21,7 @@ export function sortedIndices(
     rows: BackendRow[],
     sort: RowSort,
     nameOf: (index: number) => string,
-    statusOf: (row: BackendRow) => AiBackendRowStatus | undefined,
+    statusOf: (row: BackendRow) => RowStatus | undefined,
 ): number[] {
     const indices = rows.map((_, index) => index);
     if (!sort) return indices;

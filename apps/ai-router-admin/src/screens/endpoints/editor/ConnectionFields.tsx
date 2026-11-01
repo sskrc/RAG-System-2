@@ -4,14 +4,14 @@ import { KeyRound } from 'lucide-react';
 import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
 import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
 import GroupPicker from './GroupPicker';
-import RowField from './RowField';
+import RowField from '../../../components/RowField';
 import type { RowEditorProps } from './rowEditor';
 import styles from './ConnectionFields.module.css';
 
 /** How a row's key travels, where it is not `Authorization: Bearer` with nothing in its place when empty. */
 const KEY_HINTS: Record<string, string> = {
-    openai: 'settings.aiBackends.apiKey.hintOpenAi',
-    anthropic: 'settings.aiBackends.apiKey.hintAnthropic',
+    openai: 'rowEditor.apiKey.hintOpenAi',
+    anthropic: 'rowEditor.apiKey.hintAnthropic',
 };
 
 /**
@@ -31,24 +31,24 @@ const ConnectionFields: React.FC<RowEditorProps & {
     const id = (field: string) => `${idPrefix}-${field}`;
     return (
         <>
-            <RowField label={t('settings.aiBackends.fields.service')} htmlFor={id('service')}>
+            <RowField label={t('rowEditor.fields.service')} htmlFor={id('service')}>
                 <SelectMenu id={id('service')} value={row.service} options={serviceOptions} disabled={disabled} onChange={onServiceChange} />
             </RowField>
-            <RowField label={t('settings.aiBackends.fields.group')} htmlFor={id('group')} hint={t('settings.aiBackends.group.hint')}>
+            <RowField label={t('rowEditor.fields.group')} htmlFor={id('group')} hint={t('rowEditor.group.hint')}>
                 <GroupPicker id={id('group')} value={row.group} groups={groups} describe={describeGroup} disabled={disabled}
                     onChange={(group) => onPatch({ group })} />
             </RowField>
-            <RowField wide label={t('settings.aiBackends.fields.url')} htmlFor={id('url')}>
+            <RowField wide label={t('rowEditor.fields.url')} htmlFor={id('url')}>
                 <input id={id('url')} type="text" className="glass-input" disabled={disabled}
                     value={row.url} placeholder={kind?.url_example}
                     onChange={(e) => onPatch({ url: e.target.value })} />
             </RowField>
-            <RowField wide label={<span className={styles.keyLabel}><KeyRound size={12} aria-hidden="true" /> {t('settings.aiBackends.fields.apiKey')}</span>}
-                htmlFor={id('key')} hint={t(KEY_HINTS[kind?.service ?? ''] ?? 'settings.aiBackends.apiKey.hint')}>
+            <RowField wide label={<span className={styles.keyLabel}><KeyRound size={12} aria-hidden="true" /> {t('rowEditor.fields.apiKey')}</span>}
+                htmlFor={id('key')} hint={t(KEY_HINTS[kind?.service ?? ''] ?? 'rowEditor.apiKey.hint')}>
                 <input id={id('key')} type="password" autoComplete="off" className="glass-input" disabled={disabled}
                     value={row.api_key || ''}
-                    // The setup page sends a configured key as '' (it keeps it when left blank).
-                    placeholder={row.api_key === '' ? t('setup.fields.secretConfigured') : t('settings.aiBackends.apiKey.placeholder')}
+                    // The router sends a key that is set as '' (saved as shown, it is kept).
+                    placeholder={row.api_key === '' ? t('rowEditor.apiKey.configured') : t('rowEditor.apiKey.placeholder')}
                     onChange={(e) => onPatch(e.target.value ? { api_key: e.target.value } : {}, e.target.value ? [] : ['api_key'])} />
             </RowField>
         </>

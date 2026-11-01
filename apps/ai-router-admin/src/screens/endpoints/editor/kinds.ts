@@ -1,5 +1,5 @@
 import { AI_SERVICE_TRAITS } from '@rag-system/ai-types/aiSettings';
-import type { AiEndpoint, Purpose, RowField, ServiceTraits } from '@rag-system/ai-types/aiSettings';
+import type { AiEndpoint, RowField, ServiceTraits } from '@rag-system/ai-types/aiSettings';
 
 /**
  * What each service of an endpoint row is: which fields its row carries and
@@ -8,17 +8,10 @@ import type { AiEndpoint, Purpose, RowField, ServiceTraits } from '@rag-system/a
  * service's name to decide what to draw; it reads the row of this table.
  */
 
-export type { Purpose, RowField };
+export type { RowField };
 export type AiServiceKind = ServiceTraits;
 /** The row as the settings hold it. */
 export type BackendRow = AiEndpoint;
-
-/**
- * Every use the "何に使うか" panel assigns rows to, in the order it lists
- * them. Speech, separation and the generators are not assigned: every row
- * of their service is used (ai-purpose-assignments-2026-10-26.md).
- */
-export const PURPOSES: readonly Purpose[] = ['chat', 'caption', 'subtitle_translation'];
 
 export const SERVICE_KINDS: readonly AiServiceKind[] = AI_SERVICE_TRAITS;
 

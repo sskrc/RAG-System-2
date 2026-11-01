@@ -59,52 +59,13 @@ const backends = [
   },
 ];
 
-// Every kind of endpoint row: an Ollama LLM (assigned the chat and the captions), an
-// OpenAI-compatible one (key, temperature, context length, confirm reads),
-// an Anthropic one, and the four batch services on two GPU groups. Every row
-// has an id: the AI backends section finds each row's state by it.
-const aiEndpoints = [
-  { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'gemma4:e4b', id: 'llm-gemma4' },
-  { service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'gpt-5-mini', id: 'llm-openai', label: 'OpenAI (cloud)',
-    api_key: 'sk-fixture-0000', temperature: '0.2', context_length: 128000, confirm_reads: true },
-  { service: 'anthropic', url: 'https://api.anthropic.com', group: 'cloud', model: 'claude-sonnet-5-5', id: 'llm-claude', label: 'Claude Sonnet',
-    api_key: 'sk-ant-fixture', thinking: 'always', thinking_level: 'medium' },
-  { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'svc-whisper' },
-  { service: 'yomitoku', url: 'http://127.0.0.1:8601', group: 'gpu1', id: 'svc-yomitoku' },
-  { service: 'face', url: 'http://127.0.0.1:8602', group: 'gpu2', id: 'svc-face' },
-  { service: 'clip', url: 'http://127.0.0.1:8603', group: 'gpu2', id: 'svc-clip' },
-  { service: 'kokoro', url: 'http://127.0.0.1:8605', group: 'gpu1', id: 'svc-kokoro' },
-  { service: 'image-gen', url: 'http://192.168.5.4:9001/image-gen', group: 'remote1', id: 'svc-imagegen', max_images: 4, max_image_side: 1024, license_note: 'FLUX.2 [klein] 4B, Apache-2.0' },
-  { service: 'music-gen', url: 'http://192.168.5.4:9001/music-gen', group: 'remote1', id: 'svc-musicgen', max_duration: 180 },
-];
-
-// GET /api/fs/config/ai-backends (api/ai_backends.rs AiBackendsReport): what the
-// backend knows about each saved row (the liveness sweep's copy, the server's
-// answers) and where each use goes. One row of each state: reachable and
-// loaded, a hosted API, one that cannot be reached.
-const rowState = (id, service, reach, liveness, loaded, auto, benchmark_default = true, benchmark = undefined) =>
-  ({ id, service, reach, liveness, ...(loaded === null ? {} : { loaded }), benchmark_default, ...(auto ? { auto } : {}), ...(benchmark ? { benchmark } : {}) });
+// GET /api/fs/config/ai-backends (api/ai_backends.rs AiBackendsReport): where
+// each use goes, what a use can be assigned, and the router's state. The
+// endpoint rows are AI-Router's, on its own admin screen (apps/ai-router-admin).
 const routerModel = (id, label, state, external, patch) =>
   ({ id, label, kind: 'row', state, external, purposes: patch.images === false ? ['chat', 'subtitle_translation'] : ['chat', 'caption', 'subtitle_translation'], ...patch });
-const item = (key, patch) => ({ key, enabled: true, status: 'complete', ...patch });
 const aiBackendsStatus = {
-  rows: [
-    rowState('llm-gemma4', 'ollama', 'this_machine', 'up', true, { images: true, context_length: 32768, thinking: 'toggle', thinking_wire: null }, true,
-      item('llm:llm-gemma4', { metric_value: 41.8, metric_label: 'tok/s' })),
-    rowState('llm-openai', 'openai', 'hosted_api', 'down', null, { images: null, context_length: null, thinking: 'none', thinking_wire: null }, false,
-      item('llm:llm-openai', { status: 'error', error: 'connection refused' })),
-    rowState('llm-claude', 'anthropic', 'hosted_api', 'up', null, { images: null, context_length: null, thinking: 'always', thinking_wire: null }, false,
-      item('llm:llm-claude', { reason: 'off' })),
-    rowState('svc-whisper', 'whisper', 'this_machine', 'up', false, undefined, true, item('whisper', { metric_value: 18.5, metric_label: '× realtime' })),
-    rowState('svc-yomitoku', 'yomitoku', 'this_machine', 'up', false, undefined, true, item('yomitoku', { metric_value: 2.4, metric_label: 'pages/s' })),
-    rowState('svc-face', 'face', 'this_machine', 'up', false, undefined, true, item('face_detection', { metric_value: 31.2, metric_label: 'images/s' })),
-    rowState('svc-clip', 'clip', 'this_machine', 'down', false, undefined, true, item('photo_embedding', { status: 'error', error: 'connection refused' })),
-    rowState('svc-kokoro', 'kokoro', 'this_machine', 'up', false, undefined, true, item('kokoro:svc-kokoro', { status: 'running' })),
-    rowState('svc-imagegen', 'image-gen', 'other_node', 'up', false, undefined, false, item('image-gen:svc-imagegen', { reason: 'off' })),
-    rowState('svc-musicgen', 'music-gen', 'other_node', 'unknown', null, undefined, false),
-  ],
   // AI-Router's models (what a use is assigned): its LLM rows, then its bundles.
-  // Not the app's table above: the ids happen to be the same in this fixture.
   models: [
     routerModel('llm-gemma4', 'gemma4:e4b', 'up', false, { model: 'gemma4:e4b', images: true }),
     routerModel('llm-openai', 'OpenAI (cloud)', 'down', true, { model: 'gpt-5-mini' }),
@@ -149,8 +110,6 @@ const runtimeConfig = {
   image_upscale_enabled: false,
   audio_separation_enabled: true,
   ai_chat_full_access_enabled: true,
-  code_sandbox_enabled: false,
-  ai_chat_ytdlp_enabled: true,
   api_port: 3000,
   ai_processing_enabled: true,
   image_ai_processing_enabled: true,
@@ -164,7 +123,6 @@ const runtimeConfig = {
   ai_index_max_image_pixels: 1572864,
   ai_index_video_frame_interval_seconds: 60,
   ai_index_batch_size: 128,
-  ai_endpoints: aiEndpoints,
   ai_assignments: { chat: 'llm-gemma4', caption: ['llm-gemma4'] },
   external_services: externalServices,
   ai_chat_provider: 'ollama',
@@ -229,8 +187,8 @@ const settingsReady = `/\\d Mbps/.test(document.body.innerText) && !!document.qu
 // --- setup wizard ---------------------------------------------------------
 
 // What /api/setup/defaults sends (bootstrap/setup.rs get_setup_defaults): the
-// settings with the secrets taken out (an endpoint's key sent as '', backends
-// without the Google secrets) and the names of the rows that had one.
+// settings with the secrets taken out (backends without the Google secrets) and
+// the names of the settings that had one.
 const setupDefaults = {
   mount_point: '/mnt/rag',
   auth_enabled: true,
@@ -247,8 +205,6 @@ const setupDefaults = {
   image_upscale_enabled: true,
   audio_separation_enabled: true,
   ai_chat_full_access_enabled: true,
-  code_sandbox_enabled: false,
-  ai_chat_ytdlp_enabled: true,
   api_port: 3000,
   ai_processing_enabled: true,
   image_ai_processing_enabled: true,
@@ -284,10 +240,9 @@ const setupDefaults = {
       storage_pools: [{ path: '/srv/rag-data/files', group: 'default' }, { path: '/srv/rag-data/files2', group: 'default' }] },
     { name: 'home', backend_type: 'fs', path: '/home/shared', owner_uid: 1000, owner_gid: 1000, acl: { '*': ['Read'] } },
   ],
-  ai_endpoints: aiEndpoints.map((row) => (row.api_key ? { ...row, api_key: '' } : row)),
   ai_assignments: { chat: 'llm-gemma4', caption: ['llm-gemma4'] },
   external_services: externalServices,
-  configured_secrets: ['ai_endpoints', 'oidc_client_secret'],
+  configured_secrets: ['oidc_client_secret'],
 };
 
 const setupRoutes = async (url, request) => {
@@ -346,39 +301,6 @@ export const adminScenarios = {
     act: async (cdp) => {
       await click(cdp, `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'SMBアクセスを有効化' || b.textContent.trim() === 'Enable SMB access')`);
       if (!(await waitFor(cdp, `!!document.querySelector('[role=dialog][aria-modal=true] input[type=password]')`, 15000))) throw new Error('SMB modal did not open');
-    },
-  },
-  // The AI backends section with its three model rows open (W, T, X).
-  'settings-ai-backends': {
-    path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
-    act: async (cdp) => {
-      for (const name of ['gemma4:e4b', 'OpenAI (cloud)', 'Claude Sonnet', '読み上げ', '画像生成', '音楽生成']) {
-        const toggle = `[...document.querySelectorAll('section')].find((s) => s.querySelector('[id$=-name]')?.textContent.trim() === ${JSON.stringify(name)})?.querySelector('button[aria-expanded]')`;
-        await evaluate(cdp, `(${toggle})?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
-        await sleep(500);
-        await click(cdp, toggle);
-        if (!(await waitFor(cdp, `(${toggle})?.getAttribute('aria-expanded') === 'true'`, 10000))) throw new Error(`row ${name} did not open`);
-      }
-    },
-  },
-  // The AI backends rows closed: the list read as a table (name, connection, model, benchmark).
-  'settings-ai-backends-rows': {
-    path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
-    act: async (cdp) => {
-      await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'どこで何が動いているか' || h.textContent.trim() === 'Where things run')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
-      await sleep(500);
-    },
-  },
-  // The rows sorted by connection: reachable first, the heading marked.
-  'settings-ai-backends-sorted': {
-    path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
-    act: async (cdp) => {
-      await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'どこで何が動いているか' || h.textContent.trim() === 'Where things run')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
-      const sortBy = `[...document.querySelectorAll('button[aria-pressed]')].find((b) => b.textContent.trim() === '接続' || b.textContent.trim() === 'Connection')`;
-      await click(cdp, sortBy);
-      if (!(await waitFor(cdp, `(${sortBy})?.getAttribute('aria-pressed') === 'true'`, 10000))) throw new Error('did not sort');
-      await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'どこで何が動いているか' || h.textContent.trim() === 'Where things run')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
-      await sleep(500);
     },
   },
   // "何に使うか": the three uses, one dropdown each. The chat takes one row
@@ -479,10 +401,11 @@ export const adminScenarios = {
       await sleep(300);
     },
   },
-  'settings-ai-backends-rows-mobile': {
+  // The AI section on a phone: AI-Router's address, token and state, then the uses.
+  'settings-ai-router-mobile': {
     path: '/settings', mobile: true, user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
     act: async (cdp) => {
-      await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'どこで何が動いているか' || h.textContent.trim() === 'Where things run')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
+      await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'AI-Router')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
       await sleep(500);
     },
   },

@@ -2304,19 +2304,6 @@ textarea::-webkit-scrollbar-thumb:hover {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
 }
 
-.bench-head {
-  flex-direction: row;
-  align-items: flex-start;
-}
-
-.bench-name {
-  max-width: 180px;
-}
-
-.bench-binary {
-  max-width: 220px;
-}
-
 .treemap-card {
   min-height: 700px;
 }
@@ -2348,23 +2335,6 @@ textarea::-webkit-scrollbar-thumb:hover {
 @media (max-width: 768px) {
   .dash-card-grid {
     grid-template-columns: 1fr;
-  }
-
-  .bench-head {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .bench-name {
-    max-width: 100%;
-  }
-
-  .bench-binary {
-    max-width: 100%;
-  }
-
-  .bench-value {
-    max-width: 100%;
   }
 
   .treemap-card {

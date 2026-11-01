@@ -116,7 +116,6 @@ build_web_apps() {
   if [[ "$admin" == "true" ]]; then
     admin_hash="$(find apps/ai-router-admin/src apps/ai-router-admin/public apps/ai-router-admin/index.html \
       apps/ai-router-admin/vite.config.ts apps/ai-router-admin/package.json apps/ai-router-admin/tsconfig*.json \
-      apps/frontend-web/src apps/frontend-web/package.json \
       apps/ui-kit/src apps/ui-kit/package.json apps/ui-kit/tsconfig*.json \
       apps/ai-types/src apps/ai-types/package.json apps/ai-types/tsconfig*.json \
       package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc \
@@ -125,12 +124,10 @@ build_web_apps() {
       log "AI-Router admin build is up to date; skipping pnpm install/build"
     else
       admin_stale=true
-      # The admin screen still builds from sources of frontend-web (its
-      # `@rag-web` alias, vite.config.ts: the endpoint table's row editor, which
-      # 段 C5 moves into the admin screen), and those import packages that only
-      # frontend-web's node_modules link. Until then its install takes
-      # frontend-web's packages too.
-      filters+=(--filter 'ai-router-admin...' --filter 'web_ui...')
+      # The admin screen reads no file of frontend-web (ai-router-2026-11-01.md
+      # C5): its install is its own packages and the workspace packages it
+      # depends on (ui-kit, ai-types).
+      filters+=(--filter 'ai-router-admin...')
     fi
   fi
   if ((${#filters[@]} > 0)); then

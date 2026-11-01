@@ -30,6 +30,13 @@
   padding: var(--space-5);
 }
 
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .keyLabel {
   display: inline-flex;
   align-items: center;
@@ -86,4 +93,31 @@
 .kindName {
   min-width: 6em;
   color: var(--text-primary);
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+}
+
+.good {
+  color: var(--success);
+}
+
+.bad {
+  color: var(--danger);
+}
+
+.quiet {
+  color: var(--text-muted);
 }

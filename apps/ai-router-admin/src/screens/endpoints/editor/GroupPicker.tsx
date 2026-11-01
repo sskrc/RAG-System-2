@@ -26,7 +26,7 @@ const GroupPicker: React.FC<{
     const [draft, setDraft] = useState('');
     const options: SelectMenuOption[] = [
         ...groups.map((group) => ({ value: group.name, icon: Layers, label: group.name, meta: describe(group.name) })),
-        { value: NEW_GROUP, icon: Plus, label: t('settings.aiBackends.group.new') },
+        { value: NEW_GROUP, icon: Plus, label: t('rowEditor.group.new') },
     ];
     if (typing) {
         // The name applies as it is typed; no confirm button to press.
@@ -38,7 +38,7 @@ const GroupPicker: React.FC<{
                     type="text"
                     className="glass-input"
                     value={draft}
-                    placeholder={t('settings.aiBackends.group.newPlaceholder')}
+                    placeholder={t('rowEditor.group.newPlaceholder')}
                     autoFocus
                     onChange={(e) => {
                         setDraft(e.target.value);
@@ -59,7 +59,7 @@ const GroupPicker: React.FC<{
             value={value}
             options={options}
             disabled={disabled}
-            ariaLabel={t('settings.aiBackends.fields.group')}
+            ariaLabel={t('rowEditor.fields.group')}
             onChange={(next) => (next === NEW_GROUP ? setTyping(true) : onChange(next))}
         />
     );
