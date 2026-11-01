@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { backendSources } from '../../../__tests__/backendSource';
 import { routes, type Method, type Route } from '../routes';
 
 // The routes the frontend calls, held to the routes the backend declares
@@ -16,7 +17,6 @@ import { routes, type Method, type Route } from '../routes';
 // function mounted under several prefixes, so reading the source finds them all.
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-const backendSrc = join(here, '../../../../../backend-rs/src');
 const frontendSrc = join(here, '../../..');
 
 const walk = (dir: string, keep: (path: string) => boolean): string[] =>
@@ -26,7 +26,7 @@ const walk = (dir: string, keep: (path: string) => boolean): string[] =>
         return keep(path) ? [path] : [];
     });
 
-const backend = walk(backendSrc, (path) => path.endsWith('.rs')).map((path) => readFileSync(path, 'utf8')).join('\n');
+const backend = backendSources('src');
 const frontend = walk(frontendSrc, (path) => /\.(ts|tsx)$/.test(path) && !path.endsWith('routes.ts'))
     .map((path) => readFileSync(path, 'utf8')).join('\n');
 

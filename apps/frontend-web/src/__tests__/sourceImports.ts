@@ -7,7 +7,9 @@ import ts from 'typescript';
  * from: static imports, `export … from`, `import()`, `require()`, `import type`
  * and the `vi.mock` family, read with the TypeScript parser so a path in a
  * comment or a string is not one. (The chat package keeps the same reading for
- * its own boundary, `apps/chat-ui/src/__tests__/sourceGraph.ts`.)
+ * its own boundary, `apps/chat-ui/src/__tests__/sourceGraph.ts`, a copy in the
+ * AI-Router's repository; `sourceImportsCopy.test.ts` holds this one to the
+ * cases that the chat's `sourceGraphCopy.test.ts` holds that one to.)
  *
  * Not a test file: the tests import it.
  */

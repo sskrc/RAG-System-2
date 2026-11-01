@@ -2,6 +2,13 @@
 // protocol (Node 22's own WebSocket, no npm package), every /api request of
 // the app answered by mockApi, offsite requests failed, and the helpers the
 // checks and screens use to act on the page. See README.md.
+//
+// The generic half (everything but the mock of the app's API: `launch`, `evaluate`,
+// `waitFor`, `byText`, `click`, `stepper` and the rest of the helpers) is copied
+// as apps/e2e-kit/chrome.mjs in the AI-Router's repository for its own checks. A
+// fix to one is made to the other, and e2eLibCopy.test.ts (src/__tests__) holds
+// this half to the fingerprint that the AI-Router's e2eKitCopy.test.ts holds the
+// copy to (ai-router-split-2026-11-02.md).
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, statSync, mkdirSync, rmSync } from 'node:fs';
 import { join, basename } from 'node:path';

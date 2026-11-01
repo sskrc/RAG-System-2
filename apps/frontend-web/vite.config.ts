@@ -412,6 +412,32 @@ const chatSimulationPagesPlugin = (): Plugin => {
   }
 }
 
+// The script that stamps the theme before the first paint. It is the kit's
+// (apps/ui-kit/assets/theme-init.js, which the kit's own test holds to its theme
+// table), read through the package's `exports` table and served at the site's
+// root, where index.html asks for it. No copy is kept in `public/`: the build
+// writes it into the bundle, the dev server answers for it. It stays a file
+// and not an inline script for the page's policy (`script-src 'self'`).
+const themeInitPlugin = (): Plugin => {
+  const read = () => fs.readFileSync(createRequire(import.meta.url).resolve('@rag-system/ui-kit/assets/theme-init.js'))
+  return {
+    name: 'theme-init',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if ((req.url ?? '').split('?')[0] !== '/theme-init.js') {
+          next()
+          return
+        }
+        res.setHeader('Content-Type', 'text/javascript')
+        res.end(read())
+      })
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'theme-init.js', source: read() })
+    },
+  }
+}
+
 // The paths proxied to the backend and to Collabora: one table for Caddy and
 // for this server (architecture-review-proxy-routes-2026-10-30.md).
 const proxyRoutes = (
@@ -440,7 +466,7 @@ export default defineConfig(({ mode }) => {
       // Matches tsconfig.app.json; Vite's default would down-level for nothing.
       target: 'es2022',
     },
-    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), mermaidFramePlugin(), chatSimulationPagesPlugin(), ruffleCorsPlugin(), spaPolicyMetaPlugin()],
+    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), mermaidFramePlugin(), chatSimulationPagesPlugin(), themeInitPlugin(), ruffleCorsPlugin(), spaPolicyMetaPlugin()],
     define: {
       // NODE_ENV first and explicitly: the blanket `process.env` replacement
       // below turns every other read into `({}).X`, and a library that checks
