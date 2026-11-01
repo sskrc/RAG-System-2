@@ -32,9 +32,9 @@ fn files_of(state: &ServerChat, uid: u32, session: &str) -> Result<Vec<ListedFil
 
 /// What the files are, in a word.
 fn kind_label(name: &str, mime: &str, kind: &str) -> &'static str {
-    match super::media::media_kind_of(name, Some(mime)) {
-        Some(super::media::MediaKind::Video) => "動画",
-        Some(super::media::MediaKind::Audio) => "音声",
+    match super::media_kind::media_kind_of(name, Some(mime)) {
+        Some(super::media_kind::MediaKind::Video) => "動画",
+        Some(super::media_kind::MediaKind::Audio) => "音声",
         None => match kind {
             "image" => "画像",
             "text" => "テキスト",
@@ -133,12 +133,12 @@ pub(super) async fn read_text(file: &ChatFile, max_chars: usize) -> Result<Strin
         || file.name.ends_with(".log")
         || file.name.ends_with(".json");
     if !is_text {
-        if let Some(kind) = super::media::media_kind_of(&file.name, Some(&file.mime)) {
+        if let Some(kind) = super::media_kind::media_kind_of(&file.name, Some(&file.mime)) {
             return Ok(format!(
                 "{} は{}のファイルです。中身は media_transcript{} に {} を渡すと読めます。",
                 file.name,
-                if kind == super::media::MediaKind::Video { "動画" } else { "音声" },
-                if kind == super::media::MediaKind::Video { " / video_frames" } else { "" },
+                if kind == super::media_kind::MediaKind::Video { "動画" } else { "音声" },
+                if kind == super::media_kind::MediaKind::Video { " / video_frames" } else { "" },
                 file.reference(),
             ));
         }
@@ -157,11 +157,11 @@ pub(super) async fn open_original(
     file: &ChatFile,
     query: &str,
     max_chars: usize,
-    models: &TurnModels,
+    row: Option<&str>,
     language: super::language::Language,
 ) -> Result<OriginalFileContent, ToolError> {
     if super::image_copy::can_copy(&file.extension()) {
-        return Ok(super::fs_helpers::analyze_image_at(state, uid, &file.name, &file.path, &file.extension(), query, models, language).await?);
+        return Ok(super::fs_helpers::analyze_image_at(state, uid, &file.name, &file.path, &file.extension(), query, row, language).await?);
     }
     Ok(OriginalFileContent { text: read_text(file, max_chars).await?, llm_images: Vec::new() })
 }

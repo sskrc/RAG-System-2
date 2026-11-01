@@ -28,8 +28,6 @@ pub struct ServerState {
     /// The recordings each user has on their way, for the limit of how many
     /// at once.
     pub(super) upload_slots: super::uploads::UploadSlots,
-    /// The media tools' transcriptions running, and the sections kept.
-    pub(super) transcriptions: Transcriptions,
     /// The recordings of voice input being transcribed, one per user.
     pub(super) voice_inputs: super::voice::VoiceInputs,
     /// The short tokens made for the conversations' turns on AI-Router.
@@ -47,7 +45,6 @@ impl Default for ServerState {
             gpu_priority: Default::default(),
             reads: Default::default(),
             upload_slots: Default::default(),
-            transcriptions: Default::default(),
             voice_inputs: Default::default(),
             router_sessions: Default::default(),
         }
@@ -128,7 +125,10 @@ impl ServerChat {
             pending: Arc::new(super::server_ports::SqlitePending { store: app.ai_chat_store.clone() }),
             chat_files: Arc::new(super::server_ports::PoolChatFiles { store: app.ai_chat_store.clone(), storage: app.storage.clone() }),
             own: Arc::new(super::server_ports::ServerHosts { app: app.clone(), chat: chat.clone() }),
-            code_files: Arc::new(super::code_files::ServerCodeFiles { app: app.clone(), chat: chat.clone() }),
+            code_files: Arc::new(super::server_ports::NoCodeFiles),
+            #[cfg(not(test))]
+            images: Arc::new(super::server_ports::NoImageCopies),
+            #[cfg(test)]
             images: Arc::new(super::server_ports::ServerImages),
         };
         Self { liveness: app.liveness.clone(), app, chat, core }

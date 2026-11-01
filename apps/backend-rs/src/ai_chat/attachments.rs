@@ -211,10 +211,9 @@ pub(super) async fn prepare_attachment_context(
     state: &ServerChat,
     uid: u32,
     request: &ChatRequest,
-    models: Option<&TurnModels>,
+    router_row: Option<&str>,
     query_text: &str,
     language: super::language::Language,
-    progress: &Progress,
     on_router: &[bool],
 ) -> ChatAttachmentContext {
     let mut text_blocks = Vec::new();
@@ -224,16 +223,7 @@ pub(super) async fn prepare_attachment_context(
     // documents', the text files' and the shared camera frame's, which is
     // looked at once, by us.
     let needs_image_analysis = request.attachments.iter().any(|att| att.live && is_image_attachment(att));
-    let caption_model = match (needs_image_analysis, models) {
-        (true, Some(models)) => match resolve_image_model(state, models).await {
-            Ok(model) => Some(model),
-            Err(error) => {
-                tracing::warn!(%error, "chat image model resolution failed");
-                None
-            }
-        },
-        _ => None,
-    };
+    let can_describe = needs_image_analysis;
 
     // A shared camera frame is one picture of the moment: the first, as an
     // image no larger than a still from the composer's camera.
@@ -251,7 +241,6 @@ pub(super) async fn prepare_attachment_context(
         }
         // A recording the router did not take has no words to give.
         if att.upload_id.as_deref().map(str::trim).is_some_and(|id| !id.is_empty()) {
-            let _ = (uid, progress);
             continue;
         }
         let name = att.name.trim();
@@ -280,13 +269,14 @@ pub(super) async fn prepare_attachment_context(
                 continue;
             }
             if is_image_attachment(att) {
-                if let Some(model) = caption_model.as_ref() {
-                    // A converted copy, not the bytes sent (SC-25).
+                if can_describe {
+                    // A converted copy, not the bytes sent (SC-25), described by a model
+                    // of the router's that takes images.
                     let copy = super::image_copy::from_bytes(bytes, &mime_l).await;
                     if let Ok(caption) = match copy {
                         Ok(copy) => {
                             let prompt = language.image_description_prompt(query_text);
-                            analyze_image(state, model, uid, &copy.bytes, copy.mime, &prompt).await
+                            super::router_vision::describe(state, uid, &copy.bytes, copy.mime, &prompt, router_row).await
                         }
                         Err(error) => Err(error),
                     } {
@@ -562,10 +552,9 @@ mod document_tests {
             &state,
             1000,
             &request,
-            Some(&TurnModels::for_test(&state)),
+            None,
             "読んで",
             super::super::language::Language::Ja,
-            &Progress::Silent,
             &[],
         )
         .await;

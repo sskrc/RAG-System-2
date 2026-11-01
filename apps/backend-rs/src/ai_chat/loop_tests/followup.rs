@@ -103,8 +103,10 @@ mod tests {
             &request("op-no", "rejected"),
             language::Language::Ja,
         ));
-        assert!(system.starts_with("直前の確認待ち操作は拒否"));
+        assert!(system.starts_with("ユーザーは直前の確認待ち操作を拒否しました"));
+        assert!(system.contains("変更は何も行われていません") && system.contains("確認待ちは終わっています"), "a model is told it is over: {system}");
         assert!(details.contains("操作種別: delete_file"));
+        assert!(details.contains("結果: ユーザーがこの操作を拒否しました。実行されていません。"), "and the result says so too: {details}");
         assert!(take_pending_operation(&state, "op-no", 1000).is_err());
     }
 

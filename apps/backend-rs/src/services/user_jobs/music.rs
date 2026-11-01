@@ -12,6 +12,11 @@
 //! it, read by the dialect's reader (`music_score`) and headed by how it was
 //! made ([`ScoreRecord`]).
 
+// Dead since the chat's generation and music tools moved to AI-Router (chat-on-ai-router-2026-11-01.md):
+// what only they asked for. The explorer's jobs ask the router themselves (`router_job`, `image_job`).
+// To be taken out with the rest of what the chat no longer starts (a follow-up of C3).
+#![allow(dead_code)]
+
 use super::router_job::{Expect, OutputCheck, Remote};
 use super::{JobKind, JobRun, StartError};
 use crate::common::ai_service_client::heavy::{MUSIC_LYRICS_MAX_CHARS, MUSIC_OUTPUT_MAX_BYTES, MUSIC_TAGS_MAX_CHARS, SCORE_MAX_CHARS, SCORE_OUTPUT_MAX_BYTES};

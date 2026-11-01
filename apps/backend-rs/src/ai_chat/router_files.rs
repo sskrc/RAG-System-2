@@ -3,13 +3,14 @@
 //!
 //! Going in: what the model is to read by `chat:<id>` of a picture or a
 //! recording is put in the router's store when the turn needs it (the files of
-//! this turn's message), and the id the router gave is the id the file has in
-//! the conversation, so the tools of both sides name it the same. Documents
-//! and text are not files to the router: their words are in the message.
+//! this turn's message). The conversation's file keeps its id and the router's
+//! id of it is kept beside it, so the tools of both sides find it by the one
+//! the model is told. Documents and text are not files to the router: their
+//! words are in the message.
 //!
 //! Coming back: the files the router's tools made (`files` of the turn) are
-//! copied into the conversation, under the router's ids, on the answer's
-//! message.
+//! copied into the conversation, each under an id of ours, with the router's
+//! kept beside it, on the answer's message.
 
 use super::*;
 use ai_router_client::RouterClient;
@@ -98,15 +99,19 @@ pub(super) async fn bring_in(state: &ServerChat, router: &RouterClient, session_
         let name = if text("filename").is_empty() { id } else { text("filename") };
         let mime = if text("mime_type").is_empty() { "application/octet-stream" } else { text("mime_type") };
         let kind = if text("kind") == "image" { "image" } else { "document" };
-        if !state.chat_files.write_bytes(session_id, id, &bytes).await {
+        let ours = Uuid::new_v4().to_string();
+        if !state.chat_files.write_bytes(session_id, &ours, &bytes).await {
             tracing::warn!(id, "AI chat: a file the router made went nowhere");
             continue;
         }
-        if let Err(error) = state.chat_files.append(message_id, Some(id), kind, name, mime, bytes.len() as i64) {
+        if let Err(error) = state.chat_files.append(message_id, Some(&ours), kind, name, mime, bytes.len() as i64) {
             tracing::warn!(%error, id, "AI chat: recording a file the router made failed");
             continue;
         }
-        brought.push(generated_of(id, name, mime, kind, bytes.len()));
+        if let Err(error) = state.app.ai_chat_store.set_router_file(&ours, id) {
+            tracing::warn!(%error, id, "AI chat: recording the router's id of a file failed");
+        }
+        brought.push(generated_of(&ours, name, mime, kind, bytes.len()));
     }
     brought
 }

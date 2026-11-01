@@ -4,7 +4,6 @@
 #![allow(unused_imports)]
 use crate::ai_chat::*;
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,56 +85,6 @@ mod tests {
         let mut tools = set();
         tools.load_called(&json!({"role": "assistant", "tool_calls": [{"id": "x", "function": {"name": "yt_dlp_download", "arguments": {}}}]}));
         assert!(tools.check("yt_dlp_download").is_ok());
-    }
-
-    /// K2: what the first step sends, with every switch on and an MCP server
-    /// of ten tools, before (everything loaded) and after (the core). The
-    /// numbers are in chat-tool-search-2026-10-24.md; run with --nocapture.
-    #[test]
-    fn the_core_sends_less_than_everything() {
-        let state = crate::api::test_support::test_chat();
-        let mut settings = (*state.settings.current()).clone();
-        settings.photo_explorer_enabled = true;
-        settings.media_conversion_enabled = true;
-        settings.image_upscale_enabled = true;
-        settings.code_sandbox_enabled = true;
-        settings.ai_chat_ytdlp_enabled = true;
-        let rows = TurnModels::for_test(&state);
-        let mut two = rows.rows().to_vec();
-        two.push(crate::common::config::LlmModel { id: "second".to_string(), group: "gpu2".to_string(), ..rows.row().clone() });
-        let offer = Offer::new(&settings, &state.liveness, &two);
-        let mut offered = MediaTool::ALL.iter().map(|tool| (tool.spec().definition)(&offer)).chain(Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer))).collect::<Vec<_>>();
-        for n in 0..10 {
-            offered.push(ToolDef {
-                name: format!("mcp__github__tool_{n}"),
-                description: "GitHub の issue・pull request・リポジトリの中身を扱います。owner と repo を指定してください。結果は JSON で返ります。".to_string(),
-                parameters: json!({"type": "object", "properties": {
-                    "owner": {"type": "string", "description": "リポジトリの持ち主"},
-                    "repo": {"type": "string", "description": "リポジトリの名前"},
-                    "query": {"type": "string", "description": "探す語"},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 100},
-                }, "required": ["owner", "repo"]}),
-                defer: None,
-            });
-        }
-        let approval = ApprovalPolicy::default();
-        let measure = |tools: &ToolSet| {
-            let prompt = system_prompt(tools, language::Language::Ja, &approval, None);
-            let schema = serde_json::to_string(tools.schema()).unwrap();
-            (prompt.chars().count() + schema.chars().count(), estimate_tokens(&prompt) + estimate_tokens(&schema), tools.loaded().len())
-        };
-        let everything = ToolSet {
-            schema: native_tool_schema(&offered.iter().filter(|def| def.name != TOOL_SEARCH_TOOL).cloned().collect::<Vec<_>>()),
-            loaded: offered.iter().filter(|def| def.name != TOOL_SEARCH_TOOL).cloned().collect(),
-            deferred: Vec::new(),
-            index: own_index(),
-            app: Default::default(),
-        };
-        let core = ToolSet::from_offered(offered, own_index());
-        let (before_chars, before_tokens, before_tools) = measure(&everything);
-        let (after_chars, after_tokens, after_tools) = measure(&core);
-        tracing::info!("K2: before {before_tools} tools, {before_chars} chars, ~{before_tokens} tokens; after {after_tools} tools, {after_chars} chars, ~{after_tokens} tokens");
-        assert!(after_tokens * 10 < before_tokens * 7, "the core is not much smaller: {after_tokens} vs {before_tokens}");
     }
 
     /// A child keeps its share; the search stays only while there is

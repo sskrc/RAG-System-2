@@ -138,6 +138,10 @@ pub struct ChatAttachmentRow {
     pub truncated: bool,
     /// The opening of a text attachment, for the chip in the bubble.
     pub preview: Option<String>,
+    /// The id AI-Router knows the file by (`ai_chat_attachments.router_file`).
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub router_file: Option<String>,
 }
 
 /// A file of a conversation and whose message carries it: the user's
@@ -768,6 +772,7 @@ impl AiChatStore {
                         size: row.get(6)?,
                         truncated: row.get::<_, i64>(7)? != 0,
                         preview: row.get(8)?,
+                        router_file: None,
                     },
                 ))
             })?
@@ -1528,7 +1533,7 @@ impl AiChatStore {
     pub fn list_session_files(&self, session_id: &str, owner_uid: u32) -> StoreResult<Vec<SessionFile>> {
         let conn = self.reader();
         let mut statement = conn.prepare(
-            "SELECT a.id, a.position, a.kind, a.name, a.mime, a.size, a.truncated, a.preview, m.role \
+            "SELECT a.id, a.position, a.kind, a.name, a.mime, a.size, a.truncated, a.preview, m.role, a.router_file \
              FROM ai_chat_attachments a \
              JOIN ai_chat_messages m ON m.id = a.message_id \
              JOIN ai_chat_sessions s ON s.id = m.session_id \
@@ -1547,6 +1552,7 @@ impl AiChatStore {
                         size: row.get(5)?,
                         truncated: row.get::<_, i64>(6)? != 0,
                         preview: row.get(7)?,
+                        router_file: row.get(9)?,
                     },
                     made_by: MessageRole::from_str(&row.get::<_, String>(8)?),
                 })
@@ -1608,22 +1614,28 @@ impl AiChatStore {
     }
 
     /// An attachment row, checked against its owner. Returns the session id
-    /// too, because the bytes are filed under it.
-    pub fn get_attachment(
-        &self,
-        attachment_id: &str,
-        owner_uid: u32,
-    ) -> StoreResult<Option<(String, ChatAttachmentRow)>> {
+    /// too, because the bytes are filed under it. `attachment_id` is the id of
+    /// ours or the id AI-Router knows the file by (the model names it by the
+    /// router's); the row is always read back with ours.
+    pub fn get_attachment(&self, attachment_id: &str, owner_uid: u32) -> StoreResult<Option<(String, ChatAttachmentRow)>> {
+        self.find_attachment(attachment_id, owner_uid, None)
+    }
+
+    /// [`Self::get_attachment`] among the files of one conversation first: the
+    /// router keeps one file for the same bytes of one user, so the id it gave
+    /// may be on a file of several conversations.
+    pub fn find_attachment(&self, attachment_id: &str, owner_uid: u32, prefer_session: Option<&str>) -> StoreResult<Option<(String, ChatAttachmentRow)>> {
         let conn = self.reader();
         let row = conn
             .query_row(
                 "SELECT m.session_id, a.id, a.position, a.kind, a.name, a.mime, a.size, \
-                        a.truncated, a.preview \
+                        a.truncated, a.preview, a.router_file \
                  FROM ai_chat_attachments a \
                  JOIN ai_chat_messages m ON m.id = a.message_id \
                  JOIN ai_chat_sessions s ON s.id = m.session_id \
-                 WHERE a.id = ?1 AND s.owner_uid = ?2",
-                params![attachment_id, owner_uid as i64],
+                 WHERE (a.id = ?1 OR a.router_file = ?1) AND s.owner_uid = ?2 \
+                 ORDER BY (a.id = ?1) DESC, (m.session_id = ?3) DESC, a.created_at DESC LIMIT 1",
+                params![attachment_id, owner_uid as i64, prefer_session.unwrap_or("")],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
@@ -1636,12 +1648,34 @@ impl AiChatStore {
                             size: row.get(6)?,
                             truncated: row.get::<_, i64>(7)? != 0,
                             preview: row.get(8)?,
+                            router_file: row.get(9)?,
                         },
                     ))
                 },
             )
             .optional()?;
         Ok(row)
+    }
+
+    /// The id of ours of the file of `session` that `id` names (ours or the
+    /// router's): `id` itself when the conversation has no such file.
+    pub fn attachment_id_in_session(&self, session_id: &str, id: &str) -> StoreResult<String> {
+        let conn = self.reader();
+        let found: Option<String> = conn
+            .query_row(
+                "SELECT a.id FROM ai_chat_attachments a JOIN ai_chat_messages m ON m.id = a.message_id \
+                 WHERE m.session_id = ?1 AND (a.id = ?2 OR a.router_file = ?2) ORDER BY (a.id = ?2) DESC LIMIT 1",
+                params![session_id, id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(found.unwrap_or_else(|| id.to_string()))
+    }
+
+    /// Records the id AI-Router knows the file by.
+    pub fn set_router_file(&self, attachment_id: &str, router_file: &str) -> StoreResult<()> {
+        self.writer().execute("UPDATE ai_chat_attachments SET router_file = ?2 WHERE id = ?1", params![attachment_id, router_file])?;
+        Ok(())
     }
 }
 

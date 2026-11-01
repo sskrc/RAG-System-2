@@ -58,7 +58,6 @@ pub use rag_core::{
     converter,
     converter_sandbox,
     data_dir,
-    egress_proxy,
     env,
     ffmpeg,
     gpu_group,
@@ -91,5 +90,7 @@ pub use rag_core::{
     xml_text,
     zip_open,
 };
+#[cfg(test)]
+pub use rag_core::egress_proxy;
 #[cfg(test)]
 pub use rag_core::{setup_script, source_scan};

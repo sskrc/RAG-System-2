@@ -1,5 +1,4 @@
 use super::*;
-use crate::common::egress_proxy::is_public_address;
 use crate::common::env::env_positive_u64;
 use sha2::{Digest, Sha256};
 
@@ -716,186 +715,6 @@ pub(super) fn prepare_edit_lines_text(
     Ok((updated, start_line, end_line))
 }
 
-pub(super) fn allow_private_ytdlp_urls() -> bool {
-    crate::common::env::env_opt_in("AI_YTDLP_ALLOW_PRIVATE_URLS")
-}
-
-pub(super) fn is_http_url_like(value: &str) -> bool {
-    let value = value.trim();
-    value.starts_with("http://") || value.starts_with("https://")
-}
-
-pub(super) fn extract_http_url(text: &str) -> Option<String> {
-    let http = text.find("http://");
-    let https = text.find("https://");
-    let start = match (http, https) {
-        (Some(http), Some(https)) => http.min(https),
-        (Some(http), None) => http,
-        (None, Some(https)) => https,
-        (None, None) => return None,
-    };
-    let rest = &text[start..];
-    let end = rest
-        .char_indices()
-        .find_map(|(idx, ch)| {
-            if ch.is_whitespace()
-                || matches!(
-                    ch,
-                    '<' | '>' | '\'' | '"' | ')' | ']' | '}' | '）' | '、' | '。'
-                )
-            {
-                Some(idx)
-            } else {
-                None
-            }
-        })
-        .unwrap_or(rest.len());
-    let url = rest[..end]
-        .trim()
-        .trim_end_matches(['.', ',', ';', ':', '!', '?']);
-    if is_http_url_like(url) {
-        Some(url.to_string())
-    } else {
-        None
-    }
-}
-
-/// What yt-dlp may be given (security-review-2026-10-06.md SR-23): a search
-/// expression from the allowlist, or a complete http(s) URL that passes
-/// `check_public_http_url_shape`, in the url crate's normal form (scheme in
-/// lower case, the host as it was checked). Anything else is refused: the
-/// check used to apply only to values starting with a lower-case `http://`,
-/// and yt-dlp's generic extractor turns `HTTP://…`, `//host:port/` and
-/// `host:port/x` into requests of its own.
-pub(super) fn ytdlp_target(raw: &str) -> Result<String, String> {
-    let value = raw.trim();
-    if value.is_empty() {
-        return Err("url or query is required".to_string());
-    }
-    if let Some(search) = parse_ytdlp_search_expression(value) {
-        return Ok(search);
-    }
-    Ok(check_public_http_url_shape(value)?.to_string())
-}
-
-/// The checks of `validate_public_http_url` that need no lookup: a complete
-/// http(s) URL without credentials, a standard port, and no private address
-/// written as the host. A card is checked with this alone: resolving the host
-/// there would send the name to a DNS server before the user's click
-/// (security-review-2026-10-06.md SR-4).
-pub(super) fn check_public_http_url_shape(raw_url: &str) -> Result<url::Url, String> {
-    let parsed = parse_http_url(raw_url, "yt-dlp URL")?;
-    if allow_private_ytdlp_urls() {
-        return Ok(parsed);
-    }
-    refuse_non_public_url(parsed, "yt-dlp")
-}
-
-/// Resolves the host of a URL `check_public_http_url_shape` accepted and
-/// refuses one that resolves to a private address. Run when a card runs, for
-/// a clear error before yt-dlp starts; the proxy checks again, on the address
-/// it actually connects to.
-pub(super) async fn validate_public_http_url(raw_url: &str) -> Result<(), String> {
-    let parsed = check_public_http_url_shape(raw_url)?;
-    if allow_private_ytdlp_urls() {
-        return Ok(());
-    }
-    let Some(url::Host::Domain(host)) = parsed.host() else {
-        return Ok(());
-    };
-    let port = parsed
-        .port_or_known_default()
-        .unwrap_or(if parsed.scheme() == "https" { 443 } else { 80 });
-    let addresses = tokio::net::lookup_host((host, port))
-        .await
-        .map_err(|_| format!("URLホストを解決できません: {host}"))?;
-    for address in addresses {
-        if !is_public_address(address.ip()) {
-            return Err(
-                "private/loopback/link-local に解決されるURLは yt-dlp で利用できません".to_string(),
-            );
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn normalize_ffmpeg_target_format(value: &str) -> Result<String, String> {
-    let candidate = normalize_whitespace(value);
-    if candidate.trim_start_matches('.').is_empty() {
-        return Err("ffmpeg target_format is required".to_string());
-    }
-    // The conversions' targets (`media_types`), not a list of the chat's.
-    crate::common::media_types::normalize_conversion_target_format(&candidate)
-        .ok_or_else(|| format!("Unsupported target format: {}", candidate.trim_start_matches('.').to_ascii_lowercase()))
-}
-
-pub(super) fn normalize_ffmpeg_quality(value: Option<&Value>) -> Option<String> {
-    let text = value
-        .map(|value| match value {
-            Value::String(text) => text.clone(),
-            Value::Null => String::new(),
-            other => other.to_string(),
-        })
-        .map(|text| normalize_whitespace(&text))
-        .unwrap_or_default();
-    if text.is_empty() {
-        return None;
-    }
-    match text.to_ascii_lowercase().as_str() {
-        "high" | "高" | "高品質" => Some("high".to_string()),
-        "medium" | "中" | "標準" => Some("medium".to_string()),
-        "low" | "低" | "低品質" => Some("low".to_string()),
-        _ => None,
-    }
-}
-
-pub(super) fn ffmpeg_options_from_args(args: &Value) -> Option<HashMap<String, String>> {
-    let quality = normalize_ffmpeg_quality(args.get("quality")).or_else(|| {
-        args.get("options")
-            .and_then(Value::as_object)
-            .and_then(|options| normalize_ffmpeg_quality(options.get("quality")))
-    });
-    quality.map(|quality| {
-        let mut out = HashMap::new();
-        out.insert("quality".to_string(), quality);
-        out
-    })
-}
-
-/// What an `ffmpeg_convert` call converts to: a preset's `target_format` (at
-/// `quality`) or the `advanced` settings, one of the two, as the API takes
-/// them (`services::user_jobs::ConversionRequest`). The advanced settings
-/// are checked against this server's ffmpeg before a card asks the user.
-pub(super) fn ffmpeg_conversion_from_args(args: &Value) -> Result<crate::services::user_jobs::ConversionRequest, String> {
-    use crate::services::user_jobs::{conversion_advanced::AdvancedConversion, ConversionRequest};
-    let preset = field_str(args, "target_format").or_else(|| field_str(args, "format"));
-    match (args.get("advanced").filter(|value| !value.is_null()), preset) {
-        (Some(advanced), None) => {
-            let advanced: AdvancedConversion =
-                serde_json::from_value(advanced.clone()).map_err(|error| format!("advanced: {error}"))?;
-            let capabilities = crate::common::ffmpeg_capabilities::snapshot()
-                .ok_or_else(|| "the advanced conversion is not ready yet; try again in a moment".to_string())?;
-            advanced.check(capabilities)?;
-            Ok(ConversionRequest::Advanced(advanced))
-        }
-        (None, Some(target_format)) => Ok(ConversionRequest::Preset {
-            target_format: normalize_ffmpeg_target_format(target_format)?,
-            options: ffmpeg_options_from_args(args),
-        }),
-        (Some(_), Some(_)) => Err("ffmpeg_convert takes target_format or advanced, not both".to_string()),
-        (None, None) => Err("ffmpeg target_format is required".to_string()),
-    }
-}
-
-/// How a card and its result name a conversion's target: `mp4`, `mkv (詳細)`.
-pub(super) fn ffmpeg_conversion_label(request: &crate::services::user_jobs::ConversionRequest) -> String {
-    use crate::services::user_jobs::ConversionRequest;
-    match request {
-        ConversionRequest::Preset { target_format, .. } => target_format.clone(),
-        ConversionRequest::Advanced(advanced) => format!("{} (詳細)", advanced.container.trim()),
-    }
-}
-
 pub(super) fn build_file_source(
     path: &str,
     filename: &str,
@@ -1159,7 +978,7 @@ pub(super) async fn analyze_image_at(
     path: &FsPath,
     ext: &str,
     query: &str,
-    models: &TurnModels,
+    row: Option<&str>,
     language: super::language::Language,
 ) -> Result<OriginalFileContent, String> {
     let cap = ORIGINAL_IMAGE_MAX_BYTES.max(direct_image_max_bytes() as u64);
@@ -1175,7 +994,7 @@ pub(super) async fn analyze_image_at(
         .map_err(|error| format!("画像を読み取れませんでした: {error}"))?;
     if direct_image_input_enabled()
         && copy.bytes.len() <= direct_image_max_bytes()
-        && turn_takes_images(state, models).await
+        && super::router_vision::takes_images(state, row)
     {
         return Ok(OriginalFileContent {
             text: format!(
@@ -1187,9 +1006,9 @@ pub(super) async fn analyze_image_at(
             llm_images: vec![BASE64_STANDARD.encode(&copy.bytes)],
         });
     }
-    let model = resolve_image_model(state, models).await?;
+    // In words, by a model of the router's that takes images.
     let prompt = language.image_description_prompt(query);
-    let caption = analyze_image(state, &model, uid, &copy.bytes, copy.mime, &prompt).await?;
+    let caption = super::router_vision::describe(state, uid, &copy.bytes, copy.mime, &prompt, row).await?;
     Ok(OriginalFileContent {
         text: caption,
         llm_images: Vec::new(),
@@ -1202,7 +1021,7 @@ pub(super) async fn analyze_original_file(
     inode: &Inode,
     query: &str,
     max_chars: usize,
-    models: &TurnModels,
+    row: Option<&str>,
     language: super::language::Language,
 ) -> Result<OriginalFileContent, String> {
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
@@ -1218,7 +1037,7 @@ pub(super) async fn analyze_original_file(
         });
     }
     if super::image_copy::can_copy(&ext) {
-        return analyze_image_at(state, uid, &inode.name, &path, &ext, query, models, language).await;
+        return analyze_image_at(state, uid, &inode.name, &path, &ext, query, row, language).await;
     }
     let text = read_text_file_blocking(&path, max_chars)?;
     Ok(OriginalFileContent {
@@ -1889,33 +1708,6 @@ beta = 20
                 .unwrap_err()
                 .message
                 .contains("空ファイル")
-        );
-    }
-
-    #[test]
-    fn ytdlp_url_helpers_extract_and_block_private_hosts() {
-        assert_eq!(
-            extract_http_url("確認: https://example.com/watch?v=1）。"),
-            Some("https://example.com/watch?v=1".to_string())
-        );
-        assert!(!is_public_address("127.0.0.1".parse().unwrap()));
-        assert!(!is_public_address("10.0.0.1".parse().unwrap()));
-        assert!(!is_public_address("::1".parse().unwrap()));
-        assert!(is_public_address("93.184.216.34".parse().unwrap()));
-    }
-
-    #[test]
-    fn ffmpeg_normalizers_match_python_aliases() {
-        assert_eq!(normalize_ffmpeg_target_format("jpeg").unwrap(), "jpg");
-        assert_eq!(normalize_ffmpeg_target_format(".MP4").unwrap(), "mp4");
-        assert!(normalize_ffmpeg_target_format("exe").is_err());
-        assert_eq!(
-            normalize_ffmpeg_quality(Some(&Value::String("高品質".to_string()))),
-            Some("high".to_string())
-        );
-        assert_eq!(
-            normalize_ffmpeg_quality(Some(&Value::String("標準".to_string()))),
-            Some("medium".to_string())
         );
     }
 

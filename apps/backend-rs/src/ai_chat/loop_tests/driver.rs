@@ -148,10 +148,9 @@ impl TurnDriver {
             &state,
             uid,
             &request,
-            Some(&models),
+            Some(models.row().id.as_str()),
             &request_text,
             language,
-            &Progress::Status { tx: tx.clone() },
             &[],
         )
         .await;
@@ -201,7 +200,6 @@ impl TurnDriver {
             turn.as_ref().map(|turn| &turn.record),
             language,
             &selected_parent_path,
-            Some(tx.clone()),
             &request.host_tools,
         );
         state.chat.hosts.keep(uid, &hosts);

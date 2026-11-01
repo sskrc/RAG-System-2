@@ -114,9 +114,7 @@ struct ChatAttachmentContext {
 }
 
 mod attachments;
-mod chat_file_jobs;
 mod chat_files;
-mod code_files;
 mod config;
 pub(crate) mod deployment_env;
 pub(crate) use deployment_env::{direct_image_input_enabled, direct_image_max_bytes};
@@ -124,14 +122,11 @@ mod context;
 mod edit_match;
 mod fs_helpers;
 mod fs_host;
-mod generation;
 mod grep_tool;
 mod host_schema;
 mod image_copy;
 mod live_turns;
-mod media;
-mod media_host;
-mod music;
+mod media_kind;
 mod operations;
 mod persistence;
 mod provider;
@@ -140,11 +135,12 @@ mod router_cards;
 mod router_files;
 mod router_screen;
 mod router_turn;
+mod router_vision;
 
 mod runtime;
+mod save_files;
 mod safety;
 mod server_ports;
-mod separation;
 #[path = "status_payload.rs"]
 mod status_info;
 mod text_diff;
@@ -153,7 +149,6 @@ mod turn_context;
 mod uploads;
 mod util;
 mod voice;
-mod ytdlp_post;
 
 use attachments::*;
 use config::*;
@@ -169,8 +164,7 @@ use ai_harness::*;
 pub(crate) use ai_harness::CAMERA_FRAME_MIME;
 pub use ai_harness::{make_ready, user_instructions_section};
 use language::ChatPhrases;
-use media::*;
-use media_host::*;
+use media_kind::*;
 use operations::*;
 use persistence::*;
 pub(crate) use status_info::status_payload;

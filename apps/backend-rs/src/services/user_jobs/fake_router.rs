@@ -176,11 +176,6 @@ impl FakeRouter {
         self.inner.uploads.lock().clone()
     }
 
-    /// How many picture calls the caller cut before they were answered.
-    pub fn images_cut(&self) -> usize {
-        self.inner.images_cut.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
     /// Wait until a job was made (its answer may be held).
     pub async fn job_made(&self) {
         self.inner.created.notified().await;

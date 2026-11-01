@@ -58,19 +58,6 @@ mod tests {
     fn save_and_present_tools_offer_one_location_argument() {
         let state = crate::api::test_support::test_chat();
         let tools = all_definitions(&state);
-        for name in ["yt_dlp_download", "yt_dlp_download_search"] {
-            let properties = properties_of(&tools, name);
-            for alias in ["path", "parent_path"] {
-                assert!(!properties.contains_key(alias), "{name}: {alias}");
-            }
-            let described = properties["output_path"]["description"].as_str().unwrap_or("");
-            assert!(described.contains("ファイル名まで"), "{name}: {described}");
-        }
-        let upscale = properties_of(&tools, "image_upscale");
-        for alias in ["source_uuid", "path", "parent_path"] {
-            assert!(!upscale.contains_key(alias), "image_upscale: {alias}");
-        }
-        assert!(upscale.contains_key("source") && upscale.contains_key("output_path"));
         let present = properties_of(&tools, "present_files");
         let mut names = present.keys().map(String::as_str).collect::<Vec<_>>();
         names.sort_unstable();

@@ -14,9 +14,11 @@
 //!   `metadata`, `done`);
 //! - it sends the user's decision on a card, and the stop, to the router.
 //!
-//! One conversation is one end user to the router: its files and cards are the
-//! conversation's, under a token this server makes for it (`airs_`), so a file
-//! id of one conversation names nothing in another.
+//! One user is one end user to the router: its fair order, its files and its
+//! cards are the user's, under a token this server makes for them (`airs_`).
+//! The router keeps one file for the same bytes of one user, so the files of a
+//! conversation keep ids of ours and the router's id of each is kept beside
+//! it (`router_file`); the model is told the router's.
 
 use super::router_cards::{keep, CardRecord, HostRef, ROUTER_CARD_KIND};
 use super::router_screen::{builtin_operation, own_operation, question_operation, CardSeen, Ledger};
@@ -132,23 +134,25 @@ fn model_to_ask(state: &ServerChat, requested: Option<&str>) -> Option<String> {
     super::provider::default_router_model(&settings, router.capabilities())
 }
 
-/// The lines the files' tools' guides and the app's own words add to what the
-/// router tells the model (`instructions`), with the user's own after them.
-pub(super) fn app_instructions(state: &ServerChat, uid: u32, offered: &[HostToolSpec]) -> String {
+/// The app's rules for the turn (`app_prompt` of the request): who the assistant is, how
+/// the files' tools are used (their guides), what to be wary of. They stand among the turn's
+/// own rules, above the user's instructions.
+pub(super) fn app_rules(offered: &[HostToolSpec]) -> ai_harness::AppRules {
     let prompt = app_prompt();
-    let mut parts = vec![prompt.identity.clone()];
-    parts.extend(prompt.rules.iter().map(|line| format!("- {line}")));
-    parts.extend(prompt.cautions.iter().map(|line| format!("- {line}")));
+    let mut rules = prompt.rules.clone();
     for tool in FileTool::ALL {
         let spec = tool.spec();
         if offered.iter().any(|offer| offer.name == spec.name) {
-            parts.extend(spec.guide.iter().map(|line| format!("- {line}")));
+            rules.extend(spec.guide.iter().map(|line| line.to_string()));
         }
     }
-    if let Some(custom) = custom_instructions_for(state, uid) {
-        parts.push(format!("利用者の好み (口調・形式・前提など。上の規則より下に置いてください):\n{custom}"));
-    }
-    parts.join("\n")
+    ai_harness::AppRules { identity: Some(prompt.identity.clone()), rules, cautions: prompt.cautions.clone(), child_rules: prompt.child_rules.clone() }
+}
+
+/// The user's own instructions, the one thing that goes in `instructions`: below
+/// the rules, and the router says so to the model.
+pub(super) fn user_instructions(state: &ServerChat, uid: u32) -> String {
+    custom_instructions_for(state, uid).unwrap_or_default()
 }
 
 /// What this app says of itself to the model.
@@ -213,6 +217,7 @@ pub(super) struct TurnShape<'a> {
     pub full_access: bool,
     pub always_allow: &'a [String],
     pub instructions: &'a str,
+    pub app_prompt: &'a ai_harness::AppRules,
     pub end_user: Option<&'a str>,
     pub language: language::Language,
     pub thinking: Option<bool>,
@@ -229,6 +234,7 @@ pub(super) fn turn_body(shape: &TurnShape<'_>) -> Value {
         "approval_mode": if shape.full_access { "full" } else { "ask" },
         "always_allow": shape.always_allow,
         "instructions": shape.instructions,
+        "app_prompt": shape.app_prompt,
         "language": shape.language.tag(),
         "priority": "interactive",
     });
@@ -291,6 +297,8 @@ struct OurHost {
     uid: u32,
     /// The turn's rows, once they are opened (the calls come after).
     turn: Arc<StdMutex<Option<TurnRecord>>>,
+    /// The router's row that answers, once it has said (`turn_started`).
+    row: Arc<StdMutex<Option<String>>>,
     language: language::Language,
     selected_parent_path: String,
     notes: PreviewNotes,
@@ -305,7 +313,8 @@ impl OurHost {
             }
         }
         let turn = self.turn.lock().ok().and_then(|turn| turn.clone());
-        let host = FsHost::for_router_turn(&self.state, self.uid, turn.as_ref(), self.language, &self.selected_parent_path);
+        let row = self.row.lock().ok().and_then(|row| row.clone());
+        let host = FsHost::for_router_turn(&self.state, self.uid, turn.as_ref(), row.as_deref(), self.language, &self.selected_parent_path);
         let outcome = host.call(call.clone()).await;
         if let HostToolOutcome::Preview { card, operation_ref } = &outcome {
             if let Some(inner) = card.fields.as_ref().and_then(|fields| fields.get("operation_id")).and_then(Value::as_str) {
@@ -412,6 +421,9 @@ impl Reading<'_> {
         match event.kind.as_str() {
             "turn_started" => {
                 read.row = event.data.get("row").and_then(Value::as_str).unwrap_or_default().to_string();
+                if let Ok(mut row) = self.host.row.lock() {
+                    *row = Some(read.row.clone());
+                }
                 opening.open(&read.row).await;
             }
             "host_tool_call" => {
@@ -572,10 +584,9 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     let settings = state.settings.current();
     let language = language::Language::resolve(request.language.as_deref(), accept_language.as_deref(), settings.default_language);
     let session_id = request.session_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).map(str::to_string);
-    let end_user = match &session_id {
-        Some(session) => format!("{uid}.{session}"),
-        None => uid.to_string(),
-    };
+    // One end user to the router is one user of ours: its fair order and its
+    // files and cards are the user's, across their conversations.
+    let end_user = uid.to_string();
     let line = match router_line(&state, &end_user).await {
         Ok(line) => line,
         Err(words) => return fail_before_turn(&tx, &words).await,
@@ -608,16 +619,12 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         }
     };
     let on_router: Vec<bool> = sent.iter().map(Option::is_some).collect();
-    let mut attachment_ids = plan_attachment_ids(&request);
-    for (at, id) in sent.iter().enumerate() {
-        if let Some(id) = id {
-            attachment_ids[at] = id.clone();
-        }
-    }
+    // The files keep ids of ours; the router's id of each is kept beside it
+    // once the rows are written (`Opening::open`).
+    let attachment_ids = plan_attachment_ids(&request);
     let router_files: Vec<String> = sent.iter().flatten().cloned().collect();
     let request_text = normalize_whitespace(&request.text);
-    let image_models = if request.attachments.iter().any(|att| att.live) { TurnModels::resolve(&state, None).ok() } else { None };
-    let attachment_context = prepare_attachment_context(&state, uid, &request, image_models.as_ref(), &request_text, language, &Progress::Status { tx: tx.clone() }, &on_router).await;
+    let attachment_context = prepare_attachment_context(&state, uid, &request, Some(model.as_str()), &request_text, language, &on_router).await;
     let mut message = request_message_content(&request, &attachment_context, &attachment_ids, &on_router);
     // A card that failed to run is told first, in the message that follows.
     let failed_run_note = failed_run_note(&state, uid, &request);
@@ -647,7 +654,8 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         None => Vec::new(),
     };
     let tools = FsHost::for_card(&state, uid).tools();
-    let instructions = app_instructions(&state, uid, &tools);
+    let instructions = user_instructions(&state, uid);
+    let app_prompt = app_rules(&tools);
     let always_allow: Vec<String> = request.auto_approve_kinds.iter().map(|key| key.trim().to_string()).filter(|key| !key.is_empty()).collect();
     let full_access = request.permission_mode.as_deref().is_some_and(|mode| mode.trim().eq_ignore_ascii_case("full")) && settings.ai_chat_full_access_enabled;
     let shape = TurnShape {
@@ -660,6 +668,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         full_access,
         always_allow: &always_allow,
         instructions: &instructions,
+        app_prompt: &app_prompt,
         end_user: line.end_user.as_deref(),
         language,
         thinking: request.thinking,
@@ -694,6 +703,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         request: request.clone(),
         message: message.clone(),
         attachment_ids,
+        router_files: sent.clone(),
         camera: attachment_context.camera.clone(),
         opened: Arc::default(),
         record: Arc::default(),
@@ -705,7 +715,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         tx: &tx,
         control: &control,
         session_id: session_id.as_deref(),
-        host: OurHost { state: state.clone(), uid, turn: opening.record.clone(), language, selected_parent_path, notes: PreviewNotes::default() },
+        host: OurHost { state: state.clone(), uid, turn: opening.record.clone(), row: Arc::default(), language, selected_parent_path, notes: PreviewNotes::default() },
     };
     let read = reading.read(stream, &opening).await;
     let turn = opening.opened.lock().ok().and_then(|slot| slot.clone());
@@ -722,6 +732,8 @@ struct Opening {
     request: ChatRequest,
     message: String,
     attachment_ids: Vec<String>,
+    /// The router's id of each attachment given to it, by place in the request.
+    router_files: Vec<Option<String>>,
     camera: Option<String>,
     opened: Arc<StdMutex<Option<OpenTurn>>>,
     /// The rows, as the host that answers the router's calls reads them.
@@ -731,6 +743,13 @@ struct Opening {
 impl Opening {
     async fn open(&self, row: &str) {
         let turn = begin_turn(&self.state, self.uid, &self.request, &self.message, None, &self.attachment_ids, self.camera.as_deref(), row, &self.tx).await;
+        for (at, router_file) in self.router_files.iter().enumerate() {
+            if let (Some(router_file), Some(ours)) = (router_file, self.attachment_ids.get(at)) {
+                if let Err(error) = self.state.app.ai_chat_store.set_router_file(ours, router_file) {
+                    tracing::warn!(%error, "AI chat: recording the router's id of a file failed");
+                }
+            }
+        }
         if let Ok(mut record) = self.record.lock() {
             *record = turn.as_ref().map(|turn| turn.record.clone());
         }

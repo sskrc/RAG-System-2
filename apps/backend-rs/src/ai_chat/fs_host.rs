@@ -22,6 +22,9 @@
 use super::*;
 use crate::common::tool_policy::ToolProvider as P;
 
+/// The photo library's switch: the admin's.
+const PHOTO_EXPLORER: Switch = Switch::new(|offer| offer.settings.photo_explorer_enabled, disabled_error);
+
 /// The id by which this app's cards are run.
 pub(super) const FS_HOST_ID: &str = "fs";
 
@@ -144,7 +147,7 @@ impl FileTool {
                     "photo_search",
                     P::Photos,
                     Read,
-                    HostSwitch::PhotoExplorer,
+                    PHOTO_EXPLORER,
                     host_defs::photo_search,
                     Detail::Args(&["query", "queries", "query_match", "people", "people_match", "cameras", "camera_match", "places", "place_match", "date_from", "date_to", "media_type", "limit"]),
                     AnswerOnly,
@@ -182,18 +185,19 @@ pub(super) fn host_spec_of(spec: &ToolSpec, offer: &Offer) -> HostToolSpec {
         reads: matches!(spec.class, ToolClass::Read | ToolClass::EditText),
         preview: changes,
         defer: spec.defer,
+        // What a call changes is named by the arguments the ledger of work left
+        // undone reads (`write_target`, `plain_target`): a router's turn follows
+        // a failed edit, move or delete as the loop that ran here did. The
+        // tools that edit text stand for each other.
+        target_args: if spec.target.is_some() { TARGET_ARGS.iter().map(|key| key.to_string()).collect() } else { Vec::new() },
+        family: (spec.class == ToolClass::EditText).then(|| "content".to_string()),
         ..HostToolSpec::new(definition.name, definition.description, definition.parameters)
     }
 }
 
-/// The rows of the turn an app was built with; the app built for a click on a
-/// card has none, and takes the chat's own.
-pub(super) fn models_of(state: &ServerChat, models: Option<&TurnModels>) -> Result<TurnModels, ToolError> {
-    match models {
-        Some(models) => Ok(models.clone()),
-        None => Ok(TurnModels::resolve(state, None)?),
-    }
-}
+/// The arguments a call of the files' tools names a place by, in the order
+/// `plain_target` and `write_target` read them.
+const TARGET_ARGS: [&str; 5] = ["target", "path", "file", "filename", "name"];
 
 /// The place an edit, a move or a delete is about, as the ledger of undone work
 /// keeps it (`ToolSpec::target`).
@@ -213,11 +217,10 @@ fn directory_target_of(args: &Value) -> Option<String> {
     directory_target(args).ok().map(normalize_virtual_path)
 }
 
-/// The rows of the tools of the server's own apps, the files' and the media's,
-/// in the order they are offered: what a turn's set is given with them
-/// (`HostToolSet::with_own`).
+/// The rows of the files' tools, in the order they are offered: what a turn's
+/// set is given with them (`HostToolSet::with_own`).
 pub(super) fn own_specs() -> Vec<ToolSpec> {
-    FileTool::ALL.iter().map(|tool| tool.spec()).chain(MediaTool::ALL.iter().map(|tool| tool.spec())).collect()
+    FileTool::ALL.iter().map(|tool| tool.spec()).collect()
 }
 
 /// The index of the server's own apps' rows, for what is run with no turn
@@ -231,7 +234,6 @@ pub(super) fn own_index() -> ToolIndex {
 pub(super) fn local_host(state: &ServerChat, uid: u32, id: &str) -> Option<Arc<dyn HostTools>> {
     match id {
         FS_HOST_ID => Some(Arc::new(FsHost::for_card(state, uid)) as Arc<dyn HostTools>),
-        MEDIA_HOST_ID => Some(Arc::new(MediaHost::for_card(state, uid))),
         _ => None,
     }
 }
@@ -242,10 +244,10 @@ pub(super) fn local_host(state: &ServerChat, uid: u32, id: &str) -> Option<Arc<d
 pub(super) struct FsHost {
     state: ServerChat,
     uid: u32,
-    /// The rows the turn runs with: what a tool that shows the model a
-    /// picture asks whether its row takes images. None for the app built for
-    /// a click on a card, which looks at no picture.
-    models: Option<TurnModels>,
+    /// The router's row (or bundle) the turn runs on: what a tool that shows
+    /// the model a picture asks whether it takes images. None for the app
+    /// built for a click on a card, which looks at no picture.
+    row: Option<String>,
     /// The message a tool files into (a picture it makes, a file it saves).
     turn: Option<TurnRecord>,
     language: super::language::Language,
@@ -265,7 +267,7 @@ impl FsHost {
         Self {
             state: state.clone(),
             uid,
-            models: Some(models.clone()),
+            row: Some(models.row().id.clone()),
             turn: turn.cloned(),
             language,
             selected_parent_path: selected_parent_path.to_string(),
@@ -274,17 +276,13 @@ impl FsHost {
 
     /// The app that answers the router's calls of a turn: the turn's message
     /// and open folder, and no row of ours (the model is the router's).
-    pub(super) fn for_router_turn(state: &ServerChat, uid: u32, turn: Option<&TurnRecord>, language: super::language::Language, selected_parent_path: &str) -> Self {
-        Self { state: state.clone(), uid, models: None, turn: turn.cloned(), language, selected_parent_path: selected_parent_path.to_string() }
+    pub(super) fn for_router_turn(state: &ServerChat, uid: u32, turn: Option<&TurnRecord>, row: Option<&str>, language: super::language::Language, selected_parent_path: &str) -> Self {
+        Self { state: state.clone(), uid, row: row.map(str::to_string), turn: turn.cloned(), language, selected_parent_path: selected_parent_path.to_string() }
     }
 
     /// The app that runs a card after its click: no turn, and no row.
     pub(super) fn for_card(state: &ServerChat, uid: u32) -> Self {
-        Self { state: state.clone(), uid, models: None, turn: None, language: Default::default(), selected_parent_path: "/".to_string() }
-    }
-
-    fn models(&self) -> Result<TurnModels, ToolError> {
-        models_of(&self.state, self.models.as_ref())
+        Self { state: state.clone(), uid, row: None, turn: None, language: Default::default(), selected_parent_path: "/".to_string() }
     }
 
     /// Whether the switch of the tool's row and the policy have taken it out
@@ -459,8 +457,7 @@ impl FsHost {
             let query = field_str(&call.arguments, "query").unwrap_or("");
             if let Some(id) = super::chat_lookup::reference_id(target) {
                 let file = super::chat_lookup::resolve(state, uid, session, id)?;
-                let models = self.models()?;
-                let content = super::chat_files::open_original(state, uid, &file, query, max_chars, &models, language).await?;
+                let content = super::chat_files::open_original(state, uid, &file, query, max_chars, self.row.as_deref(), language).await?;
                 let mut result = ToolResult::ok(
                     &call.name,
                     &call.id,
@@ -474,9 +471,8 @@ impl FsHost {
             if inode.kind == FileKind::Directory {
                 return Err(directory_read_error(target).into());
             }
-            let models = self.models()?;
             let content =
-                analyze_original_file(state, uid, &inode, query, max_chars, &models, language).await?;
+                analyze_original_file(state, uid, &inode, query, max_chars, self.row.as_deref(), language).await?;
             let mut result = ToolResult::ok(
                 &call.name,
                 &call.id,
@@ -790,7 +786,7 @@ impl FsHost {
             ))
         }
         FileTool::PhotoSearch => Ok(photo_search_impl(state, uid, &call.arguments, &call.id, step).await?),
-        FileTool::SaveChatFiles => Ok(super::generation::save_chat_files_pending(state, uid, call, step, selected_parent_path).await?),
+        FileTool::SaveChatFiles => Ok(super::save_files::save_chat_files_pending(state, uid, call, step, selected_parent_path).await?),
         FileTool::PresentFiles => {
             let mut paths = Vec::new();
             for value in [
@@ -874,15 +870,10 @@ pub(super) fn own_hosts(
     turn: Option<&TurnRecord>,
     language: super::language::Language,
     selected_parent_path: &str,
-    progress: Option<mpsc::Sender<Value>>,
     callers: &HostToolSet,
 ) -> HostToolSet {
     let files = Arc::new(FsHost::for_turn(state, uid, models, turn, language, selected_parent_path));
-    let media = Arc::new(MediaHost::for_turn(state, uid, models, turn, language, selected_parent_path, progress));
-    let own = |set: &HostToolSet| {
-        set.with_own(media.clone(), MediaTool::ALL.iter().map(|tool| tool.spec()).collect())
-            .and_then(|set| set.with_own(files.clone(), FileTool::ALL.iter().map(|tool| tool.spec()).collect()))
-    };
+    let own = |set: &HostToolSet| set.with_own(files.clone(), FileTool::ALL.iter().map(|tool| tool.spec()).collect());
     own(callers).unwrap_or_else(|error| {
         // An app that took a name of the server's own: the turn goes on with
         // the server's own tools alone.
@@ -894,7 +885,7 @@ pub(super) fn own_hosts(
 /// The files' app alone, for a test that makes the loop's own parts.
 #[cfg(test)]
 pub(super) fn test_files(state: &ServerChat, uid: u32) -> HostToolSet {
-    own_hosts(state, uid, &TurnModels::for_test(state), None, Default::default(), "/", None, &HostToolSet::default())
+    own_hosts(state, uid, &TurnModels::for_test(state), None, Default::default(), "/", &HostToolSet::default())
 }
 
 /// A call of a tool of the files, run as the loop runs it (the app is asked,
@@ -910,22 +901,13 @@ pub(super) async fn run_in_process(
     turn: Option<&TurnRecord>,
     language: super::language::Language,
 ) -> Result<ToolResult, ToolError> {
-    let hosts: Vec<Arc<dyn HostTools>> = if MediaTool::named(&call.name).is_some() {
-        let host = MediaHost::for_turn(state, uid, models, turn, language, selected_parent_path, None);
-        let settings = state.settings.current();
-        if let Some(refused) = MediaTool::named(&call.name).and_then(|tool| tool.refusal(&Offer::new(&settings, &state.liveness, &[]))) {
+    let host = FsHost::for_turn(state, uid, models, turn, language, selected_parent_path);
+    if let Some(tool) = FileTool::named(&call.name) {
+        if let Some(refused) = host.refusal(tool) {
             return Err(refused);
         }
-        vec![Arc::new(host)]
-    } else {
-        let host = FsHost::for_turn(state, uid, models, turn, language, selected_parent_path);
-        if let Some(tool) = FileTool::named(&call.name) {
-            if let Some(refused) = host.refusal(tool) {
-                return Err(refused);
-            }
-        }
-        vec![Arc::new(host)]
-    };
+    }
+    let hosts: Vec<Arc<dyn HostTools>> = vec![Arc::new(host)];
     let hosts = HostToolSet::new(hosts).map_err(|error| ToolError::final_error(error.to_string()))?;
     let entry = hosts.find(&call.name).ok_or_else(|| ToolError::final_error(format!("Unknown tool: {}", call.name)))?;
     entry.run(HOST_CALL_TIMEOUT, call, step, false, false).await
@@ -1065,7 +1047,7 @@ async fn execute_file_operation(state: &ServerChat, uid: u32, tool: FileTool, op
         | FileTool::MoveFile
         | FileTool::DeleteFile
         | FileTool::CreateDirectory => execute_edit_operation(state, uid, operation).await,
-        FileTool::SaveChatFiles => super::generation::execute_save_chat_files(state, uid, operation).await,
+        FileTool::SaveChatFiles => super::save_files::execute_save_chat_files(state, uid, operation).await,
         FileTool::SearchRag
         | FileTool::SearchFiles
         | FileTool::ListFiles

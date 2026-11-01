@@ -60,6 +60,9 @@ pub(super) struct Script {
     pub uploads: Vec<(String, usize)>,
     pub files: HashMap<String, Vec<u8>>,
     pub stops: usize,
+    /// The bodies of the chat completions asked of it, and what it says to them.
+    pub chats: Vec<Value>,
+    pub chat_text: String,
     pub capabilities: Value,
     next_turn: usize,
     next_file: usize,
@@ -94,6 +97,7 @@ impl FakeTurns {
             .route("/v1/turns/:id/host-results", post(host_result_route))
             .route("/v1/turns/:id/stop", post(stop_route))
             .route("/v1/turns/:id/stream", get(stream_route))
+            .route("/v1/chat/completions", post(chat_route))
             .route("/v1/session-tokens", post(session_token_route))
             .route("/v1/files", post(upload_route))
             .route("/v1/files/:id/content", get(content_route))
@@ -275,6 +279,15 @@ async fn stream_route(State(shared): State<Shared>, Path(id): Path<String>, Quer
     });
     let stream = tokio_stream::wrappers::UnboundedReceiverStream::new(receiver).map(Ok::<_, Infallible>);
     Response::builder().header("content-type", "text/event-stream").body(Body::from_stream(stream)).unwrap()
+}
+
+async fn chat_route(State(shared): State<Shared>, Json(body): Json<Value>) -> Response {
+    let text = {
+        let mut script = shared.script.lock();
+        script.chats.push(body);
+        script.chat_text.clone()
+    };
+    Json(json!({"id": "c", "object": "chat.completion", "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]})).into_response()
 }
 
 async fn session_token_route(State(shared): State<Shared>, Json(body): Json<Value>) -> Response {

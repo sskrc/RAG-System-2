@@ -966,8 +966,15 @@ CREATE TABLE ai_chat_attachments (
     -- bubble can show what it was without fetching the file back.
     preview    TEXT,
     created_at INTEGER NOT NULL,
+    -- The id AI-Router keeps the file under, when the file was given to it for a
+    -- turn (a picture or a recording the model reads by `chat:<id>`) or it made
+    -- the file (a tool's output, taken in here under an id of ours). The id of
+    -- this table is ours and stays ours; the model is told the router's, and
+    -- the tools of both sides find the file by either.
+    router_file TEXT,
     UNIQUE (message_id, position)
 );
+CREATE INDEX idx_ai_chat_attachments_router_file ON ai_chat_attachments(router_file) WHERE router_file IS NOT NULL;
 
 -- Approval cards the model has asked for (operations that wait for a click).
 -- They used to live in process memory, so a backend restart left every open

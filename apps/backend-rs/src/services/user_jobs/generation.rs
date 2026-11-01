@@ -9,6 +9,11 @@
 //! again, and picks the row), the request cut to them, the folder the files
 //! go into (the user's to write), and the names they will have there.
 
+// Dead since the chat's generation and music tools moved to AI-Router (chat-on-ai-router-2026-11-01.md):
+// what only they asked for. The explorer's jobs ask the router themselves (`router_job`, `image_job`).
+// To be taken out with the rest of what the chat no longer starts (a follow-up of C3).
+#![allow(dead_code)]
+
 use super::image_job::ImageWork;
 use super::music::{cut_to_engine, MusicWork};
 use super::{Output, StartError, UserJob, Work};

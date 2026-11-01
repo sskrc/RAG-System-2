@@ -108,13 +108,15 @@ async fn a_turn_is_asked_of_the_router_and_what_it_hands_back_is_kept() {
     assert_eq!(body["model"], "gemma");
     assert_eq!(body["input"]["text"], "こんにちは", "the router labels the user's words: a message of nothing else is not labelled twice");
     assert!(body["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == "read_file"), "the files' tools are ours to run");
-    assert!(body["instructions"].as_str().unwrap().contains("RAG"), "the app says what it is");
+    assert!(body["app_prompt"]["identity"].as_str().unwrap().contains("RAG"), "the app says what it is, in the rules");
+    assert!(body["app_prompt"]["rules"].as_array().unwrap().iter().any(|rule| rule.as_str().unwrap().contains("read_file")), "and how its tools are used");
+    assert_eq!(body["instructions"], "", "what the user wrote of their own is all that is in `instructions`");
     assert_eq!(body["approval_mode"], "ask");
     assert!(body.get("end_user").is_none(), "a short token holds the end user");
     {
         let script = fake.script.lock();
-        assert_eq!(script.end_users, [format!("{BOB}.{session}")], "one conversation, one end user");
-        assert_eq!(script.tokens[0], format!("Bearer airs_{BOB}.{session}"));
+        assert_eq!(script.end_users, [BOB.to_string()], "one user, one end user");
+        assert_eq!(script.tokens[0], format!("Bearer airs_{BOB}"));
     }
 
     // The next turn is given what the router handed back, whole.
@@ -373,7 +375,7 @@ async fn a_broken_stream_is_taken_up_again_from_where_it_was() {
 /// router gives it, which is the id it has in the conversation: the tools of
 /// both sides name it the same.
 #[tokio::test]
-async fn a_recording_goes_to_the_router_and_keeps_its_id_in_the_conversation() {
+async fn a_recording_goes_to_the_router_and_is_found_by_its_id() {
     let fake = FakeTurns::start().await;
     let (state, pool) = test_chat_with_pool();
     let (state, session) = chat_with(&fake, state).await;
@@ -401,8 +403,16 @@ async fn a_recording_goes_to_the_router_and_keeps_its_id_in_the_conversation() {
     drop(script);
     assert!(!body_text(&fake).contains(&router_id), "the router lists the file itself: this side does not list it again");
     let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
-    assert_eq!(rows[0].attachments.iter().map(|file| file.id.as_str()).collect::<Vec<_>>(), [router_id.as_str()], "the conversation's file has the router's id");
-    assert!(pool.join("ai-chat-attachments").join(&session).join(&router_id).exists());
+    let ours = rows[0].attachments[0].id.clone();
+    assert_ne!(ours, router_id, "the conversation's file keeps an id of ours");
+    assert!(pool.join("ai-chat-attachments").join(&session).join(&ours).exists());
+    // The model is told the router's id, and the tools of this side find the file by it.
+    let files = state.chat_files.list(BOB, &session).unwrap();
+    assert_eq!(files[0].row.id, router_id, "listed by the id the router knows it by");
+    let found = state.chat_files.find_in(BOB, Some(&session), &router_id).unwrap().expect("found by the router's id");
+    assert_eq!(found.0, session);
+    assert!(state.chat_files.path_of(&session, &router_id).is_some(), "and its bytes are read by it");
+    assert!(state.chat_files.find_in(BOB, Some(&session), &ours).unwrap().is_some(), "or by ours");
     let _ = std::fs::remove_dir_all(&pool);
 }
 
@@ -430,10 +440,13 @@ async fn the_files_the_routers_tools_made_are_copied_into_the_conversation() {
     let events = run_turn(&state, request(&session, "拡大して")).await;
 
     let shown = events.iter().find(|event| event["tool"] == "files").expect("the screen is shown the file");
-    assert_eq!(shown["generated"][0]["id"], "file_made");
+    let ours = shown["generated"][0]["id"].as_str().unwrap().to_string();
+    assert_ne!(ours, "file_made", "taken in under an id of ours");
     let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
-    assert_eq!(rows[1].attachments.iter().map(|file| file.id.as_str()).collect::<Vec<_>>(), ["file_made"]);
-    assert_eq!(std::fs::read(pool.join("ai-chat-attachments").join(&session).join("file_made")).unwrap(), b"\x89PNGmade");
+    assert_eq!(rows[1].attachments.iter().map(|file| file.id.as_str()).collect::<Vec<_>>(), [ours.as_str()]);
+    assert_eq!(std::fs::read(pool.join("ai-chat-attachments").join(&session).join(&ours)).unwrap(), b"\x89PNGmade");
+    assert_eq!(state.chat_files.list(BOB, &session).unwrap()[0].row.id, "file_made", "the model names it by the router's id");
+    assert!(state.chat_files.path_of(&session, "file_made").is_some());
     let _ = std::fs::remove_dir_all(&pool);
 }
 
@@ -458,4 +471,48 @@ async fn the_model_menu_is_what_the_router_offers() {
     assert_eq!(rows[1].label, "アシスタント");
     assert_eq!(default_router_model(&crate::common::settings::Settings::default(), Some(&capabilities)).as_deref(), Some("assistant"), "a bundle first, when the settings name none");
     assert!(router_model_rows(&crate::common::settings::Settings::default(), None).is_empty());
+}
+
+/// A picture is described by a model of the router's that takes images, asked
+/// through its compatible chat, and a turn's row that takes them is shown the picture
+/// itself.
+#[tokio::test]
+async fn a_picture_is_described_by_the_routers_model() {
+    let (fake, state, _) = fresh().await;
+    fake.script.lock().chat_text = "赤い四角です".to_string();
+    let capabilities: ai_router_client::Capabilities = serde_json::from_value(super::fake_turns::capabilities()).unwrap();
+    state.liveness.set_router(crate::services::ai_router::RouterState::answered(&fake.url, capabilities));
+    assert!(super::router_vision::takes_images(&state, Some("gemma")) && !super::router_vision::takes_images(&state, Some("elsewhere")) && !super::router_vision::takes_images(&state, None));
+
+    let words = super::router_vision::describe(&state, BOB, b"\x89PNGx", "image/png", "何が写っていますか", Some("gemma")).await.unwrap();
+    assert_eq!(words, "赤い四角です");
+    let asked = fake.script.lock().chats[0].clone();
+    assert_eq!(asked["model"], "gemma");
+    assert_eq!(asked["messages"][0]["content"][0]["text"], "何が写っていますか");
+    assert!(asked["messages"][0]["content"][1]["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,"));
+}
+
+/// The router keeps one file for the same bytes of one user, so the id it gave may be
+/// on a file of two conversations: each conversation finds its own.
+#[tokio::test]
+async fn one_router_id_on_files_of_two_conversations_finds_each_its_own() {
+    let fake = FakeTurns::start().await;
+    let (state, pool) = test_chat_with_pool();
+    let (state, first) = chat_with(&fake, state).await;
+    let second = state.app.ai_chat_store.create_session(BOB, None, None).unwrap().id;
+    let store = &state.app.ai_chat_store;
+    for (session, id) in [(&first, "ours-1"), (&second, "ours-2")] {
+        let (message, _) = store.append_message(session, BOB, MessageRole::User, "x", None, MessageStatus::Complete, false).unwrap();
+        store.add_attachment_as(id, &message, 0, "image", "a.png", "image/png", 1, false, None).unwrap();
+        store.set_router_file(id, "file_same").unwrap();
+        assert!(state.chat_files.write_bytes(session, id, id.as_bytes()).await);
+    }
+    for (session, ours) in [(&first, "ours-1"), (&second, "ours-2")] {
+        let (found_in, row) = state.chat_files.find_in(BOB, Some(session), "file_same").unwrap().unwrap();
+        assert_eq!((found_in.as_str(), row.id.as_str()), (session.as_str(), "file_same"), "told as the router's");
+        let path = state.chat_files.path_of(session, "file_same").expect("its own bytes");
+        assert_eq!(std::fs::read(path).unwrap(), ours.as_bytes());
+    }
+    assert!(state.chat_files.find_in(2000, Some(&first), "file_same").unwrap().is_none(), "not another user's");
+    let _ = std::fs::remove_dir_all(&pool);
 }
