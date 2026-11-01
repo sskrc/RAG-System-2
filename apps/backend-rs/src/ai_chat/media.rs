@@ -235,18 +235,10 @@ impl Progress {
         match self {
             Progress::Silent => {}
             Progress::Tool { tx, call_id } => {
-                let _ = tx.try_send(json!({
-                    "type": "tool_progress",
-                    "call_id": call_id,
-                    "message": message,
-                }));
+                let _ = tx.try_send(LoopEvent::ToolProgress { call_id: call_id.clone(), message: message.to_string() }.into_value());
             }
             Progress::Status { tx } => {
-                let _ = tx.try_send(json!({
-                    "type": "status",
-                    "stage": "transcribing",
-                    "detail": message,
-                }));
+                let _ = tx.try_send(LoopEvent::Status { stage: "transcribing".to_string(), ahead: None, completed: None, total: None, detail: Some(message.to_string()) }.into_value());
             }
             Progress::Upload { id, jobs } => jobs.note_progress(id, message),
         }

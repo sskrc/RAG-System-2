@@ -1,5 +1,6 @@
+import type { CameraWords, LoopEvent, ToolResult } from '@rag-system/ai-types/turn';
 import { CAMERA_FRAME_MIME } from './cameraCapture';
-import type { Message, RunCodeFigure, SearchImageItem, SimulationRef, ToolTraceItem } from './chatTypes';
+import type { Message, PresentedFileItem, RunCodeFigure, SearchImageItem, SimulationRef, SourceItem, ToolTraceItem } from './chatTypes';
 import {
     mergePresentedFiles,
     mergeSources,
@@ -11,21 +12,30 @@ import {
  * What one chat stream event does to the conversation: pure functions from
  * the message being answered (and the event) to the next one. The screen
  * applies them to the last assistant message; the tests drive them directly.
+ *
+ * The events are the server's own types (`@rag-system/ai-types/turn`, made
+ * from the loop's Rust), so a field is read as what it is. What the server
+ * leaves open (`unknown`: a card, a job's row, a figure) is narrowed here, to
+ * the shape the screen draws it by.
  */
 
-export type ChatStreamPayload = Record<string, unknown>;
+/** An event of the stream, narrowed by its `type`. */
+type EventOf<Kind extends LoopEvent['type']> = Extract<LoopEvent, { type: Kind }>;
 type JsonRecord = Record<string, unknown>;
 
+/** For what the server leaves open (a row of a job, a figure, a search hit): read as what the screen draws it by. */
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
-const nonEmpty = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
 const num = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined);
-const bool = (value: unknown): boolean | undefined => (typeof value === 'boolean' ? value : undefined);
 const record = (value: unknown): JsonRecord | undefined => (
     value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : undefined
 );
 const records = (value: unknown): JsonRecord[] | undefined => (
     Array.isArray(value) ? value.filter((item): item is JsonRecord => Boolean(record(item))) : undefined
 );
+
+/** The sources and files an answer shows are rows of the app (what a tool found, what it made): the server carries them as they are. */
+const sourcesOf = (items: unknown[]): SourceItem[] => (records(items) ?? []) as unknown as SourceItem[];
+const presentedFilesOf = (items: unknown[]): PresentedFileItem[] => (records(items) ?? []) as unknown as PresentedFileItem[];
 
 /** A web image result as the search tool reports it (the server puts every engine's under these names). */
 const searchImageOf = (value: unknown): SearchImageItem | null => {
@@ -59,49 +69,57 @@ export const filesOf = (value: unknown): RunCodeFigure[] | undefined => (Array.i
     ? value.filter((file): file is RunCodeFigure => Boolean(record(file)) && typeof (file as JsonRecord).id === 'string')
     : undefined);
 
-/** The trace card of a `tool_start` / `tool_result` / `tool_error` event. */
-export const traceItemFromEvent = (event: ChatStreamPayload): ToolTraceItem => {
+/** The trace card of a `tool_start`. */
+export const traceItemFromStart = (event: EventOf<'tool_start'>): ToolTraceItem => ({
+    type: 'tool_start',
+    tool: event.tool || 'tool',
+    call_id: event.call_id,
+    step: event.step,
+    agent_id: event.agent_id || undefined,
+    label: event.label,
+    detail: event.detail,
+});
+
+/** The trace card of a `tool_result` / `tool_error`. */
+export const traceItemFromResult = (event: ToolResult): ToolTraceItem => {
     const pending = record(event.pending_operation);
     const result = record(event.operation_result);
     return {
-        type: event.type as ToolTraceItem['type'],
-        tool: String(event.tool || 'tool'),
-        call_id: str(event.call_id),
-        step: num(event.step),
-        agent_id: nonEmpty(event.agent_id),
-        auto_approved: nonEmpty(event.auto_approved),
-        label: str(event.label),
-        detail: str(event.detail),
-        content: str(event.content),
-        summary: str(event.summary),
-        error: str(event.error),
-        duration_ms: num(event.duration_ms),
-        source_count: num(event.source_count),
-        file_count: num(event.file_count),
-        unit_count: num(event.unit_count),
-        mode: str(event.mode),
-        job_id: str(event.job_id),
-        source_uuid: str(event.source_uuid),
-        source_path: str(event.source_path),
-        source_label: str(event.source_label),
-        model_id: str(event.model_id),
-        scale: num(event.scale),
-        output_filename: str(event.output_filename),
-        target_format: str(event.target_format),
-        save_to_storage: bool(event.save_to_storage),
+        type: event.type,
+        tool: event.tool || 'tool',
+        call_id: event.call_id,
+        step: event.step,
+        agent_id: event.agent_id || undefined,
+        auto_approved: event.auto_approved || undefined,
+        detail: event.detail,
+        content: event.content,
+        summary: event.summary,
+        error: event.error,
+        duration_ms: event.duration_ms,
+        source_count: event.source_count,
+        file_count: event.file_count,
+        unit_count: event.unit_count,
+        mode: event.mode,
+        job_id: event.job_id,
+        source_uuid: event.source_uuid,
+        source_path: event.source_path,
+        source_label: event.source_label,
+        model_id: event.model_id,
+        scale: event.scale,
+        output_filename: event.output_filename,
+        target_format: event.target_format,
+        save_to_storage: event.save_to_storage,
         jobs: records(event.jobs),
         uploaded: records(event.uploaded),
-        uploaded_count: num(event.uploaded_count),
+        uploaded_count: event.uploaded_count,
         pending_operation: pending,
         operation_result: result,
         operation_status: pending ? 'pending' : (result ? 'executed' : undefined),
-        code: str(event.code),
+        code: event.code,
         simulation: simulationOf(event.simulation),
         figures: filesOf(event.figures),
         generated: filesOf(event.generated),
-        images: Array.isArray(event.images)
-            ? event.images.map(searchImageOf).filter((image): image is SearchImageItem => image !== null)
-            : undefined,
+        images: event.images?.map(searchImageOf).filter((image): image is SearchImageItem => image !== null),
     };
 };
 
@@ -109,33 +127,34 @@ export const traceItemFromEvent = (event: ChatStreamPayload): ToolTraceItem => {
  * A `task` sub-agent's own card, created on `subagent_start` (or on its first
  * tool event, if that arrives first) and settled on `subagent_done`.
  */
-export const upsertSubagent = (message: Message, event: ChatStreamPayload): Message => {
-    const agentId = String(event.agent_id || '');
+export const upsertSubagent = (message: Message, event: EventOf<'subagent_start' | 'subagent_done'>): Message => {
+    const agentId = event.agent_id;
     if (!agentId) return message;
     const toolTrace = [...(message.toolTrace || [])];
     const index = toolTrace.findIndex((trace) => trace.type === 'subagent' && trace.agent_id === agentId);
     const existing = index >= 0 ? toolTrace[index] : undefined;
-    const done = event.type === 'subagent_done';
+    // What only the end says: the start has none of it, and keeps what it knew.
+    const done = event.type === 'subagent_done' ? event : undefined;
     const next: ToolTraceItem = {
         type: 'subagent',
         tool: 'task',
         agent_id: agentId,
-        label: String(event.description || existing?.label || 'task'),
-        step: num(event.step) ?? existing?.step,
-        call_id: str(event.call_id) ?? existing?.call_id,
+        label: event.description || existing?.label || 'task',
+        step: event.step ?? existing?.step,
+        call_id: event.call_id ?? existing?.call_id,
         children: existing?.children || [],
-        duration_ms: num(event.duration_ms) ?? existing?.duration_ms,
+        duration_ms: done?.duration_ms ?? existing?.duration_ms,
         subagent: {
-            description: String(event.description || existing?.subagent?.description || ''),
-            agent: String(event.agent || existing?.subagent?.agent || 'explore'),
-            model_id: String(event.model_id || existing?.subagent?.model_id || ''),
-            model_label: String(event.model_label || existing?.subagent?.model_label || ''),
-            status: done ? (event.error ? 'error' : 'done') : 'running',
-            report: str(event.report) ?? existing?.subagent?.report,
-            steps: num(event.steps) ?? existing?.subagent?.steps,
-            tool_calls: num(event.tool_calls) ?? existing?.subagent?.tool_calls,
-            error: str(event.error) ?? existing?.subagent?.error,
-            pending: event.pending === true || existing?.subagent?.pending === true,
+            description: event.description || existing?.subagent?.description || '',
+            agent: event.agent || existing?.subagent?.agent || 'explore',
+            model_id: event.model_id || existing?.subagent?.model_id || '',
+            model_label: event.model_label || existing?.subagent?.model_label || '',
+            status: done ? (done.error ? 'error' : 'done') : 'running',
+            report: done?.report ?? existing?.subagent?.report,
+            steps: done?.steps ?? existing?.subagent?.steps,
+            tool_calls: done?.tool_calls ?? existing?.subagent?.tool_calls,
+            error: done?.error ?? existing?.subagent?.error,
+            pending: done?.pending === true || existing?.subagent?.pending === true,
         },
     };
     if (index >= 0) toolTrace[index] = next;
@@ -182,10 +201,10 @@ export const appendThinkingChunk = (message: Message, chunk: string, step: numbe
 };
 
 /** The turn's closing `metadata`: the sources and files the answer shows. */
-export const applyMetadata = (message: Message, event: ChatStreamPayload): Message => ({
+export const applyMetadata = (message: Message, event: EventOf<'metadata'>): Message => ({
     ...message,
-    sources: mergeSources(message.sources, Array.isArray(event.sources) ? event.sources : []),
-    presentedFiles: mergePresentedFiles(message.presentedFiles, Array.isArray(event.presented_files) ? event.presented_files : []),
+    sources: mergeSources(message.sources, sourcesOf(event.sources)),
+    presentedFiles: mergePresentedFiles(message.presentedFiles, presentedFilesOf(event.presented_files)),
 });
 
 /** The latest line a long tool (a transcription) reported, on its running card. */
@@ -200,12 +219,10 @@ export const withToolProgress = (message: Message, callId: string, line: string)
  * A file the model is writing (`tool_draft`): its card grows with the lines
  * so far, one card per call of the step.
  */
-export const withToolDraft = (message: Message, event: ChatStreamPayload): Message => {
-    const index = num(event.index);
-    const tool = str(event.tool);
-    if (index === undefined || !tool) return message;
-    const step = num(event.step);
-    const draft = { index, lines: num(event.lines) ?? 0, bytes: num(event.bytes) ?? 0, target: nonEmpty(event.target) };
+export const withToolDraft = (message: Message, event: EventOf<'tool_draft'>): Message => {
+    const { index, tool, step } = event;
+    if (!tool) return message;
+    const draft = { index, lines: event.lines, bytes: event.bytes, target: event.target || undefined };
     const toolTrace = [...(message.toolTrace || [])];
     const at = toolTrace.findIndex((trace) => trace.type === 'tool_draft' && trace.step === step && trace.draft?.index === index);
     const next: ToolTraceItem = { type: 'tool_draft', tool, label: tool, step, draft };
@@ -233,31 +250,31 @@ export const withoutDrafts = (message: Message): Message => (
 );
 
 /** What the turn is waiting on before its first word (a queue, a model loading or downloading). */
-export const withStatus = (message: Message, event: ChatStreamPayload): Message => {
-    const total = typeof event.total === 'number' && event.total > 0 ? event.total : null;
+export const withStatus = (message: Message, event: EventOf<'status'>): Message => {
+    const total = event.total !== undefined && event.total > 0 ? event.total : null;
     return {
         ...message,
-        statusStage: str(event.stage) ?? '',
-        statusDetail: str(event.detail),
-        statusProgress: total === null ? undefined : { completed: num(event.completed) ?? 0, total },
-        statusAhead: num(event.ahead) ?? undefined,
+        statusStage: event.stage,
+        statusDetail: event.detail,
+        statusProgress: total === null ? undefined : { completed: event.completed ?? 0, total },
+        statusAhead: event.ahead,
     };
 };
 
 /** A file the tool made or downloaded, and sources it found, on the message as they come. */
-export const withEventFilesAndSources = (message: Message, event: ChatStreamPayload): Message => {
+export const withEventFilesAndSources = (message: Message, event: ToolResult): Message => {
     let next = message;
-    if (event.type === 'tool_result' && event.auto_approved && Array.isArray(event.uploaded)) {
+    if (event.type === 'tool_result' && event.auto_approved && event.uploaded) {
         // A download that ran without a click reports its files on the
         // event; the click path builds the same cards when it executes.
         const uploaded = presentedFilesFromUploaded(event.uploaded);
         if (uploaded.length > 0) next = { ...next, presentedFiles: mergePresentedFiles(next.presentedFiles, uploaded) };
     }
-    if (Array.isArray(event.presented_files) && event.presented_files.length > 0) {
-        next = { ...next, presentedFiles: mergePresentedFiles(next.presentedFiles, event.presented_files) };
+    if (event.presented_files && event.presented_files.length > 0) {
+        next = { ...next, presentedFiles: mergePresentedFiles(next.presentedFiles, presentedFilesOf(event.presented_files)) };
     }
-    if (Array.isArray(event.sources) && event.sources.length > 0) {
-        next = { ...next, sources: mergeSources(next.sources, event.sources) };
+    if (event.sources && event.sources.length > 0) {
+        next = { ...next, sources: mergeSources(next.sources, sourcesOf(event.sources)) };
     }
     return next;
 };
@@ -288,12 +305,6 @@ export const numberTurnRows = (
     return next;
 };
 
-/** What the frame of a turn showed, as the server kept it: the marker's id and the words. */
-export interface CameraWords {
-    id: string;
-    words: string;
-}
-
 /** The camera marker of `attachments` under the server's id, holding the words it kept. */
 const withCameraWords = (attachments: Message['attachments'], camera: CameraWords | undefined): Message['attachments'] =>
     camera && attachments
@@ -301,12 +312,8 @@ const withCameraWords = (attachments: Message['attachments'], camera: CameraWord
             attachment.mime === CAMERA_FRAME_MIME ? { ...attachment, id: camera.id, content: camera.words } : attachment)
         : attachments;
 
-/** The `camera` field of a `session` event, when it is one. */
-export const cameraWordsFromEvent = (value: unknown): CameraWords | undefined => {
-    if (typeof value !== 'object' || value === null) return undefined;
-    const { id, words } = value as { id?: unknown; words?: unknown };
-    return typeof id === 'string' && typeof words === 'string' && words !== '' ? { id, words } : undefined;
-};
+/** The `camera` field of a `session` event: what the frame showed counts only when it showed words. */
+export const cameraWordsFromEvent = (camera: CameraWords | undefined): CameraWords | undefined => (camera?.words ? camera : undefined);
 
 /** A turn stopped (here, or as the request went out): what streamed stays, marked stopped. */
 export const markStopped = (message: Message, stoppedText: string): Message => ({

@@ -466,24 +466,21 @@ pub(super) async fn begin_turn(
 
     // The client needs the row numbers to edit or retry a message it has
     // only just sent, without refetching the conversation.
-    let mut fields = vec![
-        ("session_id".to_string(), Value::String(session_id.clone())),
-        ("user_seq".to_string(), Value::Number(user_seq.into())),
-        (
-            "assistant_seq".to_string(),
-            Value::Number(assistant_seq.into()),
-        ),
-        ("row_id".to_string(), Value::String(row_id.to_string())),
-    ];
-    if let Some(title) = title.as_ref() {
-        fields.push(("title".to_string(), Value::String(title.clone())));
-    }
     // The words the frame showed, under the marker's id: the bubble shows
     // them and can delete them (chat-camera-text-2026-10-30.md).
-    if let (Some(id), Some(words)) = (camera_marker, camera_words) {
-        fields.push(("camera".to_string(), json!({"id": id, "words": words})));
-    }
-    let _ = tx.send(json_event("session", fields)).await;
+    let camera = match (camera_marker, camera_words) {
+        (Some(id), Some(words)) => Some(CameraWords { id: id.to_string(), words: words.to_string() }),
+        _ => None,
+    };
+    let opened = LoopEvent::Session {
+        session_id: session_id.clone(),
+        user_seq: Some(user_seq),
+        assistant_seq: Some(assistant_seq),
+        row_id: Some(row_id.to_string()),
+        title: title.clone(),
+        camera,
+    };
+    let _ = tx.send(opened.into_value()).await;
 
     Some(OpenTurn {
         record: TurnRecord { session_id, assistant_message_id },
@@ -609,15 +606,8 @@ pub(super) async fn name_first_turn(
         .replace_auto_title(&record.record.session_id, uid, auto_title, &title)
     {
         Ok(true) => {
-            let _ = tx
-                .send(json_event(
-                    "session",
-                    vec![
-                        ("session_id".to_string(), Value::String(record.record.session_id.clone())),
-                        ("title".to_string(), Value::String(title)),
-                    ],
-                ))
-                .await;
+            let named = LoopEvent::Session { session_id: record.record.session_id.clone(), user_seq: None, assistant_seq: None, row_id: None, title: Some(title), camera: None };
+            let _ = tx.send(named.into_value()).await;
         }
         Ok(false) => {}
         Err(error) => tracing::warn!(%error, "AI chat: saving the model's title failed"),

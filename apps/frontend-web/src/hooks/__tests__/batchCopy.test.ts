@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { backendSource } from '../../__tests__/backendSource';
 import { ApiError } from '../../lib/api/errors';
 import { BATCH_COPY_MAX_INOS, chunkInos, copyFailureKey } from '../batchCopy';
 
@@ -16,9 +17,7 @@ describe('chunkInos', () => {
     });
 
     it('is the number the backend refuses past (MAX_BATCH_COPY_INOS)', async () => {
-        const source = await import('node:fs').then((fs) =>
-            fs.readFileSync(new URL('../../../../backend-rs/src/api/files.rs', import.meta.url), 'utf8'),
-        );
+        const source = backendSource('src/api/files.rs');
         expect(source).toContain(`pub const MAX_BATCH_COPY_INOS: usize = ${BATCH_COPY_MAX_INOS};`);
     });
 });

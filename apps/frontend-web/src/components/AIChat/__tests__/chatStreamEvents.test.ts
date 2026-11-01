@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { LoopEvent, ToolResult } from '@rag-system/ai-types/turn';
 import type { Message } from '../chatTypes';
 import {
     appendChildTrace,
@@ -7,7 +8,8 @@ import {
     downloadStageLabel,
     markStopped,
     numberTurnRows,
-    traceItemFromEvent,
+    traceItemFromResult,
+    traceItemFromStart,
     upsertSubagent,
     withEventFilesAndSources,
     withoutDraftOf,
@@ -19,47 +21,59 @@ import {
 
 const answering = (over: Partial<Message> = {}): Message => ({ role: 'assistant', content: '', toolTrace: [], isStreaming: true, ...over });
 
-describe('traceItemFromEvent', () => {
-    it('keeps the typed fields and drops the wrong types', () => {
-        const trace = traceItemFromEvent({ type: 'tool_result', tool: 'search', call_id: 'c1', step: 2, duration_ms: '5', label: 7 });
-        expect(trace).toMatchObject({ type: 'tool_result', tool: 'search', call_id: 'c1', step: 2 });
-        expect(trace.duration_ms).toBeUndefined();
-        expect(trace.label).toBeUndefined();
+// The events as the server's types name them, with what a test does not look at filled in.
+type EventOf<Kind extends LoopEvent['type']> = Extract<LoopEvent, { type: Kind }>;
+const result = (over: Partial<ToolResult> = {}): ToolResult => ({ type: 'tool_result', tool: 't', call_id: 'c', step: 1, content: '', ...over });
+const subagentStart = (over: Partial<EventOf<'subagent_start'>> = {}): EventOf<'subagent_start'> => ({
+    type: 'subagent_start', agent_id: 'a1', description: 'look', agent: 'explore', model_id: 'm', model_label: 'M', group: 'g', step: 1, call_id: 'c', ...over,
+});
+const subagentDone = (over: Partial<EventOf<'subagent_done'>> = {}): EventOf<'subagent_done'> => ({
+    type: 'subagent_done', agent_id: 'a1', description: 'look', agent: 'explore', model_id: 'm', model_label: 'M', report: '', steps: 0, tool_calls: 0, error: null, pending: false, duration_ms: 0, step: 1, call_id: 'c', ...over,
+});
+const status = (over: Partial<EventOf<'status'>> = {}): EventOf<'status'> => ({ type: 'status', stage: 'inference', ...over });
+
+describe('the trace card of a call', () => {
+    it('is made of the call as it starts, and of its result', () => {
+        const start = traceItemFromStart({ type: 'tool_start', tool: 'search', label: '検索', detail: 'q', call_id: 'c1', step: 2 });
+        expect(start).toMatchObject({ type: 'tool_start', tool: 'search', label: '検索', detail: 'q', call_id: 'c1', step: 2 });
+        const trace = traceItemFromResult(result({ tool: 'search', call_id: 'c1', step: 2, duration_ms: 5, summary: 's' }));
+        expect(trace).toMatchObject({ type: 'tool_result', tool: 'search', call_id: 'c1', step: 2, duration_ms: 5, summary: 's' });
+        expect(traceItemFromResult(result({ type: 'tool_error', error: 'x' }))).toMatchObject({ type: 'tool_error', error: 'x' });
     });
 
     it('marks a card pending while an operation waits, executed once it ran', () => {
-        expect(traceItemFromEvent({ type: 'tool_result', pending_operation: { operation_id: 'o' } }).operation_status).toBe('pending');
-        expect(traceItemFromEvent({ type: 'tool_result', operation_result: { ok: true } }).operation_status).toBe('executed');
-        expect(traceItemFromEvent({ type: 'tool_result' }).operation_status).toBeUndefined();
+        expect(traceItemFromResult(result({ pending_operation: { operation_id: 'o' } })).operation_status).toBe('pending');
+        expect(traceItemFromResult(result({ operation_result: { ok: true } })).operation_status).toBe('executed');
+        expect(traceItemFromResult(result()).operation_status).toBeUndefined();
     });
 
     it('reads web images and drops empty ones', () => {
-        const trace = traceItemFromEvent({ type: 'tool_result', images: [
+        const trace = traceItemFromResult(result({ images: [
             { image_url: 'https://i/a.jpg', thumbnail_url: 'https://i/a_t.jpg', title: 'A', page_url: 'https://p/a' },
             { title: 'none' },
             'junk',
-        ] });
+        ] }));
         expect(trace.images).toEqual([{ title: 'A', image_url: 'https://i/a.jpg', thumbnail_url: 'https://i/a_t.jpg', page_url: 'https://p/a', engine: undefined, category: undefined }]);
     });
 
     it('keeps figures that name their stored file', () => {
-        const trace = traceItemFromEvent({ type: 'tool_result', figures: [{ id: 'f1', name: 'a.png' }, { name: 'no id' }, null] });
+        const trace = traceItemFromResult(result({ figures: [{ id: 'f1', name: 'a.png' }, { name: 'no id' }, null] }));
         expect(trace.figures?.map((figure) => figure.id)).toEqual(['f1']);
     });
 });
 
 describe('sub-agents', () => {
     it('creates the card on start and settles it on done', () => {
-        const started = upsertSubagent(answering(), { type: 'subagent_start', agent_id: 'a1', description: 'look', agent: 'explore' });
+        const started = upsertSubagent(answering(), subagentStart());
         expect(started.toolTrace?.[0].subagent?.status).toBe('running');
-        const done = upsertSubagent(started, { type: 'subagent_done', agent_id: 'a1', report: 'found', steps: 3 });
+        const done = upsertSubagent(started, subagentDone({ report: 'found', steps: 3 }));
         expect(done.toolTrace).toHaveLength(1);
         expect(done.toolTrace?.[0].subagent).toMatchObject({ status: 'done', report: 'found', steps: 3, description: 'look' });
-        expect(upsertSubagent(started, { type: 'subagent_done', agent_id: 'a1', error: 'x' }).toolTrace?.[0].subagent?.status).toBe('error');
+        expect(upsertSubagent(started, subagentDone({ error: 'x' })).toolTrace?.[0].subagent?.status).toBe('error');
     });
 
     it('files a tool event under its card, making the card when the start has not come', () => {
-        const child = traceItemFromEvent({ type: 'tool_start', tool: 'read', agent_id: 'a2' });
+        const child = traceItemFromStart({ type: 'tool_start', tool: 'read', label: 'read', detail: '', call_id: 'c', step: 1, agent_id: 'a2' });
         const message = appendChildTrace(answering(), 'a2', 'reader', child);
         expect(message.toolTrace?.[0]).toMatchObject({ type: 'subagent', agent_id: 'a2', label: 'reader' });
         expect(message.toolTrace?.[0].children).toEqual([child]);
@@ -79,8 +93,10 @@ describe('the closing metadata', () => {
     it('merges sources and files', () => {
         const message = applyMetadata(answering({ sources: [] }), {
             type: 'metadata',
+            phase: 'final',
             sources: [{ path: '/a.txt' }],
             presented_files: [{ uuid: 'u', filename: 'a.txt' }],
+            context_usage: null,
         });
         expect(message.sources?.[0].path).toBe('/a.txt');
         expect(message.presentedFiles?.[0].uuid).toBe('u');
@@ -94,20 +110,19 @@ describe('progress lines', () => {
     });
 
     it("says what the turn waits on, with a download's bytes", () => {
-        expect(withStatus(answering(), { stage: 'model_downloading', completed: 5, total: 10 })).toMatchObject({ statusStage: 'model_downloading', statusProgress: { completed: 5, total: 10 } });
-        expect(withStatus(answering(), { stage: 'queue_wait', total: 0 }).statusProgress).toBeUndefined();
-        expect(withStatus(answering(), { stage: 'slot_wait', ahead: 3 })).toMatchObject({ statusStage: 'slot_wait', statusAhead: 3 });
-        expect(withStatus(answering(), { stage: 'inference' }).statusAhead).toBeUndefined();
+        expect(withStatus(answering(), status({ stage: 'model_downloading', completed: 5, total: 10 }))).toMatchObject({ statusStage: 'model_downloading', statusProgress: { completed: 5, total: 10 } });
+        expect(withStatus(answering(), status({ stage: 'queue_wait', total: 0 })).statusProgress).toBeUndefined();
+        expect(withStatus(answering(), status({ stage: 'slot_wait', ahead: 3 }))).toMatchObject({ statusStage: 'slot_wait', statusAhead: 3 });
+        expect(withStatus(answering(), status({ stage: 'inference' })).statusAhead).toBeUndefined();
         expect(downloadStageLabel({ completed: 5, total: 10 }, 'DL', (n) => `${n}B`)).toBe('DL 50% (5B / 10B)');
         expect(downloadStageLabel(undefined, 'DL', String)).toBe('DL');
     });
 
     it('adds the files a download made without a click', () => {
-        const message = withEventFilesAndSources(answering(), {
-            type: 'tool_result',
+        const message = withEventFilesAndSources(answering(), result({
             auto_approved: 'always',
             uploaded: [{ uuid: 'u1', path: '/got.pdf' }],
-        });
+        }));
         expect(message.presentedFiles?.map((file) => file.uuid)).toEqual(['u1']);
     });
 });
@@ -143,7 +158,7 @@ describe('markStopped', () => {
 });
 
 describe('a file being written (tool_draft)', () => {
-    const draft = (over: Record<string, unknown> = {}) => ({ type: 'tool_draft', index: 1, tool: 'write_file', step: 1, lines: 3, bytes: 40, target: '/a.md', ...over });
+    const draft = (over: Partial<EventOf<'tool_draft'>> = {}): EventOf<'tool_draft'> => ({ type: 'tool_draft', index: 1, tool: 'write_file', step: 1, lines: 3, bytes: 40, target: '/a.md', ...over });
 
     it('keeps one card per call of the step, growing', () => {
         let message = withToolDraft(answering(), draft());

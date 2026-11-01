@@ -7,14 +7,17 @@
  * parsing lives here once.
  */
 
+import type { ScreenEvent } from '@rag-system/ai-types/turn';
+
 /**
  * Read `body` until the `done` event or the end of the stream, handing each
- * other event to `onEvent`. Returns whether `done` arrived — a stream that
+ * other event to `onEvent`. The events are the server's types
+ * (`ai-types/turn`, made from the harness's Rust). Returns whether `done` arrived — a stream that
  * ends without it was cut off, and what it drew may be incomplete.
  */
 export const readChatEvents = async (
     body: ReadableStream<Uint8Array> | null | undefined,
-    onEvent: (event: Record<string, unknown>) => void,
+    onEvent: (event: ScreenEvent) => void,
 ): Promise<boolean> => {
     const reader = body?.getReader();
     if (!reader) return false;
@@ -38,9 +41,9 @@ export const readChatEvents = async (
                 .join('\n')
                 .trim();
             if (!dataStr) continue;
-            let parsed: Record<string, unknown>;
+            let parsed: ScreenEvent;
             try {
-                parsed = JSON.parse(dataStr);
+                parsed = JSON.parse(dataStr) as ScreenEvent;
             } catch (error) {
                 console.warn('Streaming parse error:', error, dataStr);
                 continue;

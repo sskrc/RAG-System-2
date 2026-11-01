@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { ScreenEvent } from '@rag-system/ai-types/turn';
 import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 import useFrameBatchedState from '../../hooks/useFrameBatchedState';
 import { randomUUID } from '@rag-system/ui-kit/utils/randomId';
@@ -21,7 +22,8 @@ import {
     markStopped,
     numberTurnRows,
     cameraWordsFromEvent,
-    traceItemFromEvent,
+    traceItemFromResult,
+    traceItemFromStart,
     upsertSubagent,
     withEventFilesAndSources,
     withoutDraftOf,
@@ -29,7 +31,6 @@ import {
     withToolDraft,
     withStatus,
     withToolProgress,
-    type ChatStreamPayload,
 } from './chatStreamEvents';
 import { readChatEvents } from './chatStream';
 import { isChatAbort, useChatTransport } from './chatTransport';
@@ -99,8 +100,6 @@ interface ChatThreadDeps {
     notify: (text: string) => void;
 }
 
-const num = (value: unknown) => (typeof value === 'number' ? value : undefined);
-const str = (value: unknown) => (typeof value === 'string' ? value : undefined);
 const records = (value: unknown): Record<string, unknown>[] => (
     Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object') : []
 );
@@ -170,7 +169,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         agent.adoptConversationModel(detail.model_id);
     };
 
-    const applyStreamPayload = (event: ChatStreamPayload, answerRef: { current: StreamedAnswer }) => {
+    const applyStreamPayload = (event: ScreenEvent, answerRef: { current: StreamedAnswer }) => {
         switch (event.type) {
             case 'todo': {
                 const items = todoItemsFromPayload(event.items);
@@ -185,10 +184,8 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 // The server has written this turn's rows. The numbers are
                 // what editing a message needs, and the title is what it just
                 // named the conversation (ai-chat-session-storage-2026-09-23.md).
-                setMessages((prev) => numberTurnRows(prev, num(event.user_seq), num(event.assistant_seq), cameraWordsFromEvent(event.camera), str(event.row_id)));
-                const sessionId = str(event.session_id);
-                const title = str(event.title);
-                if (sessionId !== undefined && title !== undefined) sessions.noteTitle(sessionId, title);
+                setMessages((prev) => numberTurnRows(prev, event.user_seq, event.assistant_seq, cameraWordsFromEvent(event.camera), event.row_id));
+                if (event.title !== undefined) sessions.noteTitle(event.session_id, event.title);
                 return;
             }
             case 'context': {
@@ -207,8 +204,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
             case 'tool_progress': {
                 // A long tool (a transcription) saying what it is waiting on;
                 // the running card shows the latest line.
-                const callId = str(event.call_id) ?? '';
-                const line = str(event.message) ?? '';
+                const { call_id: callId, message: line } = event;
                 if (callId) updateLastAssistantMessage((message) => withToolProgress(message, callId, line));
                 return;
             }
@@ -221,8 +217,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
             case 'assistant_text': {
                 // The step's streamed text was not the answer: it leaves the
                 // answer and, unless blank, joins the trace.
-                const step = num(event.step);
-                const content = String(event.content || '');
+                const { step, content } = event;
                 const before = answerRef.current;
                 answerRef.current = takeBackDraft(before, step);
                 const answer = answerRef.current.content;
@@ -237,7 +232,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                     step,
                     label: t('chat.assistantLabel'),
                     content,
-                    discarded: str(event.discarded) || undefined,
+                    discarded: event.discarded || undefined,
                 };
                 updateLastAssistantMessage((message) => ({
                     ...message,
@@ -246,37 +241,37 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 }));
                 return;
             }
-            case 'tool_start':
-            case 'tool_result':
-            case 'tool_error': {
-                const trace = traceItemFromEvent(event);
+            case 'tool_start': {
+                const trace = traceItemFromStart(event);
                 const agentId = trace.agent_id;
                 updateLastAssistantMessage((message) => (agentId
-                    ? appendChildTrace(message, agentId, String(event.agent_label || ''), trace)
-                    : {
-                        ...message,
-                        toolTrace: [
-                            ...(event.type === 'tool_start' ? withoutDraftOf(message, trace.tool, trace.step).toolTrace || [] : message.toolTrace || []),
-                            trace,
-                        ],
-                    }));
+                    ? appendChildTrace(message, agentId, event.agent_label || '', trace)
+                    : { ...message, toolTrace: [...(withoutDraftOf(message, trace.tool, trace.step).toolTrace || []), trace] }));
+                return;
+            }
+            case 'tool_result':
+            case 'tool_error': {
+                const trace = traceItemFromResult(event);
+                const agentId = trace.agent_id;
+                updateLastAssistantMessage((message) => (agentId
+                    ? appendChildTrace(message, agentId, event.agent_label || '', trace)
+                    : { ...message, toolTrace: [...(message.toolTrace || []), trace] }));
                 if (event.type === 'tool_result') jobs.registerJobs(records(event.jobs));
                 updateLastAssistantMessage((message) => withEventFilesAndSources(message, event));
                 return;
             }
             case 'thinking': {
-                const chunk = String(event.content || '');
+                const chunk = event.content;
                 if (!chunk) return;
-                const step = num(event.step);
                 const label = t('chat.thinking.label');
-                updateLastAssistantMessage((message) => appendThinkingChunk(message, chunk, step, label));
+                updateLastAssistantMessage((message) => appendThinkingChunk(message, chunk, event.step, label));
                 return;
             }
             case 'draft_token':
             case 'token': {
-                const chunk = String(event.content || '');
+                const chunk = event.content;
                 answerRef.current = event.type === 'draft_token'
-                    ? appendDraftToken(answerRef.current, chunk, num(event.step))
+                    ? appendDraftToken(answerRef.current, chunk, event.step)
                     : { ...answerRef.current, content: `${answerRef.current.content}${chunk}` };
                 const answer = answerRef.current.content;
                 updateLastAssistantMessage((message) => ({ ...message, content: answer }));

@@ -256,6 +256,14 @@ mod tests {
         TurnDriver::new(state.clone(), 1000, tx).run(request, models, None).await;
         let mut events = Vec::new();
         while let Ok(event) = rx.try_recv() {
+            // What the screen is sent is the wire's types (`ai_harness::wire`),
+            // so the TypeScript made from them is what the screen reads.
+            match event["type"].as_str() {
+                Some("tool_result" | "tool_error") => assert!(event["tool"].is_string() && event["call_id"].is_string(), "{event}"),
+                kind => {
+                    serde_json::from_value::<LoopEvent>(event.clone()).unwrap_or_else(|error| panic!("{kind:?} is not a LoopEvent ({error}): {event}"));
+                }
+            }
             events.push(event);
         }
         events

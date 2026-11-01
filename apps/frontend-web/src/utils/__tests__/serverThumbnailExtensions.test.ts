@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { backendSource } from '../../__tests__/backendSource';
 import { SERVER_THUMBNAIL_EXTENSIONS } from '@rag-system/ui-kit/utils/fileExtensions';
 import { hasServerThumbnail } from '@rag-system/ui-kit/utils/fileUtils';
 
@@ -8,7 +7,7 @@ import { hasServerThumbnail } from '@rag-system/ui-kit/utils/fileUtils';
 // source it copies (fileExtensions.ts says why it is a copy). The thumbnail
 // API answers 415 for anything outside it, and Thumbnail.tsx does not ask.
 
-const rust = readFileSync(fileURLToPath(new URL('../../../../backend-rs/core/src/media_types.rs', import.meta.url)), 'utf8');
+const rust = backendSource('core/src/media_types.rs');
 
 /** The kinds whose rows get a thumbnail (`ExtInfo::thumb`): not text, not documents. */
 const DRAWN = new Set(['image', 'video', 'audio', 'model', 'executable']);

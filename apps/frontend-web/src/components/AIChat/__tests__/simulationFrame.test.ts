@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { backendSource } from '../../../__tests__/backendSource';
 import { checkSimulationHtml, SIMULATION_MAX_CHARS } from '../useSimulationHtml';
 
 // The chat's simulations run a page the model wrote (create_simulation), so
@@ -14,7 +15,7 @@ const page = read('../../../../public/simulation-frame.html');
 const hostPage = read('../../../../public/simulation-host.html');
 const hostScript = read('../../../../public/simulation-host.js');
 const card = read('../SimulationCard.tsx');
-const tool = read('../../../../../backend-rs/src/ai_chat/simulation.rs');
+const tool = backendSource('harness/src/simulation.rs');
 
 const policyOf = (name: string) => {
     const line = policies.split('\n').find((l) => l.startsWith(`${name}=`));

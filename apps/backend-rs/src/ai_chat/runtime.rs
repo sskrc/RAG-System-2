@@ -73,7 +73,7 @@ pub(crate) fn note_typing(state: &ServerChat, uid: u32, model_id: Option<&str>) 
 }
 
 fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
-    let _ = tx.try_send(json!({"type": "status", "stage": stage}));
+    let _ = tx.try_send(LoopEvent::stage(stage).into_value());
 }
 
 /// Emit `model_downloading` (with the pulled blob's bytes) while a pull of
@@ -103,7 +103,7 @@ fn spawn_model_status_poller(
                 Some(progress) => download_status_event(&progress),
                 None => {
                     polls_without_download += 1;
-                    json!({"type": "status", "stage": "model_loading"})
+                    LoopEvent::stage("model_loading").into_value()
                 }
             };
             if last_sent.as_ref() != Some(&event) {
@@ -118,14 +118,7 @@ fn spawn_model_status_poller(
 /// `{"type":"status","stage":"model_downloading","completed":N,"total":M}`;
 /// the byte fields are absent until Ollama has resolved the manifest.
 fn download_status_event(progress: &crate::common::ollama::PullProgress) -> Value {
-    let mut event = json!({"type": "status", "stage": "model_downloading"});
-    if let Some(total) = progress.total {
-        event["total"] = Value::from(total);
-    }
-    if let Some(completed) = progress.completed {
-        event["completed"] = Value::from(completed);
-    }
-    event
+    LoopEvent::Status { stage: "model_downloading".to_string(), ahead: None, completed: progress.completed, total: progress.total, detail: None }.into_value()
 }
 
 pub(super) async fn chat_stream_inner(
@@ -148,13 +141,8 @@ pub(super) async fn chat_stream_inner(
     let (models, _row_use) = match TurnModels::resolve_for_turn(&state, request.model_id.as_deref(), previous_row.as_deref()) {
         Ok((models, used)) => (models.with_thinking(request.thinking).with_thinking_level(request.thinking_level), used),
         Err(error) => {
-            let _ = tx
-                .send(json_event(
-                    "token",
-                    [("content", Value::String(format!("(エラー: {})", shown_error(&error))))],
-                ))
-                .await;
-            let _ = tx.send(json!({"type":"done"})).await;
+            let _ = tx.send(LoopEvent::Token { content: format!("(エラー: {})", shown_error(&error)) }.into_value()).await;
+            let _ = tx.send(LoopEvent::Done.into_value()).await;
             return;
         }
     };

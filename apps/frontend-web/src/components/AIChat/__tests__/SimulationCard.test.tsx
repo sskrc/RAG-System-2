@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SimulationCard from '../SimulationCard';
 import { attachmentsToShow } from '../chatMessages';
-import { traceItemFromEvent } from '../chatStreamEvents';
+import { traceItemFromResult } from '../chatStreamEvents';
 import { ChatTransportError } from '../chatTransport';
 import { fakeChatTransport } from './fakeChatTransport';
 import { WithChatHost } from './WithChatHost';
@@ -94,7 +94,7 @@ describe('SimulationCard', () => {
 
 describe('the simulation in the conversation', () => {
     it('is read from the tool result, and its page is not drawn as an attachment too', () => {
-        const trace = traceItemFromEvent({ type: 'tool_result', tool: 'create_simulation', simulation: { id: 'sim-1', title: '振り子', size: 2048 } });
+        const trace = traceItemFromResult({ type: 'tool_result', tool: 'create_simulation', call_id: 'c', step: 1, content: '', simulation: { id: 'sim-1', title: '振り子', size: 2048 } });
         expect(trace.simulation).toEqual(simulation);
         const attachment = (id: string) => ({ id, name: 'simulation.html', mime: 'text/html', size: 1, kind: 'document' as const });
         const message = {
@@ -104,6 +104,6 @@ describe('the simulation in the conversation', () => {
             attachments: [attachment('sim-1'), attachment('mine')],
         };
         expect(attachmentsToShow(message as never)?.map((a) => a.id)).toEqual(['mine']);
-        expect(traceItemFromEvent({ type: 'tool_result', tool: 'create_simulation', simulation: { title: 'x' } }).simulation).toBeUndefined();
+        expect(traceItemFromResult({ type: 'tool_result', tool: 'create_simulation', call_id: 'c', step: 1, content: '', simulation: { title: 'x' } }).simulation).toBeUndefined();
     });
 });
