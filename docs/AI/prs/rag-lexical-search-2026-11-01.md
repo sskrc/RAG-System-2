@@ -45,7 +45,21 @@ C2 のあと、AI-Router に届かない間 (または埋め込みのモデル�
 
 ## dev での確かめ
 
-(下に書く)
+`0104031d` の `git archive` を dev の `clean-src` でビルドし (`fs`・`rag_index_worker`、release、`--locked`)、`rag-backend`・`rag-index-worker` を入れ直した。**スキーマが変わった** (2 表とトリガが増えただけ) ので、dev の DB (`metadata.db`) に、スキーマの同じ文 (`CREATE TABLE rag_unit_texts`・`CREATE VIRTUAL TABLE rag_units_fts`・トリガ) をそのまま足した (ほかの表は変わっていないので、行を写して作り直す必要は無かった。バックアップを取り、確かめのあとに消した)。バックエンドは `SchemaMismatch` を出さずに起きた。
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| 文書のインデックスが字句の索引も作る | 管理者の再インデックス (`POST /api/fs/ai/embedding/reindex`) のあと、76 ファイルで `rag_unit_texts` が 324 行 (`text_chunk` 123・`metadata` 76・`video_frame_caption` 64・`media_transcript` 27・`image_caption` 17・`image_ocr` 17)、`rag_units_fts` も 324 行 |
+| 検索が融合する | チャットの `search_rag` (本物の AI-Router・gemma4:e4b で、使い捨ての会話。終わりに消した) で「使い方」を検索 → 文字起こしの単位が関連度 1.042 で出て、答えに `使い方.txt` |
+| ベクトルが止まっても字句で答える | 記録を `old-model` に書き換える (`router.embedding.state` が `changed`) と、同じ検索が、名前の単位 (`使い方.txt`、一致理由 `filename`、関連度 0.570) と文字起こし (0.470) を字句だけで返し、答えに `使い方.txt` |
+| 戻る | 記録を `bge-m3` に戻す (`compatible`) と、同じ検索が 1.042 の融合に戻った |
+| 再インデックスで作り直される | 上の再インデックスで、全ファイルの字句の索引を消してから作り直した (324 行) |
+| 写真 | 写真 2 枚の分析を消して再起動すると、顔・CLIP が `frame_ms` を持つ新しい呼び方で通り、2 枚とも `ready` に戻った |
+
+- AI-Router を止めての文書の検索は、確かめていない。チャットがルーターで動くので、ルーターを止めるとチャット (`search_rag` を呼ぶ側) も動かない。ベクトルを得られない同じ道を、記録の食い違いで確かめた。ルーターが無いときの道は、偽の Qdrant の試験で確かめた
+- dev の `rag-ai-router` (別のバイナリ) は作り直していない。顔の `frame_ms` の実機の通し (動画のフレーム) は、ルーターの試験 (`vision_api`・`client_tests`) まで。静止画は `frame_ms` を送らないので、今のルーターでも通った
+- 音声の無い動画 2 本の文字起こしの失敗 (`partial`) は、前から
+
 
 ## 残したこと・範囲外
 
