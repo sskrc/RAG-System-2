@@ -46,7 +46,7 @@ backend-rs は Cargo の workspace で、クレートは rag-core・fs・ai-rout
 | photos | アセット・統合検索 (画像ベクトル・テキスト・字句インデックスの融合)・アルバム・人物と人物グループ・顔クラスタ (統合/分割/割当)・類似グループ・カメラ / 場所 / フォルダの絞り込み・インデックスの設定・SSE イベント |
 | convert | ffmpeg 変換ジョブ (開始・状態・キャンセル・ダウンロード) |
 | ai | AI チャット (SSE ストリーミング、セッション、添付)、確認待ち操作の実行、AI ステータス、画像の高解像度化、要約・文字起こし |
-| arbiter | 調停役の内部 API: メディアの実行枠・GPU のグループ・グループのモデルの使用 (インデックスワーカーが使う) |
+| arbiter | 調停役の内部 API: メディアの実行枠 (インデックスワーカーが使う)。GPU の順番は AI-Router のもので、ここには無い |
 | editor collab | テキスト共同編集の WebSocket と保存 |
 | shares / pages | 共有リンク (内部 + 公開 API)、Web 公開ページ |
 | wopi | Collabora Online 連携 (WOPI プロトコル + `cool.html` プロキシ) |
@@ -64,15 +64,12 @@ backend-rs は Cargo の workspace で、クレートは rag-core・fs・ai-rout
 
 AI の機能は別のサーバー AI-Router が持ち、GPU のある別のノードに置けます (`RAG_NODE_ROLE=ai`、[setup.md](setup.md#ai-router-ai-の機能の窓口と-ai-専用ノード)、[ai-router.md](ai-router.md))。
 
-GPU の取り合いと重いメディア処理の数は、バックエンドの調停役 (`common::arbiter`) が 1 つで決めます。
+GPU の取り合いは AI-Router の順番待ち (行の枠・モデルの出し入れ・窓) が決めます。バックエンドは GPU を貸し借りしません: 索引の段のバッチは AI-Router に窓を頼み (`services::index_router`)、チャットのターンと高解像度化などのジョブは class を付けて頼みます ([ai-router.md](ai-router.md))。NVENC の変換は GPU の余白 (AI-Router の `[arbiter] margin_mb`) の中で動き、待ちません。
 
-- GPU は、AI エンドポイントのグループ単位で貸します。エンドポイント表の行ごとに `group` (既定 `gpu1`、`openai` 行は `cloud`) があります。
-  - モデルを載せる仕事 (インデックスの段のバッチ、高解像度化、チャットの文字起こしのツール) は、グループを 1 つずつ持ちます。待つ順は、チャット > 利用者のジョブ > インデックスです ([ai-features.md](ai-features.md#エンドポイントとグループ))。
-  - NVENC の変換は、モデルの横で使う分として数えるだけで、待ちません。
-  - チャットのターンはグループを「要求」します。要求があるあいだは新しく貸さず、持っているバッチは次の 1 件の区切りで止まって譲ります。
-  - グループごとに「どのモデルが載っていて、いくつの使用が持っているか」の表も持ちます (`common::arbiter::models`)。載っているモデルはすぐ使え、使用のあるモデルは下ろさず、別のモデルはクラスの順で待ちます。常駐のモデル (埋め込み) は下ろしません。GPU のモデルを使う仕事 (インデックスのバッチ・チャットの LLM の呼び出し・画像の説明・字幕の翻訳・文字起こし・音声入力・読み上げ・生成・音楽・分離・吹き替え・高解像度化) は、どれも先にこの表で「使用」を取ります。自分でグループのモデルを下ろす処理はありません。下ろすのは、バックエンドが表に渡す `EndpointEvictor` だけです ([ai-router-2026-11-01.md](AI/plan/open/ai-router-2026-11-01.md) の §3)。モデルの大きさが分かるまでは、常駐でないモデルはグループに 1 つずつです。
+重いメディア処理の数は、バックエンドの調停役 (`common::arbiter::media`) が決めます。
+
 - ffmpeg と ImageMagick の仕事は、メディアの実行枠を優先度の順に分け合います (下の ffmpeg_worker の行)。
-- インデックスワーカー (別プロセス) は、この調停役を内部 HTTP API で使います。管理画面の処理キューに、グループの持ち主・チャットの要求・実行枠の混み具合が出ます。
+- インデックスワーカー (別プロセス) は、この枠を内部 HTTP API (`/api/v1/worker/arbiter/media`) で使います。管理画面の処理キューに、実行枠の混み具合が出ます。
 
 仕事の配り方は、仕事の性質で次のように使い分けます。
 
@@ -81,7 +78,7 @@ GPU の取り合いと重いメディア処理の数は、バックエンドの�
 | 落ちても失われてはいけない、後でやる仕事 | SQLite の耐久キュー (`task_queue`、claim・lease・ack) | RAG のインデックス・削除・改名、写真のインデックス、そのモデルの段 |
 | ファイルが変わったことへの後始末 | FsEvent の受け手 (ワーカーが自分の中継で受ける) | サムネイル、メタデータ、写真の検出、RAG のタスクを積む |
 | 利用者が開始して待つ仕事 | ジョブの枠組み (`services::user_jobs`、`/api/fs/jobs` と変化のイベント) | 変換、高解像度化 |
-| 足りない資源 (GPU・CPU の重い処理) | 調停役 (`common::arbiter`) | GPU のグループ、メディアの実行枠 |
+| 足りない資源 (CPU の重い処理) | 調停役 (`common::arbiter::media`) | メディアの実行枠。GPU は AI-Router |
 | 取りこぼしの回収 | 定期の見回り・起動時の走査 | RAG・写真の reconcile |
 
 | ワーカー | 役割 |
@@ -113,8 +110,7 @@ yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dl
 
 ```
 ブラウザ → Caddy → backend-rs API → ストレージ抽象化 → 各バックエンド
-                     ├→ ai-worker・whisper (OCR・顔認識・文字起こしなど)  [行の API キー。同じ機械では鍵なし・ループバック]
-                     ├→ Ollama・OpenAI 互換 API・Anthropic Messages API (チャット・ビジョン。llama-server / OpenAI / Gemini / Anthropic)
+                     ├→ AI-Router (チャット・OCR・顔・文字起こし・埋め込み・ジョブ。[トークン]。AI サービスと LLM は AI-Router の先)
                      ├→ Collabora (Office 編集、WOPI コールバックは backend へ)
                      └→ Qdrant / SearXNG
 ```
@@ -173,8 +169,7 @@ Collabora は Docker で `127.0.0.1:9980` にプレーン HTTP で起動し、�
 
 - ストレージプールの I/O 性能 (オンラインの各プールに 512 MB のファイルを書いて、シーケンシャル読み書き・ランダム読み取り・レイテンシ)
 - マウント (FUSE) の速さは起動時には測りません。ダッシュボードのストレージプールの欄の「測る」で、管理者が測ります (`POST /api/fs/system/fuse-benchmark`)。結果は再起動しても残ります
-- AI モデルのレイテンシ: LLM の行 (ホスト型 API の行は死活だけで測らない)、埋め込み、whisper サービスの文字起こし、Real-ESRGAN の高解像度化、ai-worker の OCR・顔認識・画像検索のクエリ埋め込み (埋め込み・OCR・顔・クエリ埋め込みは 1 回捨ててから測る)。どれも本番と同じクライアントと経路で測る (`benchmarks` モジュール)
 
-サービスの死活は、バックエンドが 15 秒ごとに裏で調べます (`services::liveness`)。対象は Collabora・Qdrant・埋め込みのサーバーと、エンドポイント表の (サービス, URL) ごとで、モデルの表を保存するとすぐに 1 巡します。`GET /api/fs/system/services` (管理者) は、その結果 (状態・最後に調べた時刻・状態が変わった時刻・応答の時間・エラー・AI サービス自身の状態) を返すだけで、要求の中では調べません。
+サービスの死活は、バックエンドが 15 秒ごとに裏で調べます (`services::liveness`)。対象は Collabora・Qdrant・AI-Router の 3 つで、設定を保存するとすぐに 1 巡します。AI サービスと LLM の行の死活は AI-Router が持ち、バックエンドは AI-Router の答え (`GET /v1/capabilities`・`/v1/engines`) を同じ巡回で読むだけです。`GET /api/fs/system/services` (管理者) は、その結果 (状態・最後に調べた時刻・状態が変わった時刻・応答の時間・エラー・AI-Router の状態) を返すだけで、要求の中では調べません。
 
-`GET /api/fs/ai/status` は、チャットのモデルの行 (行ごとに、そのサーバーが最後の巡回で答えたか `reachable`) を返します。管理者には、web 検索 (`web_search`: 有効か・SearXNG の URL)、埋め込みと文字起こしが使うバイナリ・デバイス・モデル (設定から解決したもので、実際には呼ばない)、ベンチマークの結果、MCP の状態も返します。ここでも何も調べないので、落ちているサービスがあっても待たされません。
+`GET /api/fs/ai/status` は、チャットのモデル (AI-Router の `capabilities` の行と束。AI-Router のトークンが使えるもの) と、出すツールの一覧 (`tools.names`) を返します。管理者にはキャプションのモデルも返します。ここでも何も調べないので、AI-Router が落ちていても待たされません。

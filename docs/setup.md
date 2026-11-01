@@ -179,9 +179,9 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-backend・rag-index-worker・ss
 | Docker イメージ | `AUTHENTIK_*` `QDRANT_IMAGE` `COLLABORA_IMAGE` `SEARXNG_VERSION` など |
 | シークレット (自動生成) | Authentik 初期認証情報、OIDC クライアント、LDAP bind、`FS_INTERNAL_API_TOKEN` `FS_WOPI_TOKEN_SECRET` `QDRANT_API_KEY`、埋め込みサーバーの鍵 `LLAMA_CPP_EMBEDDING_SERVER_API_KEY` など。AI-Router のトークンは AI-Router が作り (ハッシュしか持たない)、ここには無い |
 | バックエンド (`FS_*`) | API ポート、マウントポイント、認証の有効/無効、機能フラグ (OCR・サムネイル・写真・共有・公開・変換・高解像度化) |
-| 写真 / AI | `PHOTO_FACE_DETECTION_ENABLED` `PHOTO_AI_DEVICE_POLICY` `AI_OCR_DEVICE` `AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS` (動画フレーム取得間隔、既定60秒) `AI_INDEX_*` `AI_MCP_*` など |
+| 写真 / AI | `PHOTO_FACE_DETECTION_ENABLED` `PHOTO_AI_DEVICE_POLICY` `AI_OCR_DEVICE` `AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS` (動画フレーム取得間隔、既定60秒) `AI_INDEX_*` など (外部 MCP は AI-Router の `[harness]`) |
 | ネイティブスタック | `WHISPER_CPP_*` `LLAMA_CPP_*` `AI_EMBEDDING_NATIVE_*` (モデル、GPU レイヤー数、サーバーポートなど) |
-| Ollama (任意) | `OLLAMA_VERSION` `OLLAMA_HOST` など。接続先と使うモデルは `AI_ENDPOINTS` の行に書く |
+| Ollama (任意) | `OLLAMA_VERSION` `OLLAMA_HOST` など。接続先と使うモデルは AI-Router の表の行 (管理画面か `ai_router endpoints import`) に書く |
 
 ## AI-Router (AI の機能の窓口と AI 専用ノード)
 
@@ -279,46 +279,26 @@ AI-Router が落ちている間の RAG-System の動きは、方針 §10 にあ�
 
 ## チャット / キャプションのモデルを増やす・Ollama 以外 (OpenAI 互換 API) にする
 
-LLM はエンドポイント表に 1 行 = 1 モデルで登録します。Ollama の行も OpenAI 互換の行も何本でも並べられ、
-チャット画面のヘッダで切り替えられます。Ollama に無いアーキテクチャ (Ternary Bonsai 2 など llama.cpp 系) や
-ChatGPT / Gemini / Claude のクラウドモデルは、このシステムに何もインストールせずに足します。
-ChatGPT・Gemini・llama-server は `service = openai` の行です (バックエンドが使うのは OpenAI 互換の `POST /chat/completions` だけです)。
-Claude は `service = anthropic` の行で、Messages API (`POST /v1/messages`) で直接話します。
+LLM の行 (エンドポイントの表) と束は **AI-Router のもの**で、RAG-System には表がありません。LLM は表に 1 行 = 1 モデルで登録します。Ollama の行も OpenAI 互換の行も何本でも並べられます。ChatGPT・Gemini・llama-server は `service = openai` の行、Claude は `service = anthropic` の行 (Messages API) です。
 
-1. 管理画面「AIサービス エンドポイント」(TOML なら `AI_ENDPOINTS`) に行を足す。LLM 行の列: `service` / `url` / `group` / `model` /
-   表示名 / 「RAG index (キャプション) に使う」/ 「チャット既定」/ temperature / コンテキスト長 / (openai・anthropic のみ) API キー。
+1. AI-Router の管理画面 (`/ui/`。[ai-router.md](ai-router.md)) のエンドポイントの画面で行を足す (`ai_router endpoints import <file>` でまとめて入れてもよい。形は同じ JSON の配列)。行の列: `service` / `url` / `group` / `model` / 表示名 / temperature / コンテキスト長 / (openai・anthropic のみ) API キー。
 
    | 先 | url | group | model の例 | 備考 |
    | --- | --- | --- | --- | --- |
-   | Ollama | `http://127.0.0.1:11434` | `gpu1` | `gemma4:e4b` | モデルごとに 1 行。無いモデルは初回に pull される (チャットからならその間「モデルをダウンロード中 NN%」と出る)。既定の `gemma4:e4b` は画像も読むので、キャプション専用のビジョンモデルを別に足す必要はない |
-   | llama-server (ローカル GPU) | `http://127.0.0.1:8080/v1` | `gpu1` | `GET /v1/models` の id か `--alias` | Ollama と同じ GPU なら同じグループ (排他の対象) |
+   | Ollama | `http://127.0.0.1:11434` | `gpu1` | `gemma4:e4b` | モデルごとに 1 行 |
+   | llama-server (ローカル GPU) | `http://127.0.0.1:8080/v1` | `gpu1` | `GET /v1/models` の id か `--alias` | Ollama と同じ GPU なら同じグループ |
    | OpenAI | `https://api.openai.com/v1` | `cloud` | `gpt-5-mini` | GPU を使わないので専用グループ |
    | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `cloud` | `gemini-2.5-flash` | |
-   | Anthropic (サービス `anthropic`) | `https://api.anthropic.com` | `cloud` | `claude-sonnet-4-6` | Messages API で直接話す。`/v1` は付けても付けなくてもよい。鍵は行の API キーか `ANTHROPIC_API_KEY` |
+   | Anthropic (サービス `anthropic`) | `https://api.anthropic.com` | `cloud` | `claude-sonnet-4-6` | `/v1` は付けても付けなくてもよい。鍵は行の API キーか `ANTHROPIC_API_KEY` |
 
-   OpenAI 互換の url は OpenAI SDK の `base_url` と同じ規約でバージョン区分まで含めます。鍵は行の API キーか `OPENAI_API_KEY`。
-2. 「チャット既定」を 1 行に付ける (ラジオ)。利用者はチャット画面のヘッダで他の行に切り替えられ、選択はブラウザに残ります。付けなければ最初の LLM 行です。
-3. インデックスのキャプションに使ってよい行に「RAG index (キャプション) に使う」を付ける (複数可。バッチは到達可能でビジョン対応、かつグループの空いた行を選ぶ)。どれにも付けなければキャプションは付きません。
-   **全画像・全動画フレームがバッチで送られる**ので、クラウドの行に付けると画像の枚数だけ課金されます (バッチ開始時に WARN ログ)。
-
-   2 と 3 は行の列でなく、用途の割り当て (設定 `ai_assignments`) に入ります。値は **AI-Router の `GET /v1/models` の `id`** (行の `id` か束の名前) で、この表の `id` ではありません。設定の画面は、選択肢を AI-Router の答えから作ります (AI-Router に届かないときは、保存した値をそのまま出します)。最初の AI-Router の表は、この表の行を取り込んだものなので、`id` は同じ (違う表にしたら、AI-Router の `id` を書きます)。
-
-TOML で書く場合:
+   OpenAI 互換の url は OpenAI SDK の `base_url` と同じ規約でバージョン区分まで含めます。
+2. RAG-System の設定の「何に使うか」(`ai_assignments`。TOML なら `AI_ASSIGNMENTS`) で、チャットの既定・キャプション・字幕の翻訳に使うモデルを選ぶ。値は **AI-Router の `GET /v1/models` の `id`** (行の `id` か束の名前) です。選択肢は設定の画面が AI-Router の答えから出します。キャプションは**全画像・全動画フレームがバッチで送られる**ので、クラウドの行に割り当てると画像の枚数だけ課金されます。
 
 ```toml
-AI_ENDPOINTS = '[
-  {"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","model":"gemma4:e4b","id":"chat"},
-  {"service":"openai","url":"http://127.0.0.1:8080/v1","group":"gpu1","model":"qwen3-vl-2b","id":"vl"},
-  {"service":"openai","url":"https://api.openai.com/v1","group":"cloud","model":"gpt-5-mini","api_key":"sk-..."},
-  {"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1"},
-  {"service":"yomitoku","url":"http://127.0.0.1:8601","group":"gpu1"},
-  {"service":"face","url":"http://127.0.0.1:8602","group":"gpu1"},
-  {"service":"clip","url":"http://127.0.0.1:8603","group":"gpu1"}
-]'
 AI_ASSIGNMENTS = '{"chat":"chat","caption":["chat","vl"]}'
 ```
 
-`AI_ENDPOINTS` が空なら、全部のサービスが同じ機械にある表になり、Ollama の行は `gemma4:e4b` をチャット既定と RAG index に使います (初めて使うときに Ollama が取りに行きます)。ほかのモデルを使うときは、行の `model` に書きます。
+AI-Router の表が空でも RAG-System は動きます (AI の機能が出ないだけです)。セットアップは、入れたサービスの行の最初の表を 1 回だけ AI-Router に入れます。
 
 llama-server の起動例 (ツール呼び出し・思考・画像を全部使う):
 
