@@ -85,10 +85,12 @@ AI_ROUTER_TOKENS_DIR=/etc/rag-system/ai-router-tokens
 
 # The policy of the token the RAG-System of this machine uses: every model and
 # service, the classes from the most urgent down (it asks for windows for its
-# background work), a place for the files it hands over. No tool of the turn is
-# on, and not the admin's: the turn API's tools are the app's to choose (C3).
+# background work), a place for the files it hands over. The router's own tools
+# of the turn are on but the files' and the photos' (those are the app's, which
+# it hands to the turn itself): the app narrows them per turn (`builtin`, from its
+# own tool policy). Not the admin's.
 ai_router_app_policy() {
-  printf '%s' '{"models": ["*"], "services": ["llm", "embedding", "whisper", "ocr", "faces", "clip", "tts", "separation", "upscale", "image-gen", "music"], "max_class": "interactive", "concurrency": {"interactive": 8, "user_job": 4, "batch": 4}, "files_bytes": 21474836480, "files_ttl_seconds": 3600, "rate_per_minute": 6000}'
+  printf '%s' '{"models": ["*"], "services": ["llm", "embedding", "whisper", "ocr", "faces", "clip", "tts", "separation", "upscale", "image-gen", "music"], "tools": {"providers": {"builtin:agent": true, "builtin:media": true, "builtin:web": true, "builtin:generate": true, "builtin:code": true}}, "max_class": "interactive", "concurrency": {"interactive": 8, "user_job": 4, "batch": 4}, "files_bytes": 21474836480, "files_ttl_seconds": 3600, "rate_per_minute": 6000}'
 }
 
 # Whether this node has the embedding server (rag-llama-embedding): the backend

@@ -106,7 +106,7 @@ async fn a_turn_is_asked_of_the_router_and_what_it_hands_back_is_kept() {
     assert_eq!(asked[0].0, "turns");
     let body = &asked[0].1;
     assert_eq!(body["model"], "gemma");
-    assert!(body["input"]["text"].as_str().unwrap().contains("こんにちは"));
+    assert_eq!(body["input"]["text"], "こんにちは", "the router labels the user's words: a message of nothing else is not labelled twice");
     assert!(body["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == "read_file"), "the files' tools are ours to run");
     assert!(body["instructions"].as_str().unwrap().contains("RAG"), "the app says what it is");
     assert_eq!(body["approval_mode"], "ask");
@@ -133,14 +133,14 @@ async fn a_conversation_is_given_from_the_record_or_from_the_text() {
     let (lost, _) = store.append_message(&session, BOB, MessageRole::Assistant, "答え一", None, MessageStatus::Complete, false).unwrap();
     store.append_message(&session, BOB, MessageRole::User, "二つ目", Some("添付つきの二つ目"), MessageStatus::Complete, false).unwrap();
     let (written, _) = store.append_message(&session, BOB, MessageRole::Assistant, "答え二", None, MessageStatus::Complete, false).unwrap();
-    store.append_transcript(&written, &[json!({"role": "user", "content": "二つ目"}), json!({"role": "assistant", "content": "", "tool_calls": [{"id": "c"}]}), json!({"role": "tool", "tool_call_id": "c", "content": "読んだ"}), json!({"role": "assistant", "content": "答え二"})]).unwrap();
+    store.append_transcript(&written, &[json!({"role": "user", "content": "二つ目"}), json!({"role": "assistant", "content": ""}), json!({"role": "assistant", "content": "", "tool_calls": [{"id": "c"}]}), json!({"role": "tool", "tool_call_id": "c", "content": "読んだ"}), json!({"role": "assistant", "content": "答え二"})]).unwrap();
     // A continuation after a card adds to the row's record.
     store.append_transcript(&written, &[json!({"role": "user", "content": "続けて"})]).unwrap();
     let _ = lost;
 
     let messages = store.transcript_for_prompt(&session, i64::MAX, 40).unwrap();
     let roles: Vec<&str> = messages.iter().map(|message| message["role"].as_str().unwrap()).collect();
-    assert_eq!(roles, ["user", "assistant", "user", "assistant", "tool", "assistant", "user"]);
+    assert_eq!(roles, ["user", "assistant", "user", "assistant", "tool", "assistant", "user"], "the empty message the router left of a card's call is not given");
     assert_eq!(messages[0]["content"], "一つ目");
     assert_eq!(messages[2]["content"], "二つ目", "the record's own user message, not the row's");
 }

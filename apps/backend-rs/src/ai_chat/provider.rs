@@ -82,7 +82,7 @@ pub fn router_model_rows(settings: &crate::common::settings::Settings, capabilit
         .filter(|row| row.state != Reach::Down)
         .map(|row| ChatModelRow {
             id: row.id.clone(),
-            label: row.label.clone().unwrap_or_else(|| row.id.clone()),
+            label: row.label.clone().or_else(|| row.model.clone()).unwrap_or_else(|| row.id.clone()),
             provider: row.service.clone(),
             model: row.model.clone().unwrap_or_default(),
             group: String::new(),

@@ -313,6 +313,14 @@ fn clamp_chars(value: &str, max: usize) -> String {
 /// JSON for a column, or `None` when it is empty or too big to be worth
 /// keeping. Half a document cannot be parsed back, so this drops rather than
 /// truncates.
+/// An assistant message of the router's record with nothing in it.
+fn is_empty_assistant(message: &Value) -> bool {
+    message.get("role").and_then(Value::as_str) == Some("assistant")
+        && message.get("content").and_then(Value::as_str).is_none_or(|text| text.trim().is_empty())
+        && message.get("tool_calls").and_then(Value::as_array).is_none_or(Vec::is_empty)
+        && message.get("wire_blocks").is_none_or(Value::is_null)
+}
+
 fn json_column(value: Option<&Value>) -> Option<String> {
     let value = value?;
     let empty = match value {
@@ -1005,7 +1013,11 @@ impl AiChatStore {
                 MessageRole::Assistant => {
                     let written: Option<Vec<Value>> = transcript.and_then(|text| serde_json::from_str(&text).ok()).filter(|items: &Vec<Value>| !items.is_empty());
                     match written {
-                        Some(items) => messages.extend(items),
+                        // A message the router left with neither words nor calls
+                        // (the call it made was a card, taken out until it is
+                        // answered) is not given: a model's server refuses an
+                        // empty one.
+                        Some(items) => messages.extend(items.into_iter().filter(|message| !is_empty_assistant(message))),
                         None => {
                             if let Some(question) = asked.take().filter(|text| !text.trim().is_empty()) {
                                 messages.push(serde_json::json!({"role": "user", "content": question}));

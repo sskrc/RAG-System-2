@@ -619,8 +619,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     let image_models = if request.attachments.iter().any(|att| att.live) { TurnModels::resolve(&state, None).ok() } else { None };
     let attachment_context = prepare_attachment_context(&state, uid, &request, image_models.as_ref(), &request_text, language, &Progress::Status { tx: tx.clone() }, &on_router).await;
     let mut message = request_message_content(&request, &attachment_context, &attachment_ids, &on_router);
-    // A question's answers are what the user sent: they start the user message,
-    // where the later turns find them (chat-ask-user-2026-10-29.md).
+    // A card that failed to run is told first, in the message that follows.
     let failed_run_note = failed_run_note(&state, uid, &request);
     if let Some(note) = failed_run_note.as_deref() {
         message = format!("{note}\n\n{message}");
@@ -628,7 +627,14 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     let (selected_parent_path, selected_note) = selected_folder(&state, uid, &request);
     let files_note = session_id.as_deref().and_then(|session| super::chat_files::recent_note(&state, uid, session, &attachment_ids));
     let notes: Vec<String> = [selected_note, files_note].into_iter().flatten().collect();
-    if !notes.is_empty() {
+    // The router puts the user's words under its own label (`ユーザー依頼:`),
+    // which the model reads as where they begin: a message of nothing but
+    // them is not labelled twice. What came with it (a document's words, the
+    // folder open, the files before) keeps ours, after those lines.
+    let only_words = notes.is_empty() && failed_run_note.is_none() && on_router.iter().all(|sent| *sent);
+    if only_words {
+        message = request_text.clone();
+    } else if !notes.is_empty() {
         message = format!("{}\n\n{message}", notes.join("\n"));
     }
 
