@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 // The chat's simulations run a page the model wrote (create_simulation), so
 // what keeps one from reaching the network, the session or the app is the
 // frame it runs in: a sandbox with an opaque origin, under a policy that
-// loads nothing and connects nowhere. The pages are the chat package's
+// loads nothing and opens no connection of its own kind (WebRTC aside: the policy file says). The pages are the chat package's
 // (`apps/chat-ui/assets`, handed out through its exports table), the policy is
 // the app's (`deploy/`, Caddy sends it), and the app puts the pages in its bundle
 // and names the host page to the chat (`simulationPage` of useRagChatHost.ts):
@@ -32,7 +32,7 @@ const directives = (policy: string) => policy.split(';').map((d) => d.trim()).fi
 describe('the simulation frame', () => {
     const served = directives(policyOf('SIMULATION_FRAME_CONTENT_SECURITY_POLICY'));
 
-    it('is a sandbox that connects nowhere and loads nothing', () => {
+    it('is a sandbox that loads nothing and opens no connection of its own kind (WebRTC is closed where the browser has the directive)', () => {
         expect(served[0]).toBe('sandbox allow-scripts');
         expect(served).toContain("default-src 'none'");
         // No directive widens what default-src closed: no connect, frame, object, worker, manifest.
@@ -47,6 +47,9 @@ describe('the simulation frame', () => {
         expect(served.join(' ')).not.toMatch(/https?:|\*|'self'/);
         expect(served).toContain("form-action 'none'");
         expect(served).toContain("base-uri 'none'");
+        // WebRTC is the one way out default-src does not close (U-1: a datagram left the frame in Chrome 139); the directive
+        // that closes it is in the policy, for the browsers that have it.
+        expect(served).toContain("webrtc 'block'");
         // A sandbox that keeps the opaque origin, and gives no popups, forms or top navigation.
         expect(served[0]).not.toMatch(/allow-same-origin|allow-popups|allow-forms|allow-top-navigation|allow-modals/);
     });

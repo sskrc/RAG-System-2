@@ -76,9 +76,9 @@
 | RS-24 | `unsupportedTransport.attachmentUrl` が描画中に投げる | `attachmentUrl` を、投げずに「何にも一致しない値」を返すようにする。`isChatImageSrc` が例外を捕まえて `false` を返す。メッセージ行ごとに `ErrorBoundary` を置く。「`unsupportedTransport` と同じオリジンの画像」の試験を足す | ✅ 11-02。`unsupportedTransport.attachmentUrl` は投げず、`data:,` (どの URL とも一致しない値) を返す。`isChatImageSrc` が例外を捕まえて `false`。`MessageBoundary` をメッセージ行ごとに置いた (行が描けないときは「表示できませんでした」の 1 行)。試験 `chatImagePolicy.test.tsx`・`messageBoundary.test.tsx`、chat-ui の vitest 304 件・tsc・eslint。実ブラウザでの描画の確認は 未 |
 | RS-25 | 例のサーバーの認証・`SameSite`・置き場 | 身元をサーバー発行・署名つきにする (または README に「ログインと上限を足してから公開する」と明記する)。`SameSite=Lax` にする。会話数・本文・短いトークンの数に上限を付ける。`.gitignore` に `data/` を足す | |
 | RS-26 | SDK の保存先の名前・トークンの露出 | `JsonFileConversationStore` のディレクトリ名をハッシュにし、`remove` でも持ち主を確かめる。トークンを `#token` で持ち、`toJSON`・`util.inspect.custom` で伏せる | |
-| U-1 | シミュレーションの枠と WebRTC | 実ブラウザで、枠の中から `RTCPeerConnection` で外へ出られるかを確かめる。出られるなら、「何にもつながらない」の文を直し、対応するブラウザで `webrtc` の CSP のディレクティブを足し、初回はソースを開いた状態で「実行」を出す。出られないなら、確かめた結果を記録して閉じる | |
-| U-2 | 数式の変換の正規表現・KaTeX の寸法 | 変換に長さの上限を置くか 1 回の走査にする。KaTeX に `maxSize`・`maxExpand` を渡す。先に実測する | |
-| U-3 | ツールのトレースの外部リンクのスキーム | `href` を `https?:` だけ通す | |
+| U-1 | シミュレーションの枠と WebRTC | 実ブラウザで、枠の中から `RTCPeerConnection` で外へ出られるかを確かめる。出られるなら、「何にもつながらない」の文を直し、対応するブラウザで `webrtc` の CSP のディレクティブを足し、初回はソースを開いた状態で「実行」を出す。出られないなら、確かめた結果を記録して閉じる | **一部 (11-02)。確かめた結果は欠陥 (RS-28)**: Chrome 139 で、枠と同じ方針の頁から WebRTC の STUN の要求が外へ出た。**済み**: `webrtc 'block'` を方針 (`deploy/content-security-policies.env`) と枠の meta に足し (試験 `simulationFrame.test.ts` が見る。今の Chrome は無視する)、README・注釈の「何にもつながらない」を、WebRTC を除くと直した。**未 (決めてほしいこと)**: 実装のあるブラウザが限られるので、「初回はソースを開いた状態で『実行』を出す」ような UI の変更をするか。今は、実行は利用者の押下が要り、ソースはカードで 1 クリックで読める。枠の中から realm を作り直す (`about:blank` の iframe) ので、頁の側で `RTCPeerConnection` を消す手は塞げない |
+| U-2 | 数式の変換の正規表現・KaTeX の寸法 | 変換に長さの上限を置くか 1 回の走査にする。KaTeX に `maxSize`・`maxExpand` を渡す。先に実測する | ✅ 11-02。実測で二乗 (80,000 字で 0.36 秒、800,000 字で約 40 秒の見積り) を確かめ (RS-29)、`mathDelimiters.ts` の 1 回の走査にした (閉じの無い開きで以降の探索を止め、見つけた閉じと改行を使い回す)。全 8 文字の 6 文字までの全部の文字列と乱数の列で、元の正規表現と出力が同じことを試験 (`mathDelimiters.test.ts`)。400,000 字が 0.5 秒以内の試験。KaTeX に `maxSize: 50`・`maxExpand: 500`・`trust: false` を渡した (ブロックとインライン) |
+| U-3 | ツールのトレースの外部リンクのスキーム | `href` を `https?:` だけ通す | ✅ 11-02 (RS-30)。`safeLink` が `http:`・`https:` 以外を通さない。検索画像の `href` に使った。試験 `chatImagePolicy.test.tsx` (`javascript:`・大文字・先頭の空白・`data:` を含む) |
 
 ### 段 7: 文書と公開の関門 (RS-27・全体)
 
