@@ -10,7 +10,7 @@ import { apiUrl, routes } from '../../lib/api';
  *
  * Split out of `PhotoExplorer.tsx` (3,797 lines) because none of it needs
  * React and all of it is worth testing directly — the same reasoning that
- * moved `previewZoomMath` and `ocrRegions` out of `FullPreviewOverlay`.
+ * moved `previewZoomMath` (now `utils/`) and `ocrRegions` out of `FullPreviewOverlay`.
  */
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));

@@ -15,7 +15,7 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { isActiveState } from '../../services/UserJobService';
+import { isActiveState } from '../../types/jobState';
 import type { JobKind, JobOutput, JobState, UserJob } from '../../types/userJobs.generated';
 import { useChatHost } from './chatHost';
 import type { Message } from './chatTypes';

@@ -2,7 +2,8 @@ import React, { useState, useEffect, type ReactNode, useCallback, useMemo, useRe
 import { apiClient, isApiError, apiUrl, routes } from '../lib/api';
 import type { ShellConfig } from '../types/config';
 import { defaultShellConfig, normalizeShellConfig } from '../types/config';
-import { DEFAULT_EXTERNAL_SERVICES, ExternalServicesContext } from '../config';
+import { DEFAULT_EXTERNAL_SERVICES, ExternalServicesContext, resolveExternalService } from '../config';
+import { PlantUmlServerContext, type PlantUmlServer } from '../components/Markdown/plantUmlServer';
 import { ConfigContext, type ConfigLoadError } from './ConfigContext';
 
 /**
@@ -62,6 +63,14 @@ export const ConfigProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         [config, isLoading],
     );
 
+    // The Markdown preview knows no settings: it is told which PlantUML
+    // server there is (the administrator's, or none).
+    const plantUmlServer = useMemo((): PlantUmlServer => {
+        if (externalServices.isLoading) return { status: 'loading' };
+        const service = resolveExternalService(externalServices.config, 'plantuml');
+        return service.available ? { status: 'ready', url: service.url } : { status: 'unavailable', reason: service.reason };
+    }, [externalServices]);
+
     return (
         <ConfigContext.Provider value={{
             config,
@@ -70,7 +79,9 @@ export const ConfigProvider: React.FC<{ children: ReactNode }> = ({ children }) 
             refreshConfig: fetchConfig
         }}>
             <ExternalServicesContext.Provider value={externalServices}>
-                {children}
+                <PlantUmlServerContext.Provider value={plantUmlServer}>
+                    {children}
+                </PlantUmlServerContext.Provider>
             </ExternalServicesContext.Provider>
         </ConfigContext.Provider>
     );

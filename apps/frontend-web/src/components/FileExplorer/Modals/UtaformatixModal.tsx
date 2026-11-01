@@ -5,7 +5,7 @@ import { X, Download, Music, AlertTriangle, Trash, Plus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { UtaformatixService } from '../../../services/UtaformatixService';
-import { utaformatixIcon } from '../../../services/utaformatixFormats';
+import { utaformatixIcon } from '../../../utils/utaformatixFormats';
 import type { SupportedFormat, ProcessorOptions } from '../../../services/UtaformatixService';
 import { UtaformatixProcessor, JapaneseLyricsType } from '../../../lib/utaformatix-core/UtaformatixProcessor';
 import type { ReplacementRule } from '../../../lib/utaformatix-core/UtaformatixProcessor';

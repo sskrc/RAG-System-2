@@ -2,7 +2,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AudioLines, Check, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ShortcutModalScope } from '../../../../../shortcuts';
-import { useSpeech, pickVoice } from '../../../../../hooks/useSpeech';
+import { useRagSpeech } from '../../../../../hooks/useRagSpeech';
+import { pickVoice } from '../../../../../hooks/useSpeech';
 import { dubLanguages } from './dubLanguages';
 import type { DubState } from './dubSession';
 import type { useDubbing } from './useDubbing';
@@ -35,7 +36,7 @@ const isOn = (state: DubState) => state.phase === 'preparing' || state.phase ===
  */
 const DubControl: React.FC<DubControlProps> = ({ dub, shareToken, offered }) => {
     const { t, i18n } = useTranslation();
-    const speech = useSpeech();
+    const speech = useRagSpeech();
     const [open, setOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);

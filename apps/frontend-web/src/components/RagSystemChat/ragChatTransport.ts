@@ -1,7 +1,7 @@
 import { ApiError, apiClient, apiFetch, apiUrl, routes } from '../../lib/api';
 import type { AiStatus, ChatPreferences, MessageDetails, VoiceTranscript } from '../../types/api.generated';
 import type { Inode } from '../../types';
-import { ragSpeech } from '../../hooks/useSpeech';
+import { ragSpeech } from '../../lib/speech/ragSpeech';
 import type {
     ChatMediaUpload,
     ChatSearchHit,

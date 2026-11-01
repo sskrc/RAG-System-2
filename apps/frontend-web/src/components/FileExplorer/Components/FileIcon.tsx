@@ -1,7 +1,7 @@
 import React from 'react';
 import { File, Folder } from 'lucide-react';
 import type { Inode } from '../../../types';
-import { utaformatixIcon, utaformatixInputFormat } from '../../../services/utaformatixFormats';
+import { utaformatixIcon, utaformatixInputFormat } from '../../../utils/utaformatixFormats';
 import { iconRuleFor, type IconTint } from './fileIconRules';
 import styles from './FileIcon.module.css';
 

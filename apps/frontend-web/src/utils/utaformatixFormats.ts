@@ -1,4 +1,4 @@
-import { extensionOf } from '../utils/fileExtensions';
+import { extensionOf } from './fileExtensions';
 
 /** The formats UtaFormatix reads and writes. */
 export type SupportedFormat = 'mid' | 'vsqx' | 'vpr' | 'ust' | 'ustx' | 'ccs' | 'svp' | 's5p' | 'xml' | 'musicxml' | 'mxl' | 'dv' | 'vsq' | 'ppsf' | 'tssln' | 'ufdata';

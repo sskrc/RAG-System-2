@@ -7,10 +7,8 @@ import type { DubState } from '../dubSession';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'ja' } }) }));
 vi.mock('../../../../../../shortcuts', () => ({ ShortcutModalScope: () => null }));
 let speech = { available: true, voices: [{ id: 'jf_alpha', name: 'alpha', lang: 'ja' }] };
-vi.mock('../../../../../../hooks/useSpeech', () => ({
-    useSpeech: () => speech,
-    pickVoice: () => 'jf_alpha',
-}));
+vi.mock('../../../../../../hooks/useRagSpeech', () => ({ useRagSpeech: () => speech }));
+vi.mock('../../../../../../hooks/useSpeech', () => ({ pickVoice: () => 'jf_alpha' }));
 
 const { default: DubControl } = await import('../DubControl');
 

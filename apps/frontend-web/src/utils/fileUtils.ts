@@ -1,4 +1,4 @@
-import { utaformatixInputFormat } from '../services/utaformatixFormats';
+import { utaformatixInputFormat } from './utaformatixFormats';
 import { SERVER_THUMBNAIL_EXTENSIONS, extensionOf, hasKind } from './fileExtensions';
 
 export const isTextFile = (name: string) => hasKind(name, 'text');

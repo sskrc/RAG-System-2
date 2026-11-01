@@ -36,7 +36,7 @@ import {
     type ZoomAnchor,
     type ZoomPoint,
     type ZoomSize,
-} from './utils/previewZoomMath';
+} from '../../utils/previewZoomMath';
 import {
     OCR_LONG_PRESS_DELAY_MS,
     OCR_LONG_PRESS_MOVE_TOLERANCE,

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DubSession, type DubDeps, type FilmElement } from '../dubSession';
 import { DubError } from '../dubClient';
-import { SpeechError } from '../../../../../../lib/speech/speechApi';
+import { SpeechError } from '../../../../../../lib/speech/speechError';
 import type { TranslatedCue, TranslationRequest } from '../../../Common/subtitleTranslation/translationCues';
 import type { UserJob } from '../../../../../../services/UserJobService';
 

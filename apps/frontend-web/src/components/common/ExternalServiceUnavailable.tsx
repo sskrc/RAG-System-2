@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { CloudOff } from 'lucide-react';
 import type { ExternalServiceId, ExternalServiceState } from '../../config';
+import ServiceUnavailableNotice from './ServiceUnavailableNotice';
 
 /**
  * Shown in place of a viewer that needs a third-party host it is not allowed
@@ -37,21 +37,12 @@ const ExternalServiceUnavailable: React.FC<Props> = ({ service, state, compact, 
     const serviceName = t(SERVICE_LABEL_KEY[service]);
 
     return (
-        <div
-            role="status"
-            className={`external-service-unavailable${compact ? ' is-compact' : ''}`}
-        >
-            <CloudOff size={compact ? 20 : 32} aria-hidden />
-            <div className="external-service-unavailable-title">
-                {t('externalServices.unavailableTitle', { service: serviceName })}
-            </div>
-            <div className="external-service-unavailable-body">
-                {state.reason === 'disabled'
-                    ? t('externalServices.disabledBody')
-                    : t('externalServices.unconfiguredBody')}
-            </div>
-            {detail && <div className="external-service-unavailable-detail">{detail}</div>}
-        </div>
+        <ServiceUnavailableNotice
+            serviceName={serviceName}
+            reason={state.reason}
+            compact={compact}
+            detail={detail}
+        />
     );
 };
 

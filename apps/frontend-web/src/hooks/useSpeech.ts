@@ -1,25 +1,12 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { speechPlayer } from '../lib/speech/audioPlayer';
-import type { AudioPlayer, PlayerState } from '../lib/speech/audioPlayer';
-import { fetchSpeechEngine } from '../lib/speech/speechApi';
+import type { PlayerState } from '../lib/speech/audioPlayer';
+import type { SpeechSource } from '../lib/speech/speechSource';
 import { speechSegments } from '../lib/speech/speechText';
 import type { SpeechEngine, Voice } from '../types/api.generated';
 
 /** How long what the engine said of itself is trusted before it is asked again. */
 const ENGINE_TTL_MS = 60_000;
-
-/**
- * Where speech comes from: the engine that says what it can do, and the one
- * player that plays what it makes. RAG-System's own is `ragSpeech`; the chat
- * is handed the one of its `ChatTransport` (ai-router-2026-11-01.md F3).
- */
-export interface SpeechSource {
-    fetchEngine(signal?: AbortSignal): Promise<SpeechEngine>;
-    player: AudioPlayer;
-}
-
-export const ragSpeech: SpeechSource = { fetchEngine: fetchSpeechEngine, player: speechPlayer };
 
 const enginesAsked = new WeakMap<SpeechSource, { at: number; answer: Promise<SpeechEngine | null> }>();
 
@@ -46,7 +33,7 @@ export const pickVoice = (voices: readonly Voice[], language: string, chosen: st
  * is not spoken (code, addresses, the marks Markdown draws with) is left out,
  * and the rest is read piece by piece.
  */
-export const useSpeech = (source: SpeechSource = ragSpeech) => {
+export const useSpeech = (source: SpeechSource) => {
     const { i18n } = useTranslation();
     const [engine, setEngine] = useState<SpeechEngine | null>(null);
     const { player } = source;

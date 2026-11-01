@@ -1,5 +1,5 @@
-import { synthesizeSpeech, SpeechError } from './speechApi';
-import type { SpeechFailure } from './speechApi';
+import { SpeechError } from './speechError';
+import type { SpeechFailure } from './speechError';
 
 // The one player of spoken text (chat-features-2026-10-22.md F): a reading
 // is a list of pieces, each made into sound as the one before it plays, so
@@ -41,12 +41,10 @@ export interface Reading {
     speed: number;
 }
 
-const browserDeps: PlayerDeps = {
-    synthesize: synthesizeSpeech,
-    open: (blob) => {
-        const url = URL.createObjectURL(blob);
-        return { playback: new Audio(url), release: () => URL.revokeObjectURL(url) };
-    },
+/** The sound of a piece in the browser: an `Audio` on an object URL. */
+export const browserOpen: PlayerDeps['open'] = (blob) => {
+    const url = URL.createObjectURL(blob);
+    return { playback: new Audio(url), release: () => URL.revokeObjectURL(url) };
 };
 
 /** A reading going now: its way to be stopped, and how to stop the piece that sounds. */
@@ -60,7 +58,7 @@ export class AudioPlayer {
     private readonly listeners = new Set<() => void>();
     private current: Run | null = null;
 
-    constructor(private readonly deps: PlayerDeps = browserDeps) {}
+    constructor(private readonly deps: PlayerDeps) {}
 
     subscribe = (listener: () => void): (() => void) => {
         this.listeners.add(listener);
@@ -143,6 +141,3 @@ export class AudioPlayer {
         }
     }
 }
-
-/** The app's one player. */
-export const speechPlayer = new AudioPlayer();

@@ -3,7 +3,7 @@ import {
     IMAGE_TRACKPAD_ZOOM_SENSITIVITY,
     IMAGE_WHEEL_ZOOM_SENSITIVITY,
     normalizeWheelDelta,
-} from '../components/FileExplorer/utils/previewZoomMath';
+} from '../utils/previewZoomMath';
 
 // Pan and zoom for one piece of DOM content (a canvas, an <img>, an inline
 // SVG) centred on a stage: drag or one finger moves it, a second finger

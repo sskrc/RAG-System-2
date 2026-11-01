@@ -51,8 +51,6 @@ export interface JobCapabilities {
     subtitle_translation: boolean;
 }
 
-export const isActiveState = (state: JobState): boolean => state === 'pending' || state === 'running';
-
 export const startJob = async (request: StartJobRequest): Promise<UserJob> =>
     (await apiClient.post<UserJob>(apiUrl(routes.jobs), request)).data;
 

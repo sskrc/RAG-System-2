@@ -9,13 +9,13 @@ import type { HLJSApi } from 'highlight.js';
 import { Check, Copy, Info, Lightbulb, Maximize2, MessageSquareWarning, OctagonAlert, TriangleAlert } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { encode as encodePlantUml } from 'plantuml-encoder';
-import { useExternalService } from '../../config';
-import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
+import ServiceUnavailableNotice from '../common/ServiceUnavailableNotice';
 import MediaLightbox from '../common/MediaLightbox';
 import ZoomableImage from '../common/ZoomableImage';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { AlertType } from './growiRemarkPlugins';
 import { isLocalImageSrc, withoutDisallowedSvgResources } from './imagePolicy';
+import { PlantUmlServerContext } from './plantUmlServer';
 import { sanitizeMermaidSvg } from './mermaidSvg';
 import { renderMermaid } from './mermaidFrameClient';
 import { sanitizeSchema } from './markdownSanitizeSchema';
@@ -490,9 +490,9 @@ const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source, zoomable }) =
     // PlantUML renders server-side, so a diagram is only as available as the
     // server. Administrators can point this at their own; on a closed network
     // with none configured the reader gets an explanation and the source, not
-    // a broken image.
-    const service = useExternalService('plantuml');
-    const serverUrl = service.available ? withTrailingSlash(service.url) : null;
+    // a broken image. The app says which server (`PlantUmlServerContext`).
+    const server = useContext(PlantUmlServerContext);
+    const serverUrl = server.status === 'ready' ? withTrailingSlash(server.url) : null;
 
     const rendered = useMemo(() => {
         if (!serverUrl) return { url: '', error: null };
@@ -514,12 +514,12 @@ const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source, zoomable }) =
     // says to that server (security-review-2026-10-06.md SR-6).
     const imageRefused = rendered.url !== '' && allowImageSrc !== null && !allowImageSrc(rendered.url);
 
-    if (service.isLoading) return null;
+    if (server.status === 'loading') return null;
 
-    if (!service.available) {
+    if (server.status === 'unavailable') {
         return (
             <div className="growi-md-plantuml-error">
-                <ExternalServiceUnavailable service="plantuml" state={service} compact />
+                <ServiceUnavailableNotice serviceName={t('externalServices.services.plantuml')} reason={server.reason} compact />
                 <pre><code>{source}</code></pre>
             </div>
         );

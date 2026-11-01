@@ -1,8 +1,8 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { requestsMadeIn, specifiersOf, walk } from './chatSourceGraph';
 
 /**
  * The chat reaches the app around it only through its `ChatHost`
@@ -25,7 +25,8 @@ import { describe, expect, it } from 'vitest';
  *
  * Imports are read with the TypeScript parser, so a path in a comment or a
  * string is not one; `import()` and the `vi.mock`/`vi.importActual` family are
- * read as imports.
+ * read as imports (`chatSourceGraph.ts`). What the chat reaches *through* the
+ * files it imports is `chatClosure.test.ts`'s.
  */
 
 const srcDir = fileURLToPath(new URL('..', import.meta.url));
@@ -46,52 +47,6 @@ const OFF_LIMITS = [
 
 /** Packages that make a request: the transport makes them for the chat. */
 const OFF_LIMITS_PACKAGES = ['axios'];
-
-/** Globals that make a request. */
-const REQUEST_GLOBALS = new Set(['fetch', 'XMLHttpRequest', 'EventSource', 'WebSocket', 'navigator.sendBeacon']);
-
-const walk = (dir: string): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-        const path = join(dir, entry.name);
-        if (entry.isDirectory()) return walk(path);
-        return /\.tsx?$/.test(entry.name) ? [path] : [];
-    });
-
-const MODULE_CALLEES = new Set(['import', 'require', 'vi.mock', 'vi.doMock', 'vi.importActual', 'vi.importMock']);
-
-/** Every module a file names: static imports, `export … from`, `import()`, `require()` and `vi.mock()`. */
-const specifiersOf = (file: string): string[] => {
-    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-    const found: string[] = [];
-    const visit = (node: ts.Node) => {
-        if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) {
-            found.push(node.moduleSpecifier.text);
-        } else if (ts.isCallExpression(node) && node.arguments.length > 0 && ts.isStringLiteralLike(node.arguments[0])) {
-            const callee = node.expression.kind === ts.SyntaxKind.ImportKeyword ? 'import' : node.expression.getText(source);
-            if (MODULE_CALLEES.has(callee)) found.push(node.arguments[0].text);
-        } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
-            found.push(node.argument.literal.text);
-        }
-        ts.forEachChild(node, visit);
-    };
-    visit(source);
-    return found;
-};
-
-/** The request-making globals a file calls or constructs (`fetch(…)`, `new EventSource(…)`). */
-export const requestsMadeIn = (text: string): string[] => {
-    const source = ts.createSourceFile('source.ts', text, ts.ScriptTarget.Latest, true);
-    const found: string[] = [];
-    const visit = (node: ts.Node) => {
-        if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
-            const callee = node.expression.getText(source).replace(/^(window|globalThis)\./, '');
-            if (REQUEST_GLOBALS.has(callee)) found.push(callee);
-        }
-        ts.forEachChild(node, visit);
-    };
-    visit(source);
-    return found;
-};
 
 /** The place under `src/` a relative specifier from `file` points at, or null for a package. */
 const target = (file: string, specifier: string): string | null => {

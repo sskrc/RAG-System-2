@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Square, Volume2 } from 'lucide-react';
-import { useSpeech } from '../../hooks/useSpeech';
+import { useRagSpeech } from '../../hooks/useRagSpeech';
 import { speechSegments } from '../../lib/speech/speechText';
 import styles from './SpeakButton.module.css';
 
@@ -23,7 +23,7 @@ interface SpeakButtonProps {
  */
 const SpeakButton: React.FC<SpeakButtonProps> = ({ owner, text, label }) => {
     const { t } = useTranslation();
-    const speech = useSpeech();
+    const speech = useRagSpeech();
     const mine = speech.state.owner === owner && speech.state.status !== 'idle';
     const failure = speech.state.failedOwner === owner ? speech.state.failure : null;
     if (!speech.available) return null;

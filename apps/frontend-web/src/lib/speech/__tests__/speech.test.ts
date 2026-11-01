@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AudioPlayer, type PlayerDeps, type Playback } from '../audioPlayer';
-import { SpeechError } from '../speechApi';
+import { SpeechError } from '../speechError';
 import { MAX_READING_CHARS, MAX_SEGMENT_CHARS, speakable, speechSegments } from '../speechText';
 
 describe('what is read of a message', () => {

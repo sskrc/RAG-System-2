@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isUtaformatixSupported } from '../../utils/fileUtils';
+import { isUtaformatixSupported } from '../fileUtils';
 import { utaformatixInputFormat } from '../utaformatixFormats';
 
 describe('UtaFormatix input formats', () => {

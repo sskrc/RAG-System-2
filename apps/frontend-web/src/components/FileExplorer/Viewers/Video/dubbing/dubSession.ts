@@ -1,6 +1,6 @@
 import { mergeCues, planRequest, type TranslatedCue, type TranslationRequest } from '../../Common/subtitleTranslation/translationCues';
 import type { UserJob } from '../../../../../services/UserJobService';
-import { SpeechError } from '../../../../../lib/speech/speechApi';
+import { SpeechError } from '../../../../../lib/speech/speechError';
 import { DubError, type DubFailure } from './dubClient';
 import { DubPlayback, type FilmClock } from './dubPlayback';
 import { fitLine, lagBefore, placeLines, segmentOf } from './dubPlan';

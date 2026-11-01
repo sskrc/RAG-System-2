@@ -1,15 +1,6 @@
 import { apiClient, apiUrl, errorStatus, routes } from '../api';
 import type { SpeechEngine } from '../../types/api.generated';
-
-/** Why a text was not read, in the words the screens translate. */
-export type SpeechFailure = 'unavailable' | 'busy' | 'voice' | 'failed';
-
-export class SpeechError extends Error {
-    constructor(readonly failure: SpeechFailure) {
-        super(failure);
-        this.name = 'SpeechError';
-    }
-}
+import { SpeechError } from './speechError';
 
 /** What the speech engine says of itself: whether there is one, its voices and its credits. */
 export const fetchSpeechEngine = async (signal?: AbortSignal): Promise<SpeechEngine> => {

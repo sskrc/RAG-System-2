@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNod
 import { useTranslation } from 'react-i18next';
 import {
     cancelJob as cancelJobRequest,
-    isActiveState,
     jobDownloadUrl,
     jobEventsUrl,
     startJob,
     type StartJobRequest,
     type UserJob,
 } from '../services/UserJobService';
+import { isActiveState } from '../types/jobState';
 import { UserJobsContext, type JobSeed, type TrackedJob } from './UserJobsContext';
 import { userJobOutcome, withoutSucceeded } from './jobOutcome';
 import { useReconnectingEventSource } from '../hooks/useReconnectingEventSource';

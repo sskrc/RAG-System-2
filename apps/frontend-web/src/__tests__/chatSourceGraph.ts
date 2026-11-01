@@ -1,0 +1,116 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import ts from 'typescript';
+
+/**
+ * Reading the source of the chat as a graph: which modules a file names, which
+ * requests it makes, and which files a set of roots reaches through relative
+ * imports. Used by `chatHostBoundary.test.ts` (what `components/AIChat/` names
+ * itself) and `chatClosure.test.ts` (what it reaches). Imports are read with
+ * the TypeScript parser, so a path in a comment or a string is not one.
+ */
+
+const MODULE_CALLEES = new Set(['import', 'require', 'vi.mock', 'vi.doMock', 'vi.importActual', 'vi.importMock']);
+
+/** Globals that make a request. */
+const REQUEST_GLOBALS = new Set(['fetch', 'XMLHttpRequest', 'EventSource', 'WebSocket', 'navigator.sendBeacon']);
+
+export const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) return walk(path);
+        return /\.tsx?$/.test(entry.name) ? [path] : [];
+    });
+
+/** Every module a text names: static imports, `export … from`, `import()`, `require()`, `import type` and `vi.mock()`. */
+export const specifiersOfText = (file: string, text: string): string[] => {
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const found: string[] = [];
+    const visit = (node: ts.Node) => {
+        if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) {
+            found.push(node.moduleSpecifier.text);
+        } else if (ts.isCallExpression(node) && node.arguments.length > 0 && ts.isStringLiteralLike(node.arguments[0])) {
+            const callee = node.expression.kind === ts.SyntaxKind.ImportKeyword ? 'import' : node.expression.getText(source);
+            if (MODULE_CALLEES.has(callee)) found.push(node.arguments[0].text);
+        } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+            found.push(node.argument.literal.text);
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(source);
+    return found;
+};
+
+export const specifiersOf = (file: string): string[] => specifiersOfText(file, readFileSync(file, 'utf8'));
+
+/** The request-making globals a text calls or constructs (`fetch(…)`, `new EventSource(…)`). */
+export const requestsMadeIn = (text: string): string[] => {
+    const source = ts.createSourceFile('source.ts', text, ts.ScriptTarget.Latest, true);
+    const found: string[] = [];
+    const visit = (node: ts.Node) => {
+        if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+            const callee = node.expression.getText(source).replace(/^(window|globalThis)\./, '');
+            if (REQUEST_GLOBALS.has(callee)) found.push(callee);
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(source);
+    return found;
+};
+
+/** What the graph is read from: the text of a file, or undefined where there is none. */
+export type ReadSource = (path: string) => string | undefined;
+
+export const readFromDisk: ReadSource = (path) => {
+    try {
+        return statSync(path).isFile() ? readFileSync(path, 'utf8') : undefined;
+    } catch {
+        return undefined;
+    }
+};
+
+/** The source file a relative specifier from `file` names (`./a` is `a.ts`, `a.tsx` or `a/index.ts(x)`), if there is one. */
+const resolveRelative = (file: string, specifier: string, read: ReadSource): string | undefined => {
+    const base = resolve(dirname(file), specifier);
+    return [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts'), join(base, 'index.tsx')].find((path) => /\.tsx?$/.test(path) && read(path) !== undefined);
+};
+
+export interface Closure {
+    /** Every source file reached, the roots included, each with the file that first led to it (roots have none). */
+    files: Map<string, string | undefined>;
+    /** Every package named (`react`, `axios`), each with the files that name it. */
+    packages: Map<string, string[]>;
+}
+
+/**
+ * Everything the roots reach through imports of source files, type-only imports
+ * and `import()` included: a package made of the roots has to carry all of it.
+ * A relative specifier that is not a `.ts`/`.tsx` file (a stylesheet, an
+ * asset) leads nowhere.
+ */
+export const closureOf = (roots: string[], read: ReadSource = readFromDisk, specifiers: (file: string, text: string) => string[] = specifiersOfText): Closure => {
+    const files = new Map<string, string | undefined>(roots.map((root) => [root, undefined]));
+    const packages = new Map<string, string[]>();
+    const queue = [...roots];
+    for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
+        for (const specifier of specifiers(file, read(file) ?? '')) {
+            if (!specifier.startsWith('.')) {
+                packages.set(specifier, [...(packages.get(specifier) ?? []), file]);
+                continue;
+            }
+            const reached = resolveRelative(file, specifier, read);
+            if (reached && !files.has(reached)) {
+                files.set(reached, file);
+                queue.push(reached);
+            }
+        }
+    }
+    return { files, packages };
+};
+
+/** `a <- b <- c`: how the roots lead to `file`, for a message that says where to cut. */
+export const chainTo = (closure: Closure, file: string, srcDir: string): string => {
+    const chain: string[] = [];
+    for (let at: string | undefined = file; at !== undefined; at = closure.files.get(at)) chain.push(relative(srcDir, at).split(sep).join('/'));
+    return chain.join(' <- ');
+};
