@@ -97,6 +97,8 @@ impl Deployment for EnvDeployment {
             },
             concurrent: env_positive_usize("FS_CODE_SANDBOX_MAX_CONCURRENT", 2),
             concurrent_per_user: env_positive_usize("FS_CODE_SANDBOX_MAX_CONCURRENT_PER_USER", 1),
+            // Users of this app are not grouped (`OwnHosts::sandbox_group`): the cap of a group is the whole.
+            concurrent_per_group: env_positive_usize("FS_CODE_SANDBOX_MAX_CONCURRENT", 2),
             // Off by default: the chat is useful without it, and a write is the
             // one thing a sandbox escape would want.
             save_enabled: env_opt_in("FS_CODE_SANDBOX_SAVE_ENABLED"),

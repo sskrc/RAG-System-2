@@ -59,7 +59,7 @@
 | RS-8 | 同時のアップロードの量・ツールの出力の `Content-Type` | `POST /v1/files` に、トークンごとの同時数と、受け取り中の一時の領域の合計の上限を足す。ツールの作った出力の `mime` を、中身 (`sniff`) で確かめる。確かめられない型は `application/octet-stream` にする。`docs/ai-router.md` の文を実装に合わせる | ✅ 11-02 (方針の文書の案を、決まった形で)。`[files]` に `uploads_per_token` (既定 4) と `spool_mb` (既定 `max_file_mb` の 4 倍) を足し、`spool_for` が、トークンごとの同時数と、受け取り中のファイルの合計 (書いたバイト数) を数える。超えると 429 `uploads_busy` (`Retry-After`)。`/v1/files`・音声・画像の複数部分の受け取りの全部が通る。ツールの出力の SVG 等は `mime` を変えず、ダウンロード応答に `nosniff`・`attachment`・`Content-Security-Policy: sandbox` を付けた (画像を `inline` で出す道は無い)。試験 `files_being_received_are_limited_by_token_and_in_all`・`file_api` の応答の見出し |
 | RS-9 | 短いトークンの個別の失効・鍵の入れ替え・利用者ごとの枠 | 鍵の入れ替えを管理の道 (CLI `session-key rotate`・API) として足す。個別の失効は、署名の中に失効の印 (世代) を持つ形を検討する (保存しない設計との兼ね合いを、着手前に決める)。同時数と回数を、`end_user` ごとの枠にも分ける | ✅ 11-02 (決まった形で)。署名の鍵に世代を持たせ (`secrets` の 2 行。スキーマは変えない)、主張に世代 (`g`) を入れ、`verify` が今の世代と合わないものを断る。入れ替えは CLI `ai_router token rotate-session-key` と `POST /admin/session-key/rotate` (admin のトークンだけ)。個別の失効は、元のトークンの取り消し (そのトークンの短いトークンが全部止まる)・全部を止めるのは鍵の入れ替え、の 2 段で、短いトークンを保存しない設計は保った。利用者ごとの枠は、方針の `session_tokens_per_user` (既定 32、メモリで数える。0 は拒否) で、超えると 429 `too_many_session_tokens`。管理画面の方針の欄・管理 API の経路表・docs を直した。試験 `a_new_key_ends_every_short_token_made_before`・`one_user_cannot_hold_more_short_tokens_than_the_policy_says`・CLI の解釈 |
 | RS-13 | 認証の前の絞りが無い・失敗のログが無い | 認証の結果 (ハッシュ → 行) を短いメモリの表で引く。失敗が続く接続元を Caddy か前のプロキシで絞る。Caddy に `read_header` の時間と `request_body` の大きさを足す。失敗の件数を、秘密抜きでログに出す | ✅ 11-02 (一部は理由つきで入れない)。**入れない**: 認証結果のキャッシュ (取り消し・方針の変更がすぐ効くことを優先)。**入れた**: 認証の前の絞り (`authenticate` が、アドレスごとの断られた数を見て、1 分に 30 回を超えたら表を読まずに 429 `auth_throttled`。アドレスは繋いだ相手か、それが同じ機械のときは `X-Forwarded-For` の最後)・失敗のログ (アドレス・理由の種類・回数だけ)・Caddy の `request_body max_size 2GB`。`read_header` の時間は、Caddy の global の `servers` でしか書けず、いまの Caddyfile の global の書き方を変えるので、していない。試験 `an_address_that_is_refused_over_and_over_is_throttled`・`the_site_that_opens_the_router_limits_the_body` |
-| RS-21 | `run_code` の上限・ファイルがトークンごとでない | 上限に「トークンごと」の段を足す。`end_user` の間で分けたいなら、ファイルの持ち主に `end_user` を含める | **未 (11-02)。決めてほしいことがある**: トークンごとの `run_code` の同時数の既定の数と、ファイルの持ち主に `end_user` を入れるか (入れると、同じアプリの利用者の間でファイルの id を知っていても読めなくなるが、今の共有の使い方が変わる) |
+| RS-21 | `run_code` の上限・ファイルがトークンごとでない | 上限に「トークンごと」の段を足す。`end_user` の間で分けたいなら、ファイルの持ち主に `end_user` を含める | ✅ 11-02。(1) `[harness.sandbox] concurrent_per_token` (既定 1): `SandboxGate::acquire_in` がトークンの番号 (`Users` のトークンの持ち主。`OwnHosts::sandbox_group`) で上限を持ち、`end_user` を変え続けても 1 つのトークンは超えられない。(2) ターンのファイルの持ち主を、`token/end_user` にした (`turn_owner`): 利用者のターンは、その利用者のファイルと、アプリがトークンで預けたファイルだけを渡せ、モデルが名指しできる。**注意**: アプリ自身のトークンは、利用者の持ち主のファイルを読めない (今までどおりの不変条件。`the_files_of_a_short_token_are_its_users`)。`end_user` を名前で渡して作らせたファイルは、その利用者の短いトークンで読む (SDK の既定の道)。試験 `the_users_of_a_group_share_its_cap`・`a_turn_for_an_end_user_finds_that_end_users_files_and_the_apps` |
 
 ### 段 5: セットアップ (RS-10・11・12)
 
@@ -97,7 +97,7 @@
 3. ~~RS-9~~ (決まり、直した)。
 4. ~~RS-10~~ (決まり、直した)。
 5. ~~RS-13~~ (決まり、直した。`read_header` だけ未)。
-6. **RS-21**: `run_code` のトークンごとの上限の数と、ファイルの持ち主に `end_user` を入れるか。
+6. ~~RS-21~~ (決まり、直した。アプリのトークンは利用者のファイルを読めないまま)。
 7. **RS-23**: SDK が `reads` の既定を変えるか (文書は書いた)。
 8. **RS-25**: 例の身元を署名つきにし、上限を付けるか (注意の文は書いた)。
 9. **CORS**: `cors_origins` を実装するか、欄を消すか (推奨は実装)。
