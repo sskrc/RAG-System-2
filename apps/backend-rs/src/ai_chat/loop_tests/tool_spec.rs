@@ -92,15 +92,14 @@ mod tests {
         let models = TurnModels::resolve(&state, None).unwrap();
         let offered = build_tool_definitions(&state, Some(&models), &own_index()).await;
         let names = offered.iter().map(|def| def.name.as_str()).collect::<Vec<_>>();
-        // Upscaling is offered where realesrgan-ncnn-vulkan is installed.
-        let installed = crate::common::image_upscale::installed();
+        // Upscaling is offered where AI-Router has an upscaler for the token
+        // (the router of a test offers every kind).
         // What the turn's own app (the media) offers, then the harness's table.
         let media_host = MediaHost::for_card(&state, 1000);
         use ai_harness::HostTools;
         let offered_media = media_host.tools().into_iter().map(|spec| spec.name).collect::<Vec<_>>();
         let table = MediaTool::ALL
             .iter()
-            .filter(|tool| installed || **tool != MediaTool::ImageUpscale)
             .map(|tool| tool.name())
             .chain(Tool::ALL.iter().map(|tool| tool.name()))
             .collect::<Vec<_>>();

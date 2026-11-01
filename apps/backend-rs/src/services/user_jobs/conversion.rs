@@ -405,7 +405,7 @@ mod tests {
             "j".to_string(),
             super::super::Entry { job, owner_uid: 0, cancel: Default::default(), dir: PathBuf::new(), forgone: Vec::new(), expected: 0 },
         );
-        JobRun::new("j".to_string(), super::super::JobKind::Conversion, table, Default::default(), PathBuf::new(), &[])
+        JobRun::new("j".to_string(), table, Default::default(), PathBuf::new(), &[])
     }
 
     /// SE-40: a conversion asks for the GPU only when it is a hardware one;

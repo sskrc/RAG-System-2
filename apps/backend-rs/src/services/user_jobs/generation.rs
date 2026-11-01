@@ -2,18 +2,17 @@
 //! (and its score), on an engine of the asked family
 //! (chat-features-2026-10-22.md N, R; yue2-music-backends-2026-10-29.md).
 //!
-//! What the user's job is, `remote_ai` runs. What is here is what comes
-//! before it, and the API and the chat both ask for it: the row the use
-//! goes to (no row, no generation), the request cut to the row's limits, the
-//! folder the files go into (the user's to write), and the names they will
-//! have there.
+//! What the user's job is, AI-Router runs (`image_job`, `music`). What is
+//! here is what comes before it, and the API and the chat both ask for it: the
+//! row the use goes to (no row, no generation; the limits are the row's, and
+//! the router checks them again), the request cut to them, the folder the
+//! files go into (the user's to write), and the names they will have there.
 
+use super::image_job::ImageWork;
 use super::music::{cut_to_engine, MusicWork};
-use super::remote_ai::{ExpectedOutput, OutputCheck, RemoteAiWork, RemoteStart};
 use super::{Output, StartError, UserJob, Work};
 use crate::common::ai_service_client::heavy::IMAGE_OUTPUT_MAX_BYTES;
 use crate::common::ai_service_client::music::{MusicEngine, MusicPlan};
-use crate::common::ai_service_client::{ImageRequest, OutputShape};
 use crate::common::ai_services::Family;
 use crate::common::config::AiEndpoint;
 use std::time::Duration;
@@ -107,8 +106,8 @@ pub struct GenerationRequest {
     /// What the file names are made of (a title the user or the model
     /// gave); the prompt's first words when none.
     pub stem: Option<String>,
-    /// A chat tool waits for the job inside its turn (see
-    /// `RemoteAiWork::beside_turn`).
+    /// A chat tool waits for the job inside its turn: the router is asked in
+    /// the chat's class (`router_job::class_of`).
     pub beside_turn: bool,
 }
 
@@ -252,7 +251,10 @@ pub async fn start_generation(
     // the row's limits.
     let whole: Vec<AiEndpoint> = rows.iter().filter(|row| takes_whole(&request.ask, row)).cloned().collect();
     let candidates = if whole.is_empty() { rows } else { whole };
-    let (row, row_use) = app.row_choice.pick(&app.liveness, &candidates).map(|(row, used)| (row.clone(), used)).ok_or(StartError::Disabled)?;
+    let row = app.row_choice.pick(&app.liveness, &candidates).map(|(row, _)| row.clone()).ok_or(StartError::Disabled)?;
+    let router = super::router_job::router_of(app).ok_or(StartError::Disabled)?;
+    // The engine the router runs it on is the row's, by its service.
+    let router_row = super::router_job::row_of(app, &row.service)?;
 
     if let Destination::Folder(parent_ino) = request.destination {
         let parent = app
@@ -266,7 +268,7 @@ pub async fn start_generation(
         app.files.policy().require_write(&parent, uid).map_err(|_| StartError::Denied)?;
     }
 
-    let (start, expect, names, fitted) = match &request.ask {
+    match &request.ask {
         Ask::Image(ask) => {
             if ask.prompt.trim().is_empty() {
                 return Err(StartError::BadRequest("The prompt is empty".to_string()));
@@ -281,23 +283,14 @@ pub async fn start_generation(
             let changed = (fit.width, fit.height, fit.count) != (ask.width, ask.height, ask.count);
             let stem = name_stem(request.stem.as_deref().unwrap_or(&ask.prompt), "image");
             let names = names_in(app, request.destination, &stem, |stem| image_names(stem, fit.count))?;
-            let expect = (0..fit.count)
-                .map(|_| ExpectedOutput {
-                    check: OutputCheck::Picture { max_side: row.image_side_limit() },
-                    ..ExpectedOutput::new(None, OutputShape::Png, picture_bytes_limit(fit.width, fit.height))
-                })
-                .collect();
             let fitted = Fitted::Image { width: fit.width, height: fit.height, count: fit.count, changed };
-            let wire = ImageRequest {
-                prompt: fit.prompt.trim().to_string(),
-                negative: fit.negative.filter(|text| !text.trim().is_empty()),
-                width: fit.width,
-                height: fit.height,
-                count: fit.count,
-                seed: fit.seed,
-                steps: fit.steps,
-            };
-            (RemoteStart::Image(wire), expect, names, fitted)
+            let wire = ImageAsk { prompt: fit.prompt.trim().to_string(), negative: fit.negative.clone().filter(|text| !text.trim().is_empty()), ..fit.clone() };
+            let mut work = ImageWork::new(router, router_row, wire, row.image_side_limit(), picture_bytes_limit(fit.width, fit.height));
+            if request.beside_turn {
+                work = work.beside_turn();
+            }
+            let job = app.user_jobs.start(uid, None, Work::Image(Box::new(work)), output_of(request.destination, names))?;
+            Ok(Started { job, fitted })
         }
         Ask::Music(ask) => {
             let engine = MusicEngine::for_row(app.clients.ai.clone(), &row).ok_or_else(|| StartError::Failed("the row makes no music".to_string()))?;
@@ -333,7 +326,7 @@ pub async fn start_generation(
             let stem = name_stem(request.stem.as_deref().unwrap_or(&ask.tags), "music");
             let names = names_in(app, request.destination, &stem, |stem| planned.names(stem))?;
             let fitted = Fitted::Music { seconds: planned.seconds, changed: planned.length_changed };
-            let mut work = MusicWork::new(&planned, capabilities, row, app.clients.clone(), Some(row_use));
+            let mut work = MusicWork::new(&planned, capabilities, row.service.clone(), engine.is_turbo(), router, router_row);
             if let Some(source) = &ask.source {
                 work = work.with_source(source.clone());
             }
@@ -344,15 +337,9 @@ pub async fn start_generation(
                 work = work.beside_turn();
             }
             let job = app.user_jobs.start(uid, None, Work::Music(Box::new(work)), output_of(request.destination, names))?;
-            return Ok(Started { job, fitted });
+            Ok(Started { job, fitted })
         }
-    };
-    let mut work = RemoteAiWork::new(start, expect, row, app.clients.clone()).map_err(StartError::Failed)?.counting(row_use);
-    if request.beside_turn {
-        work = work.beside_turn();
     }
-    let job = app.user_jobs.start(uid, None, Work::RemoteAi(Box::new(work)), output_of(request.destination, names))?;
-    Ok(Started { job, fitted })
 }
 
 /// The recording of a cover, checked and held: the user's to see, a sound or

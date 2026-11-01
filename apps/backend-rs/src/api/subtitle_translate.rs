@@ -30,12 +30,9 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
-use std::time::Duration;
 
 /// The most cues one request asks for.
 const MAX_REQUEST_CUES: usize = 100;
-/// How long the group's batches are waited on before the first call.
-const BATCH_WAIT: Duration = Duration::from_secs(60);
 
 /// What the translation is for.
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
@@ -97,7 +94,10 @@ pub async fn translate_subtitles(
         }
     }
     let uid = access.uid();
-    let rows = translate::translation_rows(&state.settings.current());
+    let rows = translate::routed_translation_rows(&state.app);
+    let Some(router) = crate::services::user_jobs::router_job::router_of(&state.app) else {
+        return AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, "AI-Router is not set up").into_response();
+    };
     let Some((row, row_use)) = state.row_choice.pick(&state.liveness, &rows).map(|(row, used)| (row.clone(), used)) else {
         return AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, "No model is set up to translate with (an administrator assigns one in the settings of the AI backends)").into_response();
     };
@@ -114,24 +114,11 @@ pub async fn translate_subtitles(
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(4);
     let tag = request.lang.clone();
     let app = state.app.clone();
-    let slot_wait_seconds = state.settings.current().ai_llm_slot_wait_seconds;
     tokio::spawn(async move {
         let running = running;
         let _row_use = row_use;
-        // The group is claimed as a chat turn does, so the index's batches
-        // step aside while the viewer waits.
-        let lease = crate::common::arbiter::gpu::InteractiveLease::for_turn(&row.group, &format!("subtitle-translate-{uid}"));
-        lease.wait_for_batches(BATCH_WAIT, || {}).await;
-        let http = crate::common::llm::LlmHttp::of(&app.clients);
-        let translator = translate::Translator::new(
-            &row,
-            &http,
-            &app.llm_models,
-            &app.llm_slots,
-            &app.subtitle_translations,
-            crate::common::llm_slots::user_of_uid(uid),
-            std::time::Duration::from_secs(slot_wait_seconds),
-        );
+        // The router gives the model its turn, as a job a person waits for.
+        let translator = translate::Translator::new(router, row.id.clone(), &app.subtitle_translations);
         let first = match request.at.filter(|seconds| seconds.is_finite()) {
             Some(seconds) => units.partition_point(|unit| unit.end <= seconds),
             None => units.partition_point(|unit| unit.last < request.from),
@@ -146,7 +133,7 @@ pub async fn translate_subtitles(
         let mut at = first;
         while at < end {
             // A caller that went away is not waited for: the call is dropped
-            // (and the user's place and the group's lease with it).
+            // (and the router's call with it).
             let batch = tokio::select! {
                 batch = translator.batch_for(style, &units, at, end - at, language, &tag) => batch,
                 () = tx.closed() => return,
@@ -168,7 +155,6 @@ pub async fn translate_subtitles(
         }
         // Let go before the stream ends, so the next request is not refused.
         drop(running);
-        drop(lease);
         let _ = tx.send(line(&json!({"done": true, "total": cues.len()}))).await;
     });
     Response::builder()
@@ -184,6 +170,7 @@ mod tests {
     use crate::api::test_support::{make_inode, test_state};
     use crate::common::inode::FileKind;
     use crate::common::metadata::ROOT_INODE;
+    use std::time::Duration;
 
     /// A user's file with a transcript of `chunks` cues (each a sentence), in
     /// a folder only the owner (1000) sees, and a model that answers every
@@ -211,29 +198,16 @@ mod tests {
             .upsert_transcription("uuid-3", 3, &json!({"transcription": {"chunks": cues}}), crate::stores::media_metadata::ContentFingerprint { version: 0 })
             .unwrap();
 
-        use axum::routing::post;
-        let app = axum::Router::new().route(
-            "/v1/chat/completions",
-            post(move |axum::Json(body): axum::Json<Value>| async move {
-                tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
-                // The numbered lines after "Translate into", upper-cased.
-                let asked = body["messages"][1]["content"].as_str().unwrap();
-                let answer: Vec<String> = asked.split("Translate into").nth(1).unwrap().lines().skip(1).filter(|line| !line.is_empty()).map(str::to_uppercase).collect();
-                axum::Json(json!({"choices": [{"message": {"content": answer.join("\n")}}]}))
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/v1", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        state
-            .settings
-            .save(&crate::common::settings::SettingsLayer {
-                ai_endpoints: Some(crate::common::config::parse_ai_endpoints(
-                    &json!([{"service": "openai", "url": url, "group": "cloud", "model": "m", "id": "m"}]).to_string(),
-                )),
-                ..Default::default()
-            })
-            .unwrap();
+        // The model that translates is the router's; the row is the app's
+        // list of models (its server is not asked: the router is).
+        let router = crate::services::user_jobs::fake_router::FakeRouter::start().await;
+        router.set(crate::services::user_jobs::fake_router::Behavior { echo_upper: true, chat_delay_ms: delay_ms, ..Default::default() });
+        router.attach(&state.settings);
+        let mut layer = state.settings.stored();
+        layer.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "cloud", "model": "m", "id": "m"}]).to_string(),
+        ));
+        state.settings.save(&layer).unwrap();
         (state, "uuid-3".to_string())
     }
 

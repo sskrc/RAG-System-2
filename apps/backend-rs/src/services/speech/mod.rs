@@ -4,18 +4,17 @@
 //! docs/ai-service-protocols.md.
 //!
 //! The browser never reaches the engine. A request is checked here (the text
-//! is 1 to 5,000 characters, the voice one the engine lists, the speed 0.5 to
-//! 2), cut into pieces the engine takes (`split`), read piece by piece under
-//! an interactive lease of the row's GPU group (the indexing on the group
-//! steps aside, as for a chat turn) and joined into one WAV (`wav`). A user
-//! has one request at a time; the sound is sent and kept nowhere, and the
-//! text is not logged.
+//! is 1 to 4,096 characters, the voice one the engine lists, the speed 0.5 to
+//! 2) and read by AI-Router (`POST /v1/audio/speech`, as an interactive call:
+//! the router cuts it into the pieces the engine takes, reads them in the
+//! GPU's order, and joins them into one WAV; file-jobs-on-ai-router-2026-11-01.md).
+//! The WAV is looked at before it is given on (`wav`). A user has one request at
+//! a time; the sound is sent and kept nowhere, and the text is not logged.
 //!
 //! Every `tts` row of the table reads: the voices offered are those of all
 //! of them, and a request goes to one whose engine has its voice
 //! (`common::row_choice` picks; ai-purpose-assignments-2026-10-26.md).
 
-mod split;
 mod wav;
 
 /// Seconds of sound in a PCM WAV (for the benchmark's figure).
@@ -23,10 +22,12 @@ pub fn seconds_of(wav: &[u8]) -> Option<f64> {
     wav::seconds(wav)
 }
 
-use crate::common::ai_service_client::{AiService, EngineAbout, SpeechRequest, Voice};
+use crate::common::ai_service_client::{AiService, EngineAbout, Voice};
 use crate::common::ai_services::Family;
 use crate::common::config::AiEndpoint;
 use crate::services::context::AppContext;
+use ai_router_client::services::SpeechRequest;
+use ai_router_client::{CallOptions, LeaseClass};
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -34,14 +35,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
-/// The most text one request carries; the engine takes less
-/// ([`crate::common::ai_service_client::heavy::SPEECH_TEXT_MAX_CHARS`]) and
-/// the text is read in pieces.
-pub const TEXT_MAX_CHARS: usize = 5_000;
-const PIECE_TIMEOUT: Duration = Duration::from_secs(120);
-/// How long the group may be busy with the indexing's batch before the user
-/// is told to try again.
-const GROUP_WAIT: Duration = Duration::from_secs(60);
+/// The most text one request carries (AI-Router's: `input_too_long` past it);
+/// the engine takes less and the router reads the text in pieces.
+pub const TEXT_MAX_CHARS: usize = 4_096;
 /// How long what the engine said of itself is kept.
 const ENGINE_TTL: Duration = Duration::from_secs(30);
 /// An engine that did not answer is asked again sooner: a table saved a moment
@@ -175,49 +171,55 @@ impl Speech {
         if answering.is_empty() {
             return Err(SpeechError::Unavailable);
         }
-        // The rows whose engine has the voice, each with the voice's language.
-        let (rows, langs): (Vec<AiEndpoint>, Vec<String>) = answering
-            .into_iter()
-            .filter_map(|(row, engine)| engine.voices.into_iter().find(|voice| voice.id == input.voice).map(|voice| (row, voice.lang)))
-            .unzip();
+        // The rows whose engine has the voice (its language is the router's to
+        // read from the engine's voices).
+        let rows: Vec<AiEndpoint> =
+            answering.into_iter().filter(|(_, engine)| engine.voices.iter().any(|voice| voice.id == input.voice)).map(|(row, _)| row).collect();
         let Some((at, _row_use)) = app.row_choice.pick_index(&app.liveness, &rows) else {
             return Err(SpeechError::UnknownVoice);
         };
-        let (row, lang) = (&rows[at], langs[at].clone());
-
-        // The user waits in front of the screen: the group's batches step
-        // aside, and the reader's model is used through the arbiter's table
-        // (what else is resident on the group goes when it is idle, as for
-        // whisper in the chat).
-        let holder = format!("speech-{uid}");
-        let Some(_lease) = crate::common::arbiter::gpu::InteractiveLease::for_tool(&row.group, &holder, GROUP_WAIT, || {}).await else {
-            return Err(SpeechError::GroupBusy);
-        };
-        let Ok(_model) = crate::common::gpu_group::use_endpoint(row, crate::common::arbiter::gpu::LeaseClass::Interactive, GROUP_WAIT).await else {
-            return Err(SpeechError::GroupBusy);
+        let row = &rows[at];
+        let router = crate::services::user_jobs::router_job::router_of(app).ok_or(SpeechError::Unavailable)?;
+        // The router's row of the engine whose voice it is.
+        let router_row = match crate::services::user_jobs::router_job::row_of(app, &row.service) {
+            Ok(row) => row,
+            Err(_) => return Err(SpeechError::Unavailable),
         };
 
-        let service = AiService::for_row(app.clients.ai.clone(), row);
+        // The user waits in front of the screen: an interactive call.
         let started = Instant::now();
-        let mut sounds = Vec::new();
-        for piece in split::pieces(&input.text, crate::common::ai_service_client::heavy::SPEECH_TEXT_MAX_CHARS) {
-            let request = SpeechRequest { text: &piece, voice: &input.voice, speed: input.speed, lang: &lang };
-            match service.speech(&request, PIECE_TIMEOUT).await {
-                Ok(sound) => sounds.push(sound),
-                Err(error) => {
-                    // The engine's words, for the logs; the user is told the
-                    // reading failed, not where the engine is (SR-51).
-                    tracing::warn!(uid, %error, "the speech engine failed");
-                    return Err(SpeechError::Failed);
-                }
+        let mut request = SpeechRequest::new(&input.text);
+        request.model = router_row.as_deref();
+        request.voice = Some(&input.voice);
+        request.speed = Some(input.speed);
+        let sound = match router.speech(&request, &CallOptions::class(LeaseClass::Interactive)).await {
+            Ok(sound) => sound,
+            Err(error) => {
+                // The router's words, for the logs; the user is told the
+                // reading failed, not where the engine is (SR-51).
+                tracing::warn!(uid, %error, "AI-Router did not read the text");
+                return Err(refusal_of(&error));
             }
-        }
-        let sound = wav::join(&sounds).map_err(|error| {
-            tracing::warn!(uid, %error, "the speech engine's pieces could not be joined");
-            SpeechError::Failed
-        })?;
-        tracing::info!(uid, chars, seconds = wav::seconds(&sound), took_ms = started.elapsed().as_millis() as u64, "a text was read aloud");
+        };
+        // What is given on is a WAV (the router checked it too).
+        let Some(seconds) = wav::seconds(&sound) else {
+            tracing::warn!(uid, "AI-Router's reading is not a WAV");
+            return Err(SpeechError::Failed);
+        };
+        tracing::info!(uid, chars, seconds, took_ms = started.elapsed().as_millis() as u64, "a text was read aloud");
         Ok(sound)
+    }
+}
+
+/// What AI-Router's refusal of a reading is to the user.
+fn refusal_of(error: &ai_router_client::Error) -> SpeechError {
+    match error.code() {
+        Some("unknown_voice") => SpeechError::UnknownVoice,
+        Some("input_too_long" | "invalid_speed" | "invalid_input") => SpeechError::Invalid(error.code().unwrap_or_default().to_string()),
+        Some("model_busy" | "too_many_running") => SpeechError::GroupBusy,
+        _ if error.is_unreachable() || matches!(error.status(), Some(401 | 403)) => SpeechError::Unavailable,
+        _ if matches!(error.status(), Some(429 | 503 | 504)) => SpeechError::GroupBusy,
+        _ => SpeechError::Failed,
     }
 }
 
@@ -225,6 +227,7 @@ impl Speech {
 mod tests {
     use super::*;
     use crate::common::ai_service_client::mock::MockEngine;
+    use crate::services::user_jobs::fake_router::{Behavior, FakeRouter};
 
     /// The table the settings hold is one `tts` row: `url`, in `group`.
     fn set_row(state: &crate::api::ApiState, url: &str, group: &str) {
@@ -234,12 +237,15 @@ mod tests {
         state.settings.save(&config).unwrap();
     }
 
-    /// An app whose table is a `tts` row on a mock engine.
-    async fn app_with_row(group: &str) -> (Arc<AppContext>, MockEngine) {
+    /// An app whose table is a `tts` row on a mock engine (which says its
+    /// voices), and which reads through a fake router.
+    async fn app_with_row(group: &str) -> (Arc<AppContext>, MockEngine, FakeRouter) {
         let engine = MockEngine::start().await;
+        let router = FakeRouter::start().await;
         let state = crate::api::test_support::test_state();
         set_row(&state, &engine.url, group);
-        (state.app.clone(), engine)
+        router.attach(&state.settings);
+        (state.app.clone(), engine, router)
     }
 
     fn input(text: &str, voice: &str) -> SpeechInput {
@@ -247,36 +253,38 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_long_text_is_read_in_pieces_and_comes_back_as_one_sound() {
-        let (app, engine) = app_with_row("speech-test-1").await;
+    async fn a_text_is_read_by_the_router_as_an_interactive_call_and_comes_back_as_one_sound() {
+        let (app, _engine, router) = app_with_row("speech-test-1").await;
         let speech = Speech::default();
         let sentence = "これは一つの文です。";
-        let text = sentence.repeat(250); // 2,500 characters
+        let text = sentence.repeat(250); // 2,500 characters: the router cuts it, the app sends it whole
         let sound = speech.speak(&app, 7, &input(&text, "jf_alpha")).await.unwrap();
-        assert!(engine.requests("speech") >= 3, "{} requests", engine.requests("speech"));
-        // The mock's sound is 2,400 samples a character: all the text is in it.
+        assert_eq!(router.calls("speech").len(), 1);
+        // The fake's sound is 2,400 samples a character: all the text is in it.
         let seconds = wav::seconds(&sound).unwrap();
         assert!((seconds - 2500.0 * 2400.0 / 24_000.0).abs() < 1.0, "{seconds}");
-        let last = engine.last_body("speech").unwrap();
-        assert_eq!((last["voice"].as_str(), last["lang"].as_str(), last["speed"].as_f64()), (Some("jf_alpha"), Some("ja"), Some(1.0)));
-        assert!(last["text"].as_str().unwrap().chars().count() <= 1000);
+        let last = router.last("speech").unwrap();
+        assert_eq!(last.class.as_deref(), Some("interactive"));
+        assert_eq!((last.body["voice"].as_str(), last.body["speed"].as_f64(), last.body["response_format"].as_str()), (Some("jf_alpha"), Some(1.0), Some("wav")));
+        assert_eq!(last.body["input"].as_str(), Some(text.as_str()));
+        assert!(last.body["model"].is_null(), "the router has not said what it has: it takes the first");
     }
 
     #[tokio::test]
     async fn what_is_not_taken_never_reaches_the_engine() {
-        let (app, engine) = app_with_row("speech-test-2").await;
+        let (app, _engine, router) = app_with_row("speech-test-2").await;
         let speech = Speech::default();
         assert!(matches!(speech.speak(&app, 7, &input("", "jf_alpha")).await, Err(SpeechError::Invalid(_))));
         assert!(matches!(speech.speak(&app, 7, &input(&"あ".repeat(TEXT_MAX_CHARS + 1), "jf_alpha")).await, Err(SpeechError::Invalid(_))));
         let fast = SpeechInput { speed: 2.5, ..input("あ", "jf_alpha") };
         assert!(matches!(speech.speak(&app, 7, &fast).await, Err(SpeechError::Invalid(_))));
         assert_eq!(speech.speak(&app, 7, &input("あ", "nobody")).await, Err(SpeechError::UnknownVoice));
-        assert_eq!(engine.requests("speech"), 0);
+        assert!(router.calls("speech").is_empty());
     }
 
     #[tokio::test]
     async fn a_user_has_one_request_at_a_time() {
-        let (app, _engine) = app_with_row("speech-test-3").await;
+        let (app, _engine, _router) = app_with_row("speech-test-3").await;
         let speech = Speech::default();
         let turn = speech.turns.lock().entry(7).or_insert_with(|| Arc::new(Semaphore::new(1))).clone();
         let held = turn.try_acquire_owned().unwrap();
@@ -304,7 +312,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_engine_is_said_with_its_voices_and_credits_and_asked_again_only_after_a_while() {
-        let (app, engine) = app_with_row("speech-test-5").await;
+        let (app, engine, _router) = app_with_row("speech-test-5").await;
         let speech = Speech::default();
         let said = speech.engine(&app).await;
         assert!(said.available);
@@ -319,7 +327,9 @@ mod tests {
     #[tokio::test]
     async fn a_row_whose_engine_does_not_answer_is_passed_over() {
         let engine = MockEngine::start().await;
+        let router = FakeRouter::start().await;
         let state = crate::api::test_support::test_state();
+        router.attach(&state.settings);
         let rows = serde_json::json!([
             {"service": "kokoro", "url": "http://127.0.0.1:9", "group": "speech-test-7a"},
             {"service": "kokoro", "url": engine.url, "group": "speech-test-7b"},
@@ -330,18 +340,33 @@ mod tests {
         let speech = Speech::default();
         assert!(speech.engine(&state.app).await.voices.iter().any(|voice| voice.id == "jf_alpha"));
         assert!(speech.speak(&state.app, 7, &input("あ", "jf_alpha")).await.is_ok());
-        assert_eq!(engine.requests("speech"), 1);
+        assert_eq!(router.calls("speech").len(), 1);
         assert_eq!(speech.speak(&state.app, 7, &input("あ", "nobody")).await, Err(SpeechError::UnknownVoice));
     }
 
     #[tokio::test]
-    async fn the_engines_failure_is_not_the_users_to_read() {
-        let (app, engine) = app_with_row("speech-test-6").await;
-        engine.set(crate::common::ai_service_client::mock::Behavior { wrong_magic: true, ..Default::default() });
+    async fn the_routers_failure_is_not_the_users_to_read() {
+        let (app, _engine, router) = app_with_row("speech-test-6").await;
         let speech = Speech::default();
+        router.set(Behavior { refuse_calls: Some((502, "upstream_error")), ..Default::default() });
         assert_eq!(speech.speak(&app, 7, &input("あ", "jf_alpha")).await, Err(SpeechError::Failed));
+        // A router that is busy is told as the GPU being busy, and one that does not let the app is not there.
+        router.set(Behavior { refuse_calls: Some((429, "too_many_running")), ..Default::default() });
+        assert_eq!(speech.speak(&app, 7, &input("あ", "jf_alpha")).await, Err(SpeechError::GroupBusy));
+        router.set(Behavior { refuse_calls: Some((403, "model_not_allowed")), ..Default::default() });
+        assert_eq!(speech.speak(&app, 7, &input("あ", "jf_alpha")).await, Err(SpeechError::Unavailable));
         // The turn is let go: the user may ask again.
-        engine.set(Default::default());
+        router.set(Default::default());
         assert!(speech.speak(&app, 7, &input("あ", "jf_alpha")).await.is_ok());
+    }
+
+    /// With no router set the reading is not there, the voices are still told.
+    #[tokio::test]
+    async fn without_a_router_there_is_no_reading() {
+        let engine = MockEngine::start().await;
+        let state = crate::api::test_support::test_state();
+        set_row(&state, &engine.url, "speech-test-8");
+        let speech = Speech::default();
+        assert_eq!(speech.speak(&state.app, 7, &input("あ", "jf_alpha")).await, Err(SpeechError::Unavailable));
     }
 }

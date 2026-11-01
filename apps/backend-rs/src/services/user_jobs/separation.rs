@@ -1,28 +1,33 @@
 //! A separation: a recording's stems, as files beside it
 //! (chat-features-2026-10-22.md U).
 //!
-//! The work has three parts, and only the middle one is the engine's.
-//! ffmpeg, at the media gate, makes a PCM WAV of the source's sound (a video
-//! is read for its audio): the engine is never given the user's file or its
-//! container (docs/ai-service-protocols.md). The engine's job
-//! ([`RemoteAiWork`](super::remote_ai::RemoteAiWork)) splits that WAV and the
-//! stems come back to the job's directory. ffmpeg then writes each stem in
-//! the format the user chose, into the job's outputs, which the job framework
-//! takes into the source's folder one by one under free names
+//! The work has three parts, and only the middle one is AI-Router's
+//! (file-jobs-on-ai-router-2026-11-01.md). ffmpeg, at the media gate, makes
+//! a FLAC of the source's sound (a video is read for its audio, 44.1 kHz
+//! stereo 16 bit, the shape the engines are given): the router is never given
+//! the user's file or its container, and a recording is not sent whole as a
+//! WAV. The router's `separation` job
+//! ([`Remote`](super::router_job::Remote)) splits it, and the stems come
+//! back to the job's directory. ffmpeg then writes each stem in the format
+//! the user chose, into the job's outputs, which the job framework takes
+//! into the source's folder one by one under free names
 //! (`FileOps::create_unique`, so nothing is written over).
 
 use super::conversion::{conversion_time_limit as time_limit, execute_ffmpeg, get_duration};
-use super::remote_ai::{ExpectedOutput, RemoteAiWork, RemoteStart};
+use super::router_job::{Expect, Remote};
 use super::{JobRun, StartError};
 use crate::common::ai_service_client::heavy::{separation_stem_max_bytes, OutputShape};
-use crate::common::ai_service_client::{AiService, SeparationModel, SeparationOptions};
+use crate::common::ai_service_client::{AiService, SeparationModel};
+use ai_router_client::jobs::{JobKind, JobRequest};
+use ai_router_client::RouterClient;
 use crate::common::arbiter::media::{self, MediaJobClass};
 use crate::common::config::AiEndpoint;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-/// The WAV the engine is given: 16 bit, 44.1 kHz, stereo (the protocol's).
+/// The WAV the router makes of the FLAC it is given, 16 bit, 44.1 kHz,
+/// stereo (the protocol's), and the room a stem is expected to take.
 const WAV_BYTES_PER_SECOND: u64 = 44_100 * 2 * 2;
 /// How long the engine's model list may take when a job is asked for.
 const MODELS_TIMEOUT: Duration = Duration::from_secs(15);
@@ -101,17 +106,13 @@ pub fn stem_file_name(source_name: &str, stem: &str, format: StemFormat) -> Stri
 pub struct Separation {
     /// Held until the work is over (SR-93), as a conversion's.
     pub source: crate::storage::local_read::LocalRead,
-    row: AiEndpoint,
-    /// The job counts on the row's group from its start to its end, waiting
-    /// included (`common::row_choice`).
-    _row_use: crate::common::row_choice::RowUse,
-    clients: crate::common::http::Clients,
+    router: RouterClient,
     model: String,
     stems: Vec<String>,
     format: StemFormat,
     duration: f64,
-    /// A chat turn waits for this job inside its turn (see
-    /// `RemoteAiWork::beside_turn`).
+    /// A chat turn waits for this job inside its turn: the router is asked
+    /// in the chat's class (`router_job::class_of`).
     beside_turn: bool,
 }
 
@@ -214,18 +215,16 @@ pub async fn plan(
     let offer = allowed_models(app).await?;
     let allowed = offer.models();
     let chosen = choose_model(&allowed, model)?;
-    let rows = offer.rows_with(&chosen.id);
-    let (row, row_use) = app
-        .row_choice
-        .pick(&app.liveness, &rows)
-        .map(|(row, used)| (row.clone(), used))
-        .ok_or_else(|| StartError::Failed("No separation engine offers the model".to_string()))?;
+    // The router picks the engine that runs it; the models users may choose
+    // from are what the rows' engines offer.
+    if offer.rows_with(&chosen.id).is_empty() {
+        return Err(StartError::Failed("No separation engine offers the model".to_string()));
+    }
+    let router = super::router_job::router_of(app).ok_or(StartError::Disabled)?;
     let names = chosen.stems.iter().map(|stem| stem_file_name(source_name, stem, format)).collect();
     let work = Separation {
         source,
-        row,
-        _row_use: row_use,
-        clients: app.clients.clone(),
+        router,
         model: chosen.id.clone(),
         stems: chosen.stems.clone(),
         format,
@@ -236,7 +235,7 @@ pub async fn plan(
 }
 
 impl Separation {
-    /// Run beside the claim of the chat turn that waits for this job.
+    /// Ask the router in the chat's class: a turn waits for this job.
     pub fn beside_turn(mut self) -> Self {
         self.beside_turn = true;
         self
@@ -253,28 +252,43 @@ impl Separation {
         format!("Model: {}, format: {}", self.model, self.format.extension())
     }
 
-    pub(super) async fn run(self, run: &JobRun) -> Result<(), String> {
-        let wav = self.make_wav(run).await?;
-        let wav_bytes = std::fs::metadata(&wav).map_err(|error| error.to_string())?.len();
-        // The engine is sent no more than the setting allows, whatever the
-        // source's header said of its length.
-        let limit = (self.duration * WAV_BYTES_PER_SECOND as f64) as u64 + WAV_BYTES_PER_SECOND;
-        if wav_bytes > limit {
+    async fn on_router(&self, run: &JobRun, remote: &Remote<'_>) -> Result<(), String> {
+        let flac = self.make_flac(run).await?;
+        let sent_bytes = std::fs::metadata(&flac).map_err(|error| error.to_string())?.len();
+        // The router is sent no more than the setting allows, whatever the
+        // source's header said of its length (a FLAC is smaller than the WAV
+        // of the same sound, so the WAV's size is a bound).
+        let wav_limit = (self.duration * WAV_BYTES_PER_SECOND as f64) as u64 + WAV_BYTES_PER_SECOND;
+        if sent_bytes > wav_limit {
             return Err("the sound is longer than its file said".to_string());
         }
-        let raw: Vec<PathBuf> = (0..self.stems.len()).map(|at| run.dir().join(format!("stem-{at}.raw"))).collect();
-        let expect = self
-            .stems
-            .iter()
-            .map(|stem| ExpectedOutput::new(Some(stem.clone()), OutputShape::Audio, separation_stem_max_bytes(wav_bytes)))
-            .collect();
-        let start = RemoteStart::Separate { wav: wav.clone(), options: SeparationOptions { model: self.model.clone(), stems: Some(self.stems.clone()) } };
-        let mut remote = RemoteAiWork::new(start, expect, self.row.clone(), self.clients.clone())?.with_destinations(raw.clone());
-        if self.beside_turn {
-            remote = remote.beside_turn();
+        run.stage("sending");
+        let stored = remote.upload(&flac, "input.flac").await?;
+        let _ = std::fs::remove_file(&flac);
+        run.progress(10.0);
+        let mut request = JobRequest::new(JobKind::Separation);
+        request.input_file_id = Some(stored.id);
+        request.params = serde_json::json!({"separation_model": self.model, "stems": self.stems});
+        let job = remote.job(request, 10.0, 85.0).await?;
+        for warning in &job.warnings {
+            run.warn(warning);
         }
-        remote.run(run).await?;
-        let _ = std::fs::remove_file(&wav);
+        run.stage("receiving");
+        let raw: Vec<PathBuf> = (0..self.stems.len()).map(|at| run.dir().join(format!("stem-{at}.raw"))).collect();
+        // A stem is as long as the sound the router was given, in 16 bit
+        // (a WAV, or FLAC), and may come back in more.
+        let wav_bytes = (self.duration * WAV_BYTES_PER_SECOND as f64) as u64 + WAV_BYTES_PER_SECOND;
+        let expect = Expect::new(OutputShape::Audio, separation_stem_max_bytes(wav_bytes));
+        for (stem, to) in self.stems.iter().zip(&raw) {
+            // A stem's file is named for it (`vocals.wav`, `vocals.flac`).
+            let output = job
+                .outputs
+                .iter()
+                .find(|output| output.name.rsplit_once('.').map_or(output.name.as_str(), |(name, _)| name) == stem)
+                .ok_or_else(|| format!("the engine did not make the stem {stem}"))?;
+            remote.fetch(output, expect, to).await?;
+        }
+        remote.clear().await;
         run.stage("converting");
         for (at, (from, to)) in raw.iter().zip(run.outputs()).enumerate() {
             self.write_stem(run, from, to).await?;
@@ -284,25 +298,26 @@ impl Separation {
         Ok(())
     }
 
-    /// The source's sound as a PCM WAV in the job's directory.
-    async fn make_wav(&self, run: &JobRun) -> Result<PathBuf, String> {
+    /// The source's sound as a FLAC in the job's directory: 44.1 kHz,
+    /// stereo, 16 bit.
+    async fn make_flac(&self, run: &JobRun) -> Result<PathBuf, String> {
         let _permit = tokio::select! {
             permit = media::acquire(MediaJobClass::ConvertMedia) => permit,
             _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
         };
         run.running("extracting");
-        let wav = run.dir().join("input.wav");
-        let file = crate::common::converter::create_output(&wav).map_err(|error| format!("could not create the audio: {error}"))?;
+        let flac = run.dir().join("input.flac");
+        let file = crate::common::converter::create_output(&flac).map_err(|error| format!("could not create the audio: {error}"))?;
         let mut cmd = crate::common::ffmpeg::ffmpeg();
         cmd.args(["-hide_banner", "-loglevel", "error", "-nostats", "-nostdin"]);
         cmd.ffmpeg_input(self.source.path());
-        cmd.args(["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le"]);
+        cmd.args(["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-ar", "44100", "-sample_fmt", "s16", "-c:a", "flac"]);
         cmd.arg("-progress").arg("pipe:1");
-        let format = crate::common::ffmpeg::output_format_args("wav").ok_or("no output format for wav")?;
+        let format = crate::common::ffmpeg::output_format_args("flac").ok_or("no output format for flac")?;
         cmd.ffmpeg_output(&file, format);
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::piped());
-        let (status, stderr) = execute_ffmpeg(run, cmd, self.duration, time_limit(self.duration), wav.parent()).await.map_err(|error| error.to_string())?;
+        let (status, stderr) = execute_ffmpeg(run, cmd, self.duration, time_limit(self.duration), flac.parent()).await.map_err(|error| error.to_string())?;
         if run.cancel().is_cancelled() {
             return Err("cancelled".to_string());
         }
@@ -310,10 +325,10 @@ impl Separation {
             let reason = super::conversion_advanced::failure_reason(&stderr).unwrap_or_default();
             return Err(if reason.contains("matches no streams") { "The file has no audio track".to_string() } else { format!("FFMPEG exited with {status}: {reason}") });
         }
-        Ok(wav)
+        Ok(flac)
     }
 
-    /// One stem as the engine returned it, written in the chosen format.
+    /// One stem as the router returned it, written in the chosen format.
     async fn write_stem(&self, run: &JobRun, from: &Path, to: &Path) -> Result<(), String> {
         let _permit = tokio::select! {
             permit = media::acquire(MediaJobClass::ConvertMedia) => permit,
@@ -342,8 +357,11 @@ impl Separation {
     }
 }
 
+super::router_job::runs_on_router!(Separation);
+
 #[cfg(test)]
 mod tests {
+    use super::super::fake_router::FakeRouter;
     use super::super::{JobState, StartRequest, UserJob, WorkRequest, USER_JOBS_WORK_KIND};
     use super::*;
     use crate::common::ai_service_client::mock::{wav_bytes, MockEngine};
@@ -353,11 +371,14 @@ mod tests {
     const USER: u32 = 2000;
 
     /// A state whose separation row is the mock engine (`allowed` the row's
-    /// list of models, when it has one), and a folder `/music` that is
-    /// `USER`'s with a recording of `seconds` in it.
-    async fn setup(allowed: Option<Vec<&str>>, seconds: u32) -> (std::sync::Arc<crate::api::ApiState>, MockEngine, std::sync::Arc<crate::common::inode::Inode>, u64, std::path::PathBuf) {
+    /// list of models, when it has one: what users pick from; the work is the
+    /// fake router's), and a folder `/music` that is `USER`'s with a
+    /// recording of `seconds` in it.
+    async fn setup(allowed: Option<Vec<&str>>, seconds: u32) -> (std::sync::Arc<crate::api::ApiState>, FakeRouter, std::sync::Arc<crate::common::inode::Inode>, u64, std::path::PathBuf) {
         let engine = MockEngine::start().await;
+        let router = FakeRouter::start().await;
         let (state, pool) = crate::api::test_support::test_state_with_pool();
+        router.attach(&state.settings);
         let mut layer = state.settings.stored();
         let mut row = AiEndpoint::new("separator", &engine.url, &format!("test-{}", uuid::Uuid::new_v4().simple()));
         row.allowed_models = allowed.map(|ids| ids.into_iter().map(str::to_string).collect());
@@ -373,7 +394,7 @@ mod tests {
             .native()
             .import_file(folder.id, "song.wav", &upload, USER, USER, 0o600, crate::common::inode::Acl::default())
             .unwrap();
-        (state, engine, source, folder.id, pool)
+        (state, router, source, folder.id, pool)
     }
 
     fn request(source: std::sync::Arc<crate::common::inode::Inode>, model: Option<&str>, format: StemFormat) -> StartRequest {
@@ -406,17 +427,17 @@ mod tests {
         assert_eq!(StemFormat::parse("ogg"), None);
     }
 
-    /// The job splits the recording: the engine is sent a WAV and the model
-    /// that may be used (the engine's first when none is named), every stem
-    /// comes back as a file beside the source in the format asked, and a name
-    /// that is taken is not written over.
+    /// The job splits the recording: the router is asked for a `separation`
+    /// job of the model that may be used (the engine's first when none is
+    /// named), every stem comes back as a file beside the source in the format
+    /// asked, and a name that is taken is not written over.
     #[tokio::test]
     async fn the_stems_are_written_beside_the_source_in_the_format_asked() {
         if !crate::common::converter::installed("ffmpeg") {
             crate::common::converter::skipped("no ffmpeg");
             return;
         }
-        let (state, engine, source, folder, pool) = setup(None, 2).await;
+        let (state, router, source, folder, pool) = setup(None, 2).await;
         // A file already has the first stem's name.
         let taken = pool.join("taken");
         std::fs::write(&taken, b"already here").unwrap();
@@ -438,19 +459,30 @@ mod tests {
         }
         let kept = state.metadata.get_inode(state.metadata.lookup(folder, "song (ボーカル).flac").unwrap().unwrap()).unwrap().unwrap();
         assert_eq!(kept.size, 12, "what was there is as it was");
-        assert_eq!(engine.last_body("separate").unwrap(), json!({"model": "two-stems", "stems": ["vocals", "instrumental"]}));
-        assert_eq!(engine.jobs(), 0, "the engine's job is gone");
+        let asked = router.last("jobs").unwrap();
+        assert_eq!((asked.body["kind"].as_str(), asked.class.as_deref()), (Some("separation"), Some("user_job")));
+        assert_eq!(asked.body["params"], json!({"separation_model": "two-stems", "stems": ["vocals", "instrumental"]}));
+        until_gone(&router).await;
         let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
         let _ = std::fs::remove_dir_all(pool);
     }
 
-    /// A chat turn claims its group, and no hold is granted while the claim
-    /// lives. The separation the turn waits for (`beside_turn`) is made
-    /// beside the claim; one nobody waits for (the file browser's, a card's
-    /// click) waits for the claim to end, as it did before
-    /// (chat-jobs-beside-turn-2026-11-01.md).
+    async fn until_gone(router: &FakeRouter) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while router.jobs() != 0 || router.files() != 0 {
+            assert!(std::time::Instant::now() < deadline, "the router's job and files were never taken out");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
+    /// A chat turn claims its group, which keeps every hold from it, and the
+    /// separation the turn waits for is made all the same: the app holds no
+    /// group for a job (AI-Router orders the GPU), so the claim of the turn
+    /// keeps nothing waiting, and the router is asked in the chat's class for
+    /// the job the turn waits for, a user's job's for the others
+    /// (chat-jobs-beside-turn-2026-11-01.md, file-jobs-on-ai-router-2026-11-01.md).
     #[tokio::test]
-    async fn a_separation_the_turn_waits_for_is_made_beside_the_turns_claim() {
+    async fn a_separation_the_turn_waits_for_is_made_while_the_turn_claims_the_group() {
         if !crate::common::converter::installed("ffmpeg") {
             crate::common::converter::skipped("no ffmpeg");
             return;
@@ -458,7 +490,7 @@ mod tests {
         use crate::common::arbiter::gpu::InteractiveLease;
         use crate::services::user_jobs::{start_job_on, JobInput};
         let _env = crate::common::arbiter::gpu::POLICY_ENV_TEST.lock().await;
-        let (state, engine, source, _folder, pool) = setup(None, 1).await;
+        let (state, router, source, _folder, pool) = setup(None, 1).await;
         let group = state.settings.current().ai_endpoints[0].group.clone();
         let turn = InteractiveLease::for_turn(&group, "ai-chat");
         assert!(turn.claimed(), "the turn claims the row's group");
@@ -475,14 +507,13 @@ mod tests {
         let beside = start(true).await;
         let done = ended(&state, &beside).await;
         assert_eq!(done.state, JobState::Completed, "{:?}", done.error);
-        assert!(engine.last_body("separate").is_some(), "the engine was given the recording");
+        assert_eq!(router.last("jobs").unwrap().class.as_deref(), Some("interactive"), "the job a turn waits for is asked in the chat's class");
 
         let alone = start(false).await;
-        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-        let waiting = state.user_jobs.get(&alone.id, USER, false).unwrap();
-        assert!(!waiting.state.is_over(), "a job nobody waits for stays behind the turn's claim: {waiting:?}");
-        state.user_jobs.cancel(&alone.id);
-        assert_eq!(ended(&state, &alone).await.state, JobState::Cancelled);
+        let done = ended(&state, &alone).await;
+        assert_eq!(done.state, JobState::Completed, "a job nobody waits for is not held behind the turn's claim either: {:?}", done.error);
+        assert_eq!(router.last("jobs").unwrap().class.as_deref(), Some("user_job"));
+        assert!(turn.claimed(), "the turn's claim was never needed to be let go");
         drop(turn);
         for job in [&beside, &alone] {
             let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
@@ -497,7 +528,7 @@ mod tests {
             crate::common::converter::skipped("no ffmpeg");
             return;
         }
-        let (state, _engine, source, folder, pool) = setup(None, 1).await;
+        let (state, _router, source, folder, pool) = setup(None, 1).await;
         for (format, magic_ok) in [(StemFormat::Mp3, (|bytes: &[u8]| bytes.starts_with(b"ID3") || (bytes[0] == 0xFF && bytes[1] & 0xE0 == 0xE0)) as fn(&[u8]) -> bool), (StemFormat::Wav, |bytes: &[u8]| bytes.starts_with(b"RIFF"))] {
             let job = crate::services::user_jobs::start_job(&state, USER, request(source.clone(), None, format)).await.unwrap();
             let done = ended(&state, &job).await;
@@ -515,13 +546,13 @@ mod tests {
     /// default); with none, the engine's first only.
     #[tokio::test]
     async fn only_a_model_the_row_allows_is_used() {
-        let (state, engine, source, _, pool) = setup(Some(vec!["four-stems", "gone"]), 1).await;
+        let (state, router, source, _, pool) = setup(Some(vec!["four-stems", "gone"]), 1).await;
         let refused = crate::services::user_jobs::start_job(&state, USER, request(source.clone(), Some("two-stems"), StemFormat::Flac)).await.unwrap_err();
         assert!(matches!(refused, StartError::BadRequest(_)), "{refused}");
         let allowed = allowed_models(&state).await.unwrap().models();
         assert_eq!(allowed.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["four-stems"], "a listed model the engine lacks is not offered");
         assert_eq!(choose_model(&allowed, None).unwrap().stems.len(), 4);
-        assert!(engine.last_body("separate").is_none(), "a refused request sent nothing");
+        assert!(router.last("jobs").is_none(), "a refused request sent nothing");
 
         let mut layer = state.settings.stored();
         let mut row = layer.ai_endpoints.clone().unwrap().remove(0);
@@ -538,7 +569,7 @@ mod tests {
     /// answer is left out, and the others still offer theirs.
     #[tokio::test]
     async fn every_row_offers_its_models() {
-        let (state, _engine, _source, _, pool) = setup(Some(vec!["four-stems"]), 1).await;
+        let (state, _router, _source, _, pool) = setup(Some(vec!["four-stems"]), 1).await;
         let mut layer = state.settings.stored();
         let mut rows = layer.ai_endpoints.clone().unwrap();
         let mut second = rows[0].clone();
@@ -568,7 +599,7 @@ mod tests {
             crate::common::converter::skipped("no ffprobe");
             return;
         }
-        let (state, engine, source, folder, pool) = setup(None, 61).await;
+        let (state, router, source, folder, pool) = setup(None, 61).await;
         let mut layer = state.settings.stored();
         layer.separation_max_minutes = Some(1);
         state.settings.save(&layer).unwrap();
@@ -585,7 +616,7 @@ mod tests {
         let not_sound = crate::services::user_jobs::start_job(&state, USER, request(text, None, StemFormat::Flac)).await.unwrap_err();
         assert!(matches!(not_sound, StartError::Unsupported(_)), "{not_sound}");
         assert!(state.user_jobs.list(USER).is_empty() && state.user_jobs.list(3000).is_empty(), "no job was made");
-        assert!(engine.last_body("separate").is_none(), "nothing reached the engine");
+        assert!(router.last("jobs").is_none(), "nothing reached the router");
 
         // Without a row there is no separation.
         layer.ai_endpoints = Some(Vec::new());
@@ -595,22 +626,78 @@ mod tests {
         let _ = std::fs::remove_dir_all(pool);
     }
 
-    /// The engine is sent a WAV and nothing else: what reaches it is made
-    /// by the backend's ffmpeg from the source, not the source's bytes.
+    /// The router is given a FLAC and nothing else: what reaches it is made
+    /// by the backend's ffmpeg from the source, not the source's bytes, in the
+    /// shape the engines are given (44.1 kHz stereo 16 bit).
     #[tokio::test]
-    async fn the_engine_is_given_a_wav_made_from_the_source() {
+    async fn the_router_is_given_a_flac_made_from_the_source() {
         if !crate::common::converter::installed("ffmpeg") {
             crate::common::converter::skipped("no ffmpeg");
             return;
         }
-        let (state, engine, source, _, pool) = setup(None, 1).await;
-        // The source is a WAV of another kind (24 kHz mono); the engine's is 44.1 kHz stereo 16 bit.
+        let (state, router, source, _, pool) = setup(None, 1).await;
+        // The source is a WAV of another kind (24 kHz mono); the router's is 44.1 kHz stereo 16 bit.
         let job = crate::services::user_jobs::start_job(&state, USER, request(source, None, StemFormat::Wav)).await.unwrap();
         assert_eq!(ended(&state, &job).await.state, JobState::Completed);
-        let received = engine.last_audio("separate").expect("the engine was sent audio");
-        assert_eq!(&received[..4], b"RIFF");
-        let (channels, rate) = (u16::from_le_bytes([received[22], received[23]]), u32::from_le_bytes([received[24], received[25], received[26], received[27]]));
-        assert_eq!((channels, rate), (2, 44_100), "made by ffmpeg, in the protocol's shape");
+        let received = router.uploads().pop().expect("the router was given a file");
+        assert_eq!(&received[..4], b"fLaC");
+        // STREAMINFO: after the 4-byte block header, 10 bytes in, 20 bits of rate, 3 of channels - 1, 5 of bits - 1.
+        let (rate, channels, bits) = ((u32::from(received[18]) << 12) | (u32::from(received[19]) << 4) | (u32::from(received[20]) >> 4), ((received[20] >> 1) & 7) + 1, (((received[20] & 1) << 4) | (received[21] >> 4)) + 1);
+        assert_eq!((rate, channels, bits), (44_100, 2, 16), "made by ffmpeg, in the protocol's shape");
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// A cancel deletes the router's job, takes the input out of its store and
+    /// writes nothing beside the source.
+    #[tokio::test]
+    async fn a_cancel_deletes_the_routers_job() {
+        if !crate::common::converter::installed("ffmpeg") {
+            crate::common::converter::skipped("no ffmpeg");
+            return;
+        }
+        let (state, router, source, folder, pool) = setup(None, 1).await;
+        router.set(crate::services::user_jobs::fake_router::Behavior { polls_to_finish: 1_000, ..Default::default() });
+        let job = crate::services::user_jobs::start_job(&state, USER, request(source, None, StemFormat::Flac)).await.unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while router.calls("jobs").is_empty() {
+            assert!(std::time::Instant::now() < deadline, "the router never got the job");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        state.user_jobs.cancel(&job.id);
+        assert_eq!(ended(&state, &job).await.state, JobState::Cancelled);
+        until_gone(&router).await;
+        assert_eq!(router.deleted_jobs().len(), 1);
+        assert!(state.metadata.lookup(folder, "song (ボーカル).flac").unwrap().is_none(), "nothing was written");
+        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// What the router says of a job that ran short or failed is the job's
+    /// reason, in words, and its warning (a recording cut) reaches the user.
+    #[tokio::test]
+    async fn the_routers_failure_and_warning_reach_the_job() {
+        if !crate::common::converter::installed("ffmpeg") {
+            crate::common::converter::skipped("no ffmpeg");
+            return;
+        }
+        use crate::services::user_jobs::fake_router::Behavior;
+        let (state, router, source, _, pool) = setup(None, 1).await;
+        router.set(Behavior { warnings: vec!["truncated"], ..Default::default() });
+        let job = crate::services::user_jobs::start_job(&state, USER, request(source.clone(), None, StemFormat::Flac)).await.unwrap();
+        let done = ended(&state, &job).await;
+        assert_eq!((done.state, done.warnings.as_slice()), (JobState::Completed, ["truncated".to_string()].as_slice()), "{:?}", done.error);
+
+        router.set(Behavior { fail_code: Some("engine_failed"), ..Default::default() });
+        let job = crate::services::user_jobs::start_job(&state, USER, request(source.clone(), None, StemFormat::Flac)).await.unwrap();
+        let done = ended(&state, &job).await;
+        assert_eq!((done.state, done.error.as_deref()), (JobState::Failed, Some("The AI engine failed")));
+
+        // A stem the router did not make fails the job.
+        router.set(Behavior { outputs: Some(vec![("vocals.wav".to_string(), "audio/wav".to_string(), wav_bytes(100))]), ..Default::default() });
+        let job = crate::services::user_jobs::start_job(&state, USER, request(source, None, StemFormat::Flac)).await.unwrap();
+        let done = ended(&state, &job).await;
+        assert_eq!(done.state, JobState::Failed);
+        assert!(done.error.as_deref().unwrap_or_default().contains("instrumental"), "{:?}", done.error);
         let _ = std::fs::remove_dir_all(pool);
     }
 }

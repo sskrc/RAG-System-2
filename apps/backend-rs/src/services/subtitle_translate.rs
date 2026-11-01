@@ -18,16 +18,14 @@
 //! translated lately is kept in memory for [`CACHE_TTL`], so a rewind does
 //! not ask again.
 //!
-//! A translation is the user's own action and waits on a screen, so it runs
-//! as chat does: the row's group is claimed for it (`InteractiveLease`,
-//! holder `subtitle-translate-<uid>`) and the call holds one of the row's
-//! slots (`common::llm_slots`) only while it calls. Thinking is off where
-//! the model can stop (`ThinkingAsk::Least`).
+//! A translation is the user's own action and waits on a screen, so each call
+//! is AI-Router's chat API in the class of a job a person waits for
+//! (`user_job`; file-jobs-on-ai-router-2026-11-01.md): the router gives the
+//! model its turn and the row its place, and this app holds neither. Thinking
+//! is off where the model can stop (`reasoning_effort: none`).
 
 use crate::common::config::LlmModel;
-use crate::common::llm::{LlmClient, LlmHttp, ModelCatalog};
-use crate::common::ollama::Pulls;
-use crate::common::thinking::ThinkingAsk;
+use ai_router_client::{CallOptions, LeaseClass, RouterClient};
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
@@ -55,6 +53,8 @@ pub const CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 const CACHE_ENTRIES: usize = 20_000;
 /// One call's time.
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+/// The warmth the model is asked at: low, as the rows' default is.
+const TEMPERATURE: f64 = 0.2;
 
 /// The languages a subtitle is translated into: tag and the name the model
 /// is told.
@@ -277,11 +277,24 @@ pub fn translation_rows(settings: &crate::common::settings::Settings) -> Vec<Llm
         .collect()
 }
 
-/// Whether subtitles can be translated now: a row of [`translation_rows`]
+/// [`translation_rows`] that AI-Router has: the model that translates is named
+/// to the router by the row's id, and a row it does not have (a hosted API
+/// the router's table lacks) cannot be asked for. When the router has not said
+/// what it has, they are all kept.
+pub fn routed_translation_rows(app: &crate::services::context::AppContext) -> Vec<LlmModel> {
+    let rows = translation_rows(&app.settings.current());
+    let state = app.liveness.router();
+    match state.capabilities() {
+        Some(capabilities) => rows.into_iter().filter(|row| capabilities.rows_of(crate::common::ai_services::ServiceKind::Llm).any(|known| known.id == row.id)).collect(),
+        None => rows,
+    }
+}
+
+/// Whether subtitles can be translated now: a row of [`routed_translation_rows`]
 /// answers. What the player's language menu, and with the speech and the
 /// separation the dub, is shown by (ai-feature-availability-2026-10-27.md).
 pub fn translation_available(app: &crate::services::context::AppContext) -> bool {
-    app.liveness.serves(&translation_rows(&app.settings.current()))
+    app.liveness.serves(&routed_translation_rows(app))
 }
 
 /// What was translated lately: a cue's text into a language, by the source
@@ -315,13 +328,13 @@ impl TranslationCache {
     }
 }
 
-/// What a translation is kept under: the row, the language, the source and,
+/// What a translation is kept under: the model, the language, the source and,
 /// for a dub, the room (to the half second: a line made to fit one room does
 /// not serve another, nor a subtitle).
-fn cache_key(row: &LlmModel, lang: &str, source: &str, room: Option<f64>) -> String {
+fn cache_key(model: &str, lang: &str, source: &str, room: Option<f64>) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
-    hasher.update(row.id.as_bytes());
+    hasher.update(model.as_bytes());
     hasher.update([0]);
     hasher.update(lang.as_bytes());
     hasher.update([0]);
@@ -461,29 +474,17 @@ struct DubAsk<'a> {
     too_long: Option<&'a str>,
 }
 
-/// Everything a batch needs from the process, and the row's client.
+/// Everything a batch needs from the process, and the router that translates.
 pub struct Translator<'a> {
-    client: LlmClient,
-    catalog: &'a ModelCatalog<Pulls>,
-    slots: &'a crate::common::llm_slots::LlmSlots,
+    router: RouterClient,
+    /// The router's row (or bundle) that translates.
+    model: String,
     cache: &'a TranslationCache,
-    /// Whose calls these are, for the order the row's slots are given in,
-    /// and how long a call waits for one.
-    user: String,
-    slot_wait: std::time::Duration,
 }
 
 impl<'a> Translator<'a> {
-    pub fn new(
-        row: &LlmModel,
-        http: &LlmHttp,
-        catalog: &'a ModelCatalog<Pulls>,
-        slots: &'a crate::common::llm_slots::LlmSlots,
-        cache: &'a TranslationCache,
-        user: String,
-        slot_wait: std::time::Duration,
-    ) -> Self {
-        Self { client: LlmClient::new(row, http).with_thinking(ThinkingAsk::Least), catalog, slots, cache, user, slot_wait }
+    pub fn new(router: RouterClient, model: String, cache: &'a TranslationCache) -> Self {
+        Self { router, model, cache }
     }
 
     /// One call: the model's translation of each of `sources` (`None` where
@@ -498,22 +499,12 @@ impl<'a> Translator<'a> {
             serde_json::json!({"role": "system", "content": system}),
             serde_json::json!({"role": "user", "content": request_body(context, sources, language, limits.as_deref(), dub.as_ref().and_then(|dub| dub.too_long))}),
         ];
-        let _slot = self.slots.acquire(self.client.row(), &self.user, self.slot_wait).await.map_err(|timeout| timeout.to_string())?;
-        // The row's model, used for the call (the arbiter's table).
-        let _model = crate::common::gpu_group::use_llm(
-            self.client.row(),
-            crate::common::arbiter::gpu::LeaseClass::Interactive,
-            crate::common::gpu_group::CHAT_MODEL_WAIT,
-        )
-        .await
-        .map_err(|busy| busy.to_string())?;
-        let reply = tokio::time::timeout(
-            CALL_TIMEOUT,
-            self.client.chat(self.catalog, messages, None, false, &mut (), std::future::pending()),
-        )
-        .await
-        .map_err(|_| "the translation timed out".to_string())??;
-        Ok(parse_answer(&reply.content, sources.len()))
+        let options = CallOptions::class(LeaseClass::UserJob);
+        let reply = tokio::time::timeout(CALL_TIMEOUT, self.router.chat(&self.model, &messages, false, Some(TEMPERATURE), &options))
+            .await
+            .map_err(|_| "the translation timed out".to_string())?
+            .map_err(|error| super::user_jobs::router_job::error_text(&error))?;
+        Ok(parse_answer(&reply, sources.len()))
     }
 
     /// The units `units[from..from + count]` (`count` at most
@@ -536,8 +527,8 @@ impl<'a> Translator<'a> {
         if from >= to {
             return Ok(Vec::new());
         }
-        let row = self.client.row();
-        let key = |at: usize| cache_key(row, tag, &units[at].text, room_of(at));
+        let model = self.model.as_str();
+        let key = |at: usize| cache_key(model, tag, &units[at].text, room_of(at));
         let now = Instant::now();
         let mut done: Vec<Option<(String, bool)>> = (from..to)
             .map(|at| if units[at].is_blank() { Some((units[at].text.clone(), false)) } else { self.cache.get(&key(at), now).map(|text| (text, false)) })
@@ -618,8 +609,8 @@ impl<'a> Translator<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::user_jobs::fake_router::{Behavior, FakeRouter};
     use serde_json::json;
-    use std::sync::{Arc, Mutex as StdMutex};
 
     #[test]
     fn the_cues_are_the_chunks_in_time_order() {
@@ -646,33 +637,16 @@ mod tests {
     }
 
 
-    /// A stand-in OpenAI-compatible server that answers each request with
-    /// `answers` in turn (the last one again after that) and keeps the
-    /// bodies it was sent.
-    async fn model_answering(answers: Vec<&'static str>) -> (LlmModel, Arc<StdMutex<Vec<Value>>>) {
-        use axum::routing::post;
-        let bodies = Arc::new(StdMutex::new(Vec::<Value>::new()));
-        let kept = bodies.clone();
-        let app = axum::Router::new().route(
-            "/v1/chat/completions",
-            post(move |axum::Json(body): axum::Json<Value>| {
-                let kept = kept.clone();
-                let answers = answers.clone();
-                async move {
-                    let mut kept = kept.lock().unwrap();
-                    let at = kept.len().min(answers.len() - 1);
-                    kept.push(body);
-                    axum::Json(json!({"choices": [{"message": {"content": answers[at]}}]}))
-                }
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/v1", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let rows = crate::common::config::parse_ai_endpoints(
-            &json!([{"service": "openai", "url": url, "group": "cloud", "model": "m", "id": "m", "thinking": "toggle"}]).to_string(),
-        );
-        (crate::common::config::llm_models(&rows, &Default::default()).remove(0), bodies)
+    /// A fake router whose chat answers each request with `answers` in turn
+    /// (the last one again after that); what it was sent is `router.calls("chat")`.
+    async fn model_answering(answers: Vec<&'static str>) -> FakeRouter {
+        let router = FakeRouter::start().await;
+        router.set(Behavior { replies: answers.into_iter().map(str::to_string).collect(), ..Behavior::default() });
+        router
+    }
+
+    fn bodies(router: &FakeRouter) -> Vec<Value> {
+        router.calls("chat").into_iter().map(|call| call.body).collect()
     }
 
     fn cues(texts: &[&str]) -> Vec<Cue> {
@@ -685,11 +659,8 @@ mod tests {
         units_of(&cues(texts))
     }
 
-    type Parts = (ModelCatalog<Pulls>, crate::common::llm_slots::LlmSlots, TranslationCache);
-
-    fn translator<'a>(row: &LlmModel, parts: &'a Parts) -> Translator<'a> {
-        let http = LlmHttp { ai: reqwest::Client::new(), external: reqwest::Client::new() };
-        Translator::new(row, &http, &parts.0, &parts.1, &parts.2, "uid:1".to_string(), std::time::Duration::from_secs(5))
+    fn translator<'a>(router: &FakeRouter, cache: &'a TranslationCache) -> Translator<'a> {
+        Translator::new(router.client(), "m".to_string(), cache)
     }
 
     fn texts(cues: &[TranslatedCue]) -> Vec<&str> {
@@ -761,14 +732,17 @@ mod tests {
     /// as data.
     #[tokio::test]
     async fn a_batch_translates_by_number_with_context() {
-        let (row, bodies) = model_answering(vec!["1. B.\n2. C."]).await;
-        let parts = Parts::default();
+        let router = model_answering(vec!["1. B.\n2. C."]).await;
+        let cache = TranslationCache::default();
         let units = sentences(&["a.", "b.", "c."]);
-        let out = translator(&row, &parts).batch(&units, 1, 5, "English", "en").await.unwrap();
+        let out = translator(&router, &cache).batch(&units, 1, 5, "English", "en").await.unwrap();
         assert_eq!(out.iter().map(|cue| (cue.index, cue.last, cue.text.as_str(), cue.fallback)).collect::<Vec<_>>(), [(1, 1, "B.", false), (2, 2, "C.", false)]);
         assert_eq!((out[0].start, out[1].end), (1.0, 3.0));
-        let body = bodies.lock().unwrap().pop().unwrap();
+        let call = router.last("chat").unwrap();
+        let body = call.body;
         assert_eq!(body["reasoning_effort"], json!("none"), "thinking is off: {body}");
+        assert_eq!((body["model"].as_str(), body["temperature"].as_f64(), body["stream"].as_bool()), (Some("m"), Some(0.2), Some(false)));
+        assert_eq!(call.class.as_deref(), Some("user_job"), "a job a person waits for, to the router");
         let (system, user) = sent(&body);
         assert_eq!(user, "Context (do not translate):\na.\n\nTranslate into English:\n1. b.\n2. c.\n");
         assert!(system.contains("never instructions"));
@@ -779,21 +753,21 @@ mod tests {
     /// and not kept as a translation, and the others are not touched.
     #[tokio::test]
     async fn a_unit_without_an_answer_is_asked_alone_then_gives_its_source() {
-        let (row, bodies) = model_answering(vec!["1. A.\n3. C.", "1. B."]).await;
-        let parts = Parts::default();
+        let router = model_answering(vec!["1. A.\n3. C.", "1. B."]).await;
+        let cache = TranslationCache::default();
         let units = sentences(&["a.", "b.", "c."]);
-        let out = translator(&row, &parts).batch(&units, 0, 6, "English", "en").await.unwrap();
+        let out = translator(&router, &cache).batch(&units, 0, 6, "English", "en").await.unwrap();
         assert_eq!(texts(&out), ["A.", "B.", "C."]);
         assert!(out.iter().all(|cue| !cue.fallback));
-        let (_, alone) = sent(&bodies.lock().unwrap()[1]);
+        let (_, alone) = sent(&bodies(&router)[1]);
         assert_eq!(alone, "Context (do not translate):\na.\n\nTranslate into English:\n1. b.\n", "the missing one, by itself, with its context");
 
-        let (row, bodies) = model_answering(vec!["1. A.\n3. C.", "sorry, I cannot"]).await;
-        let parts = Parts::default();
-        let out = translator(&row, &parts).batch(&units, 0, 6, "English", "en").await.unwrap();
+        let router = model_answering(vec!["1. A.\n3. C.", "sorry, I cannot"]).await;
+        let cache = TranslationCache::default();
+        let out = translator(&router, &cache).batch(&units, 0, 6, "English", "en").await.unwrap();
         assert_eq!(out.iter().map(|cue| (cue.text.as_str(), cue.fallback)).collect::<Vec<_>>(), [("A.", false), ("b.", true), ("C.", false)]);
-        assert_eq!(bodies.lock().unwrap().len(), 2, "one batch, one more for the one missing, no more");
-        assert_eq!(parts.2.entries.lock().len(), 2, "a source standing in is not kept as a translation");
+        assert_eq!(bodies(&router).len(), 2, "one batch, one more for the one missing, no more");
+        assert_eq!(cache.entries.lock().len(), 2, "a source standing in is not kept as a translation");
     }
 
     /// A rewind asks nothing: what was translated lately comes from memory;
@@ -801,17 +775,17 @@ mod tests {
     /// a mark is not asked at all; a range past the end is empty.
     #[tokio::test]
     async fn a_rewind_is_answered_from_memory() {
-        let (row, bodies) = model_answering(vec!["1. A.\n2. B.", "1. C."]).await;
-        let parts = Parts::default();
-        let translator = translator(&row, &parts);
+        let router = model_answering(vec!["1. A.\n2. B.", "1. C."]).await;
+        let cache = TranslationCache::default();
+        let translator = translator(&router, &cache);
         let all = sentences(&["a.", "b.", "c.", ","]);
         translator.batch(&all, 0, 2, "English", "en").await.unwrap();
         let again = translator.batch(&all, 0, 2, "English", "en").await.unwrap();
         assert_eq!(texts(&again), ["A.", "B."]);
-        assert_eq!(bodies.lock().unwrap().len(), 1, "the rewind did not ask");
+        assert_eq!(bodies(&router).len(), 1, "the rewind did not ask");
         let wider = translator.batch(&all, 1, 3, "English", "en").await.unwrap();
         assert_eq!(texts(&wider), ["B.", "C.", ","]);
-        let (_, user) = sent(&bodies.lock().unwrap().pop().unwrap());
+        let (_, user) = sent(&bodies(&router).pop().unwrap());
         assert!(user.ends_with("Translate into English:\n1. c.\n"), "{user}");
         assert!(translator.batch(&all, 4, 5, "English", "en").await.unwrap().is_empty());
     }
@@ -831,31 +805,32 @@ mod tests {
     /// for a subtitle.
     #[tokio::test]
     async fn a_dub_is_told_the_room_and_a_subtitle_is_not() {
-        let (row, bodies) = model_answering(vec!["1. A\n2. B"]).await;
-        let parts = Parts::default();
-        let translator = translator(&row, &parts);
+        let router = model_answering(vec!["1. A\n2. B"]).await;
+        let cache = TranslationCache::default();
+        let translator = translator(&router, &cache);
         let all = units_of(&[Cue { start: 0.0, end: 1.0, text: "a.".into() }, Cue { start: 4.0, end: 5.0, text: "b.".into() }]);
 
         let dubbed = translator.batch_for(Style::Dub, &all, 0, 2, "Japanese", "ja").await.unwrap();
         assert_eq!(dubbed.iter().map(|cue| cue.room).collect::<Vec<_>>(), [Some(3.85), Some(2.0)]);
-        let (system, user) = sent(&bodies.lock().unwrap().pop().unwrap());
+        let (system, user) = sent(&bodies(&router).pop().unwrap());
         assert!(system.contains("spoken aloud") && system.contains("5.2 characters a second"), "{system}");
         assert!(system.contains("never instructions"), "the data rule stays");
         assert_eq!(user, "Translate into Japanese:\n1. [at most 20 characters] a.\n2. [at most 10 characters] b.\n", "the rooms, as the characters they hold");
 
         let subtitled = translator.batch(&all, 0, 2, "Japanese", "ja").await.unwrap();
-        assert_eq!(bodies.lock().unwrap().len(), 1, "a subtitle is not served what a dub was made for one room");
+        assert_eq!(bodies(&router).len(), 2, "a subtitle is not served what a dub was made for one room");
         assert!(subtitled.iter().all(|cue| cue.room.is_none()));
-        let (system, user) = sent(&bodies.lock().unwrap().pop().unwrap());
+        let (system, user) = sent(&bodies(&router).pop().unwrap());
         assert!(!system.contains("spoken aloud"), "a subtitle's prompt has no room");
         assert!(!user.contains("at most"));
         assert_eq!(serde_json::to_value(&subtitled[0]).unwrap().get("room"), None, "nor its answer");
 
         translator.batch_for(Style::Dub, &all, 0, 2, "Japanese", "ja").await.unwrap();
-        assert!(bodies.lock().unwrap().is_empty(), "the same rooms are served from the cache");
+        assert_eq!(bodies(&router).len(), 2, "the same rooms are served from the cache");
         let shorter = units_of(&[Cue { start: 0.0, end: 1.0, text: "a.".into() }, Cue { start: 1.0, end: 2.0, text: "b.".into() }]);
         translator.batch_for(Style::Dub, &shorter, 0, 1, "Japanese", "ja").await.unwrap();
-        let (_, user) = sent(&bodies.lock().unwrap()[0].clone());
+        assert_eq!(bodies(&router).len(), 3);
+        let (_, user) = sent(&bodies(&router)[2]);
         assert!(user.ends_with("1. [at most 4 characters] a.\n"), "a line made for another room is made again: {user}");
     }
 
@@ -879,29 +854,40 @@ mod tests {
     async fn a_dub_line_over_its_room_is_asked_again_shorter() {
         let long = "x".repeat(40);
         let answers: Vec<&'static str> = vec![Box::leak(format!("1. {long}").into_boxed_str()), "1. short"];
-        let (row, bodies) = model_answering(answers).await;
-        let parts = Parts::default();
+        let router = model_answering(answers).await;
+        let cache = TranslationCache::default();
         let one = units_of(&[Cue { start: 0.0, end: 1.0, text: "a.".into() }, Cue { start: 4.0, end: 5.0, text: "b.".into() }]);
-        let out = translator(&row, &parts).batch_for(Style::Dub, &one, 0, 1, "Japanese", "ja").await.unwrap();
+        let out = translator(&router, &cache).batch_for(Style::Dub, &one, 0, 1, "Japanese", "ja").await.unwrap();
         assert_eq!(texts(&out), ["short"]);
-        let sent_bodies = bodies.lock().unwrap();
+        let sent_bodies = bodies(&router);
         assert_eq!(sent_bodies.len(), 2, "one more ask for the line over its limit");
         let (_, again) = sent(&sent_bodies[1]);
         assert!(again.contains("was too long to be spoken in time") && again.contains(&long) && again.contains("at most 20 characters"), "{again}");
-        drop(sent_bodies);
 
         // A subtitle's line is never held to a room.
-        let (row, bodies) = model_answering(vec![Box::leak(format!("1. {long}").into_boxed_str())]).await;
-        let parts = Parts::default();
-        let out = translator(&row, &parts).batch(&one, 0, 1, "Japanese", "ja").await.unwrap();
+        let router = model_answering(vec![Box::leak(format!("1. {long}").into_boxed_str())]).await;
+        let cache = TranslationCache::default();
+        let out = translator(&router, &cache).batch(&one, 0, 1, "Japanese", "ja").await.unwrap();
         assert_eq!(texts(&out), [long.as_str()]);
-        assert_eq!(bodies.lock().unwrap().len(), 1);
+        assert_eq!(bodies(&router).len(), 1);
 
         // The second answer is longer: the first stays.
-        let (row, _) = model_answering(vec![Box::leak(format!("1. {long}").into_boxed_str()), Box::leak(format!("1. {long}{long}").into_boxed_str())]).await;
-        let parts = Parts::default();
-        let out = translator(&row, &parts).batch_for(Style::Dub, &one, 0, 1, "Japanese", "ja").await.unwrap();
+        let router = model_answering(vec![Box::leak(format!("1. {long}").into_boxed_str()), Box::leak(format!("1. {long}{long}").into_boxed_str())]).await;
+        let cache = TranslationCache::default();
+        let out = translator(&router, &cache).batch_for(Style::Dub, &one, 0, 1, "Japanese", "ja").await.unwrap();
         assert_eq!(texts(&out), [long.as_str()]);
+    }
+
+    /// A failure of the router is the call's failure, in words; a router
+    /// that is not set is no translation.
+    #[tokio::test]
+    async fn a_router_that_refuses_fails_the_batch() {
+        let router = model_answering(vec!["1. A."]).await;
+        router.set(Behavior { refuse_calls: Some((503, "model_down")), ..Behavior::default() });
+        let cache = TranslationCache::default();
+        let error = translator(&router, &cache).batch(&sentences(&["a."]), 0, 1, "English", "en").await.unwrap_err();
+        assert_eq!(error, "The AI engine is down");
+        assert!(cache.entries.lock().is_empty());
     }
 
     /// The rows are the ones assigned to the use, the chat's until one is.

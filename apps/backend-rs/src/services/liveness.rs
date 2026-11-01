@@ -184,6 +184,10 @@ impl Liveness {
     /// picked (`common::row_choice`). What offers a tool or a feature asks this,
     /// so with the router away none of them is shown.
     pub fn answers(&self, service: &str, url: &str) -> bool {
+        // The upscaler is the router's own program, not a row: AI-Router's answer is all there is of it.
+        if service == crate::services::user_jobs::UPSCALE_ENGINE {
+            return self.router().serves(crate::common::ai_services::ServiceKind::Upscale);
+        }
         self.router().allows_engine(service) && matches!(self.reach_of(service, url), Reach::Up | Reach::Unknown)
     }
 

@@ -12,28 +12,22 @@
 //! the first minute while the rest is made. The translation and the voices
 //! are not made here and are kept nowhere.
 //!
-//! A user waits for it in front of the screen, so the row's group is held as
-//! a chat turn holds it (`InteractiveLease`, holder `dub-<job>`): the index's
-//! batches step aside, and the engine's model is used through the arbiter's
-//! table (the idle ones of the group are unloaded first).
+//! A user waits for it in front of the screen, so the router is asked in
+//! the chat's class (`interactive`): its engine's turn comes before the
+//! batches' (file-jobs-on-ai-router-2026-11-01.md).
 
+use super::router_job::{Expect, Remote};
 use super::JobRun;
 use crate::common::ai_service_client::heavy::separation_stem_max_bytes;
-use crate::common::ai_service_client::{AiService, OutputShape, SeparationOptions};
+use crate::common::ai_service_client::OutputShape;
 use crate::common::arbiter::media::{self, MediaJobClass};
-use crate::common::config::AiEndpoint;
-use std::time::Duration;
+use ai_router_client::jobs::{JobKind, JobRequest};
+use ai_router_client::RouterClient;
 
 /// How long of the sound one separation is asked for.
 pub const SEGMENT_SECONDS: f64 = 60.0;
 /// The longest sound a dub is made for: the same bound as a separation.
 pub const MAX_SECONDS: f64 = 30.0 * 60.0;
-/// How long the group may be busy before the job gives up waiting.
-const GROUP_WAIT: Duration = Duration::from_secs(120);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
-/// A minute of separation, however slow the engine is (a CPU takes about
-/// twice the minute's length): past it the job fails and the slot is free.
-const SEGMENT_MAX_WAIT: Duration = Duration::from_secs(20 * 60);
 /// 44.1 kHz, 16 bit, stereo: what a segment's WAV takes a second.
 const WAV_BYTES_PER_SECOND: u64 = 44_100 * 4;
 
@@ -42,11 +36,26 @@ pub struct Dubbing {
     pub source: crate::storage::local_read::LocalRead,
     pub duration: f64,
     pub segment_seconds: f64,
-    pub row: AiEndpoint,
-    /// The job counts on the row's group from its start to its end
-    /// (`common::row_choice`).
-    pub row_use: Option<crate::common::row_choice::RowUse>,
-    pub clients: crate::common::http::Clients,
+    pub router: RouterClient,
+    /// A user waits for it in front of the screen: the router is asked in the
+    /// chat's class.
+    pub beside_turn: bool,
+    /// The model that separates an instrumental: the first the rows' admins
+    /// allow that has the stem (`instrumental_model`).
+    pub model: String,
+}
+
+/// The model a dub separates with: the first of the models the separation
+/// rows offer that has an `instrumental` stem (the default model unless the
+/// admin said more).
+pub async fn instrumental_model(app: &crate::services::context::AppContext) -> Result<String, super::StartError> {
+    super::separation::allowed_models(app)
+        .await?
+        .models()
+        .into_iter()
+        .find(|model| model.stems.iter().any(|stem| stem == "instrumental"))
+        .map(|model| model.id)
+        .ok_or_else(|| super::StartError::Failed("the separation engine has no allowed model that makes an instrumental".to_string()))
 }
 
 /// The number of segments of `duration` seconds.
@@ -71,39 +80,11 @@ impl Dubbing {
     }
 
     pub(super) fn describe(&self) -> String {
-        format!("Service: {}, {} segment(s)", self.row.service, self.segments())
+        format!("Model: {}, {} segment(s)", self.model, self.segments())
     }
 
-    pub(super) async fn run(self, run: &JobRun) -> Result<(), String> {
-        let waiting = || run.stage("waiting for the GPU");
-        let Some(_lease) =
-            crate::common::arbiter::gpu::InteractiveLease::for_tool(&self.row.group, &format!("dub-{}", run.id()), GROUP_WAIT, waiting).await
-        else {
-            return Err("the GPU is busy with the index; try again in a moment".to_string());
-        };
-        if run.cancel().is_cancelled() {
-            return Err("cancelled".to_string());
-        }
-        let _model = super::remote_ai::use_job_model(&crate::common::gpu_group::endpoint_key(&self.row), run, true).await?;
+    async fn on_router(&self, run: &JobRun, remote: &Remote<'_>) -> Result<(), String> {
         run.running("starting");
-        let service = AiService::for_row(self.clients.ai.clone(), &self.row);
-        self.segments_by(&service, run).await
-    }
-
-    /// The model: the first of those the row allows that has an
-    /// `instrumental` stem (the default model unless the admin said more).
-    async fn model(&self, service: &AiService) -> Result<String, String> {
-        let listed = service.separation_models(Duration::from_secs(30)).await?;
-        self.row
-            .permitted_models(&listed, |model| model.id.as_str())
-            .into_iter()
-            .find(|model| model.stems.iter().any(|stem| stem == "instrumental"))
-            .map(|model| model.id.clone())
-            .ok_or_else(|| "the separation engine has no allowed model that makes an instrumental".to_string())
-    }
-
-    async fn segments_by(&self, service: &AiService, run: &JobRun) -> Result<(), String> {
-        let model = self.model(service).await?;
         let total = self.segments();
         for (index, target) in run.outputs().iter().enumerate().take(total) {
             if run.cancel().is_cancelled() {
@@ -123,22 +104,19 @@ impl Dubbing {
                 crate::common::transcription::extract_audio_section_wav(self.source.path(), &input, start, length, MediaJobClass::ConvertMedia).await?;
             }
             let input_bytes = std::fs::metadata(&input).map(|meta| meta.len()).unwrap_or(0);
-            let options = SeparationOptions { model: model.clone(), stems: Some(vec!["instrumental".to_string()]) };
-            let job = service.separate(&input, &options, REQUEST_TIMEOUT).await;
+            let stored = remote.upload(&input, "segment.wav").await;
             let _ = std::fs::remove_file(&input);
-            let job = job?;
-            let done = service.await_job(&job.id, run.cancel(), SEGMENT_MAX_WAIT, |_| {}).await?;
-            let fetched = match done.outputs.iter().position(|output| output.name == "instrumental") {
-                Some(place) => {
-                    service
-                        .fetch_job_output(&done.id, place, &done.outputs[place], OutputShape::Audio, target, separation_stem_max_bytes(input_bytes), REQUEST_TIMEOUT)
-                        .await
-                        .map(|_| ())
-                }
-                None => Err("the engine did not make the instrumental".to_string()),
-            };
-            let _ = service.delete_job(&done.id, Duration::from_secs(30)).await;
-            fetched?;
+            let mut request = JobRequest::new(JobKind::Separation);
+            request.input_file_id = Some(stored?.id);
+            request.params = serde_json::json!({"separation_model": self.model, "stems": ["instrumental"]});
+            let done = remote.job(request, index as f32 * 100.0 / total as f32, 100.0 / total as f32).await?;
+            let output = done
+                .outputs
+                .iter()
+                .find(|output| output.name.rsplit_once('.').map_or(output.name.as_str(), |(name, _)| name) == "instrumental")
+                .ok_or("the engine did not make the instrumental")?;
+            remote.fetch(output, Expect::new(OutputShape::Audio, separation_stem_max_bytes(input_bytes)), target).await?;
+            remote.clear().await;
             run.output_ready(index);
             run.progress((index + 1) as f32 * 100.0 / total as f32);
         }
@@ -146,12 +124,15 @@ impl Dubbing {
     }
 }
 
+super::router_job::runs_on_router!(Dubbing);
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::ai_service_client::mock::{Behavior, MockEngine};
+    use crate::services::user_jobs::fake_router::{Behavior, FakeRouter};
     use crate::services::user_jobs::{JobState, Output, UserJobManager, Work, USER_JOBS_WORK_KIND};
     use std::sync::Arc;
+    use std::time::Duration;
 
     #[test]
     fn a_sound_is_cut_into_whole_minutes_and_a_rest() {
@@ -184,31 +165,35 @@ mod tests {
         }
     }
 
-    fn work(path: &std::path::Path, duration: f64, engine: &MockEngine, allowed: Option<Vec<&str>>) -> Dubbing {
-        let mut row = AiEndpoint::new("separator", &engine.url, &format!("dub-test-{}", uuid::Uuid::new_v4().simple()));
-        row.allowed_models = allowed.map(|ids| ids.into_iter().map(str::to_string).collect());
+    fn work(path: &std::path::Path, duration: f64, router: &FakeRouter) -> Dubbing {
         Dubbing {
             source: crate::storage::local_read::LocalRead::at(path.to_path_buf()),
             duration,
             segment_seconds: 2.0,
-            row,
-            row_use: None,
-            clients: crate::common::http::Clients::new(None).unwrap(),
+            router: router.client(),
+            beside_turn: true,
+            model: "two-stems".to_string(),
         }
     }
 
+    /// The router's stem named `instrumental` is the segment's instrumental.
+    fn instrumental_only() -> Behavior {
+        Behavior { outputs: Some(vec![("instrumental.wav".to_string(), "audio/wav".to_string(), crate::common::ai_service_client::mock::wav_bytes(24_000))]), polls_to_finish: 1, ..Behavior::default() }
+    }
+
     /// The sound is cut into its minutes (here two seconds), each separated
-    /// for its instrumental alone, kept in the job's directory under its
-    /// name and ready as it is done; the cut sound and the engine's job are
-    /// gone after each; nothing is taken into a folder.
+    /// for its instrumental alone by a job of the router's in the chat's
+    /// class, kept in the job's directory under its name and ready as it is
+    /// done; the cut sound and the router's job are gone after each; nothing
+    /// is taken into a folder.
     #[tokio::test]
     async fn each_segment_is_separated_and_kept_for_download() {
-        let engine = MockEngine::start().await;
-        engine.set(Behavior { polls_to_finish: 1, ..Behavior::default() });
+        let router = FakeRouter::start().await;
+        router.set(instrumental_only());
         let (_dir, path) = a_sound(5);
         let state = crate::api::test_support::test_state();
         let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
-        let dubbing = work(&path, 5.0, &engine, None);
+        let dubbing = work(&path, 5.0, &router);
         assert_eq!(dubbing.segments(), 3);
         let names = segment_names(3);
         let job = manager.start(7, Some("film.wav".into()), Work::Dubbing(Box::new(dubbing)), Output { names, parent_ino: crate::common::metadata::ROOT_INODE, save: false }).unwrap();
@@ -223,9 +208,13 @@ mod tests {
             let bytes = std::fs::read(served).unwrap();
             assert!(bytes.starts_with(b"RIFF") && bytes.len() > 44);
         }
-        assert_eq!(engine.requests("separate"), 3);
-        assert_eq!(engine.last_body("separate").unwrap()["stems"], serde_json::json!(["instrumental"]));
-        assert_eq!(engine.jobs(), 0, "every engine job was deleted");
+        let asked = router.calls("jobs");
+        assert_eq!(asked.len(), 3);
+        assert!(asked.iter().all(|call| call.class.as_deref() == Some("interactive") && call.body["kind"] == "separation"));
+        assert_eq!(asked[2].body["params"], serde_json::json!({"separation_model": "two-stems", "stems": ["instrumental"]}));
+        until("the router's jobs and files were never taken out", || router.jobs() == 0 && router.files() == 0).await;
+        assert_eq!(router.uploads().len(), 3);
+        assert!(router.uploads().iter().all(|bytes| bytes.starts_with(b"RIFF")), "each segment is the cut sound, not the film");
         let dir = crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id);
         let mut kept: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
         kept.sort();
@@ -237,53 +226,47 @@ mod tests {
     /// The first segment is served while the others are still being made.
     #[tokio::test]
     async fn the_first_minute_is_served_while_the_rest_is_made() {
-        let engine = MockEngine::start().await;
-        // Each separation takes a few answers, so the job outlasts the first.
-        engine.set(Behavior { polls_to_finish: 4, ..Behavior::default() });
+        let router = FakeRouter::start().await;
+        // Each separation takes a couple of answers, so the job outlasts the first.
+        router.set(Behavior { polls_to_finish: 2, ..instrumental_only() });
         let (_dir, path) = a_sound(5);
         let state = crate::api::test_support::test_state();
         let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
-        let dubbing = work(&path, 5.0, &engine, None);
-        let job = manager.start(7, None, Work::Dubbing(Box::new(dubbing)), Output { names: segment_names(3), parent_ino: crate::common::metadata::ROOT_INODE, save: false }).unwrap();
+        let job = manager.start(7, None, Work::Dubbing(Box::new(work(&path, 5.0, &router))), Output { names: segment_names(3), parent_ino: crate::common::metadata::ROOT_INODE, save: false }).unwrap();
         until("the first segment never came", || manager.get(&job.id, 7, false).unwrap().outputs[0].ready).await;
         let early = manager.get(&job.id, 7, false).unwrap();
         assert_eq!(early.state, JobState::Running);
         assert!(!early.outputs[2].ready, "the last is not made yet");
         assert!(manager.download(&job.id, 0).is_some() && manager.download(&job.id, 2).is_none());
         manager.cancel(&job.id);
-        until("the engine's job was never stopped", || engine.jobs() == 0).await;
+        until("the router's job was never taken out", || router.jobs() == 0).await;
         assert_eq!(manager.get(&job.id, 7, false).unwrap().state, JobState::Cancelled);
         assert!(manager.download(&job.id, 0).is_none(), "a cancelled job serves nothing");
     }
 
-    /// A failure of the engine ends the job with its reason, and an engine
-    /// whose allowed models have no instrumental is refused before a cut.
+    /// A failure of the router's job ends the job with its reason, and a router
+    /// that has no instrumental among the stems fails it.
     #[tokio::test]
-    async fn an_engine_that_fails_or_has_no_instrumental_model_fails_the_job() {
-        let engine = MockEngine::start().await;
-        engine.set(Behavior { polls_to_finish: 1, fail_jobs: true, ..Behavior::default() });
+    async fn a_job_that_fails_or_makes_no_instrumental_fails_the_job() {
+        let router = FakeRouter::start().await;
+        router.set(Behavior { polls_to_finish: 1, fail_code: Some("engine_failed"), ..Behavior::default() });
         let (_dir, path) = a_sound(3);
         let state = crate::api::test_support::test_state();
         let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
-        let job = manager
-            .start(7, None, Work::Dubbing(Box::new(work(&path, 3.0, &engine, None))), Output { names: segment_names(2), parent_ino: crate::common::metadata::ROOT_INODE, save: false })
-            .unwrap();
+        let start = |router: &FakeRouter| {
+            manager.start(7, None, Work::Dubbing(Box::new(work(&path, 3.0, router))), Output { names: segment_names(2), parent_ino: crate::common::metadata::ROOT_INODE, save: false }).unwrap()
+        };
+        let job = start(&router);
         until("it never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
         let failed = manager.get(&job.id, 7, false).unwrap();
-        assert_eq!(failed.state, JobState::Failed);
-        assert!(failed.error.unwrap_or_default().contains("failed"));
+        assert_eq!((failed.state, failed.error.as_deref()), (JobState::Failed, Some("The AI engine failed")));
         assert!(!failed.outputs[0].ready);
 
-        engine.set(Behavior { polls_to_finish: 1, ..Behavior::default() });
-        let before = engine.requests("separate");
-        let none_allowed = work(&path, 3.0, &engine, Some(vec!["not-a-model"]));
-        let job = manager
-            .start(7, None, Work::Dubbing(Box::new(none_allowed)), Output { names: segment_names(2), parent_ino: crate::common::metadata::ROOT_INODE, save: false })
-            .unwrap();
+        router.set(Behavior { polls_to_finish: 1, outputs: Some(vec![("vocals.wav".to_string(), "audio/wav".to_string(), crate::common::ai_service_client::mock::wav_bytes(100))]), ..Behavior::default() });
+        let job = start(&router);
         until("it never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
         let refused = manager.get(&job.id, 7, false).unwrap();
         assert_eq!(refused.state, JobState::Failed);
-        assert!(refused.error.unwrap_or_default().contains("allowed model"));
-        assert_eq!(engine.requests("separate"), before, "nothing was sent");
+        assert!(refused.error.unwrap_or_default().contains("instrumental"));
     }
 }

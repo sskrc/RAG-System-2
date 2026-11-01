@@ -138,6 +138,7 @@ mod tests {
     use crate::ai_chat::tool_spec::Offer;
     use crate::common::ai_service_client::mock::{wav_bytes, MockEngine};
     use crate::common::config::AiEndpoint;
+    use crate::services::user_jobs::fake_router::FakeRouter;
     use crate::services::user_jobs::JobState;
 
     const USER: u32 = 2000;
@@ -181,6 +182,8 @@ mod tests {
         }
         let (state, folder, pool) = chat_with_recording();
         let engine = MockEngine::start().await;
+        let router = FakeRouter::start().await;
+        router.attach(&state.app.settings);
         let offered = |state: &ServerChat| {
             let settings = state.settings.current();
             HostSwitch::Separation.on(&Offer::new(&settings, &state.liveness, &[]))
@@ -196,7 +199,7 @@ mod tests {
         assert_eq!(card["kind"], "separate_audio");
         assert_eq!(card["arguments"]["model"], "two-stems");
         assert_eq!(card["preview"]["arguments"], "song (ボーカル).mp3\nsong (伴奏).mp3", "the card says the files");
-        assert!(engine.last_body("separate").is_none(), "nothing is made by the call");
+        assert!(router.last("jobs").is_none(), "nothing is made by the call");
 
         for (args, why) in [
             (json!({"source": "/music/song.wav", "model": "four-stems"}), "a model the row does not allow"),
@@ -245,6 +248,7 @@ mod tests {
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
         let _floor = crate::common::disk_floor::FloorForTest::set(1);
         let engine = MockEngine::start().await;
+        FakeRouter::start().await.attach(&state.app.settings);
         rows(&state, vec![AiEndpoint::new("separator", &engine.url, &format!("test-{}", uuid::Uuid::new_v4().simple()))]);
         let (turn, sent, _) = crate::ai_chat::chat_files::test_conversation(&state, USER, ("song.wav", "audio/wav", &wav_bytes(24_000)), ("chart.png", "image/png", b"png")).await;
         let (_, other, _) = crate::ai_chat::chat_files::test_conversation(&state, USER, ("other.wav", "audio/wav", &wav_bytes(24_000)), ("y.png", "image/png", b"y")).await;

@@ -7,7 +7,7 @@
 //! that new PNG is kept; music is read to its end by ffmpeg and measured by
 //! ffprobe. Either is checked before it goes into anyone's folder.
 
-use super::remote_ai::OutputCheck;
+use super::router_job::OutputCheck;
 use crate::common::arbiter::media::MediaJobClass;
 use std::path::Path;
 use std::time::Duration;

@@ -1,19 +1,32 @@
-//! An upscale's work: the source decoded to RGB (its alpha set aside),
-//! realesrgan-ncnn-vulkan on it in a converter's workspace while the
-//! machine's GPU group is held, smaller tiles and then the CPU when an
-//! attempt fails, and the alpha put back on the output.
+//! An upscale: the source as a PNG in AI-Router's store, the router's
+//! `upscale` job, and the PNG it made taken to the job's output
+//! (file-jobs-on-ai-router-2026-11-01.md, step C4).
+//!
+//! The model (realesrgan-ncnn-vulkan), its tiles and its alpha handling are
+//! AI-Router's (`router/src/upscale.rs`). What stays here is what is the
+//! app's: the source is decoded (the parser helper, ImageMagick for what it
+//! cannot read, the EXIF orientation applied) and written as a PNG, so
+//! the router is given the same kinds of picture whatever the source's
+//! format (HEIC and AVIF, which it does not read, among them).
+//!
+//! Below the job is the start-up benchmark's own run of the model
+//! (`benchmark_image_upscale`), which times the machine's program and goes
+//! with the benchmarks when they leave this app (ai-router-2026-11-01.md C5).
 
+use super::router_job::{Expect, Remote};
+use super::JobRun;
+use crate::common::ai_service_client::OutputShape;
 use crate::common::converter::{Converter, Workspace};
 use crate::common::image_upscale::{image_upscale_model_spec, image_upscale_native_model_name};
 use crate::common::process::GroupedChild;
+use ai_router_client::jobs::{JobKind, JobRequest};
+use ai_router_client::RouterClient;
 use image::imageops::FilterType;
 use image::{DynamicImage, GrayImage, ImageFormat};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-use super::JobRun;
 
 pub struct Upscale {
     /// Held until the work is over: for a file its backend opened, the path
@@ -22,20 +35,18 @@ pub struct Upscale {
     /// The file's own name: what its bytes are said to be.
     pub source_name: String,
     pub model_id: String,
-    config: RuntimeConfig,
-    /// A chat turn waits for this job inside its turn: the turn claims the
-    /// GPU group itself, so the model runs beside that claim instead of
-    /// asking for a hold of its own, which the claim would keep from it until
-    /// the turn ended (see `RemoteAiWork::beside_turn`).
+    router: RouterClient,
+    /// A chat turn waits for this job inside its turn: the router is asked in
+    /// the chat's class (`router_job::class_of`).
     beside_turn: bool,
 }
 
 impl Upscale {
-    pub fn new(source: Arc<crate::storage::local_read::LocalRead>, source_name: String, model_id: String) -> Self {
-        Self { source, source_name, model_id, config: RuntimeConfig::from_env(), beside_turn: false }
+    pub fn new(source: Arc<crate::storage::local_read::LocalRead>, source_name: String, model_id: String, router: RouterClient) -> Self {
+        Self { source, source_name, model_id, router, beside_turn: false }
     }
 
-    /// Run beside the claim of the chat turn that waits for this job.
+    /// Ask the router in the chat's class: a turn waits for this job.
     pub fn beside_turn(mut self) -> Self {
         self.beside_turn = true;
         self
@@ -284,20 +295,7 @@ fn parse_progress_percent(line: &str) -> Option<f32> {
     line.trim().strip_suffix('%')?.trim().parse::<f32>().ok()
 }
 
-/// The local GPU group, held for this job (`JobRun::hold_group`), or claimed
-/// beside the chat turn that waits for it. A cancelled job stops waiting.
-async fn hold_gpu(run: &JobRun, beside_turn: bool) -> Result<super::remote_ai::GroupHold, String> {
-    super::remote_ai::hold_job_group(&crate::common::arbiter::arbiter().local_group(), run, beside_turn).await
-}
-
-/// The upscaler's place in the local group's table: its own service, with no
-/// model name (the binary loads the one it is asked for each run).
-fn upscaler_key() -> crate::common::arbiter::models::ModelKey {
-    crate::common::arbiter::models::ModelKey::new(&crate::common::arbiter::arbiter().local_group(), "upscaler", "")
-}
-
-/// How the model is run: on the GPU group held for each device (a job) or
-/// not (the benchmark), each attempt with a time limit or not.
+/// How the benchmark runs the model: each attempt with a time limit or not.
 struct Attempts<'a> {
     run: &'a JobRun,
     workspace: &'a Arc<Workspace>,
@@ -305,9 +303,6 @@ struct Attempts<'a> {
     native_model_name: &'static str,
     scale: u32,
     config: &'a RuntimeConfig,
-    hold_gpu: bool,
-    /// The hold is a claim beside the chat turn's (`Upscale::beside_turn`).
-    beside_turn: bool,
     attempt_limit: Option<Duration>,
 }
 
@@ -318,25 +313,6 @@ impl Attempts<'_> {
     async fn upscale(&self) -> Result<(DeviceMode, u32), String> {
         let mut last_error = None;
         for device in self.config.devices() {
-            // realesrgan loads its model onto the device: the GPU group is
-            // held for it as a stage batch holds it, and waited for when
-            // another has it (AR-42).
-            let _gpu = match (device, self.hold_gpu) {
-                (DeviceMode::Auto, true) => match hold_gpu(self.run, self.beside_turn).await {
-                    Ok(hold) => Some(hold),
-                    // "cancelled" for a cancel (`CANCELLED`), else why the
-                    // turn could not have the group.
-                    Err(error) => return Err(error),
-                },
-                _ => None,
-            };
-            // The model is a use of the local group's table, as every model
-            // is: the idle ones of the group go first, and a chat call that
-            // comes meanwhile waits for it.
-            let _model = match (device, self.hold_gpu) {
-                (DeviceMode::Auto, true) => Some(super::remote_ai::use_job_model(&upscaler_key(), self.run, self.beside_turn).await?),
-                _ => None,
-            };
             let mut device_failed = false;
             for (index, tile_size) in self.config.tile_sizes.iter().copied().enumerate() {
                 let started = Instant::now();
@@ -375,45 +351,43 @@ impl Attempts<'_> {
     }
 }
 
+super::router_job::runs_on_router!(Upscale);
+
 impl Upscale {
-    pub(super) async fn run(self, run: &JobRun) -> Result<(), String> {
-        let model_spec = image_upscale_model_spec(&self.model_id).ok_or("Unsupported image upscale model")?;
-        let native_model_name = image_upscale_native_model_name(&self.model_id).ok_or("Unsupported image upscale model")?;
+    async fn on_router(&self, run: &JobRun, remote: &Remote<'_>) -> Result<(), String> {
+        image_upscale_model_spec(&self.model_id).ok_or("Unsupported image upscale model")?;
         run.running("loading input");
-        run.progress(5.0);
-        let input_path = run.dir().join("input.png");
-        let alpha_channel = {
-            let (source, name, input) = (self.source.path().to_path_buf(), self.source_name.clone(), input_path.clone());
-            blocking(move || prepare_upscale_input(&source, &name, &input)).await??
-        };
+        run.progress(2.0);
+        let input = run.dir().join("input.png");
+        {
+            let (source, name, to) = (self.source.path().to_path_buf(), self.source_name.clone(), input.clone());
+            blocking(move || write_png_for_router(&source, &name, &to)).await??;
+        }
         if run.cancel().is_cancelled() {
             return Err(CANCELLED.to_string());
         }
-        let workspace = model_workspace(&input_path)?;
-        run.stage("upscaling");
-        run.progress(20.0);
-        Attempts {
-            run,
-            workspace: &workspace,
-            output: run.output(),
-            native_model_name,
-            scale: model_spec.scale,
-            config: &self.config,
-            hold_gpu: true,
-            beside_turn: self.beside_turn,
-            attempt_limit: None,
-        }
-        .upscale()
-        .await?;
-        if run.cancel().is_cancelled() {
-            return Err(CANCELLED.to_string());
-        }
-        run.stage("saving output");
+        run.stage("sending");
+        let stored = remote.upload(&input, "input.png").await?;
+        let _ = std::fs::remove_file(&input);
+        run.progress(8.0);
+        let mut request = JobRequest::new(JobKind::Upscale);
+        request.input_file_id = Some(stored.id);
+        request.params = serde_json::json!({"upscale_model": self.model_id});
+        let job = remote.job(request, 8.0, 86.0).await?;
+        let made = job.outputs.first().ok_or("AI-Router made no output")?;
+        run.stage("receiving");
+        remote.fetch(made, Expect::new(OutputShape::Png, MODEL_OUTPUT_MAX_BYTES), run.output()).await?;
         run.progress(96.0);
-        let output = run.output().to_path_buf();
-        blocking(move || finish_upscale_output(&output, alpha_channel)).await??;
         Ok(())
     }
+}
+
+/// The source decoded and written to `to` as a PNG: with its alpha when it
+/// has one, otherwise as RGB. Blocking, like [`prepare_upscale_input`].
+fn write_png_for_router(source_path: &Path, source_name: &str, to: &Path) -> Result<(), String> {
+    let image = load_input_image(source_path, source_name)?;
+    let image = if image.color().has_alpha() { DynamicImage::ImageRgba8(image.to_rgba8()) } else { DynamicImage::ImageRgb8(image.to_rgb8()) };
+    image.save_with_format(to, ImageFormat::Png).map_err(|error| format!("Failed to write the input image: {error}"))
 }
 
 /// One run of the model on the input in `workspace`; its output is copied
@@ -544,8 +518,6 @@ pub async fn benchmark_image_upscale(source_path: &Path, model_id: &str) -> Resu
         native_model_name,
         scale: model_spec.scale,
         config: &config,
-        hold_gpu: false,
-        beside_turn: false,
         attempt_limit: Some(Duration::from_secs(120)),
     }
     .upscale()
@@ -621,6 +593,126 @@ mod tests {
         (dir, input)
     }
 
+    use super::super::fake_router::{Behavior, FakeRouter};
+    use super::super::{JobState, Output, UserJobManager, Work, USER_JOBS_WORK_KIND};
+
+    async fn until(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    const MODEL: &str = "caidas/swin2SR-lightweight-x2-64";
+
+    /// A picture of `name` with a transparent half, in a directory of its own.
+    fn a_picture_with_alpha(name: &str) -> (crate::common::scratch::ScratchPath, PathBuf) {
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-upscale-router").unwrap();
+        let source = dir.path().join(name);
+        image::RgbaImage::from_fn(8, 6, |x, _| image::Rgba([200, 10, 10, if x < 4 { 0 } else { 255 }])).save(&source).unwrap();
+        (dir, source)
+    }
+
+    fn start(manager: &Arc<UserJobManager>, source: &Path, name: &str, router: &FakeRouter, beside_turn: bool) -> super::super::UserJob {
+        let mut work = Upscale::new(Arc::new(crate::storage::local_read::LocalRead::at(source.to_path_buf())), name.to_string(), MODEL.to_string(), router.client());
+        if beside_turn {
+            work = work.beside_turn();
+        }
+        manager.start(7, Some(name.to_string()), Work::Upscale(work), Output::one("up.png".to_string(), crate::common::metadata::ROOT_INODE, false)).unwrap()
+    }
+
+    /// The picture goes to the router as a PNG that keeps its alpha, the router
+    /// is asked for an `upscale` job of the model, and the PNG it made is the
+    /// job's output; the router's job and its files are taken out.
+    #[tokio::test]
+    async fn an_upscale_is_a_png_sent_a_job_asked_and_a_png_taken_back() {
+        let router = FakeRouter::start().await;
+        let state = crate::api::test_support::test_state();
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
+        let (_dir, source) = a_picture_with_alpha("sprite.png");
+        let job = start(&manager, &source, "sprite.png", &router, false);
+        until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
+        let done = manager.get(&job.id, 7, false).unwrap();
+        assert_eq!(done.state, JobState::Completed, "{:?}", done.error);
+        let sent = image::load_from_memory(&router.uploads()[0]).unwrap();
+        assert_eq!((sent.width(), sent.height(), sent.color().has_alpha()), (8, 6, true), "the alpha is the router's to carry through");
+        let asked = router.last("jobs").unwrap();
+        assert_eq!((asked.body["kind"].as_str(), asked.class.as_deref()), (Some("upscale"), Some("user_job")));
+        assert_eq!(asked.body["params"], serde_json::json!({"upscale_model": MODEL}));
+        let (made, name) = manager.download(&job.id, 0).unwrap();
+        assert_eq!(name, "up.png");
+        assert!(std::fs::read(made).unwrap().starts_with(b"\x89PNG"));
+        until("the router's job and files were never taken out", || router.jobs() == 0 && router.files() == 0).await;
+        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
+    }
+
+    /// A job a chat turn waits for is asked in the chat's class; the app holds
+    /// no group for it, so a claim of the turn's own on the machine's group
+    /// keeps it from nothing (chat-jobs-beside-turn-2026-11-01.md).
+    #[tokio::test]
+    async fn an_upscale_a_turn_waits_for_runs_while_the_turn_claims_the_group() {
+        use crate::common::arbiter::gpu::InteractiveLease;
+        let _env = crate::common::arbiter::gpu::POLICY_ENV_TEST.lock().await;
+        let router = FakeRouter::start().await;
+        let state = crate::api::test_support::test_state();
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
+        let (_dir, source) = a_picture_with_alpha("sprite.png");
+        let turn = InteractiveLease::for_turn(&crate::common::arbiter::arbiter().local_group(), "ai-chat");
+        assert!(turn.claimed(), "the turn claims the machine's group");
+        for (beside_turn, class) in [(true, "interactive"), (false, "user_job")] {
+            let job = start(&manager, &source, "sprite.png", &router, beside_turn);
+            until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
+            assert_eq!(manager.get(&job.id, 7, false).unwrap().state, JobState::Completed);
+            assert_eq!(router.last("jobs").unwrap().class.as_deref(), Some(class));
+            let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
+        }
+        drop(turn);
+    }
+
+    /// A cancel deletes the router's job, takes the picture out of its store and
+    /// leaves no file; a refusal and a failure are told in words.
+    #[tokio::test]
+    async fn a_cancel_deletes_the_routers_job_and_a_refusal_is_told() {
+        let router = FakeRouter::start().await;
+        router.set(Behavior { polls_to_finish: 1_000, ..Behavior::default() });
+        let state = crate::api::test_support::test_state();
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
+        let (_dir, source) = a_picture_with_alpha("sprite.png");
+        let job = start(&manager, &source, "sprite.png", &router, false);
+        until("the router never got the job", || !router.calls("jobs").is_empty()).await;
+        manager.cancel(&job.id);
+        until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
+        assert_eq!(manager.get(&job.id, 7, false).unwrap().state, JobState::Cancelled);
+        until("the router's job and files were never taken out", || router.jobs() == 0 && router.files() == 0).await;
+        assert_eq!(router.deleted_jobs().len(), 1);
+        assert!(!crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id).exists());
+
+        router.set(Behavior { refuse_jobs: Some((400, "image_too_large")), ..Behavior::default() });
+        let job = start(&manager, &source, "sprite.png", &router, false);
+        until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
+        let refused = manager.get(&job.id, 7, false).unwrap();
+        assert_eq!((refused.state, refused.error.as_deref()), (JobState::Failed, Some("The image is too large")));
+        until("the picture was never taken out of the router", || router.files() == 0).await;
+    }
+
+    /// The router's PNG is what it said and nothing else: a body that is not
+    /// one fails the job and leaves no output.
+    #[tokio::test]
+    async fn an_output_that_is_not_a_png_fails_the_job() {
+        let router = FakeRouter::start().await;
+        router.set(Behavior { outputs: Some(vec![("x.png".to_string(), "image/png".to_string(), b"not a png at all, only text".to_vec())]), ..Behavior::default() });
+        let state = crate::api::test_support::test_state();
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
+        let (_dir, source) = a_picture_with_alpha("sprite.png");
+        let job = start(&manager, &source, "sprite.png", &router, false);
+        until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
+        let failed = manager.get(&job.id, 7, false).unwrap();
+        assert_eq!(failed.state, JobState::Failed);
+        assert!(failed.error.unwrap_or_default().contains("not what it says"));
+        assert!(!crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id).exists());
+    }
+
     /// The model runs through the converter launcher, as the converter user,
     /// and reaches its device: a 2x upscale of a small picture kept where
     /// only root may enter, written back to where the job wants it
@@ -641,43 +733,6 @@ mod tests {
             .unwrap();
         let upscaled = image::open(&output).unwrap();
         assert_eq!((upscaled.width(), upscaled.height()), (16, 12));
-    }
-
-    /// The model's attempts hold the machine's group as a user's job, which a
-    /// chat turn's claim keeps from them; for the upscale a turn waits for
-    /// (`beside_turn`) they take a claim of their own beside it. The binary is
-    /// not there, so an attempt that reaches the model fails at once: the
-    /// answer is how it got there (chat-jobs-beside-turn-2026-11-01.md).
-    #[tokio::test]
-    async fn the_attempts_of_an_upscale_a_turn_waits_for_run_beside_the_turns_claim() {
-        use crate::common::arbiter::gpu::InteractiveLease;
-        let _env = crate::common::arbiter::gpu::POLICY_ENV_TEST.lock().await;
-        let mut config = RuntimeConfig::from_env();
-        config.binary = "/nonexistent/realesrgan-ncnn-vulkan".to_string();
-        config.tile_sizes = vec![64];
-        config.device_policy = "auto".to_string();
-        config.allow_cpu_fallback = false;
-        let (dir, input) = a_small_picture("rag-upscale-beside-turn");
-        let workspace = model_workspace(&input).unwrap();
-        let run = JobRun::detached(dir.path().join("output.png"));
-        let attempts = |beside_turn: bool| Attempts {
-            run: &run,
-            workspace: &workspace,
-            output: run.output(),
-            native_model_name: "realesr-animevideov3",
-            scale: 2,
-            config: &config,
-            hold_gpu: true,
-            beside_turn,
-            attempt_limit: Some(Duration::from_secs(20)),
-        };
-        let turn = InteractiveLease::for_turn(&crate::common::arbiter::arbiter().local_group(), "ai-chat");
-        assert!(turn.claimed(), "the turn claims the machine's group");
-
-        let beside = tokio::time::timeout(Duration::from_secs(10), attempts(true).upscale()).await.expect("it did not wait for the turn");
-        assert!(beside.is_err(), "no binary, no output");
-        let alone = tokio::time::timeout(Duration::from_millis(500), attempts(false).upscale()).await;
-        assert!(alone.is_err(), "a hold of its own waits for the turn's claim to end");
     }
 
     /// SE-40: the upscaler is a converter that asks for the GPU (the

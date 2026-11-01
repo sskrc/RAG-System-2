@@ -292,7 +292,7 @@ pub async fn capabilities(State(state): State<Arc<ApiState>>) -> Json<Capabiliti
             .collect(),
         advanced: crate::services::user_jobs::conversion_advanced::capabilities(),
     });
-    let upscale = settings.image_upscale_offered().then(|| UpscaleCapabilities {
+    let upscale = crate::services::user_jobs::upscale_served(&settings, &state.liveness).then(|| UpscaleCapabilities {
         default_model_id: crate::common::image_upscale::default_image_upscale_model_id(),
         output_format: crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT,
         supported_input_extensions: crate::common::image_upscale::image_upscale_input_extensions().collect(),

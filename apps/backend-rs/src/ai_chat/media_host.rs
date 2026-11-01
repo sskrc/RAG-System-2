@@ -43,7 +43,7 @@ impl HostSwitch {
         match self {
             Self::PhotoExplorer => offer.settings.photo_explorer_enabled,
             Self::MediaConversion => offer.settings.media_conversion_enabled,
-            Self::ImageUpscale => offer.settings.image_upscale_offered(),
+            Self::ImageUpscale => crate::services::user_jobs::upscale_served(offer.settings, offer.liveness),
             Self::ImageGeneration => offer.serves(Family::ImageGen),
             Self::MusicGeneration => offer.serves(Family::MusicGen),
             Self::MusicTurbo => offer.serves(Family::Yue2Turbo),

@@ -46,6 +46,12 @@ pub async fn on_runtime(app: &AppContext) {
     ] {
         crate::common::scratch::clear_work_dir(kind);
     }
+    // The jobs the previous run asked of AI-Router are in its table until their
+    // time is out (and keep their engine busy, running): nobody will take their
+    // outputs now, so they are removed (file-jobs-on-ai-router-2026-11-01.md).
+    if let Some(router) = crate::services::user_jobs::router_job::router_of(app) {
+        tokio::spawn(crate::services::user_jobs::router_job::remove_left_jobs(router));
+    }
     // A restart takes every running ffmpeg with it, leaving its half-written
     // temp file behind. Nothing would ever rename or remove those
     // (media-job-queue-2026-09-16.md).

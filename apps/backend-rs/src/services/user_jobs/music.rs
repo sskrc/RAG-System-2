@@ -2,22 +2,25 @@
 //! (yue2-music-backends-2026-10-29.md).
 //!
 //! The engine is the row's: a `music-gen` engine (YuE2 alone, or another of
-//! the protocol) or a YuE2-Turbo server, one [`MusicEngine`] either way. What
-//! the request may ask is what the engine said it makes
-//! ([`MusicCapabilities`]): a length or none, a score or none. The work
-//! holds the row's group — a YuE2-Turbo server keeps its weights and orders
-//! its own work, so its group is shared and takes no use of a model — runs the
-//! engine's job to its end, and fetches the song and its score to the job's
-//! outputs: the song named by the container the engine made, the score as
-//! the engine wrote it, read by the dialect's reader (`music_score`) and
-//! headed by how it was made ([`ScoreRecord`]).
+//! the protocol) or a YuE2-Turbo server. What the request may ask is what the
+//! engine said it makes ([`MusicCapabilities`]): a length or none, a score or
+//! none. The work asks AI-Router for a `music` job (or a `cover`, for a
+//! recording) on the router's row of that engine
+//! (file-jobs-on-ai-router-2026-11-01.md), follows it to its end, and takes
+//! the song and its score from the router's store to the job's outputs: the
+//! song named by the container the engine made, the score as the engine wrote
+//! it, read by the dialect's reader (`music_score`) and headed by how it was
+//! made ([`ScoreRecord`]).
 
-use super::output_check;
-use super::remote_ai::{hold_job_group, GroupHold, OutputCheck};
+use super::router_job::{Expect, OutputCheck, Remote};
 use super::{JobKind, JobRun, StartError};
 use crate::common::ai_service_client::heavy::{MUSIC_LYRICS_MAX_CHARS, MUSIC_OUTPUT_MAX_BYTES, MUSIC_TAGS_MAX_CHARS, SCORE_MAX_CHARS, SCORE_OUTPUT_MAX_BYTES};
-use crate::common::ai_service_client::music::{MusicAskWire, MusicCapabilities, MusicEngine, MusicLength, MusicPlan, MusicSong};
+use crate::common::ai_service_client::music::{MusicAskWire, MusicCapabilities, MusicLength, MusicPlan};
+use crate::common::ai_service_client::OutputShape;
 use crate::common::config::AiEndpoint;
+use ai_router_client::jobs::{Job, JobKind as RouterKind, JobRequest};
+use ai_router_client::RouterClient;
+use serde_json::{json, Value};
 
 /// The length asked of an engine that makes a length, when none is.
 const DEFAULT_SECONDS: u32 = 60;
@@ -320,53 +323,71 @@ pub struct CoverInput {
 const COVER_RATE: u32 = 24_000;
 
 pub struct MusicWork {
-    row: AiEndpoint,
+    /// The service of the row it is made on (`music-gen`, `yue2-turbo`), the
+    /// engine the score's record names.
+    service: String,
+    turbo: bool,
+    router: RouterClient,
+    /// The router's row of that engine, when the router said it has one.
+    router_row: Option<String>,
     /// A cover's recording.
     cover: Option<CoverInput>,
     /// What heads the score it writes.
     record: ScoreRecord,
-    clients: crate::common::http::Clients,
     capabilities: MusicCapabilities,
     wire: MusicAskWire,
     /// See [`MusicPlanned::instrumental_plan`].
     instrumental_plan: bool,
     parts: Vec<(usize, Part)>,
-    /// See `RemoteAiWork::beside_turn`.
+    /// A chat turn waits for this job: the router is asked in the chat's class.
     beside_turn: bool,
-    _row_use: Option<crate::common::row_choice::RowUse>,
+}
+
+/// The router's parameters of a `music` job for `wire`.
+fn music_params(wire: &MusicAskWire) -> Value {
+    let mut params = json!({"tags": wire.tags, "seed": wire.seed});
+    if let Some(lyrics) = &wire.lyrics {
+        params["lyrics"] = json!(lyrics);
+    }
+    if let Some(seconds) = wire.duration {
+        params["duration"] = json!(seconds);
+    }
+    if let Some(plan) = wire.plan {
+        params["plan"] = json!(plan.as_str());
+    }
+    if let Some(score) = &wire.score {
+        params["score"] = json!(score);
+    }
+    if wire.only_score {
+        params["only_score"] = json!(true);
+    }
+    if wire.candidates > 1 {
+        params["candidates"] = json!(wire.candidates);
+    }
+    params
+}
+
+/// The router's output of song `number` (from 1): `music-<n>.<ext>` (`audio`)
+/// or `score-<n>.abc`; the extension of an audio, which names its container.
+fn output_of(job: &Job, number: usize, audio: bool) -> Option<(&ai_router_client::jobs::JobOutput, &str)> {
+    let prefix = format!("{}-{number}.", if audio { "music" } else { "score" });
+    job.outputs.iter().find_map(|output| output.name.strip_prefix(&prefix).map(|extension| (output, extension)))
 }
 
 impl MusicWork {
-    pub fn new(
-        planned: &MusicPlanned,
-        capabilities: MusicCapabilities,
-        row: AiEndpoint,
-        clients: crate::common::http::Clients,
-        row_use: Option<crate::common::row_choice::RowUse>,
-    ) -> Self {
+    pub fn new(planned: &MusicPlanned, capabilities: MusicCapabilities, service: String, turbo: bool, router: RouterClient, router_row: Option<String>) -> Self {
         let wire = planned.wire.clone();
         // An instrumental's record has no words (what it was sent are its
         // section tags).
         let record = ScoreRecord {
-            engine: row.service.clone(),
+            engine: service.clone(),
             tags: wire.tags.clone(),
             lyrics: if planned.instrumental { None } else { wire.lyrics.clone() },
             seed: wire.seed,
             plan: wire.plan,
             source: None,
         };
-        Self {
-            row,
-            cover: None,
-            record,
-            clients,
-            capabilities,
-            wire,
-            instrumental_plan: planned.instrumental_plan,
-            parts: planned.parts.clone(),
-            beside_turn: false,
-            _row_use: row_use,
-        }
+        Self { service, turbo, router, router_row, cover: None, record, capabilities, wire, instrumental_plan: planned.instrumental_plan, parts: planned.parts.clone(), beside_turn: false }
     }
 
     /// A cover of `input`'s recording.
@@ -381,7 +402,7 @@ impl MusicWork {
         self
     }
 
-    /// Run beside the claim of the chat turn that waits for this job.
+    /// Ask the router in the chat's class: a turn waits for this job.
     pub fn beside_turn(mut self) -> Self {
         self.beside_turn = true;
         self
@@ -413,31 +434,20 @@ impl MusicWork {
     pub(super) fn describe(&self) -> String {
         let length = self.wire.duration.map_or_else(|| "length from the lyrics".to_string(), |seconds| format!("{seconds} s"));
         let plan = self.wire.plan.map_or("no score", MusicPlan::as_str);
-        format!("Service: {}, {length}, plan {plan}{}", self.row.service, if self.wire.only_score { ", score only" } else { "" })
+        format!("Service: {}, {length}, plan {plan}{}", self.service, if self.wire.only_score { ", score only" } else { "" })
     }
 
-    pub(super) async fn run(self, run: &JobRun) -> Result<(), String> {
-        let engine = MusicEngine::for_row(self.clients.ai.clone(), &self.row).ok_or("the row makes no music")?;
-        // Held until the job ends. A YuE2-Turbo server's group is its own and
-        // its model stays: it is counted, not emptied.
-        let _hold = match engine.loadable() {
-            None => GroupHold::Shared(crate::common::arbiter::arbiter().gpu.share(&self.row.group, &format!("music-{}", run.id()))),
-            Some(_) => hold_job_group(&self.row.group, run, self.beside_turn).await?,
-        };
-        // The engine's model, used until the job ends: another that is in use
-        // is waited for, the idle ones go. A server that cannot let its model
-        // go has no use to take (its group is its own).
-        let _model = match engine.loadable() {
-            Some(_) => Some(super::remote_ai::use_job_model(&crate::common::gpu_group::endpoint_key(&self.row), run, self.beside_turn).await?),
-            None => None,
-        };
+    fn request(&self, kind: RouterKind, params: Value) -> JobRequest {
+        let mut request = JobRequest::new(kind);
+        request.model = self.router_row.clone();
+        request.params = params;
+        request
+    }
+
+    async fn on_router(&self, run: &JobRun, remote: &Remote<'_>) -> Result<(), String> {
         run.running("starting");
-        self.on_engine(&engine, run).await
-    }
-
-    async fn on_engine(&self, engine: &MusicEngine, run: &JobRun) -> Result<(), String> {
         let wire = if self.instrumental_plan {
-            let wire = self.instrumental_song(engine, run).await?;
+            let wire = self.instrumental_song(run, remote).await?;
             if wire.only_score {
                 // The moved score is what was asked.
                 let path = run.outputs().first().ok_or("no output for the score")?;
@@ -447,41 +457,29 @@ impl MusicWork {
         } else {
             self.wire.clone()
         };
-        // The job's id names the request: one sent again is the same job.
         let (from, span) = if self.instrumental_plan { (50.0, 45.0) } else { (0.0, 95.0) };
-        let id = match &self.cover {
+        let request = match &self.cover {
             Some(cover) => {
                 let audio = self.cover_audio(cover, run).await?;
-                let started = engine.start_cover(&audio, &wire, run.id(), run.cancel()).await;
+                run.stage("sending");
+                let stored = remote.upload(&audio, "cover.flac").await;
                 let _ = std::fs::remove_file(&audio);
-                started?
+                // A cover is sung to the melody that is transcribed from the
+                // recording: the words and the style, and the seed.
+                let mut request = self.request(RouterKind::Cover, json!({"tags": wire.tags, "lyrics": wire.lyrics, "seed": wire.seed}));
+                request.input_file_id = Some(stored?.id);
+                request
             }
-            None => engine.start(&wire, run.id(), run.cancel()).await?,
+            None => self.request(RouterKind::Music, music_params(&wire)),
         };
         run.stage(if self.instrumental_plan { "generating (2/2)" } else { "generating" });
-        let done = engine
-            .await_done(&id, run.cancel(), |progress| {
-                if let Some(fraction) = progress.fraction {
-                    // The last part is the fetch of the outputs.
-                    run.progress(from + fraction * span);
-                }
-                if let Some(stage) = progress.stage {
-                    run.stage(stage);
-                }
-            })
-            .await?;
+        let job = remote.job(request, from, span).await?;
         run.stage("receiving");
-        let fetched = if done.songs.is_empty() {
-            Err(done.failures.first().cloned().unwrap_or_else(|| "the engine made no song".to_string()))
-        } else {
-            self.fetch_songs(engine, &wire, &done.songs, run).await
-        };
-        engine.finish(&id).await;
-        fetched
+        self.fetch_songs(remote, &wire, &job, run).await
     }
 
-    /// A cover's part of its recording as the FLAC the engine is sent, made
-    /// by ffmpeg at the media gate: the engine is never given the user's file.
+    /// A cover's part of its recording as the FLAC the router is sent, made
+    /// by ffmpeg at the media gate: the router is never given the user's file.
     async fn cover_audio(&self, cover: &CoverInput, run: &JobRun) -> Result<std::path::PathBuf, String> {
         use crate::common::arbiter::media::{self, MediaJobClass};
         let _permit = tokio::select! {
@@ -518,28 +516,21 @@ impl MusicWork {
     /// for words (a score alone where the engine makes one; YuE2-Turbo makes
     /// a song, whose sound is left), the vocal melody moved to `Ins`. What
     /// the song is then made of.
-    async fn instrumental_song(&self, engine: &MusicEngine, run: &JobRun) -> Result<MusicAskWire, String> {
+    async fn instrumental_song(&self, run: &JobRun, remote: &Remote<'_>) -> Result<MusicAskWire, String> {
         let planning = MusicAskWire {
             lyrics: Some(INSTRUMENTAL_PLANNING_LYRICS.to_string()),
             plan: Some(self.wire.plan.unwrap_or(MusicPlan::Full)),
             score: None,
-            only_score: !engine.is_turbo(),
+            only_score: !self.turbo,
             ..self.wire.clone()
         };
-        let id = engine.start(&planning, &format!("{}-plan", run.id()), run.cancel()).await?;
         run.stage("planning the score (1/2)");
-        let done = engine
-            .await_done(&id, run.cancel(), |progress| {
-                if let Some(fraction) = progress.fraction {
-                    run.progress(fraction * 45.0);
-                }
-            })
-            .await?;
-        let score = match done.songs.first().and_then(|song| song.score.clone()) {
-            Some(part) => engine.fetch_score(&part).await,
-            None => Err("the engine planned no score".to_string()),
-        };
-        engine.finish(&id).await;
+        let job = remote.job(self.request(RouterKind::Music, music_params(&planning)), 0.0, 45.0).await?;
+        let (output, _) = output_of(&job, 1, false).ok_or("the engine planned no score")?;
+        let path = run.dir().join("plan.abc");
+        remote.fetch(output, Expect::new(OutputShape::Score, SCORE_OUTPUT_MAX_BYTES), &path).await?;
+        let score = tokio::fs::read_to_string(&path).await.map_err(|_| "the planned score is not text".to_string());
+        let _ = std::fs::remove_file(&path);
         let score = score?;
         let (_, tune) = crate::common::music_score::split_preamble(&score);
         let (moved, sections, plan) = instrumental_of(tune).map_err(|why| format!("the planned score's melody could not be moved to the instrument: {why}"))?;
@@ -563,40 +554,41 @@ impl MusicWork {
 
     /// The songs' sounds and scores to the job's outputs. A song of a pair
     /// the engine did not make leaves its outputs out, and is told.
-    async fn fetch_songs(&self, engine: &MusicEngine, wire: &MusicAskWire, songs: &[MusicSong], run: &JobRun) -> Result<(), String> {
-        if songs.iter().any(|song| song.truncated) {
-            run.warn("truncated");
+    async fn fetch_songs(&self, remote: &Remote<'_>, wire: &MusicAskWire, job: &Job, run: &JobRun) -> Result<(), String> {
+        for warning in &job.warnings {
+            // The router's word for a pair with a song that failed is the app's.
+            run.warn(if warning == "partial_failed" { "candidate_failed" } else { warning });
         }
         for (place, ((index, part), path)) in self.parts.iter().zip(run.outputs()).enumerate() {
-            let Some(song) = songs.iter().find(|song| song.index == *index) else {
+            let number = index + 1;
+            let audio = output_of(job, number, true);
+            let score = output_of(job, number, false);
+            if audio.is_none() && score.is_none() {
                 run.forgo_output(place);
                 run.warn("candidate_failed");
                 continue;
-            };
+            }
             // A pair's second song is sung from the seed after the first.
-            let seed = song.seed.and_then(|seed| u32::try_from(seed).ok()).unwrap_or_else(|| wire.seed.wrapping_add(*index as u32));
+            let seed = wire.seed.wrapping_add(*index as u32);
             match part {
                 Part::Audio => {
-                    let audio = song.audio.as_ref().ok_or("the engine did not make the music")?;
-                    let fetch = engine.fetch_audio(audio, path, music_bytes_limit(self.max_seconds()));
-                    let extension = tokio::select! {
-                        fetched = fetch => fetched?,
-                        _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
+                    let (output, extension) = audio.ok_or("the engine did not make the music")?;
+                    let expect = Expect { shape: OutputShape::Audio, max_bytes: music_bytes_limit(self.max_seconds()), check: OutputCheck::Sound { max_seconds: self.max_seconds() } };
+                    remote.fetch(output, expect, path).await?;
+                    // The container the engine made names the file.
+                    let extension = match extension {
+                        "wav" | "flac" | "mp3" | "ogg" => extension,
+                        _ => return Err("the engine made music in a container that is not taken".to_string()),
                     };
-                    let looked = output_check::look(OutputCheck::Sound { max_seconds: self.max_seconds() }, path);
-                    tokio::select! {
-                        looked = looked => looked?,
-                        _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
-                    }
                     run.name_output(place, extension)?;
                 }
                 Part::Score => {
-                    let score = song.score.as_ref().ok_or("the engine did not make the score")?;
-                    let text = tokio::select! {
-                        fetched = engine.fetch_score(score) => fetched?,
-                        _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
-                    };
-                    self.write_score(run, path, &text, seed).await?;
+                    let (output, _) = score.ok_or("the engine did not make the score")?;
+                    let from = run.dir().join(format!("score-{number}.fetched"));
+                    remote.fetch(output, Expect::new(OutputShape::Score, SCORE_OUTPUT_MAX_BYTES), &from).await?;
+                    let text = tokio::fs::read_to_string(&from).await.map_err(|_| "the engine's score is not text".to_string());
+                    let _ = std::fs::remove_file(&from);
+                    self.write_score(run, path, &text?, seed).await?;
                 }
             }
         }
@@ -604,12 +596,14 @@ impl MusicWork {
     }
 }
 
+super::router_job::runs_on_router!(MusicWork);
+
 #[cfg(test)]
 mod tests {
+    use super::super::fake_router::{Behavior, FakeRouter};
     use super::super::{JobState, Output, UserJobManager, Work, USER_JOBS_WORK_KIND};
     use super::*;
-    use crate::common::ai_service_client::mock::{timed_music, Behavior, MockEngine};
-    use crate::common::ai_service_client::mock_turbo::{MockTurbo, TurboBehavior};
+    use crate::common::ai_service_client::mock::timed_music;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -626,10 +620,6 @@ mod tests {
             api_key: key.map(str::to_string),
             ..AiEndpoint::new(service, url, &format!("test-{}", uuid::Uuid::new_v4().simple()))
         }
-    }
-
-    fn clients() -> crate::common::http::Clients {
-        crate::common::http::Clients::new(None).unwrap()
     }
 
     fn yue2() -> MusicCapabilities {
@@ -706,16 +696,24 @@ mod tests {
         (manager, ended)
     }
 
-    /// A song of YuE2 alone comes back as the engine's file and its score;
-    /// the engine's model stays for the next use (the arbiter's table unloads
-    /// it when another needs the room) and its job is deleted.
+    fn work_of(planned: &MusicPlanned, capabilities: MusicCapabilities, service: &str, turbo: bool, router: &FakeRouter) -> MusicWork {
+        MusicWork::new(planned, capabilities, service.to_string(), turbo, router.client(), None)
+    }
+
+    fn clear(job: &str) {
+        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(job));
+    }
+
+    /// A song of YuE2 alone comes back as the router's file and its score,
+    /// headed by how it was made; what was asked is the router's `music` job
+    /// of the parameters the plan cut, in a user's job's class; the router's job
+    /// and the files it made are taken out of its store.
     #[tokio::test]
-    async fn a_song_and_its_score_come_back_from_a_music_engine() {
-        let engine = MockEngine::start().await;
-        let row = row("music-gen", &engine.url, None);
+    async fn a_song_and_its_score_come_back_from_the_router() {
+        let router = FakeRouter::start().await;
+        let row = row("music-gen", "http://10.0.0.1:1", None);
         let planned = plan_of(&yue2(), &row, false, Some("[Verse]\nla"), None, None, false).unwrap();
-        let work = MusicWork::new(&planned, yue2(), row.clone(), clients(), None);
-        let (manager, ended) = run_job(work, planned.names("song")).await;
+        let (manager, ended) = run_job(work_of(&planned, yue2(), "music-gen", false, &router), planned.names("song")).await;
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
         assert_eq!(ended.outputs.iter().map(|output| output.name.as_str()).collect::<Vec<_>>(), ["song.wav", "song.abc"]);
         let (score, _) = manager.download(&ended.id, 1).unwrap();
@@ -723,109 +721,101 @@ mod tests {
         assert!(score.starts_with("% rag-music engine: music-gen\n"), "{score}");
         let record = ScoreRecord::read(&score).unwrap();
         assert_eq!((record.seed, record.lyrics.as_deref()), (5, Some("[Verse]\nla")));
-        assert!(crate::common::music_score::parse(&score).is_ok(), "the mock's score is the dialect");
+        assert!(crate::common::music_score::parse(&score).is_ok(), "the fake's score is the dialect");
         assert!(ended.warnings.is_empty());
-        assert_eq!(engine.jobs(), 0, "the engine's job was deleted");
-        assert_eq!(engine.requests("unload"), 0, "the model is not unloaded by the job that used it");
-        let sent = engine.last_body("generate").unwrap();
-        assert_eq!((sent["duration"].is_null(), sent["plan"].as_str(), sent["seed"].as_u64()), (true, Some("full"), Some(5)));
-        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
+        let asked = router.last("jobs").unwrap();
+        assert_eq!(asked.class.as_deref(), Some("user_job"));
+        assert_eq!(asked.body["kind"], "music");
+        let params = &asked.body["params"];
+        assert_eq!((params["duration"].is_null(), params["plan"].as_str(), params["seed"].as_u64(), params["tags"].as_str()), (true, Some("full"), Some(5), Some("piano pop")));
+        assert!(asked.body["model"].is_null(), "the router has not said what it has: it takes the first");
+        until("the router's job and its files were never taken out", || router.jobs() == 0 && router.files() == 0).await;
+        clear(&ended.id);
     }
 
-    /// A song of YuE2-Turbo: its FLAC (ffmpeg reads it to its end) and its
-    /// score; its model is never asked to go.
+    /// A song of YuE2-Turbo: the router is asked for the row of that engine,
+    /// and the plan's `full` goes with it.
     #[tokio::test]
-    async fn a_song_and_its_score_come_back_from_turbo() {
-        let server = MockTurbo::start("a-key-of-sixteen-chars").await;
-        let row = row("yue2-turbo", &server.url, Some(server.key()));
+    async fn a_song_of_turbo_is_asked_of_the_router() {
+        let router = FakeRouter::start().await;
+        let row = row("yue2-turbo", "http://10.0.0.1:1", Some("a-key-of-sixteen-chars"));
         let capabilities = MusicCapabilities::yue2_turbo();
         let planned = plan_of(&capabilities, &row, true, Some("[Verse]\nla"), None, None, false).unwrap();
-        let work = MusicWork::new(&planned, capabilities, row.clone(), clients(), None);
-        let (_, ended) = run_job(work, planned.names("song")).await;
-        if crate::common::converter::installed("ffmpeg") {
-            assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
-            assert_eq!(ended.outputs[0].name, "song.flac");
-        }
-        assert_eq!(server.last_body("submit").unwrap()["cot"], "full");
-        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
+        let (_, ended) = run_job(work_of(&planned, capabilities, "yue2-turbo", true, &router), planned.names("song")).await;
+        assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
+        assert_eq!(router.last("jobs").unwrap().body["params"]["plan"], "full");
+        clear(&ended.id);
     }
 
-    /// A cancel stops the job on either engine and leaves nothing.
+    /// A cancel deletes the router's job, and leaves nothing.
     #[tokio::test]
-    async fn a_cancel_stops_the_job_on_either_engine() {
-        let engine = MockEngine::start().await;
-        engine.set(Behavior { polls_to_finish: 1_000, ..Behavior::default() });
-        let server = MockTurbo::start("a-key-of-sixteen-chars").await;
-        server.set(TurboBehavior { polls_to_finish: 1_000, ..TurboBehavior::default() });
+    async fn a_cancel_deletes_the_routers_job() {
+        let router = FakeRouter::start().await;
+        router.set(Behavior { polls_to_finish: 1_000, ..Behavior::default() });
         let state = crate::api::test_support::test_state();
         let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
-        for (row, capabilities, turbo) in [
-            (row("music-gen", &engine.url, None), yue2(), false),
-            (row("yue2-turbo", &server.url, Some(server.key())), MusicCapabilities::yue2_turbo(), true),
-        ] {
-            let planned = plan_of(&capabilities, &row, turbo, Some("[Verse]\nla"), None, None, false).unwrap();
-            let work = MusicWork::new(&planned, capabilities, row.clone(), clients(), None);
-            let output = Output { names: planned.names("song"), parent_ino: crate::common::metadata::ROOT_INODE, save: false };
-            let job = manager.start(7, None, Work::Music(Box::new(work)), output).unwrap();
-            until("the engine never got the job", || if turbo { server.requests("status") > 0 } else { engine.requests("job") > 0 }).await;
-            manager.cancel(&job.id);
-            until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
-            assert_eq!(manager.get(&job.id, 7, false).unwrap().state, JobState::Cancelled);
-        }
-        until("the engine's job was never deleted", || engine.jobs() == 0).await;
-        until("Turbo was never told to stop", || server.requests("cancel") > 0).await;
+        let row = row("music-gen", "http://10.0.0.1:1", None);
+        let planned = plan_of(&yue2(), &row, false, Some("[Verse]\nla"), None, None, false).unwrap();
+        let output = Output { names: planned.names("song"), parent_ino: crate::common::metadata::ROOT_INODE, save: false };
+        let job = manager.start(7, None, Work::Music(Box::new(work_of(&planned, yue2(), "music-gen", false, &router))), output).unwrap();
+        until("the router never got the job", || !router.calls("jobs").is_empty()).await;
+        manager.cancel(&job.id);
+        until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
+        assert_eq!(manager.get(&job.id, 7, false).unwrap().state, JobState::Cancelled);
+        until("the router's job was never deleted", || router.jobs() == 0).await;
+        assert_eq!(router.deleted_jobs().len(), 1);
+        clear(&job.id);
     }
 
-    /// A song cut at the engine's limit, and a score the reader refuses, are
-    /// kept and told; a score that is not the dialect is not sent.
+    /// A song cut at the engine's limit is kept and told, in the router's
+    /// word; a score that is not the dialect is not sent.
     #[tokio::test]
     async fn what_the_engine_made_is_kept_and_told() {
-        let engine = MockEngine::start().await;
-        engine.set(Behavior { truncated: true, ..Behavior::default() });
-        let row = row("music-gen", &engine.url, None);
+        let router = FakeRouter::start().await;
+        router.set(Behavior { warnings: vec!["truncated"], ..Behavior::default() });
+        let row = row("music-gen", "http://10.0.0.1:1", None);
         let given = "X:1\nnot the dialect";
         assert!(matches!(cut_to_engine(&yue2(), &row, false, "x", Some("[Verse]\nla"), None, None, None, Some(given), false), Err(StartError::BadRequest(_))));
         let planned = plan_of(&yue2(), &row, false, Some("[Verse]\nla"), None, None, false).unwrap();
-        let work = MusicWork::new(&planned, yue2(), row.clone(), clients(), None);
-        let (_, ended) = run_job(work, planned.names("song")).await;
+        let (_, ended) = run_job(work_of(&planned, yue2(), "music-gen", false, &router), planned.names("song")).await;
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
         assert_eq!(ended.warnings, ["truncated"]);
-        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
+        clear(&ended.id);
     }
 
     /// An instrumental on YuE2: its score planned with section tags for
     /// words (a score alone on YuE2 alone, a song on Turbo), the vocal
-    /// melody moved to `Ins`, then the song made of that score. Given a
-    /// score, it is moved first and made in one job.
+    /// melody moved to `Ins`, then the song made of that score: two jobs of
+    /// the router's. Given a score, it is moved first and made in one job.
     #[tokio::test]
     async fn an_instrumental_is_made_through_its_score() {
         use crate::common::ai_service_client::mock::SAMPLE_SCORE;
-        let engine = MockEngine::start().await;
-        let row_alone = row("music-gen", &engine.url, None);
+        let router = FakeRouter::start().await;
+        let row_alone = row("music-gen", "http://10.0.0.1:1", None);
         let planned = plan_of(&yue2(), &row_alone, false, None, None, None, false).unwrap();
-        let work = MusicWork::new(&planned, yue2(), row_alone.clone(), clients(), None);
-        let (manager, ended) = run_job(work, planned.names("song")).await;
+        let (manager, ended) = run_job(work_of(&planned, yue2(), "music-gen", false, &router), planned.names("song")).await;
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
-        assert_eq!(engine.requests("generate"), 2);
-        let sent = engine.last_body("generate").unwrap();
+        let asked = router.calls("jobs");
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[0].body["params"]["only_score"], true, "YuE2 alone plans with a score alone");
+        let sent = &asked[1].body["params"];
         assert_eq!(sent["lyrics"], "[Verse]\n\n[Chorus]\n", "the moved score's sections are its words");
         let moved = crate::common::music_score::parse(sent["score"].as_str().unwrap()).unwrap().summary();
         assert_eq!((moved.vocal_notes, moved.ins_notes > 0), (0, true), "the vocal melody is the instrument's");
         let (score, _) = manager.download(&ended.id, 1).unwrap();
         assert_eq!(ScoreRecord::read(&std::fs::read_to_string(score).unwrap()).unwrap().lyrics, None);
-        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
+        clear(&ended.id);
 
-        let server = MockTurbo::start("a-key-of-sixteen-chars").await;
-        let row_turbo = row("yue2-turbo", &server.url, Some(server.key()));
+        let router = FakeRouter::start().await;
+        let row_turbo = row("yue2-turbo", "http://10.0.0.1:1", Some("a-key-of-sixteen-chars"));
         let capabilities = MusicCapabilities::yue2_turbo();
         let planned = plan_of(&capabilities, &row_turbo, true, None, None, None, false).unwrap();
-        let work = MusicWork::new(&planned, capabilities, row_turbo.clone(), clients(), None);
-        let (_, ended) = run_job(work, planned.names("song")).await;
-        assert_eq!(server.requests("submit"), 2, "Turbo plans by making a song, then makes the instrumental");
-        assert!(server.last_body("submit").unwrap()["abc"].as_str().is_some());
-        if crate::common::converter::installed("ffmpeg") {
-            assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
-        }
+        let (_, ended) = run_job(work_of(&planned, capabilities, "yue2-turbo", true, &router), planned.names("song")).await;
+        assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
+        let asked = router.calls("jobs");
+        assert_eq!(asked.len(), 2, "Turbo plans by making a song, then makes the instrumental");
+        assert!(asked[0].body["params"]["only_score"].is_null() && asked[1].body["params"]["score"].as_str().is_some());
+        clear(&ended.id);
 
         let given = cut_to_engine(&yue2(), &row_alone, false, "piano", None, None, Some(1), None, Some(SAMPLE_SCORE), false).unwrap();
         assert!(!given.instrumental_plan);
@@ -838,8 +828,9 @@ mod tests {
     /// lyrics or a score. One of the two failed leaves the other, told.
     #[tokio::test]
     async fn a_pair_is_two_songs_and_one_may_fail() {
-        let server = MockTurbo::start("a-key-of-sixteen-chars").await;
-        let row_turbo = row("yue2-turbo", &server.url, Some(server.key()));
+        use crate::common::ai_service_client::mock::{wav_bytes, SAMPLE_SCORE};
+        let router = FakeRouter::start().await;
+        let row_turbo = row("yue2-turbo", "http://10.0.0.1:1", Some("a-key-of-sixteen-chars"));
         let capabilities = MusicCapabilities::yue2_turbo();
         let lyrics = Some("[Verse]\nla");
         let pair = plan_of(&capabilities, &row_turbo, true, lyrics, None, None, false).unwrap().with_candidates(2, true, false).unwrap();
@@ -848,37 +839,72 @@ mod tests {
         assert!(plan_of(&yue2(), &alone, false, lyrics, None, None, false).unwrap().with_candidates(2, false, false).is_err());
         assert!(plan_of(&capabilities, &row_turbo, true, None, None, None, false).unwrap().with_candidates(2, true, false).is_err(), "not an instrumental planned first");
         assert!(plan_of(&capabilities, &row_turbo, true, lyrics, None, None, false).unwrap().with_candidates(2, true, true).is_err(), "not a cover");
-        if !crate::common::converter::installed("ffmpeg") {
-            return;
-        }
-        let work = MusicWork::new(&pair, capabilities.clone(), row_turbo.clone(), clients(), None);
-        let (manager, ended) = run_job(work, pair.names("song")).await;
+        let song = |number: usize| {
+            [
+                (format!("music-{number}.wav"), "audio/wav".to_string(), wav_bytes(72_000)),
+                (format!("score-{number}.abc"), "text/vnd.abc".to_string(), SAMPLE_SCORE.as_bytes().to_vec()),
+            ]
+        };
+        router.set(Behavior { outputs: Some(song(1).into_iter().chain(song(2)).collect()), ..Behavior::default() });
+        let (manager, ended) = run_job(work_of(&pair, capabilities.clone(), "yue2-turbo", true, &router), pair.names("song")).await;
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
-        assert_eq!(server.last_body("submit").unwrap()["n"], 2);
+        assert_eq!(router.last("jobs").unwrap().body["params"]["candidates"], 2);
+        assert_eq!(ended.outputs.iter().map(|output| output.name.as_str()).collect::<Vec<_>>(), ["song-1.wav", "song-1.abc", "song-2.wav", "song-2.abc"]);
         let (second, _) = manager.download(&ended.id, 3).unwrap();
         assert_eq!(ScoreRecord::read(&std::fs::read_to_string(second).unwrap()).unwrap().seed, 6, "the second is sung from the next seed");
-        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
+        clear(&ended.id);
 
-        server.set(TurboBehavior { fail_second: true, ..TurboBehavior::default() });
-        let work = MusicWork::new(&pair, capabilities, row_turbo.clone(), clients(), None);
-        let (_, ended) = run_job(work, pair.names("song")).await;
+        router.set(Behavior { outputs: Some(song(1).into_iter().collect()), warnings: vec!["partial_failed"], ..Behavior::default() });
+        let (_, ended) = run_job(work_of(&pair, capabilities, "yue2-turbo", true, &router), pair.names("song")).await;
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
-        assert_eq!(ended.outputs.iter().map(|output| output.name.as_str()).collect::<Vec<_>>(), ["song-1.flac", "song-1.abc"]);
+        assert_eq!(ended.outputs.iter().map(|output| output.name.as_str()).collect::<Vec<_>>(), ["song-1.wav", "song-1.abc"]);
         assert_eq!(ended.warnings, ["candidate_failed"]);
-        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
+        clear(&ended.id);
     }
 
-    /// A job that fails on the engine fails, with the engine's reason.
+    /// A cover of a recording: the part asked is made a FLAC by ffmpeg and
+    /// put in the router's store (never the user's file), and the router is
+    /// asked for a `cover` of it with the words, the style and the seed.
     #[tokio::test]
-    async fn a_failure_on_turbo_says_why() {
-        let server = MockTurbo::start("a-key-of-sixteen-chars").await;
-        server.set(TurboBehavior { fail_with: Some("invalid_generation".to_string()), ..TurboBehavior::default() });
-        let row = row("yue2-turbo", &server.url, Some(server.key()));
+    async fn a_cover_is_sent_as_a_flac_made_from_the_recording() {
+        if !crate::common::converter::installed("ffmpeg") {
+            crate::common::converter::skipped("no ffmpeg");
+            return;
+        }
+        let router = FakeRouter::start().await;
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-cover-test").unwrap();
+        let recording = dir.path().join("song.wav");
+        std::fs::write(&recording, crate::common::ai_service_client::mock::wav_bytes(48_000)).unwrap();
+        let row = row("yue2-turbo", "http://10.0.0.1:1", Some("a-key-of-sixteen-chars"));
+        let capabilities = MusicCapabilities::yue2_turbo();
+        let planned = plan_of(&capabilities, &row, true, Some("[Verse]\nla"), None, Some(MusicPlan::Melody), false).unwrap();
+        let cover = CoverInput { read: crate::storage::local_read::LocalRead::at(recording), start: 0.0, seconds: 2.0 };
+        let work = work_of(&planned, capabilities, "yue2-turbo", true, &router).with_cover(cover);
+        let (_, ended) = run_job(work, planned.names("song")).await;
+        assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
+        let uploaded = router.uploads();
+        assert_eq!(uploaded.len(), 1);
+        assert!(uploaded[0].starts_with(b"fLaC"), "the router is given FLAC");
+        let asked = router.last("jobs").unwrap();
+        assert_eq!(asked.body["kind"], "cover");
+        assert!(asked.body["input"]["file_id"].as_str().is_some());
+        assert_eq!(asked.body["params"]["lyrics"], "[Verse]\nla");
+        assert!(asked.body["params"]["plan"].is_null(), "a cover follows the melody of the recording");
+        until("the input was never taken out of the router", || router.files() == 0).await;
+        clear(&ended.id);
+    }
+
+    /// A job that fails on the router fails, with the router's reason in words.
+    #[tokio::test]
+    async fn a_failure_on_the_router_says_why() {
+        let router = FakeRouter::start().await;
+        router.set(Behavior { fail_code: Some("engine_failed"), ..Behavior::default() });
+        let row = row("yue2-turbo", "http://10.0.0.1:1", Some("a-key-of-sixteen-chars"));
         let capabilities = MusicCapabilities::yue2_turbo();
         let planned = plan_of(&capabilities, &row, true, Some("[Verse]\nla"), None, None, false).unwrap();
-        let work = MusicWork::new(&planned, capabilities, row.clone(), clients(), None);
-        let (_, ended) = run_job(work, planned.names("song")).await;
+        let (_, ended) = run_job(work_of(&planned, capabilities, "yue2-turbo", true, &router), planned.names("song")).await;
         assert_eq!(ended.state, JobState::Failed);
-        assert!(ended.error.as_deref().unwrap_or_default().contains("check the score"), "{:?}", ended.error);
+        assert_eq!(ended.error.as_deref(), Some("The AI engine failed"));
+        until("the router's job was never taken out", || router.jobs() == 0).await;
     }
 }

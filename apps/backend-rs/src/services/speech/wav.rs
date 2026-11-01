@@ -1,8 +1,6 @@
-//! One WAV out of several of the same format: a long text is read in pieces
-//! (`split`), and the user is given one sound. Only PCM is joined, and only
-//! pieces of one format; the engine's WAVs were checked to be WAVs
-//! (`ai_service_client::heavy::OutputShape`), what is read here is their
-//! header.
+//! The header of a PCM WAV: what the router's reply is checked to be before it
+//! is given to the user, and how long it is (for the logs). A long text is read
+//! in pieces and joined by AI-Router (file-jobs-on-ai-router-2026-11-01.md).
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Format {
@@ -60,35 +58,6 @@ fn parse(wav: &[u8]) -> Result<(Format, &[u8]), String> {
     Err("no samples".to_string())
 }
 
-/// `pieces` as one WAV of their format, in order. An error when one is not
-/// a PCM WAV or its format differs from the first's.
-pub fn join(pieces: &[Vec<u8>]) -> Result<Vec<u8>, String> {
-    let mut parsed = pieces.iter().map(|piece| parse(piece));
-    let Some(first) = parsed.next() else {
-        return Err("nothing to join".to_string());
-    };
-    let (format, first_samples) = first?;
-    let mut samples = first_samples.to_vec();
-    for piece in parsed {
-        let (other, more) = piece?;
-        if other != format {
-            return Err("the pieces are not of one format".to_string());
-        }
-        samples.extend_from_slice(more);
-    }
-    let size = u32::try_from(samples.len()).map_err(|_| "the sound is too long".to_string())?;
-    let mut out = Vec::with_capacity(44 + samples.len());
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&size.saturating_add(36).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&format.bytes);
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&size.to_le_bytes());
-    out.extend_from_slice(&samples);
-    Ok(out)
-}
-
 /// Seconds of sound in a PCM WAV, for the logs.
 pub fn seconds(wav: &[u8]) -> Option<f64> {
     let (format, samples) = parse(wav).ok()?;
@@ -102,29 +71,14 @@ mod tests {
     use crate::common::ai_service_client::mock::wav_bytes;
 
     #[test]
-    fn pieces_join_into_one_wav_of_their_total_length() {
-        let (a, b) = (wav_bytes(2400), wav_bytes(4800));
-        let joined = join(&[a.clone(), b.clone()]).unwrap();
-        assert_eq!(&joined[..4], b"RIFF");
-        let (format, samples) = parse(&joined).unwrap();
-        assert_eq!((format.channels(), format.rate(), format.bits()), (1, 24_000, 16));
-        assert_eq!(samples.len(), (2400 + 4800) * 2);
-        assert!((seconds(&joined).unwrap() - 0.3).abs() < 1e-9);
-        assert_eq!(join(std::slice::from_ref(&a)).unwrap(), a, "one piece is itself");
-    }
-
-    #[test]
-    fn what_is_not_a_pcm_wav_of_the_same_format_is_refused() {
-        let good = wav_bytes(100);
-        assert!(join(&[]).is_err());
-        assert!(join(&[good.clone(), b"ID3 not a wav at all".to_vec()]).is_err());
-        let mut other_rate = wav_bytes(100);
-        other_rate[24..28].copy_from_slice(&16_000u32.to_le_bytes());
-        assert!(join(&[good.clone(), other_rate]).is_err());
+    fn the_length_of_a_pcm_wav_is_read_and_what_is_not_one_is_refused() {
+        let wav = wav_bytes(2400);
+        assert!((seconds(&wav).unwrap() - 0.1).abs() < 1e-9);
+        assert!(seconds(b"ID3 not a wav at all").is_none());
         let mut float = wav_bytes(100);
         float[20] = 3;
-        assert!(join(&[float]).is_err());
-        assert!(join(&[good[..30].to_vec()]).is_err(), "cut inside the header");
+        assert!(seconds(&float).is_none());
+        assert!(seconds(&wav[..30]).is_none(), "cut inside the header");
     }
 
     #[test]

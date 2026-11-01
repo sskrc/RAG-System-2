@@ -471,9 +471,18 @@ mod tests {
     use crate::ai_chat::tool_spec::Offer;
     use crate::common::ai_service_client::mock::MockEngine;
     use crate::common::config::AiEndpoint;
+    use crate::services::user_jobs::fake_router::{Behavior as RouterBehavior, FakeRouter};
     use crate::services::user_jobs::JobState;
 
     const USER: u32 = 2000;
+
+    /// The router the chat's jobs run on (what is asked of the engines is
+    /// read from it: the rows' engines are only asked what they make).
+    async fn router_of(state: &ServerChat) -> FakeRouter {
+        let router = FakeRouter::start().await;
+        router.attach(&state.app.settings);
+        router
+    }
 
     fn call(name: &str, arguments: Value) -> ToolCall {
         ToolCall { id: format!("call-{name}"), name: name.to_string(), arguments }
@@ -527,6 +536,7 @@ mod tests {
     async fn an_image_comes_from_the_row_through_a_card_into_the_folder() {
         let (state, folder, pool) = chat_with_folder();
         let engine = MockEngine::start().await;
+        let router = router_of(&state).await;
         let offer = |state: &ServerChat| {
             let settings = state.settings.current();
             let offered = Offer::new(&settings, &state.liveness, &[]);
@@ -547,7 +557,7 @@ mod tests {
         let said = &card["arguments"];
         assert_eq!((said["width"].as_u64(), said["height"].as_u64(), said["count"].as_u64()), (Some(128), Some(64), Some(2)), "the card says what will be made");
         assert!(card["preview"]["summary"].as_str().unwrap().contains("行の上限"), "{card}");
-        assert!(engine.last_body("generate").is_none(), "nothing is made by the call");
+        assert!(router.last("images").is_none(), "nothing is made by the call");
 
         let started = execute_pending_operation(&state, USER, &card).await.unwrap();
         assert_eq!(started["action"], "generate_image");
@@ -563,9 +573,10 @@ mod tests {
             let inode = state.app.metadata.get_inode(ino).unwrap().unwrap();
             assert!(inode.size > 0 && inode.owner_uid == USER);
         }
-        let body = engine.last_body("generate").unwrap();
-        assert_eq!((body["width"].as_u64(), body["height"].as_u64(), body["count"].as_u64()), (Some(128), Some(64), Some(2)));
-        assert_eq!(engine.jobs(), 0, "the engine's job is gone");
+        let asked = router.calls("images").remove(0);
+        // The call ends when the files are made, inside the turn that waits for it: the chat's class.
+        assert_eq!((asked.body["size"].as_str(), asked.body["n"].as_u64(), asked.class.as_deref()), (Some("128x64"), Some(2), Some("interactive")));
+        assert_eq!(router.files(), 0, "the pictures the router kept are taken out");
 
         // The same words again do not land among the first ones.
         let again = dispatch(&state, USER, "generate_image", json!({"prompt": "a lighthouse at dawn", "count": 2, "parent_path": "/art"}))
@@ -595,6 +606,7 @@ mod tests {
         use crate::services::liveness::Reach;
         let (state, _, pool) = chat_with_folder();
         let engine = MockEngine::start().await;
+        let router = router_of(&state).await;
         let offered = |state: &ServerChat| {
             let settings = state.settings.current();
             HostSwitch::MusicGeneration.on(&Offer::new(&settings, &state.liveness, &[]))
@@ -609,7 +621,7 @@ mod tests {
         assert_eq!(refused, HostSwitch::MusicGeneration.off_error("generate_music"));
         let stale = execute_pending_operation(&state, USER, &card).await.unwrap_err();
         assert_eq!(stale, HostSwitch::MusicGeneration.off_error("generate_music"));
-        assert!(engine.last_body("generate").is_none(), "the engine was asked nothing");
+        assert!(router.last("jobs").is_none(), "the router was asked nothing");
 
         state.liveness.found("music-gen", &engine.url, Reach::Up);
         assert!(offered(&state));
@@ -617,16 +629,14 @@ mod tests {
     }
 
     /// The user stopping the turn ends the call and cancels the job: the
-    /// engine's job is deleted and the group is let go.
+    /// router's call is cut, which stops the engine's work there.
     #[tokio::test]
     async fn stopping_the_turn_cancels_the_generation() {
-        use crate::common::ai_service_client::mock::Behavior;
         let (state, _folder, pool) = chat_with_folder();
         let engine = MockEngine::start().await;
-        engine.set(Behavior { polls_to_finish: 10_000, ..Behavior::default() });
-        let image_row = row("image-gen", &engine);
-        let group = image_row.group.clone();
-        rows(&state, vec![image_row]);
+        let router = router_of(&state).await;
+        router.set(RouterBehavior { image_delay_ms: 600_000, ..Default::default() });
+        rows(&state, vec![row("image-gen", &engine)]);
         let card = dispatch(&state, USER, "generate_image", json!({"prompt": "a lighthouse", "parent_path": "/art"}))
             .await
             .unwrap()
@@ -640,16 +650,18 @@ mod tests {
             })
         };
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
-        while engine.requests("generate") == 0 {
-            assert!(std::time::Instant::now() < deadline, "the engine never got the job");
+        while router.calls("images").is_empty() {
+            assert!(std::time::Instant::now() < deadline, "the router never got the call");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(!call.is_finished(), "the call waits while the engine works");
         stop.cancel();
         let error = call.await.unwrap().unwrap_err();
         assert!(error.message.contains("取り消"), "{}", error.message);
-        let gpu = &crate::common::arbiter::arbiter().gpu;
-        assert!(gpu.wait_yielded(&group, Duration::from_secs(10)).await, "the group is free again");
+        while router.images_cut() == 0 {
+            assert!(std::time::Instant::now() < deadline, "the router's call was never cut");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         let _ = std::fs::remove_dir_all(pool);
     }
 
@@ -658,10 +670,10 @@ mod tests {
     /// wins (`agent_step.rs`): the job is cancelled all the same.
     #[tokio::test]
     async fn stopping_the_turn_cancels_a_generation_into_the_chat() {
-        use crate::common::ai_service_client::mock::Behavior;
         let (state, _folder, pool) = chat_with_folder();
         let engine = MockEngine::start().await;
-        engine.set(Behavior { polls_to_finish: 10_000, ..Behavior::default() });
+        let router = router_of(&state).await;
+        router.set(RouterBehavior { polls_to_finish: 10_000, ..Default::default() });
         rows(&state, vec![row("music-gen", &engine)]);
         let turn = turn_of(&state);
         let stop = tokio_util::sync::CancellationToken::new();
@@ -683,16 +695,21 @@ mod tests {
             })
         };
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
-        while engine.requests("generate") == 0 {
-            assert!(std::time::Instant::now() < deadline, "the engine never got the job");
+        while router.calls("jobs").is_empty() {
+            assert!(std::time::Instant::now() < deadline, "the router never got the job");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert_eq!(router.last("jobs").unwrap().class.as_deref(), Some("interactive"), "the job a turn waits for is asked in the chat's class");
         assert!(!call.is_finished(), "the turn waits while the engine works");
         stop.cancel();
         assert!(call.await.unwrap().is_none(), "the loop dropped the call");
         let jobs = state.app.user_jobs.list(USER);
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].state, JobState::Cancelled, "the dropped call's job is cancelled");
+        while router.deleted_jobs().is_empty() {
+            assert!(std::time::Instant::now() < deadline, "the router's job was never deleted");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         let _ = std::fs::remove_dir_all(pool);
     }
 
@@ -705,6 +722,7 @@ mod tests {
         use crate::common::ai_service_client::mock::{timed_music, Behavior};
         let (state, folder, pool) = chat_with_folder();
         let engine = MockEngine::start().await;
+        let router = router_of(&state).await;
         rows(&state, vec![row("music-gen", &engine)]);
         let args = json!({"tags": "jazz, piano", "lyrics": "[verse]\nla la la la la", "duration": 600, "parent_path": "/art"});
         let card = dispatch(&state, USER, "generate_music", args.clone()).await.unwrap().pending_operation.expect("a card");
@@ -714,7 +732,7 @@ mod tests {
         let names: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
         assert_eq!(names, ["jazz-piano.wav", "jazz-piano.abc"], "the mock's engine makes WAVs, and YuE2 a score");
         assert!(state.app.metadata.lookup(folder, "jazz-piano.abc").unwrap().is_some());
-        assert!(engine.last_body("generate").unwrap()["duration"].is_null(), "YuE2 is asked no length");
+        assert!(router.last("jobs").unwrap().body["params"]["duration"].is_null(), "YuE2 is asked no length");
         let told = started["context"].as_str().unwrap();
         assert!(told.contains("楽譜 (YuE2 の ABC の方言): 4 小節") && told.contains("```abc\nX:1"), "the model is given the score: {told}");
         assert!(!told.contains("rag-music"), "without its record");
@@ -724,7 +742,7 @@ mod tests {
         let card = dispatch(&state, USER, "generate_music", args).await.unwrap().pending_operation.expect("a card");
         let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
         assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
-        assert_eq!(engine.last_body("generate").unwrap()["duration"], 30, "cut to the row's");
+        assert_eq!(router.last("jobs").unwrap().body["params"]["duration"], 30, "cut to the row's");
         let _ = std::fs::remove_dir_all(pool);
     }
 
@@ -763,6 +781,7 @@ mod tests {
         use crate::common::ai_service_client::mock::SAMPLE_SCORE;
         let (state, folder, pool) = chat_with_folder();
         let engine = MockEngine::start().await;
+        let router = router_of(&state).await;
         rows(&state, vec![row("music-gen", &engine)]);
         let first = json!({"tags": "piano pop", "lyrics": "[Verse]\nla la", "seed": 7, "parent_path": "/art"});
         let card = dispatch(&state, USER, "generate_music", first).await.unwrap().pending_operation.expect("a card");
@@ -777,7 +796,7 @@ mod tests {
         assert!(said.contains("歌の旋律: 同じ") && said.contains("和音: 2 小節の 1 か所") && said.contains("スタイル: piano pop → jazz piano"), "{said}");
         let done = execute_pending_operation(&state, USER, &card).await.unwrap();
         assert_eq!(finished(&state, &done).await.state, JobState::Completed);
-        let sent = engine.last_body("generate").unwrap();
+        let sent = router.last("jobs").unwrap().body["params"].clone();
         assert_eq!((sent["seed"].as_u64(), sent["lyrics"].as_str(), sent["plan"].as_str()), (Some(7), Some("[Verse]\nla la"), Some("full")));
         assert!(sent["score"].as_str().unwrap().starts_with("X:1") && sent["score"].as_str().unwrap().contains("\"G7\""));
         assert!(done["context"].as_str().unwrap().contains("元との違い"), "{done}");
@@ -796,12 +815,11 @@ mod tests {
     /// The Turbo tool makes a song and its score on YuE2-Turbo.
     #[tokio::test]
     async fn the_turbo_tool_makes_a_song_on_turbo() {
-        use crate::common::ai_service_client::mock_turbo::MockTurbo;
         let (state, folder, pool) = chat_with_folder();
-        let turbo = MockTurbo::start("a-key-of-sixteen-chars").await;
+        let router = router_of(&state).await;
         let row = AiEndpoint {
-            api_key: Some(turbo.key().to_string()),
-            ..AiEndpoint::new("yue2-turbo", &turbo.url, &format!("test-{}", uuid::Uuid::new_v4().simple()))
+            api_key: Some("a-key-of-sixteen-chars".to_string()),
+            ..AiEndpoint::new("yue2-turbo", "http://127.0.0.1:9", &format!("test-{}", uuid::Uuid::new_v4().simple()))
         };
         rows(&state, vec![row]);
         let args = json!({"tags": "city pop", "lyrics": "[Verse]\nla", "parent_path": "/art"});
@@ -810,10 +828,10 @@ mod tests {
         let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
         if crate::common::converter::installed("ffmpeg") {
             assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
-            assert!(state.app.metadata.lookup(folder, "city-pop.flac").unwrap().is_some());
+            assert!(state.app.metadata.lookup(folder, "city-pop.wav").unwrap().is_some(), "named by the container the router's engine made");
             assert!(state.app.metadata.lookup(folder, "city-pop.abc").unwrap().is_some());
         }
-        assert_eq!(turbo.requests("submit"), 1);
+        assert_eq!(router.calls("jobs").len(), 1);
         let _ = std::fs::remove_dir_all(pool);
     }
 
@@ -824,7 +842,6 @@ mod tests {
     #[tokio::test]
     async fn a_recording_is_covered_on_turbo() {
         use crate::common::ai_service_client::mock::wav_bytes;
-        use crate::common::ai_service_client::mock_turbo::MockTurbo;
         if !crate::common::converter::installed("ffmpeg") {
             crate::common::converter::skipped("no ffmpeg");
             return;
@@ -833,10 +850,10 @@ mod tests {
         let upload = pool.join("song.wav");
         std::fs::write(&upload, wav_bytes(48_000)).unwrap();
         state.app.files.sources().native().import_file(folder, "song.wav", &upload, USER, USER, 0o600, crate::common::inode::Acl::default()).unwrap();
-        let turbo = MockTurbo::start("a-key-of-sixteen-chars").await;
+        let router = router_of(&state).await;
         let row = AiEndpoint {
-            api_key: Some(turbo.key().to_string()),
-            ..AiEndpoint::new("yue2-turbo", &turbo.url, &format!("test-{}", uuid::Uuid::new_v4().simple()))
+            api_key: Some("a-key-of-sixteen-chars".to_string()),
+            ..AiEndpoint::new("yue2-turbo", "http://127.0.0.1:9", &format!("test-{}", uuid::Uuid::new_v4().simple()))
         };
         rows(&state, vec![row]);
 
@@ -849,9 +866,10 @@ mod tests {
         assert!(card["arguments"]["source_uuid"].as_str().is_some(), "the recording is pinned");
         let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
         assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
-        let sent = turbo.cover_audio().unwrap();
+        let sent = router.uploads().pop().unwrap();
         assert!(sent.starts_with(b"fLaC"), "a FLAC made of the recording is sent");
-        assert_eq!(turbo.last_body("cover").unwrap()["lyrics"], "[Verse]\nla la");
+        let asked = router.last("jobs").unwrap();
+        assert_eq!((asked.body["kind"].as_str(), asked.body["params"]["lyrics"].as_str()), (Some("cover"), Some("[Verse]\nla la")));
         let score = state.app.metadata.lookup(folder, "jazz-sax.abc").unwrap().expect("the melody's score");
         let inode = state.app.metadata.get_inode(score).unwrap().unwrap();
         let text = std::fs::read_to_string(state.app.files.read(&inode).unwrap().path()).unwrap();
@@ -877,6 +895,7 @@ mod tests {
         std::fs::write(&upload, xml).unwrap();
         state.app.files.sources().native().import_file(folder, "tune.musicxml", &upload, USER, USER, 0o600, crate::common::inode::Acl::default()).unwrap();
         let engine = MockEngine::start().await;
+        let router = router_of(&state).await;
         rows(&state, vec![row("music-gen", &engine)]);
         let args = json!({"score_path": "/art/tune.musicxml", "plan": "melody", "tags": "folk", "parent_path": "/art"});
         let card = dispatch(&state, USER, "generate_music", args).await.unwrap().pending_operation.expect("a card");
@@ -884,7 +903,7 @@ mod tests {
         assert!(said.contains("tune.musicxml の") && said.contains("歌詞は元のファイル"), "{said}");
         let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
         assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
-        let sent = engine.last_body("generate").unwrap();
+        let sent = router.last("jobs").unwrap().body["params"].clone();
         let score = sent["score"].as_str().unwrap();
         assert!(!score.contains("\"C\""), "the melody plan is sent without chords: {score}");
         assert!(crate::common::music_score::parse(score).is_ok());
@@ -924,6 +943,7 @@ mod tests {
     async fn music_kept_in_the_chat_is_saved_to_a_folder_when_asked() {
         let (state, folder, pool) = chat_with_folder();
         let engine = MockEngine::start().await;
+        let router = router_of(&state).await;
         rows(&state, vec![row("music-gen", &engine)]);
         let turn = turn_of(&state);
         let models = TurnModels::for_test(&state);
@@ -931,7 +951,7 @@ mod tests {
         let args = json!({"tags": "jazz, piano", "lyrics": "[Verse]\nla la", "plan": "off", "output": "chat"});
         let without_turn = dispatch(&state, USER, "generate_music", args.clone()).await.unwrap_err();
         assert!(without_turn.message.contains("チャット欄に出せません"), "{}", without_turn.message);
-        assert!(engine.last_body("generate").is_none(), "nothing was asked of the engine");
+        assert!(router.last("jobs").is_none(), "nothing was asked of the router");
         let made = dispatch_tool(&state, USER, &call("generate_music", args), 1, "/", &models, Some(&turn), language::Language::Ja).await.unwrap();
         assert!(made.pending_operation.is_none(), "no card");
         let event = serde_json::to_value(&made).unwrap();

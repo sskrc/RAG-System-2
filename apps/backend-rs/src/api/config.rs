@@ -23,12 +23,12 @@ pub async fn get_config(
 /// before it renders anything, and a share's visitor, who has not signed in,
 /// too (the instance's name and language among them). Host names and
 /// switches, nothing secret. Upscaling shows as on only where it is offered
-/// (realesrgan-ncnn-vulkan installed), so the page offers nothing that
+/// (AI-Router has an upscaler that answers), so the page offers nothing that
 /// cannot run.
 pub async fn get_public_shell_config(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     let settings = state.settings.current();
     let mut public = settings.public();
-    public.insert("image_upscale_enabled".into(), settings.image_upscale_offered().into());
+    public.insert("image_upscale_enabled".into(), crate::services::user_jobs::upscale_served(&settings, &state.liveness).into());
     Json(public)
 }
 

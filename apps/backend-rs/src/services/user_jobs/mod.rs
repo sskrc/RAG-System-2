@@ -20,10 +20,13 @@
 pub mod conversion;
 pub mod dubbing;
 pub mod conversion_advanced;
+#[cfg(test)]
+pub(crate) mod fake_router;
 pub mod generation;
+mod image_job;
 pub mod music;
 mod output_check;
-mod remote_ai;
+pub mod router_job;
 pub mod separation;
 pub mod upscale;
 
@@ -218,8 +221,8 @@ impl std::fmt::Display for StartError {
 pub enum Work {
     Conversion(conversion::Conversion),
     Upscale(upscale::Upscale),
-    /// A job of a heavy AI service's engine (separation, image generation).
-    RemoteAi(Box<remote_ai::RemoteAiWork>),
+    /// Images from a prompt, on AI-Router.
+    Image(Box<image_job::ImageWork>),
     /// A piece of music and its score, on a `music-gen` engine or YuE2-Turbo.
     Music(Box<music::MusicWork>),
     /// A recording's stems, in the user's format (`separation`).
@@ -233,7 +236,7 @@ impl Work {
         match self {
             Work::Conversion(_) => JobKind::Conversion,
             Work::Upscale(_) => JobKind::Upscale,
-            Work::RemoteAi(work) => work.kind(),
+            Work::Image(_) => JobKind::ImageGeneration,
             Work::Music(work) => work.kind(),
             Work::Separation(_) => JobKind::Separation,
             Work::Dubbing(_) => JobKind::Dubbing,
@@ -248,7 +251,7 @@ impl Work {
         match self {
             Work::Conversion(work) => source_bytes(work.source.path()),
             Work::Upscale(work) => source_bytes(work.source.path()),
-            Work::RemoteAi(work) => work.expected_bytes(),
+            Work::Image(work) => work.expected_bytes(),
             Work::Music(work) => work.expected_bytes(),
             Work::Separation(work) => work.expected_bytes(),
             Work::Dubbing(work) => work.expected_bytes(),
@@ -260,7 +263,7 @@ impl Work {
         match self {
             Work::Conversion(work) => work.target.describe(),
             Work::Upscale(work) => format!("Model: {}", work.model_id),
-            Work::RemoteAi(work) => work.describe(),
+            Work::Image(work) => work.describe(),
             Work::Music(work) => work.describe(),
             Work::Separation(work) => work.describe(),
             Work::Dubbing(work) => work.describe(),
@@ -271,7 +274,7 @@ impl Work {
         match self {
             Work::Conversion(work) => work.run(run).await,
             Work::Upscale(work) => work.run(run).await,
-            Work::RemoteAi(work) => work.run(run).await,
+            Work::Image(work) => work.run(run).await,
             Work::Music(work) => work.run(run).await,
             Work::Separation(work) => work.run(run).await,
             Work::Dubbing(work) => work.run(run).await,
@@ -370,8 +373,6 @@ impl Table {
 /// What a running work has of its job.
 pub struct JobRun {
     id: String,
-    /// The name it holds a GPU group under (`upscale-<id>`).
-    holder: String,
     table: Arc<Table>,
     cancel: CancellationToken,
     dir: PathBuf,
@@ -380,9 +381,9 @@ pub struct JobRun {
 }
 
 impl JobRun {
-    fn new(id: String, kind: JobKind, table: Arc<Table>, cancel: CancellationToken, dir: PathBuf, names: &[String]) -> Self {
+    fn new(id: String, table: Arc<Table>, cancel: CancellationToken, dir: PathBuf, names: &[String]) -> Self {
         let outputs = names.iter().map(|name| dir.join(name)).collect();
-        Self { holder: format!("{}-{id}", kind.as_str()), id, table, cancel, dir, outputs }
+        Self { id, table, cancel, dir, outputs }
     }
 
     /// The job's cancel: the work stops on it, its tools killed and waited
@@ -432,39 +433,15 @@ impl JobRun {
         &self.id
     }
 
-    /// The name the job holds a GPU group under (`upscale-<id>`).
-    pub fn holder(&self) -> &str {
-        &self.holder
-    }
-
-    /// The GPU group `group`, held for this job ahead of the batches
-    /// (`LeaseClass::UserJob`), and waited for, the job saying so, while
-    /// another has it. `None` when the job is cancelled while it waits.
-    pub async fn hold_group(&self, group: &str) -> Option<crate::common::arbiter::gpu::GpuHold<'static>> {
-        use crate::common::arbiter::gpu::LeaseClass;
-        let gpu = &crate::common::arbiter::arbiter().gpu;
-        if let Some(hold) = gpu.hold(group, &self.holder, LeaseClass::UserJob, Duration::ZERO).await {
-            return Some(hold);
-        }
-        self.stage(format!("waiting for the GPU (group {group})"));
-        loop {
-            tokio::select! {
-                hold = gpu.hold(group, &self.holder, LeaseClass::UserJob, Duration::from_secs(3600)) => {
-                    if let Some(hold) = hold {
-                        return Some(hold);
-                    }
-                }
-                _ = self.cancel.cancelled() => return None,
-            }
-        }
-    }
-
-    /// It has left the queue.
+    /// It has left the queue. A job that was cancelled meanwhile stays
+    /// cancelled.
     pub fn running(&self, stage: impl Into<String>) {
         let stage = stage.into();
         self.table.update(&self.id, |job| {
-            job.state = JobState::Running;
-            job.stage = Some(stage);
+            if job.state != JobState::Cancelled {
+                job.state = JobState::Running;
+                job.stage = Some(stage);
+            }
         });
     }
 
@@ -510,7 +487,7 @@ impl JobRun {
     /// benchmark, the tests): what it says goes nowhere.
     pub fn detached(output: PathBuf) -> Self {
         let dir = output.parent().map(Path::to_path_buf).unwrap_or_default();
-        Self { id: String::new(), holder: "detached".to_string(), table: Arc::new(Table::new()), cancel: CancellationToken::new(), dir, outputs: vec![output] }
+        Self { id: String::new(), table: Arc::new(Table::new()), cancel: CancellationToken::new(), dir, outputs: vec![output] }
     }
 }
 
@@ -630,7 +607,7 @@ impl UserJobManager {
                 turn = turns.acquire_owned() => turn.ok(),
                 _ = cancel.cancelled() => None,
             };
-            let run = JobRun::new(id.clone(), kind, manager.table.clone(), cancel.clone(), dir, &output.names);
+            let run = JobRun::new(id.clone(), manager.table.clone(), cancel.clone(), dir, &output.names);
             let result = match turn {
                 Some(_turn) => work.run(&run).await,
                 None => Err("cancelled".to_string()),
@@ -935,6 +912,18 @@ pub fn separation_served(settings: &crate::common::settings::Settings, liveness:
         && settings.family_rows(crate::common::ai_services::Family::Separation).iter().any(|row| liveness.answers(&row.service, &row.url))
 }
 
+/// What the upscaler goes by where engines are asked by name
+/// (`Liveness::answers`): it is a program of the router's machine, not a row
+/// of the endpoint table, so AI-Router's answer is all there is of it.
+pub const UPSCALE_ENGINE: &str = "upscale";
+
+/// Whether an upscale can be made now: switched on, and AI-Router has an
+/// upscaler for the token that answers, from the settings and the liveness the
+/// caller holds (the chat's tool list among them).
+pub fn upscale_served(settings: &crate::common::settings::Settings, liveness: &(impl crate::common::row_choice::RowLiveness + ?Sized)) -> bool {
+    settings.image_upscale_enabled && liveness.answers(UPSCALE_ENGINE, "")
+}
+
 /// Whether a dub can be made now: every engine it takes answers — a
 /// separation row for the instrumental, a speech row for the voice and a
 /// translation row for the words. One missing, and there is no dub to offer
@@ -950,7 +939,7 @@ fn job_enabled(app: &crate::services::context::AppContext, work: &WorkRequest) -
     let settings = app.settings.current();
     match work {
         WorkRequest::Conversion(_) => settings.media_conversion_enabled,
-        WorkRequest::Upscale { .. } => settings.image_upscale_offered(),
+        WorkRequest::Upscale { .. } => upscale_served(&settings, &app.liveness),
         WorkRequest::Separation { .. } => separation_offered(app),
         WorkRequest::Dubbing => dubbing_offered(app),
     }
@@ -1001,9 +990,12 @@ pub async fn start_job(
 /// chat's own file jobs). The turn claims the job's GPU group itself, which
 /// no hold is granted while it lives, so the job takes a claim of its own
 /// beside it instead of a hold the claim would keep from it until the turn
-/// ended (`RemoteAiWork::beside_turn`). A job the user started from the
-/// file browser, or by a card's click, is not waited for by a turn and holds
-/// the group as a user's job: false.
+/// ended. With the jobs on AI-Router the app holds no group for them, so a job
+/// is asked of the router in the chat's class (`router_job::class_of`) and
+/// the turn is not kept waiting by a claim of its own
+/// (file-jobs-on-ai-router-2026-11-01.md). A job the user started from the
+/// file browser, or by a card's click, is not waited for by a turn and is a
+/// user's job: false.
 pub async fn start_job_on(
     app: &crate::services::context::AppContext,
     uid: u32,
@@ -1013,7 +1005,6 @@ pub async fn start_job_on(
     into: Option<(u64, String)>,
     beside_turn: bool,
 ) -> Result<UserJob, StartError> {
-    let settings = app.settings.current();
     if !job_enabled(app, &work) {
         return Err(StartError::Disabled);
     }
@@ -1063,16 +1054,9 @@ pub async fn start_job_on(
         if duration > dubbing::MAX_SECONDS {
             return Err(StartError::BadRequest(format!("A dub is made for up to {} minutes of sound", (dubbing::MAX_SECONDS / 60.0) as u32)));
         }
-        let rows = settings.family_rows(crate::common::ai_services::Family::Separation);
-        let (row, row_use) = app.row_choice.pick(&app.liveness, &rows).map(|(row, used)| (row.clone(), used)).ok_or(StartError::Disabled)?;
-        let work = dubbing::Dubbing {
-            source: source_read,
-            duration,
-            segment_seconds: dubbing::SEGMENT_SECONDS,
-            row,
-            row_use: Some(row_use),
-            clients: app.clients.clone(),
-        };
+        let router = router_job::router_of(app).ok_or(StartError::Disabled)?;
+        let model = dubbing::instrumental_model(app).await?;
+        let work = dubbing::Dubbing { source: source_read, duration, segment_seconds: dubbing::SEGMENT_SECONDS, router, beside_turn: true, model };
         let names = dubbing::segment_names(work.segments());
         return app.user_jobs.start(uid, Some(source_name.clone()), Work::Dubbing(Box::new(work)), Output { names, parent_ino: source_parent.unwrap_or(0), save: false });
     }
@@ -1116,7 +1100,8 @@ pub async fn start_job_on(
                 return Err(StartError::Unsupported(format!("Unsupported image for high resolution: .{extension}")));
             }
             let name = upscale_output_name(&source_name, &model_id);
-            let mut work = upscale::Upscale::new(Arc::new(source_read), source_name.clone(), model_id);
+            let router = router_job::router_of(app).ok_or(StartError::Disabled)?;
+            let mut work = upscale::Upscale::new(Arc::new(source_read), source_name.clone(), model_id, router);
             if beside_turn {
                 work = work.beside_turn();
             }
@@ -1227,6 +1212,41 @@ mod tests {
             assert_eq!(refused, StartError::Disabled);
         }
         assert!(state.user_jobs.list(1000).is_empty());
+    }
+
+    /// The upscaler is the router's: it is offered while the switch is on and
+    /// the router has an upscaler for the token that is not found down, and
+    /// not otherwise (ai-router-2026-11-01.md C4).
+    #[tokio::test]
+    async fn an_upscale_is_offered_while_the_router_has_an_upscaler_that_answers() {
+        use crate::services::ai_router::RouterState;
+        let state = crate::api::test_support::test_state();
+        let capabilities = |upscale: &str| -> ai_router_client::Capabilities {
+            serde_json::from_value(serde_json::json!({
+                "router": {"version": "0.1.0"},
+                "token": {"id": "t", "name": "rag-system", "default_class": "interactive", "max_class": "batch",
+                          "classes": ["interactive", "user_job", "batch"], "concurrency": {"interactive": 4, "user_job": 2, "batch": 2},
+                          "rate_per_minute": 600, "external_providers": false, "files_bytes": 1, "files_ttl_seconds": 3600},
+                "services": [{"kind": "upscale", "state": upscale, "rows": 1, "up": usize::from(upscale == "up")}],
+                "rows": [], "bundles": [], "tools": {"providers": {}, "off": []}
+            }))
+            .unwrap()
+        };
+        let mut layer = state.settings.stored();
+        layer.image_upscale_enabled = Some(true);
+        state.settings.save(&layer).unwrap();
+        for (said, offered) in [("up", true), ("down", false), ("unavailable", false)] {
+            state.liveness.set_router(RouterState::answered("http://router", capabilities(said)));
+            assert_eq!(upscale_served(&state.settings.current(), &state.liveness), offered, "{said}");
+        }
+        state.liveness.set_router(RouterState::answered("http://router", capabilities("up")));
+        layer.image_upscale_enabled = Some(false);
+        state.settings.save(&layer).unwrap();
+        assert!(!upscale_served(&state.settings.current(), &state.liveness), "the admin's switch");
+        state.liveness.set_router(RouterState::unconfigured(""));
+        layer.image_upscale_enabled = Some(true);
+        state.settings.save(&layer).unwrap();
+        assert!(!upscale_served(&state.settings.current(), &state.liveness), "no router, no upscale");
     }
 
     async fn until(what: &str, mut done: impl FnMut() -> bool) {
@@ -1454,7 +1474,7 @@ mod tests {
                 };
                 manager.table.entries.lock().insert(id.clone(), Entry { job, owner_uid: 2000, cancel: CancellationToken::new(), dir: dir.clone(), forgone: Vec::new(), expected: 0 });
                 let names = ["out.wav".to_string()];
-                let run = JobRun::new(id.clone(), JobKind::Conversion, manager.table.clone(), CancellationToken::new(), dir.clone(), &names);
+                let run = JobRun::new(id.clone(), manager.table.clone(), CancellationToken::new(), dir.clone(), &names);
                 std::fs::write(run.output(), b"RIFF").unwrap();
                 manager.finish(&run, 2000, JobKind::Conversion, Output::one("out.wav".to_string(), parent_ino, true), Ok(())).await;
                 assert!(!dir.exists(), "nothing of it stays in the work directory");
