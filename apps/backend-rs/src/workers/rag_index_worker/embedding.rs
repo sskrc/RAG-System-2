@@ -302,7 +302,7 @@ mod tests {
 
     fn flags_for(fake: &FakeRouter) -> RemoteFlags {
         RemoteFlags {
-            settings: crate::common::settings::Settings { ai_router_url: fake.url.clone(), ai_router_token: TOKEN.to_string(), ..Default::default() },
+            settings: crate::common::settings::Settings { ai_router_url: fake.url.clone(), ai_router_worker_token: TOKEN.to_string(), ..Default::default() },
             capabilities: serde_json::from_value(fake.script.lock().capabilities.clone()).ok(),
             ..Default::default()
         }

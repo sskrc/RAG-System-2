@@ -995,3 +995,71 @@ mod create_directory_tests {
         assert_eq!(err.kind, Failure::Final);
     }
 }
+
+#[cfg(test)]
+mod document_read_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_chat_with_pool};
+    use crate::common::metadata::ROOT_INODE;
+
+    const OWNER: u32 = 1000;
+
+    /// A file of `bytes` in `/mine`, which `OWNER` owns, the way an upload leaves it.
+    async fn stored(state: &ServerChat, name: &str, bytes: &[u8]) {
+        if state.app.metadata.lookup(ROOT_INODE, "mine").unwrap().is_none() {
+            let folder = make_inode(3, ROOT_INODE, "mine", FileKind::Directory, OWNER);
+            state.app.metadata.save_inode(Arc::new(folder)).unwrap();
+            state.app.metadata.link_child(ROOT_INODE, "mine", 3).unwrap();
+        }
+        let staging = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-document-read-tests").unwrap();
+        let source = staging.path().join(name);
+        std::fs::write(&source, bytes).unwrap();
+        let ctx = crate::fsops::OpCtx::user(OWNER, crate::fsops::Source::Web);
+        let plan = state.app.files.plan_create(&ctx, 3, name, false).unwrap();
+        state.app.files.commit_create(&ctx, &plan, crate::fsops::Origin::Kept(&source)).await.unwrap();
+    }
+
+    async fn call(state: &ServerChat, tool: &str, path: &str) -> Result<ToolResult, ToolError> {
+        let call = ToolCall { id: "r".into(), name: tool.into(), arguments: json!({"target": path}) };
+        dispatch_tool(state, OWNER, &call, 1, "/", &TurnModels::for_test(state), None, language::Language::Ja).await
+    }
+
+    /// A PDF, a docx and a text file of the storage are read as their words by
+    /// `read_file` and `open_original_file` (the extraction the index and the
+    /// attachments use), never as their bytes; a document that gives no words
+    /// is an error that does not repeat (ai-router-finishing-2026-11-01.md).
+    #[tokio::test]
+    async fn a_document_of_the_storage_is_read_as_its_words() {
+        let (state, pool) = test_chat_with_pool();
+        stored(&state, "memo.txt", "plain words".as_bytes()).await;
+        stored(&state, "memo.docx", &super::attachments::docx_saying("Hello storage docx")).await;
+        stored(&state, "broken.docx", b"not a zip SECRETBYTES").await;
+        for tool in ["read_file", "open_original_file"] {
+            let text = call(&state, tool, "/mine/memo.txt").await.unwrap().content;
+            assert!(text.contains("plain words"), "{tool}: {text}");
+            let docx = call(&state, tool, "/mine/memo.docx").await.unwrap().content;
+            assert!(docx.contains("Hello storage docx") && !docx.contains("PK"), "{tool}: {docx}");
+            let broken = call(&state, tool, "/mine/broken.docx").await.unwrap_err();
+            assert!(broken.contains("文字を取り出せませんでした") && !broken.contains("SECRETBYTES"), "{tool}: {broken}");
+            assert_eq!(broken.kind, Failure::Final, "{tool}");
+        }
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// The PDF too, which `pdftotext` reads through the converter: skipped where
+    /// the host has none.
+    #[tokio::test]
+    async fn a_pdf_of_the_storage_is_read_as_its_words() {
+        if !crate::common::converter::installed("pdftotext") {
+            crate::common::converter::skipped("no pdftotext");
+            return;
+        }
+        let (state, pool) = test_chat_with_pool();
+        stored(&state, "report.pdf", &crate::common::document_text::pdf_saying("Hello storage pdf")).await;
+        for tool in ["read_file", "open_original_file"] {
+            let text = call(&state, tool, "/mine/report.pdf").await.unwrap().content;
+            assert!(text.contains("Hello storage pdf") && !text.contains("%PDF"), "{tool}: {text}");
+        }
+        let _ = std::fs::remove_dir_all(pool);
+    }
+}

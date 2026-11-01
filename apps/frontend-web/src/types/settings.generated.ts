@@ -238,8 +238,9 @@ ai_router_token: string,
  * The token the index workers ask AI-Router with (`air_...`): one of its own, that may use only what the
  * indexing calls (the models, the embeddings, the captions, the OCR, the faces, the CLIP and Whisper) and none
  * of the router's tools. A worker is a process of the least-trusted uid that reads the files; the token of
- * the chat is more than it needs (ai-router-security-review-2026-11-01.md RS-12). Empty: the workers use
- * `ai_router_token` as before.
+ * the chat is more than it needs (ai-router-security-review-2026-11-01.md RS-12). Empty: the workers ask
+ * no router, and the index waits; they never fall back to `ai_router_token`, which may use the chat's
+ * tools and the MCP servers (ai-router-finishing-2026-11-01.md).
  */
 ai_router_worker_token: string, 
 /**

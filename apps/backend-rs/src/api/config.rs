@@ -19,6 +19,17 @@ pub async fn get_config(
     Json(state.settings.current().as_ref().clone()).into_response()
 }
 
+/// What the index worker is given of the settings (`/api/v1/worker/config`):
+/// every setting but the app's own AI-Router token, which the worker, the
+/// least-trusted process that reads the files, does not hold: it asks with
+/// the token of its own (ai-router-finishing-2026-11-01.md).
+pub async fn get_worker_config(crate::api::util::AuthUid(uid): crate::api::util::AuthUid, State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    if !state.is_admin_uid(uid) {
+        return AppError::forbidden("Admin privileges required").into_response();
+    }
+    Json(state.settings.current().for_index_worker()).into_response()
+}
+
 /// The public rows of the settings (`Kind::Public`): the page needs them
 /// before it renders anything, and a share's visitor, who has not signed in,
 /// too (the instance's name and language among them). Host names and
@@ -227,6 +238,20 @@ mod tests {
         assert_eq!(status, axum::http::StatusCode::OK);
         assert!(!state.settings.current().allow_sharing);
         assert_eq!(state.settings.stored().allow_sharing, Some(false));
+    }
+
+    /// The index worker is not given the app's own AI-Router token: it asks with the token of its own, and
+    /// has none rather than the app's (ai-router-finishing-2026-11-01.md).
+    #[tokio::test]
+    async fn the_index_worker_is_not_given_the_apps_router_token() {
+        let state = crate::api::test_support::test_state();
+        state.settings.save(&crate::common::settings::SettingsLayer { ai_router_token: Some("air_app".into()), ai_router_worker_token: Some("air_worker".into()), ..Default::default() }).unwrap();
+        let response = super::get_worker_config(crate::api::util::AuthUid(0), axum::extract::State(state.clone())).await.into_response();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let given: crate::common::settings::Settings = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(given.ai_router_token, "");
+        assert_eq!(given.worker_router_token(), "air_worker");
+        assert_eq!(state.settings.current().ai_router_token, "air_app", "the app keeps its own");
     }
 
     /// A setting read when the server starts is the setup's: the screen may

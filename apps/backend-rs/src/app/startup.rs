@@ -51,6 +51,11 @@ pub async fn on_runtime(app: &AppContext) {
     // outputs now, so they are removed (file-jobs-on-ai-router-2026-11-01.md).
     if let Some(router) = crate::services::user_jobs::router_job::router_of(app) {
         tokio::spawn(crate::services::user_jobs::router_job::remove_left_jobs(router));
+        // The index workers ask with a token of their own and never the app's
+        // (ai-router-finishing-2026-11-01.md): without one the index waits.
+        if app.settings.current().worker_router_token().is_empty() {
+            tracing::warn!("AI_ROUTER_WORKER_TOKEN is not set: the index workers have no AI-Router token and the index waits (the app's token is not theirs)");
+        }
     }
     // A restart takes every running ffmpeg with it, leaving its half-written
     // temp file behind. Nothing would ever rename or remove those

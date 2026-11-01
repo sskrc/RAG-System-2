@@ -26,6 +26,16 @@ pub(super) fn read_text_file_blocking(path: &FsPath, max_chars: usize) -> Result
     Ok(text_from_bytes(&bytes, max_chars))
 }
 
+/// The words of a document of the storage or of a conversation (PDF, Office,
+/// OpenDocument, RTF), as the index reads them (`document_words`). Its bytes
+/// are not text, so a document that gives no words, or is past the read limit,
+/// is an error the same call will not get past (`Failure::Final`), never its
+/// bytes as text (ai-router-finishing-2026-11-01.md).
+pub(super) async fn read_document_words(name: &str, path: &FsPath, max_chars: usize) -> Result<String, ToolError> {
+    let bytes = super::args::read_capped(path, read_tool_max_file_bytes()).await.map_err(ToolError::final_error)?;
+    super::attachments::document_words(name, bytes, max_chars).await.map_err(ToolError::final_error)
+}
+
 pub(super) fn edit_tool_max_file_bytes() -> u64 {
     env_positive_u64("AI_EDIT_TOOL_MAX_FILE_BYTES", 2 * 1024 * 1024)
 }
@@ -924,18 +934,22 @@ pub(super) async fn read_file_content(
     state: &ServerChat,
     inode: &Inode,
     max_chars: usize,
-) -> Result<String, String> {
+) -> Result<String, ToolError> {
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
     let readable = state.app.files.read(inode).ok()
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
     let ext = file_ext_lower(&inode.name);
+    // A document gives its words, not its bytes (a PDF's bytes are no text).
+    if is_document_extension(&ext) {
+        return read_document_words(&inode.name, &path, max_chars).await;
+    }
     // Its row by its bytes too: a transport stream named `.ts` is no text.
     let text = crate::common::media_types::ext_info_at_async(&ext, &path)
         .await
         .is_some_and(crate::common::media_types::ExtInfo::is_text);
     if text || inode.name.ends_with(".log") || inode.name.ends_with(".json") {
-        return read_text_file_blocking(&path, max_chars);
+        return Ok(read_text_file_blocking(&path, max_chars)?);
     }
     // A recording read as text is its container bytes; say what it holds
     // and where its words are instead (chat-media-input-2026-09-25.md 段 0).
@@ -1023,12 +1037,15 @@ pub(super) async fn analyze_original_file(
     max_chars: usize,
     row: Option<&str>,
     language: super::language::Language,
-) -> Result<OriginalFileContent, String> {
+) -> Result<OriginalFileContent, ToolError> {
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
     let readable = state.app.files.read(inode).ok()
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
     let ext = file_ext_lower(&inode.name);
+    if is_document_extension(&ext) {
+        return Ok(OriginalFileContent { text: read_document_words(&inode.name, &path, max_chars).await?, llm_images: Vec::new() });
+    }
     if let Some(overview) = media_overview(state, inode, &path, &display_path_of(state, inode)).await
     {
         return Ok(OriginalFileContent {
@@ -1037,7 +1054,7 @@ pub(super) async fn analyze_original_file(
         });
     }
     if super::image_copy::can_copy(&ext) {
-        return analyze_image_at(state, uid, &inode.name, &path, &ext, query, row, language).await;
+        return Ok(analyze_image_at(state, uid, &inode.name, &path, &ext, query, row, language).await?);
     }
     let text = read_text_file_blocking(&path, max_chars)?;
     Ok(OriginalFileContent {

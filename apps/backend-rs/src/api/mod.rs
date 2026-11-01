@@ -766,7 +766,7 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         )
         // The index worker reads the settings, and holds its vectors to the
         // record of the model they are of.
-        .route("/api/v1/worker/config", get(config::get_config))
+        .route("/api/v1/worker/config", get(config::get_worker_config))
         // The words of the units, for the search that does not need the router.
         .route(
             "/api/v1/worker/files/:uuid/lexical",

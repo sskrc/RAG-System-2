@@ -125,6 +125,49 @@ async fn a_turn_is_asked_of_the_router_and_what_it_hands_back_is_kept() {
     assert_eq!(fake.started()[1].1["messages"], kept, "the calls and the thinking's signatures are sent back as they were");
 }
 
+/// A router that will not make the user's short token is not asked for the
+/// turn at all: this server's own token does not hold a user's files and cards,
+/// and may use more than a user's turn needs. The user is told the router's
+/// code, and nothing is started or sent in the app's name
+/// (ai-router-finishing-2026-11-01.md).
+#[tokio::test]
+async fn a_router_that_will_not_make_the_short_token_is_not_asked_for_the_turn() {
+    for (status, code, said_of) in [
+        (403, Some("session_token_not_allowed"), "session_token_not_allowed"),
+        (429, Some("too_many_session_tokens"), "too_many_session_tokens"),
+        (400, Some("invalid_end_user"), "invalid_end_user"),
+        // A router with no such call answers with no code of its own.
+        (404, None, "session_token_unavailable"),
+    ] {
+        let (fake, state, session) = fresh().await;
+        fake.script.lock().session_token_refusal = Some((status, code));
+        fake.plan(vec![started(), ended("done", "はい", json!([]))]);
+
+        let events = run_turn(&state, request(&session, "こんにちは")).await;
+
+        let words: String = events.iter().filter_map(|event| event["content"].as_str()).collect();
+        assert!(words.contains("エラー") && words.contains(said_of), "{status}: the user is told the code: {words}");
+        assert_eq!(types(&events).last(), Some(&"done"));
+        let script = fake.script.lock();
+        assert!(script.started.is_empty(), "{status}: no turn is started under the app's token: {:?}", script.started);
+        assert!(script.tokens.is_empty() && script.uploads.is_empty(), "{status}: nothing is sent in the app's name");
+        assert!(script.turns.len() == 1, "{status}: the planned turn is left unplayed");
+    }
+}
+
+/// The same for what is asked of the router outside a turn in the user's name:
+/// the picture's description and the voice's transcription.
+#[tokio::test]
+async fn the_short_token_is_the_only_way_to_the_user_scoped_calls_too() {
+    let (fake, state, _session) = fresh().await;
+    let capabilities: ai_router_client::Capabilities = serde_json::from_value(super::fake_turns::capabilities()).unwrap();
+    state.liveness.set_router(crate::services::ai_router::RouterState::answered(&fake.url, capabilities));
+    fake.script.lock().session_token_refusal = Some((403, Some("session_token_not_allowed")));
+    let error = super::router_vision::describe(&state, BOB, b"png", "image/png", "what", Some("gemma")).await.unwrap_err();
+    assert!(error.contains("session_token_not_allowed"), "{error}");
+    assert!(fake.script.lock().chats.is_empty(), "the description is not asked of the router under the app's token");
+}
+
 /// A turn that kept nothing (its stream was lost) is read from the rows' text,
 /// and a row that holds the router's record is read from that.
 #[tokio::test]

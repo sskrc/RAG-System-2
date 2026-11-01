@@ -65,41 +65,48 @@ impl RouterSessions {
     }
 }
 
-/// The router as one conversation's end user is to ask it: with a short token
-/// of its own, or, when the router will not make one, with this server's
-/// token and the end user named in each request.
-#[derive(Clone)]
-pub(super) struct RouterLine {
-    pub client: RouterClient,
-    /// The end user to name in a request: none when the token holds it.
-    pub end_user: Option<String>,
-}
-
-/// The router, for a conversation. The words of why not when there is none to
-/// ask.
-pub(super) async fn router_line(state: &ServerChat, end_user: &str) -> Result<RouterLine, String> {
+/// The router, as one conversation's end user is to ask it: with a short token
+/// of that user's own. The words of why not when there is none to ask.
+///
+/// There is no other way. The files and the cards of a short token are its
+/// user's (`the_files_of_a_short_token_are_its_users`); this server's own
+/// token holds none of a user's, and may use more than a user's turn needs
+/// (the chat's tools, the MCP servers). A router that will not make the
+/// short token is therefore not asked at all, and the user is told the code
+/// of why (ai-router-finishing-2026-11-01.md).
+pub(super) async fn router_line(state: &ServerChat, end_user: &str) -> Result<RouterClient, String> {
     let settings = state.settings.current();
     let (url, token) = (settings.ai_router_url.as_str(), settings.ai_router_token.as_str());
     let Some(base) = RouterClient::of(&state.app.clients, url, token) else {
         return Err("AI-Router がつながっていません。設定の AI-Router に URL とトークンを入れてください。".to_string());
     };
     if let Some(short) = state.chat.router_sessions.cached(end_user).and_then(|short| RouterClient::of(&state.app.clients, url, &short)) {
-        return Ok(RouterLine { client: short, end_user: None });
+        return Ok(short);
     }
     let request = SessionTokenRequest { end_user: end_user.to_string(), ttl_seconds: Some(SESSION_TOKEN_SECONDS), narrow: None };
-    match base.create_session_token(&request).await {
-        Ok(made) => {
-            state.chat.router_sessions.remember(end_user, &made.token, made.expires_at);
-            match RouterClient::of(&state.app.clients, url, &made.token) {
-                Some(short) => Ok(RouterLine { client: short, end_user: None }),
-                None => Ok(RouterLine { client: base, end_user: Some(end_user.to_string()) }),
-            }
-        }
-        Err(error) if error.is_unreachable() || error.is_temporary() => Err(router_trouble(&error)),
+    let made = match base.create_session_token(&request).await {
+        Ok(made) => made,
         Err(error) => {
-            tracing::warn!(%error, "AI chat: the router would not make a short token: the turn goes under this server's token");
-            Ok(RouterLine { client: base, end_user: Some(end_user.to_string()) })
+            tracing::warn!(%error, "AI chat: the router would not make a short token: no turn is started");
+            return Err(session_token_trouble(&error));
         }
+    };
+    state.chat.router_sessions.remember(end_user, &made.token, made.expires_at);
+    RouterClient::of(&state.app.clients, url, &made.token).ok_or_else(|| "AI-Router が返した利用者ごとのトークンを使えません (session_token_unusable)。".to_string())
+}
+
+/// What the user is told when the router will not make a short token for
+/// them: the router's code, in words. A token that the router's policy does
+/// not let make one (`session_token_not_allowed`) and a router that has no
+/// such call (an older one, answering with no code) are told apart from one
+/// that is away or busy.
+pub(super) fn session_token_trouble(error: &RouterError) -> String {
+    match error.code() {
+        Some("session_token_not_allowed") => "AI-Router のトークンの方針が、利用者ごとのトークンを作ることを許していません (session_token_not_allowed)。このサーバーのトークンを、短いトークンを作れるものにしてください。".to_string(),
+        Some("too_many_session_tokens") => "利用者ごとのトークンが、AI-Router の上限まで作られています (too_many_session_tokens)。しばらくしてからもう一度送ってください。".to_string(),
+        Some(code @ ("invalid_end_user" | "invalid_ttl" | "narrowing_widens" | "invalid_session_token_request")) => format!("AI-Router が利用者ごとのトークンの作成を受け付けませんでした ({code})。"),
+        _ if error.is_unreachable() || error.is_temporary() || error.is_invalid_token() => router_trouble(error),
+        code => format!("AI-Router が利用者ごとのトークンを作れませんでした ({})。AI-Router のバージョンとトークンの方針を確かめてください。", code.unwrap_or("session_token_unavailable")),
     }
 }
 
@@ -218,7 +225,6 @@ pub(super) struct TurnShape<'a> {
     pub always_allow: &'a [String],
     pub instructions: &'a str,
     pub app_prompt: &'a ai_harness::AppRules,
-    pub end_user: Option<&'a str>,
     pub language: language::Language,
     pub thinking: Option<bool>,
     pub thinking_level: Option<crate::common::thinking::ThinkingLevel>,
@@ -241,9 +247,6 @@ pub(super) fn turn_body(shape: &TurnShape<'_>) -> Value {
     let fields = body.as_object_mut().expect("an object");
     if let Some(builtin) = &shape.builtin {
         fields.insert("builtin".to_string(), json!(builtin));
-    }
-    if let Some(end_user) = shape.end_user {
-        fields.insert("end_user".to_string(), json!(end_user));
     }
     if let Some(thinking) = shape.thinking {
         fields.insert("thinking".to_string(), json!(thinking));
@@ -330,7 +333,7 @@ impl OurHost {
 struct Reading<'a> {
     state: &'a ServerChat,
     uid: u32,
-    line: &'a RouterLine,
+    router: &'a RouterClient,
     tx: &'a mpsc::Sender<Value>,
     control: &'a Control,
     session_id: Option<&'a str>,
@@ -373,7 +376,7 @@ impl Reading<'_> {
                     read.stopped = true;
                     stop_sent_at = Some(tokio::time::Instant::now());
                     if !read.turn_id.is_empty() {
-                        if let Err(error) = self.line.client.stop_turn(&read.turn_id).await {
+                        if let Err(error) = self.router.stop_turn(&read.turn_id).await {
                             tracing::debug!(%error, "AI chat: the router was not told to stop");
                         }
                     }
@@ -397,7 +400,7 @@ impl Reading<'_> {
                     }
                     attempts += 1;
                     tokio::time::sleep(Duration::from_millis(500 * attempts as u64)).await;
-                    match self.line.client.follow_turn(&read.turn_id, Some(last_seq)).await {
+                    match self.router.follow_turn(&read.turn_id, Some(last_seq)).await {
                         Ok(again) => stream = again,
                         Err(error) => {
                             tracing::warn!(%error, "AI chat: the turn's stream could not be taken up again");
@@ -464,7 +467,7 @@ impl Reading<'_> {
     /// Answers the call of one of our tools on a task of its own: the router
     /// may ask for several at once, and the stream goes on being read.
     fn spawn_call(&self, calls: &mut JoinSet<()>, turn_id: String, call: HostToolCall) {
-        let (host, client) = (self.host.clone(), self.line.client.clone());
+        let (host, client) = (self.host.clone(), self.router.clone());
         let (stop, alive) = (self.control.stop.clone(), self.control.alive.clone());
         calls.spawn(run_turn_bound(stop, alive, async move {
             let call_id = call.call_id.clone();
@@ -587,8 +590,8 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     // One end user to the router is one user of ours: its fair order and its
     // files and cards are the user's, across their conversations.
     let end_user = uid.to_string();
-    let line = match router_line(&state, &end_user).await {
-        Ok(line) => line,
+    let router = match router_line(&state, &end_user).await {
+        Ok(router) => router,
         Err(words) => return fail_before_turn(&tx, &words).await,
     };
     let Some(model) = model_to_ask(&state, request.model_id.as_deref()) else {
@@ -609,7 +612,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
 
     // What the message carries: pictures and recordings go to the router, the
     // rest is words in the message.
-    let sent = match super::router_files::send_attachments(&state, &line.client, uid, &request).await {
+    let sent = match super::router_files::send_attachments(&state, &router, uid, &request).await {
         Ok(sent) => sent,
         Err(words) => {
             if let Some((_, record, session)) = decision.as_ref() {
@@ -669,7 +672,6 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         always_allow: &always_allow,
         instructions: &instructions,
         app_prompt: &app_prompt,
-        end_user: line.end_user.as_deref(),
         language,
         thinking: request.thinking,
         thinking_level: request.thinking_level,
@@ -679,9 +681,9 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     let started = match decision.as_ref() {
         Some((decision, _, _)) => {
             body["decision"] = decision.body.clone();
-            line.client.decide(&decision.turn_id, &body).await
+            router.decide(&decision.turn_id, &body).await
         }
-        None => line.client.start_turn(&body).await,
+        None => router.start_turn(&body).await,
     };
     let stream = match started {
         Ok(stream) => stream,
@@ -711,7 +713,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     let reading = Reading {
         state: &state,
         uid,
-        line: &line,
+        router: &router,
         tx: &tx,
         control: &control,
         session_id: session_id.as_deref(),
@@ -719,7 +721,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     };
     let read = reading.read(stream, &opening).await;
     let turn = opening.opened.lock().ok().and_then(|slot| slot.clone());
-    finish(&state, &line, &tx, &control, turn.as_ref(), read, &request).await;
+    finish(&state, &router, &tx, &control, turn.as_ref(), read, &request).await;
 }
 
 /// Opens the turn in the conversation: the user's message and the empty
@@ -775,7 +777,7 @@ fn failed_run_note(state: &ServerChat, uid: u32, request: &ChatRequest) -> Optio
 
 /// The turn is over: what the router said at its end is written into the
 /// conversation, and the screen is told it is closed.
-async fn finish(state: &ServerChat, line: &RouterLine, tx: &mpsc::Sender<Value>, control: &Control, turn: Option<&OpenTurn>, read: Read, request: &ChatRequest) {
+async fn finish(state: &ServerChat, router: &RouterClient, tx: &mpsc::Sender<Value>, control: &Control, turn: Option<&OpenTurn>, read: Read, request: &ChatRequest) {
     let Some(end) = read.end else {
         // The stream ended and the router has nothing more to say of it.
         // What streamed is the answer, as far as it went; a turn that was not
@@ -805,7 +807,7 @@ async fn finish(state: &ServerChat, line: &RouterLine, tx: &mpsc::Sender<Value>,
 
     // The files the router's tools made are the conversation's from now on.
     if let (Some(turn), false) = (turn, read.files.is_empty()) {
-        let brought = super::router_files::bring_in(state, &line.client, &turn.record.session_id, &turn.record.assistant_message_id, &read.files).await;
+        let brought = super::router_files::bring_in(state, router, &turn.record.session_id, &turn.record.assistant_message_id, &read.files).await;
         if !brought.is_empty() {
             let shown = json!({"type": "tool_result", "tool": "files", "call_id": format!("files-{}", read.turn_id), "step": 0, "content": "", "generated": brought});
             ledger.trace.push(shown.clone());

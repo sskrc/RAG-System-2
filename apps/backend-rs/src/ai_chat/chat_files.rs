@@ -120,10 +120,7 @@ pub(super) async fn read_text(file: &ChatFile, max_chars: usize) -> Result<Strin
     if is_document_extension(&ext) {
         // Its words, not its bytes (a PDF's bytes are no text), whatever MIME
         // type it was sent as.
-        let bytes = super::args::read_capped(&file.path, super::fs_helpers::read_tool_max_file_bytes())
-            .await
-            .map_err(ToolError::final_error)?;
-        return super::attachments::document_words(&file.name, bytes, max_chars).await.map_err(ToolError::final_error);
+        return super::fs_helpers::read_document_words(&file.name, &file.path, max_chars).await;
     }
     let is_text = file.kind == "text"
         || file.mime.starts_with("text/")

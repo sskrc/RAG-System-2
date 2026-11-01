@@ -47,7 +47,8 @@ ai_router_token_for_backend() {
 # The token the index workers ask AI-Router with (AI_ROUTER_WORKER_TOKEN of the
 # settings): the operator's, else the one the setup made for them
 # (make_first_ai_router_tokens, `rag-index`), as ai_router_token_for_backend. Empty
-# when there is none: the workers then use the backend's.
+# when there is none: the workers then ask no router (the backend's token is not
+# theirs: it may use the chat's tools, ai-router-finishing-2026-11-01.md).
 ai_router_token_for_workers() {
   if [[ -n "${AI_ROUTER_WORKER_TOKEN:-}" ]]; then
     printf '%s' "$AI_ROUTER_WORKER_TOKEN"

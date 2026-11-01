@@ -48,6 +48,9 @@ pub struct Script {
     pub opened: Vec<String>,
     pub closed: Vec<String>,
     pub renewals: usize,
+    /// The end users the short tokens were made for, and the short tokens a call was made under.
+    pub short_tokens_made: Vec<String>,
+    pub short_tokens_used: Vec<String>,
     next_window: usize,
 }
 
@@ -69,6 +72,8 @@ impl Script {
             opened: Vec::new(),
             closed: Vec::new(),
             renewals: 0,
+            short_tokens_made: Vec::new(),
+            short_tokens_used: Vec::new(),
             next_window: 0,
         }
     }
@@ -109,6 +114,7 @@ impl FakeRouter {
         let script = Arc::new(Mutex::new(Script::new()));
         let app = axum::Router::new()
             .route("/v1/capabilities", get(capabilities_route))
+            .route("/v1/session-tokens", post(session_token_route))
             .route("/v1/embeddings", post(embeddings_route))
             .route("/v1/windows", post(open_window_route))
             .route("/v1/windows/:id/renew", post(renew_route))
@@ -150,7 +156,11 @@ fn error(status: u16, code: &str) -> Response {
 /// The call is refused unless it is allowed: a token, and for a background
 /// call a window the router gave.
 fn refused(script: &Mutex<Script>, headers: &HeaderMap) -> Option<Response> {
-    if headers.get("authorization").and_then(|value| value.to_str().ok()) != Some(&format!("Bearer {TOKEN}")) {
+    // The app's token, or a short token the router made for a user of the app.
+    let bearer = headers.get("authorization").and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or_default();
+    if bearer.starts_with("airs_") {
+        script.lock().short_tokens_used.push(bearer.to_string());
+    } else if bearer != TOKEN {
         return Some(error(401, "invalid_token"));
     }
     let batch = headers.get("x-ai-priority").and_then(|value| value.to_str().ok()) == Some("batch");
@@ -160,6 +170,16 @@ fn refused(script: &Mutex<Script>, headers: &HeaderMap) -> Option<Response> {
         return Some(error(429, "window_required"));
     }
     script.fail_with.map(|status| error(status, "upstream_error"))
+}
+
+/// `POST /v1/session-tokens`: a short token for the user the app names; only the app's token makes one.
+async fn session_token_route(State(script): Shared, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    if headers.get("authorization").and_then(|value| value.to_str().ok()) != Some(&format!("Bearer {TOKEN}")) {
+        return error(403, "session_token_not_allowed");
+    }
+    let end_user = body["end_user"].as_str().unwrap_or_default().to_string();
+    script.lock().short_tokens_made.push(end_user.clone());
+    Json(json!({"token": format!("airs_{end_user}"), "end_user": end_user, "expires_at": crate::common::util::unix_now_secs_i64() + 1800, "ttl_seconds": 1800})).into_response()
 }
 
 async fn capabilities_route(State(script): Shared, headers: HeaderMap) -> Response {

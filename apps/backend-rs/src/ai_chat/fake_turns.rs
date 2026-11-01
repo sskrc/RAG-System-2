@@ -56,6 +56,9 @@ pub(super) struct Script {
     pub follows: Vec<u64>,
     /// The ends users the short tokens were made for.
     pub end_users: Vec<String>,
+    /// What the fake answers to a short token's making when it will not make one: the status and the
+    /// router's code (none: an answer that is not the router's error shape).
+    pub session_token_refusal: Option<(u16, Option<&'static str>)>,
     /// The files given to it (name, bytes), and the ones it can give back.
     pub uploads: Vec<(String, usize)>,
     pub files: HashMap<String, Vec<u8>>,
@@ -291,6 +294,14 @@ async fn chat_route(State(shared): State<Shared>, Json(body): Json<Value>) -> Re
 }
 
 async fn session_token_route(State(shared): State<Shared>, Json(body): Json<Value>) -> Response {
+    let refusal = shared.script.lock().session_token_refusal;
+    if let Some((status, code)) = refusal {
+        let status = StatusCode::from_u16(status).unwrap();
+        return match code {
+            Some(code) => (status, Json(json!({"error": {"code": code}}))).into_response(),
+            None => (status, "not here").into_response(),
+        };
+    }
     let end_user = body["end_user"].as_str().unwrap_or_default().to_string();
     shared.script.lock().end_users.push(end_user.clone());
     let expires = crate::common::util::unix_now_secs_i64() + 1800;

@@ -108,9 +108,9 @@ pub(crate) async fn transcribe_voice(state: &ServerChat, uid: u32, recording: Ve
 
     // The router puts it before the index (`interactive`) under this user's
     // name, and whisper's model is its to load.
-    let line = super::router_turn::router_line(state, &uid.to_string()).await.map_err(VoiceRefusal::Failed)?;
+    let router = super::router_turn::router_line(state, &uid.to_string()).await.map_err(VoiceRefusal::Failed)?;
     let started = Instant::now();
-    let result = line.client.transcribe(Upload::bytes("voice.flac", audio), None, &CallOptions::class(ai_router_client::LeaseClass::Interactive)).await;
+    let result = router.transcribe(Upload::bytes("voice.flac", audio), None, &CallOptions::class(ai_router_client::LeaseClass::Interactive)).await;
     tracing::info!(uid, audio_seconds = seconds, elapsed_ms = started.elapsed().as_millis() as u64, ok = result.is_ok(), "voice input transcribed");
     let result = result.map_err(|error| {
         if error.is_temporary() || matches!(error.code(), Some("busy" | "model_busy" | "rows_busy" | "model_down")) {
@@ -178,11 +178,32 @@ mod tests {
         let asked = fake.asked("transcribe");
         assert_eq!(asked.len(), 1);
         assert_eq!(asked[0].class.as_deref(), Some("interactive"), "before the index");
+        assert_eq!(fake.script.lock().short_tokens_used, ["airs_1000"], "under the user's short token, not the app's");
         // Refused or answered, no audio is left behind (the other tests of
         // this module write none: they are refused before a file is made).
         assert!(transcribe_voice(&state, 1000, webm(65.0)).await.is_err());
         assert!(transcribe_voice(&state, 1000, b"not a recording at all".to_vec()).await.is_err());
         assert_eq!(scratch_files(), 0, "no audio is left behind");
+    }
+
+    /// A router that will not make the user's short token is not asked to
+    /// transcribe, whatever the reason (ai-router-finishing-2026-11-01.md).
+    #[tokio::test]
+    async fn a_router_that_will_not_make_the_short_token_is_not_asked_to_transcribe() {
+        let _alone = SERIAL.lock().await;
+        if !crate::common::converter::installed("ffmpeg") {
+            crate::common::converter::skipped("no ffmpeg");
+            return;
+        }
+        let fake = FakeRouter::start().await;
+        let state = chat_with_router(&fake, &[("whisper", "whisper", None)]);
+        // A token that is itself short may not make another: the router says no.
+        state.app.settings.save(&crate::common::settings::SettingsLayer { ai_router_token: Some("airs_x".to_string()), ..Default::default() }).unwrap();
+        match transcribe_voice(&state, 1000, webm(1.0)).await {
+            Err(VoiceRefusal::Failed(words)) => assert!(words.contains("session_token") || words.contains("トークン"), "{words}"),
+            other => panic!("{:?}", other.map(|words| words.text)),
+        }
+        assert!(fake.asked("transcribe").is_empty(), "nothing was asked under another token");
     }
 
     fn scratch_files() -> usize {
