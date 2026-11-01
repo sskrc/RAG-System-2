@@ -100,7 +100,7 @@ mod loop_boundary {
     /// need nothing of the server).
     const LOOP: &[&str] = &[
         "agent_step", "approval", "args", "ask_user", "config", "error_text", "events", "followup", "host_tools", "http_request", "image_copy",
-        "loop_guard", "loop_support", "mcp", "pending", "prompt", "provider", "result", "schema", "searxng", "simulation", "subagent",
+        "loop_guard", "llm_calls", "loop_support", "mcp", "pending", "prompt", "result", "schema", "searxng", "simulation", "subagent",
         "todo_tool", "tool_index", "tool_set", "tool_spec", "trace", "turn_loop", "turn_stop",
     ];
 
@@ -115,7 +115,7 @@ mod loop_boundary {
     /// them (the media tools become a host in B5).
     const SERVER_SIDE: &[&str] = &[
         "attachments", "chat_file_jobs", "chat_files", "context", "edit_match", "fs_helpers", "fs_host", "generation", "grep_tool", "live_turns",
-        "media", "media_host", "mod", "music", "operations", "persistence", "rag_search", "run_code", "runtime", "safety", "separation", "server_ports",
+        "media", "media_host", "mod", "music", "operations", "persistence", "provider", "rag_search", "run_code", "runtime", "safety", "separation", "server_ports",
         "status_payload", "text_diff", "tools", "turn_driver", "uploads", "util", "voice", "ytdlp_post",
     ];
 

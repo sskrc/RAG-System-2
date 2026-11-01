@@ -170,6 +170,7 @@ mod pending;
 mod persistence;
 mod prompt;
 mod run_code;
+mod llm_calls;
 mod provider;
 mod rag_search;
 mod result;
@@ -239,6 +240,7 @@ pub(crate) use status_info::{
 };
 use prompt::*;
 use run_code::*;
+use llm_calls::*;
 use provider::*;
 use result::*;
 use rag_search::*;
@@ -251,7 +253,7 @@ pub(crate) use runtime::{note_typing, run_operation, start_turn, OperationRefusa
 use safety::*;
 use schema::*;
 use searxng::*;
-pub(crate) use provider::make_ready;
+pub(crate) use llm_calls::make_ready;
 use subagent::*;
 use text_diff::*;
 use todo_tool::*;

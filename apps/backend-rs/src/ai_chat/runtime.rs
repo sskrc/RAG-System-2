@@ -482,7 +482,7 @@ mod stop_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_stopped_turn_keeps_what_was_shown() {
         let state = crate::api::test_support::test_chat();
-        let base = super::super::provider::test_server::slow_stream_server().await;
+        let base = super::super::llm_calls::test_server::slow_stream_server().await;
         let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
@@ -562,7 +562,7 @@ mod session_end_tests {
         binding: Option<TurnBinding>,
         cut: impl FnOnce(),
     ) -> crate::stores::ai_chat_store::ChatMessage {
-        let base = super::super::provider::test_server::slow_stream_server().await;
+        let base = super::super::llm_calls::test_server::slow_stream_server().await;
         let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
