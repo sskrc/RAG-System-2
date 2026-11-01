@@ -162,17 +162,17 @@ pub(super) fn is_web_search(name: &str) -> bool {
 /// (what `EditError` keeps from a row whose reads wait for a click is shown
 /// whole on the others), so a call of one counts as a read for the flag
 /// that makes a web search a card (security-review-2026-10-10.md SD-67).
-fn edits_storage(name: &str) -> bool {
-    class_of(name) == Some(ToolClass::EditText)
+fn edits_storage(index: &ToolIndex, name: &str) -> bool {
+    index.class(name) == Some(ToolClass::EditText)
 }
 
 /// Whether a call of `name` brings what the user can see into the
 /// conversation: a read tool, an edit tool (whose miss can quote the file),
 /// a task (its children read), or an MCP tool.
-pub(super) fn tool_reads(name: &str, arguments: &Value) -> bool {
-    reads_storage(name, arguments)
-        || edits_storage(name)
-        || matches!(class_of(name), Some(ToolClass::Delegate | ToolClass::HttpRequest))
+pub(super) fn tool_reads(index: &ToolIndex, name: &str, arguments: &Value) -> bool {
+    reads_storage(index, name, arguments)
+        || edits_storage(index, name)
+        || matches!(index.class(name), Some(ToolClass::Delegate | ToolClass::HttpRequest))
         || name.starts_with("mcp__")
 }
 
@@ -247,8 +247,8 @@ const READ_RESULT_CHARS: usize = DEFAULT_MAX_READ_CHARS;
 /// them from (`RUN_CODE_INPUT_KEYS`).
 /// Whether a call reads what the user can see: a read tool, or `run_code`
 /// with files to read (the classes of the table, `Tool::spec`).
-pub(super) fn reads_storage(name: &str, arguments: &Value) -> bool {
-    match class_of(name) {
+pub(super) fn reads_storage(index: &ToolIndex, name: &str, arguments: &Value) -> bool {
+    match index.class(name) {
         Some(ToolClass::Read) => true,
         Some(ToolClass::Code) => run_code_reads_inputs(arguments),
         _ => false,
@@ -267,6 +267,7 @@ pub(super) fn read_confirmation_card(
     language: super::language::Language,
 ) -> Option<ToolResult> {
     read_confirmation_card_seen_by(
+        &own_index(),
         row,
         &[row.id.as_str()],
         confirm,
@@ -296,6 +297,7 @@ pub(super) fn read_confirmation_card(
 /// that key "always allow": the child's too, since without the card the
 /// child's own model reads the result (SD-73).
 pub(super) fn read_confirmation_card_seen_by(
+    index: &ToolIndex,
     row: &crate::common::config::LlmModel,
     seen_by: &[&str],
     confirm: bool,
@@ -305,7 +307,7 @@ pub(super) fn read_confirmation_card_seen_by(
     policy: &ApprovalPolicy,
     language: super::language::Language,
 ) -> Option<ToolResult> {
-    if !confirm || !reads_storage(&call.name, &call.arguments) {
+    if !confirm || !reads_storage(index, &call.name, &call.arguments) {
         return None;
     }
     let key = row_approval_key(READ_TOOL_KIND, seen_by, Some(&call.name));
@@ -369,7 +371,7 @@ pub(super) async fn execute_read_tool_operation(
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let tool = field_str(args, "tool").unwrap_or("").to_string();
     let arguments = args.get("arguments").cloned().unwrap_or_else(|| json!({}));
-    if !reads_storage(&tool, &arguments) {
+    if !reads_storage(&own_index(), &tool, &arguments) {
         return Err(ToolError::final_error(format!("unsupported operation kind: {READ_TOOL_KIND} ({tool})")));
     }
     let call = ToolCall {
@@ -667,12 +669,12 @@ mod read_confirmation_tests {
                 let arguments = json!({"code": "print(open('a.csv').read())", key: value});
                 let card = read_confirmation_card(&row, true, &call("run_code", arguments.clone()), 1, "/", &ask, super::language::Language::Ja);
                 assert!(card.is_some(), "{key}: {arguments}");
-                assert!(tool_reads("run_code", &arguments), "{key}: {arguments}");
+                assert!(tool_reads(&own_index(), "run_code", &arguments), "{key}: {arguments}");
             }
             // An empty list is no input, whatever the key.
             let none = json!({"code": "print(1)", key: []});
             assert!(read_confirmation_card(&row, true, &call("run_code", none.clone()), 1, "/", &ask, super::language::Language::Ja).is_none(), "{key}");
-            assert!(!tool_reads("run_code", &none), "{key}");
+            assert!(!tool_reads(&own_index(), "run_code", &none), "{key}");
         }
     }
 
@@ -696,6 +698,7 @@ mod read_confirmation_tests {
         let ask = ApprovalPolicy::default();
         let read = call("read_file", json!({"target": "/a.txt"}));
         let card = read_confirmation_card_seen_by(
+            &own_index(),
             parent,
             &[parent.id.as_str(), child.id.as_str()],
             true,
@@ -716,7 +719,7 @@ mod read_confirmation_tests {
 
         let allowed = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:child+parent:read_file".to_string()].into() };
         let card_for = |row: &crate::common::config::LlmModel, seen: &[&str], policy: &ApprovalPolicy| {
-            read_confirmation_card_seen_by(row, seen, true, &read, 1, "/", policy, super::language::Language::Ja)
+            read_confirmation_card_seen_by(&own_index(), row, seen, true, &read, 1, "/", policy, super::language::Language::Ja)
         };
         assert!(card_for(parent, &["parent", "child"], &allowed).is_none());
         // The same pair named the other way round is the same key.
@@ -847,7 +850,7 @@ mod web_search_card_tests {
             ("mcp__searxng__web_search", true),
             ("todo_write", false),
         ] {
-            assert_eq!(tool_reads(name, &json!({})), reads, "{name}");
+            assert_eq!(tool_reads(&own_index(), name, &json!({})), reads, "{name}");
         }
     }
 

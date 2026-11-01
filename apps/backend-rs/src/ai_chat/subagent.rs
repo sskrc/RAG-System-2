@@ -210,8 +210,9 @@ pub(super) fn pick_subagent_row(
 /// Tools the child may call for `agent`, loaded or waiting to be (`ToolSet`).
 pub(super) async fn subagent_tools(state: &ChatContext, agent: &str, hosts: &HostToolSet) -> ToolSet {
     // No rows: a child is offered no `task`.
+    let index = hosts.index();
     ToolSet::for_turn_with(state, None, hosts).await.retain(|tool| {
-        let class = class_of(&tool.name);
+        let class = index.class(&tool.name);
         // The turn's own bookkeeping (the checklist, the files shown)
         // is the parent's, and so is asking the user: a child reports what
         // it could not decide.
@@ -237,7 +238,7 @@ fn subagent_system_prompt(
     let role = if spec.agent == "general" {
         format!(
             "このエージェントは編集を含む作業ができます。{}",
-            approval_instruction(approval)
+            approval_instruction(&tools.index, approval)
         )
     } else {
         "このエージェントは読み取り専用です。編集は提案せず、親が編集できるように対象 path・行番号・現在の内容を報告してください。".to_string()

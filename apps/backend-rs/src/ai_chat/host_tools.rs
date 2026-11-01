@@ -110,11 +110,13 @@ pub(super) struct HostEntry {
 pub struct HostToolSet {
     entries: Vec<HostEntry>,
     timeout: Duration,
+    /// The rows of the tools of the apps of this process (`with_own`).
+    own: Vec<ToolSpec>,
 }
 
 impl Default for HostToolSet {
     fn default() -> Self {
-        Self { entries: Vec::new(), timeout: HOST_CALL_TIMEOUT }
+        Self { entries: Vec::new(), timeout: HOST_CALL_TIMEOUT, own: Vec::new() }
     }
 }
 
@@ -147,8 +149,10 @@ impl HostToolSet {
                 if !callable_name(&spec.name) {
                     return Err(HostToolError::InvalidName(spec.name));
                 }
-                // The server's own app has the files' names; no other app may.
-                if (is_builtin_name(&spec.name) && !host.in_process()) || spec.name.starts_with("mcp__") {
+                // A name of the harness's table is not an app's to take. (A name
+                // of another app of the process is found when two are put in one
+                // set: it is given twice.)
+                if Tool::named(&spec.name).is_some() || spec.name.starts_with("mcp__") {
                     return Err(HostToolError::TakenByBuiltin(spec.name));
                 }
                 if entries.iter().any(|entry| entry.spec.name == spec.name) {
@@ -160,7 +164,7 @@ impl HostToolSet {
                 entries.push(HostEntry { host: host.clone(), spec });
             }
         }
-        Ok(Self { entries, timeout: HOST_CALL_TIMEOUT })
+        Ok(Self { entries, timeout: HOST_CALL_TIMEOUT, own: Vec::new() })
     }
 
     /// This set with one more app, put first: the tools of the server's own
@@ -175,7 +179,22 @@ impl HostToolSet {
         }
         let mut set = Self::new(hosts)?;
         set.timeout = self.timeout;
+        set.own = self.own.clone();
         Ok(set)
+    }
+
+    /// This set with one more app of the process, put first, and the rows of
+    /// its tools (`ToolIndex`): what the loop knows of a tool beyond what it
+    /// offers.
+    pub(super) fn with_own(&self, host: Arc<dyn HostTools>, specs: Vec<ToolSpec>) -> Result<Self, HostToolError> {
+        let mut set = self.with_host(host)?;
+        set.own = specs.into_iter().chain(self.own.iter().cloned()).collect();
+        Ok(set)
+    }
+
+    /// What the loop knows of each tool of this set by its name.
+    pub(super) fn index(&self) -> ToolIndex {
+        ToolIndex::new(self.own.clone())
     }
 
     /// How long one call may take (the tests').
@@ -740,7 +759,6 @@ mod tests {
         let one = |id: &str, name: &str, schema: &Value| -> Arc<dyn HostTools> { Arc::new(One(id.to_string(), name.to_string(), schema.clone())) };
         let error = |hosts: Vec<Arc<dyn HostTools>>| HostToolSet::new(hosts).unwrap_err();
 
-        assert_eq!(error(vec![one("a", "read_file", &object)]), HostToolError::TakenByBuiltin("read_file".into()));
         assert_eq!(error(vec![one("a", TOOL_SEARCH_TOOL, &object)]), HostToolError::TakenByBuiltin("tool_search".into()));
         assert_eq!(error(vec![one("a", "mcp__srv__tool", &object)]), HostToolError::TakenByBuiltin("mcp__srv__tool".into()), "every MCP tool is mcp__");
         for tool in Tool::ALL {
@@ -753,7 +771,7 @@ mod tests {
         let long = "x".repeat(65);
         assert_eq!(error(vec![one("a", &long, &object)]).code(), "host_tool_invalid_name");
         assert_eq!(error(vec![one("a", "x", &json!("not a schema"))]), HostToolError::InvalidSchema("x".into()));
-        assert_eq!(error(vec![one("a", "read_file", &object)]).code(), "host_tool_name_taken");
+        assert_eq!(error(vec![one("a", "run_code", &object)]).code(), "host_tool_name_taken");
 
         let ok = HostToolSet::new(vec![one("a", "x", &object), one("b", "y", &object)]).unwrap();
         assert!(ok.find("x").is_some() && ok.find("y").is_some() && ok.find("z").is_none());
@@ -770,7 +788,7 @@ mod tests {
         let hosts = set_of(&host);
         let mut tools = ToolSet::for_turn_with(&state, None, &hosts).await;
         let names = tools.names();
-        let built_in = ToolSet::from_offered(build_tool_definitions(&state, None).await).names();
+        let built_in = ToolSet::from_offered(build_tool_definitions(&state, None, &own_index()).await, own_index()).names();
         assert_eq!(names[..built_in.len()], built_in[..], "the built-in tools keep their places");
         assert_eq!(names[built_in.len()..], ["find_note", "save_note", "rename_note", "trash_note"]);
         assert!(!names.contains(&"archive_notes".to_string()));

@@ -193,6 +193,7 @@ pub enum Detail {
 }
 
 /// One tool's facts.
+#[derive(Clone)]
 pub struct ToolSpec {
     pub name: &'static str,
     /// What the tool is for, as the policy names it (`builtin:files`, ...).
@@ -220,6 +221,10 @@ pub struct ToolSpec {
     /// A call reports progress on its card and takes the GPU or a long wait:
     /// it never runs beside other reads (`AgentLoop::runs_alongside`).
     pub heavy: bool,
+    /// The place a call changes, read off its arguments (a path), for the
+    /// ledger of work left undone (`FileOperationLedger`): `Some(None)` when
+    /// the arguments name none. `None` for a tool that changes no place.
+    pub target: Option<fn(&Value) -> Option<String>>,
 }
 
 impl ToolSpec {
@@ -312,7 +317,7 @@ pub fn row(
     detail: Detail,
     sources: Sources,
 ) -> ToolSpec {
-    ToolSpec { name, provider, class, switch: switch.into(), definition, detail, sources, body: &[], guide: &[], job: None, defer: false, heavy: false }
+    ToolSpec { name, provider, class, switch: switch.into(), definition, detail, sources, body: &[], guide: &[], job: None, defer: false, heavy: false, target: None }
 }
 
 /// The built-in tools `offer` offers, in table order.
@@ -332,15 +337,6 @@ pub(super) fn offered_names(offer: &Offer) -> Vec<&'static str> {
     let files = FileTool::ALL.iter().copied().filter(|tool| tool.refusal(offer).is_none()).map(FileTool::name);
     let media = MediaTool::ALL.iter().copied().filter(|tool| tool.refusal(offer).is_none()).map(MediaTool::name);
     files.chain(media).chain(offered_tools(offer).into_iter().map(Tool::name)).collect()
-}
-
-/// The tools that ask first, for the prompt's sentence about cards: the
-/// files' (the app's) and the table's.
-pub(super) fn tools_that_ask_first() -> Vec<&'static str> {
-    let files = FileTool::ALL.iter().map(|tool| tool.spec());
-    let media = MediaTool::ALL.iter().map(|tool| tool.spec());
-    let table = Tool::ALL.iter().map(|tool| tool.spec());
-    files.chain(media).chain(table).filter(|spec| spec.class.asks_first()).map(|spec| spec.name).collect()
 }
 
 /// Why a tool call failed, and whether the same call could succeed if tried
@@ -433,7 +429,7 @@ mod tests {
         assert_eq!(defs.len(), specs.len());
         for (spec, def) in specs.iter().zip(&defs) {
             assert_eq!(def.name, spec.name);
-            assert!(spec_of(&def.name).is_some(), "{}", spec.name);
+            assert!(own_index().spec(&def.name).is_some(), "{}", spec.name);
         }
         let mut names = defs.iter().map(|def| def.name.as_str()).collect::<Vec<_>>();
         names.sort_unstable();
@@ -486,7 +482,7 @@ mod tests {
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local, image, music, separation, turbo]).to_string()));
         state.app.settings.save(&config).unwrap();
         let models = TurnModels::resolve(&state, None).unwrap();
-        let offered = build_tool_definitions(&state, Some(&models)).await;
+        let offered = build_tool_definitions(&state, Some(&models), &own_index()).await;
         let names = offered.iter().map(|def| def.name.as_str()).collect::<Vec<_>>();
         // Upscaling is offered where realesrgan-ncnn-vulkan is installed.
         let installed = crate::common::image_upscale::installed();
@@ -506,7 +502,7 @@ mod tests {
         let mut config = state.app.settings.stored();
         config.ai_chat_http_request_enabled = Some(false);
         state.app.settings.save(&config).unwrap();
-        let off = build_tool_definitions(&state, Some(&models)).await;
+        let off = build_tool_definitions(&state, Some(&models), &own_index()).await;
         assert!(off.iter().all(|def| def.name != HTTP_REQUEST_TOOL));
     }
 
@@ -653,7 +649,7 @@ mod tests {
         let state = crate::api::test_support::test_chat();
         let defs = everything_on(&state);
         let approval = ApprovalPolicy { full_access: false, auto_kinds: Default::default() };
-        let mut tools = ToolSet::from_offered(defs.clone());
+        let mut tools = ToolSet::from_offered(defs.clone(), own_index());
         let with = system_prompt(&tools, language::Language::Ja, &approval, None);
         assert!(with.contains("photo_search の query/queries には"), "{with}");
         assert!(!with.contains("使える model_id は次の候補だけです") && with.contains("  - image_upscale: "), "{with}");
@@ -661,7 +657,7 @@ mod tests {
         let loaded = tools.search(&call, 1);
         assert!(loaded.content.contains("使える model_id は次の候補だけです: ") && !loaded.content.contains("{image_upscale_models}"), "{}", loaded.content);
         let without = defs.into_iter().filter(|def| def.name != "photo_search").collect::<Vec<_>>();
-        let prompt = system_prompt(&ToolSet::from_offered(without), language::Language::Ja, &approval, None);
+        let prompt = system_prompt(&ToolSet::from_offered(without, own_index()), language::Language::Ja, &approval, None);
         assert!(!prompt.contains("photo_search の query/queries には"), "{prompt}");
         assert!(prompt.contains("edit_file_replace, edit_file_lines, write_file"), "the tools that ask first: {prompt}");
     }
@@ -676,7 +672,7 @@ mod tests {
             ["search_rag", "search_files", "list_files", "list_chat_files", "read_file", "open_original_file", "inspect_file", GREP_TOOL_NAME, "photo_search", MEDIA_TRANSCRIPT_TOOL, VIDEO_FRAMES_TOOL]
         );
         assert_eq!(
-            tools_that_ask_first(),
+            own_index().asking_first(),
             ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "save_chat_files", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale", "generate_image", "generate_music", "generate_music_turbo", "cover_music", "separate_audio"]
         );
     }

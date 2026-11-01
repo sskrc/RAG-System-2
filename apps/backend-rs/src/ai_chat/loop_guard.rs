@@ -13,16 +13,9 @@ const REFUSAL_MARKER: &str = "これ以上同じ引数では実行しません";
 /// Failures of one signature before the call is refused.
 const REPEAT_LIMIT: usize = 2;
 
-/// Arguments that carry what a call writes rather than where
-/// (`ToolSpec::body`). A retry that only rewrites the body fails the same
-/// way, so the signature leaves them out.
-fn body_arguments(tool: &str) -> &'static [&'static str] {
-    spec_of(tool).map_or(&[], |spec| spec.body)
-}
-
 /// What counts as "the same call" for the repeat guard.
-pub(super) fn call_signature(name: &str, arguments: &Value) -> String {
-    let body = body_arguments(name);
+pub(super) fn call_signature(index: &ToolIndex, name: &str, arguments: &Value) -> String {
+    let body = index.body_arguments(name);
     let args = match arguments {
         Value::Object(map) if !body.is_empty() => {
             let mut map = map.clone();
@@ -48,12 +41,12 @@ impl RepeatGuard {
     /// The error to return instead of running the call, once it has failed
     /// often enough. It repeats the last real error: "do not repeat" alone
     /// was read by the model as "the system cannot write this content twice".
-    pub(super) fn refusal(&self, tool: &str, signature: &str) -> Option<ToolError> {
+    pub(super) fn refusal(&self, index: &ToolIndex, tool: &str, signature: &str) -> Option<ToolError> {
         let (count, last_error) = self.failures.get(signature)?;
         if *count < REPEAT_LIMIT {
             return None;
         }
-        let body_note = if body_arguments(tool).is_empty() {
+        let body_note = if index.body_arguments(tool).is_empty() {
             ""
         } else {
             " 書き込む内容だけを変えた呼び出しも同じ引数とみなします。"
@@ -93,27 +86,16 @@ pub(super) struct FileOperationLedger {
     failed: Vec<FailedFileOperation>,
 }
 
-/// The path a file operation is about: `None` for any other tool,
-/// `Some(None)` when the arguments name none.
-fn operation_path(tool: &str, args: &Value) -> Option<Option<String>> {
-    let path = match FileTool::named(tool)? {
-        FileTool::WriteFile => write_file_destination(args).ok().or_else(|| {
-            field_str_any(args, &["target", "path", "file", "filename", "name"])
-                .map(normalize_virtual_path)
-        }),
-        FileTool::EditFileReplace | FileTool::EditFileLines | FileTool::DeleteFile | FileTool::MoveFile => {
-            field_str_any(args, &["target", "path", "file"]).map(normalize_virtual_path)
-        }
-        FileTool::CreateDirectory => directory_target(args).ok().map(normalize_virtual_path),
-        _ => return None,
-    };
-    Some(path)
+/// The path a call that changes a place is about: `None` for any other
+/// tool, `Some(None)` when the arguments name none (`ToolSpec::target`).
+fn operation_path(index: &ToolIndex, tool: &str, args: &Value) -> Option<Option<String>> {
+    index.spec(tool)?.target.map(|target| target(args))
 }
 
 /// Operations that can stand in for each other: a failed `write_file` is
 /// done once the same file is edited instead (the tools that edit text).
-fn family(tool: &str) -> &str {
-    match class_of(tool) {
+fn family<'a>(index: &ToolIndex, tool: &'a str) -> &'a str {
+    match index.class(tool) {
         Some(ToolClass::EditText) => "content",
         _ => tool,
     }
@@ -130,15 +112,15 @@ impl FileOperationLedger {
     /// Notes how a call ended. A failure stays until the same kind of
     /// operation succeeds on its path (or below it); a failure that named no
     /// path, until the same kind succeeds anywhere.
-    pub(super) fn record(&mut self, tool: &str, args: &Value, error: Option<&str>) {
-        let Some(path) = operation_path(tool, args) else {
+    pub(super) fn record(&mut self, index: &ToolIndex, tool: &str, args: &Value, error: Option<&str>) {
+        let Some(path) = operation_path(index, tool, args) else {
             return;
         };
-        let kind = family(tool);
+        let kind = family(index, tool);
         match error {
             Some(error) => {
                 self.failed
-                    .retain(|item| family(&item.tool) != kind || item.path != path);
+                    .retain(|item| family(index, &item.tool) != kind || item.path != path);
                 self.failed.push(FailedFileOperation {
                     tool: tool.to_string(),
                     path,
@@ -146,7 +128,7 @@ impl FileOperationLedger {
                 });
             }
             None => self.failed.retain(|item| {
-                if family(&item.tool) != kind {
+                if family(index, &item.tool) != kind {
                     return true;
                 }
                 match (&item.path, &path) {
@@ -220,37 +202,37 @@ mod tests {
 
     #[test]
     fn a_rewritten_body_is_still_the_same_call() {
-        let a = call_signature(
+        let a = call_signature(&own_index(), 
             "write_file",
             &json!({"target": "/GemmaTest", "filename": "index.html", "content": "<p>1</p>"}),
         );
-        let b = call_signature(
+        let b = call_signature(&own_index(), 
             "write_file",
             &json!({"target": "/GemmaTest", "filename": "index.html", "content": "<p>2</p>"}),
         );
         assert_eq!(a, b);
-        let elsewhere = call_signature(
+        let elsewhere = call_signature(&own_index(), 
             "write_file",
             &json!({"target": "/GemmaTest/index.html", "content": "<p>2</p>"}),
         );
         assert_ne!(a, elsewhere);
         // Where nothing is a body, every argument counts.
         assert_ne!(
-            call_signature("run_code", &json!({"code": "print(1)"})),
-            call_signature("run_code", &json!({"code": "print(2)"}))
+            call_signature(&own_index(), "run_code", &json!({"code": "print(1)"})),
+            call_signature(&own_index(), "run_code", &json!({"code": "print(2)"}))
         );
     }
 
     #[test]
     fn the_refusal_names_the_error_it_repeats() {
-        let mut ctx = ChatSessionState::default();
+        let mut ctx = ChatSessionState { tools: own_index(), ..Default::default() };
         let call = ToolCall { id: "c".to_string(), name: "write_file".to_string(), arguments: json!({"target": "/a"}) };
-        let signature = call_signature("write_file", &call.arguments);
+        let signature = call_signature(&own_index(), "write_file", &call.arguments);
         let failed = || ToolResult::err("write_file", "c", 1, "/a はフォルダです。".to_string());
         ctx.note_failed_call(&call, signature.clone(), &failed());
-        assert!(ctx.repeat_guard.refusal("write_file", &signature).is_none());
+        assert!(ctx.repeat_guard.refusal(&own_index(), "write_file", &signature).is_none());
         ctx.note_failed_call(&call, signature.clone(), &failed());
-        let refusal = ctx.repeat_guard.refusal("write_file", &signature).expect("refused");
+        let refusal = ctx.repeat_guard.refusal(&own_index(), "write_file", &signature).expect("refused");
         assert!(refusal.message.contains("/a はフォルダです。"), "{}", refusal.message);
 
         // The refusal is told as final, and is not a failure of its own: it
@@ -258,21 +240,21 @@ mod tests {
         let refused = ToolResult::err("write_file", "c", 1, refusal);
         assert_eq!(refused.retryable, Some(false));
         ctx.note_failed_call(&call, signature.clone(), &refused);
-        assert!(ctx.repeat_guard.refusal("write_file", &signature).unwrap().message.contains("/a はフォルダです。"));
+        assert!(ctx.repeat_guard.refusal(&own_index(), "write_file", &signature).unwrap().message.contains("/a はフォルダです。"));
         assert_eq!(ctx.file_operations.failed.len(), 1);
 
         ctx.repeat_guard.forget();
-        assert!(ctx.repeat_guard.refusal("write_file", &signature).is_none());
+        assert!(ctx.repeat_guard.refusal(&own_index(), "write_file", &signature).is_none());
     }
 
     #[test]
     fn a_failure_stays_open_until_the_same_path_goes_through() {
         let mut ledger = FileOperationLedger::default();
         let folder_and_name = json!({"target": "/GemmaTest", "filename": "style.css"});
-        ledger.record("write_file", &json!({"target": "/GemmaTest"}), Some("/GemmaTest はフォルダです。"));
-        ledger.record("write_file", &folder_and_name, Some("保存先フォルダがありません"));
-        ledger.record("write_file", &json!({"content": "x"}), Some("target が必要です。"));
-        ledger.record("search_files", &json!({"query": "x"}), Some("boom"));
+        ledger.record(&own_index(), "write_file", &json!({"target": "/GemmaTest"}), Some("/GemmaTest はフォルダです。"));
+        ledger.record(&own_index(), "write_file", &folder_and_name, Some("保存先フォルダがありません"));
+        ledger.record(&own_index(), "write_file", &json!({"content": "x"}), Some("target が必要です。"));
+        ledger.record(&own_index(), "search_files", &json!({"query": "x"}), Some("boom"));
         assert_eq!(ledger.failed.len(), 3);
 
         let todos = vec![
@@ -288,17 +270,17 @@ mod tests {
         assert!(text.contains("ユーザーには見えていません"), "{text}");
 
         // Making the folder is not writing the file.
-        ledger.record("create_directory", &json!({"target": "/GemmaTest/"}), None);
+        ledger.record(&own_index(), "create_directory", &json!({"target": "/GemmaTest/"}), None);
         assert_eq!(ledger.failed.len(), 3);
         // The file inside the folder that was mistaken for the file settles
         // that failure, the path-less one, and its own.
-        ledger.record("edit_file_lines", &json!({"target": "/GemmaTest/style.css"}), None);
+        ledger.record(&own_index(), "edit_file_lines", &json!({"target": "/GemmaTest/style.css"}), None);
         assert!(ledger.failed.is_empty(), "{:?}", ledger.failed);
         assert!(unfinished_work_reprompt(&ledger, &todos[..1], super::language::Language::Ja).is_none());
 
         // Another file does not settle this one.
-        ledger.record("write_file", &json!({"target": "/a/index.html"}), Some("boom"));
-        ledger.record("write_file", &json!({"target": "/a/other.html"}), None);
+        ledger.record(&own_index(), "write_file", &json!({"target": "/a/index.html"}), Some("boom"));
+        ledger.record(&own_index(), "write_file", &json!({"target": "/a/other.html"}), None);
         assert_eq!(ledger.failed.len(), 1);
     }
 }

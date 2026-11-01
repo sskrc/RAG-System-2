@@ -101,7 +101,7 @@ mod loop_boundary {
     const LOOP: &[&str] = &[
         "agent_step", "approval", "args", "ask_user", "config", "events", "followup", "host_tools", "http_request", "image_copy",
         "loop_guard", "loop_support", "mcp", "pending", "prompt", "provider", "result", "schema", "searxng", "simulation", "subagent",
-        "todo_tool", "tool_set", "tool_spec", "trace", "turn_loop", "util",
+        "todo_tool", "tool_index", "tool_set", "tool_spec", "trace", "turn_loop", "util",
     ];
 
     /// The files on the server's side, which the loop does not name (it is

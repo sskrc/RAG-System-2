@@ -51,16 +51,16 @@ pub async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatSessionS
 }
 
 /// Whether a result's sources are sources of the answer (`ToolSpec::sources`).
-pub fn should_merge_sources(tool_name: &str) -> bool {
-    spec_of(tool_name).is_some_and(|spec| spec.sources != Sources::Dropped)
+pub fn should_merge_sources(index: &ToolIndex, tool_name: &str) -> bool {
+    index.spec(tool_name).is_some_and(|spec| spec.sources != Sources::Dropped)
 }
 
 /// Whether a result's sources go out with its event.
-pub fn should_send_sources(tool_name: &str) -> bool {
-    spec_of(tool_name).is_some_and(|spec| spec.sources == Sources::Kept)
+pub fn should_send_sources(index: &ToolIndex, tool_name: &str) -> bool {
+    index.spec(tool_name).is_some_and(|spec| spec.sources == Sources::Kept)
 }
 
-pub fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> ToolResult {
+pub fn event_result_for_user(index: &ToolIndex, tool_name: &str, mut result: ToolResult) -> ToolResult {
     let status_text = if result.error.is_some() {
         "Tool execution failed."
     } else {
@@ -113,7 +113,7 @@ pub fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> ToolRes
         }
         result.raw = None;
     }
-    if !should_send_sources(tool_name) {
+    if !should_send_sources(index, tool_name) {
         result.sources.clear();
         result.source_count = None;
     }
@@ -128,8 +128,8 @@ pub fn is_outside_tool_event(tool_name: &str) -> bool {
 
 /// The line next to a running call: the tool's own (`Detail::Own`), or the
 /// arguments its row shows; anything else as compact JSON.
-pub fn tool_call_detail(tool_name: &str, arguments: &Value) -> String {
-    match spec_of(tool_name).map(|spec| spec.detail) {
+pub fn tool_call_detail(index: &ToolIndex, tool_name: &str, arguments: &Value) -> String {
+    match index.spec(tool_name).map(|spec| spec.detail) {
         Some(Detail::Own(detail)) => return detail(arguments),
         Some(Detail::Args(keys)) => {
             if let Some(detail) = shown_arguments(keys, arguments) {

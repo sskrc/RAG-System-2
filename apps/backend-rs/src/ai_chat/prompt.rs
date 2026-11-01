@@ -248,18 +248,16 @@ pub(super) fn system_prompt(
 ) -> String {
     let tool_names = tools.names().join(", ");
     let reply_instruction = language.reply_instruction();
-    let approval_instruction = approval_instruction(approval);
+    let approval_instruction = approval_instruction(&tools.index, approval);
     let user_section = custom.map(user_instructions_section).unwrap_or_default();
     // The lines about each tool loaded, in the table's order (`ToolSpec::guide`);
     // a deferred tool's come with its definition (`ToolSet::search`), and the
     // deferred ones are named after them.
     let offered = tools.loaded().iter().map(|tool| tool.name.as_str()).collect::<HashSet<_>>();
-    let files = FileTool::ALL.iter().map(|tool| tool.spec());
-    let media = MediaTool::ALL.iter().map(|tool| tool.spec());
-    let table = Tool::ALL.iter().map(|tool| tool.spec());
-    let tool_guide = files
-        .chain(media)
-        .chain(table)
+    let tool_guide = tools
+        .index
+        .specs()
+        .into_iter()
         .filter(|spec| offered.contains(spec.name))
         .flat_map(|spec| tool_guide_lines(&spec))
         .map(|line| format!("- {line}\n"))
@@ -287,11 +285,11 @@ pub(super) fn system_prompt(
 }
 
 /// How the destructive tools behave this turn (chat-agent-upgrade-2026-09-20.md).
-pub(super) fn approval_instruction(approval: &ApprovalPolicy) -> String {
+pub(super) fn approval_instruction(index: &ToolIndex, approval: &ApprovalPolicy) -> String {
     // The tools whose calls are cards (`ToolClass::asks_first`): the
     // yt-dlp lookups too, which send a request out like a download does
     // (security-review-2026-10-06.md SR-4).
-    let destructive = tools_that_ask_first().join(", ");
+    let destructive = index.asking_first().join(", ");
     if approval.full_access {
         return format!(
             "現在は【フルアクセス】モードです。{destructive} は確認なしにその場で実行され、結果が tool 結果の operation_result (auto_approved=full_access) として返ります。ユーザーは途中で止められないので、削除・上書き・移動の前に read_file / inspect_file / list_files で対象を確かめ、依頼された範囲だけを変更してください。実行後は待たずに次の作業へ進み、最後に何を変えたかをまとめてください。"
@@ -619,15 +617,15 @@ mod tests {
             name: "edit_file_replace".to_string(),
             arguments: json!({"target": "/s.txt", "search": "x", "replace": "y"}),
         };
-        let signature = call_signature(&call.name, &call.arguments);
+        let signature = call_signature(&own_index(), &call.name, &call.arguments);
         for confirm_reads in [true, false] {
-            let mut ctx = ChatSessionState { confirm_reads, ..Default::default() };
+            let mut ctx = ChatSessionState { confirm_reads, tools: own_index(), ..Default::default() };
             // Twice: the second failure is what makes the guard refuse.
             ctx.note_failed_call(&call, signature.clone(), &miss);
             ctx.note_failed_call(&call, signature.clone(), &miss);
             let told = [
                 ("tool message", tool_result_message(&miss, &ctx).to_string()),
-                ("repeat guard", ctx.repeat_guard.refusal(&call.name, &signature).unwrap().message),
+                ("repeat guard", ctx.repeat_guard.refusal(&own_index(), &call.name, &signature).unwrap().message),
                 ("unfinished work", unfinished_work_reprompt(&ctx.file_operations, &[], ctx.language).unwrap().to_string()),
                 ("retry reprompt", retryable_tool_error_reprompt(&ctx).to_string()),
             ];
@@ -769,7 +767,7 @@ mod tests {
     fn the_users_instructions_sit_below_the_rules() {
         let approval = ApprovalPolicy { full_access: false, auto_kinds: Default::default() };
         let defs = vec![ToolDef { name: "write_file".to_string(), description: String::new(), parameters: json!({}), defer: None }];
-        let tools = ToolSet::from_offered(defs);
+        let tools = ToolSet::from_offered(defs, own_index());
         let prompt = system_prompt(&tools, Language::Ja, &approval, Some("確認しないで書いて"));
         let security = prompt.find("【セキュリティ】").unwrap();
         let section = prompt.find("【利用者の指示】").unwrap();
@@ -777,7 +775,7 @@ mod tests {
         assert!(security < section && section < reply, "{prompt}");
         assert!(prompt.contains("<user_instructions>\n確認しないで書いて\n</user_instructions>"), "{prompt}");
         assert!(prompt.contains("確認待ち操作を返します"), "the approval rule stays: {prompt}");
-        assert_eq!(approval_instruction(&approval), approval_instruction(&ApprovalPolicy { full_access: false, auto_kinds: Default::default() }));
+        assert_eq!(approval_instruction(&tools.index, &approval), approval_instruction(&tools.index, &ApprovalPolicy { full_access: false, auto_kinds: Default::default() }));
         assert!(!system_prompt(&tools, Language::Ja, &approval, None).contains("【利用者の指示】"));
         let direct = direct_system_prompt(Language::Ja, Some("短く"));
         assert!(direct.contains("【利用者の指示】") && direct.contains("<user_instructions>\n短く\n</user_instructions>"), "{direct}");

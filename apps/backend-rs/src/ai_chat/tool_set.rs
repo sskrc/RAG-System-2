@@ -35,13 +35,16 @@ pub(super) struct ToolSet {
     schema: Vec<Value>,
     /// Offered, not loaded yet.
     deferred: Vec<ToolDef>,
+    /// What the loop knows of the tools by name (the lines a tool adds to the
+    /// prompt when it is loaded).
+    pub index: ToolIndex,
 }
 
 /// Whether an offered tool starts out deferred: an app's by its own say, a
 /// built-in by its row, an MCP tool always (the servers' tools are the ones
 /// that pile up).
-fn starts_deferred(def: &ToolDef) -> bool {
-    def.defer.unwrap_or_else(|| spec_of(&def.name).is_none_or(|spec| spec.defer))
+fn starts_deferred(index: &ToolIndex, def: &ToolDef) -> bool {
+    def.defer.unwrap_or_else(|| index.spec(&def.name).is_none_or(|spec| spec.defer))
 }
 
 impl ToolSet {
@@ -54,26 +57,27 @@ impl ToolSet {
 
     /// The same, and the tools of the app that calls the chat after them.
     pub(super) async fn for_turn_with(state: &ChatContext, models: Option<&TurnModels>, hosts: &HostToolSet) -> Self {
-        let mut offered = build_tool_definitions(state, models).await;
+        let index = hosts.index();
+        let mut offered = build_tool_definitions(state, models, &index).await;
         offered.extend(hosts.definitions());
-        Self::from_offered(offered)
+        Self::from_offered(offered, index)
     }
 
-    pub(super) fn from_offered(offered: Vec<ToolDef>) -> Self {
-        let (deferred, mut loaded): (Vec<_>, Vec<_>) = offered.into_iter().partition(starts_deferred);
+    pub(super) fn from_offered(offered: Vec<ToolDef>, index: ToolIndex) -> Self {
+        let (deferred, mut loaded): (Vec<_>, Vec<_>) = offered.into_iter().partition(|def| starts_deferred(&index, def));
         // Nothing to load: no search for it.
         if deferred.is_empty() {
             loaded.retain(|def| def.name != TOOL_SEARCH_TOOL);
         }
         let schema = native_tool_schema(&loaded);
-        Self { loaded, schema, deferred }
+        Self { loaded, schema, deferred, index }
     }
 
     /// The tools `keep` keeps, loaded or not (a child's share of them).
     /// `tool_search` stays while something is left to load.
     pub(super) fn retain(self, keep: impl Fn(&ToolDef) -> bool) -> Self {
         let offered = self.loaded.into_iter().chain(self.deferred).filter(|def| def.name == TOOL_SEARCH_TOOL || keep(def));
-        Self::from_offered(offered.collect())
+        Self::from_offered(offered.collect(), self.index)
     }
 
     pub(super) fn loaded(&self) -> &[ToolDef] {
@@ -157,10 +161,11 @@ impl ToolSet {
             .collect::<Vec<_>>();
         let mut lines = Vec::new();
         let mut names = Vec::new();
+        let index = self.index.clone();
         for name in found {
             let Some(def) = self.load(&name) else { continue };
             lines.push(format!("- {}: {}", def.name, def.description));
-            if let Some(spec) = spec_of(&def.name) {
+            if let Some(spec) = index.spec(&def.name) {
                 lines.extend(tool_guide_lines(&spec).into_iter().map(|line| format!("  - {line}")));
             }
             names.push(name);
@@ -269,7 +274,7 @@ mod tests {
             def("yt_dlp_download", "yt-dlp で動画をダウンロードする確認待ち操作を作成します。"),
             def(TOOL_SEARCH_TOOL, "ツールの定義を読み込みます。"),
             def("mcp__s__issue", "GitHub の issue を作ります。"),
-        ])
+        ], own_index())
     }
 
     #[test]
@@ -280,7 +285,7 @@ mod tests {
         assert!(index.contains("  - yt_dlp_download: yt-dlp で動画をダウンロードする確認待ち操作を作成します。"), "{index}");
         assert!(index.contains("  - mcp__s__issue: GitHub の issue を作ります。"), "{index}");
         // Nothing deferred: no search either.
-        let core = ToolSet::from_offered(vec![def("read_file", "x"), def(TOOL_SEARCH_TOOL, "y")]);
+        let core = ToolSet::from_offered(vec![def("read_file", "x"), def(TOOL_SEARCH_TOOL, "y")], own_index());
         assert_eq!(core.names(), ["read_file"]);
         assert_eq!(core.index_lines(), "");
     }
@@ -372,8 +377,9 @@ mod tests {
             schema: native_tool_schema(&offered.iter().filter(|def| def.name != TOOL_SEARCH_TOOL).cloned().collect::<Vec<_>>()),
             loaded: offered.iter().filter(|def| def.name != TOOL_SEARCH_TOOL).cloned().collect(),
             deferred: Vec::new(),
+            index: own_index(),
         };
-        let core = ToolSet::from_offered(offered);
+        let core = ToolSet::from_offered(offered, own_index());
         let (before_chars, before_tokens, before_tools) = measure(&everything);
         let (after_chars, after_tokens, after_tools) = measure(&core);
         tracing::info!("K2: before {before_tools} tools, {before_chars} chars, ~{before_tokens} tokens; after {after_tools} tools, {after_chars} chars, ~{after_tokens} tokens");

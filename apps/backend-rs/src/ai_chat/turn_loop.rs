@@ -200,6 +200,7 @@ pub(super) async fn run_turn(state: &ChatContext, input: TurnInput<'_>, tx: &mps
         // An attachment, or an earlier turn that read something, is in the
         // window already (SC-51).
         confirm_reads: models.row().confirm_reads,
+        tools: hosts.index(),
         has_read,
         answered_questions: followup.as_ref().map(|followup| followup.answered_questions.clone()).unwrap_or_default(),
         ..Default::default()

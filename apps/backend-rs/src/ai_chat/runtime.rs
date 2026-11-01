@@ -430,7 +430,7 @@ mod reply_language_tests {
             ..Default::default()
         };
         let mut ledger = FileOperationLedger::default();
-        ledger.record("write_file", &json!({"target": "/a.txt"}), Some("denied"));
+        ledger.record(&own_index(), "write_file", &json!({"target": "/a.txt"}), Some("denied"));
         let nudges = [
             generic_tool_result_reprompt(en).to_string(),
             retryable_tool_error_reprompt(&ctx).to_string(),

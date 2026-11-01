@@ -739,6 +739,7 @@ start / end で範囲を、query で語を含む区間 (前後 1 区間付き) �
 pub(super) async fn build_tool_definitions(
     state: &ChatContext,
     models: Option<&TurnModels>,
+    index: &ToolIndex,
 ) -> Vec<ToolDef> {
     let settings = state.settings.current();
     let delegable = models.map(|models| delegable_rows(models.rows(), Some(models.row()), &state.liveness)).unwrap_or_default();
@@ -749,7 +750,7 @@ pub(super) async fn build_tool_definitions(
         .collect::<Vec<_>>();
     for tool in state.chat.mcp.tool_definitions(offer.policy).await {
         let name = tool.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-        if name.is_empty() || is_builtin_name(&name) || tools.iter().any(|def| def.name == name) {
+        if name.is_empty() || index.is_builtin_name(&name) || tools.iter().any(|def| def.name == name) {
             continue;
         }
         tools.push(ToolDef {

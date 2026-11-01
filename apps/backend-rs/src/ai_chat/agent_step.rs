@@ -242,6 +242,7 @@ impl<'a> AgentLoop<'a> {
     /// The loop gives the model the app's tools too (`ToolSet::for_turn_with`
     /// has put their definitions in `tools`) and runs their calls.
     pub(super) fn with_hosts(mut self, hosts: HostToolSet) -> Self {
+        self.ctx.tools = hosts.index();
         self.hosts = hosts;
         self
     }
@@ -389,10 +390,10 @@ impl<'a> AgentLoop<'a> {
         if width < 2 || !self.runs_alongside(&batch[0], step) {
             return batch;
         }
-        let mut signatures = vec![call_signature(&batch[0].name, &batch[0].arguments)];
+        let mut signatures = vec![call_signature(&self.ctx.tools, &batch[0].name, &batch[0].arguments)];
         while batch.len() < width {
             let Some(next) = rest.front() else { break };
-            let signature = call_signature(&next.name, &next.arguments);
+            let signature = call_signature(&self.ctx.tools, &next.name, &next.arguments);
             if signatures.contains(&signature) || !self.runs_alongside(next, step) {
                 break;
             }
@@ -409,18 +410,18 @@ impl<'a> AgentLoop<'a> {
     /// says it only reads and the admin lets it run unasked. Nothing here
     /// changes the loop.
     fn runs_alongside(&self, call: &ToolCall, step: usize) -> bool {
-        let Some(spec) = spec_of(&call.name) else {
+        let Some(spec) = self.ctx.tools.spec(&call.name) else {
             // An MCP tool its server says only reads, which the admin lets run
             // unasked (`McpHost::runs_alongside`).
             return self.state.chat.mcp.runs_alongside(&call.name)
                 && self.tools.loaded().iter().any(|def| def.name == call.name)
-                && self.ctx.repeat_guard.refusal(&call.name, &call_signature(&call.name, &call.arguments)).is_none();
+                && self.ctx.repeat_guard.refusal(&self.ctx.tools, &call.name, &call_signature(&self.ctx.tools, &call.name, &call.arguments)).is_none();
         };
         spec.class == ToolClass::Read
             && !spec.heavy
             && !Tool::named(&call.name).is_some_and(Tool::runs_in_the_conversation)
             && self.tools.loaded().iter().any(|def| def.name == call.name)
-            && self.ctx.repeat_guard.refusal(&call.name, &call_signature(&call.name, &call.arguments)).is_none()
+            && self.ctx.repeat_guard.refusal(&self.ctx.tools, &call.name, &call_signature(&self.ctx.tools, &call.name, &call.arguments)).is_none()
             && self.read_card(call, step).is_none()
     }
 
@@ -441,6 +442,7 @@ impl<'a> AgentLoop<'a> {
     fn read_card(&self, call: &ToolCall, step: usize) -> Option<ToolResult> {
         let (receiver, seen_by) = self.viewers();
         read_confirmation_card_seen_by(
+            &self.ctx.tools,
             receiver,
             &seen_by,
             self.ctx.confirm_reads,
@@ -492,7 +494,7 @@ impl<'a> AgentLoop<'a> {
     /// One tool call: its card or its result to the model, or the card that
     /// stops the loop.
     async fn run_call(&mut self, call: ToolCall, step: usize) -> Option<StepEnd> {
-        let signature = call_signature(&call.name, &call.arguments);
+        let signature = call_signature(&self.ctx.tools, &call.name, &call.arguments);
         self.start_call(&call, step).await;
         let started = Instant::now();
         let outcome = self.route(&call, step, &signature).await;
@@ -507,7 +509,7 @@ impl<'a> AgentLoop<'a> {
             [
                 ("tool", Value::String(call.name.clone())),
                 ("label", Value::String(self.hosts.label(&call.name).to_string())),
-                ("detail", Value::String(tool_call_detail(&call.name, &call.arguments))),
+                ("detail", Value::String(tool_call_detail(&self.ctx.tools, &call.name, &call.arguments))),
                 ("call_id", Value::String(call.id.clone())),
                 ("step", Value::Number(step.into())),
             ],
@@ -524,7 +526,7 @@ impl<'a> AgentLoop<'a> {
     async fn run_reads(&mut self, calls: Vec<ToolCall>, step: usize) -> Option<StepEnd> {
         let mut signatures = Vec::with_capacity(calls.len());
         for call in &calls {
-            signatures.push(call_signature(&call.name, &call.arguments));
+            signatures.push(call_signature(&self.ctx.tools, &call.name, &call.arguments));
             self.start_call(call, step).await;
         }
         // Every call here is a read (`runs_alongside`): the conversation has
@@ -597,19 +599,19 @@ impl<'a> AgentLoop<'a> {
             self.ctx.note_failed_call(call, signature, &result);
             self.had_retryable_error = result.retryable.unwrap_or(true) || self.had_retryable_error;
         } else {
-            self.ctx.file_operations.record(&call.name, &call.arguments, None);
+            self.ctx.file_operations.record(&self.ctx.tools, &call.name, &call.arguments, None);
             if result.auto_approved.is_some() {
                 // A card ran: storage is not what the earlier failures saw.
                 self.ctx.repeat_guard.forget();
             }
-            if should_merge_sources(&call.name) && !result.sources.is_empty() {
+            if should_merge_sources(&self.ctx.tools, &call.name) && !result.sources.is_empty() {
                 merge_unique_items(&mut self.ctx.sources, &result.sources);
             }
             if !result.presented_files().is_empty() {
                 merge_unique_items(&mut self.ctx.presented_files, result.presented_files());
             }
         }
-        let event = if failed { result.clone() } else { event_result_for_user(&call.name, result.clone()) }.into_event();
+        let event = if failed { result.clone() } else { event_result_for_user(&self.ctx.tools, &call.name, result.clone()) }.into_event();
         self.ctx.tool_trace.push(event.clone());
         self.send(event).await;
         let tool_message = tool_result_message(&result, &self.ctx);
@@ -628,7 +630,7 @@ impl<'a> AgentLoop<'a> {
     /// the turn drops a running tool: its child processes are killed on drop
     /// and its scratch files removed (PA-194, SE-31).
     pub(super) async fn route(&mut self, call: &ToolCall, step: usize, signature: &str) -> Result<ToolResult, ToolError> {
-        if let Some(refusal) = self.ctx.repeat_guard.refusal(&call.name, signature) {
+        if let Some(refusal) = self.ctx.repeat_guard.refusal(&self.ctx.tools, &call.name, signature) {
             return Err(refusal);
         }
         // Only a tool this loop offers runs; one it has not loaded yet is
@@ -652,7 +654,7 @@ impl<'a> AgentLoop<'a> {
             return Ok(card);
         }
         let had_read = self.ctx.has_read;
-        if tool_reads(&call.name, &call.arguments) {
+        if tool_reads(&self.ctx.tools, &call.name, &call.arguments) {
             self.ctx.has_read = true;
         }
         let dispatched = async {
@@ -1085,7 +1087,7 @@ mod tests {
             state.chat.mcp.seed_for_test(&name, mapping(tool, ask, read_only)).await;
             offered.push(ToolDef { name, description: String::new(), parameters: json!({"type": "object", "properties": {}}), defer: None });
         }
-        let mut tools = ToolSet::from_offered(offered);
+        let mut tools = ToolSet::from_offered(offered, own_index());
         for (tool, _, _) in seeded {
             assert!(tools.load(&format!("mcp__srv__{tool}")).is_some());
         }

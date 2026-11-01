@@ -271,6 +271,9 @@ pub struct ChatSessionState {
     /// File operations that failed and were not redone, checked before an
     /// answer is taken as final (ai-chat-write-file-args-2026-09-27.md).
     pub file_operations: FileOperationLedger,
+    /// What the loop knows of each tool by its name (the table, and the rows
+    /// of the apps of the process the turn holds).
+    pub tools: ToolIndex,
     pub final_answer: String,
     pub mode: String,
     /// The last step's token accounting, for the composer's context gauge.
@@ -305,7 +308,7 @@ impl ChatSessionState {
         };
         // A refused repeat: the failure it repeats is remembered already.
         if !result.repeated {
-            self.file_operations.record(&call.name, &call.arguments, Some(&error));
+            self.file_operations.record(&self.tools, &call.name, &call.arguments, Some(&error));
             self.repeat_guard.record_failure(signature, &error);
         }
         self.failed_calls.push(json!({

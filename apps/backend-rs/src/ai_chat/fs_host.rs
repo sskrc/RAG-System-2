@@ -102,6 +102,7 @@ impl FileTool {
                 ..row(GREP_TOOL_NAME, P::Files, Read, Switch::ALWAYS, defs::grep_files, Detail::Args(&["pattern", "path", "glob", "max_results"]), Dropped)
             },
             FileTool::EditFileReplace => ToolSpec {
+                target: Some(plain_target),
                 body: &["replace", "newString", "new_string", "new"],
                 guide: &[
                     "edit_file_replace / edit_file_lines / 既存ファイルへの write_file の前には、必ず read_file で対象ファイルの最新内容を読んでください。読まずに編集提案するとエラーになります。",
@@ -110,17 +111,26 @@ impl FileTool {
                 ..row("edit_file_replace", P::Files, EditText, Switch::ALWAYS, defs::edit_file_replace, Detail::Args(&["target", "search", "old", "oldString", "replace_all"]), Dropped)
             },
             FileTool::EditFileLines => ToolSpec {
+                target: Some(plain_target),
                 body: &["replacement", "new_content"],
                 ..row("edit_file_lines", P::Files, EditText, Switch::ALWAYS, defs::edit_file_lines, Detail::Args(&["target", "start_line", "start", "end_line", "end"]), Dropped)
             },
             FileTool::WriteFile => ToolSpec {
+                target: Some(write_target),
                 body: &["content", "new_content", "text"],
                 guide: &["既存ファイル全体の上書きは write_file に overwrite=true を明示した場合だけ実行できます。部分的な変更は edit_file_replace を優先してください。"],
                 ..row("write_file", P::Files, EditText, Switch::ALWAYS, defs::write_file, Detail::Args(&["target", "overwrite"]), Dropped)
             },
-            FileTool::MoveFile => row("move_file", P::Files, ChangeFiles, Switch::ALWAYS, defs::move_file, Detail::Args(&["target", "destination", "new_name"]), Dropped),
-            FileTool::DeleteFile => row("delete_file", P::Files, ChangeFiles, Switch::ALWAYS, defs::delete_file, Detail::Args(&["target"]), Dropped),
+            FileTool::MoveFile => ToolSpec {
+                target: Some(plain_target),
+                ..row("move_file", P::Files, ChangeFiles, Switch::ALWAYS, defs::move_file, Detail::Args(&["target", "destination", "new_name"]), Dropped)
+            },
+            FileTool::DeleteFile => ToolSpec {
+                target: Some(plain_target),
+                ..row("delete_file", P::Files, ChangeFiles, Switch::ALWAYS, defs::delete_file, Detail::Args(&["target"]), Dropped)
+            },
             FileTool::CreateDirectory => ToolSpec {
+                target: Some(directory_target_of),
                 guide: &["フォルダを作るときは create_directory を使ってください (途中のフォルダもまとめて作成されます)。まだ無いフォルダへ move_file / write_file するときは、先に create_directory で作成してください。"],
                 ..row("create_directory", P::Files, ChangeFiles, Switch::ALWAYS, defs::create_directory, Detail::Args(&["target"]), Dropped)
             },
@@ -185,24 +195,35 @@ pub(super) fn models_of(state: &ChatContext, models: Option<&TurnModels>) -> Res
     }
 }
 
-/// The facts of the tool called `name`, wherever its row is: the table's, or
-/// the files' (`FsHost`).
-pub(super) fn spec_of(name: &str) -> Option<ToolSpec> {
-    Tool::named(name)
-        .map(Tool::spec)
-        .or_else(|| FileTool::named(name).map(FileTool::spec))
-        .or_else(|| MediaTool::named(name).map(MediaTool::spec))
+/// The place an edit, a move or a delete is about, as the ledger of undone work
+/// keeps it (`ToolSpec::target`).
+fn plain_target(args: &Value) -> Option<String> {
+    field_str_any(args, &["target", "path", "file"]).map(normalize_virtual_path)
 }
 
-/// What a tool does with what the user can see (`ToolClass`), wherever its row is.
-pub(super) fn class_of(name: &str) -> Option<ToolClass> {
-    spec_of(name).map(|spec| spec.class)
+/// The file a `write_file` is about: where the card would write it, or what
+/// the arguments name when that cannot be told.
+fn write_target(args: &Value) -> Option<String> {
+    write_file_destination(args)
+        .ok()
+        .or_else(|| field_str_any(args, &["target", "path", "file", "filename", "name"]).map(normalize_virtual_path))
 }
 
-/// Whether `name` is a tool of the server's own (the table's or the files'):
-/// an app that calls the chat cannot give a tool this name.
-pub(super) fn is_builtin_name(name: &str) -> bool {
-    Tool::named(name).is_some() || FileTool::named(name).is_some() || MediaTool::named(name).is_some()
+fn directory_target_of(args: &Value) -> Option<String> {
+    directory_target(args).ok().map(normalize_virtual_path)
+}
+
+/// The rows of the tools of the server's own apps, the files' and the media's,
+/// in the order they are offered: what a turn's set is given with them
+/// (`HostToolSet::with_own`).
+pub(super) fn own_specs() -> Vec<ToolSpec> {
+    FileTool::ALL.iter().map(|tool| tool.spec()).chain(MediaTool::ALL.iter().map(|tool| tool.spec())).collect()
+}
+
+/// The index of the server's own apps' rows, for what is run with no turn
+/// around it (the click on a card).
+pub(super) fn own_index() -> ToolIndex {
+    ToolIndex::new(own_specs())
 }
 
 /// The app that runs the cards of `id` for `uid`, built for the click: the
@@ -852,11 +873,15 @@ pub(super) fn own_hosts(
 ) -> HostToolSet {
     let files = Arc::new(FsHost::for_turn(state, uid, models, turn, language, selected_parent_path));
     let media = Arc::new(MediaHost::for_turn(state, uid, models, turn, language, selected_parent_path, progress));
-    // A caller's tool cannot take a name of the files' (`is_builtin_name`), so
-    // the set is made; if it is not, the turn goes on with the callers' alone.
-    callers.with_host(files).and_then(|set| set.with_host(media)).unwrap_or_else(|error| {
-        tracing::error!(%error, "AI chat: the files' tools could not be added to the turn's apps");
-        callers.clone()
+    let own = |set: &HostToolSet| {
+        set.with_own(media.clone(), MediaTool::ALL.iter().map(|tool| tool.spec()).collect())
+            .and_then(|set| set.with_own(files.clone(), FileTool::ALL.iter().map(|tool| tool.spec()).collect()))
+    };
+    own(callers).unwrap_or_else(|error| {
+        // An app that took a name of the server's own: the turn goes on with
+        // the server's own tools alone.
+        tracing::error!(%error, "AI chat: the callers' tools could not be put with the server's own");
+        own(&HostToolSet::default()).unwrap_or_default()
     })
 }
 
@@ -1072,7 +1097,9 @@ mod tests {
     }
 
     fn the_app(state: &ChatContext) -> HostToolSet {
-        HostToolSet::new(vec![Arc::new(FsHost::for_turn(state, BOB, &TurnModels::for_test(state), None, Default::default(), "/"))]).unwrap()
+        HostToolSet::default()
+            .with_own(Arc::new(FsHost::for_turn(state, BOB, &TurnModels::for_test(state), None, Default::default(), "/")), FileTool::ALL.iter().map(|tool| tool.spec()).collect())
+            .unwrap()
     }
 
     async fn run(hosts: &HostToolSet, call: &ToolCall) -> Result<ToolResult, ToolError> {
@@ -1116,7 +1143,7 @@ mod tests {
                 HostToolOutcome::done("")
             }
         }
-        assert_eq!(HostToolSet::new(vec![Arc::new(Thief)]).unwrap_err(), HostToolError::TakenByBuiltin("read_file".into()));
+        assert_eq!(the_app(&state).with_host(Arc::new(Thief)).unwrap_err(), HostToolError::Duplicate("read_file".into()));
         assert!(the_app(&state).find("read_file").is_some());
     }
 
