@@ -49,7 +49,7 @@
 | RS-17 | `http_allow_hosts` の広すぎる指定・転送 | 起動時の検査で、1 ラベルだけの指定と公開の接尾辞 (`*.com`・`*.github.io` など) を拒否する。リダイレクトの各ホップで `needs_card` を再評価し、許した host の外への転送はカードにする | **未 (11-02)**。(a) の公開の接尾辞 (`*.github.io` など) の拒否は、接尾辞の一覧 (公開サフィックスリスト) をどこから持つかの判断が要る。(b) のリダイレクトの各ホップでの `needs_card` の再評価は、`http_request` の道の変更で、試験を先に書く必要がある。どちらも別の段で |
 | RS-19 | IPv6 の変換方式の接頭辞 | `is_public_address` に `2002::/16`・`2001::/32`・`64:ff9b:1::/48` を足す (埋め込まれた IPv4 を取り出して再帰でもよい)。試験の表に足す | ✅ 11-02。`is_public_address` に `2002::/16`・`2001::/32`・`64:ff9b:1::/48` を足した (**`rag-core` の `egress_proxy.rs` の 1 か所。C5 の範囲の外**)。試験 `only_public_addresses_are_public` |
 | RS-20 | サブエージェントの確認待ちが秘密の見出しを出す | `subagent.rs` の送出の前に `pending_for_screen` を通す。試験を足す | ✅ 11-02。`card_for_screen` が子の確認待ちの `pending_operation` に `pending_for_screen` を掛ける。試験 `a_childs_card_does_not_carry_a_secret_header_to_the_screen` |
-| RS-23 | `has_read` が呼び手の送る `messages` に依る | `docs/ai-router.md` と SDK の README に、「`tool` のメッセージはそのまま返す」「読むツールは `reads: true`」を書く。SDK が `reads` の既定を、カードを持たないツールで `true` にする案を検討する | ✅ 11-02 (文書の部分)。`docs/ai-router.md` と SDK の README に、「`tool` のメッセージはそのまま返す」「読むツールは `reads: true`」を書いた。SDK が `reads` の既定を変える案は、呼び手のツールの宣言の意味が変わるので、決めてほしいこととして残した |
+| RS-23 | `has_read` が呼び手の送る `messages` に依る | `docs/ai-router.md` と SDK の README に、「`tool` のメッセージはそのまま返す」「読むツールは `reads: true`」を書く。SDK が `reads` の既定を、カードを持たないツールで `true` にする案を検討する | ✅ 11-02。文書 (`docs/ai-router.md`・SDK の README) に加え、SDK の `reads` の既定を `true` (安全側) にした: 言わないツールは「読む」と数え、その後の外への送信 (検索・要求・yt-dlp) はカードになる。`false` は何も取り込まないツールだけが言う (例の `save_note`)。試験 `hostTools.test.ts` |
 
 ### 段 4: 容量・トークン・認証の前の絞り (RS-7・8・9・13・21)
 
@@ -98,7 +98,7 @@
 4. ~~RS-10~~ (決まり、直した)。
 5. ~~RS-13~~ (決まり、直した。`read_header` だけ未)。
 6. ~~RS-21~~ (決まり、直した。アプリのトークンは利用者のファイルを読めないまま)。
-7. **RS-23**: SDK が `reads` の既定を変えるか (文書は書いた)。
+7. ~~RS-23~~ (決まり、直した)。
 8. **RS-25**: 例の身元を署名つきにし、上限を付けるか (注意の文は書いた)。
 9. **CORS**: `cors_origins` を実装するか、欄を消すか (推奨は実装)。
 10. **RS-12 (C5 の後)**・**RS-11 (Ollama の起動の道に触れる)**・**RS-17**・**関門** は、判断でなく段取りの問題で、別の段に残した。
