@@ -71,9 +71,12 @@ build_backend() {
 # published for the router to serve at /ui/). The tree is one pnpm workspace
 # (pnpm-workspace.yaml, one pnpm-lock.yaml at its root;
 # pnpm-workspace-2026-11-01.md): the install is the workspace's, narrowed to the
-# apps that are to be built (`--filter <app>...`: the app and what it uses, as
-# the ui-kit), in one command, and each build is its app's. A node with the
-# frontend only gets no admin screen's packages, and an AI node no frontend's.
+# apps that are to be built (`--filter <package>...`: the app and what it uses,
+# as the ui-kit; the frontend's package is named web_ui, and a directory selector
+# did not install it),
+# in one command, and each build is its app's. A node without
+# AI-Router gets none of the admin screen's packages. (An AI node's install
+# takes frontend-web's too, for as long as the admin screen borrows its sources.)
 build_web_apps() {
   local web=false admin=false
   [[ "$INSTALL_FRONTEND" == "true" ]] && web=true
@@ -105,12 +108,13 @@ build_web_apps() {
       log "Frontend build is up to date; skipping pnpm install/build"
     else
       web_stale=true
-      filters+=(--filter 'frontend-web...')
+      filters+=(--filter 'web_ui...')
     fi
   fi
   if [[ "$admin" == "true" ]]; then
     admin_hash="$(find apps/ai-router-admin/src apps/ai-router-admin/public apps/ai-router-admin/index.html \
       apps/ai-router-admin/vite.config.ts apps/ai-router-admin/package.json apps/ai-router-admin/tsconfig*.json \
+      apps/frontend-web/src apps/frontend-web/package.json \
       apps/ui-kit/src apps/ui-kit/package.json apps/ui-kit/tsconfig*.json \
       package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc \
       -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
@@ -118,7 +122,12 @@ build_web_apps() {
       log "AI-Router admin build is up to date; skipping pnpm install/build"
     else
       admin_stale=true
-      filters+=(--filter 'ai-router-admin...')
+      # The admin screen still builds from sources of frontend-web (its
+      # `@rag-web` alias, vite.config.ts: the endpoint table's row editor, which
+      # 段 C5 moves into the admin screen), and those import packages that only
+      # frontend-web's node_modules link. Until then its install takes
+      # frontend-web's packages too.
+      filters+=(--filter 'ai-router-admin...' --filter 'web_ui...')
     fi
   fi
   if ((${#filters[@]} > 0)); then

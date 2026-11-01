@@ -90,7 +90,7 @@
 ## AI-Router のターンに yt-dlp のツール (yt_dlp_info / yt_dlp_search / yt_dlp_download) を出すか。yt-dlp は変換用の利用者・空の環境で、公開アドレスの 80/443 だけを通す中継を通して動く
 #AI_ROUTER_YT_DLP = "false"
 
-## ai-router.toml の末尾にそのまま足す TOML ([groups.gpu1] の vram_mb、[harness] の mcp_servers・mcp_roots・mcp_timeout_seconds、[turns] の code_sandbox・http_request、[arbiter] など。docs/ai-router.md)。セットアップが書く表 ([upscale]・[harness] の searxng_url・[turns] の yt_dlp) と同じ表は書けない
+## ai-router.toml の末尾にそのまま足す TOML ([groups.gpu1] の vram_mb、[harness] の mcp_servers・mcp_roots・mcp_timeout_seconds、[turns] の code_sandbox・http_request、[arbiter] など。docs/ai-router.md)。セットアップが書く表 ([upscale]・[harness] の searxng_url・[turns] の yt_dlp) とは、表ごと・キーごとに合わせ、同じキーはこちらが勝つ。TOML でなければセットアップが止まる
 #AI_ROUTER_EXTRA_TOML = ""
 
 ## RAG-System が使う AI-Router の URL (段 C1 から読まれる。それまでは置き場だけ)

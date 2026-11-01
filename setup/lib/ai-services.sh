@@ -80,6 +80,7 @@ ai_router_installed() {
 # Where the tokens the setup made for another program stay in the container (the
 # one for the RAG-System of this machine, make_first_ai_router_tokens). The
 # admin's is shown once and kept nowhere.
+# shellcheck disable=SC2034 # the host's steps use it; the container's installer carries the library
 AI_ROUTER_TOKENS_DIR=/etc/rag-system/ai-router-tokens
 
 # The policy of the token the RAG-System of this machine uses: every model and

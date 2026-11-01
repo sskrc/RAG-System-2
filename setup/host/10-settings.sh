@@ -55,7 +55,7 @@ AI_ROUTER_LISTEN_PORT|c|8700|AI-Router がコンテナの 127.0.0.1 で待ち受
 AI_ROUTER_DATA_DIR|c|/var/lib/ai-router|AI-Router のデータの場所 (router.db とファイルの仮置き。絶対パス。変換用の子からは見えなくする)
 AI_ROUTER_SEARXNG_URL|c||AI-Router のチャットの Web 検索 (web_search) が使う SearXNG の URL。空なら、RAG-System と同じ機械では SEARXNG_URL、AI-Router だけのノードでは Web 検索なし
 AI_ROUTER_YT_DLP|c|false|AI-Router のターンに yt-dlp のツール (yt_dlp_info / yt_dlp_search / yt_dlp_download) を出すか。yt-dlp は変換用の利用者・空の環境で、公開アドレスの 80/443 だけを通す中継を通して動く
-AI_ROUTER_EXTRA_TOML|c||ai-router.toml の末尾にそのまま足す TOML ([groups.gpu1] の vram_mb、[harness] の mcp_servers・mcp_roots・mcp_timeout_seconds、[turns] の code_sandbox・http_request、[arbiter] など。docs/ai-router.md)。セットアップが書く表 ([upscale]・[harness] の searxng_url・[turns] の yt_dlp) と同じ表は書けない
+AI_ROUTER_EXTRA_TOML|c||ai-router.toml の末尾にそのまま足す TOML ([groups.gpu1] の vram_mb、[harness] の mcp_servers・mcp_roots・mcp_timeout_seconds、[turns] の code_sandbox・http_request、[arbiter] など。docs/ai-router.md)。セットアップが書く表 ([upscale]・[harness] の searxng_url・[turns] の yt_dlp) とは、表ごと・キーごとに合わせ、同じキーはこちらが勝つ。TOML でなければセットアップが止まる
 AI_ROUTER_URL|cb|http://127.0.0.1:$AI_ROUTER_LISTEN_PORT|RAG-System が使う AI-Router の URL (段 C1 から読まれる。それまでは置き場だけ)
 AI_ROUTER_TOKEN|cb||RAG-System が AI-Router に出すトークン (段 C1 から読まれる。それまでは置き場だけ)。1 台に両方を入れたときは、セットアップが作った rag-system のトークンが /etc/rag-system/ai-router-tokens/rag-system にある
 INSTALL_BACKEND|c|true|バックエンド (Rust) をビルド・起動するか
