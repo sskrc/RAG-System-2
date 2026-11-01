@@ -568,3 +568,42 @@ mod document_tests {
     }
 }
 
+#[cfg(test)]
+mod request_message_tests {
+    use super::*;
+
+    /// What the user typed is all that comes from the screen; the list of
+    /// the files and the words about them are the server's, and only in
+    /// what the model reads.
+    #[test]
+    fn the_model_is_told_of_the_files_and_the_record_keeps_the_words() {
+        let attachment = |name: &str, live: bool| ChatAttachment {
+            kind: "image".to_string(),
+            name: name.to_string(),
+            mime: "image/png".to_string(),
+            size: 973_721,
+            live,
+            ..ChatAttachment::default()
+        };
+        let request = ChatRequest {
+            text: "  この絵の曲  ".to_string(),
+            attachments: vec![attachment("ご依頼65.png", false), attachment("camera", true)],
+            ..ChatRequest::default()
+        };
+        let context = ChatAttachmentContext { text: "添付ファイルの解析結果:\n少女の絵".to_string(), camera: None };
+        let ids = vec!["abc-1".to_string(), String::new()];
+        let prompt = request_message_content(&request, &context, &ids, &[]);
+        assert!(prompt.starts_with("添付ファイルがあります。"), "{prompt}");
+        assert!(prompt.contains("1. ご依頼65.png (image/png, 973721 bytes) chat:abc-1"), "{prompt}");
+        assert!(!prompt.contains("camera"), "a camera frame is not a file: {prompt}");
+        assert!(prompt.contains("少女の絵"), "{prompt}");
+        assert!(prompt.ends_with("ユーザー依頼:\nこの絵の曲"), "{prompt}");
+
+        // Files and no words: the request asks for them to be looked at.
+        let silent = ChatRequest { text: String::new(), ..request };
+        assert!(request_message_content(&silent, &context, &ids, &[]).ends_with("ユーザー依頼:\n添付ファイルの内容を確認してください。"));
+        // Neither: the request line alone, as before.
+        let empty = ChatRequest::default();
+        assert_eq!(request_message_content(&empty, &ChatAttachmentContext { text: String::new(), camera: None }, &[], &[]), "ユーザー依頼:\n");
+    }
+}

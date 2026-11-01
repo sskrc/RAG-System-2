@@ -1434,3 +1434,21 @@ mod read_flag_tests {
         assert!(conversation_has_read(&state, "no-such-session"));
     }
 }
+
+#[cfg(test)]
+mod custom_instructions_tests {
+    use super::*;
+
+    /// Off in the settings, nobody's instructions reach a turn.
+    #[test]
+    fn the_admin_switch_takes_them_out() {
+        let state = crate::api::test_support::test_chat();
+        state.app.ai_chat_store.set_custom_instructions(1000, "丁寧に").unwrap().unwrap();
+        assert_eq!(custom_instructions_for(&state, 1000).as_deref(), Some("丁寧に"));
+        assert_eq!(custom_instructions_for(&state, 1001), None);
+        let mut config = state.app.settings.stored();
+        config.ai_chat_custom_instructions_enabled = Some(false);
+        state.app.settings.save(&config).unwrap();
+        assert_eq!(custom_instructions_for(&state, 1000), None);
+    }
+}
