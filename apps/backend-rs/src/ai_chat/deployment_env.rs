@@ -146,3 +146,8 @@ pub(crate) fn direct_image_input_enabled() -> bool {
 pub(crate) fn direct_image_max_bytes() -> usize {
     ENV_DEPLOYMENT.direct_image_max_bytes()
 }
+
+/// How long a card waits for its click, in seconds.
+pub(crate) fn pending_ttl_secs() -> i64 {
+    ENV_DEPLOYMENT.pending_ttl().as_secs().min(i64::MAX as u64) as i64
+}

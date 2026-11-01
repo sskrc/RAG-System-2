@@ -50,7 +50,8 @@ pub(super) struct CardRecord {
 }
 
 fn ttl_seconds(state: &ServerChat) -> i64 {
-    state.chat.deployment.pending_ttl().as_secs().min(i64::MAX as u64) as i64
+    let _ = state;
+    super::deployment_env::pending_ttl_secs()
 }
 
 /// Keeps the card for the click and the decision.
@@ -64,7 +65,7 @@ pub(super) fn keep(state: &ServerChat, uid: u32, session_id: Option<&str>, recor
 /// What a card is: its record, and the conversation it was made in. The record
 /// leaves the store (`keep` puts it back).
 pub(super) fn take(state: &ServerChat, uid: u32, operation_id: &str) -> Result<(CardRecord, Option<String>), String> {
-    let taken = ai_harness::take_pending_operation(state, operation_id, uid)?;
+    let taken = ai_harness::take_pending_in(&*state.pending, ttl_seconds(state), operation_id, uid)?;
     let record: CardRecord = serde_json::from_value(taken.operation).map_err(|_| "この確認待ち操作は、いまの仕組みで作られたものではありません。AI に再度依頼して新しい確認待ち操作を作成してください。".to_string())?;
     if record.kind != ROUTER_CARD_KIND {
         return Err("この確認待ち操作は、いまの仕組みで作られたものではありません。AI に再度依頼して新しい確認待ち操作を作成してください。".to_string());

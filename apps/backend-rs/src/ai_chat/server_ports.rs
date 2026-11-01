@@ -1,16 +1,21 @@
 //! The server's side of `ports.rs`: the cards and the conversation's files in
 //! SQLite and the pools, and the settings in the settings store.
 //!
-//! The only place the loop's three questions are answered with a store. It is
-//! made with the handles (`ServerChat::new`), so a test that makes its own
-//! handles has its own.
+//! The only place the cards and the conversations' files are answered with a
+//! store. Made with the handles (`ServerChat::new`). What the tests of the loop
+//! that runs here need besides (its own tools, its storage, its converters) is
+//! compiled for tests only.
 
-use super::ports::{ChatFiles, CurrentSettings, FileRow, ListedFile, Maker, PendingStore, PendingTake, StagedFile};
+use super::ports::{ChatFiles, FileRow, ListedFile, Maker, PendingStore, PendingTake, StagedFile};
+#[cfg(test)]
+use super::ports::CurrentSettings;
 use super::*;
 use crate::common::disk_floor::DiskFloor;
 use crate::stores::ai_chat_store::{AiChatStore, MessageRole, PendingTake as StoredTake};
+#[cfg(test)]
 use crate::stores::settings_store::SettingsStore;
 
+#[cfg(test)]
 impl CurrentSettings for SettingsStore {
     fn current(&self) -> Arc<crate::common::settings::Settings> {
         SettingsStore::current(self)
@@ -19,7 +24,7 @@ impl CurrentSettings for SettingsStore {
 
 /// The cards waiting for a click, in the conversation store's table
 /// (`ai_chat_pending_operations`).
-pub(super) struct SqlitePending {
+pub struct SqlitePending {
     pub(super) store: Arc<AiChatStore>,
 }
 
@@ -60,7 +65,7 @@ fn shown(attachment: crate::stores::ai_chat_store::StoredAttachment) -> FileRow 
 /// The conversations' files: the rows in the conversation store, the bytes
 /// in the pools' `ai-chat-attachments` (`<pool>/<session>/<id>`), and the
 /// recordings staged in `ai-chat-uploads`.
-pub(super) struct PoolChatFiles {
+pub struct PoolChatFiles {
     pub(super) store: Arc<AiChatStore>,
     pub(super) storage: crate::storage::Storage,
 }
@@ -150,18 +155,21 @@ impl Reachability for crate::services::liveness::Liveness {
 }
 
 /// The server's own tools, and what a click on their cards runs on: the files'
-/// and the media's (`fs_host.rs`, `media_host.rs`).
+/// and the media's (`fs_host.rs`, `media_host.rs`). For the tests of the loop.
+#[cfg(test)]
 pub(super) struct ServerHosts {
     pub(super) app: AppContext,
     pub(super) chat: Arc<ServerState>,
 }
 
+#[cfg(test)]
 impl ServerHosts {
     fn server(&self, core: &ChatContext) -> ServerChat {
         ServerChat::over(core, &self.app, &self.chat)
     }
 }
 
+#[cfg(test)]
 #[async_trait::async_trait]
 impl OwnHosts for ServerHosts {
     fn set_for(&self, state: &ChatContext, turn: &HostTurn<'_>, callers: &HostToolSet) -> HostToolSet {
@@ -190,15 +198,14 @@ impl OwnHosts for ServerHosts {
 /// not run here (the chat's turns run on AI-Router), and what the files' tools
 /// need of a picture they make themselves (`image_copy`), so these answer that
 /// there is none. They are what a `ChatContext` has to hold.
+#[cfg(test)]
 pub(super) struct NoCodeFiles;
 
 /// What the loop is told when it asks to save a code result.
+#[cfg(test)]
 const NO_CODE_SAVE: &str = "コードの結果の保存は AI-Router のターンにはありません";
 
-/// What the loop is told when it asks for the copy of a picture.
-#[cfg(not(test))]
-const NO_IMAGE_COPY: &str = "画像の写しは AI-Router のターンが作ります";
-
+#[cfg(test)]
 #[async_trait::async_trait]
 impl CodeFiles for NoCodeFiles {
     async fn open_input(&self, _: &ChatContext, _: u32, target: &str) -> Result<CodeInput, String> {
@@ -213,9 +220,6 @@ impl CodeFiles for NoCodeFiles {
         Err(NO_CODE_SAVE.to_string())
     }
 }
-
-#[cfg(not(test))]
-pub(super) struct NoImageCopies;
 
 /// The converters' copies of a picture, for the tests of the loop that shows
 /// one to a model (the loop does not run here outside the tests).
@@ -234,20 +238,10 @@ impl ImageCopies for ServerImages {
     }
 }
 
-#[cfg(not(test))]
-#[async_trait::async_trait]
-impl ImageCopies for NoImageCopies {
-    async fn copy_bytes(&self, _: Vec<u8>, _: &str) -> Result<ImageCopy, String> {
-        Err(NO_IMAGE_COPY.to_string())
-    }
-
-    async fn copy_thumbnail(&self, _: Vec<u8>, _: &'static str) -> Result<ImageCopy, String> {
-        Err(NO_IMAGE_COPY.to_string())
-    }
-}
-
 #[cfg(test)]
 mod attachment_floor_tests {
+    use crate::ai_chat::ports::ChatFiles;
+
     /// SE-58: an attachment that came in a request's data URL is written
     /// under the free-space floor too (SC-40), in every pool.
     #[tokio::test]

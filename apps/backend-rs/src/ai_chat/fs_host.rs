@@ -217,18 +217,21 @@ fn directory_target_of(args: &Value) -> Option<String> {
     directory_target(args).ok().map(normalize_virtual_path)
 }
 
+#[cfg(test)]
 /// The rows of the files' tools, in the order they are offered: what a turn's
 /// set is given with them (`HostToolSet::with_own`).
 pub(super) fn own_specs() -> Vec<ToolSpec> {
     FileTool::ALL.iter().map(|tool| tool.spec()).collect()
 }
 
+#[cfg(test)]
 /// The index of the server's own apps' rows, for what is run with no turn
 /// around it (the click on a card).
 pub(super) fn own_index() -> ToolIndex {
     ToolIndex::new(own_specs())
 }
 
+#[cfg(test)]
 /// The app that runs the cards of `id` for `uid`, built for the click: the
 /// server's own app needs no connection, and no turn (`HostTools::in_process`).
 pub(super) fn local_host(state: &ServerChat, uid: u32, id: &str) -> Option<Arc<dyn HostTools>> {
@@ -256,6 +259,7 @@ pub(super) struct FsHost {
 }
 
 impl FsHost {
+    #[cfg(test)]
     pub(super) fn for_turn(
         state: &ServerChat,
         uid: u32,
@@ -408,7 +412,7 @@ impl FsHost {
                 .ok_or_else(|| "target is required".to_string())?;
             let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
             if let Some(id) = super::chat_lookup::reference_id(target) {
-                let file = super::chat_lookup::resolve(state, uid, session, id)?;
+                let file = ai_harness::chat_lookup::resolve_in(&*state.chat_files, uid, session, id)?;
                 let window = line_window_from_args(&call.arguments)?;
                 let numbered = as_bool(call.arguments.get("line_numbers")).unwrap_or(window.is_some());
                 let text = if numbered {
@@ -456,7 +460,7 @@ impl FsHost {
             let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
             let query = field_str(&call.arguments, "query").unwrap_or("");
             if let Some(id) = super::chat_lookup::reference_id(target) {
-                let file = super::chat_lookup::resolve(state, uid, session, id)?;
+                let file = ai_harness::chat_lookup::resolve_in(&*state.chat_files, uid, session, id)?;
                 let content = super::chat_files::open_original(state, uid, &file, query, max_chars, self.row.as_deref(), language).await?;
                 let mut result = ToolResult::ok(
                     &call.name,
@@ -503,7 +507,7 @@ impl FsHost {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             if let Some(id) = super::chat_lookup::reference_id(target) {
-                let file = super::chat_lookup::resolve(state, uid, session, id)?;
+                let file = ai_harness::chat_lookup::resolve_in(&*state.chat_files, uid, session, id)?;
                 return Ok(ToolResult::ok(&call.name, &call.id, step, super::chat_files::describe(&file)));
             }
             let inode = resolve_inode_by_path(state, target, uid).await?;
@@ -861,6 +865,7 @@ impl FsHost {
     }
 }
 
+#[cfg(test)]
 /// The apps a turn holds: the files' (the server's own, which this turn's
 /// message and open folder shape) and `callers`', the apps that call the chat.
 pub(super) fn own_hosts(
@@ -882,6 +887,7 @@ pub(super) fn own_hosts(
     })
 }
 
+#[cfg(test)]
 /// A call of a tool of the files, run as the loop runs it (the app is asked,
 /// the card is made), for what calls a tool by its name with no loop around
 /// it. `confirm_reads` is the loop's (a read card stops a read before the app).
