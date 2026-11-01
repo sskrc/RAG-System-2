@@ -882,12 +882,6 @@ pub(super) fn own_hosts(
     })
 }
 
-/// The files' app alone, for a test that makes the loop's own parts.
-#[cfg(test)]
-pub(super) fn test_files(state: &ServerChat, uid: u32) -> HostToolSet {
-    own_hosts(state, uid, &TurnModels::for_test(state), None, Default::default(), "/", &HostToolSet::default())
-}
-
 /// A call of a tool of the files, run as the loop runs it (the app is asked,
 /// the card is made), for what calls a tool by its name with no loop around
 /// it. `confirm_reads` is the loop's (a read card stops a read before the app).

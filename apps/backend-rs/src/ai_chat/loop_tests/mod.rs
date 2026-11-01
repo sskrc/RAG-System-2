@@ -2,8 +2,6 @@
 //! stores, the pools, the tree): they run here, through the harness's public
 //! items (`use crate::ai_chat::*`).
 
-pub mod agent_step;
-pub mod approval;
 pub mod ask_user;
 pub mod driver;
 pub mod followup;

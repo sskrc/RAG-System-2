@@ -1378,3 +1378,59 @@ mod camera_frame_tests {
         let _ = std::fs::remove_dir_all(&pool);
     }
 }
+
+#[cfg(test)]
+mod read_flag_tests {
+    use super::*;
+    use crate::stores::ai_chat_store::{MessageCompletion, MessageRole, MessageStatus};
+
+    /// SD-65: the conversation's flag is what tells, so what a turn read
+    /// counts whatever shape it was stored in. An attachment (whose text goes
+    /// into the user's row), a read whose trace was too big to keep, and an
+    /// approved card's answer are not told apart from their stored form;
+    /// the turn sets the flag.
+    #[test]
+    fn a_conversation_that_read_is_remembered_by_its_flag() {
+        let state = crate::api::test_support::test_chat();
+        let store = &state.app.ai_chat_store;
+        let session = store.create_session(1000, None, None).unwrap();
+        assert!(!conversation_has_read(&state, &session.id), "a new conversation has read nothing");
+
+        // The text of an attachment is in the history, and nothing stored
+        // says so: no sources, no trace, not hidden.
+        store
+            .append_message(&session.id, 1000, MessageRole::User, "要約して", Some("添付: 本文\n\nユーザー依頼:\n要約して"), MessageStatus::Complete, false)
+            .unwrap();
+        let (id, _) = store
+            .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
+            .unwrap();
+        store
+            .finish_message(
+                &id,
+                &MessageCompletion {
+                    content: "a".into(),
+                    thinking: None,
+                    thinking_summary: None,
+                    // Too big to keep: the column is dropped whole.
+                    tool_trace: Some(json!([{"type": "tool_start", "tool": "read_file", "pad": "x".repeat(600 * 1024)}])),
+                    sources: None,
+                    presented_files: None,
+                    todos: None,
+                    status: Some(MessageStatus::Complete),
+                },
+            )
+            .unwrap();
+        assert!(!conversation_has_read(&state, &session.id), "stored forms are not read");
+
+        mark_conversation_read(&state, &session.id);
+        assert!(conversation_has_read(&state, &session.id));
+        // Cutting the history back does not take it away.
+        store.truncate_from(&session.id, 1000, 1).unwrap();
+        assert!(conversation_has_read(&state, &session.id));
+
+        // Another conversation is its own; one that is not there has read.
+        let other = store.create_session(1000, None, None).unwrap();
+        assert!(!conversation_has_read(&state, &other.id));
+        assert!(conversation_has_read(&state, "no-such-session"));
+    }
+}
