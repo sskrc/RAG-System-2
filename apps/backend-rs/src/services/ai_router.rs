@@ -138,7 +138,10 @@ impl RouterState {
 
     /// Whether the engine `service` (`yomitoku`, `music-gen`, `ollama`, ... as
     /// the endpoint table names it) may be given work now: its kind is served
-    /// and a row of that engine is not found down.
+    /// and a row of that engine is not found down. The LLM rows are told apart by
+    /// the kind only: which models the app lists is the app's own table until
+    /// the chat runs on the router's (C3), so a hosted API's row that the router's
+    /// table does not have is not taken from the menu.
     pub fn allows_engine(&self, service: &str) -> bool {
         #[cfg(test)]
         if self.everything {
@@ -147,7 +150,7 @@ impl RouterState {
         let Some(kind) = ServiceKind::of_service(service) else {
             return false;
         };
-        self.serves(kind) && self.capabilities.as_ref().is_some_and(|capabilities| capabilities.engine_answers(service))
+        self.serves(kind) && (kind == ServiceKind::Llm || self.capabilities.as_ref().is_some_and(|capabilities| capabilities.engine_answers(service)))
     }
 
     /// What the settings screen shows.
@@ -393,6 +396,11 @@ mod tests {
         assert!(state.allows_engine("yomitoku") && !state.allows_engine("whisper"));
         assert!(state.allows_engine("yue2-turbo") && !state.allows_engine("music-gen"), "the other music engine is not the token's");
         assert!(!state.allows_engine("kokoro") && !state.allows_engine("not-a-service"));
+        assert!(
+            RouterState::answered("http://router", capabilities(json!([service("llm", "up")]), json!([row("ollama", "llm", "up")]))).allows_engine("anthropic"),
+            "an LLM row is the kind's: the router's table is not the app's list of models"
+        );
+        assert!(!RouterState::answered("http://router", capabilities(json!([service("llm", "down")]), json!([row("ollama", "llm", "down")]))).allows_engine("ollama"));
         let status = state.status();
         assert_eq!((status.version.as_deref(), status.token_name.as_deref(), status.external_providers), (Some("0.1.0"), Some("rag-system"), Some(false)));
         assert_eq!(status.services.iter().map(|service| service.kind.as_str()).collect::<Vec<_>>(), ["ocr", "whisper", "music", "tts"]);
