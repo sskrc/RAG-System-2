@@ -89,7 +89,7 @@ impl EmbeddingRuntime {
     /// Point it at what the router last said (`flags`: the settings the
     /// backend gave, and the router's answer to them).
     pub(super) fn refresh(&self, flags: &RemoteFlags) {
-        let router = ai_router_client::RouterClient::of(&self.clients, &flags.settings.ai_router_url, flags.settings.worker_router_token());
+        let router = crate::services::ai_router::router_client(&self.clients, &flags.settings.ai_router_url, flags.settings.worker_router_token());
         let row = flags.capabilities.as_ref().and_then(EmbeddingRow::of);
         let mut shared = self.shared.lock();
         shared.router = router;

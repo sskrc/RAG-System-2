@@ -22,7 +22,7 @@ pub async fn encode_texts(app: &AppContext, texts: &[String]) -> Result<(String,
         return Ok((expected, Vec::new()));
     }
     let settings = app.settings.current();
-    let client = ai_router_client::RouterClient::of(&app.clients, &settings.ai_router_url, &settings.ai_router_token).ok_or_else(|| "AI-Router is not set".to_string())?;
+    let client = crate::services::ai_router::router_client(&app.clients, &settings.ai_router_url, &settings.ai_router_token).ok_or_else(|| "AI-Router is not set".to_string())?;
     let payload = client
         .clip_text(texts, None, &ai_router_client::CallOptions::class(ai_router_client::LeaseClass::Interactive))
         .await

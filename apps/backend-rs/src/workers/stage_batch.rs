@@ -544,7 +544,7 @@ mod tests {
                 "away"
             }
             fn router(&self) -> Option<RouterClient> {
-                ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap(), "http://127.0.0.1:9", "air_x")
+                ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap().ai, "http://127.0.0.1:9", "air_x")
             }
             fn work(&self, stage: Stage) -> StageWork {
                 self.0.work(stage)

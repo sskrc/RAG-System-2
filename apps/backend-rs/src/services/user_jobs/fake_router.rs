@@ -133,7 +133,7 @@ impl FakeRouter {
 
     /// The client the app makes of this router (the token it takes).
     pub fn client(&self) -> ai_router_client::RouterClient {
-        ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap(), &self.url, TOKEN).expect("a client")
+        ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap().ai, &self.url, TOKEN).expect("a client")
     }
 
     /// The settings of an app that uses this router.

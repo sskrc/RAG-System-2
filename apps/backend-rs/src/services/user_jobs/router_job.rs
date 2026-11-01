@@ -34,7 +34,7 @@ use tokio::io::AsyncWriteExt;
 /// token is set (an app with no AI features).
 pub fn router_of(app: &crate::services::context::AppContext) -> Option<RouterClient> {
     let settings = app.settings.current();
-    RouterClient::of(&app.clients, &settings.ai_router_url, &settings.ai_router_token)
+    crate::services::ai_router::router_client(&app.clients, &settings.ai_router_url, &settings.ai_router_token)
 }
 
 /// The jobs the router still has of this app, removed: the previous run's,
@@ -399,7 +399,7 @@ mod tests {
     #[tokio::test]
     async fn a_router_that_is_away_or_refuses_is_told_in_words() {
         let (_dir, run) = a_run();
-        let away = RouterClient::of(&crate::common::http::Clients::new(None).unwrap(), "http://127.0.0.1:9", "air_x").unwrap();
+        let away = RouterClient::of(&crate::common::http::Clients::new(None).unwrap().ai, "http://127.0.0.1:9", "air_x").unwrap();
         let error = Remote::new(&run, &away, LeaseClass::UserJob).job(JobRequest::new(JobKind::Music), 0.0, 100.0).await.unwrap_err();
         assert_eq!(error, "AI-Router did not answer");
 
@@ -425,7 +425,7 @@ mod tests {
         assert_eq!(router.jobs(), 2);
         remove_left_jobs(client).await;
         assert_eq!(router.jobs(), 0);
-        let away = RouterClient::of(&crate::common::http::Clients::new(None).unwrap(), "http://127.0.0.1:9", "air_x").unwrap();
+        let away = RouterClient::of(&crate::common::http::Clients::new(None).unwrap().ai, "http://127.0.0.1:9", "air_x").unwrap();
         remove_left_jobs(away).await;
     }
 }

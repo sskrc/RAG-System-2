@@ -77,10 +77,10 @@ impl RouterSessions {
 pub(super) async fn router_line(state: &ServerChat, end_user: &str) -> Result<RouterClient, String> {
     let settings = state.settings.current();
     let (url, token) = (settings.ai_router_url.as_str(), settings.ai_router_token.as_str());
-    let Some(base) = RouterClient::of(&state.app.clients, url, token) else {
+    let Some(base) = crate::services::ai_router::router_client(&state.app.clients, url, token) else {
         return Err("AI-Router がつながっていません。設定の AI-Router に URL とトークンを入れてください。".to_string());
     };
-    if let Some(short) = state.chat.router_sessions.cached(end_user).and_then(|short| RouterClient::of(&state.app.clients, url, &short)) {
+    if let Some(short) = state.chat.router_sessions.cached(end_user).and_then(|short| crate::services::ai_router::router_client(&state.app.clients, url, &short)) {
         return Ok(short);
     }
     let request = SessionTokenRequest { end_user: end_user.to_string(), ttl_seconds: Some(SESSION_TOKEN_SECONDS), narrow: None };
@@ -92,7 +92,7 @@ pub(super) async fn router_line(state: &ServerChat, end_user: &str) -> Result<Ro
         }
     };
     state.chat.router_sessions.remember(end_user, &made.token, made.expires_at);
-    RouterClient::of(&state.app.clients, url, &made.token).ok_or_else(|| "AI-Router が返した利用者ごとのトークンを使えません (session_token_unusable)。".to_string())
+    crate::services::ai_router::router_client(&state.app.clients, url, &made.token).ok_or_else(|| "AI-Router が返した利用者ごとのトークンを使えません (session_token_unusable)。".to_string())
 }
 
 /// What the user is told when the router will not make a short token for

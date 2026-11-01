@@ -224,7 +224,7 @@ pub fn status_line(app: &crate::services::context::AppContext) -> EmbeddingIndex
 /// words it has.
 pub async fn embed_queries(app: &crate::services::context::AppContext, texts: &[String]) -> Result<Vec<Vec<f64>>, EmbedFailure> {
     let settings = app.settings.current();
-    let Some(client) = RouterClient::of(&app.clients, &settings.ai_router_url, &settings.ai_router_token) else {
+    let Some(client) = crate::services::ai_router::router_client(&app.clients, &settings.ai_router_url, &settings.ai_router_token) else {
         return Err(EmbedFailure::Unavailable("AI-Router is not set".to_string()));
     };
     let Some(row) = current_row(app) else {

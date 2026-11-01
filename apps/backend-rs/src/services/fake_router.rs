@@ -138,7 +138,7 @@ impl FakeRouter {
     }
 
     pub fn client(&self) -> ai_router_client::RouterClient {
-        ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap(), &self.url, TOKEN).unwrap()
+        ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap().ai, &self.url, TOKEN).unwrap()
     }
 }
 

@@ -44,7 +44,7 @@ pub async fn reindex(AuthUid(uid): AuthUid, State(state): State<Arc<ApiState>>) 
         return AppError::forbidden("Admin privileges required").into_response();
     }
     let settings = state.settings.current();
-    let Some(client) = ai_router_client::RouterClient::of(&state.clients, &settings.ai_router_url, &settings.ai_router_token) else {
+    let Some(client) = crate::services::ai_router::router_client(&state.clients, &settings.ai_router_url, &settings.ai_router_token) else {
         return AppError::conflict("AI-Router is not set").into_response();
     };
     let Some(row) = index_router::current_row(&state) else {

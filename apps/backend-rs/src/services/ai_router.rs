@@ -31,6 +31,13 @@ use crate::common::ai_service_client::SeparationModel;
 use serde::Serialize;
 use std::time::Instant;
 
+/// The client of AI-Router at `url`, asked with `token` through the `ai` HTTP
+/// client (no redirect, no credential of this app's): the one place that gives
+/// the client to AI-Router's, which takes a `reqwest::Client` and builds none.
+pub fn router_client(clients: &crate::common::http::Clients, url: &str, token: &str) -> Option<RouterClient> {
+    RouterClient::of(&clients.ai, url, token)
+}
+
 /// What the last round found of AI-Router.
 #[derive(Debug, Clone)]
 pub struct RouterState {
@@ -297,7 +304,7 @@ impl RouterState {
     /// The line the register starts with, before anything was asked.
     pub(crate) fn starting(app: &AppContext) -> Self {
         let settings = app.settings.current();
-        match RouterClient::of(&app.clients, &settings.ai_router_url, &settings.ai_router_token) {
+        match router_client(&app.clients, &settings.ai_router_url, &settings.ai_router_token) {
             Some(client) => Self::unknown(client.base_url()),
             None => Self::unconfigured(&settings.ai_router_url),
         }
@@ -309,7 +316,7 @@ impl RouterState {
 /// router is away.
 pub(crate) async fn ask(app: &AppContext, before: &RouterState) -> RouterState {
     let settings = app.settings.current();
-    let Some(client) = RouterClient::of(&app.clients, &settings.ai_router_url, &settings.ai_router_token) else {
+    let Some(client) = router_client(&app.clients, &settings.ai_router_url, &settings.ai_router_token) else {
         return RouterState::unconfigured(&settings.ai_router_url);
     };
     let url = client.base_url().to_string();
@@ -344,7 +351,7 @@ async fn engines_of(client: &RouterClient, previous: Option<&Engines>) -> Option
 /// away; no router set, or a token it refuses, has nothing.
 pub async fn capabilities_of(clients: &crate::common::http::Clients, settings: &crate::common::settings::Settings, previous: &Option<Capabilities>) -> Option<Capabilities> {
     // The index workers' (the one caller): what their token may use, which is the token of their own when there is one (RS-12).
-    let client = RouterClient::of(clients, &settings.ai_router_url, settings.worker_router_token())?;
+    let client = router_client(clients, &settings.ai_router_url, settings.worker_router_token())?;
     match tokio::time::timeout(PROBE_TIMEOUT, client.capabilities()).await {
         Ok(Ok(capabilities)) => Some(capabilities),
         Ok(Err(error)) if !error.is_temporary() => None,

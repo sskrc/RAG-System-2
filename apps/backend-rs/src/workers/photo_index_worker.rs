@@ -1287,7 +1287,7 @@ pub async fn start_photo_index_worker(
             queue: task_queue.clone(),
             files: files.clone(),
             photo_store: photo_store.clone(),
-            router: RouterClient::of(&app.clients, &config.ai_router_url, config.worker_router_token()),
+            router: crate::services::ai_router::router_client(&app.clients, &config.ai_router_url, config.worker_router_token()),
             capabilities: app.liveness.router().capabilities().cloned(),
         });
         let dispatched = stages.dispatch(processor, &Stage::PHOTO, batch_limit).await;
@@ -1513,7 +1513,7 @@ clip_child_result, combine_child_results,
             }
         });
         let client = super::PhotoIndexAiClient::new(
-            ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap(), &format!("http://127.0.0.1:{port}"), "air_x").unwrap(),
+            ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap().ai, &format!("http://127.0.0.1:{port}"), "air_x").unwrap(),
             ai_router_client::CallOptions::in_window("win_1"),
             crate::stores::task_kind::Stage::Face,
         );
@@ -2024,7 +2024,7 @@ mod photo_service_loss_tests {
     /// The face service of the fake, as the router's: under a window.
     fn router_client(service: &FakeService) -> PhotoIndexAiClient {
         PhotoIndexAiClient::new(
-            ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap(), &service.url, "air_x").unwrap(),
+            ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap().ai, &service.url, "air_x").unwrap(),
             ai_router_client::CallOptions::in_window("win_1"),
             Stage::Face,
         )
