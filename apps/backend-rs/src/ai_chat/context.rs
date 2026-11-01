@@ -11,7 +11,6 @@ use super::*;
 
 /// The server's chat state. One is made with the API's state; a test makes its
 /// own. It reads as the loop's state (`Deref`) for what the loop keeps.
-#[derive(Default)]
 pub struct ServerState {
     /// What the loop keeps.
     pub core: Arc<ChatState>,
@@ -35,6 +34,24 @@ pub struct ServerState {
     pub(super) transcriptions: Transcriptions,
     /// The recordings of voice input being transcribed, one per user.
     pub(super) voice_inputs: super::voice::VoiceInputs,
+}
+
+impl Default for ServerState {
+    /// The loop's state over what the environment says (`EnvDeployment`).
+    fn default() -> Self {
+        Self {
+            core: Arc::new(ChatState::new(Arc::new(super::deployment_env::EnvDeployment))),
+            startup_benchmarks: Default::default(),
+            active_turns: Default::default(),
+            live_turns: Default::default(),
+            gpu_priority: Default::default(),
+            reads: Default::default(),
+            uploads: Default::default(),
+            upload_slots: Default::default(),
+            transcriptions: Default::default(),
+            voice_inputs: Default::default(),
+        }
+    }
 }
 
 impl std::ops::Deref for ServerState {

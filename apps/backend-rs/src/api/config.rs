@@ -185,7 +185,7 @@ pub async fn get_code_sandbox_readiness(
     if !state.is_admin_uid(uid) {
         return AppError::forbidden("Admin privileges required").into_response();
     }
-    let limits = crate::common::code_sandbox::SandboxLimits::from_env();
+    let limits = ai_harness::Deployment::sandbox(&crate::ai_chat::deployment_env::ENV_DEPLOYMENT).limits;
     Json(serde_json::json!({ "readiness": crate::common::code_sandbox::readiness(&limits).await })).into_response()
 }
 

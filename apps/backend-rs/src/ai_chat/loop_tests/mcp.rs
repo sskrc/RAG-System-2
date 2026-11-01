@@ -39,7 +39,7 @@ mod status_tests {
     #[test]
     fn a_user_sees_names_counts_and_errors_only() {
         let (config, state) = configured();
-        let public = status_value(&config, &state, false, mcp_enabled(), root_count());
+        let public = status_value(&config, &state, false, true, 0);
         let text = public.to_string();
         for secret in ["hunter2", "sk-live-123", "user:pw", "key=abc", "server-postgres", "npx", "DATABASE_URL"] {
             assert!(!text.contains(secret), "{secret} in {text}");
@@ -56,7 +56,7 @@ mod status_tests {
     #[test]
     fn an_admin_still_sees_the_definitions() {
         let (config, state) = configured();
-        let admin = status_value(&config, &state, true, mcp_enabled(), root_count());
+        let admin = status_value(&config, &state, true, true, 0);
         assert_eq!(admin["config"]["db"]["command"], "npx");
         assert!(admin["errors"][0]["error"].as_str().unwrap().contains("mcp.example.com"));
         // The key-name redaction still applies for an admin.
@@ -138,7 +138,7 @@ mod card_tests {
         crate::common::env::set_for_test("AI_MCP_CONFIG_PATH", None);
         crate::common::env::set_for_test("AI_MCP_ROOTS_JSON", None);
         crate::common::env::set_for_test("AI_MCP_CONFIG_JSON", Some("{}"));
-        let host = Arc::new(McpHost::new());
+        let host = Arc::new(McpHost::default());
         {
             let mut state = host.state.lock().await;
             state.cache_signature = host.config_signature(&host.load_config());
@@ -244,7 +244,7 @@ mod card_tests {
             "b": {"command": "x"}
         }});
         let signatures = (0..64)
-            .map(|_| McpHost::new().config_signature(&extract_servers(&raw)))
+            .map(|_| McpHost::default().config_signature(&extract_servers(&raw)))
             .collect::<HashSet<_>>();
         assert_eq!(signatures.len(), 1);
     }
@@ -300,7 +300,7 @@ mod stdio_env_tests {
             &json!({"command": "/bin/sh", "args": ["-c", "id -u; id -G; echo $HOME; grep NoNewPrivs /proc/self/status; pwd; ls /proc/$$/fd | tr '\\n' ' '"]}),
         )
         .unwrap();
-        let (command, args) = stdio_launch(&spec).unwrap();
+        let (command, args) = stdio_launch_taking_out(&spec, rag_core::env::environment_names()).unwrap();
         // `env` first, whoever this is (SD-64); `setpriv` after it as root.
         assert!(command.ends_with("env"), "{command}");
         // SAFETY: no arguments.
@@ -373,7 +373,7 @@ mod stdio_env_tests {
             )]}),
         )
         .unwrap();
-        let (command, args) = stdio_launch(&spec).unwrap();
+        let (command, args) = stdio_launch_taking_out(&spec, rag_core::env::environment_names()).unwrap();
         let output = std::process::Command::new(&command).args(&args).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let printed = String::from_utf8_lossy(&output.stdout).to_string();
@@ -525,7 +525,7 @@ mod stdio_env_tests {
         )
         .unwrap();
         let before = crate::common::env::environment_names();
-        let (command, args) = stdio_launch(&spec).unwrap();
+        let (command, args) = stdio_launch_taking_out(&spec, rag_core::env::environment_names()).unwrap();
         assert!(!args.iter().any(|arg| arg.contains("its-own-key")), "values stay off the command line: {args:?}");
         let output = std::process::Command::new(&command)
             .envs(&spec.env)

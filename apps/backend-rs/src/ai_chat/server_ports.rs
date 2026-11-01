@@ -130,6 +130,10 @@ impl Reachability for crate::services::liveness::Liveness {
     fn music_capabilities(&self, service: &str, url: &str) -> Option<crate::common::ai_service_client::music::MusicCapabilities> {
         crate::services::liveness::Liveness::music_capabilities(self, service, url)
     }
+
+    fn deployment(&self) -> &dyn ai_harness::Deployment {
+        &super::deployment_env::ENV_DEPLOYMENT
+    }
 }
 
 /// The server's own tools, and what a click on their cards runs on: the files'

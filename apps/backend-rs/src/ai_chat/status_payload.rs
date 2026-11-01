@@ -317,7 +317,10 @@ pub(crate) async fn status_payload(state: &ServerChat, admin: bool) -> AiStatus 
 /// SearXNG it asks (an internal address, an admin's only;
 /// security-review-2026-10-06.md SR-24).
 pub fn web_search_status() -> WebSearchState {
-    WebSearchState { enabled: web_search_enabled(), url: searxng_base_url() }
+    {
+        let search = ai_harness::Deployment::search(&super::deployment_env::ENV_DEPLOYMENT);
+        WebSearchState { enabled: search.enabled, url: search.url }
+    }
 }
 
 #[cfg(test)]

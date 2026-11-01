@@ -4,7 +4,7 @@
 #![allow(unused_imports)]
 use crate::ai_chat::*;
 use ai_harness::code_sandbox::{
-    preflight, queue_wait, run_python, safe_file_name, sandbox_gate, save_to_storage_enabled,
+    preflight, queue_wait, run_python, safe_file_name, sandbox_gate,
     SandboxInput, SandboxLimits, SandboxRun,
 };
 
@@ -63,7 +63,7 @@ mod chat_file_tests {
         let _floor = crate::common::disk_floor::FloorForTest::set(1);
         let (turn, sent, made) = test_conversation(&state, USER, ("売上.csv", "text/csv", b"a,b\n1,2\n"), ("chart.png", "image/png", b"png")).await;
         let (_, other, _) = test_conversation(&state, USER, ("other.csv", "text/csv", b"x"), ("y.png", "image/png", b"y")).await;
-        let limits = SandboxLimits::from_env();
+        let limits = ai_harness::Deployment::sandbox(&crate::ai_chat::deployment_env::ENV_DEPLOYMENT).limits;
         let session = Some(turn.session_id.as_str());
         let (inputs, notes) = collect_inputs(&state, USER, session, &[reference(&sent), reference(&made)], &limits).await.unwrap();
         assert_eq!(inputs.iter().map(|input| input.name.as_str()).collect::<Vec<_>>(), ["売上.csv", "chart.png"]);

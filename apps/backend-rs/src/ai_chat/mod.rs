@@ -117,6 +117,8 @@ mod chat_file_jobs;
 mod chat_files;
 mod code_files;
 mod config;
+pub(crate) mod deployment_env;
+pub(crate) use deployment_env::{direct_image_input_enabled, direct_image_max_bytes};
 mod context;
 mod edit_match;
 mod fs_helpers;
