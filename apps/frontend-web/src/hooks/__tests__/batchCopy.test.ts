@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backendSource } from '../../__tests__/backendSource';
+import { backendSource } from '@rag-system/ui-kit/testing/backendSource';
 import { ApiError } from '../../lib/api/errors';
 import { BATCH_COPY_MAX_INOS, chunkInos, copyFailureKey } from '../batchCopy';
 

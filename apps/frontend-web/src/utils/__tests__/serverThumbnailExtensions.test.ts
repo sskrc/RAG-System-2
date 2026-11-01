@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backendSource } from '../../__tests__/backendSource';
+import { backendSource } from '@rag-system/ui-kit/testing/backendSource';
 import { SERVER_THUMBNAIL_EXTENSIONS } from '@rag-system/ui-kit/utils/fileExtensions';
 import { hasServerThumbnail } from '@rag-system/ui-kit/utils/fileUtils';
 
