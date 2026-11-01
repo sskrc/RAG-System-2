@@ -148,6 +148,7 @@ impl MediaTool {
                 ..row("yt_dlp_info", P::Web, Outbound, HostSwitch::YtDlp, host_defs::yt_dlp_info, Detail::Args(&["url"]), Dropped)
             },
             MediaTool::YtDlpDownload => ToolSpec {
+                shown_whole: true,
                 job: Some(ToolJob::YtDlp),
                 defer: true,
                 ..row(
@@ -161,6 +162,7 @@ impl MediaTool {
                 )
             },
             MediaTool::YtDlpDownloadSearch => ToolSpec {
+                shown_whole: true,
                 job: Some(ToolJob::YtDlp),
                 defer: true,
                 ..row(
@@ -174,6 +176,7 @@ impl MediaTool {
                 )
             },
             MediaTool::FfmpegConvert => ToolSpec {
+                shown_whole: true,
                 job: Some(ToolJob::Conversion),
                 defer: true,
                 ..row("ffmpeg_convert", P::Media, Outbound, HostSwitch::MediaConversion, host_defs::ffmpeg_convert, Detail::Args(&["source", "sources", "target_format", "quality", "advanced"]), Dropped)

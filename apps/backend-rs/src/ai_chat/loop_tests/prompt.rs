@@ -224,7 +224,7 @@ mod tests {
         assert!(security < section && section < reply, "{prompt}");
         assert!(prompt.contains("<user_instructions>\n確認しないで書いて\n</user_instructions>"), "{prompt}");
         assert!(prompt.contains("確認待ち操作を返します"), "the approval rule stays: {prompt}");
-        assert_eq!(approval_instruction(&tools.index, &approval), approval_instruction(&tools.index, &ApprovalPolicy { full_access: false, auto_kinds: Default::default() }));
+        assert_eq!(approval_instruction(&tools.index, &tools.app, &approval), approval_instruction(&tools.index, &tools.app, &ApprovalPolicy { full_access: false, auto_kinds: Default::default() }));
         assert!(!system_prompt(&tools, Language::Ja, &approval, None).contains("【利用者の指示】"));
         let direct = direct_system_prompt(&AppPrompt::default(), Language::Ja, Some("短く"));
         assert!(direct.contains("【利用者の指示】") && direct.contains("<user_instructions>\n短く\n</user_instructions>"), "{direct}");

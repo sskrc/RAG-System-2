@@ -258,6 +258,7 @@ mod tests {
         let defs = everything_on(&state);
         let approval = ApprovalPolicy { full_access: false, auto_kinds: Default::default() };
         let mut tools = ToolSet::from_offered(defs.clone(), own_index());
+        tools.app = state.own.prompt();
         let with = system_prompt(&tools, language::Language::Ja, &approval, None);
         assert!(with.contains("photo_search の query/queries には"), "{with}");
         assert!(!with.contains("使える model_id は次の候補だけです") && with.contains("  - image_upscale: "), "{with}");

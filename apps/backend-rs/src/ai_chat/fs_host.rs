@@ -156,6 +156,7 @@ impl FileTool {
                 ..row("save_chat_files", P::Files, ChangeFiles, Switch::ALWAYS, host_defs::save_chat_files, Detail::Args(&["parent_path"]), Dropped)
             },
             FileTool::PresentFiles => ToolSpec {
+                shown_whole: true,
                 guide: &["present_files はユーザーに見せるべきファイルだけに使ってください。"],
                 ..row("present_files", P::Files, Bookkeeping, Switch::ALWAYS, host_defs::present_files, Detail::Args(&["paths", "note"]), Dropped)
             },
