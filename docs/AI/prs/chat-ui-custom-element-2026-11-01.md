@@ -2,7 +2,7 @@
 
 方針は [ai-router-2026-11-01.md](../plan/open/ai-router-2026-11-01.md) の F6d。前の段は F6c の [chat-ui-package-2026-11-01.md](chat-ui-package-2026-11-01.md)。
 
-**状態: 実装は済み。画面の前後の比較と台本の結果は「確かめたこと」に書いた。実機 (人が画面を操作すること・`:hover`) は未。**
+**状態: 済み (実機を除く)。実機 (人が画面を操作すること・`:hover`) は未。**
 
 ## 1. 小さな直し (F6c が範囲外で見つけたもの)
 
@@ -81,3 +81,22 @@ C5 が RAG-System から AI の使用を消したので、チャットの側に�
 - 入力中の ping を消した: `ChatTransport.reportActivity` (と `unsupportedTransport`・RAG-System の `ragChatTransport`・例の `scriptedTransport.js`)、`useChatComposer` の `activityModelId` と 4 秒の間引き、`routes.ts` の `aiChatActivity`、e2e の模擬の `/ai/chat/activity`。バックエンドの空の 200 のルートは C5 の担当が消す。
 - `aiChatElement.test.tsx` の `AiStatus` から `mcp: null` を外した (型から消えた)。
 - ui-kit の `tokens.css` から、未使用になった `--perf-1`〜`--perf-4` (暗い・明るい 8 行と注釈) を消した。`tokens.test.ts` が通る。
+
+## 8. 確かめたこと
+
+- chat-ui: `tsc` 0 件・ESLint 0 件・vitest 40 ファイル 301 件 (新規 `aiChatElement.test.tsx` 15 件・`SimulationCard` に 2 件)・`vite build` (例の check が毎回組む)。
+- ui-kit: `tsc`・ESLint 0 件・vitest 207 件。管理画面: `tsc`・ESLint 0 件・vitest 27 件・`vite build`。ai-types: `tsc` 0 件。
+- frontend-web: `tsc -p tsconfig.app.json` 0 件 (C5 の後)・ESLint error 0 (warning 103 は前からの数)・コンテナの `tsc -b` 0 件・vitest は 220 ファイル 1,813 件が全部通る (`styleConventions` の 2 つも通る。負荷の下で `breakpoints`・`voxParser` が 5 秒の時間切れで落ちる回があり、単独では通る)。
+- 組み立て: `e2e/build.sh` で 3 ページが束に入る (`simulation-host.html`・`.js`・`simulation-frame.html`。パッケージの内容と同じ)。dev の Vite ユニットは `vite.config.ts` の変更で自分で起こし直し、3 ページと `/`・`/src/main.tsx` が 200。
+- **組み込みの例**: `pnpm check:example` 8 件が全部通る (C5 の直しのあとにも流した)。
+- **画面の前後の比較**: 前は F6d の直前のコミット (b9e6014b。ページの 3 ファイルは前の `public/` から足した)、後は F6d の作業ツリー。チャットの全場面 23 を暗い面で、別のポート (28910・28911) の `e2e/serve.mjs` で配り、`compare.mjs` で比べた。**20 場面は差 0**、残る 3 (`ch-embedded`・`ch-embedded-drawer`・`ch-question-mobile`) は `ui-oscroll-thumb` のつまみの位置だけ (F6c でも出た揺れ)。
+- **台本** (`checks.mjs`、F6d の組み立て fa6ec1eb): `chat` は `thinking-window-shows-finished-row` 以外が全部通り (これは並んだ負荷の下で `aligned` が外れる。単独では前後とも通る)、`explorer`・`preview` は全部通り、`simulation` は上の前からの 1 件だけが落ちる。`simulation-runs-on-request` (カードが `simulationPage` の枠を開き、動かし、止める) は前後とも通る。
+- 注意: 共有のスクラッチ領域に同じ名前の `dist-after` を置くと、ほかの担当が消して台本が 404 で落ちる。自分の名前の下に組んで配ること。
+
+## 9. 残り・決めてほしいこと
+
+- **実機は未** (人が画面を操作すること、`:hover`、モバイル)。
+- **バンドラの無いページ向けの、依存まで束ねた 1 ファイル**: `dist/` の JS は ui-kit・ai-types (ソースの TS を配る) と react を外の依存として import するので、素のページが `<script type="module">` 1 本で読む形にはまだなっていない。パッケージを配る形 (D1 の SDK が土台にする例・D2 のリポジトリ分け) が決まるときに、束ねた 1 ファイル (`dist/ai-chat.bundle.js`) を作るか決めてほしい。
+- 組み込みの例の check は、アプリの e2e の道具 (`apps/frontend-web/e2e/lib.mjs`) を借りている。D2 で分けたあとは、道具の写しを持つか、道具だけの小さなパッケージにするか。
+- `backendSource` の読み先 (D2。上の 1)。
+- `RAG-System が使う` (進捗表の F6d の行): RAG-System はチャットを部品 `AIChat` として持ち続け (`addResourceBundle` の形も同じ)、要素そのものは使わない。使うのはパッケージが配る分 (シミュレーションのページ) と ChatHost の新しい口 (`simulationPage`) だけ。要素は他のアプリのため。
