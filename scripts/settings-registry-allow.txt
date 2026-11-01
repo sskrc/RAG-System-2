@@ -21,6 +21,9 @@ HF_HOME                     # ai-worker/ai_worker_common.py: HuggingFace 標準�
 HUGGINGFACE_HUB_CACHE       # ai-worker/ai_worker_common.py: HuggingFace 標準の環境変数
 CUDA_VISIBLE_DEVICES        # ai-worker/ai_worker_common.py: NVIDIA 標準。空きVRAMでGPUを選ぶときの可視デバイス判定
 
+# --- 試験の道具 (node) が読むもの。運用者の設定ではない
+AI_ROUTER_BIN               # apps/example-minimal-chat/check/check.mjs・apps/chat-ui/examples: 例の確かめが起こす ai_router のバイナリの場所 (既定は target/release か debug)
+
 # --- 上流のバイナリが読むもの (async-setup.sh が表の設定の値を別の名前で書く)
 LLAMA_API_KEY               # llama-server (llama.cpp) が読む API キー。write_embedding_env が embedding.env に LLAMA_CPP_EMBEDDING_SERVER_API_KEY の値を書く (security-review-2026-10-06.md SR-74)
 

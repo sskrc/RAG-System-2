@@ -18,7 +18,7 @@ pub struct EnvDeployment;
 pub const ENV_DEPLOYMENT: EnvDeployment = EnvDeployment;
 
 /// Seconds of a variable that is a number above `floor` (not under it), or `default`.
-fn seconds(name: &str, default: u64, positive: bool) -> Duration {
+fn env_seconds(name: &str, default: u64, positive: bool) -> Duration {
     env_optional_f64(name).filter(|value| value.is_finite() && if positive { *value > 0.0 } else { *value >= 0.0 }).map(Duration::from_secs_f64).unwrap_or_else(|| Duration::from_secs(default))
 }
 
@@ -29,7 +29,7 @@ impl Deployment for EnvDeployment {
             enabled: env_opt_out("AI_WEB_SEARCH_ENABLED"),
             url: env_url("SEARXNG_URL", "http://127.0.0.1:8080"),
             user_agent: env_optional_string("SEARXNG_USER_AGENT").unwrap_or_else(|| "rag-system-searxng-rust/1.0".to_string()),
-            timeout: seconds("SEARXNG_TIMEOUT_SECONDS", 20, true),
+            timeout: env_seconds("SEARXNG_TIMEOUT_SECONDS", 20, true),
         }
     }
 
@@ -59,15 +59,15 @@ impl Deployment for EnvDeployment {
     }
 
     fn mcp_idle(&self) -> Duration {
-        seconds("AI_MCP_IDLE_SECONDS", 300, true)
+        env_seconds("AI_MCP_IDLE_SECONDS", 300, true)
     }
 
     fn mcp_timeout(&self) -> Duration {
-        seconds("AI_MCP_TIMEOUT_SECONDS", 20, true)
+        env_seconds("AI_MCP_TIMEOUT_SECONDS", 20, true)
     }
 
     fn mcp_cache_ttl(&self) -> Duration {
-        seconds("AI_MCP_TOOL_CACHE_SECONDS", 60, false)
+        env_seconds("AI_MCP_TOOL_CACHE_SECONDS", 60, false)
     }
 
     fn agent_max_steps(&self) -> usize {
