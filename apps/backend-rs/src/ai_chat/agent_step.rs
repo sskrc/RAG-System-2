@@ -1167,7 +1167,7 @@ mod tests {
         };
         let (end, _) = tokio::time::timeout(
             Duration::from_secs(10),
-            async { tokio::join!(crate::ai_chat::persistence::run_turn_stoppable(stop.clone(), async { agent.step(1).await }), stopper) },
+            async { tokio::join!(crate::ai_chat::turn_stop::run_turn_stoppable(stop.clone(), async { agent.step(1).await }), stopper) },
         )
         .await
         .expect("the stop ended the reads");
@@ -1176,7 +1176,7 @@ mod tests {
         let told = calls_told(&mut rx);
         assert_eq!(told[3..], ["tool_error c1", "tool_error c2", "tool_error c3"], "{told:?}");
         assert_eq!(answered_ids(&agent), ["c1", "c2", "c3"]);
-        let stopped = crate::ai_chat::persistence::run_turn_stoppable(stop, async { agent.step(2).await }).await;
+        let stopped = crate::ai_chat::turn_stop::run_turn_stoppable(stop, async { agent.step(2).await }).await;
         assert!(matches!(stopped, StepEnd::Stopped(None)));
     }
 }

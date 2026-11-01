@@ -99,9 +99,9 @@ mod loop_boundary {
     /// The loop's files, under `src/ai_chat/` (and the helpers it shares that
     /// need nothing of the server).
     const LOOP: &[&str] = &[
-        "agent_step", "approval", "args", "ask_user", "config", "events", "followup", "host_tools", "http_request", "image_copy",
+        "agent_step", "approval", "args", "ask_user", "config", "error_text", "events", "followup", "host_tools", "http_request", "image_copy",
         "loop_guard", "loop_support", "mcp", "pending", "prompt", "provider", "result", "schema", "searxng", "simulation", "subagent",
-        "todo_tool", "tool_index", "tool_set", "tool_spec", "trace", "turn_loop", "util",
+        "todo_tool", "tool_index", "tool_set", "tool_spec", "trace", "turn_loop", "turn_stop",
     ];
 
     /// The files on the server's side, which the loop does not name (it is
@@ -116,7 +116,7 @@ mod loop_boundary {
     const SERVER_SIDE: &[&str] = &[
         "attachments", "chat_file_jobs", "chat_files", "context", "edit_match", "fs_helpers", "fs_host", "generation", "grep_tool", "live_turns",
         "media", "media_host", "mod", "music", "operations", "persistence", "rag_search", "run_code", "runtime", "safety", "separation", "server_ports",
-        "status_payload", "text_diff", "tools", "turn_driver", "uploads", "voice", "ytdlp_post", "ytdlp_util",
+        "status_payload", "text_diff", "tools", "turn_driver", "uploads", "util", "voice", "ytdlp_post",
     ];
 
     /// The server's handles, and the driver's functions that read or write the
@@ -190,7 +190,7 @@ mod mutable_statics {
         // Per thread or per task, never shared: who a read is for, the stop
         // of the turn being run.
         ("src/common/heavy_read.rs", "REQUESTER"),
-        ("src/ai_chat/persistence.rs", "TURN_STOP"),
+        ("src/ai_chat/turn_stop.rs", "TURN_STOP"),
         // The hardware and the installed programs, probed once.
         ("core/src/native_binaries.rs", "CACHE"),
         ("src/common/embedding_native.rs", "LAST_GOOD"),

@@ -148,6 +148,7 @@ mod chat_files;
 mod config;
 mod context;
 mod edit_match;
+mod error_text;
 mod events;
 mod followup;
 mod fs_helpers;
@@ -192,11 +193,11 @@ mod tools;
 mod trace;
 mod turn_driver;
 mod turn_loop;
+mod turn_stop;
 mod uploads;
 mod util;
 mod voice;
 mod ytdlp_post;
-mod ytdlp_util;
 
 use agent_step::*;
 use approval::*;
@@ -262,13 +263,14 @@ use turn_driver::TurnDriver;
 #[cfg(test)]
 use turn_driver::place_in_storage;
 use turn_loop::*;
+use turn_stop::*;
 use uploads::*;
 pub(crate) use uploads::{receive_upload, run_staged_upload_sweeper, upload_status, UploadRefusal};
 pub(crate) use voice::{transcribe_voice, VoiceRefusal, MAX_VOICE_BYTES};
 #[cfg(test)]
 pub(crate) use voice::VoiceTranscript;
+use error_text::*;
 use util::*;
-use ytdlp_util::*;
 use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_text};
 
 /// The chat's scratch directory (`$RAG_DATA_DIR/tmp/chat`): yt-dlp

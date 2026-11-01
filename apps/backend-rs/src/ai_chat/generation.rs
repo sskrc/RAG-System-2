@@ -229,7 +229,7 @@ impl Drop for CancelUnlessOver<'_> {
 /// failed or was cancelled is the call's error.
 pub(super) async fn wait_for_job(state: &ChatContext, uid: u32, id: &str) -> Result<crate::services::user_jobs::UserJob, ToolError> {
     let _cancel = CancelUnlessOver { state, id };
-    let stopped = super::persistence::until_turn_stopped();
+    let stopped = super::turn_stop::until_turn_stopped();
     tokio::pin!(stopped);
     loop {
         let job = state.app.user_jobs.get(id, uid, false).ok_or_else(|| ToolError::from("the job is gone".to_string()))?;
@@ -643,7 +643,7 @@ mod tests {
         let call = {
             let (state, stop) = (state.clone(), stop.clone());
             tokio::spawn(async move {
-                crate::ai_chat::persistence::run_turn_bound(stop, None, async move { execute_pending_operation(&state, USER, &card).await }).await
+                crate::ai_chat::turn_stop::run_turn_bound(stop, None, async move { execute_pending_operation(&state, USER, &card).await }).await
             })
         };
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
@@ -675,14 +675,14 @@ mod tests {
         let call = {
             let (state, stop) = (state.clone(), stop.clone());
             tokio::spawn(async move {
-                crate::ai_chat::persistence::run_turn_bound(stop, None, async move {
+                crate::ai_chat::turn_stop::run_turn_bound(stop, None, async move {
                     let models = TurnModels::for_test(&state);
                     let asked = call("generate_music", json!({"tags": "piano", "lyrics": "[Verse]\nla", "output": "chat"}));
                     let made = dispatch_tool(&state, USER, &asked, 1, "/", &models, Some(&turn), language::Language::Ja);
                     // The stop first, as the loop's `select!` may take it.
                     tokio::select! {
                         biased;
-                        _ = crate::ai_chat::persistence::until_turn_stopped() => None,
+                        _ = crate::ai_chat::turn_stop::until_turn_stopped() => None,
                         made = made => Some(made),
                     }
                 })
