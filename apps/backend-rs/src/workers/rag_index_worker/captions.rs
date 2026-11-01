@@ -493,6 +493,7 @@ mod se62_tests {
         let row = crate::common::config::llm_models(&rows, &Default::default()).remove(0);
         RemoteFlags {
             settings: Default::default(),
+            offered: Default::default(),
             stages: Vec::new(),
             caption_candidates: vec![row.clone()],
             active_caption: Some(row),

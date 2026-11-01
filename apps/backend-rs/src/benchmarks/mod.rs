@@ -385,7 +385,7 @@ fn resolve_face_config(state: &AppContext, app: &Settings) -> FaceBenchmarkConfi
 }
 
 fn resolve_photo_embedding_config(state: &AppContext) -> PhotoEmbeddingBenchmarkConfig {
-    let app = state.settings.current().in_effect();
+    let app = state.settings.in_effect();
     let wanted = app.photo_semantic_search_enabled || app.photo_similarity_detection_enabled;
     let service = ai_worker_service(state, &app, "clip");
     PhotoEmbeddingBenchmarkConfig {
@@ -1410,7 +1410,7 @@ fn set_item_error(snapshot: &mut StartupBenchmarksSnapshot, key: &str, error: St
 
 fn build_resolved_benchmarks(state: &AppContext) -> ResolvedBenchmarks {
     // A service with no row in the table is not there to measure (AR-40).
-    let app = state.settings.current().in_effect();
+    let app = state.settings.in_effect();
     let llms = resolve_llm_configs(&app);
     let placeholder_detail = llm_placeholder_detail();
     let embedding = resolve_embedding_config(&app);

@@ -14,6 +14,7 @@ use crate::common::config::{row_reach, AiEndpoint, RowReach};
 use crate::common::llm::ModelFacts;
 use crate::common::thinking::{ThinkingSupport, ThinkingWire};
 use crate::common::settings::{Setting, SettingsLayer};
+use crate::services::ai_router::AiRouterStatus;
 use crate::services::liveness::{Reach, Snapshot};
 use axum::{extract::State, Json};
 use serde::Serialize;
@@ -30,6 +31,9 @@ pub struct AiBackendsReport {
     /// The settings the environment sets: what the screen saves for them is
     /// replaced by the environment's value at the next start.
     pub pinned: Vec<PinnedSetting>,
+    /// AI-Router, and what its token can use: the AI the app offers is what
+    /// this says (ai-router-2026-11-01.md C1).
+    pub router: AiRouterStatus,
 }
 
 /// One row of the endpoint table as it is now.
@@ -121,7 +125,8 @@ pub async fn get_ai_backends(State(state): State<Arc<ApiState>>) -> Json<AiBacke
         state.liveness.models.of(model)
     };
     let benchmarks = state.chat.startup_benchmarks.snapshot().unwrap_or_default().items;
-    Json(report(&settings.ai_endpoints, &settings.ai_assignments, &liveness, &answers, &benchmarks, &state.settings.environment().explicit))
+    let router = state.liveness.router().status();
+    Json(report(&settings.ai_endpoints, &settings.ai_assignments, &liveness, &answers, &benchmarks, &state.settings.environment().explicit, router))
 }
 
 fn report(
@@ -131,8 +136,10 @@ fn report(
     answers: &dyn Fn(&AiEndpoint) -> Option<ModelFacts>,
     benchmarks: &[StartupBenchmarkItem],
     explicit: &SettingsLayer,
+    router: AiRouterStatus,
 ) -> AiBackendsReport {
     AiBackendsReport {
+        router,
         rows: rows
             .iter()
             .enumerate()
@@ -251,7 +258,7 @@ mod tests {
         };
         let benchmarks = ["yomitoku", "face_detection", "photo_embedding", "kokoro:k", "image-gen:i"].map(item);
         let liveness = Snapshot { checked_at: None, services: vec![] };
-        let report = report(&rows, &AiAssignments::default(), &liveness, &|_| None, &benchmarks, &SettingsLayer::default());
+        let report = report(&rows, &AiAssignments::default(), &liveness, &|_| None, &benchmarks, &SettingsLayer::default(), crate::services::ai_router::RouterState::unconfigured("").status());
         let found: Vec<Option<String>> = report.rows.iter().map(|row| row.benchmark.as_ref().map(|item| item.key.clone())).collect();
         assert_eq!(found, benchmarks.iter().map(|item| Some(item.key.clone())).collect::<Vec<_>>());
     }
@@ -298,7 +305,7 @@ mod tests {
             billed: None,
         };
         let benchmarks = [item("llm:a", "completed", Some(41.8)), item("whisper", "completed", Some(18.5))];
-        let report = report(&rows, &assignments, &liveness, &answers, &benchmarks, &explicit);
+        let report = report(&rows, &assignments, &liveness, &answers, &benchmarks, &explicit, crate::services::ai_router::RouterState::unconfigured("").status());
 
         let states: Vec<(Reach, Option<bool>, bool)> = report.rows.iter().map(|row| (row.liveness, row.loaded, row.benchmark_default)).collect();
         assert_eq!(

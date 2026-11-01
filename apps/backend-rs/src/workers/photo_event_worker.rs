@@ -326,7 +326,7 @@ impl crate::common::catch_up::TreeRecovery for PhotoRecovery {
             unseen: assets.into_iter().map(|asset| (asset.ino, asset)).collect(),
             photo_store: self.photo_store.clone(),
             task_queue: self.task_queue.clone(),
-            settings: self.settings_store.current(),
+            settings: Arc::new(self.settings_store.in_effect()),
             queue: self.queue.clone(),
             event_tx: self.event_tx.clone(),
             upserts: Vec::new(),
@@ -747,7 +747,7 @@ mod tests {
                 .unwrap()
         };
         let wanted = || {
-            crate::workers::photo_reconcile::wanted_work(&state.settings.current(), &asset.media_type).any()
+            crate::workers::photo_reconcile::wanted_work(&state.settings.in_effect(), &asset.media_type).any()
         };
         save(true);
         assert!(wanted());

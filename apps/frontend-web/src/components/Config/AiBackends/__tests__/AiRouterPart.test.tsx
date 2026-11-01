@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { AiRouterStatus } from '@rag-system/ai-types/aiApi';
+import { EXAMPLE_SETTINGS } from '../../../../types/settings.generated';
+import AiRouterPart from '../AiRouterPart';
+
+const render = (status: AiRouterStatus | undefined, config = EXAMPLE_SETTINGS) =>
+    renderToStaticMarkup(<AiRouterPart config={config} setConfig={() => undefined} status={status} pinned={false} />);
+
+const answered: AiRouterStatus = {
+    configured: true,
+    reach: 'up',
+    version: '0.1.0',
+    token_name: 'rag-system',
+    external_providers: false,
+    services: [
+        { kind: 'ocr', state: 'up', rows: 1, up: 1 },
+        { kind: 'whisper', state: 'down', rows: 1, up: 0 },
+        { kind: 'tts', state: 'unavailable', rows: 0, up: 0 },
+    ],
+};
+
+// ai-router-2026-11-01.md C1: what the app can use is what the router says of the token.
+describe('AiRouterPart', () => {
+    it('shows each kind of work by what the router said of it', () => {
+        const html = render(answered);
+        expect(html).toContain('settings.aiBackends.router.reach.up');
+        expect(html).toContain('>ocr<'); // the test's `t` answers with the default, the kind's own name
+        for (const state of ['up', 'down', 'unavailable']) {
+            expect(html).toContain(`settings.aiBackends.router.state.${state}`);
+        }
+        // A kind that is not the token's has no count of rows.
+        expect(html.match(/settings\.aiBackends\.router\.rows/g)).toHaveLength(2);
+        expect(html).not.toContain('settings.aiBackends.router.none');
+    });
+
+    it('says there is no AI when no router is set, and why when it is out of reach', () => {
+        const none = render({ configured: false, reach: 'disabled', services: [] });
+        expect(none).toContain('settings.aiBackends.router.none');
+        expect(none).not.toContain('<ul');
+        const away = render({ configured: true, reach: 'down', error: 'AI-Router did not answer: timed out', services: [] });
+        expect(away).toContain('AI-Router did not answer: timed out');
+        expect(away).toContain('settings.aiBackends.router.reach.down');
+        expect(away).not.toContain('settings.aiBackends.router.notAsked');
+    });
+
+    it('keeps a configured token out of the field and says it is set', () => {
+        const html = render(answered, { ...EXAMPLE_SETTINGS, ai_router_url: 'http://127.0.0.1:8700', ai_router_token: '' });
+        expect(html).toContain('value="http://127.0.0.1:8700"');
+        expect(html).toContain('placeholder="setup.fields.secretConfigured"');
+        expect(html).not.toContain('air_secret');
+        expect(render(undefined)).not.toContain('role="note"');
+    });
+});

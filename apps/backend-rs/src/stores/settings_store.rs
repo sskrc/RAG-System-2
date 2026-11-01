@@ -6,6 +6,7 @@
 //! the chat's `resolve_config_bool`, the index worker's key names), each
 //! with its own defaults (AR-37). [`SettingsStore::current`] is the one.
 
+use crate::common::ai_services::Offered;
 use crate::common::settings::{Environment, Settings, SettingsLayer};
 use crate::stores::db::{begin_write, Database};
 use rusqlite::params;
@@ -21,6 +22,13 @@ pub struct SettingsStore {
     /// the settings database, so the cache never goes stale behind its back
     /// (efficiency-fixes-2026-09-19.md 段 4).
     cache: RwLock<Option<(SettingsLayer, Arc<Settings>)>>,
+    /// The kinds of work the AI-Router token may use (ai-router-2026-11-01.md
+    /// C1), put here by the liveness round: what [`Self::in_effect`] turns the
+    /// AI switches off by. A copy of what `Liveness::router` knows, kept
+    /// beside the settings because that is what the workers that plan the work
+    /// read. Nothing until the router first answers; in a test, which is not
+    /// about it, everything.
+    offered: RwLock<Offered>,
 }
 
 impl SettingsStore {
@@ -33,6 +41,7 @@ impl SettingsStore {
             branding_dir,
             environment,
             cache: RwLock::new(None),
+            offered: RwLock::new(if cfg!(test) { Offered::all() } else { Offered::default() }),
         })
     }
 
@@ -48,6 +57,26 @@ impl SettingsStore {
     /// The settings as they apply now.
     pub fn current(&self) -> Arc<Settings> {
         self.cached().1
+    }
+
+    /// The settings as they apply now, with each AI switch off where the
+    /// AI-Router token may not use the kind of work it asks for
+    /// (`Settings::in_effect`): for the code that hands out work. The settings
+    /// screen shows [`Self::current`].
+    pub fn in_effect(&self) -> Settings {
+        self.current().in_effect(&self.offered())
+    }
+
+    /// The kinds of work the AI-Router token may use.
+    pub fn offered(&self) -> Offered {
+        self.offered.read().map(|offered| offered.clone()).unwrap_or_default()
+    }
+
+    /// The router's answer: the kinds the token may use.
+    pub(crate) fn set_offered(&self, offered: Offered) {
+        if let Ok(mut held) = self.offered.write() {
+            *held = offered;
+        }
     }
 
     /// What has been saved (the rows of the settings database).

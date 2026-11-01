@@ -388,10 +388,9 @@ pub(crate) struct PhotoIndexSwitches {
 }
 
 impl PhotoIndexSwitches {
-    /// The switches in effect: off where the endpoint table has no row for
-    /// the service (`Settings::in_effect`).
+    /// The switches of `settings`, which are the ones in effect: off where
+    /// the AI-Router token may not use the service (`SettingsStore::in_effect`).
     pub(crate) fn from_settings(settings: &Settings) -> Self {
-        let settings = settings.in_effect();
         Self {
             face: settings.photo_face_detection_enabled,
             similarity: settings.photo_similarity_detection_enabled,
@@ -902,7 +901,7 @@ async fn coordinate_photo_task(
         Ok(context) => context,
         Err(error) => return PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Failed(error))),
     };
-    let config = settings_store.current();
+    let config = settings_store.in_effect();
 
     // Phase 2: all child results are in — combine and apply. Results of an
     // analysis of other content than the task now describes (it was

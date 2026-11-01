@@ -806,7 +806,7 @@ async fn clip_candidates(
     depth: usize,
     media_type: Option<&str>,
 ) -> Result<(Retrieved, HashMap<i64, i64>), String> {
-    if !state.settings.current().in_effect().photo_semantic_search_enabled {
+    if !state.settings.in_effect().photo_semantic_search_enabled {
         return Ok((Retrieved::empty(), HashMap::new()));
     }
     let within = scope.within.as_ref().map(|refs| refs.inos.as_slice());

@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use crate::common::ai_services::{Offered, ServiceKind};
 use crate::common::settings::Settings;
 use crate::services::task_queue::protocol::{Ack, AckStatus};
 use crate::services::task_queue::TaskOutcomes;
@@ -16,7 +17,7 @@ use crate::stores::task_kind::{Stage, TaskKind};
 use crate::stores::task_queue_store::{FailedTask, FinishedTask};
 
 /// A model stage of the RAG index the admin's switches ask for, and whether
-/// the endpoint table has a row to run it on.
+/// the AI-Router token may use a row to run it on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RagStage {
     pub stage: Stage,
@@ -26,17 +27,18 @@ pub struct RagStage {
 /// The RAG index's model stages the switches of `settings` ask for, from
 /// the settings as saved (not `in_effect`): the index worker plans a file's
 /// stages from it, and the reconcile pass asks it what to run again
-/// (ai-feature-availability-2026-10-27.md). A stage asked for without a row
-/// is not queued (its work would only wait for a server nobody set up); it
-/// is recorded against the file (`rag_index_state.unserved`) and run once a
-/// row is added. Captions run on the model rows checked for them, OCR and
-/// transcription on their service's rows.
-pub fn rag_stages(settings: &Settings) -> Vec<RagStage> {
+/// (ai-feature-availability-2026-10-27.md). A stage asked for that the AI-Router
+/// token may not use (`offered`) is not queued (its work would only wait for a
+/// server nobody gave the app); it is recorded against the file
+/// (`rag_index_state.unserved`) and run once the token may use it
+/// (ai-router-2026-11-01.md C1). Captions run on the model rows checked for
+/// them (and need the router's `llm`), OCR on `ocr`, transcription on `whisper`.
+pub fn rag_stages(settings: &Settings, offered: &Offered) -> Vec<RagStage> {
     let caption_rows = !crate::common::config::caption_models(&settings.llm_models()).is_empty();
     [
-        (Stage::Caption, settings.image_ai_processing_enabled, caption_rows),
-        (Stage::Ocr, settings.yomitoku_ocr_enabled, settings.has_service("yomitoku")),
-        (Stage::Transcription, settings.whisper_transcription_enabled, settings.has_service("whisper")),
+        (Stage::Caption, settings.image_ai_processing_enabled, caption_rows && offered.has(ServiceKind::Llm)),
+        (Stage::Ocr, settings.yomitoku_ocr_enabled, offered.has(ServiceKind::Ocr)),
+        (Stage::Transcription, settings.whisper_transcription_enabled, offered.has(ServiceKind::Whisper)),
     ]
     .into_iter()
     .filter(|(_, asked, _)| *asked)
@@ -44,9 +46,9 @@ pub fn rag_stages(settings: &Settings) -> Vec<RagStage> {
     .collect()
 }
 
-/// The stages of [`rag_stages`] a row serves.
-pub fn served_rag_stages(settings: &Settings) -> Vec<Stage> {
-    rag_stages(settings).into_iter().filter(|rag| rag.served).map(|rag| rag.stage).collect()
+/// The stages of [`rag_stages`] the token may use.
+pub fn served_rag_stages(settings: &Settings, offered: &Offered) -> Vec<Stage> {
+    rag_stages(settings, offered).into_iter().filter(|rag| rag.served).map(|rag| rag.stage).collect()
 }
 
 /// What an index ack records: `skipped` (AI processing was off and nothing

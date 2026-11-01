@@ -117,7 +117,7 @@ print_ai_router_summary() {
   cat <<EOF
 AI-Router:     $opened
 Admin screen:  $([[ "${AI_ROUTER_PUBLIC:-false}" == "true" && "${AI_ROUTER_ADMIN_PUBLIC:-false}" == "true" ]] && printf '%s/ui/' "${AI_ROUTER_PUBLIC_URL%/}" || printf 'not opened (AI_ROUTER_PUBLIC / AI_ROUTER_ADMIN_PUBLIC)')
-RAG-System's use of it (read from 段 C1 on): AI_ROUTER_URL $AI_ROUTER_URL, token in $AI_ROUTER_TOKENS_DIR/rag-system in the container
+RAG-System's use of it: AI_ROUTER_URL $AI_ROUTER_URL, token from $AI_ROUTER_TOKENS_DIR/rag-system in the container (into backend.env)
 
 EOF
   print_ai_router_token_notice

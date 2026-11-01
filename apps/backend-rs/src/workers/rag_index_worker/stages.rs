@@ -210,10 +210,10 @@ mod tests {
         assert!(!known_unreachable(&ai, &fresh));
     }
 
-    /// ai-feature-availability-2026-10-27.md: without a whisper row, a
-    /// video's words are what whisper switched off gives (its subtitle
-    /// track, or none), not a failure that leaves the file partial. OCR left
-    /// from before its row went still ends as a failure.
+    /// ai-feature-availability-2026-10-27.md: where the router's token may not
+    /// use whisper, a video's words are what whisper switched off gives (its
+    /// subtitle track, or none), not a failure that leaves the file partial. OCR
+    /// left from before it was taken away still ends as a failure.
     #[tokio::test]
     async fn a_video_without_a_whisper_row_is_not_failed() {
         use crate::stores::task_kind::{RagFilePayload, RagStagePayload, StageMedia};
@@ -242,7 +242,7 @@ mod tests {
         let stages = RagStages {
             backend: BackendClient::new(format!("http://{addr}"), clients.support.clone()),
             ai: std::sync::Arc::new(AiServices::new(&clients)),
-            flags: RemoteFlags { settings: settings.in_effect(), ..Default::default() },
+            flags: RemoteFlags { settings: settings.in_effect(&crate::common::ai_services::Offered::default()), ..Default::default() },
         };
         let child = |stage: Stage, media: StageMedia| {
             let file = RagFilePayload { uuid: "v1".to_string(), filename: "clip.mp4".to_string(), path: "/clip.mp4".to_string(), force: false };

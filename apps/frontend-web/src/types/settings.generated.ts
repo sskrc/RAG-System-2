@@ -228,6 +228,19 @@ user_job_downloads_max_bytes_per_user: number,
  */
 ai_endpoints: Array<AiEndpoint>, 
 /**
+ * Where AI-Router is, the server the AI features are asked of
+ * (ai-router-2026-11-01.md C1): empty is none. What the app offers of the
+ * AI follows the router's answer to what its token may use
+ * (`GET /v1/capabilities`): with none set, or none that answers, the
+ * files go on and the AI features are not offered.
+ */
+ai_router_url: string, 
+/**
+ * The token the app asks AI-Router with (`air_...`). What the token may
+ * use is the router's to say, and to change.
+ */
+ai_router_token: string, 
+/**
  * The services the setup installed that the admin took out of the table
  * on purpose. A saved table lists the rows of the services installed
  * when it was saved; a service installed later has no row in it, and is
@@ -286,7 +299,7 @@ export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_exp
 export type PublicSettings = Pick<Settings, PublicSettingKey>;
 
 /** The rows the setup page leaves out (it names them in `configured_secrets`). */
-export type SecretSettingKey = 'ai_endpoints' | 'oidc_client_secret' | 'backends';
+export type SecretSettingKey = 'ai_endpoints' | 'ai_router_token' | 'oidc_client_secret' | 'backends';
 
 /** The rows the setup sets: the settings screen sends them back unchanged. */
 export type BootSettingKey = 'mount_point' | 'api_port';
@@ -428,6 +441,8 @@ export const EXAMPLE_SETTINGS: Settings = {
       "id": "9371ce514788"
     }
   ],
+  "ai_router_url": "",
+  "ai_router_token": "",
   "ai_services_declined": [],
   "ai_assignments": {},
   "ai_model_bundles": [],

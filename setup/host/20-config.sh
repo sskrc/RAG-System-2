@@ -135,6 +135,12 @@ source_config() {
   # 表のデフォルトを一括適用 (デフォルト値の定義は settings_table に一元化)
   apply_setting_defaults
 
+  # RAG-System が使う AI-Router は、同じ機械に入れたものが既定 (書いていれば、そちら)。
+  # 入れないのに URL を書かなければ、AI-Router なし (AI の機能なし)。
+  if ai_router_installed; then
+    : "${AI_ROUTER_URL:=http://127.0.0.1:${AI_ROUTER_LISTEN_PORT}}"
+  fi
+
   # Authentik の LDAP は利用者の主グループの GID を UID と同じ番号にする。グループの
   # GID の範囲が利用者の UID の範囲と重なると、主グループの番号が管理者グループの
   # 番号と同じ利用者が、OS の上でその一員になる (SC-32)。グループは利用者の上に置く。

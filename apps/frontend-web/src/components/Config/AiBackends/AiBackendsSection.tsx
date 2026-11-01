@@ -5,6 +5,7 @@ import type { UnifiedConfig } from '../../../types/config';
 import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
 import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
 import { withoutRow } from '../aiAssignments';
+import AiRouterPart from './AiRouterPart';
 import BackendRowCard, { BackendRowsHead } from './BackendRowCard';
 import GroupOverview from './GroupOverview';
 import UsageAssignments from './UsageAssignments';
@@ -19,7 +20,8 @@ import { iconOf } from './serviceIcons';
 import styles from './AiBackendsSection.module.css';
 
 /**
- * The AI backends, as two questions (chat-features-2026-10-22.md W):
+ * The AI backends, as three questions (chat-features-2026-10-22.md W): where
+ *   0. is AI-Router, and what can this app use of it (ai-router-2026-11-01.md C1);
  *   1. where does what run -- the rows, each with its state;
  *   2. what is each used for -- the uses, each with its rows.
  * Out of the RAG index settings it used to sit in: the chat uses these rows
@@ -70,6 +72,13 @@ const AiBackendsSection: React.FC<{
                     <span>{t('settings.aiBackends.envLocked', { name: pinnedBy })}</span>
                 </div>
             )}
+
+            <AiRouterPart
+                config={config}
+                setConfig={setConfig}
+                status={report?.router}
+                pinned={isPinned(report, 'ai_router_url') !== null || isPinned(report, 'ai_router_token') !== null}
+            />
 
             <div className={styles.part}>
                 <div className={styles.partHead}>

@@ -20,7 +20,8 @@ use crate::stores::task_kind::Task;
 use crate::services::task_queue::TaskQueue;
 
 /// What the photo index would do with an asset of `media_type` under
-/// `config`: nothing while AI processing or the photo explorer is off.
+/// `settings` (the ones in effect, `SettingsStore::in_effect`): nothing while
+/// AI processing or the photo explorer is off.
 pub(crate) fn wanted_work(settings: &Settings, media_type: &str) -> PhotoIndexWork {
     if !settings.ai_processing_enabled || !settings.photo_explorer_enabled {
         return PhotoIndexWork { face: false, clip: false };
@@ -41,6 +42,7 @@ pub(crate) struct PhotoIndexSettings {
 }
 
 impl PhotoIndexSettings {
+    /// Of `settings` in effect (`SettingsStore::in_effect`, or `Settings::in_effect`).
     pub(crate) fn of(settings: &Settings) -> Self {
         let switches = PhotoIndexSwitches::from_settings(settings);
         Self {
@@ -148,7 +150,7 @@ pub(crate) async fn queue_photo_index(
     asset: &PhotoAsset,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     // As saved now, not at startup (PA-71).
-    if !wanted_work(&settings_store.current(), &asset.media_type).any() {
+    if !wanted_work(&settings_store.in_effect(), &asset.media_type).any() {
         return Ok(false);
     }
     let task = Task::new(

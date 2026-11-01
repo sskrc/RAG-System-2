@@ -4,6 +4,7 @@
 //! files (`fsops`), and knows neither the HTTP layer nor the workers.
 
 pub mod access;
+pub mod ai_router;
 pub mod clip;
 pub mod context;
 pub mod liveness;

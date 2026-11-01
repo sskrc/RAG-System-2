@@ -25,7 +25,8 @@ export const Cell: React.FC<{ label: string; className?: string; children: React
     </div>
 );
 
-const State: React.FC<{ tone: Tone; title?: string; children: React.ReactNode }> = ({ tone, title, children }) => (
+/** A state with its dot: the rows' cells and the router's kinds read the same way. */
+export const State: React.FC<{ tone: Tone; title?: string; children: React.ReactNode }> = ({ tone, title, children }) => (
     <span className={`${styles.state} ${TONE[tone]}`} title={title}>
         <span className={styles.dot} aria-hidden="true" />
         {children}

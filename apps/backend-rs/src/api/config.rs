@@ -106,7 +106,8 @@ async fn apply_changes(state: &Arc<ApiState>, uid: u32, before: &Settings, after
     // A switch turned on asks for what the photos indexed before lack (faces,
     // vectors); the catch-up pass finds them with the check the startup scan
     // uses. Off needs nothing done: the index reads the switches per task.
-    if PhotoIndexSettings::of(after) != PhotoIndexSettings::of(before) {
+    let offered = state.settings.offered();
+    if PhotoIndexSettings::of(&after.in_effect(&offered)) != PhotoIndexSettings::of(&before.in_effect(&offered)) {
         state.catch_ups.photos.request();
     }
 
@@ -128,7 +129,7 @@ async fn apply_changes(state: &Arc<ApiState>, uid: u32, before: &Settings, after
     state.session_news.announce();
 
     // A row added or moved is asked at once, not at the next round.
-    if changed("ai_endpoints") {
+    if changed("ai_endpoints") || changed("ai_router_url") || changed("ai_router_token") {
         state.liveness.wake();
     }
 
@@ -137,8 +138,8 @@ async fn apply_changes(state: &Arc<ApiState>, uid: u32, before: &Settings, after
     // (ai-feature-availability-2026-10-27.md).
     {
         use crate::workers::rag_index_state::served_rag_stages;
-        let before = served_rag_stages(before);
-        if served_rag_stages(after).iter().any(|stage| !before.contains(stage)) {
+        let before = served_rag_stages(before, &offered);
+        if served_rag_stages(after, &offered).iter().any(|stage| !before.contains(stage)) {
             state.catch_ups.rag.request();
         }
     }
@@ -260,21 +261,22 @@ mod tests {
         );
     }
 
-    /// ai-feature-availability-2026-10-27.md: a row that serves a RAG stage
-    /// none served asks the reconcile pass for the files indexed without it;
-    /// a row for a stage the switches do not ask for does not.
+    /// ai-feature-availability-2026-10-27.md, ai-router-2026-11-01.md C1: a stage
+    /// the router's token may use and the switches now ask for asks the reconcile
+    /// pass for the files indexed without it; a stage the token may not use, or
+    /// that the switches do not ask for, does not.
     #[tokio::test]
-    async fn a_row_for_a_stage_none_served_brings_the_files_back() {
+    async fn a_stage_the_switches_now_ask_for_and_the_token_may_use_brings_the_files_back() {
+        use crate::common::ai_services::{Offered, ServiceKind};
         let state = crate::api::test_support::test_state();
-        let (status, _) = patch(&state, serde_json::json!({"ai_endpoints": [], "whisper_transcription_enabled": false, "yomitoku_ocr_enabled": true})).await;
+        state.settings.set_offered(Offered::of([ServiceKind::Ocr]));
+        let (status, _) = patch(&state, serde_json::json!({"whisper_transcription_enabled": false, "yomitoku_ocr_enabled": false})).await;
         assert_eq!(status, axum::http::StatusCode::OK);
         state.catch_ups.rag.take_pending();
-        let whisper = serde_json::json!({"service": "whisper", "url": "http://127.0.0.1:9", "group": "gpu1"});
-        patch(&state, serde_json::json!({"ai_endpoints": [whisper]})).await;
-        assert!(!state.catch_ups.rag.is_pending(), "whisper is switched off");
-        let ocr = serde_json::json!({"service": "yomitoku", "url": "http://127.0.0.1:10", "group": "gpu1"});
-        patch(&state, serde_json::json!({"ai_endpoints": [whisper, ocr]})).await;
-        assert!(state.catch_ups.rag.is_pending());
+        patch(&state, serde_json::json!({"whisper_transcription_enabled": true})).await;
+        assert!(!state.catch_ups.rag.is_pending(), "the token may not use whisper");
+        patch(&state, serde_json::json!({"yomitoku_ocr_enabled": true})).await;
+        assert!(state.catch_ups.rag.is_pending(), "the token may use OCR");
     }
 
     /// The public shell configuration is the public rows, and the backend's

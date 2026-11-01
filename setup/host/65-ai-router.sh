@@ -31,9 +31,11 @@ ai_router_make_token() {  # <name>
 #    summary. Lost, it is made again by hand (docs/setup.md): the router keeps
 #    only its hash.
 #  - rag-system: the RAG-System of this machine (a node with the backend). Kept
-#    in AI_ROUTER_TOKENS_DIR (root's, 0600) for the setting AI_ROUTER_TOKEN of
-#    段 C1 to be filled from; one that is live and has no file (the file was lost)
-#    is revoked and made again.
+#    in AI_ROUTER_TOKENS_DIR (root's, 0600), from which the container's installer
+#    fills AI_ROUTER_TOKEN of backend.env (ai_router_token_for_backend); one
+#    that is live and has no file (the file was lost) is revoked and made again.
+#    The backend started before the token was made, so a token made now is
+#    applied: the configuration is written again and the backend restarts.
 make_first_ai_router_tokens() {
   ai_router_installed || return 0
   if ! ai_router_token_live admin; then
@@ -52,4 +54,9 @@ make_first_ai_router_tokens() {
   printf '%s\n' "$token" |
     lxc exec -T "$LXD_CONTAINER_NAME" -- sh -c 'umask 077 && install -d -m 0700 "$1" && cat >"$1/rag-system"' sh "$AI_ROUTER_TOKENS_DIR" ||
     die "rag-system のトークンをコンテナに置けません"
+  # backend.env was written before this token existed: write it again, and the
+  # backend (the one reader of the file) starts again with it. Only the files
+  # that changed are acted on, so it is this one.
+  lxc exec -T "$LXD_CONTAINER_NAME" -- bash /root/rag-container-install.sh --phase config ||
+    die "AI-Router のトークンを backend.env に当てられません (./async-setup.sh apply-config で当て直せます)"
 }

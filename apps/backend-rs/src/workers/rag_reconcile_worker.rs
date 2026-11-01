@@ -79,7 +79,7 @@ pub async fn start_rag_reconcile_worker(
             }
             last_sweep = Some(Instant::now());
         }
-        let served = crate::workers::rag_index_state::served_rag_stages(&settings_store.current());
+        let served = crate::workers::rag_index_state::served_rag_stages(&settings_store.current(), &settings_store.offered());
         let outcome = reconcile_pass(metadata.as_ref(), system.as_ref(), &task_queue, &qdrant, &served).await;
         if outcome.queued > 0 || outcome.adopted > 0 || outcome.in_flight > 0 {
             tracing::info!(

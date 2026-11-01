@@ -51,11 +51,14 @@ pub(super) struct RuntimeConfig {
 #[derive(Debug, Clone, Default)]
 pub(super) struct RemoteFlags {
     /// The backend's settings, as `GET /config` answers (refreshed every
-    /// `remote_config_refresh_seconds`), with the switches of the services
-    /// the table has no row for off (`in_effect`).
+    /// `remote_config_refresh_seconds`), with the switches of the kinds of
+    /// work the router's token may not use off (`in_effect`).
     pub(super) settings: crate::common::settings::Settings,
-    /// The model stages the switches ask for, each with whether a row serves
-    /// it (`rag_index_state::rag_stages`, read before `in_effect`).
+    /// The kinds of work the AI-Router token may use, as the router last said
+    /// (`services::ai_router::offered_by`); what `settings` and `stages` follow.
+    pub(super) offered: crate::common::ai_services::Offered,
+    /// The model stages the switches ask for, each with whether the token may
+    /// use a row to serve it (`rag_index_state::rag_stages`, read before `in_effect`).
     pub(super) stages: Vec<crate::workers::rag_index_state::RagStage>,
     /// Model rows checked for RAG index captions (`caption: true`), in table
     /// order. The batch picks one whose group is free and that takes images
@@ -94,15 +97,17 @@ impl RuntimeConfig {
 
 /// The settings as the backend has them now, and what follows from them. A
 /// backend that does not answer leaves the last ones.
-pub(super) async fn fetch_remote_flags(backend: &BackendClient, current: &RemoteFlags) -> RemoteFlags {
+pub(super) async fn fetch_remote_flags(backend: &BackendClient, clients: &crate::common::http::Clients, current: &RemoteFlags) -> RemoteFlags {
     let mut flags = current.clone();
     match backend.get_json("config").await {
         Ok(Some(value)) => match serde_json::from_value::<crate::common::settings::Settings>(value) {
-            // The switches of the services the table has no row for are off
-            // here: their work would go nowhere (AR-40).
+            // The switches of the kinds of work the router's token may not use
+            // are off here: their work would go nowhere (AR-40, C1).
             Ok(settings) => {
-                flags.stages = crate::workers::rag_index_state::rag_stages(&settings);
-                flags.settings = settings.in_effect();
+                let offered = crate::services::ai_router::offered_by(clients, &settings, &flags.offered).await;
+                flags.stages = crate::workers::rag_index_state::rag_stages(&settings, &offered);
+                flags.settings = settings.in_effect(&offered);
+                flags.offered = offered;
             }
             Err(error) => tracing::warn!(%error, "the backend's settings do not read; the last ones stay"),
         },

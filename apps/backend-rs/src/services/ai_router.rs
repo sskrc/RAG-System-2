@@ -1,0 +1,505 @@
+//! AI-Router as this app sees it: where it is, whether it answers, and what
+//! the token may use (ai-router-2026-11-01.md section 10, step C1).
+//!
+//! The liveness round asks `GET /v1/capabilities` (`services::liveness`) and
+//! leaves the answer here as a [`RouterState`]. What the app offers of the AI
+//! is read from it, in one place each:
+//!
+//! - which switches are in effect (`Settings::in_effect`) and which stages the
+//!   index plans: [`RouterState::offered`], the kinds of work the token may use
+//!   a row of;
+//! - which tools and features are shown, and which rows take work now
+//!   (`Liveness::answers`): [`RouterState::allows_engine`], the router found
+//!   the engine up.
+//!
+//! Two answers, as the endpoint table's two were (a row exists; its server
+//! answers): *offered* is a question of the token, and it holds while the
+//! router is away, so work that waits in the index's queue goes on waiting;
+//! *answers* is a question of the last round, and it does not, so the screens
+//! and the chat show no AI feature that cannot be reached. What the app does
+//! with the files does not ask the router anything.
+//!
+//! With no router set (no address or no token) nothing is offered: there are
+//! no AI features, and the settings screen says so.
+
+use crate::common::ai_services::{Offered, ServiceKind};
+use crate::services::context::AppContext;
+use crate::services::liveness::{now_ms, Reach, ServiceHealth, PROBE_TIMEOUT};
+use ai_router_client::{Availability, Capabilities, RouterClient};
+use serde::Serialize;
+use std::time::Instant;
+
+/// What the last round found of AI-Router.
+#[derive(Debug, Clone)]
+pub struct RouterState {
+    /// The address asked, as the settings give it; empty when none.
+    url: String,
+    /// `Disabled`: not asked, since an address or a token is not set.
+    reach: Reach,
+    error: Option<String>,
+    latency_ms: Option<u64>,
+    checked_at: Option<u64>,
+    /// The router's last answer. It stays while the router is away for a
+    /// while (a restart, a network that dropped), so what the app offers does
+    /// not come and go with each lost round; a token it does not accept, or
+    /// another address, takes it away.
+    capabilities: Option<Capabilities>,
+    /// A test's: the router is not what the test is about, so every kind is
+    /// offered and answers.
+    #[cfg(test)]
+    everything: bool,
+}
+
+/// The register starts with no router, and (in a test, which is not about it) with one that
+/// offers everything.
+impl Default for RouterState {
+    fn default() -> Self {
+        #[cfg(test)]
+        return Self::everything();
+        #[cfg(not(test))]
+        Self::unconfigured("")
+    }
+}
+
+impl RouterState {
+    /// No router is set (or the token is missing): nothing is offered.
+    pub fn unconfigured(url: &str) -> Self {
+        Self {
+            url: url.trim().to_string(),
+            reach: Reach::Disabled,
+            error: None,
+            latency_ms: None,
+            checked_at: None,
+            capabilities: None,
+            #[cfg(test)]
+            everything: false,
+        }
+    }
+
+    /// Set, and not asked yet.
+    fn unknown(url: &str) -> Self {
+        Self { reach: Reach::Unknown, ..Self::unconfigured(url) }
+    }
+
+    /// A router the test does not care about: it offers every kind and
+    /// answers for all of them.
+    #[cfg(test)]
+    pub fn everything() -> Self {
+        Self { everything: true, reach: Reach::Unknown, ..Self::unconfigured("http://router.test") }
+    }
+
+    /// A router that answered `capabilities`, in a test.
+    #[cfg(test)]
+    pub fn answered(url: &str, capabilities: Capabilities) -> Self {
+        Self { reach: Reach::Up, capabilities: Some(capabilities), checked_at: Some(now_ms()), ..Self::unconfigured(url) }
+    }
+
+    /// An address and a token are set.
+    pub fn configured(&self) -> bool {
+        self.reach != Reach::Disabled
+    }
+
+    pub fn reach(&self) -> Reach {
+        self.reach
+    }
+
+    /// The router's last answer, if it ever gave one.
+    pub fn capabilities(&self) -> Option<&Capabilities> {
+        self.capabilities.as_ref()
+    }
+
+    /// Whether the token may use a row of `kind`.
+    pub fn offers(&self, kind: ServiceKind) -> bool {
+        #[cfg(test)]
+        if self.everything {
+            return true;
+        }
+        self.capabilities.as_ref().is_some_and(|capabilities| capabilities.offers(kind))
+    }
+
+    /// The kinds the token may use a row of.
+    pub fn offered(&self) -> Offered {
+        #[cfg(test)]
+        if self.everything {
+            return Offered::all();
+        }
+        Offered::of(self.capabilities.iter().flat_map(Capabilities::offered))
+    }
+
+    /// Whether `kind` may be given work now: offered, the router answered the
+    /// last round, and not every row of the kind is down.
+    pub fn serves(&self, kind: ServiceKind) -> bool {
+        #[cfg(test)]
+        if self.everything {
+            return true;
+        }
+        self.reach == Reach::Up && self.capabilities.as_ref().is_some_and(|capabilities| capabilities.answers(kind))
+    }
+
+    /// Whether the engine `service` (`yomitoku`, `music-gen`, `ollama`, ... as
+    /// the endpoint table names it) may be given work now: its kind is served
+    /// and a row of that engine is not found down.
+    pub fn allows_engine(&self, service: &str) -> bool {
+        #[cfg(test)]
+        if self.everything {
+            return true;
+        }
+        let Some(kind) = ServiceKind::of_service(service) else {
+            return false;
+        };
+        self.serves(kind) && self.capabilities.as_ref().is_some_and(|capabilities| capabilities.engine_answers(service))
+    }
+
+    /// What the settings screen shows.
+    pub fn status(&self) -> AiRouterStatus {
+        let capabilities = self.capabilities.as_ref();
+        AiRouterStatus {
+            configured: self.configured(),
+            reach: self.reach,
+            error: self.error.clone(),
+            checked_at: self.checked_at,
+            version: capabilities.map(|capabilities| capabilities.router.version.clone()),
+            token_name: capabilities.map(|capabilities| capabilities.token.name.clone()),
+            external_providers: capabilities.map(|capabilities| capabilities.token.external_providers),
+            services: capabilities
+                .map(|capabilities| {
+                    capabilities
+                        .services
+                        .iter()
+                        .map(|service| AiRouterServiceStatus { kind: service.kind.as_str().to_string(), state: service.state, rows: service.rows, up: service.up })
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }
+    }
+
+    /// The router as a line of `/system/services`: its status is the line's detail.
+    pub(crate) fn health(&self) -> ServiceHealth {
+        let mut health = ServiceHealth::new("ai-router", "ai-router", "ai", self.url.clone());
+        health.state = self.reach;
+        health.error = self.error.clone();
+        health.latency_ms = self.latency_ms;
+        health.checked_at = self.checked_at;
+        health.version = self.capabilities.as_ref().map(|capabilities| capabilities.router.version.clone());
+        health.detail = serde_json::to_value(self.status()).ok();
+        health
+    }
+
+    /// What this has that `before` did not: a kind the token may now use a row of.
+    pub fn offers_more_than(&self, before: &RouterState) -> bool {
+        let was = before.offered();
+        self.offered().kinds().any(|kind| !was.has(kind))
+    }
+
+    /// The line the register starts with, before anything was asked.
+    pub(crate) fn starting(app: &AppContext) -> Self {
+        let settings = app.settings.current();
+        match RouterClient::of(&app.clients, &settings.ai_router_url, &settings.ai_router_token) {
+            Some(client) => Self::unknown(client.base_url()),
+            None => Self::unconfigured(&settings.ai_router_url),
+        }
+    }
+}
+
+/// Ask AI-Router what the token may use, as the settings now say, and
+/// what came of it. `before` is the last state, whose answer is kept while the
+/// router is away.
+pub(crate) async fn ask(app: &AppContext, before: &RouterState) -> RouterState {
+    let settings = app.settings.current();
+    let Some(client) = RouterClient::of(&app.clients, &settings.ai_router_url, &settings.ai_router_token) else {
+        return RouterState::unconfigured(&settings.ai_router_url);
+    };
+    let url = client.base_url().to_string();
+    let started = Instant::now();
+    let answer = tokio::time::timeout(PROBE_TIMEOUT, client.capabilities()).await;
+    let latency_ms = Some(started.elapsed().as_millis() as u64);
+    let checked_at = Some(now_ms());
+    match answer {
+        Ok(Ok(capabilities)) => RouterState { url, reach: Reach::Up, error: None, latency_ms, checked_at, capabilities: Some(capabilities), #[cfg(test)] everything: false },
+        Ok(Err(error)) => down(before, url, error.to_string(), error.is_temporary(), latency_ms, checked_at),
+        Err(_) => down(before, url, "AI-Router did not answer in time".to_string(), true, latency_ms, checked_at),
+    }
+}
+
+/// The kinds of work the token may use, for a process that keeps no register of its own
+/// (the index worker asks the router itself, with the address and the token of
+/// the settings it reads from the backend). `previous` stays while the router is
+/// away; no router set, or a token it refuses, offers nothing.
+pub async fn offered_by(clients: &crate::common::http::Clients, settings: &crate::common::settings::Settings, previous: &Offered) -> Offered {
+    let Some(client) = RouterClient::of(clients, &settings.ai_router_url, &settings.ai_router_token) else {
+        return Offered::default();
+    };
+    match tokio::time::timeout(PROBE_TIMEOUT, client.capabilities()).await {
+        Ok(Ok(capabilities)) => Offered::of(capabilities.offered()),
+        Ok(Err(error)) if !error.is_temporary() => Offered::default(),
+        _ => previous.clone(),
+    }
+}
+
+/// The router did not give its answer. What it said before stays when it is
+/// the same router and the failure is one that passes; a token it refuses is
+/// no token.
+fn down(before: &RouterState, url: String, error: String, temporary: bool, latency_ms: Option<u64>, checked_at: Option<u64>) -> RouterState {
+    let capabilities = (temporary && before.url == url).then(|| before.capabilities.clone()).flatten();
+    RouterState { url, reach: Reach::Down, error: Some(error), latency_ms, checked_at, capabilities, #[cfg(test)] everything: false }
+}
+
+/// AI-Router as the settings screen and the dashboard show it
+/// (`/config/ai-backends`, `/system/services`).
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// Every `Option` here is left out when it is none.
+#[cfg_attr(test, ts(optional_fields))]
+pub struct AiRouterStatus {
+    /// An address and a token are set. Without them nothing is offered.
+    pub configured: bool,
+    /// What the last round found: `up`, `down`, `unknown` (not asked yet) or
+    /// `disabled` (not set).
+    pub reach: Reach,
+    /// Why it was not reached: no address of it, which is the operator's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// When it was last asked (ms since the epoch).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// The name of the token the router knows this app by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_name: Option<String>,
+    /// Whether the token may use a hosted API (what is sent to it leaves the network).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_providers: Option<bool>,
+    /// What the token can use, by kind of work. Empty before the router first answered.
+    pub services: Vec<AiRouterServiceStatus>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AiRouterServiceStatus {
+    /// `llm`, `embedding`, `whisper`, `ocr`, `faces`, `clip`, `tts`,
+    /// `separation`, `upscale`, `image-gen`, `music`.
+    pub kind: String,
+    /// `unavailable`: the token may use no row of it.
+    #[cfg_attr(test, ts(type = "'up' | 'down' | 'unknown' | 'unavailable'"))]
+    pub state: Availability,
+    pub rows: usize,
+    pub up: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::ai_services::Offered;
+    use crate::common::settings::SettingsLayer;
+    use axum::extract::State as AxumState;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::response::IntoResponse;
+    use parking_lot::Mutex;
+    use serde_json::{json, Value};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    /// What a router answers `GET /v1/capabilities` with, to a token it knows.
+    fn answer(services: Value, rows: Value) -> Value {
+        json!({
+            "router": {"version": "0.1.0"},
+            "token": {"id": "t", "name": "rag-system", "default_class": "interactive", "max_class": "batch",
+                      "classes": ["interactive", "user_job", "batch"], "concurrency": {"interactive": 4, "user_job": 2, "batch": 2},
+                      "rate_per_minute": 600, "external_providers": false, "files_bytes": 1, "files_ttl_seconds": 3600},
+            "services": services,
+            "rows": rows,
+            "bundles": [],
+            "tools": {"providers": {}, "off": []}
+        })
+    }
+
+    fn service(kind: &str, state: &str) -> Value {
+        json!({"kind": kind, "state": state, "rows": 1, "up": usize::from(state == "up")})
+    }
+
+    fn row(service: &str, kind: &str, state: &str) -> Value {
+        json!({"id": service, "service": service, "kind": kind, "state": state, "external": false})
+    }
+
+    fn capabilities(services: Value, rows: Value) -> Capabilities {
+        serde_json::from_value(answer(services, rows)).unwrap()
+    }
+
+    /// What the router says now, and the status it says it with.
+    #[derive(Clone)]
+    struct Router {
+        said: Arc<Mutex<(u16, Value)>>,
+        asked: Arc<Mutex<usize>>,
+    }
+
+    async fn capabilities_route(AxumState(router): AxumState<Router>, headers: HeaderMap) -> axum::response::Response {
+        *router.asked.lock() += 1;
+        if headers.get("authorization").and_then(|value| value.to_str().ok()) != Some("Bearer air_good") {
+            return (StatusCode::UNAUTHORIZED, axum::Json(json!({"type": "error", "error": {"type": "authentication_error", "code": "invalid_token"}}))).into_response();
+        }
+        let (status, body) = router.said.lock().clone();
+        (StatusCode::from_u16(status).unwrap(), axum::Json(body)).into_response()
+    }
+
+    async fn fake_router(first: Value) -> (String, Router) {
+        let router = Router { said: Arc::new(Mutex::new((200, first))), asked: Arc::default() };
+        let app = axum::Router::new().route("/v1/capabilities", axum::routing::get(capabilities_route)).with_state(router.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{address}"), router)
+    }
+
+    async fn settle(app: &AppContext, until: impl Fn(&RouterState) -> bool) -> Arc<RouterState> {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let state = app.liveness.router();
+                if until(&state) {
+                    return state;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the register did not come to what the test waits for")
+    }
+
+    /// With no address or no token nothing is offered, and nothing is asked.
+    #[test]
+    fn without_an_address_and_a_token_there_is_no_ai() {
+        for state in [RouterState::unconfigured(""), RouterState::unconfigured("http://127.0.0.1:8700")] {
+            assert!(!state.configured());
+            assert_eq!(state.offered(), Offered::default());
+            assert!(!state.serves(ServiceKind::Llm) && !state.allows_engine("ollama"));
+            let status = state.status();
+            assert!(!status.configured && status.services.is_empty() && status.version.is_none());
+            assert_eq!(state.health().state, Reach::Disabled);
+        }
+    }
+
+    /// The token's answer is what is offered, and what answers is the router's finding of the engine.
+    #[test]
+    fn the_answer_decides_what_is_offered_and_what_answers() {
+        let state = RouterState::answered(
+            "http://router",
+            capabilities(
+                json!([service("ocr", "up"), service("whisper", "down"), service("music", "up"), service("tts", "unavailable")]),
+                json!([row("yomitoku", "ocr", "up"), row("whisper", "whisper", "down"), row("yue2-turbo", "music", "up")]),
+            ),
+        );
+        assert_eq!(state.offered(), Offered::of([ServiceKind::Ocr, ServiceKind::Whisper, ServiceKind::Music]));
+        assert!(state.serves(ServiceKind::Ocr) && !state.serves(ServiceKind::Whisper) && !state.serves(ServiceKind::Tts));
+        assert!(state.allows_engine("yomitoku") && !state.allows_engine("whisper"));
+        assert!(state.allows_engine("yue2-turbo") && !state.allows_engine("music-gen"), "the other music engine is not the token's");
+        assert!(!state.allows_engine("kokoro") && !state.allows_engine("not-a-service"));
+        let status = state.status();
+        assert_eq!((status.version.as_deref(), status.token_name.as_deref(), status.external_providers), (Some("0.1.0"), Some("rag-system"), Some(false)));
+        assert_eq!(status.services.iter().map(|service| service.kind.as_str()).collect::<Vec<_>>(), ["ocr", "whisper", "music", "tts"]);
+        assert!(state.offers_more_than(&RouterState::unconfigured("")));
+        assert!(!state.offers_more_than(&state.clone()));
+    }
+
+    /// The router's answer, over HTTP, is what the app offers; it follows the answer when it changes; a router that
+    /// is away takes the AI features away from the screens and the chat and nothing else, and what was offered stays
+    /// offered, so the index's work waits; a token it refuses takes the offer away.
+    #[tokio::test]
+    async fn the_features_follow_the_routers_answer_and_a_router_that_is_away_stops_the_ai_only() {
+        let up = answer(json!([service("ocr", "up"), service("llm", "up")]), json!([row("yomitoku", "ocr", "up"), row("ollama", "llm", "up")]));
+        let (url, router) = fake_router(up).await;
+        let state = crate::api::test_support::test_state();
+        let save = |url: &str, token: &str| {
+            state
+                .settings
+                .save(&SettingsLayer { ai_router_url: Some(url.to_string()), ai_router_token: Some(token.to_string()), ..Default::default() })
+                .unwrap()
+        };
+        save(&url, "air_good");
+        let app: Arc<AppContext> = Arc::new((**state).clone());
+        app.catch_ups.rag.take_pending();
+        tokio::spawn(crate::services::liveness::run(app.clone()));
+
+        // What the token may use is offered; the switches of what it may not use are off.
+        let first = settle(&app, |state| state.reach() == Reach::Up).await;
+        assert_eq!(first.offered(), Offered::of([ServiceKind::Ocr, ServiceKind::Llm]));
+        let effective = app.settings.in_effect();
+        assert!(effective.yomitoku_ocr_enabled && !effective.whisper_transcription_enabled && !effective.photo_face_detection_enabled);
+        assert!(app.settings.current().whisper_transcription_enabled, "the screen shows the switch as saved");
+        assert!(app.liveness.answers("yomitoku", "http://127.0.0.1:9") && !app.liveness.answers("whisper", "http://127.0.0.1:9"));
+        assert!(app.catch_ups.rag.is_pending(), "a kind the token may now use asks for the files indexed without it");
+        let health = |app: &AppContext| app.liveness.snapshot().services.iter().find(|health| health.service == "ai-router").cloned().expect("the router is a line of the services");
+        let line = health(&app);
+        assert_eq!((line.state, line.version.as_deref()), (Reach::Up, Some("0.1.0")));
+        assert_eq!(line.detail.as_ref().unwrap()["services"][0]["kind"], "ocr");
+        assert!(app.liveness.snapshot().services.iter().any(|health| health.service == "qdrant"), "the others are asked in the same round");
+
+        // The answer changes: whisper is the token's now.
+        *router.said.lock() = (200, answer(json!([service("ocr", "up"), service("whisper", "up")]), json!([row("yomitoku", "ocr", "up"), row("whisper", "whisper", "up")])));
+        app.catch_ups.rag.take_pending();
+        app.liveness.wake();
+        settle(&app, |state| state.offers(ServiceKind::Whisper)).await;
+        assert!(app.settings.in_effect().whisper_transcription_enabled);
+        assert!(!app.settings.offered().has(ServiceKind::Llm), "the settings' view follows too");
+        assert!(app.catch_ups.rag.is_pending());
+
+        // The router is away: the AI features are not shown, the offer stays, the rest is as it was.
+        *router.said.lock() = (503, json!({}));
+        app.liveness.wake();
+        let away = settle(&app, |state| state.reach() == Reach::Down).await;
+        assert!(away.offers(ServiceKind::Ocr) && !away.serves(ServiceKind::Ocr), "offered, and not reached");
+        assert!(!app.liveness.answers("yomitoku", "http://127.0.0.1:9"), "no tool, no feature of it is shown");
+        let effective = app.settings.in_effect();
+        assert!(effective.yomitoku_ocr_enabled, "what waits in the queue goes on waiting");
+        assert!(effective.photo_explorer_enabled && effective.allow_sharing && effective.media_conversion_enabled, "the files go on");
+        assert_eq!(health(&app).state, Reach::Down);
+        assert!(health(&app).error.as_deref().is_some_and(|error| error.contains("503")), "{:?}", health(&app).error);
+        assert!(!health(&app).error.unwrap().contains("127.0.0.1"), "the address is the operator's");
+        assert!(app.liveness.snapshot().services.iter().any(|health| health.service == "qdrant" && health.checked_at.is_some()));
+
+        // It comes back, and the AI is shown again without a restart.
+        *router.said.lock() = (200, answer(json!([service("ocr", "up")]), json!([row("yomitoku", "ocr", "up")])));
+        app.liveness.wake();
+        settle(&app, |state| state.reach() == Reach::Up).await;
+        assert!(app.liveness.answers("yomitoku", "http://127.0.0.1:9"));
+
+        // A token the router refuses is no token: nothing is offered.
+        save(&url, "air_revoked");
+        app.liveness.wake();
+        let refused = settle(&app, |state| state.reach() == Reach::Down).await;
+        assert_eq!(refused.offered(), Offered::default());
+        assert!(!app.settings.in_effect().yomitoku_ocr_enabled);
+        assert!(app.settings.in_effect().photo_explorer_enabled);
+
+        // And with no router set the AI is off, and it is said so rather than asked.
+        let asked = *router.asked.lock();
+        save("", "");
+        app.liveness.wake();
+        let none = settle(&app, |state| state.reach() == Reach::Disabled).await;
+        assert!(!none.configured() && none.offered() == Offered::default());
+        assert_eq!(*router.asked.lock(), asked, "a router that is not set is not asked");
+    }
+
+    /// A round does not wait for a router that does not answer: the others are
+    /// published within the probe's time.
+    #[tokio::test]
+    async fn a_router_that_never_answers_does_not_hold_the_round() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        // It accepts and says nothing.
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        let state = crate::api::test_support::test_state();
+        state
+            .settings
+            .save(&SettingsLayer { ai_router_url: Some(format!("http://{address}")), ai_router_token: Some("air_good".into()), ..Default::default() })
+            .unwrap();
+        let app: Arc<AppContext> = Arc::new((**state).clone());
+        tokio::spawn(crate::services::liveness::run(app.clone()));
+        let down = settle(&app, |state| state.reach() == Reach::Down).await;
+        assert!(down.status().error.as_deref().is_some_and(|error| error.contains("in time")), "{:?}", down.status().error);
+    }
+}

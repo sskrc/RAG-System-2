@@ -2270,7 +2270,8 @@
             "clip": "Image Embedding (CLIP)",
             "whisper": "Transcription (Whisper)",
             "embedding": "RAG Embedding (llama.cpp)",
-            "busy": "Busy"
+            "busy": "Busy",
+            "ai-router": "AI-Router"
         },
         "benchmarks": {
             "title": "Benchmarks",
@@ -3120,6 +3121,46 @@
                 "asc": "ascending",
                 "desc": "descending",
                 "none": "table order"
+            },
+            "router": {
+                "title": "AI-Router",
+                "lead": "AI-Router provides the AI features. The app offers what AI-Router says this token can use. While it is out of reach, the file features go on and only the AI features stop.",
+                "url": "AI-Router URL",
+                "urlHint": "For example http://127.0.0.1:8700. Empty offers no AI features",
+                "token": "Access token",
+                "tokenHint": "A token its administrator made (air_…). Left empty, the configured one stays",
+                "reach": {
+                    "up": "Connected",
+                    "down": "Not reachable",
+                    "unknown": "Checking",
+                    "disabled": "Not set"
+                },
+                "version": "version {{version}}",
+                "tokenName": "token: {{name}}",
+                "external": "May use hosted API rows",
+                "none": "Set a URL and a token, and what AI-Router lets this token use is shown here. Until then there are no AI features.",
+                "notAsked": "Waiting for AI-Router's answer.",
+                "usable": "What this token can use",
+                "rows": "{{up}}/{{rows}} answering",
+                "state": {
+                    "up": "Available",
+                    "down": "Down",
+                    "unknown": "Checking",
+                    "unavailable": "Not available"
+                },
+                "kinds": {
+                    "llm": "Chat (LLM)",
+                    "embedding": "Embeddings",
+                    "whisper": "Transcription",
+                    "ocr": "Text recognition (OCR)",
+                    "faces": "Face detection",
+                    "clip": "Image search (CLIP)",
+                    "tts": "Read aloud",
+                    "separation": "Audio separation",
+                    "upscale": "Upscaling",
+                    "image-gen": "Image generation",
+                    "music": "Music generation"
+                }
             }
         },
         "retry_connection": "Retry Connection",

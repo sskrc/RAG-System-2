@@ -93,10 +93,10 @@
 ## ai-router.toml の末尾にそのまま足す TOML ([groups.gpu1] の vram_mb、[harness] の mcp_servers・mcp_roots・mcp_timeout_seconds、[turns] の code_sandbox・http_request、[arbiter] など。docs/ai-router.md)。セットアップが書く表 ([upscale]・[harness] の searxng_url・[turns] の yt_dlp) とは、表ごと・キーごとに合わせ、同じキーはこちらが勝つ。TOML でなければセットアップが止まる
 #AI_ROUTER_EXTRA_TOML = ""
 
-## RAG-System が使う AI-Router の URL (段 C1 から読まれる。それまでは置き場だけ)
-#AI_ROUTER_URL = "http://127.0.0.1:$AI_ROUTER_LISTEN_PORT"
+## RAG-System が使う AI-Router の URL。書かなければ、同じ機械に AI-Router を入れるとき (INSTALL_AI_ROUTER) は http://127.0.0.1:$AI_ROUTER_LISTEN_PORT、入れないときは空 (AI の機能なし)。AI の機能は、このトークンで使えるものを AI-Router が答えたとおりに出す (docs/ai-router.md の capabilities)
+#AI_ROUTER_URL = "(自動導出)"
 
-## RAG-System が AI-Router に出すトークン (段 C1 から読まれる。それまでは置き場だけ)。1 台に両方を入れたときは、セットアップが作った rag-system のトークンが /etc/rag-system/ai-router-tokens/rag-system にある
+## RAG-System が AI-Router に出すトークン (air_...)。書かなければ、1 台に両方を入れたときは、セットアップが作った rag-system のトークン (コンテナの /etc/rag-system/ai-router-tokens/rag-system、root の 0600) を backend.env に書く。別の機械の AI-Router を使うときは、その管理者が作ったトークンを書く
 #AI_ROUTER_TOKEN = ""
 
 ## バックエンド (Rust) をビルド・起動するか

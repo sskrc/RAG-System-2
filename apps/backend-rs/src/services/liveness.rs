@@ -18,6 +18,7 @@
 //! closed, and a round is a handful of requests, mostly to this machine.
 
 use crate::common::config::AiEndpoint;
+use crate::services::ai_router::RouterState;
 use crate::services::context::AppContext;
 use parking_lot::RwLock;
 use serde::Serialize;
@@ -28,7 +29,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// Between rounds: the dashboard reads every 15 s too.
 pub const INTERVAL: Duration = Duration::from_secs(15);
 /// What one probe waits, well inside the interval.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// What the last round found of a target.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -100,6 +101,31 @@ pub struct ServiceHealth {
     pub music: Option<crate::common::ai_service_client::music::MusicCapabilities>,
 }
 
+impl ServiceHealth {
+    /// A target not asked yet.
+    pub(crate) fn new(id: impl Into<String>, service: &str, kind: &'static str, url: String) -> Self {
+        Self {
+            id: id.into(),
+            service: service.to_string(),
+            kind,
+            group: None,
+            url,
+            state: Reach::Unknown,
+            latency_ms: None,
+            error: None,
+            version: None,
+            busy: None,
+            models: Vec::new(),
+            resident: None,
+            loaded: None,
+            checked_at: None,
+            changed_at: None,
+            detail: None,
+            music: None,
+        }
+    }
+}
+
 /// The results of the last round.
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct Snapshot {
@@ -112,6 +138,9 @@ pub struct Snapshot {
 #[derive(Default)]
 pub struct Liveness {
     snapshot: RwLock<Arc<Snapshot>>,
+    /// What AI-Router answered the last round: what the app offers of the AI
+    /// is read from it (`services::ai_router`).
+    router: RwLock<Arc<RouterState>>,
     wake: tokio::sync::Notify,
     /// What the model rows' servers said of their models.
     pub models: crate::services::model_answers::ModelAnswers,
@@ -148,11 +177,28 @@ impl Liveness {
             .map_or(Reach::Unknown, |health| health.state)
     }
 
-    /// Whether the server `service` at `url` may be given work: the last
-    /// round did not find it down. One not asked yet counts as up, as it
-    /// does when a row is picked (`common::row_choice`).
+    /// Whether the server `service` at `url` may be given work: AI-Router
+    /// answers for the engine (`RouterState::allows_engine`: the token may use it
+    /// and the router found it up), and the last round did not find the row's own
+    /// server down. One not asked yet counts as up, as it does when a row is
+    /// picked (`common::row_choice`). What offers a tool or a feature asks this,
+    /// so with the router away none of them is shown.
     pub fn answers(&self, service: &str, url: &str) -> bool {
-        matches!(self.reach_of(service, url), Reach::Up | Reach::Unknown)
+        self.router().allows_engine(service) && matches!(self.reach_of(service, url), Reach::Up | Reach::Unknown)
+    }
+
+    /// What AI-Router answered the last round.
+    pub fn router(&self) -> Arc<RouterState> {
+        self.router.read().clone()
+    }
+
+    /// Take what AI-Router answered. Whether it offers a kind of work it did
+    /// not before: the work that was not planned for want of it is looked
+    /// for again.
+    pub(crate) fn set_router(&self, state: RouterState) -> bool {
+        let state = Arc::new(state);
+        let before = std::mem::replace(&mut *self.router.write(), state.clone());
+        state.offers_more_than(&before)
     }
 
     /// Whether one of `rows` (AI service rows, or LLM model rows) may be
@@ -216,9 +262,16 @@ impl Liveness {
 /// not overlap: the next starts after this one ends.
 pub async fn run(app: Arc<AppContext>) {
     // What there is to ask, before anything answered.
-    app.liveness.publish(targets(&app).into_iter().map(|target| target.health).collect(), now_ms());
+    let starting = RouterState::starting(&app);
+    let mut services: Vec<ServiceHealth> = targets(&app).into_iter().map(|target| target.health).collect();
+    services.push(starting.health());
+    take_router(&app, starting);
+    app.liveness.publish(services, now_ms());
     loop {
-        let services = round(&app).await;
+        let before = app.liveness.router();
+        let (mut services, router) = tokio::join!(round(&app), crate::services::ai_router::ask(&app, &before));
+        services.push(router.health());
+        take_router(&app, router);
         app.liveness.publish(services, now_ms());
         crate::services::model_answers::refresh(&app).await;
         tokio::select! {
@@ -228,11 +281,24 @@ pub async fn run(app: Arc<AppContext>) {
     }
 }
 
+/// Take what AI-Router answered: into the register, and the kinds the token may use
+/// into the settings' view (`SettingsStore::in_effect`). A kind it may now use
+/// a row of that it could not: the files indexed without it
+/// (`rag_index_state.unserved`) and the photos are looked at again.
+fn take_router(app: &AppContext, state: RouterState) {
+    let offered = state.offered();
+    if app.liveness.set_router(state) {
+        app.catch_ups.rag.request();
+        app.catch_ups.photos.request();
+    }
+    app.settings.set_offered(offered);
+}
+
 async fn round(app: &AppContext) -> Vec<ServiceHealth> {
     futures::future::join_all(targets(app).into_iter().map(|target| probe(app, target))).await
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
@@ -265,25 +331,7 @@ struct Target {
 impl Target {
     fn new(id: impl Into<String>, service: &str, kind: &'static str, url: String, probe: Probe) -> Self {
         Self {
-            health: ServiceHealth {
-                id: id.into(),
-                service: service.to_string(),
-                kind,
-                group: None,
-                url,
-                state: Reach::Unknown,
-                latency_ms: None,
-                error: None,
-                version: None,
-                busy: None,
-                models: Vec::new(),
-                resident: None,
-                loaded: None,
-                checked_at: None,
-                changed_at: None,
-                detail: None,
-                music: None,
-            },
+            health: ServiceHealth::new(id, service, kind, url),
             probe,
         }
     }

@@ -20,11 +20,28 @@ toml_string() {
 }
 
 # The directory of the database and the files: root's, 0700 (AI-Router makes it
-# so too). Converters do not see it (the unit's RAG_DATA_DIR, and the router
-# hides it from them at its start).
+# so too). Converters do not see it: the router hides its `data_dir` from them
+# at its start.
 prepare_ai_router_data_dir() {
   ai_router_installed || return 0
   install -d -o root -g root -m 0700 "$AI_ROUTER_DATA_DIR"
+}
+
+# The token the backend asks AI-Router with: the one the operator wrote
+# (AI_ROUTER_TOKEN), else the one the setup made for this machine's RAG-System
+# (make_first_ai_router_tokens, root's file in the container). The file is
+# root's and 0600 and the backend is not root, so it is carried into backend.env
+# (also 0600), which systemd reads as root. Empty when there is none yet: the
+# token is made after the units start, and make_first_ai_router_tokens applies
+# the configuration again once it has made it.
+ai_router_token_for_backend() {
+  if [[ -n "${AI_ROUTER_TOKEN:-}" ]]; then
+    printf '%s' "$AI_ROUTER_TOKEN"
+    return 0
+  fi
+  local file="$AI_ROUTER_TOKENS_DIR/rag-system"
+  [[ -s "$file" ]] && tr -d '\n' <"$file"
+  return 0
 }
 
 # The `ai_router` command for whoever works in the container (the first tokens,
@@ -135,9 +152,10 @@ write_ai_router_config() {
 }
 
 # What the router's process reads from the environment: it reads none for its
-# own configuration (the file above), but rag-core's code under it takes the
-# data directory from RAG_DATA_DIR (where the converters it starts are kept
-# from, and its scratch files).
+# own configuration (the file above), but rag-core's code under it keeps its
+# scratch files under RAG_DATA_DIR (`scratch::work_dir`). The place the
+# converters are kept from is the file's `data_dir`, passed to rag-core, not
+# this (ai-router-client-and-capabilities-2026-11-01.md).
 write_ai_router_env() {
   if ! ai_router_installed; then
     drop_file "$AI_ROUTER_ENV"

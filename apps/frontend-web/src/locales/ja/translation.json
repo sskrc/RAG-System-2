@@ -2270,7 +2270,8 @@
             "clip": "画像埋め込み (CLIP)",
             "whisper": "文字起こし (Whisper)",
             "embedding": "RAG埋め込み (llama.cpp)",
-            "busy": "処理中"
+            "busy": "処理中",
+            "ai-router": "AI-Router"
         },
         "benchmarks": {
             "title": "ベンチマーク",
@@ -3120,6 +3121,46 @@
                 "asc": "昇順",
                 "desc": "降順",
                 "none": "表の順"
+            },
+            "router": {
+                "title": "AI-Router",
+                "lead": "AI の機能は AI-Router が出します。このトークンで使えるものを AI-Router が答えたとおりに、アプリは出します。届かない間は、ファイルの機能はそのままで、AI の機能だけが止まります。",
+                "url": "AI-Router の URL",
+                "urlHint": "例: http://127.0.0.1:8700。空なら AI の機能は出ません",
+                "token": "アクセストークン",
+                "tokenHint": "AI-Router の管理者が作ったトークン (air_…)。空欄のままなら、設定済みのものを変えません",
+                "reach": {
+                    "up": "つながっています",
+                    "down": "届きません",
+                    "unknown": "確認中",
+                    "disabled": "未設定"
+                },
+                "version": "版 {{version}}",
+                "tokenName": "トークン: {{name}}",
+                "external": "外部 API の行を使えます",
+                "none": "URL とトークンを設定すると、AI-Router の使える機能がここに出ます。それまで AI の機能は出ません。",
+                "notAsked": "AI-Router の答えを待っています。",
+                "usable": "このトークンで使える機能",
+                "rows": "{{up}}/{{rows}} が応答",
+                "state": {
+                    "up": "使えます",
+                    "down": "落ちています",
+                    "unknown": "確認中",
+                    "unavailable": "使えません"
+                },
+                "kinds": {
+                    "llm": "チャット (LLM)",
+                    "embedding": "埋め込み",
+                    "whisper": "文字起こし",
+                    "ocr": "文字の読み取り (OCR)",
+                    "faces": "顔の検出",
+                    "clip": "画像の検索 (CLIP)",
+                    "tts": "読み上げ",
+                    "separation": "音源の分離",
+                    "upscale": "高解像度化",
+                    "image-gen": "画像の生成",
+                    "music": "音楽の生成"
+                }
             }
         },
         "retry_connection": "再接続",

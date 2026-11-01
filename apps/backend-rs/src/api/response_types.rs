@@ -38,6 +38,7 @@ mod tests {
     use crate::api::system::{
         CpuStats, DatabaseStats, FuseBenchmark, HostStats, MemoryStats, MountStats, StorageStats, SystemStats, UsageNode,
     };
+    use crate::services::ai_router::{AiRouterServiceStatus, AiRouterStatus};
     use crate::services::liveness::{Reach, ServiceHealth};
     use crate::storage::{PerformanceStats, PoolStats};
     use crate::stores::db::{HistogramSnapshot, WriterHoldSite, WriterHoldSnapshot};
@@ -162,6 +163,8 @@ mod tests {
             AiBackendRow::decl(&cfg),
             PurposeRows::decl(&cfg),
             PinnedSetting::decl(&cfg),
+            AiRouterServiceStatus::decl(&cfg),
+            AiRouterStatus::decl(&cfg),
             AiBackendsReport::decl(&cfg),
             // A conversation as it opens, and a message's folded parts.
             ChatSession::decl(&cfg),
