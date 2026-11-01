@@ -138,9 +138,10 @@ impl Liveness {
         }
         #[cfg(not(test))]
         let _ = url;
-        // The upscaler is the router's own program, not a row: AI-Router's answer is all there is of it.
+        // The upscaler is the router's own program, not a row: AI-Router's answer is all there is of it,
+        // and it answers while it lists a model (it lists none where the program is not installed).
         if service == crate::services::user_jobs::UPSCALE_ENGINE {
-            return self.router().serves(crate::common::ai_services::ServiceKind::Upscale);
+            return self.router().can_upscale();
         }
         // The same for the separation: what the router's engines say they offer is all there is of it.
         if service == crate::services::user_jobs::SEPARATION_ENGINE {

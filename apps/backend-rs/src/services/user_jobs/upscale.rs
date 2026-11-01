@@ -16,7 +16,8 @@
 use super::router_job::{Expect, Remote};
 use super::JobRun;
 use crate::common::ai_service_client::OutputShape;
-use crate::common::image_upscale::image_upscale_model_spec;
+use super::StartError;
+use ai_router_client::engines::UpscaleModel;
 use ai_router_client::jobs::{JobKind, JobRequest};
 use ai_router_client::RouterClient;
 use image::{DynamicImage, ImageFormat};
@@ -37,6 +38,20 @@ pub struct Upscale {
 impl Upscale {
     pub fn new(source: Arc<crate::storage::local_read::LocalRead>, source_name: String, model_id: String, router: RouterClient) -> Self {
         Self { source, source_name, model_id, router }
+    }
+}
+
+/// The model of a request among what the router's upscaler lists: the one
+/// named, or the first (the router's own default). A named model is looked for
+/// only in a list the router gave: with none (it has not said, or it is
+/// away), the name goes to the router, whose job refuses what it does not have
+/// (`unknown_upscale_model`).
+pub fn choose_model(listed: &[UpscaleModel], model: Option<&str>) -> Result<String, StartError> {
+    match (model.map(str::trim).filter(|model| !model.is_empty()), listed.first()) {
+        (Some(wanted), Some(_)) if !listed.iter().any(|model| model.id == wanted) => Err(StartError::BadRequest(format!("Unsupported image upscale model: {wanted}"))),
+        (Some(wanted), _) => Ok(wanted.to_string()),
+        (None, Some(first)) => Ok(first.id.clone()),
+        (None, None) => Err(StartError::Failed("No upscaler offers a model".to_string())),
     }
 }
 
@@ -90,7 +105,6 @@ super::router_job::runs_on_router!(Upscale, ai_router_client::LeaseClass::UserJo
 
 impl Upscale {
     async fn on_router(&self, run: &JobRun, remote: &Remote<'_>) -> Result<(), String> {
-        image_upscale_model_spec(&self.model_id).ok_or("Unsupported image upscale model")?;
         run.running("loading input");
         run.progress(2.0);
         let input = run.dir().join("input.png");
@@ -143,6 +157,20 @@ mod tests {
     }
 
     const MODEL: &str = "caidas/swin2SR-lightweight-x2-64";
+
+    /// The model is one the router lists, the first when none is named; a name it does not
+    /// list is refused here; with no list (the router has not said, or is away) the name is
+    /// the router's to refuse, and with neither there is nothing to send.
+    #[test]
+    fn the_model_is_one_the_router_lists() {
+        let listed = crate::services::ai_router::test_engines().upscale.unwrap().models;
+        assert_eq!(choose_model(&listed, None).unwrap(), MODEL);
+        assert_eq!(choose_model(&listed, Some("  ")).unwrap(), MODEL);
+        assert_eq!(choose_model(&listed, Some(" caidas/swin2SR-classical-sr-x4-64 ")).unwrap(), "caidas/swin2SR-classical-sr-x4-64");
+        assert!(matches!(choose_model(&listed, Some("xinntao/RealESRGAN_x4plus_anime_6B")), Err(StartError::BadRequest(_))), "the router does not list it");
+        assert_eq!(choose_model(&[], Some("x")).unwrap(), "x", "no list: the router's to refuse");
+        assert!(matches!(choose_model(&[], None), Err(StartError::Failed(_))));
+    }
 
     /// A picture of `name` with a transparent half, in a directory of its own.
     fn a_picture_with_alpha(name: &str) -> (crate::common::scratch::ScratchPath, PathBuf) {

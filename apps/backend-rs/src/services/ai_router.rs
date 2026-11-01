@@ -25,7 +25,7 @@
 use crate::common::ai_services::{Offered, ServiceKind};
 use crate::services::context::AppContext;
 use crate::services::liveness::{now_ms, Reach, ServiceHealth, PROBE_TIMEOUT};
-use ai_router_client::engines::{Engines, ImageEngines, MusicEngine, SpeechEngines};
+use ai_router_client::engines::{Engines, ImageEngines, MusicEngine, SpeechEngines, UpscaleModel};
 use ai_router_client::{Availability, Capabilities, RouterClient};
 use crate::common::ai_service_client::SeparationModel;
 use serde::Serialize;
@@ -68,14 +68,15 @@ pub struct RouterState {
 /// What the engines of the test's router say they can do: the models, voices and
 /// bounds of the engines the tests of the jobs are written against (the mock engine's
 /// two models and two voices, YuE2's and YuE2-Turbo's songs, pictures of up to 1024 on a
-/// side, four at a time).
+/// side, four at a time, an upscaler of two models).
 #[cfg(test)]
 pub fn test_engines() -> Engines {
-    use ai_router_client::engines::{ClipEngines, MusicEngines, SeparationEngines};
+    use ai_router_client::engines::{ClipEngines, MusicEngines, SeparationEngines, UpscaleEngines};
     use crate::common::ai_service_client::music::MusicCapabilities;
     use crate::common::ai_service_client::{EngineAbout, Voice};
     use crate::common::ai_services::Family;
     let model = |id: &str, label: &str, stems: &[&str]| SeparationModel { id: id.to_string(), label: Some(label.to_string()), stems: stems.iter().map(|stem| stem.to_string()).collect() };
+    let upscale_model = |id: &str, scale: u32, label: &str| UpscaleModel { id: id.to_string(), scale, label: label.to_string(), description: format!("{scale}x") };
     let voice = |id: &str, name: &str, lang: &str| Voice { id: id.to_string(), name: name.to_string(), lang: lang.to_string() };
     let yue2 = serde_json::from_value::<MusicCapabilities>(crate::common::ai_service_client::mock::yue2_music()).expect("YuE2's abilities");
     Engines {
@@ -92,7 +93,10 @@ pub fn test_engines() -> Engines {
             ],
         }),
         image_gen: Some(ImageEngines { max_side: 1024, max_count: 4 }),
-        upscale: None,
+        upscale: Some(UpscaleEngines {
+            models: vec![upscale_model("caidas/swin2SR-lightweight-x2-64", 2, "Lightweight x2"), upscale_model("caidas/swin2SR-classical-sr-x4-64", 4, "Classical x4")],
+            max_megapixels: 16,
+        }),
         clip: Some(ClipEngines { model: "google/siglip2-base-patch16-256".to_string() }),
     }
 }
@@ -149,6 +153,12 @@ impl RouterState {
         Self { engines: Some(engines), ..Self::everything() }
     }
 
+    /// This router, which also said what its `engines` can do.
+    #[cfg(test)]
+    pub fn saying(self, engines: Engines) -> Self {
+        Self { engines: Some(engines), ..self }
+    }
+
     /// This router, which also said `capabilities` (the models a use is assigned
     /// are read from them).
     #[cfg(test)]
@@ -181,6 +191,13 @@ impl RouterState {
         self.engines.as_ref().and_then(|engines| engines.separation.as_ref()).map(|separation| separation.models.clone()).unwrap_or_default()
     }
 
+    /// The models of an upscale a person may choose from, the first being the
+    /// router's own default: what its upscaler lists (`GET /v1/engines`). Empty
+    /// when the router has not said, or has no upscaler on its machine.
+    pub fn upscale_models(&self) -> Vec<UpscaleModel> {
+        self.engines.as_ref().and_then(|engines| engines.upscale.as_ref()).map(|upscale| upscale.models.clone()).unwrap_or_default()
+    }
+
     /// The voices of a reading, and what the engine says of itself.
     pub fn speech(&self) -> Option<&SpeechEngines> {
         self.engines.as_ref()?.tts.as_ref()
@@ -201,6 +218,12 @@ impl RouterState {
     /// engines offer a model.
     pub fn can_separate(&self) -> bool {
         self.serves(ServiceKind::Separation) && !self.separation_models().is_empty()
+    }
+
+    /// Whether an upscale may be asked for now: the router serves the kind and
+    /// its upscaler lists a model (it lists none where the program is not installed).
+    pub fn can_upscale(&self) -> bool {
+        self.serves(ServiceKind::Upscale) && !self.upscale_models().is_empty()
     }
 
     /// Whether a text may be read aloud now: the router serves the kind and its
@@ -507,7 +530,7 @@ mod tests {
         let said: Arc<Mutex<(u16, Value)>> = Arc::new(Mutex::new((200, serde_json::to_value(test_engines()).unwrap())));
         let engines_said = said.clone();
         let app = axum::Router::new()
-            .route("/v1/capabilities", axum::routing::get(|| async { axum::Json(answer(json!([service("separation", "up"), service("tts", "up")]), json!([]))) }))
+            .route("/v1/capabilities", axum::routing::get(|| async { axum::Json(answer(json!([service("separation", "up"), service("tts", "up"), service("upscale", "up")]), json!([]))) }))
             .route(
                 "/v1/engines",
                 axum::routing::get(move || {
@@ -527,15 +550,18 @@ mod tests {
         assert!(first.can_separate() && first.can_speak());
         assert_eq!(first.speech().map(|speech| speech.voices.len()), Some(2));
         assert_eq!(first.image().map(|image| (image.max_side, image.max_count)), Some((1024, 4)));
+        assert_eq!(first.upscale_models().iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["caidas/swin2SR-lightweight-x2-64", "caidas/swin2SR-classical-sr-x4-64"]);
+        assert!(first.can_upscale());
 
         // Slow or failing for a while: what it said stands.
         *said.lock() = (503, json!({"type": "error", "error": {"code": "unavailable"}}));
         let kept = ask(&app, &first).await;
         assert_eq!(kept.separation_models().len(), 2);
+        assert_eq!(kept.upscale_models().len(), 2);
         // A router without the route, or one that refuses it: nothing to offer.
         *said.lock() = (404, json!({"type": "error", "error": {"code": "not_found"}}));
         let none = ask(&app, &first).await;
-        assert!(none.separation_models().is_empty() && !none.can_separate() && !none.can_speak() && none.image().is_none() && none.music(crate::common::ai_services::Family::MusicGen).is_none());
+        assert!(none.separation_models().is_empty() && !none.can_separate() && !none.can_speak() && none.image().is_none() && none.upscale_models().is_empty() && !none.can_upscale() && none.music(crate::common::ai_services::Family::MusicGen).is_none());
         assert_eq!(none.reach(), Reach::Up, "the router answers; it has no engines to say");
     }
 

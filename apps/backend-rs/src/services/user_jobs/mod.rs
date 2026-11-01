@@ -1031,13 +1031,7 @@ pub async fn start_job_on(
         WorkRequest::Separation { .. } => unreachable!("started above"),
         WorkRequest::Dubbing => unreachable!("a dub returned above"),
         WorkRequest::Upscale { model_id } => {
-            let model_id = model_id
-                .map(|model| model.trim().to_string())
-                .filter(|model| !model.is_empty())
-                .unwrap_or_else(|| crate::common::image_upscale::default_image_upscale_model_id().to_string());
-            if crate::common::image_upscale::image_upscale_model_spec(&model_id).is_none() {
-                return Err(StartError::BadRequest(format!("Unsupported image upscale model: {model_id}")));
-            }
+            let model_id = upscale::choose_model(&app.liveness.router().upscale_models(), model_id.as_deref())?;
             if !crate::common::image_upscale::is_image_upscale_supported_extension(&extension) {
                 return Err(StartError::Unsupported(format!("Unsupported image for high resolution: .{extension}")));
             }
@@ -1174,11 +1168,20 @@ mod tests {
         let mut layer = state.settings.stored();
         layer.image_upscale_enabled = Some(true);
         state.settings.save(&layer).unwrap();
+        let router = |said: &str| RouterState::answered("http://router", capabilities(said)).saying(crate::services::ai_router::test_engines());
         for (said, offered) in [("up", true), ("down", false), ("unavailable", false)] {
-            state.liveness.set_router(RouterState::answered("http://router", capabilities(said)));
+            state.liveness.set_router(router(said));
             assert_eq!(upscale_served(&state.settings.current(), &state.liveness), offered, "{said}");
         }
+        // Up, but its upscaler lists no model (the program is not on its machine), or it has said nothing of
+        // its engines (an older router): there is no model to name, so none is offered.
+        let mut none = crate::services::ai_router::test_engines();
+        none.upscale.as_mut().unwrap().models.clear();
+        state.liveness.set_router(RouterState::answered("http://router", capabilities("up")).saying(none));
+        assert!(!upscale_served(&state.settings.current(), &state.liveness), "no model listed");
         state.liveness.set_router(RouterState::answered("http://router", capabilities("up")));
+        assert!(!upscale_served(&state.settings.current(), &state.liveness), "the engines unsaid");
+        state.liveness.set_router(router("up"));
         layer.image_upscale_enabled = Some(false);
         state.settings.save(&layer).unwrap();
         assert!(!upscale_served(&state.settings.current(), &state.liveness), "the admin's switch");

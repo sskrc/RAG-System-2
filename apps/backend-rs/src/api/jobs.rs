@@ -238,19 +238,13 @@ pub struct ConversionCapabilities {
 }
 
 #[derive(Debug, Serialize)]
-pub struct UpscaleModel {
-    pub id: &'static str,
-    pub scale: u32,
-    pub label: &'static str,
-    pub description: &'static str,
-}
-
-#[derive(Debug, Serialize)]
 pub struct UpscaleCapabilities {
-    pub default_model_id: &'static str,
+    /// The first of `models`: the router's own default.
+    pub default_model_id: String,
     pub output_format: &'static str,
     pub supported_input_extensions: Vec<&'static str>,
-    pub models: Vec<UpscaleModel>,
+    /// What the router's upscaler lists (`GET /v1/engines`), as it says them.
+    pub models: Vec<ai_router_client::engines::UpscaleModel>,
 }
 
 /// What a separation takes. The models are asked for on their own
@@ -292,14 +286,14 @@ pub async fn capabilities(State(state): State<Arc<ApiState>>) -> Json<Capabiliti
             .collect(),
         advanced: crate::services::user_jobs::conversion_advanced::capabilities(),
     });
-    let upscale = crate::services::user_jobs::upscale_served(&settings, &state.liveness).then(|| UpscaleCapabilities {
-        default_model_id: crate::common::image_upscale::default_image_upscale_model_id(),
-        output_format: crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT,
-        supported_input_extensions: crate::common::image_upscale::image_upscale_input_extensions().collect(),
-        models: crate::common::image_upscale::IMAGE_UPSCALE_MODELS
-            .iter()
-            .map(|spec| UpscaleModel { id: spec.id, scale: spec.scale, label: spec.label, description: spec.description })
-            .collect(),
+    let upscale = crate::services::user_jobs::upscale_served(&settings, &state.liveness).then(|| {
+        let models = state.liveness.router().upscale_models();
+        UpscaleCapabilities {
+            default_model_id: models.first().map(|model| model.id.clone()).unwrap_or_default(),
+            output_format: crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT,
+            supported_input_extensions: crate::common::image_upscale::image_upscale_input_extensions().collect(),
+            models,
+        }
     });
     let separation = crate::services::user_jobs::separation_offered(&state).then(|| {
         let mut extensions: Vec<String> = crate::common::media_types::conversion_extensions_map()
@@ -480,6 +474,36 @@ mod tests {
         assert_eq!(start(crate::api::util::AuthUid(1000), State(state.clone()), Json(request)).await.status(), StatusCode::BAD_REQUEST);
         let default: StartJobRequest = serde_json::from_value(serde_json::json!({"kind": "separation", "source_uuid": "u"})).unwrap();
         assert!(matches!(default, StartJobRequest::Separation { save_to_storage: true, ref format, model_id: None, .. } if format == "flac"));
+    }
+
+    /// The models an upscale is offered with, and the one it starts with, are what the router's
+    /// upscaler lists: they follow its answer, and with none listed there is no upscale to offer.
+    #[tokio::test]
+    async fn an_upscale_is_offered_with_the_models_the_router_lists() {
+        use crate::services::ai_router::{test_engines, RouterState};
+        use ai_router_client::engines::UpscaleModel;
+        let state = crate::api::test_support::test_state();
+        async fn listed(state: &std::sync::Arc<crate::api::ApiState>) -> Option<(String, Vec<String>, &'static str)> {
+            let upscale = capabilities(State(state.clone())).await.0.upscale?;
+            Some((upscale.default_model_id, upscale.models.into_iter().map(|model| model.id).collect(), upscale.output_format))
+        }
+        state.liveness.set_router(RouterState::with_engines(test_engines()));
+        let (default, models, format) = listed(&state).await.expect("the router's upscaler lists models");
+        assert_eq!((default.as_str(), models.len(), format), ("caidas/swin2SR-lightweight-x2-64", 2, "png"));
+
+        let mut engines = test_engines();
+        engines.upscale.as_mut().unwrap().models = vec![UpscaleModel { id: "x4".to_string(), scale: 4, label: "X4".to_string(), description: "four times".to_string() }];
+        state.liveness.set_router(RouterState::with_engines(engines));
+        assert_eq!(listed(&state).await.unwrap(), ("x4".to_string(), vec!["x4".to_string()], "png"), "the choices are the router's, its first the default");
+
+        let mut engines = test_engines();
+        engines.upscale.as_mut().unwrap().models.clear();
+        state.liveness.set_router(RouterState::with_engines(engines));
+        assert!(listed(&state).await.is_none(), "an upscaler with no model is not offered");
+        let mut engines = test_engines();
+        engines.upscale = None;
+        state.liveness.set_router(RouterState::with_engines(engines));
+        assert!(listed(&state).await.is_none(), "an older router says nothing of it");
     }
 
     /// ai-feature-availability-2026-10-27.md: the translation is offered

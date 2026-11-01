@@ -182,7 +182,6 @@ WHISPER_CPP_MAX_LEN|cbiw|0|セグメント最大長 (0=無制限)
 WHISPER_CPP_NO_GPU|cbiwl|false|true で Whisper を CPU 強制
 WHISPER_CPP_BEAM_SIZE|cbiw|5|Whisper のビーム幅 (1=グリーディ。小さくすると出力が崩れやすい)
 WHISPER_CPP_BACKEND|cbiwl|auto|whisper.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
-AI_IMAGE_UPSCALE_MODEL_ID|cb|caidas/swin2SR-lightweight-x2-64|UIで既定選択されるアップスケールモデル (IDは歴史的なHF名の固定カタログ6種。実行は realesrgan-ncnn-vulkan に対応付け。Anime x4 は xinntao/RealESRGAN_x4plus_anime_6B)
 AI_IMAGE_UPSCALE_BINARY|cb|/usr/local/lib/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan|realesrgan バイナリのパス (root だけが書ける場所。データディレクトリの中は不可)
 AI_IMAGE_UPSCALE_MODEL_DIR|cb|/usr/local/lib/realesrgan-ncnn-vulkan/models|realesrgan モデルディレクトリ (root だけが書ける場所。データディレクトリの中は不可)
 AI_IMAGE_UPSCALE_TILE_SIZES|cb|128,96,64|アップスケールのタイルサイズ候補

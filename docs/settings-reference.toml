@@ -471,9 +471,6 @@
 ## whisper.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
 #WHISPER_CPP_BACKEND = "auto"
 
-## UIで既定選択されるアップスケールモデル (IDは歴史的なHF名の固定カタログ6種。実行は realesrgan-ncnn-vulkan に対応付け。Anime x4 は xinntao/RealESRGAN_x4plus_anime_6B)
-#AI_IMAGE_UPSCALE_MODEL_ID = "caidas/swin2SR-lightweight-x2-64"
-
 ## realesrgan バイナリのパス (root だけが書ける場所。データディレクトリの中は不可)
 #AI_IMAGE_UPSCALE_BINARY = "/usr/local/lib/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan"
 
