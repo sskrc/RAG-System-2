@@ -1,7 +1,6 @@
 use crate::common::thumbnail_maker::generate_thumbnail_data;
 use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
 use crate::common::settings::Settings;
-use crate::common::config::{endpoints_for_service, AiEndpoint};
 use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::media_types::media_kind_for_name;
 use crate::stores::settings_store::SettingsStore;
@@ -11,10 +10,10 @@ use crate::storage::Storage;
 use crate::stores::task_kind::{PhotoIndexPayload, Stage, TaskKind};
 use crate::stores::task_kind::Task;
 use crate::services::task_queue::protocol::{Ack, ChildResult, ClaimRequest, QueueClient, WaitRequest};
-use crate::workers::stage_batch::{fail_batch, GroupTurn, StageProcessor, StageRunner, UNREACHABLE_RELEASE_DELAY_SECONDS};
+use crate::workers::stage_batch::{fail_batch, release_unfinished, StageProcessor, StageRunner, StageWork, WindowTurn, BLOCKED_RETRY, UNREACHABLE_RELEASE_DELAY_SECONDS};
+use ai_router_client::{CallOptions, Capabilities, Reach, RouterClient, ServiceKind};
 use crate::stores::photo_store::FrameEmbedding;
 use crate::stores::task_kind::{FailureCause, StageFailure};
-use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
@@ -25,7 +24,6 @@ use tokio::time::{sleep, Duration};
 
 const PHOTO_VIDEO_MAX_FRAMES_ENV: &str = "PHOTO_VIDEO_MAX_FRAMES";
 const DEFAULT_PHOTO_VIDEO_MAX_FRAMES: usize = 3;
-const PHOTO_ANALYSIS_TIMEOUT_SECS: u64 = 300;
 /// 1 リクエストに載せる画像枚数。CLIP はバッチで GPU 効率が桁違いに変わる一方、
 /// チャット優先の譲渡 (`pause_photo_for_chat_priority`) とリース延長はバッチ境界
 /// でしか行えないので、この 2 つの折り合いで 12 枚。
@@ -34,9 +32,6 @@ const PHOTO_ANALYZE_BATCH_SIZE: usize = 12;
 /// base64 とリクエストボディの複製でメモリが数百 MB 単位に膨らむため、枚数より
 /// 先にこちらでバッチを切る。
 const PHOTO_ANALYZE_BATCH_MAX_BYTES: usize = 48 * 1024 * 1024;
-/// バッチ 1 回の上限秒数。タスクリース (1800s) より必ず短く保つ。
-const PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS: u64 = 1200;
-
 #[derive(Debug, Clone, Default, Deserialize)]
 struct PhotoAnalyzeResponse {
     image_embedding_model: Option<String>,
@@ -65,17 +60,6 @@ struct PreparedPhotoTask {
     inputs: Vec<PhotoAnalyzeInput>,
 }
 
-/// 画像枚数に応じたリクエストタイムアウト。1 枚のときは従来どおり
-/// PHOTO_ANALYSIS_TIMEOUT_SECS。
-fn analysis_timeout(image_count: usize) -> Duration {
-    let extra = 60u64.saturating_mul(image_count.saturating_sub(1) as u64);
-    Duration::from_secs(
-        PHOTO_ANALYSIS_TIMEOUT_SECS
-            .saturating_add(extra)
-            .min(PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS),
-    )
-}
-
 /// これ以上このバッチに画像を足さないか。最初の 1 件は上限を超えていても必ず
 /// 入れる (単体で上限を超える巨大画像でも前に進めるように)。
 fn photo_batch_is_full(prepared_tasks: usize, image_count: usize, byte_count: usize) -> bool {
@@ -95,32 +79,50 @@ struct PhotoIndexTaskContext {
     modified_at: Option<i64>,
 }
 
-/// The face or clip service a photo batch runs on (`common::ai_service_client`).
+/// The face or clip service a photo batch runs on: AI-Router's, under the
+/// window of the batch (`X-AI-Window`).
 #[derive(Clone)]
 struct PhotoIndexAiClient {
-    service: crate::common::ai_service_client::AiService,
+    router: RouterClient,
+    options: CallOptions,
+    kind: ServiceKind,
 }
 
 impl PhotoIndexAiClient {
-    /// The service of `row`, with its key.
-    fn for_row(client: Client, row: &AiEndpoint) -> Self {
-        Self { service: crate::common::ai_service_client::AiService::for_row(client, row) }
+    fn new(router: RouterClient, options: CallOptions, stage: Stage) -> Self {
+        Self { router, options, kind: if stage == Stage::Face { ServiceKind::Faces } else { ServiceKind::Clip } }
     }
 
-    /// The analysis of `stage` for each input, in one round trip: the face
-    /// service's faces, or the clip service's embedding and perceptual hash.
-    /// An input that failed carries its `error`.
+    /// The analysis of `stage` for each input, in requests of at most
+    /// `PHOTO_ANALYZE_BATCH_SIZE` images and `PHOTO_ANALYZE_BATCH_MAX_BYTES`
+    /// bytes: the face service's faces, or the clip service's embedding and
+    /// perceptual hash. An input that failed carries its `error`.
     async fn analyze_images(&self, stage: Stage, inputs: &[&PhotoAnalyzeInput]) -> Result<Vec<PhotoAnalyzeResponse>, String> {
-        let images: Vec<crate::common::ai_service_client::ImageInput> = inputs
-            .iter()
-            .map(|input| crate::common::ai_service_client::ImageInput { bytes: &input.bytes, frame_ms: input.frame_ms })
-            .collect();
-        let timeout = analysis_timeout(images.len());
-        match stage {
-            Stage::Face => self.service.faces(&images, timeout).await,
-            _ => self.service.embed(&images, true, timeout).await,
+        let mut results = Vec::with_capacity(inputs.len());
+        let mut start = 0;
+        while start < inputs.len() {
+            let mut end = start + 1;
+            let mut bytes = inputs[start].bytes.len();
+            while end < inputs.len() && end - start < PHOTO_ANALYZE_BATCH_SIZE && bytes + inputs[end].bytes.len() <= PHOTO_ANALYZE_BATCH_MAX_BYTES {
+                bytes += inputs[end].bytes.len();
+                end += 1;
+            }
+            let chunk = &inputs[start..end];
+            let uploads: Vec<ai_router_client::services::Upload> =
+                chunk.iter().enumerate().map(|(index, input)| ai_router_client::services::Upload::bytes(&format!("image-{index}"), input.bytes.clone())).collect();
+            let mut part: Vec<PhotoAnalyzeResponse> = match stage {
+                Stage::Face => self.router.faces(uploads, &self.options).await,
+                _ => self.router.clip_images(uploads, true, &self.options).await,
+            }
+            .map_err(|error| format!("photo analysis failed: {error}"))?;
+            if part.len() != chunk.len() {
+                return Err(format!("photo analysis failed: {} result(s) for {} image(s)", part.len(), chunk.len()));
+            }
+            restore_frame_times(stage, chunk, &mut part);
+            results.extend(part);
+            start = end;
         }
-        .map_err(|error| format!("photo analysis failed: {error}"))
+        Ok(results)
     }
 
     /// One input's analysis (the one-by-one retry after a batch failed).
@@ -129,14 +131,37 @@ impl PhotoIndexAiClient {
         Ok(results.remove(0))
     }
 
-    /// Whether the service process answers at all.
+    /// Whether the router answers for the service, and a row of it is not
+    /// found down.
     async fn reachable(&self) -> bool {
-        self.service.reachable(Duration::from_secs(5)).await
+        matches!(tokio::time::timeout(Duration::from_secs(5), self.router.capabilities()).await, Ok(Ok(capabilities)) if capabilities.answers(self.kind))
     }
+}
 
-    /// Warm this service's model ahead of a batch.
-    async fn load(&self) {
-        let _ = self.service.load(None, Duration::from_secs(600)).await;
+/// The face service dates a face by the frame it was found in (`frame_ms`),
+/// and numbers it by that time (`detector_face_id`, `<detector>:<ms>:<n>`);
+/// AI-Router's face route does not pass the times of a video's frames on, so
+/// every face comes back of "frame 0". The times are the caller's (it cut the
+/// frames), so they are put back, in the order the inputs were sent.
+fn restore_frame_times(stage: Stage, inputs: &[&PhotoAnalyzeInput], results: &mut [PhotoAnalyzeResponse]) {
+    if stage != Stage::Face {
+        return;
+    }
+    for (input, result) in inputs.iter().zip(results.iter_mut()) {
+        let Some(frame_ms) = input.frame_ms else { continue };
+        for face in &mut result.faces {
+            face.frame_ms.get_or_insert(frame_ms);
+            if frame_ms != 0 {
+                if let Some(id) = &face.detector_face_id {
+                    let mut parts: Vec<&str> = id.splitn(3, ':').collect();
+                    if parts.len() == 3 && parts[1] == "0" {
+                        let ms = frame_ms.to_string();
+                        parts[1] = &ms;
+                        face.detector_face_id = Some(parts.join(":"));
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1211,18 +1236,13 @@ pub async fn start_photo_index_worker(
     let storage = app.storage.clone();
     let files = app.files.clone();
     let event_tx = app.event_tx.clone();
-    // The reachability probes' client; the analysis goes through a client of
-    // the endpoint each batch picks.
-    let ai = app.clients.ai.clone();
     let queue_name = TaskKind::PhotoIndex.queue();
     // Stable across restarts so a new incarnation reclaims its
     // predecessor's tasks and slots immediately.
     let worker_id = "photo-index-worker".to_string();
     // The queue's operations, the ones the index worker calls over HTTP.
     let queue: &dyn QueueClient = task_queue.as_ref();
-    // Who holds the GPU groups: the arbiter, the index worker's too.
-    let gpu = crate::common::arbiter::local_gpu();
-    let mut stages = StageRunner::new(task_queue.clone(), gpu.clone(), &worker_id, TASK_LEASE_SECONDS);
+    let mut stages = StageRunner::new(task_queue.clone(), &worker_id, TASK_LEASE_SECONDS);
     if let Err(error) = queue.reset_worker(&worker_id).await {
         tracing::error!(%error, "photo index worker startup reset failed");
     }
@@ -1235,7 +1255,6 @@ pub async fn start_photo_index_worker(
     loop {
         let config = settings_store.current();
         let batch_limit = config.ai_index_batch_size as usize;
-        let all_endpoints = config.ai_endpoints.clone();
         let mut progressed = false;
 
         // Coordinator / finalize pass: fan assets out into the face / clip
@@ -1287,36 +1306,35 @@ pub async fn start_photo_index_worker(
         }
 
         // Model queues (face, clip), through the runner both index workers
-        // share (`workers::stage_batch`): a group from the arbiter, the batch
-        // after it, the leases kept, a chat let first at each round.
+        // share (`workers::stage_batch`): a window from AI-Router, the batch
+        // after it, the leases kept, the window given back when the router
+        // asks for it.
         let processor = Arc::new(PhotoStages {
             queue: task_queue.clone(),
             files: files.clone(),
             photo_store: photo_store.clone(),
-            ai: ai.clone(),
-            endpoints: all_endpoints.clone(),
+            router: RouterClient::of(&app.clients, &config.ai_router_url, &config.ai_router_token),
+            capabilities: app.liveness.router().capabilities().cloned(),
         });
-        let dispatched = stages.dispatch(processor, &Stage::PHOTO, &all_endpoints, batch_limit).await;
+        let dispatched = stages.dispatch(processor, &Stage::PHOTO, batch_limit).await;
         progressed |= dispatched.progressed;
         if stages.busy() {
             // A batch runs: go round again soon, for the coordinator's work
-            // and a freed group.
+            // and another stage's window.
             stages.wait_for_a_batch(Duration::from_secs(5)).await;
             continue;
         }
 
         if !progressed {
-            // Woken early by any enqueue, or when a group a stage is
-            // waiting for is free (the stages' own queues are not waited
-            // on: a stage whose groups are all held has work it cannot
-            // start). The timeout only re-checks the config gate.
+            // Woken early by any enqueue; a stage that waits for its window
+            // asks again soon. The timeout only re-checks the config gate.
             let request = WaitRequest { queues: vec![queue_name.to_string()], wait_seconds: 5 };
-            let waited = if dispatched.blocked.is_empty() {
+            let waited = if !dispatched.blocked {
                 queue.wait(&request).await.map(|_| ())
             } else {
                 tokio::select! {
                     queued = queue.wait(&request) => queued.map(|_| ()),
-                    free = gpu.wait_free(&dispatched.blocked, 5) => free.map(|_| ()),
+                    _ = sleep(BLOCKED_RETRY) => Ok(()),
                 }
             };
             if waited.is_err() {
@@ -1332,10 +1350,9 @@ struct PhotoStages {
     queue: Arc<dyn QueueClient>,
     files: Arc<FileOps>,
     photo_store: Arc<PhotoStore>,
-    /// The AI client: the probes, and a client of the endpoint each batch
-    /// picks.
-    ai: Client,
-    endpoints: Vec<AiEndpoint>,
+    /// AI-Router, as the settings say; and what it last said the token has.
+    router: Option<RouterClient>,
+    capabilities: Option<Capabilities>,
 }
 
 #[async_trait::async_trait]
@@ -1344,41 +1361,53 @@ impl StageProcessor for PhotoStages {
         "photo index worker"
     }
 
-    fn configured(&self, stage: Stage) -> Vec<AiEndpoint> {
-        stage.service().map(|service| endpoints_for_service(&self.endpoints, service)).unwrap_or_default()
+    fn router(&self) -> Option<RouterClient> {
+        self.router.clone()
     }
 
-    /// 到達可能なエンドポイントだけ残す。全滅ならタスクを消費せずキューへ
-    /// 返してサービス復帰を待つ (the runner's).
-    async fn usable(&self, _stage: Stage, configured: Vec<AiEndpoint>) -> Vec<AiEndpoint> {
-        let mut reachable = Vec::new();
-        for endpoint in configured {
-            if crate::common::ai_service_client::AiService::for_row(self.ai.clone(), &endpoint).reachable(Duration::from_secs(5)).await {
-                reachable.push(endpoint);
-            }
+    /// The first row of the stage's kind that is not found down. None at
+    /// all: the token has no such service, and the tasks end here. Rows that
+    /// are all down: the work waits in the queue.
+    fn work(&self, stage: Stage) -> StageWork {
+        let kind = if stage == Stage::Face { ServiceKind::Faces } else { ServiceKind::Clip };
+        let Some(capabilities) = &self.capabilities else {
+            return StageWork::Down;
+        };
+        let mut rows = capabilities.rows_of(kind).peekable();
+        if rows.peek().is_none() {
+            return StageWork::NoRow;
         }
-        reachable
+        match rows.find(|row| row.state != Reach::Down) {
+            Some(row) => StageWork::Window(ai_router_client::windows::WindowWork::Row(row.id.clone())),
+            None => StageWork::Down,
+        }
     }
 
-    /// A table with no row for the service has no such service: the tasks
+    /// A token with no row for the service has no such service: the tasks
     /// end here, as no new ones are made for it (AR-40).
     async fn without_endpoint(&self, stage: Stage, batch: Vec<Task>) {
         let service = stage.service().unwrap_or("?");
-        fail_batch(self.queue.as_ref(), &batch, &format!("the endpoint table has no {service} row")).await;
+        fail_batch(self.queue.as_ref(), &batch, &format!("AI-Router has no {service} row")).await;
     }
 
-    async fn run(&self, stage: Stage, turn: Arc<GroupTurn>, batch: Vec<Task>) {
-        let task_ai_client = PhotoIndexAiClient::for_row(self.ai.clone(), &turn.chosen);
-        // The runner took the use of our model: warm it.
-        task_ai_client.load().await;
+    async fn run(&self, stage: Stage, turn: Arc<WindowTurn>, batch: Vec<Task>) {
+        let Some(router) = self.router.clone() else {
+            release_photo_tasks(self.queue.as_ref(), &batch, "no AI-Router is set").await;
+            return;
+        };
+        let task_ai_client = PhotoIndexAiClient::new(router, turn.options(), stage);
 
         // 画像をまとめて送る。チャット優先の譲渡とリース延長はバッチ境界
         // で行う (1 バッチは最大 PHOTO_ANALYZE_BATCH_SIZE 枚)。
         let mut next_task = 0usize;
         'batches: while next_task < batch.len() {
-            // A chat claims the group: step aside before the next round
-            // (the leases are the runner's to keep).
-            turn.yield_to_chat().await;
+            // The router asked the window back (a chat, or a job a person
+            // waits for, needs the room): what is not begun goes back, and
+            // the batch takes it up again under the next window.
+            if turn.must_stop() {
+                release_unfinished(self.queue.as_ref(), &batch[next_task..], "AI-Router asked the window back").await;
+                break;
+            }
 
             // 入力 (画像バイト列 / 動画フレーム) を用意してバッチに詰める。
             let mut prepared: Vec<PreparedPhotoTask> = Vec::new();
@@ -1482,12 +1511,11 @@ mod tests {
     use crate::services::task_queue::protocol::ChildResult;
     use crate::stores::task_kind::{Stage, StageFailure, StageReport};
     use super::{
-        analysis_timeout, clip_child_result, combine_child_results,
+clip_child_result, combine_child_results,
         face_child_result, photo_batch_is_full, photo_index_work, photo_index_work_for_media_type,
         PhotoAnalyzeInput, PhotoIndexSwitches, PhotoIndexTaskContext,
         PhotoIndexWork, PhotoStageOutput,
         thumbnail_required_extension, PhotoAnalyzeResponse,
-        PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS, PHOTO_ANALYSIS_TIMEOUT_SECS,
         PHOTO_ANALYZE_BATCH_MAX_BYTES, PHOTO_ANALYZE_BATCH_SIZE,
     };
 
@@ -1510,7 +1538,11 @@ mod tests {
                 });
             }
         });
-        let client = super::PhotoIndexAiClient::for_row(reqwest::Client::new(), &crate::common::config::AiEndpoint::new("clip", &format!("http://127.0.0.1:{port}"), "gpu1"));
+        let client = super::PhotoIndexAiClient::new(
+            ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap(), &format!("http://127.0.0.1:{port}"), "air_x").unwrap(),
+            ai_router_client::CallOptions::in_window("win_1"),
+            crate::stores::task_kind::Stage::Face,
+        );
         let input = super::PhotoAnalyzeInput { frame_ms: None, bytes: b"image".to_vec() };
         let error = client.analyze_images(crate::stores::task_kind::Stage::Face, &[&input]).await.unwrap_err();
         assert!(error.contains("larger than"), "{error}");
@@ -1716,14 +1748,65 @@ mod tests {
         assert!(photo_batch_is_full(1, 1, PHOTO_ANALYZE_BATCH_MAX_BYTES));
     }
 
+    /// The router's face route does not pass a video's frame times on: the
+    /// times the caller cut the frames at are put back on the faces and in
+    /// their ids, in the order sent; a still keeps what it has.
     #[test]
-    fn analysis_timeout_keeps_the_single_image_budget_and_caps_batches() {
-        assert_eq!(analysis_timeout(1).as_secs(), PHOTO_ANALYSIS_TIMEOUT_SECS);
-        assert!(analysis_timeout(PHOTO_ANALYZE_BATCH_SIZE).as_secs() > PHOTO_ANALYSIS_TIMEOUT_SECS);
-        assert_eq!(
-            analysis_timeout(10_000).as_secs(),
-            PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS
-        );
+    fn the_times_of_a_videos_frames_are_put_back_on_its_faces() {
+        let face = |frame_ms: Option<i64>, id: &str| crate::stores::photo_store::PhotoIndexFaceInput {
+            frame_ms,
+            detector_face_id: Some(id.to_string()),
+            bbox_x: 0.0,
+            bbox_y: 0.0,
+            bbox_w: 1.0,
+            bbox_h: 1.0,
+            confidence: None,
+            embedding_model: None,
+            embedding: None,
+        };
+        let input = |frame_ms: Option<i64>| PhotoAnalyzeInput { frame_ms, bytes: Vec::new() };
+        let (still, early, late) = (input(None), input(Some(0)), input(Some(40_000)));
+        let mut results = vec![
+            PhotoAnalyzeResponse { faces: vec![face(None, "insightface:0:0")], ..Default::default() },
+            PhotoAnalyzeResponse { faces: vec![face(None, "insightface:0:0")], ..Default::default() },
+            PhotoAnalyzeResponse { faces: vec![face(None, "insightface:0:0"), face(None, "insightface:0:1")], ..Default::default() },
+        ];
+        super::restore_frame_times(Stage::Face, &[&still, &early, &late], &mut results);
+        let ids = |result: &PhotoAnalyzeResponse| result.faces.iter().map(|face| (face.frame_ms, face.detector_face_id.clone().unwrap())).collect::<Vec<_>>();
+        assert_eq!(ids(&results[0]), [(None, "insightface:0:0".to_string())], "a still has no frame time");
+        assert_eq!(ids(&results[1]), [(Some(0), "insightface:0:0".to_string())]);
+        assert_eq!(ids(&results[2]), [(Some(40_000), "insightface:40000:0".to_string()), (Some(40_000), "insightface:40000:1".to_string())]);
+        // The clip's vectors carry no such time.
+        let mut clip = vec![PhotoAnalyzeResponse::default()];
+        super::restore_frame_times(Stage::Clip, &[&late], &mut clip);
+        assert!(clip[0].faces.is_empty());
+    }
+
+    /// A batch sends in requests of at most `PHOTO_ANALYZE_BATCH_SIZE`
+    /// images, under the window, as `batch`; the results come back in input order.
+    #[tokio::test]
+    async fn photos_go_under_the_window_in_requests_of_a_dozen() {
+        let fake = crate::services::fake_router::FakeRouter::start().await;
+        let window = crate::services::index_router::HeldWindow::open(
+            &fake.client(),
+            &ai_router_client::windows::WindowWork::Row("clip".to_string()),
+            ai_router_client::windows::Demand::default(),
+            std::time::Duration::ZERO,
+            std::time::Duration::from_secs(20),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let client = super::PhotoIndexAiClient::new(fake.client(), ai_router_client::CallOptions::in_window(window.id()), Stage::Clip);
+        let inputs: Vec<PhotoAnalyzeInput> = (0..(PHOTO_ANALYZE_BATCH_SIZE + 5)).map(|_| PhotoAnalyzeInput { frame_ms: None, bytes: b"jpeg".to_vec() }).collect();
+        let refs: Vec<&PhotoAnalyzeInput> = inputs.iter().collect();
+        let results = client.analyze_images(Stage::Clip, &refs).await.unwrap();
+        assert_eq!(results.len(), inputs.len());
+        assert_eq!(results[0].image_embedding_model.as_deref(), Some("fake-clip"));
+        let asked = fake.asked("images");
+        assert_eq!(asked.iter().map(|asked| asked.inputs).collect::<Vec<_>>(), [PHOTO_ANALYZE_BATCH_SIZE, 5]);
+        assert!(asked.iter().all(|asked| asked.class.as_deref() == Some("batch") && asked.window.as_deref() == Some(window.id())));
+        assert!(client.reachable().await);
     }
 
     #[test]
@@ -1955,7 +2038,9 @@ mod photo_service_loss_tests {
                             )
                         };
                         if head.starts_with("GET") {
-                            let _ = stream.write_all(reply("{}").as_bytes()).await;
+                            // Reachable: the router's `capabilities`, with a face service up.
+                            let capabilities = crate::services::fake_router::capabilities(&[("faces", "face", None)]).to_string();
+                            let _ = stream.write_all(reply(&capabilities).as_bytes()).await;
                             return;
                         }
                         if body.windows(BROKEN.len()).any(|w| w == BROKEN) {
@@ -1993,6 +2078,15 @@ mod photo_service_loss_tests {
     /// Long enough for the fake's 700 ms outage, short enough for the test
     /// that waits it out in vain.
     const RECOVERY_WAIT: Duration = Duration::from_secs(3);
+
+    /// The face service of the fake, as the router's: under a window.
+    fn router_client(service: &FakeService) -> PhotoIndexAiClient {
+        PhotoIndexAiClient::new(
+            ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap(), &service.url, "air_x").unwrap(),
+            ai_router_client::CallOptions::in_window("win_1"),
+            Stage::Face,
+        )
+    }
 
     fn child(id: &str, bytes: &[u8]) -> Task {
         Task {
@@ -2049,7 +2143,7 @@ mod photo_service_loss_tests {
     #[tokio::test]
     async fn an_input_that_kills_the_service_is_counted_and_the_rest_are_not() {
         let service = FakeService::start(Duration::from_millis(700)).await;
-        let client = PhotoIndexAiClient::for_row(crate::common::http::Clients::new(None).unwrap().ai, &AiEndpoint::new("face", &service.url, "gpu1"));
+        let client = router_client(&service);
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
 
@@ -2112,7 +2206,7 @@ mod photo_service_loss_tests {
         // A service that never comes back within the test.
         let service = FakeService::start(Duration::from_secs(3600)).await;
         *service.down_until.lock().unwrap() = Instant::now() + Duration::from_secs(3600);
-        let client = PhotoIndexAiClient::for_row(crate::common::http::Clients::new(None).unwrap().ai, &AiEndpoint::new("face", &service.url, "gpu1"));
+        let client = router_client(&service);
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
         for name in ["p1", "p2"] {
@@ -2149,7 +2243,7 @@ mod photo_service_loss_tests {
     #[tokio::test]
     async fn a_failed_task_ahead_does_not_hide_the_one_that_killed_the_service() {
         let service = FakeService::start(Duration::from_millis(700)).await;
-        let client = PhotoIndexAiClient::for_row(crate::common::http::Clients::new(None).unwrap().ai, &AiEndpoint::new("face", &service.url, "gpu1"));
+        let client = router_client(&service);
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
         for (name, bytes) in [("p1", BROKEN), ("p2", POISON)] {

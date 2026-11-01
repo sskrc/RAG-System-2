@@ -67,7 +67,6 @@ pub(super) fn format_frame_timestamp(timestamp_seconds: f64) -> String {
 
 pub(super) async fn build_video_frame_caption_units(
     backend: &BackendClient,
-    ollama_client: &AiServices,
     video_path: &Path,
     file_uuid: &str,
     filename: &str,
@@ -76,7 +75,7 @@ pub(super) async fn build_video_frame_caption_units(
     remote_flags: &RemoteFlags,
     media_metadata: Option<&Value>,
     caption_selection: &CaptionModelSelection,
-) -> (Vec<IndexUnit>, FrameSource) {
+) -> (Vec<IndexUnit>, FrameSource, bool) {
     let duration_seconds = crate::common::video_extract::duration_seconds(video_path).await;
     // Ask the photo index where the scenes are. It already embedded every
     // keyframe, so it knows; sampling at a fixed interval both misses short
@@ -89,12 +88,16 @@ pub(super) async fn build_video_frame_caption_units(
         ),
     };
     let Some(model) = caption_selection.model.as_ref() else {
-        return (Vec::new(), frame_source);
+        return (Vec::new(), frame_source, false);
     };
     let mut units = Vec::with_capacity(timestamps.len());
 
     for (frame_index, timestamp_seconds) in timestamps.into_iter().enumerate() {
-        pause_for_interactive_gpu(remote_flags).await;
+        // The router asked the window back: the video is left, and the batch
+        // takes it up again under the next window.
+        if must_stop(remote_flags) {
+            return (units, frame_source, true);
+        }
         let frame_started_at = Instant::now();
         let frame_bytes = match crate::common::video_extract::frame_at(
             video_path,
@@ -141,7 +144,6 @@ pub(super) async fn build_video_frame_caption_units(
             build_image_analysis_context(filename, media_metadata)
         );
         let caption = match analyze_image(
-            ollama_client,
             remote_flags,
             model,
             &caption_bytes,
@@ -179,11 +181,11 @@ pub(super) async fn build_video_frame_caption_units(
         metadata.insert("caption_text".to_string(), Value::String(caption.clone()));
         metadata.insert(
             "caption_provider".to_string(),
-            Value::String("ollama".to_string()),
+            Value::String("ai-router".to_string()),
         );
         metadata.insert(
             "caption_model".to_string(),
-            Value::String(model.to_string()),
+            Value::String(remote_flags.active_caption.as_ref().map_or_else(|| model.to_string(), |active| active.model.clone())),
         );
         metadata.insert(
             "caption_device".to_string(),
@@ -232,7 +234,7 @@ pub(super) async fn build_video_frame_caption_units(
             Some("caption"),
             0,
             Some(&format!(
-                "frame_index={frame_index}; frame_seconds={timestamp_seconds:.3}; duration_ms={}; provider=ollama; model={model}; caption_chars={}",
+                "frame_index={frame_index}; frame_seconds={timestamp_seconds:.3}; duration_ms={}; provider=ai-router; model={model}; caption_chars={}",
                 elapsed_ms(&frame_started_at),
                 caption.chars().count()
             )),
@@ -240,5 +242,5 @@ pub(super) async fn build_video_frame_caption_units(
         .await;
     }
 
-    (units, frame_source)
+    (units, frame_source, false)
 }

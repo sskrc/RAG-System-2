@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyRound } from 'lucide-react';
 import type { AiRouterServiceStatus, AiRouterStatus } from '@rag-system/ai-types/aiApi';
 import type { UnifiedConfig } from '../../../types/config';
+import { apiClient, apiUrl, errorMessage, routes } from '../../../lib/api';
 import type { Tone } from './benchmarkText';
 import RowField from './RowField';
 import { State } from './RowStatusCells';
@@ -25,6 +26,16 @@ const AiRouterPart: React.FC<{
     pinned: boolean;
 }> = ({ config, setConfig, status, pinned }) => {
     const { t } = useTranslation();
+    const [reindex, setReindex] = useState<'idle' | 'running' | 'started' | { error: string }>('idle');
+    const startReindex = async () => {
+        setReindex('running');
+        try {
+            await apiClient.post(apiUrl(routes.aiEmbeddingReindex), {});
+            setReindex('started');
+        } catch (error) {
+            setReindex({ error: errorMessage(error, t('settings.aiBackends.router.reindexFailed')) });
+        }
+    };
     return (
         <div className={styles.part}>
             <div className={styles.head}>
@@ -57,6 +68,24 @@ const AiRouterPart: React.FC<{
                         {status.external_providers && <span className={styles.meta}>{t('settings.aiBackends.router.external')}</span>}
                     </div>
                     {status.error && <p className={styles.error}>{status.error}</p>}
+                    {status.embedding?.state === 'changed' && (
+                        <div className={styles.error} role="alert">
+                            <p>
+                                {t('settings.aiBackends.router.embeddingChanged', {
+                                    recorded: status.embedding.recorded_model ?? '?',
+                                    current: status.embedding.router_model ?? '?',
+                                })}
+                            </p>
+                            {reindex === 'started' ? (
+                                <p className={styles.note}>{t('settings.aiBackends.router.reindexStarted')}</p>
+                            ) : (
+                                <button type="button" className="glass-button" disabled={reindex === 'running'} onClick={() => void startReindex()}>
+                                    {t('settings.aiBackends.router.reindex')}
+                                </button>
+                            )}
+                            {typeof reindex === 'object' && <p className={styles.error}>{reindex.error}</p>}
+                        </div>
+                    )}
                     {!status.configured && <p className={styles.note}>{t('settings.aiBackends.router.none')}</p>}
                     {status.configured && status.services.length === 0 && status.reach !== 'down' && (
                         <p className={styles.note}>{t('settings.aiBackends.router.notAsked')}</p>

@@ -1,126 +1,105 @@
 //! The RAG index's stages for the shared runner (`workers::stage_batch`):
-//! the endpoints each stage runs on, what this worker knows of their
-//! reachability, and the batches themselves (captions, OCR, transcription).
+//! what each stage's window is asked for, and the batches themselves
+//! (captions, OCR, transcription), which go to AI-Router under it.
 
 use super::*;
-use crate::common::config::AiEndpoint;
-use crate::workers::stage_batch::{fail_batch, GroupTurn, StageProcessor};
+use crate::workers::stage_batch::{fail_batch, StageProcessor, StageWork, WindowTurn};
+use ai_router_client::windows::WindowWork;
+use ai_router_client::{Capabilities, Reach, ServiceKind};
 
-/// How long a reachability answer is reused. A stage rescans every time a
-/// batch anywhere finishes, and a box that is down costs a 5 s timeout per
-/// probe, so without this a dead endpoint would be probed again and again
-/// — and its stage would claim a batch each time only to hand it back.
-const REACHABILITY_TTL: Duration = Duration::from_secs(30);
-
-fn cache_key(endpoint: &AiEndpoint) -> String {
-    format!("{}|{}", endpoint.service, endpoint.url)
-}
-
-/// `endpoint_reachable` with that short cache (`AiServices::reachability`).
-/// Only the scheduler uses it: the batches keep probing fresh before each
-/// item, which is what catches a service that dies mid-batch.
-async fn endpoint_reachable_cached(http: &AiServices, endpoint: &AiEndpoint) -> bool {
-    let key = cache_key(endpoint);
-    if let Ok(cache) = http.reachability.lock() {
-        if let Some((at, reachable)) = cache.get(&key) {
-            if at.elapsed() < REACHABILITY_TTL {
-                return *reachable;
-            }
-        }
+/// The kind of service a stage runs on. Captions are an LLM's.
+fn kind_of(stage: Stage) -> ServiceKind {
+    match stage {
+        Stage::Caption => ServiceKind::Llm,
+        Stage::Ocr => ServiceKind::Ocr,
+        Stage::Transcription => ServiceKind::Whisper,
+        Stage::Face => ServiceKind::Faces,
+        Stage::Clip => ServiceKind::Clip,
     }
-    let reachable = endpoint_reachable(http, endpoint).await;
-    if let Ok(mut cache) = http.reachability.lock() {
-        if cache.len() > 64 {
-            cache.retain(|_, (at, _)| at.elapsed() < REACHABILITY_TTL);
-        }
-        cache.insert(key, (Instant::now(), reachable));
-    }
-    reachable
 }
 
-/// Whether the cache already says this endpoint is down. Unknown counts as
-/// up, so a stage is never held back by something we have not asked about.
-fn known_unreachable(ai: &AiServices, endpoint: &AiEndpoint) -> bool {
-    ai.reachability
-        .lock()
-        .ok()
-        .and_then(|cache| {
-            cache
-                .get(&cache_key(endpoint))
-                .filter(|(at, _)| at.elapsed() < REACHABILITY_TTL)
-                .map(|(_, reachable)| !*reachable)
-        })
-        .unwrap_or(false)
-}
-
-/// The endpoints a queue is configured to run on, before any probing.
-/// Captions answer from the checked model rows; the other stages from the
-/// service's rows. A table with no row for the service has no such service
-/// (AR-40): its tasks fail rather than go to a built-in address.
-pub(super) fn configured_endpoints_for_stage(flags: &RemoteFlags, stage: Stage) -> Vec<AiEndpoint> {
-    let Some(service) = stage.service() else {
-        return flags
-            .caption_candidates
-            .iter()
-            .map(|row| row.to_endpoint())
-            .collect();
-    };
-    crate::common::config::endpoints_for_service(&flags.settings.ai_endpoints, service)
-}
-
-/// Narrow the configured endpoints to the ones this batch can actually use:
-/// reachable, and for captions also able to read images. A stage that is
-/// switched off needs no service, so its endpoints pass untouched — the
+/// Whether the stage's switch is on: an off stage needs no service, so its
 /// batch completes with a disabled result rather than waiting for a server
 /// nobody is running.
-pub(super) async fn usable_endpoints_for_stage(
-    http: &AiServices,
-    flags: &RemoteFlags,
-    stage: Stage,
-    configured: Vec<AiEndpoint>,
-) -> Vec<AiEndpoint> {
-    let needs_service = match stage {
+fn switched_on(flags: &RemoteFlags, stage: Stage) -> bool {
+    match stage {
         Stage::Ocr => flags.settings.yomitoku_ocr_enabled,
         Stage::Caption => flags.settings.image_ai_processing_enabled,
         Stage::Transcription => flags.settings.whisper_transcription_enabled,
         Stage::Face | Stage::Clip => true,
-    };
-    if !needs_service {
-        return configured;
     }
-    let mut reachable = Vec::new();
-    for endpoint in &configured {
-        if endpoint_reachable_cached(http, endpoint).await {
-            reachable.push(endpoint.clone());
+}
+
+/// What a window is asked for to run `stage`, from what the router said the
+/// token has.
+///
+/// The router's rows are the token's. A row that answers is asked first; the
+/// router decides when and for how long it is loaded. Captions are the one
+/// stage with a choice of model, and the assignment is the app's own table's
+/// until C5 (`ai_assignments.caption`): the rows it names that the router also
+/// has, that take images and are not found down.
+pub(super) fn stage_work(flags: &RemoteFlags, stage: Stage) -> StageWork {
+    if !switched_on(flags, stage) {
+        return StageWork::NoRow;
+    }
+    let Some(capabilities) = &flags.capabilities else {
+        return StageWork::Down;
+    };
+    if stage == Stage::Caption {
+        return caption_work(flags, capabilities);
+    }
+    let mut rows = capabilities.rows_of(kind_of(stage)).peekable();
+    if rows.peek().is_none() {
+        return StageWork::NoRow;
+    }
+    match rows.find(|row| row.state != Reach::Down) {
+        Some(row) => StageWork::Window(WindowWork::Row(row.id.clone())),
+        None => StageWork::Down,
+    }
+}
+
+/// The caption row: the assignment's first row that the router has up and
+/// that reads images.
+fn caption_work(flags: &RemoteFlags, capabilities: &Capabilities) -> StageWork {
+    if flags.caption_candidates.is_empty() {
+        return StageWork::NoRow;
+    }
+    let mut named = false;
+    for candidate in &flags.caption_candidates {
+        let Some(row) = capabilities.rows_of(ServiceKind::Llm).find(|row| row.id == candidate.id) else {
+            continue;
+        };
+        named = true;
+        if row.state != Reach::Down && row.images != Some(false) {
+            return StageWork::Window(WindowWork::Model(row.id.clone()));
         }
     }
-    if stage != Stage::Caption {
-        return reachable;
+    if !named {
+        tracing::warn!("no row checked for captions is a row of AI-Router's table; the captions wait");
     }
-    // A checked row whose model turns out to be text-only is skipped (and
-    // logged) rather than run.
-    let rows: Vec<crate::common::config::LlmModel> = reachable
-        .iter()
-        .filter_map(|endpoint| {
-            flags
-                .caption_candidates
-                .iter()
-                .find(|row| Some(row.id.as_str()) == endpoint.id.as_deref())
-                .cloned()
-        })
-        .collect();
-    vision_capable_caption_rows(http, &rows)
-        .await
-        .into_iter()
-        .map(|row| row.to_endpoint())
-        .collect()
+    StageWork::Down
+}
+
+/// The caption row a window holds, as the batch reports it.
+pub(super) fn active_caption(flags: &RemoteFlags, row: &str) -> Option<ActiveCaption> {
+    let info = flags.capabilities.as_ref()?.rows_of(ServiceKind::Llm).find(|info| info.id == row)?;
+    Some(ActiveCaption { row: info.id.clone(), model: info.model.clone().unwrap_or_else(|| info.id.clone()), external: info.external })
+}
+
+/// Whether AI-Router answers for `kind` now: the router, and a row of it that
+/// is not down. Asked after a call failed, to tell a service that is away from
+/// an image it cannot read.
+pub(super) async fn router_answers(flags: &RemoteFlags, kind: ServiceKind) -> bool {
+    let Some(router) = &flags.router else {
+        return false;
+    };
+    matches!(tokio::time::timeout(Duration::from_secs(5), router.capabilities()).await, Ok(Ok(capabilities)) if capabilities.answers(kind))
 }
 
 /// The RAG stages, as the runner sees them: one per pass of the loop, with
 /// the settings of that pass.
 pub(super) struct RagStages {
     pub(super) backend: BackendClient,
-    pub(super) ai: std::sync::Arc<AiServices>,
     pub(super) flags: RemoteFlags,
 }
 
@@ -130,16 +109,12 @@ impl StageProcessor for RagStages {
         "RAG index worker"
     }
 
-    fn configured(&self, stage: Stage) -> Vec<AiEndpoint> {
-        configured_endpoints_for_stage(&self.flags, stage)
+    fn router(&self) -> Option<ai_router_client::RouterClient> {
+        self.flags.router.clone()
     }
 
-    fn known_down(&self, endpoint: &AiEndpoint) -> bool {
-        known_unreachable(&self.ai, endpoint)
-    }
-
-    async fn usable(&self, stage: Stage, configured: Vec<AiEndpoint>) -> Vec<AiEndpoint> {
-        usable_endpoints_for_stage(&self.ai, &self.flags, stage, configured).await
+    fn work(&self, stage: Stage) -> StageWork {
+        stage_work(&self.flags, stage)
     }
 
     /// No row checked for captions is indexing without them, a setting and
@@ -147,114 +122,193 @@ impl StageProcessor for RagStages {
     /// a whisper row are what whisper switched off gives: its subtitle track,
     /// read with no model (PA-92); the switch is off in `in_effect`, so the
     /// batch asks no service (ai-feature-availability-2026-10-27.md). OCR
-    /// with no row has no service: its tasks are left from before the row
-    /// went, and end here (AR-40).
+    /// switched off reports its disabled result; OCR with no row has no
+    /// service: its tasks are left from before the row went, and end here
+    /// (AR-40).
     async fn without_endpoint(&self, stage: Stage, batch: Vec<Task>) {
         match stage {
             Stage::Caption => {
                 let mut flags = self.flags.clone();
                 flags.active_caption = None;
-                process_caption_batch(&self.backend, &self.ai, &batch, &flags).await;
+                process_caption_batch(&self.backend, &batch, &flags).await;
             }
-            Stage::Transcription => {
-                // No row: the switch is off (`in_effect`), and no service is asked.
-                let none = crate::common::ai_service_client::AiService::new(self.ai.llm.ai.clone(), "", None);
-                process_whisper_batch(&self.backend, &none, &batch, &self.flags).await
-            }
+            Stage::Transcription => process_whisper_batch(&self.backend, &batch, &self.flags).await,
+            Stage::Ocr if !self.flags.settings.yomitoku_ocr_enabled => process_yomitoku_batch(&self.backend, &batch, &self.flags).await,
             Stage::Ocr | Stage::Face | Stage::Clip => {
-                tracing::error!(%stage, "the endpoint table has no row for the stage; failing the batch");
-                fail_batch(&self.backend, &batch, &format!("the endpoint table has no row for {stage}")).await;
+                tracing::error!(%stage, "the router has no row for the stage; failing the batch");
+                fail_batch(&self.backend, &batch, &format!("AI-Router has no row for {stage}")).await;
             }
         }
     }
 
-    async fn run(&self, stage: Stage, turn: std::sync::Arc<GroupTurn>, batch: Vec<Task>) {
+    async fn run(&self, stage: Stage, turn: std::sync::Arc<WindowTurn>, batch: Vec<Task>) {
         let mut flags = self.flags.clone();
         if stage == Stage::Caption {
-            flags.active_caption =
-                self.flags.caption_candidates.iter().find(|row| Some(row.id.as_str()) == turn.chosen.id.as_deref()).cloned();
+            flags.active_caption = active_caption(&self.flags, turn.row());
         }
-        flags.turn = Some(turn.clone());
+        flags.turn = Some(turn);
         match stage {
-            Stage::Caption => process_caption_batch(&self.backend, &self.ai, &batch, &flags).await,
-            Stage::Ocr => {
-                // The OCR service of the row the batch runs on: warm its
-                // model while we hold the group.
-                let ocr_client = crate::common::ai_service_client::AiService::for_row(self.ai.llm.ai.clone(), &turn.chosen);
-                let _ = ocr_client.load(Some(&flags.settings.ai_ocr_device), Duration::from_secs(600)).await;
-                process_yomitoku_batch(&self.backend, &ocr_client, &batch, &flags).await
-            }
-            Stage::Transcription => {
-                let whisper = crate::common::ai_service_client::AiService::for_row(self.ai.llm.ai.clone(), &turn.chosen);
-                process_whisper_batch(&self.backend, &whisper, &batch, &flags).await
-            }
+            Stage::Caption => process_caption_batch(&self.backend, &batch, &flags).await,
+            Stage::Ocr => process_yomitoku_batch(&self.backend, &batch, &flags).await,
+            Stage::Transcription => process_whisper_batch(&self.backend, &batch, &flags).await,
             Stage::Face | Stage::Clip => {}
         }
     }
 }
 
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::fake_router::{capabilities, FakeRouter, TOKEN};
+    use crate::services::index_router::HeldWindow;
+    use ai_router_client::windows::Demand;
 
-    fn endpoint(service: &str, url: &str, group: &str) -> AiEndpoint {
-        AiEndpoint::new(service, url, group)
+    fn caption_row(id: &str) -> crate::common::config::LlmModel {
+        let rows = crate::common::config::parse_ai_endpoints(&json!([{"id": id, "service": "ollama", "url": "http://x", "group": "g", "model": "m", "caption": true}]).to_string());
+        crate::common::config::llm_models(&rows, &Default::default()).remove(0)
     }
 
-    /// An endpoint nobody has probed yet counts as up, so a fresh worker
-    /// never sits on its hands waiting for knowledge it does not have.
-    #[test]
-    fn an_unprobed_endpoint_counts_as_up() {
-        let ai = AiServices::new(&crate::common::http::Clients::new(None).unwrap());
-        let fresh = endpoint("yomitoku", "http://never-probed:8601", "gpu9");
-        assert!(!known_unreachable(&ai, &fresh));
-    }
-
-    /// ai-feature-availability-2026-10-27.md: where the router's token may not
-    /// use whisper, a video's words are what whisper switched off gives (its
-    /// subtitle track, or none), not a failure that leaves the file partial. OCR
-    /// left from before it was taken away still ends as a failure.
-    #[tokio::test]
-    async fn a_video_without_a_whisper_row_is_not_failed() {
-        use crate::stores::task_kind::{RagFilePayload, RagStagePayload, StageMedia};
-        let posted = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-        let record = posted.clone();
-        let app = axum::Router::new().fallback(move |method: axum::http::Method, uri: axum::http::Uri| {
-            let record = record.clone();
-            async move {
-                if method == axum::http::Method::GET {
-                    return (axum::http::StatusCode::NOT_FOUND, "{}");
-                }
-                record.lock().unwrap().push(uri.path().to_string());
-                (axum::http::StatusCode::OK, "{}")
-            }
-        });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let clients = crate::common::http::Clients::new(None).unwrap();
-        let settings = crate::common::settings::Settings {
-            whisper_transcription_enabled: true,
-            yomitoku_ocr_enabled: true,
-            ai_endpoints: Vec::new(),
+    /// Flags as the index worker has them: every switch on, the router's answer
+    /// as given, the rows checked for captions as named.
+    fn flags(answer: Value, candidates: &[&str]) -> RemoteFlags {
+        RemoteFlags {
+            settings: crate::common::settings::Settings {
+                image_ai_processing_enabled: true,
+                yomitoku_ocr_enabled: true,
+                whisper_transcription_enabled: true,
+                ..Default::default()
+            },
+            capabilities: serde_json::from_value(answer).ok(),
+            caption_candidates: candidates.iter().map(|id| caption_row(id)).collect(),
             ..Default::default()
-        };
-        let stages = RagStages {
-            backend: BackendClient::new(format!("http://{addr}"), clients.support.clone()),
-            ai: std::sync::Arc::new(AiServices::new(&clients)),
-            flags: RemoteFlags { settings: settings.in_effect(&crate::common::ai_services::Offered::default()), ..Default::default() },
-        };
-        let child = |stage: Stage, media: StageMedia| {
-            let file = RagFilePayload { uuid: "v1".to_string(), filename: "clip.mp4".to_string(), path: "/clip.mp4".to_string(), force: false };
-            Task::new(TaskKind::Stage(stage), format!("parent-{stage}"), &RagStagePayload { file, media, analyzed_version: 1 })
-        };
-        let sent = |path: &str| posted.lock().unwrap().iter().any(|posted| posted.ends_with(path));
+        }
+    }
 
-        stages.without_endpoint(Stage::Transcription, vec![child(Stage::Transcription, StageMedia::Video)]).await;
-        assert!(sent("tasks/complete-child"), "{:?}", posted.lock().unwrap());
-        assert!(!sent("tasks/fail"), "{:?}", posted.lock().unwrap());
+    fn what(work: StageWork) -> String {
+        match work {
+            StageWork::Window(WindowWork::Row(row)) => format!("row {row}"),
+            StageWork::Window(WindowWork::Model(model)) => format!("model {model}"),
+            StageWork::NoRow => "no row".to_string(),
+            StageWork::Down => "down".to_string(),
+        }
+    }
 
-        stages.without_endpoint(Stage::Ocr, vec![child(Stage::Ocr, StageMedia::Image)]).await;
-        assert!(sent("tasks/fail"), "{:?}", posted.lock().unwrap());
+    /// A stage's window is asked for the router's row of its kind. A row
+    /// found down holds the work back; none at all, or the stage switched
+    /// off, is the worker's to deal with; with no answer of the router yet the
+    /// work waits.
+    #[test]
+    fn a_stage_asks_for_the_row_of_its_kind() {
+        let answer = capabilities(&[("ocr", "yomitoku", None), ("whisper", "whisper", None), ("llm", "gemma", Some("gemma4:e4b"))]);
+        let on = flags(answer.clone(), &["gemma"]);
+        assert_eq!(what(stage_work(&on, Stage::Ocr)), "row yomitoku");
+        assert_eq!(what(stage_work(&on, Stage::Transcription)), "row whisper");
+        assert_eq!(what(stage_work(&on, Stage::Face)), "no row", "the token has no faces");
+
+        let mut off = flags(answer.clone(), &["gemma"]);
+        off.settings.yomitoku_ocr_enabled = false;
+        assert_eq!(what(stage_work(&off, Stage::Ocr)), "no row", "switched off: no model, no window");
+
+        let mut down = answer.clone();
+        down["rows"][0]["state"] = json!("down");
+        assert_eq!(what(stage_work(&flags(down, &[]), Stage::Ocr)), "down");
+        assert_eq!(what(stage_work(&flags(json!(null), &[]), Stage::Ocr)), "down", "the router has not answered");
+    }
+
+    /// The caption row is the assignment's first row that the router has,
+    /// up and reading images.
+    #[test]
+    fn the_caption_row_is_one_the_assignment_names_and_the_router_has() {
+        let rows = |state: &str, images: bool| {
+            let mut answer = capabilities(&[("llm", "gemma", Some("gemma4:e4b")), ("llm", "text-only", None)]);
+            answer["rows"][0]["state"] = json!(state);
+            answer["rows"][1]["images"] = json!(images);
+            answer
+        };
+        assert_eq!(what(stage_work(&flags(rows("up", true), &["gemma"]), Stage::Caption)), "model gemma");
+        assert_eq!(what(stage_work(&flags(rows("up", true), &["unknown", "gemma"]), Stage::Caption)), "model gemma", "a row the router does not have is passed over");
+        assert_eq!(what(stage_work(&flags(rows("down", true), &["gemma"]), Stage::Caption)), "down");
+        assert_eq!(what(stage_work(&flags(rows("up", true), &["text-only"]), Stage::Caption)), "model text-only");
+        assert_eq!(what(stage_work(&flags(rows("up", false), &["text-only"]), Stage::Caption)), "down", "a row that does not read images is not run");
+        assert_eq!(what(stage_work(&flags(rows("up", true), &["unknown"]), Stage::Caption)), "down", "none of the checked rows is the router's: the captions wait");
+        assert_eq!(what(stage_work(&flags(rows("up", true), &[]), Stage::Caption)), "no row", "no row checked: the index goes on without captions");
+        assert_eq!(active_caption(&flags(rows("up", true), &["gemma"]), "gemma").map(|active| (active.row, active.model, active.external)), Some(("gemma".to_string(), "gemma4:e4b".to_string(), false)));
+    }
+
+    /// Flags with a window of the fake router in hand, as a batch has them.
+    async fn under_window(fake: &FakeRouter, stage: Stage) -> RemoteFlags {
+        let window = HeldWindow::open(&fake.client(), &WindowWork::Row("row".to_string()), Demand::default(), Duration::ZERO, Duration::from_secs(20)).await.unwrap().unwrap();
+        let mut flags = flags(fake.script.lock().capabilities.clone(), &["gemma"]);
+        flags.settings.ai_router_url = fake.url.clone();
+        flags.settings.ai_router_token = TOKEN.to_string();
+        let clients = crate::common::http::Clients::new(None).unwrap();
+        flags.router = Some(fake.client());
+        flags.chat = crate::services::index_router::ChatRoute::new(clients.ai.clone(), &fake.url, TOKEN);
+        flags.turn = Some(std::sync::Arc::new(WindowTurn::new(window, stage)));
+        flags
+    }
+
+    async fn backend_that_takes_anything() -> BackendClient {
+        let app = axum::Router::new().fallback(|| async { (axum::http::StatusCode::OK, "{}") });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        BackendClient::new(url, reqwest::Client::new())
+    }
+
+    /// What a batch sends (a caption, an OCR, a transcription) goes to
+    /// AI-Router as `batch`, under the window the batch holds.
+    #[tokio::test]
+    async fn what_a_batch_sends_goes_under_its_window() {
+        let fake = FakeRouter::start().await;
+        let flags = under_window(&fake, Stage::Caption).await;
+        let window = flags.turn.as_ref().unwrap().window_id().to_string();
+        let under = |route: &str| {
+            let asked = fake.asked(route);
+            assert_eq!(asked.len(), 1, "{route}: {asked:?}");
+            assert_eq!((asked[0].class.as_deref(), asked[0].window.as_deref()), (Some("batch"), Some(window.as_str())), "{route}");
+        };
+
+        let caption = analyze_image(&flags, "gemma", b"png", "name=a.png", crate::common::language::Language::Ja).await.unwrap();
+        assert_eq!(caption, "a cat on a sofa");
+        under("chat");
+
+        let backend = backend_that_takes_anything().await;
+        let ocr = ocr_image_payload(&backend, flags.router.as_ref().unwrap(), &flags.turn.as_ref().unwrap().options(), "u1", "a.png", b"png", "image/png", "auto").await;
+        assert!(ocr.failure.is_none(), "{:?}", ocr.warnings);
+        assert_eq!(ocr.text, "a page of words");
+        under("ocr");
+
+        let audio = std::env::temp_dir().join(format!("c2-audio-{}.flac", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&audio, b"flac").unwrap();
+        let transcription = super::super::whisper::transcribe_through_router(&flags, &audio).await.unwrap();
+        std::fs::remove_file(&audio).ok();
+        assert_eq!((transcription.text.as_str(), transcription.chunks.len(), transcription.provider.as_str()), ("hello world", 1, "ai-router"));
+        under("transcribe");
+
+        // With no window in hand there is nothing to send under.
+        let mut bare = flags.clone();
+        bare.turn = None;
+        assert!(analyze_image(&bare, "gemma", b"png", "ctx", crate::common::language::Language::Ja).await.is_err());
+    }
+
+    /// A call that fails while the router's service is down is tried again
+    /// without being counted; while it is up the failure is the item's.
+    #[tokio::test]
+    async fn the_router_answering_tells_a_service_that_is_away_from_an_image_it_cannot_read() {
+        let fake = FakeRouter::start().await;
+        let flags = flags_for_router(&fake);
+        assert!(router_answers(&flags, ServiceKind::Ocr).await && router_answers(&flags, ServiceKind::Llm).await);
+        assert!(!router_answers(&flags, ServiceKind::Tts).await, "the token has no speech");
+        fake.script.lock().capabilities["services"][0]["state"] = json!("down");
+        assert!(!router_answers(&flags, ServiceKind::Llm).await, "the LLM is found down");
+        assert!(router_answers(&flags, ServiceKind::Ocr).await);
+        assert!(!router_answers(&RemoteFlags::default(), ServiceKind::Ocr).await, "no router set");
+    }
+
+    fn flags_for_router(fake: &FakeRouter) -> RemoteFlags {
+        RemoteFlags { router: Some(fake.client()), ..Default::default() }
     }
 }

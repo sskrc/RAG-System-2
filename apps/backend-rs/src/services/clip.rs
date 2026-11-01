@@ -1,17 +1,11 @@
-//! Encoding a text query into the image embedding space: the `clip` AI
-//! worker does it, and this asks it (and keeps what it answered for a
-//! while). Which model and how long a vector may be are
-//! `common::photo_embedding`.
+//! Encoding a text query into the image embedding space: AI-Router's CLIP does
+//! it (asked `interactive`, ahead of what the index is sending), and this asks
+//! it (and keeps what it answered for a while). Which model and how long a
+//! vector may be are `common::photo_embedding`.
 
 use crate::common::photo_embedding::{model_id, MAX_EMBEDDING_DIM};
 use crate::services::context::AppContext;
 use std::collections::HashMap;
-use std::time::Duration;
-
-/// A text encode is one short HTTP round trip to a local service. Anything
-/// slower than this means the worker is loading a model or wedged, and a
-/// search must not sit on it.
-const ENCODE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Encode text into the image embedding space.
 ///
@@ -19,19 +13,16 @@ const ENCODE_TIMEOUT: Duration = Duration::from_secs(20);
 /// caller can refuse to search a collection that was built with a different
 /// one instead of silently comparing incomparable numbers.
 ///
-/// The `clip` row is picked as every use picks among rows
-/// (`common::row_choice`): one found down goes last, and a second row
-/// shares the load (ai-row-parallelism-2026-10-27.md). Its use is held for
-/// the request. The rows are to run one model; a vector of another is
-/// refused where it is compared.
+/// A router that is away, a token with no CLIP, or a row found down fails the
+/// call, and the search goes on with the words it has.
 pub async fn encode_texts(app: &AppContext, texts: &[String]) -> Result<(String, Vec<Option<Vec<f32>>>), String> {
     if texts.is_empty() {
         return Ok((model_id(), Vec::new()));
     }
-    let rows = crate::common::config::endpoints_for_service(&app.settings.current().ai_endpoints, "clip");
-    let (row, _row_use) = app.row_choice.pick(&app.liveness, &rows).ok_or_else(|| "clip service is not configured".to_string())?;
-    let payload = crate::common::ai_service_client::AiService::for_row(app.clients.ai.clone(), row)
-        .encode_text(texts, ENCODE_TIMEOUT)
+    let settings = app.settings.current();
+    let client = ai_router_client::RouterClient::of(&app.clients, &settings.ai_router_url, &settings.ai_router_token).ok_or_else(|| "AI-Router is not set".to_string())?;
+    let payload = client
+        .clip_text(texts, None, &ai_router_client::CallOptions::class(ai_router_client::LeaseClass::Interactive))
         .await
         .map_err(|error| format!("text encode failed: {error}"))?;
     if payload.vectors.len() != texts.len() {
@@ -179,67 +170,35 @@ mod tests {
         assert_eq!(cache.get(&key("海")), Some(vector(9.0)));
     }
 
-    /// A clip service that answers every text with `model`'s vector, and
-    /// counts the requests.
-    async fn clip(model: String, calls: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> String {
-        let app = axum::Router::new().route(
-            "/api/ai/encode-text",
-            axum::routing::post(move || {
-                let (model, calls) = (model.clone(), calls.clone());
-                async move {
-                    calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    axum::Json(serde_json::json!({"model": model, "vectors": [[0.25, 0.5]]}))
-                }
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        url
-    }
-
-    /// ai-row-parallelism-2026-10-27.md: a query goes to a clip row picked as
-    /// every use picks: a row found down is passed over, and so is the row
-    /// whose group other work is using. A row running another model is not
-    /// used for the search, nor kept.
+    /// A query is encoded by AI-Router's CLIP, asked `interactive` and under
+    /// no window. A vector of another model than the search's collection holds
+    /// is not searched with, nor kept; with no router set there is no vector
+    /// and the search goes on with its words.
     #[tokio::test]
-    async fn a_query_goes_to_a_clip_row_that_answers_and_is_not_busy() {
-        use crate::services::liveness::Reach;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        let model = crate::common::photo_embedding::model_id();
-        let counters = [(); 3].map(|_| std::sync::Arc::new(AtomicUsize::new(0)));
-        let a = clip(model.clone(), counters[0].clone()).await;
-        let b = clip(model.clone(), counters[1].clone()).await;
-        let other = clip("another/model".to_string(), counters[2].clone()).await;
-        let sent = || counters.iter().map(|count| count.load(Ordering::SeqCst)).collect::<Vec<_>>();
+    async fn a_query_is_encoded_by_the_router_interactive() {
+        use crate::services::fake_router::{FakeRouter, TOKEN};
+        let fake = FakeRouter::start().await;
         let state = crate::api::test_support::test_state();
-        let run = uuid::Uuid::new_v4().simple().to_string();
-        let table = |rows: serde_json::Value| {
-            let mut layer = state.settings.stored();
-            layer.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&rows.to_string()));
-            state.settings.save(&layer).unwrap();
+        let save = |url: &str, token: &str| {
+            state
+                .settings
+                .save(&crate::common::settings::SettingsLayer { ai_router_url: Some(url.to_string()), ai_router_token: Some(token.to_string()), ..Default::default() })
+                .unwrap()
         };
-        table(serde_json::json!([
-            {"service": "clip", "url": a, "group": format!("clip-a-{run}")},
-            {"service": "clip", "url": b, "group": format!("clip-b-{run}")},
-        ]));
+        save(&fake.url, TOKEN);
         let texts = ["a dog".to_string()];
 
-        state.liveness.found("clip", &a, Reach::Down);
-        super::encode_texts(&state, &texts).await.unwrap();
-        assert_eq!(sent(), [0, 1, 0], "the row found down is passed over");
-        state.liveness.found("clip", &a, Reach::Up);
-        super::encode_texts(&state, &texts).await.unwrap();
-        assert_eq!(sent(), [1, 1, 0], "both idle: the table's first");
-        let rows = crate::common::config::endpoints_for_service(&state.settings.current().ai_endpoints, "clip");
-        let busy = state.row_choice.use_row(&rows[0]);
-        super::encode_texts(&state, &texts).await.unwrap();
-        assert_eq!(sent(), [1, 2, 0], "the busy group's row is passed over");
-        drop(busy);
+        let (model, vectors) = super::encode_texts(&state, &texts).await.unwrap();
+        assert_eq!((model.as_str(), vectors), ("fake-clip", vec![Some(vec![0.25, 0.75])]));
+        let asked = fake.asked("clip_text");
+        assert_eq!((asked[0].class.as_deref(), asked[0].window.as_deref()), (Some("interactive"), None));
 
-        table(serde_json::json!([{"service": "clip", "url": other, "group": format!("clip-c-{run}")}]));
+        // The fake's model is not the one the photo collection holds.
         assert!(super::encode_query(&state, "a cat").await.is_err(), "another model's vector is not searched with");
         assert!(super::encode_query(&state, "a cat").await.is_err(), "nor kept");
-        assert_eq!(sent(), [1, 2, 2]);
+        assert_eq!(fake.asked("clip_text").len(), 3, "asked again each time, not answered from the cache");
+
+        save("", "");
+        assert_eq!(super::encode_texts(&state, &texts).await.unwrap_err(), "AI-Router is not set");
     }
 }

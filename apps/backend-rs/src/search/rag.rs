@@ -10,7 +10,6 @@ use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use crate::common::embedding_profile;
-use crate::common::native_binaries;
 use std::sync::Mutex;
 
 #[derive(Debug, Clone)]
@@ -272,7 +271,7 @@ pub async fn search_units(
     // punctuation, which bge-m3 barely sees, so Qdrant is asked once per
     // materially distinct vector; every variant still takes part in the
     // lexical scoring below.
-    let embeddings = match embed_queries(&state.clients.support, &search_variants).await {
+    let embeddings = match embed_queries(state, &search_variants).await {
         Ok(vectors) => vectors,
         Err(error) => {
             variant_errors.push(json!({
@@ -789,8 +788,10 @@ pub async fn search_units_boolean(
     })
 }
 
-/// Embeds all query variants in one request (embed_texts is batch-capable).
-async fn embed_queries(client: &reqwest::Client, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
+/// Embeds all query variants in one request, as AI-Router's `interactive`
+/// (ahead of what the index is embedding). The search goes on without the
+/// vectors when it cannot have them (the caller records why).
+async fn embed_queries(state: &AppContext, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
     let inputs = texts
         .iter()
         .map(|text| {
@@ -801,18 +802,12 @@ async fn embed_queries(client: &reqwest::Client, texts: &[String]) -> Result<Vec
             }
         })
         .collect::<Vec<_>>();
-    let selections = native_binaries::resolve_llama_embedding_candidates();
-    let embeddings = crate::common::embedding_native::embed_texts(
-        client,
-        &selections,
-        &crate::common::embedding_native::EmbeddingSettings::from_env(),
-        &inputs,
-    )
-    .await
-    .map_err(|error| format!("native embedding failed: {error}"))?;
+    let embeddings = crate::services::index_router::embed_queries(state, &inputs)
+        .await
+        .map_err(|failure| format!("embedding failed: {failure}"))?;
     if embeddings.len() != inputs.len() {
         return Err(format!(
-            "native embedding returned {} vectors for {} queries",
+            "embedding returned {} vectors for {} queries",
             embeddings.len(),
             inputs.len()
         ));

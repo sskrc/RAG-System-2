@@ -39,6 +39,7 @@ mod tests {
         CpuStats, DatabaseStats, FuseBenchmark, HostStats, MemoryStats, MountStats, StorageStats, SystemStats, UsageNode,
     };
     use crate::services::ai_router::{AiRouterServiceStatus, AiRouterStatus};
+    use crate::services::index_router::EmbeddingIndexStatus;
     use crate::services::liveness::{Reach, ServiceHealth};
     use crate::storage::{PerformanceStats, PoolStats};
     use crate::stores::db::{HistogramSnapshot, WriterHoldSite, WriterHoldSnapshot};
@@ -164,6 +165,7 @@ mod tests {
             PurposeRows::decl(&cfg),
             PinnedSetting::decl(&cfg),
             AiRouterServiceStatus::decl(&cfg),
+            EmbeddingIndexStatus::decl(&cfg),
             AiRouterStatus::decl(&cfg),
             AiBackendsReport::decl(&cfg),
             // A conversation as it opens, and a message's folded parts.

@@ -25,7 +25,6 @@ pub(super) const REPATH_QUEUE_NAME: &str = TaskKind::RagRepath.queue();
 pub(super) const DEFAULT_REMOTE_CONFIG_REFRESH_SECONDS: u64 = 30;
 pub(super) const DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS: u64 = 180;
 pub(super) const DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS: u64 = 300;
-pub(super) const DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS: u64 = 1800;
 pub(super) const TEXT_PAYLOAD_TRIM_LIMIT: usize = 12_000;
 
 pub(super) fn elapsed_ms(started: &Instant) -> u128 {
@@ -55,8 +54,10 @@ pub(super) struct RemoteFlags {
     /// work the router's token may not use off (`in_effect`).
     pub(super) settings: crate::common::settings::Settings,
     /// The kinds of work the AI-Router token may use, as the router last said
-    /// (`services::ai_router::offered_by`); what `settings` and `stages` follow.
+    /// (`services::ai_router::capabilities_of`); what `settings` and `stages` follow.
     pub(super) offered: crate::common::ai_services::Offered,
+    /// What the router last said the token has (rows, their states and models).
+    pub(super) capabilities: Option<ai_router_client::Capabilities>,
     /// The model stages the switches ask for, each with whether the token may
     /// use a row to serve it (`rag_index_state::rag_stages`, read before `in_effect`).
     pub(super) stages: Vec<crate::workers::rag_index_state::RagStage>,
@@ -65,10 +66,14 @@ pub(super) struct RemoteFlags {
     /// (llm-model-rows-2026-09-20.md). Empty = index without captions.
     pub(super) caption_candidates: Vec<crate::common::config::LlmModel>,
     /// The row the current caption batch runs on (set per batch).
-    pub(super) active_caption: Option<crate::common::config::LlmModel>,
-    /// The group the current batch holds, and its pause for a chat (set per
-    /// batch by the runner).
-    pub(super) turn: Option<std::sync::Arc<crate::workers::stage_batch::GroupTurn>>,
+    pub(super) active_caption: Option<ActiveCaption>,
+    /// AI-Router, as the settings say.
+    pub(super) router: Option<ai_router_client::RouterClient>,
+    /// The router's chat, which the captions go through.
+    pub(super) chat: Option<crate::services::index_router::ChatRoute>,
+    /// The window the current batch works under (set per batch by the
+    /// runner), which says when to stop.
+    pub(super) turn: Option<std::sync::Arc<crate::workers::stage_batch::WindowTurn>>,
 }
 
 pub(super) use crate::common::env::{env_optional_string, env_positive_usize, env_string, env_u64};
@@ -78,7 +83,7 @@ impl RuntimeConfig {
         // The full token: this one is for our own backend, which is the only
         // caller allowed to pick a uid. An AI endpoint gets its row's key.
         let clients = crate::common::http::Clients::from_env()?;
-        let embedding = EmbeddingRuntime::from_env(clients.support.clone());
+        let embedding = EmbeddingRuntime::new(clients.clone());
 
         Ok(Self {
             internal_api_url: env_optional_string("INTERNAL_BACKEND_API_URL")
@@ -104,10 +109,14 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, clients: &crate:
             // The switches of the kinds of work the router's token may not use
             // are off here: their work would go nowhere (AR-40, C1).
             Ok(settings) => {
-                let offered = crate::services::ai_router::offered_by(clients, &settings, &flags.offered).await;
+                let capabilities = crate::services::ai_router::capabilities_of(clients, &settings, &flags.capabilities).await;
+                let offered = crate::services::ai_router::offered_of(&capabilities);
                 flags.stages = crate::workers::rag_index_state::rag_stages(&settings, &offered);
                 flags.settings = settings.in_effect(&offered);
                 flags.offered = offered;
+                flags.capabilities = capabilities;
+                flags.router = ai_router_client::RouterClient::of(clients, &settings.ai_router_url, &settings.ai_router_token);
+                flags.chat = crate::services::index_router::ChatRoute::new(clients.ai.clone(), &settings.ai_router_url, &settings.ai_router_token);
             }
             Err(error) => tracing::warn!(%error, "the backend's settings do not read; the last ones stay"),
         },

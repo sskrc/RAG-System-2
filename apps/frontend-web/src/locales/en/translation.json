@@ -3140,6 +3140,10 @@
                 "external": "May use hosted API rows",
                 "none": "Set a URL and a token, and what AI-Router lets this token use is shown here. Until then there are no AI features.",
                 "notAsked": "Waiting for AI-Router's answer.",
+                "embeddingChanged": "AI-Router's embedding model changed from the index's ({{recorded}}) to {{current}}. Vectors of two models cannot be compared, so until the index is made again it stops growing and the search answers with words only.",
+                "reindex": "Index again",
+                "reindexStarted": "Indexing again has started. The files go in again one by one, with the new model.",
+                "reindexFailed": "Could not start indexing again.",
                 "usable": "What this token can use",
                 "rows": "{{up}}/{{rows}} answering",
                 "state": {

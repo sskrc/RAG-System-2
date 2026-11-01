@@ -44,7 +44,8 @@ impl Default for OcrOutcome {
 
 pub(super) async fn ocr_image_payload(
     backend: &BackendClient,
-    ocr_client: &crate::common::ai_service_client::AiService,
+    router: &ai_router_client::RouterClient,
+    options: &ai_router_client::CallOptions,
     file_uuid: &str,
     filename: &str,
     payload: &[u8],
@@ -53,9 +54,13 @@ pub(super) async fn ocr_image_payload(
 ) -> OcrOutcome {
     let mut outcome = OcrOutcome::default();
     let started = Instant::now();
-    match ocr_client
-        .ocr(payload, filename, mime, device, Duration::from_secs(DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS))
+    // The picture is sent as it was prepared; the router reads what it is
+    // from the bytes, so its type and name are not asked.
+    let _ = mime;
+    match tokio::time::timeout(Duration::from_secs(DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS), router.ocr(ai_router_client::services::Upload::bytes(filename, payload.to_vec()), device, None, options))
         .await
+        .map_err(|_| "AI-Router did not answer the OCR in time".to_string())
+        .and_then(|answer| answer.map_err(|error| error.to_string()))
     {
         Ok(value) => match serde_json::from_value::<ImageOcrResponse>(value.clone()) {
             Ok(response) => {
@@ -120,39 +125,32 @@ pub(super) async fn ocr_image_payload(
     outcome
 }
 
-/// OCR every claimed yomitoku task while the model is resident, then unload
-/// the AI worker's models.
-pub(super) async fn process_yomitoku_batch(
-    backend: &BackendClient,
-    ocr_client: &crate::common::ai_service_client::AiService,
-    tasks: &[Task],
-    remote_flags: &RemoteFlags,
-) {
-    let mut ocr_ran = false;
+/// OCR every claimed task under the window (the router holds the OCR model
+/// loaded for it).
+pub(super) async fn process_yomitoku_batch(backend: &BackendClient, tasks: &[Task], remote_flags: &RemoteFlags) {
     for (index, task) in tasks.iter().enumerate() {
-        // OCR サービスがバッチ途中で落ちたら、残りは空結果で完了させず返す。
-        if remote_flags.settings.yomitoku_ocr_enabled
-            && !service_reachable(ocr_client).await
-        {
-            release_batch(backend, &tasks[index..], "yomitoku service became unreachable").await;
-            if ocr_ran {
-                unload_ai_worker_models(ocr_client).await;
-            }
-            return;
-        }
         let Some(staged) = stage_payload(backend, task).await else {
             continue;
         };
         let (file_uuid, filename) = (staged.file.uuid, staged.file.filename);
-        pause_for_interactive_gpu(remote_flags).await;
         let result = if remote_flags.settings.yomitoku_ocr_enabled {
+            // The window was asked back: the rest is not begun, and goes back.
+            if must_stop(remote_flags) {
+                release_for_the_window(backend, &tasks[index..]).await;
+                return;
+            }
+            let (Some(router), Some(turn)) = (&remote_flags.router, &remote_flags.turn) else {
+                release_batch(backend, &tasks[index..], "no window for the OCR").await;
+                return;
+            };
             match fetch_image_payload(backend, &file_uuid, remote_flags.settings.ai_index_max_image_pixels)
                 .await
             {
                 Ok(payload) => {
                     let mut ocr = ocr_image_payload(
                         backend,
-                        ocr_client,
+                        router,
+                        &turn.options(),
                         &file_uuid,
                         &filename,
                         &payload.bytes,
@@ -160,13 +158,17 @@ pub(super) async fn process_yomitoku_batch(
                         &remote_flags.settings.ai_ocr_device,
                     )
                     .await;
-                    ocr_ran = true;
                     // A failed OCR is retried (the queue's backoff; once out
                     // of attempts it reaches the parent as an error), instead
-                    // of completing as an image without text (PA-170).
+                    // of completing as an image without text (PA-170). While
+                    // the router or its OCR is away, the rest waits uncounted.
                     if let Some(failure) = ocr.failure.take() {
+                        if !router_answers(remote_flags, crate::common::ai_services::ServiceKind::Ocr).await {
+                            release_batch(backend, &tasks[index..], "AI-Router's OCR became unreachable").await;
+                            return;
+                        }
                         if let Err(error) = backend.fail(&task.id, &StageFailure::processing(failure), true).await {
-                            tracing::error!(task_id = task.id, %error, "RAG index worker failed to requeue a yomitoku task");
+                            tracing::error!(task_id = task.id, %error, "RAG index worker failed to requeue an OCR task");
                         }
                         continue;
                     }
@@ -181,8 +183,5 @@ pub(super) async fn process_yomitoku_batch(
             OcrOutcome::default()
         };
         report_stage(backend, task, StageOutput::Ocr(result)).await;
-    }
-    if ocr_ran {
-        unload_ai_worker_models(ocr_client).await;
     }
 }

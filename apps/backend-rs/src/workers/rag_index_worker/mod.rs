@@ -1,18 +1,10 @@
-use crate::common::arbiter::protocol::{
-    path as arbiter_path, ArbiterResult, GpuClaims, GpuClient, GpuFree, GpuFreeRequest, GpuGrant, GpuReleaseRequest,
-    GpuRenewRequest, GpuRenewed, GpuRequest, GpuYieldRequest, ModelGrant, ModelReleaseRequest, ModelRenewRequest,
-    ModelRequest, ReleaseHolderRequest,
-};
-use crate::common::arbiter::models::ModelRenewed;
 use crate::services::task_queue::protocol::{
     path as task_path, Ack, AckStatus, ChildResult, ClaimAnswer, ClaimRequest, CompleteChildRequest, CompleteRequest,
-    FailRequest, HeartbeatRequest, QueueClient, QueueResult, ReleaseRequest, ResetWorkerRequest, SpawnChildrenRequest,
+    Depth, DepthRequest, FailRequest, HeartbeatRequest, QueueClient, QueueResult, ReleaseRequest, ResetWorkerRequest, SpawnChildrenRequest,
     WaitAnswer, WaitRequest,
 };
-use crate::common::embedding_native;
 use crate::common::media_types;
 use crate::common::video_frames::FrameSource;
-use crate::common::native_binaries;
 use crate::stores::task_kind::{
     RagDeletePayload, RagFilePayload, RagStagePayload, Stage, StageFailure, StageMedia, TaskKind,
 };
@@ -23,7 +15,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::io::Cursor;
-use crate::common::transcription::{transcribe_via_whisper_service, TranscriptionResult};
+use crate::common::transcription::TranscriptionResult;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -32,7 +24,6 @@ use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 
-mod ai_services;
 mod config;
 mod child;
 mod backend;
@@ -51,7 +42,6 @@ mod stage_output;
 // `use super::*` picks these back up, so the modules call each other
 // exactly as they did when this was one file, without widening anything
 // beyond `rag_index_worker`.
-use ai_services::*;
 use config::*;
 use backend::*;
 use embedding::*;
@@ -63,7 +53,7 @@ use units::*;
 use video::*;
 use ingestion::*;
 use stages::*;
-use crate::workers::stage_batch::{claim_now, LeaseKeeper, StageRunner, UNREACHABLE_RELEASE_DELAY_SECONDS};
+use crate::workers::stage_batch::{claim_now, LeaseKeeper, StageRunner, BLOCKED_RETRY, UNREACHABLE_RELEASE_DELAY_SECONDS};
 use plan::*;
 use stage_output::*;
 
@@ -287,23 +277,6 @@ async fn stage_payload(backend: &BackendClient, task: &Task) -> Option<RagStageP
 /// downloaded media and document workspaces, on the data disk rather than
 /// the RAM-backed /tmp (PA-103).
 pub(super) const WORK_KIND: &str = "index";
-
-/// サービスプロセスが応答するかだけを確認する。HTTP ステータスは問わない
-/// (4xx/5xx でも応答があれば「生きている」)。接続拒否・タイムアウト・名前
-/// 解決失敗などトランスポートエラーのみ false。
-async fn service_reachable(service: &crate::common::ai_service_client::AiService) -> bool {
-    service.reachable(Duration::from_secs(5)).await
-}
-
-/// Whether an endpoint row answers: an LLM server through `common::llm`
-/// (an OpenAI-compatible one through the external client, which carries no
-/// token), an AI service through its client.
-async fn endpoint_reachable(ai: &AiServices, endpoint: &crate::common::config::AiEndpoint) -> bool {
-    match ai.llm_server(endpoint) {
-        Some(server) => server.reachable(Duration::from_secs(5)).await,
-        None => service_reachable(&crate::common::ai_service_client::AiService::for_row(ai.llm.ai.clone(), endpoint)).await,
-    }
-}
 
 /// タスクを attempt 消費なしでキューへ返す。サービスが到達不能な間は
 /// 空結果で完了させず、仕事をそのまま保存して復帰を待つ。
@@ -575,16 +548,11 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     );
     let backend = BackendClient::new(config.internal_api_url.clone(), config.clients.backend.clone())
         .requiring_listener_owner(crate::common::loopback_owner::BACKEND_UID);
+    config.embedding.attach(backend.clone());
     let qdrant = Qdrant::from_env(config.clients.support.clone());
     qdrant
         .ensure_collection(qdrant.rag_collection(), config.vector_size, crate::common::qdrant::RAG_PAYLOAD_INDEXES)
         .await?;
-
-    // Doubles as the Ollama client for caption batches; each row's server
-    // (`LlmServer::for_endpoint`) carries that row's key, which is what lets
-    // it pass a remote node's AI gateway.
-    // It keeps what the AI services answered lately (`AiServices`).
-    let embedding_client = std::sync::Arc::new(AiServices::new(&config.clients).pulling_through(backend.clone()));
 
     let mut remote_flags = RemoteFlags::default();
     let mut last_remote_refresh = Instant::now()
@@ -597,15 +565,11 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     );
 
     let worker_id = worker_identity().to_string();
-    // Recover anything our previous incarnation left claimed or held: its
-    // tasks, and its groups.
+    // Recover anything our previous incarnation left claimed: its tasks. (Its
+    // windows lapse at the router.)
     // Retried because the backend often (re)starts at the same moment.
     for attempt in 0..30u32 {
-        let reset = match backend.reset_worker(&worker_id).await {
-            Ok(()) => backend.release_holder(&worker_id).await,
-            Err(error) => Err(error),
-        };
-        match reset {
+        match backend.reset_worker(&worker_id).await {
             Ok(()) => break,
             Err(error) => {
                 if attempt == 29 {
@@ -624,12 +588,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         tokio::spawn(async move {
             crate::common::process::stop_requested().await;
             tracing::info!("RAG index worker: stop requested; returning its tasks");
-            let returned = tokio::time::timeout(Duration::from_secs(10), async {
-                let tasks = backend.reset_worker(&worker_id).await;
-                let groups = backend.release_holder(&worker_id).await;
-                tasks.and(groups)
-            })
-            .await;
+            let returned = tokio::time::timeout(Duration::from_secs(10), backend.reset_worker(&worker_id)).await;
             match returned {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => tracing::warn!(%error, "RAG index worker could not return its tasks; its lease will expire"),
@@ -649,14 +608,13 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // `protocol::MAX_WAIT_SECONDS`).
     const IDLE_WAIT_SECONDS: u64 = crate::services::task_queue::protocol::MAX_WAIT_SECONDS;
 
-    // The backend's queue and arbiter, for the batches that outlive a pass.
+    // The backend's queue, for the batches that outlive a pass.
     let queue: std::sync::Arc<dyn QueueClient> = std::sync::Arc::new(backend.clone());
-    let gpu: std::sync::Arc<dyn GpuClient> = std::sync::Arc::new(backend.clone());
     // The batches in flight and the groups they hold outlive one pass of
     // the loop: while a batch runs, the loop keeps going round to drain the
     // cheap queues and to start more batches on groups that are still free
     // (`workers::stage_batch`).
-    let mut stages = StageRunner::new(queue.clone(), gpu, &worker_id, TASK_LEASE_SECONDS);
+    let mut stages = StageRunner::new(queue.clone(), &worker_id, TASK_LEASE_SECONDS);
     let mut gate = IngestionGate::default();
 
     loop {
@@ -664,6 +622,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             >= Duration::from_secs(config.remote_config_refresh_seconds)
         {
             remote_flags = fetch_remote_flags(&backend, &config.clients, &remote_flags).await;
+            config.embedding.refresh(&remote_flags);
             last_remote_refresh = Instant::now();
         }
 
@@ -740,7 +699,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         };
         if !coordinated.is_empty() {
             progressed = true;
-            let _leases = LeaseKeeper::start(queue.clone(), None, &coordinated, &worker_id, TASK_LEASE_SECONDS);
+            let _leases = LeaseKeeper::start(queue.clone(), &coordinated, &worker_id, TASK_LEASE_SECONDS);
             for task in &coordinated {
                 tracing::info!(task_id = task.id, kind = %task.kind, "RAG index worker coordinating a task");
                 match coordinate_or_finalize(&config, &backend, &qdrant, task, &remote_flags).await
@@ -756,18 +715,18 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             }
         }
 
+        // The embedding's window goes back when nothing has been embedded for
+        // a while.
+        config.embedding.close_idle().await;
+
         // Model queues (stage-major batching): take a resource group, claim
         // a batch, process it with the model resident, unload. A group is
         // one physical resource, so it runs one batch at a time — but every
         // other group runs its own batch alongside, whether that is a
         // different stage or another batch of the same one
         // (index-group-aware-scheduling-2026-09-21.md).
-        let processor = std::sync::Arc::new(RagStages {
-            backend: backend.clone(),
-            ai: embedding_client.clone(),
-            flags: remote_flags.clone(),
-        });
-        let dispatched = stages.dispatch(processor, &Stage::RAG, &remote_flags.settings.ai_endpoints, batch_limit).await;
+        let processor = std::sync::Arc::new(RagStages { backend: backend.clone(), flags: remote_flags.clone() });
+        let dispatched = stages.dispatch(processor, &Stage::RAG, batch_limit).await;
         progressed |= dispatched.progressed;
         let blocked = dispatched.blocked;
 
@@ -785,13 +744,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
         if !progressed {
             // Idle: the backend holds a request open until a queue this
-            // loop takes from has work, and the arbiter another until a
-            // group a stage is waiting for is free; the first answer ends
-            // the wait, and the other request is dropped (neither takes
-            // anything). The stages' own queues are not in it: a stage whose
-            // groups are all held has work it cannot start. A stage used to
-            // claim a task, wait for its slot asking every 2 seconds, and the
-            // idle loop to claim a task only to hand it back.
+            // loop takes from has work. The stages' own queues are not in it:
+            // a stage whose window the router has not given has work it
+            // cannot start (`blocked`).
             let request = WaitRequest {
                 queues: [DELETE_QUEUE_NAME, REPATH_QUEUE_NAME, INDEX_QUEUE_NAME].map(str::to_string).to_vec(),
                 wait_seconds: IDLE_WAIT_SECONDS,
@@ -807,12 +762,15 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     Ok(())
                 }
             };
-            let waited = if blocked.is_empty() {
+            let waited = if !blocked {
                 queued.await
             } else {
+                // A stage has work and no window yet: ask again soon (the
+                // router keeps the demand for a minute, which is how the
+                // stage keeps its place).
                 tokio::select! {
                     queued = queued => queued,
-                    free = backend.wait_free(&blocked, IDLE_WAIT_SECONDS) => free.map(|_| ()),
+                    _ = tokio::time::sleep(BLOCKED_RETRY) => Ok(()),
                 }
             };
             if let Err(error) = waited {

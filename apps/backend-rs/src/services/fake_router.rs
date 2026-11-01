@@ -1,0 +1,283 @@
+//! A stand-in for AI-Router, for the tests of what asks it: the index, the
+//! search, the windows. It speaks the router's routes the index uses
+//! (`capabilities`, windows, embeddings, chat, OCR, faces, CLIP, transcription)
+//! with answers a test sets, and keeps a log of what was asked and how (class,
+//! window).
+
+use axum::extract::{Multipart, Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::Json;
+use base64::Engine;
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+pub const TOKEN: &str = "air_good";
+
+/// One request that reached the router.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    pub route: String,
+    /// `X-AI-Priority`.
+    pub class: Option<String>,
+    /// `X-AI-Window`.
+    pub window: Option<String>,
+    /// How many inputs it carried (texts, images).
+    pub inputs: usize,
+}
+
+/// What the router does, as a test sets it.
+pub struct Script {
+    pub capabilities: Value,
+    pub embedding_model: String,
+    pub dimension: usize,
+    /// A window is given (`false`: 204, none free).
+    pub grant_windows: bool,
+    pub window_row: String,
+    /// The renewal says `yield` (`urgent`) from now on.
+    pub yield_windows: bool,
+    /// The renewal says there is no such window.
+    pub lose_windows: bool,
+    /// Every call under a window answers with this status.
+    pub fail_with: Option<u16>,
+    pub caption: String,
+    pub transcript: String,
+    pub asked: Vec<Asked>,
+    pub opened: Vec<String>,
+    pub closed: Vec<String>,
+    pub renewals: usize,
+    next_window: usize,
+}
+
+impl Script {
+    /// A router that has a row of every kind the index uses, all up.
+    pub fn new() -> Self {
+        Self {
+            capabilities: capabilities(&[("llm", "gemma", Some("gemma4:e4b")), ("embedding", "bge", Some("bge-m3")), ("ocr", "yomitoku", None), ("whisper", "whisper", None), ("faces", "face", None), ("clip", "clip", None)]),
+            embedding_model: "bge-m3".to_string(),
+            dimension: 8,
+            grant_windows: true,
+            window_row: "bge".to_string(),
+            yield_windows: false,
+            lose_windows: false,
+            fail_with: None,
+            caption: "a cat on a sofa".to_string(),
+            transcript: "hello world".to_string(),
+            asked: Vec::new(),
+            opened: Vec::new(),
+            closed: Vec::new(),
+            renewals: 0,
+            next_window: 0,
+        }
+    }
+}
+
+/// `GET /v1/capabilities` for rows `(kind, id, model)`, all up.
+pub fn capabilities(rows: &[(&str, &str, Option<&str>)]) -> Value {
+    let mut kinds: Vec<&str> = rows.iter().map(|row| row.0).collect();
+    kinds.dedup();
+    json!({
+        "router": {"version": "0.1.0"},
+        "token": {"id": "t", "name": "rag-system", "default_class": "interactive", "max_class": "batch",
+                  "classes": ["interactive", "user_job", "batch"], "concurrency": {"interactive": 4, "user_job": 2, "batch": 2},
+                  "rate_per_minute": 600, "external_providers": false, "files_bytes": 1, "files_ttl_seconds": 3600},
+        "services": kinds.iter().map(|kind| json!({"kind": kind, "state": "up", "rows": 1, "up": 1})).collect::<Vec<_>>(),
+        "rows": rows.iter().map(|(kind, id, model)| {
+            let mut row = json!({"id": id, "service": id, "kind": kind, "state": "up", "external": false});
+            if let Some(model) = model {
+                row["model"] = json!(model);
+            }
+            if *kind == "llm" {
+                row["images"] = json!(true);
+            }
+            row
+        }).collect::<Vec<_>>(),
+        "bundles": [],
+        "tools": {"providers": {}, "off": []}
+    })
+}
+
+pub struct FakeRouter {
+    pub url: String,
+    pub script: Arc<Mutex<Script>>,
+}
+
+impl FakeRouter {
+    pub async fn start() -> Self {
+        let script = Arc::new(Mutex::new(Script::new()));
+        let app = axum::Router::new()
+            .route("/v1/capabilities", get(capabilities_route))
+            .route("/v1/embeddings", post(embeddings_route))
+            .route("/v1/windows", post(open_window_route))
+            .route("/v1/windows/:id/renew", post(renew_route))
+            .route("/v1/windows/:id", delete(close_route))
+            .route("/v1/chat/completions", post(chat_route))
+            .route("/v1/ocr", post(ocr_route))
+            .route("/v1/faces", post(images_route))
+            .route("/v1/clip/image", post(images_route))
+            .route("/v1/clip/text", post(clip_text_route))
+            .route("/v1/audio/transcriptions", post(transcribe_route))
+            .with_state(script.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Self { url, script }
+    }
+
+    /// What was asked of one route, in order.
+    pub fn asked(&self, route: &str) -> Vec<Asked> {
+        self.script.lock().asked.iter().filter(|asked| asked.route == route).cloned().collect()
+    }
+
+    pub fn client(&self) -> ai_router_client::RouterClient {
+        ai_router_client::RouterClient::of(&crate::common::http::Clients::new(None).unwrap(), &self.url, TOKEN).unwrap()
+    }
+}
+
+type Shared = State<Arc<Mutex<Script>>>;
+
+fn note(script: &Mutex<Script>, route: &str, headers: &HeaderMap, inputs: usize) {
+    let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok()).map(str::to_string);
+    script.lock().asked.push(Asked { route: route.to_string(), class: header("x-ai-priority"), window: header("x-ai-window"), inputs });
+}
+
+fn error(status: u16, code: &str) -> Response {
+    (StatusCode::from_u16(status).unwrap(), Json(json!({"type": "error", "error": {"type": "error", "code": code}}))).into_response()
+}
+
+/// The call is refused unless it is allowed: a token, and for a background
+/// call a window the router gave.
+fn refused(script: &Mutex<Script>, headers: &HeaderMap) -> Option<Response> {
+    if headers.get("authorization").and_then(|value| value.to_str().ok()) != Some(&format!("Bearer {TOKEN}")) {
+        return Some(error(401, "invalid_token"));
+    }
+    let batch = headers.get("x-ai-priority").and_then(|value| value.to_str().ok()) == Some("batch");
+    let window = headers.get("x-ai-window").and_then(|value| value.to_str().ok());
+    let script = script.lock();
+    if batch && !window.is_some_and(|window| script.opened.iter().any(|opened| opened == window) && !script.closed.iter().any(|closed| closed == window)) {
+        return Some(error(429, "window_required"));
+    }
+    script.fail_with.map(|status| error(status, "upstream_error"))
+}
+
+async fn capabilities_route(State(script): Shared, headers: HeaderMap) -> Response {
+    if headers.get("authorization").and_then(|value| value.to_str().ok()) != Some(&format!("Bearer {TOKEN}")) {
+        return error(401, "invalid_token");
+    }
+    Json(script.lock().capabilities.clone()).into_response()
+}
+
+async fn embeddings_route(State(script): Shared, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let inputs = body["input"].as_array().map_or(1, Vec::len);
+    note(&script, "embeddings", &headers, inputs);
+    if let Some(refusal) = refused(&script, &headers) {
+        return refusal;
+    }
+    let (model, dimension) = {
+        let script = script.lock();
+        (script.embedding_model.clone(), script.dimension)
+    };
+    let vector = |index: usize| {
+        let mut bytes = Vec::new();
+        for place in 0..dimension {
+            bytes.extend_from_slice(&((index + place + 1) as f32 / 100.0).to_le_bytes());
+        }
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    };
+    let data: Vec<Value> = (0..inputs).map(|index| json!({"object": "embedding", "index": index, "embedding": vector(index)})).collect();
+    Json(json!({"object": "list", "model": model, "data": data, "usage": {"prompt_tokens": inputs, "total_tokens": inputs}})).into_response()
+}
+
+async fn open_window_route(State(script): Shared, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    note(&script, "windows", &headers, 1);
+    if headers.get("authorization").and_then(|value| value.to_str().ok()) != Some(&format!("Bearer {TOKEN}")) {
+        return error(401, "invalid_token");
+    }
+    let mut script = script.lock();
+    if !script.grant_windows {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+    script.next_window += 1;
+    let id = format!("win_{}", script.next_window);
+    script.opened.push(id.clone());
+    // The row the work names, or the script's own for a model.
+    let row = body["work"]["row"].as_str().or(body["work"]["model"].as_str()).unwrap_or(&script.window_row).to_string();
+    Json(json!({"window_id": id, "row": row, "class": "batch", "max_in_flight": 2, "lease_seconds": 60})).into_response()
+}
+
+async fn renew_route(State(script): Shared, Path(id): Path<String>) -> Response {
+    let mut script = script.lock();
+    script.renewals += 1;
+    if script.lose_windows || script.closed.contains(&id) {
+        return error(404, "window_not_found");
+    }
+    if script.yield_windows {
+        return Json(json!({"state": "yield", "reason": "urgent", "max_in_flight": 2, "expires_in_seconds": 30})).into_response();
+    }
+    Json(json!({"state": "ok", "reason": null, "max_in_flight": 2, "expires_in_seconds": 60})).into_response()
+}
+
+async fn close_route(State(script): Shared, Path(id): Path<String>) -> Response {
+    script.lock().closed.push(id);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn chat_route(State(script): Shared, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    note(&script, "chat", &headers, 1);
+    if let Some(refusal) = refused(&script, &headers) {
+        return refusal;
+    }
+    let _ = body;
+    Json(json!({"choices": [{"message": {"role": "assistant", "content": script.lock().caption.clone()}, "finish_reason": "stop"}]})).into_response()
+}
+
+/// How many parts named `field` a multipart body carries.
+async fn parts(mut multipart: Multipart, field: &str) -> usize {
+    let mut count = 0;
+    while let Ok(Some(mut part)) = multipart.next_field().await {
+        if part.name() == Some(field) {
+            count += 1;
+        }
+        while let Ok(Some(_)) = part.chunk().await {}
+    }
+    count
+}
+
+async fn ocr_route(State(script): Shared, headers: HeaderMap, multipart: Multipart) -> Response {
+    let images = parts(multipart, "image").await;
+    note(&script, "ocr", &headers, images);
+    if let Some(refusal) = refused(&script, &headers) {
+        return refusal;
+    }
+    Json(json!({"text": "a page of words", "provider": "fake", "device": "cpu", "warnings": []})).into_response()
+}
+
+async fn images_route(State(script): Shared, headers: HeaderMap, multipart: Multipart) -> Response {
+    let images = parts(multipart, "images").await;
+    note(&script, "images", &headers, images);
+    if let Some(refusal) = refused(&script, &headers) {
+        return refusal;
+    }
+    Json(json!({"results": vec![json!({"faces": [], "image_embedding_model": "fake-clip", "image_embedding": [0.5, 0.5], "perceptual_hash": "abcd"}); images]})).into_response()
+}
+
+async fn clip_text_route(State(script): Shared, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let texts = body["texts"].as_array().map_or(0, Vec::len);
+    note(&script, "clip_text", &headers, texts);
+    if let Some(refusal) = refused(&script, &headers) {
+        return refusal;
+    }
+    Json(json!({"model": "fake-clip", "vectors": vec![json!([0.25, 0.75]); texts]})).into_response()
+}
+
+async fn transcribe_route(State(script): Shared, headers: HeaderMap, multipart: Multipart) -> Response {
+    let files = parts(multipart, "file").await;
+    note(&script, "transcribe", &headers, files);
+    if let Some(refusal) = refused(&script, &headers) {
+        return refusal;
+    }
+    let text = script.lock().transcript.clone();
+    Json(json!({"text": text, "language": "en", "duration": 2.0, "segments": [{"id": 0, "start": 0.0, "end": 2.0, "text": text}], "warnings": []})).into_response()
+}

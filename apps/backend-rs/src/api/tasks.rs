@@ -1,7 +1,7 @@
 use crate::api::error::AppError;
 use crate::api::util::answer;
 use crate::services::task_queue::protocol::{
-    ChildResultsQuery, ClaimAnswer, ClaimRequest, CompleteChildRequest, CompleteRequest, FailRequest,
+    ChildResultsQuery, ClaimAnswer, ClaimRequest, CompleteChildRequest, CompleteRequest, DepthRequest, FailRequest,
     HeartbeatRequest, ReleaseRequest, ResetWorkerRequest, SpawnChildrenRequest, WaitAnswer, WaitRequest,
 };
 use crate::services::task_queue::protocol::QueueClient;
@@ -41,6 +41,10 @@ pub async fn claim_task(State(state): State<Arc<super::ApiState>>, Json(request)
 
 pub async fn wait_for_tasks(State(state): State<Arc<super::ApiState>>, Json(request): Json<WaitRequest>) -> Response {
     answer(QueueClient::wait(state.task_queue.as_ref(), &request).await.map(|ready| WaitAnswer { ready }))
+}
+
+pub async fn task_depth(State(state): State<Arc<super::ApiState>>, Json(request): Json<DepthRequest>) -> Response {
+    answer(QueueClient::depth(state.task_queue.as_ref(), &request.queue).await)
 }
 
 pub async fn complete_task(State(state): State<Arc<super::ApiState>>, Json(request): Json<CompleteRequest>) -> Response {

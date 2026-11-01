@@ -44,80 +44,36 @@ pub(super) fn build_image_analysis_context(filename: &str, media_metadata: Optio
     lines.join("; ")
 }
 
+/// The row a batch captions with, as the router has it (the row of the
+/// window the batch works under).
+#[derive(Debug, Clone)]
+pub(super) struct ActiveCaption {
+    /// The router's row: what a call under the window names.
+    pub(super) row: String,
+    /// The row's model, for the record of what captioned.
+    pub(super) model: String,
+    /// A hosted API: what is sent to it leaves the network and is billed.
+    pub(super) external: bool,
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct CaptionModelSelection {
     pub(super) model: Option<String>,
     pub(super) warnings: Vec<String>,
 }
 
-/// The model that captions images this batch: the row the batch was
-/// scheduled on (`active_caption`), else the first checked row
-/// (llm-model-rows-2026-09-20.md).
-pub(super) async fn select_caption_model(
-    client: &AiServices,
-    flags: &RemoteFlags,
-) -> CaptionModelSelection {
-    let Some(row) = flags
-        .active_caption
-        .clone()
-        .or_else(|| flags.caption_candidates.first().cloned())
-    else {
-        return CaptionModelSelection {
+/// The model that captions images this batch: the row of the window it was
+/// given (`active_caption`). With none, and rows checked for captions, the
+/// batch reports nothing and the work waits; with no row checked, the index
+/// goes on without captions (llm-model-rows-2026-09-20.md).
+pub(super) fn select_caption_model(flags: &RemoteFlags) -> CaptionModelSelection {
+    match &flags.active_caption {
+        Some(active) => CaptionModelSelection { model: Some(active.row.clone()), warnings: Vec::new() },
+        None => CaptionModelSelection {
             model: None,
-            warnings: if flags.caption_candidates.is_empty() {
-                vec!["no model row is checked for RAG index captions".to_string()]
-            } else {
-                Vec::new()
-            },
-        };
-    };
-    match caption_row_supports_images(client, &row).await {
-        Ok(true) => CaptionModelSelection {
-            model: Some(row.model.clone()),
-            warnings: Vec::new(),
-        },
-        Ok(false) => CaptionModelSelection {
-            model: None,
-            warnings: vec![format!("{} does not support image input", row.label)],
-        },
-        Err(error) => CaptionModelSelection {
-            model: None,
-            warnings: vec![error],
+            warnings: if flags.caption_candidates.is_empty() { vec!["no model row is checked for RAG index captions".to_string()] } else { Vec::new() },
         },
     }
-}
-
-/// Whether a caption row's model takes images
-/// (`LlmClient::image_capability`: its server, pulling a missing Ollama model
-/// first; a server that says nothing leaves it to the row, and a row checked
-/// for captions takes them unless it says not). `Err` = the server could not
-/// be asked.
-pub(super) async fn caption_row_supports_images(
-    client: &AiServices,
-    row: &crate::common::config::LlmModel,
-) -> Result<bool, String> {
-    client.llm(row).image_capability(&client.models).await
-}
-
-/// Keep the candidates whose model takes images, in order; rows that do not
-/// are logged and skipped so the batch never runs a text-only model.
-pub(super) async fn vision_capable_caption_rows(
-    client: &AiServices,
-    rows: &[crate::common::config::LlmModel],
-) -> Vec<crate::common::config::LlmModel> {
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        match caption_row_supports_images(client, row).await {
-            Ok(true) => out.push(row.clone()),
-            Ok(false) => tracing::warn!(
-                model = row.model,
-                url = row.url,
-                "caption row skipped: the model does not accept images"
-            ),
-            Err(error) => tracing::warn!(model = row.model, url = row.url, %error, "caption row skipped"),
-        }
-    }
-    out
 }
 
 pub(super) fn build_image_caption_prompt(language: crate::common::language::Language, context: &str) -> String {
@@ -133,40 +89,31 @@ pub(super) fn build_image_caption_prompt(language: crate::common::language::Lang
     }
 }
 
-/// Caption one image with the row this batch runs on.
+/// Caption one image with the row the batch's window holds.
 pub(super) async fn analyze_image(
-    client: &AiServices,
     flags: &RemoteFlags,
     model: &str,
     bytes: &[u8],
     context: &str,
     language: crate::common::language::Language,
 ) -> Result<String, String> {
-    let Some(row) = flags
-        .active_caption
-        .as_ref()
-        .or_else(|| flags.caption_candidates.iter().find(|row| row.model == model))
-        .or_else(|| flags.caption_candidates.first())
-    else {
-        return Err("no model row is checked for RAG index captions".to_string());
+    let (Some(chat), Some(turn)) = (&flags.chat, &flags.turn) else {
+        return Err("no window to caption under".to_string());
     };
     // The bytes were re-encoded by prepare_indexable_image_bytes, so the
     // format is read off the payload rather than the file name.
-    client
-        .llm(row)
-        .describe_image(
-            &client.models,
-            &build_image_caption_prompt(language, context),
-            bytes,
-            None,
-            Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS),
-        )
-        .await
+    chat.describe_image(
+        turn.window_id(),
+        model,
+        &build_image_caption_prompt(language, context),
+        bytes,
+        Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS),
+    )
+    .await
 }
 
 pub(super) async fn caption_image_payload(
     backend: &BackendClient,
-    ollama_client: &AiServices,
     file_uuid: &str,
     filename: &str,
     path: Option<&str>,
@@ -182,7 +129,6 @@ pub(super) async fn caption_image_payload(
     let caption_started_at = Instant::now();
     let mut failed = false;
     match analyze_image(
-        ollama_client,
         remote_flags,
         model,
         payload,
@@ -205,11 +151,7 @@ pub(super) async fn caption_image_payload(
                 Some(&format!(
                     "duration_ms={}; provider={}; model={}; caption_chars={}",
                     elapsed_ms(&caption_started_at),
-                    remote_flags
-                        .active_caption
-                        .as_ref()
-                        .map(|row| row.provider.as_str())
-                        .unwrap_or("none"),
+                    if remote_flags.active_caption.is_some() { "ai-router" } else { "none" },
                     model,
                     caption_text.chars().count()
                 )),
@@ -238,20 +180,19 @@ pub(super) async fn caption_image_payload(
     (caption_text, caption_warnings, failed)
 }
 
-/// Pause at an item boundary while a chat claims the group this batch
-/// holds (`GroupTurn::yield_to_chat`): a chat turn only ever waits for the
-/// item in flight. A batch with no group (captions with no row checked) has
-/// nothing to hand over.
-pub(super) async fn pause_for_interactive_gpu(flags: &RemoteFlags) {
-    if let Some(turn) = &flags.turn {
-        turn.yield_to_chat().await;
-    }
+/// Whether the batch stops at this item boundary: the router asked its window
+/// back (a chat, or a job a person waits for, needs the room), so what is not
+/// begun goes back to the queue. A chat only ever waits for the item in
+/// flight. A batch with no window (captions with no row checked) has nothing
+/// to hand over.
+pub(super) fn must_stop(flags: &RemoteFlags) -> bool {
+    flags.turn.as_ref().is_some_and(|turn| turn.must_stop())
 }
 
-/// Drop the AI worker's loaded models (Yomitoku etc.) immediately instead of
-/// waiting for its idle unloader.
-pub(super) async fn unload_ai_worker_models(ocr_client: &crate::common::ai_service_client::AiService) {
-    let _ = ocr_client.unload(Duration::from_secs(60)).await;
+/// Give `tasks`, which were not begun, back to the queue at once: the window
+/// was asked back, and they go first when the next one is given.
+pub(super) async fn release_for_the_window(backend: &BackendClient, tasks: &[Task]) {
+    crate::workers::stage_batch::release_unfinished(backend, tasks, "AI-Router asked the window back").await;
 }
 
 /// The result this caption child would report, rebuilt from the captions
@@ -313,33 +254,19 @@ async fn reused_caption_result(
     Some(result)
 }
 
-/// Caption every claimed task while the vision model is resident (the batch
-/// holds a use of it at the arbiter, which unloads what was there before).
-pub(super) async fn process_caption_batch(
-    backend: &BackendClient,
-    ollama_client: &AiServices,
-    tasks: &[Task],
-    remote_flags: &RemoteFlags,
-) {
+/// Caption every claimed task under the window (the router holds the vision
+/// model loaded for it, for as long as nobody more urgent needs the room).
+pub(super) async fn process_caption_batch(backend: &BackendClient, tasks: &[Task], remote_flags: &RemoteFlags) {
     let caption_selection = if remote_flags.settings.image_ai_processing_enabled {
-        select_caption_model(ollama_client, remote_flags).await
+        select_caption_model(remote_flags)
     } else {
-        CaptionModelSelection {
-            model: None,
-            warnings: Vec::new(),
-        }
+        CaptionModelSelection { model: None, warnings: Vec::new() }
     };
-    let captioner = remote_flags.active_caption.as_ref().map(|row| ollama_client.llm(row));
-    if let (Some(model), Some(row)) = (caption_selection.model.as_deref(), remote_flags.active_caption.as_ref()) {
-        if row.reach() == crate::common::config::RowReach::HostedApi {
+    if let (Some(model), Some(active)) = (caption_selection.model.as_deref(), remote_flags.active_caption.as_ref()) {
+        if active.external {
             // Every image and video frame in this batch leaves the machine
             // and is billed (openai-compatible-chat-provider-2026-09-19.md §10-3).
-            tracing::warn!(
-                items = tasks.len(),
-                model,
-                endpoint = %row.url,
-                "caption batch is sending images to an external API"
-            );
+            tracing::warn!(items = tasks.len(), model, "caption batch is sending images to an external API");
         }
     }
 
@@ -351,8 +278,8 @@ pub(super) async fn process_caption_batch(
         let (file_uuid, filename, path) = (staged.file.uuid, staged.file.filename, Some(staged.file.path));
         // The captions already in the RDB describe these bytes: replay them
         // instead of running the model, the way the whisper child replays a
-        // stored transcription (PA-93). Checked before the reachability probe
-        // so a stored caption still completes while the model is down.
+        // stored transcription (PA-93). Checked before the window is asked, so
+        // a stored caption still completes while the model is away.
         if remote_flags.settings.image_ai_processing_enabled {
             if let Some(result) =
                 reused_caption_result(backend, &file_uuid, &filename, path.as_deref(), &task.id, is_video)
@@ -362,15 +289,12 @@ pub(super) async fn process_caption_batch(
                 continue;
             }
         }
-        // キャプション先がバッチ途中で落ちたら、残りは空結果で完了させず返す。
-        if let (Some(_), Some(captioner)) = (caption_selection.model.as_ref(), captioner.as_ref()) {
-            if !captioner.server().reachable(Duration::from_secs(5)).await {
-                release_batch(backend, &tasks[index..], &format!("{} became unreachable", captioner.row().label)).await;
-                return;
-            }
+        // The window was asked back: the rest is not begun, and goes back.
+        if caption_selection.model.is_some() && must_stop(remote_flags) {
+            release_for_the_window(backend, &tasks[index..]).await;
+            return;
         }
         let result = if let Some(model) = caption_selection.model.as_ref() {
-            pause_for_interactive_gpu(remote_flags).await;
             let media_metadata = backend.get_media_metadata(&file_uuid).await.unwrap_or(None);
             if is_video {
                 let ext = file_ext_lower(&filename);
@@ -388,9 +312,8 @@ pub(super) async fn process_caption_batch(
                     .await
                 {
                     Ok(Some(temp_path)) => {
-                        let (frame_units, frame_source) = build_video_frame_caption_units(
+                        let (frame_units, frame_source, interrupted) = build_video_frame_caption_units(
                             backend,
-                            ollama_client,
                             temp_path.path(),
                             &file_uuid,
                             &filename,
@@ -402,6 +325,13 @@ pub(super) async fn process_caption_batch(
                         )
                         .await;
                         drop(temp_path);
+                        // A video the window was asked back in the middle of is
+                        // left whole, and captioned again: half a video's
+                        // frames are not what its index is made of.
+                        if interrupted {
+                            release_for_the_window(backend, &tasks[index..]).await;
+                            return;
+                        }
                         StageOutput::FrameCaptions(FrameCaptions {
                             frame_source: (!frame_units.is_empty()).then_some(frame_source),
                             frame_units,
@@ -426,7 +356,6 @@ pub(super) async fn process_caption_batch(
                     Ok(payload) => {
                         let (caption_text, mut caption_warnings, caption_failed) = caption_image_payload(
                             backend,
-                            ollama_client,
                             &file_uuid,
                             &filename,
                             path.as_deref(),
@@ -446,7 +375,7 @@ pub(super) async fn process_caption_batch(
                             caption_warnings.push(warning);
                         }
                         StageOutput::ImageCaption(ImageCaption {
-                            model: Some(model.clone()),
+                            model: Some(remote_flags.active_caption.as_ref().map_or_else(|| model.clone(), |active| active.model.clone())),
                             text: caption_text,
                             warnings: caption_warnings,
                             selection_warnings: caption_selection.warnings.clone(),
@@ -467,103 +396,8 @@ pub(super) async fn process_caption_batch(
         } else {
             StageOutput::ImageCaption(ImageCaption { selection_warnings: caption_selection.warnings.clone(), ..Default::default() })
         };
-        let answers = async {
-            match captioner.as_ref() {
-                Some(captioner) => captioner.server().reachable(Duration::from_secs(5)).await,
-                None => true,
-            }
-        };
-        report_stage_unless_down(backend, task, result, answers).await;
-    }
-}
-
-#[cfg(test)]
-mod se62_tests {
-    use super::*;
-    use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, ERROR_BODY_MAX_BYTES};
-
-    fn client() -> AiServices {
-        AiServices::new(&crate::common::http::Clients::new(None).unwrap())
-    }
-
-    fn flags_on(url: &str) -> RemoteFlags {
-        let rows = crate::common::config::parse_ai_endpoints(
-            &json!([{"service": "ollama", "url": url, "group": "gpu1", "model": "se62", "caption": true}]).to_string(),
-        );
-        let row = crate::common::config::llm_models(&rows, &Default::default()).remove(0);
-        RemoteFlags {
-            settings: Default::default(),
-            offered: Default::default(),
-            stages: Vec::new(),
-            caption_candidates: vec![row.clone()],
-            active_caption: Some(row),
-            turn: None,
-        }
-    }
-
-    async fn caption(client: &AiServices, url: &str) -> Result<String, String> {
-        analyze_image(client, &flags_on(url), "se62", b"png", "ctx", crate::common::language::Language::Ja).await
-    }
-
-    /// SE-62: `/api/show` (twenty seconds) and the caption (three minutes)
-    /// read what Ollama answers up to a limit, and what it answers to a
-    /// failed request for its message only.
-    #[tokio::test]
-    async fn an_endless_ollama_reply_is_cut_at_the_limit() {
-        let client = client();
-
-        let server = endless_server::serve().await;
-        let error = endless_server::within(caption(&client, &server.url)).await.unwrap_err();
-        assert!(error.contains("larger than"), "{error}");
-        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
-
-        // The model is there (a short answer to `/api/show`); the caption's
-        // reply is the one that does not end.
-        let server = endless_server::serve_answering("POST /api/show", "{\"capabilities\":[\"vision\"]}").await;
-        let error = endless_server::within(caption(&client, &server.url)).await.unwrap_err();
-        assert!(error.contains("larger than"), "{error}");
-        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
-
-        for status in ["500 Internal Server Error", "502 Bad Gateway"] {
-            let server = endless_server::serve_with_status(status).await;
-            let error = endless_server::within(caption(&client, &server.url)).await.unwrap_err();
-            assert!(error.starts_with("ollama show failed for se62: HTTP 5"), "{error}");
-            server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
-        }
-        // A caption that fails with a body that does not end.
-        let server = endless_server::serve_answering_with_status(
-            "500 Internal Server Error",
-            "POST /api/show",
-            "{\"capabilities\":[\"vision\"]}",
-        )
-        .await;
-        let error = endless_server::within(caption(&client, &server.url)).await.unwrap_err();
-        assert!(error.starts_with("ollama vision request failed: HTTP 500"), "{error}");
-        server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
-    }
-
-    /// SE-62: a reply within the limit is read as before; a missing model
-    /// with no backend to pull it is said so.
-    #[tokio::test]
-    async fn an_ollama_reply_within_the_limit_is_read_as_before() {
-        let app = axum::Router::new().fallback(|uri: axum::http::Uri| async move {
-            match uri.path() {
-                "/api/show" => (axum::http::StatusCode::OK, "{\"capabilities\":[\"vision\"]}"),
-                _ => (axum::http::StatusCode::OK, "{\"message\":{\"content\":\" a cat \"}}"),
-            }
-        });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = client();
-        assert_eq!(caption(&client, &format!("http://{addr}")).await.unwrap(), "a cat");
-
-        let missing = axum::Router::new().fallback(|| async { (axum::http::StatusCode::NOT_FOUND, "{\"error\":\"model not found\"}") });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, missing).await.unwrap() });
-        let row = flags_on(&format!("http://{addr}")).active_caption.unwrap();
-        let error = caption_row_supports_images(&client, &row).await.unwrap_err();
-        assert!(error.contains("no backend to pull it"), "{error}");
+        // A call that failed while the router or its model is away is tried
+        // again without being counted (`report_stage_unless_down`).
+        report_stage_unless_down(backend, task, result, router_answers(remote_flags, crate::common::ai_services::ServiceKind::Llm)).await;
     }
 }

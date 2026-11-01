@@ -277,6 +277,13 @@ impl SystemStore {
         Ok(())
     }
 
+    /// Every file's: the index is made again (the embedding model changed), so
+    /// no file counts as indexed and the reconcile finds them all.
+    pub fn clear_all_rag_index_state(&self) -> Result<usize, BoxError> {
+        let conn = self.writer();
+        Ok(conn.execute("DELETE FROM rag_index_state", [])?)
+    }
+
     pub fn clear_rag_index_state(&self, blob_id: &str) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
@@ -385,6 +392,11 @@ impl SystemStore {
             "INSERT OR REPLACE INTO system_kv (key, value) VALUES (?1, ?2)",
             params![key, value],
         )?;
+        Ok(())
+    }
+    pub fn delete_system_param(&self, key: &str) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute("DELETE FROM system_kv WHERE key = ?1", params![key])?;
         Ok(())
     }
     /// Queued for the `audit-log` thread; returns at once.

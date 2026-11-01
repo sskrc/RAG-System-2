@@ -51,4 +51,17 @@ describe('AiRouterPart', () => {
         expect(html).not.toContain('air_secret');
         expect(render(undefined)).not.toContain('role="note"');
     });
+
+    // ai-router-2026-11-01.md C2: a model other than the index's stops the index; the administrator is asked to index again.
+    it('asks the administrator to index again when the embedding model changed, and only then', () => {
+        const changed = render({ ...answered, embedding: { state: 'changed', recorded_model: 'bge-m3', router_model: 'e5-large' } });
+        expect(changed).toContain('settings.aiBackends.router.embeddingChanged');
+        expect(changed).toContain('settings.aiBackends.router.reindex');
+        for (const state of ['compatible', 'unrecorded'] as const) {
+            const html = render({ ...answered, embedding: { state } });
+            expect(html).not.toContain('settings.aiBackends.router.embeddingChanged');
+            expect(html).not.toContain('settings.aiBackends.router.reindex');
+        }
+        expect(render(answered)).not.toContain('settings.aiBackends.router.reindex');
+    });
 });

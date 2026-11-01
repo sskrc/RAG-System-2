@@ -26,6 +26,7 @@ pub mod db;
 pub mod download;
 pub mod dub;
 pub mod editor_collab;
+pub mod embedding_index;
 pub mod error;
 pub mod file_access;
 pub mod files;
@@ -667,6 +668,7 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             post(ai_chat::execute_operation),
         )
         .route("/api/fs/ai/status", get(ai_chat::status))
+        .route("/api/fs/ai/embedding/reindex", post(embedding_index::reindex))
         // Reading a text aloud: a short JSON body in, a WAV out.
         .route("/api/fs/ai/speech", post(speech::speak).layer(DefaultBodyLimit::max(speech::BODY_LIMIT)))
         // A score's text in, what the score viewer draws out; kept nowhere.
@@ -765,6 +767,7 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         // The task queue's protocol (`services::task_queue::protocol`).
         .route(&worker_path(task_path::CLAIM), post(tasks::claim_task))
         .route(&worker_path(task_path::WAIT), post(tasks::wait_for_tasks))
+        .route(&worker_path(task_path::DEPTH), post(tasks::task_depth))
         .route(&worker_path(task_path::COMPLETE), post(tasks::complete_task))
         .route(&worker_path(task_path::FAIL), post(tasks::fail_task))
         .route(&worker_path(task_path::RELEASE), post(tasks::release_task))
@@ -778,8 +781,10 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/v1/worker/files/:uuid/summary/push",
             post(system::push_summary_event),
         )
-        // The index worker reads the settings.
+        // The index worker reads the settings, and holds its vectors to the
+        // record of the model they are of.
         .route("/api/v1/worker/config", get(config::get_config))
+        .route("/api/v1/worker/embedding/record", get(embedding_index::worker_record).post(embedding_index::worker_write_record))
         .layer(axum::middleware::from_fn_with_state(state.clone(), middleware::worker_middleware))
 }
 

@@ -558,6 +558,10 @@ impl QueueClient for BackendClient {
             .map(|answer| answer.ready)
     }
 
+    async fn depth(&self, queue: &str) -> QueueResult<Depth> {
+        self.ask_queue::<Depth>(task_path::DEPTH, &DepthRequest { queue: queue.to_string() }, 0).await
+    }
+
     async fn complete(&self, id: &str, ack: Ack) -> QueueResult<()> {
         self.tell_queue(task_path::COMPLETE, &CompleteRequest { id: id.to_string(), ack }).await
     }
@@ -592,60 +596,6 @@ impl QueueClient for BackendClient {
 
     async fn child_results(&self, parent_id: &str) -> QueueResult<Vec<ChildResult>> {
         self.read_queue(task_path::CHILD_RESULTS, &[("id", parent_id.to_string())], 0).await
-    }
-}
-
-/// The backend's arbiter over HTTP: its GPU groups, for this process's
-/// stage batches (`common::arbiter::protocol`).
-#[async_trait::async_trait]
-impl GpuClient for BackendClient {
-    async fn acquire_gpu(&self, request: &GpuRequest) -> ArbiterResult<Option<String>> {
-        self.ask_queue::<GpuGrant>(arbiter_path::GPU_ACQUIRE, request, request.wait_seconds)
-            .await
-            .map(|grant| grant.granted)
-    }
-
-    async fn renew_gpu(&self, group: &str, holder: &str, lease_seconds: u64) -> ArbiterResult<bool> {
-        let request = GpuRenewRequest { group: group.to_string(), holder: holder.to_string(), lease_seconds };
-        self.ask_queue::<GpuRenewed>(arbiter_path::GPU_RENEW, &request, 0).await.map(|answer| answer.renewed)
-    }
-
-    async fn release_gpu(&self, group: &str, holder: &str) -> ArbiterResult<()> {
-        let request = GpuReleaseRequest { group: group.to_string(), holder: holder.to_string() };
-        self.tell_queue(arbiter_path::GPU_RELEASE, &request).await
-    }
-
-    async fn wait_free(&self, groups: &[String], wait_seconds: u64) -> ArbiterResult<bool> {
-        let request = GpuFreeRequest { groups: groups.to_vec(), wait_seconds };
-        self.ask_queue::<GpuFree>(arbiter_path::GPU_FREE, &request, wait_seconds).await.map(|answer| answer.free)
-    }
-
-    async fn set_yielded(&self, group: &str, holder: &str, yielded: bool) -> ArbiterResult<()> {
-        let request = GpuYieldRequest { group: group.to_string(), holder: holder.to_string(), yielded };
-        self.tell_queue(arbiter_path::GPU_YIELDED, &request).await
-    }
-
-    async fn wait_claims_over(&self, group: &str, wait_seconds: u64) -> ArbiterResult<bool> {
-        let pairs = [("group", group.to_string()), ("wait_seconds", wait_seconds.to_string())];
-        self.read_queue::<GpuClaims>(arbiter_path::GPU_CLAIMS, &pairs, wait_seconds).await.map(|answer| answer.claimed)
-    }
-
-    async fn release_holder(&self, holder: &str) -> ArbiterResult<()> {
-        self.tell_queue(arbiter_path::RELEASE_HOLDER, &ReleaseHolderRequest { holder: holder.to_string() }).await
-    }
-
-    async fn acquire_model(&self, request: &ModelRequest) -> ArbiterResult<Option<String>> {
-        self.ask_queue::<ModelGrant>(arbiter_path::MODEL_ACQUIRE, request, request.wait_seconds).await.map(|grant| grant.use_id)
-    }
-
-    async fn renew_model(&self, use_id: &str, holder: &str, lease_seconds: u64) -> ArbiterResult<ModelRenewed> {
-        let request = ModelRenewRequest { use_id: use_id.to_string(), holder: holder.to_string(), lease_seconds };
-        self.ask_queue::<ModelRenewed>(arbiter_path::MODEL_RENEW, &request, 0).await
-    }
-
-    async fn release_model(&self, use_id: &str, holder: &str) -> ArbiterResult<()> {
-        let request = ModelReleaseRequest { use_id: use_id.to_string(), holder: holder.to_string() };
-        self.tell_queue(arbiter_path::MODEL_RELEASE, &request).await
     }
 }
 

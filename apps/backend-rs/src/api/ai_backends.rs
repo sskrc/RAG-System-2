@@ -125,7 +125,8 @@ pub async fn get_ai_backends(State(state): State<Arc<ApiState>>) -> Json<AiBacke
         state.liveness.models.of(model)
     };
     let benchmarks = state.chat.startup_benchmarks.snapshot().unwrap_or_default().items;
-    let router = state.liveness.router().status();
+    let mut router = state.liveness.router().status();
+    router.embedding = router.configured.then(|| crate::services::index_router::status_line(&state));
     Json(report(&settings.ai_endpoints, &settings.ai_assignments, &liveness, &answers, &benchmarks, &state.settings.environment().explicit, router))
 }
 

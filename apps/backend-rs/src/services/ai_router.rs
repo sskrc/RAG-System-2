@@ -173,6 +173,7 @@ impl RouterState {
                         .collect()
                 })
                 .unwrap_or_default(),
+            embedding: None,
         }
     }
 
@@ -224,19 +225,22 @@ pub(crate) async fn ask(app: &AppContext, before: &RouterState) -> RouterState {
     }
 }
 
-/// The kinds of work the token may use, for a process that keeps no register of its own
+/// What the token may use, for a process that keeps no register of its own
 /// (the index worker asks the router itself, with the address and the token of
 /// the settings it reads from the backend). `previous` stays while the router is
-/// away; no router set, or a token it refuses, offers nothing.
-pub async fn offered_by(clients: &crate::common::http::Clients, settings: &crate::common::settings::Settings, previous: &Offered) -> Offered {
-    let Some(client) = RouterClient::of(clients, &settings.ai_router_url, &settings.ai_router_token) else {
-        return Offered::default();
-    };
+/// away; no router set, or a token it refuses, has nothing.
+pub async fn capabilities_of(clients: &crate::common::http::Clients, settings: &crate::common::settings::Settings, previous: &Option<Capabilities>) -> Option<Capabilities> {
+    let client = RouterClient::of(clients, &settings.ai_router_url, &settings.ai_router_token)?;
     match tokio::time::timeout(PROBE_TIMEOUT, client.capabilities()).await {
-        Ok(Ok(capabilities)) => Offered::of(capabilities.offered()),
-        Ok(Err(error)) if !error.is_temporary() => Offered::default(),
+        Ok(Ok(capabilities)) => Some(capabilities),
+        Ok(Err(error)) if !error.is_temporary() => None,
         _ => previous.clone(),
     }
+}
+
+/// The kinds of work `capabilities` lets the token use.
+pub fn offered_of(capabilities: &Option<Capabilities>) -> Offered {
+    Offered::of(capabilities.iter().flat_map(Capabilities::offered))
 }
 
 /// The router did not give its answer. What it said before stays when it is
@@ -275,6 +279,11 @@ pub struct AiRouterStatus {
     pub external_providers: Option<bool>,
     /// What the token can use, by kind of work. Empty before the router first answered.
     pub services: Vec<AiRouterServiceStatus>,
+    /// Whether the router's embedding is the model the index holds
+    /// (`services::index_router`). The handler of the screen sets it: it is
+    /// the backend's record, not the router's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embedding: Option<crate::services::index_router::EmbeddingIndexStatus>,
 }
 
 #[derive(Debug, Clone, Serialize)]

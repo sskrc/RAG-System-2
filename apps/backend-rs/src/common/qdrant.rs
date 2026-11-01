@@ -217,6 +217,22 @@ impl Qdrant {
         Ok(())
     }
 
+    /// `collection` made again, empty and with vectors of `vector_size`: what
+    /// an index becomes when its embedding model changed.
+    pub async fn recreate_collection(&self, collection: &str, vector_size: usize, payload_indexes: &[(&str, &str)]) -> Result<(), String> {
+        let response = self
+            .request(reqwest::Method::DELETE, &format!("collections/{collection}?timeout=60"), WRITE_TIMEOUT)
+            .send()
+            .await
+            .map_err(|error| format!("Qdrant collection deletion failed: {error}"))?;
+        if !response.status().is_success() && response.status() != reqwest::StatusCode::NOT_FOUND {
+            let status = response.status();
+            let body = crate::common::http::read_error_body(response).await;
+            return Err(format!("Qdrant collection deletion failed: HTTP {status}: {body}"));
+        }
+        self.ensure_collection(collection, vector_size, payload_indexes).await
+    }
+
     /// Upsert in batches of [`UPSERT_BATCH`] (PA-37).
     pub async fn upsert_points(&self, collection: &str, points: &[Value]) -> Result<(), String> {
         for batch in points.chunks(UPSERT_BATCH) {

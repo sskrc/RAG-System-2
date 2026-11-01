@@ -7,6 +7,9 @@ pub mod access;
 pub mod ai_router;
 pub mod clip;
 pub mod context;
+#[cfg(test)]
+pub(crate) mod fake_router;
+pub mod index_router;
 pub mod liveness;
 pub mod subtitle_translate;
 pub mod model_answers;

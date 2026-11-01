@@ -184,6 +184,8 @@ export const routes = {
     aiSpeechEngine: fs('ai/speech/engine', 'GET'),
     aiChatUpload: fs('ai/chat/uploads/:upload_id', 'GET'),
     aiOperationsExecute: fs('ai/operations/execute', 'POST'),
+    /** The administrator makes the RAG index again for the embedding model AI-Router now answers with (ai-router-2026-11-01.md C2). */
+    aiEmbeddingReindex: fs('ai/embedding/reindex', 'POST'),
     aiStatus: fs('ai/status', 'GET'),
     /** `?mode=preview|full` */
     aiSummary: fs('ai/summary/:uuid', 'GET'),

@@ -197,6 +197,13 @@ impl QueueClient for TaskQueue {
         .map_err(queue_error)
     }
 
+    async fn depth(&self, queue: &str) -> QueueResult<protocol::Depth> {
+        self.store
+            .depth(queue)
+            .map(|(pending, oldest_age_seconds)| protocol::Depth { pending, oldest_age_seconds })
+            .map_err(queue_error)
+    }
+
     async fn complete(&self, id: &str, ack: Ack) -> QueueResult<()> {
         self.finish(id, ack).map(|_| ()).map_err(queue_error)
     }

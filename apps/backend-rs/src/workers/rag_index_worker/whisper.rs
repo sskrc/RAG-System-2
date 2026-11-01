@@ -1,25 +1,87 @@
-//! Speech transcription, the index worker's stage: each claimed task goes
-//! to the Whisper service, which keeps the model resident for the batch.
+//! Speech transcription, the index worker's stage: each claimed task's audio
+//! goes to AI-Router's transcription under the window, which holds the
+//! Whisper model loaded for the batch.
 
 use super::*;
+use crate::common::transcription::TranscriptionChunk;
 
-/// Transcribe every claimed whisper task through the standalone whisper
-/// service (it keeps the model resident for the whole batch and evicts it
-/// on the trailing unload).
-pub(super) async fn process_whisper_batch(
-    backend: &BackendClient,
-    whisper: &crate::common::ai_service_client::AiService,
-    tasks: &[Task],
-    remote_flags: &RemoteFlags,
-) {
-    for (index, task) in tasks.iter().enumerate() {
-        // whisper サービスがバッチ途中で落ちたら、残りは空結果で完了させず返す。
-        if remote_flags.settings.whisper_transcription_enabled
-            && !service_reachable(whisper).await
-        {
-            release_batch(backend, &tasks[index..], "whisper service became unreachable").await;
-            return;
+/// How much speech one request carries. A request is answered within the
+/// client's time (ten minutes); an hour of speech is not, so a long file goes
+/// in sections of this length, which are put back together by their times.
+const SECTION_SECONDS: f64 = 15.0 * 60.0;
+
+/// One section's transcription, through the router, under the batch's window.
+pub(super) async fn transcribe_through_router(flags: &RemoteFlags, audio: &Path) -> Result<TranscriptionResult, String> {
+    let (Some(router), Some(turn)) = (&flags.router, &flags.turn) else {
+        return Err("no window for the transcription".to_string());
+    };
+    let bytes = tokio::fs::read(audio).await.map_err(|error| format!("could not read the extracted audio: {error}"))?;
+    let answer = router
+        .transcribe(ai_router_client::services::Upload::bytes("audio.flac", bytes), None, &turn.options())
+        .await
+        .map_err(|error| format!("transcription failed: {error}"))?;
+    Ok(TranscriptionResult {
+        text: answer.text,
+        language: answer.language.unwrap_or_default(),
+        provider: "ai-router".to_string(),
+        model: turn.row().to_string(),
+        device: "ai-router".to_string(),
+        chunks: answer.segments.into_iter().map(|segment| TranscriptionChunk { text: segment.text, start: segment.start, end: segment.end }).collect(),
+        warnings: answer.warnings,
+    })
+}
+
+/// The sections `media` of `duration` seconds is sent in: all of it in one
+/// when it is short, else [`SECTION_SECONDS`] each (start, length).
+fn sections_of(duration: Option<f64>) -> Vec<Option<(f64, f64)>> {
+    match duration {
+        Some(duration) if duration > SECTION_SECONDS * 1.2 => {
+            let mut sections = Vec::new();
+            let mut start = 0.0;
+            while start < duration {
+                sections.push(Some((start, SECTION_SECONDS.min(duration - start))));
+                start += SECTION_SECONDS;
+            }
+            sections
         }
+        _ => vec![None],
+    }
+}
+
+/// Cut the audio of `media` out in sections (16 kHz mono FLAC, in a slot of
+/// the backend's media pool), transcribe each and join them: the words in
+/// the order they were said, each at its time in the file.
+async fn transcribe_in_sections(flags: &RemoteFlags, media: &Path) -> Result<TranscriptionResult, String> {
+    let sections = sections_of(crate::common::video_extract::duration_seconds(media).await);
+    let mut whole: Option<TranscriptionResult> = None;
+    for section in sections {
+        let audio = crate::common::scratch::ScratchPath::new(
+            crate::common::scratch::work_dir(WORK_KIND).join(format!("transcribe-{}.flac", Uuid::new_v4().simple())),
+        );
+        crate::common::transcription::extract_audio_for_transcription(media, audio.path(), section, crate::common::arbiter::media::MediaJobClass::Index).await?;
+        let part = transcribe_through_router(flags, audio.path()).await?.shifted(section.map_or(0.0, |(start, _)| start));
+        whole = Some(match whole {
+            None => part,
+            Some(mut whole) => {
+                if !part.text.trim().is_empty() {
+                    whole.text = format!("{}\n{}", whole.text.trim_end(), part.text.trim_start());
+                }
+                if whole.language.is_empty() {
+                    whole.language = part.language;
+                }
+                whole.chunks.extend(part.chunks);
+                whole.warnings.extend(part.warnings);
+                whole
+            }
+        });
+    }
+    whole.ok_or_else(|| "nothing was transcribed".to_string())
+}
+
+/// Transcribe every claimed whisper task under the window (the router holds
+/// the model loaded for it).
+pub(super) async fn process_whisper_batch(backend: &BackendClient, tasks: &[Task], remote_flags: &RemoteFlags) {
+    for (index, task) in tasks.iter().enumerate() {
         let Some(staged) = stage_payload(backend, task).await else {
             continue;
         };
@@ -84,7 +146,11 @@ pub(super) async fn process_whisper_batch(
             report_stage(backend, task, StageOutput::Transcription(TranscriptionOutput::default())).await;
             continue;
         }
-        pause_for_interactive_gpu(remote_flags).await;
+        // The window was asked back: the rest is not begun, and goes back.
+        if must_stop(remote_flags) {
+            release_for_the_window(backend, &tasks[index..]).await;
+            return;
+        }
         let ext = file_ext_lower(&filename);
         let suffix = if ext.is_empty() {
             ".bin".to_string()
@@ -102,27 +168,11 @@ pub(super) async fn process_whisper_batch(
         {
             Ok(Some(temp_path)) => {
                 // The audio is cut out here, in a slot of the backend's media
-                // pool (the Index class), and the service is sent 16 kHz mono
-                // FLAC: it may sit on another machine, and a video is many
-                // times the size of its speech. The service decodes the FLAC
-                // and keeps no pool of its own (AR-42).
-                let audio = crate::common::scratch::ScratchPath::new(
-                    crate::common::scratch::work_dir(WORK_KIND).join(format!("transcribe-{}.flac", Uuid::new_v4().simple())),
-                );
-                let outcome = match crate::common::transcription::extract_audio_for_transcription(
-                    temp_path.path(),
-                    audio.path(),
-                    None,
-                    crate::common::arbiter::media::MediaJobClass::Index,
-                )
-                .await
-                {
-                    Ok(()) => {
-                        drop(temp_path);
-                        transcribe_via_whisper_service(whisper, audio.path(), &filename).await
-                    }
-                    Err(error) => Err(error),
-                };
+                // pool (the Index class), and sent as 16 kHz mono FLAC: the
+                // router may sit on another machine, and a video is many
+                // times the size of its speech (AR-42).
+                let outcome = transcribe_in_sections(remote_flags, temp_path.path()).await;
+                drop(temp_path);
                 match outcome {
                     Ok(transcription) => {
                         log_index_event(
@@ -171,7 +221,23 @@ pub(super) async fn process_whisper_batch(
                 ..Default::default()
             },
         };
-        report_stage_unless_down(backend, task, StageOutput::Transcription(result), service_reachable(whisper)).await;
+        report_stage_unless_down(backend, task, StageOutput::Transcription(result), router_answers(remote_flags, crate::common::ai_services::ServiceKind::Whisper)).await;
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A short file goes in one request; a long one in sections of
+    /// [`SECTION_SECONDS`], the last of what is left, covering the whole.
+    #[test]
+    fn a_long_file_is_sent_in_sections() {
+        assert_eq!(sections_of(None), [None]);
+        assert_eq!(sections_of(Some(600.0)), [None]);
+        assert_eq!(sections_of(Some(1000.0)), [None], "a little over a section is not cut");
+        let long = sections_of(Some(3000.0));
+        assert_eq!(long, [Some((0.0, 900.0)), Some((900.0, 900.0)), Some((1800.0, 900.0)), Some((2700.0, 300.0))]);
+    }
+}

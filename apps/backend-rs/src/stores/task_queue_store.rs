@@ -530,6 +530,21 @@ impl TaskQueueStore {
         self.claim_has_work(queues, crate::common::util::unix_now_secs_i64())
     }
 
+    /// How many tasks of `queue` a claim could take now, and how long the
+    /// oldest has been waiting (since it was made).
+    pub fn depth(&self, queue: &str) -> Result<(u64, u64), rusqlite::Error> {
+        let now = crate::common::util::unix_now_secs_i64();
+        let conn = self.reader();
+        let mut statement = conn.prepare_cached(
+            "SELECT COUNT(*), COALESCE(MIN(created_at), ?2) FROM task_queue
+              WHERE status = 'pending' AND queue = ?1 AND available_at <= ?2",
+        )?;
+        statement.query_row(params![queue, now], |row| {
+            let (count, oldest): (i64, i64) = (row.get(0)?, row.get(1)?);
+            Ok((count.max(0) as u64, (now - oldest).max(0) as u64))
+        })
+    }
+
     fn claim_has_work(&self, queues: &[String], now: i64) -> Result<bool, rusqlite::Error> {
         let conn = self.reader();
         let mut due = conn.prepare_cached(

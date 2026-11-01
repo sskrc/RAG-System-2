@@ -23,6 +23,7 @@ pub mod path {
     pub const SPAWN_CHILDREN: &str = "tasks/spawn-children";
     pub const COMPLETE_CHILD: &str = "tasks/complete-child";
     pub const CHILD_RESULTS: &str = "tasks/results";
+    pub const DEPTH: &str = "tasks/depth";
 }
 
 /// The longest a claim or a wait may hold the request open; below the
@@ -62,6 +63,20 @@ impl WaitRequest {
     pub fn has_work_now(queues: &[&str]) -> Self {
         Self { queues: queues.iter().map(|queue| queue.to_string()).collect(), wait_seconds: 0 }
     }
+}
+
+/// How much waits on a queue: what a window is asked for with
+/// (ai-router-2026-11-01.md section 4).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DepthRequest {
+    pub queue: String,
+}
+
+/// The tasks due now on a queue, and how long the oldest has waited.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Depth {
+    pub pending: u64,
+    pub oldest_age_seconds: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -174,6 +189,8 @@ pub type QueueResult<T> = Result<T, String>;
 pub trait QueueClient: Send + Sync {
     async fn claim(&self, request: &ClaimRequest) -> QueueResult<Vec<Task>>;
     async fn wait(&self, request: &WaitRequest) -> QueueResult<bool>;
+    /// The tasks due on `queue` now, and the age of the oldest.
+    async fn depth(&self, queue: &str) -> QueueResult<Depth>;
     async fn complete(&self, id: &str, ack: Ack) -> QueueResult<()>;
     async fn fail(&self, id: &str, failure: &StageFailure, requeue: bool) -> QueueResult<()>;
     async fn release(&self, ids: &[String], delay_seconds: u64) -> QueueResult<()>;
@@ -191,7 +208,7 @@ mod tests {
     #[test]
     fn the_paths_are_written_here_only() {
         use crate::common::source_scan::{production_lines, rust_sources};
-        let literal = regex::Regex::new(r#""(?:/api/v1/worker/)?tasks/(?:claim|wait|complete|fail|release|heartbeat|worker-reset|spawn-children|complete-child|results)"#).unwrap();
+        let literal = regex::Regex::new(r#""(?:/api/v1/worker/)?tasks/(?:claim|wait|depth|complete|fail|release|heartbeat|worker-reset|spawn-children|complete-child|results)"#).unwrap();
         let mut found = Vec::new();
         for (rel, file) in rust_sources() {
             if rel == "src/services/task_queue/protocol.rs" {
