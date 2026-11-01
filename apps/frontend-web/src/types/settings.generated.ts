@@ -140,12 +140,6 @@ ai_chat_full_access_enabled: boolean,
  */
 code_sandbox_enabled: boolean, 
 /**
- * The chat's yt-dlp tools (security-review-2026-10-06.md SR-4). Off
- * takes them out of the tool list; on, every call still waits for the
- * user's click.
- */
-ai_chat_ytdlp_enabled: boolean, 
-/**
  * Each user's own instructions to the chat, put into every turn's
  * system prompt below the rules (chat-features-2026-10-22.md D).
  */
@@ -241,14 +235,6 @@ ai_router_url: string,
  */
 ai_router_token: string, 
 /**
- * The services the setup installed that the admin took out of the table
- * on purpose. A saved table lists the rows of the services installed
- * when it was saved; a service installed later has no row in it, and is
- * given its default row unless it is named here (`resolve_settings`).
- * The screen's save writes it.
- */
-ai_services_declined: Array<string>, 
-/**
  * Which LLM rows of `ai_endpoints` each use may run on, by row id: the
  * chat's default, the captions, the subtitles' translation. Unset uses
  * take their default row (`ai_backends::AiAssignments`).
@@ -294,7 +280,7 @@ export type Invalid = { "code": "at_least", min: number, } | { "code": "between"
 export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" });
 
 /** The rows the public shell configuration carries. */
-export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_explorer_enabled' | 'photo_derivative_generation_enabled' | 'photo_heic_high_quality_enabled' | 'media_conversion_enabled' | 'image_upscale_enabled' | 'ai_chat_full_access_enabled' | 'code_sandbox_enabled' | 'ai_processing_enabled' | 'external_services' | 'default_language' | 'instance_name';
+export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_explorer_enabled' | 'photo_derivative_generation_enabled' | 'photo_heic_high_quality_enabled' | 'media_conversion_enabled' | 'image_upscale_enabled' | 'ai_chat_full_access_enabled' | 'ai_processing_enabled' | 'external_services' | 'default_language' | 'instance_name';
 
 export type PublicSettings = Pick<Settings, PublicSettingKey>;
 
@@ -310,7 +296,6 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
   "ai_processing_enabled": true,
   "allow_publishing": true,
   "allow_sharing": true,
-  "code_sandbox_enabled": false,
   "default_language": "ja",
   "external_services": {
     "drawioUrl": "https://embed.diagrams.net",
@@ -375,7 +360,6 @@ export const EXAMPLE_SETTINGS: Settings = {
   "audio_separation_enabled": true,
   "ai_chat_full_access_enabled": true,
   "code_sandbox_enabled": false,
-  "ai_chat_ytdlp_enabled": true,
   "ai_chat_custom_instructions_enabled": true,
   "ai_chat_http_request_enabled": false,
   "ai_chat_http_allow_hosts": "",
@@ -396,54 +380,9 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_max_parallel_reads": 4,
   "ai_chat_max_parallel_subagents": 4,
   "user_job_downloads_max_bytes_per_user": 10737418240,
-  "ai_endpoints": [
-    {
-      "service": "ollama",
-      "url": "http://127.0.0.1:11434",
-      "group": "gpu1",
-      "model": "gemma4:e4b",
-      "id": "6600b5867acd"
-    },
-    {
-      "service": "whisper",
-      "url": "http://127.0.0.1:8604",
-      "group": "gpu1",
-      "id": "bce95fa79616"
-    },
-    {
-      "service": "yomitoku",
-      "url": "http://127.0.0.1:8601",
-      "group": "gpu1",
-      "id": "16954c8e87b0"
-    },
-    {
-      "service": "face",
-      "url": "http://127.0.0.1:8602",
-      "group": "gpu1",
-      "id": "8af37bc659af"
-    },
-    {
-      "service": "clip",
-      "url": "http://127.0.0.1:8603",
-      "group": "gpu1",
-      "id": "cde8a458f3e0"
-    },
-    {
-      "service": "kokoro",
-      "url": "http://127.0.0.1:8605",
-      "group": "gpu1",
-      "id": "9d99f3eb0dff"
-    },
-    {
-      "service": "separator",
-      "url": "http://127.0.0.1:8606",
-      "group": "gpu1",
-      "id": "9371ce514788"
-    }
-  ],
+  "ai_endpoints": [],
   "ai_router_url": "",
   "ai_router_token": "",
-  "ai_services_declined": [],
   "ai_assignments": {},
   "ai_model_bundles": [],
   "ai_tool_policy": {

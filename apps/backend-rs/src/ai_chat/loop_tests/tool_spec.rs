@@ -18,7 +18,6 @@ mod tests {
         settings.media_conversion_enabled = true;
         settings.image_upscale_enabled = true;
         settings.code_sandbox_enabled = true;
-        settings.ai_chat_ytdlp_enabled = true;
         settings.ai_chat_http_request_enabled = true;
         let rows = TurnModels::for_test(state);
         let mut two = rows.rows().to_vec();
@@ -53,7 +52,6 @@ mod tests {
         settings.photo_explorer_enabled = true;
         settings.media_conversion_enabled = true;
         settings.code_sandbox_enabled = true;
-        settings.ai_chat_ytdlp_enabled = true;
         settings.ai_chat_http_request_enabled = true;
         switches(&mut settings);
         settings.ai_tool_policy = serde_json::from_str(policy).unwrap();

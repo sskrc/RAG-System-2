@@ -64,22 +64,12 @@ PUBLIC_BIND_ADDRESS = ""
 ## Ollama が入り、バックエンド/フロント/認証基盤/Docker は入らない。開くのは AI-Router の 1 ポートだけ。
 ## 最初の管理トークンは、セットアップの終わりに 1 回だけ表示される。
 #RAG_NODE_ROLE = "ai"
-## --- LLM は 1 行 1 モデル。Ollama でも OpenAI 互換 API でも何本でも並べられる ---
-## model = その行のモデル、id = 行の名前 (用途の割り当て AI_ASSIGNMENTS が指す。書かなければ service・url・model から作る)。
-## benchmark = ダッシュボードで測るか (書かなければ、公開の API の行は測らず、それ以外は測る)。
-## openai 行の url は OpenAI SDK の base_url と同じ規約 (バージョン区分まで含む)。鍵は行の api_key か OPENAI_API_KEY。
-## anthropic 行 (Messages API) の url は Anthropic SDK の base_url と同じ規約 (https://api.anthropic.com、/v1 は付けても付けなくてもよい)。鍵は行の api_key か ANTHROPIC_API_KEY。
-## group は GPU を使わないクラウドなら専用名 (cloud)、ローカル llama-server が GPU に載るなら gpu1。
-##   llama-server : {"service":"openai","url":"http://127.0.0.1:8080/v1","group":"gpu1","model":"qwen3-vl-2b","id":"vl"}
-##   OpenAI       : {"service":"openai","url":"https://api.openai.com/v1","group":"cloud","model":"gpt-5-mini","api_key":"sk-..."}
-##   Gemini       : {"service":"openai","url":"https://generativelanguage.googleapis.com/v1beta/openai","group":"cloud","model":"gemini-2.5-flash","api_key":"..."}
-##   Anthropic    : {"service":"anthropic","url":"https://api.anthropic.com","group":"cloud","model":"claude-sonnet-4-6","api_key":"sk-ant-..."}
-## (索引キャプションをクラウド行に割り当てると全画像が課金対象。anthropic 行は temperature を送らない)
-#AI_ENDPOINTS = '[{"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","model":"gemma4:e4b","id":"chat"},{"service":"openai","url":"http://127.0.0.1:8080/v1","group":"gpu1","model":"qwen3-vl-2b","id":"vl"},{"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1"},{"service":"yomitoku","url":"http://127.0.0.1:8601","group":"gpu1"},{"service":"face","url":"http://127.0.0.1:8602","group":"gpu1"},{"service":"clip","url":"http://127.0.0.1:8603","group":"gpu1"}]'
+## --- LLM の行 (エンドポイントの表) と束は AI-Router のものです (管理画面か ai_router endpoints import。docs/ai-router.md)。---
+## RAG-System に書くのは、AI-Router の URL とトークン (上の AI_ROUTER_URL・AI_ROUTER_TOKEN) と、用途の割り当てだけです。
 ## 用途の割り当て: 用途ごとに、使う AI-Router のモデルの id (GET /v1/models の id。行の id か束の名前。
-## ここの AI_ENDPOINTS の表の id ではない)。書かない用途は既定 (chat は AI-Router の最初の束か行。caption と
+## RAG-System の側に行の表は無い)。書かない用途は既定 (chat は AI-Router の最初の束か行。caption と
 ## subtitle_translation はチャットのモデルが公開 API でない行ならそれ)。caption は複数可で、[] ならキャプションを付けない。
-## 束は AI-Router の管理画面で作る (RAG-System の AI_MODEL_BUNDLES はもう読まない)。
+## 束は AI-Router の管理画面で作る。
 #AI_ASSIGNMENTS = '{"chat":"chat","caption":["chat","vl"]}'
 ## チャットが出すツールの方針: 提供元 (builtin:files・photos・media・web・generate・code・agent、MCP は mcp:<サーバー>) とツールごとの on/off。ツール自身の指定が勝つ。書かないものは on。
 #AI_TOOL_POLICY = '{"providers":{"builtin:web":false},"tools":{"web_search":true}}'

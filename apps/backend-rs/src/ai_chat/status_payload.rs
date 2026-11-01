@@ -107,68 +107,18 @@ fn chat_model_state(settings: &crate::common::settings::Settings, state: &Server
 }
 
 /// The names of the tools a turn is given that the screen's guide tells of: the
-/// files' (ours), the harness's own (what AI-Router's answer says of its
-/// providers and the tools the token switched off), and what AI-Router's own
-/// tools make of the services the token has (its media and generation tools,
-/// by the kind of service each needs: `docs/ai-router.md`). Not asked of the
-/// router one by one: its answer names the providers and the services.
+/// files' (ours), and the built-in tools AI-Router says a turn of this token is
+/// offered now (`tools.names` of its answer: the harness's and its own, by its
+/// `[turns]`, the token's policy and its services), cut by the app's own policy
+/// (`ai_tool_policy`).
 fn offered_tool_names(settings: &crate::common::settings::Settings, state: &ServerChat) -> Vec<String> {
     use super::tool_spec::Offer;
     let router = state.liveness.router();
     let offer = Offer::new(settings, &state.liveness, &[]);
-    let files = super::fs_host::FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&offer).is_none()).map(|tool| tool.name());
-    let mut names: Vec<String> = files.map(str::to_string).collect();
-    names.extend(harness_tool_names(router.capabilities(), &settings.ai_tool_policy));
-    names.extend(router_tool_names(router.capabilities(), &settings.ai_tool_policy));
-    names
-}
-
-/// The harness's own tools (`ai_harness::Tool`) as far as the token's
-/// providers, the tools it switched off, the app's policy and the rows
-/// AI-Router has allow them: delegation needs two rows of the router to hand
-/// work between.
-pub(super) fn harness_tool_names(capabilities: Option<&ai_router_client::Capabilities>, policy: &crate::common::tool_policy::ToolPolicy) -> Vec<String> {
-    use ai_router_client::ServiceKind;
-    let Some(capabilities) = capabilities else { return Vec::new() };
-    let llm_rows = capabilities.rows_of(ServiceKind::Llm).filter(|row| row.state != ai_router_client::Reach::Down).count();
-    ai_harness::Tool::ALL
-        .iter()
-        .map(|tool| (tool.name(), tool.spec().provider.key()))
-        .filter(|(name, provider)| {
-            capabilities.tools.providers.get(*provider).copied().unwrap_or(false)
-                && policy.providers.get(*provider).copied().unwrap_or(true)
-                && !capabilities.tools.off.iter().any(|off| off == name)
-                && policy.tools.get(*name) != Some(&false)
-                && (*name != "task" || llm_rows >= 2)
-        })
-        .map(|(name, _)| name.to_string())
-        .collect()
-}
-
-/// AI-Router's own tools of the media and the generation, as far as the token's
-/// policy and the services it answers with allow them.
-pub(super) fn router_tool_names(capabilities: Option<&ai_router_client::Capabilities>, policy: &crate::common::tool_policy::ToolPolicy) -> Vec<String> {
-    use ai_router_client::ServiceKind;
-    let Some(capabilities) = capabilities else { return Vec::new() };
-    let on = |provider: &str| capabilities.tools.providers.get(provider).copied().unwrap_or(false) && policy.providers.get(provider).copied().unwrap_or(true);
-    let mut names = Vec::new();
-    let mut add = |provider: &str, tool: &str, kind: Option<ServiceKind>| {
-        let served = kind.is_none_or(|kind| capabilities.answers(kind));
-        let named_off = capabilities.tools.off.iter().any(|off| off == tool) || policy.tools.get(tool) == Some(&false);
-        if on(provider) && served && !named_off {
-            names.push(tool.to_string());
-        }
-    };
-    add("builtin:media", "media_transcript", Some(ServiceKind::Whisper));
-    add("builtin:media", "view_image", Some(ServiceKind::Llm));
-    add("builtin:media", "video_frames", None);
-    add("builtin:media", "ffmpeg_convert", None);
-    add("builtin:media", "image_upscale", Some(ServiceKind::Upscale));
-    add("builtin:media", "separate_audio", Some(ServiceKind::Separation));
-    add("builtin:media", "cover_music", Some(ServiceKind::Music));
-    add("builtin:generate", "generate_image", Some(ServiceKind::ImageGen));
-    add("builtin:generate", "generate_music", Some(ServiceKind::Music));
-    names
+    let files = super::fs_host::FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&offer).is_none()).map(|tool| tool.name().to_string());
+    let policy = &settings.ai_tool_policy;
+    let router_tools = router.capabilities().into_iter().flat_map(|capabilities| capabilities.tools.names.iter()).filter(|name| policy.tools.get(name.as_str()) != Some(&false));
+    files.chain(router_tools.cloned()).collect()
 }
 
 /// The models the RAG index captions with, as the settings assign them to what
@@ -270,26 +220,28 @@ mod tests {
         assert!(rows[0]["reachable"].is_null(), "not asked yet: {text}");
     }
 
-    /// What the chat can do is what answers: AI-Router's own tools of the media
-    /// and generation are named by the services the token has and by its
-    /// policy, the files' by ours; with the router away there are none of the
-    /// router's.
+    /// What the chat can do is what AI-Router says a turn is offered: its
+    /// names, cut by the app's own policy; the files' are ours; with the router
+    /// away there are none of the router's.
     #[tokio::test]
-    async fn the_routers_tools_are_the_ones_its_services_and_policy_allow() {
+    async fn the_routers_tools_are_the_ones_it_names() {
         let state = crate::api::test_support::test_chat();
-        let names = |capabilities: &ai_router_client::Capabilities, policy: &crate::common::tool_policy::ToolPolicy| router_tool_names(Some(capabilities), policy);
         let mut value = crate::ai_chat::fake_turns::capabilities();
-        value["tools"] = json!({"providers": {"builtin:media": true, "builtin:generate": true, "builtin:web": true}, "off": ["cover_music"]});
-        value["services"] = json!([{"kind": "llm", "state": "up", "rows": 1, "up": 1}, {"kind": "whisper", "state": "up", "rows": 1, "up": 1}, {"kind": "image-gen", "state": "down", "rows": 1, "up": 0}, {"kind": "music", "state": "up", "rows": 1, "up": 1}]);
+        value["tools"] = json!({"providers": {"builtin:agent": true}, "off": [], "names": ["todo_write", "media_transcript", "run_code"]});
         let capabilities: ai_router_client::Capabilities = serde_json::from_value(value).unwrap();
-        let all = names(&capabilities, &Default::default());
-        assert_eq!(all, ["media_transcript", "view_image", "video_frames", "ffmpeg_convert", "generate_music"], "image-gen is down, upscale and separation are not the token's, cover_music is off");
-        let no_media = names(&capabilities, &serde_json::from_value(json!({"providers": {"builtin:media": false}})).unwrap());
-        assert_eq!(no_media, ["generate_music"], "the app's own policy narrows it");
-        assert!(router_tool_names(None, &Default::default()).is_empty(), "with the router away there are none");
-        // The files' tools and the harness's are named whatever the router says.
+        state.liveness.set_router(crate::services::ai_router::RouterState::answered("http://router.invalid", capabilities));
         let status = serde_json::to_value(status_payload(&state, false).await).unwrap();
-        assert!(status["tools"].as_array().unwrap().iter().any(|tool| tool == "search_rag"), "{status}");
+        let tools: Vec<&str> = status["tools"].as_array().unwrap().iter().map(|tool| tool.as_str().unwrap()).collect();
+        assert!(tools.contains(&"search_rag"), "the files' tools are ours: {tools:?}");
+        assert!(tools.contains(&"todo_write") && tools.contains(&"media_transcript") && tools.contains(&"run_code"), "{tools:?}");
+        let mut layer = state.app.settings.stored();
+        layer.ai_tool_policy = Some(serde_json::from_value(json!({"tools": {"run_code": false}})).unwrap());
+        state.app.settings.save(&layer).unwrap();
+        let status = serde_json::to_value(status_payload(&state, false).await).unwrap();
+        assert!(!status["tools"].as_array().unwrap().iter().any(|tool| tool == "run_code"), "the app's policy narrows it: {status}");
+        state.liveness.set_router(crate::services::ai_router::RouterState::unconfigured(""));
+        let status = serde_json::to_value(status_payload(&state, false).await).unwrap();
+        assert!(!status["tools"].as_array().unwrap().iter().any(|tool| tool == "todo_write"), "with the router away there are none: {status}");
     }
 
     /// ai-feature-availability-2026-10-27.md: the model menu lists the rows

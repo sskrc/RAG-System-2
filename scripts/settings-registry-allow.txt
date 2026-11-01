@@ -15,7 +15,7 @@
 HOME                        # ai_chat/mcp.rs: MCP サーバ定義の "~" 展開に使う。OS が渡す。main.rs: 設定 DB の既定置き場 (~/.local/share) の算出
 XDG_DATA_HOME               # main.rs: FS_SYSTEM_CONFIG_DB / RAG_DATA_DIR がどちらも無いときの設定 DB 置き場 (XDG 標準)
 PATH                        # workers/rag_index_worker/documents.rs: soffice / pdftotext の探索。OS が渡す
-LD_LIBRARY_PATH             # common/native_binaries.rs・embedding_native.rs・bin/llama-native-launcher.rs: 子プロセスへ渡す値を組み立てる前に既存値を読むだけ
+LD_LIBRARY_PATH             # common/native_binaries.rs・bin/llama-native-launcher.rs: 子プロセスへ渡す値を組み立てる前に既存値を読むだけ
 XDG_CACHE_HOME              # ai-worker/ai_worker_common.py: モデルキャッシュ既定位置の算出 (XDG 標準)
 HF_HOME                     # ai-worker/ai_worker_common.py: HuggingFace 標準の環境変数
 HUGGINGFACE_HUB_CACHE       # ai-worker/ai_worker_common.py: HuggingFace 標準の環境変数
@@ -24,7 +24,19 @@ CUDA_VISIBLE_DEVICES        # ai-worker/ai_worker_common.py: NVIDIA 標準。空
 # --- 上流のバイナリが読むもの (async-setup.sh が表の設定の値を別の名前で書く)
 LLAMA_API_KEY               # llama-server (llama.cpp) が読む API キー。write_embedding_env が embedding.env に LLAMA_CPP_EMBEDDING_SERVER_API_KEY の値を書く (security-review-2026-10-06.md SR-74)
 
+# --- AI-Router の運び役の行 (Kind::Carried)。AI-Router のハーネスが Settings の欄として読むので行は rag-core に残るが、
+#     RAG-System は環境も設定 DB も読まず、セットアップの表にも出さない (値は AI-Router の [turns] と表から入る)
+AI_ENDPOINTS                # core/src/settings.rs: Carried (AI-Router の表は AI-Router の DB。ai_router endpoints import で入れる)
+AI_MODEL_BUNDLES            # 同上 (束は AI-Router の DB)
+FS_CODE_SANDBOX_ENABLED     # 同上 ([turns] code_sandbox)
+FS_AI_CHAT_HTTP_REQUEST_ENABLED  # 同上 ([turns] http_request)
+FS_AI_CHAT_HTTP_ALLOW_HOSTS # 同上 ([turns] http_allow_hosts)
+AI_LLM_SLOT_WAIT_SECONDS    # 同上 ([turns] slot_wait_seconds)
+AI_CHAT_MAX_PARALLEL_READS  # 同上 ([turns] parallel_reads)
+AI_CHAT_MAX_PARALLEL_SUBAGENTS  # 同上 ([turns] parallel_subagents)
+
 # --- テスト専用
+AI_INSTALLED_SERVICES       # core/src/config.rs: セットアップが出す AI-Router の最初の表との照合に使う試験だけ (backend.env には書かない)
 PE_ICON_SAMPLES             # common/pe_icon.rs の #[ignore] テストに検体 exe を渡す
 PE_ICON_OUT                 # 同上 (抽出したアイコンの出力先)
 RAG_TEST_FLAG               # common/env.rs の自己テスト用。実在の設定ではない
@@ -67,7 +79,6 @@ SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そ�
 @reads-file iwl apps/backend-rs/core/src/logging.rs
 @reads-file iw apps/backend-rs/core/src/scratch.rs   # 作業場所 ($RAG_DATA_DIR/tmp/<kind>)
 @reads-file iw apps/backend-rs/core/src/arbiter/media.rs   # ffmpeg の実行枠 (common::arbiter::media。同じプロセスの中で枠を取る読み手)
-@reads-file i apps/backend-rs/src/common/embedding_native.rs   # 埋め込みの CLI の予備経路
 @reads-name i FS_INTERNAL_API_TOKEN       # common/http.rs の internal_api_token_from_env (全権。インデックスワーカーがバックエンドを呼ぶ)
 @reads-name i OPENAI_API_KEY              # common/llm.rs の LlmProvider::api_key_env を通して AiEndpoint::api_key_to_send が読む (鍵の無い openai の行でキャプションを付けるとき)
 @reads-name i ANTHROPIC_API_KEY           # 同上 (鍵の無い anthropic の行でキャプションを付けるとき)

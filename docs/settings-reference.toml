@@ -129,7 +129,7 @@
 ## Ollama (チャット/キャプションLLM) をインストールするか
 #INSTALL_OLLAMA = "true"
 
-## AI チャットの run_code が走らせるコンテナの像 (deploy/code-sandbox、600MB 級) を作るか。使うかどうかは FS_CODE_SANDBOX_ENABLED (設定画面) で、像が無ければ画面は切り替えを出さない
+## AI-Router の run_code が走らせるコンテナの像 (deploy/code-sandbox、600MB 級) を作るか。使うかどうかは FS_CODE_SANDBOX_ENABLED (設定画面) で、像が無ければ画面は切り替えを出さない
 #INSTALL_CODE_SANDBOX = "false"
 
 ## Authentik サーバのコンテナイメージ (image:tag@sha256:ダイジェスト。ダイジェストの無い値はタグの指す中身をそのまま pull し、セットアップが警告する)
@@ -243,20 +243,8 @@
 ## AI チャットの「フルアクセス」(編集・移動・削除・取得・変換を確認なしで実行するモード) をユーザーが選べるようにするか。false なら全操作が都度確認になる。バックアップと編集前 read 強制はどちらでも効く
 #FS_AI_CHAT_FULL_ACCESS_ENABLED = "true"
 
-## AI チャットに yt-dlp のツール (動画の情報・検索・ダウンロード) を出すか。オンでも、外部サイトへの要求は 1 回ずつ確認待ちになる。false ならツールの一覧から外す
-#FS_AI_CHAT_YTDLP_ENABLED = "true"
-
-## AI チャットに http_request (公開ウェブへ HTTP 要求を送る) を出すか。ポート 80/443 の公開アドレスだけに行け、変える要求と、会話が何かを読んだ後の GET は 1 回ずつ確認待ちになる。応答は 1 MB まで読み、テキストだけをモデルに渡す
-#FS_AI_CHAT_HTTP_REQUEST_ENABLED = "false"
-
-## http_request の GET/HEAD を、会話が何かを読んだ後でも確認なしで通すホスト (カンマか空白区切り。*.example.com は example.com の下の名前)。変える要求は、書いても確認待ちのまま
-#FS_AI_CHAT_HTTP_ALLOW_HOSTS = ""
-
 ## AI チャットで、利用者ごとの指示 (設定の「AI チャットへの指示」) を会話のシステムプロンプトに入れるか。指示は規則・確認待ち・セキュリティの指示より下に置かれ、確認待ちは外せない。false なら誰の指示も使わない
 #FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED = "true"
-
-## AI チャットの run_code (Python をコンテナで実行し、計算結果とグラフを返す) を使うか。docker と FS_CODE_SANDBOX_IMAGE の像が要る (像は INSTALL_CODE_SANDBOX=true でセットアップが作る)
-#FS_CODE_SANDBOX_ENABLED = "false"
 
 ## run_code が走らせるコンテナイメージ (deploy/code-sandbox/Dockerfile から setup がビルドする)
 #FS_CODE_SANDBOX_IMAGE = "rag-code-sandbox:1"
@@ -320,9 +308,6 @@
 
 ## 監査ログを保持する日数 (これより古い行は起動時に削除)
 #RAG_AUDIT_LOG_RETENTION_DAYS = "365"
-
-## 起動時の AI モデルベンチマーク (auto=モデル/エンドポイント/バイナリが前回と同じなら 7 日間は前回結果を再利用 / always=起動と設定保存のたびに全モデルを読み込んで実行 / off=実行しない)
-#RAG_STARTUP_BENCHMARKS = "auto"
 
 ## サムネイル生成の並列数 (空=自動)
 #FS_THUMBNAIL_WORKERS = ""
@@ -492,12 +477,6 @@
 ## アップスケールのタイルサイズ候補
 #AI_IMAGE_UPSCALE_TILE_SIZES = "128,96,64"
 
-## アップスケールのデバイス選択ポリシー
-#AI_IMAGE_UPSCALE_DEVICE_POLICY = "auto"
-
-## GPU不可時に CPU で実行するか
-#AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK = "false"
-
 ## llama.cpp バイナリの探索ルート
 #LLAMA_CPP_BIN = "$RAG_NATIVE_BINARY_ROOT"
 
@@ -543,17 +522,8 @@
 ## OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
 #AI_OCR_DEVICE = "auto"
 
-## AIサービスのエンドポイント表 (JSON配列: service/url/group/id。LLM 行 (ollama/openai/anthropic) は 1 行 1 モデルで model/label、openai・anthropic 行は任意で api_key、行ごとに benchmark (ダッシュボードで測るか)。行が持てる項目はサービスごとに決まる (設定画面の「AI バックエンド」)。service は deploy/ai-services.json の name)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をバックエンドが作る
-#AI_ENDPOINTS = ""
-
-## 設定画面で表から外した、入れたサービスの名前 (空白かカンマ区切り)。保存した表には、あとから入れたサービスの行が無いので、ここに名前が無ければ既定の行を足す。AI_ENDPOINTS を環境に書いたときは、その表がそのまま使われる
-#AI_SERVICES_DECLINED = ""
-
 ## AI の用途の割り当て (JSON オブジェクト: chat に AI-Router の GET /v1/models の id (行の id か束の名前) を 1 つ、caption・subtitle_translation に id の配列)。AI_ENDPOINTS の表の id ではない。要求は model にその id をそのまま入れ、行・束の解決は AI-Router がする。配列に複数書くと、落ちていない最初の 1 つに頼む。書かない用途は既定 (chat は AI-Router が答えている最初の束か行。caption と subtitle_translation は、チャットのモデルが公開 API でない行ならそれ、そうでなければ公開 API でない最初の行)。caption を [] にするとキャプションを付けない。AI-Router に無い id は飛ばして既定に戻る。読み上げ・音の分離・画像生成・音楽生成は割り当てず、AI-Router が選ぶ
 #AI_ASSIGNMENTS = ""
-
-## (RAG-System では使わない。LLM の束は AI-Router の管理画面で編集する。AI の部分を AI-Router のリポジトリへ移すときに、この設定は消える)
-#AI_MODEL_BUNDLES = ""
 
 ## チャットが出すツールの方針 (JSON オブジェクト: {"providers": {名前: true/false}, "tools": {名前: true/false}})。providers は提供元 (builtin:files・builtin:photos・builtin:media・builtin:web・builtin:generate・builtin:code・builtin:agent、外部 MCP は mcp:<サーバー名>)、tools はツールの名前 (外部 MCP のツールは mcp__<サーバー>__<ツール>)。ツール自身の指定が提供元の指定に勝つ。書かないものは on。出すツールを減らすだけで、各ツールの設定のスイッチ (code_sandbox_enabled など) と MCP の allowTools・denyTools が先に効く。設定画面には出さない
 #AI_TOOL_POLICY = ""
@@ -612,23 +582,11 @@
 ## 応答後も GPU 優先を保持する秒数
 #AI_CHAT_GPU_PRIORITY_LINGER_SECONDS = "15"
 
-## 入力中にモデルを常駐させておく秒数
-#AI_CHAT_TYPING_STANDBY_SECONDS = "15"
-
 ## 画像ファイルと動画のフレーム (video_frames) をテキスト化せず LLM 入力へ直接添付する
 #AI_CHAT_DIRECT_IMAGE_INPUT = "true"
 
 ## 直接添付する画像の上限バイト数 (縮小したコピーの大きさ。元の画像はこの値と 64MB の大きい方まで読む)
 #AI_CHAT_DIRECT_IMAGE_MAX_BYTES = "20971520"
-
-## チャットの media_transcript が Whisper でまとめて文字起こしする音声・動画の最大長 (秒)。これより長いものは区間ごとに起こす
-#AI_CHAT_TRANSCRIBE_MAX_SECONDS = "3600"
-
-## video_frames がモデルに渡すフレームの長辺 (px)
-#AI_CHAT_VIDEO_FRAME_EDGE = "1024"
-
-## video_frames 1 回で取り出すフレームの最大枚数
-#AI_CHAT_VIDEO_FRAMES_MAX = "8"
 
 ## チャットに添付できる音声・動画 1 件の上限バイト数
 #AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES = "2147483648"
@@ -641,18 +599,6 @@
 
 ## 1 人の利用者がチャットのターンを同時に走らせる数の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
 #AI_CHAT_MAX_TURNS_PER_USER = "3"
-
-## LLM の行の枠 (その行の max_parallel) が空くのを待つ上限の秒。枠は利用者ごとの順番で渡し、1 人が何本呼んでも、ほかの人が全部待たされることはない。過ぎた呼び出しは失敗にする
-#AI_LLM_SLOT_WAIT_SECONDS = "600"
-
-## モデルの 1 回の返事の中で続いて並ぶ読み取り系ツールを、同時に走らせる数の上限 (1〜16)。結果は呼び出しの順でモデルに返す。1 で 1 つずつ
-#AI_CHAT_MAX_PARALLEL_READS = "4"
-
-## サブエージェント (task) を 1 回の呼び出しで同時に走らせる数の上限 (1〜8)。tasks に入れられる数もこれ
-#AI_CHAT_MAX_PARALLEL_SUBAGENTS = "4"
-
-## yt-dlp で取得するファイルの上限 (MB)
-#AI_YTDLP_MAX_FILE_MB = "2048"
 
 ## 1 人の利用者のジョブが、ダウンロード用に抱えられる出力の合計の上限バイト数 (終わったジョブの出力と、動いているジョブが確保した分)。超えるジョブは始めずに断る。0 で検査しない
 #USER_JOB_DOWNLOADS_MAX_BYTES_PER_USER = "10737418240"
@@ -914,9 +860,6 @@
 
 ## backend.env 導出値: 設定画面の認証のスイッチを無効にできる構成か。PUBLIC_BIND_ADDRESS がループバックか、ALLOW_NO_AUTH_REMOTE=true のときだけ true (設定画面では、認証を有効から無効へは切り替えられない) (生成ファイル内の導出値 -- 設定不可)
 #FS_NO_AUTH_ALLOWED = "(自動導出)"
-
-## backend.env 導出値: 入れた AI サービスの name (空白区切り、INSTALL_OLLAMA / INSTALL_AI_* から)。AI_ENDPOINTS が無いとき、バックエンドはこの行だけの既定の表を作る (生成ファイル内の導出値 -- 設定不可)
-#AI_INSTALLED_SERVICES = "(自動導出)"
 
 ## backend.env 導出値: 運用者が書かず既定値で埋めた設定の名前 (空白区切り)。バックエンドは設定 DB に無い値だけをこれで埋め、管理画面で保存した値には重ねない (生成ファイル内の導出値 -- 設定不可)
 #FS_ENV_DEFAULTED = "(自動導出)"

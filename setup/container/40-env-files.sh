@@ -49,8 +49,6 @@ write_backend_env() {
     # 上の値のうち既定値で埋めたもの (運用者は書いていない)。バックエンドは
     # 設定 DB に無いところだけをこれで埋める (PA-16)。
     env_line FS_ENV_DEFAULTED "${RAG_DEFAULTED_SETTINGS:-}"
-    # 入れた AI サービス。AI_ENDPOINTS が無ければ、バックエンドはこの行だけの表を作る。
-    env_line AI_INSTALLED_SERVICES "$(installed_ai_services)"
     env_line FS_NO_AUTH_ALLOWED "${RAG_NO_AUTH_ALLOWED:-false}"
     env_line MALLOC_ARENA_MAX 2
     env_line AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR /run/rag-system/native-backends/llama
