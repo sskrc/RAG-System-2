@@ -930,8 +930,9 @@ pub fn separation_offered(app: &crate::services::context::AppContext) -> bool {
 
 /// The same, from the settings and the liveness the caller holds (the
 /// chat's tool list).
-pub fn separation_served(settings: &crate::common::settings::Settings, liveness: &crate::services::liveness::Liveness) -> bool {
-    settings.audio_separation_enabled && liveness.serves(&settings.family_rows(crate::common::ai_services::Family::Separation))
+pub fn separation_served(settings: &crate::common::settings::Settings, liveness: &(impl crate::common::row_choice::RowLiveness + ?Sized)) -> bool {
+    settings.audio_separation_enabled
+        && settings.family_rows(crate::common::ai_services::Family::Separation).iter().any(|row| liveness.answers(&row.service, &row.url))
 }
 
 /// Whether a dub can be made now: every engine it takes answers — a

@@ -348,7 +348,7 @@ mod tests {
         let mut two = rows.rows().to_vec();
         two.push(crate::common::config::LlmModel { id: "second".to_string(), group: "gpu2".to_string(), ..rows.row().clone() });
         let offer = Offer::new(&settings, &state.liveness, &two);
-        let mut offered = Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer)).collect::<Vec<_>>();
+        let mut offered = MediaTool::ALL.iter().map(|tool| (tool.spec().definition)(&offer)).chain(Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer))).collect::<Vec<_>>();
         for n in 0..10 {
             offered.push(ToolDef {
                 name: format!("mcp__github__tool_{n}"),

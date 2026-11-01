@@ -139,6 +139,7 @@ impl TurnDriver {
             turn.as_ref().map(|turn| &turn.record),
             language,
             &selected_parent_path,
+            Some(tx.clone()),
             &request.host_tools,
         );
         state.chat.hosts.keep(uid, &hosts);

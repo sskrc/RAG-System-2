@@ -255,8 +255,10 @@ pub(super) fn system_prompt(
     // deferred ones are named after them.
     let offered = tools.loaded().iter().map(|tool| tool.name.as_str()).collect::<HashSet<_>>();
     let files = FileTool::ALL.iter().map(|tool| tool.spec());
+    let media = MediaTool::ALL.iter().map(|tool| tool.spec());
     let table = Tool::ALL.iter().map(|tool| tool.spec());
     let tool_guide = files
+        .chain(media)
         .chain(table)
         .filter(|spec| offered.contains(spec.name))
         .flat_map(|spec| tool_guide_lines(&spec))

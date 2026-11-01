@@ -417,6 +417,7 @@ impl<'a> AgentLoop<'a> {
                 && self.ctx.repeat_guard.refusal(&call.name, &call_signature(&call.name, &call.arguments)).is_none();
         };
         spec.class == ToolClass::Read
+            && !spec.heavy
             && !Tool::named(&call.name).is_some_and(Tool::runs_in_the_conversation)
             && self.tools.loaded().iter().any(|def| def.name == call.name)
             && self.ctx.repeat_guard.refusal(&call.name, &call_signature(&call.name, &call.arguments)).is_none()
@@ -689,7 +690,6 @@ impl<'a> AgentLoop<'a> {
     /// children stream into the turn), the checklist, and the media tools
     /// with a progress line on their card (chat-media-input-2026-09-25.md 1-D).
     async fn run_conversation_tool(&mut self, tool: Tool, call: &ToolCall, step: usize, had_read: bool) -> Result<ToolResult, ToolError> {
-        let progress = || Progress::Tool { tx: self.tx.clone(), call_id: call.id.clone() };
         match tool {
             Tool::Task => Ok(run_task_tool(
                 self.state,
@@ -713,8 +713,6 @@ impl<'a> AgentLoop<'a> {
                 Err(asked_after_failure(self.ctx.language))
             }
             Tool::AskUser => ask_user_impl(call, step, &self.ctx),
-            Tool::MediaTranscript => Ok(media_transcript_impl(self.state, self.uid, call, step, self.turn.map(|turn| turn.session_id.as_str()), progress()).await?),
-            Tool::VideoFrames => Ok(video_frames_impl(self.state, self.uid, call, step, self.models, self.turn, self.ctx.language, progress()).await?),
             other => Err(ToolError::final_error(format!("{} is not the conversation's own tool", other.name()))),
         }
     }

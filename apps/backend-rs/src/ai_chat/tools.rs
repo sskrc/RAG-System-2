@@ -211,8 +211,8 @@ pub(super) async fn dispatch_tool(
             result.step = step;
             return Ok(result);
         }
-        // A tool of the files is the files' app's: run as the loop runs it.
-        if FileTool::named(&call.name).is_some() {
+        // A tool of the files or of the media is an app's: run as the loop runs it.
+        if FileTool::named(&call.name).is_some() || MediaTool::named(&call.name).is_some() {
             return run_in_process(state, uid, call, step, selected_parent_path, models, turn, language).await;
         }
         return Err(ToolError::final_error(format!("Unknown tool: {}", call.name)));
@@ -225,279 +225,8 @@ pub(super) async fn dispatch_tool(
         return Err(refused);
     }
     // The conversation the call runs in: where a `chat:<id>` is looked for.
-    let session = turn.map(|turn| turn.session_id.as_str());
     match tool {
         Tool::RunCode => Ok(run_code_impl(state, uid, call, step, selected_parent_path, models, turn).await?),
-        // A sub-agent reaches these here, with nowhere to report progress;
-        // the conversation runs them in its loop (`AgentLoop`).
-        Tool::MediaTranscript => Ok(media_transcript_impl(state, uid, call, step, session, Progress::Silent).await?),
-        Tool::VideoFrames => Ok(video_frames_impl(state, uid, call, step, models, turn, language, Progress::Silent).await?),
-        // Every yt-dlp call sends a request to a site the model picked, so
-        // each one is a card, the lookups included: a URL can carry what the
-        // model has read (security-review-2026-10-06.md SR-4).
-        Tool::YtDlpSearch => {
-            let query = query_text_from_value(&call.arguments);
-            let search_source = field_str_any(&call.arguments, &["search_source", "source"]);
-            let limit = as_usize(call.arguments.get("limit"), 5).clamp(1, 20);
-            Ok(yt_dlp_search_pending(&call.id, step, &query, search_source, limit)?)
-        }
-        Tool::YtDlpInfo => {
-            let url =
-                field_str(&call.arguments, "url").ok_or_else(|| "url is required".to_string())?;
-            Ok(yt_dlp_info_pending(&call.id, step, url)?)
-        }
-        Tool::YtDlpDownload => Ok(yt_dlp_download_pending(&call.name, &call.id, step, &call.arguments, false, 5, selected_parent_path)?),
-        Tool::YtDlpDownloadSearch => Ok(yt_dlp_download_pending(&call.name, &call.id, step, &call.arguments, true, 1, selected_parent_path)?),
-        Tool::FfmpegConvert => {
-            let sources = {
-                let mut out = parse_source_values(call.arguments.get("source"));
-                out.extend(parse_source_values(call.arguments.get("sources")));
-                out.extend(parse_source_values(call.arguments.get("files")));
-                out.sort();
-                out.dedup();
-                out
-            };
-            if sources.is_empty() {
-                return Err("ffmpeg source is required".to_string().into());
-            }
-            check_conversion_count(sources.len())?;
-            // Files of the conversation: converted now, into the
-            // conversation, with no card (nothing of the storage is written).
-            if super::chat_file_jobs::all_chat_files(&sources)? {
-                let mut files = Vec::new();
-                for source in &sources {
-                    files.push(super::chat_files::resolve(state, uid, session, super::chat_files::reference_id(source).unwrap_or(""))?);
-                }
-                let conversion = ffmpeg_conversion_from_args(&call.arguments)?;
-                return super::chat_file_jobs::make_in_chat(
-                    state,
-                    uid,
-                    turn,
-                    call,
-                    step,
-                    &files,
-                    || crate::services::user_jobs::WorkRequest::Conversion(conversion.clone()),
-                    "変換",
-                )
-                .await;
-            }
-            for source in &sources {
-                if !source.starts_with('/') {
-                    return Err(
-                        "ffmpeg source は / から始まるストレージ絶対 path で指定してください"
-                            .to_string()
-                            .into(),
-                    );
-                }
-                // Refuse before a confirmation card asks the user to approve
-                // something that would fail (or, before this check, succeed
-                // in someone else's folder).
-                ensure_conversion_output_writable(state, uid, source).await?;
-            }
-            let conversion = ffmpeg_conversion_from_args(&call.arguments)?;
-            let target_format = ffmpeg_conversion_label(&conversion);
-            let mut pending_args = json!({
-                "source": sources.first().cloned().unwrap_or_default(),
-                "sources": sources,
-                "save_to_storage": true,
-            });
-            match &conversion {
-                crate::services::user_jobs::ConversionRequest::Preset { target_format, options } => {
-                    pending_args["target_format"] = json!(target_format);
-                    pending_args["quality"] =
-                        json!(options.as_ref().and_then(|options| options.get("quality")).cloned().unwrap_or_default());
-                    pending_args["options"] = json!(options.clone().unwrap_or_default());
-                }
-                crate::services::user_jobs::ConversionRequest::Advanced(advanced) => {
-                    pending_args["advanced"] = json!(advanced);
-                }
-            }
-            let target = pending_args
-                .get("source")
-                .and_then(Value::as_str)
-                .unwrap_or("/")
-                .to_string();
-            let (_, name) = virtual_parent_and_name(&target);
-            // Every file, not the first: the card said "convert <one file>"
-            // and the click converted all of them (SC-58).
-            let summary = if sources.len() == 1 {
-                format!("ffmpeg 変換を開始します ({target_format}): {target}")
-            } else {
-                format!(
-                    "ffmpeg 変換を開始します ({target_format}、{} 件): {target} ほか {} 件",
-                    sources.len(),
-                    sources.len() - 1
-                )
-            };
-            let mut pending = pending_operation(
-                "ffmpeg_convert",
-                pending_args,
-                target,
-                name,
-                summary.clone(),
-                "ffmpeg 変換は確認待ち操作です。変換後のファイルは、それぞれ元と同じフォルダに書かれます。",
-            );
-            if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
-                preview.insert("arguments".to_string(), Value::String(sources.join("\n")));
-                preview.insert("source_count".to_string(), json!(sources.len()));
-            }
-            Ok(ToolResult::pending(
-                &call.name, &call.id, step, summary, pending,
-            ))
-        }
-        Tool::ImageUpscale => {
-            let model_id = field_str_any(&call.arguments, &["model_id", "model"])
-                .map(str::to_string)
-                .filter(|value| !value.trim().is_empty())
-                .unwrap_or_else(|| {
-                    crate::common::image_upscale::default_image_upscale_model_id().to_string()
-                });
-            if crate::common::image_upscale::image_upscale_model_spec(&model_id).is_none() {
-                return Err(ToolError::final_error("Unsupported image upscale model"));
-            }
-
-            let save_to_storage = as_bool(
-                call.arguments
-                    .get("save_to_storage")
-                    .or_else(|| call.arguments.get("saveToStorage")),
-            )
-            .unwrap_or(true);
-            if !save_to_storage && field_str_any(&call.arguments, &["output_path"]).is_some() {
-                return Err(
-                    "output_path は save_to_storage=true のときだけ指定できます".to_string()
-                .into());
-            }
-            // A file of the conversation: made now, into the conversation,
-            // unless the call names a folder to save it in (a card).
-            if let Some(id) = field_str_any(&call.arguments, &["source", "path", "file", "target"]).and_then(super::chat_files::reference_id) {
-                let file = super::chat_files::resolve(state, uid, session, id)?;
-                if !crate::common::image_upscale::is_image_upscale_supported_extension(&file.extension()) {
-                    return Err(ToolError::final_error("Unsupported image file for high resolution"));
-                }
-                if field_str_any(&call.arguments, &["output_path"]).is_some() {
-                    let default_parent = if selected_parent_path.trim().is_empty() { "/" } else { selected_parent_path };
-                    return super::chat_file_jobs::upscale_pending(state, uid, turn, call, step, &file, &model_id, default_parent).await;
-                }
-                return super::chat_file_jobs::make_in_chat(
-                    state,
-                    uid,
-                    turn,
-                    call,
-                    step,
-                    std::slice::from_ref(&file),
-                    || crate::services::user_jobs::WorkRequest::Upscale { model_id: Some(model_id.clone()) },
-                    "高解像度化",
-                )
-                .await;
-            }
-            let (inode, source_uuid, source_path) =
-                resolve_image_upscale_source(state, uid, &call.arguments).await?;
-            let source_name = inode.name.clone();
-            let source_ext = crate::common::media_types::extension_lower(&source_name);
-            if source_ext
-                .as_deref()
-                .map(crate::common::image_upscale::is_image_upscale_supported_extension)
-                != Some(true)
-            {
-                return Err(ToolError::final_error("Unsupported image file for high resolution"));
-            }
-
-            let scale = crate::common::image_upscale::image_upscale_model_spec(&model_id)
-                .map(|spec| spec.scale);
-            let source_parent_path = virtual_parent_and_name(&source_path).0;
-            let default_parent_path =
-                if selected_parent_path.trim().is_empty() || selected_parent_path.trim() == "/" {
-                    source_parent_path.as_str()
-                } else {
-                    selected_parent_path
-                };
-            if save_to_storage {
-                let destination = resolve_image_upscale_output_destination(
-                    state,
-                    uid,
-                    default_parent_path,
-                    &source_name,
-                    &model_id,
-                    &call.arguments,
-                    true,
-                )
-                .await?;
-                let output_path = destination.output_path.clone();
-                let output_filename = destination.output_filename.clone();
-                let parent_path = destination.parent_path.clone();
-                let pending_args = json!({
-                    "source": source_path.clone(),
-                    "source_uuid": source_uuid.clone(),
-                    "model_id": model_id.clone(),
-                    "save_to_storage": true,
-                    "parent_path": parent_path,
-                    "output_path": output_path,
-                });
-                let summary = format!(
-                    "画像高解像度化を開始します: {} / model={} / 保存先={}",
-                    source_name, model_id, output_path
-                );
-                let pending = pending_operation(
-                    "image_upscale",
-                    pending_args,
-                    output_path.clone(),
-                    output_filename.clone(),
-                    summary.clone(),
-                    "画像高解像度化は確認待ち操作です。",
-                );
-                let mut result =
-                    ToolResult::pending(&call.name, &call.id, step, summary.clone(), pending);
-                result.summary = Some(summary);
-                result.payload = ToolPayload::Job(JobPayload {
-                    source_uuid: Some(source_uuid),
-                    source_path: Some(source_path),
-                    source_label: Some(source_name),
-                    model_id: Some(model_id),
-                    scale,
-                    save_to_storage: Some(true),
-                    target_format: Some(crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT.to_string()),
-                    ..Default::default()
-                });
-                return Ok(result);
-            }
-            let output_filename = image_upscale_output_filename(&source_name, &model_id);
-            let pending_args = json!({
-                "source": source_path.clone(),
-                "source_uuid": source_uuid.clone(),
-                "model_id": model_id.clone(),
-                "save_to_storage": false,
-            });
-            let summary = format!(
-                "画像高解像度化を開始します: {} / model={} / save_to_storage=false / download={}",
-                source_name, model_id, output_filename
-            );
-            let pending = pending_operation(
-                "image_upscale",
-                pending_args,
-                output_filename.clone(),
-                output_filename.clone(),
-                summary.clone(),
-                "画像高解像度化は確認待ち操作です。",
-            );
-            let mut result =
-                ToolResult::pending(&call.name, &call.id, step, summary.clone(), pending);
-            result.summary = Some(summary);
-            result.payload = ToolPayload::Job(JobPayload {
-                source_uuid: Some(source_uuid),
-                source_path: Some(source_path),
-                source_label: Some(source_name),
-                model_id: Some(model_id),
-                scale,
-                save_to_storage: Some(false),
-                target_format: Some(crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT.to_string()),
-                ..Default::default()
-            });
-            Ok(result)
-        }
-        Tool::SeparateAudio => Ok(super::separation::separation_pending(state, uid, call, step, turn).await?),
-        Tool::GenerateImage | Tool::GenerateMusic | Tool::GenerateMusicTurbo | Tool::CoverMusic => {
-            Ok(super::generation::generation_call(state, uid, tool, call, step, selected_parent_path, turn).await?)
-        }
         Tool::WebSearch => Ok(run_web_search(state, &call.arguments, &call.id, step, turn).await?),
         Tool::HttpRequest => Ok(run_http_request(state, &call.arguments, &call.id, step).await?),
         Tool::CreateSimulation => create_simulation_impl(state, call, step, turn).await,
@@ -1267,7 +996,7 @@ pub(super) fn yt_dlp_info_pending(
     }
     let url = ytdlp_target(url)?;
     let summary = format!("yt-dlp で次の URL の情報を取得します: {url}");
-    let pending = pending_operation(
+    let mut pending = pending_operation(
         "yt_dlp_info",
         json!({"url": url}),
         url.clone(),
@@ -1275,6 +1004,7 @@ pub(super) fn yt_dlp_info_pending(
         summary.clone(),
         YTDLP_REQUEST_WARNING,
     );
+    pending[OUTSIDE_DATA_FIELD] = json!(true);
     Ok(ToolResult::pending("yt_dlp_info", call_id, step, summary, pending))
 }
 
@@ -1307,7 +1037,7 @@ pub(super) async fn execute_yt_dlp_info_operation(operation: &Value) -> Result<V
     }))
 }
 
-fn yt_dlp_download_pending(
+pub(super) fn yt_dlp_download_pending(
     tool_name: &str,
     call_id: &str,
     step: usize,
@@ -1443,7 +1173,7 @@ pub(super) fn yt_dlp_search_pending(
 ) -> Result<ToolResult, String> {
     let search = ytdlp_target(&build_ytdlp_search_source(search_source, query, limit)?)?;
     let summary = format!("yt-dlp で検索します: {search}");
-    let pending = pending_operation(
+    let mut pending = pending_operation(
         "yt_dlp_search",
         json!({
             "query": normalize_whitespace(query),
@@ -1455,6 +1185,7 @@ pub(super) fn yt_dlp_search_pending(
         summary.clone(),
         YTDLP_REQUEST_WARNING,
     );
+    pending[OUTSIDE_DATA_FIELD] = json!(true);
     Ok(ToolResult::pending("yt_dlp_search", call_id, step, summary, pending))
 }
 
@@ -1810,9 +1541,12 @@ mod yt_dlp_card_tests {
         let state = crate::api::test_support::test_chat();
         let names = |state: &ChatContext| {
             let settings = state.settings.current();
-            offered_tools(&Offer::new(&settings, &state.liveness, &[]))
-                .into_iter()
-                .map(Tool::name)
+            let offer = Offer::new(&settings, &state.liveness, &[]);
+            MediaTool::ALL
+                .iter()
+                .copied()
+                .filter(|tool| tool.refusal(&offer).is_none())
+                .map(MediaTool::name)
                 .filter(|name| name.starts_with("yt_dlp_"))
                 .collect::<Vec<_>>()
         };
@@ -1848,9 +1582,9 @@ mod yt_dlp_card_tests {
         )
         .await
         .unwrap_err();
-        assert_eq!(error, Switch::YtDlp.off_error("yt_dlp_info"));
+        assert_eq!(error, HostSwitch::YtDlp.off_error("yt_dlp_info"));
         let error = execute_pending_operation(&state, 1000, &card).await.unwrap_err();
-        assert_eq!(error, Switch::YtDlp.off_error("yt_dlp_info"));
+        assert_eq!(error, HostSwitch::YtDlp.off_error("yt_dlp_info"));
     }
 
     /// The policy (`ai_tool_policy`) takes a tool out in the three places the
@@ -1911,6 +1645,6 @@ mod yt_dlp_card_tests {
         state.app.settings.save(&config).unwrap();
         assert_eq!(ytdlp(&state), ["list_files"]);
         let error = run("yt_dlp_info", info).await.unwrap_err();
-        assert_eq!(error, Switch::YtDlp.off_error("yt_dlp_info"));
+        assert_eq!(error, HostSwitch::YtDlp.off_error("yt_dlp_info"));
     }
 }

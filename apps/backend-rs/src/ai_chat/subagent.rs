@@ -343,7 +343,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
     let models = run.parent.on(run.state, &row);
     // The files' tools, with the child's row (a picture is shown to the row
     // that reads it) and the parent's message and folder.
-    let hosts = own_hosts(run.state, run.uid, &models, run.turn, run.language, run.selected_parent_path, &HostToolSet::default());
+    let hosts = own_hosts(run.state, run.uid, &models, run.turn, run.language, run.selected_parent_path, None, &HostToolSet::default());
     let tools = subagent_tools(run.state, &spec.agent, &hosts).await;
     let messages = vec![
         json!({

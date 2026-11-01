@@ -182,7 +182,8 @@ fn offered_tool_names(settings: &crate::common::settings::Settings, models: &[cr
     let delegable = super::subagent::delegable_rows(models, crate::common::config::default_chat_model(models), &state.liveness);
     let offer = Offer::new(settings, &state.liveness, &delegable);
     let files = super::fs_host::FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&offer).is_none()).map(|tool| tool.name());
-    files.chain(offered_tools(&offer).into_iter().map(|tool| tool.name())).collect()
+    let media = super::media_host::MediaTool::ALL.iter().copied().filter(|tool| tool.refusal(&offer).is_none()).map(|tool| tool.name());
+    files.chain(media).chain(offered_tools(&offer).into_iter().map(|tool| tool.name())).collect()
 }
 
 /// `admin`: whether the caller may see the MCP servers' definitions

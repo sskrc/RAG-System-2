@@ -115,7 +115,7 @@ mod loop_boundary {
     /// them (the media tools become a host in B5).
     const SERVER_SIDE: &[&str] = &[
         "attachments", "chat_file_jobs", "chat_files", "context", "edit_match", "fs_helpers", "fs_host", "generation", "grep_tool", "live_turns",
-        "media", "mod", "music", "operations", "persistence", "rag_search", "run_code", "runtime", "safety", "separation", "server_ports",
+        "media", "media_host", "mod", "music", "operations", "persistence", "rag_search", "run_code", "runtime", "safety", "separation", "server_ports",
         "status_payload", "text_diff", "tools", "turn_driver", "uploads", "voice", "ytdlp_post", "ytdlp_util",
     ];
 

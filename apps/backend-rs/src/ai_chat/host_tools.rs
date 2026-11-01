@@ -373,11 +373,19 @@ impl HostEntry {
     fn own_card(&self, call: &ToolCall, step: usize, card: &ApprovalCard, operation_ref: Option<&str>) -> Option<ToolResult> {
         let mut pending = card.fields.clone().filter(|fields| fields.get("operation_id").is_some() && fields.get("kind").is_some())?;
         let summary = pending.pointer("/preview/summary").and_then(Value::as_str).unwrap_or(&card.summary).to_string();
+        let event = pending.as_object_mut()?.remove(EVENT_FIELDS);
         pending.as_object_mut()?.insert(
             HOST_CALL_FIELD.to_string(),
             json!({"host": self.host.id(), "tool": call.name, "call_id": call.id, "operation_ref": operation_ref}),
         );
-        Some(ToolResult::pending(&call.name, &call.id, step, summary, pending))
+        let mut result = ToolResult::pending(&call.name, &call.id, step, summary, pending);
+        if let Some(event) = event {
+            result.summary = event.get("summary").and_then(Value::as_str).map(str::to_string);
+            if let Some(Value::Object(fields)) = event.get("payload") {
+                result.payload = ToolPayload::Fields(fields.clone());
+            }
+        }
+        Some(result)
     }
 
     /// The card of a tool whose app does not make one.
@@ -441,6 +449,11 @@ impl<'a> AgentLoop<'a> {
 /// click: `{host, tool, call_id, operation_ref}`. It is top level, beside the
 /// card's own fields, which are the ones the screen has always read.
 pub(super) const HOST_CALL_FIELD: &str = "host_call";
+
+/// Where a card of an app that runs in this process keeps what the card's
+/// event carries beyond the card (`{summary, payload}`): the app puts it there
+/// in its `Preview`, and the turn takes it off before the card is kept.
+pub(super) const EVENT_FIELDS: &str = "event_fields";
 
 /// The card as the screen is shown it: without the mark that pins the
 /// operation on the app's side (`operation_ref`), which is the server's.

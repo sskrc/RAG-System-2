@@ -1153,24 +1153,10 @@ pub(super) async fn execute_pending_operation_in(
             return Err(refused);
         }
         return match tool {
-            Tool::FfmpegConvert => execute_ffmpeg_operation(state, uid, operation).await,
-            Tool::ImageUpscale => execute_image_upscale_operation(state, uid, operation).await,
-            Tool::SeparateAudio => super::separation::execute_separation_operation(state, uid, operation).await,
-            Tool::GenerateImage | Tool::GenerateMusic | Tool::GenerateMusicTurbo | Tool::CoverMusic => {
-                super::generation::execute_generation_operation(state, uid, tool, operation).await
-            }
-            // What only waits on a program or a server stops with the turn
-            // (the card clicked, or run at once under full access); a change
-            // of files is not dropped half way (CS1).
-            Tool::YtDlpInfo => unless_turn_stopped(async { Ok(execute_yt_dlp_info_operation(operation).await?) }).await,
-            Tool::YtDlpSearch => unless_turn_stopped(async { Ok(execute_yt_dlp_search_operation(operation).await?) }).await,
-            Tool::YtDlpDownload | Tool::YtDlpDownloadSearch => execute_yt_dlp_operation(state, uid, operation).await,
             Tool::WebSearch => unless_turn_stopped(async { Ok(execute_web_search_operation(state, operation).await?) }).await,
             Tool::HttpRequest => unless_turn_stopped(async { Ok(execute_http_request_operation(state, operation).await?) }).await,
             // The tools whose calls are not cards.
             Tool::RunCode
-            | Tool::MediaTranscript
-            | Tool::VideoFrames
             | Tool::TodoWrite
             | Tool::AskUser
             | Tool::Task
@@ -1381,7 +1367,7 @@ mod conversion_card_tests {
         config.media_conversion_enabled = Some(false);
         state.app.settings.save(&config).unwrap();
         // The switch of the tool's row, final either way.
-        let off = Switch::MediaConversion.off_error("ffmpeg_convert");
+        let off = HostSwitch::MediaConversion.off_error("ffmpeg_convert");
         assert_eq!(off.kind, Failure::Final);
         let error = dispatch_tool(&state, 1000, &call, 1, "/", &TurnModels::for_test(&state), None, language::Language::Ja).await.unwrap_err();
         assert_eq!(error, off);

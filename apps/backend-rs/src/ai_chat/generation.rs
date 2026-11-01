@@ -101,7 +101,7 @@ async fn output_folder(state: &ChatContext, uid: u32, args: &Value, selected_par
     Ok((folder, path))
 }
 
-fn row_of(state: &ChatContext, tool: Tool) -> Result<crate::common::config::AiEndpoint, ToolError> {
+fn row_of(state: &ChatContext, tool: MediaTool) -> Result<crate::common::config::AiEndpoint, ToolError> {
     let family = super::music::family_of(tool).unwrap_or(crate::common::ai_services::Family::ImageGen);
     // The card is cut to what some row makes; the job goes to that row.
     crate::common::config::widest_row(&state.settings.current().family_rows(family)).ok_or_else(|| tool.spec().switch.off_error(tool.name()))
@@ -112,7 +112,7 @@ fn row_of(state: &ChatContext, tool: Tool) -> Result<crate::common::config::AiEn
 pub(super) async fn generation_call(
     state: &ChatContext,
     uid: u32,
-    tool: Tool,
+    tool: MediaTool,
     call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
@@ -128,7 +128,7 @@ pub(super) async fn generation_call(
 async fn generation_pending(
     state: &ChatContext,
     uid: u32,
-    tool: Tool,
+    tool: MediaTool,
     call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
@@ -138,7 +138,7 @@ async fn generation_pending(
     let place = format!("保存先={parent_path}");
     let title = field_str(&call.arguments, "title").map(str::to_string);
     let (args, summary, first_name, shown) = match tool {
-        Tool::CoverMusic => {
+        MediaTool::CoverMusic => {
             let music = super::music::music_call(state, uid, tool, &call.arguments).await?;
             let cover = super::music::cover_source(state, uid, &call.arguments, false).await?;
             let stem = name_stem(title.as_deref().unwrap_or(&music.ask.tags), "cover");
@@ -156,11 +156,11 @@ async fn generation_pending(
             }
             (args, summary, format!("{stem}.flac"), music.ask.tags)
         }
-        Tool::GenerateMusic | Tool::GenerateMusicTurbo => {
+        MediaTool::GenerateMusic | MediaTool::GenerateMusicTurbo => {
             let music = super::music::music_call(state, uid, tool, &call.arguments).await?;
             let ask = &music.ask;
             let stem = name_stem(title.as_deref().unwrap_or(&ask.tags), "music");
-            let engine = if tool == Tool::GenerateMusicTurbo { "YuE2-Turbo" } else { "YuE2 単体" };
+            let engine = if tool == MediaTool::GenerateMusicTurbo { "YuE2-Turbo" } else { "YuE2 単体" };
             let what = if ask.only_score { "楽譜だけを作ります" } else { "音楽を生成します" };
             let mut summary = format!("{what} ({engine}{}) / {place}", if ask.score.is_some() { "・楽譜に従う" } else { "" });
             if let Some(edit) = &music.edit {
@@ -308,7 +308,7 @@ pub(super) async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &c
 async fn ask_of(
     state: &ChatContext,
     uid: u32,
-    tool: Tool,
+    tool: MediaTool,
     args: &Value,
     row: &crate::common::config::AiEndpoint,
     pinned: bool,
@@ -316,7 +316,7 @@ async fn ask_of(
     Ok(match super::music::family_of(tool) {
         Some(_) => {
             let music = super::music::music_call(state, uid, tool, args).await?;
-            let cover = if tool == Tool::CoverMusic { Some(super::music::cover_source(state, uid, args, pinned).await?) } else { None };
+            let cover = if tool == MediaTool::CoverMusic { Some(super::music::cover_source(state, uid, args, pinned).await?) } else { None };
             (Ask::Music(music.ask), music.edit, cover)
         }
         None => (Ask::Image(image_ask(args, row)?), None, None),
@@ -325,7 +325,7 @@ async fn ask_of(
 
 /// The click: the job starts, with the limits as they are now, and the call
 /// ends when the files are in the folder.
-pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, tool: Tool, operation: &Value) -> Result<Value, ToolError> {
+pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, tool: MediaTool, operation: &Value) -> Result<Value, ToolError> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let row = row_of(state, tool)?;
     let (folder, parent_path) = output_folder(state, uid, args, "/").await?;
@@ -362,7 +362,7 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
 /// the device, and the files are filed under the turn's message. The result
 /// carries them (`generated`) and no job: the transfer widget is for what
 /// is saved or downloaded, and these are neither.
-async fn generate_into_chat(state: &ChatContext, uid: u32, tool: Tool, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
+async fn generate_into_chat(state: &ChatContext, uid: u32, tool: MediaTool, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
     let row = row_of(state, tool)?;
     let turn = turn.ok_or_else(|| ToolError::from("この呼び出しはチャット欄に出せません。output を省いてフォルダに保存してください".to_string()))?;
     let (ask, edit, cover) = ask_of(state, uid, tool, &call.arguments, &row, false).await?;
@@ -475,7 +475,7 @@ pub(super) async fn execute_save_chat_files(state: &ChatContext, uid: u32, opera
 mod tests {
     use super::*;
     use crate::ai_chat::operations::execute_pending_operation;
-    use crate::ai_chat::tool_spec::{Offer, Switch};
+    use crate::ai_chat::tool_spec::Offer;
     use crate::common::ai_service_client::mock::MockEngine;
     use crate::common::config::AiEndpoint;
     use crate::services::user_jobs::JobState;
@@ -537,11 +537,11 @@ mod tests {
         let offer = |state: &ChatContext| {
             let settings = state.settings.current();
             let offered = Offer::new(&settings, &state.liveness, &[]);
-            (Switch::ImageGeneration.on(&offered), (Tool::GenerateImage.spec().definition)(&offered))
+            (HostSwitch::ImageGeneration.on(&offered), (MediaTool::GenerateImage.spec().definition)(&offered))
         };
         assert!(!offer(&state).0, "no row, no tool");
         let refused = dispatch(&state, USER, "generate_image", json!({"prompt": "a lighthouse"})).await.unwrap_err();
-        assert_eq!(refused, Switch::ImageGeneration.off_error("generate_image"));
+        assert_eq!(refused, HostSwitch::ImageGeneration.off_error("generate_image"));
 
         rows(&state, vec![row("image-gen", &engine)]);
         let (on, definition) = offer(&state);
@@ -590,7 +590,7 @@ mod tests {
         assert_eq!(denied.message, "path not found: /art", "a folder the user cannot see is not there for them");
         rows(&state, Vec::new());
         let gone = execute_pending_operation(&state, USER, &card).await.unwrap_err();
-        assert_eq!(gone, Switch::ImageGeneration.off_error("generate_image"));
+        assert_eq!(gone, HostSwitch::ImageGeneration.off_error("generate_image"));
         let _ = std::fs::remove_dir_all(pool);
     }
 
@@ -604,7 +604,7 @@ mod tests {
         let engine = MockEngine::start().await;
         let offered = |state: &ChatContext| {
             let settings = state.settings.current();
-            Switch::MusicGeneration.on(&Offer::new(&settings, &state.liveness, &[]))
+            HostSwitch::MusicGeneration.on(&Offer::new(&settings, &state.liveness, &[]))
         };
         rows(&state, vec![row("music-gen", &engine)]);
         assert!(offered(&state), "not asked yet counts as up");
@@ -613,9 +613,9 @@ mod tests {
         state.liveness.found("music-gen", &engine.url, Reach::Down);
         assert!(!offered(&state));
         let refused = dispatch(&state, USER, "generate_music", json!({"tags": "piano", "parent_path": "/art"})).await.unwrap_err();
-        assert_eq!(refused, Switch::MusicGeneration.off_error("generate_music"));
+        assert_eq!(refused, HostSwitch::MusicGeneration.off_error("generate_music"));
         let stale = execute_pending_operation(&state, USER, &card).await.unwrap_err();
-        assert_eq!(stale, Switch::MusicGeneration.off_error("generate_music"));
+        assert_eq!(stale, HostSwitch::MusicGeneration.off_error("generate_music"));
         assert!(engine.last_body("generate").is_none(), "the engine was asked nothing");
 
         state.liveness.found("music-gen", &engine.url, Reach::Up);
@@ -750,7 +750,7 @@ mod tests {
         let offered = |state: &ChatContext| {
             let settings = state.settings.current();
             let offer = Offer::new(&settings, &state.liveness, &[]);
-            (Switch::MusicGeneration.on(&offer), Switch::MusicTurbo.on(&offer))
+            (HostSwitch::MusicGeneration.on(&offer), HostSwitch::MusicTurbo.on(&offer))
         };
         assert_eq!(offered(&state), (true, true));
         state.liveness.found("yue2-turbo", &turbo.url, Reach::Down);

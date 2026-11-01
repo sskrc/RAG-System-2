@@ -21,10 +21,10 @@ use super::generation::number;
 const SCORE_FILE_MAX_BYTES: u64 = 256 * 1024;
 
 /// The family of a music tool's engine.
-pub(super) fn family_of(tool: Tool) -> Option<Family> {
+pub(super) fn family_of(tool: MediaTool) -> Option<Family> {
     match tool {
-        Tool::GenerateMusic => Some(Family::MusicGen),
-        Tool::GenerateMusicTurbo | Tool::CoverMusic => Some(Family::Yue2Turbo),
+        MediaTool::GenerateMusic => Some(Family::MusicGen),
+        MediaTool::GenerateMusicTurbo | MediaTool::CoverMusic => Some(Family::Yue2Turbo),
         _ => None,
     }
 }
@@ -32,7 +32,7 @@ pub(super) fn family_of(tool: Tool) -> Option<Family> {
 /// What the engines of `family` make, as the liveness round found the first
 /// that said: the tool is described by it. YuE2's when none has said yet (a
 /// row not asked yet counts as up); the job is cut by its engine's own.
-pub(super) fn capabilities_of(settings: &crate::common::settings::Settings, liveness: &crate::services::liveness::Liveness, family: Family) -> MusicCapabilities {
+pub(super) fn capabilities_of(settings: &crate::common::settings::Settings, liveness: &dyn Reachability, family: Family) -> MusicCapabilities {
     settings
         .family_rows(family)
         .iter()
@@ -165,9 +165,9 @@ fn score_of(text: &str) -> Result<Score, ToolError> {
 /// The call's ask: what it says, and for an edit (`based_on`) what it does
 /// not say taken from the score it is based on — the style, the words, the
 /// seed and the score itself.
-pub(super) async fn music_call(state: &ChatContext, uid: u32, tool: Tool, args: &Value) -> Result<MusicCall, ToolError> {
+pub(super) async fn music_call(state: &ChatContext, uid: u32, tool: MediaTool, args: &Value) -> Result<MusicCall, ToolError> {
     let family = family_of(tool).ok_or_else(|| ToolError::from("not a music tool".to_string()))?;
-    if tool == Tool::CoverMusic {
+    if tool == MediaTool::CoverMusic {
         // A cover sings the recording's melody: the words and the style are
         // the call's, nothing is inherited.
         let tags = field_str(args, "tags").ok_or_else(|| ToolError::from("tags is required".to_string()))?.to_string();

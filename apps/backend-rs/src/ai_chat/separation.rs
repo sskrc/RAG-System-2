@@ -135,7 +135,7 @@ pub(super) async fn execute_separation_operation(state: &ChatContext, uid: u32, 
 mod tests {
     use super::*;
     use crate::ai_chat::operations::execute_pending_operation;
-    use crate::ai_chat::tool_spec::{Offer, Switch};
+    use crate::ai_chat::tool_spec::Offer;
     use crate::common::ai_service_client::mock::{wav_bytes, MockEngine};
     use crate::common::config::AiEndpoint;
     use crate::services::user_jobs::JobState;
@@ -183,12 +183,12 @@ mod tests {
         let engine = MockEngine::start().await;
         let offered = |state: &ChatContext| {
             let settings = state.settings.current();
-            Switch::Separation.on(&Offer::new(&settings, &state.liveness, &[]))
+            HostSwitch::Separation.on(&Offer::new(&settings, &state.liveness, &[]))
         };
         rows(&state, Vec::new());
         assert!(!offered(&state), "no row, no tool");
         let refused = dispatch(&state, USER, json!({"source": "/music/song.wav"})).await.unwrap_err();
-        assert_eq!(refused, Switch::Separation.off_error("separate_audio"));
+        assert_eq!(refused, HostSwitch::Separation.off_error("separate_audio"));
 
         rows(&state, vec![AiEndpoint::new("separator", &engine.url, &format!("test-{}", uuid::Uuid::new_v4().simple()))]);
         assert!(offered(&state));
@@ -228,7 +228,7 @@ mod tests {
         }
         rows(&state, Vec::new());
         let gone = execute_pending_operation(&state, USER, &card).await.unwrap_err();
-        assert_eq!(gone, Switch::Separation.off_error("separate_audio"), "a card does not outlive the row");
+        assert_eq!(gone, HostSwitch::Separation.off_error("separate_audio"), "a card does not outlive the row");
         let _ = std::fs::remove_dir_all(pool);
     }
 

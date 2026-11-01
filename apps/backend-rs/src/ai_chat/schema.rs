@@ -772,7 +772,8 @@ pub(super) fn all_definitions(state: &ChatContext) -> Vec<ToolDef> {
     let settings = state.settings.current();
     let offer = Offer::new(&settings, &state.liveness, &[]);
     let files = FileTool::ALL.iter().map(|tool| (tool.spec().definition)(&offer));
-    files.chain(Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer))).collect()
+    let media = MediaTool::ALL.iter().map(|tool| (tool.spec().definition)(&offer));
+    files.chain(media).chain(Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer))).collect()
 }
 
 pub(super) fn native_tool_schema(tools: &[ToolDef]) -> Vec<Value> {

@@ -224,16 +224,19 @@ pub(super) fn stamp_card_row(pending: &mut Value, row_id: &str) {
     }
 }
 
+/// The mark an app's card carries when its result is data from outside.
+pub const OUTSIDE_DATA_FIELD: &str = "outside_data";
+
 /// Whether the result of a card of `kind` is what a search, a request, an
 /// MCP tool or yt-dlp's lookup brought in: data from outside that the click
 /// let one row have, as a read's result is (chat-stop-and-follow-2026-10-30.md
 /// CS2, SE-33). The result of a change of files or a job is a line about
 /// what the user approved, and goes to whichever row answers.
-fn brings_outside_data(kind: &str) -> bool {
+fn brings_outside_data(operation: &Value, kind: &str) -> bool {
     kind == "mcp_call"
-        || Tool::named(kind).is_some_and(|tool| {
-            matches!(tool, Tool::WebSearch | Tool::HttpRequest | Tool::YtDlpInfo | Tool::YtDlpSearch)
-        })
+        || matches!(Tool::named(kind), Some(Tool::WebSearch | Tool::HttpRequest))
+        // An app's card that says so (the lookups of yt-dlp).
+        || operation.get(OUTSIDE_DATA_FIELD).and_then(Value::as_bool) == Some(true)
 }
 
 /// The row a card names as the one its result goes to: a read's
@@ -248,7 +251,7 @@ fn named_row(operation: &Value) -> Option<Option<&str>> {
         // What an app's reading tool returns is a read's result: the row the
         // card was made on is the one that sees it.
         HOST_TOOL_KIND if args.get("reads").and_then(Value::as_bool) == Some(true) => field_str(operation, CARD_ROW_FIELD).map(Some),
-        kind if brings_outside_data(kind) => field_str(operation, CARD_ROW_FIELD).map(Some),
+        kind if brings_outside_data(operation, kind) => field_str(operation, CARD_ROW_FIELD).map(Some),
         _ => None,
     }
 }
@@ -653,6 +656,9 @@ mod tests {
         let outside = |kind: &str, id: &str, row: Option<&str>| {
             let mut operation = card(kind, id);
             operation["arguments"] = json!({"tool": kind, "arguments": {}});
+            if kind.starts_with("yt_dlp_") {
+                operation[OUTSIDE_DATA_FIELD] = json!(true);
+            }
             if let Some(row) = row {
                 stamp_card_row(&mut operation, row);
                 // The first row stays: the stamp is the server's, once.
