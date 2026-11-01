@@ -16,7 +16,7 @@ print_summary() {
 AI node deployment complete (RAG_NODE_ROLE=ai). This node runs AI-Router.
 
 AI-Router:     $router_url   (upstream $PUBLIC_BIND_ADDRESS:$AI_ROUTER_PORT; GET /healthz is open; everything else needs a token)
-Admin screen:  $router_url/ui/   (the admin token below)
+Admin screen:  $([[ "${AI_ROUTER_ADMIN_PUBLIC:-false}" == "true" ]] && printf '%s/ui/   (the admin token below)' "$router_url" || printf 'not opened (AI_ROUTER_ADMIN_PUBLIC); reach it from the container (the admin token below)')
 $data_summary
 
 EOF
@@ -121,6 +121,7 @@ RAG-System's use of it: AI_ROUTER_URL $AI_ROUTER_URL, token from $AI_ROUTER_TOKE
 
 EOF
   print_ai_router_token_notice
+  [[ "${AI_ROUTER_PUBLIC:-false}" != "true" ]] || print_ai_router_plain_http_warning
 }
 
 # AI-Router has a token on every path but /healthz and the screen, and a plain-http

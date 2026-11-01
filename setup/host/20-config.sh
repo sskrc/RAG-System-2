@@ -233,12 +233,9 @@ source_config() {
     validate_port AI_ROUTER_PORT "$AI_ROUTER_PORT"
     validate_port AI_ROUTER_LISTEN_PORT "$AI_ROUTER_LISTEN_PORT"
     validate_public_url AI_ROUTER_PUBLIC_URL "$AI_ROUTER_PUBLIC_URL"
-    [[ "$AI_ROUTER_DATA_DIR" == /* && "$AI_ROUTER_DATA_DIR" != *\"* && "$AI_ROUTER_DATA_DIR" != *\\* && "$AI_ROUTER_DATA_DIR" != *[[:space:]]* ]] ||
-      die "AI_ROUTER_DATA_DIR は、引用符・バックスラッシュ・空白の無い絶対パスで書いてください: $AI_ROUTER_DATA_DIR"
-    case "$AI_ROUTER_DATA_DIR/" in
-      /opt/rag-system/* | /usr/* | /etc/* | /bin/* | /sbin/* | /lib/* | /lib64/* | /proc/* | /sys/* | /dev/* | /run/* | /tmp/* | /var/tmp/* | /var/lib/rag-convert/*)
-        die "AI_ROUTER_DATA_DIR ($AI_ROUTER_DATA_DIR) は、変換用の子から隠せない場所です (プログラムや作業場所がそこにあります)。/var/lib/ai-router のような場所にしてください" ;;
-    esac
+    local data_dir_problem
+    data_dir_problem="$(ai_router_data_dir_problem "$AI_ROUTER_DATA_DIR")"
+    [[ -z "$data_dir_problem" ]] || die "AI_ROUTER_DATA_DIR ($AI_ROUTER_DATA_DIR): $data_dir_problem"
     if [[ "$AI_ROUTER_PUBLIC" == "true" ]]; then
       if [[ "$RAG_NODE_ROLE" != "ai" && ( "$AI_ROUTER_PORT" == "$APP_SERVICE_PORT" || "$AI_ROUTER_PORT" == "$AUTHENTIK_SERVICE_PORT" ) ]]; then
         die "AI_ROUTER_PORT ($AI_ROUTER_PORT) がアプリ/Authentik のポートと重複しています"

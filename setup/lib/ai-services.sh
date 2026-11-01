@@ -157,3 +157,27 @@ for service in json.load(open(manifest))["services"]:
 print(json.dumps(rows))
 PY
 }
+
+# Why <dir> cannot be AI-Router's data directory, or nothing: an absolute path with
+# no quote, backslash or space (it is written into a TOML file and a unit), that is
+# not, and does not hold, a place the converters it is hidden from need (their
+# programs, workspaces and devices: hiding it would hide those, so the router leaves it
+# visible, and `install -d -m 0700` would change the mode of a directory the system
+# uses: `/`, `/var`, `/var/lib` and `/opt` are among them,
+# ai-router-security-review-2026-11-01.md RS-15). Both the host's settings check and
+# the container's merge of AI_ROUTER_EXTRA_TOML (RS-14) ask it.
+ai_router_data_dir_problem() {  # <dir>
+  local dir="$1" base needed
+  if [[ "$dir" != /* || "$dir" == *\"* || "$dir" == *\\* || "$dir" == *[[:space:]]* ]]; then
+    printf '引用符・バックスラッシュ・空白の無い絶対パスで書いてください'
+    return 0
+  fi
+  base="${dir%/}"
+  for needed in /opt/rag-system /usr /etc /bin /sbin /lib /lib32 /lib64 /libx32 /proc /sys /dev /run /tmp /var/tmp /var/lib/rag-convert; do
+    if [[ "$needed" == "$base" || "$needed/" == "$base"/* || "$base" == "$needed"/* ]]; then
+      printf '変換用の子から隠せない場所です (プログラムや作業場所がそこにあるか、その親です: %s)。/var/lib/ai-router のような場所にしてください' "$needed"
+      return 0
+    fi
+  done
+  return 0
+}
