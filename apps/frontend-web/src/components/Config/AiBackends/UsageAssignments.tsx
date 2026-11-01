@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
 import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
 import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
-import type { AiAssignments, ModelBundle } from '../../../types/settings.generated';
+import type { AiAssignments, ModelBundle } from '@rag-system/ai-types/aiSettings';
 import { assignChat, assignRows, assignedTranslationRowIds, chatBundles, effectiveCaptionRowIds, effectiveChatChoice } from '../aiAssignments';
 import { eligibleRows, rowName } from './endpointRows';
 import { PURPOSES } from './kinds';

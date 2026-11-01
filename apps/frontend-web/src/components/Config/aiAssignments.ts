@@ -1,4 +1,4 @@
-import type { AiAssignments, AiEndpoint, ModelBundle, Purpose } from '../../types/settings.generated';
+import type { AiAssignments, AiEndpoint, ModelBundle, Purpose } from '@rag-system/ai-types/aiSettings';
 import { isLlmService } from '../../types/config';
 
 // What the three uses go to, as the backend reads `ai_assignments`

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../lib/api';
-import type { UserJob } from '../../../types/userJobs.generated';
+import type { UserJob } from '@rag-system/ai-types/userJobs';
 
 const getJob = vi.fn<(id: string) => Promise<UserJob>>();
 vi.mock('../../../services/UserJobService', async (importOriginal) => ({

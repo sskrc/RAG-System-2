@@ -5,10 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { BENCHMARK_PERFORMANCE_COLORS, describeBenchmarkPerformance } from './benchmarkPerformance';
 import styles from './BenchmarkCard.module.css';
 import type { ServiceState } from './serviceState';
-import type { StartupBenchmarkItem } from '../../types/api.generated';
+import type { StartupBenchmarkItem } from '@rag-system/ai-types/aiApi';
 
 
-/** One startup benchmark as `/ai/status` reports it (api.generated.ts). */
+/** One startup benchmark as `/ai/status` reports it (aiApi.generated.ts). */
 export type BenchmarkItem = StartupBenchmarkItem;
 
 /** The tone class of a state (the colours are in the CSS module). */

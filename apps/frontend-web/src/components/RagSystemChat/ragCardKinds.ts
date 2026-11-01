@@ -1,5 +1,5 @@
 import type { ChatCardKinds } from '../AIChat/chatHost';
-import { CHAT_TOOLS } from '../../types/chatTools.generated';
+import { CHAT_TOOLS } from '@rag-system/ai-types/chatTools';
 import OperationCardBody from './OperationCardBody';
 
 /**

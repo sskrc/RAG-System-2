@@ -100,6 +100,7 @@ build_web_apps() {
     web_hash="$(find apps/frontend-web/src apps/frontend-web/preview-runtime apps/frontend-web/index.html \
       apps/frontend-web/vite.config.ts apps/frontend-web/package.json apps/frontend-web/tsconfig*.json \
       apps/ui-kit/src apps/ui-kit/package.json apps/ui-kit/tsconfig*.json \
+      apps/ai-types/src apps/ai-types/package.json apps/ai-types/tsconfig*.json \
       package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc \
       -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
     # The bundle is kept outside the source tree (PA-168), so an unchanged
@@ -116,6 +117,7 @@ build_web_apps() {
       apps/ai-router-admin/vite.config.ts apps/ai-router-admin/package.json apps/ai-router-admin/tsconfig*.json \
       apps/frontend-web/src apps/frontend-web/package.json \
       apps/ui-kit/src apps/ui-kit/package.json apps/ui-kit/tsconfig*.json \
+      apps/ai-types/src apps/ai-types/package.json apps/ai-types/tsconfig*.json \
       package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc \
       -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
     if [[ -f "$AI_ROUTER_ADMIN_UI_DIR/index.html" && -n "$admin_hash" && "$admin_hash" == "$(cat "$admin_marker" 2>/dev/null || true)" ]]; then

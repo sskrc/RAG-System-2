@@ -32,7 +32,10 @@ else
   ln -s "$REPO/node_modules" "$SRC/node_modules"
   for package in $PACKAGES; do
     mkdir "$SRC/$package/node_modules"
-    # A package is a link (a scope's packages are one level down).
+    # A package is a link (a scope's packages are one level down). A package
+    # with no dependency (apps/ai-types before its first install) has no
+    # node_modules to copy.
+    [ -d "$REPO/$package/node_modules" ] || continue
     (cd "$REPO/$package/node_modules" && find . -mindepth 1 -maxdepth 2 -name '.*' -prune -o -type l -print0 |
       xargs -0 -r cp -a --parents -t "$SRC/$package/node_modules")
   done

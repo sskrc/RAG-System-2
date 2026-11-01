@@ -136,9 +136,9 @@ import StorageTreemap from './StorageTreemap';
 import OverlayScrollbar from '@rag-system/ui-kit/components/OverlayScrollbar';
 import DrawerMenuButton from '@rag-system/ui-kit/components/DrawerMenuButton';
 import styles from './Dashboard.module.css';
-import type { HolderSnapshot } from '../../types/arbiter.generated';
+import type { HolderSnapshot } from '@rag-system/ai-types/arbiter';
+import type { AiStatus } from '@rag-system/ai-types/aiApi';
 import type {
-    AiStatus,
     QueueStatus,
     ServiceHealth,
     ServiceHealthReply,

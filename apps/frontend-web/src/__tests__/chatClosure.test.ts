@@ -1,7 +1,7 @@
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { chainTo, closureOf, kitFile, readFromDisk, requestsMadeIn, walk, type ReadSource } from './chatSourceGraph';
+import { chainTo, closureOf, workspaceFile, readFromDisk, requestsMadeIn, walk, type ReadSource } from './chatSourceGraph';
 
 /**
  * What the chat carries with it (ai-router-2026-11-01.md F6a).
@@ -67,9 +67,9 @@ describe('what the chat carries with it', () => {
     it('reaches no routes, client, service, setting, context, router or explorer, and makes no request', () => {
         const roots = walk(chatDir).filter((file) => !isTest(relative(srcDir, file)));
         expect(roots.length).toBeGreaterThan(50);
-        // The kit's files are part of what the chat carries: they are followed
-        // through the package's exports, and they may leak no more than the chat's.
-        expect(leaksOf(roots, readFromDisk, kitFile)).toEqual([]);
+        // The workspace packages' files (the kit, the AI types) are part of what the chat carries: they are followed
+        // through the packages' exports, and they may leak no more than the chat's.
+        expect(leaksOf(roots, readFromDisk, workspaceFile)).toEqual([]);
     });
 
     describe('sees a leak', () => {

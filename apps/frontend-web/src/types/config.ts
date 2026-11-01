@@ -4,14 +4,14 @@ import type { Permission, PublicSettings, Settings } from './settings.generated'
 // The settings' types are made from the backend's table (common/settings.rs):
 // a field there is a field here, and a test fails until this file's source is
 // written again (architecture-review-settings-2026-10-17.md).
+export type { AiEndpoint } from '@rag-system/ai-types/aiSettings';
 export type {
-  AiEndpoint,
-  BackendConfig,
-  BackendType,
-  PublicSettings,
-  SettingError,
-  Settings,
-  StoragePool,
+    BackendConfig,
+    BackendType,
+    PublicSettings,
+    SettingError,
+    Settings,
+    StoragePool,
 } from './settings.generated';
 
 /** What an ACL entry grants (the backend's `Permission`). */

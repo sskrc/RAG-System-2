@@ -16,7 +16,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { isActiveState } from '../../types/jobState';
-import type { JobKind, JobOutput, JobState, UserJob } from '../../types/userJobs.generated';
+import type { JobKind, JobOutput, JobState, UserJob } from '@rag-system/ai-types/userJobs';
 import { useChatHost } from './chatHost';
 import type { Message } from './chatTypes';
 

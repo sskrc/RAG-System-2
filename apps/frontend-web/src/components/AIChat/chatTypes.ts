@@ -1,5 +1,5 @@
-import type { ChatModelRow } from '../../types/api.generated';
-import type { ThinkingLevel } from '../../types/settings.generated';
+import type { ChatModelRow } from '@rag-system/ai-types/aiApi';
+import type { ThinkingLevel } from '@rag-system/ai-types/aiSettings';
 
 
 /**
@@ -158,7 +158,7 @@ export interface Message {
  */
 export type PermissionMode = 'ask' | 'full';
 
-/** One row of `/ai/status` `models.chat.available` (an endpoint-table LLM row; api.generated.ts). */
+/** One row of `/ai/status` `models.chat.available` (an endpoint-table LLM row; aiApi.generated.ts). */
 export type ChatModelOption = ChatModelRow;
 
 /**

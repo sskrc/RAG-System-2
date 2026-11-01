@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AdvancedCapabilities, AdvancedConversion } from '../../../types/userJobs.generated';
+import type { AdvancedCapabilities, AdvancedConversion } from '../../../types/conversionAdvanced.generated';
 import { advancedRequest, containersFor, defaultAdvanced } from './advancedConversion';
 
 /**

@@ -32,7 +32,7 @@ import { QuestionCard, QuestionOutcome } from './QuestionCard';
 import ApprovalCardView from './ApprovalCard';
 import { CardTarget, DiffPreview } from './CardBlocks';
 import { useOpenPanels } from './openPanels';
-import { CHAT_TOOLS, type ToolClass, type ToolJob } from '../../types/chatTools.generated';
+import { CHAT_TOOLS, type ToolClass, type ToolJob } from '@rag-system/ai-types/chatTools';
 import { StreamedThinking } from './ThinkingPanel';
 import { awaitsUser, callEntries, durationText, foldRuns, operationStatus, runSummary, toolNameKey, type TimelineEntry } from './traceTimeline';
 import styles from './ToolTraceView.module.css';

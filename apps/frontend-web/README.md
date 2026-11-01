@@ -46,7 +46,7 @@ lxc exec rag-system-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && pnp
 | `services/` | 変換・高解像度化・設定の API 呼び出しと、楽譜 (MusicXML) の再生・歌声合成ファイルの変換 |
 | `config/` | ビューアが外部のサービス (draw.io・PlantUML・地図タイル・音色データ) を呼んでよいかと、その URL |
 | `locales/` | `ja` と `en` の `translation.json`。コードが使うキーが両方にあることと、両方のキーが揃っていることを `translationKeys.test.ts` が確かめる |
-| `utils/`・`types/`・`shims/` | 小さな関数、型、Node 向けのパッケージをブラウザで動かすための差し替え。Rust の試験が書く生成された型 (`types/*.generated.ts`) もここ |
+| `utils/`・`types/`・`shims/` | 小さな関数、型、Node 向けのパッケージをブラウザで動かすための差し替え。Rust の試験が書く生成された型のうち、RAG-System の答えと設定 (`api.generated.ts`・`settings.generated.ts`・`conversionAdvanced.generated.ts`) はここ。AI の取り決めの型 (チャットのツール・呼び手のツール・arbiter・AI の設定・AI の状態と会話の答え・ジョブ) はパッケージ `apps/ai-types` (`@rag-system/ai-types`) にある |
 | `__tests__/` | `src/` と `apps/ui-kit/src/` を歩いて決まりを確かめる番人 (`style/` は CSS と配色の決まり、`markdown/` はアプリとキットをまたぐ Markdown の試験) |
 
 共通の部品・キーボードショートカット (`shortcuts/`)・テーマ (`theme/`)・Markdown・尺度の変数と基本の CSS・共通の訳は、ワークスペースのパッケージ `apps/ui-kit` (`@rag-system/ui-kit`) にある。アプリのスタイルは `index.css`・`viewers.css`・`widgets.css` で、キットの `styles/` を読み込む。テストは各ディレクトリの `__tests__/` に置き、vitest は Node の環境で動かす (`vitest.config.ts`)。

@@ -397,7 +397,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=-/var/lib/rag-system/dev/frontend-cache -/var/lib/rag-system/dev/pnpm-store -/var/lib/rag-system/dev/pnpm-home -/opt/rag-system/node_modules -/opt/rag-system/apps/frontend-web/node_modules -/opt/rag-system/apps/ai-router-admin/node_modules -/opt/rag-system/apps/ui-kit/node_modules
+ReadWritePaths=-/var/lib/rag-system/dev/frontend-cache -/var/lib/rag-system/dev/pnpm-store -/var/lib/rag-system/dev/pnpm-home -/opt/rag-system/node_modules -/opt/rag-system/apps/frontend-web/node_modules -/opt/rag-system/apps/ai-router-admin/node_modules -/opt/rag-system/apps/ui-kit/node_modules -/opt/rag-system/apps/ai-types/node_modules
 
 [Install]
 WantedBy=multi-user.target

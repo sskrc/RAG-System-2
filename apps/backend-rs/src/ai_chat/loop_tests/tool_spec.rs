@@ -240,12 +240,7 @@ mod tests {
             }
         }
         out.push_str("};\n");
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend-web/src/types/chatTools.generated.ts");
-        if std::env::var_os("RAG_WRITE_GENERATED").is_some() {
-            std::fs::write(&path, &out).unwrap();
-        }
-        let written = std::fs::read_to_string(&path).unwrap_or_default();
-        assert!(written == out, "chatTools.generated.ts is not what the tools make: write it again with RAG_WRITE_GENERATED=1 and commit it");
+        crate::common::source_scan::settle_generated(crate::common::source_scan::GeneratedHome::AiTypes, "chatTools.generated.ts", &out);
     }
 
     /// The prompt tells of the tools offered and of no other: the photo

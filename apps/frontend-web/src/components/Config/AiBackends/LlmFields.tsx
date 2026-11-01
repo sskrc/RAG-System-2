@@ -5,7 +5,7 @@ import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
 import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
 import RowField from './RowField';
 import { hasField } from './kinds';
-import type { ThinkingLevel, ThinkingSupport, ThinkingWire } from '../../../types/settings.generated';
+import type { ThinkingLevel, ThinkingSupport, ThinkingWire } from '@rag-system/ai-types/aiSettings';
 import { triOptions, triState } from './rowEditor';
 import type { RowEditorProps } from './rowEditor';
 import styles from './LlmFields.module.css';

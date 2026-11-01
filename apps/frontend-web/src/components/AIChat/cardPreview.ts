@@ -4,7 +4,7 @@
  * preview that are not shown.
  */
 
-import type { ApprovalCard, CardFormat, CardPreview } from '../../types/hostTools.generated';
+import type { ApprovalCard, CardFormat, CardPreview } from '@rag-system/ai-types/hostTools';
 import type { PendingOperation } from './chatTypes';
 
 type Json = Record<string, unknown>;

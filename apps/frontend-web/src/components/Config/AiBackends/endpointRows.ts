@@ -1,5 +1,5 @@
 import { randomUUID } from '@rag-system/ui-kit/utils/randomId';
-import type { AiAssignments } from '../../../types/settings.generated';
+import type { AiAssignments } from '@rag-system/ai-types/aiSettings';
 import { withoutRow } from '../aiAssignments';
 import { PURPOSES, hasField, kindOf, takesModel } from './kinds';
 import type { AiServiceKind, BackendRow, Purpose, RowField } from './kinds';

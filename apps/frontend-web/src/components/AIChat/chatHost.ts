@@ -1,7 +1,7 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import type { Inode } from '../../types';
-import type { JobKind, UserJob } from '../../types/userJobs.generated';
-import type { ApprovalCard } from '../../types/hostTools.generated';
+import type { JobKind, UserJob } from '@rag-system/ai-types/userJobs';
+import type { ApprovalCard } from '@rag-system/ai-types/hostTools';
 import type { OpenPanels } from './openPanels';
 import type { PendingOperation, PresentedFileItem, ToolTraceItem } from './chatTypes';
 

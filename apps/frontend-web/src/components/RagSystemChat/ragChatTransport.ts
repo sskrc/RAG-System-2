@@ -1,5 +1,5 @@
 import { ApiError, apiClient, apiFetch, apiUrl, routes } from '../../lib/api';
-import type { AiStatus, ChatPreferences, MessageDetails, VoiceTranscript } from '../../types/api.generated';
+import type { AiStatus, ChatPreferences, MessageDetails, VoiceTranscript } from '@rag-system/ai-types/aiApi';
 import type { Inode } from '../../types';
 import { ragSpeech } from '../../lib/speech/ragSpeech';
 import type {

@@ -1,7 +1,13 @@
-//! The TypeScript types of the API's answers, written into the web app by
-//! the test below (architecture-review-api-routes-2026-10-18.md). The web app
-//! read these answers through types it wrote by hand, two or three of them
-//! per answer, which drifted from the structs (AR-83).
+//! The TypeScript types of the API's answers, written by the test below
+//! (architecture-review-api-routes-2026-10-18.md). The web app read these
+//! answers through types it wrote by hand, two or three of them per answer,
+//! which drifted from the structs (AR-83).
+//!
+//! The answers the AI side reads (the AI status, the chat's preferences and
+//! conversations, the AI backends' report: what the chat and the admin screen
+//! of the AI-Router are made of) go to the workspace package `apps/ai-types`;
+//! the web app's own answers stay in its `src/types/api.generated.ts`
+//! (ai-types-package-2026-11-01.md).
 
 #[cfg(test)]
 mod tests {
@@ -37,7 +43,7 @@ mod tests {
     use crate::stores::db::{HistogramSnapshot, WriterHoldSite, WriterHoldSnapshot};
     use crate::stores::photo_store::{ManualStatus, PhotoAsset, PhotoAssetFace, PhotoFaceCluster, PhotoPerson, PhotoPersonGroup};
     use crate::stores::task_queue_store::{FailedTaskView, PendingTaskView, QueueCounts, QueueStatus, RunningTaskView};
-    use std::path::Path;
+    use crate::common::source_scan::{settle_generated, GeneratedHome};
     use ts_rs::TS;
 
     #[test]
@@ -51,8 +57,8 @@ mod tests {
             "// Made from the API's answer types (apps/backend-rs/src/api/response_types.rs)\n\
              // by its test `the_frontend_types_are_generated_from_the_answers`. Not to be\n\
              // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
-             import type { ArbiterSnapshot } from './arbiter.generated';\n\
-             import type { Purpose, ThinkingLevel, ThinkingSupport, ThinkingWire } from './settings.generated';\n\n",
+             import type { ArbiterSnapshot } from '@rag-system/ai-types/arbiter';\n\
+             import type { Reach } from '@rag-system/ai-types/aiApi';\n\n",
         );
         for declaration in [
             // The gallery.
@@ -93,7 +99,6 @@ mod tests {
             ShareListing::decl(&cfg),
             ShareListingTarget::decl(&cfg),
             // The dashboard.
-            Reach::decl(&cfg),
             MusicCapabilities::decl(&cfg),
             MusicLength::decl(&cfg),
             MusicPlan::decl(&cfg),
@@ -120,6 +125,19 @@ mod tests {
             MountStats::decl(&cfg),
             SystemStats::decl(&cfg),
             UsageNode::decl(&cfg),
+        ] {
+            out.push_str(&exported(declaration));
+        }
+        settle_generated(GeneratedHome::Web, "api.generated.ts", &(out.trim_end().to_string() + "\n"));
+        let mut ai = String::from(
+            "// Made from the API's answer types (apps/backend-rs/src/api/response_types.rs)\n\
+             // by its test `the_frontend_types_are_generated_from_the_answers`. Not to be\n\
+             // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
+             import type { Purpose, ThinkingLevel, ThinkingSupport, ThinkingWire } from './aiSettings.generated';\n\n",
+        );
+        for declaration in [
+            // What a service answers to a reach check (the dashboard's, and an AI backend row's).
+            Reach::decl(&cfg),
             // The AI status (the chat's model menu, the dashboard).
             ChatModelKind::decl(&cfg),
             ChatModelRow::decl(&cfg),
@@ -154,14 +172,8 @@ mod tests {
             SessionDetailResponse::decl(&cfg),
             MessageDetails::decl(&cfg),
         ] {
-            out.push_str(&exported(declaration));
+            ai.push_str(&exported(declaration));
         }
-        let out = out.trim_end().to_string() + "\n";
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend-web/src/types/api.generated.ts");
-        if std::env::var_os("RAG_WRITE_GENERATED").is_some() {
-            std::fs::write(&path, &out).unwrap();
-        }
-        let written = std::fs::read_to_string(&path).unwrap_or_default();
-        assert!(written == out, "api.generated.ts is not what the answers make: write it again with RAG_WRITE_GENERATED=1 and commit it");
+        settle_generated(GeneratedHome::AiTypes, "aiApi.generated.ts", &(ai.trim_end().to_string() + "\n"));
     }
 }

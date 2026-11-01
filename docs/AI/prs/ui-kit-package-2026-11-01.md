@@ -98,6 +98,7 @@ kit の部品が引くキーは、`t('…')` と `registry.ts` の `titleKey`/`l
 ## 残り・決めてほしいこと
 
 - **管理画面はまだ `@rag-web` の別名と `server.fs.allow: ['..']` を持つ** (外すのは下の 3 つが済んでから)。kit に置き換えたもの: `SelectMenu`・`useModalLayer`・`ShortcutProvider`・`ThemeProvider`・`randomUUID`・スタイルシート (`global.css` → kit の `styles/global.css`)・共通の訳。まだ frontend-web のソースを読むもの: (1) `components/Config/AiBackends/` の行の編集の部品 (28 ファイル)・`aiAssignments`・`types/config`、(2) 生成された型 `settings.generated`・`arbiter.generated` (`api.generated` も、(1) の `rowStatus`・`benchmarkText` の型として)、(3) (1) の訳 `settings.aiBackends`・`setup.fields.secretConfigured`。
+  - **(2) は [ai-types-package-2026-11-01.md](ai-types-package-2026-11-01.md) (F6g) で済んだ** (生成された型は `apps/ai-types` から読み、管理画面の `@rag-web` から型の分は外れた。(1)・(3) は C5)。以下は F6g の前の記録。
   - **(2) が止めている**: 生成された型は Rust の試験が `apps/frontend-web/src/types/` に書く。部品を kit か別のパッケージへ動かしても、型を読むには frontend-web を読むしかない。決めてほしい: (a) 6 か所の書き先 (上) を新しい置き場に変える (バックエンドの B5 が済んでから、1 行ずつ。型の置き場は、`api.generated` の RAG-System の答えと、AI の型 (`settings`・`arbiter`・`chatTools`・`hostTools`・`userJobs`) を分けるかも含めて)、(b) 旧い道に symlink を残して Rust を触らずに動かす (つなぎ。Rust を直したら symlink を消す)。F6c も `AIChat/` が生成された型 5 つを読むので、同じ決めが要る。
   - (1) の部品は、段 C5 で RAG-System から消える。それまで RAG-System の設定の画面と管理画面が共有するので、動かす先は、管理画面の側 (RAG-System が管理画面を読む形になる) か、kit と別の小さなパッケージ。(2) が決まれば、機械的に動かせる。
 - **`shortcuts/registry.ts` の表の行はアプリの行** (`explorerNav`・`preview`・`player` など)。ディスパッチャと一緒に kit に入ったが、他のアプリ (管理画面・チャット) が自分の行を足す口が無い。表を開いて、アプリが行を足す形にするのが本筋。この段はしていない。

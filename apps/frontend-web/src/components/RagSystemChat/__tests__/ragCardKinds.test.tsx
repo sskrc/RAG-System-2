@@ -7,7 +7,7 @@ import ToolTraceView from '../../AIChat/ToolTraceView';
 import { WithChatHost } from '../../AIChat/__tests__/WithChatHost';
 import { fakeChatHost } from '../../AIChat/__tests__/fakeChatHost';
 import type { ToolTraceItem } from '../../AIChat/chatTypes';
-import { CHAT_TOOLS } from '../../../types/chatTools.generated';
+import { CHAT_TOOLS } from '@rag-system/ai-types/chatTools';
 import { RAG_CARD_KINDS } from '../ragCardKinds';
 
 const noop = () => undefined;

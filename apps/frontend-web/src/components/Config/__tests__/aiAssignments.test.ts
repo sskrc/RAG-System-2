@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assignChat, assignRows, assignedTranslationRowIds, chatBundles, effectiveCaptionRowIds, effectiveChatChoice, effectiveChatRowId, withoutRow } from '../aiAssignments';
-import type { AiEndpoint, ModelBundle } from '../../../types/settings.generated';
+import type { AiEndpoint, ModelBundle } from '@rag-system/ai-types/aiSettings';
 
 const rows: AiEndpoint[] = [
     { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' },

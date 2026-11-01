@@ -7,7 +7,7 @@ import { WithChatHost } from './WithChatHost';
 import { fakeChatHost } from './fakeChatHost';
 import type { ChatCardBodyProps, ChatCardKinds } from '../chatHost';
 import type { ToolTraceItem } from '../chatTypes';
-import type { ApprovalCard } from '../../../types/hostTools.generated';
+import type { ApprovalCard } from '@rag-system/ai-types/hostTools';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

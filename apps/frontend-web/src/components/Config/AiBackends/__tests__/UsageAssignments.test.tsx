@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import UsageAssignments from '../UsageAssignments';
 import { SERVICE_KINDS } from '../kinds';
 import type { BackendRow } from '../kinds';
-import type { AiAssignments, ModelBundle } from '../../../../types/settings.generated';
+import type { AiAssignments, ModelBundle } from '@rag-system/ai-types/aiSettings';
 
 const rows: BackendRow[] = [
     { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'a', id: 'a' },

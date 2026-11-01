@@ -2,7 +2,7 @@
 import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { JobState, UserJob } from '../../../types/userJobs.generated';
+import type { JobState, UserJob } from '@rag-system/ai-types/userJobs';
 import { jobIdsIn, useJobRows } from '../useJobRows';
 import type { JobRow } from '../useJobRows';
 import { fakeChatHost } from './fakeChatHost';

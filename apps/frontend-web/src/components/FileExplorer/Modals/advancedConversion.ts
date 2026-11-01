@@ -5,7 +5,7 @@ import type {
     EncoderKind,
     EncoderOption,
     StreamPlan,
-} from '../../../types/userJobs.generated';
+} from '../../../types/conversionAdvanced.generated';
 import type { RichStream } from '../richMetadata';
 
 /**

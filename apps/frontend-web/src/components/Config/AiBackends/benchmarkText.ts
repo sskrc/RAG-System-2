@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import type { StartupBenchmarkItem } from '../../../types/api.generated';
+import type { StartupBenchmarkItem } from '@rag-system/ai-types/aiApi';
 
 export type Tone = 'good' | 'bad' | 'quiet';
 

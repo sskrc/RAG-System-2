@@ -1575,44 +1575,50 @@ mod tests {
         assert_eq!(sanitize_name_piece("a/b\"c", "x"), "a_b_c");
     }
 
-    /// The frontend's types are this module's: made by this test.
+    /// The frontend's types are this module's: made by this test. The jobs the
+    /// chat lists and follows (`ChatHost.jobs`) are an agreement of the AI's,
+    /// so they go to the AI package; the advanced conversion's are the web
+    /// app's alone (ai-types-package-2026-11-01.md).
     #[test]
     fn the_frontend_types_are_generated_from_the_jobs() {
+        use crate::common::source_scan::{settle_generated, GeneratedHome};
         use ts_rs::TS;
         let cfg = ts_rs::Config::new().with_large_int("number");
         let exported = |declaration: String| match declaration.strip_prefix("type ") {
             Some(rest) => format!("export type {rest}\n\n"),
             None => format!("{}\n\n", declaration.replacen("\ntype ", "\nexport type ", 1)),
         };
-        let mut out = String::from(
+        let file = |header: &str, declarations: Vec<String>| {
+            let mut out = String::from(header);
+            for declaration in declarations {
+                out.push_str(&exported(declaration));
+            }
+            out.trim_end().to_string() + "\n"
+        };
+        let jobs = file(
             "// Made from apps/backend-rs/src/services/user_jobs/mod.rs by its test\n\
              // `the_frontend_types_are_generated_from_the_jobs`. Not to be edited:\n\
              // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n",
+            vec![JobKind::decl(&cfg), JobState::decl(&cfg), UserJob::decl(&cfg), JobOutput::decl(&cfg)],
         );
+        settle_generated(GeneratedHome::AiTypes, "userJobs.generated.ts", &jobs);
         use conversion_advanced::{
             AdvancedCapabilities, AdvancedConversion, AdvancedLimits, ContainerOption, EncoderKind, EncoderOption, StreamPlan,
         };
-        for declaration in [
-            JobKind::decl(&cfg),
-            JobState::decl(&cfg),
-            UserJob::decl(&cfg),
-            JobOutput::decl(&cfg),
-            StreamPlan::decl(&cfg),
-            AdvancedConversion::decl(&cfg),
-            ContainerOption::decl(&cfg),
-            EncoderKind::decl(&cfg),
-            EncoderOption::decl(&cfg),
-            AdvancedLimits::decl(&cfg),
-            AdvancedCapabilities::decl(&cfg),
-        ] {
-            out.push_str(&exported(declaration));
-        }
-        let out = out.trim_end().to_string() + "\n";
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend-web/src/types/userJobs.generated.ts");
-        if std::env::var_os("RAG_WRITE_GENERATED").is_some() {
-            std::fs::write(&path, &out).unwrap();
-        }
-        let written = std::fs::read_to_string(&path).unwrap_or_default();
-        assert!(written == out, "userJobs.generated.ts is not what the jobs make: write it again with RAG_WRITE_GENERATED=1 and commit it");
+        let advanced = file(
+            "// Made from apps/backend-rs/src/services/user_jobs/conversion_advanced.rs by the test\n\
+             // `the_frontend_types_are_generated_from_the_jobs` (user_jobs/mod.rs). Not to be edited:\n\
+             // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n",
+            vec![
+                StreamPlan::decl(&cfg),
+                AdvancedConversion::decl(&cfg),
+                ContainerOption::decl(&cfg),
+                EncoderKind::decl(&cfg),
+                EncoderOption::decl(&cfg),
+                AdvancedLimits::decl(&cfg),
+                AdvancedCapabilities::decl(&cfg),
+            ],
+        );
+        settle_generated(GeneratedHome::Web, "conversionAdvanced.generated.ts", &advanced);
     }
 }

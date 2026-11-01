@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AdvancedCapabilities, ContainerOption } from '../../../types/userJobs.generated';
+import type { AdvancedCapabilities, ContainerOption } from '../../../types/conversionAdvanced.generated';
 import {
     advancedRequest,
     containersFor,

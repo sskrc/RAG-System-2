@@ -1,6 +1,6 @@
 import { apiUrl, routes } from '../../../lib/api';
 import { useApiResource } from '../../../hooks/useApiResource';
-import type { AiBackendRow, AiBackendsReport } from '../../../types/api.generated';
+import type { AiBackendRow, AiBackendsReport } from '@rag-system/ai-types/aiApi';
 
 /**
  * What the backend knows about each saved row right now: the answers the

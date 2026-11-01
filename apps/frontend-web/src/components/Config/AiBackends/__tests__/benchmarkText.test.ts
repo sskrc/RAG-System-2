@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
 import { benchmarkChip } from '../benchmarkText';
-import type { StartupBenchmarkItem } from '../../../../types/api.generated';
+import type { StartupBenchmarkItem } from '@rag-system/ai-types/aiApi';
 
 // The key is the text: the chip's words are the locale's, and the figure is the item's own.
 const t = ((key: string) => key) as unknown as TFunction;
