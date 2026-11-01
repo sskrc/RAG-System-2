@@ -14,12 +14,12 @@ ASSETS_CONTAINER_CACHE=/var/lib/rag-system/assets-cache
 # The native bundles this node takes, as assets-dist.py selectors: its machine,
 # the backends of the GPUs the container has (probe_container_gpus; CPU
 # always, Vulkan beside a GPU's own, for the GPUs its own build does not run
-# on), and the components it runs (the embedding server on a main node,
+# on), and the components it runs (the embedding server where there is one,
 # whisper where it is installed).
 native_selection() {
   local -a components=() backends=(cpu)
   local kind
-  [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] || components+=(llama)
+  embedding_server_installed && components+=(llama)
   [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] && components+=(whisper)
   (( ${#components[@]} > 0 )) || return 0
   components+=(source)

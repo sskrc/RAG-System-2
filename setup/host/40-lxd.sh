@@ -353,7 +353,7 @@ caddy_proxy_protocol_ready() {
 
 configure_lxd_proxies() {
   log "Configuring LXD proxy devices"
-  local proxy_protocol=false app_connect="$APP_SERVICE_PORT" auth_connect="$AUTHENTIK_SERVICE_PORT" ai_connect="$AI_GATEWAY_PORT"
+  local proxy_protocol=false app_connect="$APP_SERVICE_PORT" auth_connect="$AUTHENTIK_SERVICE_PORT" ai_connect="$AI_ROUTER_PORT"
   if caddy_proxy_protocol_ready; then
     proxy_protocol=true
     app_connect="$CADDY_PROXY_PORT_APP"
@@ -365,17 +365,19 @@ configure_lxd_proxies() {
   lxc config device remove "$LXD_CONTAINER_NAME" rag_app_custom >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" rag_auth_custom >/dev/null 2>&1 || true
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    # AI ノードが外へ開けるのは AI ゲートウェイの 1 ポートだけ
+    # AI ノードが外へ開けるのは AI-Router の 1 ポートだけ
     lxc config device remove "$LXD_CONTAINER_NAME" rag_app >/dev/null 2>&1 || true
     lxc config device remove "$LXD_CONTAINER_NAME" rag_auth >/dev/null 2>&1 || true
   else
     upsert_proxy "$LXD_CONTAINER_NAME" rag_app "$PUBLIC_BIND_ADDRESS" "$APP_SERVICE_PORT" "$app_connect" "$proxy_protocol"
     upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$auth_connect" "$proxy_protocol"
   fi
-  if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
-    upsert_proxy "$LXD_CONTAINER_NAME" rag_ai "$PUBLIC_BIND_ADDRESS" "$AI_GATEWAY_PORT" "$ai_connect" "$proxy_protocol"
+  # rag_ai was the AI gateway's port; the device of AI-Router's is rag_ai_router.
+  lxc config device remove "$LXD_CONTAINER_NAME" rag_ai >/dev/null 2>&1 || true
+  if [[ "${AI_ROUTER_PUBLIC:-false}" == "true" ]]; then
+    upsert_proxy "$LXD_CONTAINER_NAME" rag_ai_router "$PUBLIC_BIND_ADDRESS" "$AI_ROUTER_PORT" "$ai_connect" "$proxy_protocol"
   else
-    lxc config device remove "$LXD_CONTAINER_NAME" rag_ai >/dev/null 2>&1 || true
+    lxc config device remove "$LXD_CONTAINER_NAME" rag_ai_router >/dev/null 2>&1 || true
   fi
   # AI ノードに SMB は無い (FS_SMB_ENABLED は source_config で false に固定)
   # SMB clients (Windows in particular) only speak port 445, so the host

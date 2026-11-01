@@ -10,34 +10,28 @@ print_summary() {
   fi
 
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    local gateway_url service
-    gateway_url="http://$PUBLIC_BIND_ADDRESS:$AI_GATEWAY_PORT"
+    local router_url="${AI_ROUTER_PUBLIC_URL%/}"
     cat <<EOF
 
-AI node deployment complete (RAG_NODE_ROLE=ai).
+AI node deployment complete (RAG_NODE_ROLE=ai). This node runs AI-Router.
 
-AI gateway:    $gateway_url   (GET /healthz is open; everything else needs an API key)
-API keys:      AI_GATEWAY_API_KEYS in $(host_secrets_file) (or your config)
+AI-Router:     $router_url   (upstream $PUBLIC_BIND_ADDRESS:$AI_ROUTER_PORT; GET /healthz is open; everything else needs a token)
+Admin screen:  $router_url/ui/   (the admin token below)
 $data_summary
 
-Register these on the MAIN node (管理画面 → AI設定 → AIサービス エンドポイント),
-one row per service, with a group name that is NOT used by the main node's GPU (e.g. remote1),
-and one of the keys above in the row's API key:
 EOF
-    while read -r service _; do
-      [[ -n "$service" ]] || continue
-      printf '  %-9s %s/%s\n' "$service" "$gateway_url" "$service"
-    done < <(ai_gateway_services)
+    print_ai_router_token_notice
     cat <<EOF
-
-Check from the main node:
-  curl -fsS $gateway_url/healthz
-  curl -fsS -H "Authorization: Bearer <key>" $gateway_url/ollama/api/version
+Check:
+  curl -fsS $router_url/healthz
+  curl -fsS -H "Authorization: Bearer <token>" $router_url/v1/capabilities
 
 Useful commands:
-  lxc exec $LXD_CONTAINER_NAME -- systemctl status caddy ollama $(ai_service_units | tr '\n' ' ')
+  lxc exec $LXD_CONTAINER_NAME -- ai_router token list
+  lxc exec $LXD_CONTAINER_NAME -- systemctl status caddy rag-ai-router ollama $(ai_service_units | tr '\n' ' ')
 
 EOF
+    print_ai_router_plain_http_warning
     return
   fi
 
@@ -58,6 +52,7 @@ Useful commands:
   lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-frontend-dev
 
 EOF
+    print_ai_router_summary
     print_plain_http_warning
     return
   fi
@@ -88,7 +83,58 @@ Useful commands:
   lxc exec $LXD_CONTAINER_NAME -- docker compose -p ragstack -f /etc/rag-system/support-services/docker-compose.yml ps
 
 EOF
+  print_ai_router_summary
   print_plain_http_warning
+}
+
+# The admin's first token, once: it is not kept anywhere, and the router keeps
+# only its hash. Nothing when this run made none (an earlier one did).
+print_ai_router_token_notice() {
+  if [[ -n "$FIRST_AI_ROUTER_ADMIN_TOKEN" ]]; then
+    cat <<EOF
+AI-Router's admin token (shown this once; only its hash is kept):
+
+  $FIRST_AI_ROUTER_ADMIN_TOKEN
+
+  Paste it into the admin screen. To make another, or if this is lost, in the container:
+  echo '{"admin": true}' | ai_router token create --name <name> --policy -
+
+EOF
+  else
+    cat <<EOF
+AI-Router has an admin token from an earlier setup (not shown again). To make another:
+  echo '{"admin": true}' | lxc exec -T $LXD_CONTAINER_NAME -- ai_router token create --name <name> --policy -
+
+EOF
+  fi
+}
+
+# AI-Router on a node that has the backend too: where it is, and its token.
+print_ai_router_summary() {
+  ai_router_installed || return 0
+  local opened="127.0.0.1:$AI_ROUTER_LISTEN_PORT in the container (not opened)"
+  [[ "${AI_ROUTER_PUBLIC:-false}" != "true" ]] || opened="${AI_ROUTER_PUBLIC_URL%/}  (upstream $PUBLIC_BIND_ADDRESS:$AI_ROUTER_PORT)"
+  cat <<EOF
+AI-Router:     $opened
+Admin screen:  $([[ "${AI_ROUTER_PUBLIC:-false}" == "true" && "${AI_ROUTER_ADMIN_PUBLIC:-true}" == "true" ]] && printf '%s/ui/' "${AI_ROUTER_PUBLIC_URL%/}" || printf 'not opened (AI_ROUTER_PUBLIC / AI_ROUTER_ADMIN_PUBLIC)')
+RAG-System's use of it (read from 段 C1 on): AI_ROUTER_URL $AI_ROUTER_URL, token in $AI_ROUTER_TOKENS_DIR/rag-system in the container
+
+EOF
+  print_ai_router_token_notice
+}
+
+# AI-Router has a token on every path but /healthz and the screen, and a plain-http
+# URL sends it in the clear.
+print_ai_router_plain_http_warning() {
+  [[ "${AI_ROUTER_PUBLIC_URL,,}" == http://* ]] || return 0
+  cat <<EOF
+WARNING: AI_ROUTER_PUBLIC_URL ($AI_ROUTER_PUBLIC_URL) が平文の http です。
+  トークンも、AI に送る内容 (利用者のファイルを含みます) も暗号化されずに流れます。
+  インターネットや信頼できない経路に開く前に、TLS を終端するプロキシをこのホストの前に置き
+  ($PUBLIC_BIND_ADDRESS:$AI_ROUTER_PORT へ中継)、AI_ROUTER_PUBLIC_URL をその https:// の URL にして
+  ./async-setup.sh を流し直してください。詳しくは docs/setup.md の「AI-Router を開く」。
+
+EOF
 }
 
 # With a plain-HTTP APP_PUBLIC_URL (the default), the session cookie has no

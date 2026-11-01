@@ -84,11 +84,6 @@ resolve_setup_secrets() {
     filled+=("$name")
   done
 
-  # ゲートウェイの鍵は Caddyfile に書く前に、ここで形を確かめる (運用者が書いた値もある)。
-  if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
-    ai_gateway_api_keys >/dev/null
-  fi
-
   for name in "${filled[@]}"; do
     set_host_secret "$target" "$name" "${!name}"
   done

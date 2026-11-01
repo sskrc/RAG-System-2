@@ -93,6 +93,7 @@ config_reader() {
     /etc/rag-system/index-worker.env) printf 'unit rag-index-worker\n' ;;
     /etc/rag-system/whisper.env) printf 'unit rag-whisper\n' ;;
     /etc/rag-system/embedding.env) printf 'unit rag-llama-embedding\n' ;;
+    /etc/rag-system/ai-router.toml | /etc/rag-system/ai-router.env) printf 'unit rag-ai-router\n' ;;
     # Every mode of the ai-worker reads it, whatever protocol it speaks (the
     # runtime, not the family: Kokoro and the separator are modes too).
     /etc/rag-system/ai-worker.env)

@@ -71,59 +71,83 @@ ai_service_units() {
   return 0
 }
 
+# Whether this node runs AI-Router (INSTALL_AI_ROUTER: on by default, forced on
+# by RAG_NODE_ROLE=ai).
+ai_router_installed() {
+  [[ "${INSTALL_AI_ROUTER:-true}" == "true" ]]
+}
+
+# Where the tokens the setup made for another program stay in the container (the
+# one for the RAG-System of this machine, make_first_ai_router_tokens). The
+# admin's is shown once and kept nowhere.
+AI_ROUTER_TOKENS_DIR=/etc/rag-system/ai-router-tokens
+
+# The policy of the token the RAG-System of this machine uses: every model and
+# service, the classes from the most urgent down (it asks for windows for its
+# background work), a place for the files it hands over. No tool of the turn is
+# on, and not the admin's: the turn API's tools are the app's to choose (C3).
+ai_router_app_policy() {
+  printf '%s' '{"models": ["*"], "services": ["llm", "embedding", "whisper", "ocr", "faces", "clip", "tts", "separation", "upscale", "image-gen", "music"], "max_class": "interactive", "concurrency": {"interactive": 8, "user_job": 4, "batch": 4}, "files_bytes": 21474836480, "files_ttl_seconds": 3600, "rate_per_minute": 6000}'
+}
+
+# Whether this node has the embedding server (rag-llama-embedding): the backend
+# searches with it, AI-Router serves it as a row of its table
+# (ai-router-2026-11-01.md section 9).
+embedding_server_installed() {
+  [[ "${INSTALL_BACKEND:-true}" == "true" ]] || ai_router_installed
+}
+
 # The app's own units on this node (the AI services' are ai_service_units):
 # the converter broker's socket (the Whisper service's ffmpeg runs through it
-# on an AI node too), on a main node with the backend the embedding server,
-# the backend and the index worker, and the Vite server of a dev setup. The
-# installer starts them (start_app_units); a dev setup's host stops them
-# before it mounts the tree again (stop_dev_units).
+# on an AI node too), the embedding server where there is one, on a main node
+# with the backend the backend and the index worker, AI-Router, and the Vite
+# server of a dev setup. The installer starts them (start_app_units); a dev
+# setup's host stops them before it mounts the tree again (stop_dev_units).
 app_units() {
   printf '%s\n' rag-convert.socket
+  embedding_server_installed && printf '%s\n' rag-llama-embedding
   if [[ "${RAG_NODE_ROLE:-full}" != "ai" && "${INSTALL_BACKEND:-true}" == "true" ]]; then
-    printf '%s\n' rag-llama-embedding rag-backend rag-index-worker
+    printf '%s\n' rag-backend rag-index-worker
   fi
+  ai_router_installed && printf '%s\n' rag-ai-router
   if [[ "${DEV_MODE:-false}" == "true" && "${INSTALL_FRONTEND:-true}" == "true" ]]; then
     printf '%s\n' rag-frontend-dev
   fi
+  return 0
 }
 
-# AI ゲートウェイが公開するサービスを「service upstream(host:port)」で1行ずつ出す。
-# 入れたものだけ。パスは /<service>/ で、そのまま ai_endpoints の service 名と一致する。
-# Ollama は OLLAMA_HOST で待ち受ける。ai-worker のモードと Whisper はループバックだけで
-# 待ち受け、鍵を確かめない (確かめるのはゲートウェイ、ai-backend-api-keys-2026-10-28.md)。
-ai_gateway_services() {
-  local ollama_hostport name install port runtime
-  ollama_hostport="${OLLAMA_HOST:-127.0.0.1:11434}"
+# The first table of AI-Router's endpoints, as the JSON `ai_router endpoints
+# import --if-empty` takes: one row for each service this node installed (the
+# list's, as the backend's default table has them: its address on this machine,
+# the list's model for an LLM, the group gpu1), and the embedding server, which
+# AI-Router serves (the key of its server is AI_ROUTER_EMBEDDING_KEY, kept out of
+# the command line). A test holds this to rag_core::config::default_ai_endpoints.
+# Ollama is where OLLAMA_HOST binds (0.0.0.0 is this machine).
+ai_router_default_endpoints() {
+  local ollama_hostport="${OLLAMA_HOST:-127.0.0.1:11434}"
   ollama_hostport="${ollama_hostport#http://}"
   ollama_hostport="${ollama_hostport#https://}"
   [[ "$ollama_hostport" == 0.0.0.0:* ]] && ollama_hostport="127.0.0.1:${ollama_hostport#0.0.0.0:}"
-  while read -r name _ _ install port _ runtime; do
-    ai_service_installed "$install" || continue
-    case "$runtime" in
-      ollama) printf '%s %s\n' "$name" "$ollama_hostport" ;;
-      ai-worker | whisper) printf '%s 127.0.0.1:%s\n' "$name" "$port" ;;
-    esac
-  done < <(ai_services)
-  return 0
-}
+  python3 - "$AI_SERVICES_MANIFEST" "$(installed_ai_services)" "$ollama_hostport" <<'PY'
+import json, os, sys
 
-# AI ゲートウェイが受ける鍵 (AI_GATEWAY_API_KEYS、カンマ区切り) を 1 行に 1 つ出す。
-# 鍵の文字は RFC 6750 の b64token (A-Z a-z 0-9 - . _ ~ + / と末尾の =) だけ。
-# Caddy の header の照合では * が「何でも」になり、" は Caddyfile を壊すので、
-# それ以外の文字を含む鍵や、鍵が 1 つも無いときは止める。
-ai_gateway_api_keys() {
-  local key count=0
-  local -a keys=()
-  IFS=',' read -r -a keys <<<"${AI_GATEWAY_API_KEYS:-}"
-  for key in "${keys[@]}"; do
-    key="${key#"${key%%[![:space:]]*}"}"
-    key="${key%"${key##*[![:space:]]}"}"
-    [[ -n "$key" ]] || continue
-    [[ "$key" =~ ^[A-Za-z0-9._~+/-]+=*$ ]] ||
-      die "AI_GATEWAY_API_KEYS に使えない文字を含む鍵があります (使えるのは A-Z a-z 0-9 - . _ ~ + / と末尾の =)"
-    printf '%s\n' "$key"
-    count=$((count + 1))
-  done
-  ((count > 0)) || die "AI_GATEWAY_API_KEYS が空です。AI ゲートウェイは鍵なしでは開きません"
-  return 0
+manifest, installed, ollama = sys.argv[1], set(sys.argv[2].split()), sys.argv[3]
+rows = []
+for service in json.load(open(manifest))["services"]:
+    name, port = service["name"], service.get("port")
+    if service.get("runtime") is None or port is None:
+        continue
+    if name != "embedding" and (service.get("install") is None or name not in installed):
+        continue
+    url = f"http://{ollama}" if service["runtime"] == "ollama" else f"http://127.0.0.1:{port}"
+    row = {"service": name, "url": url, "group": "gpu1"}
+    if service.get("model"):
+        row["model"] = service["model"]
+    if name == "embedding":
+        row["model"] = "bge-m3"
+        if os.environ.get("AI_ROUTER_EMBEDDING_KEY"):
+            row["api_key"] = os.environ["AI_ROUTER_EMBEDDING_KEY"]
+    rows.append(row)
+print(json.dumps(rows))
+PY
 }

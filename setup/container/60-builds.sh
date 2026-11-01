@@ -44,67 +44,119 @@ cargo_build() {
 }
 
 build_backend() {
-  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    # An AI node has no backend: the Whisper service and the converter
-    # broker's run are rag-core's (core/), built without the backend's crate
-    # (architecture-review-workspace-2026-10-19.md). rag_convert_run: the
-    # Whisper service's ffmpeg runs through the converter broker (SC-18).
-    [[ "$INSTALL_AI_WHISPER" == "true" ]] || return 0
-    log "Building the Whisper service (rag-core only, AI node)"
-    cargo_build -p rag-core --bin whisper_service --bin rag_convert_run
+  if [[ "$INSTALL_BACKEND" != "true" ]]; then
+    # An AI node has no backend: what it runs is built without the backend's
+    # crate (architecture-review-workspace-2026-10-19.md). rag-core's: the
+    # embedding server's launcher, the Whisper service and the converter
+    # broker's run (the Whisper service's ffmpeg runs through it, SC-18).
+    # AI-Router's (router/): ai_router and its picture child ai_router_image,
+    # which it takes from beside itself.
+    local -a core_bins=() router_bins=() selection=()
+    embedding_server_installed && core_bins+=(--bin llama-native-launcher)
+    [[ "$INSTALL_AI_WHISPER" == "true" ]] && core_bins+=(--bin whisper_service --bin rag_convert_run)
+    ai_router_installed && router_bins+=(--bin ai_router --bin ai_router_image)
+    ((${#core_bins[@]} == 0)) || selection+=(-p rag-core "${core_bins[@]}")
+    ((${#router_bins[@]} == 0)) || selection+=(-p ai-router "${router_bins[@]}")
+    ((${#selection[@]} > 0)) || return 0
+    log "Building the programs of a node without the backend: ${selection[*]}"
+    cargo_build "${selection[@]}"
     return
   fi
-  [[ "$INSTALL_BACKEND" == "true" ]] || return 0
   log "Building native Rust Backend"
   cargo_build --workspace --bins
 }
 
-build_frontend() {
-  [[ "$INSTALL_FRONTEND" == "true" ]] || return 0
-  log "Building Frontend with native pnpm"
+# The web apps of a production tree: the frontend (INSTALL_FRONTEND, published
+# as the site Caddy serves) and AI-Router's admin screen (ai_router_installed,
+# published for the router to serve at /ui/). The tree is one pnpm workspace
+# (pnpm-workspace.yaml, one pnpm-lock.yaml at its root;
+# pnpm-workspace-2026-11-01.md): the install is the workspace's, narrowed to the
+# apps that are to be built (`--filter <app>...`: the app and what it uses, as
+# the ui-kit), in one command, and each build is its app's. A node with the
+# frontend only gets no admin screen's packages, and an AI node no frontend's.
+build_web_apps() {
+  local web=false admin=false
+  [[ "$INSTALL_FRONTEND" == "true" ]] && web=true
+  ai_router_installed && admin=true
+  [[ "$web" == "true" || "$admin" == "true" ]] || return 0
+  log "Building the web apps with native pnpm (frontend: $web, AI-Router admin: $admin)"
   install_frontend_toolchain
   mkdir -p /var/lib/rag-system/pnpm-store
-  # The tree is one pnpm workspace (pnpm-workspace.yaml, one pnpm-lock.yaml at
-  # its root; pnpm-workspace-2026-11-01.md): the install is the workspace's,
-  # the build is the web app's.
   cd /opt/rag-system
   pnpm config set store-dir /var/lib/rag-system/pnpm-store
-  # Skip the whole build when nothing that feeds it changed (same idea as the
-  # venv marker below). Before this every setup run paid tsc + Rollup and
-  # copied the 450 MB public/ tree into dist/ (efficiency-fixes-2026-09-19.md 段 7).
-  local build_hash build_marker
-  # Content hash of everything the bundle depends on (git is not available in
-  # the container, so hash the files themselves).
-  build_hash="$(find apps/frontend-web/src apps/frontend-web/preview-runtime apps/frontend-web/index.html \
+  # Skip a build when nothing that feeds it changed (same idea as the venv marker
+  # below). Before this every setup run paid tsc + Rollup and copied the 450 MB
+  # public/ tree into dist/ (efficiency-fixes-2026-09-19.md 段 7). The hash is the
+  # content of everything the bundle depends on (git is not available in the
+  # container, so hash the files themselves).
+  local web_hash="" admin_hash="" web_marker=/var/lib/rag-system/frontend-build.sha256
+  local admin_marker=/var/lib/rag-system/ai-router-admin-build.sha256
+  local web_stale=false admin_stale=false
+  local -a filters=()
+  if [[ "$web" == "true" ]]; then
+    web_hash="$(find apps/frontend-web/src apps/frontend-web/preview-runtime apps/frontend-web/index.html \
       apps/frontend-web/vite.config.ts apps/frontend-web/package.json apps/frontend-web/tsconfig*.json \
+      apps/ui-kit/src apps/ui-kit/package.json apps/ui-kit/tsconfig*.json \
       package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc \
       -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
-  build_marker=/var/lib/rag-system/frontend-build.sha256
-  # The bundle is kept outside the source tree (PA-168), so an unchanged
-  # frontend is not rebuilt after the tree is replaced.
-  local bundle="$FRONTEND_STATE_DIR/bundle"
-  mkdir -p "$FRONTEND_STATE_DIR"
-  if [[ -f "$bundle/index.html" && -n "$build_hash" && "$build_hash" == "$(cat "$build_marker" 2>/dev/null || true)" ]]; then
-    log "Frontend build is up to date; skipping pnpm install/build"
-  else
+    # The bundle is kept outside the source tree (PA-168), so an unchanged
+    # frontend is not rebuilt after the tree is replaced.
+    if [[ -f "$FRONTEND_STATE_DIR/bundle/index.html" && -n "$web_hash" && "$web_hash" == "$(cat "$web_marker" 2>/dev/null || true)" ]]; then
+      log "Frontend build is up to date; skipping pnpm install/build"
+    else
+      web_stale=true
+      filters+=(--filter 'frontend-web...')
+    fi
+  fi
+  if [[ "$admin" == "true" ]]; then
+    admin_hash="$(find apps/ai-router-admin/src apps/ai-router-admin/public apps/ai-router-admin/index.html \
+      apps/ai-router-admin/vite.config.ts apps/ai-router-admin/package.json apps/ai-router-admin/tsconfig*.json \
+      apps/ui-kit/src apps/ui-kit/package.json apps/ui-kit/tsconfig*.json \
+      package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc \
+      -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
+    if [[ -f "$AI_ROUTER_ADMIN_UI_DIR/index.html" && -n "$admin_hash" && "$admin_hash" == "$(cat "$admin_marker" 2>/dev/null || true)" ]]; then
+      log "AI-Router admin build is up to date; skipping pnpm install/build"
+    else
+      admin_stale=true
+      filters+=(--filter 'ai-router-admin...')
+    fi
+  fi
+  if ((${#filters[@]} > 0)); then
     # dist may be the link to the published site left by an earlier run on
     # this tree; vite must not empty that.
     [[ -L apps/frontend-web/dist ]] && rm -f apps/frontend-web/dist
-    pnpm install --frozen-lockfile
-    (cd apps/frontend-web && pnpm build)
-    rm -rf "$bundle.new" "$bundle.old"
-    cp -a apps/frontend-web/dist "$bundle.new"
-    [[ -e "$bundle" ]] && mv "$bundle" "$bundle.old"
-    mv "$bundle.new" "$bundle"
-    rm -rf "$bundle.old"
-    printf '%s\n' "$build_hash" >"$build_marker"
+    pnpm install --frozen-lockfile "${filters[@]}"
   fi
-  # Publish the bundle plus public/ (vite.config.ts sets copyPublicDir=false)
-  # as a new site directory, then point "current" (Caddy's root) at it in one
-  # rename, so the site never disappears while it is replaced. public/ is
-  # hard-linked from the tree (instant, no second copy on disk); a copy when
-  # the two live on different filesystems.
-  local site
+  [[ "$web_stale" == "true" ]] && build_frontend_site "$web_hash" "$web_marker"
+  if [[ "$admin_stale" == "true" ]]; then
+    (cd apps/ai-router-admin && pnpm build)
+    publish_ai_router_admin /opt/rag-system/apps/ai-router-admin/dist
+    printf '%s\n' "$admin_hash" >"$admin_marker"
+  fi
+  [[ "$web" == "true" ]] && publish_frontend_site
+  return 0
+}
+
+# The frontend's build, kept as a bundle outside the tree.
+build_frontend_site() {  # <content hash> <marker file>
+  local bundle="$FRONTEND_STATE_DIR/bundle"
+  mkdir -p "$FRONTEND_STATE_DIR"
+  (cd apps/frontend-web && pnpm build)
+  rm -rf "$bundle.new" "$bundle.old"
+  cp -a apps/frontend-web/dist "$bundle.new"
+  [[ -e "$bundle" ]] && mv "$bundle" "$bundle.old"
+  mv "$bundle.new" "$bundle"
+  rm -rf "$bundle.old"
+  printf '%s\n' "$1" >"$2"
+}
+
+# Publish the bundle plus public/ (vite.config.ts sets copyPublicDir=false) as a
+# new site directory, then point "current" (Caddy's root) at it in one
+# rename, so the site never disappears while it is replaced. public/ is
+# hard-linked from the tree (instant, no second copy on disk); a copy when
+# the two live on different filesystems.
+publish_frontend_site() {
+  local bundle="$FRONTEND_STATE_DIR/bundle" site
   site="$(mktemp -d "$FRONTEND_STATE_DIR/site.XXXXXX")"
   chmod 0755 "$site"
   cp -al "$bundle/." "$site/" 2>/dev/null || cp -a "$bundle/." "$site/"
@@ -262,7 +314,8 @@ path_is_root_only() {  # <path>
 REALESRGAN_MACHINES=(x86_64)
 
 install_realesrgan_native() {
-  [[ "$INSTALL_BACKEND" == "true" ]] || return 0
+  # The upscaler is the backend's and AI-Router's (its upscale jobs).
+  [[ "$INSTALL_BACKEND" == "true" ]] || ai_router_installed || return 0
   if [[ " ${REALESRGAN_MACHINES[*]} " != *" $(uname -m) "* ]]; then
     log "realesrgan-ncnn-vulkan has no build for $(uname -m); upscaling is not offered"
     return 0

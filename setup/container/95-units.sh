@@ -21,13 +21,18 @@ write_systemd_services() {
   log "Writing systemd services"
   require_private_pids
   ensure_ai_service_user
-  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
+  # AI-Router starts its converters (ffmpeg, yt-dlp, the picture child) and its
+  # stdio MCP servers from root, as these users, like the backend.
+  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]] || ai_router_installed; then
     ensure_converter_user
     ensure_mcp_user
-  else
-    # An AI node has no backend: the units of one that was here stop.
-    systemctl disable --now rag-llama-embedding rag-backend rag-index-worker >/dev/null 2>&1 || true
   fi
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
+    # An AI node has no backend: the units of one that was here stop.
+    systemctl disable --now rag-backend rag-index-worker >/dev/null 2>&1 || true
+  fi
+  embedding_server_installed || systemctl disable --now rag-llama-embedding >/dev/null 2>&1 || true
+  ai_router_installed || systemctl disable --now rag-ai-router >/dev/null 2>&1 || true
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     ensure_frontend_dev_user
     ensure_dev_build_user
@@ -35,6 +40,7 @@ write_systemd_services() {
     systemctl disable --now rag-frontend-dev >/dev/null 2>&1 || true
   fi
   mkdir -p "$AI_WORKER_RUNTIME_DIR"
+  prepare_ai_router_data_dir
   write_app_units
 
   # What lies outside the data directory, hidden from these units by a drop-in
@@ -42,6 +48,7 @@ write_systemd_services() {
   # when storage is added in the settings; the units are started below.
   [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] || install_storage_hide_tool
   apply_storage_hide
+  install_ai_router_cli
 
   write_loopback_guard require
   start_loopback_guard
@@ -85,10 +92,10 @@ write_app_units() {
   llama_embedding_exec="$BACKEND_TARGET_DIR/release/llama-native-launcher"
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
     # AI ノード: バックエンド系ユニットは書かない
-    drop_file /etc/systemd/system/rag-llama-embedding.service \
-      /etc/systemd/system/rag-backend.service \
+    drop_file /etc/systemd/system/rag-backend.service \
       /etc/systemd/system/rag-index-worker.service
-  else
+  fi
+  if embedding_server_installed; then
   emit_file /etc/systemd/system/rag-llama-embedding.service 0644 <<EOF
 [Unit]
 Description=RAG System llama.cpp Embedding Server
@@ -116,7 +123,11 @@ $(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "-/run/rag-system/native-backends/llam
 [Install]
 WantedBy=multi-user.target
 EOF
+  else
+    drop_file /etc/systemd/system/rag-llama-embedding.service
+  fi
 
+  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
   # Root, with UMask=0077: what it writes is root's alone, inside the data
   # directory (prepare_data_dirs) and outside it (the photo preview caches in
   # /tmp, scratch files). The two things others read are opened explicitly:
@@ -394,6 +405,7 @@ EOF
   else
     drop_file /etc/systemd/system/rag-frontend-dev.service
   fi
+  write_ai_router_unit
 }
 
 # Each unit of this node (app_units) enabled and started again; the AI
@@ -401,6 +413,8 @@ EOF
 start_app_units() {
   local unit ai_unit ai_install
   systemctl daemon-reload
+  # AI-Router's first table, while no router runs on an empty one.
+  ai_router_first_table
   while read -r unit; do
     systemctl enable "$unit" </dev/null
     systemctl restart "$unit" </dev/null

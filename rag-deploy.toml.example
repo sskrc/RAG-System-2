@@ -44,20 +44,26 @@ PUBLIC_BIND_ADDRESS = ""
 #INSTALL_AI_SEPARATOR = true   # 音源の分離 (rag-separator, 8606。約 70MB を取る)
 
 [ai]
-## --- AI サービスを別ノードに分離する (docs/setup.md「AI 専用ノード」参照) ---
-## AI ノード側: 役割を ai にし、置きたいサービスだけ INSTALL_* を true にする。
-## バックエンド/フロント/認証基盤/Docker は入らず、開くのは AI ゲートウェイの 1 ポートだけ。
-## ゲートウェイが受ける API キー AI_GATEWAY_API_KEYS は、書かなければこのノードで作り、
-## このノードの <設定名>.secrets.env に置く。呼び出し元 (RAG-System やほかのサービス) ごとに
-## 分けるならカンマ区切りで並べる。メインノードの秘密 (FS_INTERNAL_API_TOKEN など) は写さない
-## (書いてあっても AI ノードでは使わずに空にし、警告を出す)。
+## --- AI-Router (docs/ai-router.md、docs/setup.md「AI-Router」参照) ---
+## AI の機能 (GPU の割り振り・互換 API・ターン API・管理画面) は AI-Router が持つ。
+## RAG-System と同じ機械には、既定で入る (INSTALL_AI_ROUTER)。127.0.0.1 だけで待ち受け、外には開かない。
+## ほかのアプリやほかの機械から使うなら、AI_ROUTER_PUBLIC = true で 1 ポートだけ外に開く。
+## TLS はこのホストの前に置くプロキシで終端し、AI_ROUTER_PUBLIC_URL をその https:// の URL にする。
+#INSTALL_AI_ROUTER = true
+#AI_ROUTER_PUBLIC = false
+#AI_ROUTER_PORT = "28090"
+#AI_ROUTER_PUBLIC_URL = "https://ai.example.com"
+#AI_ROUTER_ADMIN_PUBLIC = true   # false なら管理画面 (/ui/) と管理の API (/admin/) は外から 404
+## ai-router.toml に足す TOML (docs/ai-router.md): GPU の量・MCP サーバー・run_code など。
+#AI_ROUTER_EXTRA_TOML = """
+#[groups.gpu1]
+#vram_mb = 12288
+#"""
+## --- AI-Router だけのノード (GPU のある機械) ---
+## 役割を ai にし、置きたいサービスだけ INSTALL_* を true にする。AI-Router・AI サービス・埋め込みサーバー・
+## Ollama が入り、バックエンド/フロント/認証基盤/Docker は入らない。開くのは AI-Router の 1 ポートだけ。
+## 最初の管理トークンは、セットアップの終わりに 1 回だけ表示される。
 #RAG_NODE_ROLE = "ai"
-#AI_GATEWAY_PORT = "28090"
-#AI_GATEWAY_API_KEYS = "<呼び出し元 1 の鍵>,<呼び出し元 2 の鍵>"
-## メインノード側: 管理画面「AIサービス エンドポイント」に
-##   http://<AIノード>:28090/<service>  (service = ollama / yomitoku / face / clip / whisper ...)
-## をメイン GPU と別グループ名 (例 remote1) で登録し、行の「API キー」に AI ノードの鍵を書く。
-## 設定のファイルで与えるなら AI_ENDPOINTS (JSON、行の api_key)。
 ## --- LLM は 1 行 1 モデル。Ollama でも OpenAI 互換 API でも何本でも並べられる ---
 ## model = その行のモデル、id = 行の名前 (用途の割り当て AI_ASSIGNMENTS が指す。書かなければ service・url・model から作る)。
 ## benchmark = ダッシュボードで測るか (書かなければ、公開の API の行は測らず、それ以外は測る)。

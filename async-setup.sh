@@ -80,6 +80,8 @@ source "$SCRIPT_DIR/setup/host/40-lxd.sh"
 source "$SCRIPT_DIR/setup/host/50-payload.sh"
 # shellcheck source=setup/host/60-dev.sh
 source "$SCRIPT_DIR/setup/host/60-dev.sh"
+# shellcheck source=setup/host/65-ai-router.sh
+source "$SCRIPT_DIR/setup/host/65-ai-router.sh"
 # shellcheck source=setup/host/70-summary.sh
 source "$SCRIPT_DIR/setup/host/70-summary.sh"
 # shellcheck source=setup/host/80-commands.sh
@@ -111,6 +113,7 @@ main() {
     run_timed_step "Mounting dev source" mount_dev_source
     run_timed_step "Building and starting from the dev source" run_install_dev
   fi
+  run_timed_step "Making AI-Router's first tokens" make_first_ai_router_tokens
   print_summary
   log "Setup flow completed in $(format_duration_ns "$(( $(now_ns) - setup_started_ns ))")"
 }

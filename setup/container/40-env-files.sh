@@ -136,13 +136,21 @@ write_embedding_env() {
 }
 
 # The env files of the units this node runs. An AI node (RAG_NODE_ROLE=ai)
-# has no index worker and no embedding server.
+# has no index worker; the embedding server and AI-Router are where the node
+# has them (embedding_server_installed, ai_router_installed). AI-Router's
+# configuration file and environment are written here too.
 write_service_envs() {
   write_whisper_env
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    drop_file /etc/rag-system/index-worker.env /etc/rag-system/embedding.env
+    drop_file /etc/rag-system/index-worker.env
   else
     write_index_worker_env
-    write_embedding_env
   fi
+  if embedding_server_installed; then
+    write_embedding_env
+  else
+    drop_file /etc/rag-system/embedding.env
+  fi
+  write_ai_router_config
+  write_ai_router_env
 }

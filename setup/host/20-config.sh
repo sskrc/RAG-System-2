@@ -193,8 +193,9 @@ source_config() {
     RAG_DATA_DIR_HOST_MOUNT=true
   fi
   # --- ノード役割 ---
-  # ai: 選んだ AI サービス (INSTALL_OLLAMA / INSTALL_AI_*) と AI ゲートウェイだけを
-  #     置く分離ノード。バックエンド/フロント/認証基盤/Docker/SMB は持たない。
+  # ai: AI-Router のノード。AI-Router と、選んだ AI サービス (INSTALL_OLLAMA /
+  #     INSTALL_AI_*)・埋め込みサーバー・変換の仲介を置き、AI-Router の 1 ポートを
+  #     外に開く。バックエンド/フロント/認証基盤/Docker/SMB は持たない。
   case "${RAG_NODE_ROLE:-full}" in
     full) ;;
     ai)
@@ -202,16 +203,40 @@ source_config() {
       INSTALL_BACKEND=false
       INSTALL_FRONTEND=false
       FS_SMB_ENABLED=false
-      AI_GATEWAY_ENABLED=true
+      INSTALL_AI_ROUTER=true
+      AI_ROUTER_PUBLIC=true
       ;;
     *) die "RAG_NODE_ROLE は full か ai を指定してください (現在: $RAG_NODE_ROLE)" ;;
   esac
-  if [[ "$AI_GATEWAY_ENABLED" == "true" ]]; then
-    if ! [[ "$AI_GATEWAY_PORT" =~ ^[0-9]+$ ]] || (( AI_GATEWAY_PORT < 1 || AI_GATEWAY_PORT > 65535 )); then
-      die "AI_GATEWAY_PORT が不正です: $AI_GATEWAY_PORT"
-    fi
-    if [[ "$RAG_NODE_ROLE" != "ai" && ( "$AI_GATEWAY_PORT" == "$APP_SERVICE_PORT" || "$AI_GATEWAY_PORT" == "$AUTHENTIK_SERVICE_PORT" ) ]]; then
-      die "AI_GATEWAY_PORT ($AI_GATEWAY_PORT) がアプリ/Authentik のポートと重複しています"
+  case "${INSTALL_AI_ROUTER,,}" in
+    true | false) INSTALL_AI_ROUTER="${INSTALL_AI_ROUTER,,}" ;;
+    *) die "INSTALL_AI_ROUTER は true か false です (現在: $INSTALL_AI_ROUTER)" ;;
+  esac
+  case "${AI_ROUTER_PUBLIC,,}" in
+    true | false) AI_ROUTER_PUBLIC="${AI_ROUTER_PUBLIC,,}" ;;
+    *) die "AI_ROUTER_PUBLIC は true か false です (現在: $AI_ROUTER_PUBLIC)" ;;
+  esac
+  case "${AI_ROUTER_ADMIN_PUBLIC,,}" in
+    true | false) AI_ROUTER_ADMIN_PUBLIC="${AI_ROUTER_ADMIN_PUBLIC,,}" ;;
+    *) die "AI_ROUTER_ADMIN_PUBLIC は true か false です (現在: $AI_ROUTER_ADMIN_PUBLIC)" ;;
+  esac
+  if [[ "$AI_ROUTER_PUBLIC" == "true" && "$INSTALL_AI_ROUTER" != "true" ]]; then
+    die "AI_ROUTER_PUBLIC=true には INSTALL_AI_ROUTER=true が要ります (開く AI-Router がありません)"
+  fi
+  if [[ "$INSTALL_AI_ROUTER" == "true" ]]; then
+    validate_port AI_ROUTER_PORT "$AI_ROUTER_PORT"
+    validate_port AI_ROUTER_LISTEN_PORT "$AI_ROUTER_LISTEN_PORT"
+    validate_public_url AI_ROUTER_PUBLIC_URL "$AI_ROUTER_PUBLIC_URL"
+    [[ "$AI_ROUTER_DATA_DIR" == /* && "$AI_ROUTER_DATA_DIR" != *\"* && "$AI_ROUTER_DATA_DIR" != *\\* && "$AI_ROUTER_DATA_DIR" != *[[:space:]]* ]] ||
+      die "AI_ROUTER_DATA_DIR は、引用符・バックスラッシュ・空白の無い絶対パスで書いてください: $AI_ROUTER_DATA_DIR"
+    case "$AI_ROUTER_DATA_DIR/" in
+      /opt/rag-system/* | /usr/* | /etc/* | /bin/* | /sbin/* | /lib/* | /lib64/* | /proc/* | /sys/* | /dev/* | /run/* | /tmp/* | /var/tmp/* | /var/lib/rag-convert/*)
+        die "AI_ROUTER_DATA_DIR ($AI_ROUTER_DATA_DIR) は、変換用の子から隠せない場所です (プログラムや作業場所がそこにあります)。/var/lib/ai-router のような場所にしてください" ;;
+    esac
+    if [[ "$AI_ROUTER_PUBLIC" == "true" ]]; then
+      if [[ "$RAG_NODE_ROLE" != "ai" && ( "$AI_ROUTER_PORT" == "$APP_SERVICE_PORT" || "$AI_ROUTER_PORT" == "$AUTHENTIK_SERVICE_PORT" ) ]]; then
+        die "AI_ROUTER_PORT ($AI_ROUTER_PORT) がアプリ/Authentik のポートと重複しています"
+      fi
     fi
   fi
   # whisper サービスはバックエンドと同じ cargo ワークスペースのバイナリを使う
@@ -241,8 +266,8 @@ source_config() {
   [[ "$APP_SERVICE_PORT" != "$AUTHENTIK_SERVICE_PORT" ]] || die "APP_SERVICE_PORT and AUTHENTIK_SERVICE_PORT must be different"
   local proxy_port
   for proxy_port in "$CADDY_PROXY_PORT_APP" "$CADDY_PROXY_PORT_AUTH" "$CADDY_PROXY_PORT_AI"; do
-    [[ "$APP_SERVICE_PORT" != "$proxy_port" && "$AUTHENTIK_SERVICE_PORT" != "$proxy_port" && "${AI_GATEWAY_PORT:-}" != "$proxy_port" ]] ||
-      die "ポート $proxy_port は、LXD の proxy が Caddy へ PROXY ヘッダを送る口 (CADDY_PROXY_PORT_*) に使っています。APP_SERVICE_PORT・AUTHENTIK_SERVICE_PORT・AI_GATEWAY_PORT を変えてください"
+    [[ "$APP_SERVICE_PORT" != "$proxy_port" && "$AUTHENTIK_SERVICE_PORT" != "$proxy_port" && "${AI_ROUTER_PORT:-}" != "$proxy_port" && "${AI_ROUTER_LISTEN_PORT:-}" != "$proxy_port" ]] ||
+      die "ポート $proxy_port は、LXD の proxy が Caddy へ PROXY ヘッダを送る口 (CADDY_PROXY_PORT_*) に使っています。APP_SERVICE_PORT・AUTHENTIK_SERVICE_PORT・AI_ROUTER_PORT・AI_ROUTER_LISTEN_PORT を変えてください"
   done
   if [[ -n "$RAG_DATA_DIR" && "$RAG_DATA_DIR" != /* ]]; then
     die "RAG_DATA_DIR must be an absolute host path when set: $RAG_DATA_DIR"

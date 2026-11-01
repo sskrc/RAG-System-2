@@ -18,13 +18,17 @@ sssd_async_job() {
   configure_sssd
 }
 
-# The frontend of a production tree is built and published; a dev tree's is
-# served by Vite (rag-frontend-dev), which needs pnpm and node_modules.
+# The web apps of a production tree are built and published (the frontend, and
+# AI-Router's admin screen); a dev tree's frontend is served by Vite
+# (rag-frontend-dev), which needs pnpm and node_modules, and its admin screen is
+# built by the Vite user (the install has to follow the hand-over of the
+# node_modules, prepare_dev_frontend).
 frontend_async_job() {
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     prepare_dev_frontend
+    build_ai_router_admin_dev
   else
-    build_frontend
+    build_web_apps
   fi
 }
 

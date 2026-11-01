@@ -45,10 +45,19 @@ DEV_FRONTEND_PORT|c|5173|devモードの Vite dev サーバポート
 RAG_DATA_DIR|h||ホスト側データディレクトリ (空=LXDストレージに保存)
 ALLOW_DATA_MOUNT_CHANGE|h|false|true のときだけ、コンテナの既存のデータのマウント (rag-data) を外す・別のディレクトリに差し替える。RAG_DATA_DIR が空になった・変わったのに false なら止まる (設定の取り違えで、空のデータディレクトリのまま全サービスが作り直されるのを防ぐ)
 RAG_CONTAINER_DATA_DIR|c|/srv/rag-data|コンテナ内のデータディレクトリ
-RAG_NODE_ROLE|c|full|ノードの役割 (full=全部 / ai=選んだAIサービスとAIゲートウェイだけを置く分離ノード。バックエンド/フロント/認証基盤/Dockerは入れない)
-AI_GATEWAY_ENABLED|c|false|AIゲートウェイ: Caddy が AI_GATEWAY_PORT の1ポートで、入れた AI サービスを /<service> (deploy/ai-services.json の name) として公開する。AI_GATEWAY_API_KEYS の鍵を Authorization: Bearer で確かめる (RAG_NODE_ROLE=ai では常に true)
-AI_GATEWAY_PORT|c|28090|AIゲートウェイのホスト公開ポート (メインノードには http://<このホスト>:<port>/<service> を登録する)
-AI_GATEWAY_API_KEYS|c|!secret:36|AIゲートウェイが受ける API キー (カンマ区切りで複数。呼び出し元ごとに分ければ 1 つずつ取り消せる。文字は A-Z a-z 0-9 - . _ ~ + / と末尾の =)。無ければこのノードで作る。呼ぶ側 (メインノード) は、設定画面のエンドポイントの行の「API キー」にこの 1 つを書く。ゲートウェイを開かないノードは持たない
+RAG_NODE_ROLE|c|full|ノードの役割 (full=全部 / ai=AI-Router のノード: AI-Router と、選んだ AI サービス (INSTALL_OLLAMA / INSTALL_AI_*)・埋め込みサーバー・変換の仲介だけを置き、AI-Router の 1 ポートを外に開く。バックエンド/フロント/認証基盤/Docker は入れない)
+INSTALL_AI_ROUTER|c|true|AI-Router (ai_router: GPU の割り振り・互換 API・ターン API・管理画面。docs/ai-router.md) を入れるか。RAG_NODE_ROLE=ai では常に true。full では RAG-System と同じ機械に入れる (127.0.0.1 だけで待ち受け、AI_ROUTER_PUBLIC=true のときだけ外に開く)
+AI_ROUTER_PUBLIC|c|false|AI-Router を、Caddy が AI_ROUTER_PORT の 1 ポートで外に開くか (RAG_NODE_ROLE=ai では常に true)。開くのは AI-Router だけで、中身はトークンが決める。TLS はこのホストの前に置くプロキシで終端する (docs/setup.md の「AI-Router を開く」)
+AI_ROUTER_PORT|c|28090|AI-Router のホスト公開ポート (AI_ROUTER_PUBLIC=true のとき。ほかのアプリはここを AI-Router の URL にする)
+AI_ROUTER_PUBLIC_URL|c|http://$PUBLIC_BIND_ADDRESS:$AI_ROUTER_PORT|AI-Router の公開 URL (呼び手が使う URL。https:// なら Caddy が HSTS を付ける。capabilities の public_url になる)
+AI_ROUTER_ADMIN_PUBLIC|c|true|AI-Router を外に開くとき、管理画面 (/ui/) と管理の API (/admin/) も外に出すか。false なら外からは 404 (管理は、コンテナの中の 127.0.0.1 から)。どちらも管理のトークンが要る
+AI_ROUTER_LISTEN_PORT|c|8700|AI-Router がコンテナの 127.0.0.1 で待ち受けるポート (Caddy と、同じ機械の RAG-System が使う。ループバックの番が root・Caddy・rag-index だけに絞る)
+AI_ROUTER_DATA_DIR|c|/var/lib/ai-router|AI-Router のデータの場所 (router.db とファイルの仮置き。絶対パス。変換用の子からは見えなくする)
+AI_ROUTER_SEARXNG_URL|c||AI-Router のチャットの Web 検索 (web_search) が使う SearXNG の URL。空なら、RAG-System と同じ機械では SEARXNG_URL、AI-Router だけのノードでは Web 検索なし
+AI_ROUTER_YT_DLP|c|false|AI-Router のターンに yt-dlp のツール (yt_dlp_info / yt_dlp_search / yt_dlp_download) を出すか。yt-dlp は変換用の利用者・空の環境で、公開アドレスの 80/443 だけを通す中継を通して動く
+AI_ROUTER_EXTRA_TOML|c||ai-router.toml の末尾にそのまま足す TOML ([groups.gpu1] の vram_mb、[harness] の mcp_servers・mcp_roots・mcp_timeout_seconds、[turns] の code_sandbox・http_request、[arbiter] など。docs/ai-router.md)。セットアップが書く表 ([upscale]・[harness] の searxng_url・[turns] の yt_dlp) と同じ表は書けない
+AI_ROUTER_URL|cb|http://127.0.0.1:$AI_ROUTER_LISTEN_PORT|RAG-System が使う AI-Router の URL (段 C1 から読まれる。それまでは置き場だけ)
+AI_ROUTER_TOKEN|cb||RAG-System が AI-Router に出すトークン (段 C1 から読まれる。それまでは置き場だけ)。1 台に両方を入れたときは、セットアップが作った rag-system のトークンが /etc/rag-system/ai-router-tokens/rag-system にある
 INSTALL_BACKEND|c|true|バックエンド (Rust) をビルド・起動するか
 INSTALL_FRONTEND|c|true|フロントエンドをビルドするか
 INSTALL_AI_WORKER|c|true|AIサービス個別スイッチ (INSTALL_AI_*) の一括既定値
@@ -373,17 +382,16 @@ settings_secret_names() {
 }
 
 # 秘密のうち、このノードの役割で持つもの (PA-162)。AI ノードが持つのは
-# AI_GATEWAY_API_KEYS (ゲートウェイが受ける鍵、このノードで作る) だけ。
-# ほかの秘密 (FS_INTERNAL_API_TOKEN は uid を選べる万能鍵、FS_COOKIE_KEY は
-# セッションを作れる鍵) を AI ノードに置くと、1 台の侵害がメインノードの侵害になる。
-# ゲートウェイを開かないノードは、ゲートウェイの鍵を持たない。
+# 埋め込みサーバーの鍵 (LLAMA_CPP_EMBEDDING_SERVER_API_KEY。AI-Router が行の鍵として
+# 持つ) だけ。AI-Router のトークンは AI-Router 自身が作り (ハッシュしか持たない)、
+# ここに秘密は無い。ほかの秘密 (FS_INTERNAL_API_TOKEN は uid を選べる万能鍵、
+# FS_COOKIE_KEY はセッションを作れる鍵) を AI ノードに置くと、1 台の侵害が
+# メインノードの侵害になる。
 role_secret_names() {
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    printf '%s\n' AI_GATEWAY_API_KEYS
-  elif [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
-    settings_secret_names
+    printf '%s\n' LLAMA_CPP_EMBEDDING_SERVER_API_KEY
   else
-    settings_secret_names | grep -vx AI_GATEWAY_API_KEYS
+    settings_secret_names
   fi
   return 0
 }

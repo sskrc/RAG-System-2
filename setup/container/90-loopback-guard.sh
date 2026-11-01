@@ -75,15 +75,22 @@ guard_owner_table() {
   printf '  }\n}\n'
 }
 
-# The unit of an owner table's service, from the file's tail ("<name>.nft").
-guard_owner_unit() {  # <name>.nft
+# The unit of an owner table's service, from the file's tail ("<name>.nft", the
+# argument).
+guard_owner_unit() {
   local name="${1%.nft}"
+  # AI-Router is not one of the list's services: its table is owner-router.nft.
+  if [[ "$name" == "router" ]]; then
+    printf '%s\n' rag-ai-router
+    return 0
+  fi
   ai_services | awk -v name="$name" '$1 == name { print $3 }'
 }
 
 # The owner tables of the AI services this node's units serve: <dir>/owner-<name>.nft
 # for each of the list's services that has a unit of ours (the ai-worker and
-# whisper runtimes), and the embedding server on a node with the backend.
+# whisper runtimes), the embedding server where there is one, and AI-Router
+# (owner-router.nft: its port is the one the callers of this machine connect to).
 write_owner_guards() {  # <dir>
   local dir="$1" name unit port runtime
   while read -r name _ unit _ port _ runtime; do
@@ -91,11 +98,17 @@ write_owner_guards() {  # <dir>
     guard_owner_table "rag_own_${name//-/_}" "system.slice/${unit}.service" "$port" |
       emit_file "$dir/owner-${name}.nft" 0644
   done < <(ai_services)
-  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    drop_file "$dir/owner-embedding.nft"
-  else
+  if embedding_server_installed; then
     guard_owner_table rag_own_embedding system.slice/rag-llama-embedding.service "$LLAMA_CPP_EMBEDDING_SERVER_PORT" |
       emit_file "$dir/owner-embedding.nft" 0644
+  else
+    drop_file "$dir/owner-embedding.nft"
+  fi
+  if ai_router_installed; then
+    guard_owner_table rag_own_router system.slice/rag-ai-router.service "$AI_ROUTER_LISTEN_PORT" |
+      emit_file "$dir/owner-router.nft" 0644
+  else
+    drop_file "$dir/owner-router.nft"
   fi
 }
 
@@ -283,7 +296,7 @@ write_loopback_guard() {
   if [[ "${INSTALL_OLLAMA:-true}" == "true" ]]; then
     port="${OLLAMA_HOST##*:}"
     [[ "$port" =~ ^[0-9]+$ ]] || die "OLLAMA_HOST のポートが分かりません: $OLLAMA_HOST"
-    uids="$(guard_uid_list "$RAG_INDEX_USER" caddy ollama)"
+    uids="$(guard_uid_list "$RAG_INDEX_USER" ollama)"
     rules+="    tcp dport ${port} fib daddr type local meta skuid != { ${uids} } reject with tcp reset
 "
     guard_service_table rag_guard_ollama "$LOOPBACK_GUARD_MARK_OLLAMA" system.slice/ollama.service "$uids" |
@@ -301,23 +314,29 @@ write_loopback_guard() {
     drop_file "$dir/whisper.nft"
   fi
 
-  if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" && -n "$ai_uid" ]]; then
-    rules+="    tcp dport ${AI_GATEWAY_PORT} fib daddr type local meta skuid ${ai_uid} reject with tcp reset
+  # AI-Router's port: its callers on this machine are root (the backend, the
+  # setup's tools), Caddy (the opened port) and the index worker, which will
+  # call it for the embeddings. It checks a token, but whatever a crafted file
+  # has taken over (the AI services, the converters, Ollama, the MCP servers,
+  # yt-dlp) has no business with it, so they are turned away at the connection.
+  if ai_router_installed; then
+    rules+="    tcp dport ${AI_ROUTER_LISTEN_PORT} fib daddr type local meta skuid != { $(guard_uid_list "$RAG_INDEX_USER" caddy) } reject with tcp reset
 "
   fi
 
   # The AI services this node runs (the ai-worker's modes and the Whisper
-  # service) ask for no key: another node reaches them through the AI gateway,
-  # which checks one, and on this node who may connect is decided here
-  # (ai-backend-api-keys-2026-10-28.md). Their callers are the backend (root),
-  # the index worker and Caddy (the gateway); the services themselves (rag-ai)
-  # call none of them, nor do the converters, Ollama or the MCP servers.
+  # service) ask for no key: they bind the loopback and who may connect is
+  # decided here (ai-backend-api-keys-2026-10-28.md). Their callers are AI-Router
+  # and the backend (root) and the index worker; Caddy opens AI-Router only, and
+  # reaches none of them (the AI gateway that passed them through is gone). The
+  # services themselves (rag-ai) call none, nor do the converters, Ollama or the
+  # MCP servers.
   local -a ai_ports=()
   mapfile -t ai_ports < <(ai_local_service_ports)
   if ((${#ai_ports[@]} > 0)); then
     local ai_port_list
     ai_port_list="$(printf '%s, ' "${ai_ports[@]}")"
-    rules+="    tcp dport { ${ai_port_list%, } } fib daddr type local meta skuid != { $(guard_uid_list "$RAG_INDEX_USER" caddy) } reject with tcp reset
+    rules+="    tcp dport { ${ai_port_list%, } } fib daddr type local meta skuid != { $(guard_uid_list "$RAG_INDEX_USER") } reject with tcp reset
 "
   fi
 
@@ -355,7 +374,7 @@ EOF
   emit_file /etc/systemd/system/rag-loopback-guard.service 0644 <<EOF
 [Unit]
 Description=RAG System: who may connect to the services on the loopback
-Before=ollama.service rag-whisper.service rag-backend.service rag-index-worker.service caddy.service
+Before=ollama.service rag-whisper.service rag-backend.service rag-index-worker.service rag-ai-router.service caddy.service
 
 [Service]
 Type=oneshot

@@ -36,7 +36,7 @@
 ./async-setup.sh settings --toml
 ```
 
-`apply-config` は、入れたコンテナに設定だけを当て直します。コンテナのインストーラを `--phase config` で動かし、設定から作るファイル (各サービスの env ファイル・Caddyfile・systemd のユニット・compose・SSSD と Samba の設定・ループバックの守りの表など) を書き直して、中身が変わったファイルを読むものだけを再起動 (Caddy は再読み込み、compose は `up -d`) します。中身が同じファイルは置き換えません。途中で止まった回 (書き出しや再起動の失敗) が書いたファイルは「処理中」として残り (`/var/lib/rag-system/apply-config.pending`)、次の `apply-config` がその読み手も再起動します。木 (ソース) も native-stack も送りません。何を入れるか (`INSTALL_*`・`RAG_NODE_ROLE`・dev かどうか・AI ゲートウェイ) が前の設定と違うときは、入れ直しが要るので止まります。`render` は同じファイルを、LXD を使わずにホストのディレクトリへ書き出します。利用者の uid・Docker のネットワーク・まだ無い秘密は仮の値になります (試験も、この出力を読んで生成物の性質を確かめます)。
+`apply-config` は、入れたコンテナに設定だけを当て直します。コンテナのインストーラを `--phase config` で動かし、設定から作るファイル (各サービスの env ファイル・Caddyfile・systemd のユニット・compose・SSSD と Samba の設定・ループバックの守りの表など) を書き直して、中身が変わったファイルを読むものだけを再起動 (Caddy は再読み込み、compose は `up -d`) します。中身が同じファイルは置き換えません。途中で止まった回 (書き出しや再起動の失敗) が書いたファイルは「処理中」として残り (`/var/lib/rag-system/apply-config.pending`)、次の `apply-config` がその読み手も再起動します。木 (ソース) も native-stack も送りません。何を入れるか (`INSTALL_*`・`RAG_NODE_ROLE`・dev かどうか・`AI_ROUTER_PUBLIC`) が前の設定と違うときは、入れ直しが要るので止まります。`render` は同じファイルを、LXD を使わずにホストのディレクトリへ書き出します。利用者の uid・Docker のネットワーク・まだ無い秘密は仮の値になります (試験も、この出力を読んで生成物の性質を確かめます)。
 
 リポジトリ直下の設定ファイル (`*.toml`・`*.env` と、その `.bak` などの写し) は、名前を問わず鍵やトークンを持つものとして扱います。`.gitignore` で無視し、`git-update.sh` は追加を断り、コンテナへ送るペイロードにも入れません。追跡するのは `*.example` だけです (security-review-2026-10-07.md SC-78)。
 
@@ -120,13 +120,14 @@ Compose プロジェクト `ragstack` (コンテナ内 `/etc/rag-system/support-
 | rag-backend.service | Rust バックエンド (`fs` バイナリ)。FUSE のマウント/アンマウントも担当 |
 | rag-index-worker.service | RAG インデックスワーカー |
 | rag-yomitoku.service / rag-face.service / rag-clip.service / rag-kokoro.service / rag-separator.service | Python の AI サービス (venv + FastAPI。同じ ai-worker を `AI_WORKER_MODE` で切り替える。ポートは [deploy/ai-services.json](../deploy/ai-services.json))。`INSTALL_AI_YOMITOKU` / `INSTALL_AI_FACE` / `INSTALL_AI_CLIP` / `INSTALL_AI_KOKORO` / `INSTALL_AI_SEPARATOR` (既定は `INSTALL_AI_WORKER` の値、true) で個別に有効化。rag-kokoro は読み上げ (Kokoro TTS) で、重み・声・UniDic を `apps/ai-worker/models.json` の sha256 を確かめて `fetch_models.py` が取る (約 1.1GB、`AI_MODEL_DIR`)。サービスは取りに行かない。rag-separator は音源の分離 (UVR-MDX-NET) で、重みは上流から取る (リリースの束には入れない) |
+| rag-ai-router.service | AI-Router (`ai_router`。[ai-router.md](ai-router.md))。`INSTALL_AI_ROUTER` (既定 true、AI ノードでは常に true)。root で動き (変換用の子と MCP サーバーを、バックエンドと同じに root から各自の利用者にして起こす)、コンテナの 127.0.0.1:`AI_ROUTER_LISTEN_PORT` (既定 8700) で待つ。設定は `/etc/rag-system/ai-router.toml`、環境は `/etc/rag-system/ai-router.env`、データは `AI_ROUTER_DATA_DIR` (既定 `/var/lib/ai-router`、root の 0700。変換用の子には見せない)。`rag-whisper.service` より後に起動する |
 | rag-whisper.service | 文字起こしのサービス (`whisper_service` バイナリ。whisper-server を子プロセスとして管理)。`INSTALL_AI_WHISPER` で有効化 |
 | rag-frontend-dev.service | Vite 開発サーバー (開発モードのみ。本番は Caddy が `dist/` を静的配信) |
-| caddy | リバースプロキシ。内部 API への外部アクセスを遮断。`AI_GATEWAY_ENABLED` 時は AI ゲートウェイ (1 ポート・`AI_GATEWAY_API_KEYS` の鍵の検証) も担当。管理 API は TCP (localhost:2019) ではなく、caddy の利用者だけが入れる `/run/caddy/admin.sock` で待ち受ける (drop-in の `RuntimeDirectory`)。`systemctl reload caddy` はこのソケットを使う。Caddyfile は root:caddy の 0640 |
+| caddy | リバースプロキシ。内部 API への外部アクセスを遮断。`AI_ROUTER_PUBLIC` 時は AI-Router を 1 ポート (`AI_ROUTER_PORT`) で外に開く (鍵は持たず、中継するだけ)。管理 API は TCP (localhost:2019) ではなく、caddy の利用者だけが入れる `/run/caddy/admin.sock` で待ち受ける (drop-in の `RuntimeDirectory`)。`systemctl reload caddy` はこのソケットを使う。Caddyfile は root:caddy の 0640 |
 | ollama.service | (`INSTALL_OLLAMA`、既定 true) チャット・ビジョンモデル。版と sha256 を固定したリリースの tarball を `/usr/local` に展開し、ユニット (Ollama のインストーラと同じ内容) と、待ち受けアドレスなどの drop-in を書く |
 | sssd / smbd | sssd は Authentik の LDAP を NSS に見せる。smbd は `FS_SMB_ENABLED=true` のときだけ有効 |
 
-AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend・rag-index-worker・sssd・smbd・Docker は使わず、AI サービスのユニットと caddy (ゲートウェイ) だけを置きます。
+AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-backend・rag-index-worker・sssd・smbd・Docker は使わず、rag-ai-router・rag-llama-embedding (AI-Router が埋め込みとして出す)・AI サービスのユニット・ollama と、AI-Router を開く caddy だけを置きます。
 
 ### サービスの利用者と env ファイル
 
@@ -176,30 +177,32 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 | --- | --- |
 | LXD / ホスト | `LXD_CONTAINER_NAME` `LXD_IMAGE` `PUBLIC_BIND_ADDRESS` `RAG_DATA_DIR` `APP_PUBLIC_URL` `ENABLE_GPU` 各サービスポート |
 | Docker イメージ | `AUTHENTIK_*` `QDRANT_IMAGE` `COLLABORA_IMAGE` `SEARXNG_VERSION` など |
-| シークレット (自動生成) | Authentik 初期認証情報、OIDC クライアント、LDAP bind、`FS_INTERNAL_API_TOKEN` `FS_WOPI_TOKEN_SECRET` `QDRANT_API_KEY`、AI ゲートウェイを開くノードの `AI_GATEWAY_API_KEYS` など |
+| シークレット (自動生成) | Authentik 初期認証情報、OIDC クライアント、LDAP bind、`FS_INTERNAL_API_TOKEN` `FS_WOPI_TOKEN_SECRET` `QDRANT_API_KEY`、埋め込みサーバーの鍵 `LLAMA_CPP_EMBEDDING_SERVER_API_KEY` など。AI-Router のトークンは AI-Router が作り (ハッシュしか持たない)、ここには無い |
 | バックエンド (`FS_*`) | API ポート、マウントポイント、認証の有効/無効、機能フラグ (OCR・サムネイル・写真・共有・公開・変換・高解像度化) |
 | 写真 / AI | `PHOTO_FACE_DETECTION_ENABLED` `PHOTO_AI_DEVICE_POLICY` `AI_OCR_DEVICE` `AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS` (動画フレーム取得間隔、既定60秒) `AI_INDEX_*` `AI_MCP_*` など |
 | ネイティブスタック | `WHISPER_CPP_*` `LLAMA_CPP_*` `AI_EMBEDDING_NATIVE_*` (モデル、GPU レイヤー数、サーバーポートなど) |
 | Ollama (任意) | `OLLAMA_VERSION` `OLLAMA_HOST` など。接続先と使うモデルは `AI_ENDPOINTS` の行に書く |
 
-## AI 専用ノード (AI サービスの分離ホスティング)
+## AI-Router (AI の機能の窓口と AI 専用ノード)
 
-GPU を持つ別のマシンに、選んだ AI サービスだけ (Ollama / Yomitoku OCR / 顔認識 / CLIP / Whisper など) を置き、メインノードから使えます。1 つの AI ノードを、複数の RAG-System やほかのサービスから使うこともできます。
-同じ [async-setup.sh](../async-setup.sh) を `RAG_NODE_ROLE = "ai"` で実行します。LXD コンテナの作成・GPU パススルー・torch/ONNX の GPU 判定・native-stack の CUDA/Vulkan フォールバックは、通常のノードと同じように動きます。バックエンド・フロントエンド・Authentik・Docker・SMB は入りません。
+AI の機能 (LLM と AI サービスの振り分け・GPU の割り振り・互換 API・ターン API・チャットのハーネス・埋め込み・管理画面) は、RAG-System とは別のサーバー **AI-Router** が持ちます ([ai-router.md](ai-router.md))。セットアップは AI-Router を 2 つの形で入れます。
 
-外に開くのは AI ゲートウェイの 1 ポート (`AI_GATEWAY_PORT`, 既定 28090) だけです。
-コンテナ内の Caddy が `/ollama/*` `/yomitoku/*` `/face/*` `/clip/*` `/whisper/*` などを各サービスへ振り分けます。`Authorization: Bearer <鍵>` の鍵が `AI_GATEWAY_API_KEYS` のどれとも合わないリクエストは、401 で落とします (`GET /healthz` だけ無認証)。鍵は上流のサービスに渡しません。
-鍵を確かめるのはゲートウェイだけです。ai-worker のモード (Yomitoku・顔・CLIP・Kokoro・分離) と whisper のサービスは、ループバックでだけ待ち受け、鍵を見ません。Ollama も鍵を確かめません (既定ではループバックでだけ待ち受けます。`OLLAMA_HOST`)。
+- **RAG-System と同じ機械** (既定。`INSTALL_AI_ROUTER = true`): AI-Router はコンテナの 127.0.0.1 だけで待ち、外には開きません。RAG-System の側の設定は `AI_ROUTER_URL` (既定 `http://127.0.0.1:8700`) と `AI_ROUTER_TOKEN` で、**段 C1 から読まれます。いま (C1 の前) は置き場だけで、RAG-System は今までどおり AI サービスを直に呼びます**。セットアップが `rag-system` のトークンを作り、コンテナの `/etc/rag-system/ai-router-tokens/rag-system` (root の 0600) に置きます (C1 が `AI_ROUTER_TOKEN` の元にします)
+- **AI-Router のノード** (`RAG_NODE_ROLE = "ai"`): GPU を持つ別の機械に、AI-Router と選んだ AI サービス (Ollama / OCR / 顔認識 / CLIP / Whisper / 読み上げ / 音源の分離) と埋め込みサーバーだけを置き、AI-Router の 1 ポート (`AI_ROUTER_PORT`、既定 28090) だけを外に開きます。1 つのノードを、複数の RAG-System やほかのアプリから使えます。同じ [async-setup.sh](../async-setup.sh) を使い、LXD コンテナの作成・GPU パススルー・torch/ONNX の GPU 判定・native-stack の CUDA/Vulkan フォールバックは通常のノードと同じです。バックエンド・フロントエンド・Authentik・Docker・SMB は入りません
+
+以前の「AI ゲートウェイ」(Caddy が `/ollama/*` などを鍵つきで中継していたもの。設定の名前は「ゲートウェイ」と「API キー」を含む 3 つ) は、AI-Router に置き換えました。**後方互換はありません**: 古い設定の名前は「未知の設定」で止まります。呼び出し元ごとの鍵は、AI-Router のアクセストークン (トークンごとに使えるモデル・サービス・ツールを方針で決める) になりました。
+
+AI-Router を開くとき、Caddy は 1 つの site で AI-Router (コンテナの 127.0.0.1:`AI_ROUTER_LISTEN_PORT`) へ中継するだけで、鍵は持ちません。トークンの検査は AI-Router がすべての道で行います (`GET /healthz` と、画面のファイル `/ui/` を除く)。ストリームを溜めず (`flush_interval -1`、圧縮しない)、モデルを載せる間や長いジョブの応答を 30 分まで待ちます。AI サービス (ai-worker のモード・Whisper・Ollama・埋め込みサーバー) は、これまでどおりループバックだけで待ち、鍵を見ません。呼び手は AI-Router の API だけを使い、AI サービスの口へは Caddy も来ません。
 AI サービスは、要求の本文で受け取った画像・音声・文だけを読みます。呼び出し元のファイルを直接読むことはありません。
-そこで、ゲートウェイは `/ollama/*` のうち推論と pull の経路 (`/api/{version,tags,ps,show,chat,generate,embed,embeddings,pull}` と `/v1/{models,chat/completions,completions,embeddings}`) だけを中継し、モデルを作る・写す・消す・送る経路 (`create`・`copy`・`delete`・`push`・`blobs`) は 403 にします。
 ノードの中では、ループバックで鍵なしに待つ口へ繋げる利用者を nftables で絞ります。変換器や AI のサービスのパーサが乗っ取られても、ほかのサービスを足がかりにされないようにするためです (security-review-2026-10-07.md SC-24、security-review-2026-10-10.md SD-17・SD-47・SD-89・SD-90・SD-91)。`rag-loopback-guard.service` が `/etc/rag-system/loopback-guard/` の表を読み込みます。
 
 | 口 | 繋げる利用者 |
 | --- | --- |
-| Ollama (API のポートと、モデルごとの runner のポートの全部) | root (バックエンド)・rag-index・caddy・ollama |
-| ai-worker のモードと Whisper サービスのポート (`deploy/ai-services.json` の 8601〜8606) | root (バックエンド)・rag-index・caddy (ゲートウェイ)。サービス自身の rag-ai は繋げない |
+| Ollama (API のポートと、モデルごとの runner のポートの全部) | root (AI-Router・バックエンド)・rag-index・ollama |
+| ai-worker のモードと Whisper サービスのポート (`deploy/ai-services.json` の 8601〜8606) | root (AI-Router・バックエンド)・rag-index。サービス自身の rag-ai は繋げない。Caddy も繋げない |
+| 埋め込みサーバー (6900) | 待ち受けられるのは持ち主のユニットだけ (`owner-embedding.nft`)。繋げる利用者は絞らず、サーバー自身が鍵 (`LLAMA_API_KEY`) を求める |
 | whisper-server (起動ごとのポート。Whisper サービス自身のポートは除く) | root・rag-ai |
-| AI ゲートウェイのポート | rag-ai 以外 (外からの接続は LXD の proxy が root として繋ぐ) |
+| AI-Router の口 (`AI_ROUTER_LISTEN_PORT`、既定 8700) | root・caddy・rag-index。待ち受けられるのは rag-ai-router.service だけ (`owner-router.nft`)。AI サービス・変換用の子・MCP サーバー・Ollama・yt-dlp は繋げない |
 | Authentik の 9000・9443 (ブリッジ上のアドレスも) | root (docker-proxy)・caddy |
 | Caddy の LXD proxy 用の口 (18401〜18403) | root |
 | Caddy のアプリの口 (`APP_SERVICE_PORT` と 18401)。無認証になれる構成だけ | ループバックと Docker のブリッジ。LXD のブリッジ側 (eth0) からは繋げない |
@@ -208,7 +211,7 @@ AI サービスは、要求の本文で受け取った画像・音声・文だ�
 
 Ollama と whisper-server のポートは起動のたびに変わるので、サービスの cgroup で見ます (`socket cgroupv2`、Linux 5.13 以降)。cgroup は再起動のたびに作り直されるので、ollama.service と rag-whisper.service は起動の前に自分の表を読み直します (`ExecStartPre`)。表を読み込めなかったときは、サービスを黙って開けたままにせず、セットアップを止めます。利用者の uid はセットアップのときに書くので、利用者を足したらセットアップを流し直してください。
 
-Caddy の公開のポート (`APP_SERVICE_PORT`・`AUTHENTIK_SERVICE_PORT`・`AI_GATEWAY_PORT`) は、PROXY ヘッダを読みません。LXD の proxy は送信元を PROXY ヘッダで渡しますが、その先は 18401〜18403 の専用の口で、ここだけが 127.0.0.1 からのヘッダを読みます。この 3 つの番号を公開のポートに使うと、セットアップが止まります。
+Caddy の公開のポート (`APP_SERVICE_PORT`・`AUTHENTIK_SERVICE_PORT`・`AI_ROUTER_PORT`) は、PROXY ヘッダを読みません。LXD の proxy は送信元を PROXY ヘッダで渡しますが、その先は 18401〜18403 の専用の口で、ここだけが 127.0.0.1 からのヘッダを読みます。この 3 つの番号を公開のポートに使うと、セットアップが止まります。
 
 コンテナの Caddy は、コンテナの全アドレスで待ちます。無認証の構成 (`FS_AUTH_ENABLED = false`) では、届いた要求がすべて管理者の要求になります。LXD のブリッジ (`lxdbr0`) にはホストのインターフェースがあるので、ホストのどの利用者も、同じブリッジの別のコンテナも、コンテナの eth0 のアドレスへ直に繋げます。`PUBLIC_BIND_ADDRESS` をループバックにしても、これは塞がりません (security-review-2026-10-10.md SD-40)。そこで、無認証になれる構成 (`PUBLIC_BIND_ADDRESS` がループバックか、`ALLOW_NO_AUTH_REMOTE = true`) では、アプリの口 (`APP_SERVICE_PORT` と 18401) への接続を、ループバックと Docker のブリッジ (`docker0`・`br-*`) からのものに限ります。LXD の proxy はコンテナの中のループバックから繋ぐので、通常の経路は変わりません。Collabora が文書を読み書きしに戻ってくる経路 (Docker のブリッジのゲートウェイ) も通ります。Caddy を 127.0.0.1 だけで待たせると、この経路が切れて Office が動かなくなるので、そうはしていません。ループバック以外のアドレスで、`ALLOW_NO_AUTH_REMOTE` も無い構成は、無認証にならないので、この規則は入りません (サインインが守ります)。
 
@@ -216,51 +219,63 @@ Caddy の公開のポート (`APP_SERVICE_PORT`・`AUTHENTIK_SERVICE_PORT`・`AI
 
 設定画面の認証のスイッチも、同じ条件で動きます。有効な認証を無効に切り替えられるのは、無認証になれる構成だけです。そうでなければ 403 で断ります (`FS_NO_AUTH_ALLOWED`、セットアップが書きます)。`FS_AUTH_ENABLED` は、書かなくても、既定値ではなくセットアップの値として毎回優先されます。画面で切った値は、再起動やセットアップのやり直しで、セットアップの値に戻ります (security-review-2026-10-10.md SD-49)。
 
-### AI ノード側
+### AI-Router のノード
 
 ```toml
-# rag-deploy.toml (AI ノード)
+# rag-deploy.toml (AI-Router のノード)
 RAG_NODE_ROLE = "ai"
-PUBLIC_BIND_ADDRESS = "100.64.0.20"     # メインノードから届くアドレス (Tailscale/LAN)
-AI_GATEWAY_PORT = "28090"
+PUBLIC_BIND_ADDRESS = "100.64.0.20"     # 呼び手から届くアドレス (Tailscale/LAN)
+AI_ROUTER_PORT = "28090"
+AI_ROUTER_PUBLIC_URL = "https://ai.example.com"   # 前のプロキシの URL (下の「AI-Router を開く」)
 INSTALL_OLLAMA = true                    # 置きたいものだけ true
 INSTALL_AI_YOMITOKU = true
 INSTALL_AI_FACE = false
 INSTALL_AI_CLIP = false
 INSTALL_AI_WHISPER = true                # whisper_service は rag-core (apps/backend-rs/core) だけで組む (バックエンドのクレートは組まない)
-# AI_GATEWAY_API_KEYS = "<呼び出し元 1 の鍵>,<呼び出し元 2 の鍵>"   # 書かなければこのノードで 1 つ作る
 ```
 
-- ゲートウェイが受ける鍵は `AI_GATEWAY_API_KEYS` です。書かなければ、セットアップがこのノードで 1 つ作り、このノードの `rag-deploy.secrets.env` に置きます。呼び出し元 (RAG-System やほかのサービス) ごとに鍵を分けるなら、カンマ区切りで並べます。1 つを消せば、その呼び出し元だけを断てます。鍵の文字は `A-Z a-z 0-9 - . _ ~ + /` と末尾の `=` です
-- **メインノードの秘密は AI ノードに写さないでください** (`FS_INTERNAL_API_TOKEN` など。書いてあってもセットアップは使わずに空にし、警告を出します)。`FS_INTERNAL_API_TOKEN` はバックエンドに管理者 (uid 0) として通るので、AI ノード 1 台が侵害されると、全ユーザーのファイルを管理者として読み書きできるようになります。AI ノードの鍵で通るバックエンドのルートはありません
-- セットアップ完了時に、メインノードへ登録する URL の一覧と、鍵の置き場所が表示されます
-- 通信は平文 HTTP + API キーなので、Tailscale や閉じた LAN など信頼できる経路に限定してください
+- AI-Router と `ai_router_image` (画像を読む変換用の子。`ai_router` の隣) は `cargo build -p ai-router` で、埋め込みサーバーの起動役 `llama-native-launcher`・Whisper・変換の仲介 `rag_convert_run` は `-p rag-core` の単体のビルドで組みます。バックエンドのクレートは組みません
+- 最初のエンドポイントの表は、入れたサービス (`INSTALL_*`) と埋め込みサーバーの行から、セットアップが 1 回だけ作ります (`ai_router endpoints import --if-empty`。行はバックエンドの既定の表と同じ: ループバックの URL・グループ `gpu1`・LLM は `deploy/ai-services.json` のモデル。埋め込みの行は `model: bge-m3` と、サーバーの鍵つき)。そのあとの表と束は、管理画面か CLI で変えます。セットアップは表を書き戻しません
+- 管理画面は `apps/ai-router-admin` を、コンテナの中で pnpm の workspace のまま `pnpm install --frozen-lockfile --filter 'ai-router-admin...'` して `vite build` し、`/var/lib/rag-system/ai-router-admin/current` に置いて、AI-Router が `/ui/` で配ります (`admin_ui_dir`)。RAG-System だけのノード (`INSTALL_AI_ROUTER = false`) は frontend-web の分だけ、AI-Router のノードは管理画面の分だけを入れます (`--filter`)。1 つの機械に両方を入れるときは、1 回の install にします
+- **メインノードの秘密は AI ノードに写さないでください** (`FS_INTERNAL_API_TOKEN` など。書いてあってもセットアップは使わずに空にし、警告を出します)。`FS_INTERNAL_API_TOKEN` はバックエンドに管理者 (uid 0) として通るので、AI ノード 1 台が侵害されると、全ユーザーのファイルを管理者として読み書きできるようになります。AI-Router のトークンで通るバックエンドのルートはありません
+- AI-Router は利用者のファイルの中身を受けます。外部の API (OpenAI など) の行へ送ってよいかは、トークンの `external_providers` が決めます ([ai-router.md](ai-router.md))
+- 設定ファイルの `AI_ROUTER_EXTRA_TOML` に書いた TOML は、`ai-router.toml` の末尾にそのまま入ります (GPU の量 `[groups.gpu1] vram_mb`・外部 MCP `[harness.mcp_servers.*]`・`[turns]` の `code_sandbox`・`http_request` など)。セットアップが書く表 (`[upscale]`・SearXNG の `[harness]`・`AI_ROUTER_YT_DLP` の `[turns]`) と同じ表を書くと、セットアップが止まります
 - AI ノードにはバックエンドが無いので、ai-worker はメインノードの設定 (OCR デバイスや顔検出サイズなど) を読みに行きません。必要なら AI ノード側の `[env]` で `AI_OCR_DEVICE` / `PHOTO_FACE_DET_SIZE` / `PHOTO_IMAGE_EMBEDDING_MODEL` / `PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE` 等を与えます
 - **画像埋め込みモデルはメインノードと同じものにしてください**。モデルが変わるとベクトルの次元と空間が変わり、それまでに作ったベクトルと比べられなくなるので、類似グループも写真の意味検索も正しい結果を返さなくなります
-- テキストから画像を探すクエリの埋め込み (`POST /api/ai/encode-text`) も同じ `clip` サービスが返します。AI ノードに clip を置けば、画像の埋め込みとクエリの埋め込みの両方がその 1 台で動きます
+- テキストから画像を探すクエリの埋め込み (`POST /api/ai/encode-text`) も同じ `clip` サービスが返します
 
-### メインノード側
+### 最初のトークン
 
-管理画面 → AI 設定 → 「AIサービス エンドポイント」に、置いたサービスごとに 1 行追加します。URL は `http://<AIノード>:28090/<service>` です。行の「API キー」に、AI ノードの `AI_GATEWAY_API_KEYS` の 1 つを書きます。鍵は行ごとに持ち、その行の URL にだけ `Authorization: Bearer` で送ります。空の行は鍵を送りません (同じ機械のサービスは鍵なしで呼びます)。
-グループはメイン GPU と別の名前 (例 `remote1`) にします。同じグループ名のエンドポイントは同時に 1 つしか動かないので、別の GPU なのに順番待ちになります。
-
-| service | URL 例 | 用途 |
-| --- | --- | --- |
-| ollama | `http://100.64.0.20:28090/ollama` | LLM (行に `model` を書く。「RAG index (キャプション) に使う」を付ければキャプション、「チャット既定」を付ければチャット) |
-| yomitoku | `http://100.64.0.20:28090/yomitoku` | OCR |
-| face / clip | `http://100.64.0.20:28090/face` | 写真解析 |
-| whisper | `http://100.64.0.20:28090/whisper` | 文字起こし |
-
-env で与える場合は `AI_ENDPOINTS` に JSON 配列を書きます。接続確認:
+セットアップの最後に、**管理トークン** (`air_…`、方針は `{"admin": true}` だけ) を 1 つ作り、完了の表示に 1 回だけ出します。AI-Router はハッシュしか持たず、セットアップもどこにも書きません (ログにも残りません)。管理画面 (`/ui/`) に貼って、アプリ用のトークンを作ります。なくしたら、コンテナの中で作り直します。
 
 ```bash
-curl -fsS http://100.64.0.20:28090/healthz
-curl -fsS -H "Authorization: Bearer <AI ノードの鍵>" http://100.64.0.20:28090/ollama/api/version
+echo '{"admin": true}' | lxc exec -T <コンテナ名> -- ai_router token create --name admin2 --policy -
 ```
 
-AI ノードが落ちている間、そのサービスのタスクは attempt を消費せずキューに残り、復帰後に自動再開します (ダッシュボードのキューモニターに表示)。
+`ai_router` は、セットアップがコンテナの `/usr/local/bin` に置くリンクで、設定は `/etc/rag-system/ai-router.toml` を読みます。ほかのコマンド (`token list`・`token revoke`・`endpoints import`・`bundles set`) は [ai-router.md](ai-router.md) の「管理の CLI」にあります。管理トークンがすでにある (2 回目以降のセットアップ) ときは、作らず、表示もしません。同じ機械に RAG-System があるときは、`rag-system` のトークンも同じ手順で作り (なければ)、`/etc/rag-system/ai-router-tokens/rag-system` に置きます。AI-Router の `router.db` の形が違う (古い版のもの) と、トークンもセットアップのほかの手順も止まるので、`<AI_ROUTER_DATA_DIR>/router.db*` を消して作り直します (移行はしません)。
 
-`AI_GATEWAY_ENABLED = true` はフルノードでも使えます。その場合は通常のアプリ/Authentik ポートに加えてゲートウェイポートが開き、別のメインノードから AI サービスを共用できます。鍵はそのノードの `AI_GATEWAY_API_KEYS` です。
+### AI-Router を開く (HTTPS)
+
+AI-Router を機械の外から使うには、`AI_ROUTER_PUBLIC = true` (AI-Router のノードでは常に) にします。LXD の proxy が `PUBLIC_BIND_ADDRESS:AI_ROUTER_PORT` で受け、コンテナの Caddy へ渡します (アプリと同じく、PROXY ヘッダで送信元のアドレスを渡す専用の口 18403 を通ります)。
+アプリと同じく、Caddy は平文の HTTP だけを話すので、**TLS は前に置いたプロキシで終端します** (Tailscale の `tailscale serve`、証明書を持った Caddy や nginx など。中継先は `PUBLIC_BIND_ADDRESS:AI_ROUTER_PORT`)。Caddy の自動の TLS は使いません: 証明書の取得には、公開の名前の 80/443 がコンテナに届く必要があり、LXD の proxy はそこへ繋いでいないためです。
+
+1. プロキシを前に置く。ストリーム (ターンの出来事・チャットの応答) を溜めない設定にします
+2. `AI_ROUTER_PUBLIC_URL` をそのプロキシの `https://` の URL にして、`./async-setup.sh apply-config` で当て直す (Caddy が HSTS を付け、`capabilities` の `public_url` がその URL になる)
+3. 呼び手は、その URL に `Authorization: Bearer air_…` で繋ぐ
+
+`http://` のままだと、トークンも AI に送る内容 (利用者のファイルを含みます) も暗号化されずに流れます。完了の表示が警告します。信頼できる経路 (Tailscale・閉じた LAN) に限ってください。インターネットに開く前には、AI-Router 全体のセキュリティの見直し (方針 D3) があります。
+`AI_ROUTER_ADMIN_PUBLIC = false` にすると、開いた口では管理画面 (`/ui/`) と管理の API (`/admin/`) が 404 になり、コンテナの中の 127.0.0.1 からだけ使えます。どちらも管理トークンが要ります。
+
+### 別のノードの RAG-System から使う
+
+RAG-System が AI-Router を使う設定 (`ai_router_url`・`ai_router_token`、段 C1) が入るまで、別のノードの RAG-System は、AI サービスのエンドポイントを直には使えません (以前のゲートウェイは無くなりました)。AI サービスの口は、鍵なしのループバックだけです。AI-Router のノードの確認は、次のとおりです。
+
+```bash
+curl -fsS https://ai.example.com/healthz
+curl -fsS -H "Authorization: Bearer <トークン>" https://ai.example.com/v1/capabilities
+```
+
+AI-Router が落ちている間の RAG-System の動きは、方針 §10 にあります (ファイル共有は続き、AI の機能だけが止まる)。
 
 ## チャット / キャプションのモデルを増やす・Ollama 以外 (OpenAI 互換 API) にする
 
@@ -316,7 +331,7 @@ llama-server -m <model>.gguf --port 8080 -c 32768 -ngl 99 --jinja --reasoning-fo
 - `--jinja` を付けないと、ツール呼び出しが使えません (ツールの定義はモデルの Jinja テンプレートで組み立てるため)。`--reasoning-format deepseek` で思考が `reasoning_content` として届き、チャット画面の思考欄に出ます
 - 画像 (チャットの添付、`inspect_file`、インデックスのキャプション) には `--mmproj` が要ります。無いモデルは自動で避け、ビジョン対応の別の行を使います
 - Ternary Bonsai 2 (PrismML) は本家 llama.cpp では動かず、PrismML のフォーク / プリビルドの `llama-server` を使います。起動後は同じ手順です
-- 別ノードの llama-server を AI ゲートウェイ越しに使う経路は未対応です (ゲートウェイは `/ollama` 等 5 サービスだけを振り分ける)。直接 URL を登録してください
+- 別ノードの llama-server は、AI-Router のノードの表に OpenAI 互換の行として直接 URL で登録します (`ai_router endpoints import` か管理画面)
 
 動作確認: ダッシュボードのサービス一覧 (`/system/services`) に、行が URL ごとにまとまって並び、モデル名が URL の後ろに出ます。状態は 15 秒ごとの巡回の結果で、保存の直後にも 1 巡します。エラーが `HTTP 401` なら API キーの誤り、`HTTP 404` なら url の末尾の `/v1` の書き忘れです。
 

@@ -45,7 +45,7 @@ cmd_render() {  # <directory>
 # The settings that decide what is installed, as the settings env file writes
 # them: an install, not a configuration.
 install_setting_lines() {  # <settings env file>
-  grep -E '^(INSTALL_[A-Z0-9_]+|RAG_NODE_ROLE|DEV_MODE|AI_GATEWAY_ENABLED)=' "$1" | sort || true
+  grep -E '^(INSTALL_[A-Z0-9_]+|RAG_NODE_ROLE|DEV_MODE|AI_ROUTER_PUBLIC)=' "$1" | sort || true
 }
 
 cmd_apply_config() {

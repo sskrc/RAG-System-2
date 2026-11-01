@@ -422,7 +422,8 @@ install_pinned_pnpm() {
 }
 
 install_frontend_toolchain() {
-  [[ "$INSTALL_FRONTEND" == "true" ]] || return 0
+  # The web apps are the frontend and AI-Router's admin screen.
+  [[ "$INSTALL_FRONTEND" == "true" ]] || ai_router_installed || return 0
   local node_major pnpm_version
   node_major="$(node -p 'Number(process.versions.node.split(".")[0])')"
   if [[ "$node_major" -lt 20 ]]; then
