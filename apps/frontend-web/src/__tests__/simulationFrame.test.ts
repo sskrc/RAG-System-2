@@ -1,20 +1,25 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 // The chat's simulations run a page the model wrote (create_simulation), so
 // what keeps one from reaching the network, the session or the app is the
 // frame it runs in: a sandbox with an opaque origin, under a policy that
-// loads nothing and connects nowhere. The pages and the policy are the app's
-// (it serves them: `public/`, `deploy/`); the card in the chat package names
-// the host page by its address, and this holds the two together.
+// loads nothing and connects nowhere. The pages are the chat package's
+// (`apps/chat-ui/assets`, handed out through its exports table), the policy is
+// the app's (`deploy/`, Caddy sends it), and the app puts the pages in its bundle
+// and names the host page to the chat (`simulationPage` of useRagChatHost.ts):
+// this holds the pages, the policy and the app's side together.
 
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
 const policies = read('../../../../deploy/content-security-policies.env');
-const page = read('../../public/simulation-frame.html');
-const hostPage = read('../../public/simulation-host.html');
-const hostScript = read('../../public/simulation-host.js');
+const page = read('../../../chat-ui/assets/simulation-frame.html');
+const hostPage = read('../../../chat-ui/assets/simulation-host.html');
+const hostScript = read('../../../chat-ui/assets/simulation-host.js');
 const card = read('../../../chat-ui/src/SimulationCard.tsx');
+const packageManifest = JSON.parse(read('../../../chat-ui/package.json')) as { exports: Record<string, string> };
+const viteConfig = read('../../vite.config.ts');
+const ragHost = read('../components/RagSystemChat/useRagChatHost.ts');
 const limit = read('../../../chat-ui/src/useSimulationHtml.ts').match(/SIMULATION_MAX_CHARS = (\d+) \* 1024;/)?.[1];
 
 const policyOf = (name: string) => {
@@ -64,7 +69,8 @@ describe('the simulation frame', () => {
 
     it('is framed by the host page, in a sandbox that leaves out allow-same-origin', () => {
         expect(hostScript).toContain("frame.setAttribute('sandbox', 'allow-scripts')");
-        expect(hostScript).toContain("frame.setAttribute('src', '/simulation-frame.html')");
+        // Beside this page, whatever directory it is served in.
+        expect(hostScript).toContain("frame.setAttribute('src', 'simulation-frame.html')");
         expect(hostScript).not.toContain('allow-same-origin');
         // Only the page that framed the frame can hand it a document.
         expect(page).toContain('event.source !== window.parent');
@@ -94,11 +100,24 @@ describe('the simulation host page', () => {
     });
 
     it('is the page the card frames, in a sandbox without allow-same-origin', () => {
-        expect(card).toContain('src="/simulation-host.html"');
+        // The card frames the address the app gave it, and has none of its own.
+        expect(card).toContain('src={simulationPage}');
+        expect(card).not.toContain('/simulation-host.html"');
         expect(card).toContain('sandbox="allow-scripts"');
         expect(card).not.toContain('allow-same-origin');
-        expect(hostPage).toContain('<script src="/simulation-host.js">');
+        expect(hostPage).toContain('<script src="simulation-host.js">');
         expect([...hostPage.matchAll(/<script/g)]).toHaveLength(1);
+    });
+
+    it('is served by the app: the package hands the three pages out, the bundle holds them, and the chat is told where the host page is', () => {
+        const names = Object.keys(packageManifest.exports).filter((key) => key.startsWith('./assets/simulation-')).map((key) => key.replace('./assets/', '')).sort();
+        expect(names).toEqual(['simulation-frame.html', 'simulation-host.html', 'simulation-host.js']);
+        expect(viteConfig).toContain("const SIMULATION_PAGES = ['simulation-host.html', 'simulation-host.js', 'simulation-frame.html'] as const");
+        expect(viteConfig).toContain('@rag-system/chat-ui/assets/${name}');
+        expect(ragHost).toContain("const SIMULATION_PAGE = '/simulation-host.html'");
+        expect(ragHost).toContain('simulationPage: SIMULATION_PAGE');
+        // No copy of them is kept in the app's own public/.
+        for (const name of names) expect(existsSync(fileURLToPath(new URL(`../../public/${name}`, import.meta.url))), name).toBe(false);
     });
 
     it('takes a document only from the page that framed it, and sends up only what the page says under simulation: types', () => {

@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { buildProxy, type ProxyRoute } from './vite.proxy'
 
@@ -375,6 +376,42 @@ const mermaidFramePlugin = (): Plugin => {
   }
 }
 
+// The pages the chat's simulations run in. They are the chat package's
+// (apps/chat-ui/assets: the host page, its script and the sandboxed frame), read
+// here through the package's `exports` table and served at the site's root,
+// where the app tells the chat to look (`simulationPage` of useRagChatHost). No
+// copy of them is kept in the repository: the build writes them into the bundle
+// (like the Mermaid frame below), the dev server answers for them. Their
+// policies are the app's, not the package's: Caddy sends them as headers
+// (deploy/content-security-policies.env, setup/container/80-caddy.sh), and a
+// test holds the pages to those (simulationFrame.test.ts).
+const SIMULATION_PAGES = ['simulation-host.html', 'simulation-host.js', 'simulation-frame.html'] as const
+
+const chatSimulationPagesPlugin = (): Plugin => {
+  const resolvePackageFile = createRequire(import.meta.url).resolve
+  const read = (name: string) => fs.readFileSync(resolvePackageFile(`@rag-system/chat-ui/assets/${name}`))
+  const typeOf = (name: string) => (name.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8')
+  return {
+    name: 'chat-simulation-pages',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const name = SIMULATION_PAGES.find((page) => (req.url ?? '').split('?')[0] === `/${page}`)
+        if (name === undefined) {
+          next()
+          return
+        }
+        res.setHeader('Content-Type', typeOf(name))
+        res.end(read(name))
+      })
+    },
+    generateBundle() {
+      for (const name of SIMULATION_PAGES) {
+        this.emitFile({ type: 'asset', fileName: name, source: read(name) })
+      }
+    },
+  }
+}
+
 // The paths proxied to the backend and to Collabora: one table for Caddy and
 // for this server (architecture-review-proxy-routes-2026-10-30.md).
 const proxyRoutes = (
@@ -403,7 +440,7 @@ export default defineConfig(({ mode }) => {
       // Matches tsconfig.app.json; Vite's default would down-level for nothing.
       target: 'es2022',
     },
-    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), mermaidFramePlugin(), ruffleCorsPlugin(), spaPolicyMetaPlugin()],
+    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), mermaidFramePlugin(), chatSimulationPagesPlugin(), ruffleCorsPlugin(), spaPolicyMetaPlugin()],
     define: {
       // NODE_ENV first and explicitly: the blanket `process.env` replacement
       // below turns every other read into `({}).X`, and a library that checks

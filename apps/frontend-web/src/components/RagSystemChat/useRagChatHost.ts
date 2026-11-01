@@ -21,6 +21,13 @@ export const lookUpJob: ChatHost['jobs']['look'] = (id) => getJob(id).catch((err
     throw error;
 });
 
+/**
+ * Where RAG-System serves the chat package's simulation pages (vite.config.ts
+ * puts them in the bundle at the root; Caddy gives each its policy). The
+ * chat has no default: without this it offers no Run.
+ */
+const SIMULATION_PAGE = '/simulation-host.html';
+
 /** A folder or a file in the explorer, from the explorer's own link. */
 const openInExplorer: ChatHost['openInExplorer'] = (file) => {
     const uuid = file.uuid?.trim();
@@ -52,5 +59,6 @@ export const useRagChatHost = (): ChatHost => {
         BackLayer: RagBackLayer,
         openInExplorer,
         cardKinds: RAG_CARD_KINDS,
+        simulationPage: SIMULATION_PAGE,
     }), [uid, isAdmin, fullAccessEnabled, jobs, track]);
 };

@@ -3,7 +3,7 @@
 // the model wrote runs, and every way out it tries is refused.
 //
 // Caddy is not in the way here (the dev container has none for this), so this
-// serves public/simulation-host.html and simulation-frame.html itself with the
+// serves the chat package's simulation-host.html and simulation-frame.html (apps/chat-ui/assets) itself with the
 // headers and the policies of deploy/content-security-policies.env, inside an
 // outer page that frames the host as the app does (sandbox="allow-scripts")
 // and hands it a document, which the host hands to the frame. A second server
@@ -24,7 +24,7 @@ const POLICY = policies.match(/^SIMULATION_FRAME_CONTENT_SECURITY_POLICY="([^"]*
 if (!POLICY) throw new Error('no SIMULATION_FRAME_CONTENT_SECURITY_POLICY');
 const HOST_POLICY = policies.match(/^SIMULATION_HOST_CONTENT_SECURITY_POLICY="([^"]*)"$/m)?.[1];
 if (!HOST_POLICY) throw new Error('no SIMULATION_HOST_CONTENT_SECURITY_POLICY');
-const PUBLIC = join(ROOT, 'apps', 'frontend-web', 'public');
+const PUBLIC = join(ROOT, 'apps', 'chat-ui', 'assets');
 const FRAME = readFileSync(join(PUBLIC, 'simulation-frame.html'), 'utf8');
 const HOST = readFileSync(join(PUBLIC, 'simulation-host.html'), 'utf8');
 const HOST_JS = readFileSync(join(PUBLIC, 'simulation-host.js'), 'utf8');

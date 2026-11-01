@@ -3,7 +3,7 @@
  *
  * It speaks to the app as the preview frames do (`preview-frame:ready`, then
  * `preview-frame:load` with the document) and hands the document on to
- * /simulation-frame.html, which it frames itself in a sandbox. It runs
+ * simulation-frame.html (beside this file), which it frames itself in a sandbox. It runs
  * nothing of the model's. The policy it is served under (frame-src 'self')
  * is what keeps the model's page from sending its frame to another address.
  *
@@ -15,7 +15,7 @@
   var frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.setAttribute('title', 'simulation');
-  frame.setAttribute('src', '/simulation-frame.html');
+  frame.setAttribute('src', 'simulation-frame.html');
   var ready = false;
   var held = null;
 

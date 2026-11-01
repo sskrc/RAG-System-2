@@ -100,7 +100,7 @@ build_web_apps() {
     web_hash="$(find apps/frontend-web/src apps/frontend-web/preview-runtime apps/frontend-web/index.html \
       apps/frontend-web/vite.config.ts apps/frontend-web/package.json apps/frontend-web/tsconfig*.json \
       apps/ui-kit/src apps/ui-kit/package.json apps/ui-kit/tsconfig*.json \
-      apps/chat-ui/src apps/chat-ui/package.json apps/chat-ui/tsconfig*.json \
+      apps/chat-ui/src apps/chat-ui/assets apps/chat-ui/package.json apps/chat-ui/tsconfig*.json \
       apps/ai-types/src apps/ai-types/package.json apps/ai-types/tsconfig*.json \
       package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc \
       -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
