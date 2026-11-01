@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_THEME, THEME_IDS } from '@rag-system/ui-kit/theme/theme';
+import { pageCss } from '../sourceRoots';
 
 /**
  * Contrast of the token pairs the components actually put together.
@@ -14,7 +13,7 @@ import { DEFAULT_THEME, THEME_IDS } from '@rag-system/ui-kit/theme/theme';
  * checkable here, rather than something to catch by eye one screen at a time.
  */
 
-const css = readFileSync(fileURLToPath(new URL('../../index.css', import.meta.url)), 'utf8');
+const css = pageCss();
 
 /** Tokens declared in a `:root`-ish block, in source order. */
 const readTokens = (block: string): Map<string, string> => {
@@ -27,7 +26,7 @@ const readTokens = (block: string): Map<string, string> => {
 
 const blockAfter = (selector: string): string => {
     const at = css.indexOf(selector);
-    if (at < 0) throw new Error(`no ${selector} block in index.css`);
+    if (at < 0) throw new Error(`no ${selector} block in the global sheet`);
     const open = css.indexOf('{', at);
     let depth = 0;
     for (let i = open; i < css.length; i += 1) {

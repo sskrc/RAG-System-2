@@ -1,10 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
 import { BREAKPOINT, CONTAINER, HEIGHT, below, shorterThan, COMPACT_CHROME } from '@rag-system/ui-kit/theme/breakpoints';
-import { relOf, sourceRoots } from '../sourceRoots';
+import { pageCss, relOf, sourceRoots } from '../sourceRoots';
 
 /**
  * The app changes layout at two widths and one height, and both copies of
@@ -22,8 +21,7 @@ import { relOf, sourceRoots } from '../sourceRoots';
  * they drifted the first time.
  */
 
-const srcDir = fileURLToPath(new URL('../..', import.meta.url));
-const indexCss = readFileSync(join(srcDir, 'index.css'), 'utf8');
+const indexCss = pageCss();
 
 const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

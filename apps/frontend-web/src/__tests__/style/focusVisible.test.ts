@@ -1,10 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { moduleSheets, ownerOf } from './styleSites';
-import { relOf, sourceRoots } from '../sourceRoots';
+import { pageCss, relOf, sourceRoots } from '../sourceRoots';
 
 /**
  * Keyboard focus stays visible.
@@ -79,14 +78,14 @@ const collect = (): Suppression[] => {
 };
 
 const suppressions = collect();
-const css = readFileSync(fileURLToPath(new URL('../../index.css', import.meta.url)), 'utf8');
+const css = pageCss();
 
 describe('focus visibility', () => {
-    it('keeps the element-level focus ring in index.css', () => {
+    it('keeps the element-level focus ring in the global sheet', () => {
         // Deleting this rule takes the ring away from every control that does
         // not carry a `ui-*` class — the majority — with nothing else failing.
         const rule = css.match(/button:focus-visible,[\s\S]*?\{([\s\S]*?)\}/);
-        expect(rule, 'no element-level :focus-visible rule in index.css').not.toBeNull();
+        expect(rule, 'no element-level :focus-visible rule in the global sheet').not.toBeNull();
         expect(rule?.[1]).toMatch(/outline:\s*2px solid var\(--accent-primary\)/);
         expect(rule?.[1]).toMatch(/outline-offset/);
         // The selector list has to reach the controls people actually tab to.

@@ -4,8 +4,8 @@
    Sixty-odd viewers each invented their own toolbar, side panel, list row,
    floating badge and key/value table, inline, in a dark palette written out by
    hand. This file is the shared vocabulary those become. It is imported by
-   index.css, so the token layer and the app's own `.ui-*` classes are already
-   in scope.
+   index.css, so the token layer and the `.ui-*` classes (the kit's: apps/ui-kit
+   styles/) are already in scope.
 
    ---------------------------------------------------------------------------
    Three kinds of color meet inside a viewer, and keeping them apart is the
@@ -583,30 +583,6 @@
 
 .vw-stage--grab:active {
   cursor: grabbing;
-}
-
-/**
- * A stage that takes fingers itself (`useStagePanZoom`): one finger moves the
- * content and two pinch it, so the browser must neither scroll nor zoom the
- * page under them, and a drag must not select text or lift an image out.
- */
-.vw-stage--gesture {
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-/**
- * The element `useStagePanZoom` moves. Its centre sits on the stage's centre;
- * the hook writes the offset and the scale into `transform`, which is why no
- * transform is declared here or inline.
- */
-.vw-stage-content {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  transform-origin: 50% 50%;
 }
 
 /**

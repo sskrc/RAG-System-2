@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { resources as uiKit } from '@rag-system/ui-kit/locales';
 import en from '../en/translation.json';
 import ja from '../ja/translation.json';
 
@@ -16,6 +17,9 @@ import ja from '../ja/translation.json';
  */
 
 const SRC = join(fileURLToPath(new URL('../../', import.meta.url)));
+/** The kit's sources: its components ask for keys the kit's own bundle answers. */
+const KIT_SRC = join(fileURLToPath(new URL('../../../../ui-kit/src/', import.meta.url)));
+const SOURCE_ROOTS = [SRC, KIT_SRC];
 
 /** Every `t('some.key'...)` with a literal key. Template literals are dynamic and skipped. */
 const KEY_CALL = /\bt\(\s*(['"])([A-Za-z0-9_.-]+)\1/g;
@@ -36,10 +40,12 @@ const collectSourceFiles = (dir: string, out: string[] = []) => {
 
 const usedKeys = () => {
     const keys = new Map<string, string>();
-    for (const file of collectSourceFiles(SRC)) {
-        const source = readFileSync(file, 'utf-8');
-        for (const match of source.matchAll(KEY_CALL)) {
-            if (!keys.has(match[2])) keys.set(match[2], file.slice(SRC.length));
+    for (const root of SOURCE_ROOTS) {
+        for (const file of collectSourceFiles(root)) {
+            const source = readFileSync(file, 'utf-8');
+            for (const match of source.matchAll(KEY_CALL)) {
+                if (!keys.has(match[2])) keys.set(match[2], root === SRC ? file.slice(SRC.length) : `ui-kit/${file.slice(root.length)}`);
+            }
         }
     }
     return keys;
@@ -57,8 +63,9 @@ const flatten = (value: unknown, prefix = '', out = new Set<string>()) => {
     return out;
 };
 
-const EN = flatten(en);
-const JA = flatten(ja);
+/** The app's catalog with the kit's bundle added, as the page has it. */
+const EN = new Set([...flatten(en), ...flatten(uiKit.en)]);
+const JA = new Set([...flatten(ja), ...flatten(uiKit.ja)]);
 
 describe('translation catalogs', () => {
     it('define every key the source resolves statically', () => {
@@ -87,11 +94,13 @@ describe('translation catalogs', () => {
     it('keeps no inline fallback for a literal key', () => {
         const FALLBACK_CALL = /\bt\(\s*(['"])([A-Za-z0-9_.-]+)\1\s*,\s*(?:['"`]|\{[^}]*\bdefaultValue\s*:)/g;
         const found: string[] = [];
-        for (const file of collectSourceFiles(SRC)) {
-            const source = readFileSync(file, 'utf-8');
-            for (const match of source.matchAll(FALLBACK_CALL)) {
-                const line = source.slice(0, match.index).split('\n').length;
-                found.push(`${file.slice(SRC.length)}:${line} ${match[2]}`);
+        for (const root of SOURCE_ROOTS) {
+            for (const file of collectSourceFiles(root)) {
+                const source = readFileSync(file, 'utf-8');
+                for (const match of source.matchAll(FALLBACK_CALL)) {
+                    const line = source.slice(0, match.index).split('\n').length;
+                    found.push(`${root === SRC ? file.slice(SRC.length) : `ui-kit/${file.slice(root.length)}`}:${line} ${match[2]}`);
+                }
             }
         }
         expect(found).toEqual([]);

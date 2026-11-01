@@ -4,7 +4,8 @@
 #             AI ノードが rag-core だけで組めることも見る。
 #             scripts/dead-pub-scan.sh も回す (lib の `pub` を絞って、何も使わない pub を出す。指摘が残るので今は
 #             continue-on-error。dead-pub-items-2026-10-30.md)
-# - frontend: pnpm lint / pnpm test / tsc -b / vite build (リポジトリ直下の pnpm の workspace を入れてから、apps/frontend-web で)。
+# - frontend: pnpm lint / pnpm test / tsc -b / vite build (リポジトリ直下の pnpm の workspace を入れてから、apps/frontend-web で。
+#             共通の部品の apps/ui-kit は lint / typecheck / test)。
 #             vite build の前に、git に入れないベンダリングの資産 (EmulatorJS・Ruffle・Scratch・WebVensim) を
 #             scripts/assets-dist.py ensure web-assets.manifest.json で取る。組み立て自体は public/ を
 #             読まない (copyPublicDir: false。取らずに組めることを 2026-10-30 に確かめた) が、セットアップが
@@ -105,6 +106,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm test
+      - name: ui-kit (共通の部品のパッケージの eslint / tsc / vitest。frontend-web の番人は ui-kit の src も歩く)
+        working-directory: apps/ui-kit
+        run: |
+          pnpm lint
+          pnpm typecheck
+          pnpm test
       - name: tsc -b (type check; pnpm build の前半と同じ)
         run: pnpm exec tsc -b
       - name: ベンダリングの資産 (git に入れない大きい実行環境。web-assets.manifest.json)

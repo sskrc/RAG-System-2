@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { pageCss } from '../../../../../__tests__/sourceRoots';
 import { PAPER, PAPER_TOKENS, STAGE, STAGE_TOKENS, hexToInt } from '../viewerPalette';
 
 /**
@@ -12,15 +11,15 @@ import { PAPER, PAPER_TOKENS, STAGE, STAGE_TOKENS, hexToInt } from '../viewerPal
  * A copy nobody checks drifts, and this one drifts invisibly: a document
  * rendered in a sandboxed frame would simply be a slightly different white
  * from the page it is embedded in, which reads as a rendering quirk rather
- * than as a stale constant. So the values are read back out of index.css.
+ * than as a stale constant. So the values are read back out of the global sheet (the kit's tokens).
  */
 
-const css = readFileSync(fileURLToPath(new URL('../../../../../index.css', import.meta.url)), 'utf8')
+const css = pageCss()
     .replace(/\/\*[\s\S]*?\*\//g, '');
 
 const blockAfter = (selector: string): string => {
     const at = css.indexOf(selector);
-    if (at < 0) throw new Error(`no ${selector} block in index.css`);
+    if (at < 0) throw new Error(`no ${selector} block in the global sheet`);
     const open = css.indexOf('{', at);
     let depth = 0;
     for (let i = open; i < css.length; i += 1) {

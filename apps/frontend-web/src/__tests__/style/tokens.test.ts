@@ -1,9 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_THEME, THEME_IDS } from '@rag-system/ui-kit/theme/theme';
-import { relOf, sourceRoots } from '../sourceRoots';
+import { pageCss, relOf, sourceRoots } from '../sourceRoots';
 
 /**
  * Integrity of the token layer itself, as opposed to the palette.
@@ -82,12 +81,12 @@ const readers = collect(/var\(\s*(--[\w-]+)/g);
 
 /** Declarations inside one `:root`-ish block of index.css, in source order. */
 const css = stripComments(
-    readFileSync(fileURLToPath(new URL('../../index.css', import.meta.url)), 'utf8'),
+    pageCss(),
 );
 
 const blockAfter = (selector: string): string => {
     const at = css.indexOf(selector);
-    if (at < 0) throw new Error(`no ${selector} block in index.css`);
+    if (at < 0) throw new Error(`no ${selector} block in the global sheet`);
     const open = css.indexOf('{', at);
     let depth = 0;
     for (let i = open; i < css.length; i += 1) {

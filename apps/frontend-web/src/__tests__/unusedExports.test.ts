@@ -31,10 +31,11 @@ const findUnusedExports = (): string[] => {
         },
     );
     if (!parsed) throw new Error('tsconfig.app.json did not parse');
-    // The kit's own tests are the kit's users of what only they call: they are
-    // roots of the program too.
-    const kitTests = ts.sys.readDirectory(path.join(root, '..', 'ui-kit', 'src'), ['.ts', '.tsx']).filter(isTest);
-    const program = ts.createProgram([...parsed.fileNames, ...kitTests], parsed.options);
+    // All of the kit is a root of the program: a kit file no app imports is as
+    // unused as one of the app's, and the kit's own tests are the users of what
+    // only they call.
+    const kitFiles = ts.sys.readDirectory(path.join(root, '..', 'ui-kit', 'src'), ['.ts', '.tsx']);
+    const program = ts.createProgram([...parsed.fileNames, ...kitFiles], parsed.options);
     const checker = program.getTypeChecker();
     const srcDir = path.join(root, 'src') + path.sep;
     // The kit's files are read too: what only the kit's own modules use is as

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 /**
@@ -88,17 +89,24 @@ export interface Closure {
  * A relative specifier that is not a `.ts`/`.tsx` file (a stylesheet, an
  * asset) leads nowhere.
  */
-export const closureOf = (roots: string[], read: ReadSource = readFromDisk, specifiers: (file: string, text: string) => string[] = specifiersOfText): Closure => {
+export const closureOf = (
+    roots: string[],
+    read: ReadSource = readFromDisk,
+    specifiers: (file: string, text: string) => string[] = specifiersOfText,
+    /** The file a package specifier names, for a package of this repository whose source is part of what is carried (the kit). */
+    resolveBare: (specifier: string) => string | undefined = () => undefined,
+): Closure => {
     const files = new Map<string, string | undefined>(roots.map((root) => [root, undefined]));
     const packages = new Map<string, string[]>();
     const queue = [...roots];
     for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
         for (const specifier of specifiers(file, read(file) ?? '')) {
-            if (!specifier.startsWith('.')) {
+            const own = specifier.startsWith('.') ? undefined : resolveBare(specifier);
+            if (!specifier.startsWith('.') && own === undefined) {
                 packages.set(specifier, [...(packages.get(specifier) ?? []), file]);
                 continue;
             }
-            const reached = resolveRelative(file, specifier, read);
+            const reached = own !== undefined && read(own) !== undefined ? own : resolveRelative(file, specifier, read);
             if (reached && !files.has(reached)) {
                 files.set(reached, file);
                 queue.push(reached);
@@ -113,4 +121,19 @@ export const chainTo = (closure: Closure, file: string, srcDir: string): string 
     const chain: string[] = [];
     for (let at: string | undefined = file; at !== undefined; at = closure.files.get(at)) chain.push(relative(srcDir, at).split(sep).join('/'));
     return chain.join(' <- ');
+};
+
+/**
+ * The kit's source (apps/ui-kit) by the specifier an app writes
+ * (`@rag-system/ui-kit/components/SelectMenu`), through the package's own
+ * `exports` table: what a package of the chat carries is the kit's files, and
+ * the kit has to stay as free of requests as the chat's own.
+ */
+const KIT_ROOT = fileURLToPath(new URL('../../../ui-kit/', import.meta.url));
+const KIT_EXPORTS = (JSON.parse(readFileSync(join(KIT_ROOT, 'package.json'), 'utf8')) as { exports: Record<string, string> }).exports;
+export const kitFile = (specifier: string): string | undefined => {
+    const prefix = '@rag-system/ui-kit/';
+    if (!specifier.startsWith(prefix)) return undefined;
+    const target = KIT_EXPORTS[`./${specifier.slice(prefix.length)}`];
+    return target ? join(KIT_ROOT, target) : undefined;
 };

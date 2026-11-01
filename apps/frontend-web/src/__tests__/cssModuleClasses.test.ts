@@ -10,12 +10,18 @@ import { describe, expect, it } from 'vitest';
  * rules moved to their own module and one line of the old file still named
  * one of them (ai-router-2026-11-01.md F4).
  *
- * Read for the chat's two folders, where the card rules moved; the rule is
- * for every component, and a file that breaks it elsewhere is to be fixed,
- * then added here.
+ * Read for the chat's two folders, where the card rules moved, and for the
+ * kit; the rule is for every component, and a file that breaks it elsewhere
+ * is to be fixed, then added here.
  */
 const srcDir = fileURLToPath(new URL('..', import.meta.url));
-const FOLDERS = ['components/AIChat', 'components/RagSystemChat'];
+const kitDir = fileURLToPath(new URL('../../../ui-kit/src/', import.meta.url));
+/** [the root a folder is read in, the folder]: the chat's two folders, and all of the kit. */
+const FOLDERS: [string, string][] = [
+    [srcDir, 'components/AIChat'],
+    [srcDir, 'components/RagSystemChat'],
+    [kitDir, '.'],
+];
 
 const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -31,16 +37,16 @@ describe('the classes a component takes from its CSS Module', () => {
     it('are all defined in it', () => {
         const missing: string[] = [];
         let checked = 0;
-        for (const folder of FOLDERS) {
-            for (const file of walk(join(srcDir, folder))) {
+        for (const [root, folder] of FOLDERS) {
+            for (const file of walk(join(root, folder))) {
                 const source = readFileSync(file, 'utf8');
                 for (const [, local, cssPath] of source.matchAll(IMPORT)) {
                     const cssFile = join(dirname(file), cssPath);
-                    expect(existsSync(cssFile), `${relative(srcDir, file)} imports ${cssPath}`).toBe(true);
+                    expect(existsSync(cssFile), `${relative(root, file)} imports ${cssPath}`).toBe(true);
                     const defined = new Set([...readFileSync(cssFile, 'utf8').matchAll(/\.([A-Za-z_][\w-]*)/g)].map((match) => match[1]));
                     for (const [, name] of source.matchAll(new RegExp(`\\b${local}\\.([A-Za-z_]\\w*)`, 'g'))) {
                         checked += 1;
-                        if (!defined.has(name)) missing.push(`${relative(srcDir, file)}: ${local}.${name} is not in ${cssPath}`);
+                        if (!defined.has(name)) missing.push(`${relative(root, file)}: ${local}.${name} is not in ${cssPath}`);
                     }
                 }
             }

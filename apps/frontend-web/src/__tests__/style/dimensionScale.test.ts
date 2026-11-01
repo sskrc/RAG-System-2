@@ -1,9 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { relOf, sourceRoots } from '../sourceRoots';
+import { pageCss, relOf, sourceRoots } from '../sourceRoots';
 
 /**
  * Type sizes, radii and spacing come from a fixed set of steps.
@@ -126,7 +125,7 @@ const chosenLiterals = (node: ts.Expression): (ts.StringLiteralLike | ts.Numeric
     return [];
 };
 
-const indexCss = readFileSync(fileURLToPath(new URL('../../index.css', import.meta.url)), 'utf8');
+const indexCss = pageCss();
 
 const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

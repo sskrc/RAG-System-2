@@ -29,6 +29,9 @@ const stylesheet = (name: string): string => readFileSync(fileURLToPath(new URL(
 const markdownSheet = (): string => readFileSync(fileURLToPath(new URL('../../../../ui-kit/src/markdown/markdown.css', import.meta.url)), 'utf8');
 
 const APP_STYLESHEETS = ['index.css', 'viewers.css', 'widgets.css'];
+/** The kit's own sheets (apps/ui-kit styles/): the tokens, the vocabulary, the shell. */
+const KIT_STYLESHEETS = ['tokens.css', 'base.css', 'shell.css', 'index.css', 'global.css'];
+const kitSheet = (name: string): string => readFileSync(fileURLToPath(new URL(`../../../../ui-kit/src/styles/${name}`, import.meta.url)), 'utf8');
 const MARKDOWN_CEILING = 64;
 
 /**
@@ -63,6 +66,15 @@ describe('!important', () => {
             importantDeclarations(stylesheet(name))
                 .filter((d) => !d.reasoned)
                 .map((d) => `${name}:${d.line} ${d.text}`),
+        );
+        expect(unexplained).toEqual([]);
+    });
+
+    it('is written with a reason in the kit stylesheets', () => {
+        const unexplained = KIT_STYLESHEETS.flatMap((name) =>
+            importantDeclarations(kitSheet(name))
+                .filter((d) => !d.reasoned)
+                .map((d) => `ui-kit/styles/${name}:${d.line} ${d.text}`),
         );
         expect(unexplained).toEqual([]);
     });

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { pageCss } from '../sourceRoots';
 
 /**
  * Every control reacts to the pointer, and reacts exactly once.
@@ -25,7 +26,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 const read = (name: string) => readFileSync(fileURLToPath(new URL(`../../${name}`, import.meta.url)), 'utf8');
-const indexCss = read('index.css');
+const indexCss = pageCss();
 
 const FALLBACK = /button:not\(:where\([\s\S]*?\)\):hover,\s*summary:hover/;
 
@@ -76,7 +77,7 @@ const excluded = (fallbackRule?.[1].match(/\.(-?[A-Za-z_][\w-]*)/g) ?? []).map((
 
 describe('hover feedback', () => {
     it('has a fallback hover rule at all', () => {
-        expect(fallbackRule, 'no `button:not(:where(…)):hover` rule in index.css').not.toBeNull();
+        expect(fallbackRule, 'no `button:not(:where(…)):hover` rule in the global sheet').not.toBeNull();
         expect(indexCss).toMatch(/box-shadow:\s*inset 0 0 0 999px var\(--surface-hover\)/);
     });
 

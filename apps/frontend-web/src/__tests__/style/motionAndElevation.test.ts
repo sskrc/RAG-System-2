@@ -1,9 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { THEME_IDS } from '@rag-system/ui-kit/theme/theme';
-import { relOf, sourceRoots } from '../sourceRoots';
+import { pageCss, relOf, sourceRoots } from '../sourceRoots';
 
 /**
  * Two more token sets that existed and were not being used.
@@ -34,7 +33,7 @@ import { relOf, sourceRoots } from '../sourceRoots';
  *     elevation step cannot express. 29 of those remain, by design.
  */
 
-const indexCss = readFileSync(fileURLToPath(new URL('../../index.css', import.meta.url)), 'utf8');
+const indexCss = pageCss();
 
 const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

@@ -1,7 +1,7 @@
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { chainTo, closureOf, readFromDisk, requestsMadeIn, walk, type ReadSource } from './chatSourceGraph';
+import { chainTo, closureOf, kitFile, readFromDisk, requestsMadeIn, walk, type ReadSource } from './chatSourceGraph';
 
 /**
  * What the chat carries with it (ai-router-2026-11-01.md F6a).
@@ -48,8 +48,8 @@ const withoutExtension = (path: string) => path.replace(/\.tsx?$/, '');
 const isTest = (path: string) => /(^|\/)__tests__\//.test(path) || /\.test\.tsx?$/.test(path);
 
 /** What the closure reaches that it may not: files in the places above, packages that make requests, and requests. */
-export const leaksOf = (roots: string[], read: ReadSource): string[] => {
-    const closure = closureOf(roots, read);
+export const leaksOf = (roots: string[], read: ReadSource, resolveBare?: (specifier: string) => string | undefined): string[] => {
+    const closure = closureOf(roots, read, undefined, resolveBare);
     const rel = (file: string) => relative(srcDir, file).split(sep).join('/');
     const leaks: string[] = [];
     for (const file of closure.files.keys()) {
@@ -67,7 +67,9 @@ describe('what the chat carries with it', () => {
     it('reaches no routes, client, service, setting, context, router or explorer, and makes no request', () => {
         const roots = walk(chatDir).filter((file) => !isTest(relative(srcDir, file)));
         expect(roots.length).toBeGreaterThan(50);
-        expect(leaksOf(roots, readFromDisk)).toEqual([]);
+        // The kit's files are part of what the chat carries: they are followed
+        // through the package's exports, and they may leak no more than the chat's.
+        expect(leaksOf(roots, readFromDisk, kitFile)).toEqual([]);
     });
 
     describe('sees a leak', () => {
