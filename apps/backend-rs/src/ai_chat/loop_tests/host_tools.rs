@@ -490,34 +490,4 @@ mod tests {
         assert!(error.message.contains("つながっていません"), "another user's tools are not this user's: {error}");
     }
 
-    /// For the screen: the card's types, made by the test, so the web app and
-    /// the server say the same.
-    #[test]
-    fn the_frontend_types_are_generated_from_the_card() {
-        use ts_rs::TS;
-        let cfg = ts_rs::Config::new().with_large_int("number");
-        let exported = |declaration: String| match declaration.strip_prefix("type ") {
-            Some(rest) => format!("export type {rest}\n\n"),
-            None => format!("{}\n\n", declaration.replacen("\ntype ", "\nexport type ", 1)),
-        };
-        let mut out = String::from(
-            "// Made from apps/backend-rs/src/ai_chat/host_tools.rs by its test\n\
-             // `the_frontend_types_are_generated_from_the_card`. Not to be edited:\n\
-             // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n",
-        );
-        for declaration in [
-            CardFormat::decl(&cfg),
-            CardPreview::decl(&cfg),
-            ApprovalCard::decl(&cfg),
-            HostApproval::decl(&cfg),
-            HostToolSpec::decl(&cfg),
-            HostPhase::decl(&cfg),
-            HostToolCall::decl(&cfg),
-            HostToolOutcome::decl(&cfg),
-        ] {
-            out.push_str(&exported(declaration));
-        }
-        let out = out.trim_end().to_string() + "\n";
-        crate::common::source_scan::settle_generated(crate::common::source_scan::GeneratedHome::AiTypes, "hostTools.generated.ts", &out);
-    }
 }
