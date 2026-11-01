@@ -65,3 +65,26 @@
 - `Liveness`・`ChatState` の中の fs の型 (`UploadJobs`・`Transcriptions`・`McpHost` など)・`ChatRequest` (HTTP の本文の型) は、まだループの手の中にある。ループを移すとき、`ChatState` を分ける。
 - ループが `HostToolSet` と `FileTool` の表 (`spec_of`・`class_of`) を引く所は B3b の prs のとおり (B5 で `HostToolSpec` の欄にする)。
 - `run_code.rs` と `chat_files.rs` の 2 つは、ループの側とサーバーの側が 1 つのファイルに同居する。`SERVER_SIDE` の理由に書いた。
+
+## 画面の確かめ (e2e)
+
+画面 (`apps/frontend-web/`) は変えていない。前 (`ad9b13d2`) と後 (`3b220d47`) のコミットの `git diff` は画面の側で空で、API は模擬なので、前後の画面は同じものから作られる。前後の比較 (`screens.mjs`・`compare.mjs`) は、同じ入力を 2 回撮ることになるので意味が無い。代わりに、後のビルドで台本 `e2e/checks.mjs chat` を流し、23 件が全部通った (確認待ちのカード・承認と続き・拒否・質問・サムネイル・シミュレーションほか)。
+
+比べるつもりで先に流した前後の撮影は、別の列 (F4) が同じ既定のポート (28898・28899) で自分のビルドを配っていたので、その版を撮ってしまい、使えなかった。撮った PNG は消し、ポートを変えて台本だけ流し直した。
+
+## dev での確かめ
+
+- コミット `3b220d47` の `git archive` を別名の clean-src (`clean-src-b4`) に展開し、`fs`・`rag_index_worker`・`rag_parse` を `RAG_BUILD_*` を渡して作り直した (3 分 19 秒)。`rag-backend` と `rag-index-worker` を入れ直し、`/api/fs/system/version` が `3b220d47`・`dirty: false`、2 つとも `active`。スキーマは変えていない。展開した木は消した。
+- `/api/fs/ai/status` の `tools` は前と同じ 28 個。
+- 会話を作らないターン (`POST /api/fs/ai/chat` に `session_id` なし) を実機のモデルで通した。出来事は `context`・`status` から始まり、`metadata`・`done` で閉じた (82 件)。ドライバーとループの道が、会話の行なしで前どおりに動く。
+- **会話の続き・停止・つなぎ直しを dev の実際の会話で通す確かめはしていない。** 会話の行を作るので、共有の dev に試験の会話を書く約束を守った。道は試験が通している: 続き (`a_turn_is_opened_before_the_loop_and_written_after_it` の 2 回目のターンが 1 回目の行から前のやり取りを組み立てる・`approved_operation_session_tests`)・停止 (`stop_tests`・`a_stopped_turn_keeps_what_was_shown`)・つなぎ直し (`live_turns` の `a_returning_reader_gets_the_whole_turn_in_order`)。
+
+## 次に確かめること
+
+dev の画面 (`http://100.89.33.65:28080/chat`) で、使い捨ての会話に次を行う。
+
+1. 「こんにちは」と送る。答えが出て、読み直すと会話に残り、行のタイトルが最初の文になる。
+2. 続けて「今の挨拶を英語にして」と送る。前の答えを踏まえて答える (前のやり取りが渡っている)。
+3. 長めの答えが出ている途中で停止を押す。止まり、読み直すと止めた所までが残る。
+4. 答えが出ている途中でタブを閉じて開き直す。つなぎ直されて、続きと最後が出る。
+5. ファイルを書くよう頼んでカードで止め、押す。実行され、続きのターンがその結果を踏まえて答える (B3b の確かめと同じ)。
