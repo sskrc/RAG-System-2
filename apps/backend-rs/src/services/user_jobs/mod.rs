@@ -860,7 +860,7 @@ pub const SEPARATION_ENGINE: &str = "separation";
 
 /// The same, from the settings and the liveness the caller holds (the
 /// chat's tool list).
-pub fn separation_served(settings: &crate::common::settings::Settings, liveness: &(impl crate::common::row_choice::RowLiveness + ?Sized)) -> bool {
+pub fn separation_served(settings: &crate::common::settings::Settings, liveness: &crate::services::liveness::Liveness) -> bool {
     settings.audio_separation_enabled && liveness.answers(SEPARATION_ENGINE, "")
 }
 
@@ -872,7 +872,7 @@ pub const UPSCALE_ENGINE: &str = "upscale";
 /// Whether an upscale can be made now: switched on, and AI-Router has an
 /// upscaler for the token that answers, from the settings and the liveness the
 /// caller holds (the chat's tool list among them).
-pub fn upscale_served(settings: &crate::common::settings::Settings, liveness: &(impl crate::common::row_choice::RowLiveness + ?Sized)) -> bool {
+pub fn upscale_served(settings: &crate::common::settings::Settings, liveness: &crate::services::liveness::Liveness) -> bool {
     settings.image_upscale_enabled && liveness.answers(UPSCALE_ENGINE, "")
 }
 

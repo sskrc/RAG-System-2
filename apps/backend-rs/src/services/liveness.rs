@@ -108,7 +108,8 @@ pub struct Liveness {
     found_down: RwLock<Vec<(String, String)>>,
 }
 
-/// The choice among rows (`common::row_choice`) reads the register as it is.
+/// The in-process loop's tests read the register as the choice among rows asks
+/// (`common::row_choice`); nothing of the server's own reads it so.
 impl crate::common::row_choice::RowLiveness for Liveness {
     fn answers(&self, service: &str, url: &str) -> bool {
         Liveness::answers(self, service, url)
