@@ -74,7 +74,7 @@
 | 番号 | 内容 | 直し方 | 状態 |
 | --- | --- | --- | --- |
 | RS-24 | `unsupportedTransport.attachmentUrl` が描画中に投げる | `attachmentUrl` を、投げずに「何にも一致しない値」を返すようにする。`isChatImageSrc` が例外を捕まえて `false` を返す。メッセージ行ごとに `ErrorBoundary` を置く。「`unsupportedTransport` と同じオリジンの画像」の試験を足す | ✅ 11-02。`unsupportedTransport.attachmentUrl` は投げず、`data:,` (どの URL とも一致しない値) を返す。`isChatImageSrc` が例外を捕まえて `false`。`MessageBoundary` をメッセージ行ごとに置いた (行が描けないときは「表示できませんでした」の 1 行)。試験 `chatImagePolicy.test.tsx`・`messageBoundary.test.tsx`、chat-ui の vitest 304 件・tsc・eslint。実ブラウザでの描画の確認は 未 |
-| RS-25 | 例のサーバーの認証・`SameSite`・置き場 | 身元をサーバー発行・署名つきにする (または README に「ログインと上限を足してから公開する」と明記する)。`SameSite=Lax` にする。会話数・本文・短いトークンの数に上限を付ける。`.gitignore` に `data/` を足す | 一部 ✅ 11-02。`SameSite=Lax` にし、`.gitignore` に `data/` を足し、コメントに「ログインと上限を足してから公開する」と明記した。**未**: 身元をサーバー発行・署名つきにすることと、会話数・本文・短いトークンの数の上限は、例を大きくするので、そのまま (注意の文で足りるか、実装するかを決めてほしい) |
+| RS-25 | 例のサーバーの認証・`SameSite`・置き場 | 身元をサーバー発行・署名つきにする (または README に「ログインと上限を足してから公開する」と明記する)。`SameSite=Lax` にする。会話数・本文・短いトークンの数に上限を付ける。`.gitignore` に `data/` を足す | ✅ 11-02。身元は、サーバーが作って署名した `<id>.<HMAC-SHA256>` の cookie (`identity.ts`。鍵は `data/cookie.key` の 0600 か `EXAMPLE_COOKIE_SECRET`)。署名の無い・違う・他人の署名の id は、誰のものでもない (401)。上限: 利用者ごとに 1 分 240 要求・利用者あたり会話 100 まで (429)・メッセージ 20,000 字まで (413)・本文 100 KB (`readJson`)・アドレスごとに新しい利用者を 1 分 20 まで。`SameSite=Lax`・`data/` を `.gitignore` に (前の回)。`check.mjs` の確かめを足した (全 15 件通過) |
 | RS-26 | SDK の保存先の名前・トークンの露出 | `JsonFileConversationStore` のディレクトリ名をハッシュにし、`remove` でも持ち主を確かめる。トークンを `#token` で持ち、`toJSON`・`util.inspect.custom` で伏せる | ✅ 11-02。`JsonFileConversationStore` のディレクトリ名を持ち主の SHA-256 (40 桁) にし、`remove` も `load` が返すものだけを消す。`AiRouterClient` と `SessionTokens` はトークンを `#` の項目で持ち、`toJSON`・`util.inspect` の独自の表示で出さない。試験 `store.test.ts`・`client.test.ts` (`JSON.stringify`・`inspect`・`Object.getOwnPropertyNames` にトークンが出ない)。SDK の vitest 71 件・tsc・eslint |
 | U-1 | シミュレーションの枠と WebRTC | (確かめた結果は欠陥 RS-28) | ✅ 11-02。`webrtc 'block'` と文の訂正 (11-02 の前の回) に加え、`SimulationCard` が**初めて見るシミュレーションはコードを開いた状態で「動かす」を出す** (`firstRun` の言葉つき)。押すまで動かず、押したあとはそのタブの間、同じシミュレーションのコードは閉じて出る (`simulationReviewed.ts`、`sessionStorage`。「常に許可」とは別の鍵)。試験 `SimulationCard.test.tsx`・e2e `simulation-runs-on-request`・chat-ui の README。e2e `simulation` の古い期待 (`local-storage`・`cookie` が `blocked`) は、枠が頁に自前の空の保存先を渡すという実態に合わせ、アプリの `localStorage`・cookie が見えないことを見る形にした (全部通る) |
 | U-2 | 数式の変換の正規表現・KaTeX の寸法 | 変換に長さの上限を置くか 1 回の走査にする。KaTeX に `maxSize`・`maxExpand` を渡す。先に実測する | ✅ 11-02。実測で二乗 (80,000 字で 0.36 秒、800,000 字で約 40 秒の見積り) を確かめ (RS-29)、`mathDelimiters.ts` の 1 回の走査にした (閉じの無い開きで以降の探索を止め、見つけた閉じと改行を使い回す)。全 8 文字の 6 文字までの全部の文字列と乱数の列で、元の正規表現と出力が同じことを試験 (`mathDelimiters.test.ts`)。400,000 字が 0.5 秒以内の試験。KaTeX に `maxSize: 50`・`maxExpand: 500`・`trust: false` を渡した (ブロックとインライン) |
@@ -99,7 +99,7 @@
 5. ~~RS-13~~ (決まり、直した。`read_header` だけ未)。
 6. ~~RS-21~~ (決まり、直した。アプリのトークンは利用者のファイルを読めないまま)。
 7. ~~RS-23~~ (決まり、直した)。
-8. **RS-25**: 例の身元を署名つきにし、上限を付けるか (注意の文は書いた)。
+8. ~~RS-25~~ (決まり、直した)。
 9. **CORS**: `cors_origins` を実装するか、欄を消すか (推奨は実装)。
 10. **RS-12 (C5 の後)**・**RS-11 (Ollama の起動の道に触れる)**・**RS-17**・**関門** は、判断でなく段取りの問題で、別の段に残した。
 
