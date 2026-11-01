@@ -46,36 +46,36 @@
 | 番号 | 内容 | 直し方 | 状態 |
 | --- | --- | --- | --- |
 | RS-16 | 見出しの拒否の表が空白つきの名前を通す | `header_refused` を `name.trim()` の後で呼ぶ。空白を含む名前を拒否する。前後に空白のある名前の試験を足す | ✅ 11-02。`header_refused` が `trim` の後で表を見る。前後に空白のある名前は、`HeaderName::from_bytes` を `trim` なしで作るので、どちらにしても断られる。試験 `methods_headers_and_body_are_held` に空白つきの名前を足した |
-| RS-17 | `http_allow_hosts` の広すぎる指定・転送 | 起動時の検査で、1 ラベルだけの指定と公開の接尾辞 (`*.com`・`*.github.io` など) を拒否する。リダイレクトの各ホップで `needs_card` を再評価し、許した host の外への転送はカードにする | |
+| RS-17 | `http_allow_hosts` の広すぎる指定・転送 | 起動時の検査で、1 ラベルだけの指定と公開の接尾辞 (`*.com`・`*.github.io` など) を拒否する。リダイレクトの各ホップで `needs_card` を再評価し、許した host の外への転送はカードにする | **未 (11-02)**。(a) の公開の接尾辞 (`*.github.io` など) の拒否は、接尾辞の一覧 (公開サフィックスリスト) をどこから持つかの判断が要る。(b) のリダイレクトの各ホップでの `needs_card` の再評価は、`http_request` の道の変更で、試験を先に書く必要がある。どちらも別の段で |
 | RS-19 | IPv6 の変換方式の接頭辞 | `is_public_address` に `2002::/16`・`2001::/32`・`64:ff9b:1::/48` を足す (埋め込まれた IPv4 を取り出して再帰でもよい)。試験の表に足す | ✅ 11-02。`is_public_address` に `2002::/16`・`2001::/32`・`64:ff9b:1::/48` を足した (**`rag-core` の `egress_proxy.rs` の 1 か所。C5 の範囲の外**)。試験 `only_public_addresses_are_public` |
 | RS-20 | サブエージェントの確認待ちが秘密の見出しを出す | `subagent.rs` の送出の前に `pending_for_screen` を通す。試験を足す | ✅ 11-02。`card_for_screen` が子の確認待ちの `pending_operation` に `pending_for_screen` を掛ける。試験 `a_childs_card_does_not_carry_a_secret_header_to_the_screen` |
-| RS-23 | `has_read` が呼び手の送る `messages` に依る | `docs/ai-router.md` と SDK の README に、「`tool` のメッセージはそのまま返す」「読むツールは `reads: true`」を書く。SDK が `reads` の既定を、カードを持たないツールで `true` にする案を検討する | |
+| RS-23 | `has_read` が呼び手の送る `messages` に依る | `docs/ai-router.md` と SDK の README に、「`tool` のメッセージはそのまま返す」「読むツールは `reads: true`」を書く。SDK が `reads` の既定を、カードを持たないツールで `true` にする案を検討する | ✅ 11-02 (文書の部分)。`docs/ai-router.md` と SDK の README に、「`tool` のメッセージはそのまま返す」「読むツールは `reads: true`」を書いた。SDK が `reads` の既定を変える案は、呼び手のツールの宣言の意味が変わるので、決めてほしいこととして残した |
 
 ### 段 4: 容量・トークン・認証の前の絞り (RS-7・8・9・13・21)
 
 | 番号 | 内容 | 直し方 | 状態 |
 | --- | --- | --- | --- |
-| RS-7 | トークンごとの容量が全体と同じ・持ち主を問わず追い出す | 追い出しを、先に同じ持ち主の最古から始め、自分の割り当ての中で解く。セットアップの `rag-system` の `files_bytes` を、全体の `total_mb` より小さくする (全体の半分以下) | |
-| RS-8 | 同時のアップロードの量・ツールの出力の `Content-Type` | `POST /v1/files` に、トークンごとの同時数と、受け取り中の一時の領域の合計の上限を足す。ツールの作った出力の `mime` を、中身 (`sniff`) で確かめる。確かめられない型は `application/octet-stream` にする。`docs/ai-router.md` の文を実装に合わせる | |
-| RS-9 | 短いトークンの個別の失効・鍵の入れ替え・利用者ごとの枠 | 鍵の入れ替えを管理の道 (CLI `session-key rotate`・API) として足す。個別の失効は、署名の中に失効の印 (世代) を持つ形を検討する (保存しない設計との兼ね合いを、着手前に決める)。同時数と回数を、`end_user` ごとの枠にも分ける | |
-| RS-13 | 認証の前の絞りが無い・失敗のログが無い | 認証の結果 (ハッシュ → 行) を短いメモリの表で引く。失敗が続く接続元を Caddy か前のプロキシで絞る。Caddy に `read_header` の時間と `request_body` の大きさを足す。失敗の件数を、秘密抜きでログに出す | |
-| RS-21 | `run_code` の上限・ファイルがトークンごとでない | 上限に「トークンごと」の段を足す。`end_user` の間で分けたいなら、ファイルの持ち主に `end_user` を含める | |
+| RS-7 | トークンごとの容量が全体と同じ・持ち主を問わず追い出す | 追い出しを、先に同じ持ち主の最古から始め、自分の割り当ての中で解く。セットアップの `rag-system` の `files_bytes` を、全体の `total_mb` より小さくする (全体の半分以下) | ✅ 11-02。`commit_in` が、全体の上限を超えるとき、入れる持ち主自身の最古から消し、ほかの持ち主のものは消さない (自分の分を消しても足りなければ `Full`)。セットアップの `rag-system` の `files_bytes` を 20 GiB から 10 GiB (全体の既定の半分) にした (`ai_router_app_policy`。既存のトークンは `apply-config` が当て直す)。試験 `past_the_stores_limit_the_holders_own_oldest_go` (前の `past_the_stores_limit_the_oldest_go` を置き換えた)・`the_policy_of_the_rag_system_token_is_one_the_router_takes` |
+| RS-8 | 同時のアップロードの量・ツールの出力の `Content-Type` | `POST /v1/files` に、トークンごとの同時数と、受け取り中の一時の領域の合計の上限を足す。ツールの作った出力の `mime` を、中身 (`sniff`) で確かめる。確かめられない型は `application/octet-stream` にする。`docs/ai-router.md` の文を実装に合わせる | **未 (11-02)。決めてほしいことがある**。文書だけ直した (出力のファイルの種類はツールの言うまま、再配信するアプリが `Content-Type` を決めること)。残り: (a) アップロードの同時数・受け取り中の一時の領域の合計の上限は、数と設定の置き場 (`[files]` か方針) の判断が要る。(b) ツールの出力の `mime` を中身で確かめ、確かめられない型を `application/octet-stream` にする案は、`run_code` が作る **SVG の図** (`image/svg+xml`) も `octet-stream` になり、チャットの図の表示が変わる。SVG だけ残すか (DOMPurify を通す前提で) を決めてほしい |
+| RS-9 | 短いトークンの個別の失効・鍵の入れ替え・利用者ごとの枠 | 鍵の入れ替えを管理の道 (CLI `session-key rotate`・API) として足す。個別の失効は、署名の中に失効の印 (世代) を持つ形を検討する (保存しない設計との兼ね合いを、着手前に決める)。同時数と回数を、`end_user` ごとの枠にも分ける | **未 (11-02)。方針の文書が「着手前に決める」と書いたもの**: 短いトークンを保存しない設計のまま個別の失効をするには、署名の鍵の世代か失効の一覧が要る。鍵の入れ替えの管理の道 (CLI・API) と、利用者ごとの枠 (同時数・回数) の分け方 (トークンごとの数えにもう 1 段) の数を、決めてほしい |
+| RS-13 | 認証の前の絞りが無い・失敗のログが無い | 認証の結果 (ハッシュ → 行) を短いメモリの表で引く。失敗が続く接続元を Caddy か前のプロキシで絞る。Caddy に `read_header` の時間と `request_body` の大きさを足す。失敗の件数を、秘密抜きでログに出す | **未 (11-02)。決めてほしいことがある**: 認証の結果をメモリの表で引くと、取り消し・方針の変更が表の寿命のぶん遅れる (今は次の要求から効く)。その遅れを許すか (許すなら何秒か)・失敗のログをどの粒度で出すか (接続元のアドレスは読まない設計)・Caddy の `request_body`/`read_header` の値を決めてほしい |
+| RS-21 | `run_code` の上限・ファイルがトークンごとでない | 上限に「トークンごと」の段を足す。`end_user` の間で分けたいなら、ファイルの持ち主に `end_user` を含める | **未 (11-02)。決めてほしいことがある**: トークンごとの `run_code` の同時数の既定の数と、ファイルの持ち主に `end_user` を入れるか (入れると、同じアプリの利用者の間でファイルの id を知っていても読めなくなるが、今の共有の使い方が変わる) |
 
 ### 段 5: セットアップ (RS-10・11・12)
 
 | 番号 | 内容 | 直し方 | 状態 |
 | --- | --- | --- | --- |
-| RS-10 | `ai_router_url` が非ループバックの `http://` を受ける | `http_url_or_empty` の隣に、ループバックでない host の `http://` を断る (または警告する) 検査を足す (SSSD の `ldap://` と同じ前例)。`print_ai_router_plain_http_warning` を full ノードの完了表示からも呼ぶ | |
-| RS-11 | Ollama の口に持ち主の表が無い | `write_owner_guards` に `owner-ollama.nft` を足す (`guard_owner_table rag_own_ollama system.slice/ollama.service <port>`)。Ollama のユニットが `ExecStartPre` で読み直す | |
-| RS-12 | `rag-system` のトークンが広く、index worker にも渡る | index worker 用に別のトークンを作る (`embedding`・`whisper`・`ocr`・`faces`・`clip` だけ。`tools` は空)。`rag-system` のトークンも、実際に呼ぶサービスだけにする | |
+| RS-10 | `ai_router_url` が非ループバックの `http://` を受ける | `http_url_or_empty` の隣に、ループバックでない host の `http://` を断る (または警告する) 検査を足す (SSSD の `ldap://` と同じ前例)。`print_ai_router_plain_http_warning` を full ノードの完了表示からも呼ぶ | **未 (11-02)**。直す場所が `rag-core` の `settings.rs` (`http_url_or_empty`。指示で `rag-core` を変えない範囲、かつ RAG-System の設定の検査) なので、直していない。前例 (SSSD の `ldap://`) のとおり、ループバックでない host の `http://` を断るか警告だけにするかも決めてほしい |
+| RS-11 | Ollama の口に持ち主の表が無い | `write_owner_guards` に `owner-ollama.nft` を足す (`guard_owner_table rag_own_ollama system.slice/ollama.service <port>`)。Ollama のユニットが `ExecStartPre` で読み直す | **未 (11-02)**。`write_owner_guards` に `owner-ollama.nft` を足し、Ollama のユニットが `ExecStartPre` で読み直す変更は、既存の Ollama の起動の道 (ゲストの `ollama.service.d`) に触れ、dev で Ollama が起動しなくなる危険があるので、試験のできる段で別にやる |
+| RS-12 | `rag-system` のトークンが広く、index worker にも渡る | index worker 用に別のトークンを作る (`embedding`・`whisper`・`ocr`・`faces`・`clip` だけ。`tools` は空)。`rag-system` のトークンも、実際に呼ぶサービスだけにする | **未 (11-02)**。index worker 用に別のトークンを作る変更は、RAG-System 側の index worker の設定 (`rag_index_worker/config.rs`、C5 の範囲) と、トークンの作り方 (セットアップのトークンが 2 つになる) を同時に変えるので、C5 が済んでから。`rag-system` のトークンの `services` を実際に呼ぶものだけに絞ることも同じ段で |
 
 ### 段 6: 画面・SDK・例 (RS-24・25・26・U-1〜3)
 
 | 番号 | 内容 | 直し方 | 状態 |
 | --- | --- | --- | --- |
 | RS-24 | `unsupportedTransport.attachmentUrl` が描画中に投げる | `attachmentUrl` を、投げずに「何にも一致しない値」を返すようにする。`isChatImageSrc` が例外を捕まえて `false` を返す。メッセージ行ごとに `ErrorBoundary` を置く。「`unsupportedTransport` と同じオリジンの画像」の試験を足す | ✅ 11-02。`unsupportedTransport.attachmentUrl` は投げず、`data:,` (どの URL とも一致しない値) を返す。`isChatImageSrc` が例外を捕まえて `false`。`MessageBoundary` をメッセージ行ごとに置いた (行が描けないときは「表示できませんでした」の 1 行)。試験 `chatImagePolicy.test.tsx`・`messageBoundary.test.tsx`、chat-ui の vitest 304 件・tsc・eslint。実ブラウザでの描画の確認は 未 |
-| RS-25 | 例のサーバーの認証・`SameSite`・置き場 | 身元をサーバー発行・署名つきにする (または README に「ログインと上限を足してから公開する」と明記する)。`SameSite=Lax` にする。会話数・本文・短いトークンの数に上限を付ける。`.gitignore` に `data/` を足す | |
-| RS-26 | SDK の保存先の名前・トークンの露出 | `JsonFileConversationStore` のディレクトリ名をハッシュにし、`remove` でも持ち主を確かめる。トークンを `#token` で持ち、`toJSON`・`util.inspect.custom` で伏せる | |
+| RS-25 | 例のサーバーの認証・`SameSite`・置き場 | 身元をサーバー発行・署名つきにする (または README に「ログインと上限を足してから公開する」と明記する)。`SameSite=Lax` にする。会話数・本文・短いトークンの数に上限を付ける。`.gitignore` に `data/` を足す | 一部 ✅ 11-02。`SameSite=Lax` にし、`.gitignore` に `data/` を足し、コメントに「ログインと上限を足してから公開する」と明記した。**未**: 身元をサーバー発行・署名つきにすることと、会話数・本文・短いトークンの数の上限は、例を大きくするので、そのまま (注意の文で足りるか、実装するかを決めてほしい) |
+| RS-26 | SDK の保存先の名前・トークンの露出 | `JsonFileConversationStore` のディレクトリ名をハッシュにし、`remove` でも持ち主を確かめる。トークンを `#token` で持ち、`toJSON`・`util.inspect.custom` で伏せる | ✅ 11-02。`JsonFileConversationStore` のディレクトリ名を持ち主の SHA-256 (40 桁) にし、`remove` も `load` が返すものだけを消す。`AiRouterClient` と `SessionTokens` はトークンを `#` の項目で持ち、`toJSON`・`util.inspect` の独自の表示で出さない。試験 `store.test.ts`・`client.test.ts` (`JSON.stringify`・`inspect`・`Object.getOwnPropertyNames` にトークンが出ない)。SDK の vitest 71 件・tsc・eslint |
 | U-1 | シミュレーションの枠と WebRTC | 実ブラウザで、枠の中から `RTCPeerConnection` で外へ出られるかを確かめる。出られるなら、「何にもつながらない」の文を直し、対応するブラウザで `webrtc` の CSP のディレクティブを足し、初回はソースを開いた状態で「実行」を出す。出られないなら、確かめた結果を記録して閉じる | **一部 (11-02)。確かめた結果は欠陥 (RS-28)**: Chrome 139 で、枠と同じ方針の頁から WebRTC の STUN の要求が外へ出た。**済み**: `webrtc 'block'` を方針 (`deploy/content-security-policies.env`) と枠の meta に足し (試験 `simulationFrame.test.ts` が見る。今の Chrome は無視する)、README・注釈の「何にもつながらない」を、WebRTC を除くと直した。**未 (決めてほしいこと)**: 実装のあるブラウザが限られるので、「初回はソースを開いた状態で『実行』を出す」ような UI の変更をするか。今は、実行は利用者の押下が要り、ソースはカードで 1 クリックで読める。枠の中から realm を作り直す (`about:blank` の iframe) ので、頁の側で `RTCPeerConnection` を消す手は塞げない |
 | U-2 | 数式の変換の正規表現・KaTeX の寸法 | 変換に長さの上限を置くか 1 回の走査にする。KaTeX に `maxSize`・`maxExpand` を渡す。先に実測する | ✅ 11-02。実測で二乗 (80,000 字で 0.36 秒、800,000 字で約 40 秒の見積り) を確かめ (RS-29)、`mathDelimiters.ts` の 1 回の走査にした (閉じの無い開きで以降の探索を止め、見つけた閉じと改行を使い回す)。全 8 文字の 6 文字までの全部の文字列と乱数の列で、元の正規表現と出力が同じことを試験 (`mathDelimiters.test.ts`)。400,000 字が 0.5 秒以内の試験。KaTeX に `maxSize: 50`・`maxExpand: 500`・`trust: false` を渡した (ブロックとインライン) |
 | U-3 | ツールのトレースの外部リンクのスキーム | `href` を `https?:` だけ通す | ✅ 11-02 (RS-30)。`safeLink` が `http:`・`https:` 以外を通さない。検索画像の `href` に使った。試験 `chatImagePolicy.test.tsx` (`javascript:`・大文字・先頭の空白・`data:` を含む) |
@@ -84,9 +84,24 @@
 
 | 番号 | 内容 | 直し方 | 状態 |
 | --- | --- | --- | --- |
-| RS-27 | 文書と表示の食い違い | `docs/ai-router.md`: 出力のファイルの種類 (RS-8 の後)・`cors_origins` の扱い (下)・短いトークンの狭め (RS-3 の後)。`docs/setup.md:205` の表を実際に合わせる。AI ノードの完了表示の `Admin screen` の行を `AI_ROUTER_ADMIN_PUBLIC` で分ける | |
-| CORS | `cors_origins` を実装するか、欄を消す | 実装するなら、事前確認 (`OPTIONS`) を認証の層より前で答える。返す `Access-Control-Allow-Origin` は、トークンの方針に挙げた出どころだけ (`*` を返さない)・`Vary: Origin`・認証情報つきの許可はしない・短いトークンは出どころを持たない (いまの `narrow` のとおり空)。実装しないなら、方針の欄を消す (後方互換は書かない)。推奨: ブラウザから直接つなぐ使い方を `docs/ai-router.md` が勧めているので、実装する。実装までは、docs の記述のとおり「何も制御しない」を保つ | |
-| 関門 | 公開の前の確かめ | 段 1 が済む。`cargo audit` と `pnpm audit --prod` を手で流す (`scripts/audit-deps.sh`。CI は動かない)。インストール済みの Caddy で `/ui/`・`/admin/` の遮断 (`//`・`..`・`%61dmin`・大文字) を確かめる。実機の AI ノードを入れ、公開の口を通して確かめる。この見直しを、段 1〜3 の後にもう一度、変えた範囲だけ回す | |
+| RS-27 | 文書と表示の食い違い | `docs/ai-router.md`: 出力のファイルの種類 (RS-8 の後)・`cors_origins` の扱い (下)・短いトークンの狭め (RS-3 の後)。`docs/setup.md:205` の表を実際に合わせる。AI ノードの完了表示の `Admin screen` の行を `AI_ROUTER_ADMIN_PUBLIC` で分ける | 一部 ✅ 11-02。済み: 出力のファイルの種類 (`docs/ai-router.md`、RS-8 の残りとは別に実際を書いた)・短いトークンの狭め (RS-3 の後に書き直した)・`docs/setup.md` の口の表・AI ノードの完了表示の `Admin screen`・full ノードの平文の警告。**未**: `cors_origins` の記述 (CORS の行の決定を待つ) |
+| CORS | `cors_origins` を実装するか、欄を消す | 実装するなら、事前確認 (`OPTIONS`) を認証の層より前で答える。返す `Access-Control-Allow-Origin` は、トークンの方針に挙げた出どころだけ (`*` を返さない)・`Vary: Origin`・認証情報つきの許可はしない・短いトークンは出どころを持たない (いまの `narrow` のとおり空)。実装しないなら、方針の欄を消す (後方互換は書かない)。推奨: ブラウザから直接つなぐ使い方を `docs/ai-router.md` が勧めているので、実装する。実装までは、docs の記述のとおり「何も制御しない」を保つ | **未 (11-02)。決めてほしいこと**: 方針の文書の推奨は「実装する」だが、事前確認 (`OPTIONS`) を認証より前で答える・出どころごとに許す・認証情報つきを許さない、は、公開の前の関門の設計で、`docs/ai-router.md` が勧める「ブラウザから直接つなぐ」使い方を、短いトークン (出どころを持たない) でどう成り立たせるかとつながる。実装するかを決めてほしい。それまでは、いまの「何も制御しない」(安全側) のまま |
+| 関門 | 公開の前の確かめ | 段 1 が済む。`cargo audit` と `pnpm audit --prod` を手で流す (`scripts/audit-deps.sh`。CI は動かない)。インストール済みの Caddy で `/ui/`・`/admin/` の遮断 (`//`・`..`・`%61dmin`・大文字) を確かめる。実機の AI ノードを入れ、公開の口を通して確かめる。この見直しを、段 1〜3 の後にもう一度、変えた範囲だけ回す | **未 (11-02)**。段 1 は済んだ。`cargo audit`・`pnpm audit --prod` (このホストに `cargo-audit` が無い)、インストール済みの Caddy での遮断の確認、実機の AI ノード (`RAG_NODE_ROLE=ai`) での公開の口の確認、変えた範囲の見直しの再実行は、実機と外のツールが要るので、していない |
+
+## 決めてほしいこと (2026-11-02 に直した後)
+
+直さずに残したもののうち、設計の判断が要るもの。表の「状態」の欄にも理由を書いた。
+
+1. **RS-28 (U-1) の枠**: `webrtc 'block'` を実装したブラウザが限られる。初回はソースを開いた状態で「実行」を出す UI にするか。
+2. **RS-8**: アップロードの同時数・一時の領域の上限の数と置き場。ツールが作った SVG の図を `octet-stream` にするか (図の表示が変わる)。
+3. **RS-9**: 短いトークンの個別の失効の仕組み (鍵の世代か失効の一覧)・鍵の入れ替えの道・利用者ごとの枠の数。
+4. **RS-10**: `ai_router_url` の平文の `http://` を断るか警告か (`rag-core` の `settings.rs` を変えることになる)。
+5. **RS-13**: 認証の結果を表で引く遅れを許すか・失敗のログの粒度。
+6. **RS-21**: `run_code` のトークンごとの上限の数と、ファイルの持ち主に `end_user` を入れるか。
+7. **RS-23**: SDK が `reads` の既定を変えるか (文書は書いた)。
+8. **RS-25**: 例の身元を署名つきにし、上限を付けるか (注意の文は書いた)。
+9. **CORS**: `cors_origins` を実装するか、欄を消すか (推奨は実装)。
+10. **RS-12 (C5 の後)**・**RS-11 (Ollama の起動の道に触れる)**・**RS-17**・**関門** は、判断でなく段取りの問題で、別の段に残した。
 
 ## 範囲の外 (この方針では扱わない)
 
