@@ -97,19 +97,27 @@ pub(super) async fn analyze_image(
     context: &str,
     language: crate::common::language::Language,
 ) -> Result<String, String> {
-    let (Some(chat), Some(turn)) = (&flags.chat, &flags.turn) else {
+    use base64::Engine;
+    let (Some(router), Some(turn)) = (&flags.router, &flags.turn) else {
         return Err("no window to caption under".to_string());
     };
     // The bytes were re-encoded by prepare_indexable_image_bytes, so the
     // format is read off the payload rather than the file name.
-    chat.describe_image(
-        turn.window_id(),
-        model,
-        &build_image_caption_prompt(language, context),
-        bytes,
-        Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS),
-    )
-    .await
+    let image = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let messages = vec![json!({
+        "role": "user",
+        "content": [
+            { "type": "text", "text": build_image_caption_prompt(language, context) },
+            rag_core::openai_compat::image_part(rag_core::openai_compat::guess_image_mime(&image), &image),
+        ],
+    })];
+    // The model's own way of thinking (a thinking model that leaves its answer empty is a failed caption).
+    match tokio::time::timeout(Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS), router.chat(model, &messages, true, None, &turn.options())).await {
+        Ok(Ok(text)) if !text.trim().is_empty() => Ok(text),
+        Ok(Ok(_)) => Err("AI-Router's vision response contained no caption text".to_string()),
+        Ok(Err(error)) => Err(error.to_string()),
+        Err(_) => Err("AI-Router did not answer the caption in time".to_string()),
+    }
 }
 
 pub(super) async fn caption_image_payload(

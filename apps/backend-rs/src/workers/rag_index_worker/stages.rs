@@ -243,9 +243,7 @@ mod tests {
         let mut flags = flags(fake.script.lock().capabilities.clone(), &["gemma"]);
         flags.settings.ai_router_url = fake.url.clone();
         flags.settings.ai_router_token = TOKEN.to_string();
-        let clients = crate::common::http::Clients::new(None).unwrap();
         flags.router = Some(fake.client());
-        flags.chat = crate::services::index_router::ChatRoute::new(clients.ai.clone(), &fake.url, TOKEN);
         flags.turn = Some(std::sync::Arc::new(WindowTurn::new(window, stage)));
         flags
     }

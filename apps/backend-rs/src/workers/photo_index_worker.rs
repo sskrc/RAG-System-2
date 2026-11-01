@@ -110,15 +110,15 @@ impl PhotoIndexAiClient {
             let chunk = &inputs[start..end];
             let uploads: Vec<ai_router_client::services::Upload> =
                 chunk.iter().enumerate().map(|(index, input)| ai_router_client::services::Upload::bytes(&format!("image-{index}"), input.bytes.clone())).collect();
-            let mut part: Vec<PhotoAnalyzeResponse> = match stage {
-                Stage::Face => self.router.faces(uploads, &self.options).await,
-                _ => self.router.clip_images(uploads, true, &self.options).await,
+            let times: Vec<Option<i64>> = chunk.iter().map(|input| input.frame_ms).collect();
+            let part: Vec<PhotoAnalyzeResponse> = match stage {
+                Stage::Face => self.router.faces(uploads, &times, &self.options).await,
+                _ => self.router.clip_images(uploads, &times, true, &self.options).await,
             }
             .map_err(|error| format!("photo analysis failed: {error}"))?;
             if part.len() != chunk.len() {
                 return Err(format!("photo analysis failed: {} result(s) for {} image(s)", part.len(), chunk.len()));
             }
-            restore_frame_times(stage, chunk, &mut part);
             results.extend(part);
             start = end;
         }
@@ -135,33 +135,6 @@ impl PhotoIndexAiClient {
     /// found down.
     async fn reachable(&self) -> bool {
         matches!(tokio::time::timeout(Duration::from_secs(5), self.router.capabilities()).await, Ok(Ok(capabilities)) if capabilities.answers(self.kind))
-    }
-}
-
-/// The face service dates a face by the frame it was found in (`frame_ms`),
-/// and numbers it by that time (`detector_face_id`, `<detector>:<ms>:<n>`);
-/// AI-Router's face route does not pass the times of a video's frames on, so
-/// every face comes back of "frame 0". The times are the caller's (it cut the
-/// frames), so they are put back, in the order the inputs were sent.
-fn restore_frame_times(stage: Stage, inputs: &[&PhotoAnalyzeInput], results: &mut [PhotoAnalyzeResponse]) {
-    if stage != Stage::Face {
-        return;
-    }
-    for (input, result) in inputs.iter().zip(results.iter_mut()) {
-        let Some(frame_ms) = input.frame_ms else { continue };
-        for face in &mut result.faces {
-            face.frame_ms.get_or_insert(frame_ms);
-            if frame_ms != 0 {
-                if let Some(id) = &face.detector_face_id {
-                    let mut parts: Vec<&str> = id.splitn(3, ':').collect();
-                    if parts.len() == 3 && parts[1] == "0" {
-                        let ms = frame_ms.to_string();
-                        parts[1] = &ms;
-                        face.detector_face_id = Some(parts.join(":"));
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1746,40 +1719,6 @@ clip_child_result, combine_child_results,
         assert!(!photo_batch_is_full(1, PHOTO_ANALYZE_BATCH_SIZE - 1, 1024));
         assert!(photo_batch_is_full(1, PHOTO_ANALYZE_BATCH_SIZE, 1024));
         assert!(photo_batch_is_full(1, 1, PHOTO_ANALYZE_BATCH_MAX_BYTES));
-    }
-
-    /// The router's face route does not pass a video's frame times on: the
-    /// times the caller cut the frames at are put back on the faces and in
-    /// their ids, in the order sent; a still keeps what it has.
-    #[test]
-    fn the_times_of_a_videos_frames_are_put_back_on_its_faces() {
-        let face = |frame_ms: Option<i64>, id: &str| crate::stores::photo_store::PhotoIndexFaceInput {
-            frame_ms,
-            detector_face_id: Some(id.to_string()),
-            bbox_x: 0.0,
-            bbox_y: 0.0,
-            bbox_w: 1.0,
-            bbox_h: 1.0,
-            confidence: None,
-            embedding_model: None,
-            embedding: None,
-        };
-        let input = |frame_ms: Option<i64>| PhotoAnalyzeInput { frame_ms, bytes: Vec::new() };
-        let (still, early, late) = (input(None), input(Some(0)), input(Some(40_000)));
-        let mut results = vec![
-            PhotoAnalyzeResponse { faces: vec![face(None, "insightface:0:0")], ..Default::default() },
-            PhotoAnalyzeResponse { faces: vec![face(None, "insightface:0:0")], ..Default::default() },
-            PhotoAnalyzeResponse { faces: vec![face(None, "insightface:0:0"), face(None, "insightface:0:1")], ..Default::default() },
-        ];
-        super::restore_frame_times(Stage::Face, &[&still, &early, &late], &mut results);
-        let ids = |result: &PhotoAnalyzeResponse| result.faces.iter().map(|face| (face.frame_ms, face.detector_face_id.clone().unwrap())).collect::<Vec<_>>();
-        assert_eq!(ids(&results[0]), [(None, "insightface:0:0".to_string())], "a still has no frame time");
-        assert_eq!(ids(&results[1]), [(Some(0), "insightface:0:0".to_string())]);
-        assert_eq!(ids(&results[2]), [(Some(40_000), "insightface:40000:0".to_string()), (Some(40_000), "insightface:40000:1".to_string())]);
-        // The clip's vectors carry no such time.
-        let mut clip = vec![PhotoAnalyzeResponse::default()];
-        super::restore_frame_times(Stage::Clip, &[&late], &mut clip);
-        assert!(clip[0].faces.is_empty());
     }
 
     /// A batch sends in requests of at most `PHOTO_ANALYZE_BATCH_SIZE`

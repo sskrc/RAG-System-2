@@ -276,6 +276,21 @@ impl Qdrant {
         .await
     }
 
+    /// The points with these ids that `filter` also lets through (the caller's
+    /// visibility), with their payload (all of it, or the keys of `fields`).
+    /// An id that is not there, or is filtered out, is left out of the answer;
+    /// the points come back without a score.
+    pub async fn points_by_ids(&self, collection: &str, ids: &[String], filter: Option<Value>, fields: Option<&[&str]>) -> Result<Vec<Value>, String> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut must = vec![json!({ "has_id": ids })];
+        must.extend(filter);
+        let with_payload = fields.map_or(json!(true), |fields| json!(fields));
+        let body = json!({ "filter": { "must": must }, "limit": ids.len(), "with_payload": with_payload, "with_vector": false });
+        self.scroll(collection, &body).await.map(|(points, _)| points)
+    }
+
     /// One page of the points the filter selects, payload included, vectors
     /// excluded, and where the next page starts. `order_by` orders the page by
     /// a payload key.

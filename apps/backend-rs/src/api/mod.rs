@@ -44,6 +44,7 @@ pub mod pages;
 pub mod password_limits;
 pub mod photos;
 pub mod principal;
+pub mod rag_lexical;
 pub mod serve;
 pub mod service_health;
 pub mod shares;
@@ -784,6 +785,13 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         // The index worker reads the settings, and holds its vectors to the
         // record of the model they are of.
         .route("/api/v1/worker/config", get(config::get_config))
+        // The words of the units, for the search that does not need the router.
+        .route(
+            "/api/v1/worker/files/:uuid/lexical",
+            post(rag_lexical::worker_write)
+                .delete(rag_lexical::worker_delete)
+                .layer(DefaultBodyLimit::max(rag_lexical::BODY_LIMIT)),
+        )
         .route("/api/v1/worker/embedding/record", get(embedding_index::worker_record).post(embedding_index::worker_write_record))
         .layer(axum::middleware::from_fn_with_state(state.clone(), middleware::worker_middleware))
 }

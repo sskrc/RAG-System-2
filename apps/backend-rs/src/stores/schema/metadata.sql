@@ -817,6 +817,35 @@ CREATE TABLE rag_index_state (
     unserved         TEXT
 );
 
+-- What the RAG index's units say, as words, for the search that does not need
+-- the embedding (ai-router-2026-11-01.md C2b). The vectors are in Qdrant and
+-- need AI-Router to be asked for; these rows are the words of the same units,
+-- written by the index worker with them (`POST /worker/files/:uuid/lexical`),
+-- so a query is still answered when the router is away or its embedding is
+-- another model than the index holds: the search takes the best words, then
+-- reads the unit's payload from Qdrant by its point id, which is made of
+-- (blob_id, unit_index, unit_type).
+--
+-- `id` is the rowid of the FTS table below (deleting by it is an index
+-- lookup); a unit gone, replaced or cascaded with its inode takes its words
+-- with it by the trigger.
+CREATE TABLE rag_unit_texts (
+    id         INTEGER PRIMARY KEY,
+    blob_id    TEXT    NOT NULL REFERENCES inodes(uuid) ON DELETE CASCADE,
+    unit_index INTEGER NOT NULL,
+    unit_type  TEXT    NOT NULL,
+    -- The unit's modality ('text', 'image', 'video', ...): the photo search
+    -- asks for the units of images and videos only.
+    modality   TEXT    NOT NULL,
+    UNIQUE (blob_id, unit_index)
+);
+-- The words, as the photo search's are (`common::text_tokens`): two characters
+-- at a time, and a column of single kanji for a one-kanji query word.
+CREATE VIRTUAL TABLE rag_units_fts USING fts5(grams, kanji, tokenize = 'unicode61');
+CREATE TRIGGER rag_unit_texts_words_gone AFTER DELETE ON rag_unit_texts BEGIN
+    DELETE FROM rag_units_fts WHERE rowid = OLD.id;
+END;
+
 ------------------------------------------------------------------------
 -- AI chat
 ------------------------------------------------------------------------

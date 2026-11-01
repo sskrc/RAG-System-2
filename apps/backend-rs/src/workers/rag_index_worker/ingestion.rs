@@ -498,6 +498,13 @@ pub(super) async fn finalize_units(
     )
     .await;
 
+    // The words of the units, for the search that does not need the router.
+    if let Err(error) = write_lexical(backend, file_uuid, &units).await {
+        log_index_event(backend, "ERROR", Some(file_uuid), Some(filename), Some(path), Some(task_id), Some("lexical"), 1, Some(&error)).await;
+        backend.push_summary_event(file_uuid, json!({ "status": "error", "stage": "lexical", "message": error })).await;
+        return false;
+    }
+
     let mut final_summary = units
         .iter()
         .filter(|unit| !unit.summary.trim().is_empty())
@@ -985,6 +992,36 @@ pub(super) fn empty_file_completed_event(stage: &str) -> Value {
         "message": "No indexable content (empty file)",
         "summary": "",
     })
+}
+
+/// Units sent to the backend in a request.
+const LEXICAL_UNITS_PER_REQUEST: usize = 500;
+
+/// The words of `units` (`search_text`, else the source's), kept by the
+/// backend as the file's lexical index, the file's earlier ones replaced. A
+/// file the backend no longer has needs none.
+pub(super) async fn write_lexical(backend: &BackendClient, file_uuid: &str, units: &[IndexUnit]) -> Result<(), String> {
+    let words: Vec<Value> = units
+        .iter()
+        .enumerate()
+        .map(|(index, unit)| {
+            let text = if unit.search_text.trim().is_empty() { &unit.source_text } else { &unit.search_text };
+            json!({ "unit_index": index, "unit_type": unit.unit_type, "modality": unit.modality, "text": text })
+        })
+        .collect();
+    let mut chunks: Vec<&[Value]> = words.chunks(LEXICAL_UNITS_PER_REQUEST).collect();
+    if chunks.is_empty() {
+        chunks.push(&[]);
+    }
+    for (number, chunk) in chunks.into_iter().enumerate() {
+        let body = json!({ "units": chunk, "replace_all": number == 0 });
+        match backend.post_json(&format!("files/{file_uuid}/lexical"), &body, Duration::from_secs(60)).await {
+            Ok(_) => {}
+            Err(error) if error.contains("HTTP 404") => return Ok(()),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

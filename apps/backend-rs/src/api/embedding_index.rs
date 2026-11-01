@@ -68,6 +68,10 @@ pub async fn reindex(AuthUid(uid): AuthUid, State(state): State<Arc<ApiState>>) 
     if let Err(error) = index_router::write_record(&state, &record) {
         return AppError::internal(error).into_response();
     }
+    // Their words are made again with them.
+    if let Err(error) = state.system.clear_all_rag_lexical() {
+        return AppError::internal(error.to_string()).into_response();
+    }
     state.catch_ups.rag.request();
     tracing::warn!(model = record.model, dimension = record.dimension, files = cleared, "the RAG index is made again for another embedding model");
     Json(json!({ "model": record.model, "dimension": record.dimension, "files": cleared })).into_response()

@@ -383,7 +383,7 @@ async fn process_repath(
     // payload is already correct, and search projects the current name and
     // path over the payload anyway. A missing embedding server must not make
     // renames pile up retries.
-    let refreshed = match refresh_metadata_unit_vectors(config, qdrant, file_uuid, &filename, &path).await {
+    let refreshed = match refresh_metadata_unit_vectors(config, backend, qdrant, file_uuid, &filename, &path).await {
         Ok(count) => count,
         Err(error) => {
             tracing::warn!(uuid = file_uuid, %error, "RAG repath: vector refresh skipped");
@@ -409,6 +409,7 @@ async fn process_repath(
 /// Re-embed the `metadata` units of `file_uuid` against the new name.
 async fn refresh_metadata_unit_vectors(
     config: &RuntimeConfig,
+    backend: &BackendClient,
     qdrant: &Qdrant,
     file_uuid: &str,
     filename: &str,
@@ -463,6 +464,26 @@ async fn refresh_metadata_unit_vectors(
     let count = updated.len();
     if !updated.is_empty() {
         qdrant.upsert_points(qdrant.rag_collection(), &updated).await?;
+        // The unit that carries the name has its words in the lexical index too.
+        let words: Vec<Value> = updated
+            .iter()
+            .filter_map(|point| {
+                let payload = point.get("payload")?;
+                Some(json!({
+                    "unit_index": payload.get("unit_index")?.as_i64()?,
+                    "unit_type": "metadata",
+                    "modality": payload.get("modality").and_then(Value::as_str).unwrap_or("file"),
+                    "text": payload.get("search_text").and_then(Value::as_str).unwrap_or_default(),
+                }))
+            })
+            .collect();
+        if !words.is_empty() {
+            match backend.post_json(&format!("files/{file_uuid}/lexical"), &json!({ "units": words, "replace_all": false }), Duration::from_secs(30)).await {
+                Ok(_) => {}
+                Err(error) if error.contains("HTTP 404") => {}
+                Err(error) => return Err(error),
+            }
+        }
     }
     Ok(count)
 }
@@ -503,6 +524,17 @@ async fn process_deletion(backend: &BackendClient, qdrant: &Qdrant, task: &Task)
             Some(&error),
         )
         .await;
+        return false;
+    }
+    // Their words go with the vectors.
+    let words = match backend.request(reqwest::Method::DELETE, &format!("files/{file_uuid}/lexical")) {
+        Ok(request) => request.timeout(Duration::from_secs(30)).send().await.map_err(|error| error.to_string()).and_then(|response| {
+            if response.status().is_success() { Ok(()) } else { Err(format!("DELETE files/{file_uuid}/lexical failed: HTTP {}", response.status())) }
+        }),
+        Err(error) => Err(error),
+    };
+    if let Err(error) = words {
+        log_index_event(backend, "ERROR", Some(file_uuid), None, None, Some(task_id), Some("delete"), 1, Some(&error)).await;
         return false;
     }
     log_index_event(

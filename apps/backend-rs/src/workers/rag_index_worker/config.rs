@@ -69,8 +69,6 @@ pub(super) struct RemoteFlags {
     pub(super) active_caption: Option<ActiveCaption>,
     /// AI-Router, as the settings say.
     pub(super) router: Option<ai_router_client::RouterClient>,
-    /// The router's chat, which the captions go through.
-    pub(super) chat: Option<crate::services::index_router::ChatRoute>,
     /// The window the current batch works under (set per batch by the
     /// runner), which says when to stop.
     pub(super) turn: Option<std::sync::Arc<crate::workers::stage_batch::WindowTurn>>,
@@ -116,7 +114,6 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, clients: &crate:
                 flags.offered = offered;
                 flags.capabilities = capabilities;
                 flags.router = ai_router_client::RouterClient::of(clients, &settings.ai_router_url, &settings.ai_router_token);
-                flags.chat = crate::services::index_router::ChatRoute::new(clients.ai.clone(), &settings.ai_router_url, &settings.ai_router_token);
             }
             Err(error) => tracing::warn!(%error, "the backend's settings do not read; the last ones stay"),
         },

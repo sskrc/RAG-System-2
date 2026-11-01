@@ -203,6 +203,15 @@ pub struct SystemStore {
     audit: AuditWriter,
 }
 
+/// One unit's words, for the lexical index (`SystemStore::replace_rag_lexical`).
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+pub struct RagLexicalUnit {
+    pub unit_index: i64,
+    pub unit_type: String,
+    pub modality: String,
+    pub text: String,
+}
+
 impl SystemStore {
     /// Prunes the audit log past its retention, and starts the audit thread.
     pub fn new(db: Arc<Database>) -> Result<Self, BoxError> {
@@ -282,6 +291,100 @@ impl SystemStore {
     pub fn clear_all_rag_index_state(&self) -> Result<usize, BoxError> {
         let conn = self.writer();
         Ok(conn.execute("DELETE FROM rag_index_state", [])?)
+    }
+
+    /// The words of units of one file, for the lexical search
+    /// (`rag_unit_texts`). With `replace_all` the file's earlier units go (an
+    /// index made again has the units it has now); without it only the units
+    /// with these indexes are replaced (a rename writes the unit that carries
+    /// the name). An empty text is no row. `false`: the file has no inode (it
+    /// was deleted while it was indexed), so there is nothing to keep.
+    pub fn replace_rag_lexical(&self, blob_id: &str, units: &[RagLexicalUnit], replace_all: bool) -> Result<bool, BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM inodes WHERE uuid = ?1)", [blob_id], |row| row.get(0))?;
+        if !exists {
+            return Ok(false);
+        }
+        if replace_all {
+            tx.execute("DELETE FROM rag_unit_texts WHERE blob_id = ?1", [blob_id])?;
+        }
+        for unit in units {
+            tx.execute("DELETE FROM rag_unit_texts WHERE blob_id = ?1 AND unit_index = ?2", params![blob_id, unit.unit_index])?;
+            let document = crate::common::text_tokens::fts_document(&unit.text);
+            if document.is_empty() {
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO rag_unit_texts (blob_id, unit_index, unit_type, modality) VALUES (?1, ?2, ?3, ?4)",
+                params![blob_id, unit.unit_index, unit.unit_type, unit.modality],
+            )?;
+            let id = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO rag_units_fts (rowid, grams, kanji) VALUES (?1, ?2, ?3)",
+                params![id, document, crate::common::text_tokens::fts_kanji(&unit.text)],
+            )?;
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// The words of a file's units gone (the vectors were deleted).
+    pub fn delete_rag_lexical(&self, blob_id: &str) -> Result<(), BoxError> {
+        self.writer().execute("DELETE FROM rag_unit_texts WHERE blob_id = ?1", [blob_id])?;
+        Ok(())
+    }
+
+    /// Every file's: the index is made again, its units are made again with it.
+    pub fn clear_all_rag_lexical(&self) -> Result<(), BoxError> {
+        self.writer().execute("DELETE FROM rag_unit_texts", [])?;
+        Ok(())
+    }
+
+    /// The units whose words best match `query` (best first, at most `limit`),
+    /// as `(blob_id, unit_index, unit_type)`: those of `modalities` when given,
+    /// and of `only` files when given. A query with no words, or one the
+    /// index cannot parse, matches nothing.
+    pub fn search_rag_lexical(
+        &self,
+        query: &str,
+        modalities: Option<&[&str]>,
+        only: Option<&[String]>,
+        limit: usize,
+    ) -> Result<Vec<(String, i64, String)>, BoxError> {
+        let Some(expression) = crate::common::text_tokens::fts_match_query_with_kanji(query, "grams", "kanji") else {
+            return Ok(Vec::new());
+        };
+        let mut sql = String::from(
+            "SELECT t.blob_id, t.unit_index, t.unit_type FROM rag_units_fts f JOIN rag_unit_texts t ON t.id = f.rowid
+              WHERE rag_units_fts MATCH ?1",
+        );
+        let mut values: Vec<rusqlite::types::Value> = vec![expression.clone().into()];
+        if let Some(modalities) = modalities.filter(|modalities| !modalities.is_empty()) {
+            sql.push_str(&format!(" AND t.modality IN ({})", vec!["?"; modalities.len()].join(",")));
+            values.extend(modalities.iter().map(|modality| rusqlite::types::Value::from(modality.to_string())));
+        }
+        if let Some(only) = only {
+            if only.is_empty() {
+                return Ok(Vec::new());
+            }
+            sql.push_str(&format!(" AND t.blob_id IN ({})", vec!["?"; only.len()].join(",")));
+            values.extend(only.iter().map(|uuid| rusqlite::types::Value::from(uuid.clone())));
+        }
+        sql.push_str(" ORDER BY bm25(rag_units_fts), f.rowid LIMIT ?");
+        values.push((limit.max(1) as i64).into());
+        let conn = self.reader();
+        let mut statement = conn.prepare(&sql)?;
+        let rows = statement.query_map(params_from_iter(values.iter()), |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+        match rows.and_then(|rows| rows.collect::<Result<Vec<_>, _>>()) {
+            Ok(rows) => Ok(rows),
+            // A MATCH the index rejects is the query's fault, not the server's: the
+            // search goes on with the vectors.
+            Err(error) => {
+                tracing::debug!(%error, %expression, "RAG lexical query rejected");
+                Ok(Vec::new())
+            }
+        }
     }
 
     pub fn clear_rag_index_state(&self, blob_id: &str) -> Result<(), BoxError> {
@@ -815,5 +918,59 @@ mod tests {
         assert_eq!(after[0].full_path, "f9");
         assert_eq!(system.get_audit_logs(usize::MAX, None, None).unwrap().len(), 10);
         assert!(system.get_audit_logs(100, None, Some(3000)).unwrap().is_empty());
+    }
+
+    fn words(index: i64, unit_type: &str, modality: &str, text: &str) -> RagLexicalUnit {
+        RagLexicalUnit { unit_index: index, unit_type: unit_type.to_string(), modality: modality.to_string(), text: text.to_string() }
+    }
+
+    fn found(system: &SystemStore, query: &str) -> Vec<(String, i64)> {
+        system.search_rag_lexical(query, None, None, 20).unwrap().into_iter().map(|(blob, index, _)| (blob, index)).collect()
+    }
+
+    /// C2b: a unit's words are found by words, Japanese included (two characters at
+    /// a time, and a single kanji by its own column); an index made again
+    /// replaces the file's earlier units and a rename only the unit it names; the
+    /// file's units go with it, and the words go with the units.
+    #[test]
+    fn the_words_of_the_units_are_found_replaced_and_gone_with_the_file() {
+        let (tree, system) = stores();
+        tree.create_linked_inode(Arc::new(file(10, "blob-10")), ROOT_INODE, "plan.txt").unwrap();
+        tree.create_linked_inode(Arc::new(file(11, "blob-11")), ROOT_INODE, "photo.jpg").unwrap();
+        let fts_rows = |system: &SystemStore| -> i64 { system.reader().query_row("SELECT COUNT(*) FROM rag_units_fts", [], |row| row.get(0)).unwrap() };
+
+        assert!(system.replace_rag_lexical("blob-10", &[words(0, "metadata", "text", "plan.txt"), words(1, "text_chunk", "text", "merger with acme next quarter"), words(2, "text_chunk", "text", "犬の散歩の記録"), words(3, "text_chunk", "text", "")], true).unwrap());
+        assert!(system.replace_rag_lexical("blob-11", &[words(0, "image_caption", "image", "a merger of two rivers seen from above")], true).unwrap());
+        assert_eq!(fts_rows(&system), 4, "an empty text is no row");
+
+        assert_eq!(found(&system, "merger").len(), 2);
+        assert_eq!(found(&system, "散歩"), [("blob-10".to_string(), 2)], "Japanese is matched two characters at a time");
+        assert_eq!(found(&system, "犬"), [("blob-10".to_string(), 2)], "a single kanji, by its column");
+        assert!(found(&system, "zebra").is_empty() && found(&system, "").is_empty() && found(&system, "\"(").is_empty(), "no match, no words, a query the index rejects");
+
+        // The photo search's units only, and a share's files only.
+        assert_eq!(system.search_rag_lexical("merger", Some(&["image", "video"]), None, 20).unwrap().len(), 1);
+        assert_eq!(system.search_rag_lexical("merger", None, Some(&["blob-10".to_string()]), 20).unwrap().len(), 1);
+        assert!(system.search_rag_lexical("merger", None, Some(&[]), 20).unwrap().is_empty());
+        assert_eq!(system.search_rag_lexical("merger", None, None, 1).unwrap().len(), 1, "at most the limit");
+
+        // A rename writes the unit that names the file, and the others stay.
+        system.replace_rag_lexical("blob-10", &[words(0, "metadata", "text", "budget.txt")], false).unwrap();
+        assert_eq!(found(&system, "budget"), [("blob-10".to_string(), 0)]);
+        assert!(found(&system, "plan").is_empty());
+        assert_eq!(found(&system, "acme"), [("blob-10".to_string(), 1)]);
+
+        // Made again: what the file had before is not kept.
+        system.replace_rag_lexical("blob-10", &[words(0, "text_chunk", "text", "only this now")], true).unwrap();
+        assert!(found(&system, "acme").is_empty() && found(&system, "散歩").is_empty());
+        assert_eq!(found(&system, "only"), [("blob-10".to_string(), 0)]);
+
+        // The vectors deleted: the words with them. The inode gone: the same, by the cascade.
+        system.delete_rag_lexical("blob-10").unwrap();
+        assert!(found(&system, "only").is_empty());
+        tree.remove_inode(11).unwrap();
+        assert_eq!(fts_rows(&system), 0, "the words went with the units, the units with the inode");
+        // A file with no inode has nothing to keep.
+        assert!(!system.replace_rag_lexical("blob-gone", &[words(0, "text_chunk", "text", "x y z")], true).unwrap());
     }
 }

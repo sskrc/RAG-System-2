@@ -84,6 +84,7 @@ impl WindowTurn {
         self.window.row()
     }
 
+    #[cfg(test)]
     pub fn window_id(&self) -> &str {
         self.window.id()
     }
@@ -289,7 +290,7 @@ impl StageRunner {
             window.close().await;
             return StageOutcome::Idle;
         }
-        tracing::info!(worker = name, %stage, claimed = batch.len(), row = window.row(), max_in_flight = window.max_in_flight(), "running a batch");
+        tracing::info!(worker = name, %stage, claimed = batch.len(), row = window.row(), window = window.id(), max_in_flight = window.max_in_flight(), "running a batch");
         let turn = Arc::new(WindowTurn::new(window, stage));
         self.running.spawn(run_stage(processor.clone(), self.queue.clone(), turn, batch, limit, self.holder.clone(), self.lease_seconds));
         StageOutcome::Started

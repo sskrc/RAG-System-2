@@ -199,6 +199,10 @@ fn photo_query_profile(query: &str, top_k: usize) -> Value {
     if let Some(obj) = profile.as_object_mut() {
         obj.insert("candidate_limit".to_string(), json!(top_k.saturating_mul(2)));
         obj.insert("payload_fields".to_string(), json!(PHOTO_PAYLOAD_FIELDS));
+        // The photo search has its own lexical retriever (the photos' words,
+        // `photo_search_fts`): the units' words would be a second one, and
+        // fuse as such.
+        obj.insert("lexical".to_string(), json!(false));
     }
     profile
 }
@@ -318,6 +322,30 @@ pub async fn search_units(
     }
     let dense_query_count = searched_embeddings.len();
 
+    // The words: the units whose words match the query are candidates too,
+    // whether or not the vectors could be had. With the router away, or its
+    // embedding another model than the index holds, they are all there is;
+    // with the vectors, a unit both found is scored once, with its vector's
+    // score (`lexical_hits`). A photo search leaves this to its own lexical
+    // retriever (`photo_query_profile`).
+    let mut lexical_count = 0usize;
+    if query_profile.get("lexical").and_then(Value::as_bool).unwrap_or(true) {
+        match lexical_hits(state, &search_variants, modalities, only_uuids, acl_prefilter.clone(), payload_fields.as_deref(), candidate_limit, &dense_hits).await {
+            Ok(points) => {
+                lexical_count = points.len();
+                dense_hits.extend(points);
+            }
+            Err(error) => variant_errors.push(json!({
+                "variant": search_variants.join(" | "),
+                "stage": "lexical",
+                "error": error,
+            })),
+        }
+    }
+    // What the search had to do without: the vectors (as a photo search's
+    // `degraded` says of a retriever that failed).
+    let degraded: Vec<&str> = if dense_query_count == 0 { vec!["dense"] } else { Vec::new() };
+
     // Scoring resolves every hit against the metadata SQLite (synchronous,
     // one shared reader connection). Keep that off the async workers so a
     // large candidate set cannot stall SSE streams and file serving.
@@ -411,6 +439,8 @@ pub async fn search_units(
         "search_variants": search_variants,
         "skipped_variants": skipped_variants,
         "dense_query_count": dense_query_count,
+        "lexical_candidate_count": lexical_count,
+        "degraded": degraded,
         "candidate_count": candidates.len(),
         "source_count": sources.len(),
         "file_count": files.len(),
@@ -813,6 +843,57 @@ async fn embed_queries(state: &AppContext, texts: &[String]) -> Result<Vec<Vec<f
         ));
     }
     Ok(embeddings)
+}
+
+/// The units whose words match `variants` as points of the RAG collection (with
+/// no score, `0`), the best words first, at most `limit`, less the ones in
+/// `found` already: the words come from the lexical index, the unit itself
+/// (its payload, and who may see it) from Qdrant by its point id.
+#[allow(clippy::too_many_arguments)]
+async fn lexical_hits(
+    state: &AppContext,
+    variants: &[String],
+    modalities: Option<&[&str]>,
+    only_uuids: Option<&[String]>,
+    visibility: Option<Value>,
+    payload_fields: Option<&[&str]>,
+    limit: usize,
+    found: &[Value],
+) -> Result<Vec<Value>, String> {
+    let taken: HashSet<&str> = found.iter().filter_map(|point| point.get("id").and_then(Value::as_str)).collect();
+    let system = state.system.clone();
+    let (variants, modalities, only) = (variants.to_vec(), modalities.map(|modalities| modalities.iter().map(|modality| modality.to_string()).collect::<Vec<_>>()), only_uuids.map(<[String]>::to_vec));
+    let units = tokio::task::spawn_blocking(move || {
+        let modalities: Option<Vec<&str>> = modalities.as_ref().map(|modalities| modalities.iter().map(String::as_str).collect());
+        let mut units = Vec::new();
+        for variant in &variants {
+            for unit in system.search_rag_lexical(variant, modalities.as_deref(), only.as_deref(), limit)? {
+                if !units.contains(&unit) {
+                    units.push(unit);
+                }
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(units)
+    })
+    .await
+    .map_err(|error| format!("lexical search task failed: {error}"))?
+    .map_err(|error| error.to_string())?;
+    let ids: Vec<String> = units
+        .iter()
+        .map(|(uuid, index, unit_type)| crate::common::qdrant::rag_point_id(uuid, *index, unit_type))
+        .filter(|id| !taken.contains(id.as_str()))
+        .take(limit)
+        .collect();
+    let mut points = state.qdrant.points_by_ids(state.qdrant.rag_collection(), &ids, visibility, payload_fields).await?;
+    // Back in the order of the words' rank.
+    let rank = |point: &Value| ids.iter().position(|id| Some(id.as_str()) == point.get("id").and_then(Value::as_str)).unwrap_or(usize::MAX);
+    points.sort_by_key(rank);
+    for point in &mut points {
+        if let Some(object) = point.as_object_mut() {
+            object.insert("score".to_string(), json!(0.0));
+        }
+    }
+    Ok(points)
 }
 
 /// Whether two variants are the same dense query: from the text model's
@@ -2171,5 +2252,107 @@ mod index_freshness_tests {
         assert_eq!(search("merger", 0.50).len(), 1, "the word is in the unit");
         assert!(search("weather forecast", 0.50).is_empty(), "nothing in common");
         assert_eq!(search("weather forecast", 0.0).len(), 1, "a floor of 0 is off");
+    }
+
+    /// A stand-in for Qdrant: the points it holds answer a query (with a
+    /// score) and a read by id (with none); what was asked is kept.
+    async fn fake_qdrant(points: Vec<Value>) -> (String, Arc<Mutex<Vec<(String, Value)>>>) {
+        let asked: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+        let log = asked.clone();
+        let app = axum::Router::new().fallback(move |uri: axum::http::Uri, body: axum::body::Bytes| {
+            let (points, log) = (points.clone(), log.clone());
+            async move {
+                let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                log.lock().unwrap().push((uri.path().to_string(), body));
+                let answer = if uri.path().ends_with("/points/scroll") {
+                    let mut by_id: Vec<Value> = points.clone();
+                    for point in &mut by_id {
+                        point.as_object_mut().unwrap().remove("score");
+                    }
+                    json!({"result": {"points": by_id, "next_page_offset": null}})
+                } else {
+                    json!({"result": {"points": points}})
+                };
+                axum::Json(answer)
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (url, asked)
+    }
+
+    /// C2b: the units whose words match are candidates whether or not the
+    /// vectors can be had. With the router away the search answers with the
+    /// words, says its vectors are missing, and reads the unit (and who may see
+    /// it) from Qdrant by its id; with the router, a unit both found is one
+    /// candidate; a photo search leaves the words to its own retriever.
+    #[tokio::test]
+    async fn the_search_answers_with_the_words_when_the_vectors_cannot_be_had() {
+        use crate::services::fake_router::{FakeRouter, TOKEN};
+        let state = crate::api::test_support::test_state();
+        let mut inode = crate::api::test_support::make_inode(10, crate::common::metadata::ROOT_INODE, "plan.txt", crate::common::inode::FileKind::File, 1000);
+        inode.file_uuid = "u-plan".to_string();
+        inode.size = 5;
+        state.metadata.save_inode(Arc::new(inode.clone())).unwrap();
+        state.metadata.link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10).unwrap();
+        state.system.record_rag_index_state("u-plan", "ok", inode.content_version, None, &[]).unwrap();
+        state
+            .system
+            .replace_rag_lexical(
+                "u-plan",
+                &[crate::stores::system_store::RagLexicalUnit { unit_index: 0, unit_type: "text_chunk".to_string(), modality: "text".to_string(), text: "merger with acme next quarter".to_string() }],
+                true,
+            )
+            .unwrap();
+        let id = crate::common::qdrant::rag_point_id("u-plan", 0, "text_chunk");
+        let point = json!({"id": id, "score": 0.9, "payload": {"uuid": "u-plan", "filename": "plan.txt", "unit_index": 0, "unit_type": "text_chunk", "source_text": "merger with acme next quarter", "owner_uid": 1000}});
+        let (qdrant_url, asked) = fake_qdrant(vec![point]).await;
+        let mut app: AppContext = (**state).clone();
+        app.qdrant = crate::common::qdrant::Qdrant::new(
+            reqwest::Client::new(),
+            crate::common::qdrant::QdrantConfig { url: qdrant_url, api_key: None, rag_collection: "rag_test".to_string(), photo_collection: "photo_test".to_string() },
+        );
+        let search = |app: &AppContext, profile: Option<Value>| {
+            let (app, profile) = (app.clone(), profile);
+            async move { search_units(&app, 1000, "merger acme", 10, profile, &new_projection_cache(), None, None).await.unwrap() }
+        };
+
+        // No router: no vectors. The words answer.
+        let result = search(&app, None).await;
+        assert_eq!(result.stats["degraded"], json!(["dense"]));
+        assert_eq!(result.stats["lexical_candidate_count"], 1);
+        assert_eq!(result.sources.len(), 1, "{:?}", result.stats);
+        assert!(result.sources[0]["source_text"].as_str().unwrap().contains("acme"));
+        assert!(result.stats["variant_errors"][0]["error"].as_str().unwrap().contains("embedding failed"));
+        {
+            let asked = asked.lock().unwrap();
+            let (path, body) = asked.last().unwrap();
+            assert!(path.ends_with("/collections/rag_test/points/scroll"), "{path}");
+            let must = body["filter"]["must"].as_array().unwrap();
+            assert_eq!(must[0]["has_id"], json!([id]), "the unit is read by its id");
+            assert!(must.len() >= 2 || state.is_admin_uid(1000), "and the caller's visibility goes along: {body}");
+        }
+
+        // A photo search has its own words.
+        let photo = search(&app, Some({
+            let mut profile = photo_query_profile("merger acme", 10);
+            profile["payload_fields"] = json!(["uuid", "filename", "unit_index", "unit_type", "source_text"]);
+            profile
+        }))
+        .await;
+        assert_eq!(photo.stats["lexical_candidate_count"], 0);
+
+        // The router answers: the vectors find the unit, and the words find the same one.
+        let fake = FakeRouter::start().await;
+        app.settings
+            .save(&crate::common::settings::SettingsLayer { ai_router_url: Some(fake.url.clone()), ai_router_token: Some(TOKEN.to_string()), ..Default::default() })
+            .unwrap();
+        let capabilities = serde_json::from_value(fake.script.lock().capabilities.clone()).unwrap();
+        app.liveness.set_router(crate::services::ai_router::RouterState::answered(&fake.url, capabilities));
+        let result = search(&app, None).await;
+        assert_eq!(result.stats["degraded"], json!([]));
+        assert_eq!(result.stats["lexical_candidate_count"], 0, "found by the vector already: one candidate");
+        assert_eq!(result.sources.len(), 1);
     }
 }
