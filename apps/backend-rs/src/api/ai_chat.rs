@@ -76,16 +76,6 @@ pub async fn chat(
     }
 }
 
-/// Called by the frontend while the user is typing in the chat box. It used
-/// to raise the GPU priority ahead of the request, so the batch workers were
-/// paused by the time the user hit send. AI-Router orders the GPU by the class
-/// of each request and the chat's turn is `interactive` from its first one, so
-/// there is nothing to raise here; the ping is answered so that the page's
-/// does not fail (ai-removed-from-rag-system-2026-11-01.md).
-pub async fn chat_activity(AuthUid(_uid): AuthUid) -> StatusCode {
-    StatusCode::OK
-}
-
 #[derive(Debug, Deserialize)]
 pub struct StopTurnRequest {
     /// The conversation whose running turn to stop.

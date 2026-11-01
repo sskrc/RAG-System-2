@@ -296,7 +296,7 @@ write_loopback_guard() {
   if [[ "${INSTALL_OLLAMA:-true}" == "true" ]]; then
     port="${OLLAMA_HOST##*:}"
     [[ "$port" =~ ^[0-9]+$ ]] || die "OLLAMA_HOST のポートが分かりません: $OLLAMA_HOST"
-    uids="$(guard_uid_list "$RAG_INDEX_USER" ollama)"
+    uids="$(guard_uid_list ollama)"
     rules+="    tcp dport ${port} fib daddr type local meta skuid != { ${uids} } reject with tcp reset
 "
     guard_service_table rag_guard_ollama "$LOOPBACK_GUARD_MARK_OLLAMA" system.slice/ollama.service "$uids" |
@@ -326,8 +326,10 @@ write_loopback_guard() {
 
   # The AI services this node runs (the ai-worker's modes and the Whisper
   # service) ask for no key: they bind the loopback and who may connect is
-  # decided here (ai-backend-api-keys-2026-10-28.md). Their callers are AI-Router
-  # and the backend (root) and the index worker; Caddy opens AI-Router only, and
+  # decided here (ai-backend-api-keys-2026-10-28.md). Their one caller is AI-Router
+  # (root): the backend and the index worker ask AI-Router, not these (the
+  # index worker is no caller of theirs since ai-removed-from-rag-system-2026-11-01.md);
+  # Caddy opens AI-Router only, and
   # reaches none of them (the AI gateway that passed them through is gone). The
   # services themselves (rag-ai) call none, nor do the converters, Ollama or the
   # MCP servers.
@@ -336,7 +338,7 @@ write_loopback_guard() {
   if ((${#ai_ports[@]} > 0)); then
     local ai_port_list
     ai_port_list="$(printf '%s, ' "${ai_ports[@]}")"
-    rules+="    tcp dport { ${ai_port_list%, } } fib daddr type local meta skuid != { $(guard_uid_list "$RAG_INDEX_USER") } reject with tcp reset
+    rules+="    tcp dport { ${ai_port_list%, } } fib daddr type local meta skuid != { $(guard_uid_list) } reject with tcp reset
 "
   fi
 

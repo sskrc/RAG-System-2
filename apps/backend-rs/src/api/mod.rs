@@ -593,10 +593,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             post(ai_chat::chat).layer(DefaultBodyLimit::max(BODY_LIMIT_LARGE_JSON)),
         )
         .route(
-            "/api/fs/ai/chat/activity",
-            post(ai_chat::chat_activity),
-        )
-        .route(
             "/api/fs/ai/chat/sessions",
             get(ai_chat::list_sessions).post(ai_chat::create_session),
         )
