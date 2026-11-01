@@ -58,10 +58,11 @@
 | F6w | pnpm の workspace にする | 前 | | F6a |
 | F6b | 共通の部品のパッケージ `apps/ui-kit/` | 前 | | F6w |
 | F6g | 生成された型の置き場 (`apps/ai-types/`) | 前 | ● | F6b |
-| F6c | `AIChat/` を `apps/chat-ui/` へ | 前 | | F6g |
+| F6h | ターンの出来事の型を TS に生成する | 前 | | F6g・R6 |
+| F6c | `AIChat/` を `apps/chat-ui/` へ | 前 | | F6h |
 | F6d | カスタム要素と訳の束 | 前 | | F6c |
 | F7 | AI-Router の管理画面 | 前 | | R3 |
-| D1 | サーバー用の SDK と例 | ル | | R6・F6d |
+| D1 | サーバー用の SDK と例 | ル | | R6・F6d・F6h |
 | D2 | リポジトリを分ける (許可を取ってから) | 全部 | ● | C5・D1 |
 | D3 | 公開の前のセキュリティの見直し | ル | | R7・D1 |
 
@@ -861,6 +862,10 @@ F6 は着手前の測定 (`docs/AI/research/open/chat-ui-package-scope-2026-11-0
 ### F6g: 生成された型の置き場 (core ●、列: 前だがバックエンドの試験の書き先も変える)
 
 F6b の担当が見つけた: `types/*.generated.ts` の書き先が Rust の試験に固定されている (`core/src/arbiter/mod.rs`・`core/src/settings.rs`・`src/api/response_types.rs`・`src/services/user_jobs/mod.rs`・`src/ai_chat/loop_tests/{tool_spec,host_tools}.rs` ほか。grep で全部洗い出す)。新しい workspace パッケージ `apps/ai-types/` (`@rag-system/ai-types`) を作り、AI の取り決めの型 (チャットのツール・呼び手のツール・arbiter・AI の設定・ターンの出来事など、AI-Router の API に出る型) をそこへ書き出す。RAG-System の答えの型 (`api.generated`) から AI の分を切り離す。ui-kit・chat-ui・管理画面・frontend-web が `@rag-system/ai-types` から読む。ui-kit は生成された型を読まない (F6b の決めのまま)。旧い置き場・symlink・写しは残さない。`rag-core` を変える ● のタスク: 他の ● と同時に流さない。生成のテスト (`cargo test … export_bindings` の類) が新しい置き場に書くこと、`git diff` が空 (再生成して差が出ない) こと、frontend-web・管理画面の tsc・ESLint・vitest・ビルドが通ること、`async-setup`・CI・`e2e/build.sh`・dev のユニットの `ReadWritePaths=`・番人 `the_tree_is_one_pnpm_workspace_that_the_dev_unit_can_install` が新しいパッケージに追随することを確かめる。管理画面の `@rag-web` のうち生成された型の分をここで外す (行の編集の部品は C5)。
+
+### F6h: ターンの出来事の型を TS に生成する
+
+F6g の担当の指摘: R6 のターン API の出来事 (`turn_end`・`approval_required`・`ask_user`・`host_tool_call`・`files`・`content`・`tool_end`・`done` ほか。`docs/ai-router.md` と `docs/AI/prs/ai-router-turn-api-2026-11-01.md` が正) と、呼び手が送る本文 (`POST /v1/turns` の要求・`host-results`・`decisions`・`session-tokens`) に TS の生成された型が無く、`apps/frontend-web/src/components/AIChat/chatStreamEvents.ts` が手で読んでいる。Rust 側 (`apps/backend-rs/harness/`・`router/` の型) に `ts-rs` の型を付け、F6g の `settle_generated(GeneratedHome::AiTypes, …)` で `apps/ai-types/src/turn.ts` (名前は任せる) に書き出し、チャットの手書きの読みを生成された型に替える (D1 の TS SDK もこの型を使う)。RAG-System の `TurnDriver` (fs 側) が画面に流す出来事と router のターンの出来事の関係は、prs に整理して書く (同じ型に揃えられるなら揃える。fs 側の出来事の名前を変える必要が出たら止めて報告する)。あわせて、B5 で `mcp.rs`・`simulation.rs` が `apps/backend-rs/harness/` に移ったため、`apps/frontend-web` の試験 `cardPreview`・`simulationFrame` が Rust のファイルを読めず落ちている: 読む先を新しい場所に直す (Rust の別のファイルを読むテストは、置き場が動いたとき静かに通ってしまわないよう、ファイルが無いときに落ちる形にする)。生成物の再生成で `git diff` が空・frontend-web・管理画面・ui-kit・ai-types の tsc/ESLint/vitest が通ること・チャットの e2e 台本が通ることを確かめる。
 
 ### F6c: `AIChat/` を `apps/chat-ui/` へ
 
