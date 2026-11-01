@@ -64,7 +64,7 @@ pub struct RouterState {
 /// side, four at a time).
 #[cfg(test)]
 pub fn test_engines() -> Engines {
-    use ai_router_client::engines::{MusicEngines, SeparationEngines};
+    use ai_router_client::engines::{ClipEngines, MusicEngines, SeparationEngines};
     use crate::common::ai_service_client::music::MusicCapabilities;
     use crate::common::ai_service_client::{EngineAbout, Voice};
     use crate::common::ai_services::Family;
@@ -86,6 +86,7 @@ pub fn test_engines() -> Engines {
         }),
         image_gen: Some(ImageEngines { max_side: 1024, max_count: 4 }),
         upscale: None,
+        clip: Some(ClipEngines { model: "google/siglip2-base-patch16-256".to_string() }),
     }
 }
 
@@ -176,6 +177,12 @@ impl RouterState {
     /// The voices of a reading, and what the engine says of itself.
     pub fn speech(&self) -> Option<&SpeechEngines> {
         self.engines.as_ref()?.tts.as_ref()
+    }
+
+    /// The model the router's picture embedding makes its vectors with, when it
+    /// has said (what it said stays while the router is away for a while).
+    pub fn clip_model(&self) -> Option<String> {
+        self.engines.as_ref().and_then(|engines| engines.clip.as_ref()).map(|clip| clip.model.clone())
     }
 
     /// The music engine of `family`, when one answers.
@@ -560,6 +567,9 @@ mod tests {
         let status = state.status();
         assert_eq!((status.version.as_deref(), status.token_name.as_deref(), status.external_providers), (Some("0.1.0"), Some("rag-system"), Some(false)));
         assert_eq!(status.services.iter().map(|service| service.kind.as_str()).collect::<Vec<_>>(), ["ocr", "whisper", "music", "tts"]);
+        assert_eq!(state.clip_model(), None, "no engines said");
+        assert_eq!(RouterState::with_engines(test_engines()).clip_model().as_deref(), Some("google/siglip2-base-patch16-256"));
+        assert_eq!(RouterState::unconfigured("").clip_model(), None);
         assert!(state.offers_more_than(&RouterState::unconfigured("")));
         assert!(!state.offers_more_than(&state.clone()));
     }

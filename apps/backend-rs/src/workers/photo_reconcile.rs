@@ -63,6 +63,9 @@ pub(crate) struct AnalysisFacts {
     pub(crate) record: Recorded,
     /// Its index task is queued or running.
     pub(crate) task_active: bool,
+    /// The model the router's picture embedding makes vectors with now; none
+    /// until it has said, and then a vector is not judged by it.
+    pub(crate) clip_model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -75,14 +78,14 @@ pub(crate) enum Recorded {
 }
 
 impl AnalysisFacts {
-    pub(crate) fn read(photo_store: &PhotoStore, task_queue: &TaskQueue, asset: &PhotoAsset) -> Self {
+    pub(crate) fn read(photo_store: &PhotoStore, task_queue: &TaskQueue, asset: &PhotoAsset, clip_model: Option<String>) -> Self {
         let record = match photo_store.analysis_on_record(asset.id) {
             Ok(Some(record)) => Recorded::Known(record),
             Ok(None) => Recorded::Missing,
             Err(_) => Recorded::Unreadable,
         };
         let task_active = task_queue.is_active(&TaskKind::PhotoIndex.file_task_id(&asset.file_uuid)).unwrap_or(false);
-        Self { record, task_active }
+        Self { record, task_active, clip_model }
     }
 }
 
@@ -113,7 +116,7 @@ fn analysis_is_current(settings: &Settings, asset: &PhotoAsset, facts: &Analysis
         return true;
     }
     match asset.photo_index_status.as_str() {
-        "ready" => outputs_are_current(&facts.record, work),
+        "ready" => outputs_are_current(&facts.record, work, facts.clip_model.as_deref()),
         "skipped" => true,
         "queued" | "metadata" => facts.task_active,
         _ => false,
@@ -124,15 +127,15 @@ fn analysis_is_current(settings: &Settings, asset: &PhotoAsset, facts: &Analysis
 /// model is not comparable to the ones the search asks about, and the
 /// publisher skips it, so the asset would quietly leave vector search. An
 /// asset indexed while face detection was off was never looked at for faces.
-fn outputs_are_current(record: &Recorded, work: PhotoIndexWork) -> bool {
+fn outputs_are_current(record: &Recorded, work: PhotoIndexWork, clip_model: Option<&str>) -> bool {
     let record = match record {
         Recorded::Known(record) => record,
         Recorded::Missing => return false,
         Recorded::Unreadable => return true,
     };
-    let vector_current = !work.clip
-        || record.image_embedding_model.as_deref()
-            == Some(crate::common::photo_embedding::model_id().as_str());
+    // Until the router has said which model its picture embedding is, a vector
+    // is not called stale (the way an unreadable record is not).
+    let vector_current = !work.clip || clip_model.is_none_or(|model| record.image_embedding_model.as_deref() == Some(model));
     let faces_current = !work.face || record.faces_analyzed;
     vector_current && faces_current
 }
@@ -193,8 +196,9 @@ mod tests {
         settings.photo_explorer_enabled = true;
         settings.photo_face_detection_enabled = true;
         settings.photo_semantic_search_enabled = true;
-        let model = crate::common::photo_embedding::model_id();
+        let model = crate::common::photo_embedding::TEST_MODEL.to_string();
         let known = |model: &str, faces: bool| AnalysisFacts {
+            clip_model: Some(crate::common::photo_embedding::TEST_MODEL.to_string()),
             record: Recorded::Known(AnalysisOnRecord { image_embedding_model: Some(model.to_string()), faces_analyzed: faces }),
             task_active: false,
         };
@@ -203,7 +207,7 @@ mod tests {
         assert!(freshness(&settings, &asset, &inode, &known(&model, true)));
         assert!(!freshness(&settings, &asset, &inode, &known("another-model", true)), "a vector of another model");
         assert!(!freshness(&settings, &asset, &inode, &known(&model, false)), "faces never looked for");
-        let unreadable = AnalysisFacts { record: Recorded::Unreadable, task_active: false };
+        let unreadable = AnalysisFacts { record: Recorded::Unreadable, task_active: false, clip_model: None };
         assert!(freshness(&settings, &asset, &inode, &unreadable), "a failed read is not staleness");
 
         asset.photo_index_status = "queued".to_string();
@@ -216,5 +220,9 @@ mod tests {
         assert!(!freshness(&settings, &asset, &renamed, &known(&model, true)), "the content row names another file");
         settings.ai_processing_enabled = false;
         assert!(freshness(&settings, &asset, &inode, &known("another-model", false)), "nothing would run");
+        // Until the router has said which model its picture embedding is, a vector is not called stale.
+        let unsaid = |facts: AnalysisFacts| AnalysisFacts { clip_model: None, ..facts };
+        asset.photo_index_status = "ready".to_string();
+        assert!(freshness(&settings, &asset, &inode, &unsaid(known("another-model", true))), "no model to judge it by");
     }
 }

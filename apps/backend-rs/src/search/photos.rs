@@ -857,7 +857,7 @@ async fn clip_candidates(
     // share of 40 photos it is a photo the query is about, and the cut would
     // rise above the best. A scope that small is cut at the floor alone.
     let ratio_applies = within.is_none_or(|inos| inos.len() >= depth.saturating_mul(2));
-    let profile = embedding_profile::configured_image();
+    let profile = embedding_profile::configured_image(state.settings.clip_model().as_deref());
     let min_score = if ratio_applies {
         profile.search_floor.max(median * profile.search_median_ratio)
     } else {

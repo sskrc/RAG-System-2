@@ -221,6 +221,17 @@ fn take_router(app: &AppContext, state: RouterState) {
     if let Some(model) = model_of(&state).filter(|model| Some(model) != model_of(&app.liveness.router()).as_ref()) {
         crate::common::embedding_profile::warn_if_text_model_unprofiled(&model);
     }
+    // The picture embedding's model: kept while the router is away. Another model
+    // than the vectors of the photos were made with asks for them again.
+    let clip_model = state.clip_model();
+    if let Some(model) = &clip_model {
+        crate::common::embedding_profile::warn_if_image_model_unprofiled(model);
+    }
+    let clip_changed = clip_model.is_some_and(|model| app.settings.set_clip_model(model));
+    if clip_changed {
+        app.catch_ups.photos.request();
+        app.catch_ups.photo_search_index.request();
+    }
     let offered = state.offered();
     if app.liveness.set_router(state) {
         app.catch_ups.rag.request();

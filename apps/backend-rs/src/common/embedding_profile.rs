@@ -148,10 +148,11 @@ pub fn face(model: Option<&str>) -> FaceProfile {
     model.and_then(|model| row_of(FACE, model)).unwrap_or(FACE[0].profile)
 }
 
-/// The configured image model's profile (`PHOTO_IMAGE_EMBEDDING_MODEL`), with
-/// the photo search's cuts set by hand when they are.
-pub fn configured_image() -> ImageProfile {
-    let mut profile = image(&crate::common::photo_embedding::model_id());
+/// The profile of the image model AI-Router's picture embedding makes its
+/// vectors with (`model`: what it said; none, the default model's), with the
+/// photo search's cuts set by hand when they are.
+pub fn configured_image(model: Option<&str>) -> ImageProfile {
+    let mut profile = image(model.unwrap_or_default());
     if let Some(floor) = env_optional_f64("PHOTO_SEARCH_CLIP_MIN_SCORE") {
         profile.search_floor = floor;
     }
@@ -175,17 +176,11 @@ pub fn configured_text(model: &str) -> TextProfile {
     profile
 }
 
-/// Say, once at start, whether the configured image model has no row and is
-/// read on the default model's scale. The text model is AI-Router's to name:
-/// it is not known until the router answers, so [`warn_if_text_model_unprofiled`]
-/// says it then.
-pub fn warn_about_unprofiled_models() {
-    let image_model = crate::common::photo_embedding::model_id();
-    if row_of(IMAGE, &image_model).is_none() {
-        tracing::warn!(
-            model = image_model,
-            "the image model has no embedding profile; its cosines are cut on the default model's scale"
-        );
+/// Say that the image model AI-Router's picture embedding answers with has no
+/// row and is read on the default model's scale.
+pub fn warn_if_image_model_unprofiled(model: &str) {
+    if row_of(IMAGE, model).is_none() {
+        tracing::warn!(model, "the image model has no embedding profile; its cosines are cut on the default model's scale");
     }
 }
 

@@ -19,7 +19,7 @@
 
 use crate::services::context::AppContext;
 use crate::services::photo_search_jobs::PhotoSearchIndexJob;
-use crate::common::{photo_embedding, qdrant};
+use crate::common::qdrant;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
@@ -151,12 +151,11 @@ pub async fn start_photo_search_index_worker(
     let mut queue_rx = queue_rx.lock().await;
     let mut worker = WorkerState {
         index: QdrantPhotoIndex { qdrant: state.qdrant.clone() },
-        model: photo_embedding::model_id(),
+        model: String::new(),
         collection_ready: false,
     };
     tracing::info!(
         collection = %worker.index.name(),
-        model = %worker.model,
         "photo search index worker started"
     );
     forget_marks_of_a_lost_collection(&state, &worker.index).await;
@@ -283,6 +282,12 @@ async fn handle<I: PhotoVectorIndex>(
     worker: &mut WorkerState<I>,
     job: PhotoSearchIndexJob,
 ) -> Result<(), String> {
+    // The vectors the router's picture embedding makes are of the model it last
+    // said; until it has, nothing is published (the first answer asks for the
+    // photos again, `liveness`).
+    if let Some(model) = state.settings.clip_model() {
+        worker.model = model;
+    }
     match job {
         PhotoSearchIndexJob::Clip { ino } => publish_vector(state, worker, ino).await,
         PhotoSearchIndexJob::Visibility { ino } => refresh_visibility(state, worker, ino).await,
@@ -615,6 +620,7 @@ fn follow_photo_events(state: Arc<AppContext>, queue_tx: mpsc::Sender<PhotoSearc
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::photo_embedding;
     use crate::api::test_support::{seed_photo_asset, test_state};
     use crate::stores::photo_store::{FrameEmbedding, PhotoIndexResult};
     use parking_lot::Mutex;
@@ -698,7 +704,7 @@ mod tests {
     fn worker(index: MemoryIndex) -> WorkerState<MemoryIndex> {
         WorkerState {
             index,
-            model: photo_embedding::model_id(),
+            model: photo_embedding::TEST_MODEL.to_string(),
             collection_ready: false,
         }
     }
@@ -717,7 +723,7 @@ mod tests {
                     modified_at: None,
                     status: Some("ready".to_string()),
                     error: None,
-                    image_embedding_model: Some(photo_embedding::model_id()),
+                    image_embedding_model: Some(photo_embedding::TEST_MODEL.to_string()),
                     image_embedding: Some(embedding.clone()),
                     frame_embeddings: frames
                         .iter()

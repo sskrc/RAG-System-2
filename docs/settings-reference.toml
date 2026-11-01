@@ -681,7 +681,7 @@
 ## 写真AI (face/clip) のデバイス選択ポリシー
 #PHOTO_AI_DEVICE_POLICY = "auto"
 
-## 画像埋め込みモデル (検索と類似判定で共用。多言語。変えたら全件索引し直す)
+## 画像埋め込みモデル (ai-worker の clip が読み込むモデル。多言語。RAG-System は AI-Router の答え (`/v1/engines` の clip) でこのモデル名を知り、変わると写真を索引し直す)
 #PHOTO_IMAGE_EMBEDDING_MODEL = "google/siglip2-base-patch16-256"
 
 ## 画像埋め込みモデルの読み込みで trust_remote_code を許すか

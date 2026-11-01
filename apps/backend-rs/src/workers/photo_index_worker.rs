@@ -817,6 +817,7 @@ fn results_describe(results: &[ChildResult], context: &PhotoIndexTaskContext) ->
 fn combine_child_results(
     context: &PhotoIndexTaskContext,
     results: Vec<ChildResult>,
+    clip_model: Option<String>,
 ) -> PhotoIndexResult {
     let mut result = build_base_result(context);
     result.status = Some("ready".to_string());
@@ -845,7 +846,7 @@ fn combine_child_results(
                 // Analysed with today's model, and it has no vector to
                 // give: not stale until the model changes.
                 if stage == Stage::Clip {
-                    result.image_embedding_model = Some(crate::common::photo_embedding::model_id());
+                    result.image_embedding_model = clip_model.clone();
                     result.clip_analyzed = Some(true);
                 }
             }
@@ -906,7 +907,7 @@ async fn coordinate_photo_task(
     // enqueued again meanwhile) are not applied: phase 1 runs again (PA-62).
     let results = queue.child_results(&task.id).await.unwrap_or_default();
     if !results.is_empty() && results_describe(&results, &context) {
-        let result = combine_child_results(&context, results);
+        let result = combine_child_results(&context, results, settings_store.clip_model());
         if result.status.as_deref() == Some("error") {
             // No stage could analyse it: the photo has no faces and no
             // vector until it is written again.
@@ -1615,7 +1616,7 @@ clip_child_result, combine_child_results,
     #[test]
     fn a_stage_that_did_not_run_leaves_its_part_unset() {
         let clip = done(Stage::Clip, clip_ok(), &context());
-        let result = combine_child_results(&context(), vec![failed(Stage::Face, "worker returned 500"), clip]);
+        let result = combine_child_results(&context(), vec![failed(Stage::Face, "worker returned 500"), clip], None);
         assert_eq!(result.status.as_deref(), Some("ready"));
         assert!(result.faces.is_none());
         assert_eq!(result.clip_analyzed, Some(true));
@@ -1632,6 +1633,7 @@ clip_child_result, combine_child_results,
                 unreadable(Stage::Face, "failed to generate thumbnail"),
                 unreadable(Stage::Clip, "failed to generate thumbnail"),
             ],
+            None,
         );
         assert_eq!(result.status.as_deref(), Some("skipped"));
         assert!(result.error.unwrap().contains("failed to generate thumbnail"));
@@ -1647,11 +1649,12 @@ clip_child_result, combine_child_results,
                 done(Stage::Face, PhotoStageOutput::Faces { faces: Vec::new() }, &context()),
                 unreadable(Stage::Clip, "no decodable keyframes"),
             ],
+            Some(crate::common::photo_embedding::TEST_MODEL.to_string()),
         );
         assert_eq!(result.status.as_deref(), Some("ready"));
         assert_eq!(
             result.image_embedding_model,
-            Some(crate::common::photo_embedding::model_id())
+            Some(crate::common::photo_embedding::TEST_MODEL.to_string())
         );
         assert!(result.image_embedding.is_none());
     }
@@ -1659,7 +1662,7 @@ clip_child_result, combine_child_results,
     /// A failure of the model itself is still an error, retried later.
     #[test]
     fn an_analysis_failure_stays_an_error() {
-        let result = combine_child_results(&context(), vec![failed(Stage::Clip, "worker returned 500")]);
+        let result = combine_child_results(&context(), vec![failed(Stage::Clip, "worker returned 500")], None);
         assert_eq!(result.status.as_deref(), Some("error"));
         assert!(result.image_embedding_model.is_none());
     }

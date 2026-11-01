@@ -29,6 +29,10 @@ pub struct SettingsStore {
     /// read. Nothing until the router first answers; in a test, which is not
     /// about it, everything.
     offered: RwLock<Offered>,
+    /// The model AI-Router's picture embedding makes its vectors with, as it
+    /// last said: what the photo workers and the search compare the stored
+    /// vectors with. None until it has said (in a test, the default one).
+    clip_model: RwLock<Option<String>>,
 }
 
 impl SettingsStore {
@@ -36,12 +40,17 @@ impl SettingsStore {
     /// ([`crate::stores::db::CONFIG`]), and the environment's settings.
     pub fn new(path: PathBuf, environment: Environment) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let branding_dir = path.parent().unwrap_or_else(|| std::path::Path::new(".")).join("branding");
+        #[cfg(test)]
+        let clip_model = Some(crate::common::photo_embedding::TEST_MODEL.to_string());
+        #[cfg(not(test))]
+        let clip_model = None;
         Ok(Self {
             db: Database::open(&path, &crate::stores::db::CONFIG)?,
             branding_dir,
             environment,
             cache: RwLock::new(None),
             offered: RwLock::new(if cfg!(test) { Offered::all() } else { Offered::default() }),
+            clip_model: RwLock::new(clip_model),
         })
     }
 
@@ -77,6 +86,20 @@ impl SettingsStore {
         if let Ok(mut held) = self.offered.write() {
             *held = offered;
         }
+    }
+
+    /// The model of the router's picture embedding, when it has said.
+    pub fn clip_model(&self) -> Option<String> {
+        self.clip_model.read().ok().and_then(|held| held.clone())
+    }
+
+    /// The router's answer: the picture embedding's model. Whether it is another
+    /// than before (a first answer is not).
+    pub(crate) fn set_clip_model(&self, model: String) -> bool {
+        let Ok(mut held) = self.clip_model.write() else { return false };
+        let changed = held.as_ref().is_some_and(|before| *before != model);
+        *held = Some(model);
+        changed
     }
 
     /// What has been saved (the rows of the settings database).
@@ -154,4 +177,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+
+    /// The model of the router's picture embedding: the first answer is not a
+    /// change; the same again is not; another is (and asks for the photos'
+    /// vectors again, `liveness`).
+    #[test]
+    fn a_new_picture_embedding_model_is_a_change_and_the_first_is_not() {
+        let dir = std::env::temp_dir().join(format!("rag-settings-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = SettingsStore::new(dir.join("config.db"), Environment::default()).unwrap();
+        *store.clip_model.write().unwrap() = None;
+        assert_eq!(store.clip_model(), None);
+        assert!(!store.set_clip_model("a/clip".to_string()), "a first answer");
+        assert!(!store.set_clip_model("a/clip".to_string()), "the same");
+        assert!(store.set_clip_model("b/clip".to_string()), "another model");
+        assert_eq!(store.clip_model().as_deref(), Some("b/clip"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

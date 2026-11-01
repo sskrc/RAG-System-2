@@ -252,7 +252,7 @@ SEARXNG_URL|cb|http://127.0.0.1:${SEARXNG_PORT}|バックエンドから見た S
 SEARXNG_TIMEOUT_SECONDS|cb|20|SearXNG 検索のタイムアウト秒
 SEARXNG_USER_AGENT|cb|rag-system-searxng-rust/1.0|SearXNG へ送る User-Agent
 PHOTO_AI_DEVICE_POLICY|ca|auto|写真AI (face/clip) のデバイス選択ポリシー
-PHOTO_IMAGE_EMBEDDING_MODEL|cba|google/siglip2-base-patch16-256|画像埋め込みモデル (検索と類似判定で共用。多言語。変えたら全件索引し直す)
+PHOTO_IMAGE_EMBEDDING_MODEL|a|google/siglip2-base-patch16-256|画像埋め込みモデル (ai-worker の clip が読み込むモデル。多言語。RAG-System は AI-Router の答え (`/v1/engines` の clip) でこのモデル名を知り、変わると写真を索引し直す)
 PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE|ca|false|画像埋め込みモデルの読み込みで trust_remote_code を許すか
 PHOTO_SEARCH_CLIP_MIN_SCORE|cb||写真検索で画像ベクトルの「当たり」とみなす最小コサイン (空=画像モデルの値。表に無いモデルを測るときに書く。下げると緩く、上げると厳しく)
 PHOTO_SEARCH_CLIP_MIN_MEDIAN_RATIO|cb||写真検索で画像ベクトルの「当たり」とみなす、そのクエリ自身の中央値に対する倍率 (当たりの無いクエリを丸ごと落とす。空=画像モデルの値)

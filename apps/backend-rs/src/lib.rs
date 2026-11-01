@@ -19,7 +19,6 @@ mod workers;
 pub mod entry {
     pub use crate::app::start;
     pub use crate::bootstrap::setup::start_setup_server;
-    pub use crate::common::embedding_profile::warn_about_unprofiled_models;
     pub use crate::common::parse_run::main as rag_parse_main;
     pub use crate::storage::create_mount_point;
     pub use crate::stores::settings_store::SettingsStore;

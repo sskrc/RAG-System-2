@@ -327,6 +327,7 @@ impl crate::common::catch_up::TreeRecovery for PhotoRecovery {
             photo_store: self.photo_store.clone(),
             task_queue: self.task_queue.clone(),
             settings: Arc::new(self.settings_store.in_effect()),
+            clip_model: self.settings_store.clip_model(),
             queue: self.queue.clone(),
             event_tx: self.event_tx.clone(),
             upserts: Vec::new(),
@@ -349,6 +350,8 @@ struct PhotoWalk {
     photo_store: Arc<PhotoStore>,
     task_queue: Arc<TaskQueue>,
     settings: Arc<crate::common::settings::Settings>,
+    /// The router's picture embedding's model as of the walk's start.
+    clip_model: Option<String>,
     queue: mpsc::Sender<PhotoWorkItem>,
     event_tx: broadcast::Sender<FsEvent>,
     upserts: Vec<u64>,
@@ -362,7 +365,7 @@ impl crate::common::catch_up::TreeWalk for PhotoWalk {
         if inode.kind == FileKind::File && media_kind_for_name(&inode.name).is_some() {
             self.scanned += 1;
         }
-        if let Some(ino) = photo_needs(&mut self.unseen, &self.settings, &self.photo_store, &self.task_queue, inode) {
+        if let Some(ino) = photo_needs(&mut self.unseen, &self.settings, &self.photo_store, &self.task_queue, self.clip_model.clone(), inode) {
             self.upserts.push(ino);
         }
     }
@@ -396,13 +399,14 @@ fn photo_needs(
     settings: &crate::common::settings::Settings,
     photo_store: &PhotoStore,
     task_queue: &TaskQueue,
+    clip_model: Option<String>,
     inode: &crate::common::inode::Inode,
 ) -> Option<u64> {
     if inode.kind != FileKind::File || media_kind_for_name(&inode.name).is_none() {
         return None;
     }
     match unseen.remove(&inode.id) {
-        Some(asset) if freshness(settings, &asset, inode, &AnalysisFacts::read(photo_store, task_queue, &asset)) => None,
+        Some(asset) if freshness(settings, &asset, inode, &AnalysisFacts::read(photo_store, task_queue, &asset, clip_model)) => None,
         _ => Some(inode.id),
     }
 }
@@ -435,7 +439,7 @@ fn catch_up_items(
     let mut unseen: HashMap<u64, PhotoAsset> = photo_store.list_all_assets().unwrap().into_iter().map(|asset| (asset.ino, asset)).collect();
     let upserts = crate::workers::fs_subscriber::files_for_tests(metadata)
         .iter()
-        .filter_map(|inode| photo_needs(&mut unseen, settings, photo_store, task_queue, inode))
+        .filter_map(|inode| photo_needs(&mut unseen, settings, photo_store, task_queue, Some(crate::common::photo_embedding::TEST_MODEL.to_string()), inode))
         .collect();
     photo_walk_items(upserts, unseen, photo_store, true)
 }
@@ -804,7 +808,7 @@ mod tests {
     #[test]
     fn the_catch_up_pass_redoes_what_the_switches_ask_for_now() {
         let (state, metadata) = test_state_for_workers();
-        let model = crate::common::photo_embedding::model_id();
+        let model = crate::common::photo_embedding::TEST_MODEL.to_string();
         let indexed = |ino: u64, vector_model: &str, faces: bool| {
             seed_photo_asset(&state, ino, &format!("{ino}.jpg"), "image", None);
             match_mtime(&state, ino);

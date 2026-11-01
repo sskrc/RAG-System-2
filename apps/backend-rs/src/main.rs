@@ -129,7 +129,6 @@ fn main() {
         }
     };
 
-    fs::entry::warn_about_unprofiled_models();
     tracing::info!(mountpoint, "mounting filesystem");
     fuser::mount2(
         FuseDispatcher::new(fs),

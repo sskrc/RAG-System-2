@@ -1,9 +1,10 @@
 //! Encoding a text query into the image embedding space: AI-Router's CLIP does
 //! it (asked `interactive`, ahead of what the index is sending), and this asks
-//! it (and keeps what it answered for a while). Which model and how long a
-//! vector may be are `common::photo_embedding`.
+//! it (and keeps what it answered for a while). Which model is what the router
+//! last said of its picture embedding (`SettingsStore::clip_model`); how long a
+//! vector may be is `common::photo_embedding`.
 
-use crate::common::photo_embedding::{model_id, MAX_EMBEDDING_DIM};
+use crate::common::photo_embedding::MAX_EMBEDDING_DIM;
 use crate::services::context::AppContext;
 use std::collections::HashMap;
 
@@ -16,8 +17,9 @@ use std::collections::HashMap;
 /// A router that is away, a token with no CLIP, or a row found down fails the
 /// call, and the search goes on with the words it has.
 pub async fn encode_texts(app: &AppContext, texts: &[String]) -> Result<(String, Vec<Option<Vec<f32>>>), String> {
+    let expected = app.settings.clip_model().ok_or_else(not_said)?;
     if texts.is_empty() {
-        return Ok((model_id(), Vec::new()));
+        return Ok((expected, Vec::new()));
     }
     let settings = app.settings.current();
     let client = ai_router_client::RouterClient::of(&app.clients, &settings.ai_router_url, &settings.ai_router_token).ok_or_else(|| "AI-Router is not set".to_string())?;
@@ -35,10 +37,16 @@ pub async fn encode_texts(app: &AppContext, texts: &[String]) -> Result<(String,
     if payload.vectors.iter().flatten().any(|vector| vector.len() > MAX_EMBEDDING_DIM) {
         return Err("text encode returned a vector longer than any embedding".to_string());
     }
-    Ok((payload.model.unwrap_or_else(model_id), payload.vectors))
+    Ok((payload.model.unwrap_or(expected), payload.vectors))
 }
 
-/// Encode one query with the configured model, or fail. A thin wrapper so
+/// What the search says while the router has not said which model its picture
+/// embedding is: the words it has are all it goes on with.
+fn not_said() -> String {
+    "AI-Router has not said which model its picture embedding is".to_string()
+}
+
+/// Encode one query with the router's model, or fail. A thin wrapper so
 /// callers do not unwrap a one-element vector by hand.
 ///
 /// Answered from `app.clip_queries` when the same text was encoded for the same model
@@ -46,7 +54,7 @@ pub async fn encode_texts(app: &AppContext, texts: &[String]) -> Result<(String,
 /// keeps paging stateless), so scrolling to page three would otherwise ask
 /// the worker for the same vector three times.
 pub async fn encode_query(app: &AppContext, text: &str) -> Result<(String, Vec<f32>), String> {
-    let key = (model_id(), text.trim().to_string());
+    let key = (app.settings.clip_model().ok_or_else(not_said)?, text.trim().to_string());
     if let Some(hit) = app.clip_queries.0.lock().get(&key) {
         return Ok(hit);
     }
