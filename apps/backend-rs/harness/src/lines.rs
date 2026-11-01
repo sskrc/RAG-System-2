@@ -6,19 +6,19 @@
 //! numbers it took were not the ones read_file had shown (PA-118).
 
 /// The lines of `text` without their endings (`str::lines`).
-pub(super) fn lines(text: &str) -> Vec<&str> {
+pub fn lines(text: &str) -> Vec<&str> {
     text.lines().collect()
 }
 
 /// The lines of `text` with their endings kept; the last one has none
 /// unless the text ends with a newline.
-pub(super) fn lines_with_endings(text: &str) -> Vec<&str> {
+pub fn lines_with_endings(text: &str) -> Vec<&str> {
     text.split_inclusive('\n').collect()
 }
 
 /// Where each line is: `(start, content_end, next_start)` in bytes, the
 /// content ending before its `\n` / `\r\n`.
-pub(super) fn line_spans(text: &str) -> Vec<(usize, usize, usize)> {
+pub fn line_spans(text: &str) -> Vec<(usize, usize, usize)> {
     let mut spans = Vec::new();
     let mut start = 0usize;
     for line in text.split_inclusive('\n') {

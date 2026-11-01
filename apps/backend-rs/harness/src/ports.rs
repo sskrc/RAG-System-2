@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use crate::common::settings::Settings;
+use rag_core::settings::Settings;
 
 // ---------------------------------------------------------------------------
 // The settings now
@@ -75,6 +75,16 @@ pub enum Maker {
     User,
     /// A tool made it for the conversation.
     Assistant,
+}
+
+impl Maker {
+    /// How the model is told whose the file is.
+    pub fn label(self) -> &'static str {
+        match self {
+            Maker::User => "利用者の添付",
+            Maker::Assistant => "AI が作成",
+        }
+    }
 }
 
 /// A file of a conversation, as the conversation stores it.

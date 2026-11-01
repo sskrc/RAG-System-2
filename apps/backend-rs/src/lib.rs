@@ -99,8 +99,8 @@ mod loop_boundary {
     /// The loop's files, under `src/ai_chat/` (and the helpers it shares that
     /// need nothing of the server).
     const LOOP: &[&str] = &[
-        "agent_step", "approval", "ask_user", "config", "events", "followup", "host_tools", "http_request", "image_copy", "language", "lines",
-        "loop_guard", "mcp", "ports", "prompt", "provider", "schema", "searxng", "simulation", "subagent", "todo_tool", "tool_set", "tool_spec",
+        "agent_step", "approval", "ask_user", "config", "events", "followup", "host_tools", "http_request", "image_copy",
+        "loop_guard", "mcp", "prompt", "provider", "schema", "searxng", "simulation", "subagent", "todo_tool", "tool_set", "tool_spec",
         "trace", "turn_loop", "util",
     ];
 

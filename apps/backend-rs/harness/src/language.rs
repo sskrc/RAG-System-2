@@ -10,10 +10,10 @@
 //! follow an explicit output-language directive regardless of the language the
 //! surrounding instructions are written in.
 
-pub(crate) use crate::common::language::Language;
+pub use rag_core::language::Language;
 
 /// What the chat asks of a model in each language.
-pub(super) trait ChatPhrases {
+pub trait ChatPhrases {
     /// The line appended to the system prompt.
     fn reply_instruction(self) -> &'static str;
     /// How to phrase a refusal/constraint back to the user, used inside tool
@@ -49,7 +49,7 @@ impl ChatPhrases for Language {
     /// the video frames and both API families used to carry their own
     /// Japanese copy of it (AR-35).
     fn image_description_prompt(self, context: &str) -> String {
-        let context = crate::common::text::trim_text(context, 400);
+        let context = crate::text::trim_text(context, 400);
         match self {
             Self::Ja => format!(
                 "この画像を日本語で簡潔に説明してください。必要なら画像内テキストもできるだけ抽出してください。質問の文脈: {context}"

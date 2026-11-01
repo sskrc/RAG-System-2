@@ -28,15 +28,6 @@ const RECENT_FILES: usize = 12;
 /// The most files `list_chat_files` names in one answer.
 const LISTED_FILES: usize = 100;
 
-impl Maker {
-    fn label(self) -> &'static str {
-        match self {
-            Maker::User => "利用者の添付",
-            Maker::Assistant => "AI が作成",
-        }
-    }
-}
-
 /// A file of the conversation, found and ready to read.
 #[derive(Debug, Clone)]
 pub(super) struct ChatFile {
