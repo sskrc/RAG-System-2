@@ -52,8 +52,9 @@ impl PendingStore for SqlitePending {
 
 /// A file as the model is told of it: by the id AI-Router knows it by when the
 /// file was given to it or made by it (its tools take that), else by ours.
-fn shown(row: crate::stores::ai_chat_store::ChatAttachmentRow) -> FileRow {
-    FileRow { id: row.router_file.unwrap_or(row.id), name: row.name, mime: row.mime, kind: row.kind, size: row.size }
+fn shown(attachment: crate::stores::ai_chat_store::StoredAttachment) -> FileRow {
+    let crate::stores::ai_chat_store::StoredAttachment { row, router_file } = attachment;
+    FileRow { id: router_file.unwrap_or(row.id), name: row.name, mime: row.mime, kind: row.kind, size: row.size }
 }
 
 /// The conversations' files: the rows in the conversation store, the bytes

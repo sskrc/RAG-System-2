@@ -30,14 +30,7 @@ pub(super) struct VoiceInputs {
     running: crate::common::keyed_locks::KeyedLocks<u32>,
 }
 
-/// What the box gets.
-#[derive(Debug, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct VoiceTranscript {
-    pub text: String,
-    /// The language whisper heard, as it names it (`ja`, `en`); empty when it did not say.
-    pub language: String,
-}
+pub use ai_contract::chat_api::VoiceTranscript;
 
 /// Why a recording was not turned into words.
 #[derive(Debug)]

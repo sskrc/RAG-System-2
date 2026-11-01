@@ -1,5 +1,5 @@
 // Made from apps/backend-rs/src/services/user_jobs/conversion_advanced.rs by the test
-// `the_frontend_types_are_generated_from_the_jobs` (user_jobs/mod.rs). Not to be edited:
+// `the_frontend_types_are_generated_from_the_advanced_conversion` (user_jobs/mod.rs). Not to be edited:
 // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.
 
 export type StreamPlan = { "mode": "keep" } | { "mode": "copy" } | { "mode": "drop" } | { "mode": "encode", encoder: string, };

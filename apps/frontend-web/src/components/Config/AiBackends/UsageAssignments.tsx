@@ -4,7 +4,7 @@ import { TriangleAlert } from 'lucide-react';
 import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
 import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
 import type { AiAssignments, Purpose } from '@rag-system/ai-types/aiSettings';
-import type { AiBackendsReport } from '@rag-system/ai-types/aiApi';
+import type { AiBackendsReport } from '../../../types/api.generated';
 import { assignChat, assignModels, captionChoice, chatChoice, choicesFor, routerAway, translationChoice } from '../aiAssignments';
 import type { ModelChoice } from '../aiAssignments';
 import styles from './UsageAssignments.module.css';

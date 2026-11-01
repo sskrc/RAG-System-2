@@ -2,8 +2,8 @@
 // by its test `the_frontend_types_are_generated_from_the_answers`. Not to be
 // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.
 
+import type { Purpose } from '@rag-system/ai-types/aiSettings';
 import type { MediaJobSnapshot } from '@rag-system/ai-types/arbiter';
-import type { Reach } from '@rag-system/ai-types/aiApi';
 
 export type PhotoAsset = { id: number, file_uuid: string, ino: number, virtual_path: string, filename: string, media_type: string, mime: string | null, extension: string, size: number, width: number | null, height: number | null, duration_ms: number | null, captured_at: string | null, modified_at: number | null, gps_lat: number | null, gps_lon: number | null, gps_alt: number | null, place_label: string | null, full_address: string | null, postal_code: string | null, camera_make: string | null, camera_model: string | null, lens_model: string | null, iso: string | null, f_number: string | null, exposure_time: string | null, focal_length: string | null, orientation: string | null, face_count: number, photo_index_status: string, last_indexed_at: number | null, last_error: string | null, derivative_status: string, derivative_error: string | null, derivative_updated_at: number | null, };
 
@@ -330,3 +330,134 @@ export type UsageNode = { name: string,
  * `directory`, `file`, `denied` (nameless) or `error`.
  */
 kind: string, size: number, children?: Array<UsageNode>, };
+
+export type Reach = "unknown" | "up" | "down" | "disabled";
+
+export type ModelKind = "row" | "bundle";
+
+export type AssignableModel = { 
+/**
+ * What a request names: the row's id or the bundle's name.
+ */
+id: string, label: string, kind: ModelKind, 
+/**
+ * Whether it answers now. `unavailable` is never listed.
+ */
+state: 'up' | 'down' | 'unknown' | 'unavailable', 
+/**
+ * A row on a hosted API: what is sent to it leaves the network and is
+ * billed. Not said of a bundle.
+ */
+external: boolean, 
+/**
+ * A row's model.
+ */
+model?: string, 
+/**
+ * Whether it takes images, as far as the router says.
+ */
+images?: boolean, 
+/**
+ * A bundle's rows the token may use, and how many of them answer.
+ */
+rows?: number, up?: number, 
+/**
+ * The uses it can serve: the captions need a model that is not said not to
+ * read images.
+ */
+purposes: Array<Purpose>, };
+
+export type PurposeRows = { purpose: Purpose, models: Array<string>, 
+/**
+ * The admin assigned it; otherwise the models are its default.
+ */
+assigned: boolean, };
+
+export type PinnedSetting = { key: string, env: string, };
+
+export type AiRouterServiceStatus = { 
+/**
+ * `llm`, `embedding`, `whisper`, `ocr`, `faces`, `clip`, `tts`,
+ * `separation`, `upscale`, `image-gen`, `music`.
+ */
+kind: string, 
+/**
+ * `unavailable`: the token may use no row of it.
+ */
+state: 'up' | 'down' | 'unknown' | 'unavailable', rows: number, up: number, };
+
+export type EmbeddingIndexStatus = { 
+/**
+ * `compatible`: the router's embedding is the index's. `unrecorded`: the
+ * index holds no vectors yet. `changed`: it is another model, the index
+ * and the search do not use it, and the administrator has to index again.
+ */
+state: 'compatible' | 'unrecorded' | 'changed', 
+/**
+ * The model of the vectors the index holds.
+ */
+recorded_model?: string, 
+/**
+ * The model the router's embedding answers with.
+ */
+router_model?: string, };
+
+export type AiRouterStatus = { 
+/**
+ * An address and a token are set. Without them nothing is offered.
+ */
+configured: boolean, 
+/**
+ * What the last round found: `up`, `down`, `unknown` (not asked yet) or
+ * `disabled` (not set).
+ */
+reach: Reach, 
+/**
+ * Why it was not reached: no address of it, which is the operator's.
+ */
+error?: string, 
+/**
+ * When it was last asked (ms since the epoch).
+ */
+checked_at?: number, version?: string, 
+/**
+ * The name of the token the router knows this app by.
+ */
+token_name?: string, 
+/**
+ * Whether the token may use a hosted API (what is sent to it leaves the network).
+ */
+external_providers?: boolean, 
+/**
+ * What the token can use, by kind of work. Empty before the router first answered.
+ */
+services: Array<AiRouterServiceStatus>, 
+/**
+ * Whether the router's embedding is the model the index holds
+ * (`services::index_router`). The handler of the screen sets it: it is
+ * the backend's record, not the router's.
+ */
+embedding?: EmbeddingIndexStatus, };
+
+export type AiBackendsReport = { 
+/**
+ * Where each purpose goes now, the defaults applied: ids of `models`.
+ */
+purposes: Array<PurposeRows>, 
+/**
+ * What a purpose can be assigned: AI-Router's LLM rows and bundles, as the
+ * token may use them and as the router last said (ai-router-2026-11-01.md
+ * C5a). Empty until the router has answered, or when it cannot be reached
+ * (`router`): the screen shows what is saved.
+ */
+models: Array<AssignableModel>, 
+/**
+ * The settings the environment sets: what the screen saves for them is
+ * replaced by the environment's value at the next start.
+ */
+pinned: Array<PinnedSetting>, 
+/**
+ * AI-Router, and what its token can use: the AI the app offers is what
+ * this says (ai-router-2026-11-01.md C1).
+ */
+router: AiRouterStatus, };

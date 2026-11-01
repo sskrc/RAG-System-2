@@ -2,68 +2,9 @@
 //! reachable each row is (`/ai/status`). The rows a turn runs on, and the calls
 //! to them, are `llm_calls.rs`.
 
-use super::*;
 use crate::common::thinking::ThinkingLevel;
 
-/// What a menu entry is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "snake_case")]
-pub enum ChatModelKind {
-    /// A row of AI-Router's table.
-    Row,
-    /// Rows AI-Router's administrator declared to be one model.
-    Bundle,
-}
-
-/// One LLM row, or one bundle of rows, as the chat's model menu (and the
-/// dashboard) reads it from `/ai/status`.
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct ChatModelRow {
-    pub id: String,
-    pub label: String,
-    /// A bundle's entry takes the kind's name, `bundle`, for its provider.
-    pub provider: String,
-    /// A bundle's: its first available member's model.
-    pub model: String,
-    /// A bundle's: empty (its members are on groups of their own).
-    pub group: String,
-    pub kind: ChatModelKind,
-    /// A bundle's members, by row id, in the order they are tried; empty
-    /// for a row.
-    pub members: Vec<String>,
-    /// Checked for the RAG index's captions.
-    pub caption: bool,
-    pub chat_default: bool,
-    /// Whether the row's server answered the last round; null is not asked
-    /// yet. A row whose server was found down is not listed at all
-    /// (`chat_model_rows`).
-    pub reachable: Option<bool>,
-    /// How the model thinks (chat-features-2026-10-22.md T): the row's own
-    /// setting, else what its server said. The chat offers "off" for a
-    /// `toggle` row only; null is not asked yet.
-    pub thinking: Option<crate::common::thinking::ThinkingSupport>,
-    /// The depths the user may choose from on this row (the admin's list,
-    /// where a depth is sent at all); empty = the user does not choose.
-    pub thinking_levels: Vec<ThinkingLevel>,
-    /// The row's own depth, when it is one of `thinking_levels`: the chat
-    /// checks it until the user picks one. Null: the server's default, or
-    /// not one of the choices.
-    pub thinking_level: Option<ThinkingLevel>,
-    /// Whether the model takes images (its server, else the row); null is
-    /// not asked yet.
-    pub images: Option<bool>,
-    /// The window the admin wrote on the row, in tokens (the gauge's own
-    /// answer is the server's, while the call runs); null where none is
-    /// written. A bundle's: the shortest of its members', null when one of
-    /// them has none.
-    pub context_length: Option<u64>,
-    /// Where the row's server is: an admin's only (SR-51).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub url: Option<String>,
-}
+pub use ai_contract::chat_api::{ChatModelKind, ChatModelRow};
 
 /// The rows and bundles AI-Router offers the chat (`GET /v1/capabilities`,
 /// which is what the token may use): the model menu of the chat. A row or a

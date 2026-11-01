@@ -1,6 +1,6 @@
 import { apiUrl, routes } from '../../../lib/api';
 import { useApiResource } from '../../../hooks/useApiResource';
-import type { AiBackendsReport } from '@rag-system/ai-types/aiApi';
+import type { AiBackendsReport } from '../../../types/api.generated';
 
 /**
  * What the backend knows about AI-Router right now: the router's state, the

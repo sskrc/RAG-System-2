@@ -10,27 +10,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
-use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-/// The caller's instructions as the settings page shows them.
-#[derive(Debug, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct ChatPreferences {
-    /// Empty: none.
-    pub custom_instructions: String,
-    /// Off: the admin took the feature out, and no turn uses them.
-    pub enabled: bool,
-    pub max_chars: usize,
-    /// What the model is given for them, after the rules (empty for none).
-    pub prompt_section: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct ChatPreferencesUpdate {
-    pub custom_instructions: String,
-}
+pub use ai_contract::chat_api::{ChatPreferences, ChatPreferencesUpdate};
 
 fn preferences(state: &ApiState, text: Option<String>) -> ChatPreferences {
     let text = text.unwrap_or_default();

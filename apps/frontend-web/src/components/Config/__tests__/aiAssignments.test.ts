@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assignChat, assignModels, captionChoice, chatChoice, choicesFor, routerAway, translationChoice } from '../aiAssignments';
-import type { AiBackendsReport, AssignableModel } from '@rag-system/ai-types/aiApi';
+import type { AiBackendsReport, AssignableModel } from '../../../types/api.generated';
 
 const model = (id: string, patch: Partial<AssignableModel> = {}): AssignableModel => ({
     id, label: id.toUpperCase(), kind: 'row', state: 'up', external: false, model: `${id}-model`, purposes: ['chat', 'caption', 'subtitle_translation'], ...patch,

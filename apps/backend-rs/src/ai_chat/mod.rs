@@ -168,13 +168,6 @@ use media_kind::*;
 use operations::*;
 use persistence::*;
 pub(crate) use status_info::status_payload;
-/// The answer's types, for the web app's generated types (api/response_types.rs).
-#[cfg(test)]
-pub(crate) use provider::{ChatModelKind, ChatModelRow};
-#[cfg(test)]
-pub(crate) use status_info::{
-    AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelState, FeatureState,
-};
 use provider::*;
 use rag_search::*;
 pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};
@@ -190,8 +183,6 @@ use turn_context::{place_in_storage, selected_folder};
 use uploads::*;
 pub(crate) use uploads::{receive_upload, run_staged_upload_sweeper, upload_status, UploadRefusal};
 pub(crate) use voice::{transcribe_voice, VoiceRefusal, MAX_VOICE_BYTES};
-#[cfg(test)]
-pub(crate) use voice::VoiceTranscript;
 use util::*;
 use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_text};
 

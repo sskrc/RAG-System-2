@@ -27,7 +27,6 @@ pub mod separation;
 pub mod upscale;
 
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -51,106 +50,18 @@ const MAX_ACTIVE_JOBS_PER_USER: usize = 8;
 const MAX_RUNNING_JOBS_PER_USER: usize = 2;
 const MAX_ACTIVE_JOBS: usize = 64;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "kebab-case")]
-pub enum JobKind {
-    Conversion,
-    Upscale,
-    /// The stems of a recording (a `separation` engine).
-    Separation,
-    /// The instrumental of a video's sound, for a dub (`dubbing`).
-    Dubbing,
-}
+// What the chat lists and follows of a job is the contract's (its test writes the
+// TypeScript); what the app does with a kind is here.
+pub use ai_contract::user_jobs::{JobKind, JobOutput, JobState, UserJob};
 
-impl JobKind {
-    /// The name its rows of the app's log carry.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            JobKind::Conversion => "conversion",
-            JobKind::Upscale => "upscale",
-            JobKind::Separation => "separation",
-            JobKind::Dubbing => "dubbing",
-        }
+/// The source its log rows name for a job of `kind`.
+fn source_of(kind: JobKind) -> crate::fsops::Source {
+    match kind {
+        JobKind::Conversion => crate::fsops::Source::Conversion,
+        JobKind::Upscale => crate::fsops::Source::Upscale,
+        JobKind::Separation => crate::fsops::Source::Separation,
+        JobKind::Dubbing => crate::fsops::Source::Dubbing,
     }
-
-    fn source(self) -> crate::fsops::Source {
-        match self {
-            JobKind::Conversion => crate::fsops::Source::Conversion,
-            JobKind::Upscale => crate::fsops::Source::Upscale,
-            JobKind::Separation => crate::fsops::Source::Separation,
-            JobKind::Dubbing => crate::fsops::Source::Dubbing,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "lowercase")]
-pub enum JobState {
-    Pending,
-    Running,
-    Completed,
-    Failed,
-    Cancelled,
-}
-
-impl JobState {
-    pub fn is_over(self) -> bool {
-        matches!(self, JobState::Completed | JobState::Failed | JobState::Cancelled)
-    }
-}
-
-/// A job as its owner reads it. It names no server path (SC-37).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct UserJob {
-    pub id: String,
-    pub kind: JobKind,
-    pub state: JobState,
-    /// Why it failed.
-    pub error: Option<String>,
-    /// 0 to 100.
-    pub progress: f32,
-    /// What it is doing now, as its work says it ("queued", "upscaling").
-    pub stage: Option<String>,
-    /// Unix seconds.
-    pub created_at: u64,
-    /// The source file's name; none for a job that reads no file (a
-    /// generation).
-    pub source_name: Option<String>,
-    /// What it makes, in order: one file, or several (a separation's stems,
-    /// a generation's images).
-    pub outputs: Vec<JobOutput>,
-    pub save_to_storage: bool,
-    /// What the user is told of a job that completed all the same, as codes
-    /// (`truncated`: a piece cut at its engine's limit; `score_unreadable`:
-    /// a score the engine wrote that the dialect's reader refuses).
-    pub warnings: Vec<String>,
-}
-
-impl UserJob {
-    /// The name of its first output: the one a kind that makes one file
-    /// makes.
-    pub fn output_name(&self) -> &str {
-        self.outputs.first().map_or("", |output| output.name.as_str())
-    }
-}
-
-/// One file a job makes.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct JobOutput {
-    /// The file's name once taken in (the first free one), the download's
-    /// otherwise.
-    pub name: String,
-    /// The file it made, once taken in.
-    pub uuid: Option<String>,
-    /// The file is whole and may be fetched now (`UserJobManager::download`),
-    /// before the job ends: a job that makes its outputs one after another
-    /// (a dub's minutes of instrumental) says so as each is done. A kind that
-    /// makes them at the end leaves it false until the job completes.
-    pub ready: bool,
 }
 
 /// Why a job was not started.
@@ -623,7 +534,7 @@ impl UserJobManager {
         // Each under the first free name of `out.wav`, `out_1.wav`, ...: an
         // output never takes the place of what is there. One that cannot go
         // in ends the job; those before it stay where they went.
-        let ctx = crate::fsops::OpCtx::user(owner_uid, kind.source());
+        let ctx = crate::fsops::OpCtx::user(owner_uid, source_of(kind));
         for (&index, (path, name)) in kept.iter().zip(paths_now.iter().zip(&names_now)) {
             let written = self.files.create_unique(&ctx, output.parent_ino, name, crate::fsops::Origin::Spent(path)).await;
             match written {
@@ -1540,12 +1451,11 @@ mod tests {
         assert_eq!(sanitize_name_piece("a/b\"c", "x"), "a_b_c");
     }
 
-    /// The frontend's types are this module's: made by this test. The jobs the
-    /// chat lists and follows (`ChatHost.jobs`) are an agreement of the AI's,
-    /// so they go to the AI package; the advanced conversion's are the web
-    /// app's alone (ai-types-package-2026-11-01.md).
+    /// The advanced conversion's types are the web app's alone, made by this
+    /// test. The jobs the chat lists and follows (`ChatHost.jobs`) are an
+    /// agreement of the chat's: `ai-contract` writes them (ai-types-package-2026-11-01.md).
     #[test]
-    fn the_frontend_types_are_generated_from_the_jobs() {
+    fn the_frontend_types_are_generated_from_the_advanced_conversion() {
         use crate::common::source_scan::{settle_generated, GeneratedHome};
         use ts_rs::TS;
         let cfg = ts_rs::Config::new().with_large_int("number");
@@ -1560,19 +1470,12 @@ mod tests {
             }
             out.trim_end().to_string() + "\n"
         };
-        let jobs = file(
-            "// Made from apps/backend-rs/src/services/user_jobs/mod.rs by its test\n\
-             // `the_frontend_types_are_generated_from_the_jobs`. Not to be edited:\n\
-             // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n",
-            vec![JobKind::decl(&cfg), JobState::decl(&cfg), UserJob::decl(&cfg), JobOutput::decl(&cfg)],
-        );
-        settle_generated(GeneratedHome::AiTypes, "userJobs.generated.ts", &jobs);
         use conversion_advanced::{
             AdvancedCapabilities, AdvancedConversion, AdvancedLimits, ContainerOption, EncoderKind, EncoderOption, StreamPlan,
         };
         let advanced = file(
             "// Made from apps/backend-rs/src/services/user_jobs/conversion_advanced.rs by the test\n\
-             // `the_frontend_types_are_generated_from_the_jobs` (user_jobs/mod.rs). Not to be edited:\n\
+             // `the_frontend_types_are_generated_from_the_advanced_conversion` (user_jobs/mod.rs). Not to be edited:\n\
              // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n",
             vec![
                 StreamPlan::decl(&cfg),

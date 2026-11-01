@@ -3,28 +3,24 @@
 //! answers through types it wrote by hand, two or three of them per answer,
 //! which drifted from the structs (AR-83).
 //!
-//! The answers the AI side reads (the AI status, the chat's preferences and
-//! conversations, the AI backends' report: what the chat and the admin screen
-//! of the AI-Router are made of) go to the workspace package `apps/ai-types`;
-//! the web app's own answers stay in its `src/types/api.generated.ts`
-//! (ai-types-package-2026-11-01.md).
+//! The answers the chat reads of the app that hosts it (the AI status, the
+//! chat's preferences and conversations, the jobs) are the contract's: their
+//! types are in `ai-contract`, and its tests write `apps/ai-types` (`aiApi`,
+//! `userJobs`). What is written here is this app's own, in the web app's
+//! `src/types/api.generated.ts`: the gallery, the dashboard, and the settings
+//! screen's AI backends (`AiBackendsReport` and the router's status the app
+//! builds from it), which only that screen reads (ai-types-package-2026-11-01.md).
 
 #[cfg(test)]
 mod tests {
-    use crate::ai_chat::{
-        AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelKind, ChatModelRow, ChatModelState, FeatureState, VoiceTranscript,
-    };
     use crate::services::assignments::{AssignableModel, ModelKind};
     use crate::api::ai_backends::{AiBackendsReport, PinnedSetting, PurposeRows};
     use crate::api::photos::{
         AssignClusterRequest, CreatePersonGroupRequest, CreatePersonRequest, FaceClusterPage, FaceMoveRequest, MergePersonRequest,
         MovePeopleToPersonGroupRequest, PatchPersonGroupRequest, PatchPersonRequest, PhotoAssetDetailResponse, PhotoAssetResponse,
     };
-    use crate::api::ai_chat_preferences::{ChatPreferences, ChatPreferencesUpdate};
-    use crate::api::ai_chat_view::{MessageDetails, MessageView, SessionDetailResponse};
     use crate::api::music_score::{ScoreRender, ScoreRenderRequest};
     use crate::common::music_score as score;
-    use crate::stores::ai_chat_store::{ChatAttachmentRow, ChatSession, MessageRole, MessageStatus};
     use crate::api::service_health::ServiceHealthReply;
     use crate::common::build_version::BuildVersion;
     use crate::api::shares::{ShareListing, ShareListingTarget};
@@ -57,8 +53,8 @@ mod tests {
             "// Made from the API's answer types (apps/backend-rs/src/api/response_types.rs)\n\
              // by its test `the_frontend_types_are_generated_from_the_answers`. Not to be\n\
              // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
-             import type { MediaJobSnapshot } from '@rag-system/ai-types/arbiter';\n\
-             import type { Reach } from '@rag-system/ai-types/aiApi';\n\n",
+             import type { Purpose } from '@rag-system/ai-types/aiSettings';\n\
+             import type { MediaJobSnapshot } from '@rag-system/ai-types/arbiter';\n\n",
         );
         for declaration in [
             // The gallery.
@@ -126,32 +122,8 @@ mod tests {
             MountStats::decl(&cfg),
             SystemStats::decl(&cfg),
             UsageNode::decl(&cfg),
-        ] {
-            out.push_str(&exported(declaration));
-        }
-        settle_generated(GeneratedHome::Web, "api.generated.ts", &(out.trim_end().to_string() + "\n"));
-        let mut ai = String::from(
-            "// Made from the API's answer types (apps/backend-rs/src/api/response_types.rs)\n\
-             // by its test `the_frontend_types_are_generated_from_the_answers`. Not to be\n\
-             // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
-             import type { Purpose, ThinkingLevel, ThinkingSupport } from './aiSettings.generated';\n\n",
-        );
-        for declaration in [
-            // What a service answers to a reach check (the dashboard's).
+            // What a service answers to a reach check (the dashboard's, and the router's below).
             Reach::decl(&cfg),
-            // The AI status (the chat's model menu, the dashboard).
-            ChatModelKind::decl(&cfg),
-            ChatModelRow::decl(&cfg),
-            ChatModelState::decl(&cfg),
-            CaptionModelRow::decl(&cfg),
-            CaptionModelState::decl(&cfg),
-            AiModels::decl(&cfg),
-            FeatureState::decl(&cfg),
-            AiStatus::decl(&cfg),
-            VoiceTranscript::decl(&cfg),
-            // The user's instructions to the chat (settings).
-            ChatPreferences::decl(&cfg),
-            ChatPreferencesUpdate::decl(&cfg),
             // The settings screen's AI backends.
             ModelKind::decl(&cfg),
             AssignableModel::decl(&cfg),
@@ -161,17 +133,9 @@ mod tests {
             EmbeddingIndexStatus::decl(&cfg),
             AiRouterStatus::decl(&cfg),
             AiBackendsReport::decl(&cfg),
-            // A conversation as it opens, and a message's folded parts.
-            ChatSession::decl(&cfg),
-            MessageRole::decl(&cfg),
-            MessageStatus::decl(&cfg),
-            ChatAttachmentRow::decl(&cfg),
-            MessageView::decl(&cfg),
-            SessionDetailResponse::decl(&cfg),
-            MessageDetails::decl(&cfg),
         ] {
-            ai.push_str(&exported(declaration));
+            out.push_str(&exported(declaration));
         }
-        settle_generated(GeneratedHome::AiTypes, "aiApi.generated.ts", &(ai.trim_end().to_string() + "\n"));
+        settle_generated(GeneratedHome::Web, "api.generated.ts", &(out.trim_end().to_string() + "\n"));
     }
 }

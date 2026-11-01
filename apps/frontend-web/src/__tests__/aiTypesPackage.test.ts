@@ -6,9 +6,11 @@ import { specifiersOf, walk } from './sourceImports';
 
 /**
  * The AI's agreements as types live in one place, the workspace package
- * `apps/ai-types` (`@rag-system/ai-types`), and the Rust tests that make them
- * write there (`core/src/source_scan.rs` `GeneratedHome`,
- * ai-types-package-2026-11-01.md). The chat, the admin screen of the
+ * `apps/ai-types` (`@rag-system/ai-types`), and the Rust tests of the crates
+ * that own the types write there: `ai-contract` (what the chat reads of its
+ * host: `aiApi`, `userJobs`), `ai-host-contract` (`hostTools`), the router's
+ * and rag-core's (`turn`, `arbiter`, `aiSettings`; rag-core's `GeneratedHome`
+ * in `core/src/source_scan.rs`), ai-types-package-2026-11-01.md. The chat, the admin screen of the
  * AI-Router and the web app read them through the package's `exports`; the
  * web app's own `src/types/` holds RAG-System's answers and settings.
  *

@@ -42,79 +42,9 @@ pub const MAX_JSON_CHARS: usize = 512 * 1024;
 /// Enough for the snippet the bubble's chip shows.
 pub const MAX_ATTACHMENT_PREVIEW_CHARS: usize = 512;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "lowercase")]
-pub enum MessageRole {
-    User,
-    Assistant,
-    System,
-}
-
-impl MessageRole {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MessageRole::User => "user",
-            MessageRole::Assistant => "assistant",
-            MessageRole::System => "system",
-        }
-    }
-
-    fn from_str(value: &str) -> Self {
-        match value {
-            "assistant" => MessageRole::Assistant,
-            "system" => MessageRole::System,
-            _ => MessageRole::User,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "lowercase")]
-pub enum MessageStatus {
-    Complete,
-    Streaming,
-    Stopped,
-    Error,
-}
-
-impl MessageStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MessageStatus::Complete => "complete",
-            MessageStatus::Streaming => "streaming",
-            MessageStatus::Stopped => "stopped",
-            MessageStatus::Error => "error",
-        }
-    }
-
-    fn from_str(value: &str) -> Self {
-        match value {
-            "streaming" => MessageStatus::Streaming,
-            "stopped" => MessageStatus::Stopped,
-            "error" => MessageStatus::Error,
-            _ => MessageStatus::Complete,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct ChatSession {
-    pub id: String,
-    pub title: String,
-    pub title_overridden: bool,
-    pub model_id: Option<String>,
-    pub pinned: bool,
-    pub last_prompt_tokens: Option<i64>,
-    pub last_context_length: Option<i64>,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub message_count: i64,
-    /// First line of the newest visible message, for the list's subtitle.
-    pub preview: Option<String>,
-}
+// What the chat's screen reads of a conversation is the contract's (the TypeScript is
+// its test's); this store fills it.
+pub use ai_contract::conversations::{ChatAttachmentRow, ChatSession, MessageRole, MessageStatus};
 
 /// What `remove_camera_words` did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,29 +56,28 @@ pub enum CameraWordsRemoval {
     TurnRunning,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct ChatAttachmentRow {
-    pub id: String,
-    pub position: i64,
-    pub kind: String,
-    pub name: String,
-    pub mime: String,
-    pub size: i64,
-    pub truncated: bool,
-    /// The opening of a text attachment, for the chip in the bubble.
-    pub preview: Option<String>,
-    /// The id AI-Router knows the file by (`ai_chat_attachments.router_file`).
-    #[serde(skip)]
-    #[cfg_attr(test, ts(skip))]
+/// An attachment as the store keeps it: the row the screen reads, and the id
+/// AI-Router knows the file by (`ai_chat_attachments.router_file`), which the
+/// screen is not told. It reads as the row.
+#[derive(Debug, Clone)]
+pub struct StoredAttachment {
+    pub row: ChatAttachmentRow,
     pub router_file: Option<String>,
+}
+
+impl std::ops::Deref for StoredAttachment {
+    type Target = ChatAttachmentRow;
+
+    fn deref(&self) -> &ChatAttachmentRow {
+        &self.row
+    }
 }
 
 /// A file of a conversation and whose message carries it: the user's
 /// (an attachment) or the assistant's (a tool made it).
 #[derive(Debug, Clone)]
 pub struct SessionFile {
-    pub row: ChatAttachmentRow,
+    pub row: StoredAttachment,
     pub made_by: MessageRole,
 }
 
@@ -402,7 +331,7 @@ fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
     Ok(ChatMessage {
         id: row.get(0)?,
         seq: row.get(1)?,
-        role: MessageRole::from_str(&row.get::<_, String>(2)?),
+        role: MessageRole::from_name(&row.get::<_, String>(2)?),
         content: row.get(3)?,
         thinking: row.get(4)?,
         tool_trace: parse_json_column(row.get(5)?),
@@ -410,7 +339,7 @@ fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
         presented_files: parse_json_column(row.get(7)?),
         todos: parse_json_column(row.get(8)?),
         hidden: row.get::<_, i64>(9)? != 0,
-        status: MessageStatus::from_str(&row.get::<_, String>(10)?),
+        status: MessageStatus::from_name(&row.get::<_, String>(10)?),
         created_at: row.get(11)?,
         updated_at: row.get(12)?,
         thinking_chars: row.get(13)?,
@@ -772,7 +701,6 @@ impl AiChatStore {
                         size: row.get(6)?,
                         truncated: row.get::<_, i64>(7)? != 0,
                         preview: row.get(8)?,
-                        router_file: None,
                     },
                 ))
             })?
@@ -812,7 +740,7 @@ impl AiChatStore {
         let mut entries = stmt
             .query_map(params![session_id, before_seq, limit], |row| {
                 Ok(PromptEntry {
-                    role: MessageRole::from_str(&row.get::<_, String>(0)?),
+                    role: MessageRole::from_name(&row.get::<_, String>(0)?),
                     content: row.get(1)?,
                 })
             })?
@@ -1004,7 +932,7 @@ impl AiChatStore {
         )?;
         let mut rows = stmt
             .query_map(params![session_id, before_seq, limit], |row| {
-                Ok((MessageRole::from_str(&row.get::<_, String>(0)?), row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?))
+                Ok((MessageRole::from_name(&row.get::<_, String>(0)?), row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         rows.reverse();
@@ -1543,18 +1471,20 @@ impl AiChatStore {
         let rows = statement
             .query_map(params![session_id, owner_uid as i64], |row| {
                 Ok(SessionFile {
-                    row: ChatAttachmentRow {
-                        id: row.get(0)?,
-                        position: row.get(1)?,
-                        kind: row.get(2)?,
-                        name: row.get(3)?,
-                        mime: row.get(4)?,
-                        size: row.get(5)?,
-                        truncated: row.get::<_, i64>(6)? != 0,
-                        preview: row.get(7)?,
+                    row: StoredAttachment {
+                        row: ChatAttachmentRow {
+                            id: row.get(0)?,
+                            position: row.get(1)?,
+                            kind: row.get(2)?,
+                            name: row.get(3)?,
+                            mime: row.get(4)?,
+                            size: row.get(5)?,
+                            truncated: row.get::<_, i64>(6)? != 0,
+                            preview: row.get(7)?,
+                        },
                         router_file: row.get(9)?,
                     },
-                    made_by: MessageRole::from_str(&row.get::<_, String>(8)?),
+                    made_by: MessageRole::from_name(&row.get::<_, String>(8)?),
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -1617,14 +1547,14 @@ impl AiChatStore {
     /// too, because the bytes are filed under it. `attachment_id` is the id of
     /// ours or the id AI-Router knows the file by (the model names it by the
     /// router's); the row is always read back with ours.
-    pub fn get_attachment(&self, attachment_id: &str, owner_uid: u32) -> StoreResult<Option<(String, ChatAttachmentRow)>> {
+    pub fn get_attachment(&self, attachment_id: &str, owner_uid: u32) -> StoreResult<Option<(String, StoredAttachment)>> {
         self.find_attachment(attachment_id, owner_uid, None)
     }
 
     /// [`Self::get_attachment`] among the files of one conversation first: the
     /// router keeps one file for the same bytes of one user, so the id it gave
     /// may be on a file of several conversations.
-    pub fn find_attachment(&self, attachment_id: &str, owner_uid: u32, prefer_session: Option<&str>) -> StoreResult<Option<(String, ChatAttachmentRow)>> {
+    pub fn find_attachment(&self, attachment_id: &str, owner_uid: u32, prefer_session: Option<&str>) -> StoreResult<Option<(String, StoredAttachment)>> {
         let conn = self.reader();
         let row = conn
             .query_row(
@@ -1639,15 +1569,17 @@ impl AiChatStore {
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
-                        ChatAttachmentRow {
-                            id: row.get(1)?,
-                            position: row.get(2)?,
-                            kind: row.get(3)?,
-                            name: row.get(4)?,
-                            mime: row.get(5)?,
-                            size: row.get(6)?,
-                            truncated: row.get::<_, i64>(7)? != 0,
-                            preview: row.get(8)?,
+                        StoredAttachment {
+                            row: ChatAttachmentRow {
+                                id: row.get(1)?,
+                                position: row.get(2)?,
+                                kind: row.get(3)?,
+                                name: row.get(4)?,
+                                mime: row.get(5)?,
+                                size: row.get(6)?,
+                                truncated: row.get::<_, i64>(7)? != 0,
+                                preview: row.get(8)?,
+                            },
                             router_file: row.get(9)?,
                         },
                     ))

@@ -13,12 +13,12 @@
 use crate::api::error::AppError;
 use crate::api::util::AuthUid;
 use crate::api::ApiState;
-use crate::stores::ai_chat_store::{ChatAttachmentRow, ChatMessage, ChatSession, MessageRole, MessageStatus};
+use crate::stores::ai_chat_store::ChatMessage;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -27,38 +27,7 @@ pub const PAGE_MESSAGES: i64 = 50;
 /// Characters a string of a trace item keeps in the opening answer.
 pub const TRACE_STRING_CHARS: usize = 2_000;
 
-/// A message as the thread draws it before anything in it is opened.
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct MessageView {
-    pub id: String,
-    pub seq: i64,
-    pub role: MessageRole,
-    pub content: String,
-    /// How long the thinking was (0 when there was none). Its text comes
-    /// from `details?part=thinking`.
-    pub thinking_chars: i64,
-    /// The thinking's last line, for the folded card.
-    pub thinking_tail: Option<String>,
-    /// The trace, its long strings cut (see [`abridge_trace`]).
-    #[cfg_attr(test, ts(type = "Array<Record<string, unknown>> | null"))]
-    pub tool_trace: Option<Value>,
-    #[cfg_attr(test, ts(type = "Array<Record<string, unknown>> | null"))]
-    pub sources: Option<Value>,
-    #[cfg_attr(test, ts(type = "Array<Record<string, unknown>> | null"))]
-    pub presented_files: Option<Value>,
-    #[cfg_attr(test, ts(type = "Array<Record<string, unknown>> | null"))]
-    pub todos: Option<Value>,
-    pub status: MessageStatus,
-    pub created_at: i64,
-    pub updated_at: i64,
-    /// The endpoint-table row that answered (an assistant message); under a
-    /// bundle, the member that took the turn.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub row_id: Option<String>,
-    pub attachments: Vec<ChatAttachmentRow>,
-}
+pub use ai_contract::conversations::{MessageDetails, MessageView, SessionDetailResponse};
 
 impl From<ChatMessage> for MessageView {
     fn from(message: ChatMessage) -> Self {
@@ -82,18 +51,6 @@ impl From<ChatMessage> for MessageView {
     }
 }
 
-/// `GET /ai/chat/sessions/:id`: the conversation and one page of what it shows.
-#[derive(Debug, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct SessionDetailResponse {
-    #[serde(flatten)]
-    pub session: ChatSession,
-    /// Oldest first. The newest page, or the page before `before`.
-    pub messages: Vec<MessageView>,
-    /// Older messages remain: ask again with `before` = the first one's id.
-    pub has_more: bool,
-}
-
 #[derive(Debug, Default, Deserialize)]
 pub struct SessionPageQuery {
     /// A message id: the page ends just before it.
@@ -114,20 +71,6 @@ pub enum DetailPart {
 #[derive(Debug, Deserialize)]
 pub struct DetailQuery {
     pub part: DetailPart,
-}
-
-/// `GET /ai/chat/sessions/:id/messages/:message_id/details?part=`.
-#[derive(Debug, Default, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(optional_fields))]
-pub struct MessageDetails {
-    /// `part=thinking`: the first `MAX_THINKING_CHARS` the server kept;
-    /// `thinking_chars` says how long it was in all.
-    pub thinking: Option<String>,
-    pub thinking_chars: Option<i64>,
-    /// `part=trace`.
-    #[cfg_attr(test, ts(type = "Array<Record<string, unknown>>"))]
-    pub tool_trace: Option<Value>,
 }
 
 /// `trace` with every string longer than [`TRACE_STRING_CHARS`] cut to its
@@ -311,7 +254,7 @@ pub(crate) mod heavy {
 mod tests {
     use super::*;
     use crate::stores::ai_chat_store::{
-        AiChatStore, MessageCompletion, PendingTake, ThinkingSummary, MAX_THINKING_CHARS,
+        AiChatStore, MessageCompletion, MessageRole, MessageStatus, PendingTake, ThinkingSummary, MAX_THINKING_CHARS,
     };
     use crate::stores::db::Database;
     use serde_json::json;

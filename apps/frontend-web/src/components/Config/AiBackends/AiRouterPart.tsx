@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyRound } from 'lucide-react';
-import type { AiRouterServiceStatus, AiRouterStatus } from '@rag-system/ai-types/aiApi';
+import type { AiRouterServiceStatus, AiRouterStatus } from '../../../types/api.generated';
 import type { UnifiedConfig } from '../../../types/config';
 import { apiClient, apiUrl, errorMessage, routes } from '../../../lib/api';
 import styles from './AiRouterPart.module.css';

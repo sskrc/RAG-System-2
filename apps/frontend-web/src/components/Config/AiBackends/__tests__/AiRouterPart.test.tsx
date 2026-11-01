@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { AiRouterStatus } from '@rag-system/ai-types/aiApi';
+import type { AiRouterStatus } from '../../../../types/api.generated';
 import { EXAMPLE_SETTINGS } from '../../../../types/settings.generated';
 import AiRouterPart from '../AiRouterPart';
 
