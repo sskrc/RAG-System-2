@@ -129,6 +129,7 @@ mod tests {
             loaded: offered.iter().filter(|def| def.name != TOOL_SEARCH_TOOL).cloned().collect(),
             deferred: Vec::new(),
             index: own_index(),
+            app: Default::default(),
         };
         let core = ToolSet::from_offered(offered, own_index());
         let (before_chars, before_tokens, before_tools) = measure(&everything);
