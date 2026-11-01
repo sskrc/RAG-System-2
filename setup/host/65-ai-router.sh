@@ -25,6 +25,19 @@ ai_router_make_token() {  # <name>
   printf '%s' "$token"
 }
 
+# The policy of the token the setup made for this machine's RAG-System, given
+# again as this setup says it (a field added to it since, `skip_confirmation`, is
+# not left off the token of an earlier install). The token and its secret stay.
+# Nothing when the node has no RAG-System or the token is not there yet (it is
+# made with the policy by make_first_ai_router_tokens).
+apply_ai_router_app_policy() {
+  ai_router_installed || return 0
+  [[ "${INSTALL_BACKEND:-true}" == "true" ]] || return 0
+  ai_router_token_live rag-system || return 0
+  ai_router_app_policy | ai_router_in_container token set-policy rag-system --policy - >/dev/null 2>&1 ||
+    die "rag-system のトークンの方針を当て直せません (lxc exec $LXD_CONTAINER_NAME -- ai_router token set-policy rag-system --policy <file>。AI-Router が古いと、このコマンドがありません)"
+}
+
 # The tokens a node starts with:
 #  - admin: for the admin screen and CLI-less admin work (policy {"admin": true}
 #    and nothing else). Made when no live one is there; shown once, by the
@@ -47,11 +60,7 @@ make_first_ai_router_tokens() {
   [[ "${INSTALL_BACKEND:-true}" == "true" ]] || return 0
   local file="$AI_ROUTER_TOKENS_DIR/rag-system" token
   if ai_router_token_live rag-system && lxc exec -T "$LXD_CONTAINER_NAME" -- test -s "$file"; then
-    # The token stays; its policy is the one this setup says (a field added to
-    # it since, `skip_confirmation`, is not left off the token of an earlier
-    # install).
-    ai_router_app_policy | ai_router_in_container token set-policy rag-system --policy - >/dev/null 2>&1 ||
-      die "rag-system のトークンの方針を当て直せません (lxc exec $LXD_CONTAINER_NAME -- ai_router token set-policy rag-system --policy <file>)"
+    apply_ai_router_app_policy
     return 0
   fi
   if ai_router_token_live rag-system; then

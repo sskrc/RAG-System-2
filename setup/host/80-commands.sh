@@ -68,6 +68,7 @@ cmd_apply_config() {
   run_timed_step "Pushing the settings and the installer" push_payload_support_files
   run_timed_step "Applying the configuration in the container" \
     lxc exec -t "$LXD_CONTAINER_NAME" -- bash /root/rag-container-install.sh --phase config
+  run_timed_step "Giving the RAG-System's AI-Router token the setup's policy" apply_ai_router_app_policy
   run_timed_step "Configuring LXD proxy devices" configure_lxd_proxies
   log "Applied $CONFIG_FILE to $LXD_CONTAINER_NAME"
 }
