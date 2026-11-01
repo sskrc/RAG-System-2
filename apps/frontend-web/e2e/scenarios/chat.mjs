@@ -518,7 +518,6 @@ const chatRoutes = ({ active, hits = [], status = AI_STATUS }) => async (url, re
   }
   if (p === '/api/fs/ai/status') return json(status);
   if (p === '/api/fs/ai/chat/preferences' && request.method === 'GET') return json(CHAT_PREFERENCES);
-  if (p === '/api/fs/ai/chat/activity') return json({ ok: true });
   if (p === '/api/fs/ai/chat/search') return json({ hits: (url.searchParams.get('q') || '').trim() ? hits : [] });
   if ((m = p.match(/^\/api\/fs\/ai\/chat\/attachments\/([^/]+)$/))) {
     const hit = ATTACHMENTS[decodeURIComponent(m[1])];

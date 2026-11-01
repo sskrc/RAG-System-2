@@ -72,3 +72,12 @@ jsdom の試験 `aiChatElement.test.tsx` (15 件) は、要素そのものの約
 - `e2e/checks/simulation.mjs` の `the app, its storage and its session are out of reach` は、**この段の前から落ちる** (F6b の記録と同じ: 枠が与える記憶だけのストレージの `localStorage.length` が `'blocked'` でなく `0` を返す。試験の期待が古い)。触っていない。
 - e2e `checks/chat.mjs` の `thinking-window-shows-finished-row` は、ほかのブラウザや試験が走っている負荷の下で 1 回落ちた (`third.aligned`)。単独で流すと前の版・後の版とも通る。
 - `docs/AI/prs/chat-ui-package-2026-11-01.md` の「残り」にあった `SimulationCard` の件は、この段で済んだ。`backendSource` の件の「決める」は D2 のまま。
+
+## 7. C5 の削除で出た、チャット側の直し (コーディネーターの依頼)
+
+C5 が RAG-System から AI の使用を消したので、チャットの側に残った分を消した。
+
+- `useChatJobs.ts` の `KINDS` と `ToolTraceView.tsx` の仕事の icon から、`JobKind` に無くなった `image-generation`・`music-generation` を外した (ファイルを作る仕事は RAG-System から消えた)。`chatTypes.ts` の注釈も同じ。
+- 入力中の ping を消した: `ChatTransport.reportActivity` (と `unsupportedTransport`・RAG-System の `ragChatTransport`・例の `scriptedTransport.js`)、`useChatComposer` の `activityModelId` と 4 秒の間引き、`routes.ts` の `aiChatActivity`、e2e の模擬の `/ai/chat/activity`。バックエンドの空の 200 のルートは C5 の担当が消す。
+- `aiChatElement.test.tsx` の `AiStatus` から `mcp: null` を外した (型から消えた)。
+- ui-kit の `tokens.css` から、未使用になった `--perf-1`〜`--perf-4` (暗い・明るい 8 行と注釈) を消した。`tokens.test.ts` が通る。

@@ -156,7 +156,6 @@ export const routes = {
     // ── The AI chat ─────────────────────────────────────────────────────────
     aiChat: fs('ai/chat', 'POST'),
     aiChatStop: fs('ai/chat/stop', 'POST'),
-    aiChatActivity: fs('ai/chat/activity', 'POST'),
     /** `?limit=&offset=` */
     aiChatSessions: fs('ai/chat/sessions', 'GET', 'POST'),
     /** GET `?before=<message id>&limit=`: one page of the messages, newest first page. */

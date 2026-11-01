@@ -119,14 +119,6 @@ export const ragChatTransport: ChatTransport = {
         });
     }),
 
-    reportActivity: (modelId) => told(async () => {
-        await apiFetch(apiUrl(routes.aiChatActivity), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model_id: modelId }),
-        });
-    }),
-
     executeOperation: (operation) => told(async () => {
         const response = await apiClient.post<Record<string, unknown>>(apiUrl(routes.aiOperationsExecute), { operation });
         return response.data;
