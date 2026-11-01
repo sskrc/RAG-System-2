@@ -54,9 +54,13 @@
 | F3 | 通信の差し込み口 `ChatTransport` | 前 | | F1 |
 | F4 | 汎用のカード | 前 | | F3・B3b |
 | F5 | 束をモデルのメニューに | 前 | | F3・B2 |
-| F6 | チャットの部品のパッケージ | 前 | | F2・F4・F5 |
+| F6a | `AIChat/` の閉包から `lib/api`・`services/` を切る | 前 | | F2・F4・F5 |
+| F6w | pnpm の workspace にする | 前 | | F6a |
+| F6b | 共通の部品のパッケージ `apps/ui-kit/` | 前 | | F6w |
+| F6c | `AIChat/` を `apps/chat-ui/` へ | 前 | | F6b |
+| F6d | カスタム要素と訳の束 | 前 | | F6c |
 | F7 | AI-Router の管理画面 | 前 | | R3 |
-| D1 | サーバー用の SDK と例 | ル | | R6・F6 |
+| D1 | サーバー用の SDK と例 | ル | | R6・F6d |
 | D2 | リポジトリを分ける (許可を取ってから) | 全部 | ● | C5・D1 |
 | D3 | 公開の前のセキュリティの見直し | ル | | R7・D1 |
 
@@ -827,26 +831,39 @@
 - tsc・ESLint・vitest・e2e にメニューの場面を足して撮る。
 `````
 
-## タスク F6: チャットの部品のパッケージ
+## タスク F6a〜F6d: チャットの部品のパッケージ (F6 を 5 つに分けた)
 
-`````markdown
-# タスク F6 (列: 前)
+F6 は着手前の測定 (`docs/AI/research/open/chat-ui-package-scope-2026-11-01.md`) で、`AIChat/` を `mv` するだけでは済まないと分かり、次の 5 つに分けた。判断はオーケストレーターが「出来上がりの質」で決めた (実装の量は理由にしない)。**この順に 1 つずつ流す (列: 前)**。
 
-- 方針の段: F6。設計は §7 の「チャットの部品」。F1〜F5 の prs を読む。
-- 読む記憶: `frontend-dev-workflow.md`・`spa-csp-preview-frames.md`・`css-modules-architecture.md`
+決めたこと:
 
-## やること
+1. 共通の部品の置き場 = **共有パッケージ `apps/ui-kit/`** を切り出す (frontend-web・chat-ui・F7 の管理画面が使う)。`@rag-web` 別名で互いのソースを読む形・`ChatHost` に差し込ませる形は採らない。ui-kit は `lib/api`・`services/`・ルーター・アプリの文脈を読まない。どこまでを ui-kit に入れるかは、F6b が閉包の測定に基づいて決める (チャットが使う `components/common/` の部品・Markdown・`shortcuts/`・`useEventCallback` や `useModalLayer` などの hooks・`fileUtils` などの utils・尺度の変数)。ui-kit に入れたものを frontend-web が読むときも ui-kit から読む (写しを残さない)。F7 の `@rag-web` 別名は、F6b で ui-kit に置き換えて廃止する。
+2. **pnpm の workspace にする** (直下に `pnpm-workspace.yaml`・lockfile 1 つ)。各アプリが別の lockfile を持つ形は採らない。
+3. カスタム要素は **light DOM** (CSS Modules の名前は hash で衝突しない・ダイアログのポータルが `document.body` に届く)。shadow DOM は使わない。見た目は `--chat-*` の変数で渡す。
+4. 尺度 (`--space-*`・`--text-*`・`--radius-*`・`--z-*`・`--shadow-*` など) は ui-kit が既定の値を持つ (ui-kit の基本の CSS)。アプリは同じ名前を上書きできる。チャットの色は今の `--chat-*` のまま。
+5. 訳は、ui-kit とチャットがそれぞれ自分の束 (ja/en の JSON と `resources` の export) を持つ。アプリは `addResourceBundle` で足す。`AIChat/` が引く `chat.*` 以外の 9 個 (`common`・`preview`・`jobs`・`pathPicker`) は、持ち主の束に移すか、チャットの束に置く。
 
-1. `apps/chat-ui/` に pnpm の workspace のパッケージを作り、`components/AIChat/` を移す (`mv`)。ライブラリとして作る (vite のライブラリの形)。出すもの: React の部品 (`ChatHost`・`ChatTransport`・色を受ける) と、カスタム要素 `<ai-chat>` の登録の関数。
-2. 訳は、チャットの分をパッケージの中に持つ。RAG-System の訳から移す。
-3. RAG-System はパッケージを使い、`ChatHost` と `ChatTransport` の実装を渡す。
-4. CSP (記憶 `spa-csp-preview-frames.md`) の決まりを守る。インラインのスクリプトを足さない。
-5. pnpm の依存の変更はコンテナの中で行う (記憶 `frontend-dev-workflow.md`)。分からなければ止めて聞く。
+共通のやること・決まり: 「共通の前提」のブロックに従う。ディスク・メモリを確かめる。pnpm の依存の変更・`node_modules` の作り直しは LXD コンテナ (`rag-system-dev`) の中で (記憶 `frontend-dev-workflow.md`)。権限で詰まったら「途中」として、ユーザーに頼むコマンドを返す。e2e の後始末に広いパターンの `pkill` を使わない。確かめ方はどれも tsc・ESLint・vitest・e2e のチャットの全場面 (と、触った他の場面) の前後の差 0。✅ は検証が通ってから。
 
-## 確かめ方
+### F6a: `AIChat/` の閉包から `lib/api`・`services/` を切る
 
-- パッケージのビルド・RAG-System の tsc・ESLint・vitest・e2e のチャットの全場面の差が 0。
-`````
+`useSpeech`→`speechApi`→`lib/api`、`services/UserJobService` の `isActiveState` (型の側へ)、ほか `AIChat/` が `lib/api`・`services/`・`config/externalServices` などアプリ固有のものを読む所を、`ChatHost`/`ChatTransport` の差し込み口か、型・純関数への移動で切る。結果の閉包に `axios` が入らないこと (番人を 1 つ足す)。調査の文書の閉包の表を出発点にして、切ったあとの閉包を prs に書く。
+
+### F6w: pnpm の workspace にする
+
+リポジトリ直下に `pnpm-workspace.yaml` と lockfile (`apps/frontend-web`・`apps/ai-router-admin` を入れる。lockfile は 1 つ)。`async-setup.sh` の `setup/`・CI (`.github/`)・`scripts/hashed-locks.py`・`pnpm.auditConfig`・`apps/frontend-web/e2e/build.sh`・dev のコンテナの手順・ドキュメントを追随させる。コードは動かさない。コンテナの中で `pnpm install --frozen-lockfile`・ビルド・vitest・e2e の `build.sh` が通ること、セットアップのスクリプトが新しい形を読むことを確かめる (インストーラの全体は流せなければ、読んで確かめた範囲を prs に書く)。
+
+### F6b: 共通の部品のパッケージ `apps/ui-kit/`
+
+決めたこと 1・4 のとおり。`mv` で動かし、frontend-web・F7 の管理画面の import を ui-kit に付け替える。`src/` を走査する番人 (`cssModules`・`cssLayers`・`focusVisible`・`hoverFeedback`・`controlNames`・`clickables`・`modalDialogs`・`styleConventions`・`dimensionScale`・`motionAndElevation` など) が ui-kit も見ること (パスを足し、動いていることを意図的な違反で確かめる)。ui-kit の試験の設定 (vitest)・`tsconfig`・ESLint。訳は決めたこと 5 のとおり ui-kit の束を持つ。
+
+### F6c: `AIChat/` を `apps/chat-ui/` へ
+
+`mv` + ライブラリのビルド (vite のライブラリの形、`react` などは peer)。`RagSystemChat/` は frontend-web に残り、パッケージを使う。番人・試験 (33 件)・`vitest` の設定・e2e のパスの付け替え。パッケージのビルドの出力が RAG-System の本番の束に含まれること。`chatHostBoundary` は、パッケージが frontend-web を読まないことを Cargo のように package.json の依存の向きで守る形に置き換える。
+
+### F6d: カスタム要素と訳の束
+
+`<ai-chat>` の登録の関数 (`defineAiChatElement()` のような。light DOM。属性とプロパティで `ChatHost`・`ChatTransport`・色を受ける)、チャットの訳の束 (ja/en、`resources` の export)、RAG-System が `addResourceBundle` で足す。CSP: インラインのスクリプトを足さない (記憶 `spa-csp-preview-frames.md`)。カスタム要素を素の HTML のページに置いて動く最小の例を 1 つ (試験かハーネス) 持つ。
 
 ## タスク F7: AI-Router の管理画面
 
@@ -872,7 +889,7 @@
 `````markdown
 # タスク D1 (列: ル)
 
-- 方針の段: D1。設計は §7 のサーバー用の SDK。R6・F6 の prs を読む。
+- 方針の段: D1。設計は §7 のサーバー用の SDK。R6・F6d の prs を読む。
 
 ## やること
 
