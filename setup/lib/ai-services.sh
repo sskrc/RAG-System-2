@@ -98,6 +98,16 @@ ai_router_app_policy() {
   printf '%s' '{"models": ["*"], "services": ["llm", "embedding", "whisper", "ocr", "faces", "clip", "tts", "separation", "upscale", "image-gen", "music"], "tools": {"providers": {"builtin:agent": true, "builtin:media": true, "builtin:web": true, "builtin:generate": true, "builtin:code": true}}, "max_class": "interactive", "concurrency": {"interactive": 8, "user_job": 4, "batch": 4}, "files_bytes": 10737418240, "files_ttl_seconds": 3600, "rate_per_minute": 6000, "skip_confirmation": true}'
 }
 
+# The policy of the token the index workers of this machine use (rag-index): only
+# what the indexing calls, the models (the captions), the embeddings, the OCR, the
+# faces, CLIP and Whisper, and none of the router's tools or files, and no skipping
+# of confirmation. A worker is a process of the least trusted uid that reads the
+# files, so it does not hold the chat's token (ai-router-security-review-2026-11-01.md
+# RS-12).
+ai_router_index_policy() {
+  printf '%s' '{"models": ["*"], "services": ["llm", "embedding", "whisper", "ocr", "faces", "clip"], "max_class": "interactive", "concurrency": {"interactive": 8, "user_job": 4, "batch": 4}, "files_bytes": 0, "rate_per_minute": 6000}'
+}
+
 # Whether this node has the embedding server (rag-llama-embedding): the backend
 # searches with it, AI-Router serves it as a row of its table
 # (ai-router-2026-11-01.md section 9).

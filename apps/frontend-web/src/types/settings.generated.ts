@@ -235,6 +235,14 @@ ai_router_url: string,
  */
 ai_router_token: string, 
 /**
+ * The token the index workers ask AI-Router with (`air_...`): one of its own, that may use only what the
+ * indexing calls (the models, the embeddings, the captions, the OCR, the faces, the CLIP and Whisper) and none
+ * of the router's tools. A worker is a process of the least-trusted uid that reads the files; the token of
+ * the chat is more than it needs (ai-router-security-review-2026-11-01.md RS-12). Empty: the workers use
+ * `ai_router_token` as before.
+ */
+ai_router_worker_token: string, 
+/**
  * Whether `ai_router_url` may be an `http://` address of another machine. Not by
  * default: the token (`air_...`) and what the users send the AI would cross the
  * network unencrypted. For a closed network the operator trusts; a loopback
@@ -292,7 +300,7 @@ export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_exp
 export type PublicSettings = Pick<Settings, PublicSettingKey>;
 
 /** The rows the setup page leaves out (it names them in `configured_secrets`). */
-export type SecretSettingKey = 'ai_endpoints' | 'ai_router_token' | 'oidc_client_secret' | 'backends';
+export type SecretSettingKey = 'ai_endpoints' | 'ai_router_token' | 'ai_router_worker_token' | 'oidc_client_secret' | 'backends';
 
 /** The rows the setup sets: the settings screen sends them back unchanged. */
 export type BootSettingKey = 'mount_point' | 'api_port';
@@ -390,6 +398,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_endpoints": [],
   "ai_router_url": "",
   "ai_router_token": "",
+  "ai_router_worker_token": "",
   "ai_router_allow_plaintext": false,
   "ai_assignments": {},
   "ai_model_bundles": [],

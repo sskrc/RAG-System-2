@@ -44,6 +44,20 @@ ai_router_token_for_backend() {
   return 0
 }
 
+# The token the index workers ask AI-Router with (AI_ROUTER_WORKER_TOKEN of the
+# settings): the operator's, else the one the setup made for them
+# (make_first_ai_router_tokens, `rag-index`), as ai_router_token_for_backend. Empty
+# when there is none: the workers then use the backend's.
+ai_router_token_for_workers() {
+  if [[ -n "${AI_ROUTER_WORKER_TOKEN:-}" ]]; then
+    printf '%s' "$AI_ROUTER_WORKER_TOKEN"
+    return 0
+  fi
+  local file="$AI_ROUTER_TOKENS_DIR/rag-index"
+  [[ -s "$file" ]] && tr -d '\n' <"$file"
+  return 0
+}
+
 # The `ai_router` command for whoever works in the container (the first tokens,
 # the admin's CLI): it reads the configuration at its default place.
 install_ai_router_cli() {

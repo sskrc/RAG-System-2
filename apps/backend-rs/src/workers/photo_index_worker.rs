@@ -1287,7 +1287,7 @@ pub async fn start_photo_index_worker(
             queue: task_queue.clone(),
             files: files.clone(),
             photo_store: photo_store.clone(),
-            router: RouterClient::of(&app.clients, &config.ai_router_url, &config.ai_router_token),
+            router: RouterClient::of(&app.clients, &config.ai_router_url, config.worker_router_token()),
             capabilities: app.liveness.router().capabilities().cloned(),
         });
         let dispatched = stages.dispatch(processor, &Stage::PHOTO, batch_limit).await;

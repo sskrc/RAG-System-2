@@ -59,6 +59,7 @@ AI_ROUTER_EXTRA_TOML|c||ai-router.toml の末尾にそのまま足す TOML ([gro
 AI_ROUTER_URL|cb|!code|RAG-System が使う AI-Router の URL。書かなければ、同じ機械に AI-Router を入れるとき (INSTALL_AI_ROUTER) は http://127.0.0.1:$AI_ROUTER_LISTEN_PORT、入れないときは空 (AI の機能なし)。AI の機能は、このトークンで使えるものを AI-Router が答えたとおりに出す (docs/ai-router.md の capabilities)
 AI_ROUTER_ALLOW_PLAINTEXT|cb|false|AI_ROUTER_URL に、ほかの機械の平文の http:// のアドレスを許すか。既定は断る (トークンと、利用者が AI に送る内容が暗号化されずに流れるため)。TLS の無い閉じた LAN を運用者が信頼するときだけ true にする。同じ機械の 127.0.0.1 には要らない
 AI_ROUTER_TOKEN|cb||RAG-System が AI-Router に出すトークン (air_...)。書かなければ、1 台に両方を入れたときは、セットアップが作った rag-system のトークン (コンテナの /etc/rag-system/ai-router-tokens/rag-system、root の 0600) を backend.env に書く。別の機械の AI-Router を使うときは、その管理者が作ったトークンを書く
+AI_ROUTER_WORKER_TOKEN|cb||インデックスのワーカー (rag-index) が AI-Router に出すトークン (air_...)。書かなければ、1 台に両方を入れたときは、セットアップが作った rag-index のトークン (インデックスが呼ぶモデルだけを使える。コンテナの /etc/rag-system/ai-router-tokens/rag-index、root の 0600) を backend.env に書く。トークンが無ければ、AI_ROUTER_TOKEN を使う
 INSTALL_BACKEND|c|true|バックエンド (Rust) をビルド・起動するか
 INSTALL_FRONTEND|c|true|フロントエンドをビルドするか
 INSTALL_AI_WORKER|c|true|AIサービス個別スイッチ (INSTALL_AI_*) の一括既定値

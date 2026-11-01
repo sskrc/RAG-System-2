@@ -109,7 +109,7 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, clients: &crate:
                 flags.settings = settings.in_effect(&offered);
                 flags.offered = offered;
                 flags.capabilities = capabilities;
-                flags.router = ai_router_client::RouterClient::of(clients, &settings.ai_router_url, &settings.ai_router_token);
+                flags.router = ai_router_client::RouterClient::of(clients, &settings.ai_router_url, settings.worker_router_token());
             }
             Err(error) => tracing::warn!(%error, "the backend's settings do not read; the last ones stay"),
         },

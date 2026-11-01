@@ -343,7 +343,8 @@ async fn engines_of(client: &RouterClient, previous: Option<&Engines>) -> Option
 /// the settings it reads from the backend). `previous` stays while the router is
 /// away; no router set, or a token it refuses, has nothing.
 pub async fn capabilities_of(clients: &crate::common::http::Clients, settings: &crate::common::settings::Settings, previous: &Option<Capabilities>) -> Option<Capabilities> {
-    let client = RouterClient::of(clients, &settings.ai_router_url, &settings.ai_router_token)?;
+    // The index workers' (the one caller): what their token may use, which is the token of their own when there is one (RS-12).
+    let client = RouterClient::of(clients, &settings.ai_router_url, settings.worker_router_token())?;
     match tokio::time::timeout(PROBE_TIMEOUT, client.capabilities()).await {
         Ok(Ok(capabilities)) => Some(capabilities),
         Ok(Err(error)) if !error.is_temporary() => None,
