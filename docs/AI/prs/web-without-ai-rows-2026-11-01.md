@@ -44,3 +44,17 @@ AI-Router の管理画面 (F7) は、エンドポイントの表の行の編集�
 - `RowReach` (`aiApi.generated.ts`) は `AiBackendRow` だけが使っていたので手で消したが、Rust 側が残していれば再生成の差になる。
 - `apps/chat-ui/src/__tests__/aiChatElement.test.tsx` が `AiStatus` の形に `mcp: null` を書いている。型から `mcp` が消えるので、chat-ui の担当が外す。
 - `apps/frontend-web/src/types/settings.generated.ts` の `Settings` (`ai_endpoints` ほか) は Rust 側が変える。画面はもう読み書きしない。
+
+## 続き: Rust 側の型の作り直しに画面を合わせた (2026-11-01)
+
+Rust 側が `QueueResources` (`media` だけ)・`AiModels` (`chat`・`caption` だけ)・`AiStatus` (`web_search`・`resource_policy` を消した)・`ServiceHealth` (`/system/services` は office・qdrant・ai-router の 3 行)・`JobKind` (生成の 2 種を消した) を変え、生成された型を作り直した。画面を合わせた。
+
+| 何 | どこ |
+| --- | --- |
+| ダッシュボード: GPU の順番 (チャットの優先の印・スロットの一覧・「GPU を待つ」「チャットのために止まっている」の状態) を外した。キューの状態は動いている・待っている・空きの 3 つ | `components/Dashboard/Dashboard.tsx`・`Dashboard.module.css`・訳の `queueMonitor` |
+| ダッシュボード: 「AI デバイス」(埋め込みのデバイス) の札を「AI-Router」の札 (つながっている・つながらない) に。「RAG のモデル」の埋め込み・OCR・顔の行と、AI ワーカーの `detail` を読む所を外した | 同上・訳の `stats`・`overview` |
+| ダッシュボード: サービスの行は、モデルの一覧・使用中・グループの表示を外し、URL・版・応答時間だけに。名前の訳から ollama・openai・anthropic などを外した | 同上・訳の `services` |
+| `JobMonitoringWidget` の `image-generation`・`music-generation` の種別を外した | `components/JobMonitoringWidget.tsx` |
+| e2e の模擬: `/system/services` を 3 行 (`state`・`detail`) に、`/ai/status` を `chat`・`caption` だけに、キューの `slots` を外した | `e2e/scenarios/dashboard.mjs` |
+
+`apps/chat-ui/src/useChatJobs.ts` は `JobKind` の消えた 2 種を書いていて、frontend-web の `tsc` がそこで落ちる。chat-ui は別の担当なので触っていない。

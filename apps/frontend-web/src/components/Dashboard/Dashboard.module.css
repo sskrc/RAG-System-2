@@ -371,17 +371,6 @@
   flex-wrap: wrap;
 }
 
-.chatPriorityBadge {
-  font-size: var(--text-2);
-  background: var(--accent-secondary-soft);
-  color: var(--accent-secondary);
-  padding: var(--space-1) var(--space-4);
-  border-radius: var(--radius-2);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .queueCount {
   font-size: var(--text-2);
   background: var(--accent-solid);
@@ -440,26 +429,6 @@
   height: 6px;
   border-radius: 50%;
   display: inline-block;
-}
-
-.slotList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.slotRow {
-  font-size: var(--text-1);
-  display: flex;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-.slotGroup {
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-2);
-  font-weight: var(--weight-semibold);
 }
 
 .queueCounts {
@@ -669,21 +638,6 @@
 
 .captionModelLabel {
   color: var(--warning);
-  font-weight: var(--weight-semibold);
-}
-
-.embedModelLabel {
-  color: var(--accent-primary);
-  font-weight: var(--weight-semibold);
-}
-
-.ocrModelLabel {
-  color: var(--success);
-  font-weight: var(--weight-semibold);
-}
-
-.faceModelLabel {
-  color: var(--danger);
   font-weight: var(--weight-semibold);
 }
 
@@ -959,24 +913,6 @@
 
 .queueStateDotRunning {
   animation: global(pulse) 1.5s infinite;
-}
-
-.slotRowYielded {
-  color: var(--warning);
-}
-
-.slotRowActive {
-  color: var(--text-muted);
-}
-
-.slotGroupYielded {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
-.slotGroupActive {
-  background: var(--success-soft);
-  color: var(--success);
 }
 
 .topologyCardRoot {

@@ -2150,12 +2150,11 @@
         "subtitle": "Hardware, storage, and AI runtime.",
         "stats": {
             "systemStatus": "System Status",
-            "aiHardware": "AI Device",
+            "aiRouter": "AI-Router",
             "ramUsage": "RAM Usage",
             "totalStorage": "Total Storage",
             "online": "Online",
             "offline": "Offline",
-            "cpuMode": "CPU Mode",
             "officeService": "Office Service"
         },
         "storagePool": {
@@ -2180,14 +2179,11 @@
         "queueMonitor": {
             "title": "Processing Queues",
             "activeCount": "{{count}} active",
-            "chatPriority": "AI chat priority",
             "mediaPool": "Media jobs {{running}}/{{slots}} ({{queued}} waiting)",
             "pendingShort": "Waiting",
             "runningShort": "Running",
             "failedShort": "Failed",
             "oldestWait": "Oldest",
-            "gpuSlots": "GPU slots",
-            "pausedForChat": "paused for chat",
             "worker": "Worker",
             "attempt": "attempt {{count}}",
             "recentFailures": "Recent failures",
@@ -2205,8 +2201,6 @@
             },
             "state": {
                 "running": "Running",
-                "paused": "Paused for chat",
-                "waitingGpu": "Waiting for GPU",
                 "queued": "Queued",
                 "idle": "Idle"
             },
@@ -2223,10 +2217,7 @@
             "ramTotal": "RAM (Total)",
             "ragModels": "RAG Models",
             "chat": "Chat",
-            "captionModels": "RAG index",
-            "embed": "Embed",
-            "ocr": "OCR",
-            "face": "Face"
+            "captionModels": "RAG index"
         },
         "services": {
             "title": "Service Topology",
@@ -2240,18 +2231,9 @@
             "coreEngine": "Core Engine",
             "aiEngine": "AI Runtime",
             "aiWorker": "AI Worker",
-            "ollama": "Ollama",
-            "openai": "OpenAI-compatible LLM",
-            "anthropic": "Anthropic",
             "coreApiRust": "Core API",
             "vectorDbQdrant": "Vector DB (Qdrant)",
             "port": "Port {{port}}",
-            "yomitoku": "OCR (Yomitoku)",
-            "face": "Face Detection",
-            "clip": "Image Embedding (CLIP)",
-            "whisper": "Transcription (Whisper)",
-            "embedding": "RAG Embedding (llama.cpp)",
-            "busy": "Busy",
             "ai-router": "AI-Router"
         },
         "published": {

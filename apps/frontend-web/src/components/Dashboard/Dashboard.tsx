@@ -27,23 +27,15 @@ import ShareDeleteConfirmModal from '../FileExplorer/Modals/ShareDeleteConfirmMo
 import PublishDeleteConfirmModal from '../FileExplorer/Modals/PublishDeleteConfirmModal';
 import FusePerformancePanel, { type FuseMeasure } from './FusePerformancePanel';
 
-/** A GPU group's holder, with the group it holds. */
-type GpuHold = HolderSnapshot & { group: string };
-
-const gpuHolds = (status: QueueStatus | null | undefined): GpuHold[] =>
-    (status?.resources?.gpu || []).flatMap((group) => (group.holder ? [{ ...group.holder, group: group.group }] : []));
-
 const queueTaskTarget = (payload: any): string => {
     if (!payload || typeof payload !== 'object') return 'N/A';
     return payload.path || payload.filename || payload.uuid || 'N/A';
 };
 
-type QueueRunState = 'running' | 'paused' | 'waitingGpu' | 'queued' | 'idle';
+type QueueRunState = 'running' | 'queued' | 'idle';
 
 const QUEUE_STATE_COLORS: Record<QueueRunState, string> = {
     running: 'var(--success)',
-    paused: 'var(--warning)',
-    waitingGpu: 'var(--warning)',
     queued: 'var(--text-secondary)',
     idle: 'var(--text-muted)',
 };
@@ -135,7 +127,6 @@ import StorageTreemap from './StorageTreemap';
 import OverlayScrollbar from '@rag-system/ui-kit/components/OverlayScrollbar';
 import DrawerMenuButton from '@rag-system/ui-kit/components/DrawerMenuButton';
 import styles from './Dashboard.module.css';
-import type { HolderSnapshot } from '@rag-system/ai-types/arbiter';
 import type { AiStatus } from '@rag-system/ai-types/aiApi';
 import type {
     QueueStatus,
@@ -156,39 +147,6 @@ interface PublishedPage {
     expires_at: number | null;
 }
 
-
-interface AiWorkerOcrStatus {
-    provider?: string;
-    configured_device?: string;
-    device?: string;
-    actual_device?: string;
-    loaded?: boolean;
-    supported_devices?: string[];
-    status?: string;
-    error?: string | null;
-}
-
-interface AiWorkerFaceStatus {
-    provider?: string;
-    backend?: string;
-    device?: string;
-    loaded?: boolean;
-    execution_provider?: string;
-    execution_providers?: string[];
-    ctx_id?: number | null;
-    det_size?: number;
-    error?: string | null;
-}
-
-// One entry per service from /api/fs/system/services: what the backend's
-// last background round found (ai-liveness-polling-2026-10-16.md). The set
-// follows the endpoint table, so the dashboard renders whatever arrives and
-// a service added to the table shows up without a change here.
-/** What an AI service reports of itself (`detail`): its own status JSON, passed through as it is. */
-interface AiWorkerDetail {
-    ocr?: AiWorkerOcrStatus;
-    face?: AiWorkerFaceStatus;
-}
 
 const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const { t } = useTranslation();
@@ -221,8 +179,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     // why only while nothing else does.
     const rustOnline = statsReachable || streamState === 'up';
     const rustError = !rustOnline && streamState === 'down' ? 'SSE Disconnected' : undefined;
-    // Where the local models run: the embedding server's device (the chat and caption rows are remote servers).
-    const aiHardwareDevice = status?.models.embedding?.device;
+    // AI-Router's state as the monitoring round last found it: where the AI runs is the router's.
+    const aiRouterState = monitored?.services.find((item) => item.service === 'ai-router')?.state;
 
     // navigator.clipboard is missing over plain HTTP: these copied nothing
     // and still showed the check mark (PA-260).
@@ -404,7 +362,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
     const mainStats = [
         { label: t('dashboard.stats.systemStatus'), value: rustOnline ? t('dashboard.stats.online') : t('dashboard.stats.offline'), icon: Shield, color: rustOnline ? 'var(--success)' : 'var(--danger)' },
-        { label: t('dashboard.stats.aiHardware'), value: aiHardwareDevice || t('dashboard.stats.cpuMode'), icon: Server, color: aiHardwareDevice && (aiHardwareDevice.startsWith('cuda') || aiHardwareDevice === 'hip' || aiHardwareDevice === 'vulkan') ? 'var(--warning)' : aiHardwareDevice === 'remote' ? 'var(--info)' : 'var(--accent-primary)' },
+        { label: t('dashboard.stats.aiRouter'), value: aiRouterState === 'up' ? t('dashboard.stats.online') : aiRouterState === 'down' ? t('dashboard.stats.offline') : t('dashboard.services.checking'), icon: Server, color: aiRouterState === 'up' ? 'var(--success)' : aiRouterState === 'down' ? 'var(--danger)' : 'var(--accent-primary)' },
         { label: t('dashboard.stats.ramUsage'), value: (systemStats && systemStats.memory) ? `${Math.round((systemStats.memory.used_bytes / systemStats.memory.total_bytes) * 100)}%` : '0%', icon: Cpu, color: 'var(--accent-secondary)' },
         { label: t('dashboard.stats.totalStorage'), value: (systemStats && systemStats.storage) ? formatBytes(systemStats.storage.pools.reduce((acc: any, p: any) => acc + (p.total_bytes || 0), 0)) : '0 B', icon: HardDrive, color: 'var(--warning)' },
     ];
@@ -416,38 +374,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         const provider = entry.provider ? ` (${entry.provider})` : '';
         const device = entry.device ? ` @ ${entry.device}` : '';
         return `${entry.model}${provider}${device}`;
-    };
-
-    const describeOcr = (entry?: AiWorkerOcrStatus) => {
-        if (!entry) return '...';
-        const provider = (entry.provider || 'ocr').trim();
-        if (provider === 'disabled' || provider === 'none') return 'disabled';
-        const configured = entry.configured_device && entry.configured_device !== 'none'
-            ? entry.configured_device.trim()
-            : undefined;
-        const actual = entry.actual_device && entry.actual_device !== 'none'
-            ? entry.actual_device.trim()
-            : (entry.device && entry.device !== 'none' ? entry.device.trim() : undefined);
-        const device = configured && actual && configured !== actual
-            ? `${configured} → ${actual}`
-            : actual || configured;
-        const status = entry.status && !['ready', 'operational'].includes(entry.status)
-            ? entry.status
-            : entry.loaded === false
-                ? 'unloaded'
-                : undefined;
-        return [provider, device, status].filter(Boolean).join(' · ');
-    };
-
-    const describeFace = (entry?: AiWorkerFaceStatus) => {
-        if (!entry) return '...';
-        const provider = (entry.provider || entry.backend || 'face').trim();
-        if (provider === 'disabled' || entry.backend === 'disabled') return 'disabled';
-        const runtime = entry.backend && entry.backend !== provider ? `${provider} (${entry.backend})` : provider;
-        const executionProvider = entry.execution_provider || entry.execution_providers?.[0];
-        const device = entry.device && entry.device !== 'none' ? entry.device.trim() : undefined;
-        const status = entry.loaded === false ? 'unloaded' : undefined;
-        return [runtime, executionProvider, device, status].filter(Boolean).join(' · ');
     };
 
     const describeServiceState = (state: ServiceState) => {
@@ -487,10 +413,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     };
 
     const services = monitored?.services ?? [];
-    // The model lines: each AI service reports its own (OCR is yomitoku's,
-    // the face detector the face service's).
-    const aiWorkerOcrStatus = (services.find((item) => item.service === 'yomitoku')?.detail as AiWorkerDetail | undefined)?.ocr;
-    const aiWorkerFaceStatus = (services.find((item) => item.service === 'face')?.detail as AiWorkerDetail | undefined)?.face;
     const serviceStateFromHealth = (item: ServiceHealth): ServiceState => {
         switch (item.state) {
             case 'up':
@@ -517,12 +439,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         switch (item.service) {
             case 'office':
                 return t('dashboard.stats.officeService');
-            case 'ollama':
-                return t('dashboard.services.ollama');
-            case 'openai':
-                return t('dashboard.services.openai');
-            case 'anthropic':
-                return t('dashboard.services.anthropic');
             case 'qdrant':
                 return t('dashboard.services.vectorDbQdrant');
             default:
@@ -544,17 +460,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             name: serviceHealthLabel(item),
             state: serviceStateFromHealth(item),
             port: servicePortFromUrl(item.url),
-            // Model rows on this url go into the detail line: as chips they
-            // squeezed the url into a one-character-wide column.
-            detail: item.error
-                || (Array.isArray(item.models) && item.models.length > 0
-                    ? `${item.url} · ${item.models.join(', ')}`
-                    : item.url),
+            detail: item.error || item.url,
             chips: [
                 formatVersionTag(item.version),
                 typeof item.latency_ms === 'number' ? `~${item.latency_ms} ms` : undefined,
-                item.busy === true ? t('dashboard.services.busy') : undefined,
-                item.kind === 'ai' ? item.group : undefined,
             ].filter(Boolean) as string[],
             important: item.kind === 'ai',
             error: item.error,
@@ -796,12 +705,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             <div className={styles.queueHeader}>
                                 <h3 className={styles.queueTitle}>{t('dashboard.queueMonitor.title')}</h3>
                                 <div className={styles.queueBadges}>
-                                    {queueStatus?.resources?.gpu.some((group) => group.chat_claimed) && (
-                                        <span className={styles.chatPriorityBadge}>
-                                            <Zap size={11} />
-                                            {t('dashboard.queueMonitor.chatPriority')}
-                                        </span>
-                                    )}
                                     {queueStatus?.resources?.media && (
                                         <span className={styles.queueCount}>
                                             {t('dashboard.queueMonitor.mediaPool', {
@@ -830,21 +733,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         const running = (queueStatus?.running || []).filter((task) => task.queue === q.queue);
                                         const pending = (queueStatus?.next_pending || []).filter((task) => task.queue === q.queue);
                                         const failed = (queueStatus?.failed || []).filter((task) => task.queue === q.queue).slice(0, 3);
-                                        const workers = new Set(running.map((task) => task.claimed_by).filter(Boolean));
-                                        const holds = gpuHolds(queueStatus);
-                                        const mySlots = holds.filter((hold) => workers.has(hold.holder));
-                                        const activeSlot = mySlots.find((hold) => !hold.yielded);
-                                        const pausedSlot = mySlots.find((hold) => hold.yielded);
-                                        const otherHoldsGpu = holds.some((hold) => !workers.has(hold.holder));
-                                        const chatClaimed = (queueStatus?.resources?.gpu || []).some((group) => group.chat_claimed);
-                                        // Which queues are an internal pipeline's is the server's (`QueueCounts.internal`, from the task kinds).
-                                        const isModelQueue = !q.internal;
                                         let state: QueueRunState;
                                         if (running.length > 0) {
-                                            if (activeSlot || !isModelQueue) state = 'running';
-                                            else if (pausedSlot) state = 'paused';
-                                            else if (otherHoldsGpu || chatClaimed) state = 'waitingGpu';
-                                            else state = 'running';
+                                            state = 'running';
                                         } else if (q.pending + q.deferred > 0) {
                                             state = 'queued';
                                         } else {
@@ -856,7 +747,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 key={q.queue}
                                                 className={styles.queueCard}
                                                 style={{
-                                                    border: `1px solid ${state === 'running' ? 'var(--success-border)' : state === 'paused' || state === 'waitingGpu' ? 'var(--warning-border)' : 'var(--border-color)'}`,
+                                                    border: `1px solid ${state === 'running' ? 'var(--success-border)' : 'var(--border-color)'}`,
                                                 }}
                                             >
                                                 <div className={styles.queueCardHeader}>
@@ -870,19 +761,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                         {t(`dashboard.queueMonitor.state.${state}`)}
                                                     </span>
                                                 </div>
-
-                                                {mySlots.length > 0 && (
-                                                    <div className={styles.slotList}>
-                                                        {mySlots.map((slot) => (
-                                                            <div key={slot.holder} className={`${styles.slotRow} ${slot.yielded ? styles.slotRowYielded : styles.slotRowActive}`}>
-                                                                <span className={`${styles.slotGroup} ${slot.yielded ? styles.slotGroupYielded : styles.slotGroupActive}`}>
-                                                                    {slot.group}
-                                                                </span>
-                                                                {slot.yielded && <span>{t('dashboard.queueMonitor.pausedForChat')}</span>}
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                )}
 
                                                 <div className={styles.queueCounts}>
                                                     <span>{t('dashboard.queueMonitor.pendingShort')}: <span className={styles.pendingCount}>{q.pending + q.deferred}</span></span>
@@ -1022,11 +900,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         ? status.models.caption.selected.map((row: { model: string; provider: string }) => `${row.model} (${row.provider})`).join(', ')
                                         : describeRuntime(status?.models?.caption)}
                                 </div>
-                                <div className={styles.modelLine}><span className={styles.embedModelLabel}>{t('dashboard.overview.embed')}:</span> {describeRuntime(status?.models?.embedding)}</div>
-                                <div className={styles.modelLine}><span className={styles.ocrModelLabel}>{t('dashboard.overview.ocr')}:</span> {describeOcr(aiWorkerOcrStatus || status?.models?.ocr)}</div>
-                                {/* The rose these labels used is --danger; here it only tells the
-                                    row apart from the four above it, it does not report a fault. */}
-                                <div className={styles.modelLine}><span className={styles.faceModelLabel}>{t('dashboard.overview.face')}:</span> {describeFace(aiWorkerFaceStatus)}</div>
                             </div>
                         </div>
                     </div>

@@ -39,12 +39,6 @@ const systemStats = {
 
 const aiStatus = {
   status: 'online',
-  qdrant: { status: 'operational', available: true, base_url: 'http://127.0.0.1:6333', error: null, latency_ms: 3, monitored_by: 'Rust' },
-  ai_worker: {
-    status: 'operational', available: true, error: null, worker_status: 'ready', base_url: 'http://127.0.0.1:8601', latency_ms: 14, monitored_by: 'Rust',
-    ocr: { provider: 'yomitoku', configured_device: 'auto', actual_device: 'cuda:0', device: 'cuda:0', loaded: true, supported_devices: ['cpu', 'cuda'], status: 'ready', error: null },
-    face: { provider: 'insightface', backend: 'onnxruntime', device: 'cuda:0', loaded: false, execution_provider: 'CUDAExecutionProvider', execution_providers: ['CUDAExecutionProvider', 'CPUExecutionProvider'], ctx_id: 0, det_size: 640, error: null },
-  },
   models: {
     chat: { provider: 'ollama', model: 'gemma4:e4b', base_url: 'http://127.0.0.1:11434', id: 'chat-gemma', label: 'Gemma 4 E4B', group: 'gpu1', available: [] },
     caption: {
@@ -54,45 +48,26 @@ const aiStatus = {
         { id: 'cap-llama', label: 'llama-server', provider: 'openai', model: 'gemma-3-12b-it', url: 'http://192.168.5.4:8080/v1', group: 'gpu2' },
       ],
     },
-    embedding: { provider: 'llama.cpp', device: 'cuda-modern', model: 'bge-m3-Q8_0.gguf', binary: 'cuda-modern/llama-server' },
-    ocr: { provider: 'disabled', model: 'none' },
-    transcription: { provider: 'whisper.cpp', device: 'vulkan', model: 'ggml-large-v3-turbo.bin', binary: 'vulkan/whisper-cli' },
   },
   photo: { status: 'enabled' },
-  ollama: { status: 'operational', available: true, base_url: 'http://127.0.0.1:11434', version: '0.12.6', latency_ms: 7, monitored_by: 'Rust', error: null },
-  openai: null,
-  chat_backend: { status: 'operational', available: true, base_url: 'http://127.0.0.1:11434', version: '0.12.6', latency_ms: 7, monitored_by: 'Rust', error: null,
-    provider: 'ollama', model: 'gemma4:e4b', id: 'chat-gemma', label: 'Gemma 4 E4B' },
-  resource_policy: { runtime: 'local', backend: 'cuda-modern', preferred_backends: ['cuda-modern', 'cuda-legacy', 'hip', 'openvino', 'vulkan', 'cpu'], note: '' },
 };
 
-// Topology children: infra (dependency rows) and ai (important rows) with one
-// failing service, one busy service and one not configured.
+// Topology children (GET /system/services, the three the backend monitors):
+// two dependencies and AI-Router, whose `detail` is its own status.
 const services = {
   core: { version: '0.1.0', commit: '8a4adb3c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a', committed_at: '2026-10-29T08:54:00+09:00', dirty: false },
   checked_at: 1790812800000,
   services: [
-    { id: 'core', service: 'core', kind: 'core', status: 'operational', available: true, version: '0.42.0' },
-    { id: 'office', service: 'office', kind: 'infra', url: 'http://127.0.0.1:28080', status: 'operational', available: true, latency_ms: 18 },
-    { id: 'qdrant', service: 'qdrant', kind: 'infra', url: 'http://127.0.0.1:6333', status: 'operational', available: true, latency_ms: 3 },
-    { id: 'embedding', service: 'embedding', kind: 'infra', url: 'http://127.0.0.1:6900', status: 'operational', available: true, latency_ms: 5 },
-    { id: 'ollama', service: 'ollama', kind: 'ai', group: 'gpu1', url: 'http://127.0.0.1:11434', status: 'operational', available: true, latency_ms: 7, version: '0.12.6',
-      models: ['gemma4:e4b', 'qwen3-vl:8b'] },
-    { id: 'openai', service: 'openai', kind: 'ai', group: 'gpu2', url: 'http://192.168.5.4:8080/v1', status: 'operational', available: true, latency_ms: 22,
-      models: ['gemma-3-12b-it'] },
-    { id: 'yomitoku', service: 'yomitoku', kind: 'ai', group: 'gpu1', url: 'http://127.0.0.1:8601', status: 'operational', available: true, latency_ms: 14, busy: true },
-    { id: 'face', service: 'face', kind: 'ai', group: 'gpu1', url: 'http://127.0.0.1:8602', status: 'operational', available: true, latency_ms: 11, busy: false },
-    { id: 'clip', service: 'clip', kind: 'ai', group: 'gpu1', url: 'http://127.0.0.1:8603', status: 'http_503', available: false, latency_ms: 9, error: 'HTTP 503 Service Unavailable' },
-    { id: 'whisper', service: 'whisper', kind: 'ai', group: 'gpu2', url: 'http://127.0.0.1:8604', status: 'down', available: false, latency_ms: 2001,
-      error: 'connection refused (os error 111)' },
+    { id: 'office', service: 'office', kind: 'infra', url: 'http://127.0.0.1:28080', state: 'up', latency_ms: 18, checked_at: 1790812800000, changed_at: 1790800000000, detail: null },
+    { id: 'qdrant', service: 'qdrant', kind: 'infra', url: 'http://127.0.0.1:6333', state: 'up', latency_ms: 3, version: '1.15.0', checked_at: 1790812800000, changed_at: 1790800000000, detail: null },
+    { id: 'ai-router', service: 'ai-router', kind: 'ai', url: 'http://127.0.0.1:8700', state: 'down', error: 'connection refused (os error 111)', checked_at: 1790812800000, changed_at: 1790812000000, detail: null },
   ],
 };
 
 const officeStatus = { status: 'operational', error: null };
 
-// Queue monitor: a running model queue holding the GPU slot, a model queue
-// waiting for that slot, an internal pipeline running, a queued one with a
-// failure, and an idle queue.
+// Queue monitor: a running queue, a queued one with a failure, an internal
+// pipeline running, and an idle queue.
 const task = (id, queue, task_type, path, extra = {}) => ({ id, queue, task_type, payload: { path }, ...extra });
 const tasksStatus = {
   queues: [
@@ -121,10 +96,6 @@ const tasksStatus = {
     task('t-0302', 'photo_index', 'photo_index', '/写真/2026/08/VID_0012.MOV', { attempts: 3, last_error: 'ffmpeg exited with status 1: moov atom not found', age_seconds: 7260 }),
     task('t-0303', 'photo_index', 'photo_index', '/写真/2026/08/IMG_0099.JPG', { attempts: 3, last_error: 'image decode failed: unexpected EOF', age_seconds: 7300 }),
   ],
-  slots: [
-    { group: 'gpu1', holder: 'worker-gpu1-a', slot: 0, yielded: false, expires_in_seconds: 27 },
-  ],
-  chat_priority_active: false,
 };
 
 const pages = [
