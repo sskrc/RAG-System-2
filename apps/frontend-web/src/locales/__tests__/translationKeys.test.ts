@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { resources as chat } from '@rag-system/chat-ui/locales';
 import { resources as uiKit } from '@rag-system/ui-kit/locales';
 import en from '../en/translation.json';
 import ja from '../ja/translation.json';
@@ -17,9 +18,13 @@ import ja from '../ja/translation.json';
  */
 
 const SRC = join(fileURLToPath(new URL('../../', import.meta.url)));
-/** The kit's sources: its components ask for keys the kit's own bundle answers. */
+/** The kit's and the chat's sources: their components ask for keys their own bundles answer. */
 const KIT_SRC = join(fileURLToPath(new URL('../../../../ui-kit/src/', import.meta.url)));
-const SOURCE_ROOTS = [SRC, KIT_SRC];
+const CHAT_SRC = join(fileURLToPath(new URL('../../../../chat-ui/src/', import.meta.url)));
+const SOURCE_ROOTS = [SRC, KIT_SRC, CHAT_SRC];
+
+/** A source file as the failure names it: the app's by its path in `src/`, a package's under its name. */
+const nameOf = (root: string, file: string) => (root === SRC ? file.slice(SRC.length) : `${root === KIT_SRC ? 'ui-kit' : 'chat-ui'}/${file.slice(root.length)}`);
 
 /** Every `t('some.key'...)` with a literal key. Template literals are dynamic and skipped. */
 const KEY_CALL = /\bt\(\s*(['"])([A-Za-z0-9_.-]+)\1/g;
@@ -44,7 +49,7 @@ const usedKeys = () => {
         for (const file of collectSourceFiles(root)) {
             const source = readFileSync(file, 'utf-8');
             for (const match of source.matchAll(KEY_CALL)) {
-                if (!keys.has(match[2])) keys.set(match[2], root === SRC ? file.slice(SRC.length) : `ui-kit/${file.slice(root.length)}`);
+                if (!keys.has(match[2])) keys.set(match[2], nameOf(root, file));
             }
         }
     }
@@ -63,9 +68,9 @@ const flatten = (value: unknown, prefix = '', out = new Set<string>()) => {
     return out;
 };
 
-/** The app's catalog with the kit's bundle added, as the page has it. */
-const EN = new Set([...flatten(en), ...flatten(uiKit.en)]);
-const JA = new Set([...flatten(ja), ...flatten(uiKit.ja)]);
+/** The app's catalog with the kit's and the chat's bundles added, as the page has it. */
+const EN = new Set([...flatten(en), ...flatten(uiKit.en), ...flatten(chat.en)]);
+const JA = new Set([...flatten(ja), ...flatten(uiKit.ja), ...flatten(chat.ja)]);
 
 describe('translation catalogs', () => {
     it('define every key the source resolves statically', () => {
@@ -99,7 +104,7 @@ describe('translation catalogs', () => {
                 const source = readFileSync(file, 'utf-8');
                 for (const match of source.matchAll(FALLBACK_CALL)) {
                     const line = source.slice(0, match.index).split('\n').length;
-                    found.push(`${root === SRC ? file.slice(SRC.length) : `ui-kit/${file.slice(root.length)}`}:${line} ${match[2]}`);
+                    found.push(`${nameOf(root, file)}:${line} ${match[2]}`);
                 }
             }
         }

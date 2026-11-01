@@ -9,8 +9,8 @@ import type {
     ChatSessionPatch,
     ChatSessionSummary,
     ChatUploadStatus,
-} from '../AIChat/chatSessionsApi';
-import { ChatTransportError, type ChatTransport } from '../AIChat/chatTransport';
+} from '@rag-system/chat-ui/chatSessionsApi';
+import { ChatTransportError, type ChatTransport } from '@rag-system/chat-ui/chatTransport';
 
 /**
  * RAG-System as the chat's server: the routes of `lib/api/routes.ts`, read

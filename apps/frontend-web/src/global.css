@@ -5,7 +5,7 @@
    read right after the library's own sheet, so inside the layer the two meet
    on specificity and then on order, as before. A CSS Module cannot hold a
    skin: its rules may only style the module's own elements. The chat's
-   AIChat.skin.css is the other kind: the controls that have a `:hover`,
+   The chat's AIChat.skin.css (apps/chat-ui) is the other kind: the controls that have a `:hover`,
    which a module may not hold (hoverFeedback.test.ts) and whose look must sit
    in the same layer as the hover.
 

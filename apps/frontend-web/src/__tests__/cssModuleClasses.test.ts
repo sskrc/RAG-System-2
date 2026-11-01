@@ -10,15 +10,16 @@ import { describe, expect, it } from 'vitest';
  * rules moved to their own module and one line of the old file still named
  * one of them (ai-router-2026-11-01.md F4).
  *
- * Read for the chat's two folders, where the card rules moved, and for the
- * kit; the rule is for every component, and a file that breaks it elsewhere
+ * Read for the chat's package and RAG-System's host of it, where the card
+ * rules moved, and for the kit; the rule is for every component, and a file that breaks it elsewhere
  * is to be fixed, then added here.
  */
 const srcDir = fileURLToPath(new URL('..', import.meta.url));
 const kitDir = fileURLToPath(new URL('../../../ui-kit/src/', import.meta.url));
-/** [the root a folder is read in, the folder]: the chat's two folders, and all of the kit. */
+const chatDir = fileURLToPath(new URL('../../../chat-ui/src/', import.meta.url));
+/** [the root a folder is read in, the folder]: the chat's package, RAG-System's host of it, and all of the kit. */
 const FOLDERS: [string, string][] = [
-    [srcDir, 'components/AIChat'],
+    [chatDir, '.'],
     [srcDir, 'components/RagSystemChat'],
     [kitDir, '.'],
 ];

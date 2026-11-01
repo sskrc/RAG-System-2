@@ -31,17 +31,17 @@ const findUnusedExports = (): string[] => {
         },
     );
     if (!parsed) throw new Error('tsconfig.app.json did not parse');
-    // All of the kit is a root of the program: a kit file no app imports is as
-    // unused as one of the app's, and the kit's own tests are the users of what
-    // only they call.
-    const kitFiles = ts.sys.readDirectory(path.join(root, '..', 'ui-kit', 'src'), ['.ts', '.tsx']);
-    const program = ts.createProgram([...parsed.fileNames, ...kitFiles], parsed.options);
+    // All of the kit and of the chat are roots of the program: a file of theirs
+    // that no app imports is as unused as one of the app's, and their own tests
+    // are the users of what only they call.
+    const packageFiles = ['ui-kit', 'chat-ui'].flatMap((name) => ts.sys.readDirectory(path.join(root, '..', name, 'src'), ['.ts', '.tsx']));
+    const program = ts.createProgram([...parsed.fileNames, ...packageFiles], parsed.options);
     const checker = program.getTypeChecker();
     const srcDir = path.join(root, 'src') + path.sep;
-    // The kit's files are read too: what only the kit's own modules use is as
-    // unused as it is in the app, and an app's use of a kit export counts.
-    const kitDir = path.join(root, '..', 'ui-kit', 'src') + path.sep;
-    const sources = program.getSourceFiles().filter((f) => (f.fileName.startsWith(srcDir) || f.fileName.startsWith(kitDir)) && !f.isDeclarationFile);
+    // The packages' files are read too: what only a package's own modules use
+    // is as unused as it is in the app, and an app's use of an export counts.
+    const packageDirs = ['ui-kit', 'chat-ui'].map((name) => path.join(root, '..', name, 'src') + path.sep);
+    const sources = program.getSourceFiles().filter((f) => (f.fileName.startsWith(srcDir) || packageDirs.some((dir) => f.fileName.startsWith(dir))) && !f.isDeclarationFile);
 
     // Declaration node -> the files that name it.
     const usedIn = new Map<ts.Node, Set<string>>();

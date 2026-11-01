@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import GrowiMarkdownPreview from '@rag-system/ui-kit/markdown/GrowiMarkdownPreview';
 import { sanitizeSchema } from '@rag-system/ui-kit/markdown/markdownSanitizeSchema';
 import { isLocalImageSrc } from '@rag-system/ui-kit/markdown/imagePolicy';
-import { chatPictures } from '../../components/AIChat/chatImagePolicy';
+import { chatPictures } from '@rag-system/chat-ui/chatImagePolicy';
 import { ragChatTransport } from '../../components/RagSystemChat/ragChatTransport';
 
 // security-review-2026-10-10.md SD-5: `<picture><source srcset>` is an image
@@ -87,9 +87,10 @@ describe('an <img> that was inside <picture>', () => {
 // notebook previews all draw Markdown through GrowiMarkdownPreview, so one
 // table covers them. A second renderer would have its own table.
 describe('who draws Markdown', () => {
-    // The app's sources and the kit's: the Markdown renderer is the kit's.
+    // The app's sources, the kit's and the chat's: the Markdown renderer is the kit's.
     const srcRoot = join(__dirname, '..', '..');
     const kitRoot = join(__dirname, '..', '..', '..', '..', 'ui-kit', 'src');
+    const chatRoot = join(__dirname, '..', '..', '..', '..', 'chat-ui', 'src');
     const files = (dir: string): string[] =>
         readdirSync(dir).flatMap((name) => {
             const path = join(dir, name);
@@ -98,7 +99,11 @@ describe('who draws Markdown', () => {
         });
 
     it('keeps the Markdown renderer and the sanitize table in markdown/ of the kit only', () => {
-        const users = [...files(srcRoot).map((path) => [path, relative(srcRoot, path)]), ...files(kitRoot).map((path) => [path, `ui-kit/${relative(kitRoot, path)}`])]
+        const users = [
+            ...files(srcRoot).map((path) => [path, relative(srcRoot, path)]),
+            ...files(kitRoot).map((path) => [path, `ui-kit/${relative(kitRoot, path)}`]),
+            ...files(chatRoot).map((path) => [path, `chat-ui/${relative(chatRoot, path)}`]),
+        ]
             .filter(([path]) => /from 'react-markdown'|from 'rehype-raw'|from 'rehype-sanitize'/.test(readFileSync(path, 'utf8')))
             .map(([, rel]) => rel.split(sep).join('/'))
             .sort();
@@ -112,12 +117,12 @@ describe('who draws Markdown', () => {
 
     it('is what the chat, the trace, the report and the file previews call', () => {
         for (const path of [
-            'components/AIChat/ChatMessage.tsx',
-            'components/AIChat/ToolTraceView.tsx',
-            'components/FileExplorer/Viewers/Code/PaperMarkdownPreview.tsx',
-            'components/FileExplorer/Viewers/Code/IpynbPreview.tsx',
+            join(chatRoot, 'ChatMessage.tsx'),
+            join(chatRoot, 'ToolTraceView.tsx'),
+            join(srcRoot, 'components/FileExplorer/Viewers/Code/PaperMarkdownPreview.tsx'),
+            join(srcRoot, 'components/FileExplorer/Viewers/Code/IpynbPreview.tsx'),
         ]) {
-            expect(readFileSync(join(srcRoot, path), 'utf8'), path).toContain('<GrowiMarkdownPreview');
+            expect(readFileSync(path, 'utf8'), path).toContain('<GrowiMarkdownPreview');
         }
     });
 });

@@ -23,6 +23,7 @@
     "@monaco-editor/react": "^4.7.0",
     "@pixiv/three-vrm": "^3.5.5",
     "@rag-system/ai-types": "workspace:*",
+    "@rag-system/chat-ui": "workspace:*",
     "@rag-system/ui-kit": "workspace:*",
     "@sevenc-nanashi/valuetree-ts": "npm:@jsr/sevenc-nanashi__valuetree-ts@0.2.1",
     "@theprogrammingiantpanda/xcfreader": "^1.1.0",

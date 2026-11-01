@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ChatScoreViewerProps } from '../AIChat/chatHost';
+import type { ChatScoreViewerProps } from '@rag-system/chat-ui/chatHost';
 
 const AbcScoreViewer = React.lazy(() => import('../FileExplorer/Viewers/Specialized/AbcScoreViewer'));
 

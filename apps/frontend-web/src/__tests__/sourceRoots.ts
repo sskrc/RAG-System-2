@@ -2,22 +2,31 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Where the sources the style tests read live: the web app's `src/` and the
- * kit's `src/` (apps/ui-kit). The conventions are the app's and the kit's
- * alike, so a test walks both. A path is named by `relOf`: relative to its
- * own root, and the kit's under `ui-kit/` (an exception list names a kit file
- * as `ui-kit/components/StatusPane.tsx`).
+ * Where the sources the style tests read live: the web app's `src/`, the
+ * kit's `src/` (apps/ui-kit) and the chat's `src/` (apps/chat-ui). The
+ * conventions are the app's, the kit's and the chat's alike, so a test walks
+ * all three. A path is named by `relOf`: relative to its own root, the kit's
+ * under `ui-kit/` and the chat's under `chat-ui/` (an exception list names a
+ * kit file as `ui-kit/components/StatusPane.tsx`, a chat file as
+ * `chat-ui/ChatMessage.tsx`).
  *
  * Not a test file: the style tests import it.
  */
 
 export const appDir = fileURLToPath(new URL('..', import.meta.url));
 export const kitDir = fileURLToPath(new URL('../../../ui-kit/src/', import.meta.url));
+export const chatDir = fileURLToPath(new URL('../../../chat-ui/src/', import.meta.url));
 
 // The kit first: its sheets are read before the app's, as the page cascades them.
-export const sourceRoots = [kitDir, appDir];
+export const sourceRoots = [kitDir, chatDir, appDir];
 
-export const relOf = (path: string): string => (path.startsWith(kitDir) ? `ui-kit/${path.slice(kitDir.length)}` : path.slice(appDir.length));
+/** Each package's name in a path, and where it is (the app's files carry none). */
+const PACKAGE_ROOTS: [string, string][] = [['ui-kit', kitDir], ['chat-ui', chatDir]];
+
+export const relOf = (path: string): string => {
+    const owner = PACKAGE_ROOTS.find(([, dir]) => path.startsWith(dir));
+    return owner ? `${owner[0]}/${path.slice(owner[1].length)}` : path.slice(appDir.length);
+};
 
 
 /**

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
 import { goBack, historyMark, markId, onHistoryPop, pushEntry } from '../../router';
-import type { ChatBackLayerProps } from '../AIChat/chatHost';
+import type { ChatBackLayerProps } from '@rag-system/chat-ui/chatHost';
 
 /** The layer's entry: Back from it closes the layer. */
 const layerMark = historyMark<string>('__ragChatPreview', (raw) => (typeof raw === 'string' ? raw : null));

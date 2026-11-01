@@ -35,7 +35,7 @@ const FALLBACK = /button:not\(:where\([\s\S]*?\)\):hover,\s*summary:hover/;
  * pulls in - a `:hover` in an imported file is just as real to the browser,
  * and a class defined there that is missing from the exclusion list gets the
  * tint stacked on top of its own designed state. Adding an `@import` to
- * index.css means adding it here (and a skin that holds hover rules, like AIChat's): splitting markdown.css out of index.css
+ * index.css means adding it here (and a skin that holds hover rules, like the chat's AIChat.skin.css): splitting markdown.css out of index.css
  * without this line made `btn` and `growi-md-code-copy` look like exclusions
  * for classes that define no hover.
  *
@@ -43,7 +43,7 @@ const FALLBACK = /button:not\(:where\([\s\S]*?\)\):hover,\s*summary:hover/;
  * "classes that define a hover", so the two sides agreed by construction and
  * the test proved nothing.
  */
-const stripped = (indexCss + read('widgets.css') + read('viewers.css') + readFileSync(fileURLToPath(new URL('../../../../ui-kit/src/markdown/markdown.css', import.meta.url)), 'utf8') + read('components/AIChat/AIChat.skin.css'))
+const stripped = (indexCss + read('widgets.css') + read('viewers.css') + readFileSync(fileURLToPath(new URL('../../../../ui-kit/src/markdown/markdown.css', import.meta.url)), 'utf8') + readFileSync(fileURLToPath(new URL('../../../../chat-ui/src/AIChat.skin.css', import.meta.url)), 'utf8'))
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(FALLBACK, 'button:hover');
 

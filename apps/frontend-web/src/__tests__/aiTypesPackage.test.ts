@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { specifiersOf, walk } from './chatSourceGraph';
+import { specifiersOf, walk } from './sourceImports';
 
 /**
  * The AI's agreements as types live in one place, the workspace package

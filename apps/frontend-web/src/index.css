@@ -2399,7 +2399,7 @@ textarea::-webkit-scrollbar-thumb:hover {
    The shared-link page and the upscale dialog: layout that follows the
    viewport (see the photo section above for why; moved 2026-09-19). The
    upscale dialog used the same breakpoint under the name `isCompact`. The
-   chat's own look is in the CSS Modules beside its components (AIChat/).
+   chat's own look is in the CSS Modules beside its components (apps/chat-ui).
    --------------------------------------------------------------------------- */
 
 .shared-header {

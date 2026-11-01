@@ -1,6 +1,7 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
+import { resources as chatResources } from '@rag-system/chat-ui/locales';
 import { resources as uiKitResources } from '@rag-system/ui-kit/locales';
 import enTranslation from './locales/en/translation.json';
 import jaTranslation from './locales/ja/translation.json';
@@ -71,10 +72,11 @@ void i18n
         }
     });
 
-// The kit's words (shortcut sheet, Markdown, dialogs' buttons) join the app's
-// own; what the app already says is not replaced.
+// The kit's words (shortcut sheet, Markdown, dialogs' buttons) and the chat's
+// join the app's own; what the app already says is not replaced.
 for (const language of UI_LANGUAGES) {
     i18n.addResourceBundle(language, 'translation', uiKitResources[language], true, false);
+    i18n.addResourceBundle(language, 'translation', chatResources[language], true, false);
 }
 
 export default i18n;

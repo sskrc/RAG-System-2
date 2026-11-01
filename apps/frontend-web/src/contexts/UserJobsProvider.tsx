@@ -8,7 +8,7 @@ import {
     type StartJobRequest,
     type UserJob,
 } from '../services/UserJobService';
-import { isActiveState } from '../types/jobState';
+import { isActiveState } from '@rag-system/chat-ui/jobState';
 import { UserJobsContext, type JobSeed, type TrackedJob } from './UserJobsContext';
 import { userJobOutcome, withoutSucceeded } from './jobOutcome';
 import { useReconnectingEventSource } from '../hooks/useReconnectingEventSource';

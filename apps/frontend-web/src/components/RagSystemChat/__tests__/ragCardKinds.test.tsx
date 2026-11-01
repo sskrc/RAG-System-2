@@ -3,10 +3,10 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import ToolTraceView from '../../AIChat/ToolTraceView';
-import { WithChatHost } from '../../AIChat/__tests__/WithChatHost';
-import { fakeChatHost } from '../../AIChat/__tests__/fakeChatHost';
-import type { ToolTraceItem } from '../../AIChat/chatTypes';
+import ToolTraceView from '@rag-system/chat-ui/ToolTraceView';
+import { WithChatHost } from '@rag-system/chat-ui/testing/WithChatHost';
+import { fakeChatHost } from '@rag-system/chat-ui/testing/fakeChatHost';
+import type { ToolTraceItem } from '@rag-system/chat-ui/chatTypes';
 import { CHAT_TOOLS } from '@rag-system/ai-types/chatTools';
 import { RAG_CARD_KINDS } from '../ragCardKinds';
 

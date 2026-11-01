@@ -5,7 +5,7 @@
 #             scripts/dead-pub-scan.sh も回す (lib の `pub` を絞って、何も使わない pub を出す。指摘が残るので今は
 #             continue-on-error。dead-pub-items-2026-10-30.md)
 # - frontend: pnpm lint / pnpm test / tsc -b / vite build (リポジトリ直下の pnpm の workspace を入れてから、apps/frontend-web で。
-#             共通の部品の apps/ui-kit は lint / typecheck / test、AI の取り決めの型の apps/ai-types は typecheck)。
+#             共通の部品の apps/ui-kit とチャットの apps/chat-ui は lint / typecheck / test (chat-ui は単独のビルドも)、AI の取り決めの型の apps/ai-types は typecheck)。
 #             vite build の前に、git に入れないベンダリングの資産 (EmulatorJS・Ruffle・Scratch・WebVensim) を
 #             scripts/assets-dist.py ensure web-assets.manifest.json で取る。組み立て自体は public/ を
 #             読まない (copyPublicDir: false。取らずに組めることを 2026-10-30 に確かめた) が、セットアップが
@@ -112,6 +112,13 @@ jobs:
           pnpm lint
           pnpm typecheck
           pnpm test
+      - name: chat-ui (チャットのパッケージの eslint / tsc / vitest と、パッケージ単独のビルド。frontend-web の番人は chat-ui の src も歩く)
+        working-directory: apps/chat-ui
+        run: |
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+          pnpm build
       - name: ai-types (AI の取り決めの型のパッケージ。Rust の試験が書き出した型が単独で通ること)
         working-directory: apps/ai-types
         run: pnpm typecheck

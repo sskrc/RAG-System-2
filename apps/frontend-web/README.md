@@ -37,7 +37,7 @@ lxc exec rag-system-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && pnp
 
 | ディレクトリ | 中身 |
 | --- | --- |
-| `components/` | 画面ごとの部品。`FileExplorer/` (一覧とプレビュー。ビューアは `FileExplorer/Viewers/`、どの拡張子をどのビューアで開くかの表は `Viewers/Registry.tsx`)、`Photos/`、`AIChat/`、`Dashboard/`、`LogViewer/`、`Settings/`、アプリ固有の共通部品の `common/` (ドロップダウン・確認ダイアログなど、他のアプリも使う部品は `apps/ui-kit`) |
+| `components/` | 画面ごとの部品。`FileExplorer/` (一覧とプレビュー。ビューアは `FileExplorer/Viewers/`、どの拡張子をどのビューアで開くかの表は `Viewers/Registry.tsx`)、`Photos/`、`RagSystemChat/` (チャットのパッケージ `apps/chat-ui` に、RAG-System のファイルビューア・フォルダの選択・履歴・ジョブ・サーバーの API を渡す `ChatHost` と `ChatTransport`)、`Dashboard/`、`LogViewer/`、`Settings/`、アプリ固有の共通部品の `common/` (ドロップダウン・確認ダイアログなど、他のアプリも使う部品は `apps/ui-kit`) |
 | `pages/` | 共有リンクと Web 公開のページ |
 | `contexts/` | アップロード・変換・高解像度化のジョブと設定を、画面をまたいで持つ React のコンテキスト |
 | `hooks/` | アプリの共通のフック (API の読み込み、ファイルの変更の監視など。`useEventCallback`・`useModalLayer`・パンとズームなど他のアプリも使うものは `apps/ui-kit`) |
@@ -47,6 +47,6 @@ lxc exec rag-system-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && pnp
 | `config/` | ビューアが外部のサービス (draw.io・PlantUML・地図タイル・音色データ) を呼んでよいかと、その URL |
 | `locales/` | `ja` と `en` の `translation.json`。コードが使うキーが両方にあることと、両方のキーが揃っていることを `translationKeys.test.ts` が確かめる |
 | `utils/`・`types/`・`shims/` | 小さな関数、型、Node 向けのパッケージをブラウザで動かすための差し替え。Rust の試験が書く生成された型のうち、RAG-System の答えと設定 (`api.generated.ts`・`settings.generated.ts`・`conversionAdvanced.generated.ts`) はここ。AI の取り決めの型 (チャットのツール・呼び手のツール・arbiter・AI の設定・AI の状態と会話の答え・ジョブ) はパッケージ `apps/ai-types` (`@rag-system/ai-types`) にある |
-| `__tests__/` | `src/` と `apps/ui-kit/src/` を歩いて決まりを確かめる番人 (`style/` は CSS と配色の決まり、`markdown/` はアプリとキットをまたぐ Markdown の試験) |
+| `__tests__/` | `src/` と `apps/ui-kit/src/`・`apps/chat-ui/src/` を歩いて決まりを確かめる番人 (`style/` は CSS と配色の決まり、`markdown/` はアプリとキットをまたぐ Markdown の試験) |
 
-共通の部品・キーボードショートカット (`shortcuts/`)・テーマ (`theme/`)・Markdown・尺度の変数と基本の CSS・共通の訳は、ワークスペースのパッケージ `apps/ui-kit` (`@rag-system/ui-kit`) にある。アプリのスタイルは `index.css`・`viewers.css`・`widgets.css` で、キットの `styles/` を読み込む。テストは各ディレクトリの `__tests__/` に置き、vitest は Node の環境で動かす (`vitest.config.ts`)。
+共通の部品・キーボードの仕組み (`shortcuts/`)・テーマ (`theme/`)・Markdown・尺度の変数と基本の CSS・共通の訳は、ワークスペースのパッケージ `apps/ui-kit` (`@rag-system/ui-kit`) にある。アプリのスタイルは `index.css`・`viewers.css`・`widgets.css` で、キットの `styles/` を読み込む。キーボードの表のうち、キットが持つのはショートカット一覧の `?` とダイアログ・メニューの Escape だけで、エクスプローラ・プレビュー・プレイヤーのスコープと行はこのアプリの `shortcuts/appShortcuts.ts` が `registerShortcuts` で足す (`main.tsx` が最初に読み込む)。チャットの画面は `apps/chat-ui` (`@rag-system/chat-ui`。`ChatHost`・`ChatTransport` を受け取り、アプリのソースは読まない。訳の束は `locales`) で、`i18n.ts` がその訳もキットの訳と同じに足す。テストは各ディレクトリの `__tests__/` に置き、vitest は Node の環境で動かす (`vitest.config.ts`)。

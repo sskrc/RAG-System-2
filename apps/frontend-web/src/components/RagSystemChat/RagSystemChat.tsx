@@ -1,7 +1,7 @@
 import React from 'react';
-import AIChat from '../AIChat/AIChat';
-import { ChatHostContext } from '../AIChat/chatHost';
-import { ChatTransportContext } from '../AIChat/chatTransport';
+import AIChat from '@rag-system/chat-ui/AIChat';
+import { ChatHostContext } from '@rag-system/chat-ui/chatHost';
+import { ChatTransportContext } from '@rag-system/chat-ui/chatTransport';
 import { ragChatTransport } from './ragChatTransport';
 import { useRagChatHost } from './useRagChatHost';
 
@@ -12,7 +12,7 @@ type RagSystemChatProps = React.ComponentProps<typeof AIChat>;
  * (`useRagChatHost`) as its host and RAG-System's server (`ragChatTransport`)
  * as its transport. The chat's two places, its tab and the file
  * preview's Ctrl+L panel, both mount this, never `AIChat` itself
- * (chatHostBoundary.test.ts).
+ * (chatMount.test.ts).
  */
 const RagSystemChat: React.FC<RagSystemChatProps> = (props) => {
     const host = useRagChatHost();

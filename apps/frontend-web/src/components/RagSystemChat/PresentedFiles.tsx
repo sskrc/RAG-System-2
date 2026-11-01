@@ -11,9 +11,10 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink } from 'lucide-react';
 import { Thumbnail } from '../FileExplorer/Components/Thumbnail';
-import type { ChatPresentedFilesProps } from '../AIChat/chatHost';
-import type { PresentedFileItem } from '../AIChat/chatTypes';
-import { presentedFileFolder, presentedFileLayout, presentedFileToInode } from '../AIChat/chatMessages';
+import type { ChatPresentedFilesProps } from '@rag-system/chat-ui/chatHost';
+import type { PresentedFileItem } from '@rag-system/chat-ui/chatTypes';
+import { presentedFileFolder, presentedFileLayout } from '@rag-system/chat-ui/chatMessages';
+import { presentedFileToInode } from './presentedFileInode';
 import styles from './PresentedFiles.module.css';
 
 // One line per fact: the note once per call, the folder once when shared,

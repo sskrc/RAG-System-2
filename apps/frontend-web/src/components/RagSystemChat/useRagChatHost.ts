@@ -6,10 +6,10 @@ import { navigate } from '../../router';
 import { getJob } from '../../services/UserJobService';
 import PathPickerModal from '../common/PathPickerModal';
 import { useUser } from '../UserContext';
-import type { ChatHost } from '../AIChat/chatHost';
+import type { ChatHost } from '@rag-system/chat-ui/chatHost';
 import { explorerLink } from '../FileExplorer/utils/explorerUrl';
-import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import PresentedFiles from './PresentedFiles';
+import RagFilePreview from './RagFilePreview';
 import ScoreViewer from './ScoreViewer';
 import PresentedThumbnailSync from './PresentedThumbnailSync';
 import RagBackLayer from './RagBackLayer';
@@ -44,7 +44,7 @@ export const useRagChatHost = (): ChatHost => {
         user: uid === undefined ? null : { uid, is_admin: isAdmin === true },
         fullAccessEnabled,
         jobs: { list: jobs, track, look: lookUpJob },
-        FilePreview: FullPreviewOverlay,
+        FilePreview: RagFilePreview,
         PathPicker: PathPickerModal,
         ScoreViewer,
         PresentedFiles,

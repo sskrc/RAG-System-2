@@ -118,8 +118,8 @@ describe('focus visibility', () => {
         // MIDI player's, the vertical reset slider) no longer have to.
         const files = [...new Set(suppressions.map((s) => s.file))].sort();
         expect(files).toEqual([
-            'components/AIChat/ChatComposer.tsx',
-            'components/AIChat/ChatThreadView.tsx',
+            'chat-ui/ChatComposer.tsx',
+            'chat-ui/ChatThreadView.tsx',
             'components/FileExplorer/Components/FileList.tsx',
             'components/FileExplorer/FileExplorer.tsx',
             'components/FileExplorer/Viewers/Audio/AudioAnalysisPlayer.tsx',
