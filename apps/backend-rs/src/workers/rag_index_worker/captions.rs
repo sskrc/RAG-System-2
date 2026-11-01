@@ -63,15 +63,15 @@ pub(super) struct CaptionModelSelection {
 }
 
 /// The model that captions images this batch: the row of the window it was
-/// given (`active_caption`). With none, and rows checked for captions, the
-/// batch reports nothing and the work waits; with no row checked, the index
-/// goes on without captions (llm-model-rows-2026-09-20.md).
+/// given (`active_caption`). With none, and the captions on, the batch reports
+/// nothing and the work waits; with the captions turned off, the index goes on
+/// without them (llm-model-rows-2026-09-20.md).
 pub(super) fn select_caption_model(flags: &RemoteFlags) -> CaptionModelSelection {
     match &flags.active_caption {
         Some(active) => CaptionModelSelection { model: Some(active.row.clone()), warnings: Vec::new() },
         None => CaptionModelSelection {
             model: None,
-            warnings: if flags.caption_candidates.is_empty() { vec!["no model row is checked for RAG index captions".to_string()] } else { Vec::new() },
+            warnings: if crate::workers::rag_index_state::captions_off(&flags.settings) { vec!["no model is assigned to the RAG index captions".to_string()] } else { Vec::new() },
         },
     }
 }

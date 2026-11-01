@@ -76,11 +76,11 @@ PUBLIC_BIND_ADDRESS = ""
 ##   Anthropic    : {"service":"anthropic","url":"https://api.anthropic.com","group":"cloud","model":"claude-sonnet-4-6","api_key":"sk-ant-..."}
 ## (索引キャプションをクラウド行に割り当てると全画像が課金対象。anthropic 行は temperature を送らない)
 #AI_ENDPOINTS = '[{"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","model":"gemma4:e4b","id":"chat"},{"service":"openai","url":"http://127.0.0.1:8080/v1","group":"gpu1","model":"qwen3-vl-2b","id":"vl"},{"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1"},{"service":"yomitoku","url":"http://127.0.0.1:8601","group":"gpu1"},{"service":"face","url":"http://127.0.0.1:8602","group":"gpu1"},{"service":"clip","url":"http://127.0.0.1:8603","group":"gpu1"}]'
-## 用途の割り当て: 用途ごとに、使う行の id。書かない用途は既定 (受けられる最初の行。caption と
-## subtitle_translation はチャットの行)。caption は複数可で、[] ならキャプションを付けない。
+## 用途の割り当て: 用途ごとに、使う AI-Router のモデルの id (GET /v1/models の id。行の id か束の名前。
+## ここの AI_ENDPOINTS の表の id ではない)。書かない用途は既定 (chat は AI-Router の最初の束か行。caption と
+## subtitle_translation はチャットのモデルが公開 API でない行ならそれ)。caption は複数可で、[] ならキャプションを付けない。
+## 束は AI-Router の管理画面で作る (RAG-System の AI_MODEL_BUNDLES はもう読まない)。
 #AI_ASSIGNMENTS = '{"chat":"chat","caption":["chat","vl"]}'
-## LLM の束: 同じモデルと宣言した行 (id) の組を名前 1 つで出す。チャットのモデルの切り替えと AI_ASSIGNMENTS の chat に、行の id と同じように束の id を書ける。
-#AI_MODEL_BUNDLES = '[{"id":"gemma","label":"Gemma 4","members":["chat","chat-2"]}]'
 ## チャットが出すツールの方針: 提供元 (builtin:files・photos・media・web・generate・code・agent、MCP は mcp:<サーバー>) とツールごとの on/off。ツール自身の指定が勝つ。書かないものは on。
 #AI_TOOL_POLICY = '{"providers":{"builtin:web":false},"tools":{"web_search":true}}'
 #OPENAI_API_KEY = ""                  # 行の api_key が空の openai 行に使う

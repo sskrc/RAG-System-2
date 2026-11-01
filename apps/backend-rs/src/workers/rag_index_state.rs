@@ -31,10 +31,12 @@ pub struct RagStage {
 /// token may not use (`offered`) is not queued (its work would only wait for a
 /// server nobody gave the app); it is recorded against the file
 /// (`rag_index_state.unserved`) and run once the token may use it
-/// (ai-router-2026-11-01.md C1). Captions run on the model rows checked for
-/// them (and need the router's `llm`), OCR on `ocr`, transcription on `whisper`.
+/// (ai-router-2026-11-01.md C1). Captions run on the models assigned to them
+/// (and need the router's `llm`), OCR on `ocr`, transcription on `whisper`.
 pub fn rag_stages(settings: &Settings, offered: &Offered) -> Vec<RagStage> {
-    let caption_rows = !crate::common::config::caption_models(&settings.llm_models()).is_empty();
+    // Which models caption is the router's to say (`services::assignments`); the
+    // captions turned off is the one thing the settings say alone.
+    let caption_rows = !captions_off(settings);
     [
         (Stage::Caption, settings.image_ai_processing_enabled, caption_rows && offered.has(ServiceKind::Llm)),
         (Stage::Ocr, settings.yomitoku_ocr_enabled, offered.has(ServiceKind::Ocr)),
@@ -44,6 +46,12 @@ pub fn rag_stages(settings: &Settings, offered: &Offered) -> Vec<RagStage> {
     .filter(|(_, asked, _)| *asked)
     .map(|(stage, _, served)| RagStage { stage, served })
     .collect()
+}
+
+/// Whether the settings turn the captions off: they assign them no model
+/// (`ai_assignments.caption` is an empty list).
+pub fn captions_off(settings: &Settings) -> bool {
+    settings.ai_assignments.caption.as_ref().is_some_and(|ids| ids.is_empty())
 }
 
 /// The stages of [`rag_stages`] the token may use.

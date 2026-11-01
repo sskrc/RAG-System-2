@@ -128,7 +128,7 @@ impl FakeTurns {
 }
 
 /// `GET /v1/capabilities`: one LLM row and one bundle.
-pub(super) fn capabilities() -> Value {
+pub(crate) fn capabilities() -> Value {
     json!({
         "router": {"version": "0.1.0"},
         "token": {"id": "t", "name": "rag-system", "default_class": "interactive", "max_class": "batch",

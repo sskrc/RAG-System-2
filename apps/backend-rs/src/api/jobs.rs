@@ -490,7 +490,6 @@ mod tests {
     #[tokio::test]
     async fn the_dub_is_offered_only_while_every_engine_it_takes_answers() {
         use crate::services::ai_router::{test_engines, RouterState};
-        use crate::services::liveness::Reach;
         let state = crate::api::test_support::test_state();
         let offered = |state: &std::sync::Arc<crate::api::ApiState>| {
             let state = state.clone();
@@ -499,13 +498,9 @@ mod tests {
                 (answer.subtitle_translation, answer.dubbing)
             }
         };
-        let table = |rows: serde_json::Value| {
-            let mut layer = state.settings.stored();
-            layer.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&rows.to_string()));
-            state.settings.save(&layer).unwrap();
-        };
-        let llm = serde_json::json!({"service": "ollama", "url": "http://127.0.0.1:7", "group": "gpu1", "model": "m"});
-        let engines = |separation: bool, speech: bool| {
+        // The model that translates is the router's: `llm` is the state of its one
+        // LLM row (none: it lists no row).
+        let router = |separation: bool, speech: bool, llm: Option<&str>| {
             let mut engines = test_engines();
             if !separation {
                 engines.separation = None;
@@ -513,28 +508,29 @@ mod tests {
             if !speech {
                 engines.tts = None;
             }
-            state.liveness.set_router(RouterState::with_engines(engines));
+            let mut capabilities = crate::ai_chat::fake_turns::capabilities();
+            capabilities["rows"] = serde_json::json!(llm.map(|reach| serde_json::json!({"id": "m", "service": "ollama", "kind": "llm", "state": reach, "external": false, "model": "m"})).into_iter().collect::<Vec<_>>());
+            capabilities["bundles"] = serde_json::json!([]);
+            capabilities["services"] = serde_json::json!([{"kind": "llm", "state": llm.map_or("unavailable", |reach| reach), "rows": usize::from(llm.is_some()), "up": usize::from(llm == Some("up"))}]);
+            state.liveness.set_router(RouterState::with_engines(engines).with_capabilities(serde_json::from_value(capabilities).unwrap()));
         };
 
-        engines(true, true);
-        table(serde_json::json!([]));
+        router(true, true, None);
         assert_eq!(offered(&state).await, (false, false), "nothing to translate with");
-        table(serde_json::json!([llm]));
-        engines(false, false);
+        router(false, false, Some("up"));
         assert_eq!(offered(&state).await, (true, false), "a translation, but no separation or speech");
-        engines(true, false);
+        router(true, false, Some("up"));
         assert_eq!(offered(&state).await, (true, false), "no speech");
-        engines(false, true);
+        router(false, true, Some("up"));
         assert_eq!(offered(&state).await, (true, false), "no separation");
-        table(serde_json::json!([]));
-        engines(true, true);
+        router(true, true, None);
         assert_eq!(offered(&state).await, (false, false), "no translation");
-        table(serde_json::json!([llm]));
+        router(true, true, Some("up"));
         assert_eq!(offered(&state).await, (true, true));
 
-        state.liveness.found("ollama", "http://127.0.0.1:7", Reach::Down);
-        assert_eq!(offered(&state).await, (false, false), "the translation row found down");
-        state.liveness.found("ollama", "http://127.0.0.1:7", Reach::Up);
+        router(true, true, Some("down"));
+        assert_eq!(offered(&state).await, (false, false), "the translation model found down");
+        router(true, true, Some("up"));
         assert_eq!(offered(&state).await, (true, true));
 
         // The admin's switch for the separation takes it and the dub away,

@@ -61,10 +61,6 @@ pub(super) struct RemoteFlags {
     /// The model stages the switches ask for, each with whether the token may
     /// use a row to serve it (`rag_index_state::rag_stages`, read before `in_effect`).
     pub(super) stages: Vec<crate::workers::rag_index_state::RagStage>,
-    /// Model rows checked for RAG index captions (`caption: true`), in table
-    /// order. The batch picks one whose group is free and that takes images
-    /// (llm-model-rows-2026-09-20.md). Empty = index without captions.
-    pub(super) caption_candidates: Vec<crate::common::config::LlmModel>,
     /// The row the current caption batch runs on (set per batch).
     pub(super) active_caption: Option<ActiveCaption>,
     /// AI-Router, as the settings say.
@@ -120,8 +116,6 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, clients: &crate:
         Ok(None) => {}
         Err(error) => tracing::debug!(%error, "the backend's settings could not be fetched; the last ones stay"),
     }
-    let models = flags.settings.llm_models();
-    flags.caption_candidates = crate::common::config::caption_models(&models).into_iter().cloned().collect();
     flags
 }
 

@@ -94,11 +94,10 @@ pub async fn translate_subtitles(
         }
     }
     let uid = access.uid();
-    let rows = translate::routed_translation_rows(&state.app);
     let Some(router) = crate::services::user_jobs::router_job::router_of(&state.app) else {
         return AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, "AI-Router is not set up").into_response();
     };
-    let Some((row, row_use)) = state.row_choice.pick(&state.liveness, &rows).map(|(row, used)| (row.clone(), used)) else {
+    let Some(model) = translate::translation_model(&state.app) else {
         return AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, "No model is set up to translate with (an administrator assigns one in the settings of the AI backends)").into_response();
     };
     let uuid = access.inode().file_uuid.clone();
@@ -116,9 +115,8 @@ pub async fn translate_subtitles(
     let app = state.app.clone();
     tokio::spawn(async move {
         let running = running;
-        let _row_use = row_use;
         // The router gives the model its turn, as a job a person waits for.
-        let translator = translate::Translator::new(router, row.id.clone(), &app.subtitle_translations);
+        let translator = translate::Translator::new(router, model, &app.subtitle_translations);
         let first = match request.at.filter(|seconds| seconds.is_finite()) {
             Some(seconds) => units.partition_point(|unit| unit.end <= seconds),
             None => units.partition_point(|unit| unit.last < request.from),
@@ -182,6 +180,12 @@ mod tests {
 
     /// [`state_with_talk`], the model taking `delay_ms` to answer.
     async fn state_with_slow_talk(chunks: usize, delay_ms: u64) -> (Arc<crate::api::ApiState>, String) {
+        let (state, uuid, _) = state_with_router(chunks, delay_ms).await;
+        (state, uuid)
+    }
+
+    /// [`state_with_slow_talk`], and the router that was asked.
+    async fn state_with_router(chunks: usize, delay_ms: u64) -> (Arc<crate::api::ApiState>, String, crate::services::user_jobs::fake_router::FakeRouter) {
         let state = test_state();
         let mut dir = make_inode(2, ROOT_INODE, "private", FileKind::Directory, 1000);
         dir.mode = 0o700;
@@ -198,17 +202,21 @@ mod tests {
             .upsert_transcription("uuid-3", 3, &json!({"transcription": {"chunks": cues}}), crate::stores::media_metadata::ContentFingerprint { version: 0 })
             .unwrap();
 
-        // The model that translates is the router's; the row is the app's
-        // list of models (its server is not asked: the router is).
+        // The model that translates is the router's: it lists the row `m`, and
+        // the settings assign nothing (the first model that answers).
         let router = crate::services::user_jobs::fake_router::FakeRouter::start().await;
         router.set(crate::services::user_jobs::fake_router::Behavior { echo_upper: true, chat_delay_ms: delay_ms, ..Default::default() });
         router.attach(&state.settings);
-        let mut layer = state.settings.stored();
-        layer.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
-            &json!([{"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "cloud", "model": "m", "id": "m"}]).to_string(),
-        ));
-        state.settings.save(&layer).unwrap();
-        (state, "uuid-3".to_string())
+        state.liveness.set_router(crate::services::ai_router::RouterState::answered("http://router.test", router_with_m()));
+        (state, "uuid-3".to_string(), router)
+    }
+
+    /// What the router says it has: one LLM row, `m`.
+    fn router_with_m() -> ai_router_client::Capabilities {
+        let mut capabilities = crate::ai_chat::fake_turns::capabilities();
+        capabilities["rows"] = json!([{"id": "m", "service": "openai", "kind": "llm", "state": "up", "external": false, "model": "m"}]);
+        capabilities["bundles"] = json!([]);
+        serde_json::from_value(capabilities).unwrap()
     }
 
     async fn call(state: &Arc<crate::api::ApiState>, uid: u32, uuid: &str, request: Value) -> Result<(StatusCode, Vec<Value>), AppError> {
@@ -310,6 +318,28 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
+    /// What the settings assign is named to the router as it is saved: a row's id or
+    /// a bundle's name goes in `model` unchanged, and the router resolves it (a
+    /// bundle's row is its own choice). An id it does not have is passed over, the
+    /// first model that answers asked instead.
+    #[tokio::test]
+    async fn the_assigned_model_is_named_to_the_router_as_saved() {
+        let (state, uuid, router) = state_with_router(1, 0).await;
+        let mut capabilities = crate::ai_chat::fake_turns::capabilities();
+        capabilities["rows"] = json!([{"id": "m", "service": "openai", "kind": "llm", "state": "up", "external": false, "model": "m"}]);
+        capabilities["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 2}]);
+        state.liveness.set_router(crate::services::ai_router::RouterState::answered("http://router.test", serde_json::from_value(capabilities).unwrap()));
+        let model_asked = |router: &crate::services::user_jobs::fake_router::FakeRouter| router.last("chat").map(|call| call.body["model"].as_str().unwrap_or_default().to_string());
+        for (saved, asked) in [("pair", "pair"), ("m", "m"), ("an-old-row-id", "m")] {
+            let mut layer = state.settings.stored();
+            layer.ai_assignments = Some(crate::common::ai_backends::AiAssignments { subtitle_translation: Some(vec![saved.to_string()]), ..Default::default() });
+            state.settings.save(&layer).unwrap();
+            let (status, _) = call(&state, 1000, &uuid, json!({"lang": "en", "from": 0, "count": 1})).await.unwrap();
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(model_asked(&router).as_deref(), Some(asked), "saved {saved}");
+        }
+    }
+
     /// A dub's translation is asked for with `purpose: "dub"`, only into a
     /// language the speech engine has a voice for (503 where it is not
     /// there, 400 for another language), and its cues carry the room; a
@@ -322,7 +352,7 @@ mod tests {
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "the router has no speech engine");
 
         // The router's speech engine has a Japanese and an English voice.
-        state.app.liveness.set_router(crate::services::ai_router::RouterState::everything());
+        state.app.liveness.set_router(crate::services::ai_router::RouterState::everything().with_capabilities(router_with_m()));
         let (status, lines) = call(&state, 1000, &uuid, json!({"purpose": "dub", "lang": "ja", "count": 3})).await.unwrap();
         assert_eq!(status, StatusCode::OK);
         let rooms: Vec<f64> = lines[0]["cues"].as_array().unwrap().iter().map(|cue| cue["room"].as_f64().unwrap()).collect();

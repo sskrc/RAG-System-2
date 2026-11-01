@@ -15,6 +15,7 @@ mod tests {
         AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelKind, ChatModelRow, ChatModelState, FeatureState, NativeModelState, VoiceTranscript,
         ResourcePolicy, WebSearchState,
     };
+    use crate::services::assignments::{AssignableModel, ModelKind};
     use crate::api::ai_backends::{AiBackendRow, AiBackendsReport, AutoAnswers, PinnedSetting, PurposeRows};
     use crate::common::config::RowReach;
     use crate::api::photos::{
@@ -162,6 +163,8 @@ mod tests {
             RowReach::decl(&cfg),
             AutoAnswers::decl(&cfg),
             AiBackendRow::decl(&cfg),
+            ModelKind::decl(&cfg),
+            AssignableModel::decl(&cfg),
             PurposeRows::decl(&cfg),
             PinnedSetting::decl(&cfg),
             AiRouterServiceStatus::decl(&cfg),

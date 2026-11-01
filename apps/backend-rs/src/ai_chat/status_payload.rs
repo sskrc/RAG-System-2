@@ -193,6 +193,22 @@ pub(super) fn router_tool_names(capabilities: Option<&ai_router_client::Capabili
     names
 }
 
+/// The models the RAG index captions with, as the settings assign them to what
+/// AI-Router has (`services::assignments`). Where they are is the router's: no
+/// address or group is given.
+fn caption_models_of(settings: &crate::common::settings::Settings, state: &ServerChat) -> Vec<CaptionModelRow> {
+    use crate::common::ai_backends::Purpose;
+    use crate::services::assignments::{effective, models};
+    let router = state.liveness.router();
+    let Some(capabilities) = router.capabilities() else { return Vec::new() };
+    let listed = models(capabilities);
+    effective(Purpose::Caption, &settings.ai_assignments, &listed)
+        .into_iter()
+        .filter_map(|id| listed.iter().find(|model| model.id == id))
+        .map(|model| CaptionModelRow { id: model.id.clone(), label: model.label.clone(), provider: "ai-router", model: model.model.clone().unwrap_or_else(|| model.label.clone()), url: String::new(), group: String::new() })
+        .collect()
+}
+
 /// `admin`: whether the caller may see the MCP servers' definitions
 /// (security-review-2026-10-06.md SR-24) and the services' addresses and
 /// probe results (SR-51). An ordinary user's chat reads the model switcher's
@@ -201,7 +217,6 @@ pub(super) fn router_tool_names(capabilities: Option<&ai_router_client::Capabili
 /// text (an internal address, a connection string with its credentials) are
 /// the dashboard's, which is admin only.
 pub(crate) async fn status_payload(state: &ServerChat, admin: bool) -> AiStatus {
-    use crate::common::config::caption_models;
     let app = state.settings.current();
     let models = app.llm_models();
     let photo = FeatureState { status: if app.photo_explorer_enabled { "enabled" } else { "disabled" } };
@@ -231,8 +246,7 @@ pub(crate) async fn status_payload(state: &ServerChat, admin: bool) -> AiStatus 
     }
     // Model rows (llm-model-rows-2026-09-20.md): the chat default, the rows
     // checked for RAG index captions, and the whole list for the switcher.
-    let caption_rows: Vec<crate::common::config::LlmModel> =
-        caption_models(&models).into_iter().cloned().collect();
+    let caption_rows = caption_models_of(&app, state);
     let embedding_selection = if native_binaries::llama_embedding_server_url().is_some() {
         native_binaries::resolve_llama_binary()
             .or_else(native_binaries::resolve_llama_embedding_binary)
@@ -270,20 +284,10 @@ pub(crate) async fn status_payload(state: &ServerChat, admin: bool) -> AiStatus 
     // `EmbeddingSettings::from_env`, and no second way of choosing one (AR-55).
     let embedding_model = crate::common::embedding_native::EmbeddingSettings::from_env().model;
     let caption = CaptionModelState {
-        provider: caption_rows.first().map_or("disabled", |row| row.provider.as_str()),
+        provider: if caption_rows.is_empty() { "disabled" } else { "ai-router" },
         model: caption_rows.first().map_or_else(|| "none".to_string(), |row| row.model.clone()),
-        base_url: caption_rows.first().map(|row| row.url.clone()),
-        selected: caption_rows
-            .iter()
-            .map(|row| CaptionModelRow {
-                id: row.id.clone(),
-                label: row.label.clone(),
-                provider: row.provider.as_str(),
-                model: row.model.clone(),
-                url: row.url.clone(),
-                group: row.group.clone(),
-            })
-            .collect(),
+        base_url: None,
+        selected: caption_rows,
     };
     AiStatus {
         status: "online",

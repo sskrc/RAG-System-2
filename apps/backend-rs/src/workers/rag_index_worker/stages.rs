@@ -35,9 +35,9 @@ fn switched_on(flags: &RemoteFlags, stage: Stage) -> bool {
 ///
 /// The router's rows are the token's. A row that answers is asked first; the
 /// router decides when and for how long it is loaded. Captions are the one
-/// stage with a choice of model, and the assignment is the app's own table's
-/// until C5 (`ai_assignments.caption`): the rows it names that the router also
-/// has, that take images and are not found down.
+/// stage with a choice of model: the settings' `ai_assignments.caption`, ids of
+/// the router's own models (a row or a bundle), the first that is not found down
+/// and takes images (`caption_work`).
 pub(super) fn stage_work(flags: &RemoteFlags, stage: Stage) -> StageWork {
     if !switched_on(flags, stage) {
         return StageWork::NoRow;
@@ -58,26 +58,32 @@ pub(super) fn stage_work(flags: &RemoteFlags, stage: Stage) -> StageWork {
     }
 }
 
-/// The caption row: the assignment's first row that the router has up and
-/// that reads images.
+/// The models the captions are assigned to, as the router has them
+/// (`services::assignments`): what `ai_assignments.caption` saves, an id of the
+/// router's `/v1/models` (a row or a bundle), else the default. Empty while the
+/// router has said nothing.
+pub(super) fn caption_models(flags: &RemoteFlags) -> Vec<String> {
+    crate::services::assignments::for_work(crate::common::ai_backends::Purpose::Caption, &flags.settings.ai_assignments, flags.capabilities.as_ref())
+}
+
+/// The caption model: the first of the assigned that the router has up and
+/// that reads images. It is named to the window as it is saved; the router
+/// resolves a bundle to one of its rows, and the window says which.
 fn caption_work(flags: &RemoteFlags, capabilities: &Capabilities) -> StageWork {
-    if flags.caption_candidates.is_empty() {
+    if crate::workers::rag_index_state::captions_off(&flags.settings) {
         return StageWork::NoRow;
     }
-    let mut named = false;
-    for candidate in &flags.caption_candidates {
-        let Some(row) = capabilities.rows_of(ServiceKind::Llm).find(|row| row.id == candidate.id) else {
-            continue;
-        };
-        named = true;
-        if row.state != Reach::Down && row.images != Some(false) {
-            return StageWork::Window(WindowWork::Model(row.id.clone()));
+    let ids = caption_models(flags);
+    let listed = crate::services::assignments::models(capabilities);
+    match crate::services::assignments::first_answering(&ids, &listed) {
+        Some(id) => StageWork::Window(WindowWork::Model(id)),
+        None => {
+            if ids.is_empty() {
+                tracing::warn!("no model of AI-Router's can caption (none is assigned, and none is a row off the hosted APIs); the captions wait");
+            }
+            StageWork::Down
         }
     }
-    if !named {
-        tracing::warn!("no row checked for captions is a row of AI-Router's table; the captions wait");
-    }
-    StageWork::Down
 }
 
 /// The caption row a window holds, as the batch reports it.
@@ -165,23 +171,19 @@ mod tests {
     use crate::services::index_router::HeldWindow;
     use ai_router_client::windows::Demand;
 
-    fn caption_row(id: &str) -> crate::common::config::LlmModel {
-        let rows = crate::common::config::parse_ai_endpoints(&json!([{"id": id, "service": "ollama", "url": "http://x", "group": "g", "model": "m", "caption": true}]).to_string());
-        crate::common::config::llm_models(&rows, &Default::default()).remove(0)
-    }
-
     /// Flags as the index worker has them: every switch on, the router's answer
-    /// as given, the rows checked for captions as named.
-    fn flags(answer: Value, candidates: &[&str]) -> RemoteFlags {
+    /// as given, the captions assigned to the models as named (`None`: nothing is
+    /// assigned, the default).
+    fn flags(answer: Value, assigned: Option<&[&str]>) -> RemoteFlags {
         RemoteFlags {
             settings: crate::common::settings::Settings {
                 image_ai_processing_enabled: true,
                 yomitoku_ocr_enabled: true,
                 whisper_transcription_enabled: true,
+                ai_assignments: crate::common::ai_backends::AiAssignments { caption: assigned.map(|ids| ids.iter().map(|id| id.to_string()).collect()), ..Default::default() },
                 ..Default::default()
             },
             capabilities: serde_json::from_value(answer).ok(),
-            caption_candidates: candidates.iter().map(|id| caption_row(id)).collect(),
             ..Default::default()
         }
     }
@@ -202,45 +204,53 @@ mod tests {
     #[test]
     fn a_stage_asks_for_the_row_of_its_kind() {
         let answer = capabilities(&[("ocr", "yomitoku", None), ("whisper", "whisper", None), ("llm", "gemma", Some("gemma4:e4b"))]);
-        let on = flags(answer.clone(), &["gemma"]);
+        let on = flags(answer.clone(), Some(&["gemma"]));
         assert_eq!(what(stage_work(&on, Stage::Ocr)), "row yomitoku");
         assert_eq!(what(stage_work(&on, Stage::Transcription)), "row whisper");
         assert_eq!(what(stage_work(&on, Stage::Face)), "no row", "the token has no faces");
 
-        let mut off = flags(answer.clone(), &["gemma"]);
+        let mut off = flags(answer.clone(), Some(&["gemma"]));
         off.settings.yomitoku_ocr_enabled = false;
         assert_eq!(what(stage_work(&off, Stage::Ocr)), "no row", "switched off: no model, no window");
 
         let mut down = answer.clone();
         down["rows"][0]["state"] = json!("down");
-        assert_eq!(what(stage_work(&flags(down, &[]), Stage::Ocr)), "down");
-        assert_eq!(what(stage_work(&flags(json!(null), &[]), Stage::Ocr)), "down", "the router has not answered");
+        assert_eq!(what(stage_work(&flags(down, None), Stage::Ocr)), "down");
+        assert_eq!(what(stage_work(&flags(json!(null), None), Stage::Ocr)), "down", "the router has not answered");
     }
 
-    /// The caption row is the assignment's first row that the router has,
-    /// up and reading images.
+    /// The caption model is the first the assignment names that the router has,
+    /// up and reading images (a row or a bundle, named as saved); an old id the
+    /// router lacks is passed over, and none left is the default.
     #[test]
-    fn the_caption_row_is_one_the_assignment_names_and_the_router_has() {
+    fn the_caption_model_is_one_the_assignment_names_and_the_router_has() {
         let rows = |state: &str, images: bool| {
             let mut answer = capabilities(&[("llm", "gemma", Some("gemma4:e4b")), ("llm", "text-only", None)]);
             answer["rows"][0]["state"] = json!(state);
             answer["rows"][1]["images"] = json!(images);
+            answer["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 2, "images": true}]);
             answer
         };
-        assert_eq!(what(stage_work(&flags(rows("up", true), &["gemma"]), Stage::Caption)), "model gemma");
-        assert_eq!(what(stage_work(&flags(rows("up", true), &["unknown", "gemma"]), Stage::Caption)), "model gemma", "a row the router does not have is passed over");
-        assert_eq!(what(stage_work(&flags(rows("down", true), &["gemma"]), Stage::Caption)), "down");
-        assert_eq!(what(stage_work(&flags(rows("up", true), &["text-only"]), Stage::Caption)), "model text-only");
-        assert_eq!(what(stage_work(&flags(rows("up", false), &["text-only"]), Stage::Caption)), "down", "a row that does not read images is not run");
-        assert_eq!(what(stage_work(&flags(rows("up", true), &["unknown"]), Stage::Caption)), "down", "none of the checked rows is the router's: the captions wait");
-        assert_eq!(what(stage_work(&flags(rows("up", true), &[]), Stage::Caption)), "no row", "no row checked: the index goes on without captions");
-        assert_eq!(active_caption(&flags(rows("up", true), &["gemma"]), "gemma").map(|active| (active.row, active.model, active.external)), Some(("gemma".to_string(), "gemma4:e4b".to_string(), false)));
+        assert_eq!(what(stage_work(&flags(rows("up", true), Some(&["gemma"])), Stage::Caption)), "model gemma");
+        assert_eq!(what(stage_work(&flags(rows("up", true), Some(&["unknown", "gemma"])), Stage::Caption)), "model gemma", "an id the router does not have is passed over");
+        assert_eq!(what(stage_work(&flags(rows("down", true), Some(&["gemma"])), Stage::Caption)), "down");
+        assert_eq!(what(stage_work(&flags(rows("down", true), Some(&["gemma", "pair"])), Stage::Caption)), "model pair", "the first that answers");
+        assert_eq!(what(stage_work(&flags(rows("up", true), Some(&["text-only"])), Stage::Caption)), "model text-only");
+        assert_eq!(what(stage_work(&flags(rows("up", false), Some(&["text-only"])), Stage::Caption)), "model gemma", "a model that does not read images is passed over: the default");
+        assert_eq!(what(stage_work(&flags(rows("up", true), Some(&["old-row-id"])), Stage::Caption)), "model gemma", "an old id: the default, the first row off the hosted APIs");
+        assert_eq!(what(stage_work(&flags(rows("up", true), None), Stage::Caption)), "model gemma", "nothing assigned: the default");
+        assert_eq!(what(stage_work(&flags(rows("up", true), Some(&[])), Stage::Caption)), "no row", "turned off: the index goes on without captions");
+        let mut hosted = rows("up", true);
+        hosted["rows"][0]["external"] = json!(true);
+        hosted["rows"][1]["external"] = json!(true);
+        assert_eq!(what(stage_work(&flags(hosted, None), Stage::Caption)), "down", "only hosted APIs and none assigned: the captions wait");
+        assert_eq!(active_caption(&flags(rows("up", true), Some(&["gemma"])), "gemma").map(|active| (active.row, active.model, active.external)), Some(("gemma".to_string(), "gemma4:e4b".to_string(), false)));
     }
 
     /// Flags with a window of the fake router in hand, as a batch has them.
     async fn under_window(fake: &FakeRouter, stage: Stage) -> RemoteFlags {
         let window = HeldWindow::open(&fake.client(), &WindowWork::Row("row".to_string()), Demand::default(), Duration::ZERO, Duration::from_secs(20)).await.unwrap().unwrap();
-        let mut flags = flags(fake.script.lock().capabilities.clone(), &["gemma"]);
+        let mut flags = flags(fake.script.lock().capabilities.clone(), Some(&["gemma"]));
         flags.settings.ai_router_url = fake.url.clone();
         flags.settings.ai_router_token = TOKEN.to_string();
         flags.router = Some(fake.client());

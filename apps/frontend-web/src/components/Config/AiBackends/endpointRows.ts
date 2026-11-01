@@ -1,12 +1,9 @@
 import { randomUUID } from '@rag-system/ui-kit/utils/randomId';
-import type { AiAssignments } from '@rag-system/ai-types/aiSettings';
-import { withoutRow } from '../aiAssignments';
-import { PURPOSES, hasField, kindOf, takesModel } from './kinds';
-import type { AiServiceKind, BackendRow, Purpose, RowField } from './kinds';
+import { hasField, kindOf } from './kinds';
+import type { AiServiceKind, BackendRow, RowField } from './kinds';
 
 /**
- * The edits the AI backends screen makes to the rows and to the assignments,
- * kept out of the components so each can be tested as a plain function.
+ * The edits the AI backends screen makes to the rows, kept out of the components so each can be tested as a plain function.
  */
 
 /** Fields a row may carry besides service/url/group/key/id (every row has those). */
@@ -18,16 +15,11 @@ const OPTIONAL_FIELDS: readonly RowField[] = [
 /** What changing a row's service did besides the service itself: the screen shows each one. */
 export type ServiceChangeNotice =
     | { kind: 'group_moved'; from: string; to: string }
-    | { kind: 'fields_dropped'; fields: RowField[] }
-    | { kind: 'purposes_dropped'; purposes: Purpose[] };
-
-/** The uses `id` is assigned to explicitly. */
-const assignedUses = (assignments: AiAssignments, id: string | undefined): Purpose[] =>
-    id ? PURPOSES.filter((use) => (use === 'chat' ? assignments.chat === id : assignments[use]?.includes(id))) : [];
+    | { kind: 'fields_dropped'; fields: RowField[] };
 
 /**
- * The row after its service changes, the assignments it can no longer
- * serve, and what else changed with it.
+ * The row after its service changes, and what else changed with it. The uses
+ * are assigned the router's models, not these rows, so they do not follow.
  *
  * Today's form did the same silently (gpu1 -> cloud, keys and model fields
  * dropped); W asks for it to be visible, so the notices come back with it.
@@ -36,8 +28,7 @@ export function changeService(
     row: BackendRow,
     service: string,
     kinds: readonly AiServiceKind[],
-    assignments: AiAssignments,
-): { row: BackendRow; assignments: AiAssignments; notices: ServiceChangeNotice[] } {
+): { row: BackendRow; notices: ServiceChangeNotice[] } {
     const before = kindOf(kinds, row.service);
     const after = kindOf(kinds, service);
     const next: BackendRow = { ...row, service };
@@ -51,9 +42,7 @@ export function changeService(
     const dropped = OPTIONAL_FIELDS.filter((field) => next[field] !== undefined && !hasField(after, field));
     for (const field of dropped) delete next[field];
     if (dropped.length) notices.push({ kind: 'fields_dropped', fields: dropped });
-    const lost = assignedUses(assignments, row.id).filter((use) => !after?.purposes.includes(use));
-    if (lost.length) notices.push({ kind: 'purposes_dropped', purposes: lost });
-    return { row: next, assignments: withoutRow(assignments, row.id, lost), notices };
+    return { row: next, notices };
 }
 
 /** A new row of the service, in the group its kind suggests. */
@@ -73,16 +62,6 @@ export function groupsOf(rows: readonly BackendRow[]): { name: string; members: 
         else groups.push({ name, members: [index] });
     });
     return groups;
-}
-
-/** The rows that can serve a purpose: their kind serves it, and an LLM row names its model. */
-export function eligibleRows(rows: readonly BackendRow[], kinds: readonly AiServiceKind[], purpose: Purpose): number[] {
-    return rows.flatMap((row, index) => {
-        const kind = kindOf(kinds, row.service);
-        if (!kind?.purposes.includes(purpose)) return [];
-        if (takesModel(kind) && !row.model) return [];
-        return [index];
-    });
 }
 
 /** The label the screen calls a row by: its own, its model, or its service. */

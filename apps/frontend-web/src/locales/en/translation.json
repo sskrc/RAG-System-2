@@ -2607,7 +2607,6 @@
             "notice": {
                 "groupMoved": "Moved from group {{from}} to {{to}} (a cloud API uses no local GPU).",
                 "fieldsDropped": "Removed fields this service does not have: {{fields}}.",
-                "purposesDropped": "Taken off uses this service cannot do: {{purposes}}.",
                 "undo": "Undo"
             },
             "services": {
@@ -2657,13 +2656,20 @@
                 }
             },
             "purposes": {
-                "noRows": "No row can do this. Add an LLM row with a model to pick one.",
                 "unused": "Not used",
+                "notListed": "Not in AI-Router",
+                "bundle": "Bundle · {{rows}} rows ({{up}} answering)",
+                "down": "down",
+                "away": {
+                    "unasked": "This page cannot ask AI-Router, so the saved values are shown as they are. The models to choose from appear on the settings screen once the settings are saved.",
+                    "not_set": "AI-Router is not set up, so the saved values are shown as they are. Enter its URL and token under \"AI-Router\" above to choose among its models.",
+                    "unreachable": "AI-Router cannot be reached, so the saved values are shown as they are. The list of models and their state update when it can.",
+                    "no_models": "This token of AI-Router can use no model. The saved values are shown as they are."
+                },
                 "chat": {
                     "title": "Chat default",
-                    "hint": "The model when users do not switch. Users can switch to any LLM row or bundle in the chat.",
-                    "unset": "Not chosen",
-                    "bundle": "Bundle · {{rows}} rows ({{names}})"
+                    "hint": "The model when users do not switch. Pick a row or a bundle of AI-Router's (which row of a bundle answers is AI-Router's choice). Users can switch to any model in the chat.",
+                    "unset": "Not chosen"
                 },
                 "caption": {
                     "title": "Image indexing",

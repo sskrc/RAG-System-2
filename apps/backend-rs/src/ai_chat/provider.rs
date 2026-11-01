@@ -10,9 +10,9 @@ use crate::common::thinking::ThinkingLevel;
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ChatModelKind {
-    /// A row of the endpoint table.
+    /// A row of AI-Router's table.
     Row,
-    /// Rows the admin declared to be one model (`common::llm_bundles`).
+    /// Rows AI-Router's administrator declared to be one model.
     Bundle,
 }
 
@@ -126,21 +126,10 @@ pub fn router_offers(capabilities: &ai_router_client::Capabilities, id: &str) ->
     capabilities.bundles.iter().any(|bundle| bundle.name == id) || capabilities.rows_of(ServiceKind::Llm).any(|row| row.id == id && row.state != Reach::Down)
 }
 
-/// The model a turn without a choice is asked: the settings' default (the
-/// bundle the assignments name, else the default row) when the router has it,
-/// else the first bundle, else the first row of the router's that answers.
+/// The model a turn without a choice is asked: the one the settings' assignment
+/// names (an id of the router's `/v1/models`, a row or a bundle) when the router
+/// has it and it answers, else the first bundle, else the first row of the
+/// router's that answers (`services::assignments`).
 pub fn default_router_model(settings: &crate::common::settings::Settings, capabilities: Option<&ai_router_client::Capabilities>) -> Option<String> {
-    use ai_router_client::{Reach, ServiceKind};
-    let capabilities = capabilities?;
-    let has = |id: &str| capabilities.bundles.iter().any(|bundle| bundle.name == id && bundle.state.answers()) || capabilities.rows_of(ServiceKind::Llm).any(|row| row.id == id && row.state != Reach::Down);
-    let wanted = settings.chat_default_bundle().map(|bundle| bundle.id.clone()).or_else(|| crate::common::config::default_chat_model(&settings.llm_models()).map(|row| row.id.clone()));
-    if let Some(id) = wanted.filter(|id| has(id)) {
-        return Some(id);
-    }
-    capabilities
-        .bundles
-        .iter()
-        .find(|bundle| bundle.state.answers())
-        .map(|bundle| bundle.name.clone())
-        .or_else(|| capabilities.rows_of(ServiceKind::Llm).find(|row| row.state != Reach::Down).map(|row| row.id.clone()))
+    crate::services::assignments::chat_default(&settings.ai_assignments, &crate::services::assignments::models(capabilities?))
 }

@@ -32,6 +32,3 @@ const LIMIT_FIELDS: readonly RowField[] = ['max_images', 'max_image_side', 'max_
 
 /** Whether the service's row has any of them. */
 export const hasLimitFields = (kind: AiServiceKind | undefined): boolean => LIMIT_FIELDS.some((field) => hasField(kind, field));
-
-/** A service whose rows name a model (the LLM family). */
-export const takesModel = (kind: AiServiceKind | undefined): boolean => hasField(kind, 'model');

@@ -3,63 +3,61 @@ import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
 import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
 import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
-import type { AiAssignments, ModelBundle } from '@rag-system/ai-types/aiSettings';
-import { assignChat, assignRows, assignedTranslationRowIds, chatBundles, effectiveCaptionRowIds, effectiveChatChoice } from '../aiAssignments';
-import { eligibleRows, rowName } from './endpointRows';
+import type { AiAssignments } from '@rag-system/ai-types/aiSettings';
+import type { AiBackendsReport } from '@rag-system/ai-types/aiApi';
+import { assignChat, assignModels, captionChoice, chatChoice, choicesFor, routerAway, translationChoice } from '../aiAssignments';
+import type { ModelChoice } from '../aiAssignments';
 import { PURPOSES } from './kinds';
-import type { AiServiceKind, BackendRow, Purpose } from './kinds';
-import type { AiBackendRowStatus } from './rowStatus';
+import type { Purpose } from './kinds';
 import styles from './UsageAssignments.module.css';
 
-/** The choice that is not a row: "使わない" for the captions, "チャットの既定と同じ" for the subtitles. */
+/** The choice that is not a model: "使わない" for the captions, "チャットの既定と同じ" for the subtitles. */
 const NONE = '';
 
 /**
- * "何に使うか": the LLM rows each use runs on, written to `ai_assignments`
- * by row id. The three uses have one dropdown each. The chat's takes one
- * row, the model the chat opens on (ai-chat-default-single-2026-10-26.md),
- * or a bundle of rows that are the same model (ai-router-2026-11-01.md F5);
- * the captions' and the subtitles' take several (the backend picks one for
- * each piece of work), one by default. Speech, separation and the
- * generators are not here: every row of their service is used
+ * "何に使うか": the model each use asks, written to `ai_assignments` by the
+ * id AI-Router lists it under (a row's id, or a bundle's name). The three uses
+ * have one dropdown each. The chat's takes one model, the one the chat opens
+ * on (ai-chat-default-single-2026-10-26.md); the captions' and the
+ * subtitles' take several (the first that answers is asked), one by default.
+ * Bundles are chosen as rows are: which row of a bundle answers is the
+ * router's (ai-router-2026-11-01.md C5a). The list is the router's, as the
+ * backend last read it; with the router away the saved values are shown as
+ * they are, and the screen says so. Speech, separation and the generators are
+ * not here: the router picks among their rows
  * (ai-purpose-assignments-2026-10-26.md).
  */
 const UsageAssignments: React.FC<{
-    rows: BackendRow[];
-    /** The admin's bundles (`ai_model_bundles`): the chat's default may be one. */
-    bundles: readonly ModelBundle[];
+    /** The backend's report: the router's models and where each use goes now. None on the setup page. */
+    report: AiBackendsReport | undefined;
     assignments: AiAssignments;
-    kinds: readonly AiServiceKind[];
-    /** The captions' rows the server defaults to (`GET /config/ai-backends`), when asked. */
-    defaultCaptionRows: string[] | undefined;
-    statusOf: (row: BackendRow) => AiBackendRowStatus | undefined;
     disabled: boolean;
     onAssignments: (assignments: AiAssignments) => void;
-}> = ({ rows, bundles, assignments, kinds, defaultCaptionRows, statusOf, disabled, onAssignments }) => {
+}> = ({ report, assignments, disabled, onAssignments }) => {
     const { t } = useTranslation();
-    const nameOf = (index: number) => rowName(rows[index], t(`settings.aiBackends.services.${rows[index].service}.label`, rows[index].service));
+    const models = report?.models ?? [];
+    const away = routerAway(report);
 
-    /** The rows in effect for a use of several, or `[NONE]` for its choice that is not a row. */
-    const chosenFor = (purpose: Exclude<Purpose, 'chat'>): string[] => {
-        switch (purpose) {
-            case 'caption': {
-                const ids = effectiveCaptionRowIds(rows, assignments, defaultCaptionRows);
-                return ids.length > 0 ? ids : [NONE];
-            }
-            case 'subtitle_translation':
-                return assignedTranslationRowIds(rows, assignments) ?? [NONE];
-        }
+    const optionFor = (choice: ModelChoice): SelectMenuOption => {
+        const { model } = choice;
+        if (!model) return { value: choice.id, label: choice.id, meta: t('settings.aiBackends.purposes.notListed') };
+        const meta = model.kind === 'bundle'
+            ? t('settings.aiBackends.purposes.bundle', { rows: model.rows ?? 0, up: model.up ?? 0 })
+            : model.model !== model.label ? model.model : undefined;
+        const down = model.state === 'down' ? t('settings.aiBackends.purposes.down') : undefined;
+        return { value: model.id, label: model.label, meta: [meta, down].filter(Boolean).join(' · ') || undefined };
     };
 
-    /** The setting after a pick: picking the choice that is not a row clears the rows, and the last row taken off falls back to it. */
+    /** The models in effect for a use of several, or `[NONE]` for its choice that is not a model. */
+    const chosenFor = (purpose: Exclude<Purpose, 'chat'>): string[] => {
+        const ids = purpose === 'caption' ? captionChoice(report, assignments) : translationChoice(assignments) ?? [];
+        return ids.length > 0 ? ids : [NONE];
+    };
+
+    /** The setting after a pick: picking the choice that is not a model clears the models, and the last model taken off falls back to it. */
     const pickedFor = (purpose: Exclude<Purpose, 'chat'>, next: string[], toggled: string): AiAssignments => {
         const ids = toggled === NONE ? [] : next.filter((id) => id !== NONE);
-        switch (purpose) {
-            case 'caption':
-                return assignRows(assignments, 'caption', ids);
-            case 'subtitle_translation':
-                return assignRows(assignments, 'subtitle_translation', ids.length > 0 ? ids : null);
-        }
+        return assignModels(assignments, purpose, purpose === 'caption' ? ids : ids.length > 0 ? ids : null);
     };
 
     const noneLabel: Partial<Record<Purpose, string>> = {
@@ -67,43 +65,24 @@ const UsageAssignments: React.FC<{
         subtitle_translation: t('settings.aiBackends.purposes.subtitle_translation.sameAsChat'),
     };
 
-    const renderControl = (purpose: Purpose, indexes: number[]) => {
+    const renderControl = (purpose: Purpose) => {
         const id = `ai-usage-${purpose}`;
-        if (!indexes.length) {
-            return <div className={styles.empty}>{t('settings.aiBackends.purposes.noRows')}</div>;
-        }
-        const rowOptions: SelectMenuOption[] = indexes.map((index) => ({ value: rows[index].id ?? '', label: nameOf(index), meta: rows[index].group }));
+        const choices = choicesFor(models, assignments, purpose);
+        const options: SelectMenuOption[] = choices.map(optionFor);
         if (purpose === 'chat') {
-            // The bundles come after the rows, each saying how many rows serve it.
-            const bundleOptions: SelectMenuOption[] = chatBundles(rows, bundles).map((bundle) => ({
-                value: bundle.id,
-                label: bundle.label || bundle.id,
-                meta: t('settings.aiBackends.purposes.chat.bundle', {
-                    rows: bundle.members.length,
-                    names: bundle.members.flatMap((member) => {
-                        const index = rows.findIndex((row) => row.id === member);
-                        return index >= 0 ? [nameOf(index)] : [];
-                    }).join('・'),
-                }),
-            }));
             return (
-                <SelectMenu id={id} value={effectiveChatChoice(rows, bundles, assignments) ?? NONE} options={[...rowOptions, ...bundleOptions]} disabled={disabled}
+                <SelectMenu id={id} value={chatChoice(report, assignments) ?? NONE} options={options} disabled={disabled}
                     placeholder={t('settings.aiBackends.purposes.chat.unset')}
                     onChange={(value) => value && onAssignments(assignChat(assignments, value))} />
             );
         }
         const none = noneLabel[purpose];
-        const options: SelectMenuOption[] = [
-            ...(none !== undefined ? [{ value: NONE, label: none }] : []),
-            ...rowOptions,
-        ];
         const chosen = chosenFor(purpose);
         // The index sends every image and video frame: a hosted API bills each.
-        const billed = purpose === 'caption'
-            && indexes.some((index) => chosen.includes(rows[index].id ?? NONE) && statusOf(rows[index])?.reach === 'hosted_api');
+        const billed = purpose === 'caption' && models.some((model) => model.external && chosen.includes(model.id));
         return (
             <>
-                <SelectMenu multiple id={id} value={chosen} options={options} disabled={disabled}
+                <SelectMenu multiple id={id} value={chosen} options={[...(none !== undefined ? [{ value: NONE, label: none }] : []), ...options]} disabled={disabled}
                     onChange={(next, toggled) => onAssignments(pickedFor(purpose, next, toggled))} />
                 {billed && (
                     <div className={styles.warn}><TriangleAlert size={12} aria-hidden="true" /> {t('settings.aiBackends.purposes.caption.hosted')}</div>
@@ -114,18 +93,20 @@ const UsageAssignments: React.FC<{
 
     return (
         <div className={styles.table}>
-            {PURPOSES.map((purpose) => {
-                const indexes = eligibleRows(rows, kinds, purpose);
-                return (
-                    <div key={purpose} className={styles.row}>
-                        <div className={styles.what}>
-                            <label className="ui-field-label" htmlFor={`ai-usage-${purpose}`}>{t(`settings.aiBackends.purposes.${purpose}.title`)}</label>
-                            {purpose === 'chat' && <div className="ui-field-hint">{t('settings.aiBackends.purposes.chat.hint')}</div>}
-                        </div>
-                        <div className={styles.control}>{renderControl(purpose, indexes)}</div>
+            {away && (
+                <div className={styles.away} role="note">
+                    <TriangleAlert size={12} aria-hidden="true" /> {t(`settings.aiBackends.purposes.away.${away}`)}
+                </div>
+            )}
+            {PURPOSES.map((purpose) => (
+                <div key={purpose} className={styles.row}>
+                    <div className={styles.what}>
+                        <label className="ui-field-label" htmlFor={`ai-usage-${purpose}`}>{t(`settings.aiBackends.purposes.${purpose}.title`)}</label>
+                        {purpose === 'chat' && <div className="ui-field-hint">{t('settings.aiBackends.purposes.chat.hint')}</div>}
                     </div>
-                );
-            })}
+                    <div className={styles.control}>{renderControl(purpose)}</div>
+                </div>
+            ))}
         </div>
     );
 };

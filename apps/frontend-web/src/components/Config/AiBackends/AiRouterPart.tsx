@@ -79,7 +79,7 @@ const AiRouterPart: React.FC<{
                             {reindex === 'started' ? (
                                 <p className={styles.note}>{t('settings.aiBackends.router.reindexStarted')}</p>
                             ) : (
-                                <button type="button" className="glass-button" disabled={reindex === 'running'} onClick={() => void startReindex()}>
+                                <button type="button" className="ui-secondary-action" disabled={reindex === 'running'} onClick={() => void startReindex()}>
                                     {t('settings.aiBackends.router.reindex')}
                                 </button>
                             )}

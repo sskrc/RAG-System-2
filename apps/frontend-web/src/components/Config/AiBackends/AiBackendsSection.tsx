@@ -4,7 +4,6 @@ import { BrainCircuit, Lock, Plus } from 'lucide-react';
 import type { UnifiedConfig } from '../../../types/config';
 import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
 import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
-import { withoutRow } from '../aiAssignments';
 import AiRouterPart from './AiRouterPart';
 import BackendRowCard, { BackendRowsHead } from './BackendRowCard';
 import GroupOverview from './GroupOverview';
@@ -23,7 +22,7 @@ import styles from './AiBackendsSection.module.css';
  * The AI backends, as three questions (chat-features-2026-10-22.md W): where
  *   0. is AI-Router, and what can this app use of it (ai-router-2026-11-01.md C1);
  *   1. where does what run -- the rows, each with its state;
- *   2. what is each used for -- the uses, each with its rows.
+ *   2. what is each used for -- the uses, each with a model of AI-Router's.
  * Out of the RAG index settings it used to sit in: the chat uses these rows
  * whether or not files are indexed.
  */
@@ -42,7 +41,6 @@ const AiBackendsSection: React.FC<{
     const [open, setOpen] = useState<Set<string>>(() => new Set());
     const [sort, setSort] = useState<RowSort>(null);
     const [notices, setNotices] = useState<Record<string, { notices: ServiceChangeNotice[]; before: BackendRow }>>({});
-    const defaultCaptionRows = report?.purposes.find((purpose) => purpose.purpose === 'caption' && !purpose.assigned)?.rows;
 
     const setRows = (next: BackendRow[]) => setConfig((prev) => ({ ...prev, ai_endpoints: next }));
     const groups = groupsOf(rows);
@@ -106,11 +104,7 @@ const AiBackendsSection: React.FC<{
                                 disabled={locked}
                                 open={open.has(key)}
                                 onToggle={() => toggle(key)}
-                                onRemove={() => setConfig((prev) => ({
-                                    ...prev,
-                                    ai_endpoints: prev.ai_endpoints.filter((_, i) => i !== index),
-                                    ai_assignments: withoutRow(prev.ai_assignments, row.id),
-                                }))}
+                                onRemove={() => setConfig((prev) => ({ ...prev, ai_endpoints: prev.ai_endpoints.filter((_, i) => i !== index) }))}
                                 onPatch={onPatch}
                                 notices={notices[key]?.notices ?? []}
                                 onUndo={() => {
@@ -126,12 +120,8 @@ const AiBackendsSection: React.FC<{
                                 groups={groups}
                                 describeGroup={describeGroup}
                                 onServiceChange={(service) => {
-                                    const changed = changeService(row, service, kinds, config.ai_assignments);
-                                    setConfig((prev) => ({
-                                        ...prev,
-                                        ai_endpoints: prev.ai_endpoints.map((r, i) => (i === index ? changed.row : r)),
-                                        ai_assignments: changed.assignments,
-                                    }));
+                                    const changed = changeService(row, service, kinds);
+                                    setConfig((prev) => ({ ...prev, ai_endpoints: prev.ai_endpoints.map((r, i) => (i === index ? changed.row : r)) }));
                                     setNotices((prev) => ({ ...prev, [key]: { notices: changed.notices, before: row } }));
                                 }}
                             />
@@ -160,12 +150,8 @@ const AiBackendsSection: React.FC<{
                     <h4 className={styles.partTitle}>{t('settings.aiBackends.usesTitle')}</h4>
                 </div>
                 <UsageAssignments
-                    rows={rows}
-                    bundles={config.ai_model_bundles}
+                    report={report}
                     assignments={config.ai_assignments}
-                    kinds={kinds}
-                    defaultCaptionRows={defaultCaptionRows}
-                    statusOf={statusOf}
                     disabled={isPinned(report, 'ai_assignments') !== null}
                     onAssignments={(ai_assignments) => setConfig((prev) => ({ ...prev, ai_assignments }))}
                 />

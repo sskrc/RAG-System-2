@@ -1,66 +1,67 @@
 import { describe, expect, it } from 'vitest';
-import { assignChat, assignRows, assignedTranslationRowIds, chatBundles, effectiveCaptionRowIds, effectiveChatChoice, effectiveChatRowId, withoutRow } from '../aiAssignments';
-import type { AiEndpoint, ModelBundle } from '@rag-system/ai-types/aiSettings';
+import { assignChat, assignModels, captionChoice, chatChoice, choicesFor, routerAway, translationChoice } from '../aiAssignments';
+import type { AiBackendsReport, AssignableModel } from '@rag-system/ai-types/aiApi';
 
-const rows: AiEndpoint[] = [
-    { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' },
-    { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'a', id: 'a' },
-    { service: 'openai', url: 'http://127.0.0.1:8080/v1', group: 'gpu1', model: 'b', id: 'b' },
-    { service: 'openai', url: 'http://127.0.0.1:8080/v1', group: 'gpu1', id: 'no-model' },
+const model = (id: string, patch: Partial<AssignableModel> = {}): AssignableModel => ({
+    id, label: id.toUpperCase(), kind: 'row', state: 'up', external: false, model: `${id}-model`, purposes: ['chat', 'caption', 'subtitle_translation'], ...patch,
+});
+
+const models: AssignableModel[] = [
+    model('a'),
+    model('blind', { images: false, purposes: ['chat', 'subtitle_translation'] }),
+    model('pair', { kind: 'bundle', rows: 2, up: 1, model: undefined }),
 ];
 
-// The backend's reading (common/ai_backends.rs `AiAssignments::rows_for`).
+const report = (patch: Partial<AiBackendsReport> = {}): AiBackendsReport => ({
+    rows: [],
+    purposes: [
+        { purpose: 'chat', models: ['pair'], assigned: false },
+        { purpose: 'caption', models: ['a'], assigned: false },
+        { purpose: 'subtitle_translation', models: ['a'], assigned: false },
+    ],
+    models,
+    pinned: [],
+    router: { configured: true, reach: 'up', services: [] },
+    ...patch,
+});
+
+// The backend decides what a use falls back to (`PurposeRows`); the form shows it and writes a choice back.
 describe('aiAssignments', () => {
-    it('reads unset uses as their defaults and passes over rows that cannot serve', () => {
-        expect(effectiveChatRowId(rows, {})).toBe('a');
-        expect(effectiveCaptionRowIds(rows, {})).toEqual(['a']);
-        expect(effectiveChatRowId(rows, { chat: 'b' })).toBe('b');
-        expect(effectiveChatRowId(rows, { chat: 'w' })).toBe('a');
-        expect(effectiveCaptionRowIds(rows, { chat: 'b' })).toEqual(['b']);
-        expect(effectiveCaptionRowIds(rows, { caption: ['gone', 'no-model'] })).toEqual(['a']);
-        expect(effectiveCaptionRowIds(rows, { caption: [] })).toEqual([]);
-        // The server's default wins where it was asked (a chat on a hosted API takes no captions).
-        expect(effectiveCaptionRowIds(rows, {}, [])).toEqual([]);
-        expect(effectiveCaptionRowIds(rows, {}, ['b', 'gone'])).toEqual(['b']);
-        expect(assignedTranslationRowIds(rows, {})).toBeNull();
-        expect(assignedTranslationRowIds(rows, { subtitle_translation: ['gone'] })).toBeNull();
+    it('shows the saved choice, else what the backend says the use goes to', () => {
+        expect(chatChoice(report(), {})).toBe('pair');
+        expect(chatChoice(report(), { chat: 'a' })).toBe('a');
+        expect(chatChoice(undefined, {})).toBeUndefined();
+        expect(captionChoice(report(), {})).toEqual(['a']);
+        expect(captionChoice(report(), { caption: [] })).toEqual([]);
+        expect(captionChoice(report(), { caption: ['pair', 'a'] })).toEqual(['pair', 'a']);
+        expect(captionChoice(undefined, {})).toEqual([]);
+        expect(translationChoice({})).toBeNull();
+        expect(translationChoice({ subtitle_translation: [] })).toBeNull();
+        expect(translationChoice({ subtitle_translation: ['blind'] })).toEqual(['blind']);
     });
 
-    it('takes several rows of the captions and the subtitles, in the table order', () => {
-        expect(effectiveCaptionRowIds(rows, { caption: ['b', 'a'] })).toEqual(['a', 'b']);
-        expect(assignedTranslationRowIds(rows, { subtitle_translation: ['b', 'w', 'a'] })).toEqual(['a', 'b']);
+    it('offers the models that can serve the use, and a saved id the router does not list', () => {
+        const ids = (purpose: 'chat' | 'caption' | 'subtitle_translation', saved = {}) => choicesFor(models, saved, purpose).map((choice) => choice.id);
+        expect(ids('chat')).toEqual(['a', 'blind', 'pair']);
+        expect(ids('caption')).toEqual(['a', 'pair']);
+        expect(ids('subtitle_translation')).toEqual(['a', 'blind', 'pair']);
+        // An old row id: shown, with no entry of the router's behind it.
+        const stale = choicesFor(models, { caption: ['a', 'old-row-id'] }, 'caption');
+        expect(stale.map((choice) => [choice.id, choice.model?.id])).toEqual([['a', 'a'], ['pair', 'pair'], ['old-row-id', undefined]]);
+        expect(choicesFor([], { chat: 'kept' }, 'chat').map((choice) => choice.id)).toEqual(['kept']);
     });
 
-    it('writes the rows of a use, and the default back as nothing', () => {
-        expect(assignChat({ caption: ['a'] }, 'b')).toEqual({ chat: 'b', caption: ['a'] });
-        expect(assignRows({ chat: 'a', caption: ['a'] }, 'caption', [])).toEqual({ chat: 'a', caption: [] });
-        expect(assignRows({ chat: 'a', subtitle_translation: ['b'] }, 'subtitle_translation', null)).toEqual({ chat: 'a' });
+    it('writes the models of a use, and the default back as nothing', () => {
+        expect(assignChat({ caption: ['a'] }, 'pair')).toEqual({ chat: 'pair', caption: ['a'] });
+        expect(assignModels({ chat: 'a', caption: ['a'] }, 'caption', [])).toEqual({ chat: 'a', caption: [] });
+        expect(assignModels({ chat: 'a', subtitle_translation: ['pair'] }, 'subtitle_translation', null)).toEqual({ chat: 'a' });
     });
 
-    it('takes a removed row out, leaving a use with none to its default', () => {
-        expect(withoutRow({ chat: 'a', caption: ['a', 'b'] }, 'a')).toEqual({ caption: ['b'] });
-        expect(withoutRow({ caption: ['a'] }, 'a')).toEqual({});
-        expect(withoutRow({ chat: 'a' }, undefined)).toEqual({ chat: 'a' });
-        expect(withoutRow({ chat: 'a', subtitle_translation: ['a'] }, 'a', ['chat'])).toEqual({ subtitle_translation: ['a'] });
-    });
-
-    // ai-router-2026-11-01.md F5: the chat's default may be a bundle, read as
-    // the backend's `Settings::chat_default_bundle` does.
-    it('offers the bundles that have a row to answer, and reads a bundle as the chat default', () => {
-        const bundles: ModelBundle[] = [
-            { id: 'ab', members: ['a', 'b'] },
-            { id: 'half', members: ['w', 'gone', 'b'] },
-            { id: 'none', members: ['w', 'no-model'] },
-            { id: 'a', members: ['b'] },
-        ];
-        // `none` has no LLM row with a model; `a` is a row's id.
-        expect(chatBundles(rows, bundles).map((bundle) => bundle.id)).toEqual(['ab', 'half']);
-        expect(effectiveChatChoice(rows, bundles, { chat: 'ab' })).toBe('ab');
-        expect(effectiveChatChoice(rows, bundles, { chat: 'none' })).toBe('a');
-        expect(effectiveChatChoice(rows, bundles, { chat: 'a' })).toBe('a');
-        expect(effectiveChatChoice(rows, bundles, {})).toBe('a');
-        // The captions and the subtitles never take a bundle: they read the chat's row.
-        expect(effectiveCaptionRowIds(rows, { chat: 'ab' })).toEqual(['a']);
-        expect(assignChat({}, 'ab')).toEqual({ chat: 'ab' });
+    it('says why the models cannot be listed', () => {
+        expect(routerAway(report())).toBeNull();
+        expect(routerAway(undefined)).toBe('unasked');
+        expect(routerAway(report({ router: { configured: false, reach: 'disabled', services: [] } }))).toBe('not_set');
+        expect(routerAway(report({ router: { configured: true, reach: 'down', services: [] } }))).toBe('unreachable');
+        expect(routerAway(report({ models: [] }))).toBe('no_models');
     });
 });

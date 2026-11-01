@@ -96,10 +96,6 @@ const BackendRowCard: React.FC<RowEditorProps & {
                 return t('settings.aiBackends.notice.groupMoved', { from: notice.from, to: notice.to });
             case 'fields_dropped':
                 return t('settings.aiBackends.notice.fieldsDropped', { fields: notice.fields.join(', ') });
-            case 'purposes_dropped':
-                return t('settings.aiBackends.notice.purposesDropped', {
-                    purposes: notice.purposes.map((p) => t(`settings.aiBackends.purposes.${p}.title`)).join('・'),
-                });
         }
     };
 

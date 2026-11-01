@@ -24,7 +24,6 @@
 //! model its turn and the row its place, and this app holds neither. Thinking
 //! is off where the model can stop (`reasoning_effort: none`).
 
-use crate::common::config::LlmModel;
 use ai_router_client::{CallOptions, LeaseClass, RouterClient};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -265,39 +264,30 @@ pub fn cues_of(payload: &Value) -> Vec<Cue> {
     cues
 }
 
-/// The rows that may translate: the ones the assignments give the use (the
-/// chat's rows when none is assigned, `AiAssignments::rows_for`), in the
-/// table's order; each translation runs on one of them
-/// (`common::row_choice`). The one place that asks.
-pub fn translation_rows(settings: &crate::common::settings::Settings) -> Vec<LlmModel> {
+/// The models that may translate: the ones the assignments give the use (the
+/// chat's model when none is assigned), as AI-Router has them, in the saved
+/// order (`services::assignments`). Each is an id the router is asked for by
+/// name, a row or a bundle. Empty until the router has said what it has.
+pub fn translation_models(app: &crate::services::context::AppContext) -> Vec<String> {
     use crate::common::ai_backends::Purpose;
-    let models = settings.llm_models();
-    settings
-        .ai_assignments
-        .rows_for(Purpose::SubtitleTranslation, &settings.ai_endpoints)
-        .iter()
-        .filter_map(|id| crate::common::config::find_llm_model(&models, id).cloned())
-        .collect()
+    let router = app.liveness.router();
+    crate::services::assignments::for_work(Purpose::SubtitleTranslation, &app.settings.current().ai_assignments, router.capabilities())
 }
 
-/// [`translation_rows`] that AI-Router has: the model that translates is named
-/// to the router by the row's id, and a row it does not have (a hosted API
-/// the router's table lacks) cannot be asked for. When the router has not said
-/// what it has, they are all kept.
-pub fn routed_translation_rows(app: &crate::services::context::AppContext) -> Vec<LlmModel> {
-    let rows = translation_rows(&app.settings.current());
-    let state = app.liveness.router();
-    match state.capabilities() {
-        Some(capabilities) => rows.into_iter().filter(|row| capabilities.rows_of(crate::common::ai_services::ServiceKind::Llm).any(|known| known.id == row.id)).collect(),
-        None => rows,
-    }
+/// The model a translation asks now: the first of [`translation_models`] that
+/// answers. The router gives it its turn (and, for a bundle, picks the row).
+pub fn translation_model(app: &crate::services::context::AppContext) -> Option<String> {
+    let router = app.liveness.router();
+    let capabilities = router.capabilities()?;
+    let listed = crate::services::assignments::models(capabilities);
+    crate::services::assignments::first_answering(&translation_models(app), &listed)
 }
 
-/// Whether subtitles can be translated now: a row of [`routed_translation_rows`]
-/// answers. What the player's language menu, and with the speech and the
-/// separation the dub, is shown by (ai-feature-availability-2026-10-27.md).
+/// Whether subtitles can be translated now: the router answers and a model
+/// assigned to it does. What the player's language menu, and with the speech and
+/// the separation the dub, is shown by (ai-feature-availability-2026-10-27.md).
 pub fn translation_available(app: &crate::services::context::AppContext) -> bool {
-    app.liveness.serves(&routed_translation_rows(app))
+    app.liveness.router().serves(crate::common::ai_services::ServiceKind::Llm) && translation_model(app).is_some()
 }
 
 /// What was translated lately: a cue's text into a language, by the source
@@ -893,27 +883,40 @@ mod tests {
         assert!(cache.entries.lock().is_empty());
     }
 
-    /// The rows are the ones assigned to the use, the chat's until one is.
+    /// The models that translate are the ones assigned to the use, as the router has
+    /// them, the chat's until one is: a saved id the router lacks (an old row id)
+    /// falls back, several keep their order, and the first that answers is asked.
     #[test]
-    fn the_rows_that_translate_are_the_assigned_ones() {
+    fn the_models_that_translate_are_the_assigned_ones_the_router_has() {
         use crate::common::ai_backends::AiAssignments;
-        let endpoints = crate::common::config::parse_ai_endpoints(
-            &json!([
-                {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "a", "id": "a"},
-                {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "b", "id": "b"},
-            ])
-            .to_string(),
-        );
-        let mut settings = crate::common::settings::Settings { ai_endpoints: endpoints, ..Default::default() };
-        let ids = |settings: &crate::common::settings::Settings| translation_rows(settings).into_iter().map(|row| row.id).collect::<Vec<_>>();
-        assert_eq!(ids(&settings), ["a"]);
-        settings.ai_assignments = AiAssignments { subtitle_translation: Some(vec!["b".into()]), ..Default::default() };
-        assert_eq!(ids(&settings), ["b"]);
-        settings.ai_assignments = AiAssignments { subtitle_translation: Some(vec!["gone".into()]), chat: Some("b".into()), ..Default::default() };
-        assert_eq!(ids(&settings), ["b"], "a vanished row falls back to the chat's");
-        settings.ai_assignments = AiAssignments { subtitle_translation: Some(vec!["b".into(), "a".into()]), ..Default::default() };
-        assert_eq!(ids(&settings), ["a", "b"], "several, in the table's order");
-        settings.ai_endpoints = Vec::new();
-        assert!(ids(&settings).is_empty());
+        let state = crate::api::test_support::test_state();
+        let router = |a: &str, b: &str| {
+            let mut value = crate::ai_chat::fake_turns::capabilities();
+            let row = |id: &str, reach: &str| json!({"id": id, "service": "ollama", "kind": "llm", "state": reach, "external": false, "model": id});
+            value["rows"] = json!([row("a", a), row("b", b)]);
+            value["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 1}]);
+            state.app.liveness.set_router(crate::services::ai_router::RouterState::answered("http://router.test", serde_json::from_value(value).unwrap()));
+        };
+        let assign = |assignments: AiAssignments| {
+            let mut layer = state.settings.stored();
+            layer.ai_assignments = Some(assignments);
+            state.settings.save(&layer).unwrap();
+        };
+        let models = || translation_models(&state.app);
+        assert!(models().is_empty() && !translation_available(&state.app), "the router has said nothing");
+        router("up", "up");
+        assert_eq!(models(), ["a"], "the chat's: the first model that answers");
+        assign(AiAssignments { subtitle_translation: Some(vec!["b".into()]), ..Default::default() });
+        assert_eq!(models(), ["b"]);
+        assign(AiAssignments { subtitle_translation: Some(vec!["gone".into()]), chat: Some("b".into()), ..Default::default() });
+        assert_eq!(models(), ["b"], "an id the router lacks falls back to the chat's");
+        assign(AiAssignments { subtitle_translation: Some(vec!["pair".into(), "a".into()]), ..Default::default() });
+        assert_eq!(models(), ["pair", "a"], "a bundle may be assigned, in the saved order");
+        assert_eq!(translation_model(&state.app).as_deref(), Some("pair"));
+        assign(AiAssignments { subtitle_translation: Some(vec!["a".into(), "b".into()]), ..Default::default() });
+        router("down", "up");
+        assert_eq!(translation_model(&state.app).as_deref(), Some("b"), "the first that answers");
+        router("down", "down");
+        assert!(translation_model(&state.app).is_none() && !translation_available(&state.app));
     }
 }

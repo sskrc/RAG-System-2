@@ -141,6 +141,13 @@ impl RouterState {
         Self { engines: Some(engines), ..Self::everything() }
     }
 
+    /// This router, which also said `capabilities` (the models a use is assigned
+    /// are read from them).
+    #[cfg(test)]
+    pub fn with_capabilities(self, capabilities: Capabilities) -> Self {
+        Self { capabilities: Some(capabilities), ..self }
+    }
+
     /// An address and a token are set.
     pub fn configured(&self) -> bool {
         self.reach != Reach::Disabled

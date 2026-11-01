@@ -473,6 +473,29 @@ async fn the_model_menu_is_what_the_router_offers() {
     assert!(router_model_rows(&crate::common::settings::Settings::default(), None).is_empty());
 }
 
+/// A turn with no model chosen asks the router for the model the settings assign
+/// to the chat, named as it is saved (a row's id or a bundle's name, as
+/// `/v1/models` lists them). An id the router does not have, an old row id of the
+/// app's own table, is not asked: the router's default is.
+#[tokio::test]
+async fn a_turn_without_a_choice_asks_the_assigned_model_as_saved() {
+    let (fake, state, session) = fresh().await;
+    state.liveness.set_router(crate::services::ai_router::RouterState::answered(&fake.url, serde_json::from_value(super::fake_turns::capabilities()).unwrap()));
+    let mut asked = Vec::new();
+    for saved in ["gemma", "assistant", "an-old-row-id"] {
+        let mut layer = state.app.settings.stored();
+        layer.ai_assignments = Some(crate::common::ai_backends::AiAssignments { chat: Some(saved.to_string()), ..Default::default() });
+        state.app.settings.save(&layer).unwrap();
+        fake.plan(vec![started(), ended("done", "はい", json!([]))]);
+        let mut request = request(&session, "こんにちは");
+        request.model_id = None;
+        run_turn(&state, request).await;
+        asked.push(fake.started().last().unwrap().1["model"].as_str().unwrap().to_string());
+    }
+    // The router's default is its first bundle.
+    assert_eq!(asked, ["gemma", "assistant", "assistant"]);
+}
+
 /// A picture is described by a model of the router's that takes images, asked
 /// through its compatible chat, and a turn's row that takes them is shown the picture
 /// itself.

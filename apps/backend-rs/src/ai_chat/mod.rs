@@ -201,7 +201,7 @@ use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_tex
 pub const CHAT_WORK_KIND: &str = "chat";
 
 #[cfg(test)]
-mod fake_turns;
+pub(crate) mod fake_turns;
 #[cfg(test)]
 mod loop_tests;
 #[cfg(test)]

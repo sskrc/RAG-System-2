@@ -15,6 +15,7 @@ use crate::common::llm::ModelFacts;
 use crate::common::thinking::{ThinkingSupport, ThinkingWire};
 use crate::common::settings::{Setting, SettingsLayer};
 use crate::services::ai_router::AiRouterStatus;
+use crate::services::assignments::{self, AssignableModel};
 use crate::services::liveness::{Reach, Snapshot};
 use axum::{extract::State, Json};
 use serde::Serialize;
@@ -26,8 +27,13 @@ use std::sync::Arc;
 pub struct AiBackendsReport {
     /// Each row of the endpoint table, in its order.
     pub rows: Vec<AiBackendRow>,
-    /// Where each purpose goes now, the defaults applied.
+    /// Where each purpose goes now, the defaults applied: ids of `models`.
     pub purposes: Vec<PurposeRows>,
+    /// What a purpose can be assigned: AI-Router's LLM rows and bundles, as the
+    /// token may use them and as the router last said (ai-router-2026-11-01.md
+    /// C5a). Empty until the router has answered, or when it cannot be reached
+    /// (`router`): the screen shows what is saved.
+    pub models: Vec<AssignableModel>,
     /// The settings the environment sets: what the screen saves for them is
     /// replaced by the environment's value at the next start.
     pub pinned: Vec<PinnedSetting>,
@@ -97,13 +103,14 @@ impl From<ModelFacts> for AutoAnswers {
     }
 }
 
-/// The rows a use goes to now, and whether that is the admin's choice.
+/// The models a use goes to now (ids of the router's `models`, a row's or a
+/// bundle's), and whether that is the admin's choice.
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PurposeRows {
     pub purpose: Purpose,
-    pub rows: Vec<String>,
-    /// The admin assigned it; otherwise the rows are its default.
+    pub models: Vec<String>,
+    /// The admin assigned it; otherwise the models are its default.
     pub assigned: bool,
 }
 
@@ -125,14 +132,18 @@ pub async fn get_ai_backends(State(state): State<Arc<ApiState>>) -> Json<AiBacke
         state.liveness.models.of(model)
     };
     let benchmarks = state.chat.startup_benchmarks.snapshot().unwrap_or_default().items;
-    let mut router = state.liveness.router().status();
+    let router_state = state.liveness.router();
+    let mut router = router_state.status();
     router.embedding = router.configured.then(|| crate::services::index_router::status_line(&state));
-    Json(report(&settings.ai_endpoints, &settings.ai_assignments, &liveness, &answers, &benchmarks, &state.settings.environment().explicit, router))
+    let assignable = router_state.capabilities().map(assignments::models).unwrap_or_default();
+    Json(report(&settings.ai_endpoints, &settings.ai_assignments, assignable, &liveness, &answers, &benchmarks, &state.settings.environment().explicit, router))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn report(
     rows: &[AiEndpoint],
-    assignments: &AiAssignments,
+    saved: &AiAssignments,
+    models: Vec<AssignableModel>,
     liveness: &Snapshot,
     answers: &dyn Fn(&AiEndpoint) -> Option<ModelFacts>,
     benchmarks: &[StartupBenchmarkItem],
@@ -153,10 +164,11 @@ fn report(
             .iter()
             .map(|purpose| PurposeRows {
                 purpose: *purpose,
-                rows: assignments.rows_for(*purpose, rows),
-                assigned: assigned(assignments, *purpose),
+                models: assignments::effective(*purpose, saved, &models),
+                assigned: assigned(saved, *purpose),
             })
             .collect(),
+        models,
         pinned: explicit
             .keys()
             .into_iter()
@@ -166,8 +178,8 @@ fn report(
     }
 }
 
-fn assigned(assignments: &AiAssignments, purpose: Purpose) -> bool {
-    assignments.assigned(purpose).is_some()
+fn assigned(saved: &AiAssignments, purpose: Purpose) -> bool {
+    saved.assigned(purpose).is_some()
 }
 
 /// The row's server as the last round found it: an LLM server once for all
@@ -259,7 +271,7 @@ mod tests {
         };
         let benchmarks = ["yomitoku", "face_detection", "photo_embedding", "kokoro:k", "image-gen:i"].map(item);
         let liveness = Snapshot { checked_at: None, services: vec![] };
-        let report = report(&rows, &AiAssignments::default(), &liveness, &|_| None, &benchmarks, &SettingsLayer::default(), crate::services::ai_router::RouterState::unconfigured("").status());
+        let report = report(&rows, &AiAssignments::default(), Vec::new(), &liveness, &|_| None, &benchmarks, &SettingsLayer::default(), crate::services::ai_router::RouterState::unconfigured("").status());
         let found: Vec<Option<String>> = report.rows.iter().map(|row| row.benchmark.as_ref().map(|item| item.key.clone())).collect();
         assert_eq!(found, benchmarks.iter().map(|item| Some(item.key.clone())).collect::<Vec<_>>());
     }
@@ -285,7 +297,6 @@ mod tests {
         whisper.loaded = Some(false);
         let liveness = Snapshot { checked_at: Some(1), services: vec![ollama, whisper] };
         let explicit = SettingsLayer { ai_endpoints: Some(rows.clone()), ..Default::default() };
-        let assignments = AiAssignments { chat: Some("b".into()), ..Default::default() };
         let gemma = rows[0].id.clone();
         let answers = |row: &AiEndpoint| {
             (row.id == gemma).then(|| ModelFacts { images: Some(true), context_length: Some(32768), ..Default::default() })
@@ -306,7 +317,18 @@ mod tests {
             billed: None,
         };
         let benchmarks = [item("llm:a", "completed", Some(41.8)), item("whisper", "completed", Some(18.5))];
-        let report = report(&rows, &assignments, &liveness, &answers, &benchmarks, &explicit, crate::services::ai_router::RouterState::unconfigured("").status());
+        // The uses are assigned the router's models, not the table's rows.
+        let capabilities = {
+            let mut value = crate::ai_chat::fake_turns::capabilities();
+            value["rows"] = serde_json::json!([
+                {"id": "gemma", "service": "ollama", "kind": "llm", "state": "up", "external": false, "model": "gemma4:e4b", "images": true},
+                {"id": "qwen", "service": "ollama", "kind": "llm", "state": "up", "external": false, "model": "qwen3"},
+            ]);
+            value["bundles"] = serde_json::json!([{"name": "qwens", "label": "Qwens", "state": "up", "rows": 2, "up": 2}]);
+            serde_json::from_value::<ai_router_client::Capabilities>(value).unwrap()
+        };
+        let assignments = AiAssignments { chat: Some("qwens".into()), ..Default::default() };
+        let report = report(&rows, &assignments, assignments::models(&capabilities), &liveness, &answers, &benchmarks, &explicit, crate::services::ai_router::RouterState::unconfigured("").status());
 
         let states: Vec<(Reach, Option<bool>, bool)> = report.rows.iter().map(|row| (row.liveness, row.loaded, row.benchmark_default)).collect();
         assert_eq!(
@@ -322,9 +344,10 @@ mod tests {
         assert!(report.rows[1].auto.is_none(), "not asked yet");
         assert_eq!(report.rows[3].error.as_deref(), Some("connection refused"));
         let chat = report.purposes.iter().find(|row| row.purpose == Purpose::Chat).unwrap();
-        assert_eq!((chat.rows.clone(), chat.assigned), (vec!["b".to_string()], true));
+        assert_eq!((chat.models.clone(), chat.assigned), (vec!["qwens".to_string()], true), "a bundle of the router's");
         let caption = report.purposes.iter().find(|row| row.purpose == Purpose::Caption).unwrap();
-        assert_eq!((caption.rows.clone(), caption.assigned), (vec!["b".to_string()], false));
+        assert_eq!((caption.models.clone(), caption.assigned), (vec!["gemma".to_string()], false), "the default: the first row off the hosted APIs that can caption");
+        assert_eq!(report.models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["gemma", "qwen", "qwens"]);
         assert_eq!(report.pinned.len(), 1);
         assert_eq!((report.pinned[0].key.as_str(), report.pinned[0].env.as_str()), ("ai_endpoints", "AI_ENDPOINTS"));
     }

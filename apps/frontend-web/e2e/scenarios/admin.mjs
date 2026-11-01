@@ -84,6 +84,8 @@ const aiEndpoints = [
 // loaded, a hosted API, one that cannot be reached.
 const rowState = (id, service, reach, liveness, loaded, auto, benchmark_default = true, benchmark = undefined) =>
   ({ id, service, reach, liveness, ...(loaded === null ? {} : { loaded }), benchmark_default, ...(auto ? { auto } : {}), ...(benchmark ? { benchmark } : {}) });
+const routerModel = (id, label, state, external, patch) =>
+  ({ id, label, kind: 'row', state, external, purposes: patch.images === false ? ['chat', 'subtitle_translation'] : ['chat', 'caption', 'subtitle_translation'], ...patch });
 const item = (key, patch) => ({ key, enabled: true, status: 'complete', ...patch });
 const aiBackendsStatus = {
   rows: [
@@ -101,11 +103,21 @@ const aiBackendsStatus = {
     rowState('svc-imagegen', 'image-gen', 'other_node', 'up', false, undefined, false, item('image-gen:svc-imagegen', { reason: 'off' })),
     rowState('svc-musicgen', 'music-gen', 'other_node', 'unknown', null, undefined, false),
   ],
+  // AI-Router's models (what a use is assigned): its LLM rows, then its bundles.
+  // Not the app's table above: the ids happen to be the same in this fixture.
+  models: [
+    routerModel('llm-gemma4', 'gemma4:e4b', 'up', false, { model: 'gemma4:e4b', images: true }),
+    routerModel('llm-openai', 'OpenAI (cloud)', 'down', true, { model: 'gpt-5-mini' }),
+    routerModel('llm-claude', 'Claude Sonnet', 'up', true, { model: 'claude-sonnet-5-5' }),
+    routerModel('cloud-pair', 'クラウドの 2 行', 'up', false, { kind: 'bundle', rows: 2, up: 1 }),
+  ],
   purposes: [
-    { purpose: 'chat', rows: ['llm-gemma4'], assigned: false },
-    { purpose: 'caption', rows: ['llm-gemma4'], assigned: false },
+    { purpose: 'chat', models: ['llm-gemma4'], assigned: true },
+    { purpose: 'caption', models: ['llm-gemma4'], assigned: true },
+    { purpose: 'subtitle_translation', models: ['llm-gemma4'], assigned: false },
   ],
   pinned: [],
+  router: { configured: true, reach: 'up', version: '0.1.0', token_name: 'rag-system', external_providers: true, services: [{ kind: 'llm', state: 'up', rows: 3, up: 2 }] },
 };
 
 // Mixed destinations: a self-hosted draw.io (non-default host), defaults,
@@ -154,7 +166,6 @@ const runtimeConfig = {
   ai_index_batch_size: 128,
   ai_endpoints: aiEndpoints,
   ai_assignments: { chat: 'llm-gemma4', caption: ['llm-gemma4'] },
-  ai_model_bundles: [],
   external_services: externalServices,
   ai_chat_provider: 'ollama',
   ai_caption_provider: 'ollama',
@@ -275,7 +286,6 @@ const setupDefaults = {
   ],
   ai_endpoints: aiEndpoints.map((row) => (row.api_key ? { ...row, api_key: '' } : row)),
   ai_assignments: { chat: 'llm-gemma4', caption: ['llm-gemma4'] },
-  ai_model_bundles: [],
   external_services: externalServices,
   configured_secrets: ['ai_endpoints', 'oidc_client_secret'],
 };
@@ -395,9 +405,9 @@ export const adminScenarios = {
       await sleep(500);
     },
   },
-  // F5 (ai-router-2026-11-01.md): the chat's default is a bundle of two rows;
-  // the chat's list, opened, offers the bundle after the rows; the captions'
-  // list still has rows only.
+  // F5 (ai-router-2026-11-01.md): the chat's default is a bundle of two rows,
+  // one of AI-Router's (C5a); the chat's list, opened, offers the bundle after
+  // the rows.
   'settings-ai-usage-bundle': {
     path: '/settings', user: { is_admin: true }, shell: settingsShell, ready: settingsReady,
     routes: async (url, request) => {
@@ -405,7 +415,6 @@ export const adminScenarios = {
         return json({
           ...runtimeConfig,
           ai_assignments: { chat: 'cloud-pair', caption: ['llm-gemma4'] },
-          ai_model_bundles: [{ id: 'cloud-pair', label: 'クラウドの 2 行', members: ['llm-openai', 'llm-claude'] }],
         });
       }
       return settingsRoutes(url, request);
@@ -417,6 +426,27 @@ export const adminScenarios = {
       await click(cdp, `document.getElementById('ai-usage-chat')`);
       if (!(await waitFor(cdp, `[...document.querySelectorAll('[role=option]')].some((o) => o.textContent.includes('束'))`, 10000))) throw new Error('the chat list has no bundle');
       await sleep(500);
+    },
+  },
+  // C5a: AI-Router cannot be reached. The uses show what is saved, a model id
+  // the app has no list for as it is, and the screen says why.
+  'settings-ai-usage-away': {
+    path: '/settings', user: { is_admin: true }, shell: settingsShell, ready: settingsReady,
+    routes: async (url, request) => {
+      if (url.pathname === '/api/fs/config') {
+        return json({ ...runtimeConfig, ai_assignments: { chat: 'llm-gemma4', caption: ['an-old-row-id'] } });
+      }
+      if (url.pathname === '/api/fs/config/ai-backends') {
+        return json({ ...aiBackendsStatus, models: [], purposes: [], router: { configured: true, reach: 'down', error: 'AI-Router did not answer', services: [] } });
+      }
+      return settingsRoutes(url, request);
+    },
+    act: async (cdp) => {
+      await evaluate(cdp, `document.getElementById('ai-usage-chat')?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await sleep(300);
+      if (!(await evaluate(cdp, `document.getElementById('ai-usage-chat')?.textContent.includes('llm-gemma4') && document.getElementById('ai-usage-caption')?.textContent.includes('an-old-row-id')`))) throw new Error('the saved ids are not shown');
+      if (!(await evaluate(cdp, `!!document.querySelector('[role=note]')?.textContent.includes('AI-Router')`))) throw new Error('the screen does not say AI-Router cannot be reached');
+      await sleep(300);
     },
   },
   // Saved from the middle of the form: the bar stays at the bottom of the
