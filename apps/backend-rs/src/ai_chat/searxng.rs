@@ -339,7 +339,7 @@ async fn attach_thumbnails(
         if !state.chat_files.write_bytes(&turn.session_id, &id, &copy.bytes).await {
             continue;
         }
-        let name = format!("{}{}.webp", super::chat_files::SEARCH_THUMBNAIL_PREFIX, index + 1);
+        let name = format!("{}{}.webp", super::ports::SEARCH_THUMBNAIL_PREFIX, index + 1);
         let filed = state
             .chat_files
             .append(&turn.assistant_message_id, Some(&id), "image", &name, copy.mime, copy.bytes.len() as i64);

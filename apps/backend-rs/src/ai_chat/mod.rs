@@ -138,334 +138,9 @@ struct ChatAttachmentContext {
     camera: Option<String>,
 }
 
-#[derive(Debug, Clone)]
-struct ToolDef {
-    name: String,
-    description: String,
-    parameters: Value,
-    /// Whether the tool starts out named in one line instead of given in
-    /// full (`ToolSet`): the app's tools say it themselves (`HostToolSpec::defer`);
-    /// `None` leaves it to the table (a built-in tool's `defer`) and to the
-    /// rule for MCP tools.
-    defer: Option<bool>,
-}
-
-#[derive(Debug, Clone)]
-struct McpToolMapping {
-    /// The name the model sees (`mcp__<server>__<tool>`, with the suffix a
-    /// taken name gets): what a policy's `tools` names.
-    exposed_name: String,
-    server: String,
-    tool: String,
-    kind: String,
-    require_approval: bool,
-    /// The server's `readOnlyHint` for the tool (a meta-tool of the host is not).
-    read_only: bool,
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct ToolResult {
-    #[serde(rename = "type")]
-    event_type: String,
-    tool: String,
-    call_id: String,
-    step: usize,
-    content: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    summary: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    retryable: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    detail: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    duration_ms: Option<u128>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source_count: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    file_count: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    unit_count: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    mode: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty", default)]
-    sources: Vec<Value>,
-    #[serde(skip_serializing_if = "Vec::is_empty", default)]
-    images: Vec<Value>,
-    /// LLM 入力へ直接添付する base64 画像。イベント(SSE)には含めない。
-    #[serde(skip)]
-    llm_images: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pending_operation: Option<Value>,
-    /// Set when the pending operation ran without the user's click:
-    /// `full_access` or `always` (chat-agent-upgrade-2026-09-20.md).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    auto_approved: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    operation_result: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    raw: Option<Value>,
-    /// `error` told without what it quotes of a file, when it quotes any
-    /// (`EditError`). What the model is told on a row whose reads wait for a
-    /// click; the screen and the trace keep `error` whole. Not sent.
-    #[serde(skip)]
-    file_free_error: Option<String>,
-    /// The error is the loop guard's refusal, not a failure of the call.
-    /// Not sent.
-    #[serde(skip)]
-    repeated: bool,
-    /// What only some tools' results carry.
-    #[serde(flatten)]
-    payload: ToolPayload,
-}
-
-/// What only some tools' results carry (AR-56): the result was one struct of
-/// every tool's fields. Flattened into the event, so the screen reads the
-/// same fields.
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(untagged)]
-enum ToolPayload {
-    #[default]
-    Plain,
-    /// A high resolution's or a conversion's card, and the jobs it started.
-    Job(JobPayload),
-    /// A download's files.
-    Uploads(UploadsPayload),
-    /// What `run_code` ran and drew.
-    Code(CodePayload),
-    /// The frames `video_frames` took.
-    Frames(FramesPayload),
-    /// The files `present_files` shows.
-    Presented(PresentedPayload),
-    /// The page `create_simulation` filed in the conversation.
-    Simulation(SimulationPayload),
-    /// What a generation filed in the conversation (`output=chat`).
-    Generated(generation::GeneratedPayload),
-    /// The fields an app's tool gave its result for the screen, beyond the
-    /// ones every result has (`HostToolOutcome::Done::data`).
-    Fields(Map<String, Value>),
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-struct JobPayload {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source_uuid: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source_path: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source_label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    model_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    scale: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    target_format: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    save_to_storage: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    output_filename: Option<String>,
-    /// The first job's id, which the trace's card follows (an upscale's
-    /// progress).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    job_id: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    jobs: Vec<Value>,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-struct UploadsPayload {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    uploaded: Vec<Value>,
-    uploaded_count: usize,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-struct CodePayload {
-    /// The code `run_code` ran, so the screen can show what was executed.
-    code: String,
-    /// Pictures it drew, as rows pointing at the conversation's attachment
-    /// store. The bytes never ride in the trace: a JSON column over
-    /// `MAX_JSON_CHARS` is dropped whole on the way into SQLite.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    figures: Vec<Value>,
-    /// Whether its outputs go to storage (a card asks), when they were
-    /// asked to.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    save_to_storage: Option<bool>,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-struct FramesPayload {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    figures: Vec<Value>,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-struct PresentedPayload {
-    presented_files: Vec<Value>,
-}
-
-impl ToolResult {
-    fn ok(tool: &str, call_id: &str, step: usize, content: String) -> Self {
-        Self {
-            event_type: "tool_result".to_string(),
-            tool: tool.to_string(),
-            call_id: call_id.to_string(),
-            step,
-            content,
-            summary: None,
-            error: None,
-            retryable: None,
-            detail: None,
-            duration_ms: None,
-            source_count: None,
-            file_count: None,
-            unit_count: None,
-            mode: None,
-            sources: Vec::new(),
-            images: Vec::new(),
-            llm_images: Vec::new(),
-            pending_operation: None,
-            auto_approved: None,
-            operation_result: None,
-            raw: None,
-            file_free_error: None,
-            repeated: false,
-            payload: ToolPayload::Plain,
-        }
-    }
-
-    /// The files the result shows (`present_files`).
-    fn presented_files(&self) -> &[Value] {
-        match &self.payload {
-            ToolPayload::Presented(presented) => &presented.presented_files,
-            _ => &[],
-        }
-    }
-
-    /// A failed call, and whether the model may try it again
-    /// (`ToolError::kind`; AR-8).
-    fn err(tool: &str, call_id: &str, step: usize, error: impl Into<ToolError>) -> Self {
-        let error = error.into();
-        let message = shown_error(&error.message);
-        let mut out = Self::ok(tool, call_id, step, message.clone());
-        out.event_type = "tool_error".to_string();
-        out.error = Some(message);
-        out.retryable = Some(error.kind == Failure::Retryable);
-        out.repeated = error.kind == Failure::Repeated;
-        out
-    }
-
-    /// An edit that did not apply because of what the file holds.
-    fn err_of_file(tool: &str, call_id: &str, step: usize, error: &fs_helpers::EditError) -> Self {
-        let mut out = Self::err(tool, call_id, step, error.message.clone());
-        out.file_free_error = error.file_free.map(str::to_string);
-        out
-    }
-
-    /// A failure that quotes the user's files, and the same told without them.
-    fn err_without_content(tool: &str, call_id: &str, step: usize, message: String, without_content: String) -> Self {
-        let mut out = Self::err(tool, call_id, step, message);
-        out.file_free_error = Some(without_content);
-        out
-    }
-
-    /// The failure as the model is told it. A row whose reads wait for a
-    /// click is not told what the failure quotes of a file: that is a read
-    /// without a card (security-review-2026-10-10.md SD-66). Every place the
-    /// loop keeps a failure for the model asks here, so the same text is
-    /// told in each.
-    fn error_for_model(&self, confirm_reads: bool) -> Option<&str> {
-        let error = self.error.as_deref()?;
-        Some(self.file_free_error_for(confirm_reads).unwrap_or(error))
-    }
-
-    /// The sentence that stands in for the error, if one does on this row.
-    fn file_free_error_for(&self, confirm_reads: bool) -> Option<&str> {
-        self.file_free_error.as_deref().filter(|_| confirm_reads)
-    }
-
-    fn pending(
-        tool: &str,
-        call_id: &str,
-        step: usize,
-        content: String,
-        pending_operation: Value,
-    ) -> Self {
-        let mut out = Self::ok(tool, call_id, step, content);
-        out.pending_operation = Some(pending_operation);
-        out
-    }
-
-    fn into_event(self) -> Value {
-        serde_json::to_value(self).unwrap_or_else(|_| json!({}))
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-struct ChatSessionState {
-    sources: Vec<Value>,
-    presented_files: Vec<Value>,
-    tool_trace: Vec<Value>,
-    pending_operations: Vec<Value>,
-    /// The model's checklist for this turn (`todo_write`).
-    todos: Vec<Value>,
-    failed_calls: Vec<Value>,
-    /// Refuses a call that keeps failing with the same arguments.
-    repeat_guard: RepeatGuard,
-    /// File operations that failed and were not redone, checked before an
-    /// answer is taken as final (ai-chat-write-file-args-2026-09-27.md).
-    file_operations: FileOperationLedger,
-    final_answer: String,
-    mode: String,
-    /// The last step's token accounting, for the composer's context gauge.
-    context_usage: Option<ContextUsage>,
-    /// Language the user is reading the UI in; tool feedback that tells the
-    /// model how to phrase things back has to agree with the system prompt.
-    language: language::Language,
-    /// The conversation holds what a tool read (files, search results, MCP
-    /// results, attachments): from then on a web search is a card
-    /// (security-review-2026-10-07.md SC-51).
-    has_read: bool,
-    /// The row wants each read confirmed: what an edit card shows of the
-    /// file (its diff, a near match) is the user's, not the model's (SC-57).
-    confirm_reads: bool,
-    /// The questions this turn's follow-up answered or went past
-    /// (`ask_user`): asked again, they are refused.
-    answered_questions: AnsweredQuestions,
-}
-
-impl ChatSessionState {
-    /// Keeps a failed call where the loop tells the model of it again: the
-    /// ledger of unfinished work, the repeat guard (whose refusal repeats the
-    /// last error) and `failed_calls` (the next tool message's workflow state
-    /// and the retry reprompt). All three get the one text this row is told
-    /// (`ToolResult::error_for_model`); each of them used to take `error`
-    /// whole, and a miss that quoted the file went out through them after
-    /// the tool result itself had been cut (security-review-2026-10-10.md
-    /// SD-66).
-    fn note_failed_call(&mut self, call: &ToolCall, signature: String, result: &ToolResult) {
-        let Some(error) = result.error_for_model(self.confirm_reads).map(str::to_string) else {
-            return;
-        };
-        // A refused repeat: the failure it repeats is remembered already.
-        if !result.repeated {
-            self.file_operations.record(&call.name, &call.arguments, Some(&error));
-            self.repeat_guard.record_failure(signature, &error);
-        }
-        self.failed_calls.push(json!({
-            "tool": call.name,
-            "tool_call_id": call.id,
-            "arguments": call.arguments,
-            "error": error,
-            "retryable": result.retryable,
-        }));
-    }
-}
-
 mod agent_step;
 mod approval;
+mod args;
 mod ask_user;
 mod attachments;
 mod chat_file_jobs;
@@ -484,15 +159,18 @@ mod http_request;
 mod image_copy;
 mod live_turns;
 mod loop_guard;
+mod loop_support;
 mod mcp;
 mod media;
 mod music;
 mod operations;
+mod pending;
 mod persistence;
 mod prompt;
 mod run_code;
 mod provider;
 mod rag_search;
+mod result;
 
 mod runtime;
 mod safety;
@@ -516,9 +194,11 @@ mod uploads;
 mod util;
 mod voice;
 mod ytdlp_post;
+mod ytdlp_util;
 
 use agent_step::*;
 use approval::*;
+use args::*;
 use ask_user::*;
 use attachments::*;
 use config::*;
@@ -535,9 +215,11 @@ use live_turns::*;
 use ai_harness::{language, lines, ports};
 use language::ChatPhrases;
 use loop_guard::*;
+use loop_support::*;
 use mcp::*;
 use media::*;
 use operations::*;
+use pending::*;
 use persistence::*;
 use simulation::*;
 use tool_set::*;
@@ -554,6 +236,7 @@ pub(crate) use status_info::{
 use prompt::*;
 use run_code::*;
 use provider::*;
+use result::*;
 use rag_search::*;
 pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};
 pub(crate) use live_turns::{follow_turn, FollowRefusal};
@@ -581,6 +264,7 @@ pub(crate) use voice::{transcribe_voice, VoiceRefusal, MAX_VOICE_BYTES};
 #[cfg(test)]
 pub(crate) use voice::VoiceTranscript;
 use util::*;
+use ytdlp_util::*;
 use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_text};
 
 /// The chat's scratch directory (`$RAG_DATA_DIR/tmp/chat`): yt-dlp

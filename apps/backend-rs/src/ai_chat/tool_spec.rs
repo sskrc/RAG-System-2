@@ -381,7 +381,7 @@ impl Tool {
             Tool::RunCode => ToolSpec {
                 defer: true,
                 guide: &["run_code は、桁数の多い計算・集計・統計・日付の計算や、数値を図にして見せたいときに使ってください。暗算で数字を出さずコードで確かめる方が確実です。図はファイル名だけで保存すると (plt.savefig(\"chart.png\")) 会話に表示されます。入力も同じディレクトリに置かれるのでファイル名だけで開けます。ネットワークは使えず、ストレージのファイルは input_files で渡したものだけが読めます。"],
-                ..row("run_code", P::Code, Code, Switch::CodeSandbox, defs::run_code, Detail::Own(super::runtime::run_code_call_detail), Dropped)
+                ..row("run_code", P::Code, Code, Switch::CodeSandbox, defs::run_code, Detail::Own(run_code_call_detail), Dropped)
             },
             Tool::MediaTranscript => ToolSpec {
                 guide: &["音声・動画の中身 (何を話しているか・要約・議事録・何分ごろの話か) は media_transcript で時刻付きの文字起こしを読んでください。長いものは start / end / query で必要な範囲だけ読みます。"],

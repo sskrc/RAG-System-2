@@ -272,7 +272,7 @@ pub(super) async fn until_turn_stopped() {
 
 /// What a call that was running when it was stopped reports.
 pub(super) fn stopped_error() -> ToolError {
-    ToolError::final_error(super::runtime::STOPPED_TOOL_ERROR)
+    ToolError::final_error(STOPPED_TOOL_ERROR)
 }
 
 /// `work`, unless the turn this task runs is stopped first (or was already):
@@ -1255,7 +1255,7 @@ mod turn_guard_tests {
             .await
             .expect("the call ended at the stop")
             .unwrap();
-        assert_eq!(outcome.unwrap_err().message, super::super::runtime::STOPPED_TOOL_ERROR);
+        assert_eq!(outcome.unwrap_err().message, super::STOPPED_TOOL_ERROR);
         for _ in 0..100 {
             if !pid_alive(leader) && !pid_alive(grandchild) {
                 break;

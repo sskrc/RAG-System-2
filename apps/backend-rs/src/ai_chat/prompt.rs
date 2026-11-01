@@ -520,7 +520,7 @@ pub(super) fn request_message_content(
             let reference = ids
                 .get(at)
                 .filter(|id| !id.is_empty())
-                .map(|id| format!(" {}", super::chat_files::reference(id)))
+                .map(|id| format!(" {}", super::ports::reference(id)))
                 .unwrap_or_default();
             format!(
                 "{}. {} ({}, {} bytes){reference}",
@@ -591,12 +591,7 @@ mod tests {
         );
         set_pending_diff(&mut pending, "給与 900 万円\n", "x\n");
         let card = ToolResult::pending("edit_file_lines", "c1", 1, "置換".to_string(), pending);
-        let miss = ToolResult::err_of_file(
-            "edit_file_replace",
-            "c2",
-            1,
-            &EditError::of_file(format!("{SEARCH_NOT_FOUND}。空白/インデントだけが異なる箇所が 1〜1 行目にあります。実際のテキスト:\n給与 900 万円\nread_file の内容と一致する文字列を search に指定してください。")),
-        );
+        let miss = EditError::of_file(format!("{SEARCH_NOT_FOUND}。空白/インデントだけが異なる箇所が 1〜1 行目にあります。実際のテキスト:\n給与 900 万円\nread_file の内容と一致する文字列を search に指定してください。")).result("edit_file_replace", "c2", 1);
         let mut ctx = ChatSessionState::default();
         let shown = |result: &ToolResult, ctx: &ChatSessionState| tool_result_message(result, ctx)["content"].as_str().unwrap().to_string();
         assert!(shown(&card, &ctx).contains("給与 900 万円"));
@@ -616,12 +611,7 @@ mod tests {
     /// row that does not confirm reads gets the whole message in each.
     #[test]
     fn a_miss_of_the_file_reaches_the_model_as_one_sentence_in_every_place() {
-        let miss = ToolResult::err_of_file(
-            "edit_file_replace",
-            "c1",
-            1,
-            &EditError::of_file(format!("{SEARCH_NOT_FOUND}。類似する箇所 (3行目付近):\n3: 給与 900 万円")),
-        );
+        let miss = EditError::of_file(format!("{SEARCH_NOT_FOUND}。類似する箇所 (3行目付近):\n3: 給与 900 万円")).result("edit_file_replace", "c1", 1);
         let call = ToolCall {
             id: "c1".to_string(),
             name: "edit_file_replace".to_string(),
@@ -637,7 +627,7 @@ mod tests {
                 ("tool message", tool_result_message(&miss, &ctx).to_string()),
                 ("repeat guard", ctx.repeat_guard.refusal(&call.name, &signature).unwrap().message),
                 ("unfinished work", unfinished_work_reprompt(&ctx.file_operations, &[], ctx.language).unwrap().to_string()),
-                ("retry reprompt", super::runtime::retryable_tool_error_reprompt(&ctx).to_string()),
+                ("retry reprompt", retryable_tool_error_reprompt(&ctx).to_string()),
             ];
             for (place, text) in &told {
                 assert_eq!(text.contains("給与"), !confirm_reads, "{place}: {text}");

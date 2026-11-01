@@ -177,7 +177,7 @@ pub(super) fn edit_error_outcome(
     error: EditError,
 ) -> Result<ToolResult, ToolError> {
     if error.file_free.is_some() {
-        Ok(ToolResult::err_of_file(&call.name, &call.id, step, &error))
+        Ok(error.result(&call.name, &call.id, step))
     } else {
         Err(error.message.into())
     }

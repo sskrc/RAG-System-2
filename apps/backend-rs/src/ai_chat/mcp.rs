@@ -1,4 +1,17 @@
 use super::*;
+
+#[derive(Debug, Clone)]
+pub struct McpToolMapping {
+    /// The name the model sees (`mcp__<server>__<tool>`, with the suffix a
+    /// taken name gets): what a policy's `tools` names.
+    pub exposed_name: String,
+    pub server: String,
+    pub tool: String,
+    pub kind: String,
+    pub require_approval: bool,
+    /// The server's `readOnlyHint` for the tool (a meta-tool of the host is not).
+    pub read_only: bool,
+}
 use crate::common::env::{env_optional_f64, env_optional_string, env_string};
 use crate::common::tool_policy::{mcp_provider, ToolPolicy};
 use rust_mcp_sdk::error::McpSdkError;
@@ -2214,7 +2227,7 @@ async fn file_media(sink: Option<&McpSink<'_>>, media: Vec<McpMedia>) -> FiledMe
             let name = format!("mcp-audio-{number}.{extension}");
             match keep(sink, "document", &name, mime, &bytes).await {
                 Some(file) => {
-                    let reference = super::chat_files::reference(file["id"].as_str().unwrap_or(""));
+                    let reference = super::ports::reference(file["id"].as_str().unwrap_or(""));
                     filed.notes.push(format!(
                         "音声 {name} ({mime}、{} bytes) をチャット欄に出しました ({reference})。音声の中身はモデルには渡していません。文字にするなら media_transcript に {reference} を渡します。",
                         bytes.len(),
@@ -2244,7 +2257,7 @@ async fn file_media(sink: Option<&McpSink<'_>>, media: Vec<McpMedia>) -> FiledMe
         if let Some(file) = keep(sink, "image", &name, copy.mime, &copy.bytes).await {
             filed.notes.push(format!(
                 "画像 {name} をチャット欄に出しました ({})。",
-                super::chat_files::reference(file["id"].as_str().unwrap_or(""))
+                super::ports::reference(file["id"].as_str().unwrap_or(""))
             ));
             filed.generated.push(file);
         }

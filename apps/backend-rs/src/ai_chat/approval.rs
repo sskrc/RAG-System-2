@@ -788,7 +788,7 @@ mod stopped_card_tests {
         let (settled, still_pending) =
             run_turn_stoppable(stop, settle_pending_result(&state, 1000, &everything, None, result)).await;
         assert!(still_pending.is_none());
-        assert_eq!(settled.error.as_deref(), Some(super::super::runtime::STOPPED_TOOL_ERROR), "{settled:?}");
+        assert_eq!(settled.error.as_deref(), Some(STOPPED_TOOL_ERROR), "{settled:?}");
     }
 }
 

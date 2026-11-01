@@ -99,9 +99,9 @@ mod loop_boundary {
     /// The loop's files, under `src/ai_chat/` (and the helpers it shares that
     /// need nothing of the server).
     const LOOP: &[&str] = &[
-        "agent_step", "approval", "ask_user", "config", "events", "followup", "host_tools", "http_request", "image_copy",
-        "loop_guard", "mcp", "prompt", "provider", "schema", "searxng", "simulation", "subagent", "todo_tool", "tool_set", "tool_spec",
-        "trace", "turn_loop", "util",
+        "agent_step", "approval", "args", "ask_user", "config", "events", "followup", "host_tools", "http_request", "image_copy",
+        "loop_guard", "loop_support", "mcp", "pending", "prompt", "provider", "result", "schema", "searxng", "simulation", "subagent",
+        "todo_tool", "tool_set", "tool_spec", "trace", "turn_loop", "util",
     ];
 
     /// The files on the server's side, which the loop does not name (it is
@@ -116,7 +116,7 @@ mod loop_boundary {
     const SERVER_SIDE: &[&str] = &[
         "attachments", "chat_file_jobs", "chat_files", "context", "edit_match", "fs_helpers", "fs_host", "generation", "grep_tool", "live_turns",
         "media", "mod", "music", "operations", "persistence", "rag_search", "run_code", "runtime", "safety", "separation", "server_ports",
-        "status_payload", "text_diff", "tools", "turn_driver", "uploads", "voice", "ytdlp_post",
+        "status_payload", "text_diff", "tools", "turn_driver", "uploads", "voice", "ytdlp_post", "ytdlp_util",
     ];
 
     /// The server's handles, and the driver's functions that read or write the

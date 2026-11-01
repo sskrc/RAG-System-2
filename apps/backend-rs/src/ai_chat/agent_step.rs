@@ -18,10 +18,6 @@
 //! in a row: they start together, and their results are taken in the order
 //! they were called (`Batch`, ai-router-2026-11-01.md A4).
 
-use super::runtime::{
-    event_result_for_user, generic_tool_result_reprompt, is_generic_help_reply, retryable_tool_error_reprompt,
-    should_merge_sources, take_back_draft, tool_call_detail,
-};
 use super::*;
 use crate::common::config::LlmModel;
 

@@ -14,12 +14,7 @@
 use super::ports::{ListedFile, Maker};
 use super::*;
 
-/// The head of the name a tool is given in place of a path.
-pub(super) const PREFIX: &str = "chat:";
-
-/// The name the pictures of a web search's results are filed under; they are
-/// the search's own thumbnails, not files of the conversation.
-pub(super) const SEARCH_THUMBNAIL_PREFIX: &str = "search-thumbnail-";
+pub(super) use super::ports::{reference, PREFIX, SEARCH_THUMBNAIL_PREFIX};
 
 /// How many of the files made or sent before this turn are named in the
 /// turn's prompt; `list_chat_files` has them all.
@@ -50,10 +45,6 @@ impl ChatFile {
     pub(super) fn extension(&self) -> String {
         file_ext_lower(&self.name)
     }
-}
-
-pub(super) fn reference(id: &str) -> String {
-    format!("{PREFIX}{id}")
 }
 
 /// The id of a `chat:<id>` target; `None` for a path.
@@ -214,7 +205,7 @@ pub(super) async fn read_text(file: &ChatFile, max_chars: usize) -> Result<Strin
     if is_document_extension(&ext) {
         // Its words, not its bytes (a PDF's bytes are no text), whatever MIME
         // type it was sent as.
-        let bytes = super::fs_helpers::read_capped(&file.path, super::fs_helpers::read_tool_max_file_bytes())
+        let bytes = super::args::read_capped(&file.path, super::fs_helpers::read_tool_max_file_bytes())
             .await
             .map_err(ToolError::final_error)?;
         return super::attachments::document_words(&file.name, bytes, max_chars).await.map_err(ToolError::final_error);

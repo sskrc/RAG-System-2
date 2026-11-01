@@ -16,7 +16,7 @@
 //! `done`) do not: what is between the answer and them (a title the model
 //! gives the conversation) is the driver's, and they follow it.
 
-use super::runtime::{agent_max_steps, send_metadata_and_done, take_back_draft};
+
 use super::*;
 
 /// The conversation a turn runs in, as the loop needs to know it: whose
@@ -72,9 +72,9 @@ pub(super) struct TurnInput<'a> {
     pub window: Option<u64>,
     /// The user's own instructions to the model.
     pub instructions: Option<String>,
-    /// The ids this turn's attachments have, which the note of the files of
-    /// the earlier turns leaves out.
-    pub attachment_ids: &'a [String],
+    /// The note of the files the conversation held before this turn, by id:
+    /// its own message ahead of this turn's.
+    pub files_note: Option<String>,
     /// The conversation holds what a tool read before this turn: an
     /// attachment, a card's result, or a flag it had (SC-51).
     pub has_read: bool,
@@ -143,7 +143,7 @@ pub(super) async fn run_turn(state: &ChatContext, input: TurnInput<'_>, tx: &mps
         previous,
         window,
         instructions,
-        attachment_ids,
+        files_note,
         has_read,
         note,
     } = input;
@@ -181,7 +181,7 @@ pub(super) async fn run_turn(state: &ChatContext, input: TurnInput<'_>, tx: &mps
     // message ahead of this turn's, and not kept in the history, so the
     // earlier messages are not rewritten (a thinking signature binds to
     // them). It is the same all through the turn.
-    if let Some(note) = conversation.and_then(|conversation| super::chat_files::recent_note(state, uid, &conversation.session_id, attachment_ids)) {
+    if let Some(note) = &files_note {
         messages.push(json!({"role": "user", "content": note}));
     }
     if let Some(note) = &selected_note {
@@ -473,7 +473,7 @@ mod tests {
             previous,
             window: None,
             instructions: None,
-            attachment_ids: &[],
+            files_note: None,
             has_read: false,
             note: RequestNote::default(),
         }
@@ -597,10 +597,11 @@ mod tests {
         );
     }
 
-    /// The files of the conversation the loop tells the model of come through
-    /// the files it is given.
+    /// The note of the conversation's files, which the driver made of the files
+    /// store, is a message of its own ahead of the user's: the loop reads no
+    /// files store for it.
     #[tokio::test]
-    async fn the_files_the_model_is_told_of_come_through_the_files_the_loop_is_given() {
+    async fn the_note_of_the_files_the_loop_is_given_reaches_the_model() {
         let (base, seen) = recording_model(vec![json!({"content": "はい"})]).await;
         let files = Arc::new(OneFile::default());
         let state = state_on(&base, Default::default(), files.clone());
@@ -610,10 +611,11 @@ mod tests {
         let conversation = TurnRecord { session_id: "s1".into(), assistant_message_id: "m1".into() };
         let mut given = input(&models, &approval, Vec::new(), "続きです");
         given.conversation = Some(&conversation);
+        given.files_note = Some("この会話のファイル: chat:f1 memo.txt".to_string());
 
         run_turn(&state, given, &tx).await;
 
-        assert_eq!(*files.listed.lock().unwrap(), vec![(1000, "s1".to_string())]);
+        assert!(files.listed.lock().unwrap().is_empty(), "the loop lists no files itself");
         let sent = seen.lock().unwrap()[0]["messages"].to_string();
         assert!(sent.contains("chat:f1") && sent.contains("memo.txt"), "{sent}");
     }

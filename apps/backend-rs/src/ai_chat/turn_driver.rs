@@ -182,7 +182,7 @@ impl TurnDriver {
                 previous,
                 window,
                 instructions: custom_instructions_for(&state, uid),
-                attachment_ids: &attachment_ids,
+                files_note: turn.as_ref().and_then(|turn| super::chat_files::recent_note(&state, uid, &turn.record.session_id, &attachment_ids)),
                 has_read,
                 note: RequestNote {
                     session_id: request.session_id.clone(),
