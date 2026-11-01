@@ -14,21 +14,24 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, AudioLines, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, FilePen, FileText, FileVideo, FolderInput, Globe, Image as ImageIcon, Layers, ListChecks, Loader2, MessageCircleQuestion, Music, Plug, ShieldCheck, Sparkles, Wrench, X, type LucideIcon } from 'lucide-react';
+import { AudioLines, Bot, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, FilePen, FileText, FileVideo, FolderInput, Globe, Image as ImageIcon, Layers, ListChecks, Loader2, MessageCircleQuestion, Music, Plug, Sparkles, Wrench, type LucideIcon } from 'lucide-react';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { useChatPictures } from './chatImagePolicy';
 import { useChatTransport } from './chatTransport';
 import ZoomableImage from '../common/ZoomableImage';
 import SimulationCard from './SimulationCard';
-import { CodeBlock, DiffBlock } from './CodeBlock';
+import { CodeBlock } from './CodeBlock';
 import MessageAttachments from './MessageAttachments';
 import type { ChatAttachment, Message, RunCodeFigure, ToolTraceItem } from './chatTypes';
 import { drawnSearchImages, generatedFilesOf } from './chatMessages';
 import { jobOutputAttachments } from './chatAttachments';
 import type { JobRow } from './useJobRows';
-import { alwaysAllowKey, collapsedArguments, type QuestionAnswer } from './operationFollowUp';
+import type { QuestionAnswer } from './operationFollowUp';
 import { isQuestionCard } from './askUser';
 import { QuestionCard, QuestionOutcome } from './QuestionCard';
+import ApprovalCardView from './ApprovalCard';
+import { CardTarget, DiffPreview } from './CardBlocks';
+import { useOpenPanels } from './openPanels';
 import { CHAT_TOOLS, type ToolClass, type ToolJob } from '../../types/chatTools.generated';
 import { StreamedThinking } from './ThinkingPanel';
 import { awaitsUser, callEntries, durationText, foldRuns, operationStatus, runSummary, toolNameKey, type TimelineEntry } from './traceTimeline';
@@ -93,17 +96,6 @@ const generatedAttachment = (file: RunCodeFigure, attachmentUrl: (id: string) =>
     size: file.size,
     previewUrl: attachmentUrl(file.id),
 });
-
-/** Which of a message's panels are open, by key; the toggle opens a closed one and closes an open one. */
-const useOpenPanels = () => {
-    const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
-    const toggle = (key: string) => setOpen((prev) => {
-        const next = new Set(prev);
-        if (!next.delete(key)) next.add(key);
-        return next;
-    });
-    return { isOpen: (key: string) => open.has(key), toggle };
-};
 
 // The model's checklist (`todo_write`), above the tool trace.
 export const TodoList: React.FC<{ message: Message }> = ({ message }) => {
@@ -281,67 +273,10 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         );
     };
 
-    // The change a pending edit would make, as the server's unified diff
-    // (chat-agent-upgrade-2026-09-20.md). Collapsed past a few lines.
-    const renderDiff = (diff: string, key: string, added?: number, removed?: number) => {
-        const lines = diff.split('\n');
-        const expanded = panels.isOpen(key);
-        const limit = 8;
-        const shown = expanded ? lines : lines.slice(0, limit);
-        return (
-            <div className={styles.diffBlock}>
-                <div className={styles.diffHeader}>
-                    <span>{t('chat.operations.diff')}</span>
-                    {(typeof added === 'number' || typeof removed === 'number') && (
-                        <span>{t('chat.operations.lineCounts', { added: added ?? 0, removed: removed ?? 0 })}</span>
-                    )}
-                    {lines.length > limit && (
-                        <button
-                            type="button"
-                            className="ui-quiet-action"
-                            onClick={() => panels.toggle(key)}
-                            aria-expanded={expanded}
-                        >
-                            {expanded ? t('chat.operations.hideDiff') : t('chat.operations.showDiff', { count: lines.length })}
-                        </button>
-                    )}
-                </div>
-                <DiffBlock lines={shown} hidden={expanded ? 0 : Math.max(lines.length - limit, 0)} />
-            </div>
-        );
-    };
-
-    // What a call would send (an MCP tool's arguments, as the server wrote
-    // them for the card), so the click is made knowing it
-    // (security-review-2026-10-06.md SR-26). Collapsed past a few lines or
-    // characters; the whole text is a click away, in a box that wraps.
-    const renderArguments = (text: string, key: string) => {
-        const lines = text.split('\n');
-        const expanded = panels.isOpen(key);
-        const collapsed = collapsedArguments(text);
-        return (
-            <div className={styles.argumentsBlock}>
-                <div className={styles.argumentsHeader}>
-                    <span>{t('chat.operations.arguments')}</span>
-                    {collapsed !== null && (
-                        <button
-                            type="button"
-                            className="ui-quiet-action"
-                            onClick={() => panels.toggle(key)}
-                            aria-expanded={expanded}
-                        >
-                            {expanded ? t('chat.operations.hideArguments') : t('chat.operations.showArguments', { count: lines.length })}
-                        </button>
-                    )}
-                </div>
-                <CodeBlock kind="output">{expanded || collapsed === null ? text : collapsed}</CodeBlock>
-            </div>
-        );
-    };
-
     // The card of an operation that waits for the user's click, or runs
-    // after it. Settled, it is its call's line: what it did opens from the
-    // line (renderOperationOutcome), a refusal or a failure is said under it.
+    // after it (ApprovalCard.tsx). Settled, it is its call's line: what it
+    // did opens from the line (renderOperationOutcome), a refusal or a
+    // failure is said under it.
     const renderOperationCard = (trace: ToolTraceItem, traceIndex: number, nested = false) => {
         const status = operationStatus(trace);
         if (!awaitsUser(status)) return null;
@@ -350,81 +285,17 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         if (isQuestionCard(operation)) {
             return operation && !nested ? <QuestionCard operation={operation} onAnswer={onAnswerQuestion} /> : null;
         }
-        const preview = (operation?.preview || {}) as Record<string, unknown>;
-        const previewSummary = typeof preview.summary === 'string' ? preview.summary : '';
-        const warning = typeof preview.warning === 'string' && preview.warning
-            ? preview.warning
-            : (operation?.kind === 'delete_file' ? t('chat.operations.deleteWarning') : '');
-        const busy = status === 'executing';
-        const diffKey = `${traceIndex}:${trace.agent_id || 'main'}:diff`;
-        const argumentsKey = `${traceIndex}:${trace.agent_id || 'main'}:arguments`;
-
         return (
-            <div className={styles.operationCard}>
-                <div className={styles.operationHeader}>
-                    {busy ? <Loader2 size={13} className="animate-spin" /> : <AlertTriangle size={13} />}
-                    <span>{busy ? t('chat.operations.executing') : t('chat.operations.pending')}</span>
-                </div>
-                {(previewSummary || trace.operation_summary) && (
-                    <div className={styles.operationSummary}>
-                        {previewSummary || trace.operation_summary}
-                    </div>
-                )}
-                {typeof preview.diff === 'string' && preview.diff.trim() && renderDiff(
-                    preview.diff,
-                    diffKey,
-                    typeof preview.added_lines === 'number' ? preview.added_lines : undefined,
-                    typeof preview.removed_lines === 'number' ? preview.removed_lines : undefined,
-                )}
-                {typeof preview.arguments === 'string' && preview.arguments.trim() && renderArguments(preview.arguments, argumentsKey)}
-                {warning && (
-                    <div className={styles.operationWarning}>{warning}</div>
-                )}
-                {operation?.target?.path && (
-                    <div className={styles.operationTarget}>
-                        {t('chat.operations.target')}: {operation.target.path}
-                    </div>
-                )}
-                {operation && !busy && nested && (
-                    <div className={styles.nestedPendingNote}>{t('chat.operations.nestedPending')}</div>
-                )}
-                {operation && !busy && !nested && (
-                    <div className={styles.operationActions}>
-                        <button
-                            type="button"
-                            onClick={() => void onExecuteOperation(operation)}
-                            className={styles.executeButton}
-                        >
-                            <Check size={13} />
-                            {t('chat.operations.execute')}
-                        </button>
-                        {alwaysAllowKey(operation) && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    onAllowKindAlways(alwaysAllowKey(operation));
-                                    void onExecuteOperation(operation);
-                                }}
-                                title={operation.kind === 'mcp_call'
-                                    ? t('chat.operations.alwaysAllowToolHint', { tool: operation.target?.path || '' })
-                                    : t('chat.operations.alwaysAllowHint')}
-                                className={styles.alwaysAllowButton}
-                            >
-                                <ShieldCheck size={13} />
-                                {t('chat.operations.alwaysAllow')}
-                            </button>
-                        )}
-                        <button
-                            type="button"
-                            onClick={() => onRejectOperation(operation)}
-                            className={styles.rejectButton}
-                        >
-                            <X size={13} />
-                            {t('chat.operations.reject')}
-                        </button>
-                    </div>
-                )}
-            </div>
+            <ApprovalCardView
+                trace={trace}
+                panelKey={`${traceIndex}:${trace.agent_id || 'main'}`}
+                panels={panels}
+                busy={status === 'executing'}
+                nested={nested}
+                onExecute={onExecuteOperation}
+                onReject={onRejectOperation}
+                onAllowKindAlways={onAllowKindAlways}
+            />
         );
     };
 
@@ -441,16 +312,17 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         return (
             <>
                 {summary && <div>{summary}</div>}
-                {diff && renderDiff(
-                    diff,
-                    `${traceIndex}:${trace.agent_id || 'main'}:diff`,
-                    typeof preview.added_lines === 'number' ? preview.added_lines : undefined,
-                    typeof preview.removed_lines === 'number' ? preview.removed_lines : undefined,
+                {diff && (
+                    <DiffPreview
+                        diff={diff}
+                        panelKey={`${traceIndex}:${trace.agent_id || 'main'}:diff`}
+                        panels={panels}
+                        added={typeof preview.added_lines === 'number' ? preview.added_lines : undefined}
+                        removed={typeof preview.removed_lines === 'number' ? preview.removed_lines : undefined}
+                    />
                 )}
                 {path && (
-                    <div className={styles.operationTarget}>
-                        {t(status === 'executed' ? 'chat.operations.resultPath' : 'chat.operations.target')}: {path}
-                    </div>
+                    <CardTarget label={t(status === 'executed' ? 'chat.operations.resultPath' : 'chat.operations.target')}>{path}</CardTarget>
                 )}
             </>
         );

@@ -12,5 +12,6 @@ export const fakeChatHost = (overrides: Partial<ChatHost> = {}): ChatHost => ({
     PresentedThumbnailSync: () => null,
     BackLayer: ({ children }) => children(() => {}),
     openInExplorer: () => {},
+    cardKinds: {},
     ...overrides,
 });

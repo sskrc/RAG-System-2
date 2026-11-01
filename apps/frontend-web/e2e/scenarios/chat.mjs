@@ -291,7 +291,7 @@ const opsConversation = conversation('c-ops', 'ファイル操作の確認', [
   A('3 つの操作の確認をお願いします。ほかの操作は済ませました。', {
     tool_trace: [
       { type: 'tool_result', tool: 'edit_file', call_id: 'o1', step: 1, label: 'edit_file', detail: '/docs/notes.md',
-        pending_operation: op('op-1', 'edit_file', '/docs/notes.md', { summary: 'notes.md の見出しと決定事項を直します', diff: DIFF_LONG, added_lines: 3, removed_lines: 2 }),
+        pending_operation: op('op-1', 'edit_file_replace', '/docs/notes.md', { summary: 'notes.md の見出しと決定事項を直します', diff: DIFF_LONG, added_lines: 3, removed_lines: 2 }),
         operation_status: 'pending' },
       { type: 'tool_result', tool: 'mcp_call', call_id: 'o2', step: 1, label: 'github.create_issue',
         pending_operation: op('op-2', 'mcp_call', 'github.create_issue', { summary: 'GitHub に issue を 1 件作ります', arguments: MCP_ARGUMENTS }, { approval_key: 'mcp:github:create_issue' }),
@@ -321,7 +321,7 @@ const opsConversation = conversation('c-ops', 'ファイル操作の確認', [
           { type: 'tool_start', tool: 'read_file', call_id: 'a1-1', agent_id: 'a1', label: 'read_file', detail: '/docs/2026-10-13.md' },
           { type: 'tool_result', tool: 'read_file', call_id: 'a1-1', agent_id: 'a1', label: 'read_file', detail: '/docs/2026-10-13.md', summary: '42 行', duration_ms: 18 },
           { type: 'tool_result', tool: 'edit_file', call_id: 'a1-2', agent_id: 'a1', label: 'edit_file', detail: '/docs/2026-10-13.md',
-            pending_operation: op('op-a1', 'edit_file', '/docs/2026-10-13.md', { summary: '誤字を 1 か所直します', diff: DIFF_SHORT, added_lines: 1, removed_lines: 1 }),
+            pending_operation: op('op-a1', 'edit_file_replace', '/docs/2026-10-13.md', { summary: '誤字を 1 か所直します', diff: DIFF_SHORT, added_lines: 1, removed_lines: 1 }),
             operation_status: 'pending' },
         ] },
       { type: 'subagent', tool: 'task', agent_id: 'a2', label: '録画を調べる', step: 3, call_id: 'o10',
@@ -331,6 +331,36 @@ const opsConversation = conversation('c-ops', 'ファイル操作の確認', [
         subagent: { description: 'Web で調べる', agent: 'general', model_id: 'row-api', model_label: 'GPT-4.1 mini', status: 'error', steps: 1, tool_calls: 0,
           error: 'モデルの応答がタイムアウトしました' },
         children: [] },
+    ],
+  }),
+]);
+
+// F4: the cards of an app's own tool (kind `host_tool`), drawn generically from
+// `title`, `summary` and `preview`: a diff, markdown, JSON (the values of
+// secret-looking keys hidden) and a long text folded. The last one names a
+// kind of its own that nobody registered, so it is generic too.
+const hostCard = (id, card, extra = {}) => ({
+  type: 'tool_result', tool: 'notes_save', call_id: `h-${id}`, step: 1, label: card.title, content: '確認待ちです。',
+  pending_operation: {
+    operation_id: id, kind: 'host_tool', approval_key: `host:notes:${card.approval_key ?? 'notes_save'}`,
+    target: { path: '', name: card.title }, preview: { summary: card.summary, warning: '' },
+    card: { ...card, approval_key: `host:notes:${card.approval_key ?? 'notes_save'}` },
+  },
+  operation_status: 'pending', ...extra,
+});
+const LONG_NOTE = Array.from({ length: 20 }, (_, i) => `${i + 1}. 来週の準備: 項目 ${i + 1}`).join('\n');
+const genericCardsConversation = conversation('c-generic-cards', 'アプリのツールの確認', [
+  U('メモを直して、送って、保存して'),
+  A('4 つの操作の確認をお願いします。', {
+    tool_trace: [
+      hostCard('hc-1', { title: 'メモを直す', summary: '買い物メモの 1 行を直します', approval_key: 'edit',
+        preview: { format: 'diff', body: '--- a/買い物.md\n+++ b/買い物.md\n@@ -1,3 +1,3 @@\n # 買い物\n-牛乳\n+豆乳\n 卵' } }),
+      hostCard('hc-2', { title: 'メモを共有する', summary: '議事録を 1 人に送ります', approval_key: 'share',
+        preview: { format: 'markdown', body: '## 議事録\n\n- 予算は **10/20** に確定\n- 次回は 10/27\n\n`share` で送ります。' } }),
+      hostCard('hc-3', { title: 'Webhook を呼ぶ', summary: '外部の URL に送ります', approval_key: 'hook',
+        preview: { format: 'json', body: JSON.stringify({ url: 'https://example.com/hook', method: 'POST', api_key: 'sk-live-0123456789', headers: { Authorization: 'Bearer abcdef' }, body: { text: '終わりました' } }, null, 2) } }),
+      hostCard('hc-4', { title: '準備の一覧を保存する', summary: '20 項目のメモを新しく作ります', approval_key: 'save', kind: 'note_save', fields: { id: 4 },
+        preview: { format: 'text', body: LONG_NOTE } }),
     ],
   }),
 ]);
@@ -721,6 +751,25 @@ export const chatScenarios = {
     path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: questionConversation }), ready: threadReady(2),
     act: async (cdp) => {
       await must(cdp, `document.querySelectorAll('fieldset').length === 3`, 'question card');
+    },
+  },
+  // F4: an app's cards drawn generically (diff, markdown, JSON with secrets
+  // hidden, a long text folded and then opened).
+  'ch-generic-cards': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: genericCardsConversation }), ready: threadReady(2),
+    act: async (cdp) => {
+      await must(cdp, `document.querySelectorAll('[class*=operationCard]').length === 4`, 'four cards');
+      await must(cdp, `!document.body.innerText.includes('sk-live-0123456789') && !document.body.innerText.includes('Bearer abcdef')`, 'secrets hidden');
+      await jsClick(cdp, byButtonText('全部表示 (20 行)'));
+      await must(cdp, `document.body.innerText.includes('項目 20')`, 'long text opened');
+      await imagesSettled(cdp);
+    },
+  },
+  'ch-generic-cards-mobile': {
+    path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: genericCardsConversation }), ready: threadReady(2),
+    act: async (cdp) => {
+      await must(cdp, `document.querySelectorAll('[class*=operationCard]').length === 4`, 'four cards');
+      await imagesSettled(cdp);
     },
   },
   'ch-ops': {

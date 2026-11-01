@@ -1,7 +1,9 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import type { Inode } from '../../types';
 import type { JobKind, UserJob } from '../../types/userJobs.generated';
-import type { PresentedFileItem } from './chatTypes';
+import type { ApprovalCard } from '../../types/hostTools.generated';
+import type { OpenPanels } from './openPanels';
+import type { PendingOperation, PresentedFileItem, ToolTraceItem } from './chatTypes';
 
 /**
  * What the chat asks of the app it sits in (ai-router-2026-11-01.md, F1).
@@ -87,6 +89,31 @@ export interface ChatBackLayerProps {
     children: (close: () => void) => ReactNode;
 }
 
+/**
+ * What an app's own way of drawing a kind of card is given (F4). It draws the
+ * card between the header and the buttons, which are the chat's: a card is
+ * answered the same way whoever drew it.
+ */
+export interface ChatCardBodyProps {
+    /** The operation as the server sent it. Its own fields (`preview`, `target`, `card.fields`) are what an app's kind draws from. */
+    operation: PendingOperation;
+    /** The card in the one shape every app's card has (`cardOf`); an app's kind may leave it unread. */
+    card: ApprovalCard;
+    /** The call's line, for what it said of the operation (`operation_summary`). */
+    trace: ToolTraceItem;
+    /** Where a fold of this card is kept in `panels` (add a suffix for each fold the card has). */
+    panelKey: string;
+    panels: OpenPanels;
+}
+
+/**
+ * The kinds of card an app draws itself, by kind: an operation's `kind`
+ * (`edit_file_replace`), or for a card of the app's own tool the `kind` the
+ * app gave it (`ApprovalCard::kind`). A kind that is not here is drawn
+ * generically from the card's `title`, `summary` and `preview` (`ApprovalCardView`).
+ */
+export type ChatCardKinds = Readonly<Record<string, ComponentType<ChatCardBodyProps>>>;
+
 export interface ChatHost {
     user: ChatHostUser | null;
     /** Whether the app lets a turn run with full access (an administrator can take it away). */
@@ -106,6 +133,8 @@ export interface ChatHost {
     BackLayer: ComponentType<ChatBackLayerProps>;
     /** Show a file or a folder where the app lists its files. */
     openInExplorer: (file: PresentedFileItem) => void;
+    /** How the app draws its own kinds of approval card; every other kind is drawn generically. */
+    cardKinds: ChatCardKinds;
 }
 
 export const ChatHostContext = createContext<ChatHost | undefined>(undefined);

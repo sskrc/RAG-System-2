@@ -55,7 +55,7 @@ const simulationOf = (value: unknown): SimulationRef | undefined => {
 };
 
 /** Files a result filed in the conversation (a code run's figures, a generation's output). */
-const filesOf = (value: unknown): RunCodeFigure[] | undefined => (Array.isArray(value)
+export const filesOf = (value: unknown): RunCodeFigure[] | undefined => (Array.isArray(value)
     ? value.filter((file): file is RunCodeFigure => Boolean(record(file)) && typeof (file as JsonRecord).id === 'string')
     : undefined);
 

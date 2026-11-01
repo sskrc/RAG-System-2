@@ -7,6 +7,8 @@
  * stored as a `system` message, results and all.
  */
 
+import { HOST_TOOL_KIND } from './cardPreview';
+
 /**
  * How a card was answered: an operation's `approved` / `rejected` / `error`;
  * a question's (`ask_user`) `answered` on its card, or `skipped` by a message
@@ -28,13 +30,14 @@ export type OperationFollowUp = { operation_id: string; outcome: OperationOutcom
  * What "always allow" on a card remembers: the server's `approval_key` (an
  * MCP call's server and tool), else the kind (security-review-2026-10-06.md
  * SR-66). '' when there is nothing to remember: a bare `mcp_call` would let
- * one click allow every tool of every MCP server, and the server ignores it.
+ * one click allow every tool of every MCP server, a bare `host_tool` every
+ * tool of every app, and the server ignores both.
  */
 export const alwaysAllowKey = (operation: Record<string, unknown> | undefined): string => {
     const key = typeof operation?.approval_key === 'string' ? operation.approval_key.trim() : '';
     if (key) return key;
     const kind = typeof operation?.kind === 'string' ? operation.kind.trim() : '';
-    return kind === 'mcp_call' ? '' : kind;
+    return kind === 'mcp_call' || kind === HOST_TOOL_KIND ? '' : kind;
 };
 
 /**

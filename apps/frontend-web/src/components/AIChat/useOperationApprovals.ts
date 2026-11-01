@@ -2,6 +2,7 @@ import { useChatTransport } from './chatTransport';
 import useEventCallback from '../../hooks/useEventCallback';
 import type { SourceItem, ToolTraceItem } from './chatTypes';
 import { mergePresentedFiles, mergeSources, presentedFilesFromUploaded } from './chatMessages';
+import { filesOf } from './chatStreamEvents';
 import { chatJobId, type useChatJobs } from './useChatJobs';
 import type { useChatThread } from './useChatThread';
 import type { QuestionAnswer } from './operationFollowUp';
@@ -16,6 +17,16 @@ const str = (value: unknown) => (typeof value === 'string' && value ? value : un
 const firstList = (...values: unknown[]): Json[] => {
     const list = values.find(Array.isArray) as unknown[] | undefined;
     return (list ?? []).filter((item): item is Json => Boolean(item) && typeof item === 'object');
+};
+
+/**
+ * The files an executed call filed in the conversation (an MCP call's
+ * picture): the execute answer lists them as `generated`, on the result or
+ * on its `operation_result`.
+ */
+export const filedBy = (result: Json, operationResult: Json) => {
+    const onResult = filesOf(result.generated) ?? [];
+    return onResult.length > 0 ? onResult : (filesOf(operationResult.generated) ?? []);
 };
 
 /**
@@ -70,6 +81,8 @@ export const useOperationApprovals = (
             const firstJob = resultJobs[0];
             const uploadedFiles = presentedFilesFromUploaded(resultUploaded);
             const sources = (Array.isArray(result.sources) ? result.sources : []) as SourceItem[];
+            // The files the call filed in the conversation (an MCP call's picture): the card draws them as soon as it settles.
+            const generated = filedBy(result, operationResult);
             thread.updateOperationCardIn(
                 origin,
                 operationId,
@@ -87,6 +100,7 @@ export const useOperationApprovals = (
                     jobs: resultJobs.length > 0 ? resultJobs : trace.jobs,
                     uploaded: resultUploaded.length > 0 ? resultUploaded : trace.uploaded,
                     uploaded_count: uploadedCount,
+                    generated: generated.length > 0 ? generated : trace.generated,
                 }),
                 (message) => ({
                     ...message,
