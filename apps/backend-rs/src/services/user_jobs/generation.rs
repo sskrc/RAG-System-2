@@ -3,25 +3,23 @@
 //! (chat-features-2026-10-22.md N, R; yue2-music-backends-2026-10-29.md).
 //!
 //! What the user's job is, AI-Router runs (`image_job`, `music`). What is
-//! here is what comes before it, and the API and the chat both ask for it: the
-//! row the use goes to (no row, no generation; the limits are the row's, and
-//! the router checks them again), the request cut to them, the folder the
-//! files go into (the user's to write), and the names they will have there.
+//! here is what comes before it, and the API and the chat both ask for it: what
+//! the router's engines make (no engine, no generation; the limits are what
+//! they said, `RouterState::image` and `music`, and the router checks them
+//! again, and picks the row), the request cut to them, the folder the files
+//! go into (the user's to write), and the names they will have there.
 
 use super::image_job::ImageWork;
 use super::music::{cut_to_engine, MusicWork};
 use super::{Output, StartError, UserJob, Work};
 use crate::common::ai_service_client::heavy::IMAGE_OUTPUT_MAX_BYTES;
-use crate::common::ai_service_client::music::{MusicEngine, MusicPlan};
+use crate::common::ai_service_client::music::MusicPlan;
 use crate::common::ai_services::Family;
 use crate::common::config::AiEndpoint;
-use std::time::Duration;
+use ai_router_client::engines::ImageEngines;
 
 /// The protocol's text limits (docs/ai-service-protocols.md).
 pub const PROMPT_MAX_CHARS: usize = 4_000;
-/// How long a music engine not asked yet by the liveness round may take to
-/// say what it makes.
-const CAPABILITIES_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most bytes a picture of `width` x `height` may be: its pixels at 16
 /// bits of four channels, which no PNG of that size is larger than but for
 /// its headers, and a megabyte over. A bound of what was asked for, not the
@@ -126,28 +124,24 @@ pub struct Started {
     pub fitted: Fitted,
 }
 
-/// `ask` cut to what `row` allows: the longest side and the count at the
-/// row's limits, the picture's shape kept, both sides a multiple of 16 and
-/// at least 64.
-pub fn fit_image(ask: &ImageAsk, row: &AiEndpoint) -> ImageAsk {
-    let limit = row.image_side_limit();
+/// `ask` cut to what the engines make: the longest side and the count at the
+/// limits, the picture's shape kept, both sides a multiple of 16 and at least 64.
+pub fn fit_image_to(ask: &ImageAsk, limits: ImageEngines) -> ImageAsk {
     let side = |value: u32| (value.clamp(crate::common::config::MIN_IMAGE_SIDE, crate::common::config::MAX_IMAGE_SIDE_BOUND) / 16 * 16).max(crate::common::config::MIN_IMAGE_SIDE);
     let (mut width, mut height) = (side(ask.width), side(ask.height));
     let longest = width.max(height);
-    if longest > limit {
+    if longest > limits.max_side {
         // Proportionally, so a wide picture stays wide.
-        let shrink = |value: u32| ((u64::from(value) * u64::from(limit) / u64::from(longest)) as u32 / 16 * 16).max(crate::common::config::MIN_IMAGE_SIDE);
+        let shrink = |value: u32| ((u64::from(value) * u64::from(limits.max_side) / u64::from(longest)) as u32 / 16 * 16).max(crate::common::config::MIN_IMAGE_SIDE);
         (width, height) = (shrink(width), shrink(height));
     }
-    ImageAsk { width, height, count: ask.count.clamp(1, row.image_count_limit()), ..ask.clone() }
+    ImageAsk { width, height, count: ask.count.clamp(1, limits.max_count), ..ask.clone() }
 }
 
-/// Whether `row` makes what `ask` asks for without cutting it.
-fn takes_whole(ask: &Ask, row: &AiEndpoint) -> bool {
-    match ask {
-        Ask::Image(ask) => ask.count <= row.image_count_limit() && ask.width.max(ask.height) <= row.image_side_limit(),
-        Ask::Music(ask) => ask.duration.is_none_or(|seconds| seconds <= row.music_seconds_limit()),
-    }
+/// [`fit_image_to`] the limits of a row of the endpoint table: the chat's cut
+/// of its own tool's card, until it asks the router what the engines make too.
+pub fn fit_image(ask: &ImageAsk, row: &AiEndpoint) -> ImageAsk {
+    fit_image_to(ask, ImageEngines { max_side: row.image_side_limit(), max_count: row.image_count_limit() })
 }
 
 /// A piece of a file name from the user's words: letters and digits as they
@@ -231,32 +225,9 @@ fn too_long(what: &str, max: usize) -> StartError {
     StartError::BadRequest(format!("{what} is at most {max} characters"))
 }
 
-/// Start the generation `request` asks for, for `uid`, on the engine of one
-/// of the rows of its family (`common::row_choice`). The files go into the folder one by one when they
-/// are made (`UserJobManager::finish`).
-pub async fn start_generation(
-    app: &crate::services::context::AppContext,
-    uid: u32,
-    request: GenerationRequest,
-) -> Result<Started, StartError> {
-    let settings = app.settings.current();
-    let rows = settings.family_rows(match &request.ask {
-        Ask::Image(_) => Family::ImageGen,
-        Ask::Music(ask) => ask.family,
-    });
-    if rows.is_empty() {
-        return Err(StartError::Disabled);
-    }
-    // A row that takes the request whole first; else any, and it is cut to
-    // the row's limits.
-    let whole: Vec<AiEndpoint> = rows.iter().filter(|row| takes_whole(&request.ask, row)).cloned().collect();
-    let candidates = if whole.is_empty() { rows } else { whole };
-    let row = app.row_choice.pick(&app.liveness, &candidates).map(|(row, _)| row.clone()).ok_or(StartError::Disabled)?;
-    let router = super::router_job::router_of(app).ok_or(StartError::Disabled)?;
-    // The engine the router runs it on is the row's, by its service.
-    let router_row = super::router_job::row_of(app, &row.service)?;
-
-    if let Destination::Folder(parent_ino) = request.destination {
+/// The folder the files go into: there, a folder, and the user's to write.
+fn check_destination(app: &crate::services::context::AppContext, uid: u32, destination: Destination) -> Result<(), StartError> {
+    if let Destination::Folder(parent_ino) = destination {
         let parent = app
             .metadata
             .get_inode(parent_ino)
@@ -267,9 +238,24 @@ pub async fn start_generation(
         }
         app.files.policy().require_write(&parent, uid).map_err(|_| StartError::Denied)?;
     }
+    Ok(())
+}
 
+/// Start the generation `request` asks for, for `uid`, on the engines of the
+/// router: what they said they make cuts it, and the router picks the row that
+/// takes it. The files go into the folder one by one when they are made
+/// (`UserJobManager::finish`).
+pub async fn start_generation(
+    app: &crate::services::context::AppContext,
+    uid: u32,
+    request: GenerationRequest,
+) -> Result<Started, StartError> {
+    let state = app.liveness.router();
+    let router = super::router_job::router_of(app).ok_or(StartError::Disabled)?;
     match &request.ask {
         Ask::Image(ask) => {
+            let limits = state.image().ok_or(StartError::Disabled)?;
+            check_destination(app, uid, request.destination)?;
             if ask.prompt.trim().is_empty() {
                 return Err(StartError::BadRequest("The prompt is empty".to_string()));
             }
@@ -279,13 +265,13 @@ pub async fn start_generation(
             if ask.negative.as_ref().is_some_and(|text| text.chars().count() > PROMPT_MAX_CHARS) {
                 return Err(too_long("The negative prompt", PROMPT_MAX_CHARS));
             }
-            let fit = fit_image(ask, &row);
+            let fit = fit_image_to(ask, limits);
             let changed = (fit.width, fit.height, fit.count) != (ask.width, ask.height, ask.count);
             let stem = name_stem(request.stem.as_deref().unwrap_or(&ask.prompt), "image");
             let names = names_in(app, request.destination, &stem, |stem| image_names(stem, fit.count))?;
             let fitted = Fitted::Image { width: fit.width, height: fit.height, count: fit.count, changed };
             let wire = ImageAsk { prompt: fit.prompt.trim().to_string(), negative: fit.negative.clone().filter(|text| !text.trim().is_empty()), ..fit.clone() };
-            let mut work = ImageWork::new(router, router_row, wire, row.image_side_limit(), picture_bytes_limit(fit.width, fit.height));
+            let mut work = ImageWork::new(router, wire, limits.max_side, picture_bytes_limit(fit.width, fit.height));
             if request.beside_turn {
                 work = work.beside_turn();
             }
@@ -293,14 +279,9 @@ pub async fn start_generation(
             Ok(Started { job, fitted })
         }
         Ask::Music(ask) => {
-            let engine = MusicEngine::for_row(app.clients.ai.clone(), &row).ok_or_else(|| StartError::Failed("the row makes no music".to_string()))?;
-            let capabilities = match app.liveness.music_capabilities(&row.service, &row.url) {
-                Some(capabilities) => capabilities,
-                None => engine
-                    .capabilities(CAPABILITIES_TIMEOUT)
-                    .await
-                    .map_err(|error| StartError::Failed(format!("The music engine did not say what it makes: {error}")))?,
-            };
+            let engine = state.music(ask.family).ok_or(StartError::Disabled)?.clone();
+            check_destination(app, uid, request.destination)?;
+            let capabilities = engine.capabilities.clone();
             let cover = match request.cover {
                 Some(cover) => Some(cover_input(app, uid, cover, engine.is_turbo(), capabilities.max_seconds).await?),
                 None => None,
@@ -310,7 +291,7 @@ pub async fn start_generation(
             }
             let planned = cut_to_engine(
                 &capabilities,
-                &row,
+                engine.limit_seconds,
                 engine.is_turbo(),
                 &ask.tags,
                 ask.lyrics.as_deref(),
@@ -326,7 +307,7 @@ pub async fn start_generation(
             let stem = name_stem(request.stem.as_deref().unwrap_or(&ask.tags), "music");
             let names = names_in(app, request.destination, &stem, |stem| planned.names(stem))?;
             let fitted = Fitted::Music { seconds: planned.seconds, changed: planned.length_changed };
-            let mut work = MusicWork::new(&planned, capabilities, row.service.clone(), engine.is_turbo(), router, router_row);
+            let mut work = MusicWork::new(&planned, capabilities, engine.family, router);
             if let Some(source) = &ask.source {
                 work = work.with_source(source.clone());
             }

@@ -451,24 +451,21 @@ mod tests {
         }
     }
 
-    /// A separation is offered while a row serves it: the capabilities say
-    /// the extensions it reads, the formats and the length, and the models
-    /// are the engine's, the allowed ones only; its request is read, and a
-    /// format it does not write is a 400.
+    /// A separation is offered while the router's engines offer a model: the
+    /// capabilities say the extensions it reads, the formats and the length, and
+    /// the models are those the router offers; its request is read, and a format it
+    /// does not write is a 400.
     #[tokio::test]
-    async fn a_separation_is_offered_while_a_row_serves_it() {
+    async fn a_separation_is_offered_while_the_router_offers_a_model() {
+        use crate::services::ai_router::{test_engines, RouterState};
         let state = crate::api::test_support::test_state();
-        let mut layer = state.settings.stored();
-        layer.ai_endpoints = Some(Vec::new());
-        state.settings.save(&layer).unwrap();
-        assert!(capabilities(State(state.clone())).await.0.separation.is_none(), "no row, no separation");
+        state.liveness.set_router(RouterState::with_engines(Default::default()));
+        assert!(capabilities(State(state.clone())).await.0.separation.is_none(), "no model on offer, no separation");
 
-        let engine = crate::common::ai_service_client::mock::MockEngine::start().await;
-        let mut row = crate::common::config::AiEndpoint::new("separator", &engine.url, "remote-test");
-        row.allowed_models = Some(vec!["four-stems".to_string()]);
-        layer.ai_endpoints = Some(vec![row]);
-        state.settings.save(&layer).unwrap();
-        let separation = capabilities(State(state.clone())).await.0.separation.expect("a row serves it");
+        let mut engines = test_engines();
+        engines.separation.as_mut().unwrap().models.retain(|model| model.id == "four-stems");
+        state.liveness.set_router(RouterState::with_engines(engines));
+        let separation = capabilities(State(state.clone())).await.0.separation.expect("the router offers a model");
         assert_eq!(separation.formats, ["flac", "wav", "mp3"]);
         assert_eq!(separation.max_minutes, 30);
         assert!(separation.extensions.iter().any(|extension| extension == "mp3") && separation.extensions.iter().any(|extension| extension == "mp4"));
@@ -488,9 +485,11 @@ mod tests {
     /// ai-feature-availability-2026-10-27.md: the translation is offered
     /// while a translation row answers, and the dub only while the
     /// separation, the speech and the translation all do: one missing, or
-    /// found down, and there is no dub.
+    /// found down, and there is no dub. The separation and the speech are the
+    /// router's engines: what they say they offer.
     #[tokio::test]
     async fn the_dub_is_offered_only_while_every_engine_it_takes_answers() {
+        use crate::services::ai_router::{test_engines, RouterState};
         use crate::services::liveness::Reach;
         let state = crate::api::test_support::test_state();
         let offered = |state: &std::sync::Arc<crate::api::ApiState>| {
@@ -506,25 +505,33 @@ mod tests {
             state.settings.save(&layer).unwrap();
         };
         let llm = serde_json::json!({"service": "ollama", "url": "http://127.0.0.1:7", "group": "gpu1", "model": "m"});
-        let separator = serde_json::json!({"service": "separator", "url": "http://127.0.0.1:8", "group": "gpu1"});
-        let speech = serde_json::json!({"service": "kokoro", "url": "http://127.0.0.1:9", "group": "gpu1"});
+        let engines = |separation: bool, speech: bool| {
+            let mut engines = test_engines();
+            if !separation {
+                engines.separation = None;
+            }
+            if !speech {
+                engines.tts = None;
+            }
+            state.liveness.set_router(RouterState::with_engines(engines));
+        };
 
+        engines(true, true);
         table(serde_json::json!([]));
         assert_eq!(offered(&state).await, (false, false), "nothing to translate with");
         table(serde_json::json!([llm]));
+        engines(false, false);
         assert_eq!(offered(&state).await, (true, false), "a translation, but no separation or speech");
-        table(serde_json::json!([llm, separator]));
+        engines(true, false);
         assert_eq!(offered(&state).await, (true, false), "no speech");
-        table(serde_json::json!([separator, speech]));
+        engines(false, true);
+        assert_eq!(offered(&state).await, (true, false), "no separation");
+        table(serde_json::json!([]));
+        engines(true, true);
         assert_eq!(offered(&state).await, (false, false), "no translation");
-        table(serde_json::json!([llm, separator, speech]));
+        table(serde_json::json!([llm]));
         assert_eq!(offered(&state).await, (true, true));
 
-        for (service, url) in [("kokoro", "http://127.0.0.1:9"), ("separator", "http://127.0.0.1:8"), ("ollama", "http://127.0.0.1:7")] {
-            state.liveness.found(service, url, Reach::Down);
-            assert!(!offered(&state).await.1, "{service} found down");
-            state.liveness.found(service, url, Reach::Up);
-        }
         state.liveness.found("ollama", "http://127.0.0.1:7", Reach::Down);
         assert_eq!(offered(&state).await, (false, false), "the translation row found down");
         state.liveness.found("ollama", "http://127.0.0.1:7", Reach::Up);

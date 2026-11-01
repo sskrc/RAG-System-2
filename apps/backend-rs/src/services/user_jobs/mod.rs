@@ -899,17 +899,21 @@ pub enum ConversionRequest {
     Advanced(conversion_advanced::AdvancedConversion),
 }
 
-/// Whether a separation can be made now: switched on, and a separation row
-/// answers.
+/// Whether a separation can be made now: switched on, and the router has a
+/// separation engine that answers and offers a model.
 pub fn separation_offered(app: &crate::services::context::AppContext) -> bool {
     separation_served(&app.settings.current(), &app.liveness)
 }
 
+/// What the separation goes by where engines are asked by name
+/// (`Liveness::answers`): the router's engines say what they offer, and no row
+/// of the endpoint table stands for it.
+pub const SEPARATION_ENGINE: &str = "separation";
+
 /// The same, from the settings and the liveness the caller holds (the
 /// chat's tool list).
 pub fn separation_served(settings: &crate::common::settings::Settings, liveness: &(impl crate::common::row_choice::RowLiveness + ?Sized)) -> bool {
-    settings.audio_separation_enabled
-        && settings.family_rows(crate::common::ai_services::Family::Separation).iter().any(|row| liveness.answers(&row.service, &row.url))
+    settings.audio_separation_enabled && liveness.answers(SEPARATION_ENGINE, "")
 }
 
 /// What the upscaler goes by where engines are asked by name
@@ -925,12 +929,12 @@ pub fn upscale_served(settings: &crate::common::settings::Settings, liveness: &(
 }
 
 /// Whether a dub can be made now: every engine it takes answers — a
-/// separation row for the instrumental, a speech row for the voice and a
+/// separation engine for the instrumental, a speech engine for the voice and a
 /// translation row for the words. One missing, and there is no dub to offer
 /// (ai-feature-availability-2026-10-27.md).
 pub fn dubbing_offered(app: &crate::services::context::AppContext) -> bool {
     separation_offered(app)
-        && app.liveness.serves(&app.settings.current().family_rows(crate::common::ai_services::Family::Tts))
+        && app.liveness.router().can_speak()
         && crate::services::subtitle_translate::translation_available(app)
 }
 

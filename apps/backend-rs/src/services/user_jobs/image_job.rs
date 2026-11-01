@@ -5,8 +5,9 @@
 //! takes each into the job's output, within its limit, of its kind and
 //! decoded again before it is kept (docs/ai-service-protocols.md, "形の確かめ").
 //!
-//! What was asked is cut to the limits of the row before the job is made
-//! (`generation::fit_image`); the router checks them again.
+//! What was asked is cut to the limits the engines gave before the job is made
+//! (`generation::fit_image_to`); the router checks them again, and picks the row
+//! that takes the size and the count whole.
 
 use super::generation::ImageAsk;
 use super::router_job::{error_text, Expect, OutputCheck, Remote};
@@ -17,10 +18,8 @@ use ai_router_client::RouterClient;
 
 pub struct ImageWork {
     router: RouterClient,
-    /// The router's row of the image engine, when the router said it has one.
-    row: Option<String>,
     ask: ImageAsk,
-    /// The longest side a picture may have (the row's) and the most bytes
+    /// The longest side a picture may have (the engines') and the most bytes
     /// one may be (what its pixels could take).
     max_side: u32,
     max_bytes: u64,
@@ -28,8 +27,8 @@ pub struct ImageWork {
 }
 
 impl ImageWork {
-    pub fn new(router: RouterClient, row: Option<String>, ask: ImageAsk, max_side: u32, max_bytes: u64) -> Self {
-        Self { router, row, ask, max_side, max_bytes, beside_turn: false }
+    pub fn new(router: RouterClient, ask: ImageAsk, max_side: u32, max_bytes: u64) -> Self {
+        Self { router, ask, max_side, max_bytes, beside_turn: false }
     }
 
     /// Ask the router in the chat's class: a turn waits for this job.
@@ -53,7 +52,6 @@ impl ImageWork {
         run.running("generating");
         let ask = &self.ask;
         let mut request = ImageRequest::new(ask.prompt.as_str());
-        request.model = self.row.as_deref();
         request.count = ask.count;
         request.size = Some((ask.width, ask.height));
         request.negative_prompt = ask.negative.as_deref();

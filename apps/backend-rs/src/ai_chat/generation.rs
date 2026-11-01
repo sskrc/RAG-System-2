@@ -719,7 +719,7 @@ mod tests {
     /// it as.
     #[tokio::test]
     async fn music_is_cut_to_the_engine_and_named_by_its_kind() {
-        use crate::common::ai_service_client::mock::{timed_music, Behavior};
+        use crate::common::ai_service_client::mock::timed_music;
         let (state, folder, pool) = chat_with_folder();
         let engine = MockEngine::start().await;
         let router = router_of(&state).await;
@@ -738,11 +738,16 @@ mod tests {
         assert!(!told.contains("rag-music"), "without its record");
         assert!(started["context"].as_str().unwrap().contains("長さを指定できない"), "{started}");
 
-        engine.set(Behavior { music: Some(timed_music()), ..Behavior::default() });
+        // The router's engine now makes a length, up to 30 seconds.
+        let mut engines = crate::services::ai_router::test_engines();
+        let timed = serde_json::from_value(timed_music()).unwrap();
+        engines.music.as_mut().unwrap().engines[0] = ai_router_client::engines::MusicEngine { family: crate::common::ai_services::Family::MusicGen, capabilities: timed, limit_seconds: 30 };
+        state.app.liveness.set_router(crate::services::ai_router::RouterState::with_engines(engines));
         let card = dispatch(&state, USER, "generate_music", args).await.unwrap().pending_operation.expect("a card");
         let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
         assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
-        assert_eq!(router.last("jobs").unwrap().body["params"]["duration"], 30, "cut to the row's");
+        assert_eq!(router.last("jobs").unwrap().body["params"]["duration"], 30, "cut to the engines' longest");
+        assert_eq!(router.last("jobs").unwrap().body["engine"], "music-gen", "no row is named: the family is");
         let _ = std::fs::remove_dir_all(pool);
     }
 

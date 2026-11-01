@@ -17,20 +17,16 @@ use super::conversion::{conversion_time_limit as time_limit, execute_ffmpeg, get
 use super::router_job::{Expect, Remote};
 use super::{JobRun, StartError};
 use crate::common::ai_service_client::heavy::{separation_stem_max_bytes, OutputShape};
-use crate::common::ai_service_client::{AiService, SeparationModel};
+use crate::common::ai_service_client::SeparationModel;
 use ai_router_client::jobs::{JobKind, JobRequest};
 use ai_router_client::RouterClient;
 use crate::common::arbiter::media::{self, MediaJobClass};
-use crate::common::config::AiEndpoint;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
 
 /// The WAV the router makes of the FLAC it is given, 16 bit, 44.1 kHz,
 /// stereo (the protocol's), and the room a stem is expected to take.
 const WAV_BYTES_PER_SECOND: u64 = 44_100 * 2 * 2;
-/// How long the engine's model list may take when a job is asked for.
-const MODELS_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The format a stem is written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,63 +119,30 @@ pub struct Plan {
     pub names: Vec<String>,
 }
 
-/// The separation rows, each with the models of its engine users may pick.
+/// The models users may pick from for a separation.
 pub struct SeparationOffer {
-    rows: Vec<(AiEndpoint, Vec<SeparationModel>)>,
+    models: Vec<SeparationModel>,
 }
 
 impl SeparationOffer {
-    /// Every model some row offers, once, in the table's order: what users
-    /// pick from.
+    /// Every model the router's engines offer, once, in the router's order:
+    /// what users pick from.
     pub fn models(&self) -> Vec<SeparationModel> {
-        let mut models: Vec<SeparationModel> = Vec::new();
-        for model in self.rows.iter().flat_map(|(_, offered)| offered) {
-            if !models.iter().any(|known| known.id == model.id) {
-                models.push(model.clone());
-            }
-        }
-        models
-    }
-
-    /// The rows that offer the model `id`, to pick one from.
-    pub fn rows_with(&self, id: &str) -> Vec<AiEndpoint> {
-        self.rows.iter().filter(|(_, offered)| offered.iter().any(|model| model.id == id)).map(|(row, _)| row.clone()).collect()
+        self.models.clone()
     }
 }
 
-/// What the separation rows offer: for each, the models its admin listed
-/// (`allowed_models`) that the engine has, or the first the engine lists
-/// when none were listed. The engines are asked, side by side; a row whose
-/// engine does not answer is left out.
+/// What the router's separation engines offer: the models the engines have and
+/// their admins allow (`GET /v1/engines`, asked of the engines by the router
+/// and kept by the app's round, `RouterState::separation_models`). Which row
+/// runs a model is the router's to find. None when the router has not said
+/// or no engine of it answers.
 pub async fn allowed_models(app: &crate::services::context::AppContext) -> Result<SeparationOffer, StartError> {
-    let rows = app.settings.current().family_rows(crate::common::ai_services::Family::Separation);
-    if rows.is_empty() {
-        return Err(StartError::Failed("No separation engine is set up".to_string()));
+    let models = app.liveness.router().separation_models();
+    if models.is_empty() {
+        return Err(StartError::Failed("No separation engine offers a model".to_string()));
     }
-    let listed = futures::future::join_all(rows.iter().map(|row| {
-        let service = AiService::for_row(app.clients.ai.clone(), row);
-        async move { service.separation_models(MODELS_TIMEOUT).await }
-    }))
-    .await;
-    let usable = |model: &SeparationModel| !model.stems.is_empty() && model.stems.len() <= crate::common::ai_service_client::heavy::JOB_OUTPUTS_MAX;
-    let mut offered = Vec::new();
-    let mut failure = None;
-    for (row, listed) in rows.into_iter().zip(listed) {
-        match listed {
-            Ok(listed) => {
-                let allowed: Vec<SeparationModel> = match row.allowed_models.as_deref() {
-                    Some(ids) => listed.into_iter().filter(|model| ids.contains(&model.id)).collect(),
-                    None => listed.into_iter().take(1).collect(),
-                };
-                offered.push((row, allowed.into_iter().filter(usable).collect()));
-            }
-            Err(error) => failure = failure.or(Some(error)),
-        }
-    }
-    match failure {
-        Some(error) if offered.is_empty() => Err(StartError::Failed(format!("The separation engine's models could not be read: {error}"))),
-        _ => Ok(SeparationOffer { rows: offered }),
-    }
+    Ok(SeparationOffer { models })
 }
 
 /// The model of a request among `allowed`: the one named, or the first.
@@ -194,8 +157,8 @@ pub fn choose_model<'a>(allowed: &'a [SeparationModel], model: Option<&str>) -> 
 }
 
 /// Check the request and make the work: the length (within the setting),
-/// the model (one its admin allows, on the engine's list) and the stems that
-/// model makes, each with its file name.
+/// the model (one the router offers) and the stems that model makes, each with
+/// its file name.
 pub async fn plan(
     app: &crate::services::context::AppContext,
     source_name: &str,
@@ -212,14 +175,9 @@ pub async fn plan(
     if duration > limit_minutes as f64 * 60.0 {
         return Err(StartError::BadRequest(format!("The recording is longer than {limit_minutes} minutes, the most that is separated")));
     }
-    let offer = allowed_models(app).await?;
-    let allowed = offer.models();
+    let allowed = allowed_models(app).await?.models();
     let chosen = choose_model(&allowed, model)?;
-    // The router picks the engine that runs it; the models users may choose
-    // from are what the rows' engines offer.
-    if offer.rows_with(&chosen.id).is_empty() {
-        return Err(StartError::Failed("No separation engine offers the model".to_string()));
-    }
+    // The router picks the engine that has the model.
     let router = super::router_job::router_of(app).ok_or(StartError::Disabled)?;
     let names = chosen.stems.iter().map(|stem| stem_file_name(source_name, stem, format)).collect();
     let work = Separation {
@@ -364,26 +322,24 @@ mod tests {
     use super::super::fake_router::FakeRouter;
     use super::super::{JobState, StartRequest, UserJob, WorkRequest, USER_JOBS_WORK_KIND};
     use super::*;
-    use crate::common::ai_service_client::mock::{wav_bytes, MockEngine};
+    use crate::common::ai_service_client::mock::wav_bytes;
     use crate::common::metadata::ROOT_INODE;
     use serde_json::json;
 
     const USER: u32 = 2000;
 
-    /// A state whose separation row is the mock engine (`allowed` the row's
-    /// list of models, when it has one: what users pick from; the work is the
-    /// fake router's), and a folder `/music` that is `USER`'s with a
-    /// recording of `seconds` in it.
-    async fn setup(allowed: Option<Vec<&str>>, seconds: u32) -> (std::sync::Arc<crate::api::ApiState>, FakeRouter, std::sync::Arc<crate::common::inode::Inode>, u64, std::path::PathBuf) {
-        let engine = MockEngine::start().await;
+    /// A state whose router (the fake) offers the models `offered` (the router's
+    /// engines say them; all of the test engine's when none are named), and a
+    /// folder `/music` that is `USER`'s with a recording of `seconds` in it.
+    async fn setup(offered: Option<Vec<&str>>, seconds: u32) -> (std::sync::Arc<crate::api::ApiState>, FakeRouter, std::sync::Arc<crate::common::inode::Inode>, u64, std::path::PathBuf) {
         let router = FakeRouter::start().await;
         let (state, pool) = crate::api::test_support::test_state_with_pool();
         router.attach(&state.settings);
-        let mut layer = state.settings.stored();
-        let mut row = AiEndpoint::new("separator", &engine.url, &format!("test-{}", uuid::Uuid::new_v4().simple()));
-        row.allowed_models = allowed.map(|ids| ids.into_iter().map(str::to_string).collect());
-        layer.ai_endpoints = Some(vec![row]);
-        state.settings.save(&layer).unwrap();
+        if let Some(ids) = offered {
+            let mut engines = crate::services::ai_router::test_engines();
+            engines.separation.as_mut().unwrap().models.retain(|model| ids.contains(&model.id.as_str()));
+            state.app.liveness.set_router(crate::services::ai_router::RouterState::with_engines(engines));
+        }
         let folder = state.files.mkdir(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "music", None).unwrap();
         state.metadata.update_inode(folder.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(USER), ..Default::default() }).unwrap();
         let upload = pool.join("upload.wav");
@@ -462,6 +418,7 @@ mod tests {
         let asked = router.last("jobs").unwrap();
         assert_eq!((asked.body["kind"].as_str(), asked.class.as_deref()), (Some("separation"), Some("user_job")));
         assert_eq!(asked.body["params"], json!({"separation_model": "two-stems", "stems": ["vocals", "instrumental"]}));
+        assert!(asked.body.get("model").is_none(), "no row is named: the router finds the engine that has the model");
         until_gone(&router).await;
         let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
         let _ = std::fs::remove_dir_all(pool);
@@ -491,9 +448,8 @@ mod tests {
         use crate::services::user_jobs::{start_job_on, JobInput};
         let _env = crate::common::arbiter::gpu::POLICY_ENV_TEST.lock().await;
         let (state, router, source, _folder, pool) = setup(None, 1).await;
-        let group = state.settings.current().ai_endpoints[0].group.clone();
-        let turn = InteractiveLease::for_turn(&group, "ai-chat");
-        assert!(turn.claimed(), "the turn claims the row's group");
+        let turn = InteractiveLease::for_turn("separation-test", "ai-chat");
+        assert!(turn.claimed(), "the turn claims a group");
         let start = |beside_turn: bool| {
             let (state, source) = (state.clone(), source.clone());
             async move {
@@ -541,52 +497,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(pool);
     }
 
-    /// Only a model the row allows: with a list, the models on it that the
-    /// engine has (a request for another is refused, the first is the
-    /// default); with none, the engine's first only.
+    /// Only a model the router offers: a request for another is refused before
+    /// anything is sent, and the first is the default.
     #[tokio::test]
-    async fn only_a_model_the_row_allows_is_used() {
-        let (state, router, source, _, pool) = setup(Some(vec!["four-stems", "gone"]), 1).await;
+    async fn only_a_model_the_router_offers_is_used() {
+        let (state, router, source, _, pool) = setup(Some(vec!["four-stems"]), 1).await;
         let refused = crate::services::user_jobs::start_job(&state, USER, request(source.clone(), Some("two-stems"), StemFormat::Flac)).await.unwrap_err();
         assert!(matches!(refused, StartError::BadRequest(_)), "{refused}");
         let allowed = allowed_models(&state).await.unwrap().models();
-        assert_eq!(allowed.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["four-stems"], "a listed model the engine lacks is not offered");
+        assert_eq!(allowed.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["four-stems"]);
         assert_eq!(choose_model(&allowed, None).unwrap().stems.len(), 4);
         assert!(router.last("jobs").is_none(), "a refused request sent nothing");
-
-        let mut layer = state.settings.stored();
-        let mut row = layer.ai_endpoints.clone().unwrap().remove(0);
-        row.allowed_models = None;
-        layer.ai_endpoints = Some(vec![row]);
-        state.settings.save(&layer).unwrap();
-        let allowed = allowed_models(&state).await.unwrap().models();
-        assert_eq!(allowed.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["two-stems"], "the engine's first, until the admin lists more");
         let _ = std::fs::remove_dir_all(pool);
     }
 
-    /// Every separation row offers its models: users pick from all of them,
-    /// and a model goes to a row that offers it. A row whose engine does not
-    /// answer is left out, and the others still offer theirs.
+    /// The models users pick from are all the router's engines offer, and the
+    /// job names no row: the router finds the engine that has the model.
     #[tokio::test]
-    async fn every_row_offers_its_models() {
-        let (state, _router, _source, _, pool) = setup(Some(vec!["four-stems"]), 1).await;
-        let mut layer = state.settings.stored();
-        let mut rows = layer.ai_endpoints.clone().unwrap();
-        let mut second = rows[0].clone();
-        second.allowed_models = Some(vec!["two-stems".to_string()]);
-        second.group = "separation-second".to_string();
-        second.id = Some("second".to_string());
-        let gone = AiEndpoint::new("separator", "http://127.0.0.1:9", "separation-gone");
-        rows.extend([second, gone]);
-        layer.ai_endpoints = Some(rows);
-        state.settings.save(&layer).unwrap();
-
+    async fn every_model_the_router_offers_is_offered_and_no_row_is_named() {
+        let (state, _router, _source, _, pool) = setup(None, 1).await;
         let offer = allowed_models(&state).await.unwrap();
-        assert_eq!(offer.models().iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["four-stems", "two-stems"]);
-        let groups = |id: &str| offer.rows_with(id).into_iter().map(|row| row.group).collect::<Vec<_>>();
-        assert_eq!(groups("two-stems"), ["separation-second"]);
-        assert_eq!(groups("four-stems").len(), 1);
-        assert!(groups("nothing").is_empty());
+        assert_eq!(offer.models().iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["two-stems", "four-stems"]);
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// With no model on offer (the router has said no engine answers, or has none), the
+    /// models are an error and the job is not made; with the router gone, the job is off.
+    #[tokio::test]
+    async fn without_a_model_on_offer_there_is_no_separation() {
+        use crate::services::ai_router::RouterState;
+        let (state, router, source, _, pool) = setup(None, 1).await;
+        state.app.liveness.set_router(RouterState::with_engines(Default::default()));
+        assert!(matches!(allowed_models(&state).await, Err(StartError::Failed(_))));
+        assert!(!crate::services::user_jobs::separation_offered(&state), "nothing offered is nothing to show");
+        let off = crate::services::user_jobs::start_job(&state, USER, request(source.clone(), None, StemFormat::Flac)).await.unwrap_err();
+        assert!(matches!(off, StartError::Disabled), "{off}");
+        state.app.liveness.set_router(RouterState::unconfigured(""));
+        let off = crate::services::user_jobs::start_job(&state, USER, request(source, None, StemFormat::Flac)).await.unwrap_err();
+        assert!(matches!(off, StartError::Disabled), "{off}");
+        assert!(router.last("jobs").is_none());
         let _ = std::fs::remove_dir_all(pool);
     }
 
@@ -618,11 +567,6 @@ mod tests {
         assert!(state.user_jobs.list(USER).is_empty() && state.user_jobs.list(3000).is_empty(), "no job was made");
         assert!(router.last("jobs").is_none(), "nothing reached the router");
 
-        // Without a row there is no separation.
-        layer.ai_endpoints = Some(Vec::new());
-        state.settings.save(&layer).unwrap();
-        let off = crate::services::user_jobs::start_job(&state, USER, request(source, None, StemFormat::Flac)).await.unwrap_err();
-        assert!(matches!(off, StartError::Disabled), "{off}");
         let _ = std::fs::remove_dir_all(pool);
     }
 

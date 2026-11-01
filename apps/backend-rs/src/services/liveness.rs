@@ -188,6 +188,10 @@ impl Liveness {
         if service == crate::services::user_jobs::UPSCALE_ENGINE {
             return self.router().serves(crate::common::ai_services::ServiceKind::Upscale);
         }
+        // The same for the separation: what the router's engines say they offer is all there is of it.
+        if service == crate::services::user_jobs::SEPARATION_ENGINE {
+            return self.router().can_separate();
+        }
         self.router().allows_engine(service) && matches!(self.reach_of(service, url), Reach::Up | Reach::Unknown)
     }
 

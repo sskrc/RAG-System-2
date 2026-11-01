@@ -25,7 +25,9 @@
 use crate::common::ai_services::{Offered, ServiceKind};
 use crate::services::context::AppContext;
 use crate::services::liveness::{now_ms, Reach, ServiceHealth, PROBE_TIMEOUT};
+use ai_router_client::engines::{Engines, ImageEngines, MusicEngine, SpeechEngines};
 use ai_router_client::{Availability, Capabilities, RouterClient};
+use crate::common::ai_service_client::SeparationModel;
 use serde::Serialize;
 use std::time::Instant;
 
@@ -44,10 +46,47 @@ pub struct RouterState {
     /// not come and go with each lost round; a token it does not accept, or
     /// another address, takes it away.
     capabilities: Option<Capabilities>,
+    /// What the router's engines said they can do (`GET /v1/engines`): the models
+    /// and voices to offer, what a request is cut to. Taken with the capabilities
+    /// each round and kept, and dropped, as they are. None until the router
+    /// has said, or when it does not (an older router): the lists are then empty,
+    /// and a job the app is asked for is the router's to refuse.
+    engines: Option<Engines>,
     /// A test's: the router is not what the test is about, so every kind is
     /// offered and answers.
     #[cfg(test)]
     everything: bool,
+}
+
+/// What the engines of the test's router say they can do: the models, voices and
+/// bounds of the engines the tests of the jobs are written against (the mock engine's
+/// two models and two voices, YuE2's and YuE2-Turbo's songs, pictures of up to 1024 on a
+/// side, four at a time).
+#[cfg(test)]
+pub fn test_engines() -> Engines {
+    use ai_router_client::engines::{MusicEngines, SeparationEngines};
+    use crate::common::ai_service_client::music::MusicCapabilities;
+    use crate::common::ai_service_client::{EngineAbout, Voice};
+    use crate::common::ai_services::Family;
+    let model = |id: &str, label: &str, stems: &[&str]| SeparationModel { id: id.to_string(), label: Some(label.to_string()), stems: stems.iter().map(|stem| stem.to_string()).collect() };
+    let voice = |id: &str, name: &str, lang: &str| Voice { id: id.to_string(), name: name.to_string(), lang: lang.to_string() };
+    let yue2 = serde_json::from_value::<MusicCapabilities>(crate::common::ai_service_client::mock::yue2_music()).expect("YuE2's abilities");
+    Engines {
+        checked_at: Some(1),
+        separation: Some(SeparationEngines { models: vec![model("two-stems", "Two stems", &["vocals", "instrumental"]), model("four-stems", "Four stems", &["vocals", "drums", "bass", "other"])] }),
+        tts: Some(SpeechEngines {
+            about: Some(EngineAbout { engine: "mock".to_string(), version: Some("1".to_string()), model: None, license: Some("MIT".to_string()), credits: Vec::new() }),
+            voices: vec![voice("jf_alpha", "Alpha", "ja"), voice("af_heart", "Heart", "en")],
+        }),
+        music: Some(MusicEngines {
+            engines: vec![
+                MusicEngine { family: Family::MusicGen, capabilities: yue2.clone(), limit_seconds: 120 },
+                MusicEngine { family: Family::Yue2Turbo, capabilities: MusicCapabilities::yue2_turbo(), limit_seconds: 120 },
+            ],
+        }),
+        image_gen: Some(ImageEngines { max_side: 1024, max_count: 4 }),
+        upscale: None,
+    }
 }
 
 /// The register starts with no router, and (in a test, which is not about it) with one that
@@ -71,6 +110,7 @@ impl RouterState {
             latency_ms: None,
             checked_at: None,
             capabilities: None,
+            engines: None,
             #[cfg(test)]
             everything: false,
         }
@@ -85,13 +125,20 @@ impl RouterState {
     /// answers for all of them.
     #[cfg(test)]
     pub fn everything() -> Self {
-        Self { everything: true, reach: Reach::Unknown, ..Self::unconfigured("http://router.test") }
+        Self { everything: true, reach: Reach::Unknown, engines: Some(test_engines()), ..Self::unconfigured("http://router.test") }
     }
 
     /// A router that answered `capabilities`, in a test.
     #[cfg(test)]
     pub fn answered(url: &str, capabilities: Capabilities) -> Self {
         Self { reach: Reach::Up, capabilities: Some(capabilities), checked_at: Some(now_ms()), ..Self::unconfigured(url) }
+    }
+
+    /// A router the test does not care about, whose engines say `engines`: every kind
+    /// is offered and answers.
+    #[cfg(test)]
+    pub fn with_engines(engines: Engines) -> Self {
+        Self { engines: Some(engines), ..Self::everything() }
     }
 
     /// An address and a token are set.
@@ -106,6 +153,44 @@ impl RouterState {
     /// The router's last answer, if it ever gave one.
     pub fn capabilities(&self) -> Option<&Capabilities> {
         self.capabilities.as_ref()
+    }
+
+    /// What the router's engines said they can do, if it has said.
+    pub fn engines(&self) -> Option<&Engines> {
+        self.engines.as_ref()
+    }
+
+    /// The models of a separation a person may choose from: what the engines have
+    /// and their admins allow. Empty when the router has not said (or has no engine).
+    pub fn separation_models(&self) -> Vec<SeparationModel> {
+        self.engines.as_ref().and_then(|engines| engines.separation.as_ref()).map(|separation| separation.models.clone()).unwrap_or_default()
+    }
+
+    /// The voices of a reading, and what the engine says of itself.
+    pub fn speech(&self) -> Option<&SpeechEngines> {
+        self.engines.as_ref()?.tts.as_ref()
+    }
+
+    /// The music engine of `family`, when one answers.
+    pub fn music(&self, family: crate::common::ai_services::Family) -> Option<&MusicEngine> {
+        self.engines.as_ref()?.music.as_ref()?.of(family)
+    }
+
+    /// Whether a separation may be asked for now: the router serves the kind and its
+    /// engines offer a model.
+    pub fn can_separate(&self) -> bool {
+        self.serves(ServiceKind::Separation) && !self.separation_models().is_empty()
+    }
+
+    /// Whether a text may be read aloud now: the router serves the kind and its
+    /// engines have a voice.
+    pub fn can_speak(&self) -> bool {
+        self.serves(ServiceKind::Tts) && self.speech().is_some_and(|speech| !speech.voices.is_empty())
+    }
+
+    /// What a picture may be, when an engine answers.
+    pub fn image(&self) -> Option<ImageEngines> {
+        self.engines.as_ref()?.image_gen.filter(|image| image.max_side > 0 && image.max_count > 0)
     }
 
     /// Whether the token may use a row of `kind`.
@@ -219,9 +304,23 @@ pub(crate) async fn ask(app: &AppContext, before: &RouterState) -> RouterState {
     let latency_ms = Some(started.elapsed().as_millis() as u64);
     let checked_at = Some(now_ms());
     match answer {
-        Ok(Ok(capabilities)) => RouterState { url, reach: Reach::Up, error: None, latency_ms, checked_at, capabilities: Some(capabilities), #[cfg(test)] everything: false },
+        Ok(Ok(capabilities)) => {
+            let engines = engines_of(&client, (before.url == url).then_some(before.engines.as_ref()).flatten()).await;
+            RouterState { url, reach: Reach::Up, error: None, latency_ms, checked_at, capabilities: Some(capabilities), engines, #[cfg(test)] everything: false }
+        }
         Ok(Err(error)) => down(before, url, error.to_string(), error.is_temporary(), latency_ms, checked_at),
         Err(_) => down(before, url, "AI-Router did not answer in time".to_string(), true, latency_ms, checked_at),
+    }
+}
+
+/// What the router's engines can do, asked after its capabilities answered. What
+/// it said before (`previous`) stands while it is slow or away; a router that does
+/// not have the route, or refuses it, has no engines to offer.
+async fn engines_of(client: &RouterClient, previous: Option<&Engines>) -> Option<Engines> {
+    match tokio::time::timeout(PROBE_TIMEOUT, client.engines()).await {
+        Ok(Ok(engines)) => Some(engines),
+        Ok(Err(error)) if !error.is_temporary() => None,
+        _ => previous.cloned(),
     }
 }
 
@@ -248,7 +347,8 @@ pub fn offered_of(capabilities: &Option<Capabilities>) -> Offered {
 /// no token.
 fn down(before: &RouterState, url: String, error: String, temporary: bool, latency_ms: Option<u64>, checked_at: Option<u64>) -> RouterState {
     let capabilities = (temporary && before.url == url).then(|| before.capabilities.clone()).flatten();
-    RouterState { url, reach: Reach::Down, error: Some(error), latency_ms, checked_at, capabilities, #[cfg(test)] everything: false }
+    let engines = (temporary && before.url == url).then(|| before.engines.clone()).flatten();
+    RouterState { url, reach: Reach::Down, error: Some(error), latency_ms, checked_at, capabilities, engines, #[cfg(test)] everything: false }
 }
 
 /// AI-Router as the settings screen and the dashboard show it
@@ -375,6 +475,46 @@ mod tests {
         })
         .await
         .expect("the register did not come to what the test waits for")
+    }
+
+    /// What the router's engines can do is asked with its capabilities: it is what the
+    /// models, voices and bounds offered are read from; it stays while the router is
+    /// slow or away; a router that has no such route, or refuses it, has none to offer.
+    #[tokio::test]
+    async fn the_engines_are_asked_with_the_capabilities_and_kept_while_the_router_is_slow() {
+        let said: Arc<Mutex<(u16, Value)>> = Arc::new(Mutex::new((200, serde_json::to_value(test_engines()).unwrap())));
+        let engines_said = said.clone();
+        let app = axum::Router::new()
+            .route("/v1/capabilities", axum::routing::get(|| async { axum::Json(answer(json!([service("separation", "up"), service("tts", "up")]), json!([]))) }))
+            .route(
+                "/v1/engines",
+                axum::routing::get(move || {
+                    let (status, body) = engines_said.lock().clone();
+                    async move { (StatusCode::from_u16(status).unwrap(), axum::Json(body)) }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let state = crate::api::test_support::test_state();
+        state.settings.save(&SettingsLayer { ai_router_url: Some(url.clone()), ai_router_token: Some("air_good".to_string()), ..Default::default() }).unwrap();
+        let app: Arc<AppContext> = Arc::new((**state).clone());
+
+        let first = ask(&app, &RouterState::unknown(&url)).await;
+        assert_eq!(first.separation_models().iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["two-stems", "four-stems"]);
+        assert!(first.can_separate() && first.can_speak());
+        assert_eq!(first.speech().map(|speech| speech.voices.len()), Some(2));
+        assert_eq!(first.image().map(|image| (image.max_side, image.max_count)), Some((1024, 4)));
+
+        // Slow or failing for a while: what it said stands.
+        *said.lock() = (503, json!({"type": "error", "error": {"code": "unavailable"}}));
+        let kept = ask(&app, &first).await;
+        assert_eq!(kept.separation_models().len(), 2);
+        // A router without the route, or one that refuses it: nothing to offer.
+        *said.lock() = (404, json!({"type": "error", "error": {"code": "not_found"}}));
+        let none = ask(&app, &first).await;
+        assert!(none.separation_models().is_empty() && !none.can_separate() && !none.can_speak() && none.image().is_none() && none.music(crate::common::ai_services::Family::MusicGen).is_none());
+        assert_eq!(none.reach(), Reach::Up, "the router answers; it has no engines to say");
     }
 
     /// With no address or no token nothing is offered, and nothing is asked.

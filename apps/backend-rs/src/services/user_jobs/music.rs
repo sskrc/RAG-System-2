@@ -17,7 +17,7 @@ use super::{JobKind, JobRun, StartError};
 use crate::common::ai_service_client::heavy::{MUSIC_LYRICS_MAX_CHARS, MUSIC_OUTPUT_MAX_BYTES, MUSIC_TAGS_MAX_CHARS, SCORE_MAX_CHARS, SCORE_OUTPUT_MAX_BYTES};
 use crate::common::ai_service_client::music::{MusicAskWire, MusicCapabilities, MusicLength, MusicPlan};
 use crate::common::ai_service_client::OutputShape;
-use crate::common::config::AiEndpoint;
+use crate::common::ai_services::Family;
 use ai_router_client::jobs::{Job, JobKind as RouterKind, JobRequest};
 use ai_router_client::RouterClient;
 use serde_json::{json, Value};
@@ -200,7 +200,7 @@ impl MusicPlanned {
 #[allow(clippy::too_many_arguments)]
 pub fn cut_to_engine(
     capabilities: &MusicCapabilities,
-    row: &AiEndpoint,
+    limit_seconds: u32,
     turbo: bool,
     tags: &str,
     lyrics: Option<&str>,
@@ -230,7 +230,7 @@ pub fn cut_to_engine(
     }
     let (seconds, length_changed) = match capabilities.length {
         MusicLength::Duration => {
-            let limit = row.music_seconds_limit().min(capabilities.max_seconds);
+            let limit = limit_seconds.min(capabilities.max_seconds);
             let asked = duration.unwrap_or(DEFAULT_SECONDS.min(limit));
             let cut = asked.clamp(crate::common::config::MIN_MUSIC_SECONDS, limit);
             (Some(cut), cut != asked)
@@ -328,8 +328,8 @@ pub struct MusicWork {
     service: String,
     turbo: bool,
     router: RouterClient,
-    /// The router's row of that engine, when the router said it has one.
-    router_row: Option<String>,
+    /// The family of engine the router is asked to make it on (it picks the row).
+    family: Family,
     /// A cover's recording.
     cover: Option<CoverInput>,
     /// What heads the score it writes.
@@ -341,6 +341,15 @@ pub struct MusicWork {
     parts: Vec<(usize, Part)>,
     /// A chat turn waits for this job: the router is asked in the chat's class.
     beside_turn: bool,
+}
+
+/// What a family of engine is called in a score's record and a job's description:
+/// the name of its service in the endpoint table.
+fn engine_name(family: Family) -> &'static str {
+    match family {
+        Family::Yue2Turbo => "yue2-turbo",
+        _ => "music-gen",
+    }
 }
 
 /// The router's parameters of a `music` job for `wire`.
@@ -375,8 +384,9 @@ fn output_of(job: &Job, number: usize, audio: bool) -> Option<(&ai_router_client
 }
 
 impl MusicWork {
-    pub fn new(planned: &MusicPlanned, capabilities: MusicCapabilities, service: String, turbo: bool, router: RouterClient, router_row: Option<String>) -> Self {
+    pub fn new(planned: &MusicPlanned, capabilities: MusicCapabilities, family: Family, router: RouterClient) -> Self {
         let wire = planned.wire.clone();
+        let (service, turbo) = (engine_name(family).to_string(), family == Family::Yue2Turbo);
         // An instrumental's record has no words (what it was sent are its
         // section tags).
         let record = ScoreRecord {
@@ -387,7 +397,7 @@ impl MusicWork {
             plan: wire.plan,
             source: None,
         };
-        Self { service, turbo, router, router_row, cover: None, record, capabilities, wire, instrumental_plan: planned.instrumental_plan, parts: planned.parts.clone(), beside_turn: false }
+        Self { service, turbo, router, family, cover: None, record, capabilities, wire, instrumental_plan: planned.instrumental_plan, parts: planned.parts.clone(), beside_turn: false }
     }
 
     /// A cover of `input`'s recording.
@@ -439,7 +449,7 @@ impl MusicWork {
 
     fn request(&self, kind: RouterKind, params: Value) -> JobRequest {
         let mut request = JobRequest::new(kind);
-        request.model = self.router_row.clone();
+        request.engine = Some(self.family);
         request.params = params;
         request
     }
@@ -604,6 +614,7 @@ mod tests {
     use super::super::{JobState, Output, UserJobManager, Work, USER_JOBS_WORK_KIND};
     use super::*;
     use crate::common::ai_service_client::mock::timed_music;
+    use crate::common::config::AiEndpoint;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -627,7 +638,7 @@ mod tests {
     }
 
     fn plan_of(capabilities: &MusicCapabilities, row: &AiEndpoint, turbo: bool, lyrics: Option<&str>, duration: Option<u32>, plan: Option<MusicPlan>, only_score: bool) -> Result<MusicPlanned, StartError> {
-        cut_to_engine(capabilities, row, turbo, "piano pop", lyrics, duration, Some(5), plan, None, only_score)
+        cut_to_engine(capabilities, row.music_seconds_limit(), turbo, "piano pop", lyrics, duration, Some(5), plan, None, only_score)
     }
 
     /// What is asked is cut to what the engine makes: no length to YuE2,
@@ -657,12 +668,12 @@ mod tests {
         assert!(plan_of(&timed, &row, false, None, None, Some(MusicPlan::Full), false).is_err(), "no scores there");
         assert_eq!(plan_of(&timed, &row, false, None, None, None, false).unwrap().wire.duration, Some(60));
         let sample = crate::common::ai_service_client::mock::SAMPLE_SCORE;
-        let given = cut_to_engine(&yue2(), &row, false, "x", lyrics, None, None, None, Some(sample), false).unwrap();
+        let given = cut_to_engine(&yue2(), row.music_seconds_limit(), false, "x", lyrics, None, None, None, Some(sample), false).unwrap();
         assert_eq!(given.wire.plan, Some(MusicPlan::Melody), "a score given is followed for its melody by default");
         assert_eq!(given.wire.score.as_deref().map(str::trim_end), Some(crate::common::ai_service_client::mock::SAMPLE_MELODY.trim_end()), "sent without its chords");
-        let full = cut_to_engine(&yue2(), &row, false, "x", lyrics, None, None, Some(MusicPlan::Full), Some(sample), false).unwrap();
+        let full = cut_to_engine(&yue2(), row.music_seconds_limit(), false, "x", lyrics, None, None, Some(MusicPlan::Full), Some(sample), false).unwrap();
         assert_eq!(full.wire.score.as_deref().map(str::trim_end), Some(sample.trim_end()), "kept with the plan full");
-        assert!(cut_to_engine(&yue2(), &row, false, "x", lyrics, None, None, Some(MusicPlan::Off), Some(sample), false).is_err());
+        assert!(cut_to_engine(&yue2(), row.music_seconds_limit(), false, "x", lyrics, None, None, Some(MusicPlan::Off), Some(sample), false).is_err());
     }
 
     /// A record goes before `X:` and is read back, the lyrics line by line;
@@ -697,7 +708,9 @@ mod tests {
     }
 
     fn work_of(planned: &MusicPlanned, capabilities: MusicCapabilities, service: &str, turbo: bool, router: &FakeRouter) -> MusicWork {
-        MusicWork::new(planned, capabilities, service.to_string(), turbo, router.client(), None)
+        let family = if turbo { Family::Yue2Turbo } else { Family::MusicGen };
+        assert_eq!(engine_name(family), service);
+        MusicWork::new(planned, capabilities, family, router.client())
     }
 
     fn clear(job: &str) {
@@ -775,7 +788,7 @@ mod tests {
         router.set(Behavior { warnings: vec!["truncated"], ..Behavior::default() });
         let row = row("music-gen", "http://10.0.0.1:1", None);
         let given = "X:1\nnot the dialect";
-        assert!(matches!(cut_to_engine(&yue2(), &row, false, "x", Some("[Verse]\nla"), None, None, None, Some(given), false), Err(StartError::BadRequest(_))));
+        assert!(matches!(cut_to_engine(&yue2(), row.music_seconds_limit(), false, "x", Some("[Verse]\nla"), None, None, None, Some(given), false), Err(StartError::BadRequest(_))));
         let planned = plan_of(&yue2(), &row, false, Some("[Verse]\nla"), None, None, false).unwrap();
         let (_, ended) = run_job(work_of(&planned, yue2(), "music-gen", false, &router), planned.names("song")).await;
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
@@ -817,7 +830,7 @@ mod tests {
         assert!(asked[0].body["params"]["only_score"].is_null() && asked[1].body["params"]["score"].as_str().is_some());
         clear(&ended.id);
 
-        let given = cut_to_engine(&yue2(), &row_alone, false, "piano", None, None, Some(1), None, Some(SAMPLE_SCORE), false).unwrap();
+        let given = cut_to_engine(&yue2(), row_alone.music_seconds_limit(), false, "piano", None, None, Some(1), None, Some(SAMPLE_SCORE), false).unwrap();
         assert!(!given.instrumental_plan);
         assert_eq!(given.wire.lyrics.as_deref(), Some("[Verse]\n\n[Chorus]\n"));
         assert_eq!(given.wire.plan, Some(MusicPlan::Full), "the chords are kept");

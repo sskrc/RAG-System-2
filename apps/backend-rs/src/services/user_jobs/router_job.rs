@@ -37,26 +37,6 @@ pub fn router_of(app: &crate::services::context::AppContext) -> Option<RouterCli
     RouterClient::of(&app.clients, &settings.ai_router_url, &settings.ai_router_token)
 }
 
-/// The router's row of the engine `service` (the name of a row's service in
-/// the endpoint table: `music-gen`, `yue2-turbo`, ...) that a job is asked to
-/// run on: one the router found up, else one it has not asked yet, else any.
-/// `None` when the router has not said what it has (the job names no row, and
-/// the router takes the first it can use); an error when it said and has no
-/// row of that engine.
-pub fn row_of(app: &crate::services::context::AppContext, service: &str) -> Result<Option<String>, super::StartError> {
-    use ai_router_client::Reach;
-    let state = app.liveness.router();
-    let Some(capabilities) = state.capabilities() else {
-        return Ok(None);
-    };
-    let rows: Vec<_> = capabilities.rows.iter().filter(|row| row.service == service).collect();
-    let best = [Reach::Up, Reach::Unknown, Reach::Down].into_iter().find_map(|reach| rows.iter().find(|row| row.state == reach));
-    match best {
-        Some(row) => Ok(Some(row.id.clone())),
-        None => Err(super::StartError::Failed(format!("AI-Router has no engine {service} for this app"))),
-    }
-}
-
 /// The jobs the router still has of this app, removed: the previous run's,
 /// whose outputs nobody will take (the app's table of jobs is in memory), and
 /// which would keep an engine busy for as long as they run. Best effort: a
@@ -486,30 +466,5 @@ mod tests {
         assert_eq!(router.jobs(), 0);
         let away = RouterClient::of(&crate::common::http::Clients::new(None).unwrap(), "http://127.0.0.1:9", "air_x").unwrap();
         remove_left_jobs(away).await;
-    }
-
-    /// The router's row a job is asked to run on is that of the engine the app's
-    /// row names: one found up before one not asked yet before one down; none
-    /// named when the router has not said what it has; an error when it said it
-    /// has none of that engine.
-    #[tokio::test]
-    async fn the_routers_row_is_of_the_engine_the_apps_row_names() {
-        use crate::services::ai_router::RouterState;
-        let state = crate::api::test_support::test_state();
-        assert_eq!(row_of(&state, "music-gen").unwrap(), None, "the router has not said what it has");
-        let row = |id: &str, service: &str, state: &str| serde_json::json!({"id": id, "service": service, "kind": "music", "state": state, "external": false});
-        let said: ai_router_client::Capabilities = serde_json::from_value(serde_json::json!({
-            "router": {"version": "0.1.0"},
-            "token": {"id": "t", "name": "rag-system", "default_class": "interactive", "max_class": "batch",
-                      "classes": ["interactive", "user_job", "batch"], "concurrency": {"interactive": 4, "user_job": 2, "batch": 2},
-                      "rate_per_minute": 600, "external_providers": false, "files_bytes": 1, "files_ttl_seconds": 3600},
-            "services": [], "bundles": [], "tools": {"providers": {}, "off": []},
-            "rows": [row("a", "music-gen", "down"), row("b", "music-gen", "up"), row("c", "yue2-turbo", "unknown"), row("d", "yue2-turbo", "down")],
-        }))
-        .unwrap();
-        state.liveness.set_router(RouterState::answered("http://router", said));
-        assert_eq!(row_of(&state, "music-gen").unwrap().as_deref(), Some("b"));
-        assert_eq!(row_of(&state, "yue2-turbo").unwrap().as_deref(), Some("c"));
-        assert!(row_of(&state, "kokoro").is_err(), "it has no such engine for this app");
     }
 }

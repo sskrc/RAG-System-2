@@ -136,8 +136,7 @@ mod tests {
     use super::*;
     use crate::ai_chat::execute_pending_operation;
     use crate::ai_chat::tool_spec::Offer;
-    use crate::common::ai_service_client::mock::{wav_bytes, MockEngine};
-    use crate::common::config::AiEndpoint;
+    use crate::common::ai_service_client::mock::wav_bytes;
     use crate::services::user_jobs::fake_router::FakeRouter;
     use crate::services::user_jobs::JobState;
 
@@ -160,12 +159,6 @@ mod tests {
         (state, folder.id, pool)
     }
 
-    fn rows(state: &ServerChat, rows: Vec<AiEndpoint>) {
-        let mut layer = state.app.settings.stored();
-        layer.ai_endpoints = Some(rows);
-        state.app.settings.save(&layer).unwrap();
-    }
-
     async fn dispatch(state: &ServerChat, uid: u32, args: Value) -> Result<ToolResult, ToolError> {
         dispatch_tool(state, uid, &call(args), 1, "/", &TurnModels::for_test(state), None, language::Language::Ja).await
     }
@@ -181,19 +174,21 @@ mod tests {
             return;
         }
         let (state, folder, pool) = chat_with_recording();
-        let engine = MockEngine::start().await;
         let router = FakeRouter::start().await;
         router.attach(&state.app.settings);
         let offered = |state: &ServerChat| {
             let settings = state.settings.current();
             HostSwitch::Separation.on(&Offer::new(&settings, &state.liveness, &[]))
         };
-        rows(&state, Vec::new());
-        assert!(!offered(&state), "no row, no tool");
+        state.app.liveness.set_router(crate::services::ai_router::RouterState::with_engines(Default::default()));
+        assert!(!offered(&state), "no model on offer, no tool");
         let refused = dispatch(&state, USER, json!({"source": "/music/song.wav"})).await.unwrap_err();
         assert_eq!(refused, HostSwitch::Separation.off_error("separate_audio"));
 
-        rows(&state, vec![AiEndpoint::new("separator", &engine.url, &format!("test-{}", uuid::Uuid::new_v4().simple()))]);
+        // The router's engines offer the first model only (an admin has listed no more).
+        let mut engines = crate::services::ai_router::test_engines();
+        engines.separation.as_mut().unwrap().models.truncate(1);
+        state.app.liveness.set_router(crate::services::ai_router::RouterState::with_engines(engines));
         assert!(offered(&state));
         let card = dispatch(&state, USER, json!({"source": "/music/song.wav", "format": "mp3"})).await.unwrap().pending_operation.expect("a card");
         assert_eq!(card["kind"], "separate_audio");
@@ -202,7 +197,7 @@ mod tests {
         assert!(router.last("jobs").is_none(), "nothing is made by the call");
 
         for (args, why) in [
-            (json!({"source": "/music/song.wav", "model": "four-stems"}), "a model the row does not allow"),
+            (json!({"source": "/music/song.wav", "model": "four-stems"}), "a model the router does not offer"),
             (json!({"source": "/music/song.wav", "format": "ogg"}), "a format it does not write"),
             (json!({"source": "/music/notes.txt"}), "a file that is not a recording"),
             (json!({"source": "music/song.wav"}), "a path that is not absolute"),
@@ -229,9 +224,9 @@ mod tests {
         for name in ["song (ボーカル).mp3", "song (伴奏).mp3"] {
             assert!(state.app.metadata.lookup(folder, name).unwrap().is_some(), "{name} is in the folder");
         }
-        rows(&state, Vec::new());
+        state.app.liveness.set_router(crate::services::ai_router::RouterState::with_engines(Default::default()));
         let gone = execute_pending_operation(&state, USER, &card).await.unwrap_err();
-        assert_eq!(gone, HostSwitch::Separation.off_error("separate_audio"), "a card does not outlive the row");
+        assert_eq!(gone, HostSwitch::Separation.off_error("separate_audio"), "a card does not outlive the engine");
         let _ = std::fs::remove_dir_all(pool);
     }
 
@@ -247,9 +242,7 @@ mod tests {
         }
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
         let _floor = crate::common::disk_floor::FloorForTest::set(1);
-        let engine = MockEngine::start().await;
         FakeRouter::start().await.attach(&state.app.settings);
-        rows(&state, vec![AiEndpoint::new("separator", &engine.url, &format!("test-{}", uuid::Uuid::new_v4().simple()))]);
         let (turn, sent, _) = crate::ai_chat::chat_files::test_conversation(&state, USER, ("song.wav", "audio/wav", &wav_bytes(24_000)), ("chart.png", "image/png", b"png")).await;
         let (_, other, _) = crate::ai_chat::chat_files::test_conversation(&state, USER, ("other.wav", "audio/wav", &wav_bytes(24_000)), ("y.png", "image/png", b"y")).await;
         let run = |uid: u32, id: &str| {

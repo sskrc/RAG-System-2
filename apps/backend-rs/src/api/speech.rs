@@ -59,5 +59,5 @@ pub async fn engine(
     crate::api::util::AuthUid(_uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
 ) -> Response {
-    Json(state.speech.engine(&state).await).into_response()
+    Json(state.speech.engine(&state)).into_response()
 }

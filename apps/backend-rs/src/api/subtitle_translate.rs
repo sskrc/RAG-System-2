@@ -84,7 +84,7 @@ pub async fn translate_subtitles(
     }
     if request.purpose == Purpose::Dub {
         // Only into a language a voice speaks (the primary tag of both).
-        let engine = state.speech.engine(&state).await;
+        let engine = state.speech.engine(&state);
         if !engine.available {
             return AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, "Reading aloud is not available").into_response();
         }
@@ -317,17 +317,12 @@ mod tests {
     #[tokio::test]
     async fn a_dub_is_translated_only_into_a_language_a_voice_speaks() {
         let (state, uuid) = state_with_talk(3).await;
+        state.app.liveness.set_router(crate::services::ai_router::RouterState::with_engines(Default::default()));
         let (status, _) = call(&state, 1000, &uuid, json!({"purpose": "dub", "lang": "ja", "count": 3})).await.unwrap();
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "no speech engine in the table");
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "the router has no speech engine");
 
-        let engine = crate::common::ai_service_client::mock::MockEngine::start().await;
-        let mut config = state.settings.stored();
-        let mut rows = config.ai_endpoints.take().unwrap();
-        rows.extend(crate::common::config::parse_ai_endpoints(&json!([{"service": "kokoro", "url": engine.url, "group": "dub-api-test"}]).to_string()));
-        config.ai_endpoints = Some(rows);
-        state.settings.save(&config).unwrap();
-
-        tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
+        // The router's speech engine has a Japanese and an English voice.
+        state.app.liveness.set_router(crate::services::ai_router::RouterState::everything());
         let (status, lines) = call(&state, 1000, &uuid, json!({"purpose": "dub", "lang": "ja", "count": 3})).await.unwrap();
         assert_eq!(status, StatusCode::OK);
         let rooms: Vec<f64> = lines[0]["cues"].as_array().unwrap().iter().map(|cue| cue["room"].as_f64().unwrap()).collect();
