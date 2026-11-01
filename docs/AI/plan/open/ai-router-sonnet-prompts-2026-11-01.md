@@ -48,7 +48,8 @@
 | C2 | インデックスを AI-Router に | 後 | | C1・R7 |
 | C3 | チャットを AI-Router に | 後 | | C1・R7 |
 | C4 | ファイルのジョブを AI-Router に | 後 | | C1・R7 |
-| C5 | RAG-System から AI の部分を消す | 後 | ● | C2・C3・C4・F7 |
+| R8 | エンジン情報の API と、系統指定への替え | ル | | C4 |
+| C5 | RAG-System から AI の部分を消す | 後 | ● | C2・C3・C4・R8・F7 |
 | F1 | 差し込み口 `ChatHost` | 前 | | なし |
 | F2 | チャットの見た目を部品の中へ | 前 | | F1 |
 | F3 | 通信の差し込み口 `ChatTransport` | 前 | | F1 |
