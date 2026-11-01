@@ -5,12 +5,16 @@
 #             scripts/dead-pub-scan.sh も回す (lib の `pub` を絞って、何も使わない pub を出す。指摘が残るので今は
 #             continue-on-error。dead-pub-items-2026-10-30.md)
 # - frontend: pnpm lint / pnpm test / tsc -b / vite build (リポジトリ直下の pnpm の workspace を入れてから、apps/frontend-web で。
-#             共通の部品の apps/ui-kit とチャットの apps/chat-ui は lint / typecheck / test (chat-ui は単独のビルドと、素の HTML に置く組み込みの例の headless Chrome での確かめも)、AI の取り決めの型の apps/ai-types は typecheck)。
+#             共通の部品の apps/ui-kit とチャットの apps/chat-ui は lint / typecheck / test (chat-ui は単独のビルドと、バンドラの無いページ向けの 1 ファイルの束 (build:bundle) と、素の HTML に置く組み込みの例の headless Chrome での確かめも)、AI の取り決めの型の apps/ai-types は typecheck)。
 #             vite build の前に、git に入れないベンダリングの資産 (EmulatorJS・Ruffle・Scratch・WebVensim) を
 #             scripts/assets-dist.py ensure web-assets.manifest.json で取る。組み立て自体は public/ を
 #             読まない (copyPublicDir: false。取らずに組めることを 2026-10-30 に確かめた) が、セットアップが
 #             配るのは dist と public/ で、リリースの資産が取れなくなる・sha256 が合わなくなるのを、ここで見つける。
 #             WebVensim は別のリポジトリのリリースなので、読める鍵を WEB_ASSETS_TOKEN に置く (無ければ github.token)
+# - ai-router-sdk: 他のアプリが AI-Router につなぐためのサーバー用の SDK (apps/ai-router-sdk-ts) と最小の例 (apps/example-minimal-chat)。
+#             SDK は lint / typecheck / test (偽の AI-Router) / build。例は lint / typecheck と、本物の ai_router (cargo build -p ai-router) を
+#             使い捨ての DB で起こし、モデルだけ台本の偽物にして、headless Chrome でチャットの往復・確認のカード (承認と拒否)・
+#             利用者ごとの分離・アプリのトークンがブラウザに出ないことまで通す (google-chrome が要る)
 # - ai-worker: apps/ai-worker/tests (モデル無しで動く。torch・yomitoku が要る試験は飛ぶ)
 # - mobile  : apps/mobile-app の flutter analyze / flutter test
 # - audit   : cargo audit / pnpm audit --prod / pip-audit (セットアップが入れる Python のハッシュ付きの
@@ -119,6 +123,7 @@ jobs:
           pnpm typecheck
           pnpm test
           pnpm build
+          pnpm build:bundle
       - name: chat-ui の組み込みの例 (素の HTML に <ai-chat> を置き、headless Chrome で送信・応答・承認カードまで動かす。google-chrome が要る)
         working-directory: apps/chat-ui
         run: pnpm check:example
@@ -135,6 +140,46 @@ jobs:
         run: python3 scripts/assets-dist.py ensure web-assets.manifest.json
       - name: vite build (pnpm build の後半と同じ)
         run: pnpm exec vite build
+
+  ai-router-sdk:
+    name: ai-router-sdk (SDK と最小の例)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: pnpm install (SDK・例と、それが頼る chat-ui・ui-kit・ai-types だけ)
+        run: pnpm install --frozen-lockfile --filter '@rag-system/example-minimal-chat...'
+      - name: SDK (eslint / tsc / vitest と、dist のビルド)
+        working-directory: apps/ai-router-sdk-ts
+        run: |
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+          pnpm build
+      - name: 例 (eslint / tsc)
+        working-directory: apps/example-minimal-chat
+        run: |
+          pnpm lint
+          pnpm typecheck
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/backend-rs
+      - name: ai_router (本物のルーター。例の確かめが使い捨ての DB で起こす)
+        run: cargo build -p ai-router --bin ai_router --locked
+        working-directory: apps/backend-rs
+      - name: 例を本物のルーターにつないで動かす (headless Chrome で往復・カードの承認と拒否・利用者の分離)
+        working-directory: apps/example-minimal-chat
+        env:
+          AI_ROUTER_BIN: ${{ github.workspace }}/apps/backend-rs/target/debug/ai_router
+        run: pnpm check:example
 
   ai-worker:
     name: ai-worker (unittest)
