@@ -53,7 +53,7 @@ PUBLIC_BIND_ADDRESS = ""
 #AI_ROUTER_PUBLIC = false
 #AI_ROUTER_PORT = "28090"
 #AI_ROUTER_PUBLIC_URL = "https://ai.example.com"
-#AI_ROUTER_ADMIN_PUBLIC = true   # false なら管理画面 (/ui/) と管理の API (/admin/) は外から 404
+#AI_ROUTER_ADMIN_PUBLIC = false   # 既定の false では管理画面 (/ui/) と管理の API (/admin/) は外から 404。true で外にも出す
 ## ai-router.toml に足す TOML (docs/ai-router.md): GPU の量・MCP サーバー・run_code など。
 #AI_ROUTER_EXTRA_TOML = """
 #[groups.gpu1]

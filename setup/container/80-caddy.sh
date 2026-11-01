@@ -12,7 +12,7 @@
 # - A browser that comes by https (AI_ROUTER_PUBLIC_URL) is told to keep to it
 #   (HSTS); TLS itself is ended by the proxy in front of this host, as for the
 #   app (docs/setup.md).
-# - AI_ROUTER_ADMIN_PUBLIC=false takes the screen and the admin API off the
+# - Unless AI_ROUTER_ADMIN_PUBLIC=true, the screen and the admin API are off the
 #   opened port (404): they are then reached from the container's loopback.
 ai_router_caddy_block() {
   local hsts="" admin=""
@@ -20,7 +20,7 @@ ai_router_caddy_block() {
     hsts='
     header Strict-Transport-Security "max-age=31536000; includeSubDomains"'
   fi
-  if [[ "${AI_ROUTER_ADMIN_PUBLIC:-true}" != "true" ]]; then
+  if [[ "${AI_ROUTER_ADMIN_PUBLIC:-false}" != "true" ]]; then
     admin='
     @admin path /ui /ui/* /admin /admin/*
     respond @admin "not served on this port" 404

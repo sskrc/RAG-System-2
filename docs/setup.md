@@ -264,7 +264,7 @@ AI-Router を機械の外から使うには、`AI_ROUTER_PUBLIC = true` (AI-Rout
 3. 呼び手は、その URL に `Authorization: Bearer air_…` で繋ぐ
 
 `http://` のままだと、トークンも AI に送る内容 (利用者のファイルを含みます) も暗号化されずに流れます。完了の表示が警告します。信頼できる経路 (Tailscale・閉じた LAN) に限ってください。インターネットに開く前には、AI-Router 全体のセキュリティの見直し (方針 D3) があります。
-`AI_ROUTER_ADMIN_PUBLIC = false` にすると、開いた口では管理画面 (`/ui/`) と管理の API (`/admin/`) が 404 になり、コンテナの中の 127.0.0.1 からだけ使えます。どちらも管理トークンが要ります。
+開いた口では、既定で管理画面 (`/ui/`) と管理の API (`/admin/`) が 404 になり、コンテナの中の 127.0.0.1 からだけ使えます (`AI_ROUTER_ADMIN_PUBLIC = false` が既定。閉じた形が既定で、外に出すのは明示です)。別の機械から管理するときは `AI_ROUTER_ADMIN_PUBLIC = true` を書いて `./async-setup.sh apply-config` で当て直します。どちらも管理トークンが要ります。専用の AI ノード (`RAG_NODE_ROLE = "ai"`) でも既定は同じです。
 
 ### 別のノードの RAG-System から使う
 

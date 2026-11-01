@@ -75,8 +75,8 @@
 ## AI-Router の公開 URL (呼び手が使う URL。https:// なら Caddy が HSTS を付ける。capabilities の public_url になる)
 #AI_ROUTER_PUBLIC_URL = "http://$PUBLIC_BIND_ADDRESS:$AI_ROUTER_PORT"
 
-## AI-Router を外に開くとき、管理画面 (/ui/) と管理の API (/admin/) も外に出すか。false なら外からは 404 (管理は、コンテナの中の 127.0.0.1 から)。どちらも管理のトークンが要る
-#AI_ROUTER_ADMIN_PUBLIC = "true"
+## AI-Router を外に開くとき、管理画面 (/ui/) と管理の API (/admin/) も外に出すか。既定の false では外からは 404 (管理は、コンテナの中の 127.0.0.1 から)。外から管理するなら true に書く。どちらも管理のトークンが要る
+#AI_ROUTER_ADMIN_PUBLIC = "false"
 
 ## AI-Router がコンテナの 127.0.0.1 で待ち受けるポート (Caddy と、同じ機械の RAG-System が使う。ループバックの番が root・Caddy・rag-index だけに絞る)
 #AI_ROUTER_LISTEN_PORT = "8700"

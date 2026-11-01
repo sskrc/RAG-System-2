@@ -50,7 +50,7 @@ INSTALL_AI_ROUTER|c|true|AI-Router (ai_router: GPU の割り振り・互換 API�
 AI_ROUTER_PUBLIC|c|false|AI-Router を、Caddy が AI_ROUTER_PORT の 1 ポートで外に開くか (RAG_NODE_ROLE=ai では常に true)。開くのは AI-Router だけで、中身はトークンが決める。TLS はこのホストの前に置くプロキシで終端する (docs/setup.md の「AI-Router を開く」)
 AI_ROUTER_PORT|c|28090|AI-Router のホスト公開ポート (AI_ROUTER_PUBLIC=true のとき。ほかのアプリはここを AI-Router の URL にする)
 AI_ROUTER_PUBLIC_URL|c|http://$PUBLIC_BIND_ADDRESS:$AI_ROUTER_PORT|AI-Router の公開 URL (呼び手が使う URL。https:// なら Caddy が HSTS を付ける。capabilities の public_url になる)
-AI_ROUTER_ADMIN_PUBLIC|c|true|AI-Router を外に開くとき、管理画面 (/ui/) と管理の API (/admin/) も外に出すか。false なら外からは 404 (管理は、コンテナの中の 127.0.0.1 から)。どちらも管理のトークンが要る
+AI_ROUTER_ADMIN_PUBLIC|c|false|AI-Router を外に開くとき、管理画面 (/ui/) と管理の API (/admin/) も外に出すか。既定の false では外からは 404 (管理は、コンテナの中の 127.0.0.1 から)。外から管理するなら true に書く。どちらも管理のトークンが要る
 AI_ROUTER_LISTEN_PORT|c|8700|AI-Router がコンテナの 127.0.0.1 で待ち受けるポート (Caddy と、同じ機械の RAG-System が使う。ループバックの番が root・Caddy・rag-index だけに絞る)
 AI_ROUTER_DATA_DIR|c|/var/lib/ai-router|AI-Router のデータの場所 (router.db とファイルの仮置き。絶対パス。変換用の子からは見えなくする)
 AI_ROUTER_SEARXNG_URL|c||AI-Router のチャットの Web 検索 (web_search) が使う SearXNG の URL。空なら、RAG-System と同じ機械では SEARXNG_URL、AI-Router だけのノードでは Web 検索なし
