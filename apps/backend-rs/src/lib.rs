@@ -83,86 +83,41 @@ mod layering {
     }
 }
 
-/// What the chat's loop may reach. The loop (the turn's steps, the prompt, the
-/// approval, the tools it runs itself) is given the earlier turns and a few
-/// handles (`ChatContext`: the settings, the HTTP clients, the models' state,
-/// the cards and the conversation's files through `ports`), and gives back what
-/// happened; it moves to a crate of its own that cannot name the server's
-/// stores, the tree or the pools (ai-router-2026-11-01.md B4, B5). Until it
-/// does, this reads its sources for the server's handles and for the driver's
-/// own functions (`turn_driver`, `persistence`): a loop file that names one has
-/// taken the conversation's store or the tree back into the loop.
+/// The chat's loop is a crate of its own (`ai-harness`, `harness/`), which
+/// cannot name the server's stores, the tree or the pools: Cargo keeps the
+/// direction (it does not depend on this crate) and `harness/src/guards.rs`
+/// keeps its sources from naming the server's types. What stays here is the
+/// server's side of the chat, `src/ai_chat/`: the tools of the files and the
+/// media (`fs_host`, `media_host`), the driver of a turn and what it writes,
+/// the cards' runs, the uploads, the API's answers, and what lends the loop
+/// the server's handles (`server_ports`, `code_files`). Every file of it is
+/// listed, on purpose: a new one is placed, not left outside the check.
 #[cfg(test)]
-mod loop_boundary {
-    use crate::common::source_scan::{production_lines, rust_sources};
+mod chat_files_of_the_server {
+    use crate::common::source_scan::rust_sources;
 
-    /// The loop's files, under `src/ai_chat/` (and the helpers it shares that
-    /// need nothing of the server).
-    const LOOP: &[&str] = &[
-        "agent_step", "approval", "args", "ask_user", "config", "error_text", "events", "followup", "host_tools", "http_request", "image_copy",
-        "loop_guard", "llm_calls", "loop_support", "mcp", "pending", "prompt", "result", "schema", "searxng", "simulation", "subagent",
-        "todo_tool", "tool_index", "tool_set", "tool_spec", "trace", "turn_loop", "turn_stop",
+    const FILES: &[&str] = &[
+        "attachments", "chat_file_jobs", "chat_files", "code_files", "config", "context", "edit_match", "fs_helpers", "fs_host", "generation",
+        "grep_tool", "host_schema", "image_copy", "live_turns", "loop_tests", "media", "media_host", "mod", "music", "operations", "persistence",
+        "provider", "rag_search", "runtime", "safety", "separation", "server_ports", "status_payload", "test_helpers", "text_diff", "tools",
+        "turn_driver", "uploads", "util", "voice", "ytdlp_post",
     ];
 
-    /// The files on the server's side, which the loop does not name (it is
-    /// given what they make): the tools of the files and the media, the cards'
-    /// runs, the driver of a turn and what it writes, the uploads, the API's
-    /// answers. `chat_files` (the lookups the loop makes go through
-    /// `ports::ChatFiles`; the save into the user's storage is the server's)
-    /// and `run_code` (its inputs are read from the user's files and its
-    /// outputs saved into them; the sandbox is not) hold both, and B5 splits
-    /// them. `tools` is the loop's dispatch to every tool, the server's among
-    /// them (the media tools become a host in B5).
-    const SERVER_SIDE: &[&str] = &[
-        "attachments", "chat_file_jobs", "chat_files", "context", "edit_match", "fs_helpers", "fs_host", "generation", "grep_tool", "live_turns",
-        "media", "media_host", "mod", "music", "operations", "persistence", "provider", "rag_search", "run_code", "runtime", "safety", "separation", "server_ports",
-        "status_payload", "text_diff", "tools", "turn_driver", "uploads", "util", "voice", "ytdlp_post",
-    ];
-
-    /// The server's handles, and the driver's functions that read or write the
-    /// conversation.
-    const SERVER: &str = r"\.app\b|\bAppContext\b|\bai_chat_store\b|\bAiChatStore\b|\bcrate::(stores|storage|fsops|vfs|api)\b|\bTreeStore\b|\bFileOps\b|\bbegin_turn\b|\bfinish_turn\b|\bread_history\b|\brecord_card_outcome\b|\bmark_conversation_read\b|\bconversation_has_read\b|\bcustom_instructions_for\b|\bname_first_turn\b|\brecord_answer\b|\bOpenTurn\b|\blookup_path\b|\bresolve_inode_by_path\b|\bcheck_visible\b|\bcheck_writable\b";
-
     #[test]
-    fn the_loop_does_not_name_the_servers_handles() {
-        let server = regex::Regex::new(SERVER).unwrap();
-        let mut found = Vec::new();
-        for (rel, file) in rust_sources() {
-            let Some(name) = rel.strip_prefix("src/ai_chat/").and_then(|rest| rest.strip_suffix(".rs")) else {
-                continue;
-            };
-            if !LOOP.contains(&name) {
-                continue;
-            }
-            let text = std::fs::read_to_string(&file).unwrap();
-            for (n, line) in production_lines(&text) {
-                let code = line.split("//").next().unwrap_or_default();
-                if let Some(hit) = server.find(code) {
-                    found.push(format!("{rel}:{}: names `{}`: {}", n + 1, hit.as_str(), line.trim()));
-                }
-            }
-        }
-        assert!(
-            found.is_empty(),
-            "the chat's loop names what the server owns; take it through `ports` or give it to the driver (turn_driver.rs):\n{}",
-            found.join("\n")
-        );
-    }
-
-    /// Every file of the chat is on a side, on purpose: a new one is placed,
-    /// not left outside the check.
-    #[test]
-    fn every_file_of_the_chat_has_a_side() {
+    fn every_file_of_the_chat_has_a_place() {
         let present: Vec<String> = rust_sources()
             .into_iter()
-            .filter_map(|(rel, _)| rel.strip_prefix("src/ai_chat/").and_then(|rest| rest.strip_suffix(".rs")).map(str::to_string))
+            .filter_map(|(rel, _)| {
+                let rest = rel.strip_prefix("src/ai_chat/")?;
+                let name = rest.split('/').next()?;
+                Some(name.strip_suffix(".rs").unwrap_or(name).to_string())
+            })
             .collect();
-        for name in LOOP.iter().chain(SERVER_SIDE) {
+        for name in FILES {
             assert!(present.iter().any(|file| file == name), "{name} is not a file of the chat");
         }
         for name in &present {
-            let sides = LOOP.iter().chain(SERVER_SIDE).filter(|listed| *listed == name).count();
-            assert_eq!(sides, 1, "{name} must be in LOOP or SERVER_SIDE, once");
+            assert!(FILES.contains(&name.as_str()), "{name} must be listed in FILES (the server's side of the chat)");
         }
     }
 }
@@ -190,7 +145,6 @@ mod mutable_statics {
         // Per thread or per task, never shared: who a read is for, the stop
         // of the turn being run.
         ("src/common/heavy_read.rs", "REQUESTER"),
-        ("src/ai_chat/turn_stop.rs", "TURN_STOP"),
         // The hardware and the installed programs, probed once.
         ("core/src/native_binaries.rs", "CACHE"),
         ("src/common/embedding_native.rs", "LAST_GOOD"),
@@ -206,8 +160,6 @@ mod mutable_statics {
         ("core/src/arbiter/mod.rs", "ARBITER"),
         ("core/src/arbiter/media.rs", "BACKEND_GATE"),
         ("core/src/arbiter/media.rs", "TABLE"),
-        ("src/common/code_sandbox.rs", "GATE"),
-        ("src/common/code_sandbox.rs", "ACTIVE"),
         // The machine's own set-up: the converters' uids, what they must not
         // see, the AI units' drop-ins (rewritten one at a time), the disks'
         // free-space meters, the MCP servers' one user (whose leftover
@@ -217,7 +169,6 @@ mod mutable_statics {
         ("core/src/converter_sandbox.rs", "HIDDEN"),
         ("src/common/ai_unit_storage.rs", "QUEUE"),
         ("src/common/disk_floor.rs", "METERS"),
-        ("src/ai_chat/mcp.rs", "STDIO_RUNS"),
         // The process's heap and its metrics.
         ("src/common/mem.rs", "LAST_TRIM_MS"),
         ("src/stores/db.rs", "WRITER_WAIT"),

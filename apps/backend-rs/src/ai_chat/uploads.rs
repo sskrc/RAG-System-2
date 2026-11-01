@@ -115,7 +115,7 @@ impl UploadJobs {
     }
 }
 
-fn spawn_upload_transcription(state: ChatContext, uid: u32, id: String) {
+fn spawn_upload_transcription(state: ServerChat, uid: u32, id: String) {
     let jobs = state.chat.uploads.clone();
     jobs.note_progress(&id, "文字起こしを待っています");
     tokio::spawn(async move {
@@ -147,7 +147,7 @@ fn spawn_upload_transcription(state: ChatContext, uid: u32, id: String) {
 
 /// Where the transcript of attachment `id` stands: a sidecar next to the
 /// bytes (staged or filed) means it is done.
-pub(crate) fn upload_status(state: &ChatContext, uid: u32, id: &str) -> Option<Value> {
+pub(crate) fn upload_status(state: &ServerChat, uid: u32, id: &str) -> Option<Value> {
     let media_path = match state.app.ai_chat_store.get_attachment(id, uid).ok().flatten() {
         Some((session_id, row)) => state
             .app.storage
@@ -178,7 +178,7 @@ pub(crate) fn upload_status(state: &ChatContext, uid: u32, id: &str) -> Option<V
 /// only sweep used to run for a uid when that same uid uploaded again, so a
 /// 2 GiB video its owner never sent — and never followed with another —
 /// stayed forever (PA-199).
-pub(crate) async fn run_staged_upload_sweeper(state: ChatContext) {
+pub(crate) async fn run_staged_upload_sweeper(state: ServerChat) {
     let mut every_hour = tokio::time::interval(Duration::from_secs(3600));
     loop {
         every_hour.tick().await;
@@ -274,7 +274,7 @@ async fn staged_held(dir: &Path, skip: Option<&Path>) -> (u64, usize) {
 
 /// What one user may hold in the chat's files, in all, as the settings say
 /// (`None`: no limit).
-pub(super) fn chat_files_limit(state: &ChatContext) -> Option<u64> {
+pub(super) fn chat_files_limit(state: &ServerChat) -> Option<u64> {
     match state.settings.current().ai_chat_files_max_bytes_per_user {
         0 => None,
         limit => Some(limit),
@@ -283,7 +283,7 @@ pub(super) fn chat_files_limit(state: &ChatContext) -> Option<u64> {
 
 /// What `uid` holds in the chat's files now: the recordings waiting to be
 /// sent (less `skip`) and what their conversations hold.
-pub(super) async fn chat_files_held(state: &ChatContext, uid: u32, skip: Option<&Path>) -> Result<u64, String> {
+pub(super) async fn chat_files_held(state: &ServerChat, uid: u32, skip: Option<&Path>) -> Result<u64, String> {
     let staged = match upload_dir(&state.app.storage, uid) {
         Some(dir) => staged_held(&dir, skip).await.0,
         None => 0,
@@ -340,7 +340,7 @@ impl From<crate::common::disk_floor::StorageFull> for UploadRefusal {
 
 /// `POST /ai/chat/uploads`: one multipart `file`, streamed to disk.
 pub(crate) async fn receive_upload(
-    state: ChatContext,
+    state: ServerChat,
     uid: u32,
     mut multipart: Multipart,
 ) -> Result<Value, UploadRefusal> {
@@ -476,7 +476,7 @@ pub(crate) async fn receive_upload(
 /// prompt -- keeps pointing at it. The transcript sidecar moves with it.
 /// Returns false when there was nothing staged under that id for this uid.
 pub(super) async fn file_staged_upload(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     session_id: &str,
     message_id: &str,
@@ -551,7 +551,7 @@ const INLINE_TRANSCRIPT_CHARS: usize = 6_000;
 /// The prompt block for one attached recording: what it is, how to refer to
 /// it, and its words -- waiting for the transcription the upload started.
 pub(super) async fn media_attachment_block(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     id: &str,
     progress: &Progress,
@@ -628,7 +628,7 @@ mod tests {
     }
 
     async fn media_upload(
-        state: &ChatContext,
+        state: &ServerChat,
         uid: u32,
         size: usize,
     ) -> Result<Value, UploadRefusal> {
@@ -685,7 +685,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&pool);
     }
 
-    fn set_chat_files_limit(state: &ChatContext, bytes: u64) {
+    fn set_chat_files_limit(state: &ServerChat, bytes: u64) {
         let mut layer = state.app.settings.stored();
         layer.ai_chat_files_max_bytes_per_user = Some(bytes);
         state.app.settings.save(&layer).unwrap();

@@ -33,12 +33,12 @@ pub(crate) fn test_state_for_workers() -> (Arc<ApiState>, Arc<TreeStore>) {
 /// directory, for tests that import or replace file contents. Returns the
 /// pool directory (a blob is `<pool>/<file_uuid>`).
 /// The chat's handles over a test state of its own.
-pub(crate) fn test_chat() -> crate::ai_chat::ChatContext {
+pub(crate) fn test_chat() -> crate::ai_chat::ServerChat {
     test_state().chat_context()
 }
 
 /// [`test_chat`] over [`test_state_with_pool`].
-pub(crate) fn test_chat_with_pool() -> (crate::ai_chat::ChatContext, std::path::PathBuf) {
+pub(crate) fn test_chat_with_pool() -> (crate::ai_chat::ServerChat, std::path::PathBuf) {
     let (state, pool) = test_state_with_pool();
     (state.chat_context(), pool)
 }

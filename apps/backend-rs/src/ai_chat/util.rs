@@ -103,13 +103,7 @@ pub fn virtual_parent_and_name(path: &str) -> (String, String) {
     (parent, name)
 }
 
-pub fn file_ext_lower(name: &str) -> String {
-    FsPath::new(name)
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-}
+pub use ai_harness::text::file_ext_lower;
 
 pub use crate::common::media_types::{is_document_extension, is_text_extension};
 

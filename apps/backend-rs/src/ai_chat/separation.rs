@@ -25,7 +25,7 @@ fn format_of(args: &Value) -> Result<StemFormat, ToolError> {
 /// The source of a call: a recording's path (sound, or a video's sound) in a
 /// folder the user may write, said before a card asks for a click that would
 /// fail.
-async fn source_of(state: &ChatContext, uid: u32, args: &Value) -> Result<(Arc<Inode>, String), ToolError> {
+async fn source_of(state: &ServerChat, uid: u32, args: &Value) -> Result<(Arc<Inode>, String), ToolError> {
     let path = field_str(args, "source").ok_or_else(|| ToolError::from("source is required".to_string()))?;
     if !path.starts_with('/') {
         return Err("source は / から始まるストレージ絶対 path で指定してください".to_string().into());
@@ -46,7 +46,7 @@ async fn source_of(state: &ChatContext, uid: u32, args: &Value) -> Result<(Arc<I
 }
 
 /// The model a call asks for among the ones its rows allow.
-async fn chosen_model(state: &ChatContext, args: &Value) -> Result<crate::common::ai_service_client::SeparationModel, ToolError> {
+async fn chosen_model(state: &ServerChat, args: &Value) -> Result<crate::common::ai_service_client::SeparationModel, ToolError> {
     let allowed = allowed_models(&state.app).await.map_err(|error| ToolError::final_error(error.to_string()))?.models();
     let chosen = choose_model(&allowed, field_str_any(args, &["model", "model_id"])).map_err(|error| {
         let usable = allowed.iter().map(|model| model.id.as_str()).collect::<Vec<_>>().join(", ");
@@ -57,8 +57,8 @@ async fn chosen_model(state: &ChatContext, args: &Value) -> Result<crate::common
 
 /// A recording of the conversation: split now, into the conversation, with
 /// no card (nothing of the storage is written).
-async fn separate_in_chat(state: &ChatContext, uid: u32, call: &ToolCall, step: usize, turn: Option<&TurnRecord>, id: &str) -> Result<ToolResult, ToolError> {
-    let file = super::chat_files::resolve(state, uid, turn.map(|turn| turn.session_id.as_str()), id)?;
+async fn separate_in_chat(state: &ServerChat, uid: u32, call: &ToolCall, step: usize, turn: Option<&TurnRecord>, id: &str) -> Result<ToolResult, ToolError> {
+    let file = super::chat_lookup::resolve(state, uid, turn.map(|turn| turn.session_id.as_str()), id)?;
     if super::media::media_kind_of(&file.name, Some(&file.mime)).is_none() {
         return Err(ToolError::final_error("音を分けられるのは、音声か動画のファイルです"));
     }
@@ -78,8 +78,8 @@ async fn separate_in_chat(state: &ChatContext, uid: u32, call: &ToolCall, step: 
 }
 
 /// The card of a call. Nothing is made here.
-pub(super) async fn separation_pending(state: &ChatContext, uid: u32, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
-    if let Some(id) = field_str(&call.arguments, "source").and_then(super::chat_files::reference_id) {
+pub(super) async fn separation_pending(state: &ServerChat, uid: u32, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
+    if let Some(id) = field_str(&call.arguments, "source").and_then(super::chat_lookup::reference_id) {
         return separate_in_chat(state, uid, call, step, turn, id).await;
     }
     let (inode, path) = source_of(state, uid, &call.arguments).await?;
@@ -108,7 +108,7 @@ pub(super) async fn separation_pending(state: &ChatContext, uid: u32, call: &Too
 }
 
 /// The click: the job starts, on the file the card pinned.
-pub(super) async fn execute_separation_operation(state: &ChatContext, uid: u32, operation: &Value) -> Result<Value, ToolError> {
+pub(super) async fn execute_separation_operation(state: &ServerChat, uid: u32, operation: &Value) -> Result<Value, ToolError> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let format = format_of(args)?;
     let (inode, _uuid, path) = super::tools::resolve_pinned_image_upscale_source(state, uid, args).await?;
@@ -134,7 +134,7 @@ pub(super) async fn execute_separation_operation(state: &ChatContext, uid: u32, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai_chat::operations::execute_pending_operation;
+    use crate::ai_chat::execute_pending_operation;
     use crate::ai_chat::tool_spec::Offer;
     use crate::common::ai_service_client::mock::{wav_bytes, MockEngine};
     use crate::common::config::AiEndpoint;
@@ -147,7 +147,7 @@ mod tests {
     }
 
     /// A chat whose `/music` is `USER`'s, with a recording and a text file in it.
-    fn chat_with_recording() -> (ChatContext, u64, std::path::PathBuf) {
+    fn chat_with_recording() -> (ServerChat, u64, std::path::PathBuf) {
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
         let folder = state.app.files.mkdir(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "music", None).unwrap();
         state.app.metadata.update_inode(folder.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(USER), ..Default::default() }).unwrap();
@@ -159,13 +159,13 @@ mod tests {
         (state, folder.id, pool)
     }
 
-    fn rows(state: &ChatContext, rows: Vec<AiEndpoint>) {
+    fn rows(state: &ServerChat, rows: Vec<AiEndpoint>) {
         let mut layer = state.app.settings.stored();
         layer.ai_endpoints = Some(rows);
         state.app.settings.save(&layer).unwrap();
     }
 
-    async fn dispatch(state: &ChatContext, uid: u32, args: Value) -> Result<ToolResult, ToolError> {
+    async fn dispatch(state: &ServerChat, uid: u32, args: Value) -> Result<ToolResult, ToolError> {
         dispatch_tool(state, uid, &call(args), 1, "/", &TurnModels::for_test(state), None, language::Language::Ja).await
     }
 
@@ -181,7 +181,7 @@ mod tests {
         }
         let (state, folder, pool) = chat_with_recording();
         let engine = MockEngine::start().await;
-        let offered = |state: &ChatContext| {
+        let offered = |state: &ServerChat| {
             let settings = state.settings.current();
             HostSwitch::Separation.on(&Offer::new(&settings, &state.liveness, &[]))
         };

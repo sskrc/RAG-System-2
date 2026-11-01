@@ -268,7 +268,7 @@ fn attachment_kind(att: &ChatAttachment) -> &'static str {
 }
 
 async fn record_attachments(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     session_id: &str,
     message_id: &str,
@@ -355,7 +355,7 @@ async fn record_attachments(
 /// Returns `None` when there is no session to write to — the turn then runs
 /// exactly as before, just without a record of it.
 pub(super) async fn begin_turn(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     request: &ChatRequest,
     effective_prompt: &str,
@@ -554,7 +554,7 @@ fn clip_chars(text: &str, limit: usize) -> String {
 /// off, the model is slow, the reply is not a title, the user renamed the
 /// conversation meanwhile — leaves the automatic title as it is.
 pub(super) async fn name_first_turn(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     record: Option<&OpenTurn>,
     client: &crate::common::llm::LlmClient,
@@ -630,7 +630,7 @@ pub(super) async fn name_first_turn(
 /// `before_seq` is the row the loop is about to send itself, so the current
 /// message is not handed to the model twice. `AI_CHAT_HISTORY_MESSAGES` is
 /// the most it reads.
-pub(super) fn read_history(state: &ChatContext, session_id: &str, before_seq: i64) -> Vec<Prior> {
+pub(super) fn read_history(state: &ServerChat, session_id: &str, before_seq: i64) -> Vec<Prior> {
     let limit = chat_history_messages();
     match state.app.ai_chat_store.history_for_prompt(session_id, before_seq, limit) {
         Ok(entries) => entries.into_iter().map(|entry| Prior { role: entry.role.as_str(), content: entry.content }).collect(),
@@ -653,7 +653,7 @@ fn array_column(items: &[Value]) -> Option<Value> {
 /// Close the turn: the answer, everything the UI redraws with it, and the
 /// window accounting the composer's gauge restores from.
 pub(super) fn finish_turn(
-    state: &ChatContext,
+    state: &ServerChat,
     turn: &OpenTurn,
     ctx: &ChatSessionState,
     final_reply: &str,
@@ -696,7 +696,7 @@ pub(super) fn finish_turn(
 /// Whether the conversation has read something: the flag the turns set
 /// (`mark_session_read`, from `finish_turn` and from a turn that brings an
 /// attachment). A store that cannot say counts as having read.
-pub(super) fn conversation_has_read(state: &ChatContext, session_id: &str) -> bool {
+pub(super) fn conversation_has_read(state: &ServerChat, session_id: &str) -> bool {
     match state.app.ai_chat_store.session_has_read(session_id) {
         Ok(read) => read,
         Err(error) => {
@@ -710,7 +710,7 @@ pub(super) fn conversation_has_read(state: &ChatContext, session_id: &str) -> bo
 /// leaves the feature on (`ai_chat_custom_instructions_enabled`). The main
 /// turn only: a subagent works for the parent model, not for the user, and
 /// the user's tone would only bend its report (chat-features-2026-10-22.md D0).
-pub(super) fn custom_instructions_for(state: &ChatContext, uid: u32) -> Option<String> {
+pub(super) fn custom_instructions_for(state: &ServerChat, uid: u32) -> Option<String> {
     if !state.settings.current().ai_chat_custom_instructions_enabled {
         return None;
     }
@@ -725,7 +725,7 @@ pub(super) fn custom_instructions_for(state: &ChatContext, uid: u32) -> Option<S
 
 /// Record that the conversation has read something (SD-65). A failed write is
 /// logged and nothing more: the turn's own flag still holds for the turn.
-pub(super) fn mark_conversation_read(state: &ChatContext, session_id: &str) {
+pub(super) fn mark_conversation_read(state: &ServerChat, session_id: &str) {
     if let Err(error) = state.app.ai_chat_store.mark_session_read(session_id) {
         tracing::warn!(%error, "AI chat: recording that the conversation read something failed");
     }
@@ -746,7 +746,7 @@ pub(super) enum CardOutcome<'a> {
 
 /// Writes how a card was answered, as a follow-up of a turn reports it
 /// (`CardRecord`), into the conversation's record.
-pub(super) fn record_answer(state: &ChatContext, record: &CardRecord) {
+pub(super) fn record_answer(state: &ServerChat, record: &CardRecord) {
     let outcome = match &record.answer {
         CardAnswer::Rejected => CardOutcome::Rejected,
         CardAnswer::Answered(answers) => CardOutcome::Answered(answers),
@@ -765,7 +765,7 @@ fn first_list<'a>(values: impl IntoIterator<Item = Option<&'a Value>>) -> Option
 /// (`useOperationApprovals`): a reload or another tab drew the card waiting
 /// again, and its button answered 409 (chat-ui-feedback-2026-10-29.md U3b).
 /// A card in no conversation, or no longer in it, is left alone.
-pub(super) fn record_card_outcome(state: &ChatContext, session_id: Option<&str>, operation_id: &str, outcome: CardOutcome<'_>) {
+pub(super) fn record_card_outcome(state: &ServerChat, session_id: Option<&str>, operation_id: &str, outcome: CardOutcome<'_>) {
     let Some(session_id) = session_id.filter(|id| !id.is_empty()) else {
         return;
     };

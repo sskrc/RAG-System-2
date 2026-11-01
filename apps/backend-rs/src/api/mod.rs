@@ -75,7 +75,7 @@ pub struct ApiState {
     pub branding_assets: Arc<branding::BrandingAssets>,
     /// The chat's state: the turns running now, the uploads being staged,
     /// the measurements of the AI services, and the rest the chat keeps.
-    pub chat: Arc<crate::ai_chat::ChatState>,
+    pub chat: Arc<crate::ai_chat::ServerState>,
     /// The shares' public photo streams: how many are open, and the news
     /// that a share changed.
     pub share_streams: shares::ShareStreams,
@@ -218,8 +218,8 @@ pub(crate) const BODY_LIMIT_FILE: usize = 1024 * 1024 * 1024;
 
 impl ApiState {
     /// The chat's handles: the shared ones and the chat's state.
-    pub fn chat_context(&self) -> crate::ai_chat::ChatContext {
-        crate::ai_chat::ChatContext::new((*self.app).clone(), self.chat.clone())
+    pub fn chat_context(&self) -> crate::ai_chat::ServerChat {
+        crate::ai_chat::ServerChat::new((*self.app).clone(), self.chat.clone())
     }
 
     /// The API's state over the shared handles, with the keys from the

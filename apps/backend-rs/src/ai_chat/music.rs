@@ -51,7 +51,7 @@ pub(super) struct MusicCall {
 /// The recording a `cover_music` call covers: its path, or at a card's
 /// click (`pinned`) the file the card pinned, which must still be there for
 /// the user; a sound or a video; the part of it (`start`, `end`).
-pub(super) async fn cover_source(state: &ChatContext, uid: u32, args: &Value, pinned: bool) -> Result<CoverRequest, ToolError> {
+pub(super) async fn cover_source(state: &ServerChat, uid: u32, args: &Value, pinned: bool) -> Result<CoverRequest, ToolError> {
     let (inode, path) = if pinned {
         let (inode, _, path) = super::tools::resolve_pinned_image_upscale_source(state, uid, args).await?;
         (inode, path)
@@ -78,7 +78,7 @@ pub(super) async fn cover_source(state: &ChatContext, uid: u32, args: &Value, pi
 
 /// A file the call names: one of the user's (`/...`) or one the chat keeps
 /// (its id), at most `max_bytes`. Its bytes, its name, and where it is.
-async fn read_named(state: &ChatContext, uid: u32, reference: &str, max_bytes: u64) -> Result<(Vec<u8>, String, String), ToolError> {
+async fn read_named(state: &ServerChat, uid: u32, reference: &str, max_bytes: u64) -> Result<(Vec<u8>, String, String), ToolError> {
     let reference = reference.trim();
     let (path, name, place) = if reference.starts_with('/') {
         let path = normalize_virtual_path(reference);
@@ -116,7 +116,7 @@ async fn read_named(state: &ChatContext, uid: u32, reference: &str, max_bytes: u
 
 /// A score file the call names (an edit's `based_on`): YuE2's dialect as
 /// text, and where it is.
-async fn read_score(state: &ChatContext, uid: u32, reference: &str) -> Result<(String, String), ToolError> {
+async fn read_score(state: &ServerChat, uid: u32, reference: &str) -> Result<(String, String), ToolError> {
     let (bytes, _, place) = read_named(state, uid, reference, SCORE_FILE_MAX_BYTES).await?;
     Ok((String::from_utf8(bytes).map_err(|_| ToolError::final_error("楽譜が UTF-8 の文字ではありません"))?, place))
 }
@@ -131,7 +131,7 @@ struct ScoreSource {
     notes: Vec<String>,
 }
 
-async fn read_score_source(state: &ChatContext, uid: u32, reference: &str, track: Option<usize>) -> Result<ScoreSource, ToolError> {
+async fn read_score_source(state: &ServerChat, uid: u32, reference: &str, track: Option<usize>) -> Result<ScoreSource, ToolError> {
     let (bytes, name, place) = read_named(state, uid, reference, music_score::MAX_IMPORT_BYTES as u64).await?;
     let extension = crate::common::media_types::extension_lower(&name).unwrap_or_default();
     let imported = match extension.as_str() {
@@ -165,7 +165,7 @@ fn score_of(text: &str) -> Result<Score, ToolError> {
 /// The call's ask: what it says, and for an edit (`based_on`) what it does
 /// not say taken from the score it is based on — the style, the words, the
 /// seed and the score itself.
-pub(super) async fn music_call(state: &ChatContext, uid: u32, tool: MediaTool, args: &Value) -> Result<MusicCall, ToolError> {
+pub(super) async fn music_call(state: &ServerChat, uid: u32, tool: MediaTool, args: &Value) -> Result<MusicCall, ToolError> {
     let family = family_of(tool).ok_or_else(|| ToolError::from("not a music tool".to_string()))?;
     if tool == MediaTool::CoverMusic {
         // A cover sings the recording's melody: the words and the style are
@@ -341,7 +341,7 @@ const SCORE_SHOWN_MAX_CHARS: usize = 64_000;
 /// The scores a finished job made, each with its file's name: from the
 /// folder they went into, or the job's own directory when it was kept for
 /// the chat.
-pub(super) async fn job_scores(state: &ChatContext, job: &crate::services::user_jobs::UserJob) -> Vec<(String, String)> {
+pub(super) async fn job_scores(state: &ServerChat, job: &crate::services::user_jobs::UserJob) -> Vec<(String, String)> {
     let mut scores = Vec::new();
     for (index, output) in job.outputs.iter().enumerate().filter(|(_, output)| output.name.ends_with(".abc")) {
         let path = match &output.uuid {

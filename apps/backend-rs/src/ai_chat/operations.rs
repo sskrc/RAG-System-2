@@ -2,7 +2,7 @@ use super::*;
 use crate::common::env::env_positive_usize;
 
 pub(super) async fn apply_text_edit(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     target: &str,
     content: String,
@@ -52,7 +52,7 @@ pub(super) struct MoveDestination {
 /// Called when the card is prepared and again when it is approved, so the
 /// user never approves a move that fails (ai-chat-create-directory-2026-09-27.md).
 pub(super) async fn resolve_move_destination(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     inode: &Inode,
     args: &Value,
@@ -208,7 +208,7 @@ pub(super) fn write_file_directory_error(path: &str) -> String {
 }
 
 pub(super) async fn plan_create_directory(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     path: &str,
 ) -> Result<DirectoryPlan, ToolError> {
@@ -295,7 +295,7 @@ pub(super) async fn plan_create_directory(
 /// asked again at each level, since what a new folder inherits is not always
 /// a grant to the caller.
 pub(super) async fn execute_create_directory(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     args: &Value,
 ) -> Result<Value, ToolError> {
@@ -326,7 +326,7 @@ pub(super) async fn execute_create_directory(
 }
 
 pub(super) async fn execute_move_file(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     args: &Value,
 ) -> Result<Value, ToolError> {
@@ -371,7 +371,7 @@ pub(super) async fn execute_move_file(
 }
 
 pub(super) async fn execute_delete_file(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     args: &Value,
 ) -> Result<Value, ToolError> {
@@ -411,7 +411,7 @@ pub(super) async fn execute_delete_file(
 /// (the Web `/convert` endpoint asks the same). Checked when the confirmation
 /// card is prepared and again when it is executed.
 pub(super) async fn ensure_conversion_output_writable(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     source: &str,
 ) -> Result<Arc<Inode>, ToolError> {
@@ -452,7 +452,7 @@ pub(super) fn check_conversion_count(count: usize) -> Result<(), ToolError> {
 
 
 pub(super) async fn execute_ffmpeg_operation(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, ToolError> {
@@ -506,7 +506,7 @@ pub(super) async fn execute_ffmpeg_operation(
 }
 
 pub(super) async fn execute_image_upscale_operation(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, ToolError> {
@@ -530,7 +530,7 @@ pub(super) async fn execute_image_upscale_operation(
     }
 
     // A file of the conversation, saved into the folder the card named.
-    if field_str(args, "source").is_some_and(|source| super::chat_files::reference_id(source).is_some()) {
+    if field_str(args, "source").is_some_and(|source| super::chat_lookup::reference_id(source).is_some()) {
         return super::chat_file_jobs::execute_upscale(state, uid, args, model_id).await;
     }
     let (inode, _source_uuid, source_path) =
@@ -593,7 +593,7 @@ pub(super) fn chat_job(job: &crate::services::user_jobs::UserJob, source: &str) 
 }
 
 async fn resolve_ytdlp_destination(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     parent_path: &str,
     output_path: &str,
@@ -685,7 +685,7 @@ fn ytdlp_max_file_mb() -> usize {
 }
 
 pub(super) async fn execute_yt_dlp_operation(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, ToolError> {
@@ -988,15 +988,8 @@ pub(super) async fn execute_yt_dlp_operation(
     }))
 }
 
-pub(super) async fn execute_mcp_operation(state: &ChatContext, operation: &Value, file_to: Option<&FileTo>) -> Result<Value, ToolError> {
-    // No models: what the card ran is told to the model after the click, and
-    // a picture in it is the model's to open (`open_original_file`).
-    let sink = McpSink { state, file_to, models: None };
-    state.chat.mcp.execute_operation(&state.settings.current().ai_tool_policy, operation.clone(), Some(&sink)).await
-}
-
 pub(super) async fn execute_edit_operation(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, ToolError> {
@@ -1121,64 +1114,11 @@ pub(super) async fn execute_edit_operation(
     }
 }
 
-#[cfg(test)]
-pub(super) async fn execute_pending_operation(
-    state: &ChatContext,
-    uid: u32,
-    operation: &Value,
-) -> Result<Value, ToolError> {
-    execute_pending_operation_in(state, uid, operation, None).await
-}
-
-/// [`execute_pending_operation`] for a card that knows its message: what it
-/// makes in the conversation (an MCP result's pictures and sounds) goes under
-/// `file_to`.
-pub(super) async fn execute_pending_operation_in(
-    state: &ChatContext,
-    uid: u32,
-    operation: &Value,
-    file_to: Option<&FileTo>,
-) -> Result<Value, ToolError> {
-    // A card of an app that runs in this process: its click is the app's.
-    if operation.get(HOST_CALL_FIELD).is_some() {
-        return execute_own_operation(state, uid, operation).await;
-    }
-    let kind = field_str(operation, "kind").ok_or_else(|| "kind is required".to_string())?;
-    if let Some(tool) = Tool::named(kind) {
-        // A card made before the admin took its tool out does not run after
-        // (SR-4, SE-78): the switch of the tool's row, at the click as at the
-        // card.
-        let settings = state.settings.current();
-        if let Some(refused) = tool.refusal(&Offer::new(&settings, &state.liveness, &[])) {
-            return Err(refused);
-        }
-        return match tool {
-            Tool::WebSearch => unless_turn_stopped(async { Ok(execute_web_search_operation(state, operation).await?) }).await,
-            Tool::HttpRequest => unless_turn_stopped(async { Ok(execute_http_request_operation(state, operation).await?) }).await,
-            // The tools whose calls are not cards.
-            Tool::RunCode
-            | Tool::TodoWrite
-            | Tool::AskUser
-            | Tool::Task
-            | Tool::SearchTools
-            | Tool::CreateSimulation => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),
-        };
-    }
-    match kind {
-        "mcp_call" => unless_turn_stopped(execute_mcp_operation(state, operation, file_to)).await,
-        HOST_TOOL_KIND => unless_turn_stopped(execute_host_operation(state, uid, operation)).await,
-        READ_TOOL_KIND => execute_read_tool_operation(state, uid, operation).await,
-        TASK_DELEGATE_KIND => Ok(execute_task_delegate_operation(state, uid, operation).await?),
-        "code_sandbox_save" => Ok(execute_code_sandbox_save(state, uid, operation).await?),
-        _ => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),
-    }
-}
-
 /// Whether `uid` may take `target`'s name out of `parent` (and, with
 /// `with_contents`, everything below it): the tree's policy, said as the
 /// tools' error text.
 fn authorize_unlink(
-    state: &ChatContext,
+    state: &ServerChat,
     parent: &Inode,
     target: &Inode,
     uid: u32,
@@ -1388,7 +1328,7 @@ mod image_upscale_source_tests {
     /// bob's folder and picture, open to everyone or (`bob_closed`) to bob
     /// alone. A picture everyone may read cannot sit in a folder hidden from
     /// them: the folder is seen through what is below it.
-    fn state_with_picture(bob_closed: bool) -> ChatContext {
+    fn state_with_picture(bob_closed: bool) -> ServerChat {
         let state = test_chat();
         let mut folder = make_inode(2, ROOT_INODE, "bob", FileKind::Directory, 12000);
         let mut picture = make_inode(3, 2, "pic.png", FileKind::File, 12000);
@@ -1453,7 +1393,7 @@ mod create_directory_tests {
 
     /// `/bob` (uid 12000, others may read and enter, 13000 inherits full
     /// rights) holding `clip.mp4` and `notes.txt`.
-    fn state_with_bob() -> ChatContext {
+    fn state_with_bob() -> ServerChat {
         let state = test_chat();
         let mut folder = make_inode(100, ROOT_INODE, "bob", FileKind::Directory, 12000);
         folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);

@@ -19,7 +19,6 @@
 //! is what pins it on this side, the fields of the operation that the click
 //! runs on and that were fixed when the card was made.
 
-use super::host_tools::*;
 use super::*;
 use crate::common::tool_policy::ToolProvider as P;
 
@@ -81,25 +80,25 @@ impl FileTool {
         use self::Sources::{AnswerOnly, Dropped, Kept};
         use ToolClass::*;
         match self {
-            FileTool::SearchRag => row("search_rag", P::Files, Read, Switch::ALWAYS, defs::search_rag, Detail::Args(&["query", "queries", "query_match", "top_k"]), Kept),
-            FileTool::SearchFiles => row("search_files", P::Files, Read, Switch::ALWAYS, defs::search_files, Detail::Args(&["query", "exact_name", "include_dirs", "max_results", "max_depth"]), Dropped),
-            FileTool::ListFiles => row("list_files", P::Files, Read, Switch::ALWAYS, defs::list_files, Detail::Args(&["target", "max_entries"]), Dropped),
+            FileTool::SearchRag => row("search_rag", P::Files, Read, Switch::ALWAYS, host_defs::search_rag, Detail::Args(&["query", "queries", "query_match", "top_k"]), Kept),
+            FileTool::SearchFiles => row("search_files", P::Files, Read, Switch::ALWAYS, host_defs::search_files, Detail::Args(&["query", "exact_name", "include_dirs", "max_results", "max_depth"]), Dropped),
+            FileTool::ListFiles => row("list_files", P::Files, Read, Switch::ALWAYS, host_defs::list_files, Detail::Args(&["target", "max_entries"]), Dropped),
             FileTool::ListChatFiles => ToolSpec {
                 guide: &["この会話の添付 (利用者のもの・AI が作ったもの) は、path ではなく chat:<id> で指します。ターンの頭に最近のファイルの id が書かれています。全部は list_chat_files で引けます。chat:<id> は read_file・inspect_file・open_original_file・image_upscale・ffmpeg_convert・separate_audio・media_transcript・video_frames・run_code の input_files に渡せます。入力が chat:<id> で、保存先を言われていなければ、できたファイルも会話のファイルになります。"],
-                ..row("list_chat_files", P::Files, Read, Switch::ALWAYS, defs::list_chat_files, Detail::Args(&[]), Dropped)
+                ..row("list_chat_files", P::Files, Read, Switch::ALWAYS, host_defs::list_chat_files, Detail::Args(&[]), Dropped)
             },
             FileTool::ReadFile => ToolSpec {
                 guide: &["read_file は start_line / end_line (または limit) で範囲を読めます。大きいファイルは範囲で読んでください。行番号付き出力の行頭「番号|」はファイルの内容ではないので、search や expected_text に含めないでください。"],
-                ..row("read_file", P::Files, Read, Switch::ALWAYS, defs::read_file, Detail::Args(&["target", "query", "start_line", "end_line", "limit", "max_chars"]), Dropped)
+                ..row("read_file", P::Files, Read, Switch::ALWAYS, host_defs::read_file, Detail::Args(&["target", "query", "start_line", "end_line", "limit", "max_chars"]), Dropped)
             },
             FileTool::OpenOriginalFile => ToolSpec {
                 guide: &["検索でヒットした画像がユーザーの探しているものか確信が持てない場合は、open_original_file で画像本体を確認してから答えてください。tool 結果に images が添付されている場合はその画像を直接確認できます。"],
-                ..row("open_original_file", P::Files, Read, Switch::ALWAYS, defs::open_original_file, Detail::Args(&["target", "query", "max_chars"]), Kept)
+                ..row("open_original_file", P::Files, Read, Switch::ALWAYS, host_defs::open_original_file, Detail::Args(&["target", "query", "max_chars"]), Kept)
             },
-            FileTool::InspectFile => row("inspect_file", P::Files, Read, Switch::ALWAYS, defs::inspect_file, Detail::Args(&["target"]), Dropped),
+            FileTool::InspectFile => row("inspect_file", P::Files, Read, Switch::ALWAYS, host_defs::inspect_file, Detail::Args(&["target"]), Dropped),
             FileTool::GrepFiles => ToolSpec {
                 guide: &["ファイル本文の字句 (識別子・設定キー・固有の文言) を探すときは grep_files を使ってください。結果の path:行番号 は read_file の start_line / edit_file_lines にそのまま使えます。意味で探すときは search_rag です。"],
-                ..row(GREP_TOOL_NAME, P::Files, Read, Switch::ALWAYS, defs::grep_files, Detail::Args(&["pattern", "path", "glob", "max_results"]), Dropped)
+                ..row(GREP_TOOL_NAME, P::Files, Read, Switch::ALWAYS, host_defs::grep_files, Detail::Args(&["pattern", "path", "glob", "max_results"]), Dropped)
             },
             FileTool::EditFileReplace => ToolSpec {
                 target: Some(plain_target),
@@ -108,31 +107,31 @@ impl FileTool {
                     "edit_file_replace / edit_file_lines / 既存ファイルへの write_file の前には、必ず read_file で対象ファイルの最新内容を読んでください。読まずに編集提案するとエラーになります。",
                     "edit_file_replace の search はインデント・空白の違いを自動で吸収しますが、複数箇所に一致すると失敗します。前後の行を含めて一意にしてください。確認待ち操作の preview.diff に変更差分が入るので、意図と違えば作り直してください。",
                 ],
-                ..row("edit_file_replace", P::Files, EditText, Switch::ALWAYS, defs::edit_file_replace, Detail::Args(&["target", "search", "old", "oldString", "replace_all"]), Dropped)
+                ..row("edit_file_replace", P::Files, EditText, Switch::ALWAYS, host_defs::edit_file_replace, Detail::Args(&["target", "search", "old", "oldString", "replace_all"]), Dropped)
             },
             FileTool::EditFileLines => ToolSpec {
                 target: Some(plain_target),
                 body: &["replacement", "new_content"],
-                ..row("edit_file_lines", P::Files, EditText, Switch::ALWAYS, defs::edit_file_lines, Detail::Args(&["target", "start_line", "start", "end_line", "end"]), Dropped)
+                ..row("edit_file_lines", P::Files, EditText, Switch::ALWAYS, host_defs::edit_file_lines, Detail::Args(&["target", "start_line", "start", "end_line", "end"]), Dropped)
             },
             FileTool::WriteFile => ToolSpec {
                 target: Some(write_target),
                 body: &["content", "new_content", "text"],
                 guide: &["既存ファイル全体の上書きは write_file に overwrite=true を明示した場合だけ実行できます。部分的な変更は edit_file_replace を優先してください。"],
-                ..row("write_file", P::Files, EditText, Switch::ALWAYS, defs::write_file, Detail::Args(&["target", "overwrite"]), Dropped)
+                ..row("write_file", P::Files, EditText, Switch::ALWAYS, host_defs::write_file, Detail::Args(&["target", "overwrite"]), Dropped)
             },
             FileTool::MoveFile => ToolSpec {
                 target: Some(plain_target),
-                ..row("move_file", P::Files, ChangeFiles, Switch::ALWAYS, defs::move_file, Detail::Args(&["target", "destination", "new_name"]), Dropped)
+                ..row("move_file", P::Files, ChangeFiles, Switch::ALWAYS, host_defs::move_file, Detail::Args(&["target", "destination", "new_name"]), Dropped)
             },
             FileTool::DeleteFile => ToolSpec {
                 target: Some(plain_target),
-                ..row("delete_file", P::Files, ChangeFiles, Switch::ALWAYS, defs::delete_file, Detail::Args(&["target"]), Dropped)
+                ..row("delete_file", P::Files, ChangeFiles, Switch::ALWAYS, host_defs::delete_file, Detail::Args(&["target"]), Dropped)
             },
             FileTool::CreateDirectory => ToolSpec {
                 target: Some(directory_target_of),
                 guide: &["フォルダを作るときは create_directory を使ってください (途中のフォルダもまとめて作成されます)。まだ無いフォルダへ move_file / write_file するときは、先に create_directory で作成してください。"],
-                ..row("create_directory", P::Files, ChangeFiles, Switch::ALWAYS, defs::create_directory, Detail::Args(&["target"]), Dropped)
+                ..row("create_directory", P::Files, ChangeFiles, Switch::ALWAYS, host_defs::create_directory, Detail::Args(&["target"]), Dropped)
             },
             FileTool::PhotoSearch => ToolSpec {
                 guide: &[
@@ -146,7 +145,7 @@ impl FileTool {
                     P::Photos,
                     Read,
                     HostSwitch::PhotoExplorer,
-                    defs::photo_search,
+                    host_defs::photo_search,
                     Detail::Args(&["query", "queries", "query_match", "people", "people_match", "cameras", "camera_match", "places", "place_match", "date_from", "date_to", "media_type", "limit"]),
                     AnswerOnly,
                 )
@@ -154,11 +153,11 @@ impl FileTool {
             FileTool::SaveChatFiles => ToolSpec {
                 defer: true,
                 guide: &["会話のファイル (利用者の添付も、generate_image / generate_music を output=chat で作ったものも) は、フォルダに保存されていません。ユーザーが保存を頼んだら save_chat_files に、list_chat_files や結果に書かれたファイルの id と保存先の parent_path を渡します。"],
-                ..row("save_chat_files", P::Files, ChangeFiles, Switch::ALWAYS, defs::save_chat_files, Detail::Args(&["parent_path"]), Dropped)
+                ..row("save_chat_files", P::Files, ChangeFiles, Switch::ALWAYS, host_defs::save_chat_files, Detail::Args(&["parent_path"]), Dropped)
             },
             FileTool::PresentFiles => ToolSpec {
                 guide: &["present_files はユーザーに見せるべきファイルだけに使ってください。"],
-                ..row("present_files", P::Files, Bookkeeping, Switch::ALWAYS, defs::present_files, Detail::Args(&["paths", "note"]), Dropped)
+                ..row("present_files", P::Files, Bookkeeping, Switch::ALWAYS, host_defs::present_files, Detail::Args(&["paths", "note"]), Dropped)
             },
         }
     }
@@ -188,7 +187,7 @@ pub(super) fn host_spec_of(spec: &ToolSpec, offer: &Offer) -> HostToolSpec {
 
 /// The rows of the turn an app was built with; the app built for a click on a
 /// card has none, and takes the chat's own.
-pub(super) fn models_of(state: &ChatContext, models: Option<&TurnModels>) -> Result<TurnModels, ToolError> {
+pub(super) fn models_of(state: &ServerChat, models: Option<&TurnModels>) -> Result<TurnModels, ToolError> {
     match models {
         Some(models) => Ok(models.clone()),
         None => Ok(TurnModels::resolve(state, None)?),
@@ -228,7 +227,7 @@ pub(super) fn own_index() -> ToolIndex {
 
 /// The app that runs the cards of `id` for `uid`, built for the click: the
 /// server's own app needs no connection, and no turn (`HostTools::in_process`).
-pub(super) fn local_host(state: &ChatContext, uid: u32, id: &str) -> Option<Arc<dyn HostTools>> {
+pub(super) fn local_host(state: &ServerChat, uid: u32, id: &str) -> Option<Arc<dyn HostTools>> {
     match id {
         FS_HOST_ID => Some(Arc::new(FsHost::for_card(state, uid)) as Arc<dyn HostTools>),
         MEDIA_HOST_ID => Some(Arc::new(MediaHost::for_card(state, uid))),
@@ -240,7 +239,7 @@ pub(super) fn local_host(state: &ChatContext, uid: u32, id: &str) -> Option<Arc<
 /// the folder the screen has open.
 #[derive(Clone)]
 pub(super) struct FsHost {
-    state: ChatContext,
+    state: ServerChat,
     uid: u32,
     /// The rows the turn runs with: what a tool that shows the model a
     /// picture asks whether its row takes images. None for the app built for
@@ -255,7 +254,7 @@ pub(super) struct FsHost {
 
 impl FsHost {
     pub(super) fn for_turn(
-        state: &ChatContext,
+        state: &ServerChat,
         uid: u32,
         models: &TurnModels,
         turn: Option<&TurnRecord>,
@@ -273,7 +272,7 @@ impl FsHost {
     }
 
     /// The app that runs a card after its click: no turn, and no row.
-    pub(super) fn for_card(state: &ChatContext, uid: u32) -> Self {
+    pub(super) fn for_card(state: &ServerChat, uid: u32) -> Self {
         Self { state: state.clone(), uid, models: None, turn: None, language: Default::default(), selected_parent_path: "/".to_string() }
     }
 
@@ -403,8 +402,8 @@ impl FsHost {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
-            if let Some(id) = super::chat_files::reference_id(target) {
-                let file = super::chat_files::resolve(state, uid, session, id)?;
+            if let Some(id) = super::chat_lookup::reference_id(target) {
+                let file = super::chat_lookup::resolve(state, uid, session, id)?;
                 let window = line_window_from_args(&call.arguments)?;
                 let numbered = as_bool(call.arguments.get("line_numbers")).unwrap_or(window.is_some());
                 let text = if numbered {
@@ -451,8 +450,8 @@ impl FsHost {
                 .ok_or_else(|| "target is required".to_string())?;
             let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
             let query = field_str(&call.arguments, "query").unwrap_or("");
-            if let Some(id) = super::chat_files::reference_id(target) {
-                let file = super::chat_files::resolve(state, uid, session, id)?;
+            if let Some(id) = super::chat_lookup::reference_id(target) {
+                let file = super::chat_lookup::resolve(state, uid, session, id)?;
                 let models = self.models()?;
                 let content = super::chat_files::open_original(state, uid, &file, query, max_chars, &models, language).await?;
                 let mut result = ToolResult::ok(
@@ -500,8 +499,8 @@ impl FsHost {
         FileTool::InspectFile => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
-            if let Some(id) = super::chat_files::reference_id(target) {
-                let file = super::chat_files::resolve(state, uid, session, id)?;
+            if let Some(id) = super::chat_lookup::reference_id(target) {
+                let file = super::chat_lookup::resolve(state, uid, session, id)?;
                 return Ok(ToolResult::ok(&call.name, &call.id, step, super::chat_files::describe(&file)));
             }
             let inode = resolve_inode_by_path(state, target, uid).await?;
@@ -862,7 +861,7 @@ impl FsHost {
 /// The apps a turn holds: the files' (the server's own, which this turn's
 /// message and open folder shape) and `callers`', the apps that call the chat.
 pub(super) fn own_hosts(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     models: &TurnModels,
     turn: Option<&TurnRecord>,
@@ -887,7 +886,7 @@ pub(super) fn own_hosts(
 
 /// The files' app alone, for a test that makes the loop's own parts.
 #[cfg(test)]
-pub(super) fn test_files(state: &ChatContext, uid: u32) -> HostToolSet {
+pub(super) fn test_files(state: &ServerChat, uid: u32) -> HostToolSet {
     own_hosts(state, uid, &TurnModels::for_test(state), None, Default::default(), "/", None, &HostToolSet::default())
 }
 
@@ -895,7 +894,7 @@ pub(super) fn test_files(state: &ChatContext, uid: u32) -> HostToolSet {
 /// the card is made), for what calls a tool by its name with no loop around
 /// it. `confirm_reads` is the loop's (a read card stops a read before the app).
 pub(super) async fn run_in_process(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     call: &ToolCall,
     step: usize,
@@ -1051,7 +1050,7 @@ impl HostTools for FsHost {
 
 /// The run of a card of a tool of the files, after its click. The tools whose
 /// calls are not cards have nothing to run.
-async fn execute_file_operation(state: &ChatContext, uid: u32, tool: FileTool, operation: &Value) -> Result<Value, ToolError> {
+async fn execute_file_operation(state: &ServerChat, uid: u32, tool: FileTool, operation: &Value) -> Result<Value, ToolError> {
     match tool {
         FileTool::EditFileReplace
         | FileTool::EditFileLines
@@ -1075,7 +1074,7 @@ async fn execute_file_operation(state: &ChatContext, uid: u32, tool: FileTool, o
 
 #[cfg(test)]
 mod tests {
-    use super::super::ask_user::tests::recording_model;
+    use crate::ai_chat::loop_tests::ask_user::tests::recording_model;
     use super::*;
     use crate::api::test_support::{make_inode, test_chat};
     use crate::common::inode::Permission;
@@ -1083,7 +1082,7 @@ mod tests {
     const BOB: u32 = 12000;
 
     /// `/bob` (uid 12000's), where the tests write.
-    fn state_with_bob() -> ChatContext {
+    fn state_with_bob() -> ServerChat {
         let state = test_chat();
         let mut folder = make_inode(100, ROOT_INODE, "bob", FileKind::Directory, BOB);
         folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
@@ -1096,7 +1095,7 @@ mod tests {
         ToolCall { id: format!("call-{name}"), name: name.to_string(), arguments }
     }
 
-    fn the_app(state: &ChatContext) -> HostToolSet {
+    fn the_app(state: &ServerChat) -> HostToolSet {
         HostToolSet::default()
             .with_own(Arc::new(FsHost::for_turn(state, BOB, &TurnModels::for_test(state), None, Default::default(), "/")), FileTool::ALL.iter().map(|tool| tool.spec()).collect())
             .unwrap()
@@ -1257,7 +1256,7 @@ mod tests {
             state.app.settings.save(&config).unwrap();
             state
         };
-        let run_turn = |state: &ChatContext, request: ChatRequest| {
+        let run_turn = |state: &ServerChat, request: ChatRequest| {
             let state = state.clone();
             async move {
                 let (tx, mut rx) = mpsc::channel(256);
@@ -1270,7 +1269,7 @@ mod tests {
                 events
             }
         };
-        let request = |state: &ChatContext, kinds: &[&str]| {
+        let request = |state: &ServerChat, kinds: &[&str]| {
             let session = state.app.ai_chat_store.create_session(BOB, None, None).unwrap();
             ChatRequest { text: "メモを書いて".into(), session_id: Some(session.id), model_id: Some("row".into()), auto_approve_kinds: kinds.iter().map(|kind| kind.to_string()).collect(), ..Default::default() }
         };

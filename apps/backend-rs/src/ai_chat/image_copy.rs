@@ -12,21 +12,12 @@
 
 use crate::common::imagemagick::{self, Sink, Source};
 use crate::common::arbiter::media::MediaJobClass;
+pub(super) use super::ports::{ImageCopy, MAX_EDGE, THUMBNAIL_EDGE};
 use std::path::Path;
 use std::time::Duration;
 
-/// The longer edge of the copy: what the photo analysis sends too
-/// (`PHOTO_ANALYSIS_MAX_EDGE`), and more than a vision model looks at.
-pub(super) const MAX_EDGE: u32 = 1536;
-
 /// One image's conversion, past which it is given up.
 const LIMIT: Duration = Duration::from_secs(90);
-
-/// The copy, and its type.
-pub(super) struct ImageCopy {
-    pub bytes: Vec<u8>,
-    pub mime: &'static str,
-}
 
 /// The extension a decoder is chosen by, for an image's MIME type.
 fn extension_for_mime(mime: &str) -> Option<&'static str> {
@@ -53,10 +44,6 @@ pub(super) fn can_copy(extension: &str) -> bool {
         && (crate::services::photo_derivatives::is_heic_extension(extension) || imagemagick::coder_for_extension(extension).is_some())
 }
 
-/// The longer edge of a web search result's thumbnail as the chat files it:
-/// a tile of the result grid, sharp at twice its size.
-pub(super) const THUMBNAIL_EDGE: u32 = 320;
-
 /// ImageMagick's operators for the copy, after its input: the first frame
 /// only (an animation's others are dropped), upright, no larger than `edge`,
 /// without metadata.
@@ -70,18 +57,6 @@ fn copy_args_at(edge: u32, quality: u32) -> Vec<String> {
 /// [`copy_args_at`] for what a model is shown.
 fn copy_args() -> Vec<String> {
     copy_args_at(MAX_EDGE, 90)
-}
-
-/// The coder of a picture fetched from the web, read off its first bytes:
-/// JPEG, PNG, GIF and WebP only, whatever the server said it was.
-pub(super) fn sniffed_coder(bytes: &[u8]) -> Option<&'static str> {
-    match bytes {
-        [0xFF, 0xD8, 0xFF, ..] => Some("jpeg"),
-        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', ..] => Some("png"),
-        [b'G', b'I', b'F', b'8', ..] => Some("gif"),
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("webp"),
-        _ => None,
-    }
 }
 
 /// A small copy of a picture fetched from the web (a search result's

@@ -158,10 +158,10 @@ impl MediaSource {
 ///
 /// Storage goes through the same resolution and ACL check as every other
 /// file tool; a file of the conversation goes through the one door,
-/// `chat_files::resolve`, which finds it only in the conversation `session`
+/// `chat_lookup::resolve`, which finds it only in the conversation `session`
 /// (or, before its message exists, among this uid's own uploads).
 pub(super) async fn resolve_media_source(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     session: Option<&str>,
     target: &str,
@@ -170,7 +170,7 @@ pub(super) async fn resolve_media_source(
     if target.is_empty() {
         return Err("target is required".to_string());
     }
-    if let Some(id) = super::chat_files::reference_id(target) {
+    if let Some(id) = super::chat_lookup::reference_id(target) {
         return resolve_attachment_source(state, uid, session, id);
     }
     let inode = resolve_inode_by_path(state, target, uid).await?;
@@ -195,12 +195,12 @@ pub(super) async fn resolve_media_source(
 }
 
 fn resolve_attachment_source(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     session: Option<&str>,
     id: &str,
 ) -> Result<MediaSource, String> {
-    let file = super::chat_files::resolve(state, uid, session, id).map_err(|error| error.message)?;
+    let file = super::chat_lookup::resolve(state, uid, session, id).map_err(|error| error.message)?;
     let kind = media_kind_of(&file.name, Some(&file.mime))
         .ok_or_else(|| format!("{} は音声・動画の添付ではありません", file.name))?;
     Ok(MediaSource {
@@ -401,7 +401,7 @@ pub(super) fn transcript_sidecar(media_path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn stored_transcript(state: &ChatContext, source: &MediaSource) -> Option<TranscriptionResult> {
+fn stored_transcript(state: &ServerChat, source: &MediaSource) -> Option<TranscriptionResult> {
     match &source.origin {
         MediaOrigin::Storage { inode, uuid, .. } => {
             let stored = state
@@ -428,7 +428,7 @@ fn stored_transcript(state: &ChatContext, source: &MediaSource) -> Option<Transc
 /// write access to the file: it is a derivative of content the uid can read,
 /// the same one the index would have made.
 async fn save_transcript(
-    state: &ChatContext,
+    state: &ServerChat,
     source: &MediaSource,
     started_from: Option<ContentFingerprint>,
     result: &TranscriptionResult,
@@ -487,7 +487,7 @@ pub(super) struct Transcriptions {
 /// nothing is stored and the file is too long to transcribe whole: then just
 /// that range is transcribed, and not kept.
 pub(super) async fn obtain_transcript(
-    state: &ChatContext,
+    state: &ServerChat,
     source: &MediaSource,
     probe: Option<&MediaProbe>,
     requested: Option<(f64, f64)>,
@@ -618,7 +618,7 @@ pub(super) async fn obtain_transcript(
 }
 
 
-async fn whisper_busy(state: &ChatContext, whisper: &AiEndpoint) -> bool {
+async fn whisper_busy(state: &ServerChat, whisper: &AiEndpoint) -> bool {
     crate::common::ai_service_client::AiService::for_row(state.clients.ai.clone(), whisper)
         .status(false, None, Duration::from_secs(5))
         .await
@@ -637,7 +637,7 @@ async fn whisper_busy(state: &ChatContext, whisper: &AiEndpoint) -> bool {
 /// seconds of audio the extraction gave — less than asked for when the file
 /// ended sooner.
 async fn run_whisper(
-    state: &ChatContext,
+    state: &ServerChat,
     endpoints: &[AiEndpoint],
     source: &MediaSource,
     section: Option<(f64, f64)>,
@@ -886,7 +886,7 @@ fn chapter_lines(probe: Option<&MediaProbe>, limit: usize) -> Vec<String> {
 }
 
 pub(super) async fn media_transcript_impl(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     call: &ToolCall,
     step: usize,
@@ -1089,7 +1089,7 @@ pub(super) enum QueryMoments {
 /// vectors (video-search-2026-09-20.md). Only an indexed storage video has
 /// those; everything else is told to name the times instead.
 async fn moments_matching_query(
-    state: &ChatContext,
+    state: &ServerChat,
     source: &MediaSource,
     query: &str,
     count: usize,
@@ -1151,7 +1151,7 @@ async fn moments_matching_query(
 /// File the frames on the assistant message, like `run_code`'s charts: the
 /// trace keeps ids, the bytes stay out of its JSON column.
 async fn store_frames(
-    state: &ChatContext,
+    state: &ServerChat,
     turn: Option<&TurnRecord>,
     source: &MediaSource,
     frames: &[(f64, Vec<u8>)],
@@ -1201,7 +1201,7 @@ async fn store_frames(
 }
 
 pub(super) async fn video_frames_impl(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     call: &ToolCall,
     step: usize,
@@ -1429,7 +1429,7 @@ pub(super) async fn video_frames_impl(
 /// What `open_original_file` (and `read_file`) say about an audio / video
 /// file instead of its bytes read as text, which is what they used to return.
 pub(super) async fn media_overview(
-    state: &ChatContext,
+    state: &ServerChat,
     inode: &Inode,
     local_path: &Path,
     display_path: &str,

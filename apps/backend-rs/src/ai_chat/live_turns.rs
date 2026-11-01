@@ -11,6 +11,10 @@
 //! client rebuilds the bubble with the code that drew it the first time.
 
 use super::*;
+
+pub(super) fn sse_event(value: Value) -> Event {
+    Event::default().data(value.to_string())
+}
 use std::sync::Mutex;
 use tokio::sync::broadcast;
 
@@ -133,7 +137,7 @@ pub(crate) enum FollowRefusal {
 /// finished, or never ran here): the stored conversation is then the whole
 /// answer.
 pub(crate) fn follow_turn(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     session_id: &str,
 ) -> Result<Option<Sse<impl Stream<Item = Result<Event, Infallible>>>>, FollowRefusal> {

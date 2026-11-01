@@ -139,7 +139,7 @@ fn payload_bytes(att: &ChatAttachment) -> u64 {
 /// anything of the turn is made. A recording sent by id is counted already
 /// (it is staged), and a shared camera frame is kept nowhere.
 pub(super) async fn check_request_attachments(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     request: &ChatRequest,
 ) -> Result<(), AttachmentRefusal> {
@@ -208,7 +208,7 @@ pub(super) async fn document_words(name: &str, bytes: Vec<u8>, max_chars: usize)
 }
 
 pub(super) async fn prepare_attachment_context(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     request: &ChatRequest,
     models: &TurnModels,
@@ -347,6 +347,69 @@ pub(super) async fn prepare_attachment_context(
                 text_blocks.join("\n\n---\n\n")
             )
         },
+    }
+}
+
+/// The user's message as the model reads it: the files that came with it,
+/// what was read of them, then the request. The conversation records the
+/// user's words alone; this is kept beside them as the turn's prompt
+/// (chat-media-output-and-noise-2026-10-28.md). A shared camera frame is
+/// described in the analysis, not listed as a file.
+///
+/// Each file is told with the id it will have in the conversation
+/// (`ids`, from `plan_attachment_ids`, by place in the request), as
+/// `chat:<id>`: what a tool takes in a path's place, this turn and every
+/// later one (the history keeps this text).
+pub(super) fn request_message_content(
+    request: &ChatRequest,
+    attachment_context: &ChatAttachmentContext,
+    ids: &[String],
+) -> String {
+    let mut parts = Vec::new();
+    let files: Vec<String> = request
+        .attachments
+        .iter()
+        .enumerate()
+        .filter(|(_, attachment)| !attachment.live)
+        .enumerate()
+        .map(|(index, (at, attachment))| {
+            let mime = attachment.mime.trim();
+            let reference = ids
+                .get(at)
+                .filter(|id| !id.is_empty())
+                .map(|id| format!(" {}", super::ports::reference(id)))
+                .unwrap_or_default();
+            format!(
+                "{}. {} ({}, {} bytes){reference}",
+                index + 1,
+                attachment.name.trim(),
+                if mime.is_empty() { "unknown" } else { mime },
+                attachment.size
+            )
+        })
+        .collect();
+    if !files.is_empty() {
+        parts.push(format!(
+            "添付ファイルがあります。ユーザーが「この画像」「このファイル」「この資料」「このPDF」「これ」と言う場合は、次の添付ファイルを指します。ツールには、path の代わりに各行の chat:<id> を渡せます。\n{}",
+            files.join("\n")
+        ));
+    }
+    if !attachment_context.text.trim().is_empty() {
+        parts.push(attachment_context.text.trim().to_string());
+    }
+    if let Some(words) = attachment_context.camera.as_deref().filter(|words| !words.trim().is_empty()) {
+        parts.push(super::attachments::camera_block(words));
+    }
+    let text = request.text.trim();
+    if !text.is_empty() {
+        parts.push(format!("ユーザー依頼:\n{text}"));
+    } else if !files.is_empty() {
+        parts.push("ユーザー依頼:\n添付ファイルの内容を確認してください。".to_string());
+    }
+    if parts.is_empty() {
+        "ユーザー依頼:\n".to_string()
+    } else {
+        parts.join("\n\n")
     }
 }
 

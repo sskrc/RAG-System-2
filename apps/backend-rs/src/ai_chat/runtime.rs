@@ -4,7 +4,7 @@ use crate::common::arbiter::gpu::InteractiveLease;
 /// One turn on `models` (resolved once by `chat_stream_inner`): the driver
 /// reads for the loop, runs it and writes what it made (`TurnDriver`).
 pub(super) async fn run_chat_request(
-    state: ChatContext,
+    state: ServerChat,
     uid: u32,
     request: ChatRequest,
     models: TurnModels,
@@ -17,7 +17,7 @@ pub(super) async fn run_chat_request(
 /// Resource group of the model row the chat turn runs on; batch workers on
 /// this group yield to interactive turns. A hosted API sits in its own
 /// group, so the claim pauses nothing.
-pub(super) fn chat_gpu_group(state: &ChatContext, model_id: Option<&str>) -> String {
+pub(super) fn chat_gpu_group(state: &ServerChat, model_id: Option<&str>) -> String {
     chat_group(state, model_id)
 }
 
@@ -56,7 +56,7 @@ const CHAT_TYPING_MIN_INTERVAL: Duration = Duration::from_secs(3);
 /// A typing ping from the chat's composer: the GPU group the chat would use
 /// is held for it a while, so the batch workers yield before the turn comes.
 /// `false` when the user pings more often than the limit allows.
-pub(crate) fn note_typing(state: &ChatContext, uid: u32, model_id: Option<&str>) -> bool {
+pub(crate) fn note_typing(state: &ServerChat, uid: u32, model_id: Option<&str>) -> bool {
     let gpu = &crate::common::arbiter::arbiter().gpu;
     if !gpu.policy().enabled() {
         return true;
@@ -86,7 +86,7 @@ fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
 /// frontend ignores status events once real tokens arrive, so this poller
 /// runs beside the chat request.
 fn spawn_model_status_poller(
-    state: ChatContext,
+    state: ServerChat,
     tx: mpsc::Sender<Value>,
     client: crate::common::llm::LlmClient,
 ) -> tokio::task::JoinHandle<()> {
@@ -129,7 +129,7 @@ fn download_status_event(progress: &crate::common::ollama::PullProgress) -> Valu
 }
 
 pub(super) async fn chat_stream_inner(
-    state: ChatContext,
+    state: ServerChat,
     uid: u32,
     request: ChatRequest,
     accept_language: Option<String>,
@@ -185,7 +185,7 @@ pub(crate) enum TurnBinding {
 /// being what a request with no credentials is once authentication is on
 /// (security-review-fixes-2026-10-12.md SE-30).
 pub(super) fn bind_turn_to_session(
-    state: &ChatContext,
+    state: &ServerChat,
     stop: &tokio_util::sync::CancellationToken,
     binding: Option<TurnBinding>,
 ) -> (Option<tokio::task::JoinHandle<()>>, Option<SessionAlive>) {
@@ -219,7 +219,7 @@ pub(super) fn bind_turn_to_session(
 }
 
 pub(super) async fn with_sse_stream(
-    state: ChatContext,
+    state: ServerChat,
     uid: u32,
     request: ChatRequest,
     accept_language: Option<String>,
@@ -291,7 +291,7 @@ impl TurnBinding {
 
 /// Start a turn in a conversation of `uid`'s, streamed as SSE.
 pub(crate) async fn start_turn(
-    state: ChatContext,
+    state: ServerChat,
     uid: u32,
     request: ChatRequest,
     accept_language: Option<String>,
@@ -335,7 +335,7 @@ pub(crate) enum OperationRefusal {
 /// Run an operation `uid` approved, from its stored form (the client's copy
 /// only names it), as a chat turn held to the session.
 pub(crate) async fn run_operation(
-    state: ChatContext,
+    state: ServerChat,
     uid: u32,
     payload: ExecuteOperationRequest,
     binding: Option<TurnBinding>,
@@ -482,7 +482,7 @@ mod stop_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_stopped_turn_keeps_what_was_shown() {
         let state = crate::api::test_support::test_chat();
-        let base = super::super::llm_calls::test_server::slow_stream_server().await;
+        let base = crate::ai_chat::loop_tests::llm_calls::test_server::slow_stream_server().await;
         let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
@@ -558,11 +558,11 @@ mod session_end_tests {
     /// three tokens have been written. Returns once the turn is over, with
     /// the answer row it left.
     async fn turn_cut_after_three_tokens(
-        state: &ChatContext,
+        state: &ServerChat,
         binding: Option<TurnBinding>,
         cut: impl FnOnce(),
     ) -> crate::stores::ai_chat_store::ChatMessage {
-        let base = super::super::llm_calls::test_server::slow_stream_server().await;
+        let base = crate::ai_chat::loop_tests::llm_calls::test_server::slow_stream_server().await;
         let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
@@ -697,7 +697,7 @@ mod approved_operation_session_tests {
     /// on row `a`, both served by `base`, running from a click of the
     /// session `uid` holds.
     fn start_approved_delegation(
-        state: &ChatContext,
+        state: &ServerChat,
         uid: u32,
         base: &str,
     ) -> tokio::task::JoinHandle<Result<Value, OperationRefusal>> {

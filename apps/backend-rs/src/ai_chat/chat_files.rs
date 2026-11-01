@@ -11,10 +11,10 @@
 //! The door only reads. Nothing reaches the user's storage unless the user
 //! chooses a folder for it (`save_chat_files`, the screen's "save to folder").
 
-use super::ports::{ListedFile, Maker};
+use super::ports::ListedFile;
 use super::*;
 
-pub(super) use super::ports::{reference, PREFIX, SEARCH_THUMBNAIL_PREFIX};
+pub(super) use super::ports::{reference, SEARCH_THUMBNAIL_PREFIX};
 
 /// How many of the files made or sent before this turn are named in the
 /// turn's prompt; `list_chat_files` has them all.
@@ -23,93 +23,8 @@ const RECENT_FILES: usize = 12;
 /// The most files `list_chat_files` names in one answer.
 const LISTED_FILES: usize = 100;
 
-/// A file of the conversation, found and ready to read.
-#[derive(Debug, Clone)]
-pub(super) struct ChatFile {
-    pub id: String,
-    pub name: String,
-    pub mime: String,
-    /// `image`, `text` or `document`, as the conversation stores it.
-    pub kind: String,
-    pub size: u64,
-    pub path: PathBuf,
-    pub made_by: Maker,
-}
-
-impl ChatFile {
-    /// How a tool names it, as the model is told.
-    pub(super) fn reference(&self) -> String {
-        reference(&self.id)
-    }
-
-    pub(super) fn extension(&self) -> String {
-        file_ext_lower(&self.name)
-    }
-}
-
-/// The id of a `chat:<id>` target; `None` for a path.
-pub(super) fn reference_id(target: &str) -> Option<&str> {
-    target.trim().strip_prefix(PREFIX).map(str::trim)
-}
-
-/// An id as the model may write it: with the head, or without.
-pub(super) fn bare_id(id: &str) -> &str {
-    reference_id(id).unwrap_or(id.trim())
-}
-
-/// Whether a row is a file of the conversation: not a search's thumbnail,
-/// and not the marker a shared camera frame leaves.
-fn is_file(row: &super::ports::FileRow) -> bool {
-    !(row.name.starts_with(SEARCH_THUMBNAIL_PREFIX) || row.mime == CAMERA_FRAME_MIME)
-}
-
-/// The file `id` of the conversation `session` that `uid` owns.
-///
-/// `session` is the conversation the call runs in. With none, only an upload
-/// not yet sent with a message is found (the recording a message is about to
-/// carry): a call that belongs to no conversation reads none of them. A file
-/// of another conversation, even the same user's, is refused, and so is
-/// another user's.
-pub(super) fn resolve(state: &ChatContext, uid: u32, session: Option<&str>, id: &str) -> Result<ChatFile, ToolError> {
-    let id = bare_id(id);
-    if id.is_empty() {
-        return Err("chat:<id> の id がありません".into());
-    }
-    let found = state.chat_files.find(uid, id)?;
-    let Some((owner_session, row)) = found else {
-        // Not on a message yet: the upload the next message carries.
-        let staged = state.chat_files.staged(uid, id).ok_or_else(|| ToolError::from(format!("chat:{id} が見つかりません")))?;
-        return Ok(ChatFile {
-            id: id.to_string(),
-            name: staged.name,
-            mime: staged.mime,
-            kind: "document".to_string(),
-            size: staged.size,
-            path: staged.path,
-            made_by: Maker::User,
-        });
-    };
-    if session != Some(owner_session.as_str()) {
-        return Err(ToolError::final_error(format!("chat:{id} はこの会話のファイルではありません。list_chat_files で、この会話のファイルを確かめてください")));
-    }
-    if !is_file(&row) {
-        return Err(ToolError::final_error(format!("chat:{id} は会話のファイルではありません")));
-    }
-    let path = state
-        .chat_files
-        .path_of(&owner_session, &row.id)
-        .ok_or_else(|| ToolError::from(format!("chat:{id} の実体が見つかりません (会話のファイルは消えたか、期限切れです)")))?;
-    let made_by = state
-        .chat_files
-        .list(uid, &owner_session)?
-        .into_iter()
-        .find(|file| file.row.id == row.id)
-        .map_or(Maker::Assistant, |file| file.made_by);
-    Ok(ChatFile { id: row.id, name: row.name, mime: row.mime, kind: row.kind, size: row.size.max(0) as u64, path, made_by })
-}
-
 /// The files of the conversation, newest first.
-fn files_of(state: &ChatContext, uid: u32, session: &str) -> Result<Vec<ListedFile>, ToolError> {
+fn files_of(state: &ServerChat, uid: u32, session: &str) -> Result<Vec<ListedFile>, ToolError> {
     let mut files = state.chat_files.list(uid, session)?;
     files.retain(|file| is_file(&file.row));
     Ok(files)
@@ -156,7 +71,7 @@ fn line_of(file: &ListedFile) -> String {
 /// newest few, named by `chat:<id>`. Its own message ahead of the turn's, kept
 /// out of the history, so what the earlier turns sent is not rewritten.
 /// `None` when there are none.
-pub(super) fn recent_note(state: &ChatContext, uid: u32, session: &str, this_turn: &[String]) -> Option<String> {
+pub(super) fn recent_note(state: &ServerChat, uid: u32, session: &str, this_turn: &[String]) -> Option<String> {
     let files = files_of(state, uid, session).ok()?;
     let before: Vec<&ListedFile> = files.iter().filter(|file| !this_turn.contains(&file.row.id)).collect();
     if before.is_empty() {
@@ -175,7 +90,7 @@ pub(super) fn recent_note(state: &ChatContext, uid: u32, session: &str, this_tur
 
 /// `list_chat_files`: every file of the conversation, with the id a tool
 /// takes.
-pub(super) fn list_chat_files(state: &ChatContext, uid: u32, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
+pub(super) fn list_chat_files(state: &ServerChat, uid: u32, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
     let Some(turn) = turn else {
         return Ok(ToolResult::ok(&call.name, &call.id, step, "この呼び出しには会話がないので、会話のファイルはありません。".to_string()));
     };
@@ -237,7 +152,7 @@ pub(super) async fn read_text(file: &ChatFile, max_chars: usize) -> Result<Strin
 /// `open_original_file` for a file of the conversation: a picture is shown
 /// to the model as a storage's picture is, the rest is read.
 pub(super) async fn open_original(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     file: &ChatFile,
     query: &str,
@@ -268,7 +183,7 @@ pub(super) fn describe(file: &ChatFile) -> String {
 /// first free name there, as the user chose it. The conversation keeps its
 /// own. The one place a file of the conversation becomes a file of the
 /// storage.
-pub(super) async fn save_into(state: &ChatContext, uid: u32, id: &str, folder: &Inode, parent_path: &str) -> Result<Value, ToolError> {
+pub(super) async fn save_into(state: &ServerChat, uid: u32, id: &str, folder: &Inode, parent_path: &str) -> Result<Value, ToolError> {
     // Found as the owner's, wherever in their conversations it is: the user
     // chose the file and the folder on the screen, or a card named them.
     let Some((session, row)) = state.chat_files.find(uid, bare_id(id))? else {
@@ -305,7 +220,7 @@ pub(crate) enum SaveRefusal {
 /// `parent_path`, which the user chose in the picker and may write. What the
 /// model's `save_chat_files` does at its card's click, for any file of the
 /// user's conversations.
-pub(crate) async fn save_to_folder(state: &ChatContext, uid: u32, id: &str, parent_path: &str) -> Result<Value, SaveRefusal> {
+pub(crate) async fn save_to_folder(state: &ServerChat, uid: u32, id: &str, parent_path: &str) -> Result<Value, SaveRefusal> {
     if state.chat_files.find(uid, id).ok().flatten().is_none() {
         return Err(SaveRefusal::NotFound("Attachment not found".to_string()));
     }
@@ -325,7 +240,7 @@ pub(crate) async fn save_to_folder(state: &ChatContext, uid: u32, id: &str, pare
 /// disk; the turn that stands for it, and the two ids.
 #[cfg(test)]
 pub(super) async fn test_conversation(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     sent: (&str, &str, &[u8]),
     made: (&str, &str, &[u8]),
@@ -351,12 +266,12 @@ mod tests {
 
     const OWNER: u32 = 2000;
 
-    async fn conversation(state: &ChatContext, uid: u32) -> (TurnRecord, String, String) {
+    async fn conversation(state: &ServerChat, uid: u32) -> (TurnRecord, String, String) {
         test_conversation(state, uid, ("memo.txt", "text/plain", b"hello"), ("chart.png", "image/png", b"png")).await
     }
 
     /// A chat with a pool to write to, and the disk floor out of the way.
-    fn chat() -> (ChatContext, std::path::PathBuf, crate::common::disk_floor::FloorForTest) {
+    fn chat() -> (ServerChat, std::path::PathBuf, crate::common::disk_floor::FloorForTest) {
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
         (state, pool, crate::common::disk_floor::FloorForTest::set(1))
     }

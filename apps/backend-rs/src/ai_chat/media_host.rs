@@ -9,7 +9,6 @@
 //! click). The harness has none of them: when AI-Router carries the loop (C3)
 //! they are its built-in tools, and this app goes.
 
-use super::host_tools::*;
 use super::*;
 use crate::common::ai_services::Family;
 use crate::common::tool_policy::ToolProvider as P;
@@ -141,12 +140,12 @@ impl MediaTool {
                 job: Some(ToolJob::YtDlp),
                 defer: true,
                 guide: &["yt_dlp_search は search_source に ytsearch, nicosearch, nicosearchdate, gvsearch などの検索プレフィックスや、yt-dlp が解釈できる検索URLを指定できます。URL を既に持っている場合は yt_dlp_info / yt_dlp_download を使ってください。"],
-                ..row("yt_dlp_search", P::Web, Outbound, HostSwitch::YtDlp, defs::yt_dlp_search, Detail::Args(&["query", "search_source", "limit"]), Dropped)
+                ..row("yt_dlp_search", P::Web, Outbound, HostSwitch::YtDlp, host_defs::yt_dlp_search, Detail::Args(&["query", "search_source", "limit"]), Dropped)
             },
             MediaTool::YtDlpInfo => ToolSpec {
                 job: Some(ToolJob::YtDlp),
                 defer: true,
-                ..row("yt_dlp_info", P::Web, Outbound, HostSwitch::YtDlp, defs::yt_dlp_info, Detail::Args(&["url"]), Dropped)
+                ..row("yt_dlp_info", P::Web, Outbound, HostSwitch::YtDlp, host_defs::yt_dlp_info, Detail::Args(&["url"]), Dropped)
             },
             MediaTool::YtDlpDownload => ToolSpec {
                 job: Some(ToolJob::YtDlp),
@@ -156,7 +155,7 @@ impl MediaTool {
                     P::Web,
                     Outbound,
                     HostSwitch::YtDlp,
-                    defs::yt_dlp_download,
+                    host_defs::yt_dlp_download,
                     Detail::Args(&["url", "urls", "query", "queries", "search_source", "format", "target_format", "output_path", "limit"]),
                     Dropped,
                 )
@@ -169,7 +168,7 @@ impl MediaTool {
                     P::Web,
                     Outbound,
                     HostSwitch::YtDlp,
-                    defs::yt_dlp_download_search,
+                    host_defs::yt_dlp_download_search,
                     Detail::Args(&["query", "queries", "search_source", "format", "target_format", "output_path", "limit"]),
                     Dropped,
                 )
@@ -177,7 +176,7 @@ impl MediaTool {
             MediaTool::FfmpegConvert => ToolSpec {
                 job: Some(ToolJob::Conversion),
                 defer: true,
-                ..row("ffmpeg_convert", P::Media, Outbound, HostSwitch::MediaConversion, defs::ffmpeg_convert, Detail::Args(&["source", "sources", "target_format", "quality", "advanced"]), Dropped)
+                ..row("ffmpeg_convert", P::Media, Outbound, HostSwitch::MediaConversion, host_defs::ffmpeg_convert, Detail::Args(&["source", "sources", "target_format", "quality", "advanced"]), Dropped)
             },
             MediaTool::ImageUpscale => ToolSpec {
                 job: Some(ToolJob::Upscale),
@@ -186,51 +185,51 @@ impl MediaTool {
                     "画像を高解像度化したい場合は image_upscale を使ってください。使える model_id は次の候補だけです: {image_upscale_models}",
                     "image_upscale の output_path は / から始まる仮想パスを指定できます。保存先を変えるときに使い、save_to_storage=true のときだけ有効です。ディレクトリを指定した場合は自動生成名で保存します。",
                 ],
-                ..row("image_upscale", P::Media, Outbound, HostSwitch::ImageUpscale, defs::image_upscale, Detail::Args(&["source", "output_path", "model_id", "save_to_storage"]), Dropped)
+                ..row("image_upscale", P::Media, Outbound, HostSwitch::ImageUpscale, host_defs::image_upscale, Detail::Args(&["source", "output_path", "model_id", "save_to_storage"]), Dropped)
             },
             MediaTool::GenerateImage => ToolSpec {
                 job: Some(ToolJob::Generation),
                 defer: true,
                 body: &["prompt", "negative_prompt", "negative"],
                 guide: &["画像を作りたい (絵・イラスト・写真風の画像を描いてほしい) ときは generate_image を使ってください。prompt は生成エンジン向けの描写で、被写体・構図・画風・光を具体的に書きます。生成は数分かかることがあります。output=file (既定) は確認待ちになり、承認後にフォルダへ保存します。見せるだけで保存を頼まれていないときは output=chat にすると、確認なしにその場で作り、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。できた画像はどちらもチャット欄に出ます。"],
-                ..row("generate_image", P::Generate, Outbound, HostSwitch::ImageGeneration, defs::generate_image, Detail::Args(&["prompt", "width", "height", "count", "title", "parent_path"]), Dropped)
+                ..row("generate_image", P::Generate, Outbound, HostSwitch::ImageGeneration, host_defs::generate_image, Detail::Args(&["prompt", "width", "height", "count", "title", "parent_path"]), Dropped)
             },
             MediaTool::GenerateMusic => ToolSpec {
                 job: Some(ToolJob::Generation),
                 defer: true,
                 body: &["tags", "lyrics", "score"],
                 guide: &[MUSIC_GUIDE, MUSIC_ALONE_GUIDE, super::music::EDIT_GUIDE],
-                ..row("generate_music", P::Generate, Outbound, HostSwitch::MusicGeneration, defs::generate_music, Detail::Args(&["tags", "plan", "based_on", "score_path", "track", "only_score", "title", "parent_path"]), Dropped)
+                ..row("generate_music", P::Generate, Outbound, HostSwitch::MusicGeneration, host_defs::generate_music, Detail::Args(&["tags", "plan", "based_on", "score_path", "track", "only_score", "title", "parent_path"]), Dropped)
             },
             MediaTool::GenerateMusicTurbo => ToolSpec {
                 job: Some(ToolJob::Generation),
                 defer: true,
                 body: &["tags", "lyrics", "score"],
                 guide: &[MUSIC_GUIDE, MUSIC_TURBO_GUIDE, super::music::EDIT_GUIDE],
-                ..row("generate_music_turbo", P::Generate, Outbound, HostSwitch::MusicTurbo, defs::generate_music_turbo, Detail::Args(&["tags", "plan", "based_on", "score_path", "track", "title", "parent_path"]), Dropped)
+                ..row("generate_music_turbo", P::Generate, Outbound, HostSwitch::MusicTurbo, host_defs::generate_music_turbo, Detail::Args(&["tags", "plan", "based_on", "score_path", "track", "title", "parent_path"]), Dropped)
             },
             MediaTool::CoverMusic => ToolSpec {
                 job: Some(ToolJob::Generation),
                 defer: true,
                 body: &["tags", "lyrics"],
                 guide: &[super::music::COVER_GUIDE],
-                ..row("cover_music", P::Generate, Outbound, HostSwitch::MusicTurbo, defs::cover_music, Detail::Args(&["source", "start", "end", "tags", "title", "parent_path"]), Dropped)
+                ..row("cover_music", P::Generate, Outbound, HostSwitch::MusicTurbo, host_defs::cover_music, Detail::Args(&["source", "start", "end", "tags", "title", "parent_path"]), Dropped)
             },
             MediaTool::SeparateAudio => ToolSpec {
                 job: Some(ToolJob::Separation),
                 defer: true,
                 guide: &["音声や動画のファイルから、声と伴奏 (モデルによってはドラム・ベースなど) を別々のファイルに分けたいときは separate_audio を使ってください。分けたファイルは元と同じフォルダに保存され、終わるとチャット欄で聴けます。確認待ちのあと、数分かかることがあります。"],
-                ..row("separate_audio", P::Media, Outbound, HostSwitch::Separation, defs::separate_audio, Detail::Args(&["source", "model", "format"]), Dropped)
+                ..row("separate_audio", P::Media, Outbound, HostSwitch::Separation, host_defs::separate_audio, Detail::Args(&["source", "model", "format"]), Dropped)
             },
             MediaTool::MediaTranscript => ToolSpec {
                 heavy: true,
                 guide: &["音声・動画の中身 (何を話しているか・要約・議事録・何分ごろの話か) は media_transcript で時刻付きの文字起こしを読んでください。長いものは start / end / query で必要な範囲だけ読みます。"],
-                ..row(MEDIA_TRANSCRIPT_TOOL, P::Media, Read, Switch::ALWAYS, defs::media_transcript, Detail::Args(&["target", "start", "end", "query"]), Kept)
+                ..row(MEDIA_TRANSCRIPT_TOOL, P::Media, Read, Switch::ALWAYS, host_defs::media_transcript, Detail::Args(&["target", "start", "end", "query"]), Kept)
             },
             MediaTool::VideoFrames => ToolSpec {
                 heavy: true,
                 guide: &["動画の画面に何が映っているか確かめたいときは video_frames を使ってください。発話の時刻が分かっていれば timestamps に、映っている内容で探すなら query に入れます。答えにフレームの時刻を添えると、ユーザーが該当場面を開けます。"],
-                ..row(VIDEO_FRAMES_TOOL, P::Media, Read, Switch::ALWAYS, defs::video_frames, Detail::Args(&["target", "timestamps", "start", "end", "count", "query"]), Kept)
+                ..row(VIDEO_FRAMES_TOOL, P::Media, Read, Switch::ALWAYS, host_defs::video_frames, Detail::Args(&["target", "timestamps", "start", "end", "count", "query"]), Kept)
             },
         }
     }
@@ -250,7 +249,7 @@ pub(super) const MEDIA_HOST_ID: &str = "media";
 /// folder the screen has open, and where a tool tells its progress on its card.
 #[derive(Clone)]
 pub(super) struct MediaHost {
-    state: ChatContext,
+    state: ServerChat,
     uid: u32,
     /// The rows the turn runs with: what a tool that shows the model a
     /// picture asks whether its row takes images. None for the app built for
@@ -268,7 +267,7 @@ pub(super) struct MediaHost {
 
 impl MediaHost {
     pub(super) fn for_turn(
-        state: &ChatContext,
+        state: &ServerChat,
         uid: u32,
         models: &TurnModels,
         turn: Option<&TurnRecord>,
@@ -288,7 +287,7 @@ impl MediaHost {
     }
 
     /// The app that runs a card after its click: no turn, and no row.
-    pub(super) fn for_card(state: &ChatContext, uid: u32) -> Self {
+    pub(super) fn for_card(state: &ServerChat, uid: u32) -> Self {
         Self { state: state.clone(), uid, models: None, turn: None, language: Default::default(), selected_parent_path: "/".to_string(), progress: None }
     }
 
@@ -355,7 +354,7 @@ impl MediaHost {
                 if super::chat_file_jobs::all_chat_files(&sources)? {
                     let mut files = Vec::new();
                     for source in &sources {
-                        files.push(super::chat_files::resolve(state, uid, session, super::chat_files::reference_id(source).unwrap_or(""))?);
+                        files.push(super::chat_lookup::resolve(state, uid, session, super::chat_lookup::reference_id(source).unwrap_or(""))?);
                     }
                     let conversion = ffmpeg_conversion_from_args(&call.arguments)?;
                     return super::chat_file_jobs::make_in_chat(
@@ -458,8 +457,8 @@ impl MediaHost {
                 }
                 // A file of the conversation: made now, into the conversation,
                 // unless the call names a folder to save it in (a card).
-                if let Some(id) = field_str_any(&call.arguments, &["source", "path", "file", "target"]).and_then(super::chat_files::reference_id) {
-                    let file = super::chat_files::resolve(state, uid, session, id)?;
+                if let Some(id) = field_str_any(&call.arguments, &["source", "path", "file", "target"]).and_then(super::chat_lookup::reference_id) {
+                    let file = super::chat_lookup::resolve(state, uid, session, id)?;
                     if !crate::common::image_upscale::is_image_upscale_supported_extension(&file.extension()) {
                         return Err(ToolError::final_error("Unsupported image file for high resolution"));
                     }
@@ -594,7 +593,7 @@ impl MediaHost {
 
 /// The run of a card of a tool of the media, after its click. The tools whose
 /// calls are not cards have nothing to run.
-async fn execute_media_operation(state: &ChatContext, uid: u32, tool: MediaTool, operation: &Value) -> Result<Value, ToolError> {
+async fn execute_media_operation(state: &ServerChat, uid: u32, tool: MediaTool, operation: &Value) -> Result<Value, ToolError> {
     match tool {
                 MediaTool::FfmpegConvert => execute_ffmpeg_operation(state, uid, operation).await,
                 MediaTool::ImageUpscale => execute_image_upscale_operation(state, uid, operation).await,

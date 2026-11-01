@@ -2,7 +2,7 @@
 //! SQLite and the pools, and the settings in the settings store.
 //!
 //! The only place the loop's three questions are answered with a store. It is
-//! made with the handles (`ChatContext::new`), so a test that makes its own
+//! made with the handles (`ServerChat::new`), so a test that makes its own
 //! handles has its own.
 
 use super::ports::{ChatFiles, CurrentSettings, FileRow, ListedFile, Maker, PendingStore, PendingTake, StagedFile};
@@ -129,6 +129,55 @@ impl ChatFiles for PoolChatFiles {
 impl Reachability for crate::services::liveness::Liveness {
     fn music_capabilities(&self, service: &str, url: &str) -> Option<crate::common::ai_service_client::music::MusicCapabilities> {
         crate::services::liveness::Liveness::music_capabilities(self, service, url)
+    }
+}
+
+/// The server's own tools, and what a click on their cards runs on: the files'
+/// and the media's (`fs_host.rs`, `media_host.rs`).
+pub(super) struct ServerHosts {
+    pub(super) app: AppContext,
+    pub(super) chat: Arc<ServerState>,
+}
+
+impl ServerHosts {
+    fn server(&self, core: &ChatContext) -> ServerChat {
+        ServerChat::over(core, &self.app, &self.chat)
+    }
+}
+
+#[async_trait::async_trait]
+impl OwnHosts for ServerHosts {
+    fn set_for(&self, state: &ChatContext, turn: &HostTurn<'_>, callers: &HostToolSet) -> HostToolSet {
+        own_hosts(&self.server(state), turn.uid, turn.models, turn.turn, turn.language, turn.selected_parent_path, turn.progress.clone(), callers)
+    }
+
+    fn for_card(&self, state: &ChatContext, uid: u32, id: &str) -> Option<Arc<dyn HostTools>> {
+        local_host(&self.server(state), uid, id)
+    }
+
+    fn index(&self) -> ToolIndex {
+        own_index()
+    }
+
+    async fn run_named(&self, state: &ChatContext, turn: &HostTurn<'_>, call: &ToolCall, step: usize) -> Option<Result<ToolResult, ToolError>> {
+        if FileTool::named(&call.name).is_none() && MediaTool::named(&call.name).is_none() {
+            return None;
+        }
+        Some(run_in_process(&self.server(state), turn.uid, call, step, turn.selected_parent_path, turn.models, turn.turn, turn.language).await)
+    }
+}
+
+/// The converters of the server make the copies a model is shown.
+pub(super) struct ServerImages;
+
+#[async_trait::async_trait]
+impl ImageCopies for ServerImages {
+    async fn copy_bytes(&self, bytes: Vec<u8>, mime: &str) -> Result<ImageCopy, String> {
+        super::image_copy::from_bytes(bytes, mime).await
+    }
+
+    async fn copy_thumbnail(&self, bytes: Vec<u8>, coder: &'static str) -> Result<ImageCopy, String> {
+        super::image_copy::thumbnail_from_bytes(bytes, coder).await
     }
 }
 

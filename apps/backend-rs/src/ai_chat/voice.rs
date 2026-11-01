@@ -67,7 +67,7 @@ pub(crate) enum VoiceRefusal {
 }
 
 /// The whisper rows a recording may go to, while voice input is on.
-fn whisper_rows(state: &ChatContext) -> Vec<crate::common::config::AiEndpoint> {
+fn whisper_rows(state: &ServerChat) -> Vec<crate::common::config::AiEndpoint> {
     let app = state.settings.current();
     if !app.whisper_transcription_enabled {
         return Vec::new();
@@ -77,12 +77,12 @@ fn whisper_rows(state: &ChatContext) -> Vec<crate::common::config::AiEndpoint> {
 
 /// Whether the composer shows its microphone: voice input is on and a
 /// whisper row answers (ai-feature-availability-2026-10-27.md).
-pub(super) fn voice_input_available(state: &ChatContext) -> bool {
+pub(super) fn voice_input_available(state: &ServerChat) -> bool {
     state.liveness.serves(&whisper_rows(state))
 }
 
 /// The words of one recording of `uid`.
-pub(crate) async fn transcribe_voice(state: &ChatContext, uid: u32, recording: Vec<u8>) -> Result<VoiceTranscript, VoiceRefusal> {
+pub(crate) async fn transcribe_voice(state: &ServerChat, uid: u32, recording: Vec<u8>) -> Result<VoiceTranscript, VoiceRefusal> {
     if recording.is_empty() {
         return Err(VoiceRefusal::BadRequest("the recording is empty".to_string()));
     }
@@ -195,7 +195,7 @@ mod tests {
         url
     }
 
-    fn chat_with_whisper(url: &str) -> ChatContext {
+    fn chat_with_whisper(url: &str) -> ServerChat {
         let state = crate::api::test_support::test_chat();
         state
             .app.settings

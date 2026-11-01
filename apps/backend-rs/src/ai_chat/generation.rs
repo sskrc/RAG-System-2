@@ -42,13 +42,6 @@ fn output_of(args: &Value) -> Output {
     }
 }
 
-/// What the screen is told of the files an `output=chat` call filed in the
-/// conversation: the call's card shows them.
-#[derive(Debug, Clone, Default, Serialize)]
-pub(super) struct GeneratedPayload {
-    pub(super) generated: Vec<Value>,
-}
-
 /// How much of the prompt the card shows.
 const CARD_PROMPT_CHARS: usize = 500;
 
@@ -88,7 +81,7 @@ fn image_ask(args: &Value, row: &crate::common::config::AiEndpoint) -> Result<Im
 /// The folder the files go into: the call's `parent_path`, else the
 /// folder the user has open. It must be there and the user's to write,
 /// said before a card asks for a click that would fail.
-async fn output_folder(state: &ChatContext, uid: u32, args: &Value, selected_parent_path: &str) -> Result<(Arc<Inode>, String), ToolError> {
+async fn output_folder(state: &ServerChat, uid: u32, args: &Value, selected_parent_path: &str) -> Result<(Arc<Inode>, String), ToolError> {
     let asked = field_str(args, "parent_path").unwrap_or(selected_parent_path);
     let path = normalize_virtual_path(if asked.trim().is_empty() { "/" } else { asked });
     let folder = resolve_inode_by_path(state, &path, uid).await?;
@@ -101,7 +94,7 @@ async fn output_folder(state: &ChatContext, uid: u32, args: &Value, selected_par
     Ok((folder, path))
 }
 
-fn row_of(state: &ChatContext, tool: MediaTool) -> Result<crate::common::config::AiEndpoint, ToolError> {
+fn row_of(state: &ServerChat, tool: MediaTool) -> Result<crate::common::config::AiEndpoint, ToolError> {
     let family = super::music::family_of(tool).unwrap_or(crate::common::ai_services::Family::ImageGen);
     // The card is cut to what some row makes; the job goes to that row.
     crate::common::config::widest_row(&state.settings.current().family_rows(family)).ok_or_else(|| tool.spec().switch.off_error(tool.name()))
@@ -110,7 +103,7 @@ fn row_of(state: &ChatContext, tool: MediaTool) -> Result<crate::common::config:
 /// A generation call: made now into the conversation, or a card for a
 /// folder.
 pub(super) async fn generation_call(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     tool: MediaTool,
     call: &ToolCall,
@@ -126,7 +119,7 @@ pub(super) async fn generation_call(
 
 /// The card of a generation call into a folder. Nothing is made here.
 async fn generation_pending(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     tool: MediaTool,
     call: &ToolCall,
@@ -214,7 +207,7 @@ const JOB_POLL: Duration = Duration::from_millis(500);
 /// over is left as it is): the turn's own `select!` drops a call the user
 /// stopped, which may come before the wait sees the stop.
 struct CancelUnlessOver<'a> {
-    state: &'a ChatContext,
+    state: &'a ServerChat,
     id: &'a str,
 }
 
@@ -227,7 +220,7 @@ impl Drop for CancelUnlessOver<'_> {
 /// The job as it is once it is over. The user stopping the turn cancels the
 /// job (the engine is told, and stops its work on the device); a job that
 /// failed or was cancelled is the call's error.
-pub(super) async fn wait_for_job(state: &ChatContext, uid: u32, id: &str) -> Result<crate::services::user_jobs::UserJob, ToolError> {
+pub(super) async fn wait_for_job(state: &ServerChat, uid: u32, id: &str) -> Result<crate::services::user_jobs::UserJob, ToolError> {
     let _cancel = CancelUnlessOver { state, id };
     let stopped = super::turn_stop::until_turn_stopped();
     tokio::pin!(stopped);
@@ -282,7 +275,7 @@ fn mime_of(name: &str) -> String {
 
 /// The files of the finished job, filed as attachments of the turn's
 /// message, and what the call's card shows of them.
-pub(super) async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &crate::services::user_jobs::UserJob) -> Result<Vec<Value>, ToolError> {
+pub(super) async fn keep_in_chat(state: &ServerChat, turn: &TurnRecord, job: &crate::services::user_jobs::UserJob) -> Result<Vec<Value>, ToolError> {
     let (session_id, message_id) = (turn.session_id.as_str(), turn.assistant_message_id.as_str());
     let mut kept = Vec::new();
     for index in 0..job.outputs.len() {
@@ -306,7 +299,7 @@ pub(super) async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &c
 /// The ask of a call, cut to `row` when the job starts, what an edit
 /// changes, and a cover's recording (`pinned`: the file a card pinned).
 async fn ask_of(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     tool: MediaTool,
     args: &Value,
@@ -325,7 +318,7 @@ async fn ask_of(
 
 /// The click: the job starts, with the limits as they are now, and the call
 /// ends when the files are in the folder.
-pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, tool: MediaTool, operation: &Value) -> Result<Value, ToolError> {
+pub(super) async fn execute_generation_operation(state: &ServerChat, uid: u32, tool: MediaTool, operation: &Value) -> Result<Value, ToolError> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let row = row_of(state, tool)?;
     let (folder, parent_path) = output_folder(state, uid, args, "/").await?;
@@ -362,7 +355,7 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
 /// the device, and the files are filed under the turn's message. The result
 /// carries them (`generated`) and no job: the transfer widget is for what
 /// is saved or downloaded, and these are neither.
-async fn generate_into_chat(state: &ChatContext, uid: u32, tool: MediaTool, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
+async fn generate_into_chat(state: &ServerChat, uid: u32, tool: MediaTool, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
     let row = row_of(state, tool)?;
     let turn = turn.ok_or_else(|| ToolError::from("この呼び出しはチャット欄に出せません。output を省いてフォルダに保存してください".to_string()))?;
     let (ask, edit, cover) = ask_of(state, uid, tool, &call.arguments, &row, false).await?;
@@ -406,7 +399,7 @@ fn attachment_ids(args: &Value) -> Vec<String> {
         .unwrap_or_default();
     ids.extend(field_str(args, "id").map(str::to_string));
     // `chat:<id>`, as the conversation's files are named, is the id too.
-    let mut ids: Vec<String> = ids.iter().map(|id| super::chat_files::bare_id(id).to_string()).collect();
+    let mut ids: Vec<String> = ids.iter().map(|id| super::chat_lookup::bare_id(id).to_string()).collect();
     ids.retain(|id| !id.is_empty());
     ids.dedup();
     ids
@@ -416,7 +409,7 @@ fn attachment_ids(args: &Value) -> Vec<String> {
 /// `output=chat`) in a folder. The bytes are in the attachment store, so
 /// the card carries ids; the copy is made at the click.
 pub(super) async fn save_chat_files_pending(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     call: &ToolCall,
     step: usize,
@@ -453,7 +446,7 @@ pub(super) async fn save_chat_files_pending(
 
 /// The click: each file copied (the conversation keeps its own) into the
 /// folder, under the first free name.
-pub(super) async fn execute_save_chat_files(state: &ChatContext, uid: u32, operation: &Value) -> Result<Value, ToolError> {
+pub(super) async fn execute_save_chat_files(state: &ServerChat, uid: u32, operation: &Value) -> Result<Value, ToolError> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let (folder, parent_path) = output_folder(state, uid, args, "/").await?;
     let files = args.get("files").and_then(Value::as_array).ok_or_else(|| ToolError::from("files is required".to_string()))?;
@@ -474,7 +467,7 @@ pub(super) async fn execute_save_chat_files(state: &ChatContext, uid: u32, opera
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai_chat::operations::execute_pending_operation;
+    use crate::ai_chat::execute_pending_operation;
     use crate::ai_chat::tool_spec::Offer;
     use crate::common::ai_service_client::mock::MockEngine;
     use crate::common::config::AiEndpoint;
@@ -487,14 +480,14 @@ mod tests {
     }
 
     /// A chat whose folder `/art` is `USER`'s.
-    fn chat_with_folder() -> (ChatContext, u64, std::path::PathBuf) {
+    fn chat_with_folder() -> (ServerChat, u64, std::path::PathBuf) {
         let (state, pool) = crate::api::test_support::test_chat_with_pool();
         let folder = state.app.files.mkdir(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "art", None).unwrap();
         state.app.metadata.update_inode(folder.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(USER), ..Default::default() }).unwrap();
         (state, folder.id, pool)
     }
 
-    fn rows(state: &ChatContext, rows: Vec<AiEndpoint>) {
+    fn rows(state: &ServerChat, rows: Vec<AiEndpoint>) {
         let mut layer = state.app.settings.stored();
         layer.ai_endpoints = Some(rows);
         state.app.settings.save(&layer).unwrap();
@@ -509,11 +502,11 @@ mod tests {
         }
     }
 
-    async fn dispatch(state: &ChatContext, uid: u32, name: &str, args: Value) -> Result<ToolResult, ToolError> {
+    async fn dispatch(state: &ServerChat, uid: u32, name: &str, args: Value) -> Result<ToolResult, ToolError> {
         dispatch_tool(state, uid, &call(name, args), 1, "/", &TurnModels::for_test(state), None, language::Language::Ja).await
     }
 
-    async fn finished(state: &ChatContext, result: &Value) -> crate::services::user_jobs::UserJob {
+    async fn finished(state: &ServerChat, result: &Value) -> crate::services::user_jobs::UserJob {
         let id = result["jobs"][0]["job_id"].as_str().expect("a job").to_string();
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         loop {
@@ -534,7 +527,7 @@ mod tests {
     async fn an_image_comes_from_the_row_through_a_card_into_the_folder() {
         let (state, folder, pool) = chat_with_folder();
         let engine = MockEngine::start().await;
-        let offer = |state: &ChatContext| {
+        let offer = |state: &ServerChat| {
             let settings = state.settings.current();
             let offered = Offer::new(&settings, &state.liveness, &[]);
             (HostSwitch::ImageGeneration.on(&offered), (MediaTool::GenerateImage.spec().definition)(&offered))
@@ -602,7 +595,7 @@ mod tests {
         use crate::services::liveness::Reach;
         let (state, _, pool) = chat_with_folder();
         let engine = MockEngine::start().await;
-        let offered = |state: &ChatContext| {
+        let offered = |state: &ServerChat| {
             let settings = state.settings.current();
             HostSwitch::MusicGeneration.on(&Offer::new(&settings, &state.liveness, &[]))
         };
@@ -747,7 +740,7 @@ mod tests {
         let mut turbo_row = row("yue2-turbo", &engine);
         turbo_row.url = turbo.url.clone();
         rows(&state, vec![row("music-gen", &engine), turbo_row]);
-        let offered = |state: &ChatContext| {
+        let offered = |state: &ServerChat| {
             let settings = state.settings.current();
             let offer = Offer::new(&settings, &state.liveness, &[]);
             (HostSwitch::MusicGeneration.on(&offer), HostSwitch::MusicTurbo.on(&offer))
@@ -912,7 +905,7 @@ mod tests {
 
     /// A turn of `USER`'s, as the loop has it: the conversation and its
     /// assistant message.
-    fn turn_of(state: &ChatContext) -> TurnRecord {
+    fn turn_of(state: &ServerChat) -> TurnRecord {
         let session = state.app.ai_chat_store.create_session(USER, None, None).unwrap();
         let (assistant, _) = state
             .app.ai_chat_store

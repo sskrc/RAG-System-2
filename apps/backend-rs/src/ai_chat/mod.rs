@@ -6,42 +6,20 @@ use axum::response::sse::{Event, Sse};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use futures::{Stream, StreamExt};
-use rust_mcp_sdk::schema::{
-    CallToolRequestParams, ClientCapabilities, ClientRoots, GetPromptRequestParams, Implementation,
-    InitializeRequestParams, ListRootsResult, ReadResourceRequestParams, RequestParams, Root,
-    RpcError, LATEST_PROTOCOL_VERSION,
-};
-use rust_mcp_sdk::{
-    mcp_client::client_runtime, ClientSseTransport, ClientSseTransportOptions, McpClient,
-    RequestOptions, StdioTransport, StreamableTransportOptions, ToMcpClientHandler,
-    TransportOptions,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::path::Path as FsPath;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::fs;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
-use crate::common::llm::{AssistantReply, ContextUsage, ToolCall};
-
-// Non-zero default so a looping or injection-driven model cannot run the
-// tool/LLM loop unbounded. Operators can override via AI_AGENT_MAX_STEPS (set
-// it to 0 to explicitly opt into an unbounded loop).
-const DEFAULT_AGENT_MAX_STEPS: usize = 40;
-const DEFAULT_MAX_SEARCH_RESULTS: usize = 12;
-const DEFAULT_MAX_SCAN_DIRS: usize = 500;
-const DEFAULT_MAX_SEARCH_DEPTH: usize = 8;
-const DEFAULT_MAX_READ_CHARS: usize = 16_000;
-const DEFAULT_MAX_ATTACHMENT_BYTES: usize = 12 * 1024 * 1024;
-const DEFAULT_MAX_ATTACHMENT_TEXT_CHARS: usize = 12_000;
-const DEFAULT_MAX_ATTACHMENT_TOTAL_TEXT_CHARS: usize = 32_000;
+use crate::common::llm::ToolCall;
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ChatAttachment {
@@ -65,10 +43,6 @@ pub struct ChatAttachment {
     pub live: bool,
 }
 
-/// The MIME type of the marker a shared camera frame leaves in a
-/// conversation's row in place of the picture. The frontend says the same
-/// (`cameraCapture.ts`).
-pub(crate) const CAMERA_FRAME_MIME: &str = "application/x-camera-frame";
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ChatRequest {
@@ -138,97 +112,60 @@ struct ChatAttachmentContext {
     camera: Option<String>,
 }
 
-mod agent_step;
-mod approval;
-mod args;
-mod ask_user;
 mod attachments;
 mod chat_file_jobs;
 mod chat_files;
+mod code_files;
 mod config;
 mod context;
 mod edit_match;
-mod error_text;
-mod events;
-mod followup;
 mod fs_helpers;
 mod fs_host;
 mod generation;
 mod grep_tool;
-mod host_tools;
-mod http_request;
+mod host_schema;
 mod image_copy;
 mod live_turns;
-mod loop_guard;
-mod loop_support;
-mod mcp;
 mod media;
 mod media_host;
 mod music;
 mod operations;
-mod pending;
 mod persistence;
-mod prompt;
-mod run_code;
-mod llm_calls;
 mod provider;
 mod rag_search;
-mod result;
 
 mod runtime;
 mod safety;
 mod server_ports;
 mod separation;
-mod schema;
-mod simulation;
-mod searxng;
 #[path = "status_payload.rs"]
 mod status_info;
-mod subagent;
 mod text_diff;
-mod todo_tool;
-mod tool_index;
-mod tool_set;
-mod tool_spec;
 mod tools;
-mod trace;
 mod turn_driver;
-mod turn_loop;
-mod turn_stop;
 mod uploads;
 mod util;
 mod voice;
 mod ytdlp_post;
 
-use agent_step::*;
-use approval::*;
-use args::*;
-use ask_user::*;
 use attachments::*;
 use config::*;
-pub use context::{ChatContext, ChatState};
+pub use context::{ServerChat, ServerState};
 use edit_match::*;
-use events::*;
-use followup::*;
 use fs_helpers::*;
 use fs_host::*;
 use grep_tool::*;
-use host_tools::{execute_host_operation, execute_own_operation, without_operation_ref, HostToolSet, HOST_CALL_FIELD, HOST_TOOL_KIND};
-use http_request::*;
+use host_schema::*;
 use live_turns::*;
 use ai_harness::{language, lines, ports};
+use ai_harness::*;
+pub(crate) use ai_harness::CAMERA_FRAME_MIME;
+pub use ai_harness::{make_ready, user_instructions_section};
 use language::ChatPhrases;
-use loop_guard::*;
-use loop_support::*;
-use mcp::*;
 use media::*;
 use media_host::*;
 use operations::*;
-use pending::*;
 use persistence::*;
-use simulation::*;
-use tool_set::*;
-pub use prompt::user_instructions_section;
 pub(crate) use status_info::status_payload;
 /// The answer's types, for the web app's generated types (api/response_types.rs).
 #[cfg(test)]
@@ -238,11 +175,7 @@ pub(crate) use status_info::{
     AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelState, FeatureState, NativeModelState, ResourcePolicy,
     WebSearchState,
 };
-use prompt::*;
-use run_code::*;
-use llm_calls::*;
 use provider::*;
-use result::*;
 use rag_search::*;
 pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};
 pub(crate) use live_turns::{follow_turn, FollowRefusal};
@@ -251,30 +184,26 @@ pub(crate) use attachments::{without_camera_block, AttachmentRefusal};
 pub(crate) use persistence::TurnBusy;
 pub(crate) use runtime::{note_typing, run_operation, start_turn, OperationRefusal, TurnBinding, TurnRefusal};
 use safety::*;
-use schema::*;
-use searxng::*;
-pub(crate) use llm_calls::make_ready;
-use subagent::*;
 use text_diff::*;
-use todo_tool::*;
-use tool_index::*;
-use tool_spec::*;
 use tools::*;
-use trace::*;
 use turn_driver::TurnDriver;
 #[cfg(test)]
 use turn_driver::place_in_storage;
-use turn_loop::*;
-use turn_stop::*;
 use uploads::*;
 pub(crate) use uploads::{receive_upload, run_staged_upload_sweeper, upload_status, UploadRefusal};
 pub(crate) use voice::{transcribe_voice, VoiceRefusal, MAX_VOICE_BYTES};
 #[cfg(test)]
 pub(crate) use voice::VoiceTranscript;
-use error_text::*;
 use util::*;
 use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_text};
 
 /// The chat's scratch directory (`$RAG_DATA_DIR/tmp/chat`): yt-dlp
 /// downloads and write_file's staging before they are taken in.
 pub const CHAT_WORK_KIND: &str = "chat";
+
+#[cfg(test)]
+mod loop_tests;
+#[cfg(test)]
+mod test_helpers;
+#[cfg(test)]
+use test_helpers::*;

@@ -32,7 +32,7 @@ pub(super) struct ImageUpscaleOutputDestination {
 }
 
 pub(super) async fn resolve_image_upscale_output_destination(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     default_parent_path: &str,
     source_name: &str,
@@ -113,7 +113,7 @@ pub(super) async fn resolve_image_upscale_output_destination(
 /// like every other file argument (doc-code-mismatches-2026-10-06.md).
 /// Returns the inode, its blob uuid and its full path.
 pub(super) async fn resolve_image_upscale_source(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     args: &Value,
 ) -> Result<(Arc<Inode>, String, String), String> {
@@ -132,7 +132,7 @@ pub(super) async fn resolve_image_upscale_source(
 /// walked again from the root, so every folder above it is checked the way
 /// a path argument is.
 pub(super) async fn resolve_pinned_image_upscale_source(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     args: &Value,
 ) -> Result<(Arc<Inode>, String, String), String> {
@@ -155,7 +155,7 @@ pub(super) async fn resolve_pinned_image_upscale_source(
 }
 
 fn image_upscale_source_parts(
-    state: &ChatContext,
+    state: &ServerChat,
     inode: Arc<Inode>,
     requested: &str,
 ) -> Result<(Arc<Inode>, String, String), String> {
@@ -180,58 +180,6 @@ pub(super) fn edit_error_outcome(
         Ok(error.result(&call.name, &call.id, step))
     } else {
         Err(error.message.into())
-    }
-}
-
-pub(super) async fn dispatch_tool(
-    state: &ChatContext,
-    uid: u32,
-    call: &ToolCall,
-    step: usize,
-    selected_parent_path: &str,
-    // The rows the turn runs with: what a tool that shows the model a
-    // picture asks whether its row takes images.
-    models: &TurnModels,
-    // `run_code` files its pictures under the turn's assistant message, so
-    // they survive a reload instead of living in the event stream.
-    turn: Option<&TurnRecord>,
-    // What a vision model is asked for in a tool's image descriptions.
-    language: super::language::Language,
-) -> Result<ToolResult, ToolError> {
-    let settings = state.settings.current();
-    let Some(tool) = Tool::named(&call.name) else {
-        if call.name.starts_with("mcp__") {
-            // The pictures and sounds of the result go under the turn's message,
-            // and a picture is shown to the model when its row takes them.
-            let file_to = turn.map(FileTo::of_turn);
-            let sink = McpSink { state, file_to: file_to.as_ref(), models: Some(models) };
-            let mut result = state.chat.mcp.call_tool(&settings.ai_tool_policy, Some(&sink), &call.name, call.arguments.clone()).await?;
-            result.tool = call.name.clone();
-            result.call_id = call.id.clone();
-            result.step = step;
-            return Ok(result);
-        }
-        // A tool of the files or of the media is an app's: run as the loop runs it.
-        if FileTool::named(&call.name).is_some() || MediaTool::named(&call.name).is_some() {
-            return run_in_process(state, uid, call, step, selected_parent_path, models, turn, language).await;
-        }
-        return Err(ToolError::final_error(format!("Unknown tool: {}", call.name)));
-    };
-    // The switch of the tool's row and the policy, now: a tool the admin took
-    // out while the turn ran does not run (the dispatch used to look again in
-    // some arms).
-    let delegable = delegable_rows(models.rows(), Some(models.row()), &state.liveness);
-    if let Some(refused) = tool.refusal(&Offer::new(&settings, &state.liveness, &delegable)) {
-        return Err(refused);
-    }
-    // The conversation the call runs in: where a `chat:<id>` is looked for.
-    match tool {
-        Tool::RunCode => Ok(run_code_impl(state, uid, call, step, selected_parent_path, models, turn).await?),
-        Tool::WebSearch => Ok(run_web_search(state, &call.arguments, &call.id, step, turn).await?),
-        Tool::HttpRequest => Ok(run_http_request(state, &call.arguments, &call.id, step).await?),
-        Tool::CreateSimulation => create_simulation_impl(state, call, step, turn).await,
-        // The turn's own tools run in its loop (`AgentLoop`).
-        Tool::TodoWrite | Tool::AskUser | Tool::Task | Tool::SearchTools => Err(ToolError::final_error(format!("{} is the conversation's own tool", tool.name()))),
     }
 }
 
@@ -599,7 +547,7 @@ struct ResolvedPhotoPeople {
 /// people (and their faces and cluster keys) used to come back in the result
 /// and its raw meta (PA-18).
 fn resolve_photo_people(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     requested: &[String],
     match_all: bool,
@@ -692,7 +640,7 @@ fn empty_photo_search_result(
 /// `queries` with `any` is a union ordered by fused rank; with `all` it is an
 /// intersection. A single term — the common case — is one call.
 async fn unified_photo_records(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     filters: &PhotoMediaFilters,
     resolved: &ResolvedPhotoPeople,
@@ -778,7 +726,7 @@ async fn unified_photo_records(
 }
 
 pub(super) async fn photo_search_impl(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     args: &Value,
     call_id: &str,
@@ -1539,7 +1487,7 @@ mod yt_dlp_card_tests {
     #[tokio::test]
     async fn the_admin_can_take_the_tools_out() {
         let state = crate::api::test_support::test_chat();
-        let names = |state: &ChatContext| {
+        let names = |state: &ServerChat| {
             let settings = state.settings.current();
             let offer = Offer::new(&settings, &state.liveness, &[]);
             MediaTool::ALL
@@ -1595,7 +1543,7 @@ mod yt_dlp_card_tests {
     #[tokio::test]
     async fn the_policy_takes_tools_out_of_the_list_the_call_and_the_card() {
         let state = crate::api::test_support::test_chat();
-        let ytdlp = |state: &ChatContext| {
+        let ytdlp = |state: &ServerChat| {
             let settings = state.settings.current();
             offered_names(&Offer::new(&settings, &state.liveness, &[]))
                 .into_iter()

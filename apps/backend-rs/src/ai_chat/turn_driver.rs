@@ -20,7 +20,7 @@ use super::*;
 
 /// The folder the screen has open, and the line that tells the model of the
 /// file selected: `"/"` and no line when none is, or the user cannot see it.
-fn selected_folder(state: &ChatContext, uid: u32, request: &ChatRequest) -> (String, Option<String>) {
+fn selected_folder(state: &ServerChat, uid: u32, request: &ChatRequest) -> (String, Option<String>) {
     let mut folder = "/".to_string();
     let mut note = None;
     let selected_uuid = request.selected_file_uuid.as_deref().map(str::trim).unwrap_or("");
@@ -40,7 +40,7 @@ fn selected_folder(state: &ChatContext, uid: u32, request: &ChatRequest) -> (Str
 
 /// `place` against storage: the path as `uid` sees it, of the kind the
 /// question asks for.
-pub(super) fn place_in_storage(state: &ChatContext, uid: u32, path: &str, pick: Option<Pick>, language: language::Language) -> Result<String, String> {
+pub(super) fn place_in_storage(state: &ServerChat, uid: u32, path: &str, pick: Option<Pick>, language: language::Language) -> Result<String, String> {
     let en = language == language::Language::En;
     let inode = lookup_path(state, path, uid).map_err(|_| if en { "not found" } else { "見つかりません" }.to_string())?;
     let folder = inode.kind == FileKind::Directory;
@@ -54,7 +54,7 @@ pub(super) fn place_in_storage(state: &ChatContext, uid: u32, path: &str, pick: 
 /// Whether the conversation had read something before this turn: this turn
 /// brings an attachment, or answers a card (its result is in the prompt), or
 /// the conversation held a read already.
-fn had_read(state: &ChatContext, request: &ChatRequest, followup: Option<&OperationFollowup>, turn: Option<&OpenTurn>) -> bool {
+fn had_read(state: &ServerChat, request: &ChatRequest, followup: Option<&OperationFollowup>, turn: Option<&OpenTurn>) -> bool {
     !request.attachments.is_empty()
         || followup.is_some_and(|followup| followup.reads)
         || turn.is_some_and(|turn| conversation_has_read(state, &turn.record.session_id))
@@ -63,13 +63,13 @@ fn had_read(state: &ChatContext, request: &ChatRequest, followup: Option<&Operat
 /// Runs the turns of the chat: reads for the loop, runs it, writes what it
 /// made.
 pub(super) struct TurnDriver {
-    state: ChatContext,
+    state: ServerChat,
     uid: u32,
     tx: mpsc::Sender<Value>,
 }
 
 impl TurnDriver {
-    pub(super) fn new(state: ChatContext, uid: u32, tx: mpsc::Sender<Value>) -> Self {
+    pub(super) fn new(state: ServerChat, uid: u32, tx: mpsc::Sender<Value>) -> Self {
         Self { state, uid, tx }
     }
 
@@ -81,7 +81,7 @@ impl TurnDriver {
             accept_language.as_deref(),
             state.settings.current().default_language,
         );
-        let approval = ApprovalPolicy::from_request(&state, &request);
+        let approval = ApprovalPolicy::asked_for(&state, request.permission_mode.as_deref(), &request.auto_approve_kinds);
         let request_text = normalize_whitespace(&request.text);
         let attachment_context = prepare_attachment_context(
             &state,
@@ -99,7 +99,7 @@ impl TurnDriver {
         // its result as what a tool returned, ahead of the user message (SC-56,
         // SD-70). The user message holds only what the user sent.
         let place = |path: &str, pick: Option<Pick>| place_in_storage(&state, uid, path, pick, language);
-        let followup = operation_followup(&state, uid, &request, &models, language, &place);
+        let followup = operation_followup(&state, uid, request.operation_followup.as_ref(), &models, language, &place);
         // The card's answer goes into the conversation's record (a reload or
         // another tab draws the card as it was answered).
         for record in followup.iter().flat_map(|followup| followup.records.iter()) {
@@ -235,11 +235,11 @@ impl TurnDriver {
 
 #[cfg(test)]
 mod tests {
-    use super::super::ask_user::tests::recording_model;
+    use crate::ai_chat::loop_tests::ask_user::tests::recording_model;
     use super::*;
     use crate::stores::ai_chat_store::MessageRole;
 
-    fn state_on(base: &str) -> ChatContext {
+    fn state_on(base: &str) -> ServerChat {
         let state = crate::api::test_support::test_chat();
         let mut config = state.app.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
@@ -249,7 +249,7 @@ mod tests {
         state
     }
 
-    async fn run(state: &ChatContext, text: &str, session_id: &str) -> Vec<Value> {
+    async fn run(state: &ServerChat, text: &str, session_id: &str) -> Vec<Value> {
         let (tx, mut rx) = mpsc::channel(256);
         let models = TurnModels::resolve(state, Some("row")).unwrap();
         let request = ChatRequest { text: text.into(), session_id: Some(session_id.into()), model_id: Some("row".into()), ..Default::default() };

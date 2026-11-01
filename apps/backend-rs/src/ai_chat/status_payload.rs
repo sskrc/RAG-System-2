@@ -140,7 +140,7 @@ pub struct ResourcePolicy {
 
 /// The default chat model as the status reports it: the bundle the
 /// assignments name, else the default row.
-fn chat_model_state(settings: &crate::common::settings::Settings, models: &[crate::common::config::LlmModel], admin: bool, state: &ChatContext) -> ChatModelState {
+fn chat_model_state(settings: &crate::common::settings::Settings, models: &[crate::common::config::LlmModel], admin: bool, state: &ServerChat) -> ChatModelState {
     let available = chat_model_rows(settings, models, admin, &state.liveness, &state.llm_models);
     if let Some(bundle) = settings.chat_default_bundle() {
         let first = bundle.rows(models).into_iter().next();
@@ -177,7 +177,7 @@ fn chat_model_state(settings: &crate::common::settings::Settings, models: &[crat
 }
 
 /// The names of the built-in tools a turn on the default row is given.
-fn offered_tool_names(settings: &crate::common::settings::Settings, models: &[crate::common::config::LlmModel], state: &ChatContext) -> Vec<&'static str> {
+fn offered_tool_names(settings: &crate::common::settings::Settings, models: &[crate::common::config::LlmModel], state: &ServerChat) -> Vec<&'static str> {
     use super::tool_spec::{offered_tools, Offer};
     let delegable = super::subagent::delegable_rows(models, crate::common::config::default_chat_model(models), &state.liveness);
     let offer = Offer::new(settings, &state.liveness, &delegable);
@@ -193,7 +193,7 @@ fn offered_tool_names(settings: &crate::common::settings::Settings, models: &[cr
 /// behind them but whether each row's server answers. The URLs and error
 /// text (an internal address, a connection string with its credentials) are
 /// the dashboard's, which is admin only.
-pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus {
+pub(crate) async fn status_payload(state: &ServerChat, admin: bool) -> AiStatus {
     use crate::common::config::caption_models;
     let app = state.settings.current();
     let models = app.llm_models();
@@ -313,6 +313,13 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus
     }
 }
 
+/// The web search in an admin's `/ai/status`: whether it is on, and the
+/// SearXNG it asks (an internal address, an admin's only;
+/// security-review-2026-10-06.md SR-24).
+pub fn web_search_status() -> WebSearchState {
+    WebSearchState { enabled: web_search_enabled(), url: searxng_base_url() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -404,7 +411,7 @@ mod tests {
     async fn an_engine_found_down_is_not_offered() {
         use crate::services::liveness::Reach;
         let state = crate::api::test_support::test_chat();
-        let status = |state: &ChatContext| {
+        let status = |state: &ServerChat| {
             let state = state.clone();
             async move { serde_json::to_value(status_payload(&state, false).await).unwrap() }
         };
@@ -466,7 +473,7 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        let labels = |state: &ChatContext| {
+        let labels = |state: &ServerChat| {
             let state = state.clone();
             async move {
                 let payload = serde_json::to_value(status_payload(&state, false).await).unwrap();

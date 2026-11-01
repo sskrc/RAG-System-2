@@ -1,7 +1,7 @@
 //! The jobs the chat starts on a file of the conversation: a high
 //! resolution, a conversion, a separation (chat-files-2026-10-30.md).
 //!
-//! The input is read from the conversation's own copy (`chat_files::resolve`)
+//! The input is read from the conversation's own copy (`chat_lookup::resolve`)
 //! and nothing is written to the user's storage, so the call asks nothing:
 //! the job runs inside the turn, which waits for it as it does for a
 //! generation made into the conversation, and the output is filed under the
@@ -10,8 +10,9 @@
 //! a high resolution given an `output_path`: a card, as for a stored file,
 //! whose click writes into that folder.
 
-use super::chat_files::{self, ChatFile};
-use super::generation::{keep_in_chat, wait_for_job, GeneratedPayload};
+use super::chat_lookup::ChatFile;
+use super::chat_files;
+use super::generation::{keep_in_chat, wait_for_job};
 use super::operations::chat_job;
 use super::*;
 use crate::services::user_jobs::{start_job_on, JobInput, WorkRequest};
@@ -25,7 +26,7 @@ fn input_of(file: &ChatFile) -> JobInput {
 /// none. A call that names both is refused, since the one is made in the
 /// conversation without a card and the other is a card.
 pub(super) fn all_chat_files(sources: &[String]) -> Result<bool, ToolError> {
-    let chat = sources.iter().filter(|source| chat_files::reference_id(source).is_some()).count();
+    let chat = sources.iter().filter(|source| chat_lookup::reference_id(source).is_some()).count();
     match chat {
         0 => Ok(false),
         count if count == sources.len() => Ok(true),
@@ -36,7 +37,7 @@ pub(super) fn all_chat_files(sources: &[String]) -> Result<bool, ToolError> {
 /// Makes the output of `work` on each file now and files it in the
 /// conversation: what the call returns, with the files in its card.
 pub(super) async fn make_in_chat(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     turn: Option<&TurnRecord>,
     call: &ToolCall,
@@ -76,7 +77,7 @@ pub(super) async fn make_in_chat(
 /// call named an `output_path`): the card. The file is named by `chat:<id>`
 /// with the conversation it is in, so the click finds it as the call did.
 pub(super) async fn upscale_pending(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     turn: Option<&TurnRecord>,
     call: &ToolCall,
@@ -121,10 +122,10 @@ pub(super) async fn upscale_pending(
 
 /// The click of that card: the job starts on the conversation's copy, and
 /// the output goes into the folder the card named.
-pub(super) async fn execute_upscale(state: &ChatContext, uid: u32, args: &Value, model_id: String) -> Result<Value, ToolError> {
-    let id = field_str(args, "source").and_then(chat_files::reference_id).ok_or_else(|| ToolError::from("source is missing".to_string()))?;
+pub(super) async fn execute_upscale(state: &ServerChat, uid: u32, args: &Value, model_id: String) -> Result<Value, ToolError> {
+    let id = field_str(args, "source").and_then(chat_lookup::reference_id).ok_or_else(|| ToolError::from("source is missing".to_string()))?;
     // The conversation the card was made in: another's file is refused.
-    let file = chat_files::resolve(state, uid, field_str(args, "chat_session"), id)?;
+    let file = chat_lookup::resolve(state, uid, field_str(args, "chat_session"), id)?;
     let destination = super::tools::resolve_image_upscale_output_destination(state, uid, "/", &file.name, &model_id, args, true).await?;
     let job = start_job_on(
         &state.app,
@@ -157,7 +158,7 @@ mod tests {
 
     const USER: u32 = 2000;
 
-    async fn dispatch(state: &ChatContext, uid: u32, turn: Option<&TurnRecord>, name: &str, arguments: Value) -> Result<ToolResult, ToolError> {
+    async fn dispatch(state: &ServerChat, uid: u32, turn: Option<&TurnRecord>, name: &str, arguments: Value) -> Result<ToolResult, ToolError> {
         let call = ToolCall { id: format!("call-{name}"), name: name.to_string(), arguments };
         dispatch_tool(state, uid, &call, 1, "/", &TurnModels::for_test(state), turn, language::Language::Ja).await
     }

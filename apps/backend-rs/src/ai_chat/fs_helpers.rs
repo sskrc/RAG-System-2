@@ -1,6 +1,6 @@
 use super::*;
 use crate::common::egress_proxy::is_public_address;
-use crate::common::env::{env_positive_u64, env_usize};
+use crate::common::env::env_positive_u64;
 use sha2::{Digest, Sha256};
 
 /// Upper bound on how many bytes a read-style AI tool will pull into memory
@@ -40,7 +40,7 @@ pub(super) fn directory_read_error(path: &str) -> String {
 /// The text of a file to edit. A folder, a file past the limit and a file
 /// that is not UTF-8 are never editable, whatever the call says
 /// (`ToolError::final_error`).
-pub(super) fn read_edit_text_for_inode(state: &ChatContext, inode: &Inode) -> Result<String, ToolError> {
+pub(super) fn read_edit_text_for_inode(state: &ServerChat, inode: &Inode) -> Result<String, ToolError> {
     if inode.kind == FileKind::Directory {
         return Err(ToolError::final_error(
             "フォルダはテキスト編集できません。編集するファイルの path を target に指定してください。",
@@ -74,7 +74,7 @@ pub(super) fn read_edit_text_for_inode(state: &ChatContext, inode: &Inode) -> Re
 
 /// read 系ツールが対象を読んだことを編集ガード用に記録する。
 /// 編集可能なサイズの UTF-8 テキストだけが対象(それ以外は編集も拒否される)。
-pub(super) fn record_text_read_for_edit(state: &ChatContext, uid: u32, inode: &Inode, path: &str) {
+pub(super) fn record_text_read_for_edit(state: &ServerChat, uid: u32, inode: &Inode, path: &str) {
     if inode.kind == FileKind::Directory || inode.size > edit_tool_max_file_bytes() {
         return;
     }
@@ -963,7 +963,7 @@ pub(super) fn summarize_file(inode: &Inode, path: &str) -> String {
 }
 
 pub(super) async fn resolve_inode_by_path(
-    state: &ChatContext,
+    state: &ServerChat,
     path: &str,
     uid: u32,
 ) -> Result<Arc<Inode>, String> {
@@ -988,7 +988,7 @@ impl std::fmt::Display for PathMissing {
 }
 
 /// The inode at `path` as `uid` sees it.
-pub(super) fn lookup_path(state: &ChatContext, path: &str, uid: u32) -> Result<Arc<Inode>, PathMissing> {
+pub(super) fn lookup_path(state: &ServerChat, path: &str, uid: u32) -> Result<Arc<Inode>, PathMissing> {
     let normalized = normalize_virtual_path(path);
     fn failed(error: impl std::fmt::Display) -> PathMissing {
         PathMissing::Failed(error.to_string())
@@ -1040,7 +1040,7 @@ pub(super) fn name_taken_error(path: &str) -> String {
 /// then truncating, cost a 5,000-entry directory 5,000 lookups for 200
 /// lines of output (efficiency-fixes-2026-09-19.md 段 6).
 pub(super) async fn list_children_as_values(
-    state: &ChatContext,
+    state: &ServerChat,
     dir: &Inode,
     uid: u32,
     limit: usize,
@@ -1102,7 +1102,7 @@ fn inode_to_file_value(inode: &Inode, path: String) -> Value {
 }
 
 pub(super) async fn read_file_content(
-    state: &ChatContext,
+    state: &ServerChat,
     inode: &Inode,
     max_chars: usize,
 ) -> Result<String, String> {
@@ -1136,7 +1136,7 @@ pub(super) async fn read_file_content(
 
 /// The path a tool result names a file by, or its bare name when the tree
 /// walk fails.
-fn display_path_of(state: &ChatContext, inode: &Inode) -> String {
+fn display_path_of(state: &ServerChat, inode: &Inode) -> String {
     state.app.metadata.full_path(inode.id).unwrap_or_else(|_| inode.name.clone())
 }
 
@@ -1148,20 +1148,12 @@ pub(super) struct OriginalFileContent {
     pub llm_images: Vec<String>,
 }
 
-pub(super) fn direct_image_input_enabled() -> bool {
-    env_opt_out("AI_CHAT_DIRECT_IMAGE_INPUT")
-}
-
-pub(super) fn direct_image_max_bytes() -> usize {
-    env_usize("AI_CHAT_DIRECT_IMAGE_MAX_BYTES", 20 * 1024 * 1024)
-}
-
 /// An image file as `open_original_file` shows it: a converted copy to the
 /// model when its row takes images, else the words of a vision model. The
 /// storage's file and a file of the conversation (`chat_files`) are one
 /// path.
 pub(super) async fn analyze_image_at(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     name: &str,
     path: &FsPath,
@@ -1205,7 +1197,7 @@ pub(super) async fn analyze_image_at(
 }
 
 pub(super) async fn analyze_original_file(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     inode: &Inode,
     query: &str,
@@ -1236,7 +1228,7 @@ pub(super) async fn analyze_original_file(
 }
 
 pub(super) async fn search_files_impl(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     query: &str,
     max_results: usize,

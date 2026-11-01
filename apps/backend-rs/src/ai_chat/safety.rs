@@ -154,7 +154,7 @@ pub(super) struct BackupRoot {
     pub(super) operator_chosen: bool,
 }
 
-pub(super) fn edit_backup_root(state: &ChatContext) -> BackupRoot {
+pub(super) fn edit_backup_root(state: &ServerChat) -> BackupRoot {
     backup_root_choice(
         env_optional_string("AI_EDIT_BACKUP_DIR"),
         state.app.storage.online_pool_paths().into_iter().next(),
@@ -343,7 +343,7 @@ fn write_backup_file(root: &FsPath, uuid: &str, source: &FsPath, keep: usize) ->
 /// サイズ上限超過は Ok(None)(バックアップなしで続行し、呼び出し側が注記する)。
 /// コピー失敗はErr(操作を中断する)。
 pub(super) fn backup_inode_file(
-    state: &ChatContext,
+    state: &ServerChat,
     inode: &Inode,
     virtual_path: &str,
     action: &str,
@@ -393,7 +393,7 @@ pub(super) struct TreeBackupSummary {
 /// 削除対象ツリー内のファイルを再帰的にバックアップする。
 /// 合計サイズ上限を超えた分はスキップし、件数だけ報告する。
 pub(super) fn backup_tree_for_delete(
-    state: &ChatContext,
+    state: &ServerChat,
     root_inode: &Inode,
     virtual_path: &str,
 ) -> Result<TreeBackupSummary, String> {

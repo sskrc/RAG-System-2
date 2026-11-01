@@ -176,7 +176,7 @@ pub(super) fn scan_text(
 }
 
 fn walk_and_grep(
-    state: ChatContext,
+    state: ServerChat,
     uid: u32,
     root: Arc<Inode>,
     root_path: String,
@@ -353,7 +353,7 @@ pub(super) fn format_hits(options: &GrepOptions, hits: &[GrepHit], stats: &GrepS
 }
 
 pub(super) async fn grep_files_impl(
-    state: &ChatContext,
+    state: &ServerChat,
     uid: u32,
     args: &Value,
     call_id: &str,
