@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""apps/frontend-web/package.json の packageManager から pnpm のバージョンを出力する。
+"""リポジトリ直下の package.json の packageManager から pnpm のバージョンを出力する。
 
 async-setup.sh から呼ばれる (元は同スクリプト内のヒアドキュメント)。
 使い方: python3 scripts/setup/frontend_pnpm_version.py [--sha512] [package.json のパス]
-        (省略時はコンテナ内の /opt/rag-system/apps/frontend-web/package.json)
+        (省略時はコンテナ内の /opt/rag-system/package.json。pnpm の workspace の根で、pnpm の版はここに 1 つだけ書く)
 
 packageManager は corepack の形 `pnpm@<版>+sha512.<tarball の sha512 の 16 進>` で書く。
 --sha512 はその 16 進を出す。セットアップは npm pack で取った tarball をこれと照合してから
@@ -17,7 +17,7 @@ from pathlib import Path
 args = sys.argv[1:]
 want_hash = "--sha512" in args
 args = [arg for arg in args if arg != "--sha512"]
-path = args[0] if args else "/opt/rag-system/apps/frontend-web/package.json"
+path = args[0] if args else "/opt/rag-system/package.json"
 manager = json.loads(Path(path).read_text()).get("packageManager", "")
 match = re.fullmatch(r"pnpm@([0-9][0-9A-Za-z.-]*)(?:\+sha512\.([0-9a-f]{128}))?", manager)
 if not match:

@@ -349,6 +349,10 @@ EOF
     #    writing a bundled copy to node_modules/.vite-temp, and the preview
     #    runtime's cache goes to XDG_CACHE_HOME/tsx-preview-runtime (the config
     #    follows it), so the tree is only read.
+    #  - The tree is one pnpm workspace: the install writes the root's
+    #    node_modules and each app's, which ReadWritePaths= names one by one
+    #    (the apps are apps/*, as prepare_dev_frontend hands them over; a test
+    #    reads the apps, so a new one is named here).
     # ReadWritePaths= entries carry a `-` (a path that is missing is left out),
     # since systemd sets the namespace up even for the root step, and the cache
     # is made by that step: without it a first start stops at NAMESPACE.
@@ -374,7 +378,7 @@ Environment=FS_API_PORT=${FS_API_PORT}
 Environment=PNPM_HOME=/var/lib/rag-system/dev/pnpm-home
 Environment=XDG_CACHE_HOME=/var/lib/rag-system/dev/frontend-cache
 ExecStartPre=+/bin/sh -lc 'mkdir -p /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home && if [ -n "\$(find /var/lib/rag-system/dev/frontend-cache -maxdepth 2 -user root 2>/dev/null | head -1)" ]; then find /var/lib/rag-system/dev/frontend-cache -mindepth 1 -delete; fi && install -d -o ${RAG_FRONTEND_DEV_USER} -g ${RAG_FRONTEND_DEV_USER} -m 0700 /var/lib/rag-system/dev/frontend-cache && if [ -n "\$(find /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home -maxdepth 2 ! -user ${RAG_FRONTEND_DEV_USER} 2>/dev/null | head -1)" ]; then chown -R -h ${RAG_FRONTEND_DEV_USER}:${RAG_FRONTEND_DEV_USER} /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home; fi'
-ExecStartPre=/bin/sh -lc 'cd /opt/rag-system/apps/frontend-web && lock_hash="\$(sha256sum package.json pnpm-lock.yaml .npmrc 2>/dev/null | sha256sum | cut -d" " -f1)" && marker=/var/lib/rag-system/dev/frontend-cache/pnpm-lock.sha256 && if [ ! -x node_modules/.bin/vite ] || [ "\$(cat "\$marker" 2>/dev/null)" != "\$lock_hash" ]; then CI=true pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile --store-dir /var/lib/rag-system/dev/pnpm-store && printf "%%s\n" "\$lock_hash" >"\$marker"; fi'
+ExecStartPre=/bin/sh -lc 'cd /opt/rag-system && lock_hash="\$(sha256sum package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc apps/*/package.json 2>/dev/null | sha256sum | cut -d" " -f1)" && marker=/var/lib/rag-system/dev/frontend-cache/pnpm-lock.sha256 && if [ ! -x apps/frontend-web/node_modules/.bin/vite ] || [ "\$(cat "\$marker" 2>/dev/null)" != "\$lock_hash" ]; then CI=true pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile --store-dir /var/lib/rag-system/dev/pnpm-store && printf "%%s\n" "\$lock_hash" >"\$marker"; fi'
 ExecStart=/bin/sh -lc 'exec pnpm dev --configLoader runner --host 127.0.0.1 --port ${DEV_FRONTEND_PORT}'
 Restart=always
 RestartSec=5
@@ -382,7 +386,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=-/var/lib/rag-system/dev/frontend-cache -/var/lib/rag-system/dev/pnpm-store -/var/lib/rag-system/dev/pnpm-home -/opt/rag-system/apps/frontend-web/node_modules
+ReadWritePaths=-/var/lib/rag-system/dev/frontend-cache -/var/lib/rag-system/dev/pnpm-store -/var/lib/rag-system/dev/pnpm-home -/opt/rag-system/node_modules -/opt/rag-system/apps/frontend-web/node_modules -/opt/rag-system/apps/ai-router-admin/node_modules
 
 [Install]
 WantedBy=multi-user.target

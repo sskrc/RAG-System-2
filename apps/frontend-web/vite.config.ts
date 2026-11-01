@@ -286,8 +286,9 @@ const mermaidFramePlugin = (): Plugin => {
         const pkg = JSON.parse(fs.readFileSync(join(projectRoot, 'node_modules', name, 'package.json'), 'utf8')) as { version?: string }
         hash.update(`${name}@${pkg.version ?? '?'}|`)
       }
-      // What mermaid's own dependencies resolve to is in the lock file.
-      hash.update(fs.readFileSync(join(projectRoot, 'pnpm-lock.yaml')))
+      // What mermaid's own dependencies resolve to is in the lock file (the
+      // workspace's, at the repository's root).
+      hash.update(fs.readFileSync(join(projectRoot, '..', '..', 'pnpm-lock.yaml')))
       for (const file of fs.readdirSync(sourceDir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).sort()) {
         hash.update(`|${file}|`).update(fs.readFileSync(join(sourceDir, file)))
       }

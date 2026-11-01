@@ -5,14 +5,15 @@ RAG System の Web UI。React 19・TypeScript・Vite で書いた SPA で、フ�
 
 ## 動かし方
 
-パッケージマネージャは pnpm で、版は `package.json` の `packageManager` (`pnpm@10.30.1`) に合わせる。`node_modules` は開発用の LXD コンテナ `rag-system-dev` の root が入れたもので、ホストのユーザーは書き込めない。そのため、`node_modules` に書き込むコマンドはコンテナの中で動かす。コンテナは `./async-setup.sh --dev` が作り、リポジトリを `/opt/rag-system` にマウントして、`package.json` の版の pnpm を入れる。
+パッケージマネージャは pnpm で、リポジトリ全体が 1 つの pnpm の workspace になっている。`pnpm-workspace.yaml` が `apps/*` (`package.json` を持つアプリ) を束ね、`pnpm-lock.yaml` と `.npmrc` はリポジトリ直下の 1 つ、pnpm の版 (`packageManager`、`pnpm@10.30.1`) と `pnpm.overrides`・`pnpm.auditConfig` も直下の `package.json` が持つ。依存は直下の `node_modules/.pnpm` に入り、各アプリの `node_modules` はそこへのリンク。`node_modules` は開発用の LXD コンテナ `rag-system-dev` の `rag-frontend-dev` が入れたもので、ホストのユーザーは書き込めない。そのため、`node_modules` に書き込むコマンド (`pnpm install` など) はコンテナの中で動かす。コンテナは `./async-setup.sh --dev` が作り、リポジトリを `/opt/rag-system` にマウントして、直下の `package.json` の版の pnpm を入れる。依存を変えたら、直下で `pnpm install` して直下の `pnpm-lock.yaml` を更新する (アプリの下に lockfile は置かない)。
 
 ```bash
-lxc exec rag-system-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && pnpm test'
+lxc exec rag-system-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && pnpm test'   # 依存を入れるときは /opt/rag-system (直下) で pnpm install
 ```
 
 | コマンド | 中身 | 動かす場所 |
 | --- | --- | --- |
+| `pnpm install --frozen-lockfile` | workspace 全体の依存 (リポジトリ直下で) | コンテナ。開発モードでは `rag-frontend-dev.service` が起動のたびに、ロックが変わっていれば行う |
 | `pnpm dev` | Vite の開発サーバー | コンテナ。開発モードでは `rag-frontend-dev.service` が `127.0.0.1:5173` (既定) で常駐させる |
 | `pnpm build` | `tsc -b && vite build` | コンテナ (`tsc -b` が `node_modules/.tmp/` に書く) |
 | `pnpm test` | `vitest run` | コンテナ (vitest が `node_modules/.vite/` に結果を書く) |
@@ -22,7 +23,7 @@ lxc exec rag-system-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && pnp
 開発モードでは、Caddy がページを Vite の開発サーバーへ中継するので、ソースの変更はビルドし直さずに画面に出る。Vite の開発サーバーは `/api/fs` などのバックエンドの経路を `INTERNAL_BACKEND_URL` (既定 `http://127.0.0.1:${FS_API_PORT}`、`FS_API_PORT` の既定は 3000) へ中継する (`vite.config.ts` の `server.proxy`)。
 本番で同じ中継をするのは Caddy で、経路の表は `deploy/proxy-routes.json` の 1 つ。Caddy (`setup/container/80-caddy.sh`) も Vite (`vite.proxy.ts`) も同じ行から作るので、経路を足すときはこの表に 1 行足す。試験 (`proxyRoutes.contract.test.ts` と、Rust の `caddy_proxies_the_rows_of_the_one_route_table`) が、表と両方の中継の食い違いを見る。
 
-本番では、`async-setup.sh` が `pnpm install --frozen-lockfile` と `pnpm build` を動かし、ビルドの結果と `public/` を `/var/lib/rag-system/frontend/current` に並べて、Caddy がそこを配る。`vite build` は `public/` を `dist/` にコピーしない (`copyPublicDir: false`) ので、`dist/` だけではランタイムが足りない。
+本番では、`async-setup.sh` が直下で `pnpm install --frozen-lockfile` を、`apps/frontend-web` で `pnpm build` を動かし、ビルドの結果と `public/` を `/var/lib/rag-system/frontend/current` に並べて、Caddy がそこを配る。`vite build` は `public/` を `dist/` にコピーしない (`copyPublicDir: false`) ので、`dist/` だけではランタイムが足りない。
 
 ## `public/` のランタイム
 

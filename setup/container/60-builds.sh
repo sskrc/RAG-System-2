@@ -64,7 +64,10 @@ build_frontend() {
   log "Building Frontend with native pnpm"
   install_frontend_toolchain
   mkdir -p /var/lib/rag-system/pnpm-store
-  cd /opt/rag-system/apps/frontend-web
+  # The tree is one pnpm workspace (pnpm-workspace.yaml, one pnpm-lock.yaml at
+  # its root; pnpm-workspace-2026-11-01.md): the install is the workspace's,
+  # the build is the web app's.
+  cd /opt/rag-system
   pnpm config set store-dir /var/lib/rag-system/pnpm-store
   # Skip the whole build when nothing that feeds it changed (same idea as the
   # venv marker below). Before this every setup run paid tsc + Rollup and
@@ -72,7 +75,9 @@ build_frontend() {
   local build_hash build_marker
   # Content hash of everything the bundle depends on (git is not available in
   # the container, so hash the files themselves).
-  build_hash="$(find src preview-runtime index.html vite.config.ts package.json pnpm-lock.yaml tsconfig*.json \
+  build_hash="$(find apps/frontend-web/src apps/frontend-web/preview-runtime apps/frontend-web/index.html \
+      apps/frontend-web/vite.config.ts apps/frontend-web/package.json apps/frontend-web/tsconfig*.json \
+      package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc \
       -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
   build_marker=/var/lib/rag-system/frontend-build.sha256
   # The bundle is kept outside the source tree (PA-168), so an unchanged
@@ -84,11 +89,11 @@ build_frontend() {
   else
     # dist may be the link to the published site left by an earlier run on
     # this tree; vite must not empty that.
-    [[ -L dist ]] && rm -f dist
+    [[ -L apps/frontend-web/dist ]] && rm -f apps/frontend-web/dist
     pnpm install --frozen-lockfile
-    pnpm build
+    (cd apps/frontend-web && pnpm build)
     rm -rf "$bundle.new" "$bundle.old"
-    cp -a dist "$bundle.new"
+    cp -a apps/frontend-web/dist "$bundle.new"
     [[ -e "$bundle" ]] && mv "$bundle" "$bundle.old"
     mv "$bundle.new" "$bundle"
     rm -rf "$bundle.old"
@@ -103,8 +108,8 @@ build_frontend() {
   site="$(mktemp -d "$FRONTEND_STATE_DIR/site.XXXXXX")"
   chmod 0755 "$site"
   cp -al "$bundle/." "$site/" 2>/dev/null || cp -a "$bundle/." "$site/"
-  if [[ -d public ]]; then
-    cp -al public/. "$site/" 2>/dev/null || cp -a public/. "$site/"
+  if [[ -d apps/frontend-web/public ]]; then
+    cp -al apps/frontend-web/public/. "$site/" 2>/dev/null || cp -a apps/frontend-web/public/. "$site/"
   fi
   ln -sfn "$site" "$FRONTEND_STATE_DIR/current.new"
   mv -T "$FRONTEND_STATE_DIR/current.new" "$FRONTEND_STATE_DIR/current"
@@ -112,23 +117,33 @@ build_frontend() {
 }
 
 # The tree of a dev setup, for the Vite unit (rag-frontend-dev), which installs
-# and serves as its own user and never writes the tree as root: node_modules
-# is handed over to that user here, once for each setup. The one place root
-# writes in the tree is the directory itself: a symlink or file another user
-# left there goes (rm -f does not follow it), the directory is made if it is
-# missing, and chown -R -h changes owners without following a link. The pnpm
-# store and home are the Vite user's too (the install hard-links node_modules
-# from the store).
+# and serves as its own user and never writes the tree as root: the
+# node_modules of the workspace (the root's, which holds the packages, and each
+# app's, which holds the links into it) are handed over to that user here, once
+# for each setup. The one place root writes in the tree is those directories
+# themselves: a symlink or file another user left there goes (rm -f does not
+# follow it), the directory is made if it is missing, and chown -R -h changes
+# owners without following a link. The pnpm store and home are the Vite user's
+# too (the install hard-links node_modules from the store). The apps are
+# pnpm-workspace.yaml's apps/*, and the unit's ReadWritePaths= names the same
+# directories (a test reads the apps).
 prepare_dev_frontend() {
   [[ "$INSTALL_FRONTEND" == "true" ]] || return 0
   install_frontend_toolchain
-  local node_modules=/opt/rag-system/apps/frontend-web/node_modules
-  if [[ -L "$node_modules" || -f "$node_modules" ]]; then
-    rm -f "$node_modules"
-  fi
-  [[ -d "$node_modules" ]] || mkdir "$node_modules"
+  local node_modules manifest
+  local -a modules=(/opt/rag-system/node_modules)
+  for manifest in /opt/rag-system/apps/*/package.json; do
+    [[ -f "$manifest" ]] && modules+=("${manifest%/package.json}/node_modules")
+  done
+  for node_modules in "${modules[@]}"; do
+    if [[ -L "$node_modules" || -f "$node_modules" ]]; then
+      rm -f "$node_modules"
+    fi
+    [[ -d "$node_modules" ]] || mkdir "$node_modules"
+    chown -R -h "$RAG_FRONTEND_DEV_USER:$RAG_FRONTEND_DEV_USER" "$node_modules"
+  done
   mkdir -p "$BUILD_STATE_DIR/pnpm-store" "$BUILD_STATE_DIR/pnpm-home"
-  chown -R -h "$RAG_FRONTEND_DEV_USER:$RAG_FRONTEND_DEV_USER" "$node_modules" \
+  chown -R -h "$RAG_FRONTEND_DEV_USER:$RAG_FRONTEND_DEV_USER" \
     "$BUILD_STATE_DIR/pnpm-store" "$BUILD_STATE_DIR/pnpm-home"
 }
 

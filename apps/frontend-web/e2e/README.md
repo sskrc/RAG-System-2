@@ -17,7 +17,7 @@
 | `screens.mjs` | 画面を開き、全要素の計算されたスタイルと PNG を書き出す |
 | `compare.mjs` | 2 回の `screens.mjs` の結果を、要素ごとに比べる |
 | `serve.mjs` | ビルドしたアプリを静的に配る |
-| `build.sh` | コミット (か作業ツリー) をビルドする。作業ツリーと index には触らない |
+| `build.sh` | コミット (か作業ツリー) をビルドする。作業ツリーと index には触らない。コミットは pnpm の workspace の分 (直下のファイルと `deploy/` と、`package.json` を持つ各アプリ) を取り出し、`node_modules` は作業ツリーのものを使う |
 | `samples/` | 模擬の API が返すファイル (合成したもの) |
 
 出力はどれも `e2e/out/<名前>/` に書く (git の外)。

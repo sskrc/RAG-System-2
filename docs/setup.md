@@ -350,7 +350,7 @@ llama-server -m <model>.gguf --port 8080 -c 32768 -ngl 99 --jinja --reasoning-fo
 | Real-ESRGAN | `setup/container/60-builds.sh` の `REALESRGAN_ZIP_SHA256` | リリースの zip の sha256 |
 | AI ワーカーの venv (torch・onnxruntime と全部の依存)、venv の pip・setuptools・wheel、CI の試験の分 | `apps/ai-worker/pyproject.toml` (版) と `uv.lock`、そこから書き出す `locks/<選び方>.txt`・`requirements-bootstrap.txt`・`requirements-test.txt` (ハッシュ) | 下の手順 |
 | run_code の像の pip | `deploy/code-sandbox/pyproject.toml` (版) と `uv.lock`、そこから書き出す `requirements.txt` (ハッシュ) | 下の手順 |
-| pnpm | `apps/frontend-web/package.json` の `packageManager` (`pnpm@<版>+sha512.<16 進>`) | `npm pack pnpm@<版>` で取った tarball の `sha512sum`。`npm view pnpm@<版> dist.integrity` (base64) と同じ値であることを確かめる |
+| pnpm | リポジトリ直下の `package.json` の `packageManager` (`pnpm@<版>+sha512.<16 進>`。リポジトリは pnpm の workspace で、版はここだけに書く) | `npm pack pnpm@<版>` で取った tarball の `sha512sum`。`npm view pnpm@<版> dist.integrity` (base64) と同じ値であることを確かめる |
 
 - Ollama の版は `OLLAMA_VERSION` でも選べますが、`PINNED_OLLAMA_VERSION` と違う版を書くとセットアップが止まります (ハッシュを固定していない版は入れない)
 - 設定ファイルにダイジェストの無いイメージ (例: `AUTHENTIK_IMAGE = "ghcr.io/goauthentik/server:2026.5.6"`) を書くと、タグの指す中身をそのまま pull し、セットアップが警告を出します

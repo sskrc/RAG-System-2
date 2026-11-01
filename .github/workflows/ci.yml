@@ -4,7 +4,7 @@
 #             AI ノードが rag-core だけで組めることも見る。
 #             scripts/dead-pub-scan.sh も回す (lib の `pub` を絞って、何も使わない pub を出す。指摘が残るので今は
 #             continue-on-error。dead-pub-items-2026-10-30.md)
-# - frontend: pnpm lint / pnpm test / tsc -b / vite build。
+# - frontend: pnpm lint / pnpm test / tsc -b / vite build (リポジトリ直下の pnpm の workspace を入れてから、apps/frontend-web で)。
 #             vite build の前に、git に入れないベンダリングの資産 (EmulatorJS・Ruffle・Scratch・WebVensim) を
 #             scripts/assets-dist.py ensure web-assets.manifest.json で取る。組み立て自体は public/ を
 #             読まない (copyPublicDir: false。取らずに組めることを 2026-10-30 に確かめた) が、セットアップが
@@ -91,15 +91,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        # pnpm のバージョンは package.json の packageManager (pnpm@10.30.1+sha512.…) から取る
+        # pnpm のバージョンは直下の package.json の packageManager (pnpm@10.30.1+sha512.…) から取る。
+        # リポジトリは pnpm の workspace (pnpm-workspace.yaml) で、lockfile は直下の 1 つ
         with:
-          package_json_file: apps/frontend-web/package.json
+          package_json_file: package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: apps/frontend-web/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+          cache-dependency-path: pnpm-lock.yaml
+      - name: pnpm install (workspace 全体)
+        working-directory: .
+        run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm test
       - name: tsc -b (type check; pnpm build の前半と同じ)
@@ -209,17 +212,17 @@ jobs:
         run: cargo audit
       - uses: pnpm/action-setup@v4
         with:
-          package_json_file: apps/frontend-web/package.json
+          package_json_file: package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: pnpm audit --prod
         # high 以上を 0 件にしてあるので、これも失敗させる。
-        # package.json の pnpm.auditConfig.ignoreGhsas で除外しているのは 1 件だけ:
+        # 直下の package.json の pnpm.auditConfig.ignoreGhsas で除外しているのは 1 件だけ:
         # GHSA-2p57-rm9w-gvfp (ip の isPublic)。修正版が無く、webtorrent の Node 側
         # (load-ip-set) からしか届かない。ブラウザのバンドルは dist/webtorrent.min.js
         # で、browser フィールドも load-ip-set: false。ip-set は isPublic を使わない。
-        working-directory: apps/frontend-web
+        working-directory: .
         run: pnpm audit --prod --audit-level high
       - name: pip-audit (セットアップが入れる Python のハッシュ付きの一覧)
         # 既知の脆弱性は 2026-10-18 に 0 件にした (urllib3 2.8.0・pillow 12.3.0)。
