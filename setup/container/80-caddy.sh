@@ -12,6 +12,10 @@
 # - A browser that comes by https (AI_ROUTER_PUBLIC_URL) is told to keep to it
 #   (HSTS); TLS itself is ended by the proxy in front of this host, as for the
 #   app (docs/setup.md).
+# - `request_body max_size 2GB`: above one file's limit (`[files] max_file_mb`,
+#   1 GiB by default). The router counts the tokens it refuses by address and
+#   stops looking at an address that sends too many (X-Forwarded-For, which
+#   this proxy sets, names the client when the connection is this machine's).
 # - Unless AI_ROUTER_ADMIN_PUBLIC=true, the screen and the admin API are off the
 #   opened port (404): they are then reached from the container's loopback.
 ai_router_caddy_block() {
@@ -31,6 +35,11 @@ ai_router_caddy_block() {
 # --- AI-Router: 1 ポート公開。トークンの検査は AI-Router (Caddy は鍵を持たない) ---
 http://:${AI_ROUTER_PORT}, http://:${CADDY_PROXY_PORT_AI} {
     header X-Content-Type-Options nosniff${hsts}
+    # A body of any size is not read for ever: the router's own limits (a file's, a request's) are below this, and
+    # a request that sends more is refused here (ai-router-security-review-2026-11-01.md RS-13).
+    request_body {
+        max_size 2GB
+    }
 ${admin}
     reverse_proxy 127.0.0.1:${AI_ROUTER_LISTEN_PORT} {
         flush_interval -1
