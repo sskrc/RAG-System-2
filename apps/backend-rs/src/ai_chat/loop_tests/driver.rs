@@ -365,3 +365,29 @@ pub(crate) async fn run_loop_operation(
     outcome.map_err(|error| OperationRefusal::Failed(shown_error(&error.message)))
 }
 
+/// A chat completions server that streams its replies in order, one a
+/// request, and keeps the bodies it was sent (the tests of the files' tools
+/// through the loop).
+pub(in crate::ai_chat) async fn recording_model(replies: Vec<Value>) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+    use axum::routing::post;
+    let replies = Arc::new(std::sync::Mutex::new(VecDeque::from(replies)));
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    let app = axum::Router::new().route(
+        "/v1/chat/completions",
+        post(move |axum::Json(body): axum::Json<Value>| {
+            let replies = replies.clone();
+            let kept = kept.clone();
+            async move {
+                kept.lock().unwrap().push(body);
+                let delta = replies.lock().unwrap().pop_front().unwrap_or_else(|| json!({"content": "(no more)"}));
+                let body = format!("data: {}\n\ndata: [DONE]\n\n", json!({"choices": [{"delta": delta}]}));
+                axum::response::Response::builder().header("Content-Type", "text/event-stream").body(axum::body::Body::from(body)).unwrap()
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{address}/v1"), seen)
+}

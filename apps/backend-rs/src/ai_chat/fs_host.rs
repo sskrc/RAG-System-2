@@ -1057,7 +1057,7 @@ async fn execute_file_operation(state: &ServerChat, uid: u32, tool: FileTool, op
 
 #[cfg(test)]
 mod tests {
-    use crate::ai_chat::loop_tests::ask_user::tests::recording_model;
+    use crate::ai_chat::loop_tests::driver::recording_model;
     use super::*;
     use crate::api::test_support::{make_inode, test_chat};
     use crate::common::inode::Permission;
