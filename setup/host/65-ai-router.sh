@@ -34,6 +34,8 @@ ai_router_make_token() {  # <name>
 #    in AI_ROUTER_TOKENS_DIR (root's, 0600), from which the container's installer
 #    fills AI_ROUTER_TOKEN of backend.env (ai_router_token_for_backend); one
 #    that is live and has no file (the file was lost) is revoked and made again.
+#    One that is live and has its file keeps its secret and is given the policy
+#    of this setup again (`token set-policy`) on each run.
 #    The backend started before the token was made, so a token made now is
 #    applied: the configuration is written again and the backend restarts.
 make_first_ai_router_tokens() {
@@ -45,6 +47,11 @@ make_first_ai_router_tokens() {
   [[ "${INSTALL_BACKEND:-true}" == "true" ]] || return 0
   local file="$AI_ROUTER_TOKENS_DIR/rag-system" token
   if ai_router_token_live rag-system && lxc exec -T "$LXD_CONTAINER_NAME" -- test -s "$file"; then
+    # The token stays; its policy is the one this setup says (a field added to
+    # it since, `skip_confirmation`, is not left off the token of an earlier
+    # install).
+    ai_router_app_policy | ai_router_in_container token set-policy rag-system --policy - >/dev/null 2>&1 ||
+      die "rag-system のトークンの方針を当て直せません (lxc exec $LXD_CONTAINER_NAME -- ai_router token set-policy rag-system --policy <file>)"
     return 0
   fi
   if ai_router_token_live rag-system; then

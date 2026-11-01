@@ -88,9 +88,12 @@ AI_ROUTER_TOKENS_DIR=/etc/rag-system/ai-router-tokens
 # background work), a place for the files it hands over. The router's own tools
 # of the turn are on but the files' and the photos' (those are the app's, which
 # it hands to the turn itself): the app narrows them per turn (`builtin`, from its
-# own tool policy). Not the admin's.
+# own tool policy). It may skip confirmation (`approval_mode: full`, "always
+# allow"): the chat of RAG-System has that setting and decides who gets it
+# (ai_chat_full_access_enabled), and the router refuses it to any token without
+# it (ai-router-security-review-2026-11-01.md RS-2). Not the admin's.
 ai_router_app_policy() {
-  printf '%s' '{"models": ["*"], "services": ["llm", "embedding", "whisper", "ocr", "faces", "clip", "tts", "separation", "upscale", "image-gen", "music"], "tools": {"providers": {"builtin:agent": true, "builtin:media": true, "builtin:web": true, "builtin:generate": true, "builtin:code": true}}, "max_class": "interactive", "concurrency": {"interactive": 8, "user_job": 4, "batch": 4}, "files_bytes": 21474836480, "files_ttl_seconds": 3600, "rate_per_minute": 6000}'
+  printf '%s' '{"models": ["*"], "services": ["llm", "embedding", "whisper", "ocr", "faces", "clip", "tts", "separation", "upscale", "image-gen", "music"], "tools": {"providers": {"builtin:agent": true, "builtin:media": true, "builtin:web": true, "builtin:generate": true, "builtin:code": true}}, "max_class": "interactive", "concurrency": {"interactive": 8, "user_job": 4, "batch": 4}, "files_bytes": 21474836480, "files_ttl_seconds": 3600, "rate_per_minute": 6000, "skip_confirmation": true}'
 }
 
 # Whether this node has the embedding server (rag-llama-embedding): the backend

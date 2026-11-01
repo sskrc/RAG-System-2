@@ -252,7 +252,7 @@ INSTALL_AI_WHISPER = true                # whisper_service は rag-core (apps/ba
 echo '{"admin": true}' | lxc exec -T <コンテナ名> -- ai_router token create --name admin2 --policy -
 ```
 
-`ai_router` は、セットアップがコンテナの `/usr/local/bin` に置くリンクで、設定は `/etc/rag-system/ai-router.toml` を読みます。ほかのコマンド (`token list`・`token revoke`・`endpoints import`・`bundles set`) は [ai-router.md](ai-router.md) の「管理の CLI」にあります。管理トークンがすでにある (2 回目以降のセットアップ) ときは、作らず、表示もしません。同じ機械に RAG-System があるときは、`rag-system` のトークンも同じ手順で作り (なければ)、`/etc/rag-system/ai-router-tokens/rag-system` に置きます。AI-Router の `router.db` の形が違う (古い版のもの) と、トークンもセットアップのほかの手順も止まるので、`<AI_ROUTER_DATA_DIR>/router.db*` を消して作り直します (移行はしません)。
+`ai_router` は、セットアップがコンテナの `/usr/local/bin` に置くリンクで、設定は `/etc/rag-system/ai-router.toml` を読みます。ほかのコマンド (`token list`・`token revoke`・`endpoints import`・`bundles set`) は [ai-router.md](ai-router.md) の「管理の CLI」にあります。管理トークンがすでにある (2 回目以降のセットアップ) ときは、作らず、表示もしません。同じ機械に RAG-System があるときは、`rag-system` のトークンも同じ手順で作り (なければ)、`/etc/rag-system/ai-router-tokens/rag-system` に置きます。トークンがすでにあるときは、秘密はそのままで、方針だけを、このセットアップの書いたものに毎回当て直します (`token set-policy`)。この方針には `skip_confirmation: true` があります。RAG-System のチャットが送る `approval_mode: full` と「常に許可」の鍵を、AI-Router が受けるためです (RAG-System の設定 `ai_chat_full_access_enabled` で、利用者に許すかを決めます)。AI-Router の `router.db` の形が違う (古い版のもの) と、トークンもセットアップのほかの手順も止まるので、`<AI_ROUTER_DATA_DIR>/router.db*` を消して作り直します (移行はしません)。
 
 ### AI-Router を開く (HTTPS)
 
