@@ -5,6 +5,7 @@
 pub mod agent_step;
 pub mod approval;
 pub mod ask_user;
+pub mod driver;
 pub mod followup;
 pub mod host_tools;
 pub mod llm_calls;

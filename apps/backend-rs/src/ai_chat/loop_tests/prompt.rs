@@ -275,7 +275,7 @@ mod tests {
         };
         let context = ChatAttachmentContext { text: "添付ファイルの解析結果:\n少女の絵".to_string(), camera: None };
         let ids = vec!["abc-1".to_string(), String::new()];
-        let prompt = request_message_content(&request, &context, &ids);
+        let prompt = request_message_content(&request, &context, &ids, &[]);
         assert!(prompt.starts_with("添付ファイルがあります。"), "{prompt}");
         assert!(prompt.contains("1. ご依頼65.png (image/png, 973721 bytes) chat:abc-1"), "{prompt}");
         assert!(!prompt.contains("camera"), "a camera frame is not a file: {prompt}");
@@ -284,10 +284,10 @@ mod tests {
 
         // Files and no words: the request asks for them to be looked at.
         let silent = ChatRequest { text: String::new(), ..request };
-        assert!(request_message_content(&silent, &context, &ids).ends_with("ユーザー依頼:\n添付ファイルの内容を確認してください。"));
+        assert!(request_message_content(&silent, &context, &ids, &[]).ends_with("ユーザー依頼:\n添付ファイルの内容を確認してください。"));
         // Neither: the request line alone, as before.
         let empty = ChatRequest::default();
-        assert_eq!(request_message_content(&empty, &ChatAttachmentContext { text: String::new(), camera: None }, &[]), "ユーザー依頼:\n");
+        assert_eq!(request_message_content(&empty, &ChatAttachmentContext { text: String::new(), camera: None }, &[], &[]), "ユーザー依頼:\n");
     }
 
     #[test]

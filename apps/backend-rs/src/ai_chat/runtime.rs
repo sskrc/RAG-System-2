@@ -1,18 +1,4 @@
 use super::*;
-use crate::common::arbiter::gpu::InteractiveLease;
-
-/// One turn on `models` (resolved once by `chat_stream_inner`): the driver
-/// reads for the loop, runs it and writes what it made (`TurnDriver`).
-pub(super) async fn run_chat_request(
-    state: ServerChat,
-    uid: u32,
-    request: ChatRequest,
-    models: TurnModels,
-    accept_language: Option<String>,
-    tx: mpsc::Sender<Value>,
-) {
-    TurnDriver::new(state, uid, tx).run(request, models, accept_language).await;
-}
 
 /// Resource group of the model row the chat turn runs on; batch workers on
 /// this group yield to interactive turns. A hosted API sits in its own
@@ -70,91 +56,6 @@ pub(crate) fn note_typing(state: &ServerChat, uid: u32, model_id: Option<&str>) 
     let group = chat_gpu_group(state, model_id);
     gpu.claim_interactive(&group, &format!("ai-chat-typing-{uid}"), Duration::from_secs(chat_typing_standby_seconds()));
     true
-}
-
-fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
-    let _ = tx.try_send(LoopEvent::stage(stage).into_value());
-}
-
-/// Emit `model_downloading` (with the pulled blob's bytes) while a pull of
-/// the chat model is registered, `model_loading` while its server loads it,
-/// and `inference` once it is resident (`LlmClient::residency`). Each stage
-/// change is one event; a download re-sends whenever its byte count moves
-/// (the 500 ms poll is the throttle). The loop is bounded while loading, but
-/// a download keeps it alive for as long as the pull runs, since that is what
-/// the user waits on (ollama-pull-progress-in-chat-2026-09-20.md). The
-/// frontend ignores status events once real tokens arrive, so this poller
-/// runs beside the chat request.
-fn spawn_model_status_poller(
-    state: ServerChat,
-    tx: mpsc::Sender<Value>,
-    client: crate::common::llm::LlmClient,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let row = client.row();
-        let mut last_sent: Option<Value> = None;
-        let mut polls_without_download = 0usize;
-        while polls_without_download < 240 {
-            if client.residency().await == crate::common::llm::Residency::Loaded {
-                send_status_stage(&tx, "inference");
-                return;
-            }
-            let event = match crate::common::ollama::active_pull(&state.app.llm_models.puller().progress, &row.url, &row.model) {
-                Some(progress) => download_status_event(&progress),
-                None => {
-                    polls_without_download += 1;
-                    LoopEvent::stage("model_loading").into_value()
-                }
-            };
-            if last_sent.as_ref() != Some(&event) {
-                let _ = tx.try_send(event.clone());
-                last_sent = Some(event);
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
-    })
-}
-
-/// `{"type":"status","stage":"model_downloading","completed":N,"total":M}`;
-/// the byte fields are absent until Ollama has resolved the manifest.
-fn download_status_event(progress: &crate::common::ollama::PullProgress) -> Value {
-    LoopEvent::Status { stage: "model_downloading".to_string(), ahead: None, completed: progress.completed, total: progress.total, detail: None }.into_value()
-}
-
-pub(super) async fn chat_stream_inner(
-    state: ServerChat,
-    uid: u32,
-    request: ChatRequest,
-    accept_language: Option<String>,
-    tx: mpsc::Sender<Value>,
-) {
-    // The rows of the turn, once: every step, tool and card of it asks these
-    // (architecture-review-turn-context-2026-10-18.md).
-    // The row's use is held until the turn ends: the uses that pick among
-    // rows count it (`common::row_choice`).
-    // On a bundle the turn goes on with the row that answered the one
-    // before, while that row can take it (`llm_bundles::choose_member`).
-    let previous_row = request
-        .session_id
-        .as_deref()
-        .and_then(|session_id| state.app.ai_chat_store.last_answering_row(session_id).ok().flatten());
-    let (models, _row_use) = match TurnModels::resolve_for_turn(&state, request.model_id.as_deref(), previous_row.as_deref()) {
-        Ok((models, used)) => (models.with_thinking(request.thinking).with_thinking_level(request.thinking_level), used),
-        Err(error) => {
-            let _ = tx.send(LoopEvent::Token { content: format!("(エラー: {})", shown_error(&error)) }.into_value()).await;
-            let _ = tx.send(LoopEvent::Done.into_value()).await;
-            return;
-        }
-    };
-    // The turn's claim on its group (`common::arbiter::gpu`): batches pause
-    // at their next item; "queue_wait" until they let go of the device
-    // (bounded). Let go when the turn ends, a panic included.
-    let lease = InteractiveLease::for_turn(&models.row().group, "ai-chat");
-    lease.wait_for_batches(Duration::from_secs(60), || send_status_stage(&tx, "queue_wait")).await;
-    let status_poller = spawn_model_status_poller(state.clone(), tx.clone(), models.client().clone());
-    run_chat_request(state, uid, request, models, accept_language, tx).await;
-    status_poller.abort();
-    drop(lease);
 }
 
 /// What a turn was started under, and so what has to go on holding for it to
@@ -234,12 +135,8 @@ pub(super) async fn with_sse_stream(
         // stops a tool that is already running (SD-42).
         let stop = turn_guard.stop_token();
         let (watcher, session_alive) = bind_turn_to_session(&state, &stop, binding);
-        run_turn_bound(
-            stop,
-            session_alive,
-            chat_stream_inner(state, uid, request, accept_language, loop_tx),
-        )
-        .await;
+        let control = super::router_turn::Control { stop: stop.clone(), alive: session_alive.clone() };
+        run_turn_bound(stop, session_alive, super::router_turn::run(state, uid, request, accept_language, loop_tx, control)).await;
         if let Some(watcher) = watcher {
             watcher.abort();
         }
@@ -322,17 +219,21 @@ pub(crate) enum OperationRefusal {
 
 /// Run an operation `uid` approved, from its stored form (the client's copy
 /// only names it), as a chat turn held to the session.
+///
+/// A card of our own tools (the files') runs here, as it always did, and what
+/// it did is the click's answer. A card of the router's own tools runs when the
+/// decision reaches the router (the follow-up turn), so the click only says it
+/// was approved. Either way the card is kept for that decision
+/// (`router_cards`).
 pub(crate) async fn run_operation(
     state: ServerChat,
     uid: u32,
     payload: ExecuteOperationRequest,
     binding: Option<TurnBinding>,
 ) -> Result<Value, OperationRefusal> {
-    // An approved delegation runs the children's loops from this request, so
-    // it is held to the session as a chat turn is: listed under the user
-    // (a forced logout and a user who left reach it) and ended by the
-    // session's end. It was a turn outside both, and went on as the user
-    // after the logout (security-review-fixes-2026-10-12.md SE-31).
+    // A run of ours is held to the session as a chat turn is: listed under the
+    // user (a forced logout and a user who left reach it) and ended by the
+    // session's end (security-review-fixes-2026-10-12.md SE-31).
     // クライアントが送ってきた operation は operation_id の参照としてのみ使い、
     // 実行内容はサーバー側に登録済みのものを使う(改変防止)。
     let operation_id = field_str(&payload.operation, "operation_id")
@@ -346,61 +247,45 @@ pub(crate) async fn run_operation(
         SessionTurnGuard::acquire_operation(&state.chat.active_turns, &operation_id, uid)
             .ok_or_else(|| OperationRefusal::NotPending("the operation is already running".to_string()))?
     };
-    let stored = match take_pending_operation(&state, &operation_id, uid) {
-        Ok(stored) => stored,
+    let (record, session) = match super::router_cards::take(&state, uid, &operation_id) {
+        Ok(taken) => taken,
         Err(error) => return Err(OperationRefusal::NotPending(error)),
     };
     // On its own task: a reload or a closed tab drops this request, and with
-    // it the operation (a yt-dlp download runs for minutes) was cut off half
-    // way and never put back — it had already been taken out (PA-252).
+    // it the operation was cut off half way and never put back — it had
+    // already been taken out (PA-252).
     let task_state = state.clone();
     let outcome = tokio::spawn(async move {
         let stop = turn_guard.stop_token();
         let (watcher, session_alive) = bind_turn_to_session(&task_state, &stop, binding);
-        // The card's own message, where an MCP result's pictures and sounds go.
-        let file_to = stored.session_id.as_deref().and_then(|session_id| {
-            let message_id = task_state.app.ai_chat_store.message_holding_card(session_id, &operation_id).ok().flatten()?;
-            Some(FileTo { session_id: session_id.to_string(), message_id })
-        });
-        let result = run_turn_bound(stop, session_alive, execute_pending_operation_in(&task_state, uid, &stored.operation, file_to.as_ref())).await;
+        let result = match &record.host {
+            Some(host) => run_turn_bound(stop, session_alive, super::router_cards::run_own(&task_state, uid, session.as_deref(), host)).await.map_err(|error| error.message),
+            None => Ok(json!({"status": "approved", "deferred": true, "context": ""})),
+        };
         if let Some(watcher) = watcher {
             watcher.abort();
         }
         drop(turn_guard);
-        // Kept for the follow-up turn, which tells the model from this, not
-        // from what the client sends (SC-56).
-        let run = match &result {
-            Ok(outcome) => OperationRun::Executed {
-                operation: stored.operation.clone(),
-                context: outcome
-                    .get("context")
-                    .and_then(Value::as_str)
-                    .filter(|text| !text.trim().is_empty())
-                    .map(str::to_string)
-                    .unwrap_or_else(|| {
-                        serde_json::to_string(&outcome_for_model(outcome)).unwrap_or_else(|_| "{}".to_string())
-                    }),
-            },
-            Err(error) => OperationRun::Failed { operation: stored.operation.clone(), error: shown_error(&error.message) },
-        };
-        task_state.chat.operation_runs.record(uid, &operation_id, run);
-        // The card in the conversation's record, for a reload or another
-        // tab: it waited there for a click that had already been made.
-        let error_text = result.as_ref().err().map(|error| shown_error(&error.message));
-        let outcome = match (&result, error_text.as_deref()) {
-            (Ok(outcome), _) => CardOutcome::Executed(outcome),
-            (Err(_), error) => CardOutcome::Failed(error.unwrap_or_default()),
-        };
-        record_card_outcome(&task_state, stored.session_id.as_deref(), &operation_id, outcome);
-        if result.is_err() {
-            // 実行失敗時は登録を戻し、ユーザーが原因解消後に再承認できるようにする
-            restore_pending_operation(&task_state, stored, uid);
+        // The card in the conversation's record, for a reload or another tab:
+        // it waited there for a click that had already been made.
+        match &result {
+            Ok(outcome) => {
+                super::router_cards::keep(&task_state, uid, session.as_deref(), &record);
+                record_card_outcome(&task_state, session.as_deref(), &operation_id, CardOutcome::Executed(outcome));
+            }
+            Err(error) => {
+                // 実行失敗時は登録を戻し、ユーザーが原因解消後に再承認できるようにする
+                let error = shown_error(error);
+                task_state.chat.operation_runs.record(uid, &operation_id, OperationRun::Failed { operation: json!({}), error: error.clone() });
+                record_card_outcome(&task_state, session.as_deref(), &operation_id, CardOutcome::Failed(&error));
+                super::router_cards::keep(&task_state, uid, session.as_deref(), &record);
+            }
         }
         result
     })
     .await
-    .unwrap_or_else(|error| Err(format!("the operation stopped: {error}").into()));
-    outcome.map_err(|error| OperationRefusal::Failed(shown_error(&error.message)))
+    .unwrap_or_else(|error| Err(format!("the operation stopped: {error}")));
+    outcome.map_err(|error| OperationRefusal::Failed(shown_error(&error)))
 }
 
 #[cfg(test)]
@@ -437,6 +322,7 @@ mod reply_language_tests {
 #[cfg(test)]
 mod priority_guard_tests {
     use super::*;
+    use crate::common::arbiter::gpu::InteractiveLease;
 
     /// PA-251: a turn that panics still lets go of the GPU priority it held.
     #[tokio::test]
@@ -461,68 +347,6 @@ mod priority_guard_tests {
 }
 
 #[cfg(test)]
-mod stop_tests {
-    use super::*;
-
-    /// PA-194: a turn the user stops keeps, as its answer, what had streamed
-    /// to the screen, is stored as stopped, and lets the conversation take
-    /// the next turn at once.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_stopped_turn_keeps_what_was_shown() {
-        let state = crate::api::test_support::test_chat();
-        let base = crate::ai_chat::loop_tests::llm_calls::test_server::slow_stream_server().await;
-        let mut config = state.app.settings.stored();
-        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
-            &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
-                .to_string(),
-        ));
-        state.app.settings.save(&config).unwrap();
-        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
-        let request = ChatRequest {
-            text: "hello".to_string(),
-            session_id: Some(session.id.clone()),
-            ..Default::default()
-        };
-
-        let guard = SessionTurnGuard::acquire(&state.chat.active_turns, Some(&session.id), 1000).unwrap();
-        let stop = guard.stop_token();
-        let (tx, mut rx) = mpsc::channel::<Value>(256);
-        let turn = tokio::spawn(run_turn_stoppable(
-            stop,
-            run_chat_request(state.clone(), 1000, request, TurnModels::resolve(&state, None).unwrap(), None, tx),
-        ));
-        let mut drafts = 0;
-        while let Some(event) = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
-            .await
-            .expect("the model streamed")
-        {
-            if event.get("type").and_then(Value::as_str) == Some("draft_token") {
-                drafts += 1;
-                if drafts == 3 {
-                    assert!(state.chat.stop_turn(&session.id, 1000));
-                }
-            }
-        }
-        tokio::time::timeout(std::time::Duration::from_secs(5), turn)
-            .await
-            .expect("the turn ended soon after the stop")
-            .unwrap();
-        drop(guard);
-
-        let messages = state.app.ai_chat_store.list_messages(&session.id).unwrap();
-        let answer = messages
-            .iter()
-            .rev()
-            .find(|message| message.role == crate::stores::ai_chat_store::MessageRole::Assistant)
-            .expect("the answer row");
-        assert!(answer.content.starts_with("t0t1t2"), "{:?}", answer.content);
-        assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);
-        assert_eq!(answer.status, MessageStatus::Stopped);
-        assert!(SessionTurnGuard::acquire(&state.chat.active_turns, Some(&session.id), 1000).is_some(), "free for the next turn");
-    }
-}
-
-#[cfg(test)]
 mod session_end_tests {
     use super::*;
 
@@ -540,285 +364,6 @@ mod session_end_tests {
         assert!(in_conversation.stop_token().is_cancelled());
         assert!(without.stop_token().is_cancelled());
         assert!(!other.stop_token().is_cancelled());
-    }
-
-    /// A turn of the slow model, bound as `binding` says, and `cut` run when
-    /// three tokens have been written. Returns once the turn is over, with
-    /// the answer row it left.
-    async fn turn_cut_after_three_tokens(
-        state: &ServerChat,
-        binding: Option<TurnBinding>,
-        cut: impl FnOnce(),
-    ) -> crate::stores::ai_chat_store::ChatMessage {
-        let base = crate::ai_chat::loop_tests::llm_calls::test_server::slow_stream_server().await;
-        let mut config = state.app.settings.stored();
-        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
-            &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
-                .to_string(),
-        ));
-        state.app.settings.save(&config).unwrap();
-        let session = state.app.ai_chat_store.create_session(1000, None, None).unwrap();
-        let request = ChatRequest {
-            text: "hello".to_string(),
-            session_id: Some(session.id.clone()),
-            ..Default::default()
-        };
-        let guard = SessionTurnGuard::acquire(&state.chat.active_turns, Some(&session.id), 1000).unwrap();
-        let (watcher, alive) = bind_turn_to_session(state, &guard.stop_token(), binding);
-        let (tx, mut rx) = mpsc::channel::<Value>(256);
-        let turn = tokio::spawn(run_turn_bound(
-            guard.stop_token(),
-            alive,
-            run_chat_request(state.clone(), 1000, request, TurnModels::resolve(state, None).unwrap(), None, tx),
-        ));
-        let (mut drafts, mut cut) = (0, Some(cut));
-        while let Some(event) = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
-            .await
-            .expect("the model streamed")
-        {
-            if event.get("type").and_then(Value::as_str) == Some("draft_token") {
-                drafts += 1;
-                if drafts == 3 {
-                    (cut.take().unwrap())();
-                }
-            }
-        }
-        tokio::time::timeout(std::time::Duration::from_secs(5), turn)
-            .await
-            .expect("the turn ended soon after the cut")
-            .unwrap();
-        if let Some(watcher) = watcher {
-            watcher.abort();
-        }
-        drop(guard);
-        let messages = state.app.ai_chat_store.list_messages(&session.id).unwrap();
-        messages
-            .into_iter()
-            .rev()
-            .find(|message| message.role == crate::stores::ai_chat_store::MessageRole::Assistant)
-            .expect("the answer row")
-    }
-
-    /// SD-42: a turn that runs as a session stops when that session's row is
-    /// deleted (a logout), without anyone pressing stop: it keeps what was
-    /// written, marked stopped, and frees the conversation.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_turn_ends_with_the_session_it_was_started_from() {
-        let state = crate::api::test_support::test_chat();
-        let cookie = crate::services::sessions::issue_session(&state.app, 1000, false, None).unwrap();
-        let (_, binding) = crate::services::sessions::resolve_session_binding(&state.app, &cookie).unwrap();
-        let answer = turn_cut_after_three_tokens(&state, Some(TurnBinding::Session(binding)), || {
-            // The logout: the row goes, and the turn is told.
-            assert!(crate::services::sessions::end_session(&state.app, &cookie).is_some());
-            state.app.session_news.announce();
-        })
-        .await;
-        assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);
-        assert_eq!(answer.status, MessageStatus::Stopped);
-    }
-
-    /// SE-30: a turn started with no sign-in (authentication off) does not go
-    /// on as the operator once authentication is turned on.
-    #[tokio::test]
-    async fn a_turn_started_without_a_sign_in_ends_when_authentication_is_turned_on() {
-        let state = crate::api::test_support::test_chat();
-        state.app.admins.auth().set_disabled(true);
-        let binding = state.app.admins.auth().binding();
-        let (auth, news) = (state.app.admins.auth().clone(), state.app.session_news.clone());
-        let answer = turn_cut_after_three_tokens(&state, Some(TurnBinding::NoAuth(binding)), move || {
-            auth.set_disabled(false);
-            news.announce();
-        })
-        .await;
-        assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);
-        assert_eq!(answer.status, MessageStatus::Stopped);
-    }
-}
-
-#[cfg(test)]
-mod approved_operation_session_tests {
-    use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    /// Not 1000: a forced logout stops every turn of its uid, and the other
-    /// tests' turns run in this process at the same time.
-    const UID: u32 = 987_031;
-
-    /// A chat completions endpoint that answers every request, after 200 ms,
-    /// with one `search_files` call (a different query each time), and
-    /// counts the requests.
-    async fn tool_calling_server(count: Arc<AtomicUsize>) -> String {
-        calling_server(count, "search_files").await
-    }
-
-    /// `tool_calling_server`, asking for the tool `tool` (one that takes a
-    /// `query`).
-    async fn calling_server(count: Arc<AtomicUsize>, tool: &'static str) -> String {
-        use axum::routing::post;
-        let app = axum::Router::new().route(
-            "/v1/chat/completions",
-            post(move || {
-                let count = count.clone();
-                async move {
-                    let n = count.fetch_add(1, Ordering::SeqCst);
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                    let call = json!({"choices": [{"delta": {"tool_calls": [{
-                        "index": 0,
-                        "id": format!("call-{n}"),
-                        "function": {"name": tool, "arguments": json!({"query": format!("q{n}")}).to_string()},
-                    }]}}]});
-                    let body = format!("data: {call}\n\ndata: [DONE]\n\n");
-                    axum::response::Response::builder()
-                        .header("Content-Type", "text/event-stream")
-                        .body(axum::body::Body::from(body))
-                        .unwrap()
-                }
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        format!("http://{address}/v1")
-    }
-
-    /// An approved delegation of one `explore` child on row `b`, the parent
-    /// on row `a`, both served by `base`, running from a click of the
-    /// session `uid` holds.
-    fn start_approved_delegation(
-        state: &ServerChat,
-        uid: u32,
-        base: &str,
-    ) -> tokio::task::JoinHandle<Result<Value, OperationRefusal>> {
-        let mut config = state.app.settings.stored();
-        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
-            &json!([
-                {"service": "openai", "url": base, "group": "g0", "model": "m", "id": "a", "confirm_reads": false},
-                {"service": "openai", "url": base, "group": "g1", "model": "m", "id": "b", "confirm_reads": false},
-            ])
-            .to_string(),
-        ));
-        state.app.settings.save(&config).unwrap();
-        let pending = super::args::pending_operation(
-            super::subagent::TASK_DELEGATE_KIND,
-            json!({
-                "arguments": {"tasks": [{"description": "look", "prompt": "x", "agent": "explore", "model_id": "b"}]},
-                "selected_parent_path": "/",
-                "parent_model_id": "a",
-                "language": "ja",
-                "parent_has_read": false,
-            }),
-            "/".to_string(),
-            String::new(),
-            "delegate".to_string(),
-            "",
-        );
-        let operation_id = field_str(&pending, "operation_id").unwrap().to_string();
-        register_pending_operation(state, &pending, uid, None);
-        let cookie = crate::services::sessions::issue_session(&state.app, uid, false, None).unwrap();
-        let (_, binding) = crate::services::sessions::resolve_session_binding(&state.app, &cookie).unwrap();
-        let state = state.clone();
-        tokio::spawn(async move {
-            run_operation(
-                state,
-                uid,
-                ExecuteOperationRequest {
-                    operation: json!({"operation_id": operation_id}),
-                },
-                Some(TurnBinding::Session(binding)),
-            )
-            .await
-        })
-    }
-
-    /// SE-31: an approved delegation runs the children's loops from the
-    /// click, so it ends with the session that clicked, as a chat turn does
-    /// (SD-42). A forced logout used to leave the child asking its row and
-    /// running tools as the user, and the report came back in the answer.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn an_approved_delegation_ends_with_the_session_that_approved_it() {
-        crate::common::env::set_for_test("AI_SUBAGENT_MAX_STEPS", Some("6"));
-        let api = crate::api::test_support::test_state();
-        let state = api.chat_context();
-        let requests = Arc::new(AtomicUsize::new(0));
-        let base = tool_calling_server(requests.clone()).await;
-        let call = start_approved_delegation(&state, UID, &base);
-        let started = std::time::Instant::now();
-        while requests.load(Ordering::SeqCst) < 2 {
-            assert!(started.elapsed() < std::time::Duration::from_secs(10), "the child ran");
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        crate::api::auth::end_sessions_of(&api, UID).unwrap();
-        let at_end = requests.load(Ordering::SeqCst);
-        let response = tokio::time::timeout(std::time::Duration::from_secs(5), call)
-            .await
-            .expect("the approval's answer came soon after the logout")
-            .unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-        let after = requests.load(Ordering::SeqCst);
-        crate::common::env::set_for_test("AI_SUBAGENT_MAX_STEPS", None);
-        assert!(after <= at_end + 1, "the child went on asking its row: {at_end} -> {after}");
-        assert!(matches!(response, Err(OperationRefusal::Failed(_))), "a stopped run is not a report: {response:?}");
-    }
-
-    /// SE-31: a tool the child has started is dropped when the session ends,
-    /// as the parent's is (PA-194), not left to run as the user until its
-    /// own timeout. The child's search waits on a SearXNG that never answers
-    /// (the search's timeout is 20 s); the logout ends the approval's answer
-    /// and the search's connection at once.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_tool_a_child_is_running_is_dropped_when_the_session_ends() {
-        use axum::routing::get;
-        let _env = SEARXNG_ENV_TEST_LOCK.lock().await;
-        // Counts the searches that came in and the ones still waiting: a
-        // dropped request frees its handler.
-        let arrived = Arc::new(AtomicUsize::new(0));
-        let waiting = Arc::new(AtomicUsize::new(0));
-        struct Waiting(Arc<AtomicUsize>);
-        impl Drop for Waiting {
-            fn drop(&mut self) {
-                self.0.fetch_sub(1, Ordering::SeqCst);
-            }
-        }
-        let (arrived_in, waiting_in) = (arrived.clone(), waiting.clone());
-        let app = axum::Router::new().route(
-            "/search",
-            get(move || {
-                let (arrived, waiting) = (arrived_in.clone(), waiting_in.clone());
-                async move {
-                    arrived.fetch_add(1, Ordering::SeqCst);
-                    waiting.fetch_add(1, Ordering::SeqCst);
-                    let _held = Waiting(waiting);
-                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-                    "{}"
-                }
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        crate::common::env::set_for_test("SEARXNG_URL", Some(&format!("http://{address}")));
-        let api = crate::api::test_support::test_state();
-        let state = api.chat_context();
-        let base = calling_server(Arc::new(AtomicUsize::new(0)), "web_search").await;
-        let call = start_approved_delegation(&state, UID + 1, &base);
-        let started = std::time::Instant::now();
-        while arrived.load(Ordering::SeqCst) < 1 {
-            assert!(started.elapsed() < std::time::Duration::from_secs(10), "the child searched");
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        crate::api::auth::end_sessions_of(&api, UID + 1).unwrap();
-        let answered = tokio::time::timeout(std::time::Duration::from_secs(5), call).await;
-        let dropped = {
-            let until = std::time::Instant::now();
-            while waiting.load(Ordering::SeqCst) > 0 && until.elapsed() < std::time::Duration::from_secs(3) {
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-            waiting.load(Ordering::SeqCst) == 0
-        };
-        crate::common::env::set_for_test("SEARXNG_URL", None);
-        let response = answered.expect("the answer came soon after the logout, not after the search's timeout");
-        assert!(matches!(response.unwrap(), Err(OperationRefusal::Failed(_))));
-        assert!(dropped, "the search was left running");
     }
 }
 

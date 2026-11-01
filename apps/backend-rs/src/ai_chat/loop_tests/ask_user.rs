@@ -129,7 +129,7 @@ pub mod tests {
     async fn run_turn(state: &ServerChat, request: ChatRequest) -> Vec<Value> {
         let (tx, mut rx) = mpsc::channel(256);
         let models = TurnModels::resolve(state, Some("row")).unwrap();
-        crate::ai_chat::runtime::run_chat_request(state.clone(), 1000, request, models, None, tx).await;
+        crate::ai_chat::loop_tests::driver::run_chat_request(state.clone(), 1000, request, models, None, tx).await;
         let mut events = Vec::new();
         while let Ok(event) = rx.try_recv() {
             events.push(event);

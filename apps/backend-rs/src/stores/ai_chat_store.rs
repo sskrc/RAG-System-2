@@ -952,6 +952,77 @@ impl AiChatStore {
         Ok(())
     }
 
+    /// What the turn added to what the model reads next time, put after what
+    /// the row holds already (a continuation after an approved card adds to the
+    /// turn that stopped for it): `items` are the router's `transcript_append`,
+    /// kept whole.
+    pub fn append_transcript(&self, message_id: &str, items: &[Value]) -> StoreResult<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        let held: Option<String> = tx
+            .query_row("SELECT transcript FROM ai_chat_messages WHERE id = ?1", params![message_id], |row| row.get(0))
+            .optional()?
+            .flatten();
+        let mut all: Vec<Value> = held.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        all.extend(items.iter().cloned());
+        tx.execute("UPDATE ai_chat_messages SET transcript = ?2 WHERE id = ?1", params![message_id, serde_json::to_string(&all).map_err(|error| error.to_string())?])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The messages the next turn is given of the turns before `before_seq`,
+    /// the router's own form, oldest first. A turn the router wrote down
+    /// (`transcript`) is given as it came, with the calls and the thinking's
+    /// signatures; a turn with none (its stream was lost) is the user's
+    /// message and the answer as text. At most the newest `limit` rows.
+    pub fn transcript_for_prompt(&self, session_id: &str, before_seq: i64, limit: i64) -> StoreResult<Vec<Value>> {
+        if limit <= 0 {
+            return Ok(Vec::new());
+        }
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            "SELECT role, COALESCE(NULLIF(model_content, ''), content), transcript \
+             FROM ai_chat_messages \
+             WHERE session_id = ?1 AND seq < ?2 AND status <> 'streaming' \
+             ORDER BY seq DESC LIMIT ?3",
+        )?;
+        let mut rows = stmt
+            .query_map(params![session_id, before_seq, limit], |row| {
+                Ok((MessageRole::from_str(&row.get::<_, String>(0)?), row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.reverse();
+        let mut messages: Vec<Value> = Vec::new();
+        let mut asked: Option<String> = None;
+        for (role, content, transcript) in rows {
+            match role {
+                // Only a user message an answer follows is the prompt's: the
+                // answer's own transcript holds the one it answered.
+                MessageRole::User => asked = Some(content),
+                MessageRole::Assistant => {
+                    let written: Option<Vec<Value>> = transcript.and_then(|text| serde_json::from_str(&text).ok()).filter(|items: &Vec<Value>| !items.is_empty());
+                    match written {
+                        Some(items) => messages.extend(items),
+                        None => {
+                            if let Some(question) = asked.take().filter(|text| !text.trim().is_empty()) {
+                                messages.push(serde_json::json!({"role": "user", "content": question}));
+                            }
+                            if !content.trim().is_empty() {
+                                messages.push(serde_json::json!({"role": "assistant", "content": content}));
+                            }
+                        }
+                    }
+                    asked = None;
+                }
+                MessageRole::System => {}
+            }
+        }
+        Ok(messages)
+    }
+
     /// Record the row that answers an assistant message, when its turn
     /// opens it (`row_id`).
     pub fn set_message_row(&self, message_id: &str, row_id: &str) -> StoreResult<()> {

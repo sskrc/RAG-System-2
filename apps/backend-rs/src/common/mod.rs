@@ -69,7 +69,6 @@ pub use rag_core::{
     keyed_locks,
     language,
     llm,
-    llm_bundles,
     llm_slots,
     loopback_owner,
     media_types,

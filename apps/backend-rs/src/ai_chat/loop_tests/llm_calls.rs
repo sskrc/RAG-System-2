@@ -394,7 +394,7 @@ mod image_row_tests {
 #[cfg(test)]
 mod bundle_tests {
     use super::*;
-    use crate::common::llm_bundles::ModelBundle;
+    use rag_core::llm_bundles::ModelBundle;
     use crate::services::liveness::Reach;
 
     /// Three rows, `a`, `bb` and `ccc`, on groups of their own, and a bundle
@@ -448,54 +448,6 @@ mod bundle_tests {
         assert_eq!(chat_group(&default, Some("trio")), "bundle-a");
     }
 
-    /// The menu lists the bundle after the rows, with what every available
-    /// member offers; a member that is down does not hold it back, and a
-    /// bundle with none up is not listed.
-    #[test]
-    fn the_menu_lists_a_bundle_with_what_all_its_members_offer() {
-        let state = crate::api::test_support::test_chat();
-        let rows = json!([
-            {"service": "openai", "url": URLS[0], "group": "g-a", "model": "m", "id": "a", "images": true, "context_length": 32768, "thinking": "toggle", "thinking_levels": ["low", "high"]},
-            {"service": "openai", "url": URLS[1], "group": "g-b", "model": "m", "id": "bb", "images": false, "context_length": 8192, "thinking": "toggle", "thinking_levels": ["high"]},
-            {"service": "openai", "url": URLS[2], "group": "g-c", "model": "m", "id": "ccc", "images": true, "context_length": 4096},
-        ]);
-        let mut config = state.app.settings.stored();
-        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&rows.to_string()));
-        config.ai_model_bundles = Some(vec![
-            ModelBundle { id: "pair".to_string(), label: Some("Pair".to_string()), members: vec!["a".into(), "bb".into()] },
-            ModelBundle { id: "solo".to_string(), label: None, members: vec!["ccc".into()] },
-        ]);
-        config.ai_assignments = Some(crate::common::ai_backends::AiAssignments { chat: Some("pair".to_string()), ..Default::default() });
-        state.app.settings.save(&config).unwrap();
-
-        let settings = state.settings.current();
-        let models = settings.llm_models();
-        // The servers have been asked (a hosted API says nothing, so the rows say).
-        for row in &models {
-            state.liveness.models.put(row, crate::common::llm::ModelFacts::default(), std::time::Instant::now());
-        }
-        let menu = |state: &ServerChat| chat_model_rows(&settings, &models, false, &state.liveness, &state.app.llm_models);
-        let entries = menu(&state);
-        let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
-        assert_eq!(ids, ["a", "bb", "ccc", "pair", "solo"], "the rows, then the bundles");
-        let by_id = |entries: &[ChatModelRow], id: &str| entries.iter().find(|entry| entry.id == id).cloned().unwrap();
-        let pair = by_id(&entries, "pair");
-        assert_eq!((pair.kind, pair.provider, pair.label.as_str()), (ChatModelKind::Bundle, "bundle", "Pair"));
-        assert_eq!(pair.members, ["a", "bb"]);
-        assert_eq!((pair.images, pair.context_length), (Some(false), Some(8192)), "the least of both");
-        assert_eq!(pair.thinking_levels, by_id(&entries, "bb").thinking_levels);
-        assert!(pair.chat_default && !by_id(&entries, "a").chat_default, "the default is the bundle, not the first row");
-        assert_eq!(by_id(&entries, "solo").label, "solo", "no label: the id");
-
-        state.liveness.found("openai", URLS[1], Reach::Down);
-        let entries = menu(&state);
-        let pair = by_id(&entries, "pair");
-        assert_eq!((pair.images, pair.context_length), (Some(true), Some(32768)), "the member that is down does not hold it back");
-        assert!(entries.iter().all(|entry| entry.id != "bb"));
-        state.liveness.found("openai", URLS[0], Reach::Down);
-        assert!(menu(&state).iter().all(|entry| entry.id != "pair"), "no member up: not listed");
-    }
-
     /// A turn on a bundle writes the row that answered on its message; the
     /// next turn goes on with that row, though the first member is free, and
     /// moves to another only when it cannot take it.
@@ -509,7 +461,7 @@ mod bundle_tests {
             async move {
                 let (tx, mut rx) = mpsc::channel::<Value>(256);
                 let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
-                runtime::chat_stream_inner(state, 1000, request, None, tx).await;
+                crate::ai_chat::loop_tests::driver::chat_stream_inner(state, 1000, request, None, tx).await;
                 drain.await.unwrap();
             }
         };

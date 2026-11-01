@@ -92,9 +92,10 @@ pub struct ChatRequest {
     /// session; the server runs those at once as well.
     #[serde(default)]
     pub auto_approve_kinds: Vec<String>,
-    /// The tools of the app that calls the chat, besides the built-in ones
-    /// (ai-router-2026-11-01.md B3a). Never read from the request body: the
-    /// route that starts the turn puts the caller's here.
+    /// The tools of an app that calls the loop run here, for the tests of the
+    /// loop (`loop_tests::driver`): the chat's turns run on AI-Router, whose
+    /// callers' tools are the ones the stream asks for.
+    #[cfg(test)]
     #[serde(skip)]
     pub host_tools: HostToolSet,
 }
@@ -135,6 +136,10 @@ mod operations;
 mod persistence;
 mod provider;
 mod rag_search;
+mod router_cards;
+mod router_files;
+mod router_screen;
+mod router_turn;
 
 mod runtime;
 mod safety;
@@ -144,7 +149,7 @@ mod separation;
 mod status_info;
 mod text_diff;
 mod tools;
-mod turn_driver;
+mod turn_context;
 mod uploads;
 mod util;
 mod voice;
@@ -188,9 +193,7 @@ pub(crate) use runtime::{note_typing, run_operation, start_turn, OperationRefusa
 use safety::*;
 use text_diff::*;
 use tools::*;
-use turn_driver::TurnDriver;
-#[cfg(test)]
-use turn_driver::place_in_storage;
+use turn_context::{place_in_storage, selected_folder};
 use uploads::*;
 pub(crate) use uploads::{receive_upload, run_staged_upload_sweeper, upload_status, UploadRefusal};
 pub(crate) use voice::{transcribe_voice, VoiceRefusal, MAX_VOICE_BYTES};
@@ -204,7 +207,11 @@ use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_tex
 pub const CHAT_WORK_KIND: &str = "chat";
 
 #[cfg(test)]
+mod fake_turns;
+#[cfg(test)]
 mod loop_tests;
+#[cfg(test)]
+mod router_tests;
 #[cfg(test)]
 mod test_helpers;
 #[cfg(test)]

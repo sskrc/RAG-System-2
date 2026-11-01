@@ -272,6 +272,12 @@ impl FsHost {
         }
     }
 
+    /// The app that answers the router's calls of a turn: the turn's message
+    /// and open folder, and no row of ours (the model is the router's).
+    pub(super) fn for_router_turn(state: &ServerChat, uid: u32, turn: Option<&TurnRecord>, language: super::language::Language, selected_parent_path: &str) -> Self {
+        Self { state: state.clone(), uid, models: None, turn: turn.cloned(), language, selected_parent_path: selected_parent_path.to_string() }
+    }
+
     /// The app that runs a card after its click: no turn, and no row.
     pub(super) fn for_card(state: &ServerChat, uid: u32) -> Self {
         Self { state: state.clone(), uid, models: None, turn: None, language: Default::default(), selected_parent_path: "/".to_string() }
@@ -1262,7 +1268,7 @@ mod tests {
             async move {
                 let (tx, mut rx) = mpsc::channel(256);
                 let models = TurnModels::resolve(&state, Some("row")).unwrap();
-                super::super::runtime::run_chat_request(state.clone(), BOB, request, models, None, tx).await;
+                super::super::loop_tests::driver::run_chat_request(state.clone(), BOB, request, models, None, tx).await;
                 let mut events = Vec::new();
                 while let Ok(event) = rx.try_recv() {
                     events.push(event);
@@ -1289,7 +1295,7 @@ mod tests {
         assert_eq!((started["tool"].as_str(), started["detail"].as_str()), (Some("create_directory"), Some("target: /bob/memo")), "{started}");
         assert!(resolve_inode_by_path(&state, "/bob/memo", BOB).await.is_err());
         let id = field_str(&card, "operation_id").unwrap().to_string();
-        let done = run_operation(state.clone(), BOB, ExecuteOperationRequest { operation: json!({"operation_id": id}) }, None).await.unwrap();
+        let done = crate::ai_chat::loop_tests::driver::run_loop_operation(state.clone(), BOB, ExecuteOperationRequest { operation: json!({"operation_id": id}) }, None).await.unwrap();
         assert_eq!(done["status"], "executed");
         assert!(resolve_inode_by_path(&state, "/bob/memo", BOB).await.is_ok(), "the click made it");
 

@@ -905,6 +905,14 @@ CREATE TABLE ai_chat_messages (
     -- the next turn keeps the conversation on and what the screen can say
     -- answered. NULL for the user's messages.
     row_id          TEXT,
+    -- What the turn added to what the model reads next time (an assistant
+    -- message): the router's `transcript_append`, a JSON array of messages
+    -- (the user's, the model's calls with the thinking's signatures, the
+    -- tools' results, the answer), kept as it came and sent back as it is.
+    -- A continuation after an approved card appends to the row's. NULL: no
+    -- turn made it (a row the router's stream was lost for), and the next turn
+    -- reads `model_content`/`content` of the pair instead.
+    transcript      TEXT,
     UNIQUE (session_id, seq)
 );
 -- Also the FK child index for session_id.

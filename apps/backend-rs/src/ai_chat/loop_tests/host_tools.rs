@@ -110,7 +110,7 @@ mod tests {
     async fn run_turn(state: &ServerChat, request: ChatRequest) -> Vec<Value> {
         let (tx, mut rx) = mpsc::channel(256);
         let models = TurnModels::resolve(state, Some("row")).unwrap();
-        crate::ai_chat::runtime::run_chat_request(state.clone(), 1000, request, models, None, tx).await;
+        crate::ai_chat::loop_tests::driver::run_chat_request(state.clone(), 1000, request, models, None, tx).await;
         let mut events = Vec::new();
         while let Ok(event) = rx.try_recv() {
             events.push(event);
@@ -294,11 +294,11 @@ mod tests {
         assert_eq!(card["preview"]["summary"], "「買い物」を保存します");
         let operation_id = field_str(&card, "operation_id").unwrap().to_string();
 
-        let done = run_operation(state.clone(), 1000, ExecuteOperationRequest { operation: json!({"operation_id": operation_id}) }, None).await.unwrap();
+        let done = crate::ai_chat::loop_tests::driver::run_loop_operation(state.clone(), 1000, ExecuteOperationRequest { operation: json!({"operation_id": operation_id}) }, None).await.unwrap();
         assert_eq!(done["status"], "executed");
         assert_eq!(done["context"], "saved:買い物");
         assert_eq!(host.log()[2], "save_note:Execute:ref-1", "the card is run with the mark Preview gave");
-        assert!(run_operation(state.clone(), 1000, ExecuteOperationRequest { operation: json!({"operation_id": operation_id}) }, None).await.is_err(), "once");
+        assert!(crate::ai_chat::loop_tests::driver::run_loop_operation(state.clone(), 1000, ExecuteOperationRequest { operation: json!({"operation_id": operation_id}) }, None).await.is_err(), "once");
 
         let followup = ChatRequest {
             text: "続けてください。".into(),
@@ -407,7 +407,7 @@ mod tests {
         assert_eq!(seen.lock().unwrap().len(), 1);
 
         let operation_id = field_str(&card, "operation_id").unwrap().to_string();
-        run_operation(state.clone(), 1000, ExecuteOperationRequest { operation: json!({"operation_id": operation_id}) }, None).await.unwrap();
+        crate::ai_chat::loop_tests::driver::run_loop_operation(state.clone(), 1000, ExecuteOperationRequest { operation: json!({"operation_id": operation_id}) }, None).await.unwrap();
         assert_eq!(host.log(), ["find_note:Execute:-"]);
         let followup = |model: &str| ChatRequest {
             text: "続けてください。".into(),
@@ -471,7 +471,7 @@ mod tests {
         let events = run_turn(&state, request(&state, &set_of(&host))).await;
         let card = card_of(&events);
         let id = field_str(&card, "operation_id").unwrap().to_string();
-        let click = |state: &ServerChat| run_operation(state.clone(), 1000, ExecuteOperationRequest { operation: json!({"operation_id": id}) }, None);
+        let click = |state: &ServerChat| crate::ai_chat::loop_tests::driver::run_loop_operation(state.clone(), 1000, ExecuteOperationRequest { operation: json!({"operation_id": id}) }, None);
 
         host.execute_fails.store(true, Ordering::SeqCst);
         match click(&state).await {

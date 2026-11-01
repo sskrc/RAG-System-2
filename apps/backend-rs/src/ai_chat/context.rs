@@ -25,8 +25,6 @@ pub struct ServerState {
     pub(super) gpu_priority: super::runtime::GpuPriority,
     /// What the model read, for the edits and deletes that require it.
     pub(super) reads: ReadRecords,
-    /// The uploads' transcriptions, for the chip in the composer.
-    pub(super) uploads: UploadJobs,
     /// The recordings each user has on their way, for the limit of how many
     /// at once.
     pub(super) upload_slots: super::uploads::UploadSlots,
@@ -34,6 +32,8 @@ pub struct ServerState {
     pub(super) transcriptions: Transcriptions,
     /// The recordings of voice input being transcribed, one per user.
     pub(super) voice_inputs: super::voice::VoiceInputs,
+    /// The short tokens made for the conversations' turns on AI-Router.
+    pub(super) router_sessions: super::router_turn::RouterSessions,
 }
 
 impl Default for ServerState {
@@ -46,10 +46,10 @@ impl Default for ServerState {
             live_turns: Default::default(),
             gpu_priority: Default::default(),
             reads: Default::default(),
-            uploads: Default::default(),
             upload_slots: Default::default(),
             transcriptions: Default::default(),
             voice_inputs: Default::default(),
+            router_sessions: Default::default(),
         }
     }
 }

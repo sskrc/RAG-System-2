@@ -3,7 +3,6 @@
 //! to them, are `llm_calls.rs`.
 
 use super::*;
-use crate::common::config::LlmModel;
 use crate::common::thinking::ThinkingLevel;
 
 /// What a menu entry is.
@@ -25,7 +24,7 @@ pub struct ChatModelRow {
     pub id: String,
     pub label: String,
     /// A bundle's entry takes the kind's name, `bundle`, for its provider.
-    pub provider: &'static str,
+    pub provider: String,
     /// A bundle's: its first available member's model.
     pub model: String,
     /// A bundle's: empty (its members are on groups of their own).
@@ -66,85 +65,82 @@ pub struct ChatModelRow {
     pub url: Option<String>,
 }
 
-/// The rows the chat's model menu offers: those whose server was not found
-/// down by the last liveness round (one not asked yet is offered), then the
-/// bundles that still have a member that is. A row that does not answer is
-/// not shown, as a feature whose engine does not answer is not
-/// (ai-feature-availability-2026-10-27.md); it comes back with its server.
-///
-/// A bundle offers what every one of its available members does
-/// (`llm_bundles::Capabilities::least`): a member that is down cannot take a
-/// turn, so it does not hold the others back.
-pub fn chat_model_rows(
-    settings: &crate::common::settings::Settings,
-    models: &[LlmModel],
-    with_urls: bool,
-    liveness: &crate::services::liveness::Liveness,
-    catalog: &crate::common::llm::ModelCatalog<crate::common::ollama::Pulls>,
-) -> Vec<ChatModelRow> {
-    use crate::common::llm_bundles::Capabilities;
-    use crate::services::liveness::Reach;
-    let default_id = settings
-        .chat_default_bundle()
-        .map(|bundle| bundle.id.clone())
-        .or_else(|| crate::common::config::default_chat_model(models).map(|row| row.id.clone()));
-    let facts = |row: &LlmModel| {
-        let thinking_levels = liveness.models.choosable_levels(row, catalog.refuses_thinking(&row.id), &catalog.refused_levels(&row.id));
-        (thinking_levels, liveness.models.thinking(row, catalog.refuses_thinking(&row.id)), liveness.models.images(row))
+/// The rows and bundles AI-Router offers the chat (`GET /v1/capabilities`,
+/// which is what the token may use): the model menu of the chat. A row or a
+/// bundle that is found down is not shown, as a feature whose engine does not
+/// answer is not; it comes back with its server. The router says what each can
+/// do (images, thinking, the window); where it is, is not said.
+pub fn router_model_rows(settings: &crate::common::settings::Settings, capabilities: Option<&ai_router_client::Capabilities>) -> Vec<ChatModelRow> {
+    use ai_router_client::{Availability, Reach, ServiceKind};
+    let Some(capabilities) = capabilities else {
+        return Vec::new();
     };
-    let mut entries: Vec<ChatModelRow> = models
-        .iter()
-        .filter(|row| liveness.answers(row.provider.as_str(), &row.url))
-        .map(|row| {
-            let (thinking_levels, thinking, images) = facts(row);
-            ChatModelRow {
-                id: row.id.clone(),
-                label: row.label.clone(),
-                provider: row.provider.as_str(),
-                model: row.model.clone(),
-                group: row.group.clone(),
-                kind: ChatModelKind::Row,
-                members: Vec::new(),
-                caption: row.caption,
-                chat_default: default_id.as_deref() == Some(row.id.as_str()),
-                reachable: (liveness.reach_of(row.provider.as_str(), &row.url) == Reach::Up).then_some(true),
-                thinking,
-                thinking_level: row.thinking_level.filter(|level| thinking_levels.contains(level)),
-                thinking_levels,
-                images,
-                context_length: row.context_length,
-                url: with_urls.then(|| row.url.clone()),
-            }
+    let default_id = default_router_model(settings, Some(capabilities));
+    let levels = |levels: &Option<Vec<ThinkingLevel>>| levels.clone().unwrap_or_default();
+    let mut entries: Vec<ChatModelRow> = capabilities
+        .rows_of(ServiceKind::Llm)
+        .filter(|row| row.state != Reach::Down)
+        .map(|row| ChatModelRow {
+            id: row.id.clone(),
+            label: row.label.clone().unwrap_or_else(|| row.id.clone()),
+            provider: row.service.clone(),
+            model: row.model.clone().unwrap_or_default(),
+            group: String::new(),
+            kind: ChatModelKind::Row,
+            members: Vec::new(),
+            caption: false,
+            chat_default: default_id.as_deref() == Some(row.id.as_str()),
+            reachable: (row.state == Reach::Up).then_some(true),
+            thinking: row.thinking,
+            thinking_level: None,
+            thinking_levels: levels(&row.thinking_levels),
+            images: row.images,
+            context_length: row.context_length,
+            url: None,
         })
         .collect();
-    for bundle in &settings.ai_model_bundles {
-        let members: Vec<&LlmModel> = bundle.rows(models).into_iter().filter(|row| liveness.answers(row.provider.as_str(), &row.url)).collect();
-        let Some(first) = members.first() else { continue };
-        let least = Capabilities::least(members.iter().map(|row| {
-            let (thinking_levels, thinking, images) = facts(row);
-            Capabilities { images, thinking, thinking_levels, context_length: row.context_length }
-        }))
-        .expect("a bundle with a member has capabilities");
-        entries.push(ChatModelRow {
-            id: bundle.id.clone(),
-            label: bundle.display_label().to_string(),
-            provider: "bundle",
-            model: first.model.clone(),
-            group: String::new(),
-            kind: ChatModelKind::Bundle,
-            members: bundle.members.clone(),
-            caption: false,
-            chat_default: default_id.as_deref() == Some(bundle.id.as_str()),
-            reachable: members.iter().any(|row| liveness.reach_of(row.provider.as_str(), &row.url) == Reach::Up).then_some(true),
-            thinking: least.thinking,
-            // The depth the row offers in common: a member's own default
-            // is not the bundle's, so none is checked.
-            thinking_level: None,
-            thinking_levels: least.thinking_levels,
-            images: least.images,
-            context_length: least.context_length,
-            url: None,
-        });
-    }
+    entries.extend(capabilities.bundles.iter().filter(|bundle| bundle.state.answers() && bundle.state != Availability::Unavailable).map(|bundle| ChatModelRow {
+        id: bundle.name.clone(),
+        label: bundle.label.clone(),
+        provider: "bundle".to_string(),
+        model: String::new(),
+        group: String::new(),
+        kind: ChatModelKind::Bundle,
+        members: Vec::new(),
+        caption: false,
+        chat_default: default_id.as_deref() == Some(bundle.name.as_str()),
+        reachable: (bundle.state == Availability::Up).then_some(true),
+        thinking: bundle.thinking,
+        thinking_level: None,
+        thinking_levels: levels(&bundle.thinking_levels),
+        images: bundle.images,
+        context_length: bundle.context_length,
+        url: None,
+    }));
     entries
+}
+
+/// Whether the router has the row or the bundle `id` (found down or not).
+pub fn router_offers(capabilities: &ai_router_client::Capabilities, id: &str) -> bool {
+    use ai_router_client::{Reach, ServiceKind};
+    capabilities.bundles.iter().any(|bundle| bundle.name == id) || capabilities.rows_of(ServiceKind::Llm).any(|row| row.id == id && row.state != Reach::Down)
+}
+
+/// The model a turn without a choice is asked: the settings' default (the
+/// bundle the assignments name, else the default row) when the router has it,
+/// else the first bundle, else the first row of the router's that answers.
+pub fn default_router_model(settings: &crate::common::settings::Settings, capabilities: Option<&ai_router_client::Capabilities>) -> Option<String> {
+    use ai_router_client::{Reach, ServiceKind};
+    let capabilities = capabilities?;
+    let has = |id: &str| capabilities.bundles.iter().any(|bundle| bundle.name == id && bundle.state.answers()) || capabilities.rows_of(ServiceKind::Llm).any(|row| row.id == id && row.state != Reach::Down);
+    let wanted = settings.chat_default_bundle().map(|bundle| bundle.id.clone()).or_else(|| crate::common::config::default_chat_model(&settings.llm_models()).map(|row| row.id.clone()));
+    if let Some(id) = wanted.filter(|id| has(id)) {
+        return Some(id);
+    }
+    capabilities
+        .bundles
+        .iter()
+        .find(|bundle| bundle.state.answers())
+        .map(|bundle| bundle.name.clone())
+        .or_else(|| capabilities.rows_of(ServiceKind::Llm).find(|row| row.state != Reach::Down).map(|row| row.id.clone()))
 }

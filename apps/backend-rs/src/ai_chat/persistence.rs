@@ -215,6 +215,7 @@ pub(super) struct OpenTurn {
     pub record: TurnRecord,
     /// The user row this turn opened with. The prompt's history stops just
     /// before it, because the loop appends the current message itself.
+    #[cfg(test)]
     pub user_seq: i64,
     /// Set when the assistant row already had text: a continuation after an
     /// approved operation appends to the same bubble rather than opening a
@@ -222,6 +223,7 @@ pub(super) struct OpenTurn {
     pub appending: bool,
     /// The automatic title this turn gave the conversation — set only on the
     /// first message, which is the one turn an LLM title may follow.
+    #[cfg(test)]
     pub auto_title: Option<String>,
 }
 
@@ -303,7 +305,8 @@ async fn record_attachments(
             continue;
         }
         if let Some(upload_id) = att.upload_id.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
-            if !file_staged_upload(state, uid, session_id, message_id, position as i64, upload_id)
+            let as_id = ids.get(position).filter(|id| !id.is_empty()).map(String::as_str).unwrap_or(upload_id);
+            if !file_staged_upload(state, uid, session_id, message_id, position as i64, upload_id, as_id)
                 .await
             {
                 tracing::warn!(upload_id, "AI chat: a staged upload named by the request was not found");
@@ -484,8 +487,10 @@ pub(super) async fn begin_turn(
 
     Some(OpenTurn {
         record: TurnRecord { session_id, assistant_message_id },
+        #[cfg(test)]
         user_seq,
         appending,
+        #[cfg(test)]
         auto_title: title,
     })
 }
@@ -497,21 +502,26 @@ pub(super) async fn begin_turn(
 /// `AI_CHAT_LLM_TITLES`: after a conversation's first answer, ask the same
 /// model for a short title. Off by default — it is one more request on the
 /// GPU the answer just used, and the automatic title already exists.
+#[cfg(test)]
 fn llm_titles_enabled() -> bool {
     crate::common::env::env_opt_in("AI_CHAT_LLM_TITLES")
 }
 
 /// The answer is already on screen; this only holds back the "done". A model
 /// that cannot name a conversation in this long is not going to.
+#[cfg(test)]
 const LLM_TITLE_TIMEOUT: Duration = Duration::from_secs(12);
 
 /// What is asked for is 12 characters; a little over is still a title, a
 /// sentence is not.
+#[cfg(test)]
 const LLM_TITLE_MAX_CHARS: usize = 24;
 
 /// How much of the question and the answer the naming request carries.
+#[cfg(test)]
 const LLM_TITLE_CONTEXT_CHARS: usize = 400;
 
+#[cfg(test)]
 const LLM_TITLE_INSTRUCTION: &str = "あなたは会話に短いタイトルを付ける係です。\
 次の質問と回答の内容を表すタイトルを、質問と同じ言語で 12 文字以内で 1 つだけ書いてください。\
 タイトルだけを 1 行で返し、引用符・句点・説明は付けないでください。";
@@ -522,6 +532,7 @@ const LLM_TITLE_INSTRUCTION: &str = "あなたは会話に短いタイトルを�
 /// trailing full stop; all of that goes. What is left has to be one short
 /// line — anything longer is a model that did not follow the instruction,
 /// and the automatic title stays.
+#[cfg(test)]
 fn clean_llm_title(reply: &str) -> Option<String> {
     let line = reply.lines().map(str::trim).find(|line| !line.is_empty())?;
     let mut title = line.to_string();
@@ -540,6 +551,7 @@ fn clean_llm_title(reply: &str) -> Option<String> {
     (length > 0 && length <= LLM_TITLE_MAX_CHARS).then_some(title)
 }
 
+#[cfg(test)]
 fn clip_chars(text: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
 }
@@ -550,6 +562,7 @@ fn clip_chars(text: &str, limit: usize) -> String {
 /// same stream (it stops reading at "done"). Every failure — the setting is
 /// off, the model is slow, the reply is not a title, the user renamed the
 /// conversation meanwhile — leaves the automatic title as it is.
+#[cfg(test)]
 pub(super) async fn name_first_turn(
     state: &ServerChat,
     uid: u32,
@@ -620,6 +633,7 @@ pub(super) async fn name_first_turn(
 /// `before_seq` is the row the loop is about to send itself, so the current
 /// message is not handed to the model twice. `AI_CHAT_HISTORY_MESSAGES` is
 /// the most it reads.
+#[cfg(test)]
 pub(super) fn read_history(state: &ServerChat, session_id: &str, before_seq: i64) -> Vec<Prior> {
     let limit = chat_history_messages();
     match state.app.ai_chat_store.history_for_prompt(session_id, before_seq, limit) {
@@ -686,6 +700,7 @@ pub(super) fn finish_turn(
 /// Whether the conversation has read something: the flag the turns set
 /// (`mark_session_read`, from `finish_turn` and from a turn that brings an
 /// attachment). A store that cannot say counts as having read.
+#[cfg(test)]
 pub(super) fn conversation_has_read(state: &ServerChat, session_id: &str) -> bool {
     match state.app.ai_chat_store.session_has_read(session_id) {
         Ok(read) => read,
@@ -736,6 +751,7 @@ pub(super) enum CardOutcome<'a> {
 
 /// Writes how a card was answered, as a follow-up of a turn reports it
 /// (`CardRecord`), into the conversation's record.
+#[cfg(test)]
 pub(super) fn record_answer(state: &ServerChat, record: &CardRecord) {
     let outcome = match &record.answer {
         CardAnswer::Rejected => CardOutcome::Rejected,
@@ -1282,7 +1298,7 @@ mod camera_frame_tests {
         let ids = super::attachments::plan_attachment_ids(&request);
         assert_eq!(ids[0], "");
         assert!(!ids[1].is_empty() && ids[1] != ids[2]);
-        let prompt = request_message_content(&request, &ChatAttachmentContext { text: String::new(), camera: None }, &ids);
+        let prompt = request_message_content(&request, &ChatAttachmentContext { text: String::new(), camera: None }, &ids, &[]);
         record_attachments(&state, 1000, &session.id, &message_id, &request, &ids, None).await;
         let rows = state.app.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments;
         for (name, id) in [("a.jpg", &ids[1]), ("b.jpg", &ids[2])] {
@@ -1308,7 +1324,7 @@ mod camera_frame_tests {
             ..Default::default()
         };
         let context = ChatAttachmentContext { text: String::new(), camera: Some("机の上に赤いマグカップ".to_string()) };
-        let prompt = request_message_content(&request, &context, &[String::new()]);
+        let prompt = request_message_content(&request, &context, &[String::new()], &[]);
         assert!(prompt.contains("机の上に赤いマグカップ"), "{prompt}");
         let (message_id, _) = state
             .app.ai_chat_store

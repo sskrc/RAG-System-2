@@ -1,0 +1,37 @@
+//! What a turn takes of the server's storage before it runs: the folder the
+//! screen has open, and a place a question's answer names.
+
+use super::*;
+
+/// The folder the screen has open, and the line that tells the model of the
+/// file selected: `"/"` and no line when none is, or the user cannot see it.
+pub(super) fn selected_folder(state: &ServerChat, uid: u32, request: &ChatRequest) -> (String, Option<String>) {
+    let mut folder = "/".to_string();
+    let mut note = None;
+    let selected_uuid = request.selected_file_uuid.as_deref().map(str::trim).unwrap_or("");
+    if selected_uuid.is_empty() {
+        return (folder, note);
+    }
+    if let Ok(Some(inode)) = state.app.metadata.get_inode_by_uuid(selected_uuid) {
+        if check_visible(&state.app, &inode, uid) {
+            if let Ok(path) = state.app.metadata.full_path(inode.id) {
+                folder = if inode.kind == FileKind::Directory { normalize_virtual_path(&path) } else { virtual_parent_and_name(&path).0 };
+                note = Some(format!("選択中のファイルpath: {path}"));
+            }
+        }
+    }
+    (folder, note)
+}
+
+/// `place` against storage: the path as `uid` sees it, of the kind the
+/// question asks for.
+pub(super) fn place_in_storage(state: &ServerChat, uid: u32, path: &str, pick: Option<Pick>, language: language::Language) -> Result<String, String> {
+    let en = language == language::Language::En;
+    let inode = lookup_path(state, path, uid).map_err(|_| if en { "not found" } else { "見つかりません" }.to_string())?;
+    let folder = inode.kind == FileKind::Directory;
+    match (pick, folder) {
+        (Some(Pick::Folder), false) => Err(if en { "not a folder" } else { "フォルダではありません" }.to_string()),
+        (Some(Pick::File), true) => Err(if en { "not a file" } else { "ファイルではありません" }.to_string()),
+        _ => Ok(normalize_virtual_path(path)),
+    }
+}

@@ -226,8 +226,6 @@ pub(super) enum Progress {
     /// Before the first model step (an attachment being transcribed): the
     /// bubble's status line.
     Status { tx: mpsc::Sender<Value> },
-    /// The transcription an upload started: the chip in the composer polls it.
-    Upload { id: String, jobs: UploadJobs },
 }
 
 impl Progress {
@@ -240,7 +238,6 @@ impl Progress {
             Progress::Status { tx } => {
                 let _ = tx.try_send(LoopEvent::Status { stage: "transcribing".to_string(), ahead: None, completed: None, total: None, detail: Some(message.to_string()) }.into_value());
             }
-            Progress::Upload { id, jobs } => jobs.note_progress(id, message),
         }
     }
 }

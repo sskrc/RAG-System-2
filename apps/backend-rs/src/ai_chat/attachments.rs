@@ -211,49 +211,47 @@ pub(super) async fn prepare_attachment_context(
     state: &ServerChat,
     uid: u32,
     request: &ChatRequest,
-    models: &TurnModels,
+    models: Option<&TurnModels>,
     query_text: &str,
     language: super::language::Language,
     progress: &Progress,
+    on_router: &[bool],
 ) -> ChatAttachmentContext {
     let mut text_blocks = Vec::new();
     let mut total_text_chars = 0usize;
-    let needs_image_analysis = request.attachments.iter().any(is_image_attachment);
-    let caption_model = if needs_image_analysis {
-        match resolve_image_model(state, models).await {
+    // The pictures and recordings that went to the router are read there (the
+    // model asks for them by `chat:<id>`); the words of what is here are the
+    // documents', the text files' and the shared camera frame's, which is
+    // looked at once, by us.
+    let needs_image_analysis = request.attachments.iter().any(|att| att.live && is_image_attachment(att));
+    let caption_model = match (needs_image_analysis, models) {
+        (true, Some(models)) => match resolve_image_model(state, models).await {
             Ok(model) => Some(model),
             Err(error) => {
                 tracing::warn!(%error, "chat image model resolution failed");
                 None
             }
-        }
-    } else {
-        None
+        },
+        _ => None,
     };
 
     // A shared camera frame is one picture of the moment: the first, as an
     // image no larger than a still from the composer's camera.
     let mut live_taken = false;
     let mut camera = None;
-    for att in &request.attachments {
+    for (at, att) in request.attachments.iter().enumerate() {
+        if on_router.get(at).copied().unwrap_or(false) {
+            continue;
+        }
         if att.live {
             if live_taken || !is_image_attachment(att) {
                 continue;
             }
             live_taken = true;
         }
-        // Audio / video went ahead of the request; its block is the words,
-        // waiting for the transcription its upload started
-        // (chat-media-input-2026-09-25.md 3-D).
-        if let Some(upload_id) = att
-            .upload_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-        {
-            let block = media_attachment_block(state, uid, upload_id, progress).await;
-            total_text_chars += block.chars().count();
-            text_blocks.push(block);
+        // A recording the router did not take has no words to give.
+        if att.upload_id.as_deref().map(str::trim).is_some_and(|id| !id.is_empty()) {
+            let _ = (uid, progress);
             continue;
         }
         let name = att.name.trim();
@@ -364,13 +362,15 @@ pub(super) fn request_message_content(
     request: &ChatRequest,
     attachment_context: &ChatAttachmentContext,
     ids: &[String],
+    on_router: &[bool],
 ) -> String {
     let mut parts = Vec::new();
+    // What went to the router is listed by the router, under the id it gave.
     let files: Vec<String> = request
         .attachments
         .iter()
         .enumerate()
-        .filter(|(_, attachment)| !attachment.live)
+        .filter(|(at, attachment)| !attachment.live && !on_router.get(*at).copied().unwrap_or(false))
         .enumerate()
         .map(|(index, (at, attachment))| {
             let mime = attachment.mime.trim();
@@ -562,10 +562,11 @@ mod document_tests {
             &state,
             1000,
             &request,
-            &TurnModels::for_test(&state),
+            Some(&TurnModels::for_test(&state)),
             "読んで",
             super::super::language::Language::Ja,
             &Progress::Silent,
+            &[],
         )
         .await;
         let text = context.text;

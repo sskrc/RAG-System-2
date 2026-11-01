@@ -63,7 +63,7 @@ pub struct AiModels {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(optional_fields))]
 pub struct ChatModelState {
-    pub provider: &'static str,
+    pub provider: String,
     pub model: String,
     /// Where the default row's server is: the admin's.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,41 +138,16 @@ pub struct ResourcePolicy {
     pub note: &'static str,
 }
 
-/// The default chat model as the status reports it: the bundle the
-/// assignments name, else the default row.
-fn chat_model_state(settings: &crate::common::settings::Settings, models: &[crate::common::config::LlmModel], admin: bool, state: &ServerChat) -> ChatModelState {
-    let available = chat_model_rows(settings, models, admin, &state.liveness, &state.app.llm_models);
-    if let Some(bundle) = settings.chat_default_bundle() {
-        let first = bundle.rows(models).into_iter().next();
-        return ChatModelState {
-            provider: "bundle",
-            model: first.map_or_else(|| "none".to_string(), |row| row.model.clone()),
-            base_url: None,
-            id: Some(bundle.id.clone()),
-            label: Some(bundle.display_label().to_string()),
-            group: None,
-            available,
-        };
-    }
-    match crate::common::config::default_chat_model(models) {
-        Some(row) => ChatModelState {
-            provider: row.provider.as_str(),
-            model: row.model.clone(),
-            base_url: admin.then(|| row.url.clone()),
-            id: Some(row.id.clone()),
-            label: Some(row.label.clone()),
-            group: Some(row.group.clone()),
-            available,
-        },
-        None => ChatModelState {
-            provider: "disabled",
-            model: "none".to_string(),
-            base_url: None,
-            id: None,
-            label: None,
-            group: None,
-            available,
-        },
+/// The default chat model as the status reports it: the one a turn without a
+/// choice is asked (`provider::default_router_model`), among the rows and
+/// bundles AI-Router offers.
+fn chat_model_state(settings: &crate::common::settings::Settings, state: &ServerChat) -> ChatModelState {
+    let router = state.liveness.router();
+    let available = router_model_rows(settings, router.capabilities());
+    let chosen = available.iter().find(|entry| entry.chat_default).cloned();
+    match chosen {
+        Some(entry) => ChatModelState { provider: entry.provider.clone(), model: entry.model.clone(), base_url: None, id: Some(entry.id.clone()), label: Some(entry.label.clone()), group: None, available },
+        None => ChatModelState { provider: "disabled".to_string(), model: "none".to_string(), base_url: None, id: None, label: None, group: None, available },
     }
 }
 
@@ -206,7 +181,7 @@ pub(crate) async fn status_payload(state: &ServerChat, admin: bool) -> AiStatus 
         return AiStatus {
             status: "online",
             models: AiModels {
-                chat: chat_model_state(&app, &models, false, state),
+                chat: chat_model_state(&app, state),
                 caption: None,
                 embedding: None,
                 ocr: None,
@@ -281,7 +256,7 @@ pub(crate) async fn status_payload(state: &ServerChat, admin: bool) -> AiStatus 
     AiStatus {
         status: "online",
         models: AiModels {
-            chat: chat_model_state(&app, &models, true, state),
+            chat: chat_model_state(&app, state),
             caption: Some(caption),
             embedding: Some(NativeModelState {
                 provider: "llama.cpp",
@@ -340,20 +315,24 @@ mod tests {
         }
     }
 
+    /// The chat rows as AI-Router offers them: `(id, label, model, state)`.
+    fn routed(state: &ServerChat, rows: &[(&str, &str, &str, &str)]) {
+        let listed: Vec<Value> = rows.iter().map(|(id, label, model, reach)| json!({"id": id, "service": "ollama", "kind": "llm", "state": reach, "external": false, "model": model, "label": label})).collect();
+        let up = rows.iter().filter(|row| row.3 != "down").count();
+        let mut capabilities = crate::ai_chat::fake_turns::capabilities();
+        capabilities["rows"] = json!(listed);
+        capabilities["bundles"] = json!([]);
+        capabilities["services"] = json!([{"kind": "llm", "state": if up > 0 { "up" } else { "down" }, "rows": rows.len(), "up": up}]);
+        let capabilities: ai_router_client::Capabilities = serde_json::from_value(capabilities).unwrap();
+        state.liveness.set_router(crate::services::ai_router::RouterState::answered("http://router.invalid", capabilities));
+    }
+
     /// SR-51: an ordinary user's `/ai/status` names the chat rows but not
     /// where their servers are, and carries no probe results.
     #[tokio::test]
     async fn an_ordinary_user_is_not_told_the_services_addresses() {
         let state = crate::api::test_support::test_chat();
-        state
-            .app.settings
-            .save(&crate::common::settings::SettingsLayer {
-                ai_endpoints: Some(crate::common::config::parse_ai_endpoints(
-                    r#"[{"service":"ollama","url":"http://10.9.8.7:11434","group":"gpu1","model":"llama3","label":"Llama"}]"#,
-                )),
-                ..Default::default()
-            })
-            .unwrap();
+        routed(&state, &[("llama", "Llama", "llama3", "unknown")]);
         let mut payload = serde_json::to_value(status_payload(&state, false).await).unwrap();
         // The MCP part is shared process state, and its own rules (SR-24)
         // already take the URLs out of its errors.
@@ -461,21 +440,7 @@ mod tests {
     /// listed, and comes back with its server.
     #[tokio::test]
     async fn a_model_row_found_down_is_not_offered() {
-        use crate::services::liveness::Reach;
         let state = crate::api::test_support::test_chat();
-        state
-            .app.settings
-            .save(&crate::common::settings::SettingsLayer {
-                ai_endpoints: Some(crate::common::config::parse_ai_endpoints(
-                    &json!([
-                        {"service": "ollama", "url": "http://127.0.0.1:7", "group": "gpu1", "model": "a", "label": "A"},
-                        {"service": "ollama", "url": "http://127.0.0.1:8", "group": "gpu2", "model": "b", "label": "B"},
-                    ])
-                    .to_string(),
-                )),
-                ..Default::default()
-            })
-            .unwrap();
         let labels = |state: &ServerChat| {
             let state = state.clone();
             async move {
@@ -483,11 +448,11 @@ mod tests {
                 payload["models"]["chat"]["available"].as_array().unwrap().iter().map(|row| row["label"].as_str().unwrap().to_string()).collect::<Vec<_>>()
             }
         };
+        routed(&state, &[("a", "A", "a", "unknown"), ("b", "B", "b", "unknown")]);
         assert_eq!(labels(&state).await, ["A", "B"], "not asked yet");
-        state.liveness.found("ollama", "http://127.0.0.1:7", Reach::Down);
-        state.liveness.found("ollama", "http://127.0.0.1:8", Reach::Up);
+        routed(&state, &[("a", "A", "a", "down"), ("b", "B", "b", "up")]);
         assert_eq!(labels(&state).await, ["B"]);
-        state.liveness.found("ollama", "http://127.0.0.1:7", Reach::Up);
+        routed(&state, &[("a", "A", "a", "up"), ("b", "B", "b", "up")]);
         assert_eq!(labels(&state).await, ["A", "B"], "back with its server");
     }
 }

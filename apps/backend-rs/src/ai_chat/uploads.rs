@@ -94,84 +94,18 @@ pub(super) fn staged_upload(storage: &crate::storage::Storage, uid: u32, id: &st
     })
 }
 
-// ---------------------------------------------------------------------
-// The background transcription's state, for the chip in the composer
-// ---------------------------------------------------------------------
-
-#[derive(Debug, Clone)]
-enum UploadJob {
-    Running(String),
-    Failed(String),
-}
-
-/// The uploads' transcriptions running or failed, by upload id. In the
-/// chat's state; the transcription's progress holds a handle to it.
-#[derive(Clone, Default)]
-pub(super) struct UploadJobs(Arc<parking_lot::Mutex<HashMap<String, UploadJob>>>);
-
-impl UploadJobs {
-    pub(super) fn note_progress(&self, id: &str, message: &str) {
-        self.0.lock().insert(id.to_string(), UploadJob::Running(message.to_string()));
-    }
-}
-
-fn spawn_upload_transcription(state: ServerChat, uid: u32, id: String) {
-    let jobs = state.chat.uploads.clone();
-    jobs.note_progress(&id, "文字起こしを待っています");
-    tokio::spawn(async move {
-        let outcome = async {
-            let source = resolve_media_source(&state, uid, None, &super::chat_files::reference(&id)).await?;
-            let probe = probe_media(&source.local_path).await;
-            obtain_transcript(
-                &state,
-                &source,
-                probe.as_ref(),
-                None,
-                &Progress::Upload { id: id.clone(), jobs: jobs.clone() },
-            )
-            .await
-        }
-        .await;
-        let mut jobs = jobs.0.lock();
-        match outcome {
-            Ok(_) => {
-                jobs.remove(&id);
-            }
-            Err(error) => {
-                tracing::info!(upload_id = id, %error, "chat upload: transcription did not finish");
-                jobs.insert(id, UploadJob::Failed(error));
-            }
-        }
-    });
-}
-
-/// Where the transcript of attachment `id` stands: a sidecar next to the
-/// bytes (staged or filed) means it is done.
+/// Where the words of attachment `id` stand, for the chip in the composer.
+/// The words of a recording are made when the model asks for them (the
+/// router's `media_transcript`), not when it is uploaded, so there is nothing
+/// of them to wait for: the file is there, or it is not.
 pub(crate) fn upload_status(state: &ServerChat, uid: u32, id: &str) -> Option<Value> {
-    let media_path = match state.app.ai_chat_store.get_attachment(id, uid).ok().flatten() {
-        Some((session_id, row)) => state
-            .app.storage
-            .ai_chat_attachment_paths(&session_id, &row.id)
-            .into_iter()
-            .find(|path| path.exists())?,
-        None => staged_upload(&state.app.storage, uid, id)?.path,
-    };
-    if let Some(stored) = std::fs::read(transcript_sidecar(&media_path))
-        .ok()
-        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
-        .and_then(|payload| crate::common::transcription::transcription_from_stored(&payload))
-    {
-        return Some(json!({
-            "transcript": "ready",
-            "chunks": stored.chunks.len(),
-            "chars": stored.text.chars().count(),
-        }));
+    match state.app.ai_chat_store.get_attachment(id, uid).ok().flatten() {
+        Some(_) => {}
+        None => {
+            staged_upload(&state.app.storage, uid, id)?;
+        }
     }
-    Some(match state.chat.uploads.0.lock().get(id) {
-        Some(UploadJob::Running(message)) => json!({"transcript": "running", "detail": message}),
-        Some(UploadJob::Failed(error)) => json!({"transcript": "failed", "detail": error}),
-        None => json!({"transcript": "none"}),
-    })
+    Some(json!({"transcript": "none"}))
 }
 
 /// Every hour, drop every uid's staged uploads that were never sent. The
@@ -456,7 +390,6 @@ pub(crate) async fn receive_upload(
             .map_err(|error| UploadRefusal::Internal(error.to_string()))?;
 
         let probe = probe_media(&path).await;
-        spawn_upload_transcription(state.clone(), uid, id.clone());
         return Ok(json!({
             "upload_id": id,
             "name": name,
@@ -472,8 +405,9 @@ pub(crate) async fn receive_upload(
 
 /// Move a staged upload under its conversation and give it its row.
 ///
-/// The row keeps the upload's id, so `chat:<id>` -- already in the
-/// prompt -- keeps pointing at it. The transcript sidecar moves with it.
+/// The row has the id the router gave the file when the turn put it there
+/// (`as_id`), so `chat:<id>` -- already in the prompt -- points at it on both
+/// sides; the upload's own id is only what it waited under. The transcript sidecar moves with it.
 /// Returns false when there was nothing staged under that id for this uid.
 pub(super) async fn file_staged_upload(
     state: &ServerChat,
@@ -482,13 +416,14 @@ pub(super) async fn file_staged_upload(
     message_id: &str,
     position: i64,
     id: &str,
+    as_id: &str,
 ) -> bool {
     let Some(staged) = staged_upload(&state.app.storage, uid, id) else {
         return false;
     };
     let Some(target) = state
         .app.storage
-        .ai_chat_attachment_paths(session_id, id)
+        .ai_chat_attachment_paths(session_id, as_id)
         .into_iter()
         .next()
     else {
@@ -512,7 +447,7 @@ pub(super) async fn file_staged_upload(
         let _ = fs::remove_file(meta_path(&dir, id)).await;
     }
     if let Err(error) = state.app.ai_chat_store.add_attachment_with_id(
-        id,
+        as_id,
         message_id,
         position,
         "document",
@@ -541,77 +476,6 @@ async fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
             fs::remove_file(from).await
         }
     }
-}
-
-/// Transcript text inlined into the prompt for an attached recording. Past
-/// this the model gets the opening and is told how to read on: the block is
-/// part of the message the history re-sends on every later turn.
-const INLINE_TRANSCRIPT_CHARS: usize = 6_000;
-
-/// The prompt block for one attached recording: what it is, how to refer to
-/// it, and its words -- waiting for the transcription the upload started.
-pub(super) async fn media_attachment_block(
-    state: &ServerChat,
-    uid: u32,
-    id: &str,
-    progress: &Progress,
-) -> String {
-    let target = super::chat_files::reference(id);
-    let source = match resolve_media_source(state, uid, None, &target).await {
-        Ok(source) => source,
-        Err(error) => return format!("添付ファイル ({target}): 読めませんでした ({error})"),
-    };
-    let probe = probe_media(&source.local_path).await;
-    let mut lines = vec![
-        format!("添付ファイル: {}", source.name),
-        format!(
-            "種類: {}",
-            describe_media(source.kind, probe.as_ref())
-        ),
-        format!(
-            "参照: {target} (media_transcript{} の target にそのまま使えます)",
-            if source.kind == MediaKind::Video { " / video_frames" } else { "" }
-        ),
-    ];
-    match obtain_transcript(state, &source, probe.as_ref(), None, progress).await {
-        Ok(transcript) if transcript.result.text.trim().is_empty() => {
-            lines.push("文字起こし: 音声から言葉を検出できませんでした。".to_string());
-        }
-        Ok(transcript) => {
-            let rendered = render_transcript(
-                &transcript.result.chunks,
-                0.0,
-                None,
-                None,
-                INLINE_TRANSCRIPT_CHARS,
-            );
-            lines.push(format!(
-                "文字起こし ({} / 全 {} 区間):",
-                transcript.describe(),
-                transcript.result.chunks.len()
-            ));
-            if rendered.shown == 0 {
-                lines.push(trim_text(transcript.result.text.trim(), INLINE_TRANSCRIPT_CHARS));
-            } else {
-                lines.push(rendered.text);
-            }
-            if let Some(next) = rendered.next_start {
-                lines.push(format!(
-                    "(ここまで。続きは media_transcript target={target} start={} で読めます)",
-                    format_clock(next)
-                ));
-            }
-        }
-        Err(error) => lines.push(format!(
-            "文字起こし: できませんでした ({error})。必要なら media_transcript target={target} で区間を指定して試してください。"
-        )),
-    }
-    if source.kind == MediaKind::Video {
-        lines.push(format!(
-            "画面を確かめるときは video_frames target={target} で、発話の時刻や timestamps を指定してフレームを取ってください。"
-        ));
-    }
-    lines.join("\n")
 }
 
 #[cfg(test)]
