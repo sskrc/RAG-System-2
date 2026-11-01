@@ -24,6 +24,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | --- | --- |
 | [architecture-review-remaining-2026-10-26.md](research/open/architecture-review-remaining-2026-10-26.md) | 設計の監査 (AR-1〜119) の方針が全段済んだ後に残った 14 項目。済んだ AR-39・AR-48・AR-55 は [architecture-review-remaining-2026-10-19.md](research/done/architecture-review-remaining-2026-10-19.md)、そのほかの済んだ部分は [元の文書](research/done/architecture-review-2026-10-10.md)。直し方は [architecture-review-leftovers-2026-10-30.md](plan/open/architecture-review-leftovers-2026-10-30.md) |
 | [ai-router-current-state-2026-11-01.md](research/open/ai-router-current-state-2026-11-01.md) | AI の機能を RAG-System から分ける (AI-Router) ための今の状態: チャットの同時実行・GPU の順番待ちとモデルの出し入れ・LLM の行・添付・ツールと MCP・埋め込み・ノード・チャットの依存・待ち行列。直し方は [ai-router-2026-11-01.md](plan/open/ai-router-2026-11-01.md) |
+| [ai-router-security-review-2026-11-01.md](research/open/ai-router-security-review-2026-11-01.md) | AI-Router の、インターネットに開く前のセキュリティの見直し (段 D3)。高は無し・中 6・低 21・確かめきれていない 3。確かめた範囲と、確かめられなかった範囲を含む。直し方は [ai-router-security-fixes-2026-11-01.md](plan/open/ai-router-security-fixes-2026-11-01.md) |
 | [dead-pub-items-2026-10-30.md](research/open/dead-pub-items-2026-10-30.md) | 使われない pub の 17 件 (AR-107)。消すか残すかの判断待ち |
 | [security-leftovers-remaining-2026-10-31.md](research/open/security-leftovers-remaining-2026-10-31.md) | セキュリティの精査で見送ったもの・見ていない範囲・直した後に残った別の問題 (旧 remaining.md の 38〜47 の残り。済んだ 39 と 46 の 7z は [security-leftovers-remaining-2026-10-26.md](research/done/security-leftovers-remaining-2026-10-26.md))。直し方は [security-leftovers-fixes-2026-10-30.md](plan/open/security-leftovers-fixes-2026-10-30.md) |
 | [yue2-capabilities-2026-10-29.md](research/open/yue2-capabilities-2026-10-29.md) | YuE2 と YuE2-Turbo でできること。方針 [yue2-music-backends-2026-10-29.md](plan/open/yue2-music-backends-2026-10-29.md) の実機の段が残る |
@@ -34,6 +35,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | --- | --- |
 | [ai-router-2026-11-01.md](plan/open/ai-router-2026-11-01.md) | AI-Router: AI の機能を RAG-System から別のサーバーに分ける。段 A (今の同時利用の修正)・B (境界)・R (AI-Router)・C (つなぎ替え)・F (チャットの部品)・D (配る) |
 | [ai-router-sonnet-prompts-2026-11-01.md](plan/open/ai-router-sonnet-prompts-2026-11-01.md) | 上の方針を Sonnet 5.5 のセッションで流すためのプロンプト (35 タスク・3 列) |
+| [ai-router-security-fixes-2026-11-01.md](plan/open/ai-router-security-fixes-2026-11-01.md) | 上の見直し (RS-1〜27・U-1〜3) の直し。段 1 (RS-1・2・3) は公開の前に直す。段 2〜7 は、子の隔離と封じ込め・外への通信・容量とトークン・セットアップ・画面と SDK・文書と公開の関門 |
 | [chat-features-remaining-2026-10-24.md](plan/open/chat-features-remaining-2026-10-24.md) | AI チャットと AI サービスの機能追加の残り: 実機の確認 (Z)。カメラの文の吹き出しと削除 (H4) は 10-30 に済んだ。判断待ちは 10-30 に全部決まった |
 | [chat-ask-user-remaining-2026-10-29.md](plan/open/chat-ask-user-remaining-2026-10-29.md) | ask_user の実機の確認 (Anthropic の行・音声会話) |
 | [architecture-review-leftovers-2026-10-30.md](plan/open/architecture-review-leftovers-2026-10-30.md) | 設計の監査の残り 14 項目の直し。AR-107 の pub の死蔵 (17 件、[dead-pub-items-2026-10-30.md](research/open/dead-pub-items-2026-10-30.md)) だけが残る (AR-8・AR-110 は行わない) |

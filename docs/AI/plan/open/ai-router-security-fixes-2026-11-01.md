@@ -1,0 +1,101 @@
+# AI-Router のセキュリティの見直しの直し (2026-11-01)
+
+元の調査: [ai-router-security-review-2026-11-01.md](../../research/open/ai-router-security-review-2026-11-01.md) (RS-1〜27・U-1〜3)。全体の方針: [ai-router-2026-11-01.md](ai-router-2026-11-01.md) の段 D3。
+
+結論: **RS-1・RS-2・RS-3 は、AI-Router をインターネットに開く前に直す。** ほかは段の順に直す。高は見つからなかったので、公開を止める項目は無いが、この 3 つは「方針とカード」という明示した制御が効かない道なので、先に直す。
+
+この文書は方針だけを書く。この段 (D3) ではコードを直していない。直すときは、1 件直して検証が通るごとに、下の表の「状態」に ✅ と確かめ方を書く。まだ直していない行には書かない。
+
+## 決めること (推奨つき)
+
+実装の手間でなく、出来上がりの質で選ぶ。
+
+1. **RS-2 の置き場。** 確認の省略 (`approval_mode: full` と `always_allow`) を、トークンの方針の新しい欄 `skip_confirmation` (真偽値、**既定は false**) で許すかどうかにする。推奨: これ。理由は、呼び手を信頼するかどうかは、トークンごとに運用者が決めることだから。`rag-system` のトークン (セットアップ) には、本体のチャットが今までどおり使えるよう、`true` を書く。短いトークンの狭め (`Narrowing`) は、この欄を `false` にだけできる (広げられない)。機械ごとの `[turns]` の switch は足さない (方針と二重になる)。
+2. **RS-1 の形。** yt-dlp を、RAG-System 本体と同じ「外へ出るツールはカードの道」に戻す。`yt_dlp_info`・`yt_dlp_search` は、何かを読んだ後はカード (`web_search` と同じ規則)。`yt_dlp_download` は、常にカード。推奨: これ。理由は、ダウンロードは外のサイトへの要求であり、ファイルの容量・時間 (最長 60 分) も使うから。
+3. **RS-3 の形。** SDK の `SessionTokens` は、`narrow` を**必須**にする (アプリのトークンと同じ広さで配りたいときだけ、`narrow: 'inherit'` と明示する)。例のサーバーは `narrow` を明示し、画面が使わないなら `/api/short-token` を消す。推奨: これ。
+4. **RS-4 の置き場。** 子から隠す場所の一覧を、`ai-router.toml` の `hide_paths` (絶対パスの配列) で受ける。セットアップは、同居する RAG-System のマウントの親とプールの親を書く。推奨: これ。理由は、AI-Router が RAG-System の設定を知らない構造は変えず、運用者かセットアップが渡す形にそろえるため。
+5. **RS-5 の置き場。** yt-dlp は、ネットワーク名前空間の中から、中継の口だけが見える形にする (カーネルで強いる)。MCP は、サーバーごとに uid を分けるのでなく、まず PID の空間とネットワークを分ける。推奨: yt-dlp を先にする。MCP の uid の分離は、`rag-core` の変換用の利用者の仕組みを足す段で、この方針では「PID の空間を分ける」までにする。
+6. **RS-6 の `CapabilityBoundingSet`。** 能力の一覧は、実機で子の起動を試して決める (推測で絞らない)。先に付けられるもの (`NoNewPrivileges`・`ProtectKernel*`・`LockPersonality` など) と、実機の確かめが要るものを、段の中で分ける。
+
+## 進捗表
+
+状態の欄は、直して検証が通ってから書く。
+
+### 段 1: 公開の前に直す (RS-1・2・3)
+
+| 番号 | 内容 | 直し方 | 状態 |
+| --- | --- | --- | --- |
+| RS-1 | yt-dlp のツールが確認カードの外にある | `media.rs` の 3 つの行を、カードの道 (`needs_card`・`approval_key` に host を含める) に載せる。`ToolClass::Outbound` を使い、`agent_step.rs` の route が見るカードに足す。並列の読み取り (`ReadRun::dispatch`) が `needs_card` を見ないので、同時に直す。`tests.rs:896-925` の「カードなしで動く」を、「読んだ後はカード・ダウンロードは常にカード・`full` と「常に許可」では動く」に書き直し、読んだ後の挙動の試験を足す | |
+| RS-2 | 確認の省略を、方針で禁じられない | 方針に `skip_confirmation` を足す (`policy.rs`・`validate`・管理 API・管理画面・`docs/ai-router.md` の表)。`ApprovalPolicy::asked_for` へ、方針の値を渡す (`turns/run.rs:244`)。値が `false` なら `approval_mode: full` と `always_allow` を黙って捨てず、**コードで断る** (`approval_mode_not_allowed`)。`Narrowing` に足し、`false` にだけ狭められる。セットアップの `rag-system` の方針に `true` を書く。例の `server.ts:112` は `always_allow` を画面から受けない | |
+| RS-3 | SDK の短いトークンが既定で絞られない | `SessionTokensOptions.narrow` を必須にする (広げるなら `'inherit'` と明示)。例は `narrow` を書く。README と `server.ts` のコメントを実装に合わせる。`check.mjs` に「配った短いトークンは、アプリのトークンより狭い」を足す | |
+
+### 段 2: 子の隔離と封じ込め (RS-4・5・6・14・15・18・22)
+
+| 番号 | 内容 | 直し方 | 状態 |
+| --- | --- | --- | --- |
+| RS-4 | 子から隠す範囲が `data_dir` だけ | `ai-router.toml` に `hide_paths` を足し、`hide_data_dir_from_converters` の代わりに、複数の場所を渡す関数を `rag-core` に足す。セットアップが、同居する RAG-System の置き場を書く。MCP の子にも同じ一覧を渡す。`docs/setup.md` の「変換用の子には見せない」を、範囲どおりに書く | |
+| RS-5 | yt-dlp と MCP の子がネットワーク・uid を共有する | yt-dlp: ネットワーク名前空間の中に、中継の口だけを見せる (veth か unix ソケットの中継)。または nftables で、変換用の uid はループバックの中継の口にしか行けないとする。MCP: `unshare` に `--pid --fork` を足す。サーバーごとの uid の分離は、別の段として残す | |
+| RS-6 | `rag-ai-router.service` に封じ込めが無い | 先に付けられるもの: `NoNewPrivileges=yes`・`ProtectKernelTunables`・`ProtectKernelModules`・`ProtectKernelLogs`・`ProtectClock`・`ProtectHostname`・`LockPersonality`・`RestrictRealtime`・`RestrictSUIDSGID`・`LimitNOFILE`・`TasksMax`。実機 (dev) で子の起動 (変換用の子・MCP・高解像度化) を試して、`CapabilityBoundingSet`・`RestrictAddressFamilies`・`PrivateTmp` を決める | |
+| RS-14 | `AI_ROUTER_EXTRA_TOML` が `listen`・`data_dir` を検査なしで書き換える | `ai_router_merged_toml` が、`listen` (ループバックか) と `data_dir` (`20-config.sh` と同じ検査) を拒否する | |
+| RS-15 | `AI_ROUTER_DATA_DIR` の検査が親を見ない | 検査に、必要な場所を含む親 (`/`・`/var`・`/var/lib`・`/opt`) の拒否を足す | |
+| RS-18 | MCP の子がルーターの環境変数を継ぐ | `environment_names` に `rag_core::env::environment_names()` を渡すか、`env -i` と許可リストにする。ルーターで環境を継がないことの試験を足し、コメントを実装に合わせる | |
+| RS-22 | ターンの記録の既定の場所が `/tmp` | `path` が無いときの既定を `data_dir` の下にする。`O_NOFOLLOW` で開く | |
+
+### 段 3: 外への通信とターンの残り (RS-16・17・19・20・23)
+
+| 番号 | 内容 | 直し方 | 状態 |
+| --- | --- | --- | --- |
+| RS-16 | 見出しの拒否の表が空白つきの名前を通す | `header_refused` を `name.trim()` の後で呼ぶ。空白を含む名前を拒否する。前後に空白のある名前の試験を足す | |
+| RS-17 | `http_allow_hosts` の広すぎる指定・転送 | 起動時の検査で、1 ラベルだけの指定と公開の接尾辞 (`*.com`・`*.github.io` など) を拒否する。リダイレクトの各ホップで `needs_card` を再評価し、許した host の外への転送はカードにする | |
+| RS-19 | IPv6 の変換方式の接頭辞 | `is_public_address` に `2002::/16`・`2001::/32`・`64:ff9b:1::/48` を足す (埋め込まれた IPv4 を取り出して再帰でもよい)。試験の表に足す | |
+| RS-20 | サブエージェントの確認待ちが秘密の見出しを出す | `subagent.rs` の送出の前に `pending_for_screen` を通す。試験を足す | |
+| RS-23 | `has_read` が呼び手の送る `messages` に依る | `docs/ai-router.md` と SDK の README に、「`tool` のメッセージはそのまま返す」「読むツールは `reads: true`」を書く。SDK が `reads` の既定を、カードを持たないツールで `true` にする案を検討する | |
+
+### 段 4: 容量・トークン・認証の前の絞り (RS-7・8・9・13・21)
+
+| 番号 | 内容 | 直し方 | 状態 |
+| --- | --- | --- | --- |
+| RS-7 | トークンごとの容量が全体と同じ・持ち主を問わず追い出す | 追い出しを、先に同じ持ち主の最古から始め、自分の割り当ての中で解く。セットアップの `rag-system` の `files_bytes` を、全体の `total_mb` より小さくする (全体の半分以下) | |
+| RS-8 | 同時のアップロードの量・ツールの出力の `Content-Type` | `POST /v1/files` に、トークンごとの同時数と、受け取り中の一時の領域の合計の上限を足す。ツールの作った出力の `mime` を、中身 (`sniff`) で確かめる。確かめられない型は `application/octet-stream` にする。`docs/ai-router.md` の文を実装に合わせる | |
+| RS-9 | 短いトークンの個別の失効・鍵の入れ替え・利用者ごとの枠 | 鍵の入れ替えを管理の道 (CLI `session-key rotate`・API) として足す。個別の失効は、署名の中に失効の印 (世代) を持つ形を検討する (保存しない設計との兼ね合いを、着手前に決める)。同時数と回数を、`end_user` ごとの枠にも分ける | |
+| RS-13 | 認証の前の絞りが無い・失敗のログが無い | 認証の結果 (ハッシュ → 行) を短いメモリの表で引く。失敗が続く接続元を Caddy か前のプロキシで絞る。Caddy に `read_header` の時間と `request_body` の大きさを足す。失敗の件数を、秘密抜きでログに出す | |
+| RS-21 | `run_code` の上限・ファイルがトークンごとでない | 上限に「トークンごと」の段を足す。`end_user` の間で分けたいなら、ファイルの持ち主に `end_user` を含める | |
+
+### 段 5: セットアップ (RS-10・11・12)
+
+| 番号 | 内容 | 直し方 | 状態 |
+| --- | --- | --- | --- |
+| RS-10 | `ai_router_url` が非ループバックの `http://` を受ける | `http_url_or_empty` の隣に、ループバックでない host の `http://` を断る (または警告する) 検査を足す (SSSD の `ldap://` と同じ前例)。`print_ai_router_plain_http_warning` を full ノードの完了表示からも呼ぶ | |
+| RS-11 | Ollama の口に持ち主の表が無い | `write_owner_guards` に `owner-ollama.nft` を足す (`guard_owner_table rag_own_ollama system.slice/ollama.service <port>`)。Ollama のユニットが `ExecStartPre` で読み直す | |
+| RS-12 | `rag-system` のトークンが広く、index worker にも渡る | index worker 用に別のトークンを作る (`embedding`・`whisper`・`ocr`・`faces`・`clip` だけ。`tools` は空)。`rag-system` のトークンも、実際に呼ぶサービスだけにする | |
+
+### 段 6: 画面・SDK・例 (RS-24・25・26・U-1〜3)
+
+| 番号 | 内容 | 直し方 | 状態 |
+| --- | --- | --- | --- |
+| RS-24 | `unsupportedTransport.attachmentUrl` が描画中に投げる | `attachmentUrl` を、投げずに「何にも一致しない値」を返すようにする。`isChatImageSrc` が例外を捕まえて `false` を返す。メッセージ行ごとに `ErrorBoundary` を置く。「`unsupportedTransport` と同じオリジンの画像」の試験を足す | |
+| RS-25 | 例のサーバーの認証・`SameSite`・置き場 | 身元をサーバー発行・署名つきにする (または README に「ログインと上限を足してから公開する」と明記する)。`SameSite=Lax` にする。会話数・本文・短いトークンの数に上限を付ける。`.gitignore` に `data/` を足す | |
+| RS-26 | SDK の保存先の名前・トークンの露出 | `JsonFileConversationStore` のディレクトリ名をハッシュにし、`remove` でも持ち主を確かめる。トークンを `#token` で持ち、`toJSON`・`util.inspect.custom` で伏せる | |
+| U-1 | シミュレーションの枠と WebRTC | 実ブラウザで、枠の中から `RTCPeerConnection` で外へ出られるかを確かめる。出られるなら、「何にもつながらない」の文を直し、対応するブラウザで `webrtc` の CSP のディレクティブを足し、初回はソースを開いた状態で「実行」を出す。出られないなら、確かめた結果を記録して閉じる | |
+| U-2 | 数式の変換の正規表現・KaTeX の寸法 | 変換に長さの上限を置くか 1 回の走査にする。KaTeX に `maxSize`・`maxExpand` を渡す。先に実測する | |
+| U-3 | ツールのトレースの外部リンクのスキーム | `href` を `https?:` だけ通す | |
+
+### 段 7: 文書と公開の関門 (RS-27・全体)
+
+| 番号 | 内容 | 直し方 | 状態 |
+| --- | --- | --- | --- |
+| RS-27 | 文書と表示の食い違い | `docs/ai-router.md`: 出力のファイルの種類 (RS-8 の後)・`cors_origins` の扱い (下)・短いトークンの狭め (RS-3 の後)。`docs/setup.md:205` の表を実際に合わせる。AI ノードの完了表示の `Admin screen` の行を `AI_ROUTER_ADMIN_PUBLIC` で分ける | |
+| CORS | `cors_origins` を実装するか、欄を消す | 実装するなら、事前確認 (`OPTIONS`) を認証の層より前で答える。返す `Access-Control-Allow-Origin` は、トークンの方針に挙げた出どころだけ (`*` を返さない)・`Vary: Origin`・認証情報つきの許可はしない・短いトークンは出どころを持たない (いまの `narrow` のとおり空)。実装しないなら、方針の欄を消す (後方互換は書かない)。推奨: ブラウザから直接つなぐ使い方を `docs/ai-router.md` が勧めているので、実装する。実装までは、docs の記述のとおり「何も制御しない」を保つ | |
+| 関門 | 公開の前の確かめ | 段 1 が済む。`cargo audit` と `pnpm audit --prod` を手で流す (`scripts/audit-deps.sh`。CI は動かない)。インストール済みの Caddy で `/ui/`・`/admin/` の遮断 (`//`・`..`・`%61dmin`・大文字) を確かめる。実機の AI ノードを入れ、公開の口を通して確かめる。この見直しを、段 1〜3 の後にもう一度、変えた範囲だけ回す | |
+
+## 範囲の外 (この方針では扱わない)
+
+- RAG-System 本体 (`apps/backend-rs/src/`) のセキュリティ。2026-10 の精査 (SE-1〜80) が見ている。
+- `<ai-chat>` が埋め込み先のページのブラウザの拡大を止める件 (`ShortcutProvider.tsx`)。アクセシビリティの話で、チャットの部品の列に渡す。
+- `pnpm-lock.yaml` の `webworkify-webpack` (GitHub の tarball で integrity ハッシュが無い)。frontend-web の既存の依存。
+
+## 進め方の注意
+
+- 1 件ずつ直す。直したら、試験と、使い捨ての `ai_router` (別のポート・別の `router.db`) での確かめを書いて、✅ を付ける。共有 dev の `rag-ai-router` への管理トークンの作成は、自動の権限の確認で断られたので、迂回しない。
+- 調査と方針は別のファイルにある。直したら、`prs/` に文書を書き、全部の行が ✅ になったら、この方針と元の調査を `done/` に移す。一部だけ済んだら CLAUDE.md の分け方 (`-remaining`) に従う。
+- コード・コメント・コミットのメッセージには、欠陥と根拠 (ファイル・関数) と直し方を書き、攻撃の手順は書かない。コードのコメントから指すときは、ファイル名 (`ai-router-security-review-2026-11-01.md`) だけを書く。
