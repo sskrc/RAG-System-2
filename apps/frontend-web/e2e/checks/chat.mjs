@@ -166,8 +166,8 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
-  // A simulation the model wrote (create_simulation): nothing is read or run
-  // until Run is pressed, then the page runs in the host page's frame, and the
+  // A simulation the model wrote (create_simulation): its code is open the first
+  // time, and nothing runs until Run is pressed (RS-28); then the page runs in the host page's frame, and the
   // frame the app holds is the host's, not the model's page itself.
   'simulation-runs-on-request': async () => {
     const conv = conversation('c-sim', '振り子', [
@@ -184,6 +184,8 @@ const TESTS = {
     try {
       await evaluate(cdp, `(window.__sim = [], window.addEventListener('message', (e) => { if (e.data && e.data.type === 'simulation:ran') window.__sim.push(e.data.value); }), true)`);
       const shown = await waitFor(cdp, `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '動かす')`, 10000);
+      // The code is read and shown at once (the reader runs what they could read); the frame is not there.
+      const codeShown = await waitFor(cdp, `[...document.querySelectorAll('pre')].some((p) => p.textContent.includes("inline-ok"))`, 10000);
       const idleFetched = fetched;
       const idleFrame = await evaluate(cdp, `!!document.querySelector('iframe[src="/simulation-host.html"]')`);
       await jsClick(cdp, byButtonText('動かす'));
@@ -192,7 +194,7 @@ const TESTS = {
       const sandbox = await evaluate(cdp, `document.querySelector('iframe[src="/simulation-host.html"]')?.getAttribute('sandbox')`);
       await jsClick(cdp, byButtonText('止める'));
       const stopped = await waitFor(cdp, `!document.querySelector('iframe[src="/simulation-host.html"]')`, 5000);
-      return { ok: shown && idleFetched === 0 && !idleFrame && frame && ran && sandbox === 'allow-scripts' && stopped, detail: { shown, idleFetched, idleFrame, frame, ran, sandbox, stopped } };
+      return { ok: shown && codeShown && idleFetched >= 1 && !idleFrame && frame && ran && sandbox === 'allow-scripts' && stopped, detail: { shown, codeShown, idleFetched, idleFrame, frame, ran, sandbox, stopped } };
     } finally { cdp.close(); }
   },
 

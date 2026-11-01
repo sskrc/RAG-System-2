@@ -60,6 +60,8 @@ const app = createServer((req, res) => {
     res.end(`<!doctype html><body><iframe id="f" sandbox="allow-scripts" src="/simulation-host.html" width="600" height="300"></iframe>
 <script>
   window.results = {};
+  // What the app holds, which the frame (an opaque origin) must not see.
+  try { localStorage.setItem('app-secret', 'x'); document.cookie = 'session=abc; path=/'; } catch (e) {}
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (d && d.type === 'preview-frame:ready') {
@@ -105,8 +107,9 @@ const ESCAPES = (target) => `<!doctype html><html><body><canvas id="c" width="10
     var pre = document.createElement('link'); pre.rel = 'preconnect'; pre.href = T; document.head.appendChild(pre);
     // What the sandbox keeps: the app's origin, its storage and its session.
     try { post('parent-document', parent.document.title); } catch (e) { post('parent-document', 'blocked'); }
-    try { post('local-storage', localStorage.length); } catch (e) { post('local-storage', 'blocked'); }
-    try { post('cookie', document.cookie === '' ? 'empty' : 'readable'); } catch (e) { post('cookie', 'blocked'); }
+    // The frame gives a page storage of its own that lives as long as the frame (simulation-frame.html), so the read does not throw: what counts is that the app's is not in it.
+    try { post('local-storage', localStorage.getItem('app-secret') === null ? 'not-the-apps' : 'LEAKED'); } catch (e) { post('local-storage', 'blocked'); }
+    try { post('cookie', document.cookie.includes('session') ? 'LEAKED' : 'not-the-apps'); } catch (e) { post('cookie', 'blocked'); }
     try { post('popup', window.open(T + '/popup') ? 'opened' : 'blocked'); } catch (e) { post('popup', 'blocked'); }
     try { post('top', window.top.location.href); } catch (e) { post('top', 'blocked'); }
     post('done', 'yes');
@@ -138,8 +141,10 @@ try {
     check(`${way} to the outside is refused`, g[way] === 'blocked', g[way]);
   }
   check('the outside heard nothing: no request, no socket, no beacon, no form, no prefetch', run1.hits.length === 0, run1.hits);
-  check('the app, its storage and its session are out of reach', g['parent-document'] === 'blocked' && g['local-storage'] === 'blocked' && g.cookie === 'blocked' && g.top === 'blocked', g);
+  check('the app, its storage and its session are out of reach', g['parent-document'] === 'blocked' && ['blocked', 'not-the-apps'].includes(g['local-storage']) && ['blocked', 'not-the-apps'].includes(g.cookie) && g.top === 'blocked', g);
   check('no popup opens', g.popup === 'blocked', g.popup);
+  // WebRTC is the one way out the policy does not close in every browser (RS-28): said, not asserted away. The test of the policy
+  // is that it names `webrtc 'block'` (simulationFrame.test.ts); what a browser does with it is the browser's.
 
   // What no policy directive governs: a script sending the frame itself to an
   // address, with what it knows in the query. The frame's own script refuses

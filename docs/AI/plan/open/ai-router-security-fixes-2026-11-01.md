@@ -76,7 +76,7 @@
 | RS-24 | `unsupportedTransport.attachmentUrl` が描画中に投げる | `attachmentUrl` を、投げずに「何にも一致しない値」を返すようにする。`isChatImageSrc` が例外を捕まえて `false` を返す。メッセージ行ごとに `ErrorBoundary` を置く。「`unsupportedTransport` と同じオリジンの画像」の試験を足す | ✅ 11-02。`unsupportedTransport.attachmentUrl` は投げず、`data:,` (どの URL とも一致しない値) を返す。`isChatImageSrc` が例外を捕まえて `false`。`MessageBoundary` をメッセージ行ごとに置いた (行が描けないときは「表示できませんでした」の 1 行)。試験 `chatImagePolicy.test.tsx`・`messageBoundary.test.tsx`、chat-ui の vitest 304 件・tsc・eslint。実ブラウザでの描画の確認は 未 |
 | RS-25 | 例のサーバーの認証・`SameSite`・置き場 | 身元をサーバー発行・署名つきにする (または README に「ログインと上限を足してから公開する」と明記する)。`SameSite=Lax` にする。会話数・本文・短いトークンの数に上限を付ける。`.gitignore` に `data/` を足す | 一部 ✅ 11-02。`SameSite=Lax` にし、`.gitignore` に `data/` を足し、コメントに「ログインと上限を足してから公開する」と明記した。**未**: 身元をサーバー発行・署名つきにすることと、会話数・本文・短いトークンの数の上限は、例を大きくするので、そのまま (注意の文で足りるか、実装するかを決めてほしい) |
 | RS-26 | SDK の保存先の名前・トークンの露出 | `JsonFileConversationStore` のディレクトリ名をハッシュにし、`remove` でも持ち主を確かめる。トークンを `#token` で持ち、`toJSON`・`util.inspect.custom` で伏せる | ✅ 11-02。`JsonFileConversationStore` のディレクトリ名を持ち主の SHA-256 (40 桁) にし、`remove` も `load` が返すものだけを消す。`AiRouterClient` と `SessionTokens` はトークンを `#` の項目で持ち、`toJSON`・`util.inspect` の独自の表示で出さない。試験 `store.test.ts`・`client.test.ts` (`JSON.stringify`・`inspect`・`Object.getOwnPropertyNames` にトークンが出ない)。SDK の vitest 71 件・tsc・eslint |
-| U-1 | シミュレーションの枠と WebRTC | 実ブラウザで、枠の中から `RTCPeerConnection` で外へ出られるかを確かめる。出られるなら、「何にもつながらない」の文を直し、対応するブラウザで `webrtc` の CSP のディレクティブを足し、初回はソースを開いた状態で「実行」を出す。出られないなら、確かめた結果を記録して閉じる | **一部 (11-02)。確かめた結果は欠陥 (RS-28)**: Chrome 139 で、枠と同じ方針の頁から WebRTC の STUN の要求が外へ出た。**済み**: `webrtc 'block'` を方針 (`deploy/content-security-policies.env`) と枠の meta に足し (試験 `simulationFrame.test.ts` が見る。今の Chrome は無視する)、README・注釈の「何にもつながらない」を、WebRTC を除くと直した。**未 (決めてほしいこと)**: 実装のあるブラウザが限られるので、「初回はソースを開いた状態で『実行』を出す」ような UI の変更をするか。今は、実行は利用者の押下が要り、ソースはカードで 1 クリックで読める。枠の中から realm を作り直す (`about:blank` の iframe) ので、頁の側で `RTCPeerConnection` を消す手は塞げない |
+| U-1 | シミュレーションの枠と WebRTC | (確かめた結果は欠陥 RS-28) | ✅ 11-02。`webrtc 'block'` と文の訂正 (11-02 の前の回) に加え、`SimulationCard` が**初めて見るシミュレーションはコードを開いた状態で「動かす」を出す** (`firstRun` の言葉つき)。押すまで動かず、押したあとはそのタブの間、同じシミュレーションのコードは閉じて出る (`simulationReviewed.ts`、`sessionStorage`。「常に許可」とは別の鍵)。試験 `SimulationCard.test.tsx`・e2e `simulation-runs-on-request`・chat-ui の README。e2e `simulation` の古い期待 (`local-storage`・`cookie` が `blocked`) は、枠が頁に自前の空の保存先を渡すという実態に合わせ、アプリの `localStorage`・cookie が見えないことを見る形にした (全部通る) |
 | U-2 | 数式の変換の正規表現・KaTeX の寸法 | 変換に長さの上限を置くか 1 回の走査にする。KaTeX に `maxSize`・`maxExpand` を渡す。先に実測する | ✅ 11-02。実測で二乗 (80,000 字で 0.36 秒、800,000 字で約 40 秒の見積り) を確かめ (RS-29)、`mathDelimiters.ts` の 1 回の走査にした (閉じの無い開きで以降の探索を止め、見つけた閉じと改行を使い回す)。全 8 文字の 6 文字までの全部の文字列と乱数の列で、元の正規表現と出力が同じことを試験 (`mathDelimiters.test.ts`)。400,000 字が 0.5 秒以内の試験。KaTeX に `maxSize: 50`・`maxExpand: 500`・`trust: false` を渡した (ブロックとインライン) |
 | U-3 | ツールのトレースの外部リンクのスキーム | `href` を `https?:` だけ通す | ✅ 11-02 (RS-30)。`safeLink` が `http:`・`https:` 以外を通さない。検索画像の `href` に使った。試験 `chatImagePolicy.test.tsx` (`javascript:`・大文字・先頭の空白・`data:` を含む) |
 
@@ -92,7 +92,7 @@
 
 直さずに残したもののうち、設計の判断が要るもの。表の「状態」の欄にも理由を書いた。
 
-1. **RS-28 (U-1) の枠**: `webrtc 'block'` を実装したブラウザが限られる。初回はソースを開いた状態で「実行」を出す UI にするか。
+1. ~~RS-28 の枠~~ (決まり、直した。U-1 の行)。
 2. **RS-8**: アップロードの同時数・一時の領域の上限の数と置き場。ツールが作った SVG の図を `octet-stream` にするか (図の表示が変わる)。
 3. **RS-9**: 短いトークンの個別の失効の仕組み (鍵の世代か失効の一覧)・鍵の入れ替えの道・利用者ごとの枠の数。
 4. **RS-10**: `ai_router_url` の平文の `http://` を断るか警告か (`rag-core` の `settings.rs` を変えることになる)。
