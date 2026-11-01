@@ -1,10 +1,12 @@
 # AI-Router のセキュリティの見直しの直し (2026-11-01)
 
-元の調査: [ai-router-security-review-2026-11-01.md](../../research/open/ai-router-security-review-2026-11-01.md) (RS-1〜27・U-1〜3)。全体の方針: [ai-router-2026-11-01.md](ai-router-2026-11-01.md) の段 D3。
+元の調査: [ai-router-security-review-2026-11-01.md](../../research/done/ai-router-security-review-2026-11-01.md) (RS-1〜27・U-1〜3)。全体の方針: [ai-router-2026-11-01.md](../open/ai-router-2026-11-01.md) の段 D3。
 
 結論: **RS-1・RS-2・RS-3 は、AI-Router をインターネットに開く前に直す。** ほかは段の順に直す。高は見つからなかったので、公開を止める項目は無いが、この 3 つは「方針とカード」という明示した制御が効かない道なので、先に直す。
 
-この文書は方針だけを書く。この段 (D3) ではコードを直していない。直すときは、1 件直して検証が通るごとに、下の表の「状態」に ✅ と確かめ方を書く。まだ直していない行には書かない。
+この文書は、見直し (D3) の方針と、直した記録の進捗表である。1 件直して検証が通るごとに、下の表の「状態」に ✅ と確かめ方を書いた (まだ直していない行には書かない)。
+
+**2026-11-02 に、実機が要る関門と、MCP の子の uid の分離を除いて、全部直した。** 済んだ分はこの文書 (`done/`) に残し、残りは [ai-router-security-fixes-remaining-2026-11-02.md](../open/ai-router-security-fixes-remaining-2026-11-02.md) に分けた。
 
 ## 決めること (推奨つき)
 
@@ -34,7 +36,7 @@
 | 番号 | 内容 | 直し方 | 状態 |
 | --- | --- | --- | --- |
 | RS-4 | 子から隠す範囲が `data_dir` だけ | `ai-router.toml` に `hide_paths` を足し、`hide_data_dir_from_converters` の代わりに、複数の場所を渡す関数を `rag-core` に足す。セットアップが、同居する RAG-System の置き場を書く。MCP の子にも同じ一覧を渡す。`docs/setup.md` の「変換用の子には見せない」を、範囲どおりに書く | ✅ 11-02。`ai-router.toml` の `hide_paths` (絶対パスだけ。検査あり)。`rag-core` に足したのは `hide_data_dir_from_converters` が `also` を受け、**実際に隠した場所を返す** 1 関数の変更だけ (C5 の範囲の外。方針は「rag-core に足す」)。返った一覧を `Turns::new` → `Deployment::hidden_places` → MCP の起動 (`stdio_launch`、空の tmpfs を被せる) に渡す。セットアップ `ai_router_hide_paths` が RAG-System のデータ・マウントの親・保管場所の親 (`ai_unit_hide_lines` と同じ一覧) を書く。dev の使い捨てのルーターで、変換用の子 (yt-dlp の代役) と MCP の子の両方から `hide_paths` の場所が空に見えることを確認。試験 `the_places_to_hide_are_plain_absolute_paths`・`a_data_directory_given_by_the_caller_is_the_only_one_covered`・`the_configuration_the_setup_renders_is_one_the_router_takes`・`a_server_does_not_see_the_hidden_places_or_the_other_processes` (root の dev で通る) |
-| RS-5 | yt-dlp と MCP の子がネットワーク・uid を共有する | yt-dlp: ネットワーク名前空間の中に、中継の口だけを見せる (veth か unix ソケットの中継)。または nftables で、変換用の uid はループバックの中継の口にしか行けないとする。MCP: `unshare` に `--pid --fork` を足す。サーバーごとの uid の分離は、別の段として残す | ✅ 11-02 (**範囲を決めた**)。yt-dlp: ネットワーク名前空間は分けず、`rag_loopback_guard` に `meta skuid 3000000-3004095 oifname != "lo" drop` (変換用の uid の全部。範囲は `CONVERTER_UID_BASE`/`COUNT` と試験が突き合わせ) を足し、カーネルで loopback の外へ出られなくした。dev で、直前は変換用の uid から `1.1.1.1:80` に繋がり、規則の後は繋がらないことを確認 (中継へは繋がる)。MCP: `unshare --pid --fork --kill-child --mount-proc` で、サーバーごとに PID の空間と `/proc` を分けた (別のサーバーのプロセスと `/proc/<pid>/environ` は見えない。dev で `pids_visible: 1`)。**残したもの**: MCP の uid とネットワークの共有 (サーバーは外へ繋がる必要があり、uid を分けるには `rag-core` の変換用の利用者の仕組みが要る)。運用者への注意として docs に書いた。試験 `a_converters_uid_may_use_the_loopback_only`・`the_launch_names_the_hidden_places_and_a_pid_namespace_of_its_own` |
+| RS-5 | yt-dlp と MCP の子がネットワーク・uid を共有する | yt-dlp: ネットワーク名前空間の中に、中継の口だけを見せる (veth か unix ソケットの中継)。または nftables で、変換用の uid はループバックの中継の口にしか行けないとする。MCP: `unshare` に `--pid --fork` を足す。サーバーごとの uid の分離は、別の段として残す | 一部 (11-02。yt-dlp と MCP の PID の空間は済み、**MCP の uid とネットワークの分離は [remaining](../open/ai-router-security-fixes-remaining-2026-11-02.md) へ**)。yt-dlp: ネットワーク名前空間は分けず、`rag_loopback_guard` に `meta skuid 3000000-3004095 oifname != "lo" drop` (変換用の uid の全部。範囲は `CONVERTER_UID_BASE`/`COUNT` と試験が突き合わせ) を足し、カーネルで loopback の外へ出られなくした。dev で、直前は変換用の uid から `1.1.1.1:80` に繋がり、規則の後は繋がらないことを確認 (中継へは繋がる)。MCP: `unshare --pid --fork --kill-child --mount-proc` で、サーバーごとに PID の空間と `/proc` を分けた (別のサーバーのプロセスと `/proc/<pid>/environ` は見えない。dev で `pids_visible: 1`)。**残したもの**: MCP の uid とネットワークの共有 (サーバーは外へ繋がる必要があり、uid を分けるには `rag-core` の変換用の利用者の仕組みが要る)。運用者への注意として docs に書いた。試験 `a_converters_uid_may_use_the_loopback_only`・`the_launch_names_the_hidden_places_and_a_pid_namespace_of_its_own` |
 | RS-6 | `rag-ai-router.service` に封じ込めが無い | 先に付けられるもの: `NoNewPrivileges=yes`・`ProtectKernelTunables`・`ProtectKernelModules`・`ProtectKernelLogs`・`ProtectClock`・`ProtectHostname`・`LockPersonality`・`RestrictRealtime`・`RestrictSUIDSGID`・`LimitNOFILE`・`TasksMax`。実機 (dev) で子の起動 (変換用の子・MCP・高解像度化) を試して、`CapabilityBoundingSet`・`RestrictAddressFamilies`・`PrivateTmp` を決める | ✅ 11-02 (使い捨てのユニットと、dev の実ユニット `rag-ai-router` の両方。dev は `apply-config --dev` で当て、起動して `GET /ai/status` とチャットの 1 往復 (`session_id` なし) が通り、`systemd-analyze security` は 4.4)。`ai_router_unit_sandbox_lines` (`NoNewPrivileges`・`ProtectSystem=strict`・`ProtectHome`・`PrivateTmp`・`ProtectKernel*`・`ProtectClock`・`ProtectHostname`・`LockPersonality`・`RestrictRealtime`・`RestrictSUIDSGID`・`RestrictAddressFamilies`・`SystemCallFilter=@system-service @mount @sandbox`・`CapabilityBoundingSet` 7 つ・`ReadWritePaths`・`LimitNOFILE`・`TasksMax`)。`CapabilityBoundingSet` は dev で 15 個から 1 つずつ外して、変換用の子 (yt-dlp) と stdio MCP を動かし、落ちたものを残した (`CAP_SETUID`・`CAP_SETGID`・`CAP_SYS_ADMIN`・`CAP_CHOWN`・`CAP_DAC_OVERRIDE`。コードが使う `CAP_KILL`・`CAP_FOWNER` も残した)。`systemd-analyze security` の露出は 9.6 から 4.4。付けないもの: `PrivateDevices` (GPU)・`ProtectControlGroups` (delegate)・`RestrictNamespaces` (MCP が user namespace を使うことがある)。試験 `the_router_unit_keeps_only_what_its_children_need` |
 | RS-14 | `AI_ROUTER_EXTRA_TOML` が `listen`・`data_dir` を検査なしで書き換える | `ai_router_merged_toml` が、`listen` (ループバックか) と `data_dir` (`20-config.sh` と同じ検査) を拒否する | ✅ 11-02。`ai_router_merged_toml` が、`AI_ROUTER_EXTRA_TOML` が `listen`・`data_dir` を (setup の値と違う値に) 書き換えるのを断る (loopback かの検査より固く、「書き換えられない」にした。同じ値は通る)。試験 `an_extra_text_cannot_move_the_listener_or_the_data` |
 | RS-15 | `AI_ROUTER_DATA_DIR` の検査が親を見ない | 検査に、必要な場所を含む親 (`/`・`/var`・`/var/lib`・`/opt`) の拒否を足す | ✅ 11-02。`ai_router_data_dir_problem` (`setup/lib/ai-services.sh`) が、必要な場所の親 (`/`・`/var`・`/var/lib`・`/opt` ほか) とその配下を断る。ホストの設定の検査 (`20-config.sh`) が呼ぶ (前の `case` を置き換えた)。試験 `the_data_directory_may_not_be_a_parent_of_what_the_converters_need` |
@@ -86,21 +88,22 @@
 | --- | --- | --- | --- |
 | RS-27 | 文書と表示の食い違い | `docs/ai-router.md`: 出力のファイルの種類 (RS-8 の後)・`cors_origins` の扱い (下)・短いトークンの狭め (RS-3 の後)。`docs/setup.md:205` の表を実際に合わせる。AI ノードの完了表示の `Admin screen` の行を `AI_ROUTER_ADMIN_PUBLIC` で分ける | ✅ 11-02。済み: 出力のファイルの種類 (`docs/ai-router.md`、RS-8 の残りとは別に実際を書いた)・短いトークンの狭め (RS-3 の後に書き直した)・`docs/setup.md` の口の表・AI ノードの完了表示の `Admin screen`・full ノードの平文の警告。`cors_origins` の記述 (CORS の実装のあと、docs を直した) |
 | CORS | `cors_origins` を実装するか、欄を消す | 実装するなら、事前確認 (`OPTIONS`) を認証の層より前で答える。返す `Access-Control-Allow-Origin` は、トークンの方針に挙げた出どころだけ (`*` を返さない)・`Vary: Origin`・認証情報つきの許可はしない・短いトークンは出どころを持たない (いまの `narrow` のとおり空)。実装しないなら、方針の欄を消す (後方互換は書かない)。推奨: ブラウザから直接つなぐ使い方を `docs/ai-router.md` が勧めているので、実装する。実装までは、docs の記述のとおり「何も制御しない」を保つ | ✅ 11-02 (実装した)。`router/src/cors.rs`: 事前確認はトークンの前に、どれかの生きたトークンが挙げた出どころにだけ、その出どころそのもの (`*` なし) と `Vary: Origin` で答える (資格情報の許可は付けない。要求の見出しはルーターが読むものだけ)。本物の要求は、トークンを読んだあとで `Origin` をそのトークンの `cors_origins` と照らし、挙げていなければ 403 `origin_not_allowed`。短いトークンは元の `cors_origins` を引き継ぎ (前は空にしていた。それでは別のオリジンから使えない)、`narrow.cors_origins` で一部に絞れる。既定 (空) は、`Origin` 付きの要求を断る。docs に「CORS」の節。試験 `only_the_origins_a_token_lists_are_answered`・`a_short_token_has_its_tokens_origins_or_fewer` |
-| 関門 | 公開の前の確かめ | 段 1 が済む。`cargo audit` と `pnpm audit --prod` を手で流す (`scripts/audit-deps.sh`。CI は動かない)。インストール済みの Caddy で `/ui/`・`/admin/` の遮断 (`//`・`..`・`%61dmin`・大文字) を確かめる。実機の AI ノードを入れ、公開の口を通して確かめる。この見直しを、段 1〜3 の後にもう一度、変えた範囲だけ回す | **未 (11-02)**。段 1 は済んだ。`cargo audit`・`pnpm audit --prod` (このホストに `cargo-audit` が無い)、インストール済みの Caddy での遮断の確認、実機の AI ノード (`RAG_NODE_ROLE=ai`) での公開の口の確認、変えた範囲の見直しの再実行は、実機と外のツールが要るので、していない |
+| 関門 | 公開の前の確かめ | 段 1 が済む。`cargo audit` と `pnpm audit --prod` を手で流す (`scripts/audit-deps.sh`。CI は動かない)。インストール済みの Caddy で `/ui/`・`/admin/` の遮断 (`//`・`..`・`%61dmin`・大文字) を確かめる。実機の AI ノードを入れ、公開の口を通して確かめる。この見直しを、段 1〜3 の後にもう一度、変えた範囲だけ回す | **[remaining](../open/ai-router-security-fixes-remaining-2026-11-02.md) へ** (実機の AI ノード・`cargo audit`・`pnpm audit`・インストール済みの Caddy が要る。段 1 は済んだ) |
 
-## 決めてほしいこと (2026-11-02 に直した後)
+## 判断のまとめ (2026-11-02。出来上がりの質で決めた)
 
-直さずに残したもののうち、設計の判断が要るもの。表の「状態」の欄にも理由を書いた。
+判断が要ると書いていた項目は、次のように決めて直した。理由は表の各行にも書いた。
 
-1. ~~RS-28 の枠~~ (決まり、直した。U-1 の行)。
-2. ~~RS-8~~ (決まり、直した)。
-3. ~~RS-9~~ (決まり、直した)。
-4. ~~RS-10~~ (決まり、直した)。
-5. ~~RS-13~~ (決まり、直した。`read_header` だけ未)。
-6. ~~RS-21~~ (決まり、直した。アプリのトークンは利用者のファイルを読めないまま)。
-7. ~~RS-23~~ (決まり、直した)。
-8. ~~RS-25~~ (決まり、直した)。
-9. ~~CORS~~ (決まり、実装した)。
+- **RS-28 (U-1)**: ブラウザが WebRTC を止める CSP を実装していないので、枠では止められない。初めて見るシミュレーションは、コードを開いて「動かす」を出し、読んだコードだけを動かしてもらう。この確認は「常に許可」の仕組みと混ぜない。
+- **RS-8**: 上限を設定にした (トークンごと・全体)。SVG などの `mime` は変えず、ダウンロードの応答に `nosniff`・`attachment`・`Content-Security-Policy: sandbox` を付ける。中身で `mime` を決める案は、図の表示を壊すので採らなかった。
+- **RS-9**: 保存しない設計を保ち、鍵の世代で全部を無効にする道と、利用者ごとの枠を足した。
+- **RS-10**: 平文の別の機械の `http://` は断り、許す設定を 1 つだけ足した。
+- **RS-13**: 認証結果のキャッシュは、失効がすぐ効くことを優先して入れず、認証の前の絞りと、秘密を出さない失敗のログを入れた。
+- **RS-21**: トークンごとの同時数を足し、ターンのファイルを利用者ごとにした。アプリのトークンが利用者のファイルを読めない不変条件は保った。
+- **RS-23**: SDK の `reads` の既定を安全側 (`true`) にした。
+- **RS-25**: 例の身元を署名つきにし、上限を付けた。
+- **CORS**: 実装した (欄を消す案は採らなかった)。短いトークンも元の一覧を引き継ぐ。
+- **RS-11・12・17**: 方針の案のとおり直した。RS-17 は、公開サフィックスの一覧を依存にせず、「完全一致 + 明示したワイルドカード」にして、リダイレクトも同じ検査を通した。
 
 ## 範囲の外 (この方針では扱わない)
 

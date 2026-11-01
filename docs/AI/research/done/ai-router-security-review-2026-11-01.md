@@ -1,6 +1,6 @@
 # AI-Router の、インターネットに開く前のセキュリティの見直し (2026-11-01)
 
-方針 [ai-router-2026-11-01.md](../../plan/open/ai-router-2026-11-01.md) の段 D3 の調査。直し方は別の文書 [ai-router-security-fixes-2026-11-01.md](../../plan/open/ai-router-security-fixes-2026-11-01.md) にある。この文書は事実だけを書く。
+方針 [ai-router-2026-11-01.md](../../plan/open/ai-router-2026-11-01.md) の段 D3 の調査。直し方は別の文書 [ai-router-security-fixes-2026-11-01.md](../../plan/done/ai-router-security-fixes-2026-11-01.md) にある。この文書は事実だけを書く。
 
 ## 結論
 
@@ -301,7 +301,7 @@
 
 ## 直した状況 (2026-11-02)
 
-直した内容と確かめ方は [prs/ai-router-security-fixes-2026-11-01.md](../../prs/ai-router-security-fixes-2026-11-01.md)、進捗は方針 [ai-router-security-fixes-2026-11-01.md](../../plan/open/ai-router-security-fixes-2026-11-01.md) の表にある。
+直した内容と確かめ方は [prs/ai-router-security-fixes-2026-11-01.md](../../prs/ai-router-security-fixes-2026-11-01.md)、進捗は方針 [ai-router-security-fixes-2026-11-01.md](../../plan/done/ai-router-security-fixes-2026-11-01.md) の表にある。
 
-- 直した: RS-1・2・3・4・5 (名前空間は loopback の規則と PID の空間で。MCP の uid の分離は残した)・6・7・14・15・16・18・19・20・22・23 (文書)・24・26・28 (枠の WebRTC は、止められるブラウザが限られる)・29・30、RS-25・27 は一部。
-- 直していない (方針の表に理由を書いた): RS-8 (文書だけ)・9・10・11・12・13・17・21・25 と 27 の残り・CORS・関門。設計の判断が要るものは、方針の表の下の「決めてほしいこと」に書いた。
+- 直した (2026-11-02): RS-1〜30 の全部。RS-5 のうち MCP の子の uid とネットワークの分離だけは、サーバーごとの uid が要る別の段なので残した (PID の空間は分けた)。RS-28 (枠の WebRTC) は、ブラウザが止められないので、初めて見るシミュレーションをコードを開いて出す UI で受けた。
+- 残り: 実機が要る関門 (`cargo audit`・`pnpm audit`・インストール済みの Caddy・実機の AI ノード)・MCP の uid・Caddy の `read_header`・RAG-System 本体の許可ホストの検査。[ai-router-security-review-remaining-2026-11-02.md](../open/ai-router-security-review-remaining-2026-11-02.md) と [ai-router-security-fixes-remaining-2026-11-02.md](../../plan/open/ai-router-security-fixes-remaining-2026-11-02.md)。
