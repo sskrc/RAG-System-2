@@ -57,7 +57,8 @@
 | F6a | `AIChat/` の閉包から `lib/api`・`services/` を切る | 前 | | F2・F4・F5 |
 | F6w | pnpm の workspace にする | 前 | | F6a |
 | F6b | 共通の部品のパッケージ `apps/ui-kit/` | 前 | | F6w |
-| F6c | `AIChat/` を `apps/chat-ui/` へ | 前 | | F6b |
+| F6g | 生成された型の置き場 (`apps/ai-types/`) | 前 | ● | F6b |
+| F6c | `AIChat/` を `apps/chat-ui/` へ | 前 | | F6g |
 | F6d | カスタム要素と訳の束 | 前 | | F6c |
 | F7 | AI-Router の管理画面 | 前 | | R3 |
 | D1 | サーバー用の SDK と例 | ル | | R6・F6d |
@@ -856,6 +857,10 @@ F6 は着手前の測定 (`docs/AI/research/open/chat-ui-package-scope-2026-11-0
 ### F6b: 共通の部品のパッケージ `apps/ui-kit/`
 
 決めたこと 1・4 のとおり。`mv` で動かし、frontend-web・F7 の管理画面の import を ui-kit に付け替える。`src/` を走査する番人 (`cssModules`・`cssLayers`・`focusVisible`・`hoverFeedback`・`controlNames`・`clickables`・`modalDialogs`・`styleConventions`・`dimensionScale`・`motionAndElevation` など) が ui-kit も見ること (パスを足し、動いていることを意図的な違反で確かめる)。ui-kit の試験の設定 (vitest)・`tsconfig`・ESLint。訳は決めたこと 5 のとおり ui-kit の束を持つ。
+
+### F6g: 生成された型の置き場 (core ●、列: 前だがバックエンドの試験の書き先も変える)
+
+F6b の担当が見つけた: `types/*.generated.ts` の書き先が Rust の試験に固定されている (`core/src/arbiter/mod.rs`・`core/src/settings.rs`・`src/api/response_types.rs`・`src/services/user_jobs/mod.rs`・`src/ai_chat/loop_tests/{tool_spec,host_tools}.rs` ほか。grep で全部洗い出す)。新しい workspace パッケージ `apps/ai-types/` (`@rag-system/ai-types`) を作り、AI の取り決めの型 (チャットのツール・呼び手のツール・arbiter・AI の設定・ターンの出来事など、AI-Router の API に出る型) をそこへ書き出す。RAG-System の答えの型 (`api.generated`) から AI の分を切り離す。ui-kit・chat-ui・管理画面・frontend-web が `@rag-system/ai-types` から読む。ui-kit は生成された型を読まない (F6b の決めのまま)。旧い置き場・symlink・写しは残さない。`rag-core` を変える ● のタスク: 他の ● と同時に流さない。生成のテスト (`cargo test … export_bindings` の類) が新しい置き場に書くこと、`git diff` が空 (再生成して差が出ない) こと、frontend-web・管理画面の tsc・ESLint・vitest・ビルドが通ること、`async-setup`・CI・`e2e/build.sh`・dev のユニットの `ReadWritePaths=`・番人 `the_tree_is_one_pnpm_workspace_that_the_dev_unit_can_install` が新しいパッケージに追随することを確かめる。管理画面の `@rag-web` のうち生成された型の分をここで外す (行の編集の部品は C5)。
 
 ### F6c: `AIChat/` を `apps/chat-ui/` へ
 
