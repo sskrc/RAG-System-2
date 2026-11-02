@@ -1,18 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { resources as chat } from '@rag-system/chat-ui/locales';
 import { CHAT_TOOLS } from '@rag-system/ai-types/chatTools';
 import { FILE_TOOLS } from '../../../types/fileTools.generated';
+import { FILE_TOOL_LABELS, RAG_CHAT_TOOLS } from '../fileToolLabels';
 
 describe('the files tools RAG-System offers a turn', () => {
-    // The chat names a tool by `chat.tools.<name>`, a key made at run time, so
-    // the catalogs' own check of `t()` calls cannot see a tool added to the
-    // server's table. AI-Router's tools are the chat's own test.
-    it('are named in both languages by the chat\'s words', () => {
+    // The chat shows a tool by the app's own words (`ChatHost.tools`), so a tool
+    // added to the server's table without a name is found here.
+    it('are named in both languages by the app\'s own words', () => {
         const missing = Object.keys(FILE_TOOLS).flatMap((tool) => [
-            ...((chat.ja.chat.tools as Record<string, string>)[tool] ? [] : [`ja:${tool}`]),
-            ...((chat.en.chat.tools as Record<string, string>)[tool] ? [] : [`en:${tool}`]),
+            ...(FILE_TOOL_LABELS[tool]?.ja ? [] : [`ja:${tool}`]),
+            ...(FILE_TOOL_LABELS[tool]?.en ? [] : [`en:${tool}`]),
         ]);
         expect(missing).toEqual([]);
+        expect(Object.keys(FILE_TOOL_LABELS).filter((tool) => !(tool in FILE_TOOLS))).toEqual([]);
+    });
+
+    it('go to the chat with their names', () => {
+        for (const tool of Object.keys(FILE_TOOLS)) expect(RAG_CHAT_TOOLS[tool]?.labels, tool).toEqual(FILE_TOOL_LABELS[tool]);
     });
 
     it('take no name of a tool AI-Router runs', () => {

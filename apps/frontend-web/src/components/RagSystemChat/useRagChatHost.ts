@@ -14,7 +14,7 @@ import ScoreViewer from './ScoreViewer';
 import PresentedThumbnailSync from './PresentedThumbnailSync';
 import RagBackLayer from './RagBackLayer';
 import { RAG_CARD_KINDS } from './ragCardKinds';
-import { FILE_TOOLS } from '../../types/fileTools.generated';
+import { RAG_CHAT_TOOLS } from './fileToolLabels';
 
 /** The server's record of a job, or `gone` when it has none; a failure worth asking again about rejects. */
 export const lookUpJob: ChatHost['jobs']['look'] = (id) => getJob(id).catch((error: unknown) => {
@@ -60,7 +60,7 @@ export const useRagChatHost = (): ChatHost => {
         BackLayer: RagBackLayer,
         openInExplorer,
         cardKinds: RAG_CARD_KINDS,
-        tools: FILE_TOOLS,
+        tools: RAG_CHAT_TOOLS,
         simulationPage: SIMULATION_PAGE,
     }), [uid, isAdmin, fullAccessEnabled, jobs, track]);
 };
