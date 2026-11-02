@@ -7,7 +7,7 @@
 //! What a preview of a user's SQLite file may cost: a small crafted file
 //! could make SQLite build values of any size (a computed column, a value
 //! read whole), copied again into the answer, with nothing bounding the
-//! answer or how long it ran (security-review-2026-10-07.md SC-7, PA-12).
+//! answer or how long it ran (security-review-2026-10-07.md SC-7; project-audit-2026-09-25.md PA-12).
 
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};

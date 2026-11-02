@@ -281,11 +281,23 @@ RAG-System のファイル道具 17 本 (`read_file`・`edit_file`・`move_file`
 - 見た目は変えない。確かめ: chat-ui の vitest 310・frontend-web の vitest 1,814・tsc (chat-ui・frontend-web・ui-kit)・chat-ui の ESLint・`pnpm check:example` (chat-ui 8/8・最小の例 15/15)・frontend-web の e2e `checks.mjs` の chat (`give-back` は 1 回だけ落ちて、再実行で前後とも通った。待ちの揺れ)・`screens.mjs` の `ch-*` 23 場面 (暗い配色) の前後比較 (HEAD の build と作業ツリーの build) は、全要素の計算済みスタイルが一致した。差が出たのは `ch-embedded`・`ch-question-mobile` の独自スクロールバーのつまみ (`ui-oscroll-thumb`) の位置だけで、同じ build を 2 回撮った間 (before と before2) にも同じ差が出るので、撮るたびの揺れである。
 - あわせて `rag-core` の `source_scan.rs` の `rust_sources_all` を、あるディレクトリ (`src`・`core/src`・`contract/src`) だけ歩く形にした。`fs` の無い AI-Router のリポジトリで、`rag-core` の番人が通るため。
 
+### 段 2〜4: 新しいリポジトリを作った (2026-11-02)
+
+- `git clone --no-local` の使い捨ての写しに、`git filter-repo --paths-from-file` をかけた (このリポジトリの履歴・作業ツリーには触れていない)。元のコミットは `1ee600dc87b69d1a1079937dcc4bd13b849adf7a`。残った履歴は 527 コミット (元は 1,785)・929 ファイル。移した道の一覧と、写しの上で直したことは、向こうの `docs/AI/prs/repo-split-2026-11-02.md`。
+- 一覧は、AI-Router の Rust (`router/`・`harness/`・`host-contract/`・`contract/`・`core/`)・画面とパッケージ (`ai-router-admin`・`ai-router-sdk-ts`・`example-minimal-chat`・`chat-ui`・`ui-kit`・`ai-types`・`e2e-kit`)・`ai-worker`・`deploy/{ai-services.json,code-sandbox,yt-dlp}`・文書 4 つ・道具 (`hashed-locks.py`・`audit-deps.sh`・`check-doc-links.py`・`gpu_probe.py`)・`setup/constants.json`・記録 (`docs/AI/` の `ai-router*` とコードの注釈が名指す 175 件)。**インストーラ (`async-setup.sh`・`setup/`) は持っていかなかった** (中が両方に共有され、本物を流さないと確かめられないため。向こうの「持ち越し」)。方針の「手順」の 5 の `setup/host/65-ai-router.sh` などを移す行からの外れで、意図したもの。
+- 向こうは `apps/backend-rs/` を workspace の根のまま持つ (`include_str!` と試験が `../../../` で読む場所を変えないため)。根の `Cargo.toml` から `fs` を外し、`Cargo.lock`・`pnpm-lock.yaml` は使われないものだけ落とした (版は動かない)。`rag-core` のうち、インストーラを読む試験 44 件 (`setup_script.rs` 32・`router/src/setup_files.rs` 12) と、それを使っていた試験は外した。
+- 向こうでの確かめ: `cargo test --workspace` 1,011 件・clippy・`cargo check --workspace --bins`・画面の全パッケージの ESLint/tsc/vitest/build・`check:example` 2 つ (本物の `ai_router`)・管理画面の e2e・`ai-worker` の試験 143 件・`hashed-locks.py check`・文書の検査 2 つが通る。`cargo audit` は 2026-10 に出た勧告で 16 件 (このリポジトリも 17 件で、分けたこととは関係ない)。
+- 作ったもの: `https://github.com/sskrc/ai-router` (非公開、`main`)・タグ `v0.1.0`・その Release (`ui-kit`・`chat-ui`・`ai-types`・`ai-router-sdk` の tarball と `SHA256SUMS`)。名前は空いていた。
+
+**段 5 (このリポジトリを向こうに向ける) は行っていない。** 行わなかった理由と、使い捨ての写しで通した確かめと、項目は [ai-router-switch-2026-11-02.md](../plan/open/ai-router-switch-2026-11-02.md)。決め手は、切り替えると Cargo と pnpm が非公開のリポジトリを読むことになり、インストーラ・dev のコンテナ・CI がその鍵を持たないこと (鍵は利用者が置く)。この `main` は、AI-Router を自分の中に持つ今の形のまま、全部の確かめが通る。
+
+### 配り方の決め (決めること (4))
+
+**Release の tarball (`pnpm pack` の出力) にして、sha256 を固定する形を選んだ。** pnpm の git 依存 (`github:sskrc/ai-router#path:/apps/chat-ui`) は、`workspace:*` で互いを名指す 3 つのパッケージを subpath で取れず (git 依存の中の `workspace:` は解けない)、取る側でも非公開のリポジトリの鍵が要る。tarball は `pnpm pack` が `workspace:*` を版に書き換え、pnpm のロックが tarball の integrity (sha512) を持つので、取り違えがロックで見える。取るのは `scripts/assets-dist.py` の仕組みに乗せられる (すでに非公開の Release を `GITHUB_TOKEN` で取っている)。取る側は、`pnpm.overrides` で `@rag-system/ui-kit`・`chat-ui`・`ai-types` を `file:` の tarball に向ける (chat-ui の tarball が他の 2 つを版で名指すため)。使い捨ての写しで、`pnpm install` と `tsc -b` が通ることを確かめた。
+
 ## 状態
 
-D2 は**途中**。リポジトリ (`ai-router`) は**まだ作っていない・何も push していない** (段 1 が済むまで 2 以降に進まないと決めたため)。このリポジトリの main は壊れておらず、段 1 の各コミットは `cargo test --workspace`・clippy が通る。
-
-済み: 段 0・段 1 の 1-a〜1-c。残りの段 1 (1-d〜1-i) と、決めてほしいこと A・B・C は、[ai-router-remaining-2026-11-02.md](../plan/open/ai-router-remaining-2026-11-02.md) の「段 1 の進み具合」にある。段 2 以降の手順は同じ文書の「手順」のとおりで、ここまでで変わったのは次の点だけ: 移すものの一覧に `apps/backend-rs/contract/` と `apps/e2e-kit/` を足す・`music_score`・`gpu_inventory`・`text_tokens` は移さない (router が読まない)。
+D2 は**途中**: 段 0〜4 は済み (リポジトリは作った・push した・タグと Release を作った)、段 5〜7 は、鍵が要るため行っていない ([ai-router-switch-2026-11-02.md](../plan/open/ai-router-switch-2026-11-02.md))。このリポジトリの main は壊れておらず、`cargo test --workspace` が通る。
 
 ## ずれの恐れがある写し
 
@@ -298,6 +310,9 @@ D2 は**途中**。リポジトリ (`ai-router`) は**まだ作っていない�
 | `apps/chat-ui/src/__tests__/sourceGraph.ts` の `specifiersOfText` (AI-Router。パッケージの境界の試験が使う) | `apps/frontend-web/src/__tests__/sourceImports.ts` の `specifiersOfText` | TypeScript のソースが名指すモジュールの読み取り (`import`・`export … from`・`import()`・`require`・`import type`・`vi.mock` 系) | 同じ 12 形の入力と同じ答えの事例: `chat-ui/src/__tests__/sourceGraphCopy.test.ts`・`frontend-web/src/__tests__/sourceImportsCopy.test.ts` |
 | `apps/backend-rs/router/src/speech_text.rs` の `parse`・`seconds` (`join` と `pieces` はこちらだけ) | `apps/backend-rs/src/services/speech/wav.rs` の `parse`・`seconds` | PCM の WAV のヘッダーの読み取り (長さ・サンプルの取り出し) | 新しい試験は足していない。**同じ試験が両方に元からある** (`a_data_chunk_that_claims_more_than_there_is_gives_what_is_there`・長さと不正な WAV の断り)。RAG-System の側が `seconds` だけを使うので、本来は `ai-contract` か AI-Router の返答に長さを持たせて、この写しを消せる (持ち越し) |
 | `apps/backend-rs/router/src/db.rs` の `PRAGMAS` | `apps/backend-rs/src/stores/db.rs` の `CONNECTION_PRAGMAS` | SQLite の接続に必ず当てる PRAGMA (`foreign_keys`・`busy_timeout`・`synchronous`)。後者は `cache_size` が増える | 足していない (値が違ってよい。ここで同じにすると片方の事情を縛る)。**この PRAGMA の 3 行を変えるときは両方を見る**という注意だけ |
+| `setup/host/10-settings.sh` の `a` の印の 10 行 (ワーカーの env の既定値) | AI-Router の `apps/ai-worker/tests/worker-settings-rows.txt` | ai-worker の試験が読む既定値の表。向こうにはインストーラが無いので写しを持つ | 指紋 `e3e6f44971488e91`: こちらの `scripts/tests/test_worker_rows_copy.py` と、向こうの `apps/ai-worker/tests/test_worker_settings_rows_copy.py` (段 2〜4 で足した) |
+| `setup/constants.json`・`scripts/setup/gpu_probe.py` (インストーラの原本) | 向こうの同じパス | `rag-core` が `include_str!` で読む値と GPU の検出 | 足していない。インストーラを移すまで、こちらが原本で、向こうは写し |
+| `apps/backend-rs/core/` (`rag-core`) | 向こうの `apps/backend-rs/core/` | 基盤。向こうは、インストーラを読む試験を外した写し | 下の「これから生まれる写し」のとおり (`http` に最初の例) |
 
 値の写し (片方の表をもう片方の試験が相手の Rust と突き合わせるもの) は、持ち主の試験が見張っており、分けた後も通る形になっている: `ui-kit` の `theme-init.js` の表 (ui-kit の試験)・`SERVER_THUMBNAIL_EXTENSIONS` (frontend-web の試験が RAG-System の Rust と)・管理画面の `ROUTE_PATTERNS`・方針の欄・系統・`LeaseClass` (管理画面の試験が AI-Router の Rust と)・チャットの `SECRET_KEY_WORDS`・`SIMULATION_MAX_CHARS` (chat-ui の試験が harness の Rust と)・`apps/ai-types` の生成物 (Rust の試験が書く)。
 
