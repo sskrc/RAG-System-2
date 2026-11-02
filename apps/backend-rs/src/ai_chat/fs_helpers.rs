@@ -1798,16 +1798,14 @@ pub(super) fn build_person_value(person: &crate::stores::photo_store::PhotoPerso
 
 #[cfg(test)]
 mod read_capped_tests {
-    use super::*;
-
     #[tokio::test]
     async fn a_file_over_the_cap_is_refused_before_it_is_read() {
         let dir = std::env::temp_dir().join(format!("read-capped-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("f.bin");
         std::fs::write(&path, vec![7u8; 100]).unwrap();
-        assert_eq!(read_capped(&path, 100).await.unwrap().len(), 100);
-        let err = read_capped(&path, 99).await.unwrap_err();
+        assert_eq!(rag_core::util::read_capped_path(&path, 100).await.unwrap().len(), 100);
+        let err = rag_core::util::read_capped_path(&path, 99).await.unwrap_err();
         assert!(err.contains("100 bytes"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }

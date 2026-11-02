@@ -45,30 +45,11 @@ mod place_tests {
     /// with why it was not taken.
     #[test]
     fn a_place_is_looked_up_again_as_the_user() {
-        let questions = parse_questions(&json!({"questions": [
-            {"question": "保存先は？", "header": "保存先", "pick": "directory", "options": ["/a"]},
-            {"question": "どのファイル？", "pick": "file"},
-            {"question": "形式は？", "options": ["mp4"]},
-        ]}))
-        .unwrap();
-        assert_eq!((questions[0].pick, questions[0].options.len()), (Some(Pick::Folder), 0), "a place has no choices");
-        assert_eq!(questions[1].pick, Some(Pick::File));
         let state = crate::api::test_support::test_chat();
         let place = |path: &str, pick: Option<Pick>| place_in_storage(&state, 1000, path, pick, language::Language::Ja);
-        let answers = checked_answers(
-            &questions,
-            &[
-                QuestionAnswer { path: " / ".into(), ..Default::default() },
-                QuestionAnswer { path: "/".into(), ..Default::default() },
-                QuestionAnswer { selected: vec!["mp4".into()], path: "/".into(), ..Default::default() },
-            ],
-            &place,
-        );
-        assert_eq!(answers[0], json!({"question": "保存先は？", "path": "/"}));
-        assert_eq!(answers[1], json!({"question": "どのファイル？", "path": "/", "path_error": "ファイルではありません"}));
-        assert_eq!(answers[2], json!({"question": "形式は？", "selected": ["mp4"]}), "a choice question takes no place");
-        let missing = checked_answers(&questions[..1], &[QuestionAnswer { path: "/no-such-folder".into(), ..Default::default() }], &place);
-        assert_eq!(missing[0]["path_error"], "見つかりません");
-        assert_eq!(answer_note(&questions, &answers, language::Language::Ja), "[直前の質問への回答]\n1. 保存先: /\n2. /\n3. mp4");
+        assert_eq!(place("/", Some(Pick::Folder)), Ok("/".to_string()));
+        assert_eq!(place("/", Some(Pick::File)), Err("ファイルではありません".to_string()));
+        assert_eq!(place("/no-such-folder", Some(Pick::Folder)), Err("見つかりません".to_string()));
+        assert_eq!(place("/", None), Ok("/".to_string()), "a question that picks nothing takes the path as it is");
     }
 }

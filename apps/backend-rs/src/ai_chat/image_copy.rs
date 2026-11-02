@@ -59,21 +59,6 @@ fn copy_args() -> Vec<String> {
     copy_args_at(MAX_EDGE, 90)
 }
 
-#[cfg(test)]
-/// A small copy of a picture fetched from the web (a search result's
-/// thumbnail) as WebP, at most [`ai_host_contract::chat_files::THUMBNAIL_EDGE`]: decoded by the converter,
-/// never by this process, and `coder` is what its bytes are, not what the
-/// server called them (chat-ui-feedback-2026-10-29.md U7).
-pub(super) async fn thumbnail_from_bytes(bytes: Vec<u8>, coder: &'static str) -> Result<ImageCopy, String> {
-    tokio::task::spawn_blocking(move || {
-        let source = Source::Bytes { bytes: &bytes, coder };
-        let output = imagemagick::run(&source, &copy_args_at(ai_host_contract::chat_files::THUMBNAIL_EDGE, 80), &Sink::Stdout("webp"), LIMIT, None)?;
-        Ok(ImageCopy { bytes: output.stdout, mime: "image/webp" })
-    })
-    .await
-    .map_err(|error| format!("the picture could not be converted: {error}"))?
-}
-
 /// The copy of the stored file `path`, accepted under `extension`.
 pub(super) async fn from_file(path: &Path, extension: &str) -> Result<ImageCopy, String> {
     let path = path.to_path_buf();

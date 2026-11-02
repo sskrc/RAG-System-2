@@ -221,38 +221,15 @@ pub(super) struct TurnResult {
     pub has_read: bool,
 }
 
-/// What the loop that runs in the tests leaves, as the conversation keeps it.
-#[cfg(test)]
-impl From<&ChatSessionState> for TurnResult {
-    fn from(ctx: &ChatSessionState) -> Self {
-        Self {
-            tool_trace: ctx.tool_trace.clone(),
-            sources: ctx.sources.clone(),
-            presented_files: ctx.presented_files.clone(),
-            todos: ctx.todos.clone(),
-            context_usage: ctx.context_usage,
-            has_read: ctx.has_read,
-        }
-    }
-}
-
 /// The rows one turn owns, handed from the start of the turn to its end: the
 /// driver's (`TurnRecord`).
 #[derive(Debug, Clone)]
 pub(super) struct OpenTurn {
     pub record: TurnRecord,
-    /// The user row this turn opened with. The prompt's history stops just
-    /// before it, because the loop appends the current message itself.
-    #[cfg(test)]
-    pub user_seq: i64,
     /// Set when the assistant row already had text: a continuation after an
     /// approved operation appends to the same bubble rather than opening a
     /// new one, which is what the UI draws.
     pub appending: bool,
-    /// The automatic title this turn gave the conversation — set only on the
-    /// first message, which is the one turn an LLM title may follow.
-    #[cfg(test)]
-    pub auto_title: Option<String>,
 }
 
 /// The first line of the first user message, as the conversation's name.
@@ -515,163 +492,13 @@ pub(super) async fn begin_turn(
 
     Some(OpenTurn {
         record: TurnRecord { session_id, assistant_message_id },
-        #[cfg(test)]
-        user_seq,
         appending,
-        #[cfg(test)]
-        auto_title: title,
     })
 }
 
 // ---------------------------------------------------------------------------
 // A short name from the model, after the first answer
 // ---------------------------------------------------------------------------
-
-/// `AI_CHAT_LLM_TITLES`: after a conversation's first answer, ask the same
-/// model for a short title. Off by default — it is one more request on the
-/// GPU the answer just used, and the automatic title already exists.
-#[cfg(test)]
-fn llm_titles_enabled() -> bool {
-    crate::common::env::env_opt_in("AI_CHAT_LLM_TITLES")
-}
-
-/// The answer is already on screen; this only holds back the "done". A model
-/// that cannot name a conversation in this long is not going to.
-#[cfg(test)]
-const LLM_TITLE_TIMEOUT: Duration = Duration::from_secs(12);
-
-/// What is asked for is 12 characters; a little over is still a title, a
-/// sentence is not.
-#[cfg(test)]
-const LLM_TITLE_MAX_CHARS: usize = 24;
-
-/// How much of the question and the answer the naming request carries.
-#[cfg(test)]
-const LLM_TITLE_CONTEXT_CHARS: usize = 400;
-
-#[cfg(test)]
-const LLM_TITLE_INSTRUCTION: &str = "あなたは会話に短いタイトルを付ける係です。\
-次の質問と回答の内容を表すタイトルを、質問と同じ言語で 12 文字以内で 1 つだけ書いてください。\
-タイトルだけを 1 行で返し、引用符・句点・説明は付けないでください。";
-
-/// The model's reply as a title, or `None` when it is not one.
-///
-/// Models wrap the answer in quotes, prefix it with "タイトル:", or add a
-/// trailing full stop; all of that goes. What is left has to be one short
-/// line — anything longer is a model that did not follow the instruction,
-/// and the automatic title stays.
-#[cfg(test)]
-fn clean_llm_title(reply: &str) -> Option<String> {
-    let line = reply.lines().map(str::trim).find(|line| !line.is_empty())?;
-    let mut title = line.to_string();
-    for prefix in ["タイトル:", "タイトル：", "Title:", "title:"] {
-        if let Some(rest) = title.strip_prefix(prefix) {
-            title = rest.trim().to_string();
-        }
-    }
-    let quotes: &[char] = &['"', '\'', '「', '」', '『', '』', '“', '”', '*', '#', '`'];
-    let title = title
-        .trim_matches(|ch: char| quotes.contains(&ch) || ch.is_whitespace())
-        .trim_end_matches(['。', '.', '．'])
-        .trim()
-        .to_string();
-    let length = title.chars().count();
-    (length > 0 && length <= LLM_TITLE_MAX_CHARS).then_some(title)
-}
-
-#[cfg(test)]
-fn clip_chars(text: &str, limit: usize) -> String {
-    text.chars().take(limit).collect()
-}
-
-/// Rename a conversation after its first answer, when that is turned on.
-///
-/// Runs before the turn's "done" so the new title reaches the client on the
-/// same stream (it stops reading at "done"). Every failure — the setting is
-/// off, the model is slow, the reply is not a title, the user renamed the
-/// conversation meanwhile — leaves the automatic title as it is.
-#[cfg(test)]
-pub(super) async fn name_first_turn(
-    state: &ServerChat,
-    uid: u32,
-    record: Option<&OpenTurn>,
-    client: &crate::common::llm::LlmClient,
-    question: &str,
-    answer: &str,
-    tx: &mpsc::Sender<Value>,
-) {
-    let Some(record) = record else {
-        return;
-    };
-    let Some(auto_title) = record.auto_title.as_deref() else {
-        return;
-    };
-    if !llm_titles_enabled() || answer.trim().is_empty() {
-        return;
-    }
-    let messages = vec![
-        json!({"role": "system", "content": LLM_TITLE_INSTRUCTION}),
-        json!({
-            "role": "user",
-            "content": format!(
-                "質問:\n{}\n\n回答:\n{}",
-                clip_chars(question.trim(), LLM_TITLE_CONTEXT_CHARS),
-                clip_chars(answer.trim(), LLM_TITLE_CONTEXT_CHARS),
-            ),
-        }),
-    ];
-    // A title needs no thought: off where the model can stop, the least
-    // where it cannot (chat-features-2026-10-22.md T, decision 11).
-    let client = client.clone().with_thinking(crate::common::thinking::ThinkingAsk::Least);
-    let reply = match tokio::time::timeout(
-        LLM_TITLE_TIMEOUT,
-        chat_once(state, &client, uid, messages, None, false, None, None),
-    )
-    .await
-    {
-        Ok(Ok(reply)) => reply,
-        Ok(Err(error)) => {
-            tracing::debug!(%error, "AI chat: the model could not name the conversation");
-            return;
-        }
-        Err(_) => {
-            tracing::debug!("AI chat: naming the conversation timed out");
-            return;
-        }
-    };
-    let Some(title) = clean_llm_title(&reply.content) else {
-        return;
-    };
-    match state
-        .app.ai_chat_store
-        .replace_auto_title(&record.record.session_id, uid, auto_title, &title)
-    {
-        Ok(true) => {
-            let named = LoopEvent::Session { session_id: record.record.session_id.clone(), user_seq: None, assistant_seq: None, row_id: None, title: Some(title), camera: None };
-            let _ = tx.send(named.into_value()).await;
-        }
-        Ok(false) => {}
-        Err(error) => tracing::warn!(%error, "AI chat: saving the model's title failed"),
-    }
-}
-
-/// The turns before this one, as the server kept them, for the loop to fit to
-/// the window (`turn_loop::TurnInput::previous`).
-///
-/// `before_seq` is the row the loop is about to send itself, so the current
-/// message is not handed to the model twice. `AI_CHAT_HISTORY_MESSAGES` is
-/// the most it reads.
-#[cfg(test)]
-pub(super) fn read_history(state: &ServerChat, session_id: &str, before_seq: i64) -> Vec<Prior> {
-    let limit = chat_history_messages();
-    match state.app.ai_chat_store.history_for_prompt(session_id, before_seq, limit) {
-        Ok(entries) => entries.into_iter().map(|entry| Prior { role: entry.role.as_str(), content: entry.content }).collect(),
-        Err(error) => {
-            tracing::warn!(%error, "AI chat: reading the conversation history failed");
-            Vec::new()
-        }
-    }
-}
 
 /// A JSON array column, or `None` when there is nothing in it.
 fn array_column(items: &[Value]) -> Option<Value> {
@@ -775,18 +602,6 @@ pub(super) enum CardOutcome<'a> {
     Answered(&'a Value),
     /// A question gone past with a message from the composer.
     Skipped,
-}
-
-/// Writes how a card was answered, as a follow-up of a turn reports it
-/// (`CardRecord`), into the conversation's record.
-#[cfg(test)]
-pub(super) fn record_answer(state: &ServerChat, record: &CardRecord) {
-    let outcome = match &record.answer {
-        CardAnswer::Rejected => CardOutcome::Rejected,
-        CardAnswer::Answered(answers) => CardOutcome::Answered(answers),
-        CardAnswer::Skipped => CardOutcome::Skipped,
-    };
-    record_card_outcome(state, record.session_id.as_deref(), &record.operation_id, outcome);
 }
 
 /// The first of `values` that is a list.
@@ -1005,24 +820,6 @@ mod tests {
     }
 
     #[test]
-    fn a_model_title_loses_its_quotes_prefix_and_full_stop() {
-        assert_eq!(clean_llm_title("「京都の紅葉めぐり」").as_deref(), Some("京都の紅葉めぐり"));
-        assert_eq!(clean_llm_title("タイトル: Rust の所有権。\n").as_deref(), Some("Rust の所有権"));
-        assert_eq!(clean_llm_title("\n\n\"Trip plan\"").as_deref(), Some("Trip plan"));
-        assert_eq!(clean_llm_title("**写真の整理**").as_deref(), Some("写真の整理"));
-    }
-
-    #[test]
-    fn a_reply_that_is_not_a_title_keeps_the_automatic_one() {
-        assert_eq!(clean_llm_title(""), None);
-        assert_eq!(clean_llm_title("「」"), None);
-        assert_eq!(
-            clean_llm_title("この会話は京都の紅葉の見頃と、おすすめの寺院の回り方についての相談です。"),
-            None
-        );
-    }
-
-    #[test]
     fn continuing_a_turn_concatenates_its_trace_onto_the_previous_one() {
         let merged = concat_arrays(Some(json!([1, 2])), Some(json!([3])));
         assert_eq!(merged, Some(json!([1, 2, 3])));
@@ -1096,9 +893,6 @@ mod turn_guard_tests {
         assert!(!stop.is_cancelled());
         assert!(turns.stop("session-stop", 1000));
         assert!(stop.is_cancelled());
-        let seen = run_turn_stoppable(stop, async { turn_stopped() }).await;
-        assert!(seen, "the turn's task sees the stop");
-        assert!(!turn_stopped(), "outside a turn nothing is stopped");
         drop(turn);
         assert!(!turns.stop("session-stop", 1000));
     }
@@ -1146,105 +940,6 @@ mod turn_guard_tests {
         assert!(!turns.stop_operation("op-1", 1000), "a finished run is no longer listed");
     }
 
-    fn pid_alive(pid: i32) -> bool {
-        // A zombie is gone for this purpose: its program has been killed.
-        std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .map(|stat| !stat.rsplit(") ").next().unwrap_or("").starts_with('Z'))
-            .unwrap_or(false)
-    }
-
-    /// CS1: a program that never ends by itself is killed, with its group, by
-    /// the stop of the turn, and the call says it was stopped.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_stop_kills_the_program_a_call_waits_on() {
-        let dir = std::env::temp_dir().join(format!("chat-stop-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let pid_file = dir.join("pid");
-        let child_file = dir.join("child");
-        let stop = tokio_util::sync::CancellationToken::new();
-        let script = format!("echo $$ > {}; sleep 300 & echo $! > {}; wait", pid_file.display(), child_file.display());
-        let work = run_turn_stoppable(stop.clone(), async move {
-            unless_turn_stopped(async {
-                let mut command = tokio::process::Command::new("sh");
-                command.args(["-c", &script]);
-                crate::common::process::run_capped(command, std::time::Duration::from_secs(300), 1024)
-                    .await
-                    .map(|_| ())
-                    .map_err(|error| ToolError::from(error.to_string()))
-            })
-            .await
-        });
-        let task = tokio::spawn(work);
-        let read_pid = |file: &std::path::Path| {
-            std::fs::read_to_string(file).ok().and_then(|text| text.trim().parse::<i32>().ok())
-        };
-        let (mut leader, mut grandchild) = (None, None);
-        for _ in 0..100 {
-            (leader, grandchild) = (read_pid(&pid_file), read_pid(&child_file));
-            if leader.is_some() && grandchild.is_some() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        let (leader, grandchild) = (leader.expect("the program started"), grandchild.expect("and its child"));
-        assert!(pid_alive(leader) && pid_alive(grandchild));
-        stop.cancel();
-        let outcome = tokio::time::timeout(std::time::Duration::from_secs(5), task)
-            .await
-            .expect("the call ended at the stop")
-            .unwrap();
-        assert_eq!(outcome.unwrap_err().message, super::STOPPED_TOOL_ERROR);
-        for _ in 0..100 {
-            if !pid_alive(leader) && !pid_alive(grandchild) {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        assert!(!pid_alive(leader), "the program was killed");
-        assert!(!pid_alive(grandchild), "and what it started");
-        std::fs::remove_dir_all(&dir).ok();
-    }
-
-    /// CS1: a call that comes after the stop does not start.
-    #[tokio::test]
-    async fn a_call_after_the_stop_does_not_start() {
-        let stop = tokio_util::sync::CancellationToken::new();
-        stop.cancel();
-        let started = std::sync::atomic::AtomicBool::new(false);
-        let outcome = run_turn_stoppable(stop, unless_turn_stopped(async {
-            started.store(true, std::sync::atomic::Ordering::SeqCst);
-            Ok(())
-        }))
-        .await;
-        assert!(outcome.is_err() && !started.load(std::sync::atomic::Ordering::SeqCst));
-        // Outside a turn nothing is stopped.
-        assert!(unless_turn_stopped(async { Ok(1) }).await.is_ok());
-    }
-
-    /// SD-42: a turn started from a session is stopped the moment the session
-    /// is not one any more, even if nobody called stop.
-    #[tokio::test]
-    async fn a_turn_stops_when_its_session_ends() {
-        let alive = Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let session_alive: SessionAlive = {
-            let alive = alive.clone();
-            Arc::new(move || alive.load(std::sync::atomic::Ordering::SeqCst))
-        };
-        let stop = tokio_util::sync::CancellationToken::new();
-        run_turn_bound(stop.clone(), Some(session_alive), async {
-            assert!(!turn_stopped(), "the session holds");
-            alive.store(false, std::sync::atomic::Ordering::SeqCst);
-            assert!(turn_stopped(), "the session ended: the next step is not taken");
-            tokio::time::timeout(std::time::Duration::from_secs(1), until_turn_stopped())
-                .await
-                .expect("a tool that is running is let go of");
-        })
-        .await;
-        assert!(stop.is_cancelled());
-        // No session to look at: only the stop flag counts.
-        let plain = tokio_util::sync::CancellationToken::new();
-        assert!(!run_turn_bound(plain, None, async { turn_stopped() }).await);
-    }
 }
 
 #[cfg(test)]

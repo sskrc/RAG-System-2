@@ -581,7 +581,7 @@ mod hidden_name_tests {
             let state = state.clone();
             async move {
                 let call = ToolCall { id: "r".into(), name: "read_file".into(), arguments: json!({"target": path}) };
-                dispatch_tool(&state, 1000, &call, 1, "/", &TurnModels::for_test(&state), None, language::Language::Ja).await.unwrap_err()
+                run_file_tool(&state, 1000, &call, "/").await.unwrap_err()
             }
         };
         assert_eq!(read("/shared/secret.txt").await.message, read("/shared/nothing.txt").await.replace("nothing", "secret"));
@@ -591,7 +591,7 @@ mod hidden_name_tests {
             let state = state.clone();
             async move {
                 let call = ToolCall { id: "w".into(), name: "write_file".into(), arguments: json!({"target": path, "content": "x"}) };
-                dispatch_tool(&state, 1000, &call, 1, "/", &TurnModels::for_test(&state), None, language::Language::Ja).await
+                run_file_tool(&state, 1000, &call, "/").await
             }
         };
         assert_eq!(write("/shared/secret.txt").await.unwrap_err(), write("/shared/nothing.txt").await.unwrap_err());
@@ -685,16 +685,7 @@ mod create_directory_tests {
     #[tokio::test]
     async fn the_tool_asks_before_creating_and_skips_the_card_when_it_exists() {
         let state = state_with_bob();
-        let proposed = dispatch_tool(
-            &state,
-            12000,
-            &call("create_directory", json!({"target": "/bob/a/b"})),
-            1,
-            "/",
-            &TurnModels::for_test(&state),
-            None,
-            language::Language::Ja,
-        )
+        let proposed = run_file_tool(&state, 12000, &call("create_directory", json!({"target": "/bob/a/b"})), "/")
         .await
         .unwrap();
         let pending = proposed.pending_operation.expect("pending");
@@ -702,17 +693,8 @@ mod create_directory_tests {
         assert_eq!(pending["preview"]["directories"], json!(["/bob/a", "/bob/a/b"]));
         assert!(resolve_inode_by_path(&state, "/bob/a", 12000).await.is_err());
 
-        execute_pending_operation(&state, 12000, &pending).await.unwrap();
-        let existing = dispatch_tool(
-            &state,
-            12000,
-            &call("create_directory", json!({"target": "/bob/a/b"})),
-            2,
-            "/",
-            &TurnModels::for_test(&state),
-            None,
-            language::Language::Ja,
-        )
+        execute_card(&state, 12000, &pending).await.unwrap();
+        let existing = run_file_tool(&state, 12000, &call("create_directory", json!({"target": "/bob/a/b"})), "/")
         .await
         .unwrap();
         assert!(existing.pending_operation.is_none());
@@ -738,16 +720,7 @@ mod create_directory_tests {
         assert!(err.contains("Path too long"), "{err}");
 
         let too_deep = deep(20);
-        let proposed = dispatch_tool(
-            &state,
-            12000,
-            &call("create_directory", json!({"target": too_deep})),
-            1,
-            "/",
-            &TurnModels::for_test(&state),
-            None,
-            language::Language::Ja,
-        )
+        let proposed = run_file_tool(&state, 12000, &call("create_directory", json!({"target": too_deep})), "/")
         .await;
         match proposed {
             Err(err) => assert!(err.contains("Path too long"), "{err}"),
@@ -803,16 +776,7 @@ mod create_directory_tests {
         assert_eq!(into.path, "/bob/2026/clip.mp4");
 
         // The card says where the file goes.
-        let proposed = dispatch_tool(
-            &state,
-            12000,
-            &call("move_file", json!({"target": "/bob/clip.mp4", "destination": "/bob/2026"})),
-            1,
-            "/",
-            &TurnModels::for_test(&state),
-            None,
-            language::Language::Ja,
-        )
+        let proposed = run_file_tool(&state, 12000, &call("move_file", json!({"target": "/bob/clip.mp4", "destination": "/bob/2026"})), "/")
         .await
         .unwrap();
         let pending = proposed.pending_operation.expect("pending");
@@ -835,46 +799,19 @@ mod create_directory_tests {
     #[tokio::test]
     async fn write_file_checks_the_folder_before_asking() {
         let state = state_with_bob();
-        let err = dispatch_tool(
-            &state,
-            12000,
-            &call("write_file", json!({"target": "/bob/new/readme.md", "content": "x"})),
-            1,
-            "/",
-            &TurnModels::for_test(&state),
-            None,
-            language::Language::Ja,
-        )
+        let err = run_file_tool(&state, 12000, &call("write_file", json!({"target": "/bob/new/readme.md", "content": "x"})), "/")
         .await
         .err()
         .unwrap();
         assert!(err.contains("create_directory"), "{err}");
 
-        let err = dispatch_tool(
-            &state,
-            10000,
-            &call("write_file", json!({"target": "/bob/readme.md", "content": "x"})),
-            1,
-            "/",
-            &TurnModels::for_test(&state),
-            None,
-            language::Language::Ja,
-        )
+        let err = run_file_tool(&state, 10000, &call("write_file", json!({"target": "/bob/readme.md", "content": "x"})), "/")
         .await
         .err()
         .unwrap();
         assert!(err.contains("write access denied"), "{err}");
 
-        let ok = dispatch_tool(
-            &state,
-            12000,
-            &call("write_file", json!({"target": "/bob/readme.md", "content": "x"})),
-            1,
-            "/",
-            &TurnModels::for_test(&state),
-            None,
-            language::Language::Ja,
-        )
+        let ok = run_file_tool(&state, 12000, &call("write_file", json!({"target": "/bob/readme.md", "content": "x"})), "/")
         .await
         .unwrap();
         assert!(ok.pending_operation.is_some());
@@ -916,19 +853,10 @@ mod create_directory_tests {
     #[tokio::test]
     async fn write_file_card_carries_the_resolved_path() {
         let state = state_with_bob();
-        let proposed = dispatch_tool(
-            &state,
-            12000,
-            &call(
+        let proposed = run_file_tool(&state, 12000, &call(
                 "write_file",
                 json!({"target": "/bob", "filename": "index.html", "content": "<p>x</p>", "overwrite": true}),
-            ),
-            1,
-            "/",
-            &TurnModels::for_test(&state),
-            None,
-            language::Language::Ja,
-        )
+            ), "/")
         .await
         .unwrap();
         let pending = proposed.pending_operation.expect("pending");
@@ -936,32 +864,14 @@ mod create_directory_tests {
         assert!(pending["arguments"].get("filename").is_none(), "{pending}");
         assert!(proposed.content.contains("/bob/index.html"), "{}", proposed.content);
 
-        let err = dispatch_tool(
-            &state,
-            12000,
-            &call("write_file", json!({"target": "/bob", "content": "x"})),
-            1,
-            "/",
-            &TurnModels::for_test(&state),
-            None,
-            language::Language::Ja,
-        )
+        let err = run_file_tool(&state, 12000, &call("write_file", json!({"target": "/bob", "content": "x"})), "/")
         .await
         .err()
         .unwrap();
         assert!(err.contains("フォルダです") && err.contains("/bob/index.html"), "{err}");
 
         // Not `/notes.txt`: a bare name is refused before anything is looked up.
-        let err = dispatch_tool(
-            &state,
-            12000,
-            &call("write_file", json!({"filename": "notes.txt", "content": "x"})),
-            1,
-            "/",
-            &TurnModels::for_test(&state),
-            None,
-            language::Language::Ja,
-        )
+        let err = run_file_tool(&state, 12000, &call("write_file", json!({"filename": "notes.txt", "content": "x"})), "/")
         .await
         .err()
         .unwrap();
@@ -972,22 +882,13 @@ mod create_directory_tests {
     async fn a_folder_given_as_a_file_says_what_to_send_instead() {
         let state = state_with_bob();
         for tool in ["read_file", "open_original_file"] {
-            let err = dispatch_tool(&state, 12000, &call(tool, json!({"target": "/bob"})), 1, "/", &TurnModels::for_test(&state), None, language::Language::Ja)
+            let err = run_file_tool(&state, 12000, &call(tool, json!({"target": "/bob"})), "/")
                 .await
                 .err()
                 .unwrap();
             assert!(err.contains("/bob はフォルダです") && err.contains("list_files"), "{tool}: {err}");
         }
-        let err = dispatch_tool(
-            &state,
-            12000,
-            &call("edit_file_replace", json!({"target": "/bob", "search": "a", "replace": "b"})),
-            1,
-            "/",
-            &TurnModels::for_test(&state),
-            None,
-            language::Language::Ja,
-        )
+        let err = run_file_tool(&state, 12000, &call("edit_file_replace", json!({"target": "/bob", "search": "a", "replace": "b"})), "/")
         .await
         .err()
         .unwrap();
@@ -1021,7 +922,7 @@ mod document_read_tests {
 
     async fn call(state: &ServerChat, tool: &str, path: &str) -> Result<ToolResult, ToolError> {
         let call = ToolCall { id: "r".into(), name: tool.into(), arguments: json!({"target": path}) };
-        dispatch_tool(state, OWNER, &call, 1, "/", &TurnModels::for_test(state), None, language::Language::Ja).await
+        run_file_tool(state, OWNER, &call, "/").await
     }
 
     /// A PDF, a docx and a text file of the storage are read as their words by

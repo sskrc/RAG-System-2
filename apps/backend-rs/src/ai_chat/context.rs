@@ -1,23 +1,16 @@
 //! What the server runs the chat with: the shared handles, and what the server
-//! keeps between calls (architecture-review-2026-10-10.md AR-7). The loop has
-//! its own (`loop_context.rs`: `ChatContext` and `ChatState`, which hold what
-//! it needs and nothing of the server's); these hold those, and the rest: the
-//! registries of the turns running now, the uploads being staged, the
-//! recordings being transcribed and the files the models read, made once with
-//! the handles and held by the API's state, so a test makes its own and a
-//! reader sees whose they are.
+//! keeps between calls (architecture-review-2026-10-10.md AR-7): the registries
+//! of the turns running now, the uploads being staged, the recordings being
+//! transcribed and the files the models read, made once with the handles and
+//! held by the API's state, so a test makes its own and a reader sees whose
+//! they are. The chat's turns run on AI-Router; nothing of a loop is held here.
 
 use super::*;
 
 /// The server's chat state. One is made with the API's state; a test makes its
-/// own. The tests of the loop that runs here read it as the loop's state
-/// (`Deref`); the server's own code reads what it keeps.
-#[cfg_attr(not(test), derive(Default))]
+/// own.
+#[derive(Default)]
 pub struct ServerState {
-    /// The loop's state, for the tests of the loop (the chat's turns run on
-    /// AI-Router).
-    #[cfg(test)]
-    pub core: Arc<ChatState>,
     /// The turns running now, by conversation, and who started them.
     pub(super) active_turns: ActiveTurns,
     /// The running turns' events, for a reader who comes back.
@@ -33,33 +26,6 @@ pub struct ServerState {
     pub(super) router_sessions: super::router_turn::RouterSessions,
     /// What a card's click said when it failed to run, for the turn that follows.
     pub(super) failed_clicks: super::router_cards::FailedClicks,
-}
-
-#[cfg(test)]
-impl Default for ServerState {
-    fn default() -> Self {
-        // The loop's state over what the environment says (`EnvDeployment`).
-        let core = Arc::new(ChatState::new(Arc::new(super::deployment_env::EnvDeployment)));
-        Self {
-            core,
-            active_turns: Default::default(),
-            live_turns: Default::default(),
-            reads: Default::default(),
-            upload_slots: Default::default(),
-            voice_inputs: Default::default(),
-            router_sessions: Default::default(),
-            failed_clicks: Default::default(),
-        }
-    }
-}
-
-#[cfg(test)]
-impl std::ops::Deref for ServerState {
-    type Target = ChatState;
-
-    fn deref(&self) -> &ChatState {
-        &self.core
-    }
 }
 
 impl ServerState {
@@ -85,9 +51,8 @@ impl ServerState {
 /// The server's chat handles: the shared ones (`AppContext`: the tree, the
 /// files, the stores, the jobs), the register of what answers, the settings,
 /// the cards waiting for a click and the conversations' files. The chat's turns
-/// run on AI-Router, so nothing of a loop's own is held here outside the tests
-/// of the loop that runs here (`core`, a `ChatContext`, which then reads as
-/// this does: `Deref`). Cloned where a turn moves to a task of its own.
+/// run on AI-Router, so nothing of a loop's own is held here. Cloned where a
+/// turn moves to a task of its own.
 #[derive(Clone)]
 pub struct ServerChat {
     /// The server's shared handles.
@@ -101,17 +66,6 @@ pub struct ServerChat {
     pub pending: Arc<super::server_ports::SqlitePending>,
     /// The conversations' files: rows in the store, bytes in the pools.
     pub chat_files: Arc<super::server_ports::PoolChatFiles>,
-    #[cfg(test)]
-    core: ChatContext,
-}
-
-#[cfg(test)]
-impl std::ops::Deref for ServerChat {
-    type Target = ChatContext;
-
-    fn deref(&self) -> &ChatContext {
-        &self.core
-    }
 }
 
 impl ServerChat {
@@ -120,48 +74,6 @@ impl ServerChat {
     pub fn new(app: AppContext, chat: Arc<ServerState>) -> Self {
         let pending = Arc::new(super::server_ports::SqlitePending { store: app.ai_chat_store.clone() });
         let chat_files = Arc::new(super::server_ports::PoolChatFiles { store: app.ai_chat_store.clone(), storage: app.storage.clone() });
-        #[cfg(test)]
-        let core = ChatContext {
-            chat: chat.core.clone(),
-            settings: app.settings.clone(),
-            clients: app.clients.clone(),
-            // The loop runs in tests only (the chat's turns run on AI-Router):
-            // it is given no model state of its own.
-            llm_models: Arc::new(ChatCatalog::refusing()),
-            llm_slots: Default::default(),
-            row_choice: Default::default(),
-            liveness: app.liveness.clone(),
-            pending: pending.clone(),
-            chat_files: chat_files.clone(),
-            own: Arc::new(super::server_ports::ServerHosts { app: app.clone(), chat: chat.clone() }),
-            code_files: Arc::new(super::server_ports::NoCodeFiles),
-            images: Arc::new(super::server_ports::ServerImages),
-        };
-        Self {
-            liveness: app.liveness.clone(),
-            settings: app.settings.clone(),
-            pending,
-            chat_files,
-            app,
-            chat,
-            #[cfg(test)]
-            core,
-        }
-    }
-
-    /// The loop's context made of the server's, which a loop that holds only
-    /// the loop's handles gives back (`OwnHosts`): the server's own side of the
-    /// chat is built over it.
-    #[cfg(test)]
-    pub fn over(core: &ChatContext, app: &AppContext, chat: &Arc<ServerState>) -> Self {
-        let mut made = Self::new(app.clone(), chat.clone());
-        made.core = core.clone();
-        made
-    }
-
-    /// The loop's context.
-    #[cfg(test)]
-    pub fn core(&self) -> &ChatContext {
-        &self.core
+        Self { liveness: app.liveness.clone(), settings: app.settings.clone(), pending, chat_files, app, chat }
     }
 }

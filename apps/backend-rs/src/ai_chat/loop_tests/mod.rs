@@ -1,9 +1,0 @@
-//! The tests of what moved to `ai_harness` that need the server around them (the
-//! stores, the pools, the tree): they run here, through the harness's public
-//! items (`use crate::ai_chat::*`).
-
-pub mod driver;
-pub mod llm_calls;
-pub mod mcp;
-pub mod run_code;
-pub mod searxng;

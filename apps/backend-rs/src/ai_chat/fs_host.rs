@@ -257,7 +257,7 @@ impl FsHost {
     }
 
     /// One call of a tool, as its result: what the built-in tool answered.
-    async fn run_tool(&self, tool: FileTool, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
+    pub(super) async fn run_tool(&self, tool: FileTool, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
         let state = &self.state;
         let uid = self.uid;
         let selected_parent_path = self.selected_parent_path.as_str();
@@ -949,7 +949,7 @@ impl HostTools for FsHost {
 
 /// The run of a card of a tool of the files, after its click. The tools whose
 /// calls are not cards have nothing to run.
-async fn execute_file_operation(state: &ServerChat, uid: u32, tool: FileTool, operation: &Value) -> Result<Value, ToolError> {
+pub(super) async fn execute_file_operation(state: &ServerChat, uid: u32, tool: FileTool, operation: &Value) -> Result<Value, ToolError> {
     match tool {
         FileTool::EditFileReplace
         | FileTool::EditFileLines
@@ -971,9 +971,31 @@ async fn execute_file_operation(state: &ServerChat, uid: u32, tool: FileTool, op
     }
 }
 
+/// A call of a tool of the files as the files' app runs it (no turn around it),
+/// for the tests of what the tools guarantee: the ACL, the hidden names, the
+/// checks before an edit, the cards they make.
+#[cfg(test)]
+pub(super) async fn run_file_tool(state: &ServerChat, uid: u32, call: &ToolCall, selected_parent_path: &str) -> Result<ToolResult, ToolError> {
+    let Some(tool) = FileTool::named(&call.name) else {
+        return Err(ToolError::final_error(format!("Unknown tool: {}", call.name)));
+    };
+    let host = FsHost::for_router_turn(state, uid, None, None, Default::default(), selected_parent_path);
+    if let Some(refused) = host.refusal(tool) {
+        return Err(refused);
+    }
+    host.run_tool(tool, call, 1).await
+}
+
+/// The click on a card of the files, as the files' app runs it: what the card
+/// pinned, run.
+#[cfg(test)]
+pub(super) async fn execute_card(state: &ServerChat, uid: u32, pending: &Value) -> Result<Value, ToolError> {
+    let tool = FileTool::named(field_str(pending, "kind").unwrap_or("")).ok_or_else(|| ToolError::final_error("kind is required"))?;
+    execute_file_operation(state, uid, tool, pending).await
+}
+
 #[cfg(test)]
 mod tests {
-    use crate::ai_chat::loop_tests::driver::recording_model;
     use super::*;
     use crate::api::test_support::{make_inode, test_chat};
     use crate::common::inode::Permission;
@@ -990,18 +1012,35 @@ mod tests {
         state
     }
 
-    fn call(name: &str, arguments: Value) -> ToolCall {
-        ToolCall { id: format!("call-{name}"), name: name.to_string(), arguments }
+    /// The app as a turn on the router holds it: the files' tools of `BOB`.
+    fn host(state: &ServerChat) -> FsHost {
+        FsHost::for_router_turn(state, BOB, None, None, Default::default(), "/")
     }
 
-    fn the_app(state: &ServerChat) -> HostToolSet {
-        HostToolSet::default()
-            .with_own(Arc::new(FsHost::for_router_turn(state, BOB, None, Some(&TurnModels::for_test(state).row().id), Default::default(), "/")), own_specs())
-            .unwrap()
+    /// One call of the app, in the phase it is asked in, as the router asks.
+    async fn ask(host: &FsHost, name: &str, arguments: Value, phase: HostPhase, operation_ref: Option<&str>) -> HostToolOutcome {
+        host.call(HostToolCall { call_id: format!("call-{name}"), name: name.to_string(), arguments, phase, operation_ref: operation_ref.map(str::to_string) }).await
     }
 
-    async fn run(hosts: &HostToolSet, call: &ToolCall) -> Result<ToolResult, ToolError> {
-        hosts.find(&call.name).expect("offered").run(HOST_CALL_TIMEOUT, call, 1, false, false).await
+    /// The card a call of a tool that changes something makes (`Preview`), and
+    /// the mark that pins it.
+    async fn card_of(host: &FsHost, name: &str, arguments: Value) -> (Value, String) {
+        match ask(host, name, arguments, HostPhase::Preview, None).await {
+            HostToolOutcome::Preview { card, operation_ref } => (card.fields.expect("the operation the card is"), operation_ref.expect("a mark")),
+            other => panic!("a card was expected: {other:?}"),
+        }
+    }
+
+    /// The click: the app runs what the card pinned, with the arguments the card holds.
+    async fn click(host: &FsHost, name: &str, arguments: Value, operation_ref: &str) -> HostToolOutcome {
+        ask(host, name, arguments, HostPhase::Execute, Some(operation_ref)).await
+    }
+
+    fn done_data(outcome: &HostToolOutcome) -> &Value {
+        match outcome {
+            HostToolOutcome::Done { data: Some(data), .. } => data,
+            other => panic!("an answer with fields was expected: {other:?}"),
+        }
     }
 
     /// The app offers the files' tools with what the loop asks of a tool: a
@@ -1027,22 +1066,16 @@ mod tests {
         assert_eq!(fact("present_files"), (HostApproval::None, false, false, false));
         // Every schema is the row's own.
         assert!(specs.iter().all(|spec| spec.input_schema["type"] == "object" && !spec.description.is_empty()));
-        // The apps that call the chat cannot take a name of the files'.
-        struct Thief;
-        #[async_trait::async_trait]
-        impl HostTools for Thief {
-            fn id(&self) -> &str {
-                "thief"
-            }
-            fn tools(&self) -> Vec<HostToolSpec> {
-                vec![HostToolSpec::new("read_file", "d", json!({"type": "object"}))]
-            }
-            async fn call(&self, _: HostToolCall) -> HostToolOutcome {
-                HostToolOutcome::done("")
-            }
+        // A task's child is given the files' tools by what they do: the reads
+        // to `explore`, a change only to `general` (the child's pick is the
+        // harness's, `subagent`, by these facts).
+        for read in ["search_rag", "search_files", "list_files", "list_chat_files", "read_file", "grep_files"] {
+            let (approval, reads, ..) = fact(read);
+            assert!(reads && approval == HostApproval::None, "{read} is a read that goes unasked");
         }
-        assert_eq!(the_app(&state).with_host(Arc::new(Thief)).unwrap_err(), HostToolError::Duplicate("read_file".into()));
-        assert!(the_app(&state).find("read_file").is_some());
+        for change in ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory"] {
+            assert_eq!(fact(change).0, HostApproval::Always, "{change} is a card");
+        }
     }
 
     /// A card of the files is the card the screen has always been given: its
@@ -1052,45 +1085,26 @@ mod tests {
     #[tokio::test]
     async fn a_card_of_the_files_is_the_card_the_screen_knows() {
         let state = state_with_bob();
-        let hosts = the_app(&state);
+        let host = host(&state);
         // What is pinned: the file's absence, as the card was made.
-        let write = call("write_file", json!({"target": "/bob/a.txt", "content": "hello\n"}));
-        let result = run(&hosts, &write).await.unwrap();
-        let pending = result.pending_operation.clone().expect("a card");
+        let (pending, mark) = card_of(&host, "write_file", json!({"target": "/bob/a.txt", "content": "hello\n"})).await;
         assert_eq!(pending["kind"], "write_file");
         assert!(pending.get("approval_key").is_none(), "the kind is the key: {pending}");
-        assert_eq!(approval_key(&pending), "write_file");
         assert_eq!(pending["target"]["path"], "/bob");
         assert_eq!(pending["expected_absent"], true);
-        assert_eq!(pending["host_call"]["host"], "fs");
-        assert_eq!(pending["host_call"]["tool"], "write_file");
-        let pinned: Value = serde_json::from_str(pending["host_call"]["operation_ref"].as_str().unwrap()).unwrap();
+        let pinned: Value = serde_json::from_str(&mark).unwrap();
         assert_eq!(pinned["expected_absent"], true);
         assert_eq!(pinned["operation_id"], pending["operation_id"]);
         assert!(pinned.get("arguments").is_none() && pinned.get("preview").is_none(), "the arguments come back with the click, not with the mark: {pinned}");
-        assert_eq!(result.content, pending["preview"]["summary"], "the model is told the card's summary, as it was");
-        let shown = pending_for_screen(&pending);
-        assert!(shown["host_call"].get("operation_ref").is_none() && shown["host_call"]["host"] == "fs", "{shown}");
 
         // The click: a card runs by the app built for it, with no turn; and nothing is done before.
-        let make = |name: &str| call("create_directory", json!({"target": format!("/bob/{name}")}));
-        let card = run(&hosts, &make("a")).await.unwrap().pending_operation.unwrap();
+        let arguments = json!({"target": "/bob/a"});
+        let (_, mark) = card_of(&host, "create_directory", arguments.clone()).await;
         assert!(resolve_inode_by_path(&state, "/bob/a", BOB).await.is_err(), "nothing is made before the click");
-        let done = execute_pending_operation(&state, BOB, &card).await.unwrap();
+        let outcome = click(&FsHost::for_card(&state, BOB), "create_directory", arguments, &mark).await;
+        let done = done_data(&outcome);
         assert_eq!((done["status"].as_str(), done["action"].as_str()), (Some("executed"), Some("create_directory")), "{done}");
         assert!(resolve_inode_by_path(&state, "/bob/a", BOB).await.is_ok());
-
-        // "Always allow" by the kind runs it inside the turn; a key under the app, or the app's kind of card, does not.
-        let policy = |keys: &[&str]| ApprovalPolicy { full_access: false, auto_kinds: keys.iter().map(|key| key.to_string()).collect() };
-        let (settled, still) = settle_pending_result(&state, BOB, &policy(&["create_directory"]), None, run(&hosts, &make("b")).await.unwrap()).await;
-        assert!(still.is_none() && settled.auto_approved.as_deref() == Some("always"), "{settled:?}");
-        assert!(resolve_inode_by_path(&state, "/bob/b", BOB).await.is_ok());
-        let (_, still) = settle_pending_result(&state, BOB, &policy(&["host:fs:create_directory", HOST_TOOL_KIND]), None, run(&hosts, &make("c")).await.unwrap()).await;
-        assert!(still.is_some(), "only the kind lets it through");
-        let full = ApprovalPolicy { full_access: true, auto_kinds: Default::default() };
-        let (settled, still) = settle_pending_result(&state, BOB, &full, None, run(&hosts, &make("d")).await.unwrap()).await;
-        assert!(still.is_none() && settled.auto_approved.as_deref() == Some("full_access"));
-        assert!(resolve_inode_by_path(&state, "/bob/d", BOB).await.is_ok());
     }
 
     /// A call that finds nothing to approve answers `Done` to `Preview`: no
@@ -1099,106 +1113,60 @@ mod tests {
     #[tokio::test]
     async fn the_apps_answers_carry_what_the_tools_said() {
         let state = state_with_bob();
-        let hosts = the_app(&state);
-        let made = run(&hosts, &call("create_directory", json!({"target": "/bob/d"}))).await.unwrap();
-        execute_pending_operation(&state, BOB, &made.pending_operation.unwrap()).await.unwrap();
-        let again = run(&hosts, &call("create_directory", json!({"target": "/bob/d"}))).await.unwrap();
-        assert!(again.pending_operation.is_none() && again.error.is_none() && again.content.contains("既に"), "{again:?}");
+        let host = host(&state);
+        let arguments = json!({"target": "/bob/d"});
+        let (_, mark) = card_of(&host, "create_directory", arguments.clone()).await;
+        click(&host, "create_directory", arguments.clone(), &mark).await;
+        match ask(&host, "create_directory", arguments, HostPhase::Preview, None).await {
+            HostToolOutcome::Done { content, .. } => assert!(content.contains("既に"), "{content}"),
+            other => panic!("nothing to approve: {other:?}"),
+        }
 
         // A failure is the tool's own, retryable or not.
-        let missing = run(&hosts, &call("read_file", json!({"target": "/bob/none.txt"}))).await.unwrap_err();
-        assert!(missing.message.starts_with("path not found"), "{missing}");
-        let no_target = run(&hosts, &call("read_file", json!({}))).await.unwrap_err();
-        assert_eq!(no_target.message, "target is required");
+        match ask(&host, "read_file", json!({"target": "/bob/none.txt"}), HostPhase::Execute, None).await {
+            HostToolOutcome::Failed { message, .. } => assert!(message.starts_with("path not found"), "{message}"),
+            other => panic!("{other:?}"),
+        }
+        match ask(&host, "read_file", json!({}), HostPhase::Execute, None).await {
+            HostToolOutcome::Failed { message, .. } => assert_eq!(message, "target is required"),
+            other => panic!("{other:?}"),
+        }
 
         // A listing says its files in `raw`; present_files its files.
-        let listed = run(&hosts, &call("list_files", json!({"target": "/bob"}))).await.unwrap();
-        assert!(listed.content.contains("/bob/d"), "{}", listed.content);
-        assert!(listed.raw.as_ref().is_some_and(|raw| raw["files"].is_array()));
-        let shown = run(&hosts, &call("present_files", json!({"paths": ["/bob/d"], "note": "ここ"}))).await.unwrap();
-        assert_eq!(shown.presented_files().len(), 1);
-        assert_eq!(shown.file_count, Some(1));
-        assert!(shown.raw.is_some());
+        let listed = ask(&host, "list_files", json!({"target": "/bob"}), HostPhase::Execute, None).await;
+        match &listed {
+            HostToolOutcome::Done { content, .. } => assert!(content.contains("/bob/d"), "{content}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(done_data(&listed)["raw"]["files"].is_array());
+        let shown = ask(&host, "present_files", json!({"paths": ["/bob/d"], "note": "ここ"}), HostPhase::Execute, None).await;
+        let data = done_data(&shown);
+        assert_eq!(data["presented_files"].as_array().map(Vec::len), Some(1));
+        assert_eq!(data["file_count"], 1);
+        assert!(data.get("raw").is_some());
     }
 
-    /// A task's child is given the files' tools by what they do: `explore`
-    /// the reads, `general` all but what only the turn does (showing files).
+    /// The files' tools through the app's one door (`HostTools::call`), the way
+    /// the router uses it: a change is a card made by `Preview`, the click
+    /// runs it (`Execute` with the mark), and the folder is there only after.
+    /// (What the loop does with the card, "always allow" and the stop of the
+    /// turn, is the harness's, which its tests hold.)
     #[tokio::test]
-    async fn a_child_is_given_the_files_tools_by_what_they_do() {
-        let state = test_chat();
-        let hosts = the_app(&state);
-        let explore = subagent_tools(&state, "explore", &hosts).await.names();
-        let general = subagent_tools(&state, "general", &hosts).await.names();
-        for read in ["search_rag", "search_files", "list_files", "list_chat_files", "read_file", "grep_files"] {
-            assert!(explore.contains(&read.to_string()), "{read}");
-        }
-        for change in ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory"] {
-            assert!(!explore.contains(&change.to_string()) && general.contains(&change.to_string()), "{change}");
-        }
-        // Deferred, so named and not loaded: the child can still reach it.
-        assert!(!general.contains(&"present_files".to_string()) && !explore.contains(&"present_files".to_string()));
-        let loaded_or_named = subagent_tools(&state, "general", &hosts).await.index_lines();
-        assert!(loaded_or_named.contains("save_chat_files"), "{loaded_or_named}");
-    }
-
-    /// The whole way through a turn: the model is given the files' tools after
-    /// the table's, a change is a card that stops the turn, the click runs it,
-    /// and "always allow" for the kind lets the next one through.
-    #[tokio::test]
-    async fn a_turn_changes_the_files_through_the_app() {
-        let calls = |id: &str, name: &str, arguments: Value| json!({"tool_calls": [{"index": 0, "id": id, "function": {"name": name, "arguments": arguments.to_string()}}]});
-        let script = || vec![calls("c1", "create_directory", json!({"target": "/bob/memo"})), json!({"content": "作りました"})];
-        let state_on = |base: &str| {
-            let state = state_with_bob();
-            let mut config = state.app.settings.stored();
-            config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "row"}]).to_string()));
-            state.app.settings.save(&config).unwrap();
-            state
-        };
-        let run_turn = |state: &ServerChat, request: ChatRequest| {
-            let state = state.clone();
-            async move {
-                let (tx, mut rx) = mpsc::channel(256);
-                let models = TurnModels::resolve(&state, Some("row")).unwrap();
-                super::super::loop_tests::driver::run_chat_request(state.clone(), BOB, request, models, None, tx).await;
-                let mut events = Vec::new();
-                while let Ok(event) = rx.try_recv() {
-                    events.push(event);
-                }
-                events
-            }
-        };
-        let request = |state: &ServerChat, kinds: &[&str]| {
-            let session = state.app.ai_chat_store.create_session(BOB, None, None).unwrap();
-            ChatRequest { text: "メモを書いて".into(), session_id: Some(session.id), model_id: Some("row".into()), auto_approve_kinds: kinds.iter().map(|kind| kind.to_string()).collect(), ..Default::default() }
-        };
-
-        let (base, seen) = recording_model(script()).await;
-        let state = state_on(&base);
-        let events = run_turn(&state, request(&state, &[])).await;
-        let offered = seen.lock().unwrap()[0]["tools"].as_array().unwrap().iter().filter_map(|tool| tool.pointer("/function/name").and_then(Value::as_str)).map(str::to_string).collect::<Vec<_>>();
-        let place = |name: &str| offered.iter().position(|offered| offered == name).unwrap_or_else(|| panic!("{name} is offered: {offered:?}"));
-        assert!(place("read_file") > place("web_search") && place("create_directory") > place("read_file"), "the files' tools follow the table's: {offered:?}");
-        assert_eq!(seen.lock().unwrap().len(), 1, "the turn stops at the card");
-        let card = events.iter().find_map(|event| event.get("pending_operation").filter(|pending| !pending.is_null())).expect("a card").clone();
+    async fn a_change_of_the_files_is_a_card_and_the_click_makes_it() {
+        let state = state_with_bob();
+        let host = host(&state);
+        let arguments = json!({"target": "/bob/memo"});
+        let (card, mark) = card_of(&host, "create_directory", arguments.clone()).await;
         assert_eq!((card["kind"].as_str(), card["target"]["path"].as_str()), (Some("create_directory"), Some("/bob/memo")));
-        assert!(card["host_call"].get("operation_ref").is_none(), "the screen's copy: {card}");
-        let started = events.iter().find(|event| event["type"] == "tool_start").unwrap();
-        assert_eq!((started["tool"].as_str(), started["detail"].as_str()), (Some("create_directory"), Some("target: /bob/memo")), "{started}");
-        assert!(resolve_inode_by_path(&state, "/bob/memo", BOB).await.is_err());
-        let id = field_str(&card, "operation_id").unwrap().to_string();
-        let done = crate::ai_chat::loop_tests::driver::run_loop_operation(state.clone(), BOB, ExecuteOperationRequest { operation: json!({"operation_id": id}) }, None).await.unwrap();
-        assert_eq!(done["status"], "executed");
+        assert!(resolve_inode_by_path(&state, "/bob/memo", BOB).await.is_err(), "nothing is made by the card");
+        let outcome = click(&host, "create_directory", arguments, &mark).await;
+        assert_eq!(done_data(&outcome)["status"], "executed");
         assert!(resolve_inode_by_path(&state, "/bob/memo", BOB).await.is_ok(), "the click made it");
-
-        // "Always allow" for the kind: the folder is made inside the turn, which goes on.
-        let (base, seen) = recording_model(script()).await;
-        let state = state_on(&base);
-        let events = run_turn(&state, request(&state, &["create_directory"])).await;
-        assert_eq!(seen.lock().unwrap().len(), 2, "the turn went on");
-        let result = events.iter().find(|event| event["type"] == "tool_result" && event["tool"] == "create_directory").expect("the result");
-        assert_eq!(result["auto_approved"], "always");
-        assert!(resolve_inode_by_path(&state, "/bob/memo", BOB).await.is_ok());
+        // The same card is not run for another tool, and a mark that is not this app's is refused.
+        match click(&host, "create_directory", json!({"target": "/bob/other"}), "not a mark").await {
+            HostToolOutcome::Failed { message, retryable, .. } => assert!(message.contains("operation_ref") && !retryable, "{message}"),
+            other => panic!("{other:?}"),
+        }
     }
 
     /// What the files' tools are offered by, with the setting's switches and a
@@ -1267,7 +1235,6 @@ mod tests {
             if !spec.target_args.is_empty() {
                 assert!(spec.target_args.iter().any(|name| properties.contains_key(name)), "{}: no argument names a place", spec.name);
             }
-            assert!(ai_harness::Tool::named(&spec.name).is_none(), "{} is a built-in tool's name", spec.name);
         }
     }
 

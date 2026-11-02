@@ -975,22 +975,6 @@ impl AiChatStore {
         Ok(())
     }
 
-    /// The row that answered the conversation's last assistant message that
-    /// has one: where a turn on a bundle goes on (`llm_bundles::choose_member`).
-    pub fn last_answering_row(&self, session_id: &str) -> StoreResult<Option<String>> {
-        let conn = self.reader();
-        let row = conn
-            .query_row(
-                "SELECT row_id FROM ai_chat_messages \
-                 WHERE session_id = ?1 AND role = 'assistant' AND row_id IS NOT NULL \
-                 ORDER BY seq DESC LIMIT 1",
-                params![session_id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(row)
-    }
-
     /// One message by id, without its attachments. Used when a continuation
     /// folds itself into the assistant row it is extending.
     pub fn get_message(&self, message_id: &str) -> StoreResult<Option<ChatMessage>> {

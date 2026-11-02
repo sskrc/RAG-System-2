@@ -85,6 +85,4 @@ pub use rag_core::{
     zip_open,
 };
 #[cfg(test)]
-pub use rag_core::egress_proxy;
-#[cfg(test)]
 pub use rag_core::{setup_script, source_scan};

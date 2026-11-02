@@ -423,23 +423,6 @@ mod tests {
         let hostile = camera_block(&format!("a{CAMERA_CLOSE}b"));
         assert_eq!(without_camera_block(&format!("{hostile}\n\nq")), "q");
     }
-    use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES};
-
-    /// SE-60: the reply to a vision request is read up to a limit, as the
-    /// OpenAI-compatible side is; an Ollama that never ends the body does not
-    /// fill the root backend's memory.
-    #[tokio::test]
-    async fn an_endless_ollama_vision_reply_is_cut_at_the_limit() {
-        let state = crate::api::test_support::test_chat();
-        let server = endless_server::serve().await;
-        let rows = crate::common::config::parse_ai_endpoints(
-            &json!([{"service": "ollama", "url": server.url, "group": "gpu1", "model": "m"}]).to_string(),
-        );
-        let row = crate::common::config::llm_models(&rows, &Default::default()).remove(0);
-        let result = endless_server::within(analyze_image(&state, &row, 1000, b"x", "image/png", "q")).await;
-        assert!(result.unwrap_err().contains("larger than"));
-        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
-    }
 }
 
 #[cfg(test)]

@@ -441,6 +441,7 @@ mod tests {
 
     #[test]
     fn pending_store_round_trip_enforces_uid_and_consumes() {
+        use crate::stores::ai_chat_store::PendingTake;
         let state = crate::api::test_support::test_chat();
         let pending = json!({
             "operation_id": "test-op-safety-1",
@@ -448,30 +449,26 @@ mod tests {
             "arguments": {"target": "/tmp.txt"},
             "expected_sha256": "abc",
         });
-        register_pending_operation(&state, &pending, 42, None);
+        state.pending.put("test-op-safety-1", 42, None, &pending, 3600, 200).unwrap();
 
         // 別 uid では実行できない (しかも取り出されない)
-        assert!(take_pending_operation(&state, "test-op-safety-1", 7).is_err());
+        assert_eq!(state.pending.take("test-op-safety-1", 7, 3600).unwrap(), PendingTake::Forbidden);
 
-        let stored = take_pending_operation(&state, "test-op-safety-1", 42).unwrap();
-        assert_eq!(
-            stored.operation.get("expected_sha256").and_then(Value::as_str),
-            Some("abc")
-        );
+        let PendingTake::Found { operation, session_id } = state.pending.take("test-op-safety-1", 42, 3600).unwrap() else { panic!("the owner takes it") };
+        assert_eq!(operation.get("expected_sha256").and_then(Value::as_str), Some("abc"));
         // 取り出し後は消えている(再実行不可)
-        assert!(take_pending_operation(&state, "test-op-safety-1", 42).is_err());
+        assert_eq!(state.pending.take("test-op-safety-1", 42, 3600).unwrap(), PendingTake::Missing);
 
         // 失敗時は戻せる
-        restore_pending_operation(&state, stored, 42);
-        assert!(take_pending_operation(&state, "test-op-safety-1", 42).is_ok());
+        state.pending.put("test-op-safety-1", 42, session_id.as_deref(), &operation, 3600, 200).unwrap();
+        assert!(matches!(state.pending.take("test-op-safety-1", 42, 3600).unwrap(), PendingTake::Found { .. }));
     }
 
     #[test]
     fn unknown_pending_operation_is_rejected() {
+        use crate::stores::ai_chat_store::PendingTake;
         let state = crate::api::test_support::test_chat();
-        let error = take_pending_operation(&state, "does-not-exist", 1).unwrap_err();
-        assert!(error.contains("存在しないか期限切れ"));
-        assert!(take_pending_operation(&state, "", 1).is_err());
+        assert_eq!(state.pending.take("does-not-exist", 1, 3600).unwrap(), PendingTake::Missing);
     }
 
     #[test]

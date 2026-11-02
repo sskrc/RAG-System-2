@@ -92,12 +92,6 @@ pub struct ChatRequest {
     /// session; the server runs those at once as well.
     #[serde(default)]
     pub auto_approve_kinds: Vec<String>,
-    /// The tools of an app that calls the loop run here, for the tests of the
-    /// loop (`loop_tests::driver`): the chat's turns run on AI-Router, whose
-    /// callers' tools are the ones the stream asks for.
-    #[cfg(test)]
-    #[serde(skip)]
-    pub host_tools: ai_harness::HostToolSet,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -164,15 +158,6 @@ use ai_host_contract::*;
 pub use ai_host_contract::text::user_instructions_section;
 pub(crate) use ai_host_contract::wire::CAMERA_FRAME_MIME;
 use crate::common::language::{self, Language};
-// The entrance of the loop that runs in this process, which only its tests take.
-#[cfg(test)]
-mod loop_entry;
-#[cfg(test)]
-use loop_entry::*;
-// What only the tests of the loop read (`loop_tests`, `context.rs`, `server_ports.rs`):
-// they run it in this process. The server's own code names none of it.
-#[cfg(test)]
-use ai_harness::*;
 use media_kind::*;
 use operations::*;
 use persistence::*;
@@ -201,8 +186,6 @@ pub const CHAT_WORK_KIND: &str = "chat";
 
 #[cfg(test)]
 pub(crate) mod fake_turns;
-#[cfg(test)]
-mod loop_tests;
 #[cfg(test)]
 mod router_tests;
 
