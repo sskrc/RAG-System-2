@@ -2,7 +2,7 @@
 // `the_frontend_types_are_generated_from_the_settings`. Not to be edited:
 // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.
 
-import type { AiAssignments, AiEndpoint, ModelBundle, ToolPolicy } from '@rag-system/ai-types/aiSettings';
+import type { AiAssignments, ToolPolicy } from '@rag-system/ai-types/aiSettings';
 
 export type Language = "ja" | "en";
 
@@ -135,27 +135,10 @@ audio_separation_enabled: boolean,
  */
 ai_chat_full_access_enabled: boolean, 
 /**
- * `run_code`: model-written Python in a throwaway container
- * (chat-code-execution-2026-09-24.md). Off unless an admin turns it on.
- */
-code_sandbox_enabled: boolean, 
-/**
  * Each user's own instructions to the chat, put into every turn's
  * system prompt below the rules (chat-features-2026-10-22.md D).
  */
-ai_chat_custom_instructions_enabled: boolean, 
-/**
- * The chat's `http_request` (chat-features-2026-10-22.md O): off until
- * an admin turns it on. Anything but a plain read, and a read after the
- * conversation has read something, waits for a click.
- */
-ai_chat_http_request_enabled: boolean, 
-/**
- * The hosts a read by `http_request` may go to without a click after
- * the conversation has read something (names separated by commas or
- * spaces; `*.example.com` for the names below it).
- */
-ai_chat_http_allow_hosts: string, ai_processing_enabled: boolean, image_ai_processing_enabled: boolean, yomitoku_ocr_enabled: boolean, whisper_transcription_enabled: boolean, 
+ai_chat_custom_instructions_enabled: boolean, ai_processing_enabled: boolean, image_ai_processing_enabled: boolean, yomitoku_ocr_enabled: boolean, whisper_transcription_enabled: boolean, 
 /**
  * Which operations of the mount are written to the audit log.
  */
@@ -189,38 +172,11 @@ ai_chat_max_turns: number,
  */
 ai_chat_max_turns_per_user: number, 
 /**
- * How long a call waits for a free slot of a model row (the row's
- * `max_parallel`) before it fails. The slots go to the users in turn
- * (`llm_slots`), so a user with many calls does not hold up the rest.
- */
-ai_llm_slot_wait_seconds: number, 
-/**
- * How many read tools one reply of the model runs at once (ai-router-2026-11-01.md
- * A4): the calls that come in a row and only read (the tools of the
- * class `Read`, not the media tools) start together and their results
- * reach the model in the order they were called. Any other call ends
- * the run, and one that asks for a click is not in it. 1 runs them one
- * by one.
- */
-ai_chat_max_parallel_reads: number, 
-/**
- * How many sub-agents one `task` call runs at once, and so how many
- * `tasks` it may name.
- */
-ai_chat_max_parallel_subagents: number, 
-/**
  * What one user's jobs may hold for download at once: the outputs of the
  * ones that finished and the room the running ones were admitted for.
  * They go when downloaded or after a day. 0 turns the limit off.
  */
 user_job_downloads_max_bytes_per_user: number, 
-/**
- * The AI services: where each listens and which resource (group) it
- * occupies; a model row per model of the chat and the captions.
- * An AI service is there to take work when the table has a row for it
- * (AR-40): an empty table is a deployment with none.
- */
-ai_endpoints: Array<AiEndpoint>, 
 /**
  * Where AI-Router is, the server the AI features are asked of
  * (ai-router-2026-11-01.md C1): empty is none. What the app offers of the
@@ -256,13 +212,6 @@ ai_router_allow_plaintext: boolean,
  * take their default row (`ai_backends::AiAssignments`).
  */
 ai_assignments: AiAssignments, 
-/**
- * Rows of `ai_endpoints` the admin declares to be one model, each under
- * a name (`llm_bundles`): the chat's model menu and the assignments'
- * chat can name a bundle where they name a row, and a turn runs on the
- * member that is up and has a free slot. A bundle's id is not a row's.
- */
-ai_model_bundles: Array<ModelBundle>, 
 /**
  * Which tools the chat may offer, by provider (`builtin:files`,
  * `builtin:web`, `mcp:<server>`) and by tool; the tool's own switch
@@ -301,7 +250,7 @@ export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_exp
 export type PublicSettings = Pick<Settings, PublicSettingKey>;
 
 /** The rows the setup page leaves out (it names them in `configured_secrets`). */
-export type SecretSettingKey = 'ai_endpoints' | 'ai_router_token' | 'ai_router_worker_token' | 'oidc_client_secret' | 'backends';
+export type SecretSettingKey = 'ai_router_token' | 'ai_router_worker_token' | 'oidc_client_secret' | 'backends';
 
 /** The rows the setup sets: the settings screen sends them back unchanged. */
 export type BootSettingKey = 'mount_point' | 'api_port';
@@ -375,10 +324,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "image_upscale_enabled": true,
   "audio_separation_enabled": true,
   "ai_chat_full_access_enabled": true,
-  "code_sandbox_enabled": false,
   "ai_chat_custom_instructions_enabled": true,
-  "ai_chat_http_request_enabled": false,
-  "ai_chat_http_allow_hosts": "",
   "ai_processing_enabled": true,
   "image_ai_processing_enabled": true,
   "yomitoku_ocr_enabled": true,
@@ -392,17 +338,12 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_files_max_bytes_per_user": 21474836480,
   "ai_chat_max_turns": 16,
   "ai_chat_max_turns_per_user": 3,
-  "ai_llm_slot_wait_seconds": 600,
-  "ai_chat_max_parallel_reads": 4,
-  "ai_chat_max_parallel_subagents": 4,
   "user_job_downloads_max_bytes_per_user": 10737418240,
-  "ai_endpoints": [],
   "ai_router_url": "",
   "ai_router_token": "",
   "ai_router_worker_token": "",
   "ai_router_allow_plaintext": false,
   "ai_assignments": {},
-  "ai_model_bundles": [],
   "ai_tool_policy": {
     "providers": {},
     "tools": {}

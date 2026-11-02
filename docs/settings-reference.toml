@@ -255,42 +255,6 @@
 ## run_code が走らせるコンテナイメージ (deploy/code-sandbox/Dockerfile から setup がビルドする)
 #FS_CODE_SANDBOX_IMAGE = "rag-code-sandbox:1"
 
-## run_code 1 回の実行を打ち切るまでの秒数
-#FS_CODE_SANDBOX_TIMEOUT_SECS = "30"
-
-## run_code のコンテナに与えるメモリ上限 (MB)。swap も同値に固定する
-#FS_CODE_SANDBOX_MEMORY_MB = "1024"
-
-## run_code のコンテナに与える CPU 数 (docker --cpus)
-#FS_CODE_SANDBOX_CPUS = "1.0"
-
-## run_code のコンテナ内プロセス数の上限 (fork 爆弾よけ)
-#FS_CODE_SANDBOX_PIDS = "128"
-
-## run_code のコンテナで書ける /tmp (tmpfs) の大きさ (MB)
-#FS_CODE_SANDBOX_TMPFS_MB = "64"
-
-## run_code が作業ディレクトリ (/workspace) に書ける量 (MB)。作業ディレクトリは実行ごとの tmpfs で、渡した入力の分はこれとは別に足す
-#FS_CODE_SANDBOX_WORKSPACE_MB = "128"
-
-## run_code が /workspace/out に残した成果物を受け取る件数の上限
-#FS_CODE_SANDBOX_MAX_OUTPUT_FILES = "8"
-
-## run_code の成果物の合計バイト上限
-#FS_CODE_SANDBOX_MAX_OUTPUT_BYTES = "8388608"
-
-## run_code に渡す input_files の合計バイト上限
-#FS_CODE_SANDBOX_MAX_INPUT_BYTES = "33554432"
-
-## run_code のコンテナをサーバー全体で同時に走らせる数の上限。超えた分は 1 回分の制限時間 + 30 秒まで待ち、空かなければ断る
-#FS_CODE_SANDBOX_MAX_CONCURRENT = "2"
-
-## run_code のコンテナを 1 人が同時に走らせる数の上限 (会話・サブエージェントをまたいで数える)
-#FS_CODE_SANDBOX_MAX_CONCURRENT_PER_USER = "1"
-
-## run_code の成果物をストレージへ書き戻せるようにするか。true でも save_outputs を明示したときだけで、必ず確認待ち操作になる
-#FS_CODE_SANDBOX_SAVE_ENABLED = "false"
-
 ## ビューアとサーバーが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/services/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl/geocodingUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont / nominatim.openstreetmap.org)。geocodingUrl はサーバーが写真の GPS 座標 (小数 5 桁) を送る逆ジオコーディングの宛先で、services.geocoding=false か空欄で止まる。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示し、逆ジオコーディングも送らない
 #FS_EXTERNAL_SERVICES = ""
 
@@ -537,29 +501,11 @@
 ## yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す
 #AI_YTDLP_ALLOW_PRIVATE_URLS = "false"
 
-## AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
-#AI_CHAT_TRACE_ENABLED = "false"
-
-## トレースログのパス (絶対パス)
-#AI_CHAT_TRACE_LOG_PATH = "$RAG_CONTAINER_DATA_DIR/logs/ai_chat_trace.log"
-
-## トレースに本文を含めるか
-#AI_CHAT_TRACE_INCLUDE_TEXT = "false"
-
-## トレースのプレビュー文字数
-#AI_CHAT_TRACE_PREVIEW_CHARS = "240"
-
-## トレースログをローテーションするサイズ (バイト。世代は1つ保持するので最大2倍。0=無効)
-#AI_CHAT_TRACE_MAX_BYTES = "16777216"
-
 ## Ollama の行に context_length が無いときのコンテキスト長の下限 (モデル自身の長さをこの範囲に収める)
 #AI_OLLAMA_NUM_CTX_MIN = "8192"
 
 ## 同じく上限 (モデルが長さを言わないときはこの値)
 #AI_OLLAMA_NUM_CTX_MAX = "32768"
-
-## エージェントが 1 応答で回すツール実行の最大ステップ数
-#AI_AGENT_MAX_STEPS = "40"
 
 ## 1 ターンのプロンプトに積む過去メッセージの上限 (0=履歴なし)。実際に積むのは、窓の半分からシステムプロンプト・ツール定義・今回の発言を引いた残りに入る分
 #AI_CHAT_HISTORY_MESSAGES = "40"
@@ -569,12 +515,6 @@
 
 ## 1 度も発言のない会話を消すまでの秒数
 #AI_CHAT_EMPTY_SESSION_TTL_SECS = "3600"
-
-## 会話の最初の回答のあと、同じモデルに 12 字以内のタイトルを付けさせる (失敗したら最初の発言から作った題のまま)
-#AI_CHAT_LLM_TITLES = "false"
-
-## サブエージェント (task ツール) 1 件が回せるツール実行の最大ステップ数
-#AI_SUBAGENT_MAX_STEPS = "12"
 
 ## AI チャットの grep_files が 1 回の走査に使える最大時間 (ミリ秒)。超えた分は「一部の結果」として返す
 #AI_GREP_TOOL_TIME_BUDGET_MS = "8000"
@@ -636,32 +576,8 @@
 ## バックアップの置き場 (空=データDir配下)
 #AI_EDIT_BACKUP_DIR = ""
 
-## MCP ツール連携を有効にするか
-#AI_MCP_ENABLED = "true"
-
-## MCP サーバ定義 (JSON文字列)
-#AI_MCP_CONFIG_JSON = "{}"
-
-## MCP サーバ定義ファイルのパス
-#AI_MCP_CONFIG_PATH = ""
-
-## MCP roots 定義 (JSON)
-#AI_MCP_ROOTS_JSON = ""
-
-## MCP ツール一覧のキャッシュ秒数
-#AI_MCP_TOOL_CACHE_SECONDS = "60"
-
-## MCP 呼び出しのタイムアウト秒
-#AI_MCP_TIMEOUT_SECONDS = "20"
-
-## MCP サーバーへのつなぎを、使われないまま閉じるまでの秒
-#AI_MCP_IDLE_SECONDS = "300"
-
 ## task_queue のリース所有者名 (空=rag-index-worker。1 バックエンドに複数のインデックスワーカーをぶら下げるときだけ変える)
 #RAG_WORKER_ID = ""
-
-## チャットの web 検索 (組み込みの web_search、SearXNG を使う) を有効にするか
-#AI_WEB_SEARCH_ENABLED = "true"
 
 ## SearXNG のイメージのタグ (tag@sha256:ダイジェスト。docker.io/searxng/searxng: の後ろに付く)
 #SEARXNG_VERSION = "2026.9.20-2e624bed4@sha256:76f9ec5b3832921c8734c06c34248c9538d94a6cae0cf5e579fa5b41c8479789"
@@ -674,12 +590,6 @@
 
 ## バックエンドから見た SearXNG のURL
 #SEARXNG_URL = "http://127.0.0.1:${SEARXNG_PORT}"
-
-## SearXNG 検索のタイムアウト秒
-#SEARXNG_TIMEOUT_SECONDS = "20"
-
-## SearXNG へ送る User-Agent
-#SEARXNG_USER_AGENT = "rag-system-searxng-rust/1.0"
 
 ## 写真AI (face/clip) のデバイス選択ポリシー
 #PHOTO_AI_DEVICE_POLICY = "auto"

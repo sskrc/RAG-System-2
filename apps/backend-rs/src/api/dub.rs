@@ -50,10 +50,7 @@ mod tests {
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(parent, &name, id).unwrap();
         }
-        let mut config = state.settings.stored();
-        config.ai_endpoints = Some(Vec::new());
-        state.settings.save(&config).unwrap();
-
+        // No AI-Router is set: nothing offers a dub.
         let uuid = state.metadata.get_inode(3).unwrap().unwrap().file_uuid.clone();
         let owner = FileAccess::for_owner(&state, 1000, &uuid).unwrap();
         assert_eq!(start_dub(State(state.clone()), owner).await.status(), axum::http::StatusCode::FORBIDDEN);

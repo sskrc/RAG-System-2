@@ -110,18 +110,6 @@ FS_AUDIO_SEPARATION_ENABLED|cb|true|音の分離 (UVR のモデルでボーカ�
 FS_AI_CHAT_FULL_ACCESS_ENABLED|cb|true|AI チャットの「フルアクセス」(編集・移動・削除・取得・変換を確認なしで実行するモード) をユーザーが選べるようにするか。false なら全操作が都度確認になる。バックアップと編集前 read 強制はどちらでも効く
 FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED|cb|true|AI チャットで、利用者ごとの指示 (設定の「AI チャットへの指示」) を会話のシステムプロンプトに入れるか。指示は規則・確認待ち・セキュリティの指示より下に置かれ、確認待ちは外せない。false なら誰の指示も使わない
 FS_CODE_SANDBOX_IMAGE|cb|rag-code-sandbox:1|run_code が走らせるコンテナイメージ (deploy/code-sandbox/Dockerfile から setup がビルドする)
-FS_CODE_SANDBOX_TIMEOUT_SECS|cb|30|run_code 1 回の実行を打ち切るまでの秒数
-FS_CODE_SANDBOX_MEMORY_MB|cb|1024|run_code のコンテナに与えるメモリ上限 (MB)。swap も同値に固定する
-FS_CODE_SANDBOX_CPUS|cb|1.0|run_code のコンテナに与える CPU 数 (docker --cpus)
-FS_CODE_SANDBOX_PIDS|cb|128|run_code のコンテナ内プロセス数の上限 (fork 爆弾よけ)
-FS_CODE_SANDBOX_TMPFS_MB|cb|64|run_code のコンテナで書ける /tmp (tmpfs) の大きさ (MB)
-FS_CODE_SANDBOX_WORKSPACE_MB|cb|128|run_code が作業ディレクトリ (/workspace) に書ける量 (MB)。作業ディレクトリは実行ごとの tmpfs で、渡した入力の分はこれとは別に足す
-FS_CODE_SANDBOX_MAX_OUTPUT_FILES|cb|8|run_code が /workspace/out に残した成果物を受け取る件数の上限
-FS_CODE_SANDBOX_MAX_OUTPUT_BYTES|cb|8388608|run_code の成果物の合計バイト上限
-FS_CODE_SANDBOX_MAX_INPUT_BYTES|cb|33554432|run_code に渡す input_files の合計バイト上限
-FS_CODE_SANDBOX_MAX_CONCURRENT|cb|2|run_code のコンテナをサーバー全体で同時に走らせる数の上限。超えた分は 1 回分の制限時間 + 30 秒まで待ち、空かなければ断る
-FS_CODE_SANDBOX_MAX_CONCURRENT_PER_USER|cb|1|run_code のコンテナを 1 人が同時に走らせる数の上限 (会話・サブエージェントをまたいで数える)
-FS_CODE_SANDBOX_SAVE_ENABLED|cb|false|run_code の成果物をストレージへ書き戻せるようにするか。true でも save_outputs を明示したときだけで、必ず確認待ち操作になる
 FS_EXTERNAL_SERVICES|cb||ビューアとサーバーが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/services/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl/geocodingUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont / nominatim.openstreetmap.org)。geocodingUrl はサーバーが写真の GPS 座標 (小数 5 桁) を送る逆ジオコーディングの宛先で、services.geocoding=false か空欄で止まる。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示し、逆ジオコーディングも送らない
 FS_YOMITOKU_OCR_ENABLED|cb|true|Yomitoku OCR を有効にするか
 FS_WHISPER_TRANSCRIPTION_ENABLED|cb|true|Whisper 文字起こしを有効にするか
@@ -204,19 +192,11 @@ AI_ASSIGNMENTS|cb||AI の用途の割り当て (JSON オブジェクト: chat �
 AI_TOOL_POLICY|cb||チャットが出すツールの方針 (JSON オブジェクト: {"providers": {名前: true/false}, "tools": {名前: true/false}})。providers は提供元 (builtin:files・builtin:photos・builtin:media・builtin:web・builtin:generate・builtin:code・builtin:agent、外部 MCP は mcp:<サーバー名>)、tools はツールの名前 (外部 MCP のツールは mcp__<サーバー>__<ツール>)。ツール自身の指定が提供元の指定に勝つ。書かないものは on。出すツールを減らすだけで、各ツールの設定のスイッチ (code_sandbox_enabled など) と MCP の allowTools・denyTools が先に効く。設定画面には出さない
 AI_VECTOR_SIZE|cbi|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す
-AI_CHAT_TRACE_ENABLED|cb|false|AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
-AI_CHAT_TRACE_LOG_PATH|cb|$RAG_CONTAINER_DATA_DIR/logs/ai_chat_trace.log|トレースログのパス (絶対パス)
-AI_CHAT_TRACE_INCLUDE_TEXT|cb|false|トレースに本文を含めるか
-AI_CHAT_TRACE_PREVIEW_CHARS|cb|240|トレースのプレビュー文字数
-AI_CHAT_TRACE_MAX_BYTES|cb|16777216|トレースログをローテーションするサイズ (バイト。世代は1つ保持するので最大2倍。0=無効)
 AI_OLLAMA_NUM_CTX_MIN|cb|8192|Ollama の行に context_length が無いときのコンテキスト長の下限 (モデル自身の長さをこの範囲に収める)
 AI_OLLAMA_NUM_CTX_MAX|cb|32768|同じく上限 (モデルが長さを言わないときはこの値)
-AI_AGENT_MAX_STEPS|cb|40|エージェントが 1 応答で回すツール実行の最大ステップ数
 AI_CHAT_HISTORY_MESSAGES|cb|40|1 ターンのプロンプトに積む過去メッセージの上限 (0=履歴なし)。実際に積むのは、窓の半分からシステムプロンプト・ツール定義・今回の発言を引いた残りに入る分
 AI_CHAT_MAX_SESSIONS_PER_USER|cb|200|1 ユーザーが保持できる会話数 (超えた分は古い順に消える。ピン留めは対象外)
 AI_CHAT_EMPTY_SESSION_TTL_SECS|cb|3600|1 度も発言のない会話を消すまでの秒数
-AI_CHAT_LLM_TITLES|cb|false|会話の最初の回答のあと、同じモデルに 12 字以内のタイトルを付けさせる (失敗したら最初の発言から作った題のまま)
-AI_SUBAGENT_MAX_STEPS|cb|12|サブエージェント (task ツール) 1 件が回せるツール実行の最大ステップ数
 AI_GREP_TOOL_TIME_BUDGET_MS|cb|8000|AI チャットの grep_files が 1 回の走査に使える最大時間 (ミリ秒)。超えた分は「一部の結果」として返す
 AI_CHAT_GPU_PRIORITY|cb|true|チャット中はインデックス処理より GPU をチャットへ優先的に割り当てる
 AI_CHAT_GPU_PRIORITY_LINGER_SECONDS|cb|15|応答後も GPU 優先を保持する秒数
@@ -237,21 +217,11 @@ AI_EDIT_BACKUP_KEEP|cb|5|1 ファイルあたり保持するバックアップ�
 AI_EDIT_BACKUP_MAX_FILE_BYTES|cb|104857600|バックアップを取る 1 ファイルの上限バイト数
 AI_EDIT_BACKUP_MAX_TOTAL_BYTES|cb|536870912|バックアップ全体の上限バイト数
 AI_EDIT_BACKUP_DIR|cb||バックアップの置き場 (空=データDir配下)
-AI_MCP_ENABLED|cb|true|MCP ツール連携を有効にするか
-AI_MCP_CONFIG_JSON|cb|{}|MCP サーバ定義 (JSON文字列)
-AI_MCP_CONFIG_PATH|cb||MCP サーバ定義ファイルのパス
-AI_MCP_ROOTS_JSON|cb||MCP roots 定義 (JSON)
-AI_MCP_TOOL_CACHE_SECONDS|cb|60|MCP ツール一覧のキャッシュ秒数
-AI_MCP_TIMEOUT_SECONDS|cb|20|MCP 呼び出しのタイムアウト秒
-AI_MCP_IDLE_SECONDS|cb|300|MCP サーバーへのつなぎを、使われないまま閉じるまでの秒
 RAG_WORKER_ID|cbi||task_queue のリース所有者名 (空=rag-index-worker。1 バックエンドに複数のインデックスワーカーをぶら下げるときだけ変える)
-AI_WEB_SEARCH_ENABLED|cb|true|チャットの web 検索 (組み込みの web_search、SearXNG を使う) を有効にするか
 SEARXNG_VERSION|c|2026.9.20-2e624bed4@sha256:76f9ec5b3832921c8734c06c34248c9538d94a6cae0cf5e579fa5b41c8479789|SearXNG のイメージのタグ (tag@sha256:ダイジェスト。docker.io/searxng/searxng: の後ろに付く)
 SEARXNG_PORT|c|8080|SearXNG のポート
 SEARXNG_BASE_URL|c|http://127.0.0.1:${SEARXNG_PORT}/|SearXNG が自認する公開URL
 SEARXNG_URL|cb|http://127.0.0.1:${SEARXNG_PORT}|バックエンドから見た SearXNG のURL
-SEARXNG_TIMEOUT_SECONDS|cb|20|SearXNG 検索のタイムアウト秒
-SEARXNG_USER_AGENT|cb|rag-system-searxng-rust/1.0|SearXNG へ送る User-Agent
 PHOTO_AI_DEVICE_POLICY|ca|auto|写真AI (face/clip) のデバイス選択ポリシー
 PHOTO_IMAGE_EMBEDDING_MODEL|a|google/siglip2-base-patch16-256|画像埋め込みモデル (ai-worker の clip が読み込むモデル。多言語。RAG-System は AI-Router の答え (`/v1/engines` の clip) でこのモデル名を知り、変わると写真を索引し直す)
 PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE|ca|false|画像埋め込みモデルの読み込みで trust_remote_code を許すか

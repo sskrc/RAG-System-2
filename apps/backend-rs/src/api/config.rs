@@ -140,7 +140,7 @@ async fn apply_changes(state: &Arc<ApiState>, uid: u32, before: &Settings, after
     state.session_news.announce();
 
     // A row added or moved is asked at once, not at the next round.
-    if changed("ai_endpoints") || changed("ai_router_url") || changed("ai_router_token") {
+    if changed("ai_router_url") || changed("ai_router_token") {
         state.liveness.wake();
     }
 
