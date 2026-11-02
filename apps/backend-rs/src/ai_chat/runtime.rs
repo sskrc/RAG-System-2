@@ -255,6 +255,36 @@ mod session_end_tests {
 }
 
 #[cfg(test)]
+mod session_hold_tests {
+    use super::*;
+
+    /// What a call of the caller's tool looks at before it runs
+    /// (`router_turn::spawn_call`) is the sign-in the turn was started from
+    /// (`bind_turn_to_session`), and not the stream: a turn whose reader has
+    /// gone (a reload, a dropped connection, a reader who comes back by
+    /// `stream?after=`) goes on, and only the end of the sign-in stops it.
+    #[tokio::test]
+    async fn the_turn_is_held_by_the_sign_in_and_not_by_the_stream() {
+        let state = crate::api::test_support::test_chat();
+        let auth = state.app.admins.auth().clone();
+        // A deployment with no sign-in: the turn runs as the operator.
+        auth.set_disabled(true);
+        let stop = tokio_util::sync::CancellationToken::new();
+        let (watcher, alive) = bind_turn_to_session(&state, &stop, Some(TurnBinding::NoAuth(auth.binding())));
+        let alive = alive.expect("a turn with a binding is looked at");
+        // No reader of a stream is registered for the turn at all: it is held.
+        assert!(alive(), "nothing about the stream is looked at");
+        assert!(!stop.is_cancelled());
+        // The sign-in ending is what ends it.
+        auth.set_disabled(false);
+        assert!(!alive(), "the no-sign-in mode is over: the turn that ran as the operator is not held");
+        if let Some(watcher) = watcher {
+            watcher.abort();
+        }
+    }
+}
+
+#[cfg(test)]
 mod session_owner_tests {
     use super::*;
 
