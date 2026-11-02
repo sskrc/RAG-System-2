@@ -45,7 +45,7 @@ struct UploadMeta {
 }
 
 /// A recording sent ahead of its message (`ports::StagedFile`).
-pub(super) type StagedUpload = super::ports::StagedFile;
+pub(super) type StagedUpload = StagedFile;
 
 fn now_secs() -> i64 {
     std::time::SystemTime::now()

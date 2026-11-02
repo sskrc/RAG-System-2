@@ -2,7 +2,7 @@
 //! (chat-on-ai-router-2026-11-01.md).
 //!
 //! The screen reads the events the loop made when the loop ran in this
-//! process (`ai_harness::ScreenEvent`). AI-Router says the same events with
+//! process (`ai_host_contract::LoopEvent` and `ToolResult`). AI-Router says the same events with
 //! three differences (ai-types-turn-events-2026-11-01.md), taken up here and
 //! nowhere else:
 //!
@@ -206,8 +206,8 @@ pub(super) fn own_operation(seen: &CardSeen) -> Option<Value> {
     let fields = shown.as_object_mut()?;
     fields.insert("operation_id".to_string(), json!(seen.operation_id));
     fields.insert("approval_key".to_string(), json!(seen.approval_key));
-    fields.remove(ai_harness::HOST_CALL_FIELD);
-    fields.remove(ai_harness::EVENT_FIELDS);
+    fields.remove(HOST_CALL_FIELD);
+    fields.remove(EVENT_FIELDS);
     Some(shown)
 }
 

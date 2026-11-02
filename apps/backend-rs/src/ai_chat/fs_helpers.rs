@@ -32,7 +32,7 @@ pub(super) fn read_text_file_blocking(path: &FsPath, max_chars: usize) -> Result
 /// is an error the same call will not get past (`Failure::Final`), never its
 /// bytes as text (ai-router-finishing-2026-11-01.md).
 pub(super) async fn read_document_words(name: &str, path: &FsPath, max_chars: usize) -> Result<String, ToolError> {
-    let bytes = super::args::read_capped(path, read_tool_max_file_bytes()).await.map_err(ToolError::final_error)?;
+    let bytes = rag_core::util::read_capped_path(path, read_tool_max_file_bytes()).await.map_err(ToolError::final_error)?;
     super::attachments::document_words(name, bytes, max_chars).await.map_err(ToolError::final_error)
 }
 
@@ -1021,7 +1021,7 @@ pub(super) async fn analyze_image_at(
         });
     }
     // In words, by a model of the router's that takes images.
-    let prompt = language.image_description_prompt(query);
+    let prompt = image_description_prompt(language, query);
     let caption = super::router_vision::describe(state, uid, &copy.bytes, copy.mime, &prompt, row).await?;
     Ok(OriginalFileContent {
         text: caption,

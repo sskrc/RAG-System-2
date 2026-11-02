@@ -30,10 +30,8 @@ fn chat_model_state(settings: &crate::common::settings::Settings, state: &Server
 /// `[turns]`, the token's policy and its services), cut by the app's own policy
 /// (`ai_tool_policy`).
 fn offered_tool_names(settings: &crate::common::settings::Settings, state: &ServerChat) -> Vec<String> {
-    use super::tool_spec::Offer;
     let router = state.liveness.router();
-    let offer = Offer::new(settings, &state.liveness, &[]);
-    let files = super::fs_host::FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&offer).is_none()).map(|tool| tool.name().to_string());
+    let files = super::fs_host::FileTool::ALL.iter().copied().filter(|tool| tool.refusal(settings).is_none()).map(|tool| tool.name().to_string());
     let policy = &settings.ai_tool_policy;
     let router_tools = router.capabilities().into_iter().flat_map(|capabilities| capabilities.tools.names.iter()).filter(|name| policy.tools.get(name.as_str()) != Some(&false));
     files.chain(router_tools.cloned()).collect()

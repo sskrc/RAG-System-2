@@ -97,7 +97,7 @@ pub struct ChatRequest {
     /// callers' tools are the ones the stream asks for.
     #[cfg(test)]
     #[serde(skip)]
-    pub host_tools: HostToolSet,
+    pub host_tools: ai_harness::HostToolSet,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -159,11 +159,20 @@ use fs_host::*;
 use grep_tool::*;
 use host_schema::*;
 use live_turns::*;
-use ai_harness::{language, lines, ports};
+use ai_host_contract::lines;
+use ai_host_contract::*;
+pub use ai_host_contract::text::user_instructions_section;
+pub(crate) use ai_host_contract::wire::CAMERA_FRAME_MIME;
+use crate::common::language::{self, Language};
+// The entrance of the loop that runs in this process, which only its tests take.
+#[cfg(test)]
+mod loop_entry;
+#[cfg(test)]
+use loop_entry::*;
+// What only the tests of the loop read (`loop_tests`, `context.rs`, `server_ports.rs`):
+// they run it in this process. The server's own code names none of it.
+#[cfg(test)]
 use ai_harness::*;
-pub(crate) use ai_harness::CAMERA_FRAME_MIME;
-pub use ai_harness::user_instructions_section;
-use language::ChatPhrases;
 use media_kind::*;
 use operations::*;
 use persistence::*;
@@ -196,7 +205,4 @@ pub(crate) mod fake_turns;
 mod loop_tests;
 #[cfg(test)]
 mod router_tests;
-#[cfg(test)]
-mod test_helpers;
-#[cfg(test)]
-use test_helpers::*;
+

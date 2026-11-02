@@ -277,7 +277,7 @@ impl TurnDriver {
                 }
             }
         };
-        finish_turn(&state, turn, &outcome.ctx, &outcome.final_reply, &outcome.thinking, status);
+        finish_turn(&state, turn, &TurnResult::from(&outcome.ctx), &outcome.final_reply, &outcome.thinking, status);
     }
 }
 

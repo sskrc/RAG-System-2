@@ -8,6 +8,7 @@ import { WithChatHost } from '@rag-system/chat-ui/testing/WithChatHost';
 import { fakeChatHost } from '@rag-system/chat-ui/testing/fakeChatHost';
 import type { ToolTraceItem } from '@rag-system/chat-ui/chatTypes';
 import { CHAT_TOOLS } from '@rag-system/ai-types/chatTools';
+import { FILE_TOOLS } from '../../../types/fileTools.generated';
 import { RAG_CARD_KINDS } from '../ragCardKinds';
 
 const noop = () => undefined;
@@ -36,7 +37,7 @@ const mcpCard = (argumentsText: string): ToolTraceItem => ({
 });
 
 const view = (trace: ToolTraceItem) => (
-    <WithChatHost host={fakeChatHost({ cardKinds: RAG_CARD_KINDS })}>
+    <WithChatHost host={fakeChatHost({ cardKinds: RAG_CARD_KINDS, tools: FILE_TOOLS })}>
         <ToolTraceView
             traces={[trace]}
             isMobile={false}
@@ -60,7 +61,7 @@ describe('the kinds RAG-System draws itself', () => {
         ]) {
             expect(RAG_CARD_KINDS[kind], kind).toBeDefined();
         }
-        for (const tool of Object.keys(CHAT_TOOLS)) expect(RAG_CARD_KINDS[tool], tool).toBeDefined();
+        for (const tool of [...Object.keys(FILE_TOOLS), ...Object.keys(CHAT_TOOLS)]) expect(RAG_CARD_KINDS[tool], tool).toBeDefined();
         // An app's tool is `host_tool`, drawn by the kind its app gives it, never by RAG-System's.
         expect(RAG_CARD_KINDS.host_tool).toBeUndefined();
     });

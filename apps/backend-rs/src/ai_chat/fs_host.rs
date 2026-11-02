@@ -20,10 +20,8 @@
 //! runs on and that were fixed when the card was made.
 
 use super::*;
+use crate::common::settings::Settings;
 use crate::common::tool_policy::ToolProvider as P;
-
-/// The photo library's switch: the admin's.
-const PHOTO_EXPLORER: Switch = Switch::new(|offer| offer.settings.photo_explorer_enabled, disabled_error);
 
 /// The id by which this app's cards are run.
 pub(super) const FS_HOST_ID: &str = "fs";
@@ -68,178 +66,159 @@ impl FileTool {
     }
 
     pub(super) fn name(self) -> &'static str {
-        self.spec().name
+        self.facts().name
     }
 
-    /// Why the tool is not to be offered or run now: the same question as a
-    /// built-in tool's (`Tool::refusal`), in the three places it is asked: what
-    /// the turn offers, what a call runs, what a card runs.
-    pub(super) fn refusal(self, offer: &Offer) -> Option<ToolError> {
-        self.spec().refusal(offer, true)
+    /// Why the tool is not to be offered or run now: the admin's switch for it
+    /// is off, or the policy takes it out. What a turn offers, what a call runs
+    /// and what a card runs all ask this one question, so a tool is out in all
+    /// three or in none.
+    pub(super) fn refusal(self, settings: &Settings) -> Option<ToolError> {
+        let facts = self.facts();
+        if !(facts.switch)(settings) {
+            return Some(disabled_error(facts.name));
+        }
+        if !settings.ai_tool_policy.allows(facts.provider.key(), facts.name) {
+            return Some(ToolError::final_error(format!("{} は方針で使えません", facts.name)));
+        }
+        None
     }
 
-    /// The tool's row: the same facts as a built-in tool's.
-    pub(super) fn spec(self) -> ToolSpec {
-        use self::Sources::{AnswerOnly, Dropped, Kept};
-        use ToolClass::*;
+    /// The tool's facts.
+    pub(super) fn facts(self) -> FileToolFacts {
         match self {
-            FileTool::SearchRag => row("search_rag", P::Files, Read, Switch::ALWAYS, host_defs::search_rag, Detail::Args(&["query", "queries", "query_match", "top_k"]), Kept),
-            FileTool::SearchFiles => row("search_files", P::Files, Read, Switch::ALWAYS, host_defs::search_files, Detail::Args(&["query", "exact_name", "include_dirs", "max_results", "max_depth"]), Dropped),
-            FileTool::ListFiles => row("list_files", P::Files, Read, Switch::ALWAYS, host_defs::list_files, Detail::Args(&["target", "max_entries"]), Dropped),
-            FileTool::ListChatFiles => ToolSpec {
-                guide: &["この会話の添付 (利用者のもの・AI が作ったもの) は、path ではなく chat:<id> で指します。ターンの頭に最近のファイルの id が書かれています。全部は list_chat_files で引けます。chat:<id> は read_file・inspect_file・open_original_file・image_upscale・ffmpeg_convert・separate_audio・media_transcript・video_frames・run_code の input_files に渡せます。入力が chat:<id> で、保存先を言われていなければ、できたファイルも会話のファイルになります。"],
-                ..row("list_chat_files", P::Files, Read, Switch::ALWAYS, host_defs::list_chat_files, Detail::Args(&[]), Dropped)
-            },
-            FileTool::ReadFile => ToolSpec {
-                guide: &["read_file は start_line / end_line (または limit) で範囲を読めます。大きいファイルは範囲で読んでください。行番号付き出力の行頭「番号|」はファイルの内容ではないので、search や expected_text に含めないでください。"],
-                ..row("read_file", P::Files, Read, Switch::ALWAYS, host_defs::read_file, Detail::Args(&["target", "query", "start_line", "end_line", "limit", "max_chars"]), Dropped)
-            },
-            FileTool::OpenOriginalFile => ToolSpec {
-                guide: &["検索でヒットした画像がユーザーの探しているものか確信が持てない場合は、open_original_file で画像本体を確認してから答えてください。tool 結果に images が添付されている場合はその画像を直接確認できます。"],
-                ..row("open_original_file", P::Files, Read, Switch::ALWAYS, host_defs::open_original_file, Detail::Args(&["target", "query", "max_chars"]), Kept)
-            },
-            FileTool::InspectFile => row("inspect_file", P::Files, Read, Switch::ALWAYS, host_defs::inspect_file, Detail::Args(&["target"]), Dropped),
-            FileTool::GrepFiles => ToolSpec {
-                guide: &["ファイル本文の字句 (識別子・設定キー・固有の文言) を探すときは grep_files を使ってください。結果の path:行番号 は read_file の start_line / edit_file_lines にそのまま使えます。意味で探すときは search_rag です。"],
-                ..row(GREP_TOOL_NAME, P::Files, Read, Switch::ALWAYS, host_defs::grep_files, Detail::Args(&["pattern", "path", "glob", "max_results"]), Dropped)
-            },
-            FileTool::EditFileReplace => ToolSpec {
-                target: Some(plain_target),
-                body: &["replace", "newString", "new_string", "new"],
+            FileTool::SearchRag => file_tool("search_rag", P::Files, Role::Reads),
+            FileTool::SearchFiles => file_tool("search_files", P::Files, Role::Reads),
+            FileTool::ListFiles => file_tool("list_files", P::Files, Role::Reads),
+            FileTool::ListChatFiles => FileToolFacts { guide: &["この会話の添付 (利用者のもの・AI が作ったもの) は、path ではなく chat:<id> で指します。ターンの頭に最近のファイルの id が書かれています。全部は list_chat_files で引けます。chat:<id> は read_file・inspect_file・open_original_file・image_upscale・ffmpeg_convert・separate_audio・media_transcript・video_frames・run_code の input_files に渡せます。入力が chat:<id> で、保存先を言われていなければ、できたファイルも会話のファイルになります。"], ..file_tool("list_chat_files", P::Files, Role::Reads) },
+            FileTool::ReadFile => FileToolFacts { guide: &["read_file は start_line / end_line (または limit) で範囲を読めます。大きいファイルは範囲で読んでください。行番号付き出力の行頭「番号|」はファイルの内容ではないので、search や expected_text に含めないでください。"], ..file_tool("read_file", P::Files, Role::Reads) },
+            FileTool::OpenOriginalFile => FileToolFacts { guide: &["検索でヒットした画像がユーザーの探しているものか確信が持てない場合は、open_original_file で画像本体を確認してから答えてください。tool 結果に images が添付されている場合はその画像を直接確認できます。"], ..file_tool("open_original_file", P::Files, Role::Reads) },
+            FileTool::InspectFile => file_tool("inspect_file", P::Files, Role::Reads),
+            FileTool::GrepFiles => FileToolFacts { guide: &["ファイル本文の字句 (識別子・設定キー・固有の文言) を探すときは grep_files を使ってください。結果の path:行番号 は read_file の start_line / edit_file_lines にそのまま使えます。意味で探すときは search_rag です。"], ..file_tool(GREP_TOOL_NAME, P::Files, Role::Reads) },
+            FileTool::EditFileReplace => FileToolFacts {
                 guide: &[
                     "edit_file_replace / edit_file_lines / 既存ファイルへの write_file の前には、必ず read_file で対象ファイルの最新内容を読んでください。読まずに編集提案するとエラーになります。",
                     "edit_file_replace の search はインデント・空白の違いを自動で吸収しますが、複数箇所に一致すると失敗します。前後の行を含めて一意にしてください。確認待ち操作の preview.diff に変更差分が入るので、意図と違えば作り直してください。",
-                ],
-                ..row("edit_file_replace", P::Files, EditText, Switch::ALWAYS, host_defs::edit_file_replace, Detail::Args(&["target", "search", "old", "oldString", "replace_all"]), Dropped)
+                    ],
+                tracked: true,
+                ..file_tool("edit_file_replace", P::Files, Role::EditsText)
             },
-            FileTool::EditFileLines => ToolSpec {
-                target: Some(plain_target),
-                body: &["replacement", "new_content"],
-                ..row("edit_file_lines", P::Files, EditText, Switch::ALWAYS, host_defs::edit_file_lines, Detail::Args(&["target", "start_line", "start", "end_line", "end"]), Dropped)
-            },
-            FileTool::WriteFile => ToolSpec {
-                target: Some(write_target),
-                body: &["content", "new_content", "text"],
-                guide: &["既存ファイル全体の上書きは write_file に overwrite=true を明示した場合だけ実行できます。部分的な変更は edit_file_replace を優先してください。"],
-                ..row("write_file", P::Files, EditText, Switch::ALWAYS, host_defs::write_file, Detail::Args(&["target", "overwrite"]), Dropped)
-            },
-            FileTool::MoveFile => ToolSpec {
-                target: Some(plain_target),
-                ..row("move_file", P::Files, ChangeFiles, Switch::ALWAYS, host_defs::move_file, Detail::Args(&["target", "destination", "new_name"]), Dropped)
-            },
-            FileTool::DeleteFile => ToolSpec {
-                target: Some(plain_target),
-                ..row("delete_file", P::Files, ChangeFiles, Switch::ALWAYS, host_defs::delete_file, Detail::Args(&["target"]), Dropped)
-            },
-            FileTool::CreateDirectory => ToolSpec {
-                target: Some(directory_target_of),
-                guide: &["フォルダを作るときは create_directory を使ってください (途中のフォルダもまとめて作成されます)。まだ無いフォルダへ move_file / write_file するときは、先に create_directory で作成してください。"],
-                ..row("create_directory", P::Files, ChangeFiles, Switch::ALWAYS, host_defs::create_directory, Detail::Args(&["target"]), Dropped)
-            },
-            FileTool::PhotoSearch => ToolSpec {
+            FileTool::EditFileLines => FileToolFacts { tracked: true, ..file_tool("edit_file_lines", P::Files, Role::EditsText) },
+            FileTool::WriteFile => FileToolFacts { guide: &["既存ファイル全体の上書きは write_file に overwrite=true を明示した場合だけ実行できます。部分的な変更は edit_file_replace を優先してください。"], tracked: true, ..file_tool("write_file", P::Files, Role::EditsText) },
+            FileTool::MoveFile => FileToolFacts { tracked: true, ..file_tool("move_file", P::Files, Role::ChangesFiles) },
+            FileTool::DeleteFile => FileToolFacts { tracked: true, ..file_tool("delete_file", P::Files, Role::ChangesFiles) },
+            FileTool::CreateDirectory => FileToolFacts { guide: &["フォルダを作るときは create_directory を使ってください (途中のフォルダもまとめて作成されます)。まだ無いフォルダへ move_file / write_file するときは、先に create_directory で作成してください。"], tracked: true, ..file_tool("create_directory", P::Files, Role::ChangesFiles) },
+            FileTool::PhotoSearch => FileToolFacts {
                 guide: &[
                     "写真・動画を、画像内容、登録人物/顔、カメラ、場所、撮影日時のいずれか、またはそれらの組み合わせで探す場合は photo_search を使ってください。一般文書など画像以外も含む横断的な内容検索には search_rag を使ってください。",
                     "photo_search では異なるカテゴリ（画像内容・人物・カメラ・場所・日時）をANDで組み合わせます。同じカテゴリのOR条件は配列と *_match=any、AND条件は配列と *_match=all を使ってください。",
                     "photo_search の query/queries には「船の前」「ピースしている」など画像内容だけを入れ、人物名は people、カメラは cameras、地名・施設名は places、撮影範囲は date_from/date_to に分けてください。",
                     "例: nubia Z80 Ultraで千葉県にて佐藤と鈴木が船の前でピースしている画像は、photo_search の people=[佐藤,鈴木], people_match=all, cameras=[nubia Z80 Ultra], places=[千葉県], queries=[船の前,ピースしている], query_match=all とします。",
-                ],
-                ..row(
-                    "photo_search",
-                    P::Photos,
-                    Read,
-                    PHOTO_EXPLORER,
-                    host_defs::photo_search,
-                    Detail::Args(&["query", "queries", "query_match", "people", "people_match", "cameras", "camera_match", "places", "place_match", "date_from", "date_to", "media_type", "limit"]),
-                    AnswerOnly,
-                )
+                    ],
+                switch: |settings| settings.photo_explorer_enabled,
+                ..file_tool("photo_search", P::Photos, Role::Reads)
             },
-            FileTool::SaveChatFiles => ToolSpec {
-                defer: true,
-                guide: &["会話のファイル (利用者の添付も、generate_image / generate_music を output=chat で作ったものも) は、フォルダに保存されていません。ユーザーが保存を頼んだら save_chat_files に、list_chat_files や結果に書かれたファイルの id と保存先の parent_path を渡します。"],
-                ..row("save_chat_files", P::Files, ChangeFiles, Switch::ALWAYS, host_defs::save_chat_files, Detail::Args(&["parent_path"]), Dropped)
-            },
-            FileTool::PresentFiles => ToolSpec {
-                shown_whole: true,
-                guide: &["present_files はユーザーに見せるべきファイルだけに使ってください。"],
-                ..row("present_files", P::Files, Bookkeeping, Switch::ALWAYS, host_defs::present_files, Detail::Args(&["paths", "note"]), Dropped)
-            },
+            FileTool::SaveChatFiles => FileToolFacts { guide: &["会話のファイル (利用者の添付も、generate_image / generate_music を output=chat で作ったものも) は、フォルダに保存されていません。ユーザーが保存を頼んだら save_chat_files に、list_chat_files や結果に書かれたファイルの id と保存先の parent_path を渡します。"], defer: true, ..file_tool("save_chat_files", P::Files, Role::ChangesFiles) },
+            FileTool::PresentFiles => FileToolFacts { guide: &["present_files はユーザーに見せるべきファイルだけに使ってください。"], ..file_tool("present_files", P::Files, Role::Shows) },
         }
     }
 
-    /// The tool as the app offers it: the row's definition, and what the loop
-    /// asks of a tool by the row's class (a card for what changes something
-    /// and the card is made by `Preview`; a read counts as a read).
-    fn host_spec(self, offer: &Offer) -> HostToolSpec {
-        host_spec_of(&self.spec(), offer)
+    /// What the model is given of the tool: its name, what it is for and the
+    /// schema of its arguments.
+    pub(super) fn definition(self) -> ToolDef {
+        match self {
+            FileTool::SearchRag => host_defs::search_rag(),
+            FileTool::SearchFiles => host_defs::search_files(),
+            FileTool::ListFiles => host_defs::list_files(),
+            FileTool::ListChatFiles => host_defs::list_chat_files(),
+            FileTool::ReadFile => host_defs::read_file(),
+            FileTool::OpenOriginalFile => host_defs::open_original_file(),
+            FileTool::InspectFile => host_defs::inspect_file(),
+            FileTool::GrepFiles => host_defs::grep_files(),
+            FileTool::EditFileReplace => host_defs::edit_file_replace(),
+            FileTool::EditFileLines => host_defs::edit_file_lines(),
+            FileTool::WriteFile => host_defs::write_file(),
+            FileTool::MoveFile => host_defs::move_file(),
+            FileTool::DeleteFile => host_defs::delete_file(),
+            FileTool::CreateDirectory => host_defs::create_directory(),
+            FileTool::PhotoSearch => host_defs::photo_search(),
+            FileTool::SaveChatFiles => host_defs::save_chat_files(),
+            FileTool::PresentFiles => host_defs::present_files(),
+        }
+    }
+
+    /// The tool as the app offers it to a turn: its definition, whether a call
+    /// is a card (a tool that changes files) and whether a call reads what the
+    /// user can see.
+    pub(super) fn host_spec(self) -> HostToolSpec {
+        let facts = self.facts();
+        let definition = self.definition();
+        let changes = matches!(facts.role, Role::EditsText | Role::ChangesFiles);
+        HostToolSpec {
+            approval: if changes { HostApproval::Always } else { HostApproval::None },
+            reads: matches!(facts.role, Role::Reads | Role::EditsText),
+            preview: changes,
+            defer: facts.defer,
+            // What a call changes is named by the arguments the ledger of work left
+            // undone reads: a router's turn follows a failed edit, move or delete
+            // by them. The tools that edit text stand for each other.
+            target_args: if facts.tracked { TARGET_ARGS.iter().map(|key| key.to_string()).collect() } else { Vec::new() },
+            family: (facts.role == Role::EditsText).then(|| "content".to_string()),
+            ..HostToolSpec::new(definition.name, definition.description, definition.parameters)
+        }
     }
 }
 
-/// The tool as an app offers it to a turn: its definition, whether a call is
-/// a card (a tool that changes files or starts a job), and whether a call
-/// reads what the user can see.
-pub(super) fn host_spec_of(spec: &ToolSpec, offer: &Offer) -> HostToolSpec {
-    let definition = (spec.definition)(offer);
-    let changes = spec.class.asks_first();
-    HostToolSpec {
-        approval: if changes { HostApproval::Always } else { HostApproval::None },
-        reads: matches!(spec.class, ToolClass::Read | ToolClass::EditText),
-        preview: changes,
-        defer: spec.defer,
-        // What a call changes is named by the arguments the ledger of work left
-        // undone reads (`write_target`, `plain_target`): a router's turn follows
-        // a failed edit, move or delete as the loop that ran here did. The
-        // tools that edit text stand for each other.
-        target_args: if spec.target.is_some() { TARGET_ARGS.iter().map(|key| key.to_string()).collect() } else { Vec::new() },
-        family: (spec.class == ToolClass::EditText).then(|| "content".to_string()),
-        ..HostToolSpec::new(definition.name, definition.description, definition.parameters)
-    }
-}
-
-/// The arguments a call of the files' tools names a place by, in the order
-/// `plain_target` and `write_target` read them.
+/// The arguments a call of the files' tools names a place by, in the order the
+/// ledger of undone work reads them.
 const TARGET_ARGS: [&str; 5] = ["target", "path", "file", "filename", "name"];
 
-/// The place an edit, a move or a delete is about, as the ledger of undone work
-/// keeps it (`ToolSpec::target`).
-fn plain_target(args: &Value) -> Option<String> {
-    field_str_any(args, &["target", "path", "file"]).map(normalize_virtual_path)
+/// The error of a tool the admin switched off.
+fn disabled_error(tool: &str) -> ToolError {
+    ToolError::final_error(format!("{tool} は管理者が無効にしています"))
 }
 
-/// The file a `write_file` is about: where the card would write it, or what
-/// the arguments name when that cannot be told.
-fn write_target(args: &Value) -> Option<String> {
-    write_file_destination(args)
-        .ok()
-        .or_else(|| field_str_any(args, &["target", "path", "file", "filename", "name"]).map(normalize_virtual_path))
+/// What a tool of the files does with what the user can see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Role {
+    /// Reads files, their index or their media: a call counts as a read, and on a
+    /// row that confirms reads it is a card.
+    Reads,
+    /// Changes a file's text through a card. A miss can quote the file, so a call
+    /// counts as a read too; the tools that edit text stand for each other.
+    EditsText,
+    /// Moves, deletes, makes or saves a file or a folder through a card.
+    ChangesFiles,
+    /// Shows files to the user: the turn's own bookkeeping.
+    Shows,
 }
 
-fn directory_target_of(args: &Value) -> Option<String> {
-    directory_target(args).ok().map(normalize_virtual_path)
+/// One tool's facts, which are the tool's own: the app's offer of it
+/// ([`FileTool::host_spec`]), the switch and the policy that take it out
+/// ([`FileTool::refusal`]) and the lines the prompt says of it.
+#[derive(Clone, Copy)]
+pub(super) struct FileToolFacts {
+    pub name: &'static str,
+    /// What the tool is for, as the token's policy names it (`builtin:files`).
+    pub provider: P,
+    pub role: Role,
+    /// Whether the admin's settings offer the tool.
+    pub switch: fn(&Settings) -> bool,
+    /// Named in one line, its definition loaded when the model asks
+    /// (`tool_search`): the tools a turn seldom needs.
+    pub defer: bool,
+    /// A call names the place it changes by `TARGET_ARGS`, for the ledger of work
+    /// left undone.
+    pub tracked: bool,
+    /// The prompt's lines about this tool, given while it is offered.
+    pub guide: &'static [&'static str],
 }
 
-#[cfg(test)]
-/// The rows of the files' tools, in the order they are offered: what a turn's
-/// set is given with them (`HostToolSet::with_own`).
-pub(super) fn own_specs() -> Vec<ToolSpec> {
-    FileTool::ALL.iter().map(|tool| tool.spec()).collect()
+/// A tool of the files without a switch, a guide or a ledger.
+fn file_tool(name: &'static str, provider: P, role: Role) -> FileToolFacts {
+    FileToolFacts { name, provider, role, switch: |_| true, defer: false, tracked: false, guide: &[] }
 }
 
-#[cfg(test)]
-/// The index of the server's own apps' rows, for what is run with no turn
-/// around it (the click on a card).
-pub(super) fn own_index() -> ToolIndex {
-    ToolIndex::new(own_specs())
-}
-
-#[cfg(test)]
-/// The app that runs the cards of `id` for `uid`, built for the click: the
-/// server's own app needs no connection, and no turn (`HostTools::in_process`).
-pub(super) fn local_host(state: &ServerChat, uid: u32, id: &str) -> Option<Arc<dyn HostTools>> {
-    match id {
-        FS_HOST_ID => Some(Arc::new(FsHost::for_card(state, uid)) as Arc<dyn HostTools>),
-        _ => None,
-    }
-}
 
 /// The files' tools of a turn: the turn's user, rows, message, language and
 /// the folder the screen has open.
@@ -253,34 +232,15 @@ pub(super) struct FsHost {
     row: Option<String>,
     /// The message a tool files into (a picture it makes, a file it saves).
     turn: Option<TurnRecord>,
-    language: super::language::Language,
+    language: Language,
     /// What a tool that names no folder takes (the open folder).
     selected_parent_path: String,
 }
 
 impl FsHost {
-    #[cfg(test)]
-    pub(super) fn for_turn(
-        state: &ServerChat,
-        uid: u32,
-        models: &TurnModels,
-        turn: Option<&TurnRecord>,
-        language: super::language::Language,
-        selected_parent_path: &str,
-    ) -> Self {
-        Self {
-            state: state.clone(),
-            uid,
-            row: Some(models.row().id.clone()),
-            turn: turn.cloned(),
-            language,
-            selected_parent_path: selected_parent_path.to_string(),
-        }
-    }
-
     /// The app that answers the router's calls of a turn: the turn's message
     /// and open folder, and no row of ours (the model is the router's).
-    pub(super) fn for_router_turn(state: &ServerChat, uid: u32, turn: Option<&TurnRecord>, row: Option<&str>, language: super::language::Language, selected_parent_path: &str) -> Self {
+    pub(super) fn for_router_turn(state: &ServerChat, uid: u32, turn: Option<&TurnRecord>, row: Option<&str>, language: Language, selected_parent_path: &str) -> Self {
         Self { state: state.clone(), uid, row: row.map(str::to_string), turn: turn.cloned(), language, selected_parent_path: selected_parent_path.to_string() }
     }
 
@@ -292,9 +252,8 @@ impl FsHost {
     /// Whether the switch of the tool's row and the policy have taken it out
     /// now: a tool the admin took out while a turn ran does not run, and a
     /// card made before does not run after.
-    fn refusal(&self, tool: FileTool) -> Option<ToolError> {
-        let settings = self.state.settings.current();
-        tool.refusal(&Offer::new(&settings, &self.state.liveness, &[]))
+    pub(super) fn refusal(&self, tool: FileTool) -> Option<ToolError> {
+        tool.refusal(&self.state.settings.current())
     }
 
     /// One call of a tool, as its result: what the built-in tool answered.
@@ -411,8 +370,8 @@ impl FsHost {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
-            if let Some(id) = super::chat_lookup::reference_id(target) {
-                let file = ai_harness::chat_lookup::resolve_in(&*state.chat_files, uid, session, id)?;
+            if let Some(id) = reference_id(target) {
+                let file = super::chat_files::resolve(state, uid, session, id)?;
                 let window = line_window_from_args(&call.arguments)?;
                 let numbered = as_bool(call.arguments.get("line_numbers")).unwrap_or(window.is_some());
                 let text = if numbered {
@@ -459,8 +418,8 @@ impl FsHost {
                 .ok_or_else(|| "target is required".to_string())?;
             let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
             let query = field_str(&call.arguments, "query").unwrap_or("");
-            if let Some(id) = super::chat_lookup::reference_id(target) {
-                let file = ai_harness::chat_lookup::resolve_in(&*state.chat_files, uid, session, id)?;
+            if let Some(id) = reference_id(target) {
+                let file = super::chat_files::resolve(state, uid, session, id)?;
                 let content = super::chat_files::open_original(state, uid, &file, query, max_chars, self.row.as_deref(), language).await?;
                 let mut result = ToolResult::ok(
                     &call.name,
@@ -506,8 +465,8 @@ impl FsHost {
         FileTool::InspectFile => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
-            if let Some(id) = super::chat_lookup::reference_id(target) {
-                let file = ai_harness::chat_lookup::resolve_in(&*state.chat_files, uid, session, id)?;
+            if let Some(id) = reference_id(target) {
+                let file = super::chat_files::resolve(state, uid, session, id)?;
                 return Ok(ToolResult::ok(&call.name, &call.id, step, super::chat_files::describe(&file)));
             }
             let inode = resolve_inode_by_path(state, target, uid).await?;
@@ -865,54 +824,6 @@ impl FsHost {
     }
 }
 
-#[cfg(test)]
-/// The apps a turn holds: the files' (the server's own, which this turn's
-/// message and open folder shape) and `callers`', the apps that call the chat.
-pub(super) fn own_hosts(
-    state: &ServerChat,
-    uid: u32,
-    models: &TurnModels,
-    turn: Option<&TurnRecord>,
-    language: super::language::Language,
-    selected_parent_path: &str,
-    callers: &HostToolSet,
-) -> HostToolSet {
-    let files = Arc::new(FsHost::for_turn(state, uid, models, turn, language, selected_parent_path));
-    let own = |set: &HostToolSet| set.with_own(files.clone(), FileTool::ALL.iter().map(|tool| tool.spec()).collect());
-    own(callers).unwrap_or_else(|error| {
-        // An app that took a name of the server's own: the turn goes on with
-        // the server's own tools alone.
-        tracing::error!(%error, "AI chat: the callers' tools could not be put with the server's own");
-        own(&HostToolSet::default()).unwrap_or_default()
-    })
-}
-
-#[cfg(test)]
-/// A call of a tool of the files, run as the loop runs it (the app is asked,
-/// the card is made), for what calls a tool by its name with no loop around
-/// it. `confirm_reads` is the loop's (a read card stops a read before the app).
-pub(super) async fn run_in_process(
-    state: &ServerChat,
-    uid: u32,
-    call: &ToolCall,
-    step: usize,
-    selected_parent_path: &str,
-    models: &TurnModels,
-    turn: Option<&TurnRecord>,
-    language: super::language::Language,
-) -> Result<ToolResult, ToolError> {
-    let host = FsHost::for_turn(state, uid, models, turn, language, selected_parent_path);
-    if let Some(tool) = FileTool::named(&call.name) {
-        if let Some(refused) = host.refusal(tool) {
-            return Err(refused);
-        }
-    }
-    let hosts: Vec<Arc<dyn HostTools>> = vec![Arc::new(host)];
-    let hosts = HostToolSet::new(hosts).map_err(|error| ToolError::final_error(error.to_string()))?;
-    let entry = hosts.find(&call.name).ok_or_else(|| ToolError::final_error(format!("Unknown tool: {}", call.name)))?;
-    entry.run(HOST_CALL_TIMEOUT, call, step, false, false).await
-}
-
 /// A result as the app's answer. A call that made a card says `Preview`:
 /// the card is the operation as the screen has always been given it
 /// (`fields`), and `operation_ref` is what runs on the click (below).
@@ -1006,8 +917,7 @@ impl HostTools for FsHost {
 
     fn tools(&self) -> Vec<HostToolSpec> {
         let settings = self.state.settings.current();
-        let offer = Offer::new(&settings, &self.state.liveness, &[]);
-        FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&offer).is_none()).map(|tool| tool.host_spec(&offer)).collect()
+        FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&settings).is_none()).map(FileTool::host_spec).collect()
     }
 
     async fn call(&self, call: HostToolCall) -> HostToolOutcome {
@@ -1086,7 +996,7 @@ mod tests {
 
     fn the_app(state: &ServerChat) -> HostToolSet {
         HostToolSet::default()
-            .with_own(Arc::new(FsHost::for_turn(state, BOB, &TurnModels::for_test(state), None, Default::default(), "/")), FileTool::ALL.iter().map(|tool| tool.spec()).collect())
+            .with_own(Arc::new(FsHost::for_router_turn(state, BOB, None, Some(&TurnModels::for_test(state).row().id), Default::default(), "/")), own_specs())
             .unwrap()
     }
 
@@ -1289,5 +1199,125 @@ mod tests {
         let result = events.iter().find(|event| event["type"] == "tool_result" && event["tool"] == "create_directory").expect("the result");
         assert_eq!(result["auto_approved"], "always");
         assert!(resolve_inode_by_path(&state, "/bob/memo", BOB).await.is_ok());
+    }
+
+    /// What the files' tools are offered by, with the setting's switches and a
+    /// policy of the token's: the names `FileTool::refusal` leaves.
+    fn offered_with(settings: impl Fn(&mut Settings), policy: &str) -> Vec<&'static str> {
+        let state = test_chat();
+        let mut current = (*state.settings.current()).clone();
+        current.photo_explorer_enabled = true;
+        settings(&mut current);
+        current.ai_tool_policy = serde_json::from_str(policy).unwrap();
+        FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&current).is_none()).map(FileTool::name).collect()
+    }
+
+    /// A provider that is off takes its tools and only its tools; one tool off
+    /// takes that tool; a tool's own word beats its provider's.
+    #[test]
+    fn the_policy_takes_a_provider_or_a_tool_out_of_the_offer() {
+        let all = offered_with(|_| {}, "{}");
+        for name in ["photo_search", "read_file", "write_file"] {
+            assert!(all.contains(&name), "{name} is offered by default");
+        }
+        assert_eq!(all, FileTool::ALL.iter().map(|tool| tool.name()).collect::<Vec<_>>());
+        let without = |names: &[&str]| all.iter().copied().filter(|name| !names.contains(name)).collect::<Vec<_>>();
+        assert_eq!(offered_with(|_| {}, r#"{"providers": {"builtin:photos": false}}"#), without(&["photo_search"]));
+        let files: Vec<&str> = FileTool::ALL.iter().filter(|tool| tool.facts().provider == P::Files).map(|tool| tool.name()).collect();
+        assert_eq!(offered_with(|_| {}, r#"{"providers": {"builtin:files": false}}"#), without(&files));
+        assert_eq!(offered_with(|_| {}, r#"{"tools": {"read_file": false}}"#), without(&["read_file"]));
+        let one_kept = offered_with(|_| {}, r#"{"providers": {"builtin:files": false}, "tools": {"read_file": true}}"#);
+        assert_eq!(one_kept, without(&files.iter().copied().filter(|name| *name != "read_file").collect::<Vec<_>>()));
+        // A provider the policy does not name, and one that is not the files', change nothing.
+        assert_eq!(offered_with(|_| {}, r#"{"providers": {"mcp:mail": false, "builtin:web": false}, "tools": {"nothing": false}}"#), all);
+    }
+
+    /// The setting's switch is decided first: the policy only takes tools out,
+    /// so the photo search the admin switched off is not offered because the
+    /// policy says on.
+    #[test]
+    fn the_switch_comes_before_the_policy() {
+        let off = offered_with(|settings| settings.photo_explorer_enabled = false, r#"{"providers": {"builtin:photos": true}, "tools": {"photo_search": true}}"#);
+        assert!(!off.contains(&"photo_search"));
+        let on = offered_with(|_| {}, r#"{"providers": {"builtin:photos": true}}"#);
+        assert!(on.contains(&"photo_search"));
+        // What a call that arrives after the admin switched the tool off is told.
+        let state = test_chat();
+        let mut settings = (*state.settings.current()).clone();
+        settings.photo_explorer_enabled = false;
+        assert_eq!(FileTool::PhotoSearch.refusal(&settings).unwrap().message, "photo_search は管理者が無効にしています");
+        settings.photo_explorer_enabled = true;
+        settings.ai_tool_policy = serde_json::from_str(r#"{"tools": {"photo_search": false}}"#).unwrap();
+        assert_eq!(FileTool::PhotoSearch.refusal(&settings).unwrap().message, "photo_search は方針で使えません");
+    }
+
+    /// Every tool is offered with an object schema that names the arguments the
+    /// loop follows a failed call by, and a name of its own that no built-in tool
+    /// of the harness takes.
+    #[test]
+    fn every_tool_is_offered_with_a_schema_that_holds_what_it_asks() {
+        let host = FsHost::for_card(&state_with_bob(), BOB);
+        for spec in host.tools() {
+            let properties = spec.input_schema["properties"].as_object().unwrap_or_else(|| panic!("{} has no properties", spec.name));
+            let required = spec.input_schema["required"].as_array().unwrap_or_else(|| panic!("{} has no required", spec.name));
+            for name in required {
+                assert!(properties.contains_key(name.as_str().unwrap()), "{}: {name} is required but not offered", spec.name);
+            }
+            // A tool whose call names a place offers one of the arguments the ledger reads.
+            if !spec.target_args.is_empty() {
+                assert!(spec.target_args.iter().any(|name| properties.contains_key(name)), "{}: no argument names a place", spec.name);
+            }
+            assert!(ai_harness::Tool::named(&spec.name).is_none(), "{} is a built-in tool's name", spec.name);
+        }
+    }
+
+    /// The prompt says of the tools offered and of no other: the photo search's
+    /// lines come with it, and go when the switch takes it out.
+    #[test]
+    fn the_rules_guide_the_tools_offered() {
+        let tools = |settings: &dyn Fn(&mut Settings)| {
+            let state = test_chat();
+            let mut current = (*state.settings.current()).clone();
+            current.photo_explorer_enabled = true;
+            settings(&mut current);
+            FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&current).is_none()).map(FileTool::host_spec).collect::<Vec<_>>()
+        };
+        let with = super::super::router_turn::app_rules(&tools(&|_| {})).rules.join("\n");
+        assert!(with.contains("photo_search の query/queries には"), "{with}");
+        assert!(with.contains("edit_file_replace / edit_file_lines / 既存ファイルへの write_file の前には"), "{with}");
+        let without = super::super::router_turn::app_rules(&tools(&|settings| settings.photo_explorer_enabled = false)).rules.join("\n");
+        assert!(!without.contains("photo_search の query/queries には"), "{without}");
+        // The app's own rules come first, and every guide is a line of a tool of the table.
+        let rules = super::super::router_turn::app_rules(&tools(&|_| {}));
+        assert!(rules.rules.len() > super::super::router_turn::base_rules().rules.len());
+        assert!(rules.within_limits(), "the router refuses rules past the limits of a request");
+    }
+
+    /// The screen's table of the files' tools: what each does and who provides
+    /// it, for the icon of a call and the name it is shown by. The chat reads it
+    /// through the host it sits in (`ChatHost::tools`); the router's own tools
+    /// are `@rag-system/ai-types/chatTools`. Made by this test.
+    #[test]
+    fn the_frontend_table_of_the_files_tools_is_generated() {
+        let class = |role: Role| match role {
+            Role::Reads => "read",
+            Role::EditsText => "edit_text",
+            Role::ChangesFiles => "change_files",
+            Role::Shows => "bookkeeping",
+        };
+        let mut out = String::from(
+            "// Made from apps/backend-rs/src/ai_chat/fs_host.rs by its test\n\
+             // `the_frontend_table_of_the_files_tools_is_generated`. Not to be edited:\n\
+             // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_table_of_the_files_tools` and commit it.\n\n\
+             import type { ChatToolInfo } from '@rag-system/ai-types/chatTools';\n\n\
+             /** The files' tools of the server: what each does and who provides it. */\n\
+             export const FILE_TOOLS: Readonly<Record<string, ChatToolInfo>> = {\n",
+        );
+        for tool in FileTool::ALL {
+            let facts = tool.facts();
+            out.push_str(&format!("    {}: {{ class: '{}', provider: '{}' }},\n", facts.name, class(facts.role), facts.provider.key()));
+        }
+        out.push_str("};\n");
+        crate::common::source_scan::settle_generated(crate::common::source_scan::GeneratedHome::Web, "fileTools.generated.ts", &out);
     }
 }

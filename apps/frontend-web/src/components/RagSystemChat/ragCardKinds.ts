@@ -1,5 +1,6 @@
 import type { ChatCardKinds } from '@rag-system/chat-ui/chatHost';
 import { CHAT_TOOLS } from '@rag-system/ai-types/chatTools';
+import { FILE_TOOLS } from '../../types/fileTools.generated';
 import OperationCardBody from './OperationCardBody';
 
 /**
@@ -19,5 +20,5 @@ const OTHER_KINDS = [
 ];
 
 export const RAG_CARD_KINDS: ChatCardKinds = Object.fromEntries(
-    [...Object.keys(CHAT_TOOLS), ...OTHER_KINDS].map((kind) => [kind, OperationCardBody]),
+    [...Object.keys(FILE_TOOLS), ...Object.keys(CHAT_TOOLS), ...OTHER_KINDS].map((kind) => [kind, OperationCardBody]),
 );

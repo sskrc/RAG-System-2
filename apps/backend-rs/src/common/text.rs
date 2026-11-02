@@ -1,7 +1,7 @@
 //! Small text shapes several layers agree on: whitespace collapsed, a text
 //! cut to a number of characters, a virtual path in its one spelling.
 
-pub use ai_harness::text::{normalize_whitespace, trim_text};
+pub use ai_host_contract::text::{normalize_whitespace, trim_text};
 
 pub fn normalize_virtual_path(path: &str) -> String {
     let mut value = path.trim().replace('\\', "/");

@@ -18,8 +18,6 @@ pub struct ServerState {
     /// AI-Router).
     #[cfg(test)]
     pub core: Arc<ChatState>,
-    /// The cards that were run, for the turn that answers them (SC-56).
-    pub operation_runs: Arc<OperationRuns>,
     /// The turns running now, by conversation, and who started them.
     pub(super) active_turns: ActiveTurns,
     /// The running turns' events, for a reader who comes back.
@@ -33,17 +31,16 @@ pub struct ServerState {
     pub(super) voice_inputs: super::voice::VoiceInputs,
     /// The short tokens made for the conversations' turns on AI-Router.
     pub(super) router_sessions: super::router_turn::RouterSessions,
+    /// What a card's click said when it failed to run, for the turn that follows.
+    pub(super) failed_clicks: super::router_cards::FailedClicks,
 }
 
 #[cfg(test)]
 impl Default for ServerState {
     fn default() -> Self {
         // The loop's state over what the environment says (`EnvDeployment`).
-        let mut state = ChatState::new(Arc::new(super::deployment_env::EnvDeployment));
-        state.operation_runs = Arc::default();
-        let core = Arc::new(state);
+        let core = Arc::new(ChatState::new(Arc::new(super::deployment_env::EnvDeployment)));
         Self {
-            operation_runs: core.operation_runs.clone(),
             core,
             active_turns: Default::default(),
             live_turns: Default::default(),
@@ -51,6 +48,7 @@ impl Default for ServerState {
             upload_slots: Default::default(),
             voice_inputs: Default::default(),
             router_sessions: Default::default(),
+            failed_clicks: Default::default(),
         }
     }
 }

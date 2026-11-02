@@ -23,7 +23,12 @@ pub fn virtual_parent_and_name(path: &str) -> (String, String) {
     (parent, name)
 }
 
-pub use ai_harness::text::file_ext_lower;
+pub use ai_host_contract::text::file_ext_lower;
+
+/// What a vision model is asked about an image, in the reply language.
+pub(super) fn image_description_prompt(language: Language, context: &str) -> String {
+    ai_host_contract::text::image_description_prompt(language == Language::En, context)
+}
 
 pub use crate::common::media_types::{is_document_extension, is_text_extension};
 

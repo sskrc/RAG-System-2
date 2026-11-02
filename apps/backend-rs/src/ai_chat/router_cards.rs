@@ -16,7 +16,8 @@
 //! delegation) runs when the decision reaches the router.
 
 use super::*;
-use ai_harness::{approved_outcome, HostPhase, HostToolCall, HostToolOutcome, HostTools};
+use crate::stores::ai_chat_store::PendingTake;
+use std::sync::Mutex as StdMutex;
 
 /// The `kind` of the record, so one is never taken for an operation of the
 /// shapes the loop stored here before.
@@ -57,7 +58,7 @@ fn ttl_seconds(state: &ServerChat) -> i64 {
 /// Keeps the card for the click and the decision.
 pub(super) fn keep(state: &ServerChat, uid: u32, session_id: Option<&str>, record: &CardRecord) {
     let Ok(operation) = serde_json::to_value(record) else { return };
-    if let Err(error) = state.pending.put(&record.operation_id, uid, session_id, &operation, ttl_seconds(state), ai_harness::MAX_PENDING_OPERATIONS_PER_USER) {
+    if let Err(error) = state.pending.put(&record.operation_id, uid, session_id, &operation, ttl_seconds(state), MAX_PENDING_OPERATIONS_PER_USER) {
         tracing::warn!(%error, operation_id = record.operation_id, "AI chat: keeping a card of the router failed");
     }
 }
@@ -65,12 +66,67 @@ pub(super) fn keep(state: &ServerChat, uid: u32, session_id: Option<&str>, recor
 /// What a card is: its record, and the conversation it was made in. The record
 /// leaves the store (`keep` puts it back).
 pub(super) fn take(state: &ServerChat, uid: u32, operation_id: &str) -> Result<(CardRecord, Option<String>), String> {
-    let taken = ai_harness::take_pending_in(&*state.pending, ttl_seconds(state), operation_id, uid)?;
-    let record: CardRecord = serde_json::from_value(taken.operation).map_err(|_| "この確認待ち操作は、いまの仕組みで作られたものではありません。AI に再度依頼して新しい確認待ち操作を作成してください。".to_string())?;
+    let (operation, session_id) = take_pending(state, operation_id, uid)?;
+    let record: CardRecord = serde_json::from_value(operation).map_err(|_| "この確認待ち操作は、いまの仕組みで作られたものではありません。AI に再度依頼して新しい確認待ち操作を作成してください。".to_string())?;
     if record.kind != ROUTER_CARD_KIND {
         return Err("この確認待ち操作は、いまの仕組みで作られたものではありません。AI に再度依頼して新しい確認待ち操作を作成してください。".to_string());
     }
-    Ok((record, taken.session_id))
+    Ok((record, session_id))
+}
+
+/// A card taken out of the store for its click, and the conversation it was
+/// made in (none for a card tied to none). Someone else's is refused and left
+/// where it is.
+fn take_pending(state: &ServerChat, operation_id: &str, uid: u32) -> Result<(Value, Option<String>), String> {
+    let operation_id = operation_id.trim();
+    if operation_id.is_empty() {
+        return Err("operation_id がありません。".to_string());
+    }
+    match state.pending.take(operation_id, uid, ttl_seconds(state)) {
+        Ok(PendingTake::Found { operation, session_id }) => Ok((operation, session_id)),
+        Ok(PendingTake::Missing) => Err("この確認待ち操作はサーバーに存在しないか期限切れです。AI に再度依頼して新しい確認待ち操作を作成してください。".to_string()),
+        Ok(PendingTake::Forbidden) => Err("この確認待ち操作を実行する権限がありません。".to_string()),
+        Err(error) => {
+            tracing::warn!(%error, operation_id, "AI chat: reading an approval card failed");
+            Err("pending operation store is unavailable".to_string())
+        }
+    }
+}
+
+/// How long what a failed click said is kept for the turn that tells the model,
+/// and how many at most for one user (the user's own count: a limit shared by
+/// everyone let one user's cards push another's answered card out,
+/// security-review-fixes-2026-10-10.md SD-71).
+const FAILED_CLICK_TTL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+const FAILED_CLICKS_PER_USER: usize = 200;
+
+/// What the click on a card that failed to run said, by user and card, for the
+/// turn that follows (`router_turn::failed_run_note`). In the chat's state.
+#[derive(Default)]
+pub(crate) struct FailedClicks(StdMutex<HashMap<(u32, String), (Instant, String)>>);
+
+impl FailedClicks {
+    pub(super) fn record(&self, uid: u32, operation_id: &str, error: String) {
+        let Ok(mut clicks) = self.0.lock() else { return };
+        clicks.retain(|_, (at, _)| at.elapsed() < FAILED_CLICK_TTL);
+        let key = (uid, operation_id.to_string());
+        // A click recorded again under its own id does not count twice.
+        if !clicks.contains_key(&key) {
+            let mine = clicks.iter().filter(|((owner, _), _)| *owner == uid).count();
+            if mine >= FAILED_CLICKS_PER_USER {
+                let oldest = clicks.iter().filter(|((owner, _), _)| *owner == uid).min_by_key(|(_, (at, _))| *at).map(|(key, _)| key.clone());
+                if let Some(oldest) = oldest {
+                    clicks.remove(&oldest);
+                }
+            }
+        }
+        clicks.insert(key, (Instant::now(), error));
+    }
+
+    pub(super) fn take(&self, uid: u32, operation_id: &str) -> Option<String> {
+        let mut clicks = self.0.lock().ok()?;
+        clicks.remove(&(uid, operation_id.to_string())).filter(|(at, _)| at.elapsed() < FAILED_CLICK_TTL).map(|(_, error)| error)
+    }
 }
 
 /// The key a card's run is kept under: the id our tool's `Preview` gave the
@@ -84,7 +140,7 @@ fn ran_key(operation_ref: &str) -> Option<String> {
 /// What a click's run said, kept for the `Execute` the decision brings.
 pub(super) fn keep_ran(state: &ServerChat, uid: u32, session_id: Option<&str>, operation_ref: &str, outcome: &HostToolOutcome) {
     let (Some(key), Ok(value)) = (ran_key(operation_ref), serde_json::to_value(outcome)) else { return };
-    if let Err(error) = state.pending.put(&key, uid, session_id, &value, ttl_seconds(state), ai_harness::MAX_PENDING_OPERATIONS_PER_USER) {
+    if let Err(error) = state.pending.put(&key, uid, session_id, &value, ttl_seconds(state), MAX_PENDING_OPERATIONS_PER_USER) {
         tracing::warn!(%error, "AI chat: keeping what a card's click did failed");
     }
 }
@@ -94,7 +150,7 @@ pub(super) fn keep_ran(state: &ServerChat, uid: u32, session_id: Option<&str>, o
 pub(super) fn take_ran(state: &ServerChat, uid: u32, operation_ref: &str) -> Option<HostToolOutcome> {
     let key = ran_key(operation_ref)?;
     match state.pending.take(&key, uid, ttl_seconds(state)) {
-        Ok(ai_harness::PendingTake::Found { operation, .. }) => serde_json::from_value(operation).ok(),
+        Ok(PendingTake::Found { operation, .. }) => serde_json::from_value(operation).ok(),
         _ => None,
     }
 }

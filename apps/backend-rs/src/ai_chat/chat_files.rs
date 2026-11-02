@@ -11,10 +11,15 @@
 //! The door only reads. Nothing reaches the user's storage unless the user
 //! chooses a folder for it (`save_chat_files`, the screen's "save to folder").
 
-use super::ports::ListedFile;
 use super::*;
 
-pub(super) use super::ports::{reference, SEARCH_THUMBNAIL_PREFIX};
+pub(super) use ai_host_contract::chat_files::{reference, SEARCH_THUMBNAIL_PREFIX};
+
+/// The file `id` of the conversation `session` that `uid` owns, found among
+/// the conversation's files (`ai_host_contract::chat_files::resolve_chat_file`).
+pub(super) fn resolve(state: &ServerChat, uid: u32, session: Option<&str>, id: &str) -> Result<ChatFile, ToolError> {
+    resolve_chat_file(&*state.chat_files, uid, session, id)
+}
 
 /// How many of the files made or sent before this turn are named in the
 /// turn's prompt; `list_chat_files` has them all.

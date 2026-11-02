@@ -8,6 +8,9 @@ pub(crate) enum TurnBinding {
     NoAuth(crate::common::no_auth::NoAuthBinding),
 }
 
+/// Whether the session a turn was started from is still one.
+pub(super) type SessionAlive = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// What holds a turn to the session it was started from: a task that stops it
 /// as soon as the session ends (a logout announces itself, an expiry is seen
 /// at the next look), and the look the loop takes itself before every step and
@@ -78,7 +81,7 @@ pub(super) async fn with_sse_stream(
         let stop = turn_guard.stop_token();
         let (watcher, session_alive) = bind_turn_to_session(&state, &stop, binding);
         let control = super::router_turn::Control { stop: stop.clone(), alive: session_alive.clone() };
-        run_turn_bound(stop, session_alive, super::router_turn::run(state, uid, request, accept_language, loop_tx, control)).await;
+        super::router_turn::run(state, uid, request, accept_language, loop_tx, control).await;
         if let Some(watcher) = watcher {
             watcher.abort();
         }
@@ -199,9 +202,9 @@ pub(crate) async fn run_operation(
     let task_state = state.clone();
     let outcome = tokio::spawn(async move {
         let stop = turn_guard.stop_token();
-        let (watcher, session_alive) = bind_turn_to_session(&task_state, &stop, binding);
+        let (watcher, _) = bind_turn_to_session(&task_state, &stop, binding);
         let result = match &record.host {
-            Some(host) => run_turn_bound(stop, session_alive, super::router_cards::run_own(&task_state, uid, session.as_deref(), host)).await.map_err(|error| error.message),
+            Some(host) => super::router_cards::run_own(&task_state, uid, session.as_deref(), host).await.map_err(|error| error.message),
             None => Ok(json!({"status": "approved", "deferred": true, "context": ""})),
         };
         if let Some(watcher) = watcher {
@@ -218,7 +221,7 @@ pub(crate) async fn run_operation(
             Err(error) => {
                 // 実行失敗時は登録を戻し、ユーザーが原因解消後に再承認できるようにする
                 let error = shown_error(error);
-                task_state.chat.operation_runs.record(uid, &operation_id, OperationRun::Failed { operation: json!({}), error: error.clone() });
+                task_state.chat.failed_clicks.record(uid, &operation_id, error.clone());
                 record_card_outcome(&task_state, session.as_deref(), &operation_id, CardOutcome::Failed(&error));
                 super::router_cards::keep(&task_state, uid, session.as_deref(), &record);
             }

@@ -21,9 +21,9 @@
 //! it (`router_file`); the model is told the router's.
 
 use super::router_cards::{keep, CardRecord, HostRef, ROUTER_CARD_KIND};
+use super::runtime::SessionAlive;
 use super::router_screen::{builtin_operation, own_operation, question_operation, CardSeen, Ledger};
 use super::*;
-use ai_harness::{ChatSessionState, HostPhase, HostToolCall, HostToolOutcome, HostTools};
 use crate::common::llm::ContextUsage;
 use ai_router_client::session_tokens::SessionTokenRequest;
 use ai_router_client::turns::{TurnEvent as RouterEvent, TurnStream};
@@ -144,16 +144,15 @@ fn model_to_ask(state: &ServerChat, requested: Option<&str>) -> Option<String> {
 /// The app's rules for the turn (`app_prompt` of the request): who the assistant is, how
 /// the files' tools are used (their guides), what to be wary of. They stand among the turn's
 /// own rules, above the user's instructions.
-pub(super) fn app_rules(offered: &[HostToolSpec]) -> ai_harness::AppRules {
-    let prompt = app_prompt();
-    let mut rules = prompt.rules.clone();
+pub(super) fn app_rules(offered: &[HostToolSpec]) -> AppRules {
+    let mut rules = base_rules();
     for tool in FileTool::ALL {
-        let spec = tool.spec();
-        if offered.iter().any(|offer| offer.name == spec.name) {
-            rules.extend(spec.guide.iter().map(|line| line.to_string()));
+        let facts = tool.facts();
+        if offered.iter().any(|offer| offer.name == facts.name) {
+            rules.rules.extend(facts.guide.iter().map(|line| line.to_string()));
         }
     }
-    ai_harness::AppRules { identity: Some(prompt.identity.clone()), rules, cautions: prompt.cautions.clone(), child_rules: prompt.child_rules.clone() }
+    rules
 }
 
 /// The user's own instructions, the one thing that goes in `instructions`: below
@@ -162,10 +161,10 @@ pub(super) fn user_instructions(state: &ServerChat, uid: u32) -> String {
     custom_instructions_for(state, uid).unwrap_or_default()
 }
 
-/// What this app says of itself to the model.
-pub(super) fn app_prompt() -> ai_harness::AppPrompt {
-    ai_harness::AppPrompt {
-        identity: "あなたは社内向けのRAG/メディア操作アシスタントです。".to_string(),
+/// What this app says of itself to the model, before the guides of the tools it offers.
+pub(super) fn base_rules() -> AppRules {
+    AppRules {
+        identity: Some("あなたは社内向けのRAG/メディア操作アシスタントです。".to_string()),
         rules: vec![
             "検索、ファイル操作、メディア取得/変換、外部MCP機能が必要な作業では Tool の結果を見て次の Tool を選び、完了まで繰り返してください。".to_string(),
             "ファイル引数には必ず / から始まる仮想パスを使ってください。内部IDは使わないでください。ただしこの会話のファイル (利用者の添付と、AI が作ったもの) は、説明にある chat:<id> をそのまま使います。".to_string(),
@@ -177,11 +176,6 @@ pub(super) fn app_prompt() -> ai_harness::AppPrompt {
             "ファイル引数には必ず / から始まる仮想パスを使い、内部 ID は使わないでください。".to_string(),
             "ファイル本文の字句を探すときは grep_files、意味で探すときは search_rag、大きいファイルは read_file の start_line / end_line で範囲を読んでください。".to_string(),
         ],
-        substitutions: Vec::new(),
-        check_before_change: "削除・上書き・移動の前に read_file / inspect_file / list_files で対象を確かめ、".to_string(),
-        filed_sound_hint: "文字にするなら media_transcript に {reference} を渡します。".to_string(),
-        filed_image_hint: "画像の中身を見るには、上の chat:<id> を open_original_file に渡します。".to_string(),
-        user_agent: "RAG-System-chat/1".to_string(),
     }
 }
 
@@ -224,7 +218,7 @@ pub(super) struct TurnShape<'a> {
     pub full_access: bool,
     pub always_allow: &'a [String],
     pub instructions: &'a str,
-    pub app_prompt: &'a ai_harness::AppRules,
+    pub app_prompt: &'a AppRules,
     pub language: language::Language,
     pub thinking: Option<bool>,
     pub thinking_level: Option<crate::common::thinking::ThinkingLevel>,
@@ -261,7 +255,7 @@ pub(super) fn turn_body(shape: &TurnShape<'_>) -> Value {
 /// the task that holds it (the stop, and the session it was started from).
 pub(super) struct Control {
     pub stop: CancellationToken,
-    pub alive: Option<ai_harness::SessionAlive>,
+    pub alive: Option<SessionAlive>,
 }
 
 /// How a turn on the router ended, as the conversation's row holds it.
@@ -469,14 +463,20 @@ impl Reading<'_> {
     fn spawn_call(&self, calls: &mut JoinSet<()>, turn_id: String, call: HostToolCall) {
         let (host, client) = (self.host.clone(), self.router.clone());
         let (stop, alive) = (self.control.stop.clone(), self.control.alive.clone());
-        calls.spawn(run_turn_bound(stop, alive, async move {
+        calls.spawn(async move {
+            // The session the turn was started from is looked at before every
+            // tool, as well as watched: an expiry is announced to no one.
+            if alive.as_ref().is_some_and(|alive| !alive()) {
+                stop.cancel();
+                return;
+            }
             let call_id = call.call_id.clone();
             let outcome = host.answer(call).await;
             if let Err(error) = client.answer_host_call(&turn_id, &call_id, &outcome).await {
                 // A turn that is over, or that stopped waiting, does not need it.
                 tracing::debug!(%error, call_id, "AI chat: the router did not take the answer to a call");
             }
-        }));
+        });
     }
 }
 
@@ -485,7 +485,7 @@ impl Reading<'_> {
 fn shown_card(state: &ServerChat, uid: u32, session_id: Option<&str>, turn_id: &str, notes: &PreviewNotes, seen: CardSeen) -> Value {
     let (pending, host) = if seen.kind == "ask_user" {
         (question_operation(&seen), None)
-    } else if seen.kind == ai_harness::HOST_TOOL_KIND {
+    } else if seen.kind == HOST_TOOL_KIND {
         let inner = seen.card.pointer("/fields/operation_id").and_then(Value::as_str).map(str::to_string);
         match (own_operation(&seen), inner.and_then(|inner| notes.take(&inner))) {
             (Some(operation), Some(host)) => (operation, Some(host)),
@@ -765,10 +765,7 @@ impl Opening {
 /// to be answered again, and the model is told in the message that follows.
 fn failed_run_note(state: &ServerChat, uid: u32, request: &ChatRequest) -> Option<String> {
     let followup = request.operation_followup.as_ref().filter(|followup| followup.outcome.trim() == "error")?;
-    let error = match state.chat.operation_runs.take(uid, &followup.operation_id) {
-        Some(ai_harness::OperationRun::Failed { error, .. }) => Some(error),
-        _ => None,
-    };
+    let error = state.chat.failed_clicks.take(uid, &followup.operation_id);
     Some(match error {
         Some(error) => format!("確認待ちの操作の実行に失敗しました: {error}\n原因を確かめて、必要なら別の方法で続けてください。"),
         None => "確認待ちの操作の実行に失敗しました。原因を確かめて、必要なら別の方法で続けてください。".to_string(),
@@ -793,7 +790,7 @@ async fn finish(state: &ServerChat, router: &RouterClient, tx: &mpsc::Sender<Val
         };
         let _ = tx.send(LoopEvent::Done.into_value()).await;
         if let Some(turn) = turn {
-            let ctx = ChatSessionState { tool_trace: read.ledger.trace.clone(), ..Default::default() };
+            let ctx = TurnResult { tool_trace: read.ledger.trace.clone(), ..Default::default() };
             finish_turn(state, turn, &ctx, &words, "", if read.stopped { MessageStatus::Stopped } else { MessageStatus::Error });
         }
         return;
@@ -829,14 +826,13 @@ async fn finish(state: &ServerChat, router: &RouterClient, tx: &mpsc::Sender<Val
         tracing::warn!(%error, "AI chat: keeping what the turn added to the conversation failed");
     }
     let read_something = !request.attachments.is_empty() || transcript.iter().any(|message| message.get("role").and_then(Value::as_str) == Some("tool"));
-    let ctx = ChatSessionState {
+    let ctx = TurnResult {
         tool_trace: ledger.trace,
         sources: list("sources"),
         presented_files: list("presented_files"),
         todos: list("todos"),
         context_usage: usage.map(|usage| ContextUsage { prompt_tokens: usage.prompt_tokens, completion_tokens: usage.completion_tokens, context_length: usage.context_length }),
         has_read: read_something,
-        ..Default::default()
     };
     // A closed channel means the reader is gone. The turn was let run to the
     // end anyway, so the answer is here when they come back; it is marked as the

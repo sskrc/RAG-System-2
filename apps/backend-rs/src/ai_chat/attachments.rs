@@ -275,7 +275,7 @@ pub(super) async fn prepare_attachment_context(
                     let copy = super::image_copy::from_bytes(bytes, &mime_l).await;
                     if let Ok(caption) = match copy {
                         Ok(copy) => {
-                            let prompt = language.image_description_prompt(query_text);
+                            let prompt = image_description_prompt(language, query_text);
                             super::router_vision::describe(state, uid, &copy.bytes, copy.mime, &prompt, router_row).await
                         }
                         Err(error) => Err(error),
@@ -367,7 +367,7 @@ pub(super) fn request_message_content(
             let reference = ids
                 .get(at)
                 .filter(|id| !id.is_empty())
-                .map(|id| format!(" {}", super::ports::reference(id)))
+                .map(|id| format!(" {}", reference(id)))
                 .unwrap_or_default();
             format!(
                 "{}. {} ({}, {} bytes){reference}",

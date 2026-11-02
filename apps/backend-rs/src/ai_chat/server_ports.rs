@@ -6,9 +6,8 @@
 //! that runs here need besides (its own tools, its storage, its converters) is
 //! compiled for tests only.
 
-use super::ports::{ChatFiles, FileRow, ListedFile, Maker, PendingStore, PendingTake, StagedFile};
 #[cfg(test)]
-use super::ports::CurrentSettings;
+use super::ports::{CurrentSettings, PendingStore, PendingTake as LoopTake};
 use super::*;
 use crate::common::disk_floor::DiskFloor;
 use crate::stores::ai_chat_store::{AiChatStore, MessageRole, PendingTake as StoredTake};
@@ -28,30 +27,36 @@ pub struct SqlitePending {
     pub(super) store: Arc<AiChatStore>,
 }
 
-impl PendingStore for SqlitePending {
-    fn put(
-        &self,
-        operation_id: &str,
-        owner_uid: u32,
-        session_id: Option<&str>,
-        operation: &Value,
-        ttl_secs: i64,
-        max_per_owner: i64,
-    ) -> Result<(), String> {
+impl SqlitePending {
+    /// Registers `operation` under `operation_id` for `owner_uid`, tied to
+    /// `session_id` when it is one of the owner's conversations. Expired cards go
+    /// first, and past `max_per_owner` the owner's oldest.
+    pub(super) fn put(&self, operation_id: &str, owner_uid: u32, session_id: Option<&str>, operation: &Value, ttl_secs: i64, max_per_owner: i64) -> Result<(), String> {
         self.store
             .put_pending_operation(operation_id, owner_uid, session_id, operation, ttl_secs, max_per_owner)
             .map_err(|error| error.to_string())
     }
 
-    fn take(&self, operation_id: &str, owner_uid: u32, ttl_secs: i64) -> Result<PendingTake, String> {
-        self.store
-            .take_pending_operation(operation_id, owner_uid, ttl_secs)
-            .map(|taken| match taken {
-                StoredTake::Found { operation, session_id } => PendingTake::Found { operation, session_id },
-                StoredTake::Missing => PendingTake::Missing,
-                StoredTake::Forbidden => PendingTake::Forbidden,
-            })
-            .map_err(|error| error.to_string())
+    /// Takes the card out, for running it. Someone else's is refused and left
+    /// where it is.
+    pub(super) fn take(&self, operation_id: &str, owner_uid: u32, ttl_secs: i64) -> Result<StoredTake, String> {
+        self.store.take_pending_operation(operation_id, owner_uid, ttl_secs).map_err(|error| error.to_string())
+    }
+}
+
+/// The loop's port over the same table, for the tests of the loop that runs here.
+#[cfg(test)]
+impl PendingStore for SqlitePending {
+    fn put(&self, operation_id: &str, owner_uid: u32, session_id: Option<&str>, operation: &Value, ttl_secs: i64, max_per_owner: i64) -> Result<(), String> {
+        SqlitePending::put(self, operation_id, owner_uid, session_id, operation, ttl_secs, max_per_owner)
+    }
+
+    fn take(&self, operation_id: &str, owner_uid: u32, ttl_secs: i64) -> Result<LoopTake, String> {
+        SqlitePending::take(self, operation_id, owner_uid, ttl_secs).map(|taken| match taken {
+            StoredTake::Found { operation, session_id } => LoopTake::Found { operation, session_id },
+            StoredTake::Missing => LoopTake::Missing,
+            StoredTake::Forbidden => LoopTake::Forbidden,
+        })
     }
 }
 
@@ -141,7 +146,8 @@ impl ChatFiles for PoolChatFiles {
 }
 
 /// What the loop asks of the register of what answers (`Reachability`): the
-/// register itself.
+/// register itself. For the tests of the loop.
+#[cfg(test)]
 impl Reachability for crate::services::liveness::Liveness {
     /// What a music engine makes is AI-Router's to say (its engine info); the
     /// loop that asks runs in tests only.
@@ -185,7 +191,7 @@ impl OwnHosts for ServerHosts {
     }
 
     fn prompt(&self) -> AppPrompt {
-        super::router_turn::app_prompt()
+        super::loop_entry::app_prompt()
     }
 
     async fn run_named(&self, state: &ChatContext, turn: &HostTurn<'_>, call: &ToolCall, step: usize) -> Option<Result<ToolResult, ToolError>> {

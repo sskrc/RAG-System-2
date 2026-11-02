@@ -249,7 +249,7 @@ async fn a_card_of_the_files_runs_on_the_click_and_the_decision_does_not_run_it_
     // What the click did is kept for the router's `Execute`, which is told it.
     let reference = fake.answer_of("c1").unwrap()["operation_ref"].as_str().unwrap().to_string();
     let ran = super::router_cards::take_ran(&state, BOB, &reference).expect("the run is kept");
-    assert!(matches!(&ran, ai_harness::HostToolOutcome::Done { .. }), "{ran:?}");
+    assert!(matches!(&ran, HostToolOutcome::Done { .. }), "{ran:?}");
     super::router_cards::keep_ran(&state, BOB, Some(&session), &reference, &ran);
 
     // The follow-up: the router asks for the same run, and is told what it did.

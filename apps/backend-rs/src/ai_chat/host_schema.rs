@@ -1,6 +1,5 @@
-//! The definitions of the tools of the server's own apps (the files', the
-//! media's): what the model is given of each, one function a row
-//! (`FileTool::spec`, `MediaTool::spec`).
+//! The definitions of the files' tools: what the model is given of each, one
+//! function a tool (`FileTool::definition`).
 
 use super::*;
 
@@ -9,7 +8,7 @@ pub const TARGET_OR_CHAT_FILE: &str = "ファイルの / から始まる path、
 /// The definitions, one function a row.
 pub mod host_defs {
     use super::*;
-    pub fn search_rag(_: &Offer) -> ToolDef {
+    pub fn search_rag() -> ToolDef {
         tool_def(
             "search_rag",
             "一般ファイル向けのRAGベクトル検索です。文書本文、OCR、文字起こし、画像を含む横断検索に使います。写真・動画だけを対象に人物・カメラ・場所・撮影日時と画像内容を複合検索する場合は photo_search を使ってください。ファイル名やpathだけを探す場合は search_files を使ってください。",
@@ -26,7 +25,7 @@ pub mod host_defs {
         )
     }
 
-    pub fn search_files(_: &Offer) -> ToolDef {
+    pub fn search_files() -> ToolDef {
         tool_def(
             "search_files",
             "ファイル名や path を検索します。",
@@ -44,7 +43,7 @@ pub mod host_defs {
         )
     }
 
-    pub fn list_files(_: &Offer) -> ToolDef {
+    pub fn list_files() -> ToolDef {
         tool_def(
             "list_files",
             "ディレクトリを一覧します。",
@@ -58,7 +57,7 @@ pub mod host_defs {
         )
     }
 
-    pub fn read_file(_: &Offer) -> ToolDef {
+    pub fn read_file() -> ToolDef {
         tool_def(
             "read_file",
             "テキストファイルを読みます。start_line / end_line (または start_line + limit) で行範囲を指定すると、その範囲を行番号付き (「番号| 内容」) で返します。大きいファイルは範囲で読み、grep_files の行番号をそのまま渡せます。行頭の番号は表示用でファイルの内容ではありません。",
@@ -77,7 +76,7 @@ pub mod host_defs {
         )
     }
 
-    pub fn open_original_file(_: &Offer) -> ToolDef {
+    pub fn open_original_file() -> ToolDef {
         tool_def(
             "open_original_file",
             "元ファイルを確認します。画像ならモデル入力に画像を直接添付します(非対応モデルでは説明テキストを返します)。検索でヒットした画像が要求に合うかの確認にも使えます。",
@@ -92,7 +91,7 @@ pub mod host_defs {
         )
     }
 
-    pub fn inspect_file(_: &Offer) -> ToolDef {
+    pub fn inspect_file() -> ToolDef {
         tool_def(
             "inspect_file",
             "ファイルやディレクトリのメタデータを返します。",
@@ -100,7 +99,7 @@ pub mod host_defs {
         )
     }
 
-    pub fn edit_file_replace(_: &Offer) -> ToolDef {
+    pub fn edit_file_replace() -> ToolDef {
         tool_def(
             "edit_file_replace",
             "検索置換でファイルを編集します。事前に read_file で対象を読んでいる必要があります。search には read_file の内容にある文字列を指定してください。インデント・行頭行末の空白・空白の並びの違いは自動で吸収され、それでも見つからないときは近い箇所をヒントとして返します。複数箇所に一致すると失敗するので、前後の行を含めて一意にするか replace_all=true を指定してください。複数箇所を一度に直すときは patch (<<<<<<< SEARCH / ======= / >>>>>>> REPLACE のブロック列) を使えます。oldString と old は search、newString と new は replace、diff は patch、replaceAll は replace_all の別名です。",
@@ -123,7 +122,7 @@ pub mod host_defs {
         )
     }
 
-    pub fn edit_file_lines(_: &Offer) -> ToolDef {
+    pub fn edit_file_lines() -> ToolDef {
         tool_def(
             "edit_file_lines",
             "行番号指定による編集の確認待ち操作を作成します。事前に read_file で対象を読んでいる必要があります。行番号ズレを防ぐため expected_text に置換対象範囲の現内容を渡すことを推奨します。start は start_line、end は end_line、new_content は replacement の別名です。",
@@ -147,7 +146,7 @@ pub mod host_defs {
     /// `filename` side by side was read as folder + name, which the tool
     /// did not do (ai-chat-write-file-args-2026-09-27.md). The pair is
     /// still accepted, just not offered.
-    pub fn write_file(_: &Offer) -> ToolDef {
+    pub fn write_file() -> ToolDef {
         tool_def(
             "write_file",
             "テキストファイルを 1 つ作成する確認待ち操作を作成します。target にはファイル名まで含めた / から始まる完全な path を指定します (例: /サイト/index.html)。保存先フォルダが無ければ先に create_directory で作成してください。ファイルを複数作るときはファイルごとに呼びます。既存ファイル全体を上書きする場合は overwrite=true の明示と事前の read_file が必要です。部分的な変更には edit_file_replace を使ってください。",
@@ -162,7 +161,7 @@ pub mod host_defs {
         )
     }
 
-    pub fn move_file(_: &Offer) -> ToolDef {
+    pub fn move_file() -> ToolDef {
         tool_def(
             "move_file",
             "移動/リネームの確認待ち操作を作成します。destination に既存のフォルダを指定するとその中へ移動し、new_name で名前も変えられます。まだ無いフォルダへ移すときは先に create_directory で作成してください。",
@@ -177,7 +176,7 @@ pub mod host_defs {
         )
     }
 
-    pub fn delete_file(_: &Offer) -> ToolDef {
+    pub fn delete_file() -> ToolDef {
         tool_def(
             "delete_file",
             "削除の確認待ち操作を作成します。",
@@ -185,7 +184,7 @@ pub mod host_defs {
         )
     }
 
-    pub fn create_directory(_: &Offer) -> ToolDef {
+    pub fn create_directory() -> ToolDef {
         tool_def(
             "create_directory",
             "フォルダ作成の確認待ち操作を作成します。target に作成するフォルダの / から始まる path を指定します。途中のフォルダが無ければまとめて作成します。既にある場合は何もしません。",
@@ -198,7 +197,7 @@ pub mod host_defs {
         )
     }
 
-    pub fn photo_search(_: &Offer) -> ToolDef {
+    pub fn photo_search() -> ToolDef {
         tool_def(
             "photo_search",
             "写真・動画の統合検索です。query/queries は画像そのもののベクトル・キャプション・OCR・ファイル名の字句索引を同時に引いて順位を統合し、人物、カメラ、場所の部分一致、撮影日時、種類 (画像・動画) で絞り込みます。異なるカテゴリ間は常にANDです。同じカテゴリの複数値は各 *_match の any(OR)/all(AND)で指定します。人物名候補の部分一致解決もこのツール内で行います。一般文書など画像以外のRAG検索には search_rag を使ってください。",
@@ -229,7 +228,7 @@ pub mod host_defs {
         )
     }
 
-    pub fn save_chat_files(_: &Offer) -> ToolDef {
+    pub fn save_chat_files() -> ToolDef {
         tool_def(
             "save_chat_files",
             "この会話のファイル (利用者の添付と、AI が作ったもの。generate_image / generate_music を output=chat で作ったものを含む) を、フォルダに保存する確認待ち操作を作成します。ids に、list_chat_files や結果に書かれたファイルの id (chat:<id> でも可) を入れます。同じ名前があれば番号を付けた別の名前で保存します。ユーザーの承認後に実行されます。",
@@ -244,7 +243,7 @@ pub mod host_defs {
     }
 
     /// The conversation's files, with the id a tool takes in a path's place.
-    pub fn list_chat_files(_: &Offer) -> ToolDef {
+    pub fn list_chat_files() -> ToolDef {
         tool_def(
             "list_chat_files",
             "この会話のファイル (利用者が添付したものと、AI が作ったもの) を、名前・種類・大きさ・誰が作ったか・chat:<id> で一覧します。chat:<id> は read_file・inspect_file・open_original_file・image_upscale・ffmpeg_convert・separate_audio・media_transcript・video_frames・run_code の input_files に、path の代わりに渡せます。ストレージのファイルは list_files / search_files で探します。",
@@ -255,7 +254,7 @@ pub mod host_defs {
     /// `paths` only: the handler also reads `path` / `target` / `targets` and
     /// `description` for `note`, which the schema listed side by side with
     /// nothing to say they were the same.
-    pub fn present_files(_: &Offer) -> ToolDef {
+    pub fn present_files() -> ToolDef {
         tool_def(
         "present_files",
         "ユーザーに見せるべき成果物・候補・確認対象のファイルカードを提示します。検索結果を機械的に出すのではなく、AI が提示すべきと判断したファイルだけに使ってください。",
@@ -269,18 +268,98 @@ pub mod host_defs {
     )
     }
 
-    pub fn grep_files(_: &Offer) -> ToolDef {
+    pub fn grep_files() -> ToolDef {
         grep_tool_definition()
     }
 }
 
-/// Every row's definition, whatever the switches say (the tests of the
-/// schemas).
 #[cfg(test)]
-pub fn all_definitions(state: &ChatContext) -> Vec<ToolDef> {
-    let settings = state.settings.current();
-    let offer = Offer::new(&settings, &state.liveness, &[]);
-    let files = FileTool::ALL.iter().map(|tool| (tool.spec().definition)(&offer));
-    files.chain(Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer))).collect()
-}
+mod tests {
+    use super::*;
 
+    /// The definition of every tool of the files.
+    fn definitions() -> Vec<ToolDef> {
+        FileTool::ALL.iter().map(|tool| tool.definition()).collect()
+    }
+
+    /// The handler reads the aliases; the schema offers one name per filter,
+    /// and nothing about the labels removed on 2026-09-21.
+    #[test]
+    fn photo_search_offers_one_name_per_filter() {
+        let tools = definitions();
+        let photo = tools.iter().find(|tool| tool.name == "photo_search").expect("photo_search");
+        let properties = photo.parameters["properties"].as_object().expect("properties");
+        for alias in ["person", "person_name", "person_names", "person_match", "camera", "camera_model", "place", "location", "from", "to", "dir_prefix"] {
+            assert!(!properties.contains_key(alias), "{alias}");
+        }
+        for name in ["people", "cameras", "places", "date_from", "date_to", "dir_prefixes", "media_type"] {
+            assert!(properties.contains_key(name), "{name}");
+        }
+        assert!(!photo.description.contains("ラベル"), "{}", photo.description);
+    }
+
+    #[test]
+    fn write_file_offers_one_location_argument() {
+        let tools = definitions();
+        let write = tools.iter().find(|tool| tool.name == "write_file").expect("write_file");
+        let properties = write.parameters["properties"].as_object().expect("properties");
+        assert!(properties.contains_key("target"));
+        assert!(!properties.contains_key("filename"), "{properties:?}");
+        assert_eq!(write.parameters["required"], json!(["target", "content"]));
+        let described = properties["target"]["description"].as_str().unwrap_or("");
+        assert!(described.contains("ファイル名まで"), "{described}");
+    }
+
+    fn properties_of<'a>(tools: &'a [ToolDef], name: &str) -> &'a serde_json::Map<String, Value> {
+        tools
+            .iter()
+            .find(|tool| tool.name == name)
+            .unwrap_or_else(|| panic!("{name}"))
+            .parameters["properties"]
+            .as_object()
+            .expect("properties")
+    }
+
+    /// One destination per tool: a folder and a name side
+    /// by side, undescribed, is the shape that broke `write_file`. The
+    /// handlers still read `path` / `parent_path` / `targets`. `source_uuid`
+    /// is no argument at all: files are named by path only
+    /// (doc-code-mismatches-2026-10-06.md).
+    #[test]
+    fn save_and_present_tools_offer_one_location_argument() {
+        let tools = definitions();
+        let present = properties_of(&tools, "present_files");
+        let mut names = present.keys().map(String::as_str).collect::<Vec<_>>();
+        names.sort_unstable();
+        assert_eq!(names, ["note", "paths"]);
+    }
+
+    /// The edit tools keep the argument names other harnesses use
+    /// (chat-prompt-fixed-overhead-2026-09-29.md), but the description says
+    /// which argument each alias stands for, so it cannot be read as a second
+    /// one to combine. One sentence per tool, not one per argument: that is
+    /// about half the characters.
+    #[test]
+    fn edit_tool_aliases_say_what_they_alias() {
+        let tools = definitions();
+        for (tool, sentence, pairs) in [
+            (
+                "edit_file_replace",
+                "oldString と old は search、newString と new は replace、diff は patch、replaceAll は replace_all の別名です。",
+                &[("oldString", "search"), ("old", "search"), ("newString", "replace"), ("new", "replace"), ("diff", "patch"), ("replaceAll", "replace_all")][..],
+            ),
+            (
+                "edit_file_lines",
+                "start は start_line、end は end_line、new_content は replacement の別名です。",
+                &[("start", "start_line"), ("end", "end_line"), ("new_content", "replacement")][..],
+            ),
+        ] {
+            let def = tools.iter().find(|def| def.name == tool).expect(tool);
+            assert!(def.description.contains(sentence), "{tool}: {}", def.description);
+            let properties = properties_of(&tools, tool);
+            for (alias, canonical) in pairs {
+                assert!(properties.contains_key(*alias) && properties.contains_key(*canonical), "{tool}: {alias} / {canonical}");
+            }
+        }
+    }
+}

@@ -207,9 +207,37 @@ impl ActiveTurns {
     }
 }
 
+/// What a turn left in the conversation when it ended: the trace of its tools,
+/// the sources and the files it showed, the checklist it kept, and whether it
+/// read anything.
+#[derive(Debug, Clone, Default)]
+pub(super) struct TurnResult {
+    pub tool_trace: Vec<Value>,
+    pub sources: Vec<Value>,
+    pub presented_files: Vec<Value>,
+    pub todos: Vec<Value>,
+    pub context_usage: Option<ContextUsage>,
+    /// The conversation holds what a tool read from now on.
+    pub has_read: bool,
+}
+
+/// What the loop that runs in the tests leaves, as the conversation keeps it.
+#[cfg(test)]
+impl From<&ChatSessionState> for TurnResult {
+    fn from(ctx: &ChatSessionState) -> Self {
+        Self {
+            tool_trace: ctx.tool_trace.clone(),
+            sources: ctx.sources.clone(),
+            presented_files: ctx.presented_files.clone(),
+            todos: ctx.todos.clone(),
+            context_usage: ctx.context_usage,
+            has_read: ctx.has_read,
+        }
+    }
+}
+
 /// The rows one turn owns, handed from the start of the turn to its end: the
-/// driver's. The loop is told the conversation and the message only
-/// (`TurnRecord`).
+/// driver's (`TurnRecord`).
 #[derive(Debug, Clone)]
 pub(super) struct OpenTurn {
     pub record: TurnRecord,
@@ -659,7 +687,7 @@ fn array_column(items: &[Value]) -> Option<Value> {
 pub(super) fn finish_turn(
     state: &ServerChat,
     turn: &OpenTurn,
-    ctx: &ChatSessionState,
+    ctx: &TurnResult,
     final_reply: &str,
     final_thinking: &str,
     status: MessageStatus,

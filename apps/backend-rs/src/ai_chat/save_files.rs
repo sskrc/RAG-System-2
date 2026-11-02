@@ -30,7 +30,7 @@ fn attachment_ids(args: &Value) -> Vec<String> {
         .unwrap_or_default();
     ids.extend(field_str(args, "id").map(str::to_string));
     // `chat:<id>`, as the conversation's files are named, is the id too.
-    let mut ids: Vec<String> = ids.iter().map(|id| super::chat_lookup::bare_id(id).to_string()).collect();
+    let mut ids: Vec<String> = ids.iter().map(|id| bare_id(id).to_string()).collect();
     ids.retain(|id| !id.is_empty());
     ids.dedup();
     ids

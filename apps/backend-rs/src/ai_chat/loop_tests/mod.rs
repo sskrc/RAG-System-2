@@ -6,6 +6,4 @@ pub mod driver;
 pub mod llm_calls;
 pub mod mcp;
 pub mod run_code;
-pub mod schema;
 pub mod searxng;
-pub mod tool_spec;
