@@ -281,6 +281,22 @@ RAG-System のファイル道具 17 本 (`read_file`・`edit_file`・`move_file`
 - 見た目は変えない。確かめ: chat-ui の vitest 310・frontend-web の vitest 1,814・tsc (chat-ui・frontend-web・ui-kit)・chat-ui の ESLint・`pnpm check:example` (chat-ui 8/8・最小の例 15/15)・frontend-web の e2e `checks.mjs` の chat (`give-back` は 1 回だけ落ちて、再実行で前後とも通った。待ちの揺れ)・`screens.mjs` の `ch-*` 23 場面 (暗い配色) の前後比較 (HEAD の build と作業ツリーの build) は、全要素の計算済みスタイルが一致した。差が出たのは `ch-embedded`・`ch-question-mobile` の独自スクロールバーのつまみ (`ui-oscroll-thumb`) の位置だけで、同じ build を 2 回撮った間 (before と before2) にも同じ差が出るので、撮るたびの揺れである。
 - あわせて `rag-core` の `source_scan.rs` の `rust_sources_all` を、あるディレクトリ (`src`・`core/src`・`contract/src`) だけ歩く形にした。`fs` の無い AI-Router のリポジトリで、`rag-core` の番人が通るため。
 
+### 1-m. dev の実物での確認 (2026-11-02)
+
+HEAD (`043ab97a`) を `git archive` して dev の `clean-src` で `fs`・`rag_index_worker`・`ai_router` ほかを作り (`cargo build --release -p fs -p ai-router`、2 分 10 秒、`RAG_BUILD_*` を渡して `-dirty` なし)、`rag-ai-router`・`rag-backend`・`rag-index-worker` を入れ直した。`GET /api/fs/system/version` は `043ab97a`・`dirty: false`。スキーマの変更は前の dev の版 (03:14) 以降に無く、DB は作り直していない。起動後のログに警告は無い。使い捨ての会話 (作って、確かめて、消した) で:
+
+| 確かめ | 結果 |
+| --- | --- |
+| 会話 | 「私の名前は花子です」→ 返事。記録は user・assistant とも `complete`。`/ai/status` のモデルは AI-Router の行 `gemma4:e4b` |
+| **spawn_call (読み手が離れる)** | 6 つ目の出来事で読み手 (curl) が接続を切った。ターンは続き、本文は 1〜60 の 170 文字が全部できた。**ターンは止まらなかった**。行の状態は、読み手が誰もいないまま終わったので `stopped` (`row_status` の `reader_left`。ターンの停止ではなく、前からある「読み手がいない終わり方」の印) |
+| **spawn_call (つなぎ直し)** | 読み手が切れた直後に `GET /ai/chat/sessions/{id}/stream` でつなぐと、最初から `done` まで 225 件、行は `complete`・本文は同じ 170 文字 |
+| 停止のあと | 40 件読んだところで `POST /ai/chat/stop` (204)。流れは `metadata`・`done` で終わり、行は `stopped`。**同じ会話の次のターンは普通に `complete`** (停止のあとの応答を `spawn_call` の確認が誤って止めない) |
+| ファイルのツール | `search_files` が `tool_start`→`tool_result`。実際の保管庫の `/青い髪の少女-アニメ風.png` を答えた |
+| ジョブ | 画像の高解像度化 (`save_to_storage: false`) が進んで終わり、出力 4.4MB を `download` で受け、ジョブを消した。`GET /jobs/capabilities` が AI-Router から答える |
+| インデックス | `rag-index-worker` が起動し、キューにつながった (ログ)。保管庫にファイルを足しての確認はしていない (dev は共有) |
+
+`spawn_call` の「ターンを始めたサインインが残っているか」の確認は、**読み手の離脱・つなぎ直し・停止のあとのどれでも、ターンを誤って止めない**ので、残す (外さない)。確認の試験は上の `session_hold_tests`。
+
 ### 段 2〜4: 新しいリポジトリを作った (2026-11-02)
 
 - `git clone --no-local` の使い捨ての写しに、`git filter-repo --paths-from-file` をかけた (このリポジトリの履歴・作業ツリーには触れていない)。元のコミットは `1ee600dc87b69d1a1079937dcc4bd13b849adf7a`。残った履歴は 527 コミット (元は 1,785)・929 ファイル。移した道の一覧と、写しの上で直したことは、向こうの `docs/AI/prs/repo-split-2026-11-02.md`。
