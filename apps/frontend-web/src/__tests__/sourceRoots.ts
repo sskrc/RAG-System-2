@@ -1,11 +1,16 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
  * Where the sources the style tests read live: the web app's `src/`, the
- * kit's `src/` (apps/ui-kit) and the chat's `src/` (apps/chat-ui). The
- * conventions are the app's, the kit's and the chat's alike, so a test walks
- * all three. A path is named by `relOf`: relative to its own root, the kit's
+ * kit's `src/` and the chat's `src/`. The kit and the chat are packages of
+ * AI-Router's repository, which the install puts in node_modules
+ * (ai-router-switch-2026-11-02.md); the page is all three together, and its
+ * conventions are held over the whole of it (the checks of the packages' own
+ * sources, the style ones, exist only here: AI-Router's repository does not
+ * hold them). A path is named by `relOf`: relative to its own root, the kit's
  * under `ui-kit/` and the chat's under `chat-ui/` (an exception list names a
  * kit file as `ui-kit/components/StatusPane.tsx`, a chat file as
  * `chat-ui/ChatMessage.tsx`).
@@ -13,9 +18,19 @@ import { fileURLToPath } from 'node:url';
  * Not a test file: the style tests import it.
  */
 
+/**
+ * Where an installed package of AI-Router's repository is: above a file its
+ * `exports` names (none of them names package.json).
+ */
+export function packageRoot(name: string, exportedFile: string): string {
+    let dir = dirname(createRequire(import.meta.url).resolve(`${name}/${exportedFile}`));
+    while (!existsSync(join(dir, 'package.json')) || (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name?: string }).name !== name) dir = dirname(dir);
+    return dir;
+}
+
 export const appDir = fileURLToPath(new URL('..', import.meta.url));
-export const kitDir = fileURLToPath(new URL('../../../ui-kit/src/', import.meta.url));
-export const chatDir = fileURLToPath(new URL('../../../chat-ui/src/', import.meta.url));
+export const kitDir = join(packageRoot('@rag-system/ui-kit', 'assets/theme-init.js'), 'src') + sep;
+export const chatDir = join(packageRoot('@rag-system/chat-ui', 'assets/simulation-frame.html'), 'src') + sep;
 
 // The kit first: its sheets are read before the app's, as the page cascades them.
 export const sourceRoots = [kitDir, chatDir, appDir];
@@ -31,10 +46,10 @@ export const relOf = (path: string): string => {
 
 /**
  * The page's global stylesheet as the tests read it: the kit's tokens and
- * shared vocabulary (apps/ui-kit styles/tokens.css, base.css) and the app's
- * `index.css`, in the order the page cascades them. A test that looks for a
- * token, a base rule or a class of the vocabulary reads this, and does not
- * care which package the rule sits in.
+ * shared vocabulary (the ui-kit package's styles/tokens.css, base.css) and the
+ * app's `index.css`, in the order the page cascades them. A test that looks
+ * for a token, a base rule or a class of the vocabulary reads this, and does
+ * not care which package the rule sits in.
  */
 export const pageCss = (): string =>
     [`${kitDir}styles/tokens.css`, `${kitDir}styles/base.css`, `${appDir}index.css`].map((path) => readFileSync(path, 'utf8')).join('\n');

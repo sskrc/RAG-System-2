@@ -35,32 +35,22 @@ def bundle_archive(directory, files):
 
 
 class Selection(unittest.TestCase):
-    def test_a_cpu_machine_takes_its_cpu_builds_the_sources_and_its_models(self):
-        manifest = json.loads((ROOT / "native-stack.manifest.json").read_text())
-        selection = assets_dist.parse_selection(["machine=x86_64", "backend=cpu", "component=llama,whisper,source"])
-        names = {bundle["name"] for bundle in assets_dist.selected(manifest["bundles"], selection)}
-        self.assertEqual(names, {"native-src.tar.gz", "llama.cpp-b10087-cpu.tar.gz", "whisper.cpp-v1.9.1-cpu.tar.gz"})
-        models = {Path(entry["path"]).name for entry in assets_dist.selected(manifest["files"], selection)}
-        self.assertEqual(models, {"ggml-large-v3-turbo.bin", "bge-m3-q8_0.gguf"})
-
-    def test_an_nvidia_machine_adds_cuda_and_vulkan_and_no_arm64_or_rocm(self):
-        manifest = json.loads((ROOT / "native-stack.manifest.json").read_text())
-        selection = assets_dist.parse_selection(["machine=x86_64", "backend=cpu,cuda,vulkan", "component=llama,whisper,source"])
-        names = {bundle["name"] for bundle in assets_dist.selected(manifest["bundles"], selection)}
-        self.assertIn("llama.cpp-b10087-cuda13.2.tar.gz", names)
-        self.assertIn("whisper.cpp-cuda13.2.tar.gz", names)
-        self.assertIn("whisper.cpp-rocm-v1.8.4-vulkan.tar.gz", names)
-        self.assertFalse(any("arm64" in name or "rocm-gfx" in name or "openvino" in name for name in names), names)
-
-    def test_an_ai_node_with_whisper_takes_no_llama(self):
-        manifest = json.loads((ROOT / "native-stack.manifest.json").read_text())
-        selection = assets_dist.parse_selection(["machine=x86_64", "backend=cpu", "component=whisper,source"])
-        chosen = assets_dist.selected(manifest["bundles"] + manifest["files"], selection)
-        self.assertFalse(any(entry.get("component") == "llama" for entry in chosen), chosen)
+    def test_a_selector_admits_the_entries_that_have_its_value_and_those_without_the_key(self):
+        entries = [
+            {"name": "x86-cpu", "machine": "x86_64", "backend": "cpu"},
+            {"name": "x86-cuda", "machine": "x86_64", "backend": "cuda"},
+            {"name": "arm-cpu", "machine": "aarch64", "backend": "cpu"},
+            {"name": "source"},
+        ]
+        selection = assets_dist.parse_selection(["machine=x86_64", "backend=cpu"])
+        self.assertEqual({entry["name"] for entry in assets_dist.selected(entries, selection)}, {"x86-cpu", "source"})
+        self.assertEqual(len(assets_dist.selected(entries, assets_dist.parse_selection([]))), 4)
 
     def test_every_bundle_of_the_manifests_has_a_place_and_a_digest(self):
-        for name in ("native-stack.manifest.json", "web-assets.manifest.json"):
-            manifest = json.loads((ROOT / name).read_text())
+        manifests = sorted(ROOT.glob("*.manifest.json"))
+        self.assertTrue(manifests)
+        for path in manifests:
+            manifest = json.loads(path.read_text())
             self.assertEqual(manifest["version"], 2)
             for bundle in manifest["bundles"]:
                 self.assertRegex(bundle["sha256"], r"^[0-9a-f]{64}$", bundle["name"])
@@ -118,6 +108,51 @@ class OtherRepository(unittest.TestCase):
             ]}))
             with self.assertRaises(SystemExit):
                 assets_dist.cmd_pin(type("Args", (), {"manifest": str(path), "name": "y.tar.gz", "tag": "v2"})())
+
+    def test_a_file_that_is_an_asset_of_a_release_is_fetched_from_it_whole(self):
+        payload = b"package tarball"
+        self.fake_download(payload)
+        data = {"repo": "other/lib", "release_tag": "v2", "bundles": []}
+        entry = {"path": "vendor/p/a.tgz", "asset": "a.tgz", "sha256": hashlib.sha256(payload).hexdigest()}
+        with tempfile.TemporaryDirectory() as cache, tempfile.TemporaryDirectory() as root:
+            source = assets_dist.fetch_file(data, entry, cache)
+            self.assertTrue(assets_dist.place_file(entry, source, root))
+            self.assertEqual((Path(root) / entry["path"]).read_bytes(), payload)
+        self.assertEqual(self.calls, [("other/lib", "v2", "a.tgz")])
+
+    def test_a_released_file_with_another_digest_is_refused(self):
+        self.fake_download(b"changed")
+        data = {"repo": "other/lib", "release_tag": "v2", "bundles": []}
+        entry = {"path": "vendor/p/a.tgz", "asset": "a.tgz", "sha256": hashlib.sha256(b"pinned").hexdigest()}
+        with tempfile.TemporaryDirectory() as cache:
+            with self.assertRaises(SystemExit):
+                assets_dist.fetch_file(data, entry, cache)
+
+    def test_pin_moves_a_released_file_and_pack_leaves_it_alone(self):
+        payload = b"release two"
+        self.fake_download(payload)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.json"
+            path.write_text(json.dumps({"version": 2, "repo": "other/lib", "release_tag": "v1", "bundles": [], "files": [
+                {"path": "vendor/p/a.tgz", "asset": "a.tgz", "size": 1, "sha256": "0" * 64},
+            ]}))
+            assets_dist.cmd_pin(type("Args", (), {"manifest": str(path), "name": "a.tgz", "tag": "v2"})())
+            entry = json.loads(path.read_text())["files"][0]
+            self.assertEqual((entry["release_tag"], entry["size"], entry["sha256"]),
+                             ("v2", len(payload), hashlib.sha256(payload).hexdigest()))
+            assets_dist.cmd_pack(type("Args", (), {"manifest": str(path), "tag": "x"})())
+            self.assertEqual(json.loads(path.read_text())["files"][0]["sha256"], hashlib.sha256(payload).hexdigest())
+
+    def test_the_ai_router_assets_are_a_release_of_its_repository(self):
+        manifest = json.loads((ROOT / "ai-router-assets.manifest.json").read_text())
+        self.assertEqual(manifest["repo"], "sskrc/ai-router")
+        self.assertRegex(manifest["release_tag"], r"^v\d+\.\d+\.\d+$")
+        # What the Cargo path dependencies and pnpm's `file:` name is where the manifest puts it.
+        self.assertEqual([b["dir"] for b in manifest["bundles"]], ["vendor/ai-router-crates"])
+        for entry in manifest["files"]:
+            self.assertIn(manifest["release_tag"].removeprefix("v"), entry["asset"], entry)
+            self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
+            self.assertEqual(entry["path"], f"vendor/ai-router-packages/{entry['asset']}")
 
     def test_webvensim_is_pinned_to_a_release_of_its_own(self):
         manifest = json.loads((ROOT / "web-assets.manifest.json").read_text())

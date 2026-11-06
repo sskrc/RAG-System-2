@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { appDir } from './sourceRoots';
+import { appDir, chatDir } from './sourceRoots';
 import { specifiersOfText } from './sourceImports';
 import { sourceFiles } from './style/styleSites';
 
@@ -38,7 +37,7 @@ describe('the chat in the app', () => {
     });
 
     it('is read through the package\'s exports, not by a path into it', () => {
-        const chatSrc = fileURLToPath(new URL('../../../chat-ui/src/', import.meta.url));
+        const chatSrc = chatDir;
         const byPath = appFiles
             .filter((file) => specifiersOfText(file.path, file.text).some((specifier) => /chat-ui\/src\b/.test(specifier) || (specifier.startsWith('.') && join(file.path, '..', specifier).startsWith(chatSrc))))
             .map((file) => relative(appDir, file.path));

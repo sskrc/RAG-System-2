@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { kitDir } from '../sourceRoots';
 
 /**
  * `!important` is a declaration that the cascade is being fought, and in this
@@ -26,12 +27,12 @@ import { describe, expect, it } from 'vitest';
 
 const stylesheet = (name: string): string => readFileSync(fileURLToPath(new URL(`../../${name}`, import.meta.url)), 'utf8');
 /** The Markdown's sheet is the kit's (apps/ui-kit). */
-const markdownSheet = (): string => readFileSync(fileURLToPath(new URL('../../../../ui-kit/src/markdown/markdown.css', import.meta.url)), 'utf8');
+const markdownSheet = (): string => readFileSync(fileURLToPath(new URL(`file://${kitDir}markdown/markdown.css`)), 'utf8');
 
 const APP_STYLESHEETS = ['index.css', 'viewers.css', 'widgets.css'];
 /** The kit's own sheets (apps/ui-kit styles/): the tokens, the vocabulary, the shell. */
 const KIT_STYLESHEETS = ['tokens.css', 'base.css', 'shell.css', 'index.css', 'global.css'];
-const kitSheet = (name: string): string => readFileSync(fileURLToPath(new URL(`../../../../ui-kit/src/styles/${name}`, import.meta.url)), 'utf8');
+const kitSheet = (name: string): string => readFileSync(fileURLToPath(new URL(`file://${kitDir}styles/${name}`)), 'utf8');
 const MARKDOWN_CEILING = 64;
 
 /**

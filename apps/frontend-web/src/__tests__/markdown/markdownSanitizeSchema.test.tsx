@@ -7,6 +7,7 @@ import { sanitizeSchema } from '@rag-system/ui-kit/markdown/markdownSanitizeSche
 import { isLocalImageSrc } from '@rag-system/ui-kit/markdown/imagePolicy';
 import { chatPictures } from '@rag-system/chat-ui/chatImagePolicy';
 import { ragChatTransport } from '../../components/RagSystemChat/ragChatTransport';
+import { chatDir, kitDir } from '../sourceRoots';
 
 // security-review-2026-10-10.md SD-5: `<picture><source srcset>` is an image
 // address the image policy (which reads `<img src>` only) never sees.
@@ -87,10 +88,10 @@ describe('an <img> that was inside <picture>', () => {
 // notebook previews all draw Markdown through GrowiMarkdownPreview, so one
 // table covers them. A second renderer would have its own table.
 describe('who draws Markdown', () => {
-    // The app's sources, the kit's and the chat's: the Markdown renderer is the kit's.
+    // The app's sources, the kit's and the chat's (the packages the install puts in node_modules): the Markdown renderer is the kit's.
     const srcRoot = join(__dirname, '..', '..');
-    const kitRoot = join(__dirname, '..', '..', '..', '..', 'ui-kit', 'src');
-    const chatRoot = join(__dirname, '..', '..', '..', '..', 'chat-ui', 'src');
+    const kitRoot = kitDir.slice(0, -1);
+    const chatRoot = chatDir.slice(0, -1);
     const files = (dir: string): string[] =>
         readdirSync(dir).flatMap((name) => {
             const path = join(dir, name);

@@ -3,7 +3,7 @@
 // the model wrote runs, and every way out it tries is refused.
 //
 // Caddy is not in the way here (the dev container has none for this), so this
-// serves the chat package's simulation-host.html and simulation-frame.html (apps/chat-ui/assets) itself with the
+// serves the chat package's simulation-host.html and simulation-frame.html (its assets/) itself with the
 // headers and the policies of deploy/content-security-policies.env, inside an
 // outer page that frames the host as the app does (sandbox="allow-scripts")
 // and hands it a document, which the host hands to the frame. A second server
@@ -11,6 +11,8 @@
 // the outside counts what arrives.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
 import { launch, evaluate, waitFor, sleep, join, writeFileSync, mkdirSync } from '../lib.mjs';
 
 const HERE = new URL('..', import.meta.url).pathname;
@@ -24,7 +26,8 @@ const POLICY = policies.match(/^SIMULATION_FRAME_CONTENT_SECURITY_POLICY="([^"]*
 if (!POLICY) throw new Error('no SIMULATION_FRAME_CONTENT_SECURITY_POLICY');
 const HOST_POLICY = policies.match(/^SIMULATION_HOST_CONTENT_SECURITY_POLICY="([^"]*)"$/m)?.[1];
 if (!HOST_POLICY) throw new Error('no SIMULATION_HOST_CONTENT_SECURITY_POLICY');
-const PUBLIC = join(ROOT, 'apps', 'chat-ui', 'assets');
+// The chat package's pages, as the install put the package in node_modules (AI-Router's repository).
+const PUBLIC = dirname(createRequire(import.meta.url).resolve('@rag-system/chat-ui/assets/simulation-frame.html'));
 const FRAME = readFileSync(join(PUBLIC, 'simulation-frame.html'), 'utf8');
 const HOST = readFileSync(join(PUBLIC, 'simulation-host.html'), 'utf8');
 const HOST_JS = readFileSync(join(PUBLIC, 'simulation-host.js'), 'utf8');

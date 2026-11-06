@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { chatDir, kitDir } from './sourceRoots';
 
 /**
  * A class a component takes from its CSS Module (`styles.name`) must be
@@ -15,8 +16,6 @@ import { describe, expect, it } from 'vitest';
  * is to be fixed, then added here.
  */
 const srcDir = fileURLToPath(new URL('..', import.meta.url));
-const kitDir = fileURLToPath(new URL('../../../ui-kit/src/', import.meta.url));
-const chatDir = fileURLToPath(new URL('../../../chat-ui/src/', import.meta.url));
 /** [the root a folder is read in, the folder]: the chat's package, RAG-System's host of it, and all of the kit. */
 const FOLDERS: [string, string][] = [
     [chatDir, '.'],

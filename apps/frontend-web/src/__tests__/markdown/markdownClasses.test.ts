@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { markdownClassNamePattern } from '@rag-system/ui-kit/markdown/markdownClasses';
-import { pageCss } from '../sourceRoots';
+import { kitDir, pageCss } from '../sourceRoots';
 
 // security-review-fixes-2026-10-07.md SC-71: a document may set only classes its own
 // stylesheet styles, never one of the app's.
@@ -11,7 +11,7 @@ import { pageCss } from '../sourceRoots';
 const stylesheet = (name: string) =>
     name === 'index.css' ? pageCss().replace(/\/\*[\s\S]*?\*\//g, '') : read(name);
 const read = (name: string) =>
-    readFileSync(fileURLToPath(new URL(name === 'markdown.css' ? '../../../../ui-kit/src/markdown/markdown.css' : `../../${name}`, import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    readFileSync(name === 'markdown.css' ? `${kitDir}markdown/markdown.css` : fileURLToPath(new URL(`../../${name}`, import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const classesIn = (css: string) => new Set([...css.matchAll(/\.([a-zA-Z_][a-zA-Z0-9_-]*)/g)].map((m) => m[1]));
 
 /**

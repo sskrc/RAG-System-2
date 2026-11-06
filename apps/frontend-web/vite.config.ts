@@ -4,7 +4,7 @@ import { fileURLToPath, URL } from 'node:url'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { buildProxy, type ProxyRoute } from './vite.proxy'
 
 const DWV_WORKER_FILES = [
@@ -270,8 +270,25 @@ const MERMAID_FRAME_FILE = 'mermaid-frame.js'
 
 const mermaidFramePlugin = (): Plugin => {
   const projectRoot = fileURLToPath(new URL('./', import.meta.url))
-  // The frame is the Markdown's (the kit's); this app serves it.
-  const kitRoot = fileURLToPath(new URL('../ui-kit/', import.meta.url))
+  // The frame is the Markdown's (the kit's, a package of AI-Router's repository
+  // that the install puts in node_modules: ai-router-switch-2026-11-02.md); this
+  // app serves it. The kit's own dependencies (mermaid) are beside it.
+  // (The package's `exports` does not name package.json: the root is above its
+  // theme-init.js, which it does name.)
+  const kitManifest = join(dirname(dirname(createRequire(import.meta.url).resolve('@rag-system/ui-kit/assets/theme-init.js'))), 'package.json')
+  const kitRoot = join(dirname(kitManifest), '/')
+  const packageJsonOf = (name: string, from: string): string => {
+    const require = createRequire(from)
+    try {
+      return require.resolve(`${name}/package.json`)
+    } catch {
+      // A package whose `exports` hides package.json: its folder is above its entry.
+      const entryFile = require.resolve(name)
+      let dir = dirname(entryFile)
+      while (!fs.existsSync(join(dir, 'package.json'))) dir = dirname(dir)
+      return join(dir, 'package.json')
+    }
+  }
   const sourceDir = join(kitRoot, 'src', 'markdown', 'mermaidFrame')
   const entry = join(sourceDir, 'entry.ts')
   let pending: Promise<string> | null = null
@@ -285,8 +302,8 @@ const mermaidFramePlugin = (): Plugin => {
   const cacheKey = (): string | null => {
     try {
       const hash = createHash('sha256')
-      for (const [name, root] of [['mermaid', kitRoot], ['vite', projectRoot]] as const) {
-        const pkg = JSON.parse(fs.readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')) as { version?: string }
+      for (const [name, from] of [['mermaid', kitManifest], ['vite', join(projectRoot, 'package.json')]] as const) {
+        const pkg = JSON.parse(fs.readFileSync(packageJsonOf(name, from), 'utf8')) as { version?: string }
         hash.update(`${name}@${pkg.version ?? '?'}|`)
       }
       // What mermaid's own dependencies resolve to is in the lock file (the
@@ -377,7 +394,7 @@ const mermaidFramePlugin = (): Plugin => {
 }
 
 // The pages the chat's simulations run in. They are the chat package's
-// (apps/chat-ui/assets: the host page, its script and the sandboxed frame), read
+// (the chat-ui package's assets: the host page, its script and the sandboxed frame), read
 // here through the package's `exports` table and served at the site's root,
 // where the app tells the chat to look (`simulationPage` of useRagChatHost). No
 // copy of them is kept in the repository: the build writes them into the bundle
@@ -413,7 +430,7 @@ const chatSimulationPagesPlugin = (): Plugin => {
 }
 
 // The script that stamps the theme before the first paint. It is the kit's
-// (apps/ui-kit/assets/theme-init.js, which the kit's own test holds to its theme
+// (the ui-kit package's assets/theme-init.js, which the kit's own test holds to its theme
 // table), read through the package's `exports` table and served at the site's
 // root, where index.html asks for it. No copy is kept in `public/`: the build
 // writes it into the bundle, the dev server answers for it. It stays a file

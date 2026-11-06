@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""The assets that are not in git, from GitHub Releases (and Hugging Face for
-the models): the native stack (llama.cpp / whisper.cpp builds, their sources,
-the models) and the frontend's large vendored runtimes (EmulatorJS, Ruffle,
-Scratch, and WebVensim's editor from that project's own releases). One tool
-and one manifest format for both
-(architecture-review-assets-dist-2026-10-18.md).
+"""The assets that are not in git, from GitHub Releases: the frontend's large
+vendored runtimes (EmulatorJS, Ruffle, Scratch, and WebVensim's editor from
+that project's own releases) and what AI-Router's repository releases for this
+one to build on (its crates and the screen packages: ai-router-assets.manifest.json).
+One tool and one manifest format for both
+(architecture-review-assets-dist-2026-10-18.md, ai-router-switch-2026-11-02.md).
 
-A manifest lists bundles (a directory, archived on its own, tagged with the
-component, machine and backend it is for) and files (a model fetched from its
-URL). A node takes only the bundles its selection names: an x86_64 machine
-without a GPU takes the CPU builds, not the CUDA, ROCm and arm64 ones.
+A manifest lists bundles (a directory, archived on its own, optionally tagged
+with a machine or backend a selection can choose by) and files (one file, fetched
+from its URL, or one asset of a release as it is: an npm package's tarball that
+pnpm reads as `file:`).
 
   assets-dist.py fetch  <manifest> [--select key=v1,v2 ...] --cache DIR
       download the selected bundles and files into DIR (named by sha256)
@@ -183,15 +183,19 @@ def fetch_bundle(data, bundle, cache):
     return target
 
 
-def fetch_file(entry, cache):
+def fetch_file(data, entry, cache):
     target = cached(cache, entry, "")
     if target.exists():
         return target
     partial = target.with_name(target.name + ".partial")
-    download_url(entry["url"], partial)
+    if "asset" in entry:
+        repo, tag = release_of(data, entry)
+        download_release_asset(repo, tag, entry["asset"], partial)
+    else:
+        download_url(entry["url"], partial)
     if sha256_of(partial) != entry["sha256"]:
         partial.unlink()
-        die(f"sha256 が合いません: {entry['url']}")
+        die(f"sha256 が合いません: {entry.get('asset') or entry['url']}")
     partial.rename(target)
     return target
 
@@ -203,7 +207,7 @@ def cmd_fetch(args):
     for bundle in selected(data["bundles"], selection):
         print(fetch_bundle(data, bundle, args.cache))
     for entry in selected(data.get("files", []), selection):
-        print(fetch_file(entry, args.cache))
+        print(fetch_file(data, entry, args.cache))
 
 
 # ------------------------------------------------------------------- unpack
@@ -358,6 +362,9 @@ def cmd_pack(args):
                     index += 1
             archive.unlink()
     for entry in data.get("files", []):
+        if "asset" in entry:
+            # released by its own project: pin moves it
+            continue
         local = root / entry["path"]
         if local.exists():
             entry["size"] = local.stat().st_size
@@ -388,20 +395,25 @@ def cmd_upload(args):
 
 def cmd_pin(args):
     path, data = load(args.manifest)
-    bundle = next((b for b in data["bundles"] if b["name"] == args.name), None)
-    if bundle is None:
+    entry = next((b for b in data["bundles"] if b["name"] == args.name), None)
+    name = args.name
+    if entry is None:
+        entry = next((f for f in data.get("files", []) if f.get("asset") == args.name), None)
+    if entry is None:
         die(f"{path} に束 {args.name} がありません")
-    if "repo" not in bundle:
+    if "repo" not in entry and "asset" not in entry:
         die(f"{args.name} はこの manifest のリリースの束です (pack で作る)。pin は別のリポジトリの束だけ")
+    repo, _ = release_of(data, entry)
     with tempfile.TemporaryDirectory() as tmp:
-        archive = Path(tmp) / bundle["name"]
-        download_release_asset(bundle["repo"], args.tag, bundle["name"], archive)
-        bundle["release_tag"] = args.tag
-        bundle["size"] = archive.stat().st_size
-        bundle["sha256"] = sha256_of(archive)
-        bundle["parts"] = []
+        archive = Path(tmp) / name
+        download_release_asset(repo, args.tag, name, archive)
+        entry["release_tag"] = args.tag
+        entry["size"] = archive.stat().st_size
+        entry["sha256"] = sha256_of(archive)
+        if "parts" in entry:
+            entry["parts"] = []
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-    log(f"{path}: {args.name} を {bundle['repo']} の {args.tag} にしました (sha256 {bundle['sha256']})")
+    log(f"{path}: {args.name} を {repo} の {args.tag} にしました (sha256 {entry['sha256']})")
 
 
 def main():

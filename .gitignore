@@ -47,6 +47,8 @@ apps/frontend-web/public/libs/ruffle/
 apps/frontend-web/public/libs/webvensim/
 .assets-dist/
 .assets-cache/
+# AI-Router のリリースの資産 (crates と画面のパッケージ)。scripts/assets-dist.py が ai-router-assets.manifest.json から置く
+/vendor/
 sample/
 
 # Reference-only KiCad viewer bundles (4.6MB each, generated). The hand-written

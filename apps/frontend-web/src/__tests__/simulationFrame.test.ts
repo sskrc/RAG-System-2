@@ -1,26 +1,30 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { packageRoot } from './sourceRoots';
 
 // The chat's simulations run a page the model wrote (create_simulation), so
 // what keeps one from reaching the network, the session or the app is the
 // frame it runs in: a sandbox with an opaque origin, under a policy that
 // loads nothing and opens no connection of its own kind (WebRTC aside: the policy file says). The pages are the chat package's
-// (`apps/chat-ui/assets`, handed out through its exports table), the policy is
+// (its `assets/`, handed out through its exports table; the install puts the package in node_modules), the policy is
 // the app's (`deploy/`, Caddy sends it), and the app puts the pages in its bundle
 // and names the host page to the chat (`simulationPage` of useRagChatHost.ts):
 // this holds the pages, the policy and the app's side together.
 
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
+const chatRoot = packageRoot('@rag-system/chat-ui', 'assets/simulation-frame.html');
+const readChat = (relative: string) => readFileSync(join(chatRoot, relative), 'utf8');
 const policies = read('../../../../deploy/content-security-policies.env');
-const page = read('../../../chat-ui/assets/simulation-frame.html');
-const hostPage = read('../../../chat-ui/assets/simulation-host.html');
-const hostScript = read('../../../chat-ui/assets/simulation-host.js');
-const card = read('../../../chat-ui/src/SimulationCard.tsx');
-const packageManifest = JSON.parse(read('../../../chat-ui/package.json')) as { exports: Record<string, string> };
+const page = readChat('assets/simulation-frame.html');
+const hostPage = readChat('assets/simulation-host.html');
+const hostScript = readChat('assets/simulation-host.js');
+const card = readChat('src/SimulationCard.tsx');
+const packageManifest = JSON.parse(readChat('package.json')) as { exports: Record<string, string> };
 const viteConfig = read('../../vite.config.ts');
 const ragHost = read('../components/RagSystemChat/useRagChatHost.ts');
-const limit = read('../../../chat-ui/src/useSimulationHtml.ts').match(/SIMULATION_MAX_CHARS = (\d+) \* 1024;/)?.[1];
+const limit = readChat('src/useSimulationHtml.ts').match(/SIMULATION_MAX_CHARS = (\d+) \* 1024;/)?.[1];
 
 const policyOf = (name: string) => {
     const line = policies.split('\n').find((l) => l.startsWith(`${name}=`));

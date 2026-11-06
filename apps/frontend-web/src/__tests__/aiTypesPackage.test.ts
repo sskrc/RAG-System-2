@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { packageRoot } from './sourceRoots';
 import { specifiersOf, walk } from './sourceImports';
 
 /**
@@ -21,7 +22,7 @@ import { specifiersOf, walk } from './sourceImports';
  */
 
 const srcDir = fileURLToPath(new URL('..', import.meta.url));
-const packageDir = fileURLToPath(new URL('../../../ai-types/', import.meta.url));
+const packageDir = packageRoot('@rag-system/ai-types', 'aiApi');
 const generated = (dir: string) => readdirSync(dir).filter((name) => name.endsWith('.generated.ts'));
 
 describe('the AI types package', () => {

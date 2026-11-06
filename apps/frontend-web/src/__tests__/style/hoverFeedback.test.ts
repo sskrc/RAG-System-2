@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { pageCss } from '../sourceRoots';
+import { chatDir, kitDir, pageCss } from '../sourceRoots';
 
 /**
  * Every control reacts to the pointer, and reacts exactly once.
@@ -43,7 +43,7 @@ const FALLBACK = /button:not\(:where\([\s\S]*?\)\):hover,\s*summary:hover/;
  * "classes that define a hover", so the two sides agreed by construction and
  * the test proved nothing.
  */
-const stripped = (indexCss + read('widgets.css') + read('viewers.css') + readFileSync(fileURLToPath(new URL('../../../../ui-kit/src/markdown/markdown.css', import.meta.url)), 'utf8') + readFileSync(fileURLToPath(new URL('../../../../chat-ui/src/AIChat.skin.css', import.meta.url)), 'utf8'))
+const stripped = (indexCss + read('widgets.css') + read('viewers.css') + readFileSync(`${kitDir}markdown/markdown.css`, 'utf8') + readFileSync(`${chatDir}AIChat.skin.css`, 'utf8'))
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(FALLBACK, 'button:hover');
 

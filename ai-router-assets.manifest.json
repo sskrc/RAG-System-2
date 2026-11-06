@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "repo": "sskrc/ai-router",
+  "release_tag": "v0.2.0",
+  "root": ".",
+  "bundles": [
+    {
+      "name": "ai-router-crates-v0.2.0.tar.gz",
+      "dir": "vendor/ai-router-crates",
+      "size": 74858,
+      "sha256": "72d10c990bca011e137ee43a4e0e905da71d01199d9861c4b04a27c954bac8b0",
+      "parts": []
+    }
+  ],
+  "files": [
+    {
+      "path": "vendor/ai-router-packages/rag-system-ui-kit-0.2.0.tgz",
+      "asset": "rag-system-ui-kit-0.2.0.tgz",
+      "size": 150919,
+      "sha256": "cfe09d820d8023dc3967498ec52706b91b456d326d33754d0dd4be3c897b6bbf"
+    },
+    {
+      "path": "vendor/ai-router-packages/rag-system-chat-ui-0.2.0.tgz",
+      "asset": "rag-system-chat-ui-0.2.0.tgz",
+      "size": 244291,
+      "sha256": "3b94751f5ac21ddd5abb1c52d65f7998e580f78e7170f0b09b23f6efbbb91db3"
+    },
+    {
+      "path": "vendor/ai-router-packages/rag-system-ai-types-0.2.0.tgz",
+      "asset": "rag-system-ai-types-0.2.0.tgz",
+      "size": 12957,
+      "sha256": "86dbb1ecbb67481af1b98404053f5669d8a91343d08d8eef025eb39420e38153"
+    }
+  ]
+}

@@ -3,6 +3,11 @@ import { defineConfig } from 'vitest/config'
 // Separate from vite.config.ts on purpose: that config carries the dev proxy,
 // DICOM worker plugins and asset copying, none of which a unit test run needs.
 export default defineConfig({
+  // The kit's and the chat's components are .tsx files of packages in node_modules
+  // (AI-Router's repository, ai-router-switch-2026-11-02.md). Without this, this run
+  // transforms them without the automatic JSX runtime ("React is not defined");
+  // the app's build gets it from @vitejs/plugin-react, which this config does not load.
+  esbuild: { jsx: 'automatic' },
   test: {
     // Node environment only. The suite covers pure logic (URL building, file
     // type resolution, geometry, OCR normalization, shortcut dispatch); add a
