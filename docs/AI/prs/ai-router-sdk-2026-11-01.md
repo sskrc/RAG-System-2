@@ -3,7 +3,7 @@
 方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の D1 (設計は §7 のサーバー用の SDK)。
 前の段は R6 の [ai-router-turn-api-2026-11-01.md](ai-router-turn-api-2026-11-01.md)、F6d の [chat-ui-custom-element-2026-11-01.md](chat-ui-custom-element-2026-11-01.md)、F6h の [ai-types-turn-events-2026-11-01.md](ai-types-turn-events-2026-11-01.md)。
 手本にした呼び手は C3 の [chat-on-ai-router-2026-11-01.md](chat-on-ai-router-2026-11-01.md) (RAG-System の `ai_chat/router_turn.rs`・`router_screen.rs`・`router_cards.rs`)。
-使い方は [docs/ai-router.md](../../ai-router.md) の「組み込み: ほかのアプリに置く」と、各パッケージの README。
+使い方は [docs/ai-router.md](https://github.com/sskrc/ai-router/blob/main/docs/ai-router.md) の「組み込み: ほかのアプリに置く」と、各パッケージの README。
 
 **状態: 済み (実機を除く)。** `apps/backend-rs` の Rust は 1 行も変えていない (SDK が使う API に足りないものは無かった)。
 

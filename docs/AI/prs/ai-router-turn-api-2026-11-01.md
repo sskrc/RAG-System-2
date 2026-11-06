@@ -4,7 +4,7 @@
 
 方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の R6 (設計は §7)。
 前の段は [ai-router-services-api-2026-11-01.md](ai-router-services-api-2026-11-01.md) (R5)・[ai-harness-crate-2026-11-01.md](ai-harness-crate-2026-11-01.md) (B5)。
-API の使い方は [docs/ai-router.md](../../ai-router.md) の「ターン API」。
+API の使い方は [docs/ai-router.md](https://github.com/sskrc/ai-router/blob/main/docs/ai-router.md) の「ターン API」。
 
 (R6 は ✅。実機 (実際の LLM と呼び手・whisper・画像のエンジン・root での yt-dlp と MCP の起動) は R7 で dev に入れてから。)
 
