@@ -81,3 +81,21 @@ export CARGO_NET_GIT_FETCH_WITH_CLI=true
 1. **5b を今すぐ行うか、鍵を置いてから行うか。** 鍵が無いまま行うと、次の dev の作り直しが止まる。鍵 (A か B) を置いてから 5b-1〜6 を 1 続きで行うのを勧める。
 2. **鍵の方式 (A か B)。** A はマシンごとの読み取り専用で漏れに強い。B は 1 本で tarball と git の両方を賄え、すでにあるトークンの流れに乗る。
 3. **それまでの間、AI-Router の変更をどちらに入れるか。** 切り替えるまでは、デプロイされるのはこのリポジトリの写し (インストーラが組むのはこちら) なので、**変更はこのリポジトリが正**とし、向こうへは、切り替えの前に、分けたコミット (`1ee600dc`) からこのリポジトリに入った AI-Router の変更を、普通のコミットとして反映する (`git diff 1ee600dc..HEAD -- <移した道>` を向こうの木に当てる。向こうの履歴は書き換えない)。それが重いなら、5b を先に行う。
+
+## AI-Router の Release v0.2.0 ができた (2026-11-07、`sskrc/ai-router` の `main` の `4d68b62`)
+
+<https://github.com/sskrc/ai-router/releases/tag/v0.2.0> (非公開)。資産 (`gh release download v0.2.0 --repo sskrc/ai-router` で取り、`sha256sum -c SHA256SUMS` が全部通ることを確かめた):
+
+| 資産 | sha256 |
+| --- | --- |
+| `ai-router-crates-v0.2.0.tar.gz` | `72d10c990bca011e137ee43a4e0e905da71d01199d9861c4b04a27c954bac8b0` |
+| `rag-system-ui-kit-0.2.0.tgz` | `cfe09d820d8023dc3967498ec52706b91b456d326d33754d0dd4be3c897b6bbf` |
+| `rag-system-chat-ui-0.2.0.tgz` | `3b94751f5ac21ddd5abb1c52d65f7998e580f78e7170f0b09b23f6efbbb91db3` |
+| `rag-system-ai-types-0.2.0.tgz` | `86dbb1ecbb67481af1b98404053f5669d8a91343d08d8eef025eb39420e38153` |
+| `rag-system-ai-router-sdk-0.2.0.tgz` | `4f44238535cfc8b235777602eb94ca11295a37d5987a232727b5faae771480c4` |
+| `SHA256SUMS` | (上の 5 つの sha256 の一覧) |
+
+- **crate の tarball の並び** (依頼の例と違い、`ai-contract` が `deploy/ai-services.json` を相対パスで `include_str!` するため、AI-Router のリポジトリと同じ並びにした): 展開すると `ai-router/apps/backend-rs/{contract,host-contract,router/client}/` と `ai-router/deploy/ai-services.json`。path 依存は `vendor/ai-router/apps/backend-rs/contract` (`ai-contract`)・`…/host-contract` (`ai-host-contract`)・`…/router/client` (`ai-router-client`)。
+- 3 つの `Cargo.toml` は workspace の継承を書き出した独立の形 (版 `0.2.0`・`rust-version = "1.93"`)。`ai-router/apps/backend-rs/Cargo.toml` は、この 3 つだけの独自の `[workspace]` の根で、外側の workspace (このリポジトリの `Cargo.toml`) に取られない (外側の workspace の下に置いた消費側で `cargo check` が通ることを確かめた)。`Cargo.lock` はこのタグの版を絞ったもの。
+- 画面の 4 つは版 `0.2.0` (v0.1.0 の `0.1.0` から上げた)。chat-ui は ui-kit・ai-types を `0.2.0` で名指すので、`pnpm.overrides` は 3 つとも `0.2.0` の tarball に向ける。作り方は v0.1.0 と同じ (`scripts/pack-packages.sh`)。中身は `v0.1.0` と同じコード (`1ee600dc` 以降、AI-Router の道は変わっていない)。
+- 記録 (向こうの `docs/AI/prs/`) と、AI-Router のインストーラ (`ai-router-setup.sh`) は、このあと同じ `main` に入る。RAG-System のインストーラから AI-Router を外してよい (向こうが持つ)。
