@@ -1,8 +1,7 @@
-//! What the AI units see of the storage, kept up to date
+//! What the units that parse users' files see of the storage, kept up to date
 //! (security-review-2026-10-10.md SD-54).
 //!
-//! The units that parse what users put in (rag-yomitoku, rag-face, rag-clip,
-//! rag-whisper, rag-llama-embedding, rag-index-worker, Ollama, and the
+//! The units that parse what users put in (rag-index-worker and the
 //! converter broker's `rag-convert@`) run with the data directory out of
 //! sight and, by a drop-in of each (`storage-hide.conf`), with the storage
 //! that lies outside it: the fs backends' directories, the pools, the Google
@@ -81,12 +80,12 @@ struct Queue {
 
 static QUEUE: Mutex<Queue> = Mutex::new(Queue { waiting: None, running: false });
 
-/// Hide the mount and the storage of `backends` from the AI units, from now on: called when the
+/// Hide the mount and the storage of `backends` from the parsing units, from now on: called when the
 /// backend has its configuration, and again whenever the admin saves it. It
 /// runs on a thread of its own (restarting a service takes seconds), and a
 /// request that arrives while another runs replaces the ones waiting: only
 /// the latest settings matter.
-pub fn hide_storage_from_ai_units(mount_point: &str, backends: &[BackendConfig]) {
+pub fn hide_storage_from_parser_units(mount_point: &str, backends: &[BackendConfig]) {
     let request = Request::new(mount_point, backends);
     {
         let mut queue = QUEUE.lock();
@@ -96,7 +95,7 @@ pub fn hide_storage_from_ai_units(mount_point: &str, backends: &[BackendConfig])
         }
         queue.running = true;
     }
-    let spawned = std::thread::Builder::new().name("ai-unit-storage".into()).spawn(|| loop {
+    let spawned = std::thread::Builder::new().name("parser-unit-storage".into()).spawn(|| loop {
         let request = {
             let mut queue = QUEUE.lock();
             match queue.waiting.take() {
@@ -109,8 +108,8 @@ pub fn hide_storage_from_ai_units(mount_point: &str, backends: &[BackendConfig])
         };
         match apply(Path::new(tool()), &request) {
             Ok(true) => {}
-            Ok(false) => tracing::debug!("{} is not there; the AI units' view of the storage is the setup's", tool()),
-            Err(error) => tracing::warn!(%error, "the AI units' view of the storage could not be brought up to date; storage added from the settings screen shows in them until the setup is run again"),
+            Ok(false) => tracing::debug!("{} is not there; the parsing units' view of the storage is the setup's", tool()),
+            Err(error) => tracing::warn!(%error, "the parsing units' view of the storage could not be brought up to date; storage added from the settings screen shows in them until the setup is run again"),
         }
     });
     if spawned.is_err() {
@@ -186,7 +185,7 @@ mod tests {
     /// environment, and nothing else of the backend's.
     #[test]
     fn the_tool_is_run_with_the_places_in_an_otherwise_empty_environment() {
-        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "ai-unit-storage").unwrap();
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "parser-unit-storage").unwrap();
         let record = dir.path().join("record");
         let tool = dir.path().join("tool");
         std::fs::write(
@@ -226,8 +225,8 @@ mod tests {
             "unit_may_hide",
             "unit_may_hide_parent",
             "storage_paths_outside_data_dir",
-            "ai_unit_hide_lines",
-            "ai_hiding_units",
+            "parser_unit_hide_lines",
+            "parser_hiding_units",
             "apply_storage_hide",
             "apply_storage_hide_locked",
         ] {
@@ -238,25 +237,21 @@ mod tests {
         let write = &write[..write.find("\n}\n").unwrap()];
         assert!(write.contains("install_storage_hide_tool\n  apply_storage_hide\n"), "{write}");
         assert!(write.find("apply_storage_hide\n").unwrap() < write.find("start_app_units").unwrap());
-        assert!(!write.contains("$hide") && !write.contains("${hide}") && !write.contains("ai_unit_hide_lines"));
-        assert!(script.contains("  apply_storage_hide ollama\n"));
-        let sandbox = script.split("\nai_unit_sandbox_lines() {").nth(1).expect("ai_unit_sandbox_lines");
+        assert!(!write.contains("$hide") && !write.contains("${hide}") && !write.contains("parser_unit_hide_lines"));
+        let sandbox = script.split("\nparser_unit_sandbox_lines() {").nth(1).expect("parser_unit_sandbox_lines");
         let sandbox = &sandbox[..sandbox.find("\n}\n").unwrap()];
         assert!(!sandbox.contains("InaccessiblePaths") && sandbox.contains("TemporaryFileSystem=%s:ro"), "{sandbox}");
-        // Every unit that carried the hide lines has a drop-in: the AI
-        // services' units are the list's (deploy/ai-services.json), which the
-        // tool reads too.
-        let units = script.split("\nai_hiding_units() {\n").nth(1).unwrap();
+        // Every unit that carries the hide lines has a drop-in.
+        let units = script.split("\nparser_hiding_units() {\n").nth(1).unwrap();
         let units = &units[..units.find("\n}\n").unwrap()];
-        for unit in ["ollama", "rag-llama-embedding", "rag-index-worker", "rag-convert@"] {
+        for unit in ["rag-index-worker", "rag-convert@"] {
             assert!(units.contains(unit), "{unit} does not hide the storage");
         }
-        assert!(units.contains("\n  ai_service_units\n"), "the AI services' units do not hide the storage");
-        assert!(script.contains("ai_hiding_units ai_services ai_service_units apply_storage_hide apply_storage_hide_locked"));
+        assert!(script.contains("parser_hiding_units apply_storage_hide apply_storage_hide_locked"));
     }
 
     /// The setup's own functions, run: `unit_may_hide_parent` and
-    /// `ai_unit_hide_lines` (extracted from async-setup.sh as written) on a tree under
+    /// `parser_unit_hide_lines` (extracted from async-setup.sh as written) on a tree under
     /// the home directory. A directory in the table that holds nothing the units
     /// need is hidden whole, with what is put beside the storage later; a
     /// database, and storage whose directory may not be hidden, by name.
@@ -279,7 +274,7 @@ mod tests {
             let rest = &script[from..];
             rest[..rest.find("\n}\n").unwrap() + 3].to_string()
         };
-        let tree = crate::common::scratch::ScratchPath::directory_in(&home, ".rag-ai-unit-storage-test").unwrap();
+        let tree = crate::common::scratch::ScratchPath::directory_in(&home, ".rag-parser-unit-storage-test").unwrap();
         let (held, other, data) = (tree.path().join("held"), tree.path().join("other"), tree.path().join("data"));
         for dir in [held.join("a"), held.join("b"), other.join("c"), data.clone()] {
             std::fs::create_dir_all(dir).unwrap();
@@ -291,11 +286,11 @@ mod tests {
             {"name": "inside", "backend_type": "fs", "path": data.join("files")},
         ]);
         let program = format!(
-            "set -u\nlog() {{ echo \"$*\" >&2; }}\n{}\n{}\n{}\n{}\nai_unit_hide_lines\n",
+            "set -u\nlog() {{ echo \"$*\" >&2; }}\n{}\n{}\n{}\n{}\nparser_unit_hide_lines\n",
             function("unit_may_hide"),
             function("unit_may_hide_parent"),
             function("storage_paths_outside_data_dir"),
-            function("ai_unit_hide_lines"),
+            function("parser_unit_hide_lines"),
         );
         let run = |places: &str| {
             let output = Command::new("bash")
@@ -305,7 +300,6 @@ mod tests {
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("RAG_CONTAINER_DATA_DIR", &data)
                 .env("RAG_STATE_DIR", "/var/lib/rag-system")
-                .env("RAG_AI_HOME", "/var/lib/rag-ai")
                 .env("RAG_INDEX_HOME", "/var/lib/rag-index")
                 .env("RAG_STORAGE_HIDE_PLACES", places)
                 .env("FS_MOUNT_POINT", "/mnt/rag")

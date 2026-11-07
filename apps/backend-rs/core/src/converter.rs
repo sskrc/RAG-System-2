@@ -1846,7 +1846,7 @@ mod tests {
         const ELSEWHERE: &[(&str, &str)] = &[
             ("core/src/converter.rs", "the launcher itself"),
             ("core/src/convert_broker.rs", "the broker's run, as the uid systemd gave it, of what common::converter built on the client's side (SC-18)"),
-            ("src/common/ai_unit_storage.rs", "the setup's own tool that writes the units' storage-hide drop-ins (SD-54): fixed path, the settings' paths in its environment, no user file"),
+            ("src/common/parser_unit_storage.rs", "the setup's own tool that writes the units' storage-hide drop-ins (SD-54): fixed path, the settings' paths in its environment, no user file"),
             ("src/api/smb.rs", "smbpasswd / pdbedit: the Samba accounts, no user file"),
             ("src/ai_chat/mcp.rs", "setpriv, to kill what the MCP user left (SD-64): no file; the servers themselves start as rag-mcp through rust-mcp-transport"),
         ];

@@ -159,7 +159,7 @@ mod mutable_statics {
         ("core/src/converter.rs", "POOL"),
         ("core/src/converter.rs", "TOLD"),
         ("core/src/converter_sandbox.rs", "HIDDEN"),
-        ("src/common/ai_unit_storage.rs", "QUEUE"),
+        ("src/common/parser_unit_storage.rs", "QUEUE"),
         ("src/common/disk_floor.rs", "METERS"),
         // The process's heap and its metrics.
         ("src/common/mem.rs", "LAST_TRIM_MS"),

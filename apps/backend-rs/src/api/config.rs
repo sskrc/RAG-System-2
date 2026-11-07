@@ -128,7 +128,7 @@ async fn apply_changes(state: &Arc<ApiState>, uid: u32, before: &Settings, after
     // ones it changed restart.
     if changed("backends") {
         crate::common::converter_sandbox::hide_from_converters(&state.mount_point, &after.backends);
-        crate::common::ai_unit_storage::hide_storage_from_ai_units(&state.mount_point, &after.backends);
+        crate::common::parser_unit_storage::hide_storage_from_parser_units(&state.mount_point, &after.backends);
     }
 
     // The mount reads the switch at once, so turning authentication off or

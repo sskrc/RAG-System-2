@@ -22,10 +22,10 @@ pub fn start(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
     // the data directory and the storage (security-review-2026-10-10.md
     // SD-15). The admin screen sets it again when the configuration is saved.
     crate::common::converter_sandbox::hide_from_converters(mountpoint, &settings.backends);
-    // The same for the AI units, whose drop-ins hold what the setup knew: the
+    // The same for the parsing units, whose drop-ins hold what the setup knew: the
     // storage the admin added since is written in, and the units restarted
     // (SD-54).
-    crate::common::ai_unit_storage::hide_storage_from_ai_units(mountpoint, &settings.backends);
+    crate::common::parser_unit_storage::hide_storage_from_parser_units(mountpoint, &settings.backends);
 
     let built = build::build(settings, settings_store, mountpoint)?;
     startup::before_serving(&built.app);

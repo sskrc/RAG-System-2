@@ -24,7 +24,7 @@
 - `tool_policy` (`check_tool_policy`): 設定 `ai_tool_policy` の検査。
 - `transcription` (保存の形・クエリの検索・音声の取り出し)・`image_upscale` (どの拡張子を渡すか)・`music_score`・`text_tokens`: `fs` の画面・索引が読む。AI の動作ではない。
 - `arbiter::media` と `protocol` の media の 3 つ: ffmpeg・ImageMagick・サムネイル・変換の枠 (NVENC の分け前を含む)。
-- `fs` の `common::ai_unit_storage`: 名前は古いが、書くのは索引ワーカー (`rag-index-worker`) と変換器 (`rag-convert@`) のユニットが見るストレージの隠し方 (`apply-storage-hide`)。AI のユニットのためだけではないので残した。名前の付け替えは、セットアップの道具の名前と一緒に決める。
+- `fs` の `common::parser_unit_storage`: 名前は古いが、書くのは索引ワーカー (`rag-index-worker`) と変換器 (`rag-convert@`) のユニットが見るストレージの隠し方 (`apply-storage-hide`)。AI のユニットのためだけではないので残した。名前の付け替えは、セットアップの道具の名前と一緒に決める。
 - `Clients::ai`: `ai-router-client` が使う HTTP クライアント。
 
 ## GPU と NVENC (hwaccel)
