@@ -1,9 +1,9 @@
 //! What the backend and the setup both hold, from `setup/constants.json`:
 //! the converter broker's user, the place of its workspaces, its socket and
-//! the group that may connect to it; the user and home of the stdio MCP
-//! servers; the tool that hides the storage from the AI units; the Caddy ports
-//! the LXD proxy devices connect to; the support services' ports and
-//! Authentik's application; where the GPU inventory is. The setup makes the users and writes the
+//! the group that may connect to it; the tool that hides the storage from the
+//! index worker and the converters; the Caddy ports the LXD proxy devices
+//! connect to; the support services' ports and Authentik's application. The
+//! setup makes the users and writes the
 //! units with the same file (the container's installer gets its values written
 //! in, setup/bundle-container.sh). Each side had its own copy, which a test
 //! compared (architecture-review-setup-render-2026-10-18.md).
@@ -25,22 +25,15 @@ pub struct SetupConstants {
     /// The group the socket belongs to (`SocketGroup=`, mode 0660).
     #[serde(rename = "RAG_CONVERT_CLIENTS_GROUP")]
     pub converter_clients_group: String,
-    /// The user stdio MCP servers run as, and its home.
-    #[serde(rename = "RAG_MCP_USER")]
-    pub mcp_user: String,
-    #[serde(rename = "RAG_MCP_HOME")]
-    pub mcp_home: String,
     /// The tool the backend runs to hide what lies outside the data directory
-    /// from the AI units (`install_storage_hide_tool`).
+    /// from the index worker and the converters (`install_storage_hide_tool`).
     #[serde(rename = "RAG_STORAGE_HIDE_TOOL")]
     pub storage_hide_tool: String,
-    /// Caddy's ports for the LXD proxy devices (app, Authentik, AI gateway).
+    /// Caddy's ports for the LXD proxy devices (app, Authentik).
     #[serde(rename = "CADDY_PROXY_PORT_APP")]
     pub caddy_proxy_port_app: u16,
     #[serde(rename = "CADDY_PROXY_PORT_AUTH")]
     pub caddy_proxy_port_auth: u16,
-    #[serde(rename = "CADDY_PROXY_PORT_AI")]
-    pub caddy_proxy_port_ai: u16,
     /// The support services' ports on the container's loopback (compose
     /// publishes them there), and Authentik's application for this app.
     #[serde(rename = "QDRANT_PORT")]
@@ -53,10 +46,6 @@ pub struct SetupConstants {
     pub authentik_https_port: u16,
     #[serde(rename = "AUTHENTIK_APP_SLUG")]
     pub authentik_app_slug: String,
-    /// The GPUs the setup found in the container (scripts/setup/gpu_probe.py,
-    /// common::gpu_inventory).
-    #[serde(rename = "RAG_GPU_FILE")]
-    pub gpu_file: String,
 }
 
 static CONSTANTS: LazyLock<SetupConstants> = LazyLock::new(|| {
@@ -91,7 +80,7 @@ mod tests {
         }
         // And no file of the setup sets one of them again.
         let sources = crate::setup_script::setup_sources();
-        for name in ["RAG_CONVERT_USER", "RAG_CONVERT_WORKSPACES", "RAG_CONVERT_CLIENTS_GROUP", "RAG_MCP_USER", "RAG_MCP_HOME", "CADDY_PROXY_PORT_APP"] {
+        for name in ["RAG_CONVERT_USER", "RAG_CONVERT_WORKSPACES", "RAG_CONVERT_CLIENTS_GROUP", "CADDY_PROXY_PORT_APP"] {
             assert!(!sources.contains(&format!("\n{name}=")), "{name} is set in the setup's shell too");
         }
     }

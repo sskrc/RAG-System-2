@@ -52,7 +52,7 @@ fi
 
 # The setup is in setup/ (architecture-review-setup-split-2026-10-18.md):
 #   lib/        what the host and the container both run: logging and timing,
-#               the AI services' list, the parallel jobs
+#               the app's units, the parallel jobs
 #   host/       the host's steps, in the order main runs them
 #   container/  the container's installer; bundle-container.sh puts it in one
 #               file with lib/ and the host pushes that (the bootstrap phase
@@ -64,8 +64,10 @@ source "$SCRIPT_DIR/setup/lib/common.sh"
 # shellcheck source=setup/lib/constants.sh
 source "$SCRIPT_DIR/setup/lib/constants.sh"
 eval "$(setup_constant_lines "$SCRIPT_DIR/setup/constants.json")"
-# shellcheck source=setup/lib/ai-services.sh
-source "$SCRIPT_DIR/setup/lib/ai-services.sh"
+# shellcheck source=setup/lib/units.sh
+source "$SCRIPT_DIR/setup/lib/units.sh"
+# shellcheck source=setup/lib/assets.sh
+source "$SCRIPT_DIR/setup/lib/assets.sh"
 # shellcheck source=setup/lib/async-jobs.sh
 source "$SCRIPT_DIR/setup/lib/async-jobs.sh"
 # shellcheck source=setup/host/10-settings.sh
@@ -80,8 +82,6 @@ source "$SCRIPT_DIR/setup/host/40-lxd.sh"
 source "$SCRIPT_DIR/setup/host/50-payload.sh"
 # shellcheck source=setup/host/60-dev.sh
 source "$SCRIPT_DIR/setup/host/60-dev.sh"
-# shellcheck source=setup/host/65-ai-router.sh
-source "$SCRIPT_DIR/setup/host/65-ai-router.sh"
 # shellcheck source=setup/host/70-summary.sh
 source "$SCRIPT_DIR/setup/host/70-summary.sh"
 # shellcheck source=setup/host/80-commands.sh
@@ -95,8 +95,7 @@ main() {
   run_timed_step "Checking required tools" require_tools
   run_timed_step "Loading configuration" source_config
   run_timed_step "Launching or reusing LXD container" launch_container
-  run_timed_step "Probing the container's GPUs" probe_container_gpus
-  run_timed_step "Ensuring native-stack assets" ensure_native_stack_assets
+  run_timed_step "Waiting for the container" wait_for_lxd_container_ready
   run_timed_step "Ensuring web assets" ensure_web_assets
   run_timed_step "Configuring LXD data mount" configure_lxd_data_mount
   run_timed_step "Resolving setup secrets" resolve_setup_secrets
@@ -113,7 +112,6 @@ main() {
     run_timed_step "Mounting dev source" mount_dev_source
     run_timed_step "Building and starting from the dev source" run_install_dev
   fi
-  run_timed_step "Making AI-Router's first tokens" make_first_ai_router_tokens
   print_summary
   log "Setup flow completed in $(format_duration_ns "$(( $(now_ns) - setup_started_ns ))")"
 }

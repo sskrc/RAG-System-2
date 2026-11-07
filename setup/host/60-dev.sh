@@ -6,7 +6,7 @@
 # The units that run from the tree stop before the tree is mounted again.
 stop_dev_units() {
   local -a units
-  mapfile -t units < <(app_units; ai_service_units)
+  mapfile -t units < <(app_units)
   lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop "${units[@]}" >/dev/null 2>&1 || true
 }
 

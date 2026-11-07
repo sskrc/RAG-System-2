@@ -9,25 +9,18 @@ bootstrap_container() {
   run_timed_step "Installing base packages" install_base_packages
   run_timed_step "Hardening the ImageMagick policy" write_imagemagick_policy
   run_timed_step "Configuring timezone" configure_timezone
-  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
-    run_timed_step "Installing Docker" install_docker
-  fi
+  run_timed_step "Installing Docker" install_docker
   wait "$repo_unpack_pid"
-  # Reads its pinned requirements from the unpacked tree.
-  run_timed_step "Installing yt-dlp (pinned, with hashes)" install_yt_dlp
   run_timed_step "Preparing persistent data directories" prepare_data_dirs
   run_timed_step "Keeping a copy of the setup secrets" write_setup_secrets_copy
-  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
-    run_timed_step "Writing support services compose" write_support_compose
-  fi
+  run_timed_step "Writing support services compose" write_support_compose
 }
 
 workers_container() {
-  run_timed_step "Unpacking the native stack and the web assets" unpack_assets
+  run_timed_step "Unpacking the web assets" unpack_assets
   run_timed_step "Running parallel setup phase" run_parallel_setup_phase
   run_timed_step "Writing backend environment" write_backend_env
-  run_timed_step "Writing AI worker environment" write_ai_env
-  run_timed_step "Writing the other services' environments" write_service_envs
+  run_timed_step "Writing the index worker's environment" write_service_envs
   run_timed_step "Writing the loopback guard" write_loopback_guard_early
   run_timed_step "Writing Caddy configuration" install_caddy_config
   run_timed_step "Configuring Samba" configure_samba
@@ -55,17 +48,13 @@ install_caddy_config() {
 # `./async-setup.sh render` writes under a directory of its own.
 render_config() {
   write_imagemagick_policy
-  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
-    write_support_compose
-    write_sssd_conf
-  fi
+  write_support_compose
+  write_sssd_conf
   write_backend_env
-  write_ai_env
   write_service_envs
   write_tmpfiles_conf
   write_caddyfile || return 1
   write_samba_conf
-  write_ollama_units
   write_app_units
   write_loopback_guard require
 }
@@ -73,7 +62,7 @@ render_config() {
 # The files render_config may write, with their sha256, one per line.
 config_checksums() {
   local -a paths=(/etc/rag-system /etc/caddy/Caddyfile /etc/sssd/sssd.conf /etc/samba/smb.conf
-    /etc/tmpfiles.d/rag-system.conf /etc/systemd/system/ollama.service /etc/systemd/system/ollama.service.d
+    /etc/tmpfiles.d/rag-system.conf
     /etc/systemd/system/caddy.service.d)
   local path
   for path in /etc/systemd/system/rag-*; do
@@ -84,33 +73,20 @@ config_checksums() {
 }
 
 # What reads <file>, as the action that makes it read the file again:
-# "unit <name>", "caddy", "compose", "searxng", "sssd", "samba", "tmpfiles",
+# "unit <name>", "caddy", "compose", "sssd", "samba", "tmpfiles",
 # or nothing (read at every use). Argument: <file>.
 config_reader() {
   local file="$1" unit
   case "$file" in
     /etc/rag-system/backend.env) printf 'unit rag-backend\n' ;;
     /etc/rag-system/index-worker.env) printf 'unit rag-index-worker\n' ;;
-    /etc/rag-system/whisper.env) printf 'unit rag-whisper\n' ;;
-    /etc/rag-system/embedding.env) printf 'unit rag-llama-embedding\n' ;;
-    /etc/rag-system/ai-router.toml | /etc/rag-system/ai-router.env) printf 'unit rag-ai-router\n' ;;
-    # Every mode of the ai-worker reads it, whatever protocol it speaks (the
-    # runtime, not the family: Kokoro and the separator are modes too).
-    /etc/rag-system/ai-worker.env)
-      while read -r unit; do printf 'unit %s\n' "$unit"; done < <(ai_services | awk '$7 == "ai-worker" { print $3 }')
-      ;;
     /etc/rag-system/loopback-guard/static.nft) printf 'unit rag-loopback-guard\n' ;;
-    /etc/rag-system/loopback-guard/ollama.nft) printf 'unit ollama\n' ;;
-    /etc/rag-system/loopback-guard/whisper.nft) printf 'unit rag-whisper\n' ;;
-    /etc/rag-system/loopback-guard/owner-*.nft) printf 'unit %s\n' "$(guard_owner_unit "${file##*/owner-}")" ;;
     /etc/rag-system/support-services/*) printf 'compose\n' ;;
-    /etc/rag-system/searxng/*) printf 'searxng\n' ;;
     /etc/caddy/Caddyfile) printf 'caddy\n' ;;
     /etc/sssd/sssd.conf) printf 'sssd\n' ;;
     /etc/samba/smb.conf) printf 'samba\n' ;;
     /etc/tmpfiles.d/rag-system.conf) printf 'tmpfiles\n' ;;
     /etc/systemd/system/caddy.service.d/*) printf 'unit caddy\n' ;;
-    /etc/systemd/system/ollama.service | /etc/systemd/system/ollama.service.d/*) printf 'unit ollama\n' ;;
     # A converter's run reads its unit when it starts; the socket starts them.
     /etc/systemd/system/rag-convert@.service) printf 'unit rag-convert.socket\n' ;;
     /etc/systemd/system/*.service | /etc/systemd/system/*.socket)
@@ -182,7 +158,6 @@ apply_config() {
         ;;
       caddy) reload_caddy ;;
       compose) docker compose -p ragstack -f "$SUPPORT_COMPOSE" up -d ;;
-      searxng) docker compose -p ragstack -f "$SUPPORT_COMPOSE" restart searxng ;;
       sssd) restart_sssd ;;
       samba) [[ "${FS_SMB_ENABLED:-false}" == "true" ]] && restart_samba ;;
       tmpfiles) systemd-tmpfiles --create /etc/tmpfiles.d/rag-system.conf ;;

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Packages and toolchains: apt and its keys, ImageMagick's policy, yt-dlp,
-# CUDA, Docker, Rust, pnpm.
+# Packages and toolchains: apt and its keys, ImageMagick's policy, Docker,
+# Rust, pnpm.
 
 url_hostport() {
   python3 - "$1" <<'PY'
@@ -148,7 +148,6 @@ ensure_caddy_repo() {
 }
 
 # python3 is the setup's own scripts' (the standard library and requests).
-# The venvs run the Python uv installs (managed_python), not this one.
 install_base_packages() {
   log "Installing base packages with apt-fast"
   ensure_apt_fast || true
@@ -159,10 +158,9 @@ install_base_packages() {
     nodejs npm \
     build-essential pkg-config cmake ninja-build libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
     ffmpeg exiftool imagemagick librsvg2-bin heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice unoconv \
-    libespeak-ng1 \
     va-driver-all vainfo \
     fuse3 sssd sssd-ldap ldap-utils caddy tmux samba acl zstd nftables \
-    libgl1 libglib2.0-0 libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools glslc spirv-headers libgomp1 tzdata
+    tzdata
 }
 
 # ImageMagick のポリシー (PA-154)。サムネイル・プレビュー・高解像度化は、利用者が
@@ -213,39 +211,6 @@ POLICY
   done
 }
 
-# yt-dlp は apt ではなく pip で専用 venv に入れる (apt 版はディストリのリリースに
-# 追従するだけで、YouTube 側の仕様変更に間に合わない)。backend (root) は PATH 上の
-# `yt-dlp` を起動するので、venv の実体を /usr/local/bin にシンボリックリンクする。
-# 版は deploy/yt-dlp (uv のプロジェクト) で依存まで固定し、そこから
-# scripts/hashed-locks.py が書き出したハッシュ付きの一覧で入れる
-# (security-review-fixes-2026-10-06.md SR-80、architecture-review-uv-lock-2026-10-19.md)。
-# root のバックエンドが実行するものを、確かめずに PyPI から上げない。版を上げるのは
-# docs/setup.md の「固定した版とハッシュの更新」の手順で、次のセットアップが venv を
-# 作り直す。一覧は wheel だけを入れる (--only-binary :all:)。
-YTDLP_VENV_DIR=/var/lib/rag-system/yt-dlp-venv
-YTDLP_REQUIREMENTS=/opt/rag-system/deploy/yt-dlp/requirements.txt
-
-install_yt_dlp() {
-  log "Installing yt-dlp into dedicated venv via pip ($YTDLP_VENV_DIR)"
-  [[ -f "$YTDLP_REQUIREMENTS" ]] || die "$YTDLP_REQUIREMENTS がありません (リポジトリの展開の後に呼ぶ)"
-  # 固定した一覧か Python が変わったときだけ venv を作り直す。
-  local stamp="$YTDLP_VENV_DIR/.rag-requirements" want python
-  python="$(managed_python /opt/rag-system/deploy/yt-dlp)" || return 1
-  want="$(sha256sum "$YTDLP_REQUIREMENTS" | awk '{print $1}') $("$python" -c 'import sys; print(sys.version.split()[0])')"
-  if [[ -x "$YTDLP_VENV_DIR/bin/yt-dlp" && "$(cat "$stamp" 2>/dev/null)" == "$want" ]]; then
-    log "yt-dlp $("$YTDLP_VENV_DIR/bin/yt-dlp" --version 2>/dev/null || echo unknown) already matches $YTDLP_REQUIREMENTS"
-  else
-    rm -rf "$YTDLP_VENV_DIR"
-    "$python" -m venv "$YTDLP_VENV_DIR"
-    "$YTDLP_VENV_DIR/bin/python" -m pip install --quiet --no-cache-dir \
-      --require-hashes --no-deps -r "$YTDLP_REQUIREMENTS" ||
-      die "yt-dlp を固定したハッシュで入れられません ($YTDLP_REQUIREMENTS)"
-    printf '%s\n' "$want" >"$stamp"
-  fi
-  ln -snf "$YTDLP_VENV_DIR/bin/yt-dlp" /usr/local/bin/yt-dlp
-  log "yt-dlp $("$YTDLP_VENV_DIR/bin/yt-dlp" --version 2>/dev/null || echo unknown) installed"
-}
-
 configure_timezone() {
   local timezone="${CONTAINER_TIMEZONE:-UTC}"
   local zoneinfo="/usr/share/zoneinfo/$timezone"
@@ -291,59 +256,6 @@ declare -A RUSTUP_INIT_SHA256=(
   [x86_64-unknown-linux-gnu]=dda7234360b7f578ca8b0ddcb80145646fa61a67c1720a5abc7051b35c9fcb71
   [aarch64-unknown-linux-gnu]=15f6e4ce9f583b929c996c91562bad6d4454f3281de858b02cdfdef615fac433
 )
-
-# uv, from its release tarball of a fixed version checked against its
-# sha256 (as rustup-init is): it installs the Python the venvs run
-# (managed_python). The packages go in with the venvs' own pip, from the
-# hashed lists; uv only fetches Python, whose downloads it checks against the
-# hashes it carries.
-UV_VERSION=0.13.1
-declare -A UV_SHA256=(
-  [x86_64-unknown-linux-gnu]=eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
-  [aarch64-unknown-linux-gnu]=9041c73c99fdc5892cf128140beb354eca9231d502068cc36e6cb53a8e59ad14
-)
-# The Pythons uv installs, root's and readable by all (a dev setup's build
-# user makes its venv with one).
-MANAGED_PYTHON_DIR=/usr/local/lib/rag-system/python
-
-install_uv() {
-  [[ "$(/usr/local/bin/uv --version 2>/dev/null | awk '{print $2}')" == "$UV_VERSION" ]] && return 0
-  local target tmp
-  case "$(uname -m)" in
-    x86_64) target=x86_64-unknown-linux-gnu ;;
-    aarch64|arm64) target=aarch64-unknown-linux-gnu ;;
-    *) die "uv の対応していないアーキテクチャです: $(uname -m)" ;;
-  esac
-  tmp="$(mktemp -d)"
-  if ! curl --proto '=https' --tlsv1.2 -fsSL -o "$tmp/uv.tar.gz" \
-    "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${target}.tar.gz"; then
-    rm -rf "$tmp"
-    die "uv を取得できません"
-  fi
-  if ! printf '%s  %s\n' "${UV_SHA256[$target]}" "$tmp/uv.tar.gz" | sha256sum --check --quiet --status -; then
-    rm -rf "$tmp"
-    die "uv ($UV_VERSION, $target) の sha256 が固定値と一致しません"
-  fi
-  tar -xzf "$tmp/uv.tar.gz" -C "$tmp" --no-same-owner "uv-${target}/uv" || { rm -rf "$tmp"; die "uv のアーカイブを展開できません"; }
-  install -m 0755 -o root -g root "$tmp/uv-${target}/uv" /usr/local/bin/uv
-  rm -rf "$tmp"
-}
-
-# The Python a project asks for (requires-python, ==X.Y.*, in
-# <project>/pyproject.toml), installed by uv where it is missing; prints its
-# path. A venv runs the version its hashed lists were written for, whatever
-# python3 the distribution has (architecture-review-support-table-2026-10-19.md).
-managed_python() {  # <project directory>
-  local version
-  version="$(python3 -c 'import re, sys, tomllib
-spec = tomllib.load(open(sys.argv[1], "rb"))["project"]["requires-python"]
-print(re.fullmatch(r"==(\d+\.\d+)\.\*", spec.strip()).group(1))' "$1/pyproject.toml")" ||
-    die "$1/pyproject.toml の requires-python から Python の版を読めません"
-  install_uv
-  UV_PYTHON_INSTALL_DIR="$MANAGED_PYTHON_DIR" uv python install --quiet "$version" >&2 ||
-    die "uv で Python $version を入れられません"
-  UV_PYTHON_INSTALL_DIR="$MANAGED_PYTHON_DIR" uv python find --managed-python "$version"
-}
 
 install_rustup() {
   local target tmp
@@ -422,8 +334,7 @@ install_pinned_pnpm() {
 }
 
 install_frontend_toolchain() {
-  # The web apps are the frontend and AI-Router's admin screen.
-  [[ "$INSTALL_FRONTEND" == "true" ]] || ai_router_installed || return 0
+  [[ "$INSTALL_FRONTEND" == "true" ]] || return 0
   local node_major pnpm_version
   node_major="$(node -p 'Number(process.versions.node.split(".")[0])')"
   if [[ "$node_major" -lt 20 ]]; then

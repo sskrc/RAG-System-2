@@ -107,7 +107,6 @@ drop_file() {  # <path>...
 rendered_uid() {  # <user>
   case "$1" in
     caddy) printf '9001' ;;
-    ollama) printf '9002' ;;
     *) printf '%s' "$(( 9100 + $(printf '%s' "$1" | cksum | cut -d' ' -f1) % 800 ))" ;;
   esac
 }

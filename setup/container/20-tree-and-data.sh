@@ -3,7 +3,7 @@
 # directories with the copy of the secrets.
 
 # Build outputs and state live outside the source tree (PA-168): the tree is
-# replaced on every setup, and with it the cargo target, the ai-worker venv and
+# replaced on every setup, and with it the cargo target and
 # the frontend build used to go, so every setup rebuilt everything while the
 # services and the site had nothing to run from.
 RAG_STATE_DIR=/var/lib/rag-system
@@ -26,11 +26,6 @@ else
 fi
 BUILD_HOME=$BUILD_STATE_DIR/build-home
 BACKEND_TARGET_DIR=$BUILD_STATE_DIR/backend-target
-AI_WORKER_VENV=$BUILD_STATE_DIR/ai-worker-venv
-AI_WORKER_RUNTIME_DIR=$BUILD_STATE_DIR/ai-worker-runtime
-# The models the setup fetches for the AI worker's modes (apps/ai-worker/models.json),
-# each checked against its sha256; the services read them and fetch nothing.
-AI_MODEL_DIR=$BUILD_STATE_DIR/ai-models
 
 # A command over the tree, as BUILD_USER: root's own environment for a
 # production tree; for a dev tree the build user's, with an emptied
@@ -63,8 +58,8 @@ unpack_repo() {
     die "/opt/rag-system is a mount point (the dev source mount?); not replacing it"
   fi
   local archive=/root/rag-system.tar.gz staging=/opt/rag-system.unpack previous=/opt/rag-system.previous
-  # The tree holds what root builds and runs (the backend's sources, the AI
-  # worker, the support services' compose file), so it belongs to root. GNU tar
+  # The tree holds what root builds and runs (the backend's sources, the
+  # support services' compose file), so it belongs to root. GNU tar
   # run by root restores the archive's owners by default, and the archive
   # carries the host user's uid, which inside the container is a user of its
   # own (ubuntu, uid 1000) that could then rewrite the tree
@@ -87,27 +82,21 @@ unpack_repo() {
 }
 
 # The bundles the host pushed (by sha256, only the ones the container did not
-# have), unpacked where they are used: the native stack outside the tree
-# (RAG_NATIVE_STACK_ROOT), where it stays from one setup to the next, and the
-# frontend's vendored runtimes into the tree, for the build. A bundle whose
+# have), unpacked into the tree for the build: every manifest at the root of
+# the tree (setup/lib/assets.sh: the frontend's vendored runtimes, and
+# AI-Router's crates and screen packages in vendor/). Nothing is fetched here. A bundle whose
 # marker has its sha256 is left as it is (scripts/assets-dist.py;
 # architecture-review-assets-dist-2026-10-18.md). The dev tree is the host's,
-# which has the frontend's own.
+# which has them already.
 ASSETS_CACHE=$RAG_STATE_DIR/assets-cache
 
 unpack_assets() {
-  local -a native=() selector
-  for selector in ${RAG_NATIVE_SELECT:-}; do
-    native+=(--select "$selector")
-  done
-  if (( ${#native[@]} > 0 )); then
-    python3 /opt/rag-system/scripts/assets-dist.py unpack /opt/rag-system/native-stack.manifest.json \
-      "${native[@]}" --cache "$ASSETS_CACHE" --into "$RAG_NATIVE_STACK_ROOT" || return 1
-  fi
-  if [[ "${INSTALL_FRONTEND:-true}" == "true" && "${DEV_MODE:-false}" != "true" ]]; then
-    python3 /opt/rag-system/scripts/assets-dist.py unpack /opt/rag-system/web-assets.manifest.json \
+  local manifest
+  [[ "${DEV_MODE:-false}" != "true" ]] || return 0
+  while read -r manifest; do
+    python3 /opt/rag-system/scripts/assets-dist.py unpack "$manifest" \
       --cache "$ASSETS_CACHE" --into /opt/rag-system || return 1
-  fi
+  done < <(asset_manifests /opt/rag-system)
 }
 
 # The data directory holds every user's files, metadata.db (names, owners,
@@ -118,22 +107,19 @@ unpack_assets() {
 # it (security-review-2026-10-06.md SR-16). They are root's and 0700, and an
 # earlier setup's 0755 ones are narrowed here as well. The processes that run
 # as other users reach what they need another way: Docker's services get their
-# directories as bind mounts, the rag-ai / rag-index units get theirs bound
-# into an otherwise empty data directory (ai_unit_sandbox_lines), and ollama
-# walks cache/ to its models. tmp/ and logs/ hold those units' directories, so
-# they are narrowed only after the units are rewritten (secure_data_work_dirs).
+# directories as bind mounts, the rag-index unit gets its own bound
+# into an otherwise empty data directory (index_unit_sandbox_lines). tmp/ and
+# logs/ hold that unit's directories, so they are narrowed only after the unit
+# is rewritten (secure_data_work_dirs).
 prepare_data_dirs() {
   local dir="$RAG_CONTAINER_DATA_DIR" sub
   log "Preparing persistent data directories under $dir"
   mkdir -p \
-    "$dir/search/searxng/core-data" \
-    "$dir/search/searxng/valkey-data" \
     "$dir/identity/postgresql" \
     "$dir/identity/data" \
     "$dir/identity/certs" \
-    "$dir/identity/templates" \
-    "$dir/cache/ollama/models"
-  for sub in files metadata system qdrant search identity tmp/uploads; do
+    "$dir/identity/templates"
+  for sub in files metadata system qdrant identity tmp/uploads; do
     install -d -o root -g root -m 0700 "$dir/$sub"
   done
   # The databases themselves too, with their -wal / -shm. Not the blobs under

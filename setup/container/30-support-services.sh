@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# The support services in Docker (compose: Qdrant, Collabora, Authentik,
-# SearXNG, Valkey), run_code's image, and Authentik's configuration.
+# The support services in Docker (compose: Qdrant, Collabora, Authentik) and
+# Authentik's configuration.
 
 # coolwsd に渡す --o: の引数 (compose の extra_params)。
 # net.post_allow は、WOPI を通らずに文書を受ける REST (convert-to・get-thumbnail・extract-*)
@@ -48,22 +48,13 @@ SUPPORT_COMPOSE=/etc/rag-system/support-services/docker-compose.yml
 
 write_support_compose() {
   log "Writing support-services Docker Compose"
-  local qdrant_volume searxng_core_volume searxng_valkey_volume
+  local qdrant_volume
   local authentik_db_volume authentik_data_volume authentik_certs_volume authentik_templates_volume
-  local searxng_config_dir searxng_settings_path
   qdrant_volume="$RAG_CONTAINER_DATA_DIR/qdrant:/qdrant/storage"
-  searxng_core_volume="$RAG_CONTAINER_DATA_DIR/search/searxng/core-data:/var/cache/searxng"
-  searxng_valkey_volume="$RAG_CONTAINER_DATA_DIR/search/searxng/valkey-data:/data"
   authentik_db_volume="$RAG_CONTAINER_DATA_DIR/identity/postgresql:/var/lib/postgresql/data"
   authentik_data_volume="$RAG_CONTAINER_DATA_DIR/identity/data:/data"
   authentik_certs_volume="$RAG_CONTAINER_DATA_DIR/identity/certs:/certs"
   authentik_templates_volume="$RAG_CONTAINER_DATA_DIR/identity/templates:/templates"
-  # The generated SearXNG settings carry secret_key, so they live outside the
-  # source tree (a dev setup bind-mounts the repository over /opt/rag-system,
-  # and a generated copy once ended up committed) and are readable by root
-  # only; SearXNG's entrypoint chowns its config directory to its own user
-  # (PA-179).
-  searxng_config_dir="/etc/rag-system/searxng"
   local wopi_origin wopi_extra_host="" wopi_target wopi_host wopi_address
   wopi_origin="$(url_scheme "$FS_WOPI_CALLBACK_URL")://$(url_hostport "$FS_WOPI_CALLBACK_URL")"
   # A WOPI host that is another machine, named: its name is given to Collabora
@@ -75,37 +66,6 @@ write_support_compose() {
   if [[ "$wopi_host" =~ ^[A-Za-z0-9.-]+$ && ! "$wopi_host" =~ ^[0-9.]+$ && "$wopi_address" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     wopi_extra_host="      - \"${wopi_host}:${wopi_address}\""$'\n'
   fi
-  searxng_settings_path="$searxng_config_dir/settings.yml"
-  # Both files hold secrets (secret_key; the Authentik and PostgreSQL passwords),
-  # so each is created 0600 before it is written.
-  emit_file "$searxng_settings_path" 0600 <<EOF
-use_default_settings: true
-
-search:
-  formats:
-    - html
-    - json
-
-doi_resolvers:
-  oadoi.org: 'https://oadoi.org/'
-  doi.org: 'https://doi.org/'
-  sci-hub.se: 'https://sci-hub.se/'
-  sci-hub.st: 'https://sci-hub.st/'
-  sci-hub.ru: 'https://sci-hub.ru/'
-
-default_doi_resolver: "oadoi.org"
-
-server:
-  port: ${SEARXNG_PORT}
-  bind_address: "0.0.0.0"
-  base_url: "${SEARXNG_BASE_URL}"
-  limiter: false
-  public_instance: false
-  secret_key: "${SEARXNG_SECRET}"
-
-valkey:
-  url: "valkey://valkey:6379/0"
-EOF
   # Authentik's network is made here rather than by compose, so that its
   # gateway is known: Caddy (on this host) reaches Authentik through
   # 127.0.0.1:9000 and docker-proxy, i.e. from that address, the one Authentik
@@ -128,9 +88,9 @@ EOF
     || die "ragstack_identity のゲートウェイが分かりません: ${identity_gateway:-なし}"
   emit_file "$SUPPORT_COMPOSE" 0600 <<EOF
 # Each service is on the networks of what it talks to and no others: one that
-# a crafted file took over (Collabora parses documents) reached Valkey and
-# SearXNG, which ask for no key, and Authentik's own port, which trusted
-# whatever source it was told (security-review-2026-10-07.md SC-80).
+# a crafted file took over (Collabora parses documents) reached Authentik's
+# own port, which trusted whatever source it was told
+# (security-review-2026-10-07.md SC-80).
 services:
   qdrant:
     image: ${QDRANT_IMAGE}
@@ -146,29 +106,6 @@ services:
       QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY}
     volumes:
       - "${qdrant_volume}"
-
-  core:
-    container_name: searxng-core
-    image: docker.io/searxng/searxng:${SEARXNG_VERSION}
-    restart: unless-stopped
-    networks:
-      - search
-    ports:
-      - "127.0.0.1:${SEARXNG_PORT}:${SEARXNG_PORT}"
-    volumes:
-      - "${searxng_config_dir}:/etc/searxng"
-      - "${searxng_core_volume}"
-
-  valkey:
-    container_name: searxng-valkey
-    image: ${VALKEY_IMAGE}
-    command: valkey-server --save 30 1 --loglevel warning
-    restart: unless-stopped
-    # No key: on its network there is SearXNG only, which would hold it.
-    networks:
-      - search
-    volumes:
-      - "${searxng_valkey_volume}"
 
   collabora:
     image: ${COLLABORA_IMAGE}
@@ -268,7 +205,6 @@ ${wopi_extra_host}    environment:
 
 networks:
   qdrant: {}
-  search: {}
   office:
     external: true
     name: ragstack_office
@@ -287,9 +223,6 @@ networks:
 EOF
 }
 
-# SearXNG's cache. Not a setting: it only follows SearXNG.
-VALKEY_IMAGE=docker.io/valkey/valkey:9.1.2-alpine@sha256:48332870af354a799964c0012ae1194a0bf2bf894eb508f945810596dc2d8d11
-
 # The compose file's images are pinned by digest (security-review-2026-10-06.md
 # SR-80): a tag such as latest is pulled again on every setup, and whatever it
 # points to then runs. The defaults carry digests; a value from the config
@@ -297,7 +230,7 @@ VALKEY_IMAGE=docker.io/valkey/valkey:9.1.2-alpine@sha256:48332870af354a799964c00
 # newer image: docs/setup.md (固定した版とハッシュの更新).
 warn_unpinned_images() {
   local name value
-  for name in QDRANT_IMAGE COLLABORA_IMAGE AUTHENTIK_IMAGE AUTHENTIK_POSTGRES_IMAGE SEARXNG_VERSION; do
+  for name in QDRANT_IMAGE COLLABORA_IMAGE AUTHENTIK_IMAGE AUTHENTIK_POSTGRES_IMAGE; do
     value="${!name:-}"
     [[ "$value" == *@sha256:* ]] && continue
     log "WARNING: $name=$value はダイジェスト (@sha256:...) で固定していないので、タグの指す中身をそのまま pull します (docs/setup.md「固定した版とハッシュの更新」)"
@@ -333,33 +266,11 @@ check_collabora_post_allow_count() {
 }
 
 start_support_services() {
-  log "Starting Qdrant, SearXNG, Collabora, and Authentik"
+  log "Starting Qdrant, Collabora, and Authentik"
   warn_unpinned_images
   docker compose -p ragstack -f "$SUPPORT_COMPOSE" pull
   check_collabora_post_allow_count
   docker compose -p ragstack -f "$SUPPORT_COMPOSE" up -d
-}
-
-# AI チャットの run_code が使い捨てで起動する像 (chat-code-execution-2026-09-24.md)。
-# 常駐しないので compose には載せず、ローカルに像があることだけを保証する。
-# INSTALL_CODE_SANDBOX=false のときは作らない (600MB 級のダウンロードなので)。使うか
-# どうか (FS_CODE_SANDBOX_ENABLED) は設定画面のスイッチで、像が無ければ画面が言う。
-# 前は FS_CODE_SANDBOX_ENABLED が true のときだけ像を作り、画面で on にしても
-# 動かなかった (architecture-review-install-switches-2026-10-17.md)。
-ensure_code_sandbox_image() {
-  [[ "${INSTALL_CODE_SANDBOX:-false}" == "true" ]] || return 0
-  local image="${FS_CODE_SANDBOX_IMAGE:-rag-code-sandbox:1}" source built
-  # The image carries the hash of what it was built from, and is built again
-  # when that changes: present under its tag, an image from an older
-  # Dockerfile (one that installed without hashes, SC-72) stayed for good.
-  source="$(cat /opt/rag-system/deploy/code-sandbox/Dockerfile /opt/rag-system/deploy/code-sandbox/requirements.txt | sha256sum | awk '{print $1}')"
-  built="$(docker image inspect -f '{{index .Config.Labels "rag-system.source"}}' "$image" 2>/dev/null || true)"
-  if [[ "$built" == "$source" ]]; then
-    log "Code sandbox image already present: $image"
-    return 0
-  fi
-  log "Building code sandbox image: $image"
-  docker build --label "rag-system.source=$source" -t "$image" /opt/rag-system/deploy/code-sandbox
 }
 
 configure_authentik() {

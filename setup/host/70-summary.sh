@@ -9,32 +9,6 @@ print_summary() {
     data_summary="Data directory: inside LXD container at $RAG_CONTAINER_DATA_DIR"
   fi
 
-  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    local router_url="${AI_ROUTER_PUBLIC_URL%/}"
-    cat <<EOF
-
-AI node deployment complete (RAG_NODE_ROLE=ai). This node runs AI-Router.
-
-AI-Router:     $router_url   (upstream $PUBLIC_BIND_ADDRESS:$AI_ROUTER_PORT; GET /healthz is open; everything else needs a token)
-Admin screen:  $([[ "${AI_ROUTER_ADMIN_PUBLIC:-false}" == "true" ]] && printf '%s/ui/   (the admin token below)' "$router_url" || printf 'not opened (AI_ROUTER_ADMIN_PUBLIC); reach it from the container (the admin token below)')
-$data_summary
-
-EOF
-    print_ai_router_token_notice
-    cat <<EOF
-Check:
-  curl -fsS $router_url/healthz
-  curl -fsS -H "Authorization: Bearer <token>" $router_url/v1/capabilities
-
-Useful commands:
-  lxc exec $LXD_CONTAINER_NAME -- ai_router token list
-  lxc exec $LXD_CONTAINER_NAME -- systemctl status caddy rag-ai-router ollama $(ai_service_units | tr '\n' ' ')
-
-EOF
-    print_ai_router_plain_http_warning
-    return
-  fi
-
   if [[ "$DEV_MODE" == "true" ]]; then
     cat <<EOF
 
@@ -48,7 +22,7 @@ $data_summary
 
 Useful commands:
   lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-backend
-  lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-yomitoku
+  lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-index-worker
   lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-frontend-dev
 
 EOF
@@ -79,7 +53,7 @@ Initial Authentik admin:
 
 Useful commands:
   lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-backend
-  lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-yomitoku
+  lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-index-worker
   lxc exec $LXD_CONTAINER_NAME -- docker compose -p ragstack -f /etc/rag-system/support-services/docker-compose.yml ps
 
 EOF
@@ -87,53 +61,21 @@ EOF
   print_plain_http_warning
 }
 
-# The admin's first token, once: it is not kept anywhere, and the router keeps
-# only its hash. Nothing when this run made none (an earlier one did).
-print_ai_router_token_notice() {
-  if [[ -n "$FIRST_AI_ROUTER_ADMIN_TOKEN" ]]; then
-    cat <<EOF
-AI-Router's admin token (shown this once; only its hash is kept):
-
-  $FIRST_AI_ROUTER_ADMIN_TOKEN
-
-  Paste it into the admin screen. To make another, or if this is lost, in the container:
-  echo '{"admin": true}' | ai_router token create --name <name> --policy -
-
-EOF
-  else
-    cat <<EOF
-AI-Router has an admin token from an earlier setup (not shown again). To make another:
-  echo '{"admin": true}' | lxc exec -T $LXD_CONTAINER_NAME -- ai_router token create --name <name> --policy -
-
-EOF
-  fi
-}
-
-# AI-Router on a node that has the backend too: where it is, and its token.
+# Where the AI features come from: AI-Router runs in a container of its own
+# (the sskrc/ai-router repository's installer), never in this one. The setup
+# only passes on the address and the tokens it was given.
 print_ai_router_summary() {
-  ai_router_installed || return 0
-  local opened="127.0.0.1:$AI_ROUTER_LISTEN_PORT in the container (not opened)"
-  [[ "${AI_ROUTER_PUBLIC:-false}" != "true" ]] || opened="${AI_ROUTER_PUBLIC_URL%/}  (upstream $PUBLIC_BIND_ADDRESS:$AI_ROUTER_PORT)"
-  cat <<EOF
-AI-Router:     $opened
-Admin screen:  $([[ "${AI_ROUTER_PUBLIC:-false}" == "true" && "${AI_ROUTER_ADMIN_PUBLIC:-false}" == "true" ]] && printf '%s/ui/' "${AI_ROUTER_PUBLIC_URL%/}" || printf 'not opened (AI_ROUTER_PUBLIC / AI_ROUTER_ADMIN_PUBLIC)')
-RAG-System's use of it: AI_ROUTER_URL $AI_ROUTER_URL, token from $AI_ROUTER_TOKENS_DIR/rag-system in the container (into backend.env)
+  if [[ -z "${AI_ROUTER_URL:-}" ]]; then
+    cat <<EOF
+AI-Router:     not set (AI_ROUTER_URL is empty): the files, the photos and the
+               conversions work; the AI features are not offered. AI-Router is
+               installed apart (docs/setup.md, "AI-Router につなぐ").
 
 EOF
-  print_ai_router_token_notice
-  [[ "${AI_ROUTER_PUBLIC:-false}" != "true" ]] || print_ai_router_plain_http_warning
-}
-
-# AI-Router has a token on every path but /healthz and the screen, and a plain-http
-# URL sends it in the clear.
-print_ai_router_plain_http_warning() {
-  [[ "${AI_ROUTER_PUBLIC_URL,,}" == http://* ]] || return 0
+    return 0
+  fi
   cat <<EOF
-WARNING: AI_ROUTER_PUBLIC_URL ($AI_ROUTER_PUBLIC_URL) が平文の http です。
-  トークンも、AI に送る内容 (利用者のファイルを含みます) も暗号化されずに流れます。
-  インターネットや信頼できない経路に開く前に、TLS を終端するプロキシをこのホストの前に置き
-  ($PUBLIC_BIND_ADDRESS:$AI_ROUTER_PORT へ中継)、AI_ROUTER_PUBLIC_URL をその https:// の URL にして
-  ./async-setup.sh を流し直してください。詳しくは docs/setup.md の「AI-Router を開く」。
+AI-Router:     $AI_ROUTER_URL  (token: $([[ -n "${AI_ROUTER_TOKEN:-}" ]] && echo set || echo "not set"), index worker's token: $([[ -n "${AI_ROUTER_WORKER_TOKEN:-}" ]] && echo set || echo "not set"))
 
 EOF
 }

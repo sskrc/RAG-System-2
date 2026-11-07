@@ -44,30 +44,16 @@ read_container_secret_copy() {
   done < <(lxc exec -T "$LXD_CONTAINER_NAME" -- cat "$(container_secrets_file)" 2>/dev/null || true)
 }
 
-# 秘密をそろえる (PA-162・PA-166)。コンテナとデータのマウントの後に呼ぶ。
-#  1. このノードの役割で持たない秘密は、書いてあっても使わない (空にする)。
-#     ホストの秘密ファイルにあれば消し、設定ファイル本体にあれば警告する
-#  2. 値が無いものは、コンテナの写し (前回のセットアップが残したもの) から読み戻す
-#  3. それでも無いものだけを作る
-#  4. 2〜3 で埋めたものをホストの秘密ファイルに書く (運用者が書いた値は触らない)
+# 秘密をそろえる (PA-166)。コンテナとデータのマウントの後に呼ぶ。
+#  1. 値が無いものは、コンテナの写し (前回のセットアップが残したもの) から読み戻す
+#  2. それでも無いものだけを作る
+#  3. 1〜2 で埋めたものをホストの秘密ファイルに書く (運用者が書いた値は触らない)
 # コンテナの写しは、コンテナ側のインストールスクリプトが毎回書き直す。
 resolve_setup_secrets() {
   local target name value copy b64 length
   local -a keep=() filled=()
   target="$(host_secrets_file)"
-  mapfile -t keep < <(role_secret_names)
-
-  local keep_set=" ${keep[*]} "
-  while read -r name; do
-    [[ "$keep_set" == *" $name "* || -z "${!name:-}" ]] && continue
-    if [[ -f "$target" ]] && grep -q "^${name}=" "$target"; then
-      log "WARNING: RAG_NODE_ROLE=${RAG_NODE_ROLE} のノードは ${name} を持ちません。${target} から消します"
-      set_host_secret "$target" "$name" ""
-    else
-      log "WARNING: RAG_NODE_ROLE=${RAG_NODE_ROLE} のノードは ${name} を持ちません。使わずに空にします ($CONFIG_FILE から消してください)"
-    fi
-    printf -v "$name" '%s' ""
-  done < <(settings_secret_names)
+  mapfile -t keep < <(settings_secret_names)
 
   copy="$(read_container_secret_copy)"
 

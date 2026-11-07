@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# The configuration: the TOML file, its defaults and checks, the dev config,
-# and the endpoint table of what is installed.
+# The configuration: the TOML file, its defaults and checks, and the dev
+# config.
 
 validate_port() {
   local name="$1" value="$2"
@@ -135,12 +135,6 @@ source_config() {
   # 表のデフォルトを一括適用 (デフォルト値の定義は settings_table に一元化)
   apply_setting_defaults
 
-  # RAG-System が使う AI-Router は、同じ機械に入れたものが既定 (書いていれば、そちら)。
-  # 入れないのに URL を書かなければ、AI-Router なし (AI の機能なし)。
-  if ai_router_installed; then
-    : "${AI_ROUTER_URL:=http://127.0.0.1:${AI_ROUTER_LISTEN_PORT}}"
-  fi
-
   # Authentik の LDAP は利用者の主グループの GID を UID と同じ番号にする。グループの
   # GID の範囲が利用者の UID の範囲と重なると、主グループの番号が管理者グループの
   # 番号と同じ利用者が、OS の上でその一員になる (SC-32)。グループは利用者の上に置く。
@@ -167,8 +161,7 @@ source_config() {
   # ループバックから中継するので、FS_API_BIND_HOST では絞れない。
   case "${FS_AUTH_ENABLED,,}" in
     false|0|no|off)
-      if [[ "${RAG_NODE_ROLE:-full}" != "ai" &&
-            ! "${PUBLIC_BIND_ADDRESS,,}" =~ ^(localhost|127(\.[0-9]{1,3}){3}|::1|\[::1\])$ ]]; then
+      if [[ ! "${PUBLIC_BIND_ADDRESS,,}" =~ ^(localhost|127(\.[0-9]{1,3}){3}|::1|\[::1\])$ ]]; then
         [[ "${ALLOW_NO_AUTH_REMOTE,,}" == "true" ]] ||
           die "FS_AUTH_ENABLED=false のまま PUBLIC_BIND_ADDRESS=${PUBLIC_BIND_ADDRESS@Q} に出そうとしています。そのアドレスに届く全員が、管理者として全利用者のファイルと設定に入れます。PUBLIC_BIND_ADDRESS をループバック (127.0.0.1) にするか、認めるなら ALLOW_NO_AUTH_REMOTE = true を書いてください"
         log "WARNING: 認証なしで $PUBLIC_BIND_ADDRESS に出します (ALLOW_NO_AUTH_REMOTE=true)。届く全員が管理者です"
@@ -198,56 +191,6 @@ source_config() {
   if [[ -n "$RAG_DATA_DIR" ]]; then
     RAG_DATA_DIR_HOST_MOUNT=true
   fi
-  # --- ノード役割 ---
-  # ai: AI-Router のノード。AI-Router と、選んだ AI サービス (INSTALL_OLLAMA /
-  #     INSTALL_AI_*)・埋め込みサーバー・変換の仲介を置き、AI-Router の 1 ポートを
-  #     外に開く。バックエンド/フロント/認証基盤/Docker/SMB は持たない。
-  case "${RAG_NODE_ROLE:-full}" in
-    full) ;;
-    ai)
-      [[ "$DEV_MODE" == "true" ]] && die "RAG_NODE_ROLE=ai は --dev モードでは使えません"
-      INSTALL_BACKEND=false
-      INSTALL_FRONTEND=false
-      FS_SMB_ENABLED=false
-      INSTALL_AI_ROUTER=true
-      AI_ROUTER_PUBLIC=true
-      ;;
-    *) die "RAG_NODE_ROLE は full か ai を指定してください (現在: $RAG_NODE_ROLE)" ;;
-  esac
-  case "${INSTALL_AI_ROUTER,,}" in
-    true | false) INSTALL_AI_ROUTER="${INSTALL_AI_ROUTER,,}" ;;
-    *) die "INSTALL_AI_ROUTER は true か false です (現在: $INSTALL_AI_ROUTER)" ;;
-  esac
-  case "${AI_ROUTER_PUBLIC,,}" in
-    true | false) AI_ROUTER_PUBLIC="${AI_ROUTER_PUBLIC,,}" ;;
-    *) die "AI_ROUTER_PUBLIC は true か false です (現在: $AI_ROUTER_PUBLIC)" ;;
-  esac
-  case "${AI_ROUTER_ADMIN_PUBLIC,,}" in
-    true | false) AI_ROUTER_ADMIN_PUBLIC="${AI_ROUTER_ADMIN_PUBLIC,,}" ;;
-    *) die "AI_ROUTER_ADMIN_PUBLIC は true か false です (現在: $AI_ROUTER_ADMIN_PUBLIC)" ;;
-  esac
-  if [[ "$AI_ROUTER_PUBLIC" == "true" && "$INSTALL_AI_ROUTER" != "true" ]]; then
-    die "AI_ROUTER_PUBLIC=true には INSTALL_AI_ROUTER=true が要ります (開く AI-Router がありません)"
-  fi
-  if [[ "$INSTALL_AI_ROUTER" == "true" ]]; then
-    validate_port AI_ROUTER_PORT "$AI_ROUTER_PORT"
-    validate_port AI_ROUTER_LISTEN_PORT "$AI_ROUTER_LISTEN_PORT"
-    validate_public_url AI_ROUTER_PUBLIC_URL "$AI_ROUTER_PUBLIC_URL"
-    local data_dir_problem
-    data_dir_problem="$(ai_router_data_dir_problem "$AI_ROUTER_DATA_DIR")"
-    [[ -z "$data_dir_problem" ]] || die "AI_ROUTER_DATA_DIR ($AI_ROUTER_DATA_DIR): $data_dir_problem"
-    if [[ "$AI_ROUTER_PUBLIC" == "true" ]]; then
-      if [[ "$RAG_NODE_ROLE" != "ai" && ( "$AI_ROUTER_PORT" == "$APP_SERVICE_PORT" || "$AI_ROUTER_PORT" == "$AUTHENTIK_SERVICE_PORT" ) ]]; then
-        die "AI_ROUTER_PORT ($AI_ROUTER_PORT) がアプリ/Authentik のポートと重複しています"
-      fi
-    fi
-  fi
-  # whisper サービスはバックエンドと同じ cargo ワークスペースのバイナリを使う
-  # (AI ノードでは build_backend が whisper_service と rag_convert_run だけを単体ビルドする)
-  if [[ "$INSTALL_AI_WHISPER" == "true" && "$INSTALL_BACKEND" != "true" && "$RAG_NODE_ROLE" != "ai" ]]; then
-    log "WARNING: INSTALL_AI_WHISPER=true はバックエンドのビルド成果物が必要なため無効化します (INSTALL_BACKEND=false)"
-    INSTALL_AI_WHISPER=false
-  fi
   if [[ -z "${FS_BACKENDS:-}" ]]; then
     FS_BACKENDS="[{\"name\":\"\",\"backend_type\":\"object\",\"storage_pools\":[{\"path\":\"$RAG_CONTAINER_DATA_DIR/files\",\"group\":\"default\"}]}]"
   fi
@@ -268,9 +211,9 @@ source_config() {
   validate_port AUTHENTIK_SERVICE_PORT "$AUTHENTIK_SERVICE_PORT"
   [[ "$APP_SERVICE_PORT" != "$AUTHENTIK_SERVICE_PORT" ]] || die "APP_SERVICE_PORT and AUTHENTIK_SERVICE_PORT must be different"
   local proxy_port
-  for proxy_port in "$CADDY_PROXY_PORT_APP" "$CADDY_PROXY_PORT_AUTH" "$CADDY_PROXY_PORT_AI"; do
-    [[ "$APP_SERVICE_PORT" != "$proxy_port" && "$AUTHENTIK_SERVICE_PORT" != "$proxy_port" && "${AI_ROUTER_PORT:-}" != "$proxy_port" && "${AI_ROUTER_LISTEN_PORT:-}" != "$proxy_port" ]] ||
-      die "ポート $proxy_port は、LXD の proxy が Caddy へ PROXY ヘッダを送る口 (CADDY_PROXY_PORT_*) に使っています。APP_SERVICE_PORT・AUTHENTIK_SERVICE_PORT・AI_ROUTER_PORT・AI_ROUTER_LISTEN_PORT を変えてください"
+  for proxy_port in "$CADDY_PROXY_PORT_APP" "$CADDY_PROXY_PORT_AUTH"; do
+    [[ "$APP_SERVICE_PORT" != "$proxy_port" && "$AUTHENTIK_SERVICE_PORT" != "$proxy_port" ]] ||
+      die "ポート $proxy_port は、LXD の proxy が Caddy へ PROXY ヘッダを送る口 (CADDY_PROXY_PORT_*) に使っています。APP_SERVICE_PORT・AUTHENTIK_SERVICE_PORT を変えてください"
   done
   if [[ -n "$RAG_DATA_DIR" && "$RAG_DATA_DIR" != /* ]]; then
     die "RAG_DATA_DIR must be an absolute host path when set: $RAG_DATA_DIR"
@@ -279,8 +222,6 @@ source_config() {
   [[ "$RAG_CONTAINER_DATA_DIR" != *\"* && "$RAG_CONTAINER_DATA_DIR" != *\\* ]] || die "RAG_CONTAINER_DATA_DIR must not contain quotes or backslashes: $RAG_CONTAINER_DATA_DIR"
   [[ "$AUTHENTIK_WAIT_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || die "AUTHENTIK_WAIT_TIMEOUT_SECONDS must be numeric seconds: $AUTHENTIK_WAIT_TIMEOUT_SECONDS"
   [[ "$SSSD_WAIT_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || die "SSSD_WAIT_TIMEOUT_SECONDS must be numeric seconds: $SSSD_WAIT_TIMEOUT_SECONDS"
-  [[ "$SEARXNG_PORT" =~ ^[0-9]+$ ]] || die "SEARXNG_PORT must be numeric TCP port: $SEARXNG_PORT"
-  (( SEARXNG_PORT >= 1 && SEARXNG_PORT <= 65535 )) || die "SEARXNG_PORT must be between 1 and 65535: $SEARXNG_PORT"
   [[ "$AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS" =~ ^[0-9]+$ ]] || die "AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS must be numeric seconds: $AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS"
   (( AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS >= 1 )) || die "AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS must be at least 1 second"
 }

@@ -19,10 +19,10 @@ ensure_lxd_gpu_device() {
     lxc config device remove "$LXD_CONTAINER_NAME" "$device_name" >/dev/null 2>&1 || true
   fi
 
-  # mode=0666: the AI services, whisper and the embedding server run as the
-  # rag-ai user (PA-178), and LXD creates /dev/dri/* as root:root 0660 by
-  # default, which would leave Vulkan / VA-API on AMD and Intel to root only
-  # (/dev/nvidia* is 0666 either way).
+  # mode=0666: the converters (ffmpeg's NVENC / VA-API) run as their own
+  # users, and LXD creates /dev/dri/* as root:root 0660 by default, which
+  # would leave VA-API on AMD and Intel to root only (/dev/nvidia* is 0666
+  # either way). The GPU is for the video conversion; RAG-System runs no AI.
   if [[ -n "$device_id" ]]; then
     lxc config device add "$LXD_CONTAINER_NAME" "$device_name" gpu gputype=physical id="$device_id" mode=0666 >/dev/null
   else
@@ -207,22 +207,6 @@ launch_container() {
   fi
 }
 
-# The GPUs the container ended up with (a GPU it would not start with is left
-# out, start_lxd_container_with_fallback), found once in it by
-# scripts/setup/gpu_probe.py, piped in (the tree is not there yet), and
-# written to $RAG_GPU_FILE there. In the container the installer, Ollama's
-# install, the native binaries and ffmpeg read that file; the host picks the
-# native bundles from it (native_selection)
-# (architecture-review-gpu-probe-2026-10-19.md).
-probe_container_gpus() {
-  wait_for_lxd_container_ready || return 1
-  lxc exec "$LXD_CONTAINER_NAME" -- python3 -I - write "$RAG_GPU_FILE" \
-    <"$SCRIPT_DIR/scripts/setup/gpu_probe.py" || return 1
-  GPU_KINDS="$(lxc exec "$LXD_CONTAINER_NAME" -- cat "$RAG_GPU_FILE" |
-    python3 "$SCRIPT_DIR/scripts/setup/gpu_probe.py" kinds /dev/stdin | paste -sd' ')" || return 1
-  log "GPUs in the container: ${GPU_KINDS:-none}"
-}
-
 wait_for_lxd_container_ready() {
   local _ max_attempts
   max_attempts=180
@@ -353,33 +337,18 @@ caddy_proxy_protocol_ready() {
 
 configure_lxd_proxies() {
   log "Configuring LXD proxy devices"
-  local proxy_protocol=false app_connect="$APP_SERVICE_PORT" auth_connect="$AUTHENTIK_SERVICE_PORT" ai_connect="$AI_ROUTER_PORT"
+  local proxy_protocol=false app_connect="$APP_SERVICE_PORT" auth_connect="$AUTHENTIK_SERVICE_PORT"
   if caddy_proxy_protocol_ready; then
     proxy_protocol=true
     app_connect="$CADDY_PROXY_PORT_APP"
     auth_connect="$CADDY_PROXY_PORT_AUTH"
-    ai_connect="$CADDY_PROXY_PORT_AI"
   fi
   lxc config device remove "$LXD_CONTAINER_NAME" rag_http >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" rag_https >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" rag_app_custom >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" rag_auth_custom >/dev/null 2>&1 || true
-  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    # AI ノードが外へ開けるのは AI-Router の 1 ポートだけ
-    lxc config device remove "$LXD_CONTAINER_NAME" rag_app >/dev/null 2>&1 || true
-    lxc config device remove "$LXD_CONTAINER_NAME" rag_auth >/dev/null 2>&1 || true
-  else
-    upsert_proxy "$LXD_CONTAINER_NAME" rag_app "$PUBLIC_BIND_ADDRESS" "$APP_SERVICE_PORT" "$app_connect" "$proxy_protocol"
-    upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$auth_connect" "$proxy_protocol"
-  fi
-  # rag_ai was the AI gateway's port; the device of AI-Router's is rag_ai_router.
-  lxc config device remove "$LXD_CONTAINER_NAME" rag_ai >/dev/null 2>&1 || true
-  if [[ "${AI_ROUTER_PUBLIC:-false}" == "true" ]]; then
-    upsert_proxy "$LXD_CONTAINER_NAME" rag_ai_router "$PUBLIC_BIND_ADDRESS" "$AI_ROUTER_PORT" "$ai_connect" "$proxy_protocol"
-  else
-    lxc config device remove "$LXD_CONTAINER_NAME" rag_ai_router >/dev/null 2>&1 || true
-  fi
-  # AI ノードに SMB は無い (FS_SMB_ENABLED は source_config で false に固定)
+  upsert_proxy "$LXD_CONTAINER_NAME" rag_app "$PUBLIC_BIND_ADDRESS" "$APP_SERVICE_PORT" "$app_connect" "$proxy_protocol"
+  upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$auth_connect" "$proxy_protocol"
   # SMB clients (Windows in particular) only speak port 445, so the host
   # forwards it 1:1 when the share is enabled.
   if [[ "${FS_SMB_ENABLED:-false}" == "true" ]]; then

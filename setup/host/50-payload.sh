@@ -2,86 +2,44 @@
 # What goes to the container: the vendored assets, the settings, the installer
 # (setup/bundle-container.sh) and the tree, and the two phases of the install.
 
-# The assets git does not hold come as bundles (scripts/assets-dist.py): the
-# native stack's (llama.cpp / whisper.cpp builds, their sources, the models)
-# and the frontend's vendored runtimes. The host downloads the ones this node
-# takes into its cache, push_assets puts in the container's cache the ones it
-# does not have, and the container unpacks them (unpack_assets)
-# (architecture-review-assets-dist-2026-10-18.md).
+# The assets git does not hold come as bundles and files (scripts/assets-dist.py):
+# the frontend's vendored runtimes, and AI-Router's crates and screen packages.
+# The host downloads them into its cache (the only place that reads a token),
+# push_assets puts in the container's cache the ones it does not have, and the
+# container unpacks them (unpack_assets)
+# (architecture-review-assets-dist-2026-10-18.md). RAG-System runs no AI, so it
+# has no native stack (llama.cpp, whisper.cpp, models): those are AI-Router's.
 ASSETS_HOST_CACHE="${RAG_ASSETS_CACHE:-$SCRIPT_DIR/.assets-cache}"
 ASSETS_CONTAINER_CACHE=/var/lib/rag-system/assets-cache
 
-# The native bundles this node takes, as assets-dist.py selectors: its machine,
-# the backends of the GPUs the container has (probe_container_gpus; CPU
-# always, Vulkan beside a GPU's own, for the GPUs its own build does not run
-# on), and the components it runs (the embedding server where there is one,
-# whisper where it is installed).
-native_selection() {
-  local -a components=() backends=(cpu)
-  local kind
-  embedding_server_installed && components+=(llama)
-  [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] && components+=(whisper)
-  (( ${#components[@]} > 0 )) || return 0
-  components+=(source)
-  for kind in ${GPU_KINDS:-}; do
-    case "$kind" in
-      nvidia) backends+=(cuda vulkan) ;;
-      amd) backends+=(rocm vulkan) ;;
-      intel) backends+=(openvino vulkan) ;;
-    esac
-  done
-  local IFS=,
-  printf 'machine=%s backend=%s component=%s\n' "$(uname -m)" \
-    "$(printf '%s\n' "${backends[@]}" | awk '!seen[$0]++' | paste -sd,)" "${components[*]}"
-}
+# The manifests this node takes: setup/lib/assets.sh (asset_manifests).
+# Every step below (fetch, unpack into a dev tree, push) walks that list.
 
-# assets-dist.py's --select arguments for RAG_NATIVE_SELECT.
-native_select_args() {
-  local selector
-  for selector in ${RAG_NATIVE_SELECT:-}; do
-    printf '%s\n' --select "$selector"
-  done
-}
-
-ensure_native_stack_assets() {
-  RAG_NATIVE_SELECT="$(native_selection)"
-  if [[ -z "$RAG_NATIVE_SELECT" ]]; then
-    log "No native-stack bundles for this node"
-    return 0
-  fi
-  log "Native-stack bundles for this node: $RAG_NATIVE_SELECT"
-  local -a select
-  mapfile -t select < <(native_select_args)
-  python3 "$SCRIPT_DIR/scripts/assets-dist.py" fetch "$SCRIPT_DIR/native-stack.manifest.json" \
-    "${select[@]}" --cache "$ASSETS_HOST_CACHE" >/dev/null
-}
-
-# The frontend's vendored runtimes. A dev container runs Vite on the host's
-# tree, so there they are unpacked into it too.
+# The assets git does not hold, fetched on the host: the frontend's vendored
+# runtimes and AI-Router's crates and screen packages (vendor/). A dev
+# container builds from the host's tree, so there they are unpacked into it too.
 ensure_web_assets() {
-  [[ "${INSTALL_FRONTEND:-true}" == "true" ]] || return 0
-  python3 "$SCRIPT_DIR/scripts/assets-dist.py" fetch "$SCRIPT_DIR/web-assets.manifest.json" \
-    --cache "$ASSETS_HOST_CACHE" >/dev/null || return 1
-  if [[ "$DEV_MODE" == "true" ]]; then
-    python3 "$SCRIPT_DIR/scripts/assets-dist.py" unpack "$SCRIPT_DIR/web-assets.manifest.json" \
-      --cache "$ASSETS_HOST_CACHE" --into "$SCRIPT_DIR"
-  fi
+  local manifest
+  while read -r manifest; do
+    python3 "$SCRIPT_DIR/scripts/assets-dist.py" fetch "$manifest" --cache "$ASSETS_HOST_CACHE" >/dev/null || return 1
+    if [[ "$DEV_MODE" == "true" ]]; then
+      python3 "$SCRIPT_DIR/scripts/assets-dist.py" unpack "$manifest" --cache "$ASSETS_HOST_CACHE" --into "$SCRIPT_DIR" || return 1
+    fi
+  done < <(asset_manifests "$SCRIPT_DIR")
 }
 
 # The cached bundles this node takes, into the container's cache: only the
 # ones it does not have (a file there is named by its sha256), so a setup
-# after the first moves only what changed.
+# after the first moves only what changed. A dev container gets none: its
+# frontend runs on the host's tree, which ensure_web_assets unpacked.
 push_assets() {
-  local -a select archives=()
-  local archive have name
-  mapfile -t select < <(native_select_args)
-  if (( ${#select[@]} > 0 )); then
-    mapfile -t -O "${#archives[@]}" archives < <(python3 "$SCRIPT_DIR/scripts/assets-dist.py" fetch \
-      "$SCRIPT_DIR/native-stack.manifest.json" "${select[@]}" --cache "$ASSETS_HOST_CACHE")
-  fi
-  if [[ "${INSTALL_FRONTEND:-true}" == "true" && "$DEV_MODE" != "true" ]]; then
-    mapfile -t -O "${#archives[@]}" archives < <(python3 "$SCRIPT_DIR/scripts/assets-dist.py" fetch \
-      "$SCRIPT_DIR/web-assets.manifest.json" --cache "$ASSETS_HOST_CACHE")
+  local -a archives=()
+  local archive have name manifest
+  if [[ "$DEV_MODE" != "true" ]]; then
+    while read -r manifest; do
+      mapfile -t -O "${#archives[@]}" archives < <(python3 "$SCRIPT_DIR/scripts/assets-dist.py" fetch \
+        "$manifest" --cache "$ASSETS_HOST_CACHE")
+    done < <(asset_manifests "$SCRIPT_DIR")
   fi
   lxc exec "$LXD_CONTAINER_NAME" -- install -d -m 0700 "$ASSETS_CONTAINER_CACHE"
   have="$(lxc exec "$LXD_CONTAINER_NAME" -- ls -1 "$ASSETS_CONTAINER_CACHE")"
@@ -101,8 +59,6 @@ write_settings_env() {  # <file>
   {
     printf '# GENERATED by async-setup.sh -- 手編集禁止 (設定は %s で行う)\n' "$CONFIG_FILE"
     local setting_name value
-    # A secret this node's role does not hold is unset (role_secret_names): it
-    # goes over empty.
     for setting_name in $(settings_for_dest c); do
       value="${!setting_name-}"
       printf '%s=%s\n' "$setting_name" "${value@Q}"
@@ -110,20 +66,14 @@ write_settings_env() {  # <file>
     for setting_name in $RAG_EXTRA_ENV_VARS; do
       printf '%s=%s\n' "$setting_name" "${!setting_name@Q}"
     done
-    # コンテナ側の write_backend_env / write_ai_env / write_index_worker_env /
-    # write_whisper_env / write_embedding_env が使う書き込みリスト
+    # コンテナ側の write_backend_env / write_index_worker_env が使う書き込みリスト
     # ([env] の名前は運用者が足したものなので、どの env ファイルにも書く)
     printf 'RAG_BACKEND_ENV_VARS=%q\n' "$(settings_for_dest b | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
     printf 'RAG_DEFAULTED_SETTINGS=%q\n' "${RAG_DEFAULTED_SETTINGS:-}"
     printf 'RAG_NO_AUTH_ALLOWED=%q\n' "${RAG_NO_AUTH_ALLOWED:-false}"
-    printf 'RAG_AI_ENV_VARS=%q\n' "$(settings_for_dest a | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
     printf 'RAG_INDEX_ENV_VARS=%q\n' "$(settings_for_dest i | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
-    printf 'RAG_WHISPER_ENV_VARS=%q\n' "$(settings_for_dest w | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
-    printf 'RAG_EMBEDDING_ENV_VARS=%q\n' "$(settings_for_dest l | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
     # コンテナ側に秘密の写しを残す名前 (write_setup_secrets_copy。PA-166)
     printf 'RAG_SECRET_NAMES=%q\n' "${RAG_SECRET_NAMES:-}"
-    # The native bundles the host pushed for this node (unpack_assets).
-    printf 'RAG_NATIVE_SELECT=%q\n' "${RAG_NATIVE_SELECT:-}"
   } >"$1"
 }
 
@@ -146,7 +96,7 @@ push_payload_support_files() {
 # they are). What a person or a tool left in
 # the tree (.claude/ with its worktrees, SD-95), the settings and their secrets
 # (the container gets the values through /root/rag-dev.env; SC-78, PA-179),
-# native-stack and the vendored runtimes (bundles of their own, push_assets),
+# the vendored runtimes (bundles of their own, push_assets),
 # node_modules and the build outputs are not tracked. The mobile client is
 # built on dev machines, never in LXD. The entries are root's; unpack_repo
 # refuses the owners too (SR-82).

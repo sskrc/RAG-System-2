@@ -1,55 +1,5 @@
 # shellcheck shell=bash
-# Caddy: AI-Router's site, the routes, the policies, the Caddyfile.
-
-# The Caddy site that opens AI-Router (AI_ROUTER_PUBLIC): everything goes to
-# AI-Router on the loopback, which asks for a token on every path but /healthz
-# and the screen's files (/ui/). The one place a token is checked is AI-Router;
-# Caddy keeps no key.
-# - `flush_interval -1`: the streams (a turn's events, a chat's tokens) go out as
-#   they come. No `encode`: compression holds a stream back.
-# - `response_header_timeout 30m`: a model that has to be loaded first, a long
-#   job's answer, are waited for in minutes.
-# - A browser that comes by https (AI_ROUTER_PUBLIC_URL) is told to keep to it
-#   (HSTS); TLS itself is ended by the proxy in front of this host, as for the
-#   app (docs/setup.md).
-# - `request_body max_size 2GB`: above one file's limit (`[files] max_file_mb`,
-#   1 GiB by default). The router counts the tokens it refuses by address and
-#   stops looking at an address that sends too many (X-Forwarded-For, which
-#   this proxy sets, names the client when the connection is this machine's).
-# - Unless AI_ROUTER_ADMIN_PUBLIC=true, the screen and the admin API are off the
-#   opened port (404): they are then reached from the container's loopback.
-ai_router_caddy_block() {
-  local hsts="" admin=""
-  if [[ "$(url_scheme "$AI_ROUTER_PUBLIC_URL")" == "https" ]]; then
-    hsts='
-    header Strict-Transport-Security "max-age=31536000; includeSubDomains"'
-  fi
-  if [[ "${AI_ROUTER_ADMIN_PUBLIC:-false}" != "true" ]]; then
-    admin='
-    @admin path /ui /ui/* /admin /admin/*
-    respond @admin "not served on this port" 404
-'
-  fi
-  cat <<EOF
-
-# --- AI-Router: 1 ポート公開。トークンの検査は AI-Router (Caddy は鍵を持たない) ---
-http://:${AI_ROUTER_PORT}, http://:${CADDY_PROXY_PORT_AI} {
-    header X-Content-Type-Options nosniff${hsts}
-    # A body of any size is not read for ever: the router's own limits (a file's, a request's) are below this, and
-    # a request that sends more is refused here (ai-router-security-review-2026-11-01.md RS-13).
-    request_body {
-        max_size 2GB
-    }
-${admin}
-    reverse_proxy 127.0.0.1:${AI_ROUTER_LISTEN_PORT} {
-        flush_interval -1
-        transport http {
-            response_header_timeout 30m
-        }
-    }
-}
-EOF
-}
+# Caddy: the routes, the policies, the Caddyfile.
 
 # Caddy が公開サイト (APP_SERVICE_PORT) から中継する経路は deploy/proxy-routes.json の
 # 1 つ (dev の Vite も同じ表から server.proxy を作る。architecture-review-proxy-routes-2026-10-30.md。
@@ -197,7 +147,7 @@ ${strip_client_auth_headers}
 # Caddy's admin API listens on a Unix socket in a directory only the caddy
 # user can enter (security-review-2026-10-06.md SR-42). By default it listens
 # on localhost:2019 without authentication, so any process in the container
-# (rag-ai, ollama, a user's code) could POST /load a config of its own for the
+# (a service, a user's code) could POST /load a config of its own for the
 # public site, or read the proxy's secret from GET /config/.
 # `systemctl reload caddy` keeps working: its ExecReload runs `caddy reload`
 # as the caddy user, which takes the admin address from the Caddyfile.
@@ -240,12 +190,7 @@ reload_caddy() {
 
 # The ports above that this node's Caddy has, one per line.
 caddy_proxy_ports() {
-  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
-    printf '%s\n%s\n' "$CADDY_PROXY_PORT_APP" "$CADDY_PROXY_PORT_AUTH"
-  fi
-  if [[ "${AI_ROUTER_PUBLIC:-false}" == "true" ]]; then
-    printf '%s\n' "$CADDY_PROXY_PORT_AI"
-  fi
+  printf '%s\n%s\n' "$CADDY_PROXY_PORT_APP" "$CADDY_PROXY_PORT_AUTH"
 }
 
 # Global options of every Caddyfile the setup writes (PA-164). The LXD proxy
@@ -327,21 +272,13 @@ frontend_own_policy_handles() {
 }
 
 write_caddyfile() {
-  local router_block="" global_options
+  local global_options
   # shellcheck source=deploy/content-security-policies.env
   source "$CONTENT_SECURITY_POLICIES" || return 1
   # die inside $(...) only ends the subshell, and run_timed_step runs this
   # with errexit off, so stop explicitly.
   global_options="$(caddy_global_options)" || return 1
-  if [[ "${AI_ROUTER_PUBLIC:-false}" == "true" ]]; then
-    router_block="$(ai_router_caddy_block)" || return 1
-  fi
   write_caddy_admin_socket_dropin
-  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    log "Writing Caddy for AI-Router (AI node: no app/auth sites)"
-    printf '%s\n%s\n' "$global_options" "$router_block" | write_caddyfile_contents
-    return 0
-  fi
   log "Writing Caddy reverse proxy"
   local app_hostport app_scheme auth_hostport auth_scheme frontend_handle
   # 内部トークンは管理者 (uid 0) として振る舞う万能鍵で、クライアントが送って
@@ -466,6 +403,5 @@ http://:${AUTHENTIK_SERVICE_PORT}, http://:${CADDY_PROXY_PORT_AUTH} {
         header_up X-Forwarded-Host ${auth_hostport}
     }
 }
-${router_block}
 EOF
 }

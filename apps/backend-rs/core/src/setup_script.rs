@@ -119,7 +119,7 @@ mod tests {
             }
         }
         secret_files.sort();
-        for file in ["etc/caddy/Caddyfile", "etc/rag-system/backend.env", "etc/rag-system/searxng/settings.yml", "etc/sssd/sssd.conf"] {
+        for file in ["etc/caddy/Caddyfile", "etc/rag-system/backend.env", "etc/sssd/sssd.conf"] {
             assert!(secret_files.iter().any(|found| found == file), "{file} not among {secret_files:?}");
         }
         assert!(secret_files.iter().any(|found| found.ends_with("docker-compose.yml")), "{secret_files:?}");
@@ -178,8 +178,6 @@ mod tests {
         let services = compose.split("\nnetworks:\n").next().unwrap();
         let expected: &[(&str, &[&str])] = &[
             ("qdrant", &["qdrant"]),
-            ("core", &["search"]),
-            ("valkey", &["search"]),
             ("collabora", &["office"]),
             ("authentik-postgresql", &["identity"]),
             ("authentik-server", &["identity", "ldap"]),
@@ -289,12 +287,12 @@ mod tests {
             assert!(lock.lines().any(|line| line == format!("  apps/{name}:")), "{name} is not an importer of pnpm-lock.yaml");
             assert!(paths.split(' ').any(|path| path == format!("-/opt/rag-system/apps/{name}/node_modules")), "{name}: {paths}");
         }
-        assert!(apps >= 2);
+        assert!(apps >= 1);
     }
 
-    /// dev's setup does not build what the tree holds as root: the AI workers'
-    /// Python environment, the backend (cargo runs the tree's build scripts
-    /// and proc-macros) and the pnpm version go through a user of its own,
+    /// dev's setup does not build what the tree holds as root: the backend
+    /// (cargo runs the tree's build scripts and proc-macros) and the pnpm
+    /// version go through a user of its own,
     /// with an empty environment and no new privileges, and root writes in
     /// the tree only the directory that is handed to the Vite user
     /// (security-review-fixes-2026-10-10.md SD-93). They are the production setup's
@@ -310,7 +308,7 @@ mod tests {
         };
         // The profile: the dev tree is built by its own user into its own places.
         assert!(script.contains("  BUILD_STATE_DIR=$RAG_STATE_DIR/dev\n  BUILD_USER=rag-dev-build\n"));
-        assert!(script.contains("\nBACKEND_TARGET_DIR=$BUILD_STATE_DIR/backend-target\nAI_WORKER_VENV=$BUILD_STATE_DIR/ai-worker-venv\n"));
+        assert!(script.contains("\nBACKEND_TARGET_DIR=$BUILD_STATE_DIR/backend-target\n"));
         let switch = body("as_build_user");
         assert!(switch.contains("setpriv --reuid=\"$BUILD_USER\" --regid=\"$BUILD_USER\" --init-groups --no-new-privs -- \\\n    env -i "), "{switch}");
         let user = body("ensure_dev_build_user");
@@ -325,8 +323,8 @@ mod tests {
         assert!(script.contains("    ensure_frontend_dev_user\n    ensure_dev_build_user\n"));
         // Every command that reads the tree's Python is the build user's.
         let logical = script.replace("\\\n", " ");
-        let tree_python = format!("{}\n{}", body("install_ai_worker"), body("frontend_pnpm_version")).replace("\\\n", " ");
-        for line in tree_python.lines().filter(|line| !line.contains("sha256sum") && (line.contains("install_worker_requirements.py") || line.contains("frontend_pnpm_version.py") || line.contains("-m venv") || line.contains("-m pip"))) {
+        let tree_python = body("frontend_pnpm_version").replace("\\\n", " ");
+        for line in tree_python.lines().filter(|line| !line.contains("sha256sum") && line.contains("frontend_pnpm_version.py")) {
             assert!(line.contains("as_build_user "), "{line}");
         }
         // cargo: the dev tree's build is the user's, with a toolchain it can
@@ -352,39 +350,6 @@ mod tests {
         assert!(backend.contains("\nExecStart=/var/lib/rag-system/backend-target/release/fs"), "{backend}");
     }
 
-    /// Ollama runs in the rag-ai units' sandbox, with its models bound back
-    /// over the hidden data directory (security-review-2026-10-07.md SC-25).
-    #[test]
-    fn ollama_runs_in_the_ai_units_sandbox() {
-        let script = super::setup_sources();
-        let sandbox = rendered_file("", "/etc/systemd/system/ollama.service.d/sandbox.conf");
-        assert!(sandbox.starts_with("[Service]\n"), "{sandbox}");
-        // Its home and the models are what it writes; the data directory is hidden.
-        for line in ["\nProtectSystem=strict\n", "\nNoNewPrivileges=yes\n", "\nReadWritePaths=/usr/share/ollama\n", "\nTemporaryFileSystem=/srv/rag-data:ro\n", "\nBindPaths=/srv/rag-data/cache/ollama/models\n"] {
-            assert!(sandbox.contains(line), "{line} in\n{sandbox}");
-        }
-        let install = script.split("\ninstall_ollama() {\n").nth(1).expect("install_ollama");
-        let install = &install[..install.find("\n}\n").unwrap()];
-        assert!(install.find("  write_ollama_units\n").unwrap() < install.find("systemctl restart ollama").unwrap());
-        // What lies outside the data directory is its drop-in too (SD-54).
-        assert!(install.find("  apply_storage_hide ollama\n").unwrap() < install.find("systemctl restart ollama").unwrap());
-    }
-
-    /// Ollama asks for no key: on the node only the users that talk to it may
-    /// connect (security-review-2026-10-07.md SC-24). Caddy is not one of them
-    /// since the AI gateway that passed its inference through is gone: its
-    /// client is AI-Router (root) and Ollama's own runners.
-    #[test]
-    fn ollama_is_reached_for_inference_by_its_own_clients_only() {
-        let script = super::setup_sources();
-        assert!(!script.contains("ai_gateway_caddy_block") && !script.contains("AI_GATEWAY"), "the AI gateway is AI-Router's now");
-        let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).expect("the guard");
-        assert!(guard.contains("tcp dport ${port} fib daddr type local meta skuid != { ${uids} } reject with tcp reset"));
-        assert!(guard.contains("uids=\"$(guard_uid_list ollama)\""));
-        let services = script.split("\nwrite_systemd_services() {\n").nth(1).unwrap();
-        assert!(services.contains("\n  write_loopback_guard require\n  start_loopback_guard\n"));
-    }
-
     /// The guard's tables are read by nft on the host's kernel, which may be
     /// older than the one `destroy table` needs (6.3), and a file that is
     /// refused loads nothing. The setup loads the tables in three statements,
@@ -398,84 +363,45 @@ mod tests {
             script.lines().all(|line| !line.trim_start().starts_with("destroy ")),
             "an nft statement that an older kernel refuses"
         );
-        let table = script.split("\nguard_service_table() {").nth(1).expect("the service table");
-        assert!(table.contains("add table inet ${table}\ndelete table inet ${table}\ntable inet ${table} {"));
         let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).expect("the guard");
         let guard = &guard[..guard.find("\nstart_loopback_guard() {\n").expect("the loader")];
         assert!(guard.contains("add table inet rag_loopback_guard\ndelete table inet rag_loopback_guard\ntable inet rag_loopback_guard {"));
         assert!(guard.contains("ExecStop=-/usr/sbin/nft delete table inet rag_loopback_guard"));
-        // Ollama and Caddy do not start without it, and not before it.
-        assert!(guard.contains("ollama.service.d/guard.conf") && guard.contains("caddy.service.d/loopback-guard.conf"));
-        assert!(guard.matches("Requires=rag-loopback-guard.service\nAfter=rag-loopback-guard.service").count() >= 2);
+        // Caddy does not start without it, and not before it.
+        assert!(guard.contains("caddy.service.d/loopback-guard.conf"));
+        assert!(guard.matches("Requires=rag-loopback-guard.service\nAfter=rag-loopback-guard.service").count() >= 1);
         let loader = script.split("\nstart_loopback_guard() {\n").nth(1).expect("the loader");
         let loader = &loader[..loader.find("\n}\n").unwrap()];
         assert!(loader.contains("systemctl reload-or-restart rag-loopback-guard ||\n    die "));
         assert!(loader.contains("guard_table_has rag_loopback_guard 'reject with tcp reset' ||\n    die "));
-        assert!(loader.contains("guard_table_has \"$table\" 'socket cgroupv2' ||\n      die "));
         // Not `nft list ... | grep -q`: under pipefail grep leaves at the first
         // match, nft dies of SIGPIPE and the table looks empty (seen on dev).
         let has = script.split("\nguard_table_has() {").nth(1).expect("the check");
         let has = &has[..has.find("\n}\n").unwrap()];
         assert!(has.contains("listing=\"$(nft list table inet \"$1\" 2>/dev/null)\" || return 1"), "{has}");
         assert!(!has.contains("| grep"), "{has}");
-        // On a first setup Ollama is started by install_ollama, ahead of
-        // write_systemd_services: the guard goes in before that start.
-        let install = script.split("\ninstall_ollama() {\n").nth(1).expect("install_ollama");
-        let install = &install[..install.find("\n}\n").unwrap()];
-        let guarded = install.find("  write_loopback_guard\n  start_loopback_guard\n").expect("the guard in install_ollama");
-        assert!(guarded < install.find("systemctl restart ollama").unwrap());
-        // ... and Caddy's ports open only after it has been written.
+        // Caddy's ports open only after the guard has been written.
         let workers = script.split("\nworkers_container() {\n").nth(1).unwrap();
         assert!(
             workers.find("write_loopback_guard_early").unwrap() < workers.find("run_timed_step \"Writing Caddy configuration\"").unwrap()
         );
     }
 
-    /// What each guarded service lets through (security-review-2026-10-10.md
-    /// SD-91, SD-17, SD-47, SD-90, SD-89): the cgroup of the service is named
-    /// for every port of its sockets, the Whisper service's own port is left
-    /// out of whisper-server's rule, and the services start with their table
-    /// loaded.
+    /// What the guard lets through (security-review-2026-10-10.md SD-90,
+    /// SD-89): the converters' uids send nothing out of the machine, Authentik's
+    /// ports are root's and Caddy's, and Caddy's ports for the proxy devices are
+    /// root's. There is no table for an AI service: RAG-System runs none.
     #[test]
-    fn the_loopback_guard_covers_every_port_of_the_services_it_guards() {
+    fn the_loopback_guard_covers_what_it_guards() {
         let script = super::setup_sources();
-        let rules = script.split("\nguard_cgroup_rules() {").nth(1).expect("the cgroup rules");
-        let rules = &rules[..rules.find("\n}\n").unwrap()];
-        assert!(rules.contains("socket cgroupv2 level %s \"%s\" reject with tcp reset"));
-        assert!(rules.contains("tcp flags & (syn | ack) == syn meta mark & %s != 0"));
-        let tables = script.split("\nguard_service_table() {").nth(1).unwrap();
-        assert!(tables.contains("tcp flags & (syn | ack) == syn meta skuid != { ${uids} } meta mark set meta mark | ${mark}"));
         let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).unwrap();
-        // Ollama: root, the index worker, Caddy, Ollama; every port of its cgroup.
-        assert!(guard.contains("rag_guard_ollama \"$LOOPBACK_GUARD_MARK_OLLAMA\" system.slice/ollama.service \"$uids\""));
-        assert!(guard.contains("ExecStartPre=+/usr/sbin/nft -f ${dir}/ollama.nft"));
-        // whisper-server: rag-ai and root, the service's own port (the list's,
-        // which the service reads too) excepted.
-        assert!(guard.contains("system.slice/rag-whisper.service \\\n      \"$(guard_uid_list \"$RAG_AI_USER\")\" \"$(ai_service_port whisper)\""));
-        assert!(script.contains("ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/whisper.nft"));
-        // Whose listener may take an AI service's port (41): each unit loads
-        // its own table at every start, as its cgroup is new each time, and
-        // the table lets only a socket in that cgroup through.
-        let owner = script.split("\nguard_owner_table() {").nth(1).expect("the owner table");
-        let owner = &owner[..owner.find("\n}\n").unwrap()];
-        assert!(owner.contains("socket cgroupv2 level %s \"%s\" meta mark set meta mark | %s"));
-        assert!(owner.contains("meta mark & %s == 0 reject with tcp reset"));
-        for unit_file in [
-            "ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/owner-whisper.nft",
-            "ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/owner-embedding.nft",
-            "ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/owner-router.nft",
-            "ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/owner-${ai_service}.nft",
-        ] {
-            assert!(script.contains(unit_file), "{unit_file}");
-        }
-        assert!(!script.contains("WHISPER_SERVICE_PORT"), "the port is the list's, not a setting");
-        // AI-Router's port on the loopback: root, Caddy (the opened port) and the
-        // index worker. Authentik: root and Caddy.
-        assert!(guard.contains("tcp dport ${AI_ROUTER_LISTEN_PORT} fib daddr type local meta skuid != { $(guard_uid_list \"$RAG_INDEX_USER\" caddy) } reject with tcp reset"));
+        assert!(guard.contains("meta skuid ${CONVERTER_UID_FIRST}-${CONVERTER_UID_LAST} oifname != \\\"lo\\\" drop"));
         assert!(guard.contains("tcp dport { ${AUTHENTIK_HTTP_PORT}, ${AUTHENTIK_HTTPS_PORT} } meta skuid != { $(guard_uid_list caddy) } reject with tcp reset"));
         assert!(guard.contains("ip daddr { 127.0.0.0/8${subnet:+, $subnet} }"));
         // Caddy's ports for the proxy devices: root only.
         assert!(guard.contains("tcp dport { $(guard_caddy_proxy_ports) } meta skuid != 0 reject with tcp reset"));
+        let files = std::fs::read_dir(rendered("").join("etc/rag-system/loopback-guard")).unwrap().count();
+        assert_eq!(files, 1, "static.nft alone: no table for a service, no owner table");
     }
 
     /// Caddy listens on every address of the container. Where the app can run
@@ -505,8 +431,8 @@ mod tests {
             let (ok, chain, _) = run(bridge, "RAG_NO_AUTH_ALLOWED=true");
             assert!(ok && chain.contains(&rule(r#""lo", "docker0", "br-*""#)), "{bridge}: {chain}");
         }
-        // Where no-auth cannot be, or on an AI node, nothing.
-        for env in ["RAG_NO_AUTH_ALLOWED=false", "RAG_NO_AUTH_ALLOWED=true\nRAG_NODE_ROLE=ai"] {
+        // Where no-auth cannot be, nothing.
+        for env in ["RAG_NO_AUTH_ALLOWED=false"] {
             let (ok, chain, _) = run("rag-office", env);
             assert!(ok && chain.is_empty(), "{env}: {chain}");
         }
@@ -520,7 +446,7 @@ mod tests {
         assert!(script.contains("printf 'RAG_NO_AUTH_ALLOWED=%q\\n' \"${RAG_NO_AUTH_ALLOWED:-false}\""));
         // No site of Caddy's is bound to a single address.
         let sites = script.lines().filter(|line| line.contains("http://:${")).count();
-        assert!(sites >= 3);
+        assert!(sites >= 2);
         assert!(script.lines().filter(|line| line.contains("http://:${")).all(|line| !line.contains("127.0.0.1")));
     }
 
@@ -528,21 +454,19 @@ mod tests {
     /// the backend lets in only Caddy's key (api/util.rs ThroughProxy). The
     /// connection is turned away as well for the uids that have no business
     /// there (security-review-2026-10-12.md SE-14): the backend's port for all
-    /// but root, Caddy and the index worker (the AI services hold no key to
-    /// show it, ai-backend-api-keys-2026-10-28.md), Caddy's app port for all
-    /// but root.
-    /// Only where no-auth can be, and not on an AI node (no app, no backend).
+    /// but root, Caddy and the index worker, Caddy's app port for all but root.
+    /// Only where no-auth can be.
     #[test]
     fn the_backends_and_the_apps_ports_turn_away_other_uids_where_no_auth_can_be() {
         let script = super::setup_sources();
         let rules = script.split("\nguard_app_output_rules() {\n").nth(1).expect("the output rules");
         let rules = &rules[..rules.find("\n}\n").unwrap()];
-        assert!(rules.contains("[[ \"${RAG_NO_AUTH_ALLOWED:-false}\" == \"true\" && \"${RAG_NODE_ROLE:-full}\" != \"ai\" ]] || return 0"));
+        assert!(rules.contains("[[ \"${RAG_NO_AUTH_ALLOWED:-false}\" == \"true\" ]] || return 0"));
         assert!(rules.contains("tcp dport %s fib daddr type local meta skuid != { %s } reject with tcp reset"));
         assert!(rules.contains("\"$FS_API_PORT\" \"$(guard_uid_list caddy \"$RAG_INDEX_USER\")\""));
         assert!(rules.contains("tcp dport %s fib daddr type local meta skuid != 0 reject with tcp reset\\n' \"$APP_SERVICE_PORT\""));
         // Nothing of the services that a crafted file may have taken over:
-        for user in ["ollama", "RAG_MCP_USER", "RAG_FRONTEND_DEV_USER", "BUILD_USER"] {
+        for user in ["RAG_FRONTEND_DEV_USER", "BUILD_USER"] {
             assert!(!rules.contains(user), "{user} may connect");
         }
         // In the static table the unit loads.
@@ -556,68 +480,44 @@ mod tests {
         assert!(table.contains("tcp dport 28080 fib daddr type local meta skuid != 0 reject with tcp reset"), "{table}");
     }
 
-    /// The AI services this repository runs ask for no key: another node
-    /// reaches them through AI-Router, which checks one, and on the node only
-    /// root (AI-Router) may connect to their ports: the backend and the index
-    /// worker ask AI-Router, not them. The services' own user (rag-ai) is not
-    /// among them, and Caddy,
-    /// which opens AI-Router only, is not (ai-backend-api-keys-2026-10-28.md).
+    /// RAG-System runs no AI: the setup has no GPU probe, no native stack, no
+    /// AI service, no AI-Router, no Ollama, SearXNG or yt-dlp, and the node has
+    /// no role of that kind. What it is given is where AI-Router is
+    /// (AI_ROUTER_URL and the tokens), which it writes into backend.env only
+    /// (ai-router-switch-2026-11-02.md).
     #[test]
-    fn only_the_callers_of_the_ai_services_may_connect_to_them() {
-        let table = rendered_file("", "/etc/rag-system/loopback-guard/static.nft");
-        let ports: Vec<String> = ai_contract::ai_services::services()
-            .iter()
-            .filter(|service| matches!(service.runtime, Some(ai_contract::ai_services::Runtime::AiWorker | ai_contract::ai_services::Runtime::Whisper)))
-            .filter_map(|service| service.port.map(|port| port.to_string()))
-            .collect();
-        let rule = table
-            .lines()
-            .find(|line| line.contains(&format!("tcp dport {{ {} }}", ports.join(", "))))
-            .unwrap_or_else(|| panic!("no rule for the AI services' ports {ports:?}:\n{table}"));
-        assert!(rule.contains("fib daddr type local meta skuid != { 0 } reject with tcp reset") && rule.ends_with("reject with tcp reset"), "root alone: {rule}");
-        assert_eq!(rule.matches(", ").count(), ports.len() - 1, "{rule}");
-        let script = super::setup_sources();
-        let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).unwrap();
-        assert!(guard.contains("skuid != { $(guard_uid_list) } reject with tcp reset"));
-        // The services listen on the loopback, whatever the deployment.
-        assert!(!script.contains("AI_WORKER_HOST") && !script.contains("WHISPER_SERVICE_HOST"));
-        let worker = repo_file("../ai-worker/main.py");
-        assert!(worker.contains("host=\"127.0.0.1\",") && !worker.contains("x_internal_token"));
-    }
-
-    /// AI-Router is opened by one Caddy site that goes to it on the loopback and
-    /// keeps no key (the token is checked by the router, on every path but
-    /// /healthz and the screen); a stream is not held back, an https public URL
-    /// is kept to, and the screen and the admin API can be left off the opened
-    /// port. Only a node that opens it has the site, and the keys of the old AI
-    /// gateway are gone.
-    #[test]
-    fn ai_router_is_opened_by_one_site_that_keeps_no_key() {
-        let script = super::setup_sources();
-        assert!(!script.contains("AI_GATEWAY") && !script.contains("ai_gateway"), "the AI gateway and its keys are gone");
-        let site_of = |extra: &str| -> Option<String> {
-            let caddyfile = rendered_file(extra, "/etc/caddy/Caddyfile");
-            caddyfile.split("http://:28090, ").nth(1).map(str::to_string)
-        };
-        assert!(site_of("").is_none(), "a node that does not open AI-Router has no site for it");
-        let site = site_of("AI_ROUTER_PUBLIC = \"true\"").expect("the site");
-        assert!(site.contains("reverse_proxy 127.0.0.1:8700 {\n        flush_interval -1\n"), "{site}");
-        assert!(!site.contains("Authorization") && !site.contains("@unauthorized"), "no key in Caddy: {site}");
-        assert!(!site.contains("Strict-Transport-Security"), "plain http: {site}");
-        assert!(site.contains("@admin path /ui /ui/* /admin /admin/*"), "the screen is off the opened port unless the operator opens it: {site}");
-        let open = site_of("AI_ROUTER_PUBLIC = \"true\"\nAI_ROUTER_ADMIN_PUBLIC = \"true\"").expect("the site");
-        assert!(!open.contains("@admin"), "the screen open: {open}");
-        let https = site_of("AI_ROUTER_PUBLIC = \"true\"\nAI_ROUTER_PUBLIC_URL = \"https://ai.example.com\"").expect("the site");
-        assert!(https.contains("Strict-Transport-Security"), "{https}");
-        assert!(https.contains("@admin path /ui /ui/* /admin /admin/*\n    respond @admin \"not served on this port\" 404"), "{https}");
-        // The ai role opens it, and has no other site.
-        let caddyfile = rendered_file("RAG_NODE_ROLE = \"ai\"", "/etc/caddy/Caddyfile");
-        assert!(caddyfile.contains("http://:28090, "), "{caddyfile}");
-        assert!(!caddyfile.contains("http://:28080"), "an AI node has no app site: {caddyfile}");
-        // A secret of the ai role is the embedding server's key and nothing else.
-        let roles = script.split("\nrole_secret_names() {\n").nth(1).unwrap();
-        let roles = &roles[..roles.find("\n}\n").unwrap()];
-        assert!(roles.contains("printf '%s\\n' LLAMA_CPP_EMBEDDING_SERVER_API_KEY"), "{roles}");
+    fn the_setup_runs_no_ai() {
+        let script = super::setup_sources().to_lowercase();
+        for word in [
+            "ollama", "searxng", "realesrgan", "gpu_probe", "gpu.json", "ai-worker", "ai_worker", "install_ai", "install_ollama",
+            "rag_node_role", "llama-native-launcher", "whisper_service", "rag-whisper", "rag-ai-router", "ai_router_installed",
+            "native-stack", "yt-dlp", "code-sandbox", "ai-services.json", "make_first_ai_router_tokens",
+        ] {
+            assert!(!script.contains(word), "{word} is in the setup");
+        }
+        let units = std::fs::read_dir(rendered("--dev").join("etc/systemd/system")).unwrap();
+        let mut units: Vec<String> = units.map(|entry| entry.unwrap().file_name().to_string_lossy().to_string()).collect();
+        units.sort();
+        assert_eq!(
+            units,
+            [
+                "caddy.service.d",
+                "rag-backend.service",
+                "rag-convert.socket",
+                "rag-convert@.service",
+                "rag-frontend-dev.service",
+                "rag-index-worker.service",
+                "rag-loopback-guard.service"
+            ]
+        );
+        // What it keeps of AI-Router is the address and the tokens, for the
+        // backend; the index worker is told by the backend.
+        let backend_env = rendered_file("", "/etc/rag-system/backend.env");
+        for name in ["AI_ROUTER_URL", "AI_ROUTER_TOKEN", "AI_ROUTER_WORKER_TOKEN", "AI_ROUTER_ALLOW_PLAINTEXT"] {
+            assert!(backend_env.lines().any(|line| line.starts_with(&format!("{name}="))), "{name}");
+        }
+        let caddyfile = rendered_file("", "/etc/caddy/Caddyfile");
+        assert_eq!(caddyfile.matches("\nhttp://:").count(), 2, "the app's and Authentik's sites only: {caddyfile}");
     }
 
     /// The setup's authentication switch is the operator's even when they wrote
@@ -644,8 +544,8 @@ mod tests {
     fn the_proxy_devices_connect_to_caddy_ports_that_only_root_reaches() {
         let script = super::setup_sources();
         let constants = crate::setup_constants::get();
-        let ports = [constants.caddy_proxy_port_app, constants.caddy_proxy_port_auth, constants.caddy_proxy_port_ai];
-        assert!(ports.iter().all(|port| ![28080, 29000].contains(port)) && ports[0] != ports[1] && ports[1] != ports[2], "{ports:?}");
+        let ports = [constants.caddy_proxy_port_app, constants.caddy_proxy_port_auth];
+        assert!(ports.iter().all(|port| ![28080, 29000].contains(port)) && ports[0] != ports[1], "{ports:?}");
         // The rendered Caddyfile reads the header on those ports only, from 127.0.0.1.
         let caddyfile = rendered_file("", "/etc/caddy/Caddyfile");
         assert!(caddyfile.contains(&format!("    servers :{} {{\n        listener_wrappers {{\n            proxy_protocol {{\n                allow 127.0.0.1/32\n", ports[0])), "{caddyfile}");
@@ -658,13 +558,12 @@ mod tests {
         for site in [
             "http://:${APP_SERVICE_PORT}, http://:${CADDY_PROXY_PORT_APP} {",
             "http://:${AUTHENTIK_SERVICE_PORT}, http://:${CADDY_PROXY_PORT_AUTH} {",
-            "http://:${AI_ROUTER_PORT}, http://:${CADDY_PROXY_PORT_AI} {",
         ] {
             assert_eq!(script.matches(site).count(), 1, "{site}");
         }
         let devices = script.split("\nconfigure_lxd_proxies() {\n").nth(1).expect("the devices");
         let devices = &devices[..devices.find("\n}\n").unwrap()];
-        for connect in ["\"$app_connect\"", "\"$auth_connect\"", "\"$ai_connect\""] {
+        for connect in ["\"$app_connect\"", "\"$auth_connect\""] {
             assert!(devices.contains(connect), "{connect}");
         }
         assert!(devices.contains("app_connect=\"$CADDY_PROXY_PORT_APP\""));
@@ -1073,38 +972,18 @@ log() {{ :; }}"#
 
     #[test]
     fn apply_config_knows_what_reads_each_file() {
-        let prelude = format!("AI_SERVICES_MANIFEST={}/../../deploy/ai-services.json", crate::source_scan::BACKEND_DIR);
         let reader = |file: &str| -> String {
-            let (ok, out, err) = run_setup_functions(&["ai_services", "guard_owner_unit", "config_reader"], &prelude, &format!("config_reader '{file}'"));
+            let (ok, out, err) = run_setup_functions(&["config_reader"], "", &format!("config_reader '{file}'"));
             assert!(ok, "{err}");
             out
         };
         assert_eq!(reader("/etc/rag-system/backend.env"), "unit rag-backend\n");
-        assert_eq!(reader("/etc/rag-system/whisper.env"), "unit rag-whisper\n");
-        // Every mode of the ai-worker, whatever protocol it speaks: Kokoro and
-        // the separator were left running on the old file.
-        let ai = reader("/etc/rag-system/ai-worker.env");
-        let modes: Vec<String> = ai_contract::ai_services::services()
-            .iter()
-            .filter(|service| service.runtime == Some(ai_contract::ai_services::Runtime::AiWorker))
-            .filter_map(|service| service.unit.clone())
-            .collect();
-        assert!(modes.contains(&"rag-kokoro".to_string()) && modes.contains(&"rag-separator".to_string()), "{modes:?}");
-        for unit in modes {
-            assert!(ai.contains(&format!("unit {unit}\n")), "{ai}");
-        }
-        assert!(!ai.contains("rag-whisper"), "{ai}");
+        assert_eq!(reader("/etc/rag-system/index-worker.env"), "unit rag-index-worker\n");
         assert_eq!(reader("/etc/caddy/Caddyfile"), "caddy\n");
         assert_eq!(reader("/etc/systemd/system/rag-convert@.service"), "unit rag-convert.socket\n");
         assert_eq!(reader("/etc/systemd/system/rag-backend.service"), "unit rag-backend\n");
         assert_eq!(reader("/etc/rag-system/loopback-guard/static.nft"), "unit rag-loopback-guard\n");
         assert_eq!(reader("/etc/rag-system/support-services/docker-compose.yml"), "compose\n");
-        // AI-Router reads its file and its environment at its start, and its
-        // port's owner table is its unit's (not a service of the list's).
-        assert_eq!(reader("/etc/rag-system/ai-router.toml"), "unit rag-ai-router\n");
-        assert_eq!(reader("/etc/rag-system/ai-router.env"), "unit rag-ai-router\n");
-        assert_eq!(reader("/etc/rag-system/loopback-guard/owner-router.nft"), "unit rag-ai-router\n");
-        assert_eq!(reader("/etc/rag-system/loopback-guard/owner-embedding.nft"), "unit rag-llama-embedding\n");
         let root = rendered("");
         let mut files = vec![root.clone()];
         while let Some(path) = files.pop() {
@@ -1119,55 +998,24 @@ log() {{ :; }}"#
         }
     }
 
-    /// AR-40: which services the setup installed is one list
-    /// (`installed_ai_services`), which AI-Router's first table is made from.
-    /// The backend is not told: the table is not its own.
-    #[test]
-    fn the_setup_lists_what_it_installed_for_the_routers_table_only() {
-        let env = rendered_file("", "/etc/rag-system/backend.env");
-        assert!(!env.contains("AI_INSTALLED_SERVICES") && !env.contains("AI_ENDPOINTS"), "the backend has no table:\n{env}");
-        let (ok, out, error) = run_setup_functions(&LIST_FUNCTIONS, &format!("{}\nINSTALL_AI_CLIP=false", list_prelude()), "installed_ai_services");
-        assert!(ok, "{error}");
-        assert_eq!(out, "ollama whisper yomitoku face kokoro separator");
-    }
-
     /// The app's own units, one list the installer starts and a dev setup's
     /// host stops before it mounts the tree again
     /// (architecture-review-dev-profile-2026-10-19.md).
     #[test]
     fn the_app_units_are_one_list() {
         let run = |prelude: &str| {
-            let (ok, out, error) = run_setup_functions(&["app_units", "embedding_server_installed", "ai_router_installed"], prelude, "app_units");
+            let (ok, out, error) = run_setup_functions(&["app_units"], prelude, "app_units");
             assert!(ok, "{error}");
             out.lines().map(str::to_string).collect::<Vec<_>>()
         };
-        // AI-Router is on by default, next to the backend.
-        assert_eq!(run(""), ["rag-convert.socket", "rag-llama-embedding", "rag-backend", "rag-index-worker", "rag-ai-router"]);
-        assert_eq!(run("INSTALL_AI_ROUTER=false"), ["rag-convert.socket", "rag-llama-embedding", "rag-backend", "rag-index-worker"]);
+        assert_eq!(run(""), ["rag-convert.socket", "rag-backend", "rag-index-worker"]);
         assert_eq!(run("DEV_MODE=true").last().map(String::as_str), Some("rag-frontend-dev"));
-        // An AI node: the embedding server (AI-Router serves it) and AI-Router, no backend.
-        assert_eq!(run("RAG_NODE_ROLE=ai\nINSTALL_BACKEND=false\nINSTALL_AI_ROUTER=true"), ["rag-convert.socket", "rag-llama-embedding", "rag-ai-router"]);
-        assert_eq!(run("INSTALL_BACKEND=false\nINSTALL_AI_ROUTER=false"), ["rag-convert.socket"], "neither the backend nor AI-Router searches or serves with it");
+        assert_eq!(run("INSTALL_BACKEND=false"), ["rag-convert.socket"]);
         let script = super::setup_sources();
         let start = script.split("\nstart_app_units() {\n").nth(1).expect("start_app_units");
         assert!(start[..start.find("\n}\n").unwrap()].contains("done < <(app_units)"));
         let stop = script.split("\nstop_dev_units() {\n").nth(1).expect("stop_dev_units");
-        assert!(stop[..stop.find("\n}\n").unwrap()].contains("< <(app_units; ai_service_units)"));
-    }
-
-    /// The setup's functions that read deploy/ai-services.json, and the list
-    /// they read here.
-    const LIST_FUNCTIONS: [&str; 6] = [
-        "ai_services",
-        "ai_service_installed",
-        "ai_service_port",
-        "ai_service_units",
-        "installed_ai_services",
-        "ai_router_default_endpoints",
-    ];
-
-    fn list_prelude() -> String {
-        format!("AI_SERVICES_MANIFEST={}/../../deploy/ai-services.json", crate::source_scan::BACKEND_DIR)
+        assert!(stop[..stop.find("\n}\n").unwrap()].contains("< <(app_units)"));
     }
 
     /// Runs one function of async-setup.sh in bash and gives its output.
@@ -1299,9 +1147,6 @@ log() {{ :; }}"#
         // write a static.nft without the table).
         let (ok, table, message) = run("http://host.docker.internal:28080", "", "guard_office_table_for_setup require");
         assert!(!ok && table.is_empty() && message.contains("rag_office_guard"), "{table}{message}");
-        // An AI node has no Docker, and is not asked for one.
-        let (ok, table, _) = run("http://host.docker.internal:28080", "", "RAG_NODE_ROLE=ai guard_office_table_for_setup require");
-        assert!(ok && table.is_empty(), "{table}");
     }
 
     /// The callers after the compose was written ask for the network; the
@@ -1314,9 +1159,6 @@ log() {{ :; }}"#
         assert!(early.contains("write_loopback_guard require\n"), "{early}");
         let services = setup_function_text("write_systemd_services");
         assert!(services.contains("write_loopback_guard require\n"), "{services}");
-        // install_ollama runs beside the job that makes the network.
-        let ollama = setup_function_text("install_ollama");
-        assert!(ollama.contains("  write_loopback_guard\n"), "{ollama}");
         let compose = rendered_file("", COMPOSE);
         // The default WOPI URL is host.docker.internal: no other host to name.
         assert!(compose.contains("      - \"host.docker.internal:host-gateway\"\n    environment:"), "{compose}");
@@ -1366,7 +1208,7 @@ log() {{ :; }}"#
 
     /// 45b: units of one uid see each other's processes (ProtectProc=invisible
     /// hides only other users'). So a user that more than one unit runs as
-    /// gives each its own PID namespace (SE-38 did it for rag-ai). The units
+    /// gives each its own PID namespace (SE-38). The units
     /// of root are the ones that cannot: the backend's FUSE mount has to be
     /// seen by the host (no mount namespace for it, SR-16), and root's other
     /// units are one-shot steps of the setup or its own services, which hold
@@ -1385,16 +1227,11 @@ log() {{ :; }}"#
                 let names: Vec<&str> = units.iter().map(|unit| unit.0.as_str()).collect();
                 if *user == "root" {
                     // The backend (no mount namespace, so that its FUSE mount
-                    // is seen by the host), AI-Router (root so that the
-                    // converters and MCP servers it starts become their own
-                    // users, as the backend's do; its own table of who may
-                    // listen on its port, and no sandbox of the unit that
-                    // would take the converter machinery's rights) and the
-                    // guard's one-shot load of the nft tables, which leaves
-                    // no process behind.
+                    // is seen by the host) and the guard's one-shot load of
+                    // the nft tables, which leaves no process behind.
                     let mut names = names;
                     names.sort();
-                    assert_eq!(names, ["rag-ai-router.service", "rag-backend.service", "rag-loopback-guard.service"], "the units of root ({extra:?})");
+                    assert_eq!(names, ["rag-backend.service", "rag-loopback-guard.service"], "the units of root ({extra:?})");
                     continue;
                 }
                 if units.len() > 1 {

@@ -30,51 +30,26 @@ PUBLIC_BIND_ADDRESS = ""
 #AUTHENTIK_SERVICE_PORT = "29000"
 
 [install]
-## 何をインストールするか。AI サービスは個別プロセスなので個別に切替できる
+## 何をインストールするか
 #INSTALL_BACKEND = true
 #INSTALL_FRONTEND = true
-#INSTALL_OLLAMA = true
-## INSTALL_AI_WORKER は AI サービス個別スイッチの一括既定値
-#INSTALL_AI_WORKER = true
-#INSTALL_AI_YOMITOKU = true    # OCR (rag-yomitoku, 8601)
-#INSTALL_AI_FACE = true        # 顔認識 (rag-face, 8602)
-#INSTALL_AI_CLIP = true        # CLIP 埋め込み (rag-clip, 8603)
-#INSTALL_AI_WHISPER = true     # 文字起こし (rag-whisper, 8604)
-#INSTALL_AI_KOKORO = true      # 読み上げ (rag-kokoro, 8605。約 1.1GB を取る)
-#INSTALL_AI_SEPARATOR = true   # 音源の分離 (rag-separator, 8606。約 70MB を取る)
 
 [ai]
-## --- AI-Router (docs/ai-router.md、docs/setup.md「AI-Router」参照) ---
-## AI の機能 (GPU の割り振り・互換 API・ターン API・管理画面) は AI-Router が持つ。
-## RAG-System と同じ機械には、既定で入る (INSTALL_AI_ROUTER)。127.0.0.1 だけで待ち受け、外には開かない。
-## ほかのアプリやほかの機械から使うなら、AI_ROUTER_PUBLIC = true で 1 ポートだけ外に開く。
-## TLS はこのホストの前に置くプロキシで終端し、AI_ROUTER_PUBLIC_URL をその https:// の URL にする。
-#INSTALL_AI_ROUTER = true
-#AI_ROUTER_PUBLIC = false
-#AI_ROUTER_PORT = "28090"
-#AI_ROUTER_PUBLIC_URL = "https://ai.example.com"
-#AI_ROUTER_ADMIN_PUBLIC = false   # 既定の false では管理画面 (/ui/) と管理の API (/admin/) は外から 404。true で外にも出す
-## ai-router.toml に足す TOML (docs/ai-router.md): GPU の量・MCP サーバー・run_code など。
-#AI_ROUTER_EXTRA_TOML = """
-#[groups.gpu1]
-#vram_mb = 12288
-#"""
-## --- AI-Router だけのノード (GPU のある機械) ---
-## 役割を ai にし、置きたいサービスだけ INSTALL_* を true にする。AI-Router・AI サービス・埋め込みサーバー・
-## Ollama が入り、バックエンド/フロント/認証基盤/Docker は入らない。開くのは AI-Router の 1 ポートだけ。
-## 最初の管理トークンは、セットアップの終わりに 1 回だけ表示される。
-#RAG_NODE_ROLE = "ai"
-## --- LLM の行 (エンドポイントの表) と束は AI-Router のものです (管理画面か ai_router endpoints import。docs/ai-router.md)。---
-## RAG-System に書くのは、AI-Router の URL とトークン (上の AI_ROUTER_URL・AI_ROUTER_TOKEN) と、用途の割り当てだけです。
-## 用途の割り当て: 用途ごとに、使う AI-Router のモデルの id (GET /v1/models の id。行の id か束の名前。
-## RAG-System の側に行の表は無い)。書かない用途は既定 (chat は AI-Router の最初の束か行。caption と
-## subtitle_translation はチャットのモデルが公開 API でない行ならそれ)。caption は複数可で、[] ならキャプションを付けない。
-## 束は AI-Router の管理画面で作る。
+## --- AI-Router (docs/setup.md「AI-Router につなぐ」) ---
+## RAG-System は AI を動かしません。AI の機能は、別のコンテナ (別の機械でもよい) の AI-Router が出します。
+## AI-Router は sskrc/ai-router のインストーラで入れ、そこで作った 2 つのトークン (rag-system・rag-index) を渡します。
+## 書かなければ AI の機能なし (ファイル・写真・変換は動く)。
+#AI_ROUTER_URL = "http://192.0.2.10:28090"
+#AI_ROUTER_TOKEN = ""          # rag-system のトークン (air_...)
+#AI_ROUTER_WORKER_TOKEN = ""   # rag-index のトークン (air_...)
+## URL が平文の http:// で、別の機械のとき (トークンと AI に送る内容が暗号化されずに流れる) だけ true にする
+#AI_ROUTER_ALLOW_PLAINTEXT = false
+## 用途の割り当て: 用途ごとに、使う AI-Router のモデルの id (GET /v1/models の id。行の id か束の名前)。
+## 書かない用途は既定 (chat は AI-Router の最初の束か行。caption と subtitle_translation はチャットのモデルが
+## 公開 API でない行ならそれ)。caption は複数可で、[] ならキャプションを付けない。
 #AI_ASSIGNMENTS = '{"chat":"chat","caption":["chat","vl"]}'
 ## チャットが出すツールの方針: 提供元 (builtin:files・photos・media・web・generate・code・agent、MCP は mcp:<サーバー>) とツールごとの on/off。ツール自身の指定が勝つ。書かないものは on。
 #AI_TOOL_POLICY = '{"providers":{"builtin:web":false},"tools":{"web_search":true}}'
-#OPENAI_API_KEY = ""                  # 行の api_key が空の openai 行に使う
-#ANTHROPIC_API_KEY = ""               # 行の api_key が空の anthropic 行に使う
 
 [features]
 #FS_SMB_ENABLED = false
@@ -84,8 +59,8 @@ PUBLIC_BIND_ADDRESS = ""
 
 # -----------------------------------------------------------------------------
 # [env] だけは特別: 設定表に無い環境変数を自由に定義して
-# コンテナと、各サービスの env ファイル (backend.env・ai-worker.env・
-# index-worker.env・whisper.env・embedding.env) のすべてへそのまま伝搬できる (逃げ道)。
+# コンテナと、各サービスの env ファイル (backend.env・index-worker.env) の
+# すべてへそのまま伝搬できる (逃げ道)。
 # -----------------------------------------------------------------------------
 #[env]
-#RAG_NATIVE_BACKEND = "vulkan"
+#SOME_ENV_VARIABLE = "value"

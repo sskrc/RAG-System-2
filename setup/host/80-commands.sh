@@ -12,8 +12,8 @@ render_secrets() {
   local name
   while read -r name; do
     [[ -n "${!name:-}" ]] || printf -v "$name" '%s' "rendered-${name,,}"
-  done < <(role_secret_names)
-  RAG_SECRET_NAMES="$(role_secret_names | tr '\n' ' ')"
+  done < <(settings_secret_names)
+  RAG_SECRET_NAMES="$(settings_secret_names | tr '\n' ' ')"
   RAG_SECRET_NAMES="${RAG_SECRET_NAMES% }"
 }
 
@@ -45,7 +45,7 @@ cmd_render() {  # <directory>
 # The settings that decide what is installed, as the settings env file writes
 # them: an install, not a configuration.
 install_setting_lines() {  # <settings env file>
-  grep -E '^(INSTALL_[A-Z0-9_]+|RAG_NODE_ROLE|DEV_MODE|AI_ROUTER_PUBLIC)=' "$1" | sort || true
+  grep -E '^(INSTALL_[A-Z0-9_]+|DEV_MODE)=' "$1" | sort || true
 }
 
 cmd_apply_config() {
@@ -68,7 +68,6 @@ cmd_apply_config() {
   run_timed_step "Pushing the settings and the installer" push_payload_support_files
   run_timed_step "Applying the configuration in the container" \
     lxc exec -t "$LXD_CONTAINER_NAME" -- bash /root/rag-container-install.sh --phase config
-  run_timed_step "Giving the RAG-System's AI-Router tokens the setup's policy" ensure_ai_router_app_tokens
   run_timed_step "Configuring LXD proxy devices" configure_lxd_proxies
   log "Applied $CONFIG_FILE to $LXD_CONTAINER_NAME"
 }

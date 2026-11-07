@@ -6,29 +6,19 @@
 # 「env 名を静的に決められない呼び出し」を説明済みとして扱う。
 # ほかの指示: "@setup-time <パス>" (そのファイルはセットアップ中に走るので (e) で見ない)、
 # "@env-exempt <名前> [文字]" (わざと env ファイルに書かない読み手。(e) で見ない。
-# 文字 (b / a / i / w / l) を書けばその env ファイルだけ)、
-# "@reads-file <文字> <パス>" / "@reads-name <文字> <名前>" (索引ワーカー・whisper・
-# 埋め込みサーバーが読む名前。(e) の説明を参照)、
+# 文字 (b / i) を書けばその env ファイルだけ)、
+# "@reads-file <文字> <パス>" / "@reads-name <文字> <名前>" (索引ワーカーが読む名前。
+# (e) の説明を参照)、
 # "@doc-stale <文書> <名前>" (直す予定の、文書に残る実装に無い名前。(f) で見ない)。
 
 # --- OS / ツールチェーンが決めるもの (rag-*.toml で運用者が触る設定ではない)
 HOME                        # ai_chat/mcp.rs: MCP サーバ定義の "~" 展開に使う。OS が渡す。main.rs: 設定 DB の既定置き場 (~/.local/share) の算出
 XDG_DATA_HOME               # main.rs: FS_SYSTEM_CONFIG_DB / RAG_DATA_DIR がどちらも無いときの設定 DB 置き場 (XDG 標準)
 PATH                        # workers/rag_index_worker/documents.rs: soffice / pdftotext の探索。OS が渡す
-LD_LIBRARY_PATH             # common/native_binaries.rs・bin/llama-native-launcher.rs: 子プロセスへ渡す値を組み立てる前に既存値を読むだけ
-XDG_CACHE_HOME              # ai-worker/ai_worker_common.py: モデルキャッシュ既定位置の算出 (XDG 標準)
-HF_HOME                     # ai-worker/ai_worker_common.py: HuggingFace 標準の環境変数
-HUGGINGFACE_HUB_CACHE       # ai-worker/ai_worker_common.py: HuggingFace 標準の環境変数
-CUDA_VISIBLE_DEVICES        # ai-worker/ai_worker_common.py: NVIDIA 標準。空きVRAMでGPUを選ぶときの可視デバイス判定
 
-# --- 試験の道具 (node) が読むもの。運用者の設定ではない
-AI_ROUTER_BIN               # apps/example-minimal-chat/check/check.mjs・apps/chat-ui/examples: 例の確かめが起こす ai_router のバイナリの場所 (既定は target/release か debug)
 
-# --- 上流のバイナリが読むもの (async-setup.sh が表の設定の値を別の名前で書く)
-LLAMA_API_KEY               # llama-server (llama.cpp) が読む API キー。write_embedding_env が embedding.env に LLAMA_CPP_EMBEDDING_SERVER_API_KEY の値を書く (security-review-2026-10-06.md SR-74)
 
 # --- テスト専用
-AI_INSTALLED_SERVICES       # core/src/config.rs: セットアップが出す AI-Router の最初の表との照合に使う試験だけ (backend.env には書かない)
 PE_ICON_SAMPLES             # common/pe_icon.rs の #[ignore] テストに検体 exe を渡す
 PE_ICON_OUT                 # 同上 (抽出したアイコンの出力先)
 RAG_TEST_FLAG               # common/env.rs の自己テスト用。実在の設定ではない
@@ -40,39 +30,24 @@ RAG_SE63_COPY             # api/editor_collab.rs のテストが、テストの�
 RAG_WRITE_GENERATED         # common/settings.rs のテストが、フロントの設定の型 (settings.generated.ts と apps/ai-types の aiSettings.generated.ts) を書き直す
 
 # --- systemd ユニットがサービスごとに値を変えて渡す (1 設定 = 1 値にならず表に書けない)
-AI_WORKER_MODE              # async-setup.sh: rag-yomitoku / rag-face / rag-clip の各ユニットが Environment= で渡す
-AI_MODEL_DIR               # ai-worker: setup/container/40-env-files.sh (write_ai_env) が ai-worker.env に書く、fetch_models.py が取ったモデルの置き場 (運用者が決める設定ではなく、セットアップの置き場所)
-AI_WORKER_JOBS_DIR          # ai-worker/separator_worker.py: 分離のジョブの作業場所。既定はユニットの /tmp (PrivateTmp)。試験が替える以外に触らない
-HF_HUB_OFFLINE              # ai-worker/tts_worker.py: 読むのでなく、Kokoro を読み込む前に 1 を書き、ハブにファイルを取りに行かせない (取得はセットアップの fetch_models.py だけ)
 
 # --- 表にある設定の後方互換エイリアス (表側が常に非空で書かれるため実際には読まれない)
 SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そちらは表にあり必ず書かれる)
 
 # --- env 名を静的に決められない呼び出しがあるファイル
 @dynamic apps/backend-rs/core/src/settings.rs   # Environment::read が表の行の env 名を順に読む。名前は settings! の行 (env("NAME")) から拾えている
-@dynamic apps/backend-rs/core/src/native_binaries.rs   # NativeBinaryKind ごとに match 式や局所変数で *_ENV 定数を選ぶ (explicit_backend / resolve_binary) のと、テストの with_env() が env 名をタプル配列で受けるため。名前自体は同ファイルの const *_ENV から拾えている
-@dynamic apps/backend-rs/core/src/config.rs   # AiEndpoint::api_key_to_send は行の系統の env 名 (LlmProvider::api_key_env: OPENAI_API_KEY / ANTHROPIC_API_KEY) を読む。名前は common/llm.rs の api_key_env の match から拾えて、下の @reads-name にも書いてある
 
-# --- (e) の対象外: サービスではない / わざと env ファイルに書かない
-@setup-time apps/ai-worker/install_worker_requirements.py   # セットアップ中にコンテナの環境 (/root/rag-dev.env) で走る venv の構築。ai-worker.env とは関係ない
 
-# --- (e) 索引ワーカー・whisper・埋め込みサーバーが読む名前 (security-review-2026-10-06.md SR-37)
-# 3 つのユニットは backend.env を読まず、自分の env ファイルだけを読む:
-#   i = index-worker.env (rag_index_worker)、w = whisper.env (whisper_service)、
-#   l = embedding.env (llama-native-launcher。exec した llama-server も同じ環境)
+# --- (e) 索引ワーカーが読む名前 (security-review-2026-10-06.md SR-37)
+# 索引ワーカーのユニットは backend.env を読まず、自分の env ファイル
+# (i = index-worker.env、rag_index_worker) だけを読む:
 # "@reads-file" はそのファイル (/ で終われば配下) で読む名前を、"@reads-name" は共有の
 # モジュールのうち、その読み手が通る読み口の名前を、その文字の env ファイルにも求める。
 # 読み手が新しいモジュールの読み口を通るようになったら、ここに足す。
 @reads-file i apps/backend-rs/src/workers/rag_index_worker/
-@reads-file w apps/backend-rs/src/workers/rag_index_worker/whisper.rs   # WhisperRuntime は whisper_service も使う
-@reads-file w apps/backend-rs/core/src/whisper_service/
-@reads-file l apps/backend-rs/core/src/bin/llama-native-launcher.rs
-@reads-file iwl apps/backend-rs/core/src/native_binaries.rs   # ネイティブのバイナリの選び方 (3 つとも通る)
-@reads-file iwl apps/backend-rs/core/src/logging.rs
-@reads-file iw apps/backend-rs/core/src/scratch.rs   # 作業場所 ($RAG_DATA_DIR/tmp/<kind>)
-@reads-file iw apps/backend-rs/core/src/arbiter/media.rs   # ffmpeg の実行枠 (common::arbiter::media。同じプロセスの中で枠を取る読み手)
+@reads-file i apps/backend-rs/core/src/logging.rs
+@reads-file i apps/backend-rs/core/src/scratch.rs   # 作業場所 ($RAG_DATA_DIR/tmp/<kind>)
+@reads-file i apps/backend-rs/core/src/arbiter/media.rs   # ffmpeg の実行枠 (common::arbiter::media。同じプロセスの中で枠を取る読み手)
 @reads-name i FS_INTERNAL_API_TOKEN       # common/http.rs の internal_api_token_from_env (全権。インデックスワーカーがバックエンドを呼ぶ)
-@reads-name i OPENAI_API_KEY              # common/llm.rs の LlmProvider::api_key_env を通して AiEndpoint::api_key_to_send が読む (鍵の無い openai の行でキャプションを付けるとき)
-@reads-name i ANTHROPIC_API_KEY           # 同上 (鍵の無い anthropic の行でキャプションを付けるとき)
 
 # --- (f) 直す予定の、文書に残る実装に無い設定名 (直したら行を消す)。今は無い
