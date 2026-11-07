@@ -1,6 +1,6 @@
 # RAG-System を AI-Router の Release に向けた (D2 段 5b、2026-11-07)
 
-方針と、切り替えの前の確かめ: [ai-router-switch-2026-11-02.md](../plan/open/ai-router-switch-2026-11-02.md)。AI-Router の Release `v0.2.0` は `sskrc/ai-router` の非公開リポジトリが持つ。
+方針と、切り替えの前の確かめ: [ai-router-switch-2026-11-02.md](../plan/done/ai-router-switch-2026-11-02.md)。AI-Router の Release `v0.2.0` は `sskrc/ai-router` の非公開リポジトリが持つ。
 **利用者の方針 (2026-11-07)**: RAG-System は AI らしい動作を一切しない。AI-Router は別のコンテナで、RAG-System のコンテナ・ビルドは `sskrc/ai-router` の非公開リポジトリに**直接触れない** (デプロイキーも、コンテナの中のトークンも要らない)。Release の資産だけを、今ある `scripts/assets-dist.py` の流れで取る。後方互換・移行のコードは書かない。
 元の方針の「Cargo の git 依存」と「デプロイキー」は、この方針で置き換わった。
 
@@ -46,3 +46,31 @@
 ## CI (5b-4)
 
 `.github/workflows/ci.yml`: `ai-router-sdk`・`ai-worker` の 2 つの job と、`frontend` の `ui-kit`・`chat-ui`・`ai-types` の steps を消した。`backend`・`frontend` は、cargo・pnpm の前に `scripts/assets-dist.py ensure ai-router-assets.manifest.json` を流す (`GH_TOKEN` は Actions の秘密 `AI_ROUTER_ASSETS_TOKEN`)。`registry` の Python のロックと `audit` の pip-audit は、RAG-System に Python のパッケージが無くなったので消した。**Actions は課金の都合で動かない。書いただけで、動かして確かめてはいない**。秘密 `AI_ROUTER_ASSETS_TOKEN` は利用者が置く (`sskrc/ai-router` の Contents: Read-only。リポジトリの秘密の設定はこの作業では触らない)。
+
+## `rag-system-dev` の作り直しと、`ai-router-dev` とのつなぎ (2026-11-07)
+
+`rag-system-dev` を `lxc delete --force` して、HEAD (`c44a0dd2`、`/system/version` の `dirty: false`) から `./async-setup.sh --dev` で作り直した (15 分 26 秒。`ai-router-dev` はそのまま)。入ったのは `rag-backend`・`rag-frontend-dev`・`rag-index-worker`・`rag-loopback-guard`・`rag-convert.socket` と、Authentik・Collabora・Qdrant。失敗したユニットは 0。AI のユニット (Ollama・埋め込み・Whisper・AI ワーカー・AI-Router) は入らない。ホストの資産の取得 (`ai-router-assets.manifest.json`) は `gh` の認証で動き、`vendor/` に置かれた。
+
+**経路の決め (記録)**: 同じホストの 2 つの LXD コンテナは、**AI-Router の側の `PUBLIC_BIND_ADDRESS` を `lxdbr0` のゲートウェイ `10.172.186.1` にする** (LXD の proxy がそこで待ち、AI-Router の Caddy へ PROXY プロトコルで届ける)。RAG-System の側は `AI_ROUTER_URL = "http://10.172.186.1:28190"` と `AI_ROUTER_ALLOW_PLAINTEXT = true` (ブリッジの中だけの平文) を書くだけ。LXD のネットワーク・proxy・nftables は、どちらのインストーラも新しくは持たない。AI-Router の Caddy は PROXY ヘッダを要るので、コンテナの IP (`10.172.186.101`) への直接の接続は使えない。`127.0.0.1` は RAG-System のコンテナ自身を指して届かない。トークンは `./ai-router-setup.sh tokens --env --dev` で取り、`rag-dev.toml` (git 管理外・0600) に書いて `apply-config --dev` で当てた。値は記録・ログ・コミットに残していない。**管理者のトークンは使わなかった** (使い捨てのトークンも作っていない)。
+
+**実物の確認 (AI-Router は `ai-router-dev`、実の `gemma4:e4b`・埋め込み・OCR・CLIP・読み上げ)**:
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| `GET /ai/status` | チャットのモデル・メディアのツール (`media_transcript`・`view_image`・`image_upscale`・`separate_audio` ほか) が出る。`/system/version` は HEAD |
+| チャット 1 往復 (`POST /ai/chat`) と `search_files` | 「PotatoChips」を含む名前のファイルを返した (AI-Router のターンが、RAG-System のファイルのツールを呼ぶ) |
+| インデックス (文書) | 新しい `rotation-memo.txt` が `chunk`→`embed`→`upsert`→`complete`。AI-Router の埋め込みを使う |
+| 検索 | `search_rag` が固有の語 (`Zebraquartz-7731`) でその文書を返した (関連度 1.110) |
+| インデックス (画像・写真) | `logo.png` が `caption`・`ocr`・`analyze`→`complete`。写真の検索 (`POST /photos/search`) が返す |
+| ジョブ 1 つ | 高解像度化 (`caidas/swin2SR-lightweight-x2-64`) が `completed`。読み上げ (`POST /ai/speech`、`jf_alpha`) が `audio/wav` 82,844 バイト |
+| **AI-Router を止めたとき** (`lxc stop ai-router-dev`) | チャットは「AI-Router に届きません」と答える・`voice_input`/`speech_output` が `false`・ジョブの能力 (`upscale`・`separation`・`dubbing`・`subtitle_translation`) が空・ファイルの一覧と写真検索は 200 のまま。索引は `embed` が ERROR で待ち、AI-Router を戻すと、同じ文書 (`down-memo.txt`) が再試行で `complete` まで進んだ |
+
+確かめていない: 音源の分離・画像と音楽の生成のジョブ (AI-Router 側の実機の項目)・録音や画像を添付するチャット・Web 検索のカード・MCP (人の操作か外のものが要る。`ai-router-remaining-2026-11-02.md` の「C3 の実機」のまま)。
+
+## 画面の確認 (切り替えのあと)
+
+`tsc -p tsconfig.app.json`・`vitest` (223 ファイル・1,814 件、落ちるのは 0)・ESLint (エラー 0。警告 103 は前から)・`e2e/build.sh WORKTREE` (Mermaid の枠の入れ子の組み立てを含む。`NODE_OPTIONS=--max-old-space-size=7000` が要る) と `e2e/checks.mjs` の全台本 (91 件が PASS、落ちるのは 0)。
+
+## 残り
+
+[ai-router-switch-remaining-2026-11-07.md](../plan/open/ai-router-switch-remaining-2026-11-07.md): CI を動かして確かめる (Actions の秘密と課金)・`wav.rs` の写し (AI-Router 側が音の長さを返してから)・画面の規約の番人の持ち主・パッケージの `exports` の `./package.json`。

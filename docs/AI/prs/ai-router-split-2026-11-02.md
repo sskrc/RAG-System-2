@@ -305,7 +305,7 @@ HEAD (`043ab97a`) を `git archive` して dev の `clean-src` で `fs`・`rag_i
 - 向こうでの確かめ: `cargo test --workspace` 1,011 件・clippy・`cargo check --workspace --bins`・画面の全パッケージの ESLint/tsc/vitest/build・`check:example` 2 つ (本物の `ai_router`)・管理画面の e2e・`ai-worker` の試験 143 件・`hashed-locks.py check`・文書の検査 2 つが通る。`cargo audit` は 2026-10 に出た勧告で 16 件 (このリポジトリも 17 件で、分けたこととは関係ない)。
 - 作ったもの: `https://github.com/sskrc/ai-router` (非公開、`main`)・タグ `v0.1.0`・その Release (`ui-kit`・`chat-ui`・`ai-types`・`ai-router-sdk` の tarball と `SHA256SUMS`)。名前は空いていた。
 
-**段 5 (このリポジトリを向こうに向ける) は行っていない。** 行わなかった理由と、使い捨ての写しで通した確かめと、項目は [ai-router-switch-2026-11-02.md](../plan/open/ai-router-switch-2026-11-02.md)。決め手は、切り替えると Cargo と pnpm が非公開のリポジトリを読むことになり、インストーラ・dev のコンテナ・CI がその鍵を持たないこと (鍵は利用者が置く)。この `main` は、AI-Router を自分の中に持つ今の形のまま、全部の確かめが通る。
+**段 5 (このリポジトリを向こうに向ける) は行っていない。** 行わなかった理由と、使い捨ての写しで通した確かめと、項目は [ai-router-switch-2026-11-02.md](../plan/done/ai-router-switch-2026-11-02.md)。決め手は、切り替えると Cargo と pnpm が非公開のリポジトリを読むことになり、インストーラ・dev のコンテナ・CI がその鍵を持たないこと (鍵は利用者が置く)。この `main` は、AI-Router を自分の中に持つ今の形のまま、全部の確かめが通る。
 
 ### 配り方の決め (決めること (4))
 
@@ -313,7 +313,7 @@ HEAD (`043ab97a`) を `git archive` して dev の `clean-src` で `fs`・`rag_i
 
 ## 状態
 
-D2 は**途中**: 段 0〜4 は済み (リポジトリは作った・push した・タグと Release を作った)、段 5〜7 は、鍵が要るため行っていない ([ai-router-switch-2026-11-02.md](../plan/open/ai-router-switch-2026-11-02.md))。このリポジトリの main は壊れておらず、`cargo test --workspace` が通る。
+D2 は**途中**: 段 0〜4 は済み (リポジトリは作った・push した・タグと Release を作った)、段 5〜7 は、鍵が要るため行っていない ([ai-router-switch-2026-11-02.md](../plan/done/ai-router-switch-2026-11-02.md))。このリポジトリの main は壊れておらず、`cargo test --workspace` が通る。
 
 ## ずれの恐れがある写し
 

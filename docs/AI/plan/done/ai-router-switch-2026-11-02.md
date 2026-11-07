@@ -1,6 +1,8 @@
 # RAG-System を AI-Router のリポジトリに向ける (D2 段 5b)
 
-D2 の段 2〜4 は済んでいる。AI-Router は `sskrc/ai-router` (非公開) に分かれ、タグ `v0.1.0` と Release (画面のパッケージの tarball 4 つと `SHA256SUMS`) がある。記録は [ai-router-split-2026-11-02.md](../../prs/ai-router-split-2026-11-02.md) の「段 2〜4」と、向こうの `docs/AI/prs/repo-split-2026-11-02.md`。元の方針は [ai-router-remaining-2026-11-02.md](ai-router-remaining-2026-11-02.md) の「D2 の手順」の 5。
+**2026-11-07: 済んだ。切り替えの形は利用者の方針で置き換わった (Cargo の git 依存・デプロイキーは使わず、Release の資産を取る)。残りは [ai-router-switch-remaining-2026-11-07.md](../open/ai-router-switch-remaining-2026-11-07.md)。以下の「使い捨ての写しでの確かめ」と「利用者に頼むこと」は 2026-11-02 の時点の記録。**
+
+D2 の段 2〜4 は済んでいる。AI-Router は `sskrc/ai-router` (非公開) に分かれ、タグ `v0.1.0` と Release (画面のパッケージの tarball 4 つと `SHA256SUMS`) がある。記録は [ai-router-split-2026-11-02.md](../../prs/ai-router-split-2026-11-02.md) の「段 2〜4」と、向こうの `docs/AI/prs/repo-split-2026-11-02.md`。元の方針は [ai-router-remaining-2026-11-02.md](../open/ai-router-remaining-2026-11-02.md) の「D2 の手順」の 5。
 
 **この文書が扱うのは、手順 5 (このリポジトリが、自分の中にある AI-Router の写しを消して、新しいリポジトリを読む側になること) だけである。** 2026-11-02 の時点では**行っていない**。このリポジトリの `main` は、AI-Router を自分の中に持つ今の形のままで、全部の確かめが通る。行わなかった理由は 2 つ。
 
@@ -18,16 +20,18 @@ D2 の段 2〜4 は済んでいる。AI-Router は `sskrc/ai-router` (非公開)
   - `api::shares::public_upload_revalidation_tests::a_share_that_expired_during_the_body_takes_nothing` (507 と 410): ビルドと試験を同時に走らせた負荷で出た。単独では確かめていない。
 - 画面: `apps/{chat-ui,ui-kit,ai-types,ai-router-admin,ai-router-sdk-ts,example-minimal-chat,e2e-kit}` を消し、Release の 3 つの tarball を `vendor/ai-router/` に置いて、`apps/frontend-web/package.json` を `file:../../vendor/ai-router/<tarball>`、直下の `package.json` の `pnpm.overrides` を同じ `file:` にした (chat-ui の tarball は ui-kit・ai-types を版 `0.1.0` で名指すので、これが要る)。`pnpm install` は通り、`tsc -b` は通った。`vitest` は 223 ファイルのうち **28 ファイルが落ちる** (24 件)、`vite build` は `vite.config.ts` の `kitRoot` (`../ui-kit/`) で落ちる。
 
-## 項目
+## 項目 (2026-11-07 の結果)
+
+利用者の方針 (2026-11-07) で、切り替えの形が変わった: RAG-System のコンテナ・ビルドは `sskrc/ai-router` の非公開リポジトリに**直接触れない** (git の依存もデプロイキーも使わない)。Release `v0.2.0` の資産を、`scripts/assets-dist.py` の流れ (`ai-router-assets.manifest.json`、sha256 のピン) で取る。RAG-System は AI らしい動作を一切しない。AI-Router は別のコンテナ。下の「利用者に頼むこと」の鍵 (A・B) は、この方針で**不要になった** (行わない)。記録: [ai-router-switch-2026-11-02.md](../../prs/ai-router-switch-2026-11-02.md)・[ai-pruned-from-rag-core-2026-11-07.md](../../prs/ai-pruned-from-rag-core-2026-11-07.md)・[installer-without-ai-2026-11-07.md](../../prs/installer-without-ai-2026-11-07.md)。
 
 | 番号 | 内容 | 状態 |
 | --- | --- | --- |
-| 5b-1 | Rust: `ai-contract`・`ai-host-contract`・`ai-router-client` を git の依存 (タグ `v0.1.0`) にして、`contract/`・`host-contract/`・`router/`・`harness/` を消す。`scripts/build-info.sh` の読む表から `deploy/ai-services.json` を外す。生成物の書き先 (`arbiter`・`settings` の 2 件) と、pnpm の workspace を名指す試験 (`setup_script` の 1 件) を直す。インストーラの設定を検査する試験のうち `router/src/setup_files.rs` の 12 件は、`ai-router` を dev の依存 (git) にして `rag-core` の側で動かすか、インストーラと一緒に AI-Router へ移す | 未 |
-| 5b-2 | 画面: tarball を Release から取る (`scripts/assets-dist.py` の束と同じ形で、sha256 を固定する。`web-assets.manifest.json` に倣った表)。`pnpm.overrides` と `file:` の指す先を表から作る。`apps/frontend-web/vite.config.ts` の `kitRoot` を `createRequire().resolve('@rag-system/ui-kit/package.json')` に。**落ちる 28 ファイルを 1 つずつ仕分ける**: パッケージの規約の検査 (ui-kit・chat-ui のソースの CSS・JSX・翻訳を見るもの) は持ち主 (AI-Router) へ移すか、すでに向こうにあれば消す。frontend-web 自身のソースだけの検査は残し、ui-kit のトークンを読むものは `createRequire` で位置を引く。決めた結果は台帳 (prs) に。vitest が tarball の `.tsx` を `React is not defined` で落とす 3 件 (`ragCardKinds` ほか) は、`chat-ui/src/testing/WithChatHost.tsx` がパッケージの中で JSX の自動のランタイムを引けないため。直し方 (パッケージの `exports` を `.tsx` のままにして frontend-web 側の設定で `esbuild.jsx = 'automatic'` を node_modules にも当てる、または testing の部品を frontend-web に写す) を選ぶ | 未 |
-| 5b-3 | インストーラ: `ai_router`・`ai_router_image`・管理画面の `dist/`・`ai-worker` の venv は、今は `/opt/rag-system` の木から組む (`setup/container/60-builds.sh`・`92-ai-router.sh`・`95-units.sh`)。切り替えたら、AI-Router のリポジトリのタグから取る (`cargo install --git … --tag v0.1.0 --locked ai-router`、管理画面と `ai-worker` はタグの tarball)。1 台に両方を入れる道 (`INSTALL_AI_ROUTER`) と、AI-Router だけのノード (`RAG_NODE_ROLE=ai`) の両方で通す。**ここは、本物のインストーラを流さないと確かめられない** | 未 |
-| 5b-4 | CI (`.github/workflows/ci.yml`): `ai-router-sdk`・`ai-worker` と、`frontend` の `ui-kit`・`chat-ui`・`ai-types` の job を消す (向こうの CI にある)。`backend`・`frontend`・`audit` の job が、非公開の git の依存を読めるようにする (下) | 未 |
-| 5b-5 | `speech_text.rs`・`wav.rs` の写しを消す (AI-Router の返答に長さを持たせる)。向こうの `docs/AI/prs/repo-split-2026-11-02.md` の「持ち越し」 | 未 |
-| 5b-6 | 切り替えたあとの両方の確かめ (Rust・画面・Python・e2e・`check:example`・dev の作り直しで、チャットの 1 往復・インデックス・検索・ジョブ 1 つ)。このリポジトリの `docs/AI/prs/` に台帳を書く | 未 |
+| 5b-1 | Rust: `ai-contract`・`ai-host-contract`・`ai-router-client` を Release の crate の tarball の path 依存にして、`contract/`・`host-contract/`・`router/`・`harness/` を消す。`build-info.sh`・生成物の書き先・pnpm の workspace の試験を直す | ✅ `cargo test --workspace` (fs 1,411・rag-core 280)・clippy 0 件 |
+| 5b-2 | 画面: tarball を `assets-dist.py` の表に足し、`file:`・`pnpm.overrides` を表から作る。`kitRoot` を引き直す。落ちる試験を仕分ける | ✅ tsc・vitest 1,814 件・ESLint 0 エラー・`vite build`・e2e の台本 (台帳)。仕分けは台帳。パッケージの規約の番人は AI-Router の側に無いので、インストール先のソースを歩く形で残した |
+| 5b-3 | インストーラ: AI-Router を入れる道 | **行わない**: RAG-System のインストーラから AI を全部外した (`installer-without-ai-2026-11-07.md`)。AI-Router のインストーラは `sskrc/ai-router` の `ai-router-setup.sh` で、2 つを同時に流す道は作らない |
+| 5b-4 | CI: AI の job を消し、Release の資産を取る形にする | 書いた (`ci.yml`)。**Actions は課金で動かないので、動かして確かめていない** → [ai-router-switch-remaining-2026-11-07.md](../open/ai-router-switch-remaining-2026-11-07.md) |
+| 5b-5 | `speech_text.rs`・`wav.rs` の写しを消す | **行わない (今は)**: Release `v0.2.0` の答えに音の長さが無い → [ai-router-switch-remaining-2026-11-07.md](../open/ai-router-switch-remaining-2026-11-07.md) |
+| 5b-6 | 切り替えたあとの両方の確かめ | ✅ dev を作り直し (HEAD)、`ai-router-dev` とつないで、チャット 1 往復・`search_files`・インデックス (文書・画像)・検索・高解像度化・読み上げ・AI-Router を止めたときの縮退と復帰を確かめた (台帳)。分離・画像と音楽の生成・添付・Web 検索・MCP は未 |
 
 ## 利用者に頼むこと
 

@@ -189,7 +189,21 @@ RAG-System は AI を動かしません。LLM・埋め込み・OCR・顔認識�
 - どのモデルを何に使うか (チャット・キャプション・字幕の翻訳) は `AI_ASSIGNMENTS`、チャットが出すツールの方針は `AI_TOOL_POLICY` です。モデルの表 (エンドポイント) と束は AI-Router のもので、AI-Router の管理画面で作ります
 - 設定を書き換えたら `./async-setup.sh apply-config` で当て直します (バックエンドが再起動します)
 
-AI-Router のコンテナの作り方・トークンの作り方・GPU の扱いは AI-Router のリポジトリの文書にあります。RAG-System のコンテナから AI-Router のコンテナへ届く経路 (LXD のネットワーク・proxy・ホストのアドレスと `AI_ROUTER_URL`) は、運用者が決めます。
+AI-Router のコンテナの作り方・トークンの作り方 (`./ai-router-setup.sh tokens --env`)・GPU の扱いは AI-Router のリポジトリの文書 (`docs/connect-rag-system.md`) にあります。
+
+**同じホストの別の LXD コンテナ同士** (dev の確認で使った経路、2026-11-07): AI-Router の側が、公開のアドレス (`PUBLIC_BIND_ADDRESS`) を LXD のブリッジのゲートウェイ (`lxdbr0` の `10.172.186.1`) にして、LXD の proxy をそこで待たせます。RAG-System の設定は、その URL と平文の許可だけです。経路の設定は AI-Router の側の `PUBLIC_BIND_ADDRESS` 1 つで、RAG-System のインストーラは LXD のネットワークも proxy も nftables も触りません。
+
+```toml
+# AI-Router の設定 (ai-router-dev.toml): [deploy]
+PUBLIC_BIND_ADDRESS = "10.172.186.1"
+# RAG-System の設定 (rag-dev.toml): [ai]。トークンは AI-Router のインストーラが出したもの (値は記録・ログ・git に残さない)
+AI_ROUTER_URL = "http://10.172.186.1:28190"
+AI_ROUTER_ALLOW_PLAINTEXT = true   # ブリッジの中だけの平文
+AI_ROUTER_TOKEN = "..."
+AI_ROUTER_WORKER_TOKEN = "..."
+```
+
+`127.0.0.1` を書くと、RAG-System のコンテナ自身を指して届きません。ほかの機械の AI-Router は、TLS を終端するプロキシの `https://` の URL を書きます。
 
 ## ループバックの守り
 

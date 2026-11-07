@@ -1,6 +1,6 @@
 # rag-core と fs から AI の部品を消した (D2 段 5 の Rust の側、2026-11-07)
 
-利用者の方針 (2026-11-07): RAG-System は AI らしい動作を一切しない。AI は AI-Router (`sskrc/ai-router`、別のコンテナ) が行い、RAG-System は URL とトークンで頼むだけ。ここは、そのうち **Rust のコード (`apps/backend-rs`)** で、`fs` が読まない AI の部品を `rag-core` から消した記録。全体の段取りは [ai-router-switch-2026-11-02.md](../plan/open/ai-router-switch-2026-11-02.md)。`router/`・`harness/` の削除は AI-Router のリポジトリへ移し終えた後に行った (向こうの `apps/backend-rs/router`・`harness` に同じ内容がある)。
+利用者の方針 (2026-11-07): RAG-System は AI らしい動作を一切しない。AI は AI-Router (`sskrc/ai-router`、別のコンテナ) が行い、RAG-System は URL とトークンで頼むだけ。ここは、そのうち **Rust のコード (`apps/backend-rs`)** で、`fs` が読まない AI の部品を `rag-core` から消した記録。全体の段取りは [ai-router-switch-2026-11-02.md](../plan/done/ai-router-switch-2026-11-02.md)。`router/`・`harness/` の削除は AI-Router のリポジトリへ移し終えた後に行った (向こうの `apps/backend-rs/router`・`harness` に同じ内容がある)。
 
 ## 消したもの
 

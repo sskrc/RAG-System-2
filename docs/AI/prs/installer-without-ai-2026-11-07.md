@@ -1,6 +1,6 @@
 # RAG-System のインストーラから AI を全部外した (2026-11-07)
 
-利用者の方針 (2026-11-07): **RAG-System は AI らしい動作を一切しない。** GPU の判別・native-stack の AI の束・Ollama・埋め込みサーバー・Whisper・AI ワーカーの venv・SearXNG・yt-dlp・run_code の像・AI-Router は、RAG-System のコンテナに要らない。AI-Router は別のコンテナ (AI-Router のリポジトリ [sskrc/ai-router](https://github.com/sskrc/ai-router) のインストーラ) が作る。1 台に両方を入れる道は作らず、移行のコードも書かない。方針の全体は [ai-router-switch-2026-11-02.md](../plan/open/ai-router-switch-2026-11-02.md)。
+利用者の方針 (2026-11-07): **RAG-System は AI らしい動作を一切しない。** GPU の判別・native-stack の AI の束・Ollama・埋め込みサーバー・Whisper・AI ワーカーの venv・SearXNG・yt-dlp・run_code の像・AI-Router は、RAG-System のコンテナに要らない。AI-Router は別のコンテナ (AI-Router のリポジトリ [sskrc/ai-router](https://github.com/sskrc/ai-router) のインストーラ) が作る。1 台に両方を入れる道は作らず、移行のコードも書かない。方針の全体は [ai-router-switch-2026-11-02.md](../plan/done/ai-router-switch-2026-11-02.md)。
 
 この文書は、その**インストーラ側** (`async-setup.sh`・`setup/`・`scripts/`・`deploy/`・設定の表・文書) の変更を記録する。rag-core の Rust の側は [ai-pruned-from-rag-core-2026-11-07.md](ai-pruned-from-rag-core-2026-11-07.md)。AI-Router 側が読む元は、分ける前の固定のコミット `e7b09490`。
 

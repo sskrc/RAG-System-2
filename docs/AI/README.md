@@ -32,8 +32,8 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 
 | 文書 | 内容 |
 | --- | --- |
-| [ai-router-remaining-2026-11-02.md](plan/open/ai-router-remaining-2026-11-02.md) | AI-Router (AI の機能を RAG-System から別のサーバーに分ける) の残り: D2 (リポジトリを分ける。許可待ち。手順あり)・C3 と C5 の実機の確かめ・設計の判断が要る持ち越し。済んだ段 A・B・R・C・F・D1・D3 の設計は [ai-router-2026-11-01.md](plan/done/ai-router-2026-11-01.md)、プロンプトは [ai-router-sonnet-prompts-2026-11-01.md](plan/done/ai-router-sonnet-prompts-2026-11-01.md)、調査は [ai-router-current-state-2026-11-01.md](research/done/ai-router-current-state-2026-11-01.md) |
-| [ai-router-switch-2026-11-02.md](plan/open/ai-router-switch-2026-11-02.md) | D2 の段 5〜7: このリポジトリを `sskrc/ai-router` (段 2〜4 で作った) に向ける。鍵が要るので行っていない。使い捨ての写しでの確かめ・項目・利用者に頼むこと・決めてほしいこと |
+| [ai-router-remaining-2026-11-02.md](plan/open/ai-router-remaining-2026-11-02.md) | AI-Router (AI の機能を RAG-System から別のサーバーに分ける) の残り: D2 (リポジトリの分離は済み。残りは switch-remaining)・C3 と C5 の実機の確かめ・設計の判断が要る持ち越し。済んだ段 A・B・R・C・F・D1・D3 の設計は [ai-router-2026-11-01.md](plan/done/ai-router-2026-11-01.md)、プロンプトは [ai-router-sonnet-prompts-2026-11-01.md](plan/done/ai-router-sonnet-prompts-2026-11-01.md)、調査は [ai-router-current-state-2026-11-01.md](research/done/ai-router-current-state-2026-11-01.md) |
+| [ai-router-switch-remaining-2026-11-07.md](plan/open/ai-router-switch-remaining-2026-11-07.md) | D2 の段 5b の残り: CI を動かして確かめる (Actions の秘密と課金が要る)・`wav.rs` の写し (AI-Router 側が音の長さを返してから)・画面の規約の番人の持ち主。済んだ分は [ai-router-switch-2026-11-02.md](plan/done/ai-router-switch-2026-11-02.md) |
 | [ai-router-security-fixes-remaining-2026-11-02.md](plan/open/ai-router-security-fixes-remaining-2026-11-02.md) | 段 S (セキュリティの見直しの直し) の残り ([ai-router-2026-11-01.md](plan/done/ai-router-2026-11-01.md) の段 S): 実機の関門 (`cargo audit`・Caddy・AI ノード)・MCP の uid・`read_header`・RAG-System 本体の許可ホストの検査 |
 | [chat-features-remaining-2026-10-24.md](plan/open/chat-features-remaining-2026-10-24.md) | AI チャットと AI サービスの機能追加の残り: 実機の確認 (Z)。カメラの文の吹き出しと削除 (H4) は 10-30 に済んだ。判断待ちは 10-30 に全部決まった |
 | [chat-ask-user-remaining-2026-10-29.md](plan/open/chat-ask-user-remaining-2026-10-29.md) | ask_user の実機の確認 (Anthropic の行・音声会話) |
