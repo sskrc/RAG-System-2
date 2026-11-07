@@ -13,12 +13,12 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# What the backend is built from: its two crates, and the files their
-# production code includes from outside them (common/build_version.rs holds
+# What the backend is built from: its two crates (the AI-Router crates are
+# the Release's, vendor/, and change with ai-router-assets.manifest.json), and
+# the files their production code includes from outside them (common/build_version.rs holds
 # the include_str!s to this list).
 sources=(
   apps/backend-rs
-  deploy/ai-services.json
   deploy/content-security-policies.env
   setup/constants.json
 )

@@ -167,7 +167,7 @@ pub async fn extract_audio_for_transcription(
 
 /// The sound of `source` from `start` for `duration` seconds as a 16-bit
 /// stereo WAV at 44.1 kHz in `target`: what a separation engine is given
-/// (docs/ai-service-protocols.md). The user's file, with its container, never
+/// (ai-service-protocols.md of AI-Router's repository). The user's file, with its container, never
 /// reaches the engine: ffmpeg reads it here and the engine gets this.
 pub async fn extract_audio_section_wav(
     source: &Path,

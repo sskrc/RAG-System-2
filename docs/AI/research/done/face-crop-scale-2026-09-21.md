@@ -14,7 +14,7 @@ dev に写真をアップロードしたら顔の数は正しく出たのに、�
 1. [photo_index_worker.rs `downscale_for_analysis`](../../../../apps/backend-rs/src/workers/photo_index_worker.rs)
    が、長辺 1536 px (`PHOTO_ANALYSIS_MAX_EDGE`) を超える画像を 1536 px に縮めた JPEG にして
    AI ワーカーへ送る。動画は `extract_video_keyframes` が `scale=PHOTO_FRAME_EDGE:-2` で縮めたフレームを送る。
-2. [face_worker.py `_prepare_face_image`](../../../../apps/ai-worker/face_worker.py) が、JPEG ならさらに
+2. [face_worker.py `_prepare_face_image`](https://github.com/sskrc/ai-router/blob/main/apps/ai-worker/face_worker.py) が、JPEG ならさらに
    `Image.draft` で縮めることがある。
 3. insightface / OpenCV は**渡された画像**の座標で箱を返し、`detect_faces` がそれをそのまま
    `bbox_x/y/w/h` として返す。

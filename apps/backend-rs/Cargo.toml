@@ -1,13 +1,12 @@
-# Five crates: rag-core (core/: what a node runs without the backend, and what
-# the backend builds on), this one, the backend (architecture-review-workspace-2026-10-19.md),
-# ai-router (router/: the server the AI features move to, which builds on
-# rag-core and never on the backend; ai-router-2026-11-01.md), ai-router-client
-# (router/client/: the typed client of its API, which the backend and the router
-# both build on) and ai-harness
-# (harness/: the chat's loop and the tools it runs itself, which builds on
-# rag-core alone and which the backend uses; ai-router-2026-11-01.md B5).
+# Two crates: rag-core (core/: what the backend builds on) and this one, the
+# backend (architecture-review-workspace-2026-10-19.md). The three crates it shares
+# with AI-Router (ai-contract, ai-host-contract, ai-router-client) are AI-Router's
+# repository's, taken as path dependencies from its Release
+# (ai-router-assets.manifest.json; scripts/assets-dist.py puts them under
+# vendor/ai-router-crates/: ai-router-switch-2026-11-02.md). They are not members of
+# this workspace.
 [workspace]
-members = [".", "core", "contract", "host-contract", "router/client"]
+members = [".", "core"]
 
 [workspace.package]
 # The system's version, which the sidebar shows with the commit build.rs reads
@@ -44,13 +43,13 @@ result_large_err = "allow"
 [dependencies]
 rag-core = { path = "core" }
 # The shapes the chat reads of an app that hosts it (the status, the conversations,
-# the jobs): this crate answers them (ai-router-split-2026-11-02.md).
-ai-contract = { path = "contract" }
+# the jobs): this crate answers them (ai-router-switch-2026-11-02.md).
+ai-contract = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/contract" }
 # What an app that calls a turn reads and writes: its tools, the events, how a tool
-# fails. The files' tools are written with it alone (ai-router-split-2026-11-02.md).
-ai-host-contract = { path = "host-contract" }
+# fails. The files' tools are written with it alone (ai-router-switch-2026-11-02.md).
+ai-host-contract = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/host-contract" }
 # What AI-Router answers and how it is asked (ai-router-2026-11-01.md C1).
-ai-router-client = { path = "router/client" }
+ai-router-client = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/router/client" }
 fuser = { version = "0.14", default-features = false }
 libc = "0.2"
 serde = { version = "1", features = ["derive", "rc"] }

@@ -1,7 +1,7 @@
 // The page side of WebVensim's embedded editor: the built editor is vendored
 // under public/libs/webvensim from WebVensim's own releases
 // (web-assets.manifest.json, scripts/assets-dist.py pin), and this app speaks
-// its postMessage protocol (docs/EMBEDDING.md in the WebVensim repository;
+// its postMessage protocol (EMBEDDING.md in the WebVensim repository;
 // webvensim-integration-2026-10-28.md). A release with another protocol name
 // changed something this side has to follow: the viewer refuses it instead of
 // guessing.

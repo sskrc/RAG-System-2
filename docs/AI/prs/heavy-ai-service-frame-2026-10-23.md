@@ -12,7 +12,7 @@
     AI ノードのゲートウェイの時間切れに左右されない。出力ごとに上限を決めて、ディスクへ直接書ける。
   - 方針では「生成の 2 つの系統で同じ形」だったが、分離も同じ形にした。長い録音の分離も、進み具合と取り消しが要るのは同じだから。
 - 4 つの系統に共通の `GET /api/ai/about` (エンジン・版・ライセンス・クレジット) を足した。設定画面のクレジット (F) はここから出す。
-- 約束は [docs/ai-service-protocols.md](../../ai-service-protocols.md) に書いた。エンジンを替える人は、この文書だけを読めば足りる。
+- 約束は [docs/ai-service-protocols.md](https://github.com/sskrc/ai-router/blob/main/docs/ai-service-protocols.md) に書いた。エンジンを替える人は、この文書だけを読めば足りる。
 
 ## 入ったもの (S1)
 

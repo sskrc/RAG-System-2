@@ -1,6 +1,6 @@
 # 読み上げ (`tts`) の最初のエンジン Kokoro と、中継の API (段 F1 のバックエンド) (2026-10-24)
 
-方針: chat-features-2026-10-22.md の F・S (段 F1)。約束は [docs/ai-service-protocols.md](../../ai-service-protocols.md)。
+方針: chat-features-2026-10-22.md の F・S (段 F1)。約束は [docs/ai-service-protocols.md](https://github.com/sskrc/ai-router/blob/main/docs/ai-service-protocols.md)。
 枠は [heavy-ai-service-frame-2026-10-23.md](heavy-ai-service-frame-2026-10-23.md)。
 
 F1 のうち、設定画面のクレジットの欄 (W2 の後) は入れていない。段は ✅ にしていない。

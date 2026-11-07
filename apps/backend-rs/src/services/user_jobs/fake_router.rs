@@ -2,7 +2,7 @@
 //! (file-jobs-on-ai-router-2026-11-01.md, step C4): the routes the jobs use
 //! (`/v1/files`, `/v1/jobs`, `/v1/audio/speech`, `/v1/images/generations`,
 //! `/v1/chat/completions`) over HTTP, as AI-Router answers them
-//! (docs/ai-router.md), with what each call was given kept for the test to
+//! (ai-router.md in AI-Router's repository), with what each call was given kept for the test to
 //! look at, and the misbehaviours a test turns on with [`FakeRouter::set`].
 //!
 //! The router's own work is tried in `ai-router`'s tests; here it is only
@@ -273,7 +273,7 @@ async fn file_content(State(inner): State<Arc<Inner>>, headers: HeaderMap, Path(
 }
 
 /// What a job of `kind` makes of its `params`, as the router names it
-/// (docs/ai-router.md, the jobs): (name, content type, bytes).
+/// (ai-router.md in AI-Router's repository, the jobs): (name, content type, bytes).
 fn outputs_of(kind: &str, params: &Value) -> Vec<(String, String, Vec<u8>)> {
     match kind {
         "separation" => {

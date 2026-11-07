@@ -33,3 +33,16 @@
   | 同上 (1 ファイル 1 か所) | `important`・`hoverFeedback`・`markdownClasses`・`simulationFrame`・`aiTypesPackage`・`e2e/checks/simulation.mjs` | `kitDir`・`chatDir`・`packageRoot()` を使う |
 
   **持ち主へ移して消した検査は 0 件**。元の指示は「パッケージの規約の検査は AI-Router へ移るので消す (向こうにあることを確かめる)」だった。確かめると、向こう (`sskrc/ai-router` の `main`、`4fb4652`) にあるのは各パッケージの機能の試験だけで、**CSS・JSX・翻訳の規約の番人 (`style/*`・`clickables`・`controlNames`・`modalDialogs`・`jsxTextComments`・`cssModuleClasses`・`unusedExports`) は無い**。画面は 3 つのパッケージ+アプリで 1 つのページなので、番人は元からその全体を歩いていた。向こうに無いのに消すと、検査がどこにも無くなる。そのため、インストール先のソースを今までどおり歩く形にした (件数は 1,812 のうち落ちるのは 0 件。パッケージの版を上げたとき、番人が先に知らせる)。**AI-Router の側が自分のパッケージの規約を自分で持ちたければ**、固定のコミット `e7b09490` の `apps/frontend-web/src/__tests__/` から該当のものを写せばよい。
+
+## Rust (5b-1)
+
+`ai-contract`・`ai-host-contract`・`ai-router-client` を、Release の crate の tarball (`vendor/ai-router-crates/ai-router/apps/backend-rs/{contract,host-contract,router/client}`) への **path 依存**にした (`apps/backend-rs/Cargo.toml` と `core/Cargo.toml`)。workspace は `[".", "core"]`。`contract/`・`host-contract/`・`router/client/` と `deploy/ai-services.json` (`contract` が読んでいた表。Release の中に同じものがある) を消した。`scripts/build-info.sh` の読む表から `deploy/ai-services.json` を外した。
+
+- 確かめ (`flock` と `systemd-run --scope -p MemoryMax=9G` で包んで流した): `cargo check --workspace --all-targets`・`cargo test --workspace` (`fs` 1,411 件・`rag-core` 280 件。落ちるのは 0 件)・`cargo clippy --workspace --all-targets --no-deps -- -D warnings` (0 件)。
+- 試験の直し: `core/src/setup_script.rs` の 1 要素の `for` を直した (clippy)。`the_tree_is_one_pnpm_workspace…` は、前の段 (インストーラ) で `apps` が 1 つになったことに合わせてある。
+- 生成物の書き先: `ai-contract` の 2 つの `ts_tests` (`apps/ai-types/src` へ書く) と `host-contract` の `hostTools` は、crate ごと Release の側のもの (AI-Router の `main` が持つ)。RAG-System の試験が書く生成物は `apps/frontend-web/src/types/` の 5 つだけ。
+- `5b-5` (`speech_text.rs`・`wav.rs` の写し): Release `v0.2.0` の `ai-router-client` の答えに、音の長さは無い (`grep` で確かめた)。AI-Router 側が長さを返す形にしていないので、**触らなかった**。
+
+## CI (5b-4)
+
+`.github/workflows/ci.yml`: `ai-router-sdk`・`ai-worker` の 2 つの job と、`frontend` の `ui-kit`・`chat-ui`・`ai-types` の steps を消した。`backend`・`frontend` は、cargo・pnpm の前に `scripts/assets-dist.py ensure ai-router-assets.manifest.json` を流す (`GH_TOKEN` は Actions の秘密 `AI_ROUTER_ASSETS_TOKEN`)。`registry` の Python のロックと `audit` の pip-audit は、RAG-System に Python のパッケージが無くなったので消した。**Actions は課金の都合で動かない。書いただけで、動かして確かめてはいない**。秘密 `AI_ROUTER_ASSETS_TOKEN` は利用者が置く (`sskrc/ai-router` の Contents: Read-only。リポジトリの秘密の設定はこの作業では触らない)。

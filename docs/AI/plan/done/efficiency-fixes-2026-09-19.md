@@ -73,10 +73,10 @@ Rust の変更は段ごとに `rag-system-dev` で `cargo test --lib` と `cargo
       ポーリングしていたので、鎖は事実上完了せず (dev で実測: yomitoku で `running` のまま 9 分以上)。`state.ai_internal_token` に直し、
       401/403 は待たずに項目を失敗させる。
 - [x] **3b Rust → Python の画像**: face / clip へ送る前に長辺 1536px 以下の JPEG に縮小する。RAG 側の縮小関数を共用。
-- [x] **3c Python の画像パス** ([`face_worker.py`](../../../../apps/ai-worker/face_worker.py)): JPEG は `Image.draft` で縮小デコード /
+- [x] **3c Python の画像パス** ([`face_worker.py`](https://github.com/sskrc/ai-router/blob/main/apps/ai-worker/face_worker.py)): JPEG は `Image.draft` で縮小デコード /
       `convert("RGB")` は読み込み時の 1 回だけ / `register_heif_opener` は import 時の 1 回だけ / BGR は `np.ascontiguousarray` /
       phash は `reduce` で縮めてから LANCZOS / 埋め込みは `.cpu()` 1 回で `tolist()`。
-- [x] **3d fadvise の範囲** ([`ai_worker_common.py:286-312`](../../../../apps/ai-worker/ai_worker_common.py#L286-L312)):
+- [x] **3d fadvise の範囲** ([`ai_worker_common.py:286-312`](https://github.com/sskrc/ai-router/blob/main/apps/ai-worker/ai_worker_common.py#L286-L312)):
       `AI_WORKER_MODE` に対応するキャッシュディレクトリだけを対象にし、同一アンロード内で 2 回走らない。
 - [x] **3e 検証**: Python unittest 69 件パス (venv に pytest は無く `python -m unittest discover -s tests`)。draft の実測:
       4000×3000 JPEG → 2000×1500 でデコード、Orientation=6 付きは 1500×2000。Rust lib テスト 303 件 (downscale 2 件を追加)。

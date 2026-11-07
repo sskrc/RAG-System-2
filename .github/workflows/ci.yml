@@ -1,26 +1,24 @@
 # 最小の CI。
 # - backend : cargo test --workspace --lib / cargo check --workspace --bins / cargo clippy --workspace --all-targets -D warnings (W-21 で 0 件にした)。
-#             ワークスペースはバックエンド (fs) と rag-core (core/)。--bins は rag-core を試験の feature 無しで組むので、
-#             AI ノードが rag-core だけで組めることも見る。
+#             ワークスペースはバックエンド (fs) と rag-core (core/)。--bins は rag-core を試験の feature 無しで組む。
+#             AI-Router のクレート (ai-contract・ai-host-contract・ai-router-client) は AI-Router のリポジトリの Release の資産で、
+#             scripts/assets-dist.py ensure ai-router-assets.manifest.json で vendor/ に置いてから組む (Cargo は path 依存)。
+#             非公開のリリースなので、読める鍵を AI_ROUTER_ASSETS_TOKEN に置く (リポジトリの Actions の秘密。利用者が置く)。
 #             scripts/dead-pub-scan.sh も回す (lib の `pub` を絞って、何も使わない pub を出す。指摘が残るので今は
 #             continue-on-error。dead-pub-items-2026-10-30.md)
 # - frontend: pnpm lint / pnpm test / tsc -b / vite build (リポジトリ直下の pnpm の workspace を入れてから、apps/frontend-web で。
-#             共通の部品の apps/ui-kit とチャットの apps/chat-ui は lint / typecheck / test (chat-ui は単独のビルドと、バンドラの無いページ向けの 1 ファイルの束 (build:bundle) と、素の HTML に置く組み込みの例の headless Chrome での確かめも)、AI の取り決めの型の apps/ai-types は typecheck)。
+#             画面のパッケージ (ui-kit・chat-ui・ai-types) は AI-Router のリポジトリの Release の tarball で、pnpm install の前に
+#             scripts/assets-dist.py ensure ai-router-assets.manifest.json で vendor/ に置く (package.json の file: と pnpm.overrides は
+#             scripts/ai-router-packages.py check が表と突き合わせる)。パッケージ自身の試験は AI-Router のリポジトリの CI が持つ。
 #             vite build の前に、git に入れないベンダリングの資産 (EmulatorJS・Ruffle・Scratch・WebVensim) を
 #             scripts/assets-dist.py ensure web-assets.manifest.json で取る。組み立て自体は public/ を
 #             読まない (copyPublicDir: false。取らずに組めることを 2026-10-30 に確かめた) が、セットアップが
 #             配るのは dist と public/ で、リリースの資産が取れなくなる・sha256 が合わなくなるのを、ここで見つける。
 #             WebVensim は別のリポジトリのリリースなので、読める鍵を WEB_ASSETS_TOKEN に置く (無ければ github.token)
-# - ai-router-sdk: 他のアプリが AI-Router につなぐためのサーバー用の SDK (apps/ai-router-sdk-ts) と最小の例 (apps/example-minimal-chat)。
-#             SDK は lint / typecheck / test (偽の AI-Router) / build。例は lint / typecheck と、本物の ai_router (cargo build -p ai-router) を
-#             使い捨ての DB で起こし、モデルだけ台本の偽物にして、headless Chrome でチャットの往復・確認のカード (承認と拒否)・
-#             利用者ごとの分離・アプリのトークンがブラウザに出ないことまで通す (google-chrome が要る)
-# - ai-worker: apps/ai-worker/tests (モデル無しで動く。torch・yomitoku が要る試験は飛ぶ)
 # - mobile  : apps/mobile-app の flutter analyze / flutter test
-# - audit   : cargo audit / pnpm audit --prod / pip-audit (セットアップが入れる Python のハッシュ付きの
-#             一覧すべて)。どれも失敗扱い。修正版の無いものだけ理由付きで除外
+# - audit   : cargo audit / pnpm audit --prod。どちらも失敗扱い。修正版の無いものだけ理由付きで除外
+#             (RAG-System は Python のパッケージを入れない。AI の Python は AI-Router のリポジトリのもの)
 # - registry: セットアップ (async-setup.sh と setup/) の構文と shellcheck、
-#             Python のロック (uv.lock) とハッシュ付きの一覧の突き合わせ、
 #             settings_table と実装のずれ検査 (bash/awk/grep だけ。
 #             書き込み先の env ファイルと、利用者向けの文書が案内する設定名も見る)。
 #             Collabora の入口の許可表の検査も
@@ -61,6 +59,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/backend-rs
+      - name: AI-Router の資産 (crates。ai-router-assets.manifest.json)
+        # Cargo の path 依存の置き場 (vendor/ai-router-crates)。AI-Router のリポジトリは非公開で、Release の資産だけを読む。
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.AI_ROUTER_ASSETS_TOKEN }}
+        run: python3 scripts/assets-dist.py ensure ai-router-assets.manifest.json
       - name: ffmpeg・exiftool・ImageMagick (テストが見本の音声・動画を作り、写真の向きを書き換える)
         # 実行時にはセットアップが入れるが、ランナーには無い。ffmpeg で見本を作るテスト
         # (チャットのメディア・写真の回転・字幕・変換の取り消し) が NotFound で落ちていた。
@@ -105,31 +109,18 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+      - name: AI-Router の資産 (画面のパッケージの tarball。ai-router-assets.manifest.json)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.AI_ROUTER_ASSETS_TOKEN }}
+        run: |
+          python3 scripts/assets-dist.py ensure ai-router-assets.manifest.json
+          python3 scripts/ai-router-packages.py check
       - name: pnpm install (workspace 全体)
         working-directory: .
         run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm test
-      - name: ui-kit (共通の部品のパッケージの eslint / tsc / vitest。frontend-web の番人は ui-kit の src も歩く)
-        working-directory: apps/ui-kit
-        run: |
-          pnpm lint
-          pnpm typecheck
-          pnpm test
-      - name: chat-ui (チャットのパッケージの eslint / tsc / vitest と、パッケージ単独のビルド。frontend-web の番人は chat-ui の src も歩く)
-        working-directory: apps/chat-ui
-        run: |
-          pnpm lint
-          pnpm typecheck
-          pnpm test
-          pnpm build
-          pnpm build:bundle
-      - name: chat-ui の組み込みの例 (素の HTML に <ai-chat> を置き、headless Chrome で送信・応答・承認カードまで動かす。google-chrome が要る)
-        working-directory: apps/chat-ui
-        run: pnpm check:example
-      - name: ai-types (AI の取り決めの型のパッケージ。Rust の試験が書き出した型が単独で通ること)
-        working-directory: apps/ai-types
-        run: pnpm typecheck
       - name: tsc -b (type check; pnpm build の前半と同じ)
         run: pnpm exec tsc -b
       - name: ベンダリングの資産 (git に入れない大きい実行環境。web-assets.manifest.json)
@@ -140,65 +131,6 @@ jobs:
         run: python3 scripts/assets-dist.py ensure web-assets.manifest.json
       - name: vite build (pnpm build の後半と同じ)
         run: pnpm exec vite build
-
-  ai-router-sdk:
-    name: ai-router-sdk (SDK と最小の例)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-      - name: pnpm install (SDK・例と、それが頼る chat-ui・ui-kit・ai-types だけ)
-        run: pnpm install --frozen-lockfile --filter '@rag-system/example-minimal-chat...'
-      - name: SDK (eslint / tsc / vitest と、dist のビルド)
-        working-directory: apps/ai-router-sdk-ts
-        run: |
-          pnpm lint
-          pnpm typecheck
-          pnpm test
-          pnpm build
-      - name: 例 (eslint / tsc)
-        working-directory: apps/example-minimal-chat
-        run: |
-          pnpm lint
-          pnpm typecheck
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/backend-rs
-      - name: ai_router (本物のルーター。例の確かめが使い捨ての DB で起こす)
-        run: cargo build -p ai-router --bin ai_router --locked
-        working-directory: apps/backend-rs
-      - name: 例を本物のルーターにつないで動かす (headless Chrome で往復・カードの承認と拒否・利用者の分離)
-        working-directory: apps/example-minimal-chat
-        env:
-          AI_ROUTER_BIN: ${{ github.workspace }}/apps/backend-rs/target/debug/ai_router
-        run: pnpm check:example
-
-  ai-worker:
-    name: ai-worker (unittest)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/ai-worker
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          # ai-worker の venv と同じ版 (apps/ai-worker/pyproject.toml の requires-python)
-          python-version: "3.14"
-      - name: 試験の依存 (ハッシュ付きの一覧、wheel だけ)
-        run: |
-          python -m venv /tmp/ai-worker-test
-          /tmp/ai-worker-test/bin/pip install --require-hashes --no-deps -r requirements-test.txt
-      - name: python -m unittest
-        run: /tmp/ai-worker-test/bin/python -m unittest discover -s tests -p "test_*.py"
 
   mobile:
     name: mobile-app (flutter analyze / test)
@@ -231,13 +163,8 @@ jobs:
           bash -n async-setup.sh
           for f in setup/lib/*.sh setup/host/*.sh setup/container/*.sh setup/bundle-container.sh; do bash -n "$f"; done
           setup/bundle-container.sh | bash -n
-      - name: scripts/ の道具の試験 (assets-dist.py の束の選び方と展開、gpu_probe.py)
+      - name: scripts/ の道具の試験 (assets-dist.py の束と資産の取り方・展開、ai-router-packages.py と表の突き合わせ)
         run: python3 -m unittest discover -s scripts/tests
-      - name: Python のロックとハッシュ付きの一覧 (uv.lock が pyproject.toml に合い、一覧が uv.lock の書き出しと同じ)
-        run: |
-          python3 -m venv /tmp/uv
-          /tmp/uv/bin/pip install uv==0.13.1
-          scripts/hashed-locks.py --uv /tmp/uv/bin/uv check
       - name: shellcheck (追跡しているスクリプトと、束ねたコンテナのインストーラ)
         # 指摘は 2026-10-18 に 0 件にした。わざと残すものは、その行に理由付きの disable を書く。
         run: |
@@ -289,10 +216,3 @@ jobs:
         # で、browser フィールドも load-ip-set: false。ip-set は isPublic を使わない。
         working-directory: .
         run: pnpm audit --prod --audit-level high
-      - name: pip-audit (セットアップが入れる Python のハッシュ付きの一覧)
-        # 既知の脆弱性は 2026-10-18 に 0 件にした (urllib3 2.8.0・pillow 12.3.0)。
-        # PyPI に無い torch の CUDA 版などは、監査できないと表示して飛ばす。
-        run: |
-          python3 -m venv /tmp/pip-audit
-          /tmp/pip-audit/bin/pip install pip-audit==2.10.1
-          PIP_AUDIT=/tmp/pip-audit/bin/pip-audit scripts/audit-deps.sh python

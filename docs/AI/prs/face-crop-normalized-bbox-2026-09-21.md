@@ -12,7 +12,7 @@
 
 ## 変えたところ
 
-### [face_worker.py](../../../apps/ai-worker/face_worker.py) — 検出時に比率へ直す
+### [face_worker.py](https://github.com/sskrc/ai-router/blob/main/apps/ai-worker/face_worker.py) — 検出時に比率へ直す
 
 `_normalized_bbox` を追加し、`detect_faces` (insightface) と `_detect_faces_opencv_fallback`
 の両方がこれを通してから返すようにした。割る相手は**検出に渡した画像そのものの寸法**なので、

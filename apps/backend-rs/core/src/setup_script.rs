@@ -432,10 +432,8 @@ mod tests {
             assert!(ok && chain.contains(&rule(r#""lo", "docker0", "br-*""#)), "{bridge}: {chain}");
         }
         // Where no-auth cannot be, nothing.
-        for env in ["RAG_NO_AUTH_ALLOWED=false"] {
-            let (ok, chain, _) = run("rag-office", env);
-            assert!(ok && chain.is_empty(), "{env}: {chain}");
-        }
+        let (ok, chain, _) = run("rag-office", "RAG_NO_AUTH_ALLOWED=false");
+        assert!(ok && chain.is_empty(), "RAG_NO_AUTH_ALLOWED=false: {chain}");
         // The chain is in the static table, which the guard unit loads.
         let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).unwrap();
         let guard = &guard[..guard.find("\nstart_loopback_guard() {\n").unwrap()];

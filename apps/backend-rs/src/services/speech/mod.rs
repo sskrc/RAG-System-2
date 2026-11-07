@@ -1,6 +1,6 @@
 //! Reading a text aloud for the user in front of the screen
 //! (chat-features-2026-10-22.md F): the relay between the web app and AI-Router,
-//! whose speech engines speak the protocol of docs/ai-service-protocols.md.
+//! whose speech engines speak the protocol of ai-service-protocols.md in AI-Router's repository.
 //!
 //! The browser never reaches the engine. A request is checked here (the text
 //! is 1 to 4,096 characters, the voice one the router's engines offer, the speed

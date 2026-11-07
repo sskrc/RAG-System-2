@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "ai-contract"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -75,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "ai-host-contract"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -83,13 +83,12 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
- "ts-rs",
  "uuid",
 ]
 
 [[package]]
 name = "ai-router-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ai-contract",
  "base64 0.22.1",
@@ -98,7 +97,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "tokio",
 ]
 
 [[package]]

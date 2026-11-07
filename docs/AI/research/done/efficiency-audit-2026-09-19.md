@@ -115,16 +115,16 @@ ino 1 から全ツリーを歩き、全メディア inode で `upsert_asset` (wr
 
 - [`photo_index_worker.rs:749-770`](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L749-L770): heic 等だけ 256px サムネに落とし、
   jpg / png は `tokio::fs::read` で**原本**を送る (バッチ 12 枚 / 48 MiB)。RAG 側は 1.5 MP に縮小して送っているので、方針が割れている。
-- [`face_worker.py:739-750`](../../../../apps/ai-worker/face_worker.py#L739-L750) `Image.open` → `exif_transpose` (コピー) → `convert("RGB")` (コピー)、
-  さらに [`:540`](../../../../apps/ai-worker/face_worker.py#L540) で再度 `convert("RGB")`、[`:587-590`](../../../../apps/ai-worker/face_worker.py#L587-L590) で
+- [`face_worker.py:739-750`](https://github.com/sskrc/ai-router/blob/main/apps/ai-worker/face_worker.py#L739-L750) `Image.open` → `exif_transpose` (コピー) → `convert("RGB")` (コピー)、
+  さらに [`:540`](https://github.com/sskrc/ai-router/blob/main/apps/ai-worker/face_worker.py#L540) で再度 `convert("RGB")`、[`:587-590`](https://github.com/sskrc/ai-router/blob/main/apps/ai-worker/face_worker.py#L587-L590) で
   3 回目の convert と負ストライドの BGR ビュー (insightface 側でコピー)。`Image.draft` (JPEG の DCT 縮小デコード) 不使用。
   CLIP の入力は 224px、insightface の det_size は 640。
 - 1 枚 12 MP で RGB 36 MB × 5〜7 コピー × 2 プロセス。12 枚バッチでプロセスあたり約 430 MB が同時に居る。
-- [`face_worker.py:741-745`](../../../../apps/ai-worker/face_worker.py#L741-L745) は毎画像 `register_heif_opener()` を再実行する (main.py で既に登録済み)。
+- [`face_worker.py:741-745`](https://github.com/sskrc/ai-router/blob/main/apps/ai-worker/face_worker.py#L741-L745) は毎画像 `register_heif_opener()` を再実行する (main.py で既に登録済み)。
 
 ### A-7. モデルをアンロードするたびに**他プロセスのモデルも含めて**ページキャッシュを捨てる
 
-[`ai_worker_common.py:286-312`](../../../../apps/ai-worker/ai_worker_common.py#L286-L312) `drop_model_file_cache` は HF hub / insightface / yomitoku の
+[`ai_worker_common.py:286-312`](https://github.com/sskrc/ai-router/blob/main/apps/ai-worker/ai_worker_common.py#L286-L312) `drop_model_file_cache` は HF hub / insightface / yomitoku の
 キャッシュディレクトリ全体を `os.walk` して全ファイルに `POSIX_FADV_DONTNEED` を打つ。3 プロセス (yomitoku / face / clip) は HOME を共有するので、
 face が 120 秒でアイドルアウトすると CLIP と Yomitoku の重みもディスクから読み直しになる。face と embedding が同時に期限切れになると 2 回走る。
 
