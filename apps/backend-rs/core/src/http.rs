@@ -103,46 +103,7 @@ pub struct Clients {
     pub identity: reqwest::Client,
 }
 
-/// A client that reaches the web through its own [`EgressProxy`]: every
-/// connection it makes (redirects and name lookups included) is checked by
-/// `policy` when it is opened, so a request the model composed cannot be
-/// pointed at this machine or its network. One per request: the proxy is
-/// gone when this is dropped. No token, no cookies, no redirects of its own
-/// (the caller follows them, checking each hop).
-pub struct EgressClient {
-    client: reqwest::Client,
-    _proxy: crate::egress_proxy::EgressProxy,
-}
-
-impl EgressClient {
-    pub async fn start(policy: crate::egress_proxy::EgressPolicy) -> Result<Self, String> {
-        let proxy = crate::egress_proxy::EgressProxy::start(policy)
-            .await
-            .map_err(|error| format!("failed to start the egress proxy: {error}"))?;
-        let client = base_builder()
-            .proxy(reqwest::Proxy::all(proxy.url()).map_err(|error| error.to_string())?)
-            .build()
-            .map_err(|error| format!("failed to build the egress HTTP client: {error}"))?;
-        Ok(Self { client, _proxy: proxy })
-    }
-
-    pub fn client(&self) -> &reqwest::Client {
-        &self.client
-    }
-}
-
 impl Clients {
-    /// The client for a request to a URL a model chose: the public web
-    /// only (`EgressPolicy::public_web`), through a proxy of its own.
-    pub async fn egress(&self) -> Result<EgressClient, String> {
-        self.egress_with(crate::egress_proxy::EgressPolicy::public_web()).await
-    }
-
-    /// [`Self::egress`] under another policy (a test that needs the loopback).
-    pub async fn egress_with(&self, policy: crate::egress_proxy::EgressPolicy) -> Result<EgressClient, String> {
-        EgressClient::start(policy).await
-    }
-
     /// The clients, with `internal_token` for our own backend.
     pub fn new(internal_token: Option<&str>) -> Result<Self, String> {
         let built = |builder: reqwest::ClientBuilder, what: &str| {
@@ -225,7 +186,7 @@ pub const AI_STATUS_MAX_BYTES: usize = 1024 * 1024;
 pub const AI_STREAM_MAX_BYTES: usize = 32 * 1024 * 1024;
 
 /// One line of such a stream.
-pub const AI_STREAM_LINE_MAX_BYTES: usize = crate::byte_lines::DEFAULT_MAX_LINE_BYTES;
+pub const AI_STREAM_LINE_MAX_BYTES: usize = ai_contract::byte_lines::DEFAULT_MAX_LINE_BYTES;
 
 /// The body of a failed response, which is only read for the message in it.
 pub const ERROR_BODY_MAX_BYTES: usize = 64 * 1024;
@@ -718,7 +679,6 @@ mod tests {
     // gateway, whisper, the LLM endpoints) with the AI client.
     const AI_SERVICE_FILES: &[&str] = &[
         "core/src/http.rs",
-        "core/src/llm.rs",
         "src/search/photos.rs",
         "src/services/ai_router.rs",
         "src/services/clip.rs",
@@ -760,15 +720,6 @@ mod tests {
         "src/services/ai_router.rs",
         "src/ai_chat/provider.rs",
         "src/ai_chat/runtime.rs",
-        "core/src/ai_service_client/mod.rs",
-        "core/src/ai_service_client/heavy.rs",
-        "core/src/ai_service_client/music.rs",
-        "core/src/ai_service_client/yue2_turbo.rs",
-        "core/src/embedding_server.rs",
-        "core/src/gpu_group.rs",
-        "core/src/llm.rs",
-        "core/src/ollama.rs",
-        "core/src/openai_compat.rs",
         "core/src/transcription.rs",
         "src/services/clip.rs",
         "src/workers/photo_index_worker.rs",
@@ -777,7 +728,6 @@ mod tests {
         "src/workers/rag_index_worker/ocr.rs",
         "src/workers/rag_index_worker/stages.rs",
         "src/workers/rag_index_worker/whisper.rs",
-        "core/src/whisper_service/runtime.rs",
     ];
 
     /// The files in AI_SERVICE_FILES that read no reply: they build the

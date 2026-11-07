@@ -565,9 +565,9 @@ mod tests {
     #[test]
     fn only_the_callers_of_the_ai_services_may_connect_to_them() {
         let table = rendered_file("", "/etc/rag-system/loopback-guard/static.nft");
-        let ports: Vec<String> = crate::ai_services::services()
+        let ports: Vec<String> = ai_contract::ai_services::services()
             .iter()
-            .filter(|service| matches!(service.runtime, Some(crate::ai_services::Runtime::AiWorker | crate::ai_services::Runtime::Whisper)))
+            .filter(|service| matches!(service.runtime, Some(ai_contract::ai_services::Runtime::AiWorker | ai_contract::ai_services::Runtime::Whisper)))
             .filter_map(|service| service.port.map(|port| port.to_string()))
             .collect();
         let rule = table
@@ -1084,9 +1084,9 @@ log() {{ :; }}"#
         // Every mode of the ai-worker, whatever protocol it speaks: Kokoro and
         // the separator were left running on the old file.
         let ai = reader("/etc/rag-system/ai-worker.env");
-        let modes: Vec<String> = crate::ai_services::services()
+        let modes: Vec<String> = ai_contract::ai_services::services()
             .iter()
-            .filter(|service| service.runtime == Some(crate::ai_services::Runtime::AiWorker))
+            .filter(|service| service.runtime == Some(ai_contract::ai_services::Runtime::AiWorker))
             .filter_map(|service| service.unit.clone())
             .collect();
         assert!(modes.contains(&"rag-kokoro".to_string()) && modes.contains(&"rag-separator".to_string()), "{modes:?}");
@@ -1168,80 +1168,6 @@ log() {{ :; }}"#
 
     fn list_prelude() -> String {
         format!("AI_SERVICES_MANIFEST={}/../../deploy/ai-services.json", crate::source_scan::BACKEND_DIR)
-    }
-
-    /// The AI services are the list's (deploy/ai-services.json), which the
-    /// backend reads too (architecture-review-ai-services-2026-10-18.md). The
-    /// units, the AI gateway's routes and the Whisper service's port come from
-    /// it; the container's install script gets the host's functions written
-    /// into it, not a copy kept by hand.
-    #[test]
-    fn the_setup_reads_the_ai_services_from_the_list() {
-        use crate::ai_services::{services, Runtime};
-        let run = |prelude: &str, call: &str| {
-            let (ok, out, error) = run_setup_functions(&LIST_FUNCTIONS, &format!("{}\n{prelude}", list_prelude()), call);
-            assert!(ok, "{error}");
-            out
-        };
-        // The units are of what this repository runs (Ollama's own setup aside),
-        // chosen by the runtime, whatever protocol each speaks.
-        let units: Vec<String> = services()
-            .iter()
-            .filter(|service| matches!(service.runtime, Some(Runtime::AiWorker | Runtime::Whisper)))
-            .filter_map(|service| service.unit.clone())
-            .collect();
-        assert_eq!(run("", "ai_service_units").lines().collect::<Vec<_>>(), units);
-        // AI-Router's first table has a row for each service this repository
-        // runs (and the embedding server, which AI-Router serves), on the
-        // loopback at the list's port, and is the backend's default table
-        // (`default_ai_endpoints`, the one) for the rows they share: the same
-        // services, urls, models and group.
-        let table: Vec<serde_json::Value> = serde_json::from_str(&run("", "ai_router_default_endpoints")).expect("the table is JSON");
-        for service in services() {
-            let row = table.iter().find(|row| row["service"] == service.name.as_str());
-            let Some(runtime) = service.runtime else {
-                assert!(row.is_none(), "an engine hosted elsewhere has no row of the setup's: {}", service.name);
-                continue;
-            };
-            let row = row.unwrap_or_else(|| panic!("{} has no row in {table:?}", service.name));
-            let expected = if runtime == Runtime::Ollama { "http://127.0.0.1:11434".to_string() } else { format!("http://127.0.0.1:{}", service.port.unwrap()) };
-            assert_eq!(row["url"], expected.as_str(), "{}", service.name);
-        }
-        let embedding = table.iter().find(|row| row["service"] == "embedding").expect("the embedding row");
-        assert_eq!(embedding["model"], "bge-m3");
-        assert!(embedding.get("api_key").is_none(), "no key unless the setup hands it in");
-        let keyed = run("AI_ROUTER_EMBEDDING_KEY=sekrit; export AI_ROUTER_EMBEDDING_KEY", "ai_router_default_endpoints");
-        assert!(keyed.contains("\"api_key\": \"sekrit\""), "the key comes in through the environment: {keyed}");
-        // What the node did not install has no row.
-        let fewer: Vec<serde_json::Value> = serde_json::from_str(&run("INSTALL_AI_FACE=false\nINSTALL_OLLAMA=false", "ai_router_default_endpoints")).unwrap();
-        assert!(fewer.iter().all(|row| row["service"] != "face" && row["service"] != "ollama") && fewer.iter().any(|row| row["service"] == "embedding"));
-        crate::env::set_for_test("OLLAMA_HOST", None);
-        crate::env::set_for_test("AI_INSTALLED_SERVICES", None);
-        for default in crate::config::default_ai_endpoints() {
-            let row = table.iter().find(|row| row["service"] == default.service.as_str()).unwrap_or_else(|| panic!("{} is the backend's default row and not the setup's", default.service));
-            assert_eq!((row["url"].as_str(), row["group"].as_str(), row["model"].as_str()), (Some(default.url.as_str()), Some(default.group.as_str()), default.model.as_deref()), "{}", default.service);
-        }
-        assert_eq!(run("", "ai_service_port whisper"), crate::ai_services::port("whisper").unwrap().to_string());
-        // The embedding server's port is the list's too: the setting's default
-        // is read from it, and the setup writes no copy.
-        assert_eq!(run("", "ai_service_port embedding"), crate::ai_services::port("embedding").unwrap().to_string());
-        assert!(!run("", "ai_service_units").lines().any(|unit| unit == "rag-llama-embedding"), "the embedding unit is the backend's (app_units), not an AI service's");
-        let port = crate::ai_services::port("embedding").unwrap();
-        let backend_env = rendered_file("", "/etc/rag-system/backend.env");
-        assert!(backend_env.lines().any(|line| line.contains("LLAMA_CPP_EMBEDDING_SERVER_URL") && line.contains(&format!(":{port}"))), "the setting's default port is the list's:\n{backend_env}");
-        let guard = rendered_file("", "/etc/rag-system/loopback-guard/owner-embedding.nft");
-        assert!(guard.contains(&format!("tcp dport {port} ")), "the owner guard names the list's port:\n{guard}");
-
-        let script = super::setup_sources();
-        assert_eq!(script.matches("\nai_router_default_endpoints() {\n").count(), 1, "one definition, written into the container's script");
-        // The container's installer takes the same file (setup/bundle-container.sh),
-        // reading the list from the unpacked tree.
-        let bundle = repo_file("../../setup/bundle-container.sh");
-        assert!(bundle.contains(r#"for part in "$here"/lib/common.sh "$here"/lib/ai-services.sh"#), "{bundle}");
-        assert!(bundle.contains("printf 'AI_SERVICES_MANIFEST=\"${RAG_TREE:-/opt/rag-system}/deploy/ai-services.json\"\\n'\n"), "{bundle}");
-        for port in services().iter().filter_map(|service| service.port).filter(|port| *port != 11434) {
-            assert!(!script.contains(&port.to_string()), "port {port} written in the setup");
-        }
     }
 
     /// Runs one function of async-setup.sh in bash and gives its output.

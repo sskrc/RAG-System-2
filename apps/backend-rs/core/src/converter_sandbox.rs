@@ -31,9 +31,8 @@
 //! `PrivateIPC=` and `PrivateTmp=` of the unit.
 //!
 //! And the devices (SE-40). The setup attaches the GPU to the container with
-//! its nodes open to every uid (`/dev/dri`, `/dev/nvidia*`, `/dev/kfd`), and
-//! the GPU is the AI services' too, so a converter that does not use it (the
-//! probes, ImageMagick, exiftool, yt-dlp, ffmpeg without the hardware
+//! its nodes open to every uid (`/dev/dri`, `/dev/nvidia*`), so a converter that
+//! does not use it (the probes, ImageMagick, exiftool, ffmpeg without the hardware
 //! conversion) has a `/dev` of its own: a tmpfs with the nodes every tool
 //! opens (`null`, `zero`, `full`, `random`, `urandom`, `tty`), the links for
 //! the descriptors, and `/dev/shm` as the workspace. This is

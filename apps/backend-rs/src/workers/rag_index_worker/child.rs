@@ -1,9 +1,8 @@
 //! The one way this worker starts a program (security-review-2026-10-06.md
 //! SR-38).
 //!
-//! whisper.cpp reads WAVs made from files anyone can upload (pdftotext,
-//! soffice, ffprobe and ffmpeg read the files themselves, and start through
-//! `common::converter` as users of their own, security-review-2026-10-07.md
+//! pdftotext, soffice, ffprobe and ffmpeg read files anyone can upload, and start through
+//! `common::converter` as users of their own (security-review-2026-10-07.md
 //! SC-18). This process holds the full internal token and `QDRANT_API_KEY` in
 //! its environment, and a child inherits all of it unless told otherwise:
 //! code run inside a parser had the keys for a getenv. Every child
@@ -66,14 +65,12 @@ mod tests {
     #[test]
     fn every_child_is_contained() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let converters = ["ffmpeg::ffmpeg(", "ffmpeg::ffprobe(", "Converter::new(", "Converter::in_workspace(", "Converter::with_network("];
-        let (mut contained_seen, mut converters_seen) = (0, 0);
-        // This worker's files, and the Whisper service's, which runs the
-        // whisper.cpp binaries; and the document extraction the worker shares
+        let converters = ["ffmpeg::ffmpeg(", "ffmpeg::ffprobe(", "Converter::new(", "Converter::in_workspace("];
+        let mut converters_seen = 0;
+        // This worker's files, and the document extraction the worker shares
         // with the chat, which starts pdftotext and soffice.
-        let entries = ["src/workers/rag_index_worker", "core/src/whisper_service"]
-            .into_iter()
-            .flat_map(|dir| std::fs::read_dir(root.join(dir)).unwrap())
+        let entries = std::fs::read_dir(root.join("src/workers/rag_index_worker"))
+            .unwrap()
             .map(|entry| entry.unwrap().path())
             .chain([root.join("src/common/document_text.rs")]);
         for path in entries {
@@ -84,7 +81,6 @@ mod tests {
                 if converters.iter().any(|maker| line.contains(maker)) {
                     converters_seen += 1;
                 } else if line.contains("Command::new(") {
-                    contained_seen += 1;
                     assert!(
                         line.contains("contained("),
                         "{}: a command not built through contained: {}",
@@ -94,11 +90,9 @@ mod tests {
                 }
             }
         }
-        // The two whisper.cpp binaries (the Whisper service's); ffmpeg for
-        // the Whisper service's audio, pdftotext and soffice (`common::document_text`). A video's
-        // frames are `common::video_extract`'s, built on the converter.
-        assert!(contained_seen >= 2, "found only {contained_seen} commands; did the files move?");
-        assert!(converters_seen >= 3, "found only {converters_seen} converters; did the files move?");
+        // pdftotext and soffice (`common::document_text`). A video's frames
+        // are `common::video_extract`'s, built on the converter.
+        assert!(converters_seen >= 2, "found only {converters_seen} converters; did the files move?");
     }
 
     /// A child of the same user can read this process's `/proc/<pid>/environ`

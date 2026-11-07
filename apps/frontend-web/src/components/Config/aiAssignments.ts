@@ -1,4 +1,4 @@
-import type { AiAssignments, Purpose } from '@rag-system/ai-types/aiSettings';
+import type { AiAssignments, Purpose } from '../../types/settings.generated';
 import type { AiBackendsReport, AssignableModel, PurposeRows } from '../../types/api.generated';
 
 // What the three uses go to: ids of AI-Router's models (`GET /v1/models`, a

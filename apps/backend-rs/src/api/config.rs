@@ -123,7 +123,7 @@ async fn apply_changes(state: &Arc<ApiState>, uid: u32, before: &Settings, after
     }
 
     // The storage the admin set is out of the converters' sight from now on,
-    // not from the next restart (SD-15, SD-54), and out of the AI units',
+    // not from the next restart (SD-15, SD-54), and out of the parsing units',
     // which read their drop-in when they start: it is written again and the
     // ones it changed restart.
     if changed("backends") {
@@ -276,7 +276,7 @@ mod tests {
     /// that the switches do not ask for, does not.
     #[tokio::test]
     async fn a_stage_the_switches_now_ask_for_and_the_token_may_use_brings_the_files_back() {
-        use crate::common::ai_services::{Offered, ServiceKind};
+        use ai_contract::ai_services::{Offered, ServiceKind};
         let state = crate::api::test_support::test_state();
         state.settings.set_offered(Offered::of([ServiceKind::Ocr]));
         let (status, _) = patch(&state, serde_json::json!({"whisper_transcription_enabled": false, "yomitoku_ocr_enabled": false})).await;

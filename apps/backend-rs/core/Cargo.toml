@@ -16,7 +16,6 @@ test-support = ["dep:ts-rs", "ai-contract/test-support"]
 
 [dependencies]
 ai-contract = { path = "../contract" }
-ai-host-contract = { path = "../host-contract" }
 libc = "0.2"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
@@ -24,7 +23,6 @@ bytes = "1"
 base64 = "0.22"
 uuid = { version = "1.11.0", features = ["v4", "v5"] }
 sha2 = "0.10"
-chrono = "0.4"
 users = "0.11"
 hex = "0.4.3"
 argon2 = "0.5"
@@ -42,7 +40,6 @@ mime_guess = "2.0.5"
 rand = "0.8"
 tracing = { version = "0.1", features = ["attributes"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
-async-trait = "0.1"
 ts-rs = { version = "12.0.1", optional = true }
 # A user's MusicXML (.musicxml, .xml, and .mxl, a zip) made a score to cover
 # (music_score::import); its tests read the score's MusicXML back. zip as

@@ -964,13 +964,11 @@ mod tests {
     /// A unit with `PrivatePIDs=yes` runs its body as PID 1 of a namespace,
     /// where a SIGTERM without a handler is dropped
     /// (open-research-priority-fixes-2026-10-26.md). The Rust bodies of those units
-    /// wait for `stop_requested`; Python and llama-server already catch it.
+    /// wait for `stop_requested`.
     #[test]
     fn the_rust_bodies_of_private_pid_units_catch_sigterm() {
         let worker = include_str!("mod.rs");
-        let whisper = include_str!("../../../core/src/whisper_service/mod.rs");
         assert!(worker.contains("process::stop_requested()"), "rag_index_worker");
-        assert!(whisper.contains("process::stop_requested()"), "whisper_service");
     }
 
     use super::{build_media_transcript_units_from_text, chunk_text, interval_frame_timestamps};

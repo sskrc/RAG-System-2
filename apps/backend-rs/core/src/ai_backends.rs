@@ -1,66 +1,11 @@
-//! What each service of the endpoint table is to the settings screen, and
-//! what each row is used for (chat-features-2026-10-22.md W).
-//!
-//! The screen used to decide by the service's name which fields a row shows
-//! (a key for `openai`, a model for the three LLM families), and the backend
-//! decided the same things again in its own places (which fields a row keeps,
-//! which rows are measured). [`traits`] is the one table: the screen draws a
-//! row from it, [`crate::config::normalize_ai_endpoints`] keeps the fields it
-//! names, and the benchmark asks it what a row is measured by default. A
-//! field added to the rows is a [`RowField`] and a line in the family's list.
-//!
-//! What an LLM row is for (the chat's default, the captions, the subtitles'
-//! translation) is not a flag on the row but [`AiAssignments`], one setting:
-//! a row is where a service runs, an assignment is what it is used for. The
-//! other services are not assigned: every row of their family is used, and
-//! the backend picks among them (`row_choice`,
-//! ai-purpose-assignments-2026-10-26.md).
+//! What a use of the AI is assigned to: the setting `ai_assignments` holds the
+//! `id` of a model as AI-Router lists it (`services::assignments` reads it
+//! against the router's answer). Which services a router has and what its rows
+//! are is the router's; this crate only holds what the admin chose here.
 
-use crate::ai_services::{self, Family};
-use crate::config::{row_reach, AiEndpoint, RowReach, DEFAULT_AI_ENDPOINT_GROUP};
-use crate::llm::LlmProvider;
 use serde::{Deserialize, Serialize};
 
-/// A field an endpoint row may carry besides its service, URL, group, key
-/// and id, which every row has: the key the server at the URL asks for
-/// (`AiEndpoint::api_key`) is one whatever the service.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(any(test, feature = "test-support"), derive(ts_rs::TS))]
-#[serde(rename_all = "snake_case")]
-pub enum RowField {
-    Model,
-    Label,
-    Temperature,
-    ContextLength,
-    /// The images switch: only where the server cannot be asked.
-    Images,
-    ConfirmReads,
-    /// How the model thinks (T): `auto`, `toggle`, `always`, `none`.
-    Thinking,
-    ThinkingLevel,
-    /// The depths the user may choose from (a subset of the family's
-    /// [`ServiceTraits::thinking_levels`]).
-    ThinkingLevels,
-    /// Only for a family with more than one way ([`ServiceTraits::thinking_wires`]).
-    ThinkingWire,
-    /// How many calls the row takes at once (L).
-    MaxParallel,
-    /// Whether the dashboard measures the row (X).
-    Benchmark,
-    /// `image-gen`: images per request, and the longest side (N).
-    MaxImages,
-    MaxImageSide,
-    /// `music-gen`: the longest piece (R).
-    MaxDuration,
-    /// `image-gen` and `music-gen`: the engine's version and licence, in
-    /// the admin's words.
-    LicenseNote,
-    /// `separation`: the models of the engine users may ask for (U).
-    AllowedModels,
-}
-
-/// What an LLM row can be assigned to. A row serves a use when its
-/// service's [`ServiceTraits::purposes`] lists it.
+/// What a model can be assigned to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "test-support"), derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
@@ -74,148 +19,9 @@ impl Purpose {
     pub const ALL: [Purpose; 3] = [Purpose::Chat, Purpose::Caption, Purpose::SubtitleTranslation];
 }
 
-/// One service as the settings screen draws its rows. The table is static
-/// (the setup page needs it too, before any server can be asked), so the web
-/// app gets it as a generated constant (`AI_SERVICE_TRAITS` in
-/// aiSettings.generated.ts of apps/ai-types), not from a request.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(any(test, feature = "test-support"), derive(ts_rs::TS))]
-// Every `Option` here is left out when it is none.
-#[cfg_attr(any(test, feature = "test-support"), ts(optional_fields))]
-pub struct ServiceTraits {
-    pub service: String,
-    pub family: Family,
-    /// The fields a row of it takes; the others are dropped when a row is
-    /// read.
-    pub fields: Vec<RowField>,
-    /// The backend pulls a model the server does not have (Ollama).
-    pub can_pull: bool,
-    /// Switching its GPU group lets go of its model (`/api/ai/unload`, or
-    /// Ollama's `keep_alive: 0`).
-    pub can_unload: bool,
-    /// Measured unless the admin turns it off (a row on a hosted API is not,
-    /// whatever this says: it would be billed).
-    pub benchmark_by_default: bool,
-    /// What its rows can be assigned to.
-    pub purposes: Vec<Purpose>,
-    /// The group of a row whose admin left it blank.
-    pub default_group: String,
-    /// The ways a row may say whether its model thinks, the default first;
-    /// empty for a family with one way.
-    pub thinking_wires: Vec<crate::thinking::ThinkingWire>,
-    /// The depths its API takes, shallow to deep (`LlmProvider::thinking_levels`);
-    /// empty for a service that does not think.
-    pub thinking_levels: Vec<crate::thinking::ThinkingLevel>,
-    /// What a new row's URL looks like (empty for an engine hosted
-    /// elsewhere, which has no port of the list).
-    pub url_example: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub model_example: Option<String>,
-}
-
-impl ServiceTraits {
-    /// Whether its group must hold nothing else: a service that cannot let
-    /// its model go keeps the device to itself, since nothing else would ever
-    /// be granted it. The embedding server is the exception: the arbiter
-    /// knows it as resident and takes its size from the group's budget
-    /// (`arbiter::models`, rule 5), so the rest of the group is served.
-    pub fn needs_group_alone(&self) -> bool {
-        !self.can_unload && self.family != Family::Embedding
-    }
-
-    pub fn takes(&self, field: RowField) -> bool {
-        self.fields.contains(&field)
-    }
-
-    pub fn serves(&self, purpose: Purpose) -> bool {
-        self.purposes.contains(&purpose)
-    }
-}
-
-/// The table's line for `service`; `None` for a name the list does not have.
-pub fn traits(service: &str) -> Option<ServiceTraits> {
-    let spec = ai_services::get(service.trim())?;
-    let traits = match spec.family {
-        Family::Llm => {
-            let provider = LlmProvider::of(&spec.name)?;
-            ServiceTraits {
-                service: spec.name.clone(),
-                family: spec.family,
-                fields: provider.row_fields().to_vec(),
-                can_pull: provider.pulls_models(),
-                can_unload: provider.unloads(),
-                benchmark_by_default: true,
-                purposes: vec![Purpose::Chat, Purpose::Caption, Purpose::SubtitleTranslation],
-                default_group: provider.default_group().to_string(),
-                thinking_wires: provider.thinking_wires().to_vec(),
-                thinking_levels: provider.thinking_levels().to_vec(),
-                url_example: provider.url_example(spec.port),
-                model_example: Some(spec.model.clone().unwrap_or_else(|| provider.model_example().to_string())),
-            }
-        }
-        // A service of the AI services' protocols (docs/ai-service-protocols.md):
-        // one model, loaded on use and let go of by `/api/ai/unload`. Not
-        // assigned: every row of it is used. The generators are heavy and
-        // measured only when the admin says.
-        family => {
-            let benchmark_by_default = !matches!(family, Family::ImageGen | Family::MusicGen | Family::Yue2Turbo | Family::Embedding);
-            ServiceTraits {
-                service: spec.name.clone(),
-                family,
-                fields: match family {
-                    Family::ImageGen => vec![RowField::Benchmark, RowField::MaxImages, RowField::MaxImageSide, RowField::LicenseNote],
-                    // The longest piece holds for an engine that makes the
-                    // length it is asked (`length: "duration"`); YuE2's
-                    // follows its lyrics and is not cut.
-                    Family::MusicGen => vec![RowField::Benchmark, RowField::MaxDuration, RowField::LicenseNote],
-                    Family::Yue2Turbo => vec![RowField::Benchmark, RowField::LicenseNote],
-                    Family::Separation => vec![RowField::Benchmark, RowField::AllowedModels],
-                    // The model it serves, in the admin's words (what a reply says it
-                    // was made by), and how many calls its server takes at once
-                    // (`--parallel`). Not measured by the dashboard.
-                    Family::Embedding => vec![RowField::Model, RowField::MaxParallel],
-                    _ => vec![RowField::Benchmark],
-                },
-                can_pull: false,
-                // YuE2-Turbo keeps its weights on the device and has no way
-                // to let them go (yue2-music-backends-2026-10-29.md); neither
-                // has an embedding server, which stays loaded.
-                can_unload: !matches!(family, Family::Yue2Turbo | Family::Embedding),
-                benchmark_by_default,
-                purposes: Vec::new(),
-                default_group: DEFAULT_AI_ENDPOINT_GROUP.to_string(),
-                thinking_wires: Vec::new(),
-                thinking_levels: Vec::new(),
-                url_example: spec.port.map(|port| format!("http://127.0.0.1:{port}")).unwrap_or_default(),
-                model_example: None,
-            }
-        }
-    };
-    Some(traits)
-}
-
-/// Every service's line, in the list's order.
-pub fn all_traits() -> Vec<ServiceTraits> {
-    ai_services::names().iter().filter_map(|name| traits(name)).collect()
-}
-
-/// Whether the dashboard measures `row` when its admin did not say: what its
-/// service says, and never a row on a hosted API, which bills each call and
-/// whose timings say more of the network than of the model.
-pub fn benchmark_by_default(row: &AiEndpoint) -> bool {
-    traits(&row.service).is_some_and(|traits| traits.takes(RowField::Benchmark) && traits.benchmark_by_default)
-        && row_reach(&row.url) != RowReach::HostedApi
-}
-
-/// Whether the dashboard measures `row`: the admin's switch, else
-/// [`benchmark_by_default`]. The one place that decides (X1).
-pub fn benchmarks(row: &AiEndpoint) -> bool {
-    traits(&row.service).is_some_and(|traits| traits.takes(RowField::Benchmark)) && row.benchmark.unwrap_or_else(|| benchmark_by_default(row))
-}
-
 /// What each use goes to, by row id: the chat's one default row, and the
 /// rows the captions and the subtitles' translation may run on (the backend
-/// picks one of them for each piece of work, `row_choice`). Unset
+/// picks one of them for each piece of work). Unset
 /// is the default, one row: the first LLM row for the chat, and the chat's
 /// row for the captions and the subtitles' translation. The captions' default leaves out a row on a hosted API: the
 /// index sends every image and video frame, and an API bills each (none is
@@ -240,12 +46,6 @@ pub struct AiAssignments {
     pub subtitle_translation: Option<Vec<String>>,
 }
 
-/// Whether `row` can serve `purpose`: its service serves it, and an LLM row
-/// has a model.
-fn serves(row: &AiEndpoint, purpose: Purpose) -> bool {
-    traits(&row.service).is_some_and(|traits| traits.serves(purpose)) && (!row.is_llm() || row.model.is_some())
-}
-
 impl AiAssignments {
     /// The ids the setting holds for `purpose`.
     pub fn assigned(&self, purpose: Purpose) -> Option<Vec<String>> {
@@ -253,42 +53,6 @@ impl AiAssignments {
             Purpose::Chat => self.chat.clone().map(|id| vec![id]),
             Purpose::Caption => self.caption.clone(),
             Purpose::SubtitleTranslation => self.subtitle_translation.clone(),
-        }
-    }
-
-    /// The rows `purpose` goes to, by id, in the table's order (the chat's,
-    /// one at most). Empty when no row serves it, or the captions were
-    /// assigned none.
-    pub fn rows_for(&self, purpose: Purpose, rows: &[AiEndpoint]) -> Vec<String> {
-        let serving = |id: &str| rows.iter().any(|row| row.id.as_deref() == Some(id) && serves(row, purpose));
-        if let Some(ids) = self.assigned(purpose) {
-            if ids.is_empty() {
-                return Vec::new();
-            }
-            let valid: Vec<String> = rows
-                .iter()
-                .filter_map(|row| row.id.clone())
-                .filter(|id| ids.contains(id) && serving(id))
-                .collect();
-            if !valid.is_empty() {
-                return valid;
-            }
-        }
-        match purpose {
-            Purpose::Caption => self
-                .rows_for(Purpose::Chat, rows)
-                .into_iter()
-                .filter(|id| rows.iter().any(|row| row.id.as_deref() == Some(id.as_str()) && row_reach(&row.url) != RowReach::HostedApi))
-                .collect(),
-            // The chat's row, if it is on this machine: the transcript goes to
-            // the model unasked, so a row on another node or a hosted API only
-            // takes it when the admin assigned it (open-research-priority-fixes-2026-10-26.md).
-            Purpose::SubtitleTranslation => self
-                .rows_for(Purpose::Chat, rows)
-                .into_iter()
-                .filter(|id| rows.iter().any(|row| row.id.as_deref() == Some(id.as_str()) && row_reach(&row.url) == RowReach::ThisMachine))
-                .collect(),
-            Purpose::Chat => rows.iter().find(|row| serves(row, purpose)).and_then(|row| row.id.clone()).into_iter().collect(),
         }
     }
 
@@ -319,206 +83,26 @@ impl AiAssignments {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::parse_ai_endpoints;
 
-    fn table(rows: serde_json::Value) -> Vec<AiEndpoint> {
-        parse_ai_endpoints(&rows.to_string())
-    }
-
-    /// Every service of the list has a line, and the families' differences
-    /// are its lines: the images switch for the hosted families,
-    /// pulling and the images answer for Ollama, no temperature for
-    /// Anthropic, nothing of a model for the AI services.
     #[test]
-    fn each_service_has_its_line() {
-        assert_eq!(all_traits().len(), ai_services::names().len());
-        let line = |service: &str| traits(service).unwrap();
-        assert!(line("ollama").can_pull && !line("ollama").takes(RowField::Images));
-        assert_eq!(line("ollama").model_example.as_deref(), ai_services::get("ollama").unwrap().model.as_deref());
-        assert_eq!(line("whisper").url_example, "http://127.0.0.1:8604");
-        assert!(line("openai").takes(RowField::Images) && line("openai").takes(RowField::Temperature));
-        assert!(!line("anthropic").takes(RowField::Temperature));
-        assert_eq!(line("anthropic").default_group, "cloud");
-        assert_eq!(line("whisper").fields, [RowField::Benchmark]);
-        assert!(line("image-gen").takes(RowField::MaxImageSide) && line("image-gen").takes(RowField::MaxImages) && !line("image-gen").takes(RowField::MaxDuration));
-        assert!(line("music-gen").takes(RowField::MaxDuration) && line("music-gen").takes(RowField::LicenseNote) && !line("music-gen").takes(RowField::MaxImages));
-        assert!(line("yomitoku").can_unload && line("yomitoku").purposes.is_empty());
-        assert!(line("ollama").serves(Purpose::Chat) && !line("clip").serves(Purpose::Chat));
-        assert!(traits("nope").is_none());
-        assert!(line("image-gen").purposes.is_empty() && !line("image-gen").benchmark_by_default);
-        assert!(line("kokoro").purposes.is_empty() && line("kokoro").benchmark_by_default, "a service of the protocols is used, not assigned");
-        assert!(line("openai").takes(RowField::ThinkingWire) && !line("ollama").takes(RowField::ThinkingWire));
-        assert_eq!(line("anthropic").thinking_wires.len(), 2);
-    }
-
-    /// An embedding row names its model and the calls its server takes at
-    /// once and nothing else; it is not measured, cannot be unloaded, and
-    /// shares its group with other services (the arbiter holds its size back
-    /// from the group's budget: it is resident), unlike a service that has no
-    /// way to let its model go.
-    #[test]
-    fn an_embedding_row_is_a_resident_one_that_shares_its_group() {
-        let line = traits("embedding").unwrap();
-        assert_eq!(line.family, Family::Embedding);
-        assert_eq!(line.fields, [RowField::Model, RowField::MaxParallel]);
-        assert!(!line.can_unload && !line.needs_group_alone() && !line.benchmark_by_default && line.purposes.is_empty());
-        assert_eq!(line.url_example, "http://127.0.0.1:6900");
-        assert!(traits("yue2-turbo").unwrap().needs_group_alone());
-        let rows = table(serde_json::json!([
-            {"service": "embedding", "url": "http://127.0.0.1:6900/", "group": "gpu1", "model": " bge-m3 ", "max_parallel": 4, "label": "x", "benchmark": true},
-            {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "gemma"},
-        ]));
-        assert_eq!((rows[0].model.as_deref(), rows[0].max_parallel, rows[0].label.as_deref(), rows[0].benchmark), (Some("bge-m3"), Some(4), None, None));
-        assert!(!benchmarks(&rows[0]), "the dashboard does not measure an embedding server");
-        let mut errors = Vec::new();
-        crate::config::check_ai_endpoints(&rows, &mut errors);
-        assert!(errors.is_empty(), "{errors:?}");
-        let mut errors = Vec::new();
-        let turbo = table(serde_json::json!([
-            {"service": "yue2-turbo", "url": "http://10.0.0.5:9000", "group": "gpu1"},
-            {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "gemma"},
-        ]));
-        crate::config::check_ai_endpoints(&turbo, &mut errors);
-        assert_eq!(errors.len(), 1, "a service that cannot let go still needs its group alone");
-    }
-
-    /// The limits of a generator row are the admin's, kept to the protocol's
-    /// bounds, and only on the family they are for; the licence note is cut.
-    #[test]
-    fn a_generators_limits_are_kept_to_its_family_and_the_protocols_bounds() {
-        let rows = table(serde_json::json!([
-            {"service": "image-gen", "url": "http://10.0.0.5:9000", "group": "remote1",
-             "max_images": 99, "max_image_side": 1000, "max_duration": 30, "license_note": "  FLUX.2 [klein] 4B, Apache-2.0  "},
-            {"service": "image-gen", "url": "http://10.0.0.5:9001", "group": "remote1", "max_images": 0, "max_image_side": 10},
-            {"service": "image-gen", "url": "http://10.0.0.5:9002", "group": "remote1"},
-            {"service": "music-gen", "url": "http://10.0.0.6:9000", "group": "remote2", "max_duration": 9000, "max_images": 3, "license_note": "YuE2-3B"},
-            {"service": "whisper", "url": "http://127.0.0.1:8604", "group": "gpu1", "max_images": 3, "license_note": "x"},
-        ]));
-        assert_eq!((rows[0].max_images, rows[0].max_image_side, rows[0].max_duration), (Some(8), Some(992), None));
-        assert_eq!(rows[0].license_note.as_deref(), Some("FLUX.2 [klein] 4B, Apache-2.0"));
-        assert_eq!((rows[1].max_images, rows[1].max_image_side), (Some(1), Some(64)));
-        assert_eq!((rows[2].image_count_limit(), rows[2].image_side_limit()), (4, 1024), "the defaults");
-        assert_eq!((rows[3].max_duration, rows[3].max_images, rows[3].music_seconds_limit()), (Some(600), None, 600));
-        assert_eq!(rows[3].license_note.as_deref(), Some("YuE2-3B"));
-        assert!(rows[4].max_images.is_none() && rows[4].license_note.is_none());
-        let long = "a".repeat(500);
-        let cut = table(serde_json::json!([{"service": "music-gen", "url": "http://10.0.0.6:9000", "group": "r", "license_note": long}]));
-        assert_eq!(cut[0].license_note.as_deref().map(|note| note.chars().count()), Some(crate::config::LICENSE_NOTE_MAX_CHARS));
-    }
-
-    /// A separation row's allowed models are ids, clean and few; another
-    /// service's row has none. Unset, a row serves the engine's first-listed
-    /// model only; set, those it lists that the admin allowed.
-    #[test]
-    fn a_separation_row_serves_the_models_its_admin_allowed() {
-        let many: Vec<String> = (0..60).map(|n| format!("m{n}")).collect();
-        let rows = table(serde_json::json!([
-            {"service": "separator", "url": "http://127.0.0.1:8606", "group": "gpu1"},
-            {"service": "separator", "url": "http://127.0.0.1:8606", "group": "gpu1",
-             "allowed_models": [" htdemucs ", "htdemucs", "../etc", "", "UVR-MDX-NET-Inst_HQ_3", "a b", "x".repeat(200)]},
-            {"service": "separator", "url": "http://127.0.0.1:8606", "group": "gpu1", "allowed_models": []},
-            {"service": "separator", "url": "http://127.0.0.1:8606", "group": "gpu1", "allowed_models": many},
-            {"service": "kokoro", "url": "http://127.0.0.1:8605", "group": "gpu1", "allowed_models": ["x"]},
-        ]));
-        assert_eq!(rows[0].allowed_models, None);
-        assert_eq!(rows[1].allowed_models.as_deref(), Some(["htdemucs".to_string(), "UVR-MDX-NET-Inst_HQ_3".to_string()].as_slice()));
-        assert_eq!(rows[2].allowed_models.as_deref(), Some([].as_slice()), "an empty list allows none");
-        assert_eq!(rows[3].allowed_models.as_ref().map(Vec::len), Some(crate::config::ALLOWED_MODELS_MAX));
-        assert_eq!(rows[4].allowed_models, None, "a service without models drops the field");
-
-        let listed = ["UVR-MDX-NET-Inst_HQ_3", "htdemucs", "htdemucs_ft"];
-        let ids = |row: &AiEndpoint| row.permitted_models(&listed, |id| id).into_iter().copied().collect::<Vec<_>>();
-        assert_eq!(ids(&rows[0]), ["UVR-MDX-NET-Inst_HQ_3"], "the default alone");
-        assert_eq!(ids(&rows[1]), ["UVR-MDX-NET-Inst_HQ_3", "htdemucs"], "the engine's order, what it lists");
-        assert!(ids(&rows[2]).is_empty());
-        assert!(AiEndpoint::new("separator", "http://x", "g").permitted_models::<&str>(&[], |id| id).is_empty());
-    }
-
-    /// A row is measured by its switch; without one, unless it is on a
-    /// hosted API.
-    #[test]
-    fn a_row_is_measured_by_its_switch_and_a_hosted_api_is_off_by_default() {
-        let rows = table(serde_json::json!([
-            {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "m"},
-            {"service": "openai", "url": "https://api.openai.com/v1", "group": "cloud", "model": "gpt"},
-            {"service": "openai", "url": "https://api.openai.com/v1", "group": "cloud", "model": "gpt2", "benchmark": true},
-            {"service": "anthropic", "url": "http://10.0.0.5:8000", "group": "remote1", "model": "c"},
-            {"service": "whisper", "url": "http://127.0.0.1:8604", "group": "gpu1", "benchmark": false},
-        ]));
-        let measured: Vec<bool> = rows.iter().map(benchmarks).collect();
-        assert_eq!(measured, [true, false, true, true, false]);
-        assert!(!benchmark_by_default(&rows[2]), "the default stays off; the switch turned it on");
-    }
-
-    /// Unset, the chat goes to the first LLM row and the captions and the
-    /// subtitles to the chat's; an assignment wins where it names a row that
-    /// serves the use; an empty caption list is no captions.
-    #[test]
-    fn a_use_goes_to_its_assignment_or_the_default() {
-        let rows = table(serde_json::json!([
-            {"service": "whisper", "url": "http://127.0.0.1:8604", "group": "gpu1"},
-            {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "a", "id": "a"},
-            {"service": "openai", "url": "http://127.0.0.1:8080/v1", "group": "gpu1", "model": "b", "id": "b"},
-            {"service": "openai", "url": "http://127.0.0.1:8080/v1", "group": "gpu1", "id": "no-model"},
-        ]));
-        let none = AiAssignments::default();
-        assert_eq!(none.rows_for(Purpose::Chat, &rows), ["a"]);
-        assert_eq!(none.rows_for(Purpose::Caption, &rows), ["a"]);
-        assert_eq!(none.rows_for(Purpose::SubtitleTranslation, &rows), ["a"]);
-
-        let set = AiAssignments { chat: Some("b".into()), caption: Some(vec!["gone".into(), "a".into()]), ..Default::default() };
-        assert_eq!(set.rows_for(Purpose::Chat, &rows), ["b"]);
-        assert_eq!(set.rows_for(Purpose::Caption, &rows), ["a"]);
-        assert_eq!(set.rows_for(Purpose::SubtitleTranslation, &rows), ["b"], "the subtitles follow the chat");
-
-        // Several rows of the subtitles, in the table's order whatever the setting's.
-        let several = AiAssignments { subtitle_translation: Some(vec!["b".into(), "a".into()]), ..Default::default() };
-        assert_eq!(several.rows_for(Purpose::SubtitleTranslation, &rows), ["a", "b"]);
-        assert_eq!(several.rows_for(Purpose::Chat, &rows), ["a"], "the chat is one row");
-
-        let whisper = rows[0].id.clone().unwrap();
-        let wrong = AiAssignments { chat: Some(whisper), caption: Some(vec!["no-model".into()]), ..Default::default() };
-        assert_eq!(wrong.rows_for(Purpose::Chat, &rows), ["a"], "a row that cannot chat is passed over");
-        assert_eq!(wrong.rows_for(Purpose::Caption, &rows), ["a"]);
-
-        let off = AiAssignments { caption: Some(Vec::new()), ..Default::default() };
-        assert!(off.rows_for(Purpose::Caption, &rows).is_empty());
-
-        // A chat on a hosted API does not take the captions unless assigned them.
-        let hosted = table(serde_json::json!([
-            {"service": "openai", "url": "https://api.openai.com/v1", "group": "cloud", "model": "gpt", "id": "g"},
-        ]));
-        assert_eq!(none.rows_for(Purpose::Chat, &hosted), ["g"]);
-        assert!(none.rows_for(Purpose::Caption, &hosted).is_empty());
-        assert!(none.rows_for(Purpose::SubtitleTranslation, &hosted).is_empty(), "no transcript goes to a hosted API unasked");
-        let assigned = AiAssignments { caption: Some(vec!["g".into()]), ..Default::default() };
-        assert_eq!(assigned.rows_for(Purpose::Caption, &hosted), ["g"]);
-        let translating = AiAssignments { subtitle_translation: Some(vec!["g".into()]), ..Default::default() };
-        assert_eq!(translating.rows_for(Purpose::SubtitleTranslation, &hosted), ["g"], "an assigned row is believed");
-
-        // Nor to another node of the deployment.
-        let node = table(serde_json::json!([
-            {"service": "ollama", "url": "http://gpu-box.local:11434", "group": "gpu2", "model": "n", "id": "n"},
-        ]));
-        assert_eq!(none.rows_for(Purpose::Chat, &node), ["n"]);
-        assert!(none.rows_for(Purpose::SubtitleTranslation, &node).is_empty());
-        let translating = AiAssignments { subtitle_translation: Some(vec!["n".into()]), ..Default::default() };
-        assert_eq!(translating.rows_for(Purpose::SubtitleTranslation, &node), ["n"]);
-    }
-
-    /// The setting takes only the uses it knows, and reads blanks as unset.
-    #[test]
-    fn the_assignments_read_strictly_and_trim() {
-        assert!(serde_json::from_str::<AiAssignments>(r#"{"chatt": ["a"]}"#).is_err());
-        assert!(serde_json::from_str::<AiAssignments>(r#"{"speech": ["a"]}"#).is_err(), "the services of the protocols are not assigned");
-        assert!(serde_json::from_str::<AiAssignments>(r#"{"chat": ["a", "b"]}"#).is_err(), "the chat is one row");
-        let read: AiAssignments = serde_json::from_str(r#"{"chat": " a ", "caption": ["", " b"], "subtitle_translation": [" "]}"#).unwrap();
-        let read = read.normalized();
-        assert_eq!(read.chat.as_deref(), Some("a"));
-        assert_eq!(read.caption, Some(vec!["b".to_string()]));
+    fn the_setting_is_read_trimmed_without_blanks_and_repeats() {
+        let read = AiAssignments {
+            chat: Some("  ".into()),
+            caption: Some(vec![" a ".into(), "".into(), "a".into(), "b".into()]),
+            subtitle_translation: Some(vec![]),
+        }
+        .normalized();
+        assert_eq!(read.chat, None, "a blank chat is unset");
+        assert_eq!(read.caption, Some(vec!["a".to_string(), "b".to_string()]));
         assert_eq!(read.subtitle_translation, None, "an empty list of the subtitles is unset");
-        let off: AiAssignments = serde_json::from_str(r#"{"caption": [], "chat": " "}"#).unwrap();
-        let off = off.normalized();
-        assert_eq!((off.caption, off.chat), (Some(Vec::new()), None), "the captions alone can be turned off");
+        assert_eq!(AiAssignments { caption: Some(vec![]), ..Default::default() }.normalized().caption, Some(vec![]), "only the captions can be turned off");
+    }
+
+    #[test]
+    fn what_is_assigned_is_by_use() {
+        let all = AiAssignments { chat: Some("c".into()), caption: Some(vec!["x".into()]), subtitle_translation: None };
+        assert_eq!(all.assigned(Purpose::Chat), Some(vec!["c".to_string()]));
+        assert_eq!(all.assigned(Purpose::Caption), Some(vec!["x".to_string()]));
+        assert_eq!(all.assigned(Purpose::SubtitleTranslation), None);
     }
 }

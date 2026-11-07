@@ -287,7 +287,7 @@ pub fn translation_model(app: &crate::services::context::AppContext) -> Option<S
 /// assigned to it does. What the player's language menu, and with the speech and
 /// the separation the dub, is shown by (ai-feature-availability-2026-10-27.md).
 pub fn translation_available(app: &crate::services::context::AppContext) -> bool {
-    app.liveness.router().serves(crate::common::ai_services::ServiceKind::Llm) && translation_model(app).is_some()
+    app.liveness.router().serves(ai_contract::ai_services::ServiceKind::Llm) && translation_model(app).is_some()
 }
 
 /// What was translated lately: a cue's text into a language, by the source

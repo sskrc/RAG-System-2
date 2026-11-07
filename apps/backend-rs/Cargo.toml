@@ -7,7 +7,7 @@
 # (harness/: the chat's loop and the tools it runs itself, which builds on
 # rag-core alone and which the backend uses; ai-router-2026-11-01.md B5).
 [workspace]
-members = [".", "core", "contract", "host-contract", "router", "router/client", "harness"]
+members = [".", "core", "contract", "host-contract", "router/client"]
 
 [workspace.package]
 # The system's version, which the sidebar shows with the commit build.rs reads
@@ -109,7 +109,6 @@ lzma-rust2 = { version = "0.20", default-features = false, features = ["std", "o
 icns = "0.4.0"
 bzip2 = "0.6"
 cab = "0.5"
-rust-mcp-sdk = { version = "0.10.0", default-features = false, features = ["client", "server", "stdio", "sse", "streamable-http"] }
 openidconnect = { version = "4.0.1", features = ["reqwest"] }
 jsonwebtoken = { version = "10.3.0", features = ["rust_crypto"] }
 url = "2.5.8"

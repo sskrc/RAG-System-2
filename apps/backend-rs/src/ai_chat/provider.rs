@@ -2,7 +2,7 @@
 //! reachable each row is (`/ai/status`). The rows a turn runs on, and the calls
 //! to them, are `llm_calls.rs`.
 
-use crate::common::thinking::ThinkingLevel;
+use ai_contract::thinking::ThinkingLevel;
 
 pub use ai_contract::chat_api::{ChatModelKind, ChatModelRow};
 

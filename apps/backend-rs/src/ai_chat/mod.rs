@@ -19,7 +19,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
-use crate::common::llm::ToolCall;
+use ai_host_contract::ToolCall;
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ChatAttachment {
@@ -82,7 +82,7 @@ pub struct ChatRequest {
     /// The depth the user chose among those the row offers
     /// (`ChatModelRow::thinking_levels`); anything else is the row's own.
     #[serde(default)]
-    pub thinking_level: Option<crate::common::thinking::ThinkingLevel>,
+    pub thinking_level: Option<ai_contract::thinking::ThinkingLevel>,
     /// `ask` (default): tools that change files stop for the user's click.
     /// `full`: they run at once and the loop continues, while the admin
     /// leaves `ai_chat_full_access_enabled` on (chat-agent-upgrade-2026-09-20.md).

@@ -163,7 +163,7 @@ pub(super) async fn process_yomitoku_batch(backend: &BackendClient, tasks: &[Tas
                     // of completing as an image without text (PA-170). While
                     // the router or its OCR is away, the rest waits uncounted.
                     if let Some(failure) = ocr.failure.take() {
-                        if !router_answers(remote_flags, crate::common::ai_services::ServiceKind::Ocr).await {
+                        if !router_answers(remote_flags, ai_contract::ai_services::ServiceKind::Ocr).await {
                             release_batch(backend, &tasks[index..], "AI-Router's OCR became unreachable").await;
                             return;
                         }

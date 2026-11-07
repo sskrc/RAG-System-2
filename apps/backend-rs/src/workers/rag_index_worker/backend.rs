@@ -906,13 +906,6 @@ mod tests {
         use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES};
         let wait = Duration::from_secs(60);
 
-        // The OCR, through the AI services' client.
-        let server = endless_server::serve().await;
-        let ocr = crate::common::ai_service_client::AiService::new(crate::common::http::Clients::new(None).unwrap().ai, &server.url, None);
-        let result = endless_server::within(ocr.ocr(b"png", "a.png", "image/png", "auto", wait)).await;
-        assert!(result.unwrap_err().contains("larger than"));
-        server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
-
         let server = endless_server::serve().await;
         let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None).unwrap().support);
         let result =
@@ -934,12 +927,6 @@ mod tests {
         use crate::common::http::{endless_server, ERROR_BODY_MAX_BYTES};
         let wait = Duration::from_secs(60);
         let failing = || endless_server::serve_with_status("500 Internal Server Error");
-
-        let server = failing().await;
-        let ocr = crate::common::ai_service_client::AiService::new(crate::common::http::Clients::new(None).unwrap().ai, &server.url, None);
-        let error = endless_server::within(ocr.ocr(b"png", "a.png", "image/png", "auto", wait)).await.unwrap_err();
-        assert!(error.starts_with("HTTP 500"), "{error}");
-        server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
 
         let server = failing().await;
         let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None).unwrap().support);

@@ -118,12 +118,6 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
         })),
         // The start-up passes. (The photos' is the catch-up walk the photo
         // event worker asks for when it starts.)
-        // The status page, the chat and the index ask which native binaries
-        // to run; the first answer probes the hardware, so it is paid here
-        // (PA-116).
-        WorkerSpec::new("native-binaries", Kind::Once, || async {
-            let _ = tokio::task::spawn_blocking(crate::common::native_binaries::warm_resolution_cache).await;
-        }),
         // What ffmpeg writes, for a conversion's advanced mode: asked here,
         // never in a request (ffmpeg-advanced-conversion-mode-2026-10-23.md).
         WorkerSpec::new("ffmpeg-capabilities", Kind::Once, || async {

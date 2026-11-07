@@ -1,10 +1,11 @@
 //! One-time runtime probe for ffmpeg hardware acceleration.
 //!
-//! A GPU in the setup's inventory (common::gpu_inventory) does not guarantee
-//! a working driver stack inside the container, so availability is
-//! established by actually running ffmpeg once per process on the inventory's
-//! GPUs and caching the result. CUDA (NVDEC/NVENC) is preferred over VAAPI,
-//! which is tried on each AMD and Intel GPU's render node.
+//! A GPU device node in the container does not guarantee a working driver
+//! stack, so availability is established by actually running ffmpeg once per
+//! process on the devices there are and caching the result. CUDA (NVDEC/NVENC)
+//! is preferred over VAAPI, which is tried on each render node. Nothing here
+//! is for the AI features (AI-Router has its own GPU inventory): it only
+//! decides how a video conversion is encoded.
 //!
 //! Only use hardware acceleration for long-running full decodes/transcodes
 //! (media conversion). For single-frame extraction (thumbnails, indexing
@@ -62,24 +63,48 @@ fn device_probe(init_args: &[&str]) -> Result<(), String> {
     }
 }
 
+/// The NVIDIA driver's control node, which is there when the container was
+/// given an NVIDIA GPU.
+fn has_nvidia_device() -> bool {
+    std::path::Path::new("/dev/nvidiactl").exists()
+}
+
+/// The DRM render nodes of the container (`/dev/dri/renderD*`), in name order,
+/// leaked once so that the accelerator can name its node as `&'static str`.
+fn render_nodes() -> &'static [&'static str] {
+    static NODES: OnceLock<Vec<&'static str>> = OnceLock::new();
+    NODES.get_or_init(|| {
+        let mut found: Vec<String> = std::fs::read_dir("/dev/dri")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("renderD"))
+            .map(|name| format!("/dev/dri/{name}"))
+            .collect();
+        found.sort();
+        found.into_iter().map(|node| &*Box::leak(node.into_boxed_str())).collect()
+    })
+}
+
 /// The working ffmpeg hardware accelerator for this process, if any.
 ///
 /// Override with `RAG_FFMPEG_HWACCEL=cuda|vaapi|none` (unset/`auto` probes;
-/// `vaapi` takes the inventory's first AMD or Intel render node, or the first
-/// render node there is).
+/// `vaapi` takes the first render node there is).
 pub fn ffmpeg_hwaccel() -> Option<FfmpegHwAccel> {
     *PROBE.get_or_init(|| {
         let requested = crate::common::env::env_string("RAG_FFMPEG_HWACCEL", "");
-        let gpus = crate::common::gpu_inventory::get();
         let detected = match requested.trim().to_ascii_lowercase().as_str() {
             "none" | "off" | "false" => None,
             "cuda" => Some(FfmpegHwAccel::Cuda),
-            "vaapi" => Some(FfmpegHwAccel::Vaapi(gpus.vaapi_render_nodes().next().unwrap_or("/dev/dri/renderD128"))),
+            "vaapi" => Some(FfmpegHwAccel::Vaapi(render_nodes().first().copied().unwrap_or("/dev/dri/renderD128"))),
             _ => {
-                if gpus.has_nvidia() && device_works(&["-init_hw_device", "cuda=probe"]) {
+                if has_nvidia_device() && device_works(&["-init_hw_device", "cuda=probe"]) {
                     Some(FfmpegHwAccel::Cuda)
                 } else {
-                    gpus.vaapi_render_nodes()
+                    render_nodes()
+                        .iter()
+                        .copied()
                         .find(|node| device_works(&["-init_hw_device", &format!("vaapi=probe:{node}")]))
                         .map(FfmpegHwAccel::Vaapi)
                 }

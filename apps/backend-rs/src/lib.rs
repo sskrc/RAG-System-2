@@ -140,8 +140,6 @@ mod mutable_statics {
         // Per thread or per task, never shared: who a read is for, the stop
         // of the turn being run.
         ("src/common/heavy_read.rs", "REQUESTER"),
-        // The hardware and the installed programs, probed once.
-        ("core/src/native_binaries.rs", "CACHE"),
         // Bounds on the machine's resources: CPU (Argon2, the editor's
         // merges), memory (the JSON saves), the disks' reads, the arbiter
         // (the GPU groups, the media tools' slots and their leases), the
@@ -155,7 +153,7 @@ mod mutable_statics {
         ("core/src/arbiter/media.rs", "BACKEND_GATE"),
         ("core/src/arbiter/media.rs", "TABLE"),
         // The machine's own set-up: the converters' uids, what they must not
-        // see, the AI units' drop-ins (rewritten one at a time), the disks'
+        // see, the parsing units' drop-ins (rewritten one at a time), the disks'
         // free-space meters, the MCP servers' one user (whose leftover
         // processes are swept when the last of its servers is done).
         ("core/src/converter.rs", "POOL"),

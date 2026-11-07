@@ -24,7 +24,7 @@ use super::JobRun;
 use ai_router_client::files::StoredFile;
 use ai_router_client::jobs::{Job, JobOutput, JobRequest, JobState};
 use ai_router_client::{LeaseClass, RouterClient};
-use crate::common::ai_service_client::OutputShape;
+use ai_contract::engine::OutputShape;
 use parking_lot::Mutex;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -380,7 +380,7 @@ mod tests {
         let router = FakeRouter::start().await;
         let (dir, run) = a_run();
         let input = dir.path().join("in.wav");
-        std::fs::write(&input, crate::common::ai_service_client::mock::wav_bytes(100)).unwrap();
+        std::fs::write(&input, ai_contract::testing::wav_bytes(100)).unwrap();
         let client = router.client();
         let remote = Remote::new(&run, &client, LeaseClass::UserJob);
         let stored = remote.upload(&input, "in.wav").await.unwrap();

@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use crate::common::ai_services::{Offered, ServiceKind};
+use ai_contract::ai_services::{Offered, ServiceKind};
 use crate::common::settings::Settings;
 use crate::services::task_queue::protocol::{Ack, AckStatus};
 use crate::services::task_queue::TaskOutcomes;

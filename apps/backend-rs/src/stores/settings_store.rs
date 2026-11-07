@@ -6,7 +6,7 @@
 //! the chat's `resolve_config_bool`, the index worker's key names), each
 //! with its own defaults (AR-37). [`SettingsStore::current`] is the one.
 
-use crate::common::ai_services::Offered;
+use ai_contract::ai_services::Offered;
 use crate::common::settings::{Environment, Settings, SettingsLayer};
 use crate::stores::db::{begin_write, Database};
 use rusqlite::params;

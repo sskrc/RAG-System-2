@@ -17,8 +17,8 @@
 
 mod wav;
 
-use crate::common::ai_service_client::{EngineAbout, Voice};
-use crate::common::ai_services::ServiceKind;
+use ai_contract::engine::{EngineAbout, Voice};
+use ai_contract::ai_services::ServiceKind;
 use crate::services::context::AppContext;
 use ai_router_client::services::SpeechRequest;
 use ai_router_client::{CallOptions, LeaseClass};

@@ -22,12 +22,12 @@
 //! With no router set (no address or no token) nothing is offered: there are
 //! no AI features, and the settings screen says so.
 
-use crate::common::ai_services::{Offered, ServiceKind};
+use ai_contract::ai_services::{Offered, ServiceKind};
 use crate::services::context::AppContext;
 use crate::services::liveness::{now_ms, Reach, ServiceHealth, PROBE_TIMEOUT};
 use ai_router_client::engines::{Engines, ImageEngines, MusicEngine, SpeechEngines, UpscaleModel};
 use ai_router_client::{Availability, Capabilities, RouterClient};
-use crate::common::ai_service_client::SeparationModel;
+use ai_contract::engine::SeparationModel;
 use serde::Serialize;
 use std::time::Instant;
 
@@ -72,13 +72,13 @@ pub struct RouterState {
 #[cfg(test)]
 pub fn test_engines() -> Engines {
     use ai_router_client::engines::{ClipEngines, MusicEngines, SeparationEngines, UpscaleEngines};
-    use crate::common::ai_service_client::music::MusicCapabilities;
-    use crate::common::ai_service_client::{EngineAbout, Voice};
-    use crate::common::ai_services::Family;
+    use ai_contract::music::MusicCapabilities;
+    use ai_contract::engine::{EngineAbout, Voice};
+    use ai_contract::ai_services::Family;
     let model = |id: &str, label: &str, stems: &[&str]| SeparationModel { id: id.to_string(), label: Some(label.to_string()), stems: stems.iter().map(|stem| stem.to_string()).collect() };
     let upscale_model = |id: &str, scale: u32, label: &str| UpscaleModel { id: id.to_string(), scale, label: label.to_string(), description: format!("{scale}x") };
     let voice = |id: &str, name: &str, lang: &str| Voice { id: id.to_string(), name: name.to_string(), lang: lang.to_string() };
-    let yue2 = serde_json::from_value::<MusicCapabilities>(crate::common::ai_service_client::mock::yue2_music()).expect("YuE2's abilities");
+    let yue2 = serde_json::from_value::<MusicCapabilities>(ai_contract::testing::yue2_music()).expect("YuE2's abilities");
     Engines {
         checked_at: Some(1),
         separation: Some(SeparationEngines { models: vec![model("two-stems", "Two stems", &["vocals", "instrumental"]), model("four-stems", "Four stems", &["vocals", "drums", "bass", "other"])] }),
@@ -210,7 +210,7 @@ impl RouterState {
     }
 
     /// The music engine of `family`, when one answers.
-    pub fn music(&self, family: crate::common::ai_services::Family) -> Option<&MusicEngine> {
+    pub fn music(&self, family: ai_contract::ai_services::Family) -> Option<&MusicEngine> {
         self.engines.as_ref()?.music.as_ref()?.of(family)
     }
 
@@ -447,7 +447,7 @@ pub struct AiRouterServiceStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::ai_services::Offered;
+    use ai_contract::ai_services::Offered;
     use crate::common::settings::SettingsLayer;
     use axum::extract::State as AxumState;
     use axum::http::{HeaderMap, StatusCode};
@@ -561,7 +561,7 @@ mod tests {
         // A router without the route, or one that refuses it: nothing to offer.
         *said.lock() = (404, json!({"type": "error", "error": {"code": "not_found"}}));
         let none = ask(&app, &first).await;
-        assert!(none.separation_models().is_empty() && !none.can_separate() && !none.can_speak() && none.image().is_none() && none.upscale_models().is_empty() && !none.can_upscale() && none.music(crate::common::ai_services::Family::MusicGen).is_none());
+        assert!(none.separation_models().is_empty() && !none.can_separate() && !none.can_speak() && none.image().is_none() && none.upscale_models().is_empty() && !none.can_upscale() && none.music(ai_contract::ai_services::Family::MusicGen).is_none());
         assert_eq!(none.reach(), Reach::Up, "the router answers; it has no engines to say");
     }
 

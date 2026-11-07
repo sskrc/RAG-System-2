@@ -2,7 +2,25 @@
 // `the_frontend_types_are_generated_from_the_settings`. Not to be edited:
 // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.
 
-import type { AiAssignments, ToolPolicy } from '@rag-system/ai-types/aiSettings';
+export type Purpose = "chat" | "caption" | "subtitle_translation";
+
+export type AiAssignments = { 
+/**
+ * The chat's model unless the user switches: one row, the model the
+ * chat opens on (ai-chat-default-single-2026-10-26.md).
+ */
+chat?: string, 
+/**
+ * The rows the index captions with (the batch picks one whose group is
+ * free). Empty: no captions.
+ */
+caption?: Array<string>, 
+/**
+ * Empty reads as unset: the chat's row.
+ */
+subtitle_translation?: Array<string>, };
+
+export type ToolPolicy = { providers: { [key in string]: boolean }, tools: { [key in string]: boolean }, };
 
 export type Language = "ja" | "en";
 

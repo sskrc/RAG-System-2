@@ -16,8 +16,8 @@
 use super::conversion::{conversion_time_limit as time_limit, execute_ffmpeg, get_duration};
 use super::router_job::{Expect, Remote};
 use super::{JobRun, StartError};
-use crate::common::ai_service_client::heavy::{separation_stem_max_bytes, OutputShape};
-use crate::common::ai_service_client::SeparationModel;
+use ai_contract::engine::{separation_stem_max_bytes, OutputShape};
+use ai_contract::engine::SeparationModel;
 use ai_router_client::jobs::{JobKind, JobRequest};
 use ai_router_client::RouterClient;
 use crate::common::arbiter::media::{self, MediaJobClass};
@@ -312,7 +312,7 @@ mod tests {
     use super::super::fake_router::FakeRouter;
     use super::super::{JobState, StartRequest, UserJob, WorkRequest, USER_JOBS_WORK_KIND};
     use super::*;
-    use crate::common::ai_service_client::mock::wav_bytes;
+    use ai_contract::testing::wav_bytes;
     use crate::common::metadata::ROOT_INODE;
     use serde_json::json;
 

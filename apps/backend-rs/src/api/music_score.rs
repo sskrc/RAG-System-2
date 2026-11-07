@@ -24,7 +24,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 /// The longest score drawn, in characters: the longest an engine is sent.
-pub const MAX_SCORE_CHARS: usize = crate::common::ai_service_client::heavy::SCORE_MAX_CHARS;
+pub const MAX_SCORE_CHARS: usize = ai_contract::engine::SCORE_MAX_CHARS;
 
 /// The request's body at most: the text with every character escaped
 /// (`\u0001`, six bytes), and the field around it.
@@ -90,7 +90,7 @@ pub async fn render(_reader: Reader, Json(request): Json<ScoreRenderRequest>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::ai_service_client::mock::SAMPLE_SCORE;
+    use ai_contract::testing::SAMPLE_SCORE;
     use axum::body::{to_bytes, Body};
     use axum::http::Request;
     use tower::ServiceExt;

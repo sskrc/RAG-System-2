@@ -1,5 +1,5 @@
-//! Running the external tools — ffmpeg, ffprobe, magick, pdftotext, soffice,
-//! yt-dlp — so that a wedged or abandoned one is killed and reaped, never left
+//! Running the external tools — ffmpeg, ffprobe, magick, pdftotext, soffice —
+//! so that a wedged or abandoned one is killed and reaped, never left
 //! running (audit stage 11).
 //!
 //! Every runner here puts a time limit on the child and marks it

@@ -15,7 +15,7 @@
 
 use super::router_job::{Expect, Remote};
 use super::JobRun;
-use crate::common::ai_service_client::OutputShape;
+use ai_contract::engine::OutputShape;
 use super::StartError;
 use ai_router_client::engines::UpscaleModel;
 use ai_router_client::jobs::{JobKind, JobRequest};

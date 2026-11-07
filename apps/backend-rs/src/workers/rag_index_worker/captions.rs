@@ -108,7 +108,7 @@ pub(super) async fn analyze_image(
         "role": "user",
         "content": [
             { "type": "text", "text": build_image_caption_prompt(language, context) },
-            rag_core::openai_compat::image_part(rag_core::openai_compat::guess_image_mime(&image), &image),
+            ai_contract::image_message::image_part(ai_contract::image_message::guess_image_mime(&image), &image),
         ],
     })];
     // The model's own way of thinking (a thinking model that leaves its answer empty is a failed caption).
@@ -406,6 +406,6 @@ pub(super) async fn process_caption_batch(backend: &BackendClient, tasks: &[Task
         };
         // A call that failed while the router or its model is away is tried
         // again without being counted (`report_stage_unless_down`).
-        report_stage_unless_down(backend, task, result, router_answers(remote_flags, crate::common::ai_services::ServiceKind::Llm)).await;
+        report_stage_unless_down(backend, task, result, router_answers(remote_flags, ai_contract::ai_services::ServiceKind::Llm)).await;
     }
 }

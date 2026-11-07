@@ -55,7 +55,7 @@ pub(super) struct RemoteFlags {
     pub(super) settings: crate::common::settings::Settings,
     /// The kinds of work the AI-Router token may use, as the router last said
     /// (`services::ai_router::capabilities_of`); what `settings` and `stages` follow.
-    pub(super) offered: crate::common::ai_services::Offered,
+    pub(super) offered: ai_contract::ai_services::Offered,
     /// What the router last said the token has (rows, their states and models).
     pub(super) capabilities: Option<ai_router_client::Capabilities>,
     /// The model stages the switches ask for, each with whether the token may

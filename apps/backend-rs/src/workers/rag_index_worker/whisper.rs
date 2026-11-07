@@ -180,6 +180,6 @@ pub(super) async fn process_whisper_batch(backend: &BackendClient, tasks: &[Task
                 ..Default::default()
             },
         };
-        report_stage_unless_down(backend, task, StageOutput::Transcription(result), router_answers(remote_flags, crate::common::ai_services::ServiceKind::Whisper)).await;
+        report_stage_unless_down(backend, task, StageOutput::Transcription(result), router_answers(remote_flags, ai_contract::ai_services::ServiceKind::Whisper)).await;
     }
 }

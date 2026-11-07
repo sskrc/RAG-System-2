@@ -26,9 +26,9 @@ mod tests {
     use crate::api::shares::{ShareListing, ShareListingTarget};
     use crate::services::speech::SpeechEngine;
     use crate::services::storyboards::StoryboardLayout;
-    use crate::common::ai_service_client::music::{MusicCapabilities, MusicLength, MusicPlan, ScoreDialect};
-    use crate::common::ai_service_client::{EngineAbout, Voice};
-    use crate::common::ai_service_client::heavy::Credit;
+    use ai_contract::music::{MusicCapabilities, MusicLength, MusicPlan, ScoreDialect};
+    use ai_contract::engine::{EngineAbout, Voice};
+    use ai_contract::engine::Credit;
     use crate::api::system::{
         CpuStats, DatabaseStats, FuseBenchmark, HostStats, MemoryStats, MountStats, StorageStats, SystemStats, UsageNode,
     };
@@ -53,8 +53,8 @@ mod tests {
             "// Made from the API's answer types (apps/backend-rs/src/api/response_types.rs)\n\
              // by its test `the_frontend_types_are_generated_from_the_answers`. Not to be\n\
              // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
-             import type { Purpose } from '@rag-system/ai-types/aiSettings';\n\
-             import type { MediaJobSnapshot } from '@rag-system/ai-types/arbiter';\n\n",
+             import type { Purpose } from './settings.generated';\n\
+             import type { MediaJobSnapshot } from './mediaArbiter.generated';\n\n",
         );
         for declaration in [
             // The gallery.

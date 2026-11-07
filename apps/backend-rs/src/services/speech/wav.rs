@@ -68,7 +68,7 @@ pub fn seconds(wav: &[u8]) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::ai_service_client::mock::wav_bytes;
+    use ai_contract::testing::wav_bytes;
 
     #[test]
     fn the_length_of_a_pcm_wav_is_read_and_what_is_not_one_is_refused() {

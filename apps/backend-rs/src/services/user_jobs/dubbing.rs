@@ -18,8 +18,8 @@
 
 use super::router_job::{Expect, Remote};
 use super::JobRun;
-use crate::common::ai_service_client::heavy::separation_stem_max_bytes;
-use crate::common::ai_service_client::OutputShape;
+use ai_contract::engine::separation_stem_max_bytes;
+use ai_contract::engine::OutputShape;
 use crate::common::arbiter::media::{self, MediaJobClass};
 use ai_router_client::jobs::{JobKind, JobRequest};
 use ai_router_client::RouterClient;
@@ -174,7 +174,7 @@ mod tests {
 
     /// The router's stem named `instrumental` is the segment's instrumental.
     fn instrumental_only() -> Behavior {
-        Behavior { outputs: Some(vec![("instrumental.wav".to_string(), "audio/wav".to_string(), crate::common::ai_service_client::mock::wav_bytes(24_000))]), polls_to_finish: 1, ..Behavior::default() }
+        Behavior { outputs: Some(vec![("instrumental.wav".to_string(), "audio/wav".to_string(), ai_contract::testing::wav_bytes(24_000))]), polls_to_finish: 1, ..Behavior::default() }
     }
 
     /// The sound is cut into its minutes (here two seconds), each separated
@@ -258,7 +258,7 @@ mod tests {
         assert_eq!((failed.state, failed.error.as_deref()), (JobState::Failed, Some("The AI engine failed")));
         assert!(!failed.outputs[0].ready);
 
-        router.set(Behavior { polls_to_finish: 1, outputs: Some(vec![("vocals.wav".to_string(), "audio/wav".to_string(), crate::common::ai_service_client::mock::wav_bytes(100))]), ..Behavior::default() });
+        router.set(Behavior { polls_to_finish: 1, outputs: Some(vec![("vocals.wav".to_string(), "audio/wav".to_string(), ai_contract::testing::wav_bytes(100))]), ..Behavior::default() });
         let job = start(&router);
         until("it never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
         let refused = manager.get(&job.id, 7, false).unwrap();

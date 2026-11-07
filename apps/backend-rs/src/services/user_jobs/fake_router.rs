@@ -8,7 +8,7 @@
 //! The router's own work is tried in `ai-router`'s tests; here it is only
 //! what the app does with its answers.
 
-use crate::common::ai_service_client::mock::{png_bytes, wav_bytes, SAMPLE_SCORE};
+use ai_contract::testing::{png_bytes, wav_bytes, SAMPLE_SCORE};
 use axum::extract::{Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};

@@ -17,10 +17,9 @@
 
 use crate::ai_backends::AiAssignments;
 use crate::audit::AuditLevel;
-use crate::config::{AiEndpoint, BackendConfig, BackendType};
+use crate::config::{BackendConfig, BackendType};
 use crate::external_services::ExternalServices;
 use crate::language::Language;
-use crate::llm_bundles::ModelBundle;
 use crate::tool_policy::ToolPolicy;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::HashMap;
@@ -248,61 +247,6 @@ impl SettingValue for Vec<BackendConfig> {
                 backend
             })
             .collect()
-    }
-}
-
-impl SettingValue for Vec<AiEndpoint> {
-    /// Row by row: a malformed row costs that row (PA-115).
-    fn from_env_text(text: &str) -> Result<Self, &'static str> {
-        Ok(crate::config::parse_ai_endpoints(text))
-    }
-
-    fn from_stored(json: &str) -> Result<Self, String> {
-        Ok(crate::config::parse_ai_endpoints(json))
-    }
-
-    fn normalized(self) -> Self {
-        crate::config::normalize_ai_endpoints(self)
-    }
-
-    /// The keys of the OpenAI-compatible rows are taken out. A row that has
-    /// one shows it empty, for the setup page to say it is set.
-    fn redacted(&self) -> Self {
-        self.iter()
-            .cloned()
-            .map(|mut endpoint| {
-                if endpoint.api_key.is_some() {
-                    endpoint.api_key = Some(String::new());
-                }
-                endpoint
-            })
-            .collect()
-    }
-
-    /// A row of the same id keeps its key.
-    fn or_configured(self, configured: &Self) -> Self {
-        self.into_iter()
-            .map(|mut endpoint| {
-                if endpoint.api_key.as_deref().is_none_or(|key| key.trim().is_empty()) {
-                    if let Some(previous) =
-                        endpoint.id.as_ref().and_then(|id| configured.iter().find(|previous| previous.id.as_ref() == Some(id)))
-                    {
-                        endpoint.api_key = previous.api_key.clone();
-                    }
-                }
-                endpoint
-            })
-            .collect()
-    }
-}
-
-impl SettingValue for Vec<ModelBundle> {
-    fn from_env_text(text: &str) -> Result<Self, &'static str> {
-        serde_json::from_str(text).map_err(|_| "a JSON array of bundles ({id, label, members})")
-    }
-
-    fn normalized(self) -> Self {
-        crate::llm_bundles::normalize_model_bundles(self)
     }
 }
 
@@ -776,8 +720,8 @@ impl Settings {
     /// the kind of work it asks for: a service the token may not use takes no
     /// work, whatever its switch says (ai-router-2026-11-01.md C1). For the
     /// code that hands out work; the settings screen shows the switches as saved.
-    pub fn in_effect(&self, offered: &crate::ai_services::Offered) -> Settings {
-        use crate::ai_services::ServiceKind;
+    pub fn in_effect(&self, offered: &ai_contract::ai_services::Offered) -> Settings {
+        use ai_contract::ai_services::ServiceKind;
         let mut effective = self.clone();
         effective.yomitoku_ocr_enabled &= offered.has(ServiceKind::Ocr);
         effective.whisper_transcription_enabled &= offered.has(ServiceKind::Whisper);
@@ -1122,7 +1066,7 @@ mod tests {
     /// its switch says; the switches as saved are what the screen shows.
     #[test]
     fn a_kind_the_router_does_not_offer_takes_no_work() {
-        use crate::ai_services::{Offered, ServiceKind};
+        use ai_contract::ai_services::{Offered, ServiceKind};
         let settings = Settings::default();
         let only_ocr = settings.in_effect(&Offered::of([ServiceKind::Ocr]));
         assert!(only_ocr.yomitoku_ocr_enabled);
@@ -1219,14 +1163,10 @@ mod tests {
     }
 
     /// AR-36: the web app's types of the settings are these, written by this
-    /// test. The AI's part (the endpoint rows, the assignments, the bundles,
-    /// the tool policy, the services' traits and the thinking levels: what the
-    /// chat, the admin screen of the AI-Router and the settings screen all
-    /// read) goes to the workspace package `apps/ai-types`
-    /// (`aiSettings.generated.ts`); the rest to `apps/frontend-web/src/types/
-    /// settings.generated.ts` (ai-types-package-2026-11-01.md). A row added
-    /// here changes a file, and the test fails until the files are written
-    /// again (`RAG_WRITE_GENERATED=1 cargo test --lib --
+    /// test into `apps/frontend-web/src/types/settings.generated.ts`, with the
+    /// two things the admin chooses of the AI here (the assignments and the
+    /// tool policy). A row added here changes the file, and the test fails
+    /// until it is written again (`RAG_WRITE_GENERATED=1 cargo test --lib --
     /// the_frontend_types`) and committed.
     #[test]
     fn the_frontend_types_are_generated_from_the_settings() {
@@ -1241,45 +1181,17 @@ mod tests {
             None => format!("{}\n\n", declaration.replacen("\ntype ", "\nexport type ", 1)),
         };
 
-        // The AI's part.
-        let mut ai = String::from(
+        // RAG-System's own settings, with what the admin chooses of the AI
+        // here (the assignments and the tool policy).
+        let mut out = String::from(
             "// Made from apps/backend-rs/core/src/settings.rs by its test\n\
              // `the_frontend_types_are_generated_from_the_settings`. Not to be edited:\n\
              // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n",
         );
         for declaration in [
-            crate::thinking::ThinkingSupport::decl(&cfg),
-            crate::thinking::ThinkingLevel::decl(&cfg),
-            crate::thinking::ThinkingWire::decl(&cfg),
-            AiEndpoint::decl(&cfg),
-            AiAssignments::decl(&cfg),
-            ModelBundle::decl(&cfg),
-            ToolPolicy::decl(&cfg),
-            crate::ai_services::Family::decl(&cfg),
-            crate::ai_backends::RowField::decl(&cfg),
             crate::ai_backends::Purpose::decl(&cfg),
-            crate::ai_backends::ServiceTraits::decl(&cfg),
-        ] {
-            ai.push_str(&exported(declaration));
-        }
-        ai.push_str(&format!(
-            "/** The services an endpoint row may name (`deploy/ai-services.json`). */\nexport const AI_ENDPOINT_SERVICES = [{}] as const;\n\nexport type AiServiceName = (typeof AI_ENDPOINT_SERVICES)[number];\n\n",
-            crate::ai_services::names().iter().map(|service| format!("'{service}'")).collect::<Vec<_>>().join(", ")
-        ));
-        ai.push_str(&format!(
-            "/** What a row of each service takes, and what the backend does with it (`common::ai_backends::traits`). */\nexport const AI_SERVICE_TRAITS: ServiceTraits[] = {};\n",
-            serde_json::to_string_pretty(&crate::ai_backends::all_traits()).unwrap()
-        ));
-        settle_generated(GeneratedHome::AiTypes, "aiSettings.generated.ts", &ai);
-
-        // The rest: RAG-System's own settings (the AI's rows in `Settings` are the AI package's types).
-        let mut out = String::from(
-            "// Made from apps/backend-rs/core/src/settings.rs by its test\n\
-             // `the_frontend_types_are_generated_from_the_settings`. Not to be edited:\n\
-             // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
-             import type { AiAssignments, ToolPolicy } from '@rag-system/ai-types/aiSettings';\n\n",
-        );
-        for declaration in [
+            AiAssignments::decl(&cfg),
+            ToolPolicy::decl(&cfg),
             Language::decl(&cfg),
             AuditLevel::decl(&cfg),
             Permission::decl(&cfg),

@@ -52,7 +52,7 @@ pub(crate) enum VoiceRefusal {
 /// Whether the composer shows its microphone: voice input is on and AI-Router
 /// can transcribe (ai-feature-availability-2026-10-27.md).
 pub(super) fn voice_input_available(state: &ServerChat) -> bool {
-    state.settings.current().whisper_transcription_enabled && state.liveness.router().serves(crate::common::ai_services::ServiceKind::Whisper)
+    state.settings.current().whisper_transcription_enabled && state.liveness.router().serves(ai_contract::ai_services::ServiceKind::Whisper)
 }
 
 /// The words of one recording of `uid`.
