@@ -49,7 +49,7 @@ pub fn settle_generated(home: GeneratedHome, file: &str, text: &str) {
 pub const TEST_SUPPORT: &str = "#[cfg(any(test, feature = \"test-support\"))]";
 
 /// Whether `path` is a module its parent declares under `#[cfg(test)]`
-/// (`#[cfg(test)] mod fake_turns;`), or inside one: code that only the tests
+/// (`#[cfg(test)] mod fake_chat_server;`), or inside one: code that only the tests
 /// build, which a scan of the production code does not read.
 fn only_for_tests(root: &Path, path: &Path) -> bool {
     let mut file = path.to_path_buf();

@@ -664,6 +664,7 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             post(ai_chat::execute_operation),
         )
         .route("/api/fs/ai/status", get(ai_chat::status))
+        .route("/api/fs/ai/chat/capabilities", get(ai_chat::capabilities))
         .route("/api/fs/ai/embedding/reindex", post(embedding_index::reindex))
         // Reading a text aloud: a short JSON body in, a WAV out.
         .route("/api/fs/ai/speech", post(speech::speak).layer(DefaultBodyLimit::max(speech::BODY_LIMIT)))

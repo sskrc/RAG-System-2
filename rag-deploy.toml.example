@@ -47,7 +47,7 @@ PUBLIC_BIND_ADDRESS = ""
 ## --- チャットサーバー (ai-chat。docs/setup.md「チャットサーバーにつなぐ」) ---
 ## チャットのターンを動かすサーバー。AI-Router とは別に入れ (sskrc/ai-chat)、そこで作ったトークン (aic_...) を渡します。
 ## URL には利用者名・パスワード・問い合わせ (?…)・トークンを入れない (鍵は AI_CHAT_TOKEN に書く)。
-## まだ読む所はありません (チャットを AI-Router からチャットサーバーへ移す段で使う)。
+## URL とトークンの両方が無いと、チャットは使えません (索引・写真・ジョブは AI-Router のもので、動きます)。
 #AI_CHAT_URL = "https://chat.example.com"
 #AI_CHAT_TOKEN = ""            # チャットサーバーのトークン (aic_...)
 ## URL が平文の http:// で、別の機械のときだけ true にする (AI_ROUTER_ALLOW_PLAINTEXT とは別)
@@ -56,7 +56,8 @@ PUBLIC_BIND_ADDRESS = ""
 ## 書かない用途は既定 (chat は AI-Router の最初の束か行。caption と subtitle_translation はチャットのモデルが
 ## 公開 API でない行ならそれ)。caption は複数可で、[] ならキャプションを付けない。
 #AI_ASSIGNMENTS = '{"chat":"chat","caption":["chat","vl"]}'
-## チャットが出すツールの方針: 提供元 (builtin:files・photos・media・web・generate・code・agent、MCP は mcp:<サーバー>) とツールごとの on/off。ツール自身の指定が勝つ。書かないものは on。
+## チャットが出すツールの方針: 提供元 (このアプリのツールの分類 app:files・app:photos、チャットサーバーの builtin:media・web・generate・code・agent、MCP は mcp:<サーバー>) とツールごとの on/off。ツール自身の指定が勝つ。書かないものは on。
+## チャットサーバーのツールを名前で off にしても効きません (提供元を off にするか、チャットサーバーのトークンの方針で外す)。
 #AI_TOOL_POLICY = '{"providers":{"builtin:web":false},"tools":{"web_search":true}}'
 
 [features]

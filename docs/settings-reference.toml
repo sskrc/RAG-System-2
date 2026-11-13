@@ -330,7 +330,7 @@
 ## AI の用途の割り当て (JSON オブジェクト: chat に AI-Router の GET /v1/models の id (行の id か束の名前) を 1 つ、caption・subtitle_translation に id の配列)。AI_ENDPOINTS の表の id ではない。要求は model にその id をそのまま入れ、行・束の解決は AI-Router がする。配列に複数書くと、落ちていない最初の 1 つに頼む。書かない用途は既定 (chat は AI-Router が答えている最初の束か行。caption と subtitle_translation は、チャットのモデルが公開 API でない行ならそれ、そうでなければ公開 API でない最初の行)。caption を [] にするとキャプションを付けない。AI-Router に無い id は飛ばして既定に戻る。読み上げ・音の分離・画像生成・音楽生成は割り当てず、AI-Router が選ぶ
 #AI_ASSIGNMENTS = ""
 
-## チャットが出すツールの方針 (JSON オブジェクト: {"providers": {名前: true/false}, "tools": {名前: true/false}})。providers は提供元 (builtin:files・builtin:photos・builtin:media・builtin:web・builtin:generate・builtin:code・builtin:agent、外部 MCP は mcp:<サーバー名>)、tools はツールの名前 (外部 MCP のツールは mcp__<サーバー>__<ツール>)。ツール自身の指定が提供元の指定に勝つ。書かないものは on。出すツールを減らすだけで、各ツールの設定のスイッチ (code_sandbox_enabled など) と MCP の allowTools・denyTools が先に効く。設定画面には出さない
+## チャットが出すツールの方針 (JSON オブジェクト: {"providers": {名前: true/false}, "tools": {名前: true/false}})。providers は提供元 (このアプリ自身のツールの分類 app:files・app:photos、チャットサーバーの builtin:media・builtin:web・builtin:generate・builtin:code・builtin:agent、チャットサーバーの MCP は mcp:<サーバー名>)、tools はツールの名前 (チャットサーバーの MCP のツールは mcp__<サーバー>__<ツール>)。ツール自身の指定が提供元の指定に勝つ。書かないものは on。出すツールを減らすだけで、チャットサーバーのツールはアプリのトークンの方針が許す中でしか出ない (提供元を off にするか、off の提供元のうち 1 つを名前で残すかで、on の提供元から 1 つだけ外すのはチャットサーバーのトークンの方針で行う。チャットサーバーのツールを名前で off にしても効かず、ログに警告が出る)。提供元を off にしていて、チャットサーバーの答えがまだ無い間は、ターンを断る。設定画面には出さない
 #AI_TOOL_POLICY = ""
 
 ## 埋め込みベクトルの次元数

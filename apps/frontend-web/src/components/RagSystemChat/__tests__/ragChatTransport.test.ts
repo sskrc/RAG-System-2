@@ -34,16 +34,19 @@ describe('RAG-System as the chat transport', () => {
         expect(attachmentUrl('att-2')).toBe('/api/fs/ai/chat/attachments/att-2');
     });
 
-    // RAG-System's backend has no answer of the chat server's capabilities: the chat is
-    // told so without a request, and says the general sentence in "what it can do".
-    it('has no capabilities of a turn to answer, and asks nobody', async () => {
-        const fetch = vi.fn();
-        vi.stubGlobal('fetch', fetch);
-        const refused = await ragChatTransport.fetchCapabilities({ timeoutMs: 10 }).catch((error: unknown) => error);
+    // What a turn can do is asked of the app's own backend, which passes on what the chat
+    // server last said: the browser asks the chat server nothing itself.
+    it('asks its own backend for the capabilities of a turn', async () => {
+        const capabilities = { server: { name: 'ai-chat', version: '0.1.0' }, tools: { providers: {}, off: [], names: ['web_search'] } };
+        const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: capabilities });
+        await expect(ragChatTransport.fetchCapabilities({ timeoutMs: 10 })).resolves.toBe(capabilities);
+        expect(get).toHaveBeenCalledWith('/api/fs/ai/chat/capabilities', { timeout: 10 });
+        // With no chat server the backend answers 503: the chat is told as it reads a failure.
+        get.mockRejectedValueOnce(new ApiError({ kind: 'server', status: 503, message: 'chat_unavailable' }));
+        const refused = await ragChatTransport.fetchCapabilities().catch((error: unknown) => error);
         expect(refused).toBeInstanceOf(ChatTransportError);
-        // Its own refusal, not a failed request's (which would carry the client's words, a status or a cause).
-        expect(refused).toMatchObject({ message: 'RAG-System does not answer the capabilities of a turn', status: undefined, cause: undefined });
-        expect(fetch).not.toHaveBeenCalled();
+        expect(refused).toMatchObject({ status: 503 });
+        get.mockRestore();
     });
 
     it('saves a file of the conversation into the folder chosen, and answers where the server put it', async () => {

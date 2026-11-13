@@ -378,7 +378,7 @@ pub(super) async fn grep_files_impl(
         .iter()
         .filter(|hit| seen.insert(hit.path.clone()))
         .take(20)
-        .map(|hit| build_file_source(&hit.path, &hit.name, &hit.uuid, "file", Some(hit.size)))
+        .map(|hit| build_file_source(&hit.path, &hit.name, &hit.uuid, "file", Some(hit.size), None))
         .collect();
     result.source_count = Some(stats.files_matched);
     result.file_count = Some(stats.files_scanned);

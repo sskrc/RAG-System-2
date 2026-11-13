@@ -1,30 +1,42 @@
-//! The cards AI-Router stopped a turn for, as this side keeps them
-//! (chat-on-ai-router-2026-11-01.md).
+//! The cards the chat server stopped a turn for, as this side keeps them
+//! (ai-chat-turns-s3-2026-11-13.md).
 //!
-//! The router keeps the card (its own table, for a period: the token's and the
-//! end user's). This side keeps what it needs to answer the user's click: which
-//! turn the card is of (the answer is sent to that turn), and for a card of
-//! our own tools (the files') what runs on the click. They are in the table
-//! the cards of the loop were in (`ai_chat_pending_operations`), so a restart
-//! of this server leaves the card where it was.
+//! The chat server keeps the card (its own table, for a period: the holder's).
+//! This side keeps what it needs to answer the user's click: which turn the card
+//! is of (the decision is sent to that turn), and for a card of our own tools
+//! (the files') what runs on the click. They are in the table of the cards
+//! waiting for a click (`ai_chat_pending_operations`), by the user who owns
+//! them, so a restart of this server leaves the card where it was, and a card
+//! is taken by its owner alone.
+//!
+//! Who is responsible for what, with a card of our own tools:
+//!
+//! - the chat server decides *whether* a call is a card (the tool's `approval`,
+//!   the conversation's reads, the user's "always allow" and "full access" when
+//!   the token may skip confirmations), shows it, and keeps the user's decision;
+//! - this side decides *what runs*, and checks it when it runs: `Preview` pins
+//!   the operation (the file by uuid and SHA-256, whether it was there, what
+//!   would be made: `operation_ref`), and `Execute` runs what was pinned through
+//!   the same safety layer whoever let it run (`safety.rs`: the file read
+//!   before an edit, unchanged since the card, a backup first). An `Execute` that
+//!   brings a mark runs only an operation this side issued (a `Preview` of the
+//!   same turn, or the card the user just approved), with the tool and the
+//!   arguments it was issued with (`chat_turn::Issued`): a mark the chat server
+//!   made up, or one of another turn or user, runs nothing.
 //!
 //! A card of our own tools runs on the click, here, as it always did: the user
 //! sees what it did at once, and a failure puts the card back to be answered
-//! again. What it said is kept (`ran`) for the router's `Execute` that the
+//! again. What it said is kept (`ran`) for the chat server's `Execute` that the
 //! decision then causes, which gets the same answer without the files being
-//! changed twice. A card of the router's own (a web search, an MCP call, a
-//! delegation) runs when the decision reaches the router.
+//! changed twice. A card of the chat server's own (a web search, an MCP call, a
+//! delegation) runs when the decision reaches the chat server.
 
 use super::*;
 use crate::stores::ai_chat_store::PendingTake;
 use std::sync::Mutex as StdMutex;
 
-/// The `kind` of the record, so one is never taken for an operation of the
-/// shapes the loop stored here before.
-pub(super) const ROUTER_CARD_KIND: &str = "router_card";
-
 /// What a click on a card of our own tools runs.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct HostRef {
     pub tool: String,
     pub call_id: String,
@@ -32,15 +44,14 @@ pub(super) struct HostRef {
     pub operation_ref: Option<String>,
 }
 
-/// A card of a turn on the router, as this side keeps it.
+/// A card of a turn on the chat server, as this side keeps it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct CardRecord {
     pub operation_id: String,
-    pub kind: String,
-    /// The router's turn the card was made in: the decision goes to it.
+    /// The chat server's turn the card was made in: the decision goes to it.
     pub turn_id: String,
-    /// The router's kind of the card (`host_tool`, `web_search`, `ask_user`...).
-    pub router_kind: String,
+    /// The chat server's kind of the card (`host_tool`, `web_search`, `ask_user`...).
+    pub server_kind: String,
     pub approval_key: String,
     /// Set for a card of our own tools.
     #[serde(default)]
@@ -59,7 +70,7 @@ fn ttl_seconds(state: &ServerChat) -> i64 {
 pub(super) fn keep(state: &ServerChat, uid: u32, session_id: Option<&str>, record: &CardRecord) {
     let Ok(operation) = serde_json::to_value(record) else { return };
     if let Err(error) = state.pending.put(&record.operation_id, uid, session_id, &operation, ttl_seconds(state), MAX_PENDING_OPERATIONS_PER_USER) {
-        tracing::warn!(%error, operation_id = record.operation_id, "AI chat: keeping a card of the router failed");
+        tracing::warn!(%error, operation_id = record.operation_id, "AI chat: keeping a card of the chat server failed");
     }
 }
 
@@ -68,9 +79,6 @@ pub(super) fn keep(state: &ServerChat, uid: u32, session_id: Option<&str>, recor
 pub(super) fn take(state: &ServerChat, uid: u32, operation_id: &str) -> Result<(CardRecord, Option<String>), String> {
     let (operation, session_id) = take_pending(state, operation_id, uid)?;
     let record: CardRecord = serde_json::from_value(operation).map_err(|_| "この確認待ち操作は、いまの仕組みで作られたものではありません。AI に再度依頼して新しい確認待ち操作を作成してください。".to_string())?;
-    if record.kind != ROUTER_CARD_KIND {
-        return Err("この確認待ち操作は、いまの仕組みで作られたものではありません。AI に再度依頼して新しい確認待ち操作を作成してください。".to_string());
-    }
     Ok((record, session_id))
 }
 
@@ -101,7 +109,7 @@ const FAILED_CLICK_TTL: std::time::Duration = std::time::Duration::from_secs(60 
 const FAILED_CLICKS_PER_USER: usize = 200;
 
 /// What the click on a card that failed to run said, by user and card, for the
-/// turn that follows (`router_turn::failed_run_note`). In the chat's state.
+/// turn that follows (`chat_turn::failed_run_note`). In the chat's state.
 #[derive(Default)]
 pub(crate) struct FailedClicks(StdMutex<HashMap<(u32, String), (Instant, String)>>);
 
@@ -130,8 +138,8 @@ impl FailedClicks {
 }
 
 /// The key a card's run is kept under: the id our tool's `Preview` gave the
-/// operation, which `operation_ref` holds (it is what the router's `Execute`
-/// brings back).
+/// operation, which `operation_ref` holds (it is what the chat server's
+/// `Execute` brings back).
 fn ran_key(operation_ref: &str) -> Option<String> {
     let pinned: Value = serde_json::from_str(operation_ref).ok()?;
     pinned.get("operation_id").and_then(Value::as_str).map(|id| format!("ran:{id}"))
@@ -185,9 +193,8 @@ mod tests {
     fn a_record_keeps_what_runs_on_the_click() {
         let record = CardRecord {
             operation_id: "o".into(),
-            kind: ROUTER_CARD_KIND.into(),
             turn_id: "t".into(),
-            router_kind: "host_tool".into(),
+            server_kind: "host_tool".into(),
             approval_key: "host:app:write_file".into(),
             host: Some(HostRef { tool: "write_file".into(), call_id: "c".into(), arguments: json!({}), operation_ref: None }),
             questions: None,

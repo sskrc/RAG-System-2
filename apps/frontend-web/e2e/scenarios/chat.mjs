@@ -275,9 +275,9 @@ const traceConversation = conversation('c-trace', '議事録の集計とグラ�
       { type: 'tool_start', tool: 'video_frames', call_id: 'c4', step: 5, label: 'video_frames', detail: '/videos/定例-1013.mp4' },
       { type: 'tool_result', tool: 'video_frames', call_id: 'c4', step: 5, label: 'video_frames', detail: '/videos/定例-1013.mp4', summary: '3 枚の場面を取り出しました', duration_ms: 2210,
         figures: [
-          { id: 'att-frame-1', name: 'frame_0012.png', mime: 'image/png', size: 506, seconds: 12, label: '0:12', source_uuid: UUID(901) },
-          { id: 'att-frame-2', name: 'frame_0045.png', mime: 'image/png', size: 506, seconds: 45, label: '0:45', source_uuid: UUID(901) },
-          { id: 'att-frame-3', name: 'frame_0120.png', mime: 'image/png', size: 506, seconds: 120, label: '2:00', source_uuid: null },
+          { id: 'att-frame-1', name: 'frame_0012.png', mime: 'image/png', size: 506, seconds: 12, label: '0:12' },
+          { id: 'att-frame-2', name: 'frame_0045.png', mime: 'image/png', size: 506, seconds: 45, label: '0:45' },
+          { id: 'att-frame-3', name: 'frame_0120.png', mime: 'image/png', size: 506, seconds: 120, label: '2:00' },
         ] },
     ],
   }),
@@ -398,22 +398,22 @@ const mediaConversation = conversation('c-media', '動画の変換と画像検�
       { type: 'tool_start', tool: 'ffmpeg_convert', call_id: 'm1', step: 1, label: 'ffmpeg_convert', detail: '/videos/定例-1020.mov → mp4' },
       { type: 'tool_result', tool: 'ffmpeg_convert', call_id: 'm1', step: 1, summary: '3 件の変換ジョブを登録しました', duration_ms: 96,
         jobs: [
-          { job_id: 'job-ok', kind: 'conversion', source: '/videos/会議-1013.mov', output_name: '会議-1013.mp4', save_to_storage: true },
-          { job_id: 'job-fail', kind: 'conversion', source: '/videos/broken.avi', output_name: 'broken.mp4', save_to_storage: true },
-          { job_id: 'job-gone', kind: 'conversion', source: '/videos/とても長い名前の会議の録画ファイル-2026-10-06-午後の部.mkv', output_name: 'とても長い名前の会議の録画ファイル-2026-10-06-午後の部.mp4', save_to_storage: true },
+          { job_id: 'job-ok', kind: 'conversion', source: '/videos/会議-1013.mov', output_name: '会議-1013.mp4', save_to_app: true },
+          { job_id: 'job-fail', kind: 'conversion', source: '/videos/broken.avi', output_name: 'broken.mp4', save_to_app: true },
+          { job_id: 'job-gone', kind: 'conversion', source: '/videos/とても長い名前の会議の録画ファイル-2026-10-06-午後の部.mkv', output_name: 'とても長い名前の会議の録画ファイル-2026-10-06-午後の部.mp4', save_to_app: true },
         ] },
       { type: 'tool_result', tool: 'yt_dlp_download', call_id: 'm3', step: 2, label: 'yt_dlp_download', detail: 'https://www.youtube.com/watch?v=example', summary: '2 件を一時ダウンロードにしました', duration_ms: 15400,
-        uploaded_count: 2, save_to_storage: false, download_ready: true, download_url: '/api/fs/ai/downloads/dl-1' },
+        uploaded_count: 2, save_to_app: false, download_ready: true, download_url: '/api/fs/ai/downloads/dl-1' },
       { type: 'tool_error', tool: 'yt_dlp_download', call_id: 'm4', step: 2, label: 'yt_dlp_download', detail: 'https://example.com/private', error: 'HTTP Error 403: Forbidden', duration_ms: 820 },
       { type: 'tool_result', tool: 'image_upscale', call_id: 'm5', step: 3, label: 'image_upscale', detail: '/photos/whiteboard.png', summary: '画像の高解像度化を開始しました。', duration_ms: 64,
         auto_approved: 'full_access', operation_result: { target: { path: '/photos/whiteboard_x4.png' } },
-        jobs: [{ job_id: 'job-up', kind: 'upscale', source: '/photos/whiteboard.png', output_name: 'whiteboard_x4.png', save_to_storage: true }] },
+        jobs: [{ job_id: 'job-up', kind: 'upscale', source: '/photos/whiteboard.png', output_name: 'whiteboard_x4.png', save_to_app: true }] },
       { type: 'tool_result', tool: 'separate_audio', call_id: 'm8', step: 3, label: 'separate_audio', detail: '/music/夕焼け.mp3', summary: '音を分け始めました。', duration_ms: 51,
         auto_approved: 'full_access', operation_result: { target: { path: '/music' } },
-        jobs: [{ job_id: 'job-sep', kind: 'separation', source: '/music/夕焼け.mp3', output_name: '夕焼け_(Vocals).mp3', save_to_storage: true }] },
+        jobs: [{ job_id: 'job-sep', kind: 'separation', source: '/music/夕焼け.mp3', output_name: '夕焼け_(Vocals).mp3', save_to_app: true }] },
       { type: 'tool_result', tool: 'generate_image', call_id: 'm9', step: 4, label: 'generate_image', detail: '会議室, 朝の光', summary: '生成が終わりました (1 枚)。', duration_ms: 41200,
         auto_approved: 'full_access', operation_result: { target: { path: '/生成' } },
-        jobs: [{ job_id: 'job-gen', kind: 'image-generation', source: '/生成', output_name: '会議室のイメージ.png', save_to_storage: true }] },
+        jobs: [{ job_id: 'job-gen', kind: 'image-generation', source: '/生成', output_name: '会議室のイメージ.png', save_to_app: true }] },
       { type: 'tool_result', tool: 'generate_image', call_id: 'm10', step: 4, label: 'generate_image', detail: '会議室のレイアウト, 2 案', duration_ms: 38400,
         generated: [
           { id: 'att-img-1', name: 'レイアウト案-1.png', mime: 'image/png', size: 1280 },
@@ -437,7 +437,30 @@ const mediaConversation = conversation('c-media', '動画の変換と画像検�
   }),
 ]);
 
-const pf = (path, uuid, extra = {}) => ({ path, filename: path.split('/').pop(), ...(uuid ? { uuid } : {}), ...extra });
+// A file of the app's as the backend writes its row (`app_file_row` of ai_chat/fs_helpers.rs): the
+// chat's fields (`id`: the inode's number, `name`, `kind`, `size`, `place`, `note`) and the app's own
+// (`uuid`, `content_version`, `path`). A path that did not resolve is no row at all.
+let nextIno = 7000;
+// `GET /v1/capabilities` of the chat server (section 7 of ai-chat's chat protocol), without the app token's id and name.
+const CAPABILITIES = {
+  server: { name: 'ai-chat', version: '0.1.0' },
+  token: { rate_per_minute: 600, concurrency: 8, concurrency_per_user: 3, files_bytes: 2 ** 30, files_bytes_per_user: 2 ** 28, files_ttl_seconds: 3600, max_file_bytes: 2 ** 28, skip_confirmation: true },
+  router: { state: 'up', checked_at: 1 },
+  connections: [{ name: 'router', kind: 'ai_router', state: 'up', checked_at: 1 }],
+  rows: [{ id: 'router/qwen3:14b', name: 'qwen3:14b', connection: 'router', label: 'Qwen3 14B', kind: 'row', state: 'up', external: false, context_length: 32768, images: true, tools: true }],
+  services: [{ kind: 'whisper', state: 'up' }, { kind: 'upscale', state: 'up' }, { kind: 'separation', state: 'down' }, { kind: 'image-gen', state: 'up' }, { kind: 'music', state: 'unavailable' }, { kind: 'search', state: 'up' }],
+  tools: {
+    providers: { 'builtin:web': true, 'builtin:media': true, 'builtin:generate': true, 'builtin:code': true, 'builtin:agent': true },
+    off: [],
+    names: ['web_search', 'http_request', 'yt_dlp_info', 'yt_dlp_download', 'media_transcript', 'video_frames', 'ffmpeg_convert', 'image_upscale', 'generate_image', 'run_code', 'create_simulation', 'task', 'todo_write', 'ask_user'],
+  },
+  mcp_servers: [],
+};
+
+const pf = (path, uuid, { is_dir, ...extra } = {}) => ({
+  id: String(++nextIno), name: path.split('/').pop(), place: path.split('/').slice(0, -1).join('/') || '/',
+  uuid, content_version: 1, path, ...(is_dir ? { kind: 'folder' } : {}), ...extra,
+});
 const filesConversation = conversation('c-files', '写真と資料を探す', [
   U('2026 年の写真を見せて'),
   A('2026 フォルダの写真と動画です。', {
@@ -458,7 +481,6 @@ const filesConversation = conversation('c-files', '写真と資料を探す', [
       pf('/docs/予算/archive', UUID(713), { note: '見つかった資料', is_dir: true }),
       pf('/shared/とても長い名前の共有フォルダ/さらに深いフォルダ/2025-予算の比較表-最終版-修正済み.xlsx', UUID(714), { note: '見つかった資料', size: 64000 }),
       pf('/photos/2026/会議室.png', UUID(721), { note: '関係する画像', size: 506 }),
-      pf('/missing/まだ見つからないファイル.txt', null, { note: '関係する画像' }),
     ],
   }),
 ]);
@@ -515,6 +537,8 @@ const chatRoutes = ({ active, hits = [], status = AI_STATUS }) => async (url, re
     return json({ error: 'not_found' }, 404);
   }
   if (p === '/api/fs/ai/status') return json(status);
+  // What a turn can do: the chat server's capabilities, as the backend passes them on (ai_chat/status_payload.rs).
+  if (p === '/api/fs/ai/chat/capabilities') return json(CAPABILITIES);
   if (p === '/api/fs/ai/chat/preferences' && request.method === 'GET') return json(CHAT_PREFERENCES);
   if (p === '/api/fs/ai/chat/search') return json({ hits: (url.searchParams.get('q') || '').trim() ? hits : [] });
   if ((m = p.match(/^\/api\/fs\/ai\/chat\/attachments\/([^/]+)$/))) {

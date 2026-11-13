@@ -725,15 +725,52 @@ pub(super) fn prepare_edit_lines_text(
     Ok((updated, start_line, end_line))
 }
 
+/// A file of the app's as the chat's screen names one (`AppFile` of the chat's
+/// UI): `id`, `name`, `kind`, `size`, `place` and `note` are the chat's fields,
+/// the rest are this app's own, which the chat hands back to the app's pieces
+/// as they are (`uuid` opens it in the explorer and the viewer,
+/// `content_version` lets a thumbnail ask again, `path` is where it is).
+///
+/// The id is the inode's number, as text. The ids the chat is given are of
+/// three kinds, each in a place of its own, so they never meet:
+/// a file of the app's (these rows: the inode's number), a file a job made
+/// (`ChatJobOutput.id`: the file's uuid, which the screen reads at the files'
+/// route), and a file of the conversation (the chat's own id, read at the
+/// attachments' route).
+pub(super) fn app_file_row(inode: &Inode, path: &str, note: &str) -> Value {
+    let place = FsPath::new(path).parent().and_then(|parent| parent.to_str()).filter(|parent| !parent.is_empty()).unwrap_or("/");
+    let mut row = json!({
+        "id": inode.id.to_string(),
+        "name": inode.name,
+        "size": inode.size,
+        "place": place,
+        "uuid": inode.file_uuid,
+        "content_version": inode.content_version,
+        "path": path,
+    });
+    if inode.kind == FileKind::Directory {
+        row["kind"] = json!("folder");
+    }
+    if !note.trim().is_empty() {
+        row["note"] = json!(trim_text(note, 240));
+    }
+    row
+}
+
+/// A file a tool's answer drew on (`sources`), as the screen keeps it: a file of
+/// the app's by its id when the tool had the inode at hand (`ino`), with what the
+/// search said of it.
 pub(super) fn build_file_source(
     path: &str,
     filename: &str,
     uuid: &str,
     kind: &str,
     size: Option<u64>,
+    ino: Option<u64>,
 ) -> Value {
-    json!({
+    let mut source = json!({
         "source_key": format!("{path}:file_tool"),
+        "name": filename,
         "filename": filename,
         "uuid": uuid,
         "path": path,
@@ -745,31 +782,20 @@ pub(super) fn build_file_source(
         "relevance": 1.0,
         "match_reason": "file_tool",
         "size": size.unwrap_or(0),
-    })
+    });
+    if let Some(ino) = ino {
+        source["id"] = json!(ino.to_string());
+    }
+    source
 }
 
-/// One card of `present_files`. The inode's id and content version go with
-/// it so the card's thumbnail can wait for the worker: a file written in the
-/// same turn has none yet, and the worker's `attributes_changed` names the
-/// inode (present-files-thumbnail-2026-10-23.md).
-pub(super) fn build_presented_file(
-    path: &str,
-    inode: Option<&Inode>,
-    note: &str,
-    source: &str,
-) -> Value {
-    json!({
-        "ino": inode.map(|i| i.id),
-        "content_version": inode.map(|i| i.content_version),
-        "path": path,
-        "filename": inode.map(|i| i.name.clone()).unwrap_or_else(|| FsPath::new(path).file_name().and_then(|s| s.to_str()).unwrap_or(path).to_string()),
-        "uuid": inode.map(|i| i.file_uuid.as_str()).unwrap_or_default(),
-        "kind": inode.map(|i| format!("{:?}", i.kind)).unwrap_or_else(|| "File".to_string()),
-        "size": inode.map(|i| i.size).unwrap_or(0),
-        "is_dir": inode.map(|i| i.kind == FileKind::Directory).unwrap_or(false),
-        "note": if note.trim().is_empty() { String::new() } else { trim_text(note, 240) },
-        "source": source,
-    })
+/// One card of `present_files`: the file as the chat's screen names it
+/// ([`app_file_row`]). The inode's id and content version go with it so the
+/// card's thumbnail can wait for the worker: a file written in the same turn
+/// has none yet, and the worker's `attributes_changed` names the inode
+/// (present-files-thumbnail-2026-10-23.md).
+pub(super) fn build_presented_file(path: &str, inode: &Inode, note: &str) -> Value {
+    app_file_row(inode, path, note)
 }
 
 /// What `inspect_file` tells the model: names it can repeat to the user, not
@@ -1752,31 +1778,25 @@ beta = 20
             xattrs: Default::default(),
             symlink_target: None,
         };
-        let item = build_presented_file("/work/graph.png", Some(&inode), "", "present_files");
-        assert_eq!(item.get("ino").and_then(Value::as_u64), Some(42));
-        assert_eq!(item.get("content_version").and_then(Value::as_u64), Some(3));
-        let missing = build_presented_file("/work/none.png", None, "", "present_files");
-        assert!(missing.get("ino").is_some_and(Value::is_null));
-    }
+        let item = build_presented_file("/work/graph.png", &inode, "");
+        // The chat's fields: the inode's number as the id, the name, the size, the folder.
+        assert_eq!((item["id"].as_str(), item["name"].as_str(), item["size"].as_u64(), item["place"].as_str()), (Some("42"), Some("graph.png"), Some(10), Some("/work")));
+        // The app's own, which the chat hands back as they are.
+        assert_eq!((item["uuid"].as_str(), item["content_version"].as_u64(), item["path"].as_str()), (Some("uuid-42"), Some(3), Some("/work/graph.png")));
+        assert!(item.get("kind").is_none() && item.get("note").is_none(), "a file says no kind (the screen reads its name), and no empty note: {item}");
+        for gone in ["ino", "filename", "is_dir", "source"] {
+            assert!(item.get(gone).is_none(), "{gone} is not a field of the row: {item}");
+        }
 
-    #[test]
-    fn presented_file_keeps_note_and_source() {
-        let note = "a".repeat(300);
-        let item = build_presented_file("/docs/report.txt", None, &note, "present_files");
-        assert_eq!(
-            item.get("path").and_then(Value::as_str),
-            Some("/docs/report.txt")
-        );
-        assert_eq!(
-            item.get("source").and_then(Value::as_str),
-            Some("present_files")
-        );
-        assert_eq!(
-            item.get("note")
-                .and_then(Value::as_str)
-                .map(|value| value.chars().count()),
-            Some(240)
-        );
+        let folder = Inode { kind: FileKind::Directory, name: "work".to_string(), ..inode.clone() };
+        let row = build_presented_file("/work", &folder, &"a".repeat(300));
+        assert_eq!((row["kind"].as_str(), row["place"].as_str()), (Some("folder"), Some("/")));
+        assert_eq!(row["note"].as_str().map(|note| note.chars().count()), Some(240));
+
+        // A source says the file's id when the tool had the inode, and its name either way.
+        let with = build_file_source("/work/graph.png", "graph.png", "uuid-42", "file", Some(10), Some(42));
+        assert_eq!((with["id"].as_str(), with["name"].as_str()), (Some("42"), Some("graph.png")));
+        assert!(build_file_source("/work/graph.png", "graph.png", "uuid-42", "file", None, None).get("id").is_none());
     }
 }
 

@@ -195,7 +195,7 @@ mod tests {
     use serde_json::json;
 
     fn router(rows: serde_json::Value, bundles: serde_json::Value) -> Capabilities {
-        let mut value = crate::ai_chat::fake_turns::capabilities();
+        let mut value = crate::services::fake_router::llm_capabilities();
         value["rows"] = rows;
         value["bundles"] = bundles;
         serde_json::from_value(value).unwrap()

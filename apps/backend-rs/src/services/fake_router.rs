@@ -79,6 +79,20 @@ impl Script {
     }
 }
 
+/// `GET /v1/capabilities` of a router with models to assign: one LLM row and one bundle.
+pub(crate) fn llm_capabilities() -> Value {
+    json!({
+        "router": {"version": "0.1.0"},
+        "token": {"id": "t", "name": "rag-system", "default_class": "interactive", "max_class": "batch",
+                  "classes": ["interactive", "user_job", "batch"], "concurrency": {"interactive": 4, "user_job": 2, "batch": 2},
+                  "rate_per_minute": 600, "external_providers": false, "files_bytes": 1 << 30, "files_ttl_seconds": 3600},
+        "services": [{"kind": "llm", "state": "up", "rows": 1, "up": 1}],
+        "rows": [{"id": "gemma", "service": "ollama", "kind": "llm", "state": "up", "external": false, "model": "gemma4:e4b", "label": "Gemma", "images": true, "context_length": 8192}],
+        "bundles": [{"name": "assistant", "label": "アシスタント", "state": "up", "rows": 1, "up": 1, "external": false, "images": true, "context_length": 8192}],
+        "tools": {"providers": {"builtin:web": true, "builtin:media": true}, "off": []}
+    })
+}
+
 /// `GET /v1/capabilities` for rows `(kind, id, model)`, all up.
 pub fn capabilities(rows: &[(&str, &str, Option<&str>)]) -> Value {
     let mut kinds: Vec<&str> = rows.iter().map(|row| row.0).collect();

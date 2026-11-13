@@ -1,18 +1,18 @@
-//! What the screen is sent of what AI-Router streams of a turn
-//! (chat-on-ai-router-2026-11-01.md).
+//! What the screen is sent of what the chat server streams of a turn
+//! (ai-chat-turns-s3-2026-11-13.md).
 //!
-//! The screen reads the events the loop made when the loop ran in this
-//! process (`ai_host_contract::LoopEvent` and `ToolResult`). AI-Router says the same events with
-//! three differences (ai-types-turn-events-2026-11-01.md), taken up here and
-//! nowhere else:
+//! The screen reads this server's own stream, in the events it has always read
+//! (`ai_host_contract::LoopEvent` and `ToolResult`). The chat server says the
+//! same events with three differences (`docs/chat-protocol.md` 3.2), taken up
+//! here and nowhere else:
 //!
 //! - `content` is `draft_token` (a step's text, which `step` says) or `token`
 //!   (an error told as the answer, the limit reached);
 //! - `tool_end` is `tool_result` or `tool_error` (`ok` says which), and the
 //!   card of a call comes as an event of its own after it (`approval_required`,
 //!   `ask_user`) where the screen has it on the result (`pending_operation`);
-//! - `session`, `metadata` and `done` are not the router's: the turn's driver
-//!   makes them, from what the turn's end holds.
+//! - `session`, `metadata` and `done` are not the chat server's: the turn's
+//!   driver makes them, from what the turn's end holds.
 //!
 //! The ledger keeps what the conversation's row holds of the turn: the trace
 //! of the calls, drawn again by a reload.
@@ -20,7 +20,7 @@
 use super::*;
 
 /// The events a turn's screen is sent, and what the row holds, made of the
-/// router's events one at a time.
+/// chat server's events one at a time.
 #[derive(Default)]
 pub(super) struct Ledger {
     /// The calls of the turn as the screen has them (`tool_start`, the
@@ -33,10 +33,10 @@ pub(super) struct Ledger {
     held: Option<Value>,
 }
 
-/// A card the router stopped the turn for, in the shape the screen draws it.
+/// A card the chat server stopped the turn for, in the shape the screen draws it.
 pub(super) struct CardSeen {
     pub operation_id: String,
-    /// The router's kind of the card: `host_tool` for a tool of ours, else
+    /// The chat server's kind of the card: `host_tool` for a tool of ours, else
     /// the harness's own (`web_search`, `mcp_call`, `ask_user`, ...).
     pub kind: String,
     pub approval_key: String,
@@ -45,7 +45,7 @@ pub(super) struct CardSeen {
 }
 
 impl Ledger {
-    /// The screen's events for one event of the router, in order. `card` makes
+    /// The screen's events for one event of the chat server, in order. `card` makes
     /// the pending operation the screen is shown of a card (it also keeps the
     /// card for the click, so it is the driver's).
     pub fn screen(&mut self, event: &Value, card: &mut dyn FnMut(CardSeen) -> Value) -> Vec<Value> {
@@ -106,7 +106,7 @@ impl Ledger {
                 Some(event)
             }
             "thinking" | "tool_draft" | "context" | "todo" | "status" | "subagent_start" | "subagent_done" => Some(without_seq(event.clone())),
-            // What the router says of the turn itself is the driver's.
+            // What the chat server says of the turn itself is the driver's.
             _ => None,
         }
     }
@@ -118,7 +118,7 @@ fn retype(event: &mut Value, to: &str) {
     }
 }
 
-/// The router numbers every event of a turn (`seq`, to follow it again from);
+/// The chat server numbers every event of a turn (`seq`, to follow it again from);
 /// the screen's events carry no number.
 fn without_seq(mut event: Value) -> Value {
     if let Some(fields) = event.as_object_mut() {
@@ -144,13 +144,20 @@ fn card_seen(event: &Value, kind: &str) -> CardSeen {
     }
 }
 
-/// A router's `tool_end` as the loop's result event: `ok` is which of the two
+/// A `tool_end` of the chat server's as the screen's result event: `ok` is which of the two
 /// the loop made, and the card, if there is one, rides on it.
 pub(super) fn tool_result_of(end: Value, pending: Option<Value>) -> Value {
     let mut result = without_seq(end);
     let ok = result.get("ok").and_then(Value::as_bool).unwrap_or_else(|| result.get("error").is_none_or(Value::is_null));
     if let Some(fields) = result.as_object_mut() {
         fields.remove("ok");
+        // The files `copy_to_chat` handed over are files of the folders, which the
+        // screen has as the call's sources: the chat server's rows of its copies
+        // (`generated`) name ids this server keeps no file for, so a card drawn
+        // of one would open nothing.
+        if fields.get("tool").and_then(Value::as_str) == Some(super::chat_turn_files::COPY_TO_CHAT) {
+            fields.remove("generated");
+        }
         if let Some(pending) = pending {
             fields.insert("pending_operation".to_string(), pending);
         }
@@ -175,7 +182,7 @@ pub(super) fn question_operation(seen: &CardSeen) -> Value {
 
 /// What the screen is shown of a card of the harness's own (a web search, an
 /// MCP call, a delegation): the fields it has always read, made of the generic
-/// card the router sends.
+/// card the chat server sends.
 pub(super) fn builtin_operation(seen: &CardSeen) -> Value {
     let card = &seen.card;
     let text = |key: &str| card.get(key).and_then(Value::as_str).unwrap_or_default();
@@ -200,7 +207,7 @@ pub(super) fn builtin_operation(seen: &CardSeen) -> Value {
 
 /// What the screen is shown of a card of one of our own tools (the files'):
 /// the operation `Preview` made, which the screen has always been given, under
-/// the router's id of the card and its key.
+/// the chat server's id of the card and its key.
 pub(super) fn own_operation(seen: &CardSeen) -> Option<Value> {
     let mut shown = seen.card.get("fields").filter(|fields| fields.get("kind").is_some())?.clone();
     let fields = shown.as_object_mut()?;
@@ -219,10 +226,10 @@ mod tests {
         builtin_operation(&card)
     }
 
-    /// The router's names are the screen's: a step's text is a draft, the
+    /// The chat server's names are the screen's: a step's text is a draft, the
     /// error told as the answer is a token, a number is not the screen's.
     #[test]
-    fn the_routers_names_are_the_screens() {
+    fn the_chat_servers_names_are_the_screens() {
         let mut ledger = Ledger::default();
         let mut no_card = plain;
         let draft = ledger.screen(&json!({"type": "content", "content": "あ", "step": 2, "seq": 4}), &mut no_card);
@@ -262,6 +269,16 @@ mod tests {
         assert_eq!(ledger.trace.iter().map(|event| event["type"].as_str().unwrap()).collect::<Vec<_>>(), ["tool_start", "tool_result", "tool_error"]);
     }
 
+    /// The copies the chat server keeps of files handed over are not drawn as
+    /// files of the conversation: this server holds none under their ids.
+    #[test]
+    fn the_copies_of_handed_files_are_not_drawn_as_the_conversations() {
+        let end = |tool: &str| json!({"type": "tool_end", "ok": true, "tool": tool, "call_id": "c", "step": 1, "content": "", "generated": [{"id": "file_1", "name": "a.csv"}], "sources": [{"id": "42", "name": "a.csv"}]});
+        let handed = tool_result_of(end("copy_to_chat"), None);
+        assert!(handed.get("generated").is_none() && handed["sources"][0]["id"] == "42", "{handed}");
+        assert!(tool_result_of(end("generate_image"), None).get("generated").is_some(), "a tool of the chat server's keeps its files");
+    }
+
     /// A question is the operation the loop made of `ask_user`.
     #[test]
     fn a_question_is_the_operation_the_screen_reads() {
@@ -273,18 +290,18 @@ mod tests {
         assert_eq!((operation["kind"].as_str(), operation["arguments"]["questions"][0]["question"].as_str()), (Some("ask_user"), Some("どれ?")));
     }
 
-    /// A card of ours is the operation `Preview` made, under the router's id.
+    /// A card of ours is the operation `Preview` made, under the chat server's id.
     #[test]
     fn a_card_of_ours_is_the_operation_preview_made() {
         let seen = card_seen(
-            &json!({"type": "approval_required", "operation_id": "router-op", "kind": "host_tool", "approval_key": "host:app:write_file",
+            &json!({"type": "approval_required", "operation_id": "server-op", "kind": "host_tool", "approval_key": "host:app:write_file",
                     "card": {"title": "write_file", "summary": "書く", "kind": "write_file",
                              "fields": {"operation_id": "inner", "kind": "write_file", "target": {"path": "/a"}, "preview": {"summary": "書く"},
                                         "host_call": {"host": "fs", "tool": "write_file", "call_id": "c"}}}}),
             "approval_required",
         );
         let shown = own_operation(&seen).unwrap();
-        assert_eq!((shown["operation_id"].as_str(), shown["kind"].as_str(), shown["approval_key"].as_str()), (Some("router-op"), Some("write_file"), Some("host:app:write_file")));
+        assert_eq!((shown["operation_id"].as_str(), shown["kind"].as_str(), shown["approval_key"].as_str()), (Some("server-op"), Some("write_file"), Some("host:app:write_file")));
         assert!(shown.get("host_call").is_none(), "what runs on the click is ours to keep");
     }
 }

@@ -230,8 +230,8 @@ ai_router_allow_plaintext: boolean,
  * Where the chat server (ai-chat) is, which runs the chat's turns apart from
  * AI-Router: empty is none. The pair of `ai_router_url` (ai-chat-settings-s1-2026-11-12.md).
  * An address with no key in it; the setup page shows its origin only
- * ([`ServiceUrl`]). Nothing asks the chat server yet: the chat moves over to
- * it in a later step, and until then it is set and checked only.
+ * ([`ServiceUrl`]). Without it and `ai_chat_token` there is no chat
+ * (`services::chat_server`, ai-chat-turns-s3-2026-11-13.md).
  */
 ai_chat_url: ServiceUrl, 
 /**
@@ -253,11 +253,12 @@ ai_chat_allow_plaintext: boolean,
  */
 ai_assignments: AiAssignments, 
 /**
- * Which tools the chat may offer, by provider (`builtin:files`,
- * `builtin:web`, `mcp:<server>`) and by tool; the tool's own switch
- * beats its provider's (`tool_policy`). Not named = on. It only takes
- * tools out: the switches of the tools and an MCP server's `denyTools`
- * still decide first. The settings screen does not show it.
+ * Which tools the chat may offer, by provider (the app's own classes
+ * `app:files` and `app:photos`, the chat server's `builtin:web` and
+ * `mcp:<server>`) and by tool; the tool's own switch beats its
+ * provider's (`tool_policy`). Not named = on. It only takes tools out:
+ * the switches of the tools and the chat server's token still decide
+ * first. The settings screen does not show it.
  */
 ai_tool_policy: ToolPolicy, 
 /**

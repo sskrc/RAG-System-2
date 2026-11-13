@@ -891,7 +891,7 @@ mod tests {
         use crate::common::ai_backends::AiAssignments;
         let state = crate::api::test_support::test_state();
         let router = |a: &str, b: &str| {
-            let mut value = crate::ai_chat::fake_turns::capabilities();
+            let mut value = crate::services::fake_router::llm_capabilities();
             let row = |id: &str, reach: &str| json!({"id": id, "service": "ollama", "kind": "llm", "state": reach, "external": false, "model": id});
             value["rows"] = json!([row("a", a), row("b", b)]);
             value["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 1, "external": false}]);

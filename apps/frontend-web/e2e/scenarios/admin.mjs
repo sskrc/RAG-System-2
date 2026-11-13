@@ -65,6 +65,8 @@ const backends = [
 const routerModel = (id, label, state, external, patch) =>
   ({ id, label, kind: 'row', state, external, purposes: patch.images === false ? ['chat', 'subtitle_translation'] : ['chat', 'caption', 'subtitle_translation'], ...patch });
 const aiBackendsStatus = {
+  // The chat server, as the last round found it (services/chat_server ChatServerStatus): its origin only.
+  chat_server: { configured: true, reach: 'up', checked_at: 1763000000000, origin: 'https://chat.lab.example.org', version: '0.1.0', token_name: 'rag-system', skip_confirmation: true, router: 'up', models: 4, tools: 14 },
   // AI-Router's models (what a use is assigned): its LLM rows, then its bundles.
   models: [
     routerModel('llm-gemma4', 'gemma4:e4b', 'up', false, { model: 'gemma4:e4b', images: true }),

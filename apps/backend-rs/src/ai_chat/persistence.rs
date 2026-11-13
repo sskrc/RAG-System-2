@@ -624,28 +624,15 @@ pub(super) fn record_card_outcome(state: &ServerChat, session_id: Option<&str>, 
             let result = meta_result
                 .or_else(|| answer.get("operation_result").filter(|value| value.is_object()))
                 .unwrap_or(answer);
-            let jobs = first_list([answer.get("jobs"), result.get("jobs")]).filter(|jobs| jobs.as_array().is_some_and(|list| !list.is_empty()));
             let uploaded = first_list([answer.get("uploaded"), result.get("uploaded")]).filter(|list| list.as_array().is_some_and(|list| !list.is_empty()));
             let uploaded_count = answer
                 .get("uploaded_count")
                 .or_else(|| result.get("uploaded_count"))
                 .and_then(Value::as_u64)
                 .or_else(|| uploaded.and_then(Value::as_array).map(|list| list.len() as u64));
-            // The first job is the one the line follows (an upscale's progress).
-            if let Some(job) = jobs.and_then(|jobs| jobs.get(0)) {
-                if let Some(id) = field_str(job, "job_id") {
-                    card.insert("job_id".into(), Value::from(id));
-                }
-                if let Some(name) = field_str(job, "output_name") {
-                    card.insert("output_filename".into(), Value::from(name));
-                }
-                if let Some(save) = job.get("save_to_storage").and_then(Value::as_bool) {
-                    card.insert("save_to_storage".into(), Value::from(save));
-                }
-            }
-            if let Some(jobs) = jobs {
-                card.insert("jobs".into(), jobs.clone());
-            }
+            // A card that runs here is one of the files' tools: none of them starts
+            // a job (the jobs of the chat are the chat server's tools, whose cards
+            // run there and whose results come in the turn that follows).
             if let Some(uploaded) = uploaded {
                 card.insert("uploaded".into(), uploaded.clone());
             }
@@ -770,16 +757,15 @@ mod tests {
         let (id, _) = store
             .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
             .unwrap();
-        let card = |operation_id: &str| json!({"type": "tool_result", "tool": "image_upscale", "pending_operation": {"operation_id": operation_id}});
+        let card = |operation_id: &str| json!({"type": "tool_result", "tool": "save_chat_files", "pending_operation": {"operation_id": operation_id}});
         store
             .finish_message(&id, &MessageCompletion { tool_trace: Some(json!([card("op-run"), card("op-no"), card("op-bad")])), ..Default::default() })
             .unwrap();
 
         let answer = json!({
             "status": "executed",
-            "context": "高解像度化を始めました",
-            "jobs": [{"job_id": "j1", "output_name": "a_x4.png", "save_to_storage": true}],
-            "uploaded": [{"path": "/pics/a_x4.png", "filename": "a_x4.png"}],
+            "context": "/pics に 1 件保存しました",
+            "uploaded": [{"id": "42", "name": "a_x4.png", "place": "/pics", "uuid": "u-42"}],
             // What an MCP call put in the conversation (ai-router-2026-11-01.md A6).
             "generated": [{"id": "f1", "name": "mcp-image-1.jpg", "mime": "image/jpeg", "size": 3, "kind": "image"}],
         });
@@ -792,10 +778,10 @@ mod tests {
         let run = &trace[0];
         assert_eq!(run["operation_status"], "executed");
         assert!(run.get("pending_operation").is_none(), "{run}");
-        assert_eq!(run["operation_summary"], "高解像度化を始めました");
-        assert_eq!((run["job_id"].as_str(), run["output_filename"].as_str()), (Some("j1"), Some("a_x4.png")));
-        assert_eq!(run["save_to_storage"], true);
+        assert_eq!(run["operation_summary"], "/pics に 1 件保存しました");
         assert_eq!(run["uploaded_count"], 1);
+        assert_eq!(run["uploaded"][0]["id"], "42", "the rows are files of the app's, by their ids");
+        assert!(run.get("job_id").is_none() && run.get("save_to_storage").is_none(), "{run}");
         assert_eq!(run["generated"][0]["name"], "mcp-image-1.jpg", "a reload draws the card's files");
         assert!(trace[1].get("generated").is_none());
         assert_eq!(run["operation_result"]["status"], "executed");

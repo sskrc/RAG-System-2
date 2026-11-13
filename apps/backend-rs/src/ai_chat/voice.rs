@@ -101,13 +101,13 @@ pub(crate) async fn transcribe_voice(state: &ServerChat, uid: u32, recording: Ve
 
     // The router puts it before the index (`interactive`) under this user's
     // name, and whisper's model is its to load.
-    let router = super::router_turn::router_line(state, &uid.to_string()).await.map_err(VoiceRefusal::Failed)?;
+    let router = super::router_user::router_line(state, &uid.to_string()).await.map_err(VoiceRefusal::Failed)?;
     let started = Instant::now();
     let result = router.transcribe(Upload::bytes("voice.flac", audio), None, &CallOptions::class(ai_router_client::LeaseClass::Interactive)).await;
     tracing::info!(uid, audio_seconds = seconds, elapsed_ms = started.elapsed().as_millis() as u64, ok = result.is_ok(), "voice input transcribed");
     let result = result.map_err(|error| {
         if error.is_temporary() || matches!(error.code(), Some("busy" | "model_busy" | "rows_busy" | "model_down")) {
-            VoiceRefusal::RouterBusy(super::router_turn::router_trouble(&error))
+            VoiceRefusal::RouterBusy(super::router_user::router_trouble(&error))
         } else {
             VoiceRefusal::Failed(format!("transcription failed: {error}"))
         }

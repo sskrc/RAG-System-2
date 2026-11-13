@@ -57,12 +57,12 @@ pub enum CameraWordsRemoval {
 }
 
 /// An attachment as the store keeps it: the row the screen reads, and the id
-/// AI-Router knows the file by (`ai_chat_attachments.router_file`), which the
+/// the chat server knows the file by (`ai_chat_attachments.server_file`), which the
 /// screen is not told. It reads as the row.
 #[derive(Debug, Clone)]
 pub struct StoredAttachment {
     pub row: ChatAttachmentRow,
-    pub router_file: Option<String>,
+    pub server_file: Option<String>,
 }
 
 impl std::ops::Deref for StoredAttachment {
@@ -1188,10 +1188,15 @@ impl AiChatStore {
                 .optional()?,
             None => None,
         };
-        tx.execute(
-            "INSERT OR REPLACE INTO ai_chat_pending_operations \
+        // An id is its owner's: a card kept again under it replaces the owner's own
+        // row, and never another user's (the ids of the chat server's cards are the
+        // chat server's to make; one that came again for someone else is not kept).
+        let kept = tx.execute(
+            "INSERT INTO ai_chat_pending_operations \
              (operation_id, owner_uid, session_id, operation, created_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+             VALUES (?1, ?2, ?3, ?4, ?5) \
+             ON CONFLICT(operation_id) DO UPDATE SET session_id = excluded.session_id, operation = excluded.operation, created_at = excluded.created_at \
+             WHERE ai_chat_pending_operations.owner_uid = excluded.owner_uid",
             params![
                 operation_id,
                 owner_uid as i64,
@@ -1200,6 +1205,9 @@ impl AiChatStore {
                 now
             ],
         )?;
+        if kept == 0 {
+            tracing::warn!(operation_id, "AI chat: a card's id is another user's: it is not kept");
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1445,7 +1453,7 @@ impl AiChatStore {
     pub fn list_session_files(&self, session_id: &str, owner_uid: u32) -> StoreResult<Vec<SessionFile>> {
         let conn = self.reader();
         let mut statement = conn.prepare(
-            "SELECT a.id, a.position, a.kind, a.name, a.mime, a.size, a.truncated, a.preview, m.role, a.router_file \
+            "SELECT a.id, a.position, a.kind, a.name, a.mime, a.size, a.truncated, a.preview, m.role, a.server_file \
              FROM ai_chat_attachments a \
              JOIN ai_chat_messages m ON m.id = a.message_id \
              JOIN ai_chat_sessions s ON s.id = m.session_id \
@@ -1466,7 +1474,7 @@ impl AiChatStore {
                             truncated: row.get::<_, i64>(6)? != 0,
                             preview: row.get(7)?,
                         },
-                        router_file: row.get(9)?,
+                        server_file: row.get(9)?,
                     },
                     made_by: MessageRole::from_name(&row.get::<_, String>(8)?),
                 })
@@ -1543,11 +1551,11 @@ impl AiChatStore {
         let row = conn
             .query_row(
                 "SELECT m.session_id, a.id, a.position, a.kind, a.name, a.mime, a.size, \
-                        a.truncated, a.preview, a.router_file \
+                        a.truncated, a.preview, a.server_file \
                  FROM ai_chat_attachments a \
                  JOIN ai_chat_messages m ON m.id = a.message_id \
                  JOIN ai_chat_sessions s ON s.id = m.session_id \
-                 WHERE (a.id = ?1 OR a.router_file = ?1) AND s.owner_uid = ?2 \
+                 WHERE (a.id = ?1 OR a.server_file = ?1) AND s.owner_uid = ?2 \
                  ORDER BY (a.id = ?1) DESC, (m.session_id = ?3) DESC, a.created_at DESC LIMIT 1",
                 params![attachment_id, owner_uid as i64, prefer_session.unwrap_or("")],
                 |row| {
@@ -1564,7 +1572,7 @@ impl AiChatStore {
                                 truncated: row.get::<_, i64>(7)? != 0,
                                 preview: row.get(8)?,
                             },
-                            router_file: row.get(9)?,
+                            server_file: row.get(9)?,
                         },
                     ))
                 },
@@ -1580,7 +1588,7 @@ impl AiChatStore {
         let found: Option<String> = conn
             .query_row(
                 "SELECT a.id FROM ai_chat_attachments a JOIN ai_chat_messages m ON m.id = a.message_id \
-                 WHERE m.session_id = ?1 AND (a.id = ?2 OR a.router_file = ?2) ORDER BY (a.id = ?2) DESC LIMIT 1",
+                 WHERE m.session_id = ?1 AND (a.id = ?2 OR a.server_file = ?2) ORDER BY (a.id = ?2) DESC LIMIT 1",
                 params![session_id, id],
                 |row| row.get(0),
             )
@@ -1588,9 +1596,37 @@ impl AiChatStore {
         Ok(found.unwrap_or_else(|| id.to_string()))
     }
 
-    /// Records the id AI-Router knows the file by.
-    pub fn set_router_file(&self, attachment_id: &str, router_file: &str) -> StoreResult<()> {
-        self.writer().execute("UPDATE ai_chat_attachments SET router_file = ?2 WHERE id = ?1", params![attachment_id, router_file])?;
+    /// Every value of every table but `settings` (where the address and the
+    /// token are kept), as text: what a test looks for a secret in.
+    #[cfg(test)]
+    pub(crate) fn dump_all_but_settings(&self) -> String {
+        let conn = self.reader();
+        let tables: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'settings' AND name NOT LIKE 'sqlite_%'")
+            .and_then(|mut statement| statement.query_map([], |row| row.get::<_, String>(0))?.collect())
+            .unwrap_or_default();
+        let mut out = String::new();
+        for table in tables {
+            let Ok(mut statement) = conn.prepare(&format!("SELECT * FROM \"{table}\"")) else { continue };
+            let columns = statement.column_count();
+            let Ok(mut rows) = statement.query([]) else { continue };
+            while let Ok(Some(row)) = rows.next() {
+                for at in 0..columns {
+                    match row.get_ref(at) {
+                        Ok(rusqlite::types::ValueRef::Text(text)) => out.push_str(&String::from_utf8_lossy(text)),
+                        Ok(rusqlite::types::ValueRef::Blob(blob)) => out.push_str(&String::from_utf8_lossy(blob)),
+                        _ => {}
+                    }
+                    out.push('\n');
+                }
+            }
+        }
+        out
+    }
+
+    /// Records the id the chat server knows the file by.
+    pub fn set_server_file(&self, attachment_id: &str, server_file: &str) -> StoreResult<()> {
+        self.writer().execute("UPDATE ai_chat_attachments SET server_file = ?2 WHERE id = ?1", params![attachment_id, server_file])?;
         Ok(())
     }
 }

@@ -213,7 +213,7 @@ mod tests {
 
     /// What the router says it has: one LLM row, `m`.
     fn router_with_m() -> ai_router_client::Capabilities {
-        let mut capabilities = crate::ai_chat::fake_turns::capabilities();
+        let mut capabilities = crate::services::fake_router::llm_capabilities();
         capabilities["rows"] = json!([{"id": "m", "service": "openai", "kind": "llm", "state": "up", "external": false, "model": "m"}]);
         capabilities["bundles"] = json!([]);
         serde_json::from_value(capabilities).unwrap()
@@ -325,7 +325,7 @@ mod tests {
     #[tokio::test]
     async fn the_assigned_model_is_named_to_the_router_as_saved() {
         let (state, uuid, router) = state_with_router(1, 0).await;
-        let mut capabilities = crate::ai_chat::fake_turns::capabilities();
+        let mut capabilities = crate::services::fake_router::llm_capabilities();
         capabilities["rows"] = json!([{"id": "m", "service": "openai", "kind": "llm", "state": "up", "external": false, "model": "m"}]);
         capabilities["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 2, "external": false}]);
         state.liveness.set_router(crate::services::ai_router::RouterState::answered("http://router.test", serde_json::from_value(capabilities).unwrap()));

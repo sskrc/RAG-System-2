@@ -111,7 +111,12 @@ struct ChatAttachmentContext {
 }
 
 mod attachments;
+mod chat_cards;
 mod chat_files;
+mod chat_line;
+mod chat_screen;
+mod chat_turn;
+mod chat_turn_files;
 mod config;
 pub(crate) mod deployment_env;
 pub(crate) use deployment_env::{direct_image_input_enabled, direct_image_max_bytes};
@@ -128,10 +133,7 @@ mod operations;
 mod persistence;
 mod provider;
 mod rag_search;
-mod router_cards;
-mod router_files;
-mod router_screen;
-mod router_turn;
+mod router_user;
 mod router_vision;
 
 mod runtime;
@@ -164,12 +166,13 @@ use crate::common::language::{self, Language};
 use media_kind::*;
 use operations::*;
 use persistence::*;
-pub(crate) use status_info::status_payload;
+pub(crate) use status_info::{capabilities_payload, status_payload};
 use provider::*;
 use rag_search::*;
 pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};
 pub(crate) use live_turns::{follow_turn, FollowRefusal};
 pub(crate) use chat_files::{save_to_folder, SaveRefusal};
+pub(crate) use chat_line::end_line_of;
 pub(crate) use attachments::{without_camera_block, AttachmentRefusal};
 pub(crate) use persistence::TurnBusy;
 pub(crate) use runtime::{run_operation, start_turn, OperationRefusal, TurnBinding, TurnRefusal};
@@ -188,7 +191,7 @@ use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_tex
 pub const CHAT_WORK_KIND: &str = "chat";
 
 #[cfg(test)]
-pub(crate) mod fake_turns;
+pub(crate) mod fake_chat_server;
 #[cfg(test)]
-mod router_tests;
+mod chat_turn_tests;
 

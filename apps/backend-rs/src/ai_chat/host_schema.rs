@@ -268,6 +268,19 @@ pub mod host_defs {
     )
     }
 
+    pub fn copy_to_chat() -> ToolDef {
+        tool_def(
+            "copy_to_chat",
+            "フォルダのファイルを、この会話のファイル (chat:<id>) にします。run_code の input_files や、メディアの道具など、chat:<id> を受け取る道具にフォルダのファイルを渡すために使います。写しを渡すだけで、元のファイルは変わりません。読むだけなら read_file を使ってください。",
+            object_schema(
+                json!({
+                    "targets": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": super::super::chat_turn_files::MAX_HANDED_FILES, "description": "会話に渡すファイルの / から始まる path"},
+                }),
+                &["targets"],
+            ),
+        )
+    }
+
     pub fn grep_files() -> ToolDef {
         grep_tool_definition()
     }

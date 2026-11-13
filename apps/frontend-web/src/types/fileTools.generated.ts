@@ -23,4 +23,5 @@ export const FILE_TOOLS: Readonly<Record<string, Pick<ChatToolInfo, 'class'>>> =
     photo_search: { class: 'read' },
     save_chat_files: { class: 'change_files' },
     present_files: { class: 'bookkeeping' },
+    copy_to_chat: { class: 'read' },
 };

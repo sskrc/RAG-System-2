@@ -1,9 +1,14 @@
-//! A stand-in for AI-Router's turn API, for the tests of the chat that calls
-//! it: the reverse of the router's own tests, where the caller is the fake
-//! (`router/src/turns/tests.rs`). It speaks the routes a turn uses over HTTP
-//! (`POST /v1/turns`, `/decisions`, `/host-results`, `/stop`, `GET /stream`,
-//! the files, the short tokens, `capabilities`), plays the script a test gives
-//! it, and keeps what it was asked.
+//! A stand-in for the chat server (ai-chat), for the tests of the chat that calls
+//! it: the routes of `docs/chat-protocol.md` a turn uses over HTTP (`POST
+//! /v1/turns`, `/decisions`, `/host-results`, `/stop`, `GET /stream`, the files,
+//! the short tokens, `capabilities`), with the server's own rules of who may ask
+//! what (the app's token makes the short tokens and nothing of a turn; a short
+//! token is its user's, and skips confirmations only when it was made to). It
+//! plays the script a test gives it, and keeps what it was asked.
+//!
+//! The same stand-in answers the two calls this app makes of AI-Router for a
+//! user (a chat completion that describes a picture, and AI-Router's own short
+//! token for it), told apart by the token: a test points both settings at it.
 
 use axum::body::Body;
 use axum::extract::{Multipart, Path, Query, State};
@@ -19,13 +24,20 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot, Notify};
 
-pub(super) const TOKEN: &str = "air_chat";
+/// The app's token at the chat server.
+pub(super) use crate::services::chat_server::testing::APP_TOKEN as TOKEN;
+/// The app's token at AI-Router (the same stand-in, asked as AI-Router).
+pub(super) const ROUTER_TOKEN: &str = "air_chat";
+
 
 /// What the fake does at one point of a turn.
 #[derive(Clone)]
 pub(super) enum Step {
     /// Say an event (its `seq` is the fake's).
     Say(Value),
+    /// Say an event under the number it brings (`seq`), not the next one: an
+    /// event that comes again.
+    SayAs(Value),
     /// Say a `host_tool_call` and wait for the answer to it.
     Call(Value),
     /// A `host_tool_call` of the phase `execute` that brings the `operation_ref`
@@ -50,6 +62,20 @@ pub(super) struct Script {
     pub started: Vec<(String, Value)>,
     /// The `Authorization` of each request that started a turn.
     pub tokens: Vec<String>,
+    /// (route, token) of every request the stand-in took, in order.
+    pub seen: Vec<(String, String)>,
+    /// The body of each making of a short token.
+    pub token_requests: Vec<Value>,
+    /// The short tokens the stand-in no longer takes (401).
+    pub dead_tokens: Vec<String>,
+    /// The short tokens it made that skip confirmations.
+    pub skipping_tokens: Vec<String>,
+    /// The ids of the short tokens revoked.
+    pub revoked: Vec<String>,
+    /// The users whose short tokens were all revoked.
+    pub revoked_users: Vec<String>,
+    /// What a start of a turn is refused with (the status and the code), once.
+    pub refuse_start: Option<(u16, &'static str)>,
     /// The answers the fake got for its calls, by call id.
     pub answers: Vec<(String, Value)>,
     /// How many times the stream of a turn was followed again, and from which number.
@@ -63,12 +89,15 @@ pub(super) struct Script {
     pub uploads: Vec<(String, usize)>,
     pub files: HashMap<String, Vec<u8>>,
     pub stops: usize,
+    /// (the holder's token, the name) of each file put.
+    pub upload_holders: Vec<(String, String)>,
     /// The bodies of the chat completions asked of it, and what it says to them.
     pub chats: Vec<Value>,
     pub chat_text: String,
     pub capabilities: Value,
     next_turn: usize,
     next_file: usize,
+    next_token: usize,
 }
 
 struct Turn {
@@ -84,24 +113,25 @@ struct Shared {
     stopped: Arc<Notify>,
 }
 
-pub(super) struct FakeTurns {
+pub(super) struct FakeChatServer {
     pub url: String,
     pub script: Arc<Mutex<Script>>,
 }
 
-impl FakeTurns {
+impl FakeChatServer {
     pub async fn start() -> Self {
-        let script = Arc::new(Mutex::new(Script { capabilities: capabilities(), ..Default::default() }));
+        let script = Arc::new(Mutex::new(Script { capabilities: crate::services::chat_server::testing::capabilities(), ..Default::default() }));
         let shared = Shared { script: script.clone(), turns: Arc::default(), waiting: Arc::default(), stopped: Arc::default() };
         let app = axum::Router::new()
-            .route("/v1/capabilities", get(|State(shared): State<Shared>| async move { Json(shared.script.lock().capabilities.clone()) }))
+            .route("/v1/capabilities", get(capabilities_route))
             .route("/v1/turns", post(start_route))
             .route("/v1/turns/:id/decisions", post(decide_route))
             .route("/v1/turns/:id/host-results", post(host_result_route))
             .route("/v1/turns/:id/stop", post(stop_route))
             .route("/v1/turns/:id/stream", get(stream_route))
             .route("/v1/chat/completions", post(chat_route))
-            .route("/v1/session-tokens", post(session_token_route))
+            .route("/v1/session-tokens", post(session_token_route).delete(revoke_user_route))
+            .route("/v1/session-tokens/:id", axum::routing::delete(revoke_route))
             .route("/v1/files", post(upload_route))
             .route("/v1/files/:id/content", get(content_route))
             .with_state(shared.clone());
@@ -130,18 +160,68 @@ impl FakeTurns {
     }
 }
 
-/// `GET /v1/capabilities`: one LLM row and one bundle.
-pub(crate) fn capabilities() -> Value {
-    json!({
-        "router": {"version": "0.1.0"},
-        "token": {"id": "t", "name": "rag-system", "default_class": "interactive", "max_class": "batch",
-                  "classes": ["interactive", "user_job", "batch"], "concurrency": {"interactive": 4, "user_job": 2, "batch": 2},
-                  "rate_per_minute": 600, "external_providers": false, "files_bytes": 1 << 30, "files_ttl_seconds": 3600},
-        "services": [{"kind": "llm", "state": "up", "rows": 1, "up": 1}],
-        "rows": [{"id": "gemma", "service": "ollama", "kind": "llm", "state": "up", "external": false, "model": "gemma4:e4b", "label": "Gemma", "images": true, "context_length": 8192}],
-        "bundles": [{"name": "assistant", "label": "アシスタント", "state": "up", "rows": 1, "up": 1, "external": false, "images": true, "context_length": 8192}],
-        "tools": {"providers": {"builtin:web": true, "builtin:media": true}, "off": []}
-    })
+fn error(status: u16, code: &str) -> Response {
+    let kind = match status {
+        401 => "authentication_error",
+        403 => "permission_error",
+        404 => "not_found_error",
+        429 => "rate_limit_error",
+        503 => "overloaded_error",
+        400 | 413 | 422 => "invalid_request_error",
+        _ => "api_error",
+    };
+    (StatusCode::from_u16(status).unwrap(), Json(json!({"type": "error", "error": {"type": kind, "code": code, "message": code}}))).into_response()
+}
+
+fn bearer(headers: &HeaderMap) -> String {
+    headers.get("authorization").and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or_default().to_string()
+}
+
+/// The user of a short token the stand-in made and still takes (`aics_1.<user>.<n>`).
+fn user_of(script: &Script, token: &str) -> Option<String> {
+    if script.dead_tokens.iter().any(|dead| dead == token) {
+        return None;
+    }
+    token.strip_prefix("aics_1.")?.rsplit_once('.').map(|(user, _)| user.to_string())
+}
+
+/// Notes the request, and says who it is for: a route of a turn or a file takes a
+/// user's short token and no other (the app's own token is not what this app runs
+/// a user's turn under).
+fn user_request(shared: &Shared, route: &str, headers: &HeaderMap) -> Result<String, Response> {
+    let token = bearer(headers);
+    let mut script = shared.script.lock();
+    script.seen.push((route.to_string(), token.clone()));
+    let user = user_of(&script, &token).ok_or_else(|| error(401, "invalid_token"))?;
+    // A short token that names another user is refused; it is not read as its own.
+    if let Some(named) = headers.get("x-ai-end-user").and_then(|value| value.to_str().ok()) {
+        if named != user {
+            return Err(error(403, "end_user_mismatch"));
+        }
+    }
+    Ok(user)
+}
+
+async fn capabilities_route(State(shared): State<Shared>, headers: HeaderMap) -> Response {
+    let token = bearer(&headers);
+    let mut script = shared.script.lock();
+    script.seen.push(("capabilities".to_string(), token.clone()));
+    let mut answer = script.capabilities.clone();
+    if token == TOKEN {
+        return Json(answer).into_response();
+    }
+    let Some(user) = user_of(&script, &token) else {
+        return error(401, "invalid_token");
+    };
+    // A short token's: its user, no id or name of the app's token, and its own width.
+    answer["short"] = json!({"end_user": user, "expires_at": crate::common::util::unix_now_secs_i64() + 1800});
+    answer["token"]["skip_confirmation"] = json!(script.skipping_tokens.contains(&token));
+    if let Some(fields) = answer["token"].as_object_mut() {
+        fields.remove("id");
+        fields.remove("name");
+        fields.remove("session_tokens_per_user");
+    }
+    Json(answer).into_response()
 }
 
 fn wire(seq: usize, mut event: Value) -> Value {
@@ -154,15 +234,30 @@ fn sse(event: &Value) -> String {
 }
 
 async fn start_turn(shared: Shared, route: &str, headers: HeaderMap, body: Value) -> Response {
+    let user = match user_request(&shared, route, &headers) {
+        Ok(user) => user,
+        Err(refused) => return refused,
+    };
+    let token = bearer(&headers);
     let (steps, id) = {
         let mut script = shared.script.lock();
-        script.started.push((route.to_string(), body));
-        script.tokens.push(headers.get("authorization").and_then(|value| value.to_str().ok()).unwrap_or_default().to_string());
+        script.started.push((route.to_string(), body.clone()));
+        script.tokens.push(format!("Bearer {token}"));
+        if body.get("end_user").and_then(Value::as_str).is_some_and(|named| named != user) {
+            return error(403, "end_user_mismatch");
+        }
+        let skips = body.get("approval_mode").and_then(Value::as_str) == Some("full") || body.get("always_allow").and_then(Value::as_array).is_some_and(|keys| !keys.is_empty());
+        if skips && !script.skipping_tokens.contains(&token) {
+            return error(403, "approval_mode_not_allowed");
+        }
+        if let Some((status, code)) = script.refuse_start.take() {
+            return error(status, code);
+        }
         script.next_turn += 1;
         (script.turns.pop_front(), format!("turn_{}", script.next_turn))
     };
     let Some(steps) = steps else {
-        return (StatusCode::BAD_REQUEST, Json(json!({"error": {"code": "invalid_turn"}}))).into_response();
+        return error(400, "invalid_turn");
     };
     shared.turns.lock().insert(id.clone(), Turn { log: Vec::new(), over: false });
     let (sender, receiver) = mpsc::unbounded_channel::<String>();
@@ -180,7 +275,7 @@ async fn play(shared: Shared, id: String, steps: Vec<Step>, sender: mpsc::Unboun
         let seq = {
             let mut turns = shared.turns.lock();
             let turn = turns.get_mut(&id).unwrap();
-            let event = wire(turn.log.len() + 1, event);
+            let event = wire(turn.log.len(), event);
             turn.log.push(event.clone());
             event
         };
@@ -191,6 +286,11 @@ async fn play(shared: Shared, id: String, steps: Vec<Step>, sender: mpsc::Unboun
     for step in steps {
         match step {
             Step::Say(event) => say(event),
+            Step::SayAs(event) => {
+                if let Some(sender) = sender.lock().as_ref() {
+                    let _ = sender.send(sse(&event));
+                }
+            }
             Step::Call(event) => call(&shared, &say, event).await,
             Step::CallRef(mut event, first) => {
                 let reference = shared.script.lock().answers.iter().find(|(id, _)| *id == first).and_then(|(_, answer)| answer.get("operation_ref").cloned());
@@ -233,39 +333,50 @@ async fn decide_route(State(shared): State<Shared>, Path(id): Path<String>, head
     start_turn(shared, &format!("decisions/{id}"), headers, body).await
 }
 
-async fn host_result_route(State(shared): State<Shared>, Path(_id): Path<String>, Json(body): Json<Value>) -> Response {
+async fn host_result_route(State(shared): State<Shared>, Path(id): Path<String>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    if let Err(refused) = user_request(&shared, "host-results", &headers) {
+        return refused;
+    }
     let call_id = body["call_id"].as_str().unwrap_or_default().to_string();
     shared.script.lock().answers.push((call_id.clone(), body["outcome"].clone()));
     match shared.waiting.lock().remove(&call_id) {
         Some(answer) => {
             let _ = answer.send(body["outcome"].clone());
-            Json(json!({"ok": true})).into_response()
+            Json(json!({"turn_id": id, "call_id": call_id, "accepted": true})).into_response()
         }
-        None => (StatusCode::NOT_FOUND, Json(json!({"error": {"code": "call_not_waiting"}}))).into_response(),
+        None => error(404, "call_not_waiting"),
     }
 }
 
-async fn stop_route(State(shared): State<Shared>, Path(_id): Path<String>) -> Response {
+async fn stop_route(State(shared): State<Shared>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    if let Err(refused) = user_request(&shared, "stop", &headers) {
+        return refused;
+    }
     shared.script.lock().stops += 1;
     shared.stopped.notify_waiters();
     shared.stopped.notify_one();
-    Json(json!({"stopped": true})).into_response()
+    Json(json!({"turn_id": id, "stopped": true})).into_response()
 }
 
-async fn stream_route(State(shared): State<Shared>, Path(id): Path<String>, Query(query): Query<HashMap<String, String>>) -> Response {
-    let after: u64 = query.get("after").and_then(|after| after.parse().ok()).unwrap_or(0);
-    shared.script.lock().follows.push(after);
+async fn stream_route(State(shared): State<Shared>, Path(id): Path<String>, headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Response {
+    if let Err(refused) = user_request(&shared, "stream", &headers) {
+        return refused;
+    }
+    // The numbers start at 0: no `after` is from the first event.
+    let after: Option<u64> = query.get("after").and_then(|after| after.parse().ok());
+    shared.script.lock().follows.push(after.unwrap_or(u64::MAX));
     if !shared.turns.lock().contains_key(&id) {
-        return (StatusCode::NOT_FOUND, Json(json!({"error": {"code": "turn_not_found"}}))).into_response();
+        return error(404, "turn_not_found");
     }
     let (sender, receiver) = mpsc::unbounded_channel::<String>();
     let task = shared.clone();
+    let turn_id = id.clone();
     tokio::spawn(async move {
-        let mut sent = after as usize;
+        let mut sent = after.map(|after| after as usize + 1).unwrap_or(0);
         loop {
             let (events, over) = {
                 let turns = task.turns.lock();
-                let turn = turns.get(&id).unwrap();
+                let turn = turns.get(&turn_id).unwrap();
                 (turn.log[sent.min(turn.log.len())..].to_vec(), turn.over)
             };
             for event in &events {
@@ -281,34 +392,75 @@ async fn stream_route(State(shared): State<Shared>, Path(id): Path<String>, Quer
         }
     });
     let stream = tokio_stream::wrappers::UnboundedReceiverStream::new(receiver).map(Ok::<_, Infallible>);
-    Response::builder().header("content-type", "text/event-stream").body(Body::from_stream(stream)).unwrap()
+    Response::builder().header("content-type", "text/event-stream").header("x-turn-id", id).body(Body::from_stream(stream)).unwrap()
 }
 
-async fn chat_route(State(shared): State<Shared>, Json(body): Json<Value>) -> Response {
+/// AI-Router's compatible chat, asked for a picture's words under AI-Router's short token.
+async fn chat_route(State(shared): State<Shared>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
     let text = {
         let mut script = shared.script.lock();
+        script.seen.push(("chat/completions".to_string(), bearer(&headers)));
         script.chats.push(body);
         script.chat_text.clone()
     };
     Json(json!({"id": "c", "object": "chat.completion", "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]})).into_response()
 }
 
-async fn session_token_route(State(shared): State<Shared>, Json(body): Json<Value>) -> Response {
-    let refusal = shared.script.lock().session_token_refusal;
-    if let Some((status, code)) = refusal {
+async fn session_token_route(State(shared): State<Shared>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let token = bearer(&headers);
+    let mut script = shared.script.lock();
+    script.seen.push(("session-tokens".to_string(), token.clone()));
+    let end_user = body["end_user"].as_str().unwrap_or_default().to_string();
+    let expires = crate::common::util::unix_now_secs_i64() + 1800;
+    if token != ROUTER_TOKEN && token != TOKEN {
+        return if token.starts_with("aics_") { error(403, "session_token_not_allowed") } else { error(401, "invalid_token") };
+    }
+    if token == TOKEN {
+        script.token_requests.push(body.clone());
+    }
+    if let Some((status, code)) = script.session_token_refusal {
         let status = StatusCode::from_u16(status).unwrap();
         return match code {
-            Some(code) => (status, Json(json!({"error": {"code": code}}))).into_response(),
+            Some(code) => (status, Json(json!({"type": "error", "error": {"code": code, "message": code}}))).into_response(),
             None => (status, "not here").into_response(),
         };
     }
-    let end_user = body["end_user"].as_str().unwrap_or_default().to_string();
-    shared.script.lock().end_users.push(end_user.clone());
-    let expires = crate::common::util::unix_now_secs_i64() + 1800;
-    Json(json!({"token": format!("airs_{end_user}"), "end_user": end_user, "expires_at": expires, "ttl_seconds": 1800})).into_response()
+    // AI-Router's own short token (voice input, a picture's words).
+    if token == ROUTER_TOKEN {
+        return Json(json!({"token": format!("airs_{end_user}"), "end_user": end_user, "expires_at": expires, "ttl_seconds": 1800})).into_response();
+    }
+    let skips = body["narrow"]["skip_confirmation"] == true;
+    if skips && script.capabilities["token"]["skip_confirmation"] != true {
+        return error(400, "narrowing_widens");
+    }
+    script.end_users.push(end_user.clone());
+    script.next_token += 1;
+    let made = format!("aics_1.{end_user}.{}", script.next_token);
+    if skips {
+        script.skipping_tokens.push(made.clone());
+    }
+    Json(json!({"token": made, "id": format!("st_{}", script.next_token), "end_user": end_user, "expires_at": expires, "ttl_seconds": 1800})).into_response()
 }
 
-async fn upload_route(State(shared): State<Shared>, mut multipart: Multipart) -> Response {
+async fn revoke_user_route(State(shared): State<Shared>, headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Response {
+    let mut script = shared.script.lock();
+    script.seen.push(("session-tokens/revoke-user".to_string(), bearer(&headers)));
+    script.revoked_users.push(query.get("end_user").cloned().unwrap_or_default());
+    Json(json!({"revoked": 1})).into_response()
+}
+
+async fn revoke_route(State(shared): State<Shared>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    let mut script = shared.script.lock();
+    script.seen.push(("session-tokens/revoke".to_string(), bearer(&headers)));
+    script.revoked.push(id);
+    Json(json!({"revoked": 1})).into_response()
+}
+
+async fn upload_route(State(shared): State<Shared>, headers: HeaderMap, mut multipart: Multipart) -> Response {
+    if let Err(refused) = user_request(&shared, "files", &headers) {
+        return refused;
+    }
+    let holder = bearer(&headers);
     while let Ok(Some(field)) = multipart.next_field().await {
         if field.name() != Some("file") {
             continue;
@@ -320,19 +472,29 @@ async fn upload_route(State(shared): State<Shared>, mut multipart: Multipart) ->
             script.next_file += 1;
             let id = format!("file_{:024}", script.next_file);
             script.uploads.push((name.clone(), bytes.len()));
+            script.upload_holders.push((holder.clone(), name.clone()));
             script.files.insert(id.clone(), bytes.to_vec());
             id
         };
         let now = crate::common::util::unix_now_secs_i64();
-        let (mime, kind) = if bytes.starts_with(&[0xff, 0xd8]) || bytes.starts_with(b"\x89PNG") { ("image/png", "image") } else { ("audio/wav", "audio") };
+        let (mime, kind) = if bytes.starts_with(&[0xff, 0xd8]) || bytes.starts_with(b"\x89PNG") {
+            ("image/png", "image")
+        } else if bytes.starts_with(b"RIFF") {
+            ("audio/wav", "audio")
+        } else {
+            ("text/plain", "text")
+        };
         return Json(json!({"id": id, "object": "file", "bytes": bytes.len(), "created_at": now, "expires_at": now + 3600, "filename": name, "purpose": "input", "mime_type": mime, "kind": kind, "sha256": "x"})).into_response();
     }
-    StatusCode::BAD_REQUEST.into_response()
+    error(400, "file_missing")
 }
 
-async fn content_route(State(shared): State<Shared>, Path(id): Path<String>) -> Response {
+async fn content_route(State(shared): State<Shared>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    if let Err(refused) = user_request(&shared, "files/content", &headers) {
+        return refused;
+    }
     match shared.script.lock().files.get(&id) {
         Some(bytes) => Response::builder().header("content-type", "application/octet-stream").body(Body::from(bytes.clone())).unwrap(),
-        None => StatusCode::NOT_FOUND.into_response(),
+        None => error(404, "file_not_found"),
     }
 }

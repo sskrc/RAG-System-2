@@ -1,8 +1,8 @@
 # AI 機能
 
-RAG-System は **AI のモデルを動かしません**。GPU の判別も、モデルや推論エンジンの取得も、Ollama・Whisper・埋め込みサーバー・Python の AI ワーカーも、RAG-System のセットアップは入れません。AI が要る仕事 (埋め込み・キャプション・OCR・顔・画像のベクトル・文字起こし・読み上げ・音の分離・高解像度化・画像と音楽の生成・チャットの 1 ターン) は、**AI-Router** という別のサーバーに頼みます。AI-Router は別のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)、非公開) で作り、別のコンテナ (別の機械でもよい) に入れます。このリポジトリは、その Release (`v0.3.0`) の型を [ai-router-assets.manifest.json](../ai-router-assets.manifest.json) に、チャットの画面と型 (ai-chat の Release `v0.1.0`) を [ai-chat-assets.manifest.json](../ai-chat-assets.manifest.json) に、画面の共通の部品 (`sskrc/ui-kit` の Release `v0.2.0`) を [ui-kit-assets.manifest.json](../ui-kit-assets.manifest.json) に固定して使います ([architecture.md](architecture.md))。
+RAG-System は **AI のモデルを動かしません**。GPU の判別も、モデルや推論エンジンの取得も、Ollama・Whisper・埋め込みサーバー・Python の AI ワーカーも、RAG-System のセットアップは入れません。AI が要る仕事 (埋め込み・キャプション・OCR・顔・画像のベクトル・文字起こし・読み上げ・音の分離・高解像度化・画像と音楽の生成) は、**AI-Router** という別のサーバーに頼みます。チャットのターンは、もう 1 つの別のサーバー **チャットサーバー (ai-chat)** に頼みます (チャットサーバーがモデルを AI-Router か外部 API に頼みます)。AI-Router は別のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)、非公開) で作り、別のコンテナ (別の機械でもよい) に入れます。このリポジトリは、その Release (`v0.3.0`) の型を [ai-router-assets.manifest.json](../ai-router-assets.manifest.json) に、チャットの画面と型 (ai-chat の Release `v0.1.0`) を [ai-chat-assets.manifest.json](../ai-chat-assets.manifest.json) に、画面の共通の部品 (`sskrc/ui-kit` の Release `v0.2.0`) を [ui-kit-assets.manifest.json](../ui-kit-assets.manifest.json) に固定して使います ([architecture.md](architecture.md))。
 
-RAG-System のセットアップが AI について受けるのは、AI-Router の URL と、トークンが 2 つだけです (次の「AI-Router への接続」)。1 台に RAG-System と AI-Router を入れる道はありません。チャットのサーバー (ai-chat) へつなぐ先も受けますが、まだ読む所はありません (「チャットサーバーへの接続」)。AI-Router の API・モデルの行と束・GPU の割り振り・窓・管理画面・ツールの実行・インストーラは、AI-Router のリポジトリの `docs/ai-router.md` に書かれています。
+RAG-System のセットアップが AI について受けるのは、AI-Router の URL と、トークンが 2 つだけです (次の「AI-Router への接続」)。1 台に RAG-System と AI-Router を入れる道はありません。チャットサーバー (ai-chat) へつなぐ先 (URL とトークン) も受けます。これが無いと、チャットだけが使えません (「チャットサーバーへの接続」)。AI-Router の API・モデルの行と束・GPU の割り振り・窓・管理画面・ツールの実行・インストーラは、AI-Router のリポジトリの `docs/ai-router.md` に書かれています。
 
 AI チャットのうち、RAG-System が持つファイルのツールとカードの流れは [AI_Chat.md](AI_Chat.md) を参照してください。
 
@@ -39,7 +39,7 @@ AI-Router は、どのモデルをどの GPU に載せるか、順番待ち、�
 
 ### チャットサーバーへの接続
 
-チャットのターンは、AI-Router から別のサーバー ai-chat (チャットサーバー) へ移ります。そのつなぐ先は、AI-Router の 2 つと対の設定です。今は設定と検査だけで、読む所はありません (チャットは今も AI-Router のターン API で動きます)。
+チャットのターンは、AI-Router とは別のサーバー ai-chat (チャットサーバー) で動きます。そのつなぐ先は、AI-Router の 2 つと対の設定です。URL とトークンの両方が無いと、チャットは使えません (索引・写真・ジョブは AI-Router のもので、こちらには関わりません)。バックエンドは、裏の巡回でチャットサーバーの `GET /v1/capabilities` を聞き、モデルの一覧 (`/ai/status`)・「できること」(`/ai/chat/capabilities`)・設定の画面の死活に使います。ターンは利用者ごとの短いトークンで頼みます ([AI_Chat.md](AI_Chat.md) の「チャットサーバーで動くターン」)。
 
 | 設定 | 既定 | 内容 |
 | --- | --- | --- |
@@ -176,7 +176,7 @@ RAG のコレクションに入っているベクトルは 1 つのモデルの�
 
 ## AI チャット
 
-チャットのターン (モデルに聞き、ツールを呼び、答える往復) は AI-Router で動きます。RAG-System は、ターンを AI-Router の `POST /v1/turns` で頼み、流れを画面へ中継し、会話を保存し、**ファイルのツール 17 個** (`FsHost`) を AI-Router の頼みで走らせる「呼び手」です。確認待ちのカードの承認・却下・「常に許可」・読んでから編集の規則・バックアップも RAG-System が持ちます。詳しくは [AI_Chat.md](AI_Chat.md) です。
+チャットのターン (モデルに聞き、ツールを呼び、答える往復) はチャットサーバー (ai-chat) で動きます。RAG-System は、ターンをチャットサーバーの `POST /v1/turns` で、利用者ごとの短いトークンで頼み、流れを画面へ中継し、会話を保存し、**ファイルのツール 18 個** (`FsHost`) をチャットサーバーの頼みで走らせる「呼び手」です。画面は RAG-System のバックエンドだけを呼びます。確認待ちのカードの承認・却下・「常に許可」・読んでから編集の規則・バックアップも RAG-System が持ちます。詳しくは [AI_Chat.md](AI_Chat.md) です。
 
 - 使うモデルは、AI-Router の `GET /v1/models` の行か束です。リクエストの `model_id` (チャット画面の切替。ブラウザに残る)、無ければ `ai_assignments.chat`、それも無ければ AI-Router が答えている最初の束か行です。
 - `ai_assignments` (env `AI_ASSIGNMENTS`) は、用途を AI-Router のモデルの `id` に結ぶ RAG-System の設定です。用途は `chat` (id を 1 つ)・`caption`・`subtitle_translation` (id の配列。複数のときは落ちていない最初の 1 つ)。行・束の解決は AI-Router がします。

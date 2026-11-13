@@ -189,11 +189,13 @@ export const ragChatTransport: ChatTransport = {
         return response.data;
     }),
 
-    // What a turn can do is the chat server's to say (`GET /v1/capabilities`), and
-    // RAG-System's own backend, which still runs the turns, has no such answer: the
-    // chat says the general sentence in "what it can do" until the chat is served by
-    // the chat server (ai-assets-s2-rn12-2026-11-13.md).
-    fetchCapabilities: () => Promise.reject<Capabilities>(new ChatTransportError({ message: 'RAG-System does not answer the capabilities of a turn' })),
+    // What a turn can do is the chat server's to say (`GET /v1/capabilities` there): the
+    // backend passes on what it last heard. With no chat server it answers 503, and the
+    // chat says the general sentence in "what it can do".
+    fetchCapabilities: (options) => told(async () => {
+        const response = await apiClient.get<Capabilities>(apiUrl(routes.aiChatCapabilities), options?.timeoutMs === undefined ? undefined : { timeout: options.timeoutMs });
+        return response.data;
+    }),
 
     speech: ragSpeech,
 };

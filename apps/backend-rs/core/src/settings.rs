@@ -805,8 +805,8 @@ settings! {
     /// Where the chat server (ai-chat) is, which runs the chat's turns apart from
     /// AI-Router: empty is none. The pair of `ai_router_url` (ai-chat-settings-s1-2026-11-12.md).
     /// An address with no key in it; the setup page shows its origin only
-    /// ([`ServiceUrl`]). Nothing asks the chat server yet: the chat moves over to
-    /// it in a later step, and until then it is set and checked only.
+    /// ([`ServiceUrl`]). Without it and `ai_chat_token` there is no chat
+    /// (`services::chat_server`, ai-chat-turns-s3-2026-11-13.md).
     ai_chat_url: ServiceUrl = ServiceUrl::default(), env("AI_CHAT_URL"), [Secret], check(|value| service_url(value));
     /// The token the app asks the chat server with (`aic_...`), made on the chat
     /// server's side: what it may use is the chat server's to say. Never in
@@ -820,11 +820,12 @@ settings! {
     /// chat's default, the captions, the subtitles' translation. Unset uses
     /// take their default row (`ai_backends::AiAssignments`).
     ai_assignments: AiAssignments = AiAssignments::default(), env("AI_ASSIGNMENTS"), [];
-    /// Which tools the chat may offer, by provider (`builtin:files`,
-    /// `builtin:web`, `mcp:<server>`) and by tool; the tool's own switch
-    /// beats its provider's (`tool_policy`). Not named = on. It only takes
-    /// tools out: the switches of the tools and an MCP server's `denyTools`
-    /// still decide first. The settings screen does not show it.
+    /// Which tools the chat may offer, by provider (the app's own classes
+    /// `app:files` and `app:photos`, the chat server's `builtin:web` and
+    /// `mcp:<server>`) and by tool; the tool's own switch beats its
+    /// provider's (`tool_policy`). Not named = on. It only takes tools out:
+    /// the switches of the tools and the chat server's token still decide
+    /// first. The settings screen does not show it.
     ai_tool_policy: ToolPolicy = ToolPolicy::default(), env("AI_TOOL_POLICY"), [];
     /// The third-party hosts the web UI may contact, and the backend's
     /// reverse geocoder.
@@ -1362,8 +1363,8 @@ mod tests {
     fn the_tool_policy_is_a_setting_that_starts_empty() {
         assert_eq!(Settings::default().ai_tool_policy, ToolPolicy::default());
         let from_env = ToolPolicy::from_env_text(r#"{"providers": {" builtin:web ": false}, "tools": {"read_file": false}}"#).map(SettingValue::normalized).unwrap();
-        assert!(!from_env.allows("builtin:web", "web_search") && !from_env.allows("builtin:files", "read_file"));
-        assert!(from_env.allows("builtin:files", "list_files"));
+        assert!(!from_env.allows("builtin:web", "web_search") && !from_env.allows("app:files", "read_file"));
+        assert!(from_env.allows("app:files", "list_files"));
         assert!(ToolPolicy::from_env_text("web").is_err());
         assert!(ToolPolicy::from_env_text(r#"{"provider": {}}"#).is_err(), "a misspelled field is refused, not read as on");
         let kept = Settings { ai_tool_policy: from_env, ..Settings::default() };

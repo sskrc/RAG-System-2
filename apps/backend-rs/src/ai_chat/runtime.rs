@@ -80,8 +80,8 @@ pub(super) async fn with_sse_stream(
         // stops a tool that is already running (SD-42).
         let stop = turn_guard.stop_token();
         let (watcher, session_alive) = bind_turn_to_session(&state, &stop, binding);
-        let control = super::router_turn::Control { stop: stop.clone(), alive: session_alive.clone() };
-        super::router_turn::run(state, uid, request, accept_language, loop_tx, control).await;
+        let control = super::chat_turn::Control { stop: stop.clone(), alive: session_alive.clone() };
+        super::chat_turn::run(state, uid, request, accept_language, loop_tx, control).await;
         if let Some(watcher) = watcher {
             watcher.abort();
         }
@@ -166,10 +166,10 @@ pub(crate) enum OperationRefusal {
 /// only names it), as a chat turn held to the session.
 ///
 /// A card of our own tools (the files') runs here, as it always did, and what
-/// it did is the click's answer. A card of the router's own tools runs when the
-/// decision reaches the router (the follow-up turn), so the click only says it
-/// was approved. Either way the card is kept for that decision
-/// (`router_cards`).
+/// it did is the click's answer. A card of the chat server's own tools runs when
+/// the decision reaches the chat server (the follow-up turn), so the click only
+/// says it was approved. Either way the card is kept for that decision
+/// (`chat_cards`).
 pub(crate) async fn run_operation(
     state: ServerChat,
     uid: u32,
@@ -192,7 +192,7 @@ pub(crate) async fn run_operation(
         SessionTurnGuard::acquire_operation(&state.chat.active_turns, &operation_id, uid)
             .ok_or_else(|| OperationRefusal::NotPending("the operation is already running".to_string()))?
     };
-    let (record, session) = match super::router_cards::take(&state, uid, &operation_id) {
+    let (record, session) = match super::chat_cards::take(&state, uid, &operation_id) {
         Ok(taken) => taken,
         Err(error) => return Err(OperationRefusal::NotPending(error)),
     };
@@ -204,7 +204,7 @@ pub(crate) async fn run_operation(
         let stop = turn_guard.stop_token();
         let (watcher, _) = bind_turn_to_session(&task_state, &stop, binding);
         let result = match &record.host {
-            Some(host) => super::router_cards::run_own(&task_state, uid, session.as_deref(), host).await.map_err(|error| error.message),
+            Some(host) => super::chat_cards::run_own(&task_state, uid, session.as_deref(), host).await.map_err(|error| error.message),
             None => Ok(json!({"status": "approved", "deferred": true, "context": ""})),
         };
         if let Some(watcher) = watcher {
@@ -215,7 +215,7 @@ pub(crate) async fn run_operation(
         // it waited there for a click that had already been made.
         match &result {
             Ok(outcome) => {
-                super::router_cards::keep(&task_state, uid, session.as_deref(), &record);
+                super::chat_cards::keep(&task_state, uid, session.as_deref(), &record);
                 record_card_outcome(&task_state, session.as_deref(), &operation_id, CardOutcome::Executed(outcome));
             }
             Err(error) => {
@@ -223,7 +223,7 @@ pub(crate) async fn run_operation(
                 let error = shown_error(error);
                 task_state.chat.failed_clicks.record(uid, &operation_id, error.clone());
                 record_card_outcome(&task_state, session.as_deref(), &operation_id, CardOutcome::Failed(&error));
-                super::router_cards::keep(&task_state, uid, session.as_deref(), &record);
+                super::chat_cards::keep(&task_state, uid, session.as_deref(), &record);
             }
         }
         result
@@ -259,7 +259,7 @@ mod session_hold_tests {
     use super::*;
 
     /// What a call of the caller's tool looks at before it runs
-    /// (`router_turn::spawn_call`) is the sign-in the turn was started from
+    /// (`chat_turn::spawn_call`) is the sign-in the turn was started from
     /// (`bind_turn_to_session`), and not the stream: a turn whose reader has
     /// gone (a reload, a dropped connection, a reader who comes back by
     /// `stream?after=`) goes on, and only the end of the sign-in stops it.

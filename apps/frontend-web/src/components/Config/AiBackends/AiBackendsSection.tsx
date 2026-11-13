@@ -38,6 +38,7 @@ const AiBackendsSection: React.FC<{
             <ChatServerPart
                 config={config}
                 setConfig={setConfig}
+                status={report?.chat_server}
                 pinned={anyPinned(report, CHAT_SERVER_SETTINGS)}
             />
 

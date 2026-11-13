@@ -186,6 +186,8 @@ export const routes = {
     /** The administrator makes the RAG index again for the embedding model AI-Router now answers with (ai-router-2026-11-01.md C2). */
     aiEmbeddingReindex: fs('ai/embedding/reindex', 'POST'),
     aiStatus: fs('ai/status', 'GET'),
+    /** What a turn can do now: the chat server's capabilities, as the backend last heard them (503 while there is none). */
+    aiChatCapabilities: fs('ai/chat/capabilities', 'GET'),
     /** `?mode=preview|full` */
     aiSummary: fs('ai/summary/:uuid', 'GET'),
 

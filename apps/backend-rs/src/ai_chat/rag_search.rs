@@ -139,7 +139,7 @@ pub(super) async fn rag_search_impl(
     }
 
     let mut result = ToolResult::ok("search_rag", call_id, step, content_parts.join("\n\n"));
-    result.sources = search_result.sources.clone();
+    result.sources = search_result.sources.iter().map(|source| as_app_file(state, source)).collect();
     result.source_count = Some(result.sources.len());
     result.raw = Some(json!({
         "query": if queries.len() == 1 { Some(queries[0].clone()) } else { None },
@@ -153,6 +153,24 @@ pub(super) async fn rag_search_impl(
         "review_targets": review_targets,
     }));
     Ok(result)
+}
+
+/// A hit as the chat's screen keeps the files an answer drew on: a file of the
+/// app's, by the id its rows have everywhere (the inode's number) and its name,
+/// with what the search said of it. A hit whose file is gone keeps no id, and
+/// the screen keeps no file for it.
+fn as_app_file(state: &ServerChat, source: &Value) -> Value {
+    let mut row = source.clone();
+    let Some(fields) = row.as_object_mut() else { return row };
+    let name = fields.get("filename").and_then(Value::as_str).unwrap_or_default().to_string();
+    if !name.is_empty() {
+        fields.insert("name".to_string(), json!(name));
+    }
+    let uuid = fields.get("uuid").and_then(Value::as_str).unwrap_or_default().to_string();
+    if let Some(inode) = (!uuid.is_empty()).then(|| state.app.metadata.get_inode_by_uuid(&uuid).ok().flatten()).flatten() {
+        fields.insert("id".to_string(), json!(inode.id.to_string()));
+    }
+    row
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 # アーキテクチャ
 
 中心は backend-rs という 1 つの Rust のプロセスで、ファイルシステム・HTTP API・バックグラウンドの仕事をまとめて持ちます。
-RAG-System は **AI のモデルを動かしません**。モデルを使う仕事 (OCR・顔・画像のベクトル・文字起こし・埋め込み・LLM・読み上げ・分離・高解像度化・チャットのターン) は、別のサーバー **AI-Router** (別のリポジトリ [sskrc/ai-router](https://github.com/sskrc/ai-router)、別のコンテナ) に頼みます。RAG-System のセットアップは、AI-Router の URL と 2 つのトークンを受けるだけで、GPU の判別も、モデルや推論エンジンの取得も、AI のサービスの起動もしません ([ai-features.md](ai-features.md))。
+RAG-System は **AI のモデルを動かしません**。モデルを使う仕事 (OCR・顔・画像のベクトル・文字起こし・埋め込み・LLM・読み上げ・分離・高解像度化) は、別のサーバー **AI-Router** (別のリポジトリ [sskrc/ai-router](https://github.com/sskrc/ai-router)、別のコンテナ) に頼みます。RAG-System のセットアップは、AI-Router の URL と 2 つのトークンを受けるだけで、GPU の判別も、モデルや推論エンジンの取得も、AI のサービスの起動もしません ([ai-features.md](ai-features.md))。
 
 ## コンポーネント一覧
 
@@ -12,7 +12,7 @@ RAG-System は **AI のモデルを動かしません**。モデルを使う仕�
 | rag_index_worker | Rust (backend-rs 内のバイナリ) | ファイルの内容抽出 → チャンク化 → (AI-Router で) ベクトル化 → Qdrant 登録 |
 | mobile-app | Flutter ([apps/mobile-app/](../apps/mobile-app/)) | 写真同期アプリ (Android / iOS) |
 | サポートサービス | Docker Compose | Qdrant (ベクトル DB)、Collabora (Office 編集)、Authentik (認証) |
-| AI-Router | 別のリポジトリ・別のコンテナ ([sskrc/ai-router](https://github.com/sskrc/ai-router)、非公開) | AI の機能の窓口。モデルの出し入れ・GPU の割り振り・チャットのターンのループ・ツール (Web 検索・コード実行・MCP など) を持つ。RAG-System は URL とトークンで頼み、答えの `GET /v1/capabilities` が使える機能を決める |
+| AI-Router | 別のリポジトリ・別のコンテナ ([sskrc/ai-router](https://github.com/sskrc/ai-router)、非公開) | AI の機能の窓口。モデルの出し入れ・GPU の割り振りを持つ。RAG-System は URL とトークンで頼み、答えの `GET /v1/capabilities` が使える機能を決める |
 | Caddy | リバースプロキシ | フロントエンド配信・API プロキシ。ブラウザの `/api/fs/*` をそのままバックエンドに渡し、ワーカー用の `/api/v1/worker*` は 404 にし、内部トークンのヘッダは取り除く |
 
 ## backend-rs の内部構成
@@ -105,7 +105,8 @@ git に載せない資産は、[scripts/assets-dist.py](../scripts/assets-dist.p
 
 ```
 ブラウザ → Caddy → backend-rs API → ストレージ抽象化 → 各バックエンド
-                     ├→ AI-Router (チャット・OCR・顔・文字起こし・埋め込み・ジョブ。トークンで。モデルは AI-Router の先)
+                     ├→ AI-Router (OCR・顔・文字起こし・埋め込み・ジョブ。トークンで。モデルは AI-Router の先)
+                     ├→ チャットサーバー ai-chat (チャットのターン。利用者ごとの短いトークンで。モデルはその先の AI-Router か外部 API)
                      ├→ Collabora (Office 編集、WOPI コールバックは backend へ)
                      └→ Qdrant
 ```
@@ -162,4 +163,4 @@ Collabora は Docker で `127.0.0.1:9980` にプレーン HTTP で起動し、�
 
 サービスの死活は、バックエンドが 15 秒ごとに裏で調べます (`services::liveness`)。対象は Collabora・Qdrant・AI-Router の 3 つで、設定を保存するとすぐに 1 巡します。AI サービスと LLM の行の死活は AI-Router が持ち、バックエンドは AI-Router の答え (`GET /v1/capabilities`・`/v1/engines`) を同じ巡回で読むだけです。`GET /api/fs/system/services` (管理者) は、その結果 (状態・最後に調べた時刻・状態が変わった時刻・応答の時間・エラー・AI-Router の状態) を返すだけで、要求の中では調べません。
 
-`GET /api/fs/ai/status` は、チャットのモデル (AI-Router の `capabilities` の行と束。AI-Router のトークンが使えるもの) と、声の入力と読み上げが使えるかを返します (形はチャットの取り決め `ai_host_contract::chat_api`。ツールの一覧とキャプションのモデルは返しません)。ここでも何も調べないので、AI-Router が落ちていても待たされません。
+`GET /api/fs/ai/status` は、チャットのモデル (チャットサーバーの `capabilities` の行。チャットサーバーのトークンのターンが使えるもの) と、声の入力と読み上げが使えるかを返します (形はチャットの取り決め `ai_host_contract::chat_api`。ツールの一覧とキャプションのモデルは返しません)。ここでも何も調べないので、AI-Router やチャットサーバーが落ちていても待たされません。チャットサーバー (`services::chat_server`) も、AI-Router と同じ裏の巡回が `GET /v1/capabilities` を聞き、`/system/services` に `ai-chat` の行として出ます (URL は origin だけ)。

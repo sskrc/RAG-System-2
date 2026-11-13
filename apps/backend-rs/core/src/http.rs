@@ -691,6 +691,7 @@ mod tests {
         "core/src/http.rs",
         "src/search/photos.rs",
         "src/services/ai_router.rs",
+        "src/services/chat_server/mod.rs",
         "src/services/clip.rs",
         "src/services/liveness.rs",
         "src/ai_chat/voice.rs",
@@ -728,6 +729,13 @@ mod tests {
     const BOUNDED_READ_FILES: &[&str] = &[
         "src/ai_chat/attachments.rs",
         "src/services/ai_router.rs",
+        // The chat server's client: its own bounded reader (`client::read_capped`,
+        // which also keeps the address out of an error's words) and the turns'
+        // stream through `ByteLineBuffer`.
+        "src/services/chat_server/client.rs",
+        "src/services/chat_server/files.rs",
+        "src/services/chat_server/tokens.rs",
+        "src/services/chat_server/turns.rs",
         "src/ai_chat/provider.rs",
         "src/ai_chat/runtime.rs",
         "core/src/transcription.rs",
@@ -749,6 +757,7 @@ mod tests {
     const NO_REPLY_READ: &[&str] = &[
         "core/src/http.rs",
         "src/search/photos.rs",
+        "src/services/chat_server/mod.rs",
         "src/services/liveness.rs",
         "src/ai_chat/voice.rs",
         "src/services/speech/mod.rs",

@@ -21,7 +21,7 @@
 
 use super::*;
 use crate::common::settings::Settings;
-use crate::common::tool_policy::ToolProvider as P;
+use crate::common::tool_policy::AppToolClass as P;
 
 /// The id by which this app's cards are run.
 pub(super) const FS_HOST_ID: &str = "fs";
@@ -58,6 +58,7 @@ file_tools! {
     PhotoSearch,
     SaveChatFiles,
     PresentFiles,
+    CopyToChat,
 }
 
 impl FileTool {
@@ -120,6 +121,10 @@ impl FileTool {
             },
             FileTool::SaveChatFiles => FileToolFacts { guide: &["会話のファイル (利用者の添付も、generate_image / generate_music を output=chat で作ったものも) は、フォルダに保存されていません。ユーザーが保存を頼んだら save_chat_files に、list_chat_files や結果に書かれたファイルの id と保存先の parent_path を渡します。"], defer: true, ..file_tool("save_chat_files", P::Files, Role::ChangesFiles) },
             FileTool::PresentFiles => FileToolFacts { guide: &["present_files はユーザーに見せるべきファイルだけに使ってください。"], ..file_tool("present_files", P::Files, Role::Shows) },
+            FileTool::CopyToChat => FileToolFacts {
+                guide: &["フォルダのファイル (/ から始まる path) を run_code の input_files やメディアの道具など chat:<id> を受け取る道具に渡すときは、先に copy_to_chat で会話のファイルにし、結果に書かれた chat:<id> を渡してください。読むだけ・編集するだけなら path のまま read_file などを使います。copy_to_chat が返した chat:<id> は、このアプリのファイルの道具 (read_file・save_chat_files など) には渡せません: そちらには元の path を使います。"],
+                ..file_tool(super::chat_turn_files::COPY_TO_CHAT, P::Files, Role::Reads)
+            },
         }
     }
 
@@ -144,6 +149,7 @@ impl FileTool {
             FileTool::PhotoSearch => host_defs::photo_search(),
             FileTool::SaveChatFiles => host_defs::save_chat_files(),
             FileTool::PresentFiles => host_defs::present_files(),
+            FileTool::CopyToChat => host_defs::copy_to_chat(),
         }
     }
 
@@ -160,10 +166,15 @@ impl FileTool {
             preview: changes,
             defer: facts.defer,
             // What a call changes is named by the arguments the ledger of work left
-            // undone reads: a router's turn follows a failed edit, move or delete
+            // undone reads: the chat server's turn follows a failed edit, move or delete
             // by them. The tools that edit text stand for each other.
             target_args: if facts.tracked { TARGET_ARGS.iter().map(|key| key.to_string()).collect() } else { Vec::new() },
             family: (facts.role == Role::EditsText).then(|| "content".to_string()),
+            // The tools that write a file's text into their arguments say so: the
+            // screen is then shown the call as it is written (`tool_draft`), and an
+            // API that holds a call's arguments back is asked to stream them. The
+            // chat server names none of an app's tools; left unsaid, there is no draft.
+            drafts: facts.role == Role::EditsText,
             ..HostToolSpec::new(definition.name, definition.description, definition.parameters)
         }
     }
@@ -199,7 +210,7 @@ pub(super) enum Role {
 #[derive(Clone, Copy)]
 pub(super) struct FileToolFacts {
     pub name: &'static str,
-    /// What the tool is for, as the token's policy names it (`builtin:files`).
+    /// The class of the app's tools it is of, as the settings' policy names it (`app:files`).
     pub provider: P,
     pub role: Role,
     /// Whether the admin's settings offer the tool.
@@ -226,10 +237,13 @@ fn file_tool(name: &'static str, provider: P, role: Role) -> FileToolFacts {
 pub(super) struct FsHost {
     state: ServerChat,
     uid: u32,
-    /// The router's row (or bundle) the turn runs on: what a tool that shows
-    /// the model a picture asks whether it takes images. None for the app
+    /// The row the turn runs on, as the chat server says it: what a tool that
+    /// shows the model a picture asks whether it takes images. None for the app
     /// built for a click on a card, which looks at no picture.
     row: Option<String>,
+    /// The user's line to the chat server, in a turn: a tool that hands a file to
+    /// the conversation puts it there as the user's. None outside a turn.
+    line: Option<crate::services::chat_server::UserLine>,
     /// The message a tool files into (a picture it makes, a file it saves).
     turn: Option<TurnRecord>,
     language: Language,
@@ -238,15 +252,20 @@ pub(super) struct FsHost {
 }
 
 impl FsHost {
-    /// The app that answers the router's calls of a turn: the turn's message
-    /// and open folder, and no row of ours (the model is the router's).
-    pub(super) fn for_router_turn(state: &ServerChat, uid: u32, turn: Option<&TurnRecord>, row: Option<&str>, language: Language, selected_parent_path: &str) -> Self {
-        Self { state: state.clone(), uid, row: row.map(str::to_string), turn: turn.cloned(), language, selected_parent_path: selected_parent_path.to_string() }
+    /// The app that answers the chat server's calls of a turn: the turn's
+    /// message and open folder, and the row the chat server said answers.
+    pub(super) fn for_turn(state: &ServerChat, uid: u32, turn: Option<&TurnRecord>, row: Option<&str>, language: Language, selected_parent_path: &str) -> Self {
+        Self { state: state.clone(), uid, row: row.map(str::to_string), line: None, turn: turn.cloned(), language, selected_parent_path: selected_parent_path.to_string() }
+    }
+
+    /// The same, with the user's line to the chat server.
+    pub(super) fn with_line(self, line: crate::services::chat_server::UserLine) -> Self {
+        Self { line: Some(line), ..self }
     }
 
     /// The app that runs a card after its click: no turn, and no row.
     pub(super) fn for_card(state: &ServerChat, uid: u32) -> Self {
-        Self { state: state.clone(), uid, row: None, turn: None, language: Default::default(), selected_parent_path: "/".to_string() }
+        Self { state: state.clone(), uid, row: None, line: None, turn: None, language: Default::default(), selected_parent_path: "/".to_string() }
     }
 
     /// Whether the switch of the tool's row and the policy have taken it out
@@ -268,6 +287,7 @@ impl FsHost {
         let _ = (language, selected_parent_path);
         match tool {
         FileTool::SearchRag => Ok(rag_search_impl(state, uid, &call.arguments, &call.id, step).await?),
+        FileTool::CopyToChat => super::chat_turn_files::hand_over(state, uid, self.line.as_ref(), call, step).await,
         FileTool::SearchFiles => {
             let query = field_str_any(
                 &call.arguments,
@@ -328,6 +348,7 @@ impl FsHost {
                         uuid,
                         kind,
                         item.get("size").and_then(Value::as_u64),
+                        item.get("ino").and_then(Value::as_u64),
                     )
                 })
                 .collect();
@@ -409,6 +430,7 @@ impl FsHost {
                 &inode.file_uuid,
                 "file",
                 Some(inode.size),
+                Some(inode.id),
             )];
             result.source_count = Some(1);
             Ok(result)
@@ -457,6 +479,7 @@ impl FsHost {
                 &inode.file_uuid,
                 "file",
                 Some(inode.size),
+                Some(inode.id),
             )];
             result.source_count = Some(1);
             Ok(result)
@@ -484,6 +507,7 @@ impl FsHost {
                     "file"
                 },
                 Some(inode.size),
+                Some(inode.id),
             )];
             result.source_count = Some(1);
             Ok(result)
@@ -783,12 +807,9 @@ impl FsHost {
                             ""
                         };
                         lines.push(format!("- {path}{suffix}"));
-                        presented_files.push(build_presented_file(
-                            &path,
-                            Some(&inode),
-                            &note,
-                            "present_files",
-                        ));
+                        // The path as the tree has it, not as the model wrote it.
+                        let full = state.app.metadata.full_path(inode.id).unwrap_or_else(|_| path.clone());
+                        presented_files.push(build_presented_file(&full, &inode, &note));
                     }
                     Err(error) => errors.push(format!("{path}: {error}")),
                 }
@@ -875,9 +896,10 @@ pub(super) fn answer_of(name: &str, result: ToolResult) -> HostToolOutcome {
         sources: result.sources,
         images: result.llm_images,
         data: (!fields.is_empty()).then_some(Value::Object(fields)),
-        // The files' tools point at files of the app's (`presented_files`); none is
-        // handed to the conversation as a file of the chat server's.
-        files: Vec::new(),
+        // The files a tool handed the conversation (`copy_to_chat`): ids of the chat
+        // server's files, put there as the turn's user. The other tools point at
+        // files of the app's (`presented_files`) and hand none.
+        files: result.given_files,
     }
 }
 
@@ -970,7 +992,8 @@ pub(super) async fn execute_file_operation(state: &ServerChat, uid: u32, tool: F
         | FileTool::InspectFile
         | FileTool::GrepFiles
         | FileTool::PhotoSearch
-        | FileTool::PresentFiles => Err(ToolError::final_error(format!("unsupported operation kind: {}", tool.name()))),
+        | FileTool::PresentFiles
+        | FileTool::CopyToChat => Err(ToolError::final_error(format!("unsupported operation kind: {}", tool.name()))),
     }
 }
 
@@ -982,7 +1005,7 @@ pub(super) async fn run_file_tool(state: &ServerChat, uid: u32, call: &ToolCall,
     let Some(tool) = FileTool::named(&call.name) else {
         return Err(ToolError::final_error(format!("Unknown tool: {}", call.name)));
     };
-    let host = FsHost::for_router_turn(state, uid, None, None, Default::default(), selected_parent_path);
+    let host = FsHost::for_turn(state, uid, None, None, Default::default(), selected_parent_path);
     if let Some(refused) = host.refusal(tool) {
         return Err(refused);
     }
@@ -1017,10 +1040,10 @@ mod tests {
 
     /// The app as a turn on the router holds it: the files' tools of `BOB`.
     fn host(state: &ServerChat) -> FsHost {
-        FsHost::for_router_turn(state, BOB, None, None, Default::default(), "/")
+        FsHost::for_turn(state, BOB, None, None, Default::default(), "/")
     }
 
-    /// One call of the app, in the phase it is asked in, as the router asks.
+    /// One call of the app, in the phase it is asked in, as the chat server asks.
     async fn ask(host: &FsHost, name: &str, arguments: Value, phase: HostPhase, operation_ref: Option<&str>) -> HostToolOutcome {
         host.call(HostToolCall { call_id: format!("call-{name}"), name: name.to_string(), arguments, phase, operation_ref: operation_ref.map(str::to_string) }).await
     }
@@ -1193,11 +1216,11 @@ mod tests {
         }
         assert_eq!(all, FileTool::ALL.iter().map(|tool| tool.name()).collect::<Vec<_>>());
         let without = |names: &[&str]| all.iter().copied().filter(|name| !names.contains(name)).collect::<Vec<_>>();
-        assert_eq!(offered_with(|_| {}, r#"{"providers": {"builtin:photos": false}}"#), without(&["photo_search"]));
+        assert_eq!(offered_with(|_| {}, r#"{"providers": {"app:photos": false}}"#), without(&["photo_search"]));
         let files: Vec<&str> = FileTool::ALL.iter().filter(|tool| tool.facts().provider == P::Files).map(|tool| tool.name()).collect();
-        assert_eq!(offered_with(|_| {}, r#"{"providers": {"builtin:files": false}}"#), without(&files));
+        assert_eq!(offered_with(|_| {}, r#"{"providers": {"app:files": false}}"#), without(&files));
         assert_eq!(offered_with(|_| {}, r#"{"tools": {"read_file": false}}"#), without(&["read_file"]));
-        let one_kept = offered_with(|_| {}, r#"{"providers": {"builtin:files": false}, "tools": {"read_file": true}}"#);
+        let one_kept = offered_with(|_| {}, r#"{"providers": {"app:files": false}, "tools": {"read_file": true}}"#);
         assert_eq!(one_kept, without(&files.iter().copied().filter(|name| *name != "read_file").collect::<Vec<_>>()));
         // A provider the policy does not name, and one that is not the files', change nothing.
         assert_eq!(offered_with(|_| {}, r#"{"providers": {"mcp:mail": false, "builtin:web": false}, "tools": {"nothing": false}}"#), all);
@@ -1208,9 +1231,9 @@ mod tests {
     /// policy says on.
     #[test]
     fn the_switch_comes_before_the_policy() {
-        let off = offered_with(|settings| settings.photo_explorer_enabled = false, r#"{"providers": {"builtin:photos": true}, "tools": {"photo_search": true}}"#);
+        let off = offered_with(|settings| settings.photo_explorer_enabled = false, r#"{"providers": {"app:photos": true}, "tools": {"photo_search": true}}"#);
         assert!(!off.contains(&"photo_search"));
-        let on = offered_with(|_| {}, r#"{"providers": {"builtin:photos": true}}"#);
+        let on = offered_with(|_| {}, r#"{"providers": {"app:photos": true}}"#);
         assert!(on.contains(&"photo_search"));
         // What a call that arrives after the admin switched the tool off is told.
         let state = test_chat();
@@ -1252,14 +1275,14 @@ mod tests {
             settings(&mut current);
             FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&current).is_none()).map(FileTool::host_spec).collect::<Vec<_>>()
         };
-        let with = super::super::router_turn::app_rules(&tools(&|_| {})).rules.join("\n");
+        let with = super::super::chat_turn::app_rules(&tools(&|_| {})).rules.join("\n");
         assert!(with.contains("photo_search の query/queries には"), "{with}");
         assert!(with.contains("edit_file_replace / edit_file_lines / 既存ファイルへの write_file の前には"), "{with}");
-        let without = super::super::router_turn::app_rules(&tools(&|settings| settings.photo_explorer_enabled = false)).rules.join("\n");
+        let without = super::super::chat_turn::app_rules(&tools(&|settings| settings.photo_explorer_enabled = false)).rules.join("\n");
         assert!(!without.contains("photo_search の query/queries には"), "{without}");
         // The app's own rules come first, and every guide is a line of a tool of the table.
-        let rules = super::super::router_turn::app_rules(&tools(&|_| {}));
-        assert!(rules.rules.len() > super::super::router_turn::base_rules().rules.len());
+        let rules = super::super::chat_turn::app_rules(&tools(&|_| {}));
+        assert!(rules.rules.len() > super::super::chat_turn::base_rules().rules.len());
         assert!(rules.within_limits(), "the router refuses rules past the limits of a request");
     }
 

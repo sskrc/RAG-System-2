@@ -3,7 +3,7 @@
 //! of the turns running now, the uploads being staged, the recordings being
 //! transcribed and the files the models read, made once with the handles and
 //! held by the API's state, so a test makes its own and a reader sees whose
-//! they are. The chat's turns run on AI-Router; nothing of a loop is held here.
+//! they are. The chat's turns run on the chat server; nothing of a loop is held here.
 
 use super::*;
 
@@ -22,10 +22,12 @@ pub struct ServerState {
     pub(super) upload_slots: super::uploads::UploadSlots,
     /// The recordings of voice input being transcribed, one per user.
     pub(super) voice_inputs: super::voice::VoiceInputs,
-    /// The short tokens made for the conversations' turns on AI-Router.
-    pub(super) router_sessions: super::router_turn::RouterSessions,
+    /// The users' short tokens at the chat server: what their turns run under.
+    pub(super) user_tokens: Arc<crate::services::chat_server::UserTokens>,
+    /// AI-Router's short tokens made for the users (voice input, a picture's words).
+    pub(super) router_sessions: super::router_user::RouterSessions,
     /// What a card's click said when it failed to run, for the turn that follows.
-    pub(super) failed_clicks: super::router_cards::FailedClicks,
+    pub(super) failed_clicks: super::chat_cards::FailedClicks,
 }
 
 impl ServerState {
@@ -51,7 +53,7 @@ impl ServerState {
 /// The server's chat handles: the shared ones (`AppContext`: the tree, the
 /// files, the stores, the jobs), the register of what answers, the settings,
 /// the cards waiting for a click and the conversations' files. The chat's turns
-/// run on AI-Router, so nothing of a loop's own is held here. Cloned where a
+/// run on the chat server, so nothing of a loop's own is held here. Cloned where a
 /// turn moves to a task of its own.
 #[derive(Clone)]
 pub struct ServerChat {

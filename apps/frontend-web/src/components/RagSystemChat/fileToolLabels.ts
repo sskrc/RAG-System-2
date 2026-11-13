@@ -4,7 +4,7 @@ import { FILE_TOOLS } from '../../types/fileTools.generated';
 /**
  * The names RAG-System's own tools are shown by in the chat, in each language
  * (`ChatHost.tools`): what the app offers a turn is the app's to name, so the
- * chat's catalog holds only AI-Router's tools.
+ * chat's catalog holds only the chat server's tools.
  */
 export const FILE_TOOL_LABELS: Readonly<Record<string, { ja: string; en: string }>> = {
     search_rag: { ja: "文書を検索", en: "Search documents" },
@@ -24,6 +24,7 @@ export const FILE_TOOL_LABELS: Readonly<Record<string, { ja: string; en: string 
     photo_search: { ja: "写真を検索", en: "Search photos" },
     save_chat_files: { ja: "チャットのファイルを保存", en: "Save chat files" },
     present_files: { ja: "ファイルを示す", en: "Present files" },
+    copy_to_chat: { ja: "ファイルを会話に渡す", en: "Hand files to the conversation" },
 };
 
 /** The files' tools with what each does (the server's table) and the app's names for them. */

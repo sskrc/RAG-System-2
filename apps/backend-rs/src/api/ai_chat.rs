@@ -110,6 +110,17 @@ pub async fn status(AuthUid(_uid): AuthUid, State(state): State<Arc<ApiState>>) 
     (StatusCode::OK, Json(crate::ai_chat::status_payload(&state.chat_context()).await))
 }
 
+/// `GET /ai/chat/capabilities`: what a turn can do now (the chat server's
+/// capabilities, as the last round heard them). 503 `chat_unavailable` with no
+/// chat server set or before it has answered: the screen then says the general
+/// sentence.
+pub async fn capabilities(AuthUid(_uid): AuthUid, State(state): State<Arc<ApiState>>) -> axum::response::Response {
+    match crate::ai_chat::capabilities_payload(&state.chat_context()) {
+        Some(capabilities) => Json(capabilities).into_response(),
+        None => AppError::new(StatusCode::SERVICE_UNAVAILABLE, "chat_unavailable").into_response(),
+    }
+}
+
 /// `POST /ai/operations/execute`: an operation the user approved.
 pub async fn execute_operation(
     AuthUid(uid): AuthUid,

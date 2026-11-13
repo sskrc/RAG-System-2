@@ -33,6 +33,7 @@ mod tests {
         CpuStats, DatabaseStats, FuseBenchmark, HostStats, MemoryStats, MountStats, StorageStats, SystemStats, UsageNode,
     };
     use crate::services::ai_router::{AiRouterServiceStatus, AiRouterStatus};
+    use crate::services::chat_server::{ChatServerStatus, MissingSetting};
     use crate::services::index_router::EmbeddingIndexStatus;
     use crate::services::liveness::{Reach, ServiceHealth};
     use crate::storage::{PerformanceStats, PoolStats};
@@ -132,6 +133,8 @@ mod tests {
             AiRouterServiceStatus::decl(&cfg),
             EmbeddingIndexStatus::decl(&cfg),
             AiRouterStatus::decl(&cfg),
+            MissingSetting::decl(&cfg),
+            ChatServerStatus::decl(&cfg),
             AiBackendsReport::decl(&cfg),
         ] {
             out.push_str(&exported(declaration));

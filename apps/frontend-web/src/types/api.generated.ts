@@ -198,7 +198,7 @@ export type ServiceHealth = {
  */
 id: string, 
 /**
- * `office`, `qdrant` or `ai-router`.
+ * `office`, `qdrant`, `ai-router` or `ai-chat`.
  */
 service: string, 
 /**
@@ -439,6 +439,57 @@ services: Array<AiRouterServiceStatus>,
  */
 embedding?: EmbeddingIndexStatus, };
 
+export type MissingSetting = "url" | "token";
+
+export type ChatServerStatus = { 
+/**
+ * The address and the token are set. Without both there is no chat.
+ */
+configured: boolean, 
+/**
+ * The one of the two that is not set, when the other is.
+ */
+missing?: MissingSetting, 
+/**
+ * What the last round found: `up`, `down`, `unknown` (not asked yet) or
+ * `disabled` (not set).
+ */
+reach: Reach, 
+/**
+ * Why it was not reached: the server's code or the connection's words, never
+ * the address.
+ */
+error?: string, 
+/**
+ * When it was last asked (ms since the epoch).
+ */
+checked_at?: number, 
+/**
+ * `scheme://host[:port]` of the address asked (its path is not shown).
+ */
+origin?: string, version?: string, 
+/**
+ * The name of the token the chat server knows this app by.
+ */
+token_name?: string, 
+/**
+ * Whether the token may skip confirmations: without it, "full access" and
+ * "always allow" of the chat are not in effect, whatever the app's own switch says.
+ */
+skip_confirmation?: boolean, 
+/**
+ * What the chat server found of AI-Router, when the token's turns may use it.
+ */
+router?: 'up' | 'down' | 'unknown' | 'refused' | 'unavailable', 
+/**
+ * How many models the token's turns may name.
+ */
+models?: number, 
+/**
+ * How many built-in tools a turn is offered now.
+ */
+tools?: number, };
+
 export type AiBackendsReport = { 
 /**
  * Where each purpose goes now, the defaults applied: ids of `models`.
@@ -460,4 +511,9 @@ pinned: Array<PinnedSetting>,
  * AI-Router, and what its token can use: the AI the app offers is what
  * this says (ai-router-2026-11-01.md C1).
  */
-router: AiRouterStatus, };
+router: AiRouterStatus, 
+/**
+ * The chat server, and what its token may do: the chat's turns run there,
+ * and without it there is no chat (ai-chat-turns-s3-2026-11-13.md).
+ */
+chat_server: ChatServerStatus, };

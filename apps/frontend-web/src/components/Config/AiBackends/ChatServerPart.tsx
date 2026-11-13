@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyRound } from 'lucide-react';
+import type { ChatServerStatus } from '../../../types/api.generated';
 import type { UnifiedConfig } from '../../../types/config';
 import { isConfiguredSecret } from '../../../types/config';
 import styles from './ChatServerPart.module.css';
@@ -11,14 +12,26 @@ import styles from './ChatServerPart.module.css';
  * Before anyone signs in (the setup page) the server sends the address's
  * origin only and no token, and names in `configured_secrets` what it holds
  * besides; the form that sends them back as shown keeps what is configured.
- * Nothing asks the chat server yet: the part only sets where it is.
+ *
+ * The chat's turns run there (ai-chat-turns-s3-2026-11-13.md), so the part also
+ * says what the backend's last round found of it: whether it answers, what its
+ * token may do, and, when one of the two settings is missing, which. Without
+ * both there is no chat.
  */
+type Tone = 'good' | 'bad' | 'quiet';
+
+const TONE_CLASS: Record<Tone, string> = { good: styles.good, bad: styles.bad, quiet: styles.quiet };
+
+const REACH_TONE: Record<ChatServerStatus['reach'], Tone> = { up: 'good', down: 'bad', unknown: 'quiet', disabled: 'quiet' };
+
 const ChatServerPart: React.FC<{
     config: UnifiedConfig;
     setConfig: React.Dispatch<React.SetStateAction<UnifiedConfig>>;
+    /** What the backend last found of the chat server; none on the setup page, which asks nobody. */
+    status?: ChatServerStatus;
     /** Whether the settings the environment sets are the ones the screen cannot change. */
     pinned: boolean;
-}> = ({ config, setConfig, pinned }) => {
+}> = ({ config, setConfig, status, pinned }) => {
     const { t } = useTranslation();
     const pathHidden = isConfiguredSecret(config, 'ai_chat_url');
     const tokenKept = isConfiguredSecret(config, 'ai_chat_token') && !config.ai_chat_token;
@@ -59,6 +72,39 @@ const ChatServerPart: React.FC<{
                     {tokenKept && <div className="ui-field-hint">{t('settings.aiBackends.chat.tokenKeptHint')}</div>}
                 </div>
             </div>
+            {status && (
+                <div className={`glass ${styles.status}`} aria-live="polite">
+                    <div className={styles.line}>
+                        <span className={`${styles.state} ${TONE_CLASS[REACH_TONE[status.reach]]}`} title={status.error}>
+                            <span className={styles.dot} aria-hidden="true" />
+                            {t(`settings.aiBackends.chat.reach.${status.reach}`)}
+                        </span>
+                        {status.origin && <span className={styles.meta}>{status.origin}</span>}
+                        {status.version && <span className={styles.meta}>{t('settings.aiBackends.chat.version', { version: status.version })}</span>}
+                        {status.token_name && <span className={styles.meta}>{t('settings.aiBackends.chat.tokenName', { name: status.token_name })}</span>}
+                        {status.models !== undefined && <span className={styles.meta}>{t('settings.aiBackends.chat.models', { n: status.models })}</span>}
+                        {status.tools !== undefined && <span className={styles.meta}>{t('settings.aiBackends.chat.tools', { n: status.tools })}</span>}
+                    </div>
+                    {status.error && <p className={styles.error}>{status.error}</p>}
+                    {!status.configured && (
+                        <p className={styles.note}>
+                            {status.missing === 'url' ? t('settings.aiBackends.chat.missingUrl')
+                                : status.missing === 'token' ? t('settings.aiBackends.chat.missingToken')
+                                    : t('settings.aiBackends.chat.none')}
+                        </p>
+                    )}
+                    {status.configured && status.models === undefined && status.reach !== 'down' && (
+                        <p className={styles.note}>{t('settings.aiBackends.chat.notAsked')}</p>
+                    )}
+                    {status.models === 0 && <p className={styles.error}>{t('settings.aiBackends.chat.noModels')}</p>}
+                    {status.router && status.router !== 'up' && (
+                        <p className={styles.note}>
+                            {t('settings.aiBackends.chat.routerState', { state: t(`settings.aiBackends.chat.routerStates.${status.router}`) })}
+                        </p>
+                    )}
+                    {status.skip_confirmation === false && <p className={styles.note}>{t('settings.aiBackends.chat.noSkip')}</p>}
+                </div>
+            )}
         </div>
     );
 };
