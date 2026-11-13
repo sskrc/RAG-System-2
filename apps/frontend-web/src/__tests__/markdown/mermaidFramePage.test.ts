@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { MERMAID_FRAME_PATH } from '@rag-system/ui-kit/markdown/mermaidFrame/protocol';
+import { MERMAID_FRAME_PATH } from '@sskrc/ui-kit/markdown/mermaidFrame/protocol';
 
 // security-review-2026-10-12.md SE-3: the page the app serves for the frame
 // that lays a chart out (the frame itself, its script and its messages are the

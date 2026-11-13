@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
 import styles from './DuplicateDeleteModal.module.css';
-import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
 
 /** Confirmation for deleting the duplicates found in a similarity group. */
 const DuplicateDeleteModal: React.FC<{

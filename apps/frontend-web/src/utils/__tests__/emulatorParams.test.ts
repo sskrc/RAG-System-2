@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { ROM_SYSTEMS } from '@rag-system/ui-kit/utils/fileUtils';
+import { ROM_SYSTEMS } from '@sskrc/ui-kit/utils/fileUtils';
 
 /**
  * public/emulator-params.js decides what emulator.html hands EmulatorJS

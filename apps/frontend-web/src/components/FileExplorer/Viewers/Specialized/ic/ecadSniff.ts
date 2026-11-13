@@ -10,7 +10,7 @@
 // viewer registry runs them on the file's head (its `sniff`) before it knows
 // which (large, lazily loaded) viewer the file needs.
 
-import { extensionOf } from '@rag-system/ui-kit/utils/fileExtensions';
+import { extensionOf } from '@sskrc/ui-kit/utils/fileExtensions';
 
 export type KicadKind = 'pcb' | 'sch' | 'symlib' | 'footprint' | 'netlist' | 'project';
 

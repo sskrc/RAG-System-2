@@ -10,7 +10,7 @@
 ## ビューアの選ばれかた
 
 フルプレビューは、拡張子とメタデータを見て、次の優先順位でビューアを選びます
-(実装: 優先順は `apps/frontend-web/src/components/FileExplorer/Preview/planPreviewBody.ts` とそのテスト、ビューア登録は `FileExplorer/Viewers/Registry.tsx`、拡張子の表は `@rag-system/ui-kit` の `utils/fileExtensions.ts`。AI-Router の Release の tarball で入る)。
+(実装: 優先順は `apps/frontend-web/src/components/FileExplorer/Preview/planPreviewBody.ts` とそのテスト、ビューア登録は `FileExplorer/Viewers/Registry.tsx`、拡張子の表は `@sskrc/ui-kit` の `utils/fileExtensions.ts`。`sskrc/ui-kit` の Release の tarball で入る)。
 
 1. 一般的な画像と、専用ビューアの無い動画 (動画の拡張子は 63 種) → インラインメディアページ (ズーム可能画像 / 動画プレイヤー + メディア情報シート)
 2. 専用ビューアのレジストリ (PSD、3D、DICOM、EPUB など形式ごとの専用ビューア)。拡張子だけでは決まらないもの (`.xml` の楽譜、`.meta` の TensorFlow / Unity、`.gb` の GenBank / Game Boy など) は中身を見て振り分けます

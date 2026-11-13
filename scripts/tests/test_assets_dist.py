@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import tarfile
 import tempfile
 import time
@@ -143,16 +144,67 @@ class OtherRepository(unittest.TestCase):
             assets_dist.cmd_pack(type("Args", (), {"manifest": str(path), "tag": "x"})())
             self.assertEqual(json.loads(path.read_text())["files"][0]["sha256"], hashlib.sha256(payload).hexdigest())
 
-    def test_the_ai_router_assets_are_a_release_of_its_repository(self):
-        manifest = json.loads((ROOT / "ai-router-assets.manifest.json").read_text())
-        self.assertEqual(manifest["repo"], "sskrc/ai-router")
-        self.assertRegex(manifest["release_tag"], r"^v\d+\.\d+\.\d+$")
-        # What the Cargo path dependencies and pnpm's `file:` name is where the manifest puts it.
-        self.assertEqual([b["dir"] for b in manifest["bundles"]], ["vendor/ai-router-crates"])
-        for entry in manifest["files"]:
-            self.assertIn(manifest["release_tag"].removeprefix("v"), entry["asset"], entry)
-            self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
-            self.assertEqual(entry["path"], f"vendor/ai-router-packages/{entry['asset']}")
+    # The other products' Releases this repository builds on, a manifest each
+    # (ai-assets-s2-rn12-2026-11-13.md): the repository, where its crates are
+    # unpacked, where its package tarballs are put, and the packages.
+    PRODUCTS = {
+        "ai-router-assets.manifest.json": ("sskrc/ai-router", ["vendor/ai-router-crates"], "vendor/ai-router-packages", ["sskrc-ai-router-types"]),
+        "ai-chat-assets.manifest.json": ("sskrc/ai-chat", ["vendor/ai-chat-crates"], "vendor/ai-chat-packages", ["sskrc-chat-sdk", "sskrc-chat-types", "sskrc-chat-ui"]),
+        "ui-kit-assets.manifest.json": ("sskrc/ui-kit", [], "vendor/ui-kit", ["sskrc-ui-kit"]),
+    }
+
+    def test_the_other_products_assets_are_releases_of_their_repositories(self):
+        for name, (repo, crate_dirs, package_dir, packages) in self.PRODUCTS.items():
+            manifest = json.loads((ROOT / name).read_text())
+            self.assertEqual(manifest["repo"], repo, name)
+            self.assertRegex(manifest["release_tag"], r"^v\d+\.\d+\.\d+$", name)
+            # What the Cargo path dependencies and pnpm's overrides name is where the manifest puts it.
+            self.assertEqual([b["dir"] for b in manifest["bundles"]], crate_dirs, name)
+            for bundle in manifest["bundles"]:
+                # A crates' tarball is named by its tag, and is its own repository's to release: `pin` moves it.
+                self.assertEqual((bundle["repo"], bundle["release_tag"]), (repo, manifest["release_tag"]), bundle)
+                self.assertEqual(bundle["name"], f"{Path(bundle['dir']).name}-{bundle['release_tag']}.tar.gz", bundle)
+                self.assertRegex(bundle["sha256"], r"^[0-9a-f]{64}$")
+            found = []
+            for entry in manifest["files"]:
+                self.assertEqual(entry["path"], f"{package_dir}/{entry['asset']}", entry)
+                self.assertEqual(entry.get("release_tag", manifest["release_tag"]), manifest["release_tag"], entry)
+                self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
+                package = re.fullmatch(r"(sskrc-[a-z-]+)-\d+\.\d+\.\d+\.tgz", entry["asset"])
+                self.assertIsNotNone(package, entry)
+                found.append(package.group(1))
+            self.assertEqual(sorted(found), packages, name)
+
+    def test_the_manifests_at_the_root_are_the_four(self):
+        # Every manifest at the root is taken by the setup (setup/lib/assets.sh) and read
+        # by scripts/vendor-packages.py: one added or taken out is said here too.
+        self.assertEqual(sorted(path.name for path in ROOT.glob("*.manifest.json")), sorted([*self.PRODUCTS, "web-assets.manifest.json"]))
+
+    def test_the_chats_crate_is_unpacked_beside_ai_routers(self):
+        # ai-host-contract names ai-contract by a path out of its own tarball into the
+        # directory beside it (`../../../../../ai-router-crates/...`): unpacked anywhere
+        # else, cargo would not find it, or would build a second ai-contract.
+        dirs = {name: [Path(b["dir"]) for b in json.loads((ROOT / name).read_text())["bundles"]] for name in self.PRODUCTS}
+        (router,), (chat,) = dirs["ai-router-assets.manifest.json"], dirs["ai-chat-assets.manifest.json"]
+        self.assertEqual((router.name, chat.name), ("ai-router-crates", "ai-chat-crates"))
+        self.assertEqual(router.parent, chat.parent)
+
+    def test_the_backend_reads_each_crate_from_the_one_place_its_manifest_unpacks_it(self):
+        # One ai-contract in the build: AI-Router's, which the chat's ai-host-contract reads
+        # too. A second path to a crate of the same name (a copy left in another tarball)
+        # would be another crate to cargo, whose types do not fit the first's.
+        backend = ROOT / "apps" / "backend-rs"
+        paths = {}
+        for manifest in (backend / "Cargo.toml", backend / "core" / "Cargo.toml"):
+            for name, path in re.findall(r'^(ai-[a-z-]+) = \{ path = "([^"]+)"', manifest.read_text(), re.M):
+                paths.setdefault(name, set()).add((manifest.parent / path).resolve().relative_to(ROOT).as_posix())
+        self.assertEqual(paths, {
+            "ai-contract": {"vendor/ai-router-crates/ai-router/apps/backend-rs/contract"},
+            "ai-router-client": {"vendor/ai-router-crates/ai-router/apps/backend-rs/router/client"},
+            "ai-host-contract": {"vendor/ai-chat-crates/ai-chat/apps/backend-rs/host-contract"},
+        })
+        locked = re.findall(r'^name = "(ai-[a-z-]+)"$', (backend / "Cargo.lock").read_text(), re.M)
+        self.assertEqual(sorted(locked), ["ai-contract", "ai-host-contract", "ai-router-client"])
 
     def test_webvensim_is_pinned_to_a_release_of_its_own(self):
         manifest = json.loads((ROOT / "web-assets.manifest.json").read_text())

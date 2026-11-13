@@ -3,11 +3,11 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import ToolTraceView from '@rag-system/chat-ui/ToolTraceView';
-import { WithChatHost } from '@rag-system/chat-ui/testing/WithChatHost';
-import { fakeChatHost } from '@rag-system/chat-ui/testing/fakeChatHost';
-import type { ToolTraceItem } from '@rag-system/chat-ui/chatTypes';
-import { CHAT_TOOLS } from '@rag-system/ai-types/chatTools';
+import ToolTraceView from '@sskrc/chat-ui/ToolTraceView';
+import { WithChatHost } from '@sskrc/chat-ui/testing/WithChatHost';
+import { fakeChatHost } from '@sskrc/chat-ui/testing/fakeChatHost';
+import type { ToolTraceItem } from '@sskrc/chat-ui/chatTypes';
+import { CHAT_TOOLS } from '@sskrc/chat-types/chatTools';
 import { FILE_TOOLS } from '../../../types/fileTools.generated';
 import { RAG_CARD_KINDS } from '../ragCardKinds';
 
@@ -46,7 +46,6 @@ const view = (trace: ToolTraceItem) => (
             onRejectOperation={noop}
             onAnswerQuestion={noop}
             onAllowKindAlways={noop}
-            onOpenVideoAt={noop}
         />
     </WithChatHost>
 );
@@ -75,10 +74,10 @@ describe('the kinds RAG-System draws itself', () => {
     });
 
     it('warn before a delete, with the server\'s own warning when it gives one', () => {
-        expect(render(card('delete_file', { summary: '消します' }))).toContain('chat.operations.deleteWarning');
+        expect(render(card('delete_file', { summary: '消します' }))).toContain('delete.chatOperationWarning');
         const own = render(card('delete_file', { summary: '消します', warning: '12 件消えます' }));
         expect(own).toContain('12 件消えます');
-        expect(own).not.toContain('chat.operations.deleteWarning');
+        expect(own).not.toContain('delete.chatOperationWarning');
     });
 });
 

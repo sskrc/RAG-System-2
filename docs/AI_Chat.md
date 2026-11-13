@@ -15,8 +15,8 @@ AI 機能全体 (RAG インデックス・AI-Router への接続・写真 AI) �
 - ターンのループ (ツールの並列・ステップの上限・ループの番人・未完了の差し戻し・ツール結果の長さの切り詰め)・プロンプトと、モデルの行・束の選び方・枠
 - 組み込みのツール: `web_search`・`http_request`・yt-dlp の 4 つ・`run_code` (コード実行のサンドボックス)・`todo_write`・`ask_user`・`task` (サブエージェント)・`tool_search`・`create_simulation`・音声と動画のツール (`media_transcript`・`video_frames`)・`ffmpeg_convert`・`image_upscale`・`separate_audio`・生成のツール (`generate_image`・`generate_music`・`generate_music_turbo`・`cover_music`)
 - 外部 MCP サーバーへの接続 (MCP Host) と、その確認待ちの規則
-- チャットの画面の部品 (`@rag-system/chat-ui`、カスタム要素 `<ai-chat>`) と、画面の共通の部品 (`@rag-system/ui-kit`)。このリポジトリは Release の tarball で使います ([architecture.md](architecture.md))
-- どのツールが使えるかを決めるのは、AI-Router の設定とトークンの方針です。画面は `GET /v1/capabilities` の `tools.names` で、案内の節を出し入れします
+- チャットの画面の部品 (`@sskrc/chat-ui`、カスタム要素 `<ai-chat>`) と、画面の共通の部品 (`@sskrc/ui-kit`)。このリポジトリは、それぞれの Release (ai-chat と `sskrc/ui-kit`) の tarball で使います ([architecture.md](architecture.md))
+- どのツールが使えるかを決めるのは、AI-Router の設定とトークンの方針です。画面の「できること」の案内は、チャットサーバーの `GET /v1/capabilities` から作ります (RAG-System のバックエンドがターンを回している間は、一般の文だけ)
 
 RAG-System が AI-Router に渡す設定と、受ける答えは、次の「AI-Router で動くターン」です。
 
@@ -38,7 +38,7 @@ RAG-System が AI-Router に渡す設定と、受ける答えは、次の「AI-R
 - **カード**: 変えるツールは、`phase: preview` の答え (カードと `operation_ref`) から AI-Router が `approval_required` を出します。画面には、これまでと同じ操作 (カードの `fields`) を、AI-Router のカードの id と鍵で見せます。クリックは `POST /ai/operations/execute`: ファイルのカードはここで実行し (結果は今までどおりカードに出る。失敗ならカードは戻る)、実行の結果を `operation_ref` で覚えます。AI-Router 自身のツールのカード (Web 検索・MCP・委任) はここでは実行せず「承認した」とだけ答えます。続きのターン (`operation_followup`) で、backend は決定 (`approved`・`rejected`・`answered`・`skipped`) を `POST /v1/turns/{id}/decisions` に送ります。承認なら AI-Router が `phase: execute` を頼み、覚えておいた結果を返します (ファイルを 2 回変えない)。質問 (`ask_user`) は、保存先の `pick` を backend が確かめてから送ります。カードは `ai_chat_pending_operations` に残り、backend を再起動しても押せます。
 - **停止・つなぎ直し**: 停止は AI-Router の `/stop` に送り、そこまでの答えを行に残して `stopped` にします。画面の再接続は、これまでどおり backend が出来事を覚えていて、`GET /ai/chat/sessions/{id}/stream` で最初から流します。backend と AI-Router の間が切れたときは、最後に読んだ番号の次から `GET /v1/turns/{id}/stream?after=` でつなぎ直します (5 回まで)。backend を再起動するとターンは失われます (行は起動のとき `stopped` になる)。
 - **ファイルの id**: 会話のファイル (`ai-chat-attachments`) は自分の id を持ち続けます。AI-Router に渡したファイルと、AI-Router が作って取り込んだファイル (`files` の出来事) は、AI-Router の id を `router_file` 列に覚えます。モデルには AI-Router の id が `chat:<id>` で伝わり、AI-Router のツールにも `FsHost` のツールにも同じ名前で渡せます (`FsHost` は、AI-Router の id でも自分の id でも引く。同じ中身を 2 つの会話に付けて同じ id になっても、会話ごとに自分のファイルを引く)。
-- **モデルの一覧**: `/ai/status` の `models.chat.available` は、AI-Router の `GET /v1/capabilities` の LLM の行と束です (落ちているものは出ない)。`tools` (画面の案内の節を出し入れする一覧) は、ファイルのツールとハーネスのツールのほかに、AI-Router のメディアと生成のツールを、トークンの方針と使えるサービスから数えます (`router_tool_names`)。
+- **モデルの一覧**: `/ai/status` の `models.chat.available` は、AI-Router の `GET /v1/capabilities` の LLM の行と束です (落ちているものは出ない)。`/ai/status` は、ツールの名前を返しません (チャットの取り決め `ai_host_contract::chat_api` の形です)。画面の「できること」の案内は、チャットサーバーの `GET /v1/capabilities` から作るもので、RAG-System のバックエンドがターンを回している間は、一般の文だけを出します。
 - **アプリの規則**: 誰か・ファイル引数の決まり・ファイルのツールの案内の文は、要求の `app_prompt` (規則の枠、利用者の指示より上) で送ります。`instructions` には利用者の好みだけを入れます。
 - **未完了の差し戻し**: `FsHost` のツールは `target_args` (変える場所を指す引数)・`family` (編集のツールは互いに代わる) を持ち、AI-Router のハーネスは失敗したまま同じ場所で成功していない呼びがあるうちは、ターンが答えで終わるのを一度だけ差し戻します。
 
@@ -151,8 +151,8 @@ AI-Router 自身のツール (Web 検索・コード実行・MCP・サブエー�
 - 確認が要らないときは、すぐ `phase: execute` で呼びます。呼び手が 10 分以内に答えなければ、モデルに「答えませんでした」と返して続けます。
 - 「常に許可」の鍵は `host:<呼び手の id>:<カードの approval_key>` です (カードに書かれている。`approval_key` が無ければツールの名前)。呼び手が組み込みのツールの鍵と同じ綴りを書いても、通りません。
 - カードのクリックは、ターンとは別のリクエストです。ターンが始まるとき、そのターンの呼び手を (利用者, 呼び手の id) で覚え、カードを承認すると、その呼び手に `execute` を頼みます。再起動すると呼び手のつながりは消えるので、再起動の前に作ったカードは「つながっていません」で断り、カードは残ります。
-- 型 (`ApprovalCard` ほか) は `hostTools.generated.ts` (`@rag-system/ai-types`。AI-Router のリポジトリの `ai-host-contract` の試験が書き出す) に、試験が書き出します。
-- 画面は、カードを次のように描きます (ai-router-2026-11-01.md F4、`@rag-system/chat-ui` の `ApprovalCard.tsx`)。見出し (「実行確認が必要です」) と「実行」「常に許可」「却下」のボタンはチャットのもので、どのカードも同じです。その間の本文は、`ChatHost.cardKinds` (種類 → 描く部品) に登録された描き方で描きます。引く名前は、アプリのカード (`host_tool`) ではそのアプリが付けた `ApprovalCard::kind`、サーバー自身の確認待ち (編集・移動・MCP など) ではその操作の `kind` です。登録の無い種類は、汎用の描き方で `title`・`summary`・`preview` を描きます。`preview` は `format` で描き分け、`diff` は差分 (+/− の行数つき)、`markdown` は返事と同じ Markdown (画像は、チャットが読み込んでよい所のものだけ)、`json` は送る引数、`text` はそのままの文字です。長い中身は 8 行か 800 文字から先を畳みます。`json` は、キーの名前に `secret`・`token`・`password`・`api_key`・`authorization`・`cookie`・`session`・`credential` などを含む値を `[伏せ字: N 文字]` に伏せます (MCP のカードと同じ決まり)。RAG-System は、自分の操作の種類 (ファイルのツール・MCP・生成など) を `components/RagSystemChat/ragCardKinds.ts` で登録しています。
+- 型 (`ApprovalCard` ほか) は `hostTools.generated.ts` (`@sskrc/chat-types`。ai-chat のリポジトリの `ai-host-contract` の試験が書き出す) にあります。
+- 画面は、カードを次のように描きます (ai-router-2026-11-01.md F4、`@sskrc/chat-ui` の `ApprovalCard.tsx`)。見出し (「実行確認が必要です」) と「実行」「常に許可」「却下」のボタンはチャットのもので、どのカードも同じです。その間の本文は、`ChatHost.cardKinds` (種類 → 描く部品) に登録された描き方で描きます。引く名前は、アプリのカード (`host_tool`) ではそのアプリが付けた `ApprovalCard::kind`、サーバー自身の確認待ち (編集・移動・MCP など) ではその操作の `kind` です。登録の無い種類は、汎用の描き方で `title`・`summary`・`preview` を描きます。`preview` は `format` で描き分け、`diff` は差分 (+/− の行数つき)、`markdown` は返事と同じ Markdown (画像は、チャットが読み込んでよい所のものだけ)、`json` は送る引数、`text` はそのままの文字です。長い中身は 8 行か 800 文字から先を畳みます。`json` は、キーの名前に `secret`・`token`・`password`・`api_key`・`authorization`・`cookie`・`session`・`credential` などを含む値を `[伏せ字: N 文字]` に伏せます (MCP のカードと同じ決まり)。RAG-System は、自分の操作の種類 (ファイルのツール・MCP・生成など) を `components/RagSystemChat/ragCardKinds.ts` で登録しています。
 - 呼び手の答えには、ほかに次の欄があります。`done` の `sources` (答えの根拠として画面に並べるもの)・`images` (モデルに見せる画像、base64)・`data` (結果のほかの欄。画面のイベントにそのまま出る)、`failed` の `message_without_content` (読みを確認する行へは、ファイルの中身を引いた文)、カードの `fields` (呼び手が自分の描き方を登録した `kind` の、描くための欄)。`preview` への `done` は「承認するものが無い」(フォルダが既にある、など) で、カードは作りません。
 - AI-Router の `task` の子には、サーバー自身の呼び手 (ファイル) のツールだけを渡し、アプリが渡したツールは渡しません。
 

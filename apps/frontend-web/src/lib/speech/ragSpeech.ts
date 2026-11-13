@@ -1,6 +1,6 @@
-import { AudioPlayer, browserOpen } from '@rag-system/ui-kit/speech/audioPlayer';
+import { AudioPlayer, browserOpen } from '@sskrc/ui-kit/speech/audioPlayer';
 import { fetchSpeechEngine, synthesizeSpeech } from './speechApi';
-import type { SpeechSource } from '@rag-system/ui-kit/speech/speechSource';
+import type { SpeechSource } from '@sskrc/ui-kit/speech/speechSource';
 
 /** The app's one player: it makes its sound with RAG-System's speech route. */
 const speechPlayer = new AudioPlayer({ synthesize: synthesizeSpeech, open: browserOpen });

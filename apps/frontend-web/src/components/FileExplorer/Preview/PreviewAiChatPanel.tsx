@@ -41,7 +41,7 @@ const PreviewAiChatPanel: React.FC<PreviewAiChatPanelProps> = ({ open, fileUuid,
           </button>
           <div className={styles.aiChatBody}>
             <React.Suspense fallback={<div className="status-pane status-pane--filled">{t('preview.loadingPreview')}</div>}>
-              <RagSystemChat selectedFileUuid={fileUuid} autoFocus embedded />
+              <RagSystemChat selectedFileId={fileUuid} autoFocus embedded />
             </React.Suspense>
           </div>
         </motion.aside>

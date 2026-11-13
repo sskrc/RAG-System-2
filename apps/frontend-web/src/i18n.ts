@@ -1,8 +1,8 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
-import { resources as chatResources } from '@rag-system/chat-ui/locales';
-import { resources as uiKitResources } from '@rag-system/ui-kit/locales';
+import { resources as chatResources } from '@sskrc/chat-ui/locales';
+import { resources as uiKitResources } from '@sskrc/ui-kit/locales';
 import enTranslation from './locales/en/translation.json';
 import jaTranslation from './locales/ja/translation.json';
 

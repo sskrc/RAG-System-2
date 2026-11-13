@@ -44,7 +44,7 @@ pub const MAX_ATTACHMENT_PREVIEW_CHARS: usize = 512;
 
 // What the chat's screen reads of a conversation is the contract's (the TypeScript is
 // its test's); this store fills it.
-pub use ai_contract::conversations::{ChatAttachmentRow, ChatSession, MessageRole, MessageStatus};
+pub use ai_host_contract::conversations::{ChatAttachmentRow, ChatSession, MessageRole, MessageStatus};
 
 /// What `remove_camera_words` did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

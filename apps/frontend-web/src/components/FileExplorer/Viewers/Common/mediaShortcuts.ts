@@ -1,6 +1,6 @@
 import type React from 'react';
-import { useShortcutScope, useShortcuts, type ShortcutHandlerMap } from '@rag-system/ui-kit/shortcuts';
-import { isTextEntryTarget } from '@rag-system/ui-kit/shortcuts/editableTarget';
+import { useShortcutScope, useShortcuts, type ShortcutHandlerMap } from '@sskrc/ui-kit/shortcuts';
+import { isTextEntryTarget } from '@sskrc/ui-kit/shortcuts/editableTarget';
 
 // YouTube-compatible player shortcuts, modelled on
 // https://support.google.com/youtube/answer/7631406.

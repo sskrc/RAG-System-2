@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2 } from 'lucide-react';
-import { sanitizeSvgElement } from '@rag-system/ui-kit/utils/svgSanitize';
+import { sanitizeSvgElement } from '@sskrc/ui-kit/utils/svgSanitize';
 import styles from './GraphvizPreview.module.css';
 
 // Graphviz DOT rendering via @viz-js/viz (Graphviz compiled to WebAssembly).

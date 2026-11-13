@@ -4,7 +4,7 @@
 
 use ai_contract::thinking::ThinkingLevel;
 
-pub use ai_contract::chat_api::{ChatModelKind, ChatModelRow};
+pub use ai_host_contract::chat_api::{ChatModelKind, ChatModelRow};
 
 /// The rows and bundles AI-Router offers the chat (`GET /v1/capabilities`,
 /// which is what the token may use): the model menu of the chat. A row or a
@@ -29,7 +29,6 @@ pub fn router_model_rows(settings: &crate::common::settings::Settings, capabilit
             group: String::new(),
             kind: ChatModelKind::Row,
             members: Vec::new(),
-            caption: false,
             chat_default: default_id.as_deref() == Some(row.id.as_str()),
             reachable: (row.state == Reach::Up).then_some(true),
             thinking: row.thinking,
@@ -48,7 +47,6 @@ pub fn router_model_rows(settings: &crate::common::settings::Settings, capabilit
         group: String::new(),
         kind: ChatModelKind::Bundle,
         members: Vec::new(),
-        caption: false,
         chat_default: default_id.as_deref() == Some(bundle.name.as_str()),
         reachable: (bundle.state == Availability::Up).then_some(true),
         thinking: bundle.thinking,

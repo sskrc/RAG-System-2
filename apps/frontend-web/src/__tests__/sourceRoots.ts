@@ -6,10 +6,10 @@ import { fileURLToPath } from 'node:url';
 /**
  * Where the sources the style tests read live: the web app's `src/`, the
  * kit's `src/` and the chat's `src/`. The kit and the chat are packages of
- * AI-Router's repository, which the install puts in node_modules
- * (ai-router-switch-2026-11-02.md); the page is all three together, and its
- * conventions are held over the whole of it (the checks of the packages' own
- * sources, the style ones, exist only here: AI-Router's repository does not
+ * other repositories (sskrc/ui-kit and sskrc/ai-chat), which the install puts in
+ * node_modules from their Releases' tarballs (ai-assets-s2-rn12-2026-11-13.md);
+ * the page is all three together, and its conventions are held over the whole of it (the checks of the packages' own
+ * sources, the style ones, exist only here: their own repositories do not
  * hold them). A path is named by `relOf`: relative to its own root, the kit's
  * under `ui-kit/` and the chat's under `chat-ui/` (an exception list names a
  * kit file as `ui-kit/components/StatusPane.tsx`, a chat file as
@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
  */
 
 /**
- * Where an installed package of AI-Router's repository is: above a file its
+ * Where an installed package of another repository is: above a file its
  * `exports` names (none of them names package.json).
  */
 export function packageRoot(name: string, exportedFile: string): string {
@@ -29,8 +29,8 @@ export function packageRoot(name: string, exportedFile: string): string {
 }
 
 export const appDir = fileURLToPath(new URL('..', import.meta.url));
-export const kitDir = join(packageRoot('@rag-system/ui-kit', 'assets/theme-init.js'), 'src') + sep;
-export const chatDir = join(packageRoot('@rag-system/chat-ui', 'assets/simulation-frame.html'), 'src') + sep;
+export const kitDir = join(packageRoot('@sskrc/ui-kit', 'assets/theme-init.js'), 'src') + sep;
+export const chatDir = join(packageRoot('@sskrc/chat-ui', 'assets/simulation-frame.html'), 'src') + sep;
 
 // The kit first: its sheets are read before the app's, as the page cascades them.
 export const sourceRoots = [kitDir, chatDir, appDir];

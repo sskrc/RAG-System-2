@@ -27,7 +27,7 @@ if (!POLICY) throw new Error('no SIMULATION_FRAME_CONTENT_SECURITY_POLICY');
 const HOST_POLICY = policies.match(/^SIMULATION_HOST_CONTENT_SECURITY_POLICY="([^"]*)"$/m)?.[1];
 if (!HOST_POLICY) throw new Error('no SIMULATION_HOST_CONTENT_SECURITY_POLICY');
 // The chat package's pages, as the install put the package in node_modules (AI-Router's repository).
-const PUBLIC = dirname(createRequire(import.meta.url).resolve('@rag-system/chat-ui/assets/simulation-frame.html'));
+const PUBLIC = dirname(createRequire(import.meta.url).resolve('@sskrc/chat-ui/assets/simulation-frame.html'));
 const FRAME = readFileSync(join(PUBLIC, 'simulation-frame.html'), 'utf8');
 const HOST = readFileSync(join(PUBLIC, 'simulation-host.html'), 'utf8');
 const HOST_JS = readFileSync(join(PUBLIC, 'simulation-host.js'), 'utf8');

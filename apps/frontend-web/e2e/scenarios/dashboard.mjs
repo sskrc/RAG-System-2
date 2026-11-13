@@ -41,15 +41,9 @@ const aiStatus = {
   status: 'online',
   models: {
     chat: { provider: 'ollama', model: 'gemma4:e4b', base_url: 'http://127.0.0.1:11434', id: 'chat-gemma', label: 'Gemma 4 E4B', group: 'gpu1', available: [] },
-    caption: {
-      provider: 'ollama', model: 'qwen3-vl:8b', base_url: 'http://127.0.0.1:11434',
-      selected: [
-        { id: 'cap-qwen', label: 'Qwen3-VL 8B', provider: 'ollama', model: 'qwen3-vl:8b', url: 'http://127.0.0.1:11434', group: 'gpu1' },
-        { id: 'cap-llama', label: 'llama-server', provider: 'openai', model: 'gemma-3-12b-it', url: 'http://192.168.5.4:8080/v1', group: 'gpu2' },
-      ],
-    },
   },
-  photo: { status: 'enabled' },
+  voice_input: false,
+  speech_output: false,
 };
 
 // Topology children (GET /system/services, the three the backend monitors):

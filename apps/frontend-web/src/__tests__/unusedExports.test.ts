@@ -16,6 +16,14 @@ import { packageRoot } from './sourceRoots';
 // Uses are found by the compiler's own symbol resolution, so a dynamic
 // `import()` followed by a property read counts the same as an import.
 
+//
+// The packages' sources are read with the app's (below). What a package exports
+// for the apps that take it is the package's door, used or not by this app: the
+// ones this app does not use are named here, each with why it is a door.
+const PACKAGE_DOORS: Readonly<Record<string, string>> = {
+    '@sskrc/chat-ui/src/chatMessages.ts: appFileOf': 'how an app reads one row of its own tool the way the chat does (the list\'s reader beside it uses it)',
+};
+
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const isTest = (file: string) => /(\.test\.|\.spec\.|__tests__\/|\/test\/)/.test(file);
 
@@ -35,13 +43,13 @@ const findUnusedExports = (): string[] => {
     // All of the kit and of the chat are roots of the program: a file of theirs
     // that no app imports is as unused as one of the app's, and their own tests
     // are the users of what only they call.
-    const packageFiles = ['ui-kit', 'chat-ui'].flatMap((name) => ts.sys.readDirectory(path.join(packageRoot(`@rag-system/${name}`, name === 'ui-kit' ? 'assets/theme-init.js' : 'assets/simulation-frame.html'), 'src'), ['.ts', '.tsx']));
+    const packageFiles = ['ui-kit', 'chat-ui'].flatMap((name) => ts.sys.readDirectory(path.join(packageRoot(`@sskrc/${name}`, name === 'ui-kit' ? 'assets/theme-init.js' : 'assets/simulation-frame.html'), 'src'), ['.ts', '.tsx']));
     const program = ts.createProgram([...parsed.fileNames, ...packageFiles], parsed.options);
     const checker = program.getTypeChecker();
     const srcDir = path.join(root, 'src') + path.sep;
     // The packages' files are read too: what only a package's own modules use
     // is as unused as it is in the app, and an app's use of an export counts.
-    const packageDirs = ['ui-kit', 'chat-ui'].map((name) => path.join(packageRoot(`@rag-system/${name}`, name === 'ui-kit' ? 'assets/theme-init.js' : 'assets/simulation-frame.html'), 'src') + path.sep);
+    const packageDirs = ['ui-kit', 'chat-ui'].map((name) => path.join(packageRoot(`@sskrc/${name}`, name === 'ui-kit' ? 'assets/theme-init.js' : 'assets/simulation-frame.html'), 'src') + path.sep);
     const sources = program.getSourceFiles().filter((f) => (f.fileName.startsWith(srcDir) || packageDirs.some((dir) => f.fileName.startsWith(dir))) && !f.isDeclarationFile);
 
     // Declaration node -> the files that name it.
@@ -93,6 +101,10 @@ const findUnusedExports = (): string[] => {
 
 describe('exports', () => {
     it('are exported only when another file uses them', () => {
-        expect(findUnusedExports()).toEqual([]);
+        const unused = findUnusedExports();
+        const isDoor = (entry: string) => Object.keys(PACKAGE_DOORS).some((door) => entry.endsWith(`/node_modules/${door}`));
+        expect(unused.filter((entry) => !isDoor(entry))).toEqual([]);
+        // A door that is used now, or gone from the package, is taken out of the list.
+        expect(Object.keys(PACKAGE_DOORS).filter((door) => !unused.some((entry) => entry.endsWith(`/node_modules/${door}`)))).toEqual([]);
     }, 180_000);
 });

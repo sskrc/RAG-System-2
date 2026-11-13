@@ -4,7 +4,7 @@ import { Activity, ChevronLeft, ChevronRight, PanelRight } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementSize, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
-import StatusPane from '@rag-system/ui-kit/components/StatusPane';
+import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import { MAX_PORTS, parseTouchstone, type DataFormat, type Touchstone } from './touchstone/parser';
 import {

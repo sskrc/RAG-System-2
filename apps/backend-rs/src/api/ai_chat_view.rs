@@ -27,7 +27,7 @@ pub const PAGE_MESSAGES: i64 = 50;
 /// Characters a string of a trace item keeps in the opening answer.
 pub const TRACE_STRING_CHARS: usize = 2_000;
 
-pub use ai_contract::conversations::{MessageDetails, MessageView, SessionDetailResponse};
+pub use ai_host_contract::conversations::{MessageDetails, MessageView, SessionDetailResponse};
 
 impl From<ChatMessage> for MessageView {
     fn from(message: ChatMessage) -> Self {

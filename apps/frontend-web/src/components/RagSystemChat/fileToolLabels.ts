@@ -1,4 +1,4 @@
-import type { ChatTools } from '@rag-system/chat-ui/chatHost';
+import type { ChatTools } from '@sskrc/chat-ui/chatHost';
 import { FILE_TOOLS } from '../../types/fileTools.generated';
 
 /**

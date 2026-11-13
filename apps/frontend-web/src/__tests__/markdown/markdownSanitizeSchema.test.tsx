@@ -2,10 +2,10 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import GrowiMarkdownPreview from '@rag-system/ui-kit/markdown/GrowiMarkdownPreview';
-import { sanitizeSchema } from '@rag-system/ui-kit/markdown/markdownSanitizeSchema';
-import { isLocalImageSrc } from '@rag-system/ui-kit/markdown/imagePolicy';
-import { chatPictures } from '@rag-system/chat-ui/chatImagePolicy';
+import GrowiMarkdownPreview from '@sskrc/ui-kit/markdown/GrowiMarkdownPreview';
+import { sanitizeSchema } from '@sskrc/ui-kit/markdown/markdownSanitizeSchema';
+import { isLocalImageSrc } from '@sskrc/ui-kit/markdown/imagePolicy';
+import { chatPictures } from '@sskrc/chat-ui/chatImagePolicy';
 import { ragChatTransport } from '../../components/RagSystemChat/ragChatTransport';
 import { chatDir, kitDir } from '../sourceRoots';
 

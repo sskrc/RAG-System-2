@@ -83,15 +83,13 @@ const USER_JOBS = {
 const AI_STATUS = {
   voice_input: true,
   speech_output: true,
-  // Every tool the guide tells of, so it shows all its sections.
-  tools: ['search_rag', 'web_search', 'yt_dlp_search', 'ffmpeg_convert', 'image_upscale', 'generate_image', 'generate_music', 'separate_audio'],
   models: {
     chat: {
       provider: 'ollama', model: 'qwen3:14b',
       available: [
-        { id: 'row-qwen14', label: 'Qwen3 14B', service: 'ollama', provider: 'ollama', model: 'qwen3:14b', group: 'ローカル', caption: false, chat_default: true },
-        { id: 'row-qwen8', label: 'Qwen3 8B', service: 'ollama', provider: 'ollama', model: 'qwen3:8b', group: 'ローカル', caption: true, chat_default: false },
-        { id: 'row-api', label: 'GPT-4.1 mini', service: 'openai', provider: 'openai', model: 'gpt-4.1-mini', group: 'API', caption: false, chat_default: false },
+        { id: 'row-qwen14', label: 'Qwen3 14B', service: 'ollama', provider: 'ollama', model: 'qwen3:14b', group: 'ローカル', chat_default: true },
+        { id: 'row-qwen8', label: 'Qwen3 8B', service: 'ollama', provider: 'ollama', model: 'qwen3:8b', group: 'ローカル', chat_default: false },
+        { id: 'row-api', label: 'GPT-4.1 mini', service: 'openai', provider: 'openai', model: 'gpt-4.1-mini', group: 'API', chat_default: false },
       ],
     },
   },
@@ -102,7 +100,7 @@ const AI_STATUS = {
 // least its rows can do (api/ai_chat/provider.rs chat_model_rows).
 const bundleEntry = (id, label, members, extra = {}) => ({
   id, label, service: 'bundle', provider: 'bundle', model: members[0], group: '', kind: 'bundle', members,
-  caption: false, chat_default: false, reachable: true, thinking: null, thinking_levels: [], thinking_level: null, images: null, context_length: null, ...extra,
+  chat_default: false, reachable: true, thinking: null, thinking_levels: [], thinking_level: null, images: null, context_length: null, ...extra,
 });
 const BUNDLE_STATUS = {
   ...AI_STATUS,

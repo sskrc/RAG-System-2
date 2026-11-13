@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { apiClient, apiUrl, routes } from '../../../lib/api';
 import type { Inode } from '../../../types';
-import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
+import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
 import { goBack, pushEntry, replaceEntry } from '../../../router';
 import {
     folderEntryPatch,

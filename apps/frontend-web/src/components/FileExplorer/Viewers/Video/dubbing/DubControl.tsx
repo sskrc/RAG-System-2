@@ -1,9 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AudioLines, Check, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { ShortcutModalScope } from '@rag-system/ui-kit/shortcuts';
+import { ShortcutModalScope } from '@sskrc/ui-kit/shortcuts';
 import { useRagSpeech } from '../../../../../hooks/useRagSpeech';
-import { pickVoice } from '@rag-system/ui-kit/speech/useSpeech';
+import { pickVoice } from '@sskrc/ui-kit/speech/useSpeech';
 import { dubLanguages } from './dubLanguages';
 import type { DubState } from './dubSession';
 import type { useDubbing } from './useDubbing';

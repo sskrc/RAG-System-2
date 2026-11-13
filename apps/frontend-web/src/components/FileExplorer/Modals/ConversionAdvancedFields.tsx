@@ -1,6 +1,6 @@
 import React, { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import SelectMenu, { type SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
+import SelectMenu, { type SelectMenuOption } from '@sskrc/ui-kit/components/SelectMenu';
 import type { AdvancedCapabilities, AdvancedConversion, ContainerOption, StreamPlan } from '../../../types/conversionAdvanced.generated';
 import type { RichStream } from '../richMetadata';
 import { encodersOf, encodes, parseOptionalNumber, streamKindsFor, tracksOf, withTrack, type StreamKindKey } from './advancedConversion';

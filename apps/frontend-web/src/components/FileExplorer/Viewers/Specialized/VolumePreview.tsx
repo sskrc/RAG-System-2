@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import StatusPane from '@rag-system/ui-kit/components/StatusPane';
+import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import { parseCubeHeader } from './cubeHeader';
 import styles from './VolumePreview.module.css';
 

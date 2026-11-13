@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Download, Play, Pause, Activity, Files, Server, Globe, CheckCircle2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { formatSize } from '@rag-system/ui-kit/utils/fileUtils';
+import { formatSize } from '@sskrc/ui-kit/utils/fileUtils';
 import { Buffer } from 'buffer';
 
 // Local polyfills for WebTorrent

@@ -118,7 +118,9 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     // theme, because the hue is how it is recognised.
     'components/FileExplorer/Components/FileIcon.tsx': 'the language colors of each file type (Rust tan, Go cyan, ...)',
     'components/Sidebar.tsx': "the administrator badge's gold, which marks the role",
-    'chat-ui/ChatMessage.tsx': "the administrator's avatar gold, the same as the sidebar's account badge",
+    // The chat's own sheet of its variables (the package's): the two it darkens and
+    // the two it lightens are mixed from its own variables with black and white.
+    'chat-ui/chatTheme.skin.css': "the chat's hover and checker tints, mixed from its own variables with black and white",
 
     // A JS palette for a renderer CSS cannot reach, written per color scheme
     // rather than per theme -- the same shape as `Common/viewerPalette.ts`.

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../../../lib/api';
-import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
+import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
 import { navigate } from '../../../router';
 import { toFiniteNumber } from '../utils/ocrRegions';
 import { photoSubjectPath } from '../../Photos/photoRoute';

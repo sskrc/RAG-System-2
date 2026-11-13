@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
 
 interface ViewerPanelProps {
     /** On a narrow container: a drawer over the content, behind a scrim. */

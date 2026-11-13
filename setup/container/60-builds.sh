@@ -67,8 +67,9 @@ build_web_apps() {
   # (efficiency-fixes-2026-09-19.md 段 7). The hash is the content of everything
   # the bundle depends on (git is not available in the container, so hash the
   # files themselves). The manifests at the root pin the bundles that are
-  # unpacked into the tree (the vendored runtimes, and vendor/ai-router-*: AI-Router's
-  # crates and screen packages), so a new one changes the hash.
+  # unpacked into the tree (the vendored runtimes, and vendor/: the crates and
+  # screen packages of AI-Router, the chat and the screen kit), so a new one
+  # changes the hash.
   local web_hash web_marker=/var/lib/rag-system/frontend-build.sha256
   web_hash="$(find apps/frontend-web/src apps/frontend-web/preview-runtime apps/frontend-web/index.html \
     apps/frontend-web/vite.config.ts apps/frontend-web/package.json apps/frontend-web/tsconfig*.json \

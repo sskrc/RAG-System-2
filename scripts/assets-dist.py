@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """The assets that are not in git, from GitHub Releases: the frontend's large
 vendored runtimes (EmulatorJS, Ruffle, Scratch, and WebVensim's editor from
-that project's own releases) and what AI-Router's repository releases for this
-one to build on (its crates and the screen packages: ai-router-assets.manifest.json).
-One tool and one manifest format for both
-(architecture-review-assets-dist-2026-10-18.md, ai-router-switch-2026-11-02.md).
+that project's own releases) and what the other products release for this one
+to build on, a manifest each: AI-Router's crates and types
+(ai-router-assets.manifest.json), the chat's crate and screen packages
+(ai-chat-assets.manifest.json) and the screen kit (ui-kit-assets.manifest.json).
+One tool and one manifest format for all of them
+(architecture-review-assets-dist-2026-10-18.md, ai-assets-s2-rn12-2026-11-13.md).
+AI-Router's and the chat's repositories carry this tool as it is but for this
+text: a fix here is carried there.
 
 A manifest lists bundles (a directory, archived on its own, optionally tagged
 with a machine or backend a selection can choose by) and files (one file, fetched
@@ -26,8 +30,10 @@ pnpm reads as `file:`).
 
 A bundle with its own `repo` and `release_tag` comes from that repository's
 release, not the manifest's: a component built and released by another
-project (WebVensim's embedded editor). `pack` and `upload` leave it alone;
-`pin` moves it to another of its releases.
+project (WebVensim's embedded editor, the other products' crates). A file with
+an `asset` is one asset of a release (the manifest's `repo` and `release_tag`,
+or its own). `pack` and `upload` leave both alone; `pin` moves either to
+another of its releases.
 
 A private repository is read with `gh` when it is signed in, else with
 GITHUB_TOKEN / GH_TOKEN, which goes to curl in a 0600 header file, never on
@@ -396,7 +402,6 @@ def cmd_upload(args):
 def cmd_pin(args):
     path, data = load(args.manifest)
     entry = next((b for b in data["bundles"] if b["name"] == args.name), None)
-    name = args.name
     if entry is None:
         entry = next((f for f in data.get("files", []) if f.get("asset") == args.name), None)
     if entry is None:
@@ -405,8 +410,8 @@ def cmd_pin(args):
         die(f"{args.name} はこの manifest のリリースの束です (pack で作る)。pin は別のリポジトリの束だけ")
     repo, _ = release_of(data, entry)
     with tempfile.TemporaryDirectory() as tmp:
-        archive = Path(tmp) / name
-        download_release_asset(repo, args.tag, name, archive)
+        archive = Path(tmp) / args.name
+        download_release_asset(repo, args.tag, args.name, archive)
         entry["release_tag"] = args.tag
         entry["size"] = archive.stat().st_size
         entry["sha256"] = sha256_of(archive)

@@ -1,5 +1,5 @@
-import { hasKind } from '@rag-system/ui-kit/utils/fileExtensions';
-import { getRomSystem, isArchiveFile, isPotentiallyRom, isRomFile } from '@rag-system/ui-kit/utils/fileUtils';
+import { hasKind } from '@sskrc/ui-kit/utils/fileExtensions';
+import { getRomSystem, isArchiveFile, isPotentiallyRom, isRomFile } from '@sskrc/ui-kit/utils/fileUtils';
 
 /** How the user chose to open the file, when not as the file would open by itself. */
 export type OpenAs = 'emulator';

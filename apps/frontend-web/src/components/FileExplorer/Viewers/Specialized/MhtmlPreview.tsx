@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Globe } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@rag-system/ui-kit/components/StatusPane';
+import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
 import styles from './MhtmlPreview.module.css';
 

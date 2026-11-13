@@ -5,16 +5,16 @@ import { useTranslation } from 'react-i18next';
 import { useUser } from '../UserContext';
 import { useShowHidden } from '../../hooks/useShowHidden';
 import { useNetworkSpeed } from './useNetworkSpeed';
-import { useIsMobile } from '@rag-system/ui-kit/hooks/useIsMobile';
+import { useIsMobile } from '@sskrc/ui-kit/hooks/useIsMobile';
 import i18n, { setOwnUiLanguage, type UiLanguage } from '../../i18n';
 import AclEditor from '../FileExplorer/Modals/AclEditor';
 import EnableSmbModal from './EnableSmbModal';
 import UnifiedConfigForm from '../Config/UnifiedConfigForm';
-import OverlayScrollbar from '@rag-system/ui-kit/components/OverlayScrollbar';
+import OverlayScrollbar from '@sskrc/ui-kit/components/OverlayScrollbar';
 import type { UnifiedConfig } from '../../types/config';
-import { THEME_PREFERENCES, useTheme, type ThemePreference } from '@rag-system/ui-kit/theme';
+import { THEME_PREFERENCES, useTheme, type ThemePreference } from '@sskrc/ui-kit/theme';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
-import { useShortcutHelp } from '@rag-system/ui-kit/shortcuts';
+import { useShortcutHelp } from '@sskrc/ui-kit/shortcuts';
 
 /**
  * Partial on purpose: the picker maps over THEME_PREFERENCES, which is derived
@@ -37,10 +37,10 @@ const THEME_FALLBACK_LABELS: Partial<Record<ThemePreference, string>> = {
 const themeLabel = (option: ThemePreference): string =>
   THEME_FALLBACK_LABELS[option] ?? option.charAt(0).toUpperCase() + option.slice(1);
 import { describeSettingErrors, getRuntimeConfig, saveRuntimeConfig, settingErrorsOf } from '../../services/configService';
-import { copyTextToClipboard } from '@rag-system/ui-kit/utils/clipboard';
+import { copyTextToClipboard } from '@sskrc/ui-kit/utils/clipboard';
 import styles from './Settings.module.css';
-import DrawerMenuButton from '@rag-system/ui-kit/components/DrawerMenuButton';
-import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
+import DrawerMenuButton from '@sskrc/ui-kit/components/DrawerMenuButton';
+import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
 import { openTab } from '../../router';
 
 interface SettingsProps {

@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { apiClient, apiUrl, routes } from '../../lib/api';
 import { RefreshCw, Clock, User } from 'lucide-react';
 import { motion } from 'framer-motion';
-import OverlayScrollbar from '@rag-system/ui-kit/components/OverlayScrollbar';
+import OverlayScrollbar from '@sskrc/ui-kit/components/OverlayScrollbar';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import styles from './LogViewer.module.css';
-import DrawerMenuButton from '@rag-system/ui-kit/components/DrawerMenuButton';
+import DrawerMenuButton from '@sskrc/ui-kit/components/DrawerMenuButton';
 
 /** One row of the audit log (the backend's `AuditEntry`). */
 interface AuditEntry {

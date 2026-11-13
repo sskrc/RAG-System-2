@@ -34,8 +34,8 @@ import ExternalServicesSection from './ExternalServicesSection';
 import BackendAccessFields from './BackendAccessFields';
 import DetachedMounts from './DetachedMounts';
 import AiBackendsSection from './AiBackends/AiBackendsSection';
-import SelectMenu from '@rag-system/ui-kit/components/SelectMenu';
-import type { SelectMenuOption } from '@rag-system/ui-kit/components/SelectMenu';
+import SelectMenu from '@sskrc/ui-kit/components/SelectMenu';
+import type { SelectMenuOption } from '@sskrc/ui-kit/components/SelectMenu';
 import styles from './UnifiedConfigForm.module.css';
 
 const backendTypeTint: Record<BackendType, string> = {

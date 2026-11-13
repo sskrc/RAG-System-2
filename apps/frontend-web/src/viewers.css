@@ -4,7 +4,7 @@
    Sixty-odd viewers each invented their own toolbar, side panel, list row,
    floating badge and key/value table, inline, in a dark palette written out by
    hand. This file is the shared vocabulary those become. It is imported by
-   index.css, so the token layer and the `.ui-*` classes (the kit's: apps/ui-kit
+   index.css, so the token layer and the `.ui-*` classes (the kit's: @sskrc/ui-kit's
    styles/) are already in scope.
 
    ---------------------------------------------------------------------------

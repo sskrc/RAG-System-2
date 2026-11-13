@@ -1,6 +1,6 @@
 import { apiClient, apiUrl, errorStatus, routes } from '../api';
 import type { SpeechEngine } from '../../types/api.generated';
-import { SpeechError } from '@rag-system/ui-kit/speech/speechError';
+import { SpeechError } from '@sskrc/ui-kit/speech/speechError';
 
 /** What the speech engine says of itself: whether there is one, its voices and its credits. */
 export const fetchSpeechEngine = async (signal?: AbortSignal): Promise<SpeechEngine> => {

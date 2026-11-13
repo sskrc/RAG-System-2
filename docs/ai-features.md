@@ -1,6 +1,6 @@
 # AI 機能
 
-RAG-System は **AI のモデルを動かしません**。GPU の判別も、モデルや推論エンジンの取得も、Ollama・Whisper・埋め込みサーバー・Python の AI ワーカーも、RAG-System のセットアップは入れません。AI が要る仕事 (埋め込み・キャプション・OCR・顔・画像のベクトル・文字起こし・読み上げ・音の分離・高解像度化・画像と音楽の生成・チャットの 1 ターン) は、**AI-Router** という別のサーバーに頼みます。AI-Router は別のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)、非公開) で作り、別のコンテナ (別の機械でもよい) に入れます。このリポジトリは、その Release (`v0.2.0`) の型と画面の部品を、[ai-router-assets.manifest.json](../ai-router-assets.manifest.json) に固定して使います ([architecture.md](architecture.md))。
+RAG-System は **AI のモデルを動かしません**。GPU の判別も、モデルや推論エンジンの取得も、Ollama・Whisper・埋め込みサーバー・Python の AI ワーカーも、RAG-System のセットアップは入れません。AI が要る仕事 (埋め込み・キャプション・OCR・顔・画像のベクトル・文字起こし・読み上げ・音の分離・高解像度化・画像と音楽の生成・チャットの 1 ターン) は、**AI-Router** という別のサーバーに頼みます。AI-Router は別のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)、非公開) で作り、別のコンテナ (別の機械でもよい) に入れます。このリポジトリは、その Release (`v0.3.0`) の型を [ai-router-assets.manifest.json](../ai-router-assets.manifest.json) に、チャットの画面と型 (ai-chat の Release `v0.1.0`) を [ai-chat-assets.manifest.json](../ai-chat-assets.manifest.json) に、画面の共通の部品 (`sskrc/ui-kit` の Release `v0.2.0`) を [ui-kit-assets.manifest.json](../ui-kit-assets.manifest.json) に固定して使います ([architecture.md](architecture.md))。
 
 RAG-System のセットアップが AI について受けるのは、AI-Router の URL と、トークンが 2 つだけです (次の「AI-Router への接続」)。1 台に RAG-System と AI-Router を入れる道はありません。チャットのサーバー (ai-chat) へつなぐ先も受けますが、まだ読む所はありません (「チャットサーバーへの接続」)。AI-Router の API・モデルの行と束・GPU の割り振り・窓・管理画面・ツールの実行・インストーラは、AI-Router のリポジトリの `docs/ai-router.md` に書かれています。
 
@@ -56,7 +56,7 @@ AI-Router は、トークンが使えるものを `GET /v1/capabilities` で答�
 - バックエンドは 15 秒ごとの巡回 (`services::liveness`) で、`GET /v1/capabilities` と、エンジンが言う能力 (`GET /v1/engines`: 読み上げの声・分離と高解像度化のモデル・音楽の長さ・画像の上限・画像のベクトルのモデル名) を、2 秒の待ちで尋ね、答えを覚えます。要求の中では AI-Router に尋ねません。
 - **offered** (トークンが使える種類) と **answers** (最後の巡回で届き、その種類の行が全部は落ちていない) を分けて見ます。索引の段は offered で決まり、AI-Router が少しのあいだ届かなくても、待つ仕事はキューで待ちます。画面の機能と、チャットに渡すツールは answers で決まり、届かない機能は出しません。
 - 設定画面の AI-Router の欄と、ダッシュボードの `ai-router` の行は、つながるか (`up`・`down`・`unknown`・`disabled`)・版・トークンの名前・種類ごとの行の数と生きている数・外のサービスを使うか、を出します。
-- `/api/fs/ai/status` は、チャットが開く画面のための一覧 (使えるモデルの行と束・使えるツールの名前) を、AI-Router の答えから作って返します。
+- `/api/fs/ai/status` は、チャットが開く画面のための一覧 (使えるモデルの行と束、声の入力と読み上げが使えるか) を、AI-Router の答えから作って返します。
 
 ### 届かないとき・設定が無いとき
 

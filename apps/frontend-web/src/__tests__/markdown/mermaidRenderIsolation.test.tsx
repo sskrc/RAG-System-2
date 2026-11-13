@@ -2,11 +2,11 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { chatPictures } from '@rag-system/chat-ui/chatImagePolicy';
+import { chatPictures } from '@sskrc/chat-ui/chatImagePolicy';
 import { ragChatTransport } from '../../components/RagSystemChat/ragChatTransport';
-import GrowiMarkdownPreview from '@rag-system/ui-kit/markdown/GrowiMarkdownPreview';
-import { isLocalImageSrc } from '@rag-system/ui-kit/markdown/imagePolicy';
-import { resetMermaidFrame } from '@rag-system/ui-kit/markdown/mermaidFrameClient';
+import GrowiMarkdownPreview from '@sskrc/ui-kit/markdown/GrowiMarkdownPreview';
+import { isLocalImageSrc } from '@sskrc/ui-kit/markdown/imagePolicy';
+import { resetMermaidFrame } from '@sskrc/ui-kit/markdown/mermaidFrameClient';
 
 // security-review-2026-10-12.md SE-3: mermaid fetches a node's `img` itself
 // while it lays the chart out (`new Image().src = ...`, then an <image href>

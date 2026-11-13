@@ -4,7 +4,7 @@ import { apiClient, errorMessage, apiUrl, routes } from '../../../lib/api';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import styles from './AclEditor.module.css';
-import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
 
 interface AclEntry {
     uid: string;

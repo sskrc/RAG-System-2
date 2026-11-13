@@ -1,5 +1,5 @@
 import React from 'react';
-import { useEventCallback } from '@rag-system/ui-kit/hooks/useEventCallback';
+import { useEventCallback } from '@sskrc/ui-kit/hooks/useEventCallback';
 import type { Inode } from '../../../types';
 import { isInternalDrag, isOsFileDrag, readDroppedEntries } from './droppedFiles';
 import { draggedRowInos } from './internalRowDrag';

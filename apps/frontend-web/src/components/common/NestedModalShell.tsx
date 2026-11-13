@@ -4,8 +4,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useViewportMetrics } from '../../hooks/useViewportMetrics';
-import { BREAKPOINT } from '@rag-system/ui-kit/theme/breakpoints';
-import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
+import { BREAKPOINT } from '@sskrc/ui-kit/theme/breakpoints';
+import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
 import styles from './NestedModalShell.module.css';
 
 /**

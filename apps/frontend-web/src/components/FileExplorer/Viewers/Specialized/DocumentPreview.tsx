@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch, apiUrl, routes } from '../../../../lib/api';
-import StatusPane from '@rag-system/ui-kit/components/StatusPane';
+import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import styles from './DocumentPreview.module.css';
 
 interface DocumentPreviewProps {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isWebPublishable } from '@rag-system/ui-kit/utils/fileUtils';
+import { isWebPublishable } from '@sskrc/ui-kit/utils/fileUtils';
 
 describe('isWebPublishable (PA-320)', () => {
     it('offers publishing for HTML and folders only', () => {

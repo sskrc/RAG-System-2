@@ -59,7 +59,7 @@ describe('the global layer', () => {
                 if (target === join(srcDir, 'global.css') && rel(file) === 'main.tsx') continue;
                 if (spec.startsWith('.') && isVendorSheet(target)) continue;
                 // The kit's own library sheet, read from the package.
-                if (/^@rag-system\/ui-kit\/vendor\/[\w-]+\.css$/.test(spec)) continue;
+                if (/^@sskrc\/ui-kit\/vendor\/[\w-]+\.css$/.test(spec)) continue;
                 // A skin sits next to the component that reads it.
                 if (/^\.\/[\w-]+\.skin\.css$/.test(spec)) continue;
                 // The element's sheet for a page with no stylesheet of its own (checked whole below).
@@ -111,7 +111,7 @@ describe('the global layer', () => {
         const text = stripComments(readFileSync(sheet!, 'utf8')).trim();
         expect(text.replace(/@layer global \{[\s\S]*\}$/, '').split(';').map((s) => s.trim()).filter(Boolean)).toEqual([
             '@layer global',
-            '@import "@rag-system/ui-kit/styles/index.css" layer(global)',
+            '@import "@sskrc/ui-kit/styles/index.css" layer(global)',
         ]);
         expect(text).toMatch(/@layer global \{\s*ai-chat \{[^}]*\}\s*\}$/);
     });

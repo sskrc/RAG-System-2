@@ -6,7 +6,7 @@ import { thumbnailArrivedFor } from './thumbnailArrival';
 
 /**
  * Lets the file cards of the thread show a thumbnail that arrives after them
- * (`ChatHost.PresentedThumbnailSync`).
+ * (`ChatHost.ThumbnailSync`).
  *
  * A file the model wrote (or downloaded) in this turn is presented before
  * the thumbnail worker has run, so its card gets a 404 and shows the icon.
@@ -16,10 +16,10 @@ import { thumbnailArrivedFor } from './thumbnailArrival';
  * The stream is open only while this is mounted, and the chat mounts it only
  * while the thread has such a card.
  */
-const PresentedThumbnailSync = ({ inos }: { inos: ReadonlySet<number> }) => {
+const PresentedThumbnailSync = ({ ids }: { ids: ReadonlySet<string> }) => {
     useReconnectingEventSource({
         url: () => apiUrl(routes.fsEvents),
-        enabled: inos.size > 0,
+        enabled: ids.size > 0,
         onMessage: (message) => {
             let event: FsEvent;
             try {
@@ -27,7 +27,7 @@ const PresentedThumbnailSync = ({ inos }: { inos: ReadonlySet<number> }) => {
             } catch {
                 return;
             }
-            const ino = thumbnailArrivedFor(event, inos);
+            const ino = thumbnailArrivedFor(event, ids);
             if (ino !== null) bumpThumbnailNonce(ino);
         },
     });

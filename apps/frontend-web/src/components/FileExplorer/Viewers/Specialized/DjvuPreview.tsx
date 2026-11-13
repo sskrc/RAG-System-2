@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@rag-system/ui-kit/components/StatusPane';
+import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import styles from './DjvuPreview.module.css';
 
 // DjVu document viewer backed by djvujs (https://djvu.js.org), vendored under

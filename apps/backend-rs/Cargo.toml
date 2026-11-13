@@ -1,10 +1,12 @@
 # Two crates: rag-core (core/: what the backend builds on) and this one, the
-# backend (architecture-review-workspace-2026-10-19.md). The three crates it shares
-# with AI-Router (ai-contract, ai-host-contract, ai-router-client) are AI-Router's
-# repository's, taken as path dependencies from its Release
-# (ai-router-assets.manifest.json; scripts/assets-dist.py puts them under
-# vendor/ai-router-crates/: ai-router-switch-2026-11-02.md). They are not members of
-# this workspace.
+# backend (architecture-review-workspace-2026-10-19.md). The crates it takes from
+# the other products are path dependencies on their Releases, which
+# scripts/assets-dist.py unpacks side by side under vendor/: AI-Router's ai-contract
+# and ai-router-client (ai-router-assets.manifest.json, vendor/ai-router-crates/) and
+# the chat's ai-host-contract (ai-chat-assets.manifest.json, vendor/ai-chat-crates/),
+# which names AI-Router's ai-contract by a path into the directory beside its own:
+# one ai-contract in the build (ai-assets-s2-rn12-2026-11-13.md). They are not
+# members of this workspace.
 [workspace]
 members = [".", "core"]
 
@@ -42,12 +44,13 @@ result_large_err = "allow"
 
 [dependencies]
 rag-core = { path = "core" }
-# The shapes the chat reads of an app that hosts it (the status, the conversations,
-# the jobs): this crate answers them (ai-router-switch-2026-11-02.md).
+# AI-Router's words: its services, a tool call and what a step read, the jobs a
+# person waits for (ai-router-switch-2026-11-02.md).
 ai-contract = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/contract" }
-# What an app that calls a turn reads and writes: its tools, the events, how a tool
-# fails. The files' tools are written with it alone (ai-router-switch-2026-11-02.md).
-ai-host-contract = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/host-contract" }
+# What an app that hosts the chat reads and writes: its tools, the events, how a tool
+# fails, and the shapes the chat's screen reads of it (the status, the conversations).
+# The chat's crate, from ai-chat's Release (ai-assets-s2-rn12-2026-11-13.md).
+ai-host-contract = { path = "../../vendor/ai-chat-crates/ai-chat/apps/backend-rs/host-contract" }
 # What AI-Router answers and how it is asked (ai-router-2026-11-01.md C1).
 ai-router-client = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/router/client" }
 fuser = { version = "0.14", default-features = false }

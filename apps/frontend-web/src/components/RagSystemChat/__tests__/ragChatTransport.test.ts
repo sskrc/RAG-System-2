@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../../../lib/api';
-import { ChatTransportError, chatErrorMessage, chatErrorStatus, isChatAbort } from '@rag-system/chat-ui/chatTransport';
-import { isChatBusy, isTurnInProgress } from '@rag-system/chat-ui/chatSessionsApi';
-import type { ChatTurnRequest } from '@rag-system/chat-ui/chatTransport';
+import { ApiError, apiClient } from '../../../lib/api';
+import { ChatTransportError, chatErrorMessage, chatErrorStatus, isChatAbort } from '@sskrc/chat-ui/chatTransport';
+import { isChatBusy, isTurnInProgress } from '@sskrc/chat-ui/chatSessionsApi';
+import type { ChatTurnRequest } from '@sskrc/chat-ui/chatTransport';
 import { chatTransportError, ragChatTransport } from '../ragChatTransport';
 
 const REQUEST: ChatTurnRequest = {
@@ -32,6 +32,28 @@ describe('RAG-System as the chat transport', () => {
         // The chat takes the methods apart: none may need `this`.
         const { attachmentUrl } = ragChatTransport;
         expect(attachmentUrl('att-2')).toBe('/api/fs/ai/chat/attachments/att-2');
+    });
+
+    // RAG-System's backend has no answer of the chat server's capabilities: the chat is
+    // told so without a request, and says the general sentence in "what it can do".
+    it('has no capabilities of a turn to answer, and asks nobody', async () => {
+        const fetch = vi.fn();
+        vi.stubGlobal('fetch', fetch);
+        const refused = await ragChatTransport.fetchCapabilities({ timeoutMs: 10 }).catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(ChatTransportError);
+        // Its own refusal, not a failed request's (which would carry the client's words, a status or a cause).
+        expect(refused).toMatchObject({ message: 'RAG-System does not answer the capabilities of a turn', status: undefined, cause: undefined });
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('saves a file of the conversation into the folder chosen, and answers where the server put it', async () => {
+        const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { path: '/docs/reports/a (1).png' } });
+        try {
+            await expect(ragChatTransport.saveAttachment('att-1', '/docs/reports')).resolves.toEqual({ place: '/docs/reports/a (1).png' });
+            expect(post).toHaveBeenCalledWith('/api/fs/ai/chat/attachments/att-1/save', { parent_path: '/docs/reports' });
+        } finally {
+            post.mockRestore();
+        }
     });
 
     it('sends a turn as JSON and hands the stream over', async () => {

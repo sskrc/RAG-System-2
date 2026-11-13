@@ -19,7 +19,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
-use ai_host_contract::ToolCall;
+use ai_contract::call::{ContextUsage, ToolCall};
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ChatAttachment {
@@ -65,7 +65,10 @@ pub struct ChatRequest {
     /// to carry on, which belongs in the prompt but not in a bubble.
     #[serde(default)]
     pub hidden_user_message: bool,
-    pub selected_file_uuid: Option<String>,
+    /// The file the screen has open, by the app's id of it, which is its uuid
+    /// (the chat's request names it `selected_file_id`; `selected-file-id` of
+    /// `<ai-chat>`).
+    pub selected_file_id: Option<String>,
     /// UI language of the client (`ja` / `en`). The browser's live i18n
     /// language beats `Accept-Language`, which reflects OS settings rather
     /// than what the user switched the app to.

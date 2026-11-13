@@ -2066,6 +2066,11 @@
         "title": "Move to...",
         "submit": "Move Here"
     },
+    "chatHost": {
+        "save": "Save \"{{name}}\" to a folder",
+        "saveTitle": "Folder to save \"{{name}}\" in",
+        "showInApp": "Open in Explorer"
+    },
     "pathPicker": {
         "loading": "Loading folders...",
         "root": "Root /",
@@ -2073,6 +2078,7 @@
         "chooseFile": "Choose a file"
     },
     "delete": {
+        "chatOperationWarning": "This is a delete operation. Directories are deleted recursively.",
         "title": "Confirm Deletion",
         "message": "Are you sure you want to delete {{count}} items?",
         "message_single": "Are you sure you want to delete \"{{name}}\"?",
@@ -2216,8 +2222,7 @@
             "cpu": "CPU",
             "ramTotal": "RAM (Total)",
             "ragModels": "RAG Models",
-            "chat": "Chat",
-            "captionModels": "RAG index"
+            "chat": "Chat"
         },
         "services": {
             "title": "Service Topology",

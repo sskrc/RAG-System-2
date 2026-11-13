@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import type { Inode } from '../../../types';
-import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
+import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
 import { goBack } from '../../../router';
 import { findFileElement, useFileNavigatorSelection, type FileNavigatorViewMode, type SelectionReason } from './fileNavigator';
 import type { TouchSweepAction } from './useTouchMultiSelect';

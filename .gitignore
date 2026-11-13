@@ -47,7 +47,8 @@ apps/frontend-web/public/libs/ruffle/
 apps/frontend-web/public/libs/webvensim/
 .assets-dist/
 .assets-cache/
-# AI-Router のリリースの資産 (crates と画面のパッケージ)。scripts/assets-dist.py が ai-router-assets.manifest.json から置く
+# ほかの製品の Release の資産 (AI-Router・ai-chat の crate と、画面のパッケージ)。scripts/assets-dist.py が
+# ai-router-assets.manifest.json・ai-chat-assets.manifest.json・ui-kit-assets.manifest.json から置く
 /vendor/
 sample/
 

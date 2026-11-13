@@ -7,9 +7,9 @@ import {
     type ScopeRecord,
     type ShortcutHandlerMap,
     type ShortcutScopeName,
-} from '@rag-system/ui-kit/shortcuts';
-import { resources as chat } from '@rag-system/chat-ui/locales';
-import { resources as kit } from '@rag-system/ui-kit/locales';
+} from '@sskrc/ui-kit/shortcuts';
+import { resources as chat } from '@sskrc/chat-ui/locales';
+import { resources as kit } from '@sskrc/ui-kit/locales';
 import '../shortcuts/appShortcuts';
 import en from '../locales/en/translation.json';
 import ja from '../locales/ja/translation.json';

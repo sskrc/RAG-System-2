@@ -1,5 +1,5 @@
 import React from 'react';
-import { formatMediaTime } from '@rag-system/ui-kit/utils/fileUtils';
+import { formatMediaTime } from '@sskrc/ui-kit/utils/fileUtils';
 import type { StoryboardCell } from './storyboardMath';
 import styles from './SeekPreview.module.css';
 

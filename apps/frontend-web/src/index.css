@@ -1,7 +1,7 @@
 @import "./widgets.css";
 @import "./viewers.css";
-@import "@rag-system/ui-kit/styles/index.css";
-@import "@rag-system/ui-kit/styles/shell.css";
+@import "@sskrc/ui-kit/styles/index.css";
+@import "@sskrc/ui-kit/styles/shell.css";
 
 /**
  * Pointer feedback, for every control rather than only the ones that carry a
@@ -2369,7 +2369,7 @@ textarea::-webkit-scrollbar-thumb:hover {
    The shared-link page and the upscale dialog: layout that follows the
    viewport (see the photo section above for why; moved 2026-09-19). The
    upscale dialog used the same breakpoint under the name `isCompact`. The
-   chat's own look is in the CSS Modules beside its components (apps/chat-ui).
+   chat's own look is in the CSS Modules beside its components (@sskrc/chat-ui).
    --------------------------------------------------------------------------- */
 
 .shared-header {

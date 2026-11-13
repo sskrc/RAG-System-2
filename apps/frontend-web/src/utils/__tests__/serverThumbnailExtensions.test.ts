@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { backendSource } from '../../__tests__/backendSource';
-import { SERVER_THUMBNAIL_EXTENSIONS } from '@rag-system/ui-kit/utils/fileExtensions';
-import { hasServerThumbnail } from '@rag-system/ui-kit/utils/fileUtils';
+import { SERVER_THUMBNAIL_EXTENSIONS } from '@sskrc/ui-kit/utils/fileExtensions';
+import { hasServerThumbnail } from '@sskrc/ui-kit/utils/fileUtils';
 
 // The frontend's copy of the server's thumbnail table, held to the Rust
 // source it copies (fileExtensions.ts says why it is a copy). The thumbnail

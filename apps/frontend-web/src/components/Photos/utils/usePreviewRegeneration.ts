@@ -2,7 +2,7 @@ import type React from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient, isApiError, apiUrl, routes } from '../../../lib/api';
-import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
+import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
 import { readError, type PhotoAsset } from '../photoShared';
 import type { PhotoEventHub } from '../photoEvents';
 

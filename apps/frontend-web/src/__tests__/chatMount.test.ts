@@ -6,7 +6,7 @@ import { specifiersOfText } from './sourceImports';
 import { sourceFiles } from './style/styleSites';
 
 /**
- * The chat is a package (`@rag-system/chat-ui`, ai-router-2026-11-01.md F6c),
+ * The chat is a package (`@sskrc/chat-ui`, ai-router-2026-11-01.md F6c),
  * and the app holds it in two ways.
  *
  * It is mounted only as `RagSystemChat`: a bare `AIChat` has no host and no
@@ -29,11 +29,11 @@ describe('the chat in the app', () => {
             .filter((file) => !file.path.startsWith(hostDir))
             // Parsing the whole app is slow; only a file that says "chat-ui" can import it.
             .filter((file) => file.text.includes('chat-ui'))
-            .filter((file) => specifiersOfText(file.path, file.text).includes('@rag-system/chat-ui/AIChat'))
+            .filter((file) => specifiersOfText(file.path, file.text).includes('@sskrc/chat-ui/AIChat'))
             .map((file) => relative(appDir, file.path));
         expect(bare).toEqual([]);
         // The test sees the host's own mount.
-        expect(readFileSync(join(hostDir, 'RagSystemChat.tsx'), 'utf8')).toContain('@rag-system/chat-ui/AIChat');
+        expect(readFileSync(join(hostDir, 'RagSystemChat.tsx'), 'utf8')).toContain('@sskrc/chat-ui/AIChat');
     });
 
     it('is read through the package\'s exports, not by a path into it', () => {

@@ -110,7 +110,8 @@ pub fn models(capabilities: &Capabilities) -> Vec<AssignableModel> {
         label: bundle.label.clone(),
         kind: ModelKind::Bundle,
         state: bundle.state,
-        external: false,
+        // One of its rows is on a hosted API, as the router says.
+        external: bundle.external,
         model: None,
         images: bundle.images,
         rows: Some(bundle.rows),
@@ -209,7 +210,8 @@ mod tests {
     }
 
     fn bundle(name: &str, state: &str) -> serde_json::Value {
-        json!({"name": name, "label": name, "state": state, "rows": 2, "up": 1})
+        // "hosted": a bundle with a row on a hosted API.
+        json!({"name": name, "label": name, "state": state, "rows": 2, "up": 1, "external": name == "hosted"})
     }
 
     fn ids(purpose: Purpose, assignments: &AiAssignments, capabilities: &Capabilities) -> Vec<String> {
@@ -220,9 +222,10 @@ mod tests {
     /// among them, and each says what it can serve.
     #[test]
     fn the_models_are_the_routers_rows_then_its_bundles() {
-        let capabilities = router(json!([row("a", "up", false, Some(true)), row("b", "down", true, Some(false))]), json!([bundle("pair", "up"), bundle("gone", "unavailable")]));
+        let capabilities = router(json!([row("a", "up", false, Some(true)), row("b", "down", true, Some(false))]), json!([bundle("pair", "up"), bundle("gone", "unavailable"), bundle("hosted", "up")]));
         let listed = models(&capabilities);
-        assert_eq!(listed.iter().map(|model| (model.id.as_str(), model.kind)).collect::<Vec<_>>(), [("a", ModelKind::Row), ("b", ModelKind::Row), ("pair", ModelKind::Bundle)]);
+        assert_eq!(listed.iter().map(|model| (model.id.as_str(), model.kind)).collect::<Vec<_>>(), [("a", ModelKind::Row), ("b", ModelKind::Row), ("pair", ModelKind::Bundle), ("hosted", ModelKind::Bundle)]);
+        assert_eq!((listed[2].external, listed[3].external), (false, true), "a bundle says whether one of its rows is on a hosted API");
         assert_eq!(listed[1].state, Availability::Down);
         assert!(listed[1].external);
         assert_eq!(listed[1].purposes, [Purpose::Chat, Purpose::SubtitleTranslation], "a model said not to read images does not caption");

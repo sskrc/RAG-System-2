@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
+import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
 import { continuePreviewText, type PreviewHead, type PreviewText } from '../utils/previewText';
 import type { TextEditorChangeMeta } from './previewTypes';
 

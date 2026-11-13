@@ -894,7 +894,7 @@ mod tests {
             let mut value = crate::ai_chat::fake_turns::capabilities();
             let row = |id: &str, reach: &str| json!({"id": id, "service": "ollama", "kind": "llm", "state": reach, "external": false, "model": id});
             value["rows"] = json!([row("a", a), row("b", b)]);
-            value["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 1}]);
+            value["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 1, "external": false}]);
             state.app.liveness.set_router(crate::services::ai_router::RouterState::answered("http://router.test", serde_json::from_value(value).unwrap()));
         };
         let assign = |assignments: AiAssignments| {

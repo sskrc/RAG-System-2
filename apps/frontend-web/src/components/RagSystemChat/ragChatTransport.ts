@@ -1,6 +1,6 @@
 import { ApiError, apiClient, apiFetch, apiUrl, routes } from '../../lib/api';
-import type { AiStatus, ChatPreferences, MessageDetails, VoiceTranscript } from '@rag-system/ai-types/aiApi';
-import type { Inode } from '../../types';
+import type { AiStatus, ChatPreferences, MessageDetails, VoiceTranscript } from '@sskrc/chat-types/chatApi';
+import type { Capabilities } from '@sskrc/chat-types/capabilities';
 import { ragSpeech } from '../../lib/speech/ragSpeech';
 import type {
     ChatMediaUpload,
@@ -9,8 +9,8 @@ import type {
     ChatSessionPatch,
     ChatSessionSummary,
     ChatUploadStatus,
-} from '@rag-system/chat-ui/chatSessionsApi';
-import { ChatTransportError, type ChatTransport } from '@rag-system/chat-ui/chatTransport';
+} from '@sskrc/chat-ui/chatSessionsApi';
+import { ChatTransportError, type ChatTransport } from '@sskrc/chat-ui/chatTransport';
 
 /**
  * RAG-System as the chat's server: the routes of `lib/api/routes.ts`, read
@@ -126,19 +126,21 @@ export const ragChatTransport: ChatTransport = {
 
     attachmentUrl: (attachmentId) => apiUrl(routes.aiChatAttachment, { attachment_id: attachmentId }),
 
-    fileUrl: (uuid) => apiUrl(routes.file, { uuid }),
+    // The id of a file a job made is the file's uuid (`chatJobOf`).
+    fileUrl: (id) => apiUrl(routes.file, { uuid: id }),
 
     readUrl: (url, signal) => told(async () => {
         const response = await apiFetch(url, { signal });
         return response.arrayBuffer();
     }),
 
-    saveAttachment: (attachmentId, parentPath) => told(async () => {
+    // The place is a folder's path (`RagPlacePicker`), and so is the answer.
+    saveAttachment: (attachmentId, place) => told(async () => {
         const response = await apiClient.post<{ path: string }>(
             apiUrl(routes.aiChatAttachmentSave, { attachment_id: attachmentId }),
-            { parent_path: parentPath },
+            { parent_path: place },
         );
-        return response.data;
+        return { place: response.data.path };
     }),
 
     deleteCameraWords: (attachmentId) => told(async () => {
@@ -172,11 +174,6 @@ export const ragChatTransport: ChatTransport = {
         return response.data;
     }),
 
-    fileRecord: (uuid) => told(async () => {
-        const response = await apiClient.get<Inode>(apiUrl(routes.metadataByUuid, { uuid }));
-        return response.data;
-    }),
-
     getPreferences: () => told(async () => {
         const response = await apiClient.get<ChatPreferences>(apiUrl(routes.aiChatPreferences));
         return response.data;
@@ -191,6 +188,12 @@ export const ragChatTransport: ChatTransport = {
         const response = await apiClient.get<AiStatus>(apiUrl(routes.aiStatus), options?.timeoutMs === undefined ? undefined : { timeout: options.timeoutMs });
         return response.data;
     }),
+
+    // What a turn can do is the chat server's to say (`GET /v1/capabilities`), and
+    // RAG-System's own backend, which still runs the turns, has no such answer: the
+    // chat says the general sentence in "what it can do" until the chat is served by
+    // the chat server (ai-assets-s2-rn12-2026-11-13.md).
+    fetchCapabilities: () => Promise.reject<Capabilities>(new ChatTransportError({ message: 'RAG-System does not answer the capabilities of a turn' })),
 
     speech: ragSpeech,
 };

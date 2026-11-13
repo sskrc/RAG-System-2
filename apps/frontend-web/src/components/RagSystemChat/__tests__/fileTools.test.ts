@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHAT_TOOLS } from '@rag-system/ai-types/chatTools';
+import { CHAT_TOOLS } from '@sskrc/chat-types/chatTools';
 import { FILE_TOOLS } from '../../../types/fileTools.generated';
 import { FILE_TOOL_LABELS, RAG_CHAT_TOOLS } from '../fileToolLabels';
 

@@ -22,9 +22,9 @@ import { usePhotoMultiSelect } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';
 import AlbumShareModal from './AlbumShareModal';
 import { photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
-import { isImeComposing } from '@rag-system/ui-kit/utils/ime';
+import { isImeComposing } from '@sskrc/ui-kit/utils/ime';
 import styles from './AlbumsView.module.css';
-import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
 
 export interface PhotoAlbum {
   id: number;

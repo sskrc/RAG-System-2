@@ -100,7 +100,7 @@ mod tests {
                 {"id": "gemma", "service": "ollama", "kind": "llm", "state": "up", "external": false, "model": "gemma4:e4b", "images": true},
                 {"id": "qwen", "service": "ollama", "kind": "llm", "state": "up", "external": false, "model": "qwen3"},
             ]);
-            value["bundles"] = serde_json::json!([{"name": "qwens", "label": "Qwens", "state": "up", "rows": 2, "up": 2}]);
+            value["bundles"] = serde_json::json!([{"name": "qwens", "label": "Qwens", "state": "up", "rows": 2, "up": 2, "external": false}]);
             serde_json::from_value::<ai_router_client::Capabilities>(value).unwrap()
         };
         let explicit = SettingsLayer { ai_assignments: Some(AiAssignments::default()), ..Default::default() };

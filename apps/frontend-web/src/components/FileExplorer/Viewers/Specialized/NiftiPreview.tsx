@@ -5,7 +5,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import { STAGE } from '../Common/viewerPalette';
-import StatusPane from '@rag-system/ui-kit/components/StatusPane';
+import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import {
     INTENT_NAMES, NiftiError, XFORM_NAMES, loadNifti, spatialUnit, temporalUnit, voxelColor, voxelValue,
     type NiftiVolume,

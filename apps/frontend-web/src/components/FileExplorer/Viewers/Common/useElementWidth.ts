@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react';
-import { CONTAINER } from '@rag-system/ui-kit/theme/breakpoints';
+import { CONTAINER } from '@sskrc/ui-kit/theme/breakpoints';
 
 // Width of the viewer's own root element (not the window): previews live inside
 // overlays and sidebars, so responsive decisions must follow the container.

@@ -10,24 +10,21 @@ use std::path::{Path, PathBuf};
 /// (architecture-review-workspace-2026-10-19.md).
 pub const BACKEND_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 
-/// Where a generated TypeScript file is written (ai-types-package-2026-11-01.md).
-/// The AI's agreements (what the chat, the tools, the arbiter, the AI settings
-/// and the AI-Router's answers say) go to the workspace package
-/// `apps/ai-types`, which the chat, the admin screen and the web app all
-/// read; what only the web app reads stays in its own `src/types/`.
+/// Where a generated TypeScript file is written: the web app's own
+/// `src/types/`, for RAG-System's own answers and settings. The AI's agreements
+/// are not written here: their TypeScript comes with the packages of the
+/// products that own them (`@sskrc/ai-router-types`, `@sskrc/chat-types`:
+/// ai-assets-s2-rn12-2026-11-13.md).
 #[derive(Clone, Copy, Debug)]
 pub enum GeneratedHome {
-    /// `apps/frontend-web/src/types/`: RAG-System's own answers and settings.
+    /// `apps/frontend-web/src/types/`.
     Web,
-    /// `apps/ai-types/src/` (`@rag-system/ai-types`).
-    AiTypes,
 }
 
 impl GeneratedHome {
     fn dir(self) -> PathBuf {
         let relative = match self {
             GeneratedHome::Web => "../frontend-web/src/types",
-            GeneratedHome::AiTypes => "../ai-types/src",
         };
         Path::new(BACKEND_DIR).join(relative)
     }
@@ -35,12 +32,16 @@ impl GeneratedHome {
 
 /// A generated TypeScript file is what its test makes: with
 /// `RAG_WRITE_GENERATED` set the test writes it, and either way it fails when
-/// the file on disk is not `text`. One place for the path, so a file is never
-/// written to a home that does not read it; the writing is the contract's
-/// (`ai_contract::testing`), which the crates that own the agreements call too.
+/// the file on disk is not `text`. One place for the path and the variable, so
+/// a file is never written to a home that does not read it.
 #[cfg(any(test, feature = "test-support"))]
 pub fn settle_generated(home: GeneratedHome, file: &str, text: &str) {
-    ai_contract::testing::settle_generated(&home.dir(), file, text);
+    let path = home.dir().join(file);
+    if std::env::var_os("RAG_WRITE_GENERATED").is_some() {
+        std::fs::write(&path, text).unwrap();
+    }
+    let written = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(written == text, "{file} is not what its test makes: write it again with RAG_WRITE_GENERATED=1 and commit it");
 }
 
 /// The attribute of what rag-core keeps for the tests of both crates: a scan

@@ -4,12 +4,12 @@ import { X, Play, AlertTriangle, FileVideo, SlidersHorizontal } from 'lucide-rea
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUserJobs } from '../../../contexts/UserJobsContext';
 import { useTranslation } from 'react-i18next';
-import { isWebmAudioOnly } from '@rag-system/ui-kit/utils/fileUtils';
+import { isWebmAudioOnly } from '@sskrc/ui-kit/utils/fileUtils';
 import { useJobCapabilities, type StartJobRequest } from '../../../services/UserJobService';
 import { errorMessage } from '../../../lib/api/errors';
 import type { Inode } from '../../../types';
 import styles from './ConversionModal.module.css';
-import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
 import { describeRichMetadata, type RichMetadata } from '../richMetadata';
 import ConversionAdvancedFields from './ConversionAdvancedFields';
 import { useAdvancedConversion } from './useAdvancedConversion';

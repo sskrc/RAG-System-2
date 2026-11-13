@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../lib/api';
-import type { UserJob } from '@rag-system/ai-types/userJobs';
+import type { UserJob } from '@sskrc/ai-router-types/userJobs';
 
 const getJob = vi.fn<(id: string) => Promise<UserJob>>();
 vi.mock('../../../services/UserJobService', async (importOriginal) => ({
@@ -18,9 +18,10 @@ beforeEach(() => {
 // (403) is over; the network or a 5xx is worth asking again about.
 describe('lookUpJob', () => {
     it('answers the job the server has', async () => {
-        const job = { id: 'j1', state: 'running' } as UserJob;
+        const job = { id: 'j1', state: 'running', save_to_storage: true, outputs: [{ name: 'a.png', uuid: 'u1', ready: true }] } as UserJob;
         getJob.mockResolvedValue(job);
-        await expect(lookUpJob('j1')).resolves.toBe(job);
+        // As the chat reads a job: where it goes and what it made, by the chat's names.
+        await expect(lookUpJob('j1')).resolves.toEqual({ id: 'j1', state: 'running', save_to_app: true, outputs: [{ name: 'a.png', id: 'u1', ready: true }] });
     });
 
     it('answers "gone" for a job that is not there and one that is not the user\'s', async () => {

@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ChatCardBodyProps } from '@rag-system/chat-ui/chatHost';
-import { ArgumentsPreview, CardSummary, CardTarget, CardWarning, DiffPreview } from '@rag-system/chat-ui/CardBlocks';
+import type { ChatCardBodyProps } from '@sskrc/chat-ui/chatHost';
+import { ArgumentsPreview, CardSummary, CardTarget, CardWarning, DiffPreview } from '@sskrc/chat-ui/CardBlocks';
 
 /**
  * How RAG-System draws the cards of its own operations (an edit, a move, a
@@ -16,7 +16,7 @@ const OperationCardBody: React.FC<ChatCardBodyProps> = ({ operation, trace, pane
     const summary = (typeof preview.summary === 'string' && preview.summary) || trace.operation_summary;
     const warning = typeof preview.warning === 'string' && preview.warning
         ? preview.warning
-        : (operation.kind === 'delete_file' ? t('chat.operations.deleteWarning') : '');
+        : (operation.kind === 'delete_file' ? t('delete.chatOperationWarning') : '');
     return (
         <>
             {summary && <CardSummary>{summary}</CardSummary>}

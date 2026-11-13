@@ -14,7 +14,7 @@ import { packageRoot } from './sourceRoots';
 // this holds the pages, the policy and the app's side together.
 
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
-const chatRoot = packageRoot('@rag-system/chat-ui', 'assets/simulation-frame.html');
+const chatRoot = packageRoot('@sskrc/chat-ui', 'assets/simulation-frame.html');
 const readChat = (relative: string) => readFileSync(join(chatRoot, relative), 'utf8');
 const policies = read('../../../../deploy/content-security-policies.env');
 const page = readChat('assets/simulation-frame.html');
@@ -120,7 +120,7 @@ describe('the simulation host page', () => {
         const names = Object.keys(packageManifest.exports).filter((key) => key.startsWith('./assets/simulation-')).map((key) => key.replace('./assets/', '')).sort();
         expect(names).toEqual(['simulation-frame.html', 'simulation-host.html', 'simulation-host.js']);
         expect(viteConfig).toContain("const SIMULATION_PAGES = ['simulation-host.html', 'simulation-host.js', 'simulation-frame.html'] as const");
-        expect(viteConfig).toContain('@rag-system/chat-ui/assets/${name}');
+        expect(viteConfig).toContain('@sskrc/chat-ui/assets/${name}');
         expect(ragHost).toContain("const SIMULATION_PAGE = '/simulation-host.html'");
         expect(ragHost).toContain('simulationPage: SIMULATION_PAGE');
         // No copy of them is kept in the app's own public/.

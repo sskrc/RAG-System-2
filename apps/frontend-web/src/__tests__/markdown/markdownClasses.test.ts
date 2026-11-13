@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { markdownClassNamePattern } from '@rag-system/ui-kit/markdown/markdownClasses';
+import { markdownClassNamePattern } from '@sskrc/ui-kit/markdown/markdownClasses';
 import { kitDir, pageCss } from '../sourceRoots';
 
 // security-review-fixes-2026-10-07.md SC-71: a document may set only classes its own

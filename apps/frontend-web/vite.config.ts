@@ -270,12 +270,12 @@ const MERMAID_FRAME_FILE = 'mermaid-frame.js'
 
 const mermaidFramePlugin = (): Plugin => {
   const projectRoot = fileURLToPath(new URL('./', import.meta.url))
-  // The frame is the Markdown's (the kit's, a package of AI-Router's repository
-  // that the install puts in node_modules: ai-router-switch-2026-11-02.md); this
+  // The frame is the Markdown's (the kit's, @sskrc/ui-kit, a package of sskrc/ui-kit
+  // that the install puts in node_modules: ai-assets-s2-rn12-2026-11-13.md); this
   // app serves it. The kit's own dependencies (mermaid) are beside it.
   // (The package's `exports` does not name package.json: the root is above its
   // theme-init.js, which it does name.)
-  const kitManifest = join(dirname(dirname(createRequire(import.meta.url).resolve('@rag-system/ui-kit/assets/theme-init.js'))), 'package.json')
+  const kitManifest = join(dirname(dirname(createRequire(import.meta.url).resolve('@sskrc/ui-kit/assets/theme-init.js'))), 'package.json')
   const kitRoot = join(dirname(kitManifest), '/')
   const packageJsonOf = (name: string, from: string): string => {
     const require = createRequire(from)
@@ -406,7 +406,7 @@ const SIMULATION_PAGES = ['simulation-host.html', 'simulation-host.js', 'simulat
 
 const chatSimulationPagesPlugin = (): Plugin => {
   const resolvePackageFile = createRequire(import.meta.url).resolve
-  const read = (name: string) => fs.readFileSync(resolvePackageFile(`@rag-system/chat-ui/assets/${name}`))
+  const read = (name: string) => fs.readFileSync(resolvePackageFile(`@sskrc/chat-ui/assets/${name}`))
   const typeOf = (name: string) => (name.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8')
   return {
     name: 'chat-simulation-pages',
@@ -436,7 +436,7 @@ const chatSimulationPagesPlugin = (): Plugin => {
 // writes it into the bundle, the dev server answers for it. It stays a file
 // and not an inline script for the page's policy (`script-src 'self'`).
 const themeInitPlugin = (): Plugin => {
-  const read = () => fs.readFileSync(createRequire(import.meta.url).resolve('@rag-system/ui-kit/assets/theme-init.js'))
+  const read = () => fs.readFileSync(createRequire(import.meta.url).resolve('@sskrc/ui-kit/assets/theme-init.js'))
   return {
     name: 'theme-init',
     configureServer(server) {

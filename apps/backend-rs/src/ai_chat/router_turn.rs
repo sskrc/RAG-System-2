@@ -24,7 +24,7 @@ use super::router_cards::{keep, CardRecord, HostRef, ROUTER_CARD_KIND};
 use super::runtime::SessionAlive;
 use super::router_screen::{builtin_operation, own_operation, question_operation, CardSeen, Ledger};
 use super::*;
-use ai_host_contract::ContextUsage;
+use ai_contract::call::ContextUsage;
 use ai_router_client::session_tokens::SessionTokenRequest;
 use ai_router_client::turns::{TurnEvent as RouterEvent, TurnStream};
 use ai_router_client::{Error as RouterError, RouterClient};

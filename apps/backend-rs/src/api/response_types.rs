@@ -4,9 +4,9 @@
 //! which drifted from the structs (AR-83).
 //!
 //! The answers the chat reads of the app that hosts it (the AI status, the
-//! chat's preferences and conversations, the jobs) are the contract's: their
-//! types are in `ai-contract`, and its tests write `apps/ai-types` (`aiApi`,
-//! `userJobs`). What is written here is this app's own, in the web app's
+//! chat's preferences and conversations, the jobs) are the contracts': their
+//! types are in `ai-host-contract` (the chat's) and `ai-contract` (the jobs), whose
+//! TypeScript comes with the packages `@sskrc/chat-types` and `@sskrc/ai-router-types`. What is written here is this app's own, in the web app's
 //! `src/types/api.generated.ts`: the gallery, the dashboard, and the settings
 //! screen's AI backends (`AiBackendsReport` and the router's status the app
 //! builds from it), which only that screen reads (ai-types-package-2026-11-01.md).

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Users } from 'lucide-react';
 
-import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
+import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
 import { readError } from './photoShared';
 import { personFaceIdLookup } from './photoTypes';
 import { createPerson, createPersonGroup, deletePersonGroup, movePeopleToGroup, patchPersonGroup, takePeopleOutOfGroups } from './photoPeopleApi';

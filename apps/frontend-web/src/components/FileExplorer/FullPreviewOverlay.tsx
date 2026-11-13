@@ -12,19 +12,19 @@ import { chooseViewer } from './Viewers/Registry';
 import { EmulatorFrame } from './Viewers/Common/EmulatorFrame';
 import { toFiniteNumber } from './utils/ocrRegions';
 import ErrorBoundary from '../common/ErrorBoundary';
-import StatusPane from '@rag-system/ui-kit/components/StatusPane';
+import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import ZoomablePreviewImage from './ZoomablePreviewImage';
 import { ShareProvider } from './Viewers/Common/ShareProvider';
-import { useShortcutScope, useShortcuts } from '@rag-system/ui-kit/shortcuts';
+import { useShortcutScope, useShortcuts } from '@sskrc/ui-kit/shortcuts';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
 import {
     formatSize, isTextFile, isImageFile,
     isVideoFile, isArchiveFile,
     isExifRotatableImage,
-} from '@rag-system/ui-kit/utils/fileUtils';
+} from '@sskrc/ui-kit/utils/fileUtils';
 import type { Inode } from '../../types';
 import { apiUrl, routes } from '../../lib/api';
-import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
 import { useApiResource } from '../../hooks/useApiResource';
 import { usePreviewFaceActions } from './Preview/usePreviewFaceActions';
 import { previewEndpoint, type PreviewEndpointKind } from './Preview/previewEndpoint';

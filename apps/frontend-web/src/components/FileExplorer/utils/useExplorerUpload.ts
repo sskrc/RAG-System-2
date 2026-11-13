@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useRef } from 'react';
 import type { Inode } from '../../../types';
-import useEventCallback from '@rag-system/ui-kit/hooks/useEventCallback';
+import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
 import { useFileUploadGlobal, type FileWithOrWithoutPath } from '../../../contexts/FileUploadContext';
 import { collectDroppedFiles } from './droppedFiles';
 import { useOsFileDrop } from './useOsFileDrop';

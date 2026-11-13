@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_THEME, THEME_IDS } from '@rag-system/ui-kit/theme/theme';
+import { DEFAULT_THEME, THEME_IDS } from '@sskrc/ui-kit/theme/theme';
 import { pageCss } from '../sourceRoots';
 
 /**

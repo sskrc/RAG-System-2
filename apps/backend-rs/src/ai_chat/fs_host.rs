@@ -875,6 +875,9 @@ pub(super) fn answer_of(name: &str, result: ToolResult) -> HostToolOutcome {
         sources: result.sources,
         images: result.llm_images,
         data: (!fields.is_empty()).then_some(Value::Object(fields)),
+        // The files' tools point at files of the app's (`presented_files`); none is
+        // handed to the conversation as a file of the chat server's.
+        files: Vec::new(),
     }
 }
 
@@ -931,7 +934,7 @@ impl HostTools for FsHost {
             // The click on a card: what the card pinned, run.
             (HostPhase::Execute, Some(reference)) => match operation_of(reference, &call.arguments) {
                 Ok(operation) => match execute_file_operation(&self.state, self.uid, tool, &operation).await {
-                    Ok(outcome) => HostToolOutcome::Done { content: String::new(), summary: None, sources: Vec::new(), images: Vec::new(), data: Some(outcome) },
+                    Ok(outcome) => HostToolOutcome::Done { content: String::new(), summary: None, sources: Vec::new(), images: Vec::new(), data: Some(outcome), files: Vec::new() },
                     Err(error) => answer_of_error(error),
                 },
                 Err(error) => answer_of_error(error),
@@ -1260,10 +1263,12 @@ mod tests {
         assert!(rules.within_limits(), "the router refuses rules past the limits of a request");
     }
 
-    /// The screen's table of the files' tools: what each does and who provides
-    /// it, for the icon of a call and the name it is shown by. The chat reads it
-    /// through the host it sits in (`ChatHost::tools`); the router's own tools
-    /// are `@rag-system/ai-types/chatTools`. Made by this test.
+    /// The screen's table of the files' tools: what each does, for the icon of a
+    /// call and the name it is shown by. The chat reads it through the host it
+    /// sits in (`ChatHost::tools`); the chat's own tools are
+    /// `@sskrc/chat-types/chatTools`. An app's tool has no provider there (the
+    /// providers are the chat's built-in tools'; ours are the app's policy's,
+    /// `FileToolFacts::provider`). Made by this test.
     #[test]
     fn the_frontend_table_of_the_files_tools_is_generated() {
         let class = |role: Role| match role {
@@ -1276,13 +1281,13 @@ mod tests {
             "// Made from apps/backend-rs/src/ai_chat/fs_host.rs by its test\n\
              // `the_frontend_table_of_the_files_tools_is_generated`. Not to be edited:\n\
              // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_table_of_the_files_tools` and commit it.\n\n\
-             import type { ChatToolInfo } from '@rag-system/ai-types/chatTools';\n\n\
-             /** The files' tools of the server: what each does and who provides it. */\n\
-             export const FILE_TOOLS: Readonly<Record<string, ChatToolInfo>> = {\n",
+             import type { ChatToolInfo } from '@sskrc/chat-types/chatTools';\n\n\
+             /** The files' tools of the server: what each does. */\n\
+             export const FILE_TOOLS: Readonly<Record<string, Pick<ChatToolInfo, 'class'>>> = {\n",
         );
         for tool in FileTool::ALL {
             let facts = tool.facts();
-            out.push_str(&format!("    {}: {{ class: '{}', provider: '{}' }},\n", facts.name, class(facts.role), facts.provider.key()));
+            out.push_str(&format!("    {}: {{ class: '{}' }},\n", facts.name, class(facts.role)));
         }
         out.push_str("};\n");
         crate::common::source_scan::settle_generated(crate::common::source_scan::GeneratedHome::Web, "fileTools.generated.ts", &out);

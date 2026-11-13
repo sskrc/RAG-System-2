@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { specifiersOfText } from './sourceImports';
 
 /**
- * `specifiersOfText` reads which modules a source names. The AI-Router's
- * repository keeps the same reading as `apps/chat-ui/src/__tests__/sourceGraph.ts`
+ * `specifiersOfText` reads which modules a source names. The chat's
+ * repository (sskrc/ai-chat) keeps the same reading as `apps/chat-ui/src/__tests__/sourceGraph.ts`
  * for the chat package's boundary test (a copy: the two repositories cannot
  * share a file), and holds it to the same cases as this one in its
  * `sourceGraphCopy.test.ts`. A source that one reading finds and the other

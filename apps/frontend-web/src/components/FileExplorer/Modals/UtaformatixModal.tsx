@@ -5,13 +5,13 @@ import { X, Download, Music, AlertTriangle, Trash, Plus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { UtaformatixService } from '../../../services/UtaformatixService';
-import { utaformatixIcon } from '@rag-system/ui-kit/utils/utaformatixFormats';
+import { utaformatixIcon } from '@sskrc/ui-kit/utils/utaformatixFormats';
 import type { SupportedFormat, ProcessorOptions } from '../../../services/UtaformatixService';
 import { UtaformatixProcessor, JapaneseLyricsType } from '../../../lib/utaformatix-core/UtaformatixProcessor';
 import type { ReplacementRule } from '../../../lib/utaformatix-core/UtaformatixProcessor';
 import { PhonemeMappingPresets } from '../../../lib/utaformatix-core/PhonemeMappingPresets';
 import styles from './UtaformatixModal.module.css';
-import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
 
 
 interface UtaformatixModalProps {

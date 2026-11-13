@@ -1,0 +1,40 @@
+{
+  "version": 2,
+  "repo": "sskrc/ai-chat",
+  "release_tag": "v0.1.0",
+  "root": ".",
+  "bundles": [
+    {
+      "name": "ai-chat-crates-v0.1.0.tar.gz",
+      "dir": "vendor/ai-chat-crates",
+      "size": 48658,
+      "sha256": "0cecf121d24fe5835acf887b6c6189561d2c117876182bf7efbd46445cde2616",
+      "repo": "sskrc/ai-chat",
+      "release_tag": "v0.1.0",
+      "parts": []
+    }
+  ],
+  "files": [
+    {
+      "path": "vendor/ai-chat-packages/sskrc-chat-ui-0.1.0.tgz",
+      "asset": "sskrc-chat-ui-0.1.0.tgz",
+      "size": 2094035,
+      "sha256": "fd58a5c22d5eaf60643cc5aa20628b9a644b396cbd033b9226d27b0f0af602ce",
+      "release_tag": "v0.1.0"
+    },
+    {
+      "path": "vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz",
+      "asset": "sskrc-chat-types-0.1.0.tgz",
+      "size": 13861,
+      "sha256": "2d656d07d8c0d2e1dff8bea273bdc7941897fa79538e354d6be14705c81358c0",
+      "release_tag": "v0.1.0"
+    },
+    {
+      "path": "vendor/ai-chat-packages/sskrc-chat-sdk-0.1.0.tgz",
+      "asset": "sskrc-chat-sdk-0.1.0.tgz",
+      "size": 96216,
+      "sha256": "c1be50245c1701c42019d1f8aa29207d088f84adb7e1f407e7a8e9a8cc4dc0e9",
+      "release_tag": "v0.1.0"
+    }
+  ]
+}

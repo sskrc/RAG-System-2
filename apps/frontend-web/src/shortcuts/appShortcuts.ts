@@ -1,4 +1,4 @@
-import { registerShortcuts, type ShortcutDefinition } from '@rag-system/ui-kit/shortcuts';
+import { registerShortcuts, type ShortcutDefinition } from '@sskrc/ui-kit/shortcuts';
 
 // The web app's keyboard shortcuts: its scopes, the groups of its help sheet
 // and every row below. The kit owns the dispatcher and the rows its own pieces

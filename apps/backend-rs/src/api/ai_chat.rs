@@ -104,11 +104,10 @@ pub async fn stop(
     }
 }
 
-/// `GET /ai/status`: the chat's models and services, and for an admin the
-/// measurements and the endpoint table.
-pub async fn status(AuthUid(uid): AuthUid, State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let admin = state.is_admin_uid(uid);
-    (StatusCode::OK, Json(crate::ai_chat::status_payload(&state.chat_context(), admin).await))
+/// `GET /ai/status`: the chat's models, and whether it can hear and speak. The
+/// same for every signed-in user.
+pub async fn status(AuthUid(_uid): AuthUid, State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    (StatusCode::OK, Json(crate::ai_chat::status_payload(&state.chat_context()).await))
 }
 
 /// `POST /ai/operations/execute`: an operation the user approved.

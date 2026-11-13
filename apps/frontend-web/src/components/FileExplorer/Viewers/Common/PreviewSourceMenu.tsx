@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ShortcutModalScope } from '@rag-system/ui-kit/shortcuts';
+import { ShortcutModalScope } from '@sskrc/ui-kit/shortcuts';
 import styles from './PreviewSourceMenu.module.css';
 
 interface PreviewSourceMenuProps {

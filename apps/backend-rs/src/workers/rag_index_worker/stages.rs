@@ -228,7 +228,7 @@ mod tests {
             let mut answer = capabilities(&[("llm", "gemma", Some("gemma4:e4b")), ("llm", "text-only", None)]);
             answer["rows"][0]["state"] = json!(state);
             answer["rows"][1]["images"] = json!(images);
-            answer["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 2, "images": true}]);
+            answer["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 2, "external": false, "images": true}]);
             answer
         };
         assert_eq!(what(stage_work(&flags(rows("up", true), Some(&["gemma"])), Stage::Caption)), "model gemma");

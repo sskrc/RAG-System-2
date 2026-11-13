@@ -327,7 +327,7 @@ mod tests {
         let (state, uuid, router) = state_with_router(1, 0).await;
         let mut capabilities = crate::ai_chat::fake_turns::capabilities();
         capabilities["rows"] = json!([{"id": "m", "service": "openai", "kind": "llm", "state": "up", "external": false, "model": "m"}]);
-        capabilities["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 2}]);
+        capabilities["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 2, "external": false}]);
         state.liveness.set_router(crate::services::ai_router::RouterState::answered("http://router.test", serde_json::from_value(capabilities).unwrap()));
         let model_asked = |router: &crate::services::user_jobs::fake_router::FakeRouter| router.last("chat").map(|call| call.body["model"].as_str().unwrap_or_default().to_string());
         for (saved, asked) in [("pair", "pair"), ("m", "m"), ("an-old-row-id", "m")] {

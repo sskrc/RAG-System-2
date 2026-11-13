@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "repo": "sskrc/ui-kit",
+  "release_tag": "v0.2.0",
+  "root": ".",
+  "bundles": [],
+  "files": [
+    {
+      "path": "vendor/ui-kit/sskrc-ui-kit-0.3.0.tgz",
+      "asset": "sskrc-ui-kit-0.3.0.tgz",
+      "size": 156978,
+      "sha256": "892a2311e67729d36dea5c434ac136174b8732a13790761573abdcc2d0643180",
+      "release_tag": "v0.2.0"
+    }
+  ]
+}

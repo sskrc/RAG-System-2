@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Activity, ChevronDown, ChevronRight } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
-import { formatSize } from '@rag-system/ui-kit/utils/fileUtils';
+import { formatSize } from '@sskrc/ui-kit/utils/fileUtils';
 import { arrayMax, arrayMin } from '../../../../utils/arrayExtent';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@rag-system/ui-kit/components/StatusPane';
+import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import styles from './HarPreview.module.css';
 
 // Viewer for HTTP Archive (.har) captures: request table with a timing

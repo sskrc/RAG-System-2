@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { BookOpen, ChevronLeft, ChevronRight, Columns2, Grid3x3, Loader2, Square } from 'lucide-react';
 import { buildArchiveExtractUrl, buildArchiveListUrl } from '../Common/fileUrls';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
-import StatusPane from '@rag-system/ui-kit/components/StatusPane';
-import { useShortcutScope, useShortcuts } from '@rag-system/ui-kit/shortcuts';
+import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import { useShortcutScope, useShortcuts } from '@sskrc/ui-kit/shortcuts';
 import styles from './ComicViewer.module.css';
 
 interface ComicViewerProps {

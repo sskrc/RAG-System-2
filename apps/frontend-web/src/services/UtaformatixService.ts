@@ -11,7 +11,7 @@ import {
 import { UtaformatixProcessor, JapaneseLyricsType } from '../lib/utaformatix-core/UtaformatixProcessor';
 import type { ReplacementRule, UfDataDocument } from '../lib/utaformatix-core/UtaformatixProcessor';
 
-import { utaformatixInputFormat, type SupportedFormat } from '@rag-system/ui-kit/utils/utaformatixFormats';
+import { utaformatixInputFormat, type SupportedFormat } from '@sskrc/ui-kit/utils/utaformatixFormats';
 
 export type { SupportedFormat };
 

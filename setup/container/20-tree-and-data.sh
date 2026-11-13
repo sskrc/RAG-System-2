@@ -84,7 +84,7 @@ unpack_repo() {
 # The bundles the host pushed (by sha256, only the ones the container did not
 # have), unpacked into the tree for the build: every manifest at the root of
 # the tree (setup/lib/assets.sh: the frontend's vendored runtimes, and
-# AI-Router's crates and screen packages in vendor/). Nothing is fetched here. A bundle whose
+# the other products' crates and screen packages in vendor/). Nothing is fetched here. A bundle whose
 # marker has its sha256 is left as it is (scripts/assets-dist.py;
 # architecture-review-assets-dist-2026-10-18.md). The dev tree is the host's,
 # which has them already.

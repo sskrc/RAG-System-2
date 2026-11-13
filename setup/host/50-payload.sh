@@ -3,7 +3,8 @@
 # (setup/bundle-container.sh) and the tree, and the two phases of the install.
 
 # The assets git does not hold come as bundles and files (scripts/assets-dist.py):
-# the frontend's vendored runtimes, and AI-Router's crates and screen packages.
+# the frontend's vendored runtimes, and the crates and screen packages of AI-Router,
+# the chat and the screen kit.
 # The host downloads them into its cache (the only place that reads a token),
 # push_assets puts in the container's cache the ones it does not have, and the
 # container unpacks them (unpack_assets)
@@ -16,7 +17,8 @@ ASSETS_CONTAINER_CACHE=/var/lib/rag-system/assets-cache
 # Every step below (fetch, unpack into a dev tree, push) walks that list.
 
 # The assets git does not hold, fetched on the host: the frontend's vendored
-# runtimes and AI-Router's crates and screen packages (vendor/). A dev
+# runtimes, and the crates and screen packages of AI-Router, the chat and the
+# screen kit (vendor/). A dev
 # container builds from the host's tree, so there they are unpacked into it too.
 ensure_web_assets() {
   local manifest

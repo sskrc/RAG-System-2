@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Music2, Pause, Play, Square, Volume2, VolumeX } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
-import { formatMediaTime } from '@rag-system/ui-kit/utils/fileUtils';
+import { formatMediaTime } from '@sskrc/ui-kit/utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@rag-system/ui-kit/components/StatusPane';
+import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import styles from './TrackerPlayer.module.css';
 
 // Tracker/module playback (MOD, XM, S3M, IT, …) via libopenmpt compiled to

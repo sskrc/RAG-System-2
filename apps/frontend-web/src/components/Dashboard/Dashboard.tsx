@@ -17,7 +17,7 @@ import {
     Zap
 } from 'lucide-react';
 import { apiClient, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
-import { copyTextToClipboard } from '@rag-system/ui-kit/utils/clipboard';
+import { copyTextToClipboard } from '@sskrc/ui-kit/utils/clipboard';
 import { buildVersionLabel } from '../../lib/buildVersion';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import { useTranslation } from 'react-i18next';
@@ -124,10 +124,10 @@ const getServicePalette = (state: ServiceState) => {
 };
 
 import StorageTreemap from './StorageTreemap';
-import OverlayScrollbar from '@rag-system/ui-kit/components/OverlayScrollbar';
-import DrawerMenuButton from '@rag-system/ui-kit/components/DrawerMenuButton';
+import OverlayScrollbar from '@sskrc/ui-kit/components/OverlayScrollbar';
+import DrawerMenuButton from '@sskrc/ui-kit/components/DrawerMenuButton';
 import styles from './Dashboard.module.css';
-import type { AiStatus } from '@rag-system/ai-types/aiApi';
+import type { AiStatus } from '@sskrc/chat-types/chatApi';
 import type {
     QueueStatus,
     ServiceHealth,
@@ -894,12 +894,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             <div className={styles.ragModelsTitle}>{t('dashboard.overview.ragModels')}</div>
                             <div className={styles.ragModelList}>
                                 <div><span className={styles.chatModelLabel}>{t('dashboard.overview.chat')}:</span> {describeRuntime(status?.models?.chat)}</div>
-                                <div className={styles.modelLine}>
-                                    <span className={styles.captionModelLabel}>{t('dashboard.overview.captionModels')}:</span>{' '}
-                                    {Array.isArray(status?.models?.caption?.selected) && status.models.caption.selected.length > 0
-                                        ? status.models.caption.selected.map((row: { model: string; provider: string }) => `${row.model} (${row.provider})`).join(', ')
-                                        : describeRuntime(status?.models?.caption)}
-                                </div>
                             </div>
                         </div>
                     </div>

@@ -3,10 +3,11 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { resources as chat } from '@rag-system/chat-ui/locales';
-import { resources as uiKit } from '@rag-system/ui-kit/locales';
+import { resources as chat } from '@sskrc/chat-ui/locales';
+import { resources as uiKit } from '@sskrc/ui-kit/locales';
 import en from '../en/translation.json';
 import ja from '../ja/translation.json';
+import { chatDir, kitDir } from '../../__tests__/sourceRoots';
 
 /**
  * i18n key coverage, enforced instead of documented.
@@ -18,9 +19,12 @@ import ja from '../ja/translation.json';
  */
 
 const SRC = join(fileURLToPath(new URL('../../', import.meta.url)));
-/** The kit's and the chat's sources: their components ask for keys their own bundles answer. */
-const KIT_SRC = join(fileURLToPath(new URL('../../../../ui-kit/src/', import.meta.url)));
-const CHAT_SRC = join(fileURLToPath(new URL('../../../../chat-ui/src/', import.meta.url)));
+/**
+ * The kit's and the chat's sources, where the install put the packages: their
+ * components ask for keys their own bundles answer.
+ */
+const KIT_SRC = kitDir;
+const CHAT_SRC = chatDir;
 const SOURCE_ROOTS = [SRC, KIT_SRC, CHAT_SRC];
 
 /** A source file as the failure names it: the app's by its path in `src/`, a package's under its name. */

@@ -1,7 +1,7 @@
 import * as Y from 'yjs';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import { apiFetchOptional, apiUrl, routes } from '../../../../lib/api';
-import { randomUUID } from '@rag-system/ui-kit/utils/randomId';
+import { randomUUID } from '@sskrc/ui-kit/utils/randomId';
 
 /**
  * Collaborative editing session manager.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FILE_KINDS, FILE_KIND_EXTENSIONS, FILE_NAME_KINDS } from '@rag-system/ui-kit/utils/fileExtensions';
+import { FILE_KINDS, FILE_KIND_EXTENSIONS, FILE_NAME_KINDS } from '@sskrc/ui-kit/utils/fileExtensions';
 import { iconRuleFor } from '../fileIconRules';
 
 // architecture-review-file-icons-2026-10-18.md: a kind added to the table

@@ -8,7 +8,7 @@ use super::*;
 pub(super) fn selected_folder(state: &ServerChat, uid: u32, request: &ChatRequest) -> (String, Option<String>) {
     let mut folder = "/".to_string();
     let mut note = None;
-    let selected_uuid = request.selected_file_uuid.as_deref().map(str::trim).unwrap_or("");
+    let selected_uuid = request.selected_file_id.as_deref().map(str::trim).unwrap_or("");
     if selected_uuid.is_empty() {
         return (folder, note);
     }
@@ -33,6 +33,22 @@ pub(super) fn place_in_storage(state: &ServerChat, uid: u32, path: &str, pick: O
         (Some(Pick::Folder), false) => Err(if en { "not a folder" } else { "フォルダではありません" }.to_string()),
         (Some(Pick::File), true) => Err(if en { "not a file" } else { "ファイルではありません" }.to_string()),
         _ => Ok(normalize_virtual_path(path)),
+    }
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    /// The chat's screen names the open file `selected_file_id` (ai-chat's
+    /// v0.1.0), and the name before it is not read
+    /// (ai-assets-s2-rn12-2026-11-13.md).
+    #[test]
+    fn the_open_file_is_read_by_the_chats_name_of_it() {
+        let request: ChatRequest = serde_json::from_value(json!({"text": "hi", "selected_file_id": "u-1"})).unwrap();
+        assert_eq!(request.selected_file_id.as_deref(), Some("u-1"));
+        let before: ChatRequest = serde_json::from_value(json!({"text": "hi", "selected_file_uuid": "u-1"})).unwrap();
+        assert_eq!(before.selected_file_id, None);
     }
 }
 

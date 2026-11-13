@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * `e2e/lib.mjs` holds the generic half of the browser helpers (the Chrome of
- * the checks and what acts on a page), and the AI-Router's repository keeps a
- * copy of that half as `apps/e2e-kit/chrome.mjs` for the checks of its own
+ * the checks and what acts on a page), and AI-Router's and the chat's repositories each keep a
+ * copy of that half as `apps/e2e-kit/chrome.mjs` for the checks of their own
  * packages. A fix to one has to reach the other, and the two repositories
  * cannot read each other's file, so each holds its own copy to the same
  * fingerprint of the functions below. The same test, with the same list and

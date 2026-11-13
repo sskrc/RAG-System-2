@@ -5,7 +5,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { createAssetResolver } from '../Common/siblings';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
-import StatusPane from '@rag-system/ui-kit/components/StatusPane';
+import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import { drawSch, symDisplayName } from './ic/icDraw';
 import { baseName, bboxSch, parseXschem, xcol, type SymbolLibrary, type XschemDoc } from './ic/xschemParser';
 import { looksLikeXschem } from './ic/ecadSniff';

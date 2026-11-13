@@ -20,20 +20,20 @@ import {
     UserRoundX,
     X,
 } from 'lucide-react';
-import { ShortcutModalScope } from '@rag-system/ui-kit/shortcuts';
+import { ShortcutModalScope } from '@sskrc/ui-kit/shortcuts';
 import { useTranslation } from 'react-i18next';
 import type { PhotoAssetDetail, PhotoFace, PhotoPerson } from '../Photos/photoTypes';
 import { useViewportMetrics } from '../../hooks/useViewportMetrics';
 import MetadataItem from './Components/MetadataItem';
-import { formatMediaTime, formatSize } from '@rag-system/ui-kit/utils/fileUtils';
+import { formatMediaTime, formatSize } from '@sskrc/ui-kit/utils/fileUtils';
 import { apiUrl, routes } from '../../lib/api';
 import { displayedOrientation } from './utils/photoOrientation';
 import { useExternalService } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
-import { BREAKPOINT } from '@rag-system/ui-kit/theme/breakpoints';
+import { BREAKPOINT } from '@sskrc/ui-kit/theme/breakpoints';
 import styles from './MediaInfoSheet.module.css';
 import { describeRichMetadata, formatAperture, formatExposure, formatFocalLength, type RichMetadata } from './richMetadata';
-import { useModalLayer } from '@rag-system/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
 
 const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
 

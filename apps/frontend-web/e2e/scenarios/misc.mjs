@@ -342,7 +342,7 @@ function crashRoutes() {
     if (p === '/api/fs/ai/chat/sessions/s-null' && request.method === 'GET') return json({ ...nullTitleSession, messages: [] });
     if (/^\/api\/fs\/ai\/chat\/sessions\/[^/]+\/stream$/.test(p)) return { status: 204, body: '' };
     if (p === '/api/fs/ai/status') return json({ models: { chat: { provider: 'ollama', model: 'qwen3:14b', available: [
-      { id: 'row-qwen14', label: 'Qwen3 14B', service: 'ollama', provider: 'ollama', model: 'qwen3:14b', group: 'ローカル', caption: false, chat_default: true },
+      { id: 'row-qwen14', label: 'Qwen3 14B', service: 'ollama', provider: 'ollama', model: 'qwen3:14b', group: 'ローカル', chat_default: true },
     ] } } });
     return undefined;
   };

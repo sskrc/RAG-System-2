@@ -632,15 +632,6 @@
   font-weight: var(--weight-semibold);
 }
 
-.modelLine {
-  margin-top: var(--space-2);
-}
-
-.captionModelLabel {
-  color: var(--warning);
-  font-weight: var(--weight-semibold);
-}
-
 .publishedPanel {
   padding: var(--space-8);
   display: flex;

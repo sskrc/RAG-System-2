@@ -30,7 +30,7 @@ pub(super) struct VoiceInputs {
     running: crate::common::keyed_locks::KeyedLocks<u32>,
 }
 
-pub use ai_contract::chat_api::VoiceTranscript;
+pub use ai_host_contract::chat_api::VoiceTranscript;
 
 /// Why a recording was not turned into words.
 #[derive(Debug)]

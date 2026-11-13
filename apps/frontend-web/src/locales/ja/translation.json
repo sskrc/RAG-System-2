@@ -2066,6 +2066,11 @@
         "title": "移動先を選択...",
         "submit": "ここに移動"
     },
+    "chatHost": {
+        "save": "「{{name}}」をフォルダに保存",
+        "saveTitle": "「{{name}}」の保存先のフォルダ",
+        "showInApp": "エクスプローラーで開く"
+    },
     "pathPicker": {
         "loading": "フォルダを読み込み中...",
         "root": "ルート /",
@@ -2073,6 +2078,7 @@
         "chooseFile": "ファイルを選ぶ"
     },
     "delete": {
+        "chatOperationWarning": "削除の操作です。フォルダの場合は中身もすべて削除されます。",
         "title": "削除の確認",
         "message": "{{count}} 個の項目を削除しますか？",
         "message_single": "「{{name}}」を削除しますか？",
@@ -2216,8 +2222,7 @@
             "cpu": "CPU",
             "ramTotal": "RAM (合計)",
             "ragModels": "RAG モデル",
-            "chat": "チャット",
-            "captionModels": "RAG index"
+            "chat": "チャット"
         },
         "services": {
             "title": "サービス・トポロジー",

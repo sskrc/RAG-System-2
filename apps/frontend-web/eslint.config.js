@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import { readFileSync } from 'node:fs'
-import { clipboardRule, historySelector, keyboardListenerRule } from '@rag-system/ui-kit/eslint-rules'
+import { clipboardRule, historySelector, keyboardListenerRule } from '@sskrc/ui-kit/eslint-rules'
 
 // Files that still carry `any` (frontend-design-decisions-2026-10-13.md). The rule
 // is 'warn' inside this list and 'error' everywhere else, so a new file — or a

@@ -12,7 +12,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use std::sync::Arc;
 
-pub use ai_contract::chat_api::{ChatPreferences, ChatPreferencesUpdate};
+pub use ai_host_contract::chat_api::{ChatPreferences, ChatPreferencesUpdate};
 
 fn preferences(state: &ApiState, text: Option<String>) -> ChatPreferences {
     let text = text.unwrap_or_default();

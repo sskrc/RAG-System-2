@@ -1,7 +1,7 @@
 import React from 'react';
 import { Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import ConfirmDialog from '@rag-system/ui-kit/components/ConfirmDialog';
+import ConfirmDialog from '@sskrc/ui-kit/components/ConfirmDialog';
 
 interface ShareDeleteConfirmModalProps {
     isOpen: boolean;
