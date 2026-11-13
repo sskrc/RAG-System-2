@@ -196,7 +196,17 @@ URL の検査は利用者名・パスワード・問い合わせを断るが、�
   - TOML の `\u0000` を bash が黙って取り除く (値の中の NUL は、検めの前に消える)。
   - 型の違う値を送ったときの 422 の本文と TRACE のログに、送り手自身の値が出る (前から)。
 - **セットアップの画面で道だけを外す**: 設定済みの URL から道だけを外したいとき、origin を送ると「変えない」と読まれる。管理者の設定の画面で直す (上の「往復」)。
-- **dev (`rag-system-dev`)**: コミットのあとに release のバイナリを HEAD から作り直す。`rag-dev.toml` に `AI_CHAT_*` は書いていない (ai-chat の dev が無い。S3 で書く)。
+- **dev (`rag-system-dev`)**: `rag-dev.toml` に `AI_CHAT_*` は書いていない (ai-chat の dev が無い。S3 で書く)。
+
+## dev への反映
+
+コミット 51db3d81 を push したあと、`rag-system-dev` の release のバイナリを作り直した (2026-11-13)。
+
+- バックエンドの材料 (`apps/backend-rs`・`deploy/content-security-policies.env`・`setup/constants.json`) が HEAD と同じであること (`scripts/build-info.sh` が `RAG_BUILD_DIRTY=0`) と、コンテナでほかの cargo が動いていないことを確かめ、インストーラの `cargo_build` と同じ形 (利用者 `rag-dev-build`・`CARGO_TARGET_DIR=/var/lib/rag-system/dev/backend-target`・`cargo build --release --locked --workspace --bins`) で、共有の木 (`/opt/rag-system`) からビルドした (2 分 21 秒)。
+- 再起動したのは `rag-backend` だけ。`GET /api/fs/system/version` は、前が `c44a0dd2…` (11-07)、後が `{"commit":"51db3d818d95ed07751de6d736428d5e959ecdf6","committed_at":"2026-11-13T20:42:01+09:00","dirty":false}`。起動のログの WARN は、無認証の構成の知らせ 1 行だけ (前から)。
+- 管理者の `GET /api/fs/config` に 3 行が出る (`ai_chat_url` は空・`ai_chat_token` は空・`ai_chat_allow_plaintext` は false)。dev の設定・データ・利用者は変えていない。
+- `rag_index_worker` のバイナリも同じビルドで新しくなったが、`rag-index-worker` は再起動していない (この段はワーカーの動きを変えていない。次に起動したときに新しいバイナリになる)。
+- `ai-router-dev` には触れていない。
 
 ## 範囲の外で気づいたこと (直していない)
 
