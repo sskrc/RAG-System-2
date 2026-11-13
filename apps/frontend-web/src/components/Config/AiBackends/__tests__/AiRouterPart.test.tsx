@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AiRouterStatus } from '../../../../types/api.generated';
 import { EXAMPLE_SETTINGS } from '../../../../types/settings.generated';
+import type { UnifiedConfig } from '../../../../types/config';
 import AiRouterPart from '../AiRouterPart';
 
-const render = (status: AiRouterStatus | undefined, config = EXAMPLE_SETTINGS) =>
+const render = (status: AiRouterStatus | undefined, config: UnifiedConfig = EXAMPLE_SETTINGS) =>
     renderToStaticMarkup(<AiRouterPart config={config} setConfig={() => undefined} status={status} pinned={false} />);
+
+const tokenField = (html: string) => html.match(/<input id="ai-router-token"[^>]*>/)?.[0] ?? '';
 
 const answered: AiRouterStatus = {
     configured: true,
@@ -44,12 +47,23 @@ describe('AiRouterPart', () => {
         expect(away).not.toContain('settings.aiBackends.router.notAsked');
     });
 
-    it('keeps a configured token out of the field and says it is set', () => {
-        const html = render(answered, { ...EXAMPLE_SETTINGS, ai_router_url: 'http://127.0.0.1:8700', ai_router_token: '' });
+    // ai-chat-settings-s1-2026-11-12.md: the setup page has no router status; the server names the
+    // token it holds in `configured_secrets`, and a blank field keeps it there only.
+    it('on the setup page, says a configured token is set and kept when left blank', () => {
+        const html = render(undefined, { ...EXAMPLE_SETTINGS, ai_router_url: 'http://127.0.0.1:8700', ai_router_token: '', configured_secrets: ['ai_router_token'] });
         expect(html).toContain('value="http://127.0.0.1:8700"');
-        expect(html).toContain('placeholder="setup.fields.secretConfigured"');
+        expect(tokenField(html)).toContain('placeholder="setup.fields.secretConfigured"');
+        expect(tokenField(html)).toMatch(/ autocomplete="new-password"/i);
+        expect(html).toContain('settings.aiBackends.router.tokenKeptHint');
         expect(html).not.toContain('air_secret');
         expect(render(undefined)).not.toContain('role="note"');
+    });
+
+    it('on the settings screen, does not say an emptied token is kept', () => {
+        // The screen is sent the token; an emptied field saves an empty token.
+        const html = render(answered, { ...EXAMPLE_SETTINGS, ai_router_url: 'http://127.0.0.1:8700', ai_router_token: '' });
+        expect(tokenField(html)).toContain('placeholder="air_…"');
+        expect(html).not.toContain('settings.aiBackends.router.tokenKeptHint');
     });
 
     // ai-router-2026-11-01.md C2: a model other than the index's stops the index; the administrator is asked to index again.

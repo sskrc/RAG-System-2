@@ -269,9 +269,9 @@ async fn handle_favicon_upload(
 }
 
 /// What the wizard starts from: the configured settings, the secrets taken
-/// out (this answers before any sign-in exists) and named in
-/// `configured_secrets` instead. Authentication is on where the environment
-/// configures OIDC and does not say.
+/// out (this answers before any sign-in exists; the chat server's address
+/// down to its origin) and named in `configured_secrets` instead.
+/// Authentication is on where the environment configures OIDC and does not say.
 #[derive(Serialize)]
 struct SetupDefaults {
     #[serde(flatten)]
@@ -295,12 +295,16 @@ mod tests {
     use tower::ServiceExt;
 
     fn state_in(dir: &std::path::Path) -> (Arc<SetupState>, tokio::sync::oneshot::Receiver<SettingsLayer>) {
+        state_over(dir, SettingsLayer::default())
+    }
+
+    fn state_over(dir: &std::path::Path, configured: SettingsLayer) -> (Arc<SetupState>, tokio::sync::oneshot::Receiver<SettingsLayer>) {
         let (shutdown_tx, _shutdown_rx) = tokio::sync::mpsc::channel(1);
         let (payload_tx, payload_rx) = tokio::sync::oneshot::channel();
         let setup_token_file = dir.join("setup-token");
         let setup_token = write_setup_token(&setup_token_file).unwrap();
         let state = Arc::new(SetupState {
-            configured: SettingsLayer::default(),
+            configured,
             payload_tx: Arc::new(tokio::sync::Mutex::new(Some(payload_tx))),
             shutdown_tx,
             branding_assets: Arc::new(crate::api::branding::BrandingAssets::new(dir.join("branding"))),
@@ -375,6 +379,63 @@ mod tests {
         // A second start replaces the token (and the file) instead of reusing it.
         let (again, _rx) = state_in(&dir);
         assert_ne!(again.setup_token, token);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The chat server's address and token, before anyone signs in
+    /// (ai-chat-settings-s1-2026-11-12.md): the page is told the address's origin
+    /// and that a token is set, never the token or the path; the form that sends
+    /// them back as shown keeps both; a refusal names the setting, not the value.
+    #[tokio::test]
+    async fn the_setup_page_is_told_the_chat_servers_origin_and_never_its_token() {
+        use crate::common::settings::ServiceUrl;
+        const TOKEN: &str = "aic_SETUPPAGEtokenSECRET0123456789abcdefghijklm";
+        const PATH_KEY: &str = "k-SETUPPAGEpathKEY";
+        let dir = std::env::temp_dir().join(format!("rag-setup-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let address = format!("https://chat.example.com:8443/{PATH_KEY}");
+        let configured = SettingsLayer {
+            ai_chat_url: Some(ServiceUrl::new(&address)),
+            ai_chat_token: Some(TOKEN.to_string()),
+            ..Default::default()
+        };
+        let (state, mut payload_rx) = state_over(&dir, configured);
+
+        let response = setup_router(state.clone())
+            .oneshot(axum::http::Request::get("/api/setup/defaults").body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = String::from_utf8(axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+        assert!(!body.contains(TOKEN) && !body.contains(PATH_KEY), "{body}");
+        let shown: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(shown["ai_chat_url"], "https://chat.example.com:8443");
+        assert_eq!(shown["ai_chat_token"], "");
+        let named: Vec<&str> = shown["configured_secrets"].as_array().unwrap().iter().filter_map(|key| key.as_str()).collect();
+        assert!(named.contains(&"ai_chat_url") && named.contains(&"ai_chat_token"), "{named:?}");
+
+        // The token inside the address is refused, and the answer does not repeat it.
+        let token = state.setup_token.clone();
+        let keyed = serde_json::json!({"ai_chat_url": format!("https://chat.example.com/{TOKEN}"), "ai_chat_token": TOKEN});
+        let request = axum::http::Request::post("/api/setup")
+            .header("content-type", "application/json")
+            .header(SETUP_TOKEN_HEADER, &token)
+            .body(axum::body::Body::from(keyed.to_string()))
+            .unwrap();
+        let refused = setup_router(state.clone()).oneshot(request).await.unwrap();
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+        let refused = String::from_utf8(axum::body::to_bytes(refused.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+        assert!(refused.contains("ai_chat_url") && refused.contains("secret_in_url") && !refused.contains(TOKEN), "{refused}");
+        assert!(payload_rx.try_recv().is_err());
+
+        // What the page showed, sent back: the address and the token configured.
+        let mut form: serde_json::Value = serde_json::from_str(&payload_json()).unwrap();
+        form["ai_chat_url"] = shown["ai_chat_url"].clone();
+        form["ai_chat_token"] = shown["ai_chat_token"].clone();
+        assert_eq!(post(&state, "/api/setup", Some(&token), form.to_string()).await, StatusCode::OK);
+        let handed = payload_rx.try_recv().unwrap();
+        assert_eq!(handed.ai_chat_url, Some(ServiceUrl::new(&address)));
+        assert_eq!(handed.ai_chat_token.as_deref(), Some(TOKEN));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

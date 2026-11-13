@@ -26,6 +26,7 @@ import {
   ListTree,
 } from 'lucide-react';
 import type { BackendType, UnifiedConfig } from '../../types/config';
+import { isConfiguredSecret } from '../../types/config';
 import type { AuditLevel } from '../../types/settings.generated';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
 import { applyBrandingFavicon } from '../../utils/favicon';
@@ -886,7 +887,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           <div className={`config-auth-grid config-card ${styles.oidcPanel}`}>
             <div className="config-auth-span"><label className={styles.oidcFieldLabel}><Link size={16} className={styles.oidcFieldIcon} /> {t('setup.fields.oidcIssuer')}</label><input type="text" name="oidc_issuer_url" value={config.oidc_issuer_url} onChange={handleChange} className="glass-input" /></div>
             <div><label className={styles.oidcFieldLabel}><Key size={16} className={styles.oidcFieldIcon} /> {t('setup.fields.oidcClientId')}</label><input type="text" name="oidc_client_id" value={config.oidc_client_id} onChange={handleChange} className="glass-input" /></div>
-            <div><label className={styles.oidcFieldLabel}><Lock size={16} className={styles.oidcFieldIcon} /> {t('setup.fields.oidcClientSecret')}</label><input type="password" name="oidc_client_secret" value={config.oidc_client_secret} onChange={handleChange} className="glass-input" placeholder={config.oidc_client_secret_configured ? String(t('setup.fields.secretConfigured')) : undefined} /></div>
+            <div><label className={styles.oidcFieldLabel}><Lock size={16} className={styles.oidcFieldIcon} /> {t('setup.fields.oidcClientSecret')}</label><input type="password" name="oidc_client_secret" value={config.oidc_client_secret} onChange={handleChange} className="glass-input" placeholder={isConfiguredSecret(config, 'oidc_client_secret') ? String(t('setup.fields.secretConfigured')) : undefined} /></div>
             <div className="config-auth-span"><label className={styles.oidcFieldLabel}><Globe size={16} className={styles.oidcFieldIcon} /> {t('setup.fields.oidcRedirect')}</label><input type="text" name="oidc_redirect_url" value={config.oidc_redirect_url} onChange={handleChange} className="glass-input" /></div>
           </div>
         )}

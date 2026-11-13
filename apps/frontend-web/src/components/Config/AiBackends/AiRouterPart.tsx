@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { KeyRound } from 'lucide-react';
 import type { AiRouterServiceStatus, AiRouterStatus } from '../../../types/api.generated';
 import type { UnifiedConfig } from '../../../types/config';
+import { isConfiguredSecret } from '../../../types/config';
 import { apiClient, apiUrl, errorMessage, routes } from '../../../lib/api';
 import styles from './AiRouterPart.module.css';
 
@@ -35,6 +36,9 @@ const AiRouterPart: React.FC<{
     pinned: boolean;
 }> = ({ config, setConfig, status, pinned }) => {
     const { t } = useTranslation();
+    // Only the setup page keeps a blank token (the server names it in `configured_secrets`): the settings
+    // screen holds the token itself, and saving it emptied empties it, whatever the router said.
+    const tokenKept = isConfiguredSecret(config, 'ai_router_token') && !config.ai_router_token;
     const [reindex, setReindex] = useState<'idle' | 'running' | 'started' | { error: string }>('idle');
     const startReindex = async () => {
         setReindex('running');
@@ -69,12 +73,15 @@ const AiRouterPart: React.FC<{
                     <label className="ui-field-label" htmlFor="ai-router-token">
                         <span className={styles.keyLabel}><KeyRound size={12} aria-hidden="true" /> {t('settings.aiBackends.router.token')}</span>
                     </label>
-                    <input id="ai-router-token" type="password" autoComplete="off" className="glass-input" disabled={pinned}
+                    {/* new-password: the browser neither fills a saved password in nor offers to keep this one. */}
+                    <input id="ai-router-token" type="password" autoComplete="new-password" className="glass-input" disabled={pinned}
                         value={config.ai_router_token}
-                        // The setup page sends a configured token as '' (it keeps it when left blank).
-                        placeholder={status?.configured && !config.ai_router_token ? t('setup.fields.secretConfigured') : 'air_…'}
+                        // The setup page sends a configured token as '' and names it in `configured_secrets`
+                        // (it keeps it when left blank); the settings screen sends the token itself.
+                        placeholder={tokenKept ? t('setup.fields.secretConfigured') : 'air_…'}
                         onChange={(e) => setConfig((prev) => ({ ...prev, ai_router_token: e.target.value }))} />
                     <div className="ui-field-hint">{t('settings.aiBackends.router.tokenHint')}</div>
+                    {tokenKept && <div className="ui-field-hint">{t('settings.aiBackends.router.tokenKeptHint')}</div>}
                 </div>
             </div>
             {status && (

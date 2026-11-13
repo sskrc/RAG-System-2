@@ -254,6 +254,41 @@ mod tests {
         assert_eq!(state.settings.current().ai_router_token, "air_app", "the app keeps its own");
     }
 
+    /// The chat server's token, and a key in its address's path, leave the backend in the admin's own
+    /// settings only (`GET /config`, every secret, as the other secrets): not in the public rows, not to the
+    /// index worker, not in the AI report, not in a refusal (ai-chat-settings-s1-2026-11-12.md).
+    #[tokio::test]
+    async fn the_chat_servers_token_is_in_the_admins_settings_only() {
+        const TOKEN: &str = "aic_CONFIGapiTOKENsecret0123456789abcdefghijklm";
+        const PATH_KEY: &str = "k-CONFIGapiPATHkey";
+        let state = crate::api::test_support::test_state();
+        let address = crate::common::settings::ServiceUrl::new(&format!("https://chat.example.com/{PATH_KEY}"));
+        state
+            .settings
+            .save(&crate::common::settings::SettingsLayer { ai_chat_url: Some(address.clone()), ai_chat_token: Some(TOKEN.into()), ..Default::default() })
+            .unwrap();
+        let text = |response: axum::response::Response| async move {
+            String::from_utf8(axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap()
+        };
+        let admin = text(super::get_config(crate::api::util::AuthUid(0), axum::extract::State(state.clone())).await.into_response()).await;
+        assert!(admin.contains(TOKEN) && admin.contains(PATH_KEY), "the admin's settings hold every secret");
+        let answers = [
+            ("worker", text(super::get_worker_config(crate::api::util::AuthUid(0), axum::extract::State(state.clone())).await.into_response()).await),
+            ("public", text(super::get_public_shell_config(axum::extract::State(state.clone())).await.into_response()).await),
+            ("ai-backends", text(crate::api::ai_backends::get_ai_backends(axum::extract::State(state.clone())).await.into_response()).await),
+            ("not a user", text(super::get_config(crate::api::util::AuthUid(10_001), axum::extract::State(state.clone())).await.into_response()).await),
+        ];
+        for (name, body) in &answers {
+            assert!(!body.contains(TOKEN) && !body.contains(PATH_KEY) && !body.contains("chat.example.com"), "{name}: {body}");
+        }
+        // A refused PATCH names the setting and the code, never the value.
+        let (status, body) = patch(&state, serde_json::json!({"ai_chat_url": format!("https://chat.example.com/{TOKEN}"), "ai_chat_token": TOKEN})).await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(body["fields"], serde_json::json!([{"field": "ai_chat_url", "code": "secret_in_url"}]));
+        assert!(!body.to_string().contains(TOKEN), "{body}");
+        assert_eq!(state.settings.current().ai_chat_url, address, "nothing was saved");
+    }
+
     /// A setting read when the server starts is the setup's: the screen may
     /// send it back as it is, not change it.
     #[tokio::test]

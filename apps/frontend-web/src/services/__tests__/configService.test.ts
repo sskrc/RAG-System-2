@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ApiError, apiClient } from '../../lib/api';
-import { checkSetupStatus, describeSettingErrors, setSetupToken, settingErrorsOf, startGoogleDriveOAuth, submitSetup, uploadFavicon } from '../configService';
+import { checkSetupStatus, describeSettingErrors, getSetupDefaults, setSetupToken, settingErrorsOf, startGoogleDriveOAuth, submitSetup, uploadFavicon } from '../configService';
 import { EXAMPLE_SETTINGS } from '../../types/settings.generated';
 
 /** axios's adapter function type, without importing axios outside lib/api. */
@@ -52,6 +52,43 @@ describe('checkSetupStatus', () => {
     });
 });
 
+// ai-chat-settings-s1-2026-11-12.md: the setup page is told which secrets the server holds, not the
+// secrets; it sends the settings back without that list (the server refuses a key that is not a setting).
+describe('the secrets the setup page is not sent', () => {
+    afterEach(() => {
+        apiClient.defaults.adapter = originalAdapter;
+    });
+
+    it('are named on the form, and left out of what it sends back', async () => {
+        const answered = {
+            ...EXAMPLE_SETTINGS,
+            ai_chat_url: 'https://chat.example.com',
+            ai_chat_token: '',
+            configured_secrets: ['ai_chat_url', 'ai_chat_token', 'oidc_client_secret'],
+        };
+        const sent: unknown[] = [];
+        apiClient.defaults.adapter = (async (config) => {
+            if (config.method === 'post') sent.push(typeof config.data === 'string' ? JSON.parse(config.data) : config.data);
+            return { status: 200, statusText: 'OK', headers: {}, config, data: config.method === 'get' ? answered : {} };
+        }) as AxiosAdapter;
+        const form = await getSetupDefaults();
+        expect(form.configured_secrets).toEqual(['ai_chat_url', 'ai_chat_token', 'oidc_client_secret']);
+        expect(form.ai_chat_url).toBe('https://chat.example.com');
+        await submitSetup(form);
+        expect(sent).toHaveLength(1);
+        const body = sent[0] as Record<string, unknown>;
+        expect(body).not.toHaveProperty('configured_secrets');
+        expect(body.ai_chat_url).toBe('https://chat.example.com');
+        expect(body.ai_chat_token).toBe('');
+        expect(Object.keys(body).sort()).toEqual(Object.keys(EXAMPLE_SETTINGS).sort());
+    });
+
+    it('are none when the server names none', async () => {
+        apiClient.defaults.adapter = (async (config) => ({ status: 200, statusText: 'OK', headers: {}, config, data: { ...EXAMPLE_SETTINGS } })) as AxiosAdapter;
+        expect((await getSetupDefaults()).configured_secrets).toEqual([]);
+    });
+});
+
 describe('the setup token (SR-7)', () => {
     const sent: { url?: string; token?: unknown }[] = [];
     const recordHeaders: AxiosAdapter = async (config) => {
@@ -68,7 +105,7 @@ describe('the setup token (SR-7)', () => {
     it('goes with every change the wizard makes', async () => {
         apiClient.defaults.adapter = recordHeaders;
         setSetupToken('  0123abcd \n');
-        await submitSetup({ ...EXAMPLE_SETTINGS, oidc_client_secret_configured: true });
+        await submitSetup({ ...EXAMPLE_SETTINGS, configured_secrets: ['oidc_client_secret'] });
         await uploadFavicon(new File(['x'], 'favicon.png'), 'bootstrap');
         await startGoogleDriveOAuth({ client_id: 'id', client_secret: 'secret' });
         expect(sent).toEqual([

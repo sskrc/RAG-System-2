@@ -1,5 +1,5 @@
 import { DEFAULT_PUBLIC_SETTINGS } from './settings.generated';
-import type { Permission, PublicSettings, Settings } from './settings.generated';
+import type { Permission, PublicSettings, SecretSettingKey, Settings } from './settings.generated';
 
 // The settings' types are made from the backend's table (common/settings.rs):
 // a field there is a field here, and a test fails until this file's source is
@@ -18,10 +18,14 @@ export type BackendPermission = Permission;
 
 /**
  * The settings as the form holds them: every setting, and, on the setup
- * page, whether the server has an OIDC client secret (the page is not sent
- * the secret itself).
+ * page, the secret rows the server holds something of that the page is not
+ * sent (`configured_secrets`: a key, the path of the chat server's address).
  */
-export type UnifiedConfig = Settings & { oidc_client_secret_configured?: boolean };
+export type UnifiedConfig = Settings & { configured_secrets?: SecretSettingKey[] };
+
+/** Whether the setup page was told that the server holds `key`, which it was not sent. */
+export const isConfiguredSecret = (config: UnifiedConfig, key: SecretSettingKey): boolean =>
+    config.configured_secrets?.includes(key) ?? false;
 
 /** The public rows of the settings: what the page knows before anyone signs in. */
 export type ShellConfig = PublicSettings;

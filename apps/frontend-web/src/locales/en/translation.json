@@ -2423,6 +2423,18 @@
                     "sameAsChat": "Same as the chat default"
                 }
             },
+            "chat": {
+                "title": "Chat server (ai-chat)",
+                "lead": "The server that runs the AI chat's turns. It is installed apart from AI-Router and asked with a token made there. For now this only says where it is: the chat still runs on AI-Router.",
+                "url": "Chat server URL",
+                "urlHint": "For example https://chat.example.com. Empty connects to none. Keep user names, passwords, queries (?…) and the token out of the URL; the token goes in its field below",
+                "pathHidden": "The configured URL's path is not shown on this page, which opens before anyone signs in. Left as this origin, the URL stays as configured, path and all",
+                "allowPlaintext": "Allow plain http:// to another machine",
+                "allowPlaintextHint": "Only for a closed network you trust. The token and what users send the chat are not encrypted. Not needed for 127.0.0.1. Separate from AI-Router's",
+                "token": "Access token",
+                "tokenHint": "An app token the chat server's administrator made (aic_…): neither an AI-Router token (air_…) nor a short-lived token (aics_…)",
+                "tokenKeptHint": "The configured token is not shown on this page, which opens before anyone signs in. Left blank, it is kept"
+            },
             "router": {
                 "title": "AI-Router",
                 "lead": "AI-Router provides the AI features. The app offers what AI-Router says this token can use. While it is out of reach, the file features go on and only the AI features stop.",
@@ -2431,7 +2443,8 @@
                 "allowPlaintext": "Allow plain http:// to another machine",
                 "allowPlaintextHint": "Only for a closed network you trust. The token and what users send the AI are not encrypted. Not needed for 127.0.0.1",
                 "token": "Access token",
-                "tokenHint": "A token its administrator made (air_…). Left empty, the configured one stays",
+                "tokenHint": "A token its administrator made (air_…)",
+                "tokenKeptHint": "The configured token is not shown on this page, which opens before anyone signs in. Left blank, it is kept",
                 "reach": {
                     "up": "Connected",
                     "down": "Not reachable",
@@ -2581,6 +2594,8 @@
             "id_taken": "a row or another bundle already has this id",
             "not_an_llm_row": "pick an LLM row of the endpoint table that has a model",
             "plaintext_off_machine": "is a plain http:// address of another machine: the token would cross the network unencrypted. Use https://, or allow it below",
+            "secret_in_url": "holds a key (a user name and password, a query, or the token). Put the token in its own field",
+            "not_a_chat_token": "is not an app token of the chat server (aic_ and at least 47 characters). air_ is an AI-Router token, aics_ a short-lived one; the value of an AI-Router token is refused too",
             "set_at_setup": "is set by the setup only"
         }
     },

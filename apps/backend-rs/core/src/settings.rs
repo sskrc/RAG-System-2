@@ -54,8 +54,19 @@ pub enum Invalid {
     /// a model.
     NotAnLlmRow,
     /// An `http://` address of another machine, which the token and the users' data
-    /// would cross in the clear, without `ai_router_allow_plaintext`.
+    /// would cross in the clear, without `ai_router_allow_plaintext` (or
+    /// `ai_chat_allow_plaintext` for the chat server's).
     PlaintextOffMachine,
+    /// An address with a key in it: a user name or password, a query, or the
+    /// token of its own row. A key goes in the token's row, which only the
+    /// admin's own settings show; the address is shown more widely (its origin
+    /// on the setup page, the whole of it in the setup's checks and the admin's
+    /// screen).
+    SecretInUrl,
+    /// Not one of the chat server's app tokens (`aic_`, as long as it makes
+    /// them): AI-Router's (`air_`, or the same as `ai_router_token`), the chat
+    /// server's short one (`aics_`), or one cut short.
+    NotAChatToken,
 }
 
 /// One value that is wrong: the setting, and inside it the place of the
@@ -80,9 +91,10 @@ pub enum Kind {
     /// The public shell configuration carries it: the page needs it before
     /// anyone signs in, and a share's visitor too.
     Public,
-    /// The setup page, which answers before anyone signs in, does not show
-    /// it ([`SettingValue::redacted`]), and a blank one in the setup form
-    /// keeps the one configured.
+    /// The setup page, which answers before anyone signs in, shows only what
+    /// [`SettingValue::redacted`] leaves of it (nothing of a key, the origin of
+    /// a [`ServiceUrl`]), and what the setup form sends back of that keeps the
+    /// one configured ([`SettingValue::or_configured`]: a blank key).
     Secret,
     /// Read when the server starts: the setup sets it, the settings screen
     /// does not.
@@ -172,6 +184,114 @@ impl SettingValue for String {
 
     fn or_configured(self, configured: &Self) -> Self {
         if self.trim().is_empty() {
+            configured.clone()
+        } else {
+            self
+        }
+    }
+}
+
+/// The address of a server the app asks with a token of its own row: an
+/// `http(s)` URL, or nothing (the chat server's, ai-chat-settings-s1-2026-11-12.md).
+/// Its check ([`service_url`]) takes no key in it, but a path may still be one
+/// (a proxy's in front of the server), so the setup page, which answers before
+/// anyone signs in, shows its origin only.
+///
+/// It holds what the URL parser makes of the text, without its last `/`, and
+/// not the text: the parser drops a tab or a line break and reads `\` as `/`,
+/// so the text and where a request goes could differ, and a host or a port
+/// spelt otherwise (`Chat.example.com`, `:443`) would look like a hidden path.
+/// Text that has a space, a control character or `\` in it, or that is not an
+/// `http(s)` URL with a host, is held as it was given, and its check refuses it.
+/// Written as the text alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(any(test, feature = "test-support"), derive(ts_rs::TS))]
+pub struct ServiceUrl(String);
+
+impl ServiceUrl {
+    /// The address `text` names, as the settings hold it.
+    pub fn new(text: &str) -> Self {
+        let text = text.trim();
+        let parsed = (!text.chars().any(|ch| ch.is_whitespace() || ch.is_control() || ch == '\\'))
+            .then(|| url::Url::parse(text).ok())
+            .flatten()
+            .filter(|url| matches!(url.scheme(), "http" | "https") && url.host().is_some());
+        match parsed {
+            Some(url) => Self(url.as_str().trim_end_matches('/').to_string()),
+            None => Self(text.to_string()),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// `scheme://host[:port]`: what may be shown of it. Empty when it is not an
+    /// `http(s)` URL with a host.
+    pub fn origin(&self) -> String {
+        match url::Url::parse(self.0.trim()) {
+            Ok(url) if matches!(url.scheme(), "http" | "https") && url.host().is_some() => url.origin().ascii_serialization(),
+            _ => String::new(),
+        }
+    }
+
+    /// Whether `token` is in it: in the text, in what the URL parser makes of
+    /// it, or in that with its `%XX` read, letters of either case alike.
+    fn holds(&self, token: &str) -> bool {
+        if self.0.contains(token) {
+            return true;
+        }
+        let Ok(url) = url::Url::parse(self.0.trim()) else { return false };
+        let token = token.to_ascii_lowercase();
+        url.as_str().to_ascii_lowercase().contains(&token) || percent_decoded(url.as_str()).to_ascii_lowercase().contains(&token)
+    }
+}
+
+/// `text` with each `%XX` read as its byte (not `+`: a path keeps it).
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let hex = |byte: u8| (byte as char).to_digit(16);
+        match (bytes[at], bytes.get(at + 1).copied().and_then(hex), bytes.get(at + 2).copied().and_then(hex)) {
+            (b'%', Some(high), Some(low)) => {
+                out.push((high * 16 + low) as u8);
+                at += 3;
+            }
+            (byte, _, _) => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// From the setup form, a PATCH and the saved rows alike: as [`ServiceUrl::new`].
+impl<'de> Deserialize<'de> for ServiceUrl {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(|text| Self::new(&text))
+    }
+}
+
+impl SettingValue for ServiceUrl {
+    fn from_env_text(text: &str) -> Result<Self, &'static str> {
+        Ok(Self::new(text))
+    }
+
+    fn normalized(self) -> Self {
+        Self::new(&self.0)
+    }
+
+    fn redacted(&self) -> Self {
+        Self(self.origin())
+    }
+
+    /// The origin the setup page showed, sent back as it was: the address
+    /// configured, path and all. Anything else, empty included, is the form's.
+    fn or_configured(self, configured: &Self) -> Self {
+        if !self.0.is_empty() && self.0 == configured.origin() {
             configured.clone()
         } else {
             self
@@ -325,9 +445,50 @@ fn http_url_or_empty(value: &str) -> Result<(), Invalid> {
     }
 }
 
+/// Empty, or an `http(s)` URL with a host and no key in it: no user name or
+/// password and no query ([`Invalid::SecretInUrl`]: the key goes in the token's
+/// row), and no fragment, space, control character or `\` (not an address a
+/// request goes to as it is written: [`ServiceUrl`]).
+fn service_url(value: &ServiceUrl) -> Result<(), Invalid> {
+    let text = value.as_str();
+    if text.is_empty() {
+        return Ok(());
+    }
+    if text.chars().any(|ch| ch.is_whitespace() || ch.is_control() || ch == '\\') {
+        return Err(Invalid::Malformed);
+    }
+    let Ok(url) = url::Url::parse(text) else { return Err(Invalid::Malformed) };
+    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() || url.fragment().is_some() {
+        return Err(Invalid::Malformed);
+    }
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
+        return Err(Invalid::SecretInUrl);
+    }
+    Ok(())
+}
+
+/// Empty, or one of the chat server's app tokens: printable ASCII with no
+/// space and no longer than the chat server reads ([`Invalid::Malformed`]: what
+/// an `Authorization: Bearer` header carries), starting `aic_` and no shorter
+/// than the ones it makes ([`Invalid::NotAChatToken`]: AI-Router's `air_`, the
+/// chat server's short `aics_`, a token cut short). The shape is
+/// `AI_CHAT_TOKEN_*` of setup/constants.json, which the setup checks with too.
+fn chat_token(value: &str) -> Result<(), Invalid> {
+    let shape = crate::setup_constants::get();
+    if value.is_empty() {
+        Ok(())
+    } else if value.len() > shape.ai_chat_token_max_chars || !value.bytes().all(|byte| byte.is_ascii_graphic()) {
+        Err(Invalid::Malformed)
+    } else if !value.starts_with(shape.ai_chat_token_prefix.as_str()) || value.len() < shape.ai_chat_token_min_chars {
+        Err(Invalid::NotAChatToken)
+    } else {
+        Ok(())
+    }
+}
+
 /// Whether `value` is an `http://` address whose host is not this machine (the loopback or
 /// `localhost`): what the token and the users' data would cross in the clear.
-fn router_url_is_plaintext_off_machine(value: &str) -> bool {
+fn is_plaintext_off_machine(value: &str) -> bool {
     let value = value.trim();
     let Ok(url) = url::Url::parse(value) else { return false };
     if url.scheme() != "http" {
@@ -641,6 +802,20 @@ settings! {
     /// network unencrypted. For a closed network the operator trusts; a loopback
     /// address needs no such word (ai-router-security-review-2026-11-01.md RS-10).
     ai_router_allow_plaintext: bool = false, env("AI_ROUTER_ALLOW_PLAINTEXT"), [];
+    /// Where the chat server (ai-chat) is, which runs the chat's turns apart from
+    /// AI-Router: empty is none. The pair of `ai_router_url` (ai-chat-settings-s1-2026-11-12.md).
+    /// An address with no key in it; the setup page shows its origin only
+    /// ([`ServiceUrl`]). Nothing asks the chat server yet: the chat moves over to
+    /// it in a later step, and until then it is set and checked only.
+    ai_chat_url: ServiceUrl = ServiceUrl::default(), env("AI_CHAT_URL"), [Secret], check(|value| service_url(value));
+    /// The token the app asks the chat server with (`aic_...`), made on the chat
+    /// server's side: what it may use is the chat server's to say. Never in
+    /// `ai_chat_url`, and not the index workers' (`for_index_worker`).
+    ai_chat_token: String = String::new(), env("AI_CHAT_TOKEN"), [Secret], check(|value| chat_token(value));
+    /// Whether `ai_chat_url` may be an `http://` address of another machine: as
+    /// `ai_router_allow_plaintext`, for the chat server's token and what the
+    /// users send the chat.
+    ai_chat_allow_plaintext: bool = false, env("AI_CHAT_ALLOW_PLAINTEXT"), [];
     /// Which LLM rows of `ai_endpoints` each use may run on, by row id: the
     /// chat's default, the captions, the subtitles' translation. Unset uses
     /// take their default row (`ai_backends::AiAssignments`).
@@ -685,8 +860,26 @@ impl Settings {
         check_backends(&self.backends, &mut errors);
         crate::tool_policy::check_tool_policy(&self.ai_tool_policy, "ai_tool_policy", &mut errors);
         self.external_services.check("external_services", &mut errors);
-        if router_url_is_plaintext_off_machine(&self.ai_router_url) && !self.ai_router_allow_plaintext {
+        if is_plaintext_off_machine(&self.ai_router_url) && !self.ai_router_allow_plaintext {
             errors.push(SettingError::new("ai_router_url", Invalid::PlaintextOffMachine));
+        }
+        // The chat server's address: as AI-Router's, and its token not in it
+        // (ai-chat-settings-s1-2026-11-12.md).
+        if is_plaintext_off_machine(self.ai_chat_url.as_str()) && !self.ai_chat_allow_plaintext {
+            errors.push(SettingError::new("ai_chat_url", Invalid::PlaintextOffMachine));
+        }
+        // A token of the chat server's shape only: a short one (`h`) would be
+        // found in any address.
+        let token = self.ai_chat_token.as_str();
+        let token_in_url = SettingError::new("ai_chat_url", Invalid::SecretInUrl);
+        if !token.is_empty() && chat_token(token).is_ok() && self.ai_chat_url.holds(token) && !errors.contains(&token_in_url) {
+            errors.push(token_in_url);
+        }
+        // AI-Router's token where the chat server's goes would be sent to the chat server.
+        let routers = [self.ai_router_token.trim(), self.ai_router_worker_token.trim()];
+        let not_a_chat_token = SettingError::new("ai_chat_token", Invalid::NotAChatToken);
+        if !token.trim().is_empty() && routers.contains(&token.trim()) && !errors.contains(&not_a_chat_token) {
+            errors.push(not_a_chat_token);
         }
         if self.auth_enabled {
             for (key, value) in [
@@ -711,9 +904,10 @@ impl Settings {
 
     /// The settings as the index worker is given them (`/api/v1/worker/config`): the app's own AI-Router
     /// token is left out, since the worker is the least-trusted process that reads the files and asks with
-    /// the token of its own.
+    /// the token of its own. The chat server's address and token too: the worker never chats
+    /// (ai-chat-settings-s1-2026-11-12.md).
     pub fn for_index_worker(&self) -> Self {
-        Self { ai_router_token: String::new(), ..self.clone() }
+        Self { ai_router_token: String::new(), ai_chat_url: ServiceUrl::default(), ai_chat_token: String::new(), ..self.clone() }
     }
 
     /// These, with each AI switch off where AI-Router's answer does not offer
@@ -991,28 +1185,145 @@ mod tests {
         let configured = Settings {
             oidc_client_secret: "oidc".into(),
             ai_router_token: "air_configured".into(),
+            ai_chat_url: ServiceUrl::new("https://chat.example.com/k-path-key"),
+            ai_chat_token: a_chat_token("configured"),
             backends: vec![drive.clone()],
             ..Settings::default()
         };
         let shown = configured.redacted();
         assert_eq!(shown.oidc_client_secret, "");
         assert_eq!(shown.ai_router_token, "");
+        assert_eq!(shown.ai_chat_url.as_str(), "https://chat.example.com", "the chat server's origin, not its path");
+        assert_eq!(shown.ai_chat_token, "");
         assert_eq!(shown.backends[0].google_client_secret, None);
         assert_eq!(shown.backends[0].google_refresh_token, None);
-        assert_eq!(configured.configured_secrets(), ["ai_router_token", "oidc_client_secret", "backends"]);
+        assert_eq!(configured.configured_secrets(), ["ai_router_token", "ai_chat_url", "ai_chat_token", "oidc_client_secret", "backends"]);
         let mut blank = drive.clone();
         blank.google_client_secret = Some(" ".into());
         blank.google_refresh_token = None;
         let form = SettingsLayer {
             oidc_client_secret: Some(String::new()),
             ai_router_token: Some(String::new()),
+            ai_chat_url: Some(shown.ai_chat_url.clone()),
+            ai_chat_token: Some(String::new()),
             backends: Some(vec![blank]),
             ..Default::default()
         };
         let kept = form.or_configured(&configured);
         assert_eq!(kept.oidc_client_secret.as_deref(), Some("oidc"));
         assert_eq!(kept.ai_router_token.as_deref(), Some("air_configured"));
+        assert_eq!(kept.ai_chat_url, Some(ServiceUrl::new("https://chat.example.com/k-path-key")), "the origin shown, sent back: the address configured");
+        assert_eq!(kept.ai_chat_token, Some(a_chat_token("configured")));
         assert_eq!(kept.backends.unwrap()[0].google_refresh_token.as_deref(), Some("refresh"));
+    }
+
+    /// One of the chat server's app tokens, `aic_` and 43 characters as it makes them, with `tag` in it.
+    fn a_chat_token(tag: &str) -> String {
+        format!("aic_{tag}{}", "0".repeat(43 - tag.len()))
+    }
+
+    /// The chat server's rows (ai-chat-settings-s1-2026-11-12.md): an address with no key in it, of
+    /// `http(s)` and not in the clear to another machine unless the operator says so, and a token that is a
+    /// secret the setup page leaves out, which the address must not hold and the index workers are not given.
+    #[test]
+    fn the_chat_server_rows_are_an_address_without_a_key_and_a_secret() {
+        let defaults = Settings::default();
+        assert!(defaults.ai_chat_url.as_str().is_empty() && defaults.ai_chat_token.is_empty() && !defaults.ai_chat_allow_plaintext, "no chat server unless one is named");
+        let errors_of = |settings: Settings| settings.validate().into_iter().map(|error| (error.field, error.invalid)).collect::<Vec<_>>();
+        let with = |url: &str| errors_of(Settings { ai_chat_url: ServiceUrl::new(url), ..Settings::default() });
+        let chat = |invalid: Invalid| vec![("ai_chat_url".to_string(), invalid)];
+
+        for fine in ["", "https://chat.example.com", " https://chat.example.com/base/ ", "http://127.0.0.1:8710", "http://localhost:8710", "http://[::1]:8710", "https://192.168.5.4:8710"] {
+            assert_eq!(with(fine), [], "{fine}");
+        }
+        for wrong in ["chat.example.com", "ftp://chat.example.com", "http://", "https://chat.example.com/#part", "javascript:alert(1)", "https://chat example.com"] {
+            assert_eq!(with(wrong), chat(Invalid::Malformed), "{wrong}");
+        }
+        // Held as the parser reads it: the host and the port as it spells them, no last `/`. Text the parser
+        // would quietly change (a tab or a line break dropped, `\` read as `/`) is held as given, and refused.
+        assert_eq!(ServiceUrl::new(" https://Chat.Example.COM:443/base/ ").as_str(), "https://chat.example.com/base");
+        assert_eq!(ServiceUrl::new("HTTP://10.0.0.1:80/").as_str(), "http://10.0.0.1");
+        for changed in ["https://chat.example.com/a\tb", "https://chat.example.com/a\nb", "https://chat.example.com\\@evil.example", "https://chat.exa\u{7f}mple.com"] {
+            assert_eq!(ServiceUrl::new(changed).as_str(), changed, "{changed:?}");
+            assert_eq!(with(changed), chat(Invalid::Malformed), "{changed:?}");
+        }
+        // A key goes in the token's row, never in the address the setup page and the logs show.
+        for keyed in ["https://user:pass@chat.example.com", "https://aic_x@chat.example.com", "https://chat.example.com/?token=aic_x", "https://chat.example.com/?"] {
+            assert_eq!(with(keyed), chat(Invalid::SecretInUrl), "{keyed}");
+        }
+        // In the clear to another machine: refused unless the operator says so, for this server; AI-Router's word is its own.
+        for plain in ["http://10.172.186.1:28190", "http://chat.example.com", "HTTP://10.0.0.1/", "http://[fd00::1]:8710"] {
+            assert_eq!(with(plain), chat(Invalid::PlaintextOffMachine), "{plain}");
+            assert_eq!(errors_of(Settings { ai_chat_url: ServiceUrl::new(plain), ai_chat_allow_plaintext: true, ..Settings::default() }), [], "{plain}");
+            assert_eq!(errors_of(Settings { ai_chat_url: ServiceUrl::new(plain), ai_router_allow_plaintext: true, ..Settings::default() }), chat(Invalid::PlaintextOffMachine), "{plain}");
+        }
+
+        // The token: what a Bearer header carries, of the chat server's own shape, and not AI-Router's.
+        let shape = crate::setup_constants::get();
+        assert_eq!((shape.ai_chat_token_prefix.as_str(), shape.ai_chat_token_min_chars, shape.ai_chat_token_max_chars), ("aic_", 47, 256), "the chat server's TOKEN_PREFIX, 32 bytes in base64url, MAX_TOKEN_CHARS");
+        let token = |value: &str| errors_of(Settings { ai_chat_token: value.to_string(), ..Settings::default() });
+        let token_is = |invalid: Invalid| vec![("ai_chat_token".to_string(), invalid)];
+        assert_eq!(token(&a_chat_token("AbC-123_xyz")), []);
+        assert_eq!(token(&format!("aic_{}", "a".repeat(shape.ai_chat_token_max_chars - 4))), []);
+        for wrong in ["aic_a b", "aic_x\n", "aic_x\r\nX-Other: 1", "トークン"] {
+            assert_eq!(token(wrong), token_is(Invalid::Malformed), "{wrong:?}");
+        }
+        assert_eq!(token(&format!("aic_{}", "a".repeat(shape.ai_chat_token_max_chars - 3))), token_is(Invalid::Malformed), "too long");
+        let cut_short = a_chat_token("x");
+        for other in [format!("air_{}", "0".repeat(43)), format!("aics_1.{}.tag", "0".repeat(40)), "aic_short".to_string(), cut_short[..cut_short.len() - 1].to_string(), "h".to_string()] {
+            assert_eq!(token(&other), token_is(Invalid::NotAChatToken), "{other}");
+        }
+        // The same as one of AI-Router's tokens: refused, once.
+        let same = a_chat_token("Same");
+        assert_eq!(errors_of(Settings { ai_chat_token: same.clone(), ai_router_token: same.clone(), ..Settings::default() }), token_is(Invalid::NotAChatToken));
+        assert_eq!(errors_of(Settings { ai_chat_token: same.clone(), ai_router_worker_token: format!(" {same} "), ..Settings::default() }), token_is(Invalid::NotAChatToken));
+        let routers = format!("air_{}", "0".repeat(43));
+        assert_eq!(errors_of(Settings { ai_chat_token: routers.clone(), ai_router_token: routers, ..Settings::default() }), token_is(Invalid::NotAChatToken), "named once");
+
+        // Never inside the address: as written, as the parser reads it, or with its `%XX` read.
+        let secret = a_chat_token("S3cret_Tok");
+        let keyed = |url: &str| errors_of(Settings { ai_chat_url: ServiceUrl::new(url), ai_chat_token: secret.clone(), ..Settings::default() });
+        assert_eq!(keyed("https://chat.example.com"), []);
+        assert_eq!(keyed(&format!("https://chat.example.com/{secret}/")), chat(Invalid::SecretInUrl));
+        assert_eq!(keyed(&format!("https://chat.example.com/{}", secret.replace('_', "%5F"))), chat(Invalid::SecretInUrl));
+        assert_eq!(keyed(&format!("https://chat.example.com/{}", secret.replacen("S3", "S\t3", 1))), [("ai_chat_url".to_string(), Invalid::Malformed), ("ai_chat_url".to_string(), Invalid::SecretInUrl)]);
+        assert_eq!(keyed(&format!("https://{}.example.com", secret.replace('_', "-"))), [], "not the token");
+        assert_eq!(keyed(&format!("https://{secret}@chat.example.com")), chat(Invalid::SecretInUrl), "named once");
+        assert_eq!(
+            keyed(&format!("http://10.0.0.1/{secret}")),
+            [("ai_chat_url".to_string(), Invalid::PlaintextOffMachine), ("ai_chat_url".to_string(), Invalid::SecretInUrl)],
+            "each thing wrong with it"
+        );
+        // A token that is not one of the chat server's is not looked for: `h` is in most addresses.
+        assert_eq!(errors_of(Settings { ai_chat_url: ServiceUrl::new("https://chat.example.com"), ai_chat_token: "h".into(), ..Settings::default() }), token_is(Invalid::NotAChatToken));
+
+        // From the environment: trimmed, as the parser reads it; a value its check refuses is read as unset.
+        let all = environment(&[("AI_CHAT_URL", " https://Chat.example.com/ "), ("AI_CHAT_TOKEN", &format!(" {secret} ")), ("AI_CHAT_ALLOW_PLAINTEXT", "true")], &[]).unwrap().all();
+        assert_eq!((all.ai_chat_url, all.ai_chat_token, all.ai_chat_allow_plaintext), (Some(ServiceUrl::new("https://chat.example.com")), Some(secret.clone()), Some(true)));
+        let refused = environment(&[("AI_CHAT_URL", "https://u:aic_t@chat.example.com"), ("AI_CHAT_TOKEN", "air_t")], &[]).unwrap().all();
+        assert_eq!((refused.ai_chat_url, refused.ai_chat_token), (None, None));
+
+        // The setup page: the origin and no token; a form that sends the origin back keeps the address,
+        // one that changes it or empties it is taken.
+        let configured = Settings { ai_chat_url: ServiceUrl::new("https://chat.example.com:8443/k-123"), ai_chat_token: secret.clone(), ..Settings::default() };
+        assert_eq!((configured.redacted().ai_chat_url.as_str(), configured.redacted().ai_chat_token.as_str()), ("https://chat.example.com:8443", ""));
+        let sent = |url: &str| SettingsLayer { ai_chat_url: Some(ServiceUrl::new(url)), ..Default::default() }.or_configured(&configured).ai_chat_url.unwrap();
+        assert_eq!(sent("https://chat.example.com:8443"), configured.ai_chat_url);
+        assert_eq!(sent("https://Chat.example.com:8443/"), configured.ai_chat_url);
+        assert_eq!(sent("https://chat.example.com").as_str(), "https://chat.example.com", "another port: another address");
+        assert_eq!(sent("https://chat.example.com:8443/k").as_str(), "https://chat.example.com:8443/k", "a path given: the form's");
+        assert_eq!(sent("https://other.example.com").as_str(), "https://other.example.com");
+        assert_eq!(sent("").as_str(), "", "emptied: no chat server");
+        for origin_only in ["https://chat.example.com", "https://Chat.example.com", "https://chat.example.com:443/"] {
+            let settings = Settings { ai_chat_url: ServiceUrl::new(origin_only), ..Settings::default() };
+            assert!(!settings.configured_secrets().contains(&"ai_chat_url"), "{origin_only}: an origin hides nothing");
+        }
+        assert_eq!(ServiceUrl::new("ftp://x").origin(), "");
+
+        // Not public, and not the index workers'.
+        assert!(!Settings::default().public().keys().any(|key| key.starts_with("ai_chat_url") || key.starts_with("ai_chat_token")));
+        let given = Settings { ai_router_worker_token: "air_worker".into(), ..configured.clone() }.for_index_worker();
+        assert!(given.ai_chat_url.as_str().is_empty() && given.ai_chat_token.is_empty() && given.worker_router_token() == "air_worker");
     }
 
     #[test]
@@ -1200,6 +1511,7 @@ mod tests {
             BackendConfig::decl(&cfg),
             crate::external_services::ExternalServiceSwitches::decl(&cfg),
             ExternalServices::decl(&cfg),
+            ServiceUrl::decl(&cfg),
             Settings::decl(&cfg),
             Invalid::decl(&cfg),
             SettingError::decl(&cfg),
@@ -1214,7 +1526,7 @@ mod tests {
             keys(Kind::Public)
         ));
         out.push_str(&format!(
-            "/** The rows the setup page leaves out (it names them in `configured_secrets`). */\nexport type SecretSettingKey = {};\n\n",
+            "/** The rows the setup page leaves out, or shows part of (it names them in `configured_secrets` when it holds more). */\nexport type SecretSettingKey = {};\n\n",
             keys(Kind::Secret)
         ));
         out.push_str(&format!(

@@ -15,10 +15,18 @@ printf "LOG_PREFIX='container '\n"
 # shellcheck disable=SC2016 # the line is written into the installer as it is
 printf 'PROXY_ROUTES_MANIFEST="${RAG_TREE:-/opt/rag-system}/deploy/proxy-routes.json"\n'
 # The values the backend reads from the same file (setup/lib/constants.sh).
+# Every one goes in; the shape of the chat server's token (AI_CHAT_TOKEN_*) is
+# read by the host's check of the settings alone, and only those lines say so
+# to shellcheck.
 printf '\n# ---- setup/constants.json\n'
 # shellcheck source=setup/lib/constants.sh
 source "$here/lib/constants.sh"
-setup_constant_lines "$here/constants.json"
+setup_constant_lines "$here/constants.json" | while IFS= read -r line; do
+  case "$line" in
+    AI_CHAT_TOKEN_*=*) printf '# shellcheck disable=SC2034 # the host checks the settings with it, not this installer\n' ;;
+  esac
+  printf '%s\n' "$line"
+done
 for part in "$here"/lib/common.sh "$here"/lib/units.sh "$here"/lib/assets.sh "$here"/lib/async-jobs.sh "$here"/container/*.sh; do
   printf '\n# ---- setup/%s\n' "${part#"$here"/}"
   sed '/^# shellcheck shell=bash$/d' "$part"

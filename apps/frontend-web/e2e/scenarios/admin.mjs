@@ -142,6 +142,14 @@ const runtimeConfig = {
   oidc_client_id: 'rag-system',
   oidc_client_secret: 'oidc-fixture-secret',
   oidc_redirect_url: 'http://127.0.0.1:28899/api/auth/callback',
+  // The admin is sent every secret (GET /api/fs/config): the router's and the chat server's tokens too.
+  ai_router_url: 'https://router.lab.example.org',
+  ai_router_token: 'air_fixture-router-token',
+  ai_router_worker_token: 'air_fixture-index-token',
+  ai_router_allow_plaintext: false,
+  ai_chat_url: 'https://chat.lab.example.org/via-proxy',
+  ai_chat_token: 'aic_fixtureChatToken0000000000000000000000000000',
+  ai_chat_allow_plaintext: false,
   backends,
 };
 
@@ -242,7 +250,16 @@ const setupDefaults = {
   ],
   ai_assignments: { chat: 'llm-gemma4', caption: ['llm-gemma4'] },
   external_services: externalServices,
-  configured_secrets: ['oidc_client_secret'],
+  // AI-Router's and the chat server's rows as the setup page is sent them (ai-chat-settings-s1-2026-11-12.md):
+  // no token, the chat server's address down to its origin, and the names of what the server holds.
+  ai_router_url: 'https://router.lab.example.org',
+  ai_router_token: '',
+  ai_router_worker_token: '',
+  ai_router_allow_plaintext: false,
+  ai_chat_url: 'https://chat.lab.example.org',
+  ai_chat_token: '',
+  ai_chat_allow_plaintext: false,
+  configured_secrets: ['ai_router_token', 'ai_chat_url', 'ai_chat_token', 'oidc_client_secret'],
 };
 
 const setupRoutes = async (url, request) => {

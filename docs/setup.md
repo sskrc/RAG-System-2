@@ -7,8 +7,9 @@
 | `setup/lib/` | ホストとコンテナの両方が使う部品 (ログと計時・アプリのユニットの一覧・並列のジョブ) |
 | `setup/host/` | ホストの手順 (設定の表・設定の読み込み・秘密・LXD・送るもの・dev・完了の表示) |
 | `setup/container/` | コンテナのインストーラ。`setup/bundle-container.sh` が `setup/lib/` と合わせて 1 つのファイルにし、ホストが木より先に送る。dev も同じインストーラで、違うのは木の出どころとビルドする利用者だけ (下の 6) |
-| `setup/constants.json` | セットアップとバックエンドが両方持つ値 (変換器の利用者とソケット、補助のサービスのポート、Caddy の口)。シェルはここから変数を作り、コンテナのインストーラには値を書き込む。バックエンドは `common::setup_constants` で読む |
-**RAG-System のコンテナは AI を動かしません。** GPU の判別・Ollama・埋め込みサーバー・Whisper・AI ワーカーの Python の環境・SearXNG・yt-dlp・run_code の像・AI-Router は、ここに入りません。AI の機能は、別のコンテナ (別の機械でもよい) の AI-Router が出し、この設定は、そこへつなぐ先 (`AI_ROUTER_URL` と 2 つのトークン) を受けるだけです (下の「AI-Router につなぐ」)。
+| `setup/constants.json` | セットアップとバックエンドが両方持つ値 (変換器の利用者とソケット、補助のサービスのポート、Caddy の口、チャットサーバーのトークンの形 (接頭辞と長さ))。シェルはここから変数を作り、コンテナのインストーラには値を書き込む。バックエンドは `common::setup_constants` で読む |
+
+**RAG-System のコンテナは AI を動かしません。** GPU の判別・Ollama・埋め込みサーバー・Whisper・AI ワーカーの Python の環境・SearXNG・yt-dlp・run_code の像・AI-Router は、ここに入りません。AI の機能は、別のコンテナ (別の機械でもよい) の AI-Router が出し、この設定は、そこへつなぐ先 (`AI_ROUTER_URL` と 2 つのトークン) を受けるだけです (下の「AI-Router につなぐ」)。チャットのサーバー (ai-chat) も同じで、受けるのはつなぐ先 (`AI_CHAT_URL` とトークン) だけです (下の「チャットサーバーにつなぐ」)。
 
 2 回目以降の実行では、既存のコンテナと、初回に生成した秘密をそのまま使います (コンテナを作り直すのは `RECREATE_CONTAINER` を付けたときだけ)。
 多くのフェーズは並列の非同期ジョブとして実行され、進捗は tmux のログダッシュボードで見られます。
@@ -170,6 +171,7 @@ AI のユニット (AI-Router・AI サービス・Ollama・埋め込みサーバ
 | バックエンド (`FS_*`) | API ポート、マウントポイント、認証の有効/無効、機能フラグ (OCR・サムネイル・写真・共有・公開・変換・高解像度化) |
 | 写真 / インデックス | `PHOTO_FACE_DETECTION_ENABLED` `AI_OCR_DEVICE` `AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS` (動画フレーム取得間隔、既定60秒) `AI_INDEX_*` など (AI の処理そのものは AI-Router が行う。これは RAG-System がインデックスに何を頼むかの設定) |
 | AI-Router | `AI_ROUTER_URL` `AI_ROUTER_TOKEN` `AI_ROUTER_WORKER_TOKEN` `AI_ROUTER_ALLOW_PLAINTEXT` `AI_ASSIGNMENTS` `AI_TOOL_POLICY` |
+| チャットサーバー (ai-chat) | `AI_CHAT_URL` `AI_CHAT_TOKEN` `AI_CHAT_ALLOW_PLAINTEXT` |
 
 ## AI-Router につなぐ
 
@@ -204,6 +206,29 @@ AI_ROUTER_WORKER_TOKEN = "..."
 ```
 
 `127.0.0.1` を書くと、RAG-System のコンテナ自身を指して届きません。ほかの機械の AI-Router は、TLS を終端するプロキシの `https://` の URL を書きます。
+
+## チャットサーバーにつなぐ
+
+チャットのターン (ループ・組み込みのツール・MCP) は、AI-Router から別のサーバー **ai-chat** (チャットサーバー、リポジトリ sskrc/ai-chat、非公開) へ移す予定です。チャットサーバーは AI-Router と同じく別のコンテナに入れ、この設定は、そこへつなぐ先だけを受けます。移す段 (S3) からは、RAG-System がつなぐ先は 2 組になり、チャットはチャットサーバーへ、インデックス・検索・ジョブは AI-Router へ頼みます。それまでチャットは AI-Router で動き、この設定は書いて検査するだけです。
+
+| 設定 | 意味 |
+| --- | --- |
+| `AI_CHAT_URL` | チャットサーバーの URL (`http://` か `https://`)。空ならつなぎません |
+| `AI_CHAT_TOKEN` | RAG-System がチャットサーバーに出すアプリのトークン (`aic_...`)。チャットサーバーの側で作ったもの。AI-Router のトークンとは別のもので、索引のワーカーには渡しません |
+| `AI_CHAT_ALLOW_PLAINTEXT` | URL がほかの機械の平文の `http://` のときだけ true。`AI_ROUTER_ALLOW_PLAINTEXT` とは別に決めます |
+
+- **まだ読む所はありません。** 今のチャットは AI-Router のターン API で動いていて、この設定を書いても変わりません。チャットをチャットサーバーへ移す段で、ここに書いた先を使います。セットアップと設定の画面は、今から書けて、検査します
+- **URL に鍵を入れません。** 利用者名とパスワード (`https://user:pass@…`)・問い合わせ (`?…`)・トークンそのもの (`%XX` で書いたものも) を含む URL は、セットアップも設定の検査も断ります。空白・改行・制御文字・`\` も断ります (URL の読み手が黙って取り除いたり `/` と読んだりして、書いた先と違う所へ行くため)。鍵は `AI_CHAT_TOKEN` に書きます。URL はセットアップの画面 (サインインの前に開く) とセットアップの最後の表示に出るからです。前にプロキシを置いて道 (パス) に鍵がある構成もあるので、その 2 つには origin (`https://ホスト:ポート`) だけを出します
+- トークンは、チャットサーバーのアプリのトークンの形だけを受けます: `aic_` で始まり、47 文字 (`aic_` と、32 バイトの乱数を base64url にした 43 文字。チャットサーバーが作る形) から 256 文字 (チャットサーバーがヘッダから読む長さの上限) まで、空白の無い印字できる ASCII。AI-Router のトークン (`air_…`)・期限つきの短いトークン (`aics_…`)・途中で切れたもの・`AI_ROUTER_TOKEN` か `AI_ROUTER_WORKER_TOKEN` と同じ値は断ります (AI-Router の鍵をチャットサーバーへ送らないため)。形は `setup/constants.json` にあり、セットアップとバックエンドが同じ値で検査します。トークンは、セットアップの画面と、索引のワーカーが受け取る設定には出ません
+- ほかの機械に平文の `http://` を書くと断ります (同じ機械の `127.0.0.1` は除く)。同じホストの別の LXD コンテナなら、上の AI-Router と同じく、チャットサーバーの側をブリッジのゲートウェイで待たせ、`AI_CHAT_ALLOW_PLAINTEXT = true` で許します
+
+```toml
+# RAG-System の設定 (rag-deploy.toml): [ai]。トークンはチャットサーバーで作ったもの (値は記録・ログ・git に残さない)
+AI_CHAT_URL = "https://chat.example.com"
+AI_CHAT_TOKEN = "..."
+```
+
+記録は [ai-chat-settings-s1-2026-11-12.md](AI/prs/ai-chat-settings-s1-2026-11-12.md)。
 
 ## ループバックの守り
 

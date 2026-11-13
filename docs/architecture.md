@@ -115,7 +115,7 @@ git に載せない資産は、[scripts/assets-dist.py](../scripts/assets-dist.p
 
 ワーカー用の `FS_INTERNAL_API_TOKEN` はバックエンドに管理者 (uid 0) として通るので、持っていれば全ユーザーのファイルを読み書きできます (uid をヘッダで選ぶことはできません。身元はバックエンドが要求の内側に持ちます)。これは同じホストの外に出しません。
 
-AI-Router への呼び出しは、AI-Router のトークン (`air_…`) で認証します。アプリのトークン (`AI_ROUTER_TOKEN`) はバックエンドが、索引のワーカーのトークン (`AI_ROUTER_WORKER_TOKEN`) は索引のワーカーが使い、2 つは別のものです。索引のワーカーにはアプリのトークンを渡しません (ファイルを読む最も権限の低い利用者のプロセスに、チャットのツールを使えるトークンを持たせないため)。何を使えるかは AI-Router が、トークンごとの方針で決めます。AI-Router から RAG-System のファイルを読み書きする道はなく、AI-Router は要求の本文だけを読みます。AI-Router の URL が `http://` でほかの機械なら、`AI_ROUTER_ALLOW_PLAINTEXT` を true にしない限り断ります。
+AI-Router への呼び出しは、AI-Router のトークン (`air_…`) で認証します。アプリのトークン (`AI_ROUTER_TOKEN`) はバックエンドが、索引のワーカーのトークン (`AI_ROUTER_WORKER_TOKEN`) は索引のワーカーが使い、2 つは別のものです。索引のワーカーにはアプリのトークンを渡しません (ファイルを読む最も権限の低い利用者のプロセスに、チャットのツールを使えるトークンを持たせないため)。何を使えるかは AI-Router が、トークンごとの方針で決めます。AI-Router から RAG-System のファイルを読み書きする道はなく、AI-Router は要求の本文だけを読みます。AI-Router の URL が `http://` でほかの機械なら、`AI_ROUTER_ALLOW_PLAINTEXT` を true にしない限り断ります。チャットサーバー (ai-chat) のトークン (`AI_CHAT_TOKEN`) はバックエンドだけが持ち、索引のワーカーには渡しません (つなぐ先の設定だけで、まだ読む所はありません。[setup.md](setup.md) の「チャットサーバーにつなぐ」)。
 
 同じノードの中でも、全権のトークン (`FS_INTERNAL_API_TOKEN`) を持つのはバックエンド (root) だけで、索引ワーカー (利用者 rag-index) は自分の内部トークンと AI-Router の索引用のトークンだけを持ちます。索引ワーカーの利用者を分けるのは、同じ利用者のプロセスどうしでは環境変数 (`/proc/<pid>/environ`) を読めるからです。
 rag-index のユニットには、データディレクトリが空に見えます (作業場所だけを結び付ける)。ストレージ・metadata.db・設定 DB は、HTTP を通さずには届きません。

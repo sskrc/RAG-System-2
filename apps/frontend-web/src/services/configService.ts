@@ -64,12 +64,8 @@ export const startGoogleDriveOAuth = async (
  * ones it has.
  */
 export const getSetupDefaults = async (): Promise<UnifiedConfig> => {
-  const { data } = await apiClient.get<Settings & { configured_secrets?: string[] }>(apiUrl(routes.setupDefaults));
-  const { configured_secrets: configuredSecrets, ...settings } = data;
-  return {
-    ...settings,
-    oidc_client_secret_configured: Array.isArray(configuredSecrets) && configuredSecrets.includes('oidc_client_secret'),
-  };
+  const { data } = await apiClient.get<UnifiedConfig>(apiUrl(routes.setupDefaults));
+  return { ...data, configured_secrets: Array.isArray(data.configured_secrets) ? data.configured_secrets : [] };
 };
 
 export const checkSetupStatus = async (): Promise<{ setupRequired: boolean; apiDown: boolean; tokenFile?: string }> => {
@@ -95,10 +91,10 @@ export const checkSetupStatus = async (): Promise<{ setupRequired: boolean; apiD
 };
 
 /** The settings of the form, and nothing else: the server refuses a key that is not a setting. */
-const settingsOf = (config: UnifiedConfig): Omit<UnifiedConfig, 'oidc_client_secret_configured'> => {
+const settingsOf = (config: UnifiedConfig): Settings => {
   const settings: Partial<UnifiedConfig> = { ...config };
-  delete settings.oidc_client_secret_configured;
-  return settings as Omit<UnifiedConfig, 'oidc_client_secret_configured'>;
+  delete settings.configured_secrets;
+  return settings as Settings;
 };
 
 export const submitSetup = async (config: UnifiedConfig): Promise<void> => {

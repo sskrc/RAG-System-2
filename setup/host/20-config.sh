@@ -13,6 +13,65 @@ validate_public_url() {
   [[ "$value" == http://* || "$value" == https://* ]] || die "$name must start with http:// or https://: $value"
 }
 
+# The address of a server the app asks with a token of its own (the chat
+# server's, ai-chat-settings-s1-2026-11-12.md): empty, or an http(s) URL with a
+# host and no key in it, not in the clear to another machine unless
+# <name>_ALLOW_PLAINTEXT says so. The backend's settings check the same
+# (common::settings: service_url, Settings::validate), and this is the stricter
+# of the two: only printable ASCII, so no host spelt in another script (IDN), and
+# a host of letters, digits, `.`, `-`, `_`, `~` and `%` or a bracketed IPv6
+# address (`127.1` and a decimal IP pass the pattern and are not taken for the
+# loopback). Here the setup stops before it writes anything. The messages name
+# the setting, never its value: a refused address may hold the key.
+validate_service_url() {  # <name> <url> <token's name> <token> <allow plaintext>
+  local name="$1" url="$2" token_name="$3" token="$4" allow="$5" rest authority host port decoded LC_ALL=C
+  [[ -n "$url" ]] || return 0
+  # A space, a line break, any other control character or `\`: the backend's URL
+  # parser would drop or reread them, and go elsewhere than the text says.
+  [[ "$url" =~ ^[!-~]*$ && "$url" != *\\* ]] ||
+    die "$name に空白・改行・制御文字・\\ ・ASCII でない文字があります"
+  case "${url,,}" in
+    http://*|https://*) ;;
+    *) die "$name は http:// か https:// の URL にしてください" ;;
+  esac
+  rest="${url#*://}"
+  authority="${rest%%[/?#]*}"
+  [[ "$authority" != *@* ]] || die "$name に利用者名やパスワード (…@) を書かないでください。鍵は $token_name に書きます"
+  [[ "$rest" != *\?* ]] || die "$name に問い合わせ (?…) を書かないでください。鍵は $token_name に書きます"
+  [[ "$rest" != *\#* ]] || die "$name に #… を書かないでください"
+  # The token as written, or with its %XX read, letters of either case alike.
+  decoded="$(printf '%b' "${url//%/\\x}" 2>/dev/null)"
+  [[ -z "$token" || ( "${url,,}" != *"${token,,}"* && "${decoded,,}" != *"${token,,}"* ) ]] ||
+    die "$name に $token_name が入っています。URL は秘密として扱わない (設定の画面などに出る) ので、トークンは $token_name だけに書いてください"
+  [[ "$authority" =~ ^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._~%-]+)(:([0-9]{1,5}))?$ ]] ||
+    die "$name のホストかポートの形が正しくありません"
+  host="${BASH_REMATCH[1]}"
+  port="${BASH_REMATCH[3]}"
+  [[ -z "$port" ]] || (( 10#$port <= 65535 )) || die "$name のポートは 65535 までです"
+  # The spellings of true the backend reads (common::env::parse_bool).
+  if [[ "${url,,}" == http://* && ! "${host,,}" =~ ^(localhost|127(\.[0-9]{1,3}){3}|\[::1\])$ && ! "${allow,,}" =~ ^(1|true|yes|on)$ ]]; then
+    die "$name は、ほかの機械の平文の http:// です (トークンと、利用者が送る内容が暗号化されずに流れます)。https:// にするか、TLS の無い閉じた LAN を信頼するときだけ ${name%_URL}_ALLOW_PLAINTEXT = true を書いてください"
+  fi
+}
+
+# The chat server's app token: printable ASCII with no space, at most
+# AI_CHAT_TOKEN_MAX_CHARS, starting AI_CHAT_TOKEN_PREFIX and no shorter than
+# AI_CHAT_TOKEN_MIN_CHARS (setup/constants.json), and not one of AI-Router's
+# tokens, which would be sent to the chat server. The backend's settings check
+# the same (common::settings: chat_token, Settings::validate). The messages
+# never repeat it.
+validate_chat_token() {  # <name> <token>
+  local name="$1" token="$2" LC_ALL=C
+  [[ -n "$token" ]] || return 0
+  [[ "$token" =~ ^[!-~]*$ ]] || die "$name に空白や印字できない文字があります (トークンは空白の無い印字できる ASCII です)"
+  (( ${#token} <= AI_CHAT_TOKEN_MAX_CHARS )) || die "$name が長すぎます (${AI_CHAT_TOKEN_MAX_CHARS} 文字まで)"
+  if [[ "$token" != "$AI_CHAT_TOKEN_PREFIX"* ]] || (( ${#token} < AI_CHAT_TOKEN_MIN_CHARS )); then
+    die "$name は、チャットサーバーのアプリのトークン (${AI_CHAT_TOKEN_PREFIX} で始まる ${AI_CHAT_TOKEN_MIN_CHARS} 文字以上) ではありません。air_ は AI-Router のトークン、aics_ は期限つきの短いトークンです。途中で切れていないかも確かめてください"
+  fi
+  [[ "$token" != "${AI_ROUTER_TOKEN:-}" && "$token" != "${AI_ROUTER_WORKER_TOKEN:-}" ]] ||
+    die "$name が AI-Router のトークン (AI_ROUTER_TOKEN か AI_ROUTER_WORKER_TOKEN) と同じです。チャットサーバーで作ったトークン (${AI_CHAT_TOKEN_PREFIX}…) を書いてください"
+}
+
 # dev の TOML 設定を作る: 本番の rag-deploy.toml (無ければテンプレート) を写し、
 # dev 用の値を set_toml_keys.py で書く。待ち受けのアドレスは本番の設定か
 # DEV_PUBLIC_BIND_ADDRESS から取り、どちらにも無ければ止める (既定のアドレスは無い。architecture-review-setup-basics-2026-10-18.md)。
@@ -224,4 +283,7 @@ source_config() {
   [[ "$SSSD_WAIT_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || die "SSSD_WAIT_TIMEOUT_SECONDS must be numeric seconds: $SSSD_WAIT_TIMEOUT_SECONDS"
   [[ "$AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS" =~ ^[0-9]+$ ]] || die "AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS must be numeric seconds: $AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS"
   (( AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS >= 1 )) || die "AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS must be at least 1 second"
+  # チャットサーバー (ai-chat) のつなぐ先とトークン。値は出さずに止める (ai-chat-settings-s1-2026-11-12.md)。
+  validate_chat_token AI_CHAT_TOKEN "${AI_CHAT_TOKEN:-}"
+  validate_service_url AI_CHAT_URL "${AI_CHAT_URL:-}" AI_CHAT_TOKEN "${AI_CHAT_TOKEN:-}" "${AI_CHAT_ALLOW_PLAINTEXT:-false}"
 }

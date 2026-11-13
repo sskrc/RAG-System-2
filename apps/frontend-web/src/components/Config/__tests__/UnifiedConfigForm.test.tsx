@@ -59,3 +59,17 @@ describe('UnifiedConfigForm backend access', () => {
         expect(object).not.toContain('setup.backend.ownerUid');
     });
 });
+
+describe('UnifiedConfigForm OIDC client secret', () => {
+    // ai-chat-settings-s1-2026-11-12.md: the setup page is not sent the secret; the server names it in
+    // `configured_secrets`, and the field says it is set.
+    const oidcSecret = (html: string) => html.match(/<input [^>]*name="oidc_client_secret"[^>]*>/)?.[0] ?? '';
+
+    it('says a configured secret is set when the server names it, and only then', () => {
+        const auth = { ...EXAMPLE_SETTINGS, auth_enabled: true, oidc_client_secret: '' };
+        expect(oidcSecret(render({ ...auth, configured_secrets: ['oidc_client_secret'] }))).toContain('placeholder="setup.fields.secretConfigured"');
+        expect(oidcSecret(render({ ...auth, configured_secrets: ['ai_chat_token'] }))).not.toContain('placeholder=');
+        expect(oidcSecret(render(auth))).not.toContain('placeholder=');
+        expect(oidcSecret(render(auth))).toContain('value=""');
+    });
+});

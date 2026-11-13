@@ -2,7 +2,7 @@
 
 RAG-System は **AI のモデルを動かしません**。GPU の判別も、モデルや推論エンジンの取得も、Ollama・Whisper・埋め込みサーバー・Python の AI ワーカーも、RAG-System のセットアップは入れません。AI が要る仕事 (埋め込み・キャプション・OCR・顔・画像のベクトル・文字起こし・読み上げ・音の分離・高解像度化・画像と音楽の生成・チャットの 1 ターン) は、**AI-Router** という別のサーバーに頼みます。AI-Router は別のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)、非公開) で作り、別のコンテナ (別の機械でもよい) に入れます。このリポジトリは、その Release (`v0.2.0`) の型と画面の部品を、[ai-router-assets.manifest.json](../ai-router-assets.manifest.json) に固定して使います ([architecture.md](architecture.md))。
 
-RAG-System のセットアップが AI について受けるのは、AI-Router の URL と、トークンが 2 つだけです (次の「AI-Router への接続」)。1 台に両方を入れる道はありません。AI-Router の API・モデルの行と束・GPU の割り振り・窓・管理画面・ツールの実行・インストーラは、AI-Router のリポジトリの `docs/ai-router.md` に書かれています。
+RAG-System のセットアップが AI について受けるのは、AI-Router の URL と、トークンが 2 つだけです (次の「AI-Router への接続」)。1 台に RAG-System と AI-Router を入れる道はありません。チャットのサーバー (ai-chat) へつなぐ先も受けますが、まだ読む所はありません (「チャットサーバーへの接続」)。AI-Router の API・モデルの行と束・GPU の割り振り・窓・管理画面・ツールの実行・インストーラは、AI-Router のリポジトリの `docs/ai-router.md` に書かれています。
 
 AI チャットのうち、RAG-System が持つファイルのツールとカードの流れは [AI_Chat.md](AI_Chat.md) を参照してください。
 
@@ -36,6 +36,18 @@ AI-Router は、どのモデルをどの GPU に載せるか、順番待ち、�
 - 値は秘密 (`ai_router_token`・`ai_router_worker_token`) を除いて設定画面で見え、画面は秘密の値を返しません。
 - `ai_router_url` が `http://` で、ループバックでも `localhost` でもないアドレスは、`ai_router_allow_plaintext` を true にしない限り保存を断ります (トークンと、利用者が AI に送る内容が暗号化されずに流れるため)。
 - AI-Router の URL・トークンの置き方と、AI-Router のコンテナへ届く経路 (LXD のネットワーク・proxy・nftables) は [setup.md](setup.md) を参照してください。
+
+### チャットサーバーへの接続
+
+チャットのターンは、AI-Router から別のサーバー ai-chat (チャットサーバー) へ移ります。そのつなぐ先は、AI-Router の 2 つと対の設定です。今は設定と検査だけで、読む所はありません (チャットは今も AI-Router のターン API で動きます)。
+
+| 設定 | 既定 | 内容 |
+| --- | --- | --- |
+| `ai_chat_url` (`AI_CHAT_URL`) | 空 | チャットサーバーの URL。鍵 (利用者名とパスワード・問い合わせ・トークン) を含む URL は断る。セットアップの画面には origin だけを出す |
+| `ai_chat_token` (`AI_CHAT_TOKEN`) | 空 | チャットサーバーのアプリのトークン (`aic_` で始まる 47〜256 文字。AI-Router のトークンと同じ値は断る)。秘密で、セットアップの画面と索引のワーカーには渡さない |
+| `ai_chat_allow_plaintext` (`AI_CHAT_ALLOW_PLAINTEXT`) | false | `ai_chat_url` に、ほかの機械の `http://` のアドレスを許すか。`ai_router_allow_plaintext` とは別 |
+
+置き方は [setup.md](setup.md) の「チャットサーバーにつなぐ」。
 
 ### 使える機能の表示
 

@@ -2,7 +2,8 @@
 //! the converter broker's user, the place of its workspaces, its socket and
 //! the group that may connect to it; the tool that hides the storage from the
 //! index worker and the converters; the Caddy ports the LXD proxy devices
-//! connect to; the support services' ports and Authentik's application. The
+//! connect to; the support services' ports and Authentik's application; the
+//! shape of a chat server token the settings take. The
 //! setup makes the users and writes the
 //! units with the same file (the container's installer gets its values written
 //! in, setup/bundle-container.sh). Each side had its own copy, which a test
@@ -46,6 +47,20 @@ pub struct SetupConstants {
     pub authentik_https_port: u16,
     #[serde(rename = "AUTHENTIK_APP_SLUG")]
     pub authentik_app_slug: String,
+    /// What a chat server's app token (`AI_CHAT_TOKEN`) starts with: its
+    /// `tokens::TOKEN_PREFIX`. AI-Router's tokens are `air_`, the chat server's
+    /// short ones `aics_` (ai-chat-settings-s1-2026-11-12.md).
+    #[serde(rename = "AI_CHAT_TOKEN_PREFIX")]
+    pub ai_chat_token_prefix: String,
+    /// The shortest chat server token the settings and the setup take: the
+    /// prefix and 43 characters, the 32 random bytes in base64url the chat
+    /// server makes a token of. A shorter one is cut short, or not one of its.
+    #[serde(rename = "AI_CHAT_TOKEN_MIN_CHARS")]
+    pub ai_chat_token_min_chars: usize,
+    /// The longest chat server token the settings and the setup take: the
+    /// longest the chat server reads from a header (its `tokens::MAX_TOKEN_CHARS`).
+    #[serde(rename = "AI_CHAT_TOKEN_MAX_CHARS")]
+    pub ai_chat_token_max_chars: usize,
 }
 
 static CONSTANTS: LazyLock<SetupConstants> = LazyLock::new(|| {
