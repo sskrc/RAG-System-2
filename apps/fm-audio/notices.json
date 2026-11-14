@@ -9,6 +9,18 @@
     "emscripten": "4.0.10"
   },
   "upstreams": {
+    "98fmplayer": {
+      "name": "98fmplayer",
+      "repo": "https://github.com/myon98/98fmplayer",
+      "commit": "4fa914e4b2b994cb3ccf92d571a20a7cdf1fe36a",
+      "license": "BSD-2-Clause",
+      "copyright": "Copyright (c) 2016, Takamichi Horikawa",
+      "license_text": "licenses/BSD-2-Clause-98fmplayer.txt",
+      "modified": true,
+      "patches": [
+        "patches/98fmplayer-safety.patch"
+      ]
+    },
     "ymfm": {
       "name": "ymfm",
       "repo": "https://github.com/aaronsgiles/ymfm",
@@ -67,6 +79,16 @@
         "ymfm"
       ],
       "modified": false
+    },
+    {
+      "id": "pmd",
+      "title": "PMD (98fmplayer のドライバと libopna)",
+      "role": "engine",
+      "license_expression": "BSD-2-Clause",
+      "upstreams": [
+        "98fmplayer"
+      ],
+      "modified": true
     }
   ]
 }

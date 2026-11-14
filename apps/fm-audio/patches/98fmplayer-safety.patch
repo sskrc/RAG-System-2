@@ -1,0 +1,71 @@
+RAG-System's patch to 98fmplayer (fm-music-viewer-f2a-2026-11-14.md): two things a song that means harm can do.
+
+A song is data from anyone. 98fmplayer's PMD driver trusts it in two places:
+
+1. It follows the jumps of a song (0xf8, 0xf9, 0xdf ...) for as long as it takes to reach a note, and a part
+   that has a loop point goes back to it when it reaches its end. A song that jumps back to a place it has been
+   with no note between, or whose loop point is the very end of the file, never gives the tick back: the page
+   that plays it hangs. A tick may now ask for only PMD_CMDLOAD_BUDGET command bytes in all (the end of the
+   data counts as an ask); the part that asks after that is ended for good, with no loop. The budget is 1024;
+   the two songs we measured ask for 116 at most. Every ask is also counted in pmd_cmdload_total, which the
+   wrapper reads to stop a call that has done more work than its sound is worth (a budget for a tick is no
+   budget for a second: a tick that spends the whole of it on commands that write the chip takes a fifteenth of the
+   time of its sound, which is fine for a tick and not for ever).
+2. pmd_ssg_effect() takes the number of an SSG effect from the song (0xd4 n) and checks it against the size of
+   the table of effects with `>` where it needs `>=`: number 40 read one entry past the table, and the driver
+   went on with the pointer it found there.
+
+Nothing else changes: the driver, the chip and the output are 98fmplayer's, the same bytes as without the patch
+for every song that stays inside the budget and names an effect that exists.
+
+--- a/fmdriver/fmdriver_pmd.c
++++ b/fmdriver/fmdriver_pmd.c
+@@ -438,10 +438,31 @@
+   work->opna_writereg(work, 0x11, outvol);
+ }
+ 
++// RAG-System: a song is data we do not trust. A part may jump back to a place it has
++// already been (0xf8, 0xf9, 0xdf...) without a note between, and the driver would
++// follow the jumps for ever inside one tick. Two limits:
++//  - a tick may ask for this many command bytes in all; when they are used up the part that asks
++//    next is ended for good (no loop);
++//  - every ask is counted in pmd_cmdload_total, which never goes back. The wrapper reads it
++//    between blocks of sound and stops a call that has done more work than the sound is worth
++//    (a tick that spends its whole budget on commands that write the chip is slow).
++enum { PMD_CMDLOAD_BUDGET = 1024 };
++static uint32_t pmd_cmdload_budget = PMD_CMDLOAD_BUDGET;
++uint32_t pmd_cmdload_total;
++
+ static uint8_t pmd_part_cmdload(
+   struct driver_pmd *pmd,
+   struct pmd_part *part
+ ) {
++  // Every ask costs one, a byte of the song or the end of it: a loop that comes back to the end of the
++  // data reads no byte at all.
++  pmd_cmdload_total++;
++  if (!pmd_cmdload_budget) {
++    part->ptr = 0;
++    part->loop_ptr = 0;
++    return 0x80;
++  }
++  pmd_cmdload_budget--;
+   if (!part->ptr || (pmd->datalen < (part->ptr + 1))) {
+     part->ptr = 0;
+     return 0x80;
+@@ -1144,7 +1165,7 @@
+   struct driver_pmd *pmd,
+   uint8_t effnum
+ ) {
+-  if (effnum > PMD_SSGEFF_CNT) return;
++  if (effnum >= PMD_SSGEFF_CNT) return;
+   pmd->ssgeff_internal = true;
+   if (pmd->ssgeff_disabled) return;
+   // TODO: PPSDRV
+@@ -5710,6 +5731,7 @@
+   struct fmdriver_work *work,
+   struct driver_pmd *pmd
+ ) {
++  pmd_cmdload_budget = PMD_CMDLOAD_BUDGET;
+   if (pmd->playing) {
+     // 3d8f
+     FMDRIVER_DEBUG("timerb\n");

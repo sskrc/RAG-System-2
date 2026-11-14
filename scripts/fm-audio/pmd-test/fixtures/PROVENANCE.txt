@@ -1,0 +1,37 @@
+Where the files in this directory come from (fm-music-viewer-f2a-2026-11-14.md).
+
+LOFI3.MML, LOFI5.MML, LOFI3.M2, LOFI5.M2
+  Music by Ian Johnson, https://github.com/ianprime0509/music at commit
+  3ee3bb1172bc7449338236048baba36d6566d3d3. The README of that commit says of the whole repository:
+  "License: CC0" (https://creativecommons.org/public-domain/cc0/).
+  The .M2 files are the compiled songs as w-dee/98fmplayer-webasm keeps them for its tests (tests/fixtures/pmd,
+  commit b6a7025a916cf5a5c2b4155421ae32a77a555edf, whose README names the compiler: ianprime0509/pmdc at
+  commit b1fc8332eb9ad8a51372034e539675672d54ad02). Their SHA-256, as that README says and as we checked:
+    LOFI3.M2  5cf1f3fd2e238901b62084ae58f90d08f651b9edb8d9dd2f3708c6800f1cc04a
+    LOFI5.M2  bd85c1413e5b2e2d2ef62b05c3e92a450dc81060396d726c4b8facebedd7a9c9
+  The .MML files are the sources of the songs, from the same commit of ianprime0509/music (pmd/LOFI3.MML,
+  pmd/LOFI5.MML) as w-dee's copy has them.
+
+TESTPPC.PPC, TESTPVI.PVI, TESTPZI.PZI
+  Sample banks of w-dee/98fmplayer-webasm (tests/fixtures/pcm, commit b6a7025a916cf5a5c2b4155421ae32a77a555edf),
+  made by its generator tools/generate_format_fixtures.mjs. Its tests/fixtures/README.md and LICENSE-CC0.txt
+  release the files, the melody and the generator under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
+  SHA-256:
+    TESTPPC.PPC  59e44c84fd03fb50e72f990da9eacc90d7e3a45fcb81699ed754b5a705994b7d
+    TESTPVI.PVI  16414642b9322033a51f225a75c35267a31878a728c482b965f3aee7d2f23452
+    TESTPZI.PZI  8da7f00d4ac4014367e95136910e4e8686b56b46982eab8626e249d28afabe68
+
+CC0-FMP.OZI, CC0-PLAY6.M86
+  An FMP file and a PLAY6 file (both are of the FMP family that 98fmplayer's fmdriver_fmp.c plays; this engine does
+  not build it) made by w-dee/98fmplayer-webasm's generator (tests/fixtures/fmp, tests/fixtures/play6, commit
+  b6a7025a916cf5a5c2b4155421ae32a77a555edf), released under CC0 1.0 by its tests/fixtures/LICENSE-CC0.txt.
+  The tests use them as files that are not PMD. SHA-256:
+    CC0-FMP.OZI    c0c34ed826a425b209454c0a47ad4e5ac19066ae31cba1a704d988e512aaf79f
+    CC0-PLAY6.M86  164c80bee5e79425966f0c9ee1f670c0aad7737a9681efa175a51d155fc9d701
+
+What is not here: no song of a commercial game, no file of unknown rights. The songs and the files the tests
+build themselves (song-builder.mjs) are ours, CC0.
+
+The reference of the first golden hash: w-dee/98fmplayer-webasm tests/golden/LOFI3-55467-s16-10s.wav, the
+SHA-256 of its PCM data chunk is df9b33c2211c9d3c05f1edb7a9f7fcde6000bf4381c175f88ea71e0c09f61f26 (its README
+says so). The engine makes the same bytes from LOFI3.M2.

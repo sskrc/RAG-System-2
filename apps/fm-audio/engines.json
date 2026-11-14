@@ -87,6 +87,24 @@
       "license_sha256": "2d2e9213c170a9866c616fa85b6da993a6724e10befc61f468ed9bfb84c4691c",
       "copyright": "Copyright (c) 2021, Aaron Giles",
       "patches": []
+    },
+    "98fmplayer": {
+      "name": "98fmplayer",
+      "repo": "https://github.com/myon98/98fmplayer",
+      "commit": "4fa914e4b2b994cb3ccf92d571a20a7cdf1fe36a",
+      "tarball_url": "https://github.com/myon98/98fmplayer/archive/4fa914e4b2b994cb3ccf92d571a20a7cdf1fe36a.tar.gz",
+      "sha256": "50dc3b2ef1ac339d5d54a499cbc28baadc1068852d6a16fb16d58dca4d0add48",
+      "license": "BSD-2-Clause",
+      "license_file": "LICENSE",
+      "license_path": "licenses/BSD-2-Clause-98fmplayer.txt",
+      "license_sha256": "278922d33c609ef5f4becab4d5f8e7c2dd35d9958d501a0e165b96ec61e26b2c",
+      "copyright": "Copyright (c) 2016, Takamichi Horikawa",
+      "patches": [
+        {
+          "path": "patches/98fmplayer-safety.patch",
+          "sha256": "6bdb09c7404df5757e852fd68b7858ffc009609a4086a30cf835a16d29946dec"
+        }
+      ]
     }
   },
   "engines": [
@@ -108,6 +126,22 @@
         "worker.js",
         "worklet.js"
       ]
+    },
+    {
+      "id": "pmd",
+      "role": "engine",
+      "title": "PMD (98fmplayer のドライバと libopna)",
+      "description": "PC-98 の PMD の曲 (.m .m2 .mz) を、98fmplayer の PMD ドライバと YM2608 のエミュレータ (libopna) で鳴らす。PCM・チャンネルの状態・音色・曲の長さを返す。FMP と画面 (fmdsp) は含まない。",
+      "upstreams": [
+        "98fmplayer"
+      ],
+      "license_expression": "BSD-2-Clause",
+      "wasm": "pmd.wasm",
+      "outputs": [
+        "pmd.mjs",
+        "pmd.wasm"
+      ],
+      "assets": []
     }
   ]
 }
