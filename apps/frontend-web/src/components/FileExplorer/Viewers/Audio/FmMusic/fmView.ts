@@ -123,6 +123,8 @@ export interface FmEngineView {
     channels: readonly FmChannelSpec[];
     features: FmEngineFeatures;
     createEnvironment(): FmEnvironment;
+    /** The rhythm image the bundle ships, checked (rhythmRom.ts); null where it cannot be had. Only asked when `features.rhythmRom`. */
+    shippedRhythmRom(): Promise<Uint8Array | null>;
     decode(block: FmBlockState, meta: FmEngineMeta): FmFrameView;
     /** The engine's mask for the muteIds that are silenced. */
     maskFor(silenced: ReadonlySet<string>): FmMask;

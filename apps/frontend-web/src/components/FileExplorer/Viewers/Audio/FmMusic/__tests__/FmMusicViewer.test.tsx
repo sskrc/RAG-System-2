@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ShortcutProvider } from '@sskrc/ui-kit/shortcuts';
 import FmMusicViewer from '../FmMusicViewer';
 import { createPmdView } from '../pmdView';
+import { RHYTHM_ROM_SIZE } from '../rhythmRom';
 import { groupInk } from '../palette';
 import { computeStageLayout } from '../fmDraw';
 import { PMD_TRACK } from '../pmdState';
@@ -128,15 +129,29 @@ const SONG_INFO: FmSongInfo = {
     companions: [],
 };
 
-const engineFor = (current: FakePage) => createPmdView(() => current.env);
+/** A rhythm image the engine would take: 8192 bytes that are not all one value. */
+const romOf = (seed: number) => Uint8Array.from({ length: RHYTHM_ROM_SIZE }, (_, i) => (i * 7 + seed) & 0xff);
+const SHIPPED = romOf(1);
 
-function mount(options: FakePageOptions & { strict?: boolean; song?: Uint8Array; files?: FmFile[]; rhythm?: 'none' | 'substitute' | 'user'; onRender?: () => void } = {}) {
+interface MountOptions extends FakePageOptions {
+    strict?: boolean;
+    song?: Uint8Array;
+    files?: FmFile[];
+    onRender?: () => void;
+    /** What the bundle ships: an image, null where it cannot be had, or a promise the test settles (the fetch still under way). */
+    shipped?: Uint8Array | null | Promise<Uint8Array | null>;
+    /** The ROM the person put next to the song. */
+    rhythmRom?: Uint8Array | null;
+}
+
+function mount(options: MountOptions = {}) {
     page = fakePage({ info: SONG_INFO, ...options });
-    const engine = engineFor(page);
+    const shipped = options.shipped === undefined ? SHIPPED : options.shipped;
+    const engine = createPmdView(() => page.env, async () => shipped);
     const tree = (song: Uint8Array) => (
         <ShortcutProvider>
             <Profiler id="viewer" onRender={() => options.onRender?.()}>
-                <FmMusicViewer engine={engine} song={song} filename="LOFI3.M2" files={options.files} rhythm={options.rhythm} />
+                <FmMusicViewer engine={engine} song={song} filename="LOFI3.M2" files={options.files} rhythmRom={options.rhythmRom} />
             </Profiler>
         </ShortcutProvider>
     );
@@ -458,19 +473,109 @@ describe('what the song names and the rhythm', () => {
     });
 
     it('says how the rhythm sounds only once the song has used it, and in the words for how it is made', async () => {
-        for (const rhythm of ['none', 'substitute', 'user'] as const) {
-            const { engine } = mount({ capability: 'insecure', rhythm });
-            void engine;
+        const cases = [
+            { source: 'substitute', options: {} },
+            { source: 'user', options: { rhythmRom: romOf(9) } },
+            { source: 'none', options: { shipped: null } },
+        ] as const;
+        for (const { source, options } of cases) {
+            mount({ capability: 'insecure', ...options });
             await settle();
             expect(host.textContent).not.toContain('preview.fmMusic.rhythm.');
             block({ drums: { 0: { level: 20000, playing: true } } });
             click(q('button[aria-label="preview.fmMusic.playSilent"]')!);
             page.time.now = 0.2;
             runFrames(2);
-            expect(host.textContent, rhythm).toContain(`preview.fmMusic.rhythm.${rhythm}`);
+            expect(host.textContent, source).toContain(`preview.fmMusic.rhythm.${source}`);
             act(() => root.unmount());
             root = createRoot(host);
         }
+    });
+});
+
+/** What `load` was given as the rhythm image, as the Worker received it. */
+const loadedWith = () => {
+    const loads = page.worker().sent('load');
+    return loads[loads.length - 1];
+};
+
+describe('the rhythm image the song is loaded with', () => {
+    it('is the bundle\'s image, every time: 8192 bytes, not left to the engine\'s memory of the last song', async () => {
+        mount();
+        await settle();
+        const load = loadedWith();
+        expect('rhythmRom' in load).toBe(true);
+        expect(load.rhythmRom).toBeInstanceOf(Uint8Array);
+        expect(Array.from(load.rhythmRom!)).toEqual(Array.from(SHIPPED));
+    });
+
+    it('is given again with the next song (a song loaded after another gets the image too)', async () => {
+        const { rerender } = mount();
+        await settle();
+        rerender(new Uint8Array([7, 7, 7]));
+        await settle();
+        const loads = page.worker().sent('load');
+        expect(loads).toHaveLength(2);
+        for (const load of loads) expect(load.rhythmRom?.length).toBe(RHYTHM_ROM_SIZE);
+    });
+
+    it('waits for the bundle\'s image: the song is not loaded before it is known', async () => {
+        let arrive: (rom: Uint8Array | null) => void = () => undefined;
+        mount({ shipped: new Promise<Uint8Array | null>((resolve) => { arrive = resolve; }) });
+        await settle();
+        expect(page.workers.flatMap((worker) => worker.sent('load'))).toEqual([]);
+        await act(async () => {
+            arrive(SHIPPED);
+            await Promise.resolve();
+        });
+        await settle();
+        expect(loadedWith().rhythmRom?.length).toBe(RHYTHM_ROM_SIZE);
+    });
+
+    it('is the person\'s ROM when it is one: 8192 bytes that are not one value', async () => {
+        const mine = romOf(42);
+        mount({ rhythmRom: mine });
+        await settle();
+        expect(Array.from(loadedWith().rhythmRom!)).toEqual(Array.from(mine));
+        expect(host.textContent).not.toContain('preview.fmMusic.rhythm.refused');
+    });
+
+    it('is the bundle\'s image again, with the reason on the screen, when the ROM is not 8192 bytes (a short file, a long one, an empty one)', async () => {
+        for (const length of [8191, 8193, 100, 0]) {
+            mount({ rhythmRom: new Uint8Array(length).fill(5).map((_, i) => i & 0xff) });
+            await settle();
+            const load = loadedWith();
+            // never an empty array (it would take the image away) and never the person's short one
+            expect(load.rhythmRom?.length, `${length}`).toBe(RHYTHM_ROM_SIZE);
+            expect(Array.from(load.rhythmRom!)).toEqual(Array.from(SHIPPED));
+            expect(host.textContent, `${length}`).toContain('preview.fmMusic.rhythm.refusedSize');
+            expect(host.textContent).not.toContain('preview.fmMusic.rhythm.refusedUniform');
+            act(() => root.unmount());
+            root = createRoot(host);
+        }
+    });
+
+    it('is the bundle\'s image again, with the reason, when every byte of the ROM is the same', async () => {
+        for (const value of [0, 0x55, 0xff]) {
+            mount({ rhythmRom: new Uint8Array(RHYTHM_ROM_SIZE).fill(value) });
+            await settle();
+            expect(Array.from(loadedWith().rhythmRom!)).toEqual(Array.from(SHIPPED));
+            expect(host.textContent, `${value}`).toContain('preview.fmMusic.rhythm.refusedUniform');
+            expect(host.textContent).not.toContain('preview.fmMusic.rhythm.refusedSize');
+            act(() => root.unmount());
+            root = createRoot(host);
+        }
+    });
+
+    it('is null, said out loud, where the bundle has no image: never undefined, never an empty array; the screen says no more than the refusal', async () => {
+        mount({ shipped: null, rhythmRom: new Uint8Array(10) });
+        await settle();
+        const load = loadedWith();
+        expect('rhythmRom' in load).toBe(true);
+        expect(load.rhythmRom).toBeNull();
+        // the refusal does not claim a substitute that is not there
+        expect(host.textContent).toContain('preview.fmMusic.rhythm.refusedSizeSilent');
+        expect(host.textContent).not.toContain('preview.fmMusic.rhythm.refusedSize|');
     });
 });
 

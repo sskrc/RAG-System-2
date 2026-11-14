@@ -3,23 +3,24 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Info, VolumeX } from 'lucide-react';
 import { decodeSjis } from './fmSongText';
 import type { FmSnapshot } from './fmPlayer';
+import type { FmRhythmSource, RhythmRefusal } from './rhythmRom';
 import styles from './FmNotices.module.css';
 
 // What the person is told about this song and this page: that there is no sound and why, that a song could not be
 // read, which files it names that were not found, how the rhythm is sounded. Each is a line, in the viewer's own
 // notice bar; none of them is a dialog.
 
-/** How the YM2608's rhythm is made to sound: no ROM (silent), the substitute samples, or a ROM the person put next to the song. */
-export type FmRhythmSource = 'none' | 'substitute' | 'user';
 
 interface FmNoticesProps {
     snapshot: FmSnapshot;
     rhythm: FmRhythmSource;
+    /** The ROM the person put next to the song was not used, and why. */
+    rhythmRefused: RhythmRefusal | null;
     /** The engine has a rhythm part and the song has used it. */
     rhythmUsed: boolean;
 }
 
-const FmNotices: React.FC<FmNoticesProps> = ({ snapshot, rhythm, rhythmUsed }) => {
+const FmNotices: React.FC<FmNoticesProps> = ({ snapshot, rhythm, rhythmRefused, rhythmUsed }) => {
     const { t } = useTranslation();
     const lines: { key: string; tone: 'warning' | 'info' | 'error'; text: string }[] = [];
 
@@ -45,6 +46,12 @@ const FmNotices: React.FC<FmNoticesProps> = ({ snapshot, rhythm, rhythmUsed }) =
         if (companion.status === 'loaded') continue;
         const name = decodeSjis(companion.nameBytes);
         lines.push({ key: `companion-${companion.slot}`, tone: 'info', text: t(`preview.fmMusic.companion.${companion.status}`, { name }) });
+    }
+
+    if (rhythmRefused) {
+        // the sentence says what is played instead: the substitute, or nothing where the bundle has none
+        const silent = rhythm === 'none' ? 'Silent' : '';
+        lines.push({ key: 'rhythm-refused', tone: 'warning', text: t(`preview.fmMusic.rhythm.refused${rhythmRefused === 'size' ? 'Size' : 'Uniform'}${silent}`) });
     }
 
     if (rhythmUsed) {

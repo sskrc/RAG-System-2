@@ -9,6 +9,7 @@ import { ShortcutProvider } from '@sskrc/ui-kit/shortcuts';
 import FmMusicViewer from '@fm/FmMusicViewer';
 import { createFmEnvironment } from '@fm/fmRuntime';
 import { createPmdView } from '@fm/pmdView';
+import { shippedRhythmRom } from '@fm/rhythmRom';
 import { computeStageLayout } from '@fm/fmDraw';
 import { FM_PALETTE, groupInk } from '@fm/palette';
 import { NARROW_BREAKPOINT } from '@app/components/FileExplorer/Viewers/Common/useElementWidth';
@@ -120,7 +121,7 @@ function observedEnvironment(): FmEnvironment {
   };
 }
 
-const engine = createPmdView(observedEnvironment);
+const engine = createPmdView(observedEnvironment, () => shippedRhythmRom(window.location.origin));
 
 function stageCanvas(): HTMLCanvasElement | null {
   return document.querySelector<HTMLCanvasElement>('canvas[aria-hidden="true"]');
@@ -171,7 +172,7 @@ if (params.get('lang')) await i18n.changeLanguage(params.get('lang')!);
 createRoot(container).render(
   <ShortcutProvider>
     <div style={{ width: '100vw', height: '100vh' }}>
-      <FmMusicViewer engine={engine} song={bytes} filename={song} rhythm="none" />
+      <FmMusicViewer engine={engine} song={bytes} filename={song} />
     </div>
   </ShortcutProvider>,
 );

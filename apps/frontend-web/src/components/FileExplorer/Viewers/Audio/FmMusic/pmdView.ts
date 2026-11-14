@@ -180,8 +180,8 @@ export function pmdChannelsUsingTone(frame: FmFrameView, number: number): string
     return PMD_CHANNELS.filter((spec) => spec.group === 'fm' && frame.channels[spec.id]?.active && frame.channels[spec.id].tone === number).map((spec) => spec.id);
 }
 
-/** PMD's view, given where its environment comes from (the registry gives the real one; a test gives a fake). */
-export function createPmdView(createEnvironment: () => FmEnvironment): FmEngineView {
+/** PMD's view, given where its environment and its shipped rhythm image come from (the registry gives the real ones; a test gives fakes). */
+export function createPmdView(createEnvironment: () => FmEnvironment, shippedRhythmRom: () => Promise<Uint8Array | null> = async () => null): FmEngineView {
     return {
         id: 'pmd',
         name: 'PMD',
@@ -189,6 +189,7 @@ export function createPmdView(createEnvironment: () => FmEnvironment): FmEngineV
         channels: PMD_CHANNELS,
         features: { mute: true, seek: true, loops: true, rhythmRom: true },
         createEnvironment,
+        shippedRhythmRom,
         decode: decodePmdFrame,
         maskFor: pmdMaskFor,
         songText: pmdSongText,

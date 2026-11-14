@@ -814,7 +814,11 @@
             "rhythm": {
                 "none": "This song uses the rhythm part, but there is no rhythm sound data, so the rhythm is silent.",
                 "substitute": "The rhythm part is played with substitute samples that differ from the real hardware's.",
-                "user": "The rhythm part is played with the ROM placed in the song's folder."
+                "user": "The rhythm part is played with the ROM placed in the song's folder.",
+                "refusedSize": "ym2608_adpcm_rom.bin is not 8192 bytes, so the player does not use it. It plays the rhythm with the substitute samples.",
+                "refusedUniform": "ym2608_adpcm_rom.bin has the same value all through, so it cannot work as a ROM. The player plays the rhythm with the substitute samples.",
+                "refusedSizeSilent": "ym2608_adpcm_rom.bin is not 8192 bytes, so the player does not use it.",
+                "refusedUniformSilent": "ym2608_adpcm_rom.bin has the same value all through, so it cannot work as a ROM."
             }
         },
         "email": {

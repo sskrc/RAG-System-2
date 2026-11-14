@@ -814,7 +814,11 @@
             "rhythm": {
                 "none": "この曲はリズム音源を使いますが、リズムの音データがないので、リズムは鳴りません。",
                 "substitute": "リズム音源は、実機とは異なる代替のサンプルで鳴っています。",
-                "user": "リズム音源は、曲と同じフォルダに置かれた ROM で鳴っています。"
+                "user": "リズム音源は、曲と同じフォルダに置かれた ROM で鳴っています。",
+                "refusedSize": "ym2608_adpcm_rom.bin は 8192 バイトではないので使いません。代替のサンプルで鳴らします。",
+                "refusedUniform": "ym2608_adpcm_rom.bin は中身がすべて同じ値で、ROM として使えません。代替のサンプルで鳴らします。",
+                "refusedSizeSilent": "ym2608_adpcm_rom.bin は 8192 バイトではないので使いません。",
+                "refusedUniformSilent": "ym2608_adpcm_rom.bin は中身がすべて同じ値で、ROM として使えません。"
             }
         },
         "email": {

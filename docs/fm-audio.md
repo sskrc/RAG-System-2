@@ -199,7 +199,7 @@ node scripts/fm-audio/player-probe.mjs --only dev --quick
 
 ## FM 音源ビューア (画面。F2c)
 
-FM プレイヤー (F2b) の上に載る画面です。ソースは同じ `apps/frontend-web/src/components/FileExplorer/Viewers/Audio/FmMusic/`、設計の理由は記録 [fm-music-viewer-f2c-2026-11-14.md](AI/prs/fm-music-viewer-f2c-2026-11-14.md) にあります。**レジストリ (`Registry.tsx` の行・`sniff`・付属ファイルの取得) はまだありません (F2d)**: 画面は「エンジンの view・曲のバイト列・付属ファイル」を props で受けます。
+FM プレイヤー (F2b) の上に載る画面です。ソースは同じ `apps/frontend-web/src/components/FileExplorer/Viewers/Audio/FmMusic/`、設計の理由は記録 [fm-music-viewer-f2c-2026-11-14.md](AI/prs/fm-music-viewer-f2c-2026-11-14.md) にあります。**レジストリ (`Registry.tsx` の行・`sniff`・付属ファイルの取得・曲の隣の `ym2608_adpcm_rom.bin` を引くこと) はまだありません (F2d)**: 画面は「エンジンの view・曲のバイト列・付属ファイル・ROM」を props で受けます。
 
 | ファイル | 役目 |
 | --- | --- |
@@ -210,6 +210,7 @@ FM プレイヤー (F2b) の上に載る画面です。ソースは同じ `apps/
 | `fmDraw.ts` `fmMeter.ts` `dotFont.ts` `palette.ts` | 描画 (面を受け取るだけの関数)・メーターの目盛りと落ち方・5×7 のドット字形・描画データの色 (ここだけが色を書く) |
 | `FmTonePanel.tsx` `FmAlgorithmDiagram.tsx` `fmAlgorithms.ts` `fmToneFormats.ts` | 音色パネル。選んだチャンネルが今鳴らしている音色 (チップの状態): アルゴリズム 0〜7 の図・OP1〜OP4 の表・MML・VOPM 形式のコピー。曲の音色の一覧 (どのチャンネルが使っているか)。`.opm` で保存 |
 | `FmTransport.tsx` `FmSongHeader.tsx` `FmNotices.tsx` `FmSpectrum.tsx` | 再生・シーク・ループ回数・曲名とメモ・音が出ないことなどのお知らせ・スペクトラム |
+| `rhythmRom.ts` `useRhythmChoice.ts` `sha256.ts` | リズムの ROM の選び方・検め・束の画像の取得 |
 | `fmChannels.ts` `fmShortcuts.ts` `fmSongText.ts` `useFrameLoop.ts` | ミュート/ソロの規則・キー (`fm` スコープ)・曲の文字の整形 (Shift_JIS)・フレームの時計と「動きを減らす」 |
 
 ### 配置と色
@@ -244,6 +245,16 @@ FM プレイヤー (F2b) の上に載る画面です。ソースは同じ `apps/
 | ←・→ | ファイル送りのまま (シークにしない) |
 
 どれもフォーカスがビューアの中にあるときだけ答える。フォーカスのあるスライダーは ↑・↓ を自分で使う。
+
+### リズムの ROM
+
+YM2608 のリズムは 8192 バイトの ROM から鳴る。エンジンは ROM を持たず、ページが `load` のたびに渡す。**渡すのは「エンジンが断らない画像」か `null` だけ** (`undefined` は前の曲の画像が残り、空の配列は「外す」になってリズムが無音になる)。`rhythmRom.ts`:
+
+- 渡された ROM (`FmMusicViewer` の `rhythmRom?`: 曲と同じフォルダの `ym2608_adpcm_rom.bin`。引くのは F2d) が **ちょうど 8192 バイトで、全バイトが同じ値でない**とき、それを使う。そうでなければ理由を注記に出して、束の `samples/ym2608-rhythm-cc0.bin` で鳴らす。エンジンの規則 (`wrapper.c`) と同じ 2 つを、`load` の前にページで当てる (エンジンが断ると曲の読み込み全体が失敗するため)。
+- 束の画像は、`bundle.json` の `samples` の `rhythm-rom` の行 (`path`・`sha256`・`size`) を読み、**長さ 8192・SHA-256 が一覧と同じ**ときだけ使う。取れなければ `null` を渡し、リズムは無音と画面が言う。SHA-256 は `crypto.subtle` でなく自前の同期の実装 (`sha256.ts`。dev の平文 HTTP でも確かめる)。
+- 曲の読み込みは束の画像が分かるまで待つ (`useRhythmChoice`)。
+
+注記は能動の文で、ライセンスの語 (CC0) は入れない。ja: 「ym2608_adpcm_rom.bin は 8192 バイトではないので使いません。代替のサンプルで鳴らします。」「ym2608_adpcm_rom.bin は中身がすべて同じ値で、ROM として使えません。代替のサンプルで鳴らします。」束の画像も無いときは後半を落とす。
 
 ### エンジンのファイルの URL
 

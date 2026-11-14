@@ -41,6 +41,14 @@ describe('the viewer\'s words', () => {
     });
 
     it('have a sentence for each way the rhythm is sounded, and for each reason there is no sound', () => {
+        for (const key of ['refusedSize', 'refusedUniform', 'refusedSizeSilent', 'refusedUniformSilent']) {
+            expect(english[`rhythm.${key}`], key).toBeTruthy();
+            expect(japanese[`rhythm.${key}`], key).toBeTruthy();
+        }
+        // the sentences the screen gives for a ROM it did not use name the file, and say what is played instead (or say no more than the refusal)
+        expect(japanese['rhythm.refusedSize']).toBe('ym2608_adpcm_rom.bin は 8192 バイトではないので使いません。代替のサンプルで鳴らします。');
+        expect(japanese['rhythm.refusedUniform']).toBe('ym2608_adpcm_rom.bin は中身がすべて同じ値で、ROM として使えません。代替のサンプルで鳴らします。');
+        for (const text of [english['rhythm.refusedSize'], english['rhythm.refusedUniform'], japanese['rhythm.refusedSize'], japanese['rhythm.refusedUniform']]) expect(text).not.toMatch(/CC0/);
         for (const source of ['none', 'substitute', 'user']) {
             expect(english[`rhythm.${source}`], source).toBeTruthy();
             expect(japanese[`rhythm.${source}`], source).toBeTruthy();

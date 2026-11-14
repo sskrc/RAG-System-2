@@ -5,7 +5,7 @@ import { focusMediaPlayerRoot, MEDIA_SHORTCUT_ROOT_PROPS, usePlayerShortcuts } f
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../../Common/useElementWidth';
 import ViewerPanel from '../../Common/ViewerPanel';
 import FmChannelStage from './FmChannelStage';
-import FmNotices, { type FmRhythmSource } from './FmNotices';
+import FmNotices from './FmNotices';
 import FmSongHeader from './FmSongHeader';
 import FmSpectrum from './FmSpectrum';
 import FmTonePanel, { type ToneFocus } from './FmTonePanel';
@@ -15,6 +15,7 @@ import { FmSupersededError, type FmPlayer } from './fmPlayer';
 import { useFmShortcuts } from './fmShortcuts';
 import { usePrefersReducedMotion } from './useFrameLoop';
 import { useFmPlayer } from './useFmPlayer';
+import { useRhythmChoice } from './useRhythmChoice';
 import type { FmFile } from './engine-protocol';
 import type { FmEngineView } from './fmView';
 import styles from './FmMusicViewer.module.css';
@@ -38,9 +39,12 @@ interface FmMusicViewerProps {
      * array for the same files.
      */
     files?: FmFile[];
-    /** A rhythm ROM the person put next to the song (8192 bytes exactly); absent: the engine's own rhythm. */
+    /**
+     * A rhythm ROM the person put next to the song (`ym2608_adpcm_rom.bin`). It is used when it is a ROM (8192 bytes, not one value
+     * all through); when it is not, the screen says so and the bundle's substitute is used. Absent: the substitute. The song is
+     * always loaded with an image the engine will take, or with none (rhythmRom.ts).
+     */
     rhythmRom?: Uint8Array | null;
-    rhythm?: FmRhythmSource;
 }
 
 const NO_FILES: FmFile[] = [];
@@ -51,7 +55,7 @@ const { className: ROOT_KEYS_CLASS, ...ROOT_KEYS_PROPS } = MEDIA_SHORTCUT_ROOT_P
 /** Seconds a j or l key moves the song (the player's keys: the arrows are the preview's). */
 const JUMP_SEC = 10;
 
-const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, files = NO_FILES, rhythmRom, rhythm = 'none' }) => {
+const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, files = NO_FILES, rhythmRom }) => {
     const { t } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
@@ -59,6 +63,7 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
     const panel = usePanelOpen(narrow);
     const reducedMotion = usePrefersReducedMotion();
     const { player, snapshot } = useFmPlayer(engine.createEnvironment);
+    const rhythm = useRhythmChoice(engine, rhythmRom);
 
     // what is the person's: which channels are muted or soloed, which channel's tone is open
     const [mix, setMix] = useState<MixState>(NO_MIX);
@@ -81,12 +86,14 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
     // load the song when there is a player to load it; a player that is ended in the middle (a screen that is
     // unmounted, or React's second pass) has its load refused as superseded, which is not a failure
     useEffect(() => {
-        if (!player) return;
-        player.load(song, files, { rhythmRom }).catch((error: unknown) => {
+        // not before the rhythm image is known: the engine takes it when the song is loaded. What is given is an image or `null`,
+        // never `undefined` (it would keep the last song's) and never an empty array (it would take the image away).
+        if (!player || !rhythm) return;
+        player.load(song, files, engine.features.rhythmRom ? { rhythmRom: rhythm.rom } : {}).catch((error: unknown) => {
             if (error instanceof FmSupersededError) return;
             // any other refusal is in the player's snapshot (`error`), which the notices show
         });
-    }, [player, song, files, rhythmRom]);
+    }, [player, song, files, engine, rhythm]);
 
     const channels = useMemo(() => listedChannels(engine.channels, used), [engine, used]);
     const allMuteIds = useMemo(() => muteIdsOf(engine.channels), [engine]);
@@ -192,7 +199,7 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
                 </div>
             </div>
             <FmSongHeader engine={engine} snapshot={snapshot} text={text} filename={filename} />
-            <FmNotices snapshot={snapshot} rhythm={rhythm} rhythmUsed={rhythmUsed && engine.features.rhythmRom} />
+            <FmNotices snapshot={snapshot} rhythm={rhythm?.source ?? 'none'} rhythmRefused={rhythm?.refused ?? null} rhythmUsed={rhythmUsed && engine.features.rhythmRom} />
             <FmTransport
                 player={player}
                 snapshot={snapshot}

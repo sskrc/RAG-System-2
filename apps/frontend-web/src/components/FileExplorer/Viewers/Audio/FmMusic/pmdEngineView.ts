@@ -4,8 +4,9 @@
    A default export, as the registry's other pieces are (nothing else names it until that row exists). */
 
 import { createFmEnvironment } from './fmRuntime';
+import { shippedRhythmRom } from './rhythmRom';
 import { createPmdView } from './pmdView';
 
-const pmdEngineView = createPmdView(createFmEnvironment);
+const pmdEngineView = createPmdView(createFmEnvironment, () => shippedRhythmRom(window.location.origin));
 
 export default pmdEngineView;

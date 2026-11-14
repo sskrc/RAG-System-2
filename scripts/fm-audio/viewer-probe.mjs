@@ -39,7 +39,9 @@ const envFile = fs.readFileSync(path.join(root, 'deploy/content-security-policie
 const policy = envFile.match(/^SPA_CONTENT_SECURITY_POLICY="([^"]+)"$/m)?.[1];
 if (!policy) throw new Error('SPA_CONTENT_SECURITY_POLICY がありません');
 
-const pmdFiles = JSON.parse(fs.readFileSync(path.join(bundle, 'bundle.json'), 'utf8')).engines.find((engine) => engine.id === 'pmd').files;
+const bundleList = JSON.parse(fs.readFileSync(path.join(bundle, 'bundle.json'), 'utf8'));
+const pmdFiles = bundleList.engines.find((engine) => engine.id === 'pmd').files;
+const rhythmSample = (bundleList.samples ?? []).find((sample) => sample.id === 'rhythm-rom');
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-viewer-probe.'));
 const chromeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-viewer-probe-chrome.'));
 const servers = [];
@@ -191,6 +193,8 @@ for (const target of targets) {
     check(`${label}: the eleven channels FMDSP lists`, JSON.stringify(channelNames) === JSON.stringify(['FM1', 'FM2', 'FM3', 'FM4', 'FM5', 'FM6', 'SSG1', 'SSG2', 'SSG3', 'RHY', 'PCM']), channelNames.join(' '));
     const init = await probe('posted.find((m) => m.type === "init")');
     check(`${label}: the Worker was started with the digests of the module and of the WASM (from bundle.json) in their URLs`, init?.moduleUrl?.endsWith(`/engines/pmd/pmd.mjs?v=${pmdFiles['pmd.mjs'].sha256.slice(0, 16)}`) && init?.wasmUrl?.endsWith(`/engines/pmd/pmd.wasm?v=${pmdFiles['pmd.wasm'].sha256.slice(0, 16)}`), JSON.stringify(init));
+    const romLength = await probe('posted.find((m) => m.type === "load")?.rhythmRom?.length ?? null');
+    check(`${label}: the song was loaded with the bundle's rhythm image (8192 bytes, never absent)`, rhythmSample && romLength === 8192, `rhythmRom: ${romLength} bytes`);
     const wasmRequests = cdp.requests.filter((request) => request.t >= startedAt && /\/pmd\.wasm/.test(request.url));
     check(`${label}: the WASM was fetched at its versioned URL and from no other`, wasmRequests.length > 0 && wasmRequests.every((request) => request.url.endsWith(`/pmd.wasm?v=${pmdFiles['pmd.wasm'].sha256.slice(0, 16)}`)), wasmRequests.map((request) => request.url).join(' '));
     const notice = await ev(`document.body.innerText`);
