@@ -78,14 +78,25 @@ FMDSP 風の画面と音色表示が要望の中心なので、**配布するも
 
 ```
 Viewers/Audio/FmMusic/
-  FmMusicViewer.tsx        ビューア (React)。レジストリから行を引く。形式を知らない
-  fmEngines.ts             レジストリ: 1 行 = 1 実装 (下)
-  engines/<id>.worker.ts   Worker (WASM を持つ。ロード・先読みの描画・状態・オフラインの進め)
-  engine-protocol.ts       Worker ↔ ビューアの取り決め (型 1 つ)
-  clock.ts                 PlaybackAnchor を作る (AudioContext 版と無音の仮の時計)
-  fm.worklet.js (public)   AudioWorklet (Worker から PCM を受けて鳴らすだけ)
-  palette.ts               描画データの色
+  FmMusicViewer.tsx        ビューア (React)。レジストリから行を引く。形式を知らない (F2c)
+  fmEngines.ts             レジストリ: 1 行 = 1 実装 (下) (F2d)
+  engine-protocol.ts       ページ・Worker・Worklet の取り決め (型 1 つ) (F2b)
+  engineCore.ts            エンジンの契約 FmEngineCore (§3.2) (F2b)
+  pmdCore.ts               PMD の WASM をその契約にするもの。エンジンを足すときは core を 1 つ足す (F2b)
+  engineSession.ts         Worker の中身 (ロード・先読み・シーク・長さ・終わり・失敗)。Worker から切り離してある (F2b)
+  workerShell.ts           Worker の殻のロジック。engines/<id>.worker.ts はそれを呼ぶ数行 (F2b)
+  engines/<id>.worker.ts   Worker (WASM を持つ)
+  pcmQueue.ts              AudioWorklet が鳴らす列。時計の結びがここ (F2b)
+  fm.worklet.ts            AudioWorklet の殻。Vite が作る (`?worker&url`)。public/ の JS ではない (F2b)
+  clock.ts                 音が出せるかの判定 (isSecureContext) と無音の時計 (F2b)
+  audioOutput.ts           AudioContext (エンジンの周波数) と Worklet (F2b)
+  fmPlayer.ts              画面が使う 1 つのオブジェクト。PlaybackAnchor 1 本・epoch・監視の時計 (F2b)
+  fmRuntime.ts             本物の環境 (Vite の Worker・エンジンの URL) (F2b)
+  pmdState.ts              状態の語をオブジェクトにする (F2b)
+  palette.ts               描画データの色 (F2c)
 ```
+
+**F2b で §3.1 の一覧を実際の置き場に直した** (2026-11-14。`fm.worklet.js (public)` と `clock.ts` の役目が変わった)。理由: `public/libs/fm-audio/` は束 (git 管理外) の置き場で、ソースの置き場ではない (§3.4 の「Worker と Worklet はソース (TS) が正本」と合わせる)。Worklet を TS にして Vite が作れば型が付き、列の計算 (`pcmQueue.ts`) を vitest で動かせる。`PlaybackAnchor` は `Viewers/Common/playbackClock.ts` に出した (MIDI と共有。複製しない)。アンカーを置くのは `fmPlayer.ts` で、`clock.ts` はそこに時計を渡す側。
 
 レジストリの 1 行 (`FmEngineRow`):
 
@@ -108,9 +119,9 @@ Viewers/Audio/FmMusic/
 どのエンジンも、同じ取り決めで話す (WASM の C 関数は系統ごとに違うので、Worker の TS が揃える)。
 
 - `load(song: Uint8Array, companions: Map<name, Uint8Array>, options) → SongInfo` … 曲名・作曲者・コメント (**元のバイト列**を返し、デコードはビューアが `TextDecoder('shift_jis')` で行う。画面には React のテキストで出し、HTML にしない)・チップ・チャンネルの表・ループ情報・不足した付属ファイルの名前。
-- `render(frames) → { pcm, state }` … 出力のレートで PCM を作る。再サンプルは Worker の WASM の中 (OPNA の FM は約 55467 Hz。§5.2)。**ブロックごとに `epoch` と曲の時刻の範囲と、そのブロックの終わりの状態**を付ける。
+- `render(frames) → { pcm, state }` … 出力のレートで PCM を作る。**再サンプルはしない**: `AudioContext` をエンジンの周波数 (OPNA の FM は 55467 Hz。§5.2) で作り、変換はブラウザが出力の周波数へ 1 回行う (F2b で変えた。理由: F2a は再サンプラを入れておらず、この作りなら再サンプルのコードも外のライブラリも要らず、ブラウザに渡る標本がエンジンの標本そのものになる。引き換えに、変換の質はブラウザ任せで、ブラウザがその周波数で作らなければ (`ctx.sampleRate` が違う) 鳴らさず、無音の実行に落ちる。Safari/iOS・聴き取りは F2c/F13 で確かめ、問題が出れば Worker か Worklet の中の再サンプルに替える)。**ブロックごとに `epoch` と曲の時刻の範囲と、そのブロックの終わりの状態**を付ける。
 - `state` … チャンネルごとに `playing`・`key`・`tone` 番号・`volume`・`gate`・`detune`・レベル (ピーク)、チップのレジスタの写し。PMD/FMP は 98fmplayer の `fmdriver_track_status` から。そのほかはレジスタ列から作る (§6.2)。
-- `tones() → Tone[]` … 曲のファイルに入っている音色の一覧 (PMD は 26 バイトずつ、FMP は 25 バイトずつ)。ファイルに音色が無い形式 (VGM・S98・MDX の動作中) は、**チップのレジスタから再構成した音色**を、聴いた順に重複を除いて足していく (`tonedata_from_opna` の考え方。§6.2)。
+- `tones() → Tone[]` … (F2b では `load` の返り値 `info.tones` になった。`renderTo` はセッションの seek のジョブ、ミュートは `mask`。契約の実際は `engineCore.ts`) 曲のファイルに入っている音色の一覧 (PMD は 26 バイトずつ、FMP は 25 バイトずつ)。ファイルに音色が無い形式 (VGM・S98・MDX の動作中) は、**チップのレジスタから再構成した音色**を、聴いた順に重複を除いて足していく (`tonedata_from_opna` の考え方。§6.2)。
 - `renderTo(sec)` … **音を出さずに**曲の時刻まで進めて状態を返す。シークと「無音の確認」(§3.3) が使う。ドライバにシークは無いので、**先頭から高速に回す**。回す速さは F2a で測る (§8)。
 - `setMute(channel, bool)` ・ `setSolo(...)` ・ `setLoops(n)` ・ `setRhythmRom(bytes | null)`。
 
@@ -124,7 +135,7 @@ Viewers/Audio/FmMusic/
   型は `midiTiming.ts` にあるものを、**共有の場所へ出して MIDI と FM の両方が読む** (複製しない)。出し方は F2b で決める。
 - 流れ: Worker が PCM を先読みで作り (数百 ms 分)、**MessageChannel の片方を AudioWorklet に渡して**直接送る (メインスレッドを音の道に入れない)。
   Worklet は取り出したフレーム数と `currentTime` を定期的に返す → ビューアがアンカーを置く。画面 (メーター・鍵盤・音色) は `rAF` で `songSecondsAt(anchor, ctx.currentTime)` の時刻の**状態**を、`epoch` が合うブロックから引いて描く。
-  シーク・ループ回数の変更・曲の差し替えで `epoch` を上げ、古いブロックを捨てる。SharedArrayBuffer は**使わない** (COOP/COEP を要さない)。
+  シーク・曲の差し替え (`load`)・Worker の作り直しで `epoch` を上げ、古いブロックを捨てる。**ループ回数の変更では上げない** (F2b で変えた。理由: ループ回数の変更は PCM の流れを途切れさせず、同じ位置から続くので、捨てるものが無い。変わるのは終わる位置と長さだけで、`measured` で知らせる。すでに `end` を送った後に増やしても再開しない: 次の `seek` か `load` から)。SharedArrayBuffer は**使わない** (COOP/COEP を要さない)。
 - **dev の扱い**: `window.isSecureContext` が偽、または `AudioWorkletNode` が無ければ (**非 secure context でも `AudioWorkletNode` は定義されている**ので、判定の主は `isSecureContext`。F0 の実測、§8)、再生ボタンは出さずに `preview.fmMusic.needsSecureContext` (TrackerPlayer の `preview.tracker.needsSecureContext` と同じ作り) を出す。
   それでも**曲名・コメント・チャンネルの表・音色の一覧・付属ファイルの有無・シークバーでの状態の確認**は動く (Worker は secure context を要さない)。
   さらに**無音の仮の時計** (`performance.now()` を使う `PlaybackAnchor`) で状態を進める「無音で進める」を出す。メーター・鍵盤・音色の動きが dev で見える。画面には**無音であること**を明示する。
@@ -163,7 +174,7 @@ apps/fm-audio/sources/                    ソースの束 (リポジトリと同
 - **画面の表示**: ビューアの「このプレイヤーについて」(情報パネルの 1 欄) が、今開いているエンジンの**名前・ライセンス・著作権表示・ソースの入手先・RAG-System の側の変更の有無**を `notices.json` から出す。全体の `THIRD_PARTY_NOTICES.txt` へのリンクも付ける。
 - **番人**: ①`engines.json` の全エンジンに、ライセンスの原文・著作権表示・上流のコミット・sha256 がある ②束の中の各 WASM に対応する行がある ③`fm_audio.py notices --check` と `check` で生成物が正本と一致 (Emscripten の実行時の部品の表示を含む) ④成果物に `eval(`・`new Function` が無い ⑤**成果物に、リポジトリの外の ROM の表 (libvgm の `fmopn_2608rom.h` の表など) が入っていない** (§3.5)。
 - **全部の WASM に入る Emscripten の実行時の部品** (グルー JS・emmalloc・libc の自前の部分: MIT OR NCSA、musl: MIT、libc++・libc++abi・compiler-rt: Apache-2.0 WITH LLVM-exception) は、`engines.json` の `toolchain.runtime` に原文と sha256 を持ち、表示に載せる (F0 の確かめ: `-Wl,-Map` で、今のビルドが libc・libc++・libc++abi・libemmalloc・compiler-rt の各 1 部分を取り込むことを見た。エンジンが使う関数が増えれば取り込む部分も増えるので、確かめずに全部を入るものとして載せる)。
-- ライセンスの混ざり (調査 §3 の表): PMD/FMP の WASM は BSD-2 (98fmplayer・libopna) + 再サンプルのライブラリ (F0 で版を固定して原文を確かめる。libsamplerate は BSD-2 のはず)。libvgm はコアごとに GPL-2+・LGPL-2.1・BSD-3・MIT が混ざるので、WASM の全体は**GPL として表示**する。mdxmini は GPL-2。GME は LGPL-2.1 (MAME の YM2612 を選ぶと GPL)。libkss は ISC。
+- ライセンスの混ざり (調査 §3 の表): PMD/FMP の WASM は BSD-2 (98fmplayer・libopna) + 再サンプルのライブラリ (F0 で版を固定して原文を確かめる。libsamplerate は BSD-2 のはず)。**F2b で再サンプルはブラウザに任せたので、今は入れていない** (§3.2。Worker の中の再サンプルに替えるときにこの行が効く)。libvgm はコアごとに GPL-2+・LGPL-2.1・BSD-3・MIT が混ざるので、WASM の全体は**GPL として表示**する。mdxmini は GPL-2。GME は LGPL-2.1 (MAME の YM2612 を選ぶと GPL)。libkss は ISC。
   **fmgen (独自条件: フリーソフト限定・商用の合意が要る・改変禁止) と PMDWin 系、AGPL の pmdmini-rs、CC BY-NC-SA の Open MUCOM88 は、原則として入れない** (調査 §3・§4、F9)。
 
 ### 3.5 YM2608 のリズム (自作サンプル)

@@ -8,8 +8,6 @@ import {
     PERCUSSION_MIN_SEC,
     PREFERRED_DRUM_SUFFIX,
     SMPTE_NOMINAL_BPM,
-    START_LATENCY_SEC,
-    type PlaybackAnchor,
     bpmAtTick,
     buildTempoMap,
     catchUpAnchor,
@@ -21,13 +19,12 @@ import {
     presetVariableName,
     rateForBpm,
     readTimeDivision,
-    retimeAnchor,
     secondsToTicks,
-    songSecondsAt,
     ticksToSeconds,
     timingBasis,
     wafNoteDuration,
 } from '../midiTiming';
+import { START_LATENCY_SEC, type PlaybackAnchor, retimeAnchor, songSecondsAt } from '../../Common/playbackClock';
 
 const PPQ = 480;
 

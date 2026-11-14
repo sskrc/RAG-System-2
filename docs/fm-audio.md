@@ -137,10 +137,45 @@ node scripts/fm-audio/csp-probe.mjs     # 13 項目。1 つでも外れれば終
 
 PC-98 の PMD の曲 (`.m` `.m2` `.mz`) を鳴らすエンジンです。上流は [98fmplayer](https://github.com/myon98/98fmplayer) (BSD-2-Clause。固定したコミットとライセンス文は `engines.json`) で、**PMD のドライバ (`fmdriver/`)・YM2608 のエミュレータ (`libopna/`)・音色の表 (`tonedata/`) だけ**を、自前のラッパー `apps/fm-audio/pmd/wrapper.c` の C API で包みます。画面 (`fmdsp/`)・FMP (`fmdriver_fmp.c`)・各機種の入出力 (`gtk/` `win32/` `sdl/` `soundout/`)・ドラム ROM を読むファイル (`fmplayer_drumrom_*`) は**ビルドに入れません**。上流のライセンス文は 1 つだけです (`LICENSE`。サブディレクトリに独自のライセンス文は無い)。
 
-- **出力**: ステレオ・16 ビット・55467 Hz (98fmplayer の既定)。ブラウザの `AudioContext` の周波数への変換は呼び出し側 (Worker) の仕事です。
+- **出力**: ステレオ・16 ビット・55467 Hz (98fmplayer の既定)。再サンプルはしません。ページが `AudioContext` をこの周波数で作り、出力の周波数への変換はブラウザが行います (F2b。下の「FM プレイヤー」の節)。
 - **API** (`fm98_*`): 契約は `apps/fm-audio/pmd/wrapper.c` の冒頭と、記録 [fm-music-viewer-f2a-2026-11-14.md](AI/prs/fm-music-viewer-f2a-2026-11-14.md)。曲の読み込み (`fm98_pmd_load`)・付属ファイル (`fm98_pmd_pcm_name` `fm98_pmd_load_pcm`)・PCM (`fm98_pmd_render` `fm98_pmd_skip`)・状態 (`fm98_pmd_state`: チャンネルごとのキー・音程・音色番号・音量・ゲート・レベル・パン、チップの FM 音色、SSG のエンベロープ、テンポ、ループ回数)・曲の長さ (`fm98_pmd_measure`: 音を出さずに測る)・曲のテキスト (`fm98_pmd_text`、Shift_JIS のまま)・曲の音色表 (`fm98_pmd_tone`)・ミュート (`fm98_pmd_set_mask`)・リズム ROM (`fm98_set_rhythm_rom`: 渡さなければリズムは無音)・音の設定 (`fm98_set_options` `fm98_set_default_voldown`)。
 - **信用しない入力**: JS が渡すポインタは、ラッパーが渡したバッファ (`fm98_alloc`) の中だけ通します (`fm98_pmd_render` の出力は 4 バイト境界も要る)。曲は 64 KiB と零の尾のバッファに写すので、ドライバの 16 ビットのオフセットはどこを指しても曲の中です。
   **時間の上限は 3 段**です。(1) 1 回の呼び出しの大きさ: PCM は 16384 フレーム、`skip` は 5 秒、`measure` は 0xfffff tick まで。(2) 上流へのパッチ ([apps/fm-audio/patches/](../apps/fm-audio/patches/)) が、**1 tick が読むコマンドバイトの数に上限 1024** を付ける (曲が自分に戻る跳び先のループで tick が返らなくなるのを止める。実在の曲 LOFI3・LOFI5 は 1024 サンプルのブロックあたり最大 84〜116) のに加え、**読んだ数の総計 (`pmd_cmdload_total`) を数える**。(3) ラッパーは 1024 フレームごとにその総計を見て、**読み込んでから作った音の分 (基本 32768 + 1 フレームあたり 4) を超えた曲を打ち切る** (`FM98_ERR_STALLED`。以後その曲の `render`・`skip` は同じ答えで、読み直せば戻る)。`measure` は総計 262144 まで。上限は tick の数ではなく**作業量**で見るので、小さな呼び出しを重ねても逃げられません。実測 (悪意のある曲): `render(4096)` 7〜9 ms (音声 74 ms)・`skip(5 秒)` は 16 ms で打ち切り・`measure(1, 0xfffff)` は 19 ms で結果 2 (予算切れ)。パッチの前は、音色セットを 8000 回並べた曲で `render(65536)` が 1.3〜1.7 秒 (音声 1.18 秒より遅い)、`measure` は 14〜16 分の見積りでした (レビュー役の測り)。
   **F2b の呼び方**: `render` は 4096〜8192 フレーム、`skip` は 5 秒ずつに分け、`measure` は `max_ticks` を小さく (普通の曲は数千 tick) して、**Worker に監視の時計を付ける** (1 回の呼び出しが長すぎたら Worker を捨てる。上の 3 段はその前の安全網です)。**実在の曲の作業量の最大は、LOFI3・LOFI5 の 2 曲だけの標本**です。F2d で実ファイルを集めてから測り直します。
 - **メモリ**: 最大でも 46 MiB ほど (ラッパーのバッファ 12 MiB・PPZ のバンクの展開 2 つ・本体)。`-sMAXIMUM_MEMORY` は 128 MiB で、`-sABORTING_MALLOC=0` なので確保に失敗しても落ちずにエラーを返します。
 - **試験**: `node --test scripts/fm-audio/pmd-test/pmd-engine.test.mjs` (ビルドした束を Node で動かす。`FM_AUDIO_PMD_DIR` で別のビルドを指す)。PCM の hash は `scripts/fm-audio/pmd-test/golden.json` と、参照の実装 (w-dee/98fmplayer-webasm) の WAV の hash に固定しています。音を意図して変えたときは `FM_AUDIO_UPDATE_GOLDEN=1` で書き直し、差を記録に書きます。曲は `scripts/fm-audio/pmd-test/fixtures/` (CC0。出どころは `PROVENANCE.txt`) と、`song-builder.mjs` が作る自作の小さな曲です。Python 側は `scripts/tests/test_fm_audio_pmd.py` (engines.json・パッチ・ラッパーの検め・上の Node の試験を流す)。
+
+## FM プレイヤー (ページの側。F2b)
+
+エンジンの WASM を**ブラウザで鳴らす骨組み**です。画面 (F2c) はこの層だけを使います。ソースは `apps/frontend-web/src/components/FileExplorer/Viewers/Audio/FmMusic/`、設計の理由は記録 [fm-music-viewer-f2b-2026-11-14.md](AI/prs/fm-music-viewer-f2b-2026-11-14.md) にあります。
+
+```
+ページ ── postMessage ──▶ Worker ── MessageChannel ──▶ AudioWorklet ── node.port ──▶ ページ
+                          Worker ◀── 'consumed' ──────  AudioWorklet
+```
+
+| ファイル | 役目 |
+| --- | --- |
+| `engine-protocol.ts` | 3 者の取り決め (型 1 つ)。ブロックの大きさ・先読み・監視の時計の値もここ |
+| `engineCore.ts` `pmdCore.ts` | エンジンの契約 (`FmEngineCore`) と、PMD の WASM (`fm98_*`) をその形にするもの。エンジンを足すときは core を 1 つ足す |
+| `engineSession.ts` | Worker の中身 (Worker から切り離してある)。小さな単位 (ブロック 1 つ・スキップ 2 秒) ずつ進め、間にメッセージを受ける。先読みは 0.5 秒まで |
+| `engines/pmd.worker.ts` | Worker の殻。モジュールを読み、`EngineSession` につなぐ |
+| `pcmQueue.ts` `fm.worklet.ts` | AudioWorklet が鳴らす列と、その殻。時計の結び目 (どのフレームをいつ鳴らし始めたか) はここ |
+| `fmPlayer.ts` | **画面が使う 1 つのオブジェクト** (`load`・`play`・`pause`・`seek`・`positionSec`・`frameState`・`subscribe`/`getSnapshot`)。`PlaybackAnchor` 1 本・`epoch`・監視の時計 |
+| `audioOutput.ts` `clock.ts` `fmRuntime.ts` | `AudioContext` と Worklet・音が出せるかの判定・本物の環境 (Vite の Worker とエンジンの URL) |
+| `pmdState.ts` | 状態の語 (`Uint32Array`) をオブジェクトにする (画面の側) |
+
+- **時計は `Viewers/Common/playbackClock.ts` の `PlaybackAnchor` 1 本** (MIDI プレイヤーと共有)。音が出る実行では、Worklet が「このフレームをこの時刻に鳴らし始めた」(`anchor`)・「列が尽きた」(`starved`、`rate: 0` で止める) を返してアンカーを置く。音の出ない実行 (平文 HTTP の dev) は `performance.now()` で同じアンカーを置く。画面は `positionSec()` だけを読む。
+- **`AudioContext` はエンジンの周波数で作る** (PMD は 55467 Hz)。ページは再サンプルしない。ブラウザがその周波数で作らなければ (`ctx.sampleRate` が違う) 鳴らさず、音の無い実行に落ちる。
+- **`epoch`** は `load` と `seek` ごとに上がる。古い `epoch` のブロック・アンカー・クレジットは、ページ・Worker・Worklet のどこでも捨てる。
+- **監視の時計** (`WATCHDOG_MS` = 4 秒、モジュールの起動は 20 秒): Worker は仕事を始めるとき `busy`、何も無くなったとき `idle` を返す。`busy` のまま何も言わないまま限りを過ぎた Worker は、エンジンの中で止まったものとして `terminate` し、`stalled` で `load` を拒む。エンジンが `stalled` (曲が仕事をしすぎた) を返したときも同じ。新しい Worker は次の `load` が作る。
+- **音が出ない実行**: `window.isSecureContext` が偽 (平文 HTTP)、`AudioWorklet` が無い、`AudioContext` が作れない、のとき `FmPlayer` は音の無い実行になる (`snapshot.mode === 'silent'`、`silentReason`)。状態 (メーター・鍵盤・音色) はそのまま進む。
+
+### FM プレイヤーの実測 (`scripts/fm-audio/player-probe.mjs`)
+
+```bash
+node scripts/fm-audio/player-probe.mjs                 # dev サーバーと本番ビルド (本番の CSP の下) の両方。localhost (音あり) と fm.test (平文 HTTP)
+node scripts/fm-audio/player-probe.mjs --only dev --quick
+```
+
+作業ツリーには何も書きません (Vite は一時ディレクトリで動き、アプリのソースを `@fm` として読みます)。要るのは、ビルドした束・Node 22・`google-chrome` です。ブラウザの中で `FmPlayer` を画面と同じ使い方で動かし、**Worker が送った全ブロックが、Node で作った参照の PCM (エンジンのゴールデンのハッシュと一致を確かめる) の、そのフレームのものと 1 サンプルも違わないこと**・隙間が無いこと・位置が時計の速さで進むこと・シーク (再生中・一時停止中・前後)・曲の終わり・止まる曲 (`stalled`) と止まる Worker (監視の時計) からの復帰・音の無い実行を確かめます。

@@ -4,6 +4,8 @@
    Background: midi-player-timing-2026-09-20.md (research + plan) and
    midi-player-timing-remaining-2026-09-29.md (tempo, catch-up, SMPTE). */
 
+import { type PlaybackAnchor, START_LATENCY_SEC, songSecondsAt } from '../Common/playbackClock';
+
 /* ── Time division (MThd) ───────────────────────────────────────── */
 
 /* The header's division word says what a tick is. With the top bit clear it
@@ -187,33 +189,12 @@ export function wafNoteDuration(durationSec: number, isPercussion: boolean): num
 
 /* ── Playback clock ─────────────────────────────────────────────── */
 
-/* The player anchors song time to the AudioContext clock at one point:
-   `positionSec` of the song sits at `startedAtCtx` on the context clock, and
-   from there the song runs `rate` song seconds per context second (Set
-   Tempo). Everything else (the playhead, every scheduled note, on every
-   sound path) is derived from that anchor, so the paths cannot drift apart. */
-
-export interface PlaybackAnchor {
-    /** Song position (seconds) at the anchor. */
-    positionSec: number;
-    /** AudioContext time the song reaches `positionSec`. */
-    startedAtCtx: number;
-    /** Song seconds per context second; 1 plays the file's own tempo map. */
-    rate: number;
-}
-
-/** When playback (re)starts, the anchor is placed this far ahead of the
-    context clock. The first scheduler pass then still finds the notes at
-    the start position in the future instead of already late. */
-export const START_LATENCY_SEC = 0.05;
+/* The anchor (song position ⇄ AudioContext time) and its arithmetic are in
+   Common/playbackClock.ts: the FM player reads the same one. What stays here is
+   what only the note scheduler does with it. */
 
 /** A note this far in the past (context seconds) is dropped rather than played late. */
 export const LATE_TOLERANCE_SEC = 0.05;
-
-/** Song position at `ctxNow`; holds at the anchor until the clock reaches it. */
-export function songSecondsAt(anchor: PlaybackAnchor, ctxNow: number): number {
-    return anchor.positionSec + Math.max(0, ctxNow - anchor.startedAtCtx) * anchor.rate;
-}
 
 /**
  * Context time to start a note at, or null when it is already too far in
@@ -249,17 +230,6 @@ export function clampPlaybackRate(rate: number): number {
     same ratio then scales every later tempo change of the file. */
 export function rateForBpm(targetBpm: number, fileBpm: number): number {
     return clampPlaybackRate(targetBpm / fileBpm);
-}
-
-/**
- * The anchor re-cut at `ctxNow` for a new rate. The song position at
- * `ctxNow` is the same under both, so the song does not jump; only its speed
- * from there on changes. Still inside the start hold nothing has played at
- * the old rate yet, so the anchor just takes the new one.
- */
-export function retimeAnchor(anchor: PlaybackAnchor, rate: number, ctxNow: number): PlaybackAnchor {
-    if (ctxNow <= anchor.startedAtCtx) return { ...anchor, rate };
-    return { positionSec: songSecondsAt(anchor, ctxNow), startedAtCtx: ctxNow, rate };
 }
 
 /* ── Scheduler catch-up ─────────────────────────────────────────── */

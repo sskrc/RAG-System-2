@@ -14,10 +14,9 @@ import { useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
 import { apiFetch } from '../../../../lib/api';
 import { arrayMax } from '../../../../utils/arrayExtent';
+import { type PlaybackAnchor, START_LATENCY_SEC, retimeAnchor, songSecondsAt } from '../Common/playbackClock';
 import {
-    type PlaybackAnchor,
     type TempoEvent,
-    START_LATENCY_SEC,
     bpmAtTick,
     buildTempoMap,
     catchUpAnchor,
@@ -28,9 +27,7 @@ import {
     presetVariableName,
     rateForBpm,
     readTimeDivision,
-    retimeAnchor,
     secondsToTicks,
-    songSecondsAt,
     ticksToSeconds,
     timingBasis,
     wafNoteDuration,
