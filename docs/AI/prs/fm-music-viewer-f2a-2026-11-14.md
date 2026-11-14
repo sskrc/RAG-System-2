@@ -28,6 +28,8 @@
 - `fmdriver/ppz8-sinctable.inc` — 冒頭のコメントが fluidsynth (LGPL-2.1) の式を「reference」に挙げる。中身は窓付き sinc の係数の数表 (式がコメントにある)。コードを写したものではなく、式から計算した数。
 - `fmdriver/pmd_ssgeff.h` — PMD の SSG 効果音の表 (波形の係数)。PMD (KAJA) の内蔵データを写したものと思われるが、**一次の根拠は確かめられなかった**。上流が BSD-2-Clause として配っている以上の確認は取れていない (下の「親に聞きたいこと」)。
 
+**出どころの表示を足した** (2026-11-14、コミット `00852162`)。利用者が「KAJA 氏には連絡しない・PMD の出どころは表示に書く」と決めたので、`THIRD_PARTY_NOTICES.txt` と `notices.json` の 98fmplayer の項 (`engines.json` の上流の行の `provenance`。日本語と英語) に、次の**事実**を載せた (許諾の主張ではない): (1) `fmdriver/pmd_*` は M. Kajihara (KAJA) 氏の PMD の再実装で、PMD の著作権は KAJA 氏にある。(2) KAJA 氏は 2019-12-25 に PMD のドライバ・コンパイラ・プレイヤーの全ソースを公開し、「ソースについての著作権は放棄しませんが、ご自由に使って頂いて構いません」と述べた (出典 `http://www5.airnet.ne.jp/kajapon/tool.html`、同じ文が `dat/PMD_MC_PMP_source.zip` の `readme.txt` にある)。正式なライセンス文ではなく、再配布・派生物・商用の条件は書かれていない。(3) 98fmplayer の BSD-2-Clause は KAJA 氏の権利を変えない。(4) `pmd_ssgeff.h` の表は、KAJA 氏が公開した PMD 4.8s のソースの `EFFECT.INC` の表と数値が一致する (40 件)。
+
 **取り込んだ部分**: `fmdriver/{fmdriver_common.c, fmdriver_pmd.c, ppz8.c}`・`libopna/{opna.c, opnafm.c, opnaadpcm.c, opnadrum.c, opnassg.c, opnassg-sinc-c.c, opnatimer.c}`・`tonedata/tonedata.c`・`common/fmplayer_work_opna.c` と、それらが include するヘッダ (`leveldata/leveldata.h`・`oscillo/oscillo.h` はヘッダだけ)。`fmplayer_drum_rom_load` は上流の `fmplayer_drumrom_{unix,win}.c` の代わりにラッパーが定義する (ROM を外から渡す口)。
 **取り込まなかった部分**: `fmdsp/` (画面・フォントの表)・`common/{winfont.c, fmplayer_fontrom_*, fmplayer_file*, fmplayer_drumrom_*}`・`fmdriver/fmdriver_fmp.c` (FMP: F3)・`libopna/{s98gen.c, opnassg-sinc-sse2.c, opnassg-sinc-neon.s}`・`fft/`・`oscillo/` (波形の描画用のコードは無く、ヘッダだけ)・`gtk/` `win32/` `sdl/` `curses/` `pacc/` `soundout/` `img/`。
 
