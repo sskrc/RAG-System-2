@@ -23,7 +23,7 @@
 ## 利用者の確認の状況 (CC0 について)
 
 - **利用者が確認したのは「リズム ROM は代替サンプルを自作する」(設計 §10.1) まで**。設計 §10.2 の 3 行目 (リズム ROM の 3 つの案 — 合成で作る・ROM 互換のイメージにする・曲と同じフォルダの `ym2608_adpcm_rom.bin` を任意で読む — を F4 の前に利用者に確かめる) の確認は、この記録の時点で見当たらない。3 つの案は、方針 §3.5 の既定の案のままこの段が採った。
-- **CC0 は設計 §3.5 の案で、利用者が CC0 を望んだ記録は無い**。`synth.py` の冒頭・`engines.json` の行・`CC0-1.0-rhythm-rom.txt`・表示に CC0 の宣言があるが、**CC0 の宣言は撤回できない行為なので、このままにするかは、親が利用者に確認する** (確認が取れるまで、Release にこのイメージを載せない)。別のライセンスや宣言に替える場合は、`engines.json` の行の `license`・`license_path`・`copyright`、`licenses/` の原文、`synth.py` の冒頭、試験 (`test_fm_audio_rhythm.py` の `Notices`・`EnginesJson`・`NothingGetsIn.test_it_says_it_is_cc0…`) を同時に直す。
+- **CC0 は設計 §3.5 の案で、実装の時点では利用者の確認が無かったが、2026-11-14 に利用者が「リズムの代替サンプルを CC0 で宣言してよい」と確認した**。`synth.py` の冒頭・`engines.json` の行・`CC0-1.0-rhythm-rom.txt`・表示の CC0 の宣言はそのままでよい。Release に載せてよい。(参考: 別のライセンスや宣言に替える場合は、`engines.json` の行の `license`・`license_path`・`copyright`、`licenses/` の原文、`synth.py` の冒頭、試験 (`test_fm_audio_rhythm.py` の `Notices`・`EnginesJson`・`NothingGetsIn.test_it_says_it_is_cc0…`) を同時に直す。)
 
 ## 決めたこと
 

@@ -102,7 +102,7 @@ F2b の層への直し (画面のために触った): `engine-protocol.ts` の `
   - `engine` は module の定数にする (描画ごとに `createPmdView(...)` を作ると、毎回プレイヤーが `dispose` されて作り直される)。`song`・`files`・`rhythmRom` は `useMemo` で同じ参照にする (新しい参照が来ると `load` が 1 回から 6 回に増えることをレビューが実測した)。
   - `ym2608_adpcm_rom.bin` は、全部読む前にサイズを見て、8192 バイトを超えるものを読まない。付属ファイルの名前の絞り・大文字小文字・サイズの上限。
   - ファイルを替えたとき再生が止まる (`Play` に戻る) のが仕様か、利用者に確認する。`.shell { min-height: 400px }` の収まり。
-  - **「このプレイヤーについて」の欄 (設計 §3.4 の約束。未実装) を F2d の ✅ の条件に入れる**: `FmAbout` を情報パネルの 1 欄として、`/libs/fm-audio/notices.json` を `bundle.json` の digest 付きで取り、エンジン名・ライセンス・著作権・上流の URL とコミット・変更の有無・provenance の文 (`00852162` で 98fmplayer の項に入った)・サンプルの CC0 の表示 (CC0 は利用者の確認待ちなので、表示は `notices.json` の内容に従う)・ソースの入手先・`THIRD_PARTY_NOTICES.txt` へのリンクを出す。
+  - **「このプレイヤーについて」の欄 (設計 §3.4 の約束。未実装) を F2d の ✅ の条件に入れる**: `FmAbout` を情報パネルの 1 欄として、`/libs/fm-audio/notices.json` を `bundle.json` の digest 付きで取り、エンジン名・ライセンス・著作権・上流の URL とコミット・変更の有無・provenance の文 (`00852162` で 98fmplayer の項に入った)・サンプルの CC0 の表示 (CC0 は 2026-11-14 に利用者が確認した。表示は `notices.json` の内容に従う)・ソースの入手先・`THIRD_PARTY_NOTICES.txt` へのリンクを出す。
 - **F2e**: AMS-EN の扱い (A5 で出すようにしたが libopna は LFO を実装していない)・`drums[d].playing` が ROM 無しで張り付く (F2a の既知)。
 - **F13**: 表示が最大約 74 ms 先行する可能性 (ブロックの状態はブロックの終わりのもの)・Safari・iOS・Firefox・タッチのターゲット (16 px)・JIS・US・AZERTY のキー・別 DPR のモニタ間の実際の移動 (A1 は ratio の変化を CDP で見ただけ)。
 - **F3**: `fm.soloChannel` と `fm.invertMute` の順序への依存 (`^` の扱い)。
