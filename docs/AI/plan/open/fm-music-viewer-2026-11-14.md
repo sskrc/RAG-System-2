@@ -1,0 +1,343 @@
+# FM 音源系ファイルのビューア (FMDSP 風) を足す (2026-11-14)
+
+元: [fm-music-viewer-2026-11-14.md](../../research/open/fm-music-viewer-2026-11-14.md) (research。形式・コア・プレイヤー・原音の問題・組み込みの制約・選択肢 A〜E・未確認)。
+
+この文書は**判断**を書く。事実 (ライセンス・精度・保守の日付・API) は調査にあり、ここでは繰り返さず、節の番号 (§) で指す。
+記号は調査と同じ: **【事】** は調査で確かめた事実、**【推】** は確かめていない推定。
+調査の【推】を前提にした判断は、その段の最初の測定で確かめる (§8)。覆ったら、この文書を直す。
+
+## 1. 目的と決めたこと (利用者の指示、2026-11-14)
+
+1. **要望**: FMDSP のようなもの。**楽器 (音色) も表示する**。**なるべくオリジナルに近い音**。**なるべく多くのファイル形式に対応する**。
+2. **ライセンス**: GPL 系も許す (EmulatorJS・eSpeak NG と同じ扱い。RAG-System に LICENSE は無い)。BSD/MIT に限らない。
+   ただし、同梱するライブラリの**著作権表示・ライセンス文・ソースの入手先を配布物に載せる仕組み**を作る (§3.4)。
+3. **YM2608 のリズム ROM**: 一次の根拠が無いので、**実機の ROM を同梱しない・持ち込みを要求しない**。代替サンプルを**自作**する (§3.5)。
+   原音に近くないことは、画面と文書に書く。
+4. **dev (平文 HTTP) では再生しない** (AudioWorklet が secure context 限定。TrackerPlayer と同じ)。表示と音色の確認は dev でもできる形にし、画面で「再生には HTTPS が要る」と伝える (§3.3)。
+5. **対象の優先**: **PMD と FMP を最優先** (FMDSP の対象形式。音色表示と FMDSP 風の画面が最初から揃う)。そのあと VGM/S98・MDX・KSS・GME 系・MUCOM88 などへ広げる。
+6. 配布前で、古いものの互換は考えない (記憶 `nothing-distributed-no-compat`)。旧名の受け口・移行のコードは置かない。
+
+判断の物差しは**完成品の質**。実装の大きさ・手間は、各案の「コスト」の欄に分けて書き、選ぶ理由にしない (記憶 `judge-by-end-state-quality`)。
+
+## 2. 全体の設計: 調査の選択肢 A〜E から選ぶ
+
+### 2.1 結論
+
+**E (混成) を取る。ただし中身は次の 5 つに決める。**
+
+| 決め | 内容 |
+| --- | --- |
+| 実行の場所 | **ブラウザの中** (形式ごとの WASM を Dedicated Worker で走らせ、AudioWorklet で鳴らす)。サーバーで音声に変換して聴かせる案 (D) と、外のプレイヤーを iframe で埋め込む案 (C) は採らない (§2.2) |
+| PMD・FMP | **98fmplayer (BSD-2) のドライバとチップのコアを、自前のラッパーでビルドする**。`98fmplayer-webasm` には**依存しない** (§2.3) |
+| ほかの形式 | **形式の系統ごとに別の WASM を、上流のソースを固定してから自前のビルドで作る**。VGM・S98・GYM・DRO は libvgm、MDX は mdxmini、MSX 系は libkss、NSF・HES・SPC・GBS・AY・SAP は GME |
+| 1 つの WASM に束ねない | 系統ごとに 1 ファイル。ライセンスの混ざりを系統の中に閉じ込め (PMD/FMP の WASM は BSD-2 だけ)、必要な形式のものだけを遅延して読む |
+| 画面は 1 つ | **ビューア 1 つ (React) + 形式 → エンジンのレジストリ (1 行が 1 実装)**。画面は FMDSP の配置を借りて**自前で描く** (98fmplayer の `fmdsp/` のソフトウェア描画は使わない: §2.4) |
+
+### 2.2 A〜E の比べ方 (質で)
+
+| 案 | 質の面の利点 | 質の面の欠点 | 判断 |
+| --- | --- | --- | --- |
+| A 既存の WASM を組み合わせる | PMD/FMP の描画・ミュート・Worker/Worklet が既にある | 形式ごとに API・保守・ライセンスが別。RAG-System の `relative` API・共有・テーマ・キー操作・`PlaybackAnchor` に合わない作りを抱える。保守が薄い (調査 §4 の 98fmplayer-webasm) | 部品としては取る (上流のコア)。**そのままの完成品としては取らない** |
+| B ドライバから自作 | 契約・状態の取り出しを自由に決められる | 再実装の細部の差 (PMDWin との差) の責任を負うだけで、98fmplayer 以上の音にならない。FMP は仕様書が無く逆解析 | **採らない**。ドライバは 98fmplayer に任せ、足りない所だけ fork で直す (§3.2) |
+| C iframe で埋め込む | 作りがそのまま | 外のオリジンのコードを走らせる。ファイルを渡す入口が無い (98fmplayer-webasm の README)。共有・テーマ・キー・付属ファイルとの統合が弱い。外部サービスの枠の問題も出る (§7.3) | **採らない** |
+| D サーバーで音声に変換 | dev でも `<audio>` で鳴る | **ミュート/ソロ・鍵盤・メーター・音色の表示が出せない** (出すには「サンプルと同期した状態の列」を別に作って渡す)。ROM の置き換えも難しい。ffmpeg の libgme は FM の細部と PMD・MDX・S98 を鳴らさない | **採らない**。サーバーは曲名などのタグの取り出しだけ (F12) |
+| E 混成 | 形式ごとに最良の実装を選べる | 実装の数だけ保守が要る | **採る**。「1 行が 1 実装」で足し引きできるのが利点 |
+
+「実機のドライバをそのまま走らせる」方式 (QuuBee は PMD.COM を 386 エミュレータで走らせる。Open MUCOM88 は Z80 ドライバを走らせる。§5.3) は、**ドライバの解釈は最も元に近い**。
+ただし PC-98 のエミュレータごとなので大きく、**チャンネルの状態・音色を取り出す口が無い** (メモリを覗く作りになり壊れやすい)。
+FMDSP 風の画面と音色表示が要望の中心なので、**配布するものとしては採らない**。ただし**聞き比べの基準**には使える (F2e)。
+
+### 2.3 PMD・FMP: `98fmplayer-webasm` を使うか、自前のラッパーか
+
+| | `98fmplayer-webasm` (w-dee) をベンダリングする | **98fmplayer を自前のラッパーでビルドする (採用)** |
+| --- | --- | --- |
+| 音・ドライバ | 同じ (中身は 98fmplayer の C) | 同じ |
+| 付属ファイル (`.ppc` `.pvi`) | 資産の登録が「ファイル選択/ZIP の名前空間」前提。`relative` API に合わせるには移植側を直す | JS から `relative` API で引き、名前を渡す口を最初から作る |
+| 状態の取り出し | 描画 (fmdsp) の絵だけが Worker から出る。**音色のパラメータの表は WASM 版に無い** | 状態 API (`fmdriver_work` のトラック状態・`tonedata_from_opna`) を JS に渡す。**音色の表と鍵盤を DOM と Canvas で自前に描ける** (アクセシビリティ・テーマ・スマホの配置) |
+| キー操作・テーマ | Canvas の中で `keydown` を持つ。RAG-System の規約 (ディスパッチャ・ESLint で外の keydown 禁止) と別系統で、調停が要る | 最初から `src/shortcuts/` に載せる |
+| 保守・ライセンス | 2026-07 にできた新しいリポジトリ (★1・約 10 コミット)。**LICENSE ファイルが無い** (§4)。依存すると、その欠落が RAG-System の配布物の欠落になる | 依存するのは **98fmplayer (BSD-2、LICENSE あり)** だけ。移植側のコードを**写さない**限り、LICENSE の問題は起きない |
+| コスト | 小さい | ラッパーの C (数百行)・ビルド・Worker/Worklet を自前で書く |
+
+**自前のラッパーを取る**。移植側から借りるのは**設計の考え方**だけ (Worker が WASM と再サンプルと先読みを持ち、PCM を AudioWorklet に MessageChannel で渡す。絵と音を同じ世代番号で結ぶ。SharedArrayBuffer を使わない)。コードは写さない。
+写したくなったら、その前に作者に LICENSE を確かめる (§9)。
+
+98fmplayer 自体は**ソースを fork せず、固定したコミットのソース + RAG-System の側のパッチ**で持つ (§3.4)。PPS・P86・外部音色など欠けた所を埋めるのはパッチ (F2e)。
+
+### 2.4 画面を自前で描く理由
+
+98fmplayer の `fmdsp/` は 640×400 のソフトウェア描画で、色・フォント・キー操作を C の側が持つ。DOM のテーマ (light/dark)・スマホの幅・`.vw-*` の語彙・a11y (`aria-pressed` のミュート、表の読み上げ)・
+ショートカットの規約と合わない。**FMDSP の「配置」(17ch のレベルメーター・10ch の鍵盤・番号の数値・スペクトラム) を借りて、React/Canvas で描く**。
+描画データの色は `<dir>/palette.ts` に集める (`viewerColors.test.ts`)。FMDSP の配色は Canvas のパレットとして持ち、DOM のテーマとは別 (§7.1)。
+フォントは**ブラウザの等幅**を既定とし、ドット字形のフォント (Shinonome は Public Domain と調査にある) を使うかは F2c で原文を確かめてから決める (§9)。
+
+## 3. 設計の中身
+
+### 3.1 ビューアとレジストリ
+
+```
+Viewers/Audio/FmMusic/
+  FmMusicViewer.tsx        ビューア (React)。レジストリから行を引く。形式を知らない
+  fmEngines.ts             レジストリ: 1 行 = 1 実装 (下)
+  engines/<id>.worker.ts   Worker (WASM を持つ。ロード・先読みの描画・状態・オフラインの進め)
+  engine-protocol.ts       Worker ↔ ビューアの取り決め (型 1 つ)
+  clock.ts                 PlaybackAnchor を作る (AudioContext 版と無音の仮の時計)
+  fm.worklet.js (public)   AudioWorklet (Worker から PCM を受けて鳴らすだけ)
+  palette.ts               描画データの色
+```
+
+レジストリの 1 行 (`FmEngineRow`):
+
+| 欄 | 中身 |
+| --- | --- |
+| `id` | `pmd` `fmp` `vgm` `mdx` … |
+| `extensions` | 持ち主の拡張子 (専有) と、他の形式と共有する拡張子 (§4) |
+| `sniff(head, name)` | 共有の拡張子で、head (64 KiB まで) がその形式か。`Registry.tsx` の `sniff` にそのまま渡る |
+| `companions(head)` | 曲が名前で指す付属ファイル (PCM バンク・`.pdx` など)。**ファイル名だけ**を返す (§3.6) |
+| `load()` | `import()` で Worker とその WASM を遅延して読む |
+| `chips` / `channels` | 画面のチャンネルの並べ方 (FM×6・SSG×3・リズム・ADPCM …) |
+| `toneSchema` | 音色の表の列 (OPN/OPNA・OPM・OPL・OPLL・SSG・なし) |
+| `features` | ミュート/ソロ・シーク・ループ回数・リズム ROM の置き換え (`ym2608_adpcm_rom.bin`) |
+
+**Viewers の `Registry.tsx` には 1 行** (`id: 'fm-music'`、`extensions` は ui-kit の kind から、`test` は `fmEngines.ts` の表で**実装済みの拡張子だけ**を通す、共有の拡張子は `sniff`)。
+実装前の拡張子は ui-kit の kind に入っていても通さない (今のままテキスト/16 進で開く)。`viewerExtensionCoverage()` が `extensions` ⊇ `test` を見るので、`extensions` も表から作る。
+
+### 3.2 エンジンの契約 (Worker の中)
+
+どのエンジンも、同じ取り決めで話す (WASM の C 関数は系統ごとに違うので、Worker の TS が揃える)。
+
+- `load(song: Uint8Array, companions: Map<name, Uint8Array>, options) → SongInfo` … 曲名・作曲者・コメント (**元のバイト列**を返し、デコードはビューアが `TextDecoder('shift_jis')` で行う。画面には React のテキストで出し、HTML にしない)・チップ・チャンネルの表・ループ情報・不足した付属ファイルの名前。
+- `render(frames) → { pcm, state }` … 出力のレートで PCM を作る。再サンプルは Worker の WASM の中 (OPNA の FM は約 55467 Hz。§5.2)。**ブロックごとに `epoch` と曲の時刻の範囲と、そのブロックの終わりの状態**を付ける。
+- `state` … チャンネルごとに `playing`・`key`・`tone` 番号・`volume`・`gate`・`detune`・レベル (ピーク)、チップのレジスタの写し。PMD/FMP は 98fmplayer の `fmdriver_track_status` から。そのほかはレジスタ列から作る (§6.2)。
+- `tones() → Tone[]` … 曲のファイルに入っている音色の一覧 (PMD は 26 バイトずつ、FMP は 25 バイトずつ)。ファイルに音色が無い形式 (VGM・S98・MDX の動作中) は、**チップのレジスタから再構成した音色**を、聴いた順に重複を除いて足していく (`tonedata_from_opna` の考え方。§6.2)。
+- `renderTo(sec)` … **音を出さずに**曲の時刻まで進めて状態を返す。シークと「無音の確認」(§3.3) が使う。ドライバにシークは無いので、**先頭から高速に回す**。回す速さは F2a で測る (§8)。
+- `setMute(channel, bool)` ・ `setSolo(...)` ・ `setLoops(n)` ・ `setRhythmRom(bytes | null)`。
+
+安全 (★): 曲のバイト列は**信用しないデータ**を C が解釈する。WASM の境界でメモリは守られるが、止まらない曲・巨大な確保は残る。対策を契約に入れる。
+(1) 1 ブロックあたりの**ドライバの進めの上限** (超えたら Worker が `error: stalled` を返し、ビューアが Worker を捨てる)。(2) WASM の最大メモリを固定する (`-sMAXIMUM_MEMORY`、上限は F0 で決める)。
+(3) 曲の大きさの上限は `parseLimits.ts` に載せる。(4) 付属ファイルの名前は**ファイル名だけ** (§3.6)。(5) F13 でファイルを壊して流す試験 (fuzz) を行う。
+
+### 3.3 音の時計・Worker・AudioWorklet・dev の扱い
+
+- **時計は `PlaybackAnchor { positionSec, startedAtCtx, rate }` 1 本**に揃える (記憶 `midi-player-timing-harness`)。`Tone.now()` のような先読みの足された時刻を使わず、`AudioContext.currentTime` を使う。
+  型は `midiTiming.ts` にあるものを、**共有の場所へ出して MIDI と FM の両方が読む** (複製しない)。出し方は F2b で決める。
+- 流れ: Worker が PCM を先読みで作り (数百 ms 分)、**MessageChannel の片方を AudioWorklet に渡して**直接送る (メインスレッドを音の道に入れない)。
+  Worklet は取り出したフレーム数と `currentTime` を定期的に返す → ビューアがアンカーを置く。画面 (メーター・鍵盤・音色) は `rAF` で `songSecondsAt(anchor, ctx.currentTime)` の時刻の**状態**を、`epoch` が合うブロックから引いて描く。
+  シーク・ループ回数の変更・曲の差し替えで `epoch` を上げ、古いブロックを捨てる。SharedArrayBuffer は**使わない** (COOP/COEP を要さない)。
+- **dev の扱い**: `window.isSecureContext` が偽、または `AudioWorkletNode` が無ければ、再生ボタンは出さずに `preview.fmMusic.needsSecureContext` (TrackerPlayer の `preview.tracker.needsSecureContext` と同じ作り) を出す。
+  それでも**曲名・コメント・チャンネルの表・音色の一覧・付属ファイルの有無・シークバーでの状態の確認**は動く (Worker は secure context を要さない)。
+  さらに**無音の仮の時計** (`performance.now()` を使う `PlaybackAnchor`) で状態を進める「無音で進める」を出す。メーター・鍵盤・音色の動きが dev で見える。画面には**無音であること**を明示する。
+  AudioContext 版と仮の時計は、同じ `PlaybackAnchor` を返す (画面の側は時計の種類を知らない)。
+- CSP (本番): `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:` の下で、同じオリジンの Worker・WASM・AudioWorklet のモジュールが通ることを**実測**する (§8)。
+  Emscripten は `-sDYNAMIC_EXECUTION=0` (`new Function`・`eval` を出さない。STEP の先例のように worker だけ別の CSP を付ける道は**取らない**)。成果物に `eval(`・`new Function` が無いことを F0 の検査にする。
+  配る場所は `/libs/fm-audio/` (同じオリジン)。Vite の dev は public/ のファイルの `import()` を拒むので、Worklet は `audioWorklet.addModule(url)`、Worker は `new Worker(url)` で読む (TrackerPlayer の `@vite-ignore` と同じ理由)。
+- キー操作: `src/shortcuts/` のレジストリに載せる (外の `keydown` は ESLint で禁止)。再生/一時停止・チャンネルのミュート (数字)・ソロ (Shift+数字)・音色パネルの切り替え。
+  ←/→ はファイル送りの専用のまま (シークにしない。記憶 `video-player-gestures-and-cdp-harness`)。実際の割り当ては `shortcutTable.test.ts` の中で F2c が決める。
+
+### 3.4 ビルドの足場とライセンスの表示 (THIRD_PARTY)
+
+**ソースから再ビルドできる形**で持つ。バイナリだけを置かない。
+
+```
+apps/fm-audio/
+  engines.json            エンジンの表 (1 つの正本)。id・SPDX・著作権表示・上流の URL とコミット・ソースの sha256・パッチ・ライセンス文のパス・この WASM が含むもの
+  <id>/wrapper.c          自前のラッパー (C)。上流のソースは置かない
+  <id>/patches/*.patch    上流へのパッチ (変更したことをライセンスの表示にも書く)
+  licenses/<spdx>-<name>.txt   ライセンスの原文 (取得した版そのまま)
+scripts/fm-audio/
+  build.sh                ビルド (LXD コンテナか docker の emsdk、版を固定)。上流のソースを engines.json の sha256 で確かめてから取る
+  notices.py              engines.json から THIRD_PARTY_NOTICES.txt と、画面が読む notices.json を作る (`check` で差を検査)
+apps/frontend-web/public/libs/fm-audio/   成果物 (束で配る。下)
+```
+
+- **ビルドの環境**: この機械に `emcc` は無い。`emsdk` は LXD のコンテナ (または docker) の中に**版を固定**して入れる (参考: 98fmplayer-webasm は Emscripten 4.0.10・CMake 3.20+)。`build.sh` が 1 本で作る。重いコマンドは `flock` + `systemd-run --user --scope -p MemoryMax=9G` の下で流す (記憶 `heavy-commands-oom-guard`)。
+- **成果物の配り方**: `public/libs/fm-audio/` の下の `.wasm`・Worker・Worklet・`THIRD_PARTY_NOTICES.txt`・`notices.json` を**束** (`fm-audio.tar.gz`) にして、`web-assets.manifest.json` の束の 1 行に足す (Scratch・Ruffle と同じ。`scripts/assets-dist.py` の 1 つの道具、docs/assets-distribution.md)。
+  理由: 系統が増えるとバイナリの再ビルドのたびに git の履歴が膨らむ。chiptune3 (1.5 MB) は git にあるが、ここは複数の系統と再ビルドがあるので束にする。Worker と Worklet は成果物ではなく**ソース (TS) が正本**で、ビルドの段で束に入れる。
+- **ソースの提供** (GPL・LGPL の義務を満たす): 使った上流のソース (固定したコミットの tarball) と自前のパッチと `build.sh` を、同じ Release に**ソースの資産**として置く (`fm-audio-sources-*.tar.gz`)。画面のライセンス欄 (`notices.json`) からその Release へのリンクを出す。
+- **画面の表示**: ビューアの「このプレイヤーについて」(情報パネルの 1 欄) が、今開いているエンジンの**名前・ライセンス・著作権表示・ソースの入手先・RAG-System の側の変更の有無**を `notices.json` から出す。全体の `THIRD_PARTY_NOTICES.txt` へのリンクも付ける。
+- **番人**: ①`engines.json` の全エンジンに、ライセンスの原文・著作権表示・上流のコミット・sha256 がある ②束の中の各 WASM に対応する行がある ③`notices.py check` で生成物が正本と一致 ④成果物に `eval(`・`new Function` が無い ⑤**成果物に、リポジトリの外の ROM の表 (libvgm の `fmopn_2608rom.h` の表など) が入っていない** (§3.5)。
+- ライセンスの混ざり (調査 §3 の表): PMD/FMP の WASM は BSD-2 (98fmplayer・libopna) + 再サンプルのライブラリ (F0 で版を固定して原文を確かめる。libsamplerate は BSD-2 のはず)。libvgm はコアごとに GPL-2+・LGPL-2.1・BSD-3・MIT が混ざるので、WASM の全体は**GPL として表示**する。mdxmini は GPL-2。GME は LGPL-2.1 (MAME の YM2612 を選ぶと GPL)。libkss は ISC。
+  **fmgen (独自条件: フリーソフト限定・商用の合意が要る・改変禁止) と PMDWin 系、AGPL の pmdmini-rs、CC BY-NC-SA の Open MUCOM88 は、原則として入れない** (調査 §3・§4、F9)。
+
+### 3.5 YM2608 のリズム (自作サンプル)
+
+実機の ROM は同梱しない・持ち込みも要求しない (利用者の決め 3)。
+
+**採る形** (利用者に確認するのは §9 の 3 点):
+
+| 選択 | 案 | 採用 | 理由 |
+| --- | --- | --- | --- |
+| 作り方 | 合成 (純粋な波形の計算: バスドラムは周波数が下がるサイン波、スネアはノイズ + 短いトーン、ハット・シンバルは帯域をしぼったノイズ、タム・リムショットは減衰するサインとクリック) / 録音 | **合成** | 再現できる (スクリプトが正本)。権利が自作で明らか。録音は録る環境と権利を毎回示す必要が出る |
+| 形 | ROM 互換の 8192 バイトのイメージ (ADPCM-A にエンコード) / チップの外でサンプルを混ぜる | **ROM 互換のイメージ** (ymfm の読み出しの口 `ymfm_external_read` の区間に合わせる) | ROM を読む実装 (libopna・ymfm・libvgm の MAME core) が**同じ道**で鳴る。実機の ROM を置いたときの置き換えも同じ道になる。区間の長さが足りない音は F4 で測って、サンプルの長さを区間に合わせる |
+| ライセンス | CC0 | **CC0** | 合成のスクリプトとイメージを同じ場所に置き、`engines.json` と別の表 (`assets` の行) に載せる |
+| 任意の実機 ROM | 認めない / 曲と同じフォルダの `ym2608_adpcm_rom.bin` / 設定の画面でアップロード | **曲と同じフォルダの `ym2608_adpcm_rom.bin` を `relative` API で引く (ちょうど 8192 バイトのときだけ)** | サーバーに保存せず・設定も増やさず・配布もしない。持ち込みは**任意**で、無くても全部鳴る。使っているときは画面に「利用者が置いた ROM を使用中」と出す |
+
+- 画面の表示: 曲がリズムのパートを使うとき (`.m2` など)、ビューアに「リズム音源は実機と異なる代替サンプルで鳴っています」と出す (ROM を置いたときは出さない)。`docs/` の説明 (docs/frontend-preview.md の該当節) にも書く。**原音に近くない**ことを隠さない。
+- libvgm の YM2608 (MAME の `fmopn.c`) は ROM の表を**ソースに埋め込んでいる** (§5.1)。**そのままでは取り込まない**。ビルドのパッチで表を自作のイメージに差し替える (F5)。成果物の検査 (§3.4 の⑤) で守る。
+- ADPCM-B (PCM) の実機との差は、確立した答えが無い (§5.1)。画面に出さず、F2e の聞き比べの記録に書く。
+
+### 3.6 付属ファイル
+
+PMD の `.ppc` `.p86` `.pzi` `.pps`、FMP の `.pvi` `.pzi`、MDX の `.pdx` は、曲のヘッダが**名前で指す**。同じフォルダから `Viewers/Common/siblings.ts` の `createAssetResolver` が `relative` API で引く (docs/AI/plan/done/viewer-relative-asset-resolution-2026-09-21.md)。
+
+- 名前は曲が持つ (エンジンの `companions(head)`)。**ファイル名だけ** (`/` `\` `..` を含むものは取りに行かず、「不正な付属名」として表示する)。曲のヘッダは信用しないデータなので、`..` を許す API の側ではなく**呼び手が絞る**。
+- 大文字小文字: PMD・MXDRV の実ファイルは大文字が多い。`relative` の名前の一致が大文字小文字を区別するかは**未確認** (§8 の実測)。区別するなら、名前そのまま → 大文字 → 小文字 → 曲と同じ基底名 + 拡張子の順に試す (pmdmini-rs と foo_input_pmd は無視して読む)。
+- 付属が無いとき: 曲は鳴らす (鳴らない音があること) + 「付属ファイル X が見つかりません」を出す。共有リンクが単体のファイルのときは隣が取れない旨を出す (§7.1 の既存の規約)。
+- 付属のバンクだけを開いたとき (`.ppc` など) は、このビューアでは**開かない** (拡張子を claim しない: §4)。
+
+### 3.7 楽器 (音色) の表示と画面の構成
+
+画面 (広い幅):
+
+```
+┌ 曲の情報: 曲名 / 作曲者 / 編曲者 / メモ (CP932 を TextDecoder)  チップ・ループ・付属ファイル ┐
+├ 送り: ▶⏸■  シーク  ループ回数  音量  (dev: 「再生には HTTPS が要る」+ 無音で進める)         ┤
+├ チャンネル (FMDSP の配置): FM1-6 / SSG1-3 / リズム / ADPCM / PPZ1-8 (形式で変わる)         ┤
+│  行: [ミュート] [ソロ] 名前 | レベルのメーター | 鍵盤 (10ch) | キー | 音色 # | 音量 | ゲート | デチューン │
+├ スペクトラム (AnalyserNode)  ┬ 音色パネル                                                       │
+│                              │  選んだチャンネルの今の音色: アルゴリズムの図 + 4 オペレータの表      │
+│                              │  (AR DR SR RR SL TL KS ML DT AM と FB/ALG)・MML の 1 行 (コピー)   │
+│                              │  曲の音色の一覧 (番号・使っているチャンネル)・`.opm` で保存         │
+└──────────────────────────────┴──────────────────────────────────────────────────────────────────┘
+```
+
+- **音色の出どころ** (調査 §6): PMD・FMP は曲のファイルの音色表 (**番号つき**) と、動作中は**エミュレート中のチップのレジスタ** (`tonedata_from_opna` の考え方: 6ch × 4 スロットの AR/DR/SR/RR/SL/TL/KS/ML/DT と FB/ALG。AMS はハード LFO を実装したとき意味が出る)。
+  PMD の外部音色 (`data[0] == 0x18`) は 98fmplayer が未対応 (`TODO: external tone`)。F2e で扱いを決める (パッチか、音色が外にあることの表示か)。
+  VGM・S98・GYM・DRO・MDX・KSS(OPLL) は**レジスタから再構成**し、聴いた順に重複を除いて一覧にする (`vgm2opm` と同じ考え方)。
+- **チップごとの列** (`toneSchema`): OPN/OPNA = 上の表。OPM = 同じ 4 オペレータ + PMS/AMS・DT2。OPL = AM VIB EG KSR MULT KSL TL AR DR SL RR WS + FB/CNT。OPLL = 組み込み音色の番号 + 1 つのカスタム音色の 8 レジスタ。SSG = エンベロープ・ミキサ・ノイズ。PCM チャンネル = 名前。GME の NSF・SPC などはチップの音色を持たないので**表を出さず**、チャンネルの名前とレベルだけ (表の「なし」)。
+- アルゴリズムの図は 8 通りの SVG (色はテーマのトークン)。表は `.vw-table`、配置は `.vw-*` の語彙 (記憶 `viewer-style-vocabulary`)。レベルメーター・鍵盤・スペクトラムの Canvas の色は `palette.ts` だけ。スマホは音色パネルを引き出し (`ViewerPanel` の `covers: 'parent'`) にして縦に積む。
+- 出力: 音色の MML の 1 行 (PMD・FMP・VOPM の形) のコピーと、`.opm` (VOPM のテキスト) の保存。形式は調査 §6.1。
+- 出さないもの: FMDSP が出さない (音色パラメータの表示) は**足す**。FMDSP が持つが、ここで要らないもの (フロッピーの選曲の画面) は作らない。曲の選択は既存のファイル一覧と ←/→ のファイル送り。
+
+## 4. 拡張子の扱い
+
+調査 §2 の表に、RAG-System の実物 (ui-kit の `FILE_KIND_EXTENSIONS`・`media_types::FORMATS`・`ROM_SYSTEMS`) を突き合わせた結果 (2026-11-14 に grep)。
+
+- **ui-kit の側に 2 つの kind を足す**: `fmMusic` (専有: ほかの形式と競合しない拡張子) と `fmMusicShared` (共有: 内容で見分けてから claim する)。1 回の ui-kit の Release で、**実装の予定がある全部の拡張子**を入れる (段ごとに Release を切らない)。
+  実装前の拡張子は §3.1 のとおり**ビューアの表が通さない**ので、画面は変わらない。`fileIconRules.ts` (kind → アイコン) と、ui-kit の `isFmMusicFile` も要る。
+- **ui-kit のリポジトリでの変更と新しい Release が要る** (F1)。段の直前に**利用者の許可を確認**する。取り込みは `ui-kit-assets.manifest.json` の版の更新 (`scripts/assets-dist.py pin` + `scripts/vendor-packages.py write` + `pnpm install`)。
+
+| 拡張子 | 扱い | 理由 |
+| --- | --- | --- |
+| `.m2` `.mz` `.m26` `.m86` | **専有** (`fmMusic`、PMD。`.m26`/`.m86` は PMD か PLAY6 かが資料で食い違う (§2.1)。F2 で実ファイルとコードの判定で確かめ、同じエンジン `pmd` が中身を見て決める) | 競合なし |
+| **`.m`** | **共有** (`fmMusicShared`)。`sniff` が「PMD の構造」(先頭 1 バイトがチップ種で、続く 2 バイトのアドレスが範囲に収まる並び。98fmplayer の `pmd_data_init` の検査を TS に移す) のときだけ通す。通らなければ、今のとおりテキストで開く | `.m` は MATLAB/Objective-C のテキストでもある。ASCII のテキストは先頭が 0 や 1 でないので誤判定は小さい。**誤判定と取りこぼしを F2d で実ファイルの束で測る** (§8) |
+| `.opi` `.ovi` `.ozi` | 専有 (FMP) | 競合なし |
+| **`.mdx`** | **共有**。`sniff` は MXDRV のヘッダ (曲名のあと `0D 0A 1A`、PDX 名、`\0`、続くオフセット表) | `.mdx` は MDX (Markdown + JSX) のテキストでもある。テキストに 0x1A の並びは出ないので強い。F6 |
+| **`.dmf`** | **共有** (F10 まで claim しない)。DefleMask と X-Tracker の DMF が競合し、トラッカーの行 (libopenmpt) は `sniff` を持たず無条件に取る。F10 で**両方の行に `sniff` を持たせる** (X-Tracker は `DDMF`、DefleMask は zlib の先頭か `.DelekDefleMask.`) | 先に FM 側だけ足すと X-Tracker の DMF を奪う |
+| `.vgm` `.vgz` `.s98` `.gym` `.dro` `.xgm` | 専有 | 競合なし。`.vgz` は gzip だが `isGzipFile` は `.gz` だけ |
+| `.kss` `.mgs` `.mpk` `.mbm` `.opx` | 専有 | 競合なし。`.bgm` だけは**共有** (汎用の拡張子。F7 で MSX の判定を `sniff` にできるか確かめ、できなければ claim しない) |
+| `.nsf` `.nsfe` `.hes` `.gbs` `.spc` `.ay` `.sap` | 専有 | 競合なし (`.gbs` は `ROM_SYSTEMS` に無い。`ROM_SYSTEMS` の拡張子との重複は無いことを grep で確かめた) |
+| `.mub` `.mnd` `.nrd` | 専有 (F9 で実装するときだけ) | 競合なし |
+| `.fur` | 専有 (F10) | 競合なし |
+| 音色ファイル `.opm` `.tfi` `.dmp` `.y12` `.syx` (DX7 の 32 ボイス) | `.opm` `.tfi` `.dmp` `.y12` は専有 (F11)。**`.syx` は共有** (長さ 4104 と先頭 `F0 43 00 09`)。`.ins` `.bnk` は**claim しない** | `.ins` `.bnk` は他の形式 (AdLib・MIDI の音色など) でも使われる |
+| **`.pmd`** | **claim しない** | **MikuMikuDance のモデル** (ui-kit の `pmx` の kind に既にある `pmx`/`pmd`、バックエンドも `application/x-mmd-model`)。FM の PMD の曲は `.m` `.m2` `.mz` で、`.pmd` ではない (調査の表にも無い) |
+| **`.pps`** | **claim しない** | Office の `documents` (スライドショー) が持つ。PMD の `.pps` (SSG の PCM バンク) は曲ではなく**付属のデータ**で、単体で開く要が無い |
+| **`.imf`** | **claim しない** (行わない) | トラッカーの IMF (Imago Orpheus、libopenmpt) と競合し、id Software の IMF (OPL のログ) には**ヘッダの署名が無い** (type 0 は先頭が長さ 0)。見分ける根拠が弱い。OPL のログは DRO が担う |
+| `.ppc` `.p86` `.pzi` `.pvi` `.pdx` `.mwi` `.owi` `.pwi` | **claim しない** | 曲が名前で指す付属のデータ (§3.6)。PCM バンクを一覧して聴くビューアは、この方針の範囲に入れない |
+| `.muc` | claim しない (今のテキストのまま) | MUCOM88 の MML のソース (テキスト)。コンパイル済みの `.mub` を F9 で扱う |
+
+バックエンドの `media_types::FORMATS` (F12): 専有・共有で claim した拡張子に行を足す。**`convert()` は付けない** (ffmpeg の libgme は FM の細部と PMD・MDX・S98 を鳴らさず、サーバーの音とビューアの音が食い違うだけになる)。
+`Kind::Audio` のままだと `thumb()` (カバーアート) と `av_kind()` (索引・メディアのジョブ) に入る。使い手を F12 の最初に `grep` し、**新しい `Kind` (演奏データ) を足すか、`audio` の印で足りるか**を決める。
+曲名・作曲者・コメントは、ヘッダだけを読む**小さなパーサ** (Rust、境界検査つき、PMD のコメントは Shift_JIS) をコアに書き、メタデータのワーカーが rich metadata に載せる (GET は `{state}`)。外部の crate は足さない (PMD・FMP・S98・MDX・MUB の crate は無い。調査 §4)。
+サムネイルは作らない (FileIcon のまま)。全文検索は曲名・作曲者・メモの文字列だけ。パーサに渡す入力は信用しないので、F12 は ★ (境界検査・長さの上限・ファイルを壊した入力の試験)。
+
+## 5. 段 (進捗表)
+
+**状態の欄は、1 件直して検証が通ってから ✅ を付ける。先に書かない。**
+★ = 重い判断 (ライセンス・セキュリティ・CSP・利用者の許可) を含み、**レビュー役を付ける**段。
+実装は**各段を別の子に渡す**。各段の「子に渡す指示の骨子」は §6。
+
+| 段 | 内容 | 依存 | ★ | 状態 |
+| --- | --- | --- | --- | --- |
+| F0 | ビルドの足場: `emsdk` のビルド (LXD/docker・版固定)・`engines.json`・`notices.py`・束 (`fm-audio.tar.gz`) と `web-assets.manifest.json`・ソースの Release・**CSP と Worklet の実測用の小さな試験用の WASM** (音を 1 つ出す) | なし | ★ |  |
+| F1 | ui-kit に kind (`fmMusic` `fmMusicShared`) と拡張子を足し、Release を切る。RAG-System の取り込み (`fileIconRules`・manifest の版)。**Release の前に利用者の許可を確認** | なし | ★ |  |
+| F4 | リズムの代替サンプル: 合成スクリプト・ROM 互換イメージ (CC0)・任意の `ym2608_adpcm_rom.bin` の置き換えの口・画面の注記 | F0 | ★ |  |
+| F2 | PMD (§6 で 5 つに分ける)。F2a 98fmplayer のコアのラッパー・状態 API・再サンプル・オフラインの進め ・F2b 再生の骨組み (Worker / Worklet / `PlaybackAnchor` / 無音の時計 / secure context) ・F2c 画面 (FMDSP 風・音色パネル・ミュート/ソロ・キー・i18n・テーマ) ・F2d 付属ファイルと `Registry.tsx` の行 (`.m` の `sniff`) ・F2e チップの選び (libopna と ymfm の比較・LFO/SSG-EG・ADPCM) と PMD の欠け (PPS・P86・PPZ8・外部音色) | F0, F1, F4 | ★ (F2a・F2b・F2e) |  |
+| F2a | 98fmplayer のラッパー (C)・`fmdriver_work` の状態・`tonedata_*`・再サンプル・`renderTo`・ゴールデンの PCM | F0 | ★ |  |
+| F2b | Worker / AudioWorklet / MessageChannel / `epoch` / `PlaybackAnchor` の共有化 / 無音の仮の時計 / dev の表示 | F0, F2a | ★ |  |
+| F2c | 画面 (§3.7)・`palette.ts`・i18n (`preview.fmMusic.*`)・テーマ・スマホ・ショートカット・`.vw-*` | F2a, F2b |  |  |
+| F2d | `fmEngines.ts` のレジストリ・`Registry.tsx` の 1 行・`companions` と `relative` API・`.m` の `sniff`・付属が無いときの表示 | F1, F2a |  |  |
+| F2e | チップの選び: libopna (BSD-2) と ymfm (BSD-3) の**同じレジスタ列での比較**・LFO/SSG-EG の有無・SSG の作り方・PMD の欠けのパッチ (PPS・P86・PPZ8・外部音色)。比べた結果で**採るチップの核を決める** (決めるまでは libopna) | F2a, F4 | ★ |  |
+| F3 | FMP (`.opi` `.ovi` `.ozi`・`.pvi`/`.pzi`)。F2 のエンジンの行を足すだけ。FM 25 バイト・SSG 6 バイトの音色表 | F2 |  |  |
+| F5 | VGM/VGZ・S98・GYM・DRO (libvgm): コアを**チップごとに選ぶ** (OPN2→Nuked など。原音に近い順)・**YM2608 の ROM の表を自作のイメージに差し替えるパッチ**・レジスタから音色の再構成・`.vgz` の展開 | F0, F1, F4 | ★ |  |
+| F6 | MDX (`.mdx` + `.pdx`、mdxmini): `sniff`・PDX の付属・OPM の音色の再構成・YM2151 のコアの比較 (mdxmini 自前と Nuked-OPM) | F2 |  |  |
+| F7 | KSS ほか MSX (libkss、ISC): `.kss` `.mgs` `.mpk` `.mbm` `.opx`・`.bgm` の `sniff` の可否・OPLL の音色 | F2 |  |  |
+| F8 | GME 系 (NSF/NSFE/HES/SPC/GBS/AY/SAP): 音色の表は出さず、チャンネルの表とメーター・鍵盤 | F2 |  |  |
+| F9 | MUCOM88・FMP7・MNDRV/NRD: **ライセンスの判断が先** (Open MUCOM88 は CC BY-NC-SA で、GPL 系の許しの外。kuma4649 の C# 移植は GPL-3 で WASM にしにくい) | F2, F5 | ★ |  |
+| F10 | Furnace `.fur` と DefleMask `.dmf`: **まず実現性を測る** (`furnace` のエンジンを GUI 抜きでビルドできるか。公開された Web 版・ライブラリは見つからない)。測って無理なら「行わない」と理由を書いて閉じる。`.dmf` は両方の行に `sniff` を持たせる | F2, F5 | ★ |  |
+| F11 | 音色ファイルのビューア (`.opm` `.tfi` `.dmp` `.y12` と DX7 の `.syx`): 表示だけ (試聴は任意)。`ym-voice` の考え方 (ISC) と vgm2x の表 | F2c |  |  |
+| F12 | バックエンド: `FORMATS` の行・`Kind` の判断・ヘッダのパーサ (曲名・作曲者・メモ。Shift_JIS)・rich metadata・サムネイルなし | F1 | ★ |  |
+| F13 | 試験と検証 (全体): 本番ビルドの CSP の下で開く・ゴールデンの PCM・壊したファイルの試験・CDP の画面検証・実機 (HTTPS) の聴き取りの手順・番人 (§3.4 の①〜⑤)・docs/frontend-preview.md の表と説明・`prs/` | F2〜(実装した最後の段) | ★ |  |
+
+F2 は親の行で、F2a〜F2e の全部が ✅ になったら ✅ にする。F2 の中は上の順に並べず、依存の欄に従う。
+F3・F5〜F8 は F2 のエンジンの契約 (§3.2) を満たす別の WASM を足す段で、画面は共通。**F9〜F11 は実現性・ライセンスの判断が結果を変える**ので、段の最初に**実測または確認を 1 回**して、行うか行わないかを決める (行わないときは、その理由をこの文書の先頭に足して `done/` へ分ける)。
+
+## 6. 子に渡す指示の骨子
+
+各段を別の子に渡すときの、3〜5 行の骨子。子は会話の文脈を知らないので、**この文書と調査を読ませる**。
+
+- **F0**: `apps/fm-audio/` と `scripts/fm-audio/` を作る。LXD か docker の `emsdk` (版固定) で `build.sh` が試験用の WASM を作る。`engines.json`・`notices.py` (生成と `check`)・束と `web-assets.manifest.json` の行。
+  試験用の WASM を AudioWorklet・Worker で開き、**本番の CSP** (使い捨てのサーバー。記憶 `spa-csp-preview-frames`) の下で鳴る・`wasm-unsafe-eval` だけで足りる・`/libs/` のファイルの応答に CSP がどう付くか、を**実測して §8 に書く**。`-sDYNAMIC_EXECUTION=0` で `eval` が出ないことの検査も。
+- **F1**: `~/Desktop/ui-kit` の `fileExtensions.ts` に `fmMusic` と `fmMusicShared` を足し、`isFmMusicFile` と README を直す。試験 (拡張子の重複) を通す。**Release を切る前に親に止まって利用者の許可を待つ**。切ったら `ui-kit-assets.manifest.json` を `pin` し、`vendor-packages.py write`・`pnpm install`・`fileIconRules.ts` を更新。
+- **F4**: リズム 6 音の合成スクリプト (決定的。乱数は固定の種)・ROM 互換 8192 バイトの生成 (区間は ymfm の読み出しの口と libopna の読みから合わせる)・CC0 の表示・`relative` で `ym2608_adpcm_rom.bin` を引く口 (8192 バイト以外は捨てる)。音の確認は耳 (HTTPS の局所のサーバー) とスペクトルの図で、原音に近くないことを文書に書く。
+- **F2a**: 98fmplayer を固定したコミットで取り (BSD-2 の LICENSE と各サブディレクトリの表示を確かめる)、`fmdsp/` を**含めない**ラッパーを書く。状態 API・`tonedata_from_opna`・再サンプル (BSD のライブラリ)・`renderTo` (高速に進める速さを測る)・CC0 の曲でゴールデンの PCM。
+- **F2b**: Worker から AudioWorklet へ MessageChannel で PCM を送る。`PlaybackAnchor` を `midiTiming.ts` から共有の場所へ出す (MIDI の挙動を変えない。`midiTiming` の試験を通す)。`isSecureContext` が偽のとき再生を出さず、無音の仮の時計で状態だけを進める。`epoch` で古いブロックを捨てる。
+- **F2c**: §3.7 の画面。`.vw-*` の語彙・`palette.ts`・`useModalLayer`/`ShortcutModalScope` の規約・`src/shortcuts/` のレジストリ・i18n の ja/en・スマホの引き出し。ミュートに `aria-pressed`・`aria-label`+`title` (`controlNames.test.ts`)。dev では無音で進める状態の画面を撮る。
+- **F2d**: `fmEngines.ts`・`Registry.tsx` の 1 行 (`id: 'fm-music'`・`extensions` は ui-kit の kind から)・`companions(head)` の名前の絞り (§3.6)・`.m` の `sniff` を実ファイルの束で測る (誤判定・取りこぼし)。`relative` の大文字小文字を実測する。
+- **F2e**: 同じレジスタ列 (98fmplayer が書き出す S98) を libopna と ymfm に流し、LFO・SSG-EG・SSG・FM の出力を数値 (スペクトル・包絡) と耳で比べる。PMDWin の fmgen 系や QuuBee を**基準の聞き比べにだけ**使う (同梱しない)。測った事実は `research/open/` の別の文書に書き (§7)、その結果でこの方針の §8 と §5 を直して、採るコアを決める。パッチは PPS・P86 から。
+- **F3**: FMP の曲 (CC0 のもの) でゴールデンの PCM。エンジンの行 `fmp`・`.opi/.ovi/.ozi` と `.pvi/.pzi` の付属。FMP7 は対象外 (F9)。
+- **F5**: libvgm を固定したコミットで取り、**コアをチップごとに選んで表にする** (§3 のライセンスを `engines.json` に)。`fmopn_2608rom.h` の表を自作のイメージに差し替えるパッチを書き、成果物の検査 (⑤) を通す。S98 の文字列は Shift_JIS。`.vgz` は `DecompressionStream` か zlib かを測って決める。
+- **F6・F7・F8**: それぞれ mdxmini (GPL-2)・libkss (ISC・`kss-drivers` は別)・GME (LGPL-2.1) を固定したコミットで取り、ラッパー・`sniff`・`companions`・状態を契約に合わせる。F6 は YM2151 のコアを Nuked-OPM と比べる。ライセンス原文は `engines.json` に取り込む。
+- **F9**: 最初の 1 回は**判断の文書** (どのドライバをどのライセンスで取るか。NC-SA は許されるのか)。親に止まって利用者の確認を待ち、取れたものだけを F2 の契約で足す。取れないものは理由を書いて「行わない」。
+- **F10**: Furnace のエンジンだけを GUI 抜きで Emscripten のビルドにできるかを**測る** (CMake の分岐・ImGui への依存・サイズ)。無理なら理由を書いて閉じる。できれば `.fur`・`.dmf` をエンジンの行として足し、`.dmf` は X-Tracker 側の行にも `sniff` を足す。
+- **F11**: 音色ファイルのパーサ (TS・境界検査)・表示 (§3.7 の音色の表を再利用)。`.syx` の `sniff`。試聴は F2e で選んだチップの核を使えるときだけ。
+- **F12**: `media_types.rs` の `FORMATS` の行・`av_kind` などの使い手の調査から `Kind` を決める・ヘッダのパーサ (バイト列を信用しない・長さの上限・壊した入力の試験)・メタデータのワーカーとの接続。`encoding_rs` が既にあるかを先に確かめる (無ければ自前の Shift_JIS の表を足さず、デコードは画面の側だけにする)。
+- **F13**: 本番ビルドを使い捨てのサーバーで開いて各エンジンの再生・CSP・`relative` を確かめる。ゴールデンの PCM の更新手順・fuzz・CDP (`localhost` は secure context なので音の経路も開ける。記憶 `dev-app-isolated-cdp-check`)・番人の追加・docs の更新・`prs/` を書く。
+
+## 7. 画面・コード・文書の規約 (守ること)
+
+- コードのコメントから文書を指すときは**ファイル名だけ** (`fm-music-viewer-2026-11-14.md`)。パスは書かない。
+- 1 段直して検証が通るごとに、この文書の §5 の表に ✅ を付ける。進捗は先書きしない。実装した段の記録は `prs/` に 1 つずつ書き、文書は同じコミットで push する。
+- 段を終えたあと、**調査の新しい事実** (測った速さ・見つかった実ファイルの性質など) は調査の追記ではなく、`research/open/` に別の文書として書く (調査は事実、方針は判断)。この方針の判断が変わったら、この文書を直し、変えた理由を §8 か本文に 1 行残す。
+- 全部の段が ✅ になったら `plan/done/` へ移す。「行わない」と決めた段 (F9〜F11 など) は、表の状態に「行わない」と書き、この文書の先頭に理由を足す (✅ ではなく「行わない」で表の全項目が埋まれば `done/` へ移せる)。一部だけ済んで残りを続けるときは、CLAUDE.md の規約どおり分ける (済んだ側が元の名前、残りは `<元の slug>-remaining-日付.md` を `open/` に)。
+- 新しい形式の拡張子を足すたびに、`ROM_SYSTEMS` と ui-kit の表と `FORMATS` を grep し、重なりを `registry.test.ts` の重複スナップショットで固定する (`.gb` の先例。記憶 `preview-extension-conflicts`)。
+- 依存を増やさない: Worker と Worklet は TS/JS の自前、ビルドの道具は `scripts/fm-audio/` と `apps/fm-audio/` に閉じる。npm の依存は足さない。
+
+## 8. 未確認のことと、方針で実測する点
+
+調査 §9 の未確認と、この方針が前提にしている【推】。**判断が変わりうる**ものを先に並べる。
+
+| 点 | 確かめる段 | 結果が変えるもの |
+| --- | --- | --- |
+| **本番の CSP の下で AudioWorklet のモジュールと、WASM を持つ Worker が動くか**。`/libs/` の応答に Caddy がどの CSP を付けるか (worker にはそのスクリプトの応答の CSP が効く) | F0 | 動かなければ `/libs/fm-audio/` の応答の CSP を Caddy の規則に足す (STEP の先例)。`-sDYNAMIC_EXECUTION=0` で足りるはず |
+| `relative` API が**大文字小文字を区別するか** | F2d | 区別するなら §3.6 の試す順を使う。区別しないなら 1 回で足りる |
+| `.m` の `sniff` の**誤判定と取りこぼし** (実ファイルの束と、MATLAB/Objective-C のテキスト) | F2d | 誤判定が出れば構造の検査を厳しくする。取りこぼしが多ければ「`.m` は claim しない」に戻す |
+| 98fmplayer の**ドライバとチップの結び目** (レジスタ書き込みの口が libopna 固定か、ymfm に差し替えられるか) | F2a・F2e | 固定なら F2e の比較は、ドライバの出す S98 を別のコアに流す形でしか行えず、ドライバの内側のチップの置き換えは**パッチ**の仕事になる |
+| libopna が **ハードウェア LFO・SSG-EG に未対応** (調査 §3)。ymfm は持つ。聞こえる差がどれだけか | F2e | ymfm に替えるか、libopna に LFO を足すか、そのままか |
+| `renderTo` の**高速に進める速さ** (シークの待ち時間) | F2a | 遅ければ途中の状態を節目ごとに保存する (チェックポイント) 作りにする |
+| COOP/COEP を RAG-System の Caddy が出しているか | F0 | この設計は SharedArrayBuffer を使わないので結果は設計を変えない (記録のため) |
+| `98fmplayer` の**各サブディレクトリのライセンス** (フォント・`tonedata`・`libopna`・`fmdriver`) と、再サンプルのライブラリの原文 | F0・F2a | 異なる条件があれば `engines.json` に別の行を作り、画面にも出す |
+| PMD の PCM 名 (`.ppc` など) と曲名・コメントの**ヘッダの位置** (98fmplayer の `get_comment` までしか読んでいない) | F2a・F12 | `companions(head)` と F12 のパーサの前提 |
+| libvgm の**コアごとのライセンス**と YM2608 を ROM 抜きで鳴らす道 | F5 | 表の埋め込みの差し替えの形 (パッチの範囲) |
+| mdxmini の元の **mdxplay の原ライセンス**・libkss の `kss-drivers` の条件・GME の MAME の YM2612 を選ぶと GPL になる点 | F6・F7・F8 | `engines.json` の行と、画面の表示 |
+| Furnace のエンジンの Emscripten ビルドの可否 | F10 | 行うか行わないか |
+| MUCOM88 の取れるドライバとライセンス | F9 | 行うか行わないか |
+| FMDSP の配布物の中の文書・Windows 版の有無・画面の細部 | F2c | 画面の配置の細部。無くても §3.7 で決められる |
+| 98fmplayer・pmdmini-rs などの**実機との差の客観的な比較**は見つからず | F2e | 比較は同じレジスタ列を別のコアに流して行い、実機との差は主張しない |
+
+**音の確認の方法** (原音に近いかは基準の録音が無いので、次の 3 つで固める):
+(1) **再現性**: CC0 の曲 (PMD・FMP は 98fmplayer-webasm の試験にあるもの。CC0 なので写してよい)・自作の小さな曲で、WASM の出力の PCM をハッシュで固定する (ゴールデン)。コアの更新で音が変わったことに気づける。
+(2) **相互比較**: 同じ曲を別の実装 (PMDWin 系・libvgm・ymfm・QuuBee) で鳴らしたものとスペクトル・包絡で比べる (F2e・F5・F6)。差を数値で記録し、実機との差は主張しない。
+(3) **耳**: HTTPS (使い捨ての局所のサーバー) で鳴らし、利用者が聴く。リズム・ADPCM・SSG と FM のバランスは耳で見る項目として、F13 の手順に入れる。
+
+## 9. 利用者に確認が要ること (段の前に止まる所)
+
+1. **ui-kit の Release (F1)**。ui-kit のリポジトリへの変更と Release の作成。段の直前に許可を取る。1 回の Release に、実装予定の全部の拡張子を入れてよいか。
+2. **`fm-audio` の束とソースの Release (F0)** を RAG-System のリポジトリに上げること (`scripts/assets-dist.py upload`)。
+3. **リズムの扱い (F4)**: 合成で作る・ROM 互換のイメージにする・曲と同じフォルダの `ym2608_adpcm_rom.bin` を**任意**で読む、の 3 点。
+4. **外のコードへの依存のしかた**: `98fmplayer-webasm` に依存せず、98fmplayer (BSD-2) を自前のラッパーでビルドする。移植側のコードを写す場合は、先に作者に LICENSE を確かめる。
+5. **98fmplayer へのパッチ** (PPS・P86・PPZ8・外部音色)。BSD-2 なので変更してよい。上流に返すかは利用者の判断。
+6. **libvgm の YM2608 の ROM の表を、ビルドのパッチで自作のイメージに差し替える** (F5)。
+7. **MUCOM88 (F9)** のライセンス (Open MUCOM88 は CC BY-NC-SA 4.0)。許す範囲を決めてもらう。
+8. **claim しない拡張子**: `.pmd` (MMD のモデル)・`.pps` (Office)・`.imf`・付属のバンク。これでよいか。
+9. **ライセンスの原文を確かめられない所**: PMDWin 系 (使わない方針だが記録のため)・98fmplayer-webasm の移植側 (LICENSE が無い。写さない前提)・libvgm のコアごと・mdxmini の原ライセンス。確かめられない所は `engines.json` の行を作らず、その形式を足さない。
+10. **ドット字形のフォント**を使うか (Shinonome は Public Domain と調査にあるが、原文は未確認)。
