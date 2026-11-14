@@ -435,7 +435,7 @@ pub struct AiRouterStatus {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AiRouterServiceStatus {
     /// `llm`, `embedding`, `whisper`, `ocr`, `faces`, `clip`, `tts`,
-    /// `separation`, `upscale`, `image-gen`, `music`.
+    /// `separation`, `upscale`, `image-gen`, `music`, `search`.
     pub kind: String,
     /// `unavailable`: the token may use no row of it.
     #[cfg_attr(test, ts(type = "'up' | 'down' | 'unknown' | 'unavailable'"))]

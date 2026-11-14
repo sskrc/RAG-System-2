@@ -2508,7 +2508,8 @@
                     "separation": "Audio separation",
                     "upscale": "Upscaling",
                     "image-gen": "Image generation",
-                    "music": "Music generation"
+                    "music": "Music generation",
+                    "search": "Web search"
                 }
             }
         },

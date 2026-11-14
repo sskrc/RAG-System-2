@@ -525,6 +525,15 @@ export default defineConfig(({ mode }) => {
         // Vite's dep optimizer rewrites that URL into the deps cache, where the
         // worker file is not emitted, leaving image loads stuck indefinitely.
         '@cornerstonejs/dicom-image-loader',
+        // The chat's and the kit's packages are TypeScript sources that the
+        // install puts in node_modules. Prebundled, each subpath the app
+        // imports becomes a copy of its own, while the package's own files import
+        // each other by relative paths and load the raw file: two instances of
+        // chatHost.ts, two ChatHostContexts, and "useChatHost must be used within
+        // a ChatHostContext.Provider" (ai-chat-s4-fixes-2026-11-14.md). Left out
+        // they are served as the sources they are, one copy each.
+        '@sskrc/chat-ui',
+        '@sskrc/ui-kit',
       ],
       include: [
         '@cornerstonejs/codec-libjpeg-turbo-8bit',
@@ -541,6 +550,28 @@ export default defineConfig(({ mode }) => {
         'inherits',
         'gerber-to-svg',
         'pcb-stackup',
+        // What the two packages' sources import and the app does not. A package
+        // that the install puts in node_modules is a dependency to Vite, so its
+        // imports are not scanned; left alone they are served as they are, and
+        // the CommonJS ones (style-to-js, under react-markdown) fail in the
+        // browser with "does not provide an export named 'default'", which
+        // opened no chat tab in dev (ai-chat-s4-fixes-2026-11-14.md). The
+        // `a > b` form is b as a's own install resolves it. The build does not
+        // need them (rollup converts CommonJS itself); a test holds this list to
+        // the packages' dependencies (chatDevDeps.test.ts).
+        '@sskrc/ui-kit > highlight.js/lib/common',
+        '@sskrc/ui-kit > plantuml-encoder',
+        '@sskrc/ui-kit > react-markdown',
+        '@sskrc/ui-kit > rehype-katex',
+        '@sskrc/ui-kit > rehype-raw',
+        '@sskrc/ui-kit > rehype-sanitize',
+        '@sskrc/ui-kit > remark-cjk-friendly',
+        '@sskrc/ui-kit > remark-cjk-friendly-gfm-strikethrough',
+        '@sskrc/ui-kit > remark-directive',
+        '@sskrc/ui-kit > remark-emoji',
+        '@sskrc/ui-kit > remark-gfm',
+        '@sskrc/ui-kit > remark-math',
+        '@sskrc/chat-ui > abcjs',
       ],
     },
     server: {

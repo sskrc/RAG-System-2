@@ -108,6 +108,14 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
         WorkerSpec::new("chat-upload-sweep", Kind::Restartable, with!(api, |api| {
             crate::ai_chat::run_staged_upload_sweeper(api.chat_context())
         })),
+        // The turns the last process left running on the chat server are stopped
+        // (the rows they were writing were marked at the start).
+        // The turns are listed now, before the API serves: the ones it starts
+        // are not the ones to stop.
+        WorkerSpec::new("chat-interrupted-turns", Kind::Once, {
+            let (chat, left) = (api.chat_context(), crate::ai_chat::turns_left_running(&api.chat_context()));
+            move || crate::ai_chat::stop_interrupted_turns(chat.clone(), left.clone())
+        }),
         // Users the directory no longer has are logged out (SC-33).
         WorkerSpec::new("departed-sessions", Kind::Restartable, with!(api, |api| {
             crate::api::auth::sweep_departed_sessions(api)

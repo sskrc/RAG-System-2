@@ -2508,7 +2508,8 @@
                     "separation": "音源の分離",
                     "upscale": "高解像度化",
                     "image-gen": "画像の生成",
-                    "music": "音楽の生成"
+                    "music": "音楽の生成",
+                    "search": "Web 検索"
                 }
             }
         },

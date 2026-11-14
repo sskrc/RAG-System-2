@@ -136,19 +136,30 @@ pub(super) async fn read_text(file: &ChatFile, max_chars: usize) -> Result<Strin
         || file.name.ends_with(".json");
     if !is_text {
         if let Some(kind) = super::media_kind::media_kind_of(&file.name, Some(&file.mime)) {
-            return Ok(format!(
-                "{} は{}のファイルです。中身は media_transcript{} に {} を渡すと読めます。",
-                file.name,
-                if kind == super::media_kind::MediaKind::Video { "動画" } else { "音声" },
-                if kind == super::media_kind::MediaKind::Video { " / video_frames" } else { "" },
-                file.reference(),
-            ));
+            let probe = crate::common::media_probe::probe_media(&file.path).await;
+            return Ok(media_pointer(&file.name, kind, &file.reference(), probe.as_ref()));
         }
         if file.kind == "image" || file.mime.starts_with("image/") {
             return Ok(format!("{} は画像です。中身は open_original_file に {} を渡すと見られます。", file.name, file.reference()));
         }
     }
     read_text_file_blocking(&file.path, max_chars).map_err(ToolError::from)
+}
+
+/// What `read_file` says of a recording or a video: its words are not in its
+/// bytes, so the tools that read it are named. A video the probe found no sound
+/// in has nothing for `media_transcript` to write, and says so, instead of the
+/// transcript failing without a reason (ai-chat-s4-fixes-2026-11-14.md).
+fn media_pointer(name: &str, kind: super::media_kind::MediaKind, reference: &str, probe: Option<&crate::common::media_probe::MediaProbe>) -> String {
+    use super::media_kind::MediaKind;
+    if kind == MediaKind::Video && probe.is_some_and(|probe| probe.has_video() && probe.audio_codec.is_none()) {
+        return format!("{name} は動画のファイルで、音声がありません (media_transcript で読めるものはありません)。場面は video_frames に {reference} を渡すと見られます。");
+    }
+    format!(
+        "{name} は{}のファイルです。中身は media_transcript{} に {reference} を渡すと読めます。",
+        if kind == MediaKind::Video { "動画" } else { "音声" },
+        if kind == MediaKind::Video { " / video_frames" } else { "" },
+    )
 }
 
 /// `open_original_file` for a file of the conversation: a picture is shown
@@ -351,6 +362,22 @@ mod tests {
         let said = read_text(&recording, 100).await.unwrap();
         assert!(said.contains("media_transcript") && said.contains(&recording.reference()), "{said}");
         let _ = std::fs::remove_dir_all(pool);
+    }
+
+    #[test]
+    fn a_video_without_sound_is_not_sent_to_the_transcript() {
+        use super::super::media_kind::MediaKind;
+        use crate::common::media_probe::MediaProbe;
+        let silent = MediaProbe { duration: Some(3.0), video: Some((320, 240, "h264".into())), ..Default::default() };
+        let said = media_pointer("clip.mp4", MediaKind::Video, "chat:file_1", Some(&silent));
+        assert!(said.contains("音声がありません") && said.contains("video_frames に chat:file_1") && !said.contains("media_transcript に"), "{said}");
+        let sound = MediaProbe { audio_codec: Some("aac".into()), ..silent.clone() };
+        for probe in [Some(&sound), None] {
+            let said = media_pointer("clip.mp4", MediaKind::Video, "chat:file_1", probe);
+            assert!(said.contains("media_transcript / video_frames に chat:file_1") && !said.contains("音声がありません"), "{said}");
+        }
+        // A recording is never told it has no sound by this: it is the probe of a video that says so.
+        assert!(media_pointer("a.mp3", MediaKind::Audio, "chat:file_2", Some(&MediaProbe::default())).contains("media_transcript に chat:file_2"));
     }
 
     /// A document of the conversation reads as its words; one that gives none

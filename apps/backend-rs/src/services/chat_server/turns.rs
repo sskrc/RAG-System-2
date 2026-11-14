@@ -1,4 +1,4 @@
-//! The turns (`docs/chat-protocol.md` 3 and 4): the app starts one with the
+//! The turns (ai-chat's `chat-protocol.md` 3 and 4): the app starts one with the
 //! conversation so far, reads its events as they come, answers the calls the
 //! server makes of the app's own tools (`host_tool_call`), sends the user's
 //! decision on a card, and stops it.

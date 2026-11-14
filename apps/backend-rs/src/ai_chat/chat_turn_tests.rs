@@ -1117,3 +1117,156 @@ async fn the_sweep_for_secrets_in_a_process_of_its_own() {
     }
     let _ = std::fs::remove_dir_all(&pool);
 }
+
+/// A card of `save_chat_files` runs: by the click, and by the chat server's own
+/// `Execute` (a turn that skips the confirmation). The call names ids and the
+/// card saves them where it said, the folder the screen had open when the call
+/// named none. The arguments are the call's in both phases, so the mark of the
+/// card with other ids runs nothing (`Issued`).
+#[tokio::test]
+async fn a_card_of_save_chat_files_saves_what_it_showed() {
+    let fake = FakeChatServer::start().await;
+    let (state, pool) = test_chat_with_pool();
+    let _floor = crate::common::disk_floor::FloorForTest::set(1);
+    let (state, _) = chat_with(&fake, state).await;
+    let (turn, sent, made) = super::chat_files::test_conversation(&state, BOB, ("memo.txt", "text/plain", b"hello"), ("chart.png", "image/png", b"png")).await;
+    let session = turn.session_id.clone();
+    let folder_uuid = lookup_path(&state, "/bob", BOB).unwrap().file_uuid.clone();
+    let saved = |name: &str| state.app.metadata.lookup(100, name).unwrap().is_some();
+
+    // The click: the call named no folder, and the screen had `/bob` open.
+    let arguments = json!({"ids": [format!("chat:{made}")]});
+    fake.plan(vec![
+        started(),
+        Step::Call(json!({"type": "host_tool_call", "call_id": "c1", "name": "save_chat_files", "arguments": arguments, "phase": "preview"})),
+        Step::CardOf { call_id: "c1".into(), operation_id: "op1".into() },
+        ended("waiting_approval", "保存します", json!([])),
+    ]);
+    let mut asked = request(&session, "図を保存して");
+    asked.selected_file_id = Some(folder_uuid);
+    let events = run_turn(&state, asked).await;
+    let card = events.iter().find_map(|event| event.get("pending_operation")).expect("the card");
+    assert_eq!((card["kind"].as_str(), card["target"]["path"].as_str()), (Some("save_chat_files"), Some("/bob")), "{card}");
+    assert_eq!(card["arguments"], arguments, "the card's arguments are the call's");
+    assert!(card["preview"]["summary"].as_str().unwrap().contains("chart.png"), "{card}");
+    assert!(!saved("chart.png"), "nothing is saved before the click");
+    let result = run_operation(state.clone(), BOB, ExecuteOperationRequest { operation: json!({"operation_id": "op1"}) }, None).await.expect("the click saves");
+    assert_eq!((result["uploaded_count"].as_u64(), result["uploaded"][0]["path"].as_str()), (Some(1), Some("/bob/chart.png")), "{result}");
+    assert!(saved("chart.png"), "in the folder the card named, not the root");
+    assert!(state.app.metadata.lookup(ROOT_INODE, "chart.png").unwrap().is_none());
+
+    // The chat server's own `Execute`, with the mark and the arguments of the call.
+    let arguments = json!({"ids": [sent], "parent_path": "/bob"});
+    let call = |id: &str, phase: &str, arguments: &Value| json!({"type": "host_tool_call", "call_id": id, "name": "save_chat_files", "arguments": arguments, "phase": phase});
+    fake.plan(vec![
+        started(),
+        Step::Call(call("p1", "preview", &arguments)),
+        // The mark of p1, naming another file.
+        Step::CallRef(call("e1", "execute", &json!({"ids": [made], "parent_path": "/bob"})), "p1".into()),
+        Step::CallRef(call("e2", "execute", &arguments), "p1".into()),
+        Step::CallRef(call("e3", "execute", &arguments), "p1".into()),
+        ended("done", "保存しました", json!([])),
+    ]);
+    run_turn(&state, request(&session, "メモも保存して")).await;
+    let answer = fake.answer_of("e2").unwrap();
+    assert_eq!((answer["status"].as_str(), answer["data"]["uploaded"][0]["path"].as_str()), (Some("done"), Some("/bob/memo.txt")), "{answer}");
+    for refused in ["e1", "e3"] {
+        assert_eq!(fake.answer_of(refused).unwrap()["status"], "failed", "{refused}");
+    }
+    let folder = lookup_path(&state, "/bob", BOB).unwrap();
+    let names: Vec<String> = list_children_as_values(&state, &folder, BOB, 50).await.unwrap().iter().map(|child| child["name"].as_str().unwrap_or_default().to_string()).collect();
+    assert_eq!(names.len(), 2, "one copy of each, and no second run: {names:?}");
+    let _ = std::fs::remove_dir_all(pool);
+}
+
+/// A turn is on the record of the running ones from its start to the end of its
+/// stream, with the message it writes: a restart finds what it left.
+#[tokio::test]
+async fn a_running_turn_is_on_the_record_until_its_stream_ends() {
+    let (fake, state, session) = fresh().await;
+    fake.plan(vec![started(), said("途中"), Step::UntilStopped, ended("stopped", "途中", json!([]))]);
+    let (tx, mut rx) = mpsc::channel(512);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let control = Control { stop: stop.clone(), alive: None };
+    let turn = tokio::spawn(super::chat_turn::run(state.clone(), BOB, request(&session, "長い話"), None, tx, control));
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("a draft came").expect("the stream is open");
+        if event["type"] == "draft_token" {
+            break;
+        }
+    }
+    let store = &state.app.ai_chat_store;
+    let running = store.running_turns().unwrap();
+    assert_eq!(running.len(), 1, "{running:?}");
+    assert_eq!(running[0].1, BOB);
+    // The sweep of a start-up marks the message the turn was writing, found by
+    // the record and not by its `streaming`: a continuation after a card writes
+    // into a row that is `complete` until it ends.
+    let answer = store.list_messages(&session).unwrap()[1].id.clone();
+    store.finish_message(&answer, &crate::stores::ai_chat_store::MessageCompletion { content: "カードの前の答え".into(), status: Some(MessageStatus::Complete), ..Default::default() }).unwrap();
+    let swept = store.sweep_orphan_streaming(super::RESTART_NOTE).unwrap();
+    assert_eq!(swept, 1);
+    let marked = &store.list_messages(&session).unwrap()[1];
+    assert!(marked.content.starts_with("カードの前の答え") && marked.content.contains("再起動") && marked.status == MessageStatus::Stopped, "{marked:?}");
+    stop.cancel();
+    tokio::time::timeout(Duration::from_secs(10), turn).await.expect("the turn ended soon after the stop").unwrap();
+    assert!(store.running_turns().unwrap().is_empty(), "the end of the stream takes it off the record");
+}
+
+/// A restart in the middle of a turn: the turn the old process left running on
+/// the chat server is stopped (under a short token of its user's, made anew),
+/// the message it was writing says why it stopped, and the record is cleared.
+#[tokio::test]
+async fn a_restart_stops_the_turn_it_cut_off() {
+    let (fake, state, session) = fresh().await;
+    let store = &state.app.ai_chat_store;
+    let (message, _) = store.append_message(&session, BOB, MessageRole::Assistant, "", None, MessageStatus::Streaming, false).unwrap();
+    store.begin_running_turn("turn_7", BOB).unwrap();
+    store.attach_running_turn("turn_7", &message).unwrap();
+    // The turns of a process that is serving already are not the ones left.
+    let left = super::turns_left_running(&state);
+    store.begin_running_turn("turn_8", BOB).unwrap();
+    assert_eq!(left, vec![("turn_7".to_string(), BOB)]);
+    assert_eq!(store.sweep_orphan_streaming(super::RESTART_NOTE).unwrap(), 1);
+    let rows = store.list_messages(&session).unwrap();
+    assert_eq!((rows[0].status, rows[0].content.as_str()), (MessageStatus::Stopped, super::RESTART_NOTE));
+
+    super::interrupted::stop_left_turns(&state, left, 3, Duration::from_millis(1)).await;
+    assert_eq!(fake.script.lock().stopped_turns, ["turn_7"]);
+    assert_eq!(store.running_turns().unwrap(), vec![("turn_8".to_string(), BOB)], "only the one stopped is taken off the record");
+    let stopped_by = fake.script.lock().seen.iter().filter(|(route, _)| route.contains("stop")).count();
+    assert_eq!(stopped_by, 1);
+}
+
+/// A chat server that cannot be reached is asked again, and the record is given
+/// up when it never answers; one that is not set has nothing to stop.
+#[tokio::test]
+async fn a_turn_that_cannot_be_stopped_is_given_up_on() {
+    let (fake, state, _) = fresh().await;
+    let store = &state.app.ai_chat_store;
+    store.begin_running_turn("turn_9", BOB).unwrap();
+    // The chat server is not there.
+    state
+        .app
+        .settings
+        .save(&crate::common::settings::SettingsLayer { ai_chat_url: Some(crate::common::settings::ServiceUrl::new("http://127.0.0.1:9")), ..Default::default() })
+        .unwrap();
+    super::interrupted::stop_left_turns(&state, vec![("turn_9".to_string(), BOB)], 2, Duration::from_millis(1)).await;
+    assert!(store.running_turns().unwrap().is_empty(), "given up on after the tries");
+    assert!(fake.script.lock().stopped_turns.is_empty());
+
+    store.begin_running_turn("turn_10", BOB).unwrap();
+    state.app.settings.save(&crate::common::settings::SettingsLayer { ai_chat_token: Some(String::new()), ..Default::default() }).unwrap();
+    super::interrupted::stop_left_turns(&state, vec![("turn_10".to_string(), BOB)], 2, Duration::from_millis(1)).await;
+    assert!(store.running_turns().unwrap().is_empty(), "no chat server is set: nothing to stop");
+}
+
+/// The rules the app puts among the turn's own say where a folder's file goes
+/// when a tool of the chat server's takes it (`run_code`'s `input_files`): the
+/// chat server cannot open a path of ours, so the file is made the
+/// conversation's first. The tool's own description is the chat server's.
+#[test]
+fn the_rules_send_a_folders_file_to_run_code_through_copy_to_chat() {
+    let rules = super::chat_turn::base_rules().rules.join("\n");
+    assert!(rules.contains("run_code") && rules.contains("copy_to_chat") && rules.contains("chat:<id>"), "{rules}");
+}

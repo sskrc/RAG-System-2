@@ -19,7 +19,7 @@ const JSON_MAX_BYTES: usize = 64 * 1024 * 1024;
 /// The body of a failed response, which is read for its code only.
 const ERROR_BODY_MAX_BYTES: usize = 64 * 1024;
 
-/// The header a call names its end user by (`docs/chat-protocol.md` 2.3).
+/// The header a call names its end user by (ai-chat's `chat-protocol.md` 2.3).
 pub(super) const END_USER_HEADER: &str = "x-ai-end-user";
 
 /// The chat server at an address, asked with a token: the app's own (`aic_`), or a

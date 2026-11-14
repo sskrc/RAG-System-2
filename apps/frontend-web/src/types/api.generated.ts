@@ -378,7 +378,7 @@ export type PinnedSetting = { key: string, env: string, };
 export type AiRouterServiceStatus = { 
 /**
  * `llm`, `embedding`, `whisper`, `ocr`, `faces`, `clip`, `tts`,
- * `separation`, `upscale`, `image-gen`, `music`.
+ * `separation`, `upscale`, `image-gen`, `music`, `search`.
  */
 kind: string, 
 /**

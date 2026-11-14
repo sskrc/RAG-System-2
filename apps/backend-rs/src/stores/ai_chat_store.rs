@@ -1310,14 +1310,58 @@ impl AiChatStore {
             .optional()?)
     }
 
-    /// Rows left `streaming` by a crash: nothing is going to finish them.
-    pub fn sweep_orphan_streaming(&self) -> StoreResult<usize> {
-        let conn = self.writer();
-        let swept = conn.execute(
-            "UPDATE ai_chat_messages SET status = 'stopped' WHERE status = 'streaming'",
-            [],
+    /// The turns this process is reading from the chat server, so that a
+    /// restart can stop what it left running there (`ai_chat_running_turns`).
+    /// A turn that is followed on (the decision on a card) is the same turn.
+    pub fn begin_running_turn(&self, turn_id: &str, owner_uid: u32) -> StoreResult<()> {
+        self.writer().execute(
+            "INSERT INTO ai_chat_running_turns (turn_id, owner_uid, started_at) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(turn_id) DO UPDATE SET owner_uid = excluded.owner_uid, started_at = excluded.started_at",
+            params![turn_id, owner_uid as i64, crate::common::util::unix_now_secs_i64()],
         )?;
-        Ok(swept)
+        Ok(())
+    }
+
+    /// The message a running turn writes, once it is opened.
+    pub fn attach_running_turn(&self, turn_id: &str, message_id: &str) -> StoreResult<()> {
+        self.writer().execute("UPDATE ai_chat_running_turns SET message_id = ?2 WHERE turn_id = ?1", params![turn_id, message_id])?;
+        Ok(())
+    }
+
+    /// The turn's stream is over (it ended, or it was stopped): it is not this
+    /// process's to stop any more.
+    pub fn end_running_turn(&self, turn_id: &str) -> StoreResult<()> {
+        self.writer().execute("DELETE FROM ai_chat_running_turns WHERE turn_id = ?1", params![turn_id])?;
+        Ok(())
+    }
+
+    /// (the turn, its user) of each turn a process left running.
+    pub fn running_turns(&self) -> StoreResult<Vec<(String, u32)>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare("SELECT turn_id, owner_uid FROM ai_chat_running_turns ORDER BY started_at, turn_id")?;
+        let turns = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as u32)))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(turns)
+    }
+
+    /// Rows nothing is going to finish: the message a turn that was running
+    /// when the process died was writing, and any row left `streaming`. Each
+    /// is `stopped`, and says so in its words (`note`) after what it had, so
+    /// the conversation shows why the answer is not there.
+    pub fn sweep_orphan_streaming(&self, note: &str) -> StoreResult<usize> {
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        let mark = "UPDATE ai_chat_messages SET status = 'stopped', updated_at = ?2, \
+                    content = CASE WHEN content = '' THEN ?1 ELSE content || char(10) || char(10) || ?1 END";
+        let now = crate::common::util::unix_now_secs_i64();
+        // A continuation after a card writes into the row that asked for the
+        // card, which is `complete` until it ends.
+        let swept = tx.execute(
+            &format!("{mark} WHERE id IN (SELECT message_id FROM ai_chat_running_turns WHERE message_id IS NOT NULL) AND status <> 'stopped'"),
+            params![note, now],
+        )?;
+        let streaming = tx.execute(&format!("{mark} WHERE status = 'streaming'"), params![note, now])?;
+        tx.commit()?;
+        Ok(swept + streaming)
     }
 
     // ---------------------------------------------------------------
@@ -2204,10 +2248,41 @@ mod tests {
                 false,
             )
             .unwrap();
-        assert_eq!(store.sweep_orphan_streaming().unwrap(), 1);
-        assert_eq!(
-            store.list_messages(&session.id).unwrap()[0].status,
-            MessageStatus::Stopped
-        );
+        assert_eq!(store.sweep_orphan_streaming("(中断)").unwrap(), 1);
+        let rows = store.list_messages(&session.id).unwrap();
+        assert_eq!((rows[0].status, rows[0].content.as_str()), (MessageStatus::Stopped, "(中断)"));
+    }
+
+    /// A restart says why a turn has no answer: the message it was writing is
+    /// `stopped` with the note after the words it had, whether it was still
+    /// `streaming` or the continuation of a card's row (`complete` until it
+    /// ends), and a message that is not a running turn's is left as it is.
+    #[test]
+    fn a_restart_marks_the_message_a_running_turn_was_writing() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        let make = |content: &str, status| store.append_message(&session.id, 1000, MessageRole::Assistant, content, None, status, false).unwrap().0;
+        let opened = make("", MessageStatus::Streaming);
+        let continued = make("カードの前の答え", MessageStatus::Complete);
+        let finished = make("終わった答え", MessageStatus::Complete);
+        store.begin_running_turn("turn_a", 1000).unwrap();
+        store.attach_running_turn("turn_a", &opened).unwrap();
+        store.begin_running_turn("turn_b", 2000).unwrap();
+        store.attach_running_turn("turn_b", &continued).unwrap();
+        // Not opened yet: nothing to mark, and it is still there to stop.
+        store.begin_running_turn("turn_c", 1000).unwrap();
+        assert_eq!(store.sweep_orphan_streaming("(中断)").unwrap(), 2);
+        let rows: std::collections::HashMap<_, _> = store.list_messages(&session.id).unwrap().into_iter().map(|row| (row.id.clone(), row)).collect();
+        assert_eq!((rows[&opened].status, rows[&opened].content.as_str()), (MessageStatus::Stopped, "(中断)"));
+        assert_eq!((rows[&continued].status, rows[&continued].content.as_str()), (MessageStatus::Stopped, "カードの前の答え\n\n(中断)"));
+        assert_eq!((rows[&finished].status, rows[&finished].content.as_str()), (MessageStatus::Complete, "終わった答え"));
+        // Started in the same second: in the order of their ids.
+        assert_eq!(store.running_turns().unwrap(), vec![("turn_a".to_string(), 1000), ("turn_b".to_string(), 2000), ("turn_c".to_string(), 1000)]);
+        // Sweeping again marks nothing twice.
+        assert_eq!(store.sweep_orphan_streaming("(中断)").unwrap(), 0);
+        store.end_running_turn("turn_a").unwrap();
+        store.end_running_turn("turn_b").unwrap();
+        store.end_running_turn("turn_c").unwrap();
+        assert!(store.running_turns().unwrap().is_empty());
     }
 }

@@ -4,11 +4,10 @@
 
 use super::*;
 
-/// The folder the files go into: the call's `parent_path`, else the
-/// folder the user has open. It must be there and the user's to write,
-/// said before a card asks for a click that would fail.
-async fn output_folder(state: &ServerChat, uid: u32, args: &Value, selected_parent_path: &str) -> Result<(Arc<Inode>, String), ToolError> {
-    let asked = field_str(args, "parent_path").unwrap_or(selected_parent_path);
+/// The folder the files go into, by its path. It must be there and the
+/// user's to write, said before a card asks for a click that would fail, and
+/// looked at again when the card runs.
+async fn output_folder(state: &ServerChat, uid: u32, asked: &str) -> Result<(Arc<Inode>, String), ToolError> {
     let path = normalize_virtual_path(if asked.trim().is_empty() { "/" } else { asked });
     let folder = resolve_inode_by_path(state, &path, uid).await?;
     if folder.kind != FileKind::Directory {
@@ -39,6 +38,13 @@ fn attachment_ids(args: &Value) -> Vec<String> {
 /// The card that files what the chat kept (`generate_*` with
 /// `output=chat`) in a folder. The bytes are in the attachment store, so
 /// the card carries ids; the copy is made at the click.
+///
+/// The card's arguments are the call's, as every card's are: the click and the
+/// chat server's `Execute` bring them back, and they are what the operation is
+/// known by (`chat_turn::Issued`). What the call was resolved to (the folder,
+/// the open one when the call named none, and each file by the id this server
+/// keeps it under) is the card's plan, pinned by its mark, and the run saves
+/// that (ai-chat-s4-fixes-2026-11-14.md).
 pub(super) async fn save_chat_files_pending(
     state: &ServerChat,
     uid: u32,
@@ -50,7 +56,7 @@ pub(super) async fn save_chat_files_pending(
     if ids.is_empty() {
         return Err("ids is required (the ids of the files in the chat)".to_string().into());
     }
-    let (_, parent_path) = output_folder(state, uid, &call.arguments, selected_parent_path).await?;
+    let (_, parent_path) = output_folder(state, uid, field_str(&call.arguments, "parent_path").unwrap_or(selected_parent_path)).await?;
     let mut files = Vec::new();
     for id in &ids {
         // Only the user's own conversations' attachments are found.
@@ -64,23 +70,26 @@ pub(super) async fn save_chat_files_pending(
     }
     let names = files.iter().filter_map(|file| file["name"].as_str()).collect::<Vec<_>>().join(", ");
     let summary = format!("{parent_path} に {} 件保存します: {names}", files.len());
-    let pending = pending_operation(
+    let mut pending = pending_operation(
         FileTool::SaveChatFiles.name(),
-        json!({ "parent_path": parent_path, "files": files }),
-        parent_path,
+        call.arguments.clone(),
+        parent_path.clone(),
         names,
         summary.clone(),
         "会話のファイルをストレージへ書き込みます。同じ名前があれば、番号を付けた別の名前で保存します。",
     );
+    set_pending_create_plan(&mut pending, json!({ "parent_path": parent_path, "files": files }));
     Ok(ToolResult::pending(&call.name, &call.id, step, summary, pending))
 }
 
-/// The click: each file copied (the conversation keeps its own) into the
-/// folder, under the first free name.
+/// The click: each file of the card's plan copied (the conversation keeps its
+/// own) into the plan's folder, under the first free name. A mark without a
+/// plan is not a card of this tool's, and saves nothing.
 pub(super) async fn execute_save_chat_files(state: &ServerChat, uid: u32, operation: &Value) -> Result<Value, ToolError> {
-    let args = operation.get("arguments").unwrap_or(&Value::Null);
-    let (folder, parent_path) = output_folder(state, uid, args, "/").await?;
-    let files = args.get("files").and_then(Value::as_array).ok_or_else(|| ToolError::from("files is required".to_string()))?;
+    let not_a_card = || ToolError::final_error("この操作は save_chat_files の確認待ち操作ではありません。もう一度依頼して、確認待ちの操作を作り直してください。");
+    let plan = operation.get("create_plan").ok_or_else(not_a_card)?;
+    let files = plan.get("files").and_then(Value::as_array).filter(|files| !files.is_empty()).ok_or_else(not_a_card)?;
+    let (folder, parent_path) = output_folder(state, uid, field_str(plan, "parent_path").ok_or_else(not_a_card)?).await?;
     let mut uploaded = Vec::new();
     for file in files {
         // Looked up again, as the owner's: a card carrying another user's id

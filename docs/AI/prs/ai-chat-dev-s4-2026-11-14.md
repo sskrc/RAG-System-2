@@ -2,7 +2,7 @@
 
 方針は AI-Router のリポジトリの `chat-product-split-2026-11-07.md` の S4 の行です。前の段は [ai-chat-turns-s3-2026-11-13.md](ai-chat-turns-s3-2026-11-13.md) (つなぎ替え) で、チャットサーバーの dev は ai-chat の `chat-product-split-i2-2026-11-14.md` (作った記録) と `chat-product-split-fx1-2026-11-14.md` (承認した `run_code` の直し) です。
 
-この段はコードを変えていません。`ai-chat-dev` と `rag-system-dev` を HEAD から作り直し、本物のモデルとデータで道具を動かして、見えた事実を並べました。**直していない不具合が 5 つあります** (下の「見つけた不具合」と、調査の文書 [ai-chat-dev-s4-findings-2026-11-14.md](../research/open/ai-chat-dev-s4-findings-2026-11-14.md)。うち 3 つは、利用者がチャットを使うときにすぐ当たる)。秘密 (トークン) は、この文書にもコミットにも書いていません。
+この段はコードを変えていません。`ai-chat-dev` と `rag-system-dev` を HEAD から作り直し、本物のモデルとデータで道具を動かして、見えた事実を並べました。**直していない不具合が 5 つあります** (下の「見つけた不具合」と、調査の文書 [ai-chat-dev-s4-findings-2026-11-14.md](../research/done/ai-chat-dev-s4-findings-2026-11-14.md)。うち 3 つは、利用者がチャットを使うときにすぐ当たる)。秘密 (トークン) は、この文書にもコミットにも書いていません。
 
 ## 先に結論
 
@@ -196,7 +196,7 @@ headless Chrome の CDP で、模擬なしに dev の API を読んだ。**dev �
 
 ## 見つけた不具合 (直していない)
 
-再現の手順・証拠・原因は、調査の文書 [ai-chat-dev-s4-findings-2026-11-14.md](../research/open/ai-chat-dev-s4-findings-2026-11-14.md) に分けました。
+再現の手順・証拠・原因は、調査の文書 [ai-chat-dev-s4-findings-2026-11-14.md](../research/done/ai-chat-dev-s4-findings-2026-11-14.md) に分けました。
 
 | 番号 | 何が | 重さ | どちらの側 |
 | --- | --- | --- | --- |

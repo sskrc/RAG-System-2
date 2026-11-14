@@ -1023,14 +1023,17 @@ pub(super) async fn execute_card(state: &ServerChat, uid: u32, pending: &Value) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::test_support::{make_inode, test_chat};
+    use crate::api::test_support::{make_inode, test_chat, test_chat_with_pool};
     use crate::common::inode::Permission;
 
     const BOB: u32 = 12000;
 
     /// `/bob` (uid 12000's), where the tests write.
     fn state_with_bob() -> ServerChat {
-        let state = test_chat();
+        bob_in(test_chat())
+    }
+
+    fn bob_in(state: ServerChat) -> ServerChat {
         let mut folder = make_inode(100, ROOT_INODE, "bob", FileKind::Directory, BOB);
         folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
         state.app.metadata.save_inode(Arc::new(folder)).unwrap();
@@ -1087,6 +1090,7 @@ mod tests {
         };
         assert_eq!(fact("read_file"), (HostApproval::None, true, false, false));
         assert_eq!(fact("edit_file_replace"), (HostApproval::Always, true, true, false), "an edit that misses can quote the file: a read");
+        assert_eq!(fact("write_file"), (HostApproval::Always, true, true, false), "a write over a file that was read is a read as well: its \"always allow\" is the row's, narrower than the tool's alone (ai-chat-s4-fixes-2026-11-14.md)");
         assert_eq!(fact("move_file"), (HostApproval::Always, false, true, false));
         assert_eq!(fact("save_chat_files"), (HostApproval::Always, false, true, true));
         assert_eq!(fact("present_files"), (HostApproval::None, false, false, false));
@@ -1193,6 +1197,30 @@ mod tests {
             HostToolOutcome::Failed { message, retryable, .. } => assert!(message.contains("operation_ref") && !retryable, "{message}"),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// The click brings back the arguments of the call (the chat server keeps
+    /// them with the card), not the ones the card shows: a call that named its
+    /// file by another argument writes where the card said.
+    #[tokio::test]
+    async fn the_click_runs_with_the_arguments_of_the_call() {
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let (state, pool) = test_chat_with_pool();
+        let state = bob_in(state);
+        let host = host(&state);
+        let arguments = json!({"path": "/bob/n.txt", "content": "x\n"});
+        let (card, mark) = card_of(&host, "write_file", arguments.clone()).await;
+        assert_eq!((card["arguments"]["target"].as_str(), card["create_plan"]["path"].as_str()), (Some("/bob/n.txt"), Some("/bob/n.txt")), "{card}");
+        let outcome = click(&FsHost::for_card(&state, BOB), "write_file", arguments, &mark).await;
+        assert_eq!(done_data(&outcome)["status"], "executed");
+        assert!(resolve_inode_by_path(&state, "/bob/n.txt", BOB).await.is_ok());
+        // A mark of `save_chat_files` that pins no plan saves nothing.
+        let forged = json!({"kind": "save_chat_files", "operation_id": "x", "target": {"path": "/bob"}}).to_string();
+        match click(&host, "save_chat_files", json!({"ids": ["a"], "parent_path": "/bob"}), &forged).await {
+            HostToolOutcome::Failed { message, retryable, .. } => assert!(message.contains("save_chat_files") && !retryable, "{message}"),
+            other => panic!("{other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(pool);
     }
 
     /// What the files' tools are offered by, with the setting's switches and a

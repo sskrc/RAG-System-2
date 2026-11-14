@@ -1,4 +1,4 @@
-//! What a call to the chat server can fail with (`docs/chat-protocol.md` 8).
+//! What a call to the chat server can fail with (ai-chat's `chat-protocol.md` 8).
 
 use std::fmt;
 
@@ -52,7 +52,7 @@ impl Error {
         self.status() == Some(401)
     }
 
-    /// Whether asking again later may go through (`docs/chat-protocol.md` 8, the
+    /// Whether asking again later may go through (ai-chat's `chat-protocol.md` 8, the
     /// table of the temporary statuses): the status decides, not the code.
     pub fn is_temporary(&self) -> bool {
         match self {

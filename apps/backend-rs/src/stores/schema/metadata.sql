@@ -992,6 +992,22 @@ CREATE TABLE ai_chat_pending_operations (
 CREATE INDEX idx_ai_chat_pending_operations_session ON ai_chat_pending_operations(session_id);
 CREATE INDEX idx_ai_chat_pending_operations_created ON ai_chat_pending_operations(created_at);
 
+-- The turns this process is reading from the chat server. A turn runs on the
+-- chat server whether or not anyone reads it, so a restart of this process
+-- leaves it running there (taking a place of the user's, and a model's time)
+-- with nobody to answer its calls: the start-up stops each turn left in this
+-- table and marks the conversation's row it was writing as interrupted
+-- (ai-chat-s4-fixes-2026-11-14.md). A row is put when the turn is started and
+-- removed when its stream is over; `message_id` is the assistant message the
+-- turn writes, set when the turn opens it.
+CREATE TABLE ai_chat_running_turns (
+    turn_id    TEXT    PRIMARY KEY,
+    owner_uid  INTEGER NOT NULL,
+    message_id TEXT    REFERENCES ai_chat_messages(id) ON DELETE SET NULL,
+    started_at INTEGER NOT NULL
+);
+CREATE INDEX idx_ai_chat_running_turns_message ON ai_chat_running_turns(message_id);
+
 -- What each user asks of the chat in every conversation (tone, format,
 -- what to assume), put into the system prompt below the rules
 -- (chat-features-2026-10-22.md D). Server-side so it follows the user to

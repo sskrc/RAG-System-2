@@ -1,5 +1,5 @@
 //! A stand-in for the chat server (ai-chat), for the tests of the chat that calls
-//! it: the routes of `docs/chat-protocol.md` a turn uses over HTTP (`POST
+//! it: the routes of ai-chat's `chat-protocol.md` a turn uses over HTTP (`POST
 //! /v1/turns`, `/decisions`, `/host-results`, `/stop`, `GET /stream`, the files,
 //! the short tokens, `capabilities`), with the server's own rules of who may ask
 //! what (the app's token makes the short tokens and nothing of a turn; a short
@@ -89,6 +89,8 @@ pub(super) struct Script {
     pub uploads: Vec<(String, usize)>,
     pub files: HashMap<String, Vec<u8>>,
     pub stops: usize,
+    /// The turns the stops were for, in order.
+    pub stopped_turns: Vec<String>,
     /// (the holder's token, the name) of each file put.
     pub upload_holders: Vec<(String, String)>,
     /// The bodies of the chat completions asked of it, and what it says to them.
@@ -352,7 +354,11 @@ async fn stop_route(State(shared): State<Shared>, Path(id): Path<String>, header
     if let Err(refused) = user_request(&shared, "stop", &headers) {
         return refused;
     }
-    shared.script.lock().stops += 1;
+    {
+        let mut script = shared.script.lock();
+        script.stops += 1;
+        script.stopped_turns.push(id.clone());
+    }
     shared.stopped.notify_waiters();
     shared.stopped.notify_one();
     Json(json!({"turn_id": id, "stopped": true})).into_response()

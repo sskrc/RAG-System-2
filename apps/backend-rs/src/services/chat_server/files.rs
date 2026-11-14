@@ -1,4 +1,4 @@
-//! The chat's files (`docs/chat-protocol.md` 5): what a turn is given by an id
+//! The chat's files (ai-chat's `chat-protocol.md` 5): what a turn is given by an id
 //! instead of by its bytes, and what a tool of the server's makes. The server
 //! keeps them for a period and no longer; what is to stay, the app copies.
 //! Whose a file is, is the token's: a short token's files are its user's.

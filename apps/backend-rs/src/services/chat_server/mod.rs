@@ -1,7 +1,7 @@
 //! The chat server (ai-chat) as this app sees it: where it is, whether it
 //! answers, what the app's token may do there, and the client that speaks its
 //! API (ai-chat-turns-s3-2026-11-13.md; the wire is ai-chat's
-//! `docs/chat-protocol.md`).
+//! ai-chat's `chat-protocol.md`).
 //!
 //! The chat's turns run on the chat server: the loop, the models, the built-in
 //! tools, the cards. This app is one of its callers. It keeps the conversations,

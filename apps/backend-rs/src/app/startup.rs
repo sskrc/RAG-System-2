@@ -17,8 +17,10 @@ pub fn before_serving(app: &AppContext) {
         Err(e) => tracing::warn!(error = %e, "failed to remove nameless inodes"),
     }
     // A turn that was streaming when the process died is never going to
-    // finish; mark those rows so the UI shows them as interrupted.
-    match app.ai_chat_store.sweep_orphan_streaming() {
+    // finish; mark those rows so the UI shows them as interrupted, with the
+    // reason. The turns on the chat server are stopped by a worker
+    // (`ai_chat::stop_interrupted_turns`, ai-chat-s4-fixes-2026-11-14.md).
+    match app.ai_chat_store.sweep_orphan_streaming(crate::ai_chat::RESTART_NOTE) {
         Ok(0) => {}
         Ok(swept) => tracing::info!(swept, "AI chat: marked interrupted turns as stopped"),
         Err(error) => tracing::warn!(%error, "AI chat: sweeping interrupted turns failed"),

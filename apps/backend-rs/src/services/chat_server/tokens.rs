@@ -1,4 +1,4 @@
-//! The users' short tokens (`docs/chat-protocol.md` 2.2), and a user's line to the
+//! The users' short tokens (ai-chat's `chat-protocol.md` 2.2), and a user's line to the
 //! chat server under one.
 //!
 //! The app's own token (`aic_`) may name any user and touch any turn it started.

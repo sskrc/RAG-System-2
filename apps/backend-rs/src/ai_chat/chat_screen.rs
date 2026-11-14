@@ -3,7 +3,7 @@
 //!
 //! The screen reads this server's own stream, in the events it has always read
 //! (`ai_host_contract::LoopEvent` and `ToolResult`). The chat server says the
-//! same events with three differences (`docs/chat-protocol.md` 3.2), taken up
+//! same events with three differences (ai-chat's `chat-protocol.md` 3.2), taken up
 //! here and nowhere else:
 //!
 //! - `content` is `draft_token` (a step's text, which `step` says) or `token`

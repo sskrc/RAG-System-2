@@ -4,6 +4,8 @@ import type { AiRouterStatus } from '../../../../types/api.generated';
 import { EXAMPLE_SETTINGS } from '../../../../types/settings.generated';
 import type { UnifiedConfig } from '../../../../types/config';
 import AiRouterPart from '../AiRouterPart';
+import en from '../../../../locales/en/translation.json';
+import ja from '../../../../locales/ja/translation.json';
 
 const render = (status: AiRouterStatus | undefined, config: UnifiedConfig = EXAMPLE_SETTINGS) =>
     renderToStaticMarkup(<AiRouterPart config={config} setConfig={() => undefined} status={status} pinned={false} />);
@@ -35,6 +37,16 @@ describe('AiRouterPart', () => {
         // A kind that is not the token's has no count of rows.
         expect(html.match(/settings\.aiBackends\.router\.rows/g)).toHaveLength(2);
         expect(html).not.toContain('settings.aiBackends.router.none');
+    });
+
+    // ai-chat-s4-fixes-2026-11-14.md: `search` (the Web search) was added to the router's
+    // kinds and was shown by its own name, untranslated.
+    it('names every kind of work the router has, in both languages', () => {
+        const kinds = ['llm', 'embedding', 'whisper', 'ocr', 'faces', 'clip', 'tts', 'separation', 'upscale', 'image-gen', 'music', 'search'];
+        for (const [language, names] of [['ja', ja.settings.aiBackends.router.kinds], ['en', en.settings.aiBackends.router.kinds]] as const) {
+            expect(Object.keys(names).sort(), language).toEqual([...kinds].sort());
+            for (const kind of kinds) expect((names as Record<string, string>)[kind], `${language} ${kind}`).not.toBe(kind);
+        }
     });
 
     it('says there is no AI when no router is set, and why when it is out of reach', () => {
