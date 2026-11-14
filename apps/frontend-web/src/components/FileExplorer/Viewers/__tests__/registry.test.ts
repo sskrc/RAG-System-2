@@ -6,6 +6,7 @@ import {
     viewerExtensionCoverage,
 } from '../Registry';
 import type { RichMetadata } from '../../richMetadata';
+import { FILE_KIND_EXTENSIONS } from '../../../../utils/fileExtensions';
 
 /** The first viewer a name claims, before any head is read. */
 const findViewer = (filename: string, richMetadata?: RichMetadata | null) =>
@@ -240,5 +241,26 @@ describe('a shared EDA extension', () => {
         expect(chosen('old.brd', eagleBin)).toBe('eda-ecad');
         expect(chosen('inv.sch', text('v {xschem version=3.4.5 file_version=1.2}\nN 0 0 10 0 {lab=A}\n'))).toBe('eda-xschem');
         expect(chosen('models.lib', text('* SPICE model library\n.model D1N4148 D(Is=2.52n)\n'))).toBeNull();
+    });
+});
+
+// fm-music-viewer-2026-11-14.md F1: the FM-music extensions are in the kind
+// table, and until F2 adds a viewer of its own nothing claims them, so they
+// open as they did (the downloads and the built-in bodies).
+describe('FM music extensions', () => {
+    it('are taken by no viewer except one named fm-music', () => {
+        const claimed: string[] = [];
+        for (const extension of [...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared]) {
+            for (const viewer of viewerCandidates(`song.${extension}`)) {
+                if (viewer.id !== 'fm-music') claimed.push(`${extension}:${viewer.id}`);
+            }
+        }
+        expect(claimed).toEqual([]);
+    });
+
+    it('leave .m, .mdx and .syx with their text head opening as before', () => {
+        for (const filename of ['plot.m', 'page.mdx', 'bank.syx']) {
+            expect(chooseViewer(filename, null, text('x = 1;\n')).kind).toBe('none');
+        }
     });
 });

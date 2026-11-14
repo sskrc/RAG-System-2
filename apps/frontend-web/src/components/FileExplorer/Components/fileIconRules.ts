@@ -127,7 +127,7 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: FileVideo, tint: 'video', kinds: ['video', 'mpegTsVideo', 'swf'] },
     { icon: Music, tint: 'music', kinds: ['musicXml', 'abcScore', 'vocaloid', 'voiceProject', 'cevioTalk', 'midi', 'osu'] },
     { icon: ListMusic, tint: 'playlist', kinds: ['playlist'] },
-    { icon: FileAudio, tint: 'audio', kinds: ['audio', 'trackerAudio'] },
+    { icon: FileAudio, tint: 'audio', kinds: ['audio', 'trackerAudio', 'fmMusic', 'fmMusicShared'] },
     // Games and emulators: the ROM table is outside the kind table.
     { icon: Gamepad2, tint: 'rom', test: isRomFile },
     // 3D, CAD and printing.

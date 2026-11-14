@@ -27,4 +27,10 @@ describe('the file icon rules', () => {
         expect(iconRuleFor('notes.md')?.kinds).toEqual(['text']);
         expect(iconRuleFor('unknown.zzzz')).toBeNull();
     });
+
+    it('draw FM music as sound', () => {
+        for (const name of ['song.m2', 'song.vgm', 'song.m', 'song.mdx']) {
+            expect(iconRuleFor(name)?.icon).toBe(iconRuleFor('song.mp3')?.icon);
+        }
+    });
 });

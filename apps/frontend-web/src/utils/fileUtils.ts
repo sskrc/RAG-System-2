@@ -1,5 +1,5 @@
 import { utaformatixInputFormat } from './utaformatixFormats';
-import { SERVER_THUMBNAIL_EXTENSIONS, extensionOf, hasKind } from './fileExtensions';
+import { SERVER_THUMBNAIL_EXTENSIONS, extensionOf, hasAnyKind, hasKind } from './fileExtensions';
 
 export const isTextFile = (name: string) => hasKind(name, 'text');
 
@@ -216,6 +216,13 @@ export const isEmbeddedPreviewFile = (name: string) => hasKind(name, 'embeddedPr
 export const isSwfFile = (name: string) => hasKind(name, 'swf');
 
 export const isTrackerAudioFile = (name: string) => hasKind(name, 'trackerAudio');
+
+/**
+ * An extension of FM-synthesis music, by name alone: the shared ones (`.m`,
+ * `.mdx`, `.syx`) are here too, so a viewer's `sniff` has to look at the head
+ * for those (fm-music-viewer-2026-11-14.md §4).
+ */
+export const isFmMusicFile = (name: string) => hasAnyKind(name, ['fmMusic', 'fmMusicShared']);
 
 export const isEmailFile = (name: string) => hasKind(name, 'email');
 

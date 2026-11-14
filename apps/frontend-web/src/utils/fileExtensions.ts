@@ -181,6 +181,35 @@ export const FILE_KIND_EXTENSIONS = {
         'dsm', 'gdm', 'imf', 'mt2', 'psm', 'ptm', 'umx', 'dbm', 'digi', 'nst', 'wow', 'amf',
         'ams', 'dmf', 'j2b',
     ],
+    // FM-synthesis music: sound-chip drivers and register logs (PMD, FMP, S98,
+    // VGM and the game-music families around them, Furnace, voice banks).
+    // Every extension here belongs to no other kind, so the viewer can take it
+    // by name (fm-music-viewer-2026-11-14.md §4). Left out on purpose: `.pmd`
+    // (MikuMikuDance's model, `pmx`), `.pps` (Office, `office`), `.imf` and
+    // `.dmf` (trackers, `trackerAudio`; `.dmf` waits for F10 and a sniff on
+    // both rows), the banks a song names (`.ppc .p86 .pzi .pvi .pdx .mwi .owi
+    // .pwi`), the voice banks other formats use too (`.ins .bnk`), MUCOM88
+    // (`.mub .muc`) and `.bgm`, a generic name that waits for F7's sniff.
+    fmMusic: [
+        // PMD (the `.m` one is shared, below).
+        'm2', 'mz', 'm26', 'm86',
+        // FMP.
+        'opi', 'ovi', 'ozi',
+        // Register logs.
+        'vgm', 'vgz', 's98', 'gym', 'dro', 'xgm',
+        // MSX.
+        'kss', 'mgs', 'mpk', 'mbm', 'opx',
+        // Game consoles and computers.
+        'nsf', 'nsfe', 'hes', 'gbs', 'spc', 'ay', 'sap',
+        // MNDRV and NRTDRV (F9), Furnace (F10), voice banks (F11).
+        'mnd', 'nrd', 'fur', 'opm', 'tfi', 'dmp', 'y12',
+    ],
+    // FM-synthesis music whose extension another format uses too: `.m` is
+    // MATLAB and Objective-C, `.mdx` is Markdown + JSX, `.syx` is any MIDI
+    // system-exclusive dump. The viewer takes one only when the head is a PMD
+    // song, an MXDRV song or a DX7 bank (a `sniff` that F2d, F6 and F11 write);
+    // until then nothing claims them and they open as before.
+    fmMusicShared: ['m', 'mdx', 'syx'],
     email: ['eml', 'mbox'],
     calendar: ['ics'],
     vCard: ['vcf', 'vcard'],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FILE_KINDS, FILE_KIND_EXTENSIONS, extensionOf, hasAnyKind, hasKind, kindsOf, suffixesOf } from '../fileExtensions';
+import { FILE_KINDS, FILE_KIND_EXTENSIONS, SERVER_THUMBNAIL_EXTENSIONS, extensionOf, hasAnyKind, hasKind, kindsOf, suffixesOf } from '../fileExtensions';
 import * as fileUtils from '../fileUtils';
 
 describe('extensionOf', () => {
@@ -156,5 +156,70 @@ describe('compound suffixes and file names', () => {
     it('lets a whole file name decide', () => {
         expect([...kindsOf('ckpt/pytorch_model.bin')]).toEqual(['model', 'binary']);
         expect(hasKind('other.bin', 'model')).toBe(false);
+    });
+});
+
+// fm-music-viewer-2026-11-14.md §4: the FM-music kinds hold only extensions no
+// other kind has, and leave out the ones that other formats own.
+describe('the FM music kinds', () => {
+    const exclusive = FILE_KIND_EXTENSIONS.fmMusic as readonly string[];
+    const shared = FILE_KIND_EXTENSIONS.fmMusicShared as readonly string[];
+
+    it('hold exactly the planned extensions', () => {
+        expect([...exclusive].sort()).toEqual([
+            'ay', 'dmp', 'dro', 'fur', 'gbs', 'gym', 'hes', 'kss', 'm2', 'm26', 'm86', 'mbm', 'mgs',
+            'mnd', 'mpk', 'mz', 'nrd', 'nsf', 'nsfe', 'opi', 'opm', 'opx', 'ovi', 'ozi', 's98', 'sap',
+            'spc', 'tfi', 'vgm', 'vgz', 'xgm', 'y12',
+        ]);
+        expect([...shared].sort()).toEqual(['m', 'mdx', 'syx']);
+    });
+
+    it('share no extension with each other or with any other kind', () => {
+        const owners: string[] = [];
+        for (const extension of [...exclusive, ...shared]) {
+            const kinds = [...kindsOf(`sample.${extension}`)];
+            const own = kinds.filter((kind) => kind !== 'fmMusic' && kind !== 'fmMusicShared');
+            if (own.length > 0 || kinds.length !== 1) owners.push(`${extension}:${kinds.join(',')}`);
+        }
+        expect(owners).toEqual([]);
+        expect(exclusive.filter((extension) => shared.includes(extension))).toEqual([]);
+    });
+
+    it('keep the shared extensions out of the exclusive kind', () => {
+        for (const extension of ['m', 'mdx', 'syx']) {
+            expect(hasKind(`a.${extension}`, 'fmMusicShared')).toBe(true);
+            expect(hasKind(`a.${extension}`, 'fmMusic')).toBe(false);
+        }
+    });
+
+    it('leave out what other formats own and the banks a song names', () => {
+        const left = [
+            'pmd', 'pps', 'imf', 'dmf', 'bgm',
+            'ppc', 'p86', 'pzi', 'pvi', 'pdx', 'mwi', 'owi', 'pwi',
+            'ins', 'bnk', 'mub', 'muc',
+        ];
+        const claimed = left.filter((extension) => fileUtils.isFmMusicFile(`a.${extension}`));
+        expect(claimed).toEqual([]);
+        // Their owners keep them.
+        expect(hasKind('a.pmd', 'pmx')).toBe(true);
+        expect(hasKind('a.pps', 'office')).toBe(true);
+        expect(hasKind('a.imf', 'trackerAudio')).toBe(true);
+        expect(hasKind('a.dmf', 'trackerAudio')).toBe(true);
+    });
+
+    it('stay out of the ROM table and the server thumbnails', () => {
+        for (const extension of [...exclusive, ...shared]) {
+            expect(fileUtils.isRomFile(`a.${extension}`)).toBe(false);
+            expect(SERVER_THUMBNAIL_EXTENSIONS.has(extension)).toBe(false);
+        }
+    });
+
+    it('are what isFmMusicFile answers for, whatever the case and folder', () => {
+        for (const extension of [...exclusive, ...shared]) {
+            expect(fileUtils.isFmMusicFile(`Songs/TRACK.${extension.toUpperCase()}`)).toBe(true);
+        }
+        expect(fileUtils.isFmMusicFile('song')).toBe(false);
+        expect(fileUtils.isFmMusicFile('a.mp3')).toBe(false);
+        expect(fileUtils.isFmMusicFile('a.xm')).toBe(false);
     });
 });
