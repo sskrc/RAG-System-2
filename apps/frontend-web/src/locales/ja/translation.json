@@ -749,6 +749,74 @@
             "position": "Order {{order}} / Pattern {{pattern}} / Row {{row}}",
             "songMessage": "ソングメッセージ"
         },
+        "fmMusic": {
+            "channels": "チャンネル",
+            "mute": "{{channel}} をミュート",
+            "solo": "{{channel}} をソロ",
+            "selectChannel": "{{channel}} の音色を表示",
+            "playSilent": "無音で再生 (状態だけ進める)",
+            "position": "再生位置",
+            "seeking": "移動中…",
+            "loops": "ループ",
+            "loopsDown": "ループ回数を減らす",
+            "loopsUp": "ループ回数を増やす",
+            "resuming": "ブラウザが再生を許すのを待っています…",
+            "togglePanel": "音色パネルの開閉",
+            "loading": "曲を読み込んでいます…",
+            "songInfo": "曲の情報",
+            "arrangedBy": "編曲 {{name}}",
+            "length": "{{time}} (ループ {{loops}} 回)",
+            "loopPoint": "ループ開始 {{time}}",
+            "lengthUnknown": "長さを測りきれませんでした",
+            "memo": "メモ",
+            "noSpectrum": "音が出ないので、スペクトラムはありません",
+            "tone": {
+                "operator": "OP",
+                "number": "番号",
+                "channelTone": "{{channel}} の今の音色",
+                "songTone": "曲の音色 #{{number}}",
+                "songTones": "曲の音色 ({{count}})",
+                "noSongTones": "この曲のファイルには音色の表がありません",
+                "toneRow": "#{{number}}  ALG {{alg}} · FB {{fb}}",
+                "algorithmLabel": "アルゴリズム {{alg}}。音が出るオペレータは {{carriers}}",
+                "mmlLabel": "音色の MML",
+                "copyMml": "MML をコピー",
+                "copyVopm": "VOPM 形式でコピー",
+                "copied": "コピーしました",
+                "saveOpm": ".opm で保存 (曲の音色すべて)",
+                "waiting": "曲が鳴り始めると、このチャンネルの音色が出ます",
+                "noneForChannel": "{{channel}} には音色の表がありません",
+                "ssgVolume": "音量",
+                "ssgPeriod": "周期",
+                "ssgMixer": "ミキサ",
+                "ssgTone": "音程",
+                "ssgNoise": "ノイズ"
+            },
+            "silent": {
+                "insecure": "音は出ません。再生には HTTPS (または localhost) での接続が必要で、この接続 (HTTP) ではブラウザが音声の部品 (AudioWorklet) を使わせないためです。メーター・鍵盤・音色は、無音のまま曲の進みに合わせて動きます。",
+                "unsupported": "音は出ません。このブラウザには音声の部品 (AudioWorklet) がありません。メーター・鍵盤・音色は、無音のまま曲の進みに合わせて動きます。",
+                "failed": "音は出ません。音声の出力を作れませんでした{{detail}}。このエンジンの周波数 (55467 Hz) で出力を作れないブラウザ (Safari や iOS など) で起きます。メーター・鍵盤・音色は、無音のまま曲の進みに合わせて動きます。"
+            },
+            "error": {
+                "format": "この曲は、このエンジンの形式として読めませんでした。",
+                "size": "ファイルの大きさが範囲外です (空か、大きすぎます)。",
+                "unsupported": "この曲は読めましたが、再生に対応していない種類です。",
+                "stalled": "この曲は処理が終わらないので、途中で止めました。ファイルが壊れているかもしれません。別の曲を開けば、続けて使えます。",
+                "worker": "再生の部品 (Worker) を起動できませんでした。ページを読み込み直してください。",
+                "nomem": "メモリが足りず、この曲を読めませんでした。",
+                "generic": "曲を再生できませんでした (コード: {{code}})。"
+            },
+            "companion": {
+                "needed": "付属ファイル {{name}} が見つかりません。鳴らない音があります。",
+                "broken": "付属ファイル {{name}} は壊れていて、使えませんでした。",
+                "unsupported": "付属ファイル {{name}} は、このプレイヤーが対応していない種類です。"
+            },
+            "rhythm": {
+                "none": "この曲はリズム音源を使いますが、リズムの音データがないので、リズムは鳴りません。",
+                "substitute": "リズム音源は、実機とは異なる代替のサンプルで鳴っています。",
+                "user": "リズム音源は、曲と同じフォルダに置かれた ROM で鳴っています。"
+            }
+        },
         "email": {
             "noSubject": "(件名なし)",
             "messageCount": "{{count}} 件のメッセージ",
@@ -2968,7 +3036,8 @@
             "explorerAction": "ファイル操作",
             "explorerView": "表示",
             "preview": "プレビュー",
-            "player": "メディア再生"
+            "player": "メディア再生",
+            "fm": "FM 音源"
         },
         "keys": {
             "explorerFocusSearch": "ファイル名で検索（ブラウザの検索より優先）",
@@ -3009,6 +3078,12 @@
             "playerPlaybackRate": "再生速度を下げる / 上げる",
             "playerSeekFraction": "再生位置を 0〜90% へジャンプ",
             "playerEdges": "先頭 / 末尾へ",
+            "fmMuteChannel": "チャンネルのミュート (1〜6 は FM、7〜9 は SSG、0 はリズム、- は ADPCM)",
+            "fmSoloChannel": "チャンネルのソロ",
+            "fmInvertMute": "ミュートを反転",
+            "fmClearMute": "ミュートとソロをすべて解除",
+            "fmSelectChannel": "音色パネルに出すチャンネルを前 / 次へ",
+            "fmTogglePanel": "音色パネルの開閉",
             "previewZoomIn": "拡大",
             "previewZoom": "拡大 / 縮小",
             "previewZoomFit": "画面に合わせる",

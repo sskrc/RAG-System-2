@@ -142,7 +142,7 @@ describe('the table', () => {
         expect(calls).toEqual(['player']);
         // Every row sits in a scope the table has, and every group has a row.
         const rows = shortcutDefinitions();
-        expect(new Set(rows.map((row) => row.scope))).toEqual(new Set(['app', 'modal', 'explorer', 'preview', 'player']));
+        expect(new Set(rows.map((row) => row.scope))).toEqual(new Set(['app', 'modal', 'explorer', 'preview', 'player', 'fm']));
         expect(shortcutGroups().filter((group) => !rows.some((row) => row.group === group.id))).toEqual([]);
     });
 
@@ -152,5 +152,63 @@ describe('the table', () => {
         const keys = [...shortcutGroups().map((group) => group.titleKey), ...shortcutDefinitions().map((row) => row.labelKey), 'shortcuts.editorNote'];
         const missing = Object.entries(catalogs).flatMap(([language, trees]) => keys.filter((key) => !trees.some((tree) => has(tree, key))).map((key) => `${key} (${language})`));
         expect(missing).toEqual([]);
+    });
+});
+
+describe('the FM viewer\'s keys', () => {
+    // FMDSP's own keys: a digit mutes a channel, Shift and a digit solos it. The `fm` scope sits over `player`, whose
+    // digits seek to a tenth of the song: with the FM viewer open the digits are the mutes, and the rest of the player's keys
+    // (play, the 10-second jumps, Home and End) still answer. The arrows stay the preview's: they step between files.
+    const key = (init: Partial<KeyboardEvent>) => ({ key: '', code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, preventDefault: () => {}, stopPropagation: () => {}, ...init }) as unknown as KeyboardEvent;
+    const calls: string[] = [];
+    const record = (name: string) => () => { calls.push(name); };
+    const scopes = () => [
+        scope('preview', { 'preview.next': record('preview.next'), 'preview.prev': record('preview.prev') }, { sequence: 3 }),
+        scope('player', { 'player.togglePlay': record('player.togglePlay'), 'player.seekFraction': record('player.seekFraction'), 'player.jump': record('player.jump'), 'player.edges': record('player.edges') }, { sequence: 2 }),
+        scope('fm', {
+            'fm.muteChannel': record('fm.muteChannel'), 'fm.soloChannel': record('fm.soloChannel'), 'fm.invertMute': record('fm.invertMute'),
+            'fm.clearMute': record('fm.clearMute'), 'fm.selectChannel': record('fm.selectChannel'), 'fm.togglePanel': record('fm.togglePanel'),
+        }, { sequence: 1 }),
+    ];
+    const press = (init: Partial<KeyboardEvent>) => dispatchShortcut(scopes(), key(init), 'bubble', IDLE)?.id ?? null;
+
+    it('mutes a channel with a digit, ahead of the player\'s seek to a tenth of the song', () => {
+        for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]) expect(press({ key: String(n), code: `Digit${n}` })).toBe('fm.muteChannel');
+        expect(press({ key: '-', code: 'Minus' })).toBe('fm.muteChannel');
+    });
+
+    it('solos with Shift and a digit, turns the mutes over with = or ^, and clears them with a backslash', () => {
+        expect(press({ key: '!', code: 'Digit1', shiftKey: true })).toBe('fm.soloChannel');
+        expect(press({ key: '=', code: 'Equal' })).toBe('fm.invertMute');
+        expect(press({ key: '^', code: 'Equal', shiftKey: true })).toBe('fm.invertMute');
+        expect(press({ key: '\\', code: 'Backslash' })).toBe('fm.clearMute');
+    });
+
+    it('chooses the channel of the tone panel with Up and Down, and opens the panel with P', () => {
+        expect(press({ key: 'ArrowUp', code: 'ArrowUp' })).toBe('fm.selectChannel');
+        expect(press({ key: 'ArrowDown', code: 'ArrowDown' })).toBe('fm.selectChannel');
+        expect(press({ key: 'p', code: 'KeyP' })).toBe('fm.togglePanel');
+    });
+
+    it('leaves the player\'s own keys to the player', () => {
+        expect(press({ key: ' ', code: 'Space' })).toBe('player.togglePlay');
+        expect(press({ key: 'k', code: 'KeyK' })).toBe('player.togglePlay');
+        expect(press({ key: 'l', code: 'KeyL' })).toBe('player.jump');
+        expect(press({ key: 'Home', code: 'Home' })).toBe('player.edges');
+    });
+
+    it('does not take the arrows that step between files: they reach the preview', () => {
+        expect(press({ key: 'ArrowLeft', code: 'ArrowLeft' })).toBe('preview.prev');
+        expect(press({ key: 'ArrowRight', code: 'ArrowRight' })).toBe('preview.next');
+        const fmKeys = shortcutDefinitions().filter((row) => row.scope === 'fm').flatMap((row) => row.keys);
+        expect(fmKeys.filter((stroke) => /Arrow(Left|Right)/.test(stroke))).toEqual([]);
+    });
+
+    it('has its rows in a group of its own, over the player\'s scope and under a dialog\'s', () => {
+        expect(shortcutGroups().some((group) => group.id === 'fm')).toBe(true);
+        expect(shortcutDefinitions().filter((row) => row.scope === 'fm').every((row) => row.group === 'fm')).toBe(true);
+        // a dialog open over the viewer takes the keyboard: the digits do not mute under it
+        const dialog = scope('modal', {}, { sequence: 0, exclusive: true });
+        expect(dispatchShortcut([...scopes(), dialog], key({ key: '1', code: 'Digit1' }), 'bubble', IDLE)).toBeNull();
     });
 });

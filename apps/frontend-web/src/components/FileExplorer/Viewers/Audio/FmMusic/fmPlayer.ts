@@ -51,6 +51,11 @@ export interface FmEnvironment {
     capability: AudioCapability;
     /** The engine's module: the URL its Worker imports. */
     moduleUrl: string;
+    /**
+     * Where the engine's files are, when that has to be found out first (the bundle's digests go into the URLs, so a new
+     * bundle is not served from the old one's cache: fmRuntime.ts). Absent: `moduleUrl`, and the WASM beside it.
+     */
+    resolveEngine?(): Promise<{ moduleUrl: string; wasmUrl?: string }>;
     createWorker(): FmWorkerLike;
     createAudioOutput(sampleRate: number): Promise<FmAudioOutput>;
     /** A monotonic clock in seconds, for the silent run and the watchdog. */
@@ -366,7 +371,12 @@ export class FmPlayer {
         const ready = new Promise<FmEngineMeta>((resolve, reject) => {
             this.#onReady = { resolve, reject };
         });
-        worker.postMessage({ type: 'init', moduleUrl: this.#env.moduleUrl });
+        const init = (urls: { moduleUrl: string; wasmUrl?: string }) => {
+            // a Worker that was ended while the files were looked for is not told anything
+            if (this.#worker === worker) worker.postMessage({ type: 'init', ...urls });
+        };
+        if (this.#env.resolveEngine) this.#env.resolveEngine().then(init, () => init({ moduleUrl: this.#env.moduleUrl }));
+        else init({ moduleUrl: this.#env.moduleUrl });
         const promise = ready.then(async (meta) => {
             this.#engineMeta = meta;
             this.#set({ engine: meta });

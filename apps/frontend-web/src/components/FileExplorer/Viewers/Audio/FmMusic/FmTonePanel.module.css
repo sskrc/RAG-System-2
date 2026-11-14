@@ -1,0 +1,59 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-bottom: var(--space-6);
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0 var(--space-5);
+}
+
+.facts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  flex-wrap: wrap;
+}
+
+.kv {
+  padding: 0 var(--space-5);
+  font-variant-numeric: tabular-nums;
+}
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.table {
+  white-space: nowrap;
+}
+
+/* Eleven columns in a panel 300 px wide: the cells keep to what a two-digit number needs. */
+.cell {
+  padding: var(--space-1);
+  text-align: right;
+}
+
+.mml {
+  margin: 0;
+  overflow-x: auto;
+  font-size: var(--text-2);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: 0 var(--space-5);
+}
+
+.toneList {
+  margin: 0;
+  padding: 0 var(--space-2);
+  list-style: none;
+}

@@ -24,7 +24,7 @@ export interface ShellEngine {
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export function startWorkerShell(scope: ShellScope, createEngine: (moduleUrl: string) => Promise<ShellEngine>): void {
+export function startWorkerShell(scope: ShellScope, createEngine: (moduleUrl: string, wasmUrl?: string) => Promise<ShellEngine>): void {
     const post = (event: WorkerEvent, transfer: Transferable[] = []) => scope.postMessage(event, transfer);
     let session: EngineSession | null = null;
     let pcmPort: MessagePort | null = null;
@@ -49,9 +49,9 @@ export function startWorkerShell(scope: ShellScope, createEngine: (moduleUrl: st
         if (more) schedule();
     };
 
-    async function init(moduleUrl: string): Promise<void> {
+    async function init(moduleUrl: string, wasmUrl?: string): Promise<void> {
         try {
-            const engine = await createEngine(moduleUrl);
+            const engine = await createEngine(moduleUrl, wasmUrl);
             session = new EngineSession(engine.core, { post });
             post({ type: 'ready', engine: engine.meta });
         } catch (error) {
@@ -63,7 +63,7 @@ export function startWorkerShell(scope: ShellScope, createEngine: (moduleUrl: st
         const request = event.data;
         switch (request.type) {
             case 'init':
-                void init(request.moduleUrl);
+                void init(request.moduleUrl, request.wasmUrl);
                 return;
             case 'attach':
                 if (pcmPort) pcmPort.onmessage = null;

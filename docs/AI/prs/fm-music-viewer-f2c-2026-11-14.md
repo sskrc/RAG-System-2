@@ -1,0 +1,176 @@
+# FM 音源ビューア F2c: 画面 (2026-11-14)
+
+方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F2c (★ ではない段)。前の段: [fm-music-viewer-f2b-2026-11-14.md](fm-music-viewer-f2b-2026-11-14.md) (再生の骨組み)・[fm-music-viewer-f2a-2026-11-14.md](fm-music-viewer-f2a-2026-11-14.md) (エンジンの C API)。
+手順と値の表は利用者向けの `docs/fm-audio.md` の「FM 音源ビューア (画面。F2c)」。この文書は「何をしたか・何が決まったか・何が残ったか」の記録です。
+方針の進捗表の F2c の ✅ は付けていません (親が付ける)。Release・タグは作っていません。F4 (リズムの代替サンプル) の変更 (`apps/fm-audio/`・`fm_audio.py`・`scripts/tests/test_fm_audio_pmd.py`) は同じ作業ツリーにあったが、コミットに含めていない。`docs/fm-audio.md` は F4 の節が未コミットで同じファイルにあったので、自分の節だけをコミットした。**`THIRD_PARTY_NOTICES.txt` と `engines.json` には触れていません** (外のコード・フォントを足していない。下の「フォント」)。
+
+この段は「FMDSP 風の画面」です。**レジストリ・`Registry.tsx` の行・付属ファイルの取得・`sniff` は作っていません (F2d)**。`FmMusicViewer` は「エンジンの view・曲のバイト列・付属ファイル」を props で受け、`scripts/fm-audio/viewer-probe.mjs` (アプリ自身の Vite・スタイル・翻訳で開く) から LOFI3.M2 で開けます。
+
+## 作ったもの
+
+場所は `apps/frontend-web/src/components/FileExplorer/Viewers/Audio/FmMusic/`。
+
+| ファイル | 役目 |
+| --- | --- |
+| `FmMusicViewer.tsx` (+ `.module.css`) | ビューア。形式を知らない。ミュート/ソロ・選んだチャンネル (または曲の音色)・パネルの開閉・「再生の許可待ち」を持つ。**`player.play()` を呼ぶのは再生ボタンのクリックとキー (Space・K) の 2 つだけ** |
+| `fmView.ts` `pmdView.ts` `pmdEngineView.ts` | **エンジンの view**: チャンネルの一覧 (`FmChannelSpec`)・状態の語から 1 フレームの表示 (`FmFrameView`) を作る `decode`・ミュート/ソロからマスクを作る `maskFor`・曲の文字と音色。**PMD を知っているのは `pmdView.ts` だけ**。`createPmdView(createEnvironment)` が本体、`pmdEngineView.ts` が本物の環境を付けた既定の export (F2d のレジストリの行が持つ) |
+| `useFmPlayer.ts` | `FmPlayer` のフック (下) |
+| `FmChannelStage.tsx` (+ css) | チャンネルの一覧。左は DOM のボタン、右は 1 枚の canvas。canvas は `requestAnimationFrame` で、`player.frameState()` のブロックを `engine.decode` した結果から描く |
+| `fmDraw.ts` `fmMeter.ts` `dotFont.ts` `palette.ts` | 描画 (`Surface` を受け取る関数。DOM もプレイヤーも時計も読まない)・メーターの目盛りと落ち方・自前の 5×7 のドット字形・描画データの色 |
+| `FmTonePanel.tsx` `FmAlgorithmDiagram.tsx` `fmAlgorithms.ts` `fmToneFormats.ts` | 音色パネル (下) |
+| `FmTransport.tsx` `FmSongHeader.tsx` `FmNotices.tsx` `FmSpectrum.tsx` (+ css) | 再生・シーク・ループ回数 / 曲名・作曲者・メモ・チップ / お知らせ / スペクトラム |
+| `fmChannels.ts` `fmShortcuts.ts` `fmSongText.ts` `useFrameLoop.ts` | ミュート/ソロの規則と FMDSP の数字キーの対応 / `fm` スコープのキー / Shift_JIS の曲の文字の整形 / フレームの時計と `prefers-reduced-motion` |
+| `shortcuts/appShortcuts.ts` | `fm` スコープ (優先度 31: `player` の上・ダイアログの下) と、その行 6 つ・グループ `fm` |
+| `locales/{ja,en}/translation.json` | `preview.fmMusic.*` (ja/en 各 56 キー)・`shortcuts.groups.fm`・`shortcuts.keys.fm*` (6 つ) |
+| `scripts/fm-audio/viewer-probe.mjs` + `viewer-probe/harness.tsx` | 実ブラウザでの実測 (下)。コミットに含める |
+
+F2b の層への直し (画面のために触った): `engine-protocol.ts` の `init` に `wasmUrl`・`fmPlayer.ts` の `FmEnvironment.resolveEngine`・`workerShell.ts` と `engines/pmd.worker.ts` が `wasmUrl` を渡す・`fmRuntime.ts` の `resolvePmdEngine` (下の「エンジンのファイルの URL」)。それ以外の F2b のコードは変えていない。
+
+## 設計の決め
+
+**1. ビューアは形式を知らない: `FmEngineView`。** 画面が持つのは「チャンネルのフレーム」(`FmChannelFrame`: キー・音名・レベル (メーターの目盛り)・音色番号・音量・ゲート・デチューン・リズムの 6 音) と「今のチップの音色」(`FmToneRead`: 4 オペレータの FM か SSG) だけ。PMD の状態の語 (`pmdState.ts`) を画面の言葉にするのが `pmdView.ts` の `decodePmdFrame`、ミュート/ソロの `muteId` を libopna のビット (`LIBOPNA_CHAN_*`・PPZ8 の 1 バイト) にするのが `pmdMaskFor`。**FM3 の拡張の 3 パートは FM3 と同じ `muteId` を持つ** (チップは 1 チャンネルなので、どれをミュートしても FM3 がミュートされる: FMDSP と同じ)。F3 以降のエンジンは view を 1 つ足す。
+
+**2. ミュートとソロは「人の選択」を持ち、エンジンには結果を渡す。** 画面が持つのは、ミュートした `muteId` の集合とソロした集合 (ボタンの `aria-pressed`)。エンジンに渡すのは `silencedIds`: ソロが 1 つでもあれば、ソロでないもの全部。無ければミュートしたもの。同じチャンネルをミュートしてソロにしたときはソロが勝ち、最後のソロを外すとミュートが戻る (ミキサと同じ)。マスクは**曲を読み込んだとき**にも送り直す (Worker を作り直すとマスクが無いため。コアのマスクは Worker のセッションのもの)。曲を替えるとミュートもソロも選んだチャンネルも捨てる。
+
+**3. キー: FMDSP の数字を取るので、新しいスコープ `fm` (優先度 31) を足した。** `player` スコープの数字 (`player.seekFraction`: 曲の 10% ごとに跳ぶ) と衝突するため、同じスコープには置けない (`findShortcutConflicts` が見張る)。`fm` は `player` の上に座り、ビューアが開いている間だけ数字を取る。取らないキー (Space・K・J・L・Home・End) は `player` に落ちる。←→ は誰も取らず、プレビューのファイル送りのまま (試験で固定)。**どのキーも、フォーカスがビューアの中にあるときだけ答える** (`usePlayerShortcuts` と同じ作り)。フォーカスのあるスライダーは ↑↓ を自分で使う。割り当ては FMDSP の `gtk/main.c` の `key_press_cb` に合わせた: 1〜6=FM・7〜9=SSG・0=リズム・-=ADPCM / Shift+数字=ソロ / `=` (JIS は `^`)=ミュートの反転 / `\` = 全解除。足したのは ↑↓ (音色パネルに出すチャンネル) と P (パネルの開閉)。
+
+**4. 色は 3 種に分ける。** ビューアの枠 (バー・ボタン・音色パネル・表) は通常のトークンでテーマに追従する。チャンネルの表示面は固定の暗い地 (`--media-ground`) の上の「灯った表示」で、**ダークでもライトでも同じ**。その色は `palette.ts` の 1 か所 (系統ごとの `on`/`off`/`peak`・ミュートの灰色・メーターの上端の警告色・鍵盤・スペクトラム)。`viewerColors.test.ts` の「描画データ」の許可に理由つきで 1 行足した。`palette.test.ts` が「ビューアの他のファイルは色を書かない」「`data-theme` を書かない」「地は `STAGE.ground`」を見張る。音色パネルのアルゴリズムの図も、色は枠のトークン (図は枠の一部)。
+
+**5. 描くのは React ではなく、プレイヤーの位置から。** チャンネルの canvas とスペクトラムは `requestAnimationFrame` (`useFrameLoop`) で、毎フレーム `player.getSnapshot()` と `player.frameState()` を引き、`engine.decode` (ブロックごとに 1 回: `WeakMap`) で 1 フレームの表示にして描く。React のレンダーは 1 フレームも起こさない (`Profiler` で 0 回を確かめた)。**メーター**: エンジンが各チャンネルに渡すのは「前に読んでから」のピークで、ブロックの間隔 (約 75 ms) で跳ぶので、棒は一気に上がり、画面の時計で毎秒 2.4 目盛り落ちる。ピークの印は 0.6 秒保ってから毎秒 0.7 で落ちる。曲が止まっている (一時停止・終了) ときの目標は 0 (落ちきったら描き直さない)。**`prefers-reduced-motion`**: 250 ms に 1 回までしか描かず、棒は落とさずブロックの値のまま、ピークの印は出さない。
+
+**6. canvas のレイアウトは幅で決まり、列は右から落ちる。** `computeStageLayout(width, rows, narrow)`: 広い幅は 8 オクターブの鍵盤 (白鍵 4 ドット)・長さ 24 のメーター・FMDSP の 5 列 (KN 音名・TN 音色・VL 音量・GT ゲート・DT デチューン)・ドット 2 倍。入らない幅では**詳細の列を右から** (DT → GT → VL → TN) → 鍵盤の太さ → メーターの長さの順に落とし、**音名の列は最後まで残す**。狭い幅 (コンテナの幅が `NARROW_BREAKPOINT` 未満) は 1〜6 オクターブ・ドット等倍・行を低く。ボタンの列と canvas の行の高さは同じ値 (`--fm-row-h`) で揃える。`isMobile` は使わない (コンテナの幅のクラス 1 本)。
+
+**7. 音色パネルは「今チップが鳴らしているもの」を見せる。** 選んだチャンネルの音色は**エンジンが状態に載せるチップの音色** (F2a の `fm98_pmd_state` の FM 音色 6 つ) を 250 ms ごとに読む。曲のファイルの表ではなく動作中のレジスタ由来なので、ボリュームで暗くなった TL がそのまま見える。SSG のチャンネルはエンベロープ・ミキサ・周期。リズム・ADPCM・PPZ は「音色の表がありません」。曲の音色の一覧 (番号・ALG・FB・今それを使っているチャンネル) から 1 つを選ぶと、その音色を同じ形で見られ、MML (PMD の定義の形)・VOPM 形式のコピー・曲の音色すべてを `.opm` で保存できる。**オペレータは OP1〜OP4 の順** (チップの並びは 1・3・2・4。`[0, 2, 1, 3]` で直す: F2a の記録)。MML は 1 行ではなく PMD の定義の形 (`@ 番号 ALG FB` + 4 オペレータの行) で、`tonedata_ch_string` と同じ幅 (方針の「MML の 1 行」はこの形を指すと読んだ)。
+
+**8. 音が出ないことは文で言う。** `snapshot.mode === 'silent'` の理由 3 つ (平文 HTTP・`AudioWorklet` が無い・出力を作れなかった) をそれぞれの文にし、`failed` にはブラウザの言った理由を括弧で添える (55467 Hz で作れなかった Safari/iOS の場合もこれ)。再生ボタンは「無音で再生 (状態だけ進める)」の名前になり、スペクトラムは「音が出ないのでスペクトラムはありません」。**無音に落ちたときにスペクトラムの平らな線は描かない** (無音の曲に見える)。再サンプルの代替は実装していない (F13 の実機で判断)。
+
+**9. 音は人が始める。** 画面は `AudioContext` を曲の読み込みで作るが、**ボタンかキーが押されるまで動かさない**。`play()` の呼び出しは `FmMusicViewer.tsx` の `start()` 1 か所で、呼ぶのはクリックのハンドラとショートカットのハンドラ (キーイベントの中) だけ。押したあと、ブラウザが許す (`resume()` が決着する) までは「ブラウザが再生を許すのを待っています」を出す。試験は、読み込み・フレームを回した後でも `resume` が 0 回であること・クリックで 1 回・キーで 1 回を見る。実ブラウザの実測は、起動引数を `--autoplay-policy=document-user-activation-required` にして (ランチャーの既定は操作なしで鳴らせる)、クリックの前に何も鳴っていないことを測る。
+
+## `useFmPlayer`
+
+`FmPlayer` は `dispose` の後に使えず、React は StrictMode で effect を mount・unmount・mount と流す。**プレイヤーはレンダーでは作らず、state にも持たない**: ホルダー (`createPlayerHolder`) が外部ストアとして持ち、`useSyncExternalStore` の購読 (effect で行われる) で最初の購読者が来たときに作り、最後の購読者が去ったときに `dispose` する。StrictMode の 2 回目の購読は新しいプレイヤーを作る (最初のは `dispose` 済み)。購読の前は `player` が null で、画面は空の枠を描く。`useEffect` で `setState` する形 (`react-hooks/set-state-in-effect`) にならない。ビューアの曲の読み込みの effect は `[player, song, files, rhythmRom]` で、`dispose` された (差し替わった) プレイヤーへの `load` は `FmSupersededError` で拒まれ、黙って捨てる。
+
+## エンジンのファイルの URL (F2b から回されたもの)
+
+F2b の記録は「エンジンの URL に版が無く、束の更新の後で古い glue と新しい WASM が混ざる余地がある」を F2c/F13 に回していた。**直した**: `fmRuntime.ts` の `resolvePmdEngine` が、Worker を作るたびに `/libs/fm-audio/bundle.json` を `cache: 'no-cache'` で取り、`pmd.mjs` と `pmd.wasm` の **sha256 の先頭 16 字**を `?v=` に付けた URL を作る (`FmEnvironment.resolveEngine`)。`init` が `wasmUrl` も運び、`pmd.worker.ts` は Emscripten の `locateFile` でその URL を WASM に使う (グルーは `Module.locateFile` があればそれを使う: 束の `pmd.mjs` で確かめた)。`bundle.json` が読めない・形が違うときは今までのままの URL (ファイルは同じで、キャッシュだけが違う)。実測: dev・本番とも、Worker が `pmd.mjs?v=e27ff298e4c0b610` と `pmd.wasm?v=4468d64f01d59e3f` (束の `bundle.json` の sha256 の先頭 16 字) で起動し、WASM のリクエストはその URL だけ。**`pmd.worker.ts` の `locateFile` を外した変異は、実測 (WASM のリクエストの URL) が落とす** (単体の試験は Worker の中に届かないため)。
+
+## フォント: 東雲を確かめて、自前のドット字形にした
+
+方針 §10.1 の 10: 「東雲フォントは原文のライセンスを確かめてから使う。確かめられなければ自前」。**原文は確かめられた**:
+
+- 取った版: 東雲フォント 0.9.11 の `shinonome-0.9.11-src.tar.bz2` (`http://openlab.ring.gr.jp/efont/dist/shinonome/`、2004-09-15、sha256 `bc0b023096dcab99cccd61fe774e247b4e076a3c264c95f53e128dc23c79c729`)。原作は古川泰之さん、保守は /efont/ (The Electronic Font Open Laboratory)。
+- 配布ページ (`http://openlab.ring.gr.jp/efont/shinonome/index.html.en`): "These fonts are in Public Domain. Share and Enjoy."
+- アーカイブの `LICENSE` (「東雲フォントライセンス」2001): 「このアーカイブに含まれるすべてのフォントデータ、ドキュメント、スクリプト類はすべて Public Domain で提供されています 。但し、日本に於いては現時点で著作権を放棄することは法律上不可能であり、AUTHORS に列挙されている作者がその権利を行使しないと宣言することで実質的な Public Domain であるとします。自由な改造、他フォーマットへの変換、組込み、再配布を行うことができます。同時に、これらはすべて完全に無保証です。」
+- 98fmplayer の `fmdsp/fontrom_shinonome.inc` と `common/fmplayer_fontrom_unix.c` が東雲を使っている (FMDSP の字形の出どころ)。
+
+**使わなかった**: 画面に要る字は数字・音名・`#+-` と見出しの大文字 (約 45 字) だけで、5×7 の表 (`dotFont.ts`) を自分で書いた方が、(1) 新しい外の成果物 (フォントの表示・出どころの行) を `fm_audio.py` の仕組みに足さずに済み (F4 が同じ `apps/fm-audio/` と `fm_audio.py` に「代替サンプル」の行を足している最中で、同時に触らない)、(2) 表が数十行で読める。原文は Public Domain と確かめたので、後で東雲に替えるのに法的な障害は無い。その場合は `engines.json` の外のコードの行と同じ仕組みで表示を足す。**字形は自分で描いた**ので、出どころの表示は要らない。`dotFont.test.ts` が、全部の字が 7 行 × 5 ドットで、数字 10 個・英字 26 個が互いに違い、画面が書く字が全部表にあることを見る。
+
+## 実機 (実ブラウザ) の確かめ: `scripts/fm-audio/viewer-probe.mjs`
+
+アプリ自身の Vite の設定 (`vite.config.ts` を `configLoader: 'runner'` で読む。一時ディレクトリにキャッシュ) の上に、画面を Vite の仮想モジュール (`viewer-probe/harness.tsx`) として足し、アプリの `global.css`・`i18n`・キーの表のもとで `FmMusicViewer` を LOFI3.M2 で開く。headless Chrome 139 (DevTools プロトコル、`e2e/lib.mjs`)。dev サーバーと、**アプリの CSP の下の本番ビルド**の 2 つを、`localhost` (secure context) と `fm.test` (127.0.0.1 への平文 HTTP: dev と同じ) で開く。起動引数は `--autoplay-policy=document-user-activation-required`。作業ツリーには何も書かない。
+
+結果 (最後の実行): **dev と本番の両方で全部通った** (「実測の最後の実行」の表)。測ったこと:
+
+| 項目 | 結果 |
+| --- | --- |
+| 曲 | 曲名 "A Day at the Beach"・作曲者 "Ian Johnson"・PMD・YM2608・3:19 (ループ 2 回)・ループ開始 1:42・音色 3 つ・チャンネル 11 (FM1〜6・SSG1〜3・RHY・PCM) |
+| 平文 (fm.test) | 「音は出ません。再生には HTTPS (または localhost) が要る…」を出す・`AudioContext` を 1 つも作らない・再生ボタンは「無音で再生 (状態だけ進める)」・スペクトラムは「音が出ない」を言う |
+| secure (localhost) | `AudioContext` を 1 つ作る・**クリックの前は何も鳴っていない** (Worklet の `played` 0) ・クリックのあと Worklet が鳴らす: **underrun 0・gap 0・ピーク 0.04**・スペクトラムに描く |
+| メーターと鍵盤 | FM1 のメーターの点灯数が動く (`8,9,9,10,10,10,10,10,9,9,8,7` 点 / 24 点。2 回の実行で同じ: 曲は決定的)・鍵盤の 1 つが点く・位置が時計で進む (クリックの 2.5 秒後に 3.2 秒) |
+| ミュート/ソロ | FM1 のミュート: `aria-pressed`・Worker に送ったマスク `{opna: 1, ppz8: 0}`・行が灰色に描かれる。FM2 のソロ: マスク `{opna: 65533, ppz8: 255}` (FM2 のビットだけ空く)。数字 `1` でミュート・`\` で全解除 (本物のキーイベント) |
+| シーク・一時停止 | `L` で 10 秒先へ (Worker への `seek` は 14.6 秒)・一時停止で位置が止まり (15.2 / 15.2)、メーターは 0 まで落ちる |
+| 360 px | ページ・ビューア・canvas のどれもはみ出さない (ページの幅 360)・音色パネルは閉じていて、開くと引き出し (`role="dialog"`)・表示は動く |
+| テーマ | ダーク/ライトで枠の地と字が変わり (`rgb(30,30,46)` ↔ `rgb(241,243,249)`)、表示面の地は両方で `rgb(11,11,16)` |
+| 動きを減らす | 2 秒の描画回数: 動きを減らす 15 (2 つの canvas で毎秒約 4 回ずつ)・通常 120〜128 (毎秒 60 フレーム) |
+| エンジンの URL | Worker の `init` が束の digest 付きの URL・WASM のリクエストはその URL だけ (Worker のネットワークも見る) |
+| スペクトラム | アナライザーの信号を読む: 時間波形のピークが 0 でなく、最も大きい bin が中央値より 12 以上出ている (曲の冒頭の静かな所で、時間波形のピーク 0.014・最も大きい bin は 135 Hz) |
+| 本番ビルド | `fm.worklet-<hash>.js` と `pmd.worker-<hash>.js` が別のチャンクで出る・どのチャンクにも `eval(`・`new Function(` が無い・CSP の違反なし |
+
+**画面を撮った** (広い幅のダーク・ライト (ja)・360 px のダーク・ライト・引き出し): 配置は FMDSP の通り (左に M・S・名前、メーター、鍵盤、KN/TN/VL/GT/DT の数字、右に音色パネル)。表示面は両テーマで同じ暗い地。360 px は KN・TN・VL の 3 列に落ちる。画像はこの文書に貼らない (撮った場所はプローブの `--shots`)。実測が見つけたこと: **最初の撮影で、数字の列が詰まって読みにくかった** (列の間が半字)。列の間を 1 字分にした。**本番の実測が見つけたこと**: プローブの本番ビルドで CSS が当たっていなかった (CSS が 1 ファイルのとき Vite の manifest は入口の下でなく別の資産に載せる: プローブの側の直し)。
+
+## 試験と変異
+
+**vitest**: 全体 249 ファイル・2,144 件が全部通る (F2b の 238 ファイル・2,001 件から増え、減っていない)。この段で足した試験ファイルは 11 (+ 補助の `fakeEnvironment.ts` `pmdViewFixtures.ts`)、直した試験ファイルは 5:
+
+| ファイル | 件 | 何を見るか |
+| --- | --- | --- |
+| `fmChannels.test.ts` | 8 | ミュート/ソロの規則 (ソロが勝つ・ミュートが戻る・FM3 は 1 チャンネル)・トグル・反転・全解除・FMDSP の数字の対応・任意のチャンネルの出し方 |
+| `pmdView.test.ts` | 14 | マスクのビット・音名と鍵盤の番号・状態の語から 1 フレーム (レベル・キー・数値・FM3 の拡張・**OP の順**・SSG・リズム)・曲の文字と音色 |
+| `fmMeter.test.ts` | 8 | 目盛り (48 dB)・上がり・落ち・ピークの保持・動きを減らすと落ちない・止まる |
+| `fmDraw.test.ts` | 27 | レイアウト (列の落とし方・どの幅でもはみ出さない・狭い幅)・鍵盤の位置 (黒鍵はちょうど境目に跨る)・描いた行 (点灯数・ピークの印・警告色・点いた鍵・ミュートの灰色・選択の行・数値の列・リズムの 6 つ・**パレットに無い色を書かない**)・スペクトラム |
+| `dotFont.test.ts` | 8 | 字形の形・画面が書く字が全部ある・数字と英字が互いに違う・ドットを帯にして描く |
+| `fmToneFormats.test.ts` | 6 | MML と VOPM の幅・`.opm`・アルゴリズム 0〜7 の配線 (エッジ・キャリア。チップの配線の表と照らす) |
+| `fmSongText.test.ts` | 4 | Shift_JIS・制御文字と向きを変える文字の除去・長さの上限 |
+| `palette.test.ts` | 4 | 系統ごとの色・地は `STAGE.ground`・ビューアの他のファイルは色を書かない・`data-theme` を書かない |
+| `useFmPlayer.test.tsx` | 8 | ホルダー (購読で作る・最後に `dispose`・`dispose` 後の購読は新しい)・StrictMode で生きたプレイヤーが 1 つ・画面が去ると Worker が止まる・スナップショットが動く |
+| `FmMusicViewer.test.tsx` | 35 | 曲を開いて何も鳴らさない・StrictMode・`dispose`・曲名・チャンネルの一覧と `aria-pressed`・マスク・ソロ・**FMDSP のキー**・ビューアの外ではキーに答えない・曲を替えるとリセット・任意のチャンネルが加わる・**再生は操作から**・許可待ち・音が出ない 3 つの理由 (出力の失敗の理由)・エンジンの拒否・付属ファイル・リズムの文・**メーターの描画 (`frameState` から)・落ちる・動きを減らす・React のレンダーが 0** ・音色パネル・チャンネル選択・パネルの開閉・引き出し・シーク・ループ回数 |
+| `fmMusicLocales.test.ts` | 5 | `preview.fmMusic.*` が ja/en で同じキー・同じ `{{名前}}`・空の文が無い・コードが名前で組み立てるキー (エラーの種類・付属ファイルの状態・リズムの出し方・音が出ない理由) が全部ある (`translationKeys.test.ts` は文字どおりのキーしか見えない) |
+| `fmRuntime.test.ts` `fmPlayer.test.ts` `workerShell.test.ts` | +5 +3 +1 | エンジンの URL に digest (束の形・違う束は違う URL・読めないときは元の URL・`no-cache`)・`resolveEngine` の経路・終わった Worker に `init` を送らない・`wasmUrl` を渡す |
+| `shortcutTable.test.ts` | +6 | `fm` スコープ: 数字がミュート (`player` の数字より先)・Shift+数字がソロ・`=` `^` `\`・↑↓・P・`player` のキーは `player` に・←→ はプレビューへ・ダイアログの下 |
+
+`eslint .`: エラー 0 (警告は既存の `any` のもの。新しい `any` も `eslint-disable` も無い)。`tsc` (アプリ・ノード): エラー 0。
+
+**変異** (検証用のコピー `~/rag-f2c-verify` でだけ変えて試験を流し、戻した。`mutate.py` はスクラッチ): **51 件が全部落ちた** (最初の 46 件の実行は 41 件が落ち、**落ちなかった 5 件**は試験の穴だったので直して落ちることを確かめた。そのあと翻訳とエンジンの URL の変異 5 件を足して全部落ちた)。実ブラウザの変異 1 件を足して 52:
+
+| 落ちなかった変異 | 理由と直し |
+| --- | --- |
+| C3 曲が読み終わったら `play()` を呼ぶ (最初は `idle` のときに呼ぶ形で入れた) | `idle` では `play()` が何もしないので変異として無効だった。「`ready` のとき呼ぶ」に直して、落ちることを確かめた |
+| G3 動きを減らしても毎フレーム描く | 試験が「一時停止したあと」だけで数えていた (止まれば元々描かない)。**再生中の 20 フレームに描画が 1〜2 回**を足した |
+| G5 黒鍵が白鍵の境目からずれる | 「白鍵の間に収まる」だけを見ていた。**黒鍵の中心が境目にある**ことを足した |
+| H1 フォーカスがビューアの外でもキーに答える | 試験が入力欄にフォーカスしていた (入力中は元々キーが通らない)。**ページの別のボタン**にフォーカスして押す形に直した |
+| F3 (`NOT APPLIED`) | 置き換えの文字列が 2 か所にあった。`aria-label` の 1 か所に絞って落ちることを確かめた |
+
+変異の中身 (直した所ごとに 3 つ以上):
+
+| 領域 | 変異 (すべて落ちた) |
+| --- | --- |
+| ミュート・ソロ・aria | ミュート/ソロのボタンの `aria-pressed` を外す・ボタンの `aria-label` を外す・ソロが他を黙らせない・リズムのマスクが 1 音だけ・数字 7 が SSG2 を指す・ソロのキーがミュートになる・曲の読み込みでマスクを送り直さない |
+| プレイヤーの寿命 | ホルダーが `dispose` しない・終わったプレイヤーを持ち続ける・複数の購読者の最初が去ると `dispose`・購読の前にプレイヤーを作る・画面が去っても `dispose` しない |
+| 音は操作から | 読み終わったら自動で `play()`・許可待ちを出さない・プレイヤーが現れたら `play()` |
+| 音が出ない | 平文 HTTP のお知らせを出さない・ブラウザの言った理由を捨てる・再生ボタンが無音の名前にならない |
+| 色・テーマ | 描画に色の文字列を書く・2 つの系統が同じ色・ビューアに `data-theme="dark"`・表示面が自前の地 |
+| 翻訳 | 英語のキーを消す・日本語のキーを消す・コードが無いキーを引く・ショートカットの名前 (ja) を消す |
+| 描画 | メーターをピークから描く・動きを減らしても落ちる・動きを減らしても毎フレーム描く・ステージが `frameState` を読まない・黒鍵の位置がずれる・列を落とさない・動いていなくても描き続ける |
+| キー | ビューアの外でもキーに答える・↑↓が逆・数字 5 がミュートのキーでない・←がビューアのキーになる・`fm` が `player` の下 |
+| 音色 | アルゴリズム 4 のキャリアが 1 つ・OP の順がチップの順・音色パネルがチップを追わない・MML の幅が違う |
+| エンジンの URL | モジュールの URL に digest が無い・終わった Worker に `init` を送る・シェルが `wasmUrl` を落とす・束の一覧を `no-cache` で読まない |
+| 翻訳 (動的なキー) | 日本語のエラーの文が無い・英語の付属ファイルの文から `{{name}}` を落とす・リズムのキーを英語だけ改名する |
+| (実ブラウザ) | `pmd.worker.ts` が `locateFile` で WASM の URL を使わない → WASM が束のものでなく HTML (404) になり、プローブが「曲が読み込めない」で止まった |
+
+## 検証 (コミット前)
+
+`tsc -p tsconfig.app.json --noEmit` と `tsconfig.node.json` (エラー 0。`tsc -b` は `node_modules/.tmp` に書けず落ちるので、`--noEmit` と別の tsbuildinfo で流した)・`eslint .` (エラー 0・警告 103 は F2b と同じ既存の `any` で、新しい警告・`eslint-disable` は無い)・`vitest run` (249 ファイル・2,144 件、全部通る)・`vite build` (作業ツリーのアプリ。通る。FM のチャンクは出ない: まだどこからも import されない)・アプリ全体の `vite build` (検証用のコピーで一時的に動的 import を足したもの。1 分 16 秒で通り、`fm.worklet-<hash>.js` (2,980 バイト)・`pmd.worker-<hash>.js` (7,777 バイト)・`FmMusicViewer-<hash>.js`・`pmdEngineView-<hash>.js` が出る。**どれにも `eval(`・`new Function(` が無い**)・`python3 -I -m unittest discover -s scripts/tests` (198 件、全部通る。F4 の分を含む)・`fm_audio.py check`・`notices --check` (OK)・`scripts/check-doc-links.py`・`scripts/check-code-doc-refs.py` (OK)・F2b の `player-probe.mjs` (**76/76**。この段で `FmEnvironment` を触ったので流し直した)・`viewer-probe.mjs` (**126/126**: dev 62・本番 64)・変異 52 件 (上)。
+
+**全画面の比較 (`e2e/`)** は流していない。アプリのどの画面も FM のビューアを開かないので画面は変わらないが、**ショートカットの一覧の画面 (`?`) に「FM 音源」の群 (6 行) が増える**。意図した変更で、`misc-shortcut-help` の場面の比較にはその分の差が出る。
+
+## 見られなかったこと
+
+- **スピーカーでの聴き取り** (音が合っているか・メーターや鍵盤と音のずれ・プチプチ)。Worklet の `played`・underrun・gap・アナライザーの信号と、画面の位置が時計どおりに進むことは測ったが、耳では聴けていない。**音と絵のずれ**は F13 で耳で見る項目。
+- **Safari・iOS・Firefox・実機のスマホ**。headless Chrome 139 だけ。55467 Hz の `AudioContext` を作らないブラウザでの文 (`silent.failed`) は、試験で出力の失敗を模擬して確かめただけ。実機の「何が起きたか分かる文言か」は F13。360 px は Chrome の画面の幅の指定で、タッチ操作 (長押し・スワイプ) は見ていない。
+- **実在の曲の多様性**: PPZ8・FM3 の拡張・PPC を付けた曲・リズムが鳴る曲 (**リズムの ROM が無いので、LOFI5 のリズムも鳴らない**。F4 の代替サンプルまで)。画面は状態を合成した試験 (FM3 の拡張と PPZ1 を使う状態でその行が現れる・リズムの 6 音の点灯・SSG の音色パネル) で確かめただけで、実在の曲の束を開いてはいない (F2d)。
+- **長い曲のシーク**: 約 3 分の曲の終わりへ飛ぶ待ち (F2b の見積りで 5.5〜8 秒) は画面から見ていない。チェックポイントを入れるかは、この画面でのシークの使い心地を見てから (F2b からの宿題) だが、実機で触っていないので**まだ決めていない** (F13 で)。
+- **アプリ全体の `vite build` に FM は含まれない**: ビューアはまだ `Registry.tsx` から import されない (F2d)。本番ビルドの確かめは、プローブがアプリの Vite の設定でビューアを入口にして作った本番ビルドと、検証用のコピーで一時的に動的 import を足して作ったアプリ全体のビルドで行った (上の「検証」)。
+- **スペクトラムの縦軸** (アナライザーの dB の範囲): ブラウザの既定 (-100〜-30 dB) のまま。-85〜-20 dB に広げてみたが、静かな曲の棒が低くなるだけで読みやすくならなかったので戻した。曲の冒頭 (時間波形のピーク 0.014) は棒が低く、ほぼ平らに見える。実際の音量の曲で見て決める (F13)。
+- **実在の `vite dev` のアプリ全体** (共有の dev のコンテナ): 触っていない。
+
+## 設計との食い違い (勝手に設計を変えず、ここに書く)
+
+1. **キーのスコープを足した (`fm`, 優先度 31)**。設計 §3.3 は「`src/shortcuts/` のレジストリに載せる」「実際の割り当ては `shortcutTable.test.ts` の中で F2c が決める」と書き、数字をミュートに使うとした。`player` の数字 (10% ごとの跳び) と衝突するため同じスコープには置けず、新しいスコープにした。`shortcutTable.test.ts` の「全部の行がある 5 つのスコープ」の検査は 6 つになった。
+2. **MML は 1 行ではない**: 設計 §3.7 は「MML の 1 行」と書く。PMD の音色の定義は `@ 番号 ALG FB` と 4 行のオペレータで 5 行。`tonedata_ch_string` の形をそのまま出した。
+3. **スペクトラムの置き場**: 設計 §3.7 の図は音色パネルの隣に置く。画面の幅の小さい面でパネルが引き出しになるため、スペクトラムはチャンネルの下に置いた。
+4. **F2b の層に触った** (上の「F2b の層への直し」): `init` の `wasmUrl`・`resolveEngine`。F2b の記録が「F2c か F13 で」と回した件を、この段で直した。F2b のコードの挙動は (`resolveEngine` が無い環境では) 変わらない。
+5. **フォントは使わなかった** (方針は「確かめて使う」)。確かめた結果は上の通りで、使うか使わないかは方針の言う通り「確かめられたら使う」だが、字数が少なく通知の仕組みを足す価値が薄いと判断した (原文は Public Domain と確かめてあるので、後で替えられる)。親が「東雲を使う」と決めるなら、`dotFont.ts` の表を東雲の BDF から作り直し、F4 の `assets` の行ができてから表示を足す。
+
+## F2d への引き継ぎ
+
+- **`FmMusicViewer` の props**: `engine: FmEngineView` (`pmdEngineView.ts` の既定の export を持つ行を作る。`id`・`extensions`・`sniff`・`companions` は F2d の行の側)・`song: Uint8Array`・`filename`・`files?: FmFile[]` (**同じファイルには同じ配列を渡す**: 新しい配列は新しい曲として読み直される。`useMemo` で持つ)・`rhythmRom?: Uint8Array | null`・`rhythm?: 'none' | 'substitute' | 'user'` (リズムの音の出し方。F4 の代替サンプルが入ったら `'substitute'`、曲の隣の ROM を渡したら `'user'`。**今の既定の `'none'` は「リズムの音データが無いのでリズムは鳴りません」を出す**: F4 が入るまでの本当のこと)。
+- **付属ファイルの 2 回目の `load`**: 画面は `snapshot.info.companions` の `needed` を「付属ファイル X が見つかりません」と出す。F2d が `relative` で引いて `files` に入れて渡し直すと、曲が読み直される (ミュートなどの選択は残る: `song` が同じなら)。名前の絞り (`/` `\` `..`) は F2d の側 (画面は名前を Shift_JIS で読んで出すだけ)。
+- **画面が使う語**: `engine.songText(info)` (曲名・作曲者・編曲者・メモ)・`engine.songTones(info)`・`engine.channels`・`engine.features`。F3 の FMP は `createFmpView` を足し、`channels`・`decode`・`maskFor`・`songText`・`songTones` を持てばよい。
+- **ビューアの根は `MEDIA_SHORTCUT_ROOT_PROPS`** (フォーカスを持ち、プレビューのキーを譲る)。`Registry.tsx` の行は他の音声のビューアと同じ高さの枠に置けばよい (根は `vw-shell`)。
+- **`viewerExtensionCoverage()`**: `extensions` ⊇ `test` は F2d が見る。
+- **プローブ**: `scripts/fm-audio/viewer-probe.mjs` は `harness.tsx` が `pmdEngineView` を使わず `createPmdView` に観測つきの環境を渡す。F2d で行ができたら、プローブの入口を行から引く形に直すかは任意。F13 の CDP の確かめは、このプローブに実ファイルの束を足す形が一番近い。
+
+## 親に聞きたいこと
+
+- 東雲 (Public Domain と確かめた) を使うか、自前の 5×7 のままにするか。自前のままでよければ決めることは無い。
+- 画面のスペクトラムとミュートのキーなど、FMDSP との細かい差 (音色パネルの配置・ポート別のリズムのミュート無し (リズムは 6 音をまとめて 1 つ)・PPZ8 のミュートのキー無し) を F13 の実機で利用者に見てもらってよいか。

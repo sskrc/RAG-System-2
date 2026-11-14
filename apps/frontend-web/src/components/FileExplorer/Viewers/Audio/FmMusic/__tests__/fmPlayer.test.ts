@@ -139,6 +139,37 @@ describe('audioCapability', () => {
     });
 });
 
+describe('FmPlayer: finding the engine', () => {
+    const withResolver = (resolveEngine: FmEnvironment['resolveEngine']): FmEnvironment => ({ ...environment('insecure'), resolveEngine });
+
+    it('starts the Worker with the URLs the environment found, the WASM\'s too', async () => {
+        const player = new FmPlayer(withResolver(async () => ({ moduleUrl: 'http://x/pmd.mjs?v=1', wasmUrl: 'http://x/pmd.wasm?v=2' })));
+        void player.load(SONG).catch(() => undefined);
+        await flush();
+        expect(workers[0].posted[0]).toEqual({ type: 'init', moduleUrl: 'http://x/pmd.mjs?v=1', wasmUrl: 'http://x/pmd.wasm?v=2' });
+        player.dispose();
+    });
+
+    it('starts it with the plain module when finding the files fails', async () => {
+        const player = new FmPlayer(withResolver(async () => { throw new Error('no list'); }));
+        void player.load(SONG).catch(() => undefined);
+        await flush();
+        expect(workers[0].posted[0]).toEqual({ type: 'init', moduleUrl: 'http://x/pmd.mjs' });
+        player.dispose();
+    });
+
+    it('tells a Worker that was ended while the files were looked for nothing', async () => {
+        let found: (urls: { moduleUrl: string }) => void = () => undefined;
+        const player = new FmPlayer(withResolver(() => new Promise((resolve) => { found = resolve; })));
+        const outcome = player.load(SONG).then(() => null, (error: unknown) => error);
+        player.dispose();
+        found({ moduleUrl: 'http://x/pmd.mjs?v=1' });
+        await flush();
+        expect(workers[0].posted).toEqual([]);
+        expect(await outcome).toBeInstanceOf(FmSupersededError);
+    });
+});
+
 describe('FmPlayer: starting', () => {
     it('starts the Worker with the engine module and says loading, then ready once the song is loaded', async () => {
         const player = new FmPlayer(environment('insecure'));

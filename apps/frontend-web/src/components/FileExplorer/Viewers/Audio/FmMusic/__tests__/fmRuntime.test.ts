@@ -10,7 +10,7 @@ vi.mock('../engines/pmd.worker?worker', () => ({
 }));
 vi.mock('../fm.worklet?worker&url', () => ({ default: '/assets/fm.worklet-abc123.js' }));
 
-import { createFmEnvironment, pmdModuleUrl } from '../fmRuntime';
+import { createFmEnvironment, pmdModuleUrl, resolvePmdEngine, versionedPmdUrls } from '../fmRuntime';
 import { createAudioOutput } from '../audioOutput';
 
 class FakeNode {
@@ -80,6 +80,55 @@ describe('fmRuntime', () => {
         vi.stubGlobal('window', { isSecureContext: true, location: { origin: 'https://rag.example' } });
         createFmEnvironment().createWorker();
         expect(made.workers).toBe(1);
+    });
+});
+
+const SHA_MODULE = 'a1'.repeat(32);
+const SHA_WASM = 'b2'.repeat(32);
+const LIST = { engines: [{ id: 'ymfm-probe', files: {} }, { id: 'pmd', files: { 'pmd.mjs': { sha256: SHA_MODULE, size: 1 }, 'pmd.wasm': { sha256: SHA_WASM, size: 2 } } }] };
+const ORIGIN = 'https://rag.example';
+
+describe('the engine\'s URLs with the bundle\'s digests in them', () => {
+    it('put a digest of each file in its URL: the module\'s in the module\'s, the WASM\'s in the WASM\'s', () => {
+        expect(versionedPmdUrls(ORIGIN, LIST)).toEqual({
+            moduleUrl: `${ORIGIN}/libs/fm-audio/engines/pmd/pmd.mjs?v=${SHA_MODULE.slice(0, 16)}`,
+            wasmUrl: `${ORIGIN}/libs/fm-audio/engines/pmd/pmd.wasm?v=${SHA_WASM.slice(0, 16)}`,
+        });
+    });
+
+    it('differ when a file does: a new bundle is not the old one from the cache', () => {
+        const other = { engines: [{ id: 'pmd', files: { 'pmd.mjs': { sha256: SHA_MODULE }, 'pmd.wasm': { sha256: 'c3'.repeat(32) } } }] };
+        const a = versionedPmdUrls(ORIGIN, LIST)!;
+        const b = versionedPmdUrls(ORIGIN, other)!;
+        expect(b.moduleUrl).toBe(a.moduleUrl);
+        expect(b.wasmUrl).not.toBe(a.wasmUrl);
+    });
+
+    it('say nothing for a list that does not name the engine\'s files, or whose digests are not digests', () => {
+        for (const list of [null, {}, { engines: [] }, { engines: [{ id: 'pmd' }] }, { engines: [{ id: 'pmd', files: { 'pmd.mjs': { sha256: 'abc' }, 'pmd.wasm': { sha256: SHA_WASM } } }] }, { engines: [{ id: 'pmd', files: { 'pmd.mjs': { sha256: SHA_MODULE }, 'pmd.wasm': { sha256: 5 } } }] }, { engines: 'x' }]) {
+            expect(versionedPmdUrls(ORIGIN, list)).toBeNull();
+        }
+    });
+
+    it('is what the page asks for, with the list fetched afresh', async () => {
+        const fetcher = vi.fn(async () => new Response(JSON.stringify(LIST)));
+        const urls = await resolvePmdEngine(ORIGIN, fetcher);
+        expect(urls.moduleUrl).toContain('?v=');
+        expect(urls.wasmUrl).toContain('pmd.wasm?v=');
+        expect(fetcher).toHaveBeenCalledWith(`${ORIGIN}/libs/fm-audio/bundle.json`, { cache: 'no-cache' });
+    });
+
+    it('falls back to the plain URLs when the list cannot be had (a missing list, a failed request, a page that is not JSON): the files are the same', async () => {
+        const plain = { moduleUrl: `${ORIGIN}/libs/fm-audio/engines/pmd/pmd.mjs` };
+        expect(await resolvePmdEngine(ORIGIN, async () => null)).toEqual(plain);
+        expect(await resolvePmdEngine(ORIGIN, async () => { throw new Error('offline'); })).toEqual(plain);
+        expect(await resolvePmdEngine(ORIGIN, async () => new Response('<html>'))).toEqual(plain);
+        expect(await resolvePmdEngine(ORIGIN, async () => new Response(JSON.stringify({ engines: [] })))).toEqual(plain);
+    });
+
+    it('is given to the player by the real environment', () => {
+        vi.stubGlobal('window', { isSecureContext: true, location: { origin: ORIGIN } });
+        expect(typeof createFmEnvironment().resolveEngine).toBe('function');
     });
 });
 

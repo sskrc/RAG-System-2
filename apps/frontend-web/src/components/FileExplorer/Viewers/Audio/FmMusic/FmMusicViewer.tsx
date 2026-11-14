@@ -1,0 +1,248 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Music, PanelRight } from 'lucide-react';
+import { focusMediaPlayerRoot, MEDIA_SHORTCUT_ROOT_PROPS, usePlayerShortcuts } from '../../Common/mediaShortcuts';
+import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../../Common/useElementWidth';
+import ViewerPanel from '../../Common/ViewerPanel';
+import FmChannelStage from './FmChannelStage';
+import FmNotices, { type FmRhythmSource } from './FmNotices';
+import FmSongHeader from './FmSongHeader';
+import FmSpectrum from './FmSpectrum';
+import FmTonePanel, { type ToneFocus } from './FmTonePanel';
+import FmTransport from './FmTransport';
+import { channelOfDigit, clearMix, invertMutes, listedChannels, muteIdsOf, NO_MIX, silencedIds, toggleMute, toggleSolo, type MixState } from './fmChannels';
+import { FmSupersededError, type FmPlayer } from './fmPlayer';
+import { useFmShortcuts } from './fmShortcuts';
+import { usePrefersReducedMotion } from './useFrameLoop';
+import { useFmPlayer } from './useFmPlayer';
+import type { FmFile } from './engine-protocol';
+import type { FmEngineView } from './fmView';
+import styles from './FmMusicViewer.module.css';
+
+// The FM music viewer: a song of a chip-music format played in the page, shown as FMDSP shows it (a meter, a
+// keyboard and the numbers for each channel), with the tones it uses laid open beside it. The viewer knows no
+// format: it is given the engine's view (which channels, how a block's state becomes a frame; fmView.ts), the
+// song's bytes and the files the song names, and draws what the player says.
+//
+// Nothing starts by itself. The sound is started by the person (the play button, or Space and K), and the two
+// ways of starting it, a click and a key, are the only callers of `player.play()` (the browser lets a context start
+// only for such a gesture). Where there is no sound (plain HTTP as dev is, or no Worklet), the same button runs the
+// song silently, and the screen says so.
+
+interface FmMusicViewerProps {
+    engine: FmEngineView;
+    song: Uint8Array;
+    filename: string;
+    /**
+     * The files the song names, loaded. A new array is a new song (it is loaded again), so the caller keeps the same
+     * array for the same files.
+     */
+    files?: FmFile[];
+    /** A rhythm ROM the person put next to the song (8192 bytes exactly); absent: the engine's own rhythm. */
+    rhythmRom?: Uint8Array | null;
+    rhythm?: FmRhythmSource;
+}
+
+const NO_FILES: FmFile[] = [];
+
+/** The root takes the player's keys while focus is in it (mediaShortcuts.ts); its class goes with the viewer's own. */
+const { className: ROOT_KEYS_CLASS, ...ROOT_KEYS_PROPS } = MEDIA_SHORTCUT_ROOT_PROPS;
+
+/** Seconds a j or l key moves the song (the player's keys: the arrows are the preview's). */
+const JUMP_SEC = 10;
+
+const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, files = NO_FILES, rhythmRom, rhythm = 'none' }) => {
+    const { t } = useTranslation();
+    const rootRef = useRef<HTMLDivElement>(null);
+    const width = useElementWidth(rootRef);
+    const narrow = width > 0 && width < NARROW_BREAKPOINT;
+    const panel = usePanelOpen(narrow);
+    const reducedMotion = usePrefersReducedMotion();
+    const { player, snapshot } = useFmPlayer(engine.createEnvironment);
+
+    // what is the person's: which channels are muted or soloed, which channel's tone is open
+    const [mix, setMix] = useState<MixState>(NO_MIX);
+    const [focus, setFocus] = useState<ToneFocus>({ kind: 'channel', id: engine.channels[0]?.id ?? '' });
+    const [used, setUsed] = useState<ReadonlySet<string>>(new Set());
+    const [resuming, setResuming] = useState(false);
+    // a song of its own: what was chosen for the last one is not carried to it
+    const [songSeen, setSongSeen] = useState<{ song: Uint8Array; engine: FmEngineView } | null>(null);
+    const [songKey, setSongKey] = useState(0);
+    if (songSeen === null || songSeen.song !== song || songSeen.engine !== engine) {
+        setSongSeen({ song, engine });
+        if (songSeen !== null) {
+            setSongKey(songKey + 1);
+            setMix(NO_MIX);
+            setFocus({ kind: 'channel', id: engine.channels[0]?.id ?? '' });
+            setUsed(new Set());
+        }
+    }
+
+    // load the song when there is a player to load it; a player that is ended in the middle (a screen that is
+    // unmounted, or React's second pass) has its load refused as superseded, which is not a failure
+    useEffect(() => {
+        if (!player) return;
+        player.load(song, files, { rhythmRom }).catch((error: unknown) => {
+            if (error instanceof FmSupersededError) return;
+            // any other refusal is in the player's snapshot (`error`), which the notices show
+        });
+    }, [player, song, files, rhythmRom]);
+
+    const channels = useMemo(() => listedChannels(engine.channels, used), [engine, used]);
+    const allMuteIds = useMemo(() => muteIdsOf(engine.channels), [engine]);
+    const silenced = useMemo(() => silencedIds(allMuteIds, mix), [allMuteIds, mix]);
+    const info = snapshot?.info ?? null;
+
+    // the engine is told what is silenced: whenever it changes and whenever a song has been loaded (a new Worker has no mask)
+    useEffect(() => {
+        if (player && info) player.setMask(engine.maskFor(silenced));
+    }, [player, engine, silenced, info]);
+
+    const text = useMemo(() => (info ? engine.songText(info) : null), [engine, info]);
+    const songTones = useMemo(() => (info ? engine.songTones(info) : []), [engine, info]);
+
+    // ── the person's actions
+    // `play()` is called here, from a click or a key and from nowhere else
+    const start = (target: FmPlayer) => {
+        setResuming(true);
+        void target.play().finally(() => setResuming(false));
+    };
+    const onPlay = () => player && start(player);
+    const onPause = () => player?.pause();
+    const onStop = () => {
+        if (!player) return;
+        player.pause();
+        player.seek(0);
+    };
+    const togglePlay = () => {
+        if (!player || !snapshot) return;
+        if (snapshot.status === 'playing') player.pause();
+        else start(player);
+    };
+
+    const muteByKey = (code: string, key: string): boolean => {
+        const spec = channelOfDigit(engine.channels, code, key);
+        if (!spec) return false;
+        setMix(toggleMute(mix, spec.muteId));
+        return true;
+    };
+    const soloByKey = (code: string, key: string): boolean => {
+        const spec = channelOfDigit(engine.channels, code, key);
+        if (!spec) return false;
+        setMix(toggleSolo(mix, spec.muteId));
+        return true;
+    };
+    const selectChannel = (direction: -1 | 1) => {
+        const index = focus.kind === 'channel' ? channels.findIndex((spec) => spec.id === focus.id) : -1;
+        const target = index < 0 ? (direction > 0 ? 0 : channels.length - 1) : Math.min(channels.length - 1, Math.max(0, index + direction));
+        const next = channels[target];
+        if (next) setFocus({ kind: 'channel', id: next.id });
+    };
+
+    usePlayerShortcuts(
+        {
+            togglePlay,
+            seekBy: (delta) => player?.seek(Math.max(0, player.positionSec() + (delta > 0 ? JUMP_SEC : -JUMP_SEC))),
+            seekToFraction: (fraction) => {
+                const duration = snapshot?.durationSec;
+                if (player && duration) player.seek(fraction >= 1 ? duration : duration * fraction);
+            },
+        },
+        { root: rootRef },
+    );
+    useFmShortcuts(
+        {
+            muteByKey,
+            soloByKey,
+            invertMutes: () => setMix(invertMutes(allMuteIds, mix)),
+            clearMutes: () => setMix(clearMix()),
+            selectChannel,
+            togglePanel: panel.toggle,
+        },
+        { root: rootRef },
+    );
+
+    // the viewer takes the keys when it opens (as the other players do), unless the person is typing somewhere
+    useEffect(() => focusMediaPlayerRoot(rootRef.current), []);
+
+    const onUsed = useCallback((ids: string[]) => setUsed((previous) => new Set([...previous, ...ids])), []);
+    const chosenChannel = focus.kind === 'channel' ? focus.id : null;
+    const rhythmUsed = used.has('rhythm');
+
+    if (!player || !snapshot) {
+        return <div ref={rootRef} className={`vw-shell ${styles.shell} ${ROOT_KEYS_CLASS}`} {...ROOT_KEYS_PROPS} />;
+    }
+
+    return (
+        <div ref={rootRef} className={`vw-shell ${styles.shell} ${ROOT_KEYS_CLASS}`} {...ROOT_KEYS_PROPS}>
+            <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                <Music size={15} />
+                <span className="vw-bar-title">{filename}</span>
+                <div className="vw-bar-actions">
+                    <button
+                        type="button"
+                        onClick={panel.toggle}
+                        aria-pressed={panel.open}
+                        aria-label={t('preview.fmMusic.togglePanel')}
+                        title={t('preview.fmMusic.togglePanel')}
+                        className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}
+                    >
+                        <PanelRight size={13} />
+                    </button>
+                </div>
+            </div>
+            <FmSongHeader engine={engine} snapshot={snapshot} text={text} filename={filename} />
+            <FmNotices snapshot={snapshot} rhythm={rhythm} rhythmUsed={rhythmUsed && engine.features.rhythmRom} />
+            <FmTransport
+                player={player}
+                snapshot={snapshot}
+                resuming={resuming}
+                onPlay={onPlay}
+                onPause={onPause}
+                onStop={onStop}
+                onLoops={(loops) => player.setLoops(loops)}
+            />
+            <div className={styles.body}>
+                <div className={styles.main}>
+                    <div className={`vw-scroll ${styles.stageScroll}`}>
+                        {snapshot.status === 'loading' || snapshot.status === 'idle' ? (
+                            <p className="vw-note">{t('preview.fmMusic.loading')}</p>
+                        ) : (
+                            <FmChannelStage
+                                key={songKey}
+                                player={player}
+                                engine={engine}
+                                channels={channels}
+                                mix={mix}
+                                silenced={silenced}
+                                selectedId={chosenChannel}
+                                narrow={narrow}
+                                reducedMotion={reducedMotion}
+                                onSelect={(id) => setFocus({ kind: 'channel', id })}
+                                onToggleMute={(muteId) => setMix(toggleMute(mix, muteId))}
+                                onToggleSolo={(muteId) => setMix(toggleSolo(mix, muteId))}
+                                onUsed={onUsed}
+                            />
+                        )}
+                    </div>
+                    <FmSpectrum player={player} silent={snapshot.mode === 'silent'} reducedMotion={reducedMotion} />
+                </div>
+                {panel.open && (
+                    <ViewerPanel drawer={narrow} onClose={panel.close} wide className="vw-scroll">
+                        <FmTonePanel
+                            player={player}
+                            engine={engine}
+                            channels={channels}
+                            songTones={songTones}
+                            focus={focus}
+                            filename={filename}
+                            onFocusSong={(index) => setFocus({ kind: 'song', index })}
+                        />
+                    </ViewerPanel>
+                )}
+            </div>
+        </div>
+    );
+};
+
+export default FmMusicViewer;

@@ -40,6 +40,24 @@ describe('the Worker shell', () => {
         await until('blocks', () => posted.filter((e) => e.type === 'block').length >= 2);
     });
 
+    it('gives the engine the URLs the page sent: the module\'s and the WASM\'s', async () => {
+        const asked: (string | undefined)[][] = [];
+        const { posted, send } = shell(async (moduleUrl?: string, wasmUrl?: string) => {
+            asked.push([moduleUrl, wasmUrl]);
+            return { core: new FakeCore(), meta: META };
+        });
+        send({ type: 'init', moduleUrl: 'http://x/pmd.mjs?v=1', wasmUrl: 'http://x/pmd.wasm?v=2' });
+        await until('ready', () => posted.some((e) => e.type === 'ready'));
+        expect(asked).toEqual([['http://x/pmd.mjs?v=1', 'http://x/pmd.wasm?v=2']]);
+        const bare = shell(async (moduleUrl?: string, wasmUrl?: string) => {
+            asked.push([moduleUrl, wasmUrl]);
+            return { core: new FakeCore(), meta: META };
+        });
+        bare.send({ type: 'init', moduleUrl: 'http://x/pmd.mjs' });
+        await until('ready', () => bare.posted.some((e) => e.type === 'ready'));
+        expect(asked[1]).toEqual(['http://x/pmd.mjs', undefined]);
+    });
+
     it('says why when the engine cannot be loaded (error of no epoch, so the page ends the Worker)', async () => {
         const { posted, send } = shell(async () => {
             throw new Error('import failed');

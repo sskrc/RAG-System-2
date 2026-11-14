@@ -1,0 +1,100 @@
+/* The channel list: the buttons of each row on the left, the canvas on the right. Both have the same row height
+   (`--fm-row-h`, which the component computes: the canvas draws rows of that height) so a button sits on its row. */
+
+.stage {
+  display: flex;
+  align-items: flex-start;
+  background: var(--media-ground);
+  color: var(--on-media-text);
+  min-width: 0;
+}
+
+.controls {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding-left: var(--space-3);
+}
+
+.head {
+  height: var(--fm-head-h);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  height: var(--fm-row-h);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* The row of a channel that is silenced (muted, or not soloed): what the engine plays is dimmer here too. */
+.rowSilenced {
+  opacity: 0.7;
+}
+
+/* M and S: small square switches. Their pressed state is the aria-pressed attribute; the modifiers below follow it. */
+.switch {
+  flex: 0 0 auto;
+  width: var(--fm-switch);
+  height: var(--fm-switch);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--on-media-border);
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--on-media-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-1);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.switchOn {
+  background: var(--on-media-danger);
+  border-color: var(--on-media-danger);
+  color: var(--media-ground);
+}
+
+.switchSolo {
+  background: var(--on-media-warning);
+  border-color: var(--on-media-warning);
+  color: var(--media-ground);
+}
+
+.name {
+  flex: 0 0 auto;
+  min-width: 48px;
+  height: var(--fm-switch);
+  padding: 0 var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--on-media-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-2);
+  cursor: pointer;
+}
+
+.nameSelected {
+  border-color: var(--on-media-accent);
+  color: var(--on-media-accent);
+}
+
+.canvasHost {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.canvas {
+  display: block;
+}

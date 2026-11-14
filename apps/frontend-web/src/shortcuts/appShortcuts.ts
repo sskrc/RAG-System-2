@@ -483,17 +483,82 @@ const DEFINITIONS: ShortcutDefinition[] = [
         whenFocused: 'controls',
         repeatable: true,
     },
+
+    // ---- fm --------------------------------------------------------------
+    // The FM music viewer's own keys (`useFmShortcuts`, Viewers/Audio/FmMusic/), over the player's: it takes the
+    // digits for what FMDSP's digits do (mute a channel) and leaves the rest of the player's keys (play, 10-second
+    // jumps, Home and End) to the `player` scope below it. The arrows still step between files; Up and Down choose the
+    // channel the tone panel shows.
+    {
+        id: 'fm.muteChannel',
+        scope: 'fm',
+        group: 'fm',
+        keys: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', '-'],
+        helpKeys: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-'],
+        labelKey: 'shortcuts.keys.fmMuteChannel',
+        fallback: 'チャンネルのミュート（1〜6 は FM、7〜9 は SSG、0 はリズム、- は ADPCM）',
+        whenFocused: 'controls',
+    },
+    {
+        id: 'fm.soloChannel',
+        scope: 'fm',
+        group: 'fm',
+        keys: ['Shift+Digit1', 'Shift+Digit2', 'Shift+Digit3', 'Shift+Digit4', 'Shift+Digit5', 'Shift+Digit6', 'Shift+Digit7', 'Shift+Digit8', 'Shift+Digit9', 'Shift+Digit0'],
+        helpKeys: ['Shift+1', 'Shift+2', 'Shift+3', 'Shift+4', 'Shift+5', 'Shift+6', 'Shift+7', 'Shift+8', 'Shift+9', 'Shift+0'],
+        labelKey: 'shortcuts.keys.fmSoloChannel',
+        fallback: 'チャンネルのソロ',
+        whenFocused: 'controls',
+    },
+    {
+        id: 'fm.invertMute',
+        scope: 'fm',
+        group: 'fm',
+        // `=` on a US keyboard, `^` on a Japanese one: where FMDSP puts it
+        keys: ['=', '^'],
+        labelKey: 'shortcuts.keys.fmInvertMute',
+        fallback: 'ミュートを反転',
+        whenFocused: 'controls',
+    },
+    {
+        id: 'fm.clearMute',
+        scope: 'fm',
+        group: 'fm',
+        keys: ['\\'],
+        labelKey: 'shortcuts.keys.fmClearMute',
+        fallback: 'ミュートとソロをすべて解除',
+        whenFocused: 'controls',
+    },
+    {
+        id: 'fm.selectChannel',
+        scope: 'fm',
+        group: 'fm',
+        keys: ['ArrowUp', 'ArrowDown'],
+        labelKey: 'shortcuts.keys.fmSelectChannel',
+        fallback: '音色パネルに出すチャンネルを前 / 次へ',
+        whenFocused: 'controls',
+        repeatable: true,
+    },
+    {
+        id: 'fm.togglePanel',
+        scope: 'fm',
+        group: 'fm',
+        keys: ['p'],
+        labelKey: 'shortcuts.keys.fmTogglePanel',
+        fallback: '音色パネルの開閉',
+        whenFocused: 'controls',
+    },
 ];
 
 registerShortcuts({
     // Consulted from the highest priority downwards; between the kit's `app` (0) and `modal` (40).
-    scopes: { explorer: 10, preview: 20, player: 30 },
+    scopes: { explorer: 10, preview: 20, player: 30, fm: 31 },
     groups: [
         { id: 'explorerNav', titleKey: 'shortcuts.groups.explorerNav', fallback: 'ファイル一覧の移動' },
         { id: 'explorerAction', titleKey: 'shortcuts.groups.explorerAction', fallback: 'ファイル操作' },
         { id: 'explorerView', titleKey: 'shortcuts.groups.explorerView', fallback: '表示' },
         { id: 'preview', titleKey: 'shortcuts.groups.preview', fallback: 'プレビュー' },
         { id: 'player', titleKey: 'shortcuts.groups.player', fallback: 'メディア再生' },
+        { id: 'fm', titleKey: 'shortcuts.groups.fm', fallback: 'FM 音源' },
     ],
     definitions: DEFINITIONS,
     notes: ['shortcuts.editorNote'],

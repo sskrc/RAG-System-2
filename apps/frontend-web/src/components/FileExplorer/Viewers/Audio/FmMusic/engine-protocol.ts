@@ -117,7 +117,8 @@ export interface FmEngineMeta {
 // ── page → Worker
 
 export type WorkerRequest =
-    | { type: 'init'; moduleUrl: string }
+    /** `wasmUrl`: the engine's WASM, where it is not next to the module under its own name (a URL with the file's digest in it). */
+    | { type: 'init'; moduleUrl: string; wasmUrl?: string }
     /** The other end of the channel the PCM goes to the Worklet by; absent, nothing is sent (a silent run). */
     | { type: 'attach'; pcmPort: MessagePort | null }
     | {

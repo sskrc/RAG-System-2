@@ -749,6 +749,74 @@
             "position": "Order {{order}} / Pattern {{pattern}} / Row {{row}}",
             "songMessage": "Song message"
         },
+        "fmMusic": {
+            "channels": "Channels",
+            "mute": "Mute {{channel}}",
+            "solo": "Solo {{channel}}",
+            "selectChannel": "Show the tone of {{channel}}",
+            "playSilent": "Play without sound (advance the display only)",
+            "position": "Playback position",
+            "seeking": "Moving…",
+            "loops": "Loops",
+            "loopsDown": "Fewer loops",
+            "loopsUp": "More loops",
+            "resuming": "Waiting for the browser to allow playback…",
+            "togglePanel": "Show or hide the tone panel",
+            "loading": "Loading the song…",
+            "songInfo": "Song information",
+            "arrangedBy": "arr. {{name}}",
+            "length": "{{time}} ({{loops}} loops)",
+            "loopPoint": "Loop starts at {{time}}",
+            "lengthUnknown": "The length could not be measured",
+            "memo": "Memo",
+            "noSpectrum": "There is no sound, so there is no spectrum",
+            "tone": {
+                "operator": "OP",
+                "number": "Number",
+                "channelTone": "Tone of {{channel}} now",
+                "songTone": "Song tone #{{number}}",
+                "songTones": "Tones in the song ({{count}})",
+                "noSongTones": "This song file has no tone table",
+                "toneRow": "#{{number}}  ALG {{alg}} · FB {{fb}}",
+                "algorithmLabel": "Algorithm {{alg}}. The operators that are heard: {{carriers}}",
+                "mmlLabel": "The tone as MML",
+                "copyMml": "Copy as MML",
+                "copyVopm": "Copy in VOPM form",
+                "copied": "Copied",
+                "saveOpm": "Save as .opm (all the song's tones)",
+                "waiting": "The tone of this channel appears once the song starts",
+                "noneForChannel": "{{channel}} has no tone table",
+                "ssgVolume": "Volume",
+                "ssgPeriod": "Period",
+                "ssgMixer": "Mixer",
+                "ssgTone": "Tone",
+                "ssgNoise": "Noise"
+            },
+            "silent": {
+                "insecure": "There is no sound. Playback needs HTTPS (or localhost); over this HTTP connection the browser does not provide the audio component (AudioWorklet). The meters, keyboard and tones still move with the song, silently.",
+                "unsupported": "There is no sound. This browser has no audio component (AudioWorklet). The meters, keyboard and tones still move with the song, silently.",
+                "failed": "There is no sound. The audio output could not be made{{detail}}. This happens in browsers that cannot make an output at this engine's rate (55467 Hz), such as Safari and iOS. The meters, keyboard and tones still move with the song, silently."
+            },
+            "error": {
+                "format": "This song could not be read as this engine's format.",
+                "size": "The file's size is out of range (empty, or too large).",
+                "unsupported": "This song was read, but it is a kind that cannot be played.",
+                "stalled": "This song never finished its work, so it was stopped. The file may be damaged. Open another song to carry on.",
+                "worker": "The playback worker could not be started. Reload the page.",
+                "nomem": "There was not enough memory to read this song.",
+                "generic": "The song could not be played (code: {{code}})."
+            },
+            "companion": {
+                "needed": "The file {{name}}, which the song names, was not found. Some sounds will be missing.",
+                "broken": "The file {{name}}, which the song names, is damaged and was not used.",
+                "unsupported": "The file {{name}}, which the song names, is a kind this player does not support."
+            },
+            "rhythm": {
+                "none": "This song uses the rhythm part, but there is no rhythm sound data, so the rhythm is silent.",
+                "substitute": "The rhythm part is played with substitute samples that differ from the real hardware's.",
+                "user": "The rhythm part is played with the ROM placed in the song's folder."
+            }
+        },
         "email": {
             "noSubject": "(no subject)",
             "messageCount": "{{count}} messages",
@@ -2968,7 +3036,8 @@
             "explorerAction": "File actions",
             "explorerView": "View",
             "preview": "Preview",
-            "player": "Media playback"
+            "player": "Media playback",
+            "fm": "FM music"
         },
         "keys": {
             "explorerFocusSearch": "Search by file name (takes over from find-in-page)",
@@ -3009,6 +3078,12 @@
             "playerPlaybackRate": "Slower / faster playback",
             "playerSeekFraction": "Jump to 0-90% of the duration",
             "playerEdges": "Jump to the start / end",
+            "fmMuteChannel": "Mute a channel (1-6 FM, 7-9 SSG, 0 rhythm, - ADPCM)",
+            "fmSoloChannel": "Solo a channel",
+            "fmInvertMute": "Invert the mutes",
+            "fmClearMute": "Clear every mute and solo",
+            "fmSelectChannel": "Previous / next channel in the tone panel",
+            "fmTogglePanel": "Show or hide the tone panel",
             "previewZoomIn": "Zoom in",
             "previewZoom": "Zoom in / out",
             "previewZoomFit": "Fit to the screen",

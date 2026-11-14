@@ -52,6 +52,7 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Audio/VocaloidPreview.tsx']: 'note and phoneme colors of the sequence',
     [VIEWERS + 'Audio/AudioAnalysisPlayer.tsx']: 'waveform and spectrogram ramps',
     [VIEWERS + 'Audio/TrackerPlayer.tsx']: 'per-channel colors of the pattern grid',
+    [VIEWERS + 'Audio/FmMusic/palette.ts']: 'the lit FM display: channel-group inks, meter and key colours on the fixed stage ground, the spectrum bars',
     // The chat's small player draws the same spectrum ramp as the explorer's.
     ['chat-ui/MiniAudioPlayer.tsx']: "the explorer spectrum's hue ramp, in small",
 

@@ -1,0 +1,41 @@
+.diagram {
+  display: block;
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+  color: var(--text-muted);
+}
+
+.edge {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+}
+
+.arrow {
+  fill: currentColor;
+}
+
+.modulator {
+  fill: var(--bg-inset);
+  stroke: var(--border-color);
+  stroke-width: 1;
+}
+
+.carrier {
+  fill: var(--accent-soft);
+  stroke: var(--accent-primary);
+  stroke-width: 1.25;
+}
+
+.opText {
+  fill: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-1);
+}
+
+.fb {
+  fill: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-1);
+}

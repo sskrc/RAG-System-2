@@ -1,0 +1,44 @@
+.header {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-4);
+  font-weight: var(--weight-semibold);
+}
+
+.credits {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.memo {
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+}
+
+.memoText {
+  max-height: 120px;
+  margin: var(--space-2) 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+}
