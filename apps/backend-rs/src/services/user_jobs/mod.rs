@@ -1072,7 +1072,7 @@ mod tests {
                           "classes": ["interactive", "user_job", "batch"], "concurrency": {"interactive": 4, "user_job": 2, "batch": 2},
                           "rate_per_minute": 600, "external_providers": false, "files_bytes": 1, "files_ttl_seconds": 3600},
                 "services": [{"kind": "upscale", "state": upscale, "rows": 1, "up": usize::from(upscale == "up")}],
-                "rows": [], "bundles": [], "tools": {"providers": {}, "off": []}
+                "rows": [], "bundles": []
             }))
             .unwrap()
         };

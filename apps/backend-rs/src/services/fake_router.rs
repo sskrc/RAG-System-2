@@ -94,8 +94,7 @@ pub(crate) fn llm_capabilities() -> Value {
                   "rate_per_minute": 600, "external_providers": false, "files_bytes": 1 << 30, "files_ttl_seconds": 3600},
         "services": [{"kind": "llm", "state": "up", "rows": 1, "up": 1}],
         "rows": [{"id": "gemma", "service": "ollama", "kind": "llm", "state": "up", "external": false, "model": "gemma4:e4b", "label": "Gemma", "images": true, "context_length": 8192}],
-        "bundles": [{"name": "assistant", "label": "アシスタント", "state": "up", "rows": 1, "up": 1, "external": false, "images": true, "context_length": 8192}],
-        "tools": {"providers": {"builtin:web": true, "builtin:media": true}, "off": []}
+        "bundles": [{"name": "assistant", "label": "アシスタント", "state": "up", "rows": 1, "up": 1, "external": false, "images": true, "context_length": 8192}]
     })
 }
 
@@ -119,8 +118,7 @@ pub fn capabilities(rows: &[(&str, &str, Option<&str>)]) -> Value {
             }
             row
         }).collect::<Vec<_>>(),
-        "bundles": [],
-        "tools": {"providers": {}, "off": []}
+        "bundles": []
     })
 }
 

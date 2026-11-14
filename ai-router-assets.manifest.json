@@ -1,26 +1,26 @@
 {
   "version": 2,
   "repo": "sskrc/ai-router",
-  "release_tag": "v0.3.0",
+  "release_tag": "v0.4.0",
   "root": ".",
   "bundles": [
     {
-      "name": "ai-router-crates-v0.3.0.tar.gz",
+      "name": "ai-router-crates-v0.4.0.tar.gz",
       "dir": "vendor/ai-router-crates",
-      "size": 156319,
-      "sha256": "cc8f8653b730103dc8e83970066b386d1af70b4c1704bd6c0d4e205f99aaaac1",
+      "size": 150096,
+      "sha256": "445467f6f456ed544690815ea948d43a0969f1c6dd8e7ea32d0ca5a2de9a2152",
       "repo": "sskrc/ai-router",
-      "release_tag": "v0.3.0",
+      "release_tag": "v0.4.0",
       "parts": []
     }
   ],
   "files": [
     {
-      "path": "vendor/ai-router-packages/sskrc-ai-router-types-0.3.0.tgz",
-      "asset": "sskrc-ai-router-types-0.3.0.tgz",
-      "size": 12071,
-      "sha256": "b36ccc00a3de58a5d55f436674dcd050c2d9d4bfb746f4ec217ea79ec419e3b6",
-      "release_tag": "v0.3.0"
+      "path": "vendor/ai-router-packages/sskrc-ai-router-types-0.4.0.tgz",
+      "asset": "sskrc-ai-router-types-0.4.0.tgz",
+      "size": 6476,
+      "sha256": "55ba563069a4c5d9cc41006acfb875bbcf31632d635c7130ad5ad55b878f8d45",
+      "release_tag": "v0.4.0"
     }
   ]
 }

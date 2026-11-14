@@ -19,7 +19,7 @@ overrides:
   '@sskrc/chat-ui': file:vendor/ai-chat-packages/sskrc-chat-ui-0.1.0.tgz
   '@sskrc/chat-types': file:vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz
   '@sskrc/chat-sdk': file:vendor/ai-chat-packages/sskrc-chat-sdk-0.1.0.tgz
-  '@sskrc/ai-router-types': file:vendor/ai-router-packages/sskrc-ai-router-types-0.3.0.tgz
+  '@sskrc/ai-router-types': file:vendor/ai-router-packages/sskrc-ai-router-types-0.4.0.tgz
   '@sskrc/ui-kit': file:vendor/ui-kit/sskrc-ui-kit-0.3.0.tgz
 
 importers:
@@ -62,8 +62,8 @@ importers:
         specifier: npm:@jsr/sevenc-nanashi__valuetree-ts@0.2.1
         version: '@jsr/sevenc-nanashi__valuetree-ts@0.2.1'
       '@sskrc/ai-router-types':
-        specifier: file:../../vendor/ai-router-packages/sskrc-ai-router-types-0.3.0.tgz
-        version: file:vendor/ai-router-packages/sskrc-ai-router-types-0.3.0.tgz
+        specifier: file:../../vendor/ai-router-packages/sskrc-ai-router-types-0.4.0.tgz
+        version: file:vendor/ai-router-packages/sskrc-ai-router-types-0.4.0.tgz
       '@sskrc/chat-types':
         specifier: file:../../vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz
         version: file:vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz
@@ -1274,9 +1274,9 @@ packages:
     resolution: {integrity: sha512-t09vSN3MdfsyCHoFcTRCH/iUtG7OJ0CsjzB8cjAmKc/va/kIgeDI/TxsigdncE/4be734m0cvIYwNaV4i2XqAw==}
     engines: {node: '>=10'}
 
-  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.3.0.tgz':
-    resolution: {integrity: sha512-OHoettjAJ/LDqZq48SBZ6SSfT5lFJaMeudTxUpyln3jCrioDWikHfldU1eIgVofVgUs12TnWVnMtKXa8QXBY9Q==, tarball: file:vendor/ai-router-packages/sskrc-ai-router-types-0.3.0.tgz}
-    version: 0.3.0
+  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.4.0.tgz':
+    resolution: {integrity: sha512-6pwd+CZSzopEX0y/4/SrGpnJr7Qz354DnibF80wEg3DFqnP5wkICzj4w2QP4Kgrgu8jgE5bpRnSSQibuR2ZTDw==, tarball: file:vendor/ai-router-packages/sskrc-ai-router-types-0.4.0.tgz}
+    version: 0.4.0
 
   '@sskrc/chat-types@file:vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz':
     resolution: {integrity: sha512-foEX3cxmOH2dg5Z0JMHsB9OeXITRaEkhd0L+J2eFhKEgxqPKj3f2hMkuIM352UCKNUQ6avRasCJ5cd7LCT+UCg==, tarball: file:vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz}
@@ -5446,7 +5446,7 @@ snapshots:
 
   '@sindresorhus/is@4.6.0': {}
 
-  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.3.0.tgz': {}
+  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.4.0.tgz': {}
 
   '@sskrc/chat-types@file:vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz': {}
 

@@ -586,8 +586,7 @@ mod tests {
                       "rate_per_minute": 600, "external_providers": false, "files_bytes": 1, "files_ttl_seconds": 3600},
             "services": services,
             "rows": rows,
-            "bundles": [],
-            "tools": {"providers": {}, "off": []}
+            "bundles": []
         })
     }
 
