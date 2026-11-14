@@ -272,7 +272,7 @@ PMD の `.ppc` `.p86` `.pzi` `.pps`、FMP の `.pvi` `.pzi`、MDX の `.pdx` は
 | F4 | リズムの代替サンプル: 合成スクリプト・ROM 互換イメージ (CC0)・任意の `ym2608_adpcm_rom.bin` の置き換えの口・画面の注記 | F0 | ★ |  |
 | F2 | PMD (§6 で 5 つに分ける)。F2a 98fmplayer のコアのラッパー・状態 API・再サンプル・オフラインの進め ・F2b 再生の骨組み (Worker / Worklet / `PlaybackAnchor` / 無音の時計 / secure context) ・F2c 画面 (FMDSP 風・音色パネル・ミュート/ソロ・キー・i18n・テーマ) ・F2d 付属ファイルと `Registry.tsx` の行 (`.m` の `sniff`) ・F2e チップの選び (libopna と ymfm の比較・LFO/SSG-EG・ADPCM) と PMD の欠け (PPS・P86・PPZ8・外部音色) | F0, F1, F4 | ★ (F2a・F2b・F2e) |  |
 | F2a | 98fmplayer のラッパー (C)・`fmdriver_work` の状態・`tonedata_*`・再サンプル・`renderTo`・ゴールデンの PCM | F0 | ★| ✅ 2026-11-14 (RAG-System `916c95ff`。レビュー役の指摘 (実時間の上限・text の cap・失敗した PVI の書き戻し・out の境界) を直した。Node 50・Python 25・fuzz 約 7 万件でエラー 0。**`pmd_ssgeff.h` と PMD ドライバ全体の権利は未確定** (利用者の判断: 配布条件を調べてから進める)。記録は `fm-music-viewer-f2a-2026-11-14.md`) |
-| F2b | Worker / AudioWorklet / MessageChannel / `epoch` / `PlaybackAnchor` の共有化 / 無音の仮の時計 / dev の表示 | F0, F2a | ★ |  |
+| F2b | Worker / AudioWorklet / MessageChannel / `epoch` / `PlaybackAnchor` の共有化 / 無音の仮の時計 / dev の表示 | F0, F2a | ★| ✅ 2026-11-14 (RAG-System `c2cd3019`。レビュー役の指摘 A1〜A8 と試験の穴を直した。vitest 2,001 件・変異 66 件中 64 件が落ち (残り 2 件は等価)・実ブラウザ `player-probe` 76/76。**Safari/iOS の 55467 Hz・`resume()` の自動再生規則・エンジン URL の版・CI の `ensure` は F2c 以降**。記録は `fm-music-viewer-f2b-2026-11-14.md`) |
 | F2c | 画面 (§3.7)・`palette.ts`・i18n (`preview.fmMusic.*`)・テーマ・スマホ・ショートカット・`.vw-*` | F2a, F2b |  |  |
 | F2d | `fmEngines.ts` のレジストリ・`Registry.tsx` の 1 行・`companions` と `relative` API・`.m` の `sniff`・付属が無いときの表示 | F1, F2a |  |  |
 | F2e | チップの選び: libopna (BSD-2) と ymfm (BSD-3) の**同じレジスタ列での比較**・LFO/SSG-EG の有無・SSG の作り方・PMD の欠けのパッチ (PPS・P86・PPZ8・外部音色)。比べた結果で**採るチップの核を決める** (決めるまでは libopna) | F2a, F4 | ★ |  |
