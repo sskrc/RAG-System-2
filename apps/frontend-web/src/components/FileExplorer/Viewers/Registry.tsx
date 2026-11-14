@@ -10,6 +10,7 @@ import { looksLikeEagle, looksLikeEagleBin, looksLikeXschem, sniffKicad } from '
 import { looksLikeCevioTalk } from './Audio/voiceProject';
 import { looksLikeVensimMdl } from './Specialized/vensim/mdlSniff';
 import { looksLikeAbcScore } from './Specialized/abcScore/abcSniff';
+import { chooseFmEngine, enginesFor, sharedFmExtensions } from './Audio/FmMusic/fmEngines';
 
 /**
  * What every viewer is given, whatever its row says: the file, and the share
@@ -185,6 +186,7 @@ const ComicViewer = React.lazy(() => import('./Specialized/ComicViewer'));
 const EmbeddedImagePreview = React.lazy(() => import('./Image/EmbeddedImagePreview'));
 const SwfPreview = React.lazy(() => import('./Specialized/SwfPreview'));
 const TrackerPlayer = React.lazy(() => import('./Audio/TrackerPlayer'));
+const FmMusicSource = React.lazy(() => import('./Audio/FmMusic/FmMusicSource'));
 const EmailPreview = React.lazy(() => import('./Specialized/EmailPreview'));
 const CalendarContactPreview = React.lazy(() => import('./Specialized/CalendarContactPreview'));
 const CertificatePreview = React.lazy(() => import('./Specialized/CertificatePreview'));
@@ -300,6 +302,16 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('trackerAudio'),
         test: (name) => utils.isTrackerAudioFile(name),
         component: TrackerPlayer,
+    }),
+    defineViewer({
+        id: 'fm-music',
+        // every FM-music extension the kind table has: `test` is narrower, it passes what an engine of fmEngines.ts takes
+        extensions: fromKinds('fmMusic', 'fmMusicShared'),
+        test: (name) => enginesFor(name).length > 0,
+        // an extension other formats share (`.m` is MATLAB too) is taken when an engine says the head is its format; the rest are taken unseen
+        sniff: { extensions: sharedFmExtensions(), test: (head, name) => chooseFmEngine(name, head) !== null },
+        component: FmMusicSource,
+        props: fileSize,
     }),
     defineViewer({
         id: 'email',

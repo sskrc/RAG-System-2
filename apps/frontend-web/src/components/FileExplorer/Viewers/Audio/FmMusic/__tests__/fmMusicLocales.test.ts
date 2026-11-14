@@ -17,7 +17,7 @@ const placeholders = (text: string) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map(
 describe('the viewer\'s words', () => {
     it('are the same keys in both languages', () => {
         expect(Object.keys(japanese).sort()).toEqual(Object.keys(english).sort());
-        expect(Object.keys(english).length).toBe(60);
+        expect(Object.keys(english).length).toBe(88);
     });
 
     it('take the same values in both: a {{name}} one has is in the other', () => {
@@ -38,6 +38,23 @@ describe('the viewer\'s words', () => {
             expect(english[`companion.${status}`], status).toContain('{{name}}');
             expect(japanese[`companion.${status}`], status).toContain('{{name}}');
         }
+        // a file the song names that was not taken, for each reason (the notice builds the key from CompanionProblemReason)
+        for (const reason of ['invalid', 'tooLarge', 'unreadable', 'shared']) {
+            expect(english[`companion.problem.${reason}`], reason).toContain('{{name}}');
+            expect(japanese[`companion.problem.${reason}`], reason).toContain('{{name}}');
+        }
+        expect(english['companion.loading']).toBeTruthy();
+        expect(japanese['companion.loading']).toBeTruthy();
+        expect(english['source.failed']).toBeTruthy();
+        expect(japanese['source.failed']).toBeTruthy();
+    });
+
+    it('have a word for each part of the "about this player" section, and none of them is a licence the screen gives itself', () => {
+        const keys = Object.keys(english).filter((key) => key.startsWith('about.'));
+        expect(keys.length).toBe(22);
+        for (const key of keys) expect(japanese[key], key).toBeTruthy();
+        // what the file says of a licence is shown as the file says it (notices.json): the screen's own words name none
+        for (const text of [...Object.values(english), ...Object.values(japanese)]) expect(text).not.toMatch(/CC0/i);
     });
 
     it('have a sentence for each way the rhythm is sounded, and for each reason there is no sound', () => {

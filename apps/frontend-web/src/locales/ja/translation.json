@@ -809,7 +809,14 @@
             "companion": {
                 "needed": "付属ファイル {{name}} が見つかりません。鳴らない音があります。",
                 "broken": "付属ファイル {{name}} は壊れていて、使えませんでした。",
-                "unsupported": "付属ファイル {{name}} は、このプレイヤーが対応していない種類です。"
+                "unsupported": "付属ファイル {{name}} は、このプレイヤーが対応していない種類です。",
+                "loading": "曲が名前で指すファイルを探しています…",
+                "problem": {
+                    "invalid": "付属ファイルの名前「{{name}}」はファイル名として使えないので、探しません。",
+                    "tooLarge": "付属ファイル {{name}} は大きすぎるので、読み込みませんでした。",
+                    "unreadable": "付属ファイル {{name}} を読み込めませんでした。",
+                    "shared": "この共有リンクは 1 つのファイルだけなので、同じフォルダの付属ファイル {{name}} を読めません。"
+                }
             },
             "rhythm": {
                 "none": "この曲はリズム音源を使いますが、リズムの音データがないので、リズムは鳴りません。",
@@ -819,6 +826,33 @@
                 "refusedUniform": "ym2608_adpcm_rom.bin は中身がすべて同じ値で、ROM として使えません。代替のサンプルで鳴らします。",
                 "refusedSizeSilent": "ym2608_adpcm_rom.bin は 8192 バイトではないので使いません。",
                 "refusedUniformSilent": "ym2608_adpcm_rom.bin は中身がすべて同じ値で、ROM として使えません。"
+            },
+            "source": {
+                "failed": "曲のファイルを読み込めませんでした。"
+            },
+            "about": {
+                "title": "このプレイヤーについて",
+                "loading": "読み込んでいます…",
+                "failed": "この情報を取得できませんでした。",
+                "wrapper": "このエンジンには、RAG-System が書いたラッパーと JavaScript、および実行時の部品 (下) が含まれます。",
+                "license": "ライセンス",
+                "copyright": "著作権",
+                "project": "プロジェクト",
+                "commit": "コミット",
+                "changes": "RAG-System による変更",
+                "changedYes": "あり ({{patches}})",
+                "changedNo": "なし",
+                "licenseText": "ライセンス文を開く",
+                "upstreams": "使っているソフトウェア",
+                "provenance": "出どころ",
+                "samples": "同梱のデータ",
+                "generator": "作り方",
+                "runtime": "実行時の部品",
+                "builtWith": "{{toolchain}} でビルドしています。",
+                "sourceOffer": "ソースの入手先",
+                "sourceOfferText": "{{repo}} の Release の資産 {{asset}}。",
+                "releases": "Release の一覧を開く",
+                "thirdParty": "サードパーティのライセンス表示の全文 (THIRD_PARTY_NOTICES.txt) を開く"
             }
         },
         "email": {

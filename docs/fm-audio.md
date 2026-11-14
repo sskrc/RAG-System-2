@@ -143,7 +143,7 @@ PC-98 の PMD の曲 (`.m` `.m2` `.mz`) を鳴らすエンジンです。上流�
 - **API** (`fm98_*`): 契約は `apps/fm-audio/pmd/wrapper.c` の冒頭と、記録 [fm-music-viewer-f2a-2026-11-14.md](AI/prs/fm-music-viewer-f2a-2026-11-14.md)。曲の読み込み (`fm98_pmd_load`)・付属ファイル (`fm98_pmd_pcm_name` `fm98_pmd_load_pcm`)・PCM (`fm98_pmd_render` `fm98_pmd_skip`)・状態 (`fm98_pmd_state`: チャンネルごとのキー・音程・音色番号・音量・ゲート・レベル・パン、チップの FM 音色、SSG のエンベロープ、テンポ、ループ回数)・曲の長さ (`fm98_pmd_measure`: 音を出さずに測る)・曲のテキスト (`fm98_pmd_text`、Shift_JIS のまま)・曲の音色表 (`fm98_pmd_tone`)・ミュート (`fm98_pmd_set_mask`)・リズム ROM (`fm98_set_rhythm_rom`: 渡さなければリズムは無音)・音の設定 (`fm98_set_options` `fm98_set_default_voldown`)。
 - **信用しない入力**: JS が渡すポインタは、ラッパーが渡したバッファ (`fm98_alloc`) の中だけ通します (`fm98_pmd_render` の出力は 4 バイト境界も要る)。曲は 64 KiB と零の尾のバッファに写すので、ドライバの 16 ビットのオフセットはどこを指しても曲の中です。
   **時間の上限は 3 段**です。(1) 1 回の呼び出しの大きさ: PCM は 16384 フレーム、`skip` は 5 秒、`measure` は 0xfffff tick まで。(2) 上流へのパッチ ([apps/fm-audio/patches/](../apps/fm-audio/patches/)) が、**1 tick が読むコマンドバイトの数に上限 1024** を付ける (曲が自分に戻る跳び先のループで tick が返らなくなるのを止める。実在の曲 LOFI3・LOFI5 は 1024 サンプルのブロックあたり最大 84〜116) のに加え、**読んだ数の総計 (`pmd_cmdload_total`) を数える**。(3) ラッパーは 1024 フレームごとにその総計を見て、**読み込んでから作った音の分 (基本 32768 + 1 フレームあたり 4) を超えた曲を打ち切る** (`FM98_ERR_STALLED`。以後その曲の `render`・`skip` は同じ答えで、読み直せば戻る)。`measure` は総計 262144 まで。上限は tick の数ではなく**作業量**で見るので、小さな呼び出しを重ねても逃げられません。実測 (悪意のある曲): `render(4096)` 7〜9 ms (音声 74 ms)・`skip(5 秒)` は 16 ms で打ち切り・`measure(1, 0xfffff)` は 19 ms で結果 2 (予算切れ)。パッチの前は、音色セットを 8000 回並べた曲で `render(65536)` が 1.3〜1.7 秒 (音声 1.18 秒より遅い)、`measure` は 14〜16 分の見積りでした (レビュー役の測り)。
-  **F2b の呼び方**: `render` は 4096〜8192 フレーム、`skip` は 5 秒ずつに分け、`measure` は `max_ticks` を小さく (普通の曲は数千 tick) して、**Worker に監視の時計を付ける** (1 回の呼び出しが長すぎたら Worker を捨てる。上の 3 段はその前の安全網です)。**実在の曲の作業量の最大は、LOFI3・LOFI5 の 2 曲だけの標本**です。F2d で実ファイルを集めてから測り直します。
+  **F2b の呼び方**: `render` は 4096〜8192 フレーム、`skip` は 5 秒ずつに分け、`measure` は `max_ticks` を小さく (普通の曲は数千 tick) して、**Worker に監視の時計を付ける** (1 回の呼び出しが長すぎたら Worker を捨てる。上の 3 段はその前の安全網です)。**実在の曲の作業量の最大は、LOFI3・LOFI5 の 2 曲だけの標本**です。F2d でも実在の PMD の曲は増やせなかった (この機械にあるのは 2 曲だけ) ので、標本は 2 曲のままです。
 - **メモリ**: 最大でも 46 MiB ほど (ラッパーのバッファ 12 MiB・PPZ のバンクの展開 2 つ・本体)。`-sMAXIMUM_MEMORY` は 128 MiB で、`-sABORTING_MALLOC=0` なので確保に失敗しても落ちずにエラーを返します。
 - **試験**: `node --test scripts/fm-audio/pmd-test/pmd-engine.test.mjs` (ビルドした束を Node で動かす。`FM_AUDIO_PMD_DIR` で別のビルドを指す)。PCM の hash は `scripts/fm-audio/pmd-test/golden.json` と、参照の実装 (w-dee/98fmplayer-webasm) の WAV の hash に固定しています。音を意図して変えたときは `FM_AUDIO_UPDATE_GOLDEN=1` で書き直し、差を記録に書きます。曲は `scripts/fm-audio/pmd-test/fixtures/` (CC0。出どころは `PROVENANCE.txt`) と、`song-builder.mjs` が作る自作の小さな曲です。Python 側は `scripts/tests/test_fm_audio_pmd.py` (engines.json・パッチ・ラッパーの検め・上の Node の試験を流す)。
 
@@ -199,12 +199,12 @@ node scripts/fm-audio/player-probe.mjs --only dev --quick
 
 ## FM 音源ビューア (画面。F2c)
 
-FM プレイヤー (F2b) の上に載る画面です。ソースは同じ `apps/frontend-web/src/components/FileExplorer/Viewers/Audio/FmMusic/`、設計の理由は記録 [fm-music-viewer-f2c-2026-11-14.md](AI/prs/fm-music-viewer-f2c-2026-11-14.md) にあります。**レジストリ (`Registry.tsx` の行・`sniff`・付属ファイルの取得・曲の隣の `ym2608_adpcm_rom.bin` を引くこと) はまだありません (F2d)**: 画面は「エンジンの view・曲のバイト列・付属ファイル・ROM」を props で受けます。
+FM プレイヤー (F2b) の上に載る画面です。ソースは同じ `apps/frontend-web/src/components/FileExplorer/Viewers/Audio/FmMusic/`、設計の理由は記録 [fm-music-viewer-f2c-2026-11-14.md](AI/prs/fm-music-viewer-f2c-2026-11-14.md) にあります。レジストリ (`Registry.tsx` の行・`.m` の `sniff`・付属ファイルの取得・曲の隣の `ym2608_adpcm_rom.bin` を引くこと) は F2d で足した (下の「付属ファイルと Registry (F2d)」)。画面は「エンジンの view・曲のバイト列・付属ファイル・ROM」を props で受けます。
 
 | ファイル | 役目 |
 | --- | --- |
 | `FmMusicViewer.tsx` | ビューア。形式を知らない。`useFmPlayer` でプレイヤーを持ち、ミュート/ソロ・選んだチャンネル・パネルの開閉を持つ。**`player.play()` を呼ぶのは再生ボタンのクリックとキー (Space・K) だけ** |
-| `fmView.ts` `pmdView.ts` `pmdEngineView.ts` | エンジンの view (`FmEngineView`): チャンネルの一覧・状態の語から 1 フレーム分の表示を作る・ミュート/ソロからエンジンのマスクを作る・曲の文字と音色。**PMD のことを知っているのは `pmdView.ts` だけ**。レジストリの行 (F2d) は `pmdEngineView.ts` の既定の export を持つ |
+| `fmView.ts` `pmdView.ts` `pmdEngineView.ts` | エンジンの view (`FmEngineView`): チャンネルの一覧・状態の語から 1 フレーム分の表示を作る・ミュート/ソロからエンジンのマスクを作る・曲の文字と音色。**PMD のことを知っているのは `pmdView.ts` だけ**。レジストリの行 (`fmEngines.ts`) の `load()` が `pmdEngineView.ts` の既定の export を返す |
 | `useFmPlayer.ts` | `FmPlayer` を持つフック。ホルダーが最初の購読者でプレイヤーを作り、最後の購読者が去ると `dispose` する。StrictMode の mount・unmount・mount でも、`dispose` 後のプレイヤーを使わない (2 回目は作り直す) |
 | `FmChannelStage.tsx` | チャンネルの一覧。左は DOM のボタン (ミュート・ソロ・名前)、右は 1 枚の canvas (メーター・鍵盤・数値)。canvas は `requestAnimationFrame` で、プレイヤーの位置のブロックの状態から描く (React の再描画では描かない) |
 | `fmDraw.ts` `fmMeter.ts` `dotFont.ts` `palette.ts` | 描画 (面を受け取るだけの関数)・メーターの目盛りと落ち方・5×7 のドット字形・描画データの色 (ここだけが色を書く) |
@@ -253,7 +253,7 @@ FM プレイヤー (F2b) の上に載る画面です。ソースは同じ `apps/
 
 YM2608 のリズムは 8192 バイトの ROM から鳴る。エンジンは ROM を持たず、ページが `load` のたびに渡す。**渡すのは「エンジンが断らない画像」か `null` だけ** (`undefined` は前の曲の画像が残り、空の配列は「外す」になってリズムが無音になる)。`rhythmRom.ts`:
 
-- 渡された ROM (`FmMusicViewer` の `rhythmRom?`: 曲と同じフォルダの `ym2608_adpcm_rom.bin`。引くのは F2d) が **ちょうど 8192 バイトで、全バイトが同じ値でない**とき、それを使う。そうでなければ理由を注記に出して、束の `samples/ym2608-rhythm-cc0.bin` で鳴らす。エンジンの規則 (`wrapper.c`) と同じ 2 つを、`load` の前にページで当てる (エンジンが断ると曲の読み込み全体が失敗するため)。
+- 渡された ROM (`FmMusicViewer` の `rhythmRom?`: 曲と同じフォルダの `ym2608_adpcm_rom.bin`。引くのは `FmMusicSource`) が **ちょうど 8192 バイトで、全バイトが同じ値でない**とき、それを使う。そうでなければ理由を注記に出して、束の `samples/ym2608-rhythm-cc0.bin` で鳴らす。エンジンの規則 (`wrapper.c`) と同じ 2 つを、`load` の前にページで当てる (エンジンが断ると曲の読み込み全体が失敗するため)。
 - 束の画像は、`bundle.json` の `samples` の `rhythm-rom` の行 (`path`・`sha256`・`size`) を読み、**長さ 8192・SHA-256 が一覧と同じ**ときだけ使う。取れなければ `null` を渡し、リズムは無音と画面が言う。SHA-256 は `crypto.subtle` でなく自前の同期の実装 (`sha256.ts`。dev の平文 HTTP でも確かめる)。
 - 曲の読み込みは束の画像が分かるまで待つ (`useRhythmChoice`)。 束の一覧と画像の取得は 10 秒で諦める (`fetchWithin.ts`。エンジンの URL の版を取る `bundle.json` も同じ)。諦めたときは画像なし (`null`) で開く。
 
@@ -271,3 +271,45 @@ node scripts/fm-audio/viewer-probe.mjs --only dev --shots /tmp/fm-shots
 ```
 
 アプリ自身の Vite の設定 (`apps/frontend-web/vite.config.ts`) と、アプリのスタイル・翻訳・キーの表で、ビューアを CC0 の曲 (LOFI3) で開き、**画面が何をするか**を測る: 曲名・チャンネルの一覧・音が出ないお知らせ・クリックの前は何も鳴らない・再生するとメーターと鍵盤が動き位置が進む・Worklet が鳴らす (underrun 0・gap 0)・ミュート/ソロの `aria-pressed` と Worker に送ったマスクと描画の灰色・キー (1・\・L)・音色パネル・一時停止で位置が止まりメーターが落ちる・360 px で何もはみ出さず引き出しが開く・ダーク/ライトで枠だけが変わる・動きを減らすと描画が毎秒数回になる・Worker が束の digest 付きの URL で起動し WASM をそのURLで取る・本番ビルドに `fm.worklet-<hash>.js` と `pmd.worker-<hash>.js` があり `eval(`・`new Function(` が無い。作業ツリーには何も書かない (Vite は一時ディレクトリにキャッシュ、画面は `viewer-probe/harness.tsx` を Vite の仮想モジュールとして読む)。**ブラウザの起動引数は `--autoplay-policy=document-user-activation-required` (ランチャーの既定は操作なしで鳴らせる)**: 「クリックの前は鳴らない」を実際のブラウザの規則で測る。
+
+## 付属ファイルと Registry (F2d)
+
+画面 (F2c) の前に、ファイルを開く側がある。設計の理由と実測は記録 [fm-music-viewer-f2d-2026-11-14.md](AI/prs/fm-music-viewer-f2d-2026-11-14.md) にあります。ソースは同じ `FmMusic/` と `Viewers/Registry.tsx`。
+
+| ファイル | 役目 |
+| --- | --- |
+| `fmEngines.ts` | **レジストリ**: 1 行 = 1 実装 (今は PMD の 1 行)。`id`・`noticesId` (`notices.json` の `engines[].id`)・専有の拡張子 (`m2` `mz`)・共有の拡張子 (`m`) と `sniff`・曲の最大の大きさ・付属ファイルの口 (`companionSlots`)・`load()` (view を動的 import)。`Registry.tsx` はこの表だけを見る。FMP (F3) は 1 行と view を足せば済む。**`.m26` `.m86` は FMP の系なので PMD の行に入れない** |
+| `pmdSniff.ts` | `.m` が PMD の曲か: 先頭 1 バイトがチップ (0 か 1)・11 のパートのアドレスがファイルの中でヘッダの外・最初のパートがヘッダの直後 (か共有の終端の 1 バイト後)・音色表のアドレスの範囲・最後のパートの始まり以降に `0x80`。**先頭の 64 KiB だけを見て、65535 バイトを超えるものは見ない** |
+| `FmMusicSource.tsx` | `Registry.tsx` が持つ部品。曲を読み、行を選び、曲の隣の `ym2608_adpcm_rom.bin` と曲が名指しするファイルを引いて、ビューアに曲・ファイル・ROM を 1 つずつ渡す (どれも state の同じ参照) |
+| `companions.ts` | 名前の絞り・試す名前の並び・付属ファイルの探し方 (`resolveCompanions`)・ROM (`fetchUserRhythmRom`) |
+| `relativeReader.ts` | サーバーの `relative` 経路 (と曲そのもの) を、大きさ・時間・本文の読みに上限をつけて読む |
+| `aboutNotices.ts` `aboutLoader.ts` `FmAbout.tsx` | 「このプレイヤーについて」 (下) |
+
+### 付属ファイル
+
+曲が名指しするファイルの名前は**エンジンだけが知っている** (`FmSongInfo.companions` の `needed`)。そこで、名前を持つ曲は 2 回読み込まれる: 最初はそのまま、`needed` があれば `relative` で探して、見つかったものを `files` にして**もう 1 回**。1 つの曲で 2 回目は 1 度だけで、探すのも 1 度だけ。ファイルが替われば最初からやり直す。
+
+- **`relative` は大文字小文字を区別する**: サーバーの名前の一致は `dir_entries.name = ?` の素の比較 (collation 無し。`apps/backend-rs/src/storage/tree.rs` の `entry_child`、共有の `share_lookup` も同じ)。そこで 1 つの名前を、曲に書かれたまま (拡張子は大文字)・大文字・小文字・書かれたまま (拡張子は小文字)・(Mac で作った名前なら分解した形)・曲と同じ名前、の順に試す。`PPZ` は `.PZI` を先、`.PVI` を後。1 つの付属ファイルで最大 24 回、曲全体で `MAX_COMPANIONS` (4) 件まで。
+- **名前の絞り**: `/` `\` `:` `*` `?` `"` `<` `>` `|`・制御文字 (タブと改行も)・NUL・DEL・向きを変える文字と見えない文字・ドット・先頭と末尾の空白・Shift_JIS で文字にならないバイト・DOS の名前より長い (12 バイト、12 文字) は**探さない**。画面は「ファイル名として使えないので、探しません」と言う。名前は NFC にし、分解した形も試す。
+- **大きさ**: 先に `Content-Length` を見て、PPC は 264192 バイト (`FM98_PPC_MAX`)・バンクは 4 MiB (`FM98_BANK_MAX`) を超えるものは**読まず**に取り消す。長さの無い・嘘の応答も、上限を超えたところで読むのをやめる。1 回の要求は 30 秒まで (本文の読みを含む)。大きすぎる・読めない・共有リンクが 1 ファイルだけ、は理由を画面に出す。見つからないだけのときは、エンジンの「見つかりません」のままにする。
+- **共有リンク**: 共有の訪問者の URL は `useFileUrls` の `relativeAssetUrl` を通る。フォルダの共有は隣が読める。**1 ファイルの共有はサーバーが 400 で答える**ので、「この共有リンクは 1 つのファイルだけ」と言い、ほかの名前は探さない。Google Drive・ホストのフォルダは木の中のファイルなので、同じ `relative` が使える。
+
+### リズムの ROM
+
+曲と同じフォルダの `ym2608_adpcm_rom.bin` を**先に 1 回**引く (エンジンは `load` で受け取るため)。読むのは**最大 8193 バイト**で、それを超えるファイルは頭だけ読んで取り消す。ちょうど 8192 バイトで中身が同じ値でないものだけがエンジンに渡る (F2c の `chooseRhythm`)。ほかの大きさのものは、読んだ分が画面に渡り、「8192 バイトではないので使いません」と言って束の代替サンプルで鳴らす。
+
+### 「このプレイヤーについて」
+
+ビューアの右の情報パネルの末尾の `<details>`。**開いたときに** `bundle.json` から `notices.json` の SHA-256 を取り、`?v=<digest の先頭 16 字>` で `notices.json` を取って**ダイジェストが一致するときだけ**表示する (256 KiB まで、10 秒まで)。取れない・違う・JSON でない・エンジンが無い、は「この情報を取得できませんでした」の 1 行で、ビューアは動く。出すのは: エンジンの名前とライセンス、上流ごとの名前・ライセンス・著作権・プロジェクトの URL・コミット・RAG-System による変更 (パッチ)・出どころの文 (日本語か英語)・ライセンス文へのリンク、同梱のデータ (リズムのイメージ: 作り方・SHA-256)、Emscripten の実行時の部品、ソースの入手先、`THIRD_PARTY_NOTICES.txt`。**ライセンスの語は `notices.json` の内容そのまま**で、画面の文言に自前では書かない (試験が `CC0` の語を画面の文言から締め出す)。
+
+`notices.json` は信用しない入力として扱う: 文字列は印字できる文字だけにして長さを切り、リストは 8 件まで、欠けた欄・型の違う欄は黙って省く。**HTML にはしない** (React の既定のエスケープだけ。`dangerouslySetInnerHTML` を使わない)。リンクは (1) 上流のプロジェクトは `https:` でユーザー名の無いもの、(2) コミットは github.com の 40 桁の 16 進、(3) Release は `owner/name` の形、(4) 束のファイルは `licenses/…` と `THIRD_PARTY_NOTICES.txt` の相対の道で束の一覧がダイジェストを持つものだけ、で、`target="_blank" rel="noopener noreferrer"`。
+
+### 実測 (`scripts/fm-audio/source-probe.mjs`) と sniff の実測
+
+```bash
+node scripts/fm-audio/source-probe.mjs                          # アプリの dev サーバー 1 つに、secure (127.0.0.1) と plain (fm.test) の 2 相
+node scripts/fm-audio/source-probe.mjs --run secure --only layout --shots ~/some-dir
+node scripts/fm-audio/sniff-measure.mjs --ext m ~/some/source/tree   # `.m` の実ファイルで誤判定を数える
+```
+
+`source-probe` は e2e の模擬 API (`apps/frontend-web/e2e/lib.mjs` の `mockApi`) の上で、**ファイル一覧から曲を開く**: 付属ファイルの 3 つの綴り・見つからない・名前が不正・大きすぎる・ROM の 5 通り・`.m` の判別・「このプレイヤーについて」(ふつう・取れない・別のファイル・敵意のある `notices.json`)・短い窓と狭い窓の配置・次のファイルへ進む・共有 (フォルダと 1 ファイル)。書き込みはなく、`relative` の経路はサーバーと同じ大文字小文字の区別で答える。メモリ上の tmpfs でなく、ディスクに置いた写しで流すこと。

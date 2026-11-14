@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Info, VolumeX } from 'lucide-react';
+import type { CompanionProblem } from './companions';
 import { decodeSjis } from './fmSongText';
 import type { FmSnapshot } from './fmPlayer';
 import type { FmRhythmSource, RhythmRefusal } from './rhythmRom';
@@ -18,9 +19,13 @@ interface FmNoticesProps {
     rhythmRefused: RhythmRefusal | null;
     /** The engine has a rhythm part and the song has used it. */
     rhythmUsed: boolean;
+    /** Files the song names that were not taken, and why. */
+    companionProblems: readonly CompanionProblem[];
+    /** The files the song names are being looked for. */
+    companionsPending: boolean;
 }
 
-const FmNotices: React.FC<FmNoticesProps> = ({ snapshot, rhythm, rhythmRefused, rhythmUsed }) => {
+const FmNotices: React.FC<FmNoticesProps> = ({ snapshot, rhythm, rhythmRefused, rhythmUsed, companionProblems, companionsPending }) => {
     const { t } = useTranslation();
     const lines: { key: string; tone: 'warning' | 'info' | 'error'; text: string }[] = [];
 
@@ -42,10 +47,20 @@ const FmNotices: React.FC<FmNoticesProps> = ({ snapshot, rhythm, rhythmRefused, 
         lines.push({ key: 'error', tone: 'error', text });
     }
 
+    if (companionsPending) {
+        lines.push({ key: 'companion-loading', tone: 'info', text: t('preview.fmMusic.companion.loading') });
+    }
+
+    // a file that was not taken says why; for the others the engine's own state says it (not found, broken, not played)
+    const explained = new Set(companionProblems.map((problem) => problem.slot));
     for (const companion of snapshot.info?.companions ?? []) {
-        if (companion.status === 'loaded') continue;
+        if (companion.status === 'loaded' || explained.has(companion.slot)) continue;
+        if (companion.status === 'needed' && companionsPending) continue;
         const name = decodeSjis(companion.nameBytes);
         lines.push({ key: `companion-${companion.slot}`, tone: 'info', text: t(`preview.fmMusic.companion.${companion.status}`, { name }) });
+    }
+    for (const problem of companionProblems) {
+        lines.push({ key: `companion-problem-${problem.slot}`, tone: 'warning', text: t(`preview.fmMusic.companion.problem.${problem.reason}`, { name: problem.name }) });
     }
 
     if (rhythmRefused) {

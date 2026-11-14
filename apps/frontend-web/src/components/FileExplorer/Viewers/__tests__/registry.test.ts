@@ -7,6 +7,7 @@ import {
 } from '../Registry';
 import type { RichMetadata } from '../../richMetadata';
 import { FILE_KIND_EXTENSIONS } from '../../../../utils/fileExtensions';
+import { pmdSong, textCorpus } from '../Audio/FmMusic/__tests__/pmdSniffCorpus';
 
 /** The first viewer a name claims, before any head is read. */
 const findViewer = (filename: string, richMetadata?: RichMetadata | null) =>
@@ -244,10 +245,11 @@ describe('a shared EDA extension', () => {
     });
 });
 
-// fm-music-viewer-2026-11-14.md F1: the FM-music extensions are in the kind
-// table, and until F2 adds a viewer of its own nothing claims them, so they
-// open as they did (the downloads and the built-in bodies).
+// fm-music-viewer-2026-11-14.md F1, F2d: the FM-music extensions are in the kind table (all of those to be implemented), and the viewer named
+// fm-music takes the ones an engine of Audio/FmMusic/fmEngines.ts takes; the others open as they did (the downloads and the built-in bodies).
 describe('FM music extensions', () => {
+    const MATLAB = text('% plot\nx = linspace(0, 1);\nplot(x, sin(x));\n');
+
     it('are taken by no viewer except one named fm-music', () => {
         const claimed: string[] = [];
         for (const extension of [...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared]) {
@@ -258,9 +260,36 @@ describe('FM music extensions', () => {
         expect(claimed).toEqual([]);
     });
 
-    it('leave .m, .mdx and .syx with their text head opening as before', () => {
-        for (const filename of ['plot.m', 'page.mdx', 'bank.syx']) {
+    it('are the fm-music row\'s, which declares every one of the kind table\'s and takes only the ones with an engine', () => {
+        const row = VIEWER_REGISTRY.filter((viewer) => viewer.id === 'fm-music');
+        expect(row).toHaveLength(1);
+        expect([...row[0].extensions].sort()).toEqual([...new Set([...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared])].sort());
+        const taken = [...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared].filter((extension) => viewerCandidates(`song.${extension}`).some((viewer) => viewer.id === 'fm-music'));
+        expect(taken.sort()).toEqual(['m', 'm2', 'mz']);
+        // what is declared and not taken is declared for the extensions not yet implemented, and they open as before
+        for (const extension of ['m26', 'm86', 'opi', 'vgm', 's98', 'mdx', 'kss', 'nsf', 'opm', 'syx']) expect(viewerCandidates(`song.${extension}`), extension).toEqual([]);
+        expect(viewerExtensionCoverage()).toEqual(expect.arrayContaining(['m', 'm2', 'mz', 'm26', 'vgm']));
+    });
+
+    it('open as PMD songs: .m2 and .mz without looking inside, and .m when its head is a PMD song', () => {
+        for (const filename of ['LOFI3.M2', 'song.mz']) {
+            expect(chooseViewer(filename, null, null)).toMatchObject({ kind: 'viewer', viewer: { id: 'fm-music' } });
+        }
+        expect(chooseViewer('song.m', null, null)).toEqual({ kind: 'needs-head' });
+        expect(chooseViewer('SONG.M', null, pmdSong())).toMatchObject({ kind: 'viewer', viewer: { id: 'fm-music' } });
+    });
+
+    it('leave .m with a text head, and .mdx and .syx with theirs, opening as before', () => {
+        expect(chooseViewer('plot.m', null, MATLAB)).toEqual({ kind: 'none' });
+        for (const { name, bytes } of textCorpus()) expect(chooseViewer('plot.m', null, bytes).kind, name).toBe('none');
+        for (const filename of ['page.mdx', 'bank.syx']) {
             expect(chooseViewer(filename, null, text('x = 1;\n')).kind).toBe('none');
+        }
+    });
+
+    it('does not take the extensions that belong to other formats', () => {
+        for (const filename of ['model.pmd', 'slides.pps', 'bank.ppc', 'bank.pzi', 'bank.pvi', 'tracks.imf']) {
+            expect(viewerCandidates(filename).some((viewer) => viewer.id === 'fm-music'), filename).toBe(false);
         }
     });
 });

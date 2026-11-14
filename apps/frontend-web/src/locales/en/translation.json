@@ -809,7 +809,14 @@
             "companion": {
                 "needed": "The file {{name}}, which the song names, was not found. Some sounds will be missing.",
                 "broken": "The file {{name}}, which the song names, is damaged and was not used.",
-                "unsupported": "The file {{name}}, which the song names, is a kind this player does not support."
+                "unsupported": "The file {{name}}, which the song names, is a kind this player does not support.",
+                "loading": "Looking for the files this song names…",
+                "problem": {
+                    "invalid": "The file name \"{{name}}\" in this song cannot be a file name, so it is not looked for.",
+                    "tooLarge": "The file {{name}} is too large, so it was not loaded.",
+                    "unreadable": "Could not load the file {{name}}.",
+                    "shared": "This share link is a single file, so the file {{name}} in the same folder cannot be read."
+                }
             },
             "rhythm": {
                 "none": "This song uses the rhythm part, but there is no rhythm sound data, so the rhythm is silent.",
@@ -819,6 +826,33 @@
                 "refusedUniform": "ym2608_adpcm_rom.bin has the same value all through, so it cannot work as a ROM. The player plays the rhythm with the substitute samples.",
                 "refusedSizeSilent": "ym2608_adpcm_rom.bin is not 8192 bytes, so the player does not use it.",
                 "refusedUniformSilent": "ym2608_adpcm_rom.bin has the same value all through, so it cannot work as a ROM."
+            },
+            "source": {
+                "failed": "Could not read the song file."
+            },
+            "about": {
+                "title": "About this player",
+                "loading": "Loading…",
+                "failed": "Could not get this information.",
+                "wrapper": "This engine includes a wrapper and JavaScript written for RAG-System, and the runtime parts below.",
+                "license": "License",
+                "copyright": "Copyright",
+                "project": "Project",
+                "commit": "Commit",
+                "changes": "Changes by RAG-System",
+                "changedYes": "Yes ({{patches}})",
+                "changedNo": "None",
+                "licenseText": "Open the license text",
+                "upstreams": "Software built in",
+                "provenance": "Where it comes from",
+                "samples": "Bundled data",
+                "generator": "Made by",
+                "runtime": "Runtime parts",
+                "builtWith": "Built with {{toolchain}}.",
+                "sourceOffer": "Where to get the source",
+                "sourceOfferText": "The asset {{asset}} of a release of {{repo}}.",
+                "releases": "Open the releases",
+                "thirdParty": "Open the full third-party notices (THIRD_PARTY_NOTICES.txt)"
             }
         },
         "email": {

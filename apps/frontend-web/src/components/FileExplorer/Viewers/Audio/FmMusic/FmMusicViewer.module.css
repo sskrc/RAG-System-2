@@ -1,7 +1,6 @@
-.shell {
-  min-height: 400px;
-}
-
+/* The viewer is as high as the place it is put in (`.vw-shell`: the preview's card, a short window included); the channels scroll in the
+   stage, which keeps a few rows of height of its own. The viewer used to have a height of its own (`min-height: 400px`): it ran past
+   the bottom of a short card, where the card cut it off and nothing could scroll to what was cut (fm-music-viewer-f2d-2026-11-14.md). */
 .body {
   flex: 1 1 auto;
   min-height: 0;
@@ -19,7 +18,7 @@
 
 .stageScroll {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 96px;
   background: var(--media-ground);
 }
 

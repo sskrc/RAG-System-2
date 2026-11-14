@@ -1,0 +1,478 @@
+#!/usr/bin/env node
+// Opens PMD songs from the app's own file list, in a real browser, and measures what the FM viewer's source does with them (F2d): the
+// viewer appears for a PMD song and for nothing else called `.m`, the files a song names are found next to it (in the spelling the folder has),
+// a name that cannot be a file name is not asked for, a ROM of the person's is given to the engine only when it is 8192 bytes, the "about
+// this player" section reads the bundle's notices (and says it could not when it cannot, and shows a hostile file as text), the viewer
+// holds its layout in a short window and at a phone's width, and a link of one file has no neighbours.
+//
+//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,rom,dotm,about,layout,step,share] [--shots <dir>]
+//
+// The app is the app's own Vite dev server (apps/frontend-web, its config, a cache in a temporary directory), and the API is mocked as the e2e
+// scripts mock it (apps/frontend-web/e2e/lib.mjs `mockApi`: every /api request is answered by the probe, nothing is written anywhere). The `relative`
+// route is answered as the server answers it: a name next to the song, compared byte for byte (the case matters), a 404 for the rest. Two phases:
+// `secure` opens the app as 127.0.0.1 (a secure context: sound), `plain` as fm.test (mapped to 127.0.0.1: plain HTTP, what dev is: no sound).
+// Without --run both are run, one after the other, against one dev server (--phase is the child's own). Needs: the built bundle (scripts/fm-audio/build.sh), the app's node_modules,
+// Node 22, google-chrome. Exit status 1 when a measurement is not what the viewer needs. docs/fm-audio.md, "付属ファイルと Registry (F2d)".
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, '..', '..');
+const app = path.join(root, 'apps/frontend-web');
+const fixtures = path.join(here, 'pmd-test/fixtures');
+const args = process.argv.slice(2);
+const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
+const phase = flag('--phase');
+const only = flag('--only')?.split(',') ?? null;
+const want = (section) => !only || only.includes(section);
+const PORT = Number(process.env.FM_SOURCE_PROBE_PORT || 38541);
+
+if (!phase) {
+  // the parent: one dev server, a child for each phase
+  if (!fs.existsSync(path.join(app, 'public/libs/fm-audio/engines/pmd/pmd.wasm'))) throw new Error('the PMD engine is not built (scripts/fm-audio/build.sh)');
+  const vite = await import(pathToFileURL(path.join(app, 'node_modules/vite/dist/node/index.js')).href);
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-source-probe.'));
+  // the app's own config proxies its sockets to a backend that is not here: the proxy's complaints are not the probe's
+  const logger = vite.createLogger('warn');
+  const logError = logger.error;
+  logger.error = (message, options) => { if (!/ws proxy/.test(message)) logError(message, options); };
+  const server = await vite.createServer({
+    customLogger: logger,
+    root: app, configFile: path.join(app, 'vite.config.ts'), configLoader: 'runner', logLevel: 'warn', clearScreen: false, cacheDir: path.join(stage, '.vite'),
+    server: { port: PORT, strictPort: true, host: '127.0.0.1', allowedHosts: true, hmr: false, watch: null },
+  });
+  await server.listen();
+  // the app's modules are transformed on the first request: ask for the page once so that the children do not wait for it
+  await fetch(`http://127.0.0.1:${PORT}/`).then((r) => r.text()).catch(() => undefined);
+  let failed = 0;
+  const shots = flag('--shots');
+  for (const [name, origin] of [['secure', `http://127.0.0.1:${PORT}`], ['plain', `http://fm.test:${PORT}`]].filter(([name]) => !flag('--run') || flag('--run') === name)) {
+    // not spawnSync: the dev server is this process, and it has to keep answering while the child runs
+    const status = await new Promise((resolve) => spawn(process.execPath, [fileURLToPath(import.meta.url), '--phase', name, ...(shots ? ['--shots', shots] : []), ...(only ? ['--only', only.join(',')] : [])], { stdio: 'inherit', env: { ...process.env, APP: origin } }).on('exit', (code) => resolve(code)));
+    if (status !== 0) failed++;
+  }
+  await server.close();
+  fs.rmSync(stage, { recursive: true, force: true });
+  console.log(failed ? `FAILED: ${failed} phase(s)` : 'all phases passed');
+  process.exit(failed ? 1 : 0);
+}
+
+// ───────────────────────────────────────────────────────────── a phase
+const { launch, mockApi, makeInodes, evaluate, waitFor, sleep, dblclick, byText, key, shot, text } = await import(pathToFileURL(path.join(app, 'e2e/lib.mjs')).href);
+const { buildSong, note, end } = await import(pathToFileURL(path.join(here, 'pmd-test/song-builder.mjs')).href);
+const APP = process.env.APP;
+const plain = phase === 'plain';
+const shotsDir = flag('--shots') ? path.resolve(flag('--shots')) : fs.mkdtempSync(path.join(os.tmpdir(), 'fm-source-probe-shots.'));
+fs.mkdirSync(shotsDir, { recursive: true });
+const chromeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-source-probe-chrome.'));
+process.on('exit', () => fs.rmSync(chromeDir, { recursive: true, force: true }));
+
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push({ name, ok: Boolean(ok), detail });
+  console.log(`${ok ? 'ok  ' : 'FAIL'} [${phase}] ${name}${detail ? ` -- ${detail}` : ''}`);
+};
+
+const fixture = (name) => fs.readFileSync(path.join(fixtures, name));
+const LOFI3 = fixture('LOFI3.M2');
+const PPC = fixture('TESTPPC.PPC');
+const adpcmSong = (name) => Buffer.from(buildSong({ parts: { J: [...note(4, 0, 24), ...end()] }, text: { ppc: name, title: `names ${name}` } }));
+const userRom = Buffer.from(Array.from({ length: 8192 }, (_, i) => (i * 7 + 3) & 255));
+const sum = (bytes) => bytes.reduce((a, b) => (a + b) % 65521, 0);
+const USER_SUM = sum(userRom);
+const MATLAB = Buffer.from('% plot a sine\nx = linspace(0, 1);\nplot(x, sin(x));\n');
+const OBJC = Buffer.from('#import <Foundation/Foundation.h>\n@interface Greeter : NSObject\n@end\n');
+const MERCURY = Buffer.from(':- module hello.\n:- interface.\n:- pred main(io::di, io::uo) is det.\n');
+// UTF-16 big endian without a byte order mark: eleven ASCII characters, and then characters with a 0x80 byte in them
+const UTF16BE = Buffer.from('% a comment: 亀冀技 and more\n'.split('').flatMap((c) => [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255]));
+
+/** The page: a Chrome at `size`, the app at APP, the list as the folder, the `relative` route as the server answers it, the engine's `load` messages recorded. */
+async function page({ list, size = [1440, 1000], mobile = false, routes = () => undefined, appRoutes = () => undefined, extraAfter = '' }) {
+  const cdp = await launch({ dir: shotsDir, width: size[0], height: size[1], mobile, extraArgs: plain ? ['--host-resolver-rules=MAP fm.test 127.0.0.1'] : [] });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}
+    // what the page hands the engine's Worker at each load: the song, the files, the rhythm image (a sum tells which)
+    window.__loads = [];
+    const Original = window.Worker;
+    window.Worker = class extends Original {
+      constructor(...a) {
+        super(...a);
+        const post = this.postMessage.bind(this);
+        this.postMessage = (m, t) => {
+          if (m && m.type === 'load') {
+            const rom = m.rhythmRom;
+            window.__loads.push({ song: m.song && m.song.length, files: (m.files || []).map((f) => ({ slot: f.slot, bytes: f.bytes.length })), rom: rom === undefined ? 'absent' : rom === null ? null : { length: rom.length, sum: rom.reduce((x, y) => (x + y) % 65521, 0) } });
+          }
+          return post(m, t);
+        };
+      }
+    };
+    ${extraAfter}` });
+  const inodes = makeInodes(list);
+  const relative = [];
+  const answer = async (url, request) => {
+    const m = url.pathname.match(/\/files\/([^/]+)\/relative$/);
+    if (m && request.method === 'GET') {
+      const base = inodes.find((n) => n.file_uuid === m[1]);
+      const wanted = url.searchParams.get('path') ?? '';
+      // a name next to the song, compared byte for byte, as the server compares it
+      const hit = base && !wanted.includes('/') ? inodes.find((n) => n.parent_id === base.parent_id && n.name === wanted) : null;
+      relative.push({ song: base?.name, path: wanted, found: Boolean(hit) });
+      if (!hit) return { status: 404, body: '{"error":"not_found","message":"File not found"}', contentType: 'application/json' };
+      return { status: 200, body: hit.__bytes, contentType: 'application/octet-stream', headers: [{ name: 'Content-Length', value: String(hit.__bytes.length) }, { name: 'Accept-Ranges', value: 'bytes' }] };
+    }
+    return routes(url, request);
+  };
+  const log = await mockApi(cdp, { inodesByParent: { 1: inodes }, routes: answer, appRoutes });
+  await cdp.send('Page.navigate', { url: `${APP}/` });
+  if (!(await waitFor(cdp, `!!(${byText(list[0].name)})`, 90000))) throw new Error('the list did not appear');
+  return { cdp, relative, log };
+}
+
+const loadsOf = (cdp) => evaluate(cdp, 'JSON.stringify(window.__loads)').then(JSON.parse);
+const CARD = `document.querySelector('.full-preview-card')`;
+const FM1 = `${CARD}?.querySelector('[aria-label="FM1 をミュート"]')`;
+
+/** Opens a file of the list in the preview and waits for it to settle. Returns what the viewer says. */
+async function open(cdp, name, { viewer = true, wait = 2500 } = {}) {
+  // the loads the engine is given are counted for this file alone
+  await evaluate(cdp, 'window.__loads = []');
+  await dblclick(cdp, byText(name));
+  if (!(await waitFor(cdp, `!!${CARD}`, 20000))) throw new Error(`the preview did not open for ${name}`);
+  const shown = viewer ? await waitFor(cdp, `!!(${FM1})`, 45000) : (await sleep(3000), true);
+  await sleep(wait);
+  const notices = await evaluate(cdp, `[...${CARD}.querySelectorAll('[class*="notices"] p')].map((p) => p.textContent.trim())`);
+  const title = await evaluate(cdp, `${CARD}.querySelector('.vw-bar-title')?.textContent ?? null`);
+  const viewerHere = await evaluate(cdp, `!!(${FM1})`);
+  return { shown, viewerHere, notices, title, card: await text(cdp, '.full-preview-card') };
+}
+const close = async (cdp) => {
+  await key(cdp, 'Escape');
+  await waitFor(cdp, `!${CARD}`, 8000);
+  await sleep(300);
+};
+
+const named = (state, needle) => state.notices.some((line) => line.includes(needle));
+
+// ═════════════════════════════════════════════════════ 1. the files a song names
+if (want('names')) {
+  const { cdp, relative } = await page({
+    list: [
+      { name: 'ADPCM.M2', body: adpcmSong('TESTPPC') },
+      { name: 'EVIL.M2', body: adpcmSong('A/B') },
+      { name: 'GHOST.M2', body: adpcmSong('GHOST') },
+      { name: 'HUGE.M2', body: adpcmSong('HUGE') },
+      { name: 'HUGE.PPC', body: Buffer.alloc(300 * 1024, 1) },
+      { name: 'LOFI3.M2', body: LOFI3 },
+      { name: 'LOWER.M2', body: adpcmSong('LOWPPC') },
+      { name: 'SAMEBASE.M2', body: adpcmSong('XYZ') },
+      { name: 'SAMEBASE.PPC', body: PPC },
+      { name: 'TESTPPC.PPC', body: PPC },
+      { name: 'lowppc.ppc', body: PPC },
+    ],
+  });
+  try {
+    // a song that names nothing: one load, and the ROM asked for once
+    let state = await open(cdp, 'LOFI3.M2');
+    check('LOFI3.M2 opens in the viewer: its title is there, and the player ("このプレイヤーについて") is in the panel', state.shown && state.card.includes('A Day at the Beach') && state.card.includes('このプレイヤーについて'), state.title);
+    let loads = await loadsOf(cdp);
+    check('a song that names no file is loaded once, with the bundle\'s rhythm image (8192 bytes, not the person\'s)', loads.length === 1 && loads[0].files.length === 0 && loads[0].rom?.length === 8192 && loads[0].rom.sum !== USER_SUM, JSON.stringify(loads));
+    check('and the only thing asked for next to it is the ROM, by its name', relative.length === 1 && relative[0].path === 'ym2608_adpcm_rom.bin' && !relative[0].found, JSON.stringify(relative));
+    await shot(cdp, 'source-lofi3');
+    await close(cdp);
+
+    // a file the song names, spelled as the song says
+    relative.length = 0;
+    state = await open(cdp, 'ADPCM.M2');
+    loads = await loadsOf(cdp);
+    check('ADPCM.M2 names TESTPPC: the song is loaded again with it, slot 0, nothing else; two loads in all', loads.length === 2 && loads[0].files.length === 0 && loads[1].files.length === 1 && loads[1].files[0].slot === 0 && loads[1].files[0].bytes === PPC.length, JSON.stringify(loads.map((l) => l.files)));
+    check('and the screen has no word about a missing file', !named(state, 'TESTPPC') && !named(state, '付属ファイル'), JSON.stringify(state.notices));
+    check('the file was asked for by its name once, after the ROM', relative.map((r) => r.path).join(',') === 'ym2608_adpcm_rom.bin,TESTPPC.PPC', relative.map((r) => r.path).join(','));
+    await close(cdp);
+
+    // the folder spells it in lower case
+    relative.length = 0;
+    state = await open(cdp, 'LOWER.M2');
+    loads = await loadsOf(cdp);
+    check('LOWER.M2 names LOWPPC and the folder has lowppc.ppc: found by the lower case spelling (the server compares byte for byte)', loads.at(-1).files.length === 1 && !named(state, '付属ファイル'), relative.map((r) => `${r.path}:${r.found ? 'hit' : 'miss'}`).join(' '));
+    check('in this order: as written (upper case extension), upper case, lower case', relative.map((r) => r.path).slice(1).join(',') === 'LOWPPC.PPC,lowppc.ppc', relative.map((r) => r.path).join(','));
+    await close(cdp);
+
+    // a name that is not there: said once, each spelling asked for once
+    relative.length = 0;
+    state = await open(cdp, 'GHOST.M2');
+    loads = await loadsOf(cdp);
+    const asked = relative.map((r) => r.path).slice(1);
+    check('GHOST.M2 names a file that is not there: the screen says so, the song is loaded once', named(state, 'GHOST が見つかりません') && loads.length === 1, JSON.stringify(state.notices));
+    check('and each spelling was asked for once: as written, lower case, lower case extension (the song\'s own name is the same here)', asked.join(',') === 'GHOST.PPC,ghost.ppc,GHOST.ppc', asked.join(','));
+    await close(cdp);
+
+    // a name that cannot be a file name
+    relative.length = 0;
+    state = await open(cdp, 'EVIL.M2');
+    loads = await loadsOf(cdp);
+    check('EVIL.M2 names "A/B": not asked for at all (only the ROM is), and the screen says it is not a file name', relative.length === 1 && relative[0].path === 'ym2608_adpcm_rom.bin' && named(state, 'A/B') && named(state, 'ファイル名として使えない') && loads.length === 1, JSON.stringify({ notices: state.notices, relative: relative.map((r) => r.path) }));
+    await close(cdp);
+
+    // a file larger than the engine takes
+    relative.length = 0;
+    state = await open(cdp, 'HUGE.M2');
+    loads = await loadsOf(cdp);
+    check('HUGE.M2: a bank of 300 KiB is larger than the engine takes: the screen says it was not loaded, no other spelling is asked for, the song is loaded once', named(state, 'HUGE は大きすぎる') && relative.filter((r) => r.path.toUpperCase().startsWith('HUGE')).length === 1 && loads.length === 1, JSON.stringify({ notices: state.notices, relative: relative.map((r) => r.path) }));
+    await close(cdp);
+
+    // the song's own name, when the named file is not there
+    relative.length = 0;
+    state = await open(cdp, 'SAMEBASE.M2');
+    loads = await loadsOf(cdp);
+    check('SAMEBASE.M2 names XYZ, which is not there, and SAMEBASE.PPC is: found by the song\'s own name', loads.at(-1).files.length === 1 && !named(state, '付属ファイル'), relative.map((r) => `${r.path}:${r.found ? 'hit' : 'miss'}`).join(' '));
+    // the next file: nothing of this one's files is carried over (the arrow keys step through the list)
+    await close(cdp);
+    check('no error in the page console through all of it', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 2. the ROM of the person's
+if (want('rom')) for (const [label, rom, expectation] of [
+  ['an 8192-byte ROM', userRom, { given: true }],
+  ['a ROM of 8191 bytes', userRom.subarray(0, 8191), { given: false, notice: 'は 8192 バイトではないので使いません' }],
+  ['a ROM of 100000 bytes', Buffer.alloc(100000, 3), { given: false, notice: 'は 8192 バイトではないので使いません' }],
+  ['a ROM of 8192 bytes that are all one value', Buffer.alloc(8192, 0x55), { given: false, notice: '中身がすべて同じ値' }],
+  ['no ROM', null, { given: false, notice: null }],
+]) {
+  const { cdp, relative } = await page({ list: [{ name: 'LOFI3.M2', body: LOFI3 }, ...(rom ? [{ name: 'ym2608_adpcm_rom.bin', body: rom }] : [])] });
+  try {
+    const state = await open(cdp, 'LOFI3.M2');
+    const loads = await loadsOf(cdp);
+    const sent = loads.at(-1)?.rom;
+    if (expectation.given) check(`${label}: given to the engine as it is (8192 bytes, its own sum)`, loads.length === 1 && sent?.length === 8192 && sent.sum === USER_SUM, JSON.stringify(sent));
+    else check(`${label}: not given to the engine, which gets the bundle's image`, loads.length === 1 && sent?.length === 8192 && sent.sum !== USER_SUM, JSON.stringify(sent));
+    if (expectation.notice) check(`${label}: the screen says it is not used`, named(state, expectation.notice), JSON.stringify(state.notices));
+    else check(`${label}: the screen says nothing against it`, !named(state, 'ym2608_adpcm_rom.bin'), JSON.stringify(state.notices));
+    check(`${label}: the ROM was asked for once`, relative.filter((r) => r.path === 'ym2608_adpcm_rom.bin').length === 1);
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 3. `.m`: a PMD song, and text that is called `.m`
+if (want('dotm')) {
+  const { cdp } = await page({
+    list: [
+      { name: 'Greeter.m', body: OBJC },
+      { name: 'empty.m', body: Buffer.alloc(0) },
+      { name: 'hello.m', body: MERCURY },
+      { name: 'plot.m', body: MATLAB },
+      { name: 'song.m', body: LOFI3 },
+      { name: 'utf16.m', body: UTF16BE },
+    ],
+  });
+  try {
+    const song = await open(cdp, 'song.m');
+    check('a `.m` file that is a PMD song opens in the viewer', song.shown && song.card.includes('A Day at the Beach'), song.title);
+    await close(cdp);
+    for (const [name, needle] of [['plot.m', 'linspace'], ['Greeter.m', 'Foundation'], ['hello.m', 'module hello']]) {
+      const state = await open(cdp, name, { viewer: false, wait: 1500 });
+      const shown = await waitFor(cdp, `${CARD}?.innerText.includes(${JSON.stringify(needle)}) || ${CARD}?.querySelector('.monaco-editor') !== null`, 60000);
+      check(`${name} (text) opens as text, not in the FM viewer`, !state.viewerHere && shown, state.card.slice(0, 100));
+      await close(cdp);
+    }
+    const empty = await open(cdp, 'empty.m', { viewer: false, wait: 1500 });
+    check('an empty `.m` file is not taken by the FM viewer', !empty.viewerHere);
+    await close(cdp);
+    const utf16 = await open(cdp, 'utf16.m', { viewer: false, wait: 1500 });
+    check('UTF-16 text without a byte order mark, called `.m`, is not taken by the FM viewer', !utf16.viewerHere);
+    check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 4. "about this player"
+const bundle = path.join(app, 'public/libs/fm-audio');
+const realNotices = fs.readFileSync(path.join(bundle, 'notices.json'));
+const realList = JSON.parse(fs.readFileSync(path.join(bundle, 'bundle.json'), 'utf8'));
+const sha256 = (buffer) => import('node:crypto').then(({ createHash }) => createHash('sha256').update(buffer).digest('hex'));
+const openAbout = async (cdp) => {
+  const opened = await evaluate(cdp, `(() => { const s = ${CARD}?.querySelector('details summary'); if (!s) return false; s.click(); return true; })()`);
+  return opened;
+};
+if (want('about')) {
+  const { cdp } = await page({ list: [{ name: 'LOFI3.M2', body: LOFI3 }] });
+  try {
+    await open(cdp, 'LOFI3.M2');
+    check('the section is closed and has asked for nothing until it is opened', await evaluate(cdp, `${CARD}.querySelector('details')?.open === false`));
+    const asked0 = await evaluate(cdp, `performance.getEntriesByType('resource').some((e) => e.name.includes('notices.json'))`);
+    check('notices.json has not been requested before the section is opened', asked0 === false);
+    await openAbout(cdp);
+    const ready = await waitFor(cdp, `${CARD}.querySelector('details')?.innerText.includes('KAJA')`, 15000);
+    const body = await evaluate(cdp, `${CARD}.querySelector('details').innerText`);
+    check('opened, it shows the engine, the licence, the copyright, the upstream and the statement of where PMD comes from', ready && ['PMD (98fmplayer のドライバと libopna)', 'BSD-2-Clause', 'Takamichi Horikawa', 'github.com/myon98/98fmplayer', '4fa914e4b2b994cb3ccf92d571a20a7cdf1fe36a', '再実装', '2019-12-25', 'pmd_ssgeff.h'].every((needle) => body.includes(needle)), body.slice(0, 160));
+    check('it shows the substitute rhythm samples as the file lists them, and the offer of the source, and says nothing of its own about their licence', body.includes('リズム音源の代替サンプル') && body.includes('rhythm/synth.py') && body.includes('fm-audio-sources.tar.gz') && body.includes('sskrc/RAG-System-2') && body.includes('CC0-1.0'));
+    const links = await evaluate(cdp, `[...${CARD}.querySelectorAll('details a')].map((a) => ({ href: a.getAttribute('href'), target: a.target, rel: a.rel }))`);
+    check('every link is https or a file of the bundle with its digest, and opens away from the page safely', links.length >= 6 && links.every((l) => /^(https:\/\/|\/libs\/fm-audio\/[A-Za-z0-9_./-]+\?v=[0-9a-f]{16}$)/.test(l.href) && l.target === '_blank' && l.rel === 'noopener noreferrer'), JSON.stringify(links.map((l) => l.href)));
+    const notice = links.find((l) => l.href.includes('THIRD_PARTY_NOTICES.txt'));
+    const fetched = notice ? await evaluate(cdp, `fetch(${JSON.stringify(notice.href)}).then((r) => r.text()).then((t) => t.length)`) : 0;
+    check('the notice-file link gives the bundle\'s THIRD_PARTY_NOTICES.txt', fetched > 50000, `${fetched} bytes`);
+    await shot(cdp, 'source-about');
+    check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
+  } finally { cdp.close(); }
+}
+if (want('about')) {
+  // notices.json that cannot be had: the section says so and the viewer goes on
+  const { cdp } = await page({ list: [{ name: 'LOFI3.M2', body: LOFI3 }], appRoutes: (url) => (url.pathname.endsWith('/notices.json') ? { status: 500, body: 'nope', contentType: 'text/plain' } : undefined) });
+  try {
+    await open(cdp, 'LOFI3.M2');
+    await openAbout(cdp);
+    const said = await waitFor(cdp, `${CARD}.querySelector('details')?.innerText.includes('取得できませんでした')`, 15000);
+    check('a notices.json that answers 500: the section says it could not be had', said);
+    check('and the viewer goes on: the channels are there and the play button is', await evaluate(cdp, `!!(${FM1}) && !!${CARD}.querySelector('button[aria-label]')`));
+  } finally { cdp.close(); }
+}
+if (want('about')) {
+  // a notices.json that is another file than the list says
+  const other = Buffer.from(JSON.stringify({ engines: [{ id: 'pmd', title: 'not the bundle\'s' }] }));
+  const { cdp } = await page({ list: [{ name: 'LOFI3.M2', body: LOFI3 }], appRoutes: (url) => (url.pathname.endsWith('/notices.json') ? { status: 200, body: other, contentType: 'application/json' } : undefined) });
+  try {
+    await open(cdp, 'LOFI3.M2');
+    await openAbout(cdp);
+    const said = await waitFor(cdp, `${CARD}.querySelector('details')?.innerText.includes('取得できませんでした')`, 15000);
+    const body = await evaluate(cdp, `${CARD}.querySelector('details').innerText`);
+    check('a notices.json that is not the file the list names: not shown (the digest differs)', said && !body.includes('not the bundle'));
+  } finally { cdp.close(); }
+}
+if (want('about')) {
+  // a hostile notices.json with a list that names it: shown as text, and as nothing else
+  const hostile = Buffer.from(JSON.stringify({
+    engines: [{ id: 'pmd', title: '<img src=x onerror="window.__hit=1">', license_expression: '<script>window.__hit=2</script>', upstreams: ['u'] }],
+    upstreams: { u: { name: '<b>bold</b>', license: 'L', copyright: '<a href="javascript:window.__hit=3">x</a>', repo: 'javascript:window.__hit=4', commit: 'c', provenance: { ja: ['<iframe src="//evil.test"></iframe>', 'x'.repeat(200000)], en: [] }, license_text: 'javascript:window.__hit=5' } },
+    source_offer: { repo: '"><img src=x onerror=window.__hit=6>', asset: 'a' },
+  }));
+  const list = JSON.parse(JSON.stringify(realList));
+  list.files['notices.json'] = { sha256: await sha256(hostile), size: hostile.length };
+  const { cdp } = await page({
+    list: [{ name: 'LOFI3.M2', body: LOFI3 }],
+    appRoutes: (url) => {
+      if (url.pathname.endsWith('/bundle.json')) return { status: 200, body: JSON.stringify(list), contentType: 'application/json' };
+      if (url.pathname.endsWith('/notices.json')) return { status: 200, body: hostile, contentType: 'application/json' };
+      return undefined;
+    },
+  });
+  try {
+    await open(cdp, 'LOFI3.M2');
+    await openAbout(cdp);
+    const shown = await waitFor(cdp, `${CARD}.querySelector('details')?.innerText.includes('<img src=x')`, 15000);
+    const facts = await evaluate(cdp, `(() => { const d = ${CARD}.querySelector('details'); return { tags: [...d.querySelectorAll('*')].map((e) => e.tagName.toLowerCase()), hrefs: [...d.querySelectorAll('a')].map((a) => a.getAttribute('href')), hit: window.__hit ?? null, length: d.innerText.length, frames: document.querySelectorAll('iframe').length }; })()`);
+    check('a hostile notices.json (its digest in the list): its markup is shown as text', shown);
+    check('and it makes no image, script, frame or bold element, no javascript: link, runs nothing, and its long line is cut', !facts.tags.some((t) => ['img', 'script', 'iframe', 'b'].includes(t)) && facts.hrefs.every((h) => !/^javascript:/i.test(h)) && facts.hit === null && facts.length < 6000, JSON.stringify({ hrefs: facts.hrefs, hit: facts.hit, length: facts.length }));
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 5. the layout in a short window, a narrow one and a high-DPI one
+if (want('layout')) for (const [label, size, mobile] of [['1440x1000', [1440, 1000]], ['800x500 (short)', [800, 500]], ['1000x420 (very short)', [1000, 420]], ['1200x300 (extremely short)', [1200, 300]], ['390x844 (a phone)', [390, 844], true]]) {
+  const { cdp } = await page({ list: [{ name: 'ADPCM.M2', body: adpcmSong('TESTPPC') }, { name: 'TESTPPC.PPC', body: PPC }], size, mobile });
+  try {
+    const state = await open(cdp, 'ADPCM.M2', { wait: 1500 });
+    const box = await evaluate(cdp, `(() => {
+      const card = ${CARD}; const root = card.querySelector('.vw-shell');
+      const c = card.getBoundingClientRect(), r = root.getBoundingClientRect();
+      const scrollers = [...card.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 1 && ['auto', 'scroll'].includes(getComputedStyle(e).overflowY)).length;
+      // what the person needs to reach without scrolling: the play button and the stage's first row
+      const play = card.querySelector('button[aria-label="再生"], button[aria-label="無音で再生 (状態だけ進める)"]')?.getBoundingClientRect();
+      const row = card.querySelector('[aria-label="FM1 をミュート"]')?.getBoundingClientRect();
+      return { playInside: play ? Math.round(c.bottom - play.bottom) : null, rowInside: row ? Math.round(c.bottom - row.bottom) : null, card: [Math.round(c.width), Math.round(c.height)], viewer: [Math.round(r.width), Math.round(r.height)], rootBottomPastCard: Math.round(r.bottom - c.bottom), pageScrollWidth: document.documentElement.scrollWidth, innerWidth: innerWidth, scrollers, minHeight: getComputedStyle(root).minHeight };
+    })()`);
+    check(`${label}: the viewer is in the preview and the page does not scroll sideways`, state.shown && box.pageScrollWidth <= box.innerWidth, JSON.stringify(box));
+    // a window at least 500 px high is a requirement; a lower one is a measurement (the preview's own header and, on plain HTTP, the notice about
+    // there being no sound take the card's height first, and the viewer is what is left: 36 px at 300 px)
+    const required = size[1] >= 500;
+    check(`${label}: ${required ? 'the viewer does not run past the preview\'s bottom edge, and the play button and the first channel\'s row are inside the card' : 'measured (not a requirement): the viewer does not run past the preview\'s bottom edge'}`,
+      required ? box.rootBottomPastCard <= 1 && box.playInside !== null && box.playInside >= 0 && (box.rowInside === null || box.rowInside >= 0) : true, JSON.stringify(box));
+    await shot(cdp, `source-${label.replace(/[^0-9a-z]+/gi, '-')}`);
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 6. stepping to the next file, and links
+if (want('step')) {
+  const { cdp, relative } = await page({ list: [{ name: 'A-GHOST.M2', body: adpcmSong('GHOST') }, { name: 'B-FOUND.M2', body: adpcmSong('TESTPPC') }, { name: 'TESTPPC.PPC', body: PPC }] });
+  try {
+    await open(cdp, 'A-GHOST.M2');
+    const first = (await loadsOf(cdp)).length;
+    await key(cdp, 'ArrowRight');
+    await waitFor(cdp, `${CARD}?.querySelector('.full-preview-title')?.textContent === 'B-FOUND.M2' || [...document.querySelectorAll('.full-preview-card')].pop()?.textContent.includes('B-FOUND')`, 20000);
+    await sleep(3500);
+    const notices = await evaluate(cdp, `[...document.querySelectorAll('.full-preview-card')].pop().querySelectorAll('[class*="notices"] p') && [...[...document.querySelectorAll('.full-preview-card')].pop().querySelectorAll('[class*="notices"] p')].map((p) => p.textContent.trim())`);
+    const loads = await loadsOf(cdp);
+    check('stepping to the next file: its own song is loaded (with its file), and nothing of the first song\'s notices is on it', first === 1 && loads.at(-1).files.length === 1 && !notices.some((line) => line.includes('GHOST')), JSON.stringify({ first, loads: loads.map((l) => l.files.length), notices }));
+    check('the second song asked for its own file once', relative.filter((r) => r.song === 'B-FOUND.M2' && r.path === 'TESTPPC.PPC').length === 1, relative.map((r) => `${r.song}:${r.path}`).join(' '));
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 7. through a share link
+if (want('share')) {
+  // A folder share (its own folder is the share's root): the song's neighbours are the share's own files. And a share of one file.
+  const TOKEN = 'k7Qm2xR9vB4n';
+  const SHARE = `/api/v1/public/shares/${TOKEN}`;
+  const UUID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const folder = [
+    { name: 'ADPCM.M2', is_dir: false, size: adpcmSong('TESTPPC').length, mtime: 1760000000, file_uuid: UUID(902), mime_type: 'application/octet-stream' },
+    { name: 'TESTPPC.PPC', is_dir: false, size: PPC.length, mtime: 1760000000, file_uuid: UUID(903), mime_type: 'application/octet-stream' },
+  ];
+  const bytes = { [UUID(902)]: adpcmSong('TESTPPC'), [UUID(903)]: PPC, [UUID(950)]: adpcmSong('TESTPPC') };
+  const relative = [];
+  for (const [label, info] of [
+    ['a folder share', { name: 'songs', is_dir: true, size: 4096, mtime: 1760000000, file_uuid: UUID(900), has_password: false, expires_at: 1770000000, allow_write: false, allow_photo_mode: false }],
+    ['a share of one file', { name: 'ADPCM.M2', is_dir: false, size: adpcmSong('TESTPPC').length, mtime: 1760000000, file_uuid: UUID(950), mime_type: 'application/octet-stream', has_password: false, expires_at: 1770000000 }],
+  ]) {
+    relative.length = 0;
+    const cdp = await launch({ dir: shotsDir, width: 1440, height: 1000, extraArgs: plain ? ['--host-resolver-rules=MAP fm.test 127.0.0.1'] : [] });
+    try {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); } catch (e) {} window.__loads = []; const O = window.Worker; window.Worker = class extends O { constructor(...a) { super(...a); const p = this.postMessage.bind(this); this.postMessage = (m, t) => { if (m && m.type === 'load') window.__loads.push({ files: (m.files || []).length }); return p(m, t); }; } };` });
+      const json = (o, status = 200) => ({ status, body: JSON.stringify(o), contentType: 'application/json' });
+      await mockApi(cdp, {
+        inodesByParent: { 1: [] },
+        routes: (url) => {
+          const p = url.pathname;
+          if (!p.startsWith(SHARE)) return undefined;
+          const sub = p.slice(SHARE.length);
+          if (sub === '/info') return json(info);
+          if (sub === '/children') return json(url.searchParams.get('uuid') === UUID(900) ? folder : []);
+          const m = sub.match(/^\/files\/([^/]+)(\/relative)?$/);
+          if (m && !m[2]) return bytes[m[1]] ? { status: 200, body: bytes[m[1]], contentType: 'application/octet-stream', headers: [{ name: 'Content-Length', value: String(bytes[m[1]].length) }] } : json({ error: 'not_found' }, 404);
+          if (m && m[2]) {
+            const wanted = url.searchParams.get('path') ?? '';
+            relative.push(wanted);
+            if (!info.is_dir) return json({ error: 'bad_request', message: 'Share is a single file' }, 400);
+            const hit = folder.find((f) => f.name === wanted);
+            return hit ? { status: 200, body: bytes[hit.file_uuid], contentType: 'application/octet-stream', headers: [{ name: 'Content-Length', value: String(bytes[hit.file_uuid].length) }] } : json({ error: 'not_found' }, 404);
+          }
+          return json({ error: 'not_found' }, 404);
+        },
+      });
+      await cdp.send('Page.navigate', { url: `${APP}/share/${TOKEN}` });
+      if (!info.is_dir) {
+        await waitFor(cdp, `!!document.querySelector('.full-preview-card [aria-label="FM1 をミュート"]')`, 60000);
+      } else {
+        await waitFor(cdp, `!!(${byText('ADPCM.M2')})`, 60000);
+        await dblclick(cdp, byText('ADPCM.M2'));
+        await waitFor(cdp, `!!document.querySelector('.full-preview-card [aria-label="FM1 をミュート"]')`, 60000);
+      }
+      await sleep(3500);
+      const loads = JSON.parse(await evaluate(cdp, 'JSON.stringify(window.__loads)'));
+      const notices = await evaluate(cdp, `[...document.querySelectorAll('.full-preview-card [class*="notices"] p')].map((p) => p.textContent.trim())`);
+      const viewer = await evaluate(cdp, `!!document.querySelector('.full-preview-card [aria-label="FM1 をミュート"]')`);
+      if (info.is_dir) {
+        check(`${label}: the viewer opens and finds the neighbour file in the share (two loads, the second with a file), no notice about it`, viewer && loads.length === 2 && loads[1].files === 1 && !notices.some((n) => n.includes('付属ファイル')), JSON.stringify({ loads, notices, relative }));
+      } else {
+        check(`${label}: the viewer opens, says its neighbours cannot be read, and loads the song once`, viewer && loads.length === 1 && notices.some((n) => n.includes('共有リンクは 1 つのファイルだけ')), JSON.stringify({ loads, notices, relative }));
+        check(`${label}: it did not go on asking for other names after the share said it has none`, relative.filter((r) => r !== 'ym2608_adpcm_rom.bin').length <= 1, JSON.stringify(relative));
+      }
+      // the browser itself logs the 400 the share answers a neighbour with (a share of one file has none): that one is expected
+      const errors = cdp.errors().filter((line) => !(info.is_dir === false && /status of 400/.test(line)));
+      check(`${label}: no error in the page console`, errors.length === 0, errors.join(' | ').slice(0, 400));
+    } finally { cdp.close(); }
+  }
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n[${phase}] ${results.length - failed.length}/${results.length} measurements as the viewer needs; screenshots in ${shotsDir}`);
+process.exit(failed.length ? 1 : 0);

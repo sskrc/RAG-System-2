@@ -4,7 +4,7 @@
 
 import type { FmAudioOutput } from '../audioOutput';
 import type { AudioCapability } from '../clock';
-import type { FmEngineMeta, FmMeasure, FmSongInfo, WorkerEvent, WorkerRequest, WorkletRequest, WorkletEvent } from '../engine-protocol';
+import type { FmEngineMeta, FmFile, FmMeasure, FmSongInfo, WorkerEvent, WorkerRequest, WorkletRequest, WorkletEvent } from '../engine-protocol';
 import type { FmEnvironment, FmWorkerLike } from '../fmPlayer';
 import { PMD_TEST_META } from './pmdViewFixtures';
 
@@ -17,13 +17,13 @@ export class ScriptedWorker implements FmWorkerLike {
     onmessage: ((event: { data: WorkerEvent }) => void) | null = null;
     onerror: ((event: unknown) => void) | null = null;
 
-    constructor(private readonly script: { engine: FmEngineMeta; info: FmSongInfo; measure: FmMeasure; autoLoad: boolean }) {}
+    constructor(private readonly script: { engine: FmEngineMeta; info: FmSongInfo; infoFor?: (files: FmFile[]) => FmSongInfo; measure: FmMeasure; autoLoad: boolean }) {}
 
     postMessage(message: WorkerRequest): void {
         this.posted.push(message);
         if (message.type === 'init') queueMicrotask(() => this.emit({ type: 'ready', engine: this.script.engine }));
         if (message.type === 'load' && this.script.autoLoad) {
-            queueMicrotask(() => this.emit({ type: 'loaded', epoch: message.epoch, info: this.script.info, measure: this.script.measure }));
+            queueMicrotask(() => this.emit({ type: 'loaded', epoch: message.epoch, info: this.script.infoFor ? this.script.infoFor(message.files) : this.script.info, measure: this.script.measure }));
         }
     }
 
@@ -76,6 +76,8 @@ export interface FakePage {
 export interface FakePageOptions {
     capability?: AudioCapability;
     info?: FmSongInfo;
+    /** The song info as a function of the files the song is loaded with (a song that names a file says it is loaded when it has it). */
+    infoFor?: (files: FmFile[]) => FmSongInfo;
     measure?: FmMeasure;
     /** Answer a load at once (default). With false, the test sends `loaded` itself. */
     autoLoad?: boolean;
@@ -90,6 +92,7 @@ export function fakePage(options: FakePageOptions = {}): FakePage {
     const script = {
         engine: PMD_TEST_META,
         info: options.info ?? { text: [], tones: [], companions: [] },
+        infoFor: options.infoFor,
         measure: options.measure ?? { result: 'loops' as const, frames: 20 * RATE, loopFrame: 5 * RATE },
         autoLoad: options.autoLoad ?? true,
     };

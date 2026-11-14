@@ -4,6 +4,7 @@ import { Music, PanelRight } from 'lucide-react';
 import { focusMediaPlayerRoot, MEDIA_SHORTCUT_ROOT_PROPS, usePlayerShortcuts } from '../../Common/mediaShortcuts';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../../Common/useElementWidth';
 import ViewerPanel from '../../Common/ViewerPanel';
+import FmAbout from './FmAbout';
 import FmChannelStage from './FmChannelStage';
 import FmNotices from './FmNotices';
 import FmSongHeader from './FmSongHeader';
@@ -16,7 +17,8 @@ import { useFmShortcuts } from './fmShortcuts';
 import { usePrefersReducedMotion } from './useFrameLoop';
 import { useFmPlayer } from './useFmPlayer';
 import { useRhythmChoice } from './useRhythmChoice';
-import type { FmFile } from './engine-protocol';
+import type { CompanionProblem } from './companions';
+import type { FmFile, FmSongInfo } from './engine-protocol';
 import type { FmEngineView } from './fmView';
 import styles from './FmMusicViewer.module.css';
 
@@ -45,9 +47,19 @@ interface FmMusicViewerProps {
      * always loaded with an image the engine will take, or with none (rhythmRom.ts).
      */
     rhythmRom?: Uint8Array | null;
+    /**
+     * Told each time a song has been loaded, with what the engine says it names (`info.companions`). The caller that finds the files
+     * the song needs gives them back as `files`, which loads the song again with them.
+     */
+    onSongInfo?: (info: FmSongInfo) => void;
+    /** Files the song names that were not taken, and why (the notices say it; a file that is only not there is the engine's own notice). */
+    companionProblems?: readonly CompanionProblem[];
+    /** The files the song names are being looked for. */
+    companionsPending?: boolean;
 }
 
 const NO_FILES: FmFile[] = [];
+const NO_PROBLEMS: readonly CompanionProblem[] = [];
 
 /** The root takes the player's keys while focus is in it (mediaShortcuts.ts); its class goes with the viewer's own. */
 const { className: ROOT_KEYS_CLASS, ...ROOT_KEYS_PROPS } = MEDIA_SHORTCUT_ROOT_PROPS;
@@ -55,7 +67,7 @@ const { className: ROOT_KEYS_CLASS, ...ROOT_KEYS_PROPS } = MEDIA_SHORTCUT_ROOT_P
 /** Seconds a j or l key moves the song (the player's keys: the arrows are the preview's). */
 const JUMP_SEC = 10;
 
-const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, files = NO_FILES, rhythmRom }) => {
+const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, files = NO_FILES, rhythmRom, onSongInfo, companionProblems = NO_PROBLEMS, companionsPending = false }) => {
     const { t } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
@@ -99,6 +111,11 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
     const allMuteIds = useMemo(() => muteIdsOf(engine.channels), [engine]);
     const silenced = useMemo(() => silencedIds(allMuteIds, mix), [allMuteIds, mix]);
     const info = snapshot?.info ?? null;
+
+    // the caller is told what the song names, once the engine has said it
+    useEffect(() => {
+        if (info) onSongInfo?.(info);
+    }, [info, onSongInfo]);
 
     // the engine is told what is silenced: whenever it changes and whenever a song has been loaded (a new Worker has no mask)
     useEffect(() => {
@@ -177,11 +194,11 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
     const rhythmUsed = used.has('rhythm');
 
     if (!player || !snapshot) {
-        return <div ref={rootRef} className={`vw-shell ${styles.shell} ${ROOT_KEYS_CLASS}`} {...ROOT_KEYS_PROPS} />;
+        return <div ref={rootRef} className={`vw-shell ${ROOT_KEYS_CLASS}`} {...ROOT_KEYS_PROPS} />;
     }
 
     return (
-        <div ref={rootRef} className={`vw-shell ${styles.shell} ${ROOT_KEYS_CLASS}`} {...ROOT_KEYS_PROPS}>
+        <div ref={rootRef} className={`vw-shell ${ROOT_KEYS_CLASS}`} {...ROOT_KEYS_PROPS}>
             <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
                 <Music size={15} />
                 <span className="vw-bar-title">{filename}</span>
@@ -199,7 +216,14 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
                 </div>
             </div>
             <FmSongHeader engine={engine} snapshot={snapshot} text={text} filename={filename} />
-            <FmNotices snapshot={snapshot} rhythm={rhythm?.source ?? 'none'} rhythmRefused={rhythm?.refused ?? null} rhythmUsed={rhythmUsed && engine.features.rhythmRom} />
+            <FmNotices
+                snapshot={snapshot}
+                rhythm={rhythm?.source ?? 'none'}
+                rhythmRefused={rhythm?.refused ?? null}
+                rhythmUsed={rhythmUsed && engine.features.rhythmRom}
+                companionProblems={companionProblems}
+                companionsPending={companionsPending}
+            />
             <FmTransport
                 player={player}
                 snapshot={snapshot}
@@ -246,6 +270,7 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
                             onFocusSong={(index) => setFocus({ kind: 'song', index })}
                             onCopied={() => focusMediaPlayerRoot(rootRef.current)}
                         />
+                        <FmAbout engineId={engine.id} />
                     </ViewerPanel>
                 )}
             </div>

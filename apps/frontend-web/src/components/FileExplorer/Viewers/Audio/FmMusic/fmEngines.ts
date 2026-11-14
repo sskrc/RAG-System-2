@@ -1,0 +1,89 @@
+/* The registry of the FM music viewer: one row for each implementation (fm-music-viewer-2026-11-14.md 3.1).
+
+   A row says which files an engine takes (extensions of its own, and extensions it shares with other formats and takes
+   when its sniff says the head is its format), how large a song it loads, which files a song may name and how they
+   are looked for, and how to get its view (`FmEngineView`: the channels and how a block of state becomes a frame). The
+   screen (FmMusicViewer) knows no format; Registry.tsx asks this table which files are the viewer's at all, and the
+   source of a song (FmMusicSource) asks it which row takes the file. A later engine (FMP, F3) is one more row here, a view
+   file, and the entry in the table of extensions; nothing else changes.
+
+   This file is read by the registry on every page, so it imports nothing heavy: the view (with the Worker and the Worklet
+   behind it) is loaded by `load()`, when a song is opened. The view is a constant of its own module, so every `load()` answers
+   with the same object (a new one would be a new engine to the player, which ends the player and makes another). */
+
+import { suffixesOf } from '../../../../../utils/fileExtensions';
+import type { FmEngineView } from './fmView';
+import { looksLikePmd, PMD_SONG_MAX } from './pmdSniff';
+
+/** A file the song may name, and where the engine takes it (PMD: slot 0 the ADPCM bank, 1 and 2 the PPZ8's two PCM banks). */
+export interface CompanionSlotRule {
+    slot: number;
+    /** The extensions to look for, in the order they are tried (`PZI` before `PVI`), in upper case: the case is tried both ways. */
+    extensions: readonly string[];
+    /** The largest file the engine takes in this slot; a larger one is not read. */
+    maxBytes: number;
+}
+
+export interface FmEngineRow {
+    id: string;
+    /** The engine's name in the bundle's notices (`notices.json`, `engines[].id`): the "about this player" section reads it. */
+    noticesId: string;
+    /** Extensions no other format has: the row takes the file without looking inside it. Lower case. */
+    extensions: readonly string[];
+    /** Extensions other formats have too: the row takes the file when `sniff` says so. Lower case. */
+    sharedExtensions: readonly string[];
+    /** Whether the head of the file (its first 64 KiB) is this engine's format. Needed by a row with shared extensions. */
+    sniff?(head: Uint8Array, filename: string): boolean;
+    /** The largest song the engine loads; a larger file is not read. */
+    maxSongBytes: number;
+    companionSlots: readonly CompanionSlotRule[];
+    load(): Promise<FmEngineView>;
+}
+
+/** The engine's own limits (apps/fm-audio/pmd/wrapper.c: FM98_PPC_MAX, FM98_BANK_MAX). */
+const PPC_MAX_BYTES = (1 << 18) + 0x800;
+const BANK_MAX_BYTES = 4 * 1024 * 1024;
+
+export const FM_ENGINES: readonly FmEngineRow[] = [
+    {
+        id: 'pmd',
+        noticesId: 'pmd',
+        // .m26 and .m86 are not here: 98fmplayer reads them with FMP's driver (fm-music-viewer-f2a-2026-11-14.md), which is F3's row
+        extensions: ['m2', 'mz'],
+        sharedExtensions: ['m'],
+        sniff: (head) => looksLikePmd(head),
+        maxSongBytes: PMD_SONG_MAX,
+        companionSlots: [
+            { slot: 0, extensions: ['PPC'], maxBytes: PPC_MAX_BYTES },
+            { slot: 1, extensions: ['PZI', 'PVI'], maxBytes: BANK_MAX_BYTES },
+            { slot: 2, extensions: ['PZI', 'PVI'], maxBytes: BANK_MAX_BYTES },
+        ],
+        load: () => import('./pmdEngineView').then((module) => module.default),
+    },
+];
+
+/** The rows that claim an extension of this file's name (longest suffix first, as the registry reads names). */
+export function enginesFor(filename: string, rows: readonly FmEngineRow[] = FM_ENGINES): FmEngineRow[] {
+    const suffixes = suffixesOf(filename);
+    return rows.filter((row) => suffixes.some((suffix) => row.extensions.includes(suffix) || row.sharedExtensions.includes(suffix)));
+}
+
+/** The row that takes this file: a row with an extension of its own takes it; a shared extension needs the row's sniff to pass on the head. */
+export function chooseFmEngine(filename: string, head: Uint8Array, rows: readonly FmEngineRow[] = FM_ENGINES): FmEngineRow | null {
+    const suffixes = suffixesOf(filename);
+    for (const row of rows) {
+        if (suffixes.some((suffix) => row.extensions.includes(suffix))) return row;
+        if (suffixes.some((suffix) => row.sharedExtensions.includes(suffix)) && row.sniff?.(head, filename)) return row;
+    }
+    return null;
+}
+
+/** Every extension a row claims. The registry's `test` is this, so that the kind table's other FM extensions (not yet implemented) stay with the built-in bodies. */
+export function claimedFmExtensions(rows: readonly FmEngineRow[] = FM_ENGINES): string[] {
+    return [...new Set(rows.flatMap((row) => [...row.extensions, ...row.sharedExtensions]))];
+}
+
+/** The extensions the registry has to look at the head for. */
+export function sharedFmExtensions(rows: readonly FmEngineRow[] = FM_ENGINES): string[] {
+    return [...new Set(rows.flatMap((row) => row.sharedExtensions))];
+}
