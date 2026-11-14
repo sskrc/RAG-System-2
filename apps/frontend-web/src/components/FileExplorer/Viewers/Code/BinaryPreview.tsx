@@ -4,7 +4,7 @@ import { isApiError } from '../../../../lib/api';
 import { joinRange, readRange } from '../../../../lib/rangeBuffer';
 import { Terminal, Database, Loader2, AlertCircle } from 'lucide-react';
 import ViewModeTabs from '../Common/ViewModeTabs';
-import { formatSize } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatSize } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
 import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import { disassembleX86, makeCapstone, parsePeDisasmTarget, readU32, type CapstoneModuleShape } from './peDisasm';

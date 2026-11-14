@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ExternalLink, ListMusic, Music, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { createAssetResolver } from '../Common/siblings';
-import { formatMediaTime, isBrowserPlayableAudio } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatMediaTime, isBrowserPlayableAudio } from '../../../../utils/fileUtils';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import { isExternalUrl } from './hlsManifest';

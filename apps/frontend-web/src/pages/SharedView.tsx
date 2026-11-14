@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { apiClient, errorMessage, errorStatus, apiUrl, routes } from '../lib/api';
 import { motion } from 'framer-motion';
 import { Download, Folder, Lock, AlertCircle, Share2, Loader2, Trash2, Pencil } from 'lucide-react';
-import { formatSize } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatSize } from '../utils/fileUtils';
 import { useIsMobile } from '@sskrc/ui-kit/hooks/useIsMobile';
 import { FileList } from '../components/FileExplorer/Components/FileList';
 import { FileGrid } from '../components/FileExplorer/Components/FileGrid';

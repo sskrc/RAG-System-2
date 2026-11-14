@@ -10,7 +10,7 @@ import {
     loadPreviewText,
     planPreviewText,
 } from '../previewText';
-import { isLikelyBinary } from '@sskrc/ui-kit/utils/fileUtils';
+import { isLikelyBinary } from '../../../../utils/fileUtils';
 
 const ascii = (text: string) => new TextEncoder().encode(text);
 

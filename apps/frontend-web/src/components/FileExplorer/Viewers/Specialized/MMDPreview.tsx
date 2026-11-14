@@ -7,7 +7,7 @@ import { MMDLoader } from '../../../../libs/mmd/loaders/MMDLoader.js';
 // @ts-expect-error vendored three.js MMD helper, JavaScript only
 import { MMDAnimationHelper } from '../../../../libs/mmd/animation/MMDAnimationHelper.js';
 import { Loader2, Play, Pause, Square, Volume2, VolumeX } from 'lucide-react';
-import { isVmdFile, isVpdFile, formatMediaTime } from '@sskrc/ui-kit/utils/fileUtils';
+import { isVmdFile, isVpdFile, formatMediaTime } from '../../../../utils/fileUtils';
 import { useFileUrls } from '../Common/ShareContext';
 import { ASSET_REFERENCE_BASE, createAssetResolver } from '../Common/siblings';
 import { STAGE, hexToInt } from '../Common/viewerPalette';

@@ -1,8 +1,8 @@
 import React from 'react';
-import * as utils from '@sskrc/ui-kit/utils/fileUtils';
+import * as utils from '../../../utils/fileUtils';
 import {
     FILE_KIND_EXTENSIONS, FILE_NAME_KINDS, basenameOf, suffixesOf, type FileKind,
-} from '@sskrc/ui-kit/utils/fileExtensions';
+} from '../../../utils/fileExtensions';
 import type { RichMetadata } from '../richMetadata';
 import type { PreviewViewerContext } from '../Preview/previewTypes';
 import { looksLikeGameBoyRom } from './Specialized/sequence/gbSniff';

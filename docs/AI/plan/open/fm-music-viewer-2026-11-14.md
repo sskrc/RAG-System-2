@@ -2,6 +2,8 @@
 
 元: [fm-music-viewer-2026-11-14.md](../../research/open/fm-music-viewer-2026-11-14.md) (research。形式・コア・プレイヤー・原音の問題・組み込みの制約・選択肢 A〜E・未確認)。
 
+**2026-11-14 に F1 を直した (U5)**: 利用者が ui-kit の解体を決めた (AI-Router の `ui-kit-dissolution-2026-11-14.md`)。拡張子の表は RAG-System の持ち物 `apps/frontend-web/src/utils/fileExtensions.ts` に戻った ([ui-kit-dissolution-u4a-2026-11-14.md](../../prs/ui-kit-dissolution-u4a-2026-11-14.md))。そのため **F1 は「ui-kit に kind を足して Release を切る」ではなく「この表に kind と拡張子を足す」**になり、ui-kit のリポジトリ・Release・利用者の許可は要らない。調査 (research) の ui-kit の表の記述は、その時点の事実のまま残す。
+
 この文書は**判断**を書く。事実 (ライセンス・精度・保守の日付・API) は調査にあり、ここでは繰り返さず、節の番号 (§) で指す。
 記号は調査と同じ: **【事】** は調査で確かめた事実、**【推】** は確かめていない推定。
 調査の【推】を前提にした判断は、その段の最初の測定で確かめる (§8)。覆ったら、この文書を直す。
@@ -98,8 +100,8 @@ Viewers/Audio/FmMusic/
 | `toneSchema` | 音色の表の列 (OPN/OPNA・OPM・OPL・OPLL・SSG・なし) |
 | `features` | ミュート/ソロ・シーク・ループ回数・リズム ROM の置き換え (`ym2608_adpcm_rom.bin`) |
 
-**Viewers の `Registry.tsx` には 1 行** (`id: 'fm-music'`、`extensions` は ui-kit の kind から、`test` は `fmEngines.ts` の表で**実装済みの拡張子だけ**を通す、共有の拡張子は `sniff`)。
-実装前の拡張子は ui-kit の kind に入っていても通さない (今のままテキスト/16 進で開く)。`viewerExtensionCoverage()` が `extensions` ⊇ `test` を見るので、`extensions` も表から作る。
+**Viewers の `Registry.tsx` には 1 行** (`id: 'fm-music'`、`extensions` は拡張子の表の kind から、`test` は `fmEngines.ts` の表で**実装済みの拡張子だけ**を通す、共有の拡張子は `sniff`)。
+実装前の拡張子は拡張子の表の kind に入っていても通さない (今のままテキスト/16 進で開く)。`viewerExtensionCoverage()` が `extensions` ⊇ `test` を見るので、`extensions` も表から作る。
 
 ### 3.2 エンジンの契約 (Worker の中)
 
@@ -216,11 +218,11 @@ PMD の `.ppc` `.p86` `.pzi` `.pps`、FMP の `.pvi` `.pzi`、MDX の `.pdx` は
 
 ## 4. 拡張子の扱い
 
-調査 §2 の表に、RAG-System の実物 (ui-kit の `FILE_KIND_EXTENSIONS`・`media_types::FORMATS`・`ROM_SYSTEMS`) を突き合わせた結果 (2026-11-14 に grep)。
+調査 §2 の表に、RAG-System の実物 (`fileExtensions.ts` の `FILE_KIND_EXTENSIONS`・`media_types::FORMATS`・`ROM_SYSTEMS`) を突き合わせた結果 (2026-11-14 に grep)。
 
-- **ui-kit の側に 2 つの kind を足す**: `fmMusic` (専有: ほかの形式と競合しない拡張子) と `fmMusicShared` (共有: 内容で見分けてから claim する)。1 回の ui-kit の Release で、**実装の予定がある全部の拡張子**を入れる (段ごとに Release を切らない)。
-  実装前の拡張子は §3.1 のとおり**ビューアの表が通さない**ので、画面は変わらない。`fileIconRules.ts` (kind → アイコン) と、ui-kit の `isFmMusicFile` も要る。
-- **ui-kit のリポジトリでの変更と新しい Release が要る** (F1)。段の直前に**利用者の許可を確認**する。取り込みは `ui-kit-assets.manifest.json` の版の更新 (`scripts/assets-dist.py pin` + `scripts/vendor-packages.py write` + `pnpm install`)。
+- **RAG-System の拡張子の表に 2 つの kind を足す** (`apps/frontend-web/src/utils/fileExtensions.ts`。持ち主は RAG-System): `fmMusic` (専有: ほかの形式と競合しない拡張子) と `fmMusicShared` (共有: 内容で見分けてから claim する)。1 回の変更で、**実装の予定がある全部の拡張子**を入れる (段ごとに表を直さない)。
+  実装前の拡張子は §3.1 のとおり**ビューアの表が通さない**ので、画面は変わらない。`fileIconRules.ts` (kind → アイコン) と、`fileUtils.ts` の `isFmMusicFile` も要る。
+- **ほかのリポジトリへの変更・Release・利用者の許可は要らない** (F1)。表と述語は同じリポジトリの中にあり、`fileExtensions.test.ts` (拡張子の重複) が同じ変更で走る。前提は、表が RAG-System に戻っていること (AI-Router の `ui-kit-dissolution-2026-11-14.md` の U4a。済み)。
 
 | 拡張子 | 扱い | 理由 |
 | --- | --- | --- |
@@ -235,7 +237,7 @@ PMD の `.ppc` `.p86` `.pzi` `.pps`、FMP の `.pvi` `.pzi`、MDX の `.pdx` は
 | `.mub` `.mnd` `.nrd` | 専有 (F9 で実装するときだけ) | 競合なし |
 | `.fur` | 専有 (F10) | 競合なし |
 | 音色ファイル `.opm` `.tfi` `.dmp` `.y12` `.syx` (DX7 の 32 ボイス) | `.opm` `.tfi` `.dmp` `.y12` は専有 (F11)。**`.syx` は共有** (長さ 4104 と先頭 `F0 43 00 09`)。`.ins` `.bnk` は**claim しない** | `.ins` `.bnk` は他の形式 (AdLib・MIDI の音色など) でも使われる |
-| **`.pmd`** | **claim しない** | **MikuMikuDance のモデル** (ui-kit の `pmx` の kind に既にある `pmx`/`pmd`、バックエンドも `application/x-mmd-model`)。FM の PMD の曲は `.m` `.m2` `.mz` で、`.pmd` ではない (調査の表にも無い) |
+| **`.pmd`** | **claim しない** | **MikuMikuDance のモデル** (拡張子の表の `pmx` の kind に既にある `pmx`/`pmd`、バックエンドも `application/x-mmd-model`)。FM の PMD の曲は `.m` `.m2` `.mz` で、`.pmd` ではない (調査の表にも無い) |
 | **`.pps`** | **claim しない** | Office の `documents` (スライドショー) が持つ。PMD の `.pps` (SSG の PCM バンク) は曲ではなく**付属のデータ**で、単体で開く要が無い |
 | **`.imf`** | **claim しない** (行わない) | トラッカーの IMF (Imago Orpheus、libopenmpt) と競合し、id Software の IMF (OPL のログ) には**ヘッダの署名が無い** (type 0 は先頭が長さ 0)。見分ける根拠が弱い。OPL のログは DRO が担う |
 | `.ppc` `.p86` `.pzi` `.pvi` `.pdx` `.mwi` `.owi` `.pwi` | **claim しない** | 曲が名前で指す付属のデータ (§3.6)。PCM バンクを一覧して聴くビューアは、この方針の範囲に入れない |
@@ -255,7 +257,7 @@ PMD の `.ppc` `.p86` `.pzi` `.pps`、FMP の `.pvi` `.pzi`、MDX の `.pdx` は
 | 段 | 内容 | 依存 | ★ | 状態 |
 | --- | --- | --- | --- | --- |
 | F0 | ビルドの足場: `emsdk` のビルド (docker・版固定)・`engines.json`・`fm_audio.py` (`notices` ほか)・束 (`fm-audio.tar.gz`) とソースの束 (`fm-audio-sources.tar.gz`) と `fm-audio-assets.manifest.json`・**CSP と Worklet の実測用の小さな試験用の WASM** (音を 1 つ出す) | なし | ★  ✅ 2026-11-14 (RAG-System `0d0b1bf8`。レビュー役の指摘 A1〜A7 を直した。試験 112 件・CSP の実測 13 項目・同じバイトでの再現・ソースの束の単独の再ビルドを確かめた。記録は `fm-music-viewer-f0-2026-11-14.md`) |
-| F1 | ui-kit に kind (`fmMusic` `fmMusicShared`) と拡張子を足し、Release を切る。RAG-System の取り込み (`fileIconRules`・manifest の版)。**Release の前に利用者の許可を確認** | なし | ★ |  |
+| F1 | RAG-System の拡張子の表 (`utils/fileExtensions.ts`) に kind (`fmMusic` `fmMusicShared`) と拡張子を足す。`isFmMusicFile` (`utils/fileUtils.ts`)・`fileIconRules.ts`。★ を外した: ほかのリポジトリも Release も利用者の許可も無くなり、ライセンス・セキュリティ・CSP の判断を含まない (claim する拡張子の確認 (§10.2 の 8) は F1 の前に済ませる) | U4a (AI-Router の `ui-kit-dissolution-2026-11-14.md`。済み) |  |  |
 | F4 | リズムの代替サンプル: 合成スクリプト・ROM 互換イメージ (CC0)・任意の `ym2608_adpcm_rom.bin` の置き換えの口・画面の注記 | F0 | ★ |  |
 | F2 | PMD (§6 で 5 つに分ける)。F2a 98fmplayer のコアのラッパー・状態 API・再サンプル・オフラインの進め ・F2b 再生の骨組み (Worker / Worklet / `PlaybackAnchor` / 無音の時計 / secure context) ・F2c 画面 (FMDSP 風・音色パネル・ミュート/ソロ・キー・i18n・テーマ) ・F2d 付属ファイルと `Registry.tsx` の行 (`.m` の `sniff`) ・F2e チップの選び (libopna と ymfm の比較・LFO/SSG-EG・ADPCM) と PMD の欠け (PPS・P86・PPZ8・外部音色) | F0, F1, F4 | ★ (F2a・F2b・F2e) |  |
 | F2a | 98fmplayer のラッパー (C)・`fmdriver_work` の状態・`tonedata_*`・再サンプル・`renderTo`・ゴールデンの PCM | F0 | ★ |  |
@@ -283,12 +285,12 @@ F3・F5〜F8 は F2 のエンジンの契約 (§3.2) を満たす別の WASM を
 
 - **F0**: `apps/fm-audio/` と `scripts/fm-audio/` を作る。LXD か docker の `emsdk` (版固定) で `build.sh` が試験用の WASM を作る。`engines.json`・`fm_audio.py` (`notices` の生成と `check`)・束とソースの束と `fm-audio-assets.manifest.json`。
   試験用の WASM を AudioWorklet・Worker で開き、**本番の CSP** (使い捨てのサーバー。記憶 `spa-csp-preview-frames`) の下で鳴る・`wasm-unsafe-eval` だけで足りる・`/libs/` のファイルの応答に CSP がどう付くか、を**実測して §8 に書く**。`-sDYNAMIC_EXECUTION=0` で `eval` が出ないことの検査も。
-- **F1**: `~/Desktop/ui-kit` の `fileExtensions.ts` に `fmMusic` と `fmMusicShared` を足し、`isFmMusicFile` と README を直す。試験 (拡張子の重複) を通す。**Release を切る前に親に止まって利用者の許可を待つ**。切ったら `ui-kit-assets.manifest.json` を `pin` し、`vendor-packages.py write`・`pnpm install`・`fileIconRules.ts` を更新。
+- **F1**: `apps/frontend-web/src/utils/fileExtensions.ts` に `fmMusic` と `fmMusicShared` を足し、`fileUtils.ts` に `isFmMusicFile` を足す。`fileIconRules.ts` (kind → アイコン) を更新し、`fileExtensions.test.ts` (拡張子の重複)・`registry.test.ts` の重複スナップショット・`unusedExports` を通す。`ROM_SYSTEMS`・`FORMATS` との重なりを grep で確かめる (§7)。ui-kit のリポジトリには触らない。Release は切らない。
 - **F4**: リズム 6 音の合成スクリプト (決定的。乱数は固定の種)・ROM 互換 8192 バイトの生成 (区間は ymfm の読み出しの口と libopna の読みから合わせる)・CC0 の表示・`relative` で `ym2608_adpcm_rom.bin` を引く口 (8192 バイト以外は捨てる)。音の確認は耳 (HTTPS の局所のサーバー) とスペクトルの図で、原音に近くないことを文書に書く。
 - **F2a**: 98fmplayer を固定したコミットで取り (BSD-2 の LICENSE と各サブディレクトリの表示を確かめる)、`fmdsp/` を**含めない**ラッパーを書く。状態 API・`tonedata_from_opna`・再サンプル (BSD のライブラリ)・`renderTo` (高速に進める速さを測る)・CC0 の曲でゴールデンの PCM。
 - **F2b**: Worker から AudioWorklet へ MessageChannel で PCM を送る。`PlaybackAnchor` を `midiTiming.ts` から共有の場所へ出す (MIDI の挙動を変えない。`midiTiming` の試験を通す)。`isSecureContext` が偽のとき再生を出さず、無音の仮の時計で状態だけを進める。`epoch` で古いブロックを捨てる。
 - **F2c**: §3.7 の画面。`.vw-*` の語彙・`palette.ts`・`useModalLayer`/`ShortcutModalScope` の規約・`src/shortcuts/` のレジストリ・i18n の ja/en・スマホの引き出し。ミュートに `aria-pressed`・`aria-label`+`title` (`controlNames.test.ts`)。dev では無音で進める状態の画面を撮る。
-- **F2d**: `fmEngines.ts`・`Registry.tsx` の 1 行 (`id: 'fm-music'`・`extensions` は ui-kit の kind から)・`companions(head)` の名前の絞り (§3.6)・`.m` の `sniff` を実ファイルの束で測る (誤判定・取りこぼし)。`relative` の大文字小文字を実測する。
+- **F2d**: `fmEngines.ts`・`Registry.tsx` の 1 行 (`id: 'fm-music'`・`extensions` は拡張子の表の kind から)・`companions(head)` の名前の絞り (§3.6)・`.m` の `sniff` を実ファイルの束で測る (誤判定・取りこぼし)。`relative` の大文字小文字を実測する。
 - **F2e**: 同じレジスタ列 (98fmplayer が書き出す S98) を libopna と ymfm に流し、LFO・SSG-EG・SSG・FM の出力を数値 (スペクトル・包絡) と耳で比べる。PMDWin の fmgen 系や QuuBee を**基準の聞き比べにだけ**使う (同梱しない)。測った事実は `research/open/` の別の文書に書き (§7)、その結果でこの方針の §8 と §5 を直して、採るコアを決める。パッチは PPS・P86 から。
 - **F3**: FMP の曲 (CC0 のもの) でゴールデンの PCM。エンジンの行 `fmp`・`.opi/.ovi/.ozi` と `.pvi/.pzi` の付属。FMP7 は対象外 (F9)。
 - **F5**: libvgm を固定したコミットで取り、**コアをチップごとに選んで表にする** (§3 のライセンスを `engines.json` に)。`fmopn_2608rom.h` の表を自作のイメージに差し替えるパッチを書き、成果物の検査 (⑤) を通す。S98 の文字列は Shift_JIS。`.vgz` は `DecompressionStream` か zlib かを測って決める。
@@ -305,7 +307,7 @@ F3・F5〜F8 は F2 のエンジンの契約 (§3.2) を満たす別の WASM を
 - 1 段直して検証が通るごとに、この文書の §5 の表に ✅ を付ける。進捗は先書きしない。実装した段の記録は `prs/` に 1 つずつ書き、文書は同じコミットで push する。
 - 段を終えたあと、**調査の新しい事実** (測った速さ・見つかった実ファイルの性質など) は調査の追記ではなく、`research/open/` に別の文書として書く (調査は事実、方針は判断)。この方針の判断が変わったら、この文書を直し、変えた理由を §8 か本文に 1 行残す。
 - 全部の段が ✅ になったら `plan/done/` へ移す。「行わない」と決めた段 (F9〜F11 など) は、表の状態に「行わない」と書き、この文書の先頭に理由を足す (✅ ではなく「行わない」で表の全項目が埋まれば `done/` へ移せる)。一部だけ済んで残りを続けるときは、CLAUDE.md の規約どおり分ける (済んだ側が元の名前、残りは `<元の slug>-remaining-日付.md` を `open/` に)。
-- 新しい形式の拡張子を足すたびに、`ROM_SYSTEMS` と ui-kit の表と `FORMATS` を grep し、重なりを `registry.test.ts` の重複スナップショットで固定する (`.gb` の先例。記憶 `preview-extension-conflicts`)。
+- 新しい形式の拡張子を足すたびに、`ROM_SYSTEMS` と拡張子の表 (`fileExtensions.ts`) と `FORMATS` を grep し、重なりを `registry.test.ts` の重複スナップショットで固定する (`.gb` の先例。記憶 `preview-extension-conflicts`)。
 - 依存を増やさない: Worker と Worklet は TS/JS の自前、ビルドの道具は `scripts/fm-audio/` と `apps/fm-audio/` に閉じる。npm の依存は足さない。
 
 ## 8. 未確認のことと、方針で実測する点
@@ -342,7 +344,7 @@ F3・F5〜F8 は F2 のエンジンの契約 (§3.2) を満たす別の WASM を
 
 ## 9. 利用者に確認が要ること (段の前に止まる所)
 
-1. **ui-kit の Release (F1)**。ui-kit のリポジトリへの変更と Release の作成。段の直前に許可を取る。1 回の Release に、実装予定の全部の拡張子を入れてよいか。
+1. ~~**ui-kit の Release (F1)**~~ **不要になった** (2026-11-14。ui-kit の解体で、拡張子の表は RAG-System の持ち物になった。F1 は RAG-System の中の変更で、Release も許可も要らない。実装予定の全部の拡張子を 1 回で表に入れる点は §10.1 の 1 のまま)。
 2. **`fm-audio` の束とソースの Release (F0)** を RAG-System のリポジトリに上げること (`scripts/assets-dist.py upload`)。
 3. **リズムの扱い (F4)**: 合成で作る・ROM 互換のイメージにする・曲と同じフォルダの `ym2608_adpcm_rom.bin` を**任意**で読む、の 3 点。
 4. **外のコードへの依存のしかた**: `98fmplayer-webasm` に依存せず、98fmplayer (BSD-2) を自前のラッパーでビルドする。移植側のコードを写す場合は、先に作者に LICENSE を確かめる。
@@ -361,7 +363,7 @@ F3・F5〜F8 は F2 のエンジンの契約 (§3.2) を満たす別の WASM を
 
 | §9 | 決め | 方針への効き |
 | --- | --- | --- |
-| 1 | **ui-kit の拡張子の表に、実装予定の全部の FM 音源の拡張子を、1 回の Release (ui-kit v0.3.0) で足してよい**。段ごとに Release を切らない | F1 は 1 回の Release に全部入れる。ただし Release を切る操作そのものは、F1 の段で親が指示してから行う (F0 の範囲外) |
+| 1 | **拡張子の表に、実装予定の全部の FM 音源の拡張子を、1 回で足してよい** (決めたときは「ui-kit の表に、1 回の Release (ui-kit v0.3.0) で」。ui-kit の解体 (2026-11-14) で、表は RAG-System の `utils/fileExtensions.ts` になり、Release は無くなった)。段ごとに表を直さない | F1 は 1 回の変更に全部入れる。Release・ui-kit のリポジトリへの変更・許可の操作は無い |
 | 2 | **`fm-audio` の束 (WASM をビルドした成果物) と、使った上流のソースを、RAG-System の GitHub Release に上げてよい**。GPL 系を含むので、ソースを同じ Release に置く。**ただし F0 では Release を切らない** | F0 は束の作り方と、束を `web-assets` と同じ形で配る設計・検査までを作る。Release の作成 (`scripts/assets-dist.py pack`・`upload`) は F0 の完了後に親が指示する |
 | 3 (後半) | 優先は **PMD/FMP**。**dev (平文 HTTP) では再生しない**。リズム ROM は**代替サンプルを自作する** (実機の ROM を同梱しない) | §1 と §3.5 のとおり。F4 で自作 |
 | 7 | **MUCOM88 は対象にしない** (Open MUCOM88 は CC BY-NC-SA 4.0 で、GPL 系の許しの外) | **F9 の MUCOM88 は外す**。F9 に残るのは FMP7・MNDRV/NRD の判断 (取れるドライバとライセンスの確認が先) だけ。`.mub` `.muc` は claim しない。§4 の表の `.mub` の行も「専有 (F9 で実装するときだけ)」から外れ、`.mnd` `.nrd` だけが残る |
@@ -378,7 +380,7 @@ F3・F5〜F8 は F2 のエンジンの契約 (§3.2) を満たす別の WASM を
 | 4 | **98fmplayer-webasm に依存せず、98fmplayer (BSD-2) を自前のラッパーでビルドする**。移植側のコードを写す場合の作者への LICENSE の確認 | F2a の前。写さない前提なので、写したくなったときだけ止まる |
 | 5 | **98fmplayer へのパッチ** (PPS・P86・PPZ8・外部音色)。上流に返すかは利用者の判断 | F2e の前 |
 | 6 | **libvgm の YM2608 の ROM の表を、ビルドのパッチで自作のイメージに差し替える** | F5 の前 |
-| 8 | **claim しない拡張子**: `.pmd` (MMD のモデル)・`.pps` (Office)・`.imf`・付属のバンク | F1 の前 (ui-kit に入れる拡張子の一覧を確定するため) |
+| 8 | **claim しない拡張子**: `.pmd` (MMD のモデル)・`.pps` (Office)・`.imf`・付属のバンク | F1 の前 (拡張子の表に入れる拡張子の一覧を確定するため) |
 | 9 | **ライセンスの原文を確かめられない所**: PMDWin 系・98fmplayer-webasm の移植側・libvgm のコアごと・mdxmini の原ライセンス。確かめられなければ `engines.json` の行を作らず、その形式を足さない | 各段 (F5・F6) の最初に、原文を取って確かめる。確かめられなかったものは、その段の `prs/` に書いて親に返す |
 | 10 (後半) | 自前のドット字形にするときの作り方 (Shinonome の原文が確かめられなかった場合だけ) | F2c |
 

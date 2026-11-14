@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiClient, apiUrl, routes } from '../lib/api';
-import { extensionOf } from '@sskrc/ui-kit/utils/fileExtensions';
+import { extensionOf } from '../utils/fileExtensions';
 import type { AdvancedCapabilities, AdvancedConversion } from '../types/conversionAdvanced.generated';
 import type { JobKind, JobOutput, JobState, UserJob } from '@sskrc/ai-router-types/userJobs';
 

@@ -10,7 +10,7 @@ import type { RenderedNote } from '../../../../lib/webutau/TrackPlayer';
 import { lyricToMorae, moraVowelFallback } from '../../../../lib/webutau/LyricConverter';
 import { TempoMap } from '../../../../lib/webutau/TempoMap';
 import { Play, Pause, CheckCircle2, Circle, Music, Loader2 } from 'lucide-react';
-import { formatMediaTime } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatMediaTime } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '@sskrc/ui-kit/components/StatusPane';

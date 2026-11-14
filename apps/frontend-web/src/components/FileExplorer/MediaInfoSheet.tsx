@@ -25,7 +25,7 @@ import { useTranslation } from 'react-i18next';
 import type { PhotoAssetDetail, PhotoFace, PhotoPerson } from '../Photos/photoTypes';
 import { useViewportMetrics } from '../../hooks/useViewportMetrics';
 import MetadataItem from './Components/MetadataItem';
-import { formatMediaTime, formatSize } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatMediaTime, formatSize } from '../../utils/fileUtils';
 import { apiUrl, routes } from '../../lib/api';
 import { displayedOrientation } from './utils/photoOrientation';
 import { useExternalService } from '../../config';

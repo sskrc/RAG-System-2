@@ -21,7 +21,7 @@ import {
     formatSize, isTextFile, isImageFile,
     isVideoFile, isArchiveFile,
     isExifRotatableImage,
-} from '@sskrc/ui-kit/utils/fileUtils';
+} from '../../utils/fileUtils';
 import type { Inode } from '../../types';
 import { apiUrl, routes } from '../../lib/api';
 import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';

@@ -7,7 +7,7 @@ import VerticalResetSlider from './VerticalResetSlider';
 import PlaybackToggleButton from '@sskrc/ui-kit/components/PlaybackToggleButton';
 import { UtaformatixService } from '../../../../services/UtaformatixService';
 import { MusicXmlPlaybackService } from '../../../../services/MusicXmlPlaybackService';
-import { isMusicXmlFile } from '@sskrc/ui-kit/utils/fileUtils';
+import { isMusicXmlFile } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
 import { usePlayerShortcuts } from '../Common/mediaShortcuts';
 import { useExternalService } from '../../../../config';

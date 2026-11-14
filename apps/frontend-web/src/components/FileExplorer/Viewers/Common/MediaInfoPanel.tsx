@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Info } from 'lucide-react';
 import { buildContentUrl } from './fileUrls';
-import { formatSize } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatSize } from '../../../../utils/fileUtils';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import styles from './MediaInfoPanel.module.css';

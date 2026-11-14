@@ -1,5 +1,5 @@
 import { joinRange, readRange } from '../../../lib/rangeBuffer';
-import { isLikelyBinary } from '@sskrc/ui-kit/utils/fileUtils';
+import { isLikelyBinary } from '../../../utils/fileUtils';
 
 // The body a preview shows as text, read without reading the whole file.
 //

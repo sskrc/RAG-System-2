@@ -9,7 +9,7 @@ import type { AiIndexReport } from './Sidebar/aiIndexTypes';
 import AclSection from './Sidebar/AclSection';
 import ShareSection from './Sidebar/ShareSection';
 import type { Inode } from '../../types';
-import { formatSize, isUtaformatixSupported, isMidiFile, isWebPublishable } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatSize, isUtaformatixSupported, isMidiFile, isWebPublishable } from '../../utils/fileUtils';
 import { canOpenAsEmulator, routeArchive } from './Preview/archiveRoute';
 import { canSeparate, canUpscale, conversionMediaType, useJobCapabilities } from '../../services/UserJobService';
 import { apiClient, errorMessage, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FILE_KIND_EXTENSIONS } from '@sskrc/ui-kit/utils/fileExtensions';
+import { FILE_KIND_EXTENSIONS } from '../../../../utils/fileExtensions';
 import { chooseViewer } from '../../Viewers/Registry';
 import { canOpenAsEmulator, routeArchive, type ArchiveRouteInput } from '../archiveRoute';
 

@@ -1,4 +1,4 @@
-import { isBrowserViewableImage, isEpsFile, isHeicFile } from '@sskrc/ui-kit/utils/fileUtils';
+import { isBrowserViewableImage, isEpsFile, isHeicFile } from '../../../utils/fileUtils';
 
 interface MediaUrls {
   preview_url?: string | null;

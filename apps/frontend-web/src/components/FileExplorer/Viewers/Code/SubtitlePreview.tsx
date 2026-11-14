@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Captions } from 'lucide-react';
-import { formatMediaTime } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatMediaTime } from '../../../../utils/fileUtils';
 import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import styles from './SubtitlePreview.module.css';
 

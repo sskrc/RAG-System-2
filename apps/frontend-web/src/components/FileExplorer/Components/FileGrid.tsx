@@ -2,7 +2,7 @@ import React, { useId } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { HardDrive, Play, Image as ImageIcon, Music, FolderPlus, Check, X, FileText } from 'lucide-react';
 import type { Inode } from '../../../types';
-import { isImageFile, isVideoFile, isAudioFile, isExecutableIconFile, formatSize } from '@sskrc/ui-kit/utils/fileUtils';
+import { isImageFile, isVideoFile, isAudioFile, isExecutableIconFile, formatSize } from '../../../utils/fileUtils';
 import { Thumbnail } from './Thumbnail';
 import { FileIcon } from './FileIcon';
 import { useTranslation } from 'react-i18next';

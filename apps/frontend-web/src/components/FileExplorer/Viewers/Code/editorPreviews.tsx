@@ -1,9 +1,9 @@
 import React from 'react';
 import yaml from 'js-yaml';
-import { hasKind } from '@sskrc/ui-kit/utils/fileExtensions';
+import { hasKind } from '../../../../utils/fileExtensions';
 import {
     isDwiFile, isModelFile, isOsuFile, isShaderFile, isTraceFile, isUIFile, isUnityFile, isVectorFile, isVolumeFile,
-} from '@sskrc/ui-kit/utils/fileUtils';
+} from '../../../../utils/fileUtils';
 import { looksLikeCsv } from './csvDetection';
 import type { StructureFormat } from './StructurePreview';
 

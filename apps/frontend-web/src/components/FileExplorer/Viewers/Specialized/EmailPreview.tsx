@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronLeft, Mail, Paperclip } from 'lucide-react';
 import PostalMime, { type Email } from 'postal-mime';
 import { buildContentUrl } from '../Common/fileUrls';
-import { formatSize } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import { buildMailSrcDoc } from '../../../../utils/mailSrcDoc';

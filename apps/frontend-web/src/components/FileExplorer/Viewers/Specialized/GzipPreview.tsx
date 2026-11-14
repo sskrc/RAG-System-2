@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Download, FileArchive } from 'lucide-react';
 import { gunzipSync } from 'fflate';
 import { buildContentUrl } from '../Common/fileUrls';
-import { formatSize, isBrowserViewableImage, isLikelyBinary } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatSize, isBrowserViewableImage, isLikelyBinary } from '../../../../utils/fileUtils';
 import { OPAQUE_BLOB_TYPE, rasterImageBlobType, svgDataUrl } from '../../../../utils/blobType';
 import TextEditor from '../Code/TextEditor';
 import { apiFetch } from '../../../../lib/api';

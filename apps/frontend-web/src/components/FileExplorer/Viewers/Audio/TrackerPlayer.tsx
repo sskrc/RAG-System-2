@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Music2, Pause, Play, Square, Volume2, VolumeX } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
-import { formatMediaTime } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatMediaTime } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import styles from './TrackerPlayer.module.css';

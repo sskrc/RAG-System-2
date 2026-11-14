@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Loader2, Play, Sparkles, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Thumbnail } from '../Components/Thumbnail';
-import { formatSize } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatSize } from '../../../utils/fileUtils';
 import { useIsMobile } from '@sskrc/ui-kit/hooks/useIsMobile';
 import { useUserJobs } from '../../../contexts/UserJobsContext';
 import { canUpscale, useJobCapabilities, type UpscaleModel } from '../../../services/UserJobService';

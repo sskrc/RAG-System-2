@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Mail, Paperclip } from 'lucide-react';
 import MsgReader from '@kenjiuno/msgreader';
 import { buildContentUrl } from '../Common/fileUrls';
-import { formatSize } from '@sskrc/ui-kit/utils/fileUtils';
+import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '@sskrc/ui-kit/components/StatusPane';
 import { buildMailSrcDoc } from '../../../../utils/mailSrcDoc';

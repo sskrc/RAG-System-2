@@ -2,7 +2,7 @@ import React, { useId } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Folder, Check, X, ChevronUp, ChevronDown, Play, HardDrive, FileText, Trash2 } from 'lucide-react';
 import type { Inode } from '../../../types';
-import { isImageFile, isVideoFile, isAudioFile, isExecutableIconFile, formatSize } from '@sskrc/ui-kit/utils/fileUtils';
+import { isImageFile, isVideoFile, isAudioFile, isExecutableIconFile, formatSize } from '../../../utils/fileUtils';
 import { Thumbnail } from './Thumbnail';
 import { FileIcon } from './FileIcon';
 import { SWIPE_ACTION_WIDTH, type RowSwipeState } from '../utils/useRowSwipeActions';

@@ -24,6 +24,13 @@ const PACKAGE_DOORS: Readonly<Record<string, string>> = {
     '@sskrc/chat-ui/src/chatMessages.ts: appFileOf': 'how an app reads one row of its own tool the way the chat does (the list\'s reader beside it uses it)',
 };
 
+// The extension tables are the app's own now (src/utils/{fileExtensions,fileUtils,
+// utaformatixFormats}.ts, ui-kit-dissolution-u4a-2026-11-14.md). The kit
+// package still carries the same three files, which only chat-ui reads (three
+// functions of fileUtils); the app reads none of them any more, so the rest of
+// their exports are unused here. The files go with the kit's sources.
+const KIT_COPIES_OF_APP_TABLES = ['fileExtensions', 'fileUtils', 'utaformatixFormats'].map((name) => `/@sskrc/ui-kit/src/utils/${name}.ts`);
+
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const isTest = (file: string) => /(\.test\.|\.spec\.|__tests__\/|\/test\/)/.test(file);
 
@@ -50,7 +57,7 @@ const findUnusedExports = (): string[] => {
     // The packages' files are read too: what only a package's own modules use
     // is as unused as it is in the app, and an app's use of an export counts.
     const packageDirs = ['ui-kit', 'chat-ui'].map((name) => path.join(packageRoot(`@sskrc/${name}`, name === 'ui-kit' ? 'assets/theme-init.js' : 'assets/simulation-frame.html'), 'src') + path.sep);
-    const sources = program.getSourceFiles().filter((f) => (f.fileName.startsWith(srcDir) || packageDirs.some((dir) => f.fileName.startsWith(dir))) && !f.isDeclarationFile);
+    const sources = program.getSourceFiles().filter((f) => (f.fileName.startsWith(srcDir) || packageDirs.some((dir) => f.fileName.startsWith(dir))) && !f.isDeclarationFile && !KIT_COPIES_OF_APP_TABLES.some((copy) => f.fileName.endsWith(copy)));
 
     // Declaration node -> the files that name it.
     const usedIn = new Map<ts.Node, Set<string>>();

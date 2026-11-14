@@ -4,7 +4,7 @@ import { X, Play, AlertTriangle, FileVideo, SlidersHorizontal } from 'lucide-rea
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUserJobs } from '../../../contexts/UserJobsContext';
 import { useTranslation } from 'react-i18next';
-import { isWebmAudioOnly } from '@sskrc/ui-kit/utils/fileUtils';
+import { isWebmAudioOnly } from '../../../utils/fileUtils';
 import { useJobCapabilities, type StartJobRequest } from '../../../services/UserJobService';
 import { errorMessage } from '../../../lib/api/errors';
 import type { Inode } from '../../../types';

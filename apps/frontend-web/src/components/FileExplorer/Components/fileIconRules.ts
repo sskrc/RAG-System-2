@@ -4,8 +4,8 @@ import {
     HardDrive, Link, ListMusic, Magnet, Mail, Map as MapIcon, Music, Network, Presentation, Printer, ShieldCheck,
     Stethoscope, Telescope, Terminal, Type, Brain, Workflow, type LucideIcon,
 } from 'lucide-react';
-import { extensionOf, kindsOf, type FileKind } from '@sskrc/ui-kit/utils/fileExtensions';
-import { isRomFile } from '@sskrc/ui-kit/utils/fileUtils';
+import { extensionOf, kindsOf, type FileKind } from '../../../utils/fileExtensions';
+import { isRomFile } from '../../../utils/fileUtils';
 
 export type IconTint =
     | 'eps'
