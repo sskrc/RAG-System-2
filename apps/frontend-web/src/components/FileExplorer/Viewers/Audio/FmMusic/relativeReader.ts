@@ -75,9 +75,13 @@ export interface RelativeReaderOptions {
 
 export function createRelativeReader(urlOf: (path: string) => string, { isShare, fetcher = apiFetch, ms = RELATIVE_READ_MS }: RelativeReaderOptions): RelativeReader {
     return {
-        async read(path, limit, onLarge) {
+        async read(path, limit, onLarge, signal) {
+            // nothing is asked for once the caller has given the search up
+            if (signal?.aborted) return { kind: 'unreadable' };
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), ms);
+            const stop = () => controller.abort();
+            signal?.addEventListener('abort', stop, { once: true });
             try {
                 const response = await fetcher(urlOf(path), { signal: controller.signal });
                 return await readBytesWithin(response, limit, onLarge);
@@ -89,6 +93,7 @@ export function createRelativeReader(urlOf: (path: string) => string, { isShare,
                 return { kind: 'unreadable' };
             } finally {
                 clearTimeout(timer);
+                signal?.removeEventListener('abort', stop);
             }
         },
     };

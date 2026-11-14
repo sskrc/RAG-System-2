@@ -12,9 +12,15 @@ import { createPmdView } from '../pmdView';
 import { RHYTHM_ROM_SIZE } from '../rhythmRom';
 import { fakePage, type FakePage } from './fakeEnvironment';
 import { pmdSong, textCorpus } from './pmdSniffCorpus';
+import { FETCH_WITHIN_MS } from '../fetchWithin';
 import type { FmCompanion, FmFile, FmSongInfo } from '../engine-protocol';
+import type { FmEngineView } from '../fmView';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// what the "about" section asks for is what this test reads: the section is not given a network
+const aboutAsked = vi.hoisted(() => vi.fn(async (...args: [engineId: string, language: string]) => ({ kind: 'failed' as const, asked: args })));
+vi.mock('../aboutLoader', () => ({ loadAbout: aboutAsked }));
 
 vi.mock('react-i18next', () => {
     const t = (key: string, values?: Record<string, unknown>) => (values ? `${key}|${JSON.stringify(values)}` : key);
@@ -40,8 +46,10 @@ beforeEach(() => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
 });
 afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    aboutAsked.mockClear();
 });
 
 let host: HTMLDivElement;
@@ -93,13 +101,19 @@ interface MountOptions {
     strict?: boolean;
     uuid?: string;
     shipped?: Uint8Array | null;
+    /** The row's name in the notices (it may not be the view's id). */
+    noticesId?: string;
+    /** The row has this extension of its own (and no shared one): a file of it is taken without looking inside. */
+    ownExtension?: string;
+    /** The engine's view, when `load()` is to give something else (or fail). */
+    loadEngine?: () => Promise<FmEngineView>;
 }
 
 function mount(options: MountOptions) {
     page = fakePage({ info: options.info ?? infoWith([]), infoFor: options.infoFor });
     const engine = createPmdView(() => page.env, async () => options.shipped === undefined ? SHIPPED : options.shipped);
     const loads = { count: 0 };
-    const row: FmEngineRow = { ...FM_ENGINES[0], sniff: looksLikePmd, load: async () => { loads.count++; return engine; } };
+    const row: FmEngineRow = { ...FM_ENGINES[0], noticesId: options.noticesId ?? 'pmd', ...(options.ownExtension ? { extensions: [options.ownExtension], sharedExtensions: [] } : {}), sniff: looksLikePmd, load: options.loadEngine ?? (async () => { loads.count++; return engine; }) };
     // the table is the page's: one array, as FM_ENGINES is
     const rows = [row];
     const tree = (uuid: string, extra: Record<string, unknown> = {}) => {
@@ -305,11 +319,15 @@ describe('the source of a song', () => {
         expect(host.textContent).toContain('preview.fmMusic.error.size');
     });
 
-    it('says an empty file of a PMD extension is out of range, and starts no engine for it', async () => {
-        mount({ server: server({ song: new Uint8Array(0) }), filename: 'EMPTY.MZ' });
-        await settle();
-        expect(host.textContent).toContain('preview.fmMusic.error.size');
-        expect(page.workers).toHaveLength(0);
+    it('says an empty file, of the extensions a PMD song has, is not a song (the head decides, as it does for .m)', async () => {
+        for (const name of ['EMPTY.MZ', 'EMPTY.M2']) {
+            act(() => root.unmount());
+            root = createRoot(host);
+            mount({ server: server({ song: new Uint8Array(0) }), filename: name });
+            await settle();
+            expect(host.textContent, name).toContain('preview.fmMusic.error.format');
+            expect(page.workers).toHaveLength(0);
+        }
     });
 
     it('says a file that is not a song of any engine, given as `.m` text, is not a song', async () => {
@@ -321,10 +339,16 @@ describe('the source of a song', () => {
         expect(page.workers).toHaveLength(0);
     });
 
-    it('takes a song with an extension of its own without looking inside it (the engine says it is not one)', async () => {
-        mount({ server: server({ song: textCorpus()[0].bytes }), filename: 'SONG.MZ' });
-        await settle();
-        expect(page.worker().sent('load')).toHaveLength(1);
+    it('does not take Macaulay2 source called .m2, nor text called .mz: they are not songs', async () => {
+        const macaulay = new TextEncoder().encode('R = QQ[x,y,z]\nI = ideal(x^2 - y*z)\n');
+        for (const [name, bytes] of [['ring.m2', macaulay], ['SONG.MZ', textCorpus()[0].bytes]] as const) {
+            act(() => root.unmount());
+            root = createRoot(host);
+            mount({ server: server({ song: bytes as Uint8Array }), filename: name });
+            await settle();
+            expect(host.textContent, name).toContain('preview.fmMusic.error.format');
+            expect(page.workers, name).toHaveLength(0);
+        }
     });
 
     it('says the song could not be read when the server fails, or has no such file', async () => {
@@ -360,5 +384,145 @@ describe('the source of a song', () => {
         expect(page.worker().sent('load').length).toBeLessThanOrEqual(2);
         expect(page.workers.filter((w) => !w.terminated)).toHaveLength(1);
         expect(s.relative().filter((path) => path === 'TEST.PPC')).toHaveLength(1);
+    });
+
+    it('opens without the person\'s ROM when the ROM\'s request does not answer: after the time the viewer waits for anything (10 s), not 30', async () => {
+        vi.useFakeTimers();
+        const base = server({ song: SONG });
+        const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+            if (new URL(url, 'http://x').searchParams.get('path') === 'ym2608_adpcm_rom.bin') {
+                return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+            }
+            return base.fetcher(url);
+        });
+        mount({ server: { ...base, fetcher } });
+        await vi.advanceTimersByTimeAsync(FETCH_WITHIN_MS - 1000);
+        await settle();
+        expect(page.workers).toHaveLength(0);
+        await vi.advanceTimersByTimeAsync(1500);
+        await settle();
+        expect(page.worker().sent('load')).toHaveLength(1);
+        // the engine had no ROM of the person's: the shipped image
+        expect(Array.from(page.worker().sent('load')[0].rhythmRom ?? [])).toEqual(Array.from(SHIPPED));
+    });
+
+    it('stops the search of a song that is left: its request is ended, no other name is asked for, and the next song\'s search is its own', async () => {
+        const base = server({ song: SONG });
+        const asked: { uuid: string; path: string; signal: AbortSignal | null | undefined }[] = [];
+        const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+            const parsed = new URL(url, 'http://x');
+            const path = parsed.searchParams.get('path');
+            if (path?.toUpperCase().startsWith('GHOST')) {
+                asked.push({ uuid: parsed.pathname.split('/files/')[1].split('/')[0], path, signal: init?.signal });
+                return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+            }
+            return base.fetcher(url);
+        });
+        const { rerender } = mount({ server: { ...base, fetcher }, info: infoWith([needed(0, 'GHOST')]), uuid: 'uuid-1' });
+        await settle();
+        expect(asked.map((a) => `${a.uuid}:${a.path}`)).toEqual(['uuid-1:GHOST.PPC']);
+        expect(asked[0].signal?.aborted).toBe(false);
+        rerender('uuid-2');
+        await settle();
+        expect(asked[0].signal?.aborted).toBe(true);
+        expect(asked.filter((a) => a.uuid === 'uuid-1')).toHaveLength(1);
+        expect(asked.filter((a) => a.uuid === 'uuid-2').map((a) => a.path)).toEqual(['GHOST.PPC']);
+        // and when the viewer goes, so does the search
+        act(() => root.unmount());
+        root = createRoot(host);
+        expect(asked[1].signal?.aborted).toBe(true);
+        expect(host.textContent).not.toContain('companion.problem');
+    });
+
+    it('gives the "about" section the row\'s name in the notices, not the view\'s id', async () => {
+        mount({ server: server({ song: SONG }), noticesId: 'pmd-in-the-notices' });
+        await settle();
+        const details = host.querySelector('details') as HTMLDetailsElement;
+        expect(details).not.toBeNull();
+        await act(async () => {
+            details.open = true;
+            details.dispatchEvent(new Event('toggle'));
+        });
+        await settle();
+        expect(aboutAsked).toHaveBeenCalledTimes(1);
+        expect(aboutAsked.mock.calls[0][0]).toBe('pmd-in-the-notices');
+    });
+
+    it('says the playing part could not be loaded (not that the song could not be read) when the engine\'s module does not come', async () => {
+        mount({ server: server({ song: SONG }), loadEngine: () => Promise.reject(new Error('Failed to fetch dynamically imported module')) });
+        await settle();
+        expect(host.textContent).toContain('preview.fmMusic.source.engine');
+        expect(host.textContent).not.toContain('preview.fmMusic.source.failed');
+        expect(page.workers).toHaveLength(0);
+    });
+
+    it('does not let a late read under an earlier effect overwrite a later one (the file\'s size changed and the song was read again)', async () => {
+        const later = pmdSong({ partBytes: [5] });
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        const base = server({ song: SONG });
+        let contentReads = 0;
+        const fetcher = vi.fn(async (url: string) => {
+            if (new URL(url, 'http://x').pathname.endsWith('/relative')) return base.fetcher(url);
+            contentReads++;
+            if (contentReads === 1) {
+                await gate;
+                return new Response(SONG as unknown as BodyInit);
+            }
+            return new Response(later as unknown as BodyInit);
+        });
+        const { rerender } = mount({ server: { ...base, fetcher }, fileSizeBytes: 0 });
+        await settle();
+        rerender('uuid-1', { fileSizeBytes: 60 });
+        await settle();
+        release();
+        await settle();
+        const songs = page.worker().sent('load').map((message) => Array.from(message.song));
+        expect(songs.length).toBeGreaterThan(0);
+        for (const song of songs) expect(song).toEqual(Array.from(later));
+    });
+
+    it('says an empty file of a row\'s own extension is out of range (the engine would not take it), and starts nothing', async () => {
+        mount({ server: server({ song: new Uint8Array(0) }), filename: 'EMPTY.ZZZ', ownExtension: 'zzz' });
+        await settle();
+        expect(host.textContent).toContain('preview.fmMusic.error.size');
+        expect(page.workers).toHaveLength(0);
+    });
+
+    it('ends the ROM\'s request when the file is left before it answers', async () => {
+        const base = server({ song: SONG });
+        const signals: (AbortSignal | null | undefined)[] = [];
+        const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+            if (new URL(url, 'http://x').searchParams.get('path') === 'ym2608_adpcm_rom.bin') {
+                signals.push(init?.signal);
+                return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+            }
+            return base.fetcher(url);
+        });
+        const { rerender } = mount({ server: { ...base, fetcher }, uuid: 'uuid-1' });
+        await settle();
+        expect(signals).toHaveLength(1);
+        expect(signals[0]?.aborted).toBe(false);
+        rerender('uuid-2');
+        await settle();
+        expect(signals[0]?.aborted).toBe(true);
+    });
+
+    it('ends the reading of the song itself when the file is left before it has come', async () => {
+        const base = server({ song: SONG });
+        const signals: (AbortSignal | null | undefined)[] = [];
+        const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+            if (!new URL(url, 'http://x').pathname.endsWith('/relative')) {
+                signals.push(init?.signal);
+                return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+            }
+            return base.fetcher(url);
+        });
+        const { rerender } = mount({ server: { ...base, fetcher }, uuid: 'uuid-1' });
+        await settle();
+        expect(signals[0]?.aborted).toBe(false);
+        rerender('uuid-2');
+        await settle();
+        expect(signals[0]?.aborted).toBe(true);
     });
 });

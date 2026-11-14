@@ -73,6 +73,12 @@ const MERCURY = [
     ':- module list_sum.\n:- interface.\n:- import_module list, int.\n:- func sum(list(int)) = int.\n:- implementation.\nsum([]) = 0.\nsum([X | Xs]) = X + sum(Xs).\n',
 ];
 
+/** Macaulay2 source: its files are called `.m2`, as PMD's songs are. */
+const MACAULAY2 = [
+    'R = QQ[x,y,z]\nI = ideal(x^2 - y*z, x*y - z^2)\nres I\n',
+    '-- a comment\nneedsPackage "Polyhedra"\nf = (n) -> if n < 2 then n else f(n-1) + f(n-2)\nprint f 10\n',
+];
+
 const JAPANESE = '% 日本語のコメント: 減衰する正弦波\nx = 1;\n';
 
 const utf16 = (text: string, bigEndian: boolean, bom: boolean): Uint8Array => {
@@ -91,7 +97,7 @@ const crlf = (text: string): Uint8Array => bytesOf(text.replace(/\n/g, '\r\n'));
 /** Texts a file named `.m` is, by their source: every one must open as text. */
 export function textCorpus(): { name: string; bytes: Uint8Array }[] {
     const out: { name: string; bytes: Uint8Array }[] = [];
-    const all = [...MATLAB.map((t, i) => ['matlab', i, t] as const), ...OBJC.map((t, i) => ['objc', i, t] as const), ...MERCURY.map((t, i) => ['mercury', i, t] as const)];
+    const all = [...MATLAB.map((t, i) => ['matlab', i, t] as const), ...OBJC.map((t, i) => ['objc', i, t] as const), ...MERCURY.map((t, i) => ['mercury', i, t] as const), ...MACAULAY2.map((t, i) => ['macaulay2', i, t] as const)];
     for (const [kind, i, text] of all) {
         out.push({ name: `${kind}-${i}-utf8`, bytes: bytesOf(text) });
         out.push({ name: `${kind}-${i}-bom`, bytes: withBom(text) });

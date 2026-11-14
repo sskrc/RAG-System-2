@@ -19,6 +19,22 @@ afterEach(() => {
     forgetBundleList();
 });
 
+describe('the bundle\'s list is read as far as a list can be', () => {
+    it('is not read past the largest a list is: a body that never ends is cut off, and is the same as no list', async () => {
+        let pulled = 0;
+        const endless = () => new Response(new ReadableStream<Uint8Array>({ pull(controller) { pulled++; controller.enqueue(new TextEncoder().encode(' '.repeat(65536))); } }));
+        const fetcher = vi.fn(async () => endless());
+        expect(await bundleList(ORIGIN, fetcher)).toBeNull();
+        // a list is a few KB; 1 MiB is the most that is read
+        expect(pulled).toBeLessThanOrEqual(20);
+    });
+
+    it('still reads a list of the size the bundle makes', async () => {
+        const fetcher = vi.fn(async () => new Response(JSON.stringify(LIST)));
+        expect(await bundleList(ORIGIN, fetcher)).toEqual(LIST);
+    });
+});
+
 describe('the bundle\'s list, asked for once', () => {
     it('is fetched once for the engine\'s URLs and the rhythm image together', async () => {
         const asked: string[] = [];

@@ -8,6 +8,8 @@ describe('the file icon rules', () => {
     it('give every extension of every kind an icon', () => {
         const plain: string[] = [];
         for (const kind of FILE_KINDS) {
+            // by design: an extension another format has too says nothing about what the file is, so it keeps the plain icon
+            if (kind === 'fmMusicShared') continue;
             for (const extension of FILE_KIND_EXTENSIONS[kind]) {
                 if (!iconRuleFor(`sample.${extension}`)) plain.push(`${kind}:${extension}`);
             }
@@ -28,9 +30,17 @@ describe('the file icon rules', () => {
         expect(iconRuleFor('unknown.zzzz')).toBeNull();
     });
 
-    it('draw FM music as sound', () => {
-        for (const name of ['song.m2', 'song.vgm', 'song.m', 'song.mdx']) {
-            expect(iconRuleFor(name)?.icon).toBe(iconRuleFor('song.mp3')?.icon);
+    it('draw FM music whose extension is its own as sound', () => {
+        for (const name of ['song.vgm', 'a.nsf', 'a.opm', 'a.m26', 'a.s98']) {
+            expect(iconRuleFor(name)?.icon, name).toBe(iconRuleFor('song.mp3')?.icon);
         }
+    });
+
+    it('do not draw as sound what only might be: .m is MATLAB and Objective-C, .m2 Macaulay2, .mdx Markdown, .syx any MIDI dump', () => {
+        for (const name of ['plot.m', 'Greeter.m', 'ring.m2', 'a.mz', 'page.mdx', 'bank.syx']) {
+            expect(iconRuleFor(name)?.icon, name).not.toBe(iconRuleFor('song.mp3')?.icon);
+        }
+        // the plain file icon: no rule at all
+        for (const name of ['plot.m', 'Greeter.m', 'ring.m2', 'a.mz', 'bank.syx']) expect(iconRuleFor(name), name).toBeNull();
     });
 });

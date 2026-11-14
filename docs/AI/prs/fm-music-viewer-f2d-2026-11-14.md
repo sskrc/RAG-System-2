@@ -4,19 +4,31 @@
 手順と値の表は利用者向けの `docs/fm-audio.md` の「付属ファイルと Registry (F2d)」。この文書は「何をしたか・何が決まったか・何を測ったか・何が残ったか」の記録です。
 方針の進捗表の ✅ は付けていません (親が付ける)。Release・タグは作っていません。`THIRD_PARTY_NOTICES.txt`・`notices.json`・`engines.json` は**読むだけ**で、変えていません。ほかの子 (S2a: `apps/backend-rs/src/ai_chat/` ほか) の未コミットの変更は同じ作業ツリーにあり、触らず、コミットに入れていません。
 
+## レビューの直し (2026-11-14。読むだけの役の指摘)
+
+コミットを止める欠陥は無く、攻撃の通る経路もなかった (`notices.json`・付属ファイル名 (1・2 バイトの名前 65,792 通りで、通った 31,654 通りに `/` `\` `..` NUL 制御文字・先頭ドットは 0)・サイズの上限 (圧縮された応答も展開後で数える)・共有の範囲)。直したのは次の 5 点と、好みの範囲の小さなもの。
+
+1. **`.m2` と `.mz` を専有から共有にした。** `.m2` は **Macaulay2 のソース**の実在の拡張子で、専有 (中身を見ない) にしていたため、`ring.m2` を開くと FM ビューアの枠に「この曲は、このエンジンの形式として読めませんでした。」が出て、テキストで開く道が無かった (F1 の「競合なし」の見落とし)。今は `m` `m2` `mz` の 3 つとも `fmMusicShared` で、`looksLikePmd` が通ったときだけ PMD として取る (MC は `.m2` `.mz` にも `.m` と同じヘッダを出すので取りこぼしは無い: 下)。レジストリの行は専有の拡張子を持たない。設計 §4 の表・F1 の記録・`fileExtensions.ts`・各試験を直した。実ブラウザで、`ring.m2`・`x.mz` (Macaulay2/テキスト) がテキストで開き、PMD の `song.m2`・`song.mz` がビューアで開くことを測った。
+2. **ROM の要求が返事をしないと、ビューアが 30 秒出なかった。** ROM の読みを `FETCH_WITHIN_MS` (10 秒。`bundle.json` と束の画像と同じ) に変えた。実ブラウザで ROM の要求だけを保留にして、ビューアが約 10 秒で出ることを `source-probe` の `hold` に足した (直す前の実測は 31,062 ms)。
+3. **取消を付けた。** `createRelativeReader(...).read` と `resolveCompanions`・`fetchUserRhythmRom` が `AbortSignal` を受け、`FmMusicSource` は読みごとの `AbortController` (ファイルの大きさが変わって effect がやり直されるとき) と、ビューアの寿命の `AbortController` (閉じるとき) で、探している最中の要求を止め、残りの名前を探さない。要求が終わったあとに信号が立ったときは、見つかったものも問題も報告しない。実ブラウザの `rapid`: 400 ms 遅いサーバーで 6 曲を 550 ms ごとに送り、離れた曲は 3 要求以内で止まり、最後の曲だけが 6 要求を出し切る (止めないと各曲 6 要求)。
+4. **`noticesId` を渡す。** `FmMusicSource` が行の `noticesId` を `FmMusicViewer` へ渡し、`FmAbout` はそれで `notices.json` を引く (view の `id` ではない)。F3 で view の id と notices の id がずれても静かに「取得できませんでした」にならない。
+5. **共有の kind を音声のアイコンから外した。** `fileIconRules.ts` の音声の行は `fmMusic` だけ。`plot.m`・`Greeter.m`・`ring.m2`・`a.mz`・`page.mdx`・`bank.syx` は音声のアイコンでなく、規則なし (普通のファイルのアイコン) になる。`.vgm`・`.nsf` などの専有は音声のまま。`fileIconRules.test.ts` の「全 kind の全拡張子にアイコン」は、共有の kind を**意図して**除いた。**PMD の `.m2` `.mz` は普通のファイルのアイコンになる** (名前だけでは Macaulay2 のソースと区別できないため)。
+
+**好みの範囲**: `bundle.json` の読みに 1 MiB の上限を付けた (`readBytesWithin`)。`isUnprintable` に U+00AD・U+061C・U+2060〜2064・U+FFF9〜FFFB・タグ文字 (U+E0000〜E007F) を足した。曲を鳴らす部品の読み込み (`row.load()` の動的 import) の失敗は、曲のファイルが読めない (`source.failed`) と取り違えないよう、`source.engine` の文言にした。`docs/fm-audio.md` に「`bundle.json` のダイジェストの確認は版のずれの検出で、改ざんの検出ではない」を足した。
+
 ## 作ったもの
 
 場所は `apps/frontend-web/src/components/FileExplorer/Viewers/Audio/FmMusic/` (と `Viewers/Registry.tsx`)。
 
 | ファイル | 役目 |
 | --- | --- |
-| `fmEngines.ts` | **レジストリ**。`FmEngineRow` = `id`・`noticesId`・専有の拡張子 (`m2` `mz`)・共有の拡張子 (`m`)・`sniff`・`maxSongBytes`・`companionSlots`・`load()`。今は PMD の 1 行。`enginesFor`・`chooseFmEngine` (専有は中身を見ず、共有は行の `sniff` が通ったときだけ)・`claimedFmExtensions`・`sharedFmExtensions`。**このファイルは全ページで読まれるので重いものを import しない**: view は `load()` が動的 import し、`pmdEngineView.ts` の既定の export は module の定数なので、何度 `load()` しても同じオブジェクト (描画ごとに作ると、毎回プレイヤーが `dispose` されて作り直される) |
+| `fmEngines.ts` | **レジストリ**。`FmEngineRow` = `id`・`noticesId`・専有の拡張子 (PMD は無い)・共有の拡張子 (`m` `m2` `mz`)・`sniff`・`maxSongBytes`・`companionSlots`・`load()`。今は PMD の 1 行。`enginesFor`・`chooseFmEngine` (専有は中身を見ず、共有は行の `sniff` が通ったときだけ)・`claimedFmExtensions`・`sharedFmExtensions`。**このファイルは全ページで読まれるので重いものを import しない**: view は `load()` が動的 import し、`pmdEngineView.ts` の既定の export は module の定数なので、何度 `load()` しても同じオブジェクト (描画ごとに作ると、毎回プレイヤーが `dispose` されて作り直される) |
 | `pmdSniff.ts` | `.m` の判定 (下) |
 | `companions.ts` | 名前の絞り (`cleanCompanionName`・`cleanCompanionStem`)・試す名前の並び (`companionCandidates`)・付属ファイルの探し方 (`resolveCompanions`)・ROM (`fetchUserRhythmRom`)・読み手の型 (`RelativeReader`) |
 | `relativeReader.ts` | サーバーを読む部分: 大きさを本文より先に見る・本文は上限まで・要求は 30 秒まで (本文を含む)・失敗は例外でなく答え (`found` `missing` `tooLarge` `unreadable` `shared`) |
 | `FmMusicSource.tsx` | `Registry.tsx` の行の部品。曲を読み・行を選び・ROM を引き・`onSongInfo` で名前を知って付属ファイルを引き・ビューアに曲・ファイル・ROM を渡す |
 | `aboutNotices.ts` `aboutLoader.ts` `FmAbout.tsx` `FmAbout.module.css` | 「このプレイヤーについて」 |
-| `Registry.tsx` | `id: 'fm-music'` の 1 行。`extensions` は表の kind (`fmMusic`・`fmMusicShared`) から、`test` は `enginesFor(name).length > 0`、`sniff` は共有の拡張子だけ |
+| `Registry.tsx` | `id: 'fm-music'` の 1 行。`extensions` は表の kind (`fmMusic`・`fmMusicShared`) から、`test` は `enginesFor(name).length > 0`、`sniff` は共有の拡張子 (`m` `m2` `mz`) |
 | `FmMusicViewer.tsx` `FmNotices.tsx` | `onSongInfo`・`companionProblems`・`companionsPending` の props を足し、情報パネルの末尾に `FmAbout`。付属ファイルを探している・取れなかった理由の行 |
 | `FmMusicViewer.module.css` | **`.shell { min-height: 400px }` をやめた** (下) |
 | `locales/{ja,en}/translation.json` | `preview.fmMusic` に 28 キー (付属ファイル 5・`source.failed`・`about.*` 22) |
@@ -60,7 +72,7 @@
 
 **エンジンとの突き合わせ** (`sniffEngine.test.ts`。本物の WASM): sniff が取るもの (乱数・実在の 2 曲の 4 バイトの書き換えと切り詰め 8,000 件のうち 1,000 件以上が取られる) の**どれも、エンジンが形式の誤りで断らない**。sniff はエンジンの検めの内側にある。
 
-**限界 (正直に)**: 実在の PMD の標本は**この機械にあった 2 曲 (pmdc の出力) だけ**で、オリジナルの MC のコンパイルした `.M` は 1 つも見ていない。「最初のパートがヘッダの直後」が MC の出力でも成り立つかは、PMD のファイルの記憶 (`00 1A 00` で始まる) にだけ根拠がある。**成り立たなければ、実在の `.M` は取りこぼされ、これまで通りテキスト/16 進で開く (退行はない)**。取りこぼしが多いと分かれば、規則 4 の幅を広げる (誤判定の側の余裕は大きい: 上の数で 0)。
+**MC のソースによる裏付け** (レビューで確かめた): KAJA 氏の MC 4.8q のソース (github.com/takamichih/pmdsrc の `mc48q_s/mc.asm`) で、ファイルの構成は `[m_start = opl_flg*2 | x68_flg][(max_part+1)=12 ワード][prg_flg のとき音色表のアドレス]` のあとにパート A から順に続き、パート A の始まりは `di = 2*(max_part+1) + (prg_flg なら 2)` (つまりヘッダの直後)、各パートは `mov byte ptr es:[di],80h` (916 行) で終わり、空のパートも 1 バイトの `80` を持つ。したがって **sniff の規則 (最初のパートがヘッダの直後・最後のパートの `0x80`・音色表のアドレス) は MC の出力で必ず成り立つ**。取りこぼすのは OPL (チップ byte 2 以上) と FM Towns 版 (`max_part=126`) だけで、どちらも 98fmplayer が読めない (`data[-1] > 1` で断る)。レビュー役の機械全体の誤判定の再現は 1,551,394 件で、取れたのは LOFI3.M2・LOFI5.M2 の 2 件だけだった。**この段を書いたときは MC のオリジナルの `.M` を見ておらず、2 曲 (pmdc の出力) だけが根拠だった**: それが MC のソースで裏付けられた。
 
 ## `relative` の実測
 
@@ -84,7 +96,7 @@
 
 ## 実画面の実測 (`scripts/fm-audio/source-probe.mjs`)
 
-アプリ自身の Vite の dev サーバーに、e2e の模擬 API (`mockApi`。`relative` は**大文字小文字を区別して**答える) を載せ、headless Chrome で**ファイル一覧から曲を開く**。secure (127.0.0.1) と plain (fm.test。平文 HTTP で音は出ない) の 2 相。**secure 69/69**。plain は最初の流しで 67/69 (落ちた 2 件は 500 px より低い窓の配置の検めで、プローブの側を「測るだけ」に直した。下の注)、配置の 10 件を流し直して 10/10。`min-height` の規則を消した後も、secure の配置と「このプレイヤーについて」を流し直して 22/22。測ったこと (抜粋):
+アプリ自身の Vite の dev サーバーに、e2e の模擬 API (`mockApi`。`relative` は**大文字小文字を区別して**答える) を載せ、headless Chrome で**ファイル一覧から曲を開く**。secure (127.0.0.1) と plain (fm.test。平文 HTTP で音は出ない) の 2 相。**チェックの数は、流す版で違う** (配置の窓・`hold`・`rapid`・`m2` を足していった。レビュー役の流しは 65/65 だった)。最初の版は secure 69/69・plain は 67/69 (落ちた 2 件は 500 px より低い窓の配置の検めで、プローブの側を「測るだけ」に直した)。**レビューの直しのあとの全部の流し (75 件): secure 74/75・plain 74/75。落ちた 1 件はどちらも `rapid` の最初の測り方** (「離れた曲の要求の数」: 画面の速さで変わる測り方で、直した効果と関係なく動いた) で、**測り方を「その曲のカードが画面から消えたあとに要求が出ない」に直して `rapid` だけを流し直し、secure・plain とも 2/2**。測ったこと (抜粋):
 
 | 項目 | 結果 |
 | --- | --- |
@@ -103,6 +115,9 @@
 | 次のファイルへ (→) | 次の曲は自分の付属ファイルで読み込まれ、前の曲の注意書きは残らない・次の曲は自分のファイルを 1 回だけ引く |
 | 共有 (フォルダ) | ビューアが開き、共有の中の隣のファイルが見つかる (2 回読み込み・注意書きなし) |
 | 共有 (1 ファイル) | サーバーの 400 を「1 つのファイルだけなので…読めません」と言い、ほかの名前を探さない (要求は ROM と 1 件だけ) |
+| **`.m2` `.mz` (レビューの直し)** | Macaulay2 のソース `ring.m2`・テキストの `x.mz` はテキストで開き、FM ビューアも「形式として読めませんでした」の赤字も出ない。PMD の `song.m2`・`song.mz` はビューアで開く |
+| **ROM の要求が返事をしない (レビューの直し)** | ROM の要求だけを保留にして、ビューアが **11.2 秒**で出る (直す前は 31.1 秒)。読み込みは 1 回で、束の画像を渡す |
+| **曲を速く送る (レビューの直し)** | 要求が 400 ms 遅いサーバーで 6 曲を速く送り、離れた曲は、カードが画面から消えたあとの要求が 0 件。最後の曲だけが 6 件を出し切る。**変異** (探索に信号を渡さない) では、離れた曲も 6 件ずつ出し切り、消えたあとの要求が出て (1 件) 落ちる。画面の遅さで揺れる測り方で、決め手は単体の試験 |
 | 配置 | 1440×1000・800×500・スマホ (390×844): ビューアは枠に収まり、再生ボタンと先頭のチャンネルが枠の中。横スクロールなし (下の注) |
 | コンソール | 付属ファイルの 404 (ブラウザが出す) を除き、エラーなし |
 
@@ -112,18 +127,18 @@
 
 ## 試験と変異
 
-**vitest**: 全体 **266 ファイル・2,366 件が全部通る** (F2c の 257 ファイル・2,221 件から増え、減っていない)。足した試験ファイルは 9:
+**vitest**: 全体 **266 ファイル・2,388 件が全部通る** (最後の全体の流しでは、ほかの重い処理と重なって `chatMount`・`voxParser` が 5 秒の時間切れで落ち、**その 2 ファイルだけを流し直して通った**。この段の変更とは関係が無い) (F2c の 257 ファイル・2,221 件から増え、減っていない)。足した試験ファイルは 9:
 
 | ファイル | 件 | 見ること |
 | --- | --- | --- |
 | `pmdSniff.test.ts` | 18 | 実在の 2 曲・自作の PMD (配置 2 つ・音色表あり/なし・チップ 0/1)・65535 バイト・ヘッダの長さ・エンジンが断るもの・最初のパートの位置・音色表・`0x80`・79 のテキスト (UTF-16 を含む)・乱数 5,000+5,000・巨大な配列を読み込まない |
-| `fmEngines.test.ts` | 10 | 行の中身・表にある拡張子だけ・重複なし・`m26` `pmd` `pps` ほかを取らない・拡張子の大小・専有は中身を見ない・共有は `sniff`・**F3 が足せる形** (行を足すだけ)・`load()` が同じ view・スロット |
-| `companions.test.ts` | 36 | 名前の絞り (スラッシュ・バックスラッシュ・`..`・ドット・ドライブ・UNC・NUL・制御文字・タブ・DEL・向きを変える文字・長さ・Shift_JIS・NFC)・試す名前の並びと上限・探し方 (順序・サイズの上限・見つからない・読めない・大きすぎる・共有・同じ名前・スロットの重複・件数・曲と同じ名前)・ROM (8193 バイトまで) |
-| `relativeReader.test.ts` | 15 | 本文より先に長さ・長さの嘘と無い応答・上限で止める・先頭だけ・ストリームの無い応答・404/400/500/ネットワーク・時間切れ (本文の途中も)・タイマーが残らない |
+| `fmEngines.test.ts` | 11 | 行の中身・表にある拡張子だけ・重複なし・`m26` `pmd` `pps` ほかを取らない・拡張子の大小・専有は中身を見ない・共有は `sniff`・**F3 が足せる形** (行を足すだけ)・`load()` が同じ view・スロット |
+| `companions.test.ts` | 40 | 名前の絞り (スラッシュ・バックスラッシュ・`..`・ドット・ドライブ・UNC・NUL・制御文字・タブ・DEL・向きを変える文字・長さ・Shift_JIS・NFC)・試す名前の並びと上限・探し方 (順序・サイズの上限・見つからない・読めない・大きすぎる・共有・同じ名前・スロットの重複・件数・曲と同じ名前)・ROM (8193 バイトまで) |
+| `relativeReader.test.ts` | 18 | 本文より先に長さ・長さの嘘と無い応答・上限で止める・先頭だけ・ストリームの無い応答・404/400/500/ネットワーク・時間切れ (本文の途中も)・タイマーが残らない |
 | `aboutNotices.test.ts` | 20 | https の URL・束のパス (リストにある綴りでも `..` などを通さない)・実物の `notices.json` (PMD・ymfm-probe)・provenance の文 (日英・原文)・言語の代わり・欠け・長さと件数・制御文字・リンク (上流・コミット・Release・ライセンス文)・`__proto__` |
 | `aboutLoader.test.ts` | 8 | リスト→ダイジェスト付きの取得・別のファイル・リスト無し・形・サイズ・UTF-8 でない・時間切れ |
 | `FmAbout.test.tsx` | 10 | 開くまで取らない・読み込み中・取れない・エンジンが無い・アンマウント・実物の内容と provenance の原文・リンクは安全な属性・敵意のあるファイル (要素・属性・`javascript:`・長さ)・欠けた欄・文言に「CC0」なし |
-| `FmMusicSource.test.tsx` | 20 | 曲の読みと 1 回の読み込み・ROM (8192・8191/8193/100/0・巨大)・名前を持つ曲の 2 回目 (描き直しても 2 回のまま)・名指しの無いもの・不正・大きすぎる・読めない・共有・サイズの上限と嘘・空・`.m` のテキスト・専有の拡張子・失敗・別のファイル・StrictMode・探している間の言葉 |
+| `FmMusicSource.test.tsx` | 28 | 曲の読みと 1 回の読み込み・ROM (8192・8191/8193/100/0・巨大)・名前を持つ曲の 2 回目 (描き直しても 2 回のまま)・名指しの無いもの・不正・大きすぎる・読めない・共有・サイズの上限と嘘・空・`.m` のテキスト・専有の拡張子・失敗・別のファイル・StrictMode・探している間の言葉 |
 | `sniffEngine.test.ts` | 5 | **本物の WASM**: sniff が取る曲をエンジンが読む・sniff が取るもので形式の誤りで断られるものは無い・エンジンの名前で探して `loaded` になる・小文字の綴り・大きすぎるときは `needed` のまま |
 
 直した試験: `registry.test.ts` (行 1 つ・宣言と `test` の差・`.m2` `.mz` は中身を見ない・`.m` はヘッダが PMD のときだけ・他の形式の拡張子を取らない・`viewerExtensionCoverage`)・`fmMusicLocales.test.ts` (88 キー・付属ファイルの 4 つの理由・`about.*` 22・全キーに「CC0」なし)・`fakeEnvironment.ts` (`infoFor`)。**先に書いて落ちることを確かめた**のは `pmdSniff`・`companions`・`relativeReader`・`aboutNotices`・`FmMusicSource` (モジュールが無い状態で赤)。ほかは実装と並べて書いたので、**変異で試験が効くことを確かめた**。試験が見つけた欠陥: `FmMusicSource` の最初の版は、親が `engines` の配列を毎回新しく渡すと曲を読み直した (表は 1 つの配列なので実際には起きないが、試験の道具を直した)。実ブラウザの実測が見つけた欠陥: `min-height: 400px` (上)・`vitest` の全体が見つけた 3 件 (使われない export・寸法の token でない `font-weight: 600`・`.vw-shell` が言うことの言い直し)。
@@ -138,30 +153,35 @@
 
 最初の実行で落ちなかった 11 件 (タブ・長さ (DOS の名前の長さ)・候補の上限・名前を探すのが 1 度だけ・束のパスの絞り・`__proto__`・ダイジェストの確認・サイズの上限・UTF-8 の確認・「探しています」の行・空の曲) は、**試験を足して落ちるようにした**。**実ブラウザの変異** 1 件: `min-height: 400px` に戻した状態は、`source-probe` の配置が 800×500 で落とした (上)。
 
-**そのほかの検証**: `tsc` (アプリ・ノード) エラー 0・`eslint .` エラー 0 (警告 103 は既存の `any`。新しい警告・`eslint-disable` なし)・`vite build` が通る (FM は `FmMusicSource-*.js` 62 KB・`pmdEngineView`・Worker・Worklet の別のチャンクで、どれにも `eval(`・`new Function(` が無い。本体のチャンクには入らない)・`viewer-probe` **160/160** (dev・本番の CSP の下・secure/平文)・`python3 -I -m unittest discover -s scripts/tests` 210 件・`fm_audio.py check`・`notices --check` OK・`check-doc-links`・`check-code-doc-refs` (この段の分は OK)・e2e の `checks preview`: info-after-step・rotate・dirty-close・player-keys・attached-sources・swipe は通り、**vensim・vensim-mobile は写しに `public/libs/webvensim` が無くて落ち、入れて流し直すと通る**。**text-saves-from-chat・chat-preview-back はチャットのページの「tile」が出ずに落ちる**: チャットは別の子の作業中の領域で、F2d の変更 (FM の拡張子を取る行を足しただけ) では動かないが、HEAD の版では流していない。画面ごとの全画面比較 (`screens.mjs`・`compare.mjs`) は、**どの場面も `.m` `.m2` `.mz` のファイルを開かず**、ショートカットも足していないので差は出ない見込みで、流していない。`player-probe` (F2b の層) は触っていないので流していない。
+**レビューの直しの試験と変異**: 足した試験は、`.m2` `.mz` (レジストリ・registry・`fileExtensions`・Macaulay2 のテキスト)・ROM の取得の時間切れ・取消 (`relativeReader`・`resolveCompanions`・`FmMusicSource` の 5 つ: 探索・ROM・曲の読み・ビューアが去る・古い読みが新しい読みを上書きしない)・`noticesId`・曲を鳴らす部品の読み込みの失敗の文言・`bundle.json` の上限・見えない文字・アイコン。**先に書いて赤を確かめた** (直す前に流して、新しい試験が 21 件落ちた。`bundle.json` の本文が終わらない試験と、取消のない読みの試験は、上限・取消がないので止まらず、制限メモリで流しごと殺された)。変異は**35 件**で、最初の流しで落ちなかった 4 件 (曲の読みに信号を渡さない・探索の取消の 3 か所のうち 2 つ・取消のあとの保存) のうち、**2 つは冗長な検めだったので消し**、**残りは試験を足して落ちるようにした**。最後の流しは **35 件が全部落ちる** (落ちなかったものは無い)。実ブラウザの変異 1 件 (上の「曲を速く送る」)。なお、**上限を外す変異 (`A16` ほか) は終わらない本文を読みに行き、変異の流し全体を制限メモリで殺した**ことがある。変異ごとに自分の制限メモリ (1.8 GB) の中で流すようにして、殺されたものも「落ちた」と数える。
+
+**そのほかの検証**: `tsc` (アプリ・ノード) エラー 0・`eslint .` エラー 0 (警告 103 は既存の `any`。新しい警告・`eslint-disable` なし。最後に直したテストの未使用の引数 2 件は、`.` の全体でなく変更した部分を流して 0)・`vite build` が通る (最後の全部の流しでも。FM は `FmMusicSource-*.js` 62 KB・`pmdEngineView`・Worker・Worklet の別のチャンクで、どれにも `eval(`・`new Function(` が無い。本体のチャンクには入らない)・`viewer-probe` **160/160**・`player-probe` **76/76** (どちらもレビューの直しのあとにもう一度流した。dev・本番の CSP の下・secure/平文)・`python3 -I -m unittest discover -s scripts/tests` 210 件・`fm_audio.py check`・`notices --check` OK・`check-doc-links`・`check-code-doc-refs` (この段の分は OK)・e2e の `checks preview`: info-after-step・rotate・dirty-close・player-keys・attached-sources・swipe は通り、**vensim・vensim-mobile は写しに `public/libs/webvensim` が無くて落ち、入れて流し直すと通る**。**text-saves-from-chat・chat-preview-back はチャットのページの「tile」が出ずに落ちる**: チャットは別の子の作業中の領域で、F2d の変更 (FM の拡張子を取る行を足しただけ) では動かないが、HEAD の版では流していない。画面ごとの全画面比較 (`screens.mjs`・`compare.mjs`) は、**どの場面も `.m` `.m2` `.mz` のファイルを開かず**、ショートカットも足していないので差は出ない見込みで、流していない。
 
 ## 見られなかったこと
 
 - **スピーカーでの聴き取り** (付属の PPC・PZI を付けた曲の音・リズムの ROM を置いたときの音)。付属ファイルは**エンジンの状態 (`loaded`) と Worker に渡ったバイト数**で確かめた。F13。
-- **オリジナルの MC の出力の `.M`**: 実在の PMD は 2 曲 (pmdc の出力) だけ。sniff の「最初のパートがヘッダの直後」(上) の限界。
+- **MC がコンパイルした実ファイルの `.M`**: 実在の PMD は 2 曲 (pmdc の出力) だけ。sniff の規則は MC のソースで裏付けた (上)。
 - **ほかのソース** (Google Drive・ホストのフォルダ) の `relative`・PPZ の 4 MiB の実ファイル・PPS・実機のスマホ・Safari。
 - 極端に低い窓 (300 px) は見られない (プレビューの枠の問題)。
 
 ## 設計との食い違い
 
-1. **`companions(head)`** は、行の関数でなく `companionSlots` (口の表) になり、名前はエンジンが読んだあとの `info.companions` から取る (決め 1)。
+1. **`companions(head)`** は、行の関数でなく `companionSlots` (口の表) になり、名前はエンジンが読んだあとの `info.companions` から取ります (決め 1)。
 2. **ROM は読んだ分を画面に渡す**: 指示の「8192 バイトのときだけ渡す」を、エンジンへは守り、画面へは注記のために変えた (決め 4)。
 3. **`.m26` `.m86` は行に入れない** (F2a の記録に従う。F1 の表の kind には残る)。
 4. **`.shell { min-height }` をやめた** (F2c の宿題への答え)。
+5. **`.m2` と `.mz` は専有でなく共有** (設計 §4 の表の「専有・競合なし」の見落とし。レビューで直した)。レジストリの行は専有の拡張子を持たず、設計の「専有は `sniff` なしで取る」は今の表では使われない (仕組みは残してあり、試験が持つ)。
+6. **`fileIconRules.ts`** の共有の kind を音声のアイコンから外した (F1 が `fmMusicShared` も音声にしていたのを直した)。
 
-## F2e への引き継ぎ
+## 次の段へ (直さない。記録だけ)
 
-- **付属ファイルの 2 回目の読み込みで再生が `Play` に戻る**: 探している間 (100 ms〜) に再生を押した場合。F2e でチェックポイントを入れるなら、`load` のあと続けて鳴らせる形にするか決める。
-- F2e の PPS・P86・PPZ8・外部音色: `companionSlots` に行 (スロット 3 = PPS) を足し、エンジンの `unsupported` を外すだけでビューアは付属ファイルを引く。
-- 実在の PMD を集められたら `scripts/fm-audio/sniff-measure.mjs` で誤判定を、`pmdSniff.ts` の最初のパートの規則 (`headerEnd + 1`) の取りこぼしを確かめる。
+- **F2e**: 付属ファイルの 2 回目の読み込みで再生が `Play` に戻る (探している間に再生を押した場合)。チェックポイントを入れるなら、読み込みの後に続けて鳴らせる形にする。`companionSlots` に PPS (slot 3)・P86 を足すとき、`MAX_COMPANIONS` の試験を足す (今は 3 つの口で上限の 4 に届かず、上限を外しても落ちない)。PPS・P86・PPZ8・外部音色は、口に行を足しエンジンの `unsupported` を外せば、ビューアは付属ファイルを引く。
+- **F3**: 共有の `.m` に 2 行目の `sniff` を足すとき、PMD の `sniff` が先に取る順序を試験で固定する (`chooseFmEngine` は表の順)。`.opi` `.ovi` `.ozi` `.m26` `.m86` は専有なので、実ファイルが `.m2` のように他の形式と衝突しないかを、表で (その拡張子を使う他のソフトを調べて) 確かめる。
+- **F6**: 共有の `.mdx` の扱い (`sniff` を持つ行を足す。今は何も取らず、テキストで開く)。`.m2` `.mz` が共有になったので、MXDRV の `sniff` も同じ仕組みで足せる。
+- **F12・F13**: 実機のスマホ・Safari・Google Drive/ホストのフォルダの `relative`・聴き取り・「ファイルを替えたとき再生が `Play` に戻る」の利用者への確認。F12 の `FORMATS` は、専有の拡張子だけでなく共有の拡張子 (`m` `m2` `mz`) の扱いを決めるときに、サーバー側でも「名前だけでは PMD と言えない」ことを忘れない。
+- **実在の PMD の標本**: オリジナルの MC の出力した `.M` の実ファイルが集まったら、`sniff-measure.mjs` で誤判定を、取りこぼしを確かめる (規則は MC のソースで裏付けてある)。
 
 ## 親に聞きたいこと
 
 - **ROM の画面への渡し方 (決め 4)** を指示のとおり (8192 バイトのときだけ画面へも渡す) にするか。今は「8192 バイトではない」注記が出る。
-- **CC0 の宣言**は利用者の確認待ちのまま。画面は `notices.json` の値をそのまま出す (確認で変わっても画面の変更は要らない)。
-
+- PMD の `.m2` `.mz` は、共有の kind になったので**普通のファイルのアイコン**になる (名前だけでは Macaulay2 のソースと区別できない)。PMD の曲に音声のアイコンを付けたいなら、`fileIconRules.ts` の `extensions: ['m2', 'mz']` の行を足せるが、Macaulay2 のソースにも付く。

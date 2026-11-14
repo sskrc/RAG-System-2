@@ -278,9 +278,9 @@ node scripts/fm-audio/viewer-probe.mjs --only dev --shots /tmp/fm-shots
 
 | ファイル | 役目 |
 | --- | --- |
-| `fmEngines.ts` | **レジストリ**: 1 行 = 1 実装 (今は PMD の 1 行)。`id`・`noticesId` (`notices.json` の `engines[].id`)・専有の拡張子 (`m2` `mz`)・共有の拡張子 (`m`) と `sniff`・曲の最大の大きさ・付属ファイルの口 (`companionSlots`)・`load()` (view を動的 import)。`Registry.tsx` はこの表だけを見る。FMP (F3) は 1 行と view を足せば済む。**`.m26` `.m86` は FMP の系なので PMD の行に入れない** |
+| `fmEngines.ts` | **レジストリ**: 1 行 = 1 実装 (今は PMD の 1 行)。`id`・`noticesId` (`notices.json` の `engines[].id`)・専有の拡張子 (PMD は無い。`.m2` は Macaulay2 のソース、`.mz` も PMD 専用と言い切れないので、`m` `m2` `mz` の 3 つとも共有で、`sniff` が通ったときだけ取る)・共有の拡張子と `sniff`・曲の最大の大きさ・付属ファイルの口 (`companionSlots`)・`load()` (view を動的 import)。`Registry.tsx` はこの表だけを見る。FMP (F3) は 1 行と view を足せば済む。**`.m26` `.m86` は FMP の系なので PMD の行に入れない** |
 | `pmdSniff.ts` | `.m` が PMD の曲か: 先頭 1 バイトがチップ (0 か 1)・11 のパートのアドレスがファイルの中でヘッダの外・最初のパートがヘッダの直後 (か共有の終端の 1 バイト後)・音色表のアドレスの範囲・最後のパートの始まり以降に `0x80`。**先頭の 64 KiB だけを見て、65535 バイトを超えるものは見ない** |
-| `FmMusicSource.tsx` | `Registry.tsx` が持つ部品。曲を読み、行を選び、曲の隣の `ym2608_adpcm_rom.bin` と曲が名指しするファイルを引いて、ビューアに曲・ファイル・ROM を 1 つずつ渡す (どれも state の同じ参照) |
+| `FmMusicSource.tsx` | `Registry.tsx` が持つ部品。曲を読み、行を選び、曲の隣の `ym2608_adpcm_rom.bin` と曲が名指しするファイルを引いて、ビューアに曲・ファイル・ROM・行の `noticesId` を渡す (どれも state の同じ参照)。**要求は `AbortSignal` で取り消せる**: 曲を替えるか閉じると、探している最中の要求を止め、残りの名前を探さない |
 | `companions.ts` | 名前の絞り・試す名前の並び・付属ファイルの探し方 (`resolveCompanions`)・ROM (`fetchUserRhythmRom`) |
 | `relativeReader.ts` | サーバーの `relative` 経路 (と曲そのもの) を、大きさ・時間・本文の読みに上限をつけて読む |
 | `aboutNotices.ts` `aboutLoader.ts` `FmAbout.tsx` | 「このプレイヤーについて」 (下) |
@@ -296,13 +296,13 @@ node scripts/fm-audio/viewer-probe.mjs --only dev --shots /tmp/fm-shots
 
 ### リズムの ROM
 
-曲と同じフォルダの `ym2608_adpcm_rom.bin` を**先に 1 回**引く (エンジンは `load` で受け取るため)。読むのは**最大 8193 バイト**で、それを超えるファイルは頭だけ読んで取り消す。ちょうど 8192 バイトで中身が同じ値でないものだけがエンジンに渡る (F2c の `chooseRhythm`)。ほかの大きさのものは、読んだ分が画面に渡り、「8192 バイトではないので使いません」と言って束の代替サンプルで鳴らす。
+曲と同じフォルダの `ym2608_adpcm_rom.bin` を**先に 1 回**引く (エンジンは `load` で受け取るため)。**要求が返事をしなければ 10 秒 (`FETCH_WITHIN_MS`。ほかの束の取得と同じ) で諦めて、ROM なしで開く** (届いたら読み込み直す形は、再生が `Play` に戻るので採らない)。読むのは**最大 8193 バイト**で、それを超えるファイルは頭だけ読んで取り消す。ちょうど 8192 バイトで中身が同じ値でないものだけがエンジンに渡る (F2c の `chooseRhythm`)。ほかの大きさのものは、読んだ分が画面に渡り、「8192 バイトではないので使いません」と言って束の代替サンプルで鳴らす。
 
 ### 「このプレイヤーについて」
 
 ビューアの右の情報パネルの末尾の `<details>`。**開いたときに** `bundle.json` から `notices.json` の SHA-256 を取り、`?v=<digest の先頭 16 字>` で `notices.json` を取って**ダイジェストが一致するときだけ**表示する (256 KiB まで、10 秒まで)。取れない・違う・JSON でない・エンジンが無い、は「この情報を取得できませんでした」の 1 行で、ビューアは動く。出すのは: エンジンの名前とライセンス、上流ごとの名前・ライセンス・著作権・プロジェクトの URL・コミット・RAG-System による変更 (パッチ)・出どころの文 (日本語か英語)・ライセンス文へのリンク、同梱のデータ (リズムのイメージ: 作り方・SHA-256)、Emscripten の実行時の部品、ソースの入手先、`THIRD_PARTY_NOTICES.txt`。**ライセンスの語は `notices.json` の内容そのまま**で、画面の文言に自前では書かない (試験が `CC0` の語を画面の文言から締め出す)。
 
-`notices.json` は信用しない入力として扱う: 文字列は印字できる文字だけにして長さを切り、リストは 8 件まで、欠けた欄・型の違う欄は黙って省く。**HTML にはしない** (React の既定のエスケープだけ。`dangerouslySetInnerHTML` を使わない)。リンクは (1) 上流のプロジェクトは `https:` でユーザー名の無いもの、(2) コミットは github.com の 40 桁の 16 進、(3) Release は `owner/name` の形、(4) 束のファイルは `licenses/…` と `THIRD_PARTY_NOTICES.txt` の相対の道で束の一覧がダイジェストを持つものだけ、で、`target="_blank" rel="noopener noreferrer"`。
+**`bundle.json` のダイジェストの確認は、版のずれ (古いキャッシュ・取り違え) を見つけるためのもので、改ざんを見つけるものではない** (`bundle.json` も `notices.json` も同じオリジンから来る)。`notices.json` は信用しない入力として扱う: 文字列は印字できる文字だけにして長さを切り、リストは 8 件まで、欠けた欄・型の違う欄は黙って省く。**HTML にはしない** (React の既定のエスケープだけ。`dangerouslySetInnerHTML` を使わない)。リンクは (1) 上流のプロジェクトは `https:` でユーザー名の無いもの、(2) コミットは github.com の 40 桁の 16 進、(3) Release は `owner/name` の形、(4) 束のファイルは `licenses/…` と `THIRD_PARTY_NOTICES.txt` の相対の道で束の一覧がダイジェストを持つものだけ、で、`target="_blank" rel="noopener noreferrer"`。
 
 ### 実測 (`scripts/fm-audio/source-probe.mjs`) と sniff の実測
 

@@ -191,8 +191,8 @@ export const FILE_KIND_EXTENSIONS = {
     // .pwi`), the voice banks other formats use too (`.ins .bnk`), MUCOM88
     // (`.mub .muc`) and `.bgm`, a generic name that waits for F7's sniff.
     fmMusic: [
-        // PMD (the `.m` one is shared, below).
-        'm2', 'mz', 'm26', 'm86',
+        // PMD's FMP-family files (`.m`, `.m2` and `.mz` of PMD are shared, below).
+        'm26', 'm86',
         // FMP.
         'opi', 'ovi', 'ozi',
         // Register logs.
@@ -205,11 +205,12 @@ export const FILE_KIND_EXTENSIONS = {
         'mnd', 'nrd', 'fur', 'opm', 'tfi', 'dmp', 'y12',
     ],
     // FM-synthesis music whose extension another format uses too: `.m` is
-    // MATLAB and Objective-C, `.mdx` is Markdown + JSX, `.syx` is any MIDI
-    // system-exclusive dump. The viewer takes one only when the head is a PMD
-    // song, an MXDRV song or a DX7 bank (a `sniff` that F2d, F6 and F11 write);
-    // until then nothing claims them and they open as before.
-    fmMusicShared: ['m', 'mdx', 'syx'],
+    // MATLAB and Objective-C, `.m2` is Macaulay2's source, `.mz` is not PMD's
+    // alone, `.mdx` is Markdown + JSX, `.syx` is any MIDI system-exclusive
+    // dump. The viewer takes one only when the head is a PMD song (`.m`, `.m2`,
+    // `.mz`: F2d), an MXDRV song or a DX7 bank (F6 and F11 write those
+    // sniffs); until then nothing claims `.mdx` and `.syx`, and they open as before.
+    fmMusicShared: ['m', 'm2', 'mz', 'mdx', 'syx'],
     email: ['eml', 'mbox'],
     calendar: ['ics'],
     vCard: ['vcf', 'vcard'],

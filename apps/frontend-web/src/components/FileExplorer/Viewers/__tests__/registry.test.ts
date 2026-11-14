@@ -271,12 +271,19 @@ describe('FM music extensions', () => {
         expect(viewerExtensionCoverage()).toEqual(expect.arrayContaining(['m', 'm2', 'mz', 'm26', 'vgm']));
     });
 
-    it('open as PMD songs: .m2 and .mz without looking inside, and .m when its head is a PMD song', () => {
-        for (const filename of ['LOFI3.M2', 'song.mz']) {
-            expect(chooseViewer(filename, null, null)).toMatchObject({ kind: 'viewer', viewer: { id: 'fm-music' } });
+    it('open as PMD songs when the head is a PMD song: .m, .m2 and .mz alike (each has to see the head first)', () => {
+        for (const filename of ['LOFI3.M2', 'song.mz', 'song.m', 'SONG.M']) {
+            expect(chooseViewer(filename, null, null), filename).toEqual({ kind: 'needs-head' });
+            expect(chooseViewer(filename, null, pmdSong()), filename).toMatchObject({ kind: 'viewer', viewer: { id: 'fm-music' } });
         }
-        expect(chooseViewer('song.m', null, null)).toEqual({ kind: 'needs-head' });
-        expect(chooseViewer('SONG.M', null, pmdSong())).toMatchObject({ kind: 'viewer', viewer: { id: 'fm-music' } });
+    });
+
+    it('leave .m2 with Macaulay2 source, and .mz and .m with any text, opening as text', () => {
+        const macaulay = text('R = QQ[x,y,z]\nI = ideal(x^2 - y*z)\n');
+        for (const filename of ['ring.m2', 'Ring.M2', 'x.mz', 'plot.m']) {
+            expect(chooseViewer(filename, null, macaulay), filename).toEqual({ kind: 'none' });
+            expect(chosen(filename, new Uint8Array(0)), filename).toBeNull();
+        }
     });
 
     it('leave .m with a text head, and .mdx and .syx with theirs, opening as before', () => {

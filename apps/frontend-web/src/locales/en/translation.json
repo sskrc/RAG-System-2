@@ -828,7 +828,8 @@
                 "refusedUniformSilent": "ym2608_adpcm_rom.bin has the same value all through, so it cannot work as a ROM."
             },
             "source": {
-                "failed": "Could not read the song file."
+                "failed": "Could not read the song file.",
+                "engine": "Could not load the part that plays the song. Reload the page."
             },
             "about": {
                 "title": "About this player",

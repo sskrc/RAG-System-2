@@ -5,6 +5,7 @@ import { apiFetch } from '../../../../../lib/api';
 import { useFileUrls } from '../../Common/ShareContext';
 import { fetchUserRhythmRom, resolveCompanions, type CompanionProblem } from './companions';
 import { chooseFmEngine, enginesFor, FM_ENGINES, type FmEngineRow } from './fmEngines';
+import { FETCH_WITHIN_MS } from './fetchWithin';
 import { createRelativeReader } from './relativeReader';
 import FmMusicViewer from './FmMusicViewer';
 import type { FmFile, FmSongInfo } from './engine-protocol';
@@ -32,11 +33,19 @@ interface FmMusicSourceProps {
     fetcher?: (url: string, init?: RequestInit) => Promise<Response>;
 }
 
-type Failure = 'size' | 'format' | 'read';
+type Failure = 'size' | 'format' | 'read' | 'engine';
 type State =
     | { kind: 'loading' }
     | { kind: 'failed'; reason: Failure }
     | { kind: 'ready'; row: FmEngineRow; engine: FmEngineView; song: Uint8Array; rhythmRom: Uint8Array | null };
+
+/** The sentence for each way the source fails. */
+const FAILURE_TEXT: Record<Failure, string> = {
+    size: 'preview.fmMusic.error.size',
+    format: 'preview.fmMusic.error.format',
+    read: 'preview.fmMusic.source.failed',
+    engine: 'preview.fmMusic.source.engine',
+};
 
 const NO_FILES: FmFile[] = [];
 const NO_PROBLEMS: readonly CompanionProblem[] = [];
@@ -49,23 +58,27 @@ const Source: React.FC<FmMusicSourceProps> = ({ fileUuid, filename, shareToken, 
     const [problems, setProblems] = useState<readonly CompanionProblem[]>(NO_PROBLEMS);
     const [pending, setPending] = useState(false);
     const looked = useRef(false);
-    const alive = useRef(true);
+    // ended when the viewer goes: what is still being asked for for a song nobody sees is given up
+    const lifetime = useRef<AbortController | null>(null);
 
     // the page's requests: the song by its own route, and what is next to it by the relative route (a path of one name: companions.ts)
     const readers = useMemo(() => ({
         song: createRelativeReader(() => urls.contentUrl(fileUuid), { isShare: urls.isShareMode, fetcher }),
         next: createRelativeReader((path) => urls.relativeAssetUrl(fileUuid, path), { isShare: urls.isShareMode, fetcher }),
+        // the ROM holds the song up (the engine takes it at the load): it waits as long as the viewer waits for anything else
+        rom: createRelativeReader((path) => urls.relativeAssetUrl(fileUuid, path), { isShare: urls.isShareMode, fetcher, ms: FETCH_WITHIN_MS }),
     }), [urls, fileUuid, fetcher]);
 
     useEffect(() => {
-        alive.current = true;
-        return () => {
-            alive.current = false;
-        };
+        const controller = new AbortController();
+        lifetime.current = controller;
+        return () => controller.abort();
     }, []);
 
     useEffect(() => {
         let live = true;
+        // what this reading asks for is ended when it is given up (the file's size changed, the viewer went)
+        const reading = new AbortController();
         const fail = (reason: Failure) => {
             if (live) setState({ kind: 'failed', reason });
         };
@@ -75,20 +88,27 @@ const Source: React.FC<FmMusicSourceProps> = ({ fileUuid, filename, shareToken, 
             const limit = Math.max(...candidates.map((row) => row.maxSongBytes));
             // by the size the list gave: a file past what any song is is not asked for
             if (fileSizeBytes > limit) return fail('size');
-            const answer = await readers.song.read('', limit, 'refuse');
+            const answer = await readers.song.read('', limit, 'refuse', reading.signal);
             if (answer.kind === 'tooLarge') return fail('size');
             if (answer.kind !== 'found') return fail('read');
             const song = answer.bytes;
             const row = chooseFmEngine(filename, song, engines);
             if (!row) return fail('format');
             if (song.length === 0 || song.length > row.maxSongBytes) return fail('size');
-            const engine = await row.load();
+            // the engine's module (a chunk of the page): when it does not come the song is fine and the playing part is what is missing
+            let engine: FmEngineView;
+            try {
+                engine = await row.load();
+            } catch {
+                return fail('engine');
+            }
             // the ROM of the person's: asked for before the song is loaded, because the engine takes it at the load
-            const rhythmRom = engine.features.rhythmRom ? await fetchUserRhythmRom(readers.next) : null;
+            const rhythmRom = engine.features.rhythmRom ? await fetchUserRhythmRom(readers.rom, reading.signal) : null;
             if (live) setState({ kind: 'ready', row, engine, song, rhythmRom });
         })().catch(() => fail('read'));
         return () => {
             live = false;
+            reading.abort();
         };
     }, [filename, fileSizeBytes, engines, readers]);
 
@@ -98,22 +118,23 @@ const Source: React.FC<FmMusicSourceProps> = ({ fileUuid, filename, shareToken, 
         const wanted = info.companions.filter((companion) => companion.status === 'needed');
         if (wanted.length === 0) return;
         looked.current = true;
+        const signal = lifetime.current?.signal;
         setPending(true);
-        resolveCompanions(wanted, ready.row.companionSlots, filename, readers.next).then(
+        resolveCompanions(wanted, ready.row.companionSlots, filename, readers.next, signal).then(
             (found) => {
-                if (!alive.current) return;
+                if (signal?.aborted) return;
                 setProblems(found.problems);
                 if (found.files.length > 0) setFiles(found.files);
                 setPending(false);
             },
             () => {
-                if (alive.current) setPending(false);
+                if (!signal?.aborted) setPending(false);
             },
         );
     }, [ready, filename, readers]);
 
     if (state.kind === 'loading') return <StatusPane tone="loading">{t('preview.fmMusic.loading')}</StatusPane>;
-    if (state.kind === 'failed') return <StatusPane tone="error">{t(state.reason === 'read' ? 'preview.fmMusic.source.failed' : `preview.fmMusic.error.${state.reason}`)}</StatusPane>;
+    if (state.kind === 'failed') return <StatusPane tone="error">{t(FAILURE_TEXT[state.reason])}</StatusPane>;
     return (
         <FmMusicViewer
             engine={state.engine}
@@ -121,6 +142,7 @@ const Source: React.FC<FmMusicSourceProps> = ({ fileUuid, filename, shareToken, 
             filename={filename}
             files={files}
             rhythmRom={state.rhythmRom}
+            noticesId={state.row.noticesId}
             onSongInfo={onSongInfo}
             companionProblems={problems}
             companionsPending={pending}

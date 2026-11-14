@@ -11,7 +11,7 @@ import styles from './FmAbout.module.css';
 // is only what aboutNotices.ts made one of.
 
 interface FmAboutProps {
-    /** The engine's id in the notices (`FmEngineRow.noticesId`). */
+    /** The engine's name in the notices (`FmEngineRow.noticesId`, passed down by FmMusicSource). */
     engineId: string;
     /** How the notices are had; the screen's own by default, a test's own otherwise. */
     load?: (engineId: string, language: string) => Promise<AboutResult>;

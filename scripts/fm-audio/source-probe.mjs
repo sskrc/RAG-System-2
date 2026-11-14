@@ -5,7 +5,7 @@
 // this player" section reads the bundle's notices (and says it could not when it cannot, and shows a hostile file as text), the viewer
 // holds its layout in a short window and at a phone's width, and a link of one file has no neighbours.
 //
-//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,rom,dotm,about,layout,step,share] [--shots <dir>]
+//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
 //
 // The app is the app's own Vite dev server (apps/frontend-web, its config, a cache in a temporary directory), and the API is mocked as the e2e
 // scripts mock it (apps/frontend-web/e2e/lib.mjs `mockApi`: every /api request is answered by the probe, nothing is written anywhere). The `relative`
@@ -90,7 +90,7 @@ const MERCURY = Buffer.from(':- module hello.\n:- interface.\n:- pred main(io::d
 const UTF16BE = Buffer.from('% a comment: 亀冀技 and more\n'.split('').flatMap((c) => [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255]));
 
 /** The page: a Chrome at `size`, the app at APP, the list as the folder, the `relative` route as the server answers it, the engine's `load` messages recorded. */
-async function page({ list, size = [1440, 1000], mobile = false, routes = () => undefined, appRoutes = () => undefined, extraAfter = '' }) {
+async function page({ list, size = [1440, 1000], mobile = false, holdRom = false, delayMs = 0, routes = () => undefined, appRoutes = () => undefined, extraAfter = '' }) {
   const cdp = await launch({ dir: shotsDir, width: size[0], height: size[1], mobile, extraArgs: plain ? ['--host-resolver-rules=MAP fm.test 127.0.0.1'] : [] });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `
     try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}
@@ -120,7 +120,10 @@ async function page({ list, size = [1440, 1000], mobile = false, routes = () => 
       const wanted = url.searchParams.get('path') ?? '';
       // a name next to the song, compared byte for byte, as the server compares it
       const hit = base && !wanted.includes('/') ? inodes.find((n) => n.parent_id === base.parent_id && n.name === wanted) : null;
-      relative.push({ song: base?.name, path: wanted, found: Boolean(hit) });
+      relative.push({ song: base?.name, path: wanted, found: Boolean(hit), at: Date.now() });
+      // a ROM request that is held and never answered, and a server that is slow
+      if (holdRom && wanted === 'ym2608_adpcm_rom.bin') return 'hold';
+      if (delayMs) await sleep(delayMs);
       if (!hit) return { status: 404, body: '{"error":"not_found","message":"File not found"}', contentType: 'application/json' };
       return { status: 200, body: hit.__bytes, contentType: 'application/octet-stream', headers: [{ name: 'Content-Length', value: String(hit.__bytes.length) }, { name: 'Accept-Ranges', value: 'bytes' }] };
     }
@@ -253,6 +256,68 @@ if (want('rom')) for (const [label, rom, expectation] of [
     if (expectation.notice) check(`${label}: the screen says it is not used`, named(state, expectation.notice), JSON.stringify(state.notices));
     else check(`${label}: the screen says nothing against it`, !named(state, 'ym2608_adpcm_rom.bin'), JSON.stringify(state.notices));
     check(`${label}: the ROM was asked for once`, relative.filter((r) => r.path === 'ym2608_adpcm_rom.bin').length === 1);
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 2b. `.m2` is Macaulay2's source too, `.mz` is not PMD's alone
+if (want('m2')) {
+  const MACAULAY2 = Buffer.from('R = QQ[x,y,z]\nI = ideal(x^2 - y*z, x*y - z^2)\nres I\n');
+  const { cdp } = await page({ list: [{ name: 'ring.m2', body: MACAULAY2 }, { name: 'song.m2', body: LOFI3 }, { name: 'song.mz', body: LOFI3 }, { name: 'x.mz', body: MACAULAY2 }] });
+  try {
+    const ring = await open(cdp, 'ring.m2', { viewer: false, wait: 1500 });
+    const shown = await waitFor(cdp, `${CARD}?.innerText.includes('QQ[x,y,z]') || ${CARD}?.querySelector('.monaco-editor') !== null`, 60000);
+    check('ring.m2 (Macaulay2 source) opens as text: no FM viewer, no "could not be read as a song" in red', !ring.viewerHere && shown && !(await text(cdp, '.full-preview-card')).includes('形式として読めませんでした'), ring.card.slice(0, 100));
+    await close(cdp);
+    const mz = await open(cdp, 'x.mz', { viewer: false, wait: 1500 });
+    check('x.mz that is text is not taken by the FM viewer either', !mz.viewerHere && !(await text(cdp, '.full-preview-card')).includes('形式として読めませんでした'));
+    await close(cdp);
+    for (const name of ['song.m2', 'song.mz']) {
+      const song = await open(cdp, name);
+      check(`${name} that is a PMD song opens in the viewer`, song.shown && song.card.includes('A Day at the Beach'), song.title);
+      await close(cdp);
+    }
+    check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 2c. a ROM request that never answers holds the song up for the time the viewer waits, not 30 s
+if (want('hold')) {
+  const { cdp, relative } = await page({ list: [{ name: 'LOFI3.M2', body: LOFI3 }], holdRom: true });
+  try {
+    const started = Date.now();
+    await dblclick(cdp, byText('LOFI3.M2'));
+    const shown = await waitFor(cdp, `!!(${FM1})`, 45000);
+    const took = Date.now() - started;
+    const loads = await loadsOf(cdp);
+    check('the ROM\'s request is held and never answered: the viewer appears after about 10 s (not 30)', shown && took >= 8000 && took <= 20000, `${took} ms`);
+    check('and the song is loaded once, with the bundle\'s image', loads.length === 1 && loads[0].rom?.length === 8192 && loads[0].rom.sum !== USER_SUM, JSON.stringify(loads));
+    check('the ROM was asked for once', relative.filter((r) => r.path === 'ym2608_adpcm_rom.bin').length === 1);
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 2d. stepping quickly through songs: the search of a song that is left stops
+if (want('rapid')) {
+  const songs = Array.from({ length: 6 }, (_, i) => ({ name: `S${i}.M2`, body: adpcmSong('GHOST') }));
+  const { cdp, relative } = await page({ list: songs, delayMs: 400 });
+  try {
+    await open(cdp, 'S0.M2', { wait: 100 });
+    const titles = `[...document.querySelectorAll('.full-preview-card .full-preview-title')].map((e) => e.textContent)`;
+    const titleNow = `${titles}.pop()`;
+    // when each song was gone from the page (its card has slid out and been removed): a request made for it after that is a search that went on
+    const leftAt = {};
+    for (let i = 1; i < 6; i++) {
+      await sleep(350);
+      await key(cdp, 'ArrowRight');
+      if (!(await waitFor(cdp, `${titleNow} === 'S${i}.M2'`, 15000))) throw new Error(`the preview did not step to S${i}.M2`);
+      if (!(await waitFor(cdp, `!${titles}.includes('S${i - 1}.M2')`, 15000))) throw new Error(`the card of S${i - 1}.M2 did not go`);
+      leftAt[`S${i - 1}.M2`] = Date.now();
+    }
+    await sleep(6000);
+    const per = Object.fromEntries(songs.map((song) => [song.name, relative.filter((r) => r.song === song.name).length]));
+    const SLACK_MS = 500;
+    const late = Object.fromEntries(Object.entries(leftAt).map(([name, at]) => [name, relative.filter((r) => r.song === name && r.at > at + SLACK_MS).length]));
+    check('no song that was left asked for anything more once its card was gone from the page (500 ms of slack for the events)', Object.values(late).every((n) => n === 0), JSON.stringify({ late, per }));
+    check('the song that stayed looked for all its names (6 requests: the ROM, three spellings, the song\'s own two)', per['S5.M2'] === 6, JSON.stringify(per));
   } finally { cdp.close(); }
 }
 

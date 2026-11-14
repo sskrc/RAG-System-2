@@ -47,6 +47,8 @@ interface FmMusicViewerProps {
      * always loaded with an image the engine will take, or with none (rhythmRom.ts).
      */
     rhythmRom?: Uint8Array | null;
+    /** The engine's name in the bundle's notices (the registry row's `noticesId`); the view's own id where the caller has no row. */
+    noticesId?: string;
     /**
      * Told each time a song has been loaded, with what the engine says it names (`info.companions`). The caller that finds the files
      * the song needs gives them back as `files`, which loads the song again with them.
@@ -67,7 +69,7 @@ const { className: ROOT_KEYS_CLASS, ...ROOT_KEYS_PROPS } = MEDIA_SHORTCUT_ROOT_P
 /** Seconds a j or l key moves the song (the player's keys: the arrows are the preview's). */
 const JUMP_SEC = 10;
 
-const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, files = NO_FILES, rhythmRom, onSongInfo, companionProblems = NO_PROBLEMS, companionsPending = false }) => {
+const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, files = NO_FILES, rhythmRom, noticesId, onSongInfo, companionProblems = NO_PROBLEMS, companionsPending = false }) => {
     const { t } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
@@ -270,7 +272,7 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
                             onFocusSong={(index) => setFocus({ kind: 'song', index })}
                             onCopied={() => focusMediaPlayerRoot(rootRef.current)}
                         />
-                        <FmAbout engineId={engine.id} />
+                        <FmAbout engineId={noticesId ?? engine.id} />
                     </ViewerPanel>
                 )}
             </div>

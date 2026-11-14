@@ -48,9 +48,12 @@ export const FM_ENGINES: readonly FmEngineRow[] = [
     {
         id: 'pmd',
         noticesId: 'pmd',
-        // .m26 and .m86 are not here: 98fmplayer reads them with FMP's driver (fm-music-viewer-f2a-2026-11-14.md), which is F3's row
-        extensions: ['m2', 'mz'],
-        sharedExtensions: ['m'],
+        // .m26 and .m86 are not here: 98fmplayer reads them with FMP's driver (fm-music-viewer-f2a-2026-11-14.md), which is F3's row.
+        // None of PMD's extensions is its own: .m is MATLAB and Objective-C, .m2 is Macaulay2's source (a `.m2` file of text opened as a song
+        // gave the error of a song that is not one, with no way to read it), and .mz is not PMD's alone. The compiler (MC) gives all three
+        // the same header, so the sniff takes each of them (fm-music-viewer-f2d-2026-11-14.md).
+        extensions: [],
+        sharedExtensions: ['m', 'm2', 'mz'],
         sniff: (head) => looksLikePmd(head),
         maxSongBytes: PMD_SONG_MAX,
         companionSlots: [

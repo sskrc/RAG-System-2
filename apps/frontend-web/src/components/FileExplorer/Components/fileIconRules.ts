@@ -127,7 +127,8 @@ const ICON_RULES: readonly IconRule[] = [
     { icon: FileVideo, tint: 'video', kinds: ['video', 'mpegTsVideo', 'swf'] },
     { icon: Music, tint: 'music', kinds: ['musicXml', 'abcScore', 'vocaloid', 'voiceProject', 'cevioTalk', 'midi', 'osu'] },
     { icon: ListMusic, tint: 'playlist', kinds: ['playlist'] },
-    { icon: FileAudio, tint: 'audio', kinds: ['audio', 'trackerAudio', 'fmMusic', 'fmMusicShared'] },
+    // `fmMusic` only: an extension the FM kinds share with other formats (`.m`, `.m2`, `.mdx`, `.syx`) is not known to be sound by its name.
+    { icon: FileAudio, tint: 'audio', kinds: ['audio', 'trackerAudio', 'fmMusic'] },
     // Games and emulators: the ROM table is outside the kind table.
     { icon: Gamepad2, tint: 'rom', test: isRomFile },
     // 3D, CAD and printing.

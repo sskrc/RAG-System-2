@@ -17,7 +17,7 @@ const placeholders = (text: string) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map(
 describe('the viewer\'s words', () => {
     it('are the same keys in both languages', () => {
         expect(Object.keys(japanese).sort()).toEqual(Object.keys(english).sort());
-        expect(Object.keys(english).length).toBe(88);
+        expect(Object.keys(english).length).toBe(89);
     });
 
     it('take the same values in both: a {{name}} one has is in the other', () => {
@@ -45,8 +45,12 @@ describe('the viewer\'s words', () => {
         }
         expect(english['companion.loading']).toBeTruthy();
         expect(japanese['companion.loading']).toBeTruthy();
-        expect(english['source.failed']).toBeTruthy();
-        expect(japanese['source.failed']).toBeTruthy();
+        for (const key of ['source.failed', 'source.engine']) {
+            expect(english[key], key).toBeTruthy();
+            expect(japanese[key], key).toBeTruthy();
+        }
+        // the two say different things: the song could not be read / the playing part could not be loaded
+        expect(japanese['source.engine']).not.toBe(japanese['source.failed']);
     });
 
     it('have a word for each part of the "about this player" section, and none of them is a licence the screen gives itself', () => {

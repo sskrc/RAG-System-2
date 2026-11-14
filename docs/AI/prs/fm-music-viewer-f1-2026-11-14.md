@@ -1,6 +1,7 @@
 # FM 音源ビューア F1: 拡張子の表に FM 音源の kind を足した (2026-11-14)
 
 方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F1 (§4・§10.1 の 1・§10.2 の 8)。調査: [fm-music-viewer-2026-11-14.md](../research/open/fm-music-viewer-2026-11-14.md)。
+**F2d のレビューで直した (2026-11-14)**: `.m2` は Macaulay2 のソースの拡張子でもあり、専有 (`fmMusic`) にすると、そのテキストが FM ビューアで開けなくなった (下の「競合なし」の見落とし)。`m2` と `mz` を `fmMusicShared` に移した ([fm-music-viewer-f2d-2026-11-14.md](fm-music-viewer-f2d-2026-11-14.md))。下の表と数は F1 のときのまま。
 バックエンドと ui-kit には触れていません。Release・タグも作っていません。**ビューアはまだ無い** (F2 以降) ので、画面の挙動は変わりません (アイコンだけが変わる)。
 
 ## 足したもの

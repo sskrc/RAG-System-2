@@ -24,7 +24,14 @@ export const MAX_LINE_CHARS = 512;
  */
 export function isUnprintable(code: number): boolean {
     if (code === 0x09 || code === 0x0a) return false;
-    return code < 0x20 || (code >= 0x7f && code <= 0x9f) || (code >= 0x200b && code <= 0x200f) || (code >= 0x2028 && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069) || code === 0xfeff;
+    return code < 0x20
+        || (code >= 0x7f && code <= 0x9f)
+        // the soft hyphen and the Arabic letter mark show nothing; the invisible operators too
+        || code === 0x00ad || code === 0x061c || (code >= 0x2060 && code <= 0x2064)
+        || (code >= 0x200b && code <= 0x200f) || (code >= 0x2028 && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)
+        || code === 0xfeff
+        // the interlinear annotation marks, and the tag characters (which say things in text that shows nothing)
+        || (code >= 0xfff9 && code <= 0xfffb) || (code >= 0xe0000 && code <= 0xe007f);
 }
 
 export function decodeSjis(bytes: Uint8Array): string {

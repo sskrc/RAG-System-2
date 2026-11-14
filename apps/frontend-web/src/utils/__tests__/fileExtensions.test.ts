@@ -167,11 +167,12 @@ describe('the FM music kinds', () => {
 
     it('hold exactly the planned extensions', () => {
         expect([...exclusive].sort()).toEqual([
-            'ay', 'dmp', 'dro', 'fur', 'gbs', 'gym', 'hes', 'kss', 'm2', 'm26', 'm86', 'mbm', 'mgs',
-            'mnd', 'mpk', 'mz', 'nrd', 'nsf', 'nsfe', 'opi', 'opm', 'opx', 'ovi', 'ozi', 's98', 'sap',
+            'ay', 'dmp', 'dro', 'fur', 'gbs', 'gym', 'hes', 'kss', 'm26', 'm86', 'mbm', 'mgs',
+            'mnd', 'mpk', 'nrd', 'nsf', 'nsfe', 'opi', 'opm', 'opx', 'ovi', 'ozi', 's98', 'sap',
             'spc', 'tfi', 'vgm', 'vgz', 'xgm', 'y12',
         ]);
-        expect([...shared].sort()).toEqual(['m', 'mdx', 'syx']);
+        // .m2 is Macaulay2's source and .mz is not PMD's alone: they are told by the head, as .m is
+        expect([...shared].sort()).toEqual(['m', 'm2', 'mdx', 'mz', 'syx']);
     });
 
     it('share no extension with each other or with any other kind', () => {
@@ -186,7 +187,7 @@ describe('the FM music kinds', () => {
     });
 
     it('keep the shared extensions out of the exclusive kind', () => {
-        for (const extension of ['m', 'mdx', 'syx']) {
+        for (const extension of ['m', 'm2', 'mz', 'mdx', 'syx']) {
             expect(hasKind(`a.${extension}`, 'fmMusicShared')).toBe(true);
             expect(hasKind(`a.${extension}`, 'fmMusic')).toBe(false);
         }

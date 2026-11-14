@@ -9,11 +9,22 @@
 
 import type { apiFetchOptional } from '../../../../../lib/api';
 import { readWithin } from './fetchWithin';
+import { readBytesWithin } from './relativeReader';
 
 const BUNDLE_LIST = '/libs/fm-audio/bundle.json';
 
 /** How long a list that did not come is remembered as not having come: what asks next in the same opening (the engine's URLs, after the image) does not wait the time again. */
 export const FAILURE_REMEMBERED_MS = 15_000;
+
+/** A list is a few KB; it is read no further than this. */
+const MAX_LIST_BYTES = 1024 * 1024;
+
+/** The list's JSON, read within the size a list can be; what is larger or is not JSON is no list (an error, which `readWithin` turns into null). */
+async function readList(response: Response): Promise<unknown> {
+    const answer = await readBytesWithin(response, MAX_LIST_BYTES, 'refuse');
+    if (answer.kind !== 'found') throw new Error('not a list');
+    return JSON.parse(new TextDecoder().decode(answer.bytes)) as unknown;
+}
 
 let kept: Promise<unknown> | null = null;
 let failedAt = 0;
@@ -24,7 +35,7 @@ export function bundleList(origin: string, fetcher?: typeof apiFetchOptional): P
         failedAt = 0;
     }
     if (!kept) {
-        const asking = readWithin(new URL(BUNDLE_LIST, origin).href, (response) => response.json() as Promise<unknown>, fetcher);
+        const asking = readWithin(new URL(BUNDLE_LIST, origin).href, readList, fetcher);
         kept = asking;
         failedAt = 0;
         void asking.then((list) => {

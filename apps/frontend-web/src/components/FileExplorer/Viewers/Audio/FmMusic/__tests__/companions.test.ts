@@ -163,10 +163,12 @@ describe('companionCandidates', () => {
 class FakeReader implements RelativeReader {
     calls: { path: string; limit: number; onLarge: string }[] = [];
     constructor(private readonly files: Record<string, RelativeAnswer>, private readonly fallback: RelativeAnswer = { kind: 'missing' }) {}
-    async read(path: string, limit: number, onLarge: 'refuse' | 'prefix'): Promise<RelativeAnswer> {
+    async read(path: string, limit: number, onLarge: 'refuse' | 'prefix', signal?: AbortSignal): Promise<RelativeAnswer> {
         this.calls.push({ path, limit, onLarge });
+        this.onRead?.(signal);
         return this.files[path] ?? this.fallback;
     }
+    onRead?: (signal?: AbortSignal) => void;
 }
 
 const needed = (slot: number, name: string, status: FmCompanion['status'] = 'needed'): FmCompanion => ({ slot, nameBytes: ascii(name), status });
@@ -267,6 +269,45 @@ describe('resolveCompanions', () => {
         const reader = new FakeReader({ 'Song.PPC': found(7) });
         const result = await resolveCompanions([needed(0, 'OTHER')], RULES, 'Song.m2', reader);
         expect(result.files).toEqual([{ slot: 0, bytes: Uint8Array.from([7]) }]);
+    });
+});
+
+describe('resolveCompanions with a signal', () => {
+    it('hands the signal to every read, and stops asking when it has fired: nothing more is asked for a song that is left', async () => {
+        const controller = new AbortController();
+        const reader = new FakeReader({});
+        const signals: (AbortSignal | undefined)[] = [];
+        reader.onRead = (signal) => { signals.push(signal); if (signals.length === 2) controller.abort(); };
+        const result = await resolveCompanions([needed(0, 'GONE'), needed(1, 'ALSO')], RULES, 'Song.m2', reader, controller.signal);
+        expect(reader.calls).toHaveLength(2);
+        expect(signals.every((signal) => signal === controller.signal)).toBe(true);
+        expect(result).toEqual({ files: [], problems: [] });
+    });
+
+    it('asks for nothing when the signal has fired already', async () => {
+        const controller = new AbortController();
+        controller.abort();
+        const reader = new FakeReader({});
+        await resolveCompanions([needed(0, 'A')], RULES, 'S.m2', reader, controller.signal);
+        expect(reader.calls).toEqual([]);
+        expect(await fetchUserRhythmRom(reader, controller.signal)).toBeNull();
+        expect(reader.calls).toEqual([]);
+    });
+
+    it('reports nothing once the signal has fired, not even the problems of the names it has not looked at (a name that cannot be a file name)', async () => {
+        const controller = new AbortController();
+        const reader = new FakeReader({});
+        reader.onRead = () => controller.abort();
+        const result = await resolveCompanions([needed(0, 'GONE'), needed(1, 'A/B'), needed(2, 'C:')], RULES, 'Song.m2', reader, controller.signal);
+        expect(reader.calls).toHaveLength(1);
+        expect(result).toEqual({ files: [], problems: [] });
+    });
+
+    it('does not report a problem for a read that the signal ended', async () => {
+        const controller = new AbortController();
+        const reader: RelativeReader = { async read() { controller.abort(); return { kind: 'unreadable' }; } };
+        const result = await resolveCompanions([needed(0, 'A')], RULES, 'S.m2', reader, controller.signal);
+        expect(result.problems).toEqual([]);
     });
 });
 

@@ -22,8 +22,9 @@ describe('the FM engine registry', () => {
         expect(FM_ENGINES.map((engine) => engine.id)).toEqual(['pmd']);
         const [pmd] = FM_ENGINES;
         expect(pmd.noticesId).toBe('pmd');
-        expect(pmd.extensions).toEqual(['m2', 'mz']);
-        expect(pmd.sharedExtensions).toEqual(['m']);
+        // .m2 is Macaulay2's source as much as PMD's, .mz and .m are shared too: every PMD extension is taken by the sniff
+        expect(pmd.extensions).toEqual([]);
+        expect(pmd.sharedExtensions).toEqual(['m', 'm2', 'mz']);
         expect(pmd.maxSongBytes).toBe(0xffff);
     });
 
@@ -51,7 +52,7 @@ describe('the FM engine registry', () => {
             expect(claimed, extension).not.toContain(extension);
         }
         expect(claimed.sort()).toEqual(['m', 'm2', 'mz']);
-        expect(sharedFmExtensions()).toEqual(['m']);
+        expect(sharedFmExtensions().sort()).toEqual(['m', 'm2', 'mz']);
     });
 
     it('gives the row for a file by its extension, in any case', () => {
@@ -60,14 +61,22 @@ describe('the FM engine registry', () => {
     });
 
     it('takes a file with an extension of its own without looking at it, even when it is nothing', () => {
-        expect(chooseFmEngine('song.m2', new Uint8Array(0))?.id).toBe('pmd');
-        expect(chooseFmEngine('SONG.MZ', textCorpus()[0].bytes)?.id).toBe('pmd');
+        const own = row({ id: 'own', noticesId: 'own', extensions: ['own'] });
+        expect(chooseFmEngine('song.own', new Uint8Array(0), [own])?.id).toBe('own');
+        expect(chooseFmEngine('SONG.OWN', textCorpus()[0].bytes, [own])?.id).toBe('own');
     });
 
-    it('takes a shared extension only when the row\'s sniff says the head is its format', () => {
-        expect(chooseFmEngine('song.m', pmdSong())?.id).toBe('pmd');
-        expect(chooseFmEngine('SONG.M', pmdSong())?.id).toBe('pmd');
-        for (const { name, bytes } of textCorpus()) expect(chooseFmEngine('plot.m', bytes), name).toBeNull();
+    it('takes a shared extension only when the row\'s sniff says the head is its format: .m, .m2 and .mz alike', () => {
+        for (const name of ['song.m', 'SONG.M', 'song.m2', 'SONG.M2', 'song.mz', 'a.b.Mz']) expect(chooseFmEngine(name, pmdSong())?.id, name).toBe('pmd');
+        for (const name of ['plot.m', 'ring.m2', 'x.mz']) {
+            for (const { name: kind, bytes } of textCorpus()) expect(chooseFmEngine(name, bytes), `${name} ${kind}`).toBeNull();
+        }
+    });
+
+    it('leaves the text of other formats that use .m2 to the text: Macaulay2 source', () => {
+        const macaulay = new TextEncoder().encode('R = QQ[x,y,z]\nI = ideal(x^2 - y*z, x*y - z^2)\nres I\n');
+        expect(chooseFmEngine('ring.m2', macaulay)).toBeNull();
+        expect(chooseFmEngine('ring.M2', macaulay)).toBeNull();
     });
 
     it('is a table: a row added to it is found by its extensions and its sniff, and the first that takes the file wins', () => {

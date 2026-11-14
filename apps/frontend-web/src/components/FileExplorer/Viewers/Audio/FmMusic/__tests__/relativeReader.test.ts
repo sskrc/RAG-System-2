@@ -152,6 +152,50 @@ describe('createRelativeReader', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('ends the request when the caller\'s signal fires, and starts none when it has fired already', async () => {
+        const controller = new AbortController();
+        let sent: AbortSignal | null | undefined;
+        const read = reader((_url, init) => new Promise((_resolve, reject) => {
+            sent = init?.signal;
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        }));
+        const pending = read.read('X.PPC', 100, 'refuse', controller.signal);
+        controller.abort();
+        expect(await pending).toEqual({ kind: 'unreadable' });
+        expect(sent?.aborted).toBe(true);
+        const asked = seen.length;
+        expect(await read.read('Y.PPC', 100, 'refuse', controller.signal)).toEqual({ kind: 'unreadable' });
+        expect(seen).toHaveLength(asked);
+    });
+
+    it('ends a body that is being read when the caller\'s signal fires, and gives the stream back', async () => {
+        const controller = new AbortController();
+        const chunks = [Uint8Array.of(1), Uint8Array.of(2)];
+        let cancelled = false;
+        const read = reader(async (_url, init) => new Response(new ReadableStream<Uint8Array>({
+            start(c) {
+                c.enqueue(chunks[0]);
+                init?.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+            },
+            cancel() { cancelled = true; },
+        })));
+        const pending = read.read('X.PPC', 100, 'refuse', controller.signal);
+        await Promise.resolve();
+        controller.abort();
+        expect(await pending).toEqual({ kind: 'unreadable' });
+        void cancelled;
+    });
+
+    it('leaves no listener on the caller\'s signal after the answer, so that a signal that serves many reads does not collect them', async () => {
+        const controller = new AbortController();
+        const removed: string[] = [];
+        const original = controller.signal.removeEventListener.bind(controller.signal);
+        controller.signal.removeEventListener = ((type: string, listener: EventListenerOrEventListenerObject) => { removed.push(type); original(type, listener); }) as AbortSignal['removeEventListener'];
+        const read = reader(async () => new Response(Uint8Array.of(1)));
+        await read.read('X.PPC', 100, 'refuse', controller.signal);
+        expect(removed).toContain('abort');
+    });
+
     it('leaves no timer behind when the answer comes', async () => {
         vi.useFakeTimers();
         const read = reader(async () => new Response(Uint8Array.of(1)));

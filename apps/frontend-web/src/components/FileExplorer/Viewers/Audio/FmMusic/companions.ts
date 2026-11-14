@@ -135,9 +135,9 @@ export type RelativeAnswer =
 export interface RelativeReader {
     /**
      * The file called `path` next to the song, at most `limit` bytes of it. A larger file is `tooLarge` and none of it is read
-     * (`refuse`), or its first `limit` bytes are what is given (`prefix`).
+     * (`refuse`), or its first `limit` bytes are what is given (`prefix`). `signal` ends the request (the song was left: nothing more is wanted).
      */
-    read(path: string, limit: number, onLarge: 'refuse' | 'prefix'): Promise<RelativeAnswer>;
+    read(path: string, limit: number, onLarge: 'refuse' | 'prefix', signal?: AbortSignal): Promise<RelativeAnswer>;
 }
 
 export type CompanionProblemReason = 'invalid' | 'tooLarge' | 'unreadable' | 'shared';
@@ -151,9 +151,11 @@ export interface CompanionProblem {
 
 type Outcome = { kind: 'found'; bytes: Uint8Array } | { kind: 'missing' } | { kind: 'problem'; reason: Exclude<CompanionProblemReason, 'invalid'> };
 
-async function lookFor(name: string, rule: CompanionSlotRule, songFilename: string, reader: RelativeReader): Promise<Outcome> {
+async function lookFor(name: string, rule: CompanionSlotRule, songFilename: string, reader: RelativeReader, signal?: AbortSignal): Promise<Outcome> {
     for (const candidate of companionCandidates(name, rule.extensions, songFilename)) {
-        const answer = await reader.read(candidate, rule.maxBytes, 'refuse');
+        const answer = await reader.read(candidate, rule.maxBytes, 'refuse', signal);
+        // a song that is left is not looked for any more, and what the end of the request made of the answer is not an answer
+        if (signal?.aborted) return { kind: 'missing' };
         if (answer.kind === 'found') return { kind: 'found', bytes: answer.bytes };
         if (answer.kind === 'missing') continue;
         // a file that is there and cannot be had is not a reason to take another with a likeness of its name
@@ -166,13 +168,14 @@ async function lookFor(name: string, rule: CompanionSlotRule, songFilename: stri
  * The files a song needs, looked for next to it. Only a file the engine says is `needed` is asked for, once for each slot; a
  * name that is not a name is not asked for at all. What is found is given with its slot (to be loaded with the song); what
  * could not be taken is a problem with its reason. A name that is not there under any of its spellings is neither: the engine's
- * notice already says it is not found.
+ * notice already says it is not found. `signal` ends the search: from then on nothing is asked for, and what it ended is neither a file nor a problem.
  */
 export async function resolveCompanions(
     needed: readonly FmCompanion[],
     rules: readonly CompanionSlotRule[],
     songFilename: string,
     reader: RelativeReader,
+    signal?: AbortSignal,
 ): Promise<{ files: FmFile[]; problems: CompanionProblem[] }> {
     const files: FmFile[] = [];
     const problems: CompanionProblem[] = [];
@@ -180,6 +183,7 @@ export async function resolveCompanions(
     const looked = new Map<string, Outcome>();
     let shared = false;
     for (const item of needed) {
+        if (signal?.aborted) break;
         if (item.status !== 'needed' || slots.has(item.slot)) continue;
         const rule = rules.find((candidate) => candidate.slot === item.slot);
         if (!rule) continue;
@@ -199,7 +203,7 @@ export async function resolveCompanions(
         const key = `${rule.extensions.join('/')}:${rule.maxBytes}:${cleaned.name}`;
         let outcome = looked.get(key);
         if (!outcome) {
-            outcome = await lookFor(cleaned.name, rule, songFilename, reader);
+            outcome = await lookFor(cleaned.name, rule, songFilename, reader, signal);
             looked.set(key, outcome);
         }
         if (outcome.kind === 'found') files.push({ slot: item.slot, bytes: outcome.bytes });
@@ -217,7 +221,8 @@ export async function resolveCompanions(
  * there is none or it could not be had. Whether it is used is the screen's to say (rhythmRom.ts `chooseRhythm`): the
  * engine is only ever given an image of exactly 8192 bytes.
  */
-export async function fetchUserRhythmRom(reader: RelativeReader): Promise<Uint8Array | null> {
-    const answer = await reader.read(USER_RHYTHM_ROM_NAME, RHYTHM_ROM_SIZE + 1, 'prefix');
+export async function fetchUserRhythmRom(reader: RelativeReader, signal?: AbortSignal): Promise<Uint8Array | null> {
+    if (signal?.aborted) return null;
+    const answer = await reader.read(USER_RHYTHM_ROM_NAME, RHYTHM_ROM_SIZE + 1, 'prefix', signal);
     return answer.kind === 'found' ? answer.bytes : null;
 }

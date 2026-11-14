@@ -15,6 +15,11 @@ describe('a song\'s words', () => {
         for (const code of [0x09, 0x0a, 0x20, 0x41, 0xa0, 0x3042, 0x4e00]) expect(isUnprintable(code), code.toString(16)).toBe(false);
     });
 
+    it('drops the other characters that show nothing or turn text: the soft hyphen, the Arabic letter mark, the invisible operators, the annotation marks, the tag characters', () => {
+        for (const code of [0x00ad, 0x061c, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0xfff9, 0xfffa, 0xfffb, 0xe0000, 0xe0001, 0xe0020, 0xe007f]) expect(isUnprintable(code), code.toString(16)).toBe(true);
+        for (const code of [0x00ac, 0x00ae, 0x061b, 0x205f, 0x2065, 0x2070, 0xfff8, 0xfffc, 0xdffff, 0xe0080]) expect(isUnprintable(code), code.toString(16)).toBe(false);
+    });
+
     it('keeps a line to a length that fits, and reads none of a long one\'s tail', () => {
         const long = new Uint8Array(5000).fill(0x61);
         expect(decodeSjis(long).length).toBeLessThanOrEqual(MAX_LINE_CHARS);
