@@ -254,7 +254,7 @@ PMD の `.ppc` `.p86` `.pzi` `.pps`、FMP の `.pvi` `.pzi`、MDX の `.pdx` は
 
 | 段 | 内容 | 依存 | ★ | 状態 |
 | --- | --- | --- | --- | --- |
-| F0 | ビルドの足場: `emsdk` のビルド (docker・版固定)・`engines.json`・`fm_audio.py` (`notices` ほか)・束 (`fm-audio.tar.gz`) とソースの束 (`fm-audio-sources.tar.gz`) と `fm-audio-assets.manifest.json`・**CSP と Worklet の実測用の小さな試験用の WASM** (音を 1 つ出す) | なし | ★ |  |
+| F0 | ビルドの足場: `emsdk` のビルド (docker・版固定)・`engines.json`・`fm_audio.py` (`notices` ほか)・束 (`fm-audio.tar.gz`) とソースの束 (`fm-audio-sources.tar.gz`) と `fm-audio-assets.manifest.json`・**CSP と Worklet の実測用の小さな試験用の WASM** (音を 1 つ出す) | なし | ★  ✅ 2026-11-14 (RAG-System `0d0b1bf8`。レビュー役の指摘 A1〜A7 を直した。試験 112 件・CSP の実測 13 項目・同じバイトでの再現・ソースの束の単独の再ビルドを確かめた。記録は `fm-music-viewer-f0-2026-11-14.md`) |
 | F1 | ui-kit に kind (`fmMusic` `fmMusicShared`) と拡張子を足し、Release を切る。RAG-System の取り込み (`fileIconRules`・manifest の版)。**Release の前に利用者の許可を確認** | なし | ★ |  |
 | F4 | リズムの代替サンプル: 合成スクリプト・ROM 互換イメージ (CC0)・任意の `ym2608_adpcm_rom.bin` の置き換えの口・画面の注記 | F0 | ★ |  |
 | F2 | PMD (§6 で 5 つに分ける)。F2a 98fmplayer のコアのラッパー・状態 API・再サンプル・オフラインの進め ・F2b 再生の骨組み (Worker / Worklet / `PlaybackAnchor` / 無音の時計 / secure context) ・F2c 画面 (FMDSP 風・音色パネル・ミュート/ソロ・キー・i18n・テーマ) ・F2d 付属ファイルと `Registry.tsx` の行 (`.m` の `sniff`) ・F2e チップの選び (libopna と ymfm の比較・LFO/SSG-EG・ADPCM) と PMD の欠け (PPS・P86・PPZ8・外部音色) | F0, F1, F4 | ★ (F2a・F2b・F2e) |  |
