@@ -2,7 +2,13 @@
 //! search, the windows. It speaks the router's routes the index uses
 //! (`capabilities`, windows, embeddings, chat, OCR, faces, CLIP, transcription)
 //! with answers a test sets, and keeps a log of what was asked and how (class,
-//! window).
+//! window, end user).
+//!
+//! Its token is the app's (`air_`): a short token (`airs_`) is no token to it,
+//! as to AI-Router since the chat left it (ai-router-end-user-s2a-2026-11-14.md).
+//! A request names the user it is for in `X-AI-End-User`; the compatible chat
+//! refuses a name AI-Router would (`400 invalid_end_user`), and the routes that
+//! do not read the header (transcription, as AI-Router's) take it as it comes.
 
 use axum::extract::{Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -24,6 +30,8 @@ pub struct Asked {
     pub class: Option<String>,
     /// `X-AI-Window`.
     pub window: Option<String>,
+    /// `X-AI-End-User`, as it came.
+    pub end_user: Option<String>,
     /// How many inputs it carried (texts, images).
     pub inputs: usize,
 }
@@ -42,15 +50,14 @@ pub struct Script {
     pub lose_windows: bool,
     /// Every call under a window answers with this status.
     pub fail_with: Option<u16>,
+    /// The router's code in that answer (`upstream_error` when none).
+    pub fail_code: Option<String>,
     pub caption: String,
     pub transcript: String,
     pub asked: Vec<Asked>,
     pub opened: Vec<String>,
     pub closed: Vec<String>,
     pub renewals: usize,
-    /// The end users the short tokens were made for, and the short tokens a call was made under.
-    pub short_tokens_made: Vec<String>,
-    pub short_tokens_used: Vec<String>,
     next_window: usize,
 }
 
@@ -66,14 +73,13 @@ impl Script {
             yield_windows: false,
             lose_windows: false,
             fail_with: None,
+            fail_code: None,
             caption: "a cat on a sofa".to_string(),
             transcript: "hello world".to_string(),
             asked: Vec::new(),
             opened: Vec::new(),
             closed: Vec::new(),
             renewals: 0,
-            short_tokens_made: Vec::new(),
-            short_tokens_used: Vec::new(),
             next_window: 0,
         }
     }
@@ -128,7 +134,6 @@ impl FakeRouter {
         let script = Arc::new(Mutex::new(Script::new()));
         let app = axum::Router::new()
             .route("/v1/capabilities", get(capabilities_route))
-            .route("/v1/session-tokens", post(session_token_route))
             .route("/v1/embeddings", post(embeddings_route))
             .route("/v1/windows", post(open_window_route))
             .route("/v1/windows/:id/renew", post(renew_route))
@@ -160,7 +165,7 @@ type Shared = State<Arc<Mutex<Script>>>;
 
 fn note(script: &Mutex<Script>, route: &str, headers: &HeaderMap, inputs: usize) {
     let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok()).map(str::to_string);
-    script.lock().asked.push(Asked { route: route.to_string(), class: header("x-ai-priority"), window: header("x-ai-window"), inputs });
+    script.lock().asked.push(Asked { route: route.to_string(), class: header("x-ai-priority"), window: header("x-ai-window"), end_user: header("x-ai-end-user"), inputs });
 }
 
 fn error(status: u16, code: &str) -> Response {
@@ -170,11 +175,9 @@ fn error(status: u16, code: &str) -> Response {
 /// The call is refused unless it is allowed: a token, and for a background
 /// call a window the router gave.
 fn refused(script: &Mutex<Script>, headers: &HeaderMap) -> Option<Response> {
-    // The app's token, or a short token the router made for a user of the app.
+    // The app's token and no other: a user is named in `X-AI-End-User`, not by a token of their own.
     let bearer = headers.get("authorization").and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or_default();
-    if bearer.starts_with("airs_") {
-        script.lock().short_tokens_used.push(bearer.to_string());
-    } else if bearer != TOKEN {
+    if bearer != TOKEN {
         return Some(error(401, "invalid_token"));
     }
     let batch = headers.get("x-ai-priority").and_then(|value| value.to_str().ok()) == Some("batch");
@@ -183,17 +186,7 @@ fn refused(script: &Mutex<Script>, headers: &HeaderMap) -> Option<Response> {
     if batch && !window.is_some_and(|window| script.opened.iter().any(|opened| opened == window) && !script.closed.iter().any(|closed| closed == window)) {
         return Some(error(429, "window_required"));
     }
-    script.fail_with.map(|status| error(status, "upstream_error"))
-}
-
-/// `POST /v1/session-tokens`: a short token for the user the app names; only the app's token makes one.
-async fn session_token_route(State(script): Shared, headers: HeaderMap, Json(body): Json<Value>) -> Response {
-    if headers.get("authorization").and_then(|value| value.to_str().ok()) != Some(&format!("Bearer {TOKEN}")) {
-        return error(403, "session_token_not_allowed");
-    }
-    let end_user = body["end_user"].as_str().unwrap_or_default().to_string();
-    script.lock().short_tokens_made.push(end_user.clone());
-    Json(json!({"token": format!("airs_{end_user}"), "end_user": end_user, "expires_at": crate::common::util::unix_now_secs_i64() + 1800, "ttl_seconds": 1800})).into_response()
+    script.fail_with.map(|status| error(status, script.fail_code.as_deref().unwrap_or("upstream_error")))
 }
 
 async fn capabilities_route(State(script): Shared, headers: HeaderMap) -> Response {
@@ -263,8 +256,19 @@ async fn chat_route(State(script): Shared, headers: HeaderMap, Json(body): Json<
     if let Some(refusal) = refused(&script, &headers) {
         return refusal;
     }
+    // AI-Router's reading of the header: a name it cannot read is refused, not left out.
+    if headers.get("x-ai-end-user").is_some_and(|value| !is_end_user_name(value)) {
+        return error(400, "invalid_end_user");
+    }
     let _ = body;
     Json(json!({"choices": [{"message": {"role": "assistant", "content": script.lock().caption.clone()}, "finish_reason": "stop"}]})).into_response()
+}
+
+/// AI-Router's rule of a name in `X-AI-End-User` (`tokens::end_user_name`): visible ASCII
+/// (the header is read as text), 1 to 256 characters once trimmed, no control character.
+fn is_end_user_name(value: &axum::http::HeaderValue) -> bool {
+    let Ok(name) = value.to_str().map(str::trim) else { return false };
+    !name.is_empty() && name.chars().count() <= 256 && !name.chars().any(char::is_control)
 }
 
 /// How many parts named `field` a multipart body carries.

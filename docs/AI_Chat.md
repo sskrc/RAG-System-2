@@ -15,6 +15,8 @@ AI 機能全体 (RAG インデックス・AI-Router への接続・写真 AI) �
 
 RAG-System が直に AI-Router を使うのは、チャットのターンの外です: 索引 (埋め込み・キャプション・OCR・文字起こし)、写真 (顔・CLIP)、ジョブ (変換・高解像度化・分離)、音声入力の文字起こしと読み上げ、画像を読めないモデルのための画像の説明。
 
+音声入力の文字起こしと画像の説明は、利用者ごとのトークンを持たず、アプリのトークン (`air_…`) で頼みます。誰のための呼び出しかは、そのたびに `X-AI-End-User: rag-user-<uid>` で名乗ります (`ai_chat/router_user.rs`。名は ASCII の `rag-user-` と uid の数字だけで、AI-Router が読める形に必ずなります)。AI-Router は、互換のチャット (画像の説明) では、行の枠をトークンの中でこの名ごとに順に回します。文字起こしはヘッダーを読まないので、名乗りは何も変えません。AI-Router の上限 (`429` の `too_many_running`・`rate_limited`・`queue_full`) は利用者ごとではなくアプリのトークンのもので、このサーバーの全員で分け合います。画面には「このサーバーの AI-Router への要求が上限に達しています」と出ます。記録は [ai-router-end-user-s2a-2026-11-14.md](AI/prs/ai-router-end-user-s2a-2026-11-14.md) です。
+
 ## チャットサーバーで動くターン
 
 記録は [ai-chat-turns-s3-2026-11-13.md](AI/prs/ai-chat-turns-s3-2026-11-13.md)。線の上の取り決めは ai-chat の `docs/chat-protocol.md` です。

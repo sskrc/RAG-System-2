@@ -498,7 +498,7 @@ mod guards {
     /// AI-Router's id of a file.
     #[test]
     fn the_old_road_of_the_turns_does_not_come_back() {
-        let gone = regex::Regex::new(r"\b(router_turn|router_files|router_cards|router_screen|router_tests|fake_turns|FakeTurns|ROUTER_CARD_KIND|router_card|router_file|set_router_file|for_router_turn|router_model_rows|default_router_model|router_offers)\b|ai_router_client::turns|builtin:files|builtin:photos").unwrap();
+        let gone = regex::Regex::new(r"\b(router_turn|router_files|router_cards|router_screen|router_tests|fake_turns|FakeTurns|ROUTER_CARD_KIND|router_card|router_file|set_router_file|for_router_turn|router_model_rows|default_router_model|router_offers)\b|ai_router_client::turns|builtin:files|builtin:photos|ai_router_client::session_tokens|\bRouterSessions\b|\bSessionTokenRequest\b|\bsession_token_trouble\b").unwrap();
         let mut found = Vec::new();
         for (relative, file) in rust_sources_all() {
             // This test names them.
@@ -524,6 +524,22 @@ mod guards {
         let found = production_hits(r"ai_router_client|router_line\(", &["src/ai_chat/voice.rs", "src/ai_chat/router_vision.rs", "src/ai_chat/router_user.rs"]);
         let in_chat: Vec<&String> = found.iter().filter(|hit| hit.starts_with("src/ai_chat/")).collect();
         assert!(in_chat.is_empty(), "{in_chat:?}");
+    }
+
+    /// A call the chat makes of AI-Router for a user is made through `router_line`, which
+    /// names the user (`X-AI-End-User`): the chat never builds a client of the app's own
+    /// for it, which names no one, and so would count the call as the app's and not the
+    /// user's. The only files that name a router client are the two that call it, and
+    /// `router_user.rs` that makes it.
+    #[test]
+    fn the_chat_asks_ai_router_in_a_users_name_and_never_in_the_apps() {
+        let found = production_hits(r"\brouter_client\(|\bRouterClient::of\(|\bclients\.ai\b|\bClients::ai_with\b", &[]);
+        let in_chat: Vec<&String> = found.iter().filter(|hit| hit.starts_with("src/ai_chat/")).collect();
+        assert!(in_chat.is_empty(), "{in_chat:?}");
+        let made = production_hits(r"\brouter_client_for\(", &[]);
+        let outside: Vec<&String> = made.iter().filter(|hit| hit.starts_with("src/ai_chat/") && !hit.starts_with("src/ai_chat/router_user.rs:")).collect();
+        assert!(outside.is_empty(), "{outside:?}");
+        assert!(made.iter().any(|hit| hit.starts_with("src/ai_chat/router_user.rs:")), "the one place that makes it is found: {made:?}");
     }
 
     /// The chat server's providers this app's policy may name are the contract's.

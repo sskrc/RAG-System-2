@@ -24,8 +24,6 @@ pub struct ServerState {
     pub(super) voice_inputs: super::voice::VoiceInputs,
     /// The users' short tokens at the chat server: what their turns run under.
     pub(super) user_tokens: Arc<crate::services::chat_server::UserTokens>,
-    /// AI-Router's short tokens made for the users (voice input, a picture's words).
-    pub(super) router_sessions: super::router_user::RouterSessions,
     /// What a card's click said when it failed to run, for the turn that follows.
     pub(super) failed_clicks: super::chat_cards::FailedClicks,
 }

@@ -50,7 +50,7 @@ pub(super) async fn describe(state: &ServerChat, uid: u32, bytes: &[u8], mime: &
         .capabilities()
         .and_then(|capabilities| vision_model(capabilities, prefer))
         .ok_or_else(|| "画像を読めるモデルが AI-Router にありません".to_string())?;
-    let asker = super::router_user::router_line(state, &uid.to_string()).await?;
+    let asker = super::router_user::router_line(state, uid)?;
     let url = format!("data:{mime};base64,{}", base64::Engine::encode(&STANDARD, bytes));
     let message = json!({"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": url}}]});
     asker

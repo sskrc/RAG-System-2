@@ -396,17 +396,35 @@ async fn a_call_that_comes_twice_is_run_once() {
     assert_eq!(fake.script.lock().answers.iter().filter(|(id, _)| id == "c1").count(), 1);
 }
 
-/// What is asked of AI-Router for a user (a picture's words, voice input) is
-/// asked under AI-Router's own short token for that user, or not at all.
+/// What is asked of AI-Router for a user (a picture's words) is asked with the app's token for
+/// AI-Router and the user in `X-AI-End-User`: each call names its own user, the chat server's
+/// token never goes there, and a call that is refused is told in words.
 #[tokio::test]
-async fn the_short_token_is_the_only_way_to_the_user_scoped_calls_too() {
+async fn a_pictures_words_are_asked_in_the_name_of_the_user_it_is_for() {
     let (fake, state, _session) = fresh().await;
     let capabilities: ai_router_client::Capabilities = serde_json::from_value(crate::services::fake_router::llm_capabilities()).unwrap();
     state.liveness.set_router(crate::services::ai_router::RouterState::answered(&fake.url, capabilities));
-    fake.script.lock().session_token_refusal = Some((403, Some("session_token_not_allowed")));
+    for uid in [BOB, 1001, BOB] {
+        super::router_vision::describe(&state, uid, b"png", "image/png", "what", Some("gemma")).await.unwrap();
+    }
+    {
+        let script = fake.script.lock();
+        let named: Vec<Option<&str>> = script.chat_end_users.iter().map(|name| name.as_deref()).collect();
+        assert_eq!(named, [Some(format!("rag-user-{BOB}").as_str()), Some("rag-user-1001"), Some(format!("rag-user-{BOB}").as_str())], "each call names its own user, not the one before");
+        assert!(script.seen.iter().filter(|(route, _)| route == "chat/completions").all(|(_, token)| token == ROUTER_TOKEN), "the app's token for AI-Router");
+        assert!(script.seen.iter().all(|(route, _)| !route.starts_with("session-tokens")), "no token is made for a user: {:?}", script.seen);
+    }
+
+    // The router's limits are the app token's, shared by the server's users: the words say so, with the code.
+    for code in ["too_many_running", "rate_limited", "queue_full"] {
+        fake.script.lock().chat_refusal = Some((429, code));
+        let error = super::router_vision::describe(&state, BOB, b"png", "image/png", "what", Some("gemma")).await.unwrap_err();
+        assert!(error.contains(code) && error.contains("上限") && error.contains("しばらく"), "{error}");
+    }
+    // A router that cannot read the name says so, and nothing is made of it.
+    fake.script.lock().chat_refusal = Some((400, "invalid_end_user"));
     let error = super::router_vision::describe(&state, BOB, b"png", "image/png", "what", Some("gemma")).await.unwrap_err();
-    assert!(error.contains("session_token_not_allowed"), "{error}");
-    assert!(fake.script.lock().chats.is_empty(), "the description is not asked of the router under the app's token");
+    assert!(error.contains("invalid_end_user") && error.contains("利用者"), "{error}");
 }
 
 /// A turn that kept nothing (its stream was lost) is read from the rows' text,
@@ -788,7 +806,8 @@ async fn a_picture_is_described_by_the_routers_model() {
     assert_eq!(words, "赤い四角です");
     let asked = fake.script.lock().chats[0].clone();
     assert_eq!(asked["model"], "gemma");
-    assert!(fake.script.lock().seen.contains(&("chat/completions".to_string(), format!("airs_{BOB}"))), "asked under AI-Router's short token of the user, not the chat server's");
+    assert!(fake.script.lock().seen.contains(&("chat/completions".to_string(), ROUTER_TOKEN.to_string())), "asked with AI-Router's token, not the chat server's");
+    assert_eq!(fake.script.lock().chat_end_users, [Some(format!("rag-user-{BOB}"))], "for the user the picture is of");
     assert_eq!(asked["messages"][0]["content"][0]["text"], "何が写っていますか");
     assert!(asked["messages"][0]["content"][1]["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,"));
 }

@@ -38,6 +38,74 @@ pub fn router_client(clients: &crate::common::http::Clients, url: &str, token: &
     RouterClient::of(&clients.ai, url, token)
 }
 
+/// The most characters AI-Router reads of a name in `X-AI-End-User`.
+pub const END_USER_MAX_CHARS: usize = 256;
+
+/// The prefix of every name this server gives AI-Router for one of its users, so a
+/// name is one of ours when AI-Router's tables are read, and never a bare number.
+const END_USER_PREFIX: &str = "rag-user-";
+
+/// A user as AI-Router is told of them (`X-AI-End-User`): the user the call is for,
+/// among those the app's one token asks for. AI-Router reads it to give a place in its
+/// queues to each user in turn (the compatible chat, as AI-Router's own
+/// documentation says; the other routes take the header and leave it unread). It is a
+/// name in the form AI-Router takes, or it is not made: a name is never mended (a
+/// character taken out, a space trimmed) into one, since two users could be mended
+/// into the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EndUser(String);
+
+impl EndUser {
+    /// `name` as it is, when AI-Router would read it as it is: 1 to
+    /// [`END_USER_MAX_CHARS`] characters, visible ASCII (the header is read as text, and
+    /// a name of any script goes in the body), with no space or other white space at either
+    /// end and no control character.
+    pub fn parse(name: &str) -> Result<Self, &'static str> {
+        if name.is_empty() {
+            return Err("the name is empty");
+        }
+        if name.chars().count() > END_USER_MAX_CHARS {
+            return Err("the name is too long");
+        }
+        if name.trim() != name {
+            return Err("the name has white space at an end");
+        }
+        if !name.chars().all(|character| character == ' ' || character.is_ascii_graphic()) {
+            return Err("the name is not visible ASCII");
+        }
+        Ok(Self(name.to_string()))
+    }
+
+    /// The user `uid` of this server, as `rag-user-<uid>`: a number alone is not a name AI-Router can
+    /// tell from another app's. The same rule as any name's ([`Self::parse`]) is applied, so what
+    /// is sent is what was checked; a number always passes it (10 decimal digits at most).
+    pub fn of_uid(uid: u32) -> Result<Self, &'static str> {
+        Self::parse(&format!("{END_USER_PREFIX}{uid}"))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn header(&self) -> reqwest::header::HeaderMap {
+        let mut headers = reqwest::header::HeaderMap::new();
+        // The name is visible ASCII, which a header value takes: a name that cannot be one is not sent.
+        if let Ok(value) = reqwest::header::HeaderValue::from_str(self.as_str()) {
+            headers.insert(reqwest::header::HeaderName::from_static(ai_router_client::extensions::END_USER), value);
+        }
+        headers
+    }
+}
+
+/// The client of AI-Router at `url`, asked with the app's `token` for `user`: every call
+/// it makes carries `user` in `X-AI-End-User`, and no other name. It is made for the one
+/// user and not kept (a call asks for its user again), so it cannot be used for another.
+/// The error is why no client could be made; `None` when the address or the token is blank.
+pub fn router_client_for(url: &str, token: &str, user: &EndUser) -> Result<Option<RouterClient>, String> {
+    let http = crate::common::http::Clients::ai_with(user.header())?;
+    Ok(RouterClient::of(&http, url, token))
+}
+
 /// What the last round found of AI-Router.
 #[derive(Debug, Clone)]
 pub struct RouterState {
@@ -456,6 +524,58 @@ mod tests {
     use serde_json::{json, Value};
     use std::sync::Arc;
     use std::time::Duration;
+
+    /// A name is taken as it is, when AI-Router would read it as it is, or not at all: never
+    /// mended (two users mended into one name would share a place in the queue and, of the
+    /// files, a holder).
+    #[test]
+    fn a_name_is_taken_as_it_is_or_not_at_all() {
+        let long = "a".repeat(END_USER_MAX_CHARS);
+        for name in ["rag-user-1", "a b", "a/b", "x", "0", long.as_str()] {
+            assert_eq!(EndUser::parse(name).as_ref().map(EndUser::as_str), Ok(name), "{name:?}");
+        }
+        let too_long = "a".repeat(END_USER_MAX_CHARS + 1);
+        for name in ["", " ", " a", "a ", "\ta", "a\n", "a\nb", "a\r\nX-Other: 1", "a\0b", "a\u{7f}", "太郎", "é", "a\u{a0}", "\u{a0}a", "a\u{200b}b", too_long.as_str()] {
+            assert!(EndUser::parse(name).is_err(), "{name:?} is not a name AI-Router reads as it is");
+        }
+        assert_eq!(EndUser::parse("").unwrap_err(), "the name is empty");
+    }
+
+    /// A user of ours is a valid name, whatever the number, and two users are two names:
+    /// `1` is not `11`, and a number is never a bare name.
+    #[test]
+    fn a_user_of_ours_is_a_valid_name_of_its_own() {
+        for uid in [0, 1, 11, 1000, 65_534, u32::MAX] {
+            let user = EndUser::of_uid(uid).unwrap();
+            assert_eq!(EndUser::parse(user.as_str()).as_ref(), Ok(&user), "{uid}");
+            assert_eq!(user.as_str(), format!("rag-user-{uid}"));
+        }
+        assert_ne!(EndUser::of_uid(1).unwrap(), EndUser::of_uid(11).unwrap());
+        assert!(EndUser::of_uid(1000).unwrap().as_str().chars().any(|c| c.is_ascii_alphabetic()), "not a bare number");
+    }
+
+    /// A client for a user names that user in every call it makes and no other, whatever calls
+    /// were made for others before; the token is the app's and nothing else is sent in its place.
+    /// A blank address or token is no client (not an error).
+    #[tokio::test]
+    async fn a_client_for_a_user_names_that_user_in_every_call() {
+        let router = crate::services::fake_router::FakeRouter::start().await;
+        let options = ai_router_client::CallOptions::class(ai_router_client::LeaseClass::Interactive);
+        let (a, b) = (EndUser::of_uid(1000).unwrap(), EndUser::of_uid(1001).unwrap());
+        let for_a = router_client_for(&router.url, crate::services::fake_router::TOKEN, &a).unwrap().unwrap();
+        let for_b = router_client_for(&router.url, crate::services::fake_router::TOKEN, &b).unwrap().unwrap();
+        for_a.clip_text(&["x".to_string()], None, &options).await.unwrap();
+        for_b.clip_text(&["x".to_string()], None, &options).await.unwrap();
+        for_a.clip_text(&["y".to_string()], None, &options).await.unwrap();
+        let named: Vec<Option<String>> = router.asked("clip_text").into_iter().map(|asked| asked.end_user).collect();
+        assert_eq!(named, [Some(a.as_str().to_string()), Some(b.as_str().to_string()), Some(a.as_str().to_string())]);
+        // The app's own client, which names no one, names no one.
+        let app = router_client(&crate::common::http::Clients::new(None).unwrap(), &router.url, crate::services::fake_router::TOKEN).unwrap();
+        app.clip_text(&["z".to_string()], None, &options).await.unwrap();
+        assert_eq!(router.asked("clip_text").last().unwrap().end_user, None);
+        assert!(router_client_for("", "air_x", &a).unwrap().is_none() && router_client_for(&router.url, "  ", &a).unwrap().is_none());
+        assert!(!format!("{for_a:?}").contains(crate::services::fake_router::TOKEN), "the token is not printed");
+    }
 
     /// What a router answers `GET /v1/capabilities` with, to a token it knows.
     fn answer(services: Value, rows: Value) -> Value {

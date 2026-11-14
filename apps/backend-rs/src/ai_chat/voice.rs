@@ -99,9 +99,9 @@ pub(crate) async fn transcribe_voice(state: &ServerChat, uid: u32, recording: Ve
     let audio = tokio::fs::read(flac.path()).await.map_err(|error| VoiceRefusal::Failed(error.to_string()))?;
     drop(flac);
 
-    // The router puts it before the index (`interactive`) under this user's
-    // name, and whisper's model is its to load.
-    let router = super::router_user::router_line(state, &uid.to_string()).await.map_err(VoiceRefusal::Failed)?;
+    // The router puts it before the index (`interactive`), the call naming this user
+    // (`X-AI-End-User`), and whisper's model is its to load.
+    let router = super::router_user::router_line(state, uid).map_err(VoiceRefusal::Failed)?;
     let started = Instant::now();
     let result = router.transcribe(Upload::bytes("voice.flac", audio), None, &CallOptions::class(ai_router_client::LeaseClass::Interactive)).await;
     tracing::info!(uid, audio_seconds = seconds, elapsed_ms = started.elapsed().as_millis() as u64, ok = result.is_ok(), "voice input transcribed");
@@ -109,7 +109,7 @@ pub(crate) async fn transcribe_voice(state: &ServerChat, uid: u32, recording: Ve
         if error.is_temporary() || matches!(error.code(), Some("busy" | "model_busy" | "rows_busy" | "model_down")) {
             VoiceRefusal::RouterBusy(super::router_user::router_trouble(&error))
         } else {
-            VoiceRefusal::Failed(format!("transcription failed: {error}"))
+            VoiceRefusal::Failed(super::router_user::router_trouble(&error))
         }
     })?;
     Ok(VoiceTranscript { text: result.text.trim().to_string(), language: result.language.unwrap_or_default() })
@@ -171,7 +171,7 @@ mod tests {
         let asked = fake.asked("transcribe");
         assert_eq!(asked.len(), 1);
         assert_eq!(asked[0].class.as_deref(), Some("interactive"), "before the index");
-        assert_eq!(fake.script.lock().short_tokens_used, ["airs_1000"], "under the user's short token, not the app's");
+        assert_eq!(asked[0].end_user.as_deref(), Some("rag-user-1000"), "named as the user it is for, under the app's token");
         // Refused or answered, no audio is left behind (the other tests of
         // this module write none: they are refused before a file is made).
         assert!(transcribe_voice(&state, 1000, webm(65.0)).await.is_err());
@@ -179,10 +179,11 @@ mod tests {
         assert_eq!(scratch_files(), 0, "no audio is left behind");
     }
 
-    /// A router that will not make the user's short token is not asked to
-    /// transcribe, whatever the reason (ai-router-finishing-2026-11-01.md).
+    /// One user's recording is asked in that user's name and no other's: two users, one after
+    /// the other and at once, each under their own (the app's token is the only token there is:
+    /// the stand-in takes no other), and a name AI-Router would not read is never sent.
     #[tokio::test]
-    async fn a_router_that_will_not_make_the_short_token_is_not_asked_to_transcribe() {
+    async fn each_recording_is_asked_in_the_name_of_its_own_user() {
         let _alone = SERIAL.lock().await;
         if !crate::common::converter::installed("ffmpeg") {
             crate::common::converter::skipped("no ffmpeg");
@@ -190,13 +191,43 @@ mod tests {
         }
         let fake = FakeRouter::start().await;
         let state = chat_with_router(&fake, &[("whisper", "whisper", None)]);
-        // A token that is itself short may not make another: the router says no.
-        state.app.settings.save(&crate::common::settings::SettingsLayer { ai_router_token: Some("airs_x".to_string()), ..Default::default() }).unwrap();
+        transcribe_voice(&state, 1000, webm(1.0)).await.unwrap();
+        transcribe_voice(&state, 1001, webm(1.0)).await.unwrap();
+        let (a, b) = tokio::join!(transcribe_voice(&state, 7, webm(1.0)), transcribe_voice(&state, 4_294_967_295, webm(1.0)));
+        a.unwrap();
+        b.unwrap();
+        let mut names: Vec<Option<String>> = fake.asked("transcribe").into_iter().map(|asked| asked.end_user).collect();
+        assert_eq!(&names[..2], [Some("rag-user-1000".to_string()), Some("rag-user-1001".to_string())], "in order, each its own");
+        names.drain(..2);
+        names.sort();
+        assert_eq!(names, [Some("rag-user-4294967295".to_string()), Some("rag-user-7".to_string())], "at once, none takes the other's");
+    }
+
+    /// A token AI-Router does not take is told in words (never the token, or the router's
+    /// address), and nothing is transcribed.
+    #[tokio::test]
+    async fn a_token_the_router_refuses_is_told_in_words_without_the_token() {
+        let _alone = SERIAL.lock().await;
+        if !crate::common::converter::installed("ffmpeg") {
+            crate::common::converter::skipped("no ffmpeg");
+            return;
+        }
+        let fake = FakeRouter::start().await;
+        let state = chat_with_router(&fake, &[("whisper", "whisper", None)]);
+        state
+            .app
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
+                ai_router_url: Some(fake.url.clone()),
+                ai_router_token: Some("air_not_the_token".to_string()),
+                whisper_transcription_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
         match transcribe_voice(&state, 1000, webm(1.0)).await {
-            Err(VoiceRefusal::Failed(words)) => assert!(words.contains("session_token") || words.contains("トークン"), "{words}"),
+            Err(VoiceRefusal::Failed(words)) => assert!(words.contains("トークンを受け付けません") && !words.contains("air_not_the_token") && !words.contains(&fake.url), "{words}"),
             other => panic!("{:?}", other.map(|words| words.text)),
         }
-        assert!(fake.asked("transcribe").is_empty(), "nothing was asked under another token");
     }
 
     fn scratch_files() -> usize {
@@ -238,6 +269,14 @@ mod tests {
 
         fake.script.lock().fail_with = Some(429);
         assert!(matches!(transcribe_voice(&state, 1002, webm(1.0)).await, Err(VoiceRefusal::RouterBusy(_))));
+        // The router's limits are the app token's, shared by every user of this server: said so.
+        for code in ["too_many_running", "rate_limited", "queue_full"] {
+            fake.script.lock().fail_code = Some(code.to_string());
+            match transcribe_voice(&state, 1002, webm(1.0)).await {
+                Err(VoiceRefusal::RouterBusy(words)) => assert!(words.contains(code) && words.contains("上限") && words.contains("しばらく"), "{words}"),
+                other => panic!("{code}: {:?}", other.map(|words| words.text)),
+            }
+        }
     }
 
     #[tokio::test]

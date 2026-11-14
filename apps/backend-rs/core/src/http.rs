@@ -123,6 +123,15 @@ impl Clients {
         })
     }
 
+    /// A client of the AI kind ([`Self::ai`]) that puts `headers` on every request it
+    /// makes: for a caller that names, with each request, who it is for (AI-Router's
+    /// `X-AI-End-User`, which its client has no place to give). A client of its own is
+    /// made for the one caller and not kept, so what it carries cannot reach another's
+    /// request.
+    pub fn ai_with(headers: HeaderMap) -> Result<reqwest::Client, String> {
+        base_builder().default_headers(headers).build().map_err(|error| format!("failed to build the AI HTTP client: {error}"))
+    }
+
     /// [`Self::new`] with the token of the environment.
     pub fn from_env() -> Result<Self, String> {
         Self::new(internal_api_token_from_env().as_deref())
@@ -1159,6 +1168,36 @@ fn last() {
         assert!(internal_token_headers(Some("   ")).is_empty());
     }
 
+    /// The AI client that carries headers puts them on every request and only on those
+    /// of its own: the shared AI client, and a client made for another caller, carry none of them.
+    #[tokio::test]
+    async fn an_ai_client_with_headers_carries_them_and_the_shared_one_does_not() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let seen = std::sync::Arc::new(parking_lot::Mutex::new(Vec::<String>::new()));
+        let kept = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut request = vec![0u8; 4096];
+                let read = stream.read(&mut request).await.unwrap_or(0);
+                kept.lock().push(String::from_utf8_lossy(&request[..read]).to_ascii_lowercase());
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+            }
+        });
+        let mut headers = HeaderMap::new();
+        headers.insert(HeaderName::from_static("x-ai-end-user"), HeaderValue::from_static("rag-user-1"));
+        let named = Clients::ai_with(headers).unwrap();
+        let other = Clients::ai_with(HeaderMap::new()).unwrap();
+        named.get(&url).send().await.unwrap();
+        named.get(&url).send().await.unwrap();
+        other.get(&url).send().await.unwrap();
+        Clients::new(None).unwrap().ai.get(&url).send().await.unwrap();
+        let seen = seen.lock();
+        let carried: Vec<bool> = seen.iter().map(|request| request.contains("x-ai-end-user: rag-user-1")).collect();
+        assert_eq!(carried, [true, true, false, false], "{seen:?}");
+    }
+
     /// The variables of a proxy, set for the process that runs
     /// [`the_clients_read_no_proxy_from_the_environment`]'s other half.
     const PROXY_VARIABLES: [&str; 6] = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"];
@@ -1214,7 +1253,7 @@ fn last() {
         let said = format!("{}{}", String::from_utf8_lossy(&ran.stdout), String::from_utf8_lossy(&ran.stderr));
         assert!(ran.status.success() && said.contains("1 passed"), "the other half failed:\n{said}");
         assert_eq!(proxy_hits.load(Ordering::SeqCst), 0, "a client went to the environment's proxy:\n{said}");
-        assert_eq!(target_hits.load(Ordering::SeqCst), 7, "every client reached the server it asked:\n{said}");
+        assert_eq!(target_hits.load(Ordering::SeqCst), 8, "every client reached the server it asked:\n{said}");
     }
 
     /// The other half of [`the_clients_read_no_proxy_from_the_environment`]:
@@ -1224,7 +1263,8 @@ fn last() {
     async fn the_clients_in_an_environment_with_a_proxy() {
         let Ok(target) = std::env::var(TARGET_VARIABLE) else { return };
         let clients = Clients::new(Some("full-token")).unwrap();
-        for client in [&clients.ai, &clients.backend, &clients.support, &clients.office, &clients.external, &clients.identity] {
+        let named = Clients::ai_with(HeaderMap::new()).unwrap();
+        for client in [&clients.ai, &named, &clients.backend, &clients.support, &clients.office, &clients.external, &clients.identity] {
             let response = client.get(&target).send().await.expect("the server it asks, not the environment's proxy");
             assert_eq!(response.status(), reqwest::StatusCode::OK);
         }

@@ -6,9 +6,10 @@
 //! token is its user's, and skips confirmations only when it was made to). It
 //! plays the script a test gives it, and keeps what it was asked.
 //!
-//! The same stand-in answers the two calls this app makes of AI-Router for a
-//! user (a chat completion that describes a picture, and AI-Router's own short
-//! token for it), told apart by the token: a test points both settings at it.
+//! The same stand-in answers the call this app makes of AI-Router for a user (a
+//! chat completion that describes a picture), told apart by the token (AI-Router's
+//! app token, `air_`, with the user in `X-AI-End-User`: the chat server's token
+//! is no token of AI-Router's): a test points both settings at it.
 
 use axum::body::Body;
 use axum::extract::{Multipart, Path, Query, State};
@@ -96,6 +97,10 @@ pub(super) struct Script {
     /// The bodies of the chat completions asked of it, and what it says to them.
     pub chats: Vec<Value>,
     pub chat_text: String,
+    /// The `X-AI-End-User` of each of them, as it came.
+    pub chat_end_users: Vec<Option<String>>,
+    /// What the completions are refused with (the status and the router's code).
+    pub chat_refusal: Option<(u16, &'static str)>,
     pub capabilities: Value,
     next_turn: usize,
     next_file: usize,
@@ -401,14 +406,27 @@ async fn stream_route(State(shared): State<Shared>, Path(id): Path<String>, head
     Response::builder().header("content-type", "text/event-stream").header("x-turn-id", id).body(Body::from_stream(stream)).unwrap()
 }
 
-/// AI-Router's compatible chat, asked for a picture's words under AI-Router's short token.
+/// AI-Router's compatible chat, asked for a picture's words with the app's token for AI-Router,
+/// the user named in `X-AI-End-User`.
 async fn chat_route(State(shared): State<Shared>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
-    let text = {
-        let mut script = shared.script.lock();
-        script.seen.push(("chat/completions".to_string(), bearer(&headers)));
-        script.chats.push(body);
-        script.chat_text.clone()
-    };
+    let token = bearer(&headers);
+    let end_user = headers.get("x-ai-end-user");
+    let mut script = shared.script.lock();
+    script.seen.push(("chat/completions".to_string(), token.clone()));
+    if token != ROUTER_TOKEN {
+        return error(401, "invalid_token");
+    }
+    script.chat_end_users.push(end_user.and_then(|value| value.to_str().ok()).map(str::to_string));
+    // AI-Router's reading of the header: a name it cannot read is refused, not left out.
+    let readable = |value: &axum::http::HeaderValue| value.to_str().map(str::trim).is_ok_and(|name| !name.is_empty() && name.chars().count() <= 256 && !name.chars().any(char::is_control));
+    if end_user.is_some_and(|value| !readable(value)) {
+        return error(400, "invalid_end_user");
+    }
+    if let Some((status, code)) = script.chat_refusal {
+        return error(status, code);
+    }
+    script.chats.push(body);
+    let text = script.chat_text.clone();
     Json(json!({"id": "c", "object": "chat.completion", "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]})).into_response()
 }
 
@@ -418,22 +436,16 @@ async fn session_token_route(State(shared): State<Shared>, headers: HeaderMap, J
     script.seen.push(("session-tokens".to_string(), token.clone()));
     let end_user = body["end_user"].as_str().unwrap_or_default().to_string();
     let expires = crate::common::util::unix_now_secs_i64() + 1800;
-    if token != ROUTER_TOKEN && token != TOKEN {
+    if token != TOKEN {
         return if token.starts_with("aics_") { error(403, "session_token_not_allowed") } else { error(401, "invalid_token") };
     }
-    if token == TOKEN {
-        script.token_requests.push(body.clone());
-    }
+    script.token_requests.push(body.clone());
     if let Some((status, code)) = script.session_token_refusal {
         let status = StatusCode::from_u16(status).unwrap();
         return match code {
             Some(code) => (status, Json(json!({"type": "error", "error": {"code": code, "message": code}}))).into_response(),
             None => (status, "not here").into_response(),
         };
-    }
-    // AI-Router's own short token (voice input, a picture's words).
-    if token == ROUTER_TOKEN {
-        return Json(json!({"token": format!("airs_{end_user}"), "end_user": end_user, "expires_at": expires, "ttl_seconds": 1800})).into_response();
     }
     let skips = body["narrow"]["skip_confirmation"] == true;
     if skips && script.capabilities["token"]["skip_confirmation"] != true {
