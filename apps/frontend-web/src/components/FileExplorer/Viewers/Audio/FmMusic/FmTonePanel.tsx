@@ -4,6 +4,7 @@ import { Copy, Download } from 'lucide-react';
 import { copyTextToClipboard } from '@sskrc/ui-kit/utils/clipboard';
 import FmAlgorithmDiagram from './FmAlgorithmDiagram';
 import { algorithmOf } from './fmAlgorithms';
+import { oneLine, savedStem, saveText } from './saveFile';
 import { toneToPmdMml, toneToVopm, tonesToOpmFile } from './fmToneFormats';
 import type { FmBlockState, FmPlayer } from './fmPlayer';
 import type { FmChannelSpec, FmEngineView, FmFourOpTone, FmFrameView, FmSsgTone, FmToneRead } from './fmView';
@@ -23,6 +24,8 @@ interface FmTonePanelProps {
     focus: ToneFocus;
     filename: string;
     onFocusSong(index: number): void;
+    /** A copy was tried (plain HTTP makes a field to copy from and removes it, which takes the focus with it): the viewer takes the focus back. */
+    onCopied(): void;
 }
 
 const LIVE_INTERVAL_MS = 250;
@@ -104,7 +107,7 @@ function useLiveTone(player: FmPlayer, engine: FmEngineView, channelId: string |
     return live;
 }
 
-const FmTonePanel: React.FC<FmTonePanelProps> = ({ player, engine, channels, songTones, focus, filename, onFocusSong }) => {
+const FmTonePanel: React.FC<FmTonePanelProps> = ({ player, engine, channels, songTones, focus, filename, onFocusSong, onCopied }) => {
     const { t } = useTranslation();
     const channelId = focus.kind === 'channel' ? focus.id : null;
     const live = useLiveTone(player, engine, channelId);
@@ -121,19 +124,14 @@ const FmTonePanel: React.FC<FmTonePanelProps> = ({ player, engine, channels, son
     const copy = (format: 'pmd' | 'vopm') => {
         if (!fourOp) return;
         const text = format === 'pmd' ? toneToPmdMml(fourOp, number) : toneToVopm(fourOp, number);
-        void copyTextToClipboard(text).then((ok) => setCopied(ok ? format : null));
+        void copyTextToClipboard(text).then((ok) => {
+            setCopied(ok ? format : null);
+            onCopied();
+        });
     };
     const saveOpm = () => {
-        const entries = songTones.map((tone) => ({ tone, name: `${filename} #${tone.number ?? 0}` }));
-        const blob = new Blob([tonesToOpmFile(entries)], { type: 'text/plain' });
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.download = `${filename.replace(/\.[^.]*$/, '') || 'tones'}.opm`;
-        document.body.appendChild(anchor);
-        anchor.click();
-        document.body.removeChild(anchor);
-        URL.revokeObjectURL(url);
+        const entries = songTones.map((tone) => ({ tone, name: `${oneLine(filename)} #${tone.number ?? 0}` }));
+        saveText(`${savedStem(filename, 'tones')}.opm`, tonesToOpmFile(entries));
     };
 
     const using = (tone: FmFourOpTone): string[] => {

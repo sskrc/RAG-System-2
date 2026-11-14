@@ -160,8 +160,8 @@ const shot = async (_cdp, name) => {
   fs.writeFileSync(path.join(shotsDir, `${name}.png`), Buffer.from(picture.data, 'base64'));
 };
 const probe = (expression) => ev(`window.__probe.${expression}`);
-const setSize = async (width, height, mobile = false) => {
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+const setSize = async (width, height, mobile = false, scale = 1) => {
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile });
   await sleep(250);
 };
 const setReducedMotion = (on) => cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] });
@@ -280,6 +280,27 @@ for (const target of targets) {
     check(`${label}: FM1's tone is open: operators OP1 to OP4, the algorithm's figure, the MML`, await ev(`(() => { const rows = [...document.querySelectorAll('tbody tr')]; return rows.length === 4 && rows[0].textContent.startsWith('OP1') && document.querySelector('svg[role=img]') !== null && /@\\s*\\d+ \\d \\d/.test(document.querySelector('pre[aria-label]')?.textContent || ''); })()`));
     await shot(cdp, `${label.replace('/', '-')}-tone-panel-wide-dark`);
 
+    // ── copying a tone: over plain HTTP the copy makes a field, focuses it and removes it, which takes the focus with it; the keys must still answer
+    await click(cdp, `[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Copy as MML'))`);
+    await sleep(400);
+    await key(cdp, '1', { code: 'Digit1' });
+    await sleep(200);
+    check(`${label}: after a copy the viewer has the focus back: the digit 1 mutes FM1`, (await pressedOf('Mute FM1')) === 'true', await ev(`document.activeElement?.tagName + '.' + (document.activeElement?.className || '').toString().slice(0, 40)`));
+    await key(cdp, '\\', { code: 'Backslash' });
+    await sleep(200);
+
+    // ── the channel list is three tab stops, and Up and Down carry the focus to the next row
+    const stops = await ev(`[...document.querySelectorAll('ul[aria-label] button')].filter((b) => b.tabIndex === 0).map((b) => b.dataset.fmRow + ':' + b.dataset.fmColumn).join(' ')`);
+    check(`${label}: the channel list has three tab stops, the open channel's row`, stops === 'fm1:mute fm1:solo fm1:name', stops);
+    await ev(`document.querySelector('[data-fm-row="fm1"][data-fm-column="solo"]').focus()`);
+    await key(cdp, 'ArrowDown');
+    await sleep(200);
+    const moved = await ev(`document.activeElement?.dataset?.fmRow + ':' + document.activeElement?.dataset?.fmColumn`);
+    check(`${label}: Down moves the focus to the same button of the next row`, moved === 'fm2:solo', moved);
+    await ev(`document.querySelector('[data-fm-row="fm2"][data-fm-column="name"]').focus()`);
+    await key(cdp, 'ArrowUp');
+    await sleep(200);
+
     // ── pause holds the display
     await click(cdp, `document.querySelector('button[aria-label="Pause"]')`);
     await sleep(500);
@@ -289,6 +310,46 @@ for (const target of targets) {
     check(`${label}: a pause holds the position`, held[0] === held[1], held.join(' / '));
     const fell = await probe('readRow(0).segments');
     check(`${label}: and the meters fall to nothing`, fell === 0, String(fell));
+    // the peaks are held a moment and then fall: give them time to fall before looking for a rest
+    await sleep(3500);
+    const restFrom = await probe('draws');
+    await sleep(1500);
+    const restDraws = (await probe('draws')) - restFrom;
+    check(`${label}: after the meters and the spectrum have fallen, nothing is drawn (no canvas is redrawn in 1.5 s)`, restDraws <= 2, `${restDraws} draws`);
+
+    // ── another device pixel ratio with the layout as it is: the canvases are made again, one pixel per device pixel
+    await click(cdp, `document.querySelector('button[aria-label=${JSON.stringify(playLabel)}]')`);
+    await sleep(600);
+    const sizes = () => ev(`[...document.querySelectorAll('canvas[aria-hidden]')].map((c) => ({ css: Number.parseFloat(c.style.width), store: c.width, cssHeight: Number.parseFloat(c.style.height), storeHeight: c.height }))`);
+    const atOne = await sizes();
+    await setSize(1280, 900, false, 2);
+    await sleep(600);
+    const atTwo = await sizes();
+    measured[`${label} device pixel ratio`] = { atOne, atTwo };
+    check(`${label}: at ratio 2 each canvas has twice the pixels of its CSS size, in both directions, with the CSS size as it was`, atOne.length === 2 && atTwo.every((c, i) => c.css === atOne[i].css && c.store === Math.round(c.css * 2) && c.storeHeight === Math.round(c.cssHeight * 2)) && atOne.every((c) => c.store === Math.round(c.css)), JSON.stringify({ atOne, atTwo }));
+    const row2x = await probe('readRow(0)');
+    check(`${label}: and the display is drawn again at ratio 2 (the first row has a lit meter or a key)`, row2x.segments > 0 || row2x.keyX !== null || (await probe('readRow(1)')).segments > 0, JSON.stringify(row2x));
+    await shot(cdp, `${label.replace('/', '-')}-ratio-2-wide-dark`);
+    await setSize(1280, 900, false, 1);
+    await sleep(600);
+    const backAtOne = await sizes();
+    check(`${label}: and back at ratio 1`, backAtOne.every((c) => c.store === Math.round(c.css)), JSON.stringify(backAtOne));
+
+    // ── a bundle list that never answers: the song opens after the time, with no rhythm image (none, said so), not never
+    if (secure) {
+      const held = [];
+      await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*bundle.json*' }] });
+      cdp.on((m) => { if (m.method === 'Fetch.requestPaused' && !m.sessionId) held.push(m.params.requestId); });
+      const started = Date.now();
+      await cdp.send('Page.navigate', { url: `${base}?lang=en` });
+      const opened = await waitFor(cdp, `document.querySelector('h2')?.textContent === 'A Day at the Beach'`, 40000);
+      const took = Date.now() - started;
+      const loaded = await probe('posted.find((m) => m.type === "load") ? ("rhythmRom" in window.__probe.posted.find((m) => m.type === "load") ? window.__probe.posted.find((m) => m.type === "load").rhythmRom : "absent") : "no load"');
+      const initUrl = await probe('posted.find((m) => m.type === "init")?.moduleUrl');
+      check(`${label}: with a bundle list that never answers the song opens within 25 s (it waited about 10 s), with a rhythm image of none (null), and the plain engine URL`, opened && took < 25000 && loaded === null && /pmd\.mjs$/.test(initUrl ?? ''), `${took} ms, rhythmRom=${JSON.stringify(loaded)}, ${initUrl}`);
+      await cdp.send('Fetch.disable');
+      for (const requestId of held) await cdp.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }).catch(() => undefined);
+    }
 
     // ── a phone's width: nothing is wider than the page, the panel is a drawer
     await open(`${base}?lang=en`, { width: 360, height: 780 });
@@ -330,7 +391,7 @@ for (const target of targets) {
     await sleep(2000);
     const motionDraws = (await probe('draws')) - motionBefore;
     measured[`${label} draws per 2 s`] = { reduced: reducedDraws, normal: motionDraws };
-    check(`${label}: with less motion each of the two canvases is drawn a few times a second (the stage and the spectrum: at most 4 each per second), and at every frame otherwise`, reducedDraws <= 16 && motionDraws > 60, `reduced ${reducedDraws}, normal ${motionDraws} per 2 s`);
+    check(`${label}: with less motion each of the two canvases is drawn a few times a second (the stage and the spectrum: at most 4 each per second), and at every frame otherwise`, reducedDraws <= 16 && motionDraws > 30 && motionDraws > reducedDraws * 3, `reduced ${reducedDraws}, normal ${motionDraws} per 2 s`);
 
     const errors = cdp.errors(from).filter((e) => !/wasm-unsafe-eval|Unsafe attempt/.test(e));
     check(`${label}: no page error and no CSP violation in the console`, errors.length === 0, errors.slice(0, 3).join(' | '));

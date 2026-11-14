@@ -7,6 +7,7 @@ import PmdWorker from './engines/pmd.worker?worker';
 import workletUrl from './fm.worklet?worker&url';
 import { createAudioOutput } from './audioOutput';
 import { apiFetchOptional } from '../../../../../lib/api';
+import { bundleList } from './bundleList';
 import { probeAudioCapability, silentNow } from './clock';
 import type { FmEnvironment } from './fmPlayer';
 
@@ -16,9 +17,6 @@ import type { FmEnvironment } from './fmPlayer';
 export function pmdModuleUrl(origin: string): string {
     return new URL('/libs/fm-audio/engines/pmd/pmd.mjs', origin).href;
 }
-
-/** Where the bundle's list of its files and their digests is (scripts/fm-audio/fm_audio.py writes it). */
-const BUNDLE_LIST = '/libs/fm-audio/bundle.json';
 
 const DIGEST = /^[0-9a-f]{64}$/;
 /** How much of a file's SHA-256 goes into its URL: enough that two builds never share one. */
@@ -45,15 +43,10 @@ export function versionedPmdUrls(origin: string, list: unknown): { moduleUrl: st
 /** The engine's URLs, versioned when the bundle's list can be read, plain when it cannot (the files are the same; only the cache differs). */
 export async function resolvePmdEngine(origin: string, fetcher: typeof apiFetchOptional = apiFetchOptional): Promise<{ moduleUrl: string; wasmUrl?: string }> {
     const plain = { moduleUrl: pmdModuleUrl(origin) };
-    try {
-        // the list is asked for afresh each time the page starts: it is what tells the files from the old ones.
-        // A list that is not there is not an error (null): the plain URLs do.
-        const response = await fetcher(new URL(BUNDLE_LIST, origin).href, { cache: 'no-cache' });
-        if (!response) return plain;
-        return versionedPmdUrls(origin, await response.json()) ?? plain;
-    } catch {
-        return plain;
-    }
+    // the list (bundleList.ts) is asked for when the page starts: it is what tells the files from the old ones. A list that is not
+    // there, or does not answer in time, is not an error (null): the plain URLs do.
+    const list = await bundleList(origin, fetcher);
+    return versionedPmdUrls(origin, list) ?? plain;
 }
 
 export function createFmEnvironment(): FmEnvironment {

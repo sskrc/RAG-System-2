@@ -22,7 +22,7 @@
 | `rhythmRom.ts` `useRhythmChoice.ts` `sha256.ts` | **リズムの ROM**: エンジンに渡す画像の選び方と検め・束の画像の取得と digest の確認・secure context でなくても動く SHA-256 (下の「リズムの ROM」) |
 | `fmChannels.ts` `fmShortcuts.ts` `fmSongText.ts` `useFrameLoop.ts` | ミュート/ソロの規則と FMDSP の数字キーの対応 / `fm` スコープのキー / Shift_JIS の曲の文字の整形 / フレームの時計と `prefers-reduced-motion` |
 | `shortcuts/appShortcuts.ts` | `fm` スコープ (優先度 31: `player` の上・ダイアログの下) と、その行 6 つ・グループ `fm` |
-| `locales/{ja,en}/translation.json` | `preview.fmMusic.*` (ja/en 各 56 キー)・`shortcuts.groups.fm`・`shortcuts.keys.fm*` (6 つ) |
+| `locales/{ja,en}/translation.json` | `preview.fmMusic.*` (ja/en 各 60 キー)・`shortcuts.groups.fm`・`shortcuts.keys.fm*` (6 つ) |
 | `scripts/fm-audio/viewer-probe.mjs` + `viewer-probe/harness.tsx` | 実ブラウザでの実測 (下)。コミットに含める |
 
 F2b の層への直し (画面のために触った): `engine-protocol.ts` の `init` に `wasmUrl`・`fmPlayer.ts` の `FmEnvironment.resolveEngine`・`workerShell.ts` と `engines/pmd.worker.ts` が `wasmUrl` を渡す・`fmRuntime.ts` の `resolvePmdEngine` (下の「エンジンのファイルの URL」)。それ以外の F2b のコードは変えていない。
@@ -59,13 +59,54 @@ F2b の層への直し (画面のために触った): `engine-protocol.ts` の `
 
 **束の画像は確かめてから使う** (`fetchShippedRhythmRom`): `bundle.json` の `samples` の `rhythm-rom` の行から、`path` (`samples/<名前>.bin` の形だけ)・`sha256`・`size` (8192) を読み、`?v=<sha256 の先頭 16 字>` を付けて取り、**長さ 8192・`refusalOf` を通る・SHA-256 が一覧と同じ**でなければ使わない。SHA-256 は `crypto.subtle` でなく自前の同期の実装 (`sha256.ts`。`crypto.subtle` は secure context だけで、dev (平文 HTTP) でも確かめるため。8 KiB なので速度は問題にならず、Node の `createHash` と一致することを試験で見る)。画面は曲を読み込む**前**に束の画像を待つ (`useRhythmChoice`。エンジンは `load` で画像を取るため、遅れて渡すと最初の曲のリズムが無音になる)。
 
-**注記の文言** (ja。en は同じ内容。能動の文。「CC0」は入れない):
+**注記の文言** (ja。en は同じ内容。能動の文。「CC0」は入れない。`refused*` の 4 文は指定どおり。代替サンプルの文 `rhythm.substitute` とユーザーの ROM の文 `rhythm.user` は、最初の版では指定と食い違っていた: A8):
 - 8192 バイトでない: 「ym2608_adpcm_rom.bin は 8192 バイトではないので使いません。代替のサンプルで鳴らします。」
 - 中身がすべて同じ: 「ym2608_adpcm_rom.bin は中身がすべて同じ値で、ROM として使えません。代替のサンプルで鳴らします。」
 - 束の画像も取れないときは、後半 (「代替のサンプルで鳴らします。」) を落とした文 (`refusedSizeSilent`・`refusedUniformSilent`) を出し、ないものを鳴らすとは言わない。
-- 代替サンプルで鳴っているときの文 (`rhythm.substitute`: 「リズム音源は、実機とは異なる代替のサンプルで鳴っています。」) にも CC0 は書かない。**CC0 の表示は「このプレイヤーについて」の欄 (方針 §3.4) に出す約束だが、その欄はまだ作っていない** (下の「見られなかったこと」)。
+- 代替サンプルで鳴っているときの文 (`rhythm.substitute`) とユーザーの ROM の文 (`rhythm.user`) も、能動の文にして CC0 は書かない (最初の版は受け身で、F4 のレビューの指定と食い違っていた。レビュー後に直した: 下の A8)。**CC0 の表示は「このプレイヤーについて」の欄 (方針 §3.4) に出す約束だが、その欄はまだ作っていない** (下の「見られなかったこと」)。
 
 試験: `rhythmRom.test.ts` (規則・選び方・束の画像の確認 10 件)・`sha256.test.ts` (3 件)・`FmMusicViewer.test.tsx` (画像を毎回渡す・次の曲にも渡す・束の画像が分かるまで読み込まない・ROM が使えるとき・8191/8193/100/0 バイトのとき・中身が同じ (0・0x55・0xff) のとき・束に画像が無いとき `null` を明示する)・`fmMusicLocales.test.ts` (文言の完全一致・CC0 を含まない)。変異 13 件のうち 12 件が落ちた。**落ちなかった 1 件 (束のファイルの長さの検めを外す) は等価**: 同じ長さの検めが `refusalOf` にもあり、内容が違えば SHA-256 が違うので、どれか 1 つが残れば同じ結果になる (3 重の検め。外さずに残した)。プローブは「曲が 8192 バイトの画像つきで読み込まれた」を dev・本番で測る。
+
+## F2c のレビューの直し (直す 9 件・試験の穴 8 件)
+
+読むだけのレビューの結果。コミットを止める欠陥は無かった。次を直し、**試験を先に書いてから**直し、直した所ごとに変異を入れて落ちることを確かめた (変異は 27 件、全部落ちた。下)。
+
+| 項目 | 直したこと |
+| --- | --- |
+| **A1** DPR だけが変わると canvas が壊れる | canvas の backing store を決める effect を 2 つとも**やめ**、`fitCanvas` (`canvasFit.ts`) を**毎フレーム**の先頭で呼ぶ: 「CSS の大きさ × その時の `devicePixelRatio` (最大 2)」と今の `canvas.width/height` を比べ、違えば張り直し、張り直したら (空になるので) 描き直す。ズームやモニタの移動でレイアウトの幅が変わらなくても追う。**休んでいるスペクトラムは**毎フレームの判定が無いので、`useDevicePixelRatio` (今の比のメディアクエリ `(resolution: Ndppx)` の `change` を聞き、新しい比のクエリに張り直す) と `window` の `resize` で起こす (CDP の `Emulation.setDeviceMetricsOverride` は `resize` を出さないので、プローブはメディアクエリの側を測る)。試験: `canvasFit.test.ts` と、`FmMusicViewer.test.tsx` の「ratio だけが変わると両方の canvas が 2 倍の画素で作り直され、描き直される」。`viewer-probe` は CDP の `Emulation.setDeviceMetricsOverride` で dsf を 1 → 2 → 1 と変え、両方の canvas の画素数と描画を測る (dev・本番・secure・平文の 4 通り) |
+| **A2** 平文 HTTP で「コピー」を押すとキーが死ぬ | コピーのあと `FmMusicViewer` が `focusMediaPlayerRoot` で根へ焦点を戻す (`FmTonePanel` の `onCopied`)。成功でも失敗でも呼ぶ。試験: `navigator.clipboard` が無い環境で `execCommand` を模擬し、コピー後に `1` でミュートされる。`viewer-probe` は平文 (`fm.test`) で本物のブラウザの「Copy as MML」のあと `1` を押してミュートされることを測る |
+| **A3** 束の取得が返事をしないと曲が開かない | `fetchWithin.ts` の `readWithin`: 取得と**本文の読み出し**に 10 秒 (`AbortController` と `setTimeout`。`AbortSignal.timeout` でなくしたのは、試験の偽の時計で進められるため)。拒否・失敗・時間切れは全部 `null`。`fetchShippedRhythmRom` と、同じ危うさがあった `resolvePmdEngine` (エンジンの URL の版を取る) の両方に使う。**`bundle.json` は `bundleList.ts` でページに 1 回だけ取り**、エンジンの URL と束の画像が共有する (別々に取ると、返事が来ないときに 10 秒を続けて 2 回待ち、プローブで曲が開くまで 20 秒かかった。共有して 10 秒にした)。一覧は、取れたらページの間覚え、**取れなかったときは 15 秒だけ「取れなかった」と覚える** (`FAILURE_REMEMBERED_MS`。曲を読み込むと、画像の次にエンジンの URL が同じ開き方の中で一覧を求めるので、覚えないと 10 秒をもう一度待つ。最初の版は覚えず、プローブで 20 秒かかった。15 秒のあとは次の問いが取り直す)。`shippedRhythmRom` も成功だけを覚える。試験: 保留する偽のサーバーで、時間の前は決着せず後は `null`・本文が来ないときも・タイマーが残らない・失敗は覚えず成功は覚える・保留中の 2 つの問いは同じ問い。`viewer-probe`: CDP の `Fetch` で `bundle.json` を保留すると、曲が約 10 秒 (一覧を共有しない版と、失敗を覚えない版は 20 秒だった) で `rhythmRom: null`・版なしの URL で開く |
+| **A4** 「曲を読み込んでいます…」の字が暗い地に沈む | `vw-note` (クロームの字色) をやめ、`FmMusicViewer.module.css` の `.loading` に `--media-ground` の地と `--on-media-text-muted` の字を同じ規則で持たせた。試験 (`palette.test.ts`): 「`--media-ground` の地を塗る規則の字色は `--on-media-` だけ」を全モジュールに当てる |
+| **A5** `.opm` と VOPM のコピーが AM の旗を捨てる | `operatorLineVopm` の最後の列 (AMS-EN) を `op.am` から出す。試験の期待を (`am: 1` の C1・C2 が `1`) に直した。libopna は LFO を持たないので、チップから読んだ音色の `am` は 0 (F2e で扱いを決める) |
+| **A6** `.opm` の名前の整え・ダウンロード・取り消し | `saveFile.ts`: `oneLine` (制御文字・改行・タブを落とす) をバンクの名前に、`savedStem` (拡張子・制御文字・`/`・`\` を落とす) を `download` の名前に。`saveText` は `<a>` を取り除いてから、`URL.revokeObjectURL` を 4 秒**遅らせて**呼ぶ。試験: 名前 (改行・スラッシュ・空)・リンクがクリックの間は頁にあり後は無い・取り消しはクリックの中でなく後。UI の試験 (`FmMusicViewer.test.tsx`): ファイル名 `a/b\c<改行>d.m2` で `abc d.opm` になり、バンクの行が 1 行ずつ |
+| **A7** 一時停止中も rAF が回る | `useFrameLoop` の tick が `false` を返すと次のフレームを頼まない (`wake` の値が変わると再開)。`FmSpectrum` は、再生が止まり棒とピークが落ちきったら止まり、再生の状態が変わると起きる。音の無い実行 (アナライザーが無い) は 1 回描いて休む。チャンネルの canvas のループは、止まっていても 1 フレームごとの判定だけが残る (描かない。仕事はほぼ無いので触らなかった)。試験: `useFrameLoop.test.tsx` (9 件: `false` で止まる・`wake` で再開・アンマウント後に rAF が残らない・動きを減らす・新しい closure) と、ビューアの「止まったら `getByteFrequencyData` も描画も止まり、再生で起きる」「画面が去ると rAF が 0」。`viewer-probe`: メーターが落ちきったあと 1.5 秒の描画が 2 回以下 |
+| **A8** 注記の文言 | `rhythm.substitute`: 「このプレイヤーは、実機の ROM ではなく代替のサンプルでリズム音源を鳴らします。実機とは音色が異なります。」、`rhythm.user`: 「このプレイヤーは、曲と同じフォルダの ym2608_adpcm_rom.bin でリズム音源を鳴らします。」。en も `This player plays the rhythm part with …` の能動。CC0 を入れない試験は保つ。記録の「指定どおり」も事実に直した (最初の版は、`refused*` の 4 文だけが指定どおりだった) |
+| **A9** Tab の停止 33 個 | 行の**ボタン 3 つのうち、開いているチャンネルの行だけ**が Tab の順に入る (`tabIndex` 0。ほかは -1: ポインタでは押せる)。↑↓ は今までどおりチャンネルを選ぶキーで、**フォーカスも同じ列のボタンへ一緒に動く** (Tab の停止は 3 つ)。曲の音色を開いていて開いているチャンネルが無いときは最初の行。**←→ は使わなかった**: ←→ はファイル送り専用 (記憶 `video-player-gestures-and-cdp-harness`・設計 §3.3) で、行の中の矢印の移動に取ると、行のボタンにフォーカスがあるときだけファイルが送れなくなる。行の中は Tab で動く。`viewer-probe` で、実際のキーで測る |
+
+**試験の穴 (落ちなかった変異) を埋めた**:
+
+| 変異 | 足した試験 (`FmMusicViewer.test.tsx` ほか) |
+| --- | --- |
+| M23 トグルが常に `start()` | 再生中に Space と K で一時停止し、また始め、また止める |
+| M16 停止が `pause()` しない | 停止ボタン: 音 (Worklet) へ `pause` が行き、Worker へ `seek 0` が行き、ボタンが再生に戻る |
+| M18 `onPointerCancel` を外す | スライダー: ドラッグ中は seek せず、離すと 1 回、取り消しでは seek せず、取り消しのあとの `pointerup` も無、ドラッグの外の変更 (キー) は即 seek |
+| M25 失敗でも「コピーしました」 | クリップボード API が成功・失敗・無い (平文) の 3 つ |
+| M26 リンクを取り除かない・M12 名前 | ダウンロード: リンクはクリックの間は頁に、後は無い・取り消しは遅れる・名前 |
+| `useFrameLoop`・`FmTransport` のポインタ操作 | `useFrameLoop.test.tsx`・上のスライダーの試験 |
+
+変異 34 件 (`N1`〜`N32`・`N34`・`N35`。検証用のコピーでだけ変えて戻した): A1 (stage・spectrum が ratio を無視・`fitCanvas` が ratio を 1 とする) 3・A2 (焦点を戻さない・`onCopied` を呼ばない) 2・A3 (時間が無い・失敗を覚える・時間が長すぎる) 3・A4 (クロームの字色) 1・A5 1・A6 (スラッシュ・改行・取り消しが同期・リンクが残る) 4・A7 (休まない・cancel しない・`false` が聞こえない・`wake` が効かない) 4・A9 (全ボタンが停止・焦点が付いてこない) 2・M23・M16・M18・M25 (コピー失敗) 4・A8 (en の受け身に戻す・ja の古い文) 2。加えて (後から足した直しの分) 休んでいるスペクトラムが比の変化で起きない (N28)・比のメディアクエリを張り直さない (N29)・比を一度しか読まない (N30)・一覧を共有せずにそれぞれが取る (N31)・失敗した一覧を覚え続ける (N32)・失敗を覚えない (N34)・失敗を永久に覚える (N35) の 7 件。**全部落ちた** (落ちなかったものは無い。N28 は最初、`resize` を聞く形で入れて落ちなかった: `resize` は比の変化で出ないことと、比を読んで起きていたのは `resize` が再描画を起こしただけだったことが分かり、`resize` をやめてメディアクエリだけにして落ちるようにした)。
+
+## 次の段へ (直さない。F2d 以降)
+
+- **F2d**:
+  - `engine` は module の定数にする (描画ごとに `createPmdView(...)` を作ると、毎回プレイヤーが `dispose` されて作り直される)。`song`・`files`・`rhythmRom` は `useMemo` で同じ参照にする (新しい参照が来ると `load` が 1 回から 6 回に増えることをレビューが実測した)。
+  - `ym2608_adpcm_rom.bin` は、全部読む前にサイズを見て、8192 バイトを超えるものを読まない。付属ファイルの名前の絞り・大文字小文字・サイズの上限。
+  - ファイルを替えたとき再生が止まる (`Play` に戻る) のが仕様か、利用者に確認する。`.shell { min-height: 400px }` の収まり。
+  - **「このプレイヤーについて」の欄 (設計 §3.4 の約束。未実装) を F2d の ✅ の条件に入れる**: `FmAbout` を情報パネルの 1 欄として、`/libs/fm-audio/notices.json` を `bundle.json` の digest 付きで取り、エンジン名・ライセンス・著作権・上流の URL とコミット・変更の有無・provenance の文 (`00852162` で 98fmplayer の項に入った)・サンプルの CC0 の表示 (CC0 は利用者の確認待ちなので、表示は `notices.json` の内容に従う)・ソースの入手先・`THIRD_PARTY_NOTICES.txt` へのリンクを出す。
+- **F2e**: AMS-EN の扱い (A5 で出すようにしたが libopna は LFO を実装していない)・`drums[d].playing` が ROM 無しで張り付く (F2a の既知)。
+- **F13**: 表示が最大約 74 ms 先行する可能性 (ブロックの状態はブロックの終わりのもの)・Safari・iOS・Firefox・タッチのターゲット (16 px)・JIS・US・AZERTY のキー・別 DPR のモニタ間の実際の移動 (A1 は ratio の変化を CDP で見ただけ)。
+- **F3**: `fm.soloChannel` と `fm.invertMute` の順序への依存 (`^` の扱い)。
+- **好みの範囲 (直さない。一覧)**: タッチのターゲット 16 px・M/S/名前に `:hover`・`:active` が無い・`forced-colors` の対応が無い・暗いパレットのコントラスト (ミュート行の文字 3.1:1・鳴っていない行の `S`/`R` 2.0:1・M/S の枠 1.3:1)・`<pre aria-label>`・ja の S ボタンの名前に表示文字 `S` を含まない (WCAG 2.5.3)・JIS の `¥` キーが全解除に当たらない・Numpad の死んだ分岐・`step={0.1}` のキー seek・`silent.failed` の断定の強さ。
 
 ## `useFmPlayer`
 
@@ -111,7 +152,7 @@ F2b の記録は「エンジンの URL に版が無く、束の更新の後で�
 
 ## 試験と変異
 
-**vitest**: 全体 251 ファイル・2,164 件が全部通る (F2b の 238 ファイル・2,001 件から増え、減っていない)。この段で足した試験ファイルは 13 (+ 補助の `fakeEnvironment.ts` `pmdViewFixtures.ts`)、直した試験ファイルは 5:
+**vitest**: 全体 257 ファイル・2,221 件が全部通る (F2b の 238 ファイル・2,001 件から増え、減っていない)。この段で足した試験ファイルは 19 (+ 補助の `fakeEnvironment.ts` `pmdViewFixtures.ts`)、直した試験ファイルは 5:
 
 | ファイル | 件 | 何を見るか |
 | --- | --- | --- |
@@ -161,7 +202,9 @@ F2b の記録は「エンジンの URL に版が無く、束の更新の後で�
 
 ## 検証 (コミット前)
 
-`tsc -p tsconfig.app.json --noEmit` と `tsconfig.node.json` (エラー 0。`tsc -b` は `node_modules/.tmp` に書けず落ちるので、`--noEmit` と別の tsbuildinfo で流した)・`eslint .` (エラー 0・警告 103 は F2b と同じ既存の `any` で、新しい警告・`eslint-disable` は無い)・`vitest run` (251 ファイル・2,164 件、全部通る)・`vite build` (作業ツリーのアプリ。通る。FM のチャンクは出ない: まだどこからも import されない)・アプリ全体の `vite build` (検証用のコピーで一時的に動的 import を足したもの。1 分 16 秒で通り、`fm.worklet-<hash>.js` (2,980 バイト)・`pmd.worker-<hash>.js` (7,777 バイト)・`FmMusicViewer-<hash>.js`・`pmdEngineView-<hash>.js` が出る。**どれにも `eval(`・`new Function(` が無い**)・`python3 -I -m unittest discover -s scripts/tests` (198 件、全部通る。F4 の分を含む)・`fm_audio.py check`・`notices --check` (OK)・`scripts/check-doc-links.py`・`scripts/check-code-doc-refs.py` (OK)・F2b の `player-probe.mjs` (**76/76**。この段で `FmEnvironment` を触ったので流し直した)・`viewer-probe.mjs` (**130/130**: dev 64・本番 66。曲の読み込みに 8192 バイトの束の画像が付くことも測る)・変異 52 件 (上) とリズムの画像の 13 件。
+`tsc -p tsconfig.app.json --noEmit` と `tsconfig.node.json` (エラー 0。`tsc -b` は `node_modules/.tmp` に書けず落ちるので、`--noEmit` と別の tsbuildinfo で流した)・`eslint .` (エラー 0・警告 103 は F2b と同じ既存の `any` で、新しい警告・`eslint-disable` は無い)・`vitest run` (257 ファイル・2,221 件、全部通る)・`vite build` (作業ツリーのアプリ。通る。FM のチャンクは出ない: まだどこからも import されない)・アプリ全体の `vite build` (検証用のコピーで一時的に動的 import を足したもの。1 分 16 秒で通り、`fm.worklet-<hash>.js` (2,980 バイト)・`pmd.worker-<hash>.js` (7,777 バイト)・`FmMusicViewer-<hash>.js`・`pmdEngineView-<hash>.js` が出る。**どれにも `eval(`・`new Function(` が無い**)・`python3 -I -m unittest discover -s scripts/tests` (198 件、全部通る。F4 の分を含む)・`fm_audio.py check`・`notices --check` (OK)・`scripts/check-doc-links.py`・`scripts/check-code-doc-refs.py` (OK)・F2b の `player-probe.mjs` (**76/76**。この段で `FmEnvironment` を触ったので流し直した)・`viewer-probe.mjs` (**160/160** (dev と本番を secure・平文で。曲の読み込みに 8192 バイトの束の画像が付くこと・コピーのあとのキー・Tab の停止・DPR 2・休止・一覧が返事をしないときも測る))・変異 52 件 (上)・リズムの画像の 13 件・レビューの直しの 34 件。
+
+全体の実行で `breakpoints.test.ts` が混んだ機械で 5 秒の時間切れになることがある (単独では 10 件が通る。この段の変更とは関係が無い)。
 
 **全画面の比較 (`e2e/`)** は流していない。アプリのどの画面も FM のビューアを開かないので画面は変わらないが、**ショートカットの一覧の画面 (`?`) に「FM 音源」の群 (6 行) が増える**。意図した変更で、`misc-shortcut-help` の場面の比較にはその分の差が出る。
 

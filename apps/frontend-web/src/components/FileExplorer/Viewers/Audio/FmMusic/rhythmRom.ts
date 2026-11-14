@@ -11,6 +11,8 @@
    away). */
 
 import { apiFetchOptional } from '../../../../../lib/api';
+import { bundleList } from './bundleList';
+import { readWithin } from './fetchWithin';
 import { sha256Hex } from './sha256';
 
 export const RHYTHM_ROM_SIZE = 8192;
@@ -47,7 +49,6 @@ export function chooseRhythm(personsRom: Uint8Array | null | undefined, shipped:
     return usable ? { rom: usable, source: 'substitute', refused } : { rom: null, source: 'none', refused };
 }
 
-const BUNDLE_LIST = '/libs/fm-audio/bundle.json';
 const SAMPLE_PATH = /^samples\/[\w.-]+\.bin$/;
 const DIGEST = /^[0-9a-f]{64}$/;
 
@@ -56,34 +57,33 @@ const DIGEST = /^[0-9a-f]{64}$/;
  * list or the file cannot be had, or the file is not the one listed (a half-written bundle, a file swapped for another).
  */
 export async function fetchShippedRhythmRom(origin: string, fetcher: typeof apiFetchOptional = apiFetchOptional): Promise<Uint8Array | null> {
-    try {
-        const list = await fetcher(new URL(BUNDLE_LIST, origin).href, { cache: 'no-cache' });
-        if (!list) return null;
-        const samples = ((await list.json()) as { samples?: { id?: unknown; path?: unknown; sha256?: unknown; size?: unknown }[] } | null)?.samples;
-        const entry = Array.isArray(samples) ? samples.find((sample) => sample?.id === 'rhythm-rom') : undefined;
-        if (!entry || typeof entry.path !== 'string' || !SAMPLE_PATH.test(entry.path) || typeof entry.sha256 !== 'string' || !DIGEST.test(entry.sha256) || entry.size !== RHYTHM_ROM_SIZE) return null;
-        const url = new URL(`/libs/fm-audio/${entry.path}`, origin);
-        url.searchParams.set('v', entry.sha256.slice(0, 16));
-        const file = await fetcher(url.href, { cache: 'no-cache' });
-        if (!file) return null;
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        if (bytes.length !== RHYTHM_ROM_SIZE || refusalOf(bytes) || sha256Hex(bytes) !== entry.sha256) return null;
-        return bytes;
-    } catch {
-        return null;
-    }
+    // each fetch has its time (fetchWithin.ts), and the list is asked for once for the page (bundleList.ts)
+    const list = (await bundleList(origin, fetcher)) as { samples?: { id?: unknown; path?: unknown; sha256?: unknown; size?: unknown }[] } | null;
+    const samples = list?.samples;
+    const entry = Array.isArray(samples) ? samples.find((sample) => sample?.id === 'rhythm-rom') : undefined;
+    if (!entry || typeof entry.path !== 'string' || !SAMPLE_PATH.test(entry.path) || typeof entry.sha256 !== 'string' || !DIGEST.test(entry.sha256) || entry.size !== RHYTHM_ROM_SIZE) return null;
+    const url = new URL(`/libs/fm-audio/${entry.path}`, origin);
+    url.searchParams.set('v', entry.sha256.slice(0, 16));
+    const bytes = await readWithin(url.href, async (response) => new Uint8Array(await response.arrayBuffer()), fetcher);
+    if (!bytes || bytes.length !== RHYTHM_ROM_SIZE || refusalOf(bytes) || sha256Hex(bytes) !== entry.sha256) return null;
+    return bytes;
 }
 
 let shipped: Promise<Uint8Array | null> | null = null;
 
-/** The shipped image, fetched once for the page; a failed fetch is tried again at the next ask (a bundle that was being replaced). */
-export function shippedRhythmRom(origin: string): Promise<Uint8Array | null> {
+/** The shipped image, fetched once for the page; a failed one (a refusal, a timeout) is not kept, so the next ask tries again (a bundle that was being replaced). */
+export function shippedRhythmRom(origin: string, fetcher: typeof apiFetchOptional = apiFetchOptional): Promise<Uint8Array | null> {
     if (!shipped) {
-        const asking = fetchShippedRhythmRom(origin);
+        const asking = fetchShippedRhythmRom(origin, fetcher);
         shipped = asking;
         void asking.then((rom) => {
             if (rom === null && shipped === asking) shipped = null;
         });
     }
     return shipped;
+}
+
+/** For a test: forget the kept answer. */
+export function forgetShippedRhythmRom(): void {
+    shipped = null;
 }

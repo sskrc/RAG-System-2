@@ -4,7 +4,8 @@
    operators in the order the diagrams and the MML use, OP1 to OP4 (the chip's own order is 1, 3, 2, 4: the
    engine's wrapper makes the same correction, fm-music-viewer-f2a-2026-11-14.md). The numbers are the tone's, as
    the chip has them; a tone from a song file and a tone read off the chip differ in the DT's form, which the
-   ones that write it down do not hide. */
+   ones that write it down do not hide. The last column of an operator line is its AMS-EN flag, written from the
+   tone's `am` (98fmplayer's own text writes 0; a tone read off the chip has 0 too: libopna has no LFO). */
 
 import type { FmFourOpTone, FmOperator } from './fmView';
 
@@ -21,7 +22,7 @@ export function toneToPmdMml(tone: FmFourOpTone, number: number): string {
 const OPERATOR_NAMES = ['M1', 'C1', 'M2', 'C2'] as const;
 
 const operatorLineVopm = (name: string, op: FmOperator): string =>
-    `${name}:${pad(op.ar, 3)} ${pad(op.dr, 3)} ${pad(op.sr, 3)} ${pad(op.rr, 3)} ${pad(op.sl, 3)} ${pad(op.tl, 3)} ${pad(op.ks, 3)} ${pad(op.ml, 3)} ${pad(op.dt, 3)}   0   0`;
+    `${name}:${pad(op.ar, 3)} ${pad(op.dr, 3)} ${pad(op.sr, 3)} ${pad(op.rr, 3)} ${pad(op.sl, 3)} ${pad(op.tl, 3)} ${pad(op.ks, 3)} ${pad(op.ml, 3)} ${pad(op.dt, 3)}   0 ${pad(op.am, 3)}`;
 
 /** VOPM's text form of one tone (what its clipboard and `.opm` files hold). `name` follows the number after a space. */
 export function toneToVopm(tone: FmFourOpTone, number: number, name = ''): string {

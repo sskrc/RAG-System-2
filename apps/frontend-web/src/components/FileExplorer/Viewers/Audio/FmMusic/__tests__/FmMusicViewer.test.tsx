@@ -51,6 +51,8 @@ let frameId: number;
 let clockMs: number;
 let observedWidth: number;
 let reducedMotion: boolean;
+/** The listeners of the device pixel ratio's media query: a test fires them as the browser does when the ratio changes. */
+let mediaListeners: Set<() => void>;
 
 const stageContext = () => [...contexts.entries()].find(([canvas]) => canvas.closest('[class*="stage"]'))?.[1];
 
@@ -73,6 +75,7 @@ beforeEach(() => {
     clockMs = 100000;
     observedWidth = 900;
     reducedMotion = false;
+    mediaListeners = new Set();
     const getContext = function (this: HTMLCanvasElement) {
         let context = contexts.get(this);
         if (!context) {
@@ -101,8 +104,8 @@ beforeEach(() => {
     vi.stubGlobal('matchMedia', (query: string) => ({
         matches: reducedMotion && query.includes('reduced-motion'),
         media: query,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
+        addEventListener: (_type: string, listener: () => void) => { if (query.includes('resolution')) mediaListeners.add(listener); },
+        removeEventListener: (_type: string, listener: () => void) => { mediaListeners.delete(listener); },
     }));
 });
 
@@ -142,6 +145,7 @@ interface MountOptions extends FakePageOptions {
     shipped?: Uint8Array | null | Promise<Uint8Array | null>;
     /** The ROM the person put next to the song. */
     rhythmRom?: Uint8Array | null;
+    filename?: string;
 }
 
 function mount(options: MountOptions = {}) {
@@ -151,7 +155,7 @@ function mount(options: MountOptions = {}) {
     const tree = (song: Uint8Array) => (
         <ShortcutProvider>
             <Profiler id="viewer" onRender={() => options.onRender?.()}>
-                <FmMusicViewer engine={engine} song={song} filename="LOFI3.M2" files={options.files} rhythmRom={options.rhythmRom} />
+                <FmMusicViewer engine={engine} song={song} filename={options.filename ?? "LOFI3.M2"} files={options.files} rhythmRom={options.rhythmRom} />
             </Profiler>
         </ShortcutProvider>
     );
@@ -785,5 +789,314 @@ describe('the position', () => {
         press({ key: 'ArrowRight', code: 'ArrowRight' });
         press({ key: 'ArrowLeft', code: 'ArrowLeft' });
         expect(page.worker().sent('seek')).toHaveLength(before);
+    });
+});
+
+
+// ── the controls, one by one
+
+/** The two canvases of the viewer: the channels', then the spectrum's. */
+const canvases = () => qa('canvas[aria-hidden="true"]') as HTMLCanvasElement[];
+
+/** The viewer in audio mode, with a song playing (the person clicked play). */
+const playingWithSound = async (options: MountOptions = {}) => {
+    mount(options);
+    await settle();
+    block(FM1_PLAYING);
+    click(q('button[aria-label="preview.play"]')!);
+    await settle();
+};
+
+const listButtons = () => qa('ul[aria-label="preview.fmMusic.channels"] button');
+const typeInto = (input: HTMLInputElement, value: string) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    act(() => {
+        set.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+};
+const pointer = (element: Element, type: 'pointerdown' | 'pointerup' | 'pointercancel') => act(() => { element.dispatchEvent(new Event(type, { bubbles: true })); });
+
+describe('play, pause and stop', () => {
+    it('pauses a song that plays with Space and with K, and starts it again: the key toggles, it does not only start', async () => {
+        await playingWithSound();
+        expect(q('button[aria-label="preview.pause"]')).not.toBeNull();
+        press({ key: 'k', code: 'KeyK' });
+        await settle();
+        expect(q('button[aria-label="preview.play"]')).not.toBeNull();
+        expect(page.outputs[0].sent.filter((request) => request.type === 'pause').length).toBeGreaterThanOrEqual(1);
+        const resumes = page.outputs[0].resumed;
+        press({ key: ' ', code: 'Space' });
+        await settle();
+        expect(q('button[aria-label="preview.pause"]')).not.toBeNull();
+        expect(page.outputs[0].resumed).toBe(resumes + 1);
+        press({ key: ' ', code: 'Space' });
+        await settle();
+        expect(q('button[aria-label="preview.play"]')).not.toBeNull();
+    });
+
+    it('stops with the stop button: the sound is paused and the song is moved to the start', async () => {
+        await playingWithSound();
+        const pausesBefore = page.outputs[0].sent.filter((request) => request.type === 'pause').length;
+        const seeksBefore = page.worker().sent('seek').length;
+        click(q('button[aria-label="preview.stop"]')!);
+        await settle();
+        expect(page.outputs[0].sent.filter((request) => request.type === 'pause').length).toBeGreaterThan(pausesBefore);
+        const seeks = page.worker().sent('seek');
+        expect(seeks).toHaveLength(seeksBefore + 1);
+        expect(seeks[seeks.length - 1].sec).toBe(0);
+        // it is not playing: the button offers to play
+        expect(q('button[aria-label="preview.play"]')).not.toBeNull();
+    });
+});
+
+describe('the position slider', () => {
+    const slider = () => q('input[type="range"]') as HTMLInputElement;
+
+    it('seeks when a drag ends, once, to where it ended, and not on the way', async () => {
+        mount();
+        await settle();
+        const before = page.worker().sent('seek').length;
+        pointer(slider(), 'pointerdown');
+        typeInto(slider(), '5');
+        typeInto(slider(), '6.5');
+        expect(page.worker().sent('seek')).toHaveLength(before);
+        pointer(slider(), 'pointerup');
+        const seeks = page.worker().sent('seek');
+        expect(seeks).toHaveLength(before + 1);
+        expect(seeks[seeks.length - 1].sec).toBeCloseTo(6.5, 1);
+    });
+
+    it('does not seek when the drag is cancelled (a touch the browser took away), and does after it when the keys move the slider', async () => {
+        mount();
+        await settle();
+        const before = page.worker().sent('seek').length;
+        pointer(slider(), 'pointerdown');
+        typeInto(slider(), '9');
+        pointer(slider(), 'pointercancel');
+        // a later release is nothing: there is no drag to end
+        pointer(slider(), 'pointerup');
+        expect(page.worker().sent('seek')).toHaveLength(before);
+        // outside a drag a change is a key's: it seeks at once
+        typeInto(slider(), '3');
+        expect(page.worker().sent('seek')).toHaveLength(before + 1);
+    });
+});
+
+describe('the canvases at another device pixel ratio', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+            frameQueue.push({ id: ++frameId, callback });
+            return frameId;
+        });
+    });
+
+    it('are made again when the ratio alone changes: the store is one pixel per device pixel, not left at the old ratio', async () => {
+        await playingWithSound();
+        runFrames(3);
+        const [stage, spectrum] = canvases();
+        const cssWidth = Number.parseFloat(stage.style.width);
+        const cssHeight = Number.parseFloat(stage.style.height);
+        expect(stage.width).toBe(Math.round(cssWidth));
+        expect(spectrum.width).toBe(Math.round(Number.parseFloat(spectrum.style.width)));
+        const drawn = contexts.get(stage)!.clears;
+        // the monitor changes: the layout does not
+        Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
+        runFrames(3);
+        expect(stage.width).toBe(Math.round(cssWidth * 2));
+        expect(stage.height).toBe(Math.round(cssHeight * 2));
+        expect(spectrum.width).toBe(Math.round(Number.parseFloat(spectrum.style.width) * 2));
+        expect(Number.parseFloat(stage.style.width)).toBe(cssWidth);
+        // a canvas that was set is blank: it was drawn again
+        expect(contexts.get(stage)!.clears).toBeGreaterThan(drawn);
+        expect(contexts.get(stage)!.rects.length).toBeGreaterThan(50);
+        Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true });
+        runFrames(3);
+        expect(stage.width).toBe(Math.round(cssWidth));
+    });
+});
+
+describe('the spectrum rests when the song does', () => {
+    it('is drawn while the song plays, and a moment after it stops, and then not: no frame is asked for by it', async () => {
+        await playingWithSound();
+        const read = vi.spyOn(page.outputs[0].analyser, 'getByteFrequencyData');
+        runFrames(5);
+        const [, spectrum] = canvases();
+        const while_ = contexts.get(spectrum)!.clears;
+        expect(read.mock.calls.length).toBeGreaterThanOrEqual(4);
+        click(q('button[aria-label="preview.pause"]')!);
+        runFrames(10);
+        const settled = contexts.get(spectrum)!.clears;
+        expect(settled).toBeGreaterThan(while_);
+        const reads = read.mock.calls.length;
+        runFrames(60);
+        expect(contexts.get(spectrum)!.clears).toBe(settled);
+        expect(read.mock.calls.length).toBe(reads);
+        // play again: it wakes
+        click(q('button[aria-label="preview.play"]')!);
+        await settle();
+        runFrames(5);
+        expect(contexts.get(spectrum)!.clears).toBeGreaterThan(settled);
+        expect(read.mock.calls.length).toBeGreaterThan(reads);
+    });
+
+    it('is made again at another ratio even when it is resting: the media query of the ratio (a zoom, another monitor) wakes it', async () => {
+        await playingWithSound();
+        runFrames(3);
+        click(q('button[aria-label="preview.pause"]')!);
+        runFrames(30);
+        const [, spectrum] = canvases();
+        const cssWidth = Number.parseFloat(spectrum.style.width);
+        expect(spectrum.width).toBe(Math.round(cssWidth));
+        Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
+        runFrames(5);
+        // nothing woke it yet: it is resting
+        expect(spectrum.width).toBe(Math.round(cssWidth));
+        act(() => { [...mediaListeners].forEach((listener) => listener()); });
+        runFrames(5);
+        expect(spectrum.width).toBe(Math.round(cssWidth * 2));
+        Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true });
+    });
+
+    it('asks for no frame at all once the screen has gone', async () => {
+        await playingWithSound();
+        runFrames(2);
+        act(() => root.unmount());
+        expect(frameQueue).toHaveLength(0);
+        root = createRoot(host);
+    });
+});
+
+describe('the tab stops of the channel list', () => {
+    const stops = () => listButtons().filter((button) => button.tabIndex === 0);
+    const rowOf = (button: HTMLElement) => button.dataset.fmRow;
+
+    it('are three, the buttons of the open channel\'s row, and not thirty-three', async () => {
+        mount();
+        await settle();
+        expect(listButtons()).toHaveLength(33);
+        expect(stops().map((button) => [rowOf(button), button.dataset.fmColumn])).toEqual([['fm1', 'mute'], ['fm1', 'solo'], ['fm1', 'name']]);
+        click(buttonFor('selectChannel', 'SSG2'));
+        expect(stops().map((button) => rowOf(button))).toEqual(['ssg2', 'ssg2', 'ssg2']);
+        // the others are still buttons: a pointer reaches them
+        expect(listButtons().filter((button) => button.tabIndex === -1)).toHaveLength(30);
+    });
+
+    it('go to the first row when a song\'s tone is open and no channel is', async () => {
+        mount();
+        await settle();
+        click(qa('li button[aria-pressed]').find((button) => button.textContent?.includes('preview.fmMusic.tone.toneRow'))!);
+        expect(stops().map((button) => rowOf(button))).toEqual(['fm1', 'fm1', 'fm1']);
+    });
+
+    it('move with Up and Down, and the focus goes to the same button in the next row', async () => {
+        mount();
+        await settle();
+        const solo = listButtons().find((button) => button.dataset.fmRow === 'fm1' && button.dataset.fmColumn === 'solo')!;
+        solo.focus();
+        expect(document.activeElement).toBe(solo);
+        press({ key: 'ArrowDown', code: 'ArrowDown' });
+        expect(document.activeElement).toBe(listButtons().find((button) => button.dataset.fmRow === 'fm2' && button.dataset.fmColumn === 'solo'));
+        expect(buttonFor('selectChannel', 'FM2').getAttribute('aria-pressed')).toBe('true');
+        press({ key: 'ArrowDown', code: 'ArrowDown' });
+        press({ key: 'ArrowUp', code: 'ArrowUp' });
+        expect((document.activeElement as HTMLElement).dataset.fmRow).toBe('fm2');
+        expect((document.activeElement as HTMLElement).dataset.fmColumn).toBe('solo');
+    });
+
+    it('do not take the focus from elsewhere in the viewer when Up and Down choose a channel', async () => {
+        mount();
+        await settle();
+        const root_ = q('.vw-shell')!;
+        root_.focus();
+        press({ key: 'ArrowDown', code: 'ArrowDown' });
+        expect(buttonFor('selectChannel', 'FM2').getAttribute('aria-pressed')).toBe('true');
+        expect(document.activeElement).toBe(root_);
+    });
+});
+
+describe('copying and saving a tone', () => {
+    const openSongTone = () => click(qa('li button[aria-pressed]').find((button) => button.textContent?.includes('preview.fmMusic.tone.toneRow'))!);
+    const buttonWith = (text: string) => qa('button').find((button) => button.textContent?.includes(text));
+    const withClipboard = (writeText: (text: string) => Promise<void>) => Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+    afterEach(() => {
+        Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+        vi.restoreAllMocks();
+    });
+
+    it('copies the MML and the VOPM text, and says it was copied', async () => {
+        const writeText = vi.fn(async () => undefined);
+        withClipboard(writeText);
+        mount();
+        await settle();
+        openSongTone();
+        await act(async () => { buttonWith('preview.fmMusic.tone.copyMml')!.click(); await Promise.resolve(); await Promise.resolve(); });
+        expect(writeText).toHaveBeenLastCalledWith(expect.stringMatching(/^@ {2}3 4 5\n 31 10/));
+        expect(buttonWith('preview.fmMusic.tone.copied')).toBeDefined();
+        await act(async () => { buttonWith('preview.fmMusic.tone.copyVopm')!.click(); await Promise.resolve(); await Promise.resolve(); });
+        expect(writeText).toHaveBeenLastCalledWith(expect.stringMatching(/^@:3\nLFO:/));
+    });
+
+    it('does not say it was copied when the copy failed', async () => {
+        withClipboard(async () => { throw new Error('denied'); });
+        document.execCommand = vi.fn(() => false);
+        mount();
+        await settle();
+        openSongTone();
+        await act(async () => { buttonWith('preview.fmMusic.tone.copyMml')!.click(); await Promise.resolve(); await Promise.resolve(); });
+        expect(buttonWith('preview.fmMusic.tone.copied')).toBeUndefined();
+        expect(buttonWith('preview.fmMusic.tone.copyMml')).toBeDefined();
+    });
+
+    it('keeps the keys after a copy over plain HTTP: the field the copy makes and removes had the focus, and the viewer takes it back', async () => {
+        // no clipboard API: the copy makes a field, focuses it, copies from it and removes it
+        Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+        document.execCommand = vi.fn(() => true);
+        mount();
+        await settle();
+        openSongTone();
+        const button = buttonWith('preview.fmMusic.tone.copyMml')!;
+        button.focus();
+        await act(async () => { button.click(); await Promise.resolve(); await Promise.resolve(); });
+        expect(document.execCommand).toHaveBeenCalledWith('copy');
+        expect(document.activeElement).not.toBe(document.body);
+        expect(host.contains(document.activeElement)).toBe(true);
+        press({ key: '1', code: 'Digit1' });
+        expect(buttonFor('mute', 'FM1').getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('saves every tone of the song as an .opm, named for the file, in one line however the file is named', async () => {
+        const created: Blob[] = [];
+        URL.createObjectURL = vi.fn((blob: Blob | MediaSource) => { created.push(blob as Blob); return 'blob:x'; });
+        URL.revokeObjectURL = vi.fn();
+        const clicks: { name: string; inPage: boolean }[] = [];
+        vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+            clicks.push({ name: this.download, inPage: document.body.contains(this) });
+        });
+        mount({ filename: 'a/b\\c\nd.m2' });
+        await settle();
+        click(buttonWith('preview.fmMusic.tone.saveOpm')!);
+        expect(clicks).toEqual([{ name: 'abc d.opm', inPage: true }]);
+        expect(document.querySelector('a[download]')).toBeNull();
+        expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+        const text = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.readAsText(created[0]);
+        });
+        const names = text.split('\n').filter((line) => line.startsWith('@:'));
+        expect(names).toEqual(['@:0 a/b\\c d.m2 #3', '@:1 a/b\\c d.m2 #5']);
+    });
+});
+
+describe('what is said while the song loads', () => {
+    it('is in the ink of the lit stage it is on: not a chrome colour that sinks into the dark ground', async () => {
+        mount({ autoLoad: false });
+        await settle();
+        const note = qa('p').find((element) => element.textContent === 'preview.fmMusic.loading')!;
+        expect(note).toBeDefined();
+        expect(note.className).not.toMatch(/\bvw-note\b/);
     });
 });

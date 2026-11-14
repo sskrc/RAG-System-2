@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useElementWidth } from '../../Common/useElementWidth';
 import { drawStage, computeStageLayout, type RowDraw } from './fmDraw';
+import { fitCanvas } from './canvasFit';
 import { MeterTracker } from './fmMeter';
 import { useFrameLoop } from './useFrameLoop';
 import type { FmBlockState, FmPlayer } from './fmPlayer';
@@ -37,6 +38,7 @@ const FmChannelStage: React.FC<FmChannelStageProps> = ({
     const hostRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const width = useElementWidth(hostRef);
+    const listRef = useRef<HTMLUListElement>(null);
     const [tracker] = useState(() => new MeterTracker());
     const layout = computeStageLayout(width, channels.length, narrow);
 
@@ -51,20 +53,27 @@ const FmChannelStage: React.FC<FmChannelStageProps> = ({
         dirty.current = true;
     }, [layout, channels, silenced, selectedId, engine, player, reducedMotion, onUsed]);
 
-    // the canvas has one pixel per device pixel
+    // A tab stop for the list, not one for each of its 33 buttons: the buttons of the row of the open channel are in the tab order
+    // (M, S, the name), and Up and Down (the keys that choose the channel) move the open channel, and the focus with it, to the
+    // same button in the next row. With no channel open (a song's tone is), the first row is the one.
+    const entryId = selectedId ?? channels[0]?.id ?? null;
     useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas || layout.width <= 0) return;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        canvas.width = Math.round(layout.width * dpr);
-        canvas.height = Math.round(layout.height * dpr);
-        dirty.current = true;
-    }, [layout.width, layout.height]);
+        const list = listRef.current;
+        const held = document.activeElement;
+        if (!list || !(held instanceof HTMLElement) || !list.contains(held)) return;
+        const row = held.dataset.fmRow;
+        const column = held.dataset.fmColumn;
+        if (!row || !column || !selectedId || row === selectedId) return;
+        list.querySelector<HTMLElement>(`[data-fm-row="${selectedId}"][data-fm-column="${column}"]`)?.focus({ preventScroll: true });
+    }, [selectedId]);
 
     useFrameLoop((_now, dt) => {
         const canvas = canvasRef.current;
         const state = live.current;
         if (!canvas || state.layout.width <= 0) return;
+        // one pixel per device pixel, now (the ratio can change while the layout does not); a canvas that was set is blank
+        const fitted = fitCanvas(canvas, state.layout.width, state.layout.height, window.devicePixelRatio);
+        if (fitted.resized) dirty.current = true;
         const snapshot = state.player.getSnapshot();
         const playing = snapshot.status === 'playing';
         const meta = snapshot.engine;
@@ -92,8 +101,7 @@ const FmChannelStage: React.FC<FmChannelStageProps> = ({
         dirty.current = false;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.setTransform(fitted.dpr, 0, 0, fitted.dpr, 0, 0);
         const rows: RowDraw[] = state.channels.map((spec) => {
             const frame = view?.channels[spec.id] ?? null;
             const reading = tracker.step(spec.id, playing && frame ? frame.level : 0, dt, state.reducedMotion);
@@ -108,15 +116,19 @@ const FmChannelStage: React.FC<FmChannelStageProps> = ({
         <div className={styles.stage} style={rowStyle}>
             <div className={styles.controls}>
                 <div className={styles.head} />
-                <ul className={styles.list} aria-label={t('preview.fmMusic.channels')}>
+                <ul ref={listRef} className={styles.list} aria-label={t('preview.fmMusic.channels')}>
                     {channels.map((spec) => {
                         const muted = mix.muted.has(spec.muteId);
                         const solo = mix.solo.has(spec.muteId);
                         const silent = silenced.has(spec.muteId);
+                        const tabIndex = spec.id === entryId ? 0 : -1;
                         return (
                             <li key={spec.id} className={`${styles.row} ${silent ? styles.rowSilenced : ''}`}>
                                 <button
                                     type="button"
+                                    data-fm-row={spec.id}
+                                    data-fm-column="mute"
+                                    tabIndex={tabIndex}
                                     aria-pressed={muted}
                                     aria-label={t('preview.fmMusic.mute', { channel: spec.label })}
                                     title={t('preview.fmMusic.mute', { channel: spec.label })}
@@ -127,6 +139,9 @@ const FmChannelStage: React.FC<FmChannelStageProps> = ({
                                 </button>
                                 <button
                                     type="button"
+                                    data-fm-row={spec.id}
+                                    data-fm-column="solo"
+                                    tabIndex={tabIndex}
                                     aria-pressed={solo}
                                     aria-label={t('preview.fmMusic.solo', { channel: spec.label })}
                                     title={t('preview.fmMusic.solo', { channel: spec.label })}
@@ -137,6 +152,9 @@ const FmChannelStage: React.FC<FmChannelStageProps> = ({
                                 </button>
                                 <button
                                     type="button"
+                                    data-fm-row={spec.id}
+                                    data-fm-column="name"
+                                    tabIndex={tabIndex}
                                     aria-pressed={spec.id === selectedId}
                                     aria-label={t('preview.fmMusic.selectChannel', { channel: spec.label })}
                                     title={t('preview.fmMusic.selectChannel', { channel: spec.label })}

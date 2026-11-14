@@ -28,10 +28,11 @@ describe('a tone as VOPM text', () => {
         expect(lines[0]).toBe('@:3 Lead');
         expect(lines[1]).toBe('LFO:  0   0   0   0   0');
         expect(lines[2]).toBe('CH: 64   5   4   0   0 120   0');
+        // the last column is the operator's AMS-EN flag, from the tone (not fixed at 0): M1 0, C1 1, M2 0, C2 1
         expect(lines[3]).toBe('M1: 31  10   4   7   2  20   1   2   3   0   0');
-        expect(lines[4].startsWith('C1: 30')).toBe(true);
-        expect(lines[5].startsWith('M2: 29')).toBe(true);
-        expect(lines[6]).toBe('C2: 28   7   1   4   3 123   3   8   0   0   0');
+        expect(lines[4]).toBe('C1: 30   9   3   6   1  21   0   4   2   0   1');
+        expect(lines[5]).toBe('M2: 29   8   2   5   0  22   2   6   1   0   0');
+        expect(lines[6]).toBe('C2: 28   7   1   4   3 123   3   8   0   0   1');
         expect(toneToVopm(TONE, 3)).toMatch(/^@:3\n/);
     });
 });
@@ -44,6 +45,7 @@ describe('a bank of tones as an .opm file', () => {
         expect(file).toContain('@:1 song #4');
         expect(file.match(/^CH: /gm)).toHaveLength(2);
         expect(file.match(/^M1:/gm)).toHaveLength(2);
+        expect(file.match(/^C1: .* 1$/gm)).toHaveLength(2);
     });
 });
 

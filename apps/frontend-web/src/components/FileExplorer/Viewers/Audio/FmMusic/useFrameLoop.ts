@@ -23,22 +23,28 @@ export function usePrefersReducedMotion(): boolean {
     return useSyncExternalStore(subscribeReducedMotion, reducedMotionNow, () => false);
 }
 
-/** Calls `tick(nowMs, dtSec)` at every animation frame while mounted; with `reduced`, no oftener than REDUCED_INTERVAL_MS. */
+/**
+ * Calls `tick(nowMs, dtSec)` at every animation frame while mounted; with `reduced`, no oftener than REDUCED_INTERVAL_MS.
+ * A tick that returns `false` has nothing more to draw: no frame is asked for until `wake` changes (what could give it
+ * something to draw again: a song that starts). Anything else it returns, or nothing, keeps the loop going.
+ */
 const REDUCED_INTERVAL_MS = 250;
 
-export function useFrameLoop(tick: (nowMs: number, dtSec: number) => void, reduced: boolean): void {
+export function useFrameLoop(tick: (nowMs: number, dtSec: number) => boolean | void, reduced: boolean, wake?: unknown): void {
     const run = useEventCallback(tick);
     useEffect(() => {
         let handle = 0;
         let last = performance.now();
         const frame = (now: number) => {
-            handle = requestAnimationFrame(frame);
             const elapsed = now - last;
-            if (reduced && elapsed < REDUCED_INTERVAL_MS) return;
+            if (reduced && elapsed < REDUCED_INTERVAL_MS) {
+                handle = requestAnimationFrame(frame);
+                return;
+            }
             last = now;
-            run(now, Math.min(elapsed, 250) / 1000);
+            if (run(now, Math.min(elapsed, 250) / 1000) !== false) handle = requestAnimationFrame(frame);
         };
         handle = requestAnimationFrame(frame);
         return () => cancelAnimationFrame(handle);
-    }, [run, reduced]);
+    }, [run, reduced, wake]);
 }

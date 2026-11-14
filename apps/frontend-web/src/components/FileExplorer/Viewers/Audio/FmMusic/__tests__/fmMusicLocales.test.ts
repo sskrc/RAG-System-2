@@ -17,7 +17,7 @@ const placeholders = (text: string) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map(
 describe('the viewer\'s words', () => {
     it('are the same keys in both languages', () => {
         expect(Object.keys(japanese).sort()).toEqual(Object.keys(english).sort());
-        expect(Object.keys(english).length).toBeGreaterThan(50);
+        expect(Object.keys(english).length).toBe(60);
     });
 
     it('take the same values in both: a {{name}} one has is in the other', () => {
@@ -49,6 +49,12 @@ describe('the viewer\'s words', () => {
         expect(japanese['rhythm.refusedSize']).toBe('ym2608_adpcm_rom.bin は 8192 バイトではないので使いません。代替のサンプルで鳴らします。');
         expect(japanese['rhythm.refusedUniform']).toBe('ym2608_adpcm_rom.bin は中身がすべて同じ値で、ROM として使えません。代替のサンプルで鳴らします。');
         for (const text of [english['rhythm.refusedSize'], english['rhythm.refusedUniform'], japanese['rhythm.refusedSize'], japanese['rhythm.refusedUniform']]) expect(text).not.toMatch(/CC0/);
+        // the sentences about what plays the rhythm are in the active voice, and say who plays it
+        expect(japanese['rhythm.substitute']).toBe('このプレイヤーは、実機の ROM ではなく代替のサンプルでリズム音源を鳴らします。実機とは音色が異なります。');
+        expect(japanese['rhythm.user']).toBe('このプレイヤーは、曲と同じフォルダの ym2608_adpcm_rom.bin でリズム音源を鳴らします。');
+        expect(english['rhythm.substitute']).toMatch(/^This player plays the rhythm part with substitute samples/);
+        expect(english['rhythm.user']).toMatch(/^This player plays the rhythm part with the ym2608_adpcm_rom\.bin/);
+        for (const key of ['rhythm.substitute', 'rhythm.user', 'rhythm.none']) expect(english[key]).not.toMatch(/\b(is|are) played\b/);
         for (const source of ['none', 'substitute', 'user']) {
             expect(english[`rhythm.${source}`], source).toBeTruthy();
             expect(japanese[`rhythm.${source}`], source).toBeTruthy();

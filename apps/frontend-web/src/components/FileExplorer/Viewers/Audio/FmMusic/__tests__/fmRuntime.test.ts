@@ -10,6 +10,7 @@ vi.mock('../engines/pmd.worker?worker', () => ({
 }));
 vi.mock('../fm.worklet?worker&url', () => ({ default: '/assets/fm.worklet-abc123.js' }));
 
+import { forgetBundleList } from '../bundleList';
 import { createFmEnvironment, pmdModuleUrl, resolvePmdEngine, versionedPmdUrls } from '../fmRuntime';
 import { createAudioOutput } from '../audioOutput';
 
@@ -57,8 +58,12 @@ beforeEach(() => {
     vi.stubGlobal('AudioContext', FakeContext);
     vi.stubGlobal('AudioWorkletNode', FakeNode);
 });
+beforeEach(() => {
+    forgetBundleList();
+});
 afterEach(() => {
     vi.unstubAllGlobals();
+    forgetBundleList();
 });
 
 describe('fmRuntime', () => {
@@ -115,15 +120,35 @@ describe('the engine\'s URLs with the bundle\'s digests in them', () => {
         const urls = await resolvePmdEngine(ORIGIN, fetcher);
         expect(urls.moduleUrl).toContain('?v=');
         expect(urls.wasmUrl).toContain('pmd.wasm?v=');
-        expect(fetcher).toHaveBeenCalledWith(`${ORIGIN}/libs/fm-audio/bundle.json`, { cache: 'no-cache' });
+        expect(fetcher).toHaveBeenCalledWith(`${ORIGIN}/libs/fm-audio/bundle.json`, expect.objectContaining({ cache: 'no-cache' }));
     });
 
     it('falls back to the plain URLs when the list cannot be had (a missing list, a failed request, a page that is not JSON): the files are the same', async () => {
         const plain = { moduleUrl: `${ORIGIN}/libs/fm-audio/engines/pmd/pmd.mjs` };
+        // a list that failed is not kept, so each of these asks again; one that came would be (the last two do not come)
         expect(await resolvePmdEngine(ORIGIN, async () => null)).toEqual(plain);
         expect(await resolvePmdEngine(ORIGIN, async () => { throw new Error('offline'); })).toEqual(plain);
         expect(await resolvePmdEngine(ORIGIN, async () => new Response('<html>'))).toEqual(plain);
+        forgetBundleList();
         expect(await resolvePmdEngine(ORIGIN, async () => new Response(JSON.stringify({ engines: [] })))).toEqual(plain);
+    });
+
+    it('falls back to the plain URLs when the list never comes: after the time, not before', async () => {
+        vi.useFakeTimers();
+        try {
+            const silent = (_url: string, init?: RequestInit) => new Promise<Response | null>((_, reject) => {
+                init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+            });
+            const answer = resolvePmdEngine(ORIGIN, silent as never);
+            let done = false;
+            void answer.then(() => { done = true; });
+            await vi.advanceTimersByTimeAsync(9000);
+            expect(done).toBe(false);
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(await answer).toEqual({ moduleUrl: `${ORIGIN}/libs/fm-audio/engines/pmd/pmd.mjs` });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('is given to the player by the real environment', () => {

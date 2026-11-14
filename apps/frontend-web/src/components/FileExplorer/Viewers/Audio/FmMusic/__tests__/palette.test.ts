@@ -39,4 +39,23 @@ describe('the display\'s palette', () => {
         const offenders = readdirSync(HERE).filter((name) => /\.(tsx?|css)$/.test(name)).filter((name) => /data-theme/.test(readFileSync(join(HERE, name), 'utf8')));
         expect(offenders).toEqual([]);
     });
+
+    it('puts what the lit stage says in the ink made for it: a line on the stage\'s ground has an on-media colour, never a chrome one', () => {
+        // a rule that paints the ground of the stage (or of a panel on it) and a text colour of the chrome would be dark on dark in the light theme
+        const offenders: string[] = [];
+        for (const name of readdirSync(HERE).filter((file) => file.endsWith('.module.css'))) {
+            const sheet = readFileSync(join(HERE, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+            for (const [, selector, body] of sheet.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+                if (!/background:\s*var\(--media-ground\)/.test(body)) continue;
+                const color = /(?:^|[;\s])color:\s*var\((--[\w-]+)\)/.exec(body)?.[1];
+                if (color && !color.startsWith('--on-media-')) offenders.push(`${name} ${selector.trim()}: ${color}`);
+            }
+        }
+        expect(offenders).toEqual([]);
+        // and the loading line is one of them: it is on the ground, in the on-media ink
+        const css = readFileSync(join(HERE, 'FmMusicViewer.module.css'), 'utf8');
+        const loading = /\.loading\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+        expect(loading).toMatch(/background:\s*var\(--media-ground\)/);
+        expect(loading).toMatch(/color:\s*var\(--on-media-text-muted\)/);
+    });
 });

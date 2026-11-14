@@ -213,7 +213,7 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
                 <div className={styles.main}>
                     <div className={`vw-scroll ${styles.stageScroll}`}>
                         {snapshot.status === 'loading' || snapshot.status === 'idle' ? (
-                            <p className="vw-note">{t('preview.fmMusic.loading')}</p>
+                            <p className={styles.loading}>{t('preview.fmMusic.loading')}</p>
                         ) : (
                             <FmChannelStage
                                 key={songKey}
@@ -244,6 +244,7 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
                             focus={focus}
                             filename={filename}
                             onFocusSong={(index) => setFocus({ kind: 'song', index })}
+                            onCopied={() => focusMediaPlayerRoot(rootRef.current)}
                         />
                     </ViewerPanel>
                 )}
