@@ -94,6 +94,71 @@ class Upstream(unittest.TestCase):
         self.assertNotIn("ymfm", doc["upstreams"])
 
 
+class Provenance(unittest.TestCase):
+    """Where PMD comes from, shown with the notice of 98fmplayer (a statement of facts: it claims no permission)."""
+
+    def setUp(self):
+        self.data = fm_audio.load_engines()
+        self.up = self.data["upstreams"]["98fmplayer"]
+
+    def test_the_row_has_the_facts_in_japanese_and_english(self):
+        row = self.up["provenance"]
+        self.assertEqual(sorted(row), ["en", "ja"])
+        self.assertEqual(len(row["ja"]), len(row["en"]))
+        self.assertEqual(len(row["ja"]), 4)
+        ja, en = "\n".join(row["ja"]), "\n".join(row["en"])
+        for text in ("KAJA", "2019-12-25", "ご自由に使って頂いて構いません", "http://www5.airnet.ne.jp/kajapon/tool.html", "readme.txt",
+                     "BSD-2-Clause", "Takamichi Horikawa", "pmd_ssgeff.h", "EFFECT.INC", "40 件"):
+            self.assertIn(text, ja)
+        for text in ("KAJA", "2019-12-25", "http://www5.airnet.ne.jp/kajapon/tool.html", "readme.txt", "BSD-2-Clause", "Takamichi Horikawa",
+                     "pmd_ssgeff.h", "EFFECT.INC", "40 entries"):
+            self.assertIn(text, en)
+
+    def test_it_says_what_the_statement_is_not(self):
+        ja, en = "\n".join(self.up["provenance"]["ja"]), "\n".join(self.up["provenance"]["en"])
+        self.assertIn("正式なライセンス文ではなく", ja)
+        self.assertIn("再配布・派生物・商用の条件は書かれていません", ja)
+        self.assertIn("not a formal license", en)
+        self.assertIn("redistribution, derivative works or commercial use", en)
+        self.assertIn("does not change the rights of Mr. KAJA", en)
+        # no claim of permission anywhere: the words of a grant are not in the statement
+        for word in ("許諾します", "許可されています", "permission is granted", "is licensed", "may be used freely"):
+            self.assertNotIn(word, ja + en)
+
+    def test_the_notices_carry_it_under_98fmplayer_in_both_languages_and_in_the_json(self):
+        text, doc = fm_audio.render_notices(self.data, ids={"pmd"})
+        section = text[text.index("98fmplayer\n"):text.index("リズム音源の代替サンプル")]
+        for line in self.up["provenance"]["ja"] + self.up["provenance"]["en"]:
+            self.assertIn(line, section)
+        self.assertLess(section.index(self.up["provenance"]["ja"][0]), section.index(self.up["provenance"]["en"][0]))
+        self.assertIn("BSD 2-Clause License", text[text.index(self.up["provenance"]["en"][-1]):])  # the license text follows the facts
+        self.assertEqual(doc["upstreams"]["98fmplayer"]["provenance"], self.up["provenance"])
+
+    def test_an_engine_without_98fmplayer_does_not_carry_it(self):
+        text, doc = fm_audio.render_notices(self.data, ids={"ymfm-probe"})
+        self.assertNotIn("KAJA", text)
+        self.assertNotIn("98fmplayer", doc["upstreams"])
+
+    def test_the_notices_in_the_repository_hold_it(self):
+        self.assertIn("KAJA", fm_audio.NOTICES_TXT.read_text(encoding="utf-8"))
+        self.assertIn("provenance", fm_audio.NOTICES_JSON.read_text(encoding="utf-8"))
+
+    def problems(self, change):
+        data = copy.deepcopy(self.data)
+        change(data["upstreams"]["98fmplayer"])
+        return fm_audio.check_engines(data)
+
+    def test_a_row_that_is_not_two_equal_lists_of_sentences_is_refused(self):
+        self.assertTrue(has(self.problems(lambda u: u.update(provenance={"ja": u["provenance"]["ja"]})), "provenance"))
+        self.assertTrue(has(self.problems(lambda u: u.update(provenance={"ja": ["a"], "en": ["a", "b"]})), "provenance"))
+        self.assertTrue(has(self.problems(lambda u: u.update(provenance={"ja": [""], "en": ["a"]})), "provenance"))
+        self.assertTrue(has(self.problems(lambda u: u.update(provenance={"ja": [], "en": []})), "provenance"))
+        self.assertTrue(has(self.problems(lambda u: u.update(provenance="text")), "provenance"))
+        self.assertTrue(has(self.problems(lambda u: u.update(provenance={"ja": ["a"], "en": [3]})), "provenance"))
+        self.assertTrue(has(self.problems(lambda u: u.update(provenance={"ja": ["a"], "en": ["a"], "fr": ["a"]})), "provenance"))
+        self.assertEqual(self.problems(lambda u: None), [])
+
+
 class Mutations(unittest.TestCase):
     """The real engines.json and its files, one thing broken at a time."""
 

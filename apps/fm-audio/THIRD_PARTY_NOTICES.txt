@@ -18,6 +18,18 @@ GitHub のリポジトリ sskrc/RAG-System-2 の Release に、資産 fm-audio-s
 著作権: Copyright (c) 2016, Takamichi Horikawa
 RAG-System による変更: あり (patches/98fmplayer-safety.patch)
 
+出どころ (事実の表示です。許諾を主張するものではありません):
+  98fmplayer の fmdriver/pmd_* (PMD のドライバ) は、M. Kajihara (KAJA) 氏の PMD の再実装です。PMD の著作権は KAJA 氏にあります。
+  KAJA 氏は 2019-12-25 に、PMD のドライバ・コンパイラ・プレイヤーの全ソースを公開し、「ソースについての著作権は放棄しませんが、ご自由に使って頂いて構いません」と述べました。出典: http://www5.airnet.ne.jp/kajapon/tool.html (同じ文が dat/PMD_MC_PMP_source.zip の readme.txt にあります)。この文は正式なライセンス文ではなく、再配布・派生物・商用の条件は書かれていません。
+  上流の 98fmplayer は BSD-2-Clause (Copyright (c) 2016 Takamichi Horikawa) で配布されていますが、これは KAJA 氏の権利を変えません。
+  fmdriver/pmd_ssgeff.h の表は、KAJA 氏が公開した PMD 4.8s のソースの EFFECT.INC の表と数値が一致します (40 件)。
+
+Provenance (a statement of facts; it claims no permission):
+  98fmplayer's fmdriver/pmd_* (the PMD driver) is a reimplementation of PMD by Mr. M. Kajihara (KAJA). The copyright of PMD belongs to Mr. KAJA.
+  On 2019-12-25 Mr. KAJA published all the source of the PMD driver, compiler and player, and stated (in Japanese): "I do not give up the copyright of the source, but you may use it freely". Source: http://www5.airnet.ne.jp/kajapon/tool.html (the same sentence is in readme.txt of dat/PMD_MC_PMP_source.zip). This sentence is not a formal license, and it states no conditions for redistribution, derivative works or commercial use.
+  The upstream 98fmplayer is distributed under BSD-2-Clause (Copyright (c) 2016 Takamichi Horikawa); this does not change the rights of Mr. KAJA.
+  The table of fmdriver/pmd_ssgeff.h matches, number for number, the table of EFFECT.INC in the source of PMD 4.8s that Mr. KAJA published (40 entries).
+
 BSD 2-Clause License
 
 Copyright (c) 2016, Takamichi Horikawa

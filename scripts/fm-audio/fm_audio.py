@@ -206,6 +206,13 @@ def check_engines(data, apps_dir=APP):
             need(up.get("copyright", "") in license_file.read_text(encoding="utf-8", errors="replace"), f"{where}: ライセンス文に著作権表示の行がありません")
         need(bool(up.get("license_file")), f"{where}: license_file (tarball の中のライセンス文の位置) がありません")
         license_names.setdefault(Path(license_rel).name, []).append(where)
+        if "provenance" in up:
+            row = up["provenance"]
+            sentences = [row.get(lang) for lang in ("ja", "en")] if isinstance(row, dict) else []
+            need(isinstance(row, dict) and sorted(row) == ["en", "ja"] and all(
+                isinstance(lines, list) and bool(lines) and all(isinstance(line, str) and line.strip() for line in lines) for lines in sentences)
+                and len(sentences[0]) == len(sentences[1]),
+                f"{where}: provenance は ja と en の、同じ数の、空でない文の配列です")
         for patch in up.get("patches", []):
             patch_file = apps_dir / patch.get("path", "")
             if need(str(patch.get("path", "")).startswith("patches/") and ".." not in patch["path"] and patch_file.is_file(), f"{where}: パッチがありません {patch}"):
@@ -552,6 +559,8 @@ def render_notices(data, apps_dir=APP, ids=None):
             "copyright": up["copyright"], "license_text": f"licenses/{Path(up['license_path']).name}",
             "modified": bool(patches), "patches": patches,
         }
+        if "provenance" in up:
+            doc["upstreams"][uid]["provenance"] = up["provenance"]
         lines += [
             "-" * 60, up["name"], "-" * 60,
             f"プロジェクト: {up['repo']}",
@@ -559,8 +568,11 @@ def render_notices(data, apps_dir=APP, ids=None):
             f"ライセンス: {up['license']}",
             f"著作権: {up['copyright']}",
             "RAG-System による変更: " + ("あり (" + ", ".join(patches) + ")" if patches else "なし"),
-            "", text.rstrip("\n"), "",
         ]
+        if "provenance" in up:
+            lines += ["", "出どころ (事実の表示です。許諾を主張するものではありません):", *[f"  {line}" for line in up["provenance"]["ja"]],
+                      "", "Provenance (a statement of facts; it claims no permission):", *[f"  {line}" for line in up["provenance"]["en"]]]
+        lines += ["", text.rstrip("\n"), ""]
     for row in samples_for(data, engines):
         text = (apps_dir / row["license_path"]).read_text(encoding="utf-8")
         doc["samples"].append({
