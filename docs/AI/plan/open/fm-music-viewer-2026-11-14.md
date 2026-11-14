@@ -123,7 +123,7 @@ Viewers/Audio/FmMusic/
 - 流れ: Worker が PCM を先読みで作り (数百 ms 分)、**MessageChannel の片方を AudioWorklet に渡して**直接送る (メインスレッドを音の道に入れない)。
   Worklet は取り出したフレーム数と `currentTime` を定期的に返す → ビューアがアンカーを置く。画面 (メーター・鍵盤・音色) は `rAF` で `songSecondsAt(anchor, ctx.currentTime)` の時刻の**状態**を、`epoch` が合うブロックから引いて描く。
   シーク・ループ回数の変更・曲の差し替えで `epoch` を上げ、古いブロックを捨てる。SharedArrayBuffer は**使わない** (COOP/COEP を要さない)。
-- **dev の扱い**: `window.isSecureContext` が偽、または `AudioWorkletNode` が無ければ、再生ボタンは出さずに `preview.fmMusic.needsSecureContext` (TrackerPlayer の `preview.tracker.needsSecureContext` と同じ作り) を出す。
+- **dev の扱い**: `window.isSecureContext` が偽、または `AudioWorkletNode` が無ければ (**非 secure context でも `AudioWorkletNode` は定義されている**ので、判定の主は `isSecureContext`。F0 の実測、§8)、再生ボタンは出さずに `preview.fmMusic.needsSecureContext` (TrackerPlayer の `preview.tracker.needsSecureContext` と同じ作り) を出す。
   それでも**曲名・コメント・チャンネルの表・音色の一覧・付属ファイルの有無・シークバーでの状態の確認**は動く (Worker は secure context を要さない)。
   さらに**無音の仮の時計** (`performance.now()` を使う `PlaybackAnchor`) で状態を進める「無音で進める」を出す。メーター・鍵盤・音色の動きが dev で見える。画面には**無音であること**を明示する。
   AudioContext 版と仮の時計は、同じ `PlaybackAnchor` を返す (画面の側は時計の種類を知らない)。
@@ -139,22 +139,28 @@ Viewers/Audio/FmMusic/
 
 ```
 apps/fm-audio/
-  engines.json            エンジンの表 (1 つの正本)。id・SPDX・著作権表示・上流の URL とコミット・ソースの sha256・パッチ・ライセンス文のパス・この WASM が含むもの
-  <id>/wrapper.c          自前のラッパー (C)。上流のソースは置かない
-  <id>/patches/*.patch    上流へのパッチ (変更したことをライセンスの表示にも書く)
-  licenses/<spdx>-<name>.txt   ライセンスの原文 (取得した版そのまま)
+  engines.json            エンジンの表 (1 つの正本)。ツールチェーン (版と実行時の部品の表示)・上流 (URL・コミット・tarball の sha256・SPDX・著作権表示・ライセンス文のパス・パッチ)・エンジン (含む上流・成果物)
+  <id>/wrapper.c          自前のラッパー (C/C++)・build.sh・Worker・Worklet。上流のソースは置かない
+  patches/*.patch         上流へのパッチ (変更したことをライセンスの表示にも書く)
+  licenses/<spdx>-<name>.txt   ライセンスの原文 (上流の tarball・ビルドのイメージの中のものと同じバイト)
+  THIRD_PARTY_NOTICES.txt・notices.json   engines.json から作る表示 (生成物。コミットし、束にも入れる)
+  fm-audio-assets.manifest.json  配る manifest (束 2 つ。最初の Release までここ。下)
 scripts/fm-audio/
-  build.sh                ビルド (LXD コンテナか docker の emsdk、版を固定)。上流のソースを engines.json の sha256 で確かめてから取る
-  notices.py              engines.json から THIRD_PARTY_NOTICES.txt と、画面が読む notices.json を作る (`check` で差を検査)
+  fm_audio.py             取得・固定 (`pin`)・表示の生成 (`notices`)・束づくり (`assemble`)・検査 (`check`) の 1 つの道具
+  build.sh                ビルド (docker の emsdk、版を固定)。上流のソースを engines.json の sha256 で確かめてから取る。`build.sh <id>…` で部分ビルド
+  build-in-container.sh   コンテナの中の手順 (sha256 を検めてから展開・パッチ・エンジンごとの build.sh)
+  csp-probe.mjs           CSP の実測
 apps/frontend-web/public/libs/fm-audio/   成果物 (束で配る。下)
+apps/fm-audio/sources/                    ソースの束 (リポジトリと同じ配置の木。展開した場所で scripts/fm-audio/build.sh が通る)
 ```
 
 - **ビルドの環境**: この機械に `emcc` は無い。`emsdk` は LXD のコンテナ (または docker) の中に**版を固定**して入れる (参考: 98fmplayer-webasm は Emscripten 4.0.10・CMake 3.20+)。`build.sh` が 1 本で作る。重いコマンドは `flock` + `systemd-run --user --scope -p MemoryMax=9G` の下で流す (記憶 `heavy-commands-oom-guard`)。
-- **成果物の配り方**: `public/libs/fm-audio/` の下の `.wasm`・Worker・Worklet・`THIRD_PARTY_NOTICES.txt`・`notices.json` を**束** (`fm-audio.tar.gz`) にして、`web-assets.manifest.json` の束の 1 行に足す (Scratch・Ruffle と同じ。`scripts/assets-dist.py` の 1 つの道具、docs/assets-distribution.md)。
+- **成果物の配り方**: `public/libs/fm-audio/` の下の `.wasm`・Worker・Worklet・`THIRD_PARTY_NOTICES.txt`・`notices.json` を**束** (`fm-audio.tar.gz`) にし、ソースの束 (`fm-audio-sources.tar.gz`) と一緒に別の manifest `fm-audio-assets.manifest.json` に載せる (`scripts/assets-dist.py` の 1 つの道具、docs/assets-distribution.md)。`web-assets.manifest.json` に足さなかった理由は 2 つ: pack が EmulatorJS (300 MB) を固め直すこと、束とソースの束を同じ Release に置くこと。最初の Release までは `apps/fm-audio/` に置く (直下に置くとセットアップが取りにいく。docs/fm-audio.md)。
   理由: 系統が増えるとバイナリの再ビルドのたびに git の履歴が膨らむ。chiptune3 (1.5 MB) は git にあるが、ここは複数の系統と再ビルドがあるので束にする。Worker と Worklet は成果物ではなく**ソース (TS) が正本**で、ビルドの段で束に入れる。
-- **ソースの提供** (GPL・LGPL の義務を満たす): 使った上流のソース (固定したコミットの tarball) と自前のパッチと `build.sh` を、同じ Release に**ソースの資産**として置く (`fm-audio-sources-*.tar.gz`)。画面のライセンス欄 (`notices.json`) からその Release へのリンクを出す。
+- **ソースの提供** (GPL・LGPL の義務を満たす): 使った上流のソース (固定したコミットの tarball) と自前のパッチと `build.sh` を、同じ Release に**ソースの資産**として置く (`fm-audio-sources.tar.gz`。リポジトリと同じ配置の木で、展開した場所で `scripts/fm-audio/build.sh` が同じバイトの WASM を作る)。画面のライセンス欄 (`notices.json`) からその Release へのリンクを出す。
 - **画面の表示**: ビューアの「このプレイヤーについて」(情報パネルの 1 欄) が、今開いているエンジンの**名前・ライセンス・著作権表示・ソースの入手先・RAG-System の側の変更の有無**を `notices.json` から出す。全体の `THIRD_PARTY_NOTICES.txt` へのリンクも付ける。
-- **番人**: ①`engines.json` の全エンジンに、ライセンスの原文・著作権表示・上流のコミット・sha256 がある ②束の中の各 WASM に対応する行がある ③`notices.py check` で生成物が正本と一致 ④成果物に `eval(`・`new Function` が無い ⑤**成果物に、リポジトリの外の ROM の表 (libvgm の `fmopn_2608rom.h` の表など) が入っていない** (§3.5)。
+- **番人**: ①`engines.json` の全エンジンに、ライセンスの原文・著作権表示・上流のコミット・sha256 がある ②束の中の各 WASM に対応する行がある ③`fm_audio.py notices --check` と `check` で生成物が正本と一致 (Emscripten の実行時の部品の表示を含む) ④成果物に `eval(`・`new Function` が無い ⑤**成果物に、リポジトリの外の ROM の表 (libvgm の `fmopn_2608rom.h` の表など) が入っていない** (§3.5)。
+- **全部の WASM に入る Emscripten の実行時の部品** (グルー JS・emmalloc・libc の自前の部分: MIT OR NCSA、musl: MIT、libc++・libc++abi・compiler-rt: Apache-2.0 WITH LLVM-exception) は、`engines.json` の `toolchain.runtime` に原文と sha256 を持ち、表示に載せる (F0 の確かめ: `-Wl,-Map` で、今のビルドが libc・libc++・libc++abi・libemmalloc・compiler-rt の各 1 部分を取り込むことを見た。エンジンが使う関数が増えれば取り込む部分も増えるので、確かめずに全部を入るものとして載せる)。
 - ライセンスの混ざり (調査 §3 の表): PMD/FMP の WASM は BSD-2 (98fmplayer・libopna) + 再サンプルのライブラリ (F0 で版を固定して原文を確かめる。libsamplerate は BSD-2 のはず)。libvgm はコアごとに GPL-2+・LGPL-2.1・BSD-3・MIT が混ざるので、WASM の全体は**GPL として表示**する。mdxmini は GPL-2。GME は LGPL-2.1 (MAME の YM2612 を選ぶと GPL)。libkss は ISC。
   **fmgen (独自条件: フリーソフト限定・商用の合意が要る・改変禁止) と PMDWin 系、AGPL の pmdmini-rs、CC BY-NC-SA の Open MUCOM88 は、原則として入れない** (調査 §3・§4、F9)。
 
@@ -248,7 +254,7 @@ PMD の `.ppc` `.p86` `.pzi` `.pps`、FMP の `.pvi` `.pzi`、MDX の `.pdx` は
 
 | 段 | 内容 | 依存 | ★ | 状態 |
 | --- | --- | --- | --- | --- |
-| F0 | ビルドの足場: `emsdk` のビルド (LXD/docker・版固定)・`engines.json`・`notices.py`・束 (`fm-audio.tar.gz`) と `web-assets.manifest.json`・ソースの Release・**CSP と Worklet の実測用の小さな試験用の WASM** (音を 1 つ出す) | なし | ★ |  |
+| F0 | ビルドの足場: `emsdk` のビルド (docker・版固定)・`engines.json`・`fm_audio.py` (`notices` ほか)・束 (`fm-audio.tar.gz`) とソースの束 (`fm-audio-sources.tar.gz`) と `fm-audio-assets.manifest.json`・**CSP と Worklet の実測用の小さな試験用の WASM** (音を 1 つ出す) | なし | ★ |  |
 | F1 | ui-kit に kind (`fmMusic` `fmMusicShared`) と拡張子を足し、Release を切る。RAG-System の取り込み (`fileIconRules`・manifest の版)。**Release の前に利用者の許可を確認** | なし | ★ |  |
 | F4 | リズムの代替サンプル: 合成スクリプト・ROM 互換イメージ (CC0)・任意の `ym2608_adpcm_rom.bin` の置き換えの口・画面の注記 | F0 | ★ |  |
 | F2 | PMD (§6 で 5 つに分ける)。F2a 98fmplayer のコアのラッパー・状態 API・再サンプル・オフラインの進め ・F2b 再生の骨組み (Worker / Worklet / `PlaybackAnchor` / 無音の時計 / secure context) ・F2c 画面 (FMDSP 風・音色パネル・ミュート/ソロ・キー・i18n・テーマ) ・F2d 付属ファイルと `Registry.tsx` の行 (`.m` の `sniff`) ・F2e チップの選び (libopna と ymfm の比較・LFO/SSG-EG・ADPCM) と PMD の欠け (PPS・P86・PPZ8・外部音色) | F0, F1, F4 | ★ (F2a・F2b・F2e) |  |
@@ -275,7 +281,7 @@ F3・F5〜F8 は F2 のエンジンの契約 (§3.2) を満たす別の WASM を
 
 各段を別の子に渡すときの、3〜5 行の骨子。子は会話の文脈を知らないので、**この文書と調査を読ませる**。
 
-- **F0**: `apps/fm-audio/` と `scripts/fm-audio/` を作る。LXD か docker の `emsdk` (版固定) で `build.sh` が試験用の WASM を作る。`engines.json`・`notices.py` (生成と `check`)・束と `web-assets.manifest.json` の行。
+- **F0**: `apps/fm-audio/` と `scripts/fm-audio/` を作る。LXD か docker の `emsdk` (版固定) で `build.sh` が試験用の WASM を作る。`engines.json`・`fm_audio.py` (`notices` の生成と `check`)・束とソースの束と `fm-audio-assets.manifest.json`。
   試験用の WASM を AudioWorklet・Worker で開き、**本番の CSP** (使い捨てのサーバー。記憶 `spa-csp-preview-frames`) の下で鳴る・`wasm-unsafe-eval` だけで足りる・`/libs/` のファイルの応答に CSP がどう付くか、を**実測して §8 に書く**。`-sDYNAMIC_EXECUTION=0` で `eval` が出ないことの検査も。
 - **F1**: `~/Desktop/ui-kit` の `fileExtensions.ts` に `fmMusic` と `fmMusicShared` を足し、`isFmMusicFile` と README を直す。試験 (拡張子の重複) を通す。**Release を切る前に親に止まって利用者の許可を待つ**。切ったら `ui-kit-assets.manifest.json` を `pin` し、`vendor-packages.py write`・`pnpm install`・`fileIconRules.ts` を更新。
 - **F4**: リズム 6 音の合成スクリプト (決定的。乱数は固定の種)・ROM 互換 8192 バイトの生成 (区間は ymfm の読み出しの口と libopna の読みから合わせる)・CC0 の表示・`relative` で `ym2608_adpcm_rom.bin` を引く口 (8192 バイト以外は捨てる)。音の確認は耳 (HTTPS の局所のサーバー) とスペクトルの図で、原音に近くないことを文書に書く。
@@ -323,6 +329,11 @@ F3・F5〜F8 は F2 のエンジンの契約 (§3.2) を満たす別の WASM を
 | MUCOM88 の取れるドライバとライセンス | F9 | 行うか行わないか |
 | FMDSP の配布物の中の文書・Windows 版の有無・画面の細部 | F2c | 画面の配置の細部。無くても §3.7 で決められる |
 | 98fmplayer・pmdmini-rs などの**実機との差の客観的な比較**は見つからず | F2e | 比較は同じレジスタ列を別のコアに流して行い、実機との差は主張しない |
+
+**F0 の実測 (2026-11-14。記録は [fm-music-viewer-f0-2026-11-14.md](../../prs/fm-music-viewer-f0-2026-11-14.md)、手順は docs/fm-audio.md)**:
+本番の CSP (`script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:`) の下で、同じオリジンの module Worker (Emscripten の ES モジュール `-sDYNAMIC_EXECUTION=0`) の WASM と、AudioWorklet のモジュールが**動く**。
+`/libs/fm-audio/` の応答にも Caddy の「アプリの handle」の CSP が付き、Worker にはその応答の CSP が効く。**`'wasm-unsafe-eval'` だけで足り、Caddy の規則は足さなくてよい**。COOP/COEP は Caddy が出さず、この設計は要らない。
+**§3.3 の dev の判定は直す**: 平文 HTTP (非 secure context) でも `AudioWorkletNode` というグローバルは**定義されている** (`AudioContext.prototype.audioWorklet` が無い)。再生の可否は `window.isSecureContext` で決める (TrackerPlayer と同じ。「`AudioWorkletNode` が無ければ」だけでは足りない)。
 
 **音の確認の方法** (原音に近いかは基準の録音が無いので、次の 3 つで固める):
 (1) **再現性**: CC0 の曲 (PMD・FMP は 98fmplayer-webasm の試験にあるもの。CC0 なので写してよい)・自作の小さな曲で、WASM の出力の PCM をハッシュで固定する (ゴールデン)。コアの更新で音が変わったことに気づける。

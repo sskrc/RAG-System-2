@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "toolchain": {
+    "emscripten": "4.0.10",
+    "image": "emscripten/emsdk@sha256:90b757eb11fa9a0e3ce4d2d9f76d932a56018e4accc37b5a28b2783751e60eb7",
+    "flags": [
+      "-O2",
+      "-fno-exceptions",
+      "-fno-rtti",
+      "--no-entry",
+      "-sMODULARIZE=1",
+      "-sEXPORT_ES6=1",
+      "-sENVIRONMENT=web,worker",
+      "-sDYNAMIC_EXECUTION=0",
+      "-sFILESYSTEM=0",
+      "-sNO_EXIT_RUNTIME=1",
+      "-sMALLOC=emmalloc",
+      "-sSTACK_SIZE=262144",
+      "-sALLOW_MEMORY_GROWTH=1",
+      "-sINITIAL_MEMORY=8388608",
+      "-sMAXIMUM_MEMORY=268435456"
+    ],
+    "runtime": {
+      "emscripten": {
+        "name": "Emscripten (グルー JavaScript・emmalloc・実行時のライブラリ)",
+        "license": "MIT OR NCSA",
+        "copyright": "Copyright (c) 2010-2014 Emscripten authors, see AUTHORS file.",
+        "image_path": "/emsdk/upstream/emscripten/LICENSE",
+        "license_path": "licenses/MIT-NCSA-emscripten.txt",
+        "license_sha256": "620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86",
+        "covers": "成果物の .mjs (Emscripten が生成するグルー)・WASM に入る emmalloc (-sMALLOC=emmalloc)・libc の Emscripten 自前の部分 (abort・heap size・atexit のダミー)・compiler-rt のスタック操作"
+      },
+      "musl": {
+        "name": "musl libc",
+        "license": "MIT",
+        "copyright": "Copyright © 2005-2020 Rich Felker, et al.",
+        "image_path": "/emsdk/upstream/emscripten/system/lib/libc/musl/COPYRIGHT",
+        "license_path": "licenses/MIT-musl.txt",
+        "license_sha256": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af",
+        "covers": "WASM に入る libc の musl 由来の部分 (今のビルドでは __errno_location が確かめられた。エンジンが libc の関数を使えば増える。この文書の COPYRIGHT が例外を挙げる)"
+      },
+      "libcxx": {
+        "name": "LLVM libc++",
+        "license": "Apache-2.0 WITH LLVM-exception",
+        "copyright": "Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT",
+        "image_path": "/emsdk/upstream/emscripten/system/lib/libcxx/LICENSE.TXT",
+        "license_path": "licenses/Apache-2.0-WITH-LLVM-exception-libcxx.txt",
+        "license_sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b",
+        "covers": "WASM に入る libc++ の部分 (今のビルドでは operator new・new_helpers が確かめられた)"
+      },
+      "libcxxabi": {
+        "name": "LLVM libc++abi",
+        "license": "Apache-2.0 WITH LLVM-exception",
+        "copyright": "Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT",
+        "image_path": "/emsdk/upstream/emscripten/system/lib/libcxxabi/LICENSE.TXT",
+        "license_path": "licenses/Apache-2.0-WITH-LLVM-exception-libcxxabi.txt",
+        "license_sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c",
+        "covers": "WASM に入る libc++abi の部分 (今のビルドでは new ハンドラが確かめられた)"
+      },
+      "compiler-rt": {
+        "name": "LLVM compiler-rt",
+        "license": "Apache-2.0 WITH LLVM-exception",
+        "copyright": "Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT",
+        "image_path": "/emsdk/upstream/emscripten/system/lib/compiler-rt/LICENSE.TXT",
+        "license_path": "licenses/Apache-2.0-WITH-LLVM-exception-compiler-rt.txt",
+        "license_sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d",
+        "covers": "WASM に入る compiler-rt の部分 (今のビルドではスタック操作の stack_ops が確かめられた)"
+      }
+    }
+  },
+  "rom_signatures": [],
+  "source_offer": {
+    "repo": "sskrc/RAG-System-2",
+    "asset": "fm-audio-sources.tar.gz",
+    "manifest": "fm-audio-assets.manifest.json"
+  },
+  "upstreams": {
+    "ymfm": {
+      "name": "ymfm",
+      "repo": "https://github.com/aaronsgiles/ymfm",
+      "commit": "81aec25ccbb98f4873a255f7551ac4dadac59b4a",
+      "tarball_url": "https://github.com/aaronsgiles/ymfm/archive/81aec25ccbb98f4873a255f7551ac4dadac59b4a.tar.gz",
+      "sha256": "9bcf001b30f53754c49cf2fb864792a64702b8aeebb105baa908ad5dd33f443f",
+      "license": "BSD-3-Clause",
+      "license_file": "LICENSE",
+      "license_path": "licenses/BSD-3-Clause-ymfm.txt",
+      "license_sha256": "2d2e9213c170a9866c616fa85b6da993a6724e10befc61f468ed9bfb84c4691c",
+      "copyright": "Copyright (c) 2021, Aaron Giles",
+      "patches": []
+    }
+  },
+  "engines": [
+    {
+      "id": "ymfm-probe",
+      "role": "probe",
+      "title": "ymfm 試験用 (YM2203 の FM 音を 1 つ出す)",
+      "description": "CSP・Worker・AudioWorklet・WASM の実測と、ビルドの足場の検査のための小さなエンジン。曲は読まない。",
+      "upstreams": [
+        "ymfm"
+      ],
+      "license_expression": "BSD-3-Clause",
+      "wasm": "ymfm-probe.wasm",
+      "outputs": [
+        "ymfm-probe.mjs",
+        "ymfm-probe.wasm"
+      ],
+      "assets": [
+        "worker.js",
+        "worklet.js"
+      ]
+    }
+  ]
+}

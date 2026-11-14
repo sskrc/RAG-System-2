@@ -11,6 +11,8 @@ RAG-System は AI を動かしません。AI-Router とチャットを使うた�
 | [ai-chat-assets.manifest.json](../ai-chat-assets.manifest.json) | チャットの crate (`ai-host-contract`) の束と、画面のパッケージ (`@sskrc/chat-ui`・`@sskrc/chat-types`・`@sskrc/chat-sdk`) の tarball | `vendor/ai-chat-crates/`・`vendor/ai-chat-packages/` (同じ)。crate の束は `vendor/ai-router-crates/` の隣に置く (`ai-host-contract` が、隣の `ai-contract` を相対の path で読む) |
 | [ui-kit-assets.manifest.json](../ui-kit-assets.manifest.json) | 画面の共通の部品 (`@sskrc/ui-kit`) の tarball | `vendor/ui-kit/` (同じ) |
 
+FM 音源ビューアの WASM の束 (`fm-audio.tar.gz`) と、それに対応するソースの束 (`fm-audio-sources.tar.gz`) も、この道具と manifest の形で配ります (`apps/fm-audio/fm-audio-assets.manifest.json`。最初の Release を切るまでは直下に置きません)。ビルド・ライセンスの表示・Release の手順は [fm-audio.md](fm-audio.md) に書きました。
+
 ほかの製品の束と tarball は、その行が自分の `repo` と `release_tag` を持ちます。版を上げるときは、行の名前 (`name`・`asset`・`path`) を新しい版に書き替えてから `scripts/assets-dist.py pin <manifest> <資産の名前> --tag <タグ>` で大きさと sha256 を取り直し、`scripts/vendor-packages.py write` で `package.json` の版と `pnpm.overrides` を合わせ、`corepack pnpm install` でロックを追わせます。
 
 ## 束

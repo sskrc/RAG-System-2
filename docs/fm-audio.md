@@ -1,0 +1,134 @@
+# fm-audio: FM 音源ビューアの WASM のビルドとライセンス
+
+FM 音源系ファイル (PMD・FMP・VGM・MDX など) を再生するビューアは、形式の系統ごとの WASM を、ブラウザの Worker で動かします。
+この文書は、その WASM を**どう作り、どう配り、ライセンスをどう扱うか**を書きます。ビューア自体の設計は
+[fm-music-viewer-2026-11-14.md](AI/plan/open/fm-music-viewer-2026-11-14.md) (方針) にあります。
+
+WASM は**上流のソースを固定し、検めてから**ビルドします。バイナリだけを git に置くことはしません。
+
+| 場所 | 中身 |
+| --- | --- |
+| `apps/fm-audio/engines.json` | 正本。ツールチェーン・上流 (リポジトリ・コミット・tarball の sha256・ライセンスと著作権・パッチ)・エンジン (どの上流を含み、何を作るか) |
+| `apps/fm-audio/<エンジンの id>/` | RAG-System の側のラッパー (C/C++)・Worker・Worklet・そのエンジンの `build.sh`。上流のソースは置きません |
+| `apps/fm-audio/licenses/` | 上流のライセンスの原文 (tarball の中のものと同じバイト) |
+| `apps/fm-audio/THIRD_PARTY_NOTICES.txt`・`notices.json` | `engines.json` から作る表示 (生成物。下の「ライセンスの扱い」) |
+| `scripts/fm-audio/` | `fm_audio.py` (取得・固定・表示・束づくり・検査)・`build.sh`・`build-in-container.sh`・CSP の実測 |
+| `apps/frontend-web/public/libs/fm-audio/` | 成果物の束 (git 管理外。ビルドが作り、Vite と Caddy が `/libs/fm-audio/` で配る) |
+| `apps/fm-audio/sources/` | 束に対応するソースの束 (git 管理外。GPL・LGPL のソースの提供を兼ねる)。**リポジトリと同じ配置の木** (`apps/fm-audio/`・`scripts/fm-audio/`)。展開した場所で `scripts/fm-audio/build.sh` が通る |
+
+## ビルド
+
+```bash
+scripts/fm-audio/build.sh            # engines.json の全エンジン (Release に使うのはこれ)
+scripts/fm-audio/build.sh ymfm-probe # 部分ビルド: 指定したエンジンだけ。最後の check もその id だけを求める
+```
+
+部分ビルドの束・表示・ソースの束は、そのエンジンだけを含みます。`fm_audio.py check` (id なし) はこの束を「エンジンが足りない」と拒みます。Release の束は全部を作ります。
+
+重いコマンドなので、メモリを守る包みの中で流します (CLAUDE.md の記憶・`heavy-commands-oom-guard`)。
+
+```bash
+flock /tmp/claude-heavy.lock systemd-run --user --scope -q -p MemoryMax=7G -p MemorySwapMax=0 -- scripts/fm-audio/build.sh
+```
+
+1. **取得** (`fm_audio.py fetch`)。`engines.json` が指す上流の tarball を `apps/fm-audio/.cache/upstream/` に取ります。取る前に URL が `https://github.com/` であることを確かめ、取ったあと次の 3 つが合わなければ捨てます。
+   (a) tarball の sha256 が `engines.json` のものと同じ。(b) tarball の中の pax ヘッダ (`git archive` が書く) の名乗るコミットが、固定したコミットと同じ。(c) tarball の中のライセンス文が、`apps/fm-audio/licenses/` のものと同じバイト。検めたものだけが、最終の名前に置かれます。
+2. **ビルド**。固定した Emscripten のイメージ (`emscripten/emsdk@sha256:…`。`engines.json` の `toolchain.image`) の使い捨てのコンテナで、`build-in-container.sh` を流します。ネットワークは無し (`--network none`)・root は読み取り専用・ケイパビリティなし・プロセス数に上限 (`--pids-limit 512`)・ソースは読み取り専用です。ホストのファイルとして書けるのは出力 (`/out`) の 1 つだけで、ほかに書けるのはコンテナの中の `/tmp` (tmpfs、2 GiB。Emscripten のキャッシュと作業ディレクトリ) です。
+   コンテナ名は `fm-audio-build-<プロセス id>` で、2 本を同時に流しても名前がぶつかりません (出力と作業ディレクトリはそれぞれ別の一時ディレクトリ)。`/out` に何を書いても `assemble` の前に調べ、リンクと特殊ファイルがあれば拒みます (ホストのファイルへのリンクが、配る束に写らないように)。
+   コンテナの中でも tarball の sha256 をもう一度検め、検めてから展開します。パッチは `engines.json` の順に、sha256 を検めて当てます。エンジンごとの `build.sh` が `UPSTREAMS_DIR`・`OUT`・共通のフラグ `FM_AUDIO_COMMON_FLAGS` を受け取ります。
+3. **束づくりと検査** (`fm_audio.py assemble`・`check`)。成果物・ライセンス文・表示・目録 (`bundle.json`) を `public/libs/fm-audio/` に、ソースの束 (上流の tarball・ラッパー・パッチ・ビルドの道具・目録 `SOURCES.json`) を `apps/fm-audio/sources/` に作り、検査を通します。
+
+**ソースの束は単独で作り直せます。** 束の中身はリポジトリと同じ配置です (`apps/fm-audio/engines.json`・`apps/fm-audio/<id>/`・`apps/fm-audio/licenses/`・`apps/fm-audio/.cache/upstream/` の検めた tarball・`scripts/fm-audio/`)。展開した場所で `bash scripts/fm-audio/build.sh` を流すと、取得はその中のキャッシュから (ネットワーク不要)、同じバイトの WASM と同じ `bundle.json` ができます。ツールの `REPO` は自分の位置から決めるので、リポジトリの外でも動きます。確かめた結果は `docs/AI/prs/fm-music-viewer-f0-2026-11-14.md` にあります。
+
+ビルドは**同じ入力で同じバイト**になります (入力には `build-in-container.sh` も入れてあります。作業ディレクトリとキャッシュがバイトを左右するため) (作業ディレクトリを固定し、Emscripten のキャッシュを毎回同じ状態から始めるため。`ymfm-probe` で 2 回作って WASM の sha256 が一致することを確かめました)。
+共通のフラグ (`-sDYNAMIC_EXECUTION=0`・`-sFILESYSTEM=0`・メモリの上限 256 MiB など) は `engines.json` の `toolchain.flags` の 1 か所です。エンジンごとの `build.sh` に書き足すのは、そのエンジンだけのもの (輸出する関数) にします。
+
+`emcc` はホストに入れません。Docker の代わりに `FM_AUDIO_DOCKER=podman` などで別の CLI を使えます。
+
+## 上流を足す・動かす
+
+1. `engines.json` の `upstreams` に行を足す (`name`・`repo`・`license` (SPDX)・`license_file` (tarball の中の位置)・`license_path` (`licenses/<SPDX>-<名前>.txt`)・`copyright` (ライセンス文にある行))。
+2. `scripts/fm-audio/fm_audio.py pin <名前> --commit <40 桁のコミット>`。tarball を取り、`commit`・`tarball_url`・`sha256`・`license_sha256` を書き、ライセンス文を `licenses/` に置きます。
+3. `engines` に行を足し、`apps/fm-audio/<id>/` に `build.sh` とラッパーを置く。
+4. `scripts/fm-audio/fm_audio.py notices` で表示を作り直し、`scripts/fm-audio/build.sh` で作って検査する。
+
+取得 (`download`) は `https://` の `github.com`・`codeload.github.com`・`objects.githubusercontent.com` だけに行き、リダイレクト先も同じ範囲に限ります (GitHub のアーカイブは `github.com` から `codeload.github.com` に回されます)。大きさは 64 MiB、時間は 300 秒を上限にします。`pin` が読むライセンス文は 1 MiB までです。
+
+ブランチ名やタグ名では固定になりません (`commit` は 40 桁の 16 進だけ通る)。GitHub が tarball の作り方を変えて sha256 が合わなくなったときは、取り直して中身 (コミットとライセンス文) が同じことを確かめてから `pin` で書き直します。黙って受け入れることはしません。
+
+取れない上流・ライセンスの原文を確かめられない上流は、`engines.json` に行を作りません。その形式は足さず、記録に書きます。
+
+## ライセンスの扱い
+
+- **ライセンスは GPL 系も許します** (RAG-System に LICENSE は無く、EmulatorJS・eSpeak NG と同じ扱い)。ただし、非営利の条件 (`CC-BY-NC*`) と AGPL は取り込みません (`fm_audio.py` の `DENIED_LICENSES`。方針 §10.1 の MUCOM88 を外した決め)。`check` が、上流にもエンジンの表示にも、この SPDX が入ることを拒みます。
+- **WASM の系統ごとにライセンスを閉じ込めます。** 1 つのエンジン (1 つの WASM) の `license_expression` は、含む上流のライセンスをすべて含みます (`check` が検べます)。GPL の上流を含む WASM は GPL として表示します。
+- **表示の元は `engines.json` の 1 つです。** `fm_audio.py notices` が `THIRD_PARTY_NOTICES.txt` (上流ごとの名前・コミット・ライセンス・著作権・RAG-System の変更の有無と、ライセンスの原文) と `notices.json` (ビューアの「このプレイヤーについて」が読む表。上流・エンジン・ソースの入手先) を作ります。リポジトリの `apps/fm-audio/` にコミットし、束にも同じものを入れます。`check` と試験が、生成物が `engines.json` と同じであることを見張ります。
+- **ソースの提供。** 使った上流のソース (固定したコミットの tarball)・パッチ・ラッパー・ビルドの道具・ライセンス文を、ソースの束 `fm-audio-sources.tar.gz` に入れ、`fm-audio.tar.gz` と同じ Release に置きます。表示は、その入手先 (リポジトリと資産の名前) を指します。
+  `check` は、ソースの束から求めた入力の digest が、束を作ったときのものと同じであることを見ます (バイナリとソースの対応)。
+- **Emscripten の実行時の部品。** どの `.mjs` にも `.wasm` にも、ビルドに使った Emscripten の部品が入ります: グルー JavaScript・`-sMALLOC=emmalloc` の emmalloc・libc の Emscripten 自前の部分 (MIT OR NCSA)、libc の musl 由来の部分 (MIT)、libc++・libc++abi・compiler-rt (Apache-2.0 WITH LLVM-exception)。
+  今のビルドで何が入るかは、リンカの map (`-Wl,-Map`) で確かめました: `libc.a` の `abort`・`emscripten_get_heap_size`・`__errno_location`、`libemmalloc.a`、`libcompiler_rt.a` の `stack_ops`、`libc++-noexcept.a` の `new`、`libc++abi-noexcept.a` の `cxa_handlers`、`libnoexit.a`。エンジンが使う関数が増えれば取り込む部分も増えるので、**個別には確かめず、5 つとも入るものとして**載せます (安全側)。
+  `engines.json` の `toolchain.runtime` が、それぞれの名前・ライセンス・著作権・イメージの中のライセンス文の位置・原文 (`apps/fm-audio/licenses/`)・sha256 を持ちます。原文はイメージのファイルそのもので、**ビルドのたびにコンテナの中で、イメージのファイルの sha256 が `engines.json` と同じことを検めます** (イメージを上げて原文が変われば、ビルドが落ちます)。表示 (`THIRD_PARTY_NOTICES.txt`・`notices.json`) の「Emscripten の実行時の部品」の節に載り、`check` が見張ります。
+- **ROM の表。** 実機の ROM の表 (libvgm の `fmopn_2608rom.h` など) は束に入れません。`engines.json` の `rom_signatures` に、その表の先頭のバイト列 (16 バイト以上の 16 進) を書くと、`check` が全部の `.wasm` を走査して、入っていれば落とします。今は空です (F5 で入れる)。
+
+## 検査 (`fm_audio.py check [ID …]`)
+
+束がなければ `engines.json` とビルドの道具だけを、あれば束とソースの束も検べます。id を渡すと、部分ビルドの束としてその id だけを求めます。落ちる場合は 1 つずつ理由を `NG …` で出し、終了状態 1 で終わります。
+
+1. `engines.json`: 上流の commit・tarball_url・sha256・ライセンス文 (sha256 とコピーライト行・許さない SPDX でないこと)・エンジンの表と、ツールチェーンが固定されている。
+2. 束: 目録 (`bundle.json`) の全ファイルの sha256 が合い、目録にないファイルがない。`engines.json` の全エンジンが、含む上流・ライセンス・ファイルのとおりに入っている。
+3. 表示: 束の `THIRD_PARTY_NOTICES.txt`・`notices.json`・ライセンス文が、`engines.json` から作ったものと同じ。
+4. `.js`・`.mjs` に `eval(`・`new Function` が無い。**これは早めの警告です**: 正規表現なので `(0,eval)(…)`・`window['eval']`・`Function(変数)`・`.constructor('…')`・`setTimeout('…')`・`import(blob:…)`・`importScripts(…)` は見逃します。実際の防御は CSP (`'unsafe-eval'` を付けない) で、止まることは下の実測で確かめています。
+5. `.wasm` に `rom_signatures` の表が無い。
+6. ソースの束: 全上流の tarball (sha256 とコミット)・エンジンの `apps/fm-audio/<id>/`・パッチ・ビルドの道具 (`scripts/fm-audio/`) が、目録どおりに入っている。目録にないファイルがない。入力の digest が束のものと同じ。
+7. ビルドの道具: `build.sh` の `docker run` が隔離を保つ (`--network none`・`--read-only`・`--cap-drop ALL`・`--security-opt no-new-privileges`・`--user`・`--pids-limit`・`--memory`。`--privileged`・`--cap-add`・`--network host` などは使わない。書き込めるマウントは `/out` だけで、`/src`・`/upstream`・`/plan.tsv`・`/build-in-container.sh` は `:ro`。docker.sock はマウントしない)。`build-in-container.sh` が、tarball・パッチ・Emscripten の実行時のライセンス文の sha256 を使う前に検め、作業ディレクトリが `/tmp/fm-audio-work` に固定され、エンジンの `build.sh` に `</dev/null` を渡している。静的に読むだけの検査なので、旗の意味そのものは実機で確かめてあります (下)。
+
+試験は `scripts/tests/test_fm_audio.py` (`python3 -m unittest discover -s scripts/tests`)。小さな偽の上流と偽のエンジンで、`emcc` もネットワークも使わず、各検査が落ちることを確かめます (sha256 を 1 字変える・ライセンス文を消す・ソースの束から 1 つ抜く・`eval` を足す・ROM の表を入れる・許さないライセンスなど)。束を作ってあれば、本物の束も検べます。
+
+## 配る
+
+束 (`fm-audio.tar.gz`) とソースの束 (`fm-audio-sources.tar.gz`) は、[web-assets と同じ道具と形](assets-distribution.md) (`scripts/assets-dist.py`・manifest・GitHub Release) で配ります。manifest は `web-assets.manifest.json` とは別の `fm-audio-assets.manifest.json` にします。理由は 2 つです。`pack` は manifest の全部の束を固め直すので、数百 MB の EmulatorJS を巻き込まずに作り直したいこと。ソースの束と束を同じ Release (同じ tag) に置きたいことです。
+
+manifest は、最初の Release を切るまでは `apps/fm-audio/fm-audio-assets.manifest.json` に置きます。**リポジトリ直下に置くと、セットアップが `*.manifest.json` を全部取りにいくため** (`setup/lib/assets.sh`)、Release が無いうちは取れなくなるからです。最初の Release のときの手順は次のとおりです。
+
+```bash
+scripts/fm-audio/build.sh
+mv apps/fm-audio/fm-audio-assets.manifest.json fm-audio-assets.manifest.json
+scripts/assets-dist.py pack fm-audio-assets.manifest.json --tag fm-audio-YYYYMMDD   # manifest の sha256 と tag を書く
+scripts/assets-dist.py upload fm-audio-assets.manifest.json                          # Release を作って上げる
+# manifest をコミットし、次を足す: docs/assets-distribution.md の表・CI (ensure の段)・
+# setup/lib/assets.sh (INSTALL_FRONTEND=false の node は web-assets と同じく取らない)・
+# scripts/tests/test_assets_dist.py の test_the_manifests_at_the_root_are_the_four (直下の manifest の一覧に fm-audio-assets.manifest.json を足す)
+```
+
+**Release のあと、通知の文面が真になったことを確かめます** (`THIRD_PARTY_NOTICES.txt` は、ソースが Release の資産 `fm-audio-sources.tar.gz` として置かれ、セットアップが `apps/fm-audio/sources/` に展開すると言います)。
+
+1. `gh release view <tag> -R sskrc/RAG-System-2` に `fm-audio.tar.gz` と `fm-audio-sources.tar.gz` がある。
+2. 新しい作業ツリーで `scripts/assets-dist.py ensure fm-audio-assets.manifest.json` が通り、`apps/fm-audio/sources/` ができる。
+3. その木で `bash scripts/fm-audio/build.sh` が通り、`apps/frontend-web/public/libs/fm-audio/bundle.json` が、取った束の `bundle.json` と同じになる。
+4. GPL の上流を入れる前 (F5) に、ソースの提供の道 (リポジトリの公開の状態・受け手がソースを取れる道・書面による申し出) を決めます。リポジトリは今 private です。
+
+束を作り直して配るたびに、`pack` が新しい sha256 を書きます。同じ入力のビルドは同じバイトですが、tar+gzip は同じバイトになるとは限りません。
+
+## CSP の実測
+
+`scripts/fm-audio/csp-probe.mjs` が、本番の方針の下で、同じオリジンの WASM・Worker・AudioWorklet が動くかを実測します。
+サーバーは使い捨ての Caddy (`docker run --rm`、127.0.0.1 だけ) で、`setup/container/80-caddy.sh` の「アプリの handle」と同じ形 (どの応答にも `deploy/content-security-policies.env` の `SPA_CONTENT_SECURITY_POLICY`・`X-Content-Type-Options: nosniff`) にします。Chrome (headless、DevTools プロトコル) が開きます。
+
+```bash
+node scripts/fm-audio/csp-probe.mjs     # 13 項目。1 つでも外れれば終了状態 1
+```
+
+測ったこと (Chrome 139・Caddy 2.8、2026-11-14):
+
+- `/libs/fm-audio/` の全ファイルの応答に、アプリの CSP (`script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; …`) が付く。**Worker のスクリプトの応答の CSP が、その Worker の方針になる**。
+- **`'wasm-unsafe-eval'` だけで足りる**。ページと Worker で WASM をコンパイルでき、Emscripten の ES モジュール (`-sMODULARIZE -sEXPORT_ES6 -sDYNAMIC_EXECUTION=0`) が module Worker (`new Worker(url, { type: 'module' })`) の中で動く。ページでも Worker でも `new Function`・`eval` は止まる (ビルドが `eval` を出さないことが必要)。
+- AudioWorklet のモジュール (`audioWorklet.addModule(url)`) が `script-src 'self'` の下で読め、Worker が MessageChannel で渡した PCM を鳴らす (ピーク 0.062・約 440 Hz)。SharedArrayBuffer は使わず、`crossOriginIsolated` は偽のままで動く (Caddy は COOP/COEP を出さない)。
+- 対照: Worker の応答の CSP から `'wasm-unsafe-eval'` を抜くと、Worker の WASM は `Refused to compile or instantiate WebAssembly module` で止まる。測定が CSP を実際に見ている証拠です。
+- 平文 HTTP の別名 (`fm.test` を 127.0.0.1 に割り当てる。dev と同じ非 secure context) では、`AudioContext.prototype.audioWorklet` が無く再生できないが、Worker と WASM は動き、状態 (PCM のピーク) は出る。**`typeof AudioWorkletNode` は非 secure context でも `"function"` で、`'audioWorklet' in AudioContext.prototype` だけが偽になる** (別の 1 項目として断言している)。再生の可否は `window.isSecureContext` (と `'audioWorklet' in AudioContext.prototype`) で決める (TrackerPlayer と同じ)。
+
+実測の Caddy は `--network host` (127.0.0.1 にだけ `bind`) です。`localhost` として開く必要があり、ポートの公開はホストのファイアウォールに触るためです。使い捨てで、127.0.0.1 の外には出ません。
+
+## 試験用のエンジン (`ymfm-probe`)
+
+`ymfm-probe` は足場の検査と CSP の実測のための、小さなエンジンです (ymfm の YM2203 で 440 Hz の FM の音を 1 つ出す。曲は読まない。WASM は約 15 KB)。
+束に入れて配ります (`role: probe`)。本番の CSP の下での再測定 (方針の F13) にそのまま使えます。
