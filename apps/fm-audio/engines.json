@@ -107,6 +107,26 @@
       ]
     }
   },
+  "samples": [
+    {
+      "id": "rhythm-rom",
+      "title": "リズム音源の代替サンプル (YM2608 のリズム ROM 互換イメージ)",
+      "description": "YM2608 のリズム 6 音 (BD・SD・TOP・HH・TOM・RIM) を、自作の波形から ADPCM-A にエンコードした 8192 バイトのイメージ。実機の ROM のバイトは入っていない。",
+      "license": "CC0-1.0",
+      "copyright": "To the extent possible under law, the authors of RAG-System have waived all copyright and related rights to this work (CC0 1.0 Universal).",
+      "license_path": "licenses/CC0-1.0-rhythm-rom.txt",
+      "license_sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "path": "rhythm/ym2608-rhythm-cc0.bin",
+      "sha256": "75bbaec5aff714a1239541e6b50a73325ea391c4e69350bd936334c154ec8bfc",
+      "size": 8192,
+      "generator": "rhythm/synth.py",
+      "generator_sha256": "0c077f95ae85ae0cea5cf2c5b93828f8a345f1390d7809374046f783f80e8c3b",
+      "bundle_path": "samples/ym2608-rhythm-cc0.bin",
+      "used_by": [
+        "pmd"
+      ]
+    }
+  ],
   "engines": [
     {
       "id": "ymfm-probe",

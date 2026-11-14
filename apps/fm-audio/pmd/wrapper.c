@@ -290,8 +290,24 @@ bool fmplayer_drum_rom_load(struct opna_drum *drum) {
   return true;
 }
 
+// A ROM of one byte value all through (a blank file, or an erased dump) is not a ROM: zeros decode to a ramp
+// of +2 steps for ever, every other value to a flutter or a ramp, and none of it is a drum. It is refused
+// as a wrong format, so that a wrong file does not replace the rhythm sound we ship (F4,
+// fm-music-viewer-f4-2026-11-14.md). Nothing else about the bytes is judged: a real ROM has no header.
+static bool rom_is_blank(const uint8_t *rom, uint32_t len) {
+  for (uint32_t i = 1; i < len; i++) {
+    if (rom[i] != rom[0]) return false;
+  }
+  return true;
+}
+
 // len 8192: the YM2608's rhythm ROM, in the order MAME's ym2608_adpcm_rom.bin has (OPNA_ROM_*_START
-// of libopna/opnadrum.h). len 0 (with any pointer in the pool, or 0): take the ROM away.
+// of libopna/opnadrum.h). len 0 (with any pointer in the pool, or 0): take the ROM away. The page gives
+// either the ROM image we ship (apps/fm-audio/rhythm, CC0) or a ROM the user put next to the song; the module
+// does not tell them apart. What it holds of a ROM: the 8192 bytes (rhythm_rom, used again when a song is loaded)
+// and, once a song is loaded, the samples libopna decodes from them into g.opna.drum (int16: the mixer plays
+// from those, not from the bytes). Taking the ROM away drops both: the 8192 bytes are zeroed and the decoded
+// drums are emptied, so that nothing of it is left to sound.
 API int fm98_set_rhythm_rom(const uint8_t *rom, uint32_t len) {
   if (!len) {
     rhythm_rom_set = false;
@@ -308,6 +324,7 @@ API int fm98_set_rhythm_rom(const uint8_t *rom, uint32_t len) {
   }
   if (len != FM98_RHYTHM_ROM_SIZE) return FM98_ERR_SIZE;
   if (!in_pool(rom, len)) return FM98_ERR_ARG;
+  if (rom_is_blank(rom, len)) return FM98_ERR_FORMAT;
   memcpy(rhythm_rom, rom, len);
   rhythm_rom_set = true;
   if (g.loaded) opna_drum_set_rom(&g.opna.drum, rhythm_rom);

@@ -32,6 +32,22 @@
       "patches": []
     }
   },
+  "samples": [
+    {
+      "id": "rhythm-rom",
+      "title": "リズム音源の代替サンプル (YM2608 のリズム ROM 互換イメージ)",
+      "license": "CC0-1.0",
+      "copyright": "To the extent possible under law, the authors of RAG-System have waived all copyright and related rights to this work (CC0 1.0 Universal).",
+      "license_text": "licenses/CC0-1.0-rhythm-rom.txt",
+      "path": "samples/ym2608-rhythm-cc0.bin",
+      "sha256": "75bbaec5aff714a1239541e6b50a73325ea391c4e69350bd936334c154ec8bfc",
+      "generator": "rhythm/synth.py",
+      "generator_sha256": "0c077f95ae85ae0cea5cf2c5b93828f8a345f1390d7809374046f783f80e8c3b",
+      "used_by": [
+        "pmd"
+      ]
+    }
+  ],
   "runtime": {
     "emscripten": {
       "name": "Emscripten (グルー JavaScript・emmalloc・実行時のライブラリ)",

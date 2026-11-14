@@ -100,7 +100,7 @@ class Mutations(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="fm-audio-pmd-test."))
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        for name in ("licenses", "patches", "pmd", "ymfm-probe"):
+        for name in ("licenses", "patches", "pmd", "ymfm-probe", "rhythm"):
             shutil.copytree(APP / name, self.tmp / name)
         self.data = fm_audio.load_engines()
         self.assertEqual(fm_audio.check_engines(self.data, self.tmp), [])
@@ -226,6 +226,23 @@ class WrapperGuards(unittest.TestCase):
                      "FM98_MEASURE_WORK_MAX = 256 * 1024"):
             self.assertIn(text, self.source)
 
+    def test_the_rhythm_rom_is_taken_by_size_by_pointer_and_not_blank_in_that_order(self):
+        start = self.source.index("API int fm98_set_rhythm_rom(")
+        body = self.source[start:self.source.index("\n}\n", start)]
+        order = [body.index(text) for text in ("len != FM98_RHYTHM_ROM_SIZE", "in_pool(rom, len)", "rom_is_blank(rom, len)", "memcpy(rhythm_rom, rom, len)")]
+        self.assertEqual(order, sorted(order), "a refusal comes before the copy: a refused file leaves the ROM that was there")
+        # past the take-away branch (the one that answers len 0), the flag is set after the last refusal and not before
+        rest = body[body.index("len != FM98_RHYTHM_ROM_SIZE"):]
+        self.assertEqual(rest.count("rhythm_rom_set = true"), 1)
+        self.assertGreater(rest.index("rhythm_rom_set = true"), rest.index("rom_is_blank(rom, len)"))
+        self.assertNotIn("rhythm_rom_set = false", rest, "a refusal does not clear the ROM that was there")
+
+    def test_taking_the_rhythm_rom_away_empties_what_was_decoded(self):
+        start = self.source.index("API int fm98_set_rhythm_rom(")
+        body = self.source[start:self.source.index("len != FM98_RHYTHM_ROM_SIZE", start)]
+        for text in ("rhythm_rom_set = false", "memset(rhythm_rom, 0, sizeof(rhythm_rom))", "if (g.loaded)", ".data = 0", ".playing = false", ".len = 0"):
+            self.assertIn(text, body)
+
     def test_the_patch_counts_the_asks_and_the_wrapper_reads_the_count(self):
         patch = (APP / "patches/98fmplayer-safety.patch").read_text(encoding="utf-8")
         self.assertIn("PMD_CMDLOAD_BUDGET = 1024", patch)
@@ -248,6 +265,12 @@ class WrapperGuards(unittest.TestCase):
 class Wasm(unittest.TestCase):
     def test_the_tests_of_the_wasm_pass(self):
         result = subprocess.run(["node", "--test", str(ROOT / "scripts/fm-audio/pmd-test/pmd-engine.test.mjs")], capture_output=True, text=True, timeout=600)
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:] + result.stderr[-2000:])
+        self.assertRegex(result.stdout, r"# fail 0")
+
+    def test_the_tests_of_the_rhythm_sound_pass(self):
+        # the image of the rhythm ROM we made, played by the engine (fm-music-viewer-f4-2026-11-14.md)
+        result = subprocess.run(["node", "--test", str(ROOT / "scripts/fm-audio/pmd-test/rhythm-rom.test.mjs")], capture_output=True, text=True, timeout=600)
         self.assertEqual(result.returncode, 0, result.stdout[-4000:] + result.stderr[-2000:])
         self.assertRegex(result.stdout, r"# fail 0")
 

@@ -10,7 +10,8 @@ WASM は**上流のソースを固定し、検めてから**ビルドします�
 | --- | --- |
 | `apps/fm-audio/engines.json` | 正本。ツールチェーン・上流 (リポジトリ・コミット・tarball の sha256・ライセンスと著作権・パッチ)・エンジン (どの上流を含み、何を作るか) |
 | `apps/fm-audio/<エンジンの id>/` | RAG-System の側のラッパー (C/C++)・Worker・Worklet・そのエンジンの `build.sh`。上流のソースは置きません |
-| `apps/fm-audio/licenses/` | 上流のライセンスの原文 (tarball の中のものと同じバイト) |
+| `apps/fm-audio/rhythm/` | 自作のサンプル: リズム音源の代替サンプル (YM2608 のリズム ROM 互換イメージ、CC0)。作る script `synth.py` とできたイメージ。`engines.json` の `samples` の行が正本 (下の「リズム音源の代替サンプル」) |
+| `apps/fm-audio/licenses/` | 上流のライセンスの原文 (tarball の中のものと同じバイト)。自作のサンプルの CC0 の原文もここ |
 | `apps/fm-audio/THIRD_PARTY_NOTICES.txt`・`notices.json` | `engines.json` から作る表示 (生成物。下の「ライセンスの扱い」) |
 | `scripts/fm-audio/` | `fm_audio.py` (取得・固定・表示・束づくり・検査)・`build.sh`・`build-in-container.sh`・CSP の実測 |
 | `apps/frontend-web/public/libs/fm-audio/` | 成果物の束 (git 管理外。ビルドが作り、Vite と Caddy が `/libs/fm-audio/` で配る) |
@@ -68,6 +69,7 @@ flock /tmp/claude-heavy.lock systemd-run --user --scope -q -p MemoryMax=7G -p Me
 - **Emscripten の実行時の部品。** どの `.mjs` にも `.wasm` にも、ビルドに使った Emscripten の部品が入ります: グルー JavaScript・`-sMALLOC=emmalloc` の emmalloc・libc の Emscripten 自前の部分 (MIT OR NCSA)、libc の musl 由来の部分 (MIT)、libc++・libc++abi・compiler-rt (Apache-2.0 WITH LLVM-exception)。
   今のビルドで何が入るかは、リンカの map (`-Wl,-Map`) で確かめました: `libc.a` の `abort`・`emscripten_get_heap_size`・`__errno_location`、`libemmalloc.a`、`libcompiler_rt.a` の `stack_ops`、`libc++-noexcept.a` の `new`、`libc++abi-noexcept.a` の `cxa_handlers`、`libnoexit.a`。エンジンが使う関数が増えれば取り込む部分も増えるので、**個別には確かめず、5 つとも入るものとして**載せます (安全側)。
   `engines.json` の `toolchain.runtime` が、それぞれの名前・ライセンス・著作権・イメージの中のライセンス文の位置・原文 (`apps/fm-audio/licenses/`)・sha256 を持ちます。原文はイメージのファイルそのもので、**ビルドのたびにコンテナの中で、イメージのファイルの sha256 が `engines.json` と同じことを検めます** (イメージを上げて原文が変われば、ビルドが落ちます)。表示 (`THIRD_PARTY_NOTICES.txt`・`notices.json`) の「Emscripten の実行時の部品」の節に載り、`check` が見張ります。
+- **自作のサンプル (`samples`)。** 上流のソフトウェアではないデータ (リズム音源の代替サンプル) は、`engines.json` の `samples` の行に、ライセンス (CC0-1.0)・ファイルと作る script の sha256・使うエンジンを書きます。原文は `licenses/` に置き、表示 (`THIRD_PARTY_NOTICES.txt`・`notices.json` の `samples`) が載せ、束の `samples/` に入ります。`check` は、束のファイルが行の sha256・大きさと同じこと、`samples/` に行にないファイルが無いこと、ソースの束に script・イメージ・原文があることを見ます。
 - **ROM の表。** 実機の ROM の表 (libvgm の `fmopn_2608rom.h` など) は束に入れません。`engines.json` の `rom_signatures` に、その表の先頭のバイト列 (16 バイト以上の 16 進) を書くと、`check` が全部の `.wasm` を走査して、入っていれば落とします。今は空です (F5 で入れる)。
 
 ## 検査 (`fm_audio.py check [ID …]`)
@@ -144,6 +146,21 @@ PC-98 の PMD の曲 (`.m` `.m2` `.mz`) を鳴らすエンジンです。上流�
   **F2b の呼び方**: `render` は 4096〜8192 フレーム、`skip` は 5 秒ずつに分け、`measure` は `max_ticks` を小さく (普通の曲は数千 tick) して、**Worker に監視の時計を付ける** (1 回の呼び出しが長すぎたら Worker を捨てる。上の 3 段はその前の安全網です)。**実在の曲の作業量の最大は、LOFI3・LOFI5 の 2 曲だけの標本**です。F2d で実ファイルを集めてから測り直します。
 - **メモリ**: 最大でも 46 MiB ほど (ラッパーのバッファ 12 MiB・PPZ のバンクの展開 2 つ・本体)。`-sMAXIMUM_MEMORY` は 128 MiB で、`-sABORTING_MALLOC=0` なので確保に失敗しても落ちずにエラーを返します。
 - **試験**: `node --test scripts/fm-audio/pmd-test/pmd-engine.test.mjs` (ビルドした束を Node で動かす。`FM_AUDIO_PMD_DIR` で別のビルドを指す)。PCM の hash は `scripts/fm-audio/pmd-test/golden.json` と、参照の実装 (w-dee/98fmplayer-webasm) の WAV の hash に固定しています。音を意図して変えたときは `FM_AUDIO_UPDATE_GOLDEN=1` で書き直し、差を記録に書きます。曲は `scripts/fm-audio/pmd-test/fixtures/` (CC0。出どころは `PROVENANCE.txt`) と、`song-builder.mjs` が作る自作の小さな曲です。Python 側は `scripts/tests/test_fm_audio_pmd.py` (engines.json・パッチ・ラッパーの検め・上の Node の試験を流す)。
+
+## リズム音源の代替サンプル (F4)
+
+YM2608 のリズム 6 音 (BD・SD・TOP・HH・TOM・RIM) は、実機では ROM (`ym2608_adpcm_rom.bin`、8192 バイト、ADPCM-A) から鳴ります。**実機の ROM は同梱せず、持ち込みも要求しません。** 代わりに、**自作の波形から作った同じ配置のイメージ** (CC0) を束に入れます。記録 [fm-music-viewer-f4-2026-11-14.md](AI/prs/fm-music-viewer-f4-2026-11-14.md) に、作り方・パラメータ・誤差・試験があります。
+
+| ファイル | 中身 |
+| --- | --- |
+| `apps/fm-audio/rhythm/synth.py` | 標準ライブラリだけ・整数の計算だけの script。同じ入力から同じバイトを作る (`python3 -I apps/fm-audio/rhythm/synth.py --out <ファイル>`・`--report` で sha256 と往復の誤差)。ファイルを読む呼び出しを持たない (実機の ROM が入り込む道が無い。試験が見張る) |
+| `apps/fm-audio/rhythm/ym2608-rhythm-cc0.bin` | できたイメージ (8192 バイト)。束では `samples/ym2608-rhythm-cc0.bin` |
+| `apps/fm-audio/licenses/CC0-1.0-rhythm-rom.txt` | CC0 1.0 Universal の原文 |
+
+- **配置**: 1 バイトに ADPCM-A の 4 ビットが 2 つ (上位が先)。BD 0x0000・SD 0x01c0・TOP 0x0440・HH 0x1b80・TOM 0x1d00・RIM 0x1f80 から始まり、次の音の手前で終わる (libopna の `opnadrum.h`・ymfm の `ymfm_opn.cpp` と同じ区間)。エミュレータは BD〜HH を 3 倍、TOM と RIM を 6 倍に伸ばして 55467 Hz にするので、波形は 18489 Hz と 9244 Hz で作る (長さは BD 48 ms・SD 69 ms・TOP 644 ms・HH 41 ms・TOM 138 ms・RIM 28 ms)。
+- **束に載せる形は別ファイル**。エンジン (`pmd.wasm`) に埋め込まない。理由: 実機の ROM に差し替える口がどちらも同じ `fm98_set_rhythm_rom` になる・WASM のライセンスに CC0 を混ぜない・FMP (F3) と共有できる。**既定では鳴らしません**: ROM を渡さなければリズムは無音のまま (F2a のゴールデンが変わらない)。ページがこの 8192 バイトを `fm98_set_rhythm_rom(ptr, 8192)` に渡します (`FmPlayer.load` の `options.rhythmRom`)。
+- **利用者の ROM** (曲と同じフォルダの `ym2608_adpcm_rom.bin`) は、同じ口に渡して置き換えます。**ちょうど 8192 バイトのときだけ**渡し、それ以外は捨てて既定を使います。エンジンは、サイズが違うもの (`SIZE`)・バッファの外のポインタ (`ARG`)・**全部が同じ 1 バイトのもの** (`FORMAT`。0 で埋めた空のダンプは無音ではなく鋸波になる) を断り、断ったときは前の ROM を残します。ROM の中身は保存せず・ログにも出しません (WASM はファイルにもログにも書けない)。
+- **差し替えの試験**: Python `scripts/tests/test_fm_audio_rhythm.py` (波形の作り方・往復・libopna の復号との一致・入り込む道が無いこと・表示と束)、Node `scripts/fm-audio/pmd-test/rhythm-rom.test.mjs` (エンジンが鳴らす 6 音がイメージを復号したものと一致・口が断るもの)。
 
 ## FM プレイヤー (ページの側。F2b)
 

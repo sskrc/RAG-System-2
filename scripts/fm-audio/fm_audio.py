@@ -5,7 +5,8 @@ sources that are pinned and checked, and what is shown and checked about them
 
 The one source of truth is apps/fm-audio/engines.json: the toolchain, every
 upstream (repository, commit, tarball sha256, license and its text, copyright,
-patches) and every engine (which upstreams it holds, what it builds). From it:
+patches), every engine (which upstreams it holds, what it builds) and every sample
+(data of our own that goes with the engines: the rhythm ROM image, CC0). From it:
 
   fm_audio.py fetch [ID ...]      the upstream tarballs of the engines (all), into
                                   apps/fm-audio/.cache/upstream: downloaded only if not
@@ -28,14 +29,19 @@ What `check` holds (exit status 1 on any):
   1  engines.json: every upstream has a 40-hex commit, the tarball URL of that
      commit, a sha256, its license text in apps/fm-audio/licenses (the same bytes as
      the sha256 says) that holds the copyright line, an allowed license; every engine
-     has its files and holds upstreams that exist; the toolchain is pinned
+     has its files and holds upstreams that exist; every sample has its file, the
+     script that makes it and its license text, each with the sha256 the row says,
+     an allowed license, and engines that exist; the toolchain is pinned
   2  the bundle lists every file with its sha256 and holds nothing else; each engine
      of engines.json is in it, with the upstreams and license it says
   3  the notices in the repo and in the bundle are what engines.json makes
   4  no script of the bundle builds code from a string (eval, new Function)
-  5  no WASM holds a ROM table that is not ours (engines.json "rom_signatures")
+  5  no WASM holds a ROM table that is not ours (engines.json "rom_signatures"); the
+     sample data we made ourselves (engines.json "samples": the rhythm ROM image, CC0)
+     is in the bundle as its row says, and nothing else is in samples/
   6  the source bundle holds every upstream tarball the engines name (the sha256 and the
-     commit the archive names), the engine directories and the patches, each as its
+     commit the archive names), the engine directories, the patches, and the samples with
+     the scripts that make them and their license texts, each as its
      index says, and nothing else; and the inputs digest of each engine, worked out
      from it, is the one the bundle was built with. The source bundle is laid out as
      the repository is (apps/fm-audio, scripts/fm-audio): unpacked anywhere, its
@@ -205,6 +211,7 @@ def check_engines(data, apps_dir=APP):
             if need(str(patch.get("path", "")).startswith("patches/") and ".." not in patch["path"] and patch_file.is_file(), f"{where}: パッチがありません {patch}"):
                 need(sha256_of(patch_file) == patch.get("sha256"), f"{where}: パッチの sha256 が違います {patch['path']}")
 
+    problems += check_samples(data, apps_dir, license_names, {e.get("id") for e in data.get("engines", [])})
     for name, owners in license_names.items():
         need(len(owners) == 1, f"ライセンス文の名前 {name} が重なっています: {owners}")
     seen = set()
@@ -235,6 +242,74 @@ def check_engines(data, apps_dir=APP):
         need(f"{eid}/build.sh" in engine_files, f"{where}: {eid}/build.sh がありません")
         for name in assets:
             need(f"{eid}/{name}" in engine_files, f"{where}: assets の {name} が {eid}/ にありません")
+    return problems
+
+
+# The sample data of our own (the rhythm ROM image): not code of an upstream, so not in "upstreams"; a row of
+# "samples" says what it is, who may use it (the license: CC0), the script that makes it and the engines it is
+# for. The files live under apps/fm-audio (rhythm/), the license text under licenses/.
+SAMPLE_KEYS = ("id", "title", "license", "copyright", "license_path", "license_sha256", "path", "sha256", "size", "generator",
+               "generator_sha256", "bundle_path", "used_by")
+
+
+def inside(apps_dir, rel):
+    """The file a row names, if the name stays inside apps/fm-audio; None if it leaves or is not a file."""
+    if not isinstance(rel, str) or not rel or rel.startswith("/") or ".." in Path(rel).parts:
+        return None
+    path = (Path(apps_dir) / rel).resolve()
+    try:
+        path.relative_to(Path(apps_dir).resolve())
+    except ValueError:
+        return None
+    return path if path.is_file() else None
+
+
+def check_samples(data, apps_dir, license_names, engine_ids):
+    """The problems of the rows of "samples" (guard 1)."""
+    problems, seen_ids, seen_bundle = [], set(), set()
+
+    def need(condition, message):
+        if not condition:
+            problems.append(message)
+        return condition
+
+    samples = data.get("samples", [])
+    if not need(isinstance(samples, list), "samples は配列です"):
+        return problems
+    for row in samples:
+        sid = row.get("id", "") if isinstance(row, dict) else ""
+        where = f"sample {sid}"
+        if not need(isinstance(row, dict) and ID.match(str(sid)) and sid not in seen_ids, f"{where}: id が不正か重複しています"):
+            continue
+        seen_ids.add(sid)
+        for key in SAMPLE_KEYS:
+            need(key in row, f"{where}: {key} がありません")
+        for key in ("title", "copyright"):
+            need(isinstance(row.get(key), str) and row[key], f"{where}: {key} がありません")
+        need(bool(row.get("license")), f"{where}: license (SPDX) がありません")
+        for token in spdx_tokens(str(row.get("license", ""))):
+            need(token not in DENIED_LICENSES, f"{where}: license {token} は取り込まない決めです")
+        license_rel = str(row.get("license_path", ""))
+        license_file = inside(apps_dir, license_rel)
+        if need(license_rel.startswith("licenses/") and license_file is not None, f"{where}: license_path のライセンス文がありません ({license_rel})"):
+            need(sha256_of(license_file) == row.get("license_sha256"), f"{where}: license_sha256 がライセンス文の sha256 と違います")
+            license_names.setdefault(Path(license_rel).name, []).append(where)
+        need(HEX64.match(str(row.get("license_sha256", ""))), f"{where}: license_sha256 は 64 桁の 16 進")
+        data_file = inside(apps_dir, row.get("path"))
+        if need(data_file is not None, f"{where}: path のファイルがありません ({row.get('path')})"):
+            need(sha256_of(data_file) == row.get("sha256"), f"{where}: sha256 がファイルの sha256 と違います (イメージが変わりました。generator を流し直して sha256 を書きます)")
+            need(data_file.stat().st_size == row.get("size"), f"{where}: size がファイルの大きさと違います")
+        need(HEX64.match(str(row.get("sha256", ""))), f"{where}: sha256 は 64 桁の 16 進")
+        generator = inside(apps_dir, row.get("generator"))
+        if need(generator is not None, f"{where}: generator のファイルがありません ({row.get('generator')})"):
+            need(sha256_of(generator) == row.get("generator_sha256"), f"{where}: generator_sha256 が generator の sha256 と違います (作り方が変わりました)")
+        need(HEX64.match(str(row.get("generator_sha256", ""))), f"{where}: generator_sha256 は 64 桁の 16 進")
+        bundle_path = str(row.get("bundle_path", ""))
+        need(re.fullmatch(r"samples/[A-Za-z0-9][A-Za-z0-9._-]*", bundle_path) is not None and bundle_path not in seen_bundle,
+             f"{where}: bundle_path は samples/<ファイル名> で、ほかの行と重なりません ({bundle_path})")
+        seen_bundle.add(bundle_path)
+        used_by = row.get("used_by")
+        need(isinstance(used_by, list) and bool(used_by) and all(u in engine_ids for u in used_by), f"{where}: used_by が空か、engines にない名前を含みます")
     return problems
 
 
@@ -362,6 +437,12 @@ def fetch_upstream(uid, up, cache=CACHE, apps_dir=APP):
     return target
 
 
+def samples_for(data, engines):
+    """The rows of "samples" that go with these engines (the ones a build of them carries)."""
+    chosen = {e["id"] for e in engines}
+    return [row for row in data.get("samples", []) if chosen & set(row["used_by"])]
+
+
 def used_upstreams(data, ids=None):
     chosen = [e for e in data["engines"] if not ids or e["id"] in ids]
     if ids and len(chosen) != len(set(ids)):
@@ -445,6 +526,7 @@ def render_notices(data, apps_dir=APP, ids=None):
         "source_offer": offer,
         "toolchain": {"emscripten": tool["emscripten"]},
         "upstreams": {},
+        "samples": [],
         "runtime": {},
         "engines": [],
     }
@@ -477,6 +559,23 @@ def render_notices(data, apps_dir=APP, ids=None):
             f"ライセンス: {up['license']}",
             f"著作権: {up['copyright']}",
             "RAG-System による変更: " + ("あり (" + ", ".join(patches) + ")" if patches else "なし"),
+            "", text.rstrip("\n"), "",
+        ]
+    for row in samples_for(data, engines):
+        text = (apps_dir / row["license_path"]).read_text(encoding="utf-8")
+        doc["samples"].append({
+            "id": row["id"], "title": row["title"], "license": row["license"], "copyright": row["copyright"],
+            "license_text": f"licenses/{Path(row['license_path']).name}", "path": row["bundle_path"], "sha256": row["sha256"],
+            "generator": row["generator"], "generator_sha256": row["generator_sha256"], "used_by": list(row["used_by"]),
+        })
+        lines += [
+            "-" * 60, row["title"], "-" * 60,
+            "自作のデータです (上流のソフトウェアではありません)。実機の ROM のバイトは入っていません。",
+            f"説明: {row['description']}",
+            f"ファイル: {row['bundle_path']} ({row['size']} バイト、sha256 {row['sha256']})",
+            f"作り方: {row['generator']} (sha256 {row['generator_sha256']})。標準ライブラリだけで、同じ入力から同じバイトを作ります。",
+            f"ライセンス: {row['license']}",
+            f"著作権: {row['copyright']}",
             "", text.rstrip("\n"), "",
         ]
     lines += ["=" * 60, f"Emscripten {tool['emscripten']} の実行時の部品", "=" * 60, "",
@@ -567,10 +666,10 @@ def reject_links(build_dir):
                 raise Problem(f"ビルドの出力に通常のファイルでもディレクトリでもないものがあります: {path}")
 
 
-def license_files(data, upstream_ids):
-    """The license texts (paths under apps/fm-audio) of these upstreams and of the runtime parts."""
+def license_files(data, upstream_ids, samples=()):
+    """The license texts (paths under apps/fm-audio) of these upstreams, of the runtime parts and of these samples."""
     rels = [data["upstreams"][u]["license_path"] for u in upstream_ids]
-    return rels + [part["license_path"] for part in data["toolchain"]["runtime"].values()]
+    return rels + [part["license_path"] for part in data["toolchain"]["runtime"].values()] + [row["license_path"] for row in samples]
 
 
 def copy_file(source, target):
@@ -607,7 +706,10 @@ def assemble(data, build_dir, bundle_dir, sources_dir, cache=CACHE, apps_dir=APP
             copy_file(source, bundle / "engines" / eid / name)
         for name in engine["assets"]:
             copy_file(apps_dir / eid / name, bundle / "engines" / eid / name)
-    for rel in license_files(data, upstream_ids):
+    chosen_samples = samples_for(data, engines)
+    for row in chosen_samples:
+        copy_file(apps_dir / row["path"], bundle / row["bundle_path"])
+    for rel in license_files(data, upstream_ids, chosen_samples):
         copy_file(apps_dir / rel, bundle / "licenses" / Path(rel).name)
     text, doc = render_notices(data, apps_dir, chosen)
     (bundle / "THIRD_PARTY_NOTICES.txt").write_text(text, encoding="utf-8")
@@ -624,6 +726,7 @@ def assemble(data, build_dir, bundle_dir, sources_dir, cache=CACHE, apps_dir=APP
     index = {
         "version": 1, "emscripten": data["toolchain"]["emscripten"], "image": data["toolchain"]["image"],
         "emcc": info["emcc"], "engines": engine_rows,
+        "samples": [{"id": row["id"], "path": row["bundle_path"], "license": row["license"], **file_entry(bundle / row["bundle_path"])} for row in chosen_samples],
         "files": {rel: file_entry(bundle / rel) for rel in tree_files(bundle)},
     }
     (bundle / BUNDLE_INDEX).write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -641,7 +744,10 @@ def assemble(data, build_dir, bundle_dir, sources_dir, cache=CACHE, apps_dir=APP
     for up in data["upstreams"].values():
         for patch in up.get("patches", []):
             copy_file(apps_dir / patch["path"], app / patch["path"])
-    for rel in license_files(data, list(data["upstreams"])):
+    for row in data.get("samples", []):
+        for rel in (row["path"], row["generator"]):
+            copy_file(apps_dir / rel, app / rel)
+    for rel in license_files(data, list(data["upstreams"]), data.get("samples", [])):
         copy_file(apps_dir / rel, app / rel)
     copy_file(apps_dir / "engines.json", app / "engines.json")
     (app / "THIRD_PARTY_NOTICES.txt").write_text(render_notices(data, apps_dir)[0], encoding="utf-8")
@@ -664,6 +770,7 @@ BUILD_TEXT = """fm-audio のソースの束
   apps/fm-audio/engines.json         エンジンの表 (上流・コミット・ライセンス・ビルドの設定)
   apps/fm-audio/<id>/                RAG-System の側のラッパー (C/C++)・JavaScript・ビルドの手順 (build.sh)
   apps/fm-audio/patches/             上流へのパッチ (あれば。engines.json が sha256 を持ちます)
+  apps/fm-audio/rhythm/              リズム音源の代替サンプル (CC0。あれば): 作る script (synth.py) と、できたイメージ
   apps/fm-audio/licenses/            上流と Emscripten の実行時の部品のライセンス文
   apps/fm-audio/.cache/upstream/     上流のソースの tarball (固定したコミット。sha256 は検めてあります)
   apps/fm-audio/THIRD_PARTY_NOTICES.txt, notices.json   束に入れた表示
@@ -674,6 +781,7 @@ BUILD_TEXT = """fm-audio のソースの束
   cd <この木>
   bash scripts/fm-audio/build.sh        # apps/frontend-web/public/libs/fm-audio/ に束ができ、検査が通ります
 
+リズム音源のイメージは、python3 -I apps/fm-audio/rhythm/synth.py --out <ファイル> で、同じバイトを作り直せます。
 できた WASM は、同じ入力から同じバイトになります (束の bundle.json の sha256 と比べられます)。
 SOURCES.json に、この束の全ファイルの sha256 があります。手順の全体は RAG-System の docs/fm-audio.md にあります。
 """
@@ -744,10 +852,27 @@ def check_bundle(data, bundle_dir, sources_dir=None, apps_dir=APP, tools_dir=TOO
         path = bundle / name
         need(path.is_file() and path.read_text(encoding="utf-8") == want, f"束の {name} が engines.json から作ったものと違います")
     held_upstreams = sorted({u for e in engines for u in e["upstreams"]})
-    for rel in license_files(data, held_upstreams):
-        pinned = next((x["license_sha256"] for x in [*data["upstreams"].values(), *data["toolchain"]["runtime"].values()] if x["license_path"] == rel), None)
+    chosen_samples = samples_for(data, engines)
+    for rel in license_files(data, held_upstreams, chosen_samples):
+        pinned = next((x["license_sha256"] for x in [*data["upstreams"].values(), *data["toolchain"]["runtime"].values(), *data.get("samples", [])] if x["license_path"] == rel), None)
         license_copy = bundle / "licenses" / Path(rel).name
         need(license_copy.is_file() and sha256_of(license_copy) == pinned, f"束のライセンス文が違うかありません: {Path(rel).name}")
+    # 2b: the sample data of our own (the rhythm ROM image) is in the bundle as its row says, and nothing else is in samples/
+    index_samples = {row.get("path"): row for row in index.get("samples", [])}
+    for row in chosen_samples:
+        in_index = index_samples.get(row["bundle_path"])
+        need(in_index is not None, f"束の目録にサンプル {row['bundle_path']} がありません")
+        copy = bundle / row["bundle_path"]
+        need(copy.is_file() and sha256_of(copy) == row["sha256"] and copy.stat().st_size == row["size"],
+             f"束のサンプル {row['bundle_path']} が engines.json の sha256・size と違うかありません (サンプルの行 {row['id']})")
+        if in_index is not None:
+            need(in_index.get("sha256") == row["sha256"], f"束の目録のサンプル {row['bundle_path']} の sha256 が engines.json と違います")
+    wanted_samples = {row["bundle_path"] for row in chosen_samples}
+    for rel in sorted(actual):
+        if rel.startswith("samples/") and rel not in wanted_samples:
+            problems.append(f"束に engines.json の samples の行にないファイルがあります: {rel}")
+    for path in sorted(set(index_samples) - wanted_samples):
+        problems.append(f"束の目録に engines.json の samples の行にないサンプルがあります: {path}")
     # 4: nothing builds code from a string (an early warning; the policy of the page is the defence)
     for rel in sorted(actual):
         if rel.endswith((".js", ".mjs")):
@@ -790,6 +915,12 @@ def check_sources(data, index, sources_dir, apps_dir=APP, engines=None):
     for name in TOOL_FILES:
         need((tools / name).is_file(), f"ソースの束に {SRC_TOOLS}/{name} がありません (束だけでは作り直せません)")
     built = {row["id"]: row for row in index.get("engines", [])}
+    for row in samples_for(data, data["engines"] if engines is None else engines):
+        for rel, want in ((row["path"], row["sha256"]), (row["generator"], row["generator_sha256"])):
+            copy = app / rel
+            need(copy.is_file() and sha256_of(copy) == want, f"サンプル {row['id']}: ソースの束の {rel} がないか、engines.json の sha256 と違います")
+        license_copy = app / row["license_path"]
+        need(license_copy.is_file() and sha256_of(license_copy) == row["license_sha256"], f"サンプル {row['id']}: ソースの束の {row['license_path']} がないか違います")
     for engine in (data["engines"] if engines is None else engines):
         if engine["id"] not in built:
             continue
