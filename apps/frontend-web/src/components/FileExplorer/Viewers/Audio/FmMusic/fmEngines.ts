@@ -13,6 +13,7 @@
 
 import { suffixesOf } from '../../../../../utils/fileExtensions';
 import type { FmEngineView } from './fmView';
+import { BGM_SONG_MAX, looksLikeMusica } from './kssSniff';
 import { looksLikePmd, PMD_SONG_MAX } from './pmdSniff';
 
 /** A file the song may name, and where the engine takes it (PMD: slot 0 the ADPCM bank, 1 and 2 the PPZ8's two PCM banks). */
@@ -45,6 +46,17 @@ const PPC_MAX_BYTES = (1 << 18) + 0x800;
 const BANK_MAX_BYTES = 4 * 1024 * 1024;
 const PVI_MAX_BYTES = 0x210 + (1 << 18);
 const FMP_SONG_MAX = 0xffff;
+/** apps/fm-audio/kss/wrapper.c FM98_SONG_MAX (a KSS file: the header, 64 KiB of initial data and 127 banks of 16 KiB) and FM98_MBK_SIZE. */
+const KSS_SONG_MAX = 0x20 + 0x10000 + 127 * 0x4000;
+const MBK_MAX_BYTES = 0x8038;
+
+/**
+ * Whether the drivers of MGS, MPK, OPX, MuSICA's .bgm and MoonBlaster's .mbm songs are in the bundle. They are the property of their authors
+ * (libkss's kss-drivers: "NOT the same license"), and the KSS engine is built without them (fm-music-viewer-f7-2026-11-15.md); a song of those formats
+ * is refused for want of its driver, so their extensions are not claimed: those files open as they did. When the drivers are in the bundle this is
+ * true and the rows below take the files.
+ */
+export const KSS_DRIVERS_BUNDLED = false;
 
 export const FM_ENGINES: readonly FmEngineRow[] = [
     {
@@ -80,6 +92,30 @@ export const FM_ENGINES: readonly FmEngineRow[] = [
             { slot: 1, extensions: ['PVI', 'PZI'], maxBytes: BANK_MAX_BYTES },
         ],
         load: () => import('./fmpEngineView').then((module) => module.default),
+    },
+    {
+        id: 'kss',
+        noticesId: 'kss',
+        // .kss is a KSS file: the engine runs its Z80 code and needs no driver. .mgs .mpk .opx are the songs of MGSDRV, MPK and OPLLDriver: each is
+        // laid over a driver the engine has to be given. .bgm is a name games gave to music of every format: the sniff takes what MuSICA's
+        // BSAVE file looks like (libkss's own test, ported: kssSniff.ts).
+        extensions: KSS_DRIVERS_BUNDLED ? ['kss', 'mgs', 'mpk', 'opx'] : ['kss'],
+        sharedExtensions: KSS_DRIVERS_BUNDLED ? ['bgm'] : [],
+        sniff: (head) => looksLikeMusica(head),
+        maxSongBytes: Math.max(KSS_SONG_MAX, BGM_SONG_MAX),
+        companionSlots: [],
+        load: () => import('./kssEngineView').then((module) => module.kssEngineView),
+    },
+    {
+        id: 'kss-mbm',
+        noticesId: 'kss',
+        // MoonBlaster's songs have no mark inside (libkss: "undecidable"): the extension says it, and this row, whose Worker says so to the engine.
+        // The song names the MBK, its bank of samples, in the 8 bytes at 0x140 (the engine says the name); the player looks for it next to the song.
+        extensions: KSS_DRIVERS_BUNDLED ? ['mbm'] : [],
+        sharedExtensions: [],
+        maxSongBytes: KSS_SONG_MAX,
+        companionSlots: [{ slot: 0, extensions: ['MBK'], maxBytes: MBK_MAX_BYTES }],
+        load: () => import('./kssEngineView').then((module) => module.kssMbmEngineView),
     },
 ];
 

@@ -25,6 +25,7 @@ const GROUP_INK: Readonly<Record<FmChannelGroup, GroupInk>> = {
     rhythm: { on: '#fb923c', off: '#35200e', peak: '#fed7aa' },
     adpcm: { on: '#38bdf8', off: '#0c2a3a', peak: '#bae6fd' },
     ppz: { on: '#c084fc', off: '#2a1840', peak: '#e9d5ff' },
+    scc: { on: '#f472b6', off: '#3a1428', peak: '#fbcfe8' },
 };
 
 export const FM_PALETTE = {

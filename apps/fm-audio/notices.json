@@ -39,6 +39,110 @@
         "pmd"
       ]
     },
+    "emu2149": {
+      "name": "emu2149",
+      "repo": "https://github.com/digital-sound-antiques/emu2149",
+      "commit": "1ca770bf7bd480251eee6608b4a3e5caddea931e",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2014 Mitsutaka Okazaki",
+      "license_text": "licenses/MIT-emu2149.txt",
+      "modified": false,
+      "patches": []
+    },
+    "emu2212": {
+      "name": "emu2212",
+      "repo": "https://github.com/digital-sound-antiques/emu2212",
+      "commit": "ee35dbe099f7242253e9b5b2a93847161a355c7b",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2014 Mitsutaka Okazaki",
+      "license_text": "licenses/MIT-emu2212.txt",
+      "modified": false,
+      "patches": []
+    },
+    "emu2413": {
+      "name": "emu2413",
+      "repo": "https://github.com/digital-sound-antiques/emu2413",
+      "commit": "a1d5120903b75f93d3eb7690e34a29c0b4add903",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2001-2019 Mitsutaka Okazaki",
+      "license_text": "licenses/MIT-emu2413.txt",
+      "modified": false,
+      "patches": []
+    },
+    "emu76489": {
+      "name": "emu76489",
+      "repo": "https://github.com/digital-sound-antiques/emu76489",
+      "commit": "36a784abd7d64fcf89be35015059531a154e5a9a",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2014 Mitsutaka Okazaki",
+      "license_text": "licenses/MIT-emu76489.txt",
+      "modified": true,
+      "patches": [
+        "patches/emu76489-safety.patch"
+      ]
+    },
+    "emu8950": {
+      "name": "emu8950",
+      "repo": "https://github.com/digital-sound-antiques/emu8950",
+      "commit": "f82a22e80b68820f263084aa8506b12eb1c9b4dd",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2014 Mitsutaka Okazaki",
+      "license_text": "licenses/MIT-emu8950.txt",
+      "modified": false,
+      "patches": []
+    },
+    "kmz80": {
+      "name": "kmz80",
+      "repo": "https://github.com/digital-sound-antiques/kmz80",
+      "commit": "86f9e79db4557360db42efe2f760a94b685f2ee9",
+      "license": "LicenseRef-PDS",
+      "copyright": "Mamiya",
+      "license_text": "licenses/LicenseRef-PDS-kmz80.txt",
+      "modified": true,
+      "patches": [
+        "patches/kmz80-safety.patch"
+      ],
+      "provenance": {
+        "ja": [
+          "kmz80 は Mamiya 氏の Z80 エミュレータで、NEZplug のソースから libkss の作者が取り出して公開しているものです。同梱の kmz80.txt が述べる条件は「License: PDS」の 1 行だけです。",
+          "この表示は事実の記述で、許諾を主張するものではありません。"
+        ],
+        "en": [
+          "kmz80 is a Z80 emulator by Mamiya, which the author of libkss took from the NEZplug source and published. The only terms the included kmz80.txt states are the one line \"License: PDS\".",
+          "This notice is a statement of facts; it claims no permission."
+        ]
+      },
+      "provenance_engines": [
+        "kss"
+      ]
+    },
+    "libkss": {
+      "name": "libkss",
+      "repo": "https://github.com/digital-sound-antiques/libkss",
+      "commit": "2ed958823237d054da1ca7965620d8e62a0f9a1d",
+      "license": "ISC",
+      "copyright": "Copyright (c) 2015 Mitsutaka Okazaki",
+      "license_text": "licenses/ISC-libkss.txt",
+      "modified": true,
+      "patches": [
+        "patches/libkss-safety.patch"
+      ],
+      "provenance": {
+        "ja": [
+          "libkss は ISC ライセンス (Copyright (c) 2015 Mitsutaka Okazaki) で配布されています。libkss の README と LICENSE.md は、サブモジュール kss-drivers (MGSDRV・KINROU5・MPK・OPX4KSS (OPLLDriver を内蔵)・MoonBlaster のドライバを C のヘッダにしたもの) は libkss のライセンスに従わない、著作権のある資料だと述べています。kss-drivers の README に配布条件の記述は見つかりませんでした。",
+          "この束の kss.wasm は kss-drivers を含みません (-DEXCLUDE_DRIVER_ALL でビルドしています)。MGS・MPK・MBM・OPX・.bgm の曲は、それぞれのドライバが外から与えられたときだけ鳴らせます。.kss の曲はドライバを要しません。",
+          "この表示は事実の記述で、許諾を主張するものではありません。"
+        ],
+        "en": [
+          "libkss is distributed under the ISC license (Copyright (c) 2015 Mitsutaka Okazaki). The README and LICENSE.md of libkss say that its submodule kss-drivers (MGSDRV, KINROU5, MPK, OPX4KSS (with OPLLDriver embedded) and MoonBlaster's driver, as C headers) does not follow libkss's license and is copyrighted material. No distribution terms were found in the README of kss-drivers.",
+          "The kss.wasm of this bundle does not contain kss-drivers (it is built with -DEXCLUDE_DRIVER_ALL). Songs of MGS, MPK, MBM, OPX and .bgm can be played only when their driver is given from outside. A .kss song needs no driver.",
+          "This notice is a statement of facts; it claims no permission."
+        ]
+      },
+      "provenance_engines": [
+        "kss"
+      ]
+    },
     "ymfm": {
       "name": "ymfm",
       "repo": "https://github.com/aaronsgiles/ymfm",
@@ -150,6 +254,22 @@
           "This notice is a statement of facts; it claims no permission."
         ]
       }
+    },
+    {
+      "id": "kss",
+      "title": "KSS (libkss と MSX の音源チップ)",
+      "role": "engine",
+      "license_expression": "ISC AND MIT AND LicenseRef-PDS",
+      "upstreams": [
+        "libkss",
+        "emu2149",
+        "emu2212",
+        "emu2413",
+        "emu8950",
+        "emu76489",
+        "kmz80"
+      ],
+      "modified": true
     }
   ]
 }

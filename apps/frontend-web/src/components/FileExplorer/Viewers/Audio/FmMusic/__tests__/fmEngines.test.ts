@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FILE_KIND_EXTENSIONS } from '../../../../../../utils/fileExtensions';
-import { chooseFmEngine, claimedFmExtensions, enginesFor, FM_ENGINES, sharedFmExtensions, type FmEngineRow } from '../fmEngines';
+import { chooseFmEngine, claimedFmExtensions, enginesFor, FM_ENGINES, KSS_DRIVERS_BUNDLED, sharedFmExtensions, type FmEngineRow } from '../fmEngines';
 import { pmdSong, textCorpus } from './pmdSniffCorpus';
 
 // The registry of the FM viewer: one row for each implementation (fm-music-viewer-2026-11-14.md §3.1). The viewer asks it which
@@ -18,8 +18,8 @@ const row = (overrides: Partial<FmEngineRow>): FmEngineRow => ({
 });
 
 describe('the FM engine registry', () => {
-    it('has the PMD engine and the FMP engine, and nothing else yet', () => {
-        expect(FM_ENGINES.map((engine) => engine.id)).toEqual(['pmd', 'fmp']);
+    it('has the PMD, FMP and KSS engines (KSS twice: MoonBlaster\'s files have a row of their own), and nothing else yet', () => {
+        expect(FM_ENGINES.map((engine) => engine.id)).toEqual(['pmd', 'fmp', 'kss', 'kss-mbm']);
         const [pmd] = FM_ENGINES;
         expect(pmd.noticesId).toBe('pmd');
         // .m2 is Macaulay2's source as much as PMD's, .mz and .m are shared too: every PMD extension is taken by the sniff
@@ -48,10 +48,10 @@ describe('the FM engine registry', () => {
     it('does not claim what is not implemented or what is not its to claim', () => {
         const claimed = claimedFmExtensions();
         // the logs (F5), and what other formats own (.pmd is a MikuMikuDance model, .pps a slide show)
-        for (const extension of ['vgm', 's98', 'mdx', 'kss', 'nsf', 'spc', 'opm', 'syx', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
+        for (const extension of ['vgm', 's98', 'mdx', 'mgs', 'mpk', 'mbm', 'opx', 'bgm', 'nsf', 'spc', 'opm', 'syx', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
             expect(claimed, extension).not.toContain(extension);
         }
-        expect(claimed.sort()).toEqual(['m', 'm2', 'm26', 'm86', 'mz', 'opi', 'ovi', 'ozi']);
+        expect(claimed.sort()).toEqual(['kss', 'm', 'm2', 'm26', 'm86', 'mz', 'opi', 'ovi', 'ozi']);
         expect(sharedFmExtensions().sort()).toEqual(['m', 'm2', 'mz']);
     });
 
@@ -136,5 +136,40 @@ describe('the FM engine registry', () => {
         // the engine's own limits (fmp/wrapper.c FM98_PVI_MAX, FM98_BANK_MAX)
         expect(slots[0].maxBytes).toBe(0x210 + (1 << 18));
         expect(slots[1].maxBytes).toBe(4 * 1024 * 1024);
+    });
+});
+
+describe('the KSS rows', () => {
+    const kss = FM_ENGINES.find((engine) => engine.id === 'kss')!;
+    const mbm = FM_ENGINES.find((engine) => engine.id === 'kss-mbm')!;
+
+    it('claim only .kss until the drivers of the other formats are in the bundle (KSS_DRIVERS_BUNDLED), and say what they would claim then', () => {
+        expect(KSS_DRIVERS_BUNDLED).toBe(false);
+        expect(kss.extensions).toEqual(['kss']);
+        expect(kss.sharedExtensions).toEqual([]);
+        expect(mbm.extensions).toEqual([]);
+        expect(kss.noticesId).toBe('kss');
+        expect(mbm.noticesId).toBe('kss');
+        expect(kss.companionSlots).toEqual([]);
+        // a .mbm song names the MBK, its bank of samples (the engine says the name; the file is the MBK's)
+        expect(mbm.companionSlots).toEqual([{ slot: 0, extensions: ['MBK'], maxBytes: 0x8038 }]);
+        expect(kss.maxSongBytes).toBe(0x20 + 0x10000 + 127 * 0x4000);
+    });
+
+    it('take a .kss file without looking at it, and a .bgm only by the sniff once its row claims it', () => {
+        expect(chooseFmEngine('song.kss', new Uint8Array(0))?.id).toBe('kss');
+        expect(chooseFmEngine('SONG.KSS', new Uint8Array(0))?.id).toBe('kss');
+        expect(chooseFmEngine('song.bgm', new Uint8Array(100).fill(0xfe))).toBeNull();
+        const row = { ...kss, sharedExtensions: ['bgm'] as const, extensions: ['kss', 'mgs', 'mpk', 'opx'] as const };
+        expect(chooseFmEngine('song.bgm', new Uint8Array(100).fill(0xfe), [row])).toBeNull();
+        expect(chooseFmEngine('song.bgm', new Uint8Array(100), [row])).toBeNull();
+        expect(chooseFmEngine('song.mgs', new Uint8Array(0), [row])?.id).toBe('kss');
+    });
+
+    it('load a view of their own that the same module serves (the view is one object: a new one is a new engine to the player)', async () => {
+        const [a, b] = await Promise.all([kss.load(), kss.load()]);
+        expect(a).toBe(b);
+        expect(a.id).toBe('kss');
+        expect((await mbm.load()).id).toBe('kss-mbm');
     });
 });

@@ -1,0 +1,471 @@
+diff -ruN a/src/kss/bgm2kss.c b/src/kss/bgm2kss.c
+--- a/src/kss/bgm2kss.c	2026-10-11 00:56:29.000000000 +0900
++++ b/src/kss/bgm2kss.c	2026-11-15 16:19:55.022256184 +0900
+@@ -142,6 +142,7 @@
+ int KSS_set_kinrou(const uint8_t *data, uint32_t size) {
+   if (size > 8192)
+     return 1;
++  memset(KINROU, 0, sizeof(KINROU));
+   memcpy(KINROU, data, size);
+   return 0;
+ }
+diff -ruN a/src/kss/kss.c b/src/kss/kss.c
+--- a/src/kss/kss.c	2026-10-11 00:56:29.000000000 +0900
++++ b/src/kss/kss.c	2026-11-15 16:19:55.026749589 +0900
+@@ -11,12 +11,13 @@
+   if ((kss = malloc(sizeof(KSS))) == 0)
+     return NULL;
+   memset(kss, 0, sizeof(KSS));
+-  if ((kss->data = malloc(size)) == 0) {
++  if (size > 0xffffffffu - KSS_DATA_TAIL || (kss->data = malloc((size_t)size + KSS_DATA_TAIL)) == 0) {
+     free(kss);
+     return NULL;
+   }
+ 
+   memcpy(kss->data, data, size);
++  memset(kss->data + size, 0, KSS_DATA_TAIL);
+   kss->size = size;
+   kss->type = 0;
+   kss->title[0] = '\0';
+@@ -30,6 +31,26 @@
+ 
+ const char *KSS_get_title(KSS *kss) { return (char *)kss->title; }
+ 
++int KSS_fit(KSS *kss) {
++  uint32_t header_size, bank_size, logical_size, tail_from;
++  uint8_t *fitted;
++
++  if (kss->fitted_size)
++    return 0;
++
++  header_size = (kss->kssx && 0 < kss->extra_size) ? 16 + (uint32_t)kss->extra_size : 16;
++  bank_size = (kss->bank_mode == KSS_16K) ? 0x4000 : 0x2000;
++  logical_size = header_size + (uint32_t)kss->load_len + (uint32_t)kss->bank_num * bank_size;
++  if ((fitted = realloc(kss->data, (size_t)logical_size + KSS_DATA_TAIL)) == NULL)
++    return 1;
++  kss->data = fitted;
++  /* what the file does not have is zeros (realloc gives whatever was there) */
++  tail_from = kss->size < logical_size ? kss->size : logical_size;
++  memset(kss->data + tail_from, 0, (size_t)logical_size + KSS_DATA_TAIL - tail_from);
++  kss->fitted_size = logical_size;
++  return 0;
++}
++
+ void KSS_delete(KSS *kss) {
+   if (kss) {
+     free(kss->data);
+@@ -140,6 +161,7 @@
+ 
+ static void scan_info(KSS *kss) {
+   uint32_t i, j, k;
++  uint64_t info_at;
+ 
+   if (strncmp("KSCC", (const char *)(kss->data), 4) == 0) {
+     kss->kssx = 0;
+@@ -164,24 +186,36 @@
+       for (i = 0; i < KSS_DEVICE_MAX; i++)
+         kss->vol[i] = kss->data[0x1C + i];
+ 
+-      i = (kss->data[0x13] << 24) + (kss->data[0x12] << 16) + (kss->data[0x11] << 8) + kss->data[0x10] + 0x10 +
+-          kss->extra_size;
+-      if (i == 0x10 + kss->extra_size)
++      /* the offset is a 32-bit number of the file's: the sum is made in 64 bits */
++      info_at = ((uint64_t)kss->data[0x13] << 24) + ((uint64_t)kss->data[0x12] << 16) + ((uint64_t)kss->data[0x11] << 8) +
++                kss->data[0x10] + 0x10 + kss->extra_size;
++      if (info_at == 0x10 + kss->extra_size)
+         return;
+ 
+-      if ((i + 0x10 + 9) <= kss->size && memcmp(kss->data + i, "INFO", 4) == 0) {
++      if (info_at + 0x10 + 9 <= kss->size) {
++        i = (uint32_t)info_at;
++      } else {
++        return;
++      }
++      if (memcmp(kss->data + i, "INFO", 4) == 0) {
+ 
+         kss->info_num = (kss->data[i + 8]) + (kss->data[i + 9] << 8);
+ 
+-        /*  DEBUG_OUT("INFONUM:%d\n",kss->info_num);*/
++        /* an entry is at least 11 bytes: a count the rest of the file cannot hold is cut to what it can */
++        if (kss->info_num > (kss->size - (i + 0x10)) / 11)
++          kss->info_num = (uint16_t)((kss->size - (i + 0x10)) / 11);
+ 
+         if (kss->info_num > 0) {
+ 
+           i += 0x10;
+           kss->info = malloc(sizeof(KSSINFO) * kss->info_num);
++          if (kss->info == NULL) {
++            kss->info_num = 0;
++            return;
++          }
+           memset(kss->info, 0, sizeof(KSSINFO) * kss->info_num);
+ 
+-          for (j = 0; j < kss->info_num && i + 4 <= kss->size; j++) {
++          for (j = 0; j < kss->info_num && i + 10 <= kss->size; j++) {
+             kss->info[j].song = kss->data[i++];
+             kss->info[j].type = kss->data[i++];
+             kss->info[j].time_in_ms = (int)readDwordLE(kss->data + i);
+@@ -212,8 +246,10 @@
+ 
+ static void msx_kanji_fix(unsigned char *title) {
+   unsigned char *p = title;
++  unsigned char *end = title + KSS_TITLE_MAX - 1; /* title[KSS_TITLE_MAX - 1] is the last byte and holds the end of the text */
+ 
+-  while (p[0]) {
++  title[KSS_TITLE_MAX - 1] = '\0';
++  while (p < end && p[0]) {
+     if (p[0] == 0x81 && 0xAF <= p[1] && p[1] <= 0xB8) {
+       p[0] = 0x87;
+       p[1] = p[1] - 0xAF + 0x54;
+diff -ruN a/src/kss/kss.h b/src/kss/kss.h
+--- a/src/kss/kss.h	2026-10-11 00:56:29.000000000 +0900
++++ b/src/kss/kss.h	2026-11-15 16:19:55.031015962 +0900
+@@ -76,9 +76,17 @@
+   uint16_t info_num;
+   KSSINFO *info;
+ 
++  /* The size KSSPLAY_set_data fitted data to (0: not yet), see KSS_fit. */
++  uint32_t fitted_size;
++
+ } KSS;
+ 
++/* The bytes past the end of the data that are zeros: the parsers read a little past the end of a file where they have no check. */
++#define KSS_DATA_TAIL 0x20100
++
+ KSS *KSS_new(uint8_t *data, uint32_t size);
++/* Makes data as long as the header says it is (zeros where the file is short), with the tail of zeros after it. 0 on success. */
++int KSS_fit(KSS *kss);
+ void KSS_delete(KSS *kss);
+ 
+ const char *KSS_get_title(KSS *kss);
+diff -ruN a/src/kss/kss2kss.c b/src/kss/kss2kss.c
+--- a/src/kss/kss2kss.c	2026-10-11 00:56:29.000000000 +0900
++++ b/src/kss/kss2kss.c	2026-11-15 16:19:55.035118375 +0900
+@@ -50,8 +50,10 @@
+   if (size < 16)
+     return;
+ 
++  /* header_size is up to 16 + 255: a file shorter than its header has no data after it (size - header_size would wrap) */
+   header_size = 16 + (unsigned char)data[0x0e];
+-  get_information(kss, data + header_size, size - header_size);
++  if (size > header_size)
++    get_information(kss, data + header_size, size - header_size);
+ 
+   if ((kss->title[0] == '\0') && (size > 0x2009))
+     get_information(kss, data + 0x2009, size - 0x2009); /* SEARCH KINROU5 TITLE (for MPK2KSS) */
+diff -ruN a/src/kss/mbm2kss.c b/src/kss/mbm2kss.c
+--- a/src/kss/mbm2kss.c	2026-10-11 00:56:29.000000000 +0900
++++ b/src/kss/mbm2kss.c	2026-11-15 16:19:55.039249642 +0900
+@@ -131,9 +131,12 @@
+ 
+ int KSS_set_mbmdrv(const uint8_t *mbmdrv, uint32_t size) {
+ 
+-  if (mbmdrv && 0x100 < drv_size && drv_size < 0x8000) {
++  /* the size to be checked is the new driver's (it used to be the old one's, and a larger driver than drv_code ran over it) */
++  if (mbmdrv && 0x100 < size && size <= sizeof(drv_code)) {
++    memset(drv_code, 0, sizeof(drv_code));
+     memcpy(drv_code, mbmdrv, size);
+     drv_size = size;
++    drv_top = 0;
+   } else {
+     drv_size = 0;
+     return 1;
+@@ -311,6 +314,10 @@
+ 
+ KSS *KSS_mbm2kss(const uint8_t *data, uint32_t size) {
+ 
++  /* the converter reads the title at 0xCF (0x28 bytes) and the info block ends at 0x200 */
++  if (size < 0x200)
++    return NULL;
++
+   if (0<drv_size && !drv_top) {
+     mbmdrv_init();
+   }
+diff -ruN a/src/kss/mgs2kss.c b/src/kss/mgs2kss.c
+--- a/src/kss/mgs2kss.c	2026-10-11 00:56:29.000000000 +0900
++++ b/src/kss/mgs2kss.c	2026-11-15 16:32:45.227497516 +0900
+@@ -80,6 +80,7 @@
+ int KSS_set_mgsdrv(const uint8_t *data, uint32_t size) {
+   if (size > 8192)
+     return 1;
++  memset(MGSDRV, 0, sizeof(MGSDRV));
+   memcpy(MGSDRV, data, size);
+   return 0;
+ }
+@@ -110,12 +111,12 @@
+   uint32_t i = 0, offset = 0;
+ 
+   for (i = 0; i < 6; i++)
+-    kss->idstr[i] = data[i];
++    kss->idstr[i] = i < size ? data[i] : '\0';
+   kss->idstr[i] = '\0';
+ 
+   offset = 8;
+   for (i = 0; i < 128; i++) {
+-    if (data[offset + i] == 0x0D)
++    if (offset + i >= size || data[offset + i] == 0x0D)
+       break;
+     kss->title[i] = data[offset + i];
+     if (kss->title[i] == 0x09)
+@@ -149,7 +150,9 @@
+   memset(buf, 0, load_size + KSS_HEADER_SIZE);
+   KSS_make_header(buf, load_adr, load_size, init_adr, play_adr);
+   memcpy(buf + KSS_HEADER_SIZE, data, data_size);
+-  memcpy(buf + KSS_HEADER_SIZE + 0x6000 - load_adr, MGSDRV + 0x0D, 0x2000);
++  /* MGSDRV is 0x2000 bytes with the 0x0D bytes of the COM header in front: the driver
++     that is copied is what is after them (it used to be 0x2000 from there, 13 bytes past the array) */
++  memcpy(buf + KSS_HEADER_SIZE + 0x6000 - load_adr, MGSDRV + 0x0D, 0x2000 - 0x0D);
+   memcpy(buf + KSS_HEADER_SIZE + init_adr - load_adr, mgsdrv_init, 0x100);
+   memcpy(buf + KSS_HEADER_SIZE + init_adr + 0x100 - load_adr, mgsdrv_play, 0x100);
+ 
+diff -ruN a/src/kss/mpk2kss.c b/src/kss/mpk2kss.c
+--- a/src/kss/mpk2kss.c	2026-10-11 00:56:29.000000000 +0900
++++ b/src/kss/mpk2kss.c	2026-11-15 16:19:55.047728507 +0900
+@@ -112,6 +112,7 @@
+ int KSS_set_mpk106(const uint8_t *data, uint32_t size) {
+   if (size > 8192)
+     return 1;
++  memset(MPKDRV106, 0, sizeof(MPKDRV106));
+   memcpy(MPKDRV106, data, size);
+   return 0;
+ }
+@@ -141,6 +142,7 @@
+ int KSS_set_mpk103(const uint8_t *data, uint32_t size) {
+   if (size > 8192)
+     return 1;
++  memset(MPKDRV103, 0, sizeof(MPKDRV103));
+   memcpy(MPKDRV103, data, size);
+   return 0;
+ }
+@@ -169,16 +171,17 @@
+ 
+ void KSS_get_info_mpkdata(KSS *kss, uint8_t *data, uint32_t size) {
+   uint32_t i, j, offset;
+-  static char extra[3][256] = {"", "", ""};
++  static char extra[3][256];
+ 
++  memset(extra, 0, sizeof(extra));
+   for (i = 0; i < 6; i++)
+-    kss->idstr[i] = data[i];
++    kss->idstr[i] = i < size ? data[i] : '\0';
+   kss->idstr[i] = '\0';
+ 
+   /* GET TITILE STRING */
+   offset = 8;
+   i = 0;
+-  while ((data[offset + i] != 0x0D) && (i < KSS_TITLE_MAX - 1) && ((offset + i) < size) && i < 255) {
++  while (((offset + i) < size) && (data[offset + i] != 0x0D) && (i < KSS_TITLE_MAX - 1) && i < 255) {
+     kss->title[i] = data[offset + i];
+     i++;
+   }
+@@ -191,7 +194,7 @@
+   for (j = 0; j < 3; j++) {
+     offset += i;
+     i = 0;
+-    while ((data[offset + i] != 0x0D) && (i < KSS_TITLE_MAX - 1) && ((offset + i) < size) && i < 256) {
++    while (((offset + i) < size) && (data[offset + i] != 0x0D) && (i < KSS_TITLE_MAX - 1) && i < 255) {
+       extra[j][i] = data[offset + i];
+       i++;
+     }
+diff -ruN a/src/kss/opx2kss.c b/src/kss/opx2kss.c
+--- a/src/kss/opx2kss.c	2026-10-11 00:56:29.000000000 +0900
++++ b/src/kss/opx2kss.c	2026-11-15 16:19:55.052000682 +0900
+@@ -120,6 +120,7 @@
+ int KSS_set_opxdrv(const uint8_t *data, uint32_t size) {
+   if (size > 16384)
+     return 1;
++  memset(OPXDRV, 0, sizeof(OPXDRV));
+   memcpy(OPXDRV, data, size);
+   return 0;
+ }
+@@ -181,14 +182,22 @@
+   int i;
+ 
+   uint8_t *buf;
+-  uint16_t load_adr = 0x0100, load_size = 0x8000 + size - load_adr;
++  uint16_t load_adr = 0x0100, load_size;
+   uint16_t init_adr = 0x0106, play_adr = 0x0103;
+ 
+   if (size < 16 || opxdrv_size == 0)
+     return NULL;
+ 
+-  if ((buf = malloc(load_size + KSS_HEADER_SIZE)) == NULL)
++  /* The song is loaded at 0x8000, so it can only fill what is left of the Z80 address space. load_size is a 16-bit KSS header field
++     and used to be computed straight from size, so a larger input wrapped it and the copy below ran off a too-small buffer (the
++     other converters were fixed in the same way). Drop the excess instead. */
++  if (size > 0x8000)
++    size = 0x8000;
++  load_size = (uint16_t)(0x8000 + size - load_adr);
++
++  if ((buf = malloc((size_t)load_size + KSS_HEADER_SIZE)) == NULL)
+     return NULL;
++  memset(buf, 0, (size_t)load_size + KSS_HEADER_SIZE);
+ 
+   KSS_make_header(buf, load_adr, load_size, init_adr, play_adr);
+   memcpy(OFFSET(buf, load_adr, 0x0100), OPXDRV, opxdrv_size);
+diff -ruN a/src/kssplay.c b/src/kssplay.c
+--- a/src/kssplay.c	2026-10-11 00:56:29.000000000 +0900
++++ b/src/kssplay.c	2026-11-15 19:37:37.159782719 +0900
+@@ -88,13 +88,17 @@
+ }
+ 
+ static inline int32_t apply_volume(int32_t data, int32_t vol) {
+-  return (data * volume_table[(uint32_t)(vol & (KSSPLAY_MUTE - 1))]) >> 12;
++  /* the product of a sample and the volume of +255 steps does not fit 32 bits (the driver writes volumes as it likes): it is made in 64 */
++  return (int32_t)(((int64_t)data * volume_table[(uint32_t)(vol & (KSSPLAY_MUTE - 1))]) >> 12);
+ }
+ 
+ int KSSPLAY_set_data(KSSPLAY *kssplay, KSS *kss) {
+-  uint32_t logical_size, header_size;
++  uint32_t header_size;
+   int i;
+ 
++  if (KSS_fit(kss))
++    return 1;
++
+   if (kss->kssx && 0 < kss->extra_size) {
+     header_size = 16 + kss->extra_size;
+     for (i = 0; i < KSS_DEVICE_MAX; i++) {
+@@ -107,14 +111,8 @@
+     }
+   }
+ 
+-  /* Prevent buffer over run when KSS HEADER is inconsistent for its data size. */
+-  if (kss->bank_mode == BANK_16K) {
+-    logical_size = header_size + kss->load_len + kss->bank_num * 0x4000;
+-  } else {
+-    logical_size = header_size + kss->load_len + kss->bank_num * 0x2000;
+-  }
+-  kss->data = realloc(kss->data, logical_size);
+-
++  /* The data has the length the header says it has (KSS_fit: it was realloc'ed here, with what was in the new memory left in it, and
++     again by each player made of the same KSS). */
+   kssplay->kss = kss;
+ 
+   kssplay->main_data = kss->data + header_size;
+@@ -775,7 +773,7 @@
+   }
+ 
+   kssplay->decoded_length += length;
+-  LPDETECT_update(kssplay->vm->lpde, kssplay->decoded_length * 1000 / kssplay->rate, 30 * 1000, 1000);
++  LPDETECT_update(kssplay->vm->lpde, (int32_t)((int64_t)kssplay->decoded_length * 1000 / kssplay->rate), 30 * 1000, 1000);
+ }
+ 
+ /* Like KSSPLAY_calc, but also fills `per_ch_out[length]` with the raw
+@@ -789,7 +787,7 @@
+   }
+ 
+   kssplay->decoded_length += length;
+-  LPDETECT_update(kssplay->vm->lpde, kssplay->decoded_length * 1000 / kssplay->rate, 30 * 1000, 1000);
++  LPDETECT_update(kssplay->vm->lpde, (int32_t)((int64_t)kssplay->decoded_length * 1000 / kssplay->rate), 30 * 1000, 1000);
+ }
+ 
+ static void calc_silent(KSSPLAY *kssplay, uint32_t length, int clock_devices) {
+@@ -816,7 +814,7 @@
+     }
+   }
+   kssplay->decoded_length += length;
+-  LPDETECT_update(kssplay->vm->lpde, kssplay->decoded_length * 1000 / kssplay->rate, 30 * 1000, 1000);
++  LPDETECT_update(kssplay->vm->lpde, (int32_t)((int64_t)kssplay->decoded_length * 1000 / kssplay->rate), 30 * 1000, 1000);
+ 
+   if (KSSPLAY_get_fade_flag(kssplay) == KSSPLAY_FADE_OUT) {
+     if (kssplay->fade > kssplay->fade_step * length) {
+@@ -834,7 +832,7 @@
+ 
+ int KSSPLAY_get_loop_count(KSSPLAY *kssplay) {
+   if (kssplay->kss->type == KSSDATA) {
+-    return LPDETECT_count(kssplay->vm->lpde, kssplay->decoded_length * 1000 / kssplay->rate);
++    return LPDETECT_count(kssplay->vm->lpde, (int32_t)((int64_t)kssplay->decoded_length * 1000 / kssplay->rate));
+   } else {
+     return kssplay->vm->IO[LOOPIO];
+   }
+diff -ruN a/src/vm/detect.c b/src/vm/detect.c
+--- a/src/vm/detect.c	2026-10-11 00:56:29.000000000 +0900
++++ b/src/vm/detect.c	2026-11-15 16:19:38.775912135 +0900
+@@ -3,6 +3,9 @@
+ #include <string.h>
+ #include "detect.h"
+ 
++/* The most comparisons one search may make: a song that has a loop to find is found by a few hundred thousand. */
++#define LPDETECT_WORK_MAX ((int64_t)1 << 22)
++
+ LPDETECT *LPDETECT_new() {
+   LPDETECT *p = malloc(sizeof(LPDETECT));
+   memset(p, 0, sizeof(LPDETECT));
+@@ -57,6 +60,7 @@
+ int LPDETECT_update(LPDETECT *__this, int32_t time_in_ms, int32_t match_second, int32_t match_interval) {
+   int i, j;
+   int match_size, match_length;
++  int64_t work;
+ 
+   if (__this->m_loop_start >= 0)
+     return 1;
+@@ -82,12 +86,20 @@
+   if (match_length < 0)
+     return 0;
+ 
++  /* The search compares the last match_size writes with every earlier place: a song that writes the same value over and over
++     (a Z80 loop of one OUT) makes every place match all the way, and the search is match_length * match_size comparisons (as many
++     as 10^9 a second of sound). The search is allowed this many comparisons; one that would take more gives up for this round
++     (the next is a second later) and the song has no loop found yet. */
++  work = 0;
+   for (i = 0; i < match_length; i++) {
+     for (j = 0; j < match_size; j++) {
+       if (__this->m_stream_buf[(__this->m_bidx + j + match_length) & __this->m_bufmask] !=
+           __this->m_stream_buf[(__this->m_bidx + i + j) & __this->m_bufmask])
+         break;
+     }
++    work += (int64_t)j + 1;
++    if (work > LPDETECT_WORK_MAX)
++      return 0;
+     if (j == match_size) {
+       __this->m_loop_start = __this->m_time_buf[(__this->m_bidx + i) & __this->m_bufmask];
+       __this->m_loop_end = __this->m_time_buf[(__this->m_bidx + match_length) & __this->m_bufmask];
+diff -ruN a/src/vm/mmap.c b/src/vm/mmap.c
+--- a/src/vm/mmap.c	2026-10-11 00:56:29.000000000 +0900
++++ b/src/vm/mmap.c	2026-11-15 16:19:55.060559328 +0900
+@@ -183,13 +183,14 @@
+   }
+ }
+ 
++/* The Z80's address is 16 bits; the callers that add to one (the MGS text, the driver's pointers) may go past it, and wrap, as the CPU does. */
+ uint32_t MMAP_read_memory(MMAP *mmap, uint32_t adr) {
+-  assert(adr < 0x10000);
++  adr &= 0xffff;
+   return mmap->readmap[adr >> 13][adr & 0x1fff];
+ }
+ 
+ void MMAP_write_memory(MMAP *mmap, uint32_t adr, uint32_t val) {
+-  assert(adr < 0x10000);
++  adr &= 0xffff;
+   mmap->writemap[adr >> 13][adr & 0x1fff] = (uint8_t)(val & 0xff);
+ }
+ 
+diff -ruN a/src/vm/vm.c b/src/vm/vm.c
+--- a/src/vm/vm.c	2026-10-11 00:56:29.000000000 +0900
++++ b/src/vm/vm.c	2026-11-15 16:19:55.064721995 +0900
+@@ -372,13 +372,14 @@
+   vm->bank_min = offset;
+   vm->bank_max = offset + num;
+ 
++  /* a bank is selected by a byte: the ones numbered past 255 cannot be reached (and have no place in the table) */
+   if (mode == BANK_16K) {
+     size = 0x4000;
+-    for (i = 0; i < num; i++)
++    for (i = 0; i < num && i + offset < 0x100; i++)
+       MMAP_set_bank_data(vm->mmap, VM_BANK_SLOT, i + offset, BANK_16K, data + i * size);
+   } else if (mode == BANK_8K) {
+     size = 0x2000;
+-    for (i = 0; i < num; i++)
++    for (i = 0; i < num && i + offset < 0x100; i++)
+       MMAP_set_bank_data(vm->mmap, VM_BANK_SLOT, i + offset, BANK_8K, data + i * size);
+   } else {
+     assert(0);
+@@ -478,4 +479,4 @@
+ 
+   /* loop detection tracks write history; drop it so a rewind can't false-trigger */
+   LPDETECT_reset(vm->lpde);
+-}
+\ ファイル末尾に改行がありません
++}
+\ ファイル末尾に改行がありません

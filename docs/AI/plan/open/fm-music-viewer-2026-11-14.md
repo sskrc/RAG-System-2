@@ -282,7 +282,7 @@ PMD の `.ppc` `.p86` `.pzi` `.pps`、FMP の `.pvi` `.pzi`、MDX の `.pdx` は
 | F3 | FMP (`.opi` `.ovi` `.ozi`・`.pvi`/`.pzi`)。F2 のエンジンの行を足すだけ。FM 25 バイト・SSG 6 バイトの音色表 | F2 | ★ | ✅ 2026-11-15 **F3: 実装済み・レビュー済み (コミット `e234ddb2`)。耳の確認は F13** (別の WASM `fmp.wasm`・PMD と共有するソースは `apps/fm-audio/common/`・libopna の核は参照の実装の FMP/PLAY6 の WAV と 1 バイトも違わない・記録 `fm-music-viewer-f3-2026-11-15.md`) |
 | F5 | VGM/VGZ・S98・GYM・DRO (libvgm): コアを**チップごとに選ぶ** (OPN2→Nuked など。原音に近い順)・**YM2608 の ROM の表を自作のイメージに差し替えるパッチ**・レジスタから音色の再構成・`.vgz` の展開 | F0, F1, F4 | ★ |  |
 | F6 | MDX (`.mdx` + `.pdx`、mdxmini): `sniff`・PDX の付属・OPM の音色の再構成・YM2151 のコアの比較 (mdxmini 自前と Nuked-OPM) | F2 |  |  |
-| F7 | KSS ほか MSX (libkss、ISC): `.kss` `.mgs` `.mpk` `.mbm` `.opx`・`.bgm` の `sniff` の可否・OPLL の音色 | F2 |  |  |
+| F7 | KSS ほか MSX (libkss、ISC): `.kss` `.mgs` `.mpk` `.mbm` `.opx`・`.bgm` の `sniff` の可否・OPLL の音色 | F2 | ★ | 実装済み・コミット待ち (✅ は親が付ける): **別の WASM `kss.wasm`・PCM はパッチ無しのネイティブの libkss と 1 バイトも違わない・`.bgm` の `sniff` はできる (libkss の判定を移して C と差 0)・OPLL/OPL の音色はレジスタから再構成・fuzz 各 850 件を 5 つの種で 0・変異 5 件・穴 14 件 (記録 `fm-music-viewer-f7-2026-11-15.md`)。ライセンスの判断が要る所: kss-drivers (MGSDRV ほか。配布条件が見つからない) を同梱していない — `.kss` 以外は未 claim (`KSS_DRIVERS_BUNDLED`)。耳の確認は F13** |
 | F8 | GME 系 (NSF/NSFE/HES/SPC/GBS/AY/SAP): 音色の表は出さず、チャンネルの表とメーター・鍵盤 | F2 |  |  |
 | F9 | MUCOM88・FMP7・MNDRV/NRD: **ライセンスの判断が先** (Open MUCOM88 は CC BY-NC-SA で、GPL 系の許しの外。kuma4649 の C# 移植は GPL-3 で WASM にしにくい) | F2, F5 | ★ |  |
 | F10 | Furnace `.fur` と DefleMask `.dmf`: **まず実現性を測る** (`furnace` のエンジンを GUI 抜きでビルドできるか。公開された Web 版・ライブラリは見つからない)。測って無理なら「行わない」と理由を書いて閉じる。`.dmf` は両方の行に `sniff` を持たせる | F2, F5 | ★ |  |

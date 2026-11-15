@@ -65,7 +65,7 @@ class Engine(unittest.TestCase):
 
     def test_a_change_in_the_shared_directory_changes_both_engines_digests_and_a_missing_one_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for name in ("licenses", "patches", "pmd", "fmp", "common", "ymfm-probe", "rhythm"):
+            for name in ("licenses", "patches", "pmd", "fmp", "kss", "common", "ymfm-probe", "rhythm"):
                 shutil.copytree(APP / name, Path(tmp) / name)
             shutil.copy(APP / "engines.json", Path(tmp) / "engines.json")
             before = {e["id"]: fm_audio.inputs_digest(self.data, e, Path(tmp)) for e in (self.pmd, self.engine)}

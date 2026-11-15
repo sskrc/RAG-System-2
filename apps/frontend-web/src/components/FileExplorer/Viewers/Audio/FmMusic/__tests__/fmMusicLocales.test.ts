@@ -17,7 +17,7 @@ const placeholders = (text: string) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map(
 describe('the viewer\'s words', () => {
     it('are the same keys in both languages', () => {
         expect(Object.keys(japanese).sort()).toEqual(Object.keys(english).sort());
-        expect(Object.keys(english).length).toBe(89);
+        expect(Object.keys(english).length).toBe(92);
     });
 
     it('take the same values in both: a {{name}} one has is in the other', () => {

@@ -11,7 +11,7 @@ import type { FmEngineMeta, FmMask, FmSongInfo } from './engine-protocol';
 import type { FmSongText } from './fmSongText';
 
 /** What a channel is, for its colour and where it is listed. */
-export type FmChannelGroup = 'fm' | 'ssg' | 'rhythm' | 'adpcm' | 'ppz';
+export type FmChannelGroup = 'fm' | 'ssg' | 'rhythm' | 'adpcm' | 'ppz' | 'scc';
 
 export interface FmChannelSpec {
     id: string;
@@ -91,7 +91,35 @@ export interface FmSsgTone {
     period: number;
 }
 
-export type FmToneRead = FmFourOpTone | FmSsgTone;
+/** One operator of a two-operator tone (OPLL, OPL): the chip's own fields. `tl` is the total level (the OPLL's modulator only: its carrier has none). */
+export interface FmTwoOperator {
+    am: number;
+    vib: number;
+    eg: number;
+    ksr: number;
+    mult: number;
+    ksl: number;
+    tl: number;
+    ar: number;
+    dr: number;
+    sl: number;
+    rr: number;
+    ws: number;
+}
+
+/** A two-operator tone (OPLL's YM2413, OPL's Y8950): the modulator and the carrier, rebuilt from the registers (the file has no tone table). */
+export interface FmTwoOpTone {
+    kind: 'op2';
+    chip: 'opll' | 'opl';
+    /** The OPLL's built-in instrument 1 to 15 (0: the custom one the song wrote into registers 0 to 7); null for the OPL (it has no instruments). */
+    instrument: number | null;
+    fb: number;
+    /** The OPL's connection (0: the modulator feeds the carrier, 1: they are added); null for the OPLL (always fed). */
+    connection: number | null;
+    ops: [FmTwoOperator, FmTwoOperator];
+}
+
+export type FmToneRead = FmFourOpTone | FmSsgTone | FmTwoOpTone;
 
 /** The block the song is in, as the screen draws it. */
 export interface FmFrameView {

@@ -7,7 +7,7 @@ import { algorithmOf } from './fmAlgorithms';
 import { oneLine, savedStem, saveText } from './saveFile';
 import { toneToPmdMml, toneToVopm, tonesToOpmFile } from './fmToneFormats';
 import type { FmBlockState, FmPlayer } from './fmPlayer';
-import type { FmChannelSpec, FmEngineView, FmFourOpTone, FmFrameView, FmSsgTone, FmToneRead } from './fmView';
+import type { FmChannelSpec, FmEngineView, FmFourOpTone, FmFrameView, FmSsgTone, FmToneRead, FmTwoOpTone } from './fmView';
 import styles from './FmTonePanel.module.css';
 
 // The tone panel: what a channel sounds with now (a four-operator tone's operators and algorithm, or an SSG
@@ -78,6 +78,52 @@ const SsgTable: React.FC<{ tone: FmSsgTone }> = ({ tone }) => {
             <span className="vw-kv-value">{tone.period}</span>
             <span className="vw-kv-key">{t('preview.fmMusic.tone.ssgMixer')}</span>
             <span className="vw-kv-value">{[tone.tone ? t('preview.fmMusic.tone.ssgTone') : '', tone.noise ? t('preview.fmMusic.tone.ssgNoise') : ''].filter(Boolean).join(' + ') || '-'}</span>
+        </div>
+    );
+};
+
+const TWO_OP_COLUMNS = ['am', 'vib', 'eg', 'ksr', 'mult', 'ksl', 'tl', 'ar', 'dr', 'sl', 'rr', 'ws'] as const;
+
+/** A two-operator tone (OPLL, OPL): rebuilt from the chip's registers, as the file holds none. The OPLL's carrier has no total level of its own. */
+const TwoOpTable: React.FC<{ tone: FmTwoOpTone }> = ({ tone }) => {
+    const { t } = useTranslation();
+    const names = ['MOD', 'CAR'];
+    return (
+        <div className={styles.block}>
+            <div className={`vw-kv ${styles.kv}`}>
+                {tone.instrument !== null && (
+                    <>
+                        <span className="vw-kv-key">{t('preview.fmMusic.tone.instrument')}</span>
+                        <span className="vw-kv-value">{tone.instrument === 0 ? t('preview.fmMusic.tone.instrumentCustom') : tone.instrument}</span>
+                    </>
+                )}
+                <span className="vw-kv-key">FB</span>
+                <span className="vw-kv-value">{tone.fb}</span>
+                {tone.connection !== null && (
+                    <>
+                        <span className="vw-kv-key">{t('preview.fmMusic.tone.connection')}</span>
+                        <span className="vw-kv-value">{tone.connection}</span>
+                    </>
+                )}
+            </div>
+            <div className={styles.tableScroll}>
+                <table className={`vw-table vw-table--numeric ${styles.table}`}>
+                    <thead>
+                        <tr>
+                            <th scope="col" className={styles.cell}>{t('preview.fmMusic.tone.operator')}</th>
+                            {TWO_OP_COLUMNS.map((column) => <th key={column} scope="col" className={styles.cell}>{column.toUpperCase()}</th>)}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {tone.ops.map((op, i) => (
+                            <tr key={names[i]}>
+                                <th scope="row" className={styles.cell}>{names[i]}</th>
+                                {TWO_OP_COLUMNS.map((column) => <td key={column} className={styles.cell}>{tone.chip === 'opll' && i === 1 && column === 'tl' ? '-' : op[column]}</td>)}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
         </div>
     );
 };
@@ -173,6 +219,7 @@ const FmTonePanel: React.FC<FmTonePanelProps> = ({ player, engine, channels, son
                 </div>
             )}
             {shown?.kind === 'ssg' && <SsgTable tone={shown} />}
+            {shown?.kind === 'op2' && <TwoOpTable tone={shown} />}
             {shown === null && <p className="vw-note">{spec && (spec.group === 'rhythm' || spec.group === 'adpcm' || spec.group === 'ppz') ? t('preview.fmMusic.tone.noneForChannel', { channel: spec.label }) : t('preview.fmMusic.tone.waiting')}</p>}
 
             <div className="vw-section">{t('preview.fmMusic.tone.songTones', { count: songTones.length })}</div>

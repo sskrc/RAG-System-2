@@ -1,0 +1,30 @@
+{
+  "three-chips": {
+    "frames": 144000,
+    "sha256": "2ee498dec5738edbc59d0279cdfaac0a11cca6c1aca0ac85500faa2e7d9dc02c"
+  },
+  "three-chips-mask-psg1": {
+    "frames": 96000,
+    "sha256": "e8586a6283baa7e537c010d1216c49d9bbe983a7bbdd6a09313e6aedb7da973e"
+  },
+  "three-chips-mask-scc-opll": {
+    "frames": 96000,
+    "sha256": "b28c9760e9342cc4823ba0a0676b1efa3f0c161df30e76a53e4743378f63eceb"
+  },
+  "opl": {
+    "frames": 96000,
+    "sha256": "7f1ce52b96f5054d6506fccd49e94142224e24bffce05bc6a4de7fd23be1bb1e"
+  },
+  "sn76489": {
+    "frames": 96000,
+    "sha256": "82af2d85d9d84597c2387965d9874c45da88ba54a02e4a1475e61e6583c86e2b"
+  },
+  "banked": {
+    "frames": 96000,
+    "sha256": "fc78a3281219974cf63f5897cdd7ccf2d5ee1075096f183d2a5af41b8bc32ee0"
+  },
+  "kssx-info": {
+    "frames": 96000,
+    "sha256": "0735d5498a68b30a776d18608c87532a4b3d7a130e63c24aa0f0186e25b0e206"
+  }
+}

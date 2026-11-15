@@ -57,6 +57,260 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------
+emu2149
+------------------------------------------------------------
+プロジェクト: https://github.com/digital-sound-antiques/emu2149
+版: コミット 1ca770bf7bd480251eee6608b4a3e5caddea931e
+ライセンス: MIT
+著作権: Copyright (c) 2014 Mitsutaka Okazaki
+RAG-System による変更: なし
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Mitsutaka Okazaki
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------
+emu2212
+------------------------------------------------------------
+プロジェクト: https://github.com/digital-sound-antiques/emu2212
+版: コミット ee35dbe099f7242253e9b5b2a93847161a355c7b
+ライセンス: MIT
+著作権: Copyright (c) 2014 Mitsutaka Okazaki
+RAG-System による変更: なし
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Mitsutaka Okazaki
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------
+emu2413
+------------------------------------------------------------
+プロジェクト: https://github.com/digital-sound-antiques/emu2413
+版: コミット a1d5120903b75f93d3eb7690e34a29c0b4add903
+ライセンス: MIT
+著作権: Copyright (c) 2001-2019 Mitsutaka Okazaki
+RAG-System による変更: なし
+
+The MIT License (MIT)
+
+Copyright (c) 2001-2019 Mitsutaka Okazaki
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------
+emu76489
+------------------------------------------------------------
+プロジェクト: https://github.com/digital-sound-antiques/emu76489
+版: コミット 36a784abd7d64fcf89be35015059531a154e5a9a
+ライセンス: MIT
+著作権: Copyright (c) 2014 Mitsutaka Okazaki
+RAG-System による変更: あり (patches/emu76489-safety.patch)
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Mitsutaka Okazaki
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------
+emu8950
+------------------------------------------------------------
+プロジェクト: https://github.com/digital-sound-antiques/emu8950
+版: コミット f82a22e80b68820f263084aa8506b12eb1c9b4dd
+ライセンス: MIT
+著作権: Copyright (c) 2014 Mitsutaka Okazaki
+RAG-System による変更: なし
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Mitsutaka Okazaki
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------
+kmz80
+------------------------------------------------------------
+プロジェクト: https://github.com/digital-sound-antiques/kmz80
+版: コミット 86f9e79db4557360db42efe2f760a94b685f2ee9
+ライセンス: LicenseRef-PDS
+著作権: Mamiya
+RAG-System による変更: あり (patches/kmz80-safety.patch)
+
+出どころ (事実の表示です。許諾を主張するものではありません):
+  kmz80 は Mamiya 氏の Z80 エミュレータで、NEZplug のソースから libkss の作者が取り出して公開しているものです。同梱の kmz80.txt が述べる条件は「License: PDS」の 1 行だけです。
+  この表示は事実の記述で、許諾を主張するものではありません。
+
+Provenance (a statement of facts; it claims no permission):
+  kmz80 is a Z80 emulator by Mamiya, which the author of libkss took from the NEZplug source and published. The only terms the included kmz80.txt states are the one line "License: PDS".
+  This notice is a statement of facts; it claims no permission.
+
+Portable Z80/R800/HD84180/DMG-CPU emulator 'KMZ80'
+Location: http://www.proc.org.tohoku.ac.jp/befis/
+Author:   Mamiya (mamiya@proc.org.tohoku.ac.jp)
+Language: ANSI-C
+License:  PDS
+
+
+
+<Japanese(SJIS)>
+
+移植性重視(のつもりの)の Z80/R800/HD84180/DMG-CPU エミュレーターです。
+
+未定義の動作も可能な限り再現しています。
+
+    本エミュレーターは kmtypes.h で定義される二つの型とint型のみ使用します。
+    通常は kmz80set.h を書き換える必要はありません。
+
+    Uint32
+        0 から 0x1ffff までを表せる整数型なら何でも良いです。
+        R800乗算命令をサポートする場合は 0xffff * 0xffff まで必要です。
+        なるべく高速に処理できるものが望ましいです。
+        通常は unsigned int 型が最適です。
+        デフォルトは unsigned int です。
+
+    Uint8
+        0 から 0xff までを表せる整数型なら何でも良いです。
+        テーブルに用いられる型なので、配列にした場合に、
+        なるべく小さくなるものが望ましいです。
+        通常は unsigned char 型が最適です。
+        デフォルトは unsigned char です。
+
+    int
+        M_系関数の一部で1か-1を表すのに使用しています。
+        '(Uint32)=(Uint32)+(int);' でインクリメント、デクリメントします。
+        万が一型変換に問題が起きる場合はM_系マクロを使用してください。
+
+    ライブラリ
+        他のライブラリには依存しません。
+
+    バイト、ワードオーダー
+        依存しません。
+
+------------------------------------------------------------
+libkss
+------------------------------------------------------------
+プロジェクト: https://github.com/digital-sound-antiques/libkss
+版: コミット 2ed958823237d054da1ca7965620d8e62a0f9a1d
+ライセンス: ISC
+著作権: Copyright (c) 2015 Mitsutaka Okazaki
+RAG-System による変更: あり (patches/libkss-safety.patch)
+
+出どころ (事実の表示です。許諾を主張するものではありません):
+  libkss は ISC ライセンス (Copyright (c) 2015 Mitsutaka Okazaki) で配布されています。libkss の README と LICENSE.md は、サブモジュール kss-drivers (MGSDRV・KINROU5・MPK・OPX4KSS (OPLLDriver を内蔵)・MoonBlaster のドライバを C のヘッダにしたもの) は libkss のライセンスに従わない、著作権のある資料だと述べています。kss-drivers の README に配布条件の記述は見つかりませんでした。
+  この束の kss.wasm は kss-drivers を含みません (-DEXCLUDE_DRIVER_ALL でビルドしています)。MGS・MPK・MBM・OPX・.bgm の曲は、それぞれのドライバが外から与えられたときだけ鳴らせます。.kss の曲はドライバを要しません。
+  この表示は事実の記述で、許諾を主張するものではありません。
+
+Provenance (a statement of facts; it claims no permission):
+  libkss is distributed under the ISC license (Copyright (c) 2015 Mitsutaka Okazaki). The README and LICENSE.md of libkss say that its submodule kss-drivers (MGSDRV, KINROU5, MPK, OPX4KSS (with OPLLDriver embedded) and MoonBlaster's driver, as C headers) does not follow libkss's license and is copyrighted material. No distribution terms were found in the README of kss-drivers.
+  The kss.wasm of this bundle does not contain kss-drivers (it is built with -DEXCLUDE_DRIVER_ALL). Songs of MGS, MPK, MBM, OPX and .bgm can be played only when their driver is given from outside. A .kss song needs no driver.
+  This notice is a statement of facts; it claims no permission.
+
+## Caveat
+[kss-drivers] submodule that libkss depends on are not compliant with this license.
+
+[kss-drivers]: https://github.com/digital-sound-antiques/kss-drivers
+
+## libkss License 
+
+Copyright (c) 2015 Mitsutaka Okazaki
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+------------------------------------------------------------
 ymfm
 ------------------------------------------------------------
 プロジェクト: https://github.com/aaronsgiles/ymfm
@@ -1534,3 +1788,8 @@ fmp: FMP (98fmplayer のドライバと libopna・ymfm)
     A public collection of FMP songs (modland's fmp.txt) says FMP is a format created by Guu. The distribution terms or permission of the holder of FMP's copyright could not be confirmed.
     The upstream 98fmplayer is distributed under BSD-2-Clause (Copyright (c) 2016 Takamichi Horikawa); this does not change the rights of the author of FMP.
     This notice is a statement of facts; it claims no permission.
+
+kss: KSS (libkss と MSX の音源チップ)
+  ライセンス: ISC AND MIT AND LicenseRef-PDS
+  含む上流: libkss, emu2149, emu2212, emu2413, emu8950, emu76489, kmz80
+  RAG-System のラッパー (C/C++) と JavaScript、Emscripten の実行時の部品 (上の節) を含む。

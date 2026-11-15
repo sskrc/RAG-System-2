@@ -791,7 +791,10 @@
                 "ssgPeriod": "周期",
                 "ssgMixer": "ミキサ",
                 "ssgTone": "音程",
-                "ssgNoise": "ノイズ"
+                "ssgNoise": "ノイズ",
+                "instrument": "音色",
+                "instrumentCustom": "カスタム (曲が書いたレジスタ 0〜7)",
+                "connection": "接続"
             },
             "silent": {
                 "insecure": "音は出ません。再生には HTTPS (または localhost) での接続が必要で、この接続 (HTTP) ではブラウザが音声の部品 (AudioWorklet) を使わせないためです。メーター・鍵盤・音色は、無音のまま曲の進みに合わせて動きます。",

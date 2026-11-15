@@ -219,7 +219,7 @@ class Mutations(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="fm-audio-pmd-test."))
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        for name in ("licenses", "patches", "pmd", "fmp", "common", "ymfm-probe", "rhythm"):
+        for name in ("licenses", "patches", "pmd", "fmp", "kss", "common", "ymfm-probe", "rhythm"):
             shutil.copytree(APP / name, self.tmp / name)
         self.data = fm_audio.load_engines()
         self.assertEqual(fm_audio.check_engines(self.data, self.tmp), [])

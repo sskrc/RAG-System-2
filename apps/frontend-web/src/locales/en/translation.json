@@ -791,7 +791,10 @@
                 "ssgPeriod": "Period",
                 "ssgMixer": "Mixer",
                 "ssgTone": "Tone",
-                "ssgNoise": "Noise"
+                "ssgNoise": "Noise",
+                "instrument": "Instrument",
+                "instrumentCustom": "Custom (the song's own, in registers 0 to 7)",
+                "connection": "Connection"
             },
             "silent": {
                 "insecure": "There is no sound. Playback needs HTTPS (or localhost); over this HTTP connection the browser does not provide the audio component (AudioWorklet). The meters, keyboard and tones still move with the song, silently.",

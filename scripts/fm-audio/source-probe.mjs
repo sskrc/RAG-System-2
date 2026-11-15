@@ -5,7 +5,7 @@
 // this player" section reads the bundle's notices (and says it could not when it cannot, and shows a hostile file as text), the viewer
 // holds its layout in a short window and at a phone's width, and a link of one file has no neighbours.
 //
-//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
+//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,kss,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
 //
 // The app is the app's own Vite dev server (apps/frontend-web, its config, a cache in a temporary directory), and the API is mocked as the e2e
 // scripts mock it (apps/frontend-web/e2e/lib.mjs `mockApi`: every /api request is answered by the probe, nothing is written anywhere). The `relative`
@@ -77,6 +77,7 @@ const check = (name, ok, detail = '') => {
 };
 
 const fixture = (name) => fs.readFileSync(path.join(fixtures, name));
+const kssBuilder = await import(pathToFileURL(path.join(here, 'kss-test/song-builder.mjs')).href);
 const LOFI3 = fixture('LOFI3.M2');
 const PPC = fixture('TESTPPC.PPC');
 const adpcmSong = (name) => Buffer.from(buildSong({ parts: { J: [...note(4, 0, 24), ...end()] }, text: { ppc: name, title: `names ${name}` } }));
@@ -269,6 +270,45 @@ if (want('fmp')) {
     state = await open(cdp, 'NOTSONG.OPI', { viewer: false, wait: 2500 });
     check('an .opi that is text is not played: the engine refuses it by its header and the screen says it could not be read as a song', state.card.includes('形式として読めませんでした'), state.card.slice(0, 120));
     await close(cdp);
+    check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 1c. KSS (F7): a .kss opens in the viewer and asks for nothing; what the engine cannot play without a driver opens as it did
+if (want('kss')) {
+  const KSS = Buffer.from(kssBuilder.threeChipSong());
+  const MGS = Buffer.concat([Buffer.from('MGS3.20\0A title\r\n'), Buffer.alloc(200)]);
+  const { cdp, relative } = await page({
+    list: [
+      { name: 'THREE.KSS', body: KSS },
+      { name: 'NOTKSS.KSS', body: MATLAB },
+      { name: 'SONG.MGS', body: MGS },
+      { name: 'SONG.MBM', body: Buffer.alloc(0x300) },
+      { name: 'THEME.BGM', body: Buffer.alloc(300, 0xfe) },
+    ],
+  });
+  try {
+    const bad = await open(cdp, 'NOTKSS.KSS', { viewer: false, wait: 2500 });
+    check('a .kss that is text is not played: the engine refuses it and the screen says it could not be read as a song', bad.card.includes('形式として読めませんでした'), bad.card.slice(0, 120));
+    await close(cdp);
+    await sleep(1200);
+    const state = await open(cdp, 'THREE.KSS');
+    check('a .kss song opens in the viewer, with KSS as the engine in the bar and the channels of the PSG and the SCC listed', state.shown && state.card.includes('KSS') && state.card.includes('PSG1') && state.card.includes('SCC5'), state.card.slice(0, 160));
+    const loads = await loadsOf(cdp);
+    check('it is loaded once, with no file, and nothing is asked for (no rhythm ROM: the engine has none; it names no file)', loads.length === 1 && loads[0].files.length === 0 && relative.length === 0, JSON.stringify({ loads, relative }));
+    check('and the player section is there (the notices of libkss and its parts are the bundle\'s)', state.card.includes('このプレイヤーについて'), state.card.slice(0, 120));
+    await shot(cdp, 'source-kss');
+    await close(cdp);
+    await sleep(1200);
+    // the extensions of the formats that need a driver are not claimed until the drivers are in the bundle: those files open as they did
+    for (const name of ['SONG.MGS', 'SONG.MBM', 'THEME.BGM']) {
+      // a file nothing of the app previews does not open a preview at all: either way, no FM viewer
+      await dblclick(cdp, byText(name));
+      await sleep(3500);
+      check(`${name} is not the FM viewer's (its driver is not in the bundle)`, !(await evaluate(cdp, `!!(${FM1})`)), name);
+      if (await evaluate(cdp, `!!${CARD}`)) { await close(cdp); await sleep(1200); }
+    await sleep(1200);
+    }
     check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
   } finally { cdp.close(); }
 }

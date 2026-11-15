@@ -81,17 +81,39 @@ export interface FmpModule extends Fm98Module {
     _fm98_fmp_state: DriverCalls['state'];
 }
 
-export type FmDriver = 'pmd' | 'fmp';
+/** 'kss-mbm' is the KSS engine told the song is MoonBlaster's (its format has no mark: the page knows it by the extension). */
+/** The KSS module: the same calls as `fm98_kss_*`, and the song is told to be MoonBlaster's by `fm98_kss_load_mbm`. */
+export interface KssModule extends Fm98Module {
+    _fm98_kss_load: DriverCalls['load'];
+    _fm98_kss_load_mbm: DriverCalls['load'];
+    _fm98_kss_unload: DriverCalls['unload'];
+    _fm98_kss_set_core: DriverCalls['set_core'];
+    _fm98_kss_core: DriverCalls['core'];
+    _fm98_kss_pcm_name: DriverCalls['pcm_name'];
+    _fm98_kss_pcm_status: DriverCalls['pcm_status'];
+    _fm98_kss_load_pcm: DriverCalls['load_pcm'];
+    _fm98_kss_render: DriverCalls['render'];
+    _fm98_kss_skip: DriverCalls['skip'];
+    _fm98_kss_measure: DriverCalls['measure'];
+    _fm98_kss_text: DriverCalls['text'];
+    _fm98_kss_tone_count: DriverCalls['tone_count'];
+    _fm98_kss_tone: DriverCalls['tone'];
+    _fm98_kss_set_mask: DriverCalls['set_mask'];
+    _fm98_kss_state: DriverCalls['state'];
+}
+
+export type FmDriver = 'pmd' | 'fmp' | 'kss' | 'kss-mbm';
 
 const DRIVER_CALLS = ['load', 'unload', 'set_core', 'core', 'pcm_name', 'pcm_status', 'load_pcm', 'render', 'skip', 'measure', 'text', 'tone_count', 'tone', 'set_mask', 'state'] as const;
 
 /** The driver's calls of a module, found by name (`_fm98_<driver>_<call>`); a module that lacks one is not that driver's engine. */
-function driverCalls(module: PmdModule | FmpModule, driver: FmDriver): DriverCalls {
+function driverCalls(module: PmdModule | FmpModule | KssModule, driver: FmDriver): DriverCalls {
     const table = module as unknown as Record<string, unknown>;
     const calls: Record<string, unknown> = {};
+    const prefix = driver === 'kss-mbm' ? 'kss' : driver;
     for (const name of DRIVER_CALLS) {
-        const call = table[`_fm98_${driver}_${name}`];
-        if (typeof call !== 'function') throw new FmEngineError('internal', `the module has no fm98_${driver}_${name}`);
+        const call = table[`_fm98_${prefix}_${name === 'load' && driver === 'kss-mbm' ? 'load_mbm' : name}`];
+        if (typeof call !== 'function') throw new FmEngineError('internal', `the module has no fm98_${prefix}_${name}`);
         calls[name] = call;
     }
     return calls as unknown as DriverCalls;
@@ -138,7 +160,7 @@ export class PmdCore implements FmEngineCore {
     readonly #tonePtr: number;
     readonly #scratchPtr: number;
 
-    constructor(module: PmdModule | FmpModule, driver: FmDriver = 'pmd') {
+    constructor(module: PmdModule | FmpModule | KssModule, driver: FmDriver = 'pmd') {
         this.#m = module;
         this.#d = driverCalls(module, driver);
         this.#driver = driver;

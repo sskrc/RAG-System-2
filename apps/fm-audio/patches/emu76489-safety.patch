@@ -1,0 +1,15 @@
+diff -ruN a/emu76489.c b/emu76489.c
+--- a/emu76489.c	2026-11-15 19:37:45.164059028 +0900
++++ b/emu76489.c	2026-11-15 19:37:45.165281683 +0900
+@@ -152,8 +152,10 @@
+       break;
+     }
+   }
+-  else
++  else if ((sng->adr >> 1) < 3)
+   {
++    /* the second byte of a tone's period; after a noise or an attenuation byte of the noise (adr 6 and 7) it has no tone to go to
++       (it used to write freq[3]: the next array of the structure) */
+     sng->freq[sng->adr >> 1] = ((val & 0x3F) << 4) | (sng->freq[sng->adr >> 1] & 0x0F);
+   }
+ }
