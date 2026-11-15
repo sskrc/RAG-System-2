@@ -14,7 +14,7 @@ import type {
 } from './fmView';
 import { meterOf } from './fmMeter';
 import { lineOf, type FmSongText } from './fmSongText';
-import { bytesOfWords, decodeKssState, KSS_CH, KSS_FLAG, type KssChannelWords, type KssState } from './kssState';
+import { bytesOfWords, decodeKssState, KSS_CH, type KssChannelWords, type KssState } from './kssState';
 
 const SPEC = (id: string, label: string, group: FmChannelSpec['group'], optional: boolean, muteCode?: string): FmChannelSpec => ({ id, label, group, muteId: id, optional, muteCode });
 
@@ -172,18 +172,10 @@ export function kssSongText(info: FmSongInfo): FmSongText {
     return { title: lineOf(info.text[0]), composer: '', arranger: '', memo };
 }
 
-export const kssSongTones = (): FmFourOpTone[] => [];
+const kssSongTones = (): FmFourOpTone[] => [];
 
-export function kssChannelsUsingTone(): string[] {
+function kssChannelsUsingTone(): string[] {
     return [];
-}
-
-/** The chips a song uses, from the flags word (the bar names them). */
-export function kssChipsOf(flags: number): string[] {
-    const chips = [(flags & KSS_FLAG.sn76489) !== 0 ? 'SN76489' : 'PSG', 'SCC'];
-    if (flags & KSS_FLAG.fmpac) chips.push('OPLL');
-    if (flags & KSS_FLAG.msxAudio) chips.push('Y8950');
-    return chips;
 }
 
 /** KSS's view, given where its environment comes from (the registry gives the real one; a test gives a fake). `id` is 'kss', or 'kss-mbm' for MoonBlaster's songs. */
