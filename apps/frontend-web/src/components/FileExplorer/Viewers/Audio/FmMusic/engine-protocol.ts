@@ -91,7 +91,7 @@ export interface FmMeasure {
     loopFrame: number | null;
 }
 
-/** The chip cores an engine can play on. PMD: 'libopna' is 98fmplayer's own chip (no hardware LFO, SSG-EG or CSM; the bytes of the
+/** The chip cores an engine can play on (an engine with one core, MDX's Nuked-OPM, has nothing to choose and says nothing: `FmSongInfo.core` is absent). PMD: 'libopna' is 98fmplayer's own chip (no hardware LFO, SSG-EG or CSM; the bytes of the
  *  reference port), 'ymfm' makes the FM part, the ADPCM and the rhythm with ymfm. */
 export type FmCore = 'libopna' | 'ymfm';
 
@@ -113,8 +113,8 @@ export interface FmSongInfo {
     /** The tone table of the file, one record of words each (decodePmdTone). */
     tones: Uint32Array[];
     companions: FmCompanion[];
-    /** The chip cores the song plays on. */
-    core: FmCoreInfo;
+    /** The chip cores the song plays on. Absent for an engine that has one core only (MDX: Nuked-OPM): there is nothing to choose. */
+    core?: FmCoreInfo;
 }
 
 export interface FmMask {

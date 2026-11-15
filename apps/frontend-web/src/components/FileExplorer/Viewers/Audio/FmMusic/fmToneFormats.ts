@@ -22,14 +22,14 @@ export function toneToPmdMml(tone: FmFourOpTone, number: number): string {
 const OPERATOR_NAMES = ['M1', 'C1', 'M2', 'C2'] as const;
 
 const operatorLineVopm = (name: string, op: FmOperator): string =>
-    `${name}:${pad(op.ar, 3)} ${pad(op.dr, 3)} ${pad(op.sr, 3)} ${pad(op.rr, 3)} ${pad(op.sl, 3)} ${pad(op.tl, 3)} ${pad(op.ks, 3)} ${pad(op.ml, 3)} ${pad(op.dt, 3)}   0 ${pad(op.am, 3)}`;
+    `${name}:${pad(op.ar, 3)} ${pad(op.dr, 3)} ${pad(op.sr, 3)} ${pad(op.rr, 3)} ${pad(op.sl, 3)} ${pad(op.tl, 3)} ${pad(op.ks, 3)} ${pad(op.ml, 3)} ${pad(op.dt, 3)} ${pad(op.dt2 ?? 0, 3)} ${pad(op.am, 3)}`;
 
 /** VOPM's text form of one tone (what its clipboard and `.opm` files hold). `name` follows the number after a space. */
 export function toneToVopm(tone: FmFourOpTone, number: number, name = ''): string {
     return [
         `@:${number}${name ? ` ${name}` : ''}`,
         'LFO:  0   0   0   0   0',
-        `CH: 64 ${pad(tone.fb, 3)} ${pad(tone.alg, 3)}   0   0 120   0`,
+        `CH: 64 ${pad(tone.fb, 3)} ${pad(tone.alg, 3)} ${pad(tone.ams ?? 0, 3)} ${pad(tone.pms ?? 0, 3)} 120   0`,
         ...tone.ops.map((op, i) => operatorLineVopm(OPERATOR_NAMES[i], op)),
     ].join('\n');
 }

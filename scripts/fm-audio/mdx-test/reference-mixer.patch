@@ -1,0 +1,34 @@
+The reference mixer of mdxmini (fm-music-viewer-f6-2026-11-15.md): the pinned mdxmini and two changes, nothing else. The tests build it natively and
+compare its PCM of the songs of song-builder.mjs with the engine's, byte for byte (scripts/tests/test_fm_audio_mdx.py).
+
+The library's mixer (src/pcm8.c) is not a function of the song alone, and a comparison with it needs it to be:
+ 1. Its buffers hold 1024 samples and it is given a whole tick, which is up to 4000: a tick longer than 1024 samples (a tempo below 192)
+    writes past them. The reference's buffers hold 16384 samples (a tick is never longer than 4064 at 62500 Hz).
+ 2. A tone that has ended is held on its last sample until the end of the call, a step of sound that is as long as the rest of the call
+    (the size of a call, and where the ticks fall in it, change the sound). In the reference it is silent after its last sample.
+The engine has the second change in mdxmini-safety.patch (item 7), and makes the same sound whatever the size of the call.
+
+--- a/src/pcm8.c
++++ b/src/pcm8.c
+@@ -194,7 +194,7 @@
+   self->pcm_buffer = NULL;
+ 
+ 
+-  self->sample_buffer_size = 1024;
++  self->sample_buffer_size = 16384;
+   //  self->dsp_speed * PCM8_SYSTEM_RATE / 1000;
+ 
+   if ( self->is_encoding_stereo == FLAG_TRUE ) {
+@@ -481,10 +481,12 @@
+       
+       while(is_dst_ran_out==0) {
+ 	while( f>=0 ) {
++	  if ( is_note_end==1 ) { s = 0; } else {
+ 	  s = *(src++) * self->work[ch].volume / PCM8_MAX_VOLUME;
+ 	  if ( src >= self->work[ch].end_ptr ) {
+ 	    src--;
+ 	    is_note_end=1;
++	  }
+ 	  }
+ 	  f -= self->dsp_speed;
+ 	}

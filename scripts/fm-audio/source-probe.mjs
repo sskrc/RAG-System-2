@@ -5,7 +5,7 @@
 // this player" section reads the bundle's notices (and says it could not when it cannot, and shows a hostile file as text), the viewer
 // holds its layout in a short window and at a phone's width, and a link of one file has no neighbours.
 //
-//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,kss,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
+//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,kss,mdx,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
 //
 // The app is the app's own Vite dev server (apps/frontend-web, its config, a cache in a temporary directory), and the API is mocked as the e2e
 // scripts mock it (apps/frontend-web/e2e/lib.mjs `mockApi`: every /api request is answered by the probe, nothing is written anywhere). The `relative`
@@ -32,7 +32,10 @@ const PORT = Number(process.env.FM_SOURCE_PROBE_PORT || 38541);
 
 if (!phase) {
   // the parent: one dev server, a child for each phase
-  if (!fs.existsSync(path.join(app, 'public/libs/fm-audio/engines/pmd/pmd.wasm'))) throw new Error('the PMD engine is not built (scripts/fm-audio/build.sh)');
+  // the engines the sections open: PMD for all but the MDX section, whose engine is its own
+  const built = (id) => fs.existsSync(path.join(app, `public/libs/fm-audio/engines/${id}/${id}.wasm`));
+  if ((!only || only.some((section) => section !== 'mdx')) && !built('pmd')) throw new Error('the PMD engine is not built (scripts/fm-audio/build.sh)');
+  if ((!only || only.includes('mdx')) && !built('mdx')) throw new Error('the MDX engine is not built (scripts/fm-audio/build.sh mdx)');
   const vite = await import(pathToFileURL(path.join(app, 'node_modules/vite/dist/node/index.js')).href);
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-source-probe.'));
   // the app's own config proxies its sockets to a backend that is not here: the proxy's complaints are not the probe's
@@ -145,7 +148,10 @@ async function open(cdp, name, { viewer = true, wait = 2500 } = {}) {
   // the loads the engine is given are counted for this file alone
   await evaluate(cdp, 'window.__loads = []');
   await dblclick(cdp, byText(name));
-  if (!(await waitFor(cdp, `!!${CARD}`, 20000))) throw new Error(`the preview did not open for ${name}`);
+  if (!(await waitFor(cdp, `!!${CARD}`, 20000))) {
+    await shot(cdp, `open-failed-${name}`).catch(() => undefined);
+    throw new Error(`the preview did not open for ${name}`);
+  }
   const shown = viewer ? await waitFor(cdp, `!!(${FM1})`, 45000) : (await sleep(3000), true);
   await sleep(wait);
   const notices = await evaluate(cdp, `[...${CARD}.querySelectorAll('[class*="notices"] p')].map((p) => p.textContent.trim())`);
@@ -311,6 +317,53 @@ if (want('kss')) {
     }
     check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
   } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 1c. MDX (F6): a song opens in the viewer, the PDX it names is found next to it, and the other .mdx is text
+// (each song in a page of its own: a second preview opened from the same page after the first was closed did not open for a shared extension in this probe)
+if (want('mdx')) {
+  const { sampleSongs, samplePdx, buildMdx, END, NOTE, C, SINE } = await import(pathToFileURL(path.join(here, 'mdx-test/song-builder.mjs')).href);
+  const songs = sampleSongs();
+  const PDX = Buffer.from(samplePdx());
+  const lonely = Buffer.from(buildMdx({ title: 'names a ghost', pdx: 'GHOST', tracks: [[...NOTE(4, C, 24), ...END()]], voices: [{ num: 0, voice: SINE }] }));
+  const PAGE = Buffer.from('---\ntitle: Hello\n---\n\n# Hello\n\nSome *Markdown* with a <Chart data={[1, 2, 3]} /> in it.\n');
+  const list = [
+    { name: 'LONELY.MDX', body: lonely },
+    { name: 'MDXSONG.MDX', body: Buffer.from(songs['pcm-basic']) },
+    { name: 'PAGE.MDX', body: PAGE },
+    { name: 'PCMTEST.PDX', body: PDX },
+  ];
+  {
+    const { cdp, relative } = await page({ list });
+    try {
+      let state = await open(cdp, 'MDXSONG.MDX');
+      check('an MDX song opens in the viewer, with its own title and the name of the engine (MDX) in the bar', state.shown && state.card.includes('pcm basic') && state.card.includes('MDX'), state.title);
+      const loads = await loadsOf(cdp);
+      check('it names PCMTEST: the song is loaded again with the PDX, slot 0, nothing else', loads.length === 2 && loads[0].files.length === 0 && loads[1].files.length === 1 && loads[1].files[0].slot === 0 && loads[1].files[0].bytes === PDX.length, JSON.stringify(loads));
+      check('the PDX was asked for by its name with the extension PDX, once, and nothing else was (the engine has no rhythm ROM to ask for)', relative.map((r) => r.path).join(',') === 'PCMTEST.PDX' && relative[0].found, relative.map((r) => r.path).join(','));
+      check('and the screen has no word about a missing file, the song is given no rhythm image, and the player section is there', !named(state, 'PCMTEST') && !named(state, '付属ファイル') && loads.every((l) => l.rom === 'absent') && state.card.includes('このプレイヤーについて'), JSON.stringify({ notices: state.notices, roms: loads.map((l) => l.rom) }));
+      check('the channels are the OPM\'s: eight FM channels and the one PCM track (the PCM8 mode\'s others are listed when a song uses them)', await evaluate(cdp, `[...${CARD}.querySelectorAll('[aria-label$="をミュート"]')].map((b) => b.getAttribute('aria-label').replace('をミュート', '').trim()).join(',')`) === 'FM1,FM2,FM3,FM4,FM5,FM6,FM7,FM8,PCM1', 'the mute buttons');
+      await shot(cdp, 'source-mdx');
+      check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
+    } finally { cdp.close(); }
+  }
+  {
+    const { cdp, relative } = await page({ list });
+    try {
+      const state = await open(cdp, 'LONELY.MDX');
+      const loads = await loadsOf(cdp);
+      check('a song that names a PDX that is not there: the screen says so, the song is loaded once', named(state, 'GHOST が見つかりません') && loads.length === 1, JSON.stringify(state.notices));
+      check('and each spelling was asked for once: as written, lower case, lower case extension, then the song\'s own name', relative.map((r) => r.path).join(',') === 'GHOST.PDX,ghost.pdx,GHOST.pdx,LONELY.PDX,lonely.pdx', relative.map((r) => r.path).join(','));
+    } finally { cdp.close(); }
+  }
+  {
+    // the other .mdx: Markdown with JSX opens as the text it is
+    const { cdp } = await page({ list });
+    try {
+      const state = await open(cdp, 'PAGE.MDX', { viewer: false, wait: 1500 });
+      check('a Markdown .mdx is not taken by the FM viewer: it opens as text', !state.viewerHere && state.card.includes('Chart'), state.card.slice(0, 120));
+    } finally { cdp.close(); }
+  }
 }
 
 // ═════════════════════════════════════════════════════ 2. the ROM of the person's

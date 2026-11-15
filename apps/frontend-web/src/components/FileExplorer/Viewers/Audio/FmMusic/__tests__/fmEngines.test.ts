@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FILE_KIND_EXTENSIONS } from '../../../../../../utils/fileExtensions';
 import { chooseFmEngine, claimedFmExtensions, enginesFor, FM_ENGINES, KSS_DRIVERS_BUNDLED, sharedFmExtensions, type FmEngineRow } from '../fmEngines';
+import { mdxSong, mdxTextCorpus } from './mdxSniffCorpus';
 import { pmdSong, textCorpus } from './pmdSniffCorpus';
 
 // The registry of the FM viewer: one row for each implementation (fm-music-viewer-2026-11-14.md §3.1). The viewer asks it which
@@ -18,8 +19,8 @@ const row = (overrides: Partial<FmEngineRow>): FmEngineRow => ({
 });
 
 describe('the FM engine registry', () => {
-    it('has the PMD, FMP and KSS engines (KSS twice: MoonBlaster\'s files have a row of their own), and nothing else yet', () => {
-        expect(FM_ENGINES.map((engine) => engine.id)).toEqual(['pmd', 'fmp', 'kss', 'kss-mbm']);
+    it('has the PMD, FMP, KSS and MDX engines (KSS twice: MoonBlaster\'s files have a row of their own), and nothing else yet', () => {
+        expect(FM_ENGINES.map((engine) => engine.id)).toEqual(['pmd', 'fmp', 'kss', 'kss-mbm', 'mdx']);
         const [pmd] = FM_ENGINES;
         expect(pmd.noticesId).toBe('pmd');
         // .m2 is Macaulay2's source as much as PMD's, .mz and .m are shared too: every PMD extension is taken by the sniff
@@ -48,11 +49,11 @@ describe('the FM engine registry', () => {
     it('does not claim what is not implemented or what is not its to claim', () => {
         const claimed = claimedFmExtensions();
         // the logs (F5), and what other formats own (.pmd is a MikuMikuDance model, .pps a slide show)
-        for (const extension of ['vgm', 's98', 'mdx', 'mgs', 'mpk', 'mbm', 'opx', 'bgm', 'nsf', 'spc', 'opm', 'syx', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
+        for (const extension of ['vgm', 's98', 'mgs', 'mpk', 'mbm', 'opx', 'bgm', 'nsf', 'spc', 'opm', 'syx', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
             expect(claimed, extension).not.toContain(extension);
         }
-        expect(claimed.sort()).toEqual(['kss', 'm', 'm2', 'm26', 'm86', 'mz', 'opi', 'ovi', 'ozi']);
-        expect(sharedFmExtensions().sort()).toEqual(['m', 'm2', 'mz']);
+        expect(claimed.sort()).toEqual(['kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mz', 'opi', 'ovi', 'ozi']);
+        expect(sharedFmExtensions().sort()).toEqual(['m', 'm2', 'mdx', 'mz']);
     });
 
     it('gives the row for a file by its extension, in any case', () => {
@@ -90,6 +91,25 @@ describe('the FM engine registry', () => {
         const macaulay = new TextEncoder().encode('R = QQ[x,y,z]\nI = ideal(x^2 - y*z, x*y - z^2)\nres I\n');
         expect(chooseFmEngine('ring.m2', macaulay)).toBeNull();
         expect(chooseFmEngine('ring.M2', macaulay)).toBeNull();
+    });
+
+    it('takes .mdx only when the head is an MXDRV song (the other .mdx is Markdown with JSX), and gives the PDX it names as the one file a song can name', () => {
+        const mdx = FM_ENGINES.find((engine) => engine.id === 'mdx')!;
+        expect(mdx.noticesId).toBe('mdx');
+        expect(mdx.extensions).toEqual([]);
+        expect(mdx.sharedExtensions).toEqual(['mdx']);
+        expect(mdx.maxSongBytes).toBe(1024 * 1024);
+        for (const name of ['song.mdx', 'SONG.MDX', 'a.b.Mdx']) {
+            expect(enginesFor(name).map((engine) => engine.id), name).toEqual(['mdx']);
+            expect(chooseFmEngine(name, mdxSong({ pdx: 'DRUMS' }))?.id, name).toBe('mdx');
+            expect(chooseFmEngine(name, pmdSong()), `${name} with a PMD song's head`).toBeNull();
+            for (const { name: kind, bytes } of mdxTextCorpus()) expect(chooseFmEngine(name, bytes), `${name} ${kind}`).toBeNull();
+        }
+        // .pdx is a companion and is nobody's song
+        expect(enginesFor('DRUMS.PDX')).toEqual([]);
+        expect(mdx.companionSlots).toEqual([{ slot: 0, extensions: ['PDX'], maxBytes: 8 * 1024 * 1024 }]);
+        // the engine's own limit (mdx/wrapper.c FM98_PDX_MAX)
+        expect(mdx.companionSlots[0].maxBytes).toBe(8 * 1024 * 1024);
     });
 
     it('is a table: a row added to it is found by its extensions and its sniff, and the first that takes the file wins', () => {

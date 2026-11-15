@@ -14,6 +14,7 @@
 import { suffixesOf } from '../../../../../utils/fileExtensions';
 import type { FmEngineView } from './fmView';
 import { BGM_SONG_MAX, looksLikeMusica } from './kssSniff';
+import { looksLikeMdx, MDX_SONG_MAX } from './mdxSniff';
 import { looksLikePmd, PMD_SONG_MAX } from './pmdSniff';
 
 /** A file the song may name, and where the engine takes it (PMD: slot 0 the ADPCM bank, 1 and 2 the PPZ8's two PCM banks). */
@@ -57,6 +58,8 @@ const MBK_MAX_BYTES = 0x8038;
  * true and the rows below take the files.
  */
 export const KSS_DRIVERS_BUNDLED = false;
+/** apps/fm-audio/mdx/wrapper.c FM98_PDX_MAX (the library's MDX_PDX_MAX_BYTES). */
+const PDX_MAX_BYTES = 8 * 1024 * 1024;
 
 export const FM_ENGINES: readonly FmEngineRow[] = [
     {
@@ -116,6 +119,19 @@ export const FM_ENGINES: readonly FmEngineRow[] = [
         maxSongBytes: KSS_SONG_MAX,
         companionSlots: [{ slot: 0, extensions: ['MBK'], maxBytes: MBK_MAX_BYTES }],
         load: () => import('./kssEngineView').then((module) => module.kssMbmEngineView),
+    },
+    {
+        id: 'mdx',
+        noticesId: 'mdx',
+        // `.mdx` is also MDX (Markdown with JSX components): the row takes the file when the head is an MXDRV song (a 0x1a byte after the title and
+        // the header laid out as the library reads it: mdxSniff.ts). `.pdx` is the song's PCM, named in its header: it is a companion, not a song.
+        extensions: [],
+        sharedExtensions: ['mdx'],
+        sniff: (head) => looksLikeMdx(head),
+        maxSongBytes: MDX_SONG_MAX,
+        // the PDX the song names, by name, without its extension (the engine gives the name as the song wrote it: companions.ts looks for it in the cases)
+        companionSlots: [{ slot: 0, extensions: ['PDX'], maxBytes: PDX_MAX_BYTES }],
+        load: () => import('./mdxEngineView').then((module) => module.default),
     },
 ];
 

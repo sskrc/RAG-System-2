@@ -7,6 +7,7 @@ import {
 } from '../Registry';
 import type { RichMetadata } from '../../richMetadata';
 import { FILE_KIND_EXTENSIONS } from '../../../../utils/fileExtensions';
+import { mdxSong, mdxTextCorpus } from '../Audio/FmMusic/__tests__/mdxSniffCorpus';
 import { pmdSong, textCorpus } from '../Audio/FmMusic/__tests__/pmdSniffCorpus';
 
 /** The first viewer a name claims, before any head is read. */
@@ -265,9 +266,9 @@ describe('FM music extensions', () => {
         expect(row).toHaveLength(1);
         expect([...row[0].extensions].sort()).toEqual([...new Set([...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared])].sort());
         const taken = [...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared].filter((extension) => viewerCandidates(`song.${extension}`).some((viewer) => viewer.id === 'fm-music'));
-        expect(taken.sort()).toEqual(['kss', 'm', 'm2', 'm26', 'm86', 'mz', 'opi', 'ovi', 'ozi']);
+        expect(taken.sort()).toEqual(['kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mz', 'opi', 'ovi', 'ozi']);
         // what is declared and not taken is declared for the extensions not yet implemented, and they open as before
-        for (const extension of ['vgm', 's98', 'mdx', 'mgs', 'mbm', 'nsf', 'opm', 'syx']) expect(viewerCandidates(`song.${extension}`), extension).toEqual([]);
+        for (const extension of ['vgm', 's98', 'mgs', 'mbm', 'nsf', 'opm', 'syx']) expect(viewerCandidates(`song.${extension}`), extension).toEqual([]);
         expect(viewerExtensionCoverage()).toEqual(expect.arrayContaining(['m', 'm2', 'mz', 'm26', 'vgm']));
     });
 
@@ -291,6 +292,16 @@ describe('FM music extensions', () => {
             expect(chooseViewer(filename, null, macaulay), filename).toEqual({ kind: 'none' });
             expect(chosen(filename, new Uint8Array(0)), filename).toBeNull();
         }
+    });
+
+    it('open as MDX songs when the head is an MXDRV song (each has to see the head first), and leave Markdown with JSX, which is the other .mdx, opening as text', () => {
+        for (const filename of ['song.mdx', 'SONG.MDX']) {
+            expect(chooseViewer(filename, null, null), filename).toEqual({ kind: 'needs-head' });
+            expect(chooseViewer(filename, null, mdxSong({ pdx: 'DRUMS' })), filename).toMatchObject({ kind: 'viewer', viewer: { id: 'fm-music' } });
+            for (const { name, bytes } of mdxTextCorpus()) expect(chooseViewer(filename, null, bytes).kind, `${filename}: ${name}`).toBe('none');
+        }
+        // the PDX that goes with a song is not a song of its own
+        expect(viewerCandidates('DRUMS.PDX').some((viewer) => viewer.id === 'fm-music')).toBe(false);
     });
 
     it('leave .m with a text head, and .mdx and .syx with theirs, opening as before', () => {

@@ -260,6 +260,56 @@
       "provenance_engines": [
         "kss"
       ]
+    },
+    "mdxmini": {
+      "name": "mdxmini",
+      "repo": "https://github.com/mistydemeo/mdxmini",
+      "commit": "003531a471c1955f4ed4357d0e2a6cba809c34a0",
+      "tarball_url": "https://github.com/mistydemeo/mdxmini/archive/003531a471c1955f4ed4357d0e2a6cba809c34a0.tar.gz",
+      "sha256": "22116edb56c0862080cecfff49459c76455dd75895219ff95352b92fa75e6333",
+      "license": "GPL-2.0-only",
+      "license_file": "COPYING",
+      "license_path": "licenses/GPL-2.0-mdxmini.txt",
+      "license_sha256": "91df39d1816bfb17a4dda2d3d2c83b1f6f2d38d53e53e41e8f97ad5ac46a0cad",
+      "copyright": "Daisuke Nagano (mdxplay, 1999), BouKiCHi (mdxmini), Misty De Meo, and the authors named in the AUTHORS file of mdxmini",
+      "copyright_in_license": false,
+      "patches": [
+        {
+          "path": "patches/mdxmini-safety.patch",
+          "sha256": "99d050048d2700b5f4dad85c827f4876c245b0bb44917471c7187967881377ee"
+        }
+      ],
+      "provenance": {
+        "ja": [
+          "mdxmini は、X68000 の MXDRV の曲 (.mdx) を鳴らす Daisuke Nagano 氏の mdxplay (1999) を、BouKiCHi 氏がライブラリにし、Misty De Meo 氏が改良したものです。mdxmini の COPYING と mdxmini.txt は GPL-2 を示し、mdxplay 由来のソースの先頭には GPL (バージョン 2 か、それ以降) の文があります。",
+          "MXDRV の原作者として、AUTHORS は milk.K 氏・K.MAEKAWA 氏・Missy.M 氏を挙げています。MXDRV そのものの配布条件は、mdxmini の文書には書かれていません。",
+          "mdxmini には、AUTHORS によれば MAME から移した Jarek Burczynski 氏の YM2151 のエミュレータ (src/ym2151.c・ym2151.h) も入っていますが、このファイルにはライセンス文が無く、元の配布条件を確かめられなかったので、この WASM はそれを使いません (ビルドせず、ヘッダも読みません)。YM2151 は Nuked-OPM (LGPL-2.1 以降) が鳴らします。ただし、固定した mdxmini の tarball は、このファイルを含んだままのものです。",
+          "この表示は事実の記述で、許諾を主張するものではありません。作者の方々には連絡していません。"
+        ],
+        "en": [
+          "mdxmini is Daisuke Nagano's mdxplay (1999), which plays the songs (.mdx) of the X68000's MXDRV, made a library by BouKiCHi and improved by Misty De Meo. mdxmini's COPYING and mdxmini.txt say GPL-2, and the sources that come from mdxplay begin with the GPL's notice (version 2, or any later version).",
+          "AUTHORS names milk.K, K.MAEKAWA and Missy.M as the original authors of MXDRV. The distribution terms of MXDRV itself are not stated in mdxmini's documents.",
+          "mdxmini also holds a YM2151 emulator (src/ym2151.c and ym2151.h) that, according to AUTHORS, is ported from MAME and made by Jarek Burczynski. The file has no license text, and its original distribution terms could not be confirmed, so this WASM does not use it (it is not built and its header is not read). The YM2151 is sounded by Nuked-OPM (LGPL-2.1 or later). The pinned tarball of mdxmini, however, still holds that file.",
+          "This notice is a statement of facts; it claims no permission. The authors have not been contacted."
+        ]
+      },
+      "provenance_engines": [
+        "mdx"
+      ]
+    },
+    "nuked-opm": {
+      "name": "Nuked-OPM",
+      "repo": "https://github.com/nukeykt/Nuked-OPM",
+      "commit": "f209e6ed3712032b641d53ce8fb24824eae6adc3",
+      "tarball_url": "https://github.com/nukeykt/Nuked-OPM/archive/f209e6ed3712032b641d53ce8fb24824eae6adc3.tar.gz",
+      "sha256": "53ff7613711c5e27e663f54e4d677b667ead9ac3e249d387fd71b300f0060ef4",
+      "license": "LGPL-2.1-or-later",
+      "license_file": "LICENSE",
+      "license_path": "licenses/LGPL-2.1-Nuked-OPM.txt",
+      "license_sha256": "20c17d8b8c48a600800dfd14f95d5cb9ff47066a9641ddeab48dc54aec96e331",
+      "copyright": "Copyright (C) 2020, 2026 Nuke.YKT",
+      "copyright_in_license": false,
+      "patches": []
     }
   },
   "samples": [
@@ -376,6 +426,23 @@
       "outputs": [
         "kss.mjs",
         "kss.wasm"
+      ],
+      "assets": []
+    },
+    {
+      "id": "mdx",
+      "role": "engine",
+      "title": "MDX (mdxmini の MXDRV ドライバと Nuked-OPM)",
+      "description": "X68000 の MXDRV の曲 (.mdx) とその PCM (.pdx) を、mdxmini のドライバと PCM8 のミキサーで読み、YM2151 を Nuked-OPM (サイクル精度) で鳴らす。mdxmini の YM2151 のエミュレータ (src/ym2151.c) は使わない。PCM・チャンネルの状態・音色・曲の長さを返す。",
+      "upstreams": [
+        "mdxmini",
+        "nuked-opm"
+      ],
+      "license_expression": "GPL-2.0-only AND LGPL-2.1-or-later",
+      "wasm": "mdx.wasm",
+      "outputs": [
+        "mdx.mjs",
+        "mdx.wasm"
       ],
       "assets": []
     }

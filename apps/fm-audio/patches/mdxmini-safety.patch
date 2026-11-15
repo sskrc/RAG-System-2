@@ -1,0 +1,1138 @@
+RAG-System's patch to mdxmini (fm-music-viewer-f6-2026-11-15.md): the safety of a song and a PDX that mean harm, and the library's memory.
+
+A song and a PDX file are data from anyone. mdxmini (the MXDRV driver, ported by BouKiCHi and Misty De Meo from Daisuke Nagano's mdxplay) trusts
+them in the places below, reads and writes files, and keeps its own memory in ways that do not hold in a page that opens one song after another.
+The page's wrapper (apps/fm-audio/mdx/wrapper.c) is the only caller.
+
+1. No files. mdx_open (a path, and the directory of the PDX) is mdx_open_memory (the bytes of the song), and the PDX is mdx_set_pdx (its
+   bytes); the page finds the PDX file by the name the song gives, next to the song. The file loaders and the path code are gone.
+2. The song is read within its length. The title and the name of the PDX file were read until their ends were found (the name was also
+   written 4 bytes past the end of its own array); the offsets of the voices and the tracks were read without looking at the length. The song
+   is now copied into a buffer MDX_DATA_PAD zero bytes longer than it, every offset must lie in the file, and a name too long to be a file's is
+   a song that is not one. A track that comes to the end of the song, or jumps out of it (the loop commands add a number of the song's own to
+   the position, which may be before the start), ends there.
+3. The commands. The end of a loop that was not begun and its break read and decremented a counter before the table (the loop depth was -1);
+   they are now nothing. A loop begun at the depth of the table wrote one past it; the track ends. The sync command wakes the track a byte
+   of the song names: 255 of them are not tracks. A track that takes no time in a tick (a loop of commands that take none, a jump back with
+   nothing between) never gave the tick back; a track may now run MDX_TICK_EVENT_BUDGET (4096) commands in one tick, and ends after that.
+   Every command is counted in mdx_event_total, which the wrapper reads to stop a song that has done more work than its sound is worth.
+4. The software LFO takes a remainder by the period the song gives: 0 or 1 (and 0 for the triangle's half) is a division by zero, which in
+   WebAssembly ends the module. The products of depth and position and of the portamento are 64 bits (they overflowed).
+5. The chip's registers are written with 8 bits whatever the voice says (a voice's FL/CON byte was added to the pan and written as it came).
+6. The PDX: tones are 32-bit addresses and lengths of the file; a tone is kept when all of it is in the file and the ADPCM of the tones kept
+   is at most MDX_PDX_TONE_BYTES_MAX (6 MiB: tones may overlap, so their lengths can sum to 1536 times the file, and about 10 bytes are
+   decoded for each); a tone that is not kept is silent (the original gave up all of them at the first that ran past the end, and
+   read 32-bit numbers into longs, which differ in WebAssembly and on a 64-bit machine). A PDX is at most MDX_PDX_MAX_BYTES (8 MiB).
+7. The mixer worked on at most 1024 samples (the size of its buffers) and was given a tick, which is up to 4000: it wrote past its buffers.
+   do_pcm8 makes the samples in pieces of at most 1024 (the same sound: every state is kept from piece to piece). The tone that ended read its
+   last sample again for the rest of the call, a step of sound that lasted as long as the call asked (up to a tick, and different for each size
+   of call); it is silence after the last sample. The buffers pcm8_open made were never freed (four for each song opened).
+8. The YM2151. mdxmini carries an emulator of its own (src/ym2151.c and ym2151.h, ported from MAME in 2002: the files have no license text, and the
+   terms it was first distributed under have not been found). The engine does not build it and does not read its header: the two files that included
+   ym2151.h (mdx2151.c and pcm8.c) include opm_glue.h of the engine instead, which has the 16-bit sample type and the five calls the driver makes
+   (YM2151Init, YM2151Shutdown, YM2151ResetChip, YM2151UpdateOne, YM2151WriteReg), and Nuked-OPM answers them. ym2151.c and ym2151.h are left as the
+   upstream has them (the patch does not touch them).
+9. What the wrapper needs of the driver: the voices the file has (voice_defined), the register map, which channels are silenced (a key that is not
+   keyed on), the loudest sample of each PCM channel since the last read, the PDX given after the song, a silent copy of the driver for measuring
+   the length (mdx_open_memory with silent).
+
+--- a/src/mdx.h
++++ b/src/mdx.h
+@@ -6,6 +6,7 @@
+ 
+  */
+ 
++#include <stdint.h>
+ #include "mdxmini.h"
+ 
+ #ifndef _MDX_H_
+@@ -25,6 +26,15 @@
+ 
+ #define MDX_MAX_FM_TRACKS           8
+ #define MDX_MAX_PCM_TRACKS          8
++
++/* The songs and PDX files here come from outside and are not to be trusted (mdxmini-safety.patch): the song is kept in a
++   buffer that ends in this many zero bytes (a command at the end of the song reads its operands past it), a PDX is at most
++   this large, the ADPCM of all its tones together at most the next, and one track's commands in one tick at most the last. */
++#define MDX_DATA_PAD                32
++#define MDX_PDX_MAX_BYTES           (8*1024*1024)
++#define MDX_PDX_TONE_BYTES_MAX      (6*1024*1024)
++#define MDX_TICK_EVENT_BUDGET       4096
++#define MDX_PDX_NAME_MAX            255
+ 
+ #define MDX_EXTERNAL_WORK_SHMID     "__MDXPLAY_WORK_AREA__"
+ 
+@@ -119,6 +129,7 @@
+ 
+ typedef struct _MDX_DATA {
+ 
++  unsigned char voice_defined[MDX_MAX_VOICE_NUMBER]; /* the voice has a record in the file */
+   unsigned char version_1[MDX_VERSION_TEXT_SIZE];
+   unsigned char version_2[MDX_VERSION_TEXT_SIZE];
+ 
+@@ -204,11 +215,13 @@
+ /* ------------------------------------------------------------------ */
+ /* functions */
+ 
+-extern MDX_DATA *mdx_open_mdx( char * );
++extern MDX_DATA *mdx_open_mdx( const unsigned char *, int );
+ extern PDX_DATA *mdx_open_pdx( unsigned char *, long length );
+ extern int mdx_close_mdx( MDX_DATA * );
+ extern int mdx_close_pdx( PDX_DATA * );
+ extern int mdx_get_voice_parameter( MDX_DATA * );
++extern uint32_t mdx_event_total;
++extern void mdx_parse_mml_set_pdx( songdata *, PDX_DATA * );
+ extern int mdx_parse_mml_ym2151( MDX_DATA *, PDX_DATA *, songdata * );
+ extern int mdx_init_track_work_area_ym2151( songdata * );
+ extern int mdx_parse_mml_opl3( MDX_DATA *, PDX_DATA * );
+--- a/src/mdx2151.c
++++ b/src/mdx2151.c
+@@ -17,7 +17,8 @@
+ #include "version.h"
+ #include "mdx.h"
+ #include "mdx2151.h"
+-#include "ym2151.h"
++/* the YM2151 behind the driver is the engine's own (opm_glue.h): the YM2151 emulator mdxmini carries is not used (mdxmini-safety.patch) */
++#include "opm_glue.h"
+ #include "pcm8.h"
+ 
+ #include "class.h"
+@@ -114,6 +115,7 @@
+   int        ym2151_enable;
+   int        master_volume;
+   int        nlg_logging;
++  unsigned   key_mask;
+ 
+   void*      YM2151_Instance;
+ } mdx2151_instances;
+@@ -618,7 +620,7 @@
+   /* portament jobs */
+     
+   if ( o->portament != 0 ) {
+-    f = o->portament * o->step / 256;
++    f = (long long)o->portament * o->step / 256;
+     
+     ofs_f += f%64;          /* detune */
+     c=0;
+@@ -642,15 +644,16 @@
+     switch(o->plfo.form) {
+     case 0:
+     case 4:
+-      cl = d % o->plfo.clock;
+-      f  = o->plfo.depth * cl;
++      /* (a period the song gives is 0 to 65535: a remainder by 0 is a trap in WebAssembly; mdxmini-safety.patch) */
++      cl = o->plfo.clock > 0 ? d % o->plfo.clock : 0;
++      f  = (long long)o->plfo.depth * cl;
+       break;
+ 
+     case 1:
+     case 3:
+     case 5:
+     case 7:
+-      cl = d % (o->plfo.clock*2);
++      cl = o->plfo.clock > 0 ? d % (o->plfo.clock*2) : 0;
+       if ( cl<o->plfo.clock ) {
+ 	f =  o->plfo.depth/2;
+       } else {
+@@ -660,20 +663,24 @@
+ 
+     case 2:
+     case 6:
++      if ( o->plfo.clock/2 <= 0 ) {
++	f = 0;
++	break;
++      }
+       cl = d % (o->plfo.clock*2);
+       c = cl % (o->plfo.clock/2);
+       switch ( cl/(o->plfo.clock/2) ) {
+       case 0:
+-	f = o->plfo.depth * c;
++	f = (long long)o->plfo.depth * c;
+ 	break;
+       case 1:
+-	f = o->plfo.depth * (o->plfo.clock/2 - c );
++	f = (long long)o->plfo.depth * (o->plfo.clock/2 - c );
+ 	break;
+       case 2:
+-	f = -(o->plfo.depth * c);
++	f = -((long long)o->plfo.depth * c);
+ 	break;
+       case 3:
+-	f = -(o->plfo.depth * (o->plfo.clock/2 - c));
++	f = -((long long)o->plfo.depth * (o->plfo.clock/2 - c));
+ 	break;
+ 
+       default:
+@@ -775,12 +782,49 @@
+ 
+ /* register actions */
+ 
++#ifdef FM98_TEST_HOOKS
++/* The native tests' (never in the WASM): every write that reaches the chip. */
++void (*fm98_test_trace)(unsigned reg, unsigned val);
++#endif
++
++/* The channels (bit n: channel n) that are silenced: they are never keyed on (mdxmini-safety.patch). A channel that sounds is keyed
++   off when it is silenced, and, when it is heard again, the next tick writes its key on again (a channel that was not changed is not
++   touched: a note that sounds goes on). */
++void
++ym2151_set_key_mask( unsigned mask, songdata *data )
++{
++  int i;
++  unsigned before;
++  __GETSELF(data);
++
++  before = self->key_mask;
++  self->key_mask = mask & 0xff;
++  if ( self->ym2151_enable != FLAG_TRUE ) return;
++  for ( i=0 ; i<MDX_MAX_FM_TRACKS ; i++ ) {
++    const unsigned was = (before >> i) & 1, now = (self->key_mask >> i) & 1;
++    if ( now && !was ) {
++      YM2151WriteReg( ym2151_instance(data), 0x08, i );
++    } else if ( was && !now ) {
++      self->opm[i].freq_reg[2] = -1;
++    }
++  }
++}
++
++/* The register map the driver keeps (what the chip was told last, 256 of it), for what the page shows of the tones. */
++const int *
++ym2151_register_map( songdata *data )
++{
++  __GETSELF(data);
++  return self->ym2151_register_map;
++}
++
+ static void
+ reg_write( int adr, int val, songdata *data )
+ {
+   __GETSELF(data);
+ 
+-  if ( adr > 0x0ff ) { return; }
++  if ( adr < 0 || adr > 0x0ff ) { return; }
++  val &= 0xff;
+   self->ym2151_register_map[adr] = val;
+ 
+ #ifdef USE_NLG
+@@ -790,6 +834,13 @@
+   }
+ #endif
+   if ( self->ym2151_enable == FLAG_TRUE ) {
++    if ( adr == 0x08 && ((self->key_mask >> (val & 7)) & 1) ) {
++      /* a channel that is silenced is only ever keyed off */
++      val &= 7;
++    }
++#ifdef FM98_TEST_HOOKS
++    if ( fm98_test_trace ) fm98_test_trace( adr, val );
++#endif
+     YM2151WriteReg( ym2151_instance(data), adr, val );
+   }
+ 
+--- a/src/mdx2151.h
++++ b/src/mdx2151.h
+@@ -37,6 +37,8 @@
+ extern void ym2151_set_hlfo_onoff( int, int, songdata * );
+ 
+ extern void ym2151_set_freq_volume( int, songdata * );
++extern void ym2151_set_key_mask( unsigned, songdata * );
++extern const int *ym2151_register_map( songdata * );
+ extern void ym2151_set_master_volume( int, songdata * );
+ 
+ #endif /* _MDX2151_H_ */
+--- a/src/mdxfile.c
++++ b/src/mdxfile.c
+@@ -29,52 +29,35 @@
+   return mdx;
+ }
+ 
++/* The song is a copy of the bytes the caller gives (mdxmini-safety.patch: there is no file here), in a buffer that is
++   zero for MDX_DATA_PAD bytes beyond its end: a command at the very end of the song reads its operands from there. */
+ static int
+-__load_file(MDX_DATA* mdx, char* fnam)
++__load_memory(MDX_DATA* mdx, const unsigned char* bytes, int len)
+ {
+-  FILE* fp = NULL;
+   unsigned char* buf = NULL;
+-  int len = 0;
+-  int result = 0;
+-
+-  fp = fopen( fnam, "rb" );
+-  if ( fp == NULL ) {
++
++  if (len <= 0 || len > 0x7fffffff - MDX_DATA_PAD) {
+     return FLAG_FALSE;
+   }
+-
+-  fseek(fp, 0, SEEK_END);
+-  len = (int)ftell(fp);
+-  fseek(fp, 0, SEEK_SET);
+-
+-  buf = (unsigned char *)malloc(sizeof(unsigned char)*(len+16));
+-  memset(buf, 0, len);
+-
++  buf = (unsigned char *)calloc((size_t)len + MDX_DATA_PAD, 1);
+   if (!buf) {
+-    fclose(fp);
+     return FLAG_FALSE;
+   }
+-
+-
+-  result = (int)fread( buf, 1, len, fp );
+-  fclose(fp);
+-	
+-
+-
+-  if (result!=len) {
+-    free(buf);
+-    return FLAG_FALSE;
+-  }
+-
++  memcpy(buf, bytes, (size_t)len);
+   mdx->length = len;
+   mdx->data = buf;
+ 
+   return FLAG_TRUE;
+ }
+ 
+-MDX_DATA *mdx_open_mdx( char *name ) {
+-
+-  int i,j;
++/* What is read of the song is bounded by its length (the original read the title and the name of the PDX until it found
++   their ends, and the offsets without looking at the length): a song that is not one is NULL. */
++MDX_DATA *mdx_open_mdx( const unsigned char *bytes, int length ) {
++
++  int i;
+   int ptr;
++  int name_start;
++  int name_len;
+   unsigned char *buf;
+   MDX_DATA *mdx;
+ 
+@@ -84,63 +67,46 @@
+   if ( mdx == NULL ) return NULL;
+ 
+   /* data read */
+-  if (!__load_file(mdx, name)) {
++  if (!__load_memory(mdx, bytes, length)) {
+     goto error_end;
+   }
+ 
+-  /* title parsing */
+-
+-  for ( i=0 ; i<MDX_MAX_TITLE_LENGTH ; i++ ) {
+-    mdx->data_title[i] = '\0';
+-  }
+-  i=0;
+-  ptr=0;
++  /* title parsing: up to CR LF 0x1a */
++
+   buf = mdx->data;
+-  mdx->data_title[i]=0;
+-  if (mdx->length<3) {
+-    goto error_end;
+-  }
+-  while(1) {
++  ptr = 0;
++  while ( ptr + 2 < mdx->length ) {
+     if ( buf[ptr+0] == 0x0d &&
+ 	 buf[ptr+1] == 0x0a &&
+ 	 buf[ptr+2] == 0x1a ) break;
+-
+-    mdx->data_title[i++]=buf[ptr++];  /* warning! this text is SJIS */
+-    if ( i>=MDX_MAX_TITLE_LENGTH ) i--;
+-    if ( ptr > mdx->length ) return NULL;
+-  }
+-  mdx->data_title[i++]=0;
+-
+-
+-  /* pdx name */
+-
+-  ptr+=3;
+-  for ( i=0 ; i<MDX_MAX_PDX_FILENAME_LENGTH ; i++ ) {
+-    mdx->pdx_name[i]='\0';
+-  }
+-  i=0;
+-  j=0;
+-  mdx->haspdx=FLAG_FALSE;
+-  while(1) {
+-    if ( buf[ptr] == 0x00 ) break;
+-
+-    mdx->haspdx=FLAG_TRUE;
+-    mdx->pdx_name[i++] = buf[ptr++];
+-    if ( strcasecmp( ".pdx", (char *)(buf+ptr-1) )==0 ) j=1;
+-    if ( i>= MDX_MAX_PDX_FILENAME_LENGTH ) i--;
+-    if ( ptr > mdx->length ) goto error_end;
+-  }
+-  if ( mdx->haspdx==FLAG_TRUE && j==0 ) {
+-    mdx->pdx_name[i+0] = '.';
+-    mdx->pdx_name[i+1] = 'p';
+-    mdx->pdx_name[i+2] = 'd';
+-    mdx->pdx_name[i+3] = 'x';
+-  }
++    ptr++;
++  }
++  if ( ptr + 2 >= mdx->length ) {
++    goto error_end;
++  }
++  /* warning! this text is SJIS; what does not fit is cut */
++  i = ptr < MDX_MAX_TITLE_LENGTH-1 ? ptr : MDX_MAX_TITLE_LENGTH-1;
++  memcpy( mdx->data_title, buf, (size_t)i );
++  mdx->data_title[i] = 0;
++
++  /* pdx name: up to 0 (it is kept as it is written: the page looks for the file, and takes the extension off) */
++
++  ptr += 3;
++  name_start = ptr;
++  while ( ptr < mdx->length && buf[ptr] != 0x00 ) ptr++;
++  if ( ptr >= mdx->length ) goto error_end;
++  name_len = ptr - name_start;
++  if ( name_len > MDX_PDX_NAME_MAX ) goto error_end;
++  memcpy( mdx->pdx_name, buf + name_start, (size_t)name_len );
++  mdx->pdx_name[name_len] = 0;
++  mdx->haspdx = name_len > 0 ? FLAG_TRUE : FLAG_FALSE;
+ 
+   /* get voice data offset */
+ 
+   ptr++;
+   mdx->base_pointer = ptr;
++  /* the offsets of the voices and of the first track */
++  if ( ptr + 4 > mdx->length ) goto error_end;
+   mdx->voice_data_offset =
+     (unsigned int)buf[ptr+0]*256 +
+     (unsigned int)buf[ptr+1] + mdx->base_pointer;
+@@ -162,6 +128,8 @@
+     mdx->tracks = 9;
+   }
+ 
++  /* all the tracks' offsets are in the file */
++  if ( ptr + 2 + mdx->tracks*2 > mdx->length ) goto error_end;
+   for ( i=0 ; i<mdx->tracks ; i++ ) {
+     mdx->mml_data_offset[i] =
+       (unsigned int)buf[ptr+i*2+2+0] * 256 +
+@@ -282,6 +250,7 @@
+ 
+     num = buf[ptr++];
+     if ( num >= MDX_MAX_VOICE_NUMBER ) return 1;
++    mdx->voice_defined[num] = 1;
+ 
+     mdx->voice[num].v0 = buf[ptr];
+ 
+--- a/src/mdxmini.c
++++ b/src/mdxmini.c
+@@ -39,9 +39,7 @@
+ 
+ 
+ /* ------------------------------------------------------------------ */
+-#define PATH_BUF_SIZE 1024
+-
+-static PDX_DATA* _get_pdx(MDX_DATA* mdx, char* mdxpath);
++
+ static int self_construct(songdata* songdata);
+ static void self_destroy(songdata* songdata);
+ 
+@@ -89,18 +87,22 @@
+ 
+ /* ------------------------------------------------------------------ */
+ 
+-int mdx_open( t_mdxmini *data, char *filename , char *pcmdir )
+-{
++/* The song comes from memory, not from a file, and the PDX is given to mdx_set_pdx afterwards (mdxmini-safety.patch). `silent`:
++   a copy to measure the song with (no chip, no PCM: only the driver's ticks). A song that is not one is -1, and nothing is left. */
++int mdx_open_memory( t_mdxmini *data, const unsigned char *mdxbytes, int mdxlen, int silent )
++{
++  MDX_DATA *mdx = NULL;
++
++  memset(data, 0, sizeof(*data));
+   data->nlg_tempo = -1;
+ 
+-  data->songdata = malloc(sizeof(songdata));
+-
+-  MDX_DATA *mdx = NULL;
+-  PDX_DATA *pdx = NULL;
++  data->songdata = calloc(1, sizeof(songdata));
++  if (!data->songdata)
++    return -1;
+ 
+   pdx_pathname        = (char *)NULL;
+   no_pdx              = FLAG_FALSE;
+-  no_fm               = FLAG_FALSE;
++  no_fm               = silent ? FLAG_TRUE : FLAG_FALSE;
+   no_opl3             = FLAG_TRUE;
+   no_ym2151           = FLAG_FALSE;
+   no_fm_voice         = FLAG_FALSE;
+@@ -128,21 +130,19 @@
+ 
+   if (!self_construct(data->songdata)) {
+     /* failed to create class instances */
++    free(data->songdata);
++    data->songdata = NULL;
+     return -1;
+   }
+-    /* load mdx file */
+-
+-    data->mdx = mdx_open_mdx( filename );
++    /* load mdx song */
++
++    data->mdx = mdx_open_mdx( mdxbytes, mdxlen );
+     if ( !data->mdx ) 
+-		return -1;
++		goto error_end;
+ 		
+ 	mdx = data->mdx;
+ 	
+-	if ( pcmdir )
+-		strcpy(mdx->pdx_dir , pcmdir );
+-	
+-
+-    mdx->is_use_pcm8         = no_pdx      == FLAG_TRUE ? FLAG_FALSE:FLAG_TRUE;
++    mdx->is_use_pcm8         = (no_pdx == FLAG_TRUE || silent) ? FLAG_FALSE:FLAG_TRUE;
+     mdx->is_use_fm           = no_fm       == FLAG_TRUE ? FLAG_FALSE:FLAG_TRUE;
+     mdx->is_use_opl3         = no_opl3     == FLAG_TRUE ? FLAG_FALSE:FLAG_TRUE;
+     mdx->is_use_ym2151       = no_ym2151   == FLAG_TRUE ? FLAG_FALSE:FLAG_TRUE;
+@@ -176,25 +176,38 @@
+     /* voice data load */
+ 
+     if ( mdx_get_voice_parameter( mdx ) != 0 )
+-		return -1;
+-	
+-    /* load pdx data */
+-    pdx = data->pdx = _get_pdx( mdx, filename );
+-
+-	data->self = mdx_parse_mml_ym2151_async_initialize(mdx, pdx, data->songdata);
++		goto error_end;
++	
++    /* the PDX comes later (mdx_set_pdx) */
++    data->pdx = NULL;
++    mdx->pdx_enable = FLAG_TRUE;
++
++	data->self = mdx_parse_mml_ym2151_async_initialize(mdx, NULL, data->songdata);
+ 
+ 	if (!data->self)
+-			return -1;
++			goto error_end;
+ 			
+ 	data->samples = 0;
+ 	data->channels = pcm8_get_output_channels(data->songdata);
+ 
+ 	return 0;
+-}
+-
+-void mdx_set_dir ( t_mdxmini *data , char  * dir )
+-{
+-	strcpy(data->mdx->pdx_dir, dir );
++
++error_end:
++	mdx_close(data);
++	return -1;
++}
++
++/* The PDX of the song: parsed from memory; the one given before is dropped. NULL (a PDX that is not one) leaves the song as it is.
++   Only before a tick has run: a note that plays holds a pointer into the tones. */
++int mdx_set_pdx( t_mdxmini *data, const unsigned char *bytes, int length )
++{
++  PDX_DATA *pdx = mdx_open_pdx( (unsigned char *)bytes, length );
++  if (!pdx)
++    return -1;
++  mdx_parse_mml_set_pdx( data->songdata, pdx );
++  mdx_close_pdx( data->pdx );
++  data->pdx = pdx;
++  return 0;
+ }
+ 
+ void mdx_set_rate( int freq )
+@@ -371,15 +384,24 @@
+ 
+ void mdx_close(t_mdxmini *data)
+ {
+-    /* one playing finished */
+-	
+-	if (data->self)
+-		mdx_parse_mml_ym2151_async_finalize(data->songdata);
+-    
++    /* one playing finished (or a song that failed to open: what is there is freed, what is not is not) */
++
++    if (data->songdata) {
++        if (data->self)
++            mdx_parse_mml_ym2151_async_finalize(data->songdata);
++    }
++
+     mdx_close_pdx( data->pdx );
+     mdx_close_mdx( data->mdx );
+-
+-    self_destroy(data->songdata);
++    data->pdx = NULL;
++    data->mdx = NULL;
++    data->self = NULL;
++
++    if (data->songdata) {
++        self_destroy(data->songdata);
++        free(data->songdata);
++        data->songdata = NULL;
++    }
+ }
+ 
+ int  mdx_get_sample_size ( t_mdxmini *data )
+@@ -390,118 +412,6 @@
+ int  mdx_get_buffer_size ( t_mdxmini *data )
+ {
+ 	return pcm8_get_buffer_size(data->songdata);
+-}
+-
+-/* pdx loading */
+-
+-static unsigned char*
+-_load_pdx_data(char* name, long* out_length) 
+-{
+-  int len;
+-  FILE *fp;
+-  unsigned char *buf = NULL;
+-  
+-  fp = fopen(name,"rb");
+-
+-  if (!fp)
+-	return NULL;
+-
+-  fseek(fp, 0, SEEK_END);
+-  len = (int)ftell(fp);
+-  fseek(fp, 0, SEEK_SET);
+-  
+-  buf = (unsigned char *)malloc(sizeof(unsigned char) * len);
+-  if ( !buf ) {
+-    goto error_end;
+-  }
+-
+-  len = (int)fread(buf, 1, len, fp );
+-  if (len<0) {
+-    goto error_end;
+-  }
+-  fclose(fp);
+-  
+-  *out_length  = len;
+-  
+-  return buf;
+-
+-error_end:
+-  if (fp)
+-	fclose(fp);
+-  if (buf)
+-	free(buf);
+-
+-  return NULL;
+-}
+-
+-static PDX_DATA*
+-_open_pdx(char* name)
+-{
+-  unsigned char* buf = NULL;
+-  long length = 0;
+-  PDX_DATA* pdx = NULL;
+-
+-  buf = _load_pdx_data(name, &length);
+-  if (!buf) {
+-    return NULL;
+-  }
+-  pdx = mdx_open_pdx(buf, length);
+-  free(buf);
+-  return pdx;
+-}
+-
+-static PDX_DATA*
+-_get_pdx(MDX_DATA* mdx, char* mdxpath)
+-{
+-  char *a = NULL;
+-  char buf[PATH_BUF_SIZE];
+-  PDX_DATA* pdx = NULL;
+-
+-  mdx->pdx_enable = FLAG_FALSE;
+-  if ( mdx->haspdx == FLAG_FALSE ) goto no_pdx_file;
+-
+-   
+-  /* mdx file path directory */
+-  
+-  memset(buf, 0, PATH_BUF_SIZE);
+-  strncpy( buf, mdxpath, PATH_BUF_SIZE-1 );
+-  if ( (a=strrchr( buf, '/' )) != NULL ) 
+-  {
+-    *(a+1)='\0';
+-  }
+-  else
+-    buf[0] = 0;
+-  
+-  strcat( buf, mdx->pdx_name );
+-  if ( (pdx=_open_pdx( buf )) == NULL ) 
+-  {
+-    // specified pdx directory
+-	strcpy( buf, mdx->pdx_dir );
+-	int len = (int)strlen( buf );
+-	
+-	if (len > 0 && buf [ len - 1 ] != '/' )
+-			strcat( buf, "/" );
+-	
+-	strcat( buf, mdx->pdx_name );
+-	if ((pdx=_open_pdx( buf )) != NULL )
+-		goto get_pdx_file;
+-  }
+-  else
+-    goto get_pdx_file;
+-  
+-
+-no_pdx_file:
+-  goto unget_pdx_file;
+-    
+-unget_pdx_file:
+-// tempo could be changed in a pcm track
+-  mdx->haspdx = FLAG_FALSE;
+-  mdx->pdx_enable = FLAG_TRUE;
+-  return NULL;
+-
+-get_pdx_file:
+-  mdx->pdx_enable = FLAG_TRUE;
+-  return pdx;
+ }
+ 
+ void*
+--- a/src/mdxmini.h
++++ b/src/mdxmini.h
+@@ -43,22 +43,16 @@
+  */
+ void mdx_set_rate(int freq);
+ /**
+- * \brief Changes the directory in which the provided t_mdxmini context should look for PDX samples.
+- *
+- * \param data a t_mdxmini struct.
+- * \param dir a fully-qualified path on disk in which PDX samples are located.
++ * \brief (mdxmini-safety.patch) Initializes a t_mdxmini struct from the bytes of an MDX song; there are no files. `silent`
++ *        makes a copy that only runs the driver (no chip, no PCM), to measure a song with.
++ * \return 0 on success, -1 if the bytes are not an MDX song (nothing is left to close).
+  */
+-void mdx_set_dir(t_mdxmini *data, char *dir);
++int  mdx_open_memory(t_mdxmini *data, const unsigned char *mdx, int mdxlen, int silent);
+ /**
+- * \brief Initializes a t_mdxmini struct.
+- *        Must be called before any other operations.
+- *
+- * \param data a t_mdxmini struct.
+- * \param filename the full path on disk to an MDX song.
+- * \param pcmdir the full path on disk to a directory containing PDX samples to be used with this song. Can be null if the song doesn't use PCM samples.
+- * \return 0 on success, -1 if the file does not exist or cannot be recognized as an MDX song.
++ * \brief (mdxmini-safety.patch) Gives the song the bytes of its PDX file. -1: not a PDX (the song is as it was).
+  */
+-int  mdx_open(t_mdxmini *data, char *filename, char *pcmdir);
++int  mdx_set_pdx(t_mdxmini *data, const unsigned char *bytes, int length);
++
+ /**
+  * \brief Finalizes the structs contained within a t_mdxmini struct.
+  *
+--- a/src/mdxmml_ym2151.c
++++ b/src/mdxmml_ym2151.c
+@@ -35,6 +35,9 @@
+ 
+ int mdx_parse_mml_ym2151( MDX_DATA *, PDX_DATA *, songdata * );
+ int mdx_init_track_work_area_ym2151( songdata * );
++
++/* The commands the driver has run since the program began (mdxmini-safety.patch: the wrapper bounds the work of a song by it). */
++uint32_t mdx_event_total;
+ 
+ /* ------------------------------------------------------------------ */
+ /* local valiables */
+@@ -235,6 +238,15 @@
+ 
+ 
+ 
++/* The PDX is given after the song is opened (mdxmini-safety.patch). */
++void
++mdx_parse_mml_set_pdx( songdata *data, PDX_DATA *pdx )
++{
++  __GETSELF(data);
++
++  self->pdx = pdx;
++}
++
+ void*
+ mdx_parse_mml_ym2151_async_initialize(MDX_DATA *orig_mdx, PDX_DATA *orig_pdx, songdata *data)
+ {
+@@ -315,8 +327,18 @@
+     }
+ 
+     count--;
+-    while ( count == 0 ) {
+-      count=set_new_event( i, data );
++    {
++      /* a track whose commands never give it a time (a loop of commands that take none) is ended: the commands it may run
++         in one tick are bounded (mdxmini-safety.patch) */
++      int budget = MDX_TICK_EVENT_BUDGET;
++      while ( count == 0 ) {
++        if ( budget-- <= 0 ) {
++          note_off( i, data );
++          count = -1;
++          break;
++        }
++        count=set_new_event( i, data );
++      }
+     }
+ 
+     self->mdx->track[i].counter = count;
+@@ -475,6 +497,14 @@
+   ptr = mdx->track[t].current_mml_ptr;
+   count = 0;
+   follower = 0;
++  mdx_event_total++;
++
++  /* the song is MDX_DATA_PAD zero bytes longer than it says, which is where the operands of a command at its end are read
++     from; a track that has come to the end of the song, or jumped out of it, ends there */
++  if ( ptr < 0 || ptr >= mdx->length ) {
++    note_off(t, songdata);
++    return -1;
++  }
+ 
+ #if 0
+   if ( ptr+1 <= mdx->length && t>7 ) {
+@@ -543,13 +573,23 @@
+       break;
+ 
+     case MDX_REPEAT_START:
++      /* loops nested as deep as the table is long: a song that goes deeper ends the track (the original wrote past the table) */
++      if ( mdx->track[t].loop_depth >= MDX_MAX_LOOP_DEPTH ) {
++	note_off(t, songdata);
++	count = -1;
++	break;
++      }
+       mdx->track[t].loop_counter[mdx->track[t].loop_depth] = data[ptr+1];
+-      if ( mdx->track[t].loop_depth < MDX_MAX_LOOP_DEPTH )
+-	mdx->track[t].loop_depth++;
++      mdx->track[t].loop_depth++;
+       follower = 2;
+       break;
+ 
+     case MDX_REPEAT_END:
++      /* the end of a loop that was not begun is nothing (the original read the counter before the table) */
++      if ( mdx->track[t].loop_depth <= 0 ) {
++	follower = 2;
++	break;
++      }
+       if (--mdx->track[t].loop_counter[mdx->track[t].loop_depth-1] == 0 ) {
+ 	if ( --mdx->track[t].loop_depth < 0 ) mdx->track[t].loop_depth=0;
+       } else {
+@@ -563,6 +603,10 @@
+       break;
+ 
+     case MDX_REPEAT_BREAK:
++      if ( mdx->track[t].loop_depth <= 0 ) {
++	follower = 2;
++	break;
++      }
+       if ( mdx->track[t].loop_counter[mdx->track[t].loop_depth-1] == 1 ) {
+ 	if ( --mdx->track[t].loop_depth < 0 ) mdx->track[t].loop_depth=0;
+ 	ptr = ptr+2 + data[ptr+1]*256 + data[ptr+2] -2 +2;
+@@ -990,6 +1034,8 @@
+ {
+   __GETMDX(data);
+ 
++  /* the number of the track comes from the song: one that there is not is not woken (mdxmini-safety.patch) */
++  if ( track < 0 || track >= MDX_MAX_TRACK_NUMBER ) return;
+   mdx->track[track].waiting_sync = FLAG_FALSE;
+   return;
+ }
+--- a/src/pcm8.c
++++ b/src/pcm8.c
+@@ -15,7 +15,8 @@
+ #include "version.h"
+ #include "mdx.h"
+ #include "pcm8.h"
+-#include "ym2151.h"
++/* the YM2151 behind the mixer is the engine's own (opm_glue.h) */
++#include "opm_glue.h"
+ 
+ #include "mdxmini.h"
+ #include "class.h"
+@@ -54,6 +55,10 @@
+   int pcm_buffer_size;
+ 
+   int is_pcm_buffer_flushed;
++
++  /* the loudest sample each channel made since it was asked (the page's meters), and the channels that are silenced */
++  int peak[PCM8_MAX_NOTE];
++  unsigned mask;
+ 
+ };
+ 
+@@ -135,6 +140,12 @@
+ {
+   pcm8_instances* self = (pcm8_instances *)in_self;
+   if (self) {
++    /* the buffers pcm8_open made (the original kept them: every song that was opened leaked four) */
++    free(self->sample_buffer);
++    free(self->sample_buffer2);
++    free(self->ym2151_voice[0]);
++    free(self->ym2151_voice[1]);
++    free(self->pcm_buffer);
+     free(self);
+   }
+ }
+@@ -418,7 +429,7 @@
+ 
+ /* PCM8 main function: mixes all of PCM sound and OPM emulator */
+ 
+-static inline void pcm8( short *buffer , int buffer_size, songdata *data )
++static inline void pcm8_chunk( short *buffer , int buffer_size, songdata *data )
+ {
+   int ch, i;
+   int s=0;
+@@ -469,6 +480,7 @@
+   { //if (self->emdx->haspdx==FLAG_TRUE) {
+     for ( ch=0 ; ch<PCM8_MAX_NOTE ; ch++ ) {
+       if ( !self->work[ch].ptr ) { continue; }
++      /* a channel that is silenced does not sound, and goes on (it is where it would be) */
+     
+       /* frequency conversion */
+       src = self->work[ch].ptr;
+@@ -481,15 +493,22 @@
+       
+       while(is_dst_ran_out==0) {
+ 	while( f>=0 ) {
+-	  s = *(src++) * self->work[ch].volume / PCM8_MAX_VOLUME;
+-	  if ( src >= self->work[ch].end_ptr ) {
+-	    src--;
+-	    is_note_end=1;
++	  if ( is_note_end==1 ) {
++	    /* the tone is over: the original read its last sample again and held it to the end of the call, a step of sound that
++	       lasted as long as the rest of the call (up to a tick), whatever the size of the call; it is silence (mdxmini-safety.patch) */
++	    s = 0;
++	  } else {
++	    s = *(src++) * self->work[ch].volume / PCM8_MAX_VOLUME;
++	    if ( src >= self->work[ch].end_ptr ) {
++	      src--;
++	      is_note_end=1;
++	    }
+ 	  }
+ 	  f -= self->dsp_speed;
+ 	}
+ 	while( f<0 ) {
+-	  *(dst++) += s;
++	  { int mv = s < 0 ? -s : s; if ( mv > self->peak[ch] ) self->peak[ch] = mv; }
++	  *(dst++) += ((self->mask >> ch) & 1) ? 0 : s;
+ 	  f += self->work[ch].freq;
+ 	  if ( dst >= self->sample_buffer2 + buffer_size ) {
+ 	    is_dst_ran_out=1;
+@@ -626,12 +645,50 @@
+   return;
+ }
+ 
++/* The mixer works on at most the 1024 samples its buffers hold; a longer stretch (a tick of a slow tempo is up to 4000 samples) is
++   made in pieces, which is the same sound (every state is kept from piece to piece). mdxmini-safety.patch. */
+ void do_pcm8( short *buffer , int buffer_size, songdata *data ) 
+ {
+-  if (buffer)
+-    pcm8(buffer,buffer_size,data);
+- 
+-   return;
++  __GETSELF(data);
++  int done = 0;
++
++  if (!buffer) return;
++  if (buffer_size < 0) {
++    pcm8_chunk(buffer,buffer_size,data);
++    return;
++  }
++  while ( done < buffer_size ) {
++    int n = buffer_size - done;
++    if ( n > 1024 ) n = 1024;
++    pcm8_chunk(buffer + done * (self->is_encoding_stereo ? 2 : 1), n, data);
++    done += n;
++  }
++}
++
++/* Which PCM channels are silenced (bit n: channel n). */
++void pcm8_set_mask( unsigned mask, songdata *data )
++{
++  __GETSELF(data);
++  self->mask = mask & 0xffff;
++}
++
++/* The loudest sample channel `ch` made since the last call (in the units of the mix before its volume is halved: 16 bits of the ADPCM times 32), and clears it. */
++int pcm8_take_peak( int ch, songdata *data )
++{
++  __GETSELF(data);
++  int p;
++  if ( ch < 0 || ch >= PCM8_MAX_NOTE ) return 0;
++  p = self->peak[ch];
++  self->peak[ch] = 0;
++  return p;
++}
++
++/* Whether channel `ch` plays a tone now. */
++int pcm8_is_playing( int ch, songdata *data )
++{
++  __GETSELF(data);
++  if ( ch < 0 || ch >= PCM8_MAX_NOTE ) return 0;
++  return self->work[ch].ptr != NULL;
+ }
+ 
+ int pcm8_get_buffer_size( songdata *data )
+--- a/src/pcm8.h
++++ b/src/pcm8.h
+@@ -65,6 +65,9 @@
+ extern int  pcm8_note_off( int, songdata * );
+ 
+ extern int  pcm8_set_master_volume( int, songdata * );
++extern void pcm8_set_mask( unsigned, songdata * );
++extern int  pcm8_take_peak( int, songdata * );
++extern int  pcm8_is_playing( int, songdata * );
+ 
+ // extern void pcm8_wait_for_pcm_write();
+ 
+--- a/src/pdxfile.c
++++ b/src/pdxfile.c
+@@ -7,6 +7,7 @@
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <stdint.h>
+ 
+ #include "version.h"
+ #include "mdx.h"
+@@ -23,6 +24,10 @@
+ {
+   PDX_DATA* pdx = NULL;
+ 
++  /* the table of the first tone is 8 bytes, and the file is not larger than a PDX is */
++  if (!buf || length < 8 || length > MDX_PDX_MAX_BYTES) {
++    return NULL;
++  }
+   pdx = (PDX_DATA *)malloc(sizeof(PDX_DATA));
+   if (!pdx) {
+     return NULL;
+@@ -51,11 +56,17 @@
+ 
+ /* ------------------------------------------------------------------ */
+ 
++/* The PDX file is not to be trusted (mdxmini-safety.patch). A tone is the ADPCM at `address` for `size` bytes, both 32 bits
++   of the file: it is kept when all of it is in the file, and when the ADPCM of the tones kept so far and this one are at most
++   MDX_PDX_TONE_BYTES_MAX (tones may overlap, so the sum can be as large as the file times 1536: what is decoded is
++   about 10 bytes for each). A tone that is not kept is silent. */
+ static void store_pdx_data( PDX_DATA *pdx, unsigned char *buf, int buflen ) {
+-  long address, size;
+-   long data_top = 0;
+-  int i,j,d;
+-  int ptr;
++  int64_t address, size;
++  int64_t data_top = 0;
++  int64_t budget = MDX_PDX_TONE_BYTES_MAX;
++  long j;
++  int i,d;
++  int64_t ptr;
+   int num;
+ 
+   for ( i=0 ; i<MDX_MAX_PDX_TONE_NUMBER*MDX_MAX_PDX_BANK_NUMBER ; i++ ) {
+@@ -72,76 +83,62 @@
+     int iscontinue=FLAG_TRUE;
+ 
+     for ( i=0 ; i<MDX_MAX_PDX_TONE_NUMBER ; i++,num++ ) {
+-      if (ptr+i*8 >= data_top) {
+-	  // table is done.
+-     	iscontinue = FLAG_FALSE;
+-		return;
+-      }
+-
+-      address  = (long)buf[ptr+i*8+0]*256*256*256;
+-      address += (long)buf[ptr+i*8+1]*256*256;
+-      address += (long)buf[ptr+i*8+2]*256;
+-      address += (long)buf[ptr+i*8+3];
+-
+-      size     = (long)buf[ptr+i*8+4]*256*256*256;
+-      size    += (long)buf[ptr+i*8+5]*256*256;
+-      size    += (long)buf[ptr+i*8+6]*256;
+-      size    += (long)buf[ptr+i*8+7];
++      /* the table is done: where it would go on is the data (or the end of the file: an entry is 8 bytes) */
++      if (ptr+i*8 >= data_top || ptr+i*8+8 > buflen) {
++	  return;
++      }
++
++      address  = (int64_t)buf[ptr+i*8+0]*256*256*256;
++      address += (int64_t)buf[ptr+i*8+1]*256*256;
++      address += (int64_t)buf[ptr+i*8+2]*256;
++      address += (int64_t)buf[ptr+i*8+3];
++
++      size     = (int64_t)buf[ptr+i*8+4]*256*256*256;
++      size    += (int64_t)buf[ptr+i*8+5]*256*256;
++      size    += (int64_t)buf[ptr+i*8+6]*256;
++      size    += (int64_t)buf[ptr+i*8+7];
+ 
+       if ( address!=0 && address<=ptr+768 ) iscontinue=FLAG_FALSE;
+       if ( address>0 && address < data_top ) data_top = address;
+ 
+-      if ( size<=0 || address<0) {
+-	pdx->tone[num].data = NULL;
+-	pdx->tone[num].size=0;
++      /* a tone of no size, or one whose data are not all in the file, or that the budget has no room for, is silent */
++      if ( size<=0 || address<=0 || address+size > buflen || size > budget ) {
+ 	continue;
+       }
++      budget -= size;
+ 
+       /* 16bit pcm */
+-      pdx->tone[num].orig_data = (int *)malloc(sizeof(int)*size/2);
++      pdx->tone[num].orig_data = (int *)malloc(sizeof(int)*(size_t)(size/2) + sizeof(int));
+       if (!pdx->tone[num].orig_data) {
+-	  printf("%s Error : %d\n" ,__FILE__,__LINE__);
+ 	goto error_end;
+       }
+-      pdx->tone[num].orig_size = size/2;
++      pdx->tone[num].orig_size = (long)(size/2);
+       for ( j=0 ; j<pdx->tone[num].orig_size ; j++ ) {
+-	if (address+j*2+1<buflen) {
++	d = (int)(buf[address+j*2+0]<<8)+(int)buf[address+j*2+1];
++	if ( d>=0x8000 ) d-=0x10000;
++	pdx->tone[num].orig_data[j] = d*32;
++      }
++
++      if (size>=2*1024*1024) {
++	/* raw 16bit pcm */
++	pdx->tone[num].data = (int *)malloc(sizeof(int)*(size_t)(size/2) + sizeof(int));
++	if (!pdx->tone[num].data) {
++	  goto error_end;
++	}
++	pdx->tone[num].size = (long)(size/2);
++	for ( j=0 ; j<pdx->tone[num].size ; j++ ) {
+ 	  d = (int)(buf[address+j*2+0]<<8)+(int)buf[address+j*2+1];
+ 	  if ( d>=0x8000 ) d-=0x10000;
+-	} else {
+-	  printf("%s Error : %d\n" ,__FILE__,__LINE__);
+-	  goto error_end;
+-	}
+-	pdx->tone[num].orig_data[j] = d*32;
+-      }
+-
+-      if (size>=2*1024*1024) {
+-	/* raw 16bit pcm */
+-	pdx->tone[num].data = (int *)malloc(sizeof(int)*size/2);
+-	if (!pdx->tone[num].data) {
+-	  printf("%s Error : %d\n" ,__FILE__,__LINE__);
+-	  goto error_end;
+-	}
+-	pdx->tone[num].size = size/2;
+-	for ( j=0 ; j<pdx->tone[num].size ; j++ ) {
+-	  if (address+j*2+1<buflen) {
+-	    d = (int)(buf[address+j*2+0]<<8)+(int)buf[address+j*2+1];
+-	    if ( d>=0x8000 ) d-=0x10000;
+-	  } else {
+-	  printf("%s Error : %d\n" ,__FILE__,__LINE__);
+-	    goto error_end;
+-	  }
+ 	  pdx->tone[num].data[j] = d*32;
+ 	}
+       } else {
+ 	/* adpcm */
+-	pdx->tone[num].data = (int *)malloc(sizeof(int)*size*2);
++	pdx->tone[num].data = (int *)malloc(sizeof(int)*(size_t)size*2);
+ 	if (!pdx->tone[num].data) {
+-	  printf("%s Error : %d\n" ,__FILE__,__LINE__);
+ 	  goto error_end;
+ 	}
+-	pdx->tone[num].size = size*2;
+-	adpcm2pcm( pdx->tone[num].data, buf+address, size );
++	pdx->tone[num].size = (long)size*2;
++	adpcm2pcm( pdx->tone[num].data, buf+address, (long)size );
+       }
+     }
+     ptr+=768;

@@ -28,7 +28,9 @@ patches), every engine (which upstreams it holds, what it builds) and every samp
 What `check` holds (exit status 1 on any):
   1  engines.json: every upstream has a 40-hex commit, the tarball URL of that
      commit, a sha256, its license text in apps/fm-audio/licenses (the same bytes as
-     the sha256 says) that holds the copyright line, an allowed license; every engine
+     the sha256 says) that holds the copyright line (an upstream whose license text is
+     the GPL's or the LGPL's holds no holder's line: its row says copyright_in_license
+     false, and `copyright` names the holders as the sources write them), an allowed license; every engine
      has its files and holds upstreams that exist; every sample has its file, the
      script that makes it and its license text, each with the sha256 the row says,
      an allowed license, and engines that exist; the toolchain is pinned
@@ -222,7 +224,11 @@ def check_engines(data, apps_dir=APP):
         license_file = apps_dir / license_rel
         if need(license_rel.startswith("licenses/") and ".." not in license_rel and license_file.is_file(), f"{where}: license_path のライセンス文がありません ({license_rel})"):
             need(sha256_of(license_file) == up.get("license_sha256"), f"{where}: ライセンス文の sha256 が license_sha256 と違います")
-            need(up.get("copyright", "") in license_file.read_text(encoding="utf-8", errors="replace"), f"{where}: ライセンス文に著作権表示の行がありません")
+            # A license text that is the GPL's or the LGPL's has no holder in it (the FSF's line is the text's own): an upstream whose
+            # holders are in its source files says so with copyright_in_license false, and `copyright` names them as they are written there.
+            need(up.get("copyright_in_license") is False or up.get("copyright", "") in license_file.read_text(encoding="utf-8", errors="replace"),
+                 f"{where}: ライセンス文に著作権表示の行がありません")
+        need(up.get("copyright_in_license", True) in (True, False), f"{where}: copyright_in_license は true か false です")
         need(bool(up.get("license_file")), f"{where}: license_file (tarball の中のライセンス文の位置) がありません")
         license_names.setdefault(Path(license_rel).name, []).append(where)
         if "provenance" in up:

@@ -65,15 +65,20 @@ export interface FmOperator {
     ml: number;
     dt: number;
     am: number;
+    /** OPM's second detune (0 to 3); the OPN chips have none. */
+    dt2?: number;
 }
 
-/** A four-operator tone (OPN, OPNA): the operators in the order of the diagrams, OP1 to OP4. */
+/** A four-operator tone (OPN, OPNA, OPM): the operators in the order of the diagrams, OP1 to OP4. */
 export interface FmFourOpTone {
     kind: 'fm4';
     /** The number the song gave it; null for a tone the chip has that no number names. */
     number: number | null;
     alg: number;
     fb: number;
+    /** OPM's AMS and PMS of the channel (the hardware LFO's sensitivities); the OPN chips' tones are read without them. */
+    ams?: number;
+    pms?: number;
     ops: [FmOperator, FmOperator, FmOperator, FmOperator];
 }
 
