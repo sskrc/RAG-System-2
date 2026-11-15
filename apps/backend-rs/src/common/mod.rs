@@ -29,6 +29,7 @@ pub mod qdrant;
 pub mod rank_fusion;
 pub mod rom;
 pub mod sevenz_open;
+pub mod song_tags;
 pub mod sqlite_preview;
 pub mod subtitles;
 pub mod metadata_extractor;

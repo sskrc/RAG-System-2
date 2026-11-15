@@ -1,0 +1,437 @@
+//! The words a song file carries, read from the file's first bytes: a PMD
+//! song's title, composer, arranger and memo (fm-music-viewer-f12-2026-11-15.md,
+//! the plan fm-music-viewer-2026-11-14.md F12).
+//!
+//! The bytes are a stranger's: a song uploaded to the drive, or one a share's
+//! visitor wrote. Nothing here indexes past the slice it was given (every
+//! read goes through [`at`] and `get`), every loop is bounded by a constant,
+//! and the result is a few kilobytes at most whatever the file says. What is
+//! returned is the song's own bytes (Shift_JIS for the PC-98 formats), not
+//! yet text: the caller decodes them (`common::song_tags`), which is where
+//! the `encoding_rs` crate is.
+//!
+//! The layout is read from 98fmplayer's `pmd_get_memo` and `pmd_data_init`
+//! (fmdriver/fmdriver_pmd.c) and checked against the two real songs of
+//! `scripts/fm-audio/pmd-test/fixtures`, not copied; the browser's sniff of
+//! the same layout is `pmdSniff.ts` of the FM viewer, which this must agree
+//! with (a test holds the two to the same fixtures).
+
+/// The largest song the engine loads: the parts' addresses are 16 bits.
+pub const PMD_SONG_MAX: usize = 0xffff;
+
+/// How many first bytes the sniff and the text read are given: a song of
+/// [`PMD_SONG_MAX`] bytes whole, and one byte more, which says that a longer
+/// file is not one (the engine takes none).
+pub const PMD_HEAD_BYTES: usize = PMD_SONG_MAX + 1;
+
+/// The extensions a PMD song has that other types have too (`.m` is MATLAB
+/// and Objective-C, `.m2` Macaulay2, `.mz` is not PMD's alone). By its name
+/// alone a file of these is nothing; its bytes decide ([`looks_like_pmd`]).
+pub const PMD_EXTENSIONS: [&str; 3] = ["m", "m2", "mz"];
+
+/// Whether the server reads a title out of a file of this extension. The
+/// other song types (MDX, KSS, VGM, S98...) are claimed by name and read by
+/// the stages that bring their engines.
+pub fn reads_text(extension: &str) -> bool {
+    PMD_EXTENSIONS.contains(&extension.trim_start_matches('.').to_ascii_lowercase().as_str())
+}
+
+const PART_COUNT: usize = 11;
+/// Where the tone table's address is, in the data after the chip byte.
+const TONE_ADDRESS_AT: usize = 0x18;
+const HEADER_WITH_TONES: usize = 0x1a;
+const HEADER_WITHOUT_TONES: usize = 0x18;
+const END_OF_PART: u8 = 0x80;
+
+/// A little-endian 16-bit word at `offset` of `data`; `None` past its end.
+fn at(data: &[u8], offset: usize) -> Option<usize> {
+    let low = *data.get(offset)?;
+    let high = *data.get(offset.checked_add(1)?)?;
+    Some(usize::from(low) | (usize::from(high) << 8))
+}
+
+/// Whether the first bytes of a file are a PMD song: a chip byte of 0 (the
+/// YM2608) or 1 (the X68000's YM2151), the addresses of the eleven parts in
+/// the header after it, each inside the file and not inside the header, the
+/// tone table's address when the header has one, and a 0x80 (a part's end)
+/// at or after the last part's start. The first part is where the data
+/// starts or one byte after. A text starts with neither a 0 nor a 1.
+///
+/// `head` is the whole file when it is a song (at most [`PMD_SONG_MAX`]
+/// bytes); a longer one is none.
+pub fn looks_like_pmd(head: &[u8]) -> bool {
+    if head.len() <= HEADER_WITHOUT_TONES + 1 || head.len() > PMD_SONG_MAX {
+        return false;
+    }
+    if head[0] > 1 {
+        return false;
+    }
+    let data = &head[1..];
+    let tones = data[0] != HEADER_WITHOUT_TONES as u8;
+    let header_end = if tones { HEADER_WITH_TONES } else { HEADER_WITHOUT_TONES };
+    if data.len() <= header_end {
+        return false;
+    }
+    let Some(first) = at(data, 0) else { return false };
+    if first > header_end + 1 {
+        return false;
+    }
+    let mut last = 0usize;
+    for part in 0..PART_COUNT {
+        let Some(start) = at(data, part * 2) else { return false };
+        if start < header_end || start >= data.len() {
+            return false;
+        }
+        last = last.max(start);
+    }
+    if tones {
+        let Some(table) = at(data, TONE_ADDRESS_AT) else { return false };
+        if table < header_end || table > data.len() {
+            return false;
+        }
+    }
+    data.get(last..).is_some_and(|rest| rest.contains(&END_OF_PART))
+}
+
+/// The most strings of the table that are looked at: the table's entries
+/// before the title (up to 3) and the title, composer, arranger and memo
+/// lines after it. A real song has a handful; the driver's own limit is a
+/// byte-sized index.
+const MAX_ENTRIES: usize = 3 + 3 + MAX_MEMO_LINES;
+/// The memo lines kept.
+pub const MAX_MEMO_LINES: usize = 64;
+/// The most bytes of one line kept (a title or a memo line is a few dozen
+/// characters; a longer string is cut, not refused).
+pub const MAX_LINE_BYTES: usize = 1024;
+
+/// A song's words as the file has them: Shift_JIS, without the end 0, an
+/// empty line left out.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SongLines {
+    pub title: Option<Vec<u8>>,
+    pub composer: Option<Vec<u8>>,
+    pub arranger: Option<Vec<u8>>,
+    pub memo: Vec<Vec<u8>>,
+}
+
+impl SongLines {
+    pub fn is_empty(&self) -> bool {
+        self.title.is_none() && self.composer.is_none() && self.arranger.is_none() && self.memo.is_empty()
+    }
+}
+
+/// A PMD song's title, composer, arranger and memo (98fmplayer's
+/// `pmd_get_memo`). `song` is the whole file. A file without the table (the
+/// first part at 0x18, no tone table, or a table with no memo flag) has none
+/// of them: `None`, which is not an error. A string that never ends before
+/// the file does is left out.
+///
+/// The memo table sits just before the tone table: its address four bytes
+/// before, a flag two bytes before (0x40, or 0x41 and above with 0xfe after
+/// it). The table is addresses of 0-ended strings, ended by a 0 address: the
+/// names of the PCM files first (one, two from flag 0x42, three from 0x48),
+/// then the title, the composer, the arranger and the memo.
+pub fn pmd_lines(song: &[u8]) -> Option<SongLines> {
+    if song.len() > PMD_SONG_MAX || *song.first()? > 1 {
+        return None;
+    }
+    let data = &song[1..];
+    if data.len() < 2 {
+        return None;
+    }
+    if at(data, 0)? == HEADER_WITHOUT_TONES {
+        return None;
+    }
+    if data.len() < TONE_ADDRESS_AT + 2 {
+        return None;
+    }
+    let tone_ptr = at(data, TONE_ADDRESS_AT)?;
+    if tone_ptr < 4 || data.len() < tone_ptr {
+        return None;
+    }
+    let flag_low = *data.get(tone_ptr - 2)?;
+    let flag_high = *data.get(tone_ptr - 1)?;
+    if flag_low != 0x40 && (flag_high != 0xfe || flag_low < 0x41) {
+        return None;
+    }
+    let skip = 1 + usize::from(flag_low >= 0x42) + usize::from(flag_low >= 0x48);
+    let mut table = at(data, tone_ptr - 4)?;
+
+    let mut strings: Vec<Option<&[u8]>> = Vec::new();
+    for _ in 0..MAX_ENTRIES {
+        // `data.len() >= table + 2` and a non-zero address: the table's end is a zero.
+        let Some(address) = at(data, table) else { break };
+        if address == 0 {
+            break;
+        }
+        strings.push(string_at(data, address));
+        table += 2;
+    }
+
+    let line = |index: usize| -> Option<Vec<u8>> {
+        let bytes = strings.get(index).copied().flatten()?;
+        (!bytes.is_empty()).then(|| bytes.to_vec())
+    };
+    let lines = SongLines {
+        title: line(skip),
+        composer: line(skip + 1),
+        arranger: line(skip + 2),
+        memo: (skip + 3..strings.len()).filter_map(line).take(MAX_MEMO_LINES).collect(),
+    };
+    Some(lines)
+}
+
+/// The 0-ended string at `address`, without its end; `None` when no 0 comes
+/// before the data ends (98fmplayer's `pmd_check_str`). Only as many bytes
+/// as one line keeps (and one to see whether the string goes on) are looked
+/// at: a longer string is cut, which the caller cannot tell from a short one
+/// that ends there.
+fn string_at(data: &[u8], address: usize) -> Option<&[u8]> {
+    let tail = data.get(address..)?;
+    let end = tail.iter().position(|&byte| byte == 0)?;
+    Some(&tail[..end.min(MAX_LINE_BYTES)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOFI3: &[u8] = include_bytes!("../../../../scripts/fm-audio/pmd-test/fixtures/LOFI3.M2");
+    const LOFI5: &[u8] = include_bytes!("../../../../scripts/fm-audio/pmd-test/fixtures/LOFI5.M2");
+    const PLAY6: &[u8] = include_bytes!("../../../../scripts/fm-audio/pmd-test/fixtures/CC0-PLAY6.M86");
+
+    /// A song of the layout `pmd_data_init` reads, after the chip byte: the
+    /// addresses of eleven parts and the rhythm table (0x18 bytes), the tone
+    /// table's address, the parts (a rest and a 0x80 each), the memo table's
+    /// address and a flag (`flag_low` and 0xfe), then the tone table (empty),
+    /// the memo table and its strings. The table has the PCM names first
+    /// (as many as the flag says: one, two from 0x42, three from 0x48, all
+    /// empty), then `strings`.
+    fn song_with(flag_low: u8, strings: &[&[u8]]) -> Vec<u8> {
+        let mut data = vec![0u8; HEADER_WITH_TONES];
+        for part in 0..PART_COUNT {
+            let address = (HEADER_WITH_TONES + part * 2) as u16;
+            data[part * 2..part * 2 + 2].copy_from_slice(&address.to_le_bytes());
+            data.extend_from_slice(&[0x00, END_OF_PART]);
+        }
+        let memo_at = data.len();
+        data.extend_from_slice(&[0x00, 0x00, flag_low, 0xfe]);
+        let tone_ptr = data.len();
+        data[TONE_ADDRESS_AT..TONE_ADDRESS_AT + 2].copy_from_slice(&(tone_ptr as u16).to_le_bytes());
+        // The memo table follows the (empty) tone table; the strings follow it.
+        data[memo_at..memo_at + 2].copy_from_slice(&(tone_ptr as u16).to_le_bytes());
+        let pcm_names = 1 + usize::from(flag_low >= 0x42) + usize::from(flag_low >= 0x48);
+        let mut string_at = tone_ptr + (pcm_names + strings.len() + 1) * 2;
+        let mut body = vec![0u8];
+        for _ in 0..pcm_names {
+            data.extend_from_slice(&(string_at as u16).to_le_bytes());
+        }
+        string_at += 1;
+        for text in strings {
+            data.extend_from_slice(&(string_at as u16).to_le_bytes());
+            body.extend_from_slice(text);
+            body.push(0);
+            string_at += text.len() + 1;
+        }
+        data.extend_from_slice(&[0, 0]);
+        data.extend_from_slice(&body);
+        let mut file = vec![0u8];
+        file.extend_from_slice(&data);
+        file
+    }
+
+    fn song(strings: &[&[u8]]) -> Vec<u8> {
+        song_with(0x48, strings)
+    }
+
+    #[test]
+    fn the_two_real_songs_have_their_words() {
+        let lofi3 = pmd_lines(LOFI3).unwrap();
+        assert_eq!(lofi3.title.as_deref(), Some(&b"A Day at the Beach"[..]));
+        assert_eq!(lofi3.composer.as_deref(), Some(&b"Ian Johnson"[..]));
+        assert_eq!(lofi3.arranger.as_deref(), Some(&b"Ian Johnson"[..]));
+        assert!(lofi3.memo.is_empty());
+        let lofi5 = pmd_lines(LOFI5).unwrap();
+        assert_eq!(lofi5.title.as_deref(), Some(&b"Rainy Day"[..]));
+        assert_eq!(lofi5.composer.as_deref(), Some(&b"Ian Johnson"[..]));
+    }
+
+    #[test]
+    fn the_sniff_takes_the_songs_and_not_the_texts() {
+        assert!(looks_like_pmd(LOFI3) && looks_like_pmd(LOFI5));
+        // A text of the languages that share the extension starts with neither a 0 nor a 1.
+        for text in [&b"% a MATLAB script\nx = 1;\n"[..], b"#import <Foundation/Foundation.h>\n", b"R = QQ[x,y];\nS = R/(x^2);\n"] {
+            assert!(!looks_like_pmd(text), "{text:?}");
+        }
+        // Too short, too long, any other first byte.
+        assert!(!looks_like_pmd(&[]) && !looks_like_pmd(&[0u8; 25]));
+        assert!(!looks_like_pmd(&vec![0u8; PMD_SONG_MAX + 1]));
+        let mut other = LOFI3.to_vec();
+        other[0] = 2;
+        assert!(!looks_like_pmd(&other));
+        // The UTF-16 text that begins with a 0 byte (big endian) is not one.
+        let utf16: Vec<u8> = "x = 1; y = 2; z = 3; w = 4; v = 5;\n".encode_utf16().flat_map(u16::to_be_bytes).collect();
+        assert!(!looks_like_pmd(&utf16));
+        assert!(looks_like_pmd(&song(&[b"T", b"C", b"A"])));
+    }
+
+    #[test]
+    fn the_words_come_in_the_order_the_table_has_them() {
+        let lines = pmd_lines(&song(&[b"Title", b"Composer", b"Arranger", b"memo 1", b"", b"memo 3"])).unwrap();
+        assert_eq!(lines.title.as_deref(), Some(&b"Title"[..]));
+        assert_eq!(lines.composer.as_deref(), Some(&b"Composer"[..]));
+        assert_eq!(lines.arranger.as_deref(), Some(&b"Arranger"[..]));
+        assert_eq!(lines.memo, vec![b"memo 1".to_vec(), b"memo 3".to_vec()], "an empty line is left out");
+    }
+
+    /// One PCM name before the title for flag 0x40 and 0x41, two from 0x42, three from 0x48.
+    #[test]
+    fn the_flag_says_how_many_names_come_before_the_title() {
+        for flag in [0x40, 0x41, 0x42, 0x47, 0x48, 0x50, 0xff] {
+            let lines = pmd_lines(&song_with(flag, &[b"Title", b"Composer", b"Arranger", b"memo"])).unwrap_or_else(|| panic!("flag {flag:#x}"));
+            assert_eq!(lines.title.as_deref(), Some(&b"Title"[..]), "flag {flag:#x}");
+            assert_eq!(lines.composer.as_deref(), Some(&b"Composer"[..]), "flag {flag:#x}");
+            assert_eq!(lines.memo, vec![b"memo".to_vec()], "flag {flag:#x}");
+        }
+        // 0x3f is no memo flag; 0x41 needs the 0xfe after it, 0x40 does not.
+        assert_eq!(pmd_lines(&song_with(0x3f, &[b"Title"])), None);
+        let mut plain = song_with(0x40, &[b"Title"]);
+        let tone_ptr = usize::from(plain[1 + TONE_ADDRESS_AT]) | usize::from(plain[2 + TONE_ADDRESS_AT]) << 8;
+        plain[1 + tone_ptr - 1] = 0x00;
+        assert_eq!(pmd_lines(&plain).and_then(|lines| lines.title), Some(b"Title".to_vec()));
+        let mut odd = song_with(0x41, &[b"Title"]);
+        odd[1 + tone_ptr - 1] = 0x00;
+        assert_eq!(pmd_lines(&odd), None);
+    }
+
+    /// A song with no tone table (the first part at 0x18), or whose table has
+    /// no memo flag, has no words: not an error.
+    #[test]
+    fn a_song_without_the_memo_table_has_none() {
+        let mut no_tones = vec![0u8, 0x18, 0x00];
+        no_tones.resize(0x40, 0x18);
+        assert_eq!(pmd_lines(&no_tones), None);
+        let mut no_flag = song(&[b"T"]);
+        let tone_ptr = usize::from(no_flag[1 + TONE_ADDRESS_AT]) | usize::from(no_flag[2 + TONE_ADDRESS_AT]) << 8;
+        no_flag[1 + tone_ptr - 1] = 0x00;
+        assert_eq!(pmd_lines(&no_flag), None);
+    }
+
+    #[test]
+    fn what_the_file_cuts_short_is_cut_not_a_failure() {
+        // A string with no end before the file's: left out; the others stay.
+        let mut file = song(&[b"Title", b"Composer"]);
+        file.truncate(file.len() - 1);
+        let lines = pmd_lines(&file).unwrap();
+        assert_eq!(lines.title.as_deref(), Some(&b"Title"[..]));
+        assert_eq!(lines.composer, None);
+        // A line longer than a line is kept is kept to that.
+        let long = vec![b'x'; MAX_LINE_BYTES * 3];
+        let lines = pmd_lines(&song(&[&long])).unwrap();
+        assert_eq!(lines.title.map(|title| title.len()), Some(MAX_LINE_BYTES));
+        // Memo lines past the limit are not read.
+        let many: Vec<Vec<u8>> = (0..MAX_MEMO_LINES * 3).map(|n| format!("line {n}").into_bytes()).collect();
+        let mut strings: Vec<&[u8]> = vec![b"T", b"C", b"A"];
+        strings.extend(many.iter().map(Vec::as_slice));
+        for flag in [0x40, 0x48] {
+            assert!(pmd_lines(&song_with(flag, &strings)).unwrap().memo.len() <= MAX_MEMO_LINES, "flag {flag:#x}");
+        }
+    }
+
+    /// The engine takes no song past 65,535 bytes: a real one padded past it is none, to the sniff and to the reader.
+    #[test]
+    fn a_song_past_the_engine_s_limit_is_not_one() {
+        let mut padded = LOFI3.to_vec();
+        padded.resize(PMD_SONG_MAX, 0);
+        assert!(looks_like_pmd(&padded) && pmd_lines(&padded).is_some());
+        padded.push(0);
+        assert!(!looks_like_pmd(&padded) && pmd_lines(&padded).is_none());
+    }
+
+    /// A part that starts where the data ends, or a table address near zero, is not a song's.
+    #[test]
+    fn an_address_at_the_edge_is_refused() {
+        let mut bytes = LOFI3.to_vec();
+        let end = bytes.len() - 1;
+        bytes[1 + 20..1 + 22].copy_from_slice(&(end as u16).to_le_bytes());
+        assert!(!looks_like_pmd(&bytes));
+        // A tone table too near the start of the data to have a memo table before it, whatever
+        // the bytes there say (the flag is made to pass: the check that refuses it is the address's).
+        for tone_ptr in 0..12u16 {
+            let mut bytes = LOFI3.to_vec();
+            bytes[1 + TONE_ADDRESS_AT..1 + TONE_ADDRESS_AT + 2].copy_from_slice(&tone_ptr.to_le_bytes());
+            if tone_ptr >= 2 {
+                bytes[1 + usize::from(tone_ptr) - 2] = 0x40;
+            }
+            let lines = pmd_lines(&bytes);
+            if tone_ptr < 4 {
+                assert_eq!(lines, None, "{tone_ptr}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_song_that_is_not_a_pmd_song_has_no_words() {
+        // An FMP-family file is read without a panic, whichever way the sniff goes.
+        let _ = (looks_like_pmd(PLAY6), pmd_lines(PLAY6));
+        assert!(pmd_lines(&[]).is_none() && pmd_lines(&[0]).is_none() && pmd_lines(&[2; 100]).is_none());
+        assert!(pmd_lines(&vec![0u8; PMD_SONG_MAX + 1]).is_none());
+        assert!(reads_text("M") && reads_text(".mz") && !reads_text("vgm") && !reads_text("mdx"));
+    }
+
+    /// Whatever the bytes are: no panic, no unbounded result. Random songs
+    /// laid out right (so the table is reached), random bytes, every cut of
+    /// a real song, a table that points at itself, and addresses at the ends
+    /// of the file.
+    #[test]
+    fn nothing_the_bytes_say_panics_or_grows() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let check = |bytes: &[u8]| {
+            let _ = looks_like_pmd(bytes);
+            if let Some(lines) = pmd_lines(bytes) {
+                for line in lines.title.iter().chain(&lines.composer).chain(&lines.arranger).chain(&lines.memo) {
+                    assert!(line.len() <= MAX_LINE_BYTES && !line.is_empty());
+                }
+                assert!(lines.memo.len() <= MAX_MEMO_LINES);
+            }
+        };
+        for cut in 0..=LOFI5.len() {
+            check(&LOFI5[..cut]);
+        }
+        for _ in 0..6000 {
+            let length = (next() % 3000) as usize;
+            let bytes: Vec<u8> = (0..length).map(|_| next() as u8).collect();
+            check(&bytes);
+        }
+        // Real songs with a few bytes changed: addresses, the flag, the table.
+        for _ in 0..8000 {
+            let mut bytes = if next() % 2 == 0 { LOFI3.to_vec() } else { LOFI5.to_vec() };
+            for _ in 0..1 + next() % 6 {
+                let index = (next() as usize) % bytes.len();
+                bytes[index] = next() as u8;
+            }
+            check(&bytes);
+        }
+        // The table's address names the table, the strings and the end of the file.
+        for target in [0usize, 1, 2, 0x18, 0x19, 0x1a, LOFI3.len() - 2, LOFI3.len() - 1, LOFI3.len(), 0xfffe, 0xffff] {
+            let mut bytes = LOFI3.to_vec();
+            let tone_ptr = usize::from(bytes[1 + TONE_ADDRESS_AT]) | usize::from(bytes[2 + TONE_ADDRESS_AT]) << 8;
+            for at in [tone_ptr - 3, tone_ptr - 4] {
+                bytes[1 + at] = target as u8;
+                if let Some(high) = bytes.get_mut(2 + at) {
+                    *high = (target >> 8) as u8;
+                }
+            }
+            check(&bytes);
+        }
+        // The largest file the engine takes, all 0x80 and all 0.
+        check(&vec![END_OF_PART; PMD_SONG_MAX]);
+        check(&vec![0u8; PMD_SONG_MAX]);
+    }
+}

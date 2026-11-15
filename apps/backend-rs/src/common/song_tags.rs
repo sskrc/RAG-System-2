@@ -1,0 +1,344 @@
+//! A song file's title, composer and memo as text: the metadata panel's
+//! description of it and the words the full-text search finds it by
+//! (fm-music-viewer-f12-2026-11-15.md, the plan fm-music-viewer-2026-11-14.md F12).
+//!
+//! The layout is read in `rag_core::song_text`, from the file's first bytes,
+//! which are a stranger's. This is the second half: the song's own bytes
+//! (Shift_JIS for the PC-98 formats) made text that is fit to show and to
+//! index. What a line may carry is limited as strictly as what the file may
+//! make of the reader: a control character or a character that hides or
+//! reorders the text around it is dropped (a title with an escape code in it
+//! is a title with the code gone), a line is cut to [`MAX_LINE_CHARS`]
+//! characters, and the whole of the tags to [`MAX_TOTAL_CHARS`].
+//!
+//! It runs in the process that asks (the metadata worker, the index worker):
+//! the input is at most 64 KiB of pure bytes, read through bounded loops,
+//! with no third-party parser and no file name or path taken from it. That is
+//! why it does not go through `rag_parse` or the converter's users, which
+//! are for the formats whose readers are large (RAR, 7z, SQLite). A reader
+//! that grows past that goes there.
+
+use rag_core::song_text::{self, SongLines, PMD_HEAD_BYTES};
+use serde_json::{json, Value};
+use std::path::Path;
+
+/// The longest a line is kept, in characters (the viewer keeps the same).
+pub const MAX_LINE_CHARS: usize = 512;
+/// The most characters of all the lines together.
+pub const MAX_TOTAL_CHARS: usize = 8 * 1024;
+
+/// A song's words, as text.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SongTags {
+    /// The song's format: what read it.
+    pub format: &'static str,
+    pub title: String,
+    pub composer: String,
+    pub arranger: String,
+    pub memo: Vec<String>,
+}
+
+impl SongTags {
+    /// No words at all.
+    pub fn is_empty(&self) -> bool {
+        self.title.is_empty() && self.composer.is_empty() && self.arranger.is_empty() && self.memo.is_empty()
+    }
+
+    /// The metadata panel's description: `{"song_tags": {...}}`, the keys
+    /// the song has. Not the ffprobe object's keys (`format`, `streams`),
+    /// which a reader of audio's description would take for its own.
+    pub fn to_json(&self) -> Value {
+        let mut tags = serde_json::Map::new();
+        tags.insert("format".to_string(), json!(self.format));
+        for (key, value) in [("title", &self.title), ("composer", &self.composer), ("arranger", &self.arranger)] {
+            if !value.is_empty() {
+                tags.insert(key.to_string(), json!(value));
+            }
+        }
+        if !self.memo.is_empty() {
+            tags.insert("memo".to_string(), json!(self.memo));
+        }
+        json!({ "song_tags": Value::Object(tags) })
+    }
+
+    /// The words the full-text search is given: a labelled line each.
+    pub fn search_text(&self) -> String {
+        let mut lines = Vec::new();
+        for (label, value) in [("title", &self.title), ("composer", &self.composer), ("arranger", &self.arranger)] {
+            if !value.is_empty() {
+                lines.push(format!("{label}: {value}"));
+            }
+        }
+        lines.extend(self.memo.iter().map(|line| format!("memo: {line}")));
+        lines.join("\n")
+    }
+}
+
+/// The song's words, for a file named `extension` whose bytes are `bytes`
+/// (the first [`PMD_HEAD_BYTES`] of it at most): `None` for a type the server
+/// reads no words of, or bytes that are not that type.
+pub fn read(extension: &str, bytes: &[u8]) -> Option<SongTags> {
+    if !song_text::reads_text(extension) {
+        return None;
+    }
+    // The name says only that it may be one: `.m` is MATLAB too.
+    let bytes = &bytes[..bytes.len().min(PMD_HEAD_BYTES)];
+    if !song_text::looks_like_pmd(bytes) {
+        return None;
+    }
+    let lines = song_text::pmd_lines(bytes)?;
+    Some(tags_of("pmd", &lines))
+}
+
+/// The words of `lines`, decoded as Shift_JIS, kept to the limits.
+fn tags_of(format: &'static str, lines: &SongLines) -> SongTags {
+    let mut budget = MAX_TOTAL_CHARS;
+    let mut take = |bytes: &[u8]| -> String {
+        let text = decode_line(bytes, budget.min(MAX_LINE_CHARS));
+        budget -= text.chars().count();
+        text
+    };
+    let title = lines.title.as_deref().map(&mut take).unwrap_or_default();
+    let composer = lines.composer.as_deref().map(&mut take).unwrap_or_default();
+    let arranger = lines.arranger.as_deref().map(&mut take).unwrap_or_default();
+    let memo = lines.memo.iter().map(|line| take(line)).filter(|line| !line.is_empty()).collect();
+    SongTags { format, title, composer, arranger, memo }
+}
+
+/// A line of Shift_JIS as text of at most `max_chars` characters: undecodable
+/// bytes and the characters of [`is_unprintable`] dropped, runs of white
+/// space made one space, the ends trimmed.
+pub fn decode_line(bytes: &[u8], max_chars: usize) -> String {
+    let bytes = &bytes[..bytes.len().min(song_text::MAX_LINE_BYTES)];
+    let (decoded, _) = encoding_rs::SHIFT_JIS.decode_without_bom_handling(bytes);
+    let mut out = String::new();
+    let mut chars = 0usize;
+    let mut space = false;
+    for ch in decoded.chars() {
+        if ch == '\u{fffd}' || is_unprintable(ch) {
+            continue;
+        }
+        if ch.is_whitespace() {
+            space = !out.is_empty();
+            continue;
+        }
+        if chars >= max_chars {
+            break;
+        }
+        if space {
+            if chars + 1 >= max_chars {
+                break;
+            }
+            out.push(' ');
+            chars += 1;
+            space = false;
+        }
+        out.push(ch);
+        chars += 1;
+    }
+    out
+}
+
+/// A control character, or one that can hide or reorder what is around it
+/// (zero-width and bidirectional controls, the line and paragraph
+/// separators, the byte order mark, the annotation marks, the tag
+/// characters). White space is not: it is made a space by the caller.
+fn is_unprintable(ch: char) -> bool {
+    if ch.is_whitespace() {
+        return false;
+    }
+    let code = u32::from(ch);
+    ch.is_control()
+        || matches!(code,
+            0x00ad | 0x034f | 0x061c | 0x180e | 0xfeff
+            | 0x200b..=0x200f | 0x2028..=0x202e | 0x2060..=0x2064 | 0x2066..=0x206f
+            | 0xfff9..=0xfffb | 0xe0000..=0xe007f)
+}
+
+/// The words of the file at `path` (named `extension`), read from its first
+/// bytes. Blocking.
+pub fn read_file(extension: &str, path: &Path) -> Option<SongTags> {
+    if !song_text::reads_text(extension) {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(PMD_HEAD_BYTES);
+    {
+        use std::io::Read;
+        let file = std::fs::File::open(path).ok()?;
+        file.take(PMD_HEAD_BYTES as u64).read_to_end(&mut bytes).ok()?;
+    }
+    read(extension, &bytes)
+}
+
+/// [`read_file`] and the description's JSON, off the runtime's threads.
+pub async fn describe_file(extension: &str, path: &Path) -> Option<String> {
+    let (extension, path) = (extension.to_string(), path.to_path_buf());
+    // A panic in the reader (there is none by construction; the fuzz test
+    // looks for one) ends the blocking task, not the process: no words.
+    let tags = tokio::task::spawn_blocking(move || read_file(&extension, &path)).await.ok().flatten()?;
+    Some(tags.to_json().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOFI3: &[u8] = include_bytes!("../../../../scripts/fm-audio/pmd-test/fixtures/LOFI3.M2");
+
+    #[test]
+    fn a_real_songs_words_are_text_and_json() {
+        let tags = read("M2", LOFI3).unwrap();
+        assert_eq!((tags.format, tags.title.as_str(), tags.composer.as_str()), ("pmd", "A Day at the Beach", "Ian Johnson"));
+        assert_eq!(tags.search_text(), "title: A Day at the Beach\ncomposer: Ian Johnson\narranger: Ian Johnson");
+        assert_eq!(
+            tags.to_json(),
+            json!({"song_tags": {"format": "pmd", "title": "A Day at the Beach", "composer": "Ian Johnson", "arranger": "Ian Johnson"}})
+        );
+        // The name is not enough, and the bytes of a text are not a song.
+        assert!(read("vgm", LOFI3).is_none() && read("mdx", LOFI3).is_none());
+        assert!(read("m", b"x = 1;\n").is_none() && read("m", b"").is_none());
+    }
+
+    #[test]
+    fn shift_jis_is_decoded_and_what_hides_text_is_dropped() {
+        // 「作曲」 in Shift_JIS, with a control and a bell and white space around other text.
+        let sjis = b"\x8d\xec\x8b\xc8";
+        assert_eq!(decode_line(sjis, 100), "作曲");
+        let mut hostile = b"\x1b[31m".to_vec();
+        hostile.extend_from_slice(sjis);
+        hostile.extend_from_slice(b"\x00\x07  x\t\ty \r\n");
+        assert_eq!(decode_line(&hostile, 100), "[31m作曲 x y");
+        // What the filter drops (the decoder makes few of these, but it is the filter that is relied on).
+        for ch in ['\u{202e}', '\u{200b}', '\u{2066}', '\u{206a}', '\u{feff}', '\u{e0041}', '\u{9f}', '\u{7f}', '\u{0}', '\u{ad}', '\u{fff9}'] {
+            assert!(is_unprintable(ch), "{ch:?}");
+        }
+        for ch in ['a', 'あ', '曲', ' ', '\u{3000}', '\n', '\u{fffd}'.to_owned()] {
+            // White space is the caller's; the replacement character is dropped by the caller too.
+            assert!(!is_unprintable(ch) || ch == '\u{fffd}', "{ch:?}");
+        }
+        // Bytes Shift_JIS cannot make a character of are gone, not a replacement.
+        assert_eq!(decode_line(b"a\xff\xffb\x81", 10), "ab");
+        // Cut by characters, never in the middle of one.
+        let sjis_long: Vec<u8> = b"\x82\xa0".repeat(100);
+        assert_eq!(decode_line(&sjis_long, 7), "あ".repeat(7));
+        assert_eq!(decode_line(&sjis_long, 0), "");
+        assert_eq!(decode_line(&[b'x'; 5000], MAX_LINE_CHARS).chars().count(), song_text::MAX_LINE_BYTES.min(MAX_LINE_CHARS));
+    }
+
+    #[test]
+    fn the_tags_are_kept_to_their_limits() {
+        let lines = SongLines {
+            title: Some(vec![b'T'; song_text::MAX_LINE_BYTES]),
+            composer: None,
+            arranger: Some(b"A".to_vec()),
+            memo: (0..song_text::MAX_MEMO_LINES).map(|_| vec![b'm'; song_text::MAX_LINE_BYTES]).collect(),
+        };
+        let tags = tags_of("pmd", &lines);
+        assert_eq!(tags.title.chars().count(), MAX_LINE_CHARS);
+        assert!(tags.composer.is_empty() && tags.arranger == "A");
+        let total = tags.title.chars().count() + tags.arranger.chars().count() + tags.memo.iter().map(|line| line.chars().count()).sum::<usize>();
+        assert!(total <= MAX_TOTAL_CHARS, "{total}");
+        assert!(tags.memo.iter().all(|line| line.chars().count() <= MAX_LINE_CHARS));
+        assert!(tags.search_text().chars().count() <= MAX_TOTAL_CHARS + 16 * (3 + song_text::MAX_MEMO_LINES));
+    }
+
+    #[test]
+    fn a_file_is_read_only_as_far_as_the_head() {
+        let dir = rag_core::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-song-tags").unwrap();
+        let path = dir.path().join("lofi3.m2");
+        std::fs::write(&path, LOFI3).unwrap();
+        assert_eq!(read_file("m2", &path).map(|tags| tags.title), Some("A Day at the Beach".to_string()));
+        assert!(read_file("m2", &dir.path().join("missing.m2")).is_none());
+        assert!(read_file("vgm", &path).is_none());
+        // A directory is not a song.
+        assert!(read_file("m", dir.path()).is_none());
+        // A file past the engine's limit, with a song's first bytes: not one.
+        let mut big = LOFI3.to_vec();
+        big.resize(song_text::PMD_SONG_MAX + 5000, 0);
+        std::fs::write(&path, &big).unwrap();
+        assert!(read_file("m2", &path).is_none());
+    }
+
+    /// Hostile bytes: no panic, no hang, nothing past the limits. Random
+    /// bytes, real songs with bytes changed (so the layout is right often
+    /// enough for the table to be reached), every cut of a song, and songs
+    /// whose table is as long as the file and points at one long string.
+    #[test]
+    fn no_bytes_make_the_reader_panic_hang_or_grow() {
+        const LOFI5: &[u8] = include_bytes!("../../../../scripts/fm-audio/pmd-test/fixtures/LOFI5.M2");
+        let started = std::time::Instant::now();
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut songs = 0usize;
+        let mut check = |extension: &str, bytes: &[u8]| {
+            if let Some(tags) = read(extension, bytes) {
+                songs += 1;
+                let total: usize = [&tags.title, &tags.composer, &tags.arranger].iter().map(|text| text.chars().count()).sum::<usize>()
+                    + tags.memo.iter().map(|line| line.chars().count()).sum::<usize>();
+                assert!(total <= MAX_TOTAL_CHARS, "{total}");
+                assert!(tags.title.chars().count() <= MAX_LINE_CHARS && tags.memo.len() <= song_text::MAX_MEMO_LINES);
+                assert!(tags.search_text().chars().all(|ch| !is_unprintable(ch) || ch == '\n'));
+                let _ = tags.to_json().to_string();
+            }
+        };
+        for cut in 0..=LOFI3.len() {
+            check("m", &LOFI3[..cut]);
+        }
+        for _ in 0..4000 {
+            let length = (next() % 4000) as usize;
+            let bytes: Vec<u8> = (0..length).map(|_| next() as u8).collect();
+            check("m2", &bytes);
+        }
+        for _ in 0..12000 {
+            let mut bytes = if next() % 2 == 0 { LOFI3.to_vec() } else { LOFI5.to_vec() };
+            for _ in 0..1 + next() % 8 {
+                let index = (next() as usize) % bytes.len();
+                bytes[index] = next() as u8;
+            }
+            check("mz", &bytes);
+        }
+        // A table as long as the file, pointing at strings that never end or are all very long.
+        for fill in [0xffu8, 0x41, 0x00] {
+            let mut bytes = LOFI3.to_vec();
+            let tone_ptr = usize::from(bytes[1 + 0x18]) | usize::from(bytes[2 + 0x18]) << 8;
+            bytes.resize(song_text::PMD_SONG_MAX, fill);
+            // The memo table now at the end of the part data, with the address of the long area in every entry.
+            let table = tone_ptr + 0x40;
+            bytes[1 + tone_ptr - 4] = table as u8;
+            bytes[2 + tone_ptr - 4] = (table >> 8) as u8;
+            for entry in 0..20000 {
+                let at = 1 + table + entry * 2;
+                if at + 1 >= bytes.len() {
+                    break;
+                }
+                bytes[at] = 0x00;
+                bytes[at + 1] = 0x04;
+            }
+            check("m", &bytes);
+        }
+        // Shift_JIS of any bytes.
+        for _ in 0..3000 {
+            let length = (next() % 3000) as usize;
+            let bytes: Vec<u8> = (0..length).map(|_| next() as u8).collect();
+            let text = decode_line(&bytes, MAX_LINE_CHARS);
+            assert!(text.chars().count() <= MAX_LINE_CHARS && text == text.trim() && !text.contains("  "));
+        }
+        assert!(songs > 1000, "the fuzz must reach the table: {songs}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(60), "{:?}", started.elapsed());
+    }
+
+    #[tokio::test]
+    async fn the_description_is_made_off_the_runtime_s_threads() {
+        let dir = rag_core::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-song-tags").unwrap();
+        let path = dir.path().join("lofi3.mz");
+        std::fs::write(&path, LOFI3).unwrap();
+        let json: Value = serde_json::from_str(&describe_file("mz", &path).await.unwrap()).unwrap();
+        assert_eq!(json["song_tags"]["title"], "A Day at the Beach");
+        assert!(describe_file("m", &dir.path().join("none")).await.is_none());
+    }
+}

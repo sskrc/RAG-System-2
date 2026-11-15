@@ -245,6 +245,7 @@ pub(super) fn build_path_only_unit(filename: &str, _path: Option<&str>, modality
         "image" => "画像ファイル",
         "audio" => "音声ファイル",
         "video" => "動画ファイル",
+        "song" => "曲データ",
         _ => "ファイル",
     };
     let metadata_text = format!("{label}: {filename}");
@@ -268,6 +269,26 @@ pub(super) fn build_path_only_unit(filename: &str, _path: Option<&str>, modality
             .collect::<Vec<_>>()
             .join("\n"),
         search_role: "metadata".to_string(),
+        metadata,
+    }
+}
+
+/// A song's title, composer, arranger and memo, as one unit. The words are
+/// bounded where they are read (`song_tags`), so the unit is a few kilobytes
+/// at most.
+pub(super) fn build_song_tags_unit(filename: &str, tags: &crate::common::song_tags::SongTags) -> IndexUnit {
+    let words = tags.search_text();
+    let mut metadata = Map::new();
+    metadata.insert("input_kind".to_string(), Value::String("song".to_string()));
+    metadata.insert("song_format".to_string(), Value::String(tags.format.to_string()));
+    IndexUnit {
+        unit_type: "song_tags".to_string(),
+        modality: "song".to_string(),
+        source_text: words.clone(),
+        display_text: format!("## 曲の情報\n{words}"),
+        summary: normalize_whitespace(&words).chars().take(300).collect::<String>(),
+        search_text: format!("filename: {filename}\n{words}"),
+        search_role: "song_tags".to_string(),
         metadata,
     }
 }
@@ -1061,6 +1082,21 @@ pub(super) fn media_kind_for(row: Option<&media_types::ExtInfo>, media_metadata:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A song's words are one unit that the lexical index and the embedding
+    /// read: its title and the file's name, under a role of its own.
+    #[test]
+    fn a_song_s_words_are_a_unit_of_their_own() {
+        let tags = crate::common::song_tags::read("m", include_bytes!("../../../../../scripts/fm-audio/pmd-test/fixtures/LOFI3.M2")).unwrap();
+        let unit = build_song_tags_unit("beach.m", &tags);
+        assert_eq!((unit.unit_type.as_str(), unit.modality.as_str(), unit.search_role.as_str()), ("song_tags", "song", "song_tags"));
+        assert!(unit.search_text.contains("filename: beach.m") && unit.search_text.contains("title: A Day at the Beach"));
+        assert!(unit.search_text.contains("composer: Ian Johnson"));
+        assert_ne!(unit.unit_type, "metadata", "the one unit that carries the name stays the path-only one");
+        let named = build_path_only_unit("beach.m", None, "song");
+        assert_eq!(named.unit_type, "metadata");
+        assert!(named.source_text.starts_with("曲データ: "));
+    }
 
     /// The keyword line is a convention the model follows loosely: the label
     /// may be numbered or bolded, the separator may be Japanese or ASCII, and

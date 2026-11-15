@@ -27,6 +27,14 @@ pub enum Kind {
     Model,
     /// A Windows program: its icon is the thumbnail (`common::pe_icon`).
     Executable,
+    /// A song played by its own engine, as data (a PMD or MDX score, a VGM
+    /// register log, an NSF): FM and chip music the viewer plays in the
+    /// browser. Not audio: ffmpeg cannot play these as the viewer does (its
+    /// libgme leaves out FM's details and PMD, MDX and S98 altogether), so
+    /// the server never gives one to ffprobe, ffmpeg or the transcription,
+    /// draws no cover art and offers no conversion. The server reads only
+    /// the song's words (`song_text`). fm-music-viewer-f12-2026-11-15.md.
+    Song,
 }
 
 impl Kind {
@@ -40,6 +48,7 @@ impl Kind {
             Kind::Document => "document",
             Kind::Model => "model",
             Kind::Executable => "executable",
+            Kind::Song => "song",
         }
     }
 }
@@ -145,7 +154,7 @@ impl ExtInfo {
             Kind::Audio => Thumb::CoverArt,
             Kind::Model => Thumb::Placeholder,
             Kind::Executable => Thumb::Icon,
-            Kind::Text | Kind::Document => return None,
+            Kind::Text | Kind::Document | Kind::Song => return None,
         })
     }
 
@@ -182,6 +191,9 @@ const fn model(ext: &'static str) -> ExtInfo {
 const fn executable(ext: &'static str) -> ExtInfo {
     ExtInfo::of(ext, Kind::Executable)
 }
+const fn song(ext: &'static str) -> ExtInfo {
+    ExtInfo::of(ext, Kind::Song)
+}
 
 /// Every type the app knows, sorted by extension (a test keeps it so, and
 /// one row per extension).
@@ -213,6 +225,7 @@ pub const FORMATS: &[ExtInfo] = &[
     video("avchd").convert(),
     video("avi").photo().convert(),
     image("avif").photo().convert().magick().upscale(),
+    song("ay"),
     text("bash"),
     text("bat"),
     video("bik").convert(),
@@ -238,10 +251,12 @@ pub const FORMATS: &[ExtInfo] = &[
     image("dib").convert(),
     text("diff"),
     video("divx").convert(),
+    song("dmp"),
     image("dng").photo().convert().magick(),
     document("doc"),
     document("docx"),
     image("dpx").convert(),
+    song("dro"),
     audio("dsd").convert(),
     audio("dsf").convert(),
     audio("dts").convert(),
@@ -263,18 +278,22 @@ pub const FORMATS: &[ExtInfo] = &[
     video("flc").convert(),
     video("fli").convert(),
     video("flv").convert(),
+    song("fur"),
+    song("gbs"),
     image("gif").photo().convert().browser(),
     video("gifv").convert(),
     model("glb"),
     model("gltf"),
     text("go"),
     audio("gsm").convert(),
+    song("gym"),
     text("h"),
     video("h264").convert(),
     video("h265").convert(),
     image("hdr").photo().convert(),
     image("heic").photo().convert().magick().rotate().upscale(),
     image("heif").photo().convert().magick().rotate().upscale(),
+    song("hes"),
     video("hevc").convert(),
     text("hpp"),
     text("htm"),
@@ -297,10 +316,12 @@ pub const FORMATS: &[ExtInfo] = &[
     text("jsx"),
     image("jxl").photo().convert().magick(),
     image("jxr").photo().convert(),
+    song("kss"),
     image("ktx").photo().convert().magick(),
     image("ktx2").photo().convert().magick(),
     text("log"),
     video("m1v").convert(),
+    song("m26"),
     video("m2t").convert(),
     video("m2ts").photo().convert(),
     video("m2v").convert(),
@@ -308,14 +329,18 @@ pub const FORMATS: &[ExtInfo] = &[
     audio("m4b").convert(),
     audio("m4p").convert(),
     video("m4v").photo().convert(),
+    song("m86"),
     text("markdown"),
+    song("mbm"),
     text("md"),
+    song("mgs"),
     video("mjpeg").convert(),
     video("mjpg").convert(),
     video("mk3d").convert(),
     audio("mka").convert(),
     video("mkv").photo().convert(),
     audio("mlp").convert(),
+    song("mnd"),
     image("mng").convert(),
     audio("mod").convert(),
     video("mov").photo().convert(),
@@ -328,10 +353,14 @@ pub const FORMATS: &[ExtInfo] = &[
     video("mpe").convert(),
     video("mpeg").convert(),
     video("mpg").convert(),
+    song("mpk"),
     video("mpv").convert(),
     video("mts").photo().convert(),
     video("mxf").convert(),
     image("nef").photo().convert().magick(),
+    song("nrd"),
+    song("nsf"),
+    song("nsfe"),
     video("nsv").convert(),
     video("nut").convert(),
     model("obj"),
@@ -343,8 +372,13 @@ pub const FORMATS: &[ExtInfo] = &[
     video("ogm").convert(),
     video("ogv").photo().convert(),
     audio("oma").convert(),
+    song("opi"),
+    song("opm"),
     audio("opus").convert(),
+    song("opx"),
     image("orf").photo().magick(),
+    song("ovi"),
+    song("ozi"),
     image("pam").photo().convert().magick(),
     text("patch"),
     image("pbm").photo().convert().magick(),
@@ -384,12 +418,15 @@ pub const FORMATS: &[ExtInfo] = &[
     document("rtf"),
     image("rw2").photo().magick(),
     audio("s3m").convert(),
+    song("s98"),
+    song("sap"),
     text("scss"),
     image("sgi").convert(),
     text("sh"),
     audio("shn").convert(),
     video("smk").convert(),
     audio("snd").convert(),
+    song("spc"),
     audio("spx").convert(),
     text("sql"),
     image("sr").convert(),
@@ -398,6 +435,7 @@ pub const FORMATS: &[ExtInfo] = &[
     video("swf").convert(),
     audio("tak").convert(),
     text("tex"),
+    song("tfi"),
     image("tga").photo().convert(),
     image("tif").photo().convert().browser().rotate().upscale(),
     image("tiff").photo().convert().browser().rotate().upscale(),
@@ -410,6 +448,8 @@ pub const FORMATS: &[ExtInfo] = &[
     audio("tta").convert(),
     text("txt"),
     model("usdz"),
+    song("vgm"),
+    song("vgz"),
     video("vob").convert(),
     audio("voc").convert(),
     audio("vqf").convert(),
@@ -427,12 +467,14 @@ pub const FORMATS: &[ExtInfo] = &[
     model("x3d"),
     image("xbm").photo().convert().magick(),
     image("xcf").photo().convert().magick(),
+    song("xgm"),
     document("xls"),
     document("xlsx"),
     audio("xm").convert(),
     text("xml"),
     image("xpm").photo().convert().magick(),
     video("xvid").convert(),
+    song("y12"),
     video("y4m").convert(),
     text("yaml"),
     text("yml"),
@@ -460,8 +502,20 @@ pub struct SharedExt {
 /// - `.ts` is TypeScript (its row) or an MPEG transport stream: a video the
 ///   conversions read and the thumbnails draw a frame of. The explorer tells
 ///   them apart the same way (`mpegTsSniff.ts`, PA-319).
+/// - `.m`, `.m2` and `.mz` are a PMD song (PC-98 FM music, a `Song`) or the
+///   source text of MATLAB, Objective-C, Macaulay2 and others. By its name
+///   alone a file of these is nothing the app reads; one whose first bytes
+///   are laid out as a PMD song is the song. The explorer tells them apart
+///   the same way (`pmdSniff.ts`, fm-music-viewer-f12-2026-11-15.md). `.mdx`
+///   (Markdown + JSX or an MXDRV song) and `.syx` (a DX7 bank or any MIDI
+///   dump) are the viewer's too, but have no row here until their sniffs
+///   are written (the stages that bring those formats): a name the server
+///   cannot tell is not claimed.
 pub const SHARED: &[SharedExt] = &[
     SharedExt { ext: "abc", head: ABC_SNIFF_BYTES, sniff: is_abc_head, row: text("abc") },
+    SharedExt { ext: "m", head: crate::song_text::PMD_HEAD_BYTES, sniff: crate::song_text::looks_like_pmd, row: song("m") },
+    SharedExt { ext: "m2", head: crate::song_text::PMD_HEAD_BYTES, sniff: crate::song_text::looks_like_pmd, row: song("m2") },
+    SharedExt { ext: "mz", head: crate::song_text::PMD_HEAD_BYTES, sniff: crate::song_text::looks_like_pmd, row: song("mz") },
     SharedExt { ext: "ts", head: MPEG_TS_SNIFF_BYTES, sniff: is_mpeg_ts_head, row: video("ts").convert() },
 ];
 
@@ -869,6 +923,57 @@ mod tests {
         assert_eq!(content_type_for_name("song.abc"), "text/vnd.abc");
     }
 
+    /// A song (FM and chip music, played by the viewer's own engines) is data
+    /// to every reader the server has: ffprobe, ffmpeg, the transcription, the
+    /// cover art, the conversions and the chat's media tools take audio and
+    /// video only, and none of them plays PMD or MDX the way the viewer does
+    /// (fm-music-viewer-f12-2026-11-15.md).
+    #[test]
+    fn a_song_is_data_to_every_reader() {
+        let songs: Vec<&ExtInfo> = FORMATS.iter().filter(|row| row.kind == Kind::Song).collect();
+        assert!(songs.len() >= 30, "{}", songs.len());
+        for row in &songs {
+            assert!(!row.convert_in && !row.photo && !row.is_text(), "{row:?}");
+            assert_eq!((row.thumb(), row.av_kind(), media_kind_for_extension(row.ext)), (None, None, None), "{row:?}");
+            assert!(!may_have_thumbnail(row.ext) && !conversion_extensions_map().contains_key(row.ext), "{row:?}");
+            assert!(!is_text_extension(row.ext) && !is_document_extension(row.ext), "{row:?}");
+            // Served as a file, never as media a browser or a mount would play.
+            let mime = content_type_for_name(&format!("song.{}", row.ext));
+            assert!(!["audio/", "video/", "image/"].iter().any(|kind| mime.starts_with(kind)), "{} is served as {mime}", row.ext);
+        }
+        assert_eq!(ext_info_for_name("Stage1.VGM").map(|row| row.kind), Some(Kind::Song));
+        assert_eq!(Kind::Song.as_str(), "song");
+    }
+
+    /// `.m`, `.m2` and `.mz`: a PMD song by its bytes, nothing by its name.
+    /// `.mdx` and `.syx` are not claimed at all until their sniffs exist.
+    #[test]
+    fn a_pmd_song_is_told_from_the_sources_that_share_its_extension() {
+        const LOFI3: &[u8] = include_bytes!("../../../../scripts/fm-audio/pmd-test/fixtures/LOFI3.M2");
+        let matlab = b"% plot\nx = linspace(0, 1);\nplot(x, x.^2);\n";
+        for extension in crate::song_text::PMD_EXTENSIONS {
+            assert!(shared(extension).is_some(), "{extension}");
+            assert_eq!(ext_info(extension), None, "{extension} is nothing by its name");
+            assert_eq!(head_needed(extension), crate::song_text::PMD_HEAD_BYTES);
+            assert_eq!(classify(extension, LOFI3).map(|row| (row.kind, row.ext)), Some((Kind::Song, extension)));
+            assert_eq!(classify(extension, matlab), None, "{extension}");
+            assert_eq!(classify(extension, b""), None);
+            assert!(!may_have_thumbnail(extension) && !is_text_extension(extension));
+            assert_eq!(ext_rows(extension).filter_map(ExtInfo::av_kind).count(), 0);
+        }
+        assert_eq!(classify("M", LOFI3).map(|row| row.kind), Some(Kind::Song), "any case");
+        // A song cut after its first 64 KiB is not one (the engine takes none).
+        assert_eq!(classify("m", &vec![0u8; crate::song_text::PMD_HEAD_BYTES]), None);
+        for extension in ["mdx", "syx", "bgm", "dmf", "pmd", "pps", "imf"] {
+            assert!(ext_info(extension).is_none_or(|row| row.kind != Kind::Song), "{extension}");
+            assert!(ext_rows(extension).all(|row| row.kind != Kind::Song), "{extension}");
+        }
+        // Every shared row of a song is a PMD extension the text is read for.
+        for row in SHARED.iter().map(|shared| &shared.row).filter(|row| row.kind == Kind::Song) {
+            assert!(crate::song_text::reads_text(row.ext), "{row:?}");
+        }
+    }
+
     /// What each flag means holds for its rows: a photo is an image or a
     /// video, a conversion reads media, ImageMagick and the browser are
     /// about images, the rotation and the upscaler about photos.
@@ -883,7 +988,7 @@ mod tests {
             assert!(!row.rotate || (row.photo && row.kind == Kind::Image), "{row:?}");
             assert!(!row.upscale_in || (row.photo && row.kind == Kind::Image), "{row:?}");
             assert!(!row.textual || row.kind == Kind::Image, "{row:?}");
-            assert_eq!(row.thumb().is_some(), !matches!(row.kind, Kind::Text | Kind::Document), "{row:?}");
+            assert_eq!(row.thumb().is_some(), !matches!(row.kind, Kind::Text | Kind::Document | Kind::Song), "{row:?}");
         }
     }
 

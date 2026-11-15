@@ -153,6 +153,7 @@ pub(super) async fn process_ingestion(
         FileClass::Image => build_image_modality(&ctx, &mut precomputed).await,
         FileClass::Text => build_text_modality(&ctx).await,
         FileClass::Document => build_document_modality(&ctx).await,
+        FileClass::Song => build_song_modality(&ctx).await,
         FileClass::Video | FileClass::Audio | FileClass::Other => {
             build_media_modality(&ctx, plan, &mut precomputed).await
         }
@@ -893,6 +894,44 @@ pub(super) async fn build_document_modality(ctx: &IngestionContext<'_>) -> Modal
             }
         }
     };
+    Some(ModalityOutcome { units, stage })
+}
+
+/// A song (`media_types::Kind::Song`): its name, and where the server reads
+/// them its title, composer and memo, so that the full-text search finds a
+/// song by what its author wrote in it. No model runs: the words are read
+/// from the file's first bytes by `song_tags`, which takes at most
+/// `PMD_HEAD_BYTES` of them (a longer file is not one the engine plays, and
+/// has no words here). fm-music-viewer-f12-2026-11-15.md.
+pub(super) async fn build_song_modality(ctx: &IngestionContext<'_>) -> ModalityResult {
+    let IngestionContext { backend, task_id, file_uuid, filename, path, ext, .. } = *ctx;
+    let stage = "song_tags";
+    let mut units = vec![build_path_only_unit(filename, Some(path), "song")];
+    if rag_core::song_text::reads_text(ext) {
+        let fetched = backend
+            .get_bytes_prefix(&format!("files/{file_uuid}"), Duration::from_secs(60), rag_core::song_text::PMD_HEAD_BYTES)
+            .await;
+        let note = match fetched {
+            Ok(Some((bytes, _, _))) => match crate::common::song_tags::read(ext, &bytes) {
+                Some(tags) if !tags.is_empty() => {
+                    units.push(build_song_tags_unit(filename, &tags));
+                    format!("format={}; text_chars={}", tags.format, tags.search_text().chars().count())
+                }
+                Some(_) => "the song has no words".to_string(),
+                None => "not a song this server reads".to_string(),
+            },
+            Ok(None) => {
+                log_index_event(backend, "ERROR", Some(file_uuid), Some(filename), Some(path), Some(task_id), Some(stage), 1, Some("failed to fetch the song's first bytes"))
+                    .await;
+                return None;
+            }
+            Err(error) => {
+                log_index_event(backend, "ERROR", Some(file_uuid), Some(filename), Some(path), Some(task_id), Some(stage), 1, Some(&error)).await;
+                return None;
+            }
+        };
+        log_index_event(backend, "SONG_TAGS", Some(file_uuid), Some(filename), Some(path), Some(task_id), Some(stage), 0, Some(&note)).await;
+    }
     Some(ModalityOutcome { units, stage })
 }
 

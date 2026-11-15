@@ -31,19 +31,27 @@ async fn run_probe(command: Converter) -> Option<std::process::Output> {
 
 /// The tool that describes a file by its type's row
 /// (`media_types::FORMATS`): ffprobe for audio and video, exiftool for an
-/// image. The two had lists of their own, and missed formats the converter
+/// image, the server's own reader for a song's words (`song_tags`). The
+/// first two had lists of their own, and missed formats the converter
 /// read (a `.mpc`, a `.qoi`) while probing every TypeScript file as a
 /// transport stream (architecture-review-ext-info-2026-10-18.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Probe {
     Ffprobe,
     Exiftool,
+    /// A song's title, composer and memo, read from its first bytes
+    /// (fm-music-viewer-f12-2026-11-15.md). Never ffprobe: a song is not
+    /// audio to the server.
+    SongTags,
 }
 
 fn probe_for(row: Option<&crate::common::media_types::ExtInfo>) -> Option<Probe> {
     match row?.kind {
         crate::common::media_types::Kind::Audio | crate::common::media_types::Kind::Video => Some(Probe::Ffprobe),
         crate::common::media_types::Kind::Image => Some(Probe::Exiftool),
+        // Only the types whose words the server reads: the others (MDX, KSS,
+        // VGM...) are claimed by name and have nothing to describe yet.
+        crate::common::media_types::Kind::Song if rag_core::song_text::reads_text(row?.ext) => Some(Probe::SongTags),
         _ => None,
     }
 }
@@ -95,7 +103,12 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
         }
     }
 
-    // 3. Archives (ZIP) for Gerber or other custom zip-based formats
+    // 3. A song's words, read here from its first 64 KiB.
+    if probe == Some(Probe::SongTags) {
+        return crate::common::song_tags::describe_file(&ext, path).await;
+    }
+
+    // 4. Archives (ZIP) for Gerber or other custom zip-based formats
     if ext == "zip" {
         // Scanning every entry is synchronous file I/O, so it belongs on the
         // blocking pool rather than a runtime worker thread.
@@ -269,6 +282,43 @@ mod tests {
             ["src/services/media_metadata.rs", "src/workers/media_metadata_event_worker.rs"],
             "{found:?}"
         );
+    }
+
+    /// A song is described by the server's own reader and by nothing else:
+    /// not ffprobe (it is not audio to the server), and only the types whose
+    /// words are read (fm-music-viewer-f12-2026-11-15.md).
+    #[test]
+    fn a_song_is_described_by_its_words_only() {
+        use crate::common::media_types::ext_rows;
+        let probe = |extension: &str| ext_rows(extension).find_map(|row| probe_for(Some(row)));
+        for extension in ["m", "m2", "mz"] {
+            assert_eq!(probe(extension), Some(Probe::SongTags), "{extension}");
+            assert!(extraction_does_work(&format!("song.{extension}")));
+        }
+        for extension in ["vgm", "s98", "kss", "nsf", "m26", "mdx", "syx"] {
+            assert_eq!(probe(extension), None, "{extension}");
+            assert!(!extraction_does_work(&format!("song.{extension}")), "{extension}");
+        }
+        assert_eq!(probe("mp3"), Some(Probe::Ffprobe));
+    }
+
+    #[tokio::test]
+    async fn a_pmd_song_s_words_are_its_description_and_a_matlab_script_has_none() {
+        const LOFI5: &[u8] = include_bytes!("../../../../scripts/fm-audio/pmd-test/fixtures/LOFI5.M2");
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-song-meta").unwrap();
+        let song = dir.path().join("rain.m");
+        std::fs::write(&song, LOFI5).unwrap();
+        let json: Value = serde_json::from_str(&extract_metadata(&song, "rain.m").await.unwrap()).unwrap();
+        assert_eq!(json["song_tags"]["title"], "Rainy Day");
+        assert_eq!(json["song_tags"]["composer"], "Ian Johnson");
+        assert!(json.get("format").is_none() && json.get("streams").is_none(), "not an ffprobe object");
+        let script = dir.path().join("plot.m");
+        std::fs::write(&script, "x = linspace(0, 1);\nplot(x, x.^2);\n").unwrap();
+        assert_eq!(extract_metadata(&script, "plot.m").await, None);
+        // Claimed by name, and nothing to describe yet.
+        let vgm = dir.path().join("a.vgm");
+        std::fs::write(&vgm, b"Vgm \x00\x00\x00\x00").unwrap();
+        assert_eq!(extract_metadata(&vgm, "a.vgm").await, None);
     }
 
     fn entries(names: &[&str]) -> Option<Vec<String>> {

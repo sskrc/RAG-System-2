@@ -1596,6 +1596,7 @@ fn localized_search_role_label(payload: &Value) -> String {
         "text_chunk" | "text" | "body" => "本文",
         "media_transcript" | "transcript" => "文字起こし",
         "summary" => "要約",
+        "song_tags" => "曲の情報",
         other => other,
     }
     .to_string()

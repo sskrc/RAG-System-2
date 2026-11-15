@@ -16,6 +16,10 @@ pub(super) enum FileClass {
     Document,
     Video,
     Audio,
+    /// FM and chip music a viewer plays as data (`media_types::Kind::Song`):
+    /// not audio, so no transcription; indexed by its name and, where the
+    /// server reads them, its title, composer and memo.
+    Song,
     /// Indexed by its name and path only.
     Other,
 }
@@ -30,6 +34,7 @@ impl FileClass {
             media_types::Kind::Image if row.photo => Some(Self::Image),
             media_types::Kind::Text => Some(Self::Text),
             media_types::Kind::Document => Some(Self::Document),
+            media_types::Kind::Song => Some(Self::Song),
             _ => None,
         }
     }
@@ -52,7 +57,7 @@ impl FileClass {
             Self::Image => Some(StageMedia::Image),
             Self::Video => Some(StageMedia::Video),
             Self::Audio => Some(StageMedia::Audio),
-            Self::Text | Self::Document | Self::Other => None,
+            Self::Text | Self::Document | Self::Song | Self::Other => None,
         }
     }
 
@@ -122,7 +127,7 @@ fn takes(class: FileClass) -> &'static [Stage] {
         FileClass::Image => &[Stage::Caption, Stage::Ocr],
         FileClass::Video => &[Stage::Caption, Stage::Transcription],
         FileClass::Audio => &[Stage::Transcription],
-        FileClass::Text | FileClass::Document | FileClass::Other => &[],
+        FileClass::Text | FileClass::Document | FileClass::Song | FileClass::Other => &[],
     }
 }
 
@@ -159,6 +164,15 @@ mod tests {
         assert_eq!(FileClass::by_row(row("ts")), Some(FileClass::Text), "TypeScript, by its name");
         assert_eq!(FileClass::by_row(row("pdf")), Some(FileClass::Document));
         assert_eq!(FileClass::by_row(row("m4a")), None);
+        // A song is not audio: no transcription, and its media metadata is not asked for.
+        for extension in ["vgm", "s98", "m26", "nsf"] {
+            assert_eq!(FileClass::by_row(row(extension)), Some(FileClass::Song), "{extension}");
+        }
+        assert!(stages_for(FileClass::Song, &[RagStage { stage: Stage::Transcription, served: true }]).is_empty());
+        assert_eq!(FileClass::Song.stage_media().map(|_| ()), None);
+        assert_eq!(FileClass::Song.media_kind(), None);
+        // `.m` is a song by its first bytes only; by its name it is not even read as text.
+        assert_eq!(FileClass::by_row(row("m")), None);
         let video = serde_json::json!({"media_type": "video"});
         assert_eq!(FileClass::by_media("clip", None, Some(&video)), FileClass::Video, "a video with no extension");
         assert_eq!(FileClass::by_media("README", None, None), FileClass::Text);

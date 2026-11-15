@@ -9,14 +9,14 @@ import { hasServerThumbnail } from '../fileUtils';
 
 const rust = backendSource('core/src/media_types.rs');
 
-/** The kinds whose rows get a thumbnail (`ExtInfo::thumb`): not text, not documents. */
+/** The kinds whose rows get a thumbnail (`ExtInfo::thumb`): not text, not documents, not songs. */
 const DRAWN = new Set(['image', 'video', 'audio', 'model', 'executable']);
 
 /** Every row of `FORMATS`: `kind("ext")...`, one per extension. */
-const rows = [...rust.matchAll(/^\s+(image|video|audio|text|document|model|executable)\("([^"]+)"\)/gm)]
+const rows = [...rust.matchAll(/^\s+(image|video|audio|text|document|model|executable|song)\("([^"]+)"\)/gm)]
     .map((m) => ({ kind: m[1], ext: m[2] }));
 
-/** The rows a file's first bytes can make an extension (`SHARED`): `.abc` as a score, `.ts` as a transport stream. */
+/** The rows a file's first bytes can make an extension (`SHARED`): `.abc` as a score, `.ts` as a transport stream, `.m` (and `.m2`, `.mz`) as a PMD song. */
 const shared = [...rust.matchAll(/SharedExt \{ ext: "([^"]+)",[\s\S]*?row: (\w+)\(/g)]
     .map((m) => ({ kind: m[2], ext: m[1] }));
 
@@ -30,7 +30,15 @@ describe('server thumbnail extensions', () => {
     it('reads the Rust tables (parser health)', () => {
         // A parser that silently finds nothing would make the next test agree with an empty copy.
         expect(rows.filter((row) => row.kind === 'executable').map((row) => row.ext)).toEqual(['exe']);
-        expect(shared).toEqual([{ kind: 'text', ext: 'abc' }, { kind: 'video', ext: 'ts' }]);
+        expect(shared).toEqual([
+            { kind: 'text', ext: 'abc' },
+            { kind: 'song', ext: 'm' },
+            { kind: 'song', ext: 'm2' },
+            { kind: 'song', ext: 'mz' },
+            { kind: 'video', ext: 'ts' },
+        ]);
+        // A song is data: the server draws nothing for it (the DRAWN set above has no `song`).
+        expect(rows.filter((row) => row.kind === 'song').length).toBeGreaterThanOrEqual(30);
         expect(serverExtensions().size).toBeGreaterThan(150);
     });
 

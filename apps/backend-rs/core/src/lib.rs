@@ -33,6 +33,7 @@ pub mod process;
 pub mod scratch;
 pub mod settings;
 pub mod setup_constants;
+pub mod song_text;
 pub mod text_tokens;
 pub mod tool_policy;
 pub mod transcription;

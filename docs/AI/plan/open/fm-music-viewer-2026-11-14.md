@@ -287,7 +287,7 @@ PMD の `.ppc` `.p86` `.pzi` `.pps`、FMP の `.pvi` `.pzi`、MDX の `.pdx` は
 | F9 | MUCOM88・FMP7・MNDRV/NRD: **ライセンスの判断が先** (Open MUCOM88 は CC BY-NC-SA で、GPL 系の許しの外。kuma4649 の C# 移植は GPL-3 で WASM にしにくい) | F2, F5 | ★ |  |
 | F10 | Furnace `.fur` と DefleMask `.dmf`: **まず実現性を測る** (`furnace` のエンジンを GUI 抜きでビルドできるか。公開された Web 版・ライブラリは見つからない)。測って無理なら「行わない」と理由を書いて閉じる。`.dmf` は両方の行に `sniff` を持たせる | F2, F5 | ★ |  |
 | F11 | 音色ファイルのビューア (`.opm` `.tfi` `.dmp` `.y12` と DX7 の `.syx`): 表示だけ (試聴は任意)。`ym-voice` の考え方 (ISC) と vgm2x の表 | F2c |  |  |
-| F12 | バックエンド: `FORMATS` の行・`Kind` の判断・ヘッダのパーサ (曲名・作曲者・メモ。Shift_JIS)・rich metadata・サムネイルなし | F1 | ★ |  |
+| F12 | バックエンド: `FORMATS` の行・`Kind` の判断・ヘッダのパーサ (曲名・作曲者・メモ。Shift_JIS)・rich metadata・サムネイルなし | F1 | ★ | **F12 (PMD のタグ・拡張子の行): 実装済み・コミット待ち** (新しい `Kind::Song`・記録 `fm-music-viewer-f12-2026-11-15.md`) |
 | F13 | 試験と検証 (全体): 本番ビルドの CSP の下で開く・ゴールデンの PCM・壊したファイルの試験・CDP の画面検証・実機 (HTTPS) の聴き取りの手順・番人 (§3.4 の①〜⑤)・docs/frontend-preview.md の表と説明・`prs/` | F2〜(実装した最後の段) | ★ |  |
 
 F2 は親の行で、F2a〜F2e の全部が ✅ になったら ✅ にする。F2 の中は上の順に並べず、依存の欄に従う。
