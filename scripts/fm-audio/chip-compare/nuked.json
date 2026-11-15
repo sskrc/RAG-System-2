@@ -1,0 +1,12 @@
+{
+ "name": "Nuked-OPN2",
+ "repo": "https://github.com/nukeykt/Nuked-OPN2",
+ "commit": "335747d78cb0abbc3b55b004e62dad9763140115",
+ "tarball_url": "https://github.com/nukeykt/Nuked-OPN2/archive/335747d78cb0abbc3b55b004e62dad9763140115.tar.gz",
+ "sha256": "99d68a8c0d9fd456ac71158358a3aa0a96e2669384530203e71a6c6fc26f7ff0",
+ "license": "LGPL-2.1-or-later",
+ "license_file": "LICENSE",
+ "copyright": "Copyright (C) 2017-2022 Alexey Khokholov (Nuke.YKT)",
+ "why_not_in_engines_json": "A measuring reference only: it is not built into any engine, nothing of it is in the tree or in a bundle, so it has no row in engines.json, notices.json or licenses/. If it ever goes into an engine, it needs all three.",
+ "license_sha256": "20c17d8b8c48a600800dfd14f95d5cb9ff47066a9641ddeab48dc54aec96e331"
+}

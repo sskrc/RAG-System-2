@@ -313,3 +313,25 @@ node scripts/fm-audio/sniff-measure.mjs --ext m ~/some/source/tree   # `.m` の�
 ```
 
 `source-probe` は e2e の模擬 API (`apps/frontend-web/e2e/lib.mjs` の `mockApi`) の上で、**ファイル一覧から曲を開く**: 付属ファイルの 3 つの綴り・見つからない・名前が不正・大きすぎる・ROM の 5 通り・`.m` の判別・「このプレイヤーについて」(ふつう・取れない・別のファイル・敵意のある `notices.json`)・短い窓と狭い窓の配置・次のファイルへ進む・共有 (フォルダと 1 ファイル)。書き込みはなく、`relative` の経路はサーバーと同じ大文字小文字の区別で答える。メモリ上の tmpfs でなく、ディスクに置いた写しで流すこと。
+
+## チップの核の比較 (F2e-1)
+
+PMD・FMP が使うチップの核 (今は 98fmplayer の libopna) を、同じレジスタ列で ymfm と、基準の Nuked-OPN2 (FM だけ) と比べる道具。**エンジンの WASM は変えない**。何が分かったかは [調査](AI/research/open/fm-chip-cores-2026-11-15.md)、核をどう選ぶかは [方針](AI/plan/open/fm-chip-core-choice-2026-11-15.md)、何を作ったかは [記録](AI/prs/fm-music-viewer-f2e1-2026-11-14.md)。置き場は `scripts/fm-audio/chip-compare/`。
+
+### 手で流す (CI には載せない)
+
+```bash
+python3 -I scripts/fm-audio/chip-compare/chipcompare.py prepare    # 固定した上流 3 つ (98fmplayer・ymfm はリポジトリの tarball、Nuked-OPN2 は nuked.json の commit を GitHub から) の sha256 を検めて展開・パッチ・gcc/g++ で 3 つの道具を作る
+python3 -I scripts/fm-audio/chip-compare/chipcompare.py selftest   # ドライバが golden.json の PCM になる・ymfm でリズム ROM が復号どおりに鳴る
+python3 -I scripts/fm-audio/chip-compare/chipcompare.py check      # libopna と ymfm の全場面 (約 1 分半) を expected/summary.json と突き合わせる
+python3 -I scripts/fm-audio/chip-compare/chipcompare.py check3     # FM だけを Nuked も入れた 3 つで (約 1 分半) expected/nuked-summary.json と
+python3 -I scripts/fm-audio/chip-compare/chipcompare.py check --metrics-only   # PCM のハッシュの違いを差にしない (別の CPU・libm・NumPy で)
+python3 -I scripts/fm-audio/chip-compare/chipcompare.py run --case lofi3 --out /somewhere/lofi3.json   # 1 つだけ。`cases` が名前の一覧
+python3 -I scripts/fm-audio/chip-compare/chipcompare.py versions   # 期待値を作ったツールの版 (gcc・g++・node・python・libc・NumPy)
+python3 -I -m unittest discover -s scripts/tests -p "test_fm_chip_compare.py"
+```
+
+- **作業の場所**: 上流の展開・ビルド・PCM は `$FM_CHIP_COMPARE_WORK` (既定 `~/.cache/fm-chip-compare`。**ディスク**に置く。`/tmp` はメモリ上の tmpfs の機械がある) に作る。ツリーに入るのは道具・場面・期待値 (PCM のハッシュと数値の JSON) だけ。Nuked-OPN2 (LGPL-2.1+) は**ツリーにも束にも入れない** (`nuked.json` が commit・tarball の sha256・ライセンス文の sha256 だけを持ち、作業の場所に取る)。
+- **流れ**: 曲は `libopna-tool dump` が PMD のドライバを libopna の上で回し、書いたレジスタ (フレーム・レジスタ・値) を `fm-rtrace 1` のテキストに書く。場面は `scenes.py` が手書きする。同じ列を `libopna-tool render`・`ymfm-tool`・`nuked-tool` が PCM にし、`analyze.py` (NumPy) が数値にする。ミュートの代わりに、トレースから他のパート・他のチャンネルのキー ON を除く (どの核にも同じ物が渡る)。
+- **ymfm の設定**: `OPN_FIDELITY_MAX`・FM は 18 回の繰り返しの先頭・SSG は 249.6 kHz の源を Kaiser の sinc で 55466.67 Hz へ・SSG の利得 0.2・**書き込みごとに 24 出力サンプル (24 µs: ymfm の busy の長さ) chip を進める**。**Nuked の設定**: YM3438 のモード・OPNA のレジスタを OPN2 のポート 0/1 に写す (0x100 以降はポート 2/3。FM のレジスタだけ)・24 サイクルが 1 フレーム (7987200 Hz なら 55466.67 Hz。変換なし)・書き込みごとに 32 サイクル (同じ 24 µs)・利得 16/3 (9 ビットの DAC を libopna の大きさに)。書き込みの時間を外す (`FM_CHIP_COMPARE_GAP=0`・`FM_CHIP_COMPARE_NUKED_GAP=4`) と、キー OFF の直後に同じフレームでキー ON を書く曲 (LOFI3) の音が ymfm でも Nuked でも欠ける。
+- **試験**: `scripts/tests/test_fm_chip_compare.py`。トレースの形式・フィルタ・場面の同一性・`analyze.py` の指標ごとの値 (NumPy があれば)・3 つの道具が要る確認 (ツールをビルドしてあれば)。**CI の `unittest discover` には NumPy も道具も無いので、そのぶんは skip され、実行の最初に標準エラーへ「skip した・理由」を 1 行出す**。CI に `prepare` と NumPy の段を足さない理由: 3 つの上流の取得 (Nuked は GitHub から) と gcc・g++ が要り、`check` と `check3` で約 3 分、PCM のハッシュは SSG の経路が `sin`・`sqrt`・`lrint` を使うので CPU と libm で変わりうる。道具の目的は核を選ぶ判断の証拠で、日々の回帰の番ではない (GitHub Actions は課金で動かないので、上の手順を手で流す)。

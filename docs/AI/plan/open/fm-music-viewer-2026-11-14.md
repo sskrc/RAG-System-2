@@ -278,7 +278,7 @@ PMD の `.ppc` `.p86` `.pzi` `.pps`、FMP の `.pvi` `.pzi`、MDX の `.pdx` は
 | F2b | Worker / AudioWorklet / MessageChannel / `epoch` / `PlaybackAnchor` の共有化 / 無音の仮の時計 / dev の表示 | F0, F2a | ★ | ✅ 2026-11-14 (RAG-System `c2cd3019`。レビュー役の指摘 A1〜A8 と試験の穴を直した。vitest 2,001 件・変異 66 件中 64 件が落ち (残り 2 件は等価)・実ブラウザ `player-probe` 76/76。**Safari/iOS の 55467 Hz・`resume()` の自動再生規則・エンジン URL の版・CI の `ensure` は F2c 以降**。記録は `fm-music-viewer-f2b-2026-11-14.md`) |
 | F2c | 画面 (§3.7)・`palette.ts`・i18n (`preview.fmMusic.*`)・テーマ・スマホ・ショートカット・`.vw-*` | F2a, F2b |  | ✅ 2026-11-14 (RAG-System `585b7a9b`・`7ef15b8a`・レビュー役の指摘を直した `3fefc393`。vitest 257 ファイル・2,221 件・変異 34+65 件が落ちる・実ブラウザ `viewer-probe` 160/160・`player-probe` 76/76。リズム ROM はページが検めてから渡す。フォントは東雲の原文 (Public Domain) を確かめたうえで使わず自前の 5×7。**「このプレイヤーについて」の欄は未実装で F2d の ✅ の条件**。記録は `fm-music-viewer-f2c-2026-11-14.md`) |
 | F2d | `fmEngines.ts` のレジストリ・`Registry.tsx` の 1 行・`companions` と `relative` API・`.m` の `sniff`・付属が無いときの表示 | F1, F2a |  | ✅ 2026-11-14 (RAG-System `ce2d8ec9`・レビュー役の指摘を直した `575da62d`。vitest 266 ファイル・2,388 件・変異 84+35 件が落ちる・`source-probe`・`viewer-probe` 160/160・`player-probe` 76/76。`.m` の sniff は MC のソースで裏付け (取りこぼすのは OPL と FM Towns 版だけ)。**`.m2`・`.mz` は Macaulay2 のソースと衝突するので共有に直した**。付属ファイル・利用者のリズム ROM・「このプレイヤーについて」の欄を実装。記録は `fm-music-viewer-f2d-2026-11-14.md`) |
-| F2e | チップの選び: libopna (BSD-2) と ymfm (BSD-3) の**同じレジスタ列での比較**・LFO/SSG-EG の有無・SSG の作り方・PMD の欠けのパッチ (PPS・P86・PPZ8・外部音色)。比べた結果で**採るチップの核を決める** (決めるまでは libopna) | F2a, F4 | ★ |  |
+| F2e | チップの選び: libopna (BSD-2) と ymfm (BSD-3) の**同じレジスタ列での比較**・LFO/SSG-EG の有無・SSG の作り方・PMD の欠けのパッチ (PPS・P86・PPZ8・外部音色)。比べた結果で**採るチップの核を決める** (決めるまでは libopna) | F2a, F4 | ★ | F2e-1 済み (比較の道具と測定・コミット済み: 記録 `fm-music-viewer-f2e1-2026-11-14.md`・事実 `fm-chip-cores-2026-11-15.md`)。**核の選びは方針 `fm-chip-core-choice-2026-11-15.md` で親が決める**。F2e-2 (PMD の欠け) は未 |
 | F3 | FMP (`.opi` `.ovi` `.ozi`・`.pvi`/`.pzi`)。F2 のエンジンの行を足すだけ。FM 25 バイト・SSG 6 バイトの音色表 | F2 |  |  |
 | F5 | VGM/VGZ・S98・GYM・DRO (libvgm): コアを**チップごとに選ぶ** (OPN2→Nuked など。原音に近い順)・**YM2608 の ROM の表を自作のイメージに差し替えるパッチ**・レジスタから音色の再構成・`.vgz` の展開 | F0, F1, F4 | ★ |  |
 | F6 | MDX (`.mdx` + `.pdx`、mdxmini): `sniff`・PDX の付属・OPM の音色の再構成・YM2151 のコアの比較 (mdxmini 自前と Nuked-OPM) | F2 |  |  |
@@ -333,8 +333,8 @@ F3・F5〜F8 は F2 のエンジンの契約 (§3.2) を満たす別の WASM を
 | **本番の CSP の下で AudioWorklet のモジュールと、WASM を持つ Worker が動くか**。`/libs/` の応答に Caddy がどの CSP を付けるか (worker にはそのスクリプトの応答の CSP が効く) | F0 | 動かなければ `/libs/fm-audio/` の応答の CSP を Caddy の規則に足す (STEP の先例)。`-sDYNAMIC_EXECUTION=0` で足りるはず |
 | `relative` API が**大文字小文字を区別するか** | F2d | 区別するなら §3.6 の試す順を使う。区別しないなら 1 回で足りる |
 | `.m` の `sniff` の**誤判定と取りこぼし** (実ファイルの束と、MATLAB/Objective-C のテキスト) | F2d | 誤判定が出れば構造の検査を厳しくする。取りこぼしが多ければ「`.m` は claim しない」に戻す |
-| 98fmplayer の**ドライバとチップの結び目** (レジスタ書き込みの口が libopna 固定か、ymfm に差し替えられるか) | F2a・F2e | 固定なら F2e の比較は、ドライバの出す S98 を別のコアに流す形でしか行えず、ドライバの内側のチップの置き換えは**パッチ**の仕事になる |
-| libopna が **ハードウェア LFO・SSG-EG に未対応** (調査 §3)。ymfm は持つ。聞こえる差がどれだけか | F2e | ymfm に替えるか、libopna に LFO を足すか、そのままか |
+| 98fmplayer の**ドライバとチップの結び目** (レジスタ書き込みの口が libopna 固定か、ymfm に差し替えられるか) | F2a・F2e | 固定なら F2e の比較は、ドライバの出す S98 を別のコアに流す形でしか行えず、ドライバの内側のチップの置き換えは**パッチ**の仕事になる。**F2e-1 で確かめた: 固定ではない** (関数ポインタ 4 つ。差し替えはグルーの書き直し。下の「F2e-1 の結果」) |
+| libopna が **ハードウェア LFO・SSG-EG に未対応** (調査 §3)。ymfm は持つ。聞こえる差がどれだけか | F2e | ymfm に替えるか、libopna に LFO を足すか、そのままか。**F2e-1 で確かめた: 未対応は事実で、差は大きい (AMS 3 で平均 −4.5 dB・SSG-EG で ±9 dB と包絡の形)。基準の Nuked-OPN2 に近いのは ymfm** (`fm-chip-cores-2026-11-15.md`)。ただし 98fmplayer のドライバは SSG-EG の処理を持たず、LFO を使う曲の頻度は測れていない |
 | `renderTo` の**高速に進める速さ** (シークの待ち時間) | F2a | 遅ければ途中の状態を節目ごとに保存する (チェックポイント) 作りにする |
 | COOP/COEP を RAG-System の Caddy が出しているか | F0 | この設計は SharedArrayBuffer を使わないので結果は設計を変えない (記録のため) |
 | `98fmplayer` の**各サブディレクトリのライセンス** (フォント・`tonedata`・`libopna`・`fmdriver`) と、再サンプルのライブラリの原文 | F0・F2a | 異なる条件があれば `engines.json` に別の行を作り、画面にも出す |
@@ -345,6 +345,13 @@ F3・F5〜F8 は F2 のエンジンの契約 (§3.2) を満たす別の WASM を
 | MUCOM88 の取れるドライバとライセンス | F9 | 行うか行わないか |
 | FMDSP の配布物の中の文書・Windows 版の有無・画面の細部 | F2c | 画面の配置の細部。無くても §3.7 で決められる |
 | 98fmplayer・pmdmini-rs などの**実機との差の客観的な比較**は見つからず | F2e | 比較は同じレジスタ列を別のコアに流して行い、実機との差は主張しない |
+
+**F2e-1 の結果 (2026-11-15。事実は [fm-chip-cores-2026-11-15.md](../../research/open/fm-chip-cores-2026-11-15.md)・選択肢は [fm-chip-core-choice-2026-11-15.md](fm-chip-core-choice-2026-11-15.md)・記録は [fm-music-viewer-f2e1-2026-11-14.md](../../prs/fm-music-viewer-f2e1-2026-11-14.md))** と、**設計との食い違い 4 点**:
+
+1. **結び目は固定でない** (上の §8 の行を直した): ドライバが libopna に結ぶのは `fmdriver_work` の関数ポインタ 4 つ (`opna_writereg`・`opna_readreg`・`opna_status`・`driver_opna_interrupt`) だけで、libopna に結ぶのは `common/fmplayer_work_opna.c` の 64 行。差し替えは「パッチ」ではなくグルーの書き直し。
+2. **§6 の F2e の指示「98fmplayer が書き出す S98」**: 98fmplayer に S98 を書き出す口は無い (`libopna/s98gen.c` は S98 を読んで鳴らす側)。道具は自分のトレース形式 (フレーム・レジスタ・値) を `libopna-tool.c` の `dump` で作る。
+3. **ymfm の README の主張**: 「YM2608 を実機のダイ写真から解析した正確なエミュレーション」という文は README に無い。README は「100% のデジタル精度は目標でない・精度が要れば Nuked などの decap ベースを使え」と書き、`GeneralInfo.md` は Nuked と Exodus との照合 (OPN2 が主) を挙げる。ymfm の精度は OPNA の実機の基準にならない。
+4. **記録の置き場**: 事実は research・判断は plan・変更は prs に分けた (§7 の規約どおり。F2e-1 の最初の記録は 1 つにまとめていた)。
 
 **F0 の実測 (2026-11-14。記録は [fm-music-viewer-f0-2026-11-14.md](../../prs/fm-music-viewer-f0-2026-11-14.md)、手順は docs/fm-audio.md)**:
 本番の CSP (`script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:`) の下で、同じオリジンの module Worker (Emscripten の ES モジュール `-sDYNAMIC_EXECUTION=0`) の WASM と、AudioWorklet のモジュールが**動く**。
