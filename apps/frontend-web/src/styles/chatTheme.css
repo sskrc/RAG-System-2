@@ -6,7 +6,7 @@
  * without this file it would paint itself in its own dark and light, not in
  * RAG-System's. This is the app's side of that contract: every one of the 48
  * takes the value the app's token of the same role has, in the theme the app is
- * in (docs/chat-ui-theming.md of the chat, the table of the 48; chatTheme.test.ts
+ * in (chat-ui-theming.md in the docs of the ai-chat repository, the table of the 48; chatTheme.test.ts
  * holds this list to the chat's `CHAT_COLORS` and to tokens.css).
  *
  * `[data-theme]` as well as `:root`: a `var()` is resolved where it is declared, and a
