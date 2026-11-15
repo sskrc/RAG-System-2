@@ -148,18 +148,18 @@ export default defineConfig([
       // The URL builders' own tests assert the literal shapes on purpose:
       // asserting them against the builders would pin nothing.
       'src/**/__tests__/**',
-      // The dispatcher listens for keys itself (the block below).
-      'src/shortcuts/**',
+      // The dispatcher's provider listens for keys itself (the block below).
+      'src/shortcuts/ShortcutProvider.tsx',
     ],
     rules: {
       'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule, keyboardListenerRule, historyRule],
     },
   },
   {
-    // The shortcut dispatcher itself (src/shortcuts/): the one keydown listener.
-    // appShortcuts.ts is the app's table of rows and has no listener of its own.
-    files: ['src/shortcuts/**/*.{ts,tsx}'],
-    ignores: ['src/**/__tests__/**', 'src/shortcuts/appShortcuts.ts'],
+    // The shortcut dispatcher's provider: the one keydown listener. The rest of
+    // src/shortcuts/ (appShortcuts.ts, ShortcutHelp.tsx, KeyChip.tsx ...) has none
+    // and is covered by every rule in the block above.
+    files: ['src/shortcuts/ShortcutProvider.tsx'],
     rules: {
       'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule, historyRule],
     },
