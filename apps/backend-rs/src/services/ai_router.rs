@@ -166,6 +166,10 @@ pub fn test_engines() -> Engines {
             max_megapixels: 16,
         }),
         clip: Some(ClipEngines { model: "google/siglip2-base-patch16-256".to_string() }),
+        // video-gen and mesh-gen are the chat's tools (ai-router-v0-5-0-adoption-2026-11-15.md):
+        // this system offers nothing that makes video or meshes, so the test's router
+        // leaves them out.
+        ..Default::default()
     }
 }
 
@@ -682,6 +686,28 @@ mod tests {
         let none = ask(&app, &first).await;
         assert!(none.separation_models().is_empty() && !none.can_separate() && !none.can_speak() && none.image().is_none() && none.upscale_models().is_empty() && !none.can_upscale() && none.music(ai_contract::ai_services::Family::MusicGen).is_none());
         assert_eq!(none.reach(), Reach::Up, "the router answers; it has no engines to say");
+    }
+
+    /// AI-Router v0.5.0 added video-gen, mesh-gen and the tts-wrapper family. They are the
+    /// chat's tools: this system does not make video or meshes and does not name them
+    /// (ai-router-v0-5-0-adoption-2026-11-15.md). A router that offers them changes nothing
+    /// here: no state of ours holds them, and no code of ours matches on them.
+    #[test]
+    fn video_and_mesh_generation_are_not_used_here() {
+        use crate::common::source_scan::{production_lines, rust_sources};
+        let engines = test_engines();
+        assert!(engines.video_gen.is_none() && engines.mesh_gen.is_none(), "the test's router has no video or mesh engine");
+        let named = regex::Regex::new(r"\b(VideoGen|MeshGen|TtsWrapper|Triposr|Hyperflow|video_gen|mesh_gen)\b|JobKind::(Video|Mesh)\b").unwrap();
+        let mut found = Vec::new();
+        for (rel, file) in rust_sources() {
+            let text = std::fs::read_to_string(&file).unwrap();
+            for (n, line) in production_lines(&text) {
+                if named.is_match(line) {
+                    found.push(format!("{rel}:{}: {}", n + 1, line.trim()));
+                }
+            }
+        }
+        assert!(found.is_empty(), "video or mesh generation used by the app:\n{}", found.join("\n"));
     }
 
     /// With no address or no token nothing is offered, and nothing is asked.
