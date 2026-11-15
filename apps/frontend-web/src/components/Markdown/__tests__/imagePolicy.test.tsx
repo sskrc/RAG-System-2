@@ -4,17 +4,11 @@ import GrowiMarkdownPreview from '../GrowiMarkdownPreview';
 import { isLocalImageSrc } from '../imagePolicy';
 import { PlantUmlServerContext, type PlantUmlServer } from '../plantUmlServer';
 
-// security-review-2026-10-06.md SR-6: a reply in the AI chat must not load an
-// image from elsewhere by itself.
+// security-review-2026-10-06.md SR-6: what a diagram's SVG names must not load
+// from elsewhere by itself. (A document's own images go through the asset
+// resolver, and the chat's policy is held by @sskrc/chat-ui's tests.)
 
 const ORIGIN = 'https://rag.example';
-const allowLocal = (src: string) => isLocalImageSrc(src, ORIGIN);
-
-const render = (markdown: string, allowImageSrc: ((src: string) => boolean) | null = allowLocal) =>
-    renderToStaticMarkup(
-        <GrowiMarkdownPreview content={markdown} variant="dark" allowImageSrc={allowImageSrc ?? undefined} />,
-    );
-
 describe('isLocalImageSrc', () => {
     it('takes this origin, data: and blob: from this origin', () => {
         for (const src of [
@@ -43,48 +37,13 @@ describe('isLocalImageSrc', () => {
     });
 });
 
-describe('GrowiMarkdownPreview with allowImageSrc', () => {
-    it('draws an image from elsewhere as a link, not an <img>', () => {
-        const html = render('look ![the chart](https://evil.example/p.png?q=secret)');
-        expect(html).not.toContain('<img');
-        expect(html).toContain('href="https://evil.example/p.png?q=secret"');
-        expect(html).toContain('>the chart</a>');
-    });
-
-    it('does the same for raw HTML in the reply', () => {
-        const html = render('<img src="https://evil.example/p.png?q=secret" alt="x">');
-        expect(html).not.toContain('<img');
-        expect(html).toContain('href="https://evil.example/p.png?q=secret"');
-    });
-
-    it('keeps the link text only when the image is already inside a link', () => {
-        const html = render('[![badge](https://evil.example/b.svg)](https://example.org/)');
-        expect(html).not.toContain('<img');
-        expect(html).not.toContain('href="https://evil.example/b.svg"');
-        expect(html).toContain('href="https://example.org/"');
-    });
-
-    it('still draws an image from this origin', () => {
-        expect(render('![figure](/api/fs/ai/chat/attachments/1)')).toContain('<img src="/api/fs/ai/chat/attachments/1"');
-    });
-
-    it('leaves a file preview (no policy) as it was', () => {
-        expect(render('![x](https://example.org/p.png)', null)).toContain('<img src="https://example.org/p.png"');
-    });
-
+describe('GrowiMarkdownPreview and a PlantUML diagram', () => {
     const renderPlantUml = (server: PlantUmlServer | null) => {
-        const preview = <GrowiMarkdownPreview content={'```plantuml\nAlice -> Bob: secret\n```'} variant="dark" allowImageSrc={allowLocal} />;
+        const preview = <GrowiMarkdownPreview content={'```plantuml\nAlice -> Bob: secret\n```'} variant="dark" />;
         return renderToStaticMarkup(server ? <PlantUmlServerContext.Provider value={server}>{preview}</PlantUmlServerContext.Provider> : preview);
     };
 
-    it('does not send a PlantUML diagram to a server elsewhere', () => {
-        const html = renderPlantUml({ status: 'ready', url: 'https://plantuml.example/svg/' });
-        expect(html).not.toContain('<img');
-        expect(html).toContain('Alice -&gt; Bob: secret');
-        expect(html).toContain('href="https://plantuml.example/svg/');
-    });
-
-    it('draws a PlantUML diagram whose server is this origin', () => {
+    it('draws a PlantUML diagram from the server the app names', () => {
         expect(renderPlantUml({ status: 'ready', url: `${ORIGIN}/plantuml/svg/` })).toContain(`<img src="${ORIGIN}/plantuml/svg/`);
     });
 

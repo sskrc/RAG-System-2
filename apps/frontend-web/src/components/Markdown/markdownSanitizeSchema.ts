@@ -10,12 +10,11 @@ const attributesWithoutMediaSources = Object.fromEntries(
 
 /**
  * What raw HTML in a document may contain, for every place a Markdown document
- * is drawn (the AI chat's replies, the tool trace, a sub-agent's report, the
- * .md and notebook previews).
+ * is drawn here (the .md and notebook previews).
  *
  * `picture` and `source` are not in the table (SD-5, security-review-2026-10-10.md).
  * `<source srcset>` is an image address the document's image policy never sees:
- * the policy (`allowImageSrc`, the asset resolver) is applied to `<img src>`, and
+ * the asset resolver is applied to `<img src>`, and
  * an `<img>` inside `<picture>` is drawn from the `srcset` first. Taking the two
  * tags out leaves the `<img>`, which the policy does see. No element in the table
  * may carry `srcSet`; `markdownSanitizeSchema.test.ts` checks that.

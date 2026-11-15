@@ -1842,9 +1842,7 @@
             "mermaidLoading": "Rendering Mermaid diagram...",
             "plantUmlError": "PlantUML render error",
             "openPlantUml": "Open PlantUML diagram",
-            "plantUmlExternal": "Not sent to the external PlantUML server until opened",
             "plantUmlAlt": "PlantUML diagram",
-            "externalImage": "External image, not loaded until opened: {{url}}",
             "mermaidAlt": "Mermaid diagram",
             "copyCode": "Copy code"
         },

@@ -60,16 +60,6 @@ interface GrowiMarkdownPreviewProps {
      * download.
      */
     resolveAssetUrl?: (reference: string) => string;
-    /**
-     * Which images the document may load by itself. An image whose URL fails
-     * it becomes a link to that URL, a PlantUML diagram whose server fails it
-     * shows its source and a link, and a Mermaid diagram loses the references
-     * that fail it. The AI chat passes `isLocalImageSrc` (imagePolicy.ts,
-     * security-review-2026-10-06.md SR-6); a file preview leaves it out.
-     *
-     * Pass a module-level function: it keys the memoized components below.
-     */
-    allowImageSrc?: (src: string) => boolean;
 }
 
 interface MermaidDiagramProps {
@@ -80,9 +70,6 @@ interface MermaidDiagramProps {
 interface PlantUmlDiagramProps {
     source: string;
 }
-
-/** `allowImageSrc` of the document being rendered, for the parts drawn below it. */
-const ImageSrcPolicyContext = React.createContext<((src: string) => boolean) | null>(null);
 
 // GROWI fence info supports ```lang:filename.ext
 const parseCodeBlockMeta = (className?: string) => {
@@ -352,7 +339,6 @@ const CodeBlockCopyButton: React.FC<{ code: string }> = ({ code }) => {
 
 const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant }) => {
     const { t } = useTranslation();
-    const allowImageSrc = useContext(ImageSrcPolicyContext);
     const [svg, setSvg] = useState('');
     const [error, setError] = useState<string | null>(null);
 
@@ -367,14 +353,13 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant }) => {
                 const svgText = await renderMermaid(chart, MERMAID_THEME_VARIABLES[schemeOfTheme(variant)]);
                 if (!cancelled) {
                     // `A@{ img: "https://..." }` and a `style` line can name a
-                    // URL, and the picture goes into the app's own DOM. Without
-                    // a policy of the caller's (a file's preview), only this
-                    // origin, as for the file's own images (SC-67). The frame
-                    // draws with img-src data: blob: (SE-3), so a node's image
-                    // of this origin does not get this far; the policy stays as
-                    // the second layer. The SVG is also cleaned of what can run
+                    // URL, and the picture goes into the app's own DOM. Only
+                    // this origin gets through, as for the file's own images
+                    // (SC-67). The frame draws with img-src data: blob: (SE-3),
+                    // so a node's image of this origin does not get this far;
+                    // the policy stays as the second layer. The SVG is also cleaned of what can run
                     // before that: the frame's answer is not trusted (47d).
-                    setSvg(withoutDisallowedSvgResources(sanitizeMermaidSvg(svgText), allowImageSrc ?? isLocalImageSrc));
+                    setSvg(withoutDisallowedSvgResources(sanitizeMermaidSvg(svgText), isLocalImageSrc));
                     setError(null);
                 }
             } catch (err) {
@@ -393,7 +378,7 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant }) => {
             cancelled = true;
             window.clearTimeout(timer);
         };
-    }, [allowImageSrc, chart, variant]);
+    }, [chart, variant]);
 
     if (error) {
         return (
@@ -419,7 +404,6 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant }) => {
 
 const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source }) => {
     const { t } = useTranslation();
-    const allowImageSrc = useContext(ImageSrcPolicyContext);
     const [failedUrl, setFailedUrl] = useState<string | null>(null);
     // PlantUML renders server-side, so a diagram is only as available as the
     // server. Administrators can point this at their own; on a closed network
@@ -444,10 +428,6 @@ const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source }) => {
         }
     }, [source, serverUrl]);
     const imageError = rendered.url !== '' && failedUrl === rendered.url;
-    // The diagram's source is the URL: drawing it sends what the document
-    // says to that server (security-review-2026-10-06.md SR-6).
-    const imageRefused = rendered.url !== '' && allowImageSrc !== null && !allowImageSrc(rendered.url);
-
     if (server.status === 'loading') return null;
 
     if (server.status === 'unavailable') {
@@ -470,18 +450,6 @@ const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source }) => {
                         {t('preview.markdown.openPlantUml')}
                     </a>
                 )}
-            </div>
-        );
-    }
-
-    if (imageRefused) {
-        return (
-            <div className="growi-md-plantuml-error">
-                <div className="growi-md-plantuml-error-title">{t('preview.markdown.plantUmlExternal')}</div>
-                <pre><code>{source}</code></pre>
-                <a href={rendered.url} target="_blank" rel="noopener noreferrer">
-                    {t('preview.markdown.openPlantUml')}
-                </a>
             </div>
         );
     }
@@ -587,45 +555,7 @@ const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; varia
 };
 
 /** True inside a link, where a refused image is only its text: the link is already there. */
-const InsideLinkContext = React.createContext(false);
-
-const MarkdownLink: React.FC<React.ComponentProps<'a'> & { node?: unknown }> = ({ node, children, ...props }) => {
-    void node; // keep react-markdown's hast node off the DOM element
-    return (
-        <a {...props}>
-            <InsideLinkContext.Provider value={true}>{children}</InsideLinkContext.Provider>
-        </a>
-    );
-};
-
-/**
- * A picture `allowImageSrc` refused, as a link to it: nothing is fetched until
- * the reader opens it. Inside a link it is only the text, since the link is
- * already there.
- */
-const RefusedMarkdownImage: React.FC<{ src: string; alt?: string }> = ({ src, alt }) => {
-    const { t } = useTranslation();
-    const insideLink = useContext(InsideLinkContext);
-    const title = t('preview.markdown.externalImage', { url: src });
-    if (insideLink) return <span title={title}>{alt || src}</span>;
-    return (
-        <a href={src} target="_blank" rel="noopener noreferrer" title={title}>
-            {alt || src}
-        </a>
-    );
-};
-
-/** A picture in the document: refused by `allowImageSrc` it becomes a link. */
-const MarkdownImage: React.FC<React.ComponentProps<'img'> & { node?: unknown }> = ({ node, src, alt, ...props }) => {
-    void node;
-    const allowImageSrc = useContext(ImageSrcPolicyContext);
-    if (typeof src === 'string' && src && allowImageSrc && !allowImageSrc(src)) {
-        return <RefusedMarkdownImage src={src} alt={alt} />;
-    }
-    return <img src={src} alt={alt} {...props} />;
-};
-
-const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, className, normalizeMathDelimiters = false, resolveAssetUrl, allowImageSrc }) => {
+const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, className, normalizeMathDelimiters = false, resolveAssetUrl }) => {
     const { theme } = useTheme();
     const resolvedVariant = variant ?? theme;
     const processedContent = useMemo(
@@ -699,8 +629,7 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
                 </code>
             );
         },
-        ...(allowImageSrc ? { a: MarkdownLink, img: MarkdownImage } : {}),
-    }), [allowImageSrc, resolvedVariant]);
+    }), [resolvedVariant]);
 
     return (
         // `data-theme` only when a caller overrode the app theme: the attribute
@@ -711,16 +640,14 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
             className={`markdown-content growi-markdown${className ? ` ${className}` : ''}`}
             {...(variant ? { 'data-theme': variant } : {})}
         >
-            <ImageSrcPolicyContext.Provider value={allowImageSrc ?? null}>
-                <ReactMarkdown
-                    urlTransform={urlTransform}
-                    remarkPlugins={GROWI_REMARK_PLUGINS}
-                    rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], [rehypeKatex, KATEX_LIMITS]]}
-                    components={components}
-                >
-                    {processedContent}
-                </ReactMarkdown>
-            </ImageSrcPolicyContext.Provider>
+            <ReactMarkdown
+                urlTransform={urlTransform}
+                remarkPlugins={GROWI_REMARK_PLUGINS}
+                rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], [rehypeKatex, KATEX_LIMITS]]}
+                components={components}
+            >
+                {processedContent}
+            </ReactMarkdown>
         </div>
     );
 };

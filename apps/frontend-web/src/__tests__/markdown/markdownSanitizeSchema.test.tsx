@@ -4,20 +4,16 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import GrowiMarkdownPreview from '../../components/Markdown/GrowiMarkdownPreview';
 import { sanitizeSchema } from '../../components/Markdown/markdownSanitizeSchema';
-import { isLocalImageSrc } from '../../components/Markdown/imagePolicy';
-import { chatPictures } from '@sskrc/chat-ui/chatImagePolicy';
-import { ragChatTransport } from '../../components/RagSystemChat/ragChatTransport';
 
 // security-review-2026-10-10.md SD-5: `<picture><source srcset>` is an image
-// address the image policy (which reads `<img src>` only) never sees.
+// address the asset resolver (which reads `<img src>` only) never sees.
 
-const ORIGIN = 'https://rag.example';
 const PICTURE =
     '<picture><source srcset="https://evil.example/p.png?q=secret" media="(min-width: 1px)"><img alt="x"></picture>';
 
-const render = (markdown: string, allow?: (src: string) => boolean, resolve?: (url: string) => string) =>
+const render = (markdown: string, resolve?: (url: string) => string) =>
     renderToStaticMarkup(
-        <GrowiMarkdownPreview content={markdown} variant="light" allowImageSrc={allow} resolveAssetUrl={resolve} />,
+        <GrowiMarkdownPreview content={markdown} variant="light" resolveAssetUrl={resolve} />,
     );
 
 describe('the sanitize table', () => {
@@ -38,13 +34,9 @@ describe('the sanitize table', () => {
     });
 });
 
-describe.each([
-    ['the chat (isChatImageSrc)', (src: string) => chatPictures(ragChatTransport.attachmentUrl).mayLoad(src, ORIGIN)],
-    ['a file preview with a policy (isLocalImageSrc)', (src: string) => isLocalImageSrc(src, ORIGIN)],
-    ['a file preview without a policy', undefined],
-])('%s', (_name, allow) => {
+describe('a file preview', () => {
     it('draws no request for the srcset of a <picture>', () => {
-        const html = render(PICTURE, allow);
+        const html = render(PICTURE);
         expect(html).not.toContain('evil.example');
         expect(html).not.toContain('srcset');
         expect(html).not.toContain('<source');
@@ -54,7 +46,6 @@ describe.each([
     it('does not take srcset on an <img> or a <source> by itself', () => {
         const html = render(
             '<img src="/a.png" srcset="https://evil.example/p.png 2x">\n\n<video><source srcset="https://evil.example/v.png"></video>',
-            allow,
         );
         expect(html).not.toContain('evil.example');
         expect(html).not.toContain('srcset');
@@ -62,20 +53,15 @@ describe.each([
 });
 
 describe('an <img> that was inside <picture>', () => {
-    it('goes through the image policy as an ordinary <img>', () => {
-        const html = render(
-            '<picture><source srcset="/api/auth/logout"><img src="https://evil.example/p.png" alt="x"></picture>',
-            (src) => chatPictures(ragChatTransport.attachmentUrl).mayLoad(src, ORIGIN),
-        );
-        expect(html).not.toContain('<img');
+    it('is left alone, without the <source> that was drawn first', () => {
+        const html = render('<picture><source srcset="/api/auth/logout"><img src="/a.png" alt="x"></picture>');
+        expect(html).toContain('<img src="/a.png"');
         expect(html).not.toContain('/api/auth/logout');
-        expect(html).toContain('href="https://evil.example/p.png"');
     });
 
     it('is still resolved against the file by a file preview', () => {
         const html = render(
             '<picture><source srcset="x.webp"><img src="images/a.png" alt="x"></picture>',
-            undefined,
             (url) => `/resolved/${url}`,
         );
         expect(html).toContain('/resolved/images/a.png');

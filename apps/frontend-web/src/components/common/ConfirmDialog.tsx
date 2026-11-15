@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useModalLayer } from '../../hooks/useModalLayer';
-import { usePortalTarget } from '../../hooks/usePortalTarget';
 import styles from './ConfirmDialog.module.css';
 
 /**
@@ -51,16 +50,7 @@ export interface ConfirmDialogProps {
     cancelLabel?: React.ReactNode;
     /** CSS width of the card. */
     width?: string;
-    /**
-     * Where the dialog is drawn: an element of the app's own (a layer that
-     * wears the app's colours), instead of `<body>`. Not given, it is drawn
-     * on `<body>`; `null` means the element is not there yet and nothing is
-     * drawn. See usePortalTarget.ts.
-     */
-    container?: HTMLElement | null;
 }
-
-const bodyElement = () => document.body;
 
 const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     isOpen,
@@ -72,7 +62,6 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     confirmLabel,
     cancelLabel,
     width = '400px',
-    container,
 }) => {
     const { t } = useTranslation();
     const titleId = useId();
@@ -86,9 +75,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         if (isOpen) setBusy(false);
     }
 
-    const target = usePortalTarget(container, bodyElement);
-
-    if (!isOpen || !target) return null;
+    if (!isOpen) return null;
 
     const handleConfirm = () => {
         if (busy) return;
@@ -157,7 +144,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                 </>
             )}
         </AnimatePresence>,
-        target,
+        document.body,
     );
 };
 

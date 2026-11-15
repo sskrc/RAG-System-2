@@ -2,8 +2,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { chatPictures } from '@sskrc/chat-ui/chatImagePolicy';
-import { ragChatTransport } from '../../components/RagSystemChat/ragChatTransport';
 import GrowiMarkdownPreview from '../../components/Markdown/GrowiMarkdownPreview';
 import { isLocalImageSrc } from '../../components/Markdown/imagePolicy';
 import { resetMermaidFrame } from '../../components/Markdown/mermaidFrameClient';
@@ -22,7 +20,6 @@ import { resetMermaidFrame } from '../../components/Markdown/mermaidFrameClient'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const CHAT_URL = 'https://dummy.invalid/p.png?q=marker-se3-chat';
 const FILE_URL = 'https://dummy.invalid/f.png?q=marker-se3-file';
 
 const requested: string[] = [];
@@ -75,27 +72,7 @@ const settle = async (ms: number) => {
 };
 
 describe('a Mermaid diagram that names an image', () => {
-    it('in the AI chat asks the app window for nothing the chat policy refuses', async () => {
-        expect(chatPictures(ragChatTransport.attachmentUrl).mayLoad(CHAT_URL)).toBe(false);
-        host = document.createElement('div');
-        document.body.appendChild(host);
-        const root = createRoot(host);
-        const content = ['```mermaid', 'flowchart TD', `  A@{ img: "${CHAT_URL}", label: "x" }`, '```'].join('\n');
-        await act(async () => {
-            root.render(
-                <GrowiMarkdownPreview content={content} normalizeMathDelimiters allowImageSrc={chatPictures(ragChatTransport.attachmentUrl).mayLoad} />,
-            );
-        });
-        // Long enough for the settle delay and for the chart to be handed over.
-        await settle(2500);
-        // The chart went to the sandboxed frame, so this is not a test of
-        // nothing having been drawn.
-        expect(document.querySelectorAll('iframe[sandbox="allow-scripts"][src="/mermaid-frame.html"]')).toHaveLength(1);
-        expect(requested.filter((url) => url.includes('marker-se3-chat'))).toEqual([]);
-        act(() => root.unmount());
-    }, 30000);
-
-    it('in a file preview asks the app window for nothing the file policy refuses', async () => {
+    it('asks the app window for nothing the file policy refuses', async () => {
         expect(isLocalImageSrc(FILE_URL)).toBe(false);
         host = document.createElement('div');
         document.body.appendChild(host);

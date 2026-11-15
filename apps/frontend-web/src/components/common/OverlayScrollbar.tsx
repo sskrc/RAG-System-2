@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { usePortalTarget } from '../../hooks/usePortalTarget';
 import { READER_SCROLL_EVENT } from './readerScroll';
 
 /**
@@ -30,11 +29,6 @@ import { READER_SCROLL_EVENT } from './readerScroll';
  * that would clip it. It is portalled into `#root` rather than `<body>`:
  * `#root` is one stacking context, so a sibling of it would paint over every
  * drawer and dialog in the app no matter what z-index they carry.
- *
- * With `container` the thumb goes there instead of `#root`. The thumb is
- * `position: fixed` from the viewport either way; the container must not make
- * a containing block for fixed boxes (a `transform`), or the thumb's numbers
- * are off.
  */
 
 /** How long the thumb stays up after the last scroll event. */
@@ -59,13 +53,9 @@ interface Props {
     /** Added to the thumb: for a scroller in a layer above `--z-scrollbar`,
      *  whose thumb would otherwise be painted under it. */
     className?: string;
-    /** Where the thumb is drawn, instead of `#root`; `null` is "not there yet" (nothing drawn). See usePortalTarget.ts. */
-    container?: HTMLElement | null;
 }
 
-const rootElement = () => document.getElementById('root');
-
-const OverlayScrollbar = ({ targetRef, className, container }: Props) => {
+const OverlayScrollbar = ({ targetRef, className }: Props) => {
     const [metrics, setMetrics] = useState<Metrics | null>(null);
     const [visible, setVisible] = useState(false);
     const [dragging, setDragging] = useState(false);
@@ -199,7 +189,7 @@ const OverlayScrollbar = ({ targetRef, className, container }: Props) => {
         wake();
     };
 
-    const host = usePortalTarget(container, rootElement);
+    const host = document.getElementById('root');
     if (!metrics || !host) return null;
 
     return createPortal(

