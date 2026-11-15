@@ -77,7 +77,7 @@ describe('parseNotices (the bundle\'s own notices)', () => {
         expect(fm.commit?.text).toMatch(/^[0-9a-f]{40}$/);
         expect(fm.commit?.href).toBe(`https://github.com/myon98/98fmplayer/commit/${fm.commit?.text}`);
         expect(fm.modified).toBe(true);
-        expect(fm.patches).toEqual(['patches/98fmplayer-safety.patch']);
+        expect(fm.patches).toEqual(['patches/98fmplayer-safety.patch', 'patches/98fmplayer-fmp-safety.patch']);
         expect(fm.licenseTextUrl).toBe(`/libs/fm-audio/licenses/BSD-2-Clause-98fmplayer.txt?v=${'b'.repeat(16)}`);
     });
 
@@ -120,6 +120,28 @@ describe('parseNotices (the bundle\'s own notices)', () => {
         expect(probe.upstreams[0].provenance).toEqual([]);
     });
 
+    it.skipIf(!present)('says where FMP comes from with the FMP engine (its own lines), and PMD\'s statement only with the PMD engine', () => {
+        const fmp = parseNotices(real(), 'fmp', DIGESTS, 'ja')!;
+        expect(fmp.title).toContain('FMP');
+        expect(fmp.upstreams.map((upstream) => upstream.id)).toEqual(['98fmplayer', 'ymfm']);
+        // the engine's lines: what is known, and what could not be confirmed, in the file's words, and no permission claimed
+        expect(fmp.provenance).toHaveLength(4);
+        expect(fmp.provenance.join('\n')).toContain('Guu');
+        expect(fmp.provenance.join('\n')).toContain('確認できませんでした');
+        expect(fmp.provenance.join('\n')).toContain('許諾を主張するものではありません');
+        const en = parseNotices(real(), 'fmp', DIGESTS, 'en')!.provenance;
+        expect(en).toHaveLength(4);
+        expect(en.join('\n')).toContain('could not be confirmed');
+        expect(en.join('\n')).toContain('claims no permission');
+        // KAJA's statement is about the PMD driver: the FMP engine does not hold it, so it does not show it
+        expect(fmp.upstreams[0].provenance).toEqual([]);
+        expect(fmp.upstreams[0].patches).toEqual(['patches/98fmplayer-safety.patch', 'patches/98fmplayer-fmp-safety.patch']);
+        const pmd = parseNotices(real(), 'pmd', DIGESTS, 'ja')!;
+        expect(pmd.provenance).toEqual([]);
+        expect(pmd.upstreams[0].provenance).toHaveLength(4);
+        expect(fmp.samples.map((sample) => sample.id)).toEqual(['rhythm-rom']);
+    });
+
     it.skipIf(!present)('falls back to the other language when the one asked for is not there', () => {
         const notices = real() as { upstreams: Record<string, { provenance?: { ja?: string[]; en?: string[] } }> };
         delete notices.upstreams['98fmplayer'].provenance!.en;
@@ -140,7 +162,7 @@ describe('parseNotices (the bundle\'s own notices)', () => {
     it('leaves out what is missing or is not what it should be, and never throws', () => {
         const odd = { engines: [{ id: 'pmd', title: 5, license_expression: null, upstreams: 'x', modified: 'yes' }], upstreams: 7, samples: 'no', runtime: [1], source_offer: [], toolchain: 3 };
         const about = parseNotices(odd, 'pmd', DIGESTS, 'ja');
-        expect(about).toEqual({ title: '', license: '', toolchain: null, upstreams: [], samples: [], runtime: [], sourceOffer: null, noticesUrl: `/libs/fm-audio/THIRD_PARTY_NOTICES.txt?v=${'a'.repeat(16)}` });
+        expect(about).toEqual({ title: '', license: '', toolchain: null, provenance: [], upstreams: [], samples: [], runtime: [], sourceOffer: null, noticesUrl: `/libs/fm-audio/THIRD_PARTY_NOTICES.txt?v=${'a'.repeat(16)}` });
         expect(() => parseNotices({ engines: [{ id: 'pmd', upstreams: [null, 1, {}, 'a'] }], upstreams: { a: null } }, 'pmd', DIGESTS, 'ja')).not.toThrow();
     });
 

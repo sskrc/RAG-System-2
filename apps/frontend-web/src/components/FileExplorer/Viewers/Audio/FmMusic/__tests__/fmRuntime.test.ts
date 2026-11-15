@@ -12,6 +12,7 @@ vi.mock('../fm.worklet?worker&url', () => ({ default: '/assets/fm.worklet-abc123
 
 import { forgetBundleList } from '../bundleList';
 import { createFmEnvironment, pmdModuleUrl, resolvePmdEngine, versionedPmdUrls } from '../fmRuntime';
+import { engineModuleUrl, resolveEngineUrls, versionedEngineUrls } from '../fmEnvironment';
 import { createAudioOutput } from '../audioOutput';
 
 class FakeNode {
@@ -208,5 +209,31 @@ describe('createAudioOutput', () => {
         output.send({ type: 'flush', epoch: 3 });
         expect(node.port.postMessage).toHaveBeenCalledWith({ type: 'flush', epoch: 3 });
         output.close();
+    });
+});
+
+describe('the FMP engine\'s URLs (the same rule as the PMD engine\'s, with the engine\'s own directory and file names)', () => {
+    const FMP_LIST = { engines: [{ id: 'pmd', files: { 'pmd.mjs': { sha256: SHA_MODULE }, 'pmd.wasm': { sha256: SHA_WASM } } }, { id: 'fmp', files: { 'fmp.mjs': { sha256: 'c3'.repeat(32) }, 'fmp.wasm': { sha256: 'd4'.repeat(32) } } }] };
+
+    it('find the module under engines/fmp/, and the PMD ones are the same function with pmd', () => {
+        expect(engineModuleUrl('fmp', ORIGIN)).toBe(`${ORIGIN}/libs/fm-audio/engines/fmp/fmp.mjs`);
+        expect(engineModuleUrl('pmd', ORIGIN)).toBe(pmdModuleUrl(ORIGIN));
+        expect(versionedEngineUrls('pmd', ORIGIN, FMP_LIST)).toEqual(versionedPmdUrls(ORIGIN, FMP_LIST));
+    });
+
+    it('put the digests of the FMP files in the FMP URLs, and say nothing when the list holds the PMD engine only', () => {
+        expect(versionedEngineUrls('fmp', ORIGIN, FMP_LIST)).toEqual({
+            moduleUrl: `${ORIGIN}/libs/fm-audio/engines/fmp/fmp.mjs?v=${'c3'.repeat(8)}`,
+            wasmUrl: `${ORIGIN}/libs/fm-audio/engines/fmp/fmp.wasm?v=${'d4'.repeat(8)}`,
+        });
+        expect(versionedEngineUrls('fmp', ORIGIN, LIST)).toBeNull();
+    });
+
+    it('are what the page asks for, with the list fetched afresh, and the plain URLs when the list cannot be had', async () => {
+        const fetcher = vi.fn(async () => new Response(JSON.stringify(FMP_LIST)));
+        expect((await resolveEngineUrls('fmp', ORIGIN, fetcher)).moduleUrl).toContain(`fmp.mjs?v=${'c3'.repeat(8)}`);
+        forgetBundleList();
+        const failing = vi.fn(async () => new Response('no', { status: 500 }));
+        expect(await resolveEngineUrls('fmp', ORIGIN, failing)).toEqual({ moduleUrl: `${ORIGIN}/libs/fm-audio/engines/fmp/fmp.mjs` });
     });
 });

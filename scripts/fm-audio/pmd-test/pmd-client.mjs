@@ -8,7 +8,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const defaultDir = path.resolve(here, '../../../apps/frontend-web/public/libs/fm-audio/engines/pmd');
+/** Where the engine's built files are: the bundle's engines/<name> directory. */
+export const engineDir = (name) => path.resolve(here, '../../../apps/frontend-web/public/libs/fm-audio/engines', name);
+export const defaultDir = engineDir('pmd');
 
 // Return codes (wrapper.c)
 export const ERR = { OK: 0, STATE: -1, SIZE: -2, FORMAT: -3, NOMEM: -4, ARG: -5, UNSUPPORTED: -6, STALLED: -7 };
@@ -30,8 +32,8 @@ export function coreFromEnv() {
  * checked with); ymfm's and ymfm-ssg's are in golden-ymfm.json, one object each.
  * FM_AUDIO_UPDATE_GOLDEN=1 writes what was measured (merged into the file) and checks nothing.
  */
-export function goldenStore(dir, core, libopnaFile) {
-  const file = path.join(dir, core === 'libopna' ? libopnaFile : 'golden-ymfm.json');
+export function goldenStore(dir, core, libopnaFile, ymfmFile = 'golden-ymfm.json') {
+  const file = path.join(dir, core === 'libopna' ? libopnaFile : ymfmFile);
   const all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
   const known = core === 'libopna' ? all : all[core] ?? {};
   const measured = {};
@@ -52,20 +54,26 @@ export function goldenStore(dir, core, libopnaFile) {
   };
 }
 
-export async function loadModule(dir = process.env.FM_AUDIO_PMD_DIR || defaultDir) {
+/** The Emscripten module of an engine (`name`: pmd, or fmp: scripts/fm-audio/fmp-test uses the same client with the FMP driver). */
+export async function loadModule(dir = process.env.FM_AUDIO_PMD_DIR || defaultDir, name = 'pmd') {
   globalThis.WorkerGlobalScope ??= class {};
   globalThis.self ??= globalThis;
   globalThis.location ??= { href: pathToFileURL(dir + path.sep).href };
-  const glue = await import(pathToFileURL(path.join(dir, 'pmd.mjs')).href + `?t=${Math.random()}`);
-  return glue.default({ wasmBinary: fs.readFileSync(path.join(dir, 'pmd.wasm')) });
+  const glue = await import(pathToFileURL(path.join(dir, `${name}.mjs`)).href + `?t=${Math.random()}`);
+  return glue.default({ wasmBinary: fs.readFileSync(path.join(dir, `${name}.wasm`)) });
 }
 
+/** The client of a driver's engine: `driver` is the name in the C API (fm98_pmd_*); FMP's client is a subclass (fmp-test/fmp-client.mjs). */
 export class Pmd {
+  get driver() {
+    return 'pmd';
+  }
+
   /** core: a key of CORES (default: FM_AUDIO_PMD_CORE, or 'ymfm'); the module is told before any song is loaded. */
   static async create(dir, core = coreFromEnv()) {
-    const pmd = new Pmd(await loadModule(dir));
-    const result = pmd.m._fm98_pmd_set_core(...CORES[core]);
-    if (result !== 0) throw new Error(`fm98_pmd_set_core ${core} gave ${result}`);
+    const pmd = new this(await loadModule(dir, this.prototype.driver));
+    const result = pmd.m[`_fm98_${pmd.driver}_set_core`](...CORES[core]);
+    if (result !== 0) throw new Error(`fm98_${pmd.driver}_set_core ${core} gave ${result}`);
     pmd.coreName = core;
     return pmd;
   }
@@ -104,11 +112,11 @@ export class Pmd {
   }
 
   load(bytes) {
-    return this.withBytes(bytes, (p) => this.m._fm98_pmd_load(p, bytes.length));
+    return this.withBytes(bytes, (p) => this.m[`_fm98_${this.driver}_load`](p, bytes.length));
   }
 
   loadPcm(slot, bytes) {
-    return this.withBytes(bytes, (p) => this.m._fm98_pmd_load_pcm(slot, p, bytes.length));
+    return this.withBytes(bytes, (p) => this.m[`_fm98_${this.driver}_load_pcm`](slot, p, bytes.length));
   }
 
   setRhythmRom(bytes) {
@@ -117,7 +125,7 @@ export class Pmd {
 
   /** frames of stereo 16-bit PCM, as a copy. */
   render(frames) {
-    const r = this.m._fm98_pmd_render(this.pcmPtr, frames);
+    const r = this.m[`_fm98_${this.driver}_render`](this.pcmPtr, frames);
     if (r < 0) throw Object.assign(new Error(`render ${r}`), { code: r });
     return this.m.HEAP16.slice(this.pcmPtr >> 1, (this.pcmPtr >> 1) + frames * 2);
   }
@@ -134,7 +142,7 @@ export class Pmd {
   }
 
   skip(frames) {
-    return this.m._fm98_pmd_skip(frames);
+    return this.m[`_fm98_${this.driver}_skip`](frames);
   }
 
   /** Skips any number of frames, in calls of the size the module takes. */
@@ -149,13 +157,13 @@ export class Pmd {
   }
 
   text(line) {
-    const n = this.m._fm98_pmd_text(line, this.textPtr, 1024);
+    const n = this.m[`_fm98_${this.driver}_text`](line, this.textPtr, 1024);
     if (n < 0) return null;
     return this.m.HEAPU8.slice(this.textPtr, this.textPtr + Math.min(n, 1024));
   }
 
   pcmName(slot) {
-    const n = this.m._fm98_pmd_pcm_name(slot, this.scratch, 16);
+    const n = this.m[`_fm98_${this.driver}_pcm_name`](slot, this.scratch, 16);
     if (n < 0) return n;
     return Buffer.from(this.m.HEAPU8.slice(this.scratch, this.scratch + n)).toString('latin1');
   }
@@ -163,7 +171,7 @@ export class Pmd {
   measure(loops, maxTicks) {
     const p = this.m._fm98_alloc(16);
     try {
-      const r = this.m._fm98_pmd_measure(loops, maxTicks, p);
+      const r = this.m[`_fm98_${this.driver}_measure`](loops, maxTicks, p);
       if (r < 0) return r;
       const w = this.m.HEAPU32.subarray(p >> 2, (p >> 2) + 4);
       return { result: w[0], ticks: w[1], frames: w[2], loopFrame: w[3] };
@@ -173,7 +181,7 @@ export class Pmd {
   }
 
   tone(index) {
-    const r = this.m._fm98_pmd_tone(index, this.tonePtr);
+    const r = this.m[`_fm98_${this.driver}_tone`](index, this.tonePtr);
     if (r < 0) return r;
     return decodeTone(this.m.HEAPU32.subarray(this.tonePtr >> 2, (this.tonePtr >> 2) + this.layout.toneWords));
   }
@@ -194,7 +202,7 @@ export class Pmd {
 
   /** The state, as objects. */
   state() {
-    const n = this.m._fm98_pmd_state(this.statePtr, this.layout.stateWords);
+    const n = this.m[`_fm98_${this.driver}_state`](this.statePtr, this.layout.stateWords);
     if (n < 0) return n;
     const w = this.m.HEAPU32.slice(this.statePtr >> 2, (this.statePtr >> 2) + this.layout.stateWords);
     const i32 = new Int32Array(w.buffer, w.byteOffset, w.length);

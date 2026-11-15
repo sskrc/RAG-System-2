@@ -134,10 +134,29 @@ def spdx_tokens(expression):
 
 # ------------------------------------------------------------ engines.json
 
-def engine_dir_files(engine_id, apps_dir):
-    """Every file under the engine's own directory, as paths relative to apps/fm-audio."""
-    base = Path(apps_dir) / engine_id
-    return sorted(p.relative_to(apps_dir).as_posix() for p in base.rglob("*") if p.is_file())
+def engine_dir_files(engine_id, apps_dir, shared_dirs=()):
+    """Every file under the engine's own directory, and under the directories it shares with other engines
+    (engines.json "shared_dirs": the ymfm host and the common wrapper code of apps/fm-audio/common), as paths relative to
+    apps/fm-audio. A file the engine builds from belongs to its inputs, wherever it lies."""
+    files = set()
+    for name in (engine_id, *shared_dirs):
+        base = Path(apps_dir) / name
+        files.update(p.relative_to(apps_dir).as_posix() for p in base.rglob("*") if p.is_file())
+    return sorted(files)
+
+
+def provenance_ok(row):
+    """A provenance row: ja and en, each a list of sentences, the same number of them."""
+    sentences = [row.get(lang) for lang in ("ja", "en")] if isinstance(row, dict) else []
+    return isinstance(row, dict) and sorted(row) == ["en", "ja"] and all(
+        isinstance(lines, list) and bool(lines) and all(isinstance(line, str) and line.strip() for line in lines) for lines in sentences
+    ) and len(sentences[0]) == len(sentences[1])
+
+
+def provenance_applies(up, engines):
+    """Whether an upstream's provenance is shown for these engines: all of them, or the ones its provenance_engines names."""
+    names = up.get("provenance_engines")
+    return "provenance" in up and (names is None or any(e["id"] in names for e in engines))
 
 
 def check_engines(data, apps_dir=APP):
@@ -207,12 +226,12 @@ def check_engines(data, apps_dir=APP):
         need(bool(up.get("license_file")), f"{where}: license_file (tarball の中のライセンス文の位置) がありません")
         license_names.setdefault(Path(license_rel).name, []).append(where)
         if "provenance" in up:
-            row = up["provenance"]
-            sentences = [row.get(lang) for lang in ("ja", "en")] if isinstance(row, dict) else []
-            need(isinstance(row, dict) and sorted(row) == ["en", "ja"] and all(
-                isinstance(lines, list) and bool(lines) and all(isinstance(line, str) and line.strip() for line in lines) for lines in sentences)
-                and len(sentences[0]) == len(sentences[1]),
-                f"{where}: provenance は ja と en の、同じ数の、空でない文の配列です")
+            need(provenance_ok(up["provenance"]), f"{where}: provenance は ja と en の、同じ数の、空でない文の配列です")
+        if "provenance_engines" in up:
+            names = up["provenance_engines"]
+            need(isinstance(names, list) and bool(names) and all(
+                name in {e.get("id") for e in data.get("engines", []) if uid in e.get("upstreams", [])} for name in names),
+                f"{where}: provenance_engines は、この上流を含むエンジンの id の空でない配列です")
         for patch in up.get("patches", []):
             patch_file = apps_dir / patch.get("path", "")
             if need(str(patch.get("path", "")).startswith("patches/") and ".." not in patch["path"] and patch_file.is_file(), f"{where}: パッチがありません {patch}"):
@@ -229,6 +248,8 @@ def check_engines(data, apps_dir=APP):
         seen.add(eid)
         need(engine.get("role") in ROLES, f"{where}: role は {sorted(ROLES)}")
         need(bool(engine.get("title")), f"{where}: title がありません")
+        if "provenance" in engine:
+            need(provenance_ok(engine["provenance"]), f"{where}: provenance は ja と en の、同じ数の、空でない文の配列です")
         held = engine.get("upstreams", [])
         need(bool(held) and all(u in upstreams for u in held), f"{where}: upstreams が空か、表にない名前を含みます")
         expression = engine.get("license_expression", "")
@@ -244,7 +265,10 @@ def check_engines(data, apps_dir=APP):
         for name in outputs + assets:
             need(isinstance(name, str) and FILE_NAME.match(name), f"{where}: ファイル名が不正です {name!r}")
         need(len(set(outputs + assets)) == len(outputs + assets), f"{where}: outputs と assets に同じ名前があります")
-        engine_files = {p for p in engine_dir_files(eid, apps_dir)} if (apps_dir / eid).is_dir() else set()
+        shared = engine.get("shared_dirs", [])
+        need(isinstance(shared, list) and all(isinstance(d, str) and ID.match(d) and d != eid and (apps_dir / d).is_dir() for d in shared),
+             f"{where}: shared_dirs は apps/fm-audio の下にあるディレクトリ名の配列です (自分のディレクトリは入れません)")
+        engine_files = {p for p in engine_dir_files(eid, apps_dir, shared if isinstance(shared, list) else ())} if (apps_dir / eid).is_dir() else set()
         need(bool(engine_files), f"{where}: apps/fm-audio/{eid}/ がありません")
         need(f"{eid}/build.sh" in engine_files, f"{where}: {eid}/build.sh がありません")
         for name in assets:
@@ -335,7 +359,7 @@ def engine_inputs(data, engine, apps_dir=APP, tools_dir=TOOLS):
         lines.append(f"upstream\t{uid}\t{up['commit']}\t{up['sha256']}")
         for patch in up.get("patches", []):
             lines.append(f"patch\t{patch['path']}\t{patch['sha256']}")
-    for rel in engine_dir_files(engine["id"], apps_dir):
+    for rel in engine_dir_files(engine["id"], apps_dir, engine.get("shared_dirs", ())):
         lines.append(f"file\t{rel}\t{sha256_of(Path(apps_dir) / rel)}")
     return lines
 
@@ -559,8 +583,10 @@ def render_notices(data, apps_dir=APP, ids=None):
             "copyright": up["copyright"], "license_text": f"licenses/{Path(up['license_path']).name}",
             "modified": bool(patches), "patches": patches,
         }
-        if "provenance" in up:
+        if provenance_applies(up, engines):
             doc["upstreams"][uid]["provenance"] = up["provenance"]
+            if "provenance_engines" in up:
+                doc["upstreams"][uid]["provenance_engines"] = list(up["provenance_engines"])
         lines += [
             "-" * 60, up["name"], "-" * 60,
             f"プロジェクト: {up['repo']}",
@@ -569,7 +595,7 @@ def render_notices(data, apps_dir=APP, ids=None):
             f"著作権: {up['copyright']}",
             "RAG-System による変更: " + ("あり (" + ", ".join(patches) + ")" if patches else "なし"),
         ]
-        if "provenance" in up:
+        if provenance_applies(up, engines):
             lines += ["", "出どころ (事実の表示です。許諾を主張するものではありません):", *[f"  {line}" for line in up["provenance"]["ja"]],
                       "", "Provenance (a statement of facts; it claims no permission):", *[f"  {line}" for line in up["provenance"]["en"]]]
         lines += ["", text.rstrip("\n"), ""]
@@ -613,14 +639,18 @@ def render_notices(data, apps_dir=APP, ids=None):
             "id": engine["id"], "title": engine["title"], "role": engine["role"],
             "license_expression": engine["license_expression"], "upstreams": list(engine["upstreams"]),
             "modified": any(data["upstreams"][u].get("patches") for u in engine["upstreams"]),
+            **({"provenance": engine["provenance"]} if "provenance" in engine else {}),
         })
         lines += [
             f"{engine['id']}: {engine['title']}",
             f"  ライセンス: {engine['license_expression']}",
             f"  含む上流: {', '.join(engine['upstreams'])}",
             "  RAG-System のラッパー (C/C++) と JavaScript、Emscripten の実行時の部品 (上の節) を含む。",
-            "",
         ]
+        if "provenance" in engine:
+            lines += ["  出どころ (事実の表示です。許諾を主張するものではありません):", *[f"    {line}" for line in engine["provenance"]["ja"]],
+                      "  Provenance (a statement of facts; it claims no permission):", *[f"    {line}" for line in engine["provenance"]["en"]]]
+        lines += [""]
     return "\n".join(lines).rstrip("\n") + "\n", doc
 
 
@@ -751,7 +781,7 @@ def assemble(data, build_dir, bundle_dir, sources_dir, cache=CACHE, apps_dir=APP
         up = data["upstreams"][uid]
         copy_file(fetch_upstream(uid, up, cache, apps_dir), app / ".cache/upstream" / tarball_name(uid, up))
     for engine in engines:
-        for rel in engine_dir_files(engine["id"], apps_dir):
+        for rel in engine_dir_files(engine["id"], apps_dir, engine.get("shared_dirs", ())):
             copy_file(apps_dir / rel, app / rel)
     for up in data["upstreams"].values():
         for patch in up.get("patches", []):

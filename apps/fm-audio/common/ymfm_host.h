@@ -1,4 +1,4 @@
-// The ymfm side of the PMD engine, as a C API (fm-music-viewer-f2e3-2026-11-15.md).
+// The ymfm side of the PMD engine and the FMP engine, as a C API (fm-music-viewer-f2e3-2026-11-15.md).
 //
 // 98fmplayer's driver (C: fmdriver.h cannot be included from C++) talks to the chip by four function
 // pointers; ymfm (C++) is a chip that wants a host. This is the host, written for this engine: it runs one

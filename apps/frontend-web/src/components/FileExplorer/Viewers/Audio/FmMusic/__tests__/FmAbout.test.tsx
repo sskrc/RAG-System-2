@@ -127,6 +127,18 @@ describe('FmAbout', () => {
         expect(text).toContain('CC0-1.0');
     });
 
+    it.skipIf(!present)('shows FMP\'s own lines of where it comes from with the FMP engine, and not the statement about PMD', async () => {
+        const json = JSON.parse(fs.readFileSync(NOTICES, 'utf8'));
+        const model = parseNotices(json, 'fmp', DIGESTS, 'ja');
+        act(() => root.render(<FmAbout engineId="fmp" load={async () => (model ? { kind: 'ready', model } : { kind: 'failed' })} />));
+        await open();
+        await settle();
+        const text = host.textContent ?? '';
+        for (const expected of ['FMP (98fmplayer のドライバと libopna・ymfm)', 'Guu', '確認できませんでした', '許諾を主張するものではありません', 'patches/98fmplayer-fmp-safety.patch']) expect(text, expected).toContain(expected);
+        expect(text).not.toContain('KAJA');
+        expect(text).not.toContain('pmd_ssgeff.h');
+    });
+
     it.skipIf(!present)('links to the upstream, the commit, the licence texts, the releases and the notice file, and to nothing else, and every link opens away from the page safely', async () => {
         render(async () => modelOf(JSON.parse(fs.readFileSync(NOTICES, 'utf8'))));
         await open();

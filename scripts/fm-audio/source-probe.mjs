@@ -5,7 +5,7 @@
 // this player" section reads the bundle's notices (and says it could not when it cannot, and shows a hostile file as text), the viewer
 // holds its layout in a short window and at a phone's width, and a link of one file has no neighbours.
 //
-//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
+//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
 //
 // The app is the app's own Vite dev server (apps/frontend-web, its config, a cache in a temporary directory), and the API is mocked as the e2e
 // scripts mock it (apps/frontend-web/e2e/lib.mjs `mockApi`: every /api request is answered by the probe, nothing is written anywhere). The `relative`
@@ -235,6 +235,41 @@ if (want('names')) {
     // the next file: nothing of this one's files is carried over (the arrow keys step through the list)
     await close(cdp);
     check('no error in the page console through all of it', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 1b. FMP (F3): its files open in the viewer, and the PVI it names is found next to it
+if (want('fmp')) {
+  const OZI = fixture('CC0-FMP.OZI');
+  const M86 = fixture('CC0-PLAY6.M86');
+  const PVI = fixture('TESTPVI.PVI');
+  const { cdp, relative } = await page({
+    list: [
+      { name: 'FMPSONG.OZI', body: OZI },
+      { name: 'PLAY6.M86', body: M86 },
+      { name: 'TESTPVI.PVI', body: PVI },
+      { name: 'NOTSONG.OPI', body: MATLAB },
+    ],
+  });
+  try {
+    let state = await open(cdp, 'FMPSONG.OZI');
+    check('an FMP song (.ozi) opens in the viewer, with its own title and the name of the engine (FMP) in the bar', state.shown && state.card.includes('CC0 FMP fixture') && state.card.includes('FMP'), state.title);
+    let loads = await loadsOf(cdp);
+    check('it names TESTPVI: the song is loaded again with it, slot 0, nothing else', loads.length === 2 && loads[0].files.length === 0 && loads[1].files.length === 1 && loads[1].files[0].slot === 0 && loads[1].files[0].bytes === PVI.length, JSON.stringify(loads));
+    check('the PVI was asked for by its name with the extension FMP uses, once, after the ROM', relative.map((r) => r.path).join(',') === 'ym2608_adpcm_rom.bin,TESTPVI.PVI', relative.map((r) => r.path).join(','));
+    check('and the screen has no word about a missing file, and the player section is there', !named(state, 'TESTPVI') && !named(state, '付属ファイル') && state.card.includes('このプレイヤーについて'), JSON.stringify(state.notices));
+    await shot(cdp, 'source-fmp');
+    await close(cdp);
+    relative.length = 0;
+    state = await open(cdp, 'PLAY6.M86');
+    loads = await loadsOf(cdp);
+    check('a PLAY6 song (.m86) opens in the viewer as FMP, and names no file: one load, only the ROM asked for', state.shown && state.card.includes('CC0 PLAY6 fixture') && loads.length === 1 && relative.length === 1 && relative[0].path === 'ym2608_adpcm_rom.bin', JSON.stringify({ loads, relative }));
+    await close(cdp);
+    // an .opi that is not an FMP song: the engine refuses it by its header, and the screen says so
+    state = await open(cdp, 'NOTSONG.OPI', { viewer: false, wait: 2500 });
+    check('an .opi that is text is not played: the engine refuses it by its header and the screen says it could not be read as a song', state.card.includes('形式として読めませんでした'), state.card.slice(0, 120));
+    await close(cdp);
+    check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
   } finally { cdp.close(); }
 }
 

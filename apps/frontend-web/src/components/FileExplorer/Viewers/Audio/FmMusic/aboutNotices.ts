@@ -68,6 +68,8 @@ export interface AboutModel {
     title: string;
     license: string;
     toolchain: string | null;
+    /** The lines that say where this engine's own code comes from (FMP's), in the language asked for. Empty for an engine that has none. */
+    provenance: string[];
     upstreams: AboutUpstream[];
     samples: AboutSample[];
     runtime: AboutRuntimePart[];
@@ -137,12 +139,15 @@ function commitHref(repoHref: string | null, commit: string): string | null {
 
 const REPOSITORY = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$/;
 
-function parseUpstream(id: string, raw: unknown, digests: BundleDigests, language: 'ja' | 'en'): AboutUpstream | null {
+function parseUpstream(id: string, raw: unknown, digests: BundleDigests, language: 'ja' | 'en', engineId: string): AboutUpstream | null {
     if (!isRecord(raw)) return null;
     const repoText = clip(own(raw, 'repo'), MAX_NAME_CHARS);
     const repoHref = httpsUrl(own(raw, 'repo'));
     const commitText = clip(own(raw, 'commit'), MAX_ID_CHARS);
-    const provenance = isRecord(own(raw, 'provenance')) ? (own(raw, 'provenance') as Record_) : {};
+    // the statement may be about some of the engines that hold the upstream only (PMD's: it is about fmdriver/pmd_*, which the FMP engine does not hold)
+    const only = own(raw, 'provenance_engines');
+    const applies = !Array.isArray(only) || only.includes(engineId);
+    const provenance = applies && isRecord(own(raw, 'provenance')) ? (own(raw, 'provenance') as Record_) : {};
     const other = language === 'ja' ? 'en' : 'ja';
     const lines = clipList(own(provenance, language), MAX_LINE_CHARS);
     return {
@@ -175,7 +180,7 @@ export function parseNotices(json: unknown, engineId: string, digests: BundleDig
     const upstreams: AboutUpstream[] = [];
     for (const id of upstreamIds.slice(0, MAX_ITEMS)) {
         if (typeof id !== 'string') continue;
-        const upstream = parseUpstream(id, own(upstreamTable, id), digests, lang);
+        const upstream = parseUpstream(id, own(upstreamTable, id), digests, lang, engineId);
         if (upstream) upstreams.push(upstream);
     }
 
@@ -219,8 +224,12 @@ export function parseNotices(json: unknown, engineId: string, digests: BundleDig
     const toolchain = own(json, 'toolchain');
     const emscripten = isRecord(toolchain) ? own(toolchain, 'emscripten') : undefined;
 
+    const engineProvenance = isRecord(own(engine, 'provenance')) ? (own(engine, 'provenance') as Record_) : {};
+    const engineLines = clipList(own(engineProvenance, lang), MAX_LINE_CHARS);
+
     return {
         title: clip(own(engine, 'title'), MAX_NAME_CHARS),
+        provenance: engineLines.length > 0 ? engineLines : clipList(own(engineProvenance, lang === 'ja' ? 'en' : 'ja'), MAX_LINE_CHARS),
         license: clip(own(engine, 'license_expression'), MAX_NAME_CHARS),
         toolchain: typeof emscripten === 'string' && emscripten ? clip(`Emscripten ${emscripten}`, MAX_NAME_CHARS) : null,
         upstreams,

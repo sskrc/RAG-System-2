@@ -18,7 +18,8 @@
       "license_text": "licenses/BSD-2-Clause-98fmplayer.txt",
       "modified": true,
       "patches": [
-        "patches/98fmplayer-safety.patch"
+        "patches/98fmplayer-safety.patch",
+        "patches/98fmplayer-fmp-safety.patch"
       ],
       "provenance": {
         "ja": [
@@ -33,7 +34,10 @@
           "The upstream 98fmplayer is distributed under BSD-2-Clause (Copyright (c) 2016 Takamichi Horikawa); this does not change the rights of Mr. KAJA.",
           "The table of fmdriver/pmd_ssgeff.h matches, number for number, the table of EFFECT.INC in the source of PMD 4.8s that Mr. KAJA published (40 entries)."
         ]
-      }
+      },
+      "provenance_engines": [
+        "pmd"
+      ]
     },
     "ymfm": {
       "name": "ymfm",
@@ -58,7 +62,8 @@
       "generator": "rhythm/synth.py",
       "generator_sha256": "0c077f95ae85ae0cea5cf2c5b93828f8a345f1390d7809374046f783f80e8c3b",
       "used_by": [
-        "pmd"
+        "pmd",
+        "fmp"
       ]
     }
   ],
@@ -120,6 +125,31 @@
         "ymfm"
       ],
       "modified": true
+    },
+    {
+      "id": "fmp",
+      "title": "FMP (98fmplayer のドライバと libopna・ymfm)",
+      "role": "engine",
+      "license_expression": "BSD-2-Clause AND BSD-3-Clause",
+      "upstreams": [
+        "98fmplayer",
+        "ymfm"
+      ],
+      "modified": true,
+      "provenance": {
+        "ja": [
+          "98fmplayer の fmdriver/fmdriver_fmp.c (FMP と PLAY6 のドライバ) は、既にある FMP の動作を調べて書かれたものです。98fmplayer の README は、PMD と FMP の対応を「形式を解析 (reverse-engineering) したついでに作ったもの」と述べています。FMP の仕様書は見つかっていません。",
+          "FMP は Guu 氏が作った形式だと、FMP の曲を集めた公開の資料 (modland の fmp.txt) が述べています。FMP の著作権者の配布条件・許諾は、確認できませんでした。",
+          "上流の 98fmplayer は BSD-2-Clause (Copyright (c) 2016 Takamichi Horikawa) で配布されていますが、これは FMP の作者の権利を変えません。",
+          "この表示は事実の記述で、許諾を主張するものではありません。"
+        ],
+        "en": [
+          "98fmplayer's fmdriver/fmdriver_fmp.c (the driver of FMP and PLAY6) was written by studying how the existing FMP behaves. The README of 98fmplayer calls its support of PMD and FMP \"a byproduct of reverse-engineering formats\". No specification of FMP has been found.",
+          "A public collection of FMP songs (modland's fmp.txt) says FMP is a format created by Guu. The distribution terms or permission of the holder of FMP's copyright could not be confirmed.",
+          "The upstream 98fmplayer is distributed under BSD-2-Clause (Copyright (c) 2016 Takamichi Horikawa); this does not change the rights of the author of FMP.",
+          "This notice is a statement of facts; it claims no permission."
+        ]
+      }
     }
   ]
 }

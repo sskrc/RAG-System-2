@@ -16,7 +16,7 @@ GitHub のリポジトリ sskrc/RAG-System-2 の Release に、資産 fm-audio-s
 版: コミット 4fa914e4b2b994cb3ccf92d571a20a7cdf1fe36a
 ライセンス: BSD-2-Clause
 著作権: Copyright (c) 2016, Takamichi Horikawa
-RAG-System による変更: あり (patches/98fmplayer-safety.patch)
+RAG-System による変更: あり (patches/98fmplayer-safety.patch, patches/98fmplayer-fmp-safety.patch)
 
 出どころ (事実の表示です。許諾を主張するものではありません):
   98fmplayer の fmdriver/pmd_* (PMD のドライバ) は、M. Kajihara (KAJA) 氏の PMD の再実装です。PMD の著作権は KAJA 氏にあります。
@@ -1519,3 +1519,18 @@ pmd: PMD (98fmplayer のドライバと libopna・ymfm)
   ライセンス: BSD-2-Clause AND BSD-3-Clause
   含む上流: 98fmplayer, ymfm
   RAG-System のラッパー (C/C++) と JavaScript、Emscripten の実行時の部品 (上の節) を含む。
+
+fmp: FMP (98fmplayer のドライバと libopna・ymfm)
+  ライセンス: BSD-2-Clause AND BSD-3-Clause
+  含む上流: 98fmplayer, ymfm
+  RAG-System のラッパー (C/C++) と JavaScript、Emscripten の実行時の部品 (上の節) を含む。
+  出どころ (事実の表示です。許諾を主張するものではありません):
+    98fmplayer の fmdriver/fmdriver_fmp.c (FMP と PLAY6 のドライバ) は、既にある FMP の動作を調べて書かれたものです。98fmplayer の README は、PMD と FMP の対応を「形式を解析 (reverse-engineering) したついでに作ったもの」と述べています。FMP の仕様書は見つかっていません。
+    FMP は Guu 氏が作った形式だと、FMP の曲を集めた公開の資料 (modland の fmp.txt) が述べています。FMP の著作権者の配布条件・許諾は、確認できませんでした。
+    上流の 98fmplayer は BSD-2-Clause (Copyright (c) 2016 Takamichi Horikawa) で配布されていますが、これは FMP の作者の権利を変えません。
+    この表示は事実の記述で、許諾を主張するものではありません。
+  Provenance (a statement of facts; it claims no permission):
+    98fmplayer's fmdriver/fmdriver_fmp.c (the driver of FMP and PLAY6) was written by studying how the existing FMP behaves. The README of 98fmplayer calls its support of PMD and FMP "a byproduct of reverse-engineering formats". No specification of FMP has been found.
+    A public collection of FMP songs (modland's fmp.txt) says FMP is a format created by Guu. The distribution terms or permission of the holder of FMP's copyright could not be confirmed.
+    The upstream 98fmplayer is distributed under BSD-2-Clause (Copyright (c) 2016 Takamichi Horikawa); this does not change the rights of the author of FMP.
+    This notice is a statement of facts; it claims no permission.

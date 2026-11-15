@@ -96,6 +96,14 @@ const Notices: React.FC<{ model: AboutModel }> = ({ model }) => {
                 </dl>
                 <p className={styles.note}>{t('preview.fmMusic.about.wrapper')}</p>
             </section>
+            {model.provenance.length > 0 && (
+                <>
+                    <div className="vw-section">{t('preview.fmMusic.about.provenance')}</div>
+                    <div className={styles.provenance}>
+                        {model.provenance.map((line, index) => <p key={index} className={styles.value}>{line}</p>)}
+                    </div>
+                </>
+            )}
             {model.upstreams.length > 0 && <div className="vw-section">{t('preview.fmMusic.about.upstreams')}</div>}
             {model.upstreams.map((upstream) => <Upstream key={upstream.id} upstream={upstream} />)}
             {model.samples.length > 0 && <div className="vw-section">{t('preview.fmMusic.about.samples')}</div>}

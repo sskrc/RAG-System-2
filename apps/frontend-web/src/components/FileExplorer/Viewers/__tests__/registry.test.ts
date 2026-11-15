@@ -265,10 +265,17 @@ describe('FM music extensions', () => {
         expect(row).toHaveLength(1);
         expect([...row[0].extensions].sort()).toEqual([...new Set([...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared])].sort());
         const taken = [...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared].filter((extension) => viewerCandidates(`song.${extension}`).some((viewer) => viewer.id === 'fm-music'));
-        expect(taken.sort()).toEqual(['m', 'm2', 'mz']);
+        expect(taken.sort()).toEqual(['m', 'm2', 'm26', 'm86', 'mz', 'opi', 'ovi', 'ozi']);
         // what is declared and not taken is declared for the extensions not yet implemented, and they open as before
-        for (const extension of ['m26', 'm86', 'opi', 'vgm', 's98', 'mdx', 'kss', 'nsf', 'opm', 'syx']) expect(viewerCandidates(`song.${extension}`), extension).toEqual([]);
+        for (const extension of ['vgm', 's98', 'mdx', 'kss', 'nsf', 'opm', 'syx']) expect(viewerCandidates(`song.${extension}`), extension).toEqual([]);
         expect(viewerExtensionCoverage()).toEqual(expect.arrayContaining(['m', 'm2', 'mz', 'm26', 'vgm']));
+    });
+
+    it('open FMP\'s files (.opi .ovi .ozi, and PLAY6\'s .m26 .m86) in the fm-music viewer without the head: the extensions are the engine\'s own', () => {
+        for (const filename of ['a.opi', 'A.OVI', 'a.ozi', 'a.m26', 'A.M86']) {
+            expect(chooseViewer(filename, null, null), filename).toMatchObject({ kind: 'viewer', viewer: { id: 'fm-music' } });
+            expect(chooseViewer(filename, null, MATLAB), filename).toMatchObject({ kind: 'viewer', viewer: { id: 'fm-music' } });
+        }
     });
 
     it('open as PMD songs when the head is a PMD song: .m, .m2 and .mz alike (each has to see the head first)', () => {

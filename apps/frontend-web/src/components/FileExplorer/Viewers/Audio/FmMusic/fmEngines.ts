@@ -4,8 +4,8 @@
    when its sniff says the head is its format), how large a song it loads, which files a song may name and how they
    are looked for, and how to get its view (`FmEngineView`: the channels and how a block of state becomes a frame). The
    screen (FmMusicViewer) knows no format; Registry.tsx asks this table which files are the viewer's at all, and the
-   source of a song (FmMusicSource) asks it which row takes the file. A later engine (FMP, F3) is one more row here, a view
-   file, and the entry in the table of extensions; nothing else changes.
+   source of a song (FmMusicSource) asks it which row takes the file. An engine is one row here, a view file, and the entry
+   in the table of extensions: FMP (F3) was exactly that, and nothing else of the screen changed.
 
    This file is read by the registry on every page, so it imports nothing heavy: the view (with the Worker and the Worklet
    behind it) is loaded by `load()`, when a song is opened. The view is a constant of its own module, so every `load()` answers
@@ -40,15 +40,17 @@ export interface FmEngineRow {
     load(): Promise<FmEngineView>;
 }
 
-/** The engine's own limits (apps/fm-audio/pmd/wrapper.c: FM98_PPC_MAX, FM98_BANK_MAX). */
+/** The engines' own limits (apps/fm-audio/pmd/wrapper.c: FM98_PPC_MAX, FM98_BANK_MAX; apps/fm-audio/fmp/wrapper.c: FM98_PVI_MAX, FM98_SONG_MAX). */
 const PPC_MAX_BYTES = (1 << 18) + 0x800;
 const BANK_MAX_BYTES = 4 * 1024 * 1024;
+const PVI_MAX_BYTES = 0x210 + (1 << 18);
+const FMP_SONG_MAX = 0xffff;
 
 export const FM_ENGINES: readonly FmEngineRow[] = [
     {
         id: 'pmd',
         noticesId: 'pmd',
-        // .m26 and .m86 are not here: 98fmplayer reads them with FMP's driver (fm-music-viewer-f2a-2026-11-14.md), which is F3's row.
+        // .m26 and .m86 are not here: 98fmplayer reads them with FMP's driver (fm-music-viewer-f2a-2026-11-14.md), which is the FMP row.
         // None of PMD's extensions is its own: .m is MATLAB and Objective-C, .m2 is Macaulay2's source (a `.m2` file of text opened as a song
         // gave the error of a song that is not one, with no way to read it), and .mz is not PMD's alone. The compiler (MC) gives all three
         // the same header, so the sniff takes each of them (fm-music-viewer-f2d-2026-11-14.md).
@@ -62,6 +64,22 @@ export const FM_ENGINES: readonly FmEngineRow[] = [
             { slot: 2, extensions: ['PZI', 'PVI'], maxBytes: BANK_MAX_BYTES },
         ],
         load: () => import('./pmdEngineView').then((module) => module.default),
+    },
+    {
+        id: 'fmp',
+        noticesId: 'fmp',
+        // FMP's files (.opi .ovi .ozi) and PLAY6's (.m26 .m86) have extensions of their own: the row takes them without looking inside (the
+        // engine looks at the header and refuses what is not an FMP or PLAY6 file). 98fmplayer reads .m26 and .m86 with FMP's driver, and the
+        // CC0 file of the reference port that is a .m86 is a PLAY6 file (fm-music-viewer-f2a-2026-11-14.md).
+        extensions: ['opi', 'ovi', 'ozi', 'm26', 'm86'],
+        sharedExtensions: [],
+        maxSongBytes: FMP_SONG_MAX,
+        // FMP names two files: the PVI of its ADPCM, and a PVI of the PPZ8 (98fmplayer's player takes only a PVI there; the engine takes a PZI as well)
+        companionSlots: [
+            { slot: 0, extensions: ['PVI'], maxBytes: PVI_MAX_BYTES },
+            { slot: 1, extensions: ['PVI', 'PZI'], maxBytes: BANK_MAX_BYTES },
+        ],
+        load: () => import('./fmpEngineView').then((module) => module.default),
     },
 ];
 

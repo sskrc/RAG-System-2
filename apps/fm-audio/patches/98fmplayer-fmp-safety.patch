@@ -1,0 +1,199 @@
+RAG-System's patch to 98fmplayer's FMP driver (fm-music-viewer-f3-2026-11-15.md): the safety of a song that means harm.
+
+A song is data from anyone. 98fmplayer's FMP driver (fmdriver/fmdriver_fmp.c) trusts it in the places below. The PMD driver has its
+own patch (98fmplayer-safety.patch); this one touches only fmdriver_fmp.c.
+
+1. It follows the jumps of a song (the loop commands 0x64 and 0x65, the part loop 0x74 with a loop pointer, the rhythm part's
+   0x91 to 0x93) for as long as it takes to reach a note. A song that jumps back to a place it has been with no note between, or
+   whose loop pointer is the very end of the data, never gives the tick back: the page that plays it hangs. A tick may now
+   ask for only FMP_CMDLOAD_BUDGET (2048) command bytes in all, every part together (the end of the data counts as an ask); the
+   part that asks after that is ended for good (its pointer and loop pointer are the end). Every ask is also counted in
+   fmp_cmdload_total, which the wrapper reads to stop a call that has done more work than its sound is worth. The budget is larger than
+   the PMD driver's (1024) because a FMP song sets its own timer B (the PMD driver never runs faster than every 96 frames, FMP
+   may run every 16).
+2. The loop commands (0x64, 0x65) write a count into the song's own data at an index that is the part's 16-bit pointer
+   minus 4 or 1, worked out as an int: a pointer that had wrapped (a loop that ends at the very end of a 64 KiB song) wrote
+   below the data. The indexes are 16 bits now, as the pointer is. The same command reads the place it jumps to
+   (pointer + distance - 4, worked out as an int) before it writes: a 0x65 at the very start of the data with a short distance
+   read data[-1], and the check against the end of the data did not refuse a negative place. A place below 0 ends the part now,
+   as a place past the end does (the review of F3 found it).
+3. The rhythm part's commands for a drum (0xa0 to 0xbf the pan; 0x80 to 0x87, 0x96 and 0x97 the volume; 0x88 to 0x8f and
+   0x98 to 0x9f a step of the volume) index tables of six drums with the low 3 bits of the command: the 7th and 8th wrote past the tables. They reach nothing now
+   (the operand of the volume command is still read, so the stream stays in step).
+
+4. The state of the tracks (fmp_work_status_update) shows the PPZ8 track of a part that PDZF plays through it, and reads the PPZ8 channel
+   ppz8_ch - 1 for that. FM1 to FM6 have ppz8_ch 0, and a command 0x7c 0x04 0xff on one of them (the mask of the slots), in a song whose
+   text asks for PDZF, gave it a PDZF mode: it read channel -1 and wrote the track before the PPZ8's (the ADPCM's). Only a part with a
+   PPZ8 channel has a PPZ8 track now (UBSan found it, in the fuzz of the review of F3).
+
+5. The random wave of an LFO (waveform 6) takes a remainder by the rate, which is a number of the song's: a rate of 0 divided by zero, and a
+   division by zero is a trap of the WASM module (the module ends). A remainder by 0 is 0 now (UBSan found it, in the fuzz of the review of F3).
+
+Nothing else changes: the driver, the chip and the output are 98fmplayer's, the same bytes as without the patch for every song
+that stays inside the budget and names only the six drums.
+
+--- a/fmdriver/fmdriver_fmp.c
++++ b/fmdriver/fmdriver_fmp.c
+@@ -9,7 +9,28 @@
+   return fmp->rand71;
+ }
+ 
++// RAG-System: a song is data we do not trust. A part may jump back to a place it has already been (0x64, 0x65, 0x74 with
++// a loop pointer that leads to commands and no note, or to the very end of the data) and the driver would follow the jumps
++// for ever inside one tick. Two limits, as the PMD driver has (98fmplayer-safety.patch):
++//  - a tick may ask for this many command bytes in all (every part together; an ask for the end of the data counts too);
++//    when they are used up the part that asks next is ended for good: its pointer and its loop pointer are the end,
++//    and the command it is given is the one that ends a part (0x74 for a part, 0x93 for the rhythm);
++//  - every ask is counted in fmp_cmdload_total, which never goes back. The wrapper reads it between blocks of sound and
++//    stops a call that has done more work than the sound is worth.
++// FMP's timer B may be set by the song to run as fast as every 16 frames (the PMD driver never goes below 96), so
++// the budget of a tick is larger than the PMD driver's 1024 (the legitimate songs we have ask for far less).
++enum { FMP_CMDLOAD_BUDGET = 2048 };
++static uint32_t fmp_cmdload_budget = FMP_CMDLOAD_BUDGET;
++uint32_t fmp_cmdload_total;
++
+ static uint8_t fmp_part_cmdload(struct driver_fmp *fmp, struct fmp_part *part) {
++  fmp_cmdload_total++;
++  if (!fmp_cmdload_budget) {
++    part->current_ptr = 0xffff;
++    part->loop_ptr = 0xffff;
++    return 0x74;
++  }
++  fmp_cmdload_budget--;
+   if (part->current_ptr >= fmp->datalen) {
+     //exit(2);
+     part->current_ptr = 0xffff;
+@@ -18,6 +39,13 @@
+   return fmp->data[part->current_ptr++];
+ }
+ static uint8_t fmp_part_cmdload_rhythm(struct driver_fmp *fmp, struct fmp_part *part) {
++  fmp_cmdload_total++;
++  if (!fmp_cmdload_budget) {
++    part->current_ptr = 0xffff;
++    part->loop_ptr = 0xffff;
++    return 0x93;
++  }
++  fmp_cmdload_budget--;
+   if (part->current_ptr >= fmp->datalen) {
+     part->current_ptr = 0xffff;
+     return 0x93;
+@@ -393,13 +421,14 @@
+   (void)work;
+   uint8_t loop = fmp_part_cmdload(fmp, part);
+   if (--loop) {
+-    ((uint8_t *)fmp->data)[part->current_ptr-1] = loop;
++    ((uint8_t *)fmp->data)[(uint16_t)(part->current_ptr-1)] = loop;
+     uint16_t ptr_diff = fmp_part_cmdload16(fmp, part);
+     part->current_ptr -= ptr_diff;
+   } else {
+     part->current_ptr += 3;
++    // RAG-System: the pointer is 16 bits and wraps; the index into the data is 16 bits too (it was an int that went below 0)
+     if (part->current_ptr < fmp->datalen) {
+-      ((uint8_t *)fmp->data)[part->current_ptr-4] = fmp->data[part->current_ptr-1];
++      ((uint8_t *)fmp->data)[(uint16_t)(part->current_ptr-4)] = fmp->data[(uint16_t)(part->current_ptr-1)];
+     }
+   }
+   return true;
+@@ -411,11 +440,15 @@
+                               struct fmp_part *part) {
+   (void)work;
+   uint16_t ptr_diff = fmp_part_cmdload16(fmp, part);
+-  if ((part->current_ptr+ptr_diff-4) >= fmp->datalen) {
++  // RAG-System: the place is worked out as an int, and below 0 (a 0x65 at the very start of the data, with a distance
++  // that is too short) it was read at data[-1]: it is no place of the song, and the part ends as it does past the end
++  const int target = part->current_ptr+ptr_diff-4;
++  if (target < 0 || target >= fmp->datalen) {
+     part->current_ptr = 0xffff;
+-  } else if (fmp->data[part->current_ptr+ptr_diff-4] == 1) {
++  } else if (fmp->data[target] == 1) {
+     part->current_ptr += ptr_diff;
+-    ((uint8_t *)fmp->data)[part->current_ptr-4] = fmp->data[part->current_ptr-1];
++    // RAG-System: 16-bit indexes (see fmp_cmd64_loop)
++    ((uint8_t *)fmp->data)[(uint16_t)(part->current_ptr-4)] = fmp->data[(uint16_t)(part->current_ptr-1)];
+   }
+   return true;
+ }
+@@ -1544,7 +1577,8 @@
+     lfo->speed_cnt = lfo->speed;
+     {
+       uint8_t rand = fmp_rand71(fmp);
+-      uint16_t a = (lfo->rate>>1) - (rand*lfo->depth_cnt)%lfo->rate;
++      // RAG-System: a rate of 0 (a song's own number) divided by zero, which traps the WASM module; the remainder of a division by 0 is 0 here
++      uint16_t a = (lfo->rate>>1) - (lfo->rate ? (rand*lfo->depth_cnt)%lfo->rate : 0);
+       lfo->depth_cnt = rand;
+       part->actual_freq -= lfo->rate2;
+       part->actual_freq += a;
+@@ -2627,9 +2661,12 @@
+         work->opna_writereg(work, 0x11, rhythm->tl_volume);
+       } else if (cmd & 0x20) {
+         // 26be
++        // RAG-System: the tables hold the six drums; a command for the 7th or 8th reaches nothing (it wrote past the table)
+         int pan = (cmd & 0x18) << 3;
+-        rhythm->pans[cmd&0x07] = pan;
+-        fmp_part_pan_vol_rhythm(work, rhythm, cmd&0x7);
++        if ((cmd&0x07) < FMP_RHYTHM_NUM) {
++          rhythm->pans[cmd&0x07] = pan;
++          fmp_part_pan_vol_rhythm(work, rhythm, cmd&0x7);
++        }
+       } else if (cmd == 0x90) {
+         // 26d4
+         rhythm->default_len = fmp_part_cmdload(fmp, part);
+@@ -2659,26 +2696,32 @@
+         case 0x80:
+         default:
+           // 268b
+-          rhythm->volumes[cmd&0x7] = fmp_part_cmdload(fmp, part);
+-          fmp_part_pan_vol_rhythm(work, rhythm, cmd&0x7);
++          {
++            // RAG-System: the operand is read in any case (the stream stays in step); only the six drums have a volume
++            uint8_t vol = fmp_part_cmdload(fmp, part);
++            if ((cmd&0x7) < FMP_RHYTHM_NUM) {
++              rhythm->volumes[cmd&0x7] = vol;
++              fmp_part_pan_vol_rhythm(work, rhythm, cmd&0x7);
++            }
++          }
+           break;
+         case 0x88:
+           // 2707
+-          {
++          if ((cmd&0x7) < FMP_RHYTHM_NUM) {
+             uint8_t vol = rhythm->volumes[cmd&0x7] + 1;
+             if (vol & 0xe0) vol = 0x1f;
+             rhythm->volumes[cmd&0x7] = vol;
++            fmp_part_pan_vol_rhythm(work, rhythm, cmd&0x7);
+           }
+-          fmp_part_pan_vol_rhythm(work, rhythm, cmd&0x7);
+           break;
+         case 0x98:
+           // 2719
+-          {
++          if ((cmd&0x7) < FMP_RHYTHM_NUM) {
+             uint8_t vol = rhythm->volumes[cmd&0x7] - 1;
+             if (vol & 0xe0) vol = 0;
+             rhythm->volumes[cmd&0x7] = vol;
++            fmp_part_pan_vol_rhythm(work, rhythm, cmd&0x7);
+           }
+-          fmp_part_pan_vol_rhythm(work, rhythm, cmd&0x7);
+           break;
+         }
+       }
+@@ -2829,7 +2872,10 @@
+       }
+       track->volume = part->current_vol - 1;
+     } else {
+-      if (part->pdzf.mode) {
++      // RAG-System: only the parts that PDZF plays through a PPZ8 channel (ppz8_ch is 1 to 6) have a PPZ8 track to show; FM1 to FM6
++      // have ppz8_ch 0 (a command 0x7c 0x04 0xff on one of them, in a song whose text asks for PDZF, set its mode) and indexed
++      // track -1 of the PPZ8 channels and the track before the PPZ8's
++      if (part->pdzf.mode && track->ppz8_ch) {
+         struct fmdriver_track_status *ppztrack =
+             &work->track_status[FMDRIVER_TRACK_PPZ8_1-1+track->ppz8_ch];
+         track->info = FMDRIVER_TRACK_INFO_PDZF;
+@@ -2878,6 +2924,7 @@
+ 
+ // 17f8-1903
+ static void fmp_timerb(struct fmdriver_work *work, struct driver_fmp *fmp) {
++  fmp_cmdload_budget = FMP_CMDLOAD_BUDGET;  // RAG-System: a new tick, a new budget (see fmp_part_cmdload)
+   // 1805
+   fmp_set_tempo(work, fmp);
+ 

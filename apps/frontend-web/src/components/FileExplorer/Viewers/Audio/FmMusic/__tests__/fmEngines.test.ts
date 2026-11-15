@@ -4,7 +4,7 @@ import { chooseFmEngine, claimedFmExtensions, enginesFor, FM_ENGINES, sharedFmEx
 import { pmdSong, textCorpus } from './pmdSniffCorpus';
 
 // The registry of the FM viewer: one row for each implementation (fm-music-viewer-2026-11-14.md §3.1). The viewer asks it which
-// row takes a file; a later engine (FMP, F3) is one more row and nothing else changes.
+// row takes a file; an engine (FMP, F3) is one more row and nothing else changes.
 
 const row = (overrides: Partial<FmEngineRow>): FmEngineRow => ({
     id: 'other',
@@ -18,8 +18,8 @@ const row = (overrides: Partial<FmEngineRow>): FmEngineRow => ({
 });
 
 describe('the FM engine registry', () => {
-    it('has the PMD engine, and nothing else yet', () => {
-        expect(FM_ENGINES.map((engine) => engine.id)).toEqual(['pmd']);
+    it('has the PMD engine and the FMP engine, and nothing else yet', () => {
+        expect(FM_ENGINES.map((engine) => engine.id)).toEqual(['pmd', 'fmp']);
         const [pmd] = FM_ENGINES;
         expect(pmd.noticesId).toBe('pmd');
         // .m2 is Macaulay2's source as much as PMD's, .mz and .m are shared too: every PMD extension is taken by the sniff
@@ -47,23 +47,36 @@ describe('the FM engine registry', () => {
 
     it('does not claim what is not implemented or what is not its to claim', () => {
         const claimed = claimedFmExtensions();
-        // FMP's family (F3), the logs (F5), and what other formats own (.pmd is a MikuMikuDance model, .pps a slide show)
-        for (const extension of ['m26', 'm86', 'opi', 'ovi', 'ozi', 'vgm', 's98', 'mdx', 'kss', 'nsf', 'spc', 'opm', 'syx', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
+        // the logs (F5), and what other formats own (.pmd is a MikuMikuDance model, .pps a slide show)
+        for (const extension of ['vgm', 's98', 'mdx', 'kss', 'nsf', 'spc', 'opm', 'syx', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
             expect(claimed, extension).not.toContain(extension);
         }
-        expect(claimed.sort()).toEqual(['m', 'm2', 'mz']);
+        expect(claimed.sort()).toEqual(['m', 'm2', 'm26', 'm86', 'mz', 'opi', 'ovi', 'ozi']);
         expect(sharedFmExtensions().sort()).toEqual(['m', 'm2', 'mz']);
     });
 
     it('gives the row for a file by its extension, in any case', () => {
         for (const name of ['song.m2', 'SONG.M2', 'a.b.Mz', 'song.m']) expect(enginesFor(name).map((engine) => engine.id), name).toEqual(['pmd']);
-        for (const name of ['song.mp3', 'song', 'm2', '.m2x', 'song.m26', 'notes.pmd']) expect(enginesFor(name), name).toEqual([]);
+        for (const name of ['song.mp3', 'song', 'm2', '.m2x', 'notes.pmd', 'song.m27']) expect(enginesFor(name), name).toEqual([]);
+        for (const name of ['song.opi', 'SONG.OVI', 'a.b.Ozi', 'song.m26', 'SONG.M86']) expect(enginesFor(name).map((engine) => engine.id), name).toEqual(['fmp']);
     });
 
     it('takes a file with an extension of its own without looking at it, even when it is nothing', () => {
         const own = row({ id: 'own', noticesId: 'own', extensions: ['own'] });
         expect(chooseFmEngine('song.own', new Uint8Array(0), [own])?.id).toBe('own');
         expect(chooseFmEngine('SONG.OWN', textCorpus()[0].bytes, [own])?.id).toBe('own');
+    });
+
+    it('gives FMP\'s files (.opi .ovi .ozi and PLAY6\'s .m26 .m86) to the FMP row without looking inside: the engine looks at the header', () => {
+        for (const name of ['a.opi', 'a.OVI', 'a.ozi', 'a.m26', 'A.M86']) {
+            expect(chooseFmEngine(name, new Uint8Array(0))?.id, name).toBe('fmp');
+            expect(chooseFmEngine(name, textCorpus()[0].bytes)?.id, name).toBe('fmp');
+        }
+        const fmp = FM_ENGINES[1];
+        expect(fmp.noticesId).toBe('fmp');
+        expect(fmp.sniff).toBeUndefined();
+        expect(fmp.sharedExtensions).toEqual([]);
+        expect(fmp.maxSongBytes).toBe(0xffff);
     });
 
     it('takes a shared extension only when the row\'s sniff says the head is its format: .m, .m2 and .mz alike', () => {
@@ -92,6 +105,11 @@ describe('the FM engine registry', () => {
     });
 
     it('gives one view for the life of the page: what `load` returns is the same object every time', async () => {
+        for (const engine of FM_ENGINES) {
+            const [first, second] = await Promise.all([engine.load(), engine.load()]);
+            expect(first).toBe(second);
+            expect(first.id).toBe(engine.id);
+        }
         const engine = FM_ENGINES[0];
         const [first, second] = await Promise.all([engine.load(), engine.load()]);
         expect(first).toBe(second);
@@ -107,6 +125,16 @@ describe('the FM engine registry', () => {
         expect(slots[2].extensions).toEqual(['PZI', 'PVI']);
         // the engine's own limits (wrapper.c FM98_PPC_MAX, FM98_BANK_MAX)
         expect(slots[0].maxBytes).toBe((1 << 18) + 0x800);
+        expect(slots[1].maxBytes).toBe(4 * 1024 * 1024);
+    });
+
+    it('lists the files an FMP song can name: the PVI of the ADPCM, and a bank of the PPZ8 (a PVI, or a PZI)', () => {
+        const slots = FM_ENGINES[1].companionSlots;
+        expect(slots.map((slot) => slot.slot)).toEqual([0, 1]);
+        expect(slots[0].extensions).toEqual(['PVI']);
+        expect(slots[1].extensions).toEqual(['PVI', 'PZI']);
+        // the engine's own limits (fmp/wrapper.c FM98_PVI_MAX, FM98_BANK_MAX)
+        expect(slots[0].maxBytes).toBe(0x210 + (1 << 18));
         expect(slots[1].maxBytes).toBe(4 * 1024 * 1024);
     });
 });

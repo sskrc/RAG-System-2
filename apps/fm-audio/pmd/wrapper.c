@@ -1,5 +1,5 @@
 // The PMD engine's wrapper: the driver of 98fmplayer (BSD-2-Clause) and a chip behind a small C API for
-// WebAssembly (fm-music-viewer-f2a-2026-11-14.md has the contract). The chip is libopna (98fmplayer's, in
+// WebAssembly (fm-music-viewer-f2a-2026-11-14.md has the contract; what this wrapper and the FMP engine's share is in common/). The chip is libopna (98fmplayer's, in
 // this file) or ymfm (ymfm_host.cpp): fm98_pmd_set_core chooses, before a song is loaded
 // (fm-music-viewer-f2e3-2026-11-15.md).
 //
@@ -11,8 +11,8 @@
 // after the song; and the rhythm ROM, which is not here: a ROM is given from outside
 // (set_rhythm_rom), and with none the rhythm is silent.
 //
-// What is not here: the screen (98fmplayer's fmdsp/ is not built), FMP (fmdriver_fmp.c is
-// not built: F3), the platform code (files, sound, the drum ROM files of the desktop
+// What is not here: the screen (98fmplayer's fmdsp/ is not built), FMP (its own engine, fmp/wrapper.c:
+// fm-music-viewer-f3-2026-11-15.md, which shares common/ with this one), the platform code (files, sound, the drum ROM files of the desktop
 // players).
 //
 // The bytes of a song are not to be trusted. The song is copied into a buffer of a fixed
@@ -28,6 +28,7 @@
 #include <string.h>
 
 #include "common/fmplayer_common.h"
+#include "fm98_common.h"
 #include "common/fmplayer_drumrom.h"
 #include "fmdriver/fmdriver.h"
 #include "fmdriver/fmdriver_pmd.h"
@@ -37,29 +38,7 @@
 #include "tonedata/tonedata.h"
 #include "ymfm_host.h"
 
-#ifdef __EMSCRIPTEN__
-#include <emscripten/emscripten.h>
-#define API EMSCRIPTEN_KEEPALIVE
-#else
-#define API
-#endif
-
-// Results. A negative number is a refusal: the module is as it was (a load that fails
-// leaves no song).
 enum {
-  FM98_OK = 0,
-  FM98_ERR_STATE = -1,        // no song, or the call is too late (PCM was made already)
-  FM98_ERR_SIZE = -2,         // empty, or larger than the format or the limit allows
-  FM98_ERR_FORMAT = -3,       // not what it should be
-  FM98_ERR_NOMEM = -4,
-  FM98_ERR_ARG = -5,          // a pointer outside the buffers of fm98_alloc, or a number out of range
-  FM98_ERR_UNSUPPORTED = -6,  // understood, and not played (X68000's OPM songs, PPS)
-  FM98_ERR_STALLED = -7,      // the song did more work than its sound is worth: it is cut (load it again)
-};
-
-enum {
-  FM98_API_VERSION = 1,
-  FM98_SAMPLE_RATE = 55467,
   // A PMD file: the driver keeps offsets in 16 bits (datalen is a uint16_t).
   FM98_SONG_MAX = 0xffff,
   // The song buffer: every 16-bit offset and the few bytes a command reads after it.
@@ -85,67 +64,12 @@ enum {
   // A measure may ask for this much in all (the two songs we have ask for 4000 in all; hostile: about 0.8 s).
   FM98_MEASURE_WORK_MAX = 256 * 1024,
   FM98_MEASURE_MAX_TICKS = 0xfffff,
-  FM98_POOL_SLOTS = 8,
-  FM98_POOL_BUFFER_MAX = 4 * 1024 * 1024,
-  FM98_POOL_TOTAL_MAX = 12 * 1024 * 1024,
   FM98_COMMENT_LINES_MAX = 256,
 };
 
-// ---- the layout of the state (32-bit words). The page reads it with a Uint32Array/Int32Array.
-enum {
-  H_VERSION, H_FLAGS, H_LOOP_CNT, H_TIMERB, H_TIMERB_CNT, H_TIMERB_CNT_LOOP, H_LOOP_TIMERB_CNT,
-  H_FRAMES_LO, H_FRAMES_HI, H_TEMPO, H_SSG_NOISE_FREQ, H_OPNA_MASK, H_PPZ8_MASK,
-  H_MEAS_CNT, H_TICK_IN_MEAS, H_MEAS_LEN,
-  H_FM_VOLDOWN, H_SSG_VOLDOWN, H_ADPCM_VOLDOWN, H_RHYTHM_VOLDOWN, H_PPZ8_VOLDOWN,
-  H_PCM_STATUS_0, /* 4 words */
-  H_SSG_REG_NOISE = H_PCM_STATUS_0 + 4, H_SSG_REG_MIXER, H_SSG_ENV_PERIOD, H_SSG_ENV_SHAPE,
-  H_RHYTHM_TL, H_RHYTHM_ACTIVE,
-  HEADER_WORDS = 32,
-
-  TRACK_OFF = HEADER_WORDS,
-  TRACK_STRIDE = 16,
-  TRACK_WORDS_N = FMDRIVER_TRACK_NUM,
-  // per track: playing info ticks ticks_left key actual_key tonenum volume gate detune
-  //            fmslotmask(bit s = slot s on) ssg_tone ssg_noise ppz8_ch level pan
-  T_PLAYING = 0, T_INFO, T_TICKS, T_TICKS_LEFT, T_KEY, T_ACTUAL_KEY, T_TONENUM, T_VOLUME, T_GATE,
-  T_DETUNE, T_FMSLOTMASK, T_SSG_TONE, T_SSG_NOISE, T_PPZ8_CH, T_LEVEL, T_PAN,
-
-  DRUM_OFF = TRACK_OFF + TRACK_STRIDE * TRACK_WORDS_N,
-  DRUM_STRIDE = 4,  // level playing left right
-  DRUM_COUNT = 6,
-
-  SSG_OFF = DRUM_OFF + DRUM_STRIDE * DRUM_COUNT,
-  SSG_STRIDE = 16,
-  SSG_COUNT = 3,
-  // per SSG part: new_envelope p0 p1 p2 p3 sl al state_old state_new env_vol mix vol
-  //               chip_tone_period chip_volume chip_mixer(bit0 tone off, bit1 noise off)
-  S_NEW_ENV = 0, S_P0, S_P1, S_P2, S_P3, S_SL, S_AL, S_STATE_OLD, S_STATE_NEW, S_ENV_VOL, S_MIX,
-  S_VOL, S_CHIP_PERIOD, S_CHIP_VOLUME, S_CHIP_MIXER,
-
-  TONE_OFF = SSG_OFF + SSG_STRIDE * SSG_COUNT,
-  TONE_WORDS = 44,  // a tone record (below)
-  TONE_COUNT = 6,   // the six FM channels of the chip, as they are written now
-
-  STATE_WORDS = TONE_OFF + TONE_WORDS * TONE_COUNT,
-};
-
-// A tone record: id alg fb, then four slots of ar dr sr rr sl tl ks ml dt am (in the order of
-// the chip's registers: slot 0..3 are what the driver writes at +0, +4, +8, +12), then 0.
-//   tone[0] = id, tone[1] = alg, tone[2] = fb, tone[3 + 10 * slot + k]
-//   k: 0 ar, 1 dr, 2 sr, 3 rr, 4 sl, 5 tl, 6 ks, 7 ml, 8 dt (the chip's 3 bits), 9 am (the AM bit
-//   of a tone in the file, and of the registers with the ymfm chip; libopna has no hardware LFO, so the
-//   live tone's am is 0 with it)
-enum { TONE_SLOT_FIELDS = 10 };
-
-_Static_assert(STATE_WORDS == 704, "the layout of the state is part of the API (fm98_layout)");
-_Static_assert(FMDRIVER_TRACK_NUM == 21, "the track list");
-_Static_assert(TONE_WORDS == 3 + 4 * TONE_SLOT_FIELDS + 1, "a tone record");
 // The ymfm host reads its outside memory (the ADPCM-B RAM, the rhythm ROM image) by these sizes: they are the sizes of the buffers it is given.
 _Static_assert(YMFMH_RAM_SIZE == OPNA_ADPCM_RAM_SIZE, "the host's ADPCM-B RAM is g.adpcm_ram");
 _Static_assert(YMFMH_ROM_SIZE == OPNA_ROM_SIZE, "the host's rhythm ROM is rhythm_rom");
-
-// States of the files a song names (H_PCM_STATUS_n).
-enum { PCM_NONE = 0, PCM_NEEDED = 1, PCM_LOADED = 2, PCM_BAD = 3, PCM_UNSUPPORTED = 4 };
 
 // PMD's SSG envelope states (fmdriver_pmd.c has them in an enum of its own).
 #define SSG_ENV_STATE_OLD_NEW_VALUE 0xff
@@ -217,55 +141,6 @@ static struct {
   bool loop_seen;
   int result;  // -1 running, 0 reached the loops, 1 song ended, 2 budget
 } m;
-
-// The buffers the page gets (fm98_alloc): the only memory the page may point the module at.
-static struct {
-  uint8_t *ptr;
-  uint32_t len;
-} pool[FM98_POOL_SLOTS];
-static uint32_t pool_total;
-
-// ---------------------------------------------------------------- the buffers
-
-API uint8_t *fm98_alloc(uint32_t len) {
-  if (!len || len > FM98_POOL_BUFFER_MAX) return 0;
-  if (pool_total + len > FM98_POOL_TOTAL_MAX) return 0;
-  for (int i = 0; i < FM98_POOL_SLOTS; i++) {
-    if (pool[i].ptr) continue;
-    uint8_t *p = calloc(1, len);
-    if (!p) return 0;
-    pool[i].ptr = p;
-    pool[i].len = len;
-    pool_total += len;
-    return p;
-  }
-  return 0;
-}
-
-API int fm98_free(uint8_t *ptr) {
-  for (int i = 0; i < FM98_POOL_SLOTS; i++) {
-    if (pool[i].ptr && pool[i].ptr == ptr) {
-      pool_total -= pool[i].len;
-      free(pool[i].ptr);
-      pool[i].ptr = 0;
-      pool[i].len = 0;
-      return FM98_OK;
-    }
-  }
-  return FM98_ERR_ARG;
-}
-
-// True when [p, p + len) lies inside one buffer of the pool (and len is not 0).
-static bool in_pool(const void *p, uint64_t len) {
-  if (!p || !len) return false;
-  uintptr_t a = (uintptr_t)p;
-  for (int i = 0; i < FM98_POOL_SLOTS; i++) {
-    if (!pool[i].ptr) continue;
-    uintptr_t base = (uintptr_t)pool[i].ptr;
-    if (a >= base && (a - base) <= pool[i].len && len <= (uint64_t)pool[i].len - (a - base)) return true;
-  }
-  return false;
-}
 
 // ---------------------------------------------------------------- the ymfm chip behind the driver's four pointers
 
@@ -359,17 +234,8 @@ bool fmplayer_drum_rom_load(struct opna_drum *drum) {
   return true;
 }
 
-// A ROM of one byte value all through (a blank file, or an erased dump) is not a ROM: zeros decode to a ramp
-// of +2 steps for ever, every other value to a flutter or a ramp, and none of it is a drum. It is refused
-// as a wrong format, so that a wrong file does not replace the rhythm sound we ship (F4,
-// fm-music-viewer-f4-2026-11-14.md). Nothing else about the bytes is judged: a real ROM has no header.
-static bool rom_is_blank(const uint8_t *rom, uint32_t len) {
-  for (uint32_t i = 1; i < len; i++) {
-    if (rom[i] != rom[0]) return false;
-  }
-  return true;
-}
-
+// A ROM of one byte value all through is refused as a wrong format, so that a wrong file does not replace the rhythm sound we ship (F4,
+// fm-music-viewer-f4-2026-11-14.md; fm98_rom_is_blank). Nothing else about the bytes is judged: a real ROM has no header.
 // len 8192: the YM2608's rhythm ROM, in the order MAME's ym2608_adpcm_rom.bin has (OPNA_ROM_*_START
 // of libopna/opnadrum.h). len 0 (with any pointer in the pool, or 0): take the ROM away. The page gives
 // either the ROM image we ship (apps/fm-audio/rhythm, CC0) or a ROM the user put next to the song; the module
@@ -393,8 +259,8 @@ API int fm98_set_rhythm_rom(const uint8_t *rom, uint32_t len) {
     return FM98_OK;
   }
   if (len != FM98_RHYTHM_ROM_SIZE) return FM98_ERR_SIZE;
-  if (!in_pool(rom, len)) return FM98_ERR_ARG;
-  if (rom_is_blank(rom, len)) return FM98_ERR_FORMAT;
+  if (!fm98_in_pool(rom, len)) return FM98_ERR_ARG;
+  if (fm98_rom_is_blank(rom, len)) return FM98_ERR_FORMAT;
   memcpy(rhythm_rom, rom, len);
   rhythm_rom_set = true;
   if (g.loaded) opna_drum_set_rom(&g.opna.drum, rhythm_rom);
@@ -488,7 +354,7 @@ API void fm98_set_default_voldown(uint32_t fm, uint32_t ssg, uint32_t adpcm, uin
 API int fm98_pmd_load(const uint8_t *data, uint32_t len) {
   // What fails here leaves no song, but for a pointer that is not the page's own: that is a
   // mistake of the caller, and the song that is loaded stays.
-  if (len && len <= FM98_SONG_MAX && !in_pool(data, len)) return FM98_ERR_ARG;
+  if (len && len <= FM98_SONG_MAX && !fm98_in_pool(data, len)) return FM98_ERR_ARG;
   fm98_pmd_unload();
   if (!len || len > FM98_SONG_MAX) return FM98_ERR_SIZE;
   // The first byte is the chip: 0 OPNA (PC-98), 1 OPM (X68000: another chip and another
@@ -542,7 +408,7 @@ API int fm98_pmd_load(const uint8_t *data, uint32_t len) {
 // ends it with a 0 byte; returns the length (0: the song names nothing in this slot).
 API int fm98_pmd_pcm_name(uint32_t slot, uint8_t *out, uint32_t cap) {
   if (!g.loaded) return FM98_ERR_STATE;
-  if (slot >= FMDRIVER_PCMCOUNT || cap < 9 || !in_pool(out, cap)) return FM98_ERR_ARG;
+  if (slot >= FMDRIVER_PCMCOUNT || cap < 9 || !fm98_in_pool(out, cap)) return FM98_ERR_ARG;
   uint32_t n = 0;
   const char *name = g.work.pcmname[slot];
   for (int c = 0; c < 8 && name[c]; c++) out[n++] = (uint8_t)name[c];
@@ -563,7 +429,7 @@ API int fm98_pmd_load_pcm(uint32_t slot, const uint8_t *data, uint32_t len) {
   if (!g.loaded || g.frames) return FM98_ERR_STATE;
   if (slot >= FMDRIVER_PCMCOUNT) return FM98_ERR_ARG;
   if (slot == 3) return FM98_ERR_UNSUPPORTED;
-  if (!len || !in_pool(data, len)) return FM98_ERR_ARG;
+  if (!len || !fm98_in_pool(data, len)) return FM98_ERR_ARG;
   if (slot == 0) {
     if (len > FM98_PPC_MAX) return FM98_ERR_SIZE;
     // pmd_ppc_load reads the buffer as it is: a copy it may not change (the driver does not).
@@ -660,7 +526,7 @@ API int fm98_pmd_render(int16_t *out, uint32_t frames) {
   if (!g.loaded) return FM98_ERR_STATE;
   if (g.stalled) return FM98_ERR_STALLED;
   if (!frames || frames > FM98_RENDER_MAX_FRAMES) return FM98_ERR_ARG;
-  if (!in_pool(out, (uint64_t)frames * 4) || ((uintptr_t)out & 3)) return FM98_ERR_ARG;
+  if (!fm98_in_pool(out, (uint64_t)frames * 4) || ((uintptr_t)out & 3)) return FM98_ERR_ARG;
   memset(out, 0, (size_t)frames * 4);
   return make_sound(out, frames);
 }
@@ -733,7 +599,7 @@ static uint8_t measure_status(struct fmdriver_work *w, bool a1) {
 API int fm98_pmd_measure(uint32_t loops, uint32_t max_ticks, uint32_t *out) {
   if (!g.loaded) return FM98_ERR_STATE;
   if (loops < 1 || loops > 0xff || !max_ticks || max_ticks > FM98_MEASURE_MAX_TICKS) return FM98_ERR_ARG;
-  if (!in_pool(out, 16) || ((uintptr_t)out & 3)) return FM98_ERR_ARG;
+  if (!fm98_in_pool(out, 16) || ((uintptr_t)out & 3)) return FM98_ERR_ARG;
   memset(&m, 0, sizeof(m));
   memcpy(m.song, g.song_orig, g.song_len);
   m.loops = loops;
@@ -768,15 +634,13 @@ API int fm98_pmd_measure(uint32_t loops, uint32_t max_ticks, uint32_t *out) {
 // than cap: cut), or -1 when there is no such line.
 API int fm98_pmd_text(uint32_t line, uint8_t *out, uint32_t cap) {
   if (!g.loaded) return FM98_ERR_STATE;
-  if (line >= FM98_COMMENT_LINES_MAX || !cap || !in_pool(out, cap)) return FM98_ERR_ARG;
+  if (line >= FM98_COMMENT_LINES_MAX || !cap || !fm98_in_pool(out, cap)) return FM98_ERR_ARG;
   const char *s = g.work.get_comment(&g.work, (int)line);
   if (!s) return -1;
   size_t n = strlen(s);
   memcpy(out, s, n < cap ? n : cap);
   return (int)n;
 }
-
-static void tone_clear(uint32_t *t) { memset(t, 0, TONE_WORDS * sizeof(uint32_t)); }
 
 // How many tones the song has in its tone table (records of 26 bytes from tone_ptr; 0 when the song
 // takes its tones from outside). The table has no length of its own: it ends where the song's text
@@ -812,107 +676,24 @@ API int fm98_pmd_tone_count(void) {
 // Tone number `index` of the song's table, as a tone record (TONE_WORDS words).
 API int fm98_pmd_tone(uint32_t index, uint32_t *out) {
   if (!g.loaded) return FM98_ERR_STATE;
-  if (!in_pool(out, TONE_WORDS * 4) || ((uintptr_t)out & 3)) return FM98_ERR_ARG;
+  if (!fm98_in_pool(out, TONE_WORDS * 4) || ((uintptr_t)out & 3)) return FM98_ERR_ARG;
   if (index >= tone_table_count()) return FM98_ERR_ARG;
-  // From the song as it was loaded: the driver writes into its copy as it plays.
+  // From the song as it was loaded: the driver writes into its copy as it plays. A record is the number and the 25 bytes of a tone.
   const uint8_t *b = &g.song_orig[1 + g.pmd.tone_ptr + index * 0x1a];
-  tone_clear(out);
-  out[0] = b[0];
-  b++;
-  for (int s = 0; s < 4; s++) {
-    uint32_t *slot = &out[3 + TONE_SLOT_FIELDS * s];
-    slot[0] = b[0x08 + s] & 0x1f;         // ar
-    slot[1] = b[0x0c + s] & 0x1f;         // dr
-    slot[2] = b[0x10 + s] & 0x1f;         // sr
-    slot[3] = b[0x14 + s] & 0x0f;         // rr
-    slot[4] = (b[0x14 + s] >> 4) & 0x0f;  // sl
-    slot[5] = b[0x04 + s] & 0x7f;         // tl
-    slot[6] = (b[0x08 + s] >> 6) & 3;     // ks
-    slot[7] = b[0x00 + s] & 0x0f;         // ml
-    slot[8] = (b[0x00 + s] >> 4) & 7;     // dt
-    slot[9] = (b[0x0c + s] >> 7) & 1;     // am
-  }
-  out[1] = b[0x18] & 7;         // alg
-  out[2] = (b[0x18] >> 3) & 7;  // fb
+  fm98_tone_from_file(out, b[0], b + 1);
   return FM98_OK;
-}
-
-// Writes a tone record as the text a tone is written in: format 0 PMD, 1 FMP, 2 VOPM (98fmplayer's
-// tonedata_ch_string), with the operators in the order 1 2 3 4. (98fmplayer's own text puts them in the order
-// of the chip's registers, 1 3 2 4, and a PMD tone pasted back into MML would have its operators 2 and 3
-// swapped: LOFI3.MML and the file pmdc made of it show the two orders.) buf needs 256 bytes
-// (FMPLAYER_TONEDATA_STR_SIZE). Returns the length.
-API int fm98_tone_string(uint32_t format, const uint32_t *tone, char *buf, uint32_t cap) {
-  if (format > FMPLAYER_TONEDATA_FMT_VOPM) return FM98_ERR_ARG;
-  if (!in_pool(tone, TONE_WORDS * 4) || ((uintptr_t)tone & 3)) return FM98_ERR_ARG;
-  if (cap < FMPLAYER_TONEDATA_STR_SIZE || !in_pool(buf, cap)) return FM98_ERR_ARG;
-  struct fmplayer_tonedata_channel ch;
-  memset(&ch, 0, sizeof(ch));
-  // The text is in the order of the operators, 1 2 3 4, as MML writes a tone; the record is in the order
-  // of the registers, 1 3 2 4.
-  static const int op_slot[4] = {0, 2, 1, 3};
-  for (int s = 0; s < 4; s++) {
-    const uint32_t *slot = &tone[3 + TONE_SLOT_FIELDS * op_slot[s]];
-    struct fmplayer_tonedata_slot *to = &ch.slot[s];
-    to->ar = slot[0]; to->dr = slot[1]; to->sr = slot[2]; to->rr = slot[3]; to->sl = slot[4];
-    to->tl = slot[5]; to->ks = slot[6]; to->ml = slot[7]; to->dt = slot[8]; to->ams = slot[9];
-  }
-  ch.alg = tone[1] & 7;
-  ch.fb = tone[2] & 7;
-  tonedata_ch_string((enum fmplayer_tonedata_format)format, buf, &ch, (uint8_t)tone[0]);
-  buf[cap - 1] = 0;
-  return (int)strlen(buf);
 }
 
 // ---------------------------------------------------------------- the state
 
 static const uint8_t pan_table[4] = {0, 1, 2, 3};
 
-// The six channels' tones from the registers last written (ymfm does not keep them as 98fmplayer's tonedata_from_opna
-// reads libopna's). Slot s is the operator at +4 s of the channel's register (what the driver writes at +0, +4, +8,
-// +12); the AM bit of 0x60 is what the hardware LFO shifts the operator's level by (libopna has no LFO: its tones say 0).
-static void tonedata_from_registers(struct fmplayer_tonedata *td, const uint8_t *r) {
-  for (int c = 0; c < 6; c++) {
-    const unsigned bank = 0x100u * (unsigned)(c / 3), ch = (unsigned)(c % 3);
-    struct fmplayer_tonedata_channel *to = &td->ch[c];
-    for (unsigned s = 0; s < 4; s++) {
-      const unsigned at = bank + ch + 4 * s;
-      struct fmplayer_tonedata_slot *slot = &to->slot[s];
-      slot->dt = (r[0x30 + at] >> 4) & 7;
-      slot->ml = r[0x30 + at] & 0x0f;
-      slot->tl = r[0x40 + at] & 0x7f;
-      slot->ks = (r[0x50 + at] >> 6) & 3;
-      slot->ar = r[0x50 + at] & 0x1f;
-      slot->ams = (r[0x60 + at] >> 7) & 1;
-      slot->dr = r[0x60 + at] & 0x1f;
-      slot->sr = r[0x70 + at] & 0x1f;
-      slot->sl = (r[0x80 + at] >> 4) & 0x0f;
-      slot->rr = r[0x80 + at] & 0x0f;
-    }
-    to->alg = r[bank + 0xb0 + ch] & 7;
-    to->fb = (r[bank + 0xb0 + ch] >> 3) & 7;
-  }
-}
-
-static void put_tone(uint32_t *t, const struct fmplayer_tonedata_channel *ch, uint32_t id) {
-  tone_clear(t);
-  t[0] = id;
-  t[1] = ch->alg;
-  t[2] = ch->fb;
-  for (int s = 0; s < 4; s++) {
-    uint32_t *slot = &t[3 + TONE_SLOT_FIELDS * s];
-    const struct fmplayer_tonedata_slot *from = &ch->slot[s];
-    slot[0] = from->ar; slot[1] = from->dr; slot[2] = from->sr; slot[3] = from->rr; slot[4] = from->sl;
-    slot[5] = from->tl; slot[6] = from->ks; slot[7] = from->ml; slot[8] = from->dt; slot[9] = from->ams;
-  }
-}
-
 // Fills the state: STATE_WORDS words (see the enums above; fm98_layout gives the numbers). The levels
 // are the peak since the last read (as FMDSP's meters take them: the unit is the output's, full
 // scale 1 << 15). Returns the number of words.
 API int fm98_pmd_state(uint32_t *out, uint32_t cap_words) {
   if (!g.loaded) return FM98_ERR_STATE;
-  if (cap_words < STATE_WORDS || !in_pool(out, (uint64_t)STATE_WORDS * 4) || ((uintptr_t)out & 3)) return FM98_ERR_ARG;
+  if (cap_words < STATE_WORDS || !fm98_in_pool(out, (uint64_t)STATE_WORDS * 4) || ((uintptr_t)out & 3)) return FM98_ERR_ARG;
   memset(out, 0, (size_t)STATE_WORDS * 4);
   const struct fmdriver_work *w = &g.work;
   const struct driver_pmd *p = &g.pmd;
@@ -1056,7 +837,7 @@ API int fm98_pmd_state(uint32_t *out, uint32_t cap_words) {
   {
     struct fmplayer_tonedata td;
     if (g.chip == CHIP_YMFM) {
-      tonedata_from_registers(&td, ymfmh_regs());
+      fm98_tonedata_from_registers(&td, ymfmh_regs());
     } else {
       tonedata_from_opna(&td, &g.opna);
       // libopna numbers its slots by operator (1 2 3 4); a tone record, and the page, keep the chip's register order (1 3 2 4).
@@ -1069,7 +850,7 @@ API int fm98_pmd_state(uint32_t *out, uint32_t cap_words) {
     static const int fm_track[6] = {FMDRIVER_TRACK_FM_1, FMDRIVER_TRACK_FM_2, FMDRIVER_TRACK_FM_3,
                                     FMDRIVER_TRACK_FM_4, FMDRIVER_TRACK_FM_5, FMDRIVER_TRACK_FM_6};
     for (int c = 0; c < TONE_COUNT; c++) {
-      put_tone(&out[TONE_OFF + TONE_WORDS * c], &td.ch[c], w->track_status[fm_track[c]].tonenum);
+      fm98_put_tone(&out[TONE_OFF + TONE_WORDS * c], &td.ch[c], w->track_status[fm_track[c]].tonenum);
     }
   }
   return STATE_WORDS;

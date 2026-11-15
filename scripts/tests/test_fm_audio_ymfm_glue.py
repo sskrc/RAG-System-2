@@ -38,6 +38,7 @@ spec.loader.exec_module(fm_audio)
 
 APP = ROOT / "apps/fm-audio"
 PMD = APP / "pmd"
+COMMON = APP / "common"
 TEST = ROOT / "scripts/fm-audio/pmd-test"
 FIXTURES = TEST / "fixtures"
 ROM = APP / "rhythm/ym2608-rhythm-cc0.bin"
@@ -87,14 +88,14 @@ def build(work):
     fm, ym = up / "98fmplayer", up / "ymfm/src"
     native = TEST / "native"
     c_flags = ["-O2", "-std=gnu11", "-DLIBOPNA_ENABLE_LEVELDATA", "-DFM98_TEST_HOOKS", "-Wall", "-Wno-unknown-attributes", "-fno-fast-math",
-               f"-I{fm}", f"-I{PMD}", f"-I{native}"]
-    x_flags = ["-O2", "-std=c++17", "-Wall", "-ffp-contract=off", "-fno-fast-math", "-fno-exceptions", "-fno-rtti", f"-I{ym}", f"-I{PMD}"]
-    c_sources = [PMD / "wrapper.c", native / "harness.c", *(fm / p for p in (
+               f"-I{fm}", f"-I{PMD}", f"-I{COMMON}", f"-I{native}"]
+    x_flags = ["-O2", "-std=c++17", "-Wall", "-ffp-contract=off", "-fno-fast-math", "-fno-exceptions", "-fno-rtti", f"-I{ym}", f"-I{COMMON}"]
+    c_sources = [PMD / "wrapper.c", COMMON / "fm98_common.c", native / "harness.c", *(fm / p for p in (
         "common/fmplayer_work_opna.c", "fmdriver/fmdriver_common.c", "fmdriver/fmdriver_pmd.c", "fmdriver/ppz8.c", "libopna/opna.c",
         "libopna/opnafm.c", "libopna/opnaadpcm.c", "libopna/opnadrum.c", "libopna/opnassg.c", "libopna/opnassg-sinc-c.c",
         "libopna/opnatimer.c", "tonedata/tonedata.c"))]
     # the sources of ymfm the engine builds (ymfm_host.cpp includes ymfm_opn.cpp itself)
-    x_sources = [PMD / "ymfm_host.cpp", ym / "ymfm_ssg.cpp", ym / "ymfm_adpcm.cpp"]
+    x_sources = [COMMON / "ymfm_host.cpp", ym / "ymfm_ssg.cpp", ym / "ymfm_adpcm.cpp"]
     objects = work / "obj"
     objects.mkdir()
     jobs = []

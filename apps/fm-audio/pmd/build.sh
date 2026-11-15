@@ -8,11 +8,13 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${UPSTREAMS_DIR:?}" "${OUT:?}" "${FM_AUDIO_COMMON_FLAGS:?}"
+common="$here/../common"
 up="$UPSTREAMS_DIR/98fmplayer"
 ymfm="$UPSTREAMS_DIR/ymfm/src"
 mkdir -p "$OUT"
 sources=(
   "$here/wrapper.c"
+  "$common/fm98_common.c"
   "$up/common/fmplayer_work_opna.c"
   "$up/fmdriver/fmdriver_common.c"
   "$up/fmdriver/fmdriver_pmd.c"
@@ -26,9 +28,9 @@ sources=(
   "$up/libopna/opnatimer.c"
   "$up/tonedata/tonedata.c"
 )
-# ymfm_host.cpp includes ymfm_opn.cpp itself (the FM engine's templates are instantiated there): it is not built on its own.
+# ymfm_host.cpp (apps/fm-audio/common: the PMD engine and the FMP engine share it, with fm98_common.c) includes ymfm_opn.cpp itself (the FM engine's templates are instantiated there): it is not built on its own.
 cxx_sources=(
-  "$here/ymfm_host.cpp"
+  "$common/ymfm_host.cpp"
   "$ymfm/ymfm_ssg.cpp"
   "$ymfm/ymfm_adpcm.cpp"
 )
@@ -52,14 +54,14 @@ objects=()
 # shellcheck disable=SC2086 # the common flags are a list
 for src in "${sources[@]}"; do
   obj="$objdir/$(basename "$src").o"
-  emcc $FM_AUDIO_COMMON_FLAGS -Wno-unused-command-line-argument -Wno-unknown-attributes -std=gnu11 -I"$up" -I"$here" \
+  emcc $FM_AUDIO_COMMON_FLAGS -Wno-unused-command-line-argument -Wno-unknown-attributes -std=gnu11 -I"$up" -I"$common" -I"$here" \
     -DLIBOPNA_ENABLE_LEVELDATA -c "$src" -o "$obj"
   objects+=("$obj")
 done
 # shellcheck disable=SC2086
 for src in "${cxx_sources[@]}"; do
   obj="$objdir/$(basename "$src").o"
-  em++ $FM_AUDIO_COMMON_FLAGS -Wno-unused-command-line-argument -std=c++17 -DNDEBUG -I"$ymfm" -I"$here" -c "$src" -o "$obj"
+  em++ $FM_AUDIO_COMMON_FLAGS -Wno-unused-command-line-argument -std=c++17 -DNDEBUG -I"$ymfm" -I"$common" -c "$src" -o "$obj"
   objects+=("$obj")
 done
 # shellcheck disable=SC2086

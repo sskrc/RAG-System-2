@@ -103,6 +103,10 @@
         {
           "path": "patches/98fmplayer-safety.patch",
           "sha256": "6bdb09c7404df5757e852fd68b7858ffc009609a4086a30cf835a16d29946dec"
+        },
+        {
+          "path": "patches/98fmplayer-fmp-safety.patch",
+          "sha256": "4fb8dac83b85f3800384692a1aa859e1ebd762c4c20090a9263b984af7366019"
         }
       ],
       "provenance": {
@@ -118,7 +122,10 @@
           "The upstream 98fmplayer is distributed under BSD-2-Clause (Copyright (c) 2016 Takamichi Horikawa); this does not change the rights of Mr. KAJA.",
           "The table of fmdriver/pmd_ssgeff.h matches, number for number, the table of EFFECT.INC in the source of PMD 4.8s that Mr. KAJA published (40 entries)."
         ]
-      }
+      },
+      "provenance_engines": [
+        "pmd"
+      ]
     }
   },
   "samples": [
@@ -137,7 +144,8 @@
       "generator_sha256": "0c077f95ae85ae0cea5cf2c5b93828f8a345f1390d7809374046f783f80e8c3b",
       "bundle_path": "samples/ym2608-rhythm-cc0.bin",
       "used_by": [
-        "pmd"
+        "pmd",
+        "fmp"
       ]
     }
   ],
@@ -165,7 +173,7 @@
       "id": "pmd",
       "role": "engine",
       "title": "PMD (98fmplayer のドライバと libopna・ymfm)",
-      "description": "PC-98 の PMD の曲 (.m .m2 .mz) を、98fmplayer の PMD ドライバと YM2608 のエミュレータ (libopna か ymfm: 実行時に選ぶ。既定は ymfm の FM・ADPCM・リズムと libopna の SSG) で鳴らす。PCM・チャンネルの状態・音色・曲の長さを返す。FMP と画面 (fmdsp) は含まない。",
+      "description": "PC-98 の PMD の曲 (.m .m2 .mz) を、98fmplayer の PMD ドライバと YM2608 のエミュレータ (libopna か ymfm: 実行時に選ぶ。既定は ymfm の FM・ADPCM・リズムと libopna の SSG) で鳴らす。PCM・チャンネルの状態・音色・曲の長さを返す。FMP (別のエンジン fmp) と画面 (fmdsp) は含まない。",
       "upstreams": [
         "98fmplayer",
         "ymfm"
@@ -176,7 +184,44 @@
         "pmd.mjs",
         "pmd.wasm"
       ],
-      "assets": []
+      "assets": [],
+      "shared_dirs": [
+        "common"
+      ]
+    },
+    {
+      "id": "fmp",
+      "role": "engine",
+      "title": "FMP (98fmplayer のドライバと libopna・ymfm)",
+      "description": "PC-98 の FMP と PLAY6 の曲 (.opi .ovi .ozi .m26 .m86) を、98fmplayer の FMP ドライバと YM2608 のエミュレータ (libopna か ymfm: 実行時に選ぶ。既定は ymfm の FM・ADPCM・リズムと libopna の SSG) で鳴らす。PCM・チャンネルの状態・音色・曲の長さを返す。PMD と画面 (fmdsp) は含まない。",
+      "upstreams": [
+        "98fmplayer",
+        "ymfm"
+      ],
+      "license_expression": "BSD-2-Clause AND BSD-3-Clause",
+      "shared_dirs": [
+        "common"
+      ],
+      "wasm": "fmp.wasm",
+      "outputs": [
+        "fmp.mjs",
+        "fmp.wasm"
+      ],
+      "assets": [],
+      "provenance": {
+        "ja": [
+          "98fmplayer の fmdriver/fmdriver_fmp.c (FMP と PLAY6 のドライバ) は、既にある FMP の動作を調べて書かれたものです。98fmplayer の README は、PMD と FMP の対応を「形式を解析 (reverse-engineering) したついでに作ったもの」と述べています。FMP の仕様書は見つかっていません。",
+          "FMP は Guu 氏が作った形式だと、FMP の曲を集めた公開の資料 (modland の fmp.txt) が述べています。FMP の著作権者の配布条件・許諾は、確認できませんでした。",
+          "上流の 98fmplayer は BSD-2-Clause (Copyright (c) 2016 Takamichi Horikawa) で配布されていますが、これは FMP の作者の権利を変えません。",
+          "この表示は事実の記述で、許諾を主張するものではありません。"
+        ],
+        "en": [
+          "98fmplayer's fmdriver/fmdriver_fmp.c (the driver of FMP and PLAY6) was written by studying how the existing FMP behaves. The README of 98fmplayer calls its support of PMD and FMP \"a byproduct of reverse-engineering formats\". No specification of FMP has been found.",
+          "A public collection of FMP songs (modland's fmp.txt) says FMP is a format created by Guu. The distribution terms or permission of the holder of FMP's copyright could not be confirmed.",
+          "The upstream 98fmplayer is distributed under BSD-2-Clause (Copyright (c) 2016 Takamichi Horikawa); this does not change the rights of the author of FMP.",
+          "This notice is a statement of facts; it claims no permission."
+        ]
+      }
     }
   ]
 }

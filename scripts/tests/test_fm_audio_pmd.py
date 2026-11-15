@@ -23,6 +23,9 @@ spec.loader.exec_module(fm_audio)
 
 APP = ROOT / "apps/fm-audio"
 WRAPPER = APP / "pmd/wrapper.c"
+# what the wrapper shares with the FMP engine: the buffers and the tone helpers (the guards are read from both files)
+COMMON_C = APP / "common/fm98_common.c"
+COMMON_H = APP / "common/fm98_common.h"
 PMD_WASM = fm_audio.BUNDLE / "engines/pmd/pmd.wasm"
 
 
@@ -55,10 +58,14 @@ class Upstream(unittest.TestCase):
         # the engine holds ymfm as well since F2e-3 (its own test is in the class of ymfm below): the license of the WASM is both
         self.assertEqual(self.engine["license_expression"], "BSD-2-Clause AND BSD-3-Clause")
         self.assertEqual(self.engine["upstreams"], ["98fmplayer", "ymfm"])
+        # the PMD engine's statement is about the PMD driver: the FMP engine (which holds the same upstream) does not show it
+        self.assertEqual(self.up["provenance_engines"], ["pmd"])
 
     def test_what_is_built_is_listed_and_the_screen_and_the_platform_code_are_not(self):
         build = (APP / "pmd/build.sh").read_text(encoding="utf-8")
         built = re.findall(r'"\$up/([a-z0-9_/-]+\.c)"', build)
+        # what the PMD engine and the FMP engine share is built from apps/fm-audio/common
+        self.assertEqual(re.findall(r'"\$common/([a-z0-9_/-]+\.c)"', build), ["fm98_common.c"])
         self.assertEqual(sorted(built), sorted([
             "common/fmplayer_work_opna.c", "fmdriver/fmdriver_common.c", "fmdriver/fmdriver_pmd.c", "fmdriver/ppz8.c",
             "libopna/opna.c", "libopna/opnafm.c", "libopna/opnaadpcm.c", "libopna/opnadrum.c", "libopna/opnassg.c",
@@ -67,9 +74,9 @@ class Upstream(unittest.TestCase):
         for left_out in ("fmdsp/", "gtk/", "win32/", "sdl/", "soundout/", "fmdriver_fmp", "fmplayer_drumrom_", "fmplayer_file", "fft/"):
             self.assertNotIn(left_out, build)
         # the C++ is ymfm's SSG and ADPCM, and the host of ours (which includes ymfm_opn.cpp itself: it is not built on its own)
-        built_cxx = re.findall(r'"\$(?:here|ymfm)/([a-z0-9_/-]+\.cpp)"', build)
+        built_cxx = re.findall(r'"\$(?:common|ymfm)/([a-z0-9_/-]+\.cpp)"', build)
         self.assertEqual(sorted(built_cxx), sorted(["ymfm_host.cpp", "ymfm_ssg.cpp", "ymfm_adpcm.cpp"]))
-        self.assertIn('#include "ymfm_opn.cpp"', (APP / "pmd/ymfm_host.cpp").read_text(encoding="utf-8"))
+        self.assertIn('#include "ymfm_opn.cpp"', (APP / "common/ymfm_host.cpp").read_text(encoding="utf-8"))
         # C is built as C and C++ as C++: one language option for each (one emcc line cannot give both), and the objects are linked
         self.assertRegex(build, r"emcc \$FM_AUDIO_COMMON_FLAGS [^\n]*-std=gnu11")
         self.assertRegex(build, r"em\+\+ \$FM_AUDIO_COMMON_FLAGS [^\n]*-std=c\+\+17 -DNDEBUG")  # on the command, not only in the comment
@@ -212,7 +219,7 @@ class Mutations(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="fm-audio-pmd-test."))
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        for name in ("licenses", "patches", "pmd", "ymfm-probe", "rhythm"):
+        for name in ("licenses", "patches", "pmd", "fmp", "common", "ymfm-probe", "rhythm"):
             shutil.copytree(APP / name, self.tmp / name)
         self.data = fm_audio.load_engines()
         self.assertEqual(fm_audio.check_engines(self.data, self.tmp), [])
@@ -310,7 +317,7 @@ class WrapperGuards(unittest.TestCase):
     """What the wrapper checks, read from its source: a new call cannot forget the check."""
 
     def setUp(self):
-        self.source = WRAPPER.read_text(encoding="utf-8")
+        self.source = "\n".join(path.read_text(encoding="utf-8") for path in (WRAPPER, COMMON_C, COMMON_H))
 
     def test_the_api_is_what_the_tests_of_the_wasm_expect(self):
         names = set(api_functions(self.source))
@@ -391,13 +398,13 @@ class WrapperGuards(unittest.TestCase):
         self.assertLess(self.source.rindex("ymfmh_set_untimed(g.chip == CHIP_YMFM);", 0, ppc), ppc)
 
     def test_the_ymfm_host_takes_no_memory_after_the_module_has_started(self):
-        host = (APP / "pmd/ymfm_host.cpp").read_text(encoding="utf-8")
+        host = (APP / "common/ymfm_host.cpp").read_text(encoding="utf-8")
         code = "\n".join(line.split("//")[0] for line in host.splitlines())
         for text in ("malloc(", "calloc(", "realloc(", "make_unique", "make_shared", "push_back", ".resize(", ".reserve("):
             self.assertNotIn(text, code, text)
         self.assertIsNone(re.search(r"\bnew\s+[A-Za-z_]", code), "a `new` in the host")
         self.assertIn("Host g_host;", code)  # the chip is made when the module starts
-        header = (APP / "pmd/ymfm_host.h").read_text(encoding="utf-8")
+        header = (APP / "common/ymfm_host.h").read_text(encoding="utf-8")
         self.assertIn("YMFMH_FIFO_FRAMES = 1 << 16", header)
 
     def test_the_build_keeps_the_memory_small_and_malloc_from_aborting(self):

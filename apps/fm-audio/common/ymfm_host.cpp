@@ -1,4 +1,4 @@
-// The ymfm host of the PMD engine (ymfm_host.h has the contract; fm-music-viewer-f2e3-2026-11-15.md the reasons).
+// The ymfm host of the PMD engine and the FMP engine (ymfm_host.h has the contract; fm-music-viewer-f2e3-2026-11-15.md the reasons).
 //
 // ymfm (BSD-3-Clause, Aaron Giles) is used as it is, from the pinned commit of engines.json: the chip class
 // is derived from, nothing of ymfm is copied or patched. What is here is the host ymfm asks for (timers, busy,
