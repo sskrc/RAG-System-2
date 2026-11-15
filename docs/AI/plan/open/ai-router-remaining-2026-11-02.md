@@ -66,7 +66,7 @@
 
 ### 段 1 の進み具合 (2026-11-02)
 
-段 1 を始めて測ると、「`fs` が AI の部品を読む」の大半は試験の道具で、本番の読みは薄い。**しかし `fs` の `ai_chat` はハーネスの枠組みの上に建っており**、`ai-host-contract` は手順 (2) の「`host_tools`・`wire`・`result`・`text` の一部」より広い (事実は [ai-router-split-coupling-2026-11-02.md](../../research/open/ai-router-split-coupling-2026-11-02.md) の節 2〜4・7)。✅ は検証が通ったものだけ。
+段 1 を始めて測ると、「`fs` が AI の部品を読む」の大半は試験の道具で、本番の読みは薄い。**しかし `fs` の `ai_chat` はハーネスの枠組みの上に建っており**、`ai-host-contract` は手順 (2) の「`host_tools`・`wire`・`result`・`text` の一部」より広い (事実は [ai-router-split-coupling-2026-11-02.md](../../research/done/ai-router-split-coupling-2026-11-02.md) の節 2〜4・7)。✅ は検証が通ったものだけ。
 
 | 番号 | 内容 | 状態 |
 | --- | --- | --- |

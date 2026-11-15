@@ -22,9 +22,12 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 
 | 文書 | 内容 |
 | --- | --- |
-| [architecture-review-remaining-2026-10-26.md](research/open/architecture-review-remaining-2026-10-26.md) | 設計の監査 (AR-1〜119) の方針が全段済んだ後に残った 14 項目。済んだ AR-39・AR-48・AR-55 は [architecture-review-remaining-2026-10-19.md](research/done/architecture-review-remaining-2026-10-19.md)、そのほかの済んだ部分は [元の文書](research/done/architecture-review-2026-10-10.md)。直し方は [architecture-review-leftovers-2026-10-30.md](plan/open/architecture-review-leftovers-2026-10-30.md) |
 | [ai-router-security-review-remaining-2026-11-02.md](research/open/ai-router-security-review-remaining-2026-11-02.md) | AI-Router のセキュリティの見直し ([ai-router-security-review-2026-11-01.md](research/done/ai-router-security-review-2026-11-01.md)) の、確かめられていない範囲 (MCP の uid・実機の関門・RAG-System 本体の許可ホストの検査) |
+| [ai-chat-dev-s4-findings-remaining-2026-11-14.md](research/open/ai-chat-dev-s4-findings-remaining-2026-11-14.md) | dev の実機で見つかったチャットの不具合のうち、ai-chat の側で直している分 (読むツールの結果の本文が届かない・画像を読めない行での `video_frames`)。直ったら dev で確かめ直してから `done/` へ |
+| [architecture-review-remaining-2026-11-15.md](research/open/architecture-review-remaining-2026-11-15.md) | 設計の監査の残り 14 項目のうち、AR-107 の使われない pub だけ。ほかの 13 項目は [architecture-review-remaining-2026-10-26.md](research/done/architecture-review-remaining-2026-10-26.md)。直し方は [architecture-review-leftovers-remaining-2026-11-15.md](plan/open/architecture-review-leftovers-remaining-2026-11-15.md) |
 | [dead-pub-items-2026-10-30.md](research/open/dead-pub-items-2026-10-30.md) | 使われない pub の 17 件 (AR-107)。消すか残すかの判断待ち |
+| [fm-music-viewer-2026-11-14.md](research/open/fm-music-viewer-2026-11-14.md) | FM 音源ビューアの形式・コア・プレイヤー・組み込みの調査。F5・F8・F9・F10・F11・F13 の事実がまだ要るので `open/` に残す。残りの方針は [fm-music-viewer-remaining-2026-11-15.md](plan/open/fm-music-viewer-remaining-2026-11-15.md)。済んだ分の事実は [fm-chip-cores-2026-11-15.md](research/done/fm-chip-cores-2026-11-15.md)・[fm-compat-preview-2026-11-15.md](research/done/fm-compat-preview-2026-11-15.md) |
+| [lfm3-on-linux-2026-10-28.md](research/open/lfm3-on-linux-2026-10-28.md) | LFM3 は Linux の Ollama では動かない (MLX が要る)。※本物の作業ツリーでは `research/done/` への移動が利用者の手でステージ済み |
 | [security-leftovers-remaining-2026-10-31.md](research/open/security-leftovers-remaining-2026-10-31.md) | セキュリティの精査で見送ったもの・見ていない範囲・直した後に残った別の問題 (旧 remaining.md の 38〜47 の残り。済んだ 39 と 46 の 7z は [security-leftovers-remaining-2026-10-26.md](research/done/security-leftovers-remaining-2026-10-26.md))。直し方は [security-leftovers-fixes-2026-10-30.md](plan/done/security-leftovers-fixes-2026-10-30.md) |
 | [yue2-capabilities-2026-10-29.md](research/open/yue2-capabilities-2026-10-29.md) | YuE2 と YuE2-Turbo でできること。方針 [yue2-music-backends-2026-10-29.md](plan/open/yue2-music-backends-2026-10-29.md) の実機の段が残る |
 
@@ -37,9 +40,10 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | [ai-router-security-fixes-remaining-2026-11-02.md](plan/open/ai-router-security-fixes-remaining-2026-11-02.md) | 段 S (セキュリティの見直しの直し) の残り ([ai-router-2026-11-01.md](plan/done/ai-router-2026-11-01.md) の段 S): 実機の関門 (`cargo audit`・Caddy・AI ノード)・MCP の uid・`read_header`・RAG-System 本体の許可ホストの検査 |
 | [chat-features-remaining-2026-10-24.md](plan/open/chat-features-remaining-2026-10-24.md) | AI チャットと AI サービスの機能追加の残り: 実機の確認 (Z)。カメラの文の吹き出しと削除 (H4) は 10-30 に済んだ。判断待ちは 10-30 に全部決まった |
 | [chat-ask-user-remaining-2026-10-29.md](plan/open/chat-ask-user-remaining-2026-10-29.md) | ask_user の実機の確認 (Anthropic の行・音声会話) |
-| [architecture-review-leftovers-2026-10-30.md](plan/open/architecture-review-leftovers-2026-10-30.md) | 設計の監査の残り 14 項目の直し。AR-107 の pub の死蔵 (17 件、[dead-pub-items-2026-10-30.md](research/open/dead-pub-items-2026-10-30.md)) だけが残る (AR-8・AR-110 は行わない) |
-| [security-leftovers-fixes-2026-10-30.md](plan/done/security-leftovers-fixes-2026-10-30.md) | セキュリティの精査の残り (39・42・45〜47) の直し |
+| [architecture-review-leftovers-remaining-2026-11-15.md](plan/open/architecture-review-leftovers-remaining-2026-11-15.md) | 設計の監査の残りの直し ([済んだ 13 項目](plan/done/architecture-review-leftovers-2026-10-30.md)) のうち、AR-107 の使われない pub 17 件を 0 にして CI の `continue-on-error` を外す |
 | [yue2-music-backends-2026-10-29.md](plan/open/yue2-music-backends-2026-10-29.md) | 音楽生成の 2 系統。別の PC の作業 (B0) と本物での確認 (B11) が残る |
+| [fm-music-viewer-remaining-2026-11-15.md](plan/open/fm-music-viewer-remaining-2026-11-15.md) | FM 音源ビューアの残り: F2e-2 (PMD の欠け)・F5 (VGM ほか。libvgm は使わず自前で書く決め)・F8 (GME)・F9・F10・F11 の音色ファイル・F12 のサーバー側・F13 (全体の検証・耳での聴き取り・Release)・細かい残り。済んだ分は [fm-music-viewer-2026-11-14.md](plan/done/fm-music-viewer-2026-11-14.md)・[fm-chip-core-choice-2026-11-15.md](plan/done/fm-chip-core-choice-2026-11-15.md)・[fm-compat-preview-2026-11-15.md](plan/done/fm-compat-preview-2026-11-15.md) |
+| [cleanup-and-dev-redeploy-leftovers-2026-11-15.md](plan/open/cleanup-and-dev-redeploy-leftovers-2026-11-15.md) | ui-kit の解体のあとの実画面の確認・`variant`・`benchmarks/`・dev のバックエンドの作り直し (窓 204・ai-chat v0.3.0・死んだコードの削除)・`rag-frontend-dev` の起動前処理の実機確認・利用者の作業 |
 
 ## remaining.md の廃止 (2026-10-13)
 
