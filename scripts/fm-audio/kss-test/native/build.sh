@@ -9,7 +9,9 @@
 #
 # FM_AUDIO_NATIVE_UP names where the upstreams go (default ~/.cache/fm-audio-native). The build is heavy with sanitizers: run it as
 #   ~/claude-heavy.sh -- <this script>
-# Neither binary holds a driver of kss-drivers (they are built with -DEXCLUDE_DRIVER_ALL: harness and ref both take them from a directory).
+# The harness holds what kss.wasm holds of kss-drivers: MGSDRV (apps/fm-audio/kss/drivers/mgsdrv.h) and none of the others (built out as kss/build.sh does);
+# the others are given from a directory (--drivers). The reference holds none (-DEXCLUDE_DRIVER_ALL): it takes all it plays from a directory, MGSDRV's bytes too
+# (mgsdrv.bin, made from the same header by a script of its own: kss-engine.test.mjs), which is what makes the two PCMs the same only if the bundled bytes are the ones.
 set -euo pipefail
 out="${1:?usage: build.sh OUT_DIR [flags]}"
 shift
@@ -49,10 +51,11 @@ chips_of() { # the directories of kmz80 and of emu76489
 # libkss's own sources: what its CMakeLists globs (kss2vgm.c is not part of the player)
 libkss_sources() { ls "$1"/src/kssplay.c "$1"/src/kss/*.c "$1"/src/vm/*.c "$1"/src/filters/*.c "$1"/src/rconv/*.c; }
 # The gcc of today refuses the pointer types libkss passes to kmevent (the calls are by the same signature in effect): the same flag the WASM build has.
-cflags=(-std=gnu11 -DEXCLUDE_DRIVER_ALL -DFM98_TEST_HOOKS -Wall -Wno-unused -Wno-incompatible-pointer-types -Wno-int-conversion -fno-fast-math "$@")
+cflags=(-std=gnu11 -DFM98_TEST_HOOKS -Wall -Wno-unused -Wno-incompatible-pointer-types -Wno-int-conversion -fno-fast-math "$@")
+engine_drivers=(-DEXCLUDE_DRIVER_KINROU -DEXCLUDE_DRIVER_OPX4KSS -DEXCLUDE_DRIVER_MBR143 -DEXCLUDE_DRIVER_MPK106 "-I$app/kss")
 # the engine: the wrapper, the harness and the patched libkss
 patched="$up/libkss-patched"
-gcc "${cflags[@]}" "-I$incp" "-I$patched/src" -o "$out/harness" "$app/kss/wrapper.c" "$here/harness.c" $(libkss_sources "$patched") $(chips_of "$up/kmz80-patched" "$up/emu76489-patched") -lm
+gcc "${cflags[@]}" "${engine_drivers[@]}" "-I$incp" "-I$patched/src" -o "$out/harness" "$app/kss/wrapper.c" "$here/harness.c" $(libkss_sources "$patched") $(chips_of "$up/kmz80-patched" "$up/emu76489-patched") -lm
 # the reference: libkss as it is
 plain="$up/libkss"
-gcc "${cflags[@]}" "-I$inc" "-I$plain/src" -o "$out/ref" "$here/ref.c" $(libkss_sources "$plain") $(chips_of "$up/kmz80" "$up/emu76489") -lm
+gcc "${cflags[@]}" -DEXCLUDE_DRIVER_ALL "-I$inc" "-I$plain/src" -o "$out/ref" "$here/ref.c" $(libkss_sources "$plain") $(chips_of "$up/kmz80" "$up/emu76489") -lm

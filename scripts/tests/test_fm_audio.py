@@ -148,7 +148,8 @@ class RealEngines(unittest.TestCase):
         self.assertEqual(fm_audio.check_engines(data), [])
         for uid, up in data["upstreams"].items():
             self.assertRegex(up["commit"], r"^[0-9a-f]{40}$", uid)
-            self.assertRegex(up["sha256"], r"^[0-9a-f]{64}$", uid)
+            # a vendored upstream is one file kept as it is: its bytes are pinned, there is no tarball
+            self.assertRegex(up["vendored"]["sha256"] if fm_audio.is_vendored(up) else up["sha256"], r"^[0-9a-f]{64}$", uid)
         self.assertTrue(data["engines"])
 
     def test_the_build_scripts_keep_the_isolation(self):
@@ -243,6 +244,89 @@ class EnginesJsonMutations(unittest.TestCase):
         (self.fx.apps / "patches/one.patch").write_text("--- a\n+++ b\n")
         self.fx.data["upstreams"]["fakeup"]["patches"] = [{"path": "patches/one.patch", "sha256": "0" * 64}]
         self.assertTrue(has(fm_audio.check_engines(self.fx.data, self.fx.apps), "パッチの sha256"))
+
+
+class VendoredUpstream(unittest.TestCase):
+    """An upstream that is one file of a repository, kept as it is (the kss-drivers repository has five drivers more than the one the bundle may carry): pinned by the file's
+    bytes, with the terms it is held to named with where they were read, and carried by the engine's own directory into the sources instead of a tarball."""
+
+    VENDORED = b"/* a driver */\r\n0x01,0x02,0x03,\r\n0x04,0x05\r\n"
+    TERMS = "Terms of Vend\n\nVend (C) Some Authors\n\nThe program must not be modified.\n"
+
+    def setUp(self):
+        self.fx = Fixture(self)
+        data = self.fx.data
+        (self.fx.apps / "fake-engine/drivers").mkdir()
+        (self.fx.apps / "fake-engine/drivers/vend.h").write_bytes(self.VENDORED)
+        (self.fx.apps / "licenses/LicenseRef-Vend-terms.txt").write_text(self.TERMS)
+        data["upstreams"]["vend"] = {
+            "name": "Vend", "repo": "https://github.com/example/drivers", "commit": COMMIT,
+            "vendored": {"path": "fake-engine/drivers/vend.h", "member": "vend.h", "sha256": hashlib.sha256(self.VENDORED).hexdigest(), "size": len(self.VENDORED),
+                         "tarball_sha256": "b" * 64},
+            "license": "LicenseRef-Vend", "license_source": {"url": "https://example.com/terms", "retrieved": "2026-11-15"},
+            "license_path": "licenses/LicenseRef-Vend-terms.txt", "license_sha256": hashlib.sha256(self.TERMS.encode()).hexdigest(),
+            "copyright": "Vend (C) Some Authors",
+            "provenance": {"ja": ["出どころの文。"], "en": ["A sentence of origin."]},
+        }
+        data["engines"][0]["upstreams"].append("vend")
+        data["engines"][0]["license_expression"] = "MIT AND LicenseRef-Vend"
+        self.fx.write_engines()
+        self.fx.assemble()
+
+    def check(self, change):
+        data = copy.deepcopy(self.fx.data)
+        change(data)
+        return fm_audio.check_engines(data, self.fx.apps)
+
+    def test_it_is_clean_and_the_bundle_and_its_sources_pass(self):
+        self.assertEqual(fm_audio.check_engines(self.fx.data, self.fx.apps), [])
+        self.assertEqual(self.fx.problems(), [])
+
+    def test_the_sources_hold_the_file_and_no_tarball_of_it_and_the_plan_has_no_row_for_it(self):
+        self.assertEqual((self.fx.source_apps / "fake-engine/drivers/vend.h").read_bytes(), self.VENDORED)
+        self.assertEqual([p.name for p in (self.fx.source_apps / ".cache/upstream").iterdir()], [fm_audio.tarball_name("fakeup", self.fx.data["upstreams"]["fakeup"])])
+        self.assertEqual((self.fx.bundle / "licenses/LicenseRef-Vend-terms.txt").read_text(), self.TERMS)
+        with mock.patch.object(fm_audio, "load_engines", return_value=self.fx.data), mock.patch("builtins.print") as printed:
+            fm_audio.cmd_plan(mock.Mock(ids=[]))
+        rows = [call.args[0] for call in printed.call_args_list]
+        self.assertTrue(rows and not any("vend" in row and row.startswith("upstream") for row in rows), rows)
+        self.assertIn(f"upstream\tvend\t{COMMIT}\t{hashlib.sha256(self.VENDORED).hexdigest()}", fm_audio.engine_inputs(self.fx.data, self.fx.data["engines"][0], self.fx.apps, self.fx.tools))
+
+    def test_the_notice_names_it_with_its_copyright_and_its_provenance_and_says_nothing_was_changed(self):
+        text, doc = fm_audio.render_notices(self.fx.data, self.fx.apps)
+        self.assertIn("Vend (C) Some Authors", text)
+        self.assertIn("A sentence of origin.", text)
+        self.assertIn("Terms of Vend", text)
+        self.assertFalse(doc["upstreams"]["vend"]["modified"])
+
+    def test_a_file_that_is_not_the_pinned_bytes_is_refused_in_the_tree_and_in_the_sources(self):
+        (self.fx.apps / "fake-engine/drivers/vend.h").write_bytes(self.VENDORED + b"x")
+        self.assertTrue(has(fm_audio.check_engines(self.fx.data, self.fx.apps), "sha256 が vendored.sha256 と違います"))
+        self.assertTrue(has(fm_audio.check_engines(self.fx.data, self.fx.apps), "大きさ"))
+        (self.fx.apps / "fake-engine/drivers/vend.h").write_bytes(self.VENDORED)
+        (self.fx.source_apps / "fake-engine/drivers/vend.h").write_bytes(self.VENDORED + b"x")
+        self.assertTrue(has(self.fx.problems(), "vend のファイル fake-engine/drivers/vend.h がソースの束にないか違います"))
+
+    def test_a_row_without_where_the_terms_were_read_is_refused(self):
+        self.assertTrue(has(self.check(lambda d: d["upstreams"]["vend"].pop("license_source")), "license_source.url"))
+        self.assertTrue(has(self.check(lambda d: d["upstreams"]["vend"]["license_source"].update(url="http://example.com/t")), "license_source.url"))
+        self.assertTrue(has(self.check(lambda d: d["upstreams"]["vend"]["license_source"].update(retrieved="yesterday")), "license_source.retrieved"))
+
+    def test_a_vendored_row_does_not_also_name_a_tarball_a_license_file_or_patches(self):
+        for key, value in (("tarball_url", "https://github.com/example/drivers/archive/" + COMMIT + ".tar.gz"), ("sha256", "a" * 64), ("license_file", "LICENSE"), ("patches", [])):
+            self.assertTrue(has(self.check(lambda d: d["upstreams"]["vend"].update({key: value})), f"{key} は置きません"), key)
+
+    def test_a_pinned_file_that_is_not_in_the_tree_is_refused(self):
+        self.assertTrue(has(self.check(lambda d: d["upstreams"]["vend"]["vendored"].update(path="fake-engine/drivers/none.h")), "vendored.path のファイルがありません"))
+        self.assertTrue(has(self.check(lambda d: d["upstreams"]["vend"]["vendored"].update(path="../x")), "vendored.path"))
+
+    def test_the_license_text_must_hold_the_copyright_line_as_for_any_upstream(self):
+        self.assertTrue(has(self.check(lambda d: d["upstreams"]["vend"].update(copyright="Someone Else (C)")), "著作権表示の行"))
+
+    def test_a_vendored_upstream_is_not_pinned_or_fetched(self):
+        with mock.patch.object(fm_audio, "load_engines", return_value=self.fx.data):
+            with self.assertRaises(fm_audio.Problem):
+                fm_audio.cmd_pin(mock.Mock(id="vend", commit=COMMIT))
 
 
 class Upstreams(unittest.TestCase):

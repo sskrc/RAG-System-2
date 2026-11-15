@@ -295,6 +295,9 @@ mod tests {
             assert_eq!(probe(extension), Some(Probe::SongTags), "{extension}");
             assert!(extraction_does_work(&format!("song.{extension}")));
         }
+        // MGS has an extension of its own, and the title of its text block is read
+        assert_eq!(probe("mgs"), Some(Probe::SongTags));
+        assert!(extraction_does_work("song.mgs"));
         for extension in ["vgm", "s98", "kss", "nsf", "m26", "mdx", "syx"] {
             assert_eq!(probe(extension), None, "{extension}");
             assert!(!extraction_does_work(&format!("song.{extension}")), "{extension}");
@@ -315,6 +318,14 @@ mod tests {
         let script = dir.path().join("plot.m");
         std::fs::write(&script, "x = linspace(0, 1);\nplot(x, x.^2);\n").unwrap();
         assert_eq!(extract_metadata(&script, "plot.m").await, None);
+        // An MGS song: its title is its description
+        let mut mgs = b"MGS313\r\nRainy Day\r\n\x1a".to_vec();
+        mgs.extend_from_slice(&[0u8; 40]);
+        let song = dir.path().join("rain.mgs");
+        std::fs::write(&song, &mgs).unwrap();
+        let json: Value = serde_json::from_str(&extract_metadata(&song, "rain.mgs").await.unwrap()).unwrap();
+        assert_eq!(json["song_tags"]["title"], "Rainy Day");
+        assert_eq!(json["song_tags"]["format"], "mgs");
         // Claimed by name, and nothing to describe yet.
         let vgm = dir.path().join("a.vgm");
         std::fs::write(&vgm, b"Vgm \x00\x00\x00\x00").unwrap();

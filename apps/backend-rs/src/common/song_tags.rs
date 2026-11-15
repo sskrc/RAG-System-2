@@ -81,8 +81,12 @@ pub fn read(extension: &str, bytes: &[u8]) -> Option<SongTags> {
     if !song_text::reads_text(extension) {
         return None;
     }
-    // The name says only that it may be one: `.m` is MATLAB too.
     let bytes = &bytes[..bytes.len().min(PMD_HEAD_BYTES)];
+    // MGS (MGSDRV's) has an extension of its own; its bytes still have to be an MGS song's text block.
+    if song_text::is_mgs_extension(extension) {
+        return Some(tags_of("mgs", &song_text::mgs_lines(bytes)?));
+    }
+    // The name says only that it may be one: `.m` is MATLAB too.
     if !song_text::looks_like_pmd(bytes) {
         return None;
     }
@@ -197,6 +201,29 @@ mod tests {
         // The name is not enough, and the bytes of a text are not a song.
         assert!(read("vgm", LOFI3).is_none() && read("mdx", LOFI3).is_none());
         assert!(read("m", b"x = 1;\n").is_none() && read("m", b"").is_none());
+    }
+
+    #[test]
+    fn an_mgs_song_has_its_title_and_the_name_is_not_enough() {
+        // the title in Shift_JIS ("テスト") with a bell and an escape in it
+        let mut song = b"MGS313\r\n\x1b\x07".to_vec();
+        song.extend_from_slice(&[0x83, 0x65, 0x83, 0x58, 0x83, 0x67]);
+        song.extend_from_slice(b" 1\r\n\x1a");
+        song.extend_from_slice(&[0u8; 40]);
+        let tags = read("mgs", &song).unwrap();
+        assert_eq!((tags.format, tags.title.as_str()), ("mgs", "テスト 1"));
+        assert!(tags.composer.is_empty() && tags.arranger.is_empty() && tags.memo.is_empty());
+        assert_eq!(tags.to_json(), json!({"song_tags": {"format": "mgs", "title": "テスト 1"}}));
+        assert_eq!(tags.search_text(), "title: テスト 1");
+        assert_eq!(read(".MGS", &song).map(|tags| tags.title), Some("テスト 1".to_string()));
+        // an MGS file with no title has no words; bytes that are not an MGS song's text are none; another name does not read it
+        let mut bare = b"MGS313\r\n\r\n\x1a".to_vec();
+        bare.extend_from_slice(&[0u8; 40]);
+        assert!(read("mgs", &bare).is_some_and(|tags| tags.is_empty()));
+        assert!(read("mgs", b"not a song at all").is_none() && read("mgs", b"").is_none() && read("mgs", LOFI3).is_none());
+        assert!(read("kss", &song).is_none() && read("vgm", &song).is_none());
+        // and a PMD file under the name .mgs is not read as one
+        assert!(read("mgs", LOFI3).is_none());
     }
 
     #[test]

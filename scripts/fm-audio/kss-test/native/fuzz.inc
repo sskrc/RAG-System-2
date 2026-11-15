@@ -1,11 +1,11 @@
 // The fuzz of harness.c (included there): KSS songs the engine must survive, and calls it must refuse.
 //
-//   harness fuzz --seed S --count N [--seeds A.kss,B.mgs,...] [--structured PERCENT] [--drivers DIR] [--frames K]
+//   harness fuzz --seed S --count N [--seeds A.kss,B.mgs,...] [--structured PERCENT] [--only mgs|kss|mpk|opx|bgm|mbm] [--drivers DIR] [--frames K]
 //
 // A case: a song (a damaged copy of a seed song, a KSS file whose Z80 code writes the registers of the chips and switches banks and
 // jumps about, one of the files of the formats that go with a driver (MGS, MPK, OPX, BGM, MoonBlaster's), or bytes); a handful of
 // calls with sizes that are right, wrong and absurd; the file a song names; the mask; and pointers the module did not give out.
-// --structured PERCENT is the share of the cases made of Z80 code and of the structures of the formats (the rest damages the seeds
+// --only makes every case a structured one of that kind (the seeds are left out). --structured PERCENT is the share of the cases made of Z80 code and of the structures of the formats (the rest damages the seeds
 // and makes noise). The sanitizers say what goes wrong; a hang is the caller's timeout.
 
 static uint32_t fz_state;
@@ -175,20 +175,186 @@ static uint32_t make_kss(uint8_t *d) {
   return below(10) == 0 ? below(at) : at;
 }
 
-// MGS: "MGS", the version, a title that ends at a CR, then Z80 data the driver reads.
+// MGS (MGSDRV's song; the layout is the public analysis of the format, mgsc's mgs-format.md): the text block (`MGS`, the version, CR LF, a title, CR LF,
+// 0x1A), the binary header (a 0 marker, the flags, the tempo, the offsets of the 18 tracks), track 0 (voices, envelopes, waves, tunings, a text) and
+// tracks 1 to 17 of commands, each ended by 0xFF. What the generator keeps in view is what the driver reads and trusts: the header's fields (the tempo
+// at and past its bounds, the flags' compression bit, the offsets in the header, on a track's own bytes, past the end), a track 0 whose definitions
+// carry the lengths the format gives and wrong ones (an envelope longer than the file, a wave cut short, a number past the 32 it counts to), and
+// tracks of the commands the format lists with arguments that matter (a loop whose offsets point anywhere, a tempo with its table, the y command's
+// register and value, the volumes, the detunes, the rhythm's bits).
+static void mgs_put(uint8_t *d, uint32_t *at, uint8_t v) {
+  if (*at < SONG_BUF - 8) d[(*at)++] = v;
+}
+
+static void mgs_put16(uint8_t *d, uint32_t *at, uint32_t v) {
+  mgs_put(d, at, (uint8_t)v);
+  mgs_put(d, at, (uint8_t)(v >> 8));
+}
+
+// a number of the kind the commands take: small and in range mostly, then the edges of a byte
+static uint8_t mgs_val(uint32_t max) {
+  switch (below(8)) {
+  case 0: return 0;
+  case 1: return (uint8_t)max;
+  case 2: return (uint8_t)(max + 1);
+  case 3: return 0xff;
+  case 4: return 0x80;
+  default: return (uint8_t)below(max + 1);
+  }
+}
+
+static void mgs_track0(uint8_t *d, uint32_t *at) {
+  for (uint32_t n = below(14); n > 0; n--) {
+    switch (below(7)) {
+    case 0:  // @v: a voice: 00 kk and 8 bytes
+      mgs_put(d, at, 0x00); mgs_put(d, at, mgs_val(31));
+      for (int i = 0; i < 8; i++) mgs_put(d, at, (uint8_t)rnd());
+      break;
+    case 1:  // @#: 01 from to
+      mgs_put(d, at, 0x01); mgs_put(d, at, mgs_val(31)); mgs_put(d, at, mgs_val(31));
+      break;
+    case 2: {  // @e: 02 kk nn ll and ll bytes of envelope commands
+      mgs_put(d, at, 0x02); mgs_put(d, at, mgs_val(31)); mgs_put(d, at, (uint8_t)(below(4) ? below(0x80) : rnd() & 0x7f));
+      const uint32_t len = below(6) ? 1 + below(24) : below(3) ? 255 : below(256);
+      mgs_put(d, at, (uint8_t)len);
+      for (uint32_t i = 0; i < len; i++) {
+        static const uint8_t env[] = {0x00, 0x05, 0x0f, 0x10, 0x11, 0x12, 0x20, 0x2f, 0x40, 0x60, 0x80, 0x95, 0xa1, 0xa3, 0xe0, 0xef};
+        mgs_put(d, at, below(3) ? env[below(sizeof(env))] : (uint8_t)rnd());
+      }
+      break;
+    }
+    case 3:  // @r: 02 kk (1mmzzzzz) al ar dr sl sr rr
+      mgs_put(d, at, 0x02); mgs_put(d, at, mgs_val(31)); mgs_put(d, at, (uint8_t)(0x80 | (rnd() & 0x7f)));
+      for (int i = 0; i < 6; i++) mgs_put(d, at, (uint8_t)rnd());
+      break;
+    case 4:  // @s: 03 kk and 32 bytes of wave
+      mgs_put(d, at, 0x03); mgs_put(d, at, mgs_val(31));
+      for (uint32_t i = 0, cut = below(5) ? 32 : below(32); i < cut; i++) mgs_put(d, at, (uint8_t)rnd());
+      break;
+    case 5:  // the tunings: 04 (PSG) and 05 (OPLL), 12 words each
+      mgs_put(d, at, below(2) ? 0x04 : 0x05);
+      for (int i = 0; i < 12; i++) mgs_put16(d, at, below(4) ? below(4096) : rnd());
+      break;
+    default:  // @m: 06 tt and a NUL-ended text (the driver gives its address to the page's player: libkss's I/O 0x43 0x44)
+      mgs_put(d, at, 0x06); mgs_put(d, at, (uint8_t)rnd());
+      for (uint32_t i = below(60); i > 0; i--) mgs_put(d, at, (uint8_t)(below(4) ? 0x20 + below(0x5f) : rnd()));
+      if (below(5)) mgs_put(d, at, 0x00);
+    }
+  }
+  if (below(12)) mgs_put(d, at, 0xff);
+}
+
+static void mgs_track(uint8_t *d, uint32_t *at, uint32_t track, uint32_t base) {
+  const uint32_t start = *at;
+  uint32_t loops[8], loop_count = 0;
+  for (uint32_t n = below(below(4) ? 40 : 400); n > 0 && *at < SONG_BUF - 64; n--) {
+    const uint32_t roll = below(100);
+    if (roll < 30) {  // a note (2n ll, 3n) or a rest (2C ll, 3C), the legacy forms (0n ll.., 1n)
+      const uint32_t form = below(10);
+      const uint8_t note = (uint8_t)(below(12) + (below(20) == 0 ? 12 : 0));
+      if (form < 5) { mgs_put(d, at, (uint8_t)(0x20 | (note & 0x0f))); mgs_put(d, at, mgs_val(255)); }
+      else if (form < 7) mgs_put(d, at, (uint8_t)(0x30 | (note & 0x0f)));
+      else if (form < 8) { mgs_put(d, at, 0x2c); mgs_put(d, at, mgs_val(255)); }
+      else if (form < 9) mgs_put(d, at, 0x3c);
+      else { mgs_put(d, at, (uint8_t)(note & 0x0f)); mgs_put(d, at, 0xff); mgs_put(d, at, 0xff); mgs_put(d, at, mgs_val(255)); }
+    } else if (roll < 40) {  // the volume, the octave, the patch: Cn Dn 8n 9n En
+      static const uint8_t base_cmd[] = {0xc0, 0xd0, 0x80, 0x90, 0xe0};
+      mgs_put(d, at, (uint8_t)(base_cmd[below(5)] | below(16)));
+    } else if (roll < 48) {  // the loop: 57 nn ll hh .. 58 ll hh .. 59 00 ll hh, the offsets in the track, in the file and anywhere
+      const uint32_t here = *at - start;
+      const uint32_t how = below(6);
+      const uint32_t aim = how < 2 ? here : how < 4 ? below(here + 8) : how < 5 ? *at - base : rnd();
+      if (below(2) && loop_count < 8) {
+        loops[loop_count++] = here;
+        mgs_put(d, at, 0x57); mgs_put(d, at, mgs_val(255)); mgs_put16(d, at, below(3) ? aim : rnd());
+      } else if (below(3) == 0) {
+        mgs_put(d, at, 0x58); mgs_put16(d, at, aim);
+      } else {
+        mgs_put(d, at, 0x59); mgs_put(d, at, below(8) ? 0 : (uint8_t)rnd());
+        mgs_put16(d, at, loop_count && below(2) ? here - loops[--loop_count] : aim);
+      }
+    } else if (roll < 55) {  // the y command (a register's value), the noise, the hardware envelope, the speed
+      switch (below(4)) {
+      case 0: mgs_put(d, at, 0x5c); mgs_put(d, at, below(2) ? (uint8_t)below(0x39) : (uint8_t)rnd()); mgs_put(d, at, (uint8_t)rnd()); break;
+      case 1: mgs_put(d, at, 0x4d); mgs_put(d, at, mgs_val(31)); break;
+      case 2: mgs_put(d, at, 0x4b); mgs_put(d, at, mgs_val(15)); break;
+      default: mgs_put(d, at, 0x4c); mgs_put16(d, at, rnd()); break;
+      }
+    } else if (roll < 62) {  // the tempo (41 ll hh and the table of 48 bytes that follows) and the lengths (42 nn, 43 ll hh)
+      if (below(3) == 0) {
+        mgs_put(d, at, 0x41); mgs_put16(d, at, below(4) ? 57 + below(2000) : rnd());
+        for (int i = 0; i < 48; i++) mgs_put(d, at, (uint8_t)rnd());
+      } else if (below(2)) { mgs_put(d, at, 0x42); mgs_put(d, at, mgs_val(255)); }
+      else { mgs_put(d, at, 0x43); mgs_put16(d, at, rnd()); }
+    } else if (roll < 70) {  // the detunes, the bend, the base note, the h command, the pitch (50 .. 55, 5F)
+      static const uint8_t cmd[] = {0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x5f};
+      const uint8_t c = cmd[below(7)];
+      mgs_put(d, at, c);
+      const uint32_t args = c == 0x51 || c == 0x55 ? 2 : c == 0x54 ? 4 : 1;
+      for (uint32_t i = 0; i < args; i++) mgs_put(d, at, mgs_val(255));
+    } else if (roll < 78) {  // the one-byte commands and the ones with one argument (40 44 45 46 47 48 49 4a 4e 4f 5a 5b 5d 60 61 63 64)
+      static const uint8_t cmd[] = {0x40, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4e, 0x4f, 0x5a, 0x5b, 0x5d, 0x60, 0x61, 0x63, 0x64};
+      const uint8_t c = cmd[below(sizeof(cmd))];
+      mgs_put(d, at, c);
+      if (c == 0x44 || c == 0x45 || c == 0x46 || c == 0x47 || c == 0x48 || c == 0x49 || c == 0x5a || c == 0x5b || c == 0x60 || c == 0x61) mgs_put(d, at, mgs_val(below(2) ? 5 : 31));
+    } else if (roll < 90 && track == 15) {  // the rhythm's bits (xx ll, xx alone)
+      mgs_put(d, at, (uint8_t)(below(2) ? 0x20 | below(0x20) : 0xa0 | below(0x20)));
+      if (below(2)) mgs_put(d, at, mgs_val(255));
+    } else if (roll < 94) {  // E0 and the PSG's mode
+      mgs_put(d, at, (uint8_t)(0xe0 | below(4)));
+    } else {  // any byte
+      mgs_put(d, at, (uint8_t)rnd());
+    }
+  }
+  if (below(14)) mgs_put(d, at, 0xff);
+}
+
 static uint32_t make_mgs(uint8_t *d) {
   memset(d, 0, SONG_BUF);
+  uint32_t at = 0;
   memcpy(d, "MGS", 3);
-  memcpy(d + 3, below(2) ? "3.20" : "2.00", 4);
-  d[7] = (uint8_t)rnd();
-  uint32_t at = 8;
-  for (uint32_t n = below(40); n > 0; n--) d[at++] = (uint8_t)(below(5) ? 0x20 + below(0x5f) : rnd());
-  d[at++] = below(10) ? 0x0d : (uint8_t)rnd();
-  d[at++] = 0x0a;
-  while (at < 0x20 + below(0x400)) d[at++] = (uint8_t)rnd();
-  const uint32_t n = below(4) ? below(0x1000) : below(0x6000);
-  for (uint32_t i = 0; i < n; i++) d[at++] = (uint8_t)(below(3) ? rnd() : below(0x20));
-  return at;
+  at = 3;
+  static const char *versions[] = {"313", "304", "300", "310", "A13", "A04", "999", "3.1"};
+  const char *v = versions[below(8)];
+  for (int i = 0; i < 3; i++) d[at++] = (uint8_t)(below(24) ? v[i] : rnd());
+  d[at++] = 0x0d;
+  d[at++] = below(24) ? 0x0a : (uint8_t)rnd();
+  for (uint32_t n = below(10) == 0 ? below(1300) : below(40); n > 0; n--) mgs_put(d, &at, (uint8_t)(below(5) ? 0x20 + below(0x5f) : below(3) ? rnd() : 0x09));
+  d[at++] = below(12) ? 0x0d : (uint8_t)rnd();
+  d[at++] = below(12) ? 0x0a : (uint8_t)rnd();
+  if (below(20) != 0) d[at++] = 0x1a;
+  // the binary header
+  const uint32_t header = at;
+  d[at++] = below(16) ? 0x00 : (uint8_t)rnd();
+  d[at++] = (uint8_t)(below(3) ? below(0x20) : rnd());  // %cd-mmmlo, with the compression bit now and then
+  const uint32_t tempo = below(3) ? 57 + below(1991) : below(2) ? below(60) : below(4) ? 2047 + below(3) : rnd();
+  put16(d, at, tempo); at += 2;
+  const uint32_t offsets_at = at;
+  at += 36;
+  // track 0 and the tracks, each where its offset says (the offsets are from the start of the binary header)
+  uint32_t starts[18];
+  for (uint32_t t = 0; t < 18; t++) {
+    starts[t] = at - header;
+    if (t == 0) mgs_track0(d, &at);
+    else if (below(3)) mgs_track(d, &at, t, header);
+    else mgs_put(d, &at, 0xff);
+  }
+  for (uint32_t t = 0; t < 18; t++) {
+    uint32_t off = starts[t];
+    switch (below(24)) {
+    case 0: off = 0; break;
+    case 1: off = (uint32_t)(at - header) + below(0x100); break;
+    case 2: off = below(0x28); break;
+    case 3: off = rnd() & 0xffff; break;
+    case 4: off = (uint32_t)(at - header) - below(3); break;
+    case 5: off = starts[below(18)]; break;
+    default: break;
+    }
+    put16(d, offsets_at + t * 2, off);
+  }
+  // a tail the file may have (past the last track), and a cut
+  for (uint32_t n = below(6) == 0 ? below(0x1800) : 0; n > 0; n--) mgs_put(d, &at, (uint8_t)(below(2) ? rnd() : 0xff));
+  return below(12) == 0 ? below(at) : at;
 }
 
 // MPK: "MPK" and three digits, title, composer, arranger and memo (each ends at CR LF), then the song.
@@ -297,11 +463,19 @@ static uint32_t fuzz_sizes[] = {0, 1, 2, 3, 4, 7, 64, 100, 1023, 1024, 1025, 409
 
 static int cmd_fuzz(int argc, char **argv) {
   uint32_t seed = 1, count = 100, structured = 70, frames_max = 16384;
+  int only_kind = -1;
   const char *seed_list = 0, *drivers = 0;
   for (int i = 0; i < argc; i++) {
     if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed = (uint32_t)strtoul(argv[++i], 0, 0);
     else if (!strcmp(argv[i], "--count") && i + 1 < argc) count = (uint32_t)strtoul(argv[++i], 0, 0);
     else if (!strcmp(argv[i], "--structured") && i + 1 < argc) structured = (uint32_t)strtoul(argv[++i], 0, 0);
+    else if (!strcmp(argv[i], "--only") && i + 1 < argc) {
+      static const char *kinds[] = {"kss", "mgs", "mpk", "opx", "bgm", "mbm"};
+      only_kind = -1;
+      for (int k = 0; k < 6; k++) if (!strcmp(argv[i + 1], kinds[k])) only_kind = k;
+      i++;
+      if (only_kind < 0) return 2;
+    }
     else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames_max = (uint32_t)strtoul(argv[++i], 0, 0);
     else if (!strcmp(argv[i], "--seeds") && i + 1 < argc) seed_list = argv[++i];
     else if (!strcmp(argv[i], "--drivers") && i + 1 < argc) drivers = argv[++i];
@@ -326,7 +500,7 @@ static int cmd_fuzz(int argc, char **argv) {
     free(copy);
   }
   static uint8_t song[SONG_BUF];
-  uint32_t loaded = 0, refused = 0, calls = 0, by_kind[8] = {0};
+  uint32_t loaded = 0, refused = 0, calls = 0, by_kind[8] = {0}, sounding = 0;
   uint8_t *state = (uint8_t *)fm98_alloc(464 * 4);
   uint8_t *pcm = fm98_alloc(16384 * 4);
   uint8_t *text = fm98_alloc(1024);
@@ -338,7 +512,15 @@ static int cmd_fuzz(int argc, char **argv) {
     uint32_t len;
     int mbm = 0;
     unsigned kind;
-    if (seed_count && below(100) >= structured) {
+    if (only_kind >= 0) {
+      kind = (unsigned)only_kind;
+      if (kind == 1) len = make_mgs(song);
+      else if (kind == 2) len = make_mpk(song);
+      else if (kind == 3) len = make_opx(song);
+      else if (kind == 4) len = make_bgm(song);
+      else if (kind == 5) { len = make_mbm(song); mbm = 1; }
+      else len = make_kss(song);
+    } else if (seed_count && below(100) >= structured) {
       const uint32_t k = below((uint32_t)seed_count);
       len = damage(song, seeds[k], seed_len[k]);
       kind = 6;
@@ -374,11 +556,16 @@ static int cmd_fuzz(int argc, char **argv) {
       if (f) { fm98_kss_load_pcm(below(8) ? 0 : below(5), f, n); fm98_free(f); calls++; }
     }
     const uint32_t blocks = 1 + below(5);
-    int song_gone = 0;
+    int song_gone = 0, heard = 0;
     for (uint32_t b = 0; b < blocks && !song_gone; b++) {
       const uint32_t n = below(4) ? 1 + below(frames_max) : fuzz_sizes[below(sizeof(fuzz_sizes) / sizeof(fuzz_sizes[0]))];
-      fm98_kss_render((int16_t *)(below(8) ? pcm : pcm + 2), n);
+      int16_t *dst = (int16_t *)(below(8) ? pcm : pcm + 2);
+      const int made = fm98_kss_render(dst, n);
       calls++;
+      // how many cases make sound at all (a song that is only noise to the driver does not test what the driver does with a song)
+      if (made == 0 && !heard) {
+        for (uint32_t i = 0; i < 2 * n && !heard; i++) heard = dst[i] != 0;
+      }
       if (below(4) == 0) { fm98_kss_skip(1 + below(below(4) ? 20000 : 48000 * 5 + 10)); calls++; }
       if (below(3) == 0) { fm98_kss_state((uint32_t *)state, below(8) ? 464 : below(470)); calls++; }
       if (below(4) == 0) { fm98_kss_set_core(below(3), below(3)); calls++; }
@@ -393,6 +580,7 @@ static int cmd_fuzz(int argc, char **argv) {
         }
       }
     }
+    sounding += heard;
     if (!song_gone) {
       // the readers
       for (uint32_t k = 0; k < 4; k++) fm98_kss_text(k == 0 ? below(24) : k, text, below(4) ? 1024 : below(1100));
@@ -426,7 +614,7 @@ static int cmd_fuzz(int argc, char **argv) {
     fm98_kss_measure(1, 10, (uint32_t *)&local);
     calls += 9;
   }
-  printf("fuzz seed %u: %u cases (kss %u, mgs %u, mpk %u, opx %u, bgm %u, mbm %u, damaged %u, noise %u), %u songs loaded, %u refused, %u calls, %d drivers\n", seed,
-         count, by_kind[0], by_kind[1], by_kind[2], by_kind[3], by_kind[4], by_kind[5], by_kind[6], by_kind[7], loaded, refused, calls, given);
+  printf("fuzz seed %u: %u cases (kss %u, mgs %u, mpk %u, opx %u, bgm %u, mbm %u, damaged %u, noise %u), %u songs loaded (%u made sound), %u refused, %u calls, %d drivers\n", seed,
+         count, by_kind[0], by_kind[1], by_kind[2], by_kind[3], by_kind[4], by_kind[5], by_kind[6], by_kind[7], loaded, sounding, refused, calls, given);
   return 0;
 }

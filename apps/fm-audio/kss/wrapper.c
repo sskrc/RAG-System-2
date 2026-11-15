@@ -6,9 +6,12 @@
 // KSS is a memory image and a Z80 program: libkss runs the Z80 (kmz80) against a PSG, an SCC, an OPLL (YM2413), an OPL (the Y8950
 // of MSX-AUDIO) and an SN76489, and the song's code writes their registers. MGS, MPK, MBM, OPX and BGM songs are not that: each
 // is a song for a driver (a Z80 program of its own), and libkss makes a KSS image of the driver and the song. The drivers are the
-// property of their authors and libkss does not license them (its README: "kss-drivers ... does NOT follow the libkss's license"):
-// this module is built without them (-DEXCLUDE_DRIVER_ALL) and takes them from outside (fm98_kss_set_driver); a song of those formats
-// is refused with FM98_ERR_UNSUPPORTED while its driver is not given. A .kss song needs none.
+// property of their authors and libkss does not license them (its README: "kss-drivers ... does NOT follow the libkss's license").
+// Exactly one of them is in this module: MGSDRV (C) Ain./Gigamix, which its authors let others embed when it is not modified and
+// the credit is shown (kss/drivers/mgsdrv.h is the file of kss-drivers as it is; the terms are licenses/LicenseRef-MGSDRV-gigamix.txt;
+// fm-music-viewer-f14b-2026-11-15.md). The others (KINROU5, MPK, OPX4KSS, MoonBlaster's) are built out (-DEXCLUDE_DRIVER_KINROU and
+// the like, kss/build.sh) and can only be given from outside (fm98_kss_set_driver); a song of their formats is refused with
+// FM98_ERR_UNSUPPORTED while its driver is not given. A .kss song needs none, an .mgs song needs the built-in one.
 //
 // What is here: one song at a time (the state is static), loaded from bytes the page puts into this module's memory; PCM made on
 // request (stereo, 16 bit, 48000 Hz); the registers of the five chips as a flat array of 32-bit words; the length of the song,
@@ -192,7 +195,14 @@ static struct {
   uint8_t pcm_status[4];
 } g;
 
-static bool driver_given[DRV_COUNT];
+// MGSDRV is in the module when libkss was built with its header (kss/build.sh leaves EXCLUDE_DRIVER_MGSDRV out): the one driver this
+// module holds. It is not given from outside, and cannot be replaced: the bytes of the page's MGS songs are played by the bundled ones only.
+#if !defined(EXCLUDE_DRIVER_ALL) && !defined(EXCLUDE_DRIVER_MGSDRV)
+#define FM98_MGSDRV_BUNDLED 1
+#else
+#define FM98_MGSDRV_BUNDLED 0
+#endif
+static bool driver_given[DRV_COUNT] = {[DRV_MGS] = FM98_MGSDRV_BUNDLED};
 static uint32_t mask_a, mask_b;
 
 API uint32_t fm98_version(void) { return FM98_API_VERSION; }
@@ -416,9 +426,10 @@ API int fm98_kss_load_pcm(uint32_t slot, const uint8_t *data, uint32_t len) {
 
 // The driver of a format, from the outside (the page has it from a place the user chose, if it has it at all): 0 MGSDRV, 1 KINROU5
 // (MuSICA's .bgm), 2 MPK 1.06, 3 MPK 1.03, 4 OPX (OPLLDriver, OPX4KSS), 5 MoonBlaster's. A song of the format is refused until it is
-// given. Returns 0, or what is wrong with it.
+// given. MGSDRV (0) is in the module and is refused here (the bundled one is the one). Returns 0, or what is wrong with it.
 API int fm98_kss_set_driver(uint32_t kind, const uint8_t *data, uint32_t len) {
   if (kind >= DRV_COUNT) return FM98_ERR_ARG;
+  if (kind == DRV_MGS && FM98_MGSDRV_BUNDLED) return FM98_ERR_ARG;  // the bundled MGSDRV is the one: it is not replaced
   if (!len || len > FM98_DRIVER_MAX) return FM98_ERR_SIZE;
   if (!in_pool(data, len)) return FM98_ERR_ARG;
   // each driver's own limit is 8 KiB (MBM's: after it is cut at the code's start) except OPX's 16 KiB

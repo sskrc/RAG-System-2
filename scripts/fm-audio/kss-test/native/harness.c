@@ -76,6 +76,12 @@ static int give_drivers(const char *dir) {
     uint32_t n;
     uint8_t *bytes = read_file(path, &n);
     uint8_t *in_pool = pooled(bytes, n);
+    // the one the module holds (MGSDRV) is not given: the file of it is for the reference
+    if (fm98_kss_drivers() & (1u << k)) {
+      fm98_free(in_pool);
+      free(bytes);
+      continue;
+    }
     const int r = fm98_kss_set_driver(k, in_pool, n);
     fm98_free(in_pool);
     free(bytes);

@@ -26,5 +26,21 @@
   "kssx-info": {
     "frames": 96000,
     "sha256": "0735d5498a68b30a776d18608c87532a4b3d7a130e63c24aa0f0186e25b0e206"
+  },
+  "mgs-three-tracks": {
+    "frames": 192000,
+    "sha256": "e364e7712ff9ee440fe6cafd95b8e2ae935acb04393c943ccccfc61fbaf7dfb4"
+  },
+  "mgs-three-tracks-mask-psg": {
+    "frames": 96000,
+    "sha256": "712cf7931df8bc98905927172f9fb8e82b0518b093c52f5b574c766e48c28a83"
+  },
+  "mgs-three-tracks-mask-scc-opll": {
+    "frames": 96000,
+    "sha256": "18b75e20e92b8e3c6624c79452fa4ae9d628c55b13d19e0ec379bc40e99ec512"
+  },
+  "mgs-rhythm-mode": {
+    "frames": 144000,
+    "sha256": "14525f4b827155cabb1f559f52e9fe5c801640951a3fb41c347f6ca05a7a783a"
   }
 }

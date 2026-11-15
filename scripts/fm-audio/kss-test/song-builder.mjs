@@ -155,6 +155,56 @@ export function stoppingSong(extra = {}) {
   return buildKss({ code: init, play, ...extra });
 }
 
+/**
+ * An MGS file (MGSDRV's song: the layout is the public analysis of it, digital-sound-antiques/mgsc `mgs-format.md`, which this reads as a person would): the ASCII header
+ * (`MGS` + the version + CR LF + the title + CR LF + 0x1A), the binary header (a 0 marker, the flags, the tempo, the offsets of the 18 tracks from the start of the header),
+ * then track 0 (voices, envelopes, waves) and tracks 1 to 17, each ended by 0xFF. Tracks 1-3 are the PSG, 4-8 the SCC, 9 and up the FM (mode 0). A track not given points at a lone 0xFF.
+ * Nothing in the songs here is anybody's music.
+ */
+export function buildMgs({ title = 'test', version = '313', flags = 0, tempo = 120, track0 = [0xff], tracks = {}, ascii = null } = {}) {
+  const head = ascii ?? Buffer.concat([Buffer.from(`MGS${version}\r\n${title}\r\n`, 'latin1'), Buffer.from([0x1a])]);
+  const binHeaderLen = 4 + 18 * 2;
+  const bodies = [Buffer.from(track0), Buffer.from([0xff])];
+  const offsets = [];
+  let at = binHeaderLen;
+  offsets.push(at);
+  at += bodies[0].length;
+  const emptyAt = at;
+  at += 1;
+  for (let t = 1; t <= 17; t++) {
+    if (tracks[t]) {
+      offsets.push(at);
+      const body = Buffer.from(tracks[t]);
+      bodies.push(body);
+      at += body.length;
+    } else offsets.push(emptyAt);
+  }
+  const binHeader = Buffer.alloc(binHeaderLen);
+  binHeader[0] = 0;
+  binHeader[1] = flags;
+  binHeader.writeUInt16LE(tempo, 2);
+  offsets.forEach((o, i) => binHeader.writeUInt16LE(o, 4 + i * 2));
+  return Buffer.concat([head, binHeader, bodies[0], bodies[1], ...bodies.slice(2)]);
+}
+
+/** A PSG tune on track 1 (v15, octave 4: C E G and a rest), an SCC tune on track 4 (a triangle wave of track 0), an FM tune on track 9: the first MGS song the tests play. */
+export function mgsThreeTracks(extra = {}) {
+  const note = (n, len) => [0x20 | n, len];
+  const tune = (voice) => [...voice, 0xcf, 0xd3, ...note(0, 48), ...note(4, 48), ...note(7, 96), 0x2c, 24, ...note(0, 48), 0xff];
+  return buildMgs({
+    track0: [0x03, 0x00, ...TRIANGLE, 0xff],
+    tracks: { 1: tune([]), 4: tune([0x80]), 9: tune([0x81]) },
+    ...extra,
+  });
+}
+
+/** FM 6 voices and the rhythm (mode 1: the flag's bit 0): a bass drum and a hi-hat on track 15 (the rhythm's), and an FM tune. */
+export function mgsRhythm(extra = {}) {
+  const rhythm = [0xcf, 0xb0 | 0x10, 0xa1, 0x2c, 12, 0xb0 | 0x08, 0xa1, 0x2c, 12, 0xb0 | 0x10, 0xff];
+  const fm = [0x81, 0xcc, 0xd3, 0x20, 48, 0x24, 48, 0x27, 96, 0xff];
+  return buildMgs({ flags: 0x01, track0: [0xff], tracks: { 9: fm, 15: rhythm }, ...extra });
+}
+
 /** The songs the golden PCM is made of (kss-test/golden-from-reference.mjs makes the reference's PCM of each: the engine's must be the same bytes). */
 export function goldenCases() {
   const info = [{ song: 0, title: 'First', timeMs: 5000, fadeMs: 1000 }, { song: 1, title: 'Second' }];
@@ -166,5 +216,10 @@ export function goldenCases() {
     { name: 'sn76489', song: sngSong(), frames: 48000 * 2 },
     { name: 'banked', song: bankedSong(), frames: 48000 * 2 },
     { name: 'kssx-info', song: threeChipSong({ extra: true, trkMin: 0, trkMax: 1, vols: [0x10, 0xf0, 0x00, 0x00], info }), frames: 48000 * 2 },
+    // MGS songs: played by the MGSDRV the engine holds; the reference is given the same driver's bytes from a file (golden-from-reference.mjs: `mgsdrv: true`)
+    { name: 'mgs-three-tracks', song: mgsThreeTracks(), frames: 48000 * 4, mgsdrv: true },
+    { name: 'mgs-three-tracks-mask-psg', song: mgsThreeTracks(), frames: 48000 * 2, mask: [7, 0], mgsdrv: true },
+    { name: 'mgs-three-tracks-mask-scc-opll', song: mgsThreeTracks(), frames: 48000 * 2, mask: [0x1f << 3 | 0x3fff << 8, 0], mgsdrv: true },
+    { name: 'mgs-rhythm-mode', song: mgsRhythm(), frames: 48000 * 3, mgsdrv: true },
   ];
 }

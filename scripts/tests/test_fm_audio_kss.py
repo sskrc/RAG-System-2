@@ -1,5 +1,6 @@
 """The KSS engine of fm-audio (apps/fm-audio/kss, fm-music-viewer-f7-2026-11-15.md): what engines.json says of it (libkss, its five chips and its Z80 core, each pinned, with the
-patches that make a song's bytes safe), that the drivers of kss-drivers are not in the build, the statements of where its parts come from (facts, no permission claimed), the
+patches that make a song's bytes safe), that of the drivers of kss-drivers only MGSDRV is in the build, as the file of kss-drivers is, with the terms of its authors beside it
+(fm-music-viewer-f14b-2026-11-15.md), the statements of where its parts come from (facts, no permission claimed), the
 wrapper checks every pointer it is given as the other engines' do, the layout of the state is the same in C and on the page, and the WASM that was built passes its own tests
 (scripts/fm-audio/kss-test).
 
@@ -33,7 +34,12 @@ APP = ROOT / "apps/fm-audio"
 WRAPPER = APP / "kss/wrapper.c"
 KSS_WASM = fm_audio.BUNDLE / "engines/kss/kss.wasm"
 STATE_TS = ROOT / "apps/frontend-web/src/components/FileExplorer/Viewers/Audio/FmMusic/kssState.ts"
-UPSTREAMS = ["libkss", "emu2149", "emu2212", "emu2413", "emu8950", "emu76489", "kmz80"]
+UPSTREAMS = ["libkss", "emu2149", "emu2212", "emu2413", "emu8950", "emu76489", "kmz80", "mgsdrv"]
+MGSDRV_H = APP / "kss/drivers/mgsdrv.h"
+OTHER_DRIVERS = ("KINROU", "OPX4KSS", "MBR143", "MPK106")
+
+
+PERMISSION_WORDS = ("許諾します", "許可されています", "permission is granted", "is licensed to", "may be used freely", "with the permission of", "ライセンスされています", "認められています")
 
 
 def has(problems, text):
@@ -45,7 +51,7 @@ class Engine(unittest.TestCase):
         self.data = fm_audio.load_engines()
         self.engine = next(e for e in self.data["engines"] if e["id"] == "kss")
 
-    def test_it_holds_libkss_its_chips_and_its_z80_and_makes_its_own_wasm(self):
+    def test_it_holds_libkss_its_chips_its_z80_and_mgsdrv_and_makes_its_own_wasm(self):
         self.assertEqual(sorted(self.engine["upstreams"]), sorted(UPSTREAMS))
         self.assertEqual(self.engine["wasm"], "kss.wasm")
         self.assertEqual(self.engine["outputs"], ["kss.mjs", "kss.wasm"])
@@ -60,18 +66,75 @@ class Engine(unittest.TestCase):
             self.assertEqual(up[chip]["license"], "MIT", chip)
             self.assertEqual(up[chip]["copyright"].split(" ", 3)[0:2], ["Copyright", "(c)"], chip)
         self.assertEqual(up["kmz80"]["license"], "LicenseRef-PDS")
-        self.assertEqual(self.engine["license_expression"], "ISC AND MIT AND LicenseRef-PDS")
+        self.assertEqual(up["mgsdrv"]["license"], "LicenseRef-MGSDRV")
+        self.assertEqual(self.engine["license_expression"], "ISC AND MIT AND LicenseRef-PDS AND LicenseRef-MGSDRV")
         # a license the viewer does not take in is refused when it is the engine's
         data = copy.deepcopy(self.data)
         data["upstreams"]["emu2413"]["license"] = "AGPL-3.0-only"
         self.assertTrue(has(fm_audio.check_engines(data), "AGPL"))
 
-    def test_the_drivers_of_kss_drivers_are_not_an_upstream_and_not_in_the_build(self):
+    def test_of_the_drivers_of_kss_drivers_only_mgsdrv_is_in_the_build_and_the_others_are_built_out_and_not_in_the_tree(self):
+        # the upstream is one file kept as it is: kss-drivers is not fetched as a tarball (it holds five drivers more than the bundle may carry)
+        up = self.data["upstreams"]["mgsdrv"]
         self.assertNotIn("kss-drivers", self.data["upstreams"])
+        self.assertEqual(sorted(k for k in ("tarball_url", "sha256", "license_file", "patches") if k in up), [])
+        self.assertEqual(up["repo"], "https://github.com/digital-sound-antiques/kss-drivers")
+        self.assertEqual(up["commit"], "e8032da38ea8439caca699954fce82b5050bf86f", "the commit libkss pins its drivers submodule at")
+        self.assertEqual(up["vendored"]["path"], "kss/drivers/mgsdrv.h")
         build = (APP / "kss/build.sh").read_text(encoding="utf-8")
-        self.assertIn("-DEXCLUDE_DRIVER_ALL", build)
-        self.assertNotIn("drivers/", build.replace("# ", "").split("sources=(")[1].split(")")[0])
-        self.assertNotIn("kss-drivers", "\n".join(fm_audio.engine_inputs(self.data, self.engine)))
+        self.assertNotIn("EXCLUDE_DRIVER_ALL", re.sub(r"(?m)^\s*#.*$", "", build), "ALL would take MGSDRV out too")
+        for flag in OTHER_DRIVERS:
+            self.assertIn(f"-DEXCLUDE_DRIVER_{flag}", build)
+        self.assertNotIn("EXCLUDE_DRIVER_MGSDRV", re.sub(r"(?m)^\s*#.*$", "", build))
+        self.assertIn('-I"$here"', build)
+        # the tree has no header of another driver, so a flag left out does not build
+        self.assertEqual(sorted(p.name for p in (APP / "kss/drivers").iterdir()), [".gitattributes", "mgsdrv.h"])
+        self.assertEqual((APP / "kss/drivers/.gitattributes").read_text().splitlines()[-1], "mgsdrv.h -text", "git must not change its line ends")
+        self.assertEqual(sorted(p.name for p in APP.glob("**/*.h") if "sources" not in p.parts and ".cache" not in p.parts and p.name in ("kinrou5.h", "mpk106.h", "mpk103.h", "opx4kss.h", "mbr143.h")), [])
+        # the wrapper says it holds the one and the build gives it the same flags the wrapper reads
+        self.assertIn("#if !defined(EXCLUDE_DRIVER_ALL) && !defined(EXCLUDE_DRIVER_MGSDRV)", WRAPPER.read_text(encoding="utf-8"))
+
+    def test_mgsdrv_is_the_file_of_kss_drivers_as_it_is_and_nothing_rewrites_it(self):
+        up = self.data["upstreams"]["mgsdrv"]
+        row = up["vendored"]
+        self.assertEqual(fm_audio.sha256_of(MGSDRV_H), row["sha256"])
+        self.assertEqual(MGSDRV_H.stat().st_size, row["size"])
+        # the build stops on a file that is not the one engines.json pins: the same number is in the script, and the script has no step that writes the file
+        build = (APP / "kss/build.sh").read_text(encoding="utf-8")
+        self.assertIn(f"mgsdrv_sha256={row['sha256']}", build)
+        self.assertIn('sha256sum --check --strict -', build)
+        self.assertNotRegex(build, r"(sed|awk|xxd|tee|truncate|dd|>)\s+[^\n]*drivers/mgsdrv")
+        # the bytes it holds: the words after the comment, read here on their own (the engine's own reading is held to this one by kss-engine.test.mjs)
+        text = MGSDRV_H.read_bytes()
+        self.assertTrue(text.startswith(b"/* \r\n MGSDRV.COM (v3.18) \r\n Copyright (c) 1991-1994 Ain\r\n Copyright (c) 1997-2001 GIGAMIX\r\n */"), text[:120])
+        body = re.sub(rb"/\*.*?\*/", b"", text, flags=re.S)
+        self.assertEqual(re.sub(rb"0x[0-9a-fA-F]{2}|,|\s", b"", body), b"")
+        binary = bytes(int(m, 16) for m in re.findall(rb"0x([0-9a-fA-F]{2})", body))
+        self.assertEqual(len(binary), row["binary_size"])
+        self.assertEqual(fm_audio.sha256_bytes(binary), row["binary_sha256"])
+        self.assertLessEqual(len(binary), 0x2000, "libkss holds a driver in 8192 bytes")
+        self.assertEqual(binary[3:9], b"MGSDRV")
+        # it is in the engine's inputs by its bytes, and no tarball of kss-drivers is
+        lines = fm_audio.engine_inputs(self.data, self.engine)
+        self.assertIn(f"upstream\tmgsdrv\t{up['commit']}\t{row['sha256']}", lines)
+        self.assertIn(f"file\tkss/drivers/mgsdrv.h\t{row['sha256']}", lines)
+        plan = subprocess.run(["python3", "-I", str(ROOT / "scripts/fm-audio/fm_audio.py"), "plan", "kss"], capture_output=True, text=True, check=True).stdout
+        self.assertNotIn("mgsdrv", plan, "a vendored file is not a tarball of the container's plan")
+
+    def test_the_terms_are_the_original_text_with_where_and_when_it_was_read(self):
+        up = self.data["upstreams"]["mgsdrv"]
+        self.assertEqual(up["license_source"], {"url": "https://gigamix.hatenablog.com/entry/mgsdrv/", "retrieved": "2026-11-15"})
+        terms = (APP / up["license_path"]).read_text(encoding="utf-8")
+        self.assertIn("https://gigamix.hatenablog.com/entry/mgsdrv/", terms)
+        self.assertIn("2026-11-15", terms)
+        for text in ("MGSDRVの組み込みライセンス", "プログラムは改変しないこと", "プログラムを改造した形で組み込むことは禁じます", "MGSDRV (C) Ain./Gigamix",
+                     "ライセンス料金は無料です", "固定化されたバイナリデータへの変換作業", "MGSDRVのソースコードは現状の配布ライセンスに基づき、当クラブから配布することはありません",
+                     "新規ドライバの開発は問題ないという判断になります"):
+            self.assertIn(text, terms)
+        self.assertIn(up["copyright"], terms)
+        self.assertEqual(up["copyright"], "MGSDRV (C) Ain./Gigamix")
+        self.assertEqual(fm_audio.sha256_of(APP / up["license_path"]), up["license_sha256"])
+        self.assertEqual(fm_audio.check_engines(self.data), [])
 
     def test_what_is_built_is_listed_the_player_the_chips_and_the_z80_and_not_the_converter_nor_the_examples(self):
         build = (APP / "kss/build.sh").read_text(encoding="utf-8")
@@ -135,15 +198,29 @@ class Provenance(unittest.TestCase):
         self.data = fm_audio.load_engines()
         self.libkss = self.data["upstreams"]["libkss"]["provenance"]
         self.kmz80 = self.data["upstreams"]["kmz80"]["provenance"]
+        self.mgsdrv = self.data["upstreams"]["mgsdrv"]["provenance"]
 
     def test_the_statement_about_kss_drivers_is_the_upstreams_own_words_and_says_what_this_build_does(self):
         ja, en = "\n".join(self.libkss["ja"]), "\n".join(self.libkss["en"])
         self.assertEqual(len(self.libkss["ja"]), len(self.libkss["en"]))
-        for text in ("kss-drivers", "libkss のライセンスに従わない", "-DEXCLUDE_DRIVER_ALL", "MGSDRV", "KINROU5", "OPX4KSS", "配布条件の記述は見つかりませんでした", "許諾を主張するものではありません"):
+        for text in ("kss-drivers", "libkss のライセンスに従わない", "-DEXCLUDE_DRIVER_KINROU", "MGSDRV", "KINROU5", "OPX4KSS", "配布条件の記述は見つかりませんでした", "許諾を主張するものではありません"):
             self.assertIn(text, ja)
-        for text in ("kss-drivers", "does not follow libkss's license", "-DEXCLUDE_DRIVER_ALL", "MGSDRV", "KINROU5", "OPX4KSS", "No distribution terms were found", "claims no permission"):
+        for text in ("kss-drivers", "does not follow libkss's license", "-DEXCLUDE_DRIVER_KINROU", "MGSDRV", "KINROU5", "OPX4KSS", "No distribution terms were found", "claims no permission"):
             self.assertIn(text, en)
-        for word in ("許諾します", "許可されています", "permission is granted", "is licensed to", "may be used freely", "with the permission of"):
+        self.assertNotIn("EXCLUDE_DRIVER_ALL", ja + en)
+        for word in PERMISSION_WORDS:
+            self.assertNotIn(word, ja + en)
+
+    def test_the_statement_about_mgsdrv_gives_the_facts_the_credit_and_that_it_is_not_modified(self):
+        ja, en = "\n".join(self.mgsdrv["ja"]), "\n".join(self.mgsdrv["en"])
+        self.assertEqual(len(self.mgsdrv["ja"]), len(self.mgsdrv["en"]))
+        for text in ("MGSDRV (C) Ain./Gigamix", "改造しないまま", "v3.18", "8,083", "e8032da38ea8439caca699954fce82b5050bf86f", "mgsdrv.h", "加工も圧縮もせず", "読み込んだあとのメモリの中身は元のバイト列と同じです",
+                     "https://gigamix.hatenablog.com/entry/mgsdrv/", "2026-11-15", "プログラムを改変しないこと", "ver.3.20", "KINROU5・MPK・OPX4KSS・MoonBlaster", "許諾を主張するものではありません"):
+            self.assertIn(text, ja)
+        for text in ("MGSDRV (C) Ain./Gigamix", "unmodified", "v3.18", "8,083", "e8032da38ea8439caca699954fce82b5050bf86f", "mgsdrv.h", "nothing here processes or compresses it", "the memory after it is loaded holds the original bytes",
+                     "https://gigamix.hatenablog.com/entry/mgsdrv/", "2026-11-15", "must not be modified", "ver.3.20", "KINROU5, MPK, OPX4KSS, MoonBlaster", "claims no permission"):
+            self.assertIn(text, en)
+        for word in PERMISSION_WORDS:
             self.assertNotIn(word, ja + en)
 
     def test_the_statement_about_the_z80_core_gives_the_one_line_the_author_wrote(self):
@@ -155,17 +232,26 @@ class Provenance(unittest.TestCase):
 
     def test_the_notices_carry_both_for_the_kss_engine_only(self):
         text, doc = fm_audio.render_notices(self.data, ids={"kss"})
-        for line in self.libkss["ja"] + self.libkss["en"] + self.kmz80["ja"] + self.kmz80["en"]:
+        for line in self.libkss["ja"] + self.libkss["en"] + self.kmz80["ja"] + self.kmz80["en"] + self.mgsdrv["ja"] + self.mgsdrv["en"]:
             self.assertIn(line, text)
         self.assertEqual(doc["upstreams"]["libkss"]["provenance_engines"], ["kss"])
+        self.assertEqual(doc["upstreams"]["mgsdrv"]["provenance_engines"], ["kss"])
+        self.assertEqual(doc["upstreams"]["mgsdrv"]["copyright"], "MGSDRV (C) Ain./Gigamix")
+        self.assertEqual(doc["upstreams"]["mgsdrv"]["modified"], False)
+        self.assertEqual(doc["upstreams"]["mgsdrv"]["license_text"], "licenses/LicenseRef-MGSDRV-gigamix.txt")
         text_pmd, _ = fm_audio.render_notices(self.data, ids={"pmd"})
         self.assertNotIn("kss-drivers", text_pmd)
         self.assertNotIn("libkss", text_pmd)
+        self.assertNotIn("MGSDRV", text_pmd)
 
     def test_the_notices_in_the_repository_hold_them(self):
         notices = (APP / "THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
         self.assertIn("kss-drivers", notices)
         self.assertIn("License: PDS", notices)
+        self.assertIn("MGSDRV (C) Ain./Gigamix", notices)
+        self.assertIn("MGSDRV の配布条件 (原文)", notices)
+        self.assertIn("ライセンス: LicenseRef-MGSDRV", notices)
+        self.assertIn("RAG-System による変更: なし", notices.split("MGSDRV\n" + "-" * 60)[1])
 
 
 class WrapperGuards(unittest.TestCase):
@@ -215,6 +301,12 @@ class WrapperGuards(unittest.TestCase):
         body = self.source.split("static int make_song(void)")[1].split("\n}\n")[0]
         order = [body.index(text) for text in ("KSS_check_type(", "FM98_ERR_UNSUPPORTED", "KSS_bin2kss(")]
         self.assertEqual(order, sorted(order))
+
+    def test_the_bundled_driver_is_refused_from_outside_before_any_byte_of_it_is_looked_at(self):
+        body = self.source.split("API int fm98_kss_set_driver(")[1].split("\n}\n")[0]
+        self.assertLess(body.index("kind == DRV_MGS && FM98_MGSDRV_BUNDLED"), body.index("in_pool("))
+        self.assertLess(body.index("kind == DRV_MGS && FM98_MGSDRV_BUNDLED"), body.index("KSS_set_mgsdrv("))
+        self.assertIn("static bool driver_given[DRV_COUNT] = {[DRV_MGS] = FM98_MGSDRV_BUNDLED};", self.source)
 
     def test_the_players_a_measure_makes_are_dropped_and_the_song_that_plays_is_not_touched(self):
         body = self.source.split("API int fm98_kss_measure(")[1].split("\n}\n")[0]

@@ -4,8 +4,8 @@
 //
 //   node --test scripts/fm-audio/kss-test/kss-engine.test.mjs
 //   FM_AUDIO_KSS_DIR=<a bundle's engines/kss>   the build to test (default: the built bundle)
-//   FM_AUDIO_KSS_DRIVERS=<a directory>           the drivers of kss-drivers (mgsdrv.bin ...: harness.c lists the names): the tests of the formats that need
-//                                                one run with them; without them they are skipped. The drivers are not in this repository.
+//   FM_AUDIO_KSS_DRIVERS=<a directory>           the drivers of kss-drivers other than MGSDRV (kinrou5.bin ...: harness.c lists the names): the tests of the formats that need
+//                                                one run with them; without them they are skipped. MGSDRV is in the module (a file of it is refused); the others are not in this repository.
 //
 // The sound is fixed by golden-kss.json: the sha256 of the PCM the reference makes of each song (golden-from-reference.mjs makes it from the
 // native `ref`; the WASM's PCM is never what writes it).
@@ -17,6 +17,7 @@ import { before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { CH, ERR, FIELD, FLAG, HEADER, Kss, SAMPLE_RATE } from './kss-client.mjs';
+import { bytesOfHeader, mgsdrvBytes, sha256 as sha256Of } from './mgsdrv-bytes.mjs';
 import * as B from './song-builder.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -50,8 +51,46 @@ describe('the module', () => {
     });
   });
 
-  it('is built without the drivers of kss-drivers: none is given until the page gives it', () => {
-    assert.equal(k.m._fm98_kss_drivers(), 0);
+  it('holds MGSDRV and none of the other drivers of kss-drivers: the others are given only when the page gives them', () => {
+    assert.equal(k.m._fm98_kss_drivers(), 1);
+  });
+
+  it('holds MGSDRV as the bytes of the file of kss-drivers, unmodified: they are in the memory it starts with, once, and a copy of them is in the KSS image of a song', async () => {
+    const bytes = mgsdrvBytes();
+    assert.equal(bytes.length, 8083);
+    assert.equal(sha256Of(bytes), '6199414d94ef81878c7351d7e5c673265cc9171191af3b633b3096c22afb3c76');
+    const occurrences = (heap) => {
+      let n = 0;
+      for (let at = heap.indexOf(bytes); at >= 0; at = heap.indexOf(bytes, at + 1)) n++;
+      return n;
+    };
+    // a module of its own, nothing loaded: the data the file puts in memory (a WASM file leaves long runs of zeros out of its data and puts them back: the file's bytes are in pieces, the memory is whole)
+    const fresh = await Kss.create();
+    assert.equal(occurrences(Buffer.from(fresh.m.HEAPU8.buffer, 0, fresh.m.HEAPU8.length)), 1);
+    assert.equal(fresh.m._fm98_kss_drivers(), 1);
+  });
+
+  it('holds none of the other drivers of kss-drivers: 32 bytes of each, every 256, are in no part of the memory', { skip: process.env.FM_AUDIO_KSS_DRIVER_HEADERS ? false : 'FM_AUDIO_KSS_DRIVER_HEADERS (an unpacked kss-drivers) is not set: they are not in this repository' }, async () => {
+    const heap = Buffer.from(k.m.HEAPU8.buffer, 0, k.m.HEAPU8.length);
+    for (const name of ['kinrou5.h', 'mbr143.h', 'mpk103.h', 'mpk106.h', 'opx4kss.h']) {
+      const other = bytesOfHeader(fs.readFileSync(path.join(process.env.FM_AUDIO_KSS_DRIVER_HEADERS, name), 'latin1'));
+      assert.ok(other.length > 4000, name);
+      let checked = 0;
+      for (let at = 0; at + 32 <= other.length; at += 256) {
+        const piece = other.subarray(at, at + 32);
+        if (!piece.some((v) => v !== 0)) continue;
+        checked++;
+        assert.equal(heap.indexOf(piece), -1, `${name} at ${at} is in the module`);
+      }
+      assert.ok(checked > 10, name);
+    }
+  });
+
+  it('refuses MGSDRV from outside: the bundled one is the one (and says so for any bytes)', () => {
+    assert.equal(k.setDriver(0, mgsdrvBytes()), ERR.ARG);
+    assert.equal(k.setDriver(0, new Uint8Array(100)), ERR.ARG);
+    assert.equal(k.setDriver(0, new Uint8Array(0)), ERR.ARG);
+    assert.equal(k.m._fm98_kss_drivers(), 1);
   });
 });
 
@@ -316,21 +355,20 @@ describe('what it refuses', () => {
     assert.equal(k.m._fm98_kss_set_core(0, 1), ERR.ARG);
   });
 
-  it('the songs of the formats that need a driver, until the driver is given', { skip: DRIVERS ? 'the drivers are given' : false }, () => {
-    const mgs = Buffer.concat([Buffer.from('MGS3.20\0title\r\n'), Buffer.alloc(100)]);
+  it('the songs of the formats whose driver is not in the module are refused, until the driver is given', { skip: DRIVERS ? 'the drivers are given' : false }, () => {
     const mpk = Buffer.concat([Buffer.from('MPK106\r\n'), Buffer.alloc(100)]);
-    for (const song of [mgs, mpk]) assert.equal(k.load(song), ERR.UNSUPPORTED);
+    assert.equal(k.load(mpk), ERR.UNSUPPORTED);
     assert.equal(k.loadMbm(Buffer.alloc(0x300)), ERR.UNSUPPORTED);
-    assert.equal(k.m._fm98_kss_drivers(), 0);
+    assert.equal(k.m._fm98_kss_drivers(), 1);
   });
 
   it('a driver of no bytes, of too many, and a kind that is not one', () => {
-    assert.equal(k.setDriver(0, new Uint8Array(0)), ERR.SIZE);
-    assert.equal(k.setDriver(0, new Uint8Array(8193)), ERR.SIZE);
+    assert.equal(k.setDriver(1, new Uint8Array(0)), ERR.SIZE);
+    assert.equal(k.setDriver(2, new Uint8Array(8193)), ERR.SIZE);
     assert.equal(k.setDriver(4, new Uint8Array(16385)), ERR.SIZE);
     assert.equal(k.setDriver(6, new Uint8Array(100)), ERR.ARG);
-    assert.equal(k.m._fm98_kss_set_driver(0, 4096, 100), ERR.ARG);
-    assert.equal(k.m._fm98_kss_drivers(), DRIVERS ? k.m._fm98_kss_drivers() : 0, 'nothing was given');
+    assert.equal(k.m._fm98_kss_set_driver(1, 4096, 100), ERR.ARG);
+    assert.equal(k.m._fm98_kss_drivers() & 1, 1, 'MGSDRV is still the one');
   });
 
   it('a file for a song that names none', () => {
@@ -480,7 +518,7 @@ describe('songs that are not to be trusted', () => {
   });
 
   it('a song of the formats that need a driver, with the drivers given: played, the same each time, and refused where it is not one', { skip: DRIVERS ? false : 'FM_AUDIO_KSS_DRIVERS is not set' }, () => {
-    assert.ok(k.giveDrivers(DRIVERS) > 0);
+    k.giveDrivers(DRIVERS);
     const mgs = Buffer.concat([Buffer.from('MGS3.20\0A title\r\n'), Buffer.from(Array.from({ length: 4000 }, (_, i) => (i * 7) & 0xff))]);
     if (k.m._fm98_kss_drivers() & 1) {
       assert.equal(k.load(mgs), ERR.OK);
@@ -501,6 +539,58 @@ describe('songs that are not to be trusted', () => {
       assert.equal(k.pcmStatus(0), 2);
       assert.equal(k.state()[HEADER.flags] & FLAG.mbkMissing, 0);
       k.renderFrames(4096);
+    }
+  });
+});
+
+describe('MGS songs, played by the MGSDRV the module holds', () => {
+  it('an MGS song of our own is played with no driver given, makes sound, and is the same each time', () => {
+    const song = B.mgsThreeTracks();
+    assert.equal(k.load(song), ERR.OK);
+    const first = sha(k.renderFrames(48000));
+    assert.equal(k.load(song), ERR.OK);
+    assert.equal(sha(k.renderFrames(48000)), first);
+    const pcm = k.renderFrames(24000);
+    assert.ok(pcm.some((v) => v !== 0));
+  });
+
+  it('says its title (the line after the version), and the chips it wrote: the PSG, the SCC and the OPLL', () => {
+    assert.equal(k.load(B.mgsThreeTracks({ title: 'A Test Song' })), ERR.OK);
+    assert.equal(k.text(0), 'A Test Song');
+    k.renderFrames(48000);
+    const state = k.state();
+    assert.equal(state[HEADER.type] >= 0, true);
+    const loud = (first, count) => Array.from({ length: count }, (_, i) => state[k.layout.trackOff + (first + i) * k.layout.trackStride + FIELD.active]).some((v) => v);
+    assert.ok(loud(CH.psg, 3), 'the PSG');
+    assert.ok(loud(CH.scc, 5), 'the SCC');
+    assert.ok(loud(CH.opll, 9), 'the OPLL');
+  });
+
+  it('the formats whose driver the module does not hold are still refused, MGS being played', () => {
+    assert.equal(k.load(B.mgsThreeTracks()), ERR.OK);
+    assert.equal(k.load(Buffer.concat([Buffer.from('MPK106\r\n'), Buffer.alloc(100)])), ERR.UNSUPPORTED);
+    assert.equal(k.loadMbm(Buffer.alloc(0x300)), ERR.UNSUPPORTED);
+    assert.equal(k.load(B.mgsThreeTracks()), ERR.OK, 'a refusal leaves the next song as it was');
+  });
+
+  it('a file that says MGS and is not a song (cut short, a header that points anywhere, tracks that point past the file) is refused or played, in bounded time and the same way each time', () => {
+    const good = B.mgsThreeTracks();
+    const cases = [good.subarray(0, 40), good.subarray(0, 33), Buffer.from('MGS'), Buffer.concat([Buffer.from('MGS313\r\n'), Buffer.alloc(40, 0xff)])];
+    const bad = Buffer.from(good);
+    for (let i = 0; i < 18; i++) bad.writeUInt16LE(0xfff0 - i, good.indexOf(0x1a) + 1 + 4 + i * 2);
+    cases.push(bad);
+    const huge = Buffer.concat([good, Buffer.alloc(0x9000, 0x57)]);
+    cases.push(huge);
+    for (const song of cases) {
+      const r = k.load(song);
+      assert.ok(r === ERR.OK || r === ERR.FORMAT, `${r}`);
+      if (r === ERR.OK) {
+        const first = sha(k.renderFrames(8192));
+        assert.equal(k.load(song), ERR.OK);
+        assert.equal(sha(k.renderFrames(8192)), first);
+        k.state();
+        k.measure(1, 30);
+      }
     }
   });
 });

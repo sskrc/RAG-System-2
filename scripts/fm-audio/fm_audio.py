@@ -161,6 +161,41 @@ def provenance_applies(up, engines):
     return "provenance" in up and (names is None or any(e["id"] in names for e in engines))
 
 
+def is_vendored(up):
+    """An upstream that is one file of a repository, kept in this one as it is (engines.json "vendored"), not a tarball of the whole commit:
+    what else the repository holds is not wanted (the kss-drivers repository holds five drivers more than the one the bundle may carry)."""
+    return "vendored" in up
+
+
+def check_vendored(where, up, apps_dir):
+    """The problems of a vendored upstream's row: the file is where it says, is the bytes it says, and the license text it is held to is
+    named with where it was read (a license that lies outside the file: a web page, not a LICENSE file of a tarball)."""
+    problems = []
+
+    def need(condition, message):
+        if not condition:
+            problems.append(message)
+        return condition
+
+    row = up["vendored"]
+    for key in ("tarball_url", "sha256", "license_file", "patches"):
+        need(key not in up, f"{where}: vendored の上流に {key} は置きません (1 ファイルをそのまま持つ行です)")
+    rel = str(row.get("path", ""))
+    path = Path(apps_dir) / rel
+    if need(rel and ".." not in rel and not rel.startswith("/") and path.is_file(), f"{where}: vendored.path のファイルがありません ({rel})"):
+        need(sha256_of(path) == row.get("sha256"), f"{where}: vendored のファイルの sha256 が vendored.sha256 と違います")
+        need(path.stat().st_size == row.get("size"), f"{where}: vendored のファイルの大きさが vendored.size と違います")
+    need(HEX64.match(str(row.get("sha256", ""))), f"{where}: vendored.sha256 は 64 桁の 16 進")
+    need(isinstance(row.get("member"), str) and row["member"], f"{where}: vendored.member (元の repo の中のファイルの位置) がありません")
+    need(HEX64.match(str(row.get("tarball_sha256", ""))), f"{where}: vendored.tarball_sha256 (取り出した commit の tarball の sha256。記録) は 64 桁の 16 進")
+    source = up.get("license_source", {})
+    need(isinstance(source, dict) and re.fullmatch(r"https://\S+", str(source.get("url", ""))) is not None,
+         f"{where}: license_source.url (ライセンス文を読んだページ) は https の URL")
+    need(isinstance(source, dict) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(source.get("retrieved", ""))) is not None,
+         f"{where}: license_source.retrieved (読んだ日) は YYYY-MM-DD")
+    return problems
+
+
 def check_engines(data, apps_dir=APP):
     """The problems of engines.json (guard 1)."""
     apps_dir = Path(apps_dir)
@@ -213,8 +248,11 @@ def check_engines(data, apps_dir=APP):
         need(re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo), f"{where}: repo は https://github.com/<owner>/<repo>")
         commit = up.get("commit", "")
         need(HEX40.match(commit), f"{where}: commit は 40 桁の 16 進 (ブランチ名・タグ名では固定になりません)")
-        need(up.get("tarball_url") == f"{repo}/archive/{commit}.tar.gz", f"{where}: tarball_url は repo と commit から決まる {repo}/archive/{commit}.tar.gz")
-        need(HEX64.match(up.get("sha256", "")), f"{where}: sha256 は 64 桁の 16 進")
+        if "vendored" in up:
+            problems += check_vendored(where, up, apps_dir)
+        else:
+            need(up.get("tarball_url") == f"{repo}/archive/{commit}.tar.gz", f"{where}: tarball_url は repo と commit から決まる {repo}/archive/{commit}.tar.gz")
+            need(HEX64.match(up.get("sha256", "")), f"{where}: sha256 は 64 桁の 16 進")
         license_id = up.get("license", "")
         need(bool(license_id), f"{where}: license (SPDX) がありません")
         for token in spdx_tokens(license_id):
@@ -229,7 +267,8 @@ def check_engines(data, apps_dir=APP):
             need(up.get("copyright_in_license") is False or up.get("copyright", "") in license_file.read_text(encoding="utf-8", errors="replace"),
                  f"{where}: ライセンス文に著作権表示の行がありません")
         need(up.get("copyright_in_license", True) in (True, False), f"{where}: copyright_in_license は true か false です")
-        need(bool(up.get("license_file")), f"{where}: license_file (tarball の中のライセンス文の位置) がありません")
+        if "vendored" not in up:
+            need(bool(up.get("license_file")), f"{where}: license_file (tarball の中のライセンス文の位置) がありません")
         license_names.setdefault(Path(license_rel).name, []).append(where)
         if "provenance" in up:
             need(provenance_ok(up["provenance"]), f"{where}: provenance は ja と en の、同じ数の、空でない文の配列です")
@@ -362,7 +401,7 @@ def engine_inputs(data, engine, apps_dir=APP, tools_dir=TOOLS):
     lines = [toolchain_line(data), f"script\tbuild-in-container.sh\t{sha256_of(Path(tools_dir) / 'build-in-container.sh')}"]
     for uid in sorted(engine["upstreams"]):
         up = data["upstreams"][uid]
-        lines.append(f"upstream\t{uid}\t{up['commit']}\t{up['sha256']}")
+        lines.append(f"upstream\t{uid}\t{up['commit']}\t{up['vendored']['sha256'] if is_vendored(up) else up['sha256']}")
         for patch in up.get("patches", []):
             lines.append(f"patch\t{patch['path']}\t{patch['sha256']}")
     for rel in engine_dir_files(engine["id"], apps_dir, engine.get("shared_dirs", ())):
@@ -494,7 +533,8 @@ def cmd_fetch(args):
         raise Problem("engines.json が不正です:\n  " + "\n  ".join(problems))
     _, upstream_ids = used_upstreams(data, args.ids)
     for uid in upstream_ids:
-        print(fetch_upstream(uid, data["upstreams"][uid]))
+        if not is_vendored(data["upstreams"][uid]):
+            print(fetch_upstream(uid, data["upstreams"][uid]))
 
 
 def cmd_pin(args):
@@ -505,6 +545,8 @@ def cmd_pin(args):
     up = data["upstreams"].get(args.id)
     if up is None:
         raise Problem(f"engines.json に upstream {args.id} がありません (repo・license・license_file・copyright を先に書きます)")
+    if is_vendored(up):
+        raise Problem(f"upstream {args.id} は 1 ファイルをそのまま持つ行です (tarball は取りません)")
     if not HEX40.match(args.commit):
         raise Problem("--commit は 40 桁の 16 進です")
     up["commit"] = args.commit
@@ -537,6 +579,8 @@ def cmd_plan(args):
     engines, upstream_ids = used_upstreams(data, args.ids)
     for uid in upstream_ids:
         up = data["upstreams"][uid]
+        if is_vendored(up):
+            continue  # its file is under /src (the engine's directory), which the engine's own build.sh reads
         print(f"upstream\t{uid}\t{tarball_name(uid, up)}\t{up['sha256']}")
         for patch in up.get("patches", []):
             print(f"patch\t{uid}\t{patch['path']}\t{patch['sha256']}")
@@ -785,6 +829,8 @@ def assemble(data, build_dir, bundle_dir, sources_dir, cache=CACHE, apps_dir=APP
     app = sources / SRC_APPS
     for uid in upstream_ids:
         up = data["upstreams"][uid]
+        if is_vendored(up):
+            continue  # the file is in the engine's directory, which is copied below
         copy_file(fetch_upstream(uid, up, cache, apps_dir), app / ".cache/upstream" / tarball_name(uid, up))
     for engine in engines:
         for rel in engine_dir_files(engine["id"], apps_dir, engine.get("shared_dirs", ())):
@@ -974,6 +1020,10 @@ def check_sources(data, index, sources_dir, apps_dir=APP, engines=None):
             continue
         for uid in engine["upstreams"]:
             up = data["upstreams"][uid]
+            if is_vendored(up):
+                copy = app / up["vendored"]["path"]
+                need(copy.is_file() and sha256_of(copy) == up["vendored"]["sha256"], f"{engine['id']}: 上流 {uid} のファイル {up['vendored']['path']} がソースの束にないか違います")
+                continue
             tarball = app / ".cache/upstream" / tarball_name(uid, up)
             if need(tarball.is_file(), f"{engine['id']}: 上流 {uid} のソース ({tarball_name(uid, up)}) がソースの束にありません"):
                 try:

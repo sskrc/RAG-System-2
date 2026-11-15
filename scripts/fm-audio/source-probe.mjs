@@ -32,10 +32,11 @@ const PORT = Number(process.env.FM_SOURCE_PROBE_PORT || 38541);
 
 if (!phase) {
   // the parent: one dev server, a child for each phase
-  // the engines the sections open: PMD for all but the MDX section, whose engine is its own
+  // the engines the sections open: PMD for all but the MDX and KSS sections, whose engines are their own
   const built = (id) => fs.existsSync(path.join(app, `public/libs/fm-audio/engines/${id}/${id}.wasm`));
-  if ((!only || only.some((section) => section !== 'mdx')) && !built('pmd')) throw new Error('the PMD engine is not built (scripts/fm-audio/build.sh)');
+  if ((!only || only.some((section) => section !== 'mdx' && section !== 'kss')) && !built('pmd')) throw new Error('the PMD engine is not built (scripts/fm-audio/build.sh)');
   if ((!only || only.includes('mdx')) && !built('mdx')) throw new Error('the MDX engine is not built (scripts/fm-audio/build.sh mdx)');
+  if ((!only || only.includes('kss')) && !built('kss')) throw new Error('the KSS engine is not built (scripts/fm-audio/build.sh kss)');
   const vite = await import(pathToFileURL(path.join(app, 'node_modules/vite/dist/node/index.js')).href);
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-source-probe.'));
   // the app's own config proxies its sockets to a backend that is not here: the proxy's complaints are not the probe's
@@ -280,15 +281,18 @@ if (want('fmp')) {
   } finally { cdp.close(); }
 }
 
-// ═════════════════════════════════════════════════════ 1c. KSS (F7): a .kss opens in the viewer and asks for nothing; what the engine cannot play without a driver opens as it did
+// ═════════════════════════════════════════════════════ 1c. KSS (F7) and MGS (F14b): a .kss and an .mgs open in the viewer and ask for nothing (MGSDRV is in the engine); what needs a driver that is not opens as it did
 if (want('kss')) {
   const KSS = Buffer.from(kssBuilder.threeChipSong());
-  const MGS = Buffer.concat([Buffer.from('MGS3.20\0A title\r\n'), Buffer.alloc(200)]);
+  const MGS = Buffer.from(kssBuilder.mgsThreeTracks({ title: 'A Test Song' }));
   const { cdp, relative } = await page({
     list: [
       { name: 'THREE.KSS', body: KSS },
       { name: 'NOTKSS.KSS', body: MATLAB },
-      { name: 'SONG.MGS', body: MGS },
+      { name: 'THREE.MGS', body: MGS },
+      { name: 'NOTMGS.MGS', body: MATLAB },
+      { name: 'SONG.MPK', body: Buffer.concat([Buffer.from('MPK106\r\n'), Buffer.alloc(200)]) },
+      { name: 'SONG.OPX', body: Buffer.alloc(300, 0x11) },
       { name: 'SONG.MBM', body: Buffer.alloc(0x300) },
       { name: 'THEME.BGM', body: Buffer.alloc(300, 0xfe) },
     ],
@@ -306,8 +310,27 @@ if (want('kss')) {
     await shot(cdp, 'source-kss');
     await close(cdp);
     await sleep(1200);
-    // the extensions of the formats that need a driver are not claimed until the drivers are in the bundle: those files open as they did
-    for (const name of ['SONG.MGS', 'SONG.MBM', 'THEME.BGM']) {
+    // an .mgs song opens in the viewer, played by the MGSDRV the engine holds: it asks for no file and no driver, the title is the song's, and the section about the player shows MGSDRV's credit
+    const mgs = await open(cdp, 'THREE.MGS');
+    check('an .mgs song opens in the viewer, with KSS as the engine and the channels of the PSG and the SCC listed, and its title in the bar', mgs.shown && mgs.card.includes('KSS') && mgs.card.includes('PSG1') && mgs.card.includes('SCC5') && mgs.card.includes('A Test Song'), mgs.card.slice(0, 200));
+    const mgsLoads = await loadsOf(cdp);
+    check('it is loaded once with no file, and nothing is asked for', mgsLoads.length === 1 && mgsLoads[0].files.length === 0 && relative.length === 0, JSON.stringify({ mgsLoads, relative }));
+    await evaluate(cdp, `(() => { const s = ${CARD}?.querySelector('details summary'); if (!s) return false; s.click(); return true; })()`);
+    const credited = await waitFor(cdp, `${CARD}.querySelector('details')?.innerText.includes('MGSDRV (C) Ain./Gigamix')`, 15000);
+    const about = await evaluate(cdp, `${CARD}.querySelector('details').innerText`);
+    check('the player section shows MGSDRV\'s credit, that it is not modified and where it comes from, and the other drivers as not included', credited && ['LicenseRef-MGSDRV', '改造しないまま', 'kss-drivers', 'e8032da38ea8439caca699954fce82b5050bf86f', 'KINROU5・MPK・OPX4KSS・MoonBlaster'].every((needle) => about.includes(needle)), about.slice(0, 200));
+    const termsLink = await evaluate(cdp, `[...${CARD}.querySelectorAll('details a')].map((a) => a.getAttribute('href')).find((h) => h.includes('LicenseRef-MGSDRV-gigamix.txt')) ?? null`);
+    const terms = termsLink ? await evaluate(cdp, `fetch(${JSON.stringify(termsLink)}).then((r) => r.text())`) : '';
+    check('and links the original text of its terms, which the bundle serves', termsLink !== null && terms.includes('MGSDRVの組み込みライセンス') && terms.includes('プログラムは改変しないこと'), String(termsLink));
+    await shot(cdp, 'source-mgs-about');
+    await close(cdp);
+    await sleep(1200);
+    const notMgs = await open(cdp, 'NOTMGS.MGS', { viewer: false, wait: 2500 });
+    check('an .mgs that is text is not played: the engine refuses it and the screen says it could not be read as a song', notMgs.card.includes('形式として読めませんでした'), notMgs.card.slice(0, 120));
+    await close(cdp);
+    await sleep(1200);
+    // the extensions of the formats whose driver is not in the bundle are not claimed: those files open as they did
+    for (const name of ['SONG.MPK', 'SONG.OPX', 'SONG.MBM', 'THEME.BGM']) {
       // a file nothing of the app previews does not open a preview at all: either way, no FM viewer
       await dblclick(cdp, byText(name));
       await sleep(3500);

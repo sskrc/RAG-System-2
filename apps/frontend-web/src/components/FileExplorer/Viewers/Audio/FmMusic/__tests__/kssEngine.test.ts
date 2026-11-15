@@ -23,6 +23,7 @@ const RATE = 48000;
 interface Builder {
     threeChipSong(): Uint8Array;
     stoppingSong(): Uint8Array;
+    mgsThreeTracks(): Uint8Array;
 }
 const builder = async (): Promise<Builder> => (await import(/* @vite-ignore */ pathToFileURL(path.join(KSS_TEST, 'song-builder.mjs')).href)) as Builder;
 const GOLDEN = JSON.parse(BUILT ? fs.readFileSync(path.join(KSS_TEST, 'golden-kss.json'), 'utf8') : '{}') as Record<string, { frames: number; sha256: string }>;
@@ -125,11 +126,32 @@ describe.skipIf(!BUILT)('the KSS engine under the session (the real WASM)', () =
         expect(() => core.render(100)).toThrow(/render gave -1/);
     });
 
-    it('says an MGS song needs its driver, as unsupported (the drivers are not in the bundle)', async () => {
+    it('plays an MGS song with the MGSDRV the engine holds, and no driver given: the core\'s bytes are the reference\'s (the golden), and the session\'s blocks are the core\'s', async () => {
+        const B = await builder();
+        const song = new Uint8Array(B.mgsThreeTracks());
+        // the core alone, 4 seconds in blocks of 4096 frames, as the golden is made
         const core = await newCore();
-        const mgs = new Uint8Array([...new TextEncoder().encode('MGS3.20\0A title\r\n'), ...new Uint8Array(100)]);
+        core.load(song, [], undefined);
+        const direct = new Int16Array(4 * RATE * 2);
+        for (let at = 0; at < 4 * RATE; at += 4096) direct.set(core.render(Math.min(4096, 4 * RATE - at)), at * 2);
+        expect(sha(direct)).toBe(GOLDEN['mgs-three-tracks'].sha256);
+        // the session: the song says it stopped when its tracks end (a driver's song does), so it makes the sound up to there, and the bytes of that are the core's
+        const h = harness(await newCore());
+        h.session.handle({ type: 'load', epoch: 1, song, files: [], loops: 100 });
+        h.play(1, 4 * RATE);
+        const made = h.pcmOf(1);
+        expect(made.length).toBeGreaterThanOrEqual(RATE * 2);
+        expect(made.subarray(0, Math.min(made.length, direct.length))).toEqual(direct.subarray(0, Math.min(made.length, direct.length)));
+        expect(h.events.some((e) => e.type === 'error' || e.type === 'load-failed')).toBe(false);
+        const loaded = h.events.find((e) => e.type === 'loaded') as Extract<WorkerEvent, { type: 'loaded' }>;
+        expect(loaded.info.companions).toEqual([]);
+    }, 60000);
+
+    it('says a song whose driver is not in the bundle (MPK\'s) needs it, as unsupported: only MGSDRV is', async () => {
+        const core = await newCore();
+        const mpk = new Uint8Array([...new TextEncoder().encode('MPK106\r\n'), ...new Uint8Array(100)]);
         try {
-            core.load(mgs, [], undefined);
+            core.load(mpk, [], undefined);
             expect.unreachable();
         } catch (error) {
             expect((error as FmEngineError).code).toBe('unsupported');

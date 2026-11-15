@@ -49,10 +49,11 @@ describe('the FM engine registry', () => {
     it('does not claim what is not implemented or what is not its to claim', () => {
         const claimed = claimedFmExtensions();
         // the logs (F5), and what other formats own (.pmd is a MikuMikuDance model, .pps a slide show)
-        for (const extension of ['vgm', 's98', 'mgs', 'mpk', 'mbm', 'opx', 'bgm', 'nsf', 'spc', 'opm', 'syx', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
+        // (.mgs is claimed: MGSDRV is in the KSS engine. .mpk .mbm .opx .bgm are not: their drivers are not in the bundle)
+        for (const extension of ['vgm', 's98', 'mpk', 'mbm', 'opx', 'bgm', 'nsf', 'spc', 'opm', 'syx', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
             expect(claimed, extension).not.toContain(extension);
         }
-        expect(claimed.sort()).toEqual(['kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mz', 'opi', 'ovi', 'ozi']);
+        expect(claimed.sort()).toEqual(['kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'mz', 'opi', 'ovi', 'ozi']);
         expect(sharedFmExtensions().sort()).toEqual(['m', 'm2', 'mdx', 'mz']);
     });
 
@@ -163,9 +164,9 @@ describe('the KSS rows', () => {
     const kss = FM_ENGINES.find((engine) => engine.id === 'kss')!;
     const mbm = FM_ENGINES.find((engine) => engine.id === 'kss-mbm')!;
 
-    it('claim only .kss until the drivers of the other formats are in the bundle (KSS_DRIVERS_BUNDLED), and say what they would claim then', () => {
-        expect(KSS_DRIVERS_BUNDLED).toBe(false);
-        expect(kss.extensions).toEqual(['kss']);
+    it('claim .kss and .mgs (MGSDRV is the one driver in the bundle: KSS_DRIVERS_BUNDLED), and none of the formats whose driver is not', () => {
+        expect(KSS_DRIVERS_BUNDLED).toEqual({ mgs: true, mpk: false, opx: false, bgm: false, mbm: false });
+        expect(kss.extensions).toEqual(['kss', 'mgs']);
         expect(kss.sharedExtensions).toEqual([]);
         expect(mbm.extensions).toEqual([]);
         expect(kss.noticesId).toBe('kss');
@@ -176,14 +177,18 @@ describe('the KSS rows', () => {
         expect(kss.maxSongBytes).toBe(0x20 + 0x10000 + 127 * 0x4000);
     });
 
-    it('take a .kss file without looking at it, and a .bgm only by the sniff once its row claims it', () => {
+    it('take a .kss and a .mgs file without looking at it, and leave .mpk .opx .mbm and a .bgm to their own handlers (the driver is not in the bundle)', () => {
         expect(chooseFmEngine('song.kss', new Uint8Array(0))?.id).toBe('kss');
         expect(chooseFmEngine('SONG.KSS', new Uint8Array(0))?.id).toBe('kss');
+        expect(chooseFmEngine('song.mgs', new Uint8Array(0))?.id).toBe('kss');
+        expect(chooseFmEngine('SONG.MGS', new Uint8Array(0))?.id).toBe('kss');
+        for (const name of ['song.mpk', 'song.opx', 'song.mbm']) expect(chooseFmEngine(name, new Uint8Array(0))).toBeNull();
         expect(chooseFmEngine('song.bgm', new Uint8Array(100).fill(0xfe))).toBeNull();
+        // a row that would claim them (the entries of KSS_DRIVERS_BUNDLED turned on) takes them: .bgm only by the sniff
         const row = { ...kss, sharedExtensions: ['bgm'] as const, extensions: ['kss', 'mgs', 'mpk', 'opx'] as const };
         expect(chooseFmEngine('song.bgm', new Uint8Array(100).fill(0xfe), [row])).toBeNull();
         expect(chooseFmEngine('song.bgm', new Uint8Array(100), [row])).toBeNull();
-        expect(chooseFmEngine('song.mgs', new Uint8Array(0), [row])?.id).toBe('kss');
+        expect(chooseFmEngine('song.mpk', new Uint8Array(0), [row])?.id).toBe('kss');
     });
 
     it('load a view of their own that the same module serves (the view is one object: a new one is a new engine to the player)', async () => {

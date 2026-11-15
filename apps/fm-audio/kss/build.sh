@@ -5,13 +5,20 @@
 #   UPSTREAMS_DIR  the verified, unpacked and patched upstream sources, one directory each
 #   OUT            where the outputs go
 #   FM_AUDIO_COMMON_FLAGS  the flags every engine shares (engines.json "toolchain.flags")
-# What is built, and what is left out, is the list below: libkss's kss2vgm.c (a converter, not part of the player) and its examples are not built; and the drivers of
-# kss-drivers are not (-DEXCLUDE_DRIVER_ALL): they are not under libkss's license, and the formats that need one (MGS MPK OPX BGM MBM) are played when the page gives it.
+# What is built, and what is left out, is the list below: libkss's kss2vgm.c (a converter, not part of the player) and its examples are not built; and of the drivers of
+# kss-drivers (not under libkss's license) only MGSDRV is: kss/drivers/mgsdrv.h, the file of kss-drivers as it is (fm-music-viewer-f14b-2026-11-15.md; its authors let it be
+# embedded unmodified, with the credit shown). The others are built out (-DEXCLUDE_DRIVER_KINROU and the like) and the directory has no header of theirs, so a flag left out
+# does not build; the formats that need one (MPK OPX BGM MBM) are played when the page gives it.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${UPSTREAMS_DIR:?}" "${OUT:?}" "${FM_AUDIO_COMMON_FLAGS:?}"
 up="$UPSTREAMS_DIR"
 mkdir -p "$OUT"
+# The driver is what its authors made, byte for byte: the build stops if the file is not the one engines.json pins (upstream mgsdrv, vendored.sha256; a test holds the two the same)
+# and nothing here rewrites it (the compiler reads it as it is).
+mgsdrv_sha256=2e3a3f7f146e1b8e4dc7d5201245114ff2dca8958fc420c222daa2e9c8f799ca
+echo "$mgsdrv_sha256  $here/drivers/mgsdrv.h" | sha256sum --check --strict -
+[[ "$(ls "$here/drivers")" == mgsdrv.h ]] || { echo "kss/drivers holds a file that is not mgsdrv.h" >&2; exit 1; }
 # libkss includes "emu2149/emu2149.h" and so on: the chips side by side in one directory (a fixed path: the compiler writes paths into its output)
 objdir=/tmp/fm-audio-work/kss-obj
 inc="$objdir/inc"
@@ -56,11 +63,13 @@ sources=(
 # The memory: the pool of the wrapper (12 MiB), the song and its KSS image (2 MiB each at the most) and two players (the banks of a song are copied for each: 2 MiB each) fit in
 # the half of what the common flags say; with no memory left malloc gives a null pointer (the wrapper answers with an error) and the module does not abort.
 objects=()
+# libkss leaves a driver out with its own flag (not -DEXCLUDE_DRIVER_ALL, which would take MGSDRV too): MPK 1.06 and 1.03 share one.
+driver_flags=(-DEXCLUDE_DRIVER_KINROU -DEXCLUDE_DRIVER_OPX4KSS -DEXCLUDE_DRIVER_MBR143 -DEXCLUDE_DRIVER_MPK106)
 # shellcheck disable=SC2086 # the common flags are a list
 for src in "${sources[@]}"; do
   obj="$objdir/$(basename "$(dirname "$src")")-$(basename "$src").o"
-  emcc $FM_AUDIO_COMMON_FLAGS -Wno-unused-command-line-argument -std=gnu11 -DEXCLUDE_DRIVER_ALL -DNDEBUG -Wno-incompatible-function-pointer-types \
-    -I"$inc" -I"$up/libkss/src" -c "$src" -o "$obj"
+  emcc $FM_AUDIO_COMMON_FLAGS -Wno-unused-command-line-argument -std=gnu11 "${driver_flags[@]}" -DNDEBUG -Wno-incompatible-function-pointer-types \
+    -I"$inc" -I"$up/libkss/src" -I"$here" -c "$src" -o "$obj"
   objects+=("$obj")
 done
 # shellcheck disable=SC2086

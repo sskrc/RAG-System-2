@@ -52,12 +52,21 @@ const KSS_SONG_MAX = 0x20 + 0x10000 + 127 * 0x4000;
 const MBK_MAX_BYTES = 0x8038;
 
 /**
- * Whether the drivers of MGS, MPK, OPX, MuSICA's .bgm and MoonBlaster's .mbm songs are in the bundle. They are the property of their authors
- * (libkss's kss-drivers: "NOT the same license"), and the KSS engine is built without them (fm-music-viewer-f7-2026-11-15.md); a song of those formats
- * is refused for want of its driver, so their extensions are not claimed: those files open as they did. When the drivers are in the bundle this is
- * true and the rows below take the files.
+ * Which of the drivers of the formats that go with one are in the bundle, by the extension of the songs. Of libkss's kss-drivers only MGSDRV is: its
+ * authors let it be embedded unmodified with its credit shown (fm-music-viewer-f14b-2026-11-15.md; apps/fm-audio/kss/drivers/mgsdrv.h, the notices of the
+ * bundle). The others (MPK, OPLLDriver's OPX, MuSICA's KINROU5 for .bgm, MoonBlaster's) are the property of their authors and no terms of theirs were
+ * found (fm-music-viewer-f7-2026-11-15.md): a song of those formats is refused for want of its driver, so their extensions are not claimed and those
+ * files open as they did. A driver goes in the bundle only with its terms; then its entry is true and the rows below take the files.
  */
-export const KSS_DRIVERS_BUNDLED = false;
+type KssDriverExtension = 'mgs' | 'mpk' | 'opx' | 'bgm' | 'mbm';
+export const KSS_DRIVERS_BUNDLED: Readonly<Record<KssDriverExtension, boolean>> = {
+    mgs: true,
+    mpk: false,
+    opx: false,
+    bgm: false,
+    mbm: false,
+};
+const bundledAmong = (extensions: readonly KssDriverExtension[]): string[] => extensions.filter((extension) => KSS_DRIVERS_BUNDLED[extension]);
 /** apps/fm-audio/mdx/wrapper.c FM98_PDX_MAX (the library's MDX_PDX_MAX_BYTES). */
 const PDX_MAX_BYTES = 8 * 1024 * 1024;
 
@@ -100,10 +109,11 @@ export const FM_ENGINES: readonly FmEngineRow[] = [
         id: 'kss',
         noticesId: 'kss',
         // .kss is a KSS file: the engine runs its Z80 code and needs no driver. .mgs .mpk .opx are the songs of MGSDRV, MPK and OPLLDriver: each is
-        // laid over a driver the engine has to be given. .bgm is a name games gave to music of every format: the sniff takes what MuSICA's
-        // BSAVE file looks like (libkss's own test, ported: kssSniff.ts).
-        extensions: KSS_DRIVERS_BUNDLED ? ['kss', 'mgs', 'mpk', 'opx'] : ['kss'],
-        sharedExtensions: KSS_DRIVERS_BUNDLED ? ['bgm'] : [],
+        // laid over a driver; MGSDRV is in the engine (KSS_DRIVERS_BUNDLED), the others are not, and their extensions are claimed when theirs is.
+        // .bgm is a name games gave to music of every format: the sniff takes what MuSICA's BSAVE file looks like (libkss's own test, ported:
+        // kssSniff.ts), and it is claimed when KINROU5, which plays MuSICA's, is in the bundle.
+        extensions: ['kss', ...bundledAmong(['mgs', 'mpk', 'opx'])],
+        sharedExtensions: bundledAmong(['bgm']),
         sniff: (head) => looksLikeMusica(head),
         maxSongBytes: Math.max(KSS_SONG_MAX, BGM_SONG_MAX),
         companionSlots: [],
@@ -114,7 +124,7 @@ export const FM_ENGINES: readonly FmEngineRow[] = [
         noticesId: 'kss',
         // MoonBlaster's songs have no mark inside (libkss: "undecidable"): the extension says it, and this row, whose Worker says so to the engine.
         // The song names the MBK, its bank of samples, in the 8 bytes at 0x140 (the engine says the name); the player looks for it next to the song.
-        extensions: KSS_DRIVERS_BUNDLED ? ['mbm'] : [],
+        extensions: bundledAmong(['mbm']),
         sharedExtensions: [],
         maxSongBytes: KSS_SONG_MAX,
         companionSlots: [{ slot: 0, extensions: ['MBK'], maxBytes: MBK_MAX_BYTES }],

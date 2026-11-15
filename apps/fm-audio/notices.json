@@ -130,12 +130,12 @@
       "provenance": {
         "ja": [
           "libkss は ISC ライセンス (Copyright (c) 2015 Mitsutaka Okazaki) で配布されています。libkss の README と LICENSE.md は、サブモジュール kss-drivers (MGSDRV・KINROU5・MPK・OPX4KSS (OPLLDriver を内蔵)・MoonBlaster のドライバを C のヘッダにしたもの) は libkss のライセンスに従わない、著作権のある資料だと述べています。kss-drivers の README に配布条件の記述は見つかりませんでした。",
-          "この束の kss.wasm は kss-drivers を含みません (-DEXCLUDE_DRIVER_ALL でビルドしています)。MGS・MPK・MBM・OPX・.bgm の曲は、それぞれのドライバが外から与えられたときだけ鳴らせます。.kss の曲はドライバを要しません。",
+          "この束の kss.wasm が含む kss-drivers のドライバは MGSDRV だけです (-DEXCLUDE_DRIVER_KINROU・-DEXCLUDE_DRIVER_OPX4KSS・-DEXCLUDE_DRIVER_MBR143・-DEXCLUDE_DRIVER_MPK106 でほかを外してビルドしています)。MGSDRV の出どころと条件は、上流 MGSDRV の表示にあります。.kss の曲はドライバを要しません。KINROU5・MPK・MoonBlaster・OPX の曲 (.bgm .mpk .mbm .opx) は、そのドライバが外から与えられたときだけ鳴らせます。",
           "この表示は事実の記述で、許諾を主張するものではありません。"
         ],
         "en": [
           "libkss is distributed under the ISC license (Copyright (c) 2015 Mitsutaka Okazaki). The README and LICENSE.md of libkss say that its submodule kss-drivers (MGSDRV, KINROU5, MPK, OPX4KSS (with OPLLDriver embedded) and MoonBlaster's driver, as C headers) does not follow libkss's license and is copyrighted material. No distribution terms were found in the README of kss-drivers.",
-          "The kss.wasm of this bundle does not contain kss-drivers (it is built with -DEXCLUDE_DRIVER_ALL). Songs of MGS, MPK, MBM, OPX and .bgm can be played only when their driver is given from outside. A .kss song needs no driver.",
+          "The only driver of kss-drivers that the kss.wasm of this bundle holds is MGSDRV (it is built with -DEXCLUDE_DRIVER_KINROU, -DEXCLUDE_DRIVER_OPX4KSS, -DEXCLUDE_DRIVER_MBR143 and -DEXCLUDE_DRIVER_MPK106, which leave the others out). The origin and terms of MGSDRV are in the notice of the upstream MGSDRV. A .kss song needs no driver. Songs of KINROU5, MPK, MoonBlaster and OPX (.bgm .mpk .mbm .opx) can be played only when their driver is given from outside.",
           "This notice is a statement of facts; it claims no permission."
         ]
       },
@@ -170,6 +170,35 @@
       },
       "provenance_engines": [
         "mdx"
+      ]
+    },
+    "mgsdrv": {
+      "name": "MGSDRV",
+      "repo": "https://github.com/digital-sound-antiques/kss-drivers",
+      "commit": "e8032da38ea8439caca699954fce82b5050bf86f",
+      "license": "LicenseRef-MGSDRV",
+      "copyright": "MGSDRV (C) Ain./Gigamix",
+      "license_text": "licenses/LicenseRef-MGSDRV-gigamix.txt",
+      "modified": false,
+      "patches": [],
+      "provenance": {
+        "ja": [
+          "MGSDRV (C) Ain./Gigamix。この束の kss.wasm には、MSX の音楽ドライバ MGSDRV の実行ファイルの中身 (MGSDRV.COM の v3.18 とヘッダが述べる 8,083 バイト) が、改造しないまま入っています。libkss が MGS の曲 (.mgs) を鳴らすとき、曲の前に足す Z80 のコードです。",
+          "そのバイト列は、kss-drivers (https://github.com/digital-sound-antiques/kss-drivers) のコミット e8032da38ea8439caca699954fce82b5050bf86f の mgsdrv.h (先頭の注記は「MGSDRV.COM (v3.18) Copyright (c) 1991-1994 Ain / Copyright (c) 1997-2001 GIGAMIX」) を、そのまま apps/fm-audio/kss/drivers/ に置いたもので、ここでは加工も圧縮もせず、ビルドも書き換えません。WASM のファイルは 0 の長い続きを省いて持つので、kss.wasm の上ではバイト列が途切れて見えますが、読み込んだあとのメモリの中身は元のバイト列と同じです (試験が確かめます)。kss-drivers の README はこのヘッダを「著作権のある資料」と書き、MGSDRV の配布条件は載せていません。",
+          "配布条件は、MGSDRV の公式のページ (https://gigamix.hatenablog.com/entry/mgsdrv/、2026-11-15 に取得) の「MGSDRVの組み込みライセンス」にあります: ライセンス料金は無料・プログラムを改変しないこと・「MGSDRV (C) Ain./Gigamix」と表示すること。同じページは、libkss が MGSDRV を固定したバイナリデータにする使い方 (libkss を改変しない場合) を改造に含まないと書き、MGSDRV のソースコードは配布しないと書きます。そのページの該当の節の原文は、この上流のライセンス文にあります。",
+          "kss-drivers の MGSDRV 以外のドライバ (KINROU5・MPK・OPX4KSS・MoonBlaster) は、この束に入っていません。この束の MGSDRV は v3.18 で、ページが「現在の最新バージョン」と書くのは ver.3.20 (MGSDRV.COM は 8,220 バイト) です。",
+          "この表示は事実の記述で、許諾を主張するものではありません。"
+        ],
+        "en": [
+          "MGSDRV (C) Ain./Gigamix. The kss.wasm of this bundle holds the contents of the executable of MGSDRV, an MSX music driver (the 8,083 bytes that its header calls v3.18 of MGSDRV.COM), unmodified. It is the Z80 code that libkss puts in front of a song when it plays an MGS song (.mgs).",
+          "The bytes are the mgsdrv.h of commit e8032da38ea8439caca699954fce82b5050bf86f of kss-drivers (https://github.com/digital-sound-antiques/kss-drivers; its first comment reads \"MGSDRV.COM (v3.18) Copyright (c) 1991-1994 Ain / Copyright (c) 1997-2001 GIGAMIX\"), placed as it is in apps/fm-audio/kss/drivers/; nothing here processes or compresses it, and the build does not rewrite it. A WASM file leaves long runs of zeros out of its data, so the bytes look cut in pieces in kss.wasm; the memory after it is loaded holds the original bytes (a test checks). The README of kss-drivers calls the header copyrighted material and gives no distribution terms for MGSDRV.",
+          "The distribution terms are in the heading \"MGSDRVの組み込みライセンス\" (the license for embedding MGSDRV) on the official MGSDRV page (https://gigamix.hatenablog.com/entry/mgsdrv/, retrieved 2026-11-15): the license fee is free, the program must not be modified, and the text \"MGSDRV (C) Ain./Gigamix\" must be shown. The same page says that using MGSDRV as fixed binary data through libkss (when libkss is not modified) is not counted as modifying it, and that the source code of MGSDRV is not distributed. The original text of those sections is the license text of this upstream.",
+          "The other drivers of kss-drivers (KINROU5, MPK, OPX4KSS, MoonBlaster) are not in this bundle. The MGSDRV of this bundle is v3.18; the page gives ver.3.20 (an MGSDRV.COM of 8,220 bytes) as the current version.",
+          "This notice is a statement of facts; it claims no permission."
+        ]
+      },
+      "provenance_engines": [
+        "kss"
       ]
     },
     "nuked-opm": {
@@ -298,7 +327,7 @@
       "id": "kss",
       "title": "KSS (libkss と MSX の音源チップ)",
       "role": "engine",
-      "license_expression": "ISC AND MIT AND LicenseRef-PDS",
+      "license_expression": "ISC AND MIT AND LicenseRef-PDS AND LicenseRef-MGSDRV",
       "upstreams": [
         "libkss",
         "emu2149",
@@ -306,7 +335,8 @@
         "emu2413",
         "emu8950",
         "emu76489",
-        "kmz80"
+        "kmz80",
+        "mgsdrv"
       ],
       "modified": true
     },

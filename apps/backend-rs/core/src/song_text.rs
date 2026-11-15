@@ -29,11 +29,56 @@ pub const PMD_HEAD_BYTES: usize = PMD_SONG_MAX + 1;
 /// alone a file of these is nothing; its bytes decide ([`looks_like_pmd`]).
 pub const PMD_EXTENSIONS: [&str; 3] = ["m", "m2", "mz"];
 
+/// The extension of an MGS song (MGSDRV's): its own, and claimed by name; its
+/// bytes still decide whether the title is read ([`looks_like_mgs`]).
+pub const MGS_EXTENSIONS: [&str; 1] = ["mgs"];
+
 /// Whether the server reads a title out of a file of this extension. The
 /// other song types (MDX, KSS, VGM, S98...) are claimed by name and read by
 /// the stages that bring their engines.
 pub fn reads_text(extension: &str) -> bool {
-    PMD_EXTENSIONS.contains(&extension.trim_start_matches('.').to_ascii_lowercase().as_str())
+    let extension = extension.trim_start_matches('.').to_ascii_lowercase();
+    PMD_EXTENSIONS.contains(&extension.as_str()) || MGS_EXTENSIONS.contains(&extension.as_str())
+}
+
+/// Whether the extension is an MGS song's.
+pub fn is_mgs_extension(extension: &str) -> bool {
+    MGS_EXTENSIONS.contains(&extension.trim_start_matches('.').to_ascii_lowercase().as_str())
+}
+
+/// How far into an MGS file the text block may end: the title is at most 1 KiB
+/// (MGSC's manual), after the 8 bytes of `MGS` + version + CR LF.
+const MGS_TEXT_MAX: usize = 8 + 1024 + 2;
+const MGS_EOF: u8 = 0x1a;
+
+/// Whether the first bytes of a file are an MGS song's text block: `MGS`, a
+/// version of three letters or digits (`313`, or `A13` for a compressed one),
+/// CR LF, a title line, CR LF and the 0x1A that ends the text (the public
+/// analysis of the format: digital-sound-antiques/mgsc `mgs-format.md`; the
+/// engine's own test is only the three letters, libkss's `KSS_isMGSdata`).
+/// The binary header after it is the engine's to check; this reads no more
+/// than the text.
+pub fn looks_like_mgs(head: &[u8]) -> bool {
+    if head.len() < 11 || !head.starts_with(b"MGS") || !head[3..6].iter().all(u8::is_ascii_alphanumeric) || head[6..8] != *b"\r\n" {
+        return false;
+    }
+    // MGS_TEXT_MAX is where the 0x1A of the longest title is: it is inside the window
+    let window = &head[8..head.len().min(MGS_TEXT_MAX + 1)];
+    window.iter().position(|&byte| byte == MGS_EOF).is_some_and(|end| end >= 2 && window[end - 2..end] == *b"\r\n")
+}
+
+/// An MGS song's title (the line after the version, as libkss reads it: up to
+/// the CR), as the file has it (Shift_JIS or ASCII). `None` when the bytes are
+/// not the text block of an MGS song; a song with an empty title has no title
+/// and no other words (MGS has no composer line).
+pub fn mgs_lines(head: &[u8]) -> Option<SongLines> {
+    if !looks_like_mgs(head) {
+        return None;
+    }
+    let line = &head[8..];
+    let end = line.iter().position(|&byte| byte == b'\r')?;
+    let title = &line[..end.min(MAX_LINE_BYTES)];
+    Some(SongLines { title: (!title.is_empty()).then(|| title.to_vec()), ..SongLines::default() })
 }
 
 const PART_COUNT: usize = 11;
@@ -433,5 +478,83 @@ mod tests {
         // The largest file the engine takes, all 0x80 and all 0.
         check(&vec![END_OF_PART; PMD_SONG_MAX]);
         check(&vec![0u8; PMD_SONG_MAX]);
+    }
+
+    /// The text block of an MGS song, and a few bytes after it for the binary header.
+    fn mgs(version: &str, title: &[u8]) -> Vec<u8> {
+        let mut bytes = format!("MGS{version}\r\n").into_bytes();
+        bytes.extend_from_slice(title);
+        bytes.extend_from_slice(b"\r\n\x1a");
+        bytes.extend_from_slice(&[0u8; 40]);
+        bytes
+    }
+
+    #[test]
+    fn an_mgs_song_s_title_is_the_line_after_the_version() {
+        for version in ["313", "304", "A13", "300"] {
+            let bytes = mgs(version, b"A Test Song");
+            assert!(looks_like_mgs(&bytes), "{version}");
+            assert_eq!(mgs_lines(&bytes).unwrap().title.as_deref(), Some(&b"A Test Song"[..]), "{version}");
+        }
+        // an empty title is a song with no words, not a refusal
+        assert_eq!(mgs_lines(&mgs("313", b"")), Some(SongLines::default()));
+        // Shift_JIS stays bytes here (the caller decodes it)
+        assert_eq!(mgs_lines(&mgs("313", &[0x83, 0x65, 0x83, 0x58, 0x83, 0x67])).unwrap().title.as_deref(), Some(&[0x83, 0x65, 0x83, 0x58, 0x83, 0x67][..]));
+        assert!(reads_text("mgs") && reads_text(".MGS") && is_mgs_extension("Mgs") && !is_mgs_extension("m"));
+    }
+
+    #[test]
+    fn a_file_that_is_not_an_mgs_text_block_has_no_words() {
+        let good = mgs("313", b"T");
+        assert!(mgs_lines(&good).is_some());
+        for bad in [
+            &good[..0], &good[..3], &good[..10], &b"MGS313\r\nTitle with no end\r\n"[..], &b"MGS313\nTitle\r\n\x1a......"[..], &b"MGS3 3\r\nT\r\n\x1a......"[..],
+            &b"mgs313\r\nT\r\n\x1a......"[..], &b"MGS313\r\nT\x1a....................."[..],
+        ] {
+            assert!(!looks_like_mgs(bad) && mgs_lines(bad).is_none(), "{bad:?}");
+        }
+        // the 0x1A past the 1 KiB a title may have is not the end of the text
+        let mut far = b"MGS313\r\n".to_vec();
+        far.extend(std::iter::repeat_n(b'x', MGS_TEXT_MAX));
+        far.extend_from_slice(b"\r\n\x1a");
+        assert!(!looks_like_mgs(&far));
+    }
+
+    /// Whatever the bytes are: no panic and a title no longer than a line keeps.
+    #[test]
+    fn nothing_an_mgs_file_says_panics_or_grows() {
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let check = |bytes: &[u8]| {
+            let _ = looks_like_mgs(bytes);
+            if let Some(lines) = mgs_lines(bytes) {
+                assert!(lines.title.is_none_or(|title| title.len() <= MAX_LINE_BYTES && !title.is_empty()) && lines.composer.is_none() && lines.arranger.is_none() && lines.memo.is_empty());
+            }
+        };
+        let real = mgs("313", b"A Title");
+        for cut in 0..=real.len() {
+            check(&real[..cut]);
+        }
+        for _ in 0..6000 {
+            let bytes: Vec<u8> = (0..(next() % 3000) as usize).map(|_| next() as u8).collect();
+            check(&bytes);
+        }
+        for _ in 0..8000 {
+            let mut bytes = mgs("313", &vec![b'q'; (next() % 1500) as usize]);
+            for _ in 0..1 + next() % 5 {
+                let index = (next() as usize) % bytes.len();
+                bytes[index] = next() as u8;
+            }
+            check(&bytes);
+        }
+        let long = mgs("313", &vec![b'L'; 1024]);
+        assert_eq!(mgs_lines(&long).unwrap().title.map(|title| title.len()), Some(MAX_LINE_BYTES));
+        check(&vec![0x1a; PMD_SONG_MAX]);
+        check(&vec![b'\r'; PMD_SONG_MAX]);
     }
 }
