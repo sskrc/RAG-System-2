@@ -15,6 +15,7 @@ import { suffixesOf } from '../../../../../utils/fileExtensions';
 import type { FmEngineView } from './fmView';
 import { BGM_SONG_MAX, looksLikeMusica } from './kssSniff';
 import { looksLikeMdx, MDX_SONG_MAX } from './mdxSniff';
+import { looksLikeMuc, MUC_SONG_MAX } from './mucText';
 import { looksLikePmd, PMD_SONG_MAX } from './pmdSniff';
 import { looksLikeSyx, SYX_FILE_MAX } from './syxSniff';
 
@@ -166,6 +167,19 @@ export const FM_ENGINES: readonly FmEngineRow[] = [
         maxSongBytes: SYX_FILE_MAX,
         companionSlots: [],
         load: () => import('./syxEngineView').then((module) => module.tx81zEngineView),
+    },
+    {
+        id: 'muc',
+        noticesId: 'muc',
+        // `.muc` is MUCOM88's MML, and the extension of other text files too: the row takes the file when its head is MML (a known tag and a part line, or
+        // several part lines: mucText.ts). What does not pass opens as the text it was. The song names a voice file (`#voice`) and an ADPCM file (`#pcm`), and
+        // the engine reads neither (the notices say so): there are no companions.
+        extensions: [],
+        sharedExtensions: ['muc'],
+        sniff: (head) => looksLikeMuc(head),
+        maxSongBytes: MUC_SONG_MAX,
+        companionSlots: [],
+        load: () => import('./mucEngineView').then((module) => module.default),
     },
 ];
 

@@ -38,7 +38,7 @@ pub const MGS_EXTENSIONS: [&str; 1] = ["mgs"];
 /// the stages that bring their engines.
 pub fn reads_text(extension: &str) -> bool {
     let extension = extension.trim_start_matches('.').to_ascii_lowercase();
-    PMD_EXTENSIONS.contains(&extension.as_str()) || MGS_EXTENSIONS.contains(&extension.as_str()) || extension == SYX_EXTENSION
+    PMD_EXTENSIONS.contains(&extension.as_str()) || MGS_EXTENSIONS.contains(&extension.as_str()) || extension == SYX_EXTENSION || extension == MUC_EXTENSION
 }
 
 /// Whether the extension is an MGS song's.
@@ -149,14 +149,16 @@ pub const MAX_MEMO_LINES: usize = 64;
 /// characters; a longer string is cut, not refused).
 pub const MAX_LINE_BYTES: usize = 1024;
 
-/// A song's words as the file has them: Shift_JIS, without the end 0, an
-/// empty line left out.
+/// A song's words as the file has them: Shift_JIS (a PMD song's, and a `.muc` that is not UTF-8)
+/// without the end 0, an empty line left out.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SongLines {
     pub title: Option<Vec<u8>>,
     pub composer: Option<Vec<u8>>,
     pub arranger: Option<Vec<u8>>,
     pub memo: Vec<Vec<u8>>,
+    /// The lines are UTF-8 and not Shift_JIS (a `.muc` file whose bytes are UTF-8).
+    pub utf8: bool,
 }
 
 impl SongLines {
@@ -222,6 +224,7 @@ pub fn pmd_lines(song: &[u8]) -> Option<SongLines> {
         composer: line(skip + 1),
         arranger: line(skip + 2),
         memo: (skip + 3..strings.len()).filter_map(line).take(MAX_MEMO_LINES).collect(),
+        utf8: false,
     };
     Some(lines)
 }
@@ -311,6 +314,213 @@ pub fn syx_voice_names(head: &[u8]) -> Option<(SyxFamily, Vec<[u8; SYX_NAME_BYTE
         })
         .collect();
     Some((family, names))
+}
+
+// ---- MUCOM88's MML (`.muc`): a text, told from the other texts that share the extension by what it is made of.
+//
+// The sniff is the browser's (`mucText.ts` of the FM viewer, `looksLikeMuc`), which this must agree with: a known tag line and a part line that
+// is MML, or three part lines that are MML. Every decision is on ASCII: MML is ASCII, a part line's MML comes before its comment, and the
+// non-ASCII bytes of a Shift_JIS or UTF-8 file are in its comments and its tags, which are only copied out.
+
+/// The one extension of MUCOM88's MML.
+pub const MUC_EXTENSION: &str = "muc";
+
+/// How many first bytes the sniff and the tags read: the viewer reads the same, and judges a longer file by what it starts with.
+pub const MUC_HEAD_BYTES: usize = 64 * 1024;
+
+/// The largest `.muc` the engine reads.
+pub const MUC_SONG_MAX: usize = 256 * 1024;
+
+/// A line is read this far (bytes); the browser cuts at the same length (in characters).
+const MUC_LINE_MAX: usize = 8192;
+/// A file has this many lines read at most.
+const MUC_LINES_MAX: usize = 20000;
+
+/// The tags the MML reference names: the table of tags of the wiki's About-MUCOM88-Windows, all 17.
+const MUC_KNOWN_TAGS: [&str; 17] = [
+    "mucom88", "title", "composer", "author", "voice", "pcm", "date", "time", "comment", "driver", "invert", "album", "copyright", "ver", "mucver",
+    "mmlhash", "uuid",
+];
+
+/// The lines of `head`: CR LF, CR and LF are each one break, a line is cut at [`MUC_LINE_MAX`] bytes, and the first [`MUC_LINES_MAX`] are given.
+fn muc_text_lines(head: &[u8]) -> Vec<&[u8]> {
+    let mut lines = Vec::new();
+    let mut at = 0usize;
+    while at <= head.len() && lines.len() < MUC_LINES_MAX {
+        let mut end = at;
+        while end < head.len() && head[end] != b'\n' && head[end] != b'\r' {
+            end += 1;
+        }
+        lines.push(&head[at..end.min(at + MUC_LINE_MAX)]);
+        if end >= head.len() {
+            break;
+        }
+        at = if head[end] == b'\r' && head.get(end + 1) == Some(&b'\n') { end + 2 } else { end + 1 };
+    }
+    lines
+}
+
+fn is_blank(byte: u8) -> bool {
+    byte == b' ' || byte == b'\t'
+}
+
+fn trim_blanks(mut bytes: &[u8]) -> &[u8] {
+    while let [first, rest @ ..] = bytes {
+        if !is_blank(*first) {
+            break;
+        }
+        bytes = rest;
+    }
+    while let [rest @ .., last] = bytes {
+        if !is_blank(*last) {
+            break;
+        }
+        bytes = rest;
+    }
+    bytes
+}
+
+/// A tag line `#name value`: the name in lower case and the value's bytes (trimmed). A macro definition `#*1{..}` is none.
+fn muc_tag(line: &[u8]) -> Option<(String, &[u8])> {
+    let mut at = line.iter().position(|byte| !is_blank(*byte))?;
+    if line.get(at) != Some(&b'#') {
+        return None;
+    }
+    at += 1;
+    while line.get(at).is_some_and(|byte| is_blank(*byte)) {
+        at += 1;
+    }
+    let start = at;
+    if !line.get(at).is_some_and(|byte| byte.is_ascii_alphabetic()) {
+        return None;
+    }
+    while line.get(at).is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_') {
+        at += 1;
+    }
+    // the name ends at a blank or the end of the line
+    if line.get(at).is_some_and(|byte| !is_blank(*byte)) {
+        return None;
+    }
+    let name = String::from_utf8_lossy(&line[start..at]).to_ascii_lowercase();
+    Some((name, trim_blanks(&line[at..])))
+}
+
+/// A part line `ABC mml`: one to eleven part letters (A to K), blanks, and the MML (the rest of the line).
+fn muc_part_body(line: &[u8]) -> Option<&[u8]> {
+    let start = line.iter().position(|byte| !is_blank(*byte))?;
+    let mut at = start;
+    while line.get(at).is_some_and(|byte| (b'A'..=b'K').contains(byte)) {
+        at += 1;
+    }
+    if at == start || at - start > 11 || !line.get(at).is_some_and(|byte| is_blank(*byte)) {
+        return None;
+    }
+    while line.get(at).is_some_and(|byte| is_blank(*byte)) {
+        at += 1;
+    }
+    Some(&line[at..])
+}
+
+/// Whether a part line's MML (before its `;` comment) is made of what MML is written with, and has a command a prose line does not.
+fn muc_is_mml(body: &[u8]) -> bool {
+    let body = body.split(|byte| *byte == b';').next().unwrap_or(&[]);
+    let body = {
+        let mut end = body.len();
+        while end > 0 && is_blank(body[end - 1]) {
+            end -= 1;
+        }
+        &body[..end]
+    };
+    const ALLOWED: &[u8] = b"@%^&|{}()[]<>/\\*+-=.,$:!\" \t";
+    if body.is_empty() || !body.iter().all(|byte| byte.is_ascii_alphanumeric() || ALLOWED.contains(byte)) {
+        return false;
+    }
+    body.windows(2).any(|pair| {
+        let (command, next) = (pair[0], pair[1]);
+        next.is_ascii_digit() && matches!(command, b't' | b'T' | b'@' | b'o' | b'l' | b'v' | b'C')
+    })
+}
+
+/// The bytes the sniff and the tags are judged by, made as the viewer makes them (`decodeMuc` and `looksLikeMuc` of `mucText.ts`): a head as long as the
+/// preview reads is cut at its last line break (the line the cut ended in the middle of is not read), a UTF-8 byte order mark is dropped, and so are the
+/// 0x1a bytes that end a file the way MS-DOS and N88-BASIC ended it.
+fn muc_judged(head: &[u8]) -> &[u8] {
+    let mut head = head;
+    if head.len() >= MUC_HEAD_BYTES {
+        head = &head[..head.iter().rposition(|&byte| byte == b'\n').filter(|&at| at > 0).unwrap_or(head.len())];
+    }
+    if let Some(rest) = head.strip_prefix(&[0xef, 0xbb, 0xbf][..]) {
+        head = rest;
+    }
+    while let [rest @ .., 0x1a] = head {
+        head = rest;
+    }
+    head
+}
+
+/// Whether the first bytes of a file are MUCOM88's MML. Strict: the `.muc` extension is shared with other texts.
+pub fn looks_like_muc(head: &[u8]) -> bool {
+    if head.is_empty() || head.len() > MUC_SONG_MAX {
+        return false;
+    }
+    let plain = head.iter().all(|&byte| byte != 0 && byte != 0x7f && (byte >= 0x20 || matches!(byte, 0x09 | 0x0a | 0x0d | 0x1a)));
+    if !plain {
+        return false;
+    }
+    let (mut tag, mut mml) = (false, 0usize);
+    for line in muc_text_lines(muc_judged(head)) {
+        if let Some((name, _)) = muc_tag(line) {
+            if MUC_KNOWN_TAGS.contains(&name.as_str()) {
+                tag = true;
+            }
+        }
+        if muc_part_body(line).is_some_and(muc_is_mml) {
+            mml += 1;
+        }
+    }
+    (tag && mml >= 1) || mml >= 3
+}
+
+/// Whether `bytes` are UTF-8, or UTF-8 that ends in the middle of a character (the head was cut there: the preview's 64 KiB do not stop at a character).
+fn is_utf8_or_cut(bytes: &[u8]) -> bool {
+    match std::str::from_utf8(bytes) {
+        Ok(_) => true,
+        Err(error) => error.error_len().is_none(),
+    }
+}
+
+/// A `.muc` file's title, composer, author (as the arranger) and comment, as the file has them (UTF-8 or Shift_JIS: `utf8` says which). `None` for bytes
+/// that are not MML.
+///
+/// The rule, the same as the viewer's (`readTags` of `mucCompile.ts`; `muc_lines_agree_with_the_viewer` holds the two to one corpus): a tag is any line that
+/// begins `#name` wherever it is in the file; the first line of each name is the tag and **stays what it is when it is empty** (a later `#title` does not fill
+/// an empty first one); the memo is the first `#comment` and nothing else (the reference has no `#memo`).
+pub fn muc_lines(head: &[u8]) -> Option<SongLines> {
+    if !looks_like_muc(head) {
+        return None;
+    }
+    let body = muc_judged(head);
+    let mut lines = SongLines { utf8: is_utf8_or_cut(body), ..SongLines::default() };
+    let mut seen: Vec<String> = Vec::new();
+    for line in muc_text_lines(body) {
+        let Some((name, value)) = muc_tag(line) else { continue };
+        if seen.contains(&name) {
+            continue;
+        }
+        seen.push(name.clone());
+        let value = &value[..value.len().min(MAX_LINE_BYTES)];
+        if value.is_empty() {
+            continue;
+        }
+        match name.as_str() {
+            "title" => lines.title = Some(value.to_vec()),
+            "composer" => lines.composer = Some(value.to_vec()),
+            "author" => lines.arranger = Some(value.to_vec()),
+            "comment" => lines.memo.push(value.to_vec()),
+            _ => {}
+        }
+    }
+    Some(lines)
 }
 
 #[cfg(test)]
@@ -759,5 +969,149 @@ mod tests {
             let cut = (next() as usize) % (bytes.len() + 1);
             check(&bytes[..cut]);
         }
+    }
+
+    // ---- `.muc`: MUCOM88's MML
+
+    const MUC_SINGLE: &[u8] = include_bytes!("../../../../scripts/fm-audio/muc-test/songs/single.muc");
+    const MUC_SJIS: &[u8] = include_bytes!("../../../../scripts/fm-audio/muc-test/songs/sjis.muc");
+    const MUC_UTF8_BOM: &[u8] = include_bytes!("../../../../scripts/fm-audio/muc-test/songs/utf8-bom.muc");
+    const MUC_ERRORS: &[u8] = include_bytes!("../../../../scripts/fm-audio/muc-test/songs/errors.muc");
+    const MUC_LOOP: &[u8] = include_bytes!("../../../../scripts/fm-audio/muc-test/songs/loop.muc");
+    const MUC_EFFECTS: &[u8] = include_bytes!("../../../../scripts/fm-audio/muc-test/songs/effects.muc");
+
+    /// The same cases as the viewer's (`mucCompile.test.ts`, "the sniff of the shared extension"): the two must agree.
+    #[test]
+    fn the_muc_sniff_takes_mml_and_not_the_texts_that_share_the_extension() {
+        for song in [MUC_SINGLE, MUC_SJIS, MUC_UTF8_BOM, MUC_ERRORS, MUC_LOOP, MUC_EFFECTS] {
+            assert!(looks_like_muc(song));
+        }
+        assert!(looks_like_muc(b"#title x\nA t200 @1 o4 c\n"));
+        assert!(looks_like_muc(b"A t200 @1 o4 c\nB t200 @2 o3 d\nC t200 v15 o2 e\n"));
+        for text in [
+            &b"#title x\n#composer y\n"[..],
+            b"A t200 @1 o4 c\n",
+            b"A quick brown fox\nB jumps over\nC the lazy dog\n",
+            b"# Heading\n\nA list of things t2 o3\n",
+            b"#include <stdio.h>\nint main() { return 0; }\n",
+            b"#title x\nA hello world, a title.\n",
+            b"id,name\n1,\"A t200 @1\"\n",
+            b"{\"A\": \"t200 @1 o4\"}\n",
+            b"#title x\nA t200 @1 o4 c\n\x00",
+            b"#title x\nA t200 @1 o4 c\n\x1b[0m",
+            "#title x\nA t200 日本語 @1\n".as_bytes(),
+            b"",
+        ] {
+            assert!(!looks_like_muc(text), "{:?}", String::from_utf8_lossy(text));
+        }
+        assert!(!looks_like_muc(&vec![b' '; MUC_SONG_MAX + 1]));
+        // a longer file is judged by its first 64 KiB, without the line the cut ended in the middle of
+        let mut long = b"A t200 @1 o4 c\n#title x\n".to_vec();
+        while long.len() < MUC_HEAD_BYTES * 2 {
+            long.extend_from_slice(b"; filler\n");
+        }
+        assert!(looks_like_muc(&long[..MUC_HEAD_BYTES]));
+        let mut cut = b"; filler\n".repeat(6560);
+        cut.extend_from_slice(b"#title x\nA t200 @1 o4 c");
+        assert!(looks_like_muc(&cut[..MUC_HEAD_BYTES.min(cut.len())]));
+        // twelve letters are not part letters; a macro definition is not a tag
+        assert!(!looks_like_muc(b"#title x\nABCDEFGHIJKA t200 @1\n"));
+        assert!(muc_tag(b"#*1{c}").is_none());
+        assert_eq!(muc_tag(b"  #Title  a b ").map(|(name, value)| (name, value.to_vec())), Some(("title".to_string(), b"a b".to_vec())));
+    }
+
+    /// The viewer's sniff and this one are held to one corpus (`mucSniffCorpus.test.ts` writes and checks it for the viewer): a verdict and the bytes in hex.
+    #[test]
+    fn the_muc_sniff_says_what_the_viewers_sniff_says_of_the_shared_corpus() {
+        const CORPUS: &str = include_str!("../../../../scripts/fm-audio/muc-test/sniff-corpus.tsv");
+        let (mut yes, mut no) = (0usize, 0usize);
+        for (number, line) in CORPUS.lines().enumerate() {
+            let (verdict, hex) = line.split_once('\t').expect("a verdict and the bytes");
+            let bytes: Vec<u8> = (0..hex.len() / 2).map(|at| u8::from_str_radix(&hex[at * 2..at * 2 + 2], 16).unwrap()).collect();
+            let expected = verdict == "yes";
+            assert_eq!(looks_like_muc(&bytes), expected, "line {}: {:?}", number + 1, String::from_utf8_lossy(&bytes));
+            if expected {
+                yes += 1;
+            } else {
+                no += 1;
+            }
+        }
+        assert!(yes > 100 && no > 100, "{yes} {no}");
+    }
+
+    #[test]
+    fn a_muc_files_words_are_its_tags_in_the_encoding_it_is_in() {
+        let single = muc_lines(MUC_SINGLE).unwrap();
+        assert_eq!(single.title.as_deref(), Some(&b"Single note"[..]));
+        assert_eq!(single.composer.as_deref(), Some(&b"RAG-System tests"[..]));
+        assert_eq!(single.arranger, None);
+        assert_eq!(single.memo, vec![b"one FM note, A4, in a sine".to_vec()]);
+        assert!(single.utf8);
+        // Shift_JIS: the bytes are given as they are, and said not to be UTF-8
+        let sjis = muc_lines(MUC_SJIS).unwrap();
+        assert!(!sjis.utf8);
+        assert_eq!(sjis.title.as_deref(), Some(&b"\x93\xfa\x96\x7b\x8c\xea\x82\xcc\x83\x5e\x83\x43\x83\x67\x83\x8b"[..]));
+        let utf8 = muc_lines(MUC_UTF8_BOM).unwrap();
+        assert!(utf8.utf8);
+        assert_eq!(utf8.title.as_deref(), Some("日本語のタイトル".as_bytes()));
+        assert!(muc_lines(b"# a note\nsome prose\n").is_none());
+    }
+
+    /// A head that ends in the middle of a UTF-8 character is UTF-8 still; one that is not UTF-8 at all is not.
+    #[test]
+    fn a_cut_utf8_head_is_utf8_and_a_shift_jis_one_is_not() {
+        let japanese = "日本語".as_bytes();
+        for cut in 0..=japanese.len() {
+            assert!(is_utf8_or_cut(&japanese[..cut]), "cut at {cut}");
+        }
+        // a byte that cannot be there, in the middle (not at the end): not UTF-8
+        assert!(!is_utf8_or_cut(b"a\xff\xfeb"));
+        assert!(!is_utf8_or_cut(b"\x93\xfa\x96\x7b\x8c\xea"));
+        assert!(!is_utf8_or_cut(&[0xe6, 0x97, b'a']));
+    }
+
+    /// The byte order mark, a 0x1a that ends the file with no line break before it, and U+2028 in a comment: the viewer reads them as part of the text the same way.
+    #[test]
+    fn the_muc_sniff_reads_a_byte_order_mark_a_dos_end_and_a_line_separator_as_the_viewer_does() {
+        let bom = |text: &str| [&[0xef, 0xbb, 0xbf][..], text.as_bytes()].concat();
+        assert!(looks_like_muc(&bom("#title x\nA t200 @1 o4 c\n")));
+        assert!(looks_like_muc(&bom("A t200 @1 o4 c\nB t200 @2 o3 d\nC t200 v15 o2 e\n")));
+        assert!(!looks_like_muc(&bom("A t200 @1 o4 c\n")));
+        assert!(looks_like_muc(b"#title x\nA t200 @1 o4 c\x1a"));
+        assert!(looks_like_muc("#title x\nA t200 @1 o4 c ; a\u{2028}b\n".as_bytes()));
+        assert!(!looks_like_muc("#title x\nA t200 @1 o4\u{2028}c\n".as_bytes()));
+    }
+
+    #[test]
+    fn no_bytes_make_the_muc_reader_panic_or_hang() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for song in [MUC_SINGLE, MUC_SJIS, MUC_UTF8_BOM, MUC_ERRORS, MUC_LOOP, MUC_EFFECTS] {
+            for cut in 0..=song.len() {
+                let _ = (looks_like_muc(&song[..cut]), muc_lines(&song[..cut]));
+            }
+            for _ in 0..2000 {
+                let mut bytes = song.to_vec();
+                for _ in 0..1 + next() % 6 {
+                    let at = (next() as usize) % bytes.len();
+                    bytes[at] = next() as u8;
+                }
+                if let Some(lines) = muc_lines(&bytes) {
+                    assert!(lines.memo.len() <= MAX_MEMO_LINES);
+                    assert!(lines.title.as_ref().is_none_or(|title| title.len() <= MAX_LINE_BYTES));
+                }
+            }
+        }
+        // very many lines, very long ones
+        let many = b"; x\n".repeat(100_000);
+        assert!(!looks_like_muc(&many));
+        let long = [b"#title ".as_slice(), &vec![b'x'; 1_000_000], b"\nA t200 @1 o4 c\n"].concat();
+        let _ = (looks_like_muc(&long), muc_lines(&long));
+        assert!(reads_text("muc") && reads_text(".MUC") && reads_text("m") && !reads_text("mub"));
     }
 }

@@ -434,7 +434,8 @@
       "bundle_path": "samples/ym2608-rhythm-cc0.bin",
       "used_by": [
         "pmd",
-        "fmp"
+        "fmp",
+        "muc"
       ]
     }
   ],
@@ -569,6 +570,37 @@
         "syx.wasm"
       ],
       "assets": []
+    },
+    {
+      "id": "muc",
+      "role": "engine",
+      "title": "MUCOM88 の MML (.muc。自前の互換・チップは ymfm の YM2608)",
+      "description": "MUCOM88 の MML のテキスト (.muc) を、ページの TypeScript の自前のコンパイラとシーケンサ (原本のドライバではない) で YM2608 のレジスタ書き込みの列にし、ymfm の YM2608 (BSD-3-Clause) で鳴らす。この WASM はチップだけで、MML も曲の形式も読まない。音は原本と違う近似になる。リズムは代替サンプルのイメージ (CC0) を使い、ADPCM (K パート) は鳴らさない。",
+      "upstreams": [
+        "ymfm"
+      ],
+      "license_expression": "BSD-3-Clause",
+      "shared_dirs": [
+        "common"
+      ],
+      "wasm": "muc.wasm",
+      "outputs": [
+        "muc.mjs",
+        "muc.wasm"
+      ],
+      "assets": [],
+      "provenance": {
+        "ja": [
+          "MML の文法は、Open MUCOM88 (onitama/mucom88) の wiki の「MML リファレンス」(https://github.com/onitama/mucom88/wiki/MMLReference)・「MUCOM88 Windows について」(同 wiki の About-MUCOM88-Windows) の文法の説明を読んで、構文を事実として取りました。SSG のプリセット 16 本の値とリバーブの式は、リファレンスの表・式の数値をそのまま使いました (文法と同じく、仕様の事実として取りました)。",
+          "Open MUCOM88・mucomDotNET・MucomWeb.Play・mml2vgm のコードは、見ていません。写してもいません。このコンパイラとシーケンサは自前です。リファレンスに数値が書かれていない所 (音高の基準・FM と SSG の音量表・包絡の刻み・ソフト LFO の単位・クォンタイズの丸めなど) は、自分で決めた値です。音は原本と違う近似になります。",
+          "Open MUCOM88 のリポジトリの README は、そのソースと Windows 版を CC BY-NC-SA 4.0 で公開していると述べています。MML リファレンスのページ自体の権利は確かめられていません。この表示は事実の記述で、許諾を主張するものではありません。作者には連絡していません。"
+        ],
+        "en": [
+          "The MML grammar was taken as facts from the descriptions of the grammar in the wiki of Open MUCOM88 (onitama/mucom88): the MML Reference (https://github.com/onitama/mucom88/wiki/MMLReference) and About MUCOM88 Windows. The values of the 16 SSG presets and the formulas of the reverb are the numbers of the reference's tables and formulas, used as they are (taken as facts of the specification, as the grammar was).",
+          "The code of Open MUCOM88, mucomDotNET, MucomWeb.Play and mml2vgm has not been looked at, and none of it was copied. This compiler and sequencer are our own. Where the reference gives no numbers (the pitch of the octaves, the volume tables of FM and SSG, the steps of the envelope, the unit of the software LFO, the rounding of the quantize and the like) the values are ones we chose. The sound is an approximation that differs from the original.",
+          "The README of the Open MUCOM88 repository says its source and the Windows version are published under CC BY-NC-SA 4.0. The rights in the pages of the MML reference themselves have not been confirmed. This notice is a statement of facts; it claims no permission. The authors have not been contacted."
+        ]
+      }
     }
   ]
 }

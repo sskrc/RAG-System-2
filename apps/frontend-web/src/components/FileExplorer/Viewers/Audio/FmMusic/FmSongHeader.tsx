@@ -23,6 +23,7 @@ const FmSongHeader: React.FC<FmSongHeaderProps> = ({ engine, snapshot, text, fil
         <section className={styles.header} aria-label={t('preview.fmMusic.songInfo')}>
             <h2 className={`ui-text-ellipsis ${styles.title}`}>{text?.title || filename}</h2>
             {credits && <p className={styles.credits}>{credits}</p>}
+            {text?.caveat && <p className={styles.caveat} role="note">{text.caveat}</p>}
             <ul className={styles.facts}>
                 <li>{engine.name}</li>
                 <li>{engine.chips.join(' · ')}</li>

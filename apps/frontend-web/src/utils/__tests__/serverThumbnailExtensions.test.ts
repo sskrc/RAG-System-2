@@ -30,10 +30,12 @@ describe('server thumbnail extensions', () => {
     it('reads the Rust tables (parser health)', () => {
         // A parser that silently finds nothing would make the next test agree with an empty copy.
         expect(rows.filter((row) => row.kind === 'executable').map((row) => row.ext)).toEqual(['exe']);
-        expect(shared).toEqual([
+        // the rows are listed in the order they were added, which this does not hold: they are compared by extension
+        expect([...shared].sort((a, b) => a.ext.localeCompare(b.ext))).toEqual([
             { kind: 'text', ext: 'abc' },
             { kind: 'song', ext: 'm' },
             { kind: 'song', ext: 'm2' },
+            { kind: 'song', ext: 'muc' },
             { kind: 'song', ext: 'mz' },
             { kind: 'song', ext: 'syx' },
             { kind: 'video', ext: 'ts' },

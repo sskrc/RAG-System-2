@@ -507,7 +507,11 @@ pub struct SharedExt {
 ///   alone a file of these is nothing the app reads; one whose first bytes
 ///   are laid out as a PMD song is the song. The explorer tells them apart
 ///   the same way (`pmdSniff.ts`, fm-music-viewer-f12-2026-11-15.md).
-///   `.syx` is every MIDI System Exclusive file there is: it is a `Song`
+/// - `.muc` is MUCOM88's MML (a `Song`: a text with tags and part lines) or any
+///   other text that has the extension. By its name alone it is nothing; a text
+///   that is made of MML (`song_text::looks_like_muc`) is the song. The explorer
+///   tells them apart the same way (`mucText.ts`, fm-music-viewer-f14c-2026-11-15.md).
+/// - `.syx` is every MIDI System Exclusive file there is: it is a `Song`
 ///   when its first message is a voice dump of a Yamaha FM synthesizer
 ///   (`song_text::looks_like_syx`, the page's `syxSniff.ts`,
 ///   fm-music-viewer-f14a-2026-11-15.md). `.mdx` (Markdown + JSX or an
@@ -520,6 +524,7 @@ pub const SHARED: &[SharedExt] = &[
     SharedExt { ext: "m2", head: crate::song_text::PMD_HEAD_BYTES, sniff: crate::song_text::looks_like_pmd, row: song("m2") },
     SharedExt { ext: "mz", head: crate::song_text::PMD_HEAD_BYTES, sniff: crate::song_text::looks_like_pmd, row: song("mz") },
     SharedExt { ext: "syx", head: crate::song_text::SYX_HEAD_BYTES, sniff: crate::song_text::looks_like_syx, row: song("syx") },
+    SharedExt { ext: "muc", head: crate::song_text::MUC_HEAD_BYTES, sniff: crate::song_text::looks_like_muc, row: song("muc") },
     SharedExt { ext: "ts", head: MPEG_TS_SNIFF_BYTES, sniff: is_mpeg_ts_head, row: video("ts").convert() },
 ];
 
@@ -983,10 +988,28 @@ mod tests {
         }
         assert!(!may_have_thumbnail("syx") && !is_text_extension("syx"));
         assert_eq!(ext_rows("syx").filter_map(ExtInfo::av_kind).count(), 0);
-        // Every shared row of a song is an extension the text is read for.
+        // `.muc`: MUCOM88's MML by its text, nothing by its name (the tests of song_text.rs hold the sniff).
+        // Every shared row of a song is an extension the text is read for (a PMD song's, `.syx`, `.muc`).
         for row in SHARED.iter().map(|shared| &shared.row).filter(|row| row.kind == Kind::Song) {
             assert!(crate::song_text::reads_text(row.ext), "{row:?}");
         }
+    }
+
+    /// `.muc`: MUCOM88's MML by its text, nothing by its name.
+    #[test]
+    fn a_muc_text_is_told_from_the_other_texts_that_have_its_extension() {
+        const SINGLE: &[u8] = include_bytes!("../../../../scripts/fm-audio/muc-test/songs/single.muc");
+        assert!(shared("muc").is_some());
+        assert_eq!(ext_info("muc"), None, "nothing by its name");
+        assert_eq!(head_needed("muc"), crate::song_text::MUC_HEAD_BYTES);
+        assert_eq!(classify("muc", SINGLE).map(|row| (row.kind, row.ext)), Some((Kind::Song, "muc")));
+        assert_eq!(classify("MUC", SINGLE).map(|row| row.kind), Some(Kind::Song), "any case");
+        assert_eq!(classify("muc", b"# a heading\nsome prose\n"), None);
+        assert_eq!(classify("muc", b""), None);
+        assert!(!may_have_thumbnail("muc") && !is_text_extension("muc"));
+        assert_eq!(ext_rows("muc").filter_map(ExtInfo::av_kind).count(), 0);
+        // the compiled MUCOM88 song is not claimed
+        assert!(ext_info("mub").is_none_or(|row| row.kind != Kind::Song));
     }
 
     /// What each flag means holds for its rows: a photo is an image or a

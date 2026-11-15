@@ -1,0 +1,68 @@
+{
+  "chord.muc": {
+    "writes": 177,
+    "writesSha": "15e00fd19156bac6547c06218e1f8de20966e67ee4c3adca78154c1c66b0bbc1",
+    "pcmFrames": 168278,
+    "pcmSha": "7f60784661a351eb4e598f5aeec0c47dc077b9583fd2f170b2dde94e5c7ed41e"
+  },
+  "effects.muc": {
+    "writes": 694,
+    "writesSha": "3fec672d8553e445ee7670595ace761303d7610a215e33a22a1828e982f2dbd9",
+    "pcmFrames": 277335,
+    "pcmSha": "aab1844f4ee34200237beddea7eddd9487f3c68a0bfaa44336842d19fe7c58a6"
+  },
+  "errors.muc": {
+    "writes": 134,
+    "writesSha": "cb0992bc54d1932fc85fa497bd4d18d9ed3152ea89cb63aefe1d43bbcef06e6e",
+    "pcmFrames": 277335,
+    "pcmSha": "20200856e5741dbbd496a4120e22226228f69bbf2dff403effa15d0415036ed2"
+  },
+  "loop.muc": {
+    "writes": 202,
+    "writesSha": "c4bd1c010560ae354cf732cd243c8df83726703fa0d1cf5e5facb6bab99b82e0",
+    "pcmFrames": 277335,
+    "pcmSha": "93b75c9da30f399b4e6df67faf4008bbc59eceececb95f3641b1b4503c200956"
+  },
+  "macro.muc": {
+    "writes": 209,
+    "writesSha": "738d051da57b3ee61336c5974becd252b6fe37b523c1aef5f54b4c3c7fb27c66",
+    "pcmFrames": 277335,
+    "pcmSha": "2770aa1a87e8d43868c0b7850357792e54b02eee89bcf98594de981261d7ccc0"
+  },
+  "rhythm.muc": {
+    "writes": 54,
+    "writesSha": "3bb0bebfcc055bc9c7bb726751cba45224cf73ead36061af153ecf0e4c6519df",
+    "pcmFrames": 277335,
+    "pcmSha": "0e713c280fbaf1e40c2731f60ac73d7ed9403f4212ef9827cda684306f3b80e4"
+  },
+  "single.muc": {
+    "writes": 63,
+    "writesSha": "ff4a11425f668e8eb29b0d42f783914b0f27430caba4f1ec2168d0302357774f",
+    "pcmFrames": 225622,
+    "pcmSha": "72842c1be711110d80f8c32682521039d754d998a417cc71f5a417c2d9f75ddd"
+  },
+  "sjis.muc": {
+    "writes": 75,
+    "writesSha": "c873d715e6d9921e0bf125f7eda6086ee766183dc88d6113a0a1f81b3ded8c9e",
+    "pcmFrames": 225622,
+    "pcmSha": "a6d299cf5a69420e5114e413eb56a6a1973d81d28efe39489fd40e29b5b22669"
+  },
+  "ssg.muc": {
+    "writes": 310,
+    "writesSha": "8aadbb6da368ee2090bff4841f191da829814994c73da6247f43f9c83e4bce77",
+    "pcmFrames": 225622,
+    "pcmSha": "54f7e8798554129724e51ffc7cad4ac64603f6f856dfcefcd664b8a17e9e09be"
+  },
+  "tones.muc": {
+    "writes": 153,
+    "writesSha": "1342b2ff04802953f77411b6c352eb90be42dd50890e1794194fac9aec8853b1",
+    "pcmFrames": 277335,
+    "pcmSha": "943b4a28cd4fbf8070464a14688f5a3d194857ea3558ffb94d0e0ee8e2891087"
+  },
+  "utf8-bom.muc": {
+    "writes": 75,
+    "writesSha": "c873d715e6d9921e0bf125f7eda6086ee766183dc88d6113a0a1f81b3ded8c9e",
+    "pcmFrames": 225622,
+    "pcmSha": "a6d299cf5a69420e5114e413eb56a6a1973d81d28efe39489fd40e29b5b22669"
+  }
+}

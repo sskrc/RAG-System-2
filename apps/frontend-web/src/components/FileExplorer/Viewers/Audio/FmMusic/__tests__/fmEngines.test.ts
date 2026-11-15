@@ -19,9 +19,10 @@ const row = (overrides: Partial<FmEngineRow>): FmEngineRow => ({
 });
 
 describe('the FM engine registry', () => {
-    it('has the PMD, FMP, KSS, MDX and SysEx engines (KSS twice: MoonBlaster\'s files have a row of their own; the SysEx voices twice: one row for each machine\'s banks), and nothing else yet', () => {
-        expect(FM_ENGINES.map((engine) => engine.id)).toEqual(['pmd', 'fmp', 'kss', 'kss-mbm', 'mdx', 'syx-dx7', 'syx-tx81z']);
-        const [pmd] = FM_ENGINES;
+    it('has the PMD, FMP, KSS, MDX, MUCOM88 MML and SysEx engines (KSS twice: MoonBlaster\'s files have a row of their own; the SysEx voices twice: one row for each machine\'s banks), and nothing else yet', () => {
+        // the order is the order the engines were added in, which a test does not hold: what is held is that these rows are there and no other
+        expect(FM_ENGINES.map((engine) => engine.id).sort()).toEqual(['fmp', 'kss', 'kss-mbm', 'mdx', 'muc', 'pmd', 'syx-dx7', 'syx-tx81z']);
+        const pmd = FM_ENGINES.find((engine) => engine.id === 'pmd')!;
         expect(pmd.noticesId).toBe('pmd');
         // .m2 is Macaulay2's source as much as PMD's, .mz and .m are shared too: every PMD extension is taken by the sniff
         expect(pmd.extensions).toEqual([]);
@@ -67,8 +68,8 @@ describe('the FM engine registry', () => {
         for (const extension of ['vgm', 's98', 'mpk', 'mbm', 'opx', 'bgm', 'nsf', 'spc', 'opm', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
             expect(claimed, extension).not.toContain(extension);
         }
-        expect(claimed.sort()).toEqual(['kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'mz', 'opi', 'ovi', 'ozi', 'syx']);
-        expect(sharedFmExtensions().sort()).toEqual(['m', 'm2', 'mdx', 'mz', 'syx']);
+        expect(claimed.sort()).toEqual(['kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'muc', 'mz', 'opi', 'ovi', 'ozi', 'syx']);
+        expect(sharedFmExtensions().sort()).toEqual(['m', 'm2', 'mdx', 'muc', 'mz', 'syx']);
     });
 
     it('gives the row for a file by its extension, in any case', () => {
@@ -125,6 +126,24 @@ describe('the FM engine registry', () => {
         expect(mdx.companionSlots).toEqual([{ slot: 0, extensions: ['PDX'], maxBytes: 8 * 1024 * 1024 }]);
         // the engine's own limit (mdx/wrapper.c FM98_PDX_MAX)
         expect(mdx.companionSlots[0].maxBytes).toBe(8 * 1024 * 1024);
+    });
+
+    it('takes .muc only when the head is MUCOM88\'s MML (a text with tags and part lines: the other .muc files stay the text they are), and names no file', () => {
+        const muc = FM_ENGINES.find((engine) => engine.id === 'muc')!;
+        expect(muc.noticesId).toBe('muc');
+        expect(muc.extensions).toEqual([]);
+        expect(muc.sharedExtensions).toEqual(['muc']);
+        expect(muc.maxSongBytes).toBe(256 * 1024);
+        expect(muc.companionSlots).toEqual([]);
+        const song = new TextEncoder().encode('#title x\nA t200 @1 o4 c\n');
+        for (const name of ['song.muc', 'SONG.MUC', 'a.b.Muc']) {
+            expect(enginesFor(name).map((engine) => engine.id), name).toEqual(['muc']);
+            expect(chooseFmEngine(name, song)?.id, name).toBe('muc');
+            expect(chooseFmEngine(name, pmdSong()), `${name} with a PMD song's head`).toBeNull();
+            expect(chooseFmEngine(name, new TextEncoder().encode('# A heading\nsome prose, A t2 o3\n')), `${name} with prose`).toBeNull();
+        }
+        // the compiled song is nobody's yet
+        expect(enginesFor('song.mub')).toEqual([]);
     });
 
     it('is a table: a row added to it is found by its extensions and its sniff, and the first that takes the file wins', () => {

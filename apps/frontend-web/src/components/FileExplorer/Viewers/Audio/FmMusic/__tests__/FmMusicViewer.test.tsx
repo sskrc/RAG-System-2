@@ -11,6 +11,7 @@ import { computeStageLayout } from '../fmDraw';
 import { PMD_TRACK } from '../pmdState';
 import { fakePage, BLOCK, type FakePage, type FakePageOptions } from './fakeEnvironment';
 import { pmdStateWords, toneRecord, type StateWordsInit } from './pmdViewFixtures';
+import type { FmEngineView } from '../fmView';
 import type { FmFile, FmSongInfo } from '../engine-protocol';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -147,12 +148,14 @@ interface MountOptions extends FakePageOptions {
     /** The ROM the person put next to the song. */
     rhythmRom?: Uint8Array | null;
     filename?: string;
+    /** What the engine's view says differently from PMD's (the text of the song, say). */
+    view?: Partial<FmEngineView>;
 }
 
 function mount(options: MountOptions = {}) {
     page = fakePage({ info: SONG_INFO, ...options });
     const shipped = options.shipped === undefined ? SHIPPED : options.shipped;
-    const engine = createPmdView(() => page.env, async () => shipped);
+    const engine = { ...createPmdView(() => page.env, async () => shipped), ...options.view };
     const tree = (song: Uint8Array) => (
         <ShortcutProvider>
             <Profiler id="viewer" onRender={() => options.onRender?.()}>
@@ -245,6 +248,21 @@ describe('the viewer opens a song', () => {
         expect(host.textContent).toContain('first line\nsecond line');
         expect(host.textContent).toContain('PMD');
         expect(host.textContent).toContain('YM2608');
+    });
+
+    it('shows the line an engine has to say before the song is played beside the title, for as long as the song is open, and none for an engine that has none', async () => {
+        mount({ view: { songText: () => ({ title: 'Approx', composer: '', arranger: '', memo: ['a memo'], caveat: 'This is an approximation. 2 commands are not played.' }) } });
+        await settle();
+        const note = q('section [role="note"]');
+        expect(note?.textContent).toBe('This is an approximation. 2 commands are not played.');
+        // it is outside the memo, which is a closed <details>
+        expect(note?.closest('details')).toBeNull();
+        expect(q('h2')?.textContent).toBe('Approx');
+        act(() => root.unmount());
+        root = createRoot(host);
+        mount();
+        await settle();
+        expect(q('section [role="note"]')).toBeNull();
     });
 
     it('titles a song that has no title by its file name', async () => {

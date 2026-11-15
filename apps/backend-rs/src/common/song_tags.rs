@@ -89,6 +89,11 @@ pub fn read(extension: &str, bytes: &[u8]) -> Option<SongTags> {
     if song_text::is_mgs_extension(extension) {
         return Some(tags_of("mgs", &song_text::mgs_lines(bytes)?));
     }
+    // Any text can be named `.muc`: its bytes have to be MML.
+    if extension.trim_start_matches('.').eq_ignore_ascii_case(song_text::MUC_EXTENSION) {
+        let lines = song_text::muc_lines(bytes)?;
+        return Some(tags_of("muc", &lines));
+    }
     // The name says only that it may be one: `.m` is MATLAB too.
     if !song_text::looks_like_pmd(bytes) {
         return None;
@@ -119,7 +124,7 @@ fn syx_tags(bytes: &[u8]) -> Option<SongTags> {
 fn tags_of(format: &'static str, lines: &SongLines) -> SongTags {
     let mut budget = MAX_TOTAL_CHARS;
     let mut take = |bytes: &[u8]| -> String {
-        let text = decode_line(bytes, budget.min(MAX_LINE_CHARS));
+        let text = decode_line_as(bytes, budget.min(MAX_LINE_CHARS), lines.utf8);
         budget -= text.chars().count();
         text
     };
@@ -134,8 +139,14 @@ fn tags_of(format: &'static str, lines: &SongLines) -> SongTags {
 /// bytes and the characters of [`is_unprintable`] dropped, runs of white
 /// space made one space, the ends trimmed.
 pub fn decode_line(bytes: &[u8], max_chars: usize) -> String {
+    decode_line_as(bytes, max_chars, false)
+}
+
+/// [`decode_line`] for a line that is UTF-8 (`utf8`) or Shift_JIS.
+pub fn decode_line_as(bytes: &[u8], max_chars: usize, utf8: bool) -> String {
     let bytes = &bytes[..bytes.len().min(song_text::MAX_LINE_BYTES)];
-    let (decoded, _) = encoding_rs::SHIFT_JIS.decode_without_bom_handling(bytes);
+    let decoded = if utf8 { String::from_utf8_lossy(bytes) } else { encoding_rs::SHIFT_JIS.decode_without_bom_handling(bytes).0 };
+    let decoded = &*decoded;
     let mut out = String::new();
     let mut chars = 0usize;
     let mut space = false;
@@ -248,6 +259,66 @@ mod tests {
     }
 
     #[test]
+    fn a_muc_files_words_are_text_and_json_in_either_encoding() {
+        const SINGLE: &[u8] = include_bytes!("../../../../scripts/fm-audio/muc-test/songs/single.muc");
+        const SJIS: &[u8] = include_bytes!("../../../../scripts/fm-audio/muc-test/songs/sjis.muc");
+        const UTF8_BOM: &[u8] = include_bytes!("../../../../scripts/fm-audio/muc-test/songs/utf8-bom.muc");
+        let single = read("muc", SINGLE).unwrap();
+        assert_eq!((single.format, single.title.as_str(), single.composer.as_str()), ("muc", "Single note", "RAG-System tests"));
+        assert_eq!(single.memo, vec!["one FM note, A4, in a sine".to_string()]);
+        assert_eq!(single.search_text(), "title: Single note\ncomposer: RAG-System tests\nmemo: one FM note, A4, in a sine");
+        assert_eq!(read("MUC", SJIS).unwrap().title, "日本語のタイトル");
+        assert_eq!(read("muc", SJIS).unwrap().memo, vec!["コメント".to_string()]);
+        assert_eq!(read("muc", UTF8_BOM).unwrap().composer, "作曲者");
+        // a text that is not MML has no words, and the name of another type reads nothing of it
+        assert!(read("muc", b"# a heading\nsome prose\n").is_none());
+        assert!(read("mdx", SINGLE).is_none() && read("m", SINGLE).is_none());
+        assert_eq!(read("muc", SINGLE).unwrap().to_json()["song_tags"]["format"], "muc");
+    }
+
+    /// The viewer and this read a `.muc` file's tags by one rule (`readTags` of `mucCompile.ts`): the same corpus, the same words. `mucSniffCorpus.test.ts` writes it
+    /// from the viewer's reading: the bytes, then the title, the composer, the author and the comment as the page shows them (`-` where the sniff does not take the file).
+    #[test]
+    fn a_muc_files_tags_are_the_words_the_viewer_reads_of_the_shared_corpus() {
+        const CORPUS: &str = include_str!("../../../../scripts/fm-audio/muc-test/tags-corpus.tsv");
+        let (mut with_words, mut without) = (0usize, 0usize);
+        for (number, line) in CORPUS.lines().enumerate() {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let bytes: Vec<u8> = (0..fields[0].len() / 2).map(|at| u8::from_str_radix(&fields[0][at * 2..at * 2 + 2], 16).unwrap()).collect();
+            let got = read("muc", &bytes);
+            if fields[1] == "-" && fields.len() == 2 {
+                assert!(got.is_none(), "line {}", number + 1);
+                without += 1;
+                continue;
+            }
+            let tags = got.unwrap_or_else(|| panic!("line {}: the viewer takes it and the server does not", number + 1));
+            let words = [tags.title.as_str(), tags.composer.as_str(), tags.arranger.as_str(), tags.memo.first().map_or("", String::as_str)];
+            assert_eq!(words.to_vec(), fields[1..5].to_vec(), "line {}: {:?}", number + 1, String::from_utf8_lossy(&bytes[..bytes.len().min(200)]));
+            assert!(tags.memo.len() <= 1, "the memo is the first #comment and nothing else");
+            with_words += 1;
+        }
+        assert!(with_words > 100 && without > 100, "{with_words} {without}");
+    }
+
+    /// The preview's 64 KiB do not stop at a character: a long UTF-8 file of Japanese text is read as UTF-8, whatever byte the cut falls on.
+    #[test]
+    fn a_long_utf8_muc_file_is_not_taken_for_shift_jis_where_the_head_is_cut() {
+        let mut text = String::from("#title 長い日本語のタイトル\n#composer 作曲者\nA t200 @1 o4 c\n");
+        while text.len() < 70_000 {
+            text.push_str("; 注釈の行 日本語の文字が続く\n");
+        }
+        let bytes = text.as_bytes();
+        // every cut of the first 64 KiB's last bytes: the title is the title, not what Shift_JIS makes of it
+        for cut in (song_text::PMD_HEAD_BYTES - 6)..=song_text::PMD_HEAD_BYTES {
+            let tags = read("muc", &bytes[..cut]).unwrap();
+            assert_eq!((tags.title.as_str(), tags.composer.as_str()), ("長い日本語のタイトル", "作曲者"), "cut at {cut}");
+        }
+        // a head with a byte order mark is the same file
+        let with_bom = [&[0xef, 0xbb, 0xbf][..], bytes].concat();
+        assert_eq!(read("muc", &with_bom).unwrap().title, "長い日本語のタイトル");
+    }
+
+    #[test]
     fn shift_jis_is_decoded_and_what_hides_text_is_dropped() {
         // 「作曲」 in Shift_JIS, with a control and a bell and white space around other text.
         let sjis = b"\x8d\xec\x8b\xc8";
@@ -280,6 +351,7 @@ mod tests {
             composer: None,
             arranger: Some(b"A".to_vec()),
             memo: (0..song_text::MAX_MEMO_LINES).map(|_| vec![b'm'; song_text::MAX_LINE_BYTES]).collect(),
+            utf8: false,
         };
         let tags = tags_of("pmd", &lines);
         assert_eq!(tags.title.chars().count(), MAX_LINE_CHARS);

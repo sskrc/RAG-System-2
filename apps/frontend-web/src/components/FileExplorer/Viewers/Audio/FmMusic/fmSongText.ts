@@ -9,6 +9,8 @@ export interface FmSongText {
     composer: string;
     arranger: string;
     memo: string[];
+    /** A line the header shows beside the title for as long as the song is open, where the engine has to say something before the song is played (a player that is an approximation, and what it does not play). Already in the language of the page. */
+    caveat?: string;
 }
 
 /** The most bytes of one line that are read: a song's memo line is a few dozen characters. */

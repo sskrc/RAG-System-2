@@ -1,0 +1,14 @@
+; CC0-1.0: a song written for the tests of the MUCOM88 MML engine (fm-music-viewer-f14c-2026-11-15.md).
+#title Errors
+#composer RAG-System tests
+@1:{
+  0, 7
+  31, 0, 0, 7, 0, 0, 0, 1, 0
+  31, 0, 0, 7, 0, 127, 0, 1, 0
+  31, 0, 0, 7, 0, 127, 0, 1, 0
+  31, 0, 0, 7, 0, 127, 0, 1, 0
+}
+A t200 @1 o4 v15 l4 c ] d [ e z f *9 s5 J @"piano" y 9999,1
+B t200 @7 o3 v12 l7 c d #
+K o1 v50 c d
+A [c [d [e [f [g [h]2]2]2]2]2]2

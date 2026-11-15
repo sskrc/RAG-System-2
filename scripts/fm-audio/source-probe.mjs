@@ -5,7 +5,7 @@
 // this player" section reads the bundle's notices (and says it could not when it cannot, and shows a hostile file as text), the viewer
 // holds its layout in a short window and at a phone's width, and a link of one file has no neighbours.
 //
-//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,kss,mdx,syx,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
+//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,kss,mdx,syx,muc,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
 //
 // The app is the app's own Vite dev server (apps/frontend-web, its config, a cache in a temporary directory), and the API is mocked as the e2e
 // scripts mock it (apps/frontend-web/e2e/lib.mjs `mockApi`: every /api request is answered by the probe, nothing is written anywhere). The `relative`
@@ -32,12 +32,13 @@ const PORT = Number(process.env.FM_SOURCE_PROBE_PORT || 38541);
 
 if (!phase) {
   // the parent: one dev server, a child for each phase
-  // the engines the sections open: PMD for all but the MDX and KSS sections, whose engines are their own
+  // the engines the sections open: PMD for all but the MDX, KSS, SysEx and MUCOM88 MML sections, whose engines are their own
   const built = (id) => fs.existsSync(path.join(app, `public/libs/fm-audio/engines/${id}/${id}.wasm`));
-  if ((!only || only.some((section) => section !== 'mdx' && section !== 'kss' && section !== 'syx')) && !built('pmd')) throw new Error('the PMD engine is not built (scripts/fm-audio/build.sh)');
+  if ((!only || only.some((section) => section !== 'mdx' && section !== 'kss' && section !== 'syx' && section !== 'muc')) && !built('pmd')) throw new Error('the PMD engine is not built (scripts/fm-audio/build.sh)');
   if ((!only || only.includes('syx')) && !built('syx')) throw new Error('the SysEx voice engine is not built (scripts/fm-audio/build.sh syx)');
   if ((!only || only.includes('mdx')) && !built('mdx')) throw new Error('the MDX engine is not built (scripts/fm-audio/build.sh mdx)');
   if ((!only || only.includes('kss')) && !built('kss')) throw new Error('the KSS engine is not built (scripts/fm-audio/build.sh kss)');
+  if ((!only || only.includes('muc')) && !built('muc')) throw new Error('the MUCOM88 MML engine is not built (scripts/fm-audio/build.sh muc)');
   const vite = await import(pathToFileURL(path.join(app, 'node_modules/vite/dist/node/index.js')).href);
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-source-probe.'));
   // the app's own config proxies its sockets to a backend that is not here: the proxy's complaints are not the probe's
@@ -471,6 +472,57 @@ if (want('mdx')) {
     try {
       const state = await open(cdp, 'PAGE.MDX', { viewer: false, wait: 1500 });
       check('a Markdown .mdx is not taken by the FM viewer: it opens as text', !state.viewerHere && state.card.includes('Chart'), state.card.slice(0, 120));
+    } finally { cdp.close(); }
+  }
+}
+
+// ═════════════════════════════════════════════════════ 1d. MUCOM88 MML (F14c): a .muc opens in the viewer and says it is an approximation, what it does not play is said with its place, and other text called .muc is text
+if (want('muc')) {
+  const mucSong = (name) => fs.readFileSync(path.join(here, 'muc-test/songs', name));
+  const PROSE = Buffer.from('# Notes\n\nA list of things to do: t2 o3.\nB nothing here is music.\n');
+  const list = [
+    { name: 'SINGLE.MUC', body: mucSong('single.muc') },
+    { name: 'ERRORS.MUC', body: mucSong('errors.muc') },
+    { name: 'SJIS.MUC', body: mucSong('sjis.muc') },
+    { name: 'NOTES.MUC', body: PROSE },
+  ];
+  const memoOf = (cdp) => evaluate(cdp, `${CARD}.querySelector('details')?.textContent ?? ''`);
+  {
+    const { cdp, relative } = await page({ list });
+    try {
+      const state = await open(cdp, 'SINGLE.MUC');
+      check('a MUCOM88 MML song opens in the viewer, with its own title and the engine\'s name (互換・近似) beside the chips', state.shown && state.card.includes('Single note') && state.card.includes('MUCOM88 MML (互換・近似)'), state.title);
+      const memo = await memoOf(cdp);
+      check('the header says it is an approximation in a line of its own, outside the closed memo, before anything is played', await evaluate(cdp, `(() => { const n = ${CARD}.querySelector('section [role="note"]'); return !!n && n.textContent.includes('近似') && !n.closest('details'); })()`), 'the note');
+      check('the memo begins by saying this is an approximation of the original, and has the file\'s own comment', memo.includes('近似') && memo.includes('one FM note, A4, in a sine'), memo.slice(0, 160));
+      check('the song asks for no file but the rhythm image (the engine has no companions), and the player section is there', relative.every((r) => r.path === 'ym2608_adpcm_rom.bin') && state.card.includes('このプレイヤーについて'), relative.map((r) => r.path).join(','));
+      check('the channels are the YM2608\'s: FM, SSG, the rhythm and the ADPCM', await evaluate(cdp, `[...${CARD}.querySelectorAll('[aria-label$="をミュート"]')].map((b) => b.getAttribute('aria-label').replace('をミュート', '').trim()).join(',')`) === 'FM1,FM2,FM3,FM4,FM5,FM6,SSG1,SSG2,SSG3,RHY,PCM', 'the mute buttons');
+      await shot(cdp, 'source-muc');
+      check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
+    } finally { cdp.close(); }
+  }
+  {
+    const { cdp } = await page({ list });
+    try {
+      await open(cdp, 'ERRORS.MUC');
+      const memo = await memoOf(cdp);
+      check('and the header counts what is not played and what is wrong without the memo being opened', await evaluate(cdp, `(${CARD}.querySelector('section [role="note"]')?.textContent ?? '').includes('未対応のコマンド') && (${CARD}.querySelector('section [role="note"]')?.textContent ?? '').includes('エラー')`), 'the note');
+      check('a file with mistakes says each one with its line and column, and says what is not supported in words', memo.includes('行 11 桁 31') && memo.includes('このコマンドは未対応') && memo.includes('行 11 桁 23'), memo.slice(0, 400));
+    } finally { cdp.close(); }
+  }
+  {
+    const { cdp } = await page({ list });
+    try {
+      await open(cdp, 'SJIS.MUC');
+      const memo = await memoOf(cdp);
+      check('a Shift_JIS file is read: the title and the comment are the file\'s own', (await text(cdp, '.full-preview-card')).includes('日本語のタイトル') && memo.includes('コメント'), memo.slice(0, 120));
+    } finally { cdp.close(); }
+  }
+  {
+    const { cdp } = await page({ list });
+    try {
+      const state = await open(cdp, 'NOTES.MUC', { viewer: false, wait: 1500 });
+      check('prose called .muc is not taken by the FM viewer: it opens as text', !state.viewerHere && state.card.includes('nothing here is music'), state.card.slice(0, 120));
     } finally { cdp.close(); }
   }
 }

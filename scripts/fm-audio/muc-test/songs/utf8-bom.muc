@@ -1,0 +1,11 @@
+﻿; CC0-1.0: a song written for the tests of the MUCOM88 MML engine (fm-music-viewer-f14c-2026-11-15.md).
+#title 日本語のタイトル
+#composer 作曲者
+@1:{
+  0, 7
+  31, 0, 0, 7, 0, 0, 0, 1, 0
+  31, 0, 0, 7, 0, 127, 0, 1, 0
+  31, 0, 0, 7, 0, 127, 0, 1, 0
+  31, 0, 0, 7, 0, 127, 0, 1, 0
+}
+A t200 @1 o4 v15 l4 cdef ; 注釈

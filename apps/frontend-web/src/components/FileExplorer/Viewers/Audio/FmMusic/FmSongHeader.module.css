@@ -20,6 +20,12 @@
   font-size: var(--text-2);
 }
 
+.caveat {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
 .facts {
   display: flex;
   flex-wrap: wrap;

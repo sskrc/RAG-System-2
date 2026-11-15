@@ -20,7 +20,8 @@ const NOT_YET_SNIFFED = ['bgm', 'mdx'];
 describe('the server knows the FM-music extensions the viewer opens', () => {
     it('reads the Rust tables (parser health)', () => {
         expect(exclusive).toContain('vgm');
-        expect(shared).toEqual(['m', 'm2', 'mz', 'syx']);
+        // the rows are listed in the order they were added; what is held is which there are
+        expect([...shared].sort()).toEqual(['m', 'm2', 'muc', 'mz', 'syx']);
     });
 
     it('has a song row for every extension the viewer takes by its name', () => {

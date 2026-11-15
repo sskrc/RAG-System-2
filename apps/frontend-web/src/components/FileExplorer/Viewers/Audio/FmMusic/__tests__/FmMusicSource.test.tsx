@@ -7,7 +7,9 @@ import { ApiError } from '../../../../../../lib/api/errors';
 import { FmMusicSource } from '../FmMusicSource';
 import type { FmEngineRow } from '../fmEngines';
 import { FM_ENGINES } from '../fmEngines';
+import { looksLikeMuc, MUC_SONG_MAX } from '../mucText';
 import { looksLikePmd } from '../pmdSniff';
+import { PREVIEW_SNIFF_BYTES } from '../../../../utils/previewText';
 import { createPmdView } from '../pmdView';
 import { RHYTHM_ROM_SIZE } from '../rhythmRom';
 import { fakePage, type FakePage } from './fakeEnvironment';
@@ -107,13 +109,15 @@ interface MountOptions {
     ownExtension?: string;
     /** The engine's view, when `load()` is to give something else (or fail). */
     loadEngine?: () => Promise<FmEngineView>;
+    /** What the row says differently (its extensions, its sniff, how large a song it takes). */
+    row?: Partial<FmEngineRow>;
 }
 
 function mount(options: MountOptions) {
     page = fakePage({ info: options.info ?? infoWith([]), infoFor: options.infoFor });
     const engine = createPmdView(() => page.env, async () => options.shipped === undefined ? SHIPPED : options.shipped);
     const loads = { count: 0 };
-    const row: FmEngineRow = { ...FM_ENGINES[0], noticesId: options.noticesId ?? 'pmd', ...(options.ownExtension ? { extensions: [options.ownExtension], sharedExtensions: [] } : {}), sniff: looksLikePmd, load: options.loadEngine ?? (async () => { loads.count++; return engine; }) };
+    const row: FmEngineRow = { ...FM_ENGINES[0], noticesId: options.noticesId ?? 'pmd', ...(options.ownExtension ? { extensions: [options.ownExtension], sharedExtensions: [] } : {}), sniff: looksLikePmd, load: options.loadEngine ?? (async () => { loads.count++; return engine; }), ...options.row };
     // the table is the page's: one array, as FM_ENGINES is
     const rows = [row];
     const tree = (uuid: string, extra: Record<string, unknown> = {}) => {
@@ -143,6 +147,32 @@ const settle = async () => {
 };
 
 describe('the source of a song', () => {
+    it('judges the file by the head the registry judged by: a control character after the first 64 KiB of a `.muc` is not a reason for an error where the registry saw a song', async () => {
+        const mml = 'A t200 @1 o4 c\n#title x\n';
+        const filler = '; filler\n'.repeat(9000);
+        const head = ascii(mml + filler);
+        expect(head.length).toBeGreaterThan(PREVIEW_SNIFF_BYTES);
+        // the whole file is not text any more (a NUL at the end): judged whole it is refused, judged by its head it is a song
+        const song = Uint8Array.from([...head, 0]);
+        expect(looksLikeMuc(song)).toBe(false);
+        expect(looksLikeMuc(song.subarray(0, PREVIEW_SNIFF_BYTES))).toBe(true);
+        const row = { extensions: [], sharedExtensions: ['muc'], sniff: looksLikeMuc, maxSongBytes: MUC_SONG_MAX };
+        mount({ server: server({ song }), filename: 'SONG.MUC', row });
+        await settle();
+        expect(host.textContent).not.toContain('preview.fmMusic.error');
+        expect(page.worker().sent('load')).toHaveLength(1);
+    });
+
+    it('says the file is too large when it is past what a `.muc` song is, as it does for the other engines', async () => {
+        const row = { extensions: [], sharedExtensions: ['muc'], sniff: looksLikeMuc, maxSongBytes: MUC_SONG_MAX };
+        const s = server({ song: ascii('#title x\nA t200 @1 o4 c\n') });
+        mount({ server: s, filename: 'SONG.MUC', row, fileSizeBytes: MUC_SONG_MAX + 1 });
+        await settle();
+        expect(host.textContent).toContain('preview.fmMusic.error.size');
+        // and it was not asked for
+        expect(s.asked).toHaveLength(0);
+    });
+
     it('reads the song by its content route and loads it once, with the shipped samples when there is no ROM of the person\'s', async () => {
         const s = server({ song: SONG });
         const { loads } = mount({ server: s });

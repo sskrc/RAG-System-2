@@ -5,6 +5,7 @@ import { apiFetch } from '../../../../../lib/api';
 import { useFileUrls } from '../../Common/ShareContext';
 import { fetchUserRhythmRom, resolveCompanions, type CompanionProblem } from './companions';
 import { chooseFmEngine, enginesFor, FM_ENGINES, type FmEngineRow } from './fmEngines';
+import { PREVIEW_SNIFF_BYTES } from '../../../utils/previewText';
 import { FETCH_WITHIN_MS } from './fetchWithin';
 import { createRelativeReader } from './relativeReader';
 import FmMusicViewer from './FmMusicViewer';
@@ -93,7 +94,9 @@ const Source: React.FC<FmMusicSourceProps> = ({ fileUuid, filename, shareToken, 
             if (answer.kind === 'tooLarge') return fail('size');
             if (answer.kind !== 'found') return fail('read');
             const song = answer.bytes;
-            const row = chooseFmEngine(filename, song, engines);
+            // judged by the head the registry judged by (the first PREVIEW_SNIFF_BYTES): a file the registry gave to this viewer for its head is not refused for what
+            // comes after it (a control character far into a `.muc` is not a reason to show an error where the registry saw a song)
+            const row = chooseFmEngine(filename, song.subarray(0, PREVIEW_SNIFF_BYTES), engines);
             if (!row) return fail('format');
             if (song.length === 0 || song.length > row.maxSongBytes) return fail('size');
             // the engine's module (a chunk of the page): when it does not come the song is fine and the playing part is what is missing

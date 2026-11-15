@@ -1,0 +1,5 @@
+; CC0-1.0: a song written for the tests of the MUCOM88 MML engine (fm-music-viewer-f14c-2026-11-15.md).
+#title Rhythm
+#composer RAG-System tests
+G t200 v63,31,28,24,26,22,20 l8 @1c @8c @1c @8c @3c @8c @1c @40c
+G p$12 @4 c1

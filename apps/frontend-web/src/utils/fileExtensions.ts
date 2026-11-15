@@ -188,8 +188,8 @@ export const FILE_KIND_EXTENSIONS = {
     // (MikuMikuDance's model, `pmx`), `.pps` (Office, `office`), `.imf` and
     // `.dmf` (trackers, `trackerAudio`; `.dmf` waits for F10 and a sniff on
     // both rows), the banks a song names (`.ppc .p86 .pzi .pvi .pdx .mwi .owi
-    // .pwi`), the voice banks other formats use too (`.ins .bnk`), MUCOM88
-    // (`.mub .muc`).
+    // .pwi`), the voice banks other formats use too (`.ins .bnk`), MUCOM88's
+    // compiled songs (`.mub`; its MML `.muc` is shared, below).
     fmMusic: [
         // PMD's FMP-family files (`.m`, `.m2` and `.mz` of PMD are shared, below).
         'm26', 'm86',
@@ -210,7 +210,9 @@ export const FILE_KIND_EXTENSIONS = {
     // dump, `.bgm` is a name games gave to music of every format (MuSICA's, F7: a sniff of the BSAVE file). The viewer takes one only when the head is a PMD song (`.m`, `.m2`,
     // `.mz`: F2d), an MXDRV song or a DX7 bank (F6 and F11 write those
     // sniffs); until then nothing claims `.mdx` and `.syx`, and they open as before.
-    fmMusicShared: ['m', 'm2', 'mz', 'mdx', 'syx', 'bgm'],
+    // `.muc` is MUCOM88's MML, and the name of other texts too: the viewer takes one
+    // only when its head is MML (mucText.ts, F14c).
+    fmMusicShared: ['m', 'm2', 'mz', 'mdx', 'syx', 'bgm', 'muc'],
     email: ['eml', 'mbox'],
     calendar: ['ics'],
     vCard: ['vcf', 'vcard'],
