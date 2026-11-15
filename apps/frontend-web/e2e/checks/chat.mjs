@@ -1,7 +1,7 @@
 // node e2e/checks/chat.mjs <label> [test ...]
 // Behaviour checks for the AI chat on the mocked API (APP serves a build).
 import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, dblclick, byText, join, readFileSync, writeFileSync, mkdirSync } from '../lib.mjs';
-import { chatRoutes, conversation, filesConversation, traceConversation, opsConversation, U, A, MARKDOWN_ANSWER, AI_STATUS } from '../scenarios/chat.mjs';
+import { chatRoutes, conversation, filesConversation, traceConversation, opsConversation, U, A, MARKDOWN_ANSWER, AI_STATUS, CAPABILITIES } from '../scenarios/chat.mjs';
 
 const HERE = new URL('..', import.meta.url).pathname;
 const S = (f) => join(HERE, 'samples', f);
@@ -106,8 +106,8 @@ const send = async (cdp, text) => {
   await jsClick(cdp, `document.querySelector('[class*="_sendButton_"]')`);
   if (!(await waitFor(cdp, `!!document.querySelector('[class*="_sendButtonStop_"]')`, 8000))) throw new Error('not streaming');
 };
-const atBottom = `(() => { const t = document.querySelector('[class*=messageList]'); return t.scrollHeight - t.scrollTop - t.clientHeight < 4; })()`;
-const scrollTop = `document.querySelector('[class*=messageList]').scrollTop`;
+const atBottom = `(() => { const t = document.querySelector('[class*="_messageList_"]'); return t.scrollHeight - t.scrollTop - t.clientHeight < 4; })()`;
+const scrollTop = `document.querySelector('[class*="_messageList_"]').scrollTop`;
 
 /** A copy of a conversation under another id (its messages get their own ids). */
 const renamed = (conv, id, title) => conversation(id, title, conv.detail.messages.map((m) => ({ ...m, attachments: m.attachments })));
@@ -132,7 +132,7 @@ const TESTS = {
       const selected = await waitFor(cdp, `[...document.querySelectorAll('[role=listbox] [data-file-id][aria-selected=true]')].map((e) => e.dataset.fileId).join() === '711'`, 15000);
       const explorerTab = await evaluate(cdp, `!!document.querySelector('.ui-nav-item.is-active')?.textContent.includes('エクスプローラー')`);
       await evaluate(cdp, '(history.back(), true)');
-      const backInChat = await waitFor(cdp, `location.pathname === '/chat' && !!document.querySelector('[class*=messageList]')`, 10000);
+      const backInChat = await waitFor(cdp, `location.pathname === '/chat' && !!document.querySelector('[class*="_messageList_"]')`, 10000);
       return { ok: at && selected && explorerTab && backInChat, detail: { at, selected, explorerTab, backInChat } };
     } finally { cdp.close(); }
   },
@@ -145,7 +145,7 @@ const TESTS = {
     const uuid = '00000000-0000-4000-8000-000000000731';
     const conv = conversation('c-made', '作った画像', [
       U('グラフを作って'),
-      A('作りました。', { presented_files: [{ path: '/work/graph.png', filename: 'graph.png', uuid, ino: 731, content_version: 1, size: 9313 }] }),
+      A('作りました。', { presented_files: [{ id: '731', name: 'graph.png', place: '/work', path: '/work/graph.png', uuid, content_version: 1, size: 9313 }] }),
     ]);
     let ready = false;
     const extra = (url) => {
@@ -250,9 +250,9 @@ const TESTS = {
       const followed = await evaluate(cdp, atBottom);
       // The reader scrolls up with the wheel: only that lets go of the bottom
       // (chat-stop-and-follow-2026-10-30.md CF1).
-      const box = await evaluate(cdp, `(() => { const r = document.querySelector('[class*=messageList]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      const box = await evaluate(cdp, `(() => { const r = document.querySelector('[class*="_messageList_"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       for (let i = 0; i < 6; i += 1) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: -1500 });
-      await evaluate(cdp, `(() => { const t = document.querySelector('[class*=messageList]'); t.scrollTop = 0; return true; })()`);
+      await evaluate(cdp, `(() => { const t = document.querySelector('[class*="_messageList_"]'); t.scrollTop = 0; return true; })()`);
       await sleep(300);
       await evaluate(cdp, `window.__chatPush([{ type: 'token', content: ${JSON.stringify('\n\n' + MARKDOWN_ANSWER)} }])`);
       await sleep(800);
@@ -412,7 +412,7 @@ const TESTS = {
 
       const looks = await evaluate(cdp, `(() => {
         const rows = [...document.querySelectorAll('[data-row-key]')];
-        const user = rows.at(-2).querySelector('.markdown-content'), answer = rows.at(-1).querySelector('.markdown-content');
+        const user = rows.at(-2).querySelector('[class*="_messageBubble_"]'), answer = rows.at(-1).querySelector('.chat-md');
         const style = (e) => { const s = getComputedStyle(e); return { border: s.borderTopWidth, background: s.backgroundColor }; };
         const row = rows.at(-1).getBoundingClientRect(), column = answer.parentElement.getBoundingClientRect();
         return { user: style(user), answer: style(answer), answerReachesEnd: Math.abs(row.right - column.right) < 1 };
@@ -477,6 +477,8 @@ const TESTS = {
       await sleep(600);
       await click(cdp, `document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`);
       const menu = await waitFor(cdp, `!!document.querySelector('[class*=modelMenu]')`, 5000);
+      // The menu takes the focus a frame after it is drawn; the host leaves Escape to the chat by where the focus is (RagSystemChat/chatKeys.ts).
+      await waitFor(cdp, `!!document.activeElement?.closest('[class*=modelMenu]')`, 3000);
       await key(cdp, 'Escape', 'Escape', 27);
       await sleep(600);
       const menuGone = await evaluate(cdp, `!document.querySelector('[class*=modelMenu]')`);
@@ -520,7 +522,7 @@ const TESTS = {
       await push(100);
       const followedFirst = await waitFor(cdp, atBottom, 8000);
       // The reader turns the wheel up over the list.
-      const box = await evaluate(cdp, `(() => { const r = document.querySelector('[class*=messageList]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      const box = await evaluate(cdp, `(() => { const r = document.querySelector('[class*="_messageList_"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: -600 });
       await sleep(400);
       const left = await evaluate(cdp, scrollTop);
@@ -529,7 +531,7 @@ const TESTS = {
       const stayed = Math.abs((await evaluate(cdp, scrollTop)) - left) < 4;
       const notAtBottom = !(await evaluate(cdp, atBottom));
       // Back at the bottom (the reader's scroll), the next growth is followed again.
-      await evaluate(cdp, `(() => { const t = document.querySelector('[class*=messageList]'); t.scrollTop = t.scrollHeight; return true; })()`);
+      await evaluate(cdp, `(() => { const t = document.querySelector('[class*="_messageList_"]'); t.scrollTop = t.scrollHeight; return true; })()`);
       await sleep(300);
       await push(100);
       const followedAgain = await waitFor(cdp, atBottom, 8000);
@@ -549,7 +551,7 @@ const TESTS = {
         { type: 'tool_draft', index: 0, tool: 'write_file', step: 1, lines: 0, bytes: 12 },
         { type: 'tool_draft', index: 0, tool: 'write_file', step: 1, lines: 40, bytes: 900, target: '/メモ/議事録.md' },
       ]), true)`);
-      const text = `document.querySelector('[class*=messageList]').innerText`;
+      const text = `document.querySelector('[class*="_messageList_"]').innerText`;
       const growing = await waitFor(cdp, `${text}.includes('/メモ/議事録.md に書いています') && ${text}.includes('40 行')`, 5000);
       const cards = await evaluate(cdp, `[...document.querySelectorAll('[role=status]')].length`);
       await evaluate(cdp, `(window.__chatPush([
@@ -581,7 +583,7 @@ const TESTS = {
       const first = `[...document.querySelectorAll('[data-row-key]')].find((m) => m.textContent.includes('質問 41'))`;
       const button = await waitFor(cdp, `!!${byButtonText('前のメッセージを読み込む')}`, 5000);
       // Scrolling to the top reads the page by itself (the button is for a reader who does not scroll).
-      const topBefore = await evaluate(cdp, `(() => { document.querySelector('[class*=messageList]').scrollTop = 0; return ${first}.getBoundingClientRect().top; })()`);
+      const topBefore = await evaluate(cdp, `(() => { document.querySelector('[class*="_messageList_"]').scrollTop = 0; return ${first}.getBoundingClientRect().top; })()`);
       const loaded = await waitFor(cdp, `[...document.querySelectorAll('[data-row-key]')][0].textContent.includes('古い質問 0')`, 5000);
       await sleep(300);
       const topAfter = await evaluate(cdp, `${first}.getBoundingClientRect().top`);
@@ -606,10 +608,10 @@ const TESTS = {
     const cdp = await openChat(routesFor([cut], whole));
     try {
       await jsClick(cdp, traceLine('コードを実行'));
-      const note = await waitFor(cdp, `document.querySelector('[class*=messageList]').innerText.includes('以下略 (5000 字)')`, 5000);
+      const note = await waitFor(cdp, `document.querySelector('[class*="_messageList_"]').innerText.includes('以下略 (5000 字)')`, 5000);
       await jsClick(cdp, byButtonText('全文を読み込む'));
-      const gone = await waitFor(cdp, `!document.querySelector('[class*=messageList]').innerText.includes('以下略')`, 5000);
-      const full = await waitFor(cdp, `document.querySelector('[class*=messageList]').innerText.includes('先頭だけではない全文の出力')`, 5000);
+      const gone = await waitFor(cdp, `!document.querySelector('[class*="_messageList_"]').innerText.includes('以下略')`, 5000);
+      const full = await waitFor(cdp, `document.querySelector('[class*="_messageList_"]').innerText.includes('先頭だけではない全文の出力')`, 5000);
       return { ok: note && gone && full, detail: { note, gone, full } };
     } finally { cdp.close(); }
   },
@@ -668,8 +670,9 @@ const TESTS = {
     const mic = `!!document.querySelector('button[aria-label="押している間、声を録音"]')`;
     const sendButton = `document.querySelector('[class*="_sendButton_"]')`;
     const greySend = `${sendButton}.getAttribute('aria-label') === '送信' && ${sendButton}.disabled`;
-    const look = async (status) => {
-      const extra = (url) => (url.pathname === '/api/fs/ai/status' ? json(status) : url.pathname === '/api/fs/ai/speech/engine' ? json(engine) : undefined);
+    const look = async (status, names) => {
+      const capabilities = names ? { ...CAPABILITIES, tools: { ...CAPABILITIES.tools, names } } : CAPABILITIES;
+      const extra = (url) => (url.pathname === '/api/fs/ai/status' ? json(status) : url.pathname === '/api/fs/ai/speech/engine' ? json(engine) : url.pathname === '/api/fs/ai/chat/capabilities' ? json(capabilities) : undefined);
       const cdp = await openChat(routesFor([runCodeConv], extra));
       try {
         await waitFor(cdp, `!!(${sendButton})`, 8000);
@@ -680,9 +683,10 @@ const TESTS = {
         return { mic: await evaluate(cdp, mic), greySend: await evaluate(cdp, greySend), imageGuide: guide.includes('画像生成'), musicGuide: guide.includes('音楽生成') };
       } finally { cdp.close(); }
     };
-    const noWhisper = await look({ ...AI_STATUS, voice_input: false, tools: ['search_rag', 'generate_music'] });
-    const noSpeech = await look({ ...AI_STATUS, speech_output: false });
-    const both = await look(AI_STATUS);
+    const noWhisper = await look({ ...AI_STATUS, voice_input: false }, ['search_rag', 'generate_music']);
+    const all = [...CAPABILITIES.tools.names, 'generate_music'];
+    const noSpeech = await look({ ...AI_STATUS, speech_output: false }, all);
+    const both = await look(AI_STATUS, all);
     const ok = !noWhisper.mic && noWhisper.greySend && !noWhisper.imageGuide && noWhisper.musicGuide
       && noSpeech.mic && noSpeech.greySend
       && both.mic && !both.greySend && both.imageGuide && both.musicGuide;
@@ -775,7 +779,7 @@ const TESTS = {
       const sendAt = await evaluate(cdp, rect(sendButton));
       await jsClick(cdp, sendButton);
       const call = `document.querySelector('section[aria-label="音声会話"]')`;
-      const opened = await waitFor(cdp, `!!(${call}) && !document.querySelector('[class*=composerInput]') && !document.querySelector('[class*=messageList]')`, 8000);
+      const opened = await waitFor(cdp, `!!(${call}) && !document.querySelector('[class*=composerInput]') && !document.querySelector('[class*="_messageList_"]')`, 8000);
       const listening = await waitFor(cdp, `${call}.textContent.includes('聞いています')`, 8000);
       // The end is where the button that opened the conversation was.
       const endButton = `${call}.querySelector('button[aria-label="終了"]')`;

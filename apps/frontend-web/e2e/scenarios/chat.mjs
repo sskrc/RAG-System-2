@@ -587,22 +587,22 @@ const must = async (cdp, expr, what, timeout = 15000, detail) => {
  * leave the thread at the bottom, where it opens.
  */
 const imagesSettled = async (cdp) => {
-  const [height, view] = await evaluate(cdp, `(() => { const t = document.querySelector('[class*=messageList]'); return t ? [t.scrollHeight, t.clientHeight] : [0, 0]; })()`);
+  const [height, view] = await evaluate(cdp, `(() => { const t = document.querySelector('[class*="_messageList_"]'); return t ? [t.scrollHeight, t.clientHeight] : [0, 0]; })()`);
   for (let y = 0; y < height; y += Math.max(150, Math.floor(view / 2))) {
-    await evaluate(cdp, `document.querySelector('[class*=messageList]').scrollTop = ${y}`);
+    await evaluate(cdp, `document.querySelector('[class*="_messageList_"]').scrollTop = ${y}`);
     await sleep(200);
   }
   // A thumbnail whose observer missed the walk (seen in about one run in four)
   // is brought into view on its own until it has asked for its picture.
   for (let round = 0; round < 5; round++) {
-    const left = await evaluate(cdp, `(() => { const t = document.querySelector('[class*=messageList]'); const miss = t ? [...t.querySelectorAll('img.thumbnail-image:not([src])')] : []; if (miss[0]) miss[0].scrollIntoView({ block: 'nearest' }); for (let e = t && t.parentElement; e; e = e.parentElement) { e.scrollTop = 0; e.scrollLeft = 0; } return miss.length; })()`);
+    const left = await evaluate(cdp, `(() => { const t = document.querySelector('[class*="_messageList_"]'); const miss = t ? [...t.querySelectorAll('img.thumbnail-image:not([src])')] : []; if (miss[0]) miss[0].scrollIntoView({ block: 'nearest' }); for (let e = t && t.parentElement; e; e = e.parentElement) { e.scrollTop = 0; e.scrollLeft = 0; } return miss.length; })()`);
     if (!left) break;
     await sleep(400);
   }
-  await evaluate(cdp, `(() => { const t = document.querySelector('[class*=messageList]'); if (t) t.scrollTop = t.scrollHeight; return true; })()`);
+  await evaluate(cdp, `(() => { const t = document.querySelector('[class*="_messageList_"]'); if (t) t.scrollTop = t.scrollHeight; return true; })()`);
   await waitFor(cdp, `[...document.images].filter((i) => i.getAttribute('src')).every((i) => i.complete)`, 15000);
   await sleep(400);
-  await evaluate(cdp, `(() => { const t = document.querySelector('[class*=messageList]'); if (t) t.scrollTop = t.scrollHeight; return true; })()`);
+  await evaluate(cdp, `(() => { const t = document.querySelector('[class*="_messageList_"]'); if (t) t.scrollTop = t.scrollHeight; return true; })()`);
 };
 const typeInto = async (cdp, selector, text) => {
   await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)}).focus()`);
@@ -938,7 +938,7 @@ export const chatScenarios = {
     path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: conversation('c-empty', '', []) }),
     ready: `document.body.innerText.includes('お手伝い') && !!document.querySelector('[class*=composerFrame]')`,
     act: async (cdp) => {
-      await must(cdp, `(() => { const text = [...document.querySelectorAll('[class*=messageList] p')].find((p) => p.textContent.includes('お手伝い')); return text && text.getBoundingClientRect().bottom <= document.querySelector('[class*=composerFrame]').getBoundingClientRect().top; })()`, 'greeting above the composer');
+      await must(cdp, `(() => { const text = [...document.querySelectorAll('[class*="_messageList_"] p')].find((p) => p.textContent.includes('お手伝い')); return text && text.getBoundingClientRect().bottom <= document.querySelector('[class*=composerFrame]').getBoundingClientRect().top; })()`, 'greeting above the composer');
     },
   },
   // The capabilities guide on a phone: at most part of the screen and
@@ -948,7 +948,7 @@ export const chatScenarios = {
     routes: chatRoutes({ active: guideConversation }), ready: `document.querySelectorAll('[data-row-key]').length >= 2`,
     act: async (cdp) => {
       await jsClick(cdp, `document.querySelector('button[aria-label="できること"]')`);
-      await must(cdp, `(() => { const g = document.querySelector('[class*=capabilityGuide]'); const c = document.querySelector('[class*=composerFrame]'); return g && g.scrollHeight > g.clientHeight && c.getBoundingClientRect().bottom <= window.innerHeight + 1 && document.querySelector('[class*=messageList]').clientHeight > 100; })()`, 'guide scrolls, conversation stays');
+      await must(cdp, `(() => { const g = document.querySelector('[class*=capabilityGuide]'); const c = document.querySelector('[class*=composerFrame]'); return g && g.scrollHeight > g.clientHeight && c.getBoundingClientRect().bottom <= window.innerHeight + 1 && document.querySelector('[class*="_messageList_"]').clientHeight > 100; })()`, 'guide scrolls, conversation stays');
     },
   },
   'ch-mobile': {
@@ -981,4 +981,4 @@ export const chatScenarios = {
   },
 };
 
-export { filesConversation, opsConversation, chatRoutes, conversation, traceConversation, threadConversation, basicConversation, U, A, AI_STATUS, OTHER_SESSIONS, holdStreamWith, MARKDOWN_ANSWER };
+export { CAPABILITIES, filesConversation, opsConversation, chatRoutes, conversation, traceConversation, threadConversation, basicConversation, U, A, AI_STATUS, OTHER_SESSIONS, holdStreamWith, MARKDOWN_ANSWER };

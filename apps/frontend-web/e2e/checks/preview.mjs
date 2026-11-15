@@ -316,7 +316,7 @@ const TESTS = {
     const notes = files[3];
     const conv = conversation('c-save', 'メモを見せる', [
       U('メモを見せて'),
-      A('これです。', { presented_files: [{ path: '/docs/notes.md', filename: 'notes.md', uuid: notes.file_uuid, ino: notes.id, content_version: 1, size: notes.size }] }),
+      A('これです。', { presented_files: [{ id: String(notes.id), name: 'notes.md', place: '/docs', path: '/docs/notes.md', uuid: notes.file_uuid, content_version: 1, size: notes.size }] }),
     ]);
     const puts = [];
     const base = chatRoutes({ active: conv });
@@ -361,7 +361,7 @@ const TESTS = {
     const notes = files[3];
     const conv = conversation('c-back', 'メモを見せる', [
       U('メモを見せて'),
-      A('これです。', { presented_files: [{ path: '/docs/notes.md', filename: 'notes.md', uuid: notes.file_uuid, ino: notes.id, content_version: 1, size: notes.size }] }),
+      A('これです。', { presented_files: [{ id: String(notes.id), name: 'notes.md', place: '/docs', path: '/docs/notes.md', uuid: notes.file_uuid, content_version: 1, size: notes.size }] }),
     ]);
     const base = chatRoutes({ active: conv });
     const routes = async (u, request) => {
