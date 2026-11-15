@@ -9,10 +9,79 @@ use ai_router_client::windows::{Demand, WindowWork};
 /// window of its own (`batch`), and held to the record of whose vectors the
 /// collection has (`services::index_router`). One per process; `refresh` points
 /// it at what the router last said.
+///
+/// The embedding model is loaded like any other (index-waits-for-the-window-2026-11-15.md):
+/// the router gives its window while the model has a room, and answers `204`
+/// while another model holds the group's room. A `204` is not a failure of the
+/// file: [`EmbeddingRuntime::window`] asks again for a while, then says
+/// [`EmbedError::NoRoom`], and the file goes back to the queue.
 #[derive(Clone)]
 pub(super) struct EmbeddingRuntime {
     clients: crate::common::http::Clients,
     shared: std::sync::Arc<parking_lot::Mutex<Shared>>,
+    pace: WindowPace,
+    stop: std::sync::Arc<tokio::sync::watch::Sender<bool>>,
+}
+
+/// How the index waits for the embedding's window.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct WindowPace {
+    /// How long one ask is held open by the router (it is the router's
+    /// `wait_seconds`; the demand is kept for a minute after it).
+    pub ask_wait: Duration,
+    /// The pause between two asks.
+    pub pause: Duration,
+    /// How long one file waits for the window before it goes back to the queue.
+    /// The loop of the index is held this long at most, and only by the first
+    /// file of a turn (`backoff` spares the others).
+    pub patience: Duration,
+    /// After a wait that found no window, how long the files are not claimed,
+    /// and the ones in hand go back at once.
+    pub backoff: Duration,
+    /// How long the router may go on giving no window before a file is failed
+    /// instead of returned: a room that never frees is not the file's to wait for.
+    pub give_up: Duration,
+}
+
+impl Default for WindowPace {
+    fn default() -> Self {
+        Self {
+            ask_wait: Duration::from_secs(5),
+            pause: Duration::from_secs(1),
+            patience: Duration::from_secs(60),
+            backoff: Duration::from_secs(30),
+            give_up: Duration::from_secs(30 * 60),
+        }
+    }
+}
+
+/// Why a text was not embedded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum EmbedError {
+    /// The router gave no window in time (another model holds the room). The
+    /// file waits in the queue, its attempt unspent.
+    NoRoom(String),
+    /// The worker is stopping: the file goes back to the queue.
+    Stopping,
+    /// The router is away, the token is refused, the model changed, or the
+    /// router has given no window for [`WindowPace::give_up`]: the file fails.
+    Failed(String),
+}
+
+impl EmbedError {
+    /// Whether the file is to be given back to the queue and not failed.
+    pub(super) fn waits(&self) -> bool {
+        matches!(self, EmbedError::NoRoom(_) | EmbedError::Stopping)
+    }
+}
+
+impl std::fmt::Display for EmbedError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EmbedError::NoRoom(text) | EmbedError::Failed(text) => f.write_str(text),
+            EmbedError::Stopping => f.write_str("the index worker is stopping"),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -27,6 +96,11 @@ struct Shared {
     refused_against: Option<EmbeddingRecord>,
     window: Option<std::sync::Arc<HeldWindow>>,
     last_used: Option<Instant>,
+    /// Since when the router has given no window, without one being given
+    /// since.
+    no_room_since: Option<Instant>,
+    /// Until when the files are not claimed (a wait found no window).
+    no_room_until: Option<Instant>,
 }
 
 impl std::fmt::Debug for EmbeddingRuntime {
@@ -78,7 +152,19 @@ pub(super) fn make_point_id(file_uuid: &str, unit_index: usize, unit_type: &str)
 
 impl EmbeddingRuntime {
     pub(super) fn new(clients: crate::common::http::Clients) -> Self {
-        Self { clients, shared: Default::default() }
+        Self { clients, shared: Default::default(), pace: WindowPace::default(), stop: std::sync::Arc::new(tokio::sync::watch::channel(false).0) }
+    }
+
+    #[cfg(test)]
+    pub(super) fn paced(mut self, pace: WindowPace) -> Self {
+        self.pace = pace;
+        self
+    }
+
+    /// The worker is stopping: a wait for a window ends, and its file goes back
+    /// to the queue.
+    pub(super) fn stop(&self) {
+        self.stop.send_replace(true);
     }
 
     /// The backend the record is kept by.
@@ -132,9 +218,10 @@ impl EmbeddingRuntime {
     }
 
     /// Whether a text can be embedded now: the router has an embedding that
-    /// is not found down, and it is the one the index holds. A router that is
-    /// away, a token that may not embed, and a model that changed all leave
-    /// the files in the queue.
+    /// is not found down, and it is the one the index holds, and it has not just
+    /// given no window. A router that is away, a token that may not embed, a
+    /// model that changed, and a room another model holds all leave the files
+    /// in the queue.
     pub(super) async fn answers(&self) -> bool {
         let row = self.shared.lock().row.clone();
         let Some(row) = row else {
@@ -144,27 +231,78 @@ impl EmbeddingRuntime {
         if !index_router::check(recorded.as_ref(), row.model.as_deref(), None).allows() {
             return false;
         }
-        let refused = self.shared.lock().refused_against.clone();
+        let (refused, no_room_until) = {
+            let shared = self.shared.lock();
+            (shared.refused_against.clone(), shared.no_room_until)
+        };
+        if no_room_until.is_some_and(|until| Instant::now() < until) {
+            return false;
+        }
         !(refused.is_some() && refused == recorded)
     }
 
     /// The window the embeddings go under: the one in hand, or a new one. The
-    /// embedding is resident at the router, so it is given at once.
-    async fn window(&self, router: &ai_router_client::RouterClient, row: &EmbeddingRow) -> Result<std::sync::Arc<HeldWindow>, String> {
+    /// router gives it while the embedding model has a room, and answers `204`
+    /// while another model holds the group's room (a chat, a caption batch): the
+    /// ask is repeated for `patient` waits up to [`WindowPace::patience`], else
+    /// made once. The router keeps the demand for a minute, so the repeated asks
+    /// keep the place.
+    ///
+    /// No window in time is [`EmbedError::NoRoom`], and for [`WindowPace::backoff`]
+    /// after it no further wait is made (the files in hand go back at once, and
+    /// [`Self::answers`] keeps the gate shut). Only when the router has given none
+    /// for [`WindowPace::give_up`] is it a failure; the next file then has the
+    /// time again, so one file fails at a time, not the queue.
+    async fn window(&self, router: &ai_router_client::RouterClient, row: &EmbeddingRow, patient: bool) -> Result<std::sync::Arc<HeldWindow>, EmbedError> {
         {
             let mut shared = self.shared.lock();
             shared.last_used = Some(Instant::now());
             if let Some(window) = shared.window.clone().filter(|window| !window.must_stop() && window.row() == row.id) {
                 return Ok(window);
             }
+            if shared.no_room_until.is_some_and(|until| Instant::now() < until) {
+                return Err(EmbedError::NoRoom("AI-Router has no room for the embedding yet".to_string()));
+            }
         }
+        let mut stopped = self.stop.subscribe();
         let demand = Demand { pending: 1, oldest_age_seconds: 0 };
-        let opened = HeldWindow::open(router, &WindowWork::Row(row.id.clone()), demand, Duration::from_secs(5), index_router::RENEW_EVERY)
-            .await
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| "AI-Router gave no window for the embedding".to_string())?;
+        let started = Instant::now();
+        let opened = loop {
+            if *stopped.borrow() {
+                return Err(EmbedError::Stopping);
+            }
+            let opened = HeldWindow::open(router, &WindowWork::Row(row.id.clone()), demand, self.pace.ask_wait, index_router::RENEW_EVERY)
+                .await
+                .map_err(|error| EmbedError::Failed(error.to_string()))?;
+            if opened.is_some() || !patient || started.elapsed() >= self.pace.patience {
+                break opened;
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(self.pace.pause) => {}
+                _ = stopped.changed() => {}
+            }
+        };
+        let Some(opened) = opened else {
+            let now = Instant::now();
+            let mut shared = self.shared.lock();
+            let since = *shared.no_room_since.get_or_insert(now);
+            if now.duration_since(since) >= self.pace.give_up {
+                shared.no_room_since = Some(now);
+                return Err(EmbedError::Failed(format!(
+                    "AI-Router gave no window for the embedding for {} minutes",
+                    self.pace.give_up.as_secs() / 60
+                )));
+            }
+            shared.no_room_until = Some(now + self.pace.backoff);
+            return Err(EmbedError::NoRoom("AI-Router gave no window for the embedding (the room is held by another model)".to_string()));
+        };
         let window = std::sync::Arc::new(opened);
-        let old = self.shared.lock().window.replace(window.clone());
+        let old = {
+            let mut shared = self.shared.lock();
+            shared.no_room_since = None;
+            shared.no_room_until = None;
+            shared.window.replace(window.clone())
+        };
         if let Some(old) = old.and_then(|old| std::sync::Arc::try_unwrap(old).ok()) {
             old.close().await;
         }
@@ -196,19 +334,31 @@ impl EmbeddingRuntime {
     /// The first vectors made are the record of what the index holds; any
     /// later vectors of another model or size are refused, and the index
     /// stops making them until it is made again.
-    pub(super) async fn embed_texts(&self, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
+    pub(super) async fn embed_texts(&self, texts: &[String]) -> Result<Vec<Vec<f64>>, EmbedError> {
+        self.embed(texts, true).await
+    }
+
+    /// [`Self::embed_texts`] for what can be left undone (a rename's vector):
+    /// the window is asked for once, and not waited for.
+    pub(super) async fn embed_texts_if_room(&self, texts: &[String]) -> Result<Vec<Vec<f64>>, EmbedError> {
+        self.embed(texts, false).await
+    }
+
+    async fn embed(&self, texts: &[String], patient: bool) -> Result<Vec<Vec<f64>>, EmbedError> {
         let (router, row) = {
             let shared = self.shared.lock();
             (shared.router.clone(), shared.row.clone())
         };
         let (Some(router), Some(row)) = (router, row) else {
-            return Err("AI-Router has no embedding for this token".to_string());
+            return Err(EmbedError::Failed("AI-Router has no embedding for this token".to_string()));
         };
-        let window = self.window(&router, &row).await?;
         let mut embeddings = Vec::with_capacity(texts.len());
         for batch in texts.chunks(EMBEDDING_REQUEST_INPUTS) {
-            let made = index_router::embed(&router, &row, batch, &window.options()).await.map_err(|error| error.to_string())?;
-            self.hold_to_the_record(&made).await?;
+            // The window is looked at before every request: one the router
+            // asked back in the middle of a file is asked for again, not sent to.
+            let window = self.window(&router, &row, patient).await?;
+            let made = index_router::embed(&router, &row, batch, &window.options()).await.map_err(|error| EmbedError::Failed(error.to_string()))?;
+            self.hold_to_the_record(&made).await.map_err(EmbedError::Failed)?;
             embeddings.extend(made.vectors);
         }
         Ok(embeddings)
@@ -337,7 +487,7 @@ mod tests {
             let mut script = fake.script.lock();
             script.embedding_model = "other-model".to_string();
         }
-        let refused = runtime.embed_texts(&["x".to_string()]).await.unwrap_err();
+        let refused = runtime.embed_texts(&["x".to_string()]).await.unwrap_err().to_string();
         assert!(refused.contains("made again"), "{refused}");
         assert!(!runtime.answers().await, "the files wait in the queue, no attempt spent");
         assert_eq!(record.lock().as_ref().unwrap().model, "bge-m3", "the record is not overwritten");

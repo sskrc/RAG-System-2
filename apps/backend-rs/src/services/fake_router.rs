@@ -43,6 +43,12 @@ pub struct Script {
     pub dimension: usize,
     /// A window is given (`false`: 204, none free).
     pub grant_windows: bool,
+    /// The next this many asks for a window are `204` (the room is taken by
+    /// another model), then windows are given again.
+    pub deny_windows: usize,
+    /// How long an embedding takes to answer, in milliseconds (a model that
+    /// is being loaded).
+    pub embed_delay_ms: u64,
     pub window_row: String,
     /// The renewal says `yield` (`urgent`) from now on.
     pub yield_windows: bool,
@@ -69,6 +75,8 @@ impl Script {
             embedding_model: "bge-m3".to_string(),
             dimension: 8,
             grant_windows: true,
+            deny_windows: 0,
+            embed_delay_ms: 0,
             window_row: "bge".to_string(),
             yield_windows: false,
             lose_windows: false,
@@ -200,10 +208,13 @@ async fn embeddings_route(State(script): Shared, headers: HeaderMap, Json(body):
     if let Some(refusal) = refused(&script, &headers) {
         return refusal;
     }
-    let (model, dimension) = {
+    let (model, dimension, delay) = {
         let script = script.lock();
-        (script.embedding_model.clone(), script.dimension)
+        (script.embedding_model.clone(), script.dimension, script.embed_delay_ms)
     };
+    if delay > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+    }
     let vector = |index: usize| {
         let mut bytes = Vec::new();
         for place in 0..dimension {
@@ -222,6 +233,10 @@ async fn open_window_route(State(script): Shared, headers: HeaderMap, Json(body)
     }
     let mut script = script.lock();
     if !script.grant_windows {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+    if script.deny_windows > 0 {
+        script.deny_windows -= 1;
         return StatusCode::NO_CONTENT.into_response();
     }
     script.next_window += 1;

@@ -77,6 +77,9 @@ enum CoordinationOutcome {
     /// content version the file had when read, for `rag_index_state`).
     Finalized { success: bool, ack: Ack },
     SpawnedChildren,
+    /// The embedding could not be made because AI-Router has no room for its
+    /// model now: the task goes back to the queue, its attempt unspent.
+    WaitsForRoom,
 }
 
 impl CoordinationOutcome {
@@ -96,6 +99,9 @@ pub(super) struct Indexed {
     pub(super) version: Option<u64>,
     /// The stages the file was asked for that no row served.
     pub(super) unserved: Vec<Stage>,
+    /// The embedding got no window (AI-Router has no room for its model) or the
+    /// worker is stopping: the task is given back, not failed.
+    pub(super) waits_for_room: bool,
 }
 
 fn child_task(parent: &Task, stage: Stage, payload: &RagStagePayload) -> Task {
@@ -105,7 +111,9 @@ fn child_task(parent: &Task, stage: Stage, payload: &RagStagePayload) -> Task {
 /// Phase 1: classify the file and fan out per-model child tasks (ollama /
 /// yomitoku / whisper). Phase 2 (when child results exist): finalize with
 /// the collected results — chunking, embedding and the Qdrant upsert, which
-/// only need the always-resident embedding server.
+/// need the embedding model, loaded like any other: while another model holds
+/// the room, AI-Router gives no window, and the file waits in the queue
+/// (index-waits-for-the-window-2026-11-15.md).
 async fn coordinate_or_finalize(
     config: &RuntimeConfig,
     backend: &BackendClient,
@@ -178,6 +186,9 @@ async fn coordinate_or_finalize(
             &mut indexed,
         )
         .await;
+        if indexed.waits_for_room {
+            return CoordinationOutcome::WaitsForRoom;
+        }
         let status = if partial { AckStatus::Partial } else { AckStatus::Ok };
         return CoordinationOutcome::finished(success, status, indexed, frames);
     }
@@ -256,6 +267,9 @@ async fn finalize_without_children(
         &mut indexed,
     )
     .await;
+    if indexed.waits_for_room {
+        return CoordinationOutcome::WaitsForRoom;
+    }
     CoordinationOutcome::finished(success, AckStatus::Ok, indexed, None)
 }
 
@@ -435,8 +449,9 @@ async fn refresh_metadata_unit_vectors(
         let text = unit_embedding_text(&unit, filename, Some(path));
         let vector = config
             .embedding
-            .embed_texts(&[text])
-            .await?
+            .embed_texts_if_room(&[text])
+            .await
+            .map_err(|error| error.to_string())?
             .into_iter()
             .next()
             .ok_or_else(|| "embedding server returned no vector".to_string())?;
@@ -617,8 +632,11 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     {
         let backend = backend.clone();
         let worker_id = worker_id.clone();
+        let embedding = config.embedding.clone();
         tokio::spawn(async move {
             crate::common::process::stop_requested().await;
+            // A wait for the embedding's window ends here.
+            embedding.stop();
             tracing::info!("RAG index worker: stop requested; returning its tasks");
             let returned = tokio::time::timeout(Duration::from_secs(10), backend.reset_worker(&worker_id)).await;
             match returned {
@@ -715,7 +733,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
         // Coordinator / finalize pass: fan files out into per-model queues,
         // or finalize files whose model results are all in. Neither phase
-        // loads a heavy model (embedding runs on the resident llama-server),
+        // loads a heavy model (the embedding runs under a window of its own),
         // so no GPU slot is required here. One claim for the batch; their
         // leases are kept while it is worked through.
         let coordinated = if !ingesting {
@@ -732,7 +750,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if !coordinated.is_empty() {
             progressed = true;
             let _leases = LeaseKeeper::start(queue.clone(), &coordinated, &worker_id, TASK_LEASE_SECONDS);
-            for task in &coordinated {
+            for (index, task) in coordinated.iter().enumerate() {
                 tracing::info!(task_id = task.id, kind = %task.kind, "RAG index worker coordinating a task");
                 match coordinate_or_finalize(&config, &backend, &qdrant, task, &remote_flags).await
                 {
@@ -742,6 +760,15 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     CoordinationOutcome::SpawnedChildren => {
                         // The parent is now 'waiting' server-side and
                         // reactivates when the last child reports in.
+                    }
+                    CoordinationOutcome::WaitsForRoom => {
+                        // No window for the embedding: this file and the rest
+                        // of the batch go back at once, attempts unspent
+                        // (the embedding's gate stays shut for a while).
+                        release_batch(&backend, &coordinated[index..], "AI-Router has no room for the embedding").await;
+                        // The gate looks again, and finds the embedding shut.
+                        gate.checked = None;
+                        break;
                     }
                 }
             }

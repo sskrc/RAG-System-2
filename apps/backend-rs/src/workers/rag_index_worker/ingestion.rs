@@ -147,6 +147,7 @@ pub(super) async fn process_ingestion(
         ext: &ext,
         owner_uid,
         acl_principals: &acl_principals,
+        waits_for_room: std::sync::atomic::AtomicBool::new(false),
     };
 
     let outcome = match plan.class {
@@ -163,7 +164,9 @@ pub(super) async fn process_ingestion(
         return false;
     };
 
-    finalize_units(&ctx, qdrant, units, stage).await
+    let done = finalize_units(&ctx, qdrant, units, stage).await;
+    indexed.waits_for_room = ctx.waits_for_room.load(std::sync::atomic::Ordering::Relaxed);
+    done
 }
 
 /// One point's payload: the unit's own `metadata` keys first, then the keys
@@ -340,7 +343,17 @@ pub(super) async fn finalize_units(
         .collect::<Vec<_>>();
     let embeddings = match config.embedding.embed_texts(&embedding_inputs).await {
         Ok(embeddings) => embeddings,
+        // The router has no room for the embedding model now (another model
+        // holds it) or the worker is stopping: the file is no failure. It goes
+        // back to the queue with its attempt unspent
+        // (index-waits-for-the-window-2026-11-15.md).
+        Err(error) if error.waits() => {
+            ctx.waits_for_room.store(true, std::sync::atomic::Ordering::Relaxed);
+            log_index_event(backend, "WAIT", Some(file_uuid), Some(filename), Some(path), Some(task_id), Some("embed"), 0, Some(&error.to_string())).await;
+            return false;
+        }
         Err(error) => {
+            let error = error.to_string();
             log_index_event(
                 backend,
                 "ERROR",
@@ -572,6 +585,10 @@ pub(super) struct IngestionContext<'a> {
     pub(super) ext: &'a str,
     pub(super) owner_uid: u64,
     pub(super) acl_principals: &'a [String],
+    /// Set when the file could not be embedded because AI-Router has no room
+    /// for the embedding model now: the file is given back to the queue and not
+    /// failed (`Indexed::waits_for_room`).
+    pub(super) waits_for_room: std::sync::atomic::AtomicBool,
 }
 
 /// What a modality branch produced.
@@ -1127,5 +1144,206 @@ mod tests {
             unit_point_payload("u1", "a.mp4", 0, &plain, 1.0, 1, &[])["caption_text"],
             "c"
         );
+    }
+}
+
+/// index-waits-for-the-window-2026-11-15.md: a file the embedding has no
+/// window for is waited for, not failed.
+#[cfg(test)]
+mod window_wait_tests {
+    use super::*;
+    use crate::services::fake_router::{FakeRouter, TOKEN};
+    use std::sync::Arc;
+
+    /// A stand-in that answers every request with `answer` for the route and `{}` for the
+    /// rest, and keeps what it was asked as `METHOD path`.
+    async fn recorder(answer: Value) -> (String, Arc<parking_lot::Mutex<Vec<String>>>) {
+        use axum::extract::State;
+        type Log = Arc<parking_lot::Mutex<Vec<String>>>;
+        let log: Log = Default::default();
+        let app = axum::Router::new()
+            .fallback(
+                |State((log, answer)): State<(Log, Value)>, method: axum::http::Method, uri: axum::http::Uri| async move {
+                    log.lock().push(format!("{method} {}", uri.path()));
+                    if method == axum::http::Method::GET && uri.path().contains("metadata/uuid") {
+                        return axum::Json(answer);
+                    }
+                    if uri.path().ends_with("embedding/record") {
+                        return axum::Json(json!({ "record": null }));
+                    }
+                    axum::Json(json!({ "result": {} }))
+                },
+            )
+            .with_state((log.clone(), answer));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (url, log)
+    }
+
+    fn paced(patience_ms: u64, give_up_ms: u64) -> WindowPace {
+        WindowPace {
+            ask_wait: Duration::ZERO,
+            pause: Duration::from_millis(5),
+            patience: Duration::from_millis(patience_ms),
+            backoff: Duration::from_millis(60),
+            give_up: Duration::from_millis(give_up_ms),
+        }
+    }
+
+    struct Rig {
+        fake: FakeRouter,
+        config: RuntimeConfig,
+        backend: BackendClient,
+        backend_log: Arc<parking_lot::Mutex<Vec<String>>>,
+        qdrant: Qdrant,
+        qdrant_log: Arc<parking_lot::Mutex<Vec<String>>>,
+    }
+
+    async fn rig(pace: WindowPace) -> Rig {
+        let fake = FakeRouter::start().await;
+        let clients = crate::common::http::Clients::new(None).unwrap();
+        let (backend_url, backend_log) = recorder(json!({ "inode": { "name": "a.txt" }, "virtual_path": "/a.txt" })).await;
+        let (qdrant_url, qdrant_log) = recorder(json!({})).await;
+        let backend = BackendClient::new(backend_url.clone(), reqwest::Client::new());
+        let embedding = EmbeddingRuntime::new(clients.clone()).paced(pace);
+        embedding.attach(backend.clone());
+        embedding.refresh(&RemoteFlags {
+            settings: crate::common::settings::Settings { ai_router_url: fake.url.clone(), ai_router_worker_token: TOKEN.to_string(), ..Default::default() },
+            capabilities: serde_json::from_value(fake.script.lock().capabilities.clone()).ok(),
+            ..Default::default()
+        });
+        let config = RuntimeConfig {
+            internal_api_url: backend_url,
+            clients,
+            vector_size: 8,
+            embedding,
+            remote_config_refresh_seconds: 60,
+            document_text: crate::common::document_text::DocumentTextConfig::from_env(WORK_KIND),
+        };
+        let qdrant = Qdrant::new(reqwest::Client::new(), crate::common::qdrant::QdrantConfig { url: qdrant_url, ..crate::common::qdrant::QdrantConfig::from_env() });
+        Rig { fake, config, backend, backend_log, qdrant, qdrant_log }
+    }
+
+    /// One text file's units, finalized as the worker does after the stages.
+    async fn index_a_file(rig: &Rig) -> (bool, bool) {
+        let units = build_text_units_from_text("a.txt", Some("/a.txt"), "revenue grew by twelve percent", "text", "text", "plain", &[]);
+        let flags = RemoteFlags::default();
+        let ctx = IngestionContext {
+            config: &rig.config,
+            backend: &rig.backend,
+            remote_flags: &flags,
+            task_id: "task-1",
+            file_uuid: "uuid-1",
+            filename: "a.txt",
+            path: "/a.txt",
+            ext: "txt",
+            owner_uid: 1000,
+            acl_principals: &[],
+            waits_for_room: std::sync::atomic::AtomicBool::new(false),
+        };
+        let done = finalize_units(&ctx, &rig.qdrant, units, "text").await;
+        (done, ctx.waits_for_room.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    fn upserts(rig: &Rig) -> usize {
+        rig.qdrant_log.lock().iter().filter(|line| line.starts_with("PUT ") && line.ends_with("/points")).count()
+    }
+
+    /// The router answers `204` twice (another model holds the room), then gives
+    /// the window: the file is indexed at the first try, not failed.
+    #[tokio::test]
+    async fn a_file_waits_for_the_window_and_is_indexed() {
+        let rig = rig(paced(2_000, 3_600_000)).await;
+        rig.fake.script.lock().deny_windows = 2;
+
+        let (done, waits) = index_a_file(&rig).await;
+        assert!((done, waits) == (true, false), "indexed, not given back: done={done} waits={waits}");
+        assert_eq!(rig.fake.asked("windows").len(), 3, "two 204s and the window");
+        assert_eq!(upserts(&rig), 1, "the vectors landed");
+        assert!(rig.backend_log.lock().iter().any(|line| line.contains("lexical")), "{:?}", rig.backend_log.lock());
+        assert!(rig.config.embedding.answers().await);
+    }
+
+    /// No window within the patience: the file is given back (attempt unspent),
+    /// nothing is upserted, the gate shuts for a while, and the files after it do
+    /// not each wait again. When the room frees, the file is indexed.
+    #[tokio::test]
+    async fn a_file_with_no_window_in_time_goes_back_to_the_queue() {
+        let rig = rig(paced(80, 3_600_000)).await;
+        rig.fake.script.lock().grant_windows = false;
+
+        let (done, waits) = index_a_file(&rig).await;
+        assert!((done, waits) == (false, true), "given back: done={done} waits={waits}");
+        assert_eq!(upserts(&rig), 0);
+        assert!(!rig.config.embedding.answers().await, "the gate is shut: no further file is claimed");
+        let asked = rig.fake.asked("windows").len();
+        assert!(asked >= 2, "it asked again while it waited: {asked}");
+
+        let (_, waits) = index_a_file(&rig).await;
+        assert!(waits);
+        assert_eq!(rig.fake.asked("windows").len(), asked, "the next file in hand does not ask again, nor wait");
+
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(rig.config.embedding.answers().await, "the gate opens again");
+        rig.fake.script.lock().grant_windows = true;
+        let (done, waits) = index_a_file(&rig).await;
+        assert!((done, waits) == (true, false));
+        assert_eq!(upserts(&rig), 1);
+    }
+
+    /// A router that gives no window for longer than the limit fails the file,
+    /// one at a time: the next has the time again.
+    #[tokio::test]
+    async fn a_file_fails_when_the_router_gave_no_window_past_the_limit() {
+        let rig = rig(paced(30, 150)).await;
+        rig.fake.script.lock().grant_windows = false;
+
+        let (done, waits) = index_a_file(&rig).await;
+        assert!((done, waits) == (false, true), "within the limit it waits");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let (done, waits) = index_a_file(&rig).await;
+        assert!((done, waits) == (false, false), "past the limit it fails (attempt spent)");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (done, waits) = index_a_file(&rig).await;
+        assert!((done, waits) == (false, true), "the next file waits again");
+        assert_eq!(upserts(&rig), 0);
+    }
+
+    /// A router that is away or a token it refuses fail the file, as before.
+    #[tokio::test]
+    async fn a_refused_token_or_an_absent_router_still_fails_the_file() {
+        let rig = rig(paced(2_000, 3_600_000)).await;
+        rig.config.embedding.refresh(&RemoteFlags {
+            settings: crate::common::settings::Settings { ai_router_url: rig.fake.url.clone(), ai_router_worker_token: "air_wrong".to_string(), ..Default::default() },
+            capabilities: serde_json::from_value(rig.fake.script.lock().capabilities.clone()).ok(),
+            ..Default::default()
+        });
+        let (done, waits) = index_a_file(&rig).await;
+        assert!((done, waits) == (false, false), "the router refuses the token");
+
+        rig.config.embedding.refresh(&RemoteFlags {
+            settings: crate::common::settings::Settings { ai_router_url: "http://127.0.0.1:9".to_string(), ai_router_worker_token: TOKEN.to_string(), ..Default::default() },
+            capabilities: serde_json::from_value(rig.fake.script.lock().capabilities.clone()).ok(),
+            ..Default::default()
+        });
+        let (done, waits) = index_a_file(&rig).await;
+        assert!((done, waits) == (false, false), "the router is away");
+        assert_eq!(upserts(&rig), 0);
+    }
+
+    /// A stop request ends the wait at once, and the file goes back.
+    #[tokio::test]
+    async fn a_stop_request_ends_the_wait() {
+        let slow = WindowPace { ask_wait: Duration::ZERO, pause: Duration::from_secs(30), patience: Duration::from_secs(600), backoff: Duration::from_secs(30), give_up: Duration::from_secs(3600) };
+        let rig = rig(slow).await;
+        rig.fake.script.lock().grant_windows = false;
+        let embedding = rig.config.embedding.clone();
+        let wait = tokio::spawn(async move { embedding.embed_texts(&["x".to_string()]).await });
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert!(!wait.is_finished(), "it is waiting");
+        rig.config.embedding.stop();
+        let ended = tokio::time::timeout(Duration::from_secs(3), wait).await.expect("the wait ends").unwrap();
+        assert_eq!(ended.unwrap_err(), EmbedError::Stopping);
     }
 }

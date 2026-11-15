@@ -498,6 +498,24 @@ mod tests {
         state
     }
 
+    /// The embedding model is loaded like the others: the first query after it
+    /// was left alone waits for the load. The query is asked with no window and
+    /// no time limit of its own (the client's 600 seconds), so a slow first
+    /// answer is an answer, not a failure (index-waits-for-the-window-2026-11-15.md).
+    #[tokio::test]
+    async fn the_first_query_after_the_model_was_left_alone_is_only_late() {
+        let fake = FakeRouter::start().await;
+        let app = app_over(&fake);
+        fake.script.lock().embed_delay_ms = 400;
+        let started = Instant::now();
+        let vectors = embed_queries(&app, &["where is the report".to_string()]).await.unwrap();
+        assert_eq!(vectors.len(), 1);
+        assert!(started.elapsed() >= Duration::from_millis(400));
+        let asked = fake.asked("embeddings");
+        assert_eq!((asked[0].class.as_deref(), asked[0].window.as_deref()), (Some("interactive"), None), "no window to wait for");
+        assert!(fake.asked("windows").is_empty());
+    }
+
     /// A search query is asked `interactive`, ahead of what the index sends.
     /// With no router, no embedding for the token, or another model than the
     /// index holds, the search does without the vectors and says why.
