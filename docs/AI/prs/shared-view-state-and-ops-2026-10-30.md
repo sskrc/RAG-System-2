@@ -1,6 +1,6 @@
 # SharedView の状態の持ち主を 1 つにし、一覧の操作をエクスプローラと共有した (S7・AR-84、2026-10-30)
 
-方針 [frontend-state-owners-2026-10-30.md](../plan/done/frontend-state-owners-2026-10-30.md) の S7 と、[architecture-review-leftovers-2026-10-30.md](../plan/open/architecture-review-leftovers-2026-10-30.md) の AR-84。調査は [frontend-large-files-2026-10-18.md](../research/done/frontend-large-files-2026-10-18.md) の 7 節。
+方針 [frontend-state-owners-2026-10-30.md](../plan/done/frontend-state-owners-2026-10-30.md) の S7 と、[architecture-review-leftovers-2026-10-30.md](../plan/done/architecture-review-leftovers-2026-10-30.md) の AR-84。調査は [frontend-large-files-2026-10-18.md](../research/done/frontend-large-files-2026-10-18.md) の 7 節。
 対象は `apps/frontend-web/src/pages/SharedView.tsx`。S7 と AR-84 は別のコミットに分けた (S7 が先)。
 
 ## S7: 状態の持ち主

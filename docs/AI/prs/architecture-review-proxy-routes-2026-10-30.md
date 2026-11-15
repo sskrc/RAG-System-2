@@ -1,6 +1,6 @@
 # 中継の経路の表を 1 つにした (AR-27、2026-10-30)
 
-方針 [architecture-review-leftovers-2026-10-30.md](../plan/open/architecture-review-leftovers-2026-10-30.md) の AR-27。調査は [architecture-review-remaining-2026-10-26.md](../research/open/architecture-review-remaining-2026-10-26.md) の同じ節。
+方針 [architecture-review-leftovers-2026-10-30.md](../plan/done/architecture-review-leftovers-2026-10-30.md) の AR-27。調査は [architecture-review-remaining-2026-10-26.md](../research/done/architecture-review-remaining-2026-10-26.md) の同じ節。
 
 ## 何を変えたか
 

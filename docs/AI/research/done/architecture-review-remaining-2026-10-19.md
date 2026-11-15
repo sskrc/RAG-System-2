@@ -2,7 +2,7 @@
 
 [architecture-review-2026-10-10.md](../done/architecture-review-2026-10-10.md) の監査のうち、方針 [architecture-review-2026-10-16.md](../../plan/done/architecture-review-2026-10-16.md) の段が全部済んだ後 (2026-10-19) に残った項目。ID (`AR-n`) は元の監査のまま。
 
-**2026-10-26 に、この文書のうち方針 [open-research-priority-fixes-2026-10-26.md](../../plan/done/open-research-priority-fixes-2026-10-26.md) の段 12・13 で直した AR-39・AR-48・AR-55 を、元の名前のまま `done/` に残し、残りの項目を [architecture-review-remaining-2026-10-26.md](../open/architecture-review-remaining-2026-10-26.md) に分けた。**
+**2026-10-26 に、この文書のうち方針 [open-research-priority-fixes-2026-10-26.md](../../plan/done/open-research-priority-fixes-2026-10-26.md) の段 12・13 で直した AR-39・AR-48・AR-55 を、元の名前のまま `done/` に残し、残りの項目を [architecture-review-remaining-2026-10-26.md](architecture-review-remaining-2026-10-26.md) に分けた。**
 直した内容は [prs/open-research-priority-fixes-2026-10-26.md](../../prs/open-research-priority-fixes-2026-10-26.md)。下の本文は、直す前に書いた事実と根拠である。
 
 2026-10-26 に確かめたこと:

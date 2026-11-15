@@ -1,6 +1,6 @@
 # 大きさを測る土台を 1 つにした (AR-89)
 
-方針: [architecture-review-leftovers-2026-10-30.md](../plan/open/architecture-review-leftovers-2026-10-30.md) の AR-89。
+方針: [architecture-review-leftovers-2026-10-30.md](../plan/done/architecture-review-leftovers-2026-10-30.md) の AR-89。
 
 ## 変えたこと
 

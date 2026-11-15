@@ -1,6 +1,6 @@
 # AI サービスの status・load・unload を、2 つの言語が同じ例で試験する (AR-105、2026-10-30)
 
-方針 [architecture-review-leftovers-2026-10-30.md](../plan/open/architecture-review-leftovers-2026-10-30.md) の AR-105。調査は [architecture-review-remaining-2026-10-26.md](../research/open/architecture-review-remaining-2026-10-26.md) の同じ節。
+方針 [architecture-review-leftovers-2026-10-30.md](../plan/done/architecture-review-leftovers-2026-10-30.md) の AR-105。調査は [architecture-review-remaining-2026-10-26.md](../research/done/architecture-review-remaining-2026-10-26.md) の同じ節。
 
 ## 決めたこと
 

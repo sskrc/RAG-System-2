@@ -1,6 +1,6 @@
 # 使われない pub の指摘 17 件 (2026-10-30)
 
-`scripts/dead-pub-scan.sh` (lib の `pub` を `pub(crate)` に絞った写しを組み、rustc の dead_code が出すもの) の結果。直し方は書かない。方針の行は [architecture-review-leftovers-2026-10-30.md](../../plan/open/architecture-review-leftovers-2026-10-30.md) の AR-107。
+`scripts/dead-pub-scan.sh` (lib の `pub` を `pub(crate)` に絞った写しを組み、rustc の dead_code が出すもの) の結果。直し方は書かない。方針の行は [architecture-review-leftovers-remaining-2026-11-15.md](../../plan/open/architecture-review-leftovers-remaining-2026-11-15.md) の AR-107-a。
 
 ## 何が起きているか
 

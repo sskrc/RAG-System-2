@@ -21,7 +21,7 @@
 | S4 | `Dashboard.tsx` | バックエンドが生きているかの書き手を 1 つにする (SSE と 15 秒の読み込みが互いに上書きしない) |
 | S5 | `GeoMapPreview.tsx` | 「全体を収める視点」を、`view` が無いときの派生値の 1 つにする (自動で収める effect と 2 つの ref を消す)。読まない `viewportRef`、2 重の生のテキストを消す |
 | S6 | `EcadPreview.tsx` | 描画の荷 (`drawRef`) を state から作る 1 か所にする (書く所 13・写す effect 2 → 1)。種にする設定を 1 通りに。「いま何を見せているか」を 1 つの型に。`useCanvasViewport` の `fit` の前の `touched = false` の手書き (Xschem・Vcd・Fits・IcLayout も) を消す。ポインタが動くたびに部品全体を描き直さない |
-| S7 | `SharedView.tsx` | 開いているフォルダを 1 つの state に。一覧にどのフォルダの物かを持たせ、古い答えを捨てる。パスワードの旗の書き手を 1 つにし、入れ直しても今のフォルダに留まる。選択を消す所を 1 つに。ダイアログはエクスプローラの `useExplorerDialog` と同じ共用体に。開いているページの番号を 1 つの持ち主に。一覧の操作をエクスプローラと共有する話 (AR-84) は [architecture-review-leftovers-2026-10-30.md](../open/architecture-review-leftovers-2026-10-30.md) の同じ段で行う |
+| S7 | `SharedView.tsx` | 開いているフォルダを 1 つの state に。一覧にどのフォルダの物かを持たせ、古い答えを捨てる。パスワードの旗の書き手を 1 つにし、入れ直しても今のフォルダに留まる。選択を消す所を 1 つに。ダイアログはエクスプローラの `useExplorerDialog` と同じ共用体に。開いているページの番号を 1 つの持ち主に。一覧の操作をエクスプローラと共有する話 (AR-84) は [architecture-review-leftovers-2026-10-30.md](architecture-review-leftovers-2026-10-30.md) の同じ段で行う |
 
 確かめ方: tsc・eslint・そのファイルの vitest。ビューアは e2e の画面の比較 (`screens.mjs`+`compare.mjs`) で、そのビューアの場面が前の版と差 0 (直した食い違いの分は差を説明する)。
 

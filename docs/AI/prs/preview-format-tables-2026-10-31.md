@@ -1,6 +1,6 @@
 # 形式の知識の残りを表に寄せ、zip の振り分けを 1 つの判定にした (AR-82・86、2026-10-31)
 
-方針 [architecture-review-leftovers-2026-10-30.md](../plan/open/architecture-review-leftovers-2026-10-30.md) の AR-82・AR-86。調査は [architecture-review-remaining-2026-10-26.md](../research/open/architecture-review-remaining-2026-10-26.md) の同じ ID の節。
+方針 [architecture-review-leftovers-2026-10-30.md](../plan/done/architecture-review-leftovers-2026-10-30.md) の AR-82・AR-86。調査は [architecture-review-remaining-2026-10-26.md](../research/done/architecture-review-remaining-2026-10-26.md) の同じ ID の節。
 調査の挙げた 8 系統のうち、アイコン・Utaformatix・ジョブの可否は 10-16〜18 に済んでいる。コードを読み直すと、4〜7 も半分は先に直っていたので、残っていたものだけを直した。
 
 ## 何が残っていたか (今のコードで確かめた)

@@ -1,6 +1,8 @@
 # 設計の監査の残り 14 項目の直し (2026-10-30)
 
-元の調査: [architecture-review-remaining-2026-10-26.md](../../research/open/architecture-review-remaining-2026-10-26.md)。ID (`AR-n`) は元の監査のまま。
+> 2026-11-15 に分けた (最終の整理): AR-107 以外の 13 項目は ✅ (うち AR-8・AR-110 は行わない) で、この文書を `done/` に置く。AR-107 の残り (使われない pub の 17 件を 0 にして `continue-on-error` を外す) は [architecture-review-leftovers-remaining-2026-11-15.md](../open/architecture-review-leftovers-remaining-2026-11-15.md) へ。
+
+元の調査: [architecture-review-remaining-2026-10-26.md](../../research/done/architecture-review-remaining-2026-10-26.md)。ID (`AR-n`) は元の監査のまま。
 
 ## 行わないもの
 
@@ -75,5 +77,5 @@
 | AR-84 | 共有のページの一覧の操作をエクスプローラと共有 | ✅ tsc・eslint・vitest 146 ファイル・エクスプローラの台本全部と新しい shared-write-ops・shared-drop-upload・shared-touch が通る (前の版で shared-write-ops・shared-drop-upload は同じく通り shared-touch は無い)・画面 misc-share-files(-mobile) TOTAL 0 ([prs](../../prs/shared-view-state-and-ops-2026-10-30.md)) |
 | AR-89 | 大きさを測る土台を 1 つに | ✅ 測るだけの 3 つ (Pcap・Sequence・Touchstone) を useElementSize へ・番人 elementSize 2 件・tsc/eslint・vitest Viewers 114 ファイル・画面 vwc-sequence・pcap・touchstone 12 場面が TOTAL 0 ([prs](../../prs/architecture-review-element-size-2026-10-31.md)) |
 | AR-105 | AI サービスの約束事を同じ例で試験する | ✅ 例 docs/ai-service-lifecycle.json (3 場面)・Python の unittest 134 件 (3 つの系統を例で)・cargo test -p rag-core --lib whisper_service 9 件・clippy 指摘なし ([prs](../../prs/ai-worker-lifecycle-contract-2026-10-30.md)) |
-| AR-107 | CI に vite build と pub の死蔵 | vite build は済み: 資産を ensure (4 つ取れ verify OK)・取らずにも取ってからも vite build が通る (clean な git archive の木)。pub の死蔵は途中: dead-pub-scan.sh は workspace 分割から組めなかったので直し、CI に足した (`continue-on-error`) が、17 件の指摘が残る ([research](../../research/open/dead-pub-items-2026-10-30.md))。全部消すまで ✅ にしない ([prs](../../prs/architecture-review-ci-assets-2026-10-30.md)) |
+| AR-107 | CI に vite build と pub の死蔵 | vite build は済み: 資産を ensure (4 つ取れ verify OK)・取らずにも取ってからも vite build が通る (clean な git archive の木)。pub の死蔵は途中: dead-pub-scan.sh は workspace 分割から組めなかったので直し、CI に足した (`continue-on-error`) が、17 件の指摘が残る ([research](../../research/open/dead-pub-items-2026-10-30.md))。全部消すまで ✅ にしない ([prs](../../prs/architecture-review-ci-assets-2026-10-30.md)) → **残りは [architecture-review-leftovers-remaining-2026-11-15.md](../open/architecture-review-leftovers-remaining-2026-11-15.md) へ分けた** (vite build の分は ✅) |
 | AR-116 | 要らない export を外す | ✅ コンパイラ API の洗い出しで 181 か所の export を外し (使われない 2 つは物ごと消した)・番人 unusedExports 1 件・tsc・eslint 0 エラー・vitest 全件 (落ちる 3 件は前から: focusVisible 2 件の ChatThreadView.tsx:32 と styleConventions の PersonDetailView、どちらも未変更)・本番の build が通る ([prs](../../prs/architecture-review-unused-exports-2026-10-31.md)) |

@@ -1,6 +1,6 @@
 # CI に vite build と pub の死蔵の検査を足した (AR-107、2026-10-30。途中)
 
-方針 [architecture-review-leftovers-2026-10-30.md](../plan/open/architecture-review-leftovers-2026-10-30.md) の AR-107。調査は [architecture-review-remaining-2026-10-26.md](../research/open/architecture-review-remaining-2026-10-26.md) の同じ節。**vite build は済み。pub の死蔵は、指摘が 17 件残るので途中** (方針の行は ✅ にしていない)。
+方針 [architecture-review-leftovers-2026-10-30.md](../plan/done/architecture-review-leftovers-2026-10-30.md) の AR-107。調査は [architecture-review-remaining-2026-10-26.md](../research/done/architecture-review-remaining-2026-10-26.md) の同じ節。**vite build は済み。pub の死蔵は、指摘が 17 件残るので途中** (方針の行は ✅ にしていない)。
 
 ## 何を変えたか
 

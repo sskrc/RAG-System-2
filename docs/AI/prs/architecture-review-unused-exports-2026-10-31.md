@@ -1,6 +1,6 @@
 # ほかのファイルが使わない export を外した (AR-116)
 
-方針: [architecture-review-leftovers-2026-10-30.md](../plan/open/architecture-review-leftovers-2026-10-30.md) の AR-116。他の段が全部済んだ後に、最後の段として行った。
+方針: [architecture-review-leftovers-2026-10-30.md](../plan/done/architecture-review-leftovers-2026-10-30.md) の AR-116。他の段が全部済んだ後に、最後の段として行った。
 
 ## 変えたこと
 

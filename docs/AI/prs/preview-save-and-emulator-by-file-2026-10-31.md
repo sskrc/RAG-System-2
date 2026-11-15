@@ -1,6 +1,6 @@
 # プレビューでできることを、開いた呼び手でなくファイルで決めた (AR-80・81、2026-10-31)
 
-方針 [architecture-review-leftovers-2026-10-30.md](../plan/open/architecture-review-leftovers-2026-10-30.md) の AR-80・AR-81。調査は [architecture-review-remaining-2026-10-26.md](../research/open/architecture-review-remaining-2026-10-26.md) の同じ ID の節。
+方針 [architecture-review-leftovers-2026-10-30.md](../plan/done/architecture-review-leftovers-2026-10-30.md) の AR-80・AR-81。調査は [architecture-review-remaining-2026-10-26.md](../research/done/architecture-review-remaining-2026-10-26.md) の同じ ID の節。
 対象は `FullPreviewOverlay.tsx` とその周り。
 
 ## 何を変えたか
