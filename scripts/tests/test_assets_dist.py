@@ -144,6 +144,29 @@ class OtherRepository(unittest.TestCase):
             assets_dist.cmd_pack(type("Args", (), {"manifest": str(path), "tag": "x"})())
             self.assertEqual(json.loads(path.read_text())["files"][0]["sha256"], hashlib.sha256(payload).hexdigest())
 
+    def test_pin_finds_a_row_by_the_name_of_the_new_version_and_renames_it(self):
+        # The name of a crates' tarball and of a package's tarball carries the version:
+        # `pin ai-chat-crates-v0.3.0.tar.gz --tag v0.3.0` moves the row of v0.2.0 (the
+        # row's name, the file's path, the manifest's tag), as the others pinned by hand.
+        payload = b"release three"
+        self.fake_download(payload)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.json"
+            row = {"repo": "o/lib", "release_tag": "v0.2.0", "size": 1, "sha256": "0" * 64}
+            path.write_text(json.dumps({"version": 2, "repo": "o/lib", "release_tag": "v0.2.0", "bundles": [
+                {"name": "lib-crates-v0.2.0.tar.gz", "dir": "vendor/lib-crates", "parts": [], **row},
+            ], "files": [
+                {"path": "vendor/p/lib-ui-0.2.0.tgz", "asset": "lib-ui-0.2.0.tgz", "size": 1, "sha256": "0" * 64, "release_tag": "v0.2.0"},
+            ]}))
+            for name in ("lib-crates-v0.3.0.tar.gz", "lib-ui-0.3.0.tgz"):
+                assets_dist.cmd_pin(type("Args", (), {"manifest": str(path), "name": name, "tag": "v0.3.0"})())
+            data = json.loads(path.read_text())
+        self.assertEqual(self.calls, [("o/lib", "v0.3.0", "lib-crates-v0.3.0.tar.gz"), ("o/lib", "v0.3.0", "lib-ui-0.3.0.tgz")])
+        self.assertEqual((data["bundles"][0]["name"], data["bundles"][0]["dir"]), ("lib-crates-v0.3.0.tar.gz", "vendor/lib-crates"))
+        self.assertEqual((data["files"][0]["asset"], data["files"][0]["path"], data["files"][0]["release_tag"]),
+                         ("lib-ui-0.3.0.tgz", "vendor/p/lib-ui-0.3.0.tgz", "v0.3.0"))
+        self.assertEqual(data["release_tag"], "v0.3.0")
+
     # The other products' Releases this repository builds on, a manifest each
     # (ai-assets-s2-rn12-2026-11-13.md): the repository, where its crates are
     # unpacked, where its package tarballs are put, and the packages.

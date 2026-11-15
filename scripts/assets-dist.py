@@ -43,6 +43,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -399,11 +400,31 @@ def cmd_upload(args):
     log(f"https://github.com/{repo}/releases/tag/{tag}")
 
 
+VERSION = re.compile(r"\d+\.\d+\.\d+")
+
+
+def unversioned(name):
+    return VERSION.sub("*", name)
+
+
+def find_pinned(data, name):
+    """The entry `pin` moves: the one named NAME, else the one that differs
+    from NAME only in the version its name carries (a crates' tarball and an
+    npm package's tarball are named by their version: `ai-chat-crates-v0.3.0.tar.gz`
+    finds the row of `ai-chat-crates-v0.2.0.tar.gz`, and renames it)."""
+    rows = [(b, "name") for b in data["bundles"]] + [(f, "asset") for f in data.get("files", [])]
+    exact = [row for row in rows if row[0].get(row[1]) == name]
+    if exact:
+        return exact[0]
+    like = [row for row in rows if row[0].get(row[1]) and unversioned(row[0][row[1]]) == unversioned(name)]
+    if len(like) > 1:
+        die(f"{name} に当たる行が 2 つ以上あります")
+    return like[0] if like else (None, None)
+
+
 def cmd_pin(args):
     path, data = load(args.manifest)
-    entry = next((b for b in data["bundles"] if b["name"] == args.name), None)
-    if entry is None:
-        entry = next((f for f in data.get("files", []) if f.get("asset") == args.name), None)
+    entry, key = find_pinned(data, args.name)
     if entry is None:
         die(f"{path} に束 {args.name} がありません")
     if "repo" not in entry and "asset" not in entry:
@@ -412,11 +433,19 @@ def cmd_pin(args):
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / args.name
         download_release_asset(repo, args.tag, args.name, archive)
+        old = entry[key]
+        entry[key] = args.name
+        if key == "asset":
+            # The file is put where its name says (`vendor/p/<asset>`).
+            entry["path"] = entry["path"].removesuffix(old) + args.name
         entry["release_tag"] = args.tag
         entry["size"] = archive.stat().st_size
         entry["sha256"] = sha256_of(archive)
         if "parts" in entry:
             entry["parts"] = []
+    if repo == data["repo"] and all("release_tag" in row for row in [*data["bundles"], *data.get("files", [])]):
+        # What the manifest's own tag says follows its rows (they all name one).
+        data["release_tag"] = args.tag
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     log(f"{path}: {args.name} を {repo} の {args.tag} にしました (sha256 {entry['sha256']})")
 
