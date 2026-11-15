@@ -13,6 +13,6 @@
 
 | 段 | 内容 | ★ | 状態 |
 | --- | --- | --- | --- |
-| F14a | `.syx` の音色の表示 (F11 の `.syx` の部分) と試聴: SysEx のパーサ (バルク 4104 バイト・単音 163 バイト・チェックサム・format 09 と 04)・msfa の WASM (6op)・ymfm の OPM/OPZ (4op)・鍵盤からのノート・`sniff`・サーバー側 (`FORMATS` の行)・信用しない入力 (長さ・チェックサム・範囲) | ★ | |
+| F14a | `.syx` の音色の表示 (F11 の `.syx` の部分) と試聴: SysEx のパーサ (バルク 4104 バイト・単音 163 バイト・チェックサム・format 09 と 04)・msfa の WASM (6op)・ymfm の OPM/OPZ (4op)・鍵盤からのノート・`sniff`・サーバー側 (`FORMATS` の行)・信用しない入力 (長さ・チェックサム・範囲) | ★ | 実装済み・コミット待ち (記録 [fm-music-viewer-f14a-2026-11-15.md](../../prs/fm-music-viewer-f14a-2026-11-15.md)。耳の確認は F13) |
 | F14b | `.mgs`: MGSDRV の原本のバイナリを同梱 (kss-drivers の MGSDRV だけ。無改造・通知に表示・ライセンスの原文)・F7 の `KSS_DRIVERS_BUNDLED` を MGSDRV だけ有効に・`.mgs` を claim・サーバー側の行 | | 実装済み・コミット 0fe6a0de (写しの。✅ は親が付ける): 記録 [fm-music-viewer-f14b-2026-11-15.md](../../prs/fm-music-viewer-f14b-2026-11-15.md)・耳の確認は F13 |
 | F14c | `.muc`: 自前の MML コンパイラ (パート A〜K・音符・マクロ・ループ・FM 音色定義・SSG 包絡・リズム・LFO) + 再生 (ymfm の YM2608)・信用しない入力 (巨大なマクロ展開・無限ループ・深い入れ子) | ★ | |

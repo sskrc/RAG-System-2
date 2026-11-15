@@ -33,6 +33,7 @@ import {
     type FmEngineMeta,
     type FmErrorCode,
     type FmFile,
+    type FmInput,
     type FmMask,
     type FmMeasure,
     type FmSongInfo,
@@ -338,6 +339,11 @@ export class FmPlayer {
 
     setMask(mask: FmMask): void {
         this.#send({ type: 'mask', mask });
+    }
+
+    /** A key or a voice for an engine that plays them (a `.syx`'s: the voice viewer). The Worker makes the sound of the next block with it. */
+    input(input: FmInput): void {
+        this.#send({ type: 'input', input });
     }
 
     dispose(): void {

@@ -132,6 +132,14 @@ export interface FmEngineMeta {
     stateLayout: Record<string, number>;
 }
 
+/** What a player is given for an engine that has no song, only voices and keys (a `.syx` file's: syxCore.ts). `note`s are MIDI notes. */
+export type FmInput =
+    | { kind: 'note-on'; note: number; velocity: number }
+    | { kind: 'note-off'; note: number }
+    | { kind: 'all-off' }
+    /** Play the voice of the loaded bank with this index from now on (the keys that are held are let go). */
+    | { kind: 'voice'; index: number };
+
 // ── page → Worker
 
 export type WorkerRequest =
@@ -155,6 +163,8 @@ export type WorkerRequest =
     /** A silent run has no Worklet to say how far the sound has played: the page does. */
     | { type: 'credit'; epoch: number; frame: number }
     | { type: 'mask'; mask: FmMask }
+    /** A key or a voice, for an engine whose core takes them (`FmEngineCore.input`); the others ignore it. */
+    | { type: 'input'; input: FmInput }
     | { type: 'loops'; loops: number }
     | { type: 'unload' };
 

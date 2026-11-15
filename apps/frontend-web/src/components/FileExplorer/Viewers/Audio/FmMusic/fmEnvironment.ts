@@ -11,7 +11,7 @@ import { probeAudioCapability, silentNow } from './clock';
 import type { FmEnvironment } from './fmPlayer';
 
 /** The engines of the bundle that have a Worker here: the id is the directory and the name of the files (`engines/pmd/pmd.mjs`). */
-export type FmEngineFiles = 'pmd' | 'fmp' | 'kss' | 'mdx';
+export type FmEngineFiles = 'pmd' | 'fmp' | 'kss' | 'mdx' | 'syx';
 
 /** Where the engine's module is. With the origin on it: Vite's dev server appends `?import` to a
     dynamic import of a URL that starts with `/` and then refuses a file in public/ (TrackerPlayer's

@@ -152,6 +152,11 @@ export interface FmEngineView {
     name: string;
     /** The sound chips the engine makes: YM2608. */
     chips: readonly string[];
+    /**
+     * Present on an engine that has no song, only the voices of a bank (a `.syx`): the screen is the voice viewer (FmVoiceViewer), not the channel stage,
+     * and the family says which machine's voices they are. The rest of the view (channels, decode, ...) is empty.
+     */
+    voiceBank?: { family: 'dx7' | 'tx81z' };
     /** The channels in the order they are listed. */
     channels: readonly FmChannelSpec[];
     features: FmEngineFeatures;

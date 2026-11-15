@@ -1,0 +1,14 @@
+--- a/app/src/main/jni/freqlut.cc
++++ b/app/src/main/jni/freqlut.cc
+@@ -51,5 +51,10 @@
+   int lowbits = logfreq & ((1 << SAMPLE_SHIFT) - 1);
+   int32_t y = y0 + ((((int64_t)(y1 - y0) * (int64_t)lowbits)) >> SAMPLE_SHIFT);
+   int hibits = logfreq >> 24;
+-  return y >> (MAX_LOGFREQ_INT - hibits);
++  // A pitch above what the table covers (the top note with the highest frequency ratio and a raised pitch envelope) or below it gave a shift
++  // by a negative number or by 32 or more, which the language leaves undefined. Above the table the top of the table is kept, below it is silence.
++  int shift = MAX_LOGFREQ_INT - hibits;
++  if (shift < 0) shift = 0;
++  if (shift > 31) return 0;
++  return y >> shift;
+ }

@@ -238,6 +238,27 @@ X68000 の MXDRV の曲 (`.mdx`) と、その PCM (`.pdx`) を鳴らすエンジ
   ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ~/f6-work/mdx-asan fuzz --seed 101 --count 1000 --structured 100
   ```
 
+## SysEx の音色エンジン (`syx`、F14a)
+
+`.syx` に入った Yamaha の FM シンセサイザーの音色 (DX7 の 6 オペレータ・DX21/DX100/TX81Z/DX11 の 4 オペレータ) を、画面の鍵盤のノートで鳴らすエンジンです。**曲が無い**ので、プレイヤーの骨組み (Worker・Worklet・`PlaybackAnchor`) は曲と同じに使い、渡すものが「バンク + 鍵」になります。上流は **msfa (Apache-2.0)** と **ymfm の OPZ (BSD-3-Clause)**、それに**表 1 つ (`kLowTl`: TX81Z の出力レベル 0〜19 の TL・20 要素) だけを取った vgm2syx (MIT)**。記録は [fm-music-viewer-f14a-2026-11-15.md](AI/prs/fm-music-viewer-f14a-2026-11-15.md)。
+
+- **別の WASM (`syx.wasm`・約 35 KB)** に 2 つの合成器が入り、ページがどちらかを `fm98_syx_start(kind)` で選びます (Worker が 2 本: `syxDx7.worker.ts`・`syxTx81z.worker.ts`。オーディオコンテキストはエンジンの `ready` が言うサンプルレートで 1 つ作るので、レートの違う 2 つは別の Worker)。DX7 は **44,100 Hz** (msfa のエンベロープは 64 サンプルごとに決まった量だけ進むので、msfa の既定のレートでないと時間が合わない。DX7 実機の 49,096 Hz ではない)、4 オペレータは OPZ の **55,930 Hz** (3.579545 MHz の 1/64)。
+- **msfa は 10 モジュールだけ** (`dx7note` `env` `exp2` `fm_core` `fm_op_kernel` `freqlut` `lfo` `patch` `pitchenv` `sin`)。msfa の `SynthUnit` (MIDI の扱い)・フィルタ・Android とデスクトップの組み込み・音の出力は使わず、**ノートの割り当ては `wrapper.cpp` の自前** (msfa の `synth_unit.cc` と同じ 16 音の巡回。17 音目は鳴らさない)。**パッチ `msfa-safety.patch`** は `freqlut.cc` の 1 か所: 高い音 (127 番・周波数比 31・ピッチ EG を最大) で `y >> (20 - hibits)` の移動量が負になる (言語が未定義にしている) のを、0 と 31 に切る。ネイティブの UBSan の fuzz が、パッチ無しの上流で必ず当てる (下)。msfa が自分で組み立てる表 (`sin` `exp2` `freqlut`) は `-fwrapv` を付けて、32 ビットの符号つきの足し算が回り込むことを言語どおりにしてある。
+- **4 オペレータは ymfm の OPZ (YM2414)**。ymfm の `ymfm_host.cpp` (F2e-3、OPNA 専用) は使わず、`wrapper.cpp` が OPZ を直接呼ぶ (レジスタは ymfm の `ymfm_opz.h` の地図どおり: 波形・EG シフト・固定周波数は隠しレジスタ (0x40 の最上位ビット・0xC0 のビット 5) に書く)。**ymfm の OPZ は ymfm 自身が「固定周波数・fine・EG shift・rev は仕組みが分からない」と書いている**ので、これらの音は近似。キーベロシティ感度・LFO の遅れ・EG バイアス感度は OPZ にレジスタが無く、**ベロシティはオペレータごとの TL の減衰で近似** (`(127 - v) * KVS >> 4`)、遅れと EG バイアスは使わない。DX21 と DX100 の VMEM は TX81Z のものとして読む (その配置の資料は見つからなかった)。
+- **API** は `fm98_syx_*` (`layout` `alloc` `free` `start` `set_voice` `note_on` `note_off` `all_off` `render` `state`)。**音色は 128 バイト** (バルクダンプの 1 音色そのまま) で渡し、モジュールが**バイトの最上位ビット (SysEx のデータは 7 ビット)・表の添字や移動量になる欄の範囲 (アルゴリズム 0〜31・フィードバック 0〜7・デチューン 0〜14・LFO の波形 0〜5 ほか)** を検めて、外れたものは `-5` / `-3` で断る (断った音色は前の音色を置き換えない)。DX7 の詰め形で使われないビットは、`UnpackPatch` が欄にそのまま取るので、検めの前にマスクで落とす。`fm98_free` は `fm98_alloc` が出した 16 個のうちのものだけを返し、ほかは断る。**状態は 8 語**: ループ回数 (鍵盤には無い: 常に 0)・鍵を押している 128 ビット (4 語)・押している数・左右のピーク (読むと 0 に戻る)。
+- **ページの側**: `syxSniff.ts` (`F0 43 0n` の **`n` は任意**・上位 4 ビットは 0・形式 `09`・`00`・`04`)・`syxParse.ts` (メッセージの列・長さ・チェックサム・上限 64 メッセージ・2,048 音色・256 KiB)・`syxVoice.ts` (音色の読み。範囲を外れた欄は端に寄せて警告・使わないビットは落とす)・`syxCore.ts` (Worker のコア。ブロック 1,024 フレーム・先読み 0.1 秒: 鍵を押してから聞こえるまでを短く)・`FmVoiceViewer.tsx` (音色の一覧・オペレータの表・アルゴリズム・鍵盤: ポインタと、鍵にフォーカスがあるときの Enter・Space)。レジストリの行は `syx-dx7` と `syx-tx81z` (どちらも共有の拡張子 `syx` を sniff で取る)。`FmEngineView.voiceBank` を持つ行は、曲の画面 (`FmMusicViewer`) でなく音色の画面になる (`FmMusicSource` が分ける)。プレイヤーには `FmPlayer.input(...)` と `WorkerRequest` の `input` を足した (鍵と音色の選択。ほかのエンジンは無視する)。
+- **サーバー**: `media_types::SHARED` に `syx` の行 (`song_text::looks_like_syx`: ページの sniff と同じ検め)。種類は `Kind::Song`。音色名は `song_text::syx_voice_names` が取り (先頭のメッセージの 10 文字ずつ・読むのは先頭 4,104 バイトまで)、`song_tags` がメモの行 (1 音色 1 行・空の名前は落とす) にして、メタデータと索引に出す。サムネイルは作らない。
+- **試験**: `node --test scripts/fm-audio/syx-test/syx-engine.test.mjs` (39 件: WASM の PCM がネイティブのビルドの PCM と 1 バイトも違わない (`golden-syx.json`)・音の高さ・鍵・状態・断る呼び出し)。ネイティブの ASan+UBSan の fuzz は `scripts/fm-audio/syx-test/native/`:
+
+  ```
+  scripts/fm-audio/syx-test/native/build.sh ~/f14a-work/asan -O1 -g -fsanitize=address,undefined -fno-sanitize=shift-base -fno-sanitize-recover=undefined
+  ~/f14a-work/asan/harness fuzz <0 (DX7) か 1 (OPZ)> <種> 900 structured
+  FM_AUDIO_SYX_UNPATCHED=1 scripts/fm-audio/syx-test/native/build.sh ~/f14a-work/asan-unpatched ...   # パッチ無しの msfa: UBSan が freqlut.cc の移動量を指す
+  node scripts/fm-audio/syx-test/golden-from-native.mjs ~/f14a-work/nat/harness   # golden-syx.json を作り直す (ネイティブの PCM)
+  ```
+
+  ページの側は `FmMusic/__tests__/` の `syxSniff` `syxParse` (構造を意識した fuzz) `syxCore` (本物の WASM) `FmVoiceViewer` `syxSource` `fmVoicesLocales`。実ブラウザは `source-probe.mjs` の節 `syx` (`--only syx`)。**耳では聞いていない** (F13)。
+
 ## リズム音源の代替サンプル (F4)
 
 YM2608 のリズム 6 音 (BD・SD・TOP・HH・TOM・RIM) は、実機では ROM (`ym2608_adpcm_rom.bin`、8192 バイト、ADPCM-A) から鳴ります。**実機の ROM は同梱せず、持ち込みも要求しません。** 代わりに、**自作の波形から作った同じ配置のイメージ** (CC0) を束に入れます。記録 [fm-music-viewer-f4-2026-11-14.md](AI/prs/fm-music-viewer-f4-2026-11-14.md) に、作り方・パラメータ・誤差・試験があります。

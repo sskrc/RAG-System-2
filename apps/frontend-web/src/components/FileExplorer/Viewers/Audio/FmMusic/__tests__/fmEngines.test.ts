@@ -19,8 +19,8 @@ const row = (overrides: Partial<FmEngineRow>): FmEngineRow => ({
 });
 
 describe('the FM engine registry', () => {
-    it('has the PMD, FMP, KSS and MDX engines (KSS twice: MoonBlaster\'s files have a row of their own), and nothing else yet', () => {
-        expect(FM_ENGINES.map((engine) => engine.id)).toEqual(['pmd', 'fmp', 'kss', 'kss-mbm', 'mdx']);
+    it('has the PMD, FMP, KSS, MDX and SysEx engines (KSS twice: MoonBlaster\'s files have a row of their own; the SysEx voices twice: one row for each machine\'s banks), and nothing else yet', () => {
+        expect(FM_ENGINES.map((engine) => engine.id)).toEqual(['pmd', 'fmp', 'kss', 'kss-mbm', 'mdx', 'syx-dx7', 'syx-tx81z']);
         const [pmd] = FM_ENGINES;
         expect(pmd.noticesId).toBe('pmd');
         // .m2 is Macaulay2's source as much as PMD's, .mz and .m are shared too: every PMD extension is taken by the sniff
@@ -36,25 +36,39 @@ describe('the FM engine registry', () => {
         }
     });
 
-    it('has no extension in two rows, and none both exclusive and shared', () => {
+    it('has no extension of its own in two rows, none both exclusive and shared, and a shared one in two rows only when each says by its sniff which files are its own', () => {
         const seen = new Set<string>();
         for (const engine of FM_ENGINES) {
-            for (const extension of [...engine.extensions, ...engine.sharedExtensions]) {
+            for (const extension of engine.extensions) {
                 expect(seen.has(extension), extension).toBe(false);
                 seen.add(extension);
             }
         }
+        const sharedBy = new Map<string, string[]>();
+        for (const engine of FM_ENGINES) {
+            for (const extension of engine.sharedExtensions) {
+                expect(seen.has(extension), extension).toBe(false);
+                sharedBy.set(extension, [...(sharedBy.get(extension) ?? []), engine.id]);
+            }
+        }
+        for (const [extension, ids] of sharedBy) {
+            if (ids.length > 1) {
+                // `.syx`: the DX7's banks and the four-operator machines' banks: the same extension, two engines
+                for (const id of ids) expect(FM_ENGINES.find((engine) => engine.id === id)?.sniff, `${extension} in ${id}`).toBeTypeOf('function');
+            }
+        }
+        expect([...sharedBy].filter(([, ids]) => ids.length > 1)).toEqual([['syx', ['syx-dx7', 'syx-tx81z']]]);
     });
 
     it('does not claim what is not implemented or what is not its to claim', () => {
         const claimed = claimedFmExtensions();
         // the logs (F5), and what other formats own (.pmd is a MikuMikuDance model, .pps a slide show)
         // (.mgs is claimed: MGSDRV is in the KSS engine. .mpk .mbm .opx .bgm are not: their drivers are not in the bundle)
-        for (const extension of ['vgm', 's98', 'mpk', 'mbm', 'opx', 'bgm', 'nsf', 'spc', 'opm', 'syx', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
+        for (const extension of ['vgm', 's98', 'mpk', 'mbm', 'opx', 'bgm', 'nsf', 'spc', 'opm', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
             expect(claimed, extension).not.toContain(extension);
         }
-        expect(claimed.sort()).toEqual(['kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'mz', 'opi', 'ovi', 'ozi']);
-        expect(sharedFmExtensions().sort()).toEqual(['m', 'm2', 'mdx', 'mz']);
+        expect(claimed.sort()).toEqual(['kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'mz', 'opi', 'ovi', 'ozi', 'syx']);
+        expect(sharedFmExtensions().sort()).toEqual(['m', 'm2', 'mdx', 'mz', 'syx']);
     });
 
     it('gives the row for a file by its extension, in any case', () => {

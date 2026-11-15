@@ -750,6 +750,41 @@
             "position": "Order {{order}} / Pattern {{pattern}} / Row {{row}}",
             "songMessage": "Song message"
         },
+        "fmVoices": {
+            "error": {
+                "empty": "This file is empty.",
+                "tooLarge": "This file is too large to be a bank of voices.",
+                "notSyx": "This file has no voice dump of a Yamaha FM synthesizer.",
+                "noVoices": "This file has no voice that could be read."
+            },
+            "problems": "What was not as it should be in the file",
+            "problem": {
+                "bytesBetween": "Bytes that belong to no message (from offset {{offset}}) were skipped.",
+                "cut": "The message at offset {{offset}} is cut short; it was not read.",
+                "tooLong": "The message at offset {{offset}} is longer than a voice dump can be; it was not read.",
+                "length": "The message at offset {{offset}} has a length its format does not have; it was not read.",
+                "format": "The message at offset {{offset}} is not a voice dump this viewer plays; it was not read.",
+                "checksum": "The checksum of the message at offset {{offset}} does not match; its voices are shown all the same.",
+                "otherKind": "The message at offset {{offset}} is for another kind of machine than the first one; it was not read.",
+                "limit": "The file has more messages or voices than the viewer takes; the rest was not read."
+            },
+            "voiceList": "Voices",
+            "bank": "Bank {{n}} (MIDI channel {{channel}})",
+            "checksumBad": "checksum does not match",
+            "unnamed": "(no name)",
+            "voice": "Voice",
+            "warnings": "{{count}} fields were outside their range and were brought into it: {{fields}}",
+            "carriers": "Heard: {{ops}}",
+            "modulation": "Modulation: {{edges}}",
+            "feedbackFrom": "Feedback: {{from}} to {{to}}",
+            "algorithmLabel": "Algorithm {{n}}",
+            "diagramNote4": "In the diagram OP1 to OP4 are the OP4, OP2, OP3 and OP1 of the machine (the order of the dump).",
+            "keyboard": "Keyboard",
+            "keyboardHint": "Press a key to hear the voice (a click or a touch, or Enter and Space on a key that has focus).",
+            "keyboardWaiting": "The voice is being loaded.",
+            "approximate6": "The voices are played by msfa, a model of the DX7: the sound is close to the machine's, not the same.",
+            "approximate4": "The voices are played on a model of the YM2414 (the chip of the TX81Z and DX11). Key velocity sensitivity, the LFO's delay and some other settings are approximated, and the DX21's and the DX100's voices are read as the TX81Z's."
+        },
         "fmMusic": {
             "channels": "Channels",
             "mute": "Mute {{channel}}",

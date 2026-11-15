@@ -14,13 +14,13 @@ const exclusive = [...rust.matchAll(/^\s+song\("([^"]+)"\)/gm)].map((m) => m[1])
 /** The `SHARED` rows whose row is a song: a PMD song, by its first bytes. */
 const shared = [...rust.matchAll(/SharedExt \{ ext: "([^"]+)",[^\n]*row: song\(/g)].map((m) => m[1]);
 
-/** The viewer's shared names that have no sniff on the server yet: not claimed there (MDX is Markdown + JSX too, `.syx` any MIDI dump, `.bgm` is a name games gave to music of every format: the viewer sniffs MuSICA's BSAVE file by its bytes (kssSniff.ts), the server has no such row yet). */
-const NOT_YET_SNIFFED = ['bgm', 'mdx', 'syx'];
+/** The viewer's shared names that have no sniff on the server yet: not claimed there (MDX is Markdown + JSX too, `.bgm` is a name games gave to music of every format: the viewer sniffs MuSICA's BSAVE file by its bytes (kssSniff.ts), the server has no such row yet). */
+const NOT_YET_SNIFFED = ['bgm', 'mdx'];
 
 describe('the server knows the FM-music extensions the viewer opens', () => {
     it('reads the Rust tables (parser health)', () => {
         expect(exclusive).toContain('vgm');
-        expect(shared).toEqual(['m', 'm2', 'mz']);
+        expect(shared).toEqual(['m', 'm2', 'mz', 'syx']);
     });
 
     it('has a song row for every extension the viewer takes by its name', () => {

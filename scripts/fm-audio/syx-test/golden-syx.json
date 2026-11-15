@@ -1,0 +1,54 @@
+{
+  "dx7-sine-a4": {
+    "bytes": 176400,
+    "sha256": "eaf67030378689caecc119f8032476627663c5c45380ea72d40b616b244e6266"
+  },
+  "dx7-epiano": {
+    "bytes": 176400,
+    "sha256": "5d89efd9108df1950e52581abceea3d3f0653577b1b3fb8acd995d4e967aefac"
+  },
+  "dx7-lfo-pitch": {
+    "bytes": 141120,
+    "sha256": "5d5883d83d1164c92a82c16f1df3688180f7dfae558e28ed71e9e785cf7fabdb"
+  },
+  "dx7-top-of-the-table": {
+    "bytes": 32768,
+    "sha256": "cc0c4f3a69ea514efc65a1a07cb1f4ab1724e95d99c3a43e864ad4294f2a792d"
+  },
+  "dx7-velocity-transpose": {
+    "bytes": 141120,
+    "sha256": "7b11328e512a94109eafc20d9fe114fea30e689a09022b12e25e3c7e98f7629e"
+  },
+  "dx7-voice-switch": {
+    "bytes": 65536,
+    "sha256": "77981c3d5dc2ba5c426d180f3b769915992602129cb965a7ad9747cb143ef6e3"
+  },
+  "dx7-sixteen-and-one": {
+    "bytes": 32768,
+    "sha256": "576793906f953942ee5ea5391fa3f55c04d2f1bc9706786f1821781de2f275d9"
+  },
+  "dx7-slot-reuse": {
+    "bytes": 36864,
+    "sha256": "2d7184e13855f7ab6c5c5571c62ed4a4c2589bdbf069b8ab2366b8ac057313e7"
+  },
+  "tx81z-sine-a4": {
+    "bytes": 223720,
+    "sha256": "66b8dbd494358b0e8fb22e01b7434381a19aeb1462f13a60da5fadc9799f381d"
+  },
+  "tx81z-fm-decay": {
+    "bytes": 223720,
+    "sha256": "aba8428cd162fdc3bedd149c8eb8f48db49d36f6cea46be14838f3d73bf440c5"
+  },
+  "tx81z-lfo-fixed": {
+    "bytes": 134232,
+    "sha256": "6ab2f7d81d96f6b27dea168b41da42c8824ba21b3e31766a93a3a95405d86c4b"
+  },
+  "tx81z-velocity-transpose-overflow": {
+    "bytes": 49152,
+    "sha256": "1963149080055ec71f442e384c125bc15c024ca188b48eaa63468ee87fb6fb3e"
+  },
+  "tx81z-edges": {
+    "bytes": 32768,
+    "sha256": "8598ec8af703d11987ea32516e9b2fbb1e3b8a49ec371b3866233fc319d5e897"
+  }
+}

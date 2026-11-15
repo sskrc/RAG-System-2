@@ -16,6 +16,7 @@ import type { FmEngineView } from './fmView';
 import { BGM_SONG_MAX, looksLikeMusica } from './kssSniff';
 import { looksLikeMdx, MDX_SONG_MAX } from './mdxSniff';
 import { looksLikePmd, PMD_SONG_MAX } from './pmdSniff';
+import { looksLikeSyx, SYX_FILE_MAX } from './syxSniff';
 
 /** A file the song may name, and where the engine takes it (PMD: slot 0 the ADPCM bank, 1 and 2 the PPZ8's two PCM banks). */
 export interface CompanionSlotRule {
@@ -142,6 +143,29 @@ export const FM_ENGINES: readonly FmEngineRow[] = [
         // the PDX the song names, by name, without its extension (the engine gives the name as the song wrote it: companions.ts looks for it in the cases)
         companionSlots: [{ slot: 0, extensions: ['PDX'], maxBytes: PDX_MAX_BYTES }],
         load: () => import('./mdxEngineView').then((module) => module.default),
+    },
+    {
+        id: 'syx-dx7',
+        noticesId: 'syx',
+        // `.syx` is every MIDI System Exclusive file there is: the row takes the file when its first message is a voice dump of the DX7 (syxSniff.ts: `F0 43 0n`, any
+        // channel, format 09 or the one-voice 00). It has voices and no song: the screen is the voice viewer (the view's `voiceBank`), and the keys are the notes.
+        extensions: [],
+        sharedExtensions: ['syx'],
+        sniff: (head) => looksLikeSyx(head) === 'dx7',
+        maxSongBytes: SYX_FILE_MAX,
+        companionSlots: [],
+        load: () => import('./syxEngineView').then((module) => module.dx7EngineView),
+    },
+    {
+        id: 'syx-tx81z',
+        noticesId: 'syx',
+        // The same extension, a bulk dump of the four-operator machines (format 04: DX21, DX100, TX81Z, DX11): another synthesizer, another sample rate, another Worker.
+        extensions: [],
+        sharedExtensions: ['syx'],
+        sniff: (head) => looksLikeSyx(head) === 'tx81z',
+        maxSongBytes: SYX_FILE_MAX,
+        companionSlots: [],
+        load: () => import('./syxEngineView').then((module) => module.tx81zEngineView),
     },
 ];
 

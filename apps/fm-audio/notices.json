@@ -201,6 +201,35 @@
         "kss"
       ]
     },
+    "msfa": {
+      "name": "msfa",
+      "repo": "https://github.com/google/music-synthesizer-for-android",
+      "commit": "f67d41d313b7dc85f6fb99e79e515cc9d208cfff",
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2012, 2013 Google Inc.",
+      "license_text": "licenses/Apache-2.0-msfa.txt",
+      "modified": true,
+      "patches": [
+        "patches/msfa-safety.patch"
+      ],
+      "provenance": {
+        "ja": [
+          "msfa (music-synthesizer-for-android) は Google の DX7 のエンジンで、Apache License 2.0 で公開されています (COPYING に原文があり、ソースの先頭にも Copyright 2012 または 2013 Google Inc. の表記があります)。GitHub のリポジトリは 2023-01-27 に所有者がアーカイブしています (読み取り専用)。固定したコミットは最後のコミット (2017-09-12) です。",
+          "この WASM は msfa のうち音色・エンベロープ・6 オペレータの核・表・パッチの展開 (dx7note・env・exp2・fm_core・fm_op_kernel・freqlut・lfo・patch・pitchenv・sin) だけを使います。DX7 の標準のサンプルレートは 49,096 Hz ですが、msfa のエンベロープは 64 サンプルごとに決まった量だけ進む作りなので、msfa の既定の 44,100 Hz で鳴らします。",
+          "msfa の自己評価 (wiki) は、実物の DX7 にできるだけ近づける・エンベロープはほぼビットまで正確な模型、というものです。この束はその音を実機と比べていません。音は実機と同じとは限りません。",
+          "この表示は事実の記述で、許諾を主張するものではありません。"
+        ],
+        "en": [
+          "msfa (music-synthesizer-for-android) is Google's DX7 engine, published under the Apache License 2.0 (COPYING holds the text, and the sources begin with a Copyright 2012 or 2013 Google Inc. notice). The owner archived the GitHub repository on 2023-01-27 (read-only). The pinned commit is the last one (2017-09-12).",
+          "This WASM uses only msfa's voice, envelope, six-operator core, tables and patch unpacking (dx7note, env, exp2, fm_core, fm_op_kernel, freqlut, lfo, patch, pitchenv, sin). The DX7's own sample rate is 49,096 Hz, but msfa's envelopes move a fixed amount for each block of 64 samples, so it is played at msfa's default 44,100 Hz.",
+          "msfa's own wiki says it aims to match a real DX7 as closely as it can, and that its envelope is a nearly bit-exact model. This bundle has not compared its sound with a real DX7. The sound is not necessarily the same as the hardware's.",
+          "This notice is a statement of facts; it claims no permission."
+        ]
+      },
+      "provenance_engines": [
+        "syx"
+      ]
+    },
     "nuked-opm": {
       "name": "Nuked-OPM",
       "repo": "https://github.com/nukeykt/Nuked-OPM",
@@ -210,6 +239,31 @@
       "license_text": "licenses/LGPL-2.1-Nuked-OPM.txt",
       "modified": false,
       "patches": []
+    },
+    "vgm2syx": {
+      "name": "vgm2syx",
+      "repo": "https://github.com/masanaohayashi/vgm2syx",
+      "commit": "ff3f5bd0fa6aff2932caa0459c84e97461012bc5",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 Masanao Takeuchi",
+      "license_text": "licenses/MIT-vgm2syx.txt",
+      "modified": false,
+      "patches": [],
+      "provenance": {
+        "ja": [
+          "vgm2syx は masanaohayashi 氏が公開している、VGM の YM2151 の音色を TX81Z の SysEx のバンクにする変換器で、MIT ライセンスで配布されています (LICENSE の著作権の行は「Copyright (c) 2026 Masanao Takeuchi」)。",
+          "この WASM は vgm2syx のコードをビルドしません。**`wrapper.cpp` の `kLowTl` (TX81Z の出力レベル 0〜19 の TL の表・20 要素) は、vgm2syx.py の `LOW_TL` の表をそのまま取り入れたもの**です (ファームウェアの値で、仕様から導けないため)。4 オペレータの VMEM のバイトの並びも、vgm2syx.py の `wire_record` を読んで事実として書き直しましたが、コードは取り入れていません。周波数比の表 (`kRatio`) は、チップの倍数と第 2 デチューンの比から wrapper.cpp が自分で計算します。",
+          "この表示は事実の記述で、許諾を主張するものではありません。作者には連絡していません。"
+        ],
+        "en": [
+          "vgm2syx is a converter that turns the YM2151 voices of a VGM into SysEx banks of the TX81Z, published by masanaohayashi under the MIT license (the copyright line of its LICENSE is \"Copyright (c) 2026 Masanao Takeuchi\").",
+          "This WASM does not build any code of vgm2syx. **`kLowTl` in `wrapper.cpp` (the TL of the TX81Z's output levels 0 to 19, a table of 20 values) is the table `LOW_TL` of vgm2syx.py taken as it is** (the firmware's values, which no specification gives). The byte layout of the four-operator VMEM was also read from `wire_record` in vgm2syx.py and written again as fact; no code was taken. The table of frequency ratios (`kRatio`) is worked out by wrapper.cpp itself from the chip's multiples and its second detune.",
+          "This notice is a statement of facts; it claims no permission. The author has not been contacted."
+        ]
+      },
+      "provenance_engines": [
+        "syx"
+      ]
     },
     "ymfm": {
       "name": "ymfm",
@@ -348,6 +402,18 @@
       "upstreams": [
         "mdxmini",
         "nuked-opm"
+      ],
+      "modified": true
+    },
+    {
+      "id": "syx",
+      "title": "SysEx の音色 (msfa の DX7 と ymfm の OPZ)",
+      "role": "engine",
+      "license_expression": "Apache-2.0 AND BSD-3-Clause AND MIT",
+      "upstreams": [
+        "msfa",
+        "ymfm",
+        "vgm2syx"
       ],
       "modified": true
     }

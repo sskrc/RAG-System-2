@@ -1,0 +1,130 @@
+/* The voice viewer's own layout; the shell, the bar, the rows and the tables are the shared viewer vocabulary (.vw-*). Plain on purpose: the look is for the person to say. */
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.list {
+  flex: 0 0 12rem;
+  min-height: 0;
+  border-right: 1px solid var(--border-color);
+}
+
+.voices {
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+}
+
+.bank {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.voiceNumber {
+  flex: 0 0 1.75rem;
+  text-align: right;
+}
+
+.detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--text-3);
+}
+
+.note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.warning {
+  margin: 0;
+  font-size: var(--text-2);
+}
+
+.problems {
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  list-style: none;
+  font-size: var(--text-2);
+}
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.table {
+  white-space: nowrap;
+}
+
+.cell {
+  padding: var(--space-1);
+  text-align: right;
+}
+
+/* The keys are laid by the page (each key's left and width are computed from its place); a black key is above the whites. */
+.keyboard {
+  position: relative;
+  height: 7rem;
+  max-width: 36rem;
+  min-width: 18rem;
+  touch-action: none;
+  user-select: none;
+}
+
+.key {
+  position: absolute;
+  top: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+}
+
+.key:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* White keys light and black keys dark in both themes: the colours that stay what they are on a lit panel (the media tokens), not the page's ink. */
+.white {
+  height: 100%;
+  background: var(--on-media-text);
+}
+
+.black {
+  height: 62%;
+  z-index: 1;
+  background: var(--media-ground);
+}
+
+.on {
+  background: var(--accent-solid);
+}
+
+@media (max-width: 768px) {
+  .body {
+    flex-direction: column;
+  }
+
+  .list {
+    flex: 0 0 9rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-color);
+  }
+}

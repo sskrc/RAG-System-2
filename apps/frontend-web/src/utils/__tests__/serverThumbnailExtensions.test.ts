@@ -35,6 +35,7 @@ describe('server thumbnail extensions', () => {
             { kind: 'song', ext: 'm' },
             { kind: 'song', ext: 'm2' },
             { kind: 'song', ext: 'mz' },
+            { kind: 'song', ext: 'syx' },
             { kind: 'video', ext: 'ts' },
         ]);
         // A song is data: the server draws nothing for it (the DRAWN set above has no `song`).

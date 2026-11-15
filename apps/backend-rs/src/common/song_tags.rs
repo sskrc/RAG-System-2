@@ -81,6 +81,9 @@ pub fn read(extension: &str, bytes: &[u8]) -> Option<SongTags> {
     if !song_text::reads_text(extension) {
         return None;
     }
+    if extension.trim_start_matches('.').eq_ignore_ascii_case(song_text::SYX_EXTENSION) {
+        return syx_tags(bytes);
+    }
     let bytes = &bytes[..bytes.len().min(PMD_HEAD_BYTES)];
     // MGS (MGSDRV's) has an extension of its own; its bytes still have to be an MGS song's text block.
     if song_text::is_mgs_extension(extension) {
@@ -92,6 +95,24 @@ pub fn read(extension: &str, bytes: &[u8]) -> Option<SongTags> {
     }
     let lines = song_text::pmd_lines(bytes)?;
     Some(tags_of("pmd", &lines))
+}
+
+/// A SysEx bank's words: the names of its voices (a DX7 or TX81Z voice's name is ten characters of printable ASCII), in the memo, one voice a line; no title.
+/// A name with a byte that is not printable ASCII is read with a space for it (a valid dump has none: its data bytes are seven bits).
+fn syx_tags(bytes: &[u8]) -> Option<SongTags> {
+    let (family, names) = song_text::syx_voice_names(bytes)?;
+    let mut budget = MAX_TOTAL_CHARS;
+    let mut memo = Vec::new();
+    for name in names.iter().take(song_text::MAX_MEMO_LINES) {
+        let text: String = name.iter().map(|&b| if (0x20..=0x7e).contains(&b) { char::from(b) } else { ' ' }).collect();
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() || text.len() > budget {
+            continue;
+        }
+        budget -= text.len();
+        memo.push(text);
+    }
+    Some(SongTags { format: family.format(), memo, ..SongTags::default() })
 }
 
 /// The words of `lines`, decoded as Shift_JIS, kept to the limits.
@@ -367,5 +388,75 @@ mod tests {
         let json: Value = serde_json::from_str(&describe_file("mz", &path).await.unwrap()).unwrap();
         assert_eq!(json["song_tags"]["title"], "A Day at the Beach");
         assert!(describe_file("m", &dir.path().join("none")).await.is_none());
+    }
+
+    #[test]
+    fn a_banks_voice_names_are_its_words() {
+        let mut bank = vec![0xf0, 0x43, 0x00, 0x09, 0x20, 0x00];
+        for voice in 0..32 {
+            let mut v = vec![0u8; 128];
+            let name: &[u8] = match voice {
+                0 => b"E.PIANO 1 ",
+                1 => b"          ",
+                2 => b"A\x00B\x1b\x7fC   ",
+                _ => b"BRASS   1",
+            };
+            v[118..118 + name.len().min(10)].copy_from_slice(&name[..name.len().min(10)]);
+            bank.extend(v);
+        }
+        bank.extend([0, 0xf7]);
+        let tags = read("syx", &bank).unwrap();
+        assert_eq!(tags.format, "syx-dx7");
+        assert!(tags.title.is_empty() && tags.composer.is_empty());
+        // the blank name is left out, a control character is a space, runs of spaces are one
+        assert_eq!(tags.memo[..3], ["E.PIANO 1", "A B C", "BRASS 1"]);
+        assert_eq!(tags.memo.len(), 31);
+        assert_eq!(tags.to_json()["song_tags"]["format"], "syx-dx7");
+        assert!(tags.search_text().starts_with("memo: E.PIANO 1\nmemo: A B C"));
+        // the name is not enough, and the bytes of a text are not a bank
+        assert!(read("m", &bank).is_none() && read("vgm", &bank).is_none());
+        assert!(read("syx", b"just some text").is_none() && read("SYX", b"").is_none());
+        assert!(read("SYX", &bank).is_some());
+        // four operators
+        let mut four = vec![0xf0, 0x43, 0x00, 0x04, 0x20, 0x00];
+        four.extend(vec![0u8; 32 * 128]);
+        four.extend([0, 0xf7]);
+        four[6 + 57..6 + 67].copy_from_slice(b"TX81Z VOX ");
+        assert_eq!(read("syx", &four).unwrap().format, "syx-tx81z");
+        assert_eq!(read("syx", &four).unwrap().memo, ["TX81Z VOX"]);
+    }
+
+    /// Whatever the bytes of a bank are: no panic, and the words stay within their limits.
+    #[test]
+    fn nothing_a_bank_says_panics_or_grows() {
+        let mut state = 0x1234_5678_9abc_def1u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut bank = vec![0xf0, 0x43, 0x00, 0x09, 0x20, 0x00];
+        // seven-bit bytes and a closing F7, so that a bank the reader takes is reached (a byte with the high bit ends a message)
+        bank.extend((0..32 * 128 + 1).map(|_| (next() as u8) & 0x7f));
+        bank.push(0xf7);
+        let mut reached = 0;
+        for _ in 0..4000 {
+            let mut bytes = bank.clone();
+            for _ in 0..next() % 5 {
+                let index = (next() as usize) % 6;
+                bytes[index] = if next() % 2 == 0 { [0xf0, 0x43, 0x00, 0x09, 0x20, 0x00][index] } else { next() as u8 };
+            }
+            if next() % 4 == 0 {
+                bytes.truncate((next() as usize) % (bytes.len() + 1));
+            }
+            if let Some(tags) = read("syx", &bytes) {
+                reached += 1;
+                assert!(tags.memo.len() <= song_text::MAX_MEMO_LINES);
+                assert!(tags.memo.iter().all(|line| line.chars().count() <= 10 && line.chars().all(|c| (' '..='~').contains(&c))));
+                assert!(tags.memo.iter().map(|line| line.chars().count()).sum::<usize>() <= MAX_TOTAL_CHARS);
+            }
+        }
+        assert!(reached > 500, "the fuzz must reach the names: {reached}");
     }
 }

@@ -5,7 +5,7 @@
    A call that the engine refuses throws FmEngineError; a core never returns a
    negative number to its caller. */
 
-import type { FmCoreChoice, FmErrorCode, FmFile, FmMask, FmMeasure, FmSongInfo } from './engine-protocol';
+import type { FmCoreChoice, FmErrorCode, FmFile, FmInput, FmMask, FmMeasure, FmSongInfo } from './engine-protocol';
 
 export class FmEngineError extends Error {
     readonly code: FmErrorCode;
@@ -24,6 +24,11 @@ export interface FmEngineCore {
     readonly renderMaxFrames: number;
     readonly skipMaxFrames: number;
     /**
+     * How far ahead of the sound the session makes blocks, in seconds (absent: AHEAD_SEC, which a song wants and a keyboard does not: a key is
+     * heard after the blocks that are already made).
+     */
+    readonly aheadSec?: number;
+    /**
      * Loads a song, and the files it names, from the start. A load that is refused leaves no
      * song. Loading again is how the song is rewound (the driver writes into the song's own memory).
      * `core`: the chip cores this song (and the ones after) plays on; absent, what is set stays.
@@ -40,5 +45,7 @@ export interface FmEngineCore {
     /** How long the song is, found without making sound and without touching the song that plays. */
     measure(loops: number, maxTicks: number): FmMeasure;
     setMask(mask: FmMask): void;
+    /** A key or a voice, for an engine that plays them (a `.syx`'s voices: syxCore.ts). A call that is out of range throws FmEngineError. */
+    input?(input: FmInput): void;
     unload(): void;
 }

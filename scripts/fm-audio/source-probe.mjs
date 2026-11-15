@@ -5,7 +5,7 @@
 // this player" section reads the bundle's notices (and says it could not when it cannot, and shows a hostile file as text), the viewer
 // holds its layout in a short window and at a phone's width, and a link of one file has no neighbours.
 //
-//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,kss,mdx,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
+//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,kss,mdx,syx,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
 //
 // The app is the app's own Vite dev server (apps/frontend-web, its config, a cache in a temporary directory), and the API is mocked as the e2e
 // scripts mock it (apps/frontend-web/e2e/lib.mjs `mockApi`: every /api request is answered by the probe, nothing is written anywhere). The `relative`
@@ -34,7 +34,8 @@ if (!phase) {
   // the parent: one dev server, a child for each phase
   // the engines the sections open: PMD for all but the MDX and KSS sections, whose engines are their own
   const built = (id) => fs.existsSync(path.join(app, `public/libs/fm-audio/engines/${id}/${id}.wasm`));
-  if ((!only || only.some((section) => section !== 'mdx' && section !== 'kss')) && !built('pmd')) throw new Error('the PMD engine is not built (scripts/fm-audio/build.sh)');
+  if ((!only || only.some((section) => section !== 'mdx' && section !== 'kss' && section !== 'syx')) && !built('pmd')) throw new Error('the PMD engine is not built (scripts/fm-audio/build.sh)');
+  if ((!only || only.includes('syx')) && !built('syx')) throw new Error('the SysEx voice engine is not built (scripts/fm-audio/build.sh syx)');
   if ((!only || only.includes('mdx')) && !built('mdx')) throw new Error('the MDX engine is not built (scripts/fm-audio/build.sh mdx)');
   if ((!only || only.includes('kss')) && !built('kss')) throw new Error('the KSS engine is not built (scripts/fm-audio/build.sh kss)');
   const vite = await import(pathToFileURL(path.join(app, 'node_modules/vite/dist/node/index.js')).href);
@@ -101,12 +102,17 @@ async function page({ list, size = [1440, 1000], mobile = false, holdRom = false
     try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}
     // what the page hands the engine's Worker at each load: the song, the files, the rhythm image (a sum tells which)
     window.__loads = [];
+    // the keys the page gives a voice engine, and the peak of each block it makes (the state's word 6: apps/fm-audio/syx)
+    window.__inputs = [];
+    window.__peaks = [];
     const Original = window.Worker;
     window.Worker = class extends Original {
       constructor(...a) {
         super(...a);
+        this.addEventListener('message', (e) => { const d = e.data; if (d && d.type === 'block' && d.state && d.state.length === 8) window.__peaks.push(d.state[6]); });
         const post = this.postMessage.bind(this);
         this.postMessage = (m, t) => {
+          if (m && m.type === 'input') window.__inputs.push(m.input);
           if (m && m.type === 'load') {
             const rom = m.rhythmRom;
             window.__loads.push({ song: m.song && m.song.length, files: (m.files || []).map((f) => ({ slot: f.slot, bytes: f.bytes.length })), rom: rom === undefined ? 'absent' : rom === null ? null : { length: rom.length, sum: rom.reduce((x, y) => (x + y) % 65521, 0) } });
@@ -338,6 +344,86 @@ if (want('kss')) {
       if (await evaluate(cdp, `!!${CARD}`)) { await close(cdp); await sleep(1200); }
     await sleep(1200);
     }
+    check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 1d. SysEx voices (F14a): a .syx bank opens in the voice viewer, a key gives the engine a note and the engine makes sound, a .syx that is not a voice dump opens as before
+if (want('syx')) {
+  const { dx7Voice, tx81zVoice, bulkDump } = await import(pathToFileURL(path.join(here, 'syx-test/voice-builder.mjs')).href);
+  // a voice that sounds at once and stops at once when the key is let go
+  const sine = (name) => dx7Voice({ name, algorithm: 31, ops: [{ out: 99, rates: [99, 99, 99, 99], levels: [99, 99, 99, 0] }] });
+  const BANK = Buffer.from(bulkDump('dx7', Array.from({ length: 32 }, (_, i) => sine(`VOICE ${i + 1}`))));
+  const FOUR = Buffer.from(bulkDump('tx81z', Array.from({ length: 32 }, (_, i) => tx81zVoice({ name: `TX ${i + 1}`, algorithm: 7, ops: [{ out: 99, rr: 15 }] }))));
+  const EMPTY = Buffer.from([0xf0, 0x43, 0x00, 0x09, 0x20, 0x00, 0xf7]);
+  const LIST = [{ name: 'BANK.SYX', body: BANK }, { name: 'FOUR.SYX', body: FOUR }, { name: 'EMPTY.SYX', body: EMPTY }, { name: 'TEXT.SYX', body: MATLAB }];
+  // each file in a page of its own (a second preview opened from the same page after the first was closed did not open for a shared extension in this probe)
+  let { cdp } = await page({ list: LIST });
+  const fresh = async () => {
+    cdp.close();
+    ({ cdp } = await page({ list: LIST }));
+  };
+  const KEY = (name) => `${CARD}?.querySelector('button[aria-label="${name}"]')`;
+  const NAV = `${CARD}?.querySelectorAll('nav button')`;
+  /** A press and a release of a real mouse button on the middle of an element: the gesture the browser wants for a sound. */
+  const hold = async (selector, ms) => {
+    const at = JSON.parse(await evaluate(cdp, `(() => { const r = ${selector}.getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height * 0.8 }); })()`));
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+    await sleep(ms);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+  };
+  const peaks = () => evaluate(cdp, 'JSON.stringify(window.__peaks)').then(JSON.parse);
+  const inputs = () => evaluate(cdp, 'JSON.stringify(window.__inputs)').then(JSON.parse);
+  try {
+    await evaluate(cdp, 'window.__loads = []');
+    await dblclick(cdp, byText('BANK.SYX'));
+    check('a DX7 bank opens in the voice viewer: the 32 voices are listed by name', await waitFor(cdp, `(${NAV})?.length === 32`, 45000));
+    const state = await text(cdp, '.full-preview-card');
+    check('the first voice is open, with its six operators and the algorithm, and the player section is there', state.includes('VOICE 1') && state.includes('OP6') && state.includes('ALG') && state.includes('このプレイヤーについて'), state.slice(0, 200));
+    check('the keyboard has its keys, and they wait until the engine has the bank', await waitFor(cdp, `${KEY('C2')} && !${KEY('C2')}.disabled`, 30000));
+    const loads = await loadsOf(cdp);
+    check('the bank is given to the engine once, as the file is (4104 bytes), with no file next to it', loads.length === 1 && loads[0].song === 4104 && loads[0].files.length === 0, JSON.stringify(loads));
+    check('nothing sounds and no key is given before the person presses one', (await inputs()).length === 0 && (await peaks()).every((p) => p === 0), JSON.stringify({ inputs: await inputs(), peaks: (await peaks()).slice(-3) }));
+    await hold(KEY('C2'), 900);
+    const given = await inputs();
+    check('a press of the key C2 gives the engine the note 48, and its release lets the note go', given.length === 2 && given[0].kind === 'note-on' && given[0].note === 48 && given[1].kind === 'note-off' && given[1].note === 48, JSON.stringify(given));
+    const after = await peaks();
+    check(`the engine made sound while the key was held${plain ? ' (silent run: the blocks are made all the same)' : ''}`, Math.max(0, ...after) > 1000, `peak ${Math.max(0, ...after)}`);
+    await sleep(1500);
+    const tail = (await peaks()).slice(-3);
+    check('and it is quiet again after the release', tail.length === 3 && tail.every((p) => p === 0), JSON.stringify(tail));
+    // a voice of the list is the voice the engine plays from then on
+    await evaluate(cdp, `${NAV}[4].click()`);
+    await sleep(300);
+    const chosen = (await inputs()).at(-1);
+    check('choosing the fifth voice tells the engine so, and the screen shows it', chosen.kind === 'voice' && chosen.index === 4 && (await text(cdp, '.full-preview-card')).includes('VOICE 5'), JSON.stringify(chosen));
+    await shot(cdp, 'source-syx');
+    await close(cdp);
+    await sleep(1200);
+  } finally { /* the page is kept for the next opens */ }
+  try {
+    // four operators
+    await fresh();
+    await dblclick(cdp, byText('FOUR.SYX'));
+    check('a bank of the four-operator machines opens in the voice viewer, with the diagram of the algorithm', await waitFor(cdp, `(${NAV})?.length === 32 && !!${CARD}.querySelector('svg[role="img"]')`, 45000));
+    check('its keys wait for the engine as well', await waitFor(cdp, `${KEY('C2')} && !${KEY('C2')}.disabled`, 30000));
+    await hold(KEY('A2'), 900);
+    const four = await inputs();
+    const heard = await peaks();
+    check('a press of the key A2 gives the engine the note 57, and the engine makes sound at the chip\'s own rate', four[0]?.kind === 'note-on' && four[0].note === 57 && Math.max(0, ...heard) > 1000, JSON.stringify({ four, peak: Math.max(0, ...heard) }));
+    await close(cdp);
+    await sleep(1200);
+  } finally { /* the page is kept for the next opens */ }
+  try {
+    // a dump with no voice says so, and a .syx that is text is not the viewer's (it opens as before: no FM viewer)
+    await fresh();
+    await dblclick(cdp, byText('EMPTY.SYX'));
+    check('a voice dump with no voice in it says that no voice could be read', await waitFor(cdp, `!!${CARD} && ${CARD}.textContent.includes('読める音色がありません')`, 30000), (await text(cdp, '.full-preview-card').catch(() => '')).slice(0, 120));
+    await close(cdp);
+    await sleep(1200);
+    await dblclick(cdp, byText('TEXT.SYX'));
+    await sleep(3500);
+    check('a .syx that is text is not the voice viewer\'s', !(await evaluate(cdp, `!!(${NAV})?.length`)) && !(await evaluate(cdp, `!!${KEY('C2')}`)), 'TEXT.SYX');
     check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
   } finally { cdp.close(); }
 }

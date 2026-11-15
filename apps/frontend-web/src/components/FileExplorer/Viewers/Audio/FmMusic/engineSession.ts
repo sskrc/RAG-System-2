@@ -93,7 +93,7 @@ export class EngineSession {
         const rate = core.sampleRate;
         this.#tuning = {
             blockFrames: Math.min(BLOCK_FRAMES, core.renderMaxFrames),
-            aheadFrames: Math.round(AHEAD_SEC * rate),
+            aheadFrames: Math.round((core.aheadSec ?? AHEAD_SEC) * rate),
             skipStepFrames: Math.min(Math.round(SKIP_STEP_SEC * rate), core.skipMaxFrames),
             measureMaxTicks: MEASURE_MAX_TICKS,
             ...tuning,
@@ -142,6 +142,15 @@ export class EngineSession {
                 break;
             case 'mask':
                 this.#core.setMask(request.mask);
+                break;
+            case 'input':
+                // a key for a song that is there; a core without keys ignores it. A call the core refuses is a bug of the page's: the session fails as for any call
+                if (!this.#loaded || this.#failed) break;
+                try {
+                    this.#core.input?.(request.input);
+                } catch (error) {
+                    this.#fail(null, error);
+                }
                 break;
             case 'loops':
                 this.#loops = clampLoops(request.loops);

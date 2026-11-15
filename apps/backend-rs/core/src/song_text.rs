@@ -38,7 +38,7 @@ pub const MGS_EXTENSIONS: [&str; 1] = ["mgs"];
 /// the stages that bring their engines.
 pub fn reads_text(extension: &str) -> bool {
     let extension = extension.trim_start_matches('.').to_ascii_lowercase();
-    PMD_EXTENSIONS.contains(&extension.as_str()) || MGS_EXTENSIONS.contains(&extension.as_str())
+    PMD_EXTENSIONS.contains(&extension.as_str()) || MGS_EXTENSIONS.contains(&extension.as_str()) || extension == SYX_EXTENSION
 }
 
 /// Whether the extension is an MGS song's.
@@ -235,6 +235,82 @@ fn string_at(data: &[u8], address: usize) -> Option<&[u8]> {
     let tail = data.get(address..)?;
     let end = tail.iter().position(|&byte| byte == 0)?;
     Some(&tail[..end.min(MAX_LINE_BYTES)])
+}
+
+// ---------------------------------------------------------------- `.syx`: a bank of a Yamaha FM synthesizer's voices
+
+/// `.syx` is the extension of every MIDI System Exclusive file there is; the server claims it only when the first message is a voice dump of the DX7 (six
+/// operators) or of the DX21, TX81Z or DX11 (four): [`looks_like_syx`]. The page's own sniff is `syxSniff.ts`, which this agrees with.
+pub const SYX_EXTENSION: &str = "syx";
+
+/// How many first bytes the sniff and the names are read from: a bulk dump of 32 voices whole (`F0 43 0n 09 20 00`, 4096 bytes, a checksum, `F7`).
+pub const SYX_HEAD_BYTES: usize = 6 + 32 * 128 + 2;
+
+/// The machines whose voices a `.syx` file may hold, as the first message says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyxFamily {
+    /// The DX7: six operators (`09 20 00`, 32 voices; or `00 01 1B`, one voice).
+    Dx7,
+    /// The DX21, DX100, TX81Z and DX11: four operators (`04 20 00` or `04 10 00`, 32 voices).
+    Tx81z,
+}
+
+impl SyxFamily {
+    /// What [`crate::song_text`]'s caller names the format.
+    pub fn format(self) -> &'static str {
+        match self {
+            SyxFamily::Dx7 => "syx-dx7",
+            SyxFamily::Tx81z => "syx-tx81z",
+        }
+    }
+}
+
+const SYX_VOICE_BYTES: usize = 128;
+const SYX_EXPANDED_BYTES: usize = 155;
+const SYX_NAME_BYTES: usize = 10;
+
+/// Which machine's voices the first message of `head` holds: Yamaha's id 0x43, a dump (the high four bits of the next byte are 0, whatever the channel in
+/// the low four), and the format and length bytes of one of the three kinds of dump.
+pub fn syx_family(head: &[u8]) -> Option<SyxFamily> {
+    let header = head.get(..6)?;
+    if header[0] != 0xf0 || header[1] != 0x43 || header[2] & 0xf0 != 0 {
+        return None;
+    }
+    match (header[3], header[4], header[5]) {
+        (0x09, 0x20, 0x00) | (0x00, 0x01, 0x1b) => Some(SyxFamily::Dx7),
+        (0x04, 0x20 | 0x10, 0x00) => Some(SyxFamily::Tx81z),
+        _ => None,
+    }
+}
+
+/// Whether the first bytes of a file are a voice dump of these machines.
+pub fn looks_like_syx(head: &[u8]) -> bool {
+    syx_family(head).is_some()
+}
+
+/// The names of the voices of the first message of `head`, as the file has them (ten bytes each, trailing spaces kept: the caller makes them text). **Only a message the page
+/// would read** (`syxParse.ts`'s rule): its length is the format's (4104 for a bank, 163 for the DX7's one voice), it is closed by an `F7`, and no byte of it between the header and
+/// the `F7` has the high bit (a status byte ends a message). A cut message, a longer one or one with a status byte inside has no names, and nothing is read past the message's end.
+/// The checksum is not looked at: a dump whose sum is wrong is read all the same, by the page as here.
+pub fn syx_voice_names(head: &[u8]) -> Option<(SyxFamily, Vec<[u8; SYX_NAME_BYTES]>)> {
+    let family = syx_family(head)?;
+    let single = family == SyxFamily::Dx7 && head[3] == 0x00;
+    let (voices, stride, name_at, length) = match (family, single) {
+        (SyxFamily::Dx7, true) => (1, SYX_EXPANDED_BYTES, 145, 6 + SYX_EXPANDED_BYTES + 2),
+        (SyxFamily::Dx7, false) => (32, SYX_VOICE_BYTES, 118, SYX_HEAD_BYTES),
+        (SyxFamily::Tx81z, _) => (32, SYX_VOICE_BYTES, 57, SYX_HEAD_BYTES),
+    };
+    let message = head.get(..length)?;
+    if message[length - 1] != 0xf7 || message[1..length - 1].iter().any(|&byte| byte >= 0x80) {
+        return None;
+    }
+    let names = (0..voices)
+        .filter_map(|voice| {
+            let from = 6 + voice * stride + name_at;
+            message[..length - 2].get(from..from + SYX_NAME_BYTES)?.try_into().ok()
+        })
+        .collect();
+    Some((family, names))
 }
 
 #[cfg(test)]
@@ -556,5 +632,132 @@ mod tests {
         assert_eq!(mgs_lines(&long).unwrap().title.map(|title| title.len()), Some(MAX_LINE_BYTES));
         check(&vec![0x1a; PMD_SONG_MAX]);
         check(&vec![b'\r'; PMD_SONG_MAX]);
+    }
+
+    /// A DX7 bulk dump of 32 voices whose names are `NAME 0`..`NAME 31`, on channel `n`.
+    fn dx7_bank(channel: u8) -> Vec<u8> {
+        let mut bytes = vec![0xf0, 0x43, channel, 0x09, 0x20, 0x00];
+        for voice in 0..32 {
+            let mut v = vec![0u8; SYX_VOICE_BYTES];
+            for (i, c) in format!("NAME {voice:<5}").bytes().enumerate() {
+                v[118 + i] = c;
+            }
+            bytes.extend(v);
+        }
+        let sum: u32 = bytes[6..].iter().map(|&b| u32::from(b)).sum();
+        bytes.push((0u32.wrapping_sub(sum) & 0x7f) as u8);
+        bytes.push(0xf7);
+        bytes
+    }
+
+    #[test]
+    fn a_voice_dump_of_a_yamaha_fm_synthesizer_is_told_by_its_header_on_any_channel() {
+        for channel in 0..16u8 {
+            let bank = dx7_bank(channel);
+            assert_eq!(bank.len(), SYX_HEAD_BYTES);
+            assert!(looks_like_syx(&bank) && syx_family(&bank) == Some(SyxFamily::Dx7), "channel {channel}");
+            let mut four = bank.clone();
+            four[3] = 0x04;
+            assert_eq!(syx_family(&four), Some(SyxFamily::Tx81z));
+            four[4] = 0x10;
+            assert_eq!(syx_family(&four), Some(SyxFamily::Tx81z), "the TX81Z manual's byte count");
+        }
+        let single = [0xf0, 0x43, 0x03, 0x00, 0x01, 0x1b];
+        assert_eq!(syx_family(&single), Some(SyxFamily::Dx7));
+        // each header byte changed, a head that is too short, other makers and messages
+        let bank = dx7_bank(0);
+        for (at, value) in [(0usize, 0xf1u8), (1, 0x41), (2, 0x10), (2, 0x20), (3, 0x03), (3, 0x7e), (4, 0x21), (5, 0x01)] {
+            let mut changed = bank.clone();
+            changed[at] = value;
+            assert!(!looks_like_syx(&changed), "byte {at} = {value}");
+        }
+        assert!(!looks_like_syx(&bank[..5]) && !looks_like_syx(&[]) && !looks_like_syx(b"MThd\0\0\0\x06"));
+        let mut four = bank.clone();
+        four[3] = 0x04;
+        four[4] = 0x30;
+        assert!(!looks_like_syx(&four));
+    }
+
+    #[test]
+    fn the_names_of_a_bank_are_the_ten_bytes_each_voice_has_and_no_more_than_the_head_holds() {
+        let bank = dx7_bank(5);
+        let (family, names) = syx_voice_names(&bank).unwrap();
+        assert_eq!(family, SyxFamily::Dx7);
+        assert_eq!(names.len(), 32);
+        assert_eq!(&names[0], b"NAME 0    ");
+        assert_eq!(&names[31], b"NAME 31   ");
+        // only a message the page would read has names: cut, longer, not closed, or with a status byte inside has none, and the sum is not looked at
+        assert!(syx_voice_names(&bank[..6 + 19 * SYX_VOICE_BYTES + 118 + 4]).is_none() && syx_voice_names(&bank[..6]).is_none());
+        assert!(syx_voice_names(&bank[..SYX_HEAD_BYTES - 1]).is_none());
+        let mut longer = bank.clone();
+        longer.insert(SYX_HEAD_BYTES - 1, 0x10);
+        assert!(syx_voice_names(&longer).is_none(), "4105 bytes: longer than a bank");
+        let mut open = bank.clone();
+        open[SYX_HEAD_BYTES - 1] = 0x00;
+        assert!(syx_voice_names(&open).is_none());
+        let mut status = bank.clone();
+        status[500] = 0x90;
+        assert!(syx_voice_names(&status).is_none());
+        let mut sum = bank.clone();
+        sum[SYX_HEAD_BYTES - 2] ^= 0x55;
+        assert_eq!(syx_voice_names(&sum).unwrap().1.len(), 32, "a wrong checksum is read");
+        // a message past the head's first 4104 bytes is not looked at: what follows a bank is not its names
+        let mut two = bank.clone();
+        two.extend(&bank);
+        assert_eq!(syx_voice_names(&two).unwrap().1.len(), 32);
+        // four operators: the name is at 57
+        let mut four = vec![0xf0, 0x43, 0x00, 0x04, 0x20, 0x00];
+        four.extend(vec![0u8; 32 * SYX_VOICE_BYTES]);
+        four.extend([0, 0xf7]);
+        four[6 + 57..6 + 67].copy_from_slice(b"TX VOICE 1");
+        let (family, names) = syx_voice_names(&four).unwrap();
+        assert_eq!((family, &names[0]), (SyxFamily::Tx81z, b"TX VOICE 1"));
+        // one voice of the DX7: the expanded form has the name at 145
+        let mut single = vec![0xf0, 0x43, 0x00, 0x00, 0x01, 0x1b];
+        single.extend(vec![0u8; SYX_EXPANDED_BYTES]);
+        single.extend([0, 0xf7]);
+        single[6 + 145..6 + 155].copy_from_slice(b"ONE VOICE ");
+        assert_eq!(syx_voice_names(&single).unwrap().1, vec![*b"ONE VOICE "]);
+        // a one-voice dump with a byte too many or too few is not read
+        let mut long_single = single.clone();
+        long_single.insert(100, 0);
+        assert!(syx_voice_names(&long_single).is_none() && syx_voice_names(&single[..single.len() - 1]).is_none());
+        assert!(reads_text("syx") && reads_text(".SYX") && reads_text("m") && !reads_text("mdx") && !reads_text("vgm"));
+    }
+
+    /// Whatever the bytes are: no panic, no read past the head. Cuts of a real-shaped bank, random bytes, banks with a few bytes changed, headers at the ends.
+    #[test]
+    fn nothing_a_syx_file_says_panics_or_reads_past_its_head() {
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let bank = dx7_bank(2);
+        let check = |bytes: &[u8]| {
+            let _ = looks_like_syx(bytes);
+            if let Some((_, names)) = syx_voice_names(bytes) {
+                assert!(names.len() <= 32);
+            }
+        };
+        for cut in 0..=bank.len() {
+            check(&bank[..cut]);
+        }
+        for _ in 0..6000 {
+            let length = (next() % 5000) as usize;
+            let bytes: Vec<u8> = (0..length).map(|_| next() as u8).collect();
+            check(&bytes);
+        }
+        for _ in 0..8000 {
+            let mut bytes = bank.clone();
+            for _ in 0..1 + next() % 8 {
+                let index = (next() as usize) % bytes.len().min(32);
+                bytes[index] = next() as u8;
+            }
+            let cut = (next() as usize) % (bytes.len() + 1);
+            check(&bytes[..cut]);
+        }
     }
 }
