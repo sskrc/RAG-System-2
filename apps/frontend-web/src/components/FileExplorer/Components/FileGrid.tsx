@@ -6,7 +6,7 @@ import { isImageFile, isVideoFile, isAudioFile, isExecutableIconFile, formatSize
 import { Thumbnail } from './Thumbnail';
 import { FileIcon } from './FileIcon';
 import { useTranslation } from 'react-i18next';
-import { useEventCallback } from '@sskrc/ui-kit/hooks/useEventCallback';
+import { useEventCallback } from '../../../hooks/useEventCallback';
 import { useFolderDropTargets } from '../utils/useFolderDropTargets';
 import { beginRowDrag } from '../utils/internalRowDrag';
 import { useRowMetrics } from '../utils/useRowWindow';

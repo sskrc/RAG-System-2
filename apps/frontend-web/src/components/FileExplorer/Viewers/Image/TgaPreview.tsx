@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import ImageStage from './ImageStage';
 import styles from './TgaPreview.module.css';
 

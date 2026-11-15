@@ -2,7 +2,7 @@
 import { Profiler, StrictMode, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ShortcutProvider } from '@sskrc/ui-kit/shortcuts';
+import { ShortcutProvider } from '../../../../../../shortcuts';
 import FmMusicViewer from '../FmMusicViewer';
 import { createPmdView } from '../pmdView';
 import { RHYTHM_ROM_SIZE } from '../rhythmRom';

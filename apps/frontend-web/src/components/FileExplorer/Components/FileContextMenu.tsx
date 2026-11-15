@@ -5,7 +5,7 @@ import { Edit2, Info, Share2, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../../../types';
 import styles from './FileContextMenu.module.css';
-import { ShortcutModalScope } from '@sskrc/ui-kit/shortcuts';
+import { ShortcutModalScope } from '../../../shortcuts';
 
 interface FileContextMenuProps {
     file: Inode;

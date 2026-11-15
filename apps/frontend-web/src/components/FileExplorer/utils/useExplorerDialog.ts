@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Inode } from '../../../types';
-import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
+import useEventCallback from '../../../hooks/useEventCallback';
 
 /**
  * The explorer's dialogs, one at a time, and the only place that says which

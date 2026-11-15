@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Folder, File as FileIconLucide, ChevronRight, CornerLeftUp, Lock } from 'lucide-react';
 import { formatSize } from '../../../utils/fileUtils';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../common/StatusPane';
 import styles from './ArchiveViewer.module.css';
 
 export interface ArchiveEntry {

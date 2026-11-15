@@ -4,9 +4,9 @@ import { ArrowLeftRight, Check, ChevronDown, ChevronUp, Copy, Dna, Palette, Pane
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementSize, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { fetchHead } from '../../../../lib/rangeBuffer';
-import { copyTextToClipboard } from '@sskrc/ui-kit/utils/clipboard';
+import { copyTextToClipboard } from '../../../../utils/clipboard';
 import { DEFAULT_LIMITS, SequenceParseError, parseSequenceFile, type Feature, type ParseWarning, type ParsedFile, type SeqRecord } from './sequence/parse';
 import {
     bytesToString, extractSpans, findMotif, reverseComplement, translationTrack, type Alphabet, type Frame, type MotifResult,

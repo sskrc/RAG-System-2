@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { parseVox, voxGridFor, voxPlacements } from './voxParser';
 import styles from './VoxPreview.module.css';

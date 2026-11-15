@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useEventCallback } from '@sskrc/ui-kit/hooks/useEventCallback';
+import { useEventCallback } from './useEventCallback';
 import { apiClient, buildUploadForm, isApiError, apiUrl, routes } from '../lib/api';
 import { chunkInos, copyFailureKey } from './batchCopy';
 import { useTranslation } from 'react-i18next';

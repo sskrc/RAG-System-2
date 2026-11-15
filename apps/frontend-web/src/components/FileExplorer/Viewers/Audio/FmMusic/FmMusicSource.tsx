@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../../common/StatusPane';
 import { apiFetch } from '../../../../../lib/api';
 import { useFileUrls } from '../../Common/ShareContext';
 import { fetchUserRhythmRom, resolveCompanions, type CompanionProblem } from './companions';

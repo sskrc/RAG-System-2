@@ -5,7 +5,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { arrayMax, arrayMin } from '../../../../utils/arrayExtent';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import styles from './HarPreview.module.css';
 
 // Viewer for HTTP Archive (.har) captures: request table with a timing

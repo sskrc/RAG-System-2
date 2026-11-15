@@ -17,7 +17,7 @@ import {
     Zap
 } from 'lucide-react';
 import { apiClient, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
-import { copyTextToClipboard } from '@sskrc/ui-kit/utils/clipboard';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import { buildVersionLabel } from '../../lib/buildVersion';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import { useTranslation } from 'react-i18next';
@@ -124,8 +124,8 @@ const getServicePalette = (state: ServiceState) => {
 };
 
 import StorageTreemap from './StorageTreemap';
-import OverlayScrollbar from '@sskrc/ui-kit/components/OverlayScrollbar';
-import DrawerMenuButton from '@sskrc/ui-kit/components/DrawerMenuButton';
+import OverlayScrollbar from '../common/OverlayScrollbar';
+import DrawerMenuButton from '../common/DrawerMenuButton';
 import styles from './Dashboard.module.css';
 import type { AiStatus } from '@sskrc/chat-types/chatApi';
 import type {

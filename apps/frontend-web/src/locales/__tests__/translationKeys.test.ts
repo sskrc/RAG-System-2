@@ -4,10 +4,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { resources as chat } from '@sskrc/chat-ui/locales';
-import { resources as uiKit } from '@sskrc/ui-kit/locales';
 import en from '../en/translation.json';
 import ja from '../ja/translation.json';
-import { chatDir, kitDir } from '../../__tests__/sourceRoots';
+import { chatDir } from '../../__tests__/sourceRoots';
 
 /**
  * i18n key coverage, enforced instead of documented.
@@ -20,15 +19,14 @@ import { chatDir, kitDir } from '../../__tests__/sourceRoots';
 
 const SRC = join(fileURLToPath(new URL('../../', import.meta.url)));
 /**
- * The kit's and the chat's sources, where the install put the packages: their
- * components ask for keys their own bundles answer.
+ * The app's sources, and the chat's where the install put the package: its
+ * components ask for keys its own bundle answers.
  */
-const KIT_SRC = kitDir;
 const CHAT_SRC = chatDir;
-const SOURCE_ROOTS = [SRC, KIT_SRC, CHAT_SRC];
+const SOURCE_ROOTS = [SRC, CHAT_SRC];
 
-/** A source file as the failure names it: the app's by its path in `src/`, a package's under its name. */
-const nameOf = (root: string, file: string) => (root === SRC ? file.slice(SRC.length) : `${root === KIT_SRC ? 'ui-kit' : 'chat-ui'}/${file.slice(root.length)}`);
+/** A source file as the failure names it: the app's by its path in `src/`, the chat's under its name. */
+const nameOf = (root: string, file: string) => (root === SRC ? file.slice(SRC.length) : `chat-ui/${file.slice(root.length)}`);
 
 /** Every `t('some.key'...)` with a literal key. Template literals are dynamic and skipped. */
 const KEY_CALL = /\bt\(\s*(['"])([A-Za-z0-9_.-]+)\1/g;
@@ -72,9 +70,9 @@ const flatten = (value: unknown, prefix = '', out = new Set<string>()) => {
     return out;
 };
 
-/** The app's catalog with the kit's and the chat's bundles added, as the page has it. */
-const EN = new Set([...flatten(en), ...flatten(uiKit.en), ...flatten(chat.en)]);
-const JA = new Set([...flatten(ja), ...flatten(uiKit.ja), ...flatten(chat.ja)]);
+/** The app's catalog with the chat's bundle added, as the page has it. */
+const EN = new Set([...flatten(en), ...flatten(chat.en)]);
+const JA = new Set([...flatten(ja), ...flatten(chat.ja)]);
 
 describe('translation catalogs', () => {
     it('define every key the source resolves statically', () => {

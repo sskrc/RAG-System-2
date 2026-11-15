@@ -1,12 +1,12 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {  } from '../../lib/api';
-import { useIsMobile } from '@sskrc/ui-kit/hooks/useIsMobile';
-import { useIsCompact } from '@sskrc/ui-kit/hooks/useIsCompact';
-import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import { useIsCompact } from '../../hooks/useIsCompact';
+import useEventCallback from '../../hooks/useEventCallback';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
-import { BREAKPOINT } from '@sskrc/ui-kit/theme/breakpoints';
-import OverlayScrollbar from '@sskrc/ui-kit/components/OverlayScrollbar';
+import { BREAKPOINT } from '../../theme/breakpoints';
+import OverlayScrollbar from '../common/OverlayScrollbar';
 import type { PhotoAsset } from './photoShared';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import PlacesView from './PlacesView';

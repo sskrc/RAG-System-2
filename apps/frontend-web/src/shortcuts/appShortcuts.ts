@@ -1,9 +1,9 @@
-import { registerShortcuts, type ShortcutDefinition } from '@sskrc/ui-kit/shortcuts';
+import { registerShortcuts, type ShortcutDefinition } from '.';
 
 // The web app's keyboard shortcuts: its scopes, the groups of its help sheet
-// and every row below. The kit owns the dispatcher and the rows its own pieces
-// answer to (the sheet's key and Escape for a dialog or a menu,
-// `ui-kit/shortcuts/registry.ts`); this adds the explorer's, the preview's and
+// and every row below. `registry.ts` owns the dispatcher's table and the rows its
+// own pieces answer to (the sheet's key and Escape for a dialog or a menu); this
+// adds the explorer's, the preview's and
 // the players', once, before the first render (`main.tsx` imports this file
 // first). Adding a binding means adding one row to `DEFINITIONS` and one
 // `useShortcuts` entry in the component that owns the action.
@@ -550,7 +550,7 @@ const DEFINITIONS: ShortcutDefinition[] = [
 ];
 
 registerShortcuts({
-    // Consulted from the highest priority downwards; between the kit's `app` (0) and `modal` (40).
+    // Consulted from the highest priority downwards; between `registry.ts`'s `app` (0) and `modal` (40).
     scopes: { explorer: 10, preview: 20, player: 30, fm: 31 },
     groups: [
         { id: 'explorerNav', titleKey: 'shortcuts.groups.explorerNav', fallback: 'ファイル一覧の移動' },

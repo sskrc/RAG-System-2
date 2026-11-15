@@ -4,7 +4,7 @@ import { apiClient, errorMessage, errorStatus, apiUrl, routes } from '../lib/api
 import { motion } from 'framer-motion';
 import { Download, Folder, Lock, AlertCircle, Share2, Loader2, Trash2, Pencil } from 'lucide-react';
 import { formatSize } from '../utils/fileUtils';
-import { useIsMobile } from '@sskrc/ui-kit/hooks/useIsMobile';
+import { useIsMobile } from '../hooks/useIsMobile';
 import { FileList } from '../components/FileExplorer/Components/FileList';
 import { FileGrid } from '../components/FileExplorer/Components/FileGrid';
 import ExplorerToolbar from '../components/FileExplorer/Components/ExplorerToolbar';
@@ -14,7 +14,7 @@ import ConflictModal from '../components/FileExplorer/Modals/ConflictModal';
 import UploadJobMonitor from '../components/UploadJobMonitor';
 import { FileUploadProvider } from '../contexts/FileUploadProvider';
 import { useFileUploadGlobal, type FileWithOrWithoutPath } from '../contexts/FileUploadContext';
-import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
+import useEventCallback from '../hooks/useEventCallback';
 import { isKeyboardEditableTarget } from '../components/FileExplorer/utils/fileNavigator';
 import { useExplorerSelection } from '../components/FileExplorer/utils/useExplorerSelection';
 import { useOsFileDrop } from '../components/FileExplorer/utils/useOsFileDrop';
@@ -31,7 +31,7 @@ import { useExplorerDialog } from '../components/FileExplorer/utils/useExplorerD
 import { usePageStrip } from '../hooks/usePageStrip';
 import { useShowHidden } from '../hooks/useShowHidden';
 import type { Inode } from '../types';
-import { BREAKPOINT } from '@sskrc/ui-kit/theme/breakpoints';
+import { BREAKPOINT } from '../theme/breakpoints';
 import { useOptionalConfig } from '../contexts/ConfigContext';
 import styles from './SharedView.module.css';
 

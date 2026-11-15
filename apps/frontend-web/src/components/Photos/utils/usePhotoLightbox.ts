@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient, apiUrl, routes } from '../../../lib/api';
-import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
+import useEventCallback from '../../../hooks/useEventCallback';
 import { currentUrl, goBack, onHistoryPop } from '../../../router';
 import { readError, type PhotoAsset } from '../photoShared';
 import type { PhotoAssetDetail } from '../photoTypes';

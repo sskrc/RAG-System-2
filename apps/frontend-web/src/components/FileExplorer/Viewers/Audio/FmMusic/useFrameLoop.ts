@@ -6,7 +6,7 @@
    the meters (fmMeter.ts) stop falling. */
 
 import { useEffect, useSyncExternalStore } from 'react';
-import { useEventCallback } from '@sskrc/ui-kit/hooks/useEventCallback';
+import { useEventCallback } from '../../../../../hooks/useEventCallback';
 
 const QUERY = '(prefers-reduced-motion: reduce)';
 

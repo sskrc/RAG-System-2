@@ -5,13 +5,13 @@ import { AlertTriangle, Loader2, Play, Sparkles, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Thumbnail } from '../Components/Thumbnail';
 import { formatSize } from '../../../utils/fileUtils';
-import { useIsMobile } from '@sskrc/ui-kit/hooks/useIsMobile';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import { useUserJobs } from '../../../contexts/UserJobsContext';
 import { canUpscale, useJobCapabilities, type UpscaleModel } from '../../../services/UserJobService';
 import type { Inode } from '../../../types';
 import { errorMessage } from '../../../lib/api';
 import styles from './ImageUpscaleModal.module.css';
-import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '../../../hooks/useModalLayer';
 
 interface ImageUpscaleModalProps {
     isOpen: boolean;

@@ -4,7 +4,7 @@ import { Info } from 'lucide-react';
 import { buildContentUrl } from './fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { fetchHead } from '../../../../lib/rangeBuffer';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import styles from './MediaInfoPanel.module.css';
 
 // Codec/track details for media the browser cannot play, via MediaInfoLib

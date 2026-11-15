@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { apiFetch, apiUrl, routes } from '../../../lib/api';
-import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
+import useEventCallback from '../../../hooks/useEventCallback';
 
 interface RotationSession {
   /** The file the turns were made on: another file starts with none. */

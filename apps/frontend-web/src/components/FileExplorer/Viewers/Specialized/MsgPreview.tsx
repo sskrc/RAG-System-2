@@ -5,7 +5,7 @@ import MsgReader from '@kenjiuno/msgreader';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { buildMailSrcDoc } from '../../../../utils/mailSrcDoc';
 import { OPAQUE_BLOB_TYPE } from '../../../../utils/blobType';
 import styles from './MsgPreview.module.css';

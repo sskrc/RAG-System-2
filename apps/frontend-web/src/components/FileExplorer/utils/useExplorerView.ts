@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Inode } from '../../../types';
-import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
+import useEventCallback from '../../../hooks/useEventCallback';
 
 export interface ExplorerSort {
     key: string;

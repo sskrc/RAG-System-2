@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ExternalServiceId, ExternalServiceState } from '../../config';
-import ServiceUnavailableNotice from '@sskrc/ui-kit/components/ServiceUnavailableNotice';
+import ServiceUnavailableNotice from './ServiceUnavailableNotice';
 
 /**
  * Shown in place of a viewer that needs a third-party host it is not allowed

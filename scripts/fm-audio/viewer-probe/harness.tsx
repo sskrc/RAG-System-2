@@ -5,7 +5,7 @@ import '@app/shortcuts/appShortcuts';
 import '@app/global.css';
 import i18n from '@app/i18n';
 import { createRoot } from 'react-dom/client';
-import { ShortcutProvider } from '@sskrc/ui-kit/shortcuts';
+import { ShortcutProvider } from '@app/shortcuts';
 import FmMusicViewer from '@fm/FmMusicViewer';
 import { createFmEnvironment } from '@fm/fmRuntime';
 import { createPmdView } from '@fm/pmdView';

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle } from 'lucide-react';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { PAPER } from '../Common/viewerPalette';
 import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
 

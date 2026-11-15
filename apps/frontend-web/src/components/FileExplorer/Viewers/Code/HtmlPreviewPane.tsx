@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { inlineHtmlAssets, readBodyUpTo, type InlinedAsset } from '../Common/inlineHtmlAssets';
-import ScriptedPreviewFrame from '@sskrc/ui-kit/components/ScriptedPreviewFrame';
+import ScriptedPreviewFrame from '../../../common/ScriptedPreviewFrame';
 import { withPreviewCsp } from '../../../../utils/htmlPreviewSrcDoc';
 import { apiFetchOptional } from '../../../../lib/api';
 import type { EditorPreviewProps } from './editorPreviews';

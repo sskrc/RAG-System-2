@@ -8,7 +8,7 @@
    focused slider keeps Up and Down for itself (the handlers decline, as the player's volume key does). */
 
 import type { RefObject } from 'react';
-import { useShortcutScope, useShortcuts, type ShortcutHandlerMap } from '@sskrc/ui-kit/shortcuts';
+import { useShortcutScope, useShortcuts, type ShortcutHandlerMap } from '../../../../../shortcuts';
 
 export interface FmShortcutCommands {
     /** A digit key (or `-`) was pressed: mute the channel it names. False: it names none. */

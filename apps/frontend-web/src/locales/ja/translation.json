@@ -722,7 +722,8 @@
             "vocaloidSynthError": "歌声合成を読み込めなかったため、音を出さずにノートだけを表示しています。",
             "synthesizing": "歌声を合成中...",
             "tracks": "トラック",
-            "soundfontFallbackDetail": "内蔵のシンセ音源で再生します。音色は本来のものと異なります。"
+            "soundfontFallbackDetail": "内蔵のシンセ音源で再生します。音色は本来のものと異なります。",
+            "seekPosition": "シーク位置"
         },
         "comic": {
             "noPages": "アーカイブ内に画像が見つかりませんでした",
@@ -1128,7 +1129,9 @@
             "problemLine": "{{line}} 行目",
             "problemBar": "{{voice}} の {{bar}} 小節目",
             "tooLong": "楽譜が長すぎて描けません ({{max}} 字まで)。",
-            "failed": "楽譜を描けませんでした。"
+            "failed": "楽譜を描けませんでした。",
+            "loading": "楽譜を読み込み中...",
+            "loadFailed": "楽譜を読み込めませんでした。"
         },
         "har": {
             "empty": "エントリがありません",
@@ -1830,7 +1833,28 @@
             "speaker": "話者",
             "text": "文",
             "readAll": "すべて読み上げ"
-        }
+        },
+        "markdown": {
+            "mermaidError": "Mermaid のレンダリングエラー",
+            "mermaidLoading": "Mermaid 図をレンダリング中...",
+            "plantUmlError": "PlantUML のレンダリングエラー",
+            "openPlantUml": "PlantUML 図を開く",
+            "plantUmlExternal": "外部の PlantUML サーバーへは、開くまで送りません",
+            "plantUmlAlt": "PlantUML 図",
+            "enlarge": "拡大して表示",
+            "externalImage": "外部の画像。開くまで読み込みません: {{url}}",
+            "mermaidAlt": "Mermaid 図",
+            "copyCode": "コードをコピー"
+        },
+        "zoomIn": "ズームイン",
+        "zoomOut": "ズームアウト",
+        "fitToScreen": "画面に合わせる",
+        "openInNewTab": "新しいタブで開く",
+        "play": "再生",
+        "pause": "一時停止",
+        "loadingPreview": "プレビューを読み込み中...",
+        "mute": "ミュート",
+        "unmute": "ミュート解除"
     },
     "photos": {
         "summary": "メディア {{assetCount}} 件 · 人物 {{peopleCount}} 人 · 類似グループ {{groupCount}} 件",
@@ -2122,7 +2146,12 @@
         "enabled": "有効",
         "disabled": "無効",
         "unknown": "不明",
-        "errorLoadingFile": "ファイルの読み込みエラー"
+        "errorLoadingFile": "ファイルの読み込みエラー",
+        "close": "閉じる",
+        "openMenu": "メニューを開く",
+        "delete": "削除",
+        "cancel": "キャンセル",
+        "save": "保存"
     },
     "hooks": {
         "newFileDefault": "新しいファイル.txt",
@@ -2870,7 +2899,8 @@
         "conversionStartFailed": "変換を開始できませんでした。詳細はコンソールを確認してください。",
         "imageUpscaleStartFailed": "高解像度化を開始できませんでした。詳細はコンソールを確認してください。",
         "failedCount": "{{count}} 件のタスクが失敗しました",
-        "jobGone": "サーバーにこのジョブがありません (再起動などで失われました)"
+        "jobGone": "サーバーにこのジョブがありません (再起動などで失われました)",
+        "cancelled": "キャンセル済み"
     },
     "logs": {
         "title": "システム監査ログ",
@@ -3056,8 +3086,12 @@
             "mapTiles": "地図タイルの配信元",
             "soundfont": "音色データの配信元 (WebAudioFont)",
             "geocoding": "逆ジオコーディングのサーバー",
-            "torrent": "BitTorrent のトラッカー (.torrent が指定するホスト)"
-        }
+            "torrent": "BitTorrent のトラッカー (.torrent が指定するホスト)",
+            "plantuml": "PlantUML の描画サーバー"
+        },
+        "unavailableTitle": "{{service}} に接続できません",
+        "disabledBody": "この機能は外部のホストを必要としますが、管理者が外部サービスへのアクセスを無効にしています。",
+        "unconfiguredBody": "この機能に使う外部サービスの URL が設定されていません。設定画面の「外部サービス」で指定してください。"
     },
     "speech": {
         "read": "読み上げ",
@@ -3076,7 +3110,8 @@
             "explorerView": "表示",
             "preview": "プレビュー",
             "player": "メディア再生",
-            "fm": "FM 音源"
+            "fm": "FM 音源",
+            "global": "全体"
         },
         "keys": {
             "explorerFocusSearch": "ファイル名で検索（ブラウザの検索より優先）",
@@ -3130,8 +3165,12 @@
             "previewRotate": "右 / 左に回転（EXIFも書き換わる）",
             "previewToggleInfo": "メディア情報の開閉",
             "previewDownload": "ダウンロード",
-            "playerTranscript": "文字起こしパネルの開閉"
+            "playerTranscript": "文字起こしパネルの開閉",
+            "shortcutHelp": "ショートカット一覧を表示",
+            "modalClose": "ダイアログを閉じる"
         },
-        "editorNote": "テキストエディタを開いているときは VS Code 準拠のキーが有効です（Ctrl+K Ctrl+S で一覧）。"
+        "editorNote": "テキストエディタを開いているときは VS Code 準拠のキーが有効です（Ctrl+K Ctrl+S で一覧）。",
+        "title": "キーボードショートカット",
+        "subtitle": "有効なキーは画面の状態で切り替わります（プレビュー中はプレビューのキーが優先）。"
     }
 }

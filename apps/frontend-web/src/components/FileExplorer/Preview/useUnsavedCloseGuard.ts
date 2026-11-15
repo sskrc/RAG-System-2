@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
+import useEventCallback from '../../../hooks/useEventCallback';
 
 interface UseUnsavedCloseGuardOptions {
   /** Leaving now would lose an edit. */

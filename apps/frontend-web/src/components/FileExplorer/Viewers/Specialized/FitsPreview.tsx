@@ -6,7 +6,7 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { toScreen, useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import { STAGE } from '../Common/viewerPalette';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { apiFetch } from '../../../../lib/api';
 import { FitsError, defaultHdu, imageShape, parseFits, type FitsFile, type FitsHdu } from './fits/fitsParser';
 import { decodePlane, readPixel, type DecodedPlane } from './fits/fitsImage';

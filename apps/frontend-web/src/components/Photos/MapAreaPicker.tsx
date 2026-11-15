@@ -9,7 +9,7 @@ import './photoMap.skin.css';
 import { useExternalService, useExternalServices } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
 import styles from './MapAreaPicker.module.css';
-import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 export interface GpsBoundsValue {
   min_lat: number;

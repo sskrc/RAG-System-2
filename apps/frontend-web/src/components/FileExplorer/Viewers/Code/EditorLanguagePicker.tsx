@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Check } from 'lucide-react';
 import type { MonacoApi } from './editorShortcuts';
 import styles from './EditorLanguagePicker.module.css';
-import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '../../../../hooks/useModalLayer';
 
 // Monaco's own language metadata type is not reachable through the type
 // re-exports available here, so the shape is declared locally.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
-import { isImeComposing } from '@sskrc/ui-kit/utils/ime';
+import { isImeComposing } from '../utils/ime';
 
 /** Long enough to cover the gap between keys of a word, short enough to feel live. */
 const INPUT_DEBOUNCE_MS = 350;

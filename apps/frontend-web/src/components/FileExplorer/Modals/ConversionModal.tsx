@@ -9,7 +9,7 @@ import { useJobCapabilities, type StartJobRequest } from '../../../services/User
 import { errorMessage } from '../../../lib/api/errors';
 import type { Inode } from '../../../types';
 import styles from './ConversionModal.module.css';
-import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '../../../hooks/useModalLayer';
 import { describeRichMetadata, type RichMetadata } from '../richMetadata';
 import ConversionAdvancedFields from './ConversionAdvancedFields';
 import { useAdvancedConversion } from './useAdvancedConversion';

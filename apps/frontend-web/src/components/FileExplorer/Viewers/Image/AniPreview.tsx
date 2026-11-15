@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import ImageStage from './ImageStage';
 import FramePlaybackControls from './FramePlaybackControls';
 import { ANI_LIMITS, AniFormatError, parseAni, type AniStep } from './aniFormat';

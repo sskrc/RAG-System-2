@@ -6,7 +6,7 @@ import { Terminal, Database, Loader2, AlertCircle } from 'lucide-react';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { formatSize } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { disassembleX86, makeCapstone, parsePeDisasmTarget, readU32, type CapstoneModuleShape } from './peDisasm';
 import styles from './BinaryPreview.module.css';
 

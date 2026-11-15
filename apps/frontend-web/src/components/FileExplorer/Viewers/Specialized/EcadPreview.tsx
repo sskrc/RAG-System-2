@@ -6,7 +6,7 @@ import { createAssetResolver, normalizeChildrenListing } from '../Common/sibling
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { baseName, bbOk, fmt, parseSexpr, type BB } from './ic/kicadSexpr';
 import { footprintBoard, parseFootprintFile, parsePCB, pcbHit, type Footprint, type PcbDoc, type PcbHit } from './ic/kicadPcb';
 import { newSymbolIndex, parseLibLegacy, parseSymLib, symFind, type KiSymbol, type SymbolIndex } from './ic/kicadSym';

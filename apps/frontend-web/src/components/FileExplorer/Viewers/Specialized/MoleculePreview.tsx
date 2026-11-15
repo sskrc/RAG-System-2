@@ -8,7 +8,7 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { createThreeHost, type ThreeHost } from '../Common/threeHost';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import { entryMolecule, LIMITS, MoleculeError, type Bond, type Molecule, type MoleculeFile, type MoleculeFormat } from './molecule/model';
 import { parseMoleculeBytes } from './molecule/parse';

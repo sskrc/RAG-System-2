@@ -13,8 +13,8 @@ import { Play, Pause, CheckCircle2, Circle, Music, Loader2 } from 'lucide-react'
 import { formatMediaTime } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
-import { useOwnedAudioContext } from '@sskrc/ui-kit/hooks/useOwnedAudioContext';
+import StatusPane from '../../../common/StatusPane';
+import { useOwnedAudioContext } from '../../../../hooks/useOwnedAudioContext';
 import styles from './VocaloidPreview.module.css';
 
 interface VocaloidPreviewProps {

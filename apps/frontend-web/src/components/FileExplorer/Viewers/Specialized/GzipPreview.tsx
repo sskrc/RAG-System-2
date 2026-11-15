@@ -7,7 +7,7 @@ import { formatSize, isBrowserViewableImage, isLikelyBinary } from '../../../../
 import { OPAQUE_BLOB_TYPE, rasterImageBlobType, svgDataUrl } from '../../../../utils/blobType';
 import TextEditor from '../Code/TextEditor';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import type { PreviewViewerContext } from '../../Preview/previewTypes';
 import { chooseViewer, resolveViewerProps, type ViewerDefinition } from '../Registry';
 import styles from './GzipPreview.module.css';

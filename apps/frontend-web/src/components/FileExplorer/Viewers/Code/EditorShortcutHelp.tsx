@@ -2,10 +2,10 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, X } from 'lucide-react';
-import { KeyChip } from '@sskrc/ui-kit/shortcuts';
+import { KeyChip } from '../../../../shortcuts';
 import { EDITOR_SHORTCUT_GROUPS, formatShortcutKeys } from './editorShortcuts';
 import styles from './EditorShortcutHelp.module.css';
-import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '../../../../hooks/useModalLayer';
 
 interface EditorShortcutHelpProps {
     isOpen: boolean;

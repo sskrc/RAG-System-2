@@ -2,7 +2,7 @@
 import { StrictMode, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ShortcutProvider } from '@sskrc/ui-kit/shortcuts';
+import { ShortcutProvider } from '../../../../../../shortcuts';
 import { ApiError } from '../../../../../../lib/api/errors';
 import { FmMusicSource } from '../FmMusicSource';
 import type { FmEngineRow } from '../fmEngines';

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, Download } from 'lucide-react';
 import { buildArchiveExtractUrl, buildArchiveListUrl, buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import styles from './EmbeddedImagePreview.module.css';
 
 // Shows the flattened preview image embedded in design/painting app formats.

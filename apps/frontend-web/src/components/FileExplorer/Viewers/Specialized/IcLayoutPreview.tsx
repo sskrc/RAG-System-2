@@ -9,7 +9,7 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import {
     bboxGDS, bucketShapes, buildLayers, flattenGDS, parseGDS, pickDefaultTop, topCells,
     type FlatShape, type GdsLayerInfo, type GdsLibrary,

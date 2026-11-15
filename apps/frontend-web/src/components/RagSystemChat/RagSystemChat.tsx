@@ -1,6 +1,6 @@
 import React from 'react';
 import AIChat from '@sskrc/chat-ui/AIChat';
-import { useTheme } from '@sskrc/ui-kit/theme';
+import { useTheme } from '../../theme';
 import { ChatHostContext } from '@sskrc/chat-ui/chatHost';
 import { ChatTransportContext } from '@sskrc/chat-ui/chatTransport';
 import { ragChatTransport } from './ragChatTransport';

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
+import useEventCallback from '../../hooks/useEventCallback';
 import { goBack, historyMark, markId, onHistoryPop, pushEntry } from '../../router';
 import type { ChatBackLayerProps } from '@sskrc/chat-ui/chatHost';
 

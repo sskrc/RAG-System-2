@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { sanitizeBookSections } from '../../../../utils/bookSanitize';
 import styles from './EbookPreview.module.css';
 

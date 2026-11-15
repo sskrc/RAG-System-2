@@ -1,5 +1,5 @@
 import React from 'react';
-import GrowiMarkdownPreview from '@sskrc/ui-kit/markdown/GrowiMarkdownPreview';
+import GrowiMarkdownPreview from '../../../Markdown/GrowiMarkdownPreview';
 import type { EditorPreviewProps } from './editorPreviews';
 import styles from './PaperMarkdownPreview.module.css';
 

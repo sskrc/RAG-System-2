@@ -11,7 +11,7 @@ import { PAPER, PAPER_TOKENS, STAGE, STAGE_TOKENS, hexToInt } from '../viewerPal
  * A copy nobody checks drifts, and this one drifts invisibly: a document
  * rendered in a sandboxed frame would simply be a slightly different white
  * from the page it is embedded in, which reads as a rendering quirk rather
- * than as a stale constant. So the values are read back out of the global sheet (the kit's tokens).
+ * than as a stale constant. So the values are read back out of the global sheet (`styles/tokens.css`).
  */
 
 const css = pageCss()

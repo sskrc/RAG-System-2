@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import LayerTree from './LayerTree';
 import LayeredImageShell from './LayeredImageShell';
 import { useFileUrls } from '../Common/ShareContext';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { buildPsdLayerTree, composePsd, type PsdLayerNode as LayerNode } from './psdComposite';
 import styles from './PsdPreview.module.css';
 

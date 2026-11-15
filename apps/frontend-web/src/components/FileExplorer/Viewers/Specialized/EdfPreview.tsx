@@ -7,7 +7,7 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { attachCanvasGestures } from '../Common/canvasGestures';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import {
     EdfError, formatClock, formatDate, gapsInWindow, openEdf, prettyUnit, startSecondOfDay,

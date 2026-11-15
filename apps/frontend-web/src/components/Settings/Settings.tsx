@@ -5,16 +5,16 @@ import { useTranslation } from 'react-i18next';
 import { useUser } from '../UserContext';
 import { useShowHidden } from '../../hooks/useShowHidden';
 import { useNetworkSpeed } from './useNetworkSpeed';
-import { useIsMobile } from '@sskrc/ui-kit/hooks/useIsMobile';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import i18n, { setOwnUiLanguage, type UiLanguage } from '../../i18n';
 import AclEditor from '../FileExplorer/Modals/AclEditor';
 import EnableSmbModal from './EnableSmbModal';
 import UnifiedConfigForm from '../Config/UnifiedConfigForm';
-import OverlayScrollbar from '@sskrc/ui-kit/components/OverlayScrollbar';
+import OverlayScrollbar from '../common/OverlayScrollbar';
 import type { UnifiedConfig } from '../../types/config';
-import { THEME_PREFERENCES, useTheme, type ThemePreference } from '@sskrc/ui-kit/theme';
+import { THEME_PREFERENCES, useTheme, type ThemePreference } from '../../theme';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
-import { useShortcutHelp } from '@sskrc/ui-kit/shortcuts';
+import { useShortcutHelp } from '../../shortcuts';
 
 /**
  * Partial on purpose: the picker maps over THEME_PREFERENCES, which is derived
@@ -37,10 +37,10 @@ const THEME_FALLBACK_LABELS: Partial<Record<ThemePreference, string>> = {
 const themeLabel = (option: ThemePreference): string =>
   THEME_FALLBACK_LABELS[option] ?? option.charAt(0).toUpperCase() + option.slice(1);
 import { describeSettingErrors, getRuntimeConfig, saveRuntimeConfig, settingErrorsOf } from '../../services/configService';
-import { copyTextToClipboard } from '@sskrc/ui-kit/utils/clipboard';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import styles from './Settings.module.css';
-import DrawerMenuButton from '@sskrc/ui-kit/components/DrawerMenuButton';
-import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
+import DrawerMenuButton from '../common/DrawerMenuButton';
+import { useModalLayer } from '../../hooks/useModalLayer';
 import { openTab } from '../../router';
 
 interface SettingsProps {

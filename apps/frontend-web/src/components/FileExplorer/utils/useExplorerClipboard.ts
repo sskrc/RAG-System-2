@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Inode } from '../../../types';
-import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
-import { copyTextToClipboard } from '@sskrc/ui-kit/utils/clipboard';
-import type { ShortcutScopeHandle } from '@sskrc/ui-kit/shortcuts';
+import useEventCallback from '../../../hooks/useEventCallback';
+import { copyTextToClipboard } from '../../../utils/clipboard';
+import type { ShortcutScopeHandle } from '../../../shortcuts';
 import { collectClipboardUploads } from './directoryHandles';
 import { isKeyboardEditableTarget } from './fileNavigator';
 

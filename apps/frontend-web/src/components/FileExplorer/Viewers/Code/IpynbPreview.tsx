@@ -3,9 +3,9 @@ import Editor from '@monaco-editor/react';
 // Before any <Editor>: Monaco from this build, not a CDN.
 import '../../../../lib/monacoLoader';
 import { useTranslation } from 'react-i18next';
-import GrowiMarkdownPreview from '@sskrc/ui-kit/markdown/GrowiMarkdownPreview';
+import GrowiMarkdownPreview from '../../../Markdown/GrowiMarkdownPreview';
 import { createAssetResolver } from '../Common/siblings';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { useFileUrls } from '../Common/ShareContext';
 import { PAPER } from '../Common/viewerPalette';
 import { apiFetch } from '../../../../lib/api';

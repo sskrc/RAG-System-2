@@ -2,7 +2,7 @@ import React, { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, Layers, Maximize2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { NARROW_BREAKPOINT, useElementSize, usePanelOpen } from '../Common/useElementWidth';
-import { useStagePanZoom } from '@sskrc/ui-kit/hooks/useStagePanZoom';
+import { useStagePanZoom } from '../../../../hooks/useStagePanZoom';
 import styles from './LayeredImageShell.module.css';
 
 // The frame the layered-image viewers (PSD, XCF) share: the composite on a

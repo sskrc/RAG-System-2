@@ -12,10 +12,10 @@ import { chooseViewer } from './Viewers/Registry';
 import { EmulatorFrame } from './Viewers/Common/EmulatorFrame';
 import { toFiniteNumber } from './utils/ocrRegions';
 import ErrorBoundary from '../common/ErrorBoundary';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../common/StatusPane';
 import ZoomablePreviewImage from './ZoomablePreviewImage';
 import { ShareProvider } from './Viewers/Common/ShareProvider';
-import { useShortcutScope, useShortcuts } from '@sskrc/ui-kit/shortcuts';
+import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
 import {
     formatSize, isTextFile, isImageFile,
@@ -24,7 +24,7 @@ import {
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
 import { apiUrl, routes } from '../../lib/api';
-import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '../../hooks/useModalLayer';
 import { useApiResource } from '../../hooks/useApiResource';
 import { usePreviewFaceActions } from './Preview/usePreviewFaceActions';
 import { previewEndpoint, type PreviewEndpointKind } from './Preview/previewEndpoint';

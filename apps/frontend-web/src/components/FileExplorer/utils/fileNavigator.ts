@@ -1,7 +1,7 @@
 import React from 'react';
 import type { Inode } from '../../../types';
-import { KEYBOARD_INTERACTIVE_SELECTOR, isKeyboardEditableTarget } from '@sskrc/ui-kit/shortcuts/editableTarget';
-import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
+import { KEYBOARD_INTERACTIVE_SELECTOR, isKeyboardEditableTarget } from '../../../shortcuts/editableTarget';
+import useEventCallback from '../../../hooks/useEventCallback';
 
 // The check itself lives in `shortcuts/editableTarget.ts` so the dispatcher and
 // the navigator can never disagree about who owns a key. Re-exported here for

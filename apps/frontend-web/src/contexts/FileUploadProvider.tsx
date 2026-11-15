@@ -1,7 +1,7 @@
 import React, { useState, useCallback, type ReactNode } from 'react';
 import { apiClient, buildUploadForm, errorStatus, isAbortLike, apiUrl, routes } from '../lib/api';
 import type { Inode } from '../types';
-import { randomUUID } from '@sskrc/ui-kit/utils/randomId';
+import { randomUUID } from '../utils/randomId';
 import {
     FileUploadContext,
     type ConflictInfo,

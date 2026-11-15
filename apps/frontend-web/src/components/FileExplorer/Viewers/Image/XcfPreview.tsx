@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import LayerTree from './LayerTree';
 import LayeredImageShell from './LayeredImageShell';
 import { useFileUrls } from '../Common/ShareContext';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { renderXcfLayers } from './xcfRender';
 import styles from './XcfPreview.module.css';
 

@@ -1,8 +1,8 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
-import SelectMenu from '@sskrc/ui-kit/components/SelectMenu';
-import type { SelectMenuOption } from '@sskrc/ui-kit/components/SelectMenu';
+import SelectMenu from '../../common/SelectMenu';
+import type { SelectMenuOption } from '../../common/SelectMenu';
 import type { AiAssignments, Purpose } from '../../../types/settings.generated';
 import type { AiBackendsReport } from '../../../types/api.generated';
 import { assignChat, assignModels, captionChoice, chatChoice, choicesFor, routerAway, translationChoice } from '../aiAssignments';

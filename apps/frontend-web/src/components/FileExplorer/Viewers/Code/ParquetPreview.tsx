@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Table2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import type { ParquetSource } from './parquetSource';
 import styles from './ParquetPreview.module.css';
 

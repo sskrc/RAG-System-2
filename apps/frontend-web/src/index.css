@@ -1,8 +1,10 @@
 @import "./widgets.css";
 @import "./viewers.css";
 @import "./styles/chatTheme.css";
-@import "@sskrc/ui-kit/styles/index.css";
-@import "@sskrc/ui-kit/styles/shell.css";
+@import "./styles/markdown.css";
+@import "./styles/tokens.css";
+@import "./styles/base.css";
+@import "./styles/shell.css";
 
 /**
  * Pointer feedback, for every control rather than only the ones that carry a

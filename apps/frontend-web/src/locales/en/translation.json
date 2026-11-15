@@ -722,7 +722,8 @@
             "vocaloidSynthError": "Voice synthesis could not be loaded; the notes are shown without sound.",
             "synthesizing": "Synthesizing...",
             "tracks": "Tracks",
-            "soundfontFallbackDetail": "Playing back with the built-in synth voices instead. The instruments will not sound as intended."
+            "soundfontFallbackDetail": "Playing back with the built-in synth voices instead. The instruments will not sound as intended.",
+            "seekPosition": "Seek position"
         },
         "comic": {
             "noPages": "No images were found inside the archive",
@@ -1128,7 +1129,9 @@
             "problemLine": "Line {{line}}",
             "problemBar": "{{voice}}, bar {{bar}}",
             "tooLong": "The score is too long to draw (at most {{max}} characters).",
-            "failed": "Could not draw the score."
+            "failed": "Could not draw the score.",
+            "loading": "Loading score...",
+            "loadFailed": "Could not load the score."
         },
         "har": {
             "empty": "No entries",
@@ -1830,7 +1833,28 @@
             "speaker": "Speaker",
             "text": "Sentence",
             "readAll": "Read all aloud"
-        }
+        },
+        "markdown": {
+            "mermaidError": "Mermaid render error",
+            "mermaidLoading": "Rendering Mermaid diagram...",
+            "plantUmlError": "PlantUML render error",
+            "openPlantUml": "Open PlantUML diagram",
+            "plantUmlExternal": "Not sent to the external PlantUML server until opened",
+            "plantUmlAlt": "PlantUML diagram",
+            "enlarge": "Enlarge",
+            "externalImage": "External image, not loaded until opened: {{url}}",
+            "mermaidAlt": "Mermaid diagram",
+            "copyCode": "Copy code"
+        },
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out",
+        "fitToScreen": "Fit to screen",
+        "openInNewTab": "Open in New Tab",
+        "play": "Play",
+        "pause": "Pause",
+        "loadingPreview": "Loading preview...",
+        "mute": "Mute",
+        "unmute": "Unmute"
     },
     "photos": {
         "summary": "{{assetCount}} media · {{peopleCount}} people · {{groupCount}} similar groups",
@@ -2122,7 +2146,12 @@
         "enabled": "Enabled",
         "disabled": "Disabled",
         "unknown": "Unknown",
-        "errorLoadingFile": "Error loading file"
+        "errorLoadingFile": "Error loading file",
+        "close": "Close",
+        "openMenu": "Open menu",
+        "delete": "Delete",
+        "cancel": "Cancel",
+        "save": "Save"
     },
     "hooks": {
         "newFileDefault": "New File.txt",
@@ -2870,7 +2899,8 @@
         "conversionStartFailed": "Failed to start conversion. Check console for details.",
         "imageUpscaleStartFailed": "Failed to start upscaling. Check console for details.",
         "failedCount": "{{count}} task(s) failed",
-        "jobGone": "The server no longer has this job (it may have restarted)"
+        "jobGone": "The server no longer has this job (it may have restarted)",
+        "cancelled": "Cancelled"
     },
     "logs": {
         "title": "System Audit Logs",
@@ -3056,8 +3086,12 @@
             "mapTiles": "the map tile provider",
             "soundfont": "the instrument data host (WebAudioFont)",
             "geocoding": "the reverse geocoding server",
-            "torrent": "the BitTorrent trackers a .torrent names"
-        }
+            "torrent": "the BitTorrent trackers a .torrent names",
+            "plantuml": "a PlantUML rendering server"
+        },
+        "unavailableTitle": "Cannot reach {{service}}",
+        "disabledBody": "This feature needs a host outside this system, and your administrator has turned external service access off.",
+        "unconfiguredBody": "No URL is configured for the external service this feature uses. Set one under \"External services\" in Settings."
     },
     "speech": {
         "read": "Read aloud",
@@ -3076,7 +3110,8 @@
             "explorerView": "View",
             "preview": "Preview",
             "player": "Media playback",
-            "fm": "FM music"
+            "fm": "FM music",
+            "global": "Global"
         },
         "keys": {
             "explorerFocusSearch": "Search by file name (takes over from find-in-page)",
@@ -3130,8 +3165,12 @@
             "previewRotate": "Rotate right / left (rewrites the EXIF tag too)",
             "previewToggleInfo": "Toggle the media info panel",
             "previewDownload": "Download",
-            "playerTranscript": "Toggle the transcript panel"
+            "playerTranscript": "Toggle the transcript panel",
+            "shortcutHelp": "Show keyboard shortcuts",
+            "modalClose": "Close the dialog"
         },
-        "editorNote": "While a text editor is open, its VS Code compatible bindings apply instead (Ctrl+K Ctrl+S lists them)."
+        "editorNote": "While a text editor is open, its VS Code compatible bindings apply instead (Ctrl+K Ctrl+S lists them).",
+        "title": "Keyboard shortcuts",
+        "subtitle": "Which keys are live depends on what is on screen -- an open preview takes precedence over the file list."
     }
 }

@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import * as TOML from 'smol-toml';
 import yaml from 'js-yaml';
 import JSON5 from 'json5';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import type { EditorPreviewProps } from './editorPreviews';
 import styles from './StructurePreview.module.css';
 

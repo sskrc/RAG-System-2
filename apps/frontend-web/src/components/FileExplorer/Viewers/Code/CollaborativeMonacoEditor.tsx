@@ -3,7 +3,7 @@ import Editor, { type OnMount } from '@monaco-editor/react';
 import { MonacoBinding } from 'y-monaco';
 import * as Y from 'yjs';
 import { MONACO_THEME } from '../Common/viewerPalette';
-import { schemeOfTheme, useTheme } from '@sskrc/ui-kit/theme';
+import { schemeOfTheme, useTheme } from '../../../../theme';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../../../UserContext';
 import { EDITOR_FONT_SIZE_DEFAULT } from './editorShortcuts';

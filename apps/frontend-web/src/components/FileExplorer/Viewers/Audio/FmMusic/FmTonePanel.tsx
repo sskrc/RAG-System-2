@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, Download } from 'lucide-react';
-import { copyTextToClipboard } from '@sskrc/ui-kit/utils/clipboard';
+import { copyTextToClipboard } from '../../../../../utils/clipboard';
 import FmAlgorithmDiagram from './FmAlgorithmDiagram';
 import { algorithmOf } from './fmAlgorithms';
 import { oneLine, savedStem, saveText } from './saveFile';

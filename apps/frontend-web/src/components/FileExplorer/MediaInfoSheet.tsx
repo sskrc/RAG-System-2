@@ -20,7 +20,7 @@ import {
     UserRoundX,
     X,
 } from 'lucide-react';
-import { ShortcutModalScope } from '@sskrc/ui-kit/shortcuts';
+import { ShortcutModalScope } from '../../shortcuts';
 import { useTranslation } from 'react-i18next';
 import type { PhotoAssetDetail, PhotoFace, PhotoPerson } from '../Photos/photoTypes';
 import { useViewportMetrics } from '../../hooks/useViewportMetrics';
@@ -30,10 +30,10 @@ import { apiUrl, routes } from '../../lib/api';
 import { displayedOrientation } from './utils/photoOrientation';
 import { useExternalService } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
-import { BREAKPOINT } from '@sskrc/ui-kit/theme/breakpoints';
+import { BREAKPOINT } from '../../theme/breakpoints';
 import styles from './MediaInfoSheet.module.css';
 import { describeRichMetadata, formatAperture, formatExposure, formatFocalLength, type RichMetadata } from './richMetadata';
-import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
 

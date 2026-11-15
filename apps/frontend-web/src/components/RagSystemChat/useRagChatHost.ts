@@ -1,5 +1,5 @@
 import { createElement, useContext, useMemo, type ComponentType } from 'react';
-import { PlantUmlServerContext } from '@sskrc/ui-kit/markdown/plantUmlServer';
+import { PlantUmlServerContext } from '../Markdown/plantUmlServer';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUserJobs } from '../../contexts/UserJobsContext';
 import { pollFailureIsFinal } from '../../contexts/jobOutcome';

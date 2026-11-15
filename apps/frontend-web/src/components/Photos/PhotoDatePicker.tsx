@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { addCalendarMonths, calendarDaysForMonth, dateToInputValue, formatLocalizedDate, parseDateInputValue } from './photoGallery';
 import { useTranslation } from 'react-i18next';
 import styles from './PhotoDatePicker.module.css';
-import { ShortcutModalScope } from '@sskrc/ui-kit/shortcuts';
+import { ShortcutModalScope } from '../../shortcuts';
 
 /**
  * Two-month range picker for the gallery's date filter.

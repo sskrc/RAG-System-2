@@ -5,7 +5,7 @@ import { gzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import GzipPreview from '../GzipPreview';
-import GrowiMarkdownPreview from '@sskrc/ui-kit/markdown/GrowiMarkdownPreview';
+import GrowiMarkdownPreview from '../../../../Markdown/GrowiMarkdownPreview';
 import { createAssetResolver } from '../../Common/siblings';
 
 // security-review-fixes-2026-10-12.md SE-8: the text GzipPreview hands to TextEditor

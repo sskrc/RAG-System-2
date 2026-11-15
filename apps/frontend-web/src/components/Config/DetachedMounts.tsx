@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Cloud, Folder, Trash2, Unplug } from 'lucide-react';
 import { apiClient, errorMessage, apiUrl, routes } from '../../lib/api';
-import ConfirmDialog from '@sskrc/ui-kit/components/ConfirmDialog';
+import ConfirmDialog from '../common/ConfirmDialog';
 import styles from './DetachedMounts.module.css';
 
 /** One external mount, as `GET /api/fs/admin/mounts` lists it. */

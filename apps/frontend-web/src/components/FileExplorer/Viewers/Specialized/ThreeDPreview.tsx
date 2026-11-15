@@ -14,7 +14,7 @@ import { apiFetch } from '../../../../lib/api';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { disposeObject3D } from '../Common/disposeThreeScene';
 import { createThreeHost } from '../Common/threeHost';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import styles from './ThreeDPreview.module.css';
 
 interface ThreeDPreviewProps {

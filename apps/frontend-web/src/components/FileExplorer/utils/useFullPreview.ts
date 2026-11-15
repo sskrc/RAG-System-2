@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import type { Inode } from '../../../types';
-import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
+import useEventCallback from '../../../hooks/useEventCallback';
 import { currentUrl, goBack, replaceEntry } from '../../../router';
 import type { OpenAs } from '../Preview/archiveRoute';
 import {

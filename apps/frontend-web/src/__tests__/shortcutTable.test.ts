@@ -7,17 +7,16 @@ import {
     type ScopeRecord,
     type ShortcutHandlerMap,
     type ShortcutScopeName,
-} from '@sskrc/ui-kit/shortcuts';
+} from '../shortcuts';
 import { resources as chat } from '@sskrc/chat-ui/locales';
-import { resources as kit } from '@sskrc/ui-kit/locales';
 import '../shortcuts/appShortcuts';
 import en from '../locales/en/translation.json';
 import ja from '../locales/ja/translation.json';
 
 /**
  * The web app's own keyboard table (`shortcuts/appShortcuts.ts`) as the page
- * has it with the kit's: what the dispatcher does with its rows. The rules of
- * the dispatcher are the kit's tests (with a table of their own); these are the
+ * has it with the registry's own rows: what the dispatcher does with its rows. The rules of
+ * the dispatcher are `shortcuts/__tests__/dispatch.test.ts`; these are the
  * rows that hold the app's decisions (the editor keeps its own chords, Ctrl+L
  * is the chat inside the editor too).
  */
@@ -148,7 +147,7 @@ describe('the table', () => {
 
     it('is named in both languages: every group, every row and the sheet\'s note', () => {
         const has = (tree: unknown, key: string) => key.split('.').reduce<unknown>((node, part) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined), tree) !== undefined;
-        const catalogs = { en: [en, kit.en, chat.en], ja: [ja, kit.ja, chat.ja] };
+        const catalogs = { en: [en, chat.en], ja: [ja, chat.ja] };
         const keys = [...shortcutGroups().map((group) => group.titleKey), ...shortcutDefinitions().map((row) => row.labelKey), 'shortcuts.editorNote'];
         const missing = Object.entries(catalogs).flatMap(([language, trees]) => keys.filter((key) => !trees.some((tree) => has(tree, key))).map((key) => `${key} (${language})`));
         expect(missing).toEqual([]);

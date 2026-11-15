@@ -6,11 +6,11 @@ import { useUserJobs } from '../../contexts/UserJobsContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
 import { useShowHidden } from '../../hooks/useShowHidden';
-import { useIsMobile } from '@sskrc/ui-kit/hooks/useIsMobile';
-import { useEventCallback } from '@sskrc/ui-kit/hooks/useEventCallback';
-import { useShortcutScope, useShortcuts } from '@sskrc/ui-kit/shortcuts';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import { useEventCallback } from '../../hooks/useEventCallback';
+import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { goBack as historyBack, goForward as historyForward } from '../../router';
-import { BREAKPOINT } from '@sskrc/ui-kit/theme/breakpoints';
+import { BREAKPOINT } from '../../theme/breakpoints';
 import type { Inode } from '../../types';
 
 import FileList from './Components/FileList';

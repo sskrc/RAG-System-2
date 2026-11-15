@@ -11,7 +11,7 @@ import { UtaformatixProcessor, JapaneseLyricsType } from '../../../lib/utaformat
 import type { ReplacementRule } from '../../../lib/utaformatix-core/UtaformatixProcessor';
 import { PhonemeMappingPresets } from '../../../lib/utaformatix-core/PhonemeMappingPresets';
 import styles from './UtaformatixModal.module.css';
-import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '../../../hooks/useModalLayer';
 
 
 interface UtaformatixModalProps {

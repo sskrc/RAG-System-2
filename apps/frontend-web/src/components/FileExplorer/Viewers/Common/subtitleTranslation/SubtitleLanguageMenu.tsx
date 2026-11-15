@@ -1,7 +1,7 @@
 import React from 'react';
 import { Languages } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import SelectMenu, { type SelectMenuOption } from '@sskrc/ui-kit/components/SelectMenu';
+import SelectMenu, { type SelectMenuOption } from '../../../../common/SelectMenu';
 import { SUBTITLE_LANGUAGES } from './subtitleLanguages';
 import styles from './SubtitleLanguageMenu.module.css';
 

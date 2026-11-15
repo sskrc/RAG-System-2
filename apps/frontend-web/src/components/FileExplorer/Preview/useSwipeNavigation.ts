@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useRef } from 'react';
-import useEventCallback from '@sskrc/ui-kit/hooks/useEventCallback';
-import { below } from '@sskrc/ui-kit/theme/breakpoints';
+import useEventCallback from '../../../hooks/useEventCallback';
+import { below } from '../../../theme/breakpoints';
 import { isPreviewGestureIgnored } from './useInlineMediaPage';
 
 const SWIPE_NAV_MEDIA_QUERY = below('COMPACT');

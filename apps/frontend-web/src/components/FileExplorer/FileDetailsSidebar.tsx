@@ -13,14 +13,14 @@ import { formatSize, isUtaformatixSupported, isMidiFile, isWebPublishable } from
 import { canOpenAsEmulator, routeArchive } from './Preview/archiveRoute';
 import { canSeparate, canUpscale, conversionMediaType, useJobCapabilities } from '../../services/UserJobService';
 import { apiClient, errorMessage, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
-import { copyTextToClipboard } from '@sskrc/ui-kit/utils/clipboard';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import PublishModal from './Modals/PublishModal';
 import PublishDeleteConfirmModal from './Modals/PublishDeleteConfirmModal';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useApiResource } from '../../hooks/useApiResource';
 import styles from './FileDetailsSidebar.module.css';
 import { describeRichMetadata, type RichMetadata } from './richMetadata';
-import OverlayScrollbar from '@sskrc/ui-kit/components/OverlayScrollbar';
+import OverlayScrollbar from '../common/OverlayScrollbar';
 
 interface FileDetailsSidebarProps {
     selectedFiles: Inode[];

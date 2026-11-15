@@ -4,7 +4,7 @@ import { Loader2, Music2, Pause, Play, Square, Volume2, VolumeX } from 'lucide-r
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatMediaTime } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import styles from './TrackerPlayer.module.css';
 
 // Tracker/module playback (MOD, XM, S3M, IT, …) via libopenmpt compiled to

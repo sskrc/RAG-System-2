@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, AudioLines, Loader2, Play, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useModalLayer } from '@sskrc/ui-kit/hooks/useModalLayer';
+import { useModalLayer } from '../../../hooks/useModalLayer';
 import { useUserJobs } from '../../../contexts/UserJobsContext';
 import { canSeparate, useJobCapabilities, type SeparationModel, type StemFormat } from '../../../services/UserJobService';
 import { errorMessage } from '../../../lib/api';

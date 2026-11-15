@@ -7,7 +7,7 @@ import { importStep, type StepMesh } from './stepImport';
 import { buildContentUrl } from '../Common/fileUrls';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { createThreeHost } from '../Common/threeHost';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import { apiFetch } from '../../../../lib/api';
 import styles from './StepPreview.module.css';
 

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { KeyRound, ShieldCheck, ShieldX } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
-import StatusPane from '@sskrc/ui-kit/components/StatusPane';
+import StatusPane from '../../../common/StatusPane';
 import styles from './CertificatePreview.module.css';
 
 // X.509 certificate / CSR viewer (.pem .crt .cer .der .csr) built on pkijs.

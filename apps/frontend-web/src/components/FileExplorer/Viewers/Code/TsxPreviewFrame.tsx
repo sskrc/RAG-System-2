@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import ScriptedPreviewFrame from '@sskrc/ui-kit/components/ScriptedPreviewFrame';
+import ScriptedPreviewFrame from '../../../common/ScriptedPreviewFrame';
 import { buildTsxPreviewDocument } from './tsxPreviewDocument';
 import type { EditorPreviewProps } from './editorPreviews';
 

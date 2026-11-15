@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { ShortcutHelp, ShortcutProvider } from '@sskrc/ui-kit/shortcuts';
+import { ShortcutHelp, ShortcutProvider } from './shortcuts';
 import ErrorBoundary from './components/common/ErrorBoundary';
-import { ThemeProvider } from '@sskrc/ui-kit/theme';
+import { ThemeProvider } from './theme';
 import { ConfigProvider } from './contexts/ConfigProvider';
 import { useOptionalConfig } from './contexts/ConfigContext';
 import { followViewport } from './hooks/useViewportMetrics';
