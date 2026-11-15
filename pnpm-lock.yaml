@@ -16,9 +16,9 @@ overrides:
   bittorrent-tracker>ws: ^8.21.0
   '@thaunknown/simple-websocket>ws': ^8.21.0
   socks>ip-address: ^10.7.1
-  '@sskrc/chat-ui': file:vendor/ai-chat-packages/sskrc-chat-ui-0.1.0.tgz
-  '@sskrc/chat-types': file:vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz
-  '@sskrc/chat-sdk': file:vendor/ai-chat-packages/sskrc-chat-sdk-0.1.0.tgz
+  '@sskrc/chat-ui': file:vendor/ai-chat-packages/sskrc-chat-ui-0.2.0.tgz
+  '@sskrc/chat-types': file:vendor/ai-chat-packages/sskrc-chat-types-0.2.0.tgz
+  '@sskrc/chat-sdk': file:vendor/ai-chat-packages/sskrc-chat-sdk-0.2.0.tgz
   '@sskrc/ai-router-types': file:vendor/ai-router-packages/sskrc-ai-router-types-0.4.0.tgz
   '@sskrc/ui-kit': file:vendor/ui-kit/sskrc-ui-kit-0.3.0.tgz
 
@@ -65,11 +65,11 @@ importers:
         specifier: file:../../vendor/ai-router-packages/sskrc-ai-router-types-0.4.0.tgz
         version: file:vendor/ai-router-packages/sskrc-ai-router-types-0.4.0.tgz
       '@sskrc/chat-types':
-        specifier: file:../../vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz
-        version: file:vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz
+        specifier: file:../../vendor/ai-chat-packages/sskrc-chat-types-0.2.0.tgz
+        version: file:vendor/ai-chat-packages/sskrc-chat-types-0.2.0.tgz
       '@sskrc/chat-ui':
-        specifier: file:../../vendor/ai-chat-packages/sskrc-chat-ui-0.1.0.tgz
-        version: file:vendor/ai-chat-packages/sskrc-chat-ui-0.1.0.tgz(@types/mdast@4.0.4)(@types/react@19.2.14)(i18next@25.8.18(typescript@5.9.3))(micromark-util-types@2.0.2)(micromark@4.0.2)(react-dom@19.2.4(react@19.2.4))(react-i18next@16.5.8(i18next@25.8.18(typescript@5.9.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3))(react@19.2.4)(unified@11.0.5)
+        specifier: file:../../vendor/ai-chat-packages/sskrc-chat-ui-0.2.0.tgz
+        version: file:vendor/ai-chat-packages/sskrc-chat-ui-0.2.0.tgz(@types/mdast@4.0.4)(@types/react@19.2.14)(i18next@25.8.18(typescript@5.9.3))(micromark-util-types@2.0.2)(micromark@4.0.2)(react-dom@19.2.4(react@19.2.4))(react-i18next@16.5.8(i18next@25.8.18(typescript@5.9.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3))(react@19.2.4)(unified@11.0.5)
       '@sskrc/ui-kit':
         specifier: file:../../vendor/ui-kit/sskrc-ui-kit-0.3.0.tgz
         version: file:vendor/ui-kit/sskrc-ui-kit-0.3.0.tgz(@types/mdast@4.0.4)(@types/react@19.2.14)(i18next@25.8.18(typescript@5.9.3))(micromark-util-types@2.0.2)(micromark@4.0.2)(react-dom@19.2.4(react@19.2.4))(react-i18next@16.5.8(i18next@25.8.18(typescript@5.9.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3))(react@19.2.4)(unified@11.0.5)
@@ -1278,13 +1278,13 @@ packages:
     resolution: {integrity: sha512-6pwd+CZSzopEX0y/4/SrGpnJr7Qz354DnibF80wEg3DFqnP5wkICzj4w2QP4Kgrgu8jgE5bpRnSSQibuR2ZTDw==, tarball: file:vendor/ai-router-packages/sskrc-ai-router-types-0.4.0.tgz}
     version: 0.4.0
 
-  '@sskrc/chat-types@file:vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz':
-    resolution: {integrity: sha512-foEX3cxmOH2dg5Z0JMHsB9OeXITRaEkhd0L+J2eFhKEgxqPKj3f2hMkuIM352UCKNUQ6avRasCJ5cd7LCT+UCg==, tarball: file:vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz}
-    version: 0.1.0
+  '@sskrc/chat-types@file:vendor/ai-chat-packages/sskrc-chat-types-0.2.0.tgz':
+    resolution: {integrity: sha512-zYdCsyL3VhVJrYDW2fH5UbCJube7LQQpi4hg3N9JpHSfgW+qhvDk6qLlpwmMdRqwe/RzpDbrlUYWAb6NrDraig==, tarball: file:vendor/ai-chat-packages/sskrc-chat-types-0.2.0.tgz}
+    version: 0.2.0
 
-  '@sskrc/chat-ui@file:vendor/ai-chat-packages/sskrc-chat-ui-0.1.0.tgz':
-    resolution: {integrity: sha512-I4ioptjZdJilRZPn2eVpE76HRYjc8o84jqFCnqqkHHmWgB2/n2pq0wif8y7J0ty3I6CEFd/98bn0jrhukGvUYw==, tarball: file:vendor/ai-chat-packages/sskrc-chat-ui-0.1.0.tgz}
-    version: 0.1.0
+  '@sskrc/chat-ui@file:vendor/ai-chat-packages/sskrc-chat-ui-0.2.0.tgz':
+    resolution: {integrity: sha512-ZtPOgtfjSwbMdXNb+KTV9OVGA/9GVh3qBg19SaoGchKlrnfhIWZjPUUYM2iv7YXMrzZRCqWXUQAuGks4NaRtAQ==, tarball: file:vendor/ai-chat-packages/sskrc-chat-ui-0.2.0.tgz}
+    version: 0.2.0
     peerDependencies:
       i18next: ^25.8.10
       react: ^19.2.0
@@ -5448,19 +5448,32 @@ snapshots:
 
   '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.4.0.tgz': {}
 
-  '@sskrc/chat-types@file:vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz': {}
+  '@sskrc/chat-types@file:vendor/ai-chat-packages/sskrc-chat-types-0.2.0.tgz': {}
 
-  '@sskrc/chat-ui@file:vendor/ai-chat-packages/sskrc-chat-ui-0.1.0.tgz(@types/mdast@4.0.4)(@types/react@19.2.14)(i18next@25.8.18(typescript@5.9.3))(micromark-util-types@2.0.2)(micromark@4.0.2)(react-dom@19.2.4(react@19.2.4))(react-i18next@16.5.8(i18next@25.8.18(typescript@5.9.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3))(react@19.2.4)(unified@11.0.5)':
+  '@sskrc/chat-ui@file:vendor/ai-chat-packages/sskrc-chat-ui-0.2.0.tgz(@types/mdast@4.0.4)(@types/react@19.2.14)(i18next@25.8.18(typescript@5.9.3))(micromark-util-types@2.0.2)(micromark@4.0.2)(react-dom@19.2.4(react@19.2.4))(react-i18next@16.5.8(i18next@25.8.18(typescript@5.9.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3))(react@19.2.4)(unified@11.0.5)':
     dependencies:
-      '@sskrc/chat-types': file:vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz
-      '@sskrc/ui-kit': file:vendor/ui-kit/sskrc-ui-kit-0.3.0.tgz(@types/mdast@4.0.4)(@types/react@19.2.14)(i18next@25.8.18(typescript@5.9.3))(micromark-util-types@2.0.2)(micromark@4.0.2)(react-dom@19.2.4(react@19.2.4))(react-i18next@16.5.8(i18next@25.8.18(typescript@5.9.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3))(react@19.2.4)(unified@11.0.5)
+      '@sskrc/chat-types': file:vendor/ai-chat-packages/sskrc-chat-types-0.2.0.tgz
       abcjs: 6.7.2
+      dompurify: 3.4.16
       framer-motion: 12.36.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      highlight.js: 11.11.1
       i18next: 25.8.18(typescript@5.9.3)
+      katex: 0.16.47
       lucide-react: 0.564.0(react@19.2.4)
+      plantuml-encoder: 1.4.0
       react: 19.2.4
       react-dom: 19.2.4(react@19.2.4)
       react-i18next: 16.5.8(i18next@25.8.18(typescript@5.9.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3)
+      react-markdown: 10.1.0(@types/react@19.2.14)(react@19.2.4)
+      rehype-katex: 7.0.1
+      rehype-raw: 7.0.0
+      rehype-sanitize: 6.0.0
+      remark-cjk-friendly: 2.3.1(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2)(unified@11.0.5)
+      remark-cjk-friendly-gfm-strikethrough: 2.3.1(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2)(unified@11.0.5)
+      remark-directive: 4.0.0
+      remark-emoji: 5.0.2
+      remark-gfm: 4.0.1
+      remark-math: 6.0.0
     transitivePeerDependencies:
       - '@emotion/is-prop-valid'
       - '@types/mdast'

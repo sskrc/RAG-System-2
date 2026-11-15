@@ -1,40 +1,40 @@
 {
   "version": 2,
   "repo": "sskrc/ai-chat",
-  "release_tag": "v0.1.0",
+  "release_tag": "v0.2.0",
   "root": ".",
   "bundles": [
     {
-      "name": "ai-chat-crates-v0.1.0.tar.gz",
+      "name": "ai-chat-crates-v0.2.0.tar.gz",
       "dir": "vendor/ai-chat-crates",
-      "size": 48658,
-      "sha256": "0cecf121d24fe5835acf887b6c6189561d2c117876182bf7efbd46445cde2616",
+      "size": 87972,
+      "sha256": "8ed461d9c11204c18bc0800eb364568224a6ad8c0a8086803fac504cfa42e5af",
       "repo": "sskrc/ai-chat",
-      "release_tag": "v0.1.0",
+      "release_tag": "v0.2.0",
       "parts": []
     }
   ],
   "files": [
     {
-      "path": "vendor/ai-chat-packages/sskrc-chat-ui-0.1.0.tgz",
-      "asset": "sskrc-chat-ui-0.1.0.tgz",
-      "size": 2094035,
-      "sha256": "fd58a5c22d5eaf60643cc5aa20628b9a644b396cbd033b9226d27b0f0af602ce",
-      "release_tag": "v0.1.0"
+      "path": "vendor/ai-chat-packages/sskrc-chat-ui-0.2.0.tgz",
+      "asset": "sskrc-chat-ui-0.2.0.tgz",
+      "size": 2267132,
+      "sha256": "60da9b6ad2542874602c549194cd0fbecf9f62e80a661546ab3a196e7bab65c2",
+      "release_tag": "v0.2.0"
     },
     {
-      "path": "vendor/ai-chat-packages/sskrc-chat-types-0.1.0.tgz",
-      "asset": "sskrc-chat-types-0.1.0.tgz",
-      "size": 13861,
-      "sha256": "2d656d07d8c0d2e1dff8bea273bdc7941897fa79538e354d6be14705c81358c0",
-      "release_tag": "v0.1.0"
+      "path": "vendor/ai-chat-packages/sskrc-chat-types-0.2.0.tgz",
+      "asset": "sskrc-chat-types-0.2.0.tgz",
+      "size": 13967,
+      "sha256": "66fa6f9171db7d4b6cfb533286f100de4693c0fb761d78647497f97fc6afa190",
+      "release_tag": "v0.2.0"
     },
     {
-      "path": "vendor/ai-chat-packages/sskrc-chat-sdk-0.1.0.tgz",
-      "asset": "sskrc-chat-sdk-0.1.0.tgz",
-      "size": 96216,
-      "sha256": "c1be50245c1701c42019d1f8aa29207d088f84adb7e1f407e7a8e9a8cc4dc0e9",
-      "release_tag": "v0.1.0"
+      "path": "vendor/ai-chat-packages/sskrc-chat-sdk-0.2.0.tgz",
+      "asset": "sskrc-chat-sdk-0.2.0.tgz",
+      "size": 96215,
+      "sha256": "79370badfddd045c89f6f9b2fca680feab88cf880a6224c98815c636daba6d84",
+      "release_tag": "v0.2.0"
     }
   ]
 }
