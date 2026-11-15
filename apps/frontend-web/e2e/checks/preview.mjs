@@ -330,7 +330,7 @@ const TESTS = {
       await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
       await mockApi(cdp, { inodesByParent: { 1: files }, shell: { ai_processing_enabled: true }, routes });
       await cdp.send('Page.navigate', { url: APP + '/chat' });
-      const row = `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes('メモを見せる'))?.querySelector('button')`;
+      const row = `[...document.querySelectorAll('li[class*="_row_"]')].find((r) => r.textContent.includes('メモを見せる'))?.querySelector('button')`;
       if (!(await waitFor(cdp, `!!(${row})`, 40000))) return { ok: false, detail: 'session list' };
       await evaluate(cdp, `(${row}).click()`);
       const tile = `[...document.querySelectorAll('[data-row-key] button')].find((b) => b.textContent.includes('notes.md') && !b.getAttribute('aria-label'))`;
@@ -373,7 +373,7 @@ const TESTS = {
       await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
       await mockApi(cdp, { inodesByParent: { 1: files }, shell: { ai_processing_enabled: true }, routes });
       await cdp.send('Page.navigate', { url: APP + '/chat' });
-      const row = `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes('メモを見せる'))?.querySelector('button')`;
+      const row = `[...document.querySelectorAll('li[class*="_row_"]')].find((r) => r.textContent.includes('メモを見せる'))?.querySelector('button')`;
       if (!(await waitFor(cdp, `!!(${row})`, 40000))) return { ok: false, detail: 'session list' };
       await evaluate(cdp, `(${row}).click()`);
       const tile = `[...document.querySelectorAll('[data-row-key] button')].find((b) => b.textContent.includes('notes.md') && !b.getAttribute('aria-label'))`;

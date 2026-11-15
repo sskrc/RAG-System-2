@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { chatDir, kitDir, pageCss } from '../sourceRoots';
+import { kitDir, pageCss } from '../sourceRoots';
 
 /**
  * Every control reacts to the pointer, and reacts exactly once.
@@ -35,7 +35,8 @@ const FALLBACK = /button:not\(:where\([\s\S]*?\)\):hover,\s*summary:hover/;
  * pulls in - a `:hover` in an imported file is just as real to the browser,
  * and a class defined there that is missing from the exclusion list gets the
  * tint stacked on top of its own designed state. Adding an `@import` to
- * index.css means adding it here (and a skin that holds hover rules, like the chat's AIChat.skin.css): splitting markdown.css out of index.css
+ * index.css means adding it here (the chat's own sheets are CSS Modules inside its package and
+ * hold their own hover, which the rule keeps off with `[data-chat-ui]`): splitting markdown.css out of index.css
  * without this line made `btn` and `growi-md-code-copy` look like exclusions
  * for classes that define no hover.
  *
@@ -43,7 +44,7 @@ const FALLBACK = /button:not\(:where\([\s\S]*?\)\):hover,\s*summary:hover/;
  * "classes that define a hover", so the two sides agreed by construction and
  * the test proved nothing.
  */
-const stripped = (indexCss + read('widgets.css') + read('viewers.css') + readFileSync(`${kitDir}markdown/markdown.css`, 'utf8') + readFileSync(`${chatDir}AIChat.skin.css`, 'utf8'))
+const stripped = (indexCss + read('widgets.css') + read('viewers.css') + readFileSync(`${kitDir}markdown/markdown.css`, 'utf8'))
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(FALLBACK, 'button:hover');
 
@@ -99,6 +100,12 @@ describe('hover feedback', () => {
         // would silently outrank every `.ui-*:hover` rule in the file.
         expect(fallbackRule?.[0]).toContain(':where(');
         expect(fallbackRule?.[0]).not.toMatch(/:not\(\s*\./);
+    });
+
+    it('keeps the tint off the chat and the layer its dialogs are drawn on', () => {
+        // The chat's README asks each page for this exception: its own buttons carry their own hover.
+        expect(fallbackRule?.[1]).toContain('[data-chat-ui] *');
+        expect(fallbackRule?.[1]).toContain('[data-ai-chat-layer] *');
     });
 
     it('leaves disabled controls alone', () => {

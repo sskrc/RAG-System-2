@@ -7,7 +7,7 @@ import { sanitizeSchema } from '@sskrc/ui-kit/markdown/markdownSanitizeSchema';
 import { isLocalImageSrc } from '@sskrc/ui-kit/markdown/imagePolicy';
 import { chatPictures } from '@sskrc/chat-ui/chatImagePolicy';
 import { ragChatTransport } from '../../components/RagSystemChat/ragChatTransport';
-import { chatDir, kitDir } from '../sourceRoots';
+import { kitDir } from '../sourceRoots';
 
 // security-review-2026-10-10.md SD-5: `<picture><source srcset>` is an image
 // address the image policy (which reads `<img src>` only) never sees.
@@ -84,14 +84,14 @@ describe('an <img> that was inside <picture>', () => {
     });
 });
 
-// The chat's reply, the tool trace, the sub-agent's report, and the .md and
-// notebook previews all draw Markdown through GrowiMarkdownPreview, so one
-// table covers them. A second renderer would have its own table.
+// The .md and notebook previews draw Markdown through GrowiMarkdownPreview, so
+// one table covers them. A second renderer would have its own table: the chat's
+// is the chat's own (`ChatMarkdown` and its sanitizer, in @sskrc/chat-ui since
+// v0.2.0, held by that package's tests; ai-chat-v0-2-0-adoption-2026-11-15.md).
 describe('who draws Markdown', () => {
-    // The app's sources, the kit's and the chat's (the packages the install puts in node_modules): the Markdown renderer is the kit's.
+    // The app's sources and the kit's (the package the install puts in node_modules): the Markdown renderer is the kit's.
     const srcRoot = join(__dirname, '..', '..');
     const kitRoot = kitDir.slice(0, -1);
-    const chatRoot = chatDir.slice(0, -1);
     const files = (dir: string): string[] =>
         readdirSync(dir).flatMap((name) => {
             const path = join(dir, name);
@@ -103,7 +103,6 @@ describe('who draws Markdown', () => {
         const users = [
             ...files(srcRoot).map((path) => [path, relative(srcRoot, path)]),
             ...files(kitRoot).map((path) => [path, `ui-kit/${relative(kitRoot, path)}`]),
-            ...files(chatRoot).map((path) => [path, `chat-ui/${relative(chatRoot, path)}`]),
         ]
             .filter(([path]) => /from 'react-markdown'|from 'rehype-raw'|from 'rehype-sanitize'/.test(readFileSync(path, 'utf8')))
             .map(([, rel]) => rel.split(sep).join('/'))
@@ -116,10 +115,8 @@ describe('who draws Markdown', () => {
         ]);
     });
 
-    it('is what the chat, the trace, the report and the file previews call', () => {
+    it('is what the file previews call', () => {
         for (const path of [
-            join(chatRoot, 'ChatMessage.tsx'),
-            join(chatRoot, 'ToolTraceView.tsx'),
             join(srcRoot, 'components/FileExplorer/Viewers/Code/PaperMarkdownPreview.tsx'),
             join(srcRoot, 'components/FileExplorer/Viewers/Code/IpynbPreview.tsx'),
         ]) {

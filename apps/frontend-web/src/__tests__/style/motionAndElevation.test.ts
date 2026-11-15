@@ -113,7 +113,7 @@ for (const file of files) {
 
 describe('motion', () => {
     it('reads the transitions it claims to check (parser health)', () => {
-        expect(transitionsSeen).toBeGreaterThan(100);
+        expect(transitionsSeen).toBeGreaterThan(80);
     });
 
     it('declares three durations and one curve', () => {

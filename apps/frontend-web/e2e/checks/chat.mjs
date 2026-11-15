@@ -91,20 +91,20 @@ const openChat = async (routes, { height = 1000, inodes = [], init = '', args = 
   await mockApi(cdp, { inodesByParent: { 1: inodes }, shell: SHELL, routes });
   await cdp.send('Page.navigate', { url: APP + '/chat' });
   if (routes.first) {
-    const row = `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes(${JSON.stringify(routes.first)}))?.querySelector('button')`;
+    const row = `[...document.querySelectorAll('li[class*="_row_"]')].find((r) => r.textContent.includes(${JSON.stringify(routes.first)}))?.querySelector('button')`;
     if (!(await waitFor(cdp, `!!(${row})`, 40000))) throw new Error('session list not ready');
     await jsClick(cdp, row);
   }
-  if (!(await waitFor(cdp, `document.querySelectorAll('[data-row-key]').length >= 2 && !!document.querySelector('.chat-session-row.is-active')`, 40000))) throw new Error('chat not ready');
+  if (!(await waitFor(cdp, `document.querySelectorAll('[data-row-key]').length >= 2 && !!document.querySelector('li[class*="_rowActive_"]')`, 40000))) throw new Error('chat not ready');
   await sleep(800);
   return cdp;
 };
 const send = async (cdp, text) => {
   await evaluate(cdp, `(() => { const t = document.querySelector('[class*=composerInput]'); t.focus(); return true; })()`);
   if (text) await cdp.send('Input.insertText', { text });
-  if (!(await waitFor(cdp, `!document.querySelector('.chat-send-button').disabled`, 5000))) throw new Error('send disabled');
-  await jsClick(cdp, `document.querySelector('.chat-send-button')`);
-  if (!(await waitFor(cdp, `!!document.querySelector('.chat-send-button.is-stop')`, 8000))) throw new Error('not streaming');
+  if (!(await waitFor(cdp, `!document.querySelector('[class*="_sendButton_"]').disabled`, 5000))) throw new Error('send disabled');
+  await jsClick(cdp, `document.querySelector('[class*="_sendButton_"]')`);
+  if (!(await waitFor(cdp, `!!document.querySelector('[class*="_sendButtonStop_"]')`, 8000))) throw new Error('not streaming');
 };
 const atBottom = `(() => { const t = document.querySelector('[class*=messageList]'); return t.scrollHeight - t.scrollTop - t.clientHeight < 4; })()`;
 const scrollTop = `document.querySelector('[class*=messageList]').scrollTop`;
@@ -207,8 +207,8 @@ const TESTS = {
       const opened = await waitFor(cdp, `!!document.querySelector('[class*=codeSource]')`, 5000);
       await jsClick(cdp, traceLine('ツールを 3 回使いました'));
       const run = await waitFor(cdp, `${traceLine('ツールを 3 回使いました')}.getAttribute('aria-expanded') === 'true'`, 5000);
-      await jsClick(cdp, `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes('(写し)')).querySelector('button')`);
-      const switched = await waitFor(cdp, `[...document.querySelectorAll('.chat-session-row.is-active')].some((r) => r.textContent.includes('(写し)')) && document.querySelectorAll('[data-row-key]').length >= 2 && !!${traceLine('コードを実行')}`, 10000);
+      await jsClick(cdp, `[...document.querySelectorAll('li[class*="_row_"]')].find((r) => r.textContent.includes('(写し)')).querySelector('button')`);
+      const switched = await waitFor(cdp, `[...document.querySelectorAll('li[class*="_rowActive_"]')].some((r) => r.textContent.includes('(写し)')) && document.querySelectorAll('[data-row-key]').length >= 2 && !!${traceLine('コードを実行')}`, 10000);
       await sleep(600);
       const codeAfter = await evaluate(cdp, `!!document.querySelector('[class*=codeSource]')`);
       const runAfter = await evaluate(cdp, `${traceLine('ツールを 3 回使いました')}.getAttribute('aria-expanded') === 'true'`);
@@ -257,8 +257,8 @@ const TESTS = {
       await evaluate(cdp, `window.__chatPush([{ type: 'token', content: ${JSON.stringify('\n\n' + MARKDOWN_ANSWER)} }])`);
       await sleep(800);
       const stayed = await evaluate(cdp, scrollTop);
-      await jsClick(cdp, `document.querySelector('.chat-send-button.is-stop')`);
-      const stopped = await waitFor(cdp, `!document.querySelector('.chat-send-button.is-stop')`, 20000);
+      await jsClick(cdp, `document.querySelector('[class*="_sendButtonStop_"]')`);
+      const stopped = await waitFor(cdp, `!document.querySelector('[class*="_sendButtonStop_"]')`, 20000);
       await sleep(500);
       await send(cdp, '次');
       await evaluate(cdp, `window.__chatPush([{ type: 'token', content: 'はい。' }])`);
@@ -279,7 +279,7 @@ const TESTS = {
       const back = await waitFor(cdp, `document.querySelector('[class*=composerInput]').value === '次の質問'`, 15000);
       const notice = await evaluate(cdp, `document.querySelector('[class*=composerNotice]')?.textContent || ''`);
       const rows = await evaluate(cdp, `document.querySelectorAll('[data-row-key]').length`);
-      const idle = await evaluate(cdp, `!document.querySelector('.chat-send-button.is-stop')`);
+      const idle = await evaluate(cdp, `!document.querySelector('[class*="_sendButtonStop_"]')`);
       return { ok: back && notice.length > 0 && rows === 2 && idle, detail: { back, notice, rows, idle } };
     } finally { cdp.close(); }
   },
@@ -297,7 +297,7 @@ const TESTS = {
       const placeholder = await evaluate(cdp, `document.querySelector('[class*=composerInput]').placeholder`);
       await jsClick(cdp, `[...document.querySelectorAll('[class*=composerFrame] img[alt="photo.png"]')][0].parentElement.querySelector('button')`);
       const removed = await waitFor(cdp, `!document.querySelector('[class*=composerFrame]').textContent.includes('photo.png')`, 5000);
-      const sendEnabled = await evaluate(cdp, `!document.querySelector('.chat-send-button').disabled`);
+      const sendEnabled = await evaluate(cdp, `!document.querySelector('[class*="_sendButton_"]').disabled`);
       return { ok: picked && pasted && removed && sendEnabled, detail: { picked, pasted, placeholder, removed, sendEnabled } };
     } finally { cdp.close(); }
   },
@@ -349,7 +349,7 @@ const TESTS = {
     try {
       const filled = await waitFor(cdp, `[...document.querySelectorAll('[data-row-key]')].pop().textContent.includes('再生された答えです。')`, 10000);
       const card = await evaluate(cdp, `[...document.querySelectorAll('[data-row-key]')].pop().textContent.includes('query="議事録"')`);
-      const settled = await waitFor(cdp, `!document.querySelector('.chat-send-button.is-stop') && !document.querySelector('[data-row-key] .animate-spin')`, 8000);
+      const settled = await waitFor(cdp, `!document.querySelector('[class*="_sendButtonStop_"]') && !document.querySelector('[data-row-key] [class*="_spin_"]')`, 8000);
       return { ok: filled && card && settled && streams === 1, detail: { filled, card, settled, streams } };
     } finally { cdp.close(); }
   },
@@ -472,16 +472,16 @@ const TESTS = {
       if (!(await waitFor(cdp, `!!document.querySelector('.full-preview-card')`, 15000))) throw new Error('preview did not open');
       await sleep(1000);
       await key(cdp, 'l', 'KeyL', 76, 2);
-      const panel = await waitFor(cdp, `!!document.querySelector('.chat-model-chip')`, 15000);
+      const panel = await waitFor(cdp, `!!document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`, 15000);
       if (!panel) { const { shot } = await import('./lib.mjs'); await shot(cdp, 'menu-debug'); return { ok: false, detail: { panel, text: (await evaluate(cdp, 'document.body.innerText')).slice(0, 400), errors: cdp.errors().slice(0, 3) } }; }
       await sleep(600);
-      await click(cdp, `document.querySelector('.chat-model-chip')`);
+      await click(cdp, `document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`);
       const menu = await waitFor(cdp, `!!document.querySelector('[class*=modelMenu]')`, 5000);
       await key(cdp, 'Escape', 'Escape', 27);
       await sleep(600);
       const menuGone = await evaluate(cdp, `!document.querySelector('[class*=modelMenu]')`);
       const previewOpen = await evaluate(cdp, `!!document.querySelector('.full-preview-card')`);
-      const panelOpen = await evaluate(cdp, `!!document.querySelector('.chat-model-chip')`);
+      const panelOpen = await evaluate(cdp, `!!document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`);
       return { ok: panel && menu && menuGone && previewOpen && panelOpen, detail: { panel, menu, menuGone, previewOpen, panelOpen } };
     } finally { cdp.close(); }
   },
@@ -625,11 +625,11 @@ const TESTS = {
     try {
       if (process.env.NARROW) { await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }); await sleep(800); }
       await evaluate(cdp, CONTROLLED_STREAM);
-      const chip = `document.querySelector('.chat-model-chip')`;
+      const chip = `document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`;
       await waitFor(cdp, `!!(${chip})`, 8000);
       // The chip grows and shrinks with the depth's word, but the buttons on
       // the bar's left stay where they are (chat-composer-narrow-bar-2026-10-29.md).
-      const icons = `[...document.querySelectorAll('[class*=composerBar] > .chat-composer-icon, [class*=composerBar] > .chat-mode-chip')].map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)].join(':'); }).join(' ')`;
+      const icons = `[...document.querySelectorAll('[class*=composerBar] > [class*="_composerIcon_"], [class*=composerBar] > [class*="_modeChip_"]')].map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)].join(':'); }).join(' ')`;
       const iconsBefore = await evaluate(cdp, icons);
       await jsClick(cdp, chip);
       const slider = `document.querySelector('[class*=modelMenu] input[type="range"]')`;
@@ -666,7 +666,7 @@ const TESTS = {
   'voice-unavailable': async () => {
     const engine = { available: true, about: null, voices: [{ id: 'jf_alpha', name: 'alpha', lang: 'ja' }] };
     const mic = `!!document.querySelector('button[aria-label="押している間、声を録音"]')`;
-    const sendButton = `document.querySelector('.chat-send-button')`;
+    const sendButton = `document.querySelector('[class*="_sendButton_"]')`;
     const greySend = `${sendButton}.getAttribute('aria-label') === '送信' && ${sendButton}.disabled`;
     const look = async (status) => {
       const extra = (url) => (url.pathname === '/api/fs/ai/status' ? json(status) : url.pathname === '/api/fs/ai/speech/engine' ? json(engine) : undefined);
@@ -769,7 +769,7 @@ const TESTS = {
     const SHOT = process.env.SHOT ? (await import('../lib.mjs')).shot : async () => undefined;
     try {
       if (process.env.NARROW) { await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }); await sleep(800); }
-      const sendButton = `document.querySelector('.chat-send-button')`;
+      const sendButton = `document.querySelector('[class*="_sendButton_"]')`;
       const rect = (expr) => `(() => { const r = (${expr}).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)]; })()`;
       const offered = await waitFor(cdp, `${sendButton}.getAttribute('aria-label') === '音声会話を始める' && !${sendButton}.disabled`, 8000);
       const sendAt = await evaluate(cdp, rect(sendButton));
@@ -780,7 +780,7 @@ const TESTS = {
       // The end is where the button that opened the conversation was.
       const endButton = `${call}.querySelector('button[aria-label="終了"]')`;
       const endAt = await evaluate(cdp, rect(endButton));
-      const chip = `${call}.querySelector('.chat-model-chip')`;
+      const chip = `${call}.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`;
       const thinkingOff = await evaluate(cdp, `${chip}.textContent.includes('Thinking なし')`);
       await SHOT(cdp, 'voice-call');
       await jsClick(cdp, chip);

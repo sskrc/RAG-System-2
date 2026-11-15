@@ -1,5 +1,6 @@
 @import "./widgets.css";
 @import "./viewers.css";
+@import "./styles/chatTheme.css";
 @import "@sskrc/ui-kit/styles/index.css";
 @import "@sskrc/ui-kit/styles/shell.css";
 
@@ -29,6 +30,11 @@
  * `hoverFeedback.test.ts` regenerates the list from the stylesheet and fails if
  * the two disagree.
  *
+ * The chat (`@sskrc/chat-ui`) is outside it, by `[data-chat-ui]` (its root) and
+ * `[data-ai-chat-layer]` (the layer its dialogs are drawn on): its own buttons
+ * carry their own hover, and the page's tint on top would be a colour the chat did
+ * not choose (the chat's README asks every page for this exception).
+ *
  * `@media (hover: hover)` keeps it off touch screens, where `:hover` sticks
  * after a tap. NOTE for anyone verifying in headless Chrome: it reports
  * `hover: none` by default, so this whole block is invisible unless you launch
@@ -36,9 +42,7 @@
  */
 @media (hover: hover) {
   button:not(:where(
-    .btn, .chat-composer-icon, .chat-frame, .chat-message-action, .chat-mode-chip, .chat-model-chip, .chat-send-button,
-    .chat-session-actions, .chat-session-row, .chat-sessions-new,
-    .chat-subagent-toggle, .file-context-menu-item, .file-context-menu-item-danger, .file-list-row,
+    .btn, .file-context-menu-item, .file-context-menu-item-danger, .file-list-row,
     .full-preview-nav, .growi-md-code-copy, .is-inert, .job-monitor-btn-cancel,
     .job-monitor-btn-clear, .job-monitor-btn-clear--danger, .media-info-person-chip,
     .photo-calendar-day, .photo-picker-option, .preview-layer-tree-row,
@@ -50,7 +54,8 @@
     .ui-outline-accent, .ui-outline-action, .ui-pill-action, .ui-pill-action--danger,
     .ui-playback-toggle, .ui-primary-action, .ui-quiet-action, .ui-secondary-action,
     .ui-select-trigger, .ui-selectable-row, .ui-state-row, .ui-warning-solid, .vw-media-btn,
-    .vw-media-menu-row, .vw-row
+    .vw-media-menu-row, .vw-row,
+    [data-chat-ui] *, [data-ai-chat-layer] *
   )):hover,
   summary:hover {
     box-shadow: inset 0 0 0 999px var(--surface-hover);
@@ -1355,28 +1360,6 @@ textarea::-webkit-scrollbar-thumb:hover {
 .job-monitor-btn-cancel:hover {
   background: var(--surface-active);
   color: var(--danger);
-}
-
-.ai-tool-progress-track {
-  width: 100%;
-  height: 5px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--surface-active);
-}
-
-.ai-tool-progress-bar.is-indeterminate {
-  animation: ai-tool-progress-slide 1.1s ease-in-out infinite;
-}
-
-@keyframes ai-tool-progress-slide {
-  0% {
-    transform: translateX(-120%);
-  }
-
-  100% {
-    transform: translateX(240%);
-  }
 }
 
 .photo-picker-option,

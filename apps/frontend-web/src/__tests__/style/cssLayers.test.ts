@@ -62,8 +62,6 @@ describe('the global layer', () => {
                 if (/^@sskrc\/ui-kit\/vendor\/[\w-]+\.css$/.test(spec)) continue;
                 // A skin sits next to the component that reads it.
                 if (/^\.\/[\w-]+\.skin\.css$/.test(spec)) continue;
-                // The element's sheet for a page with no stylesheet of its own (checked whole below).
-                if (spec === './aiChatElement.css' && rel(file) === 'chat-ui/aiChatElement.tsx') continue;
                 stray.push(`${rel(file)} imports ${spec}`);
             }
         }
@@ -101,19 +99,6 @@ describe('the global layer', () => {
             ];
         });
         expect(wrong).toEqual([]);
-    });
-
-    it('has the chat element\'s sheet bring the kit\'s in the layer, and nothing outside it', () => {
-        // `<ai-chat>` is for a page with no stylesheet of its own (ui-kit styles/global.css is the same for an app that has none): the
-        // kit's sheet goes in `global`, and the one rule the element needs is in `global` too, so the page's own rules win.
-        const sheet = files.find((f) => rel(f) === 'chat-ui/aiChatElement.css');
-        expect(sheet).toBeDefined();
-        const text = stripComments(readFileSync(sheet!, 'utf8')).trim();
-        expect(text.replace(/@layer global \{[\s\S]*\}$/, '').split(';').map((s) => s.trim()).filter(Boolean)).toEqual([
-            '@layer global',
-            '@import "@sskrc/ui-kit/styles/index.css" layer(global)',
-        ]);
-        expect(text).toMatch(/@layer global \{\s*ai-chat \{[^}]*\}\s*\}$/);
     });
 
     it('is not bypassed by a <style> element in a component', () => {

@@ -4,16 +4,21 @@ import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Where the sources the style tests read live: the web app's `src/`, the
- * kit's `src/` and the chat's `src/`. The kit and the chat are packages of
- * other repositories (sskrc/ui-kit and sskrc/ai-chat), which the install puts in
- * node_modules from their Releases' tarballs (ai-assets-s2-rn12-2026-11-13.md);
- * the page is all three together, and its conventions are held over the whole of it (the checks of the packages' own
- * sources, the style ones, exist only here: their own repositories do not
- * hold them). A path is named by `relOf`: relative to its own root, the kit's
- * under `ui-kit/` and the chat's under `chat-ui/` (an exception list names a
- * kit file as `ui-kit/components/StatusPane.tsx`, a chat file as
- * `chat-ui/ChatMessage.tsx`).
+ * Where the sources the style tests read live: the web app's `src/` and the
+ * kit's `src/`. The kit is a package of another repository (sskrc/ui-kit),
+ * which the install puts in node_modules from its Release's tarball
+ * (ai-assets-s2-rn12-2026-11-13.md); the page is the two together, and its
+ * conventions are held over the whole of it (the style checks of the kit's
+ * sources exist only here: its own repository does not hold them). A path is
+ * named by `relOf`: relative to its own root, the kit's under `ui-kit/` (an
+ * exception list names a kit file as `ui-kit/components/StatusPane.tsx`).
+ *
+ * The chat (`@sskrc/chat-ui`) is not read as a source of the page since v0.2.0
+ * (ai-chat-v0-2-0-adoption-2026-11-15.md): it reads no sheet, token or class of
+ * the page and the page reads none of its, its colours are the `--chat-*`
+ * the app gives it (`styles/chatTheme.css`), and its own repository holds its
+ * conventions (the CSS Modules, the colours, the layers, the keyboard). `chatDir`
+ * stays for the tests that read the package as the app uses it.
  *
  * Not a test file: the style tests import it.
  */
@@ -33,10 +38,10 @@ export const kitDir = join(packageRoot('@sskrc/ui-kit', 'assets/theme-init.js'),
 export const chatDir = join(packageRoot('@sskrc/chat-ui', 'assets/simulation-frame.html'), 'src') + sep;
 
 // The kit first: its sheets are read before the app's, as the page cascades them.
-export const sourceRoots = [kitDir, chatDir, appDir];
+export const sourceRoots = [kitDir, appDir];
 
 /** Each package's name in a path, and where it is (the app's files carry none). */
-const PACKAGE_ROOTS: [string, string][] = [['ui-kit', kitDir], ['chat-ui', chatDir]];
+const PACKAGE_ROOTS: [string, string][] = [['ui-kit', kitDir]];
 
 export const relOf = (path: string): string => {
     const owner = PACKAGE_ROOTS.find(([, dir]) => path.startsWith(dir));

@@ -51,4 +51,15 @@ describe("the dev server's view of the chat's packages", () => {
             expect(missing).toEqual([]);
         });
     }
+
+    // The chat's sources (v0.2.0) are written for React's automatic JSX runtime and some do not import React
+    // (ai-chat-v0-2-0-adoption-2026-11-15.md). The app's build gives it to them (`@vitejs/plugin-react` sets
+    // esbuild's `jsx: 'automatic'` for the files in node_modules too; tsconfig says `react-jsx`), and the
+    // unit-test config says it itself: a classic runtime anywhere would be "React is not defined" on the first mount.
+    it('reads the chat\'s sources with the automatic JSX runtime', () => {
+        expect(viteConfig).toMatch(/plugins:\s*\[react\(\)/);
+        expect(viteConfig).not.toMatch(/jsxRuntime:\s*['"]classic['"]/);
+        expect(readFileSync(fileURLToPath(new URL('../../tsconfig.app.json', import.meta.url)), 'utf8')).toMatch(/"jsx":\s*"react-jsx"/);
+        expect(readFileSync(fileURLToPath(new URL('../../vitest.config.ts', import.meta.url)), 'utf8')).toMatch(/esbuild:\s*\{\s*jsx:\s*'automatic'/);
+    });
 });

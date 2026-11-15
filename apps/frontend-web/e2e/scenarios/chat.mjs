@@ -443,7 +443,7 @@ const mediaConversation = conversation('c-media', '動画の変換と画像検�
 let nextIno = 7000;
 // `GET /v1/capabilities` of the chat server (section 7 of ai-chat's chat protocol), without the app token's id and name.
 const CAPABILITIES = {
-  server: { name: 'ai-chat', version: '0.1.0' },
+  server: { name: 'ai-chat', version: '0.2.0' },
   token: { rate_per_minute: 600, concurrency: 8, concurrency_per_user: 3, files_bytes: 2 ** 30, files_bytes_per_user: 2 ** 28, files_ttl_seconds: 3600, max_file_bytes: 2 ** 28, skip_confirmation: true },
   router: { state: 'up', checked_at: 1 },
   connections: [{ name: 'router', kind: 'ai_router', state: 'up', checked_at: 1 }],
@@ -608,7 +608,7 @@ const typeInto = async (cdp, selector, text) => {
   await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)}).focus()`);
   await cdp.send('Input.insertText', { text });
 };
-const threadReady = (n) => `document.querySelectorAll('[data-row-key]').length >= ${n} && !!document.querySelector('.chat-session-row.is-active')`;
+const threadReady = (n) => `document.querySelectorAll('[data-row-key]').length >= ${n} && !!document.querySelector('li[class*="_rowActive_"]')`;
 
 /**
  * Answer `POST /api/fs/ai/chat` in the page with `events` and keep the
@@ -631,9 +631,9 @@ const holdStreamWith = (events) => `(() => {
 const sendWithStream = (text, events) => async (cdp) => {
   await evaluate(cdp, holdStreamWith(events));
   await typeInto(cdp, '[class*=composerInput]', text);
-  await must(cdp, `!document.querySelector('.chat-send-button').disabled`, 'send enabled');
-  await jsClick(cdp, `document.querySelector('.chat-send-button')`);
-  await must(cdp, `!!document.querySelector('.chat-send-button.is-stop')`, 'turn streaming');
+  await must(cdp, `!document.querySelector('[class*="_sendButton_"]').disabled`, 'send enabled');
+  await jsClick(cdp, `document.querySelector('[class*="_sendButton_"]')`);
+  await must(cdp, `!!document.querySelector('[class*="_sendButtonStop_"]')`, 'turn streaming');
 };
 
 // Dropped on the chat (handleDrop): an image, a text file, a PDF, a
@@ -685,7 +685,7 @@ const embeddedChat = async (cdp) => {
   await must(cdp, `!!document.querySelector('.full-preview-card')`, 'preview open');
   await sleep(1000);
   await key(cdp, 'l', { code: 'KeyL', keyCode: 76, modifiers: 2 });
-  await must(cdp, `!!document.querySelector('.chat-model-chip')`, 'chat panel open', 15000);
+  await must(cdp, `!!document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`, 'chat panel open', 15000);
   await sleep(800);
 };
 
@@ -698,7 +698,7 @@ export const chatScenarios = {
     act: async (cdp) => {
       await jsClick(cdp, byButtonText('できること'));
       await must(cdp, `!!document.querySelector('[class*=capabilityGuide]')`, 'guide open');
-      await jsClick(cdp, `[...document.querySelectorAll('.chat-session-row')][1].querySelector('button[aria-label="名前を変える"]')`);
+      await jsClick(cdp, `[...document.querySelectorAll('li[class*="_row_"]')][1].querySelector('button[aria-label="名前を変える"]')`);
       await must(cdp, `!!document.querySelector('[class*=sessionRename] input')`, 'rename form');
       await imagesSettled(cdp);
     },
@@ -730,7 +730,7 @@ export const chatScenarios = {
       await must(cdp, `!!document.querySelector('.katex')`, 'katex');
       await jsClick(cdp, `[...document.querySelectorAll(${JSON.stringify(THINKING_LINE)})][1]`);
       // The text comes from the message's details when the card opens.
-      await must(cdp, `document.querySelectorAll('${THINKING_LINE}[aria-expanded=true]').length === 1 && !document.querySelector('${THINKING_LINE}[aria-expanded=true] .animate-spin')`, 'thinking opened');
+      await must(cdp, `document.querySelectorAll('${THINKING_LINE}[aria-expanded=true]').length === 1 && !document.querySelector('${THINKING_LINE}[aria-expanded=true] [class*="_spin_"]')`, 'thinking opened');
       await evaluate(cdp, DRAG_OVER);
       await must(cdp, `document.body.innerText.includes('ドロップ')`, 'drop overlay');
       await imagesSettled(cdp);
@@ -745,7 +745,7 @@ export const chatScenarios = {
     act: async (cdp) => {
       await must(cdp, `!!document.querySelector('[class*=todoList]')`, 'todo list');
       await jsClick(cdp, `document.querySelector(${JSON.stringify(THINKING_LINE)})`);
-      await must(cdp, `!!document.querySelector('${THINKING_LINE}[aria-expanded=true]') && !document.querySelector('${THINKING_LINE}[aria-expanded=true] .animate-spin')`, 'thinking opened');
+      await must(cdp, `!!document.querySelector('${THINKING_LINE}[aria-expanded=true]') && !document.querySelector('${THINKING_LINE}[aria-expanded=true] [class*="_spin_"]')`, 'thinking opened');
       await jsClick(cdp, traceLineOf('ツールを 3 回使いました'));
       await jsClick(cdp, traceLineOf('フォルダの中を見る'));
       await jsClick(cdp, traceLineOf('コードを実行'));
@@ -799,8 +799,8 @@ export const chatScenarios = {
       await jsClick(cdp, byButtonText('全 12 行を表示'));
       await jsClick(cdp, traceLineOf('ファイルを書く'));
       await must(cdp, `[...document.querySelectorAll('[class*=codeDiff]')].some((d) => d.textContent.includes('status: final'))`, 'settled diff opened');
-      await jsClick(cdp, `[...document.querySelectorAll('.chat-subagent-toggle')][0]`);
-      await jsClick(cdp, `[...document.querySelectorAll('.chat-subagent-toggle')][2]`);
+      await jsClick(cdp, `[...document.querySelectorAll('[class*="_subagentToggle_"]')][0]`);
+      await jsClick(cdp, `[...document.querySelectorAll('[class*="_subagentToggle_"]')][2]`);
       await must(cdp, `document.querySelectorAll('[class*=subagentBody]').length === 2`, 'sub-agents opened');
       await imagesSettled(cdp);
     },
@@ -835,7 +835,7 @@ export const chatScenarios = {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: attachmentsConversation, hits: SEARCH_HITS }), ready: threadReady(4),
     act: async (cdp) => {
       await evaluate(cdp, KEEP_NOTICES);
-      await jsClick(cdp, `document.querySelector('.chat-mode-chip')`);
+      await jsClick(cdp, `document.querySelector('[class*="_modeChip_"]')`);
       await must(cdp, `!!document.querySelector('[class*=composerNotice]')`, 'composer notice');
       await typeInto(cdp, '[class*=sessionsSearch] input', '予算');
       await must(cdp, `document.querySelectorAll('[class*=sessionSnippet]').length === 3`, 'search hits');
@@ -851,7 +851,7 @@ export const chatScenarios = {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: bundleConversation, status: BUNDLE_STATUS }), ready: threadReady(4),
     act: async (cdp) => {
       await must(cdp, `document.querySelectorAll('[class*=answeredBy]').length === 2`, 'answered-by lines');
-      await jsClick(cdp, `document.querySelector('.chat-model-chip')`);
+      await jsClick(cdp, `document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`);
       // The bundle can switch thinking, so the chip opens on the thinking card; the model's name leads to the list.
       await must(cdp, `!!document.querySelector('[class*=modelMenu] button[aria-haspopup=menu]')`, 'thinking card');
       await jsClick(cdp, `document.querySelector('[class*=modelMenu] button[aria-haspopup=menu]')`);
@@ -863,7 +863,7 @@ export const chatScenarios = {
     path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: bundleConversation, status: BUNDLE_STATUS }), ready: threadReady(4),
     act: async (cdp) => {
       await must(cdp, `document.querySelectorAll('[class*=answeredBy]').length === 2`, 'answered-by lines');
-      await jsClick(cdp, `document.querySelector('.chat-model-chip')`);
+      await jsClick(cdp, `document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`);
       // The bundle can switch thinking, so the chip opens on the thinking card; the model's name leads to the list.
       await must(cdp, `!!document.querySelector('[class*=modelMenu] button[aria-haspopup=menu]')`, 'thinking card');
       await jsClick(cdp, `document.querySelector('[class*=modelMenu] button[aria-haspopup=menu]')`);
@@ -880,9 +880,9 @@ export const chatScenarios = {
       await evaluate(cdp, KEEP_NOTICES);
       await evaluate(cdp, DROP_FILES);
       await must(cdp, `document.body.innerText.includes('文字起こし済み') && document.body.innerText.includes('firmware.bin')`, 'chips + notice', 20000);
-      await jsClick(cdp, `document.querySelector('.chat-mode-chip')`);
+      await jsClick(cdp, `document.querySelector('[class*="_modeChip_"]')`);
       await must(cdp, `!!document.querySelector('[class*=composerShellFull]')`, 'full access');
-      await jsClick(cdp, `document.querySelector('.chat-model-chip')`);
+      await jsClick(cdp, `document.querySelector('button[class*="_chip_"][aria-haspopup="menu"]')`);
       await must(cdp, `!!document.querySelector('[class*=modelMenu]')`, 'model menu');
       await imagesSettled(cdp);
     },

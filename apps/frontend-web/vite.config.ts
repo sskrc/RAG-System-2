@@ -550,7 +550,9 @@ export default defineConfig(({ mode }) => {
         'inherits',
         'gerber-to-svg',
         'pcb-stackup',
-        // What the two packages' sources import and the app does not. A package
+        // What the two packages' sources import and the app does not. The chat's
+        // own dependencies (its Markdown, since it stopped reading the kit's:
+        // ai-chat-v0-2-0-adoption-2026-11-15.md) are the `@sskrc/chat-ui > …` rows. A package
         // that the install puts in node_modules is a dependency to Vite, so its
         // imports are not scanned; left alone they are served as they are, and
         // the CommonJS ones (style-to-js, under react-markdown) fail in the
@@ -572,6 +574,20 @@ export default defineConfig(({ mode }) => {
         '@sskrc/ui-kit > remark-gfm',
         '@sskrc/ui-kit > remark-math',
         '@sskrc/chat-ui > abcjs',
+        '@sskrc/chat-ui > dompurify',
+        '@sskrc/chat-ui > highlight.js',
+        '@sskrc/chat-ui > katex',
+        '@sskrc/chat-ui > plantuml-encoder',
+        '@sskrc/chat-ui > react-markdown',
+        '@sskrc/chat-ui > rehype-katex',
+        '@sskrc/chat-ui > rehype-raw',
+        '@sskrc/chat-ui > rehype-sanitize',
+        '@sskrc/chat-ui > remark-cjk-friendly',
+        '@sskrc/chat-ui > remark-cjk-friendly-gfm-strikethrough',
+        '@sskrc/chat-ui > remark-directive',
+        '@sskrc/chat-ui > remark-emoji',
+        '@sskrc/chat-ui > remark-gfm',
+        '@sskrc/chat-ui > remark-math',
       ],
     },
     server: {

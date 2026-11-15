@@ -17,12 +17,12 @@ import { packageRoot } from './sourceRoots';
 // `import()` followed by a property read counts the same as an import.
 
 //
-// The packages' sources are read with the app's (below). What a package exports
+// The kit's sources are read with the app's (below). What a package exports
 // for the apps that take it is the package's door, used or not by this app: the
-// ones this app does not use are named here, each with why it is a door.
-const PACKAGE_DOORS: Readonly<Record<string, string>> = {
-    '@sskrc/chat-ui/src/chatMessages.ts: appFileOf': 'how an app reads one row of its own tool the way the chat does (the list\'s reader beside it uses it)',
-};
+// ones this app does not use are named here, each with why it is a door. None is
+// named now: the chat (`@sskrc/chat-ui`) is not read here since v0.2.0, its own
+// repository holds its exports (ai-chat-v0-2-0-adoption-2026-11-15.md).
+const PACKAGE_DOORS: Readonly<Record<string, string>> = {};
 
 // The extension tables are the app's own now (src/utils/{fileExtensions,fileUtils,
 // utaformatixFormats}.ts, ui-kit-dissolution-u4a-2026-11-14.md). The kit
@@ -47,16 +47,16 @@ const findUnusedExports = (): string[] => {
         },
     );
     if (!parsed) throw new Error('tsconfig.app.json did not parse');
-    // All of the kit and of the chat are roots of the program: a file of theirs
-    // that no app imports is as unused as one of the app's, and their own tests
-    // are the users of what only they call.
-    const packageFiles = ['ui-kit', 'chat-ui'].flatMap((name) => ts.sys.readDirectory(path.join(packageRoot(`@sskrc/${name}`, name === 'ui-kit' ? 'assets/theme-init.js' : 'assets/simulation-frame.html'), 'src'), ['.ts', '.tsx']));
+    // All of the kit is a root of the program: a file of its that no app imports
+    // is as unused as one of the app's, and its own tests are the users of what
+    // only they call.
+    const packageFiles = ts.sys.readDirectory(path.join(packageRoot('@sskrc/ui-kit', 'assets/theme-init.js'), 'src'), ['.ts', '.tsx']);
     const program = ts.createProgram([...parsed.fileNames, ...packageFiles], parsed.options);
     const checker = program.getTypeChecker();
     const srcDir = path.join(root, 'src') + path.sep;
-    // The packages' files are read too: what only a package's own modules use
-    // is as unused as it is in the app, and an app's use of an export counts.
-    const packageDirs = ['ui-kit', 'chat-ui'].map((name) => path.join(packageRoot(`@sskrc/${name}`, name === 'ui-kit' ? 'assets/theme-init.js' : 'assets/simulation-frame.html'), 'src') + path.sep);
+    // The kit's files are read too: what only its own modules use is as unused
+    // as it is in the app, and an app's use of an export counts.
+    const packageDirs = [path.join(packageRoot('@sskrc/ui-kit', 'assets/theme-init.js'), 'src') + path.sep];
     const sources = program.getSourceFiles().filter((f) => (f.fileName.startsWith(srcDir) || packageDirs.some((dir) => f.fileName.startsWith(dir))) && !f.isDeclarationFile && !KIT_COPIES_OF_APP_TABLES.some((copy) => f.fileName.endsWith(copy)));
 
     // Declaration node -> the files that name it.

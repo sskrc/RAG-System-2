@@ -1,4 +1,5 @@
-import { createElement, useMemo, type ComponentType } from 'react';
+import { createElement, useContext, useMemo, type ComponentType } from 'react';
+import { PlantUmlServerContext } from '@sskrc/ui-kit/markdown/plantUmlServer';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUserJobs } from '../../contexts/UserJobsContext';
 import { pollFailureIsFinal } from '../../contexts/jobOutcome';
@@ -60,6 +61,8 @@ export const useRagChatHost = (): ChatHost => {
     const { user } = useUser();
     const { config } = useConfig();
     const { jobs, track } = useUserJobs();
+    // The server ConfigProvider says there is, or none: the chat draws PlantUML only when it is told.
+    const plantUmlServer = useContext(PlantUmlServerContext);
     const uid = user?.uid;
     const isAdmin = user?.is_admin;
     const fullAccessEnabled = config?.ai_chat_full_access_enabled !== false;
@@ -83,5 +86,6 @@ export const useRagChatHost = (): ChatHost => {
         tools: RAG_CHAT_TOOLS,
         words: RAG_CHAT_WORDS,
         simulationPage: SIMULATION_PAGE,
-    }), [uid, isAdmin, fullAccessEnabled, chatJobs]);
+        plantUmlServer,
+    }), [uid, isAdmin, fullAccessEnabled, chatJobs, plantUmlServer]);
 };

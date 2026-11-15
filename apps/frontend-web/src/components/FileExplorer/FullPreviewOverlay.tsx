@@ -50,6 +50,7 @@ import GerberArchiveView from './Preview/GerberArchiveView';
 import UnplayableAudioFallback from './Preview/UnplayableAudioFallback';
 import type { PreviewViewerContext } from './Preview/previewTypes';
 import { useRichMetadata } from './richMetadata';
+import { isChatKey } from '../RagSystemChat/chatKeys';
 import styles from './FullPreviewOverlay.module.css';
 
 const VideoPlayer = React.lazy(() => import('./Viewers/Video/VideoPlayer'));
@@ -271,7 +272,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     useShortcuts(previewScope, {
         // The unsaved-changes question is a layer of its own and takes its
         // Escape before this scope sees it.
-        'preview.close': () => {
+        'preview.close': ({ event }) => {
+            // Escape inside the chat's own dialog is the chat's (chatKeys.ts).
+            if (isChatKey(event)) return false;
             // Leaving a fullscreen player shouldn't also close the preview.
             if (document.fullscreenElement) {
                 void document.exitFullscreen?.();
@@ -304,8 +307,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             if (!text.canSave) return false;
             if (isDirty) void text.save();
         },
-        'preview.toggleAiChat': () => {
-            if (!canOpenAiChat) return false;
+        'preview.toggleAiChat': ({ event }) => {
+            // Ctrl+L inside the chat's dialog or menu is the chat's (chatKeys.ts).
+            if (isChatKey(event) || !canOpenAiChat) return false;
             setIsAiChatOpen((current) => !current);
         },
     });

@@ -21,6 +21,9 @@ const page = readChat('assets/simulation-frame.html');
 const hostPage = readChat('assets/simulation-host.html');
 const hostScript = readChat('assets/simulation-host.js');
 const card = readChat('src/SimulationCard.tsx');
+// The frame's sandbox is written once, in the chat's SandboxFrame (a card cannot pass one in).
+const sandboxFrame = readChat('src/ui/SandboxFrame.tsx');
+const sandboxMessage = readChat('src/ui/sandboxMessage.ts');
 const packageManifest = JSON.parse(readChat('package.json')) as { exports: Record<string, string> };
 const viteConfig = read('../../vite.config.ts');
 const ragHost = read('../components/RagSystemChat/useRagChatHost.ts');
@@ -110,8 +113,11 @@ describe('the simulation host page', () => {
         // The card frames the address the app gave it, and has none of its own.
         expect(card).toContain('src={simulationPage}');
         expect(card).not.toContain('/simulation-host.html"');
-        expect(card).toContain('sandbox="allow-scripts"');
-        expect(card).not.toContain('allow-same-origin');
+        expect(card).toContain('<SandboxFrame');
+        expect(card).not.toContain('sandbox=');
+        expect(sandboxFrame).toContain('sandbox={SANDBOX_ATTRIBUTE}');
+        // The one place the sandbox is written is `allow-scripts` and nothing added (their comments name allow-same-origin to say it is left out).
+        expect(sandboxMessage).toContain("SANDBOX_ATTRIBUTE = 'allow-scripts';");
         expect(hostPage).toContain('<script src="simulation-host.js">');
         expect([...hostPage.matchAll(/<script/g)]).toHaveLength(1);
     });

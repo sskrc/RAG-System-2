@@ -141,7 +141,7 @@ describe('CSS Modules', () => {
                 .filter((f) => f.path.endsWith('.css') && !f.path.endsWith('.module.css'))
                 .flatMap((f) => [...f.text.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1])),
         );
-        expect(shared.size).toBeGreaterThan(3);
+        expect(shared.size).toBeGreaterThan(2);
         const bare = moduleSheets().flatMap((sheet) => {
             const local = new Set([...sheet.text.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]));
             return sheet.rules.flatMap((rule) =>

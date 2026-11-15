@@ -53,8 +53,6 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Audio/AudioAnalysisPlayer.tsx']: 'waveform and spectrogram ramps',
     [VIEWERS + 'Audio/TrackerPlayer.tsx']: 'per-channel colors of the pattern grid',
     [VIEWERS + 'Audio/FmMusic/palette.ts']: 'the lit FM display: channel-group inks, meter and key colours on the fixed stage ground, the spectrum bars',
-    // The chat's small player draws the same spectrum ramp as the explorer's.
-    ['chat-ui/MiniAudioPlayer.tsx']: "the explorer spectrum's hue ramp, in small",
 
     // Boards, chips and schematics: a layer palette IS the drawing.
     [VIEWERS + 'Specialized/ic/kicadPcb.ts']: 'KiCad copper, mask and silkscreen layers',
@@ -119,9 +117,6 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     // theme, because the hue is how it is recognised.
     'components/FileExplorer/Components/FileIcon.tsx': 'the language colors of each file type (Rust tan, Go cyan, ...)',
     'components/Sidebar.tsx': "the administrator badge's gold, which marks the role",
-    // The chat's own sheet of its variables (the package's): the two it darkens and
-    // the two it lightens are mixed from its own variables with black and white.
-    'chat-ui/chatTheme.skin.css': "the chat's hover and checker tints, mixed from its own variables with black and white",
 
     // A JS palette for a renderer CSS cannot reach, written per color scheme
     // rather than per theme -- the same shape as `Common/viewerPalette.ts`.

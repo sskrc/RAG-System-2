@@ -1,0 +1,82 @@
+/*
+ * The chat's colours, from the app's own tokens (ai-chat-v0-2-0-adoption-2026-11-15.md).
+ *
+ * The chat (@sskrc/chat-ui) reads its colours from the 48 `--chat-*` variables
+ * and from nothing else of the page; each has a default of the chat's own, so
+ * without this file it would paint itself in its own dark and light, not in
+ * RAG-System's. This is the app's side of that contract: every one of the 48
+ * takes the value the app's token of the same role has, in the theme the app is
+ * in (docs/chat-ui-theming.md of the chat, the table of the 48; chatTheme.test.ts
+ * holds this list to the chat's `CHAT_COLORS` and to tokens.css).
+ *
+ * `[data-theme]` as well as `:root`: a `var()` is resolved where it is declared, and a
+ * subtree that pins its own theme (tokens.css matches `[data-theme]` at any
+ * depth) has to resolve it again, or the chat inside would keep the root's colours.
+ * The dialogs the chat draws on <body> get the values from the chat's root
+ * (it copies the resolved ones to its layer), so nothing is written for them here.
+ *
+ * The chat reads `theme` for its shadows and the browser's own parts
+ * (`color-scheme`): RagSystemChat gives it the app's.
+ */
+:root,
+[data-theme] {
+  /* Text */
+  --chat-text-primary: var(--text-primary);
+  --chat-text-secondary: var(--text-secondary);
+  --chat-text-muted: var(--text-muted);
+  --chat-text-on-accent: var(--text-on-accent);
+
+  /* Lines and surfaces */
+  --chat-border-color: var(--border-color);
+  --chat-border-strong: var(--border-strong);
+  --chat-surface-color: var(--surface-color);
+  --chat-surface-hover: var(--surface-hover);
+  --chat-surface-active: var(--surface-active);
+  --chat-bg-elevated: var(--bg-elevated);
+  --chat-panel-strong: var(--panel-strong);
+  --chat-code-bg: var(--code-bg);
+  --chat-bar-sunken: var(--bar-sunken);
+
+  /* Accent */
+  --chat-accent-primary: var(--accent-primary);
+  --chat-accent-solid: var(--accent-solid);
+  --chat-accent-soft: var(--accent-soft);
+  --chat-accent-border: var(--accent-border);
+  --chat-accent-secondary: var(--accent-secondary);
+  --chat-accent-secondary-soft: var(--accent-secondary-soft);
+
+  /* Status */
+  --chat-danger: var(--danger);
+  --chat-danger-solid: var(--danger-solid);
+  --chat-danger-soft: var(--danger-soft);
+  --chat-danger-border: var(--danger-border);
+  --chat-warning: var(--warning);
+  --chat-warning-soft: var(--warning-soft);
+  --chat-warning-border: var(--warning-border);
+  --chat-success: var(--success);
+  --chat-success-soft: var(--success-soft);
+  --chat-success-border: var(--success-border);
+  --chat-info: var(--info);
+  --chat-info-solid: var(--info-solid);
+  --chat-info-soft: var(--info-soft);
+  --chat-info-border: var(--info-border);
+
+  /* Code in an answer */
+  --chat-syntax-plain: var(--syntax-plain);
+  --chat-syntax-comment: var(--syntax-comment);
+  --chat-syntax-keyword: var(--syntax-keyword);
+  --chat-syntax-string: var(--syntax-string);
+  --chat-syntax-function: var(--syntax-function);
+  --chat-syntax-type: var(--syntax-type);
+  --chat-syntax-number: var(--syntax-number);
+  --chat-syntax-attr: var(--syntax-attr);
+  --chat-syntax-deleted: var(--syntax-deleted);
+
+  /* Over a picture and behind a dialog */
+  --chat-overlay-scrim: var(--overlay-scrim);
+  --chat-on-media-plate: var(--on-media-plate);
+  --chat-on-media-text: var(--on-media-text);
+  --chat-on-media-danger: var(--on-media-danger);
+  --chat-on-media-border: var(--on-media-border);
+  --chat-media-ground: var(--media-ground);
+}
