@@ -91,12 +91,30 @@ export interface FmMeasure {
     loopFrame: number | null;
 }
 
+/** The chip cores an engine can play on. PMD: 'libopna' is 98fmplayer's own chip (no hardware LFO, SSG-EG or CSM; the bytes of the
+ *  reference port), 'ymfm' makes the FM part, the ADPCM and the rhythm with ymfm. */
+export type FmCore = 'libopna' | 'ymfm';
+
+/** What a load may ask for (absent: leave what is set; the default is ymfm with libopna's SSG: "hybrid"). `ssg` 'ymfm' goes with chip 'ymfm' only. */
+export interface FmCoreChoice {
+    chip?: FmCore;
+    ssg?: FmCore;
+}
+
+/** The cores a song plays on. */
+export interface FmCoreInfo {
+    chip: FmCore;
+    ssg: FmCore;
+}
+
 export interface FmSongInfo {
     /** The song's text lines, undecoded (PMD: 0 title, 1 composer, 2 arranger, 3.. memo; null: none). */
     text: (Uint8Array | null)[];
     /** The tone table of the file, one record of words each (decodePmdTone). */
     tones: Uint32Array[];
     companions: FmCompanion[];
+    /** The chip cores the song plays on. */
+    core: FmCoreInfo;
 }
 
 export interface FmMask {
@@ -128,6 +146,8 @@ export type WorkerRequest =
           files: FmFile[];
           /** Absent: leave what is set. null: no ROM. */
           rhythmRom?: Uint8Array | null;
+          /** The chip cores (absent: leave what is set). */
+          core?: FmCoreChoice;
           loops: number;
       }
     /** Make the song's sound start from `sec` instead (a new epoch). */

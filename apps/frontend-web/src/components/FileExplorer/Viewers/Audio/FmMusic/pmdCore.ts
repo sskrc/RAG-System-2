@@ -7,7 +7,7 @@
    every path; no call is bigger than the sizes the module states (`fm98_layout`). */
 
 import { FmEngineError, type FmEngineCore } from './engineCore';
-import type { FmCompanion, FmErrorCode, FmFile, FmMask, FmMeasure, FmSongInfo } from './engine-protocol';
+import type { FmCompanion, FmCore, FmCoreChoice, FmCoreInfo, FmErrorCode, FmFile, FmMask, FmMeasure, FmSongInfo } from './engine-protocol';
 import { PMD_HEADER, PMD_LAYOUT_KEYS, type PmdLayout } from './pmdState';
 
 /** The module as Emscripten makes it (`-sMODULARIZE -sEXPORT_ES6`); only what is used here. */
@@ -21,6 +21,8 @@ export interface PmdModule {
     _fm98_free(pointer: number): number;
     _fm98_pmd_load(pointer: number, length: number): number;
     _fm98_pmd_unload(): number;
+    _fm98_pmd_set_core(chip: number, ssg: number): number;
+    _fm98_pmd_core(which: number): number;
     _fm98_pmd_pcm_name(slot: number, out: number, cap: number): number;
     _fm98_pmd_pcm_status(slot: number): number;
     _fm98_pmd_load_pcm(slot: number, pointer: number, length: number): number;
@@ -46,6 +48,8 @@ function fail(call: string, result: number): never {
 
 /** The slots a song's files go in (wrapper.c: 0 PPC, 1 PPZ1, 2 PPZ2, 3 PPS). */
 const FILE_SLOTS = [0, 1, 2, 3];
+/** The cores, in the numbers of fm98_pmd_set_core. */
+const CORES: FmCore[] = ['libopna', 'ymfm'];
 const NAME_BYTES_MAX = 16;
 const TEXT_BYTES_MAX = 1024;
 const TEXT_LINES_MAX = 256;
@@ -102,16 +106,33 @@ export class PmdCore implements FmEngineCore {
         }
     }
 
-    load(song: Uint8Array, files: FmFile[], rhythmRom: Uint8Array | null | undefined): FmSongInfo {
+    load(song: Uint8Array, files: FmFile[], rhythmRom: Uint8Array | null | undefined, core?: FmCoreChoice): FmSongInfo {
         const m = this.#m;
         if (rhythmRom !== undefined) this.#setRhythmRom(rhythmRom);
+        if (core) this.#setCore(core);
         const loaded = this.#withBytes(song, (p) => m._fm98_pmd_load(p, song.length));
         if (loaded < 0) fail('fm98_pmd_load', loaded);
         for (const file of files) {
             // a broken file is not a failure of the song: its status says so, and the song plays without it
             this.#withBytes(file.bytes, (p) => m._fm98_pmd_load_pcm(file.slot, p, file.bytes.length));
         }
-        return { text: this.#textLines(), tones: this.#tones(), companions: this.#companions() };
+        return { text: this.#textLines(), tones: this.#tones(), companions: this.#companions(), core: this.#core() };
+    }
+
+    /** The cores the engine has set: the ones the song that is loaded now plays on (a core is not changed while a song is loaded). */
+    #core(): FmCoreInfo {
+        return { chip: CORES[this.#m._fm98_pmd_core(0)] ?? 'ymfm', ssg: CORES[this.#m._fm98_pmd_core(1)] ?? 'libopna' };
+    }
+
+    /** The engine takes a core only when no song is loaded: the song that is loaded is dropped first (a load follows at once). */
+    #setCore(choice: FmCoreChoice): void {
+        const m = this.#m;
+        const current = this.#core();
+        const chip = choice.chip ?? current.chip;
+        const ssg = choice.ssg ?? (chip === 'libopna' ? 'libopna' : current.ssg);
+        m._fm98_pmd_unload();
+        const result = m._fm98_pmd_set_core(CORES.indexOf(chip), CORES.indexOf(ssg));
+        if (result < 0) fail('fm98_pmd_set_core', result);
     }
 
     #setRhythmRom(rom: Uint8Array | null): void {

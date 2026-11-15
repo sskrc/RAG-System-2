@@ -14,6 +14,44 @@ export const defaultDir = path.resolve(here, '../../../apps/frontend-web/public/
 export const ERR = { OK: 0, STATE: -1, SIZE: -2, FORMAT: -3, NOMEM: -4, ARG: -5, UNSUPPORTED: -6, STALLED: -7 };
 export const SAMPLE_RATE = 55467;
 
+/** The chip cores the tests run the engine on: [chip, ssg] of fm98_pmd_set_core. 'ymfm' is the engine's default ("hybrid": ymfm's FM,
+ *  ADPCM and rhythm, libopna's SSG); 'ymfm-ssg' has ymfm's SSG too; 'libopna' is 98fmplayer's own chip, the bytes of the reference port. */
+export const CORES = { libopna: [0, 0], ymfm: [1, 0], 'ymfm-ssg': [1, 1] };
+
+/** The core to test, from FM_AUDIO_PMD_CORE (default 'ymfm'). */
+export function coreFromEnv() {
+  const name = process.env.FM_AUDIO_PMD_CORE || 'ymfm';
+  if (!(name in CORES)) throw new Error(`FM_AUDIO_PMD_CORE is one of ${Object.keys(CORES).join(', ')}, not ${name}`);
+  return name;
+}
+
+/**
+ * The hashes that fix the sound of a core. libopna's are in golden.json (flat: the file the reference port's bytes are
+ * checked with); ymfm's and ymfm-ssg's are in golden-ymfm.json, one object each.
+ * FM_AUDIO_UPDATE_GOLDEN=1 writes what was measured (merged into the file) and checks nothing.
+ */
+export function goldenStore(dir, core, libopnaFile) {
+  const file = path.join(dir, core === 'libopna' ? libopnaFile : 'golden-ymfm.json');
+  const all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  const known = core === 'libopna' ? all : all[core] ?? {};
+  const measured = {};
+  return {
+    updating: process.env.FM_AUDIO_UPDATE_GOLDEN === '1',
+    get: (name) => known[name],
+    /** What was measured in this run, else what is known: the hash a later test compares with. */
+    latest: (name) => measured[name] ?? known[name],
+    put: (name, hash) => { measured[name] = hash; },
+    flush() {
+      if (!Object.keys(measured).length) return 0;
+      const again = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+      if (core === 'libopna') Object.assign(again, measured);
+      else again[core] = { ...(again[core] ?? {}), ...measured };
+      fs.writeFileSync(file, JSON.stringify(again, null, 2) + '\n');
+      return Object.keys(measured).length;
+    },
+  };
+}
+
 export async function loadModule(dir = process.env.FM_AUDIO_PMD_DIR || defaultDir) {
   globalThis.WorkerGlobalScope ??= class {};
   globalThis.self ??= globalThis;
@@ -23,8 +61,13 @@ export async function loadModule(dir = process.env.FM_AUDIO_PMD_DIR || defaultDi
 }
 
 export class Pmd {
-  static async create(dir) {
-    return new Pmd(await loadModule(dir));
+  /** core: a key of CORES (default: FM_AUDIO_PMD_CORE, or 'ymfm'); the module is told before any song is loaded. */
+  static async create(dir, core = coreFromEnv()) {
+    const pmd = new Pmd(await loadModule(dir));
+    const result = pmd.m._fm98_pmd_set_core(...CORES[core]);
+    if (result !== 0) throw new Error(`fm98_pmd_set_core ${core} gave ${result}`);
+    pmd.coreName = core;
+    return pmd;
   }
 
   constructor(module) {
@@ -187,6 +230,7 @@ export class Pmd {
     return {
       words: w, tracks, drums, ssg, fm,
       version: H[0], flags: H[1], playing: !!(H[1] & 2), paused: !!(H[1] & 4), toneIncluded: !!(H[1] & 16),
+      chipYmfm: !!(H[1] & 128), ssgYmfm: !!(H[1] & 256),
       loopCnt: H[2], timerb: H[3], timerbCnt: H[4], timerbCntLoop: H[5], loopTimerbCnt: H[6],
       frames: H[7] + H[8] * 2 ** 32, tempo: H[9], ssgNoiseFreq: H[10], opnaMask: H[11], ppz8Mask: H[12],
       measCnt: H[13], tickInMeas: H[14], measLen: H[15],

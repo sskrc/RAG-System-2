@@ -130,6 +130,7 @@ const SONG_INFO: FmSongInfo = {
         toneRecord(5, 0, 7, []),
     ],
     companions: [],
+    core: { chip: 'ymfm', ssg: 'libopna' },
 };
 
 /** A rhythm image the engine would take: 8192 bytes that are not all one value. */
@@ -247,7 +248,7 @@ describe('the viewer opens a song', () => {
     });
 
     it('titles a song that has no title by its file name', async () => {
-        mount({ info: { text: [], tones: [], companions: [] } });
+        mount({ info: { text: [], tones: [], companions: [], core: { chip: 'ymfm', ssg: 'libopna' } } });
         await settle();
         expect(q('h2')?.textContent).toBe('LOFI3.M2');
     });

@@ -112,11 +112,12 @@
     },
     {
       "id": "pmd",
-      "title": "PMD (98fmplayer のドライバと libopna)",
+      "title": "PMD (98fmplayer のドライバと libopna・ymfm)",
       "role": "engine",
-      "license_expression": "BSD-2-Clause",
+      "license_expression": "BSD-2-Clause AND BSD-3-Clause",
       "upstreams": [
-        "98fmplayer"
+        "98fmplayer",
+        "ymfm"
       ],
       "modified": true
     }

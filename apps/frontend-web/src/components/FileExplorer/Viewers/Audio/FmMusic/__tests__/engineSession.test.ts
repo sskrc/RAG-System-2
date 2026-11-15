@@ -57,6 +57,22 @@ describe('EngineSession: loading', () => {
         drain();
         expect(core.calls.filter((c) => c.startsWith('load'))).toEqual(['load:rom', 'load']);
     });
+
+    it('names the chip cores the first time only, and the song says what it plays on', () => {
+        const { core, session, drain, events } = setup();
+        session.handle({ type: 'load', epoch: 1, song: SONG, files: [], core: { chip: 'libopna' }, loops: 1 });
+        drain();
+        session.handle({ type: 'seek', epoch: 2, sec: 0 });
+        drain();
+        expect(core.calls.filter((c) => c.startsWith('load'))).toEqual(['load:core=libopna/', 'load']);
+        expect(events.find((e) => e.type === 'loaded')).toMatchObject({ info: { core: { chip: 'libopna', ssg: 'libopna' } } });
+        // a load that names a core that is refused is a refused song
+        const refused = setup();
+        refused.core.failLoad = new FmEngineError('arg', 'ymfm SSG on libopna');
+        refused.session.handle({ type: 'load', epoch: 1, song: SONG, files: [], core: { chip: 'libopna', ssg: 'ymfm' }, loops: 1 });
+        refused.drain();
+        expect(refused.events.find((e) => e.type === 'load-failed')).toMatchObject({ code: 'arg' });
+    });
 });
 
 describe('EngineSession: the stream', () => {

@@ -130,12 +130,13 @@ describe('what the song file says', () => {
             text: [sjis(0x83, 0x65, 0x83, 0x58, 0x83, 0x67), sjis(0x41, 0x42), null, sjis(0x6d, 0x31), null, sjis(0x6d, 0x32)],
             tones: [],
             companions: [],
+            core: { chip: 'ymfm', ssg: 'libopna' },
         };
         expect(pmdSongText(info)).toEqual({ title: 'テスト', composer: 'AB', arranger: '', memo: ['m1', 'm2'] });
     });
 
     it('lists the song\'s tones in the file\'s order with their numbers', () => {
-        const info: FmSongInfo = { text: [], tones: [toneRecord(0, 0, 7, [[31, 0, 0, 0, 0, 0, 0, 1, 0, 0], [], [], []]), toneRecord(5, 4, 2, [])], companions: [] };
+        const info: FmSongInfo = { text: [], tones: [toneRecord(0, 0, 7, [[31, 0, 0, 0, 0, 0, 0, 1, 0, 0], [], [], []]), toneRecord(5, 4, 2, [])], companions: [], core: { chip: 'ymfm', ssg: 'libopna' } };
         const tones = pmdSongTones(info);
         expect(tones.map((tone) => [tone.number, tone.alg, tone.fb])).toEqual([[0, 0, 7], [5, 4, 2]]);
         expect(tones[0].ops[0]).toMatchObject({ ar: 31, ml: 1 });

@@ -71,7 +71,7 @@ const USER_ROM = Uint8Array.from({ length: RHYTHM_ROM_SIZE }, (_, i) => (i * 11 
 const SONG = pmdSong({ partBytes: [3] });
 
 const needed = (slot: number, name: string): FmCompanion => ({ slot, nameBytes: ascii(name), status: 'needed' });
-const infoWith = (companions: FmCompanion[]): FmSongInfo => ({ text: [ascii('T')], tones: [], companions });
+const infoWith = (companions: FmCompanion[]): FmSongInfo => ({ text: [ascii('T')], tones: [], companions, core: { chip: 'ymfm', ssg: 'libopna' } });
 
 const ApiNotFound = () => new ApiError({ kind: 'client', status: 404, message: 'not found' });
 

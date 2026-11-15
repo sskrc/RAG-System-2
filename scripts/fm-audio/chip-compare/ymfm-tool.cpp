@@ -62,19 +62,21 @@ double bessel_i0(double x) {
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "ymfm-tool TRACE --frames N --pcm OUT [--rom FILE] [--ssg-gain G] [--write-gap OUTPUT_SAMPLES]\n");
+        std::fprintf(stderr, "ymfm-tool TRACE --frames N --pcm OUT [--rom FILE] [--ssg-gain G] [--write-gap OUTPUT_SAMPLES] [--trace-unit output]\n");
         return 2;
     }
     const char *trace_path = argv[1], *pcm_path = nullptr, *rom_path = nullptr;
     long frames = -1;
     double ssg_gain = 1.0;
     long write_gap = 0;
+    bool unit_output = false;  // the time column of the trace is in output samples (8 clocks) and not in frames
     for (int i = 2; i < argc; i++) {
         if (!std::strcmp(argv[i], "--frames") && i + 1 < argc) frames = std::atol(argv[++i]);
         else if (!std::strcmp(argv[i], "--pcm") && i + 1 < argc) pcm_path = argv[++i];
         else if (!std::strcmp(argv[i], "--rom") && i + 1 < argc) rom_path = argv[++i];
         else if (!std::strcmp(argv[i], "--ssg-gain") && i + 1 < argc) ssg_gain = std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "--write-gap") && i + 1 < argc) write_gap = std::atol(argv[++i]);
+        else if (!std::strcmp(argv[i], "--trace-unit") && i + 1 < argc) unit_output = !std::strcmp(argv[++i], "output");
         else return 2;
     }
     if (frames <= 0 || !pcm_path) return 2;
@@ -132,8 +134,11 @@ int main(int argc, char **argv) {
         }
         if (line[0] == '#') continue;
         if (std::sscanf(line, "%llu %x %x", &t, &reg, &val) != 3) continue;
-        if (static_cast<long>(t) > frames) t = frames;
-        run_to(18L * static_cast<long>(t));  // never back: a write that is late (the chip was busy) is made late
+        // A trace of the PMD engine's ymfm core (harness pcm --trace) gives the output sample each write was made at, the gaps
+        // between its writes included: that is played as it is (--write-gap 0).
+        const long at = unit_output ? static_cast<long>(t) : 18L * static_cast<long>(t);
+        if (at > 18L * frames) break;
+        run_to(at);  // never back: a write that is late (the chip was busy) is made late
         if (pos >= end_pos) break;
         if (reg < 0x100) {
             chip.write_address(static_cast<uint8_t>(reg));

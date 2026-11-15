@@ -8,7 +8,7 @@ import { DEFAULT_LOOPS, MAX_LOOPS, MAX_SEEK_SEC } from '../engine-protocol';
 const RATE = 10000;
 const BLOCK = 5000; // half a second
 const ENGINE: FmEngineMeta = { id: 'pmd', sampleRate: RATE, stateLayout: {} };
-const INFO: FmSongInfo = { text: [], tones: [], companions: [] };
+const INFO: FmSongInfo = { text: [], tones: [], companions: [], core: { chip: 'ymfm', ssg: 'libopna' } };
 const MEASURE: FmMeasure = { result: 'loops', frames: 20 * RATE, loopFrame: 5 * RATE };
 const SONG = new Uint8Array([1, 2, 3]);
 /** The audio clock is not the silent clock: a player that mixes them up gets a position 1000 s out. */
@@ -185,6 +185,24 @@ describe('FmPlayer: starting', () => {
         worker.emit({ type: 'loaded', epoch: 1, info: INFO, measure: MEASURE });
         await expect(loading).resolves.toBe(INFO);
         expect(player.getSnapshot()).toMatchObject({ status: 'ready', durationSec: 20, loopStartSec: 5, engine: ENGINE });
+        player.dispose();
+    });
+
+    it('passes the chip cores a load asks for to the Worker, and the snapshot says the cores the song plays on', async () => {
+        const player = new FmPlayer(environment('insecure'));
+        const loading = player.load(SONG, [], { core: { chip: 'libopna' } });
+        const worker = workers[0];
+        worker.emit({ type: 'ready', engine: ENGINE });
+        await flush();
+        expect(worker.sent('load')[0]).toMatchObject({ type: 'load', epoch: 1, core: { chip: 'libopna' } });
+        const info = { ...INFO, core: { chip: 'libopna', ssg: 'libopna' } } as const;
+        worker.emit({ type: 'loaded', epoch: 1, info, measure: MEASURE });
+        await loading;
+        expect(player.getSnapshot().info?.core).toEqual({ chip: 'libopna', ssg: 'libopna' });
+        // a load that asks for none leaves the cores to the engine: nothing is sent
+        void player.load(SONG).catch(() => undefined);
+        await flush();
+        expect(worker.sent('load')[1].core).toBeUndefined();
         player.dispose();
     });
 

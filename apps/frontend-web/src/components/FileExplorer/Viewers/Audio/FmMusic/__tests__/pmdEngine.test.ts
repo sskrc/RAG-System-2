@@ -18,7 +18,9 @@ import { FmEngineError } from '../engineCore';
 const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const ENGINE_DIR = here('../../../../../../../public/libs/fm-audio/engines/pmd/');
 const FIXTURES = here('../../../../../../../../../scripts/fm-audio/pmd-test/fixtures/');
+/** The hashes of the cores: golden.json is libopna's (98fmplayer's own chip), golden-ymfm.json has the ymfm cores (the default is "ymfm"). */
 const GOLDEN = here('../../../../../../../../../scripts/fm-audio/pmd-test/golden.json');
+const GOLDEN_YMFM = here('../../../../../../../../../scripts/fm-audio/pmd-test/golden-ymfm.json');
 const BUILT = fs.existsSync(path.join(ENGINE_DIR, 'pmd.wasm')) && fs.existsSync(path.join(FIXTURES, 'LOFI3.M2'));
 
 const song = (name: string) => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
@@ -75,11 +77,58 @@ describe.skipIf(!BUILT)('the PMD engine under the session (the real WASM)', () =
         whole = h.pcmOf(1).subarray(0, Math.round(30 * RATE) * 2);
     }, 60000);
 
-    it('makes the sound the engine\'s golden is (the blocks of the stream add up to the continuous render)', async () => {
-        const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, string>;
+    it('makes the sound the engine\'s golden is, on the default core (ymfm; the blocks of the stream add up to the continuous render)', async () => {
+        const golden = JSON.parse(fs.readFileSync(GOLDEN_YMFM, 'utf8')) as Record<string, Record<string, string>>;
         expect(whole.length).toBe(Math.round(30 * RATE) * 2);
-        expect(sha(whole)).toBe(golden['lofi3-30s']);
+        expect(sha(whole)).toBe(golden.ymfm['lofi3-30s']);
     });
+
+    it('plays on the core the load asks for: libopna\'s bytes are the reference port\'s golden, and the song says what it plays on', async () => {
+        const h = harness(await newCore());
+        h.session.handle({ type: 'load', epoch: 1, song: song('LOFI3.M2'), files: [], core: { chip: 'libopna' }, loops: 100 });
+        h.play(1, Math.round(30 * RATE));
+        const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, string>;
+        expect(sha(h.pcmOf(1).subarray(0, Math.round(30 * RATE) * 2))).toBe(golden['lofi3-30s']);
+        const loaded = h.events.find((e) => e.type === 'loaded') as Extract<WorkerEvent, { type: 'loaded' }>;
+        expect(loaded.info.core).toEqual({ chip: 'libopna', ssg: 'libopna' });
+    }, 60000);
+
+    it('says the core a song plays on (the default is ymfm with libopna\'s SSG), asks for another, and keeps it for the loads after', async () => {
+        const core = await newCore();
+        expect(core.load(song('LOFI3.M2'), [], undefined).core).toEqual({ chip: 'ymfm', ssg: 'libopna' });
+        expect(core.load(song('LOFI3.M2'), [], undefined, { ssg: 'ymfm' }).core).toEqual({ chip: 'ymfm', ssg: 'ymfm' });
+        // a load that names no core leaves what is set: the loads of a seek and of a file that came late do not name one
+        expect(core.load(song('LOFI3.M2'), [], undefined).core).toEqual({ chip: 'ymfm', ssg: 'ymfm' });
+        // libopna's chip takes libopna's SSG whatever the SSG was
+        expect(core.load(song('LOFI3.M2'), [], undefined, { chip: 'libopna' }).core).toEqual({ chip: 'libopna', ssg: 'libopna' });
+        expect(core.load(song('LOFI3.M2'), [], undefined, { chip: 'ymfm', ssg: 'libopna' }).core).toEqual({ chip: 'ymfm', ssg: 'libopna' });
+        // ymfm's SSG on libopna's chip is no core: the engine refuses it, and the load is refused with it
+        try {
+            core.load(song('LOFI3.M2'), [], undefined, { chip: 'libopna', ssg: 'ymfm' });
+            expect.unreachable();
+        } catch (error) {
+            expect((error as FmEngineError).code).toBe('arg');
+        }
+        // and the state of the engine is the one it had: a song loads again, on the core of the last good ask
+        expect(core.load(song('LOFI3.M2'), [], undefined).core).toEqual({ chip: 'ymfm', ssg: 'libopna' });
+    });
+
+    it('the first load of a song names the core, the ones after it (a seek back reloads) do not, and the song plays on', async () => {
+        const h = harness(await newCore());
+        h.session.handle({ type: 'load', epoch: 1, song: song('LOFI3.M2'), files: [], core: { chip: 'libopna' }, loops: 100 });
+        h.play(1, 3 * RATE);
+        h.session.handle({ type: 'seek', epoch: 2, sec: 1 });
+        h.play(2, BLOCK_FRAMES * 2);
+        const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, string>;
+        expect(golden['lofi3-30s']).toBeDefined();
+        // the seek went back and loaded again with no core named: the sound there is still libopna's, the one of the load
+        const at = RATE;
+        const first = Array.from(h.pcmOf(2).subarray(0, BLOCK_FRAMES * 2));
+        const again = harness(await newCore());
+        again.session.handle({ type: 'load', epoch: 1, song: song('LOFI3.M2'), files: [], core: { chip: 'libopna' }, loops: 100 });
+        again.play(1, 3 * RATE);
+        expect(first).toEqual(Array.from(again.pcmOf(1).subarray(at * 2, (at + BLOCK_FRAMES) * 2)));
+    }, 60000);
 
     it('reads the song: its text, its tones, the length it is measured at', async () => {
         const core = await newCore();
@@ -264,5 +313,5 @@ describe.skipIf(!BUILT)('hostile songs under the session (the real WASM)', () =>
             slowest = Math.max(slowest, performance.now() - t0);
         }
         expect(slowest).toBeLessThan(2000);
-    });
+    }, 30000); // the 5 s of the default is for a quiet machine: 40 songs are 2 s of work, and a run of the whole suite shares the CPUs
 });

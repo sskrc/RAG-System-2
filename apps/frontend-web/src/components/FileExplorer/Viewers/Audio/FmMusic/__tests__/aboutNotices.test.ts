@@ -66,9 +66,9 @@ describe('parseNotices (the bundle\'s own notices)', () => {
         const about = parseNotices(real(), 'pmd', DIGESTS, 'ja');
         expect(about).not.toBeNull();
         expect(about!.title).toContain('PMD');
-        expect(about!.license).toBe('BSD-2-Clause');
+        expect(about!.license).toBe('BSD-2-Clause AND BSD-3-Clause');
         expect(about!.toolchain).toBe('Emscripten 4.0.10');
-        expect(about!.upstreams.map((upstream) => upstream.id)).toEqual(['98fmplayer']);
+        expect(about!.upstreams.map((upstream) => upstream.id)).toEqual(['98fmplayer', 'ymfm']);
         const [fm] = about!.upstreams;
         expect(fm.name).toBe('98fmplayer');
         expect(fm.license).toBe('BSD-2-Clause');

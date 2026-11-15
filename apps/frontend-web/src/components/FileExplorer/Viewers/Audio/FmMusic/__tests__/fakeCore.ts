@@ -1,7 +1,7 @@
 /* An engine core for the tests of EngineSession: no WASM, and every sample says which song frame it is. */
 
 import { FmEngineError, type FmEngineCore } from '../engineCore';
-import type { FmFile, FmMask, FmMeasure, FmSongInfo } from '../engine-protocol';
+import type { FmCoreChoice, FmCoreInfo, FmFile, FmMask, FmMeasure, FmSongInfo } from '../engine-protocol';
 
 export const FAKE_RATE = 10000;
 /** The fake song comes round to its loop point every this many frames. */
@@ -23,16 +23,19 @@ export class FakeCore implements FmEngineCore {
     stallAt = Infinity;
     failLoad: FmEngineError | null = null;
     measureResult: FmMeasure['result'] = 'loops';
+    /** The cores a load set (the engine keeps them for the loads after). */
+    core: FmCoreInfo = { chip: 'ymfm', ssg: 'libopna' };
     #loaded = false;
     #pcm = new Int16Array(this.renderMaxFrames * 2);
 
-    load(_song: Uint8Array, _files: FmFile[], rhythmRom: Uint8Array | null | undefined): FmSongInfo {
-        this.calls.push(`load${rhythmRom === undefined ? '' : ':rom'}`);
+    load(_song: Uint8Array, _files: FmFile[], rhythmRom: Uint8Array | null | undefined, core?: FmCoreChoice): FmSongInfo {
+        this.calls.push(`load${rhythmRom === undefined ? '' : ':rom'}${core ? `:core=${core.chip ?? ''}/${core.ssg ?? ''}` : ''}`);
+        if (core) this.core = { chip: core.chip ?? this.core.chip, ssg: core.ssg ?? (core.chip === 'libopna' ? 'libopna' : this.core.ssg) };
         if (this.failLoad) throw this.failLoad;
         this.frame = 0;
         this.loadedCount++;
         this.#loaded = true;
-        return { text: [new Uint8Array([84])], tones: [], companions: [] };
+        return { text: [new Uint8Array([84])], tones: [], companions: [], core: { ...this.core } };
     }
 
     render(frames: number): Int16Array {

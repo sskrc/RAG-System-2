@@ -6,7 +6,8 @@
 //   node --test scripts/fm-audio/pmd-test/rhythm-rom.test.mjs
 //   FM_AUDIO_PMD_DIR=<a bundle's engines/pmd>      the build to test (default: the built bundle)
 //   FM_AUDIO_RHYTHM_ROM=<an image>                 the image to test (default: apps/fm-audio/rhythm/ym2608-rhythm-cc0.bin)
-//   FM_AUDIO_UPDATE_GOLDEN=1                       write rhythm-golden.json again
+//   FM_AUDIO_PMD_CORE=libopna|ymfm|ymfm-ssg        the chip core to test (default ymfm)
+//   FM_AUDIO_UPDATE_GOLDEN=1                       write the hashes of the core again (rhythm-golden.json for libopna, golden-ymfm.json)
 //
 // What is checked of the sound is not only a hash: each drum is found in the PCM of a song that plays them one by
 // one, and it is the image decoded (by a decoder written here, from the published algorithm of the chip) and held
@@ -18,22 +19,23 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { ERR, Pmd, SAMPLE_RATE, defaultDir } from './pmd-client.mjs';
+import { ERR, Pmd, SAMPLE_RATE, coreFromEnv, defaultDir, goldenStore } from './pmd-client.mjs';
 import * as B from './song-builder.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const fixture = (name) => fs.readFileSync(path.join(here, 'fixtures', name));
-const GOLDEN = path.join(here, 'rhythm-golden.json');
+const CORE = coreFromEnv();
+const store = goldenStore(here, CORE, 'rhythm-golden.json');
+// the hashes of the sound of the engine without a ROM, which the tests of the engine (pmd-engine.test.mjs) fix
+const engineStore = goldenStore(here, CORE, 'golden.json');
 const IMAGE = process.env.FM_AUDIO_RHYTHM_ROM || path.join(repo, 'apps/fm-audio/rhythm/ym2608-rhythm-cc0.bin');
 const sha = (typed) => crypto.createHash('sha256').update(Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength)).digest('hex');
-const golden = fs.existsSync(GOLDEN) ? JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) : {};
-const updating = process.env.FM_AUDIO_UPDATE_GOLDEN === '1';
-const measured = {};
+const updating = store.updating;
 
 function checkGolden(name, hash) {
-  measured[name] = hash;
-  if (!updating) assert.equal(hash, golden[name], `${name}: the PCM is not the golden one`);
+  store.put(name, hash);
+  if (!updating) assert.equal(hash, store.get(name), `${name}: the PCM is not the golden one of the ${CORE} core`);
 }
 
 // The chip's ADPCM-A, from its published algorithm (12-bit sum, 49 steps, step moves -1 -1 -1 -1 +2 +5 +7 +9).
@@ -163,10 +165,7 @@ before(async () => {
   image = new Uint8Array(fs.readFileSync(IMAGE));
 });
 after(() => {
-  if (updating) {
-    fs.writeFileSync(GOLDEN, JSON.stringify(measured, null, 2) + '\n');
-    console.log(`rhythm-golden.json written (${Object.keys(measured).length} hashes)`);
-  }
+  if (updating) console.log(`rhythm golden of the ${CORE} core written (${store.flush()} hashes)`);
 });
 
 describe('the image we made', () => {
@@ -231,12 +230,19 @@ describe('the six drums, one after the other', () => {
     for (const [index, name] of ORDER.entries()) {
       const want = reference(image, name).length;
       const got = found[index].end - found[index].start;
-      assert.ok(got <= want && got > want * 0.55, `${name}: ${got} of ${want} samples`);
+      // ymfm plays the last byte of a region as well (its end address is inclusive: two more codes, at most 12 samples)
+      const slack = CORE === 'libopna' ? 0 : 12;
+      assert.ok(got <= want + slack && got > want * 0.55, `${name}: ${got} of ${want} samples`);
     }
   });
 
   it('puts the low drums low and the hi-hat high', () => {
-    const at = (name) => mono(pcm).subarray(found[ORDER.indexOf(name)].start);
+    // the sound of the drum, from its start: its own length with ymfm (the quiet tail that ymfm's quantization keeps above the
+    // floor of events() is not part of what the spectrum is of), the 16384 samples after its start with libopna
+    const at = (name) => {
+      const start = found[ORDER.indexOf(name)].start;
+      return mono(pcm).subarray(start, CORE === 'libopna' ? undefined : start + reference(image, name).length);
+    };
     assert.ok(energyShareBelow(at('bd'), 500) > 0.6, 'the bass drum is below 500 Hz');
     assert.ok(energyShareBelow(at('hh'), 3000) < 0.15, 'the hi-hat is above 3 kHz');
     assert.ok(energyShareBelow(at('tom'), 600) > 0.6, 'the tom is low');
@@ -267,10 +273,9 @@ describe('a song with rhythm (LOFI5, CC0, Ian Johnson)', () => {
   });
 
   it('is the engine the F2a tests fixed: the sound without a ROM is still the one of golden.json', () => {
-    const fixed = JSON.parse(fs.readFileSync(path.join(here, 'golden.json'), 'utf8'));
     p.m._fm98_set_rhythm_rom(0, 0);
     p.load(fixture('LOFI5.M2'));
-    assert.equal(sha(p.renderSeconds(20)), fixed['lofi5-20s']);
+    assert.equal(sha(p.renderSeconds(20)), engineStore.get('lofi5-20s'));
   });
 });
 
@@ -287,8 +292,7 @@ describe('a ROM the user brings goes in by the same call', () => {
     p.load(fixture('LOFI5.M2'));
     assert.equal(p.setRhythmRom(userRom()), ERR.OK);
     const replaced = p.renderSeconds(20);
-    const fixed = JSON.parse(fs.readFileSync(path.join(here, 'golden.json'), 'utf8'));
-    assert.equal(sha(replaced), fixed['lofi5-20s-with-test-rom']);
+    assert.equal(sha(replaced), engineStore.get('lofi5-20s-with-test-rom'));
   });
 
   it('can be taken away, and ours can be given again, and the sound is ours again', () => {
@@ -297,7 +301,7 @@ describe('a ROM the user brings goes in by the same call', () => {
     assert.equal(p.m._fm98_has_rhythm_rom(), 0);
     p.load(drumSong());
     assert.equal(p.setRhythmRom(image), ERR.OK);
-    assert.equal(sha(p.renderSeconds(9)), golden['drum-song-9s-with-cc0-rom'] ?? measured['drum-song-9s-with-cc0-rom']);
+    assert.equal(sha(p.renderSeconds(9)), store.latest('drum-song-9s-with-cc0-rom'));
   });
 
   it('can be given while a song plays, and the drums after it are the new ones', () => {
@@ -325,7 +329,7 @@ describe('what the call refuses (and what stays when it does)', () => {
     fn();
     assert.equal(p.m._fm98_has_rhythm_rom(), 1, 'the ROM is still there');
     p.load(drumSong());
-    assert.equal(sha(p.renderSeconds(9)), measured['drum-song-9s-with-cc0-rom'] ?? golden['drum-song-9s-with-cc0-rom'], 'and it is ours');
+    assert.equal(sha(p.renderSeconds(9)), store.latest('drum-song-9s-with-cc0-rom'), 'and it is ours');
   }
 
   const noise = (n) => Uint8Array.from({ length: n }, (_, i) => (i * 131 + 7) & 255);

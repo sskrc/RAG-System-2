@@ -1,5 +1,7 @@
-// The PMD engine's wrapper: the driver and the chip of 98fmplayer (BSD-2-Clause) behind
-// a small C API for WebAssembly (fm-music-viewer-f2a-2026-11-14.md has the contract).
+// The PMD engine's wrapper: the driver of 98fmplayer (BSD-2-Clause) and a chip behind a small C API for
+// WebAssembly (fm-music-viewer-f2a-2026-11-14.md has the contract). The chip is libopna (98fmplayer's, in
+// this file) or ymfm (ymfm_host.cpp): fm98_pmd_set_core chooses, before a song is loaded
+// (fm-music-viewer-f2e3-2026-11-15.md).
 //
 // What is here: one song at a time (the state is static), loaded from bytes the page puts
 // into this module's memory; PCM made on request (stereo, 16 bit, 55467 Hz: what 98fmplayer
@@ -33,6 +35,7 @@
 #include "libopna/opna.h"
 #include "libopna/opnatimer.h"
 #include "tonedata/tonedata.h"
+#include "ymfm_host.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -130,12 +133,16 @@ enum {
 // the chip's registers: slot 0..3 are what the driver writes at +0, +4, +8, +12), then 0.
 //   tone[0] = id, tone[1] = alg, tone[2] = fb, tone[3 + 10 * slot + k]
 //   k: 0 ar, 1 dr, 2 sr, 3 rr, 4 sl, 5 tl, 6 ks, 7 ml, 8 dt (the chip's 3 bits), 9 am (the AM bit
-//   of a tone in the file; libopna has no hardware LFO, so the live tone's am is 0)
+//   of a tone in the file, and of the registers with the ymfm chip; libopna has no hardware LFO, so the
+//   live tone's am is 0 with it)
 enum { TONE_SLOT_FIELDS = 10 };
 
 _Static_assert(STATE_WORDS == 704, "the layout of the state is part of the API (fm98_layout)");
 _Static_assert(FMDRIVER_TRACK_NUM == 21, "the track list");
 _Static_assert(TONE_WORDS == 3 + 4 * TONE_SLOT_FIELDS + 1, "a tone record");
+// The ymfm host reads its outside memory (the ADPCM-B RAM, the rhythm ROM image) by these sizes: they are the sizes of the buffers it is given.
+_Static_assert(YMFMH_RAM_SIZE == OPNA_ADPCM_RAM_SIZE, "the host's ADPCM-B RAM is g.adpcm_ram");
+_Static_assert(YMFMH_ROM_SIZE == OPNA_ROM_SIZE, "the host's rhythm ROM is rhythm_rom");
 
 // States of the files a song names (H_PCM_STATUS_n).
 enum { PCM_NONE = 0, PCM_NEEDED = 1, PCM_LOADED = 2, PCM_BAD = 3, PCM_UNSUPPORTED = 4 };
@@ -159,11 +166,21 @@ static struct {
   uint8_t pcm_status[FMDRIVER_PCMCOUNT];
   bool stalled;
   uint32_t work_start;  // pmd_cmdload_total when the song was loaded
+  unsigned chip;        // the core this song plays on (CHIP_*, from opt_chip at the load)
+  unsigned ssg;         // and its SSG (SSG_*)
   int16_t scratch[2 * FM98_WORK_CHUNK];
 } g;
 
 // The patch of 98fmplayer counts the asks for a command byte (patches/98fmplayer-safety.patch).
 extern uint32_t pmd_cmdload_total;
+
+// The chip cores. With CHIP_YMFM the FM part, the ADPCM and the rhythm are ymfm's (ymfm_host.cpp: LFO, SSG-EG,
+// the real attack and decay, FM3 extended); the SSG is libopna's (the level and the table of the PC-9801-86: the
+// default, "hybrid") or ymfm's. With CHIP_LIBOPNA everything is libopna's (the reference port's bytes). Chosen
+// before a load (fm98_pmd_set_core), kept while the song plays.
+enum { CHIP_LIBOPNA = 0, CHIP_YMFM = 1, SSG_LIBOPNA = 0, SSG_YMFM = 1 };
+static unsigned opt_chip = CHIP_YMFM;
+static unsigned opt_ssg = SSG_LIBOPNA;
 
 // What outlives a song: the mask (mute), the sound options, the default volume-downs.
 static unsigned mask_opna;
@@ -250,6 +267,58 @@ static bool in_pool(const void *p, uint64_t len) {
   return false;
 }
 
+// ---------------------------------------------------------------- the ymfm chip behind the driver's four pointers
+
+static void ymfm_writereg(struct fmdriver_work *w, unsigned addr, unsigned data) {
+  (void)w;
+  ymfmh_write(addr, data);
+}
+
+static unsigned ymfm_readreg(struct fmdriver_work *w, unsigned addr) {
+  (void)w;
+  return ymfmh_read(addr);
+}
+
+static uint8_t ymfm_status(struct fmdriver_work *w, bool a1) {
+  (void)w;
+  const unsigned status = ymfmh_status(a1);
+  return (uint8_t)(a1 ? status : (status & 0x83));
+}
+
+// The timer ran out: the driver's interrupt (its writes take time, ymfm_host.h).
+static void ymfm_interrupt(void *user) {
+  (void)user;
+  g.work.driver_opna_interrupt(&g.work);
+}
+
+// What the host does not make: the PPZ8 (a software mixer, the same one for both chips) and, when the SSG is
+// libopna's, the SSG. Both add to frames the host made.
+static void ymfm_mix(void *user, int16_t *buf, unsigned frames) {
+  (void)user;
+  if (g.ssg == SSG_LIBOPNA) opna_ssg_mix_55466(&g.opna.ssg, &g.opna.resampler, buf, (int)frames, 0, 0);
+  ppz8_mix(&g.ppz8, buf, frames);
+}
+
+static void ymfm_ssg_write(void *user, unsigned reg, unsigned val) {
+  (void)user;
+  opna_ssg_writereg(&g.opna.ssg, reg, val);
+}
+
+#ifdef FM98_TEST_HOOKS
+// The native tests' (scripts/fm-audio/pmd-test/native; never in the WASM): every register write that reaches the ymfm
+// chip, with the time it was made at, so that the same writes can be played into ymfm outside this engine.
+void (*fm98_test_trace)(uint64_t unit, unsigned reg, unsigned val);
+static void ymfm_trace(void *user, uint64_t unit, unsigned reg, unsigned val) {
+  (void)user;
+  if (fm98_test_trace) fm98_test_trace(unit, reg, val);
+}
+#define YMFM_TRACE_HOOK ymfm_trace
+#else
+#define YMFM_TRACE_HOOK 0
+#endif
+
+static const struct ymfmh_hooks ymfm_hooks = {0, ymfm_interrupt, ymfm_mix, ymfm_ssg_write, YMFM_TRACE_HOOK};
+
 // ---------------------------------------------------------------- about the module
 
 API uint32_t fm98_version(void) { return FM98_API_VERSION; }
@@ -312,6 +381,7 @@ API int fm98_set_rhythm_rom(const uint8_t *rom, uint32_t len) {
   if (!len) {
     rhythm_rom_set = false;
     memset(rhythm_rom, 0, sizeof(rhythm_rom));
+    if (g.loaded && g.chip == CHIP_YMFM) ymfmh_set_rom(0);
     if (g.loaded) {
       for (int d = 0; d < DRUM_COUNT; d++) {
         g.opna.drum.drums[d].data = 0;
@@ -328,6 +398,7 @@ API int fm98_set_rhythm_rom(const uint8_t *rom, uint32_t len) {
   memcpy(rhythm_rom, rom, len);
   rhythm_rom_set = true;
   if (g.loaded) opna_drum_set_rom(&g.opna.drum, rhythm_rom);
+  if (g.loaded && g.chip == CHIP_YMFM) ymfmh_set_rom(rhythm_rom);
   return FM98_OK;
 }
 
@@ -369,7 +440,23 @@ static void apply_options(void) {
   opna_fm_set_hires_sin(&g.opna.fm, opt_fm_hires_sin);
   opna_fm_set_hires_env(&g.opna.fm, opt_fm_hires_env);
   ppz8_set_interpolation(&g.ppz8, (enum ppz8_interp)opt_ppz8_interp);
+  // ymfm's SSG takes the level (0x10000 is the gain that makes it as loud as libopna's); the rest is libopna's alone.
+  if (g.chip == CHIP_YMFM) ymfmh_set_ssg_mix(opt_ssg_mix);
 }
+
+// Which cores make the sound of the songs loaded after this call: chip 0 libopna (98fmplayer's own chip: the
+// bytes of the reference port), 1 ymfm; ssg 0 libopna's SSG, 1 ymfm's (ymfm only). The default is ymfm with
+// libopna's SSG. Not while a song is loaded (a song does not change its chip half way): unload first.
+API int fm98_pmd_set_core(uint32_t chip, uint32_t ssg) {
+  if (g.loaded) return FM98_ERR_STATE;
+  if (chip > CHIP_YMFM || ssg > SSG_YMFM || (chip == CHIP_LIBOPNA && ssg != SSG_LIBOPNA)) return FM98_ERR_ARG;
+  opt_chip = chip;
+  opt_ssg = ssg;
+  return FM98_OK;
+}
+
+// What is set: which 0 the chip, 1 the SSG (the numbers of fm98_pmd_set_core).
+API uint32_t fm98_pmd_core(uint32_t which) { return which == 0 ? opt_chip : which == 1 ? opt_ssg : 0; }
 
 // The sound options (they hold for the songs loaded after, and now for the song that is loaded).
 // ssg_mix_q16: the SSG's level when the SSG is not the YMF288's (0x10000 is 0 dB).
@@ -415,17 +502,31 @@ API int fm98_pmd_load(const uint8_t *data, uint32_t len) {
   memset(&g.timer, 0, sizeof(g.timer));
   memset(&g.ppz8, 0, sizeof(g.ppz8));
   memset(&g.pmd, 0, sizeof(g.pmd));
+  g.chip = opt_chip;
+  g.ssg = opt_ssg;
   g.pmd.fm_voldown_orig = default_voldown[0];
   g.pmd.ssg_voldown_orig = default_voldown[1];
   g.pmd.adpcm_voldown_orig = default_voldown[2];
   g.pmd.opnarhythm_voldown_orig = default_voldown[3];
   g.pmd.ppz8_voldown_orig = default_voldown[4];
+  // libopna is set up in any case: with ymfm it still holds the SSG (hybrid) and the PPZ8 beside it.
   fmplayer_init_work_opna(&g.work, &g.ppz8, &g.opna, &g.timer, g.adpcm_ram);
+  if (g.chip == CHIP_YMFM) {
+    g.work.opna_writereg = ymfm_writereg;
+    g.work.opna_readreg = ymfm_readreg;
+    g.work.opna_status = ymfm_status;
+    ymfmh_reset(&ymfm_hooks, g.adpcm_ram, rhythm_rom_set ? rhythm_rom : 0, g.ssg, opt_ssg_mix, mask_opna);
+  }
   if (!pmd_load(&g.pmd, g.song, (uint16_t)len)) {
     fm98_pmd_unload();
     return FM98_ERR_FORMAT;
   }
+  // The driver's setup is some 600 writes. Each takes time on the ymfm chip (its busy time); the song would
+  // begin 832 frames late (15 ms), and the first tick would come in the middle of the setup. They are made in no time,
+  // as they are for libopna (ymfm_host.h).
+  ymfmh_set_untimed(g.chip == CHIP_YMFM);
   pmd_init(&g.work, &g.pmd);
+  ymfmh_set_untimed(0);
   g.work.loop_timerb_cnt = (uint32_t)-1;
   apply_options();
   opna_set_mask(&g.opna, mask_opna);
@@ -466,7 +567,11 @@ API int fm98_pmd_load_pcm(uint32_t slot, const uint8_t *data, uint32_t len) {
   if (slot == 0) {
     if (len > FM98_PPC_MAX) return FM98_ERR_SIZE;
     // pmd_ppc_load reads the buffer as it is: a copy it may not change (the driver does not).
-    if (!pmd_ppc_load(&g.work, (uint8_t *)data, len)) {
+    // The ADPCM RAM is filled through the chip's data register, a byte a write (up to 260,000): in no time.
+    ymfmh_set_untimed(g.chip == CHIP_YMFM);
+    const bool loaded_ok = pmd_ppc_load(&g.work, (uint8_t *)data, len);
+    ymfmh_set_untimed(0);
+    if (!loaded_ok) {
       g.pcm_status[0] = PCM_BAD;
       return FM98_ERR_FORMAT;
     }
@@ -531,7 +636,15 @@ static int make_sound(int16_t *buf, uint32_t frames) {
     uint32_t n = frames - done > FM98_WORK_CHUNK ? FM98_WORK_CHUNK : frames - done;
     int16_t *to = buf ? buf + (size_t)done * 2 : g.scratch;
     if (!buf) memset(g.scratch, 0, (size_t)n * 4);
-    opna_timer_mix(&g.timer, to, n);
+    if (g.chip == CHIP_YMFM) {
+      // The host makes the n frames (or throws them away: a skip) and may have made more for the next call.
+      if (ymfmh_render(buf ? to : 0, n) < 0) {
+        g.stalled = true;
+        return FM98_ERR_STALLED;
+      }
+    } else {
+      opna_timer_mix(&g.timer, to, n);
+    }
     done += n;
     g.frames += n;
     if ((uint64_t)(uint32_t)(pmd_cmdload_total - g.work_start) > FM98_WORK_BASE + (uint64_t)FM98_WORK_PER_FRAME * g.frames) {
@@ -567,6 +680,7 @@ API void fm98_pmd_set_mask(uint32_t opna_mask, uint32_t ppz8_mask) {
   if (g.loaded) {
     opna_set_mask(&g.opna, mask_opna);
     ppz8_set_mask(&g.ppz8, mask_ppz8);
+    if (g.chip == CHIP_YMFM) ymfmh_set_mask(mask_opna);
   }
 }
 
@@ -754,6 +868,32 @@ API int fm98_tone_string(uint32_t format, const uint32_t *tone, char *buf, uint3
 
 static const uint8_t pan_table[4] = {0, 1, 2, 3};
 
+// The six channels' tones from the registers last written (ymfm does not keep them as 98fmplayer's tonedata_from_opna
+// reads libopna's). Slot s is the operator at +4 s of the channel's register (what the driver writes at +0, +4, +8,
+// +12); the AM bit of 0x60 is what the hardware LFO shifts the operator's level by (libopna has no LFO: its tones say 0).
+static void tonedata_from_registers(struct fmplayer_tonedata *td, const uint8_t *r) {
+  for (int c = 0; c < 6; c++) {
+    const unsigned bank = 0x100u * (unsigned)(c / 3), ch = (unsigned)(c % 3);
+    struct fmplayer_tonedata_channel *to = &td->ch[c];
+    for (unsigned s = 0; s < 4; s++) {
+      const unsigned at = bank + ch + 4 * s;
+      struct fmplayer_tonedata_slot *slot = &to->slot[s];
+      slot->dt = (r[0x30 + at] >> 4) & 7;
+      slot->ml = r[0x30 + at] & 0x0f;
+      slot->tl = r[0x40 + at] & 0x7f;
+      slot->ks = (r[0x50 + at] >> 6) & 3;
+      slot->ar = r[0x50 + at] & 0x1f;
+      slot->ams = (r[0x60 + at] >> 7) & 1;
+      slot->dr = r[0x60 + at] & 0x1f;
+      slot->sr = r[0x70 + at] & 0x1f;
+      slot->sl = (r[0x80 + at] >> 4) & 0x0f;
+      slot->rr = r[0x80 + at] & 0x0f;
+    }
+    to->alg = r[bank + 0xb0 + ch] & 7;
+    to->fb = (r[bank + 0xb0 + ch] >> 3) & 7;
+  }
+}
+
 static void put_tone(uint32_t *t, const struct fmplayer_tonedata_channel *ch, uint32_t id) {
   tone_clear(t);
   t[0] = id;
@@ -778,7 +918,8 @@ API int fm98_pmd_state(uint32_t *out, uint32_t cap_words) {
   const struct driver_pmd *p = &g.pmd;
   out[H_VERSION] = FM98_API_VERSION;
   out[H_FLAGS] = 1u | (w->playing ? 2u : 0) | (w->paused ? 4u : 0) | (p->opm_flag ? 8u : 0) |
-                 (p->tone_included ? 16u : 0) | (w->comment_mode_pmd ? 32u : 0) | (g.stalled ? 64u : 0);
+                 (p->tone_included ? 16u : 0) | (w->comment_mode_pmd ? 32u : 0) | (g.stalled ? 64u : 0) |
+                 (g.chip == CHIP_YMFM ? 128u : 0) | (g.ssg == SSG_YMFM ? 256u : 0);
   out[H_LOOP_CNT] = w->loop_cnt;
   out[H_TIMERB] = p->timerb;
   out[H_TIMERB_CNT] = w->timerb_cnt;
@@ -799,10 +940,14 @@ API int fm98_pmd_state(uint32_t *out, uint32_t cap_words) {
   out[H_RHYTHM_VOLDOWN] = p->opnarhythm_voldown;
   out[H_PPZ8_VOLDOWN] = p->ppz8_voldown;
   for (int i = 0; i < FMDRIVER_PCMCOUNT; i++) out[H_PCM_STATUS_0 + i] = g.pcm_status[i];
-  out[H_SSG_REG_NOISE] = g.opna.ssg.regs[6];
-  out[H_SSG_REG_MIXER] = g.opna.ssg.regs[7];
-  out[H_SSG_ENV_PERIOD] = g.opna.ssg.regs[0xb] | ((uint32_t)g.opna.ssg.regs[0xc] << 8);
-  out[H_SSG_ENV_SHAPE] = g.opna.ssg.regs[0xd];
+  // The SSG registers as the chip has them. With the ymfm chip the host keeps a copy of every write to them, whichever SSG sounds
+  // (libopna's has the writes in the hybrid, ymfm's in the other form).
+  uint8_t ssg_regs[16];
+  for (unsigned i = 0; i < 16; i++) ssg_regs[i] = g.chip == CHIP_YMFM ? (uint8_t)ymfmh_ssg_reg(i) : g.opna.ssg.regs[i];
+  out[H_SSG_REG_NOISE] = ssg_regs[6];
+  out[H_SSG_REG_MIXER] = ssg_regs[7];
+  out[H_SSG_ENV_PERIOD] = ssg_regs[0xb] | ((uint32_t)ssg_regs[0xc] << 8);
+  out[H_SSG_ENV_SHAPE] = ssg_regs[0xd];
   out[H_RHYTHM_TL] = p->opnarhythm_tl;
 
   // Tracks. Levels and pans come from the chip (the way FMDSP takes them).
@@ -830,32 +975,61 @@ API int fm98_pmd_state(uint32_t *out, uint32_t cap_words) {
     static const int fm_track[6] = {FMDRIVER_TRACK_FM_1, FMDRIVER_TRACK_FM_2, FMDRIVER_TRACK_FM_3,
                                     FMDRIVER_TRACK_FM_4, FMDRIVER_TRACK_FM_5, FMDRIVER_TRACK_FM_6};
     struct opna *chip = &g.opna;
-    for (int c = 0; c < 6; c++) {
-      uint32_t *o = &out[TRACK_OFF + TRACK_STRIDE * fm_track[c]];
-      o[T_LEVEL] = leveldata_read(&chip->fm.channel[c].leveldata);
-      o[T_PAN] = pan_table[(chip->fm.lselect[c] ? 2 : 0) | (chip->fm.rselect[c] ? 1 : 0)];
+    uint32_t rhythm_active = 0;
+    if (g.chip == CHIP_YMFM) {
+      // ymfm: the levels are the peaks of each part's output since the last read (what libopna's leveldata is), made
+      // by the host as it mixes; the pan and the drum's sides are in the registers.
+      const uint8_t *r = ymfmh_regs();
+      for (int c = 0; c < 6; c++) {
+        uint32_t *o = &out[TRACK_OFF + TRACK_STRIDE * fm_track[c]];
+        const uint8_t pan = r[0x100 * (c / 3) + 0xb4 + c % 3];
+        o[T_LEVEL] = ymfmh_level((unsigned)c);
+        o[T_PAN] = pan_table[((pan & 0x80) ? 2 : 0) | ((pan & 0x40) ? 1 : 0)];
+      }
+      for (int c = 0; c < 3; c++) {
+        uint32_t *o = &out[TRACK_OFF + TRACK_STRIDE * (FMDRIVER_TRACK_SSG_1 + c)];
+        o[T_LEVEL] = g.ssg == SSG_YMFM ? ymfmh_level(6u + (unsigned)c) : leveldata_read(&chip->resampler.leveldata[c]);
+        o[T_PAN] = 3;
+      }
+      uint32_t *adp = &out[TRACK_OFF + TRACK_STRIDE * FMDRIVER_TRACK_ADPCM];
+      adp[T_LEVEL] = ymfmh_level(9);
+      adp[T_PAN] = ((r[0x101] & 0x80) ? 2u : 0) | ((r[0x101] & 0x40) ? 1u : 0);
+      const unsigned playing = ymfmh_drums_playing();
+      for (int d = 0; d < DRUM_COUNT; d++) {
+        uint32_t *o = &out[DRUM_OFF + DRUM_STRIDE * d];
+        o[0] = ymfmh_level(10u + (unsigned)d);
+        o[1] = (playing >> d) & 1u;
+        o[2] = (r[0x18 + d] & 0x80) ? 1u : 0;
+        o[3] = (r[0x18 + d] & 0x40) ? 1u : 0;
+        if ((playing >> d) & 1u) rhythm_active |= 1u << d;
+      }
+    } else {
+      for (int c = 0; c < 6; c++) {
+        uint32_t *o = &out[TRACK_OFF + TRACK_STRIDE * fm_track[c]];
+        o[T_LEVEL] = leveldata_read(&chip->fm.channel[c].leveldata);
+        o[T_PAN] = pan_table[(chip->fm.lselect[c] ? 2 : 0) | (chip->fm.rselect[c] ? 1 : 0)];
+      }
+      for (int c = 0; c < 3; c++) {
+        uint32_t *o = &out[TRACK_OFF + TRACK_STRIDE * (FMDRIVER_TRACK_SSG_1 + c)];
+        o[T_LEVEL] = leveldata_read(&chip->resampler.leveldata[c]);
+        o[T_PAN] = 3;
+      }
+      uint32_t *adp = &out[TRACK_OFF + TRACK_STRIDE * FMDRIVER_TRACK_ADPCM];
+      adp[T_LEVEL] = leveldata_read(&chip->adpcm.leveldata);
+      adp[T_PAN] = ((chip->adpcm.control2 & 0x80) ? 2u : 0) | ((chip->adpcm.control2 & 0x40) ? 1u : 0);
+      for (int d = 0; d < DRUM_COUNT; d++) {
+        uint32_t *o = &out[DRUM_OFF + DRUM_STRIDE * d];
+        o[0] = leveldata_read(&chip->drum.drums[d].leveldata);
+        o[1] = chip->drum.drums[d].playing;
+        o[2] = chip->drum.drums[d].left;
+        o[3] = chip->drum.drums[d].right;
+        if (chip->drum.drums[d].playing) rhythm_active |= 1u << d;
+      }
     }
-    for (int c = 0; c < 3; c++) {
-      uint32_t *o = &out[TRACK_OFF + TRACK_STRIDE * (FMDRIVER_TRACK_SSG_1 + c)];
-      o[T_LEVEL] = leveldata_read(&chip->resampler.leveldata[c]);
-      o[T_PAN] = 3;
-    }
-    uint32_t *adp = &out[TRACK_OFF + TRACK_STRIDE * FMDRIVER_TRACK_ADPCM];
-    adp[T_LEVEL] = leveldata_read(&chip->adpcm.leveldata);
-    adp[T_PAN] = ((chip->adpcm.control2 & 0x80) ? 2u : 0) | ((chip->adpcm.control2 & 0x40) ? 1u : 0);
     for (int c = 0; c < 8; c++) {
       uint32_t *o = &out[TRACK_OFF + TRACK_STRIDE * (FMDRIVER_TRACK_PPZ8_1 + c)];
       o[T_LEVEL] = leveldata_read(&g.ppz8.channel[c].leveldata);
       o[T_PAN] = g.ppz8.channel[c].pan;  // 0..9
-    }
-    uint32_t rhythm_active = 0;
-    for (int d = 0; d < DRUM_COUNT; d++) {
-      uint32_t *o = &out[DRUM_OFF + DRUM_STRIDE * d];
-      o[0] = leveldata_read(&chip->drum.drums[d].leveldata);
-      o[1] = chip->drum.drums[d].playing;
-      o[2] = chip->drum.drums[d].left;
-      o[3] = chip->drum.drums[d].right;
-      if (chip->drum.drums[d].playing) rhythm_active |= 1u << d;
     }
     out[H_RHYTHM_ACTIVE] = rhythm_active;
   }
@@ -873,7 +1047,7 @@ API int fm98_pmd_state(uint32_t *out, uint32_t cap_words) {
     o[S_ENV_VOL] = part->ssg_env_vol;
     o[S_MIX] = part->ssg_mix;
     o[S_VOL] = part->vol;
-    const uint8_t *regs = g.opna.ssg.regs;
+    const uint8_t *regs = ssg_regs;
     o[S_CHIP_PERIOD] = (regs[2 * c] | ((uint32_t)(regs[2 * c + 1] & 0xf) << 8));
     o[S_CHIP_VOLUME] = regs[8 + c];
     o[S_CHIP_MIXER] = ((regs[7] >> c) & 1u) | ((((regs[7] >> (c + 3)) & 1u)) << 1);
@@ -881,7 +1055,17 @@ API int fm98_pmd_state(uint32_t *out, uint32_t cap_words) {
   // The six FM channels as the chip has them.
   {
     struct fmplayer_tonedata td;
-    tonedata_from_opna(&td, &g.opna);
+    if (g.chip == CHIP_YMFM) {
+      tonedata_from_registers(&td, ymfmh_regs());
+    } else {
+      tonedata_from_opna(&td, &g.opna);
+      // libopna numbers its slots by operator (1 2 3 4); a tone record, and the page, keep the chip's register order (1 3 2 4).
+      for (int c = 0; c < 6; c++) {
+        const struct fmplayer_tonedata_slot two = td.ch[c].slot[1];
+        td.ch[c].slot[1] = td.ch[c].slot[2];
+        td.ch[c].slot[2] = two;
+      }
+    }
     static const int fm_track[6] = {FMDRIVER_TRACK_FM_1, FMDRIVER_TRACK_FM_2, FMDRIVER_TRACK_FM_3,
                                     FMDRIVER_TRACK_FM_4, FMDRIVER_TRACK_FM_5, FMDRIVER_TRACK_FM_6};
     for (int c = 0; c < TONE_COUNT; c++) {

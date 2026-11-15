@@ -5,7 +5,7 @@
    A call that the engine refuses throws FmEngineError; a core never returns a
    negative number to its caller. */
 
-import type { FmErrorCode, FmFile, FmMask, FmMeasure, FmSongInfo } from './engine-protocol';
+import type { FmCoreChoice, FmErrorCode, FmFile, FmMask, FmMeasure, FmSongInfo } from './engine-protocol';
 
 export class FmEngineError extends Error {
     readonly code: FmErrorCode;
@@ -26,8 +26,9 @@ export interface FmEngineCore {
     /**
      * Loads a song, and the files it names, from the start. A load that is refused leaves no
      * song. Loading again is how the song is rewound (the driver writes into the song's own memory).
+     * `core`: the chip cores this song (and the ones after) plays on; absent, what is set stays.
      */
-    load(song: Uint8Array, files: FmFile[], rhythmRom: Uint8Array | null | undefined): FmSongInfo;
+    load(song: Uint8Array, files: FmFile[], rhythmRom: Uint8Array | null | undefined, core?: FmCoreChoice): FmSongInfo;
     /** Stereo interleaved int16 for `frames` frames. A view into the engine's memory: valid until the next call. */
     render(frames: number): Int16Array;
     /** Moves the song on `frames` frames without making sound. */

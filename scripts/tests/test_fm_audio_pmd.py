@@ -1,6 +1,7 @@
-"""The PMD engine of fm-audio (apps/fm-audio/pmd, fm-music-viewer-f2a-2026-11-14.md): what engines.json says of
-its upstream (98fmplayer, BSD-2-Clause) and its patch holds, the wrapper checks every pointer it is given, and
-the WASM that was built passes its own tests (scripts/fm-audio/pmd-test).
+"""The PMD engine of fm-audio (apps/fm-audio/pmd, fm-music-viewer-f2a-2026-11-14.md, fm-music-viewer-f2e3-2026-11-15.md):
+what engines.json says of its upstreams (98fmplayer, BSD-2-Clause, and ymfm, BSD-3-Clause) and its patch holds, the
+wrapper checks every pointer it is given and the chip core is chosen only between songs, and the WASM that was built passes its
+own tests (scripts/fm-audio/pmd-test) on each of the three chip cores.
 
     python3 -I -m unittest discover -s scripts/tests
 """
@@ -51,8 +52,9 @@ class Upstream(unittest.TestCase):
         text = (APP / self.up["license_path"]).read_text(encoding="utf-8")
         self.assertIn("BSD 2-Clause License", text)
         self.assertIn(self.up["copyright"], text)
-        self.assertEqual(self.engine["license_expression"], "BSD-2-Clause")
-        self.assertEqual(self.engine["upstreams"], ["98fmplayer"])
+        # the engine holds ymfm as well since F2e-3 (its own test is in the class of ymfm below): the license of the WASM is both
+        self.assertEqual(self.engine["license_expression"], "BSD-2-Clause AND BSD-3-Clause")
+        self.assertEqual(self.engine["upstreams"], ["98fmplayer", "ymfm"])
 
     def test_what_is_built_is_listed_and_the_screen_and_the_platform_code_are_not(self):
         build = (APP / "pmd/build.sh").read_text(encoding="utf-8")
@@ -64,6 +66,13 @@ class Upstream(unittest.TestCase):
         ]))
         for left_out in ("fmdsp/", "gtk/", "win32/", "sdl/", "soundout/", "fmdriver_fmp", "fmplayer_drumrom_", "fmplayer_file", "fft/"):
             self.assertNotIn(left_out, build)
+        # the C++ is ymfm's SSG and ADPCM, and the host of ours (which includes ymfm_opn.cpp itself: it is not built on its own)
+        built_cxx = re.findall(r'"\$(?:here|ymfm)/([a-z0-9_/-]+\.cpp)"', build)
+        self.assertEqual(sorted(built_cxx), sorted(["ymfm_host.cpp", "ymfm_ssg.cpp", "ymfm_adpcm.cpp"]))
+        self.assertIn('#include "ymfm_opn.cpp"', (APP / "pmd/ymfm_host.cpp").read_text(encoding="utf-8"))
+        # C is built as C and C++ as C++: one language option for each (one emcc line cannot give both), and the objects are linked
+        self.assertRegex(build, r"emcc \$FM_AUDIO_COMMON_FLAGS [^\n]*-std=gnu11")
+        self.assertRegex(build, r"em\+\+ \$FM_AUDIO_COMMON_FLAGS [^\n]*-std=c\+\+17 -DNDEBUG")  # on the command, not only in the comment
 
     def test_the_patches_are_in_the_repository_and_their_sha256_is_pinned(self):
         self.assertTrue(self.up["patches"])
@@ -91,7 +100,45 @@ class Upstream(unittest.TestCase):
         for patch in self.up["patches"]:
             self.assertIn(patch["path"], text)
         self.assertTrue(doc["upstreams"]["98fmplayer"]["modified"])
-        self.assertNotIn("ymfm", doc["upstreams"])
+        # the engine holds ymfm too (F2e-3), as it is
+        self.assertFalse(doc["upstreams"]["ymfm"]["modified"])
+        self.assertIn("BSD 3-Clause License", text)
+
+
+class YmfmUpstream(unittest.TestCase):
+    """ymfm as engines.json pins it for the PMD engine (it was pinned for the probe in F0; the PMD engine holds it since F2e-3)."""
+
+    def setUp(self):
+        self.data = fm_audio.load_engines()
+        self.up = self.data["upstreams"]["ymfm"]
+
+    def test_it_is_the_one_the_probe_uses_pinned_once_with_its_license(self):
+        self.assertRegex(self.up["commit"], r"^[0-9a-f]{40}$")
+        self.assertEqual(self.up["license"], "BSD-3-Clause")
+        self.assertEqual(self.up["patches"], [], "ymfm is used as it is: the host derives from its classes and includes its file")
+        probe = next(e for e in self.data["engines"] if e["id"] == "ymfm-probe")
+        self.assertEqual(probe["upstreams"], ["ymfm"])
+        text = (APP / self.up["license_path"]).read_text(encoding="utf-8")
+        self.assertIn("BSD 3-Clause License", text)
+        self.assertIn(self.up["copyright"], text)
+
+    def test_the_notices_carry_it_for_the_engine_and_say_it_is_not_modified(self):
+        notices = json.loads((APP / "notices.json").read_text(encoding="utf-8"))
+        engine = next(e for e in notices["engines"] if e["id"] == "pmd")
+        self.assertEqual(engine["upstreams"], ["98fmplayer", "ymfm"])
+        self.assertEqual(engine["license_expression"], "BSD-2-Clause AND BSD-3-Clause")
+        self.assertEqual(notices["upstreams"]["ymfm"]["license"], "BSD-3-Clause")
+        self.assertFalse(notices["upstreams"]["ymfm"].get("patches"))
+        text = (APP / "THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
+        self.assertIn("含む上流: 98fmplayer, ymfm", text)
+
+    def test_the_notice_of_where_pmd_comes_from_is_the_one_f4_wrote(self):
+        # the four sentences (ja, en) about KAJA's PMD: F2e-3 does not touch them
+        row = self.data["upstreams"]["98fmplayer"]["provenance"]
+        self.assertEqual(len(row["ja"]), 4)
+        self.assertEqual(len(row["en"]), 4)
+        self.assertIn("KAJA", row["ja"][0])
+        self.assertIn("2019-12-25", row["ja"][1])
 
 
 class Provenance(unittest.TestCase):
@@ -320,6 +367,39 @@ class WrapperGuards(unittest.TestCase):
         self.assertRegex(self.source, r"uint8_t song\[FM98_SONG_BUF\]")
         self.assertRegex(self.source, r"uint8_t song_orig\[FM98_SONG_BUF\]")
 
+    def test_the_chip_core_is_chosen_between_songs_and_only_among_the_cores_that_exist(self):
+        start = self.source.index("API int fm98_pmd_set_core(")
+        body = self.source[start:self.source.index("\n}\n", start)]
+        order = [body.index(text) for text in ("if (g.loaded) return FM98_ERR_STATE;", "chip > CHIP_YMFM", "opt_chip = chip;", "opt_ssg = ssg;")]
+        self.assertEqual(order, sorted(order), "the refusals come before the options are written: a refused call changes nothing")
+        self.assertIn("(chip == CHIP_LIBOPNA && ssg != SSG_LIBOPNA)", body, "ymfm's SSG belongs to ymfm's chip")
+        # the default is the hybrid: ymfm's FM, ADPCM and rhythm with libopna's SSG
+        self.assertIn("static unsigned opt_chip = CHIP_YMFM;", self.source)
+        self.assertIn("static unsigned opt_ssg = SSG_LIBOPNA;", self.source)
+        # the song takes the cores at its load, and the state says which
+        self.assertIn("g.chip = opt_chip;", self.source)
+        self.assertIn("(g.chip == CHIP_YMFM ? 128u : 0) | (g.ssg == SSG_YMFM ? 256u : 0)", self.source)
+
+    def test_the_setup_of_the_driver_and_the_ppc_are_written_in_no_time_and_nothing_else_is(self):
+        # the driver's setup (some 600 writes) and a PPC (some 260,000) would each delay the song by their time on the ymfm chip
+        self.assertEqual(self.source.count("ymfmh_set_untimed(g.chip == CHIP_YMFM);"), 2)
+        self.assertEqual(self.source.count("ymfmh_set_untimed(0);"), 2)
+        init = self.source.index("pmd_init(&g.work, &g.pmd);")
+        self.assertLess(self.source.rindex("ymfmh_set_untimed(g.chip == CHIP_YMFM);", 0, init), init)
+        self.assertLess(init, self.source.index("ymfmh_set_untimed(0);", init))
+        ppc = self.source.index("pmd_ppc_load(&g.work")
+        self.assertLess(self.source.rindex("ymfmh_set_untimed(g.chip == CHIP_YMFM);", 0, ppc), ppc)
+
+    def test_the_ymfm_host_takes_no_memory_after_the_module_has_started(self):
+        host = (APP / "pmd/ymfm_host.cpp").read_text(encoding="utf-8")
+        code = "\n".join(line.split("//")[0] for line in host.splitlines())
+        for text in ("malloc(", "calloc(", "realloc(", "make_unique", "make_shared", "push_back", ".resize(", ".reserve("):
+            self.assertNotIn(text, code, text)
+        self.assertIsNone(re.search(r"\bnew\s+[A-Za-z_]", code), "a `new` in the host")
+        self.assertIn("Host g_host;", code)  # the chip is made when the module starts
+        header = (APP / "pmd/ymfm_host.h").read_text(encoding="utf-8")
+        self.assertIn("YMFMH_FIFO_FRAMES = 1 << 16", header)
+
     def test_the_build_keeps_the_memory_small_and_malloc_from_aborting(self):
         build = (APP / "pmd/build.sh").read_text(encoding="utf-8")
         self.assertIn("-sMAXIMUM_MEMORY=134217728", build)
@@ -328,16 +408,42 @@ class WrapperGuards(unittest.TestCase):
 
 @unittest.skipUnless(PMD_WASM.exists() and shutil.which("node"), "the PMD engine is not built (scripts/fm-audio/build.sh) or node is missing")
 class Wasm(unittest.TestCase):
-    def test_the_tests_of_the_wasm_pass(self):
-        result = subprocess.run(["node", "--test", str(ROOT / "scripts/fm-audio/pmd-test/pmd-engine.test.mjs")], capture_output=True, text=True, timeout=600)
-        self.assertEqual(result.returncode, 0, result.stdout[-4000:] + result.stderr[-2000:])
-        self.assertRegex(result.stdout, r"# fail 0")
+    CORES = ("libopna", "ymfm", "ymfm-ssg")
 
-    def test_the_tests_of_the_rhythm_sound_pass(self):
+    def node_test(self, file, core=None):
+        env = None
+        if core:
+            import os
+            env = {**os.environ, "FM_AUDIO_PMD_CORE": core}
+        # A test that hangs must not outlive this one: `node --test` runs the file in a child, and a timeout that kills only the parent
+        # leaves the child spinning (a hung engine under a mutant did, for half an hour). The whole process group goes.
+        import os, signal
+        proc = subprocess.Popen(["node", "--test", str(ROOT / "scripts/fm-audio/pmd-test" / file)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, env=env, start_new_session=True)
+        try:
+            out, err = proc.communicate(timeout=300)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            self.fail(f"{file} {core}: no answer in 300 s (the process group was killed)")
+        self.assertEqual(proc.returncode, 0, f"{file} {core}: " + out[-4000:] + err[-2000:])
+        self.assertRegex(out, r"# fail 0")
+        return out
+
+    def test_the_tests_of_the_wasm_pass_on_each_core(self):
+        for core in self.CORES:
+            with self.subTest(core=core):
+                self.node_test("pmd-engine.test.mjs", core)
+
+    def test_the_tests_of_the_rhythm_sound_pass_on_each_core(self):
         # the image of the rhythm ROM we made, played by the engine (fm-music-viewer-f4-2026-11-14.md)
-        result = subprocess.run(["node", "--test", str(ROOT / "scripts/fm-audio/pmd-test/rhythm-rom.test.mjs")], capture_output=True, text=True, timeout=600)
-        self.assertEqual(result.returncode, 0, result.stdout[-4000:] + result.stderr[-2000:])
-        self.assertRegex(result.stdout, r"# fail 0")
+        for core in self.CORES:
+            with self.subTest(core=core):
+                self.node_test("rhythm-rom.test.mjs", core)
+
+    def test_the_tests_of_the_cores_pass(self):
+        # choosing the core, what ymfm adds, what the page reads of it, time and the limits (fm-music-viewer-f2e3-2026-11-15.md)
+        self.node_test("pmd-core.test.mjs")
 
 
 if __name__ == "__main__":

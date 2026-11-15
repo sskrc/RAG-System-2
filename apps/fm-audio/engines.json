@@ -164,12 +164,13 @@
     {
       "id": "pmd",
       "role": "engine",
-      "title": "PMD (98fmplayer のドライバと libopna)",
-      "description": "PC-98 の PMD の曲 (.m .m2 .mz) を、98fmplayer の PMD ドライバと YM2608 のエミュレータ (libopna) で鳴らす。PCM・チャンネルの状態・音色・曲の長さを返す。FMP と画面 (fmdsp) は含まない。",
+      "title": "PMD (98fmplayer のドライバと libopna・ymfm)",
+      "description": "PC-98 の PMD の曲 (.m .m2 .mz) を、98fmplayer の PMD ドライバと YM2608 のエミュレータ (libopna か ymfm: 実行時に選ぶ。既定は ymfm の FM・ADPCM・リズムと libopna の SSG) で鳴らす。PCM・チャンネルの状態・音色・曲の長さを返す。FMP と画面 (fmdsp) は含まない。",
       "upstreams": [
-        "98fmplayer"
+        "98fmplayer",
+        "ymfm"
       ],
-      "license_expression": "BSD-2-Clause",
+      "license_expression": "BSD-2-Clause AND BSD-3-Clause",
       "wasm": "pmd.wasm",
       "outputs": [
         "pmd.mjs",

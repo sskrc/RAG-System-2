@@ -150,7 +150,7 @@ describe('useFmPlayer', () => {
         });
         expect(last().snapshot?.status).toBe('loading');
         await act(async () => {
-            pages[0].worker().emit({ type: 'loaded', epoch: player.getSnapshot().epoch, info: { text: [], tones: [], companions: [] }, measure: { result: 'ended', frames: 55467, loopFrame: null } });
+            pages[0].worker().emit({ type: 'loaded', epoch: player.getSnapshot().epoch, info: { text: [], tones: [], companions: [], core: { chip: 'ymfm', ssg: 'libopna' } }, measure: { result: 'ended', frames: 55467, loopFrame: null } });
             await loading;
         });
         expect(last().snapshot?.status).toBe('ready');

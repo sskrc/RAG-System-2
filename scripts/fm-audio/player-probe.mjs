@@ -74,7 +74,8 @@ fs.writeFileSync(path.join(files, 'FLOOD.M'), B.buildSong({
 // The reference: 30 s of LOFI3 made by the engine in Node, checked here against the engine's golden hash. The page checks that
 // every block the Worker sends is this PCM at the frame the block says it starts at.
 const sha = (typed) => crypto.createHash('sha256').update(Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength)).digest('hex');
-const golden = JSON.parse(fs.readFileSync(path.join(here, 'pmd-test/golden.json'), 'utf8'));
+// the page plays on the engine's default core (ymfm, with libopna's SSG): its golden is in golden-ymfm.json
+const golden = JSON.parse(fs.readFileSync(path.join(here, 'pmd-test/golden-ymfm.json'), 'utf8')).ymfm;
 const pmd = await Pmd.create(path.join(bundle, 'engines/pmd'));
 pmd.load(new Uint8Array(fs.readFileSync(path.join(fixtures, 'LOFI3.M2'))));
 const reference = pmd.renderSeconds(30);

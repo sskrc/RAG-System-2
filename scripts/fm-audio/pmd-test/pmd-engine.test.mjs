@@ -3,11 +3,12 @@
 //
 //   node --test scripts/fm-audio/pmd-test/pmd-engine.test.mjs
 //   FM_AUDIO_PMD_DIR=<a bundle's engines/pmd>   the build to test (default: the built bundle)
-//   FM_AUDIO_UPDATE_GOLDEN=1                    write golden.json again (when the sound is meant to change)
+//   FM_AUDIO_PMD_CORE=libopna|ymfm|ymfm-ssg     the chip core to test (default ymfm: the engine's default, ymfm with libopna's SSG)
+//   FM_AUDIO_UPDATE_GOLDEN=1                    write the hashes of the core again (when the sound is meant to change)
 //
-// The sound is fixed by hashes (golden.json): PCM that changes without the engine meaning it to is a
-// failure. One hash is not ours: LOFI3's first 10 seconds equal the reference WAV of
-// w-dee/98fmplayer-webasm (tests/golden), byte for byte.
+// The sound is fixed by hashes (golden.json for libopna, golden-ymfm.json for the ymfm cores): PCM that changes without
+// the engine meaning it to is a failure. One hash is not ours: with the libopna core, LOFI3's first 10 seconds equal the
+// reference WAV of w-dee/98fmplayer-webasm (tests/golden), byte for byte.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -16,26 +17,25 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
-import { ERR, Pmd, SAMPLE_RATE, TRACK, defaultDir, wasmMemoryLimits } from './pmd-client.mjs';
+import { ERR, Pmd, SAMPLE_RATE, TRACK, coreFromEnv, defaultDir, goldenStore, wasmMemoryLimits } from './pmd-client.mjs';
 import * as B from './song-builder.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name) => fs.readFileSync(path.join(here, 'fixtures', name));
-const GOLDEN = path.join(here, 'golden.json');
+const CORE = coreFromEnv();
+const store = goldenStore(here, CORE, 'golden.json');
 const sha = (typed) => crypto.createHash('sha256').update(Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength)).digest('hex');
 const peak = (pcm) => pcm.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-const golden = fs.existsSync(GOLDEN) ? JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) : {};
-const updating = process.env.FM_AUDIO_UPDATE_GOLDEN === '1';
-const measured = {};
+const updating = store.updating;
 
 function checkGolden(name, hash) {
-  measured[name] = hash;
-  if (!updating) assert.equal(hash, golden[name], `${name}: the PCM is not the golden one`);
+  store.put(name, hash);
+  if (!updating) assert.equal(hash, store.get(name), `${name}: the PCM is not the golden one of the ${CORE} core`);
 }
 
 const EXPORTS = [
   'fm98_alloc', 'fm98_free', 'fm98_version', 'fm98_sample_rate', 'fm98_layout', 'fm98_set_rhythm_rom', 'fm98_has_rhythm_rom',
-  'fm98_pmd_unload', 'fm98_set_options', 'fm98_set_default_voldown', 'fm98_pmd_load', 'fm98_pmd_pcm_name', 'fm98_pmd_pcm_status',
+  'fm98_pmd_unload', 'fm98_pmd_set_core', 'fm98_pmd_core', 'fm98_set_options', 'fm98_set_default_voldown', 'fm98_pmd_load', 'fm98_pmd_pcm_name', 'fm98_pmd_pcm_status',
   'fm98_pmd_load_pcm', 'fm98_pmd_render', 'fm98_pmd_skip', 'fm98_pmd_set_mask', 'fm98_pmd_measure', 'fm98_pmd_text',
   'fm98_pmd_tone_count', 'fm98_pmd_tone', 'fm98_tone_string', 'fm98_pmd_state', 'fm98_pmd_ppz_digest',
 ];
@@ -59,10 +59,7 @@ before(async () => {
   p = await Pmd.create();
 });
 after(() => {
-  if (updating) {
-    fs.writeFileSync(GOLDEN, JSON.stringify(measured, null, 2) + '\n');
-    console.log(`golden.json written (${Object.keys(measured).length} hashes)`);
-  }
+  if (updating) console.log(`golden of the ${CORE} core written (${store.flush()} hashes)`);
 });
 
 describe('the module', () => {
@@ -98,11 +95,14 @@ describe('the module', () => {
 });
 
 describe('real songs (CC0, Ian Johnson: fixtures/PROVENANCE.txt)', () => {
-  it('LOFI3: the first 10 seconds are the reference port\'s WAV, byte for byte', () => {
+  it(CORE === 'libopna'
+    ? 'LOFI3: the first 10 seconds are the reference port\'s WAV, byte for byte'
+    : 'LOFI3: the first 10 seconds are fixed (the reference port\'s WAV is the libopna core\'s)', () => {
     assert.equal(p.load(fixture('LOFI3.M2')), ERR.OK);
     const pcm = p.renderSeconds(10);
     // w-dee/98fmplayer-webasm tests/golden/LOFI3-55467-s16-10s.wav: the SHA-256 of its PCM data chunk.
-    assert.equal(sha(pcm), 'df9b33c2211c9d3c05f1edb7a9f7fcde6000bf4381c175f88ea71e0c09f61f26');
+    if (CORE === 'libopna') assert.equal(sha(pcm), 'df9b33c2211c9d3c05f1edb7a9f7fcde6000bf4381c175f88ea71e0c09f61f26');
+    else checkGolden('lofi3-10s', sha(pcm));
     assert.ok(peak(pcm) > 1000);
   });
 
@@ -281,6 +281,24 @@ describe('the state of a song of our own', () => {
   it('makes the same sound for the same song (a golden)', () => {
     p.load(tinySong());
     checkGolden('tiny-song-3s', sha(p.renderSeconds(3)));
+  });
+
+  // With the ymfm core a write takes time, so the handler of a tick can be longer than the period of the timer: the timer runs
+  // out while the driver is in it, and the driver goes on with the next tick when it gets to it (it is not entered from inside itself).
+  // libopna's writes take none: the case does not arise there (and its golden.json is not touched).
+  it('a tick whose writes take longer than the timer\'s period does not enter the driver from inside itself (a golden)', { skip: CORE === 'libopna' && 'ymfm cores only' }, () => {
+    const pokes = [];
+    for (let i = 0; i < 250; i++) pokes.push(0xef, 0x0e, i & 255); // the SSG's I/O port: a write the chip takes and does nothing with: 250 of them are 6000 units
+    const song = B.buildSong({
+      // timer B 0xf0: a tick is 256 frames (4608 units), and the first tick is 250 pokes and the setup of the tone: 6200 units
+      parts: { A: [...B.tempo(0xf0), ...B.tone(1), ...B.volume(100), ...pokes, ...B.loopMark(), ...B.note(4, B.C, 200), ...B.end()] },
+      tones: [B.toneBytes(1, 7, 0, B.SINE_OPS)],
+    });
+    assert.equal(p.load(song), ERR.OK);
+    const pcm = p.renderSeconds(2);
+    assert.ok(peak(pcm) > 100);
+    assert.ok(p.state().timerbCnt > 300, `${p.state().timerbCnt} ticks`); // 2 s of 256 frames
+    checkGolden('overload-tick-2s', sha(pcm));
   });
 
   it('plays a loop: the loop count goes up each time the song comes round, and the sound goes on', () => {

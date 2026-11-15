@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Builds the native harness (harness.c and fuzz.inc, with the engine's own wrapper.c and ymfm_host.cpp) against the pinned upstreams
+# (fm-music-viewer-f2e3-2026-11-15.md). The upstreams are unpacked and patched on the disk (not /tmp: it may be memory) the first time.
+#
+#   scripts/fm-audio/pmd-test/native/build.sh OUT [flags]      e.g.  build.sh ~/f2e3-work/h-asan -fsanitize=address,undefined -g -O1
+#
+# FM_AUDIO_NATIVE_UP names where the upstreams go (default ~/.cache/fm-audio-native). The build is heavy with sanitizers: run it as
+#   flock /tmp/claude-heavy.lock systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 -- <this script>
+set -euo pipefail
+out="${1:?usage: build.sh OUT [flags]}"
+shift
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+app="$root/apps/fm-audio"
+here="$root/scripts/fm-audio/pmd-test/native"
+up="${FM_AUDIO_NATIVE_UP:-$HOME/.cache/fm-audio-native}"
+mkdir -p "$up"
+unpack() { # name tarball
+  [[ -d "$up/$1" ]] && return 0
+  mkdir -p "$up/$1.tmp"
+  tar -xzf "$app/.cache/upstream/$2" -C "$up/$1.tmp" --strip-components=1
+  if [[ "$1" == 98fmplayer ]]; then patch -p1 -d "$up/$1.tmp" <"$app/patches/98fmplayer-safety.patch" >/dev/null; fi
+  mv "$up/$1.tmp" "$up/$1"
+}
+unpack 98fmplayer "$(cd "$app/.cache/upstream" && ls 98fmplayer-*.tar.gz)"
+unpack ymfm "$(cd "$app/.cache/upstream" && ls ymfm-*.tar.gz)"
+fm="$up/98fmplayer"
+ym="$up/ymfm/src"
+pmd="$app/pmd"
+obj="$(mktemp -d "$up/obj.XXXXXX")"
+trap 'rm -rf "$obj"' EXIT
+cflags=(-O2 -std=gnu11 -DLIBOPNA_ENABLE_LEVELDATA -DFM98_TEST_HOOKS -Wall -Wno-unknown-attributes -fno-fast-math "-I$fm" "-I$pmd" "-I$here" "$@")
+xflags=(-O2 -std=c++17 -Wall -ffp-contract=off -fno-fast-math -fno-exceptions -fno-rtti "-I$ym" "-I$pmd" "$@")
+objs=()
+for f in "$pmd/wrapper.c" "$here/harness.c" "$fm/common/fmplayer_work_opna.c" "$fm/fmdriver/fmdriver_common.c" "$fm/fmdriver/fmdriver_pmd.c" \
+  "$fm/fmdriver/ppz8.c" "$fm/libopna/opna.c" "$fm/libopna/opnafm.c" "$fm/libopna/opnaadpcm.c" "$fm/libopna/opnadrum.c" "$fm/libopna/opnassg.c" \
+  "$fm/libopna/opnassg-sinc-c.c" "$fm/libopna/opnatimer.c" "$fm/tonedata/tonedata.c"; do
+  o="$obj/$(basename "$f").o"
+  gcc "${cflags[@]}" -c "$f" -o "$o" &
+  objs+=("$o")
+done
+# ymfm_host.cpp includes ymfm_opn.cpp itself
+for f in "$pmd/ymfm_host.cpp" "$ym/ymfm_ssg.cpp" "$ym/ymfm_adpcm.cpp"; do
+  o="$obj/$(basename "$f").o"
+  g++ "${xflags[@]}" -c "$f" -o "$o" &
+  objs+=("$o")
+done
+wait
+g++ -O2 "$@" -o "$out" "${objs[@]}" -lm

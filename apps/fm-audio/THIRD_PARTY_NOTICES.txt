@@ -1515,7 +1515,7 @@ ymfm-probe: ymfm 試験用 (YM2203 の FM 音を 1 つ出す)
   含む上流: ymfm
   RAG-System のラッパー (C/C++) と JavaScript、Emscripten の実行時の部品 (上の節) を含む。
 
-pmd: PMD (98fmplayer のドライバと libopna)
-  ライセンス: BSD-2-Clause
-  含む上流: 98fmplayer
+pmd: PMD (98fmplayer のドライバと libopna・ymfm)
+  ライセンス: BSD-2-Clause AND BSD-3-Clause
+  含む上流: 98fmplayer, ymfm
   RAG-System のラッパー (C/C++) と JavaScript、Emscripten の実行時の部品 (上の節) を含む。

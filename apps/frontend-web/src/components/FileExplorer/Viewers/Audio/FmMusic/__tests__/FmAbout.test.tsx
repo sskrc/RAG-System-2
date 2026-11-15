@@ -118,7 +118,7 @@ describe('FmAbout', () => {
         await open();
         await settle();
         const text = host.textContent ?? '';
-        for (const expected of ['PMD (98fmplayer のドライバと libopna)', 'BSD-2-Clause', 'Copyright (c) 2016, Takamichi Horikawa', 'https://github.com/myon98/98fmplayer', '4fa914e4b2b994cb3ccf92d571a20a7cdf1fe36a', 'patches/98fmplayer-safety.patch', 'リズム音源の代替サンプル', 'rhythm/synth.py', '75bbaec5aff714a1239541e6b50a73325ea391c4e69350bd936334c154ec8bfc', 'sskrc/RAG-System-2', 'fm-audio-sources.tar.gz', 'Emscripten 4.0.10']) {
+        for (const expected of ['PMD (98fmplayer のドライバと libopna・ymfm)', 'BSD-2-Clause', 'BSD-3-Clause', 'Copyright (c) 2021, Aaron Giles', 'https://github.com/aaronsgiles/ymfm', 'Copyright (c) 2016, Takamichi Horikawa', 'https://github.com/myon98/98fmplayer', '4fa914e4b2b994cb3ccf92d571a20a7cdf1fe36a', 'patches/98fmplayer-safety.patch', 'リズム音源の代替サンプル', 'rhythm/synth.py', '75bbaec5aff714a1239541e6b50a73325ea391c4e69350bd936334c154ec8bfc', 'sskrc/RAG-System-2', 'fm-audio-sources.tar.gz', 'Emscripten 4.0.10']) {
             expect(text, expected).toContain(expected);
         }
         // the statement of where PMD comes from, in full, as it is in the file

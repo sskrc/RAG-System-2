@@ -27,6 +27,7 @@ import {
     clampLoops,
     clampSeekSec,
     type ConsumedMessage,
+    type FmCoreChoice,
     type FmErrorCode,
     type FmFile,
     type FmMeasure,
@@ -58,6 +59,7 @@ interface Song {
     bytes: Uint8Array;
     files: FmFile[];
     rhythmRom: Uint8Array | null | undefined;
+    core: FmCoreChoice | undefined;
 }
 
 export class EngineSession {
@@ -107,7 +109,7 @@ export class EngineSession {
         switch (request.type) {
             case 'load':
                 this.#epoch = request.epoch;
-                this.#song = { bytes: request.song, files: request.files, rhythmRom: request.rhythmRom };
+                this.#song = { bytes: request.song, files: request.files, rhythmRom: request.rhythmRom, core: request.core };
                 this.#loops = clampLoops(request.loops);
                 this.#loaded = false;
                 this.#failed = false;
@@ -210,9 +212,10 @@ export class EngineSession {
             this.#job = null;
             return;
         }
-        const info = this.#core.load(song.bytes, song.files, song.rhythmRom);
-        // The rhythm ROM stays in the engine for the songs after this one; only the first load says it.
+        const info = this.#core.load(song.bytes, song.files, song.rhythmRom, song.core);
+        // The rhythm ROM and the cores stay in the engine for the songs after this one; only the first load says them.
         song.rhythmRom = undefined;
+        song.core = undefined;
         this.#loaded = true;
         this.#frame = 0;
         const measure = this.#measure();
