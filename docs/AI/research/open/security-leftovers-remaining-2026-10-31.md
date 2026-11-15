@@ -1,6 +1,6 @@
 # セキュリティの精査で残ったもの (38〜47) の残り (2026-10-31)
 
-[security-leftovers-remaining-2026-10-26.md](../done/security-leftovers-remaining-2026-10-26.md) の残り。2026-10-31 に、方針 [security-leftovers-fixes-2026-10-30.md](../../plan/open/security-leftovers-fixes-2026-10-30.md) の 39 (残りのパーサを `rag_parse` に出す) と、46 の 7z の差し替えを直し、その分を元の名前の文書に残して `done/` に移し、直していない分をここに分けた ([prs/parsers-to-rag-parse-2026-10-31.md](../../prs/parsers-to-rag-parse-2026-10-31.md))。番号 (38〜47) は元のまま (39・40・41・43・44 は無い)。
+[security-leftovers-remaining-2026-10-26.md](../done/security-leftovers-remaining-2026-10-26.md) の残り。2026-10-31 に、方針 [security-leftovers-fixes-2026-10-30.md](../../plan/done/security-leftovers-fixes-2026-10-30.md) の 39 (残りのパーサを `rag_parse` に出す) と、46 の 7z の差し替えを直し、その分を元の名前の文書に残して `done/` に移し、直していない分をここに分けた ([prs/parsers-to-rag-parse-2026-10-31.md](../../prs/parsers-to-rag-parse-2026-10-31.md))。番号 (38〜47) は元のまま (39・40・41・43・44 は無い)。
 
 見送ると決めたもの・範囲の外に置いたもの・見ていない範囲・直した後に残った別の問題。直したら本文から消し、要約はコミットメッセージと prs に残す。
 
@@ -54,7 +54,7 @@ WOPI のトークンの寿命を短くする案は、dev の coolwsd 26.04.4.1 �
 
 ## 45. root を通す所と、同じ uid で同居するサービスの残り (SE-29 の残り)
 
-**済 (2026-10-31)**: 3 件とも片づいた。45a は直した ([fuse-root-from-other-processes-2026-10-31.md](../../prs/fuse-root-from-other-processes-2026-10-31.md))。45b・45c は読んで欠陥なしと分かり、番人の試験を足した (根拠は [方針](../../plan/open/security-leftovers-fixes-2026-10-30.md) の 45b・45c の行)。以下は着手前の事実の記録。この文書は 39・42・46・47 が別のセッションで続いているので、まだ `done/` と `-remaining` に分けていない。全部が済んだとき (または 45 の外が残るとき) に CLAUDE.md の分け方で分ける。
+**済 (2026-10-31)**: 3 件とも片づいた。45a は直した ([fuse-root-from-other-processes-2026-10-31.md](../../prs/fuse-root-from-other-processes-2026-10-31.md))。45b・45c は読んで欠陥なしと分かり、番人の試験を足した (根拠は [方針](../../plan/done/security-leftovers-fixes-2026-10-30.md) の 45b・45c の行)。以下は着手前の事実の記録。この文書は 39・42・46・47 が別のセッションで続いているので、まだ `done/` と `-remaining` に分けていない。全部が済んだとき (または 45 の外が残るとき) に CLAUDE.md の分け方で分ける。
 
 - FUSE は uid 0 を、持ち主・ACL の判定なしで通す (`attr.rs`・`def.rs`・`inode.rs`)。SE-29 は smb.conf で smbd が root で時刻と DOS 属性を書き直す経路を止めただけなので、将来 smbd に別の root の再試行が増えると同じ穴が戻る。代案は、uid 0 を通す範囲をバックエンド自身の要求だけに絞ること。
 - 同じ uid のサービスが互いの `/proc` を見られない状態 (SE-38 の `PrivatePIDs=yes`) は、rag-ai の 5 つのユニットに限る。ほかに同じ uid を共有する組があるかは調べていない。
@@ -77,6 +77,6 @@ WOPI のトークンの寿命を短くする案は、dev の coolwsd 26.04.4.1 �
 
 どれも [security-review-fixes-2026-10-12.md](../../prs/security-review-fixes-2026-10-12.md) の段 11・段 12 の「気づいた別の問題」に詳細がある。
 
-- **モバイルの自動削除** (SE-50): 行わないと決めた (2026-10-31、[security-leftovers-fixes-2026-10-30.md](../../plan/open/security-leftovers-fixes-2026-10-30.md) の 47a)。サーバーは内容のハッシュを持たず、足すには全部の書き込みの経路でハッシュを持ち続けるか、整理のたびに全写真を読み直す必要がある。残る根は 2 つ: 月のフォルダに書ける別の主体が、初回同期の前に同名・同サイズのファイルを置くと、その時点の mtime・ctime が基準になる。同期後にサーバー側で改名・移動した写真は、自動削除の対象から外れ続ける (記録を作り直す手段は同期履歴の消去だけで、消すと前の根が戻る)。
+- **モバイルの自動削除** (SE-50): 行わないと決めた (2026-10-31、[security-leftovers-fixes-2026-10-30.md](../../plan/done/security-leftovers-fixes-2026-10-30.md) の 47a)。サーバーは内容のハッシュを持たず、足すには全部の書き込みの経路でハッシュを持ち続けるか、整理のたびに全写真を読み直す必要がある。残る根は 2 つ: 月のフォルダに書ける別の主体が、初回同期の前に同名・同サイズのファイルを置くと、その時点の mtime・ctime が基準になる。同期後にサーバー側で改名・移動した写真は、自動削除の対象から外れ続ける (記録を作り直す手段は同期履歴の消去だけで、消すと前の根が戻る)。
 - **3D・fit** (SE-45・SE-46): three を上げたときの見直し。`FBXLoader` の二段書き込み (FBX は Worker に移せず、ローダーに渡す前の予約名の事前検査 `fbxReservedNames.ts` にした)、`usdParse.ts` (`USDLoader.parse` の読む側の写しなので古くなる)、`USDComposer` (外へ出る道が増えていないか。`usdImport.ts` の `composeUsd` のコメントに書いた)。USDZ の外のテクスチャは 47b で止めた。
 - **ビューアの負荷** (段 12): **済 (2026-10-31、[viewer-load-limits-2026-10-31.md](../../prs/viewer-load-limits-2026-10-31.md))**。以下は着手前の事実の記録。ブラウザでの実測は未実施のまま。 EAGLE の回路図の予算はファイル全体で共有され、シート 1 で尽きると後のシートにも一部のみ描画の印が付く (安全側)。KiCad PCB のフットプリントの polygon・poly の点は、SE-70 の予算 (`MAX_PACKAGE_SHAPES`) の外にある。VoxPreview は遠い並びで three の `Box3` とカメラ中心の精度が荒れうる。XYZI チャンクの数の上限は無い。GenBank の `readExpr` は operator ごとに `c.s.slice(c.i)` で残りを切る (V8 では安い)。location の継続行の連結と feature の数にも上限が無い。VcdPreview の値の列は、読み込んだ変数の数だけ全行を書式化する。ブラウザの主スレッドでの実測は、vitest (node) だけで、実機では未実施。

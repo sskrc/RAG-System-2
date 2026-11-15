@@ -1,6 +1,6 @@
 # 写真: 空の人物の削除・重い読みの門・語の検索の順位 (46d)
 
-方針: [security-leftovers-fixes-2026-10-30.md](../plan/open/security-leftovers-fixes-2026-10-30.md) の 46d。調査: [security-leftovers-remaining-2026-10-31.md](../research/open/security-leftovers-remaining-2026-10-31.md) の 46「写真」。前の段の記録は [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の段 4 (SE-1・SE-5)。
+方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 46d。調査: [security-leftovers-remaining-2026-10-31.md](../research/open/security-leftovers-remaining-2026-10-31.md) の 46「写真」。前の段の記録は [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の段 4 (SE-1・SE-5)。
 
 ## 1. クラスタが 0 本になった人物を消す (SE-1)
 

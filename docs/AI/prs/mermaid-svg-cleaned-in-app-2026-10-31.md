@@ -1,6 +1,6 @@
 # Mermaid の SVG を、アプリの側でも無害化してから入れる (47d)
 
-方針: [security-leftovers-fixes-2026-10-30.md](../plan/open/security-leftovers-fixes-2026-10-30.md) の 47d。前の段: [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の SE-3。
+方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 47d。前の段: [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の SE-3。
 
 ## 欠陥
 

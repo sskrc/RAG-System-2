@@ -1,6 +1,6 @@
 # DXF・3MF の予算、3D ビューアの読む側、FIT の値 (42c)
 
-方針: [security-leftovers-fixes-2026-10-30.md](../plan/open/security-leftovers-fixes-2026-10-30.md) の 42c。
+方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 42c。
 調査: [security-leftovers-remaining-2026-10-31.md](../research/open/security-leftovers-remaining-2026-10-31.md) の 42。
 
 ## 1. DXF の展開の予算 (欠陥)

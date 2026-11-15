@@ -1,7 +1,7 @@
 # Sonnet 5.5 のセッションに渡すプロンプト (2026-10-30)
 
 10-30 に書いた方針を、Sonnet 5.5 のセッションで 1 本ずつ実装するためのプロンプト。
-対象の方針は [chat-stop-and-follow-2026-10-30.md](chat-stop-and-follow-2026-10-30.md) (済み)・[chat-ui-feedback-remaining-2026-10-29.md](chat-ui-feedback-remaining-2026-10-29.md) (U6、済み)・[chat-features-remaining-2026-10-24.md](../open/chat-features-remaining-2026-10-24.md) (H4)・[frontend-state-owners-2026-10-30.md](frontend-state-owners-2026-10-30.md)・[architecture-review-leftovers-2026-10-30.md](../open/architecture-review-leftovers-2026-10-30.md)・[security-leftovers-fixes-2026-10-30.md](../open/security-leftovers-fixes-2026-10-30.md)。
+対象の方針は [chat-stop-and-follow-2026-10-30.md](chat-stop-and-follow-2026-10-30.md) (済み)・[chat-ui-feedback-remaining-2026-10-29.md](chat-ui-feedback-remaining-2026-10-29.md) (U6、済み)・[chat-features-remaining-2026-10-24.md](../open/chat-features-remaining-2026-10-24.md) (H4)・[frontend-state-owners-2026-10-30.md](frontend-state-owners-2026-10-30.md)・[architecture-review-leftovers-2026-10-30.md](../open/architecture-review-leftovers-2026-10-30.md)・[security-leftovers-fixes-2026-10-30.md](security-leftovers-fixes-2026-10-30.md)。
 
 ## 使い方
 

@@ -1,6 +1,6 @@
 # 共同編集: 作業量の上限と yrs の検査 (46c)
 
-方針: [security-leftovers-fixes-2026-10-30.md](../plan/open/security-leftovers-fixes-2026-10-30.md) の 46c。調査: [security-leftovers-remaining-2026-10-31.md](../research/open/security-leftovers-remaining-2026-10-31.md) の 46「共同編集」。前の段の記録は [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の段 10 (SE-63・SE-64)。
+方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 46c。調査: [security-leftovers-remaining-2026-10-31.md](../research/open/security-leftovers-remaining-2026-10-31.md) の 46「共同編集」。前の段の記録は [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の段 10 (SE-63・SE-64)。
 
 ## 1. 作業量の上限 (vendor/yrs)
 

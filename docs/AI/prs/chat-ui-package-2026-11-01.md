@@ -1,6 +1,6 @@
 # チャットの画面を `apps/chat-ui` のパッケージにした (段 F6c、2026-11-01)
 
-方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の F6c。前の段は F6b の [ui-kit-package-2026-11-01.md](ui-kit-package-2026-11-01.md)、F6g の [ai-types-package-2026-11-01.md](ai-types-package-2026-11-01.md)、F6h の [ai-types-turn-events-2026-11-01.md](ai-types-turn-events-2026-11-01.md)。出発点の測定は [chat-ui-package-scope-2026-11-01.md](../research/open/chat-ui-package-scope-2026-11-01.md)。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の F6c。前の段は F6b の [ui-kit-package-2026-11-01.md](ui-kit-package-2026-11-01.md)、F6g の [ai-types-package-2026-11-01.md](ai-types-package-2026-11-01.md)、F6h の [ai-types-turn-events-2026-11-01.md](ai-types-turn-events-2026-11-01.md)。出発点の測定は [chat-ui-package-scope-2026-11-01.md](../research/done/chat-ui-package-scope-2026-11-01.md)。
 
 **見た目と振る舞いは変えていない。** 動いたのはファイルの置き場と、それを読む道。例外は、キーボードの表を「アプリが行を足す」形に開いたこと (行の中身と優先度は同じ)。
 

@@ -1,6 +1,6 @@
 # FUSE が uid 0 を通す範囲を、バックエンド自身に絞った (45a)
 
-方針: [security-leftovers-fixes-2026-10-30.md](../plan/open/security-leftovers-fixes-2026-10-30.md) の 45a。
+方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 45a。
 調査: [security-leftovers-remaining-2026-10-31.md](../research/open/security-leftovers-remaining-2026-10-31.md) の 45。
 
 ## 欠陥

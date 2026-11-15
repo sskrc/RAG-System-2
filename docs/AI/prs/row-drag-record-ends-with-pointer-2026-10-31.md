@@ -1,6 +1,6 @@
 # 行のドラッグの記録を、dragend が届かなくても終える (47e)
 
-方針: [security-leftovers-fixes-2026-10-30.md](../plan/open/security-leftovers-fixes-2026-10-30.md) の 47e。前の段: [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の SE-49。
+方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 47e。前の段: [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の SE-49。
 
 ## 欠陥
 

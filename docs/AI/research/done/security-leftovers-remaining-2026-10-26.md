@@ -2,7 +2,7 @@
 
 [security-leftovers-remaining-2026-10-19.md](security-leftovers-remaining-2026-10-19.md) の残り。2026-10-26 に、方針 [open-research-priority-fixes-2026-10-26.md](../../plan/done/open-research-priority-fixes-2026-10-26.md) で直したもの (39 の一部・41・43・44・45 の一部・46 の一部) を元の名前の文書に残して `done/` に移し、直していない分を分けた。
 
-2026-10-31 に、方針 [security-leftovers-fixes-2026-10-30.md](../../plan/open/security-leftovers-fixes-2026-10-30.md) の 39 と、46 の 7z の差し替えを直した ([prs/parsers-to-rag-parse-2026-10-31.md](../../prs/parsers-to-rag-parse-2026-10-31.md))。その分をこの文書に残し、残りは [security-leftovers-remaining-2026-10-31.md](../open/security-leftovers-remaining-2026-10-31.md) に分けた。
+2026-10-31 に、方針 [security-leftovers-fixes-2026-10-30.md](../../plan/done/security-leftovers-fixes-2026-10-30.md) の 39 と、46 の 7z の差し替えを直した ([prs/parsers-to-rag-parse-2026-10-31.md](../../prs/parsers-to-rag-parse-2026-10-31.md))。その分をこの文書に残し、残りは [security-leftovers-remaining-2026-10-31.md](../open/security-leftovers-remaining-2026-10-31.md) に分けた。
 
 ---
 

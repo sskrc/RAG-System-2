@@ -1,6 +1,6 @@
 # 残りのパーサを rag_parse に出した (2026-10-31)
 
-方針: [security-leftovers-fixes-2026-10-30.md](../plan/open/security-leftovers-fixes-2026-10-30.md) の 39。
+方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 39。
 調査: [security-leftovers-remaining-2026-10-26.md](../research/done/security-leftovers-remaining-2026-10-26.md) の 39 と、46 の 7z。残りは [security-leftovers-remaining-2026-10-31.md](../research/open/security-leftovers-remaining-2026-10-31.md)。
 前の段: [open-research-priority-fixes-2026-10-26.md](open-research-priority-fixes-2026-10-26.md) の段 9 (RAR・SQLite・zstd・7z の見出し)。
 
