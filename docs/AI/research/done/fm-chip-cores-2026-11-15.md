@@ -1,6 +1,6 @@
 # FM 音源のチップの核: libopna・ymfm・Nuked-OPN2 を同じレジスタ列で比べた事実 (2026-11-15)
 
-FM 音源ビューア (方針 [fm-music-viewer-2026-11-14.md](../../plan/open/fm-music-viewer-2026-11-14.md)) の F2e-1 の調査。**事実だけ**を書く。どの核を採るかの判断は [fm-chip-core-choice-2026-11-15.md](../../plan/open/fm-chip-core-choice-2026-11-15.md)、道具と検証の記録は [fm-music-viewer-f2e1-2026-11-14.md](../../prs/fm-music-viewer-f2e1-2026-11-14.md)。手順は `docs/fm-audio.md` の「チップの核の比較 (F2e-1)」。
+FM 音源ビューア (方針 [fm-music-viewer-2026-11-14.md](../../plan/done/fm-music-viewer-2026-11-14.md)) の F2e-1 の調査。**事実だけ**を書く。どの核を採るかの判断は [fm-chip-core-choice-2026-11-15.md](../../plan/done/fm-chip-core-choice-2026-11-15.md)、道具と検証の記録は [fm-music-viewer-f2e1-2026-11-14.md](../../prs/fm-music-viewer-f2e1-2026-11-14.md)。手順は `docs/fm-audio.md` の「チップの核の比較 (F2e-1)」。
 2026-11-14 に最初の記録が「推奨」まで書いたが、基準が無いまま傾いていたので、基準の核 (Nuked-OPN2) を足して事実と判断を分けた。**「どの核が実機に近い」とは、ここのどこにも書いていない**: 比べているのは核同士で、Nuked-OPN2 は YM3438 (OPN2) の核であって OPNA の実機ではない (§1)。
 **【事】** は確かめた事実、**【推】** は確かめていない推定、**【報】** は読むだけの役の報告で自分では確かめていないもの。
 

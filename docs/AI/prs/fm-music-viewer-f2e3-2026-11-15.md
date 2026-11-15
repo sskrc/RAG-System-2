@@ -1,6 +1,6 @@
 # FM 音源ビューア F2e-3: PMD のエンジンに、チップの核として ymfm を加える (2026-11-15)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F2e (★)。選び: [fm-chip-core-choice-2026-11-15.md](../plan/open/fm-chip-core-choice-2026-11-15.md) (冒頭に親の決め)。事実: [fm-chip-cores-2026-11-15.md](../research/open/fm-chip-cores-2026-11-15.md)。前の段: [F2a](fm-music-viewer-f2a-2026-11-14.md) (ラッパー・ゴールデン)・[F2e-1](fm-music-viewer-f2e1-2026-11-14.md) (比較の道具)。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F2e (★)。選び: [fm-chip-core-choice-2026-11-15.md](../plan/done/fm-chip-core-choice-2026-11-15.md) (冒頭に親の決め)。事実: [fm-chip-cores-2026-11-15.md](../research/done/fm-chip-cores-2026-11-15.md)。前の段: [F2a](fm-music-viewer-f2a-2026-11-14.md) (ラッパー・ゴールデン)・[F2e-1](fm-music-viewer-f2e1-2026-11-14.md) (比較の道具)。
 **実装・検証まで。コミットは親の指示を待つ (読むだけのレビュー役が先に見る)。Release・タグは作っていない。共有の束 (`apps/frontend-web/public/libs/fm-audio/`・`apps/fm-audio/sources/`) は、差のあるファイルを 1 つずつ上書きして更新した** (欠けた瞬間を作らない)。
 
 ## 親の決め (再掲。変えていない)

@@ -1,6 +1,6 @@
 # FM 音源の互換プレビュー (F14) の方針 (2026-11-15)
 
-調査: [fm-compat-preview-2026-11-15.md](../../research/open/fm-compat-preview-2026-11-15.md) (事実だけ。この文書は判断)。親の設計: [fm-music-viewer-2026-11-14.md](fm-music-viewer-2026-11-14.md) の F11・F14 の行。
+調査: [fm-compat-preview-2026-11-15.md](../../research/done/fm-compat-preview-2026-11-15.md) (事実だけ。この文書は判断)。親の設計: [fm-music-viewer-2026-11-14.md](fm-music-viewer-2026-11-14.md) の F11・F14 の行。
 
 ## 決め (利用者、2026-11-15)
 

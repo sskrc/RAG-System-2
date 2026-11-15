@@ -1,6 +1,6 @@
 # FM 音源ビューア F2d: レジストリ・付属ファイル・`.m` の sniff・「このプレイヤーについて」 (2026-11-14)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F2d (★ ではない段)。前の段: [F2c](fm-music-viewer-f2c-2026-11-14.md) (画面)・[F2a](fm-music-viewer-f2a-2026-11-14.md) (エンジンの C API)・[F4](fm-music-viewer-f4-2026-11-14.md) (リズムの代替サンプル・出どころの表示)・[F1](fm-music-viewer-f1-2026-11-14.md) (拡張子の表)。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F2d (★ ではない段)。前の段: [F2c](fm-music-viewer-f2c-2026-11-14.md) (画面)・[F2a](fm-music-viewer-f2a-2026-11-14.md) (エンジンの C API)・[F4](fm-music-viewer-f4-2026-11-14.md) (リズムの代替サンプル・出どころの表示)・[F1](fm-music-viewer-f1-2026-11-14.md) (拡張子の表)。
 手順と値の表は利用者向けの `docs/fm-audio.md` の「付属ファイルと Registry (F2d)」。この文書は「何をしたか・何が決まったか・何を測ったか・何が残ったか」の記録です。
 方針の進捗表の ✅ は付けていません (親が付ける)。Release・タグは作っていません。`THIRD_PARTY_NOTICES.txt`・`notices.json`・`engines.json` は**読むだけ**で、変えていません。ほかの子 (S2a: `apps/backend-rs/src/ai_chat/` ほか) の未コミットの変更は同じ作業ツリーにあり、触らず、コミットに入れていません。
 

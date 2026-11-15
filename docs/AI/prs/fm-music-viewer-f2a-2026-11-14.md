@@ -1,6 +1,6 @@
 # FM 音源ビューア F2a: 98fmplayer の PMD のコアのラッパー (2026-11-14)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F2a (★)。調査: [fm-music-viewer-2026-11-14.md](../research/open/fm-music-viewer-2026-11-14.md)。前の段: [fm-music-viewer-f0-2026-11-14.md](fm-music-viewer-f0-2026-11-14.md)。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F2a (★)。調査: [fm-music-viewer-2026-11-14.md](../research/open/fm-music-viewer-2026-11-14.md)。前の段: [fm-music-viewer-f0-2026-11-14.md](fm-music-viewer-f0-2026-11-14.md)。
 手順の本体は利用者向けの `docs/fm-audio.md` の「PMD エンジン」の節。この文書は「何をしたか・何が決まったか・何が残ったか」の記録です。
 **Release は切っていません。** ★の段なので、実装のあとレビュー役が読み、その指摘 4 点 (「レビュー後の直し」) を直してからコミットした。方針の進捗表の F2a の ✅ は付けていません (親が付ける)。
 

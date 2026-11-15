@@ -1,6 +1,6 @@
 # FM 音源ビューア F2b: 再生の骨組み (2026-11-14)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F2b (★)。前の段: [fm-music-viewer-f2a-2026-11-14.md](fm-music-viewer-f2a-2026-11-14.md) (エンジンの C API)・[fm-music-viewer-f0-2026-11-14.md](fm-music-viewer-f0-2026-11-14.md) (束と CSP の実測)。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F2b (★)。前の段: [fm-music-viewer-f2a-2026-11-14.md](fm-music-viewer-f2a-2026-11-14.md) (エンジンの C API)・[fm-music-viewer-f0-2026-11-14.md](fm-music-viewer-f0-2026-11-14.md) (束と CSP の実測)。
 手順と値の表は利用者向けの `docs/fm-audio.md` の「FM プレイヤー (ページの側。F2b)」。この文書は「何をしたか・何が決まったか・何が残ったか」の記録です。
 **コミットしていません** (★の段なので、読むだけのレビュー役が見てから)。方針の進捗表の F2b の ✅ は付けていません (親が付ける)。Release・タグは作っていません。ライセンスの表示 (`engines.json`・`THIRD_PARTY_NOTICES.txt`) と `pmd_ssgeff.h` の扱いには触れていません。外のコードは足していません (npm の依存もありません)。
 

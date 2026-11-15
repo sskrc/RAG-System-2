@@ -1,6 +1,6 @@
 # FM 音源ビューア F6: MDX のエンジン (`mdx`・`.mdx` + `.pdx`) (2026-11-15)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F6 (★: 信用しない曲と PDX を読むエンジン)。雛形: [F3](fm-music-viewer-f3-2026-11-15.md) (FMP)・[F3b](fm-music-viewer-f3b-2026-11-15.md)。前の段: [F2d](fm-music-viewer-f2d-2026-11-14.md) (レジストリ・付属ファイルの探し方)・[F2e-3](fm-music-viewer-f2e3-2026-11-15.md) (核を実行時に選ぶ形)。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F6 (★: 信用しない曲と PDX を読むエンジン)。雛形: [F3](fm-music-viewer-f3-2026-11-15.md) (FMP)・[F3b](fm-music-viewer-f3b-2026-11-15.md)。前の段: [F2d](fm-music-viewer-f2d-2026-11-14.md) (レジストリ・付属ファイルの探し方)・[F2e-3](fm-music-viewer-f2e3-2026-11-15.md) (核を実行時に選ぶ形)。
 **実装・検証まで。コミットは写し (`~/fm-f6`) でして、親が取り込む。Release・タグ・push はしていない。耳での確認は F13。** 聴き取りはしていない。
 
 ## 利用者の判断 (2026-11-15): mdxmini の YM2151 の核を外した

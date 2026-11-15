@@ -1,6 +1,6 @@
 # FM 音源ビューア F12: サーバーの形式表に FM 音源の拡張子と、PMD の曲名などのタグを足した (2026-11-15)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F12 (★)・§3.8・§4。前の段: [F1](fm-music-viewer-f1-2026-11-14.md) (フロントの拡張子の表)・[F2d](fm-music-viewer-f2d-2026-11-14.md) (`.m` `.m2` `.mz` の `sniff`・共有への修正)。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F12 (★)・§3.8・§4。前の段: [F1](fm-music-viewer-f1-2026-11-14.md) (フロントの拡張子の表)・[F2d](fm-music-viewer-f2d-2026-11-14.md) (`.m` `.m2` `.mz` の `sniff`・共有への修正)。
 **実装・検証まで。コミットは親の指示を待つ** (読むだけのレビュー役が先に見る)。Release・タグ・dev のコンテナ・ホストの設定には触れていない。ほかの人の未コミットの変更 (ステージ済みの削除・追跡外の `apps/ai-router-admin/` など・F2e-3 の `apps/fm-audio/`・`scripts/fm-audio/`) は触っていない。
 方針の進捗表の ✅ は付けていない (F12 の行に「実装済み・コミット待ち」)。
 

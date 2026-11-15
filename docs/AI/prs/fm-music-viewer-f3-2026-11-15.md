@@ -1,6 +1,6 @@
 # FM 音源ビューア F3: FMP のエンジン (`fmp`・`.opi` `.ovi` `.ozi` `.m26` `.m86`) (2026-11-15)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F3 (★: 信用しない曲を読むエンジン)。前の段: [F2a](fm-music-viewer-f2a-2026-11-14.md) (PMD のラッパー)・[F2d](fm-music-viewer-f2d-2026-11-14.md) (レジストリ)・[F2e-3](fm-music-viewer-f2e3-2026-11-15.md) (ymfm の核)・[F4](fm-music-viewer-f4-2026-11-14.md) (リズムの代替サンプル)。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F3 (★: 信用しない曲を読むエンジン)。前の段: [F2a](fm-music-viewer-f2a-2026-11-14.md) (PMD のラッパー)・[F2d](fm-music-viewer-f2d-2026-11-14.md) (レジストリ)・[F2e-3](fm-music-viewer-f2e3-2026-11-15.md) (ymfm の核)・[F4](fm-music-viewer-f4-2026-11-14.md) (リズムの代替サンプル)。
 **実装・検証まで。コミットは親の指示を待つ (読むだけのレビュー役が先に見る)。Release・タグは作っていない。共有の束 (`apps/frontend-web/public/libs/fm-audio/`・`apps/fm-audio/sources/`) は、`~/f3-work/` で作ってから差のあるファイルを 1 つずつ上書きして更新した。**
 
 ## 決め: 別の WASM (`fmp.wasm`)

@@ -1,6 +1,6 @@
 # FM 音源ビューア F3b: PMD のドライバに FMP と同じ種類の穴が無いかを調べた (2026-11-15)
 
-前: [F3](fm-music-viewer-f3-2026-11-15.md) (FMP の fuzz とレビューが 98fmplayer の FMP ドライバに 4 つの穴を見つけた)。方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md)。
+前: [F3](fm-music-viewer-f3-2026-11-15.md) (FMP の fuzz とレビューが 98fmplayer の FMP ドライバに 4 つの穴を見つけた)。方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md)。
 
 FMP で見つかった 4 つの形は、(1) int の添字が負になる (2) 曲の値で引く配列の範囲 (3) `ch` が 0 の経路 (4) `% 値` の 0 割り。これと同じ形が、PMD のドライバ (`fmdriver_pmd.c`)・PMD が使う PPZ8 (`ppz8.c`) にあるかを、コードを読むことと、構造を持つ曲を作る fuzz で調べた。
 

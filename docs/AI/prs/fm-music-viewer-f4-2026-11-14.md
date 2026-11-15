@@ -1,6 +1,6 @@
 # FM 音源ビューア F4: リズムの代替サンプル (2026-11-14)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F4 (★)・§3.5・§10。前の段: [F2a](fm-music-viewer-f2a-2026-11-14.md) (口 `fm98_set_rhythm_rom` を作った)・[F2b](fm-music-viewer-f2b-2026-11-14.md) (`FmPlayer.load` の `options.rhythmRom`)・[F0](fm-music-viewer-f0-2026-11-14.md) (束・表示・検査)。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F4 (★)・§3.5・§10。前の段: [F2a](fm-music-viewer-f2a-2026-11-14.md) (口 `fm98_set_rhythm_rom` を作った)・[F2b](fm-music-viewer-f2b-2026-11-14.md) (`FmPlayer.load` の `options.rhythmRom`)・[F0](fm-music-viewer-f0-2026-11-14.md) (束・表示・検査)。
 手順の本体は利用者向けの `docs/fm-audio.md` の「リズム音源の代替サンプル (F4)」の節。この文書は「何を作ったか・何が決まったか・何が残ったか」の記録です。
 **Release は切っていません。** ★の段なので、実装のあと読むだけのレビュー役が見て、指摘 (下の「レビュー後の直し」) を直してからコミットした。方針の進捗表の F4 の ✅ は付けていません (親が付ける)。
 

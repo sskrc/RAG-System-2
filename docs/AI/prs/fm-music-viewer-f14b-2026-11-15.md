@@ -1,6 +1,6 @@
 # FM 音源ビューア F14b: `.mgs` に MGSDRV を同梱した (2026-11-15)
 
-方針: [fm-compat-preview-2026-11-15.md](../plan/open/fm-compat-preview-2026-11-15.md) の F14b (利用者の決め: **MGSDRV だけ原本のバイナリを同梱する。ほかの `.mpk` `.mbm` `.opx` `.bgm` は条件が見つからないので同梱しない**)・調査 [fm-compat-preview-2026-11-15.md](../research/open/fm-compat-preview-2026-11-15.md) の §5.1。前: [F7](fm-music-viewer-f7-2026-11-15.md) (`KSS_DRIVERS_BUNDLED = false` で `.kss` だけ claim していた)。
+方針: [fm-compat-preview-2026-11-15.md](../plan/done/fm-compat-preview-2026-11-15.md) の F14b (利用者の決め: **MGSDRV だけ原本のバイナリを同梱する。ほかの `.mpk` `.mbm` `.opx` `.bgm` は条件が見つからないので同梱しない**)・調査 [fm-compat-preview-2026-11-15.md](../research/done/fm-compat-preview-2026-11-15.md) の §5.1。前: [F7](fm-music-viewer-f7-2026-11-15.md) (`KSS_DRIVERS_BUNDLED = false` で `.kss` だけ claim していた)。
 **実装・検証まで。耳での確認は F13 (聴いていない)。Release・タグは作っていない。**
 
 ## 配布条件を原文で確かめた

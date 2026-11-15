@@ -2,7 +2,7 @@
 
 FM 音源系ファイル (PMD・FMP・VGM・MDX など) を再生するビューアは、形式の系統ごとの WASM を、ブラウザの Worker で動かします。
 この文書は、その WASM を**どう作り、どう配り、ライセンスをどう扱うか**を書きます。ビューア自体の設計は
-[fm-music-viewer-2026-11-14.md](AI/plan/open/fm-music-viewer-2026-11-14.md) (方針) にあります。
+[fm-music-viewer-2026-11-14.md](AI/plan/done/fm-music-viewer-2026-11-14.md) (方針) にあります。
 
 WASM は**上流のソースを固定し、検めてから**ビルドします。バイナリだけを git に置くことはしません。
 
@@ -261,7 +261,7 @@ X68000 の MXDRV の曲 (`.mdx`) と、その PCM (`.pdx`) を鳴らすエンジ
 
 ## MUCOM88 の MML (`muc`、F14c)
 
-MUCOM88 の MML のテキスト (`.muc`) を、**自前のコンパイラとシーケンサ**で YM2608 のレジスタ書き込みの列にして、ymfm の YM2608 で鳴らします。**音は原本 (MUCOM88 のドライバ) と違う近似です**: クォンタイズ・ソフト LFO・SSG の包絡の刻み・音量表・音高の基準の数値は MML リファレンスに書かれていないので、自分で決めた値です (**SSG のプリセット 16 本とリバーブの式は、リファレンスの表・式の数値をそのまま使いました**。値ごとの表は記録)。`.mub` (コンパイル済み) は対象外 (claim しない)。記録は [fm-music-viewer-f14c-2026-11-15.md](AI/prs/fm-music-viewer-f14c-2026-11-15.md)、方針は [fm-compat-preview-2026-11-15.md](AI/plan/open/fm-compat-preview-2026-11-15.md) (利用者の決め)。
+MUCOM88 の MML のテキスト (`.muc`) を、**自前のコンパイラとシーケンサ**で YM2608 のレジスタ書き込みの列にして、ymfm の YM2608 で鳴らします。**音は原本 (MUCOM88 のドライバ) と違う近似です**: クォンタイズ・ソフト LFO・SSG の包絡の刻み・音量表・音高の基準の数値は MML リファレンスに書かれていないので、自分で決めた値です (**SSG のプリセット 16 本とリバーブの式は、リファレンスの表・式の数値をそのまま使いました**。値ごとの表は記録)。`.mub` (コンパイル済み) は対象外 (claim しない)。記録は [fm-music-viewer-f14c-2026-11-15.md](AI/prs/fm-music-viewer-f14c-2026-11-15.md)、方針は [fm-compat-preview-2026-11-15.md](AI/plan/done/fm-compat-preview-2026-11-15.md) (利用者の決め)。
 
 - **文法の出どころ**: Open MUCOM88 の wiki の「MML リファレンス」と「MUCOM88 Windows について」の文法の説明を読んで、構文を事実として取りました。**Open MUCOM88・mucomDotNET・MucomWeb.Play・mml2vgm のコードは、見ていません・写していません** (CC BY-NC-SA の原本のコードは使わない)。リファレンスのページ自体の権利は確かめられていません。表示 (`engines.json` の `muc` の行の `provenance`、`notices.json`・`THIRD_PARTY_NOTICES.txt`) は事実だけで、許諾を主張しません。作者には連絡していません。
 - **WASM はチップだけ** (`muc.wasm`・約 37 KB)。上流は ymfm だけ (BSD-3-Clause)、`apps/fm-audio/common/ymfm_host.cpp` を PMD・FMP と共有 (`shared_dirs: ["common"]`)。`wrapper.cpp` は何も確保せず (ADPCM-B のメモリ・リズム ROM のイメージ・PCM のブロックは静的)、ページに取らせるポインタも無い (`fm98_muc_*`: `reset` `write` `render` `set_rom` `set_mask` `set_untimed` `level` ほか)。ホストの時計をそのまま使う (書き込みは 24 単位の busy)。リズムは**代替サンプルのイメージ (CC0)** (PMD・FMP と同じ口。ROM を渡さなければ無音)。ADPCM (K パート) は鳴らさない (`#pcm` のファイルの形式がリファレンスに無い)。
@@ -440,7 +440,7 @@ node scripts/fm-audio/sniff-measure.mjs --ext m ~/some/source/tree   # `.m` の�
 
 ## チップの核の比較 (F2e-1)
 
-PMD・FMP が使うチップの核 (今は 98fmplayer の libopna) を、同じレジスタ列で ymfm と、基準の Nuked-OPN2 (FM だけ) と比べる道具。**エンジンの WASM は変えない**。何が分かったかは [調査](AI/research/open/fm-chip-cores-2026-11-15.md)、核をどう選ぶかは [方針](AI/plan/open/fm-chip-core-choice-2026-11-15.md)、何を作ったかは [記録](AI/prs/fm-music-viewer-f2e1-2026-11-14.md)。置き場は `scripts/fm-audio/chip-compare/`。
+PMD・FMP が使うチップの核 (今は 98fmplayer の libopna) を、同じレジスタ列で ymfm と、基準の Nuked-OPN2 (FM だけ) と比べる道具。**エンジンの WASM は変えない**。何が分かったかは [調査](AI/research/done/fm-chip-cores-2026-11-15.md)、核をどう選ぶかは [方針](AI/plan/done/fm-chip-core-choice-2026-11-15.md)、何を作ったかは [記録](AI/prs/fm-music-viewer-f2e1-2026-11-14.md)。置き場は `scripts/fm-audio/chip-compare/`。
 
 ### 手で流す (CI には載せない)
 
@@ -462,7 +462,7 @@ python3 -I -m unittest discover -s scripts/tests -p "test_fm_chip_compare.py"
 
 ## チップの核 (F2e-3)
 
-PMD エンジンは、チップの核を **libopna** (98fmplayer の YM2608。参照ポートの WAV と 1 バイトも違わない) と **ymfm** (BSD-3。LFO・SSG-EG・FM の遅いアタック・FM3 拡張を持つ) から、**実行時に選べます**。選びの理由と事実は [方針](AI/plan/open/fm-chip-core-choice-2026-11-15.md) の冒頭 (親の決め)・[調査](AI/research/open/fm-chip-cores-2026-11-15.md)、作ったものは [記録](AI/prs/fm-music-viewer-f2e3-2026-11-15.md)。
+PMD エンジンは、チップの核を **libopna** (98fmplayer の YM2608。参照ポートの WAV と 1 バイトも違わない) と **ymfm** (BSD-3。LFO・SSG-EG・FM の遅いアタック・FM3 拡張を持つ) から、**実行時に選べます**。選びの理由と事実は [方針](AI/plan/done/fm-chip-core-choice-2026-11-15.md) の冒頭 (親の決め)・[調査](AI/research/done/fm-chip-cores-2026-11-15.md)、作ったものは [記録](AI/prs/fm-music-viewer-f2e3-2026-11-15.md)。
 
 | 核 | `fm98_pmd_set_core(chip, ssg)` | FM・ADPCM・リズム | SSG |
 | --- | --- | --- | --- |

@@ -1,6 +1,6 @@
 # FM 音源ビューア F7: KSS ほか MSX のエンジン (`kss`・libkss) (2026-11-15)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F7 (★: 信用しない曲を読むエンジン)。雛形: [F3](fm-music-viewer-f3-2026-11-15.md) (FMP)・[F3b](fm-music-viewer-f3b-2026-11-15.md)。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F7 (★: 信用しない曲を読むエンジン)。雛形: [F3](fm-music-viewer-f3-2026-11-15.md) (FMP)・[F3b](fm-music-viewer-f3b-2026-11-15.md)。
 **実装・検証まで。耳での確認は F13。ドライバ (kss-drivers) の同梱は、ライセンスの判断が要るので親に返した (入れていない。下)。Release・タグは作っていない。**
 
 ## 決め

@@ -1,6 +1,6 @@
 # FM 音源ビューア F2c: 画面 (2026-11-14)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F2c (★ ではない段)。前の段: [fm-music-viewer-f2b-2026-11-14.md](fm-music-viewer-f2b-2026-11-14.md) (再生の骨組み)・[fm-music-viewer-f2a-2026-11-14.md](fm-music-viewer-f2a-2026-11-14.md) (エンジンの C API)。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F2c (★ ではない段)。前の段: [fm-music-viewer-f2b-2026-11-14.md](fm-music-viewer-f2b-2026-11-14.md) (再生の骨組み)・[fm-music-viewer-f2a-2026-11-14.md](fm-music-viewer-f2a-2026-11-14.md) (エンジンの C API)。
 手順と値の表は利用者向けの `docs/fm-audio.md` の「FM 音源ビューア (画面。F2c)」。この文書は「何をしたか・何が決まったか・何が残ったか」の記録です。
 方針の進捗表の F2c の ✅ は付けていません (親が付ける)。Release・タグは作っていません。F4 (リズムの代替サンプル) の変更 (`apps/fm-audio/`・`fm_audio.py`・`scripts/tests/test_fm_audio_pmd.py`) は同じ作業ツリーにあったが、コミットに含めていない。`docs/fm-audio.md` は F4 の節が未コミットで同じファイルにあったので、自分の節だけをコミットした。**`THIRD_PARTY_NOTICES.txt` と `engines.json` には触れていません** (外のコード・フォントを足していない。下の「フォント」)。
 

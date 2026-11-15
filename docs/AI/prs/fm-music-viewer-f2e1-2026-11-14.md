@@ -1,7 +1,7 @@
 # FM 音源ビューア F2e-1: チップの核の比較の道具 (libopna・ymfm・Nuked-OPN2) (2026-11-14〜15)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F2e (★)。前の段: [F2a](fm-music-viewer-f2a-2026-11-14.md) (ラッパー・ゴールデン)・[F4](fm-music-viewer-f4-2026-11-14.md) (リズム ROM を ymfm で確かめた手順)。
-**事実は [research/open/fm-chip-cores-2026-11-15.md](../research/open/fm-chip-cores-2026-11-15.md)、判断は [plan/open/fm-chip-core-choice-2026-11-15.md](../plan/open/fm-chip-core-choice-2026-11-15.md)、この文書は「何を変えたか・どう確かめたか」の記録**。手順の本体は `docs/fm-audio.md` の「チップの核の比較 (F2e-1)」。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F2e (★)。前の段: [F2a](fm-music-viewer-f2a-2026-11-14.md) (ラッパー・ゴールデン)・[F4](fm-music-viewer-f4-2026-11-14.md) (リズム ROM を ymfm で確かめた手順)。
+**事実は [research/open/fm-chip-cores-2026-11-15.md](../research/done/fm-chip-cores-2026-11-15.md)、判断は [plan/open/fm-chip-core-choice-2026-11-15.md](../plan/done/fm-chip-core-choice-2026-11-15.md)、この文書は「何を変えたか・どう確かめたか」の記録**。手順の本体は `docs/fm-audio.md` の「チップの核の比較 (F2e-1)」。
 **核は差し替えていません** (エンジンの WASM・`wrapper.c`・`golden.json`・`engines.json`・`notices.json`・`THIRD_PARTY_NOTICES.txt` は変えていない。決めるまでは libopna)。Release・タグは作っていません。
 
 経緯: 2026-11-14 に libopna と ymfm の 2 つの比較と「ハイブリッド推奨」を書いてレビュー役に渡した。レビュー役は道具の正しさを全部再現したうえで、**推奨は基準が無いまま傾いていた**として止めた (比べた核が 2 つだけ・SSG-EG は 98fmplayer のドライバが対応していない・libopna の bit-perfect の領域と参照ポートの WAV との一致を手放す)。2026-11-15 に、基準の核 (Nuked-OPN2) を足し、記録を事実と判断に分け、推奨を取り下げた。

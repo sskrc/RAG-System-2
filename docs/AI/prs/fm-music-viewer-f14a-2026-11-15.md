@@ -1,6 +1,6 @@
 # FM 音源ビューア F14a: `.syx` の音色の表示と試聴 (DX7 の 6 オペレータ: msfa・DX21/TX81Z の 4 オペレータ: ymfm の OPZ) (2026-11-15)
 
-方針: [fm-compat-preview-2026-11-15.md](../plan/open/fm-compat-preview-2026-11-15.md) の F14a (★: 信用しない入力を読む) と**利用者の決め 2 と 4**。調査: [fm-compat-preview-2026-11-15.md](../research/open/fm-compat-preview-2026-11-15.md) の §1・§2。設計: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F11 の行と §4 の `.syx`。雛形: [F3](fm-music-viewer-f3-2026-11-15.md)・[F7](fm-music-viewer-f7-2026-11-15.md)。
+方針: [fm-compat-preview-2026-11-15.md](../plan/done/fm-compat-preview-2026-11-15.md) の F14a (★: 信用しない入力を読む) と**利用者の決め 2 と 4**。調査: [fm-compat-preview-2026-11-15.md](../research/done/fm-compat-preview-2026-11-15.md) の §1・§2。設計: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F11 の行と §4 の `.syx`。雛形: [F3](fm-music-viewer-f3-2026-11-15.md)・[F7](fm-music-viewer-f7-2026-11-15.md)。
 **実装・検証まで。耳での確認は F13 (耳では聞いていない)。コミットは写し (`~/fm-f14a`) でして push していない。Release・タグは作っていない。** 進捗表の ✅ は付けていない。
 
 ## 決め

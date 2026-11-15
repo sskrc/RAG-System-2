@@ -1,6 +1,6 @@
 # FM 音源ビューア F14c: `.muc` (MUCOM88 の MML) を自前の互換で鳴らす (2026-11-15)
 
-方針: [fm-compat-preview-2026-11-15.md](../plan/open/fm-compat-preview-2026-11-15.md) の F14c (★・利用者の決め 3)。調査: [fm-compat-preview-2026-11-15.md](../research/open/fm-compat-preview-2026-11-15.md) の `.muc` の節。雛形: [F3](fm-music-viewer-f3-2026-11-15.md)・[F6](fm-music-viewer-f6-2026-11-15.md)・[F7](fm-music-viewer-f7-2026-11-15.md)。チップ: [F2e-3](fm-music-viewer-f2e3-2026-11-15.md) (ymfm のホスト)・リズム: [F4](fm-music-viewer-f4-2026-11-14.md)。サーバー側: [F12](fm-music-viewer-f12-2026-11-15.md)。
+方針: [fm-compat-preview-2026-11-15.md](../plan/done/fm-compat-preview-2026-11-15.md) の F14c (★・利用者の決め 3)。調査: [fm-compat-preview-2026-11-15.md](../research/done/fm-compat-preview-2026-11-15.md) の `.muc` の節。雛形: [F3](fm-music-viewer-f3-2026-11-15.md)・[F6](fm-music-viewer-f6-2026-11-15.md)・[F7](fm-music-viewer-f7-2026-11-15.md)。チップ: [F2e-3](fm-music-viewer-f2e3-2026-11-15.md) (ymfm のホスト)・リズム: [F4](fm-music-viewer-f4-2026-11-14.md)。サーバー側: [F12](fm-music-viewer-f12-2026-11-15.md)。
 **実装・検証まで。コミットは写し (`~/fm-f14c`) でして、親が取り込む。push・タグ・Release はしていない。耳では聞いていない (F13)。**
 
 ## 利用者の決めと、権利の事実
