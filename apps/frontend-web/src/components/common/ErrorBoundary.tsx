@@ -32,11 +32,10 @@ interface FallbackProps {
     onRetry: () => void;
     /** True when the failure looks like a stale bundle rather than bad data. */
     staleBundle: boolean;
-    compact?: boolean;
     title?: string;
 }
 
-const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle, compact, title }) => {
+const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle, title }) => {
     const { t } = useTranslation();
     const [detailsOpen, setDetailsOpen] = React.useState(false);
 
@@ -51,9 +50,9 @@ const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle,
     return (
         <div
             role="alert"
-            className={`status-pane status-pane--stacked status-pane--padded ${compact ? styles.statusPaneCompact : styles.statusPaneRegular}`}
+            className={`status-pane status-pane--stacked status-pane--padded ${styles.statusPane}`}
         >
-            <AlertTriangle size={compact ? 28 : 40} color="var(--warning)" />
+            <AlertTriangle size={40} color="var(--warning)" />
             <div className={styles.heading}>{heading}</div>
             <div className={styles.message}>{body}</div>
             <div className={styles.actions}>
@@ -103,10 +102,7 @@ interface ErrorBoundaryProps {
     resetKey?: React.Key | null;
     /** Label used in the console log to identify where the crash happened. */
     label?: string;
-    fallback?: React.ReactNode | ((props: FallbackProps) => React.ReactNode);
-    compact?: boolean;
     title?: string;
-    onError?: (error: Error, info: React.ErrorInfo) => void;
 }
 
 interface ErrorBoundaryState {
@@ -124,7 +120,6 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
     componentDidCatch(error: Error, info: React.ErrorInfo) {
         console.error(`[ErrorBoundary${this.props.label ? `:${this.props.label}` : ''}]`, error, info.componentStack);
-        this.props.onError?.(error, info);
     }
 
     componentDidUpdate(prevProps: ErrorBoundaryProps) {
@@ -144,13 +139,8 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                 error,
                 onRetry: this.handleRetry,
                 staleBundle: isChunkLoadError(error),
-                compact: this.props.compact,
                 title: this.props.title,
             };
-            if (typeof this.props.fallback === 'function') {
-                return <>{(this.props.fallback as (p: FallbackProps) => React.ReactNode)(fallbackProps)}</>;
-            }
-            if (this.props.fallback !== undefined) return <>{this.props.fallback}</>;
             return <DefaultFallback {...fallbackProps} />;
         }
         return <React.Fragment key={generation}>{this.props.children}</React.Fragment>;

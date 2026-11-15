@@ -48,7 +48,6 @@ interface StatusPaneProps {
     overlay?: boolean;
     /** Replace the tone's icon, or pass `null` to drop it. */
     icon?: React.ReactNode;
-    className?: string;
     children?: React.ReactNode;
 }
 
@@ -66,7 +65,6 @@ const StatusPane: React.FC<StatusPaneProps> = ({
     padded,
     overlay,
     icon,
-    className,
     children,
 }) => {
     // `error` is stacked and padded unless the caller says otherwise: an error
@@ -80,7 +78,6 @@ const StatusPane: React.FC<StatusPaneProps> = ({
         isPadded && 'status-pane--padded',
         overlay && 'status-pane--overlay',
         tone === 'error' && 'status-pane--error',
-        className,
     ]
         .filter(Boolean)
         .join(' ');

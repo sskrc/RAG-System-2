@@ -5,7 +5,6 @@ import rehypeKatex from 'rehype-katex';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
 import katex from 'katex';
-import { normalizeLlmMathDelimiters } from './mathDelimiters';
 import type { HLJSApi } from 'highlight.js';
 import { Check, Copy, Info, Lightbulb, MessageSquareWarning, OctagonAlert, TriangleAlert } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -40,20 +39,12 @@ interface GrowiMarkdownPreviewProps {
      * instance, stays light the way a printed page would).
      */
     variant?: MarkdownVariant;
-    className?: string;
-    /**
-     * Rewrite LaTeX-style \(..\) / \[..\] delimiters to remark-math's $..$ /
-     * $$..$$ before parsing. LLM output uses the LaTeX style heavily, so the
-     * AI chat opts in; file previews keep the source untouched.
-     */
-    normalizeMathDelimiters?: boolean;
     /**
      * Resolve a relative URL found in the document (`![](images/a.png)`).
      *
      * A document rendered from a file passes the resolver for the folder that
      * file lives in; without one, a relative image is resolved against the app's
-     * own route and simply breaks. The AI chat and the wiki pages have no folder
-     * and leave this out.
+     * own route and simply breaks.
      *
      * Only image-like URLs are rewritten: a relative `href` is a link to another
      * document, and pointing it at raw bytes would replace navigation with a
@@ -554,14 +545,9 @@ const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; varia
     );
 };
 
-/** True inside a link, where a refused image is only its text: the link is already there. */
-const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, className, normalizeMathDelimiters = false, resolveAssetUrl }) => {
+const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, resolveAssetUrl }) => {
     const { theme } = useTheme();
     const resolvedVariant = variant ?? theme;
-    const processedContent = useMemo(
-        () => (normalizeMathDelimiters ? normalizeLlmMathDelimiters(content) : content),
-        [content, normalizeMathDelimiters],
-    );
     // `defaultUrlTransform` stays in the chain either way: it is what drops
     // `javascript:` and friends, and this only changes which URL it is given.
     const urlTransform = useMemo<UrlTransform>(
@@ -637,7 +623,7 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
         // the --md-* aliases, the syntax colors, borders - in one move. Left
         // off otherwise so the document simply inherits.
         <div
-            className={`markdown-content growi-markdown${className ? ` ${className}` : ''}`}
+            className="markdown-content growi-markdown"
             {...(variant ? { 'data-theme': variant } : {})}
         >
             <ReactMarkdown
@@ -646,7 +632,7 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
                 rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], [rehypeKatex, KATEX_LIMITS]]}
                 components={components}
             >
-                {processedContent}
+                {content}
             </ReactMarkdown>
         </div>
     );

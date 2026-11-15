@@ -18,12 +18,6 @@ interface ScriptedPreviewFrameProps {
     html: string;
     sandbox: string;
     title: string;
-    /**
-     * The page that becomes the document. The default takes the reader's own
-     * file; `/simulation-frame.html` is the closed one the chat's simulations
-     * run in (same hand-over, a policy that connects nowhere).
-     */
-    src?: string;
     className?: string;
     /** Passed through, for the PAPER frames that pin the light theme. */
     'data-theme'?: string;
@@ -39,7 +33,7 @@ function documentKey(html: string): string {
     return `${html.length}:${(hash >>> 0).toString(36)}`;
 }
 
-const ScriptedPreviewFrame: React.FC<ScriptedPreviewFrameProps> = ({ html, sandbox, title, className, src = '/preview-frame.html', ...rest }) => {
+const ScriptedPreviewFrame: React.FC<ScriptedPreviewFrameProps> = ({ html, sandbox, title, className, ...rest }) => {
     const frameRef = useRef<HTMLIFrameElement>(null);
     const key = useMemo(() => documentKey(html), [html]);
 
@@ -62,11 +56,11 @@ const ScriptedPreviewFrame: React.FC<ScriptedPreviewFrameProps> = ({ html, sandb
 
     return (
         <iframe
-            key={`${sandbox}|${src}|${key}`}
+            key={`${sandbox}|${key}`}
             ref={frameRef}
             title={title}
             sandbox={sandbox}
-            src={src}
+            src="/preview-frame.html"
             className={className}
             {...rest}
         />

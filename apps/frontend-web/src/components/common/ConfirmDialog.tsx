@@ -45,11 +45,6 @@ export interface ConfirmDialogProps {
     title: React.ReactNode;
     /** The body. A fragment, so a caller can add its own second line. */
     message: React.ReactNode;
-    /** Defaults to "Delete", which is what all three callers mean. */
-    confirmLabel?: React.ReactNode;
-    cancelLabel?: React.ReactNode;
-    /** CSS width of the card. */
-    width?: string;
 }
 
 const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
@@ -59,9 +54,6 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     icon,
     title,
     message,
-    confirmLabel,
-    cancelLabel,
-    width = '400px',
 }) => {
     const { t } = useTranslation();
     const titleId = useId();
@@ -102,11 +94,10 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                         aria-modal="true"
                         aria-labelledby={titleId}
                         aria-describedby={messageId}
-                        className="modal-content modal-content--fixed"
+                        className={`modal-content modal-content--fixed ${styles.card}`}
                         initial={{ opacity: 0, scale: 0.95, x: '-50%', y: '-40%' }}
                         animate={{ opacity: 1, scale: 1, x: '-50%', y: '-50%' }}
                         exit={{ opacity: 0, scale: 0.95, x: '-50%', y: '-40%' }}
-                        style={{ width }}
                     >
                         <div className={styles.body}>
                             <div className="confirm-dialog-badge">{icon}</div>
@@ -127,7 +118,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                                     disabled={busy}
                                     className={`ui-secondary-action ${styles.cancelButton}`}
                                 >
-                                    {cancelLabel ?? t('common.cancel')}
+                                    {t('common.cancel')}
                                 </button>
                                 <button
                                     type="button"
@@ -136,7 +127,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                                     aria-busy={busy}
                                     className={`ui-danger-solid ${styles.confirmButton}`}
                                 >
-                                    {confirmLabel ?? t('common.delete')}
+                                    {t('common.delete')}
                                 </button>
                             </div>
                         </div>

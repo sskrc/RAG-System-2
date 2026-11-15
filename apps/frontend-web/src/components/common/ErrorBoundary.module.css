@@ -53,10 +53,6 @@
   border: 1px solid var(--border-color);
 }
 
-.statusPaneCompact {
-  min-height: 120px;
-}
-
-.statusPaneRegular {
+.statusPane {
   min-height: 240px;
 }

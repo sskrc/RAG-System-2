@@ -33,10 +33,25 @@
 
 - 残したものは無い。3 つとも本番の呼び手が無かった。
 
-## 同じ種類で見つけたが消していないもの
+## 続き: `normalizeMathDelimiters` と、`GrowiMarkdownPreview`・`common/` の呼び手の無い prop (同日)
 
-- `GrowiMarkdownPreview` の `normalizeMathDelimiters` prop も本番の呼び手が無い (残っていた呼び手は、今回消したチャットの行の試験 1 か所だけ)。消すと `mathDelimiters.ts` (`normalizeLlmMathDelimiters`) とその試験・コメントの「AI chat opts in」にも広がる。別の段にする。
+取り込みのあと、利用者の「死んだコードは消す」に従って続けた。
+
+| もの | 呼び手の確認 | 消した範囲 |
+| --- | --- | --- |
+| `GrowiMarkdownPreview` の `normalizeMathDelimiters` | 本番の呼び手は無い (ファイルのプレビュー 2 つは渡さない。チャットは chat-ui に移った) | prop と分岐 (`processedContent`)・`components/Markdown/mathDelimiters.ts` (他の使い手は無い)・`__tests__/mathDelimiters.test.ts` |
+| `GrowiMarkdownPreview` の `className` | 本番の呼び手は無い (`variant`・`resolveAssetUrl` だけ) | prop |
+| `ConfirmDialog` の `confirmLabel`・`cancelLabel`・`width` | どの呼び手も渡していない (既定の「削除」「キャンセル」・400px だけ) | 3 つの prop。幅は `ConfirmDialog.module.css` の `.card` に移した (インラインの style をやめた) |
+| `ErrorBoundary` の `compact`・`fallback`・`onError` | 呼び手 4 か所はどれも渡していない | 3 つの prop と、`compact` の分岐 (アイコン 28 と `.statusPaneCompact`)。`FallbackProps` の `compact` |
+| `ScriptedPreviewFrame` の `src` | 渡す呼び手が無い (チャットのシミュレーションの枠は chat-ui のものになった) | prop。`/preview-frame.html` に固定 |
+| `StatusPane` の `className` | 135 か所の呼び手のどれも渡していない | prop |
+
+`mathDelimiters.test.ts` が見ていた性質 (変換の出力が元の正規表現と同じ・長い入力でも二乗にならない) は、RAG-System の数式の経路には関係しない。ファイルのプレビューは `\(…\)` を変換せず、remark-math の `$…$` をそのまま読むからである。変換は chat-ui の `ui/markdown/mathDelimiters.ts` に同じものがあり、`__tests__/mathDelimiters.test.ts` が持つ。KaTeX の寸法の上限 (`KATEX_LIMITS`) は `GrowiMarkdownPreview` に残っている。
+
+残したもの: `GrowiMarkdownPreview` の `variant` は、本番の呼び手がどれも `"light"` を渡すので既定 (アプリのテーマ) の枝は本番では通らないが、prop 自体は使われていて試験は `"dark"` も渡すので消していない。
 
 ## 検証
 
 `tsc -b` は誤り 0。`eslint .` は誤り 0 (警告 103 は基準線の `any`)。`vitest run --configLoader runner` (frontend-web 全体) は 297 ファイル中 291 通る・2 落ち (2,647 件中 2,609 通る)。落ちた 2 件はどちらも FM 音源 (KSS) の別の作業 (ea0f8e8a・8b4b24d9) のもので、この変更の前から: `unusedExports.test.ts` は `kssView.ts` の `kssChannelsUsingTone`・`kssChipsOf`・`kssSongTones` の 3 つ、`fmSongRows.test.ts` は `.bgm` の sniff の期待のずれ。この変更が消したものを指す落ちは無い。`check-code-doc-refs.py` OK。`check-doc-links.py` の落ち 1 件は既知の `native-stack-distribution.md`。実画面は見ていない (描き先が `<body>`・`#root` の 1 つになっただけで、全部の呼び手は prop を渡していなかった)。
+
+続きの検証: `tsc -b` 誤り 0・`eslint .` 誤り 0 (警告 103)・vitest 全体は 299 ファイル中 292 通る・2 落ち (2,672 件中 2,627 通る)。落ちた 2 件は上と同じ FM 音源 (KSS) のもの (`unusedExports` の `kssView.ts` の 3 つ・`fmSongRows` の `.bgm`) で、この変更が消したものを指す落ちは無い。`check-code-doc-refs.py` OK。`check-doc-links.py` は既知の 1 件だけ。
