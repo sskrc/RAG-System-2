@@ -236,6 +236,11 @@ EOF
     # itself stays, as the unit binds it). The marker of the installed lock
     # files sits in that cache: a `%s` in a unit is the user's shell, so the
     # marker used to hold "/bin/bash" and the install ran at every start.
+    # A new install also empties Vite's own prebundle of dependencies (vite/deps
+    # in that cache, which vite.config.ts puts under XDG_CACHE_HOME): it names
+    # the packages' files by path, and a package that was swapped (a tarball of
+    # another version) left it reading files that are gone (ENOENT at start,
+    # ui-kit-return-real-screen-2026-11-15.md). Vite builds it again at start.
     emit_file /etc/systemd/system/rag-frontend-dev.service 0644 <<EOF
 [Unit]
 Description=RAG System Frontend Vite Dev Server
@@ -253,7 +258,7 @@ Environment=FS_API_PORT=${FS_API_PORT}
 Environment=PNPM_HOME=/var/lib/rag-system/dev/pnpm-home
 Environment=XDG_CACHE_HOME=/var/lib/rag-system/dev/frontend-cache
 ExecStartPre=+/bin/sh -lc 'mkdir -p /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home && if [ -n "\$(find /var/lib/rag-system/dev/frontend-cache -maxdepth 2 -user root 2>/dev/null | head -1)" ]; then find /var/lib/rag-system/dev/frontend-cache -mindepth 1 -delete; fi && install -d -o ${RAG_FRONTEND_DEV_USER} -g ${RAG_FRONTEND_DEV_USER} -m 0700 /var/lib/rag-system/dev/frontend-cache && if [ -n "\$(find /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home -maxdepth 2 ! -user ${RAG_FRONTEND_DEV_USER} 2>/dev/null | head -1)" ]; then chown -R -h ${RAG_FRONTEND_DEV_USER}:${RAG_FRONTEND_DEV_USER} /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home; fi'
-ExecStartPre=/bin/sh -lc 'cd /opt/rag-system && lock_hash="\$(sha256sum package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc apps/*/package.json 2>/dev/null | sha256sum | cut -d" " -f1)" && marker=/var/lib/rag-system/dev/frontend-cache/pnpm-lock.sha256 && if [ ! -x apps/frontend-web/node_modules/.bin/vite ] || [ "\$(cat "\$marker" 2>/dev/null)" != "\$lock_hash" ]; then CI=true pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile --store-dir /var/lib/rag-system/dev/pnpm-store && printf "%%s\n" "\$lock_hash" >"\$marker"; fi'
+ExecStartPre=/bin/sh -lc 'cd /opt/rag-system && lock_hash="\$(sha256sum package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc apps/*/package.json 2>/dev/null | sha256sum | cut -d" " -f1)" && marker=/var/lib/rag-system/dev/frontend-cache/pnpm-lock.sha256 && if [ ! -x apps/frontend-web/node_modules/.bin/vite ] || [ "\$(cat "\$marker" 2>/dev/null)" != "\$lock_hash" ]; then CI=true pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile --store-dir /var/lib/rag-system/dev/pnpm-store && rm -rf /var/lib/rag-system/dev/frontend-cache/vite/deps /var/lib/rag-system/dev/frontend-cache/vite/deps_temp_* && printf "%%s\n" "\$lock_hash" >"\$marker"; fi'
 ExecStart=/bin/sh -lc 'exec pnpm dev --configLoader runner --host 127.0.0.1 --port ${DEV_FRONTEND_PORT}'
 Restart=always
 RestartSec=5

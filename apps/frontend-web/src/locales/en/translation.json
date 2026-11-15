@@ -1844,7 +1844,6 @@
             "openPlantUml": "Open PlantUML diagram",
             "plantUmlExternal": "Not sent to the external PlantUML server until opened",
             "plantUmlAlt": "PlantUML diagram",
-            "enlarge": "Enlarge",
             "externalImage": "External image, not loaded until opened: {{url}}",
             "mermaidAlt": "Mermaid diagram",
             "copyCode": "Copy code"

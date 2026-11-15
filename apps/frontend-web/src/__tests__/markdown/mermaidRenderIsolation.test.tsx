@@ -83,7 +83,7 @@ describe('a Mermaid diagram that names an image', () => {
         const content = ['```mermaid', 'flowchart TD', `  A@{ img: "${CHAT_URL}", label: "x" }`, '```'].join('\n');
         await act(async () => {
             root.render(
-                <GrowiMarkdownPreview content={content} normalizeMathDelimiters zoomableMedia allowImageSrc={chatPictures(ragChatTransport.attachmentUrl).mayLoad} />,
+                <GrowiMarkdownPreview content={content} normalizeMathDelimiters allowImageSrc={chatPictures(ragChatTransport.attachmentUrl).mayLoad} />,
             );
         });
         // Long enough for the settle delay and for the chart to be handed over.

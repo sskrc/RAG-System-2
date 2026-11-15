@@ -555,28 +555,6 @@
   display: inline-block;
 }
 
-/* A diagram that opens in the lightbox (`zoomableMedia`): tapping it anywhere
-   does, and the corner button is the same action for the keyboard. The
-   button sits on this wrapper rather than inside the diagram's own box, which
-   scrolls sideways and would carry it away. */
-.growi-md-zoomable {
-  position: relative;
-}
-
-.growi-md-zoomable > .growi-md-mermaid {
-  cursor: zoom-in;
-  /* Room for the button above the chart, so it never sits on a node. */
-  padding-top: calc(28px + var(--space-2) * 2);
-}
-
-.growi-md-zoomable > .growi-md-zoom {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  width: 28px;
-  height: 28px;
-}
-
 .growi-md-plantuml img {
   display: inline-block;
   max-width: 100%;

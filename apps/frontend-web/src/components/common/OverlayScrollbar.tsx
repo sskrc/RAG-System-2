@@ -31,11 +31,10 @@ import { READER_SCROLL_EVENT } from './readerScroll';
  * `#root` is one stacking context, so a sibling of it would paint over every
  * drawer and dialog in the app no matter what z-index they carry.
  *
- * An app that keeps a layer of its own for what it draws over the page says
- * where with `container`, and the thumb goes there instead of `#root` (a design from the ui-kit repository, which
- * has been taken apart). The thumb is `position: fixed`
- * from the viewport either way; the container must not make a containing
- * block for fixed boxes (a `transform`), or the thumb's numbers are off.
+ * With `container` the thumb goes there instead of `#root`. The thumb is
+ * `position: fixed` from the viewport either way; the container must not make
+ * a containing block for fixed boxes (a `transform`), or the thumb's numbers
+ * are off.
  */
 
 /** How long the thumb stays up after the last scroll event. */

@@ -7,12 +7,10 @@ import rehypeSanitize from 'rehype-sanitize';
 import katex from 'katex';
 import { normalizeLlmMathDelimiters } from './mathDelimiters';
 import type { HLJSApi } from 'highlight.js';
-import { Check, Copy, Info, Lightbulb, Maximize2, MessageSquareWarning, OctagonAlert, TriangleAlert } from 'lucide-react';
+import { Check, Copy, Info, Lightbulb, MessageSquareWarning, OctagonAlert, TriangleAlert } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { encode as encodePlantUml } from 'plantuml-encoder';
 import ServiceUnavailableNotice from '../common/ServiceUnavailableNotice';
-import MediaLightbox from '../common/MediaLightbox';
-import ZoomableImage from '../common/ZoomableImage';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { AlertType } from './growiRemarkPlugins';
 import { isLocalImageSrc, withoutDisallowedSvgResources } from './imagePolicy';
@@ -63,12 +61,6 @@ interface GrowiMarkdownPreviewProps {
      */
     resolveAssetUrl?: (reference: string) => string;
     /**
-     * Diagrams (Mermaid, PlantUML) and pictures open full screen on a tap, to
-     * pinch and drag. The AI chat turns this on: on a phone its column shrinks
-     * a chart past reading. An image inside a link stays a link.
-     */
-    zoomableMedia?: boolean;
-    /**
      * Which images the document may load by itself. An image whose URL fails
      * it becomes a link to that URL, a PlantUML diagram whose server fails it
      * shows its source and a link, and a Mermaid diagram loses the references
@@ -78,30 +70,19 @@ interface GrowiMarkdownPreviewProps {
      * Pass a module-level function: it keys the memoized components below.
      */
     allowImageSrc?: (src: string) => boolean;
-    /**
-     * Where the lightbox of `zoomableMedia` is drawn, instead of `<body>`: a
-     * layer of the app's own, in the app's colours (MediaLightbox's
-     * `container`). `null` is "not there yet": the lightbox waits for it.
-     */
-    lightboxContainer?: HTMLElement | null;
 }
 
 interface MermaidDiagramProps {
     chart: string;
     variant: MarkdownVariant;
-    zoomable: boolean;
 }
 
 interface PlantUmlDiagramProps {
     source: string;
-    zoomable: boolean;
 }
 
 /** `allowImageSrc` of the document being rendered, for the parts drawn below it. */
 const ImageSrcPolicyContext = React.createContext<((src: string) => boolean) | null>(null);
-
-/** `lightboxContainer` of the document being rendered, for the parts that open a lightbox. */
-const LightboxContainerContext = React.createContext<HTMLElement | null | undefined>(undefined);
 
 // GROWI fence info supports ```lang:filename.ext
 const parseCodeBlockMeta = (className?: string) => {
@@ -369,12 +350,10 @@ const CodeBlockCopyButton: React.FC<{ code: string }> = ({ code }) => {
     );
 };
 
-const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomable }) => {
+const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant }) => {
     const { t } = useTranslation();
     const allowImageSrc = useContext(ImageSrcPolicyContext);
-    const lightboxContainer = useContext(LightboxContainerContext);
     const [svg, setSvg] = useState('');
-    const [enlarged, setEnlarged] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
@@ -430,47 +409,17 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomabl
         return <div className="growi-md-mermaid-loading">{t('preview.markdown.mermaidLoading')}</div>;
     }
 
-    if (!zoomable) {
-        return (
-            <div
-                className="growi-md-mermaid"
-                dangerouslySetInnerHTML={{ __html: svg }}
-            />
-        );
-    }
-
-    const label = t('preview.markdown.mermaidAlt');
     return (
-        <div className="growi-md-zoomable">
-            {/* pointer-only: a tap anywhere on the chart; the corner button is
-                the same action for the keyboard. A drag that selected text is
-                not a tap. */}
-            <div
-                className="growi-md-mermaid"
-                onClick={() => {
-                    if (window.getSelection()?.toString()) return;
-                    setEnlarged(true);
-                }}
-                dangerouslySetInnerHTML={{ __html: svg }}
-            />
-            <button
-                type="button"
-                className="ui-icon-button ui-icon-button--framed growi-md-zoom"
-                onClick={() => setEnlarged(true)}
-                title={t('preview.markdown.enlarge')}
-                aria-label={`${t('preview.markdown.enlarge')}: ${label}`}
-            >
-                <Maximize2 size={14} />
-            </button>
-            {enlarged && <MediaLightbox media={{ kind: 'svg', markup: svg, label }} onClose={() => setEnlarged(false)} container={lightboxContainer} />}
-        </div>
+        <div
+            className="growi-md-mermaid"
+            dangerouslySetInnerHTML={{ __html: svg }}
+        />
     );
 };
 
-const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source, zoomable }) => {
+const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source }) => {
     const { t } = useTranslation();
     const allowImageSrc = useContext(ImageSrcPolicyContext);
-    const lightboxContainer = useContext(LightboxContainerContext);
     const [failedUrl, setFailedUrl] = useState<string | null>(null);
     // PlantUML renders server-side, so a diagram is only as available as the
     // server. Administrators can point this at their own; on a closed network
@@ -537,14 +486,6 @@ const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source, zoomable }) =
         );
     }
 
-    if (zoomable) {
-        return (
-            <figure className="growi-md-plantuml">
-                <ZoomableImage src={rendered.url} alt={t('preview.markdown.plantUmlAlt')} loading="lazy" onError={() => setFailedUrl(rendered.url)} lightboxContainer={lightboxContainer} />
-            </figure>
-        );
-    }
-
     return (
         <figure className="growi-md-plantuml">
             <img
@@ -600,17 +541,17 @@ const KatexBlock: React.FC<{ expression: string }> = ({ expression }) => {
     );
 };
 
-const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; variant: MarkdownVariant; zoomable: boolean }> = ({ className, children, variant, zoomable }) => {
+const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; variant: MarkdownVariant }> = ({ className, children, variant }) => {
     const code = String(children).replace(/\n$/, '');
     const { language, filename } = parseCodeBlockMeta(className);
     const isSingleLine = !code.includes('\n');
 
     if (language === 'mermaid') {
-        return <MermaidDiagram chart={code} variant={variant} zoomable={zoomable} />;
+        return <MermaidDiagram chart={code} variant={variant} />;
     }
 
     if (['plantuml', 'puml', 'uml'].includes(language)) {
-        return <PlantUmlDiagram source={code} zoomable={zoomable} />;
+        return <PlantUmlDiagram source={code} />;
     }
 
     if (['math', 'katex'].includes(language)) {
@@ -645,7 +586,7 @@ const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; varia
     );
 };
 
-/** True inside a link, where an image keeps the link instead of opening the lightbox. */
+/** True inside a link, where a refused image is only its text: the link is already there. */
 const InsideLinkContext = React.createContext(false);
 
 const MarkdownLink: React.FC<React.ComponentProps<'a'> & { node?: unknown }> = ({ node, children, ...props }) => {
@@ -674,36 +615,17 @@ const RefusedMarkdownImage: React.FC<{ src: string; alt?: string }> = ({ src, al
     );
 };
 
-/**
- * A picture in the document: refused by `allowImageSrc` it becomes a link,
- * with `zoomableMedia` it opens in the lightbox.
- */
-const MarkdownImage: React.FC<React.ComponentProps<'img'> & { node?: unknown; zoomable: boolean }> = ({ node, src, alt, zoomable, ...props }) => {
+/** A picture in the document: refused by `allowImageSrc` it becomes a link. */
+const MarkdownImage: React.FC<React.ComponentProps<'img'> & { node?: unknown }> = ({ node, src, alt, ...props }) => {
     void node;
-    const insideLink = useContext(InsideLinkContext);
     const allowImageSrc = useContext(ImageSrcPolicyContext);
-    const lightboxContainer = useContext(LightboxContainerContext);
     if (typeof src === 'string' && src && allowImageSrc && !allowImageSrc(src)) {
         return <RefusedMarkdownImage src={src} alt={alt} />;
     }
-    if (!zoomable || insideLink || typeof src !== 'string' || !src) return <img src={src} alt={alt} {...props} />;
-    return (
-        <ZoomableImage
-            src={src}
-            alt={alt ?? ''}
-            loading={props.loading === 'eager' ? 'eager' : 'lazy'}
-            imageClassName={props.className}
-            imageStyle={props.style}
-            lightboxContainer={lightboxContainer}
-        />
-    );
+    return <img src={src} alt={alt} {...props} />;
 };
 
-type MarkdownImageProps = React.ComponentProps<'img'> & { node?: unknown };
-const ZoomableMarkdownImage: React.FC<MarkdownImageProps> = (props) => <MarkdownImage {...props} zoomable />;
-const PlainMarkdownImage: React.FC<MarkdownImageProps> = (props) => <MarkdownImage {...props} zoomable={false} />;
-
-const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, className, normalizeMathDelimiters = false, resolveAssetUrl, zoomableMedia = false, allowImageSrc, lightboxContainer }) => {
+const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, className, normalizeMathDelimiters = false, resolveAssetUrl, allowImageSrc }) => {
     const { theme } = useTheme();
     const resolvedVariant = variant ?? theme;
     const processedContent = useMemo(
@@ -723,8 +645,8 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
 
     // Built once per variant rather than on every render: react-markdown uses
     // these as component TYPES, and a new function each render remounted every
-    // code block - re-running mermaid, and closing a diagram's lightbox the
-    // moment anything above the document re-rendered.
+    // code block - re-running mermaid the moment anything above the document
+    // re-rendered.
     const components = useMemo<Components>(() => ({
         div({ node, className, children, ...props }) {
             void node; // keep react-markdown's hast node off the DOM element
@@ -758,7 +680,7 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
                 }
 
                 return (
-                    <CodeBlock className={props.className} variant={resolvedVariant} zoomable={zoomableMedia}>
+                    <CodeBlock className={props.className} variant={resolvedVariant}>
                         {props.children}
                     </CodeBlock>
                 );
@@ -777,10 +699,8 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
                 </code>
             );
         },
-        ...(zoomableMedia || allowImageSrc
-            ? { a: MarkdownLink, img: zoomableMedia ? ZoomableMarkdownImage : PlainMarkdownImage }
-            : {}),
-    }), [allowImageSrc, resolvedVariant, zoomableMedia]);
+        ...(allowImageSrc ? { a: MarkdownLink, img: MarkdownImage } : {}),
+    }), [allowImageSrc, resolvedVariant]);
 
     return (
         // `data-theme` only when a caller overrode the app theme: the attribute
@@ -792,16 +712,14 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
             {...(variant ? { 'data-theme': variant } : {})}
         >
             <ImageSrcPolicyContext.Provider value={allowImageSrc ?? null}>
-                <LightboxContainerContext.Provider value={lightboxContainer}>
-                    <ReactMarkdown
-                        urlTransform={urlTransform}
-                        remarkPlugins={GROWI_REMARK_PLUGINS}
-                        rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], [rehypeKatex, KATEX_LIMITS]]}
-                        components={components}
-                    >
-                        {processedContent}
-                    </ReactMarkdown>
-                </LightboxContainerContext.Provider>
+                <ReactMarkdown
+                    urlTransform={urlTransform}
+                    remarkPlugins={GROWI_REMARK_PLUGINS}
+                    rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], [rehypeKatex, KATEX_LIMITS]]}
+                    components={components}
+                >
+                    {processedContent}
+                </ReactMarkdown>
             </ImageSrcPolicyContext.Provider>
         </div>
     );

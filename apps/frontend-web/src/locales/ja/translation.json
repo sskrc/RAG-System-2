@@ -1844,7 +1844,6 @@
             "openPlantUml": "PlantUML 図を開く",
             "plantUmlExternal": "外部の PlantUML サーバーへは、開くまで送りません",
             "plantUmlAlt": "PlantUML 図",
-            "enlarge": "拡大して表示",
             "externalImage": "外部の画像。開くまで読み込みません: {{url}}",
             "mermaidAlt": "Mermaid 図",
             "copyCode": "コードをコピー"

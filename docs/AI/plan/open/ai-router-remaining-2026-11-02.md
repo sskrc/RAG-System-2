@@ -1,5 +1,7 @@
 # AI-Router: 残り (2026-11-02)
 
+> 注 (2026-11-15): ここに出る `ui-kit` (`apps/ui-kit`・`@sskrc/ui-kit`) は、2026-11-14 に解体した (AI-Router の `ui-kit-dissolution-2026-11-14.md`)。中身は各リポジトリが自分の部品として持ち、`sskrc/ui-kit` はアーカイブした。以下は書いた日の事実で、直していない。
+
 元の方針 (済んだ段と設計): [ai-router-2026-11-01.md](../done/ai-router-2026-11-01.md)。プロンプト: [ai-router-sonnet-prompts-2026-11-01.md](../done/ai-router-sonnet-prompts-2026-11-01.md)。調査: [ai-router-current-state-2026-11-01.md](../../research/done/ai-router-current-state-2026-11-01.md)。
 最後の仕上げの記録: [ai-router-finishing-2026-11-01.md](../../prs/ai-router-finishing-2026-11-01.md)。
 

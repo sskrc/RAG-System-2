@@ -12,7 +12,7 @@ const allowLocal = (src: string) => isLocalImageSrc(src, ORIGIN);
 
 const render = (markdown: string, allowImageSrc: ((src: string) => boolean) | null = allowLocal) =>
     renderToStaticMarkup(
-        <GrowiMarkdownPreview content={markdown} variant="dark" zoomableMedia allowImageSrc={allowImageSrc ?? undefined} />,
+        <GrowiMarkdownPreview content={markdown} variant="dark" allowImageSrc={allowImageSrc ?? undefined} />,
     );
 
 describe('isLocalImageSrc', () => {

@@ -242,6 +242,15 @@ mod tests {
         assert!(!root[0].contains("/opt/rag-system"), "{}", root[0]);
         assert_eq!(user.len(), 1, "{pre:?}");
         assert!(user[0].contains("pnpm install"), "{}", user[0]);
+        // A new install also empties Vite's prebundle of dependencies, which
+        // names the swapped packages' files by path (ENOENT at start); it goes
+        // after the install and before the marker is written, so a failure
+        // leaves the install to be retried.
+        let at = |needle: &str| user[0].find(needle).unwrap_or_else(|| panic!("{needle}: {}", user[0]));
+        let install = at("pnpm install");
+        let drop = at("rm -rf /var/lib/rag-system/dev/frontend-cache/vite/deps /var/lib/rag-system/dev/frontend-cache/vite/deps_temp_*");
+        let marker = at("printf");
+        assert!(install < drop && drop < marker, "{}", user[0]);
         // Vite does not write a bundled copy of its config into node_modules
         // for root to prepare a directory for, and the preview runtime's cache
         // is in the cache directory the unit already has.
@@ -262,6 +271,8 @@ mod tests {
         // Vite reads the same cache directory the unit sets.
         let config = repo_file("../frontend-web/vite.config.ts");
         assert!(config.contains("join(process.env.XDG_CACHE_HOME, 'tsx-preview-runtime')"));
+        // ...and so does Vite's own cache, the one the install empties above.
+        assert!(config.contains("join(process.env.XDG_CACHE_HOME, 'vite')"));
         assert!(unit.contains("\nEnvironment=XDG_CACHE_HOME=/var/lib/rag-system/dev/frontend-cache\n"));
     }
 

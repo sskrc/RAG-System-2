@@ -3,23 +3,19 @@ import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ShortcutProvider } from '../../../shortcuts';
-import GrowiMarkdownPreview from '../../Markdown/GrowiMarkdownPreview';
 import ConfirmDialog from '../ConfirmDialog';
-import MediaLightbox from '../MediaLightbox';
 import OverlayScrollbar from '../OverlayScrollbar';
-import ZoomableImage from '../ZoomableImage';
 
 /**
- * The three parts that lay themselves over the page -- ConfirmDialog,
- * MediaLightbox and OverlayScrollbar -- draw where `container` says, and
- * where they always did when it is not given (a design from the ui-kit
- * repository, which has been taken apart).
+ * The two parts that lay themselves over the page -- ConfirmDialog and
+ * OverlayScrollbar -- draw where `container` says, and where they always did
+ * when it is not given.
  * Each row below is one part; the same claims are made of every row.
  */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// jsdom has no ResizeObserver; the scrollbar and the lightbox's stage read one.
+// jsdom has no ResizeObserver; the scrollbar reads one.
 class FakeResizeObserver {
     constructor(private readonly callback: ResizeObserverCallback) {}
     observe() { this.callback([], this as unknown as ResizeObserver); }
@@ -89,18 +85,6 @@ const parts: Part[] = [
             </ShortcutProvider>
         ),
         gone: <ShortcutProvider><ConfirmDialog isOpen={false} onClose={noop} onConfirm={noop} icon={null} title="t" message="m" /></ShortcutProvider>,
-    },
-    {
-        name: 'MediaLightbox',
-        selector: '.media-lightbox',
-        defaultHost: () => document.body,
-        modal: true,
-        draw: (container, extra) => (
-            <ShortcutProvider>
-                <MediaLightbox media={{ kind: 'svg', markup: '<svg viewBox="0 0 10 10"></svg>', label: 'chart' }} onClose={extra?.onClose ?? noop} container={container} />
-            </ShortcutProvider>
-        ),
-        gone: <ShortcutProvider>{null}</ShortcutProvider>,
     },
     {
         name: 'OverlayScrollbar',
@@ -215,26 +199,5 @@ describe.each(parts.filter((part) => part.modal))('$name as a modal layer in a c
         expect(app.hasAttribute('inert')).toBe(true);
         render(part.gone);
         expect(app.hasAttribute('inert')).toBe(false);
-    });
-});
-
-describe('the parts that open a lightbox pass the container on', () => {
-    it('ZoomableImage opens its lightbox in lightboxContainer', () => {
-        render(<ShortcutProvider><ZoomableImage src="/a.png" alt="a" lightboxContainer={layer} /></ShortcutProvider>);
-        act(() => host.querySelector('button')!.click());
-        expect(layer.querySelector('.media-lightbox')).not.toBeNull();
-        expect(document.body.querySelectorAll('.media-lightbox')).toHaveLength(1);
-    });
-
-    it('ZoomableImage opens it on <body> without one', () => {
-        render(<ShortcutProvider><ZoomableImage src="/a.png" alt="a" /></ShortcutProvider>);
-        act(() => host.querySelector('button')!.click());
-        expect(document.querySelector('.media-lightbox')?.parentElement).toBe(document.body);
-    });
-
-    it('GrowiMarkdownPreview opens a picture of the document in lightboxContainer', () => {
-        render(<ShortcutProvider><GrowiMarkdownPreview content="![pic](/a.png)" zoomableMedia lightboxContainer={layer} /></ShortcutProvider>);
-        act(() => host.querySelector('button')!.click());
-        expect(layer.querySelector('.media-lightbox')).not.toBeNull();
     });
 });
