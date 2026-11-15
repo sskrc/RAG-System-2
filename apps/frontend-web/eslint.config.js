@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import { readFileSync } from 'node:fs'
-import { clipboardRule, historySelector, keyboardListenerRule } from '@sskrc/ui-kit/eslint-rules'
+import { clipboardRule, historySelector, keyboardListenerRule } from './eslint-rules.js'
 
 // Files that still carry `any` (frontend-design-decisions-2026-10-13.md). The rule
 // is 'warn' inside this list and 'error' everywhere else, so a new file — or a
@@ -148,9 +148,20 @@ export default defineConfig([
       // The URL builders' own tests assert the literal shapes on purpose:
       // asserting them against the builders would pin nothing.
       'src/**/__tests__/**',
+      // The dispatcher listens for keys itself (the block below).
+      'src/shortcuts/**',
     ],
     rules: {
       'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule, keyboardListenerRule, historyRule],
+    },
+  },
+  {
+    // The shortcut dispatcher itself (src/shortcuts/): the one keydown listener.
+    // appShortcuts.ts is the app's table of rows and has no listener of its own.
+    files: ['src/shortcuts/**/*.{ts,tsx}'],
+    ignores: ['src/**/__tests__/**', 'src/shortcuts/appShortcuts.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule, historyRule],
     },
   },
   {
@@ -199,9 +210,10 @@ export default defineConfig([
     },
   },
   {
-    // The kit's utils/clipboard.ts is the one module that touches
-    // navigator.clipboard (ui-kit/eslint-rules.js).
+    // utils/clipboard.ts is the one module that touches navigator.clipboard
+    // (eslint-rules.js).
     files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/utils/clipboard.ts'],
     rules: {
       'no-restricted-properties': clipboardRule,
     },

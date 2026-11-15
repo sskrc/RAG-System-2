@@ -4,7 +4,7 @@ import { fileURLToPath, URL } from 'node:url'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { buildProxy, type ProxyRoute } from './vite.proxy'
 
 const DWV_WORKER_FILES = [
@@ -270,26 +270,10 @@ const MERMAID_FRAME_FILE = 'mermaid-frame.js'
 
 const mermaidFramePlugin = (): Plugin => {
   const projectRoot = fileURLToPath(new URL('./', import.meta.url))
-  // The frame is the Markdown's (the kit's, @sskrc/ui-kit, a package of sskrc/ui-kit
-  // that the install puts in node_modules: ai-assets-s2-rn12-2026-11-13.md); this
-  // app serves it. The kit's own dependencies (mermaid) are beside it.
-  // (The package's `exports` does not name package.json: the root is above its
-  // theme-init.js, which it does name.)
-  const kitManifest = join(dirname(dirname(createRequire(import.meta.url).resolve('@sskrc/ui-kit/assets/theme-init.js'))), 'package.json')
-  const kitRoot = join(dirname(kitManifest), '/')
-  const packageJsonOf = (name: string, from: string): string => {
-    const require = createRequire(from)
-    try {
-      return require.resolve(`${name}/package.json`)
-    } catch {
-      // A package whose `exports` hides package.json: its folder is above its entry.
-      const entryFile = require.resolve(name)
-      let dir = dirname(entryFile)
-      while (!fs.existsSync(join(dir, 'package.json'))) dir = dirname(dir)
-      return join(dir, 'package.json')
-    }
-  }
-  const sourceDir = join(kitRoot, 'src', 'markdown', 'mermaidFrame')
+  // The frame is the Markdown's, and it is this app's own source
+  // (src/mermaidFrame/): the page is public/mermaid-frame.html, the script this
+  // plugin bundles from entry.ts.
+  const sourceDir = join(projectRoot, 'src', 'mermaidFrame')
   const entry = join(sourceDir, 'entry.ts')
   let pending: Promise<string> | null = null
 
@@ -302,8 +286,8 @@ const mermaidFramePlugin = (): Plugin => {
   const cacheKey = (): string | null => {
     try {
       const hash = createHash('sha256')
-      for (const [name, from] of [['mermaid', kitManifest], ['vite', join(projectRoot, 'package.json')]] as const) {
-        const pkg = JSON.parse(fs.readFileSync(packageJsonOf(name, from), 'utf8')) as { version?: string }
+      for (const name of ['mermaid', 'vite']) {
+        const pkg = JSON.parse(fs.readFileSync(join(projectRoot, 'node_modules', name, 'package.json'), 'utf8')) as { version?: string }
         hash.update(`${name}@${pkg.version ?? '?'}|`)
       }
       // What mermaid's own dependencies resolve to is in the lock file (the
@@ -429,14 +413,13 @@ const chatSimulationPagesPlugin = (): Plugin => {
   }
 }
 
-// The script that stamps the theme before the first paint. It is the kit's
-// (the ui-kit package's assets/theme-init.js, which the kit's own test holds to its theme
-// table), read through the package's `exports` table and served at the site's
-// root, where index.html asks for it. No copy is kept in `public/`: the build
-// writes it into the bundle, the dev server answers for it. It stays a file
-// and not an inline script for the page's policy (`script-src 'self'`).
+// The script that stamps the theme before the first paint (src/theme/theme-init.js,
+// which themeInit.test.ts holds to the theme table), served at the site's root,
+// where index.html asks for it. No copy is kept in `public/`: the build writes
+// it into the bundle, the dev server answers for it. It stays a file and not an
+// inline script for the page's policy (`script-src 'self'`).
 const themeInitPlugin = (): Plugin => {
-  const read = () => fs.readFileSync(createRequire(import.meta.url).resolve('@sskrc/ui-kit/assets/theme-init.js'))
+  const read = () => fs.readFileSync(fileURLToPath(new URL('./src/theme/theme-init.js', import.meta.url)))
   return {
     name: 'theme-init',
     configureServer(server) {
@@ -525,7 +508,7 @@ export default defineConfig(({ mode }) => {
         // Vite's dep optimizer rewrites that URL into the deps cache, where the
         // worker file is not emitted, leaving image loads stuck indefinitely.
         '@cornerstonejs/dicom-image-loader',
-        // The chat's and the kit's packages are TypeScript sources that the
+        // The chat's package is TypeScript sources that the
         // install puts in node_modules. Prebundled, each subpath the app
         // imports becomes a copy of its own, while the package's own files import
         // each other by relative paths and load the raw file: two instances of
@@ -533,7 +516,6 @@ export default defineConfig(({ mode }) => {
         // a ChatHostContext.Provider" (ai-chat-s4-fixes-2026-11-14.md). Left out
         // they are served as the sources they are, one copy each.
         '@sskrc/chat-ui',
-        '@sskrc/ui-kit',
       ],
       include: [
         '@cornerstonejs/codec-libjpeg-turbo-8bit',
@@ -550,29 +532,33 @@ export default defineConfig(({ mode }) => {
         'inherits',
         'gerber-to-svg',
         'pcb-stackup',
-        // What the two packages' sources import and the app does not. The chat's
-        // own dependencies (its Markdown, since it stopped reading the kit's:
-        // ai-chat-v0-2-0-adoption-2026-11-15.md) are the `@sskrc/chat-ui > …` rows. A package
-        // that the install puts in node_modules is a dependency to Vite, so its
-        // imports are not scanned; left alone they are served as they are, and
-        // the CommonJS ones (style-to-js, under react-markdown) fail in the
-        // browser with "does not provide an export named 'default'", which
-        // opened no chat tab in dev (ai-chat-s4-fixes-2026-11-14.md). The
-        // `a > b` form is b as a's own install resolves it. The build does not
-        // need them (rollup converts CommonJS itself); a test holds this list to
-        // the packages' dependencies (chatDevDeps.test.ts).
-        '@sskrc/ui-kit > highlight.js/lib/common',
-        '@sskrc/ui-kit > plantuml-encoder',
-        '@sskrc/ui-kit > react-markdown',
-        '@sskrc/ui-kit > rehype-katex',
-        '@sskrc/ui-kit > rehype-raw',
-        '@sskrc/ui-kit > rehype-sanitize',
-        '@sskrc/ui-kit > remark-cjk-friendly',
-        '@sskrc/ui-kit > remark-cjk-friendly-gfm-strikethrough',
-        '@sskrc/ui-kit > remark-directive',
-        '@sskrc/ui-kit > remark-emoji',
-        '@sskrc/ui-kit > remark-gfm',
-        '@sskrc/ui-kit > remark-math',
+        // The Markdown's CommonJS dependencies (style-to-js, under react-markdown,
+        // and the rest of that tree): the app's own source imports them now, as
+        // dependencies of this package, and Vite prebundles a listed package.
+        // Unlisted, a CommonJS one fails in the browser with "does not provide
+        // an export named 'default'". The build does not need them (rollup
+        // converts CommonJS itself).
+        'highlight.js/lib/common',
+        'plantuml-encoder',
+        'react-markdown',
+        'rehype-katex',
+        'rehype-raw',
+        'rehype-sanitize',
+        'remark-cjk-friendly',
+        'remark-cjk-friendly-gfm-strikethrough',
+        'remark-directive',
+        'remark-emoji',
+        'remark-gfm',
+        'remark-math',
+        // The chat's own dependencies (its Markdown, since it stopped reading
+        // the app's: ai-chat-v0-2-0-adoption-2026-11-15.md) are the
+        // `@sskrc/chat-ui > …` rows. A package that the install puts in
+        // node_modules is a dependency to Vite, so its imports are not scanned;
+        // left alone they are served as they are, and the CommonJS ones fail in
+        // the same way, which opened no chat tab in dev
+        // (ai-chat-s4-fixes-2026-11-14.md). The `a > b` form is b as a's own
+        // install resolves it. A test holds this list to the package's
+        // dependencies (devPrebundle.test.ts).
         '@sskrc/chat-ui > abcjs',
         '@sskrc/chat-ui > dompurify',
         '@sskrc/chat-ui > highlight.js',

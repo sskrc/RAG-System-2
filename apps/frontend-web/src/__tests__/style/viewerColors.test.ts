@@ -120,7 +120,7 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
 
     // A JS palette for a renderer CSS cannot reach, written per color scheme
     // rather than per theme -- the same shape as `Common/viewerPalette.ts`.
-    'ui-kit/markdown/GrowiMarkdownPreview.tsx': "mermaid's themeVariables, one set per color scheme",
+    'components/Markdown/GrowiMarkdownPreview.tsx': "mermaid's themeVariables, one set per color scheme",
 };
 
 /** `__tests__` is skipped: a fixture is allowed to name a colour. */

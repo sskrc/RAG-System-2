@@ -2,12 +2,11 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import GrowiMarkdownPreview from '@sskrc/ui-kit/markdown/GrowiMarkdownPreview';
-import { sanitizeSchema } from '@sskrc/ui-kit/markdown/markdownSanitizeSchema';
-import { isLocalImageSrc } from '@sskrc/ui-kit/markdown/imagePolicy';
+import GrowiMarkdownPreview from '../../components/Markdown/GrowiMarkdownPreview';
+import { sanitizeSchema } from '../../components/Markdown/markdownSanitizeSchema';
+import { isLocalImageSrc } from '../../components/Markdown/imagePolicy';
 import { chatPictures } from '@sskrc/chat-ui/chatImagePolicy';
 import { ragChatTransport } from '../../components/RagSystemChat/ragChatTransport';
-import { kitDir } from '../sourceRoots';
 
 // security-review-2026-10-10.md SD-5: `<picture><source srcset>` is an image
 // address the image policy (which reads `<img src>` only) never sees.
@@ -89,9 +88,7 @@ describe('an <img> that was inside <picture>', () => {
 // is the chat's own (`ChatMarkdown` and its sanitizer, in @sskrc/chat-ui since
 // v0.2.0, held by that package's tests; ai-chat-v0-2-0-adoption-2026-11-15.md).
 describe('who draws Markdown', () => {
-    // The app's sources and the kit's (the package the install puts in node_modules): the Markdown renderer is the kit's.
     const srcRoot = join(__dirname, '..', '..');
-    const kitRoot = kitDir.slice(0, -1);
     const files = (dir: string): string[] =>
         readdirSync(dir).flatMap((name) => {
             const path = join(dir, name);
@@ -99,19 +96,17 @@ describe('who draws Markdown', () => {
             return /\.(ts|tsx)$/.test(name) && !/\.test\./.test(name) ? [path] : [];
         });
 
-    it('keeps the Markdown renderer and the sanitize table in markdown/ of the kit only', () => {
-        const users = [
-            ...files(srcRoot).map((path) => [path, relative(srcRoot, path)]),
-            ...files(kitRoot).map((path) => [path, `ui-kit/${relative(kitRoot, path)}`]),
-        ]
+    it('keeps the Markdown renderer and the sanitize table in components/Markdown/ only', () => {
+        const users = files(srcRoot)
+            .map((path) => [path, relative(srcRoot, path)])
             .filter(([path]) => /from 'react-markdown'|from 'rehype-raw'|from 'rehype-sanitize'/.test(readFileSync(path, 'utf8')))
             .map(([, rel]) => rel.split(sep).join('/'))
             .sort();
         // remarkPipeline.ts only imports a type from react-markdown.
         expect(users).toEqual([
-            'ui-kit/markdown/GrowiMarkdownPreview.tsx',
-            'ui-kit/markdown/markdownSanitizeSchema.ts',
-            'ui-kit/markdown/remarkPipeline.ts',
+            'components/Markdown/GrowiMarkdownPreview.tsx',
+            'components/Markdown/markdownSanitizeSchema.ts',
+            'components/Markdown/remarkPipeline.ts',
         ]);
     });
 

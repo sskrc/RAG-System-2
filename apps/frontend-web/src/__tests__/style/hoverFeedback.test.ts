@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { kitDir, pageCss } from '../sourceRoots';
+import { pageCss } from '../sourceRoots';
 
 /**
  * Every control reacts to the pointer, and reacts exactly once.
@@ -44,7 +44,7 @@ const FALLBACK = /button:not\(:where\([\s\S]*?\)\):hover,\s*summary:hover/;
  * "classes that define a hover", so the two sides agreed by construction and
  * the test proved nothing.
  */
-const stripped = (indexCss + read('widgets.css') + read('viewers.css') + readFileSync(`${kitDir}markdown/markdown.css`, 'utf8'))
+const stripped = (indexCss + read('widgets.css') + read('viewers.css') + read('styles/markdown.css'))
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(FALLBACK, 'button:hover');
 

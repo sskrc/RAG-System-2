@@ -48,10 +48,17 @@ const walk = (dir: string): string[] =>
 
 const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, '');
 
-const files = sourceRoots.flatMap(walk).map((path) => ({
-    path: relOf(path),
-    text: readFileSync(path, 'utf8'),
-}));
+// The sheets of `styles/` first: index.css imports them before its own rules, so
+// the page cascades the tokens and the vocabulary (`.ui-drawer-button`'s resting
+// rule) ahead of the app's overrides of them, and "the first rule for a class" below
+// is that one.
+const files = sourceRoots
+    .flatMap(walk)
+    .map((path) => ({
+        path: relOf(path),
+        text: readFileSync(path, 'utf8'),
+    }))
+    .sort((a, b) => Number(b.path.startsWith('styles/')) - Number(a.path.startsWith('styles/')));
 
 /* -------------------------------------------------------------------------
    The stylesheet, from both places the app keeps CSS.
@@ -777,13 +784,9 @@ describe('every rule has a class name that reaches it', () => {
     });
 
     it('has no rule whose class nothing uses', () => {
-        // The kit's rules that only the chat used. The chat is not read here since v0.2.0
-        // (it has its own sheets, ai-chat-v0-2-0-adoption-2026-11-15.md); the kit's sources are
-        // the app's again in U4c, and each of these goes then.
-        const USED_ONLY_BY_THE_OLD_CHAT = new Set(['ui-zoom-trigger--block']);
         const orphans = [...cssFileClasses]
             .filter(([cls, scoped]) => {
-                if (scoped || literalWords.has(cls) || USED_ONLY_BY_THE_OLD_CHAT.has(cls)) return false;
+                if (scoped || literalWords.has(cls)) return false;
                 return !literalPrefixes.some((prefix) => cls.startsWith(prefix) && cls.length > prefix.length);
             })
             .map(([cls]) => `.${cls}`)

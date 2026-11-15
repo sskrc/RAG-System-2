@@ -31,7 +31,7 @@ const files = sourceRoots.flatMap(walk);
 const rel = (path: string) => relOf(path);
 const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '');
 
-const isVendorSheet = (path: string) => /^(ui-kit\/)?vendor\/[\w-]+\.css$/.test(rel(path));
+const isVendorSheet = (path: string) => /^vendor\/[\w-]+\.css$/.test(rel(path));
 /** A skin: a component's sheet for the DOM a library builds inside it (global.css). */
 const isSkinSheet = (path: string) => /\.skin\.css$/.test(path);
 
@@ -58,8 +58,6 @@ describe('the global layer', () => {
                 const target = spec.startsWith('.') ? resolve(dirname(file), spec) : spec;
                 if (target === join(srcDir, 'global.css') && rel(file) === 'main.tsx') continue;
                 if (spec.startsWith('.') && isVendorSheet(target)) continue;
-                // The kit's own library sheet, read from the package.
-                if (/^@sskrc\/ui-kit\/vendor\/[\w-]+\.css$/.test(spec)) continue;
                 // A skin sits next to the component that reads it.
                 if (/^\.\/[\w-]+\.skin\.css$/.test(spec)) continue;
                 stray.push(`${rel(file)} imports ${spec}`);

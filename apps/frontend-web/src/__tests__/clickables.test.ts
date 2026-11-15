@@ -144,7 +144,7 @@ describe('clickable elements', () => {
             'components/FileExplorer/Viewers/Specialized/PlaylistPreview.tsx',
             'components/FileExplorer/Viewers/Specialized/SequencePreview.tsx',
             'components/FileExplorer/Viewers/Specialized/VcdPreview.tsx',
-            'ui-kit/markdown/GrowiMarkdownPreview.tsx',
+            'components/Markdown/GrowiMarkdownPreview.tsx',
         ]);
     });
 });

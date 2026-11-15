@@ -2,7 +2,6 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { packageRoot } from './sourceRoots';
 
 // A function or constant is exported only when another file uses it (AR-116).
 // An export nobody else imports reads as a door other modules go through, and
@@ -16,20 +15,9 @@ import { packageRoot } from './sourceRoots';
 // Uses are found by the compiler's own symbol resolution, so a dynamic
 // `import()` followed by a property read counts the same as an import.
 
-//
-// The kit's sources are read with the app's (below). What a package exports
-// for the apps that take it is the package's door, used or not by this app: the
-// ones this app does not use are named here, each with why it is a door. None is
-// named now: the chat (`@sskrc/chat-ui`) is not read here since v0.2.0, its own
-// repository holds its exports (ai-chat-v0-2-0-adoption-2026-11-15.md).
-const PACKAGE_DOORS: Readonly<Record<string, string>> = {};
-
-// The extension tables are the app's own now (src/utils/{fileExtensions,fileUtils,
-// utaformatixFormats}.ts, ui-kit-dissolution-u4a-2026-11-14.md). The kit
-// package still carries the same three files, which only chat-ui reads (three
-// functions of fileUtils); the app reads none of them any more, so the rest of
-// their exports are unused here. The files go with the kit's sources.
-const KIT_COPIES_OF_APP_TABLES = ['fileExtensions', 'fileUtils', 'utaformatixFormats'].map((name) => `/@sskrc/ui-kit/src/utils/${name}.ts`);
+// The kit's files (the shared dialogs, the Markdown renderer, the keyboard, the theme)
+// are the app's own since ui-kit-return-u4c-u4d-2026-11-15.md: an export of
+// theirs that nobody uses is as unused as any other.
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const isTest = (file: string) => /(\.test\.|\.spec\.|__tests__\/|\/test\/)/.test(file);
@@ -47,17 +35,10 @@ const findUnusedExports = (): string[] => {
         },
     );
     if (!parsed) throw new Error('tsconfig.app.json did not parse');
-    // All of the kit is a root of the program: a file of its that no app imports
-    // is as unused as one of the app's, and its own tests are the users of what
-    // only they call.
-    const packageFiles = ts.sys.readDirectory(path.join(packageRoot('@sskrc/ui-kit', 'assets/theme-init.js'), 'src'), ['.ts', '.tsx']);
-    const program = ts.createProgram([...parsed.fileNames, ...packageFiles], parsed.options);
+    const program = ts.createProgram(parsed.fileNames, parsed.options);
     const checker = program.getTypeChecker();
     const srcDir = path.join(root, 'src') + path.sep;
-    // The kit's files are read too: what only its own modules use is as unused
-    // as it is in the app, and an app's use of an export counts.
-    const packageDirs = [path.join(packageRoot('@sskrc/ui-kit', 'assets/theme-init.js'), 'src') + path.sep];
-    const sources = program.getSourceFiles().filter((f) => (f.fileName.startsWith(srcDir) || packageDirs.some((dir) => f.fileName.startsWith(dir))) && !f.isDeclarationFile && !KIT_COPIES_OF_APP_TABLES.some((copy) => f.fileName.endsWith(copy)));
+    const sources = program.getSourceFiles().filter((f) => f.fileName.startsWith(srcDir) && !f.isDeclarationFile);
 
     // Declaration node -> the files that name it.
     const usedIn = new Map<ts.Node, Set<string>>();
@@ -109,9 +90,6 @@ const findUnusedExports = (): string[] => {
 describe('exports', () => {
     it('are exported only when another file uses them', () => {
         const unused = findUnusedExports();
-        const isDoor = (entry: string) => Object.keys(PACKAGE_DOORS).some((door) => entry.endsWith(`/node_modules/${door}`));
-        expect(unused.filter((entry) => !isDoor(entry))).toEqual([]);
-        // A door that is used now, or gone from the package, is taken out of the list.
-        expect(Object.keys(PACKAGE_DOORS).filter((door) => !unused.some((entry) => entry.endsWith(`/node_modules/${door}`)))).toEqual([]);
+        expect(unused).toEqual([]);
     }, 180_000);
 });

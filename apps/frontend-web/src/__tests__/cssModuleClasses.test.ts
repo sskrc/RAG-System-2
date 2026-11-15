@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { chatDir, kitDir } from './sourceRoots';
+import { chatDir } from './sourceRoots';
 
 /**
  * A class a component takes from its CSS Module (`styles.name`) must be
@@ -12,15 +12,18 @@ import { chatDir, kitDir } from './sourceRoots';
  * one of them (ai-router-2026-11-01.md F4).
  *
  * Read for the chat's package and RAG-System's host of it, where the card
- * rules moved, and for the kit; the rule is for every component, and a file that breaks it elsewhere
+ * rules moved, and for the shared components (the dialogs, the Markdown renderer, the shortcut sheet) that
+ * were the kit's before ui-kit was taken apart; the rule is for every component, and a file that breaks it elsewhere
  * is to be fixed, then added here.
  */
 const srcDir = fileURLToPath(new URL('..', import.meta.url));
-/** [the root a folder is read in, the folder]: the chat's package, RAG-System's host of it, and all of the kit. */
+/** [the root a folder is read in, the folder]: the chat's package, RAG-System's host of it, and the shared components. */
 const FOLDERS: [string, string][] = [
     [chatDir, '.'],
     [srcDir, 'components/RagSystemChat'],
-    [kitDir, '.'],
+    [srcDir, 'components/common'],
+    [srcDir, 'components/Markdown'],
+    [srcDir, 'shortcuts'],
 ];
 
 const walk = (dir: string): string[] =>

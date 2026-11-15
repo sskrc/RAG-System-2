@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { MERMAID_FRAME_PATH } from '@sskrc/ui-kit/markdown/mermaidFrame/protocol';
+import { MERMAID_FRAME_PATH } from '../../mermaidFrame/protocol';
 
 // security-review-2026-10-12.md SE-3: the page the app serves for the frame
-// that lays a chart out (the frame itself, its script and its messages are the
-// kit's; the page, its policy and the build that bundles the script are the
-// app's).
+// that lays a chart out (the frame itself, its script and its messages are in
+// `src/mermaidFrame/`; the page, its policy and the build that bundles the
+// script are `public/mermaid-frame.html` and `vite.config.ts`).
 
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
 

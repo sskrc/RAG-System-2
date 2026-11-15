@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { kitDir } from '../sourceRoots';
 
 /**
  * `!important` is a declaration that the cascade is being fought, and in this
@@ -26,13 +25,12 @@ import { kitDir } from '../sourceRoots';
  */
 
 const stylesheet = (name: string): string => readFileSync(fileURLToPath(new URL(`../../${name}`, import.meta.url)), 'utf8');
-/** The Markdown's sheet is the kit's (@sskrc/ui-kit). */
-const markdownSheet = (): string => readFileSync(fileURLToPath(new URL(`file://${kitDir}markdown/markdown.css`)), 'utf8');
+/** The Markdown's sheet. */
+const markdownSheet = (): string => stylesheet('styles/markdown.css');
 
 const APP_STYLESHEETS = ['index.css', 'viewers.css', 'widgets.css'];
-/** The kit's own sheets (@sskrc/ui-kit's styles/): the tokens, the vocabulary, the shell. */
-const KIT_STYLESHEETS = ['tokens.css', 'base.css', 'shell.css', 'index.css', 'global.css'];
-const kitSheet = (name: string): string => readFileSync(fileURLToPath(new URL(`file://${kitDir}styles/${name}`)), 'utf8');
+/** The sheets of `styles/`: the tokens, the vocabulary, the shell. */
+const STYLES_SHEETS = ['tokens.css', 'base.css', 'shell.css'].map((name) => `styles/${name}`);
 const MARKDOWN_CEILING = 64;
 
 /**
@@ -71,11 +69,11 @@ describe('!important', () => {
         expect(unexplained).toEqual([]);
     });
 
-    it('is written with a reason in the kit stylesheets', () => {
-        const unexplained = KIT_STYLESHEETS.flatMap((name) =>
-            importantDeclarations(kitSheet(name))
+    it('is written with a reason in the sheets of styles/', () => {
+        const unexplained = STYLES_SHEETS.flatMap((name) =>
+            importantDeclarations(stylesheet(name))
                 .filter((d) => !d.reasoned)
-                .map((d) => `ui-kit/styles/${name}:${d.line} ${d.text}`),
+                .map((d) => `${name}:${d.line} ${d.text}`),
         );
         expect(unexplained).toEqual([]);
     });

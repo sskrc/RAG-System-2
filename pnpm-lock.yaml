@@ -70,9 +70,6 @@ importers:
       '@sskrc/chat-ui':
         specifier: file:../../vendor/ai-chat-packages/sskrc-chat-ui-0.2.0.tgz
         version: file:vendor/ai-chat-packages/sskrc-chat-ui-0.2.0.tgz(@types/mdast@4.0.4)(@types/react@19.2.14)(i18next@25.8.18(typescript@5.9.3))(micromark-util-types@2.0.2)(micromark@4.0.2)(react-dom@19.2.4(react@19.2.4))(react-i18next@16.5.8(i18next@25.8.18(typescript@5.9.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3))(react@19.2.4)(unified@11.0.5)
-      '@sskrc/ui-kit':
-        specifier: file:../../vendor/ui-kit/sskrc-ui-kit-0.3.0.tgz
-        version: file:vendor/ui-kit/sskrc-ui-kit-0.3.0.tgz(@types/mdast@4.0.4)(@types/react@19.2.14)(i18next@25.8.18(typescript@5.9.3))(micromark-util-types@2.0.2)(micromark@4.0.2)(react-dom@19.2.4(react@19.2.4))(react-i18next@16.5.8(i18next@25.8.18(typescript@5.9.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3))(react@19.2.4)(unified@11.0.5)
       '@theprogrammingiantpanda/xcfreader':
         specifier: ^1.1.0
         version: 1.1.0(pngjs@7.0.0)
@@ -124,6 +121,9 @@ importers:
       gerber-to-svg:
         specifier: ^4.2.8
         version: 4.2.8
+      highlight.js:
+        specifier: ^11.11.1
+        version: 11.11.1
       hls.js:
         specifier: ^1.6.16
         version: 1.6.16
@@ -190,6 +190,9 @@ importers:
       pkijs:
         specifier: ^3.4.0
         version: 3.4.0
+      plantuml-encoder:
+        specifier: ^1.4.0
+        version: 1.4.0
       postal-mime:
         specifier: ^2.7.5
         version: 2.7.5
@@ -202,6 +205,36 @@ importers:
       react-i18next:
         specifier: ^16.5.4
         version: 16.5.8(i18next@25.8.18(typescript@5.9.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3)
+      react-markdown:
+        specifier: ^10.1.0
+        version: 10.1.0(@types/react@19.2.14)(react@19.2.4)
+      rehype-katex:
+        specifier: ^7.0.1
+        version: 7.0.1
+      rehype-raw:
+        specifier: ^7.0.0
+        version: 7.0.0
+      rehype-sanitize:
+        specifier: ^6.0.0
+        version: 6.0.0
+      remark-cjk-friendly:
+        specifier: ^2.3.1
+        version: 2.3.1(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2)(unified@11.0.5)
+      remark-cjk-friendly-gfm-strikethrough:
+        specifier: ^2.3.1
+        version: 2.3.1(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2)(unified@11.0.5)
+      remark-directive:
+        specifier: ^4.0.0
+        version: 4.0.0
+      remark-emoji:
+        specifier: ^5.0.2
+        version: 5.0.2
+      remark-gfm:
+        specifier: ^4.0.1
+        version: 4.0.1
+      remark-math:
+        specifier: ^6.0.0
+        version: 6.0.0
       shpjs:
         specifier: ^6.2.0
         version: 6.2.0
@@ -1285,15 +1318,6 @@ packages:
   '@sskrc/chat-ui@file:vendor/ai-chat-packages/sskrc-chat-ui-0.2.0.tgz':
     resolution: {integrity: sha512-ZtPOgtfjSwbMdXNb+KTV9OVGA/9GVh3qBg19SaoGchKlrnfhIWZjPUUYM2iv7YXMrzZRCqWXUQAuGks4NaRtAQ==, tarball: file:vendor/ai-chat-packages/sskrc-chat-ui-0.2.0.tgz}
     version: 0.2.0
-    peerDependencies:
-      i18next: ^25.8.10
-      react: ^19.2.0
-      react-dom: ^19.2.0
-      react-i18next: ^16.5.4
-
-  '@sskrc/ui-kit@file:vendor/ui-kit/sskrc-ui-kit-0.3.0.tgz':
-    resolution: {integrity: sha512-QZWX6wY/ryvY33SW9xMF5lyHspYSRSioVDCjDoyKZzlNtjqx2Dmzx+FrMNs1Ch6kdzQKEh3X90O4wQ4ezhxpgQ==, tarball: file:vendor/ui-kit/sskrc-ui-kit-0.3.0.tgz}
-    version: 0.3.0
     peerDependencies:
       i18next: ^25.8.10
       react: ^19.2.0
@@ -5460,38 +5484,6 @@ snapshots:
       i18next: 25.8.18(typescript@5.9.3)
       katex: 0.16.47
       lucide-react: 0.564.0(react@19.2.4)
-      plantuml-encoder: 1.4.0
-      react: 19.2.4
-      react-dom: 19.2.4(react@19.2.4)
-      react-i18next: 16.5.8(i18next@25.8.18(typescript@5.9.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3)
-      react-markdown: 10.1.0(@types/react@19.2.14)(react@19.2.4)
-      rehype-katex: 7.0.1
-      rehype-raw: 7.0.0
-      rehype-sanitize: 6.0.0
-      remark-cjk-friendly: 2.3.1(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2)(unified@11.0.5)
-      remark-cjk-friendly-gfm-strikethrough: 2.3.1(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2)(unified@11.0.5)
-      remark-directive: 4.0.0
-      remark-emoji: 5.0.2
-      remark-gfm: 4.0.1
-      remark-math: 6.0.0
-    transitivePeerDependencies:
-      - '@emotion/is-prop-valid'
-      - '@types/mdast'
-      - '@types/react'
-      - micromark
-      - micromark-util-types
-      - supports-color
-      - unified
-
-  '@sskrc/ui-kit@file:vendor/ui-kit/sskrc-ui-kit-0.3.0.tgz(@types/mdast@4.0.4)(@types/react@19.2.14)(i18next@25.8.18(typescript@5.9.3))(micromark-util-types@2.0.2)(micromark@4.0.2)(react-dom@19.2.4(react@19.2.4))(react-i18next@16.5.8(i18next@25.8.18(typescript@5.9.3))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3))(react@19.2.4)(unified@11.0.5)':
-    dependencies:
-      dompurify: 3.4.16
-      framer-motion: 12.36.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      highlight.js: 11.11.1
-      i18next: 25.8.18(typescript@5.9.3)
-      katex: 0.16.47
-      lucide-react: 0.564.0(react@19.2.4)
-      mermaid: 11.17.2
       plantuml-encoder: 1.4.0
       react: 19.2.4
       react-dom: 19.2.4(react@19.2.4)

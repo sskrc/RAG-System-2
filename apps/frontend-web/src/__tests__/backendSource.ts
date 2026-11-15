@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
  * one fails by naming the path, not by finding nothing to compare and passing.
  *
  * Only RAG-System's Rust is read here. The AI-Router is another repository's
- * (its screens' tests read it through the kit's `routerSource`), and a test
+ * (its screens' tests read it through their own `routerSource`), and a test
  * that holds this app to a file of the router's would not run beside RAG-System
  * alone.
  *

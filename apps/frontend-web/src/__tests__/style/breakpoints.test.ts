@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
-import { BREAKPOINT, CONTAINER, HEIGHT, below, shorterThan, COMPACT_CHROME } from '@sskrc/ui-kit/theme/breakpoints';
+import { BREAKPOINT, CONTAINER, HEIGHT, below, shorterThan, COMPACT_CHROME } from '../../theme/breakpoints';
 import { pageCss, relOf, sourceRoots } from '../sourceRoots';
 
 /**
