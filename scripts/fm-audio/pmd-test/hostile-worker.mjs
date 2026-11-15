@@ -98,6 +98,33 @@ const scenarios = {
     return { ms: performance.now() - t0, peak: peak(pcm) };
   },
 
+  // A PZI whose voice wraps the 32-bit places (its start 0x7ffffff0 and its length 0x20 make an end at 0x10), and a PPZ8 channel
+  // whose loop begins where the wrapped end is, from the voice (0xff, the loop of the voice: 0x80000020 to "the end"): the loop's
+  // length is 2^32 blocks, which is 0 in 32 bits, and the remainder by it trapped the WASM module (ppz8_loop). The song puts the
+  // part of the channel behind the ADPCM part (b4 names where the 8 channels are) and plays one note on the channel.
+  async ppz8LoopOfNoLength() {
+    const p = await Pmd.create();
+    const pzi = new Uint8Array(0x920 + 64);
+    pzi.set([0x50, 0x5a, 0x49, 0x31], 0); // PZI1
+    const dv = new DataView(pzi.buffer);
+    dv.setUint32(0x20, 0x7ffffff0, true);
+    dv.setUint32(0x24, 0x20, true);
+    dv.setUint32(0x28, 0x80000020, true);
+    dv.setUint32(0x2c, 0xffffffff, true);
+    dv.setUint16(0x30, 0x3e80, true);
+    const channel = [0xff, 0x00, ...B.note(4, B.C, 48), ...B.end()]; // the voice 0 (and its loop), a note
+    const song = B.buildSong({
+      parts: {
+        J: (at) => [0xb4, (at + 18) & 255, (at + 18) >> 8, ...new Array(14).fill(0), ...B.end(), ...channel],
+      },
+    });
+    if (p.load(song) !== ERR.OK) return { error: 'load' };
+    const loaded = p.loadPcm(1, pzi);
+    const t0 = performance.now();
+    const pcm = p.renderSeconds(1);
+    return { ms: performance.now() - t0, loaded, frames: pcm.length / 2 };
+  },
+
   async randomFull() {
     const p = await Pmd.create();
     const rng = mulberry32(7);

@@ -369,6 +369,13 @@ class WrapperGuards(unittest.TestCase):
         self.assertIn("extern uint32_t pmd_cmdload_total;", self.source)
         self.assertGreaterEqual(self.source.count("pmd_cmdload_total"), 5)
 
+    def test_the_patch_touches_the_ppz8_loop_so_that_a_loop_of_no_length_ends_the_voice(self):
+        # a remainder by the 32 bits of the loop's length, which a PZI voice that wraps its addresses makes 0, trapped the module
+        patch = (APP / "patches/98fmplayer-safety.patch").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"^\+\+\+ (\S+)", patch, re.M), ["b/fmdriver/fmdriver_pmd.c", "b/fmdriver/ppz8.c"])
+        self.assertIn("if (!looplen) return (uint64_t)-1;", patch)
+        self.assertIn("offset %= looplen;", patch)
+
     def test_the_song_is_copied_into_a_buffer_every_16_bit_offset_falls_into(self):
         self.assertIn("FM98_SONG_BUF = 0x10000 + 0x200", self.source)
         self.assertRegex(self.source, r"uint8_t song\[FM98_SONG_BUF\]")

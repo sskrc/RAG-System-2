@@ -1,14 +1,16 @@
 // The native harness of the PMD engine (fm-music-viewer-f2e3-2026-11-15.md): the engine's own wrapper.c and ymfm_host.cpp,
 // built with gcc/g++ against the pinned upstreams (build.sh next to it), driven from the command line.
 //
-//   harness pcm  --song F --frames N --out F [--chip 0|1] [--ssg 0|1] [--rom F] [--ppc F] [--trace F] [--block B]
+//   harness pcm  --song F --frames N --out F [--chip 0|1] [--ssg 0|1] [--rom F] [--ppc F] [--ppz1 F] [--ppz2 F] [--trace F] [--block B]
 //                [--mask M] [--skip N]
 //       Loads a song and writes N frames of PCM (stereo, int16, little endian). --trace writes the register
 //       writes that reached the ymfm chip, "<unit> <reg hex> <value hex>", for the ymfm tool of
 //       scripts/fm-audio/chip-compare (--trace-unit output), which plays them into ymfm outside this engine.
 //   harness replay --trace F --frames N --out F [--rom F]
 //       A register trace of scripts/fm-audio/chip-compare played into the engine's ymfm host (ymfm's SSG), PCM written.
-//   harness fuzz --seed S --count N [--seeds A.m,B.m] [--chip 0|1] [--ssg 0|1]
+//   harness fuzz --seed S --count N [--seeds A.m,B.m] [--chip 0|1] [--ssg 0|1] [--structured PERCENT]
+//       --structured: the percent of the cases whose song is made by make_song2 (fuzz.inc): the header, the parts and the commands of the format with the
+//       values that matter, with PPC/PVI/PZI files made to match (F3b). 0 (the default) is the cases of before.
 //       The memory-safety fuzz (built with ASan and UBSan): damaged songs, calls with wrong pointers and sizes,
 //       the core changed at the wrong moment. Prints the number of songs loaded and the calls made; any error is
 //       the sanitizers' (non-zero exit), a hang is the caller's timeout.
@@ -75,7 +77,7 @@ static uint8_t *pooled(const uint8_t *bytes, uint32_t len) {
 }
 
 static int cmd_pcm(int argc, char **argv) {
-  const char *song = 0, *out = 0, *rom = 0, *ppc = 0, *trace_path = 0;
+  const char *song = 0, *out = 0, *rom = 0, *ppc = 0, *trace_path = 0, *ppz1 = 0, *ppz2 = 0;
   long frames = 0, skip = 0, block = 4096;
   unsigned chip = 1, ssg = 0, mask = 0;
   for (int i = 0; i < argc; i++) {
@@ -83,6 +85,8 @@ static int cmd_pcm(int argc, char **argv) {
     else if (!strcmp(argv[i], "--out") && i + 1 < argc) out = argv[++i];
     else if (!strcmp(argv[i], "--rom") && i + 1 < argc) rom = argv[++i];
     else if (!strcmp(argv[i], "--ppc") && i + 1 < argc) ppc = argv[++i];
+    else if (!strcmp(argv[i], "--ppz1") && i + 1 < argc) ppz1 = argv[++i];
+    else if (!strcmp(argv[i], "--ppz2") && i + 1 < argc) ppz2 = argv[++i];
     else if (!strcmp(argv[i], "--trace") && i + 1 < argc) trace_path = argv[++i];
     else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atol(argv[++i]);
     else if (!strcmp(argv[i], "--skip") && i + 1 < argc) skip = atol(argv[++i]);
@@ -115,6 +119,14 @@ static int cmd_pcm(int argc, char **argv) {
   if (ppc) {
     uint8_t *b = read_file(ppc, &n);
     if (fm98_pmd_load_pcm(0, pooled(b, n), n) != 0) return 2;
+  }
+  if (ppz1 || ppz2) {  // a PVI or a PZI in the PPZ8 bank 1 or 2 (the same slots fm98_pmd_load_pcm gives them)
+    for (int k = 0; k < 2; k++) {
+      const char *path = k ? ppz2 : ppz1;
+      if (!path) continue;
+      uint8_t *b = read_file(path, &n);
+      if (fm98_pmd_load_pcm((uint32_t)(1 + k), pooled(b, n), n) != 0) { fprintf(stderr, "ppz load refused\n"); return 2; }
+    }
   }
   for (long done = 0; done < skip;) {
     long k = skip - done > 55467 * 5 ? 55467 * 5 : skip - done;

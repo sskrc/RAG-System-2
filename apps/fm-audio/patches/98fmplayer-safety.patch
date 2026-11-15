@@ -1,6 +1,6 @@
-RAG-System's patch to 98fmplayer (fm-music-viewer-f2a-2026-11-14.md): two things a song that means harm can do.
+RAG-System's patch to 98fmplayer (fm-music-viewer-f2a-2026-11-14.md, fm-music-viewer-f3b-2026-11-15.md): three things a song that means harm can do.
 
-A song is data from anyone. 98fmplayer's PMD driver trusts it in two places:
+A song is data from anyone. 98fmplayer's PMD driver, and the PPZ8 it plays PCM through, trust it in three places:
 
 1. It follows the jumps of a song (0xf8, 0xf9, 0xdf ...) for as long as it takes to reach a note, and a part
    that has a loop point goes back to it when it reaches its end. A song that jumps back to a place it has been
@@ -14,9 +14,14 @@ A song is data from anyone. 98fmplayer's PMD driver trusts it in two places:
 2. pmd_ssg_effect() takes the number of an SSG effect from the song (0xd4 n) and checks it against the size of
    the table of effects with `>` where it needs `>=`: number 40 read one entry past the table, and the driver
    went on with the pointer it found there.
+3. fmdriver/ppz8.c, ppz8_loop() (the PPZ8 is the PMD driver's and the FMP driver's; this hunk is the one change in it): the length of a loop
+   is the 32 bits of the difference of two 64-bit places, in blocks, and a remainder by it is made without a check that it is not 0. It is 0
+   when the two places differ by a multiple of 2^32 blocks: a voice of a PZI whose start and length wrap 32 bits (its end is then small), and a
+   loop from the voice that starts 2^32 blocks past the start, to "the end". A remainder by 0 is a trap of the WASM module (the module ends).
+   A loop that is no length is no loop now: the voice ends, as it does when the two places are the same (the structured fuzz of F3b found it).
 
 Nothing else changes: the driver, the chip and the output are 98fmplayer's, the same bytes as without the patch
-for every song that stays inside the budget and names an effect that exists.
+for every song that stays inside the budget, names an effect that exists and whose PPZ8 loops have a length.
 
 --- a/fmdriver/fmdriver_pmd.c
 +++ b/fmdriver/fmdriver_pmd.c
@@ -69,3 +74,19 @@ for every song that stays inside the budget and names an effect that exists.
    if (pmd->playing) {
      // 3d8f
      FMDRIVER_DEBUG("timerb\n");
+--- a/fmdriver/ppz8.c	2026-11-15 15:16:29.139867988 +0900
++++ b/fmdriver/ppz8.c	2026-11-15 15:27:22.319471291 +0900
+@@ -52,7 +52,12 @@
+     if (ptr >= loopendptr) {
+       if (loopendptr == channel->loopstartptr) return (uint64_t)-1;
+       uint32_t offset = (ptr - loopendptr) >> 16;
+-      offset %= (uint32_t)((loopendptr - channel->loopstartptr) >> 16);
++      // RAG-System: the length of the loop is 32 bits of the difference of two 64-bit places, and it is 0 when the two differ by a multiple of
++      // 2^32 blocks (a voice of a PZI whose start and length wrap 32 bits, a loop that starts where the wrapped end is): a remainder by 0,
++      // which traps the WASM module. A loop that is no length is no loop: the voice ends, as it does when the two places are the same.
++      const uint32_t looplen = (uint32_t)((loopendptr - channel->loopstartptr) >> 16);
++      if (!looplen) return (uint64_t)-1;
++      offset %= looplen;
+       offset += (uint32_t)(channel->loopstartptr >> 16);
+       return (ptr & ((1<<16)-1)) | (((uint64_t)offset) << 16);
+     }

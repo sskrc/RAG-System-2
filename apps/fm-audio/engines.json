@@ -102,7 +102,7 @@
       "patches": [
         {
           "path": "patches/98fmplayer-safety.patch",
-          "sha256": "6bdb09c7404df5757e852fd68b7858ffc009609a4086a30cf835a16d29946dec"
+          "sha256": "dacc63ace6c146ba63fd9b2359f73d8e27cd44a7813e7a29a810a207bcc9d445"
         },
         {
           "path": "patches/98fmplayer-fmp-safety.patch",

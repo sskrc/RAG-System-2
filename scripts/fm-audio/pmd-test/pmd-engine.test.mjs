@@ -710,6 +710,15 @@ describe('songs that mean harm', () => {
     assert.notEqual(fm1.key, 0x40);
   });
 
+  it('a PPZ8 loop whose length is 0 in 32 bits (a PZI voice that wraps its addresses) ends the voice: the remainder by 0 trapped the module', async () => {
+    // found by the structured fuzz of F3b (fm-music-viewer-f3b-2026-11-15.md): the song asks the PPZ8 for a loop from the voice of a PZI
+    // whose start and length wrap 32 bits; ppz8_loop took a remainder by the 32 bits of the loop's length, which were 0
+    const r = await inWorker('ppz8LoopOfNoLength', 30000);
+    assert.ok(r.ok, r.error);
+    assert.equal(r.loaded, ERR.OK);
+    assert.equal(r.frames, 55467);
+  });
+
   it('a song of the largest size, full of random bytes, loads or is refused, and plays without trouble', async () => {
     const r = await inWorker('randomFull', 60000);
     assert.ok(r.ok, r.error);

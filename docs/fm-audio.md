@@ -389,9 +389,12 @@ flock /tmp/claude-heavy.lock systemd-run --user --scope -q -p MemoryMax=6G -p Me
   scripts/fm-audio/pmd-test/native/build.sh ~/.cache/fm-audio-native/h-asan -fsanitize=address,undefined -fno-omit-frame-pointer -g -O1
 UBSAN_OPTIONS=print_stacktrace=0:halt_on_error=0 ASAN_OPTIONS=detect_leaks=0 ~/.cache/fm-audio-native/h-asan fuzz --seed 101 --count 1500 \
   --seeds scripts/fm-audio/pmd-test/fixtures/LOFI3.M2,scripts/fm-audio/pmd-test/fixtures/LOFI5.M2
+# --structured 80 を足すと、その割合の件が「形式の構造を持つ曲」になる (F3b: ヘッダ・パート・LFO・PPZ8・ADPCM・リズムの表・ループを、効く値で書く。PPC/PVI/PZI も作る)
 ```
 
 UBSan が出す `left shift of negative value` (`opnafm.c`・`opnadrum.c`・`fmdriver_pmd.c`・`ppz8.c`) は 98fmplayer の既知の未定義動作で、直していません (F2a の記録)。それ以外の報告・ASan のエラー・assert の失敗・ハングは不具合です。
+
+**PPZ8 の `ppz8_loop` (`ppz8.c`) の割り算** (F3b): ループの長さは 2 つの 64 ビットの場所の差の下位 32 ビットで、PZI の声の開始と長さが 32 ビットで回り込み、ループの開始がその 2^32 ブロック先にあると 0 になる。余りの 0 は WASM の trap。`98fmplayer-safety.patch` の 3 つ目の変更で、長さ 0 のループは「声が終わる」(2 つの場所が同じときと同じ) にした。PMD と FMP の両方が使う `ppz8.c` なので、`pmd.wasm` と `fmp.wasm` の両方が変わる (PCM は変わらない)。
 
 ### ビルド
 
