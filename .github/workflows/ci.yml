@@ -5,15 +5,15 @@
 #             置いてから組む (Cargo は path 依存): AI-Router の ai-contract・ai-router-client (ai-router-assets.manifest.json →
 #             vendor/ai-router-crates/) と、ai-chat の ai-host-contract (ai-chat-assets.manifest.json → vendor/ai-chat-crates/。
 #             隣の ai-router-crates の ai-contract を path で読むので、2 つとも置く)。
-#             どれも非公開のリリースなので、読める鍵を AI_ROUTER_ASSETS_TOKEN・AI_CHAT_ASSETS_TOKEN (frontend は UI_KIT_ASSETS_TOKEN も)
+#             どれも非公開のリリースなので、読める鍵を AI_ROUTER_ASSETS_TOKEN・AI_CHAT_ASSETS_TOKEN
 #             に置く (リポジトリの Actions の秘密。利用者が置く)。
 #             scripts/dead-pub-scan.sh も回す (lib の `pub` を絞って、何も使わない pub を出す。指摘が残るので今は
 #             continue-on-error。dead-pub-items-2026-10-30.md)
 # - frontend: pnpm lint / pnpm test / tsc -b / vite build (リポジトリ直下の pnpm の workspace を入れてから、apps/frontend-web で。
 #             画面のパッケージは、ほかの製品の Release の tarball で、pnpm install の前に scripts/assets-dist.py ensure で vendor/ に置く:
-#             @sskrc/ai-router-types (ai-router-assets.manifest.json)・@sskrc/chat-ui・chat-types・chat-sdk (ai-chat-assets.manifest.json)・
-#             @sskrc/ui-kit (ui-kit-assets.manifest.json)。package.json の版と pnpm.overrides は scripts/vendor-packages.py check が
-#             3 つの表と突き合わせる。パッケージ自身の試験は、それぞれのリポジトリの CI が持つ。
+#             @sskrc/ai-router-types (ai-router-assets.manifest.json)・@sskrc/chat-ui・chat-types・chat-sdk (ai-chat-assets.manifest.json)。
+#             package.json の版と pnpm.overrides は scripts/vendor-packages.py check が
+#             2 つの表と突き合わせる。パッケージ自身の試験は、それぞれのリポジトリの CI が持つ。
 #             vite build の前に、git に入れないベンダリングの資産 (EmulatorJS・Ruffle・Scratch・WebVensim) を
 #             scripts/assets-dist.py ensure web-assets.manifest.json で取る。組み立て自体は public/ を
 #             読まない (copyPublicDir: false。取らずに組めることを 2026-10-30 に確かめた) が、セットアップが
@@ -117,16 +117,14 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
-      - name: ほかの製品の資産 (画面のパッケージの tarball。ai-router・ai-chat・ui-kit の 3 つの manifest)
+      - name: ほかの製品の資産 (画面のパッケージの tarball。ai-router・ai-chat の 2 つの manifest)
         working-directory: .
         env:
           AI_ROUTER_TOKEN: ${{ secrets.AI_ROUTER_ASSETS_TOKEN }}
           AI_CHAT_TOKEN: ${{ secrets.AI_CHAT_ASSETS_TOKEN }}
-          UI_KIT_TOKEN: ${{ secrets.UI_KIT_ASSETS_TOKEN }}
         run: |
           GH_TOKEN="$AI_ROUTER_TOKEN" python3 -I scripts/assets-dist.py ensure ai-router-assets.manifest.json
           GH_TOKEN="$AI_CHAT_TOKEN" python3 -I scripts/assets-dist.py ensure ai-chat-assets.manifest.json
-          GH_TOKEN="$UI_KIT_TOKEN" python3 -I scripts/assets-dist.py ensure ui-kit-assets.manifest.json
           python3 -I scripts/vendor-packages.py check
       - name: pnpm install (workspace 全体)
         working-directory: .

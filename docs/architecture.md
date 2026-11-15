@@ -25,7 +25,7 @@ backend-rs は Cargo の workspace で、クレートは rag-core と fs です�
 - ai-host-contract (ai-chat): チャットを載せるアプリ (呼び手) の取り決め。ファイルのツール (`FsHost`) の型・画面へ流す出来事・ツールの失敗の型と、チャットの画面がアプリに聞く答えの型 (`chat_api`・`conversations`) です。
 - ai-router-client: AI-Router の API の型つきのクライアント。バックエンド (`services::ai_router`) と索引ワーカーが使います。呼び出しの形は AI-Router のリポジトリの `docs/ai-router.md` にあります。
 
-画面の部品も、それぞれの製品の Release の tarball です。`@sskrc/ai-router-types` (AI-Router の型。`vendor/ai-router-packages/`)・`@sskrc/chat-ui` (チャットの画面)・`@sskrc/chat-types` (チャットの型)・`@sskrc/chat-sdk` (`vendor/ai-chat-packages/`)・`@sskrc/ui-kit` (共通の部品。[ui-kit-assets.manifest.json](../ui-kit-assets.manifest.json)、`vendor/ui-kit/`) です。web アプリの `package.json` は使うものを版で書き、直下の `pnpm.overrides` が名前を tarball に向けます (表は 3 つの manifest で、`scripts/vendor-packages.py` が書き、`check` が見張ります)。`@sskrc/chat-sdk` は、まだどこも import していません (チャットサーバーへつなぎ替える段で使います)。
+画面の部品も、それぞれの製品の Release の tarball です。`@sskrc/ai-router-types` (AI-Router の型。`vendor/ai-router-packages/`)・`@sskrc/chat-ui` (チャットの画面)・`@sskrc/chat-types` (チャットの型)・`@sskrc/chat-sdk` (`vendor/ai-chat-packages/`) です。画面の共通の部品だった `@sskrc/ui-kit` は 2026-11 に解体した (ソースは `apps/frontend-web/src/` に戻し、チャットの画面は自分の部品だけで動く)。web アプリの `package.json` は使うものを版で書き、直下の `pnpm.overrides` が名前を tarball に向けます (表は 2 つの manifest で、`scripts/vendor-packages.py` が書き、`check` が見張ります)。`@sskrc/chat-sdk` は、まだどこも import していません (チャットサーバーへつなぎ替える段で使います)。
 
 バックエンドは 1 プロセスで次の役割を兼ねる Rust モノリスです。
 
@@ -97,7 +97,7 @@ ffmpeg / ffprobe / exiftool / ImageMagick / rsvg-convert / JxrDecApp / heif-thum
 git に載せない資産は、[scripts/assets-dist.py](../scripts/assets-dist.py) が GitHub Releases から取ります ([assets-distribution.md](assets-distribution.md))。
 
 - フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch・WebVensim): [web-assets.manifest.json](../web-assets.manifest.json)
-- ほかの製品の Release の資産 (クレートの束と、画面のパッケージの tarball): [ai-router-assets.manifest.json](../ai-router-assets.manifest.json)・[ai-chat-assets.manifest.json](../ai-chat-assets.manifest.json)・[ui-kit-assets.manifest.json](../ui-kit-assets.manifest.json)
+- ほかの製品の Release の資産 (クレートの束と、画面のパッケージの tarball): [ai-router-assets.manifest.json](../ai-router-assets.manifest.json)・[ai-chat-assets.manifest.json](../ai-chat-assets.manifest.json)
 
 ## リクエストの流れ
 

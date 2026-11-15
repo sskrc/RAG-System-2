@@ -12,7 +12,8 @@ import ZoomableImage from '../ZoomableImage';
 /**
  * The three parts that lay themselves over the page -- ConfirmDialog,
  * MediaLightbox and OverlayScrollbar -- draw where `container` says, and
- * where they always did when it is not given (ui-kit-container-v0.2.0-2026-11-12.md).
+ * where they always did when it is not given (a design from the ui-kit
+ * repository, which has been taken apart).
  * Each row below is one part; the same claims are made of every row.
  */
 

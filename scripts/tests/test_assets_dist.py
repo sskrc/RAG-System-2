@@ -150,7 +150,6 @@ class OtherRepository(unittest.TestCase):
     PRODUCTS = {
         "ai-router-assets.manifest.json": ("sskrc/ai-router", ["vendor/ai-router-crates"], "vendor/ai-router-packages", ["sskrc-ai-router-types"]),
         "ai-chat-assets.manifest.json": ("sskrc/ai-chat", ["vendor/ai-chat-crates"], "vendor/ai-chat-packages", ["sskrc-chat-sdk", "sskrc-chat-types", "sskrc-chat-ui"]),
-        "ui-kit-assets.manifest.json": ("sskrc/ui-kit", [], "vendor/ui-kit", ["sskrc-ui-kit"]),
     }
 
     def test_the_other_products_assets_are_releases_of_their_repositories(self):
@@ -175,7 +174,7 @@ class OtherRepository(unittest.TestCase):
                 found.append(package.group(1))
             self.assertEqual(sorted(found), packages, name)
 
-    def test_the_manifests_at_the_root_are_the_four(self):
+    def test_the_manifests_at_the_root_are_the_three(self):
         # Every manifest at the root is taken by the setup (setup/lib/assets.sh) and read
         # by scripts/vendor-packages.py: one added or taken out is said here too.
         self.assertEqual(sorted(path.name for path in ROOT.glob("*.manifest.json")), sorted([*self.PRODUCTS, "web-assets.manifest.json"]))

@@ -51,7 +51,7 @@
 | --- | --- | --- | --- |
 | コンテナ | Ubuntu (`LXD_IMAGE` は `ubuntu:X.Y`)。apt のリポジトリが Ubuntu 向けで、systemd 257 以上が要る (`rag-convert@` の `PrivatePIDs=`)。確かめたのは 26.04 | 同じ | `setup/host/40-lxd.sh`・`setup/container/95-units.sh` |
 | rustup | 入る | 入る | `RUSTUP_INIT_SHA256` |
-| AI-Router・チャット・画面の共通の部品の crate と画面のパッケージ | Release の資産 (sha256 を `ai-router-assets.manifest.json`・`ai-chat-assets.manifest.json`・`ui-kit-assets.manifest.json` に固定) | 同じ | `scripts/assets-dist.py` |
+| AI-Router・チャットの crate と画面のパッケージ | Release の資産 (sha256 を `ai-router-assets.manifest.json`・`ai-chat-assets.manifest.json` に固定) | 同じ | `scripts/assets-dist.py` |
 
 ## セットアップの流れ
 
@@ -61,7 +61,7 @@
 2. LXD コンテナの起動または再利用 (`RECREATE_CONTAINER` で再作成)
 3. GPU パススルー — `lxc query /1.0/resources` で GPU を検出し、NVIDIA / AMD / Intel の CDI デバイスを自動設定 (`ENABLE_GPU=auto`)。動画の変換 (ffmpeg の NVENC・VAAPI) のためで、AI のためではありません
 4. データディレクトリのマウントと、アプリ・Authentik ポートの LXD proxy デバイス設定
-5. コンテナへの転送とコンテナ内セットアップの実行。木 (ソース) は git が追跡するファイルだけを送り、直下の `*.manifest.json` の束とファイル (`web-assets.manifest.json` のフロントエンドのランタイム、`ai-router-assets.manifest.json`・`ai-chat-assets.manifest.json`・`ui-kit-assets.manifest.json` の crate と画面のパッケージ。取るのはホストだけで、コンテナはトークンを持たない) は、コンテナのキャッシュに無いものだけを送ります ([assets-distribution.md](assets-distribution.md))
+5. コンテナへの転送とコンテナ内セットアップの実行。木 (ソース) は git が追跡するファイルだけを送り、直下の `*.manifest.json` の束とファイル (`web-assets.manifest.json` のフロントエンドのランタイム、`ai-router-assets.manifest.json`・`ai-chat-assets.manifest.json` の crate と画面のパッケージ。取るのはホストだけで、コンテナはトークンを持たない) は、コンテナのキャッシュに無いものだけを送ります ([assets-distribution.md](assets-distribution.md))
 6. (開発モード) ホストのソースをマウントし、インストーラの dev の段が本番と同じビルド (バックエンド・pnpm) を、ビルド用の利用者 `rag-dev-build` で `/var/lib/rag-system/dev/` に作ってから、サービスを起動。付けた木はコンテナの uid 1000 が書けるので、木の中のものを root では動かさない
 
 ### コンテナ内

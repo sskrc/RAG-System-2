@@ -32,8 +32,8 @@ import { READER_SCROLL_EVENT } from './readerScroll';
  * drawer and dialog in the app no matter what z-index they carry.
  *
  * An app that keeps a layer of its own for what it draws over the page says
- * where with `container`, and the thumb goes there instead of `#root`
- * (ui-kit-container-v0.2.0-2026-11-12.md). The thumb is `position: fixed`
+ * where with `container`, and the thumb goes there instead of `#root` (a design from the ui-kit repository, which
+ * has been taken apart). The thumb is `position: fixed`
  * from the viewport either way; the container must not make a containing
  * block for fixed boxes (a `transform`), or the thumb's numbers are off.
  */

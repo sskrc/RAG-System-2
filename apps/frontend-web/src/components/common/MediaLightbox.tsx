@@ -12,8 +12,7 @@ import { usePortalTarget } from '../../hooks/usePortalTarget';
 //
 // Portalled to <body> in the band above the file viewer, because the chat
 // also runs inside the preview overlay. An app that keeps a layer of its own
-// (its colours on it) says so with `container`, and it is drawn there instead
-// (ui-kit-container-v0.2.0-2026-11-12.md).
+// (its colours on it) says so with `container`, and it is drawn there instead (a design from the ui-kit repository, which has been taken apart).
 
 export type LightboxMedia =
     | { kind: 'svg'; markup: string; label: string }

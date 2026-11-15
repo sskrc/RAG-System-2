@@ -45,66 +45,67 @@ class PackagesFollowTheManifest(unittest.TestCase):
         done = subprocess.run([sys.executable, "-I", str(SCRIPT), "check"], capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "OK"), done.stderr)
 
-    def test_the_table_is_the_five_packages_of_the_three_products(self):
+    def test_the_table_is_the_four_packages_of_the_two_products(self):
         table = vendor_packages.table(vendor_packages.ROOT)
-        self.assertEqual(sorted(table), ["@sskrc/ai-router-types", "@sskrc/chat-sdk", "@sskrc/chat-types", "@sskrc/chat-ui", "@sskrc/ui-kit"])
+        self.assertEqual(sorted(table), ["@sskrc/ai-router-types", "@sskrc/chat-sdk", "@sskrc/chat-types", "@sskrc/chat-ui"])
         for name, (version, path) in table.items():
             self.assertTrue(path.endswith(f"/sskrc-{name.removeprefix('@sskrc/')}-{version}.tgz"), (name, path))
 
     def test_a_tree_in_step_has_nothing_to_say(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = tree(tmp, ["sskrc-ui-kit-0.3.0.tgz", "notes.txt"], {"@sskrc/ui-kit": "file:vendor/x/sskrc-ui-kit-0.3.0.tgz", "a>b": "^1"}, {"@sskrc/ui-kit": "0.3.0", "react": "^19"})
+            root = tree(tmp, ["sskrc-chat-types-0.2.0.tgz", "notes.txt"], {"@sskrc/chat-types": "file:vendor/x/sskrc-chat-types-0.2.0.tgz", "a>b": "^1"}, {"@sskrc/chat-types": "0.2.0", "react": "^19"})
             self.assertEqual(vendor_packages.settle(root, False), [])
 
     def test_a_version_or_an_override_out_of_step_is_said_and_written(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = tree(tmp, ["sskrc-ui-kit-0.3.0.tgz", "sskrc-chat-ui-0.1.0.tgz"], {"@sskrc/ui-kit": "file:vendor/x/sskrc-ui-kit-0.2.0.tgz", "a>b": "^1"}, {"@sskrc/ui-kit": "0.2.0"})
+            root = tree(tmp, ["sskrc-chat-types-0.2.0.tgz", "sskrc-chat-ui-0.2.0.tgz"], {"@sskrc/chat-types": "file:vendor/x/sskrc-chat-types-0.1.0.tgz", "a>b": "^1"}, {"@sskrc/chat-types": "0.1.0"})
             wrong = vendor_packages.settle(root, False)
-            self.assertEqual(len(wrong), 3, wrong)  # the kit's override, the chat's missing override, the app's version
-            self.assertEqual(json.loads((root / "package.json").read_text())["pnpm"]["overrides"]["@sskrc/ui-kit"], "file:vendor/x/sskrc-ui-kit-0.2.0.tgz", "a check writes nothing")
+            self.assertEqual(len(wrong), 3, wrong)  # chat-types' override, chat-ui's missing override, the app's version
+            self.assertEqual(json.loads((root / "package.json").read_text())["pnpm"]["overrides"]["@sskrc/chat-types"], "file:vendor/x/sskrc-chat-types-0.1.0.tgz", "a check writes nothing")
             vendor_packages.settle(root, True)
             self.assertEqual(json.loads((root / "package.json").read_text())["pnpm"]["overrides"], {
-                "@sskrc/ui-kit": "file:vendor/x/sskrc-ui-kit-0.3.0.tgz", "a>b": "^1", "@sskrc/chat-ui": "file:vendor/x/sskrc-chat-ui-0.1.0.tgz",
+                "@sskrc/chat-types": "file:vendor/x/sskrc-chat-types-0.2.0.tgz", "a>b": "^1", "@sskrc/chat-ui": "file:vendor/x/sskrc-chat-ui-0.2.0.tgz",
             })
-            self.assertEqual(json.loads((root / "apps/web/package.json").read_text())["dependencies"], {"@sskrc/ui-kit": "0.3.0"})
+            self.assertEqual(json.loads((root / "apps/web/package.json").read_text())["dependencies"], {"@sskrc/chat-types": "0.2.0"})
             self.assertEqual(vendor_packages.settle(root, False), [])
 
     def test_a_package_no_manifest_has_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             # An override left from a tarball that is gone, and an app that still names a package of the scope.
-            root = tree(tmp, ["sskrc-ui-kit-0.3.0.tgz"], {"@sskrc/ui-kit": "file:vendor/x/sskrc-ui-kit-0.3.0.tgz", "@sskrc/gone": "file:vendor/x/sskrc-gone-0.1.0.tgz", "left": "file:vendor/old/left-1.0.0.tgz"}, {"@sskrc/ui-kit": "0.3.0", "@sskrc/other": "1.0.0"})
+            root = tree(tmp, ["sskrc-chat-types-0.2.0.tgz"], {"@sskrc/chat-types": "file:vendor/x/sskrc-chat-types-0.2.0.tgz", "@sskrc/gone": "file:vendor/x/sskrc-gone-0.1.0.tgz", "left": "file:vendor/old/left-1.0.0.tgz"}, {"@sskrc/chat-types": "0.2.0", "@sskrc/other": "1.0.0"})
             wrong = vendor_packages.settle(root, True)
             self.assertEqual(len(wrong), 3, wrong)
-            self.assertEqual(json.loads((root / "package.json").read_text())["pnpm"]["overrides"], {"@sskrc/ui-kit": "file:vendor/x/sskrc-ui-kit-0.3.0.tgz"})
+            self.assertEqual(json.loads((root / "package.json").read_text())["pnpm"]["overrides"], {"@sskrc/chat-types": "file:vendor/x/sskrc-chat-types-0.2.0.tgz"})
             # The app's own line is the app's to take out: it is said again.
             self.assertEqual(len(vendor_packages.settle(root, False)), 1)
 
     def test_a_tarball_of_another_naming_is_no_package_of_the_table(self):
         with tempfile.TemporaryDirectory() as tmp:
-            # The names the Releases had before the scope (`rag-system-…`) are not read: with only those, there is no table.
-            root = tree(tmp, ["rag-system-ui-kit-0.2.0.tgz"], {}, {})
-            with self.assertRaises(SystemExit):
-                vendor_packages.settle(root, False)
+            # The names the Releases had before the scope (`rag-system-…`) are not read: with only those, the table is empty
+            # (and an empty table, or one product's alone, is no error: a product's rows can all go).
+            root = tree(tmp, ["rag-system-chat-types-0.2.0.tgz"], {}, {})
+            self.assertEqual(vendor_packages.table(root), {})
+            self.assertEqual(vendor_packages.settle(root, False), [])
 
     def test_the_packages_in_place_name_each_other_by_the_tables_versions(self):
-        kit, chat = "sskrc-ui-kit-0.3.0.tgz", "sskrc-chat-ui-0.1.0.tgz"
-        overrides = {"@sskrc/ui-kit": f"file:vendor/x/{kit}", "@sskrc/chat-ui": f"file:vendor/x/{chat}"}
+        types, chat = "sskrc-chat-types-0.2.0.tgz", "sskrc-chat-ui-0.2.0.tgz"
+        overrides = {"@sskrc/chat-types": f"file:vendor/x/{types}", "@sskrc/chat-ui": f"file:vendor/x/{chat}"}
         with tempfile.TemporaryDirectory() as tmp:
-            root = tree(tmp, [kit, chat], overrides, {"@sskrc/chat-ui": "0.1.0"})
+            root = tree(tmp, [types, chat], overrides, {"@sskrc/chat-ui": "0.2.0"})
             # Nothing in place: nothing to read.
             self.assertEqual(vendor_packages.settle(root, False), [])
-            package(root, kit, {"name": "@sskrc/ui-kit", "version": "0.3.0", "peerDependencies": {"react": "^19"}})
-            package(root, chat, {"name": "@sskrc/chat-ui", "version": "0.1.0", "dependencies": {"@sskrc/ui-kit": "0.3.0", "abcjs": "6.7.2"}})
+            package(root, types, {"name": "@sskrc/chat-types", "version": "0.2.0", "peerDependencies": {"react": "^19"}})
+            package(root, chat, {"name": "@sskrc/chat-ui", "version": "0.2.0", "dependencies": {"@sskrc/chat-types": "0.2.0", "abcjs": "6.7.2"}})
             self.assertEqual(vendor_packages.settle(root, False), [])
-            # The chat was built on another kit than the table's: the override would install the table's all the same.
-            package(root, chat, {"name": "@sskrc/chat-ui", "version": "0.1.0", "dependencies": {"@sskrc/ui-kit": "0.4.0"}})
+            # The chat was built on another chat-types than the table's: the override would install the table's all the same.
+            package(root, chat, {"name": "@sskrc/chat-ui", "version": "0.2.0", "dependencies": {"@sskrc/chat-types": "0.3.0"}})
             wrong = vendor_packages.settle(root, False)
             self.assertEqual(len(wrong), 1, wrong)
-            self.assertIn("@sskrc/ui-kit: '0.4.0', and the manifests have '0.3.0'", wrong[0])
+            self.assertIn("@sskrc/chat-types: '0.3.0', and the manifests have '0.2.0'", wrong[0])
             # It names a package of the scope no manifest has; and a tarball that is not the package its name says.
-            package(root, chat, {"name": "@sskrc/chat-ui", "version": "0.1.0", "dependencies": {"@sskrc/chat-types": "0.1.0"}})
+            package(root, chat, {"name": "@sskrc/chat-ui", "version": "0.2.0", "dependencies": {"@sskrc/gone": "0.1.0"}})
             self.assertEqual(len(vendor_packages.settle(root, False)), 1)
-            package(root, chat, {"name": "@sskrc/chat-ui", "version": "0.2.0"})
+            package(root, chat, {"name": "@sskrc/chat-ui", "version": "0.3.0"})
             self.assertEqual(len(vendor_packages.settle(root, False)), 1)
 
     def test_the_tarballs_in_place_here_agree(self):
@@ -114,8 +115,8 @@ class PackagesFollowTheManifest(unittest.TestCase):
 
     def test_a_package_in_two_manifests_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = tree(tmp, ["sskrc-ui-kit-0.3.0.tgz"], {}, {})
-            (root / "y-assets.manifest.json").write_text(json.dumps({"version": 2, "files": [{"path": "vendor/y/sskrc-ui-kit-0.4.0.tgz", "asset": "sskrc-ui-kit-0.4.0.tgz"}]}))
+            root = tree(tmp, ["sskrc-chat-types-0.2.0.tgz"], {}, {})
+            (root / "y-assets.manifest.json").write_text(json.dumps({"version": 2, "files": [{"path": "vendor/y/sskrc-chat-types-0.3.0.tgz", "asset": "sskrc-chat-types-0.3.0.tgz"}]}))
             with self.assertRaises(SystemExit):
                 vendor_packages.settle(root, False)
 

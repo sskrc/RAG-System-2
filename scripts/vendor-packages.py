@@ -6,11 +6,10 @@ whose asset is a package's tarball (`sskrc-<name>-<version>.tgz`), the one table
 
   ai-router-assets.manifest.json   @sskrc/ai-router-types            sskrc/ai-router
   ai-chat-assets.manifest.json     @sskrc/chat-ui, chat-types, chat-sdk   sskrc/ai-chat
-  ui-kit-assets.manifest.json      @sskrc/ui-kit                     sskrc/ui-kit
 
-The web app names the ones it uses by their version (`"@sskrc/ui-kit": "0.3.0"`),
-which is also how the packages name each other (chat-ui says ui-kit 0.3.0 and
-chat-types 0.1.0). The package.json at the root has a `pnpm.overrides` that points
+The web app names the ones it uses by their version (`"@sskrc/chat-ui": "0.2.0"`),
+which is also how the packages name each other (chat-ui says chat-types 0.2.0).
+The package.json at the root has a `pnpm.overrides` that points
 every name of the table at the tarball scripts/assets-dist.py puts under vendor/, so
 a name is one tarball wherever it is asked for. A version raised in a manifest (its
 row's `path` and `asset`, then `assets-dist.py pin`) moves both by
@@ -23,8 +22,8 @@ and the chat's copies of this tool do the same for their workspaces.
 
 `check` also opens the tarballs that are in place under vendor/ (after
 `assets-dist.py ensure`): a package's own package.json names the others of the
-table by a version (chat-ui says ui-kit 0.3.0), and the override gives it the
-table's tarball whatever it says, so a chat-ui built on another kit than the
+table by a version (chat-ui says chat-types 0.2.0), and the override gives it the
+table's tarball whatever it says, so a chat-ui built on another version of chat-types than the
 table's would be installed without a word. The version a package names of another
 is the table's, or `check` says which. A tarball that is not in place is not read
 (the tests of this tool run where nothing was fetched); nothing can be written
@@ -80,8 +79,6 @@ def between_packages(root, packages):
 def settle(root, write):
     """What is out of step with the manifests, one line each; with `write`, put right."""
     packages = table(root)
-    if not packages:
-        raise SystemExit("no manifest at the root has a package's tarball")
     wrong = []
     top_path = root / "package.json"
     top = json.loads(top_path.read_text())

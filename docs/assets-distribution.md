@@ -2,14 +2,13 @@
 
 数百 MB を超えるファイルは git のリポジトリに置けないので、GitHub Releases から配ります。リポジトリにコミットするのは manifest (リリースのタグ・束ごとの sha256) だけです。道具は [scripts/assets-dist.py](../scripts/assets-dist.py) の 1 つで、リポジトリ直下の `*.manifest.json` を同じ形で扱います (`files` の行は、Release の資産 1 つ (`asset`) か URL から取る 1 ファイルです)。セットアップは直下の `*.manifest.json` を全部取ります (`setup/lib/assets.sh` の `asset_manifests`。取るのはホストだけ。コンテナはキャッシュから展開するだけで、トークンも非公開リポジトリへの道も持たない)。フロントエンドが要らない node (`INSTALL_FRONTEND=false`) は web-assets を取りません。
 
-RAG-System は AI を動かしません。AI-Router とチャットを使うための資産 (crate と画面のパッケージの tarball) は、それぞれの製品のリポジトリの Release から取ります。AI-Router は `v0.5.0`、チャット ([sskrc/ai-chat](https://github.com/sskrc/ai-chat)) は `v0.1.0`、画面の共通の部品 ([sskrc/ui-kit](https://github.com/sskrc/ui-kit)) は `v0.2.0` です。どれも非公開です。llama.cpp・whisper.cpp・モデルなどの束 (旧 `native-stack.manifest.json`) は、AI-Router のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)) のものです。
+RAG-System は AI を動かしません。AI-Router とチャットを使うための資産 (crate と画面のパッケージの tarball) は、それぞれの製品のリポジトリの Release から取ります。AI-Router は `v0.5.0`、チャット ([sskrc/ai-chat](https://github.com/sskrc/ai-chat)) は `v0.2.0` です。どちらも非公開です。画面の共通の部品だった `ui-kit` は解体したので、取る資産はありません。llama.cpp・whisper.cpp・モデルなどの束 (旧 `native-stack.manifest.json`) は、AI-Router のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)) のものです。
 
 | manifest | 中身 | 置き場所 |
 | --- | --- | --- |
 | [web-assets.manifest.json](../web-assets.manifest.json) | フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch のエディター・WebVensim のエディタ) | `apps/frontend-web/public/` の下 |
 | [ai-router-assets.manifest.json](../ai-router-assets.manifest.json) | AI-Router の crate (`ai-contract`・`ai-router-client`・`llm-wire`) の束と、型のパッケージ (`@sskrc/ai-router-types`) の tarball | `vendor/ai-router-crates/`・`vendor/ai-router-packages/` (git 管理外。cargo は path 依存、pnpm は `file:` で読む) |
 | [ai-chat-assets.manifest.json](../ai-chat-assets.manifest.json) | チャットの crate (`ai-host-contract`) の束と、画面のパッケージ (`@sskrc/chat-ui`・`@sskrc/chat-types`・`@sskrc/chat-sdk`) の tarball | `vendor/ai-chat-crates/`・`vendor/ai-chat-packages/` (同じ)。crate の束は `vendor/ai-router-crates/` の隣に置く (`ai-host-contract` が、隣の `ai-contract` を相対の path で読む) |
-| [ui-kit-assets.manifest.json](../ui-kit-assets.manifest.json) | 画面の共通の部品 (`@sskrc/ui-kit`) の tarball | `vendor/ui-kit/` (同じ) |
 
 FM 音源ビューアの WASM の束 (`fm-audio.tar.gz`) と、それに対応するソースの束 (`fm-audio-sources.tar.gz`) も、この道具と manifest の形で配ります (`apps/fm-audio/fm-audio-assets.manifest.json`。最初の Release を切るまでは直下に置きません)。ビルド・ライセンスの表示・Release の手順は [fm-audio.md](fm-audio.md) に書きました。
 
@@ -35,7 +34,7 @@ scripts/assets-dist.py ensure web-assets.manifest.json
 scripts/assets-dist.py verify web-assets.manifest.json
 ```
 
-private のリポジトリなので、Releases から取るには認証が要ります。`gh auth login` してあればそのまま動きます。gh が無ければ `GITHUB_TOKEN` (Fine-grained PAT / Contents: read-only) を設定すると、curl と API で取ります。トークンは、取る manifest のリポジトリを全部読めるものにします。Fine-grained PAT なら、このリポジトリ (web-assets の Release)・`sskrc/WebVensim` と、`sskrc/ai-router`・`sskrc/ai-chat`・`sskrc/ui-kit` の 3 つに Contents: read が要ります (トークンは 0600 の一時ファイルのヘッダとして渡し、コマンドラインには載せない)。
+private のリポジトリなので、Releases から取るには認証が要ります。`gh auth login` してあればそのまま動きます。gh が無ければ `GITHUB_TOKEN` (Fine-grained PAT / Contents: read-only) を設定すると、curl と API で取ります。トークンは、取る manifest のリポジトリを全部読めるものにします。Fine-grained PAT なら、このリポジトリ (web-assets の Release)・`sskrc/WebVensim` と、`sskrc/ai-router`・`sskrc/ai-chat` の 2 つに Contents: read が要ります (トークンは 0600 の一時ファイルのヘッダとして渡し、コマンドラインには載せない)。
 
 ## 束を作り直して配る (メンテナ向け)
 

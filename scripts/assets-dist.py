@@ -4,7 +4,7 @@ vendored runtimes (EmulatorJS, Ruffle, Scratch, and WebVensim's editor from
 that project's own releases) and what the other products release for this one
 to build on, a manifest each: AI-Router's crates and types
 (ai-router-assets.manifest.json), the chat's crate and screen packages
-(ai-chat-assets.manifest.json) and the screen kit (ui-kit-assets.manifest.json).
+(ai-chat-assets.manifest.json).
 One tool and one manifest format for all of them
 (architecture-review-assets-dist-2026-10-18.md, ai-assets-s2-rn12-2026-11-13.md).
 AI-Router's and the chat's repositories carry this tool as it is but for this

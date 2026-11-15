@@ -7,7 +7,7 @@ import { useCallback, useSyncExternalStore } from 'react';
  * (the scrollbar on `#root`) and took no say in it. An app that wears its
  * own colours on a layer of its own -- the AI chat keeps one on `<body>`
  * (`data-ai-chat-layer`) -- found them outside it, in the kit's colours
- * (ui-kit-container-v0.2.0-2026-11-12.md). They now take `container`, and this
+ * (a design from the ui-kit repository, which has been taken apart). They now take `container`, and this
  * is how each one reads it:
  *
  *  - `undefined` (not given): the place they always drew, `fallback()`.
