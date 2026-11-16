@@ -40,3 +40,12 @@
 ## 追記: ディスクの空け方
 
 空きが 30GB (97%) まで減っていたため、Rust のビルドの残り `RAG-System-2/apps/backend-rs/target` (81GB・一部は dev コンテナの root 所有でコンテナの中から消した) と `ai-router/apps/backend-rs/target` (36GB)、マウントされていない `~/ai-router-rn11-clean` (3.6GB。設定の写しは `~/ai-router-dev-config-keep/` に残した) を消した。空きは 150GB (84%)。`~/ai-router-2026-11-09-clean` は ai-router-dev の dev-source のマウント元で設定と管理トークンが入っているので消していない。
+
+## 追記: dev (`rag-system-dev`) も作り直した (2026-11-16)
+
+dev のバックエンドも同じ原因 (古い ai-router クレート) で AI-Router を読めず `down` だったので、`dev-redeploy-2026-11-15.md` と同じ手順で release を作り直した。コードは変えていない。
+
+- 入れた版: RAG-System `df5de24c` (`/system/version` が `commit: df5de24c…`・`dirty: false`)。HEAD の `git archive` (`apps/backend-rs`・`deploy`・`setup/constants.json`・`scripts/build-info.sh`) とホストの `vendor/` を `/var/lib/rag-system/dev/clean-src` に入れ替え、`RAG_BUILD_*` を渡して利用者 `rag-dev-build` で `cargo build --release --locked --workspace --bins` (1 分 39 秒)。`rag-backend`・`rag-index-worker` を起こし直した。
+- **つまずき**: 最初は `--locked` が `Cargo.lock` を直せと止まった。**ホストの `vendor/ai-chat-crates` が古い版 (`ai-host-contract` 0.2.0) のまま**で、HEAD の `Cargo.lock` は ai-chat v0.3.0 (0.3.0) を求めていたため。`assets-dist.py unpack` を `ai-chat-assets.manifest.json`・`ai-router-assets.manifest.json` に流して `vendor/` をピンの版 (ai-chat v0.3.0・AI-Router v0.5.0) に直してから入れ直した。マニフェストを替えたら `vendor/` も unpack し直すこと。
+- 確かめた: dev の `/system/services` で `ai-router` (0.5.0)・`ai-chat` (0.3.0) が `up`。
+- **残り**: dev のチャットは、既定のモデル行 (`Gemma4-E4B`) に Ollama のモデルが無く 502 `upstream_error` になる (dev の `AI_ASSIGNMENTS` は未設定。demo は `Qwen3.8Flash-Next` に割り当てた)。
