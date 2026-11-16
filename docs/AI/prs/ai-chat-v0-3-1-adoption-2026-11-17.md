@@ -25,3 +25,12 @@
 
 ## 載せたもの
 
+| 載せた先 | 版 | 入れ方 | 確かめた |
+| --- | --- | --- | --- |
+| `ai-chat-dev` (demo と dev が共有) | ai-chat `v0.3.1` (`8603374`) | `~/ai-chat-dev-2026-11-14-clean` を `git archive v0.3.1` に入れ替え (`git ls-tree` が一致・922 ファイル)、**ホストから** `./ai-chat-setup.sh --dev` (1 分 26 秒)。proxy デバイス `ai_chat` の `listen` を `0.0.0.0:28210` に戻した | `capabilities` の `server.version` 0.3.1・`router` が `up`・トークン `rag-system-dev` の結び付けは保たれた |
+| `rag-system-dev` | RAG-System `d6fded17` (`dirty: false`) | HEAD の `git archive` と `vendor/` を clean-src に入れ替え、`rag-dev-build` で `cargo build --release --locked --workspace --bins` (1 分 39 秒)。`rag-backend`・`rag-index-worker`・`rag-frontend-dev` を再起動 (Vite の ExecStartPre が lock のハッシュ変化で `pnpm install` し直す) | `/system/services` で `ai-router` 0.5.0・`ai-chat` 0.3.1 が `up` |
+| `rag-system-demo` | RAG-System `d6fded17` (`dirty: false`) | `./async-setup.sh rag-demo.toml` (4 分 19 秒。設定は変えていない) | `/system/version` が `d6fded17`・`/system/services` が 4 つ `up` (`ai-chat` 0.3.1)・`POST /api/fs/ai/chat` が最後まで答える (東京) |
+
+つまずき (`ai-chat-dev`): 最初に `./ai-chat-setup.sh --dev` を**コンテナの中**で流してしまい、`lxc launch` が「root disk が無い」で止まった (何も作られていない・コンテナは無傷)。インストーラはホストで流す。その前に toml・secrets の持ち主を root にしていたので、コンテナの中から 1000 に戻した。
+
+見られなかったこと: 新しい修正 (サーバー自身の道具が作ったファイルの扱い) を実画面で踏む確認 (`generate_*`・`speak` は実エンジンが要る)。`vite build`・eslint・vitest・e2e は流していない。
