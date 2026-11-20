@@ -254,6 +254,13 @@ fn kill_everything_of(identity: &Identity) {
     }
 }
 
+/// [`kill_everything_of`] for a uid and a group that are no converter's (a stdio MCP
+/// server's: `ai_chat_base::mcp_confine`), so the one place that starts a
+/// program to do it is this file.
+pub fn kill_everything_of_ids(uid: u32, gid: u32) {
+    kill_everything_of(&Identity::Become { uid, gid, groups: vec![gid] });
+}
+
 /// The rights a converter runs with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Identity {
@@ -439,6 +446,42 @@ fn converters_cgroup() -> Option<RawFd> {
 
 static CONVERTERS_CGROUP: OnceLock<Option<File>> = OnceLock::new();
 
+/// The caps of the `mcp` cgroup beside the converters', which holds one cgroup for
+/// each stdio MCP server (`ai_chat_base::mcp_confine` makes those, with caps of
+/// their own): all the servers together.
+const MCP_TASKS_MAX: &str = "2048";
+/// Under what the backend itself needs, so the servers together cannot take all of it.
+const MCP_MEMORY_MAX: &str = "3G";
+/// And two cores' worth of CPU time (`cpu.max`: quota and period, microseconds),
+/// so that servers that spin do not slow the backend's own threads (200 busy
+/// processes took `/healthz` from 0.3 ms to 140 ms).
+const MCP_CPU_MAX: &str = "200000 100000";
+
+/// The cgroup the stdio MCP servers' own cgroups are made in, once
+/// [`prepare_cgroup`] has split the unit's and set `mcp` up: `None` where it did
+/// not (no delegation, not root, a controller missing).
+static MCP_CGROUP: OnceLock<PathBuf> = OnceLock::new();
+
+/// `<the backend's cgroup>/mcp`: where a stdio MCP server's cgroup is made, or
+/// `None` when the unit's cgroup was not split.
+pub fn mcp_cgroup() -> Option<&'static Path> {
+    MCP_CGROUP.get().map(PathBuf::as_path)
+}
+
+/// The `mcp` cgroup's caps, and its controllers turned on for the cgroups of the
+/// servers below it. It holds no process itself. The CPU's is best-effort (a
+/// machine that delegates no `cpu` controller still has the tasks' and the
+/// memory's caps).
+pub(crate) fn prepare_mcp_cgroup(mcp: &Path) -> io::Result<()> {
+    std::fs::write(mcp.join("pids.max"), MCP_TASKS_MAX)?;
+    std::fs::write(mcp.join("memory.max"), MCP_MEMORY_MAX)?;
+    std::fs::write(mcp.join("cgroup.subtree_control"), "+pids +memory")?;
+    if std::fs::write(mcp.join("cgroup.subtree_control"), "+cpu").is_ok() {
+        let _ = std::fs::write(mcp.join("cpu.max"), MCP_CPU_MAX);
+    }
+    Ok(())
+}
+
 /// Under a unit that delegates its cgroup (`Delegate=yes`, as the setup
 /// writes rag-backend's), split it: this process into `main`, and a
 /// `converters` cgroup capped at `FS_CONVERTER_TASKS_MAX` tasks and
@@ -468,7 +511,12 @@ pub fn prepare_cgroup() {
             return None;
         }
         match split_cgroup(&base) {
-            Ok(file) => Some(file),
+            Ok((file, mcp)) => {
+                if let Some(mcp) = mcp {
+                    let _ = MCP_CGROUP.set(mcp);
+                }
+                Some(file)
+            }
             Err(error) => {
                 tracing::error!(%error, cgroup = %base.display(), "the converters' cgroup could not be set up; they run without their own task and memory caps");
                 None
@@ -501,7 +549,9 @@ fn cgroup_limit(value: &str) -> Option<String> {
     (value == "max" || (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))).then(|| value.to_string())
 }
 
-fn split_cgroup(base: &Path) -> io::Result<File> {
+/// The converters' cgroup's `cgroup.procs` (what [`converters_cgroup`] holds), and the
+/// `mcp` cgroup beside it where that could be set up too.
+fn split_cgroup(base: &Path) -> io::Result<(File, Option<PathBuf>)> {
     let tasks = crate::env::env_positive_u64("FS_CONVERTER_TASKS_MAX", 2048).to_string();
     let memory_setting = crate::env::env_string("FS_CONVERTER_MEMORY_MAX", "8G");
     let memory = cgroup_limit(&memory_setting).ok_or_else(|| {
@@ -518,12 +568,28 @@ fn split_cgroup(base: &Path) -> io::Result<File> {
     // turned on for the ones below it: this process goes to `main` first.
     std::fs::write(base.join("main/cgroup.procs"), std::process::id().to_string())?;
     std::fs::write(base.join("cgroup.subtree_control"), "+pids +memory")?;
+    // The CPU's, so that `mcp` can give it to its servers: only where the unit has it.
+    let _ = std::fs::write(base.join("cgroup.subtree_control"), "+cpu");
     std::fs::write(base.join("converters/pids.max"), tasks)?;
     std::fs::write(base.join("converters/memory.max"), memory)?;
-    std::fs::OpenOptions::new()
+    // The servers' cgroup is best-effort: the converters' own caps do not wait on it.
+    let mcp = base.join("mcp");
+    let created = match std::fs::create_dir(&mcp) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+        _ => prepare_mcp_cgroup(&mcp),
+    };
+    let mcp = match created {
+        Ok(()) => Some(mcp),
+        Err(error) => {
+            tracing::warn!(%error, "the stdio MCP servers' cgroup could not be set up; they run without their own caps");
+            None
+        }
+    };
+    let procs = std::fs::OpenOptions::new()
         .write(true)
         .custom_flags(libc::O_CLOEXEC)
-        .open(base.join("converters/cgroup.procs"))
+        .open(base.join("converters/cgroup.procs"))?;
+    Ok((procs, mcp))
 }
 
 /// What the child does between fork and exec, after std has set up its
@@ -637,7 +703,7 @@ fn confined_command_in(
     let cgroup = if become_.is_none() { None } else { converters_cgroup() };
     // Worked out here: the child may make system calls only.
     let mounts = if contained && become_.is_some() {
-        crate::converter_sandbox::MountPlan::for_workspace(directory)
+        crate::converter_sandbox::MountPlan::for_workspace(directory, !network)
     } else {
         None
     };
@@ -1597,11 +1663,18 @@ mod tests {
         // The kernel makes a cgroup's files with the directory.
         std::fs::create_dir(base.path().join("converters")).unwrap();
         std::fs::write(base.path().join("converters/cgroup.procs"), "").unwrap();
-        let joined = split_cgroup(base.path()).unwrap();
+        let (joined, mcp) = split_cgroup(base.path()).unwrap();
         let read = |name: &str| std::fs::read_to_string(base.path().join(name)).unwrap();
         assert_eq!(read("main/cgroup.procs"), std::process::id().to_string());
-        assert_eq!(read("cgroup.subtree_control"), "+pids +memory");
+        // (A file of the kernel takes each write as one more command; a plain file keeps the last: the CPU's.)
+        assert_eq!(read("cgroup.subtree_control"), "+cpu");
         assert_eq!((read("converters/pids.max"), read("converters/memory.max")), ("2048".to_string(), "8G".to_string()));
+        // The servers' `mcp` cgroup beside it: caps of its own (tasks, memory, CPU), and its
+        // controllers for the cgroups of the servers.
+        assert_eq!(mcp.as_deref(), Some(base.path().join("mcp").as_path()));
+        assert_eq!((read("mcp/pids.max"), read("mcp/memory.max"), read("mcp/cpu.max")), ("2048".to_string(), "3G".to_string(), "200000 100000".to_string()));
+        assert_eq!(read("mcp/cgroup.subtree_control"), "+cpu");
+        assert_eq!(mcp_cgroup(), None, "only prepare_cgroup, on a unit that delegates, says where the servers' cgroups go");
         // SAFETY: write on the descriptor just opened.
         assert_eq!(unsafe { libc::write(joined.as_raw_fd(), b"0".as_ptr().cast(), 1) }, 1);
         assert_eq!(read("converters/cgroup.procs"), "0");
@@ -1992,6 +2065,37 @@ mod tests {
 
     /// SD-15: what a converter needs is never covered, nor anything that
     /// holds it, nor `/`; the workspace's own directory either.
+    /// A converter without the GPU or the network does not see `/run`: it is an empty tmpfs, made
+    /// read-only, with only the world-writable directories of the machine's `/run` made again
+    /// (they are the converter's workspace). (Needs root; ported from the chat's copy.)
+    #[test]
+    fn a_converter_does_not_see_run() {
+        use crate::converter_sandbox::{with_test_view, Hidden};
+        if !root() {
+            skipped("not root: a mount namespace of the converter's cannot be made");
+            return;
+        }
+        let mut writable: Vec<String> = std::fs::read_dir("/run")
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.metadata().is_ok_and(|meta| meta.is_dir() && std::os::unix::fs::MetadataExt::mode(&meta) & 0o002 != 0))
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        writable.sort();
+        let listing = with_test_view(Hidden::default(), Vec::new(), || {
+            let workspace = Workspace::new().unwrap();
+            let mut command = Converter::in_workspace("sh", &workspace);
+            command.args(["-c", "ls -A /run; echo ---; ls -A /run/systemd 2>/dev/null | wc -l; touch /run/x 2>&1 | grep -c Read-only"]);
+            String::from_utf8_lossy(&command.run_blocking(LIMIT).unwrap().stdout).to_string()
+        });
+        let (names, rest) = listing.split_once("---\n").expect("two parts");
+        let mut seen: Vec<&str> = names.lines().collect();
+        seen.sort_unstable();
+        assert_eq!(seen, writable.iter().map(String::as_str).collect::<Vec<_>>(), "a converter sees what the machine's services keep in /run: {listing}");
+        assert_eq!(rest, "0\n1\n", "or can write in it, or sees /run/systemd: {listing}");
+        assert!(std::path::Path::new("/run").read_dir().unwrap().next().is_some() || !std::path::Path::new("/run/systemd").exists());
+    }
+
     #[test]
     fn what_a_converter_needs_is_not_covered() {
         use crate::converter_sandbox::{hidden_for, Hidden};

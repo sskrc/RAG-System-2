@@ -385,7 +385,7 @@ fn end_server(ended: &Running) {
 pub fn sweep_uid(uid: u32, gid: u32) {
     // The converters' own way of running the kill (`kill -9 -1` as the uid,
     // in an emptied environment): the one place of the crate that starts a program.
-    crate::converter::kill_everything_of_ids(uid, gid);
+    rag_core::converter::kill_everything_of_ids(uid, gid);
 }
 
 /// At the start of the chat server: whatever a server of an earlier run left, as a
@@ -515,7 +515,7 @@ fn mend_home(home: &Path, uid: u32) -> Result<(), String> {
 /// The server's cgroup, made in the `mcp` one with caps of its own, or `None`
 /// where the unit did not delegate its cgroup (the rlimits still apply).
 fn make_cgroup(uid: u32) -> Option<PathBuf> {
-    make_cgroup_in(crate::converter::mcp_cgroup()?, uid)
+    make_cgroup_in(rag_core::converter::mcp_cgroup()?, uid)
 }
 
 /// [`make_cgroup`] in `base`.
@@ -547,7 +547,7 @@ fn make_cgroup_in(base: &Path, uid: u32) -> Option<PathBuf> {
 /// after another, in the machine's byte order.
 pub fn seccomp_bytes() -> Vec<u8> {
     let mut bytes = Vec::new();
-    for step in crate::converter_sandbox::seccomp::filter() {
+    for step in rag_core::converter_sandbox::seccomp::filter() {
         bytes.extend_from_slice(&step.code.to_ne_bytes());
         bytes.push(step.jt);
         bytes.push(step.jf);
@@ -672,7 +672,7 @@ mod tests {
     fn the_pool_is_not_the_converters_nor_ai_routers_and_the_tests_are_not_the_machines() {
         let ours = MCP_UID_BASE..MCP_UID_BASE + MCP_UID_COUNT;
         let tests = TEST_UID_BASE..TEST_UID_BASE + MCP_UID_COUNT;
-        let converters = crate::converter::CONVERTER_UID_BASE..crate::converter::CONVERTER_UID_BASE + crate::converter::CONVERTER_UID_COUNT;
+        let converters = rag_core::converter::CONVERTER_UID_BASE..rag_core::converter::CONVERTER_UID_BASE + rag_core::converter::CONVERTER_UID_COUNT;
         const AI_ROUTERS_AND_RAG_SYSTEMS: std::ops::Range<u32> = 3_000_000..3_000_000 + 4096;
         for theirs in [converters.clone(), AI_ROUTERS_AND_RAG_SYSTEMS] {
             for mine in [&ours, &tests] {
@@ -721,7 +721,7 @@ mod tests {
     #[test]
     fn the_filter_file_is_the_converters_program() {
         let bytes = seccomp_bytes();
-        let program = crate::converter_sandbox::seccomp::filter();
+        let program = rag_core::converter_sandbox::seccomp::filter();
         assert_eq!(bytes.len(), program.len() * 8);
         for (index, step) in program.iter().enumerate() {
             let chunk = &bytes[index * 8..index * 8 + 8];
@@ -770,7 +770,7 @@ mod tests {
     #[test]
     fn without_root_there_is_no_lease() {
         if root() {
-            crate::converter::skipped("root: see the tests that run as root");
+            rag_core::converter::skipped("root: see the tests that run as root");
             return;
         }
         assert!(McpLease::take("docs").unwrap().is_none());
@@ -784,7 +784,7 @@ mod tests {
     #[test]
     fn each_server_has_a_uid_and_a_home_of_its_own() {
         if !root() || !pool_is_mapped() {
-            crate::converter::skipped("needs root and the pool of uids mapped");
+            rag_core::converter::skipped("needs root and the pool of uids mapped");
             return;
         }
         let _alone = alone();
@@ -822,7 +822,7 @@ mod tests {
     #[test]
     fn a_home_that_is_not_the_servers_is_refused() {
         if !root() || !pool_is_mapped() {
-            crate::converter::skipped("needs root and the pool of uids mapped");
+            rag_core::converter::skipped("needs root and the pool of uids mapped");
             return;
         }
         let _alone = alone();
@@ -852,7 +852,7 @@ mod tests {
     #[test]
     fn a_home_the_server_opened_up_is_closed_again() {
         if !root() || !pool_is_mapped() {
-            crate::converter::skipped("needs root and the pool of uids mapped");
+            rag_core::converter::skipped("needs root and the pool of uids mapped");
             return;
         }
         let _alone = alone();
@@ -873,7 +873,7 @@ mod tests {
     #[test]
     fn ending_a_server_kills_what_it_left_and_nothing_else() {
         if !root() || !pool_is_mapped() || !Path::new("/usr/bin/setpriv").exists() {
-            crate::converter::skipped("needs root, the pool of uids mapped and setpriv");
+            rag_core::converter::skipped("needs root, the pool of uids mapped and setpriv");
             return;
         }
         let _alone = alone();
@@ -913,7 +913,7 @@ mod tests {
     #[test]
     fn a_uid_another_process_holds_is_not_taken_or_swept() {
         if !root() || !pool_is_mapped() {
-            crate::converter::skipped("needs root and the pool of uids mapped");
+            rag_core::converter::skipped("needs root and the pool of uids mapped");
             return;
         }
         let _alone = alone();
@@ -994,7 +994,7 @@ mod tests {
     #[test]
     fn a_directory_of_a_uid_outside_the_pool_is_no_home() {
         if !root() || !pool_is_mapped() {
-            crate::converter::skipped("needs root and the pool of uids mapped");
+            rag_core::converter::skipped("needs root and the pool of uids mapped");
             return;
         }
         let _alone = alone();
@@ -1017,7 +1017,7 @@ mod tests {
     #[test]
     fn an_orphan_sweep_leaves_a_uid_another_process_holds() {
         if !root() || !pool_is_mapped() || !Path::new("/usr/bin/setpriv").exists() {
-            crate::converter::skipped("needs root, the pool of uids mapped and setpriv");
+            rag_core::converter::skipped("needs root, the pool of uids mapped and setpriv");
             return;
         }
         let _alone = alone();
@@ -1060,7 +1060,7 @@ mod tests {
     #[test]
     fn the_directory_of_the_homes_must_be_roots_and_closed() {
         if !root() {
-            crate::converter::skipped("needs root to own and to give away a directory");
+            rag_core::converter::skipped("needs root to own and to give away a directory");
             return;
         }
         let top = std::env::temp_dir().join(format!("ai-chat-rs5-homes-{}", uuid::Uuid::new_v4()));
@@ -1094,7 +1094,7 @@ mod tests {
     #[test]
     fn a_servers_cgroup_has_its_caps_and_ending_it_kills_what_is_in_it() {
         if !root() {
-            crate::converter::skipped("needs root to make a cgroup");
+            rag_core::converter::skipped("needs root to make a cgroup");
             return;
         }
         let _alone = alone();
@@ -1115,7 +1115,7 @@ mod tests {
             let _ = std::fs::remove_dir(&base);
         }
         let Some(base) = made else {
-            crate::converter::skipped("cgroups cannot be made here, or have no controllers for their children");
+            rag_core::converter::skipped("cgroups cannot be made here, or have no controllers for their children");
             return;
         };
         let cgroup = make_cgroup_in(&base, 4242).expect("the server's cgroup is made");

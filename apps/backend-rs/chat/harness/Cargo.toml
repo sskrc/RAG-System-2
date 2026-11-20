@@ -27,12 +27,15 @@ ts = ["dep:ts-rs", "ai-host-contract/ts"]
 # MCP server of a test, the tools of a test), and the reader of the chat's
 # sources the guards of the chat's crates share (`source_tokens`, the
 # foundations').
-test-support = ["ai-chat-base/test-support"]
+test-support = ["ai-chat-base/test-support", "rag-core/test-support"]
 
 [dependencies]
 # The chat's foundations: the HTTP clients and their bounded reads, the egress
 # proxy, the children's runs, the language (copied from AI-Router's, B1).
 ai-chat-base = { path = "../base" }
+# The clients, the environment, the scratch files, the converters and the language
+# are the backend's (rag-core), which the chat shares (ai-chat-move-back-c11-2026-11-20.md).
+rag-core = { path = "../../core" }
 # The words AI-Router's API and the chat share: the classes, how a model thinks,
 # the services. The tool policy is the chat's own (`ai-host-contract`), never
 # `ai-contract`'s (guards.rs).
@@ -75,6 +78,7 @@ rust-mcp-sdk = { version = "0.10.0", default-features = false, features = ["clie
 axum = "0.7.5"
 bytes = "1"
 ai-chat-base = { path = "../base", features = ["test-support"] }
+rag-core = { path = "../../core", features = ["test-support"] }
 # The tests of `run_code` run a broker of their own, whose runs go by the tests'
 # names (`code_sandbox_tests.rs`).
 ai-chat-sandbox-broker = { path = "../sandbox-broker", features = ["test-support"] }

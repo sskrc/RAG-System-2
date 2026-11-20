@@ -1,6 +1,5 @@
-//! The users and the places of the machine that the chat's installer makes and
-//! the chat server uses: the converters' user and where their workspaces go, and
-//! where the stdio MCP servers' homes go (each server runs as a uid of its own:
+//! The places of the machine that the chat server uses for its stdio MCP servers:
+//! where their homes go (each server runs as a uid of its own:
 //! `mcp_confine`).
 //!
 //! The names are the chat's own (`ai-chat-*`), never AI-Router's: the two may be
@@ -11,19 +10,6 @@
 //! names; when it comes, it reads them from here, or the two read one file and a
 //! test compares them (the copy's source, `core/src/setup_constants.rs` of
 //! AI-Router's `ai-router-core`, reads AI-Router's `setup/constants.json`).
-
-/// The user converters run as when this process is root: a system user without
-/// a login or a home, in no group but its own.
-pub const CONVERTER_USER: &str = "ai-chat-convert";
-
-/// Where the converters' workspaces go when this process is root: root's and
-/// 0711, on disk rather than the RAM-backed /tmp (a conversion's output, a
-/// download).
-pub const CONVERTER_WORKSPACES: &str = "/var/lib/ai-chat-convert";
-
-/// Where a process claims a uid of the converters' pool against the other
-/// processes of this machine (`converter::claim_uid`).
-pub const CONVERTER_UID_CLAIMS: &str = "/run/ai-chat/converter-uids";
 
 /// Where the stdio MCP servers' homes go when this process is root: root's and
 /// 0711, with a directory of its own for each server (`<name>`, the server's
@@ -48,25 +34,15 @@ pub const MCP_EGRESS_PORT: u16 = 18411;
 mod tests {
     use super::*;
 
-    /// The users and places are the chat's own: none is AI-Router's (or the app's
-    /// that was before it), so the two products on one machine keep apart.
     #[test]
-    fn the_users_and_places_are_the_chats_own() {
-        assert!(CONVERTER_USER.starts_with("ai-chat-") && CONVERTER_USER.len() <= 32);
-        for place in [CONVERTER_WORKSPACES, CONVERTER_UID_CLAIMS, MCP_HOME, MCP_UID_CLAIMS] {
-            assert!(place.starts_with('/') && place.contains("/ai-chat"), "{place}");
+    fn the_places_are_absolute_and_not_where_a_launch_covers() {
+        for place in [MCP_HOME, MCP_UID_CLAIMS] {
+            assert!(place.starts_with('/'), "{place}");
         }
         // The servers' homes are not where the launch gives a server a place of its own to write in: it
         // starts in its home after those are put over `/tmp`, `/var/tmp` and `/run`.
         for covered in ["/tmp", "/var/tmp", "/run", "/dev"] {
             assert!(!MCP_HOME.starts_with(&format!("{covered}/")), "{MCP_HOME} is under {covered}, which a server's launch covers");
-        }
-        // AI-Router's (its `setup/constants.json`): the converters' user and
-        // workspaces, the MCP servers' user and home, its uid claims.
-        for theirs in ["ai-convert", "/var/lib/ai-convert", "ai-mcp", "/var/lib/ai-mcp", "/run/ai-router/converter-uids"] {
-            for ours in [CONVERTER_USER, CONVERTER_WORKSPACES, CONVERTER_UID_CLAIMS, MCP_HOME, MCP_UID_CLAIMS] {
-                assert_ne!(ours, theirs);
-            }
         }
     }
 }

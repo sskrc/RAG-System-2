@@ -1,33 +1,18 @@
-//! The chat's foundations: what the harness and the chat server build on that
-//! is no part of a turn (B1 of chat-product-split-2026-11-07.md).
+//! What confines what the chat starts and what it reaches: the egress proxy of the
+//! requests a model composed and of the stdio MCP servers' network, and the
+//! confinement of those servers (a uid, a home, a cgroup, a filter of system
+//! calls each), with the reader of the chat's sources the guards share.
 //!
-//! Copied from AI-Router's foundations (the copy's source: `ai-router-core`,
-//! `apps/backend-rs/core/src/` of AI-Router's tree) and kept by the chat from
-//! then on. Only what the chat uses came over, and what it was tied to there was
-//! cut: the converters take no turn at a media queue (the chat server holds its
-//! own count of runs, `[turns] media_runs`), hide the chat's data directory and
-//! the places its configuration names rather than an app's storage, use no GPU
-//! and no converter broker; the log reads `AI_CHAT_LOG` and `AI_CHAT_LOG_FORMAT`;
-//! the users and the places the installer makes are the chat's own
-//! (`setup_constants`), so AI-Router and the chat on one machine do not meet.
-//!
-//! The copies that may drift apart from AI-Router's, and the tests both keep the
-//! same, are listed in AI-Router's repo-split-2026-11-02.md
-//! ("ずれの恐れがある写し"); `guards.rs` holds this side's to their fingerprints.
+//! What this crate held beside these was a copy of AI-Router's foundations
+//! (the HTTP clients, the environment, the scratch files, the converters, the
+//! language, the log). The chat is a part of RAG-System again, and those are
+//! `rag-core`'s (ai-chat-move-back-c11-2026-11-20.md); this crate builds on it.
+//! `egress_proxy` and `mcp_confine` have no twin there, so they stay here.
 
-pub mod converter;
-pub mod converter_sandbox;
 pub mod egress_proxy;
 pub mod env;
-pub mod ffmpeg;
-pub mod http;
-pub mod language;
-pub mod logging;
 pub mod mcp_confine;
-pub mod process;
-pub mod scratch;
 pub mod setup_constants;
-pub mod util;
 
 // What the tests read: the crate's own sources, and the reader of the chat's
 // sources as Rust's tokens that every crate's guards share.

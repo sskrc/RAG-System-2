@@ -82,6 +82,7 @@ const DEV_DIRS: [&str; 2] = ["shm", "mqueue"];
 /// Where the private `/dev` is put together, in the workspace, before it is
 /// moved over `/dev`; the (empty) directory is removed after.
 const DEV_HOLDER: &str = ".rag-dev";
+const RUN: &CStr = c"/run";
 
 /// Where the converters' POSIX message queues are listed: mounted again, in
 /// the converter's own mount namespace, from its own IPC namespace.
@@ -446,6 +447,23 @@ impl PrivateDev {
     }
 }
 
+/// The directories to make in a covered `/run` so that each place under `/run` is there to be bound
+/// over: the places and their parents, shallowest first, each once.
+fn run_dirs_for<'a>(places: impl Iterator<Item = &'a Path>) -> Vec<CString> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for place in places {
+        let Ok(below) = place.strip_prefix("/run") else { continue };
+        let mut at = PathBuf::from("/run");
+        for part in below.components() {
+            at.push(part);
+            if !dirs.contains(&at) {
+                dirs.push(at.clone());
+            }
+        }
+    }
+    dirs.iter().filter_map(|dir| CString::new(dir.as_os_str().as_bytes()).ok()).collect()
+}
+
 /// What the child does about mounts, worked out before the fork (the child
 /// may make system calls only).
 pub(crate) struct MountPlan {
@@ -457,12 +475,16 @@ pub(crate) struct MountPlan {
     places: Vec<CString>,
     /// The `/dev` of a converter that does not use the GPU (SE-40).
     private_dev: Option<PrivateDev>,
+    /// What is made in the covered `/run` for the places that are under it, parent first;
+    /// `None` for a converter that keeps the machine's `/run` (one with the network:
+    /// the resolver's files are there, `/etc/resolv.conf` leads into `/run/systemd`).
+    run_dirs: Option<Vec<CString>>,
 }
 
 impl MountPlan {
     /// The plan for a converter in `workspace`, or `None` where there is no
     /// mount namespace to make.
-    pub(crate) fn for_workspace(workspace: &Path) -> Option<MountPlan> {
+    pub(crate) fn for_workspace(workspace: &Path, cover_run: bool) -> Option<MountPlan> {
         let (hidden, places) = current_view()?;
         if !mount_namespaces_work() {
             return None;
@@ -480,6 +502,7 @@ impl MountPlan {
             workspace: cstring(workspace)?,
             places: places.iter().chain(&writable).filter_map(|place| cstring(place)).collect(),
             private_dev: Some(PrivateDev::for_workspace(workspace)?),
+            run_dirs: cover_run.then(|| run_dirs_for(places.iter().chain(&writable).map(PathBuf::as_path))),
         })
     }
 
@@ -526,6 +549,40 @@ impl MountPlan {
                     }
                 }
             }
+            // `/run` is covered first, by an empty tmpfs that is made read-only after the places
+            // are bound over it: the sockets the machine's services listen on there are open to
+            // every uid (0666: the resolver's varlink, D-Bus, the journal's, snapd's, polkit's...),
+            // and a converter that has no network could still ask the resolver to look a name up
+            // (a way to send something out), speak to the journal as any unit, or ask D-Bus. A
+            // converter has no use for any of it: it reads a file and writes one. The world-writable
+            // directories in `/run` (`/run/lock`) are made again in it, to be bound from the
+            // workspace as before. Not for a converter that uses the GPU (its runtimes may
+            // keep a socket or a lock in `/run`, as they keep the nodes in `/dev`) nor for one
+            // with the network (its resolver's files). (Ported from the chat's copy of this file,
+            // ai-chat-move-back-c11-2026-11-20.md.)
+            let run_dirs = if gpu { None } else { self.run_dirs.as_ref() };
+            let run_is_covered = match run_dirs {
+                None => false,
+                Some(dirs) => {
+                    let covered_run = check(libc::mount(
+                        c"tmpfs".as_ptr(),
+                        RUN.as_ptr(),
+                        c"tmpfs".as_ptr(),
+                        libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+                        c"mode=0555,size=4k,nr_inodes=16".as_ptr().cast(),
+                    ));
+                    match covered_run {
+                        Ok(()) => {
+                            for dir in dirs {
+                                check(libc::mkdir(dir.as_ptr(), 0o755))?;
+                            }
+                            true
+                        }
+                        Err(error) if absent(&error) => false,
+                        Err(error) => return Err(error),
+                    }
+                }
+            };
             // The first place is bound from the workspace's path, the rest
             // from that place: once it is bound, the workspace's own path
             // may be under it, and no longer lead anywhere.
@@ -559,6 +616,9 @@ impl MountPlan {
                     ))?;
                 }
             }
+            if run_is_covered {
+                check(libc::mount(std::ptr::null(), RUN.as_ptr(), std::ptr::null(), libc::MS_REMOUNT | libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC, std::ptr::null()))?;
+            }
         }
         Ok(())
     }
@@ -582,7 +642,7 @@ impl MountPlan {
 /// an allow list: the converters are ffmpeg with every codec, ImageMagick with
 /// its delegates, LibreOffice and a Python, and an allow list that missed one
 /// call would fail them in the field.
-pub(crate) mod seccomp {
+pub mod seccomp {
     use std::io;
     use std::sync::OnceLock;
 
@@ -729,7 +789,7 @@ pub(crate) mod seccomp {
 
     /// The program, made once and kept: the child that installs it may make
     /// system calls only, so it is built before the fork.
-    pub(crate) fn filter() -> &'static [libc::sock_filter] {
+    pub fn filter() -> &'static [libc::sock_filter] {
         static PROGRAM: OnceLock<Vec<libc::sock_filter>> = OnceLock::new();
         PROGRAM.get_or_init(program)
     }
@@ -827,7 +887,7 @@ mod tests {
             files: vec![],
             keep: vec!["/srv/data/tools/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan".into()],
         };
-        let Some(plan) = with_test_view(hidden, vec![], || MountPlan::for_workspace(workspace)) else {
+        let Some(plan) = with_test_view(hidden, vec![], || MountPlan::for_workspace(workspace, true)) else {
             crate::converter::skipped("no mount namespace can be made here (not root, or a container that forbids it)");
             return;
         };
