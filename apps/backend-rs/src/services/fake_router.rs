@@ -67,6 +67,9 @@ pub struct Script {
     /// Whether the last transcription asked for a stream, and whether what it was given was a PCM WAV.
     pub streamed: Option<bool>,
     pub heard_wav: Option<bool>,
+    /// The `start` messages the dialogue route read, and how many frames of voice it was given.
+    pub dialogue_starts: Vec<Value>,
+    pub dialogue_frames: usize,
     pub asked: Vec<Asked>,
     pub opened: Vec<String>,
     pub closed: Vec<String>,
@@ -95,6 +98,8 @@ impl Script {
             break_off: false,
             streamed: None,
             heard_wav: None,
+            dialogue_starts: Vec::new(),
+            dialogue_frames: 0,
             asked: Vec::new(),
             opened: Vec::new(),
             closed: Vec::new(),
@@ -162,6 +167,7 @@ impl FakeRouter {
             .route("/v1/clip/image", post(images_route))
             .route("/v1/clip/text", post(clip_text_route))
             .route("/v1/audio/transcriptions", post(transcribe_route))
+            .route("/v1/dialogue", get(dialogue_route))
             .with_state(script.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -388,4 +394,58 @@ async fn transcribe_route(State(script): Shared, headers: HeaderMap, mut multipa
         return Response::builder().header("content-type", "text/event-stream").body(axum::body::Body::from_stream(body)).unwrap();
     }
     Json(json!({"text": text, "language": "en", "duration": 2.0, "segments": [{"id": 0, "start": 0.0, "end": 2.0, "text": text}], "warnings": []})).into_response()
+}
+
+/// `GET /v1/dialogue`, as AI-Router speaks it (dialogue-haru-2026-11-21.md): the caller's `start`, a
+/// `wait`, `ready`, the model's frame 0, and then for each frame of the caller's voice one of its
+/// own (every byte 1) and the words of it; `end` from the caller is answered with `end` (`client`)
+/// and the close.
+async fn dialogue_route(State(script): Shared, headers: HeaderMap, ws: axum::extract::ws::WebSocketUpgrade) -> Response {
+    note(&script, "dialogue", &headers, 0);
+    let bearer = headers.get("authorization").and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or_default();
+    if bearer != TOKEN {
+        return error(401, "invalid_token");
+    }
+    ws.on_upgrade(move |socket| dialogue_session(socket, script))
+}
+
+async fn dialogue_session(mut socket: axum::extract::ws::WebSocket, script: Arc<Mutex<Script>>) {
+    use axum::extract::ws::Message;
+    let Some(Ok(Message::Text(start))) = socket.recv().await else { return };
+    script.lock().dialogue_starts.push(serde_json::from_str(&start).unwrap_or(Value::Null));
+    for text in [
+        json!({"type": "wait", "stage": "queue", "ahead": 1}),
+        json!({"type": "ready", "sample_rate": 24000, "frame_samples": 3200, "max_seconds": 1800}),
+    ] {
+        if socket.send(Message::Text(text.to_string())).await.is_err() {
+            return;
+        }
+    }
+    if socket.send(Message::Binary(vec![0; 6400])).await.is_err() {
+        return;
+    }
+    let words = ["こんにちは", "、元気ですか。"];
+    let mut frames = 0;
+    while let Some(Ok(message)) = socket.recv().await {
+        match message {
+            Message::Binary(frame) => {
+                assert_eq!(frame.len(), 6400, "the relay passes whole frames only");
+                frames += 1;
+                script.lock().dialogue_frames = frames;
+                let word = words[(frames - 1) % words.len()];
+                if socket.send(Message::Binary(vec![1; 6400])).await.is_err()
+                    || socket.send(Message::Text(json!({"type": "text", "text": word}).to_string())).await.is_err()
+                {
+                    return;
+                }
+            }
+            Message::Text(text) if text.contains("\"end\"") => {
+                let _ = socket.send(Message::Text(json!({"type": "end", "reason": "client"}).to_string())).await;
+                let _ = socket.close().await;
+                return;
+            }
+            Message::Close(_) => return,
+            _ => {}
+        }
+    }
 }

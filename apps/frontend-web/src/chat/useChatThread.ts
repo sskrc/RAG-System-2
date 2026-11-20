@@ -737,8 +737,24 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         })));
     });
 
+    /**
+     * Read the conversation on screen again from the server: what a call of the dialogue wrote into it
+     * (`useDialogueCall`). Nothing is done while a turn is read here, whose own rows are the thread's.
+     */
+    const reloadConversation = useEventCallback(async () => {
+        const stamp = turns.view();
+        if (!stamp.sessionId || turns.current()) return;
+        try {
+            const detail = await transport.fetchSession(stamp.sessionId);
+            if (turns.isShowing(stamp) && !turns.current()) restoreConversation(detail);
+        } catch {
+            // The next open of the conversation reads it again.
+        }
+    });
+
     return {
         messages,
+        reloadConversation,
         hasOlder,
         loadOlder,
         loadMessageDetails,

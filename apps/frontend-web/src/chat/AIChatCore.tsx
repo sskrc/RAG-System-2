@@ -16,6 +16,8 @@ import ChatMessage from './ChatMessage';
 import ChatThreadView from './ChatThreadView';
 import ChatComposer from './ChatComposer';
 import VoiceCallView from './VoiceCallView';
+import { useDialogueCall } from './useDialogueCall';
+import { DIALOGUE_ROW } from './dialogueSession';
 import ChatScoreDialog from './ChatScoreDialog';
 import { useChatSessions } from './useChatSessions';
 import { useJobRows } from './useJobRows';
@@ -146,12 +148,27 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         stopTurn: thread.stop,
         onFailure: (reason) => composerNotice.show(t(`chat.voice.failures.${reason}`)),
     });
-    const inCall = voiceConversation.phase !== 'off';
+    // The call as a dialogue with the model itself, when the server offers it: the call button then opens
+    // this, and the pipeline above stays off (voice-call-dialogue-2026-11-21.md). What the model said is
+    // in the conversation once the call has closed.
+    const dialogue = useDialogueCall({
+        sessionId: sessions.activeId,
+        offered: agent.dialogueOffered,
+        onNotice: (notice) => composerNotice.show(t(`chat.voiceChat.dialogue.failures.${notice}`)),
+        onEnded: () => void thread.reloadConversation(),
+    });
+    const inVoiceCall = voiceConversation.phase !== 'off';
+    const inDialogue = dialogue.phase !== 'off';
+    const inCall = inVoiceCall || inDialogue;
+    // What the call button opens: the dialogue where it is offered, the pipeline otherwise.
+    const callConversation = dialogue.offered
+        ? { ...voiceConversation, toggle: dialogue.toggle, speechReady: true }
+        : voiceConversation;
     const showBrowserPanel = browserPanelOpen && browserScreens.length > 0 && !inCall;
     // The camera and the screen are shown only during the conversation.
     if (!inCall && liveShare.source) liveShare.share(null);
     // The conversation thinks as it was told to during it ("off" when it opens).
-    if (inCall !== agent.spokenConversation) agent.setSpokenConversation(inCall);
+    if (inVoiceCall !== agent.spokenConversation) agent.setSpokenConversation(inVoiceCall);
 
     const togglePermissionMode = () => {
         if (agent.togglePermissionMode()) composerNotice.clear();
@@ -309,6 +326,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                     thinking={agent.thinking}
                                     messages={thread.messages}
                                     notice={composerNotice.notice}
+                                    dialogue={inDialogue ? dialogue : undefined}
                                 />
                             ) : (
                                 <>
@@ -329,7 +347,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                                 message={msg}
                                                 index={i}
                                                 isMobile={isMobile}
-                                                answeredBy={answeringRowLabel(agent.models, agent.activeModel, msg.rowId)}
+                                                answeredBy={msg.rowId === DIALOGUE_ROW ? t('chat.voiceChat.dialogue.rowLabel') : answeringRowLabel(agent.models, agent.activeModel, msg.rowId)}
                                                 jobRows={jobRows}
                                                 onExecuteOperation={approvals.execute}
                                                 onRejectOperation={approvals.reject}
@@ -363,7 +381,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                         speechOutput={agent.speechOutput}
                                         cameraOffered={agent.cameraOffered}
                                         onNotice={composerNotice.show}
-                                        voiceConversation={voiceConversation}
+                                        voiceConversation={callConversation}
+                                        dialogueOffered={dialogue.offered}
                                         autoFocus={autoFocus}
                                     />
                                 </>

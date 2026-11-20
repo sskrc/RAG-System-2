@@ -679,7 +679,10 @@ mod tests {
             let mut from = 0;
             for row in rows {
                 let path = row["path"].as_str().unwrap();
-                let at = caddyfile[from..].find(&format!("\n    handle {path}* {{\n")).unwrap_or_else(|| panic!("{path} is not a handle, or is out of order, in the Caddyfile"));
+                // Collabora's paths are directories: their handle is "<path>/*", so that
+                // /browser.html is not taken by the /browser handle (browser-e2e-dev-2026-11-21.md).
+                let glob = if row["target"] == "collabora" { format!("{path}/*") } else { format!("{path}*") };
+                let at = caddyfile[from..].find(&format!("\n    handle {glob} {{\n")).unwrap_or_else(|| panic!("{path} is not a handle, or is out of order, in the Caddyfile"));
                 from += at + 1;
                 // The handle ends at the next one: its body limit is inside.
                 let end = caddyfile[from + 1..].find("\n    handle ").map_or(caddyfile.len(), |next| from + 1 + next);
@@ -709,8 +712,10 @@ mod tests {
         let script = super::setup_sources();
         assert!(!script.contains("CADDY_BLOCKED_PATHS"), "the deny list is gone");
         let handles = collabora_handles();
+        // /browser.html (the chat's browser page) is not Collabora's: no handle of "/browser*".
+        assert!(!handles.contains("handle /browser* "), "/browser.html would be answered by the Collabora 403");
         for family in ["browser", "hosting", "cool"] {
-            let handle = handles.split(&format!("    handle /{family}* {{\n")).nth(1).unwrap_or_else(|| panic!("handle /{family}*"));
+            let handle = handles.split(&format!("    handle /{family}/* {{\n")).nth(1).unwrap_or_else(|| panic!("handle /{family}/*"));
             let handle = &handle[..handle.find("\n    }\n").unwrap()];
             // What is taken out of the allowed first, and 403 for the rest.
             assert!(handle.contains(&format!("@{family}_denied vars_regexp {{http.request.uri.path}} ")), "{handle}");

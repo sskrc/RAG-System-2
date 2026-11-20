@@ -22,6 +22,8 @@ pub struct ServerState {
     pub(super) upload_slots: super::uploads::UploadSlots,
     /// The recordings of voice input being transcribed, one per user.
     pub(super) voice_inputs: super::voice::VoiceInputs,
+    /// The dialogues (the call mode's full-duplex model) open now, one per user.
+    pub(super) dialogue_calls: super::dialogue::DialogueCalls,
     /// The turn engine, made when the first chat call needs it (`engine_for`):
     /// none when it could not start (its files' store could not be opened). Made
     /// again when the chat's settings change (`replace_engine`).

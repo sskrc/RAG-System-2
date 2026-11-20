@@ -40,6 +40,8 @@ interface ChatComposerProps {
     voiceInput: boolean;
     /** The server can read answers aloud (`speech_output` of what `fetchStatus` answers): with `voiceInput`, the spoken conversation is offered. */
     speechOutput: boolean;
+    /** The call can be a dialogue with the model itself (`dialogue` of what `fetchStatus` answers): the call is offered without `voiceInput` and `speechOutput`. */
+    dialogueOffered?: boolean;
     /** The camera button is shown (`cameraOffered`: the picture can reach a model). */
     cameraOffered: boolean;
     /** A line for the notice under the box. */
@@ -71,6 +73,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
     cameraOffered,
     onNotice,
     voiceConversation,
+    dialogueOffered = false,
     autoFocus,
 }) => {
     const { t } = useTranslation();
@@ -178,7 +181,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                         hasContent={input.trim() !== '' || attachments.length > 0}
                         onSend={onSend}
                         conversation={voiceConversation}
-                        serverReady={voiceInput && speechOutput}
+                        serverReady={dialogueOffered || (voiceInput && speechOutput)}
                     />
                 </ComposerBar>
             </ComposerShell>

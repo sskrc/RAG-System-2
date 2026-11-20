@@ -101,7 +101,7 @@ const McpServersPart: React.FC<{
                                                 <span className={styles.error}>{t(heard.code ? `settings.chat.status.mcp.failure.${heard.code}` : 'settings.chat.status.mcp.failed')}</span>
                                                 {heard.error && (
                                                     <details className={styles.detail}>
-                                                        <summary>{t('settings.chat.status.mcp.detail')}</summary>
+                                                        <summary className={styles.detailSummary}>{t('settings.chat.status.mcp.detail')}</summary>
                                                         <code className={styles.meta}>{heard.error}</code>
                                                     </details>
                                                 )}

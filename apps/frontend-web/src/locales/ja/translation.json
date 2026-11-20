@@ -2841,11 +2841,24 @@
                 "title": "組み込みツール",
                 "lead": "ファイルのほかにチャットが使えるもの。切ったツールはモデルに出しません。"
             },
+            "dialogue": {
+                "title": "音声の対話モード",
+                "lead": "通話の画面を、音声で直接話す対話モデル (AI-Router の dialogue、Haru-4B) につなぎます。AI-Router にその行があるときだけ使われ、無ければ今までの通話 (文字起こし・チャット・読み上げ) のままです。この通話では、利用者の声は文字にならず、ツールやファイルの検索は使いません。",
+                "options": {"female": "女性", "male": "男性", "unset": "指定しない", "low": "少ない", "mid": "ふつう", "high": "多い"}
+            },
             "rows": {
                 "ai_chat_code_sandbox": "コード実行 (run_code)",
                 "ai_chat_http_request": "HTTP リクエスト (http_request)",
                 "ai_chat_yt_dlp": "動画のダウンロード (yt-dlp)",
                 "ai_chat_web_search": "Web 検索",
+                "ai_chat_dialogue_enabled": "対話モードを使う",
+                "ai_chat_dialogue_persona": "人格 (1,000 文字まで)",
+                "ai_chat_dialogue_name": "名前",
+                "ai_chat_dialogue_gender": "性別",
+                "ai_chat_dialogue_backchannel": "相づちの多さ",
+                "ai_chat_dialogue_relationship": "相手との関係",
+                "ai_chat_dialogue_situation": "場面",
+                "ai_chat_dialogue_voice": "声 (haru-server の設定にある名前。空で既定)",
                 "ai_chat_http_allow_hosts": "http_request が届くホスト (空: 公開ホストすべて)",
                 "ai_chat_browser": "ブラウザ (browser_*。利用者のブラウザで開く)",
                 "ai_chat_yt_dlp_program": "yt-dlp のプログラム (絶対パス)",

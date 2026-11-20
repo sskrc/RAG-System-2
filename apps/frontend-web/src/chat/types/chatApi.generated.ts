@@ -91,7 +91,13 @@ voice_input: boolean,
  * `voice_input`, what opens the spoken conversation
  * (ai-feature-availability-2026-10-27.md).
  */
-speech_output: boolean, };
+speech_output: boolean, 
+/**
+ * Whether the call can be a full-duplex dialogue with a speech-to-speech model
+ * (AI-Router serves `dialogue` and the setting is on): the call then needs neither
+ * `voice_input` nor `speech_output` (voice-call-dialogue-2026-11-21.md).
+ */
+dialogue: boolean, };
 
 export type VoiceTranscript = { text: string, 
 /**

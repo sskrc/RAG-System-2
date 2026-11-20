@@ -84,6 +84,10 @@ pub struct AiStatus {
     /// `voice_input`, what opens the spoken conversation
     /// (ai-feature-availability-2026-10-27.md).
     pub speech_output: bool,
+    /// Whether the call can be a full-duplex dialogue with a speech-to-speech model
+    /// (AI-Router serves `dialogue` and the setting is on): the call then needs neither
+    /// `voice_input` nor `speech_output` (voice-call-dialogue-2026-11-21.md).
+    pub dialogue: bool,
 }
 
 #[derive(Debug, Serialize)]

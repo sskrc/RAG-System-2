@@ -344,7 +344,29 @@
                 "thinking": "Thinking",
                 "speaking": "Reading the answer"
             },
-            "voice": "Voice for reading aloud"
+            "voice": "Voice for reading aloud",
+            "dialogue": {
+                "connecting": "Connecting…",
+                "live": "On the call. Go ahead and talk.",
+                "note": "In this call your voice is not turned into text, and tools and file search are not used.",
+                "rowLabel": "Voice call (dialogue model)",
+                "failures": {
+                    "busy": "The dialogue model is busy. Wait a moment and call again.",
+                    "model_down": "The dialogue model is not available now.",
+                    "no_voice": "The dialogue model has no voice set. Tell an administrator.",
+                    "not_allowed": "This token may not use voice dialogue (AI-Router's token policy).",
+                    "engine_failed": "The call with the dialogue model failed.",
+                    "timeout": "The dialogue model did not answer in time.",
+                    "invalid": "The call request was not valid.",
+                    "unauthorized": "Could not reach the dialogue model. Tell an administrator.",
+                    "microphone": "Could not use the microphone. Check the browser's microphone permission.",
+                    "unsupported": "This browser cannot hold a dialogue call (it needs 24 kHz audio and a secure connection).",
+                    "unreachable": "The call was cut off.",
+                    "unavailable": "The dialogue call is not available now.",
+                    "time_limit": "The call reached its time limit and ended.",
+                    "idle": "No voice was heard, so the call ended."
+                }
+            }
         },
         "voice": {
             "hold": "Hold to record your voice",

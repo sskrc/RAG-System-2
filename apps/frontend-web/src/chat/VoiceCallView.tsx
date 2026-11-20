@@ -7,6 +7,7 @@ import type { ChatModelOption, Message, ThinkingChoice } from './chatTypes';
 import type { LiveShare, ShareSource } from './useLiveShare';
 import { SHARE_FRAME_INTERVAL_MS } from './useLiveShare';
 import type { VoiceConversation } from './useVoiceConversation';
+import type { DialogueCallHandle } from './useDialogueCall';
 import ChatModelMenu from './ChatModelMenu';
 import { ComposerBar, ComposerFrame, ComposerNotice, ComposerShell, ComposerSpacer } from './ComposerFrame';
 import SelectMenu from './ui/SelectMenu';
@@ -28,6 +29,8 @@ interface VoiceCallViewProps {
     messages: readonly Message[];
     /** Why the last thing did not work (the microphone, the camera, the words). */
     notice: string | null;
+    /** The call is the dialogue with the model itself (voice-call-dialogue-2026-11-21.md): this is shown instead of the rest. */
+    dialogue?: DialogueCallHandle;
 }
 
 /** The last line of the conversation as the screen shows it: the answer as it is read, or the words that were sent. */
@@ -49,7 +52,7 @@ const captionOf = (messages: readonly Message[]): { text: string; mine: boolean 
  * send button that opened it was, the end. Only what the user shares is
  * shown, so when the camera or the screen is on it fills the stage.
  */
-const VoiceCallView: React.FC<VoiceCallViewProps> = ({
+const PipelineCall: React.FC<Omit<VoiceCallViewProps, 'dialogue'>> = ({
     conversation,
     liveShare,
     loading,
@@ -157,5 +160,82 @@ const VoiceCallView: React.FC<VoiceCallViewProps> = ({
         </section>
     );
 };
+
+interface DialogueCallProps {
+    dialogue: DialogueCallHandle;
+    /** Why the last thing did not work (the microphone, the server). */
+    notice: string | null;
+}
+
+/**
+ * The call when it is a dialogue with the model itself (voice-call-dialogue-2026-11-21.md). It takes
+ * the place of the thread as the pipeline's call does (`VoiceCallView`) and borrows its look: the glow
+ * and the caption. The caption is what the model says, as it says it (the user's own words are not
+ * written: the model hears and answers by voice, and that is all). There is no camera or screen and no
+ * thinking menu, since the model sees no picture and does not think in steps; one line says what this
+ * mode does not do. While AI-Router keeps the call waiting, the line says what for, in the words of
+ * the chat's other waits.
+ */
+const DialogueCall: React.FC<DialogueCallProps> = ({ dialogue, notice }) => {
+    const { t } = useTranslation();
+    const { phase, stage, ahead } = dialogue;
+    const status = (() => {
+        switch (phase) {
+            case 'connecting':
+                return t('chat.voiceChat.dialogue.connecting');
+            case 'waiting':
+                return stage === 'queue' || stage === 'slot'
+                    ? (ahead > 0 ? t('chat.progress.waitQueuedAhead', { ahead }) : t('chat.progress.waitQueued'))
+                    : t('chat.progress.waitQueued');
+            case 'loading':
+                return t('chat.progress.waitLoading');
+            case 'live':
+                return t('chat.voiceChat.dialogue.live');
+            default:
+                return null;
+        }
+    })();
+    // The glow moves while the call is being made ready, and rests while it is on.
+    const orbPhase = phase === 'live' ? 'listening' : 'thinking';
+
+    return (
+        <section className={styles.call} aria-label={t('chat.voiceChat.title')}>
+            <div className={styles.stage} data-sharing="off">
+                <div className={styles.presence}>
+                    <div className={styles.orb} data-phase={orbPhase} aria-hidden="true" />
+                    {dialogue.words && <p className={styles.caption}>{dialogue.words}</p>}
+                </div>
+            </div>
+
+            <ComposerFrame>
+                <ComposerShell>
+                    <p className={styles.phase} role="status">
+                        {status}
+                    </p>
+                    <p className={styles.phase}>{t('chat.voiceChat.dialogue.note')}</p>
+                    <ComposerBar>
+                        <ComposerSpacer />
+                        <button
+                            type="button"
+                            className={`${controls.sendButton} ${controls.sendButtonStop}`}
+                            onClick={dialogue.toggle}
+                            aria-label={t('chat.voiceChat.end')}
+                            title={t('chat.voiceChat.offHint')}
+                        >
+                            <PhoneOff size={16} aria-hidden="true" />
+                        </button>
+                    </ComposerBar>
+                </ComposerShell>
+                {notice && <ComposerNotice>{notice}</ComposerNotice>}
+            </ComposerFrame>
+        </section>
+    );
+};
+
+
+/** The call on screen: the transcribe, chat and read-aloud one, or (when `dialogue` is given) the dialogue with the model. */
+const VoiceCallView: React.FC<VoiceCallViewProps> = ({ dialogue, ...pipeline }) => (
+    dialogue ? <DialogueCall dialogue={dialogue} notice={pipeline.notice} /> : <PipelineCall {...pipeline} />
+);
 
 export default VoiceCallView;

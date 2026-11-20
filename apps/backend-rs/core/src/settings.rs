@@ -307,6 +307,25 @@ fn between(value: u64, min: u64, max: u64) -> Result<(), Invalid> {
     }
 }
 
+/// A text of the dialogue's card: at most 1,000 characters (what haru-server takes).
+fn card_text(value: &str) -> Result<(), Invalid> {
+    card_text_at_most(value, 1_000)
+}
+
+fn card_text_at_most(value: &str, max: usize) -> Result<(), Invalid> {
+    if value.chars().count() > max {
+        return Err(Invalid::Malformed);
+    }
+    Ok(())
+}
+
+fn one_of_or_empty(value: &str, names: &[&str]) -> Result<(), Invalid> {
+    if value.is_empty() || names.contains(&value) {
+        return Ok(());
+    }
+    Err(Invalid::Malformed)
+}
+
 fn required(value: &str) -> Result<(), Invalid> {
     if value.trim().is_empty() {
         Err(Invalid::Required)
@@ -655,6 +674,20 @@ settings! {
     ai_chat_engine_files_total_mb: u64 = 10 * 1024, env("AI_CHAT_ENGINE_FILES_TOTAL_MB"), [], check(|value| at_least(*value, 1));
     ai_chat_engine_file_max_mb: u64 = 512, env("AI_CHAT_ENGINE_FILE_MAX_MB"), [], check(|value| at_least(*value, 1));
     ai_chat_engine_files_ttl_seconds: u64 = 24 * 60 * 60, env("AI_CHAT_ENGINE_FILES_TTL_SECONDS"), [], check(|value| at_least(*value, 60));
+    /// The call mode's full-duplex dialogue (`GET /api/fs/ai/chat/sessions/:id/dialogue`,
+    /// voice-call-dialogue-2026-11-21.md): when AI-Router serves the `dialogue` kind (haru-server's
+    /// Haru-4B), the call talks to that model directly; off, or with no such row, the call is the
+    /// transcription, chat and speech one. The rest is the model's card (the upstream
+    /// `render_card`'s fields; a text is at most 1,000 characters). `ai_chat_dialogue_voice`: a
+    /// voice of the engine's configuration, empty for its default.
+    ai_chat_dialogue_enabled: bool = true, env("AI_CHAT_DIALOGUE_ENABLED"), [];
+    ai_chat_dialogue_persona: String = "あなたは親しみやすく、聞き上手な話し相手です。相手の話に相づちを打ちながら、短く自然な言葉で答えます。".to_string(), env("AI_CHAT_DIALOGUE_PERSONA"), [], check(|value| card_text(value));
+    ai_chat_dialogue_name: String = "ハル".to_string(), env("AI_CHAT_DIALOGUE_NAME"), [], check(|value| card_text(value));
+    ai_chat_dialogue_gender: String = "female".to_string(), env("AI_CHAT_DIALOGUE_GENDER"), [], check(|value| one_of_or_empty(value, &["female", "male"]));
+    ai_chat_dialogue_backchannel: String = "mid".to_string(), env("AI_CHAT_DIALOGUE_BACKCHANNEL"), [], check(|value| one_of_or_empty(value, &["low", "mid", "high"]));
+    ai_chat_dialogue_relationship: String = "友人".to_string(), env("AI_CHAT_DIALOGUE_RELATIONSHIP"), [], check(|value| card_text(value));
+    ai_chat_dialogue_situation: String = "気軽な雑談".to_string(), env("AI_CHAT_DIALOGUE_SITUATION"), [], check(|value| card_text(value));
+    ai_chat_dialogue_voice: String = String::new(), env("AI_CHAT_DIALOGUE_VOICE"), [], check(|value| card_text_at_most(value, 64));
     ai_processing_enabled: bool = true, env("FS_AI_PROCESSING_ENABLED"), [Public];
     image_ai_processing_enabled: bool = true, env("FS_IMAGE_AI_PROCESSING_ENABLED"), [];
     yomitoku_ocr_enabled: bool = true, env("FS_YOMITOKU_OCR_ENABLED"), [];

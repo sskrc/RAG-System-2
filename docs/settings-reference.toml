@@ -357,6 +357,30 @@
 ## 1 人の利用者がチャットのターンを同時に走らせる数の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
 #AI_CHAT_MAX_TURNS_PER_USER = "3"
 
+## チャットの通話で、AI-Router が dialogue (全二重の音声対話。haru-server の Haru-4B) を出すときは、文字起こし・チャット・読み上げの代わりにそのモデルと直接話す。false なら今までの通話のまま (AI のモデルは入れない)
+#AI_CHAT_DIALOGUE_ENABLED = "true"
+
+## 対話モードのモデルへのカード: 人格 (1,000 文字まで)
+#AI_CHAT_DIALOGUE_PERSONA = "あなたは親しみやすく、聞き上手な話し相手です。相手の話に相づちを打ちながら、短く自然な言葉で答えます。"
+
+## 対話モードのモデルへのカード: 名前
+#AI_CHAT_DIALOGUE_NAME = "ハル"
+
+## 対話モードのモデルへのカード: 性別 (female / male。空で指定しない)
+#AI_CHAT_DIALOGUE_GENDER = "female"
+
+## 対話モードのモデルへのカード: 相づちの多さ (low / mid / high。空で指定しない)
+#AI_CHAT_DIALOGUE_BACKCHANNEL = "mid"
+
+## 対話モードのモデルへのカード: 相手との関係
+#AI_CHAT_DIALOGUE_RELATIONSHIP = "友人"
+
+## 対話モードのモデルへのカード: 場面
+#AI_CHAT_DIALOGUE_SITUATION = "気軽な雑談"
+
+## 対話モードの声 (haru-server の設定にある声の名前。空で既定の声)
+#AI_CHAT_DIALOGUE_VOICE = ""
+
 ## チャットの run_code (モデルの Python をコンテナで動かす) を出すか。true でも、この機械のサンドボックスの仲立ち (sandbox broker) が実行できると答えるときだけ出る
 #AI_CHAT_CODE_SANDBOX = "true"
 

@@ -156,6 +156,13 @@ export interface ChatTransport {
      */
     transcribe(recording: Blob, filename: string, signal?: AbortSignal, onWords?: (words: string) => void): Promise<VoiceTranscript>;
 
+    /**
+     * Where the dialogue call's WebSocket of the conversation `sessionId` is (`ws:` or `wss:`; the app's own
+     * origin). Asked only when the status says the call can be a dialogue (`AiStatus.dialogue`); an app
+     * that has no such door leaves it out (voice-call-dialogue-2026-11-21.md).
+     */
+    dialogueSocketUrl?(sessionId: string): string;
+
     // Settings and state.
     getPreferences(): Promise<ChatPreferences>;
     /** Save the user's instructions to the chat; the answer is what the server kept. */

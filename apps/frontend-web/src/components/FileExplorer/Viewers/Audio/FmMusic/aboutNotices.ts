@@ -139,7 +139,7 @@ function commitHref(repoHref: string | null, commit: string): string | null {
 }
 
 /** Where the server offers the source bundle (scripts/fm-audio/fm_audio.py SOURCE_OFFER_PATH): the one path a link is made to. */
-export const SOURCE_OFFER_PATH = '/libs/fm-audio-sources.tar.gz';
+const SOURCE_OFFER_PATH = '/libs/fm-audio-sources.tar.gz';
 
 function parseUpstream(id: string, raw: unknown, digests: BundleDigests, language: 'ja' | 'en', engineId: string): AboutUpstream | null {
     if (!isRecord(raw)) return null;

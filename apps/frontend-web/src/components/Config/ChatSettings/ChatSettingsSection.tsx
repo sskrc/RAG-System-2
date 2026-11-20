@@ -26,6 +26,13 @@ const NUMBERS: Keys<number>[] = [
     'ai_chat_engine_files_total_mb', 'ai_chat_engine_file_max_mb', 'ai_chat_engine_files_ttl_seconds',
 ];
 
+/** The dialogue mode's card (voice-call-dialogue-2026-11-21.md): one-line texts, then the two with a fixed set of values. */
+const DIALOGUE_TEXTS: Keys<string>[] = ['ai_chat_dialogue_name', 'ai_chat_dialogue_relationship', 'ai_chat_dialogue_situation', 'ai_chat_dialogue_voice'];
+const DIALOGUE_CHOICES: { key: Keys<string>; values: string[] }[] = [
+    { key: 'ai_chat_dialogue_gender', values: ['female', 'male'] },
+    { key: 'ai_chat_dialogue_backchannel', values: ['low', 'mid', 'high'] },
+];
+
 const LISTS: Keys<string[]>[] = ['ai_chat_mcp_enabled', 'ai_chat_mcp_roots'];
 
 /** Where the chat's tools and connections are set (ai-chat-settings-ui-2026-11-20.md). */
@@ -55,6 +62,39 @@ const ChatSettingsSection: React.FC<{
                             <input type="checkbox" name={key} checked={config[key]} onChange={(e) => set(key, e.target.checked)} />
                             {t(`settings.chat.rows.${key}`)}
                         </label>
+                    ))}
+                </div>
+            </div>
+
+            <div className={styles.part}>
+                <div className={styles.partHead}>
+                    <h4 className={styles.partTitle}>{t('settings.chat.dialogue.title')}</h4>
+                    <p className={styles.lead}>{t('settings.chat.dialogue.lead')}</p>
+                </div>
+                <div className={`glass ${styles.fields}`}>
+                    <label className={styles.check}>
+                        <input type="checkbox" name="ai_chat_dialogue_enabled" checked={config.ai_chat_dialogue_enabled} onChange={(e) => set('ai_chat_dialogue_enabled', e.target.checked)} />
+                        {t('settings.chat.rows.ai_chat_dialogue_enabled')}
+                    </label>
+                    <div className={styles.field}>
+                        <label className="ui-field-label" htmlFor="chat-ai_chat_dialogue_persona">{t('settings.chat.rows.ai_chat_dialogue_persona')}</label>
+                        <textarea id="chat-ai_chat_dialogue_persona" className="glass-input" rows={3} maxLength={1000} value={config.ai_chat_dialogue_persona}
+                            onChange={(e) => set('ai_chat_dialogue_persona', e.target.value)} />
+                    </div>
+                    {DIALOGUE_TEXTS.map((key) => (
+                        <div key={key} className={styles.field}>
+                            <label className="ui-field-label" htmlFor={`chat-${key}`}>{t(`settings.chat.rows.${key}`)}</label>
+                            <input id={`chat-${key}`} type="text" className="glass-input" autoComplete="off" maxLength={key === 'ai_chat_dialogue_voice' ? 64 : 1000} value={config[key]} onChange={(e) => set(key, e.target.value)} />
+                        </div>
+                    ))}
+                    {DIALOGUE_CHOICES.map(({ key, values }) => (
+                        <div key={key} className={styles.field}>
+                            <label className="ui-field-label" htmlFor={`chat-${key}`}>{t(`settings.chat.rows.${key}`)}</label>
+                            <select id={`chat-${key}`} className="glass-input" value={config[key]} onChange={(e) => set(key, e.target.value)}>
+                                <option value="">{t('settings.chat.dialogue.options.unset')}</option>
+                                {values.map((value) => <option key={value} value={value}>{t(`settings.chat.dialogue.options.${value}`)}</option>)}
+                            </select>
+                        </div>
                     ))}
                 </div>
             </div>

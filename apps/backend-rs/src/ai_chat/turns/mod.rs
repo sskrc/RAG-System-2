@@ -386,11 +386,11 @@ mod guards {
     }
 
     /// Outside the turn engine, the chat's own code asks AI-Router for its own
-    /// services alone (voice input, a picture's words), in a user's name
+    /// services alone (voice input, the call's dialogue, a picture's words), in a user's name
     /// (`router_line`): never a client of the app's own, which names no one.
     #[test]
     fn the_chat_outside_the_engine_asks_ai_router_in_a_users_name() {
-        let found = production_hits(r"ai_router_client|router_line\(|\brouter_client\(|\bRouterClient::of\(|\bclients\.ai\b|\bClients::ai_with\b", &["src/ai_chat/voice.rs", "src/ai_chat/router_vision.rs", "src/ai_chat/router_user.rs"]);
+        let found = production_hits(r"ai_router_client|router_line\(|\brouter_client\(|\bRouterClient::of\(|\bclients\.ai\b|\bClients::ai_with\b", &["src/ai_chat/voice.rs", "src/ai_chat/dialogue.rs", "src/ai_chat/router_vision.rs", "src/ai_chat/router_user.rs"]);
         let in_chat: Vec<&String> = found.iter().filter(|hit| hit.starts_with("src/ai_chat/") && !hit.starts_with("src/ai_chat/turns/")).collect();
         assert!(in_chat.is_empty(), "{in_chat:?}");
         let made = production_hits(r"\brouter_client_for\(", &[]);

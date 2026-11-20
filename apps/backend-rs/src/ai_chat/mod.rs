@@ -156,6 +156,7 @@ pub(crate) mod turns;
 mod uploads;
 mod util;
 mod voice;
+mod dialogue;
 
 use attachments::*;
 use browser_host::{BrowserTool, BrowserLink};
@@ -196,6 +197,7 @@ use tools::*;
 use turn_context::{place_in_storage, selected_folder};
 use uploads::*;
 pub(crate) use uploads::{receive_upload, run_staged_upload_sweeper, upload_status, UploadRefusal};
+pub(crate) use dialogue::{bind_to_login, reserve_dialogue, run_dialogue, DialogueRefusal, DialogueTicket, Wire as DialogueWire};
 pub(crate) use voice::{transcribe_stream, VoiceEvent, VoiceRefusal, MAX_VOICE_BYTES};
 use util::*;
 use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_text};

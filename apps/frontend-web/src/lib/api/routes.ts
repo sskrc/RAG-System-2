@@ -178,6 +178,8 @@ export const routes = {
     aiChatAttachmentSave: fs('ai/chat/sessions/:session_id/attachments/:attachment_id/save', 'POST'),
     /** The words a camera frame left in a message, deleted (chat-camera-text-2026-10-30.md). */
     aiChatCameraWords: fs('ai/chat/sessions/:session_id/attachments/:attachment_id/camera-words', 'DELETE'),
+    /** The call's full-duplex dialogue with a speech-to-speech model: a WebSocket (voice-call-dialogue-2026-11-21.md). */
+    aiChatDialogue: fs('ai/chat/sessions/:session_id/dialogue', 'GET'),
     /** Audio / video for the next message, streamed ahead of it. */
     aiChatUploads: fs('ai/chat/uploads', 'POST'),
     aiChatTranscribe: fs('ai/chat/transcribe', 'POST'),

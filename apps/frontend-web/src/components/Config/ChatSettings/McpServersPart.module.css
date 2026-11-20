@@ -88,6 +88,6 @@
   color: var(--text-secondary);
 }
 
-.detail summary {
+.detailSummary {
   cursor: pointer;
 }

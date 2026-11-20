@@ -21,6 +21,7 @@ pub mod ai_chat_view;
 pub mod auth;
 pub mod branding;
 pub mod browser_wisp;
+pub mod ai_chat_dialogue;
 pub mod collabora;
 pub mod config;
 pub mod db;
@@ -676,6 +677,11 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         )
         .route("/api/fs/ai/status", get(ai_chat::status))
         .route("/api/fs/ai/browser/wisp/", browser_wisp::route())
+        // The call's full-duplex dialogue with a speech-to-speech model (voice-call-dialogue-2026-11-21.md).
+        .route(
+            "/api/fs/ai/chat/sessions/:session_id/dialogue",
+            get(ai_chat_dialogue::connect).layer(axum::middleware::from_fn(util::require_same_origin)),
+        )
         .route("/api/fs/ai/chat/capabilities", get(ai_chat::capabilities))
         .route("/api/fs/ai/chat/engine", get(ai_chat::engine_status))
         .route("/api/fs/ai/embedding/reindex", post(embedding_index::reindex))

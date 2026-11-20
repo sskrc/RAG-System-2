@@ -657,6 +657,15 @@ SEARCH/REPLACE 形式、または `search` / `replace` で部分置換します�
 メッセージを編集しても、音声・動画の添付は入力欄に戻りません。もう一度添付してください。
 
 
+## 通話の対話モード (全二重の音声対話)
+
+チャットの通話の画面 (音声会話) は 2 つある。今までの、文字起こし → チャット → 読み上げの通話と、AI-Router が `dialogue` の種類を出すときの、全二重の speech-to-speech のモデル (Haru-4B、AI-Router の行の engine は `haru-server`) と直接話す対話モードである。後者は `/api/fs/ai/status` の `dialogue` が true のとき (設定 `ai_chat_dialogue_enabled` が true で、AI-Router が出しているとき) だけ、通話のボタンが開く。false なら前者のまま、何も変わらない。方針と変えたことは `voice-call-dialogue-2026-11-21.md` (plan・prs)。AI-Router 側は `dialogue-haru-2026-11-21.md` と `haru-server.md`、モデルを動かす先は `sskrc/haru-server`。
+
+- 経路は `GET /api/fs/ai/chat/sessions/:session_id/dialogue` (WebSocket、同じオリジンだけ・会話の持ち主だけ・1 人 1 本)。fs は中継であって汎用の proxy ではない。ブラウザの最初のメッセージは `{"type":"start","language":"ja"}` だけで、モデルへの `card` (人格・名前・性別・相づち・関係・場面) と声は設定 `ai_chat_dialogue_*` から fs が作る。チャットのシステムプロンプトや道具の文は渡さない。
+- 音声は 1 メッセージ = 1 枠 (PCM16 little-endian・mono・24,000 Hz・3,200 サンプル = 6,400 バイト) で両方向。ブラウザの AudioWorklet が枠に切る。制御は JSON (`wait` / `ready` / `text` / `error` / `end`)。fs は枠の長さを検め、AI-Router の言うことをそのまま流す。
+- この通話には、利用者の声の文字起こしも、カメラも、考えるステップも、道具も RAG も無い。画面にそう 1 行出る。
+- 終わると、モデルの文字をつなげたものが会話に 1 つの答えとして残る (`row_id` は `dialogue`。前に隠しの「(音声通話)」のユーザーの行が付くので、次のターンの履歴は組になる)。利用者の声は残らない。何も言わなければ何も残らない。
+
 ## ツールとストレージの境界
 
 ファイルに触れるツールは backend のプロセスの中で動き、Web の API の処理と同じ関数で path を解決し、権限を確かめ、書き込みます。

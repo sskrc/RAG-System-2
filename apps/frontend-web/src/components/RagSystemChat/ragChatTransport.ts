@@ -147,6 +147,13 @@ export const ragChatTransport: ChatTransport = {
     attachmentUrl: (attachmentId, sessionId) => apiUrl(routes.aiChatAttachment, { session_id: sessionId, attachment_id: attachmentId }),
     attachmentPreviewUrl: (attachmentId, sessionId) => `${apiUrl(routes.aiChatAttachment, { session_id: sessionId, attachment_id: attachmentId })}?preview=1`,
 
+    // The call's dialogue: the same origin's socket (the server refuses any other page).
+    dialogueSocketUrl: (sessionId) => {
+        const url = new URL(apiUrl(routes.aiChatDialogue, { session_id: sessionId }), window.location.href);
+        url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+        return url.toString();
+    },
+
     // The id of a file a job made is the file's uuid (`chatJobOf`).
     fileUrl: (id) => apiUrl(routes.file, { uuid: id }),
 

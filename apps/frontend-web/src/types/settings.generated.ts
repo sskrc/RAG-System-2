@@ -234,7 +234,16 @@ ai_chat_sandbox_broker: string, ai_chat_sandbox_timeout_seconds: number, ai_chat
  * The files the turn engine keeps for a conversation's tools: the whole
  * store (MiB), one file (MiB) and how long a file is kept (seconds).
  */
-ai_chat_engine_files_total_mb: number, ai_chat_engine_file_max_mb: number, ai_chat_engine_files_ttl_seconds: number, ai_processing_enabled: boolean, image_ai_processing_enabled: boolean, yomitoku_ocr_enabled: boolean, whisper_transcription_enabled: boolean, 
+ai_chat_engine_files_total_mb: number, ai_chat_engine_file_max_mb: number, ai_chat_engine_files_ttl_seconds: number, 
+/**
+ * The call mode's full-duplex dialogue (`GET /api/fs/ai/chat/sessions/:id/dialogue`,
+ * voice-call-dialogue-2026-11-21.md): when AI-Router serves the `dialogue` kind (haru-server's
+ * Haru-4B), the call talks to that model directly; off, or with no such row, the call is the
+ * transcription, chat and speech one. The rest is the model's card (the upstream
+ * `render_card`'s fields; a text is at most 1,000 characters). `ai_chat_dialogue_voice`: a
+ * voice of the engine's configuration, empty for its default.
+ */
+ai_chat_dialogue_enabled: boolean, ai_chat_dialogue_persona: string, ai_chat_dialogue_name: string, ai_chat_dialogue_gender: string, ai_chat_dialogue_backchannel: string, ai_chat_dialogue_relationship: string, ai_chat_dialogue_situation: string, ai_chat_dialogue_voice: string, ai_processing_enabled: boolean, image_ai_processing_enabled: boolean, yomitoku_ocr_enabled: boolean, whisper_transcription_enabled: boolean, 
 /**
  * Which operations of the mount are written to the audit log.
  */
@@ -465,6 +474,14 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_engine_files_total_mb": 10240,
   "ai_chat_engine_file_max_mb": 512,
   "ai_chat_engine_files_ttl_seconds": 86400,
+  "ai_chat_dialogue_enabled": true,
+  "ai_chat_dialogue_persona": "あなたは親しみやすく、聞き上手な話し相手です。相手の話に相づちを打ちながら、短く自然な言葉で答えます。",
+  "ai_chat_dialogue_name": "ハル",
+  "ai_chat_dialogue_gender": "female",
+  "ai_chat_dialogue_backchannel": "mid",
+  "ai_chat_dialogue_relationship": "友人",
+  "ai_chat_dialogue_situation": "気軽な雑談",
+  "ai_chat_dialogue_voice": "",
   "ai_processing_enabled": true,
   "image_ai_processing_enabled": true,
   "yomitoku_ocr_enabled": true,
