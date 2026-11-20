@@ -18,6 +18,7 @@ import { looksLikeMdx, MDX_SONG_MAX } from './mdxSniff';
 import { looksLikeMuc, MUC_SONG_MAX } from './mucText';
 import { looksLikePmd, PMD_SONG_MAX } from './pmdSniff';
 import { looksLikeSyx, SYX_FILE_MAX } from './syxSniff';
+import { DMP_FILE_MAX, looksLikeDmp, looksLikeOpm, looksLikeTfi, looksLikeY12, OPM_FILE_MAX, TFI_FILE_BYTES, Y12_FILE_BYTES } from './voiceFileSniff';
 
 /** A file the song may name, and where the engine takes it (PMD: slot 0 the ADPCM bank, 1 and 2 the PPZ8's two PCM banks). */
 export interface CompanionSlotRule {
@@ -169,6 +170,48 @@ export const FM_ENGINES: readonly FmEngineRow[] = [
         maxSongBytes: SYX_FILE_MAX,
         companionSlots: [],
         load: () => import('./syxEngineView').then((module) => module.tx81zEngineView),
+    },
+    // The files of FM voices (F11): no engine, nothing is played; the screen reads the file (FmVoiceFileViewer). None of the four has a mark inside, so each is taken by the layout
+    // its format fixes (voiceFileSniff.ts): `.dmp` is a Windows memory dump too, and a `.tfi` or `.y12` of another length is another file.
+    {
+        id: 'voice-opm',
+        noticesId: 'voice-files',
+        extensions: [],
+        sharedExtensions: ['opm'],
+        sniff: (head) => looksLikeOpm(head),
+        maxSongBytes: OPM_FILE_MAX,
+        companionSlots: [],
+        load: () => import('./voiceFileView').then((module) => module.voiceFileViews.opm),
+    },
+    {
+        id: 'voice-tfi',
+        noticesId: 'voice-files',
+        extensions: [],
+        sharedExtensions: ['tfi'],
+        sniff: (head) => looksLikeTfi(head),
+        maxSongBytes: TFI_FILE_BYTES,
+        companionSlots: [],
+        load: () => import('./voiceFileView').then((module) => module.voiceFileViews.tfi),
+    },
+    {
+        id: 'voice-dmp',
+        noticesId: 'voice-files',
+        extensions: [],
+        sharedExtensions: ['dmp'],
+        sniff: (head) => looksLikeDmp(head),
+        maxSongBytes: DMP_FILE_MAX,
+        companionSlots: [],
+        load: () => import('./voiceFileView').then((module) => module.voiceFileViews.dmp),
+    },
+    {
+        id: 'voice-y12',
+        noticesId: 'voice-files',
+        extensions: [],
+        sharedExtensions: ['y12'],
+        sniff: (head) => looksLikeY12(head),
+        maxSongBytes: Y12_FILE_BYTES,
+        companionSlots: [],
+        load: () => import('./voiceFileView').then((module) => module.voiceFileViews.y12),
     },
     {
         id: 'muc',

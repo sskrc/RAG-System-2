@@ -785,6 +785,37 @@
             "approximate6": "The voices are played by msfa, a model of the DX7: the sound is close to the machine's, not the same.",
             "approximate4": "The voices are played on a model of the YM2414 (the chip of the TX81Z and DX11). Key velocity sensitivity, the LFO's delay and some other settings are approximated, and the DX21's and the DX100's voices are read as the TX81Z's."
         },
+        "fmVoiceFiles": {
+            "error": {
+                "size": "This file is not the size of a voice file of this kind.",
+                "format": "This file is not laid out as a voice file of this kind.",
+                "unsupported": "This DefleMask preset is not an FM instrument of four operators (it is another system's, or a macro instrument): there is no operator to show.",
+                "empty": "This file has no voice that could be read."
+            },
+            "problems": "What was not as it should be in the file",
+            "problem": {
+                "tooManyVoices": "The file has more voices than the viewer takes; the rest was not read.",
+                "incomplete": "The voice at line {{line}} lacks one of its lines (LFO, CH, M1, C1, M2, C2); it was not read.",
+                "orphanLine": "Lines before the first voice (from line {{line}}) were skipped.",
+                "duplicateLine": "The line {{line}} repeats a line of its voice; the later one was taken.",
+                "longLine": "The line {{line}} is very long; only the start of it was read.",
+                "shortLine": "The line {{line}} has fewer numbers than it should; the missing ones are 0."
+            },
+            "voiceList": "Voices",
+            "unnamed": "(no name)",
+            "voice": "Voice",
+            "chip": "Chip",
+            "warnings": "{{count}} fields were outside their range and were brought into it: {{fields}}",
+            "algorithmLabel": "Algorithm {{n}}",
+            "diagramNote": "OP1 to OP4 are the operators in the order of the file.",
+            "diagramNoteOpm": "OP1 to OP4 are M1, C1, M2 and C2 (the YM2151's registers have them in the order M1, M2, C1, C2).",
+            "orderUnknown": "The four blocks of this kind of file are named by their place: no description says which operator each is, so no algorithm is drawn.",
+            "detuneNote": "The detune is read as 0 to 7 with 3 meaning none (the TFM Music Maker files say so; the DefleMask specification does not).",
+            "envelopes": "Envelopes",
+            "envelopeLabel": "Envelope of {{op}}",
+            "envelopeNote": "A schematic of the parameters, not of the sound: the widths are not times (a segment is wider the slower its rate), the heights are linear, and the dashed line is where the key is let go.",
+            "displayOnly": "This screen shows the voice and does not play it."
+        },
         "fmMusic": {
             "channels": "Channels",
             "mute": "Mute {{channel}}",

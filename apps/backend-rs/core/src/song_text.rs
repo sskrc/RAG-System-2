@@ -316,6 +316,84 @@ pub fn syx_voice_names(head: &[u8]) -> Option<(SyxFamily, Vec<[u8; SYX_NAME_BYTE
     Some((family, names))
 }
 
+// ---- FM voice files (`.opm`, `.tfi`, `.dmp`, `.y12`): one voice (a bank, for `.opm`) of the OPM or the OPN family, told from the other files that share the extension by what each is.
+//
+// The sniffs are the browser's (`voiceFileSniff.ts` of the FM viewer), which these must agree with (fm-music-viewer-f11-2026-11-20.md). None has a mark inside, so each says
+// what the format's own layout fixes: its length where it has one (`.tfi` is 42 bytes, `.y12` 128, `.dmp` 50 or 51: a longer file is not one), and every field inside the range
+// the format gives it. A `.dmp` of a macro instrument (Game Boy, NES, ...) has no operators: it is not claimed. A Windows minidump (`MDMP`) and any file whose first byte is over 11
+// are not a `.dmp` of DefleMask.
+
+/// The extensions of the FM voice files.
+pub const VOICE_FILE_EXTENSIONS: [&str; 4] = ["opm", "tfi", "dmp", "y12"];
+
+/// A `.tfi` file is 42 bytes; a read of one more byte tells a longer file.
+pub const TFI_HEAD_BYTES: usize = 43;
+/// A `.y12` file is 128 bytes.
+pub const Y12_HEAD_BYTES: usize = 129;
+/// A `.dmp` of an FM instrument is 50 bytes (version 10) or 51 (versions 9 and 11).
+pub const DMP_HEAD_BYTES: usize = 52;
+/// How many first bytes the `.opm` sniff reads (the viewer judges a longer file by the same).
+pub const OPM_HEAD_BYTES: usize = 64 * 1024;
+
+/// One operator's bytes in the order MULT TL AR D1R D1L RR AM RS DT D2R SSG-EG (a `.dmp`'s), checked against each field's range. The YM2151's DT byte is DT (0 to 7) and DT2 (0 to 3) << 4.
+fn dmp_operator_ok(op: &[u8], arcade: bool) -> bool {
+    let dt_ok = if arcade { op[8] & 15 <= 7 && op[8] >> 4 <= 3 } else { op[8] <= 7 };
+    op.len() == 11 && op[0] <= 15 && op[1] <= 127 && op[2] <= 31 && op[3] <= 31 && op[4] <= 15 && op[5] <= 15 && op[6] <= 1 && op[7] <= 3 && dt_ok && op[9] <= 31 && op[10] <= 15
+}
+
+/// Whether the first bytes of a file are a DefleMask preset (`.dmp`) of a four-operator FM instrument (the YM2612's or the YM2151's): the version byte (9, 10 or 11), the
+/// system byte (version 11: 2 = Genesis, 8 = YM2151), the instrument mode (FM), the operator count (version 9: 4), and 4 + 44 bytes of fields in range. The length is the format's.
+pub fn looks_like_dmp(head: &[u8]) -> bool {
+    let (system, fields) = match (head.first(), head.len()) {
+        (Some(9), 51) if head[1] == 1 && head[2] == 1 => (2, 3),
+        (Some(10), 50) if head[1] == 1 => (2, 2),
+        (Some(11), 51) if matches!(head[1], 2 | 8) && head[2] == 1 => (head[1], 3),
+        _ => return false,
+    };
+    // LFO (FMS or PMS), FB, ALG, LFO2 (AMS)
+    let global = &head[fields..fields + 4];
+    if global[0] > 7 || global[1] > 7 || global[2] > 7 || global[3] > 3 {
+        return false;
+    }
+    head[fields + 4..].chunks(11).all(|op| dmp_operator_ok(op, system == 8))
+}
+
+/// Whether the first bytes of a file are a TFM Music Maker instrument (`.tfi`): 42 bytes, the algorithm and the feedback (0 to 7) and four operators of ten fields in range.
+pub fn looks_like_tfi(head: &[u8]) -> bool {
+    if head.len() != 42 || head[0] > 7 || head[1] > 7 {
+        return false;
+    }
+    head[2..].chunks(10).all(|op| op[0] <= 15 && op[1] <= 7 && op[2] <= 127 && op[3] <= 3 && op[4] <= 31 && op[5] <= 31 && op[6] <= 31 && op[7] <= 15 && op[8] <= 15 && op[9] <= 15)
+}
+
+/// Whether the first bytes of a file are a Gens KMod voice dump (`.y12`): 128 bytes, four blocks of 16 (the YM2612's registers of an operator, then 9 bytes the format does not use)
+/// and the algorithm and the feedback (0 to 7) after them.
+pub fn looks_like_y12(head: &[u8]) -> bool {
+    if head.len() != 128 || head[64] > 7 || head[65] > 7 {
+        return false;
+    }
+    // DT/MUL, TL (0 to 127), RS/AR (bit 5 unused), AM/D1R (bits 5 and 6 unused), D2R (0 to 31), SL/RR, SSG-EG (0 to 15)
+    head[..64].chunks(16).all(|op| op[1] <= 127 && op[2] & 0x20 == 0 && op[3] & 0x60 == 0 && op[4] <= 31 && op[6] <= 15)
+}
+
+/// Whether the first bytes of a file are a VOPM bank (`.opm`): a text with a line `@:`, a line `CH:` and the four operator lines `M1:` `C1:` `M2:` `C2:` (a line may start with spaces
+/// or tabs). A NUL byte is not text.
+pub fn looks_like_opm(head: &[u8]) -> bool {
+    if head.len() > OPM_HEAD_BYTES || head.contains(&0) {
+        return false;
+    }
+    let mut seen = [false; 6];
+    for line in head.split(|&byte| byte == b'\n' || byte == b'\r') {
+        let line = line.trim_ascii_start();
+        for (i, tag) in [&b"@:"[..], b"CH:", b"M1:", b"C1:", b"M2:", b"C2:"].into_iter().enumerate() {
+            if line.starts_with(tag) {
+                seen[i] = true;
+            }
+        }
+    }
+    seen.iter().all(|&found| found)
+}
+
 // ---- MUCOM88's MML (`.muc`): a text, told from the other texts that share the extension by what it is made of.
 //
 // The sniff is the browser's (`mucText.ts` of the FM viewer, `looksLikeMuc`), which this must agree with: a known tag line and a part line that
@@ -1362,5 +1440,106 @@ mod tests {
         // nothing a plain text or a short file has is a song, and a file that does not begin with the BSAVE byte is not one
         assert!(!looks_like_musica(b"") && !looks_like_musica(b"BGM: a title\n") && !looks_like_musica(&[0u8; 64]));
         assert!(!looks_like_musica(&[0xfe; 40]) && !looks_like_musica(&vec![0xfe; BGM_HEAD_BYTES]));
+    }
+
+    // ---- FM voice files (`voiceFileSniff.test.ts` holds the same examples: the two sniffs must agree)
+
+    /// A `.dmp` of version 11 for the Genesis: 51 bytes, every field in range.
+    fn dmp_v11() -> Vec<u8> {
+        let mut file = vec![11, 2, 1, 3, 5, 4, 2];
+        for _ in 0..4 {
+            file.extend_from_slice(&[1, 40, 31, 10, 4, 7, 0, 1, 3, 2, 0]);
+        }
+        file
+    }
+
+    fn tfi_file() -> Vec<u8> {
+        let mut file = vec![4, 5];
+        for _ in 0..4 {
+            file.extend_from_slice(&[1, 3, 30, 1, 31, 8, 2, 6, 4, 0]);
+        }
+        file
+    }
+
+    fn y12_file() -> Vec<u8> {
+        let mut file = Vec::new();
+        for _ in 0..4 {
+            file.extend_from_slice(&[0x31, 30, 0x5f, 0x88, 2, 0x46, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        }
+        file.extend_from_slice(&[4, 5]);
+        file.resize(128, 0);
+        file
+    }
+
+    #[test]
+    fn voice_files_are_told_by_their_layout() {
+        let dmp = dmp_v11();
+        assert_eq!(dmp.len(), 51);
+        assert!(looks_like_dmp(&dmp));
+        // version 10 (no system byte, 50 bytes) and version 9 (an operator count)
+        let mut v10 = vec![10, 1, 3, 5, 4, 2];
+        v10.extend_from_slice(&dmp[7..]);
+        assert!(looks_like_dmp(&v10) && v10.len() == 50);
+        let mut v9 = vec![9, 1, 1];
+        v9.extend_from_slice(&dmp[3..]);
+        assert!(looks_like_dmp(&v9) && v9.len() == 51);
+        // YM2151: the DT byte carries DT2 in its high nibble
+        let mut arcade = dmp.clone();
+        arcade[1] = 8;
+        arcade[7 + 8] = 0x23;
+        assert!(looks_like_dmp(&arcade));
+        arcade[7 + 8] = 0x43;
+        assert!(!looks_like_dmp(&arcade));
+        arcade[7 + 8] = 0x2f;
+        assert!(!looks_like_dmp(&arcade), "DT of 15");
+        // not an FM instrument of four operators, not the format's length, a field out of range, a minidump
+        let mut other = dmp.clone();
+        other[1] = 3;
+        assert!(!looks_like_dmp(&other), "SMS");
+        other = dmp.clone();
+        other[2] = 0;
+        assert!(!looks_like_dmp(&other), "macro mode");
+        assert!(!looks_like_dmp(&dmp[..50]) && !looks_like_dmp(&[dmp.clone(), vec![0]].concat()));
+        other = dmp.clone();
+        other[7 + 1] = 128;
+        assert!(!looks_like_dmp(&other), "TL");
+        other = dmp.clone();
+        other[5] = 8;
+        assert!(!looks_like_dmp(&other), "ALG");
+        assert!(!looks_like_dmp(b"MDMP\x93\xa7\x00\x00") && !looks_like_dmp(b"") && !looks_like_dmp(&[12; 51]));
+
+        let tfi = tfi_file();
+        assert_eq!(tfi.len(), 42);
+        assert!(looks_like_tfi(&tfi));
+        let mut other = tfi.clone();
+        other[0] = 8;
+        assert!(!looks_like_tfi(&other));
+        other = tfi.clone();
+        other[2 + 10 + 2] = 128;
+        assert!(!looks_like_tfi(&other));
+        assert!(!looks_like_tfi(&tfi[..41]) && !looks_like_tfi(&[tfi.clone(), vec![0]].concat()) && !looks_like_tfi(&[0; 0]));
+
+        let y12 = y12_file();
+        assert!(looks_like_y12(&y12));
+        other = y12.clone();
+        other[64] = 8;
+        assert!(!looks_like_y12(&other));
+        other = y12.clone();
+        other[16 + 1] = 200;
+        assert!(!looks_like_y12(&other));
+        other = y12.clone();
+        other[2] |= 0x20;
+        assert!(!looks_like_y12(&other));
+        assert!(!looks_like_y12(&y12[..127]) && !looks_like_y12(&[y12.clone(), vec![0]].concat()) && !looks_like_y12(&[0xff; 128]));
+
+        let opm = b"//MiOPMdrv sound bank Paramer Ver2002.04.22\r\n@:0 Piano\r\nLFO: 0 0 0 0 0\r\nCH: 64 5 4 0 0 120 0\r\nM1: 31 5 0 7 4 20 1 1 3 0 0\r\nC1: 31 5 0 7 4 0 1 1 3 0 0\r\nM2: 31 5 0 7 4 20 1 1 3 0 0\r\nC2: 31 5 0 7 4 0 1 1 3 0 0\r\n";
+        assert!(looks_like_opm(opm));
+        let tabbed = b"  @:1\n\tCH:64 5 4 0 0 120 0\nM1:1\nC1:1\nM2:1\nC2:1";
+        assert!(looks_like_opm(tabbed));
+        // a tag missing, a NUL, the text of another thing
+        assert!(!looks_like_opm(b"@:0 A\nCH: 64 5 4 0 0 120 0\nM1: 1\nC1: 1\nM2: 1\n"));
+        assert!(!looks_like_opm(b"@:0 A\nCH: 1\nM1: 1\nC1: 1\nM2: 1\nC2: 1\n\0"));
+        assert!(!looks_like_opm(b"OPM is a package manager\n") && !looks_like_opm(b""));
+        assert!(!looks_like_opm(&vec![b'a'; OPM_HEAD_BYTES + 1]));
     }
 }

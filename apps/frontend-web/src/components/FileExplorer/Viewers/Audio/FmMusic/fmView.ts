@@ -157,6 +157,10 @@ export interface FmEngineView {
      * and the family says which machine's voices they are. The rest of the view (channels, decode, ...) is empty.
      */
     voiceBank?: { family: 'dx7' | 'tx81z' };
+    /**
+     * Present on a view that has no engine and plays nothing, only a file of FM voices (`.opm` `.tfi` `.dmp` `.y12`): the screen is FmVoiceFileViewer, which reads the file itself.
+     */
+    voiceFile?: { format: 'opm' | 'tfi' | 'dmp' | 'y12' };
     /** The channels in the order they are listed. */
     channels: readonly FmChannelSpec[];
     features: FmEngineFeatures;

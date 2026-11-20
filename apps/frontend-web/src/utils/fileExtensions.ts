@@ -201,8 +201,8 @@ export const FILE_KIND_EXTENSIONS = {
         'kss', 'mgs', 'mpk', 'mbm', 'opx',
         // Game consoles and computers.
         'nsf', 'nsfe', 'hes', 'gbs', 'spc', 'ay', 'sap',
-        // MNDRV and NRTDRV (F9), Furnace (F10), voice banks (F11).
-        'mnd', 'nrd', 'fur', 'opm', 'tfi', 'dmp', 'y12',
+        // MNDRV and NRTDRV (F9), Furnace (F10).
+        'mnd', 'nrd', 'fur',
     ],
     // FM-synthesis music whose extension another format uses too: `.m` is
     // MATLAB and Objective-C, `.m2` is Macaulay2's source, `.mz` is not PMD's
@@ -210,9 +210,11 @@ export const FILE_KIND_EXTENSIONS = {
     // dump, `.bgm` is a name games gave to music of every format (MuSICA's, F7: a sniff of the BSAVE file). The viewer takes one only when the head is a PMD song (`.m`, `.m2`,
     // `.mz`: F2d), an MXDRV song or a DX7 bank (F6 and F11 write those
     // sniffs); until then nothing claims `.mdx` and `.syx`, and they open as before.
+    // The voice files (F11) have no mark inside and share their names: `.dmp` is a memory dump of Windows too, `.opm` `.tfi` `.y12` have no mark either; the viewer
+    // takes one when its length and every field are the format's (voiceFileSniff.ts; the server's sniffs agree: song_text.rs).
     // `.muc` is MUCOM88's MML, and the name of other texts too: the viewer takes one
     // only when its head is MML (mucText.ts, F14c).
-    fmMusicShared: ['m', 'm2', 'mz', 'mdx', 'syx', 'bgm', 'muc'],
+    fmMusicShared: ['m', 'm2', 'mz', 'mdx', 'syx', 'bgm', 'muc', 'opm', 'tfi', 'dmp', 'y12'],
     email: ['eml', 'mbox'],
     calendar: ['ics'],
     vCard: ['vcf', 'vcard'],

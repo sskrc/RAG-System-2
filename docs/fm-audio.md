@@ -260,6 +260,12 @@ X68000 の MXDRV の曲 (`.mdx`) と、その PCM (`.pdx`) を鳴らすエンジ
 
   ページの側は `FmMusic/__tests__/` の `syxSniff` `syxParse` (構造を意識した fuzz) `syxCore` (本物の WASM) `FmVoiceViewer` `syxSource` `fmVoicesLocales`。実ブラウザは `source-probe.mjs` の節 `syx` (`--only syx`)。**耳では聞いていない** (F13)。
 
+## 音色ファイルのビューア (`.opm` `.tfi` `.dmp` `.y12`、F11)
+
+エンジンを持たず、鳴らさず、表示だけをする (`FmVoiceFileViewer.tsx`・`voiceFileParse.ts`)。オペレータごとの表 (AR D1R D2R RR D1L TL KS MUL DT と、あれば DT2・SSG-EG)・アルゴリズムの図 (OP1〜OP4 として並べられるとき)・オペレータごとのエンベロープの略図を出す。**試聴はしない**: `syx.wasm` が受けるのは DX7 と TX81Z の音色だけで、OPN の SSG-EG や OPM の DT2 を載せるにはラッパー・ゴールデン・fuzz をやり直すことになる。
+
+4 つとも中に印が無く、名前は他のファイルと共有する (`.dmp` は Windows のメモリダンプでもある)。ページの `voiceFileSniff.ts` とサーバーの `song_text.rs` (`looks_like_dmp` ほか 3 つ) が、**形式の長さと全欄の範囲**で見分け (`.tfi` は 42 バイト・`.y12` は 128・`.dmp` は 50 か 51・`.opm` は `@:` `CH:` `M1:` `C1:` `M2:` `C2:` の行)、同じ例を両方の試験が持つ。詳しくは [fm-music-viewer-f11-2026-11-20.md](AI/prs/fm-music-viewer-f11-2026-11-20.md)。
+
 ## MUCOM88 の MML (`muc`、F14c)
 
 MUCOM88 の MML のテキスト (`.muc`) を、**自前のコンパイラとシーケンサ**で YM2608 のレジスタ書き込みの列にして、ymfm の YM2608 で鳴らします。**音は原本 (MUCOM88 のドライバ) と違う近似です**: クォンタイズ・ソフト LFO・SSG の包絡の刻み・音量表・音高の基準の数値は MML リファレンスに書かれていないので、自分で決めた値です (**SSG のプリセット 16 本とリバーブの式は、リファレンスの表・式の数値をそのまま使いました**。値ごとの表は記録)。`.mub` (コンパイル済み) は対象外 (claim しない)。記録は [fm-music-viewer-f14c-2026-11-15.md](AI/prs/fm-music-viewer-f14c-2026-11-15.md)、方針は [fm-compat-preview-2026-11-15.md](AI/plan/done/fm-compat-preview-2026-11-15.md) (利用者の決め)。

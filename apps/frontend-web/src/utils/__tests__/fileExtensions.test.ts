@@ -167,12 +167,13 @@ describe('the FM music kinds', () => {
 
     it('hold exactly the planned extensions', () => {
         expect([...exclusive].sort()).toEqual([
-            'ay', 'dmp', 'dro', 'fur', 'gbs', 'gym', 'hes', 'kss', 'm26', 'm86', 'mbm', 'mgs',
-            'mnd', 'mpk', 'nrd', 'nsf', 'nsfe', 'opi', 'opm', 'opx', 'ovi', 'ozi', 's98', 'sap',
-            'spc', 'tfi', 'vgm', 'vgz', 'xgm', 'y12',
+            'ay', 'dro', 'fur', 'gbs', 'gym', 'hes', 'kss', 'm26', 'm86', 'mbm', 'mgs',
+            'mnd', 'mpk', 'nrd', 'nsf', 'nsfe', 'opi', 'opx', 'ovi', 'ozi', 's98', 'sap',
+            'spc', 'vgm', 'vgz', 'xgm',
         ]);
         // .m2 is Macaulay2's source and .mz is not PMD's alone: they are told by the head, as .m is
-        expect([...shared].sort()).toEqual(['bgm', 'm', 'm2', 'mdx', 'muc', 'mz', 'syx']);
+        // the voice files (F11) have no mark inside: `.dmp` is a Windows memory dump too
+        expect([...shared].sort()).toEqual(['bgm', 'dmp', 'm', 'm2', 'mdx', 'muc', 'mz', 'opm', 'syx', 'tfi', 'y12']);
     });
 
     it('share no extension with each other or with any other kind', () => {
@@ -187,7 +188,7 @@ describe('the FM music kinds', () => {
     });
 
     it('keep the shared extensions out of the exclusive kind', () => {
-        for (const extension of ['m', 'm2', 'mz', 'mdx', 'syx', 'bgm', 'muc']) {
+        for (const extension of ['m', 'm2', 'mz', 'mdx', 'syx', 'bgm', 'muc', 'opm', 'tfi', 'dmp', 'y12']) {
             expect(hasKind(`a.${extension}`, 'fmMusicShared')).toBe(true);
             expect(hasKind(`a.${extension}`, 'fmMusic')).toBe(false);
         }

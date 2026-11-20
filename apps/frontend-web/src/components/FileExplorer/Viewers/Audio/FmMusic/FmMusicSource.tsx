@@ -9,6 +9,7 @@ import { PREVIEW_SNIFF_BYTES } from '../../../utils/previewText';
 import { FETCH_WITHIN_MS } from './fetchWithin';
 import { createRelativeReader } from './relativeReader';
 import FmMusicViewer from './FmMusicViewer';
+import FmVoiceFileViewer from './FmVoiceFileViewer';
 import FmVoiceViewer from './FmVoiceViewer';
 import type { FmFile, FmSongInfo } from './engine-protocol';
 import type { FmEngineView } from './fmView';
@@ -139,6 +140,8 @@ const Source: React.FC<FmMusicSourceProps> = ({ fileUuid, filename, shareToken, 
 
     if (state.kind === 'loading') return <StatusPane tone="loading">{t('preview.fmMusic.loading')}</StatusPane>;
     if (state.kind === 'failed') return <StatusPane tone="error">{t(FAILURE_TEXT[state.reason])}</StatusPane>;
+    // a file of FM voices and no engine (`.opm` `.tfi` `.dmp` `.y12`): the voices are shown, nothing is played
+    if (state.engine.voiceFile) return <FmVoiceFileViewer format={state.engine.voiceFile.format} song={state.song} filename={filename} />;
     // an engine with voices and no song (a `.syx`): the bank is shown and played from a keyboard
     if (state.engine.voiceBank) return <FmVoiceViewer engine={state.engine} song={state.song} filename={filename} noticesId={state.row.noticesId} />;
     return (

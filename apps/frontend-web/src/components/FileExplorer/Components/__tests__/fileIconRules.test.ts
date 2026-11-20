@@ -31,16 +31,16 @@ describe('the file icon rules', () => {
     });
 
     it('draw FM music whose extension is its own as sound', () => {
-        for (const name of ['song.vgm', 'a.nsf', 'a.opm', 'a.m26', 'a.s98']) {
+        for (const name of ['song.vgm', 'a.nsf', 'a.kss', 'a.m26', 'a.s98']) {
             expect(iconRuleFor(name)?.icon, name).toBe(iconRuleFor('song.mp3')?.icon);
         }
     });
 
-    it('do not draw as sound what only might be: .m is MATLAB and Objective-C, .m2 Macaulay2, .mdx Markdown, .syx any MIDI dump', () => {
-        for (const name of ['plot.m', 'Greeter.m', 'ring.m2', 'a.mz', 'page.mdx', 'bank.syx']) {
+    it('do not draw as sound what only might be: .m is MATLAB and Objective-C, .m2 Macaulay2, .mdx Markdown, .syx any MIDI dump, and the voice files (.opm .tfi .dmp .y12) have no mark inside', () => {
+        for (const name of ['plot.m', 'Greeter.m', 'ring.m2', 'a.mz', 'page.mdx', 'bank.syx', 'a.opm', 'a.tfi', 'crash.dmp', 'a.y12']) {
             expect(iconRuleFor(name)?.icon, name).not.toBe(iconRuleFor('song.mp3')?.icon);
         }
         // the plain file icon: no rule at all
-        for (const name of ['plot.m', 'Greeter.m', 'ring.m2', 'a.mz', 'bank.syx']) expect(iconRuleFor(name), name).toBeNull();
+        for (const name of ['plot.m', 'Greeter.m', 'ring.m2', 'a.mz', 'bank.syx', 'a.opm', 'crash.dmp']) expect(iconRuleFor(name), name).toBeNull();
     });
 });

@@ -3,6 +3,7 @@ import { FILE_KIND_EXTENSIONS } from '../../../../../../utils/fileExtensions';
 import { ROM_SYSTEMS } from '../../../../../../utils/fileUtils';
 import { chooseFmEngine, claimedFmExtensions, enginesFor, FM_ENGINES, KSS_DRIVERS_BUNDLED, sharedFmExtensions, type FmEngineRow } from '../fmEngines';
 import { mdxSong, mdxTextCorpus } from './mdxSniffCorpus';
+import { dmpFile, opmFile, tfiFile, y12File } from './voiceFileFixtures';
 import { pmdSong, textCorpus } from './pmdSniffCorpus';
 
 // The registry of the FM viewer: one row for each implementation (fm-music-viewer-2026-11-14.md §3.1). The viewer asks it which
@@ -20,9 +21,9 @@ const row = (overrides: Partial<FmEngineRow>): FmEngineRow => ({
 });
 
 describe('the FM engine registry', () => {
-    it('has the PMD, FMP, GME, KSS, MDX, MUCOM88 MML and SysEx engines (KSS twice: MoonBlaster\'s files have a row of their own; the SysEx voices twice: one row for each machine\'s banks), and nothing else yet', () => {
+    it('has the PMD, FMP, GME, KSS, MDX, MUCOM88 MML and SysEx engines and the four voice-file views (no engine: F11) (KSS twice: MoonBlaster\'s files have a row of their own; the SysEx voices twice: one row for each machine\'s banks), and nothing else yet', () => {
         // the order is the order the engines were added in, which a test does not hold: what is held is that these rows are there and no other
-        expect(FM_ENGINES.map((engine) => engine.id).sort()).toEqual(['fmp', 'gme', 'kss', 'kss-mbm', 'mdx', 'muc', 'pmd', 'syx-dx7', 'syx-tx81z']);
+        expect(FM_ENGINES.map((engine) => engine.id).sort()).toEqual(['fmp', 'gme', 'kss', 'kss-mbm', 'mdx', 'muc', 'pmd', 'syx-dx7', 'syx-tx81z', 'voice-dmp', 'voice-opm', 'voice-tfi', 'voice-y12']);
         const pmd = FM_ENGINES.find((engine) => engine.id === 'pmd')!;
         expect(pmd.noticesId).toBe('pmd');
         // .m2 is Macaulay2's source as much as PMD's, .mz and .m are shared too: every PMD extension is taken by the sniff
@@ -66,11 +67,33 @@ describe('the FM engine registry', () => {
         const claimed = claimedFmExtensions();
         // the logs (F5), and what other formats own (.pmd is a MikuMikuDance model, .pps a slide show)
         // (.mgs is claimed: MGSDRV is in the KSS engine. .mpk .mbm .opx .bgm are not: their drivers are not in the bundle)
-        for (const extension of ['vgm', 's98', 'mpk', 'mbm', 'opx', 'bgm', 'opm', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
+        for (const extension of ['vgm', 's98', 'mpk', 'mbm', 'opx', 'bgm', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
             expect(claimed, extension).not.toContain(extension);
         }
-        expect(claimed.sort()).toEqual(['ay', 'gbs', 'hes', 'kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'muc', 'mz', 'nsf', 'nsfe', 'opi', 'ovi', 'ozi', 'sap', 'spc', 'syx']);
-        expect(sharedFmExtensions().sort()).toEqual(['m', 'm2', 'mdx', 'muc', 'mz', 'syx']);
+        expect(claimed.sort()).toEqual(['ay', 'dmp', 'gbs', 'hes', 'kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'muc', 'mz', 'nsf', 'nsfe', 'opi', 'opm', 'ovi', 'ozi', 'sap', 'spc', 'syx', 'tfi', 'y12']);
+        expect(sharedFmExtensions().sort()).toEqual(['dmp', 'm', 'm2', 'mdx', 'muc', 'mz', 'opm', 'syx', 'tfi', 'y12']);
+    });
+
+    it('takes a voice file (F11) by its layout and nothing else of the same name', () => {
+        const files: [string, Uint8Array, string][] = [['a.opm', opmFile(), 'voice-opm'], ['a.TFI', tfiFile(), 'voice-tfi'], ['a.dmp', dmpFile(), 'voice-dmp'], ['a.y12', y12File(), 'voice-y12']];
+        for (const [name, head, id] of files) {
+            expect(chooseFmEngine(name, head)?.id, name).toBe(id);
+            expect(chooseFmEngine(name, new Uint8Array(head.length + 1)), `${name} of another length`).toBeNull();
+        }
+        // a Windows minidump and a text are not a preset, and a preset is not a `.tfi`
+        expect(chooseFmEngine('crash.dmp', Uint8Array.from('MDMP\x93\xa7\x00\x00', (c) => c.charCodeAt(0)))).toBeNull();
+        expect(chooseFmEngine('notes.opm', Uint8Array.from('open package manager', (c) => c.charCodeAt(0)))).toBeNull();
+        expect(chooseFmEngine('a.tfi', dmpFile())).toBeNull();
+    });
+
+    it('gives the voice files a view that has no engine and plays nothing', async () => {
+        for (const id of ['voice-opm', 'voice-tfi', 'voice-dmp', 'voice-y12']) {
+            const view = await FM_ENGINES.find((engine) => engine.id === id)!.load();
+            expect(view.voiceFile?.format).toBe(id.slice(6));
+            expect(view.voiceBank).toBeUndefined();
+            expect(() => view.createEnvironment()).toThrow();
+            expect(await FM_ENGINES.find((engine) => engine.id === id)!.load()).toBe(view);
+        }
     });
 
     it('gives the row for a file by its extension, in any case', () => {

@@ -1,0 +1,112 @@
+/* The voice-file viewer's layout (the same as the voice viewer's, FmVoiceViewer.module.css: a module is one component's) and its envelopes. */
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.list {
+  flex: 0 0 12rem;
+  min-height: 0;
+  border-right: 1px solid var(--border-color);
+}
+
+.voices {
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+}
+
+.voiceNumber {
+  flex: 0 0 1.75rem;
+  text-align: right;
+}
+
+.detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--text-3);
+}
+
+.note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.warning {
+  margin: 0;
+  font-size: var(--text-2);
+}
+
+.problems {
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  list-style: none;
+  font-size: var(--text-2);
+}
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.table {
+  white-space: nowrap;
+}
+
+.cell {
+  padding: var(--space-1);
+  text-align: right;
+}
+
+.envelopes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.envelope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
+.graph {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-1);
+}
+
+.line {
+  fill: none;
+  stroke: var(--accent-primary);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.keyOff {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}

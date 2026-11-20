@@ -266,9 +266,9 @@ describe('FM music extensions', () => {
         expect(row).toHaveLength(1);
         expect([...row[0].extensions].sort()).toEqual([...new Set([...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared])].sort());
         const taken = [...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared].filter((extension) => viewerCandidates(`song.${extension}`).some((viewer) => viewer.id === 'fm-music'));
-        expect(taken.sort()).toEqual(['ay', 'gbs', 'hes', 'kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'muc', 'mz', 'nsf', 'nsfe', 'opi', 'ovi', 'ozi', 'sap', 'spc', 'syx']);
+        expect(taken.sort()).toEqual(['ay', 'dmp', 'gbs', 'hes', 'kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'muc', 'mz', 'nsf', 'nsfe', 'opi', 'opm', 'ovi', 'ozi', 'sap', 'spc', 'syx', 'tfi', 'y12']);
         // what is declared and not taken is declared for the extensions not yet implemented, and they open as before
-        for (const extension of ['vgm', 's98', 'mbm', 'opm']) expect(viewerCandidates(`song.${extension}`), extension).toEqual([]);
+        for (const extension of ['vgm', 's98', 'mbm']) expect(viewerCandidates(`song.${extension}`), extension).toEqual([]);
         expect(viewerExtensionCoverage()).toEqual(expect.arrayContaining(['m', 'm2', 'mz', 'm26', 'vgm']));
     });
 
