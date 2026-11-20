@@ -175,6 +175,10 @@ pub struct Engine {
 /// MCP connections are closed all the same.
 const RETIRE_WAIT_MAX: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
+/// How long a file of a conversation that does not exist is left before the sweep
+/// removes it (a turn may write one just as its conversation is made or deleted).
+const ORPHAN_GRACE_MS: i64 = 10 * 60 * 1000;
+
 /// How long what a turn can do is taken as it was before it is worked out again.
 const CAPABILITIES_FRESH: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -253,6 +257,10 @@ impl Engine {
                 if swept > 0 {
                     tracing::info!(swept, "files of the chat's that ran out were removed");
                 }
+                let orphans = sweeper.sweep_orphans(ORPHAN_GRACE_MS).await;
+                if orphans > 0 {
+                    tracing::info!(orphans, "files of conversations that are gone were removed");
+                }
             }
         });
         let (engine, stop) = (self.clone(), self.stop.clone());
@@ -309,13 +317,21 @@ impl Engine {
         capabilities::answer(self, &caller, Some(&end_user), holder).await
     }
 
+    /// Every file of the conversation `conversation` (a chat session's id) of the
+    /// user `uid` removed from the engine's store, and its copies no other
+    /// conversation of the user holds. How many files went.
+    pub async fn delete_conversation_files(&self, uid: u32, conversation: &str) -> usize {
+        let owner = super::caller::owner_of(&self.caller(uid));
+        self.files.delete_conversation(&owner, conversation).await
+    }
+
     /// The engine as `uid` asks it, for the conversation `conversation` ('' when
     /// none is known yet).
     pub fn line(self: &Arc<Self>, uid: u32, conversation: &str) -> ChatLine {
         // A call that names no conversation is a conversation of its own: the
         // empty name is no bucket every such call shares (files are found by
         // owner and conversation both).
-        let conversation = if conversation.trim().is_empty() { format!("unscoped-{}", uuid::Uuid::new_v4()) } else { conversation.to_string() };
+        let conversation = if conversation.trim().is_empty() { format!("{}{}", super::files::UNSCOPED_PREFIX, uuid::Uuid::new_v4()) } else { conversation.to_string() };
         ChatLine::new(Arc::new(EngineLine { engine: self.clone(), caller: self.caller(uid), conversation }))
     }
 }

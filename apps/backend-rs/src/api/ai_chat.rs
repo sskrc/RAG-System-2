@@ -315,7 +315,7 @@ pub async fn delete_session(
 ) -> impl IntoResponse {
     match state.ai_chat_store.delete_session(&session_id, uid) {
         Ok(true) => {
-            remove_attachment_dirs(&state, &session_id).await;
+            remove_conversation_files(&state, uid, &session_id).await;
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(false) => not_found(),
@@ -683,6 +683,16 @@ pub async fn upload_media_status(
     }
 }
 
+/// Everything a deleted conversation kept outside the database: its attachment
+/// directory in every pool and its files in the chat engine's store. Files saved
+/// into the user's folders are the user's own and are not touched.
+pub(crate) async fn remove_conversation_files(state: &ApiState, uid: u32, session_id: &str) {
+    remove_attachment_dirs(state, session_id).await;
+    if let Some(engine) = state.chat_context().engine {
+        engine.delete_conversation_files(uid, session_id).await;
+    }
+}
+
 /// Remove one session's attachment directory from every pool.
 pub(crate) async fn remove_attachment_dirs(state: &ApiState, session_id: &str) {
     for dir in state.storage.ai_chat_attachment_dirs(session_id) {
@@ -723,26 +733,47 @@ fn prune_sessions(state: &Arc<ApiState>, uid: u32) {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0)
             - crate::ai_chat::chat_empty_session_ttl_secs();
-        if let Err(error) = store.delete_empty_sessions(uid, cutoff) {
-            tracing::warn!(%error, "AI chat: sweeping empty sessions failed");
+        match store.delete_empty_sessions(uid, cutoff) {
+            Ok(ids) => {
+                for id in ids {
+                    remove_conversation_files(&state, uid, &id).await;
+                }
+            }
+            Err(error) => tracing::warn!(%error, "AI chat: sweeping empty sessions failed"),
         }
-        // Their rows are gone either way; the bytes under them are not.
         match store.prune_sessions(uid, crate::ai_chat::chat_max_sessions_per_user()) {
-            Ok(0) => {}
-            Ok(pruned) => {
-                tracing::info!(uid, pruned, "AI chat: pruned the oldest conversations");
-                sweep_orphan_attachment_dirs(&state).await;
+            Ok(ids) if ids.is_empty() => {}
+            Ok(ids) => {
+                tracing::info!(uid, pruned = ids.len(), "AI chat: pruned the oldest conversations");
+                for id in ids {
+                    remove_conversation_files(&state, uid, &id).await;
+                }
             }
             Err(error) => tracing::warn!(%error, "AI chat: pruning conversations failed"),
         }
     });
 }
 
+/// How often the safety net looks for what a conversation left behind that no
+/// delete removed (a turn that was still running wrote a file after its
+/// conversation was deleted).
+const ORPHAN_SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// The safety net, at start and then hourly: attachment directories whose session
+/// no longer exists. (The engine's own files have theirs in its background sweep.)
+pub async fn run_orphan_attachment_sweeper(state: Arc<ApiState>) {
+    let mut every = tokio::time::interval(ORPHAN_SWEEP_EVERY);
+    loop {
+        every.tick().await;
+        sweep_orphan_attachment_dirs(&state).await;
+    }
+}
+
 /// Attachment directories whose session no longer exists.
 ///
-/// `prune_sessions` and `delete_empty_sessions` delete rows in SQL, so they
-/// never see the ids they removed; this catches up with them afterwards
-/// rather than making the common delete path slower.
+/// The deletes unlink what they remove; this catches what none did (a turn that
+/// wrote after its conversation was deleted, a crash between the row and the
+/// bytes, a row deleted before the deletes did so).
 async fn sweep_orphan_attachment_dirs(state: &ApiState) {
     for root in state.storage.area_dirs(crate::storage::PoolArea::ChatAttachments) {
         let Ok(mut entries) = tokio::fs::read_dir(&root).await else {
@@ -920,6 +951,128 @@ mod isolation_tests {
         }
         let chat = state.chat_context();
         assert!(matches!(crate::ai_chat::save_to_folder(&chat, BOB, &a, &row, "/").await, Err(crate::ai_chat::SaveRefusal::NotFound(_))));
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// The engine's file `id` of `uid` (any conversation), and whether its bytes
+    /// are on the disk.
+    fn engine_has(state: &Arc<ApiState>, uid: u32, id: &str) -> bool {
+        let engine = state.chat_context().engine.clone().unwrap();
+        let owner = crate::ai_chat::turns::caller::owner_of(&engine.caller(uid));
+        match engine.files.get_now(&owner, id) {
+            Some(record) => {
+                assert!(engine.files.path_of(&record).exists(), "a row's bytes are on the disk: {id}");
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn attachment_exists(state: &Arc<ApiState>, session: &str, row: &str) -> bool {
+        state.storage.ai_chat_attachment_paths(session, row).iter().any(|path| path.exists())
+    }
+
+    /// Deleting a conversation removes its attachment bytes and its engine files
+    /// (rows and copies); a copy the same user's other conversation holds too stays
+    /// for it; her other conversation's own files and another user's, same content
+    /// or not, stay.
+    #[tokio::test]
+    async fn deleting_a_conversation_removes_its_files_and_only_its_own() {
+        let (state, pool, a, b, row, held) = alice().await;
+        let engine = state.chat_context().engine.clone().unwrap();
+        // The same content in B (one shared copy), different content in B, and Bob's with Alice's content.
+        let shared = engine.line(ALICE, &b).upload_file("e.png", PNG).await.unwrap().id;
+        let own_b = engine.line(ALICE, &b).upload_file("b.txt", b"only in b").await.unwrap().id;
+        let bobs_conversation = state.ai_chat_store.create_session(BOB, None, None).unwrap().id;
+        let bobs = engine.line(BOB, &bobs_conversation).upload_file("e.png", PNG).await.unwrap().id;
+        // B's own attachment.
+        let (message, _) = state.ai_chat_store.append_message(&b, ALICE, MessageRole::User, "b", None, MessageStatus::Complete, false).unwrap();
+        let b_row = state.ai_chat_store.add_attachment(&message, 0, "image", "b.png", "image/png", PNG.len() as i64, false, None).unwrap();
+        for path in state.storage.ai_chat_attachment_paths(&b, &b_row) {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, PNG).unwrap();
+        }
+        let shared_path = {
+            let owner = crate::ai_chat::turns::caller::owner_of(&engine.caller(ALICE));
+            engine.files.path_of(&engine.files.get_now(&owner, &shared).unwrap())
+        };
+
+        let response = delete_session(AuthUid(ALICE), Path(a.clone()), State(state.clone())).await.into_response();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+        assert!(!attachment_exists(&state, &a, &row), "its attachment bytes");
+        assert!(!engine_has(&state, ALICE, &held), "its engine file");
+        assert!(engine_has(&state, ALICE, &shared), "the copy B also holds stays for B, through B's own row");
+        assert!(shared_path.exists());
+        assert!(engine_has(&state, ALICE, &own_b), "B's own file");
+        assert!(attachment_exists(&state, &b, &b_row), "B's attachment");
+        assert!(engine_has(&state, BOB, &bobs), "another user's, the same content");
+
+        // B going too: the shared copy is the last holder's, and goes with it.
+        assert_eq!(delete_session(AuthUid(ALICE), Path(b.clone()), State(state.clone())).await.into_response().status(), StatusCode::NO_CONTENT);
+        assert!(!engine_has(&state, ALICE, &shared) && !engine_has(&state, ALICE, &own_b));
+        assert!(!shared_path.exists(), "the copy no row holds is gone");
+        assert!(!attachment_exists(&state, &b, &b_row));
+        assert!(engine_has(&state, BOB, &bobs), "Bob's file is Bob's");
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// The automatic deletions (an empty conversation that ran out, the oldest past
+    /// the limit) name what they deleted, and the same unlinking follows.
+    #[tokio::test]
+    async fn the_automatic_deletions_remove_the_files_too() {
+        let (state, pool, a, b, row, held) = alice().await;
+        let engine = state.chat_context().engine.clone().unwrap();
+        let store = &state.ai_chat_store;
+        // B has no message: an empty conversation, with a file in it.
+        let in_b = engine.line(ALICE, &b).upload_file("b.txt", b"in b").await.unwrap().id;
+        let empty = store.delete_empty_sessions(ALICE, crate::common::util::unix_now_secs_i64() + 60).unwrap();
+        assert_eq!(empty, vec![b.clone()]);
+        for id in &empty {
+            remove_conversation_files(&state, ALICE, id).await;
+        }
+        assert!(!engine_has(&state, ALICE, &in_b), "the empty conversation's file");
+        assert!(engine_has(&state, ALICE, &held) && attachment_exists(&state, &a, &row), "the used one's");
+
+        // A second conversation pushes A past a limit of 1.
+        let c = store.create_session(ALICE, None, None).unwrap().id;
+        store.append_message(&c, ALICE, MessageRole::User, "c", None, MessageStatus::Complete, false).unwrap();
+        let in_c = engine.line(ALICE, &c).upload_file("c.txt", b"in c").await.unwrap().id;
+        let pruned = store.prune_sessions(ALICE, 1).unwrap();
+        assert_eq!(pruned.len(), 1);
+        for id in &pruned {
+            remove_conversation_files(&state, ALICE, id).await;
+        }
+        let (gone, kept, kept_file) = if pruned[0] == a { (&held, &in_c, &c) } else { (&in_c, &held, &a) };
+        assert!(!engine_has(&state, ALICE, gone) && engine_has(&state, ALICE, kept), "only the pruned one's file went ({kept_file} kept)");
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// What a turn wrote after its conversation was deleted is swept: files of the
+    /// engine's and attachment directories of a session that is not there; never
+    /// those of a conversation that is, nor a call's with no conversation
+    /// (`unscoped-...`).
+    #[tokio::test]
+    async fn the_sweep_removes_what_a_gone_conversation_left_and_nothing_else() {
+        let (state, pool, a, _b, row, held) = alice().await;
+        let engine = state.chat_context().engine.clone().unwrap();
+        // A turn of a conversation that was deleted meanwhile still wrote.
+        let late = engine.line(ALICE, "deleted-session").upload_file("late.txt", b"late").await.unwrap().id;
+        let loose = engine.line(ALICE, "").upload_file("loose.txt", b"no conversation").await.unwrap().id;
+        let ghost = state.storage.ai_chat_attachment_dirs("deleted-session");
+        for dir in &ghost {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("x"), b"x").unwrap();
+        }
+
+        assert_eq!(engine.files.sweep_orphans(60_000).await, 0, "a file this new is left (the grace)");
+        assert_eq!(engine.files.sweep_orphans(0).await, 1);
+        sweep_orphan_attachment_dirs(&state).await;
+
+        assert!(!engine_has(&state, ALICE, &late), "the orphan's file");
+        assert!(ghost.iter().all(|dir| !dir.exists()), "the orphan's directory");
+        assert!(engine_has(&state, ALICE, &loose), "a call that named no conversation is not a session's");
+        assert!(engine_has(&state, ALICE, &held) && attachment_exists(&state, &a, &row), "a conversation that exists");
         let _ = std::fs::remove_dir_all(pool);
     }
 }

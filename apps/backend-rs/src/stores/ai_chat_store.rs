@@ -568,37 +568,52 @@ impl AiChatStore {
         Ok(deleted > 0)
     }
 
-    /// Sessions with no visible message and no activity since `before`.
+    /// Sessions with no visible message and no activity since `before`, deleted.
+    /// Their ids, for the caller to unlink what the rows never held (attachment
+    /// bytes, the engine's files).
     ///
     /// Opening the chat creates a session; abandoning it without typing
     /// should not leave a row in the list for ever.
-    pub fn delete_empty_sessions(&self, owner_uid: u32, before: i64) -> StoreResult<usize> {
-        let conn = self.writer();
+    pub fn delete_empty_sessions(&self, owner_uid: u32, before: i64) -> StoreResult<Vec<String>> {
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
         // `ai_chat_sessions.id` is spelled out on purpose: `ai_chat_messages`
         // has an `id` column too, and an unqualified `id` inside the subquery
         // binds to *that*, which makes NOT EXISTS always true.
-        let deleted = conn.execute(
-            "DELETE FROM ai_chat_sessions \
-             WHERE owner_uid = ?1 AND updated_at < ?2 AND pinned = 0 \
-               AND NOT EXISTS (SELECT 1 FROM ai_chat_messages m \
-                               WHERE m.session_id = ai_chat_sessions.id)",
-            params![owner_uid as i64, before],
-        )?;
-        Ok(deleted)
+        let ids: Vec<String> = tx
+            .prepare(
+                "SELECT id FROM ai_chat_sessions \
+                 WHERE owner_uid = ?1 AND updated_at < ?2 AND pinned = 0 \
+                   AND NOT EXISTS (SELECT 1 FROM ai_chat_messages m \
+                                   WHERE m.session_id = ai_chat_sessions.id)",
+            )?
+            .query_map(params![owner_uid as i64, before], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        for id in &ids {
+            tx.execute("DELETE FROM ai_chat_sessions WHERE id = ?1", params![id])?;
+        }
+        tx.commit()?;
+        Ok(ids)
     }
 
-    /// Trim a user's oldest unpinned sessions down to `keep`.
-    pub fn prune_sessions(&self, owner_uid: u32, keep: i64) -> StoreResult<usize> {
-        let conn = self.writer();
-        let deleted = conn.execute(
-            "DELETE FROM ai_chat_sessions WHERE id IN ( \
-                 SELECT id FROM ai_chat_sessions \
+    /// Trim a user's oldest unpinned sessions down to `keep`. The ids deleted.
+    pub fn prune_sessions(&self, owner_uid: u32, keep: i64) -> StoreResult<Vec<String>> {
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        let ids: Vec<String> = tx
+            .prepare(
+                "SELECT id FROM ai_chat_sessions \
                  WHERE owner_uid = ?1 AND pinned = 0 \
                  ORDER BY updated_at DESC, id DESC \
-                 LIMIT -1 OFFSET ?2)",
-            params![owner_uid as i64, keep.max(1)],
-        )?;
-        Ok(deleted)
+                 LIMIT -1 OFFSET ?2",
+            )?
+            .query_map(params![owner_uid as i64, keep.max(1)], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        for id in &ids {
+            tx.execute("DELETE FROM ai_chat_sessions WHERE id = ?1", params![id])?;
+        }
+        tx.commit()?;
+        Ok(ids)
     }
 
     // ---------------------------------------------------------------
@@ -2237,7 +2252,7 @@ mod tests {
         let swept = store
             .delete_empty_sessions(1000, crate::common::util::unix_now_secs_i64() + 60)
             .unwrap();
-        assert_eq!(swept, 1);
+        assert_eq!(swept, vec![empty.id.clone()], "the ids come back for the caller to unlink the bytes");
         assert!(store.get_session(&empty.id, 1000).unwrap().is_none());
         assert!(store.get_session(&used.id, 1000).unwrap().is_some());
     }

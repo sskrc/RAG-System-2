@@ -60,6 +60,9 @@ pub const NAME_MAX_CHARS: usize = 200;
 pub const LIST_MAX: usize = 200;
 /// The longest id a file may be given (a tool's UUID, `file_` and 32 hex).
 const ID_MAX_CHARS: usize = 64;
+/// What a call that names no conversation is given in place of one
+/// (`Engine::line`): a name that is no session's.
+pub const UNSCOPED_PREFIX: &str = "unscoped-";
 
 /// Who holds a file, and the room and the time the token's policy gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -866,6 +869,73 @@ impl Files {
             .await;
         swept.unwrap_or_else(|error| {
             tracing::warn!(%error, "the chat's files could not be swept");
+            0
+        })
+    }
+
+    /// Every file the holder `owner` keeps in the conversation `conversation`
+    /// removed, in one transaction: a copy the holder's other conversations also
+    /// hold stays (the count says), the rest go. How many files went. An empty or
+    /// `unscoped-` name is no conversation of a session and is refused (0).
+    pub async fn delete_conversation(&self, owner: &str, conversation: &str) -> usize {
+        if conversation.is_empty() || conversation.starts_with(UNSCOPED_PREFIX) {
+            return 0;
+        }
+        let (store, owner, conversation) = (self.clone(), owner.to_string(), conversation.to_string());
+        let removed = self
+            .db
+            .run(move |db| {
+                db.with(|conn| {
+                    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let ids: Vec<String> = tx.prepare("SELECT id FROM ai_chat_engine_files WHERE owner = ?1 AND conversation_id = ?2")?.query_map(params![owner, conversation], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+                    let mut blobs = Vec::new();
+                    for id in &ids {
+                        blobs.extend(remove_row(&tx, id)?);
+                    }
+                    tx.commit()?;
+                    store.let_go(conn, blobs)?;
+                    Ok(ids.len())
+                })
+            })
+            .await;
+        removed.unwrap_or_else(|error| {
+            tracing::warn!(%error, "a conversation's files could not be removed");
+            0
+        })
+    }
+
+    /// The files of conversations that are no more (no row in `ai_chat_sessions`),
+    /// made at least `grace_ms` ago, removed: what a turn still running wrote after
+    /// its conversation was deleted. Never a file of a call that named no
+    /// conversation (`unscoped-...`: its name is no session's). How many went.
+    pub async fn sweep_orphans(&self, grace_ms: i64) -> usize {
+        let store = self.clone();
+        let swept = self
+            .db
+            .run(move |db| {
+                db.with(|conn| {
+                    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let before = now_ms().saturating_sub(grace_ms);
+                    let ids: Vec<String> = tx
+                        .prepare(
+                            "SELECT id FROM ai_chat_engine_files \
+                             WHERE conversation_id <> '' AND substr(conversation_id, 1, ?2) <> ?1 AND created_at <= ?3 \
+                               AND NOT EXISTS (SELECT 1 FROM ai_chat_sessions s WHERE s.id = ai_chat_engine_files.conversation_id)",
+                        )?
+                        .query_map(params![UNSCOPED_PREFIX, UNSCOPED_PREFIX.len() as i64, before], |row| row.get(0))?
+                        .collect::<rusqlite::Result<_>>()?;
+                    let mut blobs = Vec::new();
+                    for id in &ids {
+                        blobs.extend(remove_row(&tx, id)?);
+                    }
+                    tx.commit()?;
+                    store.let_go(conn, blobs)?;
+                    Ok(ids.len())
+                })
+            })
+            .await;
+        swept.unwrap_or_else(|error| {
+            tracing::warn!(%error, "the files of conversations that are gone could not be swept");
             0
         })
     }

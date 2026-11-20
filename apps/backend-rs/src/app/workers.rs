@@ -108,6 +108,10 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
         WorkerSpec::new("chat-upload-sweep", Kind::Restartable, with!(api, |api| {
             crate::ai_chat::run_staged_upload_sweeper(api.chat_context())
         })),
+        // What a deleted conversation left behind in the attachment pools.
+        WorkerSpec::new("chat-orphan-attachments", Kind::Restartable, with!(api, |api| {
+            crate::api::ai_chat::run_orphan_attachment_sweeper(api)
+        })),
         // The turns the last process left running on the chat server are stopped
         // (the rows they were writing were marked at the start).
         // The turns are listed now, before the API serves: the ones it starts
