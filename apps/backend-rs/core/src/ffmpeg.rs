@@ -121,27 +121,56 @@ pub fn generated_input_args(graph: &str) -> [&str; 4] {
     ["-f", "lavfi", "-i", graph]
 }
 
+/// What a conversion makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Made {
+    Video,
+    Audio,
+    Image,
+}
+
+/// A format a conversion makes: its name (the tool's `format`, the file's
+/// extension), what it is, its type, and the output options ffmpeg writes it
+/// to a descriptor with. A descriptor has no extension for ffmpeg to pick the
+/// muxer by, so it is named: the one ffmpeg picks for a file of that
+/// extension, and for a still, `image2pipe` with the encoder `image2` would
+/// have picked.
+#[derive(Clone, Copy, Debug)]
+pub struct Conversion {
+    pub name: &'static str,
+    pub made: Made,
+    pub mime: &'static str,
+    pub muxer: &'static [&'static str],
+}
+
+/// The formats a conversion makes, the one table of them: the conversion jobs
+/// take their muxers from it ([`output_format_args`]) and the chat's media tool
+/// its names and types (`ai_chat::turns::media`).
+pub const CONVERSIONS: [Conversion; 12] = [
+    Conversion { name: "mp4", made: Made::Video, mime: "video/mp4", muxer: &["-f", "mp4"] },
+    Conversion { name: "webm", made: Made::Video, mime: "video/webm", muxer: &["-f", "webm"] },
+    Conversion { name: "mkv", made: Made::Video, mime: "video/x-matroska", muxer: &["-f", "matroska"] },
+    Conversion { name: "gif", made: Made::Image, mime: "image/gif", muxer: &["-f", "gif"] },
+    Conversion { name: "webp", made: Made::Image, mime: "image/webp", muxer: &["-f", "webp"] },
+    Conversion { name: "jpg", made: Made::Image, mime: "image/jpeg", muxer: &["-f", "image2pipe", "-c:v", "mjpeg"] },
+    Conversion { name: "png", made: Made::Image, mime: "image/png", muxer: &["-f", "image2pipe", "-c:v", "png"] },
+    Conversion { name: "mp3", made: Made::Audio, mime: "audio/mpeg", muxer: &["-f", "mp3"] },
+    Conversion { name: "m4a", made: Made::Audio, mime: "audio/mp4", muxer: &["-f", "ipod"] },
+    Conversion { name: "opus", made: Made::Audio, mime: "audio/ogg", muxer: &["-f", "opus"] },
+    Conversion { name: "wav", made: Made::Audio, mime: "audio/wav", muxer: &["-f", "wav"] },
+    Conversion { name: "flac", made: Made::Audio, mime: "audio/flac", muxer: &["-f", "flac"] },
+];
+
+/// The row of the format `name` (`mp4`, `flac`), if a conversion makes it.
+pub fn conversion(name: &str) -> Option<&'static Conversion> {
+    CONVERSIONS.iter().find(|conversion| conversion.name == name)
+}
+
 /// The output options that write `format` (a conversion's target) to a
-/// descriptor. A descriptor has no extension for ffmpeg to pick the muxer
-/// by, so it is named: the one ffmpeg picks for a file of that extension,
-/// and for a still, `image2pipe` with the encoder `image2` would have
-/// picked. `None` for a format with no entry.
+/// descriptor: the row's muxer in [`CONVERSIONS`] (`jpeg` is `jpg`). `None`
+/// for a format with no row.
 pub fn output_format_args(format: &str) -> Option<&'static [&'static str]> {
-    Some(match format {
-        "mp4" => &["-f", "mp4"],
-        "webm" => &["-f", "webm"],
-        "gif" => &["-f", "gif"],
-        "webp" => &["-f", "webp"],
-        "mkv" => &["-f", "matroska"],
-        "mp3" => &["-f", "mp3"],
-        "m4a" => &["-f", "ipod"],
-        "opus" => &["-f", "opus"],
-        "wav" => &["-f", "wav"],
-        "flac" => &["-f", "flac"],
-        "jpg" | "jpeg" => &["-f", "image2pipe", "-c:v", "mjpeg"],
-        "png" => &["-f", "image2pipe", "-c:v", "png"],
-        _ => return None,
-    })
+    conversion(if format == "jpeg" { "jpg" } else { format }).map(|row| row.muxer)
 }
 
 /// ffmpeg, through the converter launcher. Each file goes in with
@@ -311,6 +340,22 @@ mod tests {
     /// seek back over what they wrote (mp4's index, the sizes in a WAV or
     /// FLAC header) find a seekable file (security-review-2026-10-06.md
     /// SR-44).
+    /// The one table answers both ways: every row has its muxer by `output_format_args`
+    /// (`jpeg` is `jpg`), and a format with no row has none.
+    #[test]
+    fn the_table_of_conversions_is_what_output_format_args_reads() {
+        for row in CONVERSIONS {
+            assert_eq!(output_format_args(row.name), Some(row.muxer), "{}", row.name);
+            assert!(row.muxer.first() == Some(&"-f"), "{} names its muxer", row.name);
+        }
+        assert_eq!(output_format_args("jpeg"), output_format_args("jpg"));
+        assert!(output_format_args("exe").is_none());
+        let mut names: Vec<&str> = CONVERSIONS.iter().map(|row| row.name).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), CONVERSIONS.len(), "a name is in the table once");
+    }
+
     #[test]
     fn every_conversion_target_is_written_through_a_descriptor() {
         use crate::media_types::{

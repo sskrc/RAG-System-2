@@ -187,7 +187,7 @@ impl Engine {
         let config = Config::from_settings(&settings.current(), data_dir);
         let db = Db::new(app.ai_chat_store.database());
         let files = Files::open(db.clone(), config.files.clone())?;
-        let clients = ai_chat_base::http::Clients::new().map_err(super::error::Error::Invalid)?;
+        let clients = rag_core::http::ChatClients::new().map_err(super::error::Error::Invalid)?;
         let liveness = Liveness::new(app.liveness.clone());
         let turns = Turns::new(clients, &config, liveness, Vec::new(), Some(Arc::new(FsPictures)));
         tracing::info!(media = turns.confines_children, "what the converters of this machine run for the chat's tools");

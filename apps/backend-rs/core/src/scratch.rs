@@ -161,4 +161,17 @@ mod tests {
         // A path that never came to be is fine.
         drop(ScratchPath::new("/nonexistent/rag-scratch"));
     }
+
+    /// A directory is removed with what is in it; a link is removed as a link,
+    /// never what it leads to.
+    #[test]
+    fn a_scratch_path_removes_a_link_and_not_what_it_leads_to() {
+        let outside = ScratchPath::directory_in(&std::env::temp_dir(), "rag-scratch-outside").unwrap();
+        std::fs::write(outside.path().join("kept"), b"x").unwrap();
+        let link = std::env::temp_dir().join(format!("rag-scratch-link-{}", uuid::Uuid::new_v4()));
+        std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+        drop(ScratchPath::new(&link));
+        assert!(std::fs::symlink_metadata(&link).is_err(), "the link is gone");
+        assert!(outside.path().join("kept").exists(), "what it led to is not");
+    }
 }

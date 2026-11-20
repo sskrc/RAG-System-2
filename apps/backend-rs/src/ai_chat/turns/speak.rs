@@ -73,7 +73,7 @@ impl ChatMedia {
         }
         {
             use tokio::io::AsyncWriteExt;
-            let file = ai_chat_base::converter::create_output(scratch.path()).map_err(|_| Failure::fatal("作業の置き場に書けませんでした"))?;
+            let file = rag_core::converter::create_output(scratch.path()).map_err(|_| Failure::fatal("作業の置き場に書けませんでした"))?;
             let mut file = tokio::fs::File::from_std(file);
             file.write_all(&bytes).await.map_err(|_| Failure::fatal("作業の置き場に書けませんでした"))?;
             file.flush().await.map_err(|_| Failure::fatal("作業の置き場に書けませんでした"))?;

@@ -88,6 +88,17 @@ mod tests {
     }
 
     #[test]
+    fn the_wire_says_the_primary_subtag() {
+        for language in [Language::Ja, Language::En] {
+            let said = serde_json::to_value(language).unwrap();
+            assert_eq!(said, language.tag());
+            assert_eq!(serde_json::from_value::<Language>(said).unwrap(), language);
+            assert_eq!(Language::from_tag(language.tag()), Some(language));
+        }
+        assert!(serde_json::from_value::<Language>(serde_json::json!("fr")).is_err());
+    }
+
+    #[test]
     fn accept_language_takes_the_first_understood_entry() {
         assert_eq!(Language::from_accept_language("fr-CA,fr;q=0.9,en;q=0.8"), Some(Language::En));
         assert_eq!(Language::from_accept_language("de,it"), None);

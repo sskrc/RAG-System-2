@@ -2894,7 +2894,7 @@ mod launch_tests {
         spec.env.insert("X".to_string(), "the-x-value".to_string());
         // Twice: the tools were there the second time.
         for round in 0..2 {
-            let (command, args) = stdio_launch(&spec, ai_chat_base::env::environment_names(), &[], Some(&lease)).unwrap();
+            let (command, args) = stdio_launch(&spec, rag_core::env::environment_names(), &[], Some(&lease)).unwrap();
             let output = std::process::Command::new(&command).envs(launch_environment(&spec, true)).args(&args).output().unwrap();
             let seen = String::from_utf8_lossy(&output.stdout).to_string();
             let said = String::from_utf8_lossy(&output.stderr).to_string();
@@ -2998,7 +2998,7 @@ mod launch_tests {
         let reader = probe(&reader_script);
         let (a, b) = (lease_of(&writer).unwrap(), lease_of(&reader).unwrap());
         let run = |spec: &McpServerSpec, lease: &McpLease| {
-            let (command, args) = stdio_launch(spec, ai_chat_base::env::environment_names(), &[], Some(lease)).unwrap();
+            let (command, args) = stdio_launch(spec, rag_core::env::environment_names(), &[], Some(lease)).unwrap();
             std::process::Command::new(command).args(args).output().unwrap()
         };
         let written = run(&writer, &a);
@@ -3022,7 +3022,7 @@ mod launch_tests {
         let starts = probe(&format!("touch {}", marker.display()));
         let c = lease_of(&starts).unwrap();
         for (variable, broken) in [("AI_CHAT_MCP_SECCOMP=", "AI_CHAT_MCP_SECCOMP=/nonexistent/filter"), ("AI_CHAT_MCP_CGROUP=", "AI_CHAT_MCP_CGROUP=/nonexistent/cgroup")] {
-            let (command, mut args) = stdio_launch(&starts, ai_chat_base::env::environment_names(), &[], Some(&c)).unwrap();
+            let (command, mut args) = stdio_launch(&starts, rag_core::env::environment_names(), &[], Some(&c)).unwrap();
             match args.iter().position(|arg| arg.starts_with(variable)) {
                 Some(at) => args[at] = broken.to_string(),
                 // No cgroup here (the unit does not delegate one): give the launch one that is not there.
@@ -3461,7 +3461,7 @@ mod server_free_tests {
                 json!(["-c", "id -u; id -G; echo $HOME; grep NoNewPrivs /proc/self/status; pwd; ls /proc/$$/fd | tr '\\n' ' '; echo; grep '^Seccomp:' /proc/self/status; grep 'Max processes' /proc/self/limits | tr -s ' '; grep 'Max core' /proc/self/limits | tr -s ' '"]),
             );
             let lease = lease_of(&spec);
-            let (command, args) = stdio_launch_taking_out(&spec, ai_chat_base::env::environment_names(), lease.as_ref()).unwrap();
+            let (command, args) = stdio_launch_taking_out(&spec, rag_core::env::environment_names(), lease.as_ref()).unwrap();
             // A shell first, which closes the standard error (N1) and starts `env`, whoever this is (SD-64);
             // `setpriv` after it as root.
             assert!(command.ends_with("sh"), "{command}");
@@ -3539,7 +3539,7 @@ mod server_free_tests {
                 )]),
             );
             let lease = lease_of(&spec);
-            let (command, args) = stdio_launch_taking_out(&spec, ai_chat_base::env::environment_names(), lease.as_ref()).unwrap();
+            let (command, args) = stdio_launch_taking_out(&spec, rag_core::env::environment_names(), lease.as_ref()).unwrap();
             let output = std::process::Command::new(&command).args(&args).output().unwrap();
             assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
             let printed = String::from_utf8_lossy(&output.stdout).to_string();
@@ -3602,7 +3602,7 @@ mod server_free_tests {
             const KEY: &str = "AI_CHAT_TEST_SD64_INTERNAL_TOKEN";
             let spec = McpServerSpec::from_value(&format!("probe-{}", uuid::Uuid::new_v4().simple()), &json!({"command": "/bin/true", "env": {"MCP_SERVER_KEY": "its-own-key"}})).unwrap();
             let lease = lease_of(&spec).unwrap();
-            let mut names = ai_chat_base::env::environment_names();
+            let mut names = rag_core::env::environment_names();
             names.push(KEY.to_string());
             let (command, mut args) = stdio_launch_taking_out(&spec, names, Some(&lease)).unwrap();
             let at = args.iter().position(|arg| arg.ends_with("setpriv")).expect("setpriv is in the launch");
@@ -3683,7 +3683,7 @@ mod server_free_tests {
         /// the inherited environment, then the arguments.
         #[test]
         fn a_stdio_server_starts_without_the_backends_environment() {
-            ai_chat_base::env::set_for_test("AI_CHAT_TEST_SR69_INTERNAL_TOKEN", Some("full-access-secret"));
+            rag_core::env::set_for_test("AI_CHAT_TEST_SR69_INTERNAL_TOKEN", Some("full-access-secret"));
             let spec = McpServerSpec::from_value(
                 &format!("probe-{}", uuid::Uuid::new_v4().simple()),
                 &json!({
@@ -3694,15 +3694,15 @@ mod server_free_tests {
             )
             .unwrap();
             let lease = lease_of(&spec);
-            let before = ai_chat_base::env::environment_names();
-            let (command, args) = stdio_launch_taking_out(&spec, ai_chat_base::env::environment_names(), lease.as_ref()).unwrap();
+            let before = rag_core::env::environment_names();
+            let (command, args) = stdio_launch_taking_out(&spec, rag_core::env::environment_names(), lease.as_ref()).unwrap();
             assert!(!args.iter().any(|arg| arg.contains("its-own-key")), "values stay off the command line: {args:?}");
             let output = std::process::Command::new(&command)
                 .envs(launch_environment(&spec, lease.is_some()))
                 .args(&args)
                 .output()
                 .unwrap();
-            ai_chat_base::env::set_for_test("AI_CHAT_TEST_SR69_INTERNAL_TOKEN", None);
+            rag_core::env::set_for_test("AI_CHAT_TEST_SR69_INTERNAL_TOKEN", None);
             assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
             let seen = String::from_utf8_lossy(&output.stdout);
             let names = seen
@@ -3802,10 +3802,10 @@ mod server_free_tests {
             });
             let proxy = format!("http://127.0.0.1:{port}");
             for name in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"] {
-                ai_chat_base::env::set_for_test(name, Some(&proxy));
+                rag_core::env::set_for_test(name, Some(&proxy));
             }
             for name in ["NO_PROXY", "no_proxy", "REQUEST_METHOD"] {
-                ai_chat_base::env::set_for_test(name, None);
+                rag_core::env::set_for_test(name, None);
             }
             let deployment = crate::deployment::FixedDeployment::default();
             for (transport, url) in [
@@ -3819,7 +3819,7 @@ mod server_free_tests {
                 assert!(matches!(tried, Ok(Err(_))), "{transport} {url}: a proxy that refuses everything cannot have been answered by a server");
             }
             for name in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"] {
-                ai_chat_base::env::set_for_test(name, None);
+                rag_core::env::set_for_test(name, None);
             }
             accepting.abort();
             let lines = seen.lock().unwrap().clone();
@@ -3910,7 +3910,7 @@ mod server_free_tests {
             let _alone = ONE_AT_A_TIME.lock().await;
             // The chat server's own environment has the variable (the unit sets it, for the
             // MCP library's clients): a server is not given that one, but its own.
-            ai_chat_base::env::set_for_test("HTTPS_PROXY", Some("http://127.0.0.1:9"));
+            rag_core::env::set_for_test("HTTPS_PROXY", Some("http://127.0.0.1:9"));
             // A deployment that names the process's variables, as the chat server's does
             // (`env -u`): the one that was set is taken out of every server's, and a server
             // with `network = true` is given its own.
@@ -3918,7 +3918,7 @@ mod server_free_tests {
                 let deployment = crate::deployment::FixedDeployment {
                     mcp_enabled: true,
                     mcp_servers: servers,
-                    environment_names: ai_chat_base::env::environment_names(),
+                    environment_names: rag_core::env::environment_names(),
                     ..crate::deployment::FixedDeployment::default()
                 };
                 Arc::new(McpHost::new(Arc::new(deployment)))
@@ -3943,7 +3943,7 @@ mod server_free_tests {
             host.tool_definitions(&ToolPolicy::default()).await;
             assert_eq!(shut.proxy().as_deref(), Some(""), "a server with no network is sent nowhere: {:?}", shut.lines());
             host.close_all().await;
-            ai_chat_base::env::set_for_test("HTTPS_PROXY", None);
+            rag_core::env::set_for_test("HTTPS_PROXY", None);
         }
 
         /// RS5: a server's life is the connection's: while it is open, its uid has
@@ -4004,7 +4004,7 @@ mod server_free_tests {
             let port = listener.local_addr().unwrap().port();
             let script = |body: String| McpServerSpec::from_value(&one.name, &json!({"command": "/bin/sh", "args": ["-c", body]})).unwrap();
             let run = |spec: &McpServerSpec, lease: &McpLease| {
-                let (command, args) = stdio_launch(spec, ai_chat_base::env::environment_names(), &[], Some(lease)).unwrap();
+                let (command, args) = stdio_launch(spec, rag_core::env::environment_names(), &[], Some(lease)).unwrap();
                 let output = std::process::Command::new(command).args(args).output().unwrap();
                 (output.status.success(), String::from_utf8_lossy(&output.stdout).to_string(), String::from_utf8_lossy(&output.stderr).to_string())
             };

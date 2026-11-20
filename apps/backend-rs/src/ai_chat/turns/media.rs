@@ -37,7 +37,7 @@ use super::services::{RouterFailure, RouterSide};
 use super::Turns;
 use crate::ai_chat::turns::files::{FileRecord, Kind};
 use crate::common::arbiter::media::MediaJobClass;
-use ai_chat_base::ffmpeg::{conversion, CONVERSIONS};
+use rag_core::ffmpeg::{conversion, CONVERSIONS};
 use ai_contract::ai_services::{Family, ServiceKind};
 use ai_harness::text::trim_text;
 use ai_harness::tool_policy::ToolProvider as P;
@@ -96,10 +96,10 @@ const YUE2_TURBO: &str = "yue2-turbo";
 /// The kind of the chat's file a conversion makes. The formats a conversion
 /// makes, their types and the muxer ffmpeg writes each with (the output is a
 /// descriptor, which has no extension to pick one by) are the foundations' one
-/// table (`ai_chat_base::ffmpeg::CONVERSIONS`, the copy of AI-Router's
+/// table (`rag_core::ffmpeg::CONVERSIONS`, the copy of AI-Router's
 /// `output_format_args`, repo-split-2026-11-02.md).
-fn kind_made(made: ai_chat_base::ffmpeg::Made) -> Kind {
-    use ai_chat_base::ffmpeg::Made as Of;
+fn kind_made(made: rag_core::ffmpeg::Made) -> Kind {
+    use rag_core::ffmpeg::Made as Of;
     match made {
         Of::Video => Kind::Video,
         Of::Audio => Kind::Audio,
@@ -934,7 +934,7 @@ impl JobSink for ChatOutputs<'_> {
             return Ok(None);
         }
         let scratch = self.media.scratch().map_err(|_| JobFault::Refused("no_room_to_write".to_string()))?;
-        let file = ai_chat_base::converter::create_output(scratch.path()).map_err(|_| JobFault::Disk)?;
+        let file = rag_core::converter::create_output(scratch.path()).map_err(|_| JobFault::Disk)?;
         let place = Place { file, path: scratch.path().to_path_buf(), cap: scratch.cap(), shape: None };
         self.kept.push((scratch, head.clone()));
         Ok(Some(place))

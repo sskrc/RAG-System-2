@@ -17,7 +17,7 @@ use ai_router_client::extensions::Wait;
 /// The clients an LLM row is called through (`llm_wire::llm::LlmHttp`): the AI
 /// client for a server of the operator's network, the external one for a
 /// provider's API.
-pub fn llm_http(clients: &ai_chat_base::http::Clients) -> llm_wire::llm::LlmHttp {
+pub fn llm_http(clients: &rag_core::http::ChatClients) -> llm_wire::llm::LlmHttp {
     llm_wire::llm::LlmHttp { ai: clients.ai.clone(), external: clients.external.clone() }
 }
 

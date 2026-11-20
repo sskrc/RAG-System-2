@@ -138,6 +138,42 @@ impl Clients {
     }
 }
 
+/// The clients of the chat's turns (`ai_harness`, `src/ai_chat/turns`): the kinds
+/// of destination a turn asks, and no more. [`Clients`] also holds the one with the
+/// internal token of our own backend and the ones of the office server and the
+/// identity provider; a turn is given none of them, so no tool or model call of it
+/// can reach them by a slip of a field name. None carries a credential: a request
+/// adds the one it is for (the AI-Router token bound to a chat token, an external
+/// API's key, which `llm-wire` adds).
+#[derive(Clone, Debug)]
+pub struct ChatClients {
+    /// AI-Router and the AI servers of the operator's network (an LLM row's
+    /// server, which `llm-wire` asks through it).
+    pub ai: reqwest::Client,
+    /// The services that are not AI services: the operator's SearXNG.
+    pub support: reqwest::Client,
+    /// Third parties: the external LLM APIs.
+    pub external: reqwest::Client,
+}
+
+impl ChatClients {
+    /// The clients, made as [`Clients::new`]'s are of the same kinds.
+    pub fn new() -> Result<Self, String> {
+        let clients = Clients::new(None)?;
+        Ok(Self { ai: clients.ai, support: clients.support, external: clients.external })
+    }
+}
+
+/// A client that goes through the proxy at `proxy_url` and no other: the egress
+/// proxy of a request a model composed (`ai_chat_base::egress_proxy`). The
+/// kind of [`base_builder`] otherwise: no redirects, no token, no cookies.
+pub fn proxied_client(proxy_url: &str) -> Result<reqwest::Client, String> {
+    base_builder()
+        .proxy(reqwest::Proxy::all(proxy_url).map_err(|error| error.to_string())?)
+        .build()
+        .map_err(|error| format!("failed to build the egress HTTP client: {error}"))
+}
+
 /// The blocking client of a Google Drive mount, which runs off the runtime:
 /// no token, no redirects, no proxy of the environment's (as
 /// [`base_builder`]), the connect phase bounded and the metadata calls

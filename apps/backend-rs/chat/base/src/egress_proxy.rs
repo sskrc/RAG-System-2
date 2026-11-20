@@ -23,7 +23,7 @@
 //!
 //! The chat's model reaches the web through it three times: yt-dlp
 //! (`turns::ytdlp` of the server), the harness's own requests (`http_request`,
-//! the thumbnails of a search, by [`crate::http::EgressClient`]), and the stdio MCP
+//! the thumbnails of a search, by [`EgressClient`]), and the stdio MCP
 //! servers with `network = true` and the library's HTTP and SSE clients (one proxy on a port
 //! the installer's firewall rule names: `mcp_confine`, RS5).
 //!
@@ -132,6 +132,38 @@ pub struct EgressPolicy {
     ports: Arc<Vec<u16>>,
     address_allowed: fn(IpAddr) -> bool,
     limits: EgressLimits,
+}
+
+/// A client that reaches the web through its own [`EgressProxy`]: every
+/// connection it makes (redirects and name lookups included) is checked by
+/// `policy` when it is opened, so a request the model composed cannot be
+/// pointed at this machine or its network. One per request: the proxy is
+/// gone when this is dropped. No token, no cookies, no redirects of its own
+/// (the caller follows them, checking each hop).
+pub struct EgressClient {
+    client: reqwest::Client,
+    _proxy: EgressProxy,
+}
+
+impl EgressClient {
+    /// The client for a request to a URL a model chose: the public web
+    /// only ([`EgressPolicy::public_web`]), through a proxy of its own.
+    pub async fn public_web() -> Result<Self, String> {
+        Self::start(EgressPolicy::public_web()).await
+    }
+
+    /// [`Self::public_web`] under another policy (a test that needs the loopback).
+    pub async fn start(policy: EgressPolicy) -> Result<Self, String> {
+        let proxy = EgressProxy::start(policy)
+            .await
+            .map_err(|error| format!("failed to start the egress proxy: {error}"))?;
+        let client = rag_core::http::proxied_client(&proxy.url())?;
+        Ok(Self { client, _proxy: proxy })
+    }
+
+    pub fn client(&self) -> &reqwest::Client {
+        &self.client
+    }
 }
 
 impl EgressPolicy {

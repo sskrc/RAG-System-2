@@ -27,7 +27,8 @@
 //! redirect points: the card showed one place.
 
 use super::*;
-use ai_chat_base::http::{read_capped, EgressClient};
+use ai_chat_base::egress_proxy::EgressClient;
+use rag_core::http::read_capped;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Method, StatusCode};
 
@@ -489,7 +490,7 @@ pub async fn run_http_request(state: &ChatContext, args: &Value, call_id: &str, 
     let mut request = HttpRequest::parse(args, public_url)?;
     request.user_agent = state.own.prompt().user_agent;
     request.allow_hosts = state.settings.current().ai_chat_http_allow_hosts.clone();
-    let egress = state.clients.egress().await?;
+    let egress = EgressClient::public_web().await?;
     let content = fetch(&egress, &request, public_url).await?;
     Ok(ToolResult::ok(HTTP_REQUEST_TOOL, call_id, step, content))
 }

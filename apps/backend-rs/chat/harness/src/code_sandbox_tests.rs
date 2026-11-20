@@ -29,7 +29,7 @@ mod tests {
     struct TestBroker {
         broker: Arc<Broker>,
         limits: SandboxLimits,
-        _dir: ai_chat_base::scratch::ScratchPath,
+        _dir: rag_core::scratch::ScratchPath,
     }
 
     fn own_uid() -> u32 {
@@ -39,7 +39,7 @@ mod tests {
 
     /// A broker for this process's user, with the deployment's limits pointed at it.
     async fn listening() -> TestBroker {
-        let dir = ai_chat_base::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "ai-chat-k2").unwrap();
+        let dir = rag_core::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "ai-chat-k2").unwrap();
         let socket = dir.path().join("broker.sock");
         let runs = dir.path().join("runs");
         std::fs::create_dir(&runs).unwrap();
@@ -130,7 +130,7 @@ mod tests {
     /// model is told, and the slot comes back.
     #[tokio::test]
     async fn without_a_broker_a_run_says_so() {
-        let dir = ai_chat_base::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "ai-chat-k2-none").unwrap();
+        let dir = rag_core::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "ai-chat-k2-none").unwrap();
         let mut limits = crate::FixedDeployment::default().sandbox().limits;
         limits.broker = dir.path().join("no-broker.sock");
         let gate = SandboxGate::new(1, 1);

@@ -10,7 +10,7 @@ pub use ai_host_contract::args::*;
 
 // A file read to a cap is the foundation's (the backend's tools read one too); the
 // path stays.
-pub use ai_chat_base::util::read_capped_path as read_capped;
+pub use rag_core::util::read_capped_path as read_capped;
 
 /// A complete http(s) URL with a host and no credentials, and not one that
 /// could be read as an option flag. `what` names the argument in the error.

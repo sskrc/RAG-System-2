@@ -197,7 +197,7 @@ impl HarnessConfig {
             pending_ttl,
             // A stdio MCP server is started with the backend's own environment taken
             // out of its own, by name (`env -u`): the launcher does not empty it by itself.
-            environment_names: ai_chat_base::env::environment_names(),
+            environment_names: rag_core::env::environment_names(),
             hidden_places,
         }
     }

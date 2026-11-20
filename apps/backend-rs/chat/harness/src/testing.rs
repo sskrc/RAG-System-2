@@ -334,7 +334,7 @@ pub fn test_chat() -> TestChat {
     let context = ChatContext {
         chat: Default::default(),
         settings: settings.clone(),
-        clients: ai_chat_base::http::Clients::new().unwrap(),
+        clients: rag_core::http::ChatClients::new().unwrap(),
         llm_models: Default::default(),
         liveness: liveness.clone(),
         pending: pending.clone(),
@@ -813,14 +813,14 @@ pub struct StandInBroker {
     /// The socket: `SandboxLimits::broker` of the deployment that asks it.
     pub socket: PathBuf,
     runs: Arc<Mutex<Vec<AskedRun>>>,
-    _dir: ai_chat_base::scratch::ScratchPath,
+    _dir: rag_core::scratch::ScratchPath,
 }
 
 impl StandInBroker {
     /// A broker whose every run leaves `outputs` (a name and the bytes).
     pub fn start(outputs: Vec<(&str, Vec<u8>)>) -> Self {
         use ai_chat_sandbox_broker::wire::{read_bytes, read_frame, write_frame, Part, Ran, Reply, Request, Status, Tail};
-        let dir = ai_chat_base::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "ai-chat-stand-in-broker").expect("a directory for the socket");
+        let dir = rag_core::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "ai-chat-stand-in-broker").expect("a directory for the socket");
         let socket = dir.path().join("broker.sock");
         let listener = tokio::net::UnixListener::bind(&socket).expect("the socket");
         let runs = Arc::new(Mutex::new(Vec::new()));

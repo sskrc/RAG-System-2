@@ -56,7 +56,7 @@ use crate::ai_chat::turns::config::{Config, TurnsConfig};
 use crate::ai_chat::turns::connections::Connections;
 use ai_contract::lease::LeaseClass;
 use ai_harness::{ChatCatalog, ChatState};
-use ai_chat_base::http::Clients;
+use rag_core::http::ChatClients;
 use live::LiveTurn;
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -85,7 +85,7 @@ pub struct Turns {
     pub config: TurnsConfig,
     /// Where a turn's model is called: AI-Router, with the token of the settings.
     pub connections: Connections,
-    pub clients: Clients,
+    pub clients: ChatClients,
     /// The MCP servers' connections are shared; the rest of a turn's state
     /// (the runs of its cards, the caller's tools) is made for the turn.
     pub chat: Arc<ChatState>,
@@ -164,7 +164,7 @@ impl Turns {
     /// `hidden`: the places the stdio MCP servers do not see (what the backend
     /// hides from the converters). `pictures`: what makes the copy of a picture a
     /// model is shown, when the machine has it.
-    pub fn new(clients: Clients, config: &Config, liveness: self::liveness::Liveness, hidden: Vec<PathBuf>, pictures: Option<Arc<dyn ai_harness::ImageCopies>>) -> Arc<Self> {
+    pub fn new(clients: ChatClients, config: &Config, liveness: self::liveness::Liveness, hidden: Vec<PathBuf>, pictures: Option<Arc<dyn ai_harness::ImageCopies>>) -> Arc<Self> {
         // SAFETY: no arguments.
         let root = unsafe { libc::geteuid() } == 0;
         let confined = confines_children(root, crate::common::converter::can_start);
@@ -174,11 +174,11 @@ impl Turns {
     /// [`Self::new`] for the tests, which do not run as root: whether the media
     /// programs are taken to be confined is the test's to say.
     #[cfg(test)]
-    pub fn for_tests(clients: Clients, config: &Config, liveness: self::liveness::Liveness, pictures: Option<Arc<dyn ai_harness::ImageCopies>>, confines_children: bool) -> Arc<Self> {
+    pub fn for_tests(clients: ChatClients, config: &Config, liveness: self::liveness::Liveness, pictures: Option<Arc<dyn ai_harness::ImageCopies>>, confines_children: bool) -> Arc<Self> {
         Self::made(clients, config, liveness, Vec::new(), pictures, confines_children)
     }
 
-    fn made(clients: Clients, config: &Config, liveness: self::liveness::Liveness, hidden: Vec<PathBuf>, pictures: Option<Arc<dyn ai_harness::ImageCopies>>, confines_children: bool) -> Arc<Self> {
+    fn made(clients: ChatClients, config: &Config, liveness: self::liveness::Liveness, hidden: Vec<PathBuf>, pictures: Option<Arc<dyn ai_harness::ImageCopies>>, confines_children: bool) -> Arc<Self> {
         // What the machine says, from the settings; the harness reads no variable.
         let deployment: Arc<ai_harness::FixedDeployment> = Arc::new(config.harness.deployment(config.turns.card_ttl(), hidden));
         let chat = ChatState::new(deployment.clone());

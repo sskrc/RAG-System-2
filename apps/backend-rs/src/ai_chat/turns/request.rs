@@ -100,10 +100,10 @@ pub fn earlier(body: &TurnBody) -> Vec<Value> {
 }
 
 /// The language a turn answers in, as the chat's own type has it.
-pub fn language_of(body: &TurnBody) -> ai_chat_base::language::Language {
+pub fn language_of(body: &TurnBody) -> rag_core::language::Language {
     match body.language {
-        Some(ai_host_contract::turn_api::TurnLanguage::En) => ai_chat_base::language::Language::En,
-        Some(ai_host_contract::turn_api::TurnLanguage::Ja) | None => ai_chat_base::language::Language::Ja,
+        Some(ai_host_contract::turn_api::TurnLanguage::En) => rag_core::language::Language::En,
+        Some(ai_host_contract::turn_api::TurnLanguage::Ja) | None => rag_core::language::Language::Ja,
     }
 }
 
