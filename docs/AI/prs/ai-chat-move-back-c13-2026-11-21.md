@@ -30,7 +30,7 @@
 
 ## 見つけたもの
 
-- gVisor 20261116 が入れ子の LXD で `run_code` のコンテナを作れない: [gvisor-20261116-in-lxd-2026-11-21.md](../research/open/gvisor-20261116-in-lxd-2026-11-21.md)。dev に置いた回避 (20261109.0 の写し・`apt-mark hold runsc`) は手の作業で、インストーラには入れていない。
+- gVisor 20261116 が入れ子の LXD で `run_code` のコンテナを作れない: [gvisor-20261116-in-lxd-2026-11-21.md](../research/done/gvisor-20261116-in-lxd-2026-11-21.md)。dev に置いた回避 (20261109.0 の写し・`apt-mark hold runsc`) は手の作業で、インストーラには入れていない。
 - 画面のビルドの失敗を完了にする点 (上)。
 
 ## 残り
