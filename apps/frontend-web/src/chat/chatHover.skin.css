@@ -1,0 +1,48 @@
+/* The look of a hover, for the parts whose own look is a CSS Module (a module may hold no `:hover`: the hover is the shared
+   vocabulary's, in the one layer). A part puts the marker (`chatHover.x`) on the element, and its module reads the value:
+   `background: var(--chat-hv-x-background, <the resting value>)`. A custom property is the one thing a layered rule can
+   hand to an unlayered one, which the module's own declarations are. */
+@layer global {
+.chat-hv-browser-icon:hover:not(:disabled) {
+  --chat-hv-browser-icon-color: var(--chat-x-text-primary);
+  --chat-hv-browser-icon-background: var(--chat-x-surface-hover);
+}
+.chat-hv-external-link:hover {
+  --chat-hv-external-link-color: var(--chat-x-text-primary);
+}
+.chat-hv-select-trigger:hover {
+  --chat-hv-select-trigger-background: var(--chat-x-surface-active);
+}
+.chat-hv-new-session:hover {
+  --chat-hv-new-session-background: var(--chat-x-surface-hover);
+}
+.chat-hv-session-row:hover {
+  --chat-hv-session-row-background: var(--chat-x-surface-hover);
+}
+.chat-hv-session-row:hover {
+  --chat-hv-session-row-actions: inline-flex;
+}
+.chat-hv-model-chip:hover {
+  --chat-hv-model-chip-background: var(--chat-x-surface-hover);
+  --chat-hv-model-chip-color: var(--chat-x-text-primary);
+}
+.chat-hv-audio-toggle:hover:not(:disabled) {
+  --chat-hv-audio-toggle-filter: brightness(1.1);
+}
+.chat-hv-message-action:hover {
+  --chat-hv-message-action-color: var(--chat-x-text-primary);
+  --chat-hv-message-action-border-color: var(--chat-x-border-strong);
+  --chat-hv-message-action-background: var(--chat-x-surface-hover);
+}
+.chat-hv-trace-frame:hover {
+  --chat-hv-trace-frame-border-color: var(--chat-x-accent-primary);
+}
+.chat-hv-subagent-toggle:hover {
+  --chat-hv-subagent-toggle-background: var(--chat-x-surface-hover);
+}
+@media (hover: hover) {
+  .chat-hv-scroll-thumb:hover {
+    --chat-hv-scroll-thumb-background: var(--chat-x-border-strong);
+  }
+}
+}

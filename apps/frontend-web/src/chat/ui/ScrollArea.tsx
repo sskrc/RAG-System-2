@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEventHandler, PointerEvent as ReactPointerEvent, ReactNode, RefObject, UIEventHandler } from 'react';
 import { thumbMetrics, type ThumbMetrics } from './scrollThumb';
 import styles from './ScrollArea.module.css';
+import { chatHover } from '../chatHover';
 
 /**
  * Said on a scroll element by whatever scrolls it for the reader without a wheel, a touch or a key on
@@ -178,7 +179,7 @@ const ScrollArea = ({ scrollerRef, className, scrollerClassName, onScroll, onKey
                     data-visible={visible || dragging ? 'true' : 'false'}
                     data-dragging={dragging ? 'true' : 'false'}
                     aria-hidden="true"
-                    className={styles.thumb}
+                    className={`${styles.thumb} ${chatHover.scrollThumb}`}
                     style={{ top: `${metrics.top}px`, height: `${metrics.height}px` }}
                     onPointerDown={onPointerDown}
                     onPointerMove={onPointerMove}

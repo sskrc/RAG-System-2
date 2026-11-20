@@ -280,7 +280,7 @@ export const dialogKeyDown = (event: KeyboardEvent, onEscape?: () => void): void
  * `layerRef` handles both ways a callback ref is let go: React 19 calls the returned
  * cleanup, and framer-motion's `motion.*` components call it with `null`.
  */
-export const useModalLayer = <T extends HTMLElement = HTMLElement>(onEscape?: () => void, options: { initialFocus?: InitialFocus } = {}) => {
+export const useChatModalLayer = <T extends HTMLElement = HTMLElement>(onEscape?: () => void, options: { initialFocus?: InitialFocus } = {}) => {
     const close = useRef<(() => void) | null>(null);
     // The latest `initialFocus` when the dialog opens, with `layerRef` still one function.
     const initialFocus = useEventCallback<[HTMLElement], HTMLElement | null | undefined>((dialog) => options.initialFocus?.(dialog));

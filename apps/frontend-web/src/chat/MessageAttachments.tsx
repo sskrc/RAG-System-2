@@ -25,7 +25,7 @@ import CameraWordsCard from './CameraWordsCard';
 import type { ChatAttachment } from './chatTypes';
 import { formatBytes, formatDuration, isCameraFrameMarker, isScoreAttachment, mediaKindOfAttachment, serverFileId } from './chatAttachments';
 import { useChatTransport } from './chatTransport';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './MessageAttachments.module.css';
 
 interface MessageAttachmentsProps {

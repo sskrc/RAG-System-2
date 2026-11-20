@@ -4,7 +4,7 @@ import { Loader2, Mic } from 'lucide-react';
 import { useMediaAvailability } from './useMediaAvailability';
 import { formatClock } from './voiceRecording';
 import { useVoiceInput, type VoiceFailure } from './useVoiceInput';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './ComposerMicButton.module.css';
 
 interface ComposerMicButtonProps {

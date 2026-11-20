@@ -149,7 +149,7 @@ describe('the chat says nothing of the app it was first made for', () => {
         for (const root of READ) expect(existsSync(join(packageDir, root)), `${root} is not there: what is read has to follow it`).toBe(true);
         expect(sources.length).toBeGreaterThan(100);
         const files = sources.map(([file]) => file);
-        expect(files).toEqual(expect.arrayContaining(['chatHost.ts', 'locales/ja.json', 'AIChat.module.css', 'assets/simulation-host.html']));
+        expect(files).toEqual(expect.arrayContaining(['chatHost.ts', 'locales/ja.json', 'AIChatCore.module.css', 'assets/simulation-host.html']));
         expect(files.filter((file) => /(^|\/)__tests__\/|\.test\.tsx?$/.test(file))).toEqual([]);
     });
 

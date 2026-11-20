@@ -134,6 +134,8 @@ describe('clickable elements', () => {
         // Each is a click on a row or a picture whose action has a button of
         // its own nearby; adding a file here is a decision.
         expect(results.filter((r) => r.pointerOnly > 0).map((r) => r.file).sort()).toEqual([
+            // A tap anywhere on a chart in the chat's answer: the corner button beside it is the same action.
+            'chat/ui/markdown/diagrams.tsx',
             'components/FileExplorer/FullPreviewOverlay.tsx',
             'components/FileExplorer/Viewers/ArchiveViewer.tsx',
             'components/FileExplorer/Viewers/Audio/VocaloidPreview.tsx',

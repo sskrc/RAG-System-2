@@ -7,10 +7,10 @@ import type { SimulationRef } from './chatTypes';
 import { useSimulationHtml } from './useSimulationHtml';
 import { useChatHost } from './chatHost';
 import { CodeBlock } from './CodeBlock';
-import { useModalLayer } from './ui/modalLayer';
+import { useChatModalLayer } from './ui/modalLayer';
 import { markRun, wasRun } from './simulationReviewed';
 import { ChatPortal } from './chatLayer';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './SimulationCard.module.css';
 
 interface SimulationCardProps {
@@ -81,7 +81,7 @@ const SimulationCard: React.FC<SimulationCardProps> = ({ simulation }) => {
             window.setTimeout(() => setCopiedId(false), 1500);
         });
     };
-    const { layerRef, onKeyDown } = useModalLayer<HTMLDivElement>(() => setExpanded(false));
+    const { layerRef, onKeyDown } = useChatModalLayer<HTMLDivElement>(() => setExpanded(false));
     const [reviewed] = useState(() => wasRun(simulation.id));
     const [running, setRunning] = useState(false);
     // The code is open the first time: what is about to run is there to be read.

@@ -46,7 +46,7 @@ const HighlightedCode: React.FC<{ code: string; language: string }> = ({ code, l
     }
 
     // highlight.js escapes the source before emitting its span markup.
-    return <code className="chat-md-hljs" dangerouslySetInnerHTML={{ __html: result.html }} />;
+    return <code data-chat-md-hljs="" dangerouslySetInnerHTML={{ __html: result.html }} />;
 };
 
 const CodeBlockCopyButton: React.FC<{ code: string }> = ({ code }) => {

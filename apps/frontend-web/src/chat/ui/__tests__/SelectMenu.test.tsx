@@ -85,7 +85,7 @@ describe('the closed menu', () => {
         draw({ compact: true });
         open();
         const classes = [...mount.querySelectorAll<HTMLElement>('*')].flatMap((element) => [...element.classList]);
-        expect(classes.filter((name) => !/^(?:_[A-Za-z0-9-]+_[A-Za-z0-9]{4,}|lucide(?:-[a-z0-9-]+)?)$/.test(name))).toEqual([]);
+        expect(classes.filter((name) => !/^(?:_[A-Za-z0-9-]+_[A-Za-z0-9]{4,}|lucide(?:-[a-z0-9-]+)?|chat-(?:ctl|hv|lightbox)-[a-z0-9-]+)$/.test(name))).toEqual([]);
         expect([...trigger().classList].some((name) => /triggerCompact/.test(name))).toBe(true);
     });
 });

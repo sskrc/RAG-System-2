@@ -71,8 +71,9 @@ describe('an <img> that was inside <picture>', () => {
 
 // The .md and notebook previews draw Markdown through GrowiMarkdownPreview, so
 // one table covers them. A second renderer would have its own table: the chat's
-// is the chat's own (`ChatMarkdown` and its sanitizer, in @sskrc/chat-ui since
-// v0.2.0, held by that package's tests; ai-chat-v0-2-0-adoption-2026-11-15.md).
+// is the chat's own (`ChatMarkdown` and its sanitizer, in `chat/ui/markdown/`,
+// held by the chat's own tests: what a model writes is drawn there, with the
+// colours and the limits of the chat).
 describe('who draws Markdown', () => {
     const srcRoot = join(__dirname, '..', '..');
     const files = (dir: string): string[] =>
@@ -82,7 +83,7 @@ describe('who draws Markdown', () => {
             return /\.(ts|tsx)$/.test(name) && !/\.test\./.test(name) ? [path] : [];
         });
 
-    it('keeps the Markdown renderer and the sanitize table in components/Markdown/ only', () => {
+    it('keeps the Markdown renderer and the sanitize table in components/Markdown/ and the chat\'s own (chat/ui/markdown/) only', () => {
         const users = files(srcRoot)
             .map((path) => [path, relative(srcRoot, path)])
             .filter(([path]) => /from 'react-markdown'|from 'rehype-raw'|from 'rehype-sanitize'/.test(readFileSync(path, 'utf8')))
@@ -90,6 +91,9 @@ describe('who draws Markdown', () => {
             .sort();
         // remarkPipeline.ts only imports a type from react-markdown.
         expect(users).toEqual([
+            'chat/ui/markdown/ChatMarkdown.tsx',
+            'chat/ui/markdown/remarkPipeline.ts',
+            'chat/ui/markdown/sanitizeSchema.ts',
             'components/Markdown/GrowiMarkdownPreview.tsx',
             'components/Markdown/markdownSanitizeSchema.ts',
             'components/Markdown/remarkPipeline.ts',

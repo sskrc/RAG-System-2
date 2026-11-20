@@ -12,7 +12,7 @@ const src = (file: string) => readFileSync(join(process.cwd(), 'src', 'chat', fi
 const squash = (text: string) => text.replace(/\s+/g, ' ');
 
 describe('the chat\'s type for what a document draws', () => {
-    const markdown = squash(src('ui/markdown/chatMarkdown.css'));
+    const markdown = squash(src('ui/markdown/ChatMarkdown.skin.css'));
 
     it('writes the font of a button, the baseline of a picture and the pointer of a button that can be pressed, on `.chat-md`', () => {
         expect(markdown).toContain('.chat-md button { font: inherit; }');
@@ -26,7 +26,7 @@ describe('the chat\'s type for what a document draws', () => {
     });
 
     it('keeps the picture\'s trigger `zoom-in` over both, and the code language label off the muted ink', () => {
-        expect(squash(src('chatControls.module.css'))).toContain('.zoomTrigger.zoomTrigger:not(:disabled) { cursor: zoom-in; }');
+        expect(squash(src('chatControls.skin.css'))).toContain('.chat-ctl-zoom-trigger.chat-ctl-zoom-trigger:not(:disabled) { cursor: zoom-in; }');
         const label = /\.chat-md \.chat-md-code-language \{[^}]*\}/.exec(markdown)?.[0] ?? '';
         expect(label).toContain('color: var(--chat-x-text-secondary)');
         expect(label).not.toContain('text-muted');

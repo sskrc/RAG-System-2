@@ -9,22 +9,16 @@
    `--chat-x-*` and this is the one sheet that sets them (`x`: outside the contract; an
    app never writes these, and the chat's sheets never write a `--chat-*`).
 
-   Colours. The contract with an app is the 48 `--chat-*` of docs/chat-ui-theming.md
-   (`CHAT_COLORS`). The scope reads each by an internal name, `--chat-x-<role>`, with the
-   chat's own value as the fallback: dark unless `data-chat-theme` says `light`. So a page
-   that writes none gets the chat's palette in the theme it was given, a page that writes
-   all gets its own, and one that writes some gets a mix, as it asked. It reads, it does
-   not set: an app may write a `--chat-*` on the element, on an ancestor or on `:root`, and
-   the scope does not cover it. The values are the ones the chat has always been drawn in
-   (the two palettes the chat was drawn in when it read another package's: the pictures of
-   examples/baseline hold how they look; chatScope.test.ts holds the shape).
+   Colours. The contract with the app is the 48 `--chat-*` (`CHAT_COLORS`), which the app
+   writes from its own tokens (styles/chatTheme.css). The scope reads each by an internal
+   name, `--chat-x-<role>`, and the shadows are the app's (`--shadow-*`): both follow the
+   theme the app is in, so nothing here is a colour of the chat's own.
 
    Measures. Spaces, type, radii, weights, times, depths and the stacking order are
    `--chat-x-space-4`, `--chat-x-text-2`, ... below, with the values the chat has always
    been drawn in. A page that has variables of its own with the names the kit's scale had
    (the position of a step, `space-4`, with two dashes before it) is not read, and so does not move the chat (plain-html/hostile-measures.css is a page
-   that writes every one of them). The shadows and the native controls are a theme's, as
-   the palettes are, and are set in the two themes below.
+   that writes every one of them). The shadows are the app's; the native controls take the theme's `color-scheme`.
 
    The rules of the page's, written the way the kit wrote them (a `*` reset, the page's type,
    the ring of keyboard focus, the scrollbar) but only for what is in the scope, and with
@@ -35,134 +29,67 @@
 /* The theme is dark unless it says light. */
 .scope {
   /* Text */
-  --chat-x-text-primary: var(--chat-text-primary, #f8fafc);
-  --chat-x-text-secondary: var(--chat-text-secondary, #94a3b8);
-  --chat-x-text-muted: var(--chat-text-muted, #7d8ba3);
-  --chat-x-text-on-accent: var(--chat-text-on-accent, #ffffff);
+  --chat-x-text-primary: var(--chat-text-primary);
+  --chat-x-text-secondary: var(--chat-text-secondary);
+  --chat-x-text-muted: var(--chat-text-muted);
+  --chat-x-text-on-accent: var(--chat-text-on-accent);
   /* Lines and surfaces */
-  --chat-x-border-color: var(--chat-border-color, rgba(255, 255, 255, 0.1));
-  --chat-x-border-strong: var(--chat-border-strong, rgba(255, 255, 255, 0.2));
-  --chat-x-surface-color: var(--chat-surface-color, rgba(255, 255, 255, 0.03));
-  --chat-x-surface-hover: var(--chat-surface-hover, rgba(255, 255, 255, 0.06));
-  --chat-x-surface-active: var(--chat-surface-active, rgba(255, 255, 255, 0.1));
-  --chat-x-bg-elevated: var(--chat-bg-elevated, #0d0f16);
-  --chat-x-panel-strong: var(--chat-panel-strong, rgba(21, 24, 35, 0.96));
-  --chat-x-code-bg: var(--chat-code-bg, #1e1e2e);
-  --chat-x-bar-sunken: var(--chat-bar-sunken, rgba(255, 255, 255, 0.04));
+  --chat-x-border-color: var(--chat-border-color);
+  --chat-x-border-strong: var(--chat-border-strong);
+  --chat-x-surface-color: var(--chat-surface-color);
+  --chat-x-surface-hover: var(--chat-surface-hover);
+  --chat-x-surface-active: var(--chat-surface-active);
+  --chat-x-bg-elevated: var(--chat-bg-elevated);
+  --chat-x-panel-strong: var(--chat-panel-strong);
+  --chat-x-code-bg: var(--chat-code-bg);
+  --chat-x-bar-sunken: var(--chat-bar-sunken);
   /* Accent */
-  --chat-x-accent-primary: var(--chat-accent-primary, #818cf8);
-  --chat-x-accent-solid: var(--chat-accent-solid, #6164ec);
-  --chat-x-accent-soft: var(--chat-accent-soft, rgba(129, 140, 248, 0.16));
-  --chat-x-accent-border: var(--chat-accent-border, rgba(129, 140, 248, 0.4));
-  --chat-x-accent-secondary: var(--chat-accent-secondary, #c084fc);
-  --chat-x-accent-secondary-soft: var(--chat-accent-secondary-soft, rgba(192, 132, 252, 0.16));
+  --chat-x-accent-primary: var(--chat-accent-primary);
+  --chat-x-accent-solid: var(--chat-accent-solid);
+  --chat-x-accent-soft: var(--chat-accent-soft);
+  --chat-x-accent-border: var(--chat-accent-border);
+  --chat-x-accent-secondary: var(--chat-accent-secondary);
+  --chat-x-accent-secondary-soft: var(--chat-accent-secondary-soft);
   /* Status */
-  --chat-x-danger: var(--chat-danger, #f87171);
-  --chat-x-danger-solid: var(--chat-danger-solid, #d53d3d);
-  --chat-x-danger-soft: var(--chat-danger-soft, rgba(248, 113, 113, 0.14));
-  --chat-x-danger-border: var(--chat-danger-border, rgba(248, 113, 113, 0.35));
-  --chat-x-warning: var(--chat-warning, #fbbf24);
-  --chat-x-warning-soft: var(--chat-warning-soft, rgba(251, 191, 36, 0.14));
-  --chat-x-warning-border: var(--chat-warning-border, rgba(251, 191, 36, 0.35));
-  --chat-x-success: var(--chat-success, #34d399);
-  --chat-x-success-soft: var(--chat-success-soft, rgba(52, 211, 153, 0.14));
-  --chat-x-success-border: var(--chat-success-border, rgba(52, 211, 153, 0.35));
-  --chat-x-info: var(--chat-info, #60a5fa);
-  --chat-x-info-solid: var(--chat-info-solid, #3472d8);
-  --chat-x-info-soft: var(--chat-info-soft, rgba(96, 165, 250, 0.14));
-  --chat-x-info-border: var(--chat-info-border, rgba(96, 165, 250, 0.35));
+  --chat-x-danger: var(--chat-danger);
+  --chat-x-danger-solid: var(--chat-danger-solid);
+  --chat-x-danger-soft: var(--chat-danger-soft);
+  --chat-x-danger-border: var(--chat-danger-border);
+  --chat-x-warning: var(--chat-warning);
+  --chat-x-warning-soft: var(--chat-warning-soft);
+  --chat-x-warning-border: var(--chat-warning-border);
+  --chat-x-success: var(--chat-success);
+  --chat-x-success-soft: var(--chat-success-soft);
+  --chat-x-success-border: var(--chat-success-border);
+  --chat-x-info: var(--chat-info);
+  --chat-x-info-solid: var(--chat-info-solid);
+  --chat-x-info-soft: var(--chat-info-soft);
+  --chat-x-info-border: var(--chat-info-border);
   /* Code in an answer */
-  --chat-x-syntax-plain: var(--chat-syntax-plain, var(--chat-x-text-primary));
-  --chat-x-syntax-comment: var(--chat-syntax-comment, #7d8ba3);
-  --chat-x-syntax-keyword: var(--chat-syntax-keyword, #c4b5fd);
-  --chat-x-syntax-string: var(--chat-syntax-string, #9ece6a);
-  --chat-x-syntax-function: var(--chat-syntax-function, #93c5fd);
-  --chat-x-syntax-type: var(--chat-syntax-type, #5eead4);
-  --chat-x-syntax-number: var(--chat-syntax-number, #fdba74);
-  --chat-x-syntax-attr: var(--chat-syntax-attr, #e2b8ff);
-  --chat-x-syntax-deleted: var(--chat-syntax-deleted, #fda4af);
+  --chat-x-syntax-plain: var(--chat-syntax-plain);
+  --chat-x-syntax-comment: var(--chat-syntax-comment);
+  --chat-x-syntax-keyword: var(--chat-syntax-keyword);
+  --chat-x-syntax-string: var(--chat-syntax-string);
+  --chat-x-syntax-function: var(--chat-syntax-function);
+  --chat-x-syntax-type: var(--chat-syntax-type);
+  --chat-x-syntax-number: var(--chat-syntax-number);
+  --chat-x-syntax-attr: var(--chat-syntax-attr);
+  --chat-x-syntax-deleted: var(--chat-syntax-deleted);
   /* Over a picture and behind a dialog */
-  --chat-x-overlay-scrim: var(--chat-overlay-scrim, rgba(4, 6, 15, 0.72));
-  --chat-x-on-media-plate: var(--chat-on-media-plate, rgba(0, 0, 0, 0.5));
-  --chat-x-on-media-text: var(--chat-on-media-text, rgba(255, 255, 255, 0.92));
-  --chat-x-on-media-danger: var(--chat-on-media-danger, #ffb3b3);
-  --chat-x-on-media-border: var(--chat-on-media-border, rgba(255, 255, 255, 0.12));
-  --chat-x-media-ground: var(--chat-media-ground, #0b0b10);
-}
-
-.scope[data-chat-theme='light'] {
-  /* Text */
-  --chat-x-text-primary: var(--chat-text-primary, #0f172a);
-  --chat-x-text-secondary: var(--chat-text-secondary, #475569);
-  --chat-x-text-muted: var(--chat-text-muted, #5b6473);
-  --chat-x-text-on-accent: var(--chat-text-on-accent, #ffffff);
-  /* Lines and surfaces */
-  --chat-x-border-color: var(--chat-border-color, rgba(15, 23, 42, 0.12));
-  --chat-x-border-strong: var(--chat-border-strong, rgba(15, 23, 42, 0.26));
-  --chat-x-surface-color: var(--chat-surface-color, #ffffff);
-  --chat-x-surface-hover: var(--chat-surface-hover, rgba(15, 23, 42, 0.06));
-  --chat-x-surface-active: var(--chat-surface-active, rgba(15, 23, 42, 0.1));
-  --chat-x-bg-elevated: var(--chat-bg-elevated, #ffffff);
-  --chat-x-panel-strong: var(--chat-panel-strong, rgba(255, 255, 255, 0.97));
-  --chat-x-code-bg: var(--chat-code-bg, #f1f3f9);
-  --chat-x-bar-sunken: var(--chat-bar-sunken, rgba(15, 23, 42, 0.04));
-  /* Accent */
-  --chat-x-accent-primary: var(--chat-accent-primary, #4f46e5);
-  --chat-x-accent-solid: var(--chat-accent-solid, #4f46e5);
-  --chat-x-accent-soft: var(--chat-accent-soft, rgba(79, 70, 229, 0.1));
-  --chat-x-accent-border: var(--chat-accent-border, rgba(79, 70, 229, 0.32));
-  --chat-x-accent-secondary: var(--chat-accent-secondary, #9333ea);
-  --chat-x-accent-secondary-soft: var(--chat-accent-secondary-soft, rgba(147, 51, 234, 0.1));
-  /* Status */
-  --chat-x-danger: var(--chat-danger, #b91c1c);
-  --chat-x-danger-solid: var(--chat-danger-solid, #dc2626);
-  --chat-x-danger-soft: var(--chat-danger-soft, rgba(220, 38, 38, 0.1));
-  --chat-x-danger-border: var(--chat-danger-border, rgba(220, 38, 38, 0.3));
-  --chat-x-warning: var(--chat-warning, #9a4a06);
-  --chat-x-warning-soft: var(--chat-warning-soft, rgba(180, 83, 9, 0.1));
-  --chat-x-warning-border: var(--chat-warning-border, rgba(180, 83, 9, 0.3));
-  --chat-x-success: var(--chat-success, #046b4e);
-  --chat-x-success-soft: var(--chat-success-soft, rgba(4, 120, 87, 0.1));
-  --chat-x-success-border: var(--chat-success-border, rgba(4, 120, 87, 0.3));
-  --chat-x-info: var(--chat-info, #1d4ed8);
-  --chat-x-info-solid: var(--chat-info-solid, #2563eb);
-  --chat-x-info-soft: var(--chat-info-soft, rgba(29, 78, 216, 0.1));
-  --chat-x-info-border: var(--chat-info-border, rgba(29, 78, 216, 0.3));
-  /* Code in an answer */
-  --chat-x-syntax-plain: var(--chat-syntax-plain, var(--chat-x-text-primary));
-  --chat-x-syntax-comment: var(--chat-syntax-comment, #68707b);
-  --chat-x-syntax-keyword: var(--chat-syntax-keyword, #7c3aed);
-  --chat-x-syntax-string: var(--chat-syntax-string, #116329);
-  --chat-x-syntax-function: var(--chat-syntax-function, #1d4ed8);
-  --chat-x-syntax-type: var(--chat-syntax-type, #0e7490);
-  --chat-x-syntax-number: var(--chat-syntax-number, #b45309);
-  --chat-x-syntax-attr: var(--chat-syntax-attr, #9333ea);
-  --chat-x-syntax-deleted: var(--chat-syntax-deleted, #b91c1c);
-  /* Over a picture and behind a dialog */
-  --chat-x-overlay-scrim: var(--chat-overlay-scrim, rgba(15, 23, 42, 0.4));
-  --chat-x-on-media-plate: var(--chat-on-media-plate, rgba(0, 0, 0, 0.5));
-  --chat-x-on-media-text: var(--chat-on-media-text, rgba(255, 255, 255, 0.92));
-  --chat-x-on-media-danger: var(--chat-on-media-danger, #ffb3b3);
-  --chat-x-on-media-border: var(--chat-on-media-border, rgba(255, 255, 255, 0.12));
-  --chat-x-media-ground: var(--chat-media-ground, #0b0b10);
-}
-
-/* The type, the ink and the native controls of the chat: not the page's. Text the chat does not colour itself is the app's, not the page's. */
-.scope {
+  --chat-x-overlay-scrim: var(--chat-overlay-scrim);
+  --chat-x-on-media-plate: var(--chat-on-media-plate);
+  --chat-x-on-media-text: var(--chat-on-media-text);
+  --chat-x-on-media-danger: var(--chat-on-media-danger);
+  --chat-x-on-media-border: var(--chat-on-media-border);
+  --chat-x-media-ground: var(--chat-media-ground);
+  /* The type, the ink and the native controls of the chat: not the page's. Text the chat does not colour itself is the app's, not the page's. */
   color: var(--chat-x-text-primary);
   font-family: 'Inter', 'Inter var', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic UI', Meiryo, sans-serif;
   -webkit-font-smoothing: antialiased;
   /* A scrollbar, a field, a checkbox the chat has not drawn itself is the theme's, not the page's. */
   color-scheme: dark;
-}
-
-.scope[data-chat-theme='light'] {
-  color-scheme: light;
-}
-
-/* The measures: the scale the chat's sheets are written in. The names are positions (`--chat-x-space-4` is the fourth step), and what
+  /* The measures: the scale the chat's sheets are written in. The names are positions (`--chat-x-space-4` is the fourth step), and what
    a step measures is decided here, once. They do not change with the theme (the shadows below do), and an app does not write them. */
-.scope {
   /* Spacing: gaps, padding, margins. */
   --chat-x-space-1: 2px;
   --chat-x-space-2: 4px;
@@ -208,27 +135,21 @@
   --chat-x-z-overlay-backdrop: 9999;
   --chat-x-z-overlay: 10000;
   --chat-x-z-over-viewer: 12000;
+  /* Depth is a theme's: the same shadow reads as a lift on a light ground and as nothing on a dark one. */
+  --chat-x-shadow-sm: var(--shadow-sm);
+  --chat-x-shadow-md: var(--shadow-md);
+  --chat-x-shadow-lg: var(--shadow-lg);
+  --chat-x-shadow-card: var(--shadow-card);
+}
+
+.scope[data-chat-theme='light'] {
+  color-scheme: light;
 }
 
 @media (max-width: 768px) {
   .scope {
     --chat-x-text-title: 16px;
   }
-}
-
-/* Depth is a theme's: the same shadow reads as a lift on a light ground and as nothing on a dark one. */
-.scope {
-  --chat-x-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
-  --chat-x-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
-  --chat-x-shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.6);
-  --chat-x-shadow-card: none;
-}
-
-.scope[data-chat-theme='light'] {
-  --chat-x-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08);
-  --chat-x-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
-  --chat-x-shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.16);
-  --chat-x-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 /* What the chat draws over the page (`ChatPortal`) and what it draws round a part with no chat around it: a scope that takes no box of its own. */
@@ -239,70 +160,4 @@
 /* What the app gave the chat to draw is round a box like it (partScope.tsx): the reset below is not for it. */
 .hostPart {
   display: contents;
-}
-
-/* The reset: what the kit set for the whole page, set for the scope. `:where()`: worth nothing against a rule of the chat's, and against a rule of
-   the page's that names an element.
-
-   Not for what the app drew (`[data-chat-host-part]`: `cardKinds`, `FilePreview`, ... partScope.tsx): this sheet is in no layer, and a rule in no layer
-   outweighs any rule in a layer whatever its weight, so the reset would take the padding and the margin from an app's classes that are in a layer
-   (the web app keeps the kit's classes in one). What the chat draws inside it (`[data-chat-own]`) is reset again. */
-:where(.scope),
-:where(.scope) :where(:not([data-chat-host-part], [data-chat-host-part] *)),
-:where([data-chat-own], [data-chat-own] *) {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-/* Keyboard focus, for every control. `:focus-visible`, not `:focus`: a click must not draw it. */
-:where(.scope) :where(button, summary, a[href], input, select, textarea, [role='button'], [role='tab'], [role='option'], [tabindex]:not([tabindex='-1'])):focus-visible {
-  outline: 2px solid var(--chat-x-accent-primary);
-  outline-offset: 2px;
-}
-
-/* A range input's ring is on its thumb: a ring round the whole control reads as a border on the track. */
-:where(.scope) input[type='range']:focus-visible {
-  outline: none;
-}
-
-:where(.scope) input[type='range']:focus-visible::-webkit-slider-thumb {
-  outline: 2px solid var(--chat-x-accent-primary);
-  outline-offset: 2px;
-}
-
-:where(.scope) input[type='range']:focus-visible::-moz-range-thumb {
-  outline: 2px solid var(--chat-x-accent-primary);
-  outline-offset: 2px;
-}
-
-/* A dialog's own box takes focus only so that focus is inside it when it opens (modalLayer.ts): not a control, no ring. */
-:where(.scope) :where([role='dialog'], [role='alertdialog'])[tabindex='-1']:focus {
-  outline: none;
-}
-
-/* A field's hint is the browser's grey unless it is said, and that grey read at 3.3:1 to 3.9:1 on the three apps' grounds. */
-:where(.scope) ::placeholder {
-  color: var(--chat-x-text-muted);
-  opacity: 1;
-}
-
-/* A classic 6px scrollbar for a mouse (styling it at all is what makes it classic); a touch screen keeps the platform's. */
-@media (pointer: fine) {
-  :where(.scope) ::-webkit-scrollbar {
-    width: 6px;
-  }
-
-  :where(.scope) ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  :where(.scope) ::-webkit-scrollbar-thumb {
-    background: var(--chat-x-border-color);
-    border-radius: 8px;
-  }
-
-  :where(.scope) ::-webkit-scrollbar-thumb:hover {
-    background: var(--chat-x-text-muted);
-  }
 }

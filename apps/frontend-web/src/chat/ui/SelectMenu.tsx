@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { isImeComposing } from './ime';
-import controls from '../chatControls.module.css';
+import { controls } from '../chatControls';
 import styles from './SelectMenu.module.css';
+import { chatHover } from '../chatHover';
 
 /**
  * The chat's dropdown: one value out of a few (the voice of a spoken conversation).
@@ -141,7 +142,7 @@ const SelectMenu = <T extends string = string>({ value, onChange, options, ariaL
                 ref={triggerRef}
                 id={triggerId}
                 type="button"
-                className={`${styles.trigger}${compact ? ` ${styles.triggerCompact}` : ''}`}
+                className={`${styles.trigger} ${chatHover.selectTrigger}${compact ? ` ${styles.triggerCompact}` : ''}`}
                 role="combobox"
                 aria-haspopup="listbox"
                 aria-expanded={open}

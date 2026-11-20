@@ -2,7 +2,7 @@ import { createContext, createElement, useContext, useLayoutEffect, useState, us
 import { createPortal } from 'react-dom';
 import { CHAT_COLORS } from './chatColors';
 import { DEFAULT_CHAT_THEME, isChatTheme, type ChatTheme } from './ui/chatTheme';
-import scope from './chatScope.module.css';
+import { scope } from './chatScope';
 
 /**
  * Where the chat draws what it lays over the page (its dialogs: the score,

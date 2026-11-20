@@ -42,7 +42,7 @@ afterEach(async () => {
     vi.restoreAllMocks();
 });
 
-const MODULE_NAME = /^(?:_[A-Za-z0-9-]+_[A-Za-z0-9]{4,}|lucide(?:-[a-z0-9-]+)?)$/;
+const MODULE_NAME = /^(?:_[A-Za-z0-9-]+_[A-Za-z0-9]{4,}|lucide(?:-[a-z0-9-]+)?|chat-(?:ctl|hv|lightbox)-[a-z0-9-]+)$/;
 const classesIn = (element: Element) => [element, ...element.querySelectorAll('*')].flatMap((node) => [...node.classList]);
 const draw = (element: React.ReactNode) => act(async () => root.render(<WithChatHost>{element}</WithChatHost>));
 const i18n = createInstance();

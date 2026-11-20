@@ -112,12 +112,17 @@ describe('focus visibility', () => {
         // container focusable only for key handling, or a field that is focused
         // the whole time it exists.
         //
+        // The chat's two: the message list (a focus target for its key handling, tabIndex -1) and the composer's field
+        // (its shell draws the ring, :focus-within).
+        //
         // Range inputs used to be the third category. They are not any more:
         // index.css rings the THUMB through the vendor pseudo-elements, so the
         // three sliders that suppressed focus outright (MMD's seek bar, the
         // MIDI player's, the vertical reset slider) no longer have to.
         const files = [...new Set(suppressions.map((s) => s.file))].sort();
         expect(files).toEqual([
+            'chat/ChatComposer.tsx',
+            'chat/ChatThreadView.tsx',
             'components/FileExplorer/Components/FileList.tsx',
             'components/FileExplorer/FileExplorer.tsx',
             'components/FileExplorer/Viewers/Audio/AudioAnalysisPlayer.tsx',

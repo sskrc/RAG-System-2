@@ -44,6 +44,7 @@ const MERMAID_FONT_FAMILY = "'Inter', 'Helvetica Neue', Arial, sans-serif";
 const FIXED_VARIABLES = {
     background: 'transparent',
     fontFamily: MERMAID_FONT_FAMILY,
+    // off-scale: mermaid reads the size in JS to lay the chart out, and a `var()` arrives as NaN
     fontSize: '14px',
 } as const;
 

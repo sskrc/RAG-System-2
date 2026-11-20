@@ -3,7 +3,7 @@ import { StrictMode, act, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openModalLayer, useModalLayer, type InitialFocus } from '../modalLayer';
+import { openModalLayer, useChatModalLayer, type InitialFocus } from '../modalLayer';
 
 // The dialog's keyboard, focus and `inert` (modalLayer.ts). What it does in a real browser (the
 // keys that do not reach the page's handlers, focus after a click on a backdrop, a wheel over the
@@ -395,7 +395,7 @@ describe('openModalLayer: what it was said to leave alone', () => {
 // --- the hook, in React ------------------------------------------------------
 
 const Dialog = ({ id, layer, onClose, children, initialFocus }: { id: string; layer: HTMLElement; onClose: () => void; children?: ReactNode; initialFocus?: InitialFocus }) => {
-    const { layerRef, onKeyDown } = useModalLayer<HTMLDivElement>(onClose, { initialFocus });
+    const { layerRef, onKeyDown } = useChatModalLayer<HTMLDivElement>(onClose, { initialFocus });
     return createPortal(
         <div ref={layerRef} onKeyDown={onKeyDown} role="dialog" aria-modal="true" id={id}>
             {children}
@@ -421,7 +421,7 @@ const press = (target: Element, key: string, init: KeyboardEventInit = {}) => {
     return event;
 };
 
-describe('useModalLayer', () => {
+describe('useChatModalLayer', () => {
     it('opens a dialog when its element is mounted and closes it when it goes, in StrictMode too', () => {
         for (const strict of [false, true]) {
             const Probe = () => {

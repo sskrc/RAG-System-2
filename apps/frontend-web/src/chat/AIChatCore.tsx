@@ -34,9 +34,9 @@ import { useChatHost, type ChatBackLayerProps } from './chatHost';
 import { ChatLayerContext, InsideChatContext, useChatLayer } from './chatLayer';
 import { HostPart } from './partScope';
 import { ChatThemeContext, DEFAULT_CHAT_THEME, type ChatTheme } from './ui/chatTheme';
-import controls from './chatControls.module.css';
-import styles from './AIChat.module.css';
-import scope from './chatScope.module.css';
+import { controls } from './chatControls';
+import styles from './AIChatCore.module.css';
+import { scope } from './chatScope';
 
 export interface AIChatProps {
     onMenuClick?: () => void;

@@ -17,7 +17,7 @@ import { hostWord } from './hostWords';
 import { chatErrorMessage, useChatTransport } from './chatTransport';
 import type { ChatAttachment } from './chatTypes';
 import { serverFileId } from './chatAttachments';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './AttachmentActions.module.css';
 
 type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved'; place: string } | { kind: 'failed'; message: string };

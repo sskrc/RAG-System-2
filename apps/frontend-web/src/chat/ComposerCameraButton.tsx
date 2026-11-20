@@ -2,7 +2,7 @@ import React, { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Camera } from 'lucide-react';
 import { useMediaAvailability } from './useMediaAvailability';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 
 const CameraCaptureDialog = React.lazy(() => import('./CameraCaptureDialog'));
 

@@ -10,7 +10,7 @@ export const DELIMITED_TABLE_LANGUAGES: Record<string, { delimiter: string; hasH
  * The most cells one of them is drawn as. A table is as large as the text the model wrote, and each cell is an
  * element: past this the block is drawn as the code it also is, which costs one text node.
  */
-export const MAX_TABLE_CELLS = 20_000;
+const MAX_TABLE_CELLS = 20_000;
 
 export const parseDelimitedTable = (text: string, delimiter: string): string[][] => {
     const rows: string[][] = [];

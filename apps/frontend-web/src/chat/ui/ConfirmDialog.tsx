@@ -1,8 +1,8 @@
 import React, { useId, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChatPortal } from '../chatLayer';
-import { useModalLayer } from './modalLayer';
-import controls from '../chatControls.module.css';
+import { useChatModalLayer } from './modalLayer';
+import { controls } from '../chatControls';
 import styles from './ConfirmDialog.module.css';
 
 /**
@@ -11,7 +11,7 @@ import styles from './ConfirmDialog.module.css';
  * the danger one.
  *
  * It is drawn on the chat's layer (`ChatPortal`) and owns the keyboard while it
- * is open (`useModalLayer`): Escape closes it, no key goes on to the page, and
+ * is open (`useChatModalLayer`): Escape closes it, no key goes on to the page, and
  * what is behind it is inert. That is all it asks of anyone: no `container`, no
  * keyboard scope of the app's.
  */
@@ -49,7 +49,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     const titleId = useId();
     const messageId = useId();
     const [busy, setBusy] = useState(false);
-    const { layerRef, onKeyDown } = useModalLayer<HTMLDivElement>(() => { if (!busy) onClose(); });
+    const { layerRef, onKeyDown } = useChatModalLayer<HTMLDivElement>(() => { if (!busy) onClose(); });
     // Each opening starts idle, even if the previous confirm is still settling.
     const [wasOpen, setWasOpen] = useState(isOpen);
     if (wasOpen !== isOpen) {

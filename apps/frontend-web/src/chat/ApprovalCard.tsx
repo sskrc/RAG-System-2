@@ -17,7 +17,7 @@ import { alwaysAllowKey } from './operationFollowUp';
 import type { OpenPanels } from './openPanels';
 import type { ToolTraceItem } from './chatTypes';
 import { HostPart } from './partScope';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './ApprovalCard.module.css';
 
 /** An approval card's operation, as the server sent it. */

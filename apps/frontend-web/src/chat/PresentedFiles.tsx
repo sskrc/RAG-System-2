@@ -19,7 +19,7 @@ import type { AppFile, FileKind } from './chatTypes';
 import { appFileKind, presentedFileLayout } from './chatMessages';
 import { formatBytes } from './chatAttachments';
 import { hostWord } from './hostWords';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './PresentedFiles.module.css';
 
 const KIND_ICONS: Record<FileKind, LucideIcon> = {

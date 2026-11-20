@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { Brain, Loader2 } from 'lucide-react';
 import type { Message } from './chatTypes';
 import { thinkingTail, tickerLines, THINKING_TAIL_LINES } from './thinkingText';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './ThinkingPanel.module.css';
 
 /** How long the window takes to slide up to a new row: `--chat-x-duration-base`, `--chat-x-ease`. */

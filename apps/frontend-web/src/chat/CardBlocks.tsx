@@ -13,7 +13,7 @@ import { CodeBlock, DiffBlock } from './CodeBlock';
 import { collapsedArguments } from './operationFollowUp';
 import { PartScope } from './partScope';
 import type { OpenPanels } from './openPanels';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './CardBlocks.module.css';
 
 /** Lines of a diff a card shows before "show all". */

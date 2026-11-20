@@ -12,12 +12,12 @@
 import React, { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2, X } from 'lucide-react';
-import { useModalLayer } from './ui/modalLayer';
+import { useChatModalLayer } from './ui/modalLayer';
 import { isChatAbort, useChatTransport } from './chatTransport';
 import type { ChatAttachment } from './chatTypes';
 import { MAX_SCORE_BYTES } from './scoreLimits';
 import { ChatPortal } from './chatLayer';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './ChatScoreDialog.module.css';
 
 const ScoreViewer = React.lazy(() => import('./ScoreViewer'));
@@ -60,7 +60,7 @@ const ChatScoreDialog: React.FC<ChatScoreDialogProps> = ({ attachment, onClose }
     const { t } = useTranslation();
     const titleId = useId();
     const transport = useChatTransport();
-    const { layerRef, onKeyDown } = useModalLayer<HTMLDivElement>(onClose);
+    const { layerRef, onKeyDown } = useChatModalLayer<HTMLDivElement>(onClose);
     // A score whose size says it is past what is read is not fetched (a job's file comes with no size, and is read).
     const tooLarge = attachment.size > MAX_SCORE_BYTES;
     const url = tooLarge ? undefined : attachment.previewUrl;

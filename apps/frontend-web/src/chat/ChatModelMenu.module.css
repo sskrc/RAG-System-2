@@ -19,8 +19,8 @@
   padding: var(--chat-x-space-2) var(--chat-x-space-4);
   border: 1px solid transparent;
   border-radius: var(--chat-x-radius-pill);
-  background: transparent;
-  color: var(--chat-x-text-secondary);
+  background: var(--chat-hv-model-chip-background, transparent);
+  color: var(--chat-hv-model-chip-color, var(--chat-x-text-secondary));
   font: inherit;
   font-size: var(--chat-x-text-2);
   line-height: var(--chat-x-leading-normal);
@@ -29,7 +29,6 @@
   transition: background var(--chat-x-duration-fast) var(--chat-x-ease), color var(--chat-x-duration-fast) var(--chat-x-ease);
 }
 
-.chip:hover,
 .chip[aria-expanded='true'] {
   background: var(--chat-x-surface-hover);
   color: var(--chat-x-text-primary);

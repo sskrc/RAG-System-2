@@ -54,8 +54,8 @@ const settle = async (until: () => boolean) => {
 describe('code in a fence', () => {
     it('is coloured, in the chat\'s own names (`chat-md-hljs-…`: a page\'s highlight.js theme does not reach it)', async () => {
         const root = await draw('```js\nconst a = "x";\nreturn a;\n```');
-        await settle(() => host!.querySelector('.chat-md-hljs') !== null);
-        const spans = [...host!.querySelectorAll('.chat-md-hljs span')];
+        await settle(() => host!.querySelector('[data-chat-md-hljs]') !== null);
+        const spans = [...host!.querySelectorAll('[data-chat-md-hljs] span')];
         expect(spans.length).toBeGreaterThan(2);
         for (const span of spans) expect([...span.classList][0], span.outerHTML).toMatch(/^chat-md-hljs-/);
         expect(host!.innerHTML).not.toMatch(/class="hljs-|class="hljs"/);
@@ -65,13 +65,13 @@ describe('code in a fence', () => {
     it('is coloured at 15,000 characters and not at 17,000 (a limit of time: the worst language takes about a second at 16,000)', async () => {
         const lines = (n: number) => `const a = 1;\n${'// a line of a file\n'.repeat(Math.ceil(n / 19))}`;
         const rootA = await draw(`\`\`\`js\n${lines(15_000)}\`\`\``);
-        await settle(() => host!.querySelector('.chat-md-hljs') !== null);
-        expect(host!.querySelector('.chat-md-hljs') !== null).toBe(true);
+        await settle(() => host!.querySelector('[data-chat-md-hljs]') !== null);
+        expect(host!.querySelector('[data-chat-md-hljs]') !== null).toBe(true);
         act(() => rootA.unmount());
         host!.remove();
         const rootB = await draw(`\`\`\`js\n${lines(17_000)}\`\`\``);
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
-        expect(host!.querySelector('.chat-md-hljs') === null).toBe(true);
+        expect(host!.querySelector('[data-chat-md-hljs]') === null).toBe(true);
         act(() => rootB.unmount());
     });
 
@@ -82,7 +82,7 @@ describe('code in a fence', () => {
         const root = await draw(`\`\`\`js\n${long}\`\`\``);
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
         // (Booleans, not elements: a failed expectation prints what it was given, and a node of 60,000 characters takes minutes to print.)
-        expect(host!.querySelector('.chat-md-hljs') === null).toBe(true);
+        expect(host!.querySelector('[data-chat-md-hljs]') === null).toBe(true);
         expect(host!.querySelector('pre code')?.textContent?.includes('a long line of a long file')).toBe(true);
         act(() => root.unmount());
     });

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import MediaLightbox from './MediaLightbox';
-import controls from '../chatControls.module.css';
+import { controls } from '../chatControls';
 
 /**
  * An image that opens in MediaLightbox when it is tapped.

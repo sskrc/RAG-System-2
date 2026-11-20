@@ -11,7 +11,7 @@ import { WithChatHost } from '../testing/WithChatHost';
 
 // A bar of progress (a job's, an upload's) is `height: 100%` of a track. The track used to come from the app's own
 // stylesheet (the web app's `.ai-tool-progress-track`), so on a page with none the bar had no height and did not move
-// (U1c2 took the name away and the height went with it). The chat's track is `chatControls.module.css`'s, and this holds
+// (U1c2 took the name away and the height went with it). The chat's track is `chatControls.skin.css`'s, and this holds
 // that the parts wear it, and that it says the height and the slide. What a browser draws of it is
 // examples/modalLayerCheck.mjs.
 
@@ -49,8 +49,8 @@ describe('the track of a bar of progress', () => {
         ));
         const progress = host.querySelector('[class*="inlineProgress_"]')!;
         const track = progress.firstElementChild!;
-        expect(track.className).toMatch(/progressTrack/);
-        expect(track.firstElementChild!.className).toMatch(/progressIndeterminate/);
+        expect(track.className).toMatch(/chat-ctl-progress-track/);
+        expect(track.firstElementChild!.className).toMatch(/chat-ctl-progress-indeterminate/);
     });
 
     it('shows a determinate bar and percentage when tool_progress reports percentage and stage', () => {
@@ -73,7 +73,7 @@ describe('the track of a bar of progress', () => {
         expect(track.getAttribute('role')).toBe('progressbar');
         expect(track.getAttribute('aria-valuenow')).toBe('42');
         expect((track.firstElementChild as HTMLElement).style.width).toBe('42%');
-        expect(track.firstElementChild!.className).not.toMatch(/progressIndeterminate/);
+        expect(track.firstElementChild!.className).not.toMatch(/chat-ctl-progress-indeterminate/);
         expect(progress.textContent).toContain('42%');
         expect(progress.textContent).toContain('生成中');
     });
@@ -87,18 +87,18 @@ describe('the track of a bar of progress', () => {
             />,
         ));
         const track = host.querySelector('[class*="uploadTrack"]')!;
-        expect(track.className).toMatch(/progressTrack/);
+        expect(track.className).toMatch(/chat-ctl-progress-track/);
         expect((track.firstElementChild as HTMLElement).style.width).toBe('40%');
-        expect(track.firstElementChild!.className).not.toMatch(/progressIndeterminate/);
+        expect(track.firstElementChild!.className).not.toMatch(/chat-ctl-progress-indeterminate/);
     });
 
     it('says its height and clips the bar, and the slide is a keyframes the sheet has', () => {
-        const css = readFileSync(join(__dirname, '..', 'chatControls.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        const css = readFileSync(join(__dirname, '..', 'chatControls.skin.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
         const rule = (selector: string) => new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
-        expect(rule('.progressTrack')).toMatch(/height:\s*5px/);
-        expect(rule('.progressTrack')).toMatch(/overflow:\s*hidden/);
-        expect(rule('.progressTrack')).toMatch(/background:\s*var\(--chat-x-surface-active\)/);
-        expect(rule('.progressIndeterminate')).toMatch(/animation:\s*progressSlide\b/);
-        expect(css).toMatch(/@keyframes progressSlide\s*\{/);
+        expect(rule('.chat-ctl-progress-track')).toMatch(/height:\s*5px/);
+        expect(rule('.chat-ctl-progress-track')).toMatch(/overflow:\s*hidden/);
+        expect(rule('.chat-ctl-progress-track')).toMatch(/background:\s*var\(--chat-x-surface-active\)/);
+        expect(rule('.chat-ctl-progress-indeterminate')).toMatch(/animation:\s*chat-ctl-progress-slide\b/);
+        expect(css).toMatch(/@keyframes chat-ctl-progress-slide\s*\{/);
     });
 });

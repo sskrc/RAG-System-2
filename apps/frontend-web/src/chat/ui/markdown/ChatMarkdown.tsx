@@ -15,8 +15,8 @@ import { normalizeLlmMathDelimiters } from './mathDelimiters';
 import { CHAT_REMARK_PLUGINS } from './remarkPipeline';
 import { rehypeChatClasses } from './rehypeChatClasses';
 import { sanitizeSchema } from './sanitizeSchema';
-import './chatMarkdown.css';
-import './katex.css';
+import './ChatMarkdown.skin.css';
+import '../../../vendor/katex.css';
 
 /**
  * The Markdown of the chat: an answer, the tool trace, a sub-agent's report, a card.

@@ -13,12 +13,13 @@ import { Check, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Settings, Tras
 import ConfirmDialog from './ui/ConfirmDialog';
 import { isImeComposing } from './ui/ime';
 import { useIsMobile } from './ui/viewport';
-import { useModalLayer } from './ui/modalLayer';
+import { useChatModalLayer } from './ui/modalLayer';
 import ChatInstructionsDialog from './ChatInstructionsDialog';
 import { useChatTransport } from './chatTransport';
 import type { ChatSearchHit, ChatSessionSummary } from './chatSessionsApi';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './ChatSessionList.module.css';
+import { chatHover } from './chatHover';
 
 /** How long typing has to pause before the search asks the server. */
 const SEARCH_DEBOUNCE_MS = 250;
@@ -59,7 +60,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     // closed it is only moved off the screen. Above it, a column of the page.
     const isDrawerWidth = useIsMobile() || Boolean(alwaysDrawer);
     const drawerOpen = isDrawerWidth && open;
-    const drawer = useModalLayer<HTMLElement>(onClose);
+    const drawer = useChatModalLayer<HTMLElement>(onClose);
     useEffect(() => {
         if (open && !isDrawerWidth) onClose();
     }, [isDrawerWidth, open, onClose]);
@@ -133,7 +134,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                 inert={isDrawerWidth && !open}
             >
                 <div className={styles.sessionsHeader}>
-                    <button type="button" className={styles.newButton} onClick={onNew}>
+                    <button type="button" className={`${styles.newButton} ${chatHover.newSession}`} onClick={onNew}>
                         <Plus size={16} />
                         <span>{t('chat.sessions.new')}</span>
                     </button>
@@ -185,7 +186,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                         {(hits ?? []).map((hit) => (
                             <li
                                 key={hit.session_id}
-                                className={hit.session_id === activeId ? `${styles.row} ${styles.rowActive}` : styles.row}
+                                className={hit.session_id === activeId ? `${styles.row} ${styles.rowActive} ${chatHover.sessionRow}` : `${styles.row} ${chatHover.sessionRow}`}
                             >
                                 <button
                                     type="button"
@@ -215,7 +216,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                         return (
                             <li
                                 key={session.id}
-                                className={isActive ? `${styles.row} ${styles.rowActive}` : styles.row}
+                                className={isActive ? `${styles.row} ${styles.rowActive} ${chatHover.sessionRow}` : `${styles.row} ${chatHover.sessionRow}`}
                             >
                                 {renamingId === session.id ? (
                                     <form

@@ -7,8 +7,8 @@ import { useCallback, useSyncExternalStore } from 'react';
  * the stylesheet's `@media` blocks and these hooks read the same condition;
  * `viewport.test.ts` holds the numbers here to the ones in the stylesheets.
  */
-export const COMPACT_WIDTH = 768;
-export const SHORT_HEIGHT = 480;
+const COMPACT_WIDTH = 768;
+const SHORT_HEIGHT = 480;
 
 export const NARROW_QUERY = `(max-width: ${COMPACT_WIDTH}px)`;
 export const COMPACT_QUERY = `${NARROW_QUERY}, (max-height: ${SHORT_HEIGHT}px)`;

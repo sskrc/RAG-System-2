@@ -23,8 +23,8 @@ describe('the classes a document may carry', () => {
         }
     });
 
-    it('are the names chatMarkdown.css has a rule for, and every Bootstrap rule of it is a name a document may write', () => {
-        const css = readFileSync(fileURLToPath(new URL('../chatMarkdown.css', import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    it('are the names ChatMarkdown.skin.css has a rule for, and every Bootstrap rule of it is a name a document may write', () => {
+        const css = readFileSync(fileURLToPath(new URL('../ChatMarkdown.skin.css', import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
         const styled = new Set([...css.matchAll(/\.chat-md-bs-([a-z0-9-]+)/g)].map((match) => match[1]));
         expect(styled.size).toBeGreaterThan(90);
         // Every rule written for a Bootstrap name is for one that may come in.
@@ -48,7 +48,7 @@ describe('the classes a document may carry', () => {
 });
 
     it('lets through exactly the names the sheet has a rule for, over a wide field of names a document might write (no name that has none, none missing)', () => {
-        const css = readFileSync(fileURLToPath(new URL('../chatMarkdown.css', import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        const css = readFileSync(fileURLToPath(new URL('../ChatMarkdown.skin.css', import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
         const styled = new Set([...css.matchAll(/\.chat-md-bs-([a-z0-9-]+)/g)].map((match) => match[1]));
         const variants = ['primary', 'secondary', 'success', 'danger', 'warning', 'info', 'light', 'dark', 'body', 'muted', 'white', 'black'];
         const field = new Set<string>();

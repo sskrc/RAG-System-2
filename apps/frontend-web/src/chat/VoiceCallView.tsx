@@ -10,7 +10,7 @@ import type { VoiceConversation } from './useVoiceConversation';
 import ChatModelMenu from './ChatModelMenu';
 import { ComposerBar, ComposerFrame, ComposerNotice, ComposerShell, ComposerSpacer } from './ComposerFrame';
 import SelectMenu from './ui/SelectMenu';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './VoiceCallView.module.css';
 
 interface VoiceCallViewProps {

@@ -55,10 +55,7 @@
   box-shadow: 0 4px 12px var(--chat-x-accent-border);
   cursor: pointer;
   transition: all var(--chat-x-duration-slow) var(--chat-x-ease);
-}
-
-.toggle:hover:not(:disabled) {
-  filter: brightness(1.1);
+  filter: var(--chat-hv-audio-toggle-filter, none);
 }
 
 /* The triangle's weight sits left of its box: a nudge puts it where the eye centres it. */

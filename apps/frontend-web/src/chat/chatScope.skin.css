@@ -1,0 +1,61 @@
+@layer global {
+
+
+/* The reset: what the kit set for the whole page, set for the scope. `:where()`: worth nothing against a rule of the chat's, and against a rule of
+   the page's that names an element.
+
+   Not for what the app drew (`[data-chat-host-part]`: `cardKinds`, `FilePreview`, ... partScope.tsx): the reset is in the web app's layer, and the app's own classes
+   are in it too, so a reset that reached them would take their padding and margin. What the chat draws inside it (`[data-chat-own]`) is reset again. */
+:where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]),
+:where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) :where(:not([data-chat-host-part], [data-chat-host-part] *)),
+:where([data-chat-own], [data-chat-own] *) {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+/* Keyboard focus, for every control. `:focus-visible`, not `:focus`: a click must not draw it. */
+:where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) :where(button, summary, a[href], input, select, textarea, [role='button'], [role='tab'], [role='option'], [tabindex]:not([tabindex='-1'])):focus-visible {
+  outline: 2px solid var(--chat-x-accent-primary);
+  outline-offset: 2px;
+}
+/* A range input's ring is on its thumb: a ring round the whole control reads as a border on the track. */
+:where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) input[type='range']:focus-visible {
+  outline: none;
+}
+:where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) input[type='range']:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--chat-x-accent-primary);
+  outline-offset: 2px;
+}
+:where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) input[type='range']:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--chat-x-accent-primary);
+  outline-offset: 2px;
+}
+/* A dialog's own box takes focus only so that focus is inside it when it opens (modalLayer.ts): not a control, no ring. */
+:where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) :where([role='dialog'], [role='alertdialog'])[tabindex='-1']:focus {
+  outline: none;
+}
+/* A field's hint is the browser's grey unless it is said, and that grey read at 3.3:1 to 3.9:1 on the three apps' grounds. */
+:where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) ::placeholder {
+  color: var(--chat-x-text-muted);
+  opacity: 1;
+}
+/* A classic 6px scrollbar for a mouse (styling it at all is what makes it classic); a touch screen keeps the platform's. */
+@media (pointer: fine) {
+  :where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) ::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  :where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  :where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) ::-webkit-scrollbar-thumb {
+    background: var(--chat-x-border-color);
+    border-radius: var(--chat-x-radius-2);
+  }
+
+  :where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) ::-webkit-scrollbar-thumb:hover {
+    background: var(--chat-x-text-muted);
+  }
+}
+}

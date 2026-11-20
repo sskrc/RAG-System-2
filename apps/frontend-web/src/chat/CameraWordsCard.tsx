@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { Camera, Trash2 } from 'lucide-react';
 import { chatErrorMessage } from './chatTransport';
 import type { ChatAttachment } from './chatTypes';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './CameraWordsCard.module.css';
 
 interface CameraWordsCardProps {

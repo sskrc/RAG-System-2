@@ -1,10 +1,10 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Camera, RefreshCw, X } from 'lucide-react';
-import { useModalLayer } from './ui/modalLayer';
+import { useChatModalLayer } from './ui/modalLayer';
 import { captureFrame } from './cameraCapture';
 import { ChatPortal } from './chatLayer';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './CameraCaptureDialog.module.css';
 
 interface CameraCaptureDialogProps {
@@ -27,7 +27,7 @@ type Facing = 'environment' | 'user';
 const CameraCaptureDialog: React.FC<CameraCaptureDialogProps> = ({ onClose, onCapture, onFailure }) => {
     const { t } = useTranslation();
     const titleId = useId();
-    const { layerRef, onKeyDown } = useModalLayer<HTMLDivElement>(onClose);
+    const { layerRef, onKeyDown } = useChatModalLayer<HTMLDivElement>(onClose);
     const videoRef = useRef<HTMLVideoElement>(null);
     const [facing, setFacing] = useState<Facing>('environment');
     const [ready, setReady] = useState(false);

@@ -40,8 +40,9 @@ import { StreamedThinking } from './ThinkingPanel';
 import { awaitsUser, callEntries, durationText, foldRuns, operationStatus, runSummary, toolInfo, toolLabel, type TimelineEntry } from './traceTimeline';
 import { useChatHost, type ChatTools } from './chatHost';
 import { PartScope } from './partScope';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './ToolTraceView.module.css';
+import { chatHover } from './chatHover';
 
 /** An approval card's operation, as the server sent it. */
 type PendingOperation = NonNullable<ToolTraceItem['pending_operation']>;
@@ -474,7 +475,8 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                 {trace.figures.map((figure) => (
                     <ZoomableImage
                         key={figure.id}
-                        className={styles.frame}
+                        imageClassName={styles.frameImage}
+                        className={`${styles.frame} ${chatHover.traceFrame}`}
                         href={transport.attachmentUrl(figure.id)}
                         src={(transport.attachmentPreviewUrl ?? transport.attachmentUrl)(figure.id)}
                         alt={figure.name}
@@ -560,11 +562,11 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
             <div key={`subagent-${trace.agent_id || traceIndex}`} className={styles.subagent} data-status={status}>
                 <button
                     type="button"
-                    className={styles.subagentToggle}
+                    className={`${styles.subagentToggle} ${chatHover.subagentToggle}`}
                     onClick={() => panels.toggle(key)}
                     aria-expanded={expanded}
                 >
-                    {status === 'running' ? <Loader2 size={14} className={controls.spin} /> : status === 'error' ? <CircleX size={14} className={styles.subagentFailed} /> : <Bot size={14} />}
+                    {status === 'running' ? <Loader2 size={14} className={`${controls.spin} ${styles.subagentIcon}`} /> : status === 'error' ? <CircleX size={14} className={`${styles.subagentFailed} ${styles.subagentIcon}`} /> : <Bot size={14} className={styles.subagentIcon} />}
                     <span className={`${controls.ellipsis} ${styles.subagentTitle}`}>{trace.label || info?.description || t('chat.subagent.title')}</span>
                     <span className={`${controls.ellipsis} ${styles.subagentMeta}`}>
                         {[

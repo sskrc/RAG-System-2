@@ -36,14 +36,13 @@
   padding: var(--chat-x-space-4);
   border: 1px solid var(--chat-x-border-color);
   border-radius: var(--chat-x-radius-2);
-  background: var(--chat-x-surface-color);
+  background: var(--chat-hv-new-session-background, var(--chat-x-surface-color));
   color: var(--chat-x-text-primary);
   font-size: var(--chat-x-text-2);
   cursor: pointer;
   transition: background var(--chat-x-duration-fast), color var(--chat-x-duration-fast);
 }
 
-.newButton:hover,
 .newButton:focus-visible {
   background: var(--chat-x-surface-hover);
 }
@@ -78,10 +77,7 @@
   gap: var(--chat-x-space-2);
   border-radius: var(--chat-x-radius-2);
   padding-right: var(--chat-x-space-2);
-}
-
-.row:hover {
-  background: var(--chat-x-surface-hover);
+  background: var(--chat-hv-session-row-background, transparent);
 }
 
 .row.rowActive {
@@ -91,13 +87,12 @@
 /* The row's actions appear on hover or keyboard focus. On touch there is no hover, so `:focus-within` is not enough: the
    row is wide enough to keep them visible below COMPACT instead (the media block below). */
 .rowActions {
-  display: none;
+  display: var(--chat-hv-session-row-actions, none);
   align-items: center;
   gap: var(--chat-x-space-1);
   flex-shrink: 0;
 }
 
-.row:hover .rowActions,
 .row:focus-within .rowActions,
 .row.rowActive .rowActions {
   display: inline-flex;

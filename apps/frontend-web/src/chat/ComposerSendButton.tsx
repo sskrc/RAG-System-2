@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowUp, AudioLines, Square } from 'lucide-react';
 import { useMediaAvailability } from './useMediaAvailability';
 import type { VoiceConversation } from './useVoiceConversation';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 
 interface ComposerSendButtonProps {
     /** A turn is answering: the button stops it. */

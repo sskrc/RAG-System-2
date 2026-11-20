@@ -124,7 +124,7 @@ const trimmed = (value: unknown): string | undefined => {
  * type (a name that is not one is the id); the rest of the row is the app's and
  * is kept as it came, for the app's pieces it is handed back to.
  */
-export const appFileOf = (value: unknown): AppFile | null => {
+const appFileOf = (value: unknown): AppFile | null => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     const row = value as Record<string, unknown>;
     const id = trimmed(row.id);

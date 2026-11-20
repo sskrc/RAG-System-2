@@ -13,8 +13,9 @@ import { useTranslation } from 'react-i18next';
 import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { useOwnedAudioContext } from './ui/useOwnedAudioContext';
 import { formatDuration } from './chatAttachments';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './MiniAudioPlayer.module.css';
+import { chatHover } from './chatHover';
 
 /** The event a player sends when it starts; the others pause. */
 const STARTED = 'chat-mini-audio-started';
@@ -185,7 +186,7 @@ const MiniAudioPlayer: React.FC<MiniAudioPlayerProps> = ({ src, name, meta, prel
                     onClick={toggle}
                     aria-label={playing ? t('chat.ui.media.pause') : t('chat.ui.media.play')}
                     title={playing ? t('chat.ui.media.pause') : t('chat.ui.media.play')}
-                    className={styles.toggle}
+                    className={`${styles.toggle} ${chatHover.audioToggle}`}
                 >
                     {/* `fill="currentColor"`, not a literal white: the button's text colour is the one thing in it the app can paint. */}
                     {playing

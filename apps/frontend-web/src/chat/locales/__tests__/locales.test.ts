@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CHAT_TOOLS } from '../../types/chatTools.generated';
-import { elementResources } from '../../elementLocales';
 import { resources } from '../index';
 
 /**
@@ -72,17 +71,6 @@ describe('the chat translations', () => {
             (['en', 'ja'] as const).filter((language) => !has(resources[language], prefix) || leaves(prefix.split('.').reduce<unknown>((tree, part) => (tree as Record<string, unknown>)[part], resources[language])).length === 0).map((language) => `${prefix} (${language})`),
         );
         expect(missing).toEqual([]);
-    });
-
-    // `<ai-chat>` starts its own i18next with the chat's trees alone, so the
-    // words of the player and of a job's end (`mute`, `cancelled`) are said
-    // there as well as in an app that adds the trees to its own.
-    it('are the whole of what <ai-chat> says', () => {
-        expect(elementResources.en.translation).toBe(resources.en);
-        expect(elementResources.ja.translation).toBe(resources.ja);
-        for (const key of ['chat.ui.media.mute', 'chat.ui.media.unmute', 'chat.ui.media.seekPosition', 'chat.progress.cancelled']) {
-            for (const language of ['en', 'ja'] as const) expect(has(elementResources[language].translation, key)).toBe(true);
-        }
     });
 
     it('have the same keys in both languages', () => {

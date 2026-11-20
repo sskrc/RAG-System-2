@@ -53,7 +53,7 @@ describe('the parts that draw over the page or are operated', () => {
 
     it('draws the lightbox through `ChatPortal`, on the chat\'s modal layer, and the enlarged picture through the lightbox', () => {
         expect(code('ui/MediaLightbox.tsx')).toMatch(/<ChatPortal>/);
-        expect(code('ui/MediaLightbox.tsx')).toMatch(/useModalLayer/);
+        expect(code('ui/MediaLightbox.tsx')).toMatch(/useChatModalLayer/);
         expect(code('ui/ZoomableImage.tsx')).toMatch(/<MediaLightbox\b/);
     });
 

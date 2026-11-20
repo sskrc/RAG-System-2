@@ -73,6 +73,15 @@ const problems = (source: string, file: string): string[] => {
             && ts.isCallExpression(node.initializer) && node.initializer.expression.getText() === 'useModalLayer') {
             layerRefs.add(node.name.text);
         }
+        // The chat's own layer (chat/ui/modalLayer.ts) hands back `{ layerRef, onKeyDown }`: the ref is the one that holds the layer.
+        if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer
+            && ts.isCallExpression(node.initializer) && node.initializer.expression.getText() === 'useChatModalLayer') {
+            layerRefs.add(node.name.text);
+        }
+        if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer
+            && ts.isCallExpression(node.initializer) && node.initializer.expression.getText() === 'useChatModalLayer') {
+            for (const element of node.name.elements) if (ts.isIdentifier(element.name) && (element.propertyName ?? element.name).getText() === 'layerRef') layerRefs.add(element.name.text);
+        }
         ts.forEachChild(node, collectRefs);
     };
     collectRefs(sf);
@@ -146,6 +155,13 @@ describe('modal dialogs', () => {
                 .filter((call) => !/onEscape|keyboard: false/.test(call[1]))
                 .map((call) => `${relOf(path)}:${text.slice(0, call.index).split('\n').length}`);
         });
-        expect(silent).toEqual([]);
+        // The chat's own layer takes its Escape as the first argument (`useChatModalLayer(onClose)`).
+        const chatSilent = sourceRoots.flatMap(walk).flatMap((path) => {
+            const text = readFileSync(path, 'utf8');
+            return [...text.matchAll(/useChatModalLayer(?:<[^>]*>)?\(([^;]*)\);/g)]
+                .filter((call) => call[1].trim() === '')
+                .map((call) => `${relOf(path)}:${text.slice(0, call.index).split('\n').length}`);
+        });
+        expect([...silent, ...chatSilent]).toEqual([]);
     });
 });

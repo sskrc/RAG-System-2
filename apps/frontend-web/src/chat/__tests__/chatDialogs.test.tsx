@@ -94,7 +94,7 @@ afterEach(async () => {
 });
 
 /** What a CSS Module's class is called here: `_name_hash`. The icons' own (`lucide`, `lucide-x`) are the icon library's, on an `svg`. */
-const MODULE_NAME = /^(?:_[A-Za-z0-9-]+_[A-Za-z0-9]{4,}|lucide(?:-[a-z0-9-]+)?)$/;
+const MODULE_NAME = /^(?:_[A-Za-z0-9-]+_[A-Za-z0-9]{4,}|lucide(?:-[a-z0-9-]+)?|chat-(?:ctl|hv|lightbox)-[a-z0-9-]+)$/;
 const layer = () => document.querySelector<HTMLElement>('[data-ai-chat-layer]')!;
 const dialogs = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')];
 const buttonNamed = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => candidate.textContent === name || candidate.getAttribute('aria-label') === name)!;
@@ -232,7 +232,7 @@ describe('the score dialog while it reads', () => {
         const [dialog] = dialogs();
         expect(dialog.textContent).toContain('chat.score.loading');
         const spinner = dialog.querySelector('svg.lucide-loader-circle, svg.lucide-loader-2, svg[class*="spin"]');
-        expect(spinner?.getAttribute('class')).toMatch(/_spin_[A-Za-z0-9]+/);
+        expect(spinner?.getAttribute('class')).toMatch(/chat-ctl-spin/);
     });
 });
 

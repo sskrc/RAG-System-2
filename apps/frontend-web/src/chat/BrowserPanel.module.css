@@ -71,12 +71,8 @@
   width: 24px;
   height: 24px;
   border-radius: var(--chat-x-radius-1);
-  color: var(--chat-x-text-muted);
-}
-
-.iconButton:hover:not(:disabled) {
-  color: var(--chat-x-text-primary);
-  background: var(--chat-x-surface-hover);
+  color: var(--chat-hv-browser-icon-color, var(--chat-x-text-muted));
+  background: var(--chat-hv-browser-icon-background, transparent);
 }
 
 .iconButton:disabled {
@@ -105,17 +101,11 @@
   font-size: var(--chat-x-text-2);
   font-weight: var(--chat-x-weight-medium);
   color: var(--chat-x-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .pageUrl {
   font-size: var(--chat-x-text-1);
   color: var(--chat-x-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .viewportWrap {

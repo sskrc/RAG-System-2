@@ -55,14 +55,6 @@
   box-shadow: var(--chat-x-shadow-md);
 }
 
-/* The wrapper carries the diagram's own size; the SVG fills it. Mermaid writes `width="100%"` and a `max-width` equal to
-   that size on the element. */
-.svg > svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
 .broken {
   max-width: 80vw;
   padding: var(--chat-x-space-5);

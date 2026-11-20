@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import MediaLightbox, { type LightboxMedia } from '../MediaLightbox';
 import ZoomableImage from '../ZoomableImage';
 import { ChatLayerContext, ChatPortal, useChatLayer } from '../../chatLayer';
-import { useModalLayer } from '../modalLayer';
+import { useChatModalLayer } from '../modalLayer';
 
 // The enlarged picture or diagram (MediaLightbox.tsx) and the picture that opens it (ZoomableImage.tsx): drawn on the
 // chat's layer, modal, closed by Escape and its button and by nothing else, zoomed and moved by its buttons, wheel and
@@ -152,7 +152,7 @@ describe('the lightbox, open', () => {
         await show(image);
         const classes = [dialog()!, ...dialog()!.querySelectorAll<HTMLElement>('*')].flatMap((element) => [...element.classList]);
         expect(classes.length).toBeGreaterThan(5);
-        const MODULE_NAME = /^(?:_[A-Za-z0-9-]+_[A-Za-z0-9]{4,}|lucide(?:-[a-z0-9-]+)?)$/;
+        const MODULE_NAME = /^(?:_[A-Za-z0-9-]+_[A-Za-z0-9]{4,}|lucide(?:-[a-z0-9-]+)?|chat-(?:ctl|hv|lightbox)-[a-z0-9-]+)$/;
         expect(classes.filter((name) => !MODULE_NAME.test(name))).toEqual([]);
     });
 });
@@ -428,7 +428,7 @@ describe('ZoomableImage', () => {
 describe('over another dialog', () => {
     // A dialog of the chat with a picture in it: the lightbox opens over it, and each Escape closes only the one on top.
     const PictureDialog = ({ onClose }: { onClose: () => void }) => {
-        const { layerRef, onKeyDown } = useModalLayer<HTMLDivElement>(onClose);
+        const { layerRef, onKeyDown } = useChatModalLayer<HTMLDivElement>(onClose);
         return (
             <ChatPortal>
                 <div ref={layerRef} onKeyDown={onKeyDown} role="dialog" aria-modal="true" aria-label="the card" data-testid="card">

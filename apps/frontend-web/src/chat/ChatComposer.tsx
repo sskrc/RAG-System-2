@@ -13,7 +13,7 @@ import ComposerSendButton from './ComposerSendButton';
 import type { VoiceConversation } from './useVoiceConversation';
 import ComposerCameraButton from './ComposerCameraButton';
 import { ComposerBar, ComposerFrame, ComposerNotice, ComposerShell, ComposerSpacer } from './ComposerFrame';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './ChatComposer.module.css';
 
 const ACCEPT = 'image/*,text/*,audio/*,video/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.heic,.heif,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.ods,.odp,.rtf,.txt,.md,.json,.jsonl,.csv,.tsv,.yaml,.yml,.toml,.ini,.cfg,.conf,.log,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.rs,.go,.java,.c,.cpp,.h,.hpp,.cs,.rb,.php,.sh,.sql,.diff,.patch,.tex,.svg';

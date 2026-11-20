@@ -7,8 +7,9 @@ import ThinkingEffortSlider from './ThinkingEffortSlider';
 import type { ChatModelOption, ThinkingChoice, ThinkingEffort } from './chatTypes';
 import { dialogKeyDown } from './ui/modalLayer';
 import { bundleCapabilities, splitModels, windowLabel } from './chatModels';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './ChatModelMenu.module.css';
+import { chatHover } from './chatHover';
 
 interface ChatModelMenuProps {
     models: ChatModelOption[];
@@ -191,7 +192,7 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, answering
             <button
                 ref={chipRef}
                 type="button"
-                className={styles.chip}
+                className={`${styles.chip} ${chatHover.modelChip}`}
                 onClick={() => (open ? close() : openMenu())}
                 aria-haspopup="menu"
                 aria-expanded={open}

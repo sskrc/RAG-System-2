@@ -5,8 +5,9 @@ import type { BrowserScreenEntry } from './browserScreens';
 import { useChatTransport } from './chatTransport';
 import { safeLink } from './safeLink';
 import ZoomableImage from './ui/ZoomableImage';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './BrowserPanel.module.css';
+import { chatHover } from './chatHover';
 
 interface BrowserPanelProps {
     screens: BrowserScreenEntry[];
@@ -62,7 +63,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                         <div className={styles.stepNav}>
                             <button
                                 type="button"
-                                className={`${controls.plainButton} ${styles.iconButton}`}
+                                className={`${controls.plainButton} ${styles.iconButton} ${chatHover.browserIcon}`}
                                 onClick={() => onSelectIndex(Math.max(0, activeIndex - 1))}
                                 disabled={activeIndex <= 0}
                                 aria-label={t('chat.browserPanel.prevStep')}
@@ -73,7 +74,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                             <span>{activeIndex + 1} / {screens.length}</span>
                             <button
                                 type="button"
-                                className={`${controls.plainButton} ${styles.iconButton}`}
+                                className={`${controls.plainButton} ${styles.iconButton} ${chatHover.browserIcon}`}
                                 onClick={() => {
                                     const next = activeIndex + 1;
                                     onSelectIndex(next >= screens.length - 1 ? null : next);
@@ -88,7 +89,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                     )}
                     <button
                         type="button"
-                        className={`${controls.plainButton} ${styles.iconButton}`}
+                        className={`${controls.plainButton} ${styles.iconButton} ${chatHover.browserIcon}`}
                         onClick={onClose}
                         aria-label={t('chat.browserPanel.close')}
                         title={t('chat.browserPanel.close')}
@@ -100,8 +101,8 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
             {(current.title || current.url) && (
                 <div className={styles.addressBar}>
                     <div className={styles.addressMeta}>
-                        {current.title && <span className={styles.pageTitle}>{current.title}</span>}
-                        {current.url && <span className={styles.pageUrl}>{current.url}</span>}
+                        {current.title && <span className={`${styles.pageTitle} ui-text-ellipsis`}>{current.title}</span>}
+                        {current.url && <span className={`${styles.pageUrl} ui-text-ellipsis`}>{current.url}</span>}
                     </div>
                     {isHttpUrl(current.url) && (
                         <a

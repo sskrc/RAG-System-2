@@ -473,13 +473,10 @@
   text-decoration: none;
   cursor: pointer;
   transition: border-color var(--chat-x-duration-fast) var(--chat-x-ease);
+  border-color: var(--chat-hv-trace-frame-border-color, var(--chat-x-border-color));
 }
 
-.frame:hover {
-  border-color: var(--chat-x-accent-primary);
-}
-
-.frame img {
+.frameImage {
   display: block;
   width: 100%;
   height: auto;
@@ -570,7 +567,7 @@
   padding: var(--chat-x-space-1) var(--chat-x-space-3);
   border: none;
   border-radius: var(--chat-x-radius-1);
-  background: transparent;
+  background: var(--chat-hv-subagent-toggle-background, transparent);
   color: var(--chat-x-text-muted);
   font-size: var(--chat-x-text-2);
   line-height: var(--chat-x-leading-normal);
@@ -579,11 +576,7 @@
   transition: background var(--chat-x-duration-fast) var(--chat-x-ease);
 }
 
-.subagentToggle:hover {
-  background: var(--chat-x-surface-hover);
-}
-
-.subagentToggle > svg {
+.subagentIcon {
   flex-shrink: 0;
 }
 

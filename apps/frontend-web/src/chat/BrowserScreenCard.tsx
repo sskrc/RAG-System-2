@@ -6,6 +6,7 @@ import { useChatTransport } from './chatTransport';
 import { safeLink } from './safeLink';
 import ZoomableImage from './ui/ZoomableImage';
 import styles from './BrowserScreenCard.module.css';
+import { chatHover } from './chatHover';
 
 interface BrowserScreenCardProps {
     screen: BrowserScreenRef;
@@ -27,15 +28,15 @@ const BrowserScreenCard: React.FC<BrowserScreenCardProps> = ({ screen }) => {
             <div className={styles.bar}>
                 <Globe size={13} className={styles.icon} />
                 <div className={styles.meta}>
-                    {screen.title && <span className={styles.title}>{screen.title}</span>}
-                    {screen.url && <span className={styles.url}>{screen.url}</span>}
+                    {screen.title && <span className={`${styles.title} ui-text-ellipsis`}>{screen.title}</span>}
+                    {screen.url && <span className={`${styles.url} ui-text-ellipsis`}>{screen.url}</span>}
                 </div>
                 {isHttpUrl(screen.url) && (
                     <a
                         href={safeLink(screen.url)}
                         target="_blank"
                         rel="noreferrer"
-                        className={styles.externalLink}
+                        className={`${styles.externalLink} ${chatHover.externalLink}`}
                         aria-label={t('chat.browserPanel.openExternal')}
                         title={t('chat.browserPanel.openExternal')}
                     >

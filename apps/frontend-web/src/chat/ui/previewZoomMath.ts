@@ -43,12 +43,8 @@ export type TouchGestureState =
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-export const IMAGE_ZOOM_MAX = 16;
-/** One press of `+` / `-`. Roughly a comfortable notch, not a wheel tick. */
-export const IMAGE_KEY_ZOOM_STEP = 1.25;
 export const IMAGE_WHEEL_ZOOM_SENSITIVITY = 0.0012;
 export const IMAGE_TRACKPAD_ZOOM_SENSITIVITY = 0.004;
-export const IMAGE_ZOOM_EPSILON = 0.0001;
 
 export const calculateFitZoom = (container: ZoomSize, natural: ZoomSize) => {
     if (container.width <= 0 || container.height <= 0 || natural.width <= 0 || natural.height <= 0) {
@@ -102,25 +98,6 @@ export const arePointsClose = (left: ZoomPoint, right: ZoomPoint) => (
     Math.abs(left.x - right.x) < 0.5 && Math.abs(left.y - right.y) < 0.5
 );
 
-export const dataUrlToBlob = (dataUrl: string) => {
-    const [header, base64Data] = dataUrl.split(',');
-    if (!header || !base64Data) return null;
-
-    const mimeTypeMatch = /^data:([^;]+)(;base64)?$/i.exec(header.trim());
-    const mimeType = mimeTypeMatch?.[1] || 'image/png';
-
-    try {
-        const binary = atob(base64Data);
-        const bytes = new Uint8Array(binary.length);
-        for (let index = 0; index < binary.length; index += 1) {
-            bytes[index] = binary.charCodeAt(index);
-        }
-        return new Blob([bytes], { type: mimeType });
-    } catch {
-        return null;
-    }
-};
-
 /**
  * `WheelEvent.deltaMode` values, spelled out rather than read off the global.
  * They are fixed by the UI Events spec, and hardcoding them keeps this module
@@ -171,18 +148,3 @@ export const normalizeAngleDelta = (deg: number) => {
 export const getTouchById = (touches: ArrayLike<unknown>, touchId: number): ZoomTouchPoint | null => (
     Array.from(touches as ArrayLike<ZoomTouchPoint>).find((touch) => touch.identifier === touchId) ?? null
 );
-
-const ZOOM_IGNORED_SELECTOR = [
-    'input',
-    'textarea',
-    'select',
-    'a',
-    'iframe',
-    '[contenteditable="true"]',
-    '.no-zoom',
-].join(',');
-
-export const isZoomIgnoredTarget = (target: EventTarget | null) => {
-    const element = target instanceof Element ? target : null;
-    return Boolean(element?.closest(ZOOM_IGNORED_SELECTOR));
-};

@@ -3,13 +3,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-// chatMarkdown.css is global: the document's elements are made by react-markdown and by the answer's own HTML, which
+// ChatMarkdown.skin.css is global: the document's elements are made by react-markdown and by the answer's own HTML, which
 // carry names and not imports, so the sheet cannot be a CSS Module. What keeps it from the host's page (and the host's from it)
 // is that every name in it is the chat's own and every rule starts at the chat's root. These are the things that, if one
 // gave way, would reach the page, in the shape a person adds them in.
 
 const DIR = fileURLToPath(new URL('..', import.meta.url));
-const css = readFileSync(join(DIR, 'chatMarkdown.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+// The skin is one `@layer global { … }` block (cssLayers.test.ts holds that); what the guard reads is what is inside it.
+const css = readFileSync(join(DIR, 'ChatMarkdown.skin.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*@layer global \{/, '').replace(/\}\s*$/, '');
 
 /** The selectors of every rule of a flat sheet, one by one. */
 const selectors = (text: string): string[] => text.split('}').flatMap((rule) => {
@@ -28,7 +29,7 @@ const classesWritten = (text: string): string[] => [...text.matchAll(/(?:classNa
 /** KaTeX's own names that the sheet gives a block of its own (`.katex-display`), and the two modifiers highlight.js puts after a title's class. */
 const NOT_THE_CHATS = new Set(['katex-display', 'function_', 'class_']);
 
-describe('chatMarkdown.css', () => {
+describe('ChatMarkdown.skin.css', () => {
     it('has rules (the guard reads the sheet it means to)', () => {
         expect(selectors(css).length).toBeGreaterThan(250);
     });

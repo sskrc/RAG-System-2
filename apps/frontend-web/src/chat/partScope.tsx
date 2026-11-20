@@ -1,6 +1,6 @@
 import { useContext, type ReactNode } from 'react';
 import { InsideChatContext, InsideHostPartContext, usePageTheme } from './chatLayer';
-import scope from './chatScope.module.css';
+import { scope } from './chatScope';
 
 /**
  * The scope of a part of the chat that is drawn with no `AIChat` around it.

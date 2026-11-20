@@ -59,16 +59,10 @@
   width: 6px;
   height: 100%;
   border-radius: var(--chat-x-radius-2);
-  background: var(--chat-x-border-color);
+  background: var(--chat-hv-scroll-thumb-background, var(--chat-x-border-color));
   transition: background var(--chat-x-duration-fast) var(--chat-x-ease);
 }
 
 .thumb[data-dragging='true'] .bar {
   background: var(--chat-x-border-strong);
-}
-
-@media (hover: hover) {
-  .thumb:hover .bar {
-    background: var(--chat-x-border-strong);
-  }
 }

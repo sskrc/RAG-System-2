@@ -70,8 +70,3 @@ export const CHAT_COLORS = [
 ] as const;
 
 export type ChatColor = (typeof CHAT_COLORS)[number];
-
-const NAMES: ReadonlySet<string> = new Set(CHAT_COLORS);
-
-/** Whether `name` is one of the chat's colours. */
-export const isChatColor = (name: string): name is ChatColor => NAMES.has(name);

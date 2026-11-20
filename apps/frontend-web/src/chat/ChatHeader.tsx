@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, Globe, Info, Menu, MessageSquarePlus, Sparkles } from 'lucide-react';
 import CapabilityGuide from './CapabilityGuide';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './ChatHeader.module.css';
 
 interface ChatHeaderProps {

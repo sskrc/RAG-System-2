@@ -10,10 +10,10 @@ import React, { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { chatErrorStatus, useChatTransport } from './chatTransport';
-import { useModalLayer } from './ui/modalLayer';
+import { useChatModalLayer } from './ui/modalLayer';
 import type { ChatPreferences } from './types/chatApi.generated';
 import { ChatPortal } from './chatLayer';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './ChatInstructionsDialog.module.css';
 
 type Status = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved' } | { kind: 'error'; message: string };
@@ -21,7 +21,7 @@ type Status = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved' } | { kind
 const ChatInstructionsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     const { t } = useTranslation();
     const titleId = useId();
-    const { layerRef, onKeyDown } = useModalLayer<HTMLDivElement>(onClose);
+    const { layerRef, onKeyDown } = useChatModalLayer<HTMLDivElement>(onClose);
     const transport = useChatTransport();
     const [saved, setSaved] = useState<ChatPreferences | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);

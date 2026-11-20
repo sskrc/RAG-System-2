@@ -7,13 +7,13 @@ const VARIANTS = 'primary|secondary|success|danger|warning|info|light|dark';
  * The classes a rendered document may carry (rehype-sanitize's `className`
  * rule in the schema below).
  *
- * Those chatMarkdown.css styles (the Bootstrap names documents written for
+ * Those ChatMarkdown.skin.css styles (the Bootstrap names documents written for
  * GROWI use), and those the markdown plugins put on (alerts, task lists,
  * footnotes). Nothing else: a list of whole Bootstrap families (`modal-*`,
  * `position-*`, `z-*`, `overflow-*`, `flex-*`, `mx-*`…) would name classes
  * nothing here styles, and some of them are a host page's own global classes:
  * a `modal-backdrop` in a reply drew the host's dialog over the whole screen.
- * `sanitizeSchema.test.ts` holds this list and chatMarkdown.css to one set.
+ * `sanitizeSchema.test.ts` holds this list and ChatMarkdown.skin.css to one set.
  *
  * What the document writes is **not** what reaches the page: `rehypeChatClasses`
  * (right after the sanitizer) renames each of them to a `chat-md-` name, so a host

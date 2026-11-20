@@ -33,30 +33,20 @@
 .title {
   color: var(--chat-x-text-primary);
   font-weight: var(--chat-x-weight-medium);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .url {
   font-size: var(--chat-x-text-1);
   color: var(--chat-x-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .externalLink {
   flex-shrink: 0;
-  color: var(--chat-x-text-muted);
+  color: var(--chat-hv-external-link-color, var(--chat-x-text-muted));
   display: inline-flex;
   align-items: center;
   padding: var(--chat-x-space-1);
   border-radius: var(--chat-x-radius-1);
-}
-
-.externalLink:hover {
-  color: var(--chat-x-text-primary);
 }
 
 .viewport {

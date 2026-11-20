@@ -54,6 +54,9 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Audio/TrackerPlayer.tsx']: 'per-channel colors of the pattern grid',
     [VIEWERS + 'Audio/FmMusic/palette.ts']: 'the lit FM display: channel-group inks, meter and key colours on the fixed stage ground, the spectrum bars',
 
+    // The chat's mini player: the spectrum bars take a hue from the frequency they show.
+    'chat/MiniAudioPlayer.tsx': "the hue of each spectrum bar is its frequency",
+
     // Boards, chips and schematics: a layer palette IS the drawing.
     [VIEWERS + 'Specialized/ic/kicadPcb.ts']: 'KiCad copper, mask and silkscreen layers',
     [VIEWERS + 'Specialized/ic/kicadDraw.ts']: 'KiCad layer palette',

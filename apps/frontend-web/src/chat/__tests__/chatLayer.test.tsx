@@ -5,17 +5,15 @@ import { I18nextProvider } from 'react-i18next';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import AIChat from '../AIChat';
-import { AI_CHAT_ELEMENT, AiChatElement, defineAiChatElement } from '../aiChatElement';
-import { elementResources } from '../elementLocales';
+import { resources } from '../locales/index';
 import { ChatLayerContext, ChatPortal, useChatLayer } from '../chatLayer';
 import type { ChatTransport } from '../chatTransport';
 import { unsupportedTransport } from '../unsupportedTransport';
 import { WithChatHost } from '../testing/WithChatHost';
 import type { ChatTheme } from '../ui/chatTheme';
-import { useModalLayer } from '../ui/modalLayer';
+import { useChatModalLayer } from '../ui/modalLayer';
 
-// The layer the chat draws its dialogs on (chatLayer.ts): made and kept by `AIChat`, so the same
-// whether an app mounts `AIChat` or places `<ai-chat>`, one for each chat, on `<body>`, taken
+// The layer the chat draws its dialogs on (chatLayer.ts): made and kept by `AIChat`, so one for each chat, on `<body>`, taken
 // off with the chat, in the chat's theme and colours. What the layer does with a dialog on it is
 // modalLayer.test.tsx; how it looks in a browser is `examples/check.mjs`.
 
@@ -25,7 +23,6 @@ beforeAll(() => {
     class Observer { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } }
     Object.assign(globalThis, { ResizeObserver: Observer, IntersectionObserver: Observer });
     window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
-    defineAiChatElement();
 });
 
 const layers = () => [...document.body.querySelectorAll<HTMLElement>(':scope > [data-ai-chat-layer]')];
@@ -120,7 +117,7 @@ describe('the layer of a chat', () => {
 
 /** A dialog drawn through `ChatPortal`, open from the first render. */
 const OpenDialog = ({ theme }: { theme?: ChatTheme }) => {
-    const { layerRef, onKeyDown } = useModalLayer<HTMLDivElement>();
+    const { layerRef, onKeyDown } = useChatModalLayer<HTMLDivElement>();
     return <ChatPortal theme={theme}><div ref={layerRef} onKeyDown={onKeyDown} role="dialog" aria-modal="true" id="d"><input id="field" /></div></ChatPortal>;
 };
 
@@ -177,7 +174,7 @@ const transport = (): ChatTransport => unsupportedTransport({
 });
 
 const i18n = createInstance();
-void i18n.init({ resources: elementResources, lng: 'en', fallbackLng: 'en', interpolation: { escapeValue: false }, initAsync: false });
+void i18n.init({ resources: { en: { translation: resources.en }, ja: { translation: resources.ja } }, lng: 'en', fallbackLng: 'en', interpolation: { escapeValue: false }, initAsync: false });
 
 /** An `AIChat` in a host: the words, the server and the app's pieces, as a React app would give them. */
 const chat = (theme?: ChatTheme) => (
@@ -197,25 +194,13 @@ const shapeOf = (layer: HTMLElement) => ({
 });
 
 describe('AIChat\'s layer, however the chat is placed', () => {
-    it('is the same from React and from <ai-chat>: one on <body>, the same attributes, the theme it is given, none inside', async () => {
+    it('is one on <body>, the same attributes, the theme it is given, none inside', async () => {
         act(() => root.render(chat('light')));
         await settle();
         expect(layers()).toHaveLength(1);
         const fromReact = shapeOf(layers()[0]);
-        act(() => root.render(null));
-        expect(layers()).toHaveLength(0);
-
-        const element = document.createElement(AI_CHAT_ELEMENT) as AiChatElement;
-        element.setAttribute('theme', 'light');
-        element.transport = transport();
-        await act(async () => { document.body.append(element); });
-        await settle();
-        expect(layers()).toHaveLength(1);
-        expect(shapeOf(layers()[0])).toEqual(fromReact);
         expect(fromReact).toEqual({ attributes: ['class', 'data-ai-chat-layer', 'data-chat-theme'], inBody: true, children: 0, theme: 'light' });
-        // The element leaves, and takes the layer with it.
-        await act(async () => { element.remove(); });
-        await settle();
+        act(() => root.render(null));
         expect(layers()).toHaveLength(0);
     });
 

@@ -15,7 +15,7 @@
   padding: 0 var(--chat-x-space-6);
   border: 1px solid var(--chat-x-border-color);
   border-radius: var(--chat-x-radius-2);
-  background: var(--chat-x-surface-hover);
+  background: var(--chat-hv-select-trigger-background, var(--chat-x-surface-hover));
   color: var(--chat-x-text-primary);
   font: inherit;
   font-size: var(--chat-x-text-3);
@@ -31,10 +31,6 @@
   padding: 0 var(--chat-x-space-4);
   font-size: var(--chat-x-text-2);
   font-weight: var(--chat-x-weight-medium);
-}
-
-.trigger:hover {
-  background: var(--chat-x-surface-active);
 }
 
 /* Open carries the same ring a focused field does, so the plate reads as belonging to the control it came out of. */

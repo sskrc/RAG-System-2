@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, FileText, Film, Music, X } from 'lucide-react';
 import type { ChatAttachment } from './chatTypes';
 import { formatBytes, formatDuration } from './chatAttachments';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './ComposerAttachments.module.css';
 
 interface ComposerAttachmentsProps {

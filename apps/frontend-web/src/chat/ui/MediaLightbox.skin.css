@@ -1,0 +1,9 @@
+/* The wrapper of a diagram carries the diagram's own size; the SVG inside it, which mermaid made, fills it. Mermaid writes
+   `width="100%"` and a `max-width` equal to that size on the element. */
+@layer global {
+  .chat-lightbox-svg > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+}

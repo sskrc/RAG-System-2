@@ -100,8 +100,8 @@ describe('the pieces of the app\'s', () => {
     });
 
     it('the reset skips them and comes back round the chat\'s own part in them', () => {
-        const css = readFileSync(join(process.cwd(), 'src', 'chat', 'chatScope.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
-        expect(css).toContain(':where(.scope), :where(.scope) :where(:not([data-chat-host-part], [data-chat-host-part] *)), :where([data-chat-own], [data-chat-own] *) { margin: 0; padding: 0; box-sizing: border-box; }');
-        expect(css).toContain('.hostPart { display: contents; }');
+        const css = readFileSync(join(process.cwd(), 'src', 'chat', 'chatScope.skin.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
+        expect(css).toContain(':where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]), :where([data-chat-ui], [data-ai-chat-layer], [data-chat-own]) :where(:not([data-chat-host-part], [data-chat-host-part] *)), :where([data-chat-own], [data-chat-own] *) { margin: 0; padding: 0; box-sizing: border-box; }');
+        expect(readFileSync(join(process.cwd(), 'src', 'chat', 'chatScope.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')).toContain('.hostPart { display: contents; }');
     });
 });

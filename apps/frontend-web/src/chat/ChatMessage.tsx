@@ -19,8 +19,9 @@ import PresentedFiles from './PresentedFiles';
 import ToolTraceView, { TodoList } from './ToolTraceView';
 import type { QuestionAnswer } from './operationFollowUp';
 import { StoredThinking } from './ThinkingPanel';
-import controls from './chatControls.module.css';
+import { controls } from './chatControls';
 import styles from './ChatMessage.module.css';
+import { chatHover } from './chatHover';
 
 type PendingOperation = NonNullable<ToolTraceItem['pending_operation']>;
 
@@ -161,7 +162,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                             onClick={() => onCopy(message)}
                             aria-label={t('chat.copyMessage')}
                             title={t('chat.copyMessage')}
-                            className={styles.messageAction}
+                            className={`${styles.messageAction} ${chatHover.messageAction}`}
                         >
                             <Copy size={14} />
                         </button>
@@ -170,7 +171,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                             onClick={() => onEdit(index, message)}
                             aria-label={t('chat.editMessage')}
                             title={t('chat.editMessage')}
-                            className={styles.messageAction}
+                            className={`${styles.messageAction} ${chatHover.messageAction}`}
                         >
                             <Pencil size={14} />
                         </button>

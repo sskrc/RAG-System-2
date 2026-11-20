@@ -30,6 +30,7 @@
  * document that is drawn with no `AIChat` around it is put in the scope by its part (partScope.tsx).
  */
 
+@layer global {
 .chat-md {
   --chat-x-md-radius: 12px;
   --chat-x-md-zebra: color-mix(in srgb, var(--chat-x-text-primary) 3%, transparent);
@@ -1246,4 +1247,5 @@
   margin: 0 0 var(--chat-x-space-3);
   color: var(--chat-x-text-muted);
   font-size: 0.9em;
+}
 }

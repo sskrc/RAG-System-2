@@ -2,17 +2,18 @@ import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink, Maximize2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { ChatPortal } from '../chatLayer';
-import { useModalLayer } from './modalLayer';
+import { useChatModalLayer } from './modalLayer';
 import { useStagePanZoom } from './useStagePanZoom';
-import controls from '../chatControls.module.css';
+import { controls } from '../chatControls';
 import styles from './MediaLightbox.module.css';
+import './MediaLightbox.skin.css';
 
 /**
  * A diagram or a picture laid over the whole screen, to be pinched, dragged and zoomed: what a chart or a plot
  * in an answer is shrunk to fit a phone's column cannot be read in place.
  *
  * It is drawn on the chat's layer (`ChatPortal`), in the band above the page's own dialogs, and owns the keyboard
- * while it is open (`useModalLayer`): Escape closes it, no key goes on to the page, what is behind it is inert, and
+ * while it is open (`useChatModalLayer`): Escape closes it, no key goes on to the page, what is behind it is inert, and
  * focus goes to its close button and comes back to where it was. That is all it asks of anyone.
  */
 
@@ -54,7 +55,7 @@ const closeButton = (dialog: HTMLElement) => dialog.querySelector<HTMLElement>('
 
 const MediaLightbox: React.FC<MediaLightboxProps> = ({ media, onClose }) => {
     const { t } = useTranslation();
-    const { layerRef, onKeyDown } = useModalLayer<HTMLDivElement>(onClose, { initialFocus: closeButton });
+    const { layerRef, onKeyDown } = useChatModalLayer<HTMLDivElement>(onClose, { initialFocus: closeButton });
     const vectorSize = useMemo(() => (media.kind === 'svg' ? svgSize(media.markup) : null), [media]);
     const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
     // A picture that cannot be loaded says so, where it would have been: the reader is not left with an empty screen and a label.
@@ -73,7 +74,7 @@ const MediaLightbox: React.FC<MediaLightboxProps> = ({ media, onClose }) => {
                         {media.kind === 'svg' ? (
                             // The same markup the chat already shows: the chart was drawn under mermaid's `securityLevel: 'strict'`.
                             <div
-                                className={styles.svg}
+                                className="chat-lightbox-svg"
                                 style={{ width: `${vectorSize?.width}px`, height: `${vectorSize?.height}px` }}
                                 dangerouslySetInnerHTML={{ __html: media.markup }}
                             />
