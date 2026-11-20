@@ -349,17 +349,124 @@ fn attachment_headers(mime: &str, name: &str) -> (String, String) {
     )
 }
 
+/// Query parameters for `GET /ai/chat/attachments/:id`.
+#[derive(Debug, Deserialize, Default)]
+pub struct AttachmentQuery {
+    /// When true, serve a lightweight WebP preview for heavy raster images (e.g. PNG).
+    #[serde(default)]
+    pub preview: bool,
+}
+
+const PREVIEW_MAX_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
+const PREVIEW_MAX_EDGE: u32 = 1600;
+const PREVIEW_WEBP_QUALITY: u8 = 82;
+
+fn should_transcode_preview(mime: &str) -> bool {
+    let lower = mime.to_ascii_lowercase();
+    lower.starts_with("image/")
+        && !matches!(
+            lower.as_str(),
+            "image/svg+xml" | "image/gif" | "image/webp" | "image/jpeg" | "image/jpg" | "image/pjpeg"
+        )
+}
+
+fn encode_preview_webp(bytes: &[u8]) -> Option<Vec<u8>> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let resized = if img.width() > PREVIEW_MAX_EDGE || img.height() > PREVIEW_MAX_EDGE {
+        img.thumbnail(PREVIEW_MAX_EDGE, PREVIEW_MAX_EDGE)
+    } else {
+        img
+    };
+    crate::common::thumbnail::encode_webp_lossy(&resized, PREVIEW_WEBP_QUALITY)
+}
+
+fn preview_response(bytes: Vec<u8>) -> axum::response::Response {
+    axum::response::Response::builder()
+        .status(StatusCode::OK)
+        .header("Content-Type", "image/webp")
+        .header("Content-Disposition", "inline")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Cache-Control", "private, max-age=31536000, immutable")
+        .body(axum::body::Body::from(bytes))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn try_serve_preview(path: &std::path::Path) -> Option<axum::response::Response> {
+    let preview_path = std::path::PathBuf::from(format!("{}.preview.webp", path.display()));
+    if let Ok(cached) = tokio::fs::read(&preview_path).await {
+        return Some(preview_response(cached));
+    }
+    let meta = tokio::fs::metadata(path).await.ok()?;
+    if meta.len() > PREVIEW_MAX_SOURCE_BYTES {
+        return None;
+    }
+    let source_bytes = tokio::fs::read(path).await.ok()?;
+    let webp = tokio::task::spawn_blocking(move || encode_preview_webp(&source_bytes))
+        .await
+        .ok()??;
+    let tmp_path = std::path::PathBuf::from(format!("{}.tmp", preview_path.display()));
+    if tokio::fs::write(&tmp_path, &webp).await.is_ok() {
+        let _ = tokio::fs::rename(&tmp_path, &preview_path).await;
+    }
+    Some(preview_response(webp))
+}
+
+fn sniff_server_file_mime(bytes: &[u8]) -> &'static str {
+    match image::guess_format(bytes) {
+        Ok(image::ImageFormat::Png) => "image/png",
+        Ok(image::ImageFormat::Jpeg) => "image/jpeg",
+        Ok(image::ImageFormat::WebP) => "image/webp",
+        Ok(image::ImageFormat::Gif) => "image/gif",
+        _ => "application/octet-stream",
+    }
+}
+
 /// The bytes of one attachment. Immutable once written, so it is cached hard;
 /// the id is a uuid, so a stale cache entry can never be the wrong file.
 pub async fn get_attachment(
     AuthUid(uid): AuthUid,
     Path(attachment_id): Path<String>,
+    Query(query): Query<AttachmentQuery>,
     State(state): State<Arc<ApiState>>,
     headers: axum::http::HeaderMap,
 ) -> impl IntoResponse {
     let (session_id, attachment) = match state.ai_chat_store.get_attachment(&attachment_id, uid) {
         Ok(Some(found)) => found,
-        Ok(None) => return AppError::not_found("Attachment not found").into_response(),
+        Ok(None) => {
+            if let Some(bytes) = crate::ai_chat::fetch_server_file(
+                &state.chat_context(),
+                uid,
+                &attachment_id,
+                16 * 1024 * 1024,
+            )
+            .await
+            {
+                let mime = sniff_server_file_mime(&bytes);
+                let raw_bytes = if query.preview && should_transcode_preview(mime) {
+                    match tokio::task::spawn_blocking(move || {
+                        let webp = encode_preview_webp(&bytes);
+                        (webp, bytes)
+                    })
+                    .await
+                    {
+                        Ok((Some(webp), _)) => return preview_response(webp),
+                        Ok((None, orig)) => orig,
+                        Err(_) => return AppError::not_found("Attachment not found").into_response(),
+                    }
+                } else {
+                    bytes
+                };
+                return axum::response::Response::builder()
+                    .status(StatusCode::OK)
+                    .header("Content-Type", mime)
+                    .header("Content-Disposition", "inline")
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header("Cache-Control", "private, max-age=60")
+                    .body(axum::body::Body::from(raw_bytes))
+                    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+            }
+            return AppError::not_found("Attachment not found").into_response();
+        }
         Err(error) => return internal_error(error),
     };
     let (content_type, disposition) = attachment_headers(&attachment.mime, &attachment.name);
@@ -367,6 +474,11 @@ pub async fn get_attachment(
         .storage
         .ai_chat_attachment_paths(&session_id, &attachment.id)
     {
+        if query.preview && should_transcode_preview(&attachment.mime) && path.exists() {
+            if let Some(resp) = try_serve_preview(&path).await {
+                return resp;
+            }
+        }
         let Ok(file) = tokio::fs::File::open(&path).await else {
             continue;
         };

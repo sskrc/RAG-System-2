@@ -125,6 +125,7 @@ export const ragChatTransport: ChatTransport = {
     }),
 
     attachmentUrl: (attachmentId) => apiUrl(routes.aiChatAttachment, { attachment_id: attachmentId }),
+    attachmentPreviewUrl: (attachmentId) => `${apiUrl(routes.aiChatAttachment, { attachment_id: attachmentId })}?preview=1`,
 
     // The id of a file a job made is the file's uuid (`chatJobOf`).
     fileUrl: (id) => apiUrl(routes.file, { uuid: id }),

@@ -105,7 +105,7 @@ impl Ledger {
                 }
                 Some(event)
             }
-            "thinking" | "tool_draft" | "context" | "todo" | "status" | "subagent_start" | "subagent_done" => Some(without_seq(event.clone())),
+            "thinking" | "tool_draft" | "tool_progress" | "context" | "todo" | "status" | "subagent_start" | "subagent_done" => Some(without_seq(event.clone())),
             // What the chat server says of the turn itself is the driver's.
             _ => None,
         }
@@ -154,9 +154,17 @@ pub(super) fn tool_result_of(end: Value, pending: Option<Value>) -> Value {
         // The files `copy_to_chat` handed over are files of the folders, which the
         // screen has as the call's sources: the chat server's rows of its copies
         // (`generated`) name ids this server keeps no file for, so a card drawn
-        // of one would open nothing.
+        // of one would open nothing. Likewise, files made by chat-server tools
+        // (`file_*`) are not in our store until `bring_in` fetches them on `files`
+        // at `turn_end`; keeping them here 404s during streaming and duplicates
+        // the `files` card.
         if fields.get("tool").and_then(Value::as_str) == Some(super::chat_turn_files::COPY_TO_CHAT) {
             fields.remove("generated");
+        } else if let Some(Value::Array(items)) = fields.get_mut("generated") {
+            items.retain(|item| !item.get("id").and_then(Value::as_str).is_some_and(|id| id.starts_with("file_")));
+            if items.is_empty() {
+                fields.remove("generated");
+            }
         }
         if let Some(pending) = pending {
             fields.insert("pending_operation".to_string(), pending);
@@ -238,6 +246,8 @@ mod tests {
         assert_eq!(token, [json!({"type": "token", "content": "(エラー: x)"})]);
         let thinking = ledger.screen(&json!({"type": "thinking", "content": "t", "seq": 6}), &mut no_card);
         assert_eq!(thinking, [json!({"type": "thinking", "content": "t"})]);
+        let progress = ledger.screen(&json!({"type": "tool_progress", "call_id": "c1", "message": "42% 生成中", "seq": 7}), &mut no_card);
+        assert_eq!(progress, [json!({"type": "tool_progress", "call_id": "c1", "message": "42% 生成中"})]);
         assert!(ledger.screen(&json!({"type": "turn_started", "turn_id": "t", "seq": 1}), &mut no_card).is_empty());
         assert!(ledger.screen(&json!({"type": "turn_end", "seq": 9}), &mut no_card).is_empty());
     }
@@ -269,14 +279,16 @@ mod tests {
         assert_eq!(ledger.trace.iter().map(|event| event["type"].as_str().unwrap()).collect::<Vec<_>>(), ["tool_start", "tool_result", "tool_error"]);
     }
 
-    /// The copies the chat server keeps of files handed over are not drawn as
-    /// files of the conversation: this server holds none under their ids.
+    /// The copies the chat server keeps of files handed over and un-brought
+    /// chat-server files (`file_*`) are not drawn as files of the conversation:
+    /// this server holds none under their ids until `files` brings them in.
     #[test]
     fn the_copies_of_handed_files_are_not_drawn_as_the_conversations() {
-        let end = |tool: &str| json!({"type": "tool_end", "ok": true, "tool": tool, "call_id": "c", "step": 1, "content": "", "generated": [{"id": "file_1", "name": "a.csv"}], "sources": [{"id": "42", "name": "a.csv"}]});
-        let handed = tool_result_of(end("copy_to_chat"), None);
+        let end = |tool: &str, id: &str| json!({"type": "tool_end", "ok": true, "tool": tool, "call_id": "c", "step": 1, "content": "", "generated": [{"id": id, "name": "a.csv"}], "sources": [{"id": "42", "name": "a.csv"}]});
+        let handed = tool_result_of(end("copy_to_chat", "file_1"), None);
         assert!(handed.get("generated").is_none() && handed["sources"][0]["id"] == "42", "{handed}");
-        assert!(tool_result_of(end("generate_image"), None).get("generated").is_some(), "a tool of the chat server's keeps its files");
+        assert!(tool_result_of(end("generate_music", "file_1"), None).get("generated").is_none(), "chat-server file_* ids are stripped until `files` brings them in");
+        assert!(tool_result_of(end("mcp_tool", "c164ba84-1538-4b37-8cf0-bc3cec0836e9"), None).get("generated").is_some(), "host-stored attachment ids are kept");
     }
 
     /// A question is the operation the loop made of `ask_user`.

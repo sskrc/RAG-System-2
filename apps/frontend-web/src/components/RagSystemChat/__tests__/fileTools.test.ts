@@ -15,8 +15,11 @@ describe('the files tools RAG-System offers a turn', () => {
         expect(Object.keys(FILE_TOOL_LABELS).filter((tool) => !(tool in FILE_TOOLS))).toEqual([]);
     });
 
-    it('go to the chat with their names', () => {
-        for (const tool of Object.keys(FILE_TOOLS)) expect(RAG_CHAT_TOOLS[tool]?.labels, tool).toEqual(FILE_TOOL_LABELS[tool]);
+    it('go to the chat with their names and guide groups', () => {
+        for (const tool of Object.keys(FILE_TOOLS)) {
+            expect(RAG_CHAT_TOOLS[tool]?.labels, tool).toEqual(FILE_TOOL_LABELS[tool]);
+            expect((RAG_CHAT_TOOLS[tool] as { guideGroup?: { id: string } } | undefined)?.guideGroup?.id, tool).toBeDefined();
+        }
     });
 
     it('take no name of a tool AI-Router runs', () => {

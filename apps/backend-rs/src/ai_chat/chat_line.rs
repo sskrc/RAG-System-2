@@ -31,6 +31,27 @@ pub(super) fn chat_line(state: &ServerChat, uid: u32) -> Result<UserLine, String
     Ok(UserLine::new(app, state.chat.user_tokens.clone(), &end_user_of(uid), wants_skip))
 }
 
+/// Fetches a file held on the chat server for `uid` (used during streaming before
+/// `bring_in` copies the turn's files into local storage at `turn_end`).
+pub(crate) async fn fetch_server_file(
+    state: &ServerChat,
+    uid: u32,
+    file_id: &str,
+    max_bytes: usize,
+) -> Option<Vec<u8>> {
+    if !file_id.starts_with("file_") {
+        return None;
+    }
+    let line = chat_line(state, uid).ok()?;
+    let id = file_id.to_string();
+    line.call(|server| {
+        let id = id.clone();
+        async move { server.file_content(&id, max_bytes).await }
+    })
+    .await
+    .ok()
+}
+
 /// The user's sessions ended everywhere (a forced logout, a user who left the
 /// directory): their short token is kept here no longer, and every short token
 /// of theirs is revoked at the chat server, which stops a turn of theirs that

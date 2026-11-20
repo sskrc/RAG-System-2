@@ -173,7 +173,7 @@ use rag_search::*;
 pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};
 pub(crate) use live_turns::{follow_turn, FollowRefusal};
 pub(crate) use chat_files::{save_to_folder, SaveRefusal};
-pub(crate) use chat_line::end_line_of;
+pub(crate) use chat_line::{end_line_of, fetch_server_file};
 pub(crate) use interrupted::{stop_interrupted_turns, turns_left_running, RESTART_NOTE};
 pub(crate) use attachments::{without_camera_block, AttachmentRefusal};
 pub(crate) use persistence::TurnBusy;

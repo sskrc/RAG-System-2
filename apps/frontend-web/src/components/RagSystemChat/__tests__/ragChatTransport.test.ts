@@ -30,8 +30,9 @@ describe('RAG-System as the chat transport', () => {
         expect(ragChatTransport.attachmentUrl('att-1')).toBe('/api/fs/ai/chat/attachments/att-1');
         expect(ragChatTransport.fileUrl('u-1')).toBe('/api/fs/files/u-1');
         // The chat takes the methods apart: none may need `this`.
-        const { attachmentUrl } = ragChatTransport;
+        const { attachmentUrl, attachmentPreviewUrl } = ragChatTransport;
         expect(attachmentUrl('att-2')).toBe('/api/fs/ai/chat/attachments/att-2');
+        expect(attachmentPreviewUrl?.('att-2')).toBe('/api/fs/ai/chat/attachments/att-2?preview=1');
     });
 
     // What a turn can do is asked of the app's own backend, which passes on what the chat
