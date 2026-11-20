@@ -225,6 +225,19 @@ write_loopback_guard() {
   rules+="    meta skuid ${CONVERTER_UID_FIRST}-${CONVERTER_UID_LAST} oifname != \"lo\" drop
 "
 
+  # The stdio MCP servers' uids (RAG_SYSTEM_MCP_UID_FIRST..LAST, each server its own,
+  # a pool apart from the converters'): a server with `network = false` runs in a
+  # network namespace with nothing in it, and one with `network = true` keeps the
+  # machine's, and reaches the web through the backend's egress proxy on the
+  # loopback (RAG_SYSTEM_MCP_EGRESS_PORT; its environment names it). The proxy is
+  # the one thing they may send to, whatever the server's own word is: no LAN, no
+  # 169.254.169.254, no other service of the loopback, nothing that is not TCP to
+  # that port. The proxy holds the rest to the public web's addresses on ports 80
+  # and 443. (`ai_chat_base::mcp_confine`, ai-chat-move-back-c11b-2026-11-21.md.)
+  rules+="    meta skuid ${RAG_SYSTEM_MCP_UID_FIRST}-${RAG_SYSTEM_MCP_UID_LAST} ip daddr 127.0.0.1 tcp dport ${RAG_SYSTEM_MCP_EGRESS_PORT} accept
+    meta skuid ${RAG_SYSTEM_MCP_UID_FIRST}-${RAG_SYSTEM_MCP_UID_LAST} drop
+"
+
   subnet="$(identity_network_subnet)"
   rules+="    ip daddr { 127.0.0.0/8${subnet:+, $subnet} } tcp dport { ${AUTHENTIK_HTTP_PORT}, ${AUTHENTIK_HTTPS_PORT} } meta skuid != { $(guard_uid_list caddy) } reject with tcp reset
 "
@@ -302,6 +315,10 @@ start_loopback_guard() {
     die "rag-loopback-guard が読み込めません (journalctl -u rag-loopback-guard)。このホストの核か nftables が表を作れないので、サービスを誰からでも使える状態のままにしないよう止めます"
   guard_table_has rag_loopback_guard 'reject with tcp reset' ||
     die "nft list table inet rag_loopback_guard に規則がありません。サービスを誰からでも使える状態のままにしないよう止めます"
+  guard_table_has rag_loopback_guard "meta skuid ${RAG_SYSTEM_MCP_UID_FIRST}-${RAG_SYSTEM_MCP_UID_LAST} drop" ||
+    die "nft list table inet rag_loopback_guard に MCP のサーバーの規則がありません。MCP のサーバーを外へ出られるままにしないよう止めます"
+  guard_table_has rag_loopback_guard "tcp dport ${RAG_SYSTEM_MCP_EGRESS_PORT} accept" ||
+    die "nft list table inet rag_loopback_guard に MCP のサーバーの規則がありません (中継の口への accept)。MCP のサーバーを外へ出られるままにしないよう止めます"
   # Collabora's network, where there is one: its rules are in the same file.
   if grep -q 'table inet rag_office_guard' "$dir/static.nft" 2>/dev/null; then
     guard_table_has rag_office_guard 'reject' ||

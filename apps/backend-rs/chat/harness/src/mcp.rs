@@ -568,11 +568,13 @@ if [ -n "${AI_CHAT_MCP_HIDE:-}" ]; then
     IFS=$old_ifs
 fi
 unset AI_CHAT_MCP_HIDE
-# Put together under the chat's own place of /run, the one the chat server's unit
-# may write there (its other is the converters' uid claims beside it).
-mkdir -p -m 0700 /run/ai-chat
-holder=$(mktemp -d /run/ai-chat/mcp-dev.XXXXXX)
-# A step that fails from here to the move leaves nothing in /run/ai-chat.
+# Put together under the place the uid claims and the seccomp program are in (the
+# machine's, told in AI_CHAT_MCP_RUN_DIR, which the server does not see).
+run_dir=$AI_CHAT_MCP_RUN_DIR
+unset AI_CHAT_MCP_RUN_DIR
+mkdir -p -m 0700 "$run_dir"
+holder=$(mktemp -d "$run_dir/mcp-dev.XXXXXX")
+# A step that fails from here to the move leaves nothing in that place.
 trap 'umount -R "$holder" 2>/dev/null; rmdir "$holder" 2>/dev/null' EXIT
 mount -t tmpfs -o mode=0755,nosuid,noexec,size=64k,nr_inodes=64 tmpfs "$holder"
 for node in null zero full random urandom tty; do
@@ -761,6 +763,7 @@ pub fn stdio_launch(
             args.push(format!("AI_CHAT_MCP_CGROUP={}", cgroup.display()));
         }
         args.push(format!("AI_CHAT_MCP_SECCOMP={}", filter.display()));
+        args.push(format!("AI_CHAT_MCP_RUN_DIR={}", filter.parent().unwrap_or(std::path::Path::new("/run")).display()));
         args.extend([
             found("/usr/bin/unshare", "unshare").to_string(),
             "--mount".to_string(),
@@ -784,7 +787,7 @@ pub fn stdio_launch(
             found("/bin/sh", "sh").to_string(),
             "-c".to_string(),
             STDIO_PRIVATE_DEV.to_string(),
-            "ai-chat-mcp-dev".to_string(),
+            "mcp-dev".to_string(),
             found("/usr/bin/prlimit", "prlimit").to_string(),
         ]);
         args.extend(STDIO_RLIMITS.iter().map(|limit| (*limit).to_string()));
@@ -802,7 +805,7 @@ pub fn stdio_launch(
             found("/bin/sh", "sh").to_string(),
             "-c".to_string(),
             STDIO_RESTORE.to_string(),
-            "ai-chat-mcp-launch".to_string(),
+            "mcp-launch".to_string(),
             home,
             STDIO_DEFAULT_PATH.to_string(),
         ]);
@@ -823,7 +826,7 @@ pub fn stdio_launch(
     args.push(spec.command.clone());
     args.extend(spec.args.iter().cloned());
     // The first process is a shell that closes the standard error ([`STDIO_FIRST`]) and starts `env`.
-    let mut launch = vec!["-c".to_string(), STDIO_FIRST.to_string(), "ai-chat-mcp-launch".to_string(), found("/usr/bin/env", "env").to_string()];
+    let mut launch = vec!["-c".to_string(), STDIO_FIRST.to_string(), "mcp-launch".to_string(), found("/usr/bin/env", "env").to_string()];
     launch.extend(args);
     Ok((found("/bin/sh", "sh").to_string(), launch))
 }
@@ -3138,7 +3141,7 @@ mod launch_tests {
             eprintln!("skipped: needs root to make the namespaces");
             return;
         }
-        let place = crate::testing::probe::scratch().join(format!("ai-chat-mcp-hide-{}", std::process::id()));
+        let place = crate::testing::probe::scratch().join(format!("mcp-hide-{}", std::process::id()));
         std::fs::create_dir_all(&place).unwrap();
         std::fs::set_permissions(&place, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         std::fs::write(place.join("secret"), "x").unwrap();
@@ -3646,14 +3649,14 @@ mod server_free_tests {
             assert!(!std::path::Path::new("/dev/.seccomp").exists(), "the filter is in the server's /dev, not the container's");
             // (Another test's server may be putting its own together as this one
             // looks: wait for those to be done.)
-            let left = || -> Vec<_> { std::fs::read_dir("/run/ai-chat").into_iter().flatten().flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with("mcp-dev.")).collect() };
+            let left = || -> Vec<_> { std::fs::read_dir("/var/tmp/rag-system-mcp-test").into_iter().flatten().flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with("mcp-dev.")).collect() };
             for _ in 0..50 {
                 if left().is_empty() {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
-            assert!(left().is_empty(), "left in /run/ai-chat: {:?}", left());
+            assert!(left().is_empty(), "left in the place of the claims: {:?}", left());
         }
 
         /// SD-64: as root, the environment is emptied before the uid changes:
@@ -3689,7 +3692,7 @@ mod server_free_tests {
             assert!(seen.contains("AI_CHAT_MCP_ENV_MCP_SERVER_KEY=its-own-key"), "{seen}");
             assert!(!seen.lines().any(|line| line.starts_with("MCP_SERVER_KEY=")), "a definition's variable reached the root stage by its own name: {seen}");
             assert!(seen.lines().any(|line| line == format!("PATH={STDIO_ROOT_PATH}")), "{seen}");
-            for told in ["AI_CHAT_MCP_SECCOMP", "AI_CHAT_MCP_CGROUP", "AI_CHAT_MCP_HIDE"] {
+            for told in ["AI_CHAT_MCP_SECCOMP", "AI_CHAT_MCP_RUN_DIR", "AI_CHAT_MCP_CGROUP", "AI_CHAT_MCP_HIDE"] {
                 assert!(!seen.contains(told), "the server is told {told}: {seen}");
             }
         }

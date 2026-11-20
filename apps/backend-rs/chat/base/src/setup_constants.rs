@@ -1,33 +1,28 @@
-//! The places of the machine that the chat server uses for its stdio MCP servers:
+//! The places of the machine that the chat uses for its stdio MCP servers:
 //! where their homes go (each server runs as a uid of its own:
-//! `mcp_confine`).
+//! `mcp_confine`), where the uids are claimed, and the port of the egress proxy.
 //!
-//! The names are the chat's own (`ai-chat-*`), never AI-Router's: the two may be
-//! installed on one machine, and a converter or an MCP server of one must not run
-//! as the other's user, reach the other's workspaces, or take a uid the other
-//! has leased (`converter`'s pool is the chat's too). The chat's installer (I1 of
-//! chat-product-split-2026-11-07.md) makes these users and places with the same
-//! names; when it comes, it reads them from here, or the two read one file and a
-//! test compares them (the copy's source, `core/src/setup_constants.rs` of
-//! AI-Router's `ai-router-core`, reads AI-Router's `setup/constants.json`).
+//! The values are `setup/constants.json`'s (read by `rag_core::setup_constants`,
+//! which the installer is written from too); the copies here are constants because
+//! the callers want them as such, and a test holds each to the file. The names are
+//! the pool's apart from the converters' (3,000,000) and from every other program's
+//! on the machine: an MCP server must not run as another's user, reach its homes, or
+//! take a uid it has leased.
 
 /// Where the stdio MCP servers' homes go when this process is root: root's and
 /// 0711, with a directory of its own for each server (`<name>`, the server's
 /// uid's and 0700). There is no user of the servers': each runs as a uid of the
-/// pool `mcp_confine::MCP_UID_BASE`, which no account has
-/// (chat-product-split-rs5-2026-11-14.md).
-pub const MCP_HOME: &str = "/var/lib/ai-chat-mcp";
+/// pool `mcp_confine::MCP_UID_BASE`, which no account has.
+pub const MCP_HOME: &str = "/var/lib/rag-system-mcp";
 
 /// Where a process claims a uid of the MCP pool against the other processes of
-/// this machine (`mcp_confine`), as the converters' are
-/// ([`CONVERTER_UID_CLAIMS`]).
-pub const MCP_UID_CLAIMS: &str = "/run/ai-chat/mcp-uids";
+/// this machine (`mcp_confine`), as the converters' are.
+pub const MCP_UID_CLAIMS: &str = "/run/rag-system/mcp-uids";
 
-/// The loopback port of the chat server's egress proxy for the MCP servers: the
+/// The loopback port of the backend's egress proxy for the MCP servers: the
 /// one place a stdio server with `network = true` may connect to (the
-/// installer's nft rule lets its uids send nothing else), and what the chat
-/// server's own HTTP and SSE MCP clients are sent through (the unit's
-/// `HTTP_PROXY`). Beside the chat's other ports (Caddy's 18410).
+/// installer's nft rule lets its uids send nothing else), and what the backend's
+/// own HTTP and SSE MCP clients are sent through (the unit's `HTTP_PROXY`).
 pub const MCP_EGRESS_PORT: u16 = 18411;
 
 #[cfg(test)]
@@ -44,5 +39,17 @@ mod tests {
         for covered in ["/tmp", "/var/tmp", "/run", "/dev"] {
             assert!(!MCP_HOME.starts_with(&format!("{covered}/")), "{MCP_HOME} is under {covered}, which a server's launch covers");
         }
+    }
+
+    /// The constants are the file's, which the installer takes its from: the places the
+    /// installer makes and the firewall rule it writes are the ones the backend uses.
+    #[test]
+    fn the_constants_are_the_installers() {
+        let file = rag_core::setup_constants::get();
+        assert_eq!(MCP_HOME, file.mcp_home);
+        assert_eq!(MCP_UID_CLAIMS, file.mcp_uid_claims);
+        assert_eq!(MCP_EGRESS_PORT, file.mcp_egress_port);
+        assert_eq!(crate::mcp_confine::MCP_UID_BASE, file.mcp_uid_first);
+        assert_eq!(crate::mcp_confine::MCP_UID_BASE + crate::mcp_confine::MCP_UID_COUNT - 1, file.mcp_uid_last);
     }
 }

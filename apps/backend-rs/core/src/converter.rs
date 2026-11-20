@@ -703,7 +703,7 @@ fn confined_command_in(
     let cgroup = if become_.is_none() { None } else { converters_cgroup() };
     // Worked out here: the child may make system calls only.
     let mounts = if contained && become_.is_some() {
-        crate::converter_sandbox::MountPlan::for_workspace(directory, !network)
+        crate::converter_sandbox::MountPlan::for_workspace(directory, network)
     } else {
         None
     };
@@ -2094,6 +2094,44 @@ mod tests {
         assert_eq!(seen, writable.iter().map(String::as_str).collect::<Vec<_>>(), "a converter sees what the machine's services keep in /run: {listing}");
         assert_eq!(rest, "0\n1\n", "or can write in it, or sees /run/systemd: {listing}");
         assert!(std::path::Path::new("/run").read_dir().unwrap().next().is_some() || !std::path::Path::new("/run/systemd").exists());
+    }
+
+    /// A converter with the network (yt-dlp) does not see `/run` either, but for the one file
+    /// its name lookups need: where `/etc/resolv.conf` leads into `/run` (found from where it
+    /// really leads, not a fixed name), read-only, with nothing of its directory. Needs root.
+    #[test]
+    fn a_converter_with_the_network_sees_only_the_resolver_file_in_run() {
+        use crate::converter_sandbox::{with_test_view, Hidden};
+        if !root() {
+            skipped("not root: a mount namespace of the converter's cannot be made");
+            return;
+        }
+        let Ok(file) = std::fs::canonicalize("/etc/resolv.conf") else {
+            skipped("no /etc/resolv.conf here");
+            return;
+        };
+        if !file.starts_with("/run") {
+            skipped("/etc/resolv.conf does not lead into /run here: nothing to put back");
+            return;
+        }
+        let listing = with_test_view(Hidden::default(), Vec::new(), || {
+            let workspace = Workspace::new().unwrap();
+            let mut command = Converter::with_network("sh", Some(&workspace));
+            command.args([
+                "-c",
+                &format!(
+                    "head -c 1 /etc/resolv.conf >/dev/null && echo readable; find /run -mindepth 1 -maxdepth 1 -not -type d | wc -l; ls -A {} ; touch {} 2>&1 | grep -c Read-only",
+                    file.parent().unwrap().display(),
+                    file.display()
+                ),
+            ]);
+            String::from_utf8_lossy(&command.run_blocking(LIMIT).unwrap().stdout).to_string()
+        });
+        let mut lines = listing.lines();
+        assert_eq!(lines.next(), Some("readable"), "{listing}");
+        assert_eq!(lines.next(), Some("0"), "{listing}");
+        assert_eq!(lines.next(), file.file_name().and_then(|name| name.to_str()), "only the file, not its directory: {listing}");
+        assert_eq!(lines.next(), Some("1"), "and read-only: {listing}");
     }
 
     #[test]

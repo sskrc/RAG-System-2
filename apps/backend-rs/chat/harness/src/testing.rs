@@ -894,7 +894,7 @@ pub mod probe {
         if unsafe { libc::geteuid() } != 0 {
             return std::env::temp_dir();
         }
-        let top = std::path::PathBuf::from("/var/lib/ai-chat-mcp-test");
+        let top = std::path::PathBuf::from("/var/lib/mcp-test");
         let work = top.join("work");
         let _ = std::fs::create_dir_all(&work);
         let mode = |path: &std::path::Path, mode| {
@@ -1001,7 +1001,7 @@ for line in sys.stdin:
 
     impl Probe {
         pub fn new() -> Self {
-            let dir = scratch().join(format!("ai-chat-mcp-probe-{}", Uuid::new_v4()));
+            let dir = scratch().join(format!("mcp-probe-{}", Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
             // The server runs as a uid of its own when the tests run as root (RS5), and
             // writes its log here.

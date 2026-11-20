@@ -40,6 +40,11 @@
 //! ([`crate::converter::Converter::with_gpu`]) keeps the container's
 //! `/dev`.
 //!
+//! `/run` too is covered by an empty read-only tmpfs, and only a GPU converter keeps the
+//! machine's (the sockets of the services there are open to every uid). yt-dlp, which keeps
+//! the network, is given back the file its name lookups need (`/etc/resolv.conf` leads
+//! into `/run`), read-only, and nothing else of it.
+//!
 //! The converters also lose the system calls that make a new user namespace,
 //! and the ones the kernel's recent holes came through ([`seccomp`], SD-61).
 
@@ -83,6 +88,11 @@ const DEV_DIRS: [&str; 2] = ["shm", "mqueue"];
 /// moved over `/dev`; the (empty) directory is removed after.
 const DEV_HOLDER: &str = ".rag-dev";
 const RUN: &CStr = c"/run";
+/// `open_tree(2)` and `move_mount(2)`: the same numbers on every architecture (the new mount API's).
+const SYS_OPEN_TREE: libc::c_long = 428;
+const SYS_MOVE_MOUNT: libc::c_long = 429;
+const OPEN_TREE_CLONE: libc::c_uint = 1;
+const MOVE_MOUNT_F_EMPTY_PATH: libc::c_uint = 4;
 
 /// Where the converters' POSIX message queues are listed: mounted again, in
 /// the converter's own mount namespace, from its own IPC namespace.
@@ -464,6 +474,73 @@ fn run_dirs_for<'a>(places: impl Iterator<Item = &'a Path>) -> Vec<CString> {
     dirs.iter().filter_map(|dir| CString::new(dir.as_os_str().as_bytes()).ok()).collect()
 }
 
+/// What of the machine's `/run` a converter with the network keeps: the file
+/// `/etc/resolv.conf` leads to (on a host with systemd-resolved,
+/// `/run/systemd/resolve/stub-resolv.conf`) and the links on the way to it that lie in
+/// `/run`. Worked out when the plan is made from where the links really lead, not from a
+/// fixed name. The file alone, not its directory: the resolver keeps its varlink socket
+/// there, open to every uid, and the stub on the loopback is all a name lookup needs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct ResolverFiles {
+    /// Links in `/run` (where, what they say), in the order they are followed.
+    links: Vec<(PathBuf, PathBuf)>,
+    /// The file at the end of the chain.
+    file: Option<PathBuf>,
+}
+
+/// The most files bound in a covered `/run`: the child keeps their handles in an array
+/// (it allocates nothing).
+const RUN_BINDS_MAX: usize = 4;
+
+/// `path` without `.` and `..`, by its text (the links are followed one at a time here).
+fn lexical_clean(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut clean = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => {
+                clean.pop();
+            }
+            Component::CurDir => {}
+            other => clean.push(other.as_os_str()),
+        }
+    }
+    clean
+}
+
+/// Where `start` (`/etc/resolv.conf`) leads, as far as it lies under `under` (`/run`): the
+/// links under it and the file. Empty where it is a file of its own, or leads somewhere
+/// else (`/etc`, `/usr/lib/systemd/resolv.conf`: not covered, still there).
+fn resolver_files(start: &Path, under: &Path) -> ResolverFiles {
+    let mut found = ResolverFiles::default();
+    let mut at = start.to_path_buf();
+    for _ in 0..8 {
+        let Ok(metadata) = std::fs::symlink_metadata(&at) else { return ResolverFiles::default() };
+        if metadata.file_type().is_symlink() {
+            let Ok(says) = std::fs::read_link(&at) else { return ResolverFiles::default() };
+            let next = if says.is_absolute() { says.clone() } else { lexical_clean(&at.parent().unwrap_or(Path::new("/")).join(&says)) };
+            if at.starts_with(under) {
+                found.links.push((at, says));
+            }
+            at = next;
+        } else {
+            if at.starts_with(under) && metadata.is_file() && found.links.len() < RUN_BINDS_MAX {
+                found.file = Some(at);
+            } else {
+                found.links.clear();
+            }
+            return found;
+        }
+    }
+    ResolverFiles::default()
+}
+
+/// The place `file` and the links are made at in a covered `/run`: their parent directories
+/// are among the directories made there.
+fn resolver_parents(files: &ResolverFiles) -> Vec<PathBuf> {
+    files.links.iter().map(|(at, _)| at).chain(files.file.iter()).filter_map(|path| path.parent().map(Path::to_path_buf)).collect()
+}
+
 /// What the child does about mounts, worked out before the fork (the child
 /// may make system calls only).
 pub(crate) struct MountPlan {
@@ -475,22 +552,32 @@ pub(crate) struct MountPlan {
     places: Vec<CString>,
     /// The `/dev` of a converter that does not use the GPU (SE-40).
     private_dev: Option<PrivateDev>,
-    /// What is made in the covered `/run` for the places that are under it, parent first;
-    /// `None` for a converter that keeps the machine's `/run` (one with the network:
-    /// the resolver's files are there, `/etc/resolv.conf` leads into `/run/systemd`).
-    run_dirs: Option<Vec<CString>>,
+    /// What is made in the covered `/run` for the places that are under it (and for the
+    /// resolver's file below), parent first. Every converter has one but the GPU's (which
+    /// keeps the machine's `/run`).
+    run_dirs: Vec<CString>,
+    /// For a converter with the network, the name lookup's files, put back in the covered
+    /// `/run` read-only (see [`ResolverFiles`]): `/etc/resolv.conf` leads into `/run`.
+    resolver: Vec<(CString, CString)>,
+    resolver_file: Option<CString>,
 }
 
 impl MountPlan {
     /// The plan for a converter in `workspace`, or `None` where there is no
     /// mount namespace to make.
-    pub(crate) fn for_workspace(workspace: &Path, cover_run: bool) -> Option<MountPlan> {
+    pub(crate) fn for_workspace(workspace: &Path, network: bool) -> Option<MountPlan> {
+        Self::for_workspace_with_resolver(workspace, network, Path::new("/etc/resolv.conf"), Path::new("/run"))
+    }
+
+    fn for_workspace_with_resolver(workspace: &Path, network: bool, resolv_conf: &Path, run: &Path) -> Option<MountPlan> {
         let (hidden, places) = current_view()?;
         if !mount_namespaces_work() {
             return None;
         }
         let cstring = |path: &Path| CString::new(path.as_os_str().as_bytes()).ok();
         let writable = world_writable_dirs(workspace, &places);
+        let resolver = if network { resolver_files(resolv_conf, run) } else { ResolverFiles::default() };
+        let parents = resolver_parents(&resolver);
         Some(MountPlan {
             cover_dirs: hidden
                 .dirs
@@ -502,7 +589,12 @@ impl MountPlan {
             workspace: cstring(workspace)?,
             places: places.iter().chain(&writable).filter_map(|place| cstring(place)).collect(),
             private_dev: Some(PrivateDev::for_workspace(workspace)?),
-            run_dirs: cover_run.then(|| run_dirs_for(places.iter().chain(&writable).map(PathBuf::as_path))),
+            run_dirs: run_dirs_for(places.iter().chain(&writable).chain(&parents).map(PathBuf::as_path)),
+            resolver: resolver.links.iter().map(|(at, says)| Some((cstring(at)?, cstring(says)?))).collect::<Option<_>>()?,
+            resolver_file: match &resolver.file {
+                Some(file) => Some(cstring(file)?),
+                None => None,
+            },
         })
     }
 
@@ -552,37 +644,76 @@ impl MountPlan {
             // `/run` is covered first, by an empty tmpfs that is made read-only after the places
             // are bound over it: the sockets the machine's services listen on there are open to
             // every uid (0666: the resolver's varlink, D-Bus, the journal's, snapd's, polkit's...),
-            // and a converter that has no network could still ask the resolver to look a name up
-            // (a way to send something out), speak to the journal as any unit, or ask D-Bus. A
-            // converter has no use for any of it: it reads a file and writes one. The world-writable
-            // directories in `/run` (`/run/lock`) are made again in it, to be bound from the
-            // workspace as before. Not for a converter that uses the GPU (its runtimes may
-            // keep a socket or a lock in `/run`, as they keep the nodes in `/dev`) nor for one
-            // with the network (its resolver's files). (Ported from the chat's copy of this file,
-            // ai-chat-move-back-c11-2026-11-20.md.)
-            let run_dirs = if gpu { None } else { self.run_dirs.as_ref() };
-            let run_is_covered = match run_dirs {
-                None => false,
-                Some(dirs) => {
-                    let covered_run = check(libc::mount(
-                        c"tmpfs".as_ptr(),
-                        RUN.as_ptr(),
-                        c"tmpfs".as_ptr(),
-                        libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
-                        c"mode=0555,size=4k,nr_inodes=16".as_ptr().cast(),
-                    ));
-                    match covered_run {
-                        Ok(()) => {
-                            for dir in dirs {
-                                check(libc::mkdir(dir.as_ptr(), 0o755))?;
-                            }
-                            true
+            // and a converter could still ask the resolver to look a name up (a way to send
+            // something out), speak to the journal as any unit, or ask D-Bus. A converter has no
+            // use for any of it: it reads a file and writes one. The world-writable directories
+            // in `/run` (`/run/lock`) are made again in it, to be bound from the workspace as
+            // before. Not for a converter that uses the GPU (its runtimes may keep a socket or a
+            // lock in `/run`, as they keep the nodes in `/dev`). A converter with the network
+            // (yt-dlp) is covered too, and given back the one file its name lookups need:
+            // `/etc/resolv.conf` leads into `/run` (systemd-resolved's stub file), so the file
+            // is taken (a handle on a copy of its mount) before `/run` is covered, and put in
+            // the same place after, read-only. Its stub is on the loopback, which the network
+            // converter reaches; the resolver's own sockets stay out of its view. (Ported from
+            // the chat's copy of this file, ai-chat-move-back-c11-2026-11-20.md,
+            // ai-chat-move-back-c11b-2026-11-21.md.)
+            let mut taken = [-1 as libc::c_int; RUN_BINDS_MAX];
+            if !gpu {
+                if let Some(file) = &self.resolver_file {
+                    // OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC; open_tree is 428 on every architecture.
+                    let handle = libc::syscall(SYS_OPEN_TREE, libc::AT_FDCWD, file.as_ptr(), OPEN_TREE_CLONE | libc::O_CLOEXEC as libc::c_uint) as libc::c_int;
+                    if handle >= 0 {
+                        taken[0] = handle;
+                    } else {
+                        let error = io::Error::last_os_error();
+                        if !absent(&error) {
+                            return Err(error);
                         }
-                        Err(error) if absent(&error) => false,
-                        Err(error) => return Err(error),
                     }
                 }
+            }
+            let run_is_covered = if gpu {
+                false
+            } else {
+                let covered_run = check(libc::mount(
+                    c"tmpfs".as_ptr(),
+                    RUN.as_ptr(),
+                    c"tmpfs".as_ptr(),
+                    libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+                    c"mode=0555,size=4k,nr_inodes=32".as_ptr().cast(),
+                ));
+                match covered_run {
+                    Ok(()) => {
+                        for dir in &self.run_dirs {
+                            check(libc::mkdir(dir.as_ptr(), 0o755))?;
+                        }
+                        for (at, says) in &self.resolver {
+                            check(libc::symlink(says.as_ptr(), at.as_ptr()))?;
+                        }
+                        if let (Some(file), true) = (&self.resolver_file, taken[0] >= 0) {
+                            let made = libc::open(file.as_ptr(), libc::O_CREAT | libc::O_WRONLY | libc::O_CLOEXEC, 0o444);
+                            check(made)?;
+                            libc::close(made);
+                            check(libc::syscall(SYS_MOVE_MOUNT, taken[0], c"".as_ptr(), libc::AT_FDCWD, file.as_ptr(), MOVE_MOUNT_F_EMPTY_PATH) as libc::c_int)?;
+                            check(libc::mount(
+                                std::ptr::null(),
+                                file.as_ptr(),
+                                std::ptr::null(),
+                                libc::MS_REMOUNT | libc::MS_BIND | libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+                                std::ptr::null(),
+                            ))?;
+                        }
+                        true
+                    }
+                    Err(error) if absent(&error) => false,
+                    Err(error) => return Err(error),
+                }
             };
+            for handle in taken {
+                if handle >= 0 {
+                    libc::close(handle);
+                }
+            }
             // The first place is bound from the workspace's path, the rest
             // from that place: once it is bound, the workspace's own path
             // may be under it, and no longer lead anywhere.
@@ -812,6 +943,10 @@ pub mod seccomp {
 mod tests {
     use super::*;
 
+    fn scratch_dir(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("rag-{name}-{}", uuid::Uuid::new_v4().simple()))
+    }
+
     fn backends(json: serde_json::Value) -> Vec<BackendConfig> {
         serde_json::from_value(json).unwrap()
     }
@@ -887,7 +1022,7 @@ mod tests {
             files: vec![],
             keep: vec!["/srv/data/tools/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan".into()],
         };
-        let Some(plan) = with_test_view(hidden, vec![], || MountPlan::for_workspace(workspace, true)) else {
+        let Some(plan) = with_test_view(hidden, vec![], || MountPlan::for_workspace(workspace, false)) else {
             crate::converter::skipped("no mount namespace can be made here (not root, or a container that forbids it)");
             return;
         };
@@ -971,5 +1106,71 @@ mod tests {
         assert!(may_cover(Path::new("/srv/data"), Some(Path::new("/var/lib/rag-convert/rag-convert-1"))));
         assert!(!may_cover(Path::new("/srv/../usr"), None));
         assert!(!may_cover(Path::new("/"), None));
+    }
+
+    /// Where `/etc/resolv.conf` leads is worked out from the links, not from a name: the file
+    /// at the end, and the links in `/run` on the way; a file of its own, or one outside
+    /// `/run`, needs nothing.
+    #[test]
+    fn the_resolver_file_is_found_from_where_resolv_conf_leads() {
+        let top = scratch_dir("resolver-chain");
+        let (etc, run) = (top.join("etc"), top.join("run"));
+        std::fs::create_dir_all(etc.join("deeper")).unwrap();
+        std::fs::create_dir_all(run.join("systemd/resolve")).unwrap();
+        std::fs::write(run.join("systemd/resolve/stub-resolv.conf"), "nameserver 127.0.0.53\n").unwrap();
+        // The usual one: a relative link into `/run`.
+        std::os::unix::fs::symlink("../run/systemd/resolve/stub-resolv.conf", etc.join("resolv.conf")).unwrap();
+        let found = resolver_files(&etc.join("resolv.conf"), &run);
+        assert_eq!(found, ResolverFiles { links: vec![], file: Some(run.join("systemd/resolve/stub-resolv.conf")) });
+        // A link in `/run` on the way is made again too.
+        std::os::unix::fs::symlink("systemd/resolve/stub-resolv.conf", run.join("resolv.conf")).unwrap();
+        std::os::unix::fs::symlink(run.join("resolv.conf"), etc.join("deeper/resolv.conf")).unwrap();
+        let found = resolver_files(&etc.join("deeper/resolv.conf"), &run);
+        assert_eq!(
+            found,
+            ResolverFiles {
+                links: vec![(run.join("resolv.conf"), PathBuf::from("systemd/resolve/stub-resolv.conf"))],
+                file: Some(run.join("systemd/resolve/stub-resolv.conf"))
+            }
+        );
+        assert_eq!(resolver_parents(&found), vec![run.clone(), run.join("systemd/resolve")]);
+        // A file of its own in `/etc`, a link to one, and nothing there: nothing to put back.
+        std::fs::write(etc.join("own"), "nameserver 192.0.2.1\n").unwrap();
+        std::os::unix::fs::symlink("own", etc.join("elsewhere")).unwrap();
+        for start in ["own", "elsewhere", "absent"] {
+            assert_eq!(resolver_files(&etc.join(start), &run), ResolverFiles::default(), "{start}");
+        }
+        // A loop ends.
+        std::os::unix::fs::symlink("loop-b", etc.join("loop-a")).unwrap();
+        std::os::unix::fs::symlink("loop-a", etc.join("loop-b")).unwrap();
+        assert_eq!(resolver_files(&etc.join("loop-a"), &run), ResolverFiles::default());
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    /// The plan of a converter with the network has the file to put back; one without has none.
+    #[test]
+    fn only_a_converter_with_the_network_gets_the_resolver_file_back() {
+        let top = scratch_dir("resolver-plan");
+        let (etc, run) = (top.join("etc"), top.join("run"));
+        std::fs::create_dir_all(&etc).unwrap();
+        std::fs::create_dir_all(run.join("resolve")).unwrap();
+        std::fs::write(run.join("resolve/stub.conf"), "x").unwrap();
+        std::os::unix::fs::symlink("../run/resolve/stub.conf", etc.join("resolv.conf")).unwrap();
+        let workspace = Path::new("/var/lib/rag-convert/w");
+        let plans = with_test_view(Hidden::default(), vec![], || {
+            (
+                MountPlan::for_workspace_with_resolver(workspace, true, &etc.join("resolv.conf"), &run),
+                MountPlan::for_workspace_with_resolver(workspace, false, &etc.join("resolv.conf"), &run),
+            )
+        });
+        let (Some(with), Some(without)) = plans else {
+            crate::converter::skipped("no mount namespace can be made here (not root, or a container that forbids it)");
+            let _ = std::fs::remove_dir_all(&top);
+            return;
+        };
+        assert_eq!(with.resolver_file.as_ref().map(|file| file.to_string_lossy().to_string()), Some(run.join("resolve/stub.conf").display().to_string()));
+        assert!(with.run_dirs.iter().any(|dir| dir.to_string_lossy() == run.join("resolve").display().to_string()) || !run.starts_with("/run"));
+        assert!(without.resolver_file.is_none() && without.resolver.is_empty());
+        let _ = std::fs::remove_dir_all(&top);
     }
 }

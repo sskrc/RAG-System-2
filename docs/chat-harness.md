@@ -73,7 +73,7 @@ LLM の応答 (Ollama / OpenAI 互換の応答から読み取った形):
 `resources/list` / `resources/read` と `prompts/list` / `prompts/get` も、サーバーごとのメタツールとして公開します。
 サーバーがクライアントの roots を求めてきたときは、設定 `ai_chat_mcp_roots` で明示した root だけを返します。
 `stdio` のサーバーは、バックエンドの環境を引き継がずに起動します (security-review-2026-10-06.md SR-69)。渡すのは `PATH`・`HOME`・`LANG` と、定義の `env` に書いた変数だけです。バックエンドの環境には鍵などの秘密があるためです。サーバーが要る変数 (API キーなど) は、定義の `env` に書いてください。
-バックエンドが root で動くときは、`stdio` のサーバーを、サーバーごとの uid (束 3,110,000〜3,111,023、家 `/var/lib/ai-chat-mcp/<名前>`) で、空のネットワークの名前空間の中に起動します (`network = true` のサーバーだけ、バックエンドの出口の代理 (`ai-chat-base` の `egress_proxy`、ポート 18411) を通って公開の Web の 80 と 443 に出られます)。環境を空にするのは、利用者を替える前です。サーバーが読むファイルは、その uid が読める場所に置いてください。**注意: 家 `/var/lib/ai-chat-mcp` と uid の取り合いの置き場 `/run/ai-chat/mcp-uids`、18411 を通す nft の規則は、RAG-System のインストーラ (`setup/`) がまだ作っていません** (ai-chat のインストーラが作っていました)。作るかは [ai-chat-leftovers-2026-11-20.md](AI/plan/open/ai-chat-leftovers-2026-11-20.md) の LC-11 (MCP の閉じ込め) と一緒に決めます。
+バックエンドが root で動くときは、`stdio` のサーバーを、サーバーごとの uid (束 3,110,000〜3,111,023、家 `/var/lib/rag-system-mcp/<名前>`) で、空のネットワークの名前空間の中に起動します (`network = true` のサーバーだけ、バックエンドの出口の代理 (`ai-chat-base` の `egress_proxy`、ポート 18411) を通って公開の Web の 80 と 443 に出られます)。環境を空にするのは、利用者を替える前です。サーバーが読むファイルは、その uid が読める場所に置いてください。家 `/var/lib/rag-system-mcp` はインストーラが作り (root 所有の 0711)、uid の取り合いの置き場は `/run/rag-system/mcp-uids`、18411 以外へ出さない nft の規則は `rag_loopback_guard` の表に入ります。バックエンドのユニットには、HTTP・SSE の MCP のクライアントのために `HTTP_PROXY`・`HTTPS_PROXY` (どちらも `http://127.0.0.1:18411`) を置きます。値は `setup/constants.json` の `RAG_SYSTEM_MCP_*` の 1 か所です ([ai-chat-move-back-c11b-2026-11-21.md](AI/prs/ai-chat-move-back-c11b-2026-11-21.md))。
 
 設定 (管理者の設定画面の「チャット」の節、またはインストーラの設定の `AI_CHAT_*`。エンジンは設定を保存すると作り直されます):
 

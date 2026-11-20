@@ -26,6 +26,22 @@ pub struct SetupConstants {
     /// The group the socket belongs to (`SocketGroup=`, mode 0660).
     #[serde(rename = "RAG_CONVERT_CLIENTS_GROUP")]
     pub converter_clients_group: String,
+    /// The stdio MCP servers of the chat (`ai_chat_base::mcp_confine`): where their
+    /// homes go (root's 0711, a directory of each server's uid inside), where a
+    /// process claims a uid of their pool, the pool's first and last uid, and the
+    /// loopback port of the egress proxy that `network = true` servers (and the MCP
+    /// library's HTTP clients) reach the web through, the one place the setup's
+    /// firewall rule lets their uids connect to.
+    #[serde(rename = "RAG_SYSTEM_MCP_HOME")]
+    pub mcp_home: String,
+    #[serde(rename = "RAG_SYSTEM_MCP_UID_CLAIMS")]
+    pub mcp_uid_claims: String,
+    #[serde(rename = "RAG_SYSTEM_MCP_UID_FIRST")]
+    pub mcp_uid_first: u32,
+    #[serde(rename = "RAG_SYSTEM_MCP_UID_LAST")]
+    pub mcp_uid_last: u32,
+    #[serde(rename = "RAG_SYSTEM_MCP_EGRESS_PORT")]
+    pub mcp_egress_port: u16,
     /// The tool the backend runs to hide what lies outside the data directory
     /// from the index worker and the converters (`install_storage_hide_tool`).
     #[serde(rename = "RAG_STORAGE_HIDE_TOOL")]

@@ -82,6 +82,20 @@ ensure_converter_user() {
   install -d -o root -g root -m 0711 "$RAG_CONVERT_WORKSPACES"
 }
 
+# The stdio MCP servers of the chat (the harness's `mcp`): there is no user of
+# theirs. Each server runs as a uid of its own from the pool
+# RAG_SYSTEM_MCP_UID_FIRST..LAST, no account's, and the backend makes it a home,
+# RAG_SYSTEM_MCP_HOME/<name>, which that uid owns (0700): the same uid each time the
+# server starts. This is the directory of the homes: root's, and 0711, so that a
+# server reaches its own home by name and cannot list the others'. The uids are
+# claimed in RAG_SYSTEM_MCP_UID_CLAIMS (under /run/rag-system, which tmpfiles
+# makes). The pool is held to the egress proxy by the loopback guard
+# (write_loopback_guard). (`ai_chat_base::mcp_confine`,
+# ai-chat-move-back-c11b-2026-11-21.md.)
+ensure_mcp_home() {
+  install -d -o root -g root -m 0711 "$RAG_SYSTEM_MCP_HOME"
+}
+
 # A directory of one of these users under the data directory: 0700 and theirs,
 # with whatever an earlier run (as another user) left in it.
 service_work_dir() {  # <user> <path under the data directory>
@@ -100,6 +114,7 @@ ensure_parser_users() {
   # The user above, in the group of the converter broker's socket. A service
   # picks the group up when it starts (the restarts below).
   ensure_convert_clients_group
+  ensure_mcp_home
 }
 
 # /run/rag-system, the runtime directory of the setup's units.

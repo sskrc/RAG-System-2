@@ -422,6 +422,19 @@ mod tests {
         assert!(guard.contains("tcp dport { $(guard_caddy_proxy_ports) } meta skuid != 0 reject with tcp reset"));
         let files = std::fs::read_dir(rendered("").join("etc/rag-system/loopback-guard")).unwrap().count();
         assert_eq!(files, 1, "static.nft alone: no table for a service, no owner table");
+        // The stdio MCP servers' uids (ai-chat-move-back-c11b-2026-11-21.md) send to the egress proxy's
+        // port on the loopback and nothing else; the numbers are setup/constants.json's.
+        let constants = crate::setup_constants::get();
+        let nft = std::fs::read_to_string(rendered("").join("etc/rag-system/loopback-guard/static.nft")).unwrap();
+        let pool = format!("meta skuid {}-{}", constants.mcp_uid_first, constants.mcp_uid_last);
+        let accept = format!("{pool} ip daddr 127.0.0.1 tcp dport {} accept\n", constants.mcp_egress_port);
+        let drop = format!("{pool} drop\n");
+        assert!(nft.contains(&accept) && nft.contains(&drop), "{nft}");
+        assert!(nft.find(&accept) < nft.find(&drop), "the accept comes before the drop");
+        let units = std::fs::read_to_string(rendered("").join("etc/systemd/system/rag-backend.service")).unwrap();
+        for name in ["HTTP_PROXY", "HTTPS_PROXY"] {
+            assert!(units.contains(&format!("Environment={name}=http://127.0.0.1:{}\n", constants.mcp_egress_port)), "{units}");
+        }
     }
 
     /// Caddy listens on every address of the container. Where the app can run

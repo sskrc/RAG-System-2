@@ -4,7 +4,7 @@
 //! The chat server runs as root, and a stdio MCP server is a program an operator
 //! named (often an `npx` or `uvx` package fetched on the way), which reads what a
 //! model sent it and what the web answers it. One that was taken over had what
-//! its uid had. They all ran as one user (`ai-chat-mcp`), so the first one to fall
+//! its uid had. They all ran as one user (one account), so the first one to fall
 //! read the home, the environment (`/proc/<pid>/environ`) and the files of every
 //! other, and killed or replaced them. So each server runs as a uid of its own:
 //!
@@ -118,7 +118,7 @@ fn homes_dir() -> PathBuf {
     // are removed the first time: a run leaves its homes until the next, not for good.
     static OWN: OnceLock<PathBuf> = OnceLock::new();
     OWN.get_or_init(|| {
-        let top = Path::new("/var/lib/ai-chat-mcp-test");
+        let top = Path::new("/var/lib/rag-system-mcp-test");
         for entry in std::fs::read_dir(top).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             if let Some(pid) = name.strip_prefix("homes-").and_then(|pid| pid.parse::<u32>().ok()) {
@@ -138,7 +138,7 @@ fn claims_dir() -> PathBuf {
 }
 #[cfg(any(test, feature = "test-support"))]
 fn claims_dir() -> PathBuf {
-    PathBuf::from("/var/tmp/ai-chat-mcp-test/claims")
+    PathBuf::from("/var/tmp/rag-system-mcp-test/claims")
 }
 
 #[cfg(not(any(test, feature = "test-support")))]
@@ -147,7 +147,7 @@ fn seccomp_path() -> PathBuf {
 }
 #[cfg(any(test, feature = "test-support"))]
 fn seccomp_path() -> PathBuf {
-    PathBuf::from("/var/tmp/ai-chat-mcp-test/seccomp.bpf")
+    PathBuf::from("/var/tmp/rag-system-mcp-test/seccomp.bpf")
 }
 
 /// Whether `name` may be a server's: it is a directory's name under `MCP_HOME`,
@@ -398,7 +398,7 @@ pub fn sweep_orphans() -> usize {
     }
     // The places a launch that was killed in the middle left in the chat's own place of `/run`
     // (empty directories: the mounts went with its namespace).
-    for entry in std::fs::read_dir(claims_dir().parent().unwrap_or(Path::new("/run/ai-chat"))).into_iter().flatten().flatten() {
+    for entry in std::fs::read_dir(claims_dir().parent().unwrap_or(Path::new("/run/rag-system"))).into_iter().flatten().flatten() {
         if entry.file_name().to_string_lossy().starts_with("mcp-dev.") {
             let _ = std::fs::remove_dir(entry.path());
         }
