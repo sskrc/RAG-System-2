@@ -1012,7 +1012,7 @@ mod tests {
         assert_eq!(classify("dmp", b"MDMP\x93\xa7\x00\x00"), None);
         // `.muc`: MUCOM88's MML by its text, nothing by its name (the tests of song_text.rs hold the sniff).
         // Every shared row of a song is an extension the text is read for (a PMD song's, `.syx`, `.muc`, `.mdx`): `.bgm` has no words in it.
-        for row in SHARED.iter().map(|shared| &shared.row).filter(|row| row.kind == Kind::Song && row.ext != "bgm" && !crate::song_text::VOICE_FILE_EXTENSIONS.contains(&row.ext)) {
+        for row in SHARED.iter().map(|shared| &shared.row).filter(|row| row.kind == Kind::Song && row.ext != "bgm" && (row.ext == "opm" || !crate::song_text::VOICE_FILE_EXTENSIONS.contains(&row.ext))) {
             assert!(crate::song_text::reads_text(row.ext), "{row:?}");
         }
     }

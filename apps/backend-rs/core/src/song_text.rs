@@ -38,7 +38,7 @@ pub const MGS_EXTENSIONS: [&str; 1] = ["mgs"];
 /// the stages that bring their engines.
 pub fn reads_text(extension: &str) -> bool {
     let extension = extension.trim_start_matches('.').to_ascii_lowercase();
-    PMD_EXTENSIONS.contains(&extension.as_str()) || MGS_EXTENSIONS.contains(&extension.as_str()) || extension == SYX_EXTENSION || extension == MUC_EXTENSION || extension == MDX_EXTENSION
+    PMD_EXTENSIONS.contains(&extension.as_str()) || MGS_EXTENSIONS.contains(&extension.as_str()) || extension == SYX_EXTENSION || extension == OPM_EXTENSION || extension == MUC_EXTENSION || extension == MDX_EXTENSION
 }
 
 /// Whether the extension is an MGS song's.
@@ -323,6 +323,9 @@ pub fn syx_voice_names(head: &[u8]) -> Option<(SyxFamily, Vec<[u8; SYX_NAME_BYTE
 // the format gives it. A `.dmp` of a macro instrument (Game Boy, NES, ...) has no operators: it is not claimed. A Windows minidump (`MDMP`) and any file whose first byte is over 11
 // are not a `.dmp` of DefleMask.
 
+/// VOPM's bank: its voices' names are read (`@:n name` lines).
+pub const OPM_EXTENSION: &str = "opm";
+
 /// The extensions of the FM voice files.
 pub const VOICE_FILE_EXTENSIONS: [&str; 4] = ["opm", "tfi", "dmp", "y12"];
 
@@ -374,6 +377,24 @@ pub fn looks_like_y12(head: &[u8]) -> bool {
     }
     // DT/MUL, TL (0 to 127), RS/AR (bit 5 unused), AM/D1R (bits 5 and 6 unused), D2R (0 to 31), SL/RR, SSG-EG (0 to 15)
     head[..64].chunks(16).all(|op| op[1] <= 127 && op[2] & 0x20 == 0 && op[3] & 0x60 == 0 && op[4] <= 31 && op[6] <= 15)
+}
+
+/// The names of the voices of a VOPM bank (the rest of each `@:n name` line, as bytes), empty names left out. None when `head` is not a bank ([`looks_like_opm`]).
+pub fn opm_voice_names(head: &[u8]) -> Option<Vec<&[u8]>> {
+    if !looks_like_opm(head) {
+        return None;
+    }
+    let mut names = Vec::new();
+    for line in head.split(|&byte| byte == b'\n' || byte == b'\r') {
+        let Some(rest) = line.trim_ascii_start().strip_prefix(b"@:") else { continue };
+        // the first word is the voice's number
+        let rest = rest.trim_ascii_start();
+        let name = rest.iter().position(|byte| byte.is_ascii_whitespace()).map_or(&rest[rest.len()..], |at| &rest[at..]).trim_ascii();
+        if !name.is_empty() {
+            names.push(name);
+        }
+    }
+    Some(names)
 }
 
 /// Whether the first bytes of a file are a VOPM bank (`.opm`): a text with a line `@:`, a line `CH:` and the four operator lines `M1:` `C1:` `M2:` `C2:` (a line may start with spaces
@@ -1541,5 +1562,13 @@ mod tests {
         assert!(!looks_like_opm(b"@:0 A\nCH: 1\nM1: 1\nC1: 1\nM2: 1\nC2: 1\n\0"));
         assert!(!looks_like_opm(b"OPM is a package manager\n") && !looks_like_opm(b""));
         assert!(!looks_like_opm(&vec![b'a'; OPM_HEAD_BYTES + 1]));
+    }
+
+    #[test]
+    fn a_vopm_banks_voice_names_are_the_rest_of_each_at_line() {
+        let bank = b"@:0 Piano\r\nCH: 1\r\nM1:1\r\nC1:1\r\nM2:1\r\nC2:1\r\n@:1\r\n@:2   Strings  A \r\n";
+        let names = opm_voice_names(bank).unwrap();
+        assert_eq!(names, vec![&b"Piano"[..], &b"Strings  A"[..]]);
+        assert!(opm_voice_names(b"@:0 Piano\n").is_none() && opm_voice_names(b"").is_none());
     }
 }

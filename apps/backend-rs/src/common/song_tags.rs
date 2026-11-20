@@ -84,6 +84,9 @@ pub fn read(extension: &str, bytes: &[u8]) -> Option<SongTags> {
     if extension.trim_start_matches('.').eq_ignore_ascii_case(song_text::SYX_EXTENSION) {
         return syx_tags(bytes);
     }
+    if extension.trim_start_matches('.').eq_ignore_ascii_case(song_text::OPM_EXTENSION) {
+        return opm_tags(&bytes[..bytes.len().min(song_text::OPM_HEAD_BYTES)]);
+    }
     let bytes = &bytes[..bytes.len().min(PMD_HEAD_BYTES)];
     // MGS (MGSDRV's) has an extension of its own; its bytes still have to be an MGS song's text block.
     if song_text::is_mgs_extension(extension) {
@@ -122,6 +125,23 @@ fn syx_tags(bytes: &[u8]) -> Option<SongTags> {
         memo.push(text);
     }
     Some(SongTags { format: family.format(), memo, ..SongTags::default() })
+}
+
+/// A VOPM bank's words: the names of its voices (UTF-8, or else Shift_JIS), in the memo, one voice a line; no title.
+fn opm_tags(head: &[u8]) -> Option<SongTags> {
+    let names = song_text::opm_voice_names(head)?;
+    let utf8 = std::str::from_utf8(head).is_ok();
+    let mut budget = MAX_TOTAL_CHARS;
+    let mut memo = Vec::new();
+    for name in names.into_iter().take(song_text::MAX_MEMO_LINES) {
+        let text = decode_line_as(name, budget.min(MAX_LINE_CHARS), utf8);
+        if text.is_empty() {
+            continue;
+        }
+        budget = budget.saturating_sub(text.chars().count());
+        memo.push(text);
+    }
+    Some(SongTags { format: "opm", memo, ..SongTags::default() })
 }
 
 /// The words of `lines`, decoded as Shift_JIS, kept to the limits.
@@ -260,6 +280,15 @@ mod tests {
         assert!(read("kss", &song).is_none() && read("vgm", &song).is_none());
         // and a PMD file under the name .mgs is not read as one
         assert!(read("mgs", LOFI3).is_none());
+    }
+
+    #[test]
+    fn a_vopm_bank_has_its_voice_names_and_another_text_has_none() {
+        let bank = "//MiOPMdrv\r\n@:0 Piano\r\nLFO: 0 0 0 0 0\r\nCH: 64 5 4 0 0 120 0\r\nM1: 1 1 1 1 1 1 1 1 1 1 1\r\nC1: 1 1 1 1 1 1 1 1 1 1 1\r\nM2: 1 1 1 1 1 1 1 1 1 1 1\r\nC2: 1 1 1 1 1 1 1 1 1 1 1\r\n@:1\r\n@:2   Strings  A \r\n";
+        let tags = read("opm", bank.as_bytes()).unwrap();
+        assert_eq!((tags.format, tags.memo.as_slice()), ("opm", &["Piano".to_string(), "Strings A".to_string()][..]));
+        assert_eq!(read(".OPM", bank.as_bytes()).map(|tags| tags.memo.len()), Some(2));
+        assert!(read("opm", b"@:0 Piano\n").is_none() && read("opm", b"").is_none() && read("tfi", bank.as_bytes()).is_none());
     }
 
     #[test]

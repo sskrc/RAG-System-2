@@ -4,6 +4,8 @@
 
 ## 結論 (事実だけ)
 
+**(追記) 原因が分かった: 起動時のログファイルの `std::thread` が、pthread 無しの WASM では作れずに例外になる。これを避けて自作の `main` でエンジンを動かすと、pthread 無しで曲を読んで PCM を出せた (下の「続き」)。下の「結論」は、その前の時点のもの。**
+
 - **GUI 抜き・emscripten で、`furnace.js` + `furnace.wasm` までリンクは通った** (ソースは 1 行も変えていない)。ただし **`USE_SNDFILE=ON` が要る** (下の試行 1)。
 - **作った WASM は、起動して曲を読む前に `abort()` する** (試行 2・4)。原因は特定していない。したがって「曲を読んで PCM を返せる」ことは**確かめられていない**。
 - 配布物として: `.wasm` は 4,147,287 バイト (gzip -9 で 1,375,767 バイト)。
@@ -51,6 +53,21 @@
 - `.dmf` を読むこと (実行が曲の読み込みまで進まない)。
 - WASM から曲のメタデータや PCM を取り出す口 (CLI の `main` 以外に無い。作っていない)。
 - 他の形式 (`.fur` の版違い) との互換。
+
+## 続き (同日): `abort()` の原因と、スレッド無しで PCM を出せたこと
+
+[上の試行 2〜4 の `abort()` の原因を探した。] 追加で作ったものは、同じソース (`93d646a5`) と同じ emsdk 4.0.10 で、**ソースは変えていない**。
+
+| 試し | 結果 |
+| --- | --- |
+| 試行 5: 設定を `-DCMAKE_CXX_FLAGS=-fexceptions` **だけ**にして新しく設定し、リンクの `-fexceptions -sASSERTIONS=2 -sALLOW_MEMORY_GROWTH=1 -sEXIT_RUNTIME=1` は設定の後に `CMAKE_EXE_LINKER_FLAGS` で足す | 設定は通る (試行 3 の fftw の設定エラーは、フラグを CMAKE_CXX_FLAGS だけに入れると出ない)。ビルド・リンクも通る (`furnace.wasm` 4,774,063 バイト) |
+| 試行 5 の実行 (`-output` つきの CLI) | 例外の文が出る: `std::__2::system_error: thread constructor failed: Resource temporarily unavailable`。**原因は `std::thread` の生成** |
+| どの `std::thread` か | `DivEngine::preInit()` が無条件に `startLogFile(configPath + "/furnace.log")` を呼び (`src/engine/engine.cpp:4334`)、その中で `logFileThread=new std::thread(_logFileThread)` を作る (`src/log.cpp:245`)。ほかに `-output` の書き出し (`wavOps.cpp:643` の `exportThread`)・作業プール (`workPool.cpp:110`。これは `try/catch` で、失敗すると単に使わない)・`filePlayer.cpp:494`。`renderPoolThreads` の既定は 0 (作業プールはスレッドを作らない) |
+| 試行 6 (CLI を使わず、自作の小さな `main` でエンジンを直接動かす。`scripts/fm-audio/furnace-probe/driver.cpp`) | `preInit()` の前に `prePreInit()` を呼んで `configPath` を存在しない場所にすると、`startLogFile` はファイルを開けずに `false` を返し、**スレッドを作らない**。続けて `setAudio(DIV_AUDIO_DUMMY)`・`load()`・`init()`・`play()`・`nextBuf()` をメインスレッドで呼ぶ。**曲を読んで PCM が出る**。pthread・SharedArrayBuffer は使っていない (自作の `main` と、同じオブジェクトファイルのリンク) |
+| 試行 6 のリンクの条件 | `-fexceptions` (コンパイルとリンク)・`-sSTACK_SIZE=8388608` (**既定のスタックだと `load()` の中で `stack overflow` で落ちる**。既定は 64 KiB)・`-sALLOW_MEMORY_GROWTH=1`。`-sASSERTIONS=2`・`-sNODERAWFS=1` は試験のため (Node でファイルを読む用)。`main.cpp` と `cli/cli.cpp` のオブジェクトは外し、`reportError(std::string)` (`main.cpp` が定義する 1 つ) を自作の `main` に足した。エンジンの私有メンバ (`configPath`) には clang の `-Xclang -fno-access-control` で届かせた (**測定のためだけ**) |
+| 結果 (Node 22.16・同じ 1 台で測っただけ) | `demos/opm/hope_for_the_dream.fur` (8 チャンネル・44100 Hz): `loaded; chans=8`・`init ok; rate=44100`・**96,256 フレーム (約 2.2 秒) のピーク 0.6379**。30 秒分 (1,323,008 フレーム) が起動も含めて約 1.0 秒で、**同じ入力から同じ PCM の FNV (`283553445d0d0ed3`) が 2 回とも出る**。`demos/amiga/` の別の曲も読めて出る (10 秒分で 0.17 秒) |
+| 大きさ | `-O1` のリンクで `.wasm` 4,583,325 バイト (gzip -9 で 1,303,079)。`-O3` で `-fexceptions` つきは 4,774,063 バイト |
+| まだ分かっていないこと | PCM の中身が正しいこと (参照の実装との比較はしていない。耳もしていない)・`.dmf` を読むこと (リポジトリの `demos/` に `.dmf` は無く、試していない)・信用しない曲を渡したときの落ち方 (Furnace は読み込みで例外を投げる。`-fexceptions` なので捕まえられるが、確かめていない)・ブラウザ (Worker・AudioWorklet) での動作・サンプルレートの選び方・ループと曲の長さの取り方・メモリの上限・`getAudioDescGot().rate` が常に 44100 か |
 
 ## 片付け
 
