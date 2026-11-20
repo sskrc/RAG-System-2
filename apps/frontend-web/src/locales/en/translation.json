@@ -2685,42 +2685,6 @@
                     "sameAsChat": "Same as the chat default"
                 }
             },
-            "chat": {
-                "title": "Chat server (ai-chat)",
-                "lead": "The server that runs the AI chat's turns. It is installed apart from AI-Router and asked with a token made there. Without both the URL and the token there is no chat (the AI of the index and the photos is AI-Router's, and does not depend on this).",
-                "url": "Chat server URL",
-                "urlHint": "For example https://chat.example.com. Empty connects to none. Keep user names, passwords, queries (?…) and the token out of the URL; the token goes in its field below",
-                "pathHidden": "The configured URL's path is not shown on this page, which opens before anyone signs in. Left as this origin, the URL stays as configured, path and all",
-                "allowPlaintext": "Allow plain http:// to another machine",
-                "allowPlaintextHint": "Only for a closed network you trust. The token and what users send the chat are not encrypted. Not needed for 127.0.0.1. Separate from AI-Router's",
-                "token": "Access token",
-                "tokenHint": "An app token the chat server's administrator made (aic_…): neither an AI-Router token (air_…) nor a short-lived token (aics_…)",
-                "tokenKeptHint": "The configured token is not shown on this page, which opens before anyone signs in. Left blank, it is kept",
-                "reach": {
-                    "up": "Connected",
-                    "down": "Not reachable",
-                    "unknown": "Checking",
-                    "disabled": "Not set"
-                },
-                "version": "version {{version}}",
-                "tokenName": "token: {{name}}",
-                "models": "{{n}} models",
-                "tools": "{{n}} built-in tools",
-                "none": "Set a URL and a token, and the chat can be used. Until then there is no chat.",
-                "missingUrl": "Only the token is set. There is no chat until the URL is set too.",
-                "missingToken": "Only the URL is set. There is no chat until the token is set too.",
-                "notAsked": "Waiting for the chat server's answer.",
-                "noModels": "This token's turns have no model to use. Check the token's policy (its connections) on the chat server.",
-                "noSkip": "This token may not skip confirmations. The chat's full access and always-allow have no effect: tools ask every time.",
-                "routerState": "AI-Router as the chat server sees it: {{state}}",
-                "routerStates": {
-                    "up": "connected",
-                    "down": "not reachable",
-                    "unknown": "checking",
-                    "refused": "its token is refused",
-                    "unavailable": "not bound"
-                }
-            },
             "router": {
                 "title": "AI-Router",
                 "lead": "AI-Router provides the AI features. The app offers what AI-Router says this token can use. While it is out of reach, the file features go on and only the AI features stop.",

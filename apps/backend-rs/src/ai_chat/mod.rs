@@ -146,6 +146,7 @@ mod status_info;
 mod text_diff;
 mod tools;
 mod turn_context;
+pub(crate) mod turns;
 mod uploads;
 mod util;
 mod voice;
@@ -173,7 +174,7 @@ use rag_search::*;
 pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};
 pub(crate) use live_turns::{follow_turn, FollowRefusal};
 pub(crate) use chat_files::{save_to_folder, SaveRefusal};
-pub(crate) use chat_line::{end_line_of, fetch_server_file};
+pub(crate) use chat_line::fetch_server_file;
 pub(crate) use interrupted::{stop_interrupted_turns, turns_left_running, RESTART_NOTE};
 pub(crate) use attachments::{without_camera_block, AttachmentRefusal};
 pub(crate) use persistence::TurnBusy;
@@ -192,8 +193,4 @@ use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_tex
 /// downloads and write_file's staging before they are taken in.
 pub const CHAT_WORK_KIND: &str = "chat";
 
-#[cfg(test)]
-pub(crate) mod fake_chat_server;
-#[cfg(test)]
-mod chat_turn_tests;
 

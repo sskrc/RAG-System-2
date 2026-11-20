@@ -27,7 +27,7 @@ use super::chat_line::{chat_line, chat_trouble};
 use super::chat_screen::{builtin_operation, own_operation, question_operation, CardSeen, Ledger};
 use super::runtime::SessionAlive;
 use super::*;
-use crate::services::chat_server::{TurnEvent, TurnStream, UserLine};
+use super::turns::engine::{ChatLine as UserLine, TurnEvent, TurnStream};
 use ai_contract::call::ContextUsage;
 use std::sync::Mutex as StdMutex;
 use tokio::task::JoinSet;
@@ -47,17 +47,16 @@ const STOP_GRACE: Duration = Duration::from_secs(30);
 /// The model to ask for: the one the user chose, else the conversation's
 /// default (the settings' own, when the chat server has it; else the first of
 /// the chat server's).
-fn model_to_ask(state: &ServerChat, requested: Option<&str>) -> Option<String> {
-    let chat_server = state.liveness.chat_server();
+fn model_to_ask(state: &ServerChat, capabilities: Option<&ai_host_contract::capabilities::Capabilities>, requested: Option<&str>) -> Option<String> {
     let settings = state.settings.current();
     if let Some(model) = requested.map(str::trim).filter(|model| !model.is_empty()) {
         // One the chat server does not have (a model since taken away) is the
         // conversation's default, as a stale row always was.
-        if chat_server.capabilities().is_none_or(|capabilities| super::provider::offers(capabilities, model)) {
+        if capabilities.is_none_or(|capabilities| super::provider::offers(capabilities, model)) {
             return Some(model.to_string());
         }
     }
-    super::provider::default_model(&settings.ai_assignments, chat_server.capabilities())
+    super::provider::default_model(&settings.ai_assignments, capabilities)
 }
 
 /// The app's rules for the turn (`app_prompt` of the request): who the assistant is, how
@@ -108,11 +107,10 @@ pub(super) fn base_rules() -> AppRules {
 /// server has is not known (it has not answered yet, or refuses the token), is
 /// an error: the turn would run with everything the token allows, the provider
 /// the admin took out among it.
-fn builtin_of(state: &ServerChat) -> Result<Option<Vec<String>>, String> {
+fn builtin_of(state: &ServerChat, capabilities: Option<&ai_host_contract::capabilities::Capabilities>) -> Result<Option<Vec<String>>, String> {
     let settings = state.settings.current();
     let policy = &settings.ai_tool_policy;
-    let chat_server = state.liveness.chat_server();
-    let Some(capabilities) = chat_server.capabilities() else {
+    let Some(capabilities) = capabilities else {
         if policy.cuts_a_chat_provider() {
             return Err("チャットサーバーの答えをまだ得ていないので、ツールの方針 (ai_tool_policy) を当てられません。しばらくしてからもう一度送ってください。".to_string());
         }
@@ -336,7 +334,7 @@ impl Reading<'_> {
                     stop_sent_at = Some(tokio::time::Instant::now());
                     if !read.turn_id.is_empty() {
                         let turn_id = read.turn_id.as_str();
-                        if let Err(error) = self.line.call(|server| async move { server.stop_turn(turn_id).await }).await {
+                        if let Err(error) = self.line.stop_turn(turn_id).await {
                             tracing::debug!(%error, "AI chat: the chat server was not told to stop");
                         }
                     }
@@ -367,7 +365,7 @@ impl Reading<'_> {
                     attempts += 1;
                     tokio::time::sleep(wait.take().unwrap_or(Duration::from_millis(500 * attempts as u64))).await;
                     let turn_id = read.turn_id.as_str();
-                    match self.line.call(|server| async move { server.follow_turn(turn_id, last_seq).await }).await {
+                    match self.line.follow_turn(turn_id, last_seq).await {
                         Ok(again) => stream = again,
                         Err(error) => {
                             tracing::warn!(%error, "AI chat: the turn's stream could not be taken up again");
@@ -447,8 +445,8 @@ impl Reading<'_> {
             }
             let call_id = call.call_id.clone();
             let outcome = host.answer(call).await;
-            let (turn_id, call_id, outcome) = (turn_id.as_str(), call_id.as_str(), &outcome);
-            if let Err(error) = line.call(|server| async move { server.answer_host_call(turn_id, call_id, outcome).await }).await {
+            let (turn_id, call_id) = (turn_id.as_str(), call_id.as_str());
+            if let Err(error) = line.answer_host_call(turn_id, call_id, outcome).await {
                 // A turn that is over, or that stopped waiting, does not need it.
                 tracing::debug!(%error, call_id, "AI chat: the chat server did not take the answer to a call");
             }
@@ -563,25 +561,20 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     let session_id = request.session_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).map(str::to_string);
     // One end user to the chat server is one user of ours: its fair order and
     // its files and cards are the user's, across their conversations.
-    let line = match chat_line(&state, uid) {
+    let line = match chat_line(&state, uid, session_id.as_deref().unwrap_or("")) {
         Ok(line) => line,
         Err(words) => return fail_before_turn(&tx, &words).await,
     };
-    // The user's token, made now when none is kept: whether it skips
-    // confirmations is what the turn may ask for.
-    let skips = match line.skips().await {
-        Ok(skips) => skips,
-        Err(error) => {
-            tracing::warn!(%error, "AI chat: the chat server gave no token for the user: no turn is started");
-            return fail_before_turn(&tx, &chat_trouble(&error)).await;
-        }
-    };
-    let builtin = match builtin_of(&state) {
+    // What a turn can do now (worked out again when it is older than a round):
+    // what the settings' tool policy is applied to, and what the model menu holds.
+    let capabilities = line.capabilities_cached().await;
+    let skips = line.skips();
+    let builtin = match builtin_of(&state, Some(capabilities.as_ref())) {
         Ok(builtin) => builtin,
         Err(words) => return fail_before_turn(&tx, &words).await,
     };
-    let Some(model) = model_to_ask(&state, request.model_id.as_deref()) else {
-        return fail_before_turn(&tx, "使えるモデルがありません。チャットサーバーのトークンの方針 (接続) と、モデルの状態を確かめてください。").await;
+    let Some(model) = model_to_ask(&state, Some(capabilities.as_ref()), request.model_id.as_deref()) else {
+        return fail_before_turn(&tx, "使えるモデルがありません。AI-Router の設定 (URL とトークン) と、モデルの状態を確かめてください。").await;
     };
 
     // What the user's answer to a card makes of the turn.
@@ -674,11 +667,11 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         Some((decision, _, _)) => {
             body["decision"] = decision.body.clone();
             let (turn_id, body) = (decision.turn_id.as_str(), &body);
-            line.call(|server| async move { server.decide(turn_id, body).await }).await
+            line.decide(turn_id, body).await
         }
         None => {
             let body = &body;
-            line.call(|server| async move { server.start_turn(body).await }).await
+            line.start_turn(body).await
         }
     };
     let stream = match started {

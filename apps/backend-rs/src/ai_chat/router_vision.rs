@@ -12,8 +12,7 @@ use base64::engine::general_purpose::STANDARD;
 /// Whether the row `row` a turn runs on takes images (what the chat server says
 /// of it). A turn whose row is not known takes none: it is told in words.
 pub(super) fn takes_images(state: &ServerChat, row: Option<&str>) -> bool {
-    let chat_server = state.liveness.chat_server();
-    match (chat_server.capabilities(), row) {
+    match (state.chat_capabilities().as_deref(), row) {
         (Some(capabilities), Some(row)) => super::provider::row_takes_images(capabilities, row),
         _ => false,
     }

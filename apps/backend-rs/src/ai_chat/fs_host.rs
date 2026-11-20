@@ -243,7 +243,7 @@ pub(super) struct FsHost {
     row: Option<String>,
     /// The user's line to the chat server, in a turn: a tool that hands a file to
     /// the conversation puts it there as the user's. None outside a turn.
-    line: Option<crate::services::chat_server::UserLine>,
+    line: Option<super::turns::engine::ChatLine>,
     /// The message a tool files into (a picture it makes, a file it saves).
     turn: Option<TurnRecord>,
     language: Language,
@@ -259,7 +259,7 @@ impl FsHost {
     }
 
     /// The same, with the user's line to the chat server.
-    pub(super) fn with_line(self, line: crate::services::chat_server::UserLine) -> Self {
+    pub(super) fn with_line(self, line: super::turns::engine::ChatLine) -> Self {
         Self { line: Some(line), ..self }
     }
 

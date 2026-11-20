@@ -24,7 +24,6 @@ const report = (patch: Partial<AiBackendsReport> = {}): AiBackendsReport => ({
     models,
     pinned: [],
     router: { configured: true, reach: 'up', services: [] },
-    chat_server: { configured: true, reach: 'up' },
     ...patch,
 });
 

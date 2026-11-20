@@ -10,7 +10,6 @@
 //! (ai-removed-from-rag-system-2026-11-01.md).
 
 use crate::services::ai_router::RouterState;
-use crate::services::chat_server::ChatServerState;
 use crate::services::context::AppContext;
 use parking_lot::RwLock;
 use serde::Serialize;
@@ -102,9 +101,6 @@ pub struct Liveness {
     /// What AI-Router answered the last round: what the app offers of the AI
     /// is read from it (`services::ai_router`).
     router: RwLock<Arc<RouterState>>,
-    /// What the chat server answered the last round: the chat's models, and
-    /// whether there is a chat at all (`services::chat_server`).
-    chat_server: RwLock<Arc<ChatServerState>>,
     wake: tokio::sync::Notify,
     /// The servers a test says are down, by (engine, url): the loop's tests
     /// that run on rows of their own (`loop_tests`) need one found down.
@@ -161,16 +157,6 @@ impl Liveness {
         self.router.read().clone()
     }
 
-    /// What the chat server answered the last round.
-    pub fn chat_server(&self) -> Arc<ChatServerState> {
-        self.chat_server.read().clone()
-    }
-
-    /// Take what the chat server answered.
-    pub(crate) fn set_chat_server(&self, state: ChatServerState) {
-        *self.chat_server.write() = Arc::new(state);
-    }
-
     /// Take what AI-Router answered. Whether it offers a kind of work it did
     /// not before: the work that was not planned for want of it is looked
     /// for again.
@@ -205,19 +191,12 @@ pub async fn run(app: Arc<AppContext>) {
     let mut services: Vec<ServiceHealth> = targets(&app).into_iter().map(|target| target.health).collect();
     services.push(starting.health());
     take_router(&app, starting);
-    let chat_starting = ChatServerState::starting(&app);
-    services.push(chat_starting.health());
-    app.liveness.set_chat_server(chat_starting);
     app.liveness.publish(services, now_ms());
     loop {
         let before = app.liveness.router();
-        let chat_before = app.liveness.chat_server();
-        let (mut services, router, chat_server) =
-            tokio::join!(round(&app), crate::services::ai_router::ask(&app, &before), crate::services::chat_server::ask(&app, &chat_before));
+        let (mut services, router) = tokio::join!(round(&app), crate::services::ai_router::ask(&app, &before));
         services.push(router.health());
         take_router(&app, router);
-        services.push(chat_server.health());
-        app.liveness.set_chat_server(chat_server);
         app.liveness.publish(services, now_ms());
         tokio::select! {
             _ = tokio::time::sleep(INTERVAL) => {}

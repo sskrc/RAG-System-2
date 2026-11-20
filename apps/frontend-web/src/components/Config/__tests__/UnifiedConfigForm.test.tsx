@@ -68,7 +68,7 @@ describe('UnifiedConfigForm OIDC client secret', () => {
     it('says a configured secret is set when the server names it, and only then', () => {
         const auth = { ...EXAMPLE_SETTINGS, auth_enabled: true, oidc_client_secret: '' };
         expect(oidcSecret(render({ ...auth, configured_secrets: ['oidc_client_secret'] }))).toContain('placeholder="setup.fields.secretConfigured"');
-        expect(oidcSecret(render({ ...auth, configured_secrets: ['ai_chat_token'] }))).not.toContain('placeholder=');
+        expect(oidcSecret(render({ ...auth, configured_secrets: ['ai_router_token'] }))).not.toContain('placeholder=');
         expect(oidcSecret(render(auth))).not.toContain('placeholder=');
         expect(oidcSecret(render(auth))).toContain('value=""');
     });

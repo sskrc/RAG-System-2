@@ -53,6 +53,10 @@ ai-host-contract = { path = "chat/contract" }
 # the WISP door of the in-browser browser takes the chat's own, not a second copy
 # (browser-b1a-2026-11-20.md).
 ai-chat-base = { path = "chat/base" }
+# The loop of a chat turn, its tools and the ports it asks of the app (the turn engine of
+# `ai_chat::turns`), and the wire of the LLM APIs it reads (ai-chat-move-back-2026-11-20.md C2).
+ai-harness = { path = "chat/harness" }
+llm-wire = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/llm-wire" }
 # What AI-Router answers and how it is asked (ai-router-2026-11-01.md C1).
 ai-router-client = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/router/client" }
 fuser = { version = "0.14", default-features = false }
@@ -152,6 +156,9 @@ lto = "thin"
 strip = "debuginfo"
 
 [dev-dependencies]
+# The engine's tests (`ai_chat::turns`) use the harness's and the base's test doubles.
+ai-harness = { path = "chat/harness", features = ["test-support"] }
+ai-chat-base = { path = "chat/base", features = ["test-support"] }
 # The setup's shell and the source scans of rag-core's test support.
 rag-core = { path = "core", features = ["test-support"] }
 # The TypeScript types of the settings, written into the web app by a test

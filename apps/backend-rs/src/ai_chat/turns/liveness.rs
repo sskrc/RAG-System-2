@@ -1,0 +1,68 @@
+//! What the turns read of AI-Router: what the backend's own round last heard it
+//! say (`services::ai_router`, `GET /v1/capabilities`). The turn engine asks
+//! nothing of AI-Router to know what it may use; it reads the register the
+//! backend keeps for the whole app, with the one token of the settings.
+
+use super::caller::RouterToken;
+use ai_router_client::Capabilities;
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// How long a turn's start waits for the first answer of the round.
+pub const FIRST_ANSWER_WAIT: Duration = Duration::from_secs(3);
+
+/// What stands for an AI-Router token in memory: its SHA-256, so the places of
+/// its calls are told apart without keeping a second copy of the token.
+pub fn fingerprint(token: &RouterToken) -> String {
+    hex::encode(Sha256::digest(token.expose().as_bytes()))
+}
+
+/// What a request reads of AI-Router.
+pub enum RouterNow {
+    Heard { capabilities: Arc<Capabilities>, at_ms: i64 },
+    /// AI-Router refused the AI-Router token lately.
+    Refused,
+    /// No round has asked it yet.
+    NotYet,
+    /// It answered before and is not answering now (`at_ms`), or never.
+    Stale { at_ms: Option<i64> },
+}
+
+/// The register of the backend, read for the turns.
+#[derive(Clone)]
+pub struct Liveness {
+    app: Arc<crate::services::liveness::Liveness>,
+}
+
+impl Liveness {
+    pub fn new(app: Arc<crate::services::liveness::Liveness>) -> Self {
+        Self { app }
+    }
+
+    /// What was heard of AI-Router: read, never asked.
+    pub fn router(&self) -> RouterNow {
+        let state = self.app.router();
+        let at_ms = state.checked_at_ms().map(|at| at as i64);
+        match state.capabilities() {
+            Some(capabilities) if state.reach() != crate::services::liveness::Reach::Down => RouterNow::Heard { capabilities: Arc::new(capabilities.clone()), at_ms: at_ms.unwrap_or(0) },
+            Some(_) => RouterNow::Stale { at_ms },
+            None if state.reach() == crate::services::liveness::Reach::Unknown => RouterNow::NotYet,
+            None => RouterNow::Stale { at_ms: None },
+        }
+    }
+
+    /// [`Self::router`], and while no round has asked yet, the first answer
+    /// waited for `max` at most (a turn's start).
+    pub async fn router_waiting(&self, max: Duration) -> RouterNow {
+        let until = tokio::time::Instant::now() + max;
+        loop {
+            let now = self.router();
+            if !matches!(now, RouterNow::NotYet) || tokio::time::Instant::now() >= until {
+                return now;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+}
+

@@ -22,7 +22,7 @@
 //! user's short token (`chat_line`), never the app's own.
 
 use super::*;
-use crate::services::chat_server::{Error as ChatError, UserLine};
+use super::turns::engine::{ChatLine as UserLine, Error as ChatError};
 
 /// The most one file the chat server made is taken in at: it is read into
 /// memory to be written under the floor of the disk (`ChatFiles::write_bytes`).
@@ -44,17 +44,9 @@ fn refused(name: &str, error: &ChatError) -> String {
     }
 }
 
-/// Puts the file at `path` in the chat server's store as the user's, streamed.
-/// The file is opened for each try (a token made anew sends it again).
-async fn put_path(line: &UserLine, name: &str, path: &Path) -> Result<crate::services::chat_server::StoredFile, ChatError> {
-    line.call(|server| async move {
-        let unreadable = |_| ChatError::Unreadable("the file could not be opened".to_string());
-        let file = fs::File::open(path).await.map_err(unreadable)?;
-        let length = file.metadata().await.map_err(unreadable)?.len();
-        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::new(file));
-        server.upload_file_body(name, length, body).await
-    })
-    .await
+/// Puts the file at `path` in the engine's store as the user's, streamed.
+async fn put_path(line: &UserLine, name: &str, path: &Path) -> Result<super::turns::files::FileRecord, ChatError> {
+    line.upload_file_path(name, path).await
 }
 
 /// The chat server's id of each of the request's attachments that was given to
@@ -95,7 +87,7 @@ async fn send_one(state: &ServerChat, line: &UserLine, uid: u32, att: &ChatAttac
     // given is a picture the converter read and wrote again.
     let copy = super::image_copy::from_bytes(bytes, &mime).await.map_err(|error| format!("{name}: {error}"))?;
     let bytes = bytes::Bytes::from(copy.bytes);
-    let stored = line.call(|server| { let bytes = bytes.clone(); async move { server.upload_file(name, bytes).await } }).await.map_err(|error| refused(name, &error))?;
+    let stored = line.upload_file(name, &bytes).await.map_err(|error| refused(name, &error))?;
     Ok(Some(stored.id))
 }
 
@@ -118,7 +110,7 @@ pub(super) async fn hand_over(state: &ServerChat, uid: u32, line: Option<&UserLi
         return Err(format!("一度に渡せるのは {MAX_HANDED_FILES} 個までです").into());
     }
     // What the chat server takes for one file, as it last said; it checks again.
-    let limit = state.liveness.chat_server().capabilities().map(|capabilities| capabilities.token.max_file_bytes).filter(|limit| *limit > 0);
+    let limit = state.chat_capabilities().map(|capabilities| capabilities.token.max_file_bytes).filter(|limit| *limit > 0);
     let mut result = ToolResult::ok(&call.name, &call.id, step, String::new());
     let mut lines = vec!["会話のファイルにしました (元のファイルはそのままです):".to_string()];
     let mut errors = Vec::new();
@@ -185,7 +177,7 @@ pub(super) async fn bring_in(state: &ServerChat, line: &UserLine, uid: u32, sess
             continue;
         }
         let text = |key: &str| file.get(key).and_then(Value::as_str).unwrap_or_default();
-        let bytes = match line.call(|server| async move { server.file_content(id, MAX_BROUGHT_BYTES).await }).await {
+        let bytes = match line.file_content(id, MAX_BROUGHT_BYTES).await {
             Ok(bytes) => bytes,
             Err(error) => {
                 tracing::warn!(%error, id, "AI chat: a file the chat server made could not be taken in");
@@ -218,11 +210,8 @@ mod tests {
 
     #[test]
     fn a_refused_file_says_why_in_words() {
-        let full = ChatError::Status { status: 507, code: "files_full".into(), retry_after_seconds: None };
-        assert!(refused("a.png", &full).contains("いっぱい"));
-        let large = ChatError::Status { status: 413, code: "file_too_large".into(), retry_after_seconds: None };
-        assert!(refused("a.mov", &large).contains("上限"));
-        let away = ChatError::Unreachable("connection refused".into());
-        assert!(refused("a.png", &away).contains("届きません"));
+        let refusal = |code: &'static str| ChatError::Refused(super::super::turns::refusal::Refusal::new(code));
+        assert!(refused("a.png", &refusal("files_full")).contains("いっぱい"));
+        assert!(refused("a.mov", &refusal("file_too_large")).contains("上限"));
     }
 }

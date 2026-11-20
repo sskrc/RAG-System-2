@@ -127,8 +127,6 @@ soundfontUrl: string,
  */
 geocodingUrl: string, };
 
-export type ServiceUrl = string;
-
 export type Settings = { 
 /**
  * Where the files are mounted.
@@ -275,9 +273,11 @@ ai_chat_max_turns_per_user: number,
  * door only carries TCP to a public address, and only to these ports.
  * Names are separated by a space or a comma.
  */
+browser_wisp_ports: Array<string>, 
 /**
  * How many streams one user holds open through the WISP door at once.
  */
+browser_wisp_streams_per_user: number, 
 /**
  * What one user's jobs may hold for download at once: the outputs of the
  * ones that finished and the room the running ones were admitted for.
@@ -314,26 +314,6 @@ ai_router_worker_token: string,
  */
 ai_router_allow_plaintext: boolean, 
 /**
- * Where the chat server (ai-chat) is, which runs the chat's turns apart from
- * AI-Router: empty is none. The pair of `ai_router_url` (ai-chat-settings-s1-2026-11-12.md).
- * An address with no key in it; the setup page shows its origin only
- * ([`ServiceUrl`]). Without it and `ai_chat_token` there is no chat
- * (`services::chat_server`, ai-chat-turns-s3-2026-11-13.md).
- */
-ai_chat_url: ServiceUrl, 
-/**
- * The token the app asks the chat server with (`aic_...`), made on the chat
- * server's side: what it may use is the chat server's to say. Never in
- * `ai_chat_url`, and not the index workers' (`for_index_worker`).
- */
-ai_chat_token: string, 
-/**
- * Whether `ai_chat_url` may be an `http://` address of another machine: as
- * `ai_router_allow_plaintext`, for the chat server's token and what the
- * users send the chat.
- */
-ai_chat_allow_plaintext: boolean, 
-/**
  * Which LLM rows of `ai_endpoints` each use may run on, by row id: the
  * chat's default, the captions, the subtitles' translation. Unset uses
  * take their default row (`ai_backends::AiAssignments`).
@@ -368,9 +348,9 @@ oidc_issuer_url: string, oidc_client_id: string, oidc_client_secret: string, oid
  */
 backends: Array<BackendConfig>, };
 
-export type Invalid = { "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" } | { "code": "plaintext_off_machine" } | { "code": "secret_in_url" } | { "code": "not_a_chat_token" };
+export type Invalid = { "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" } | { "code": "plaintext_off_machine" };
 
-export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" } | { "code": "plaintext_off_machine" } | { "code": "secret_in_url" } | { "code": "not_a_chat_token" });
+export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" } | { "code": "plaintext_off_machine" });
 
 /** The rows the public shell configuration carries. */
 export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_explorer_enabled' | 'photo_derivative_generation_enabled' | 'photo_heic_high_quality_enabled' | 'media_conversion_enabled' | 'image_upscale_enabled' | 'ai_chat_full_access_enabled' | 'ai_processing_enabled' | 'external_services' | 'default_language' | 'instance_name';
@@ -378,7 +358,7 @@ export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_exp
 export type PublicSettings = Pick<Settings, PublicSettingKey>;
 
 /** The rows the setup page leaves out, or shows part of (it names them in `configured_secrets` when it holds more). */
-export type SecretSettingKey = 'ai_chat_mcp_servers' | 'ai_router_token' | 'ai_router_worker_token' | 'ai_chat_url' | 'ai_chat_token' | 'oidc_client_secret' | 'backends';
+export type SecretSettingKey = 'ai_chat_mcp_servers' | 'ai_router_token' | 'ai_router_worker_token' | 'oidc_client_secret' | 'backends';
 
 /** The rows the setup sets: the settings screen sends them back unchanged. */
 export type BootSettingKey = 'mount_point' | 'api_port';
@@ -497,17 +477,16 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_files_max_bytes_per_user": 21474836480,
   "ai_chat_max_turns": 16,
   "ai_chat_max_turns_per_user": 3,
+  "browser_wisp_ports": [
     "80",
     "443"
   ],
+  "browser_wisp_streams_per_user": 32,
   "user_job_downloads_max_bytes_per_user": 10737418240,
   "ai_router_url": "",
   "ai_router_token": "",
   "ai_router_worker_token": "",
   "ai_router_allow_plaintext": false,
-  "ai_chat_url": "",
-  "ai_chat_token": "",
-  "ai_chat_allow_plaintext": false,
   "ai_assignments": {},
   "ai_tool_policy": {
     "providers": {},

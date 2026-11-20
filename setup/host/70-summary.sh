@@ -27,7 +27,6 @@ Useful commands:
 
 EOF
     print_ai_router_summary
-    print_ai_chat_summary
     print_plain_http_warning
     return
   fi
@@ -59,7 +58,6 @@ Useful commands:
 
 EOF
   print_ai_router_summary
-  print_ai_chat_summary
   print_plain_http_warning
 }
 
@@ -78,19 +76,6 @@ EOF
   fi
   cat <<EOF
 AI-Router:     $AI_ROUTER_URL  (token: $([[ -n "${AI_ROUTER_TOKEN:-}" ]] && echo set || echo "not set"), index worker's token: $([[ -n "${AI_ROUTER_WORKER_TOKEN:-}" ]] && echo set || echo "not set"))
-
-EOF
-}
-
-# The chat server (ai-chat), apart from AI-Router, when one is set: its origin
-# only, since a path may hold a key of a proxy in front of it, and whether a
-# token is set, never the token (ai-chat-settings-s1-2026-11-12.md). The
-# address was checked (validate_service_url): no user name, query or fragment.
-print_ai_chat_summary() {
-  [[ -n "${AI_CHAT_URL:-}" ]] || return 0
-  local rest="${AI_CHAT_URL#*://}"
-  cat <<EOF
-Chat server:   ${AI_CHAT_URL%%://*}://${rest%%[/?#]*}  (token: $([[ -n "${AI_CHAT_TOKEN:-}" ]] && echo set || echo "not set"))
 
 EOF
 }

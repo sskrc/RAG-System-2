@@ -199,9 +199,6 @@ pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<EndedSession
     if turns > 0 {
         tracing::info!(source = "API", uid, turns, "stopped the chat turns of a user whose sessions ended");
     }
-    // And their line to the chat server: the short token made for them is
-    // revoked there, so nothing started in their name goes on.
-    crate::ai_chat::end_line_of(&state.chat_context(), uid);
     Ok(EndedSessions { ended, smb })
 }
 

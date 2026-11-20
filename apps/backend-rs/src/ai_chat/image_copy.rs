@@ -78,7 +78,7 @@ pub(super) async fn from_file(path: &Path, extension: &str) -> Result<ImageCopy,
 }
 
 /// The copy of an image sent as bytes (a chat attachment) of type `mime`.
-pub(super) async fn from_bytes(bytes: Vec<u8>, mime: &str) -> Result<ImageCopy, String> {
+pub(crate) async fn from_bytes(bytes: Vec<u8>, mime: &str) -> Result<ImageCopy, String> {
     let extension = extension_for_mime(mime).ok_or_else(|| format!("{mime} is not an image type the chat converts"))?;
     if crate::services::photo_derivatives::is_heic_extension(extension) {
         // heif-thumbnailer takes a path: the bytes go to a file of our own
@@ -96,6 +96,18 @@ pub(super) async fn from_bytes(bytes: Vec<u8>, mime: &str) -> Result<ImageCopy, 
         let source = Source::Bytes { bytes: &bytes, coder };
         let output = imagemagick::run(&source, &copy_args(), &Sink::Stdout("jpeg"), LIMIT, Some(MediaJobClass::ConvertImage))?;
         Ok(ImageCopy { bytes: output.stdout, mime: "image/jpeg" })
+    })
+    .await
+    .map_err(|error| format!("the image could not be converted: {error}"))?
+}
+
+/// A small WebP copy of a picture fetched from the web (`coder` is what its bytes
+/// are), for a search result's thumbnail.
+pub(crate) async fn thumbnail_from_bytes(bytes: Vec<u8>, coder: &'static str) -> Result<ImageCopy, String> {
+    tokio::task::spawn_blocking(move || {
+        let source = Source::Bytes { bytes: &bytes, coder };
+        let output = imagemagick::run(&source, &copy_args_at(ai_host_contract::chat_files::THUMBNAIL_EDGE, 80), &Sink::Stdout("webp"), LIMIT, Some(MediaJobClass::ConvertImage))?;
+        Ok(ImageCopy { bytes: output.stdout, mime: "image/webp" })
     })
     .await
     .map_err(|error| format!("the image could not be converted: {error}"))?

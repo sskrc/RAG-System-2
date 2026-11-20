@@ -80,7 +80,7 @@ mod tests {
     use serde_json::{json, Value};
 
     fn capabilities(rows: Value) -> Capabilities {
-        let mut value = crate::services::chat_server::testing::capabilities();
+        let mut value = crate::ai_chat::turns::testing::capabilities();
         value["rows"] = rows;
         serde_json::from_value(value).unwrap()
     }

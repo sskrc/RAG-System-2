@@ -44,14 +44,6 @@ PUBLIC_BIND_ADDRESS = ""
 #AI_ROUTER_WORKER_TOKEN = ""   # rag-index のトークン (air_...)
 ## URL が平文の http:// で、別の機械のとき (トークンと AI に送る内容が暗号化されずに流れる) だけ true にする
 #AI_ROUTER_ALLOW_PLAINTEXT = false
-## --- チャットサーバー (ai-chat。docs/setup.md「チャットサーバーにつなぐ」) ---
-## チャットのターンを動かすサーバー。AI-Router とは別に入れ (sskrc/ai-chat)、そこで作ったトークン (aic_...) を渡します。
-## URL には利用者名・パスワード・問い合わせ (?…)・トークンを入れない (鍵は AI_CHAT_TOKEN に書く)。
-## URL とトークンの両方が無いと、チャットは使えません (索引・写真・ジョブは AI-Router のもので、動きます)。
-#AI_CHAT_URL = "https://chat.example.com"
-#AI_CHAT_TOKEN = ""            # チャットサーバーのトークン (aic_...)
-## URL が平文の http:// で、別の機械のときだけ true にする (AI_ROUTER_ALLOW_PLAINTEXT とは別)
-#AI_CHAT_ALLOW_PLAINTEXT = false
 ## 用途の割り当て: 用途ごとに、使う AI-Router のモデルの id (GET /v1/models の id。行の id か束の名前)。
 ## 書かない用途は既定 (chat は AI-Router の最初の束か行。caption と subtitle_translation はチャットのモデルが
 ## 公開 API でない行ならそれ)。caption は複数可で、[] ならキャプションを付けない。

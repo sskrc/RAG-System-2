@@ -17,10 +17,3 @@ export function useAiBackendsReport(enabled: boolean): AiBackendsReport | undefi
 /** The settings the environment sets: edits to them are replaced at the next start. */
 export const isPinned = (report: AiBackendsReport | undefined, key: string): string | null =>
     report?.pinned.find((setting) => setting.key === key)?.env ?? null;
-
-/** The settings of the chat server's part (ai-chat-settings-s1-2026-11-12.md): one the environment sets locks the part. */
-export const CHAT_SERVER_SETTINGS = ['ai_chat_url', 'ai_chat_token', 'ai_chat_allow_plaintext'] as const;
-
-/** Whether the environment sets any of `keys`. */
-export const anyPinned = (report: AiBackendsReport | undefined, keys: readonly string[]): boolean =>
-    keys.some((key) => isPinned(report, key) !== null);

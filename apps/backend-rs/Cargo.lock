@@ -1058,6 +1058,7 @@ version = "0.1.0"
 dependencies = [
  "ai-chat-base",
  "ai-contract",
+ "ai-harness",
  "ai-host-contract",
  "ai-router-client",
  "argon2",
@@ -1081,6 +1082,7 @@ dependencies = [
  "jsonwebtoken",
  "ldap3",
  "libc",
+ "llm-wire",
  "lzma-rust2 0.20.1",
  "mime_guess",
  "openidconnect",

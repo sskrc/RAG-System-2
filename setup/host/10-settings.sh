@@ -50,9 +50,6 @@ AI_ROUTER_URL|cb||RAG-System が使う AI-Router の URL。AI-Router は別の�
 AI_ROUTER_ALLOW_PLAINTEXT|cb|false|AI_ROUTER_URL に、ほかの機械の平文の http:// のアドレスを許すか。既定は断る (トークンと、利用者が AI に送る内容が暗号化されずに流れるため)。TLS の無い閉じた LAN を運用者が信頼するときだけ true にする。同じ機械の 127.0.0.1 には要らない
 AI_ROUTER_TOKEN|cb||RAG-System が AI-Router に出すトークン (air_...)。AI-Router 側で作ったもの (AI-Router のインストーラが rag-system のトークンとして渡す)。空なら AI の機能なし
 AI_ROUTER_WORKER_TOKEN|cb||インデックスのワーカー (rag-index) が AI-Router に出すトークン (air_...)。AI-Router 側で作った、インデックスが呼ぶモデルだけを使える別のトークン (rag-index)。空ならインデックスの AI の段は待つ。AI_ROUTER_TOKEN にはならない
-AI_CHAT_URL|cb||RAG-System がつなぐチャットサーバー (ai-chat) の URL。チャットのターンを動かすサーバーで、AI-Router とは別に入れる (sskrc/ai-chat)。空ならつながない。http:// か https:// で、利用者名・パスワード・問い合わせ (?…)・トークンを入れない (鍵は AI_CHAT_TOKEN に書く)。空白・改行・制御文字・\ も断る。セットアップの画面には origin (scheme://ホスト:ポート) だけを出す。まだ読む所は無い (チャットをチャットサーバーへ移す段で使う)
-AI_CHAT_ALLOW_PLAINTEXT|cb|false|AI_CHAT_URL に、ほかの機械の平文の http:// のアドレスを許すか。既定は断る (トークンと、利用者がチャットに送る内容が暗号化されずに流れるため)。TLS の無い閉じた LAN を運用者が信頼するときだけ true にする。AI_ROUTER_ALLOW_PLAINTEXT とは別。同じ機械の 127.0.0.1 には要らない
-AI_CHAT_TOKEN|cb||RAG-System がチャットサーバーに出すアプリのトークン (aic_...)。チャットサーバー側で作ったもの。aic_ で始まる 47〜256 文字の、空白の無い印字できる ASCII。AI-Router のトークン (air_...)・期限つきの短いトークン (aics_...)・AI_ROUTER_TOKEN か AI_ROUTER_WORKER_TOKEN と同じ値は断る。インデックスのワーカーには渡さない
 INSTALL_BACKEND|c|true|バックエンド (Rust) をビルド・起動するか
 INSTALL_FRONTEND|c|true|フロントエンドをビルドするか
 AUTHENTIK_IMAGE|c|ghcr.io/goauthentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581|Authentik サーバのコンテナイメージ (image:tag@sha256:ダイジェスト。ダイジェストの無い値はタグの指す中身をそのまま pull し、セットアップが警告する)

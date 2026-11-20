@@ -11,7 +11,6 @@ use crate::api::ApiState;
 use crate::common::ai_backends::{AiAssignments, Purpose};
 use crate::common::settings::{Setting, SettingsLayer};
 use crate::services::ai_router::AiRouterStatus;
-use crate::services::chat_server::ChatServerStatus;
 use crate::services::assignments::{self, AssignableModel};
 use axum::{extract::State, Json};
 use serde::Serialize;
@@ -34,9 +33,6 @@ pub struct AiBackendsReport {
     /// AI-Router, and what its token can use: the AI the app offers is what
     /// this says (ai-router-2026-11-01.md C1).
     pub router: AiRouterStatus,
-    /// The chat server, and what its token may do: the chat's turns run there,
-    /// and without it there is no chat (ai-chat-turns-s3-2026-11-13.md).
-    pub chat_server: ChatServerStatus,
 }
 
 /// The models a use goes to now (ids of the router's `models`, a row's or a
@@ -65,14 +61,12 @@ pub async fn get_ai_backends(State(state): State<Arc<ApiState>>) -> Json<AiBacke
     let mut router = router_state.status();
     router.embedding = router.configured.then(|| crate::services::index_router::status_line(&state));
     let assignable = router_state.capabilities().map(assignments::models).unwrap_or_default();
-    let chat_server = state.liveness.chat_server().status();
-    Json(report(&settings.ai_assignments, assignable, &state.settings.environment().explicit, router, chat_server))
+    Json(report(&settings.ai_assignments, assignable, &state.settings.environment().explicit, router))
 }
 
-fn report(saved: &AiAssignments, models: Vec<AssignableModel>, explicit: &SettingsLayer, router: AiRouterStatus, chat_server: ChatServerStatus) -> AiBackendsReport {
+fn report(saved: &AiAssignments, models: Vec<AssignableModel>, explicit: &SettingsLayer, router: AiRouterStatus) -> AiBackendsReport {
     AiBackendsReport {
         router,
-        chat_server,
         purposes: Purpose::ALL
             .iter()
             .map(|purpose| PurposeRows {
@@ -111,7 +105,7 @@ mod tests {
         };
         let explicit = SettingsLayer { ai_assignments: Some(AiAssignments::default()), ..Default::default() };
         let assignments = AiAssignments { chat: Some("qwens".into()), ..Default::default() };
-        let report = report(&assignments, assignments::models(&capabilities), &explicit, crate::services::ai_router::RouterState::unconfigured("").status(), crate::services::chat_server::ChatServerState::default().status());
+        let report = report(&assignments, assignments::models(&capabilities), &explicit, crate::services::ai_router::RouterState::unconfigured("").status());
 
         let chat = report.purposes.iter().find(|row| row.purpose == Purpose::Chat).unwrap();
         assert_eq!((chat.models.clone(), chat.assigned), (vec!["qwens".to_string()], true), "a bundle of the router's");

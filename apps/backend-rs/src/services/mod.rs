@@ -6,7 +6,6 @@
 pub mod access;
 pub mod ai_router;
 pub mod assignments;
-pub mod chat_server;
 pub mod clip;
 pub mod context;
 #[cfg(test)]

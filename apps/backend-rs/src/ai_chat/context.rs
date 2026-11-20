@@ -22,13 +22,37 @@ pub struct ServerState {
     pub(super) upload_slots: super::uploads::UploadSlots,
     /// The recordings of voice input being transcribed, one per user.
     pub(super) voice_inputs: super::voice::VoiceInputs,
-    /// The users' short tokens at the chat server: what their turns run under.
-    pub(super) user_tokens: Arc<crate::services::chat_server::UserTokens>,
+    /// The turn engine, made when the first chat call needs it (`engine_for`):
+    /// none when it could not start (its files' store could not be opened).
+    engine: std::sync::OnceLock<Option<Arc<super::turns::engine::Engine>>>,
     /// What a card's click said when it failed to run, for the turn that follows.
     pub(super) failed_clicks: super::chat_cards::FailedClicks,
 }
 
 impl ServerState {
+    /// The turn engine, made once over `app`'s handles. None when it did not start
+    /// (said in the log).
+    pub(super) fn engine_for(&self, app: &AppContext) -> Option<Arc<super::turns::engine::Engine>> {
+        self.engine
+            .get_or_init(|| {
+                let dir = engine_dir();
+                match super::turns::engine::Engine::open(app, &dir) {
+                    Ok(engine) => {
+                        let engine = Arc::new(engine);
+                        if tokio::runtime::Handle::try_current().is_ok() {
+                            engine.spawn_background();
+                        }
+                        Some(engine)
+                    }
+                    Err(error) => {
+                        tracing::error!(%error, dir = %dir.display(), "AI chat: the turn engine did not start: the chat has no turns");
+                        None
+                    }
+                }
+            })
+            .clone()
+    }
+
     /// Stops the running turn of `session_id` if `uid` started it
     /// ([`ActiveTurns::stop`]).
     pub fn stop_turn(&self, session_id: &str, uid: u32) -> bool {
@@ -58,6 +82,8 @@ pub struct ServerChat {
     /// The server's shared handles.
     pub app: AppContext,
     pub chat: Arc<ServerState>,
+    /// The turn engine (`turns`): the chat's turns run in this process.
+    pub engine: Option<Arc<super::turns::engine::Engine>>,
     /// The register of what answers, as it is.
     pub liveness: Arc<crate::services::liveness::Liveness>,
     /// The settings now.
@@ -69,11 +95,33 @@ pub struct ServerChat {
 }
 
 impl ServerChat {
+    /// What a turn can do, as the engine last worked it out (nothing is asked
+    /// here); none when the engine did not start or has not worked it out yet.
+    pub fn chat_capabilities(&self) -> Option<Arc<ai_host_contract::capabilities::Capabilities>> {
+        self.engine.as_ref()?.peek_capabilities()
+    }
+
     /// The chat over the server's handles: the cards in SQLite, the files in
     /// the pools, the settings in the settings store (`server_ports`).
     pub fn new(app: AppContext, chat: Arc<ServerState>) -> Self {
         let pending = Arc::new(super::server_ports::SqlitePending { store: app.ai_chat_store.clone() });
         let chat_files = Arc::new(super::server_ports::PoolChatFiles { store: app.ai_chat_store.clone(), storage: app.storage.clone() });
-        Self { liveness: app.liveness.clone(), settings: app.settings.clone(), pending, chat_files, app, chat }
+        let engine = chat.engine_for(&app);
+        Self { engine, liveness: app.liveness.clone(), settings: app.settings.clone(), pending, chat_files, app, chat }
+    }
+}
+
+/// Where the turn engine keeps its files: under the data directory; a test's own
+/// directory under the system's temporary one.
+fn engine_dir() -> std::path::PathBuf {
+    #[cfg(test)]
+    {
+        let dir = std::env::temp_dir().join(format!("ai-chat-engine-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).expect("a directory for the engine's files");
+        dir
+    }
+    #[cfg(not(test))]
+    {
+        crate::common::data_dir::root().join("ai-chat-engine")
     }
 }

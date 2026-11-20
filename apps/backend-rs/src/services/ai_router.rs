@@ -247,6 +247,11 @@ impl RouterState {
         self.reach
     }
 
+    /// When the last round ended, in milliseconds since the epoch.
+    pub fn checked_at_ms(&self) -> Option<u64> {
+        self.checked_at
+    }
+
     /// The router's last answer, if it ever gave one.
     pub fn capabilities(&self) -> Option<&Capabilities> {
         self.capabilities.as_ref()

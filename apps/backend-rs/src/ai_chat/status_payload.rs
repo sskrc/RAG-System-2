@@ -17,8 +17,7 @@ pub use ai_host_contract::chat_api::{AiModels, AiStatus, ChatModelState};
 /// choice is asked (`provider::default_model`), among the rows and bundles the
 /// chat server offers.
 fn chat_model_state(settings: &crate::common::settings::Settings, state: &ServerChat) -> ChatModelState {
-    let chat_server = state.liveness.chat_server();
-    let available = chat_model_rows(&settings.ai_assignments, chat_server.capabilities());
+    let available = chat_model_rows(&settings.ai_assignments, state.chat_capabilities().as_deref());
     let chosen = available.iter().find(|entry| entry.chat_default).cloned();
     match chosen {
         Some(entry) => ChatModelState { provider: entry.provider.clone(), model: entry.model.clone(), base_url: None, id: Some(entry.id.clone()), label: Some(entry.label.clone()), group: None, available },
@@ -42,7 +41,7 @@ pub(crate) async fn status_payload(state: &ServerChat) -> AiStatus {
 /// and the name of the app's token, how many short tokens a user may hold).
 /// None with no chat server set, or before it has answered.
 pub(crate) fn capabilities_payload(state: &ServerChat) -> Option<ai_host_contract::capabilities::Capabilities> {
-    let mut capabilities = state.liveness.chat_server().capabilities()?.clone();
+    let mut capabilities = state.chat_capabilities()?.as_ref().clone();
     capabilities.token.id = None;
     capabilities.token.name = None;
     capabilities.token.session_tokens_per_user = None;
@@ -52,21 +51,21 @@ pub(crate) fn capabilities_payload(state: &ServerChat) -> Option<ai_host_contrac
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::chat_server::{testing, ChatServerState};
+    use crate::ai_chat::turns::testing::{self, hears};
 
-    /// What a turn can do is the chat server's answer, without what names the
-    /// app's token; none while there is no answer.
+    /// What a turn can do is the engine's answer, without what names an
+    /// operator's token; none while there is no answer.
     #[tokio::test]
-    async fn the_capabilities_are_the_chat_servers_without_the_tokens_name() {
+    async fn the_capabilities_are_the_engines_without_the_tokens_name() {
         let state = crate::api::test_support::test_chat();
         assert!(capabilities_payload(&state).is_none());
-        state.liveness.set_chat_server(ChatServerState::answered(testing::capabilities_typed()));
+        hears(&state, testing::capabilities_typed());
         let shown = serde_json::to_value(capabilities_payload(&state).unwrap()).unwrap();
         assert_eq!(shown["tools"]["names"], json!(["web_search", "todo_write"]));
         assert_eq!(shown["rows"].as_array().unwrap().len(), 2);
         let token = shown["token"].as_object().unwrap();
         assert!(!token.contains_key("id") && !token.contains_key("name") && !token.contains_key("session_tokens_per_user"), "{shown}");
-        assert!(!shown.to_string().contains("rag-system") && !shown.to_string().contains("tok_1"), "{shown}");
+        assert!(!shown.to_string().contains("tok_1"), "{shown}");
     }
 
 
@@ -88,7 +87,7 @@ mod tests {
         let listed: Vec<Value> = rows.iter().map(|(name, label, reach)| json!({"id": format!("router/{name}"), "name": name, "connection": "router", "label": label, "kind": "row", "state": reach, "external": false})).collect();
         let mut capabilities = testing::capabilities();
         capabilities["rows"] = json!(listed);
-        state.liveness.set_chat_server(ChatServerState::answered(serde_json::from_value(capabilities).unwrap()));
+        hears(&state, serde_json::from_value(capabilities).unwrap());
     }
 
     /// SR-51: an ordinary user's `/ai/status` names the chat rows but not
@@ -117,7 +116,7 @@ mod tests {
     #[tokio::test]
     async fn the_status_is_the_chats_shape_alone() {
         let state = crate::api::test_support::test_chat();
-        state.liveness.set_chat_server(ChatServerState::answered(testing::capabilities_typed()));
+        hears(&state, testing::capabilities_typed());
         let status = serde_json::to_value(status_payload(&state).await).unwrap();
         let mut top: Vec<&str> = status.as_object().unwrap().keys().map(String::as_str).collect();
         top.sort_unstable();
@@ -128,10 +127,10 @@ mod tests {
         assert!(!names.iter().any(|name| name == "caption" || name == "tools"), "{status}");
     }
 
-    /// With no chat server set there is no chat: no model, whatever AI-Router
+    /// With no answer of the engine yet there is no chat: no model, whatever AI-Router
     /// offers (the tests' router offers everything).
     #[tokio::test]
-    async fn without_a_chat_server_there_is_no_model() {
+    async fn without_an_answer_of_the_engine_there_is_no_model() {
         let state = crate::api::test_support::test_chat();
         let status = serde_json::to_value(status_payload(&state).await).unwrap();
         assert_eq!(status["models"]["chat"]["provider"], "disabled");
