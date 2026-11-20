@@ -5,7 +5,7 @@
 // this player" section reads the bundle's notices (and says it could not when it cannot, and shows a hostile file as text), the viewer
 // holds its layout in a short window and at a phone's width, and a link of one file has no neighbours.
 //
-//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,gme,kss,mdx,syx,muc,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
+//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,gme,kss,mdx,syx,muc,vgm,furnace,cycle,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
 //
 // The app is the app's own Vite dev server (apps/frontend-web, its config, a cache in a temporary directory), and the API is mocked as the e2e
 // scripts mock it (apps/frontend-web/e2e/lib.mjs `mockApi`: every /api request is answered by the probe, nothing is written anywhere). The `relative`
@@ -268,7 +268,7 @@ if (want('gme')) {
   const tracks = `${CARD}.querySelector('output[aria-label="トラック"]')?.textContent ?? null`;
   try {
     let state = await open(cdp, 'GAME.NSFE', { viewer: false, wait: 3000 });
-    check('an NSFE opens in the viewer with the name of the engine (GME) and the song\'s own words, and shows the tracks of the file', state.card.includes('GME') && state.card.includes('Author') && (await evaluate(cdp, tracks)) === '1 / 5', `${state.card.slice(0, 120)} | ${await evaluate(cdp, tracks)}`);
+    check('an NSFE opens in the viewer with the name of the engine (GME), and shows the tracks of the file (the fixture has no words of its own: its NSFE has no auth chunk)', state.card.includes('GME') && (await evaluate(cdp, tracks)) === '1 / 5', `${state.card.slice(0, 120)} | ${await evaluate(cdp, tracks)}`);
     check('it names no file: one load, and nothing asked for next to it', (await loadsOf(cdp)).length === 1 && relative.length === 0, JSON.stringify(relative));
     check('the tone panel is there with no table: the voices have no tones', await evaluate(cdp, `!!${CARD}.querySelector('details summary')`));
     // the next track: the song is loaded again with it
@@ -500,8 +500,12 @@ if (want('mdx')) {
     } finally { cdp.close(); }
   }
   {
+    // M2: the second song is opened in the same page, after the first has been closed
     const { cdp, relative } = await page({ list });
     try {
+      await open(cdp, 'MDXSONG.MDX');
+      await close(cdp);
+      relative.length = 0;
       const state = await open(cdp, 'LONELY.MDX');
       const loads = await loadsOf(cdp);
       check('a song that names a PDX that is not there: the screen says so, the song is loaded once', named(state, 'GHOST が見つかりません') && loads.length === 1, JSON.stringify(state.notices));
@@ -569,6 +573,40 @@ if (want('muc')) {
   }
 }
 
+// ═════════════════════════════════════════════════════ 1e. VGM (F5) and Furnace (F10): the files open in the viewer
+if (want('vgm')) {
+  const vgmFixture = (name) => fs.readFileSync(path.join(here, 'vgm-test/fixtures', name));
+  const { cdp } = await page({ list: [{ name: 'OPN.VGM', body: vgmFixture('opn.vgm') }, { name: 'RAW.GYM', body: vgmFixture('raw.gym') }, { name: 'V3.S98', body: vgmFixture('v3.s98') }, { name: 'NOTSONG.VGM', body: MATLAB }] });
+  try {
+    for (const name of ['OPN.VGM', 'RAW.GYM', 'V3.S98']) {
+      const state = await open(cdp, name, { viewer: false, wait: 3000 });
+      check(`${name} opens in the viewer (the card has the player section) and is not "could not be read"`, state.card.includes('このプレイヤーについて') && !state.card.includes('形式として読めませんでした'), state.card.slice(0, 160));
+      await close(cdp);
+      await sleep(600);
+    }
+    const bad = await open(cdp, 'NOTSONG.VGM', { viewer: false, wait: 2500 });
+    check('a .vgm that is text is not played: the screen says it could not be read as a song', bad.card.includes('形式として読めませんでした'), bad.card.slice(0, 120));
+    check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
+  } finally { cdp.close(); }
+}
+
+if (want('furnace')) {
+  const furFixture = (name) => fs.readFileSync(path.join(here, 'furnace-test/fixtures', name));
+  const { cdp } = await page({ list: [{ name: 'GENESIS.FUR', body: furFixture('genesis.fur') }, { name: 'GENESIS.DMF', body: furFixture('genesis.dmf') }, { name: 'NOTSONG.FUR', body: MATLAB }] });
+  try {
+    for (const name of ['GENESIS.FUR', 'GENESIS.DMF']) {
+      const state = await open(cdp, name, { viewer: false, wait: 3000 });
+      check(`${name} opens in the viewer (the card has the player section) and is not "could not be read"`, state.card.includes('このプレイヤーについて') && !state.card.includes('形式として読めませんでした'), state.card.slice(0, 160));
+      await close(cdp);
+      await sleep(600);
+    }
+    const bad = await open(cdp, 'NOTSONG.FUR', { viewer: false, wait: 2500 });
+    // .fur is a shared extension with a sniff (furnaceSniff.ts): what is not a Furnace module is not the FM viewer's, and opens as the text it is
+    check('a .fur that is text is not taken by the FM viewer (the sniff): it opens as text', !bad.viewerHere && bad.card.includes('linspace') && !bad.card.includes('形式として読めませんでした'), bad.card.slice(0, 120));
+    check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
+  } finally { cdp.close(); }
+}
+
 // ═════════════════════════════════════════════════════ 2. the ROM of the person's
 if (want('rom')) for (const [label, rom, expectation] of [
   ['an 8192-byte ROM', userRom, { given: true }],
@@ -587,6 +625,21 @@ if (want('rom')) for (const [label, rom, expectation] of [
     if (expectation.notice) check(`${label}: the screen says it is not used`, named(state, expectation.notice), JSON.stringify(state.notices));
     else check(`${label}: the screen says nothing against it`, !named(state, 'ym2608_adpcm_rom.bin'), JSON.stringify(state.notices));
     check(`${label}: the ROM was asked for once`, relative.filter((r) => r.path === 'ym2608_adpcm_rom.bin').length === 1);
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 2a. M2: songs of one shared extension opened one after another in one page, each closed at once
+if (want('cycle')) {
+  const { sampleSongs } = await import(pathToFileURL(path.join(here, 'mdx-test/song-builder.mjs')).href);
+  const song = Buffer.from(sampleSongs()['pcm-basic']);
+  const { cdp } = await page({ list: ['A', 'B', 'C'].map((n) => ({ name: `${n}.MDX`, body: song })) });
+  try {
+    let opened = 0;
+    const bad = [];
+    for (let round = 0; round < 3; round++) for (const name of ['A.MDX', 'B.MDX', 'C.MDX']) {
+      try { await open(cdp, name, { wait: 200 }); opened++; await key(cdp, 'Escape'); await waitFor(cdp, `!${CARD}`, 8000); } catch (error) { bad.push(`${round}:${name}`); break; }
+    }
+    check('nine double clicks on three .mdx songs in one page, each preview closed at once: all nine open', opened === 9 && bad.length === 0, bad.join(' '));
   } finally { cdp.close(); }
 }
 

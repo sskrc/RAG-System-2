@@ -31,12 +31,12 @@
 
 | 項目 | 内容 | 状態 |
 | --- | --- | --- |
-| 本番ビルドの CSP の下で開く | `script-src 'self' 'wasm-unsafe-eval'` の本番の Caddy の CSP で、全エンジン (pmd・fmp・mdx・kss・msfa 系ほか) の Worker と Worklet が動く (F0 の実測は試験用の WASM だけ) | |
-| ゴールデン・壊したファイル | 全エンジンのゴールデンの PCM が再現する・壊したファイルが落ちずに「開けません」で止まる (エンジンごとの fuzz は各段で済み。全体を 1 回流す) | |
-| CDP の画面検証 | 実ブラウザで曲を開く道 (`source-probe`・`viewer-probe`・`player-probe`)。サイドバーの曲名 (F12 のタグ) | |
-| 番人 | 設計 §3.4 の①〜⑤ (束・通知・ライセンス・ソースの束・CSP) の検査が全エンジンで通る | |
+| 本番ビルドの CSP の下で開く | `script-src 'self' 'wasm-unsafe-eval'` の本番の Caddy の CSP で、全エンジン (pmd・fmp・mdx・kss・msfa 系ほか) の Worker と Worklet が動く (F0 の実測は試験用の WASM だけ) |  ✅ 2026-11-20 全エンジン (pmd・fmp・kss・kss-mbm・mdx・syx・muc・furnace・gme・vgm) の Worker が WASM を読み、曲を読む 7 つは AudioWorklet で鳴らして時計が進む。`csp-engines-probe.mjs` 27 項目 + `csp-probe.mjs` 13 項目 (ymfm-probe)。アプリ全体の本番ビルドでは未 (この機械で `vite build` が 6GB に収まらない) ([fm-music-viewer-f13-2026-11-20.md](../../prs/fm-music-viewer-f13-2026-11-20.md)) |
+| ゴールデン・壊したファイル | 全エンジンのゴールデンの PCM が再現する・壊したファイルが落ちずに「開けません」で止まる (エンジンごとの fuzz は各段で済み。全体を 1 回流す) |  ✅ 2026-11-20 `test_fm_audio*.py` 400 件 (各エンジンの Node のゴールデン・fuzz を含む) 通る。飛ばされた 10 件は `chip-compare` の道具が無い分 ([fm-music-viewer-f13-2026-11-20.md](../../prs/fm-music-viewer-f13-2026-11-20.md)) |
+| CDP の画面検証 | 実ブラウザで曲を開く道 (`source-probe`・`viewer-probe`・`player-probe`)。サイドバーの曲名 (F12 のタグ) |  ✅ 2026-11-20 `source-probe` (secure 149・plain 全節)・`viewer-probe` 160/160・`player-probe` 76/76。サイドバーの曲名はサーバー側 (`song_text` 27 件) まで。実ブラウザのサイドバーでの表示は dev で未確認 ([fm-music-viewer-f13-2026-11-20.md](../../prs/fm-music-viewer-f13-2026-11-20.md)) |
+| 番人 | 設計 §3.4 の①〜⑤ (束・通知・ライセンス・ソースの束・CSP) の検査が全エンジンで通る |  ✅ 2026-11-20 `fm_audio.py check` (①〜⑤・束・ソースの束) と `test_fm_audio*.py` が全エンジンで通る。部分ビルド用の `check muc` が全エンジンの束の通知を差と見る試験の欠陥を直した ([fm-music-viewer-f13-2026-11-20.md](../../prs/fm-music-viewer-f13-2026-11-20.md)) |
 | 文書 | `docs/frontend-preview.md` の表と説明を、入れた形式に合わせる | ✅ 2026-11-20 (「音楽制作系」の表に 1 行。MDX・GME まで含む) |
-| 束 | `scripts/fm-audio/fm_audio.py` で全体の束を作り、`test_fm_audio` の束の検めを通す (`fm-audio.tar.gz` と `fm-audio-sources.tar.gz`) | |
+| 束 | `scripts/fm-audio/fm_audio.py` で全体の束を作り、`test_fm_audio` の束の検めを通す (`fm-audio.tar.gz` と `fm-audio-sources.tar.gz`) |  ✅ 2026-11-20 `assets-dist.py pack` で `fm-audio.tar.gz` (1.7 MB) と `fm-audio-sources.tar.gz` (95 MB) を作り、展開して `fm_audio.py check --bundle --sources` が通る。Release は上げていない ([fm-music-viewer-f13-2026-11-20.md](../../prs/fm-music-viewer-f13-2026-11-20.md)) |
 | Release | 束とソースの束を GitHub Release に上げる (`scripts/assets-dist.py`)。**利用者の許可が要る** (下) | |
 | **耳での聴き取り** | **利用者の仕事** (下)。PMD・FMP・MDX・KSS・MGS・DX7/TX81Z・MUCOM88 (近似)・リズムの 6 音 (F4)。チップの核の聞き比べ (遅いアタックのパッドの立ち上がり・SSG のフェードアウトの低音量・ノイズ・LFO の脈動・ADPCM-B。[核の選び](../done/fm-chip-core-choice-2026-11-15.md) の「聴き取りによる確認」) | |
 | 実曲の LFO の使用率 | 手元の S98 (PMD・FMP の曲を S98 にしたもの) があれば、レジスタ 0x22・0xb4・0x60 系・0x90 系の書き込みを数える道具で走査する (曲はリポジトリに入れない)。無ければ聴き取りの項目 | |
@@ -47,7 +47,7 @@
 | 番号 | 内容 | 依存 | 状態 |
 | --- | --- | --- | --- |
 | M1 | 画面の「このプレーヤーについて」と `failed` の画面 (`preview.fmMusic` の `failed` の文) の「55467 Hz」固定の文言を、エンジンごとの周波数にする (KSS は 48000 Hz・DX7 は 44100 Hz など。`engines.json` かエンジンの答えから取る) | ✅ 2026-11-20 (`failed` の文の周波数は `snapshot.engine.sampleRate`。「このプレーヤーについて」に固定の周波数は無かった。vitest 通る) |
-| M2 | `source-probe` で、同じページで 1 つ目の `.mdx` を閉じてから 2 つ目を二重クリックしても開かなかった。**原因は調べていない** (今は曲ごとに別のページにして避けている)。まず再現を取る | | |
+| M2 | `source-probe` で、同じページで 1 つ目の `.mdx` を閉じてから 2 つ目を二重クリックしても開かなかった。**原因は調べていない** (今は曲ごとに別のページにして避けている)。まず再現を取る | |  ✅ 2026-11-20 原因はアプリでなくプローブの二重クリック: アプリは同じ行への 2 回のクリックを 300 ms 以内のブラウザの時刻で二重と見て、`dblclick` が 6 回の CDP の往復を 1 つずつ待ち、プレビューを閉じた直後に描画が詰まると間が 300 ms を超えた。6 つを待たずに送るよう直し、同じページでの連続 (24 回・secure と plain) が通る ([fm-music-viewer-f13-2026-11-20.md](../../prs/fm-music-viewer-f13-2026-11-20.md)) |
 | M3 | `.syx` を PC のキーボードで弾く機能 (ショートカットの表に keyup が無い: 足すか決める)。**細かい UI は利用者が後で指示する** | 利用者の指示 | |
 | M4 | `.muc` の未対応のコマンド: `J` `s` `S` `m` `y` のスロット形・`MT`・`@"名前"`・`@n=`・K パート (ADPCM)・`#voice` `#pcm`。実際の曲で必要になった順に足す。`.muc` の原本のリファレンス自体の権利は未確認 (通知には事実だけ書いてあり、許諾は主張していない) | F14c | |
 | M5 | MGSDRV は kss-drivers の v3.18 で、公式の現行 3.20 ではない。3.20 に替えるか決める (配布条件の原文を取り直す) | F14b | |

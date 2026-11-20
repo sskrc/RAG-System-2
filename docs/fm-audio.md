@@ -133,6 +133,12 @@ node scripts/fm-audio/csp-probe.mjs     # 13 項目。1 つでも外れれば終
 
 実測の Caddy は `--network host` (127.0.0.1 にだけ `bind`) です。`localhost` として開く必要があり、ポートの公開はホストのファイアウォールに触るためです。使い捨てで、127.0.0.1 の外には出ません。
 
+**全エンジン (F13、2026-11-20)**: `scripts/fm-audio/csp-engines-probe.mjs` が、アプリ自身の `FM_ENGINES` の表と `FmPlayer` を Vite の本番ビルド (一時ディレクトリ・束を public に) で作り、同じ方針を全ての応答に付けて配り、実ブラウザ (`localhost`) で開きます。エンジンごとに、Vite が作る Worker が WASM をコンパイルして `ready` を返すこと、曲を読む行 (pmd・fmp・kss・mdx・gme・vgm・furnace) は曲を読み AudioWorklet で鳴らして時計が進む (短い曲は終わる) こと、方針の違反がログに無いことを見ます。`ymfm-probe` は上の `csp-probe.mjs` が測ります。アプリ全体の本番ビルドは、この機械では `vite build` が 6GB の枠に収まらず試せませんでした (アプリの全体はビルドの経路の検査 `source-probe` の dev サーバーで開いています)。
+
+```bash
+node scripts/fm-audio/csp-engines-probe.mjs     # 27 項目 (行ごとの Worker・曲)。重いので ~/claude-heavy.sh の枠で
+```
+
 ## 試験用のエンジン (`ymfm-probe`)
 
 `ymfm-probe` は足場の検査と CSP の実測のための、小さなエンジンです (ymfm の YM2203 で 440 Hz の FM の音を 1 つ出す。曲は読まない。WASM は約 15 KB)。

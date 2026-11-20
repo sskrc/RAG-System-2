@@ -174,7 +174,11 @@ class Built(unittest.TestCase):
             self.assertNotIn(name, wasm)
 
     def test_the_bundle_check_passes_for_it(self):
-        done = subprocess.run(["python3", "-I", str(ROOT / "scripts/fm-audio/fm_audio.py"), "check", "muc"], capture_output=True, text=True, cwd=ROOT)
+        # a bundle of one engine (build.sh muc) is checked for that engine; a bundle of all of them (what a release holds) is checked whole:
+        # the notices in it are the ones of every engine, which `check muc` would take for a difference
+        holds = [row["id"] for row in json.loads((MUC_WASM.parents[2] / "bundle.json").read_text(encoding="utf-8"))["engines"]]
+        ids = ["muc"] if holds == ["muc"] else []
+        done = subprocess.run(["python3", "-I", str(ROOT / "scripts/fm-audio/fm_audio.py"), "check", *ids], capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
 
