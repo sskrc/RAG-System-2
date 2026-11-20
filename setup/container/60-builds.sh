@@ -94,7 +94,10 @@ build_web_apps() {
 build_frontend_site() {  # <content hash> <marker file>
   local bundle="$FRONTEND_STATE_DIR/bundle"
   mkdir -p "$FRONTEND_STATE_DIR"
-  (cd apps/frontend-web && pnpm build)
+  # Node sizes its heap from the container's memory (a quarter of it): the
+  # bundle needs about 4 GiB, so a container limited to 8 GiB ran out of heap
+  # (2026-11-21, the demo). The size is named here, not left to the container.
+  (cd apps/frontend-web && NODE_OPTIONS="--max-old-space-size=6144" pnpm build)
   rm -rf "$bundle.new" "$bundle.old"
   cp -a apps/frontend-web/dist "$bundle.new"
   [[ -e "$bundle" ]] && mv "$bundle" "$bundle.old"

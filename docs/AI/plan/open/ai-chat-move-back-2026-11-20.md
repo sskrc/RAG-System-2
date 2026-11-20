@@ -59,5 +59,5 @@ AI-Router の側の方針 (ファイルを持たない・ジョブの取り決�
 | C11 | `ai-chat-base` と rag-core の重複を寄せる (J3) | C2 | ✅ (prs/ai-chat-move-back-c11-2026-11-20.md。converter・converter_sandbox・process は別コミットで寄せ、差の表を prs に書いた。`ai-chat-base` は egress_proxy・mcp_confine・source_tokens が残るので消さない。`/run` の覆いの root 試験は dev で未確認) |
 | C11b | C11 で残った 2 つ: 網のある変換器 (yt-dlp) も `/run` を覆う (名前解決の 1 ファイルだけ戻す)・stdio の MCP サーバーの家・取り合いの置き場・nft の規則をインストーラが作る | C11 | ✅ (prs/ai-chat-move-back-c11b-2026-11-21.md。rag-core・ai-chat-base・ai-harness の試験とセットアップの試験は通った。root が要る `/run` の試験と、実機の MCP の起動は dev で未確認) |
 | C12 | 文書: `CLAUDE.md` の「AI との境目」・`docs/AI_Chat.md`・`docs/ai-features.md`・`docs/setup.md`。ai-chat の方針の残りの扱い (J15) | C2〜 ✅ (prs/ai-chat-move-back-c12-2026-11-20.md。残りは ai-chat-leftovers-2026-11-20.md) |
-| C13 | dev に載せる (DB の作り直し 1 回)・`/system/services` から ai-chat の行が消える | C7, C8 | |
+| C13 | dev に載せる (DB の作り直し 1 回)・`/system/services` から ai-chat の行が消える | C7, C8 | ✅ 2026-11-21 (prs/ai-chat-move-back-c13-2026-11-21.md。dev と demo に載せ、確かめ a〜f が通った。ただし dev の run_code は gVisor 20261116 が入れ子の LXD で動かず、前の版に固定して通した: research/open/gvisor-20261116-in-lxd-2026-11-21.md) |
 | C14 | 利用者に知らせて: ai-chat のアーカイブ・ai-chat-dev の撤去・issue #1 を閉じる | C13 | |
