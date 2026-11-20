@@ -739,6 +739,7 @@ mod tests {
         "src/ai_chat/attachments.rs",
         "src/services/ai_router.rs",
         "src/ai_chat/provider.rs",
+        "src/ai_chat/turns/upstream.rs",
         "src/ai_chat/runtime.rs",
         "core/src/transcription.rs",
         "src/services/clip.rs",

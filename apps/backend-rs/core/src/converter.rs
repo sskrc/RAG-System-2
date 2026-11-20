@@ -387,7 +387,8 @@ fn check(result: libc::c_int) -> io::Result<()> {
 /// A converter ran in the backend's network: one that a crafted file took
 /// over could reach the services on the loopback that ask for no key
 /// (Collabora) and send what it read anywhere
-/// (security-review-2026-10-07.md SC-13). No converter keeps the network.
+/// (security-review-2026-10-07.md SC-13). No converter keeps the network but
+/// yt-dlp's ([`Converter::with_network`]), which reaches the web through the egress proxy.
 ///
 /// `None` when it cannot be made (not root, or a kernel or container that
 /// refuses): the converters then run in this process's network, and the
@@ -600,7 +601,7 @@ fn enter(
 /// runs itself (`rm`, `kill`) in the host's mounts: they run on no file of
 /// a user's, and `/` is not a workspace to bind.
 fn confined_command(program: &OsStr, identity: &Identity, directory: &Path) -> std::process::Command {
-    confined_command_in(program, identity, directory, false, &Arc::default())
+    confined_command_in(program, identity, directory, false, false, &Arc::default())
 }
 
 /// [`confined_command`] for a converter, `contained`: in a mount namespace
@@ -612,6 +613,7 @@ fn confined_command_in(
     identity: &Identity,
     directory: &Path,
     contained: bool,
+    network: bool,
     gpu: &Arc<std::sync::atomic::AtomicBool>,
 ) -> std::process::Command {
     let mut command = std::process::Command::new(program);
@@ -631,7 +633,7 @@ fn confined_command_in(
     };
     // Only as root: entering a namespace takes the privilege the converter
     // is about to drop.
-    let netns = if become_.is_none() { None } else { empty_network() };
+    let netns = if become_.is_none() || network { None } else { empty_network() };
     let cgroup = if become_.is_none() { None } else { converters_cgroup() };
     // Worked out here: the child may make system calls only.
     let mounts = if contained && become_.is_some() {
@@ -1024,8 +1026,36 @@ impl Converter {
         }
         let gpu = Arc::default();
         Self {
-            command: confined_command_in(program.as_ref(), &workspace.identity, workspace.path(), true, &gpu),
+            command: confined_command_in(program.as_ref(), &workspace.identity, workspace.path(), true, false, &gpu),
             workspace: Some(workspace.clone()),
+            failed: None,
+            stdout_max: crate::process::DEFAULT_STDOUT_MAX,
+            gpu,
+            brokered: None,
+        }
+    }
+
+    /// [`Converter::new`] that keeps this process's network, for yt-dlp
+    /// alone (the chat's video tool): it fetches from a site the model chose,
+    /// through the egress proxy (`--proxy`), which lets only public web
+    /// addresses through. Every other converter runs with no network at all
+    /// (SC-13). `workspace`: where it runs, or a new one. Not through the
+    /// broker: the one that starts it is the backend, as root.
+    pub fn with_network(program: impl AsRef<OsStr>, workspace: Option<&Arc<Workspace>>) -> Self {
+        if broker().is_some() {
+            return Self::failed(program, io::Error::other("a converter with the network does not cross the converter broker"));
+        }
+        let workspace = match workspace {
+            Some(workspace) => workspace.clone(),
+            None => match identity().and_then(Workspace::create) {
+                Ok(workspace) => workspace,
+                Err(error) => return Self::failed(program, error),
+            },
+        };
+        let gpu = Arc::default();
+        Self {
+            command: confined_command_in(program.as_ref(), &workspace.identity, workspace.path(), true, true, &gpu),
+            workspace: Some(workspace),
             failed: None,
             stdout_max: crate::process::DEFAULT_STDOUT_MAX,
             gpu,

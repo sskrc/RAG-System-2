@@ -36,6 +36,7 @@ use super::ports::{ChatReach, Scratch, TurnFiles};
 use super::services::{RouterFailure, RouterSide};
 use super::Turns;
 use crate::ai_chat::turns::files::{FileRecord, Kind};
+use crate::common::arbiter::media::MediaJobClass;
 use ai_chat_base::ffmpeg::{conversion, CONVERSIONS};
 use ai_contract::ai_services::{Family, ServiceKind};
 use ai_harness::text::trim_text;
@@ -655,7 +656,7 @@ impl ChatMedia {
                 let _run = self.turns.media_run(self.token()).await;
                 let after = ["-vn", "-sn", "-dn", "-ac", "1", "-ar", "16000"].map(String::from);
                 // The scratch is only a place to cut it: the holder's room is not what this is held to.
-                run_ffmpeg(path, &[], &after, &["-f", "flac"], scratch.path(), TRANSCRIPT_MAX_BYTES).await?;
+                run_ffmpeg(path, &[], &after, &["-f", "flac"], scratch.path(), TRANSCRIPT_MAX_BYTES, MediaJobClass::ConvertMedia).await?;
             }
             ("audio.flac", tokio::fs::read(scratch.path()).await.map_err(|_| Failure::fatal("音声を読めません"))?)
         } else {
@@ -689,7 +690,7 @@ impl ChatMedia {
         let scratch = self.scratch()?;
         {
             let _run = self.turns.media_run(self.token()).await;
-            run_ffmpeg(&path, &[], &conversion_args(kind), target.muxer, scratch.path(), scratch.cap()).await?;
+            run_ffmpeg(&path, &[], &conversion_args(kind), target.muxer, scratch.path(), scratch.cap(), if kind == Kind::Image { MediaJobClass::ConvertImage } else { MediaJobClass::ConvertMedia }).await?;
         }
         let stem = record.name.rsplit_once('.').map_or(record.name.as_str(), |(stem, _)| stem);
         let kept = self.keep(scratch, &format!("{stem}.{format}"), target.mime, kind).await?;
@@ -733,7 +734,7 @@ impl ChatMedia {
         let scratch = self.scratch()?;
         let before = vec!["-ss".to_string(), format!("{time:.3}")];
         let after = vec!["-frames:v".to_string(), "1".to_string(), "-an".to_string(), "-sn".to_string(), "-dn".to_string(), "-vf".to_string(), format!("scale='min({FRAME_EDGE},iw)':-2")];
-        run_ffmpeg(path, &before, &after, &["-f", "image2pipe", "-c:v", "mjpeg"], scratch.path(), scratch.cap()).await?;
+        run_ffmpeg(path, &before, &after, &["-f", "image2pipe", "-c:v", "mjpeg"], scratch.path(), scratch.cap(), MediaJobClass::ConvertMedia).await?;
         let bytes = tokio::fs::read(scratch.path()).await.map_err(|_| Failure::fatal("フレームを読めません"))?;
         let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
         let record = self.keep(scratch, &format!("frame-{time:.1}s.jpg"), "image/jpeg", Kind::Image).await?;
@@ -1032,17 +1033,19 @@ fn conversion_args(kind: Kind) -> Vec<String> {
 /// output a descriptor, and the input a descriptor read through the input guard of
 /// the converters (`Converter::ffmpeg_input`: the demuxers that open no other file
 /// or address, and the `fd` protocol alone), so a file that names another file
-/// (a concat list, a playlist) reads nothing of it. The one place the server
-/// starts ffmpeg (`guards::ffmpeg_starts_in_one_place_through_the_input_guard`).
+/// (a concat list, a playlist) reads nothing of it. It starts from `common::ffmpeg`
+/// (the guard `ffmpeg::no_media_command_bypasses_the_input_guard` of rag-core) and
+/// takes its place among the media programs of the machine (`Converter::run_media`:
+/// `class`, as the thumbnails and the previews do) (ai-chat-move-back-c6-2026-11-20.md).
 /// It is told to stop writing at `cap` (`-fs`), and killed if it writes past it
 /// all the same; what reached the cap is cut, and refused.
-pub async fn run_ffmpeg(input: &Path, before: &[String], after: &[String], format: &[&str], dest: &Path, cap: u64) -> Result<(), Failure> {
+pub async fn run_ffmpeg(input: &Path, before: &[String], after: &[String], format: &[&str], dest: &Path, cap: u64, class: MediaJobClass) -> Result<(), Failure> {
     let fail = |what: &str| {
         tracing::warn!(what, "ffmpeg did not make the file a tool asked for");
         Failure::retryable("変換に失敗しました")
     };
-    let file = ai_chat_base::converter::create_output(dest).map_err(|_| fail("create"))?;
-    let mut command = ai_chat_base::converter::Converter::new("ffmpeg");
+    let file = crate::common::converter::create_output(dest).map_err(|_| fail("create"))?;
+    let mut command = crate::common::ffmpeg::ffmpeg();
     command.args(["-hide_banner", "-loglevel", "error", "-nostats", "-nostdin"]);
     command.args(before);
     command.ffmpeg_input(input);
@@ -1050,7 +1053,7 @@ pub async fn run_ffmpeg(input: &Path, before: &[String], after: &[String], forma
     command.args(["-fs".to_string(), cap.to_string()]);
     command.ffmpeg_output(&file, format);
     let watched = dest.to_path_buf();
-    let ran = run_watched(command.run(FFMPEG_TIMEOUT), move || file_bytes(&watched) > cap).await;
+    let ran = run_watched(command.run_media(FFMPEG_TIMEOUT, class), move || file_bytes(&watched) > cap).await;
     match ran {
         Ok(output) if output.status.success() => {}
         Err(Ended::PastItsRoom) => return Err(Failure::fatal("作ったファイルが大きすぎます")),
@@ -1084,7 +1087,7 @@ pub fn file_bytes(path: &Path) -> u64 {
 #[derive(Debug)]
 pub enum Ended {
     /// It did not start, was killed at its time, or wrote past what it may print.
-    Run(ai_chat_base::process::RunError),
+    Run(crate::common::process::RunError),
     /// What it wrote passed its room: it was killed.
     PastItsRoom,
 }
@@ -1096,7 +1099,7 @@ pub enum Ended {
 /// them, so the disk is not filled by a file that was made to.
 pub async fn run_watched<F>(run: F, over: impl Fn() -> bool) -> Result<std::process::Output, Ended>
 where
-    F: std::future::Future<Output = Result<std::process::Output, ai_chat_base::process::RunError>>,
+    F: std::future::Future<Output = Result<std::process::Output, crate::common::process::RunError>>,
 {
     tokio::pin!(run);
     let mut ticks = tokio::time::interval(WATCH_EVERY);
@@ -1172,8 +1175,8 @@ impl HostTools for ChatMedia {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ai_chat_base::converter::Converter;
-    use ai_chat_base::process::RunError;
+    use crate::common::converter::Converter;
+    use crate::common::process::RunError;
     use std::time::Instant;
 
     /// A program that writes past its room is killed while it writes, though it
@@ -1182,7 +1185,7 @@ mod tests {
     async fn a_program_is_held_to_its_room_and_its_time() {
         let dir = crate::ai_chat::turns::db::test_dir();
         let path = dir.join("out");
-        let file = ai_chat_base::converter::create_output(&path).unwrap();
+        let file = crate::common::converter::create_output(&path).unwrap();
         // bash: dash takes one digit of a descriptor's number.
         let mut writer = Converter::new("/bin/bash");
         let fd = writer.output(&file);
@@ -1208,7 +1211,7 @@ mod tests {
     fn has_ffmpeg() -> bool {
         let found = std::process::Command::new("ffmpeg").arg("-version").output().is_ok_and(|output| output.status.success());
         if !found {
-            ai_chat_base::converter::skipped("ffmpeg is not on this host");
+            crate::common::converter::skipped("ffmpeg is not on this host");
         }
         found
     }
@@ -1221,11 +1224,11 @@ mod tests {
         if !has_ffmpeg() {
             return;
         }
-        let (pool, blob, list) = ai_chat_base::ffmpeg::concat_list_beside_a_blob();
+        let (pool, blob, list) = crate::common::ffmpeg::concat_list_beside_a_blob();
         let wav: &[&str] = &["-f", "wav"];
-        let whole = run_ffmpeg(&blob, &[], &conversion_args(Kind::Audio), wav, &pool.join("whole.wav"), 64 << 20).await;
+        let whole = run_ffmpeg(&blob, &[], &conversion_args(Kind::Audio), wav, &pool.join("whole.wav"), 64 << 20, MediaJobClass::ConvertMedia).await;
         assert!(whole.is_ok(), "the file itself converts");
-        let through = run_ffmpeg(&list, &[], &conversion_args(Kind::Audio), wav, &pool.join("through.wav"), 64 << 20).await;
+        let through = run_ffmpeg(&list, &[], &conversion_args(Kind::Audio), wav, &pool.join("through.wav"), 64 << 20, MediaJobClass::ConvertMedia).await;
         assert!(through.is_err(), "the list was read through to the file it names");
         assert_eq!(file_bytes(&pool.join("through.wav")), 0, "nothing of the file it names was written");
         std::fs::remove_dir_all(pool).unwrap();
@@ -1255,7 +1258,7 @@ mod tests {
         for row in CONVERSIONS {
             let name = row.name;
             let target = dir.join(format!("out.{name}"));
-            run_ffmpeg(&source, &[], &conversion_args(kind_made(row.made)), row.muxer, &target, 64 << 20).await.unwrap_or_else(|failure| panic!("{name}: {}", failure.message));
+            run_ffmpeg(&source, &[], &conversion_args(kind_made(row.made)), row.muxer, &target, 64 << 20, MediaJobClass::ConvertMedia).await.unwrap_or_else(|failure| panic!("{name}: {}", failure.message));
             let probed = std::process::Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=format_name", "-of", "csv=p=0"]).arg(&target).output().unwrap();
             assert!(probed.status.success() && !String::from_utf8_lossy(&probed.stdout).trim().is_empty(), "{name}: {}", String::from_utf8_lossy(&probed.stderr));
         }

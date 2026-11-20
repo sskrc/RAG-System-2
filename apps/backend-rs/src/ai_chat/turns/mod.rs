@@ -110,7 +110,7 @@ pub struct Turns {
     /// Whether the media programs (ffmpeg, yt-dlp) run confined: as a converter's
     /// user of its own, with no network of the server's, out of reach of the
     /// server's data. Only a server that runs as root, on a machine with the
-    /// converter user, can make them so (`ai_chat_base::converter`); one that is
+    /// converter user, can make them so (`common::converter`); one that is
     /// not root would run them as itself, and one without the user starts none:
     /// their tools are not offered ([`confines_children`]).
     pub confines_children: bool,
@@ -167,7 +167,7 @@ impl Turns {
     pub fn new(clients: Clients, config: &Config, liveness: self::liveness::Liveness, hidden: Vec<PathBuf>, pictures: Option<Arc<dyn ai_harness::ImageCopies>>) -> Arc<Self> {
         // SAFETY: no arguments.
         let root = unsafe { libc::geteuid() } == 0;
-        let confined = confines_children(root, ai_chat_base::converter::can_start);
+        let confined = confines_children(root, crate::common::converter::can_start);
         Self::made(clients, config, liveness, hidden, pictures, confined)
     }
 

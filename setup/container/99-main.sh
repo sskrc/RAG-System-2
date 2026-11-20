@@ -11,6 +11,8 @@ bootstrap_container() {
   run_timed_step "Configuring timezone" configure_timezone
   run_timed_step "Installing Docker" install_docker
   wait "$repo_unpack_pid"
+  # Reads its pinned requirements from the unpacked tree.
+  run_timed_step "Installing yt-dlp (pinned, with hashes)" install_yt_dlp
   run_timed_step "Preparing persistent data directories" prepare_data_dirs
   run_timed_step "Keeping a copy of the setup secrets" write_setup_secrets_copy
   run_timed_step "Writing support services compose" write_support_compose

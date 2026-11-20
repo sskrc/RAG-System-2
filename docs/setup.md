@@ -9,7 +9,7 @@
 | `setup/container/` | コンテナのインストーラ。`setup/bundle-container.sh` が `setup/lib/` と合わせて 1 つのファイルにし、ホストが木より先に送る。dev も同じインストーラで、違うのは木の出どころとビルドする利用者だけ (下の 6) |
 | `setup/constants.json` | セットアップとバックエンドが両方持つ値 (変換器の利用者とソケット、補助のサービスのポート、Caddy の口、チャットサーバーのトークンの形 (接頭辞と長さ))。シェルはここから変数を作り、コンテナのインストーラには値を書き込む。バックエンドは `common::setup_constants` で読む |
 
-**RAG-System のコンテナは AI を動かしません。** GPU の判別・Ollama・埋め込みサーバー・Whisper・AI ワーカーの Python の環境・SearXNG・yt-dlp・run_code の像・AI-Router は、ここに入りません。AI の機能は、別のコンテナ (別の機械でもよい) の AI-Router が出し、この設定は、そこへつなぐ先 (`AI_ROUTER_URL` と 2 つのトークン) を受けるだけです (下の「AI-Router につなぐ」)。チャットのサーバー (ai-chat) も同じで、受けるのはつなぐ先 (`AI_CHAT_URL` とトークン) だけです (下の「チャットサーバーにつなぐ」)。
+**RAG-System のコンテナは AI を動かしません。** GPU の判別・Ollama・埋め込みサーバー・Whisper・AI ワーカーの Python の環境・SearXNG・run_code の像・AI-Router は、ここに入りません (yt-dlp は AI ではなく、チャットの動画の道具が変換用の利用者で動かすので、ここが `install_yt_dlp` で入れます。`deploy/yt-dlp` の uv のロックから `scripts/hashed-locks.py` が書いたハッシュ付きの一覧で、版は `scripts/hashed-locks.py lock`・`check` で動かします)。AI の機能は、別のコンテナ (別の機械でもよい) の AI-Router が出し、この設定は、そこへつなぐ先 (`AI_ROUTER_URL` と 2 つのトークン) を受けるだけです (下の「AI-Router につなぐ」)。チャットのサーバー (ai-chat) も同じで、受けるのはつなぐ先 (`AI_CHAT_URL` とトークン) だけです (下の「チャットサーバーにつなぐ」)。
 
 2 回目以降の実行では、既存のコンテナと、初回に生成した秘密をそのまま使います (コンテナを作り直すのは `RECREATE_CONTAINER` を付けたときだけ)。
 多くのフェーズは並列の非同期ジョブとして実行され、進捗は tmux のログダッシュボードで見られます。

@@ -499,17 +499,20 @@ mod tests {
     }
 
     /// RAG-System runs no AI: the setup has no GPU probe, no native stack, no
-    /// AI service, no AI-Router, no Ollama, SearXNG or yt-dlp, and the node has
-    /// no role of that kind. What it is given is where AI-Router is
-    /// (AI_ROUTER_URL and the tokens), which it writes into backend.env only
-    /// (ai-router-switch-2026-11-02.md).
+    /// AI service, no AI-Router, no Ollama, and no SearXNG (the settings may
+    /// name one the operator runs, for `web_search`; the setup installs none),
+    /// and the node has no role of that kind. yt-dlp is no AI: the setup
+    /// installs its venv (`install_yt_dlp`) for the chat's video tools, as a
+    /// converter (ai-chat-move-back-c6-2026-11-20.md). What it is given is where
+    /// AI-Router is (AI_ROUTER_URL and the tokens), which it writes into
+    /// backend.env only (ai-router-switch-2026-11-02.md).
     #[test]
     fn the_setup_runs_no_ai() {
         let script = super::setup_sources().to_lowercase();
         for word in [
-            "ollama", "searxng", "realesrgan", "gpu_probe", "gpu.json", "ai-worker", "ai_worker", "install_ai", "install_ollama",
+            "ollama", "install_searxng", "searxng/searxng", "searxng.service", "rag-searxng", "realesrgan", "gpu_probe", "gpu.json", "ai-worker", "ai_worker", "install_ai", "install_ollama",
             "rag_node_role", "llama-native-launcher", "whisper_service", "rag-whisper", "rag-ai-router", "ai_router_installed",
-            "native-stack", "yt-dlp", "code-sandbox", "ai-services.json", "make_first_ai_router_tokens",
+            "native-stack", "code-sandbox", "ai-services.json", "make_first_ai_router_tokens",
         ] {
             assert!(!script.contains(word), "{word} is in the setup");
         }
@@ -531,7 +534,7 @@ mod tests {
         // What it keeps of AI-Router is the address and the tokens, for the
         // backend; the index worker is told by the backend.
         let backend_env = rendered_file("", "/etc/rag-system/backend.env");
-        for name in ["AI_ROUTER_URL", "AI_ROUTER_TOKEN", "AI_ROUTER_WORKER_TOKEN", "AI_ROUTER_ALLOW_PLAINTEXT", "AI_CHAT_URL", "AI_CHAT_TOKEN", "AI_CHAT_ALLOW_PLAINTEXT"] {
+        for name in ["AI_ROUTER_URL", "AI_ROUTER_TOKEN", "AI_ROUTER_WORKER_TOKEN", "AI_ROUTER_ALLOW_PLAINTEXT"] {
             assert!(backend_env.lines().any(|line| line.starts_with(&format!("{name}="))), "{name}");
         }
         let caddyfile = rendered_file("", "/etc/caddy/Caddyfile");
