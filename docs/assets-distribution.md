@@ -1,15 +1,16 @@
 # git に載せない資産の配布 (web-assets)
 
-数百 MB を超えるファイルは git のリポジトリに置けないので、GitHub Releases から配ります。リポジトリにコミットするのは manifest (リリースのタグ・束ごとの sha256) だけです。道具は [scripts/assets-dist.py](../scripts/assets-dist.py) の 1 つで、リポジトリ直下の `*.manifest.json` を同じ形で扱います (`files` の行は、Release の資産 1 つ (`asset`) か URL から取る 1 ファイルです)。セットアップは直下の `*.manifest.json` を全部取ります (`setup/lib/assets.sh` の `asset_manifests`。取るのはホストだけ。コンテナはキャッシュから展開するだけで、トークンも非公開リポジトリへの道も持たない)。フロントエンドが要らない node (`INSTALL_FRONTEND=false`) は web-assets を取りません。
+数百 MB を超えるファイルは git のリポジトリに置けないので、GitHub Releases から配ります。リポジトリにコミットするのは manifest (リリースのタグ・束ごとの sha256) だけです。道具は [scripts/assets-dist.py](../scripts/assets-dist.py) の 1 つで、リポジトリ直下の `*.manifest.json` を同じ形で扱います (`files` の行は、Release の資産 1 つ (`asset`) か URL から取る 1 ファイルです)。セットアップは直下の `*.manifest.json` を全部取ります (`setup/lib/assets.sh` の `asset_manifests`。取るのはホストだけ。コンテナはキャッシュから展開するだけで、トークンも非公開リポジトリへの道も持たない)。フロントエンドが要らない node (`INSTALL_FRONTEND=false`) は web-assets と fm-audio を取りません。
 
 RAG-System は AI を動かしません。AI-Router を使うための資産 (crate と画面のパッケージの tarball) は、AI-Router のリポジトリの Release から取ります (`v0.6.0`、非公開)。チャットは RAG-System の中に戻したので (ai-chat は廃止)、チャットの資産はありません。画面の共通の部品だった `ui-kit` は解体したので、取る資産はありません。llama.cpp・whisper.cpp・モデルなどの束 (旧 `native-stack.manifest.json`) は、AI-Router のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)) のものです。
 
 | manifest | 中身 | 置き場所 |
 | --- | --- | --- |
 | [web-assets.manifest.json](../web-assets.manifest.json) | フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch のエディター・WebVensim のエディタ・チャットのブラウザの firefox-wasm `gecko.js-v0.0.1.tar.gz`、`HeyPuter/firefox-wasm` の Release そのまま) | `apps/frontend-web/public/` の下 |
+| [fm-audio-assets.manifest.json](../fm-audio-assets.manifest.json) | FM 音源ビューアの WASM の束 (`fm-audio.tar.gz`) と、それに対応するソースの束 (`fm-audio-sources.tar.gz`)。このリポジトリの Release (`fm-audio-20261121` から) | `apps/frontend-web/public/libs/fm-audio/`・`apps/fm-audio/sources/` |
 | [ai-router-assets.manifest.json](../ai-router-assets.manifest.json) | AI-Router の crate (`ai-contract`・`ai-router-client`・`llm-wire`) の束と、型のパッケージ (`@sskrc/ai-router-types`) の tarball | `vendor/ai-router-crates/`・`vendor/ai-router-packages/` (git 管理外。cargo は path 依存、pnpm は `file:` で読む) |
 
-FM 音源ビューアの WASM の束 (`fm-audio.tar.gz`) と、それに対応するソースの束 (`fm-audio-sources.tar.gz`) も、この道具と manifest の形で配ります (`apps/fm-audio/fm-audio-assets.manifest.json`。最初の Release を切るまでは直下に置きません)。ビルド・ライセンスの表示・Release の手順は [fm-audio.md](fm-audio.md) に書きました。
+FM 音源ビューアの束のビルド・ライセンスの表示・Release の手順は [fm-audio.md](fm-audio.md) に書きました。
 
 ほかの製品の束と tarball は、その行が自分の `repo` と `release_tag` を持ちます。版を上げるときは、行の名前 (`name`・`asset`・`path`) を新しい版に書き替えてから `scripts/assets-dist.py pin <manifest> <資産の名前> --tag <タグ>` で大きさと sha256 を取り直し、`scripts/vendor-packages.py write` で `package.json` の版と `pnpm.overrides` を合わせ、`corepack pnpm install` でロックを追わせます。
 

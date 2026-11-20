@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "repo": "sskrc/RAG-System-2",
+  "release_tag": "fm-audio-20261121",
+  "root": ".",
+  "bundles": [
+    {
+      "name": "fm-audio.tar.gz",
+      "dir": "apps/frontend-web/public/libs/fm-audio",
+      "size": 1734224,
+      "sha256": "e8db04886379ecdabb983cae59953f2fa2047db59872f87bcd598c0e0b2b7acc",
+      "parts": []
+    },
+    {
+      "name": "fm-audio-sources.tar.gz",
+      "dir": "apps/fm-audio/sources",
+      "size": 95575562,
+      "sha256": "4d85d957874ad759a5f7c5b016b6d3344b78817280db14260dbfce79f260e21b",
+      "parts": []
+    }
+  ],
+  "files": []
+}

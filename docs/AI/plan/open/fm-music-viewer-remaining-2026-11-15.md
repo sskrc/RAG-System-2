@@ -37,7 +37,7 @@
 | 番人 | 設計 §3.4 の①〜⑤ (束・通知・ライセンス・ソースの束・CSP) の検査が全エンジンで通る |  ✅ 2026-11-20 `fm_audio.py check` (①〜⑤・束・ソースの束) と `test_fm_audio*.py` が全エンジンで通る。部分ビルド用の `check muc` が全エンジンの束の通知を差と見る試験の欠陥を直した ([fm-music-viewer-f13-2026-11-20.md](../../prs/fm-music-viewer-f13-2026-11-20.md)) |
 | 文書 | `docs/frontend-preview.md` の表と説明を、入れた形式に合わせる | ✅ 2026-11-20 (「音楽制作系」の表に 1 行。MDX・GME まで含む) |
 | 束 | `scripts/fm-audio/fm_audio.py` で全体の束を作り、`test_fm_audio` の束の検めを通す (`fm-audio.tar.gz` と `fm-audio-sources.tar.gz`) |  ✅ 2026-11-20 `assets-dist.py pack` で `fm-audio.tar.gz` (1.7 MB) と `fm-audio-sources.tar.gz` (95 MB) を作り、展開して `fm_audio.py check --bundle --sources` が通る。Release は上げていない ([fm-music-viewer-f13-2026-11-20.md](../../prs/fm-music-viewer-f13-2026-11-20.md)) |
-| Release | 束とソースの束を GitHub Release に上げる (`scripts/assets-dist.py`)。**利用者の許可が要る** (下) | |
+| Release | 束とソースの束を GitHub Release に上げる (`scripts/assets-dist.py`)。**利用者の許可が要る** (下) | ✅ 2026-11-21 利用者の許可で `fm-audio-20261121` を上げた。取り直した束が写しの束と同じ・manifest を直下へ・`test_fm_audio` と `test_assets_dist` が通る ([fm-audio-release-2026-11-21.md](../../prs/fm-audio-release-2026-11-21.md))。M6・M8 (配る前に見直す) と、ソースの提供の道は未 |
 | **耳での聴き取り** | **利用者の仕事** (下)。PMD・FMP・MDX・KSS・MGS・DX7/TX81Z・MUCOM88 (近似)・リズムの 6 音 (F4)。チップの核の聞き比べ (遅いアタックのパッドの立ち上がり・SSG のフェードアウトの低音量・ノイズ・LFO の脈動・ADPCM-B。[核の選び](../done/fm-chip-core-choice-2026-11-15.md) の「聴き取りによる確認」) | |
 | 実曲の LFO の使用率 | 手元の S98 (PMD・FMP の曲を S98 にしたもの) があれば、レジスタ 0x22・0xb4・0x60 系・0x90 系の書き込みを数える道具で走査する (曲はリポジトリに入れない)。無ければ聴き取りの項目 | |
 | 速い機械以外での MDX の実時間 | 速い機械の実ブラウザで実時間の約 5 倍 (F6)。遅い機械・携帯は未測定 | |
@@ -60,6 +60,6 @@
 
 - **耳での聴き取り (F13)**: PMD・FMP・MDX・KSS・MGS・DX7/TX81Z・MUCOM88 (近似)・リズム 6 音・チップの核の聞き比べ。HTTPS の局所のサーバーで鳴らす手順は `docs/fm-audio.md`。
 - **実物の `.syx` での確認 (M9)**: ACED の 2 バイトと DX21/DX100 の VMEM の配置。
-- **FM 音源の束の Release の許可**: `fm-audio.tar.gz` とソースの束 `fm-audio-sources.tar.gz` を GitHub Release に上げてよいか (設計 §10.1 の 2 は「上げてよい」だが、上げる操作は F13 の後に親が利用者の許可を取って行う)。
+- ~~**FM 音源の束の Release の許可**~~ → **許可 (2026-11-21)**: `fm-audio.tar.gz` とソースの束 `fm-audio-sources.tar.gz` を GitHub Release に上げてよいか (設計 §10.1 の 2 は「上げてよい」だが、上げる操作は F13 の後に親が利用者の許可を取って行う)。
 - ~~`.sys` が何を指すか~~ → **解決 (2026-11-15)**: 利用者が「`.sys` ではなく `.syx` だった」と答えた。`.syx` は DX7/DX21/TX81Z の音色で、F14a で済んでいる (表示と試聴)。
 - 細かい UI の指示 (M3)。

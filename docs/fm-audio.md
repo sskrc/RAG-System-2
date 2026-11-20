@@ -93,24 +93,21 @@ flock /tmp/claude-heavy.lock systemd-run --user --scope -q -p MemoryMax=7G -p Me
 
 束 (`fm-audio.tar.gz`) とソースの束 (`fm-audio-sources.tar.gz`) は、[web-assets と同じ道具と形](assets-distribution.md) (`scripts/assets-dist.py`・manifest・GitHub Release) で配ります。manifest は `web-assets.manifest.json` とは別の `fm-audio-assets.manifest.json` にします。理由は 2 つです。`pack` は manifest の全部の束を固め直すので、数百 MB の EmulatorJS を巻き込まずに作り直したいこと。ソースの束と束を同じ Release (同じ tag) に置きたいことです。
 
-manifest は、最初の Release を切るまでは `apps/fm-audio/fm-audio-assets.manifest.json` に置きます。**リポジトリ直下に置くと、セットアップが `*.manifest.json` を全部取りにいくため** (`setup/lib/assets.sh`)、Release が無いうちは取れなくなるからです。最初の Release のときの手順は次のとおりです。
+manifest はリポジトリ直下の `fm-audio-assets.manifest.json` です。最初の Release は `fm-audio-20261121` (2026-11-21、利用者の許可で上げた)。セットアップは直下の `*.manifest.json` を全部取るので (`setup/lib/assets.sh`)、束は web-assets と同じく取られます (`INSTALL_FRONTEND=false` の node は取らない)。束を作り直して上げる手順は次のとおりです。
 
 ```bash
 scripts/fm-audio/build.sh
-mv apps/fm-audio/fm-audio-assets.manifest.json fm-audio-assets.manifest.json
 scripts/assets-dist.py pack fm-audio-assets.manifest.json --tag fm-audio-YYYYMMDD   # manifest の sha256 と tag を書く
 scripts/assets-dist.py upload fm-audio-assets.manifest.json                          # Release を作って上げる
-# manifest をコミットし、次を足す: docs/assets-distribution.md の表・CI (ensure の段)・
-# setup/lib/assets.sh (INSTALL_FRONTEND=false の node は web-assets と同じく取らない)・
-# scripts/tests/test_assets_dist.py の test_the_manifests_at_the_root_are_the_four (直下の manifest の一覧に fm-audio-assets.manifest.json を足す)
+# manifest をコミットする
 ```
 
-**Release のあと、通知の文面が真になったことを確かめます** (`THIRD_PARTY_NOTICES.txt` は、ソースが Release の資産 `fm-audio-sources.tar.gz` として置かれ、セットアップが `apps/fm-audio/sources/` に展開すると言います)。
+**Release のあと、通知の文面が真になったことを確かめます** (`THIRD_PARTY_NOTICES.txt` は、ソースが Release の資産 `fm-audio-sources.tar.gz` として置かれ、セットアップが `apps/fm-audio/sources/` に展開すると言います)。`fm-audio-20261121` では 1 と 2 を確かめ、3 は流していません。
 
 1. `gh release view <tag> -R sskrc/RAG-System-2` に `fm-audio.tar.gz` と `fm-audio-sources.tar.gz` がある。
 2. 新しい作業ツリーで `scripts/assets-dist.py ensure fm-audio-assets.manifest.json` が通り、`apps/fm-audio/sources/` ができる。
 3. その木で `bash scripts/fm-audio/build.sh` が通り、`apps/frontend-web/public/libs/fm-audio/bundle.json` が、取った束の `bundle.json` と同じになる。
-4. GPL の上流を入れる前 (F5) に、ソースの提供の道 (リポジトリの公開の状態・受け手がソースを取れる道・書面による申し出) を決めます。リポジトリは今 private です。
+4. ソースの提供の道 (リポジトリの公開の状態・受け手がソースを取れる道・書面による申し出) は**まだ決めていない**。リポジトリは private なので、Release のソースの束は、束を受け取った人 (公開の demo の訪問者など) からは取れません。
 
 束を作り直して配るたびに、`pack` が新しい sha256 を書きます。同じ入力のビルドは同じバイトですが、tar+gzip は同じバイトになるとは限りません。
 

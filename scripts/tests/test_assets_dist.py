@@ -196,10 +196,10 @@ class OtherRepository(unittest.TestCase):
                 found.append(package.group(1))
             self.assertEqual(sorted(found), packages, name)
 
-    def test_the_manifests_at_the_root_are_the_two(self):
+    def test_the_manifests_at_the_root_are_these(self):
         # Every manifest at the root is taken by the setup (setup/lib/assets.sh) and read
         # by scripts/vendor-packages.py: one added or taken out is said here too.
-        self.assertEqual(sorted(path.name for path in ROOT.glob("*.manifest.json")), sorted([*self.PRODUCTS, "web-assets.manifest.json"]))
+        self.assertEqual(sorted(path.name for path in ROOT.glob("*.manifest.json")), sorted([*self.PRODUCTS, "web-assets.manifest.json", "fm-audio-assets.manifest.json"]))
 
     def test_the_backend_reads_each_crate_from_the_one_place_its_manifest_unpacks_it(self):
         # One ai-contract in the build: AI-Router's, which the chat's crates (chat/, back in

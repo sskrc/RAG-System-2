@@ -131,7 +131,9 @@ jobs:
         working-directory: .
         env:
           GH_TOKEN: ${{ secrets.WEB_ASSETS_TOKEN || github.token }}
-        run: python3 scripts/assets-dist.py ensure web-assets.manifest.json
+        run: |
+          python3 scripts/assets-dist.py ensure web-assets.manifest.json
+          python3 scripts/assets-dist.py ensure fm-audio-assets.manifest.json
       - name: vite build (pnpm build の後半と同じ)
         run: pnpm exec vite build
 
