@@ -58,7 +58,9 @@ export function buildProxy(routes: readonly ProxyRoute[], targets: ProxyTargets)
         }
       }
     }
-    proxy[proxyKey(route.path)] = entry
+    // Collabora's paths are directories (/browser/<hash>/..., /hosting/..., /cool/...). A bare
+    // "/browser" would also take /browser.html, the chat's browser page, which is the app's own.
+    proxy[proxyKey(route.target === 'collabora' ? `${route.path}/` : route.path)] = entry
   }
   return proxy
 }

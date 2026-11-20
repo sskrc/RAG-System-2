@@ -141,7 +141,12 @@ ${strip_client_auth_headers}
 ${strip_client_auth_headers}
         }"
   fi
-  printf '    handle %s* {\n%s%s%s\n    }\n\n' "$path" "$pre" "$body" "$upstream_block"
+  # Collabora's three paths are directories (/browser/<hash>/..., /hosting/..., /cool/...), so
+  # their handles take "<path>/*". With "/browser*" the handle also caught /browser.html (the
+  # chat's browser page) and answered it with this route's last "respond 403".
+  local glob="${path}*"
+  [[ "$target" == "collabora" ]] && glob="${path}/*"
+  printf '    handle %s {\n%s%s%s\n    }\n\n' "$glob" "$pre" "$body" "$upstream_block"
 }
 
 # Caddy's admin API listens on a Unix socket in a directory only the caddy

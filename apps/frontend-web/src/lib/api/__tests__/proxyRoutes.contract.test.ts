@@ -31,9 +31,12 @@ describe('the one route table', () => {
   it('is what the dev server proxies, in the table order, to the target of the row', () => {
     const proxy = buildProxy(routes, targets)
     const proxied = routes.filter((route) => route.dev !== false)
-    expect(Object.keys(proxy)).toEqual(proxied.map((route) => proxyKey(route.path)))
+    // A Collabora path is a directory: "/browser/", so /browser.html is not taken.
+    const keyOf = (route: ProxyRoute) => proxyKey(route.target === 'collabora' ? `${route.path}/` : route.path)
+    expect(Object.keys(proxy)).toEqual(proxied.map(keyOf))
+    expect(Object.keys(proxy)).not.toContain('/browser')
     for (const route of proxied) {
-      const entry = proxy[proxyKey(route.path)]
+      const entry = proxy[keyOf(route)]
       expect(entry.target, route.path).toBe(route.target === 'collabora' ? targets.collaboraUrl : targets.backendUrl)
       expect(entry.ws === true, route.path).toBe(route.websocket === true)
     }
