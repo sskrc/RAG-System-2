@@ -137,7 +137,7 @@ export interface ChatTransport {
      */
     saveAttachment(attachmentId: string, place: string, sessionId: string): Promise<{ place: string }>;
     /** Delete the words a camera frame left in a message. */
-    deleteCameraWords(attachmentId: string): Promise<void>;
+    deleteCameraWords(attachmentId: string, sessionId: string): Promise<void>;
     /** Stream a recording ahead of the message that sends it. */
     uploadMedia(file: File, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<ChatMediaUpload>;
     /** Where the transcription an upload started stands. */

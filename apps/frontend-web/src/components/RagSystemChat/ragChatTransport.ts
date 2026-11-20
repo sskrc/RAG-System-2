@@ -144,8 +144,8 @@ export const ragChatTransport: ChatTransport = {
         return { place: response.data.path };
     }),
 
-    deleteCameraWords: (attachmentId) => told(async () => {
-        await apiClient.delete(apiUrl(routes.aiChatCameraWords, { attachment_id: attachmentId }));
+    deleteCameraWords: (attachmentId, sessionId) => told(async () => {
+        await apiClient.delete(apiUrl(routes.aiChatCameraWords, { session_id: sessionId, attachment_id: attachmentId }));
     }),
 
     uploadMedia: (file, onProgress, signal) => told(async () => {

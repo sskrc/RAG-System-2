@@ -17,6 +17,7 @@ pub mod media_metadata;
 pub mod photo_derivatives;
 pub mod photo_search_jobs;
 pub mod photo_visibility;
+pub mod router_jobs;
 pub mod sessions;
 pub mod speech;
 pub mod storyboards;

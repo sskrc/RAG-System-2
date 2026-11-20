@@ -519,18 +519,20 @@ pub async fn save_attachment(
     }
 }
 
-/// `DELETE /ai/chat/attachments/:id/camera-words`: the words a shared camera
-/// frame left in a message (what the bubble shows) are deleted, from the
-/// stored conversation and from what later turns send the model
-/// (chat-camera-text-2026-10-30.md). Only the caller's own conversation, and
-/// only between turns.
+/// `DELETE /ai/chat/sessions/:session_id/attachments/:id/camera-words`: the words
+/// a shared camera frame left in a message (what the bubble shows) are deleted,
+/// from the stored conversation and from what later turns send the model
+/// (chat-camera-text-2026-10-30.md). Only the caller's own conversation and the
+/// conversation the frame is in (another's is not found, as for the bytes:
+/// chat-file-isolation-2026-11-20.md), and only between turns.
 pub async fn delete_camera_words(
     AuthUid(uid): AuthUid,
-    Path(attachment_id): Path<String>,
+    Path((session, attachment_id)): Path<(String, String)>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
     use crate::stores::ai_chat_store::CameraWordsRemoval;
     match state.ai_chat_store.remove_camera_words(
+        session.trim(),
         &attachment_id,
         uid,
         crate::ai_chat::CAMERA_FRAME_MIME,

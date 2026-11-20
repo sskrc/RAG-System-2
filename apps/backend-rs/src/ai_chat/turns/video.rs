@@ -17,8 +17,8 @@
 //!   `ai-router.md` "動画 (video)") is refused as the call, before a click is asked,
 //!   and the values left out are filled with AI-Router's defaults and sent, so the
 //!   card says the length, the size and the steps that are made.
-//! - **The turn waits** for the job as `generate_music` does (`services::JOB_POLL`,
-//!   `JOB_TIMEOUT` an hour; a stopped turn drops the job). A call is not timed by the
+//! - **The turn waits** for the job as `generate_music` does (`services::JOB_TIMEOUT`
+//!   an hour; a stopped turn drops the request, which ends the job). A call is not timed by the
 //!   turn (`HostEntry::ask`: the server's own tools wait on what they wait on), and
 //!   a turn has no length of its own, so the twelve minutes or so of the longest
 //!   video are held by nothing but the hour. There is no tool that fetches a job later.
@@ -30,7 +30,7 @@
 //!   description says so to the model.
 
 use super::card::{preview, Card};
-use super::media::{ChatMedia, Failure, Made, VIDEO};
+use super::media::{input_file, ChatMedia, ChatOutputs, Failure, Made, OutputFilter, VIDEO};
 use super::services::RouterFailure;
 use crate::ai_chat::turns::files::Kind;
 use ai_harness::text::{normalize_whitespace, trim_text};
@@ -178,33 +178,22 @@ impl ChatMedia {
             None => None,
         };
         let router = self.router()?;
-        let lent = match &input {
-            Some((record, path)) => Some(router.lend(&record.name, path, record.bytes).await.map_err(|failure| explain(&failure))?),
-            None => None,
-        };
         let mut request = JobRequest::new(JobKind::Video);
-        request.input_file_id = lent.as_ref().map(|lent| lent.id.clone());
         request.params = ask.params();
-        // The job is its lease's until the video is taken: a turn stopped meanwhile
-        // drops the lease (the job and its output are removed) and the lent picture.
-        let (job, lease) = router.run_job_with_progress(request, self.progress_target(call_id)).await.map_err(|failure| explain(&failure))?;
-        drop(lent);
-        let [output] = job.outputs.as_slice() else {
-            tracing::warn!(outputs = job.outputs.len(), "a video job made other than one file");
+        // The video is written into a file of the holder's as it comes; a turn stopped
+        // meanwhile drops the request (the job ends there) and the file.
+        let mut outputs = ChatOutputs::new(self, OutputFilter::All, self.progress_target(call_id));
+        let done = router.run_job(request, input.as_ref().map(|(record, path)| input_file(record, path)), &mut outputs).await.map_err(|failure| explain(&failure))?;
+        let Ok([(scratch, output)]) = <[_; 1]>::try_from(outputs.into_kept()) else {
+            tracing::warn!("a video job made other than one file");
             return Err(Failure::fatal(NOT_A_VIDEO));
         };
-        if output.mime_type != WEBM {
+        if output.content_type != WEBM {
             tracing::warn!("a video job made a file of another type");
             return Err(Failure::fatal(NOT_A_VIDEO));
         }
-        let scratch = self.scratch()?;
-        if output.bytes > scratch.cap() {
-            return Err(Failure::fatal("できた動画が大きすぎて、置き場に入りません"));
-        }
-        router.fetch(&output.file_id, &scratch).await.map_err(|failure| explain(&failure))?;
         let kept = self.keep(scratch, "video.webm", WEBM, Kind::Video).await?;
-        drop(lease);
-        Ok(Made::of_files(vec![kept], &job.warnings))
+        Ok(Made::of_files(vec![kept], &done.warnings))
     }
 }
 
@@ -231,11 +220,10 @@ fn explain(failure: &RouterFailure) -> Failure {
         "unreadable_image" => ("元の画像を読めませんでした", false),
         "image_too_large" => ("元の画像が大きすぎます。小さくしてください", false),
         "conversion_failed" => ("元の画像を動画エンジンに渡せる形にできませんでした", false),
-        "files_full" => ("AI-Router の置き場がいっぱいで、動画を置けませんでした", true),
-        "file_too_large" => ("できた動画が AI-Router の 1 ファイルの上限に収まりませんでした", false),
+        "output_too_large" => ("できた動画が大きすぎて、置き場に入りません", false),
         "job_timed_out" => ("動画が 1 時間待っても終わりませんでした。AI-Router の側の仕事は取り消しました", false),
-        "service_not_allowed" => ("この会話の AI-Router のトークンは、動画を使えません", false),
-        "restarted" => ("AI-Router が止まったので、動画は作られませんでした", true),
+        "service_not_allowed" | "jobs_not_allowed" => ("この会話の AI-Router のトークンは、動画を使えません", false),
+        "router_restarted" => ("AI-Router が止まったので、動画は作られませんでした", true),
         _ => return Failure { message: failure.told(), retryable: failure.temporary },
     };
     Failure { message: format!("動画を作れませんでした: {what} ({code})"), retryable: retry }

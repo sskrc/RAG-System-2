@@ -50,7 +50,7 @@ AI-Router の側の方針 (ファイルを持たない・ジョブの取り決�
 | C5 | ファイルの分離 (J7)。試験 4 本 (同じ利用者の別の会話・別の利用者 × HTTP・道具) | C2, C3 | ✅ (prs/chat-file-isolation-2026-11-20.md。A〜E を塞いだ。URL は `/ai/chat/sessions/:session_id/attachments/:id`) |
 | C6 | yt-dlp と ffmpeg を RAG-System の基盤で (J8)。uv のプロジェクトとハッシュの一覧・インストーラ | C2 | |
 | C7 | インストーラ: run_code の仲立ち・gVisor・像 (J9)、yt-dlp。`ai-chat-assets.manifest.json` と `scripts/assets-dist.py` の ai-chat の束・`setup/` の ai-chat の URL・トークンの設定を消す | C2, C6 | |
-| C8 | AI-Router v0.6.0 の取り込み (ジョブの取り決め・`files` の消滅・issue #1 の束・待ちの出来事・音声の client)。ai-chat の `lend/run_job/fetch` と `services/user_jobs/router_job.rs` を 1 つのジョブの呼び手にまとめてから替える。成果物は part ごとにディスクへ | C2, AI-Router R1 | |
+| C8 | AI-Router v0.6.0 の取り込み (ジョブの取り決め・`files` の消滅・issue #1 の束・待ちの出来事・音声の client)。ai-chat の `lend/run_job/fetch` と `services/user_jobs/router_job.rs` を 1 つのジョブの呼び手にまとめてから替える。成果物は part ごとにディスクへ | C2, AI-Router R1 | ✅ (prs/ai-chat-move-back-c8-2026-11-20.md。`services/router_jobs.rs` に 1 本化・issue #1 追従・camera-words を会話で絞った) |
 | C9 | 待ちの状態の表示 (J12) | C8 | |
 | C10 | 音声のストリーミングの再生と部分結果 (J13) | C8 | |
 | B0 | firefox-wasm の試作 (J11) | — | ✅ 2026-11-20 (5 項目すべて通った。`firefox-wasm-spike-2026-11-20.md`、`7e663eb7`。gecko.js の tarball だけで足りる・env 無しの `evalChrome` はページの中で評価される) |

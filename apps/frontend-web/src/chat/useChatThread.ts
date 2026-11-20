@@ -720,7 +720,9 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
      * stay), so the screen does not offer it while one is being read.
      */
     const deleteCameraWords = useEventCallback(async (rowKey: string, attachmentId: string) => {
-        await transport.deleteCameraWords(attachmentId);
+        const { sessionId } = turns.view();
+        if (!sessionId) return;
+        await transport.deleteCameraWords(attachmentId, sessionId);
         setMessages((prev) => prev.map((candidate) => (candidate.rowKey !== rowKey ? candidate : {
             ...candidate,
             attachments: candidate.attachments?.map((attachment) =>

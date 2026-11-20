@@ -529,8 +529,6 @@ impl Seen {
 #[cfg(test)]
 #[derive(Default)]
 struct Script {
-    /// `X-AI-Row`.
-    row: Option<String>,
     /// The waits told before the reply, when the request asks for them, and the
     /// time between two of them.
     waits: Vec<u64>,
@@ -550,7 +548,7 @@ struct Script {
 /// AI-Router's compatible API in Anthropic's form (`POST /v1/messages`), as the
 /// harness's tests need it, in the form AI-Router writes it: it answers `はい`
 /// (after a thought, when told to), tells the waits it is given to a request
-/// that asks, says the row that answered, says what the step read in
+/// that asks, says what the step read in
 /// `message_delta` (its `message_start` holds 0, as AI-Router's does for a row
 /// that counts at the end), and keeps every request.
 #[cfg(test)]
@@ -580,10 +578,7 @@ impl FakeRouter {
                         let error = json!({"type": "error", "error": {"type": "api_error", "code": code, "message": format!("{code} at http://127.0.0.1:1/secret")}});
                         return axum::response::Response::builder().status(*status).header("content-type", "application/json").body(axum::body::Body::from(error.to_string())).unwrap();
                     }
-                    let mut response = axum::response::Response::builder();
-                    if let Some(row) = &script.row {
-                        response = response.header("x-ai-row", row.as_str());
-                    }
+                    let response = axum::response::Response::builder();
                     let mut blocks = Vec::new();
                     if let Some((thought, signature)) = &script.think {
                         blocks.push(json!({"type": "thinking", "thinking": thought, "signature": signature}));
@@ -642,10 +637,6 @@ impl FakeRouter {
         Self { url: "http://127.0.0.1:9".to_string(), seen: Arc::default(), script: Arc::default() }
     }
 
-    pub fn answer_with_row(&self, row: &str) {
-        self.script.lock().unwrap().row = Some(row.to_string());
-    }
-
     pub fn wait_first(&self, aheads: &[u64]) {
         self.script.lock().unwrap().waits = aheads.to_vec();
     }
@@ -682,29 +673,27 @@ impl FakeRouter {
         self.seen.lock().unwrap().clone()
     }
 
-    /// The rows of this AI-Router a turn may use, `(id, bundle, external)` each,
-    /// for `end_user` in `class`, with `places` calls at once and the rows the
-    /// token may name.
-    pub fn rows(&self, specs: &[(&str, bool, bool)], end_user: Option<&str>, class: ai_contract::lease::LeaseClass, places: usize, named: &[&str]) -> Vec<ModelRow> {
-        self.rows_waiting(specs, end_user, class, places, named, crate::router_call::ROUTER_IDLE)
+    /// The rows of this AI-Router a turn may use, `(id, external)` each, for
+    /// `end_user` in `class`, with `places` calls at once.
+    pub fn rows(&self, specs: &[(&str, bool)], end_user: Option<&str>, class: ai_contract::lease::LeaseClass, places: usize) -> Vec<ModelRow> {
+        self.rows_waiting(specs, end_user, class, places, crate::router_call::ROUTER_IDLE)
     }
 
     /// [`Self::rows`], given up after `idle` without a byte.
-    pub fn rows_waiting(&self, specs: &[(&str, bool, bool)], end_user: Option<&str>, class: ai_contract::lease::LeaseClass, places: usize, named: &[&str], idle: Duration) -> Vec<ModelRow> {
+    pub fn rows_waiting(&self, specs: &[(&str, bool)], end_user: Option<&str>, class: ai_contract::lease::LeaseClass, places: usize, idle: Duration) -> Vec<ModelRow> {
         let link = Arc::new(RouterLink {
             end_user: end_user.map(str::to_string),
             class,
             calls: Arc::new(tokio::sync::Semaphore::new(places)),
-            named_rows: named.iter().map(|row| row.to_string()).collect(),
             idle,
         });
         specs
             .iter()
-            .map(|(name, bundle, external)| {
+            .map(|(name, external)| {
                 let id = ModelRow::key("router", name);
                 let mut wire = wire_row(&id, llm_wire::llm::LlmProvider::Anthropic, &self.url, name);
                 wire.api_key = Some(ROUTER_TOKEN.to_string());
-                ModelRow { id, name: name.to_string(), label: name.to_string(), connection: "router".to_string(), wire, confirm_reads: true, external: *external, up: true, tools: None, bundle: *bundle, via: Via::Router(link.clone()) }
+                ModelRow { id, name: name.to_string(), label: name.to_string(), connection: "router".to_string(), wire, confirm_reads: true, external: *external, up: true, tools: None, via: Via::Router(link.clone()) }
             })
             .collect()
     }

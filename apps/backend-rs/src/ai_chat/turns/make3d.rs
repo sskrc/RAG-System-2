@@ -1,10 +1,10 @@
 //! `generate_3d`: a 3D model made of one picture of the conversation's, by AI-Router's
 //! `mesh` job (TripoSR; new-backends-2026-11-15.md section 3, C1 and C2).
 //!
-//! The picture is lent to AI-Router's store, the job (`JobKind::Mesh`) is waited for
-//! the way every job is (`RouterSide::run_job`: `JOB_POLL`, `JOB_TIMEOUT`, a stopped
-//! turn drops the job and the lent file), and the model it made is taken into one
-//! file of the holder's: `Document` with its `model/*` type, as `kind_of` has it
+//! The picture goes in the job's request (`JobKind::Mesh`), which is waited for
+//! the way every job is (`RouterSide::run_job`: `JOB_TIMEOUT`, a stopped turn drops
+//! the request, which ends the job), and the model it made is written as it comes
+//! into one file of the holder's: `Document` with its `model/*` type, as `kind_of` has it
 //! (the file's card of a conversation shows it; there is no viewer yet).
 //!
 //! What is checked here, not taken on AI-Router's word: the fields of the call are
@@ -14,7 +14,7 @@
 //! the model reads of a failure is a sentence of this tool's own for each code
 //! AI-Router gave, never AI-Router's message ([`told`]).
 
-use super::media::{ChatMedia, Failure, Made};
+use super::media::{input_file, ChatMedia, ChatOutputs, Failure, Made, OutputFilter};
 use super::services::RouterFailure;
 use crate::ai_chat::turns::files::Kind;
 use ai_harness::*;
@@ -101,11 +101,11 @@ fn told(failure: &RouterFailure) -> Failure {
         "engine_failed" => ("3D を作る機械が、モデルを作れませんでした", false),
         "model_down" | "router_unavailable" | "upstream_error" => ("3D を作る機械が使えません。しばらくしてからもう一度頼んでください", true),
         "model_busy" | "rows_busy" | "queue_full" | "too_many_running" | "rate_limited" => ("3D を作る機械が混んでいます。しばらくしてからもう一度頼んでください", true),
-        "service_not_allowed" | "files_not_allowed" | "model_not_found" => ("この会話では、3D を作れません", false),
-        "files_full" | "file_too_large" | "output_too_large" | "no_room_to_write" => ("できた 3D モデルを置く場所に入りませんでした (ファイルが大きすぎるか、置き場がいっぱいです)", false),
-        "restarted" => ("AI-Router が再起動して、3D の生成が中断されました。もう一度頼んでください", true),
+        "service_not_allowed" | "jobs_not_allowed" | "model_not_found" => ("この会話では、3D を作れません", false),
+        "output_too_large" | "no_room_to_write" => ("できた 3D モデルを置く場所に入りませんでした (ファイルが大きすぎるか、置き場がいっぱいです)", false),
+        "router_restarted" => ("AI-Router が再起動して、3D の生成が中断されました。もう一度頼んでください", true),
         "job_timed_out" => ("3D の生成が、待てる時間のうちに終わりませんでした", false),
-        "input_missing" | "file_not_found" | "file_unreadable" => ("画像を 3D を作る機械へ渡せませんでした", false),
+        "input_missing" | "file_unreadable" => ("画像を 3D を作る機械へ渡せませんでした", false),
         _ => return Failure { message: format!("3D を作れませんでした ({})", failure.code), retryable: failure.temporary },
     };
     Failure { message: message.to_string(), retryable }
@@ -117,31 +117,23 @@ impl ChatMedia {
         let Asked { format, params } = asked(args)?;
         let (record, path) = self.input_of(field_str(args, "target").unwrap_or_default(), &[Kind::Image])?;
         let router = self.router()?;
-        let lent = router.lend(&record.name, &path, record.bytes).await.map_err(|failure| told(&failure))?;
         let mut request = JobRequest::new(JobKind::Mesh);
-        request.input_file_id = Some(lent.id.clone());
         request.params = params;
-        // The job is its lease's until the model is taken: a turn stopped meanwhile
-        // drops the lease (the job and its output are removed) and the lent picture.
-        let (job, lease) = router.run_job_with_progress(request, self.progress_target(call_id)).await.map_err(|failure| told(&failure))?;
-        drop(lent);
-        let [output] = job.outputs.as_slice() else {
-            tracing::warn!(outputs = job.outputs.len(), "a mesh job made other than one file");
+        // The model is written into a file of the holder's as it comes; a turn stopped
+        // meanwhile drops the request (the job ends there) and the file.
+        let mut outputs = ChatOutputs::new(self, OutputFilter::All, self.progress_target(call_id));
+        router.run_job(request, Some(input_file(&record, &path)), &mut outputs).await.map_err(|failure| told(&failure))?;
+        let Ok([(scratch, output)]) = <[_; 1]>::try_from(outputs.into_kept()) else {
+            tracing::warn!("a mesh job made other than one file");
             return Err(failed("engine_failed"));
         };
-        if output.mime_type != format.mime() {
+        if output.content_type != format.mime() {
             tracing::warn!("a mesh job made a file of other than the type asked for");
             return Err(failed("engine_failed"));
         }
-        let scratch = self.scratch()?;
-        if output.bytes > scratch.cap() {
-            return Err(failed("output_too_large"));
-        }
-        router.fetch(&output.file_id, &scratch).await.map_err(|failure| told(&failure))?;
         let stem = record.name.rsplit_once('.').map_or(record.name.as_str(), |(stem, _)| stem);
         let name = format!("{}.{}", ai_harness::text::trim_text(stem, 80), format.name());
         let kept = self.keep(scratch, &name, format.mime(), Kind::Document).await?;
-        drop(lease);
         Ok(Made::of_files(vec![kept], &[]))
     }
 }
@@ -165,7 +157,7 @@ mod tests {
 
     #[test]
     fn every_code_of_the_mesh_job_has_a_sentence_and_never_the_engines_words() {
-        for code in ["out_of_memory", "invalid_params", "image_too_large", "unreadable_image", "unsupported_media", "conversion_failed", "engine_failed", "model_down", "model_busy", "service_not_allowed", "files_full", "file_too_large", "restarted", "job_timed_out", "router_unavailable"] {
+        for code in ["out_of_memory", "invalid_params", "image_too_large", "unreadable_image", "unsupported_media", "conversion_failed", "engine_failed", "model_down", "model_busy", "service_not_allowed", "jobs_not_allowed", "output_too_large", "router_restarted", "job_timed_out", "router_unavailable"] {
             let said = failed(code);
             assert!(!said.message.contains(code) && !said.message.contains("AI-Router でできませんでした"), "{code}: {}", said.message);
         }

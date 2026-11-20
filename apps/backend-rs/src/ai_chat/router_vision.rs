@@ -18,18 +18,16 @@ pub(super) fn takes_images(state: &ServerChat, row: Option<&str>) -> bool {
     }
 }
 
-/// Whether the row or bundle `id` may take images: its abilities say so, or say
+/// Whether the row (a bundle is one) `id` may take images: its abilities say so, or say
 /// nothing (the router knows only what the admin wrote; an Ollama model says what it
 /// takes when it is asked, and a picture sent to one that does not is answered in words
 /// that say so).
 fn may_take_images(capabilities: &Capabilities, id: &str) -> bool {
     capabilities.rows_of(ServiceKind::Llm).any(|llm| llm.id == id && llm.images != Some(false) && llm.state != Reach::Down)
-        || capabilities.bundles.iter().any(|bundle| bundle.name == id && bundle.images != Some(false) && bundle.state.answers())
 }
 
 /// The model that describes: `prefer` when it may take images, else a row that is
-/// said to take them, else one that is not said not to, never one found down; else a
-/// bundle of the same.
+/// said to take them, else one that is not said not to, never one found down.
 pub(super) fn vision_model(capabilities: &Capabilities, prefer: Option<&str>) -> Option<String> {
     if let Some(prefer) = prefer.filter(|row| may_take_images(capabilities, row)) {
         return Some(prefer.to_string());
@@ -39,7 +37,6 @@ pub(super) fn vision_model(capabilities: &Capabilities, prefer: Option<&str>) ->
         .find(|row| row.images == Some(true))
         .or_else(|| rows().find(|row| row.images.is_none()))
         .map(|row| row.id.clone())
-        .or_else(|| capabilities.bundles.iter().find(|bundle| bundle.images != Some(false) && bundle.state.answers()).map(|bundle| bundle.name.clone()))
 }
 
 /// What the picture `bytes` of type `mime` shows, in the words `prompt` asks for.
@@ -62,10 +59,9 @@ pub(super) async fn describe(state: &ServerChat, uid: u32, bytes: &[u8], mime: &
 mod tests {
     use super::*;
 
-    fn capabilities(rows: Value, bundles: Value) -> Capabilities {
+    fn capabilities(rows: Value) -> Capabilities {
         let mut value = crate::services::fake_router::llm_capabilities();
         value["rows"] = rows;
-        value["bundles"] = bundles;
         serde_json::from_value(value).unwrap()
     }
 
@@ -78,13 +74,13 @@ mod tests {
             {"id": "down", "service": "ollama", "kind": "llm", "state": "down", "external": false, "images": true},
             {"id": "eyes", "service": "ollama", "kind": "llm", "state": "up", "external": false, "images": true},
         ]);
-        let capabilities = capabilities(rows, json!([]));
+        let capabilities = capabilities(rows);
         assert_eq!(vision_model(&capabilities, Some("text")).as_deref(), Some("eyes"), "the turn's row does not, another does");
-        let unsaid = self::capabilities(json!([{"id": "unsaid", "service": "ollama", "kind": "llm", "state": "up", "external": false}]), json!([]));
+        let unsaid = self::capabilities(json!([{"id": "unsaid", "service": "ollama", "kind": "llm", "state": "up", "external": false}]));
         assert_eq!(vision_model(&unsaid, Some("unsaid")).as_deref(), Some("unsaid"), "a row that is not said not to take images may");
         assert_eq!(vision_model(&capabilities, Some("eyes")).as_deref(), Some("eyes"));
         assert_eq!(vision_model(&capabilities, None).as_deref(), Some("eyes"), "not the one found down");
-        let blind = self::capabilities(json!([{"id": "text", "service": "ollama", "kind": "llm", "state": "up", "external": false, "images": false}]), json!([]));
+        let blind = self::capabilities(json!([{"id": "text", "service": "ollama", "kind": "llm", "state": "up", "external": false, "images": false}]));
         assert_eq!(vision_model(&blind, None), None);
     }
 }

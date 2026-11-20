@@ -640,7 +640,7 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         )
         // The words a camera frame left in a message, deleted.
         .route(
-            "/api/fs/ai/chat/attachments/:attachment_id/camera-words",
+            "/api/fs/ai/chat/sessions/:session_id/attachments/:attachment_id/camera-words",
             delete(ai_chat::delete_camera_words),
         )
         // Audio / video for the next message. The upload enforces its own

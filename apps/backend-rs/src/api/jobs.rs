@@ -534,7 +534,6 @@ mod tests {
             }
             let mut capabilities = crate::services::fake_router::llm_capabilities();
             capabilities["rows"] = serde_json::json!(llm.map(|reach| serde_json::json!({"id": "m", "service": "ollama", "kind": "llm", "state": reach, "external": false, "model": "m"})).into_iter().collect::<Vec<_>>());
-            capabilities["bundles"] = serde_json::json!([]);
             capabilities["services"] = serde_json::json!([{"kind": "llm", "state": llm.map_or("unavailable", |reach| reach), "rows": usize::from(llm.is_some()), "up": usize::from(llm == Some("up"))}]);
             state.liveness.set_router(RouterState::with_engines(engines).with_capabilities(serde_json::from_value(capabilities).unwrap()));
         };

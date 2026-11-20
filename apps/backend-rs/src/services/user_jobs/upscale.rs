@@ -116,16 +116,16 @@ impl Upscale {
             return Err(CANCELLED.to_string());
         }
         run.stage("sending");
-        let stored = remote.upload(&input, "input.png").await?;
-        let _ = std::fs::remove_file(&input);
         run.progress(8.0);
         let mut request = JobRequest::new(JobKind::Upscale);
-        request.input_file_id = Some(stored.id);
         request.params = serde_json::json!({"upscale_model": self.model_id});
-        let job = remote.job(request, 8.0, 86.0).await?;
-        let made = job.outputs.first().ok_or("AI-Router made no output")?;
-        run.stage("receiving");
-        remote.fetch(made, Expect::new(OutputShape::Png, MODEL_OUTPUT_MAX_BYTES), run.output()).await?;
+        let made = remote
+            .job(request, Some((&input, "input.png", "image/png")), 8.0, 86.0, |_| Some((run.output().to_path_buf(), Expect::new(OutputShape::Png, MODEL_OUTPUT_MAX_BYTES))))
+            .await;
+        let _ = std::fs::remove_file(&input);
+        if made?.outputs.is_empty() {
+            return Err("AI-Router made no output".to_string());
+        }
         run.progress(96.0);
         Ok(())
     }
@@ -206,14 +206,14 @@ mod tests {
         let (made, name) = manager.download(&job.id, 0).unwrap();
         assert_eq!(name, "up.png");
         assert!(std::fs::read(made).unwrap().starts_with(b"\x89PNG"));
-        until("the router's job and files were never taken out", || router.jobs() == 0 && router.files() == 0).await;
+        assert_eq!(router.jobs_cut(), 0, "the job ran to its end");
         let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
     }
 
-    /// A cancel deletes the router's job, takes the picture out of its store and
-    /// leaves no file; a refusal and a failure are told in words.
+    /// A cancel ends the request, which ends the router's job, and leaves no file;
+    /// a refusal and a failure are told in words.
     #[tokio::test]
-    async fn a_cancel_deletes_the_routers_job_and_a_refusal_is_told() {
+    async fn a_cancel_ends_the_routers_job_and_a_refusal_is_told() {
         let router = FakeRouter::start().await;
         router.set(Behavior { polls_to_finish: 1_000, ..Behavior::default() });
         let state = crate::api::test_support::test_state();
@@ -224,8 +224,7 @@ mod tests {
         manager.cancel(&job.id);
         until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
         assert_eq!(manager.get(&job.id, 7, false).unwrap().state, JobState::Cancelled);
-        until("the router's job and files were never taken out", || router.jobs() == 0 && router.files() == 0).await;
-        assert_eq!(router.deleted_jobs().len(), 1);
+        until("the router's job was never ended", || router.jobs_cut() == 1).await;
         assert!(!crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id).exists());
 
         router.set(Behavior { refuse_jobs: Some((400, "image_too_large")), ..Behavior::default() });
@@ -233,7 +232,6 @@ mod tests {
         until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
         let refused = manager.get(&job.id, 7, false).unwrap();
         assert_eq!((refused.state, refused.error.as_deref()), (JobState::Failed, Some("The image is too large")));
-        until("the picture was never taken out of the router", || router.files() == 0).await;
     }
 
     /// The router's PNG is what it said and nothing else: a body that is not

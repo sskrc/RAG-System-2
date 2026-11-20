@@ -11,30 +11,27 @@
 //!   job's while it runs; a tool's call takes a place among the turns' calls of the
 //!   same AI-Router token first (`Turns::router_places`), as a step of the model
 //!   does, so none of them is refused in the middle of a turn.
-//! - **The files.** AI-Router's temporary store is for the inputs and the outputs
-//!   of its jobs and transcriptions only (section 4): a tool puts the
-//!   conversation's file there just before the call ([`Lent`]), takes what was made
-//!   into the chat's own store, and removes AI-Router's copies (a job is removed
-//!   with its outputs, [`JobLease`]). A turn that is stopped drops them, which
-//!   removes them too; what removing misses runs out with the token's time there.
+//! - **The files.** AI-Router holds none (ai-chat-move-back-c8-2026-11-20.md): a
+//!   job's input goes in its request, streamed from the disk, and what it makes
+//!   comes back in the answer, written part by part into the chat's own store
+//!   (`services::router_jobs`, the one caller of jobs, which the files' jobs
+//!   share). A turn that is stopped drops the request, which ends the job there.
 //! - **What is said.** The model and the logs are told AI-Router's code alone
 //!   ([`RouterFailure`]): never its message, an address, a file's name or what
 //!   it holds.
 
-use crate::ai_chat::turns::ports::Scratch;
 use ai_contract::lease::LeaseClass;
-use ai_router_client::jobs::{Job, JobRequest, JobState};
+use crate::services::router_jobs::{self, InputFile, JobFault, JobSink};
+use ai_router_client::jobs::JobRequest;
 use ai_router_client::search::{SearchAnswer, SearchRequest};
 use ai_router_client::services::{GeneratedImage, ImageRequest, SpeechRequest, Transcription, Upload};
 use ai_router_client::{Availability, CallOptions, Capabilities, Error, Reach, RouterClient, ServiceKind};
-use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-/// How long a job is waited for, and how often its state is asked.
+/// How long a job is waited for.
 pub const JOB_TIMEOUT: Duration = Duration::from_secs(60 * 60);
-pub const JOB_POLL: Duration = Duration::from_millis(700);
 
 /// The most outputs of one job that are taken in (a separation's stems, a pair of
 /// songs and their scores).
@@ -89,6 +86,26 @@ impl RouterFailure {
         Self { code: code.to_string(), temporary }
     }
 
+    /// What a job that failed or was cut says: AI-Router's code when it is one,
+    /// else the chat's own word for it. Never AI-Router's message.
+    pub fn of_job(fault: &JobFault) -> Self {
+        match fault {
+            JobFault::Router(error) => Self::of(error),
+            JobFault::Failed { code } => {
+                let code = ai_harness::plain_code(code).unwrap_or("job_failed").to_string();
+                tracing::warn!(code = %code, "a job of AI-Router's failed");
+                // The router stopped meanwhile: another try may do.
+                Self { temporary: code == "router_restarted", code }
+            }
+            JobFault::Cancelled => Self::own("cancelled", false),
+            JobFault::TimedOut => Self::own("job_timed_out", false),
+            JobFault::TooLarge { .. } => Self::own("output_too_large", false),
+            JobFault::NotWhatItSays { .. } | JobFault::WrongSize { .. } => Self::own("unreadable_answer", false),
+            JobFault::Disk => Self::own("no_room_to_write", false),
+            JobFault::Refused(code) => Self::own(ai_harness::plain_code(code).unwrap_or("job_failed"), false),
+        }
+    }
+
     /// What the model reads: the code, and nothing of AI-Router's message.
     pub fn told(&self) -> String {
         format!("AI-Router でできませんでした ({})", self.code)
@@ -127,10 +144,10 @@ impl RouterSide {
         self.capabilities.rows.iter().any(|row| row.service == service && row.state == Reach::Up)
     }
 
-    /// Whether the token may keep files in AI-Router's temporary store, which the
-    /// inputs and the outputs of its jobs and transcriptions go through.
-    pub fn keeps_files(&self) -> bool {
-        self.capabilities.token.files_bytes > 0
+    /// Whether the token may ask for jobs (`POST /v1/jobs`: a song, a video, a 3D
+    /// model, an upscale, a separation).
+    pub fn runs_jobs(&self) -> bool {
+        self.capabilities.token.jobs
     }
 
     /// A place among the calls of the token in the turn's class, waited for. A turn
@@ -144,22 +161,12 @@ impl RouterSide {
         CallOptions::class(self.class)
     }
 
-    /// The file at `path` (`bytes` long, the conversation's) put in AI-Router's
-    /// temporary store as `name`, streamed from the disk: it is removed there when
-    /// the [`Lent`] is dropped.
-    pub async fn lend(&self, name: &str, path: &Path, bytes: u64) -> Result<Lent, RouterFailure> {
-        let file = tokio::fs::File::open(path).await.map_err(|_| RouterFailure::own("file_unreadable", false))?;
-        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::new(file));
-        let stored = self.client.upload_file_body(name, bytes, body).await.map_err(|error| RouterFailure::of(&error))?;
-        Ok(Lent { client: self.client.clone(), id: stored.id })
-    }
-
-    /// The transcription of a file put in AI-Router's store (`POST
+    /// The transcription of a recording given as its bytes (`POST
     /// /v1/audio/transcriptions`), with the times of its parts. AI-Router keeps
     /// what it made of the same content and does not make it again.
-    pub async fn transcribe(&self, file: &Lent) -> Result<Transcription, RouterFailure> {
+    pub async fn transcribe(&self, name: &str, bytes: Vec<u8>) -> Result<Transcription, RouterFailure> {
         let _place = self.place().await;
-        self.client.transcribe(Upload::stored(&file.id), None, &self.options()).await.map_err(|error| RouterFailure::of(&error))
+        self.client.transcribe(Upload::bytes(name, bytes), None, &self.options()).await.map_err(|error| RouterFailure::of(&error))
     }
 
     /// Pictures made from `request` (`POST /v1/images/generations`), as their PNG
@@ -173,8 +180,6 @@ impl RouterSide {
             .map(|picture| match picture {
                 GeneratedImage::Png(bytes) if bytes.len() <= PICTURE_MAX_BYTES => Ok(bytes),
                 GeneratedImage::Png(_) => Err(RouterFailure::own("picture_too_large", false)),
-                // Not asked for (`keep` is false): a file of AI-Router's the chat does not take.
-                GeneratedImage::Stored(_) => Err(RouterFailure::own("unreadable_answer", false)),
             })
             .collect()
     }
@@ -193,79 +198,13 @@ impl RouterSide {
 
     /// A job (`POST /v1/jobs`) asked for in the turn's class and waited for until
     /// it is done, or [`JOB_TIMEOUT`]. Its place is held while it runs: AI-Router
-    /// counts a running job among the token's calls. What it made is AI-Router's
-    /// until the [`JobLease`] is dropped, which removes the job and its outputs.
-    pub async fn run_job(&self, request: JobRequest) -> Result<(Job, JobLease), RouterFailure> {
-        self.run_job_with_progress(request, None).await
-    }
-
-    pub async fn run_job_with_progress(
-        &self,
-        mut request: JobRequest,
-        progress: Option<(&tokio::sync::mpsc::Sender<serde_json::Value>, &str)>,
-    ) -> Result<(Job, JobLease), RouterFailure> {
+    /// counts a running job among the token's calls. `input` goes in the request
+    /// and what the job makes is written where `sink` says (`services::router_jobs`);
+    /// a turn that is stopped drops the request, which ends the job.
+    pub async fn run_job(&self, mut request: JobRequest, input: Option<InputFile<'_>>, sink: &mut impl JobSink) -> Result<router_jobs::Finished, RouterFailure> {
         request.class = Some(self.class);
         let _place = self.place().await;
-        let job = self.client.create_job(&request).await.map_err(|error| RouterFailure::of(&error))?;
-        let lease = JobLease { client: self.client.clone(), id: job.id.clone() };
-        let started = Instant::now();
-        let mut job = job;
-        let mut last_progress: Option<String> = None;
-        loop {
-            if let Some((tx, call_id)) = progress {
-                if let Some(msg) = format_job_progress(&job) {
-                    if last_progress.as_deref() != Some(msg.as_str()) {
-                        last_progress = Some(msg.clone());
-                        let _ = tx.try_send(serde_json::json!({
-                            "type": "tool_progress",
-                            "call_id": call_id,
-                            "message": msg,
-                        }));
-                    }
-                }
-            }
-            match job.state {
-                JobState::Done => return Ok((job, lease)),
-                JobState::Failed => {
-                    let code = job.error.as_ref().and_then(|error| ai_harness::plain_code(&error.code)).unwrap_or("job_failed").to_string();
-                    tracing::warn!(code = %code, "a job of AI-Router's failed");
-                    return Err(RouterFailure::own(&code, false));
-                }
-                JobState::Queued | JobState::Running => {}
-            }
-            if started.elapsed() > JOB_TIMEOUT {
-                return Err(RouterFailure::own("job_timed_out", false));
-            }
-            tokio::time::sleep(JOB_POLL).await;
-            job = match self.client.job(&lease.id).await {
-                Ok(job) => job,
-                // AI-Router away for a moment: asked again at the next poll.
-                Err(error) if error.is_temporary() => continue,
-                Err(error) => return Err(RouterFailure::of(&error)),
-            };
-        }
-    }
-
-    /// AI-Router's file `id` (a job's output) written into `scratch`, streamed,
-    /// and refused past the scratch's room.
-    pub async fn fetch(&self, id: &str, scratch: &Scratch) -> Result<u64, RouterFailure> {
-        use tokio::io::AsyncWriteExt;
-        let mut response = self.client.file_content_response(id).await.map_err(|error| RouterFailure::of(&error))?;
-        if response.content_length().is_some_and(|length| length > scratch.cap()) {
-            return Err(RouterFailure::own("output_too_large", false));
-        }
-        let file = ai_chat_base::converter::create_output(scratch.path()).map_err(|_| RouterFailure::own("no_room_to_write", false))?;
-        let mut file = tokio::fs::File::from_std(file);
-        let mut written = 0u64;
-        while let Some(chunk) = response.chunk().await.map_err(|_| RouterFailure::own("router_unavailable", true))? {
-            written += chunk.len() as u64;
-            if written > scratch.cap() {
-                return Err(RouterFailure::own("output_too_large", false));
-            }
-            file.write_all(&chunk).await.map_err(|_| RouterFailure::own("no_room_to_write", false))?;
-        }
-        file.flush().await.map_err(|_| RouterFailure::own("no_room_to_write", false))?;
-        Ok(written)
+        router_jobs::run(&self.client, &request, input, sink, JOB_TIMEOUT, None).await.map_err(|fault| RouterFailure::of_job(&fault))
     }
 }
 
@@ -277,93 +216,44 @@ impl ai_harness::RouterSearch for RouterSide {
     }
 }
 
-/// A file of the conversation's put in AI-Router's temporary store for one call:
-/// removed there when dropped, whether the call ended, failed or was stopped.
-pub struct Lent {
-    client: RouterClient,
-    pub id: String,
-}
-
-impl Drop for Lent {
-    fn drop(&mut self) {
-        let (client, id) = (self.client.clone(), std::mem::take(&mut self.id));
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move {
-                if let Err(error) = client.delete_file(&id).await {
-                    tracing::debug!(status = error.status(), code = error.code(), "a file lent to AI-Router was not removed there (it runs out)");
-                }
-            });
-        }
-    }
-}
-
-/// Formats `Job` state, `progress` (0.0..=1.0), and `stage` into a `tool_progress`
-/// message understood by `chat-ui` (`"42%"`, `"42% 生成中"`, or `"待機中"`).
-pub fn format_job_progress(job: &Job) -> Option<String> {
-    let stage = job.stage.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    match job.state {
+/// What a job's state is said as on a tool's line (`tool_progress`): the router's
+/// stage when it names one, else the state in words, and the percent while it runs.
+pub fn job_progress_line(update: &router_jobs::Progress) -> Option<String> {
+    use router_jobs::JobState;
+    let stage = update.stage.as_deref().map(str::trim).filter(|stage| !stage.is_empty());
+    match update.state {
         JobState::Queued => Some(stage.unwrap_or("待機中").to_string()),
-        JobState::Running => {
-            if let Some(p) = job.progress.filter(|p| p.is_finite()) {
-                let pct = (p.clamp(0.0, 1.0) * 100.0).round() as u32;
+        JobState::Loading => Some(stage.unwrap_or("読み込み中").to_string()),
+        JobState::Running => match update.fraction.filter(|fraction| fraction.is_finite()) {
+            Some(fraction) => {
+                let percent = (fraction.clamp(0.0, 1.0) * 100.0).round() as u32;
                 Some(match stage {
-                    Some(s) => format!("{pct}% {s}"),
-                    None => format!("{pct}%"),
+                    Some(stage) => format!("{percent}% {stage}"),
+                    None => format!("{percent}%"),
                 })
-            } else {
-                stage.map(str::to_string)
             }
-        }
-        JobState::Done | JobState::Failed => None,
-    }
-}
-
-/// A job of AI-Router's a tool asked for: stopped (when it runs) and removed with
-/// what it made when dropped, so a turn that was stopped leaves no engine busy
-/// with what nobody waits for, and AI-Router keeps none of its outputs.
-pub struct JobLease {
-    client: RouterClient,
-    id: String,
-}
-
-impl Drop for JobLease {
-    fn drop(&mut self) {
-        let (client, id) = (self.client.clone(), std::mem::take(&mut self.id));
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move {
-                if let Err(error) = client.delete_job(&id).await {
-                    tracing::debug!(status = error.status(), code = error.code(), "a job of AI-Router's was not removed (its outputs run out)");
-                }
-            });
-        }
+            None => stage.map(str::to_string),
+        },
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ai_router_client::jobs::JobKind;
 
+    /// What a job that did not end well says is AI-Router's code when it is
+    /// one, and the chat's own word when it is not; the router stopping is the
+    /// one a second try may mend.
     #[test]
-    fn format_job_progress_handles_percent_and_stage() {
-        let base = Job {
-            id: "j1".into(),
-            kind: JobKind::Video,
-            state: JobState::Queued,
-            progress: None,
-            stage: None,
-            error: None,
-            outputs: Vec::new(),
-            warnings: Vec::new(),
-            created_at: 0,
-            expires_at: 0,
+    fn a_job_that_did_not_end_well_says_a_code() {
+        let said = |fault: JobFault| {
+            let failure = RouterFailure::of_job(&fault);
+            (failure.code, failure.temporary)
         };
-        assert_eq!(format_job_progress(&base).as_deref(), Some("待機中"));
-        let running = Job { state: JobState::Running, progress: Some(0.426), stage: Some("生成中".into()), ..base.clone() };
-        assert_eq!(format_job_progress(&running).as_deref(), Some("43% 生成中"));
-        let running_no_stage = Job { state: JobState::Running, progress: Some(1.0), stage: None, ..base.clone() };
-        assert_eq!(format_job_progress(&running_no_stage).as_deref(), Some("100%"));
-        let done = Job { state: JobState::Done, progress: Some(1.0), ..base };
-        assert_eq!(format_job_progress(&done), None);
+        assert_eq!(said(JobFault::Failed { code: "engine_failed".into() }), ("engine_failed".to_string(), false));
+        assert_eq!(said(JobFault::Failed { code: "router_restarted".into() }), ("router_restarted".to_string(), true));
+        assert_eq!(said(JobFault::Failed { code: "has an address http://x/".into() }), ("job_failed".to_string(), false));
+        assert_eq!(said(JobFault::TooLarge { name: "a.wav".into() }).0, "output_too_large");
+        assert_eq!(said(JobFault::TimedOut).0, "job_timed_out");
     }
 }

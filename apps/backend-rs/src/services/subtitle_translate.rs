@@ -893,8 +893,7 @@ mod tests {
         let router = |a: &str, b: &str| {
             let mut value = crate::services::fake_router::llm_capabilities();
             let row = |id: &str, reach: &str| json!({"id": id, "service": "ollama", "kind": "llm", "state": reach, "external": false, "model": id});
-            value["rows"] = json!([row("a", a), row("b", b)]);
-            value["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 1, "external": false}]);
+            value["rows"] = json!([row("a", a), row("b", b), row("pair", "up")]);
             state.app.liveness.set_router(crate::services::ai_router::RouterState::answered("http://router.test", serde_json::from_value(value).unwrap()));
         };
         let assign = |assignments: AiAssignments| {
@@ -911,7 +910,7 @@ mod tests {
         assign(AiAssignments { subtitle_translation: Some(vec!["gone".into()]), chat: Some("b".into()), ..Default::default() });
         assert_eq!(models(), ["b"], "an id the router lacks falls back to the chat's");
         assign(AiAssignments { subtitle_translation: Some(vec!["pair".into(), "a".into()]), ..Default::default() });
-        assert_eq!(models(), ["pair", "a"], "a bundle may be assigned, in the saved order");
+        assert_eq!(models(), ["pair", "a"], "a bundle (a row to a caller) may be assigned, in the saved order");
         assert_eq!(translation_model(&state.app).as_deref(), Some("pair"));
         assign(AiAssignments { subtitle_translation: Some(vec!["a".into(), "b".into()]), ..Default::default() });
         router("down", "up");

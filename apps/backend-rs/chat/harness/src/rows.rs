@@ -58,9 +58,6 @@ pub struct RouterLink {
     /// here for a place rather than being refused by AI-Router in the middle of
     /// a turn. Shared by every turn of that AI-Router token.
     pub calls: Arc<tokio::sync::Semaphore>,
-    /// The rows (not the bundles) the bound token may name: a turn on one of
-    /// them can be held to it (`TurnModels::follow_on`, `RowClient`).
-    pub named_rows: HashSet<String>,
     /// How long a step may go without a byte from AI-Router before it is given
     /// up (`router_call::ROUTER_IDLE`).
     pub idle: Duration,
@@ -69,7 +66,7 @@ pub struct RouterLink {
 impl std::fmt::Debug for RouterLink {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // The end user's name is not logged.
-        f.debug_struct("RouterLink").field("class", &self.class).field("calls", &self.calls.available_permits()).field("named_rows", &self.named_rows.len()).field("idle", &self.idle).finish()
+        f.debug_struct("RouterLink").field("class", &self.class).field("calls", &self.calls.available_permits()).field("idle", &self.idle).finish()
     }
 }
 
@@ -100,8 +97,6 @@ pub struct ModelRow {
     pub up: bool,
     /// Whether the model calls tools, as its server says; `None`: not known.
     pub tools: Option<bool>,
-    /// An AI-Router bundle: AI-Router chooses which of its rows answers.
-    pub bundle: bool,
     pub via: Via,
 }
 
@@ -119,7 +114,7 @@ impl ModelRow {
     pub fn direct(connection: &str, name: &str, mut wire: LlmRow, confirm_reads: bool) -> Self {
         let id = Self::key(connection, name);
         wire.id = id.clone();
-        Self { id, name: name.to_string(), label: name.to_string(), connection: connection.to_string(), wire, confirm_reads, external: true, up: true, tools: None, bundle: false, via: Via::Direct }
+        Self { id, name: name.to_string(), label: name.to_string(), connection: connection.to_string(), wire, confirm_reads, external: true, up: true, tools: None, via: Via::Direct }
     }
 
     pub fn router_link(&self) -> Option<&Arc<RouterLink>> {
@@ -142,10 +137,6 @@ pub struct CardRow {
     pub id: String,
     pub label: String,
     pub confirm_reads: bool,
-    /// Whether the turn's later steps go to that row: not on a bundle that may
-    /// reach a hosted API the turn is not held to (`TurnModels::may_move`), where
-    /// "always allow" lets no read through.
-    pub fixed: bool,
 }
 
 /// The row whose key is `id` (`ModelRow::key`), if the turn's rows have it:
@@ -185,7 +176,7 @@ mod tests {
     fn a_rows_key_and_its_users_name_are_not_in_its_debug() {
         let mut wire = crate::testing::wire_row("r", llm_wire::llm::LlmProvider::Anthropic, "http://127.0.0.1:8700", "r");
         wire.api_key = Some("air_secret-key".to_string());
-        let link = Arc::new(RouterLink { end_user: Some("alice-secret".to_string()), class: LeaseClass::Interactive, calls: Arc::new(tokio::sync::Semaphore::new(2)), named_rows: HashSet::new(), idle: crate::router_call::ROUTER_IDLE });
+        let link = Arc::new(RouterLink { end_user: Some("alice-secret".to_string()), class: LeaseClass::Interactive, calls: Arc::new(tokio::sync::Semaphore::new(2)), idle: crate::router_call::ROUTER_IDLE });
         let row = ModelRow { via: Via::Router(link), ..ModelRow::direct("router", "r", wire, true) };
         let shown = format!("{row:?}");
         assert!(!shown.contains("air_secret-key") && !shown.contains("alice-secret"), "{shown}");

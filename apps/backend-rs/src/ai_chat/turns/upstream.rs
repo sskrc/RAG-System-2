@@ -30,7 +30,7 @@ use ai_contract::ai_services::ServiceKind;
 use ai_contract::lease::LeaseClass;
 use ai_harness::capabilities::RowState;
 use ai_harness::{ModelRow, RouterLink, Via, ROUTER_IDLE};
-use ai_router_client::{Availability, Capabilities, Reach, RouterClient};
+use ai_router_client::{Capabilities, Reach, RouterClient};
 use llm_wire::llm::{LlmProvider, LlmRow};
 use std::sync::Arc;
 
@@ -206,31 +206,26 @@ pub struct Offers {
     pub tools: Option<bool>,
 }
 
-/// One of AI-Router's models a turn may name: an LLM row that has a model, or a
-/// bundle the token may use, as AI-Router said.
+/// One of AI-Router's models a turn may name: an LLM row that has a model (a
+/// bundle of its rows is one of them), as AI-Router said.
 #[derive(Debug, Clone)]
 pub struct RouterEntry<'a> {
-    /// AI-Router's id of the row, or the bundle's name: what a turn names it by.
+    /// AI-Router's id of the row (a bundle's: its name): what a turn names it by.
     pub id: &'a str,
-    /// The label AI-Router's administrator gave it (a bundle's is its name when none).
+    /// The label AI-Router's administrator gave it.
     pub label: Option<&'a str>,
-    /// The row's model, as AI-Router names it (none for a bundle).
-    pub model: Option<&'a str>,
-    pub bundle: bool,
     pub state: RowState,
     pub external: bool,
     pub offers: Offers,
 }
 
-/// AI-Router's LLM rows (those with a model) and bundles (those the token may use)
-/// in `capabilities`: the one reading of them, for a turn's rows
+/// AI-Router's LLM rows (those with a model; a bundle is one) in `capabilities`:
+/// the one reading of them, for a turn's rows
 /// ([`rows_of_capabilities`]) and for `/v1/capabilities`.
 pub fn router_entries(capabilities: &Capabilities) -> Vec<RouterEntry<'_>> {
     let rows = capabilities.rows_of(ServiceKind::Llm).filter(|row| row.model.is_some()).map(|row| RouterEntry {
         id: &row.id,
         label: row.label.as_deref(),
-        model: row.model.as_deref(),
-        bundle: false,
         state: match row.state {
             Reach::Up => RowState::Up,
             Reach::Down => RowState::Down,
@@ -239,33 +234,15 @@ pub fn router_entries(capabilities: &Capabilities) -> Vec<RouterEntry<'_>> {
         external: row.external,
         offers: Offers { context_length: row.context_length, images: row.images, thinking: row.thinking, thinking_levels: row.thinking_levels.clone(), tools: row.tools },
     });
-    let bundles = capabilities.bundles.iter().filter_map(|bundle| {
-        let state = match bundle.state {
-            Availability::Up => RowState::Up,
-            Availability::Down => RowState::Down,
-            Availability::Unknown => RowState::Unknown,
-            Availability::Unavailable => return None,
-        };
-        Some(RouterEntry {
-            id: &bundle.name,
-            label: Some(&bundle.label),
-            model: None,
-            bundle: true,
-            state,
-            external: bundle.external,
-            offers: Offers { context_length: bundle.context_length, images: bundle.images, thinking: bundle.thinking, thinking_levels: bundle.thinking_levels.clone(), tools: bundle.tools },
-        })
-    });
-    rows.chain(bundles).collect()
+    rows.collect()
 }
 
-/// AI-Router's LLM rows and bundles ([`router_entries`]), called at `router_url`
+/// AI-Router's LLM rows ([`router_entries`]), called at `router_url`
 /// with `token`; the turn's calls take a place among `places`. One that is not
 /// found down answers (not asked yet is tried: AI-Router decides).
 pub fn rows_of_capabilities(capabilities: &Capabilities, connection: &Connection, router_url: &str, token: &RouterToken, ask: &TurnAsk<'_>, places: Arc<tokio::sync::Semaphore>) -> Vec<ModelRow> {
     let entries = router_entries(capabilities);
-    let named_rows = entries.iter().filter(|entry| !entry.bundle).map(|entry| entry.id.to_string()).collect();
-    let link = Arc::new(RouterLink { end_user: ask.end_user.map(str::to_string), class: ask.class, calls: places, named_rows, idle: ROUTER_IDLE });
+    let link = Arc::new(RouterLink { end_user: ask.end_user.map(str::to_string), class: ask.class, calls: places, idle: ROUTER_IDLE });
     entries
         .into_iter()
         .map(|entry| {
@@ -295,7 +272,6 @@ pub fn rows_of_capabilities(capabilities: &Capabilities, connection: &Connection
                 external: entry.external,
                 up: entry.state != RowState::Down,
                 tools: offers.tools,
-                bundle: entry.bundle,
                 via: Via::Router(link.clone()),
             }
         })
@@ -311,25 +287,21 @@ mod tests {
         serde_json::from_value(serde_json::json!({
             "router": {"version": "0.2.0"},
             "token": {"id": "t", "name": "chat", "default_class": "interactive", "max_class": "user_job", "classes": ["user_job", "batch"],
-                      "concurrency": {"interactive": 4, "user_job": 2, "batch": 1}, "rate_per_minute": 600, "external_providers": true, "files_bytes": 0, "files_ttl_seconds": 3600},
+                      "concurrency": {"interactive": 4, "user_job": 2, "batch": 1}, "rate_per_minute": 600, "external_providers": true, "jobs": false, "memo": false},
             "rows": [
                 {"id": "gemma", "service": "ollama", "kind": "llm", "state": "up", "external": false, "model": "gemma3", "label": "Gemma", "context_length": 8192, "images": true, "thinking": "toggle", "thinking_levels": ["low"], "tools": true},
                 {"id": "cloud", "service": "anthropic", "kind": "llm", "state": "down", "external": true, "model": "claude-x"},
                 {"id": "empty", "service": "ollama", "kind": "llm", "state": "up", "external": false},
-                {"id": "ocr", "service": "yomitoku", "kind": "ocr", "state": "up", "external": false}
-            ],
-            "bundles": [
-                {"name": "pool", "label": "Pool", "state": "unknown", "rows": 2, "up": 0, "external": true, "context_length": 4096},
-                {"name": "gone", "label": "gone", "state": "unavailable", "rows": 0, "up": 0, "external": false}
+                {"id": "ocr", "service": "yomitoku", "kind": "ocr", "state": "up", "external": false},
+                {"id": "pool", "service": "ollama", "kind": "llm", "state": "unknown", "external": true, "model": "gemma3", "label": "Pool", "context_length": 4096}
             ]
         }))
         .unwrap()
     }
 
-    /// AI-Router's rows are its LLM rows with a model and its bundles the token
-    /// may use, each with what AI-Router says of it, called at AI-Router in
-    /// Anthropic's form with the bound token, the rows the token may name kept
-    /// for holding a turn to one.
+    /// AI-Router's rows are its LLM rows with a model (a bundle is one), each with
+    /// what AI-Router says of it, called at AI-Router in Anthropic's form with the
+    /// bound token.
     #[test]
     fn ai_routers_rows_are_what_its_capabilities_say() {
         let connection = Connection { name: "router".to_string(), confirm_reads: true, reach: ConnectionReach::Router };
@@ -337,14 +309,13 @@ mod tests {
         let record = Caller { id: "t".to_string(), end_user: "alice".to_string(), policy: Default::default(), router_token: Some(token.clone()), router_url: Some("http://127.0.0.1:8700".to_string()) };
         let ask = TurnAsk { token: &record, end_user: Some("alice"), class: LeaseClass::Interactive };
         let rows = rows_of_capabilities(&capabilities(), &connection, "http://127.0.0.1:8700", &token, &ask, Arc::new(tokio::sync::Semaphore::new(2)));
-        assert_eq!(rows.iter().map(|row| (row.id.as_str(), row.name.as_str(), row.bundle, row.up, row.external)).collect::<Vec<_>>(), [("router/gemma", "gemma", false, true, false), ("router/cloud", "cloud", false, false, true), ("router/pool", "pool", true, true, true)]);
+        assert_eq!(rows.iter().map(|row| (row.id.as_str(), row.name.as_str(), row.up, row.external)).collect::<Vec<_>>(), [("router/gemma", "gemma", true, false), ("router/cloud", "cloud", false, true), ("router/pool", "pool", true, true)]);
         let gemma = &rows[0];
         assert_eq!((gemma.label.as_str(), gemma.wire.model.as_str(), gemma.wire.provider, gemma.wire.url.as_str()), ("Gemma", "gemma", LlmProvider::Anthropic, "http://127.0.0.1:8700"));
         assert_eq!((gemma.wire.context_length, gemma.wire.images, gemma.tools, gemma.wire.thinking_levels.len()), (Some(8192), Some(true), Some(true), 1));
         assert_eq!((gemma.wire.api_key.as_deref(), gemma.confirm_reads, gemma.connection.as_str()), (Some("air_bound"), true, "router"));
         assert_eq!(rows[1].label, "cloud", "no label: its name, never the upstream's (claude-x)");
         let link = gemma.router_link().unwrap();
-        assert_eq!(link.named_rows.iter().cloned().collect::<std::collections::BTreeSet<_>>(), ["cloud".to_string(), "gemma".to_string()].into(), "the rows, not the bundles");
         assert_eq!((link.end_user.as_deref(), link.class), (Some("alice"), LeaseClass::Interactive));
     }
 }

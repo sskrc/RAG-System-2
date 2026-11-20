@@ -1070,9 +1070,9 @@ mod tests {
                 "router": {"version": "0.1.0"},
                 "token": {"id": "t", "name": "rag-system", "default_class": "interactive", "max_class": "batch",
                           "classes": ["interactive", "user_job", "batch"], "concurrency": {"interactive": 4, "user_job": 2, "batch": 2},
-                          "rate_per_minute": 600, "external_providers": false, "files_bytes": 1, "files_ttl_seconds": 3600},
+                          "rate_per_minute": 600, "external_providers": false, "jobs": true, "memo": false},
                 "services": [{"kind": "upscale", "state": upscale, "rows": 1, "up": usize::from(upscale == "up")}],
-                "rows": [], "bundles": []
+                "rows": []
             }))
             .unwrap()
         };

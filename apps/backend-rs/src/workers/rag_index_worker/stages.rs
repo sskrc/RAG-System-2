@@ -220,7 +220,7 @@ mod tests {
     }
 
     /// The caption model is the first the assignment names that the router has,
-    /// up and reading images (a row or a bundle, named as saved); an old id the
+    /// up and reading images (a row, a bundle too, named as saved); an old id the
     /// router lacks is passed over, and none left is the default.
     #[test]
     fn the_caption_model_is_one_the_assignment_names_and_the_router_has() {
@@ -228,7 +228,8 @@ mod tests {
             let mut answer = capabilities(&[("llm", "gemma", Some("gemma4:e4b")), ("llm", "text-only", None)]);
             answer["rows"][0]["state"] = json!(state);
             answer["rows"][1]["images"] = json!(images);
-            answer["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 2, "external": false, "images": true}]);
+            // A bundle of rows is one row to a caller.
+            answer["rows"].as_array_mut().unwrap().push(json!({"id": "pair", "service": "ollama", "kind": "llm", "state": "up", "external": false, "model": "gemma4:e4b", "label": "Pair", "images": true}));
             answer
         };
         assert_eq!(what(stage_work(&flags(rows("up", true), Some(&["gemma"])), Stage::Caption)), "model gemma");
@@ -243,6 +244,7 @@ mod tests {
         let mut hosted = rows("up", true);
         hosted["rows"][0]["external"] = json!(true);
         hosted["rows"][1]["external"] = json!(true);
+        hosted["rows"][2]["external"] = json!(true);
         assert_eq!(what(stage_work(&flags(hosted, None), Stage::Caption)), "down", "only hosted APIs and none assigned: the captions wait");
         assert_eq!(active_caption(&flags(rows("up", true), Some(&["gemma"])), "gemma").map(|active| (active.row, active.model, active.external)), Some(("gemma".to_string(), "gemma4:e4b".to_string(), false)));
     }

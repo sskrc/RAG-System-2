@@ -647,14 +647,14 @@ mod tests {
         let capabilities: ai_router_client::Capabilities = serde_json::from_value(serde_json::json!({
             "router": {"version": "0.2.0"},
             "token": {"id": "t", "name": "chat", "default_class": "interactive", "max_class": "interactive", "classes": ["interactive"],
-                      "concurrency": {"interactive": 1, "user_job": 1, "batch": 1}, "rate_per_minute": 60, "external_providers": false, "files_bytes": 0, "files_ttl_seconds": 60},
+                      "concurrency": {"interactive": 1, "user_job": 1, "batch": 1}, "rate_per_minute": 60, "external_providers": false, "jobs": false, "memo": false},
             "services": [{"kind": "whisper", "state": "up", "rows": 1, "up": 1}, {"kind": "music", "state": "down", "rows": 1, "up": 0}, {"kind": "search", "state": "unknown", "rows": 0, "up": 0}],
-            "rows": [], "bundles": [], "tools": {"providers": {}}
+            "rows": [], "tools": {"providers": {}}
         }))
         .unwrap();
         let client = ai_router_client::RouterClient::of(&reqwest::Client::new(), "http://127.0.0.1:1", "air_x").unwrap();
         let router = RouterSide::new(client, Arc::new(capabilities), Arc::new(tokio::sync::Semaphore::new(1)), ai_contract::lease::LeaseClass::Interactive);
-        assert!(!router.keeps_files());
+        assert!(!router.runs_jobs());
         let reach = ChatReach { deployment: Arc::default(), router: Some(Arc::new(router)) };
         assert_eq!(reach.router_service(ServiceKind::Whisper), Some(true));
         assert_eq!(reach.router_service(ServiceKind::Search), Some(false), "not asked yet by AI-Router is not offered");

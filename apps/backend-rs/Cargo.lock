@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "ai-contract"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -160,14 +160,16 @@ dependencies = [
 
 [[package]]
 name = "ai-router-client"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ai-contract",
  "base64 0.22.1",
  "bytes",
+ "futures-util",
  "reqwest",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1883,7 +1885,7 @@ checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 
 [[package]]
 name = "llm-wire"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ai-contract",
  "base64 0.22.1",

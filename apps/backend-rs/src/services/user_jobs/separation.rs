@@ -211,32 +211,34 @@ impl Separation {
             return Err("the sound is longer than its file said".to_string());
         }
         run.stage("sending");
-        let stored = remote.upload(&flac, "input.flac").await?;
-        let _ = std::fs::remove_file(&flac);
         run.progress(10.0);
         let mut request = JobRequest::new(JobKind::Separation);
-        request.input_file_id = Some(stored.id);
         request.params = serde_json::json!({"separation_model": self.model, "stems": self.stems});
-        let job = remote.job(request, 10.0, 85.0).await?;
-        for warning in &job.warnings {
-            run.warn(warning);
-        }
-        run.stage("receiving");
         let raw: Vec<PathBuf> = (0..self.stems.len()).map(|at| run.dir().join(format!("stem-{at}.raw"))).collect();
         // A stem is as long as the sound the router was given, in 16 bit
         // (a WAV, or FLAC), and may come back in more.
         let wav_bytes = (self.duration * WAV_BYTES_PER_SECOND as f64) as u64 + WAV_BYTES_PER_SECOND;
         let expect = Expect::new(OutputShape::Audio, separation_stem_max_bytes(wav_bytes));
-        for (stem, to) in self.stems.iter().zip(&raw) {
-            // A stem's file is named for it (`vocals.wav`, `vocals.flac`).
-            let output = job
-                .outputs
-                .iter()
-                .find(|output| output.name.rsplit_once('.').map_or(output.name.as_str(), |(name, _)| name) == stem)
-                .ok_or_else(|| format!("the engine did not make the stem {stem}"))?;
-            remote.fetch(output, expect, to).await?;
+        let made = remote
+            .job(request, Some((&flac, "input.flac", "audio/flac")), 10.0, 85.0, |head| {
+                // A stem's file is named for it (`vocals.wav`, `vocals.flac`).
+                let stem = head.name.rsplit_once('.').map_or(head.name.as_str(), |(name, _)| name);
+                self.stems.iter().position(|wanted| wanted == stem).map(|at| (raw[at].clone(), expect))
+            })
+            .await;
+        let _ = std::fs::remove_file(&flac);
+        let made = made?;
+        for warning in &made.warnings {
+            run.warn(warning);
         }
-        remote.clear().await;
+        for stem in &self.stems {
+            if !made.outputs.iter().any(|output| output.head.name.rsplit_once('.').map_or(output.head.name.as_str(), |(name, _)| name) == stem) {
+                for output in &made.outputs {
+                    let _ = std::fs::remove_file(&output.path);
+                }
+                return Err(format!("the engine did not make the stem {stem}"));
+            }
+        }
         run.stage("converting");
         for (at, (from, to)) in raw.iter().zip(run.outputs()).enumerate() {
             self.write_stem(run, from, to).await?;
@@ -414,12 +416,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(pool);
     }
 
+    /// The job ran to its end: the request was not cut.
     async fn until_gone(router: &FakeRouter) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while router.jobs() != 0 || router.files() != 0 {
-            assert!(std::time::Instant::now() < deadline, "the router's job and files were never taken out");
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
+        assert_eq!(router.jobs_cut(), 0, "the router's job was cut");
     }
 
     /// mp3 and wav stems are what they say too.
@@ -536,10 +535,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(pool);
     }
 
-    /// A cancel deletes the router's job, takes the input out of its store and
-    /// writes nothing beside the source.
+    /// A cancel ends the request, which ends the router's job, and writes nothing
+    /// beside the source.
     #[tokio::test]
-    async fn a_cancel_deletes_the_routers_job() {
+    async fn a_cancel_ends_the_routers_job() {
         if !crate::common::converter::installed("ffmpeg") {
             crate::common::converter::skipped("no ffmpeg");
             return;
@@ -554,8 +553,11 @@ mod tests {
         }
         state.user_jobs.cancel(&job.id);
         assert_eq!(ended(&state, &job).await.state, JobState::Cancelled);
-        until_gone(&router).await;
-        assert_eq!(router.deleted_jobs().len(), 1);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while router.jobs_cut() != 1 {
+            assert!(std::time::Instant::now() < deadline, "the router's job was never ended");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
         assert!(state.metadata.lookup(folder, "song (ボーカル).flac").unwrap().is_none(), "nothing was written");
         let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
         let _ = std::fs::remove_dir_all(pool);

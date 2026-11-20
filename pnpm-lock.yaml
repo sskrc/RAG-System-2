@@ -16,7 +16,7 @@ overrides:
   bittorrent-tracker>ws: ^8.21.0
   '@thaunknown/simple-websocket>ws': ^8.21.0
   socks>ip-address: ^10.7.1
-  '@sskrc/ai-router-types': file:vendor/ai-router-packages/sskrc-ai-router-types-0.5.0.tgz
+  '@sskrc/ai-router-types': file:vendor/ai-router-packages/sskrc-ai-router-types-0.6.0.tgz
 
 importers:
 
@@ -58,8 +58,8 @@ importers:
         specifier: npm:@jsr/sevenc-nanashi__valuetree-ts@0.2.1
         version: '@jsr/sevenc-nanashi__valuetree-ts@0.2.1'
       '@sskrc/ai-router-types':
-        specifier: file:../../vendor/ai-router-packages/sskrc-ai-router-types-0.5.0.tgz
-        version: file:vendor/ai-router-packages/sskrc-ai-router-types-0.5.0.tgz
+        specifier: file:../../vendor/ai-router-packages/sskrc-ai-router-types-0.6.0.tgz
+        version: file:vendor/ai-router-packages/sskrc-ai-router-types-0.6.0.tgz
       '@theprogrammingiantpanda/xcfreader':
         specifier: ^1.1.0
         version: 1.1.0(pngjs@7.0.0)
@@ -1300,9 +1300,9 @@ packages:
     resolution: {integrity: sha512-t09vSN3MdfsyCHoFcTRCH/iUtG7OJ0CsjzB8cjAmKc/va/kIgeDI/TxsigdncE/4be734m0cvIYwNaV4i2XqAw==}
     engines: {node: '>=10'}
 
-  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.5.0.tgz':
-    resolution: {integrity: sha512-1+Rkl7WffSqMODz+oDsQ0HN3+D7szvjHdlp6aVQuN8ojGrnLJ0NtJuHgspqyqbyPuvNNXSbsJWdJ1GEn5WyWrQ==, tarball: file:vendor/ai-router-packages/sskrc-ai-router-types-0.5.0.tgz}
-    version: 0.5.0
+  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.6.0.tgz':
+    resolution: {integrity: sha512-wAbs/Rci027RJUpRxWCGOxZwbZ/I41hXHg1D3L2BRLrcU8bk92JoIPDuU8TQGilMI39FAc/t3GskNDLQlkSnlQ==, tarball: file:vendor/ai-router-packages/sskrc-ai-router-types-0.6.0.tgz}
+    version: 0.6.0
 
   '@thaunknown/simple-peer@10.1.0':
     resolution: {integrity: sha512-xNM49v0rBbjIKrS9XNwXW3FFuGvsPGadFRWbBdLAY87pEJeo7V0dxyX6GBHP8UVlefffRedCLsjYXb6i8W9Ofg==}
@@ -5451,7 +5451,7 @@ snapshots:
 
   '@sindresorhus/is@4.6.0': {}
 
-  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.5.0.tgz': {}
+  '@sskrc/ai-router-types@file:vendor/ai-router-packages/sskrc-ai-router-types-0.6.0.tgz': {}
 
   '@thaunknown/simple-peer@10.1.0':
     dependencies:

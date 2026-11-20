@@ -2,17 +2,14 @@
 //! C4): what the kinds that need an AI engine share.
 //!
 //! The engines, and the order they are given the GPU in, are AI-Router's.
-//! This app puts what a job reads in the router's store (a recording cut and
-//! shrunk by its own ffmpeg, a picture), asks for the job (`POST /v1/jobs`),
-//! asks how far it is, and takes each output from the store into its own
-//! file; the file's place in a folder, the job's row and its news, the
-//! limits and the cancel stay the framework's (`super`). A cancel is the
-//! router's job deleted, which stops the engine's work.
-//!
-//! What a job put in the router's store (its input, the job and so its
-//! outputs) is taken out again when its work ends, whichever way it ends
-//! ([`Remote::clear`]): the store is small and keeps only what is being
-//! worked on (ai-router-2026-11-01.md section 8).
+//! This app asks for the job (`POST /v1/jobs`, through `services::router_jobs`,
+//! the one caller of jobs that the chat's tools share), with what the job reads
+//! (a recording cut and shrunk by its own ffmpeg, a picture) in the request, and
+//! takes each output into its own file as it comes; the file's place in a folder,
+//! the job's row and its news, the limits and the cancel stay the framework's
+//! (`super`). A cancel ends the request, which stops the engine's work. AI-Router
+//! keeps nothing of a job, so nothing is taken out of it afterwards
+//! (ai-chat-move-back-c8-2026-11-20.md).
 //!
 //! The class a job is asked for is the chat's when a turn waits for it
 //! (`beside_turn`: `interactive`), a user's job otherwise. The router orders
@@ -21,14 +18,12 @@
 //! (chat-jobs-beside-turn-2026-11-01.md).
 
 use super::JobRun;
-use ai_router_client::files::StoredFile;
-use ai_router_client::jobs::{Job, JobOutput, JobRequest, JobState};
-use ai_router_client::{LeaseClass, RouterClient};
+use crate::services::router_jobs::{self, InputFile, JobFault, JobSink, JobState, OutputHead, Place, Progress};
 use ai_contract::engine::OutputShape;
-use parking_lot::Mutex;
-use std::path::Path;
-use std::time::{Duration, Instant};
-use tokio::io::AsyncWriteExt;
+use ai_router_client::jobs::JobRequest;
+use ai_router_client::{LeaseClass, RouterClient};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The router the settings name, to give a job to; none when no address or no
 /// token is set (an app with no AI features).
@@ -37,60 +32,23 @@ pub fn router_of(app: &crate::services::context::AppContext) -> Option<RouterCli
     crate::services::ai_router::router_client(&app.clients, &settings.ai_router_url, &settings.ai_router_token)
 }
 
-/// The jobs the router still has of this app, removed: the previous run's,
-/// whose outputs nobody will take (the app's table of jobs is in memory), and
-/// which would keep an engine busy for as long as they run. Best effort: a
-/// router that does not answer is not waited for.
-pub async fn remove_left_jobs(router: RouterClient) {
-    // Only those made before this run: a job a user starts while this is
-    // asking is theirs and stays.
-    let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
-    let jobs = match router.jobs().await {
-        Ok(jobs) => jobs,
-        Err(error) => {
-            tracing::debug!(%error, "AI-Router's jobs of the previous run were not looked at");
-            return;
-        }
-    };
-    let mut removed = 0;
-    for job in jobs.into_iter().filter(|job| job.created_at < started) {
-        if router.delete_job(&job.id).await.is_ok() {
-            removed += 1;
-        }
-    }
-    if removed > 0 {
-        tracing::info!(removed, "AI-Router: removed the jobs the previous run left");
-    }
-}
-
 /// Give a work the `run` of one that deals with the router: `on_router` is
-/// the work, and what it put in the router's store is taken out at the end,
-/// however it ends. The work holds `router`; `$class` is what the router is
-/// asked in.
+/// the work. The work holds `router`; `$class` is what the router is asked in.
 macro_rules! runs_on_router {
     ($work:ty, $class:expr) => {
         impl $work {
             pub(super) async fn run(self, run: &super::JobRun) -> Result<(), String> {
                 let remote = super::router_job::Remote::new(run, &self.router, $class);
-                let made = self.on_router(run, &remote).await;
-                remote.clear().await;
-                made
+                self.on_router(run, &remote).await
             }
         }
     };
 }
 pub(super) use runs_on_router;
 
-/// How often a running job is asked about.
-const POLL_INTERVAL: Duration = Duration::from_secs(1);
-/// How many answers in a row may fail before the job is given up (the router
-/// restarting, a network that drops for a while).
-const POLL_FAILURES_MAX: u32 = 60;
-/// The longest a job may take, queued and running, before it is deleted: an
+/// The longest a job may take, queued and running, before it is ended: an
 /// engine that says `running` for ever would hold the user's place for as long.
 const JOB_MAX_WAIT: Duration = Duration::from_secs(3 * 3600);
-/// How many times the router is asked to delete what a job put there.
-const CLEAR_TRIES: u32 = 3;
 
 /// What a job's output is expected to be.
 #[derive(Debug, Clone, Copy)]
@@ -115,8 +73,8 @@ fn code_text(code: &str) -> Option<String> {
             "conversion_failed" => "AI-Router could not read the input",
             "model_busy" => "The AI engine stayed busy; try again in a moment",
             "model_down" | "model_unavailable" => "The AI engine is down",
-            "files_full" | "file_too_large" => "AI-Router has no room for the files",
-            "restarted" => "AI-Router restarted while the job was running",
+            "router_restarted" => "AI-Router restarted while the job was running",
+            "jobs_not_allowed" => "AI-Router does not let this app ask for jobs",
             "unreadable_image" => "The image could not be read",
             "image_too_large" => "The image is too large",
             "audio_too_long" => "The sound is too long for the engine",
@@ -144,190 +102,88 @@ pub fn error_text(error: &ai_router_client::Error) -> String {
     }
 }
 
-/// One work's dealings with the router: what it put there, to take away at
-/// the end.
+/// What a job that failed or was cut says, for the user.
+pub fn fault_text(fault: &JobFault) -> String {
+    match fault {
+        JobFault::Cancelled => "cancelled".to_string(),
+        JobFault::TimedOut => "AI-Router's job took too long".to_string(),
+        JobFault::Router(error) => error_text(error),
+        JobFault::Failed { code } => failure_text(code),
+        JobFault::TooLarge { name } => format!("the output {name} is larger than its limit"),
+        JobFault::NotWhatItSays { name } => format!("the output {name} is not what it says it is"),
+        JobFault::WrongSize { name } => format!("the output {name} is not the size the job said"),
+        JobFault::Disk => "failed to read the input or to write the output".to_string(),
+        JobFault::Refused(said) => said.clone(),
+    }
+}
+
+/// One work's dealings with the router: its job, in the job's class.
 pub struct Remote<'a> {
     run: &'a JobRun,
     router: &'a RouterClient,
     class: LeaseClass,
-    /// The ids of the files and the jobs the work put in the router's store.
-    held: Mutex<Held>,
 }
 
-#[derive(Default)]
-struct Held {
-    files: Vec<String>,
-    jobs: Vec<String>,
+/// The sink of a user's job: the stage and the progress are the framework's
+/// job's, each output goes where the work says.
+struct UserSink<'a, F> {
+    run: &'a JobRun,
+    from: f32,
+    span: f32,
+    place: F,
+}
+
+impl<F: FnMut(&OutputHead) -> Option<(PathBuf, Expect)>> JobSink for UserSink<'_, F> {
+    /// The work has left this app's queue before it asks (`JobRun::running`);
+    /// what the router is doing is the stage.
+    fn progress(&mut self, update: &Progress) {
+        let said = update.stage.clone();
+        self.run.stage(said.unwrap_or_else(|| {
+            match update.state {
+                JobState::Queued => "queued",
+                JobState::Loading => "loading",
+                JobState::Running => "working",
+            }
+            .to_string()
+        }));
+        if let Some(fraction) = update.fraction {
+            self.run.progress(self.from + fraction as f32 * self.span);
+        }
+    }
+
+    fn open(&mut self, head: &OutputHead) -> Result<Option<Place>, JobFault> {
+        let Some((path, expect)) = (self.place)(head) else { return Ok(None) };
+        let file = std::fs::File::create(&path).map_err(|_| JobFault::Disk)?;
+        Ok(Some(Place { file, path, cap: expect.max_bytes, shape: Some(expect.shape) }))
+    }
 }
 
 impl<'a> Remote<'a> {
     pub fn new(run: &'a JobRun, router: &'a RouterClient, class: LeaseClass) -> Self {
-        Self { run, router, class, held: Mutex::new(Held::default()) }
+        Self { run, router, class }
     }
 
-    fn cancelled(&self) -> Result<(), String> {
-        if self.run.cancel().is_cancelled() {
-            Err("cancelled".to_string())
-        } else {
-            Ok(())
-        }
-    }
-
-    /// The file at `path` put in the router's store, named `name`, streamed
-    /// from the disk. A cancel breaks the upload, which leaves nothing there.
-    pub async fn upload(&self, path: &Path, name: &str) -> Result<StoredFile, String> {
-        let file = tokio::fs::File::open(path).await.map_err(|error| format!("could not read the input: {error}"))?;
-        let length = file.metadata().await.map_err(|error| format!("could not read the input: {error}"))?.len();
-        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::new(file));
-        let sent = tokio::select! {
-            sent = self.router.upload_file_body(name, length, body) => sent,
-            _ = self.run.cancel().cancelled() => return Err("cancelled".to_string()),
-        };
-        let stored = sent.map_err(|error| error_text(&error))?;
-        self.held.lock().files.push(stored.id.clone());
-        Ok(stored)
-    }
-
-    /// The job `request` asked for (in this job's class unless it names one)
-    /// and followed to its end: its state is the framework's job's stage, its
-    /// progress is `from + progress * span` (percent). A cancel deletes the
-    /// router's job. The finished job, with its outputs.
-    pub async fn job(&self, mut request: JobRequest, from: f32, span: f32) -> Result<Job, String> {
+    /// The job `request` (in this job's class unless it names one) run to its
+    /// end: `input` goes in the request; its state is the framework's job's
+    /// stage, its progress is `from + progress * span` (percent); `place` says
+    /// where each output goes (`None`: it is left out). A cancel ends the job at
+    /// the router. The outputs are written when this returns, and the warnings
+    /// are the job's own.
+    pub async fn job(
+        &self,
+        mut request: JobRequest,
+        input: Option<(&Path, &str, &str)>,
+        from: f32,
+        span: f32,
+        place: impl FnMut(&OutputHead) -> Option<(PathBuf, Expect)>,
+    ) -> Result<router_jobs::Finished, String> {
         request.class.get_or_insert(self.class);
-        self.cancelled()?;
-        // The job is asked for to its answer and not dropped on a cancel: the
-        // answer holds the id, and a request dropped after the router made the
-        // job would leave a job nothing can name (ai-router-job-cancel-race-2026-11-01.md).
-        let created = self.router.create_job(&request).await.map_err(|error| error_text(&error))?;
-        let id = created.id.clone();
-        self.held.lock().jobs.push(id.clone());
-        let started = Instant::now();
-        let mut failures = 0;
-        let mut job = created;
-        loop {
-            if self.run.cancel().is_cancelled() {
-                self.delete_job(&id).await;
-                return Err("cancelled".to_string());
-            }
-            // The work has left this app's queue before it asks (`JobRun::running`);
-            // what the router is doing is the stage.
-            match job.state {
-                JobState::Done => return Ok(job),
-                JobState::Failed => return Err(failure_text(job.error.as_ref().map_or("", |error| error.code.as_str()))),
-                JobState::Running => self.run.stage(job.stage.clone().unwrap_or_else(|| "working".to_string())),
-                JobState::Queued => self.run.stage(job.stage.clone().unwrap_or_else(|| "queued".to_string())),
-            }
-            if let Some(progress) = job.progress {
-                self.run.progress(from + progress as f32 * span);
-            }
-            if started.elapsed() > JOB_MAX_WAIT {
-                self.delete_job(&id).await;
-                return Err("AI-Router's job took too long".to_string());
-            }
-            tokio::select! {
-                _ = tokio::time::sleep(POLL_INTERVAL) => {}
-                _ = self.run.cancel().cancelled() => continue,
-            }
-            match self.router.job(&id).await {
-                Ok(next) => {
-                    failures = 0;
-                    job = next;
-                }
-                Err(error) if error.code() == Some("job_not_found") => return Err("The job is gone from AI-Router (it was restarted?)".to_string()),
-                Err(error) => {
-                    failures += 1;
-                    if failures >= POLL_FAILURES_MAX || (!error.is_temporary() && !error.is_unreachable()) {
-                        return Err(error_text(&error));
-                    }
-                }
-            }
+        if self.run.cancel().is_cancelled() {
+            return Err("cancelled".to_string());
         }
-    }
-
-    /// The output `output` of a finished job taken to `path`: only while it
-    /// stays within `expect.max_bytes`, and is what it says it is.
-    /// Nothing is left on a failure.
-    pub async fn fetch(&self, output: &JobOutput, expect: Expect, path: &Path) -> Result<u64, String> {
-        self.fetch_file(&output.file_id, &output.name, output.bytes, expect, path).await
-    }
-
-    /// A file of the router's store (`file_id`, said to be `bytes` long) taken
-    /// to `path`, as [`Self::fetch`] takes an output.
-    pub async fn fetch_file(&self, file_id: &str, name: &str, bytes: u64, expect: Expect, path: &Path) -> Result<u64, String> {
-        let fetched = tokio::select! {
-            fetched = self.fetch_into(file_id, name, bytes, expect, path) => fetched,
-            _ = self.run.cancel().cancelled() => Err("cancelled".to_string()),
-        };
-        if fetched.is_err() {
-            let _ = tokio::fs::remove_file(path).await;
-        }
-        fetched
-    }
-
-    async fn fetch_into(&self, file_id: &str, name: &str, bytes: u64, expect: Expect, path: &Path) -> Result<u64, String> {
-        if bytes > expect.max_bytes {
-            return Err(format!("the output {name} is larger than its limit"));
-        }
-        let mut response = self.router.file_content_response(file_id).await.map_err(|error| error_text(&error))?;
-        if response.content_length().is_some_and(|length| length != bytes) {
-            return Err(format!("the output {name} is not the size the job said"));
-        }
-        let content_type = response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|value| value.to_str().ok()).unwrap_or_default().to_string();
-        let mut file = tokio::fs::File::create(path).await.map_err(|error| format!("failed to write the output: {error}"))?;
-        let (mut written, mut head) = (0u64, Vec::with_capacity(16));
-        while let Some(chunk) = response.chunk().await.map_err(|_| "AI-Router did not finish the output".to_string())? {
-            written += chunk.len() as u64;
-            if written > bytes {
-                return Err(format!("the output {name} is larger than the job said"));
-            }
-            if head.len() < 16 {
-                head.extend_from_slice(&chunk[..chunk.len().min(16 - head.len())]);
-            }
-            file.write_all(&chunk).await.map_err(|error| format!("failed to write the output: {error}"))?;
-        }
-        file.flush().await.map_err(|error| format!("failed to write the output: {error}"))?;
-        if written != bytes {
-            return Err(format!("the output {name} is not the size the job said"));
-        }
-        if !expect.shape.accepts(&content_type, &head) {
-            return Err(format!("the output {name} is not what it says it is"));
-        }
-        Ok(written)
-    }
-
-    async fn delete_job(&self, id: &str) {
-        for attempt in 0..CLEAR_TRIES {
-            match self.router.delete_job(id).await {
-                Ok(()) => break,
-                Err(error) if error.code() == Some("job_not_found") => break,
-                Err(error) if attempt + 1 < CLEAR_TRIES => {
-                    tracing::warn!(job = %self.run.id(), %error, "AI-Router's job could not be deleted; trying again");
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                }
-                Err(error) => tracing::warn!(job = %self.run.id(), %error, "AI-Router's job was not deleted (it is removed when its time is out)"),
-            }
-        }
-        self.held.lock().jobs.retain(|held| held != id);
-    }
-
-    /// Everything the work put in the router's store, taken out: the jobs
-    /// (with their outputs) and the input files. Best effort: what is left
-    /// is removed by the router when its time is out.
-    pub async fn clear(&self) {
-        let (jobs, files) = {
-            let mut held = self.held.lock();
-            (std::mem::take(&mut held.jobs), std::mem::take(&mut held.files))
-        };
-        for id in jobs {
-            self.delete_job(&id).await;
-        }
-        for id in files {
-            match self.router.delete_file(&id).await {
-                Ok(()) => {}
-                Err(error) if error.code() == Some("file_not_found") => {}
-                Err(error) => tracing::warn!(job = %self.run.id(), %error, "a file was not taken out of AI-Router (it is removed when its time is out)"),
-            }
-        }
+        let input = input.map(|(path, filename, content_type)| InputFile { path, filename, content_type });
+        let mut sink = UserSink { run: self.run, from, span, place };
+        router_jobs::run(self.router, &request, input, &mut sink, JOB_MAX_WAIT, Some(self.run.cancel())).await.map_err(|fault| fault_text(&fault))
     }
 }
 
@@ -343,89 +199,42 @@ mod tests {
         (dir, run)
     }
 
-    async fn until(what: &str, mut done: impl FnMut() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while !done() {
-            assert!(Instant::now() < deadline, "{what}");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    }
-
-    /// A cancel that comes while the router is still answering the request for
-    /// a job does not leave the job it made: the answer is waited for (it holds
-    /// the id), and the job is deleted (ai-router-job-cancel-race-2026-11-01.md).
-    #[tokio::test]
-    async fn a_cancel_while_the_router_answers_deletes_the_job_it_made() {
-        let router = FakeRouter::start().await;
-        router.set(Behavior { hold_job_answer: true, ..Behavior::default() });
-        let (_dir, run) = a_run();
-        let client = router.client();
-        let remote = Remote::new(&run, &client, LeaseClass::UserJob);
-        let asked = remote.job(JobRequest::new(JobKind::Music), 0.0, 100.0);
-        let cancelling = async {
-            router.job_made().await;
-            run.cancel().cancel();
-            router.release();
-        };
-        let (answer, ()) = tokio::join!(asked, cancelling);
-        assert_eq!(answer.unwrap_err(), "cancelled");
-        until("the router's job was never deleted", || router.jobs() == 0).await;
-        assert_eq!(router.deleted_jobs().len(), 1);
-    }
-
-    /// Everything the work put in the router's store goes at the end, and what
-    /// was already deleted is not an error.
-    #[tokio::test]
-    async fn what_the_work_put_there_is_taken_out_at_the_end() {
-        let router = FakeRouter::start().await;
-        let (dir, run) = a_run();
-        let input = dir.path().join("in.wav");
-        std::fs::write(&input, ai_contract::testing::wav_bytes(100)).unwrap();
-        let client = router.client();
-        let remote = Remote::new(&run, &client, LeaseClass::UserJob);
-        let stored = remote.upload(&input, "in.wav").await.unwrap();
-        let mut request = JobRequest::new(JobKind::Separation);
-        request.input_file_id = Some(stored.id.clone());
-        let job = remote.job(request, 0.0, 100.0).await.unwrap();
-        assert_eq!(job.outputs.len(), 2);
-        assert_eq!((router.jobs(), router.files()), (1, 3));
-        client.delete_job(&job.id).await.unwrap();
-        remote.clear().await;
-        assert_eq!((router.jobs(), router.files()), (0, 0));
-    }
-
     /// A router that is not there is told in words, and the job is asked for
     /// nothing more; the code of a refusal is the user's reason.
     #[tokio::test]
     async fn a_router_that_is_away_or_refuses_is_told_in_words() {
-        let (_dir, run) = a_run();
+        let (dir, run) = a_run();
+        let to = dir.path().join("o");
+        let want = |_: &OutputHead| Some((to.clone(), Expect::new(OutputShape::Audio, 1 << 20)));
         let away = RouterClient::of(&crate::common::http::Clients::new(None).unwrap().ai, "http://127.0.0.1:9", "air_x").unwrap();
-        let error = Remote::new(&run, &away, LeaseClass::UserJob).job(JobRequest::new(JobKind::Music), 0.0, 100.0).await.unwrap_err();
+        let error = Remote::new(&run, &away, LeaseClass::UserJob).job(JobRequest::new(JobKind::Music), None, 0.0, 100.0, want).await.unwrap_err();
         assert_eq!(error, "AI-Router did not answer");
 
         let router = FakeRouter::start().await;
         let client = router.client();
-        for (code, said) in [("model_down", "The AI engine is down"), ("files_full", "AI-Router has no room for the files"), ("invalid_params", "AI-Router refused the job (invalid_params)")] {
+        for (code, said) in [("model_down", "The AI engine is down"), ("jobs_not_allowed", "AI-Router does not let this app ask for jobs"), ("invalid_params", "AI-Router refused the job (invalid_params)")] {
             router.set(Behavior { refuse_jobs: Some((400, code)), ..Behavior::default() });
-            let error = Remote::new(&run, &client, LeaseClass::UserJob).job(JobRequest::new(JobKind::Music), 0.0, 100.0).await.unwrap_err();
+            let error = Remote::new(&run, &client, LeaseClass::UserJob).job(JobRequest::new(JobKind::Music), None, 0.0, 100.0, want).await.unwrap_err();
             assert_eq!(error, said);
         }
-        assert_eq!(failure_text("restarted"), "AI-Router restarted while the job was running");
+        assert_eq!(failure_text("router_restarted"), "AI-Router restarted while the job was running");
         assert_eq!(failure_text("something_new"), "AI-Router's job failed (something_new)");
     }
 
-    /// The jobs the previous run left are removed at the start.
+    /// A job that waits in the router's queue first still gives its outputs, and
+    /// an output the work does not ask for is left out.
     #[tokio::test]
-    async fn the_jobs_the_previous_run_left_are_removed() {
+    async fn a_job_that_waits_first_gives_the_outputs_asked_for() {
         let router = FakeRouter::start().await;
+        router.set(Behavior { states: vec![serde_json::json!({"type": "progress", "state": "queued", "ahead": 2})], polls_to_finish: 2, ..Behavior::default() });
+        let (dir, run) = a_run();
+        let to = dir.path().join("o.wav");
         let client = router.client();
-        for _ in 0..2 {
-            client.create_job(&JobRequest::new(JobKind::Music)).await.unwrap();
-        }
-        assert_eq!(router.jobs(), 2);
-        remove_left_jobs(client).await;
-        assert_eq!(router.jobs(), 0);
-        let away = RouterClient::of(&crate::common::http::Clients::new(None).unwrap().ai, "http://127.0.0.1:9", "air_x").unwrap();
-        remove_left_jobs(away).await;
+        let done = Remote::new(&run, &client, LeaseClass::UserJob)
+            .job(JobRequest::new(JobKind::Separation), None, 10.0, 80.0, |head| (head.name == "vocals.wav").then(|| (to.clone(), Expect::new(OutputShape::Audio, 1 << 20))))
+            .await
+            .unwrap();
+        assert_eq!(done.outputs.len(), 1);
+        assert!(to.exists());
     }
 }

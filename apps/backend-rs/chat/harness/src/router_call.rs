@@ -13,8 +13,6 @@
 //! - who the step is for (`metadata.user_id`, R1): the chat's names of users take
 //!   any script, which the header `X-AI-End-User` (ASCII) does not, and the body's
 //!   field is read as the same name;
-//! - the row a step would like (`X-AI-Prefer-Row`, R2), and the row that answered
-//!   (`X-AI-Row`), which a card names and the turn's events report;
 //! - the wait for a slot (`X-AI-Wait-Events: 1`, R3), told as AI-Router's
 //!   `ai_router_wait` events before the reply's first piece, which the wire
 //!   hands on as events it does not read ([`Waits`]);
@@ -32,7 +30,7 @@
 use super::*;
 use ai_contract::lease::LeaseClass;
 use ai_contract::thinking::ThinkingMode;
-use ai_router_client::extensions::{self, Extensions, Wait};
+use ai_router_client::extensions::{Extensions, Wait};
 use llm_wire::anthropic_compat::{self as ant, MessageCall, MessageError};
 use llm_wire::llm::ReplySink;
 use llm_wire::openai_compat as oai;
@@ -56,12 +54,9 @@ const WHOLE_STEP: Duration = Duration::from_secs(1800);
 /// What a step asks of AI-Router besides its messages.
 #[derive(Debug, Clone, Copy)]
 pub struct RouterAsk<'a> {
-    /// The request's `model`: the row the turn is held to, else the row or the
-    /// bundle it names.
+    /// The request's `model`: the row, or the bundle (one model to a caller),
+    /// the turn names.
     pub model: &'a str,
-    /// The row the step would like (`X-AI-Prefer-Row`): the one that answered
-    /// before, whose thoughts the messages carry back.
-    pub prefer: Option<&'a str>,
     pub end_user: Option<&'a str>,
     pub class: LeaseClass,
     /// The window the step's usage is counted against.
@@ -70,14 +65,6 @@ pub struct RouterAsk<'a> {
     pub idle: Duration,
     /// The tools whose calls are drafted as their arguments stream in.
     pub drafted: &'a Drafted,
-}
-
-/// A step's reply, and the row that gave it (`X-AI-Row`; none from an
-/// AI-Router that did not say).
-#[derive(Debug, Default)]
-pub struct RouterAnswer {
-    pub reply: AssistantReply,
-    pub row: Option<String>,
 }
 
 /// Where a step's pieces go, and the waits AI-Router tells of.
@@ -190,7 +177,7 @@ impl<S: RouterSink> ReplySink for Waits<'_, S> {
 }
 
 /// One step on AI-Router at `endpoint` (its base URL and the bound AI-Router
-/// token): `messages` and `tools` in, the reply and the row that gave it out.
+/// token): `messages` and `tools` in, the reply out.
 /// While streaming, the pieces and the waits go to `sink`, and `stop` ends the
 /// step where it is (closing the connection stops the row).
 pub async fn call(
@@ -203,18 +190,17 @@ pub async fn call(
     stream: bool,
     sink: &mut impl RouterSink,
     stop: impl Future<Output = ()>,
-) -> Result<RouterAnswer, String> {
-    // The thoughts sent back are the row's that answered before; with none, they
-    // were made under the name the turn calls (`bind_blocks`).
-    let made_by = ask.prefer.unwrap_or(ask.model);
-    let mut body = ant::build_chat_body_with(&ant::ChatBody { model: ask.model, row: made_by, messages, tools, max_tokens: None, stream }, ask.drafted);
+) -> Result<AssistantReply, String> {
+    // The thoughts sent back were made under the name the turn calls
+    // (`bind_blocks`): AI-Router keeps the conversation on its row.
+    let mut body = ant::build_chat_body_with(&ant::ChatBody { model: ask.model, row: ask.model, messages, tools, max_tokens: None, stream }, ask.drafted);
     if let Some(object) = body.as_object_mut() {
         object.remove("max_tokens");
     }
     ant::apply_thinking(&mut body, thinking, None);
     ant::apply_user(&mut body, ask.end_user);
     let call = MessageCall {
-        headers: Extensions { class: Some(ask.class), prefer_row: ask.prefer.map(str::to_string), wait_events: stream }.headers(),
+        headers: Extensions { class: Some(ask.class), wait_events: stream }.headers(),
         // A streamed step's head comes with AI-Router's first wait or piece; one
         // that is not streamed says nothing until its reply is whole.
         idle: stream.then_some(ask.idle),
@@ -223,12 +209,9 @@ pub async fn call(
         drafted: ask.drafted.clone(),
     };
     let answer = ant::send_message(http, endpoint, &body, &call, &mut Waits { sink, over: false }, stop).await.map_err(|error| said(&error))?;
-    let row = extensions::answered_row(&answer.headers);
     let mut reply = answer.reply;
-    // The thoughts go back to the row that made them: the one AI-Router says
-    // answered (it leaves them out itself when another row takes the next step).
-    ant::bind_blocks(&mut reply, &body, row.as_deref().unwrap_or(made_by));
-    Ok(RouterAnswer { reply: AssistantReply::from_wire(reply, ask.window), row })
+    ant::bind_blocks(&mut reply, &body, ask.model);
+    Ok(AssistantReply::from_wire(reply, ask.window))
 }
 
 #[cfg(test)]

@@ -215,7 +215,6 @@ mod tests {
     fn router_with_m() -> ai_router_client::Capabilities {
         let mut capabilities = crate::services::fake_router::llm_capabilities();
         capabilities["rows"] = json!([{"id": "m", "service": "openai", "kind": "llm", "state": "up", "external": false, "model": "m"}]);
-        capabilities["bundles"] = json!([]);
         serde_json::from_value(capabilities).unwrap()
     }
 
@@ -326,8 +325,7 @@ mod tests {
     async fn the_assigned_model_is_named_to_the_router_as_saved() {
         let (state, uuid, router) = state_with_router(1, 0).await;
         let mut capabilities = crate::services::fake_router::llm_capabilities();
-        capabilities["rows"] = json!([{"id": "m", "service": "openai", "kind": "llm", "state": "up", "external": false, "model": "m"}]);
-        capabilities["bundles"] = json!([{"name": "pair", "label": "Pair", "state": "up", "rows": 2, "up": 2, "external": false}]);
+        capabilities["rows"] = json!([{"id": "m", "service": "openai", "kind": "llm", "state": "up", "external": false, "model": "m"}, {"id": "pair", "service": "openai", "kind": "llm", "state": "up", "external": false, "model": "m"}]);
         state.liveness.set_router(crate::services::ai_router::RouterState::answered("http://router.test", serde_json::from_value(capabilities).unwrap()));
         let model_asked = |router: &crate::services::user_jobs::fake_router::FakeRouter| router.last("chat").map(|call| call.body["model"].as_str().unwrap_or_default().to_string());
         for (saved, asked) in [("pair", "pair"), ("m", "m"), ("an-old-row-id", "m")] {

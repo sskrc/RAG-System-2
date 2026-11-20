@@ -101,19 +101,18 @@ impl Dubbing {
                 crate::common::transcription::extract_audio_section_wav(self.source.path(), &input, start, length, MediaJobClass::ConvertMedia).await?;
             }
             let input_bytes = std::fs::metadata(&input).map(|meta| meta.len()).unwrap_or(0);
-            let stored = remote.upload(&input, "segment.wav").await;
-            let _ = std::fs::remove_file(&input);
             let mut request = JobRequest::new(JobKind::Separation);
-            request.input_file_id = Some(stored?.id);
             request.params = serde_json::json!({"separation_model": self.model, "stems": ["instrumental"]});
-            let done = remote.job(request, index as f32 * 100.0 / total as f32, 100.0 / total as f32).await?;
-            let output = done
-                .outputs
-                .iter()
-                .find(|output| output.name.rsplit_once('.').map_or(output.name.as_str(), |(name, _)| name) == "instrumental")
-                .ok_or("the engine did not make the instrumental")?;
-            remote.fetch(output, Expect::new(OutputShape::Audio, separation_stem_max_bytes(input_bytes)), target).await?;
-            remote.clear().await;
+            let expect = Expect::new(OutputShape::Audio, separation_stem_max_bytes(input_bytes));
+            let made = remote
+                .job(request, Some((&input, "segment.wav", "audio/wav")), index as f32 * 100.0 / total as f32, 100.0 / total as f32, |head| {
+                    (head.name.rsplit_once('.').map_or(head.name.as_str(), |(name, _)| name) == "instrumental").then(|| (target.to_path_buf(), expect))
+                })
+                .await;
+            let _ = std::fs::remove_file(&input);
+            if made?.outputs.is_empty() {
+                return Err("the engine did not make the instrumental".to_string());
+            }
             run.output_ready(index);
             run.progress((index + 1) as f32 * 100.0 / total as f32);
         }
@@ -208,7 +207,7 @@ mod tests {
         assert_eq!(asked.len(), 3);
         assert!(asked.iter().all(|call| call.class.as_deref() == Some("interactive") && call.body["kind"] == "separation"));
         assert_eq!(asked[2].body["params"], serde_json::json!({"separation_model": "two-stems", "stems": ["instrumental"]}));
-        until("the router's jobs and files were never taken out", || router.jobs() == 0 && router.files() == 0).await;
+        assert_eq!(router.jobs_cut(), 0, "the jobs ran to their end");
         assert_eq!(router.uploads().len(), 3);
         assert!(router.uploads().iter().all(|bytes| bytes.starts_with(b"RIFF")), "each segment is the cut sound, not the film");
         let dir = crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id);
@@ -235,7 +234,7 @@ mod tests {
         assert!(!early.outputs[2].ready, "the last is not made yet");
         assert!(manager.download(&job.id, 0).is_some() && manager.download(&job.id, 2).is_none());
         manager.cancel(&job.id);
-        until("the router's job was never taken out", || router.jobs() == 0).await;
+        until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
         assert_eq!(manager.get(&job.id, 7, false).unwrap().state, JobState::Cancelled);
         assert!(manager.download(&job.id, 0).is_none(), "a cancelled job serves nothing");
     }

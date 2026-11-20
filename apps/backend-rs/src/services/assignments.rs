@@ -2,9 +2,9 @@
 //! C5a, assignments-on-router-models-2026-11-01.md).
 //!
 //! The setting `ai_assignments` holds the `id` of a model as AI-Router lists it
-//! (`GET /v1/models`, which is the LLM rows and the bundles of `capabilities`):
-//! a row's id or a bundle's name. A request names it in `model` as it is, and
-//! the router resolves it, a bundle to one of its rows by its own `row_choice`.
+//! (`GET /v1/models`, which is the LLM rows of `capabilities`): a row's id, or a
+//! bundle's name (a bundle is one model to a caller: ai-chat-move-back-c8-2026-11-20.md).
+//! A request names it in `model` as it is, and the router resolves it.
 //! The app's own endpoint table does not come into it.
 //!
 //! One place decides what a use goes to, from what is saved and what the router
@@ -14,13 +14,12 @@
 //! over, as an id that names no row always was: the use goes back to its
 //! default. Nothing is written for it.
 //!
-//! The defaults are the chat's (an answering bundle, else the first answering
-//! row), and for the captions and the subtitles the chat's model when it is a
+//! The defaults are the chat's (the first answering row), and for the captions and the subtitles the chat's model when it is a
 //! row on this side of the network, else the first such row that answers. A
 //! hosted API is passed over: the index sends every image and video frame, which
 //! an API bills, and a transcript is not sent out unasked
-//! (open-research-priority-fixes-2026-10-26.md). A bundle's rows are not said by
-//! `capabilities`, so a bundle is only ever an explicit choice for them.
+//! (open-research-priority-fixes-2026-10-26.md). A bundle that reaches a hosted
+//! API says `external`, as a row does, so it is passed over the same way.
 
 use crate::common::ai_backends::{AiAssignments, Purpose};
 use ai_router_client::{Availability, Capabilities, Reach, ServiceKind};
@@ -33,7 +32,11 @@ use serde::Serialize;
 pub enum ModelKind {
     /// A row of the router's table.
     Row,
-    /// Rows the router's administrator declared to be one model.
+    /// Rows the router's administrator declared to be one model. The router no
+    /// longer lists them apart (a bundle is one row to a caller,
+    /// ai-chat-move-back-c8-2026-11-20.md): nothing here makes one, and the screens
+    /// may drop the case.
+    #[allow(dead_code)] // the settings screen still reads it
     Bundle,
 }
 
@@ -85,9 +88,9 @@ fn purposes_of(images: Option<bool>) -> Vec<Purpose> {
     Purpose::ALL.into_iter().filter(|purpose| *purpose != Purpose::Caption || images != Some(false)).collect()
 }
 
-/// The models the token may use: the router's LLM rows, then its bundles, as it
-/// listed them. A row found down is in the list (a saved choice that is down is
-/// still shown), a bundle the token may use no row of is not.
+/// The models the token may use: the router's LLM rows as it listed them (a
+/// bundle of its rows is one of them). A row found down is in the list (a saved
+/// choice that is down is still shown).
 pub fn models(capabilities: &Capabilities) -> Vec<AssignableModel> {
     let rows = capabilities.rows_of(ServiceKind::Llm).map(|row| AssignableModel {
         id: row.id.clone(),
@@ -105,20 +108,7 @@ pub fn models(capabilities: &Capabilities) -> Vec<AssignableModel> {
         up: None,
         purposes: purposes_of(row.images),
     });
-    let bundles = capabilities.bundles.iter().filter(|bundle| bundle.state != Availability::Unavailable).map(|bundle| AssignableModel {
-        id: bundle.name.clone(),
-        label: bundle.label.clone(),
-        kind: ModelKind::Bundle,
-        state: bundle.state,
-        // One of its rows is on a hosted API, as the router says.
-        external: bundle.external,
-        model: None,
-        images: bundle.images,
-        rows: Some(bundle.rows),
-        up: Some(bundle.up),
-        purposes: purposes_of(bundle.images),
-    });
-    rows.chain(bundles).collect()
+    rows.collect()
 }
 
 fn find<'a>(models: &'a [AssignableModel], id: &str) -> Option<&'a AssignableModel> {
@@ -126,12 +116,11 @@ fn find<'a>(models: &'a [AssignableModel], id: &str) -> Option<&'a AssignableMod
 }
 
 /// What the chat opens on, and what a turn without a choice asks: the model the
-/// settings name, when the router has it and it answers; else the first bundle
-/// that answers, else the first row that does.
+/// settings name, when the router has it and it answers; else the first row that
+/// does.
 pub fn chat_default(assignments: &AiAssignments, models: &[AssignableModel]) -> Option<String> {
     let named = assignments.chat.as_deref().and_then(|id| find(models, id)).filter(|model| model.answers());
     named
-        .or_else(|| models.iter().find(|model| model.kind == ModelKind::Bundle && model.answers()))
         .or_else(|| models.iter().find(|model| model.kind == ModelKind::Row && model.answers()))
         .map(|model| model.id.clone())
 }
@@ -194,10 +183,9 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn router(rows: serde_json::Value, bundles: serde_json::Value) -> Capabilities {
+    fn router(rows: serde_json::Value) -> Capabilities {
         let mut value = crate::services::fake_router::llm_capabilities();
         value["rows"] = rows;
-        value["bundles"] = bundles;
         serde_json::from_value(value).unwrap()
     }
 
@@ -209,43 +197,36 @@ mod tests {
         row
     }
 
-    fn bundle(name: &str, state: &str) -> serde_json::Value {
-        // "hosted": a bundle with a row on a hosted API.
-        json!({"name": name, "label": name, "state": state, "rows": 2, "up": 1, "external": name == "hosted"})
-    }
-
     fn ids(purpose: Purpose, assignments: &AiAssignments, capabilities: &Capabilities) -> Vec<String> {
         effective(purpose, assignments, &models(capabilities))
     }
 
-    /// The router's rows and bundles are what can be chosen, a row found down
-    /// among them, and each says what it can serve.
+    /// The router's rows are what can be chosen (a bundle is one of them), a row
+    /// found down among them, and each says what it can serve.
     #[test]
-    fn the_models_are_the_routers_rows_then_its_bundles() {
-        let capabilities = router(json!([row("a", "up", false, Some(true)), row("b", "down", true, Some(false))]), json!([bundle("pair", "up"), bundle("gone", "unavailable"), bundle("hosted", "up")]));
+    fn the_models_are_the_routers_rows() {
+        let capabilities = router(json!([row("a", "up", false, Some(true)), row("b", "down", true, Some(false)), row("pair", "up", false, None), row("hosted", "up", true, None)]));
         let listed = models(&capabilities);
-        assert_eq!(listed.iter().map(|model| (model.id.as_str(), model.kind)).collect::<Vec<_>>(), [("a", ModelKind::Row), ("b", ModelKind::Row), ("pair", ModelKind::Bundle), ("hosted", ModelKind::Bundle)]);
-        assert_eq!((listed[2].external, listed[3].external), (false, true), "a bundle says whether one of its rows is on a hosted API");
+        assert_eq!(listed.iter().map(|model| (model.id.as_str(), model.kind)).collect::<Vec<_>>(), [("a", ModelKind::Row), ("b", ModelKind::Row), ("pair", ModelKind::Row), ("hosted", ModelKind::Row)]);
+        assert_eq!((listed[2].external, listed[3].external), (false, true), "a row says whether it is on a hosted API (a bundle: one of its rows is)");
         assert_eq!(listed[1].state, Availability::Down);
         assert!(listed[1].external);
         assert_eq!(listed[1].purposes, [Purpose::Chat, Purpose::SubtitleTranslation], "a model said not to read images does not caption");
-        assert_eq!((listed[2].rows, listed[2].up), (Some(2), Some(1)));
     }
 
     /// An id the settings name is the chat's while the router has it and it
-    /// answers; otherwise the first bundle that answers, else the first row.
+    /// answers; otherwise the first row that answers.
     #[test]
-    fn the_chat_asks_the_named_model_else_a_bundle_else_a_row() {
-        let capabilities = router(json!([row("a", "up", false, None), row("b", "up", false, None), row("c", "down", false, None)]), json!([bundle("pair", "up")]));
+    fn the_chat_asks_the_named_model_else_the_first_that_answers() {
+        let capabilities = router(json!([row("a", "up", false, None), row("b", "up", false, None), row("c", "down", false, None)]));
         let named = |id: &str| AiAssignments { chat: Some(id.to_string()), ..Default::default() };
-        assert_eq!(chat_default(&named("b"), &models(&capabilities)).as_deref(), Some("b"), "a row");
-        assert_eq!(chat_default(&named("pair"), &models(&capabilities)).as_deref(), Some("pair"), "a bundle, by its name");
-        assert_eq!(chat_default(&AiAssignments::default(), &models(&capabilities)).as_deref(), Some("pair"), "nothing named: a bundle first");
-        assert_eq!(chat_default(&named("c"), &models(&capabilities)).as_deref(), Some("pair"), "the one named is down");
-        assert_eq!(chat_default(&named("old-row"), &models(&capabilities)).as_deref(), Some("pair"), "an old id the router has not: the default");
-        let rows_only = router(json!([row("a", "down", false, None), row("b", "unknown", false, None)]), json!([]));
+        assert_eq!(chat_default(&named("b"), &models(&capabilities)).as_deref(), Some("b"));
+        assert_eq!(chat_default(&AiAssignments::default(), &models(&capabilities)).as_deref(), Some("a"), "nothing named: the first");
+        assert_eq!(chat_default(&named("c"), &models(&capabilities)).as_deref(), Some("a"), "the one named is down");
+        assert_eq!(chat_default(&named("old-row"), &models(&capabilities)).as_deref(), Some("a"), "an old id the router has not: the default");
+        let rows_only = router(json!([row("a", "down", false, None), row("b", "unknown", false, None)]));
         assert_eq!(chat_default(&AiAssignments::default(), &models(&rows_only)).as_deref(), Some("b"));
-        assert_eq!(chat_default(&AiAssignments::default(), &models(&router(json!([row("a", "down", false, None)]), json!([])))), None);
+        assert_eq!(chat_default(&AiAssignments::default(), &models(&router(json!([row("a", "down", false, None)])))), None);
         // The screen shows the one named even while it is down.
         assert_eq!(ids(Purpose::Chat, &named("c"), &capabilities), ["c"]);
     }
@@ -255,7 +236,7 @@ mod tests {
     /// list of the captions is none.
     #[test]
     fn the_captions_and_the_subtitles_keep_what_is_saved_and_pass_over_the_rest() {
-        let capabilities = router(json!([row("a", "up", false, Some(true)), row("b", "up", false, Some(false)), row("c", "up", false, None)]), json!([bundle("pair", "up")]));
+        let capabilities = router(json!([row("a", "up", false, Some(true)), row("b", "up", false, Some(false)), row("c", "up", false, None), row("pair", "up", false, None)]));
         let caption = |ids: &[&str]| AiAssignments { caption: Some(ids.iter().map(|id| id.to_string()).collect()), ..Default::default() };
         assert_eq!(ids(Purpose::Caption, &caption(&["c", "gone", "b", "a", "pair"]), &capabilities), ["c", "a", "pair"]);
         assert_eq!(ids(Purpose::Caption, &caption(&["gone"]), &capabilities), ["a"], "an old id: the default, the chat's row");
@@ -268,17 +249,16 @@ mod tests {
 
     /// The defaults of the captions and the subtitles: the chat's model when it
     /// is a row that is not on a hosted API (and, for the captions, can read
-    /// images), else the first such row that answers; never a bundle.
+    /// images), else the first such row that answers.
     #[test]
     fn the_defaults_are_a_row_off_the_hosted_apis() {
-        let capabilities = router(json!([row("api", "up", true, Some(true)), row("down", "down", false, None), row("blind", "up", false, Some(false)), row("local", "up", false, Some(true))]), json!([bundle("pair", "up")]));
+        let capabilities = router(json!([row("api", "up", true, Some(true)), row("down", "down", false, None), row("blind", "up", false, Some(false)), row("local", "up", false, Some(true))]));
         let named = |id: &str| AiAssignments { chat: Some(id.to_string()), ..Default::default() };
         assert_eq!(ids(Purpose::Caption, &named("local"), &capabilities), ["local"], "the chat's row");
         assert_eq!(ids(Purpose::Caption, &named("api"), &capabilities), ["local"], "the chat's row is a hosted API: another, which answers");
         assert_eq!(ids(Purpose::Caption, &named("blind"), &capabilities), ["local"], "the chat's row cannot caption");
         assert_eq!(ids(Purpose::SubtitleTranslation, &named("blind"), &capabilities), ["blind"], "but it translates");
-        assert_eq!(ids(Purpose::Caption, &named("pair"), &capabilities), ["local"], "a bundle is not a default for them");
-        let only_api = router(json!([row("api", "up", true, None)]), json!([]));
+        let only_api = router(json!([row("api", "up", true, None)]));
         assert!(ids(Purpose::Caption, &AiAssignments::default(), &only_api).is_empty());
         assert!(ids(Purpose::SubtitleTranslation, &AiAssignments::default(), &only_api).is_empty());
         let assigned_api = AiAssignments { caption: Some(vec!["api".into()]), ..Default::default() };
@@ -289,7 +269,7 @@ mod tests {
     /// the router has said nothing.
     #[test]
     fn work_goes_to_the_first_that_answers() {
-        let capabilities = router(json!([row("a", "down", false, None), row("b", "up", false, None)]), json!([]));
+        let capabilities = router(json!([row("a", "down", false, None), row("b", "up", false, None)]));
         let listed = models(&capabilities);
         assert_eq!(first_answering(&["a".to_string(), "b".to_string()], &listed).as_deref(), Some("b"));
         assert_eq!(first_answering(&["a".to_string()], &listed), None);

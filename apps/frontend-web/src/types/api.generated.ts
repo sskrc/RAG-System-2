@@ -184,7 +184,12 @@ plans: Array<MusicPlan>,
 /**
  * It makes an instrumental when given no lyrics.
  */
-instrumental: boolean, };
+instrumental: boolean, 
+/**
+ * It takes a recording to make a song of (a cover): the recording is
+ * transcribed and the piece follows its score.
+ */
+audio_input: boolean, };
 
 export type MusicLength = "duration" | "lyrics";
 

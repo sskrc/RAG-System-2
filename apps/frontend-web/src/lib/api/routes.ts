@@ -174,7 +174,7 @@ export const routes = {
     /** `{parent_path}`: a file of a conversation copied into a folder the user chose (chat-files-2026-10-30.md). */
     aiChatAttachmentSave: fs('ai/chat/sessions/:session_id/attachments/:attachment_id/save', 'POST'),
     /** The words a camera frame left in a message, deleted (chat-camera-text-2026-10-30.md). */
-    aiChatCameraWords: fs('ai/chat/attachments/:attachment_id/camera-words', 'DELETE'),
+    aiChatCameraWords: fs('ai/chat/sessions/:session_id/attachments/:attachment_id/camera-words', 'DELETE'),
     /** Audio / video for the next message, streamed ahead of it. */
     aiChatUploads: fs('ai/chat/uploads', 'POST'),
     aiChatTranscribe: fs('ai/chat/transcribe', 'POST'),

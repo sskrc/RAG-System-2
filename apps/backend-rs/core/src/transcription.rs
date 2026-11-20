@@ -207,8 +207,8 @@ mod tests {
             model: "large-v3-turbo".to_string(),
             device: "cuda".to_string(),
             chunks: vec![
-                TranscriptionChunk { text: "こんにちは".to_string(), start: 0.0, end: 1.5 },
-                TranscriptionChunk { text: "世界".to_string(), start: 1.5, end: 3.0 },
+                TranscriptionChunk { text: "こんにちは".to_string(), start: 0.0, end: 1.5, avg_logprob: None, no_speech_prob: None },
+                TranscriptionChunk { text: "世界".to_string(), start: 1.5, end: 3.0, avg_logprob: None, no_speech_prob: None },
             ],
             warnings: Vec::new(),
         }
@@ -222,6 +222,8 @@ mod tests {
                     text: text.to_string(),
                     start: *start,
                     end: start + 5.0,
+                    avg_logprob: None,
+                    no_speech_prob: None,
                 })
                 .collect(),
             ..sample()

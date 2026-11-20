@@ -22,7 +22,7 @@ pub(super) async fn transcribe_through_router(flags: &RemoteFlags, audio: &Path)
         provider: "ai-router".to_string(),
         model: turn.row().to_string(),
         device: "ai-router".to_string(),
-        chunks: answer.segments.into_iter().map(|segment| TranscriptionChunk { text: segment.text, start: segment.start, end: segment.end }).collect(),
+        chunks: answer.segments.into_iter().map(|segment| TranscriptionChunk { text: segment.text, start: segment.start, end: segment.end, avg_logprob: segment.avg_logprob, no_speech_prob: segment.no_speech_prob }).collect(),
         warnings: answer.warnings,
     })
 }

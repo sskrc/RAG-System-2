@@ -72,7 +72,7 @@ pub(crate) async fn answer(state: &Engine, token: &Caller, end_user: Option<&str
                             name: entry.id.to_string(),
                             connection: name.clone(),
                             label: entry.label.unwrap_or(entry.id).to_string(),
-                            kind: if entry.bundle { RowKind::Bundle } else { RowKind::Row },
+                            kind: RowKind::Row,
                             state: entry.state,
                             external: entry.external,
                             context_length: offers.context_length,

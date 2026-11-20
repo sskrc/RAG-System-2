@@ -6,13 +6,13 @@
 //! providers `builtin:media`, `builtin:generate`, `builtin:web`), and the work of
 //! the models is AI-Router's, asked through its public API alone
 //! (`services::RouterSide`: `/v1/audio/transcriptions`, `/v1/images/generations`,
-//! `/v1/jobs`, `/v1/files`). A conversion and the frames of a video are ffmpeg's,
+//! `/v1/jobs`). A conversion and the frames of a video are ffmpeg's,
 //! run here as a converter (a user of its own, no network, the input as a
 //! descriptor).
 //!
 //! - **Offered** only when every step lets it: the machine (the switch of its row:
 //!   AI-Router says the turn's AI-Router token may use the service and it answers,
-//!   `router_offers`; and [`Needs`]: the engine, AI-Router's room for files, yt-dlp
+//!   `router_offers`; and [`Needs`]: the engine, the token's jobs, yt-dlp
 //!   switched on, the child that copies pictures, the holder's room for what it
 //!   makes), then the token, the short token and the request (`ToolSpec::refusal`
 //!   with the turn's policy). A call is asked the same again when it runs, a
@@ -27,7 +27,7 @@
 //!   is refused past it as it comes. The media programs run a few at once
 //!   (`Turns::media_run`) and for a time ([`FFMPEG_TIMEOUT`]); a job is waited for
 //!   an hour (`services::JOB_TIMEOUT`). A stopped turn drops what runs: the
-//!   programs are killed, AI-Router's job and the files lent to it removed.
+//!   programs are killed and AI-Router's job ends with the request.
 //! - **What is said.** The model reads codes and the tools' own words: no address,
 //!   and nothing of AI-Router's messages. Nothing of a file, a URL or a search's
 //!   words is logged.
@@ -41,7 +41,8 @@ use ai_contract::ai_services::{Family, ServiceKind};
 use ai_harness::text::trim_text;
 use ai_harness::tool_policy::ToolProvider as P;
 use ai_harness::*;
-use ai_router_client::jobs::{Job, JobKind, JobRequest};
+use crate::services::router_jobs::{InputFile, JobFault, JobSink, OutputHead, Place, Progress};
+use ai_router_client::jobs::{JobKind, JobRequest};
 use ai_router_client::services::ImageRequest;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -71,6 +72,9 @@ pub const YT_DOWNLOAD_SEARCH: &str = "yt_dlp_download_search";
 
 /// How much of a transcript is told to the model.
 const TRANSCRIPT_CHARS: usize = 16_000;
+/// The most of a recording that is sent for its words (the bytes are held in memory
+/// while they go).
+const TRANSCRIPT_MAX_BYTES: u64 = 128 << 20;
 /// The largest picture `view_image` opens.
 const VIEW_MAX_BYTES: u64 = 32 << 20;
 /// How long ffmpeg may take on a file, and how many frames one call cuts.
@@ -307,9 +311,9 @@ const SPEECH: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::Tts
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Needs {
     /// AI-Router: the service it calls (what its row's switch asks of AI-Router),
-    /// the engine (`music-gen`, `yue2-turbo`) when one makes it, and room for
-    /// files in AI-Router's store when its input or output goes there.
-    Router { service: ServiceKind, engine: Option<&'static str>, files: bool },
+    /// the engine (`music-gen`, `yue2-turbo`) when one makes it, and the token's
+    /// jobs (`POST /v1/jobs`) when it runs as one.
+    Router { service: ServiceKind, engine: Option<&'static str>, jobs: bool },
     /// ffmpeg, run here as a confined converter.
     Ffmpeg,
     /// The child that makes the copy of a picture a model is shown.
@@ -354,22 +358,22 @@ pub fn table() -> Vec<Tool> {
         job: Some(ToolJob::Generation),
         ..row(name, provider, Outbound, switch, definition, Detail::Args(args), Sources::Dropped)
     };
-    let router = |service, engine, files| Needs::Router { service, engine, files };
+    let router = |service, engine, jobs| Needs::Router { service, engine, jobs };
     // A tool given one of the conversation's files makes a file of it: a read of it.
     let reading = |spec: ToolSpec| ToolSpec { reads_args: &["target"], ..spec };
     vec![
-        Tool { spec: read(TRANSCRIPT, P::Media, WHISPER, def_transcript, &["target"]), needs: router(ServiceKind::Whisper, None, true), makes_files: false },
+        Tool { spec: read(TRANSCRIPT, P::Media, WHISPER, def_transcript, &["target"]), needs: router(ServiceKind::Whisper, None, false), makes_files: false },
         Tool { spec: read(VIEW, P::Media, Switch::ALWAYS, def_view, &["target"]), needs: Needs::Pictures, makes_files: false },
         Tool { spec: read(FRAMES, P::Media, Switch::ALWAYS, def_frames, &["target"]), needs: Needs::Ffmpeg, makes_files: true },
         Tool { spec: reading(make(CONVERT, P::Media, Switch::ALWAYS, def_convert, &["target", "format"], ToolJob::Conversion)), needs: Needs::Ffmpeg, makes_files: true },
         Tool { spec: reading(make(UPSCALE, P::Media, UPSCALER, def_upscale, &["target"], ToolJob::Upscale)), needs: router(ServiceKind::Upscale, None, true), makes_files: true },
         Tool { spec: reading(make(SEPARATE, P::Media, SEPARATION, def_separate, &["target"], ToolJob::Separation)), needs: router(ServiceKind::Separation, None, true), makes_files: true },
-        // The pictures come back in the answer: nothing goes through AI-Router's store.
+        // The pictures come back in the answer: not a job.
         Tool { spec: make(IMAGE, P::Generate, IMAGE_GEN, def_image, &["prompt"], ToolJob::Generation), needs: router(ServiceKind::ImageGen, None, false), makes_files: true },
         Tool { spec: make(MUSIC, P::Generate, SONGS, def_music, &["tags"], ToolJob::Generation), needs: router(ServiceKind::Music, Some(MUSIC_GEN), true), makes_files: true },
         Tool { spec: make(MUSIC_TURBO, P::Generate, SONGS, def_music_turbo, &["tags"], ToolJob::Generation), needs: router(ServiceKind::Music, Some(YUE2_TURBO), true), makes_files: true },
         Tool { spec: reading(make(COVER, P::Generate, SONGS, def_cover, &["target", "tags"], ToolJob::Generation)), needs: router(ServiceKind::Music, None, true), makes_files: true },
-        // The model and the video come back as files of AI-Router's store; the sound comes back in the answer.
+        // The model and the video are jobs, one file each; the sound comes back in the answer.
         Tool { spec: reading(make(MESH, P::Generate, MESHES, def_3d, &["target"], ToolJob::Generation)), needs: router(ServiceKind::MeshGen, None, true), makes_files: true },
         Tool { spec: reading(heavy(VIDEO, P::Generate, VIDEOS, def_video, &["prompt"])), needs: router(ServiceKind::VideoGen, None, true), makes_files: true },
         Tool { spec: make(SPEAK, P::Generate, SPEECH, def_speak, &["text"], ToolJob::Generation), needs: router(ServiceKind::Tts, None, false), makes_files: true },
@@ -572,7 +576,7 @@ impl ChatMedia {
     /// Whether the machine and AI-Router have what `tool` needs, besides its switch.
     fn has(&self, tool: &Tool) -> bool {
         let needs = match tool.needs {
-            Needs::Router { engine, files, .. } => self.reach.router.as_ref().is_some_and(|router| engine.is_none_or(|engine| router.engine_answers(engine)) && (!files || router.keeps_files())),
+            Needs::Router { engine, jobs, .. } => self.reach.router.as_ref().is_some_and(|router| engine.is_none_or(|engine| router.engine_answers(engine)) && (!jobs || router.runs_jobs())),
             // A program that reads what it is given, or fetches from anywhere, runs only
             // where it can be confined (`Turns::confines_children`).
             Needs::Ffmpeg => self.turns.confines_children,
@@ -632,13 +636,34 @@ impl ChatMedia {
     async fn transcript(&self, args: &Value) -> Result<Made, Failure> {
         let (record, path) = self.input_of(field_str(args, "target").unwrap_or_default(), &[Kind::Audio, Kind::Video])?;
         let router = self.router()?;
-        let lent = router.lend(&record.name, &path, record.bytes).await.map_err(Failure::router)?;
-        let made = router.transcribe(&lent).await.map_err(Failure::router)?;
-        drop(lent);
+        let made = self.transcribe(router, &record, &path).await?;
         let clock = |seconds: f64| format!("{:02}:{:02}", seconds.max(0.0) as u64 / 60, seconds.max(0.0) as u64 % 60);
         let lines: Vec<String> = made.segments.iter().map(|part| format!("[{}] {}", clock(part.start), part.text.trim())).collect();
         let body = if lines.is_empty() { made.text.trim().to_string() } else { lines.join("\n") };
         Ok(Made::said(trim_text(&body, TRANSCRIPT_CHARS)))
+    }
+
+    /// The words of a recording, asked of AI-Router as the bytes of a recording
+    /// (it keeps no file of the chat's): the sound of the file alone, cut as 16 kHz
+    /// mono FLAC where ffmpeg may run (a film is not sent whole), the file as it is
+    /// where it may not, and then only up to [`TRANSCRIPT_MAX_BYTES`].
+    async fn transcribe(&self, router: &RouterSide, record: &FileRecord, path: &Path) -> Result<ai_router_client::services::Transcription, Failure> {
+        let too_large = || Failure::fatal("音声が大きすぎて文字起こしできません");
+        let (name, bytes) = if self.turns.confines_children {
+            let scratch = self.scratch()?;
+            {
+                let _run = self.turns.media_run(self.token()).await;
+                let after = ["-vn", "-sn", "-dn", "-ac", "1", "-ar", "16000"].map(String::from);
+                run_ffmpeg(path, &[], &after, &["-f", "flac"], scratch.path(), scratch.cap().min(TRANSCRIPT_MAX_BYTES)).await?;
+            }
+            ("audio.flac", tokio::fs::read(scratch.path()).await.map_err(|_| Failure::fatal("音声を読めません"))?)
+        } else {
+            if record.bytes > TRANSCRIPT_MAX_BYTES {
+                return Err(too_large());
+            }
+            (record.name.as_str(), tokio::fs::read(path).await.map_err(|_| Failure::fatal("音声を読めません"))?)
+        };
+        router.transcribe(name, bytes).await.map_err(Failure::router)
     }
 
     /// A picture, opened for the model: the copy the child makes of it, upright and
@@ -775,34 +800,30 @@ impl ChatMedia {
             Some(target) => Some(self.input_of(target, inputs)?),
             None => None,
         };
-        let lent = match &input {
-            Some((record, path)) => Some(router.lend(&record.name, path, record.bytes).await.map_err(Failure::router)?),
-            None => None,
-        };
         let mut request = JobRequest::new(kind);
-        request.input_file_id = lent.as_ref().map(|lent| lent.id.clone());
         request.engine = engine;
         request.params = params;
-        let (job, lease) = router.run_job_with_progress(request, self.progress_target(call_id)).await.map_err(Failure::router)?;
-        drop(lent);
-        let (kept, lost) = self.take_outputs(router, &job, filter).await?;
-        drop(lease);
-        Ok(Made::of_files_and_lost(kept, &job.warnings, lost))
+        let mut outputs = ChatOutputs::new(self, filter, self.progress_target(call_id));
+        let done = router.run_job(request, input.as_ref().map(|(record, path)| input_file(record, path)), &mut outputs).await.map_err(Failure::router)?;
+        let (kept, lost) = self.take_outputs(outputs).await?;
+        Ok(Made::of_files_and_lost(kept, &done.warnings, lost))
     }
 
-    /// The outputs of a job that is done, each fetched from AI-Router into a file of
-    /// the holder's, held to the holder's room as it comes. One that cannot be taken
-    /// after others were is told as lost, not an error: the ones kept are the holder's
-    /// and on the screen, and the job may have been minutes of the GPU.
-    async fn take_outputs(&self, router: &RouterSide, job: &Job, filter: OutputFilter) -> Result<(Vec<FileRecord>, Option<Unplaced>), Failure> {
-        let selected: Vec<_> = job.outputs.iter().filter(|output| filter.allows(output)).take(super::services::JOB_OUTPUTS_MAX).collect();
-        if selected.is_empty() && !job.outputs.is_empty() {
+    /// The outputs of a job that is done, each already written into a file of the
+    /// holder's as it came (held to the holder's room: [`ChatOutputs`]), now kept as
+    /// the holder's. One that cannot be kept after others were is told as lost, not
+    /// an error: the ones kept are the holder's and on the screen, and the job may
+    /// have been minutes of the GPU.
+    async fn take_outputs(&self, outputs: ChatOutputs<'_>) -> Result<(Vec<FileRecord>, Option<Unplaced>), Failure> {
+        let (filter, seen) = (outputs.filter, outputs.seen);
+        let selected = outputs.into_kept();
+        if selected.is_empty() && seen > 0 {
             return Err(Failure::retryable(filter.empty_message()));
         }
         let total = selected.len();
         let mut kept = Vec::new();
-        for output in selected {
-            match self.take_output(router, output).await {
+        for (scratch, head) in selected {
+            match self.keep(scratch, &head.name, &head.content_type, kind_of(&head.content_type)).await {
                 Ok(record) => kept.push(record),
                 Err(failure) if !kept.is_empty() => {
                     let count = total - kept.len();
@@ -812,15 +833,6 @@ impl ChatMedia {
             }
         }
         Ok((kept, None))
-    }
-
-    async fn take_output(&self, router: &RouterSide, output: &ai_router_client::jobs::JobOutput) -> Result<FileRecord, Failure> {
-        let scratch = self.scratch()?;
-        if output.bytes > scratch.cap() {
-            return Err(Failure::fatal("作ったファイルが大きすぎます"));
-        }
-        router.fetch(&output.file_id, &scratch).await.map_err(Failure::router)?;
-        self.keep(scratch, &output.name, &output.mime_type, kind_of(&output.mime_type)).await
     }
 
     async fn run(&self, tool: &Tool, args: &Value, call_id: &str) -> Result<Made, Failure> {
@@ -876,16 +888,69 @@ impl ChatMedia {
     }
 }
 
+/// What a job reads, as the request's input: the conversation's file, streamed
+/// from the disk. A type AI-Router could not read as one is sent as bytes.
+pub(super) fn input_file<'a>(record: &'a FileRecord, path: &'a Path) -> InputFile<'a> {
+    let plain = record.mime.contains('/') && record.mime.chars().all(|c| c.is_ascii_graphic());
+    InputFile { path, filename: &record.name, content_type: if plain { &record.mime } else { "application/octet-stream" } }
+}
+
+/// Where a job's outputs go in a turn: each an output the filter lets in, written
+/// as it comes into a file of the holder's room (`TurnFiles::scratch`), kept as the
+/// holder's once the job is over (`ChatMedia::take_outputs`). A job that does not
+/// end well drops them, with the files.
+pub(super) struct ChatOutputs<'a> {
+    media: &'a ChatMedia,
+    filter: OutputFilter,
+    progress: Option<(&'a tokio::sync::mpsc::Sender<Value>, &'a str)>,
+    /// The outputs the job announced, the ones left out too.
+    seen: usize,
+    kept: Vec<(Scratch, OutputHead)>,
+}
+
+impl<'a> ChatOutputs<'a> {
+    pub(super) fn new(media: &'a ChatMedia, filter: OutputFilter, progress: Option<(&'a tokio::sync::mpsc::Sender<Value>, &'a str)>) -> Self {
+        Self { media, filter, progress, seen: 0, kept: Vec::new() }
+    }
+
+    /// What was written, with how each was announced.
+    pub(super) fn into_kept(self) -> Vec<(Scratch, OutputHead)> {
+        self.kept
+    }
+}
+
+impl JobSink for ChatOutputs<'_> {
+    fn progress(&mut self, update: &Progress) {
+        if let Some((tx, call_id)) = self.progress {
+            if let Some(message) = super::services::job_progress_line(update) {
+                let _ = tx.try_send(json!({"type": "tool_progress", "call_id": call_id, "message": message}));
+            }
+        }
+    }
+
+    fn open(&mut self, head: &OutputHead) -> Result<Option<Place>, JobFault> {
+        self.seen += 1;
+        if !self.filter.allows(head) || self.kept.len() >= super::services::JOB_OUTPUTS_MAX {
+            return Ok(None);
+        }
+        let scratch = self.media.scratch().map_err(|_| JobFault::Refused("no_room_to_write".to_string()))?;
+        let file = ai_chat_base::converter::create_output(scratch.path()).map_err(|_| JobFault::Disk)?;
+        let place = Place { file, path: scratch.path().to_path_buf(), cap: scratch.cap(), shape: None };
+        self.kept.push((scratch, head.clone()));
+        Ok(Some(place))
+    }
+}
+
 /// Which outputs of a job are kept: all, audio only, or ABC score only.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum OutputFilter {
+pub(super) enum OutputFilter {
     All,
     AudioOnly,
     ScoreOnly,
 }
 
 impl OutputFilter {
-    fn allows(self, output: &ai_router_client::jobs::JobOutput) -> bool {
+    fn allows(self, output: &OutputHead) -> bool {
         match self {
             Self::All => true,
             Self::AudioOnly => !is_score_output(output),
@@ -902,9 +967,9 @@ impl OutputFilter {
     }
 }
 
-fn is_score_output(output: &ai_router_client::jobs::JobOutput) -> bool {
+fn is_score_output(output: &OutputHead) -> bool {
     output.name.to_ascii_lowercase().ends_with(".abc")
-        || output.mime_type.split(';').next().is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/vnd.abc"))
+        || output.content_type.split(';').next().is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/vnd.abc"))
 }
 
 /// Requested output mode for music generation: audio only by default, or score / both.

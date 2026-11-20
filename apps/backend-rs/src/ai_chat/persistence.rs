@@ -1042,11 +1042,13 @@ mod camera_frame_tests {
         record_attachments(&state, 1000, &session.id, &message_id, &request, &[String::new()], context.camera.as_deref()).await;
         let marker = state.app.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments.remove(0);
         assert_eq!(marker.preview.as_deref(), Some("机の上に赤いマグカップ"));
-        let remove = |uid: u32| {
-            state.app.ai_chat_store.remove_camera_words(&marker.id, uid, CAMERA_FRAME_MIME, &super::attachments::without_camera_block).unwrap()
+        let remove_in = |session: &str, uid: u32| {
+            state.app.ai_chat_store.remove_camera_words(session, &marker.id, uid, CAMERA_FRAME_MIME, &super::attachments::without_camera_block).unwrap()
         };
+        let remove = |uid: u32| remove_in(&session.id, uid);
 
         assert_eq!(remove(2000), CameraWordsRemoval::NotFound, "another user's");
+        assert_eq!(remove_in("another-conversation", 1000), CameraWordsRemoval::NotFound, "the same user's, from another conversation");
         let (running, _) = state
             .app.ai_chat_store
             .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)

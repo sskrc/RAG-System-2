@@ -480,12 +480,7 @@ impl<'a> AgentLoop<'a> {
     /// `had_read` is whether the conversation had read before this call: a
     /// reading tool is not made a card by its own read.
     pub async fn run_host_call(&mut self, entry: &HostEntry, call: &ToolCall, step: usize, had_read: bool) -> Result<ToolResult, ToolError> {
-        // A reading tool's card where the rows may move would hand its result to
-        // no row: refused, as a built-in read is (`AgentLoop::read_card`).
         let carded = entry.spec.needs_card(had_read, self.ctx.confirm_reads && !entry.host.in_process());
-        if entry.spec.reads && carded && self.rows_may_move() && !self.approval.full_access {
-            return Err(ToolError::final_error(UNHELD_READ));
-        }
         let (_, seen_by) = self.viewers();
         let seen_by: Vec<&str> = seen_by.iter().map(String::as_str).collect();
         // A read the policy lets through (full access, "always allow" for the
@@ -494,7 +489,7 @@ impl<'a> AgentLoop<'a> {
         // for a built-in read (`AgentLoop::read_card`). Made a card and run at
         // once, its words reached the model behind "waiting for the user", cut
         // as a card's line is (chat-product-split-fx2-2026-11-14.md).
-        let let_through = carded && entry.is_a_card_as_a_read_alone(had_read) && self.approval_for_reads().auto_reason(&entry.approval_key(None, &seen_by)).is_some();
+        let let_through = carded && entry.is_a_card_as_a_read_alone(had_read) && self.approval.auto_reason(&entry.approval_key(None, &seen_by)).is_some();
         let mut result = if let_through {
             entry.execute(self.hosts.timeout, call, step).await?
         } else {

@@ -160,7 +160,7 @@ pub fn test_engines() -> Engines {
                 MusicEngine { family: Family::Yue2Turbo, capabilities: MusicCapabilities::yue2_turbo(), limit_seconds: 120 },
             ],
         }),
-        image_gen: Some(ImageEngines { max_side: 1024, max_count: 4 }),
+        image_gen: Some(ImageEngines { max_side: 1024, max_count: 4, steps: None, negative: None, min_side: None }),
         upscale: Some(UpscaleEngines {
             models: vec![upscale_model("caidas/swin2SR-lightweight-x2-64", 2, "Lightweight x2"), upscale_model("caidas/swin2SR-classical-sr-x4-64", 4, "Classical x4")],
             max_megapixels: 16,
@@ -311,7 +311,7 @@ impl RouterState {
 
     /// What a picture may be, when an engine answers.
     pub fn image(&self) -> Option<ImageEngines> {
-        self.engines.as_ref()?.image_gen.filter(|image| image.max_side > 0 && image.max_count > 0)
+        self.engines.as_ref()?.image_gen.clone().filter(|image| image.max_side > 0 && image.max_count > 0)
     }
 
     /// Whether the token may use a row of `kind`.
@@ -592,10 +592,9 @@ mod tests {
             "router": {"version": "0.1.0"},
             "token": {"id": "t", "name": "rag-system", "default_class": "interactive", "max_class": "batch",
                       "classes": ["interactive", "user_job", "batch"], "concurrency": {"interactive": 4, "user_job": 2, "batch": 2},
-                      "rate_per_minute": 600, "external_providers": false, "files_bytes": 1, "files_ttl_seconds": 3600},
+                      "rate_per_minute": 600, "external_providers": false, "jobs": true, "memo": false},
             "services": services,
-            "rows": rows,
-            "bundles": []
+            "rows": rows
         })
     }
 
@@ -694,7 +693,7 @@ mod tests {
     }
 
     /// AI-Router v0.5.0 added video-gen, mesh-gen and the tts-wrapper family. They are the
-    /// chat's tools: this system does not make video or meshes and does not name them
+    /// chat's tools (`src/ai_chat/turns/`): the rest of this system does not make video or meshes and does not name them
     /// (ai-router-v0-5-0-adoption-2026-11-15.md). A router that offers them changes nothing
     /// here: no state of ours holds them, and no code of ours matches on them.
     #[test]
@@ -705,6 +704,11 @@ mod tests {
         let named = regex::Regex::new(r"\b(VideoGen|MeshGen|TtsWrapper|Triposr|Hyperflow|video_gen|mesh_gen)\b|JobKind::(Video|Mesh)\b").unwrap();
         let mut found = Vec::new();
         for (rel, file) in rust_sources() {
+            // The chat's tools are in the process again (ai-chat-move-back-2026-11-20.md): a song, a video
+            // and a 3D model are theirs, asked of the router as jobs.
+            if rel.starts_with("src/ai_chat/turns/") {
+                continue;
+            }
             let text = std::fs::read_to_string(&file).unwrap();
             for (n, line) in production_lines(&text) {
                 if named.is_match(line) {

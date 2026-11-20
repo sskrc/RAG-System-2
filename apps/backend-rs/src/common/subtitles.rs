@@ -174,6 +174,8 @@ fn flush(
                 text: body.to_string(),
                 start,
                 end,
+                avg_logprob: None,
+                no_speech_prob: None,
             });
         }
     }

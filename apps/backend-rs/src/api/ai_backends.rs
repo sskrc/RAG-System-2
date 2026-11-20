@@ -99,8 +99,8 @@ mod tests {
             value["rows"] = serde_json::json!([
                 {"id": "gemma", "service": "ollama", "kind": "llm", "state": "up", "external": false, "model": "gemma4:e4b", "images": true},
                 {"id": "qwen", "service": "ollama", "kind": "llm", "state": "up", "external": false, "model": "qwen3"},
+                {"id": "qwens", "service": "ollama", "kind": "llm", "state": "up", "external": false, "model": "qwen3", "label": "Qwens", "images": false},
             ]);
-            value["bundles"] = serde_json::json!([{"name": "qwens", "label": "Qwens", "state": "up", "rows": 2, "up": 2, "external": false}]);
             serde_json::from_value::<ai_router_client::Capabilities>(value).unwrap()
         };
         let explicit = SettingsLayer { ai_assignments: Some(AiAssignments::default()), ..Default::default() };
@@ -108,7 +108,7 @@ mod tests {
         let report = report(&assignments, assignments::models(&capabilities), &explicit, crate::services::ai_router::RouterState::unconfigured("").status());
 
         let chat = report.purposes.iter().find(|row| row.purpose == Purpose::Chat).unwrap();
-        assert_eq!((chat.models.clone(), chat.assigned), (vec!["qwens".to_string()], true), "a bundle of the router's");
+        assert_eq!((chat.models.clone(), chat.assigned), (vec!["qwens".to_string()], true), "a row of the router's (a bundle is one)");
         let caption = report.purposes.iter().find(|row| row.purpose == Purpose::Caption).unwrap();
         assert_eq!((caption.models.clone(), caption.assigned), (vec!["gemma".to_string()], false), "the default: the first row off the hosted APIs that can caption");
         assert_eq!(report.models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["gemma", "qwen", "qwens"]);
