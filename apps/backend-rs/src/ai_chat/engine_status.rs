@@ -21,6 +21,29 @@ pub enum McpServerState {
     Pending,
 }
 
+/// Why a server failed, as `ai_harness::mcp::McpFailureCode` says it (decided where the
+/// error was still typed, never from its words); the screen words each code and shows the
+/// raw `error` under "詳しく". The names are the harness's (a test reads them all).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum McpFailureCode {
+    /// Switched off, or the definition does not parse.
+    Invalid,
+    /// The egress proxy or the proxy settings are wrong: the server was not started.
+    Blocked,
+    /// The program could not be started.
+    NotStarted,
+    /// A remote server did not take the connection.
+    Unreachable,
+    /// It did not answer in time.
+    Timeout,
+    /// It answered 401 or 403.
+    Unauthorized,
+    /// It answered, but not in the protocol.
+    Protocol,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[cfg_attr(test, ts(optional_fields))]
@@ -28,9 +51,12 @@ pub struct McpServerStatus {
     pub name: String,
     pub state: McpServerState,
     pub tool_count: u32,
-    /// What the sweep said when it failed, as it said it.
+    /// What the sweep said when it failed, as it said it (the screen's "詳しく").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Why it failed (absent where the failure carried none).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<McpFailureCode>,
 }
 
 /// What the engine's last round heard of an external API.
@@ -84,11 +110,14 @@ pub(crate) async fn engine_status(state: &ServerChat) -> ChatEngineStatus {
         }
         (guard.cache_expires_at.is_some(), tools)
     };
-    let errors: std::collections::HashMap<String, String> = status["errors"]
+    let errors: std::collections::HashMap<String, (String, Option<McpFailureCode>)> = status["errors"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|error| Some((error["server"].as_str()?.to_string(), error["error"].as_str().unwrap_or_default().to_string())))
+        .filter_map(|error| {
+            let code = serde_json::from_value::<McpFailureCode>(error["code"].clone()).ok();
+            Some((error["server"].as_str()?.to_string(), (error["error"].as_str().unwrap_or_default().to_string(), code)))
+        })
         .collect();
     let mcp_servers = status["servers"]
         .as_array()
@@ -96,13 +125,16 @@ pub(crate) async fn engine_status(state: &ServerChat) -> ChatEngineStatus {
         .flatten()
         .filter_map(|name| name.as_str())
         .map(|name| {
-            let error = errors.get(name).cloned();
+            let (error, code) = match errors.get(name).cloned() {
+                Some((error, code)) => (Some(error), code),
+                None => (None, None),
+            };
             let state = match (&error, swept) {
                 (Some(_), _) => McpServerState::Failed,
                 (None, true) => McpServerState::Connected,
                 (None, false) => McpServerState::Pending,
             };
-            McpServerStatus { name: name.to_string(), state, tool_count: tools.get(name).copied().unwrap_or(0), error }
+            McpServerStatus { name: name.to_string(), state, tool_count: tools.get(name).copied().unwrap_or(0), error, code }
         })
         .collect();
     let connections = engine
@@ -127,6 +159,19 @@ pub(crate) async fn engine_status(state: &ServerChat) -> ChatEngineStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every code the harness decides has its name here, and no other.
+    #[test]
+    fn the_codes_are_the_harness_codes() {
+        let ours: Vec<McpFailureCode> = ai_harness::mcp::McpFailureCode::ALL
+            .iter()
+            .map(|code| serde_json::from_value(serde_json::to_value(code).unwrap()).expect("the harness's code is one of ours"))
+            .collect();
+        assert_eq!(ours.len(), 7);
+        let mut seen = ours.clone();
+        seen.dedup();
+        assert_eq!(seen.len(), ours.len());
+    }
 
     /// A change of the chat's settings makes a new engine over them; the old one
     /// is the one a running turn still holds. The status then lists the servers

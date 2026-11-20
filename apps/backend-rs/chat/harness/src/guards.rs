@@ -845,15 +845,16 @@ fn other_sandboxes() -> Vec<(&'static str, SandboxNames)> {
 /// machine a sweep that went by the other's would remove its running containers
 /// and workspaces. So the chat's label is not of their label's key (docker's
 /// filter `label=<key>=<value>` reads the key), and its prefix is neither a
-/// start of theirs nor starts with one of theirs; and every name is the chat's
-/// (`ai-chat`).
+/// start of theirs nor starts with one of theirs; and every name is RAG-System's
+/// (`rag`). (The chat is a part of RAG-System again, ai-chat-move-back-c11-2026-11-20.md: the
+/// names RAG-System's own sandbox had before C5 are not taken again.)
 #[test]
 fn the_sandboxs_names_are_neither_ai_routers_nor_rag_systems() {
     use rag_sandbox_broker::wire::{CONTAINER_LABEL, IMAGE, RUN_PREFIX};
     let key = |label: &str| label.split_once('=').map_or(label, |(key, _)| key).to_string();
     let meets = |ours: &str, theirs: &str| ours.starts_with(theirs) || theirs.starts_with(ours);
     for name in [CONTAINER_LABEL, RUN_PREFIX, IMAGE] {
-        assert!(name.starts_with("ai-chat.") || name.starts_with("ai-chat-"), "{name} is not a name of the chat's");
+        assert!(name.starts_with("rag.") || name.starts_with("rag-"), "{name} is not a name of RAG-System's chat");
     }
     let others = other_sandboxes();
     for (who, theirs) in &others {
@@ -1065,11 +1066,12 @@ fn the_chat_goes_by_names_of_its_own() {
     }
     let chat = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let project_name = regex::Regex::new(r#"(?m)^name = "([^"]+)""#).unwrap();
-    for project in ["code-sandbox", "yt-dlp"] {
+    // (the code sandbox's was renamed with the broker's, ai-chat-move-back-c11-2026-11-20.md; yt-dlp's keeps the name it came with)
+    for (project, expected) in [("code-sandbox", "rag-sandbox-code"), ("yt-dlp", "ai-chat-yt-dlp")] {
         let manifest = std::fs::read_to_string(chat.join("deploy").join(project).join("pyproject.toml")).unwrap_or_else(|error| panic!("deploy/{project}/pyproject.toml: {error}"));
         let name = project_name.captures(&manifest).map(|found| found[1].to_string());
-        if name.as_deref() != Some(&format!("ai-chat-{project}")) {
-            found.push(format!("deploy/{project}/pyproject.toml: the uv project is {name:?}, not the chat's (`ai-chat-{project}`)"));
+        if name.as_deref() != Some(expected) {
+            found.push(format!("deploy/{project}/pyproject.toml: the uv project is {name:?}, not the chat's (`{expected}`)"));
         }
     }
     assert!(found.is_empty(), "the chat goes by a name that is not its own:\n{}", found.join("\n"));

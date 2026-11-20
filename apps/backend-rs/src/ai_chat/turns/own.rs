@@ -122,8 +122,9 @@ impl CodeFiles for NoStorage {
         Err("保存先のフォルダはありません。作ったファイルは会話のファイルとして返ります".to_string())
     }
 
-    async fn save(&self, _: &ChatContext, _: u32, _: &str, _: &[Value]) -> Result<Vec<Value>, String> {
-        Err("保存先のフォルダはありません。作ったファイルは会話のファイルとして返ります".to_string())
+    /// Refused for the reason `check_save` gives, which is asked first in a run.
+    async fn save(&self, context: &ChatContext, uid: u32, directory: &str, _: &[Value]) -> Result<Vec<Value>, String> {
+        self.check_save(context, uid, directory, &[]).await.map(|()| Vec::new())
     }
 }
 

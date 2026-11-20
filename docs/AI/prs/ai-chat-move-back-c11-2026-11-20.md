@@ -90,8 +90,8 @@
 | ユニット `ai-chat-sandbox-broker.{service,socket}` | `rag-sandbox-broker.{service,socket}` (`deploy/sandbox-broker/`。旧ファイルは `git rm`) |
 | ソケット `/run/ai-chat-sandbox-broker.sock`・グループ `ai-chat-sandbox-clients`・`RuntimeDirectory=ai-chat-sandbox` (`/run/ai-chat-sandbox`) | `/run/rag-sandbox-broker.sock`・`rag-sandbox-clients`・`rag-sandbox` |
 | 設定 `/etc/ai-chat/sandbox-broker.toml` | `/etc/rag-system/sandbox-broker.toml` (`/etc/rag-system` は元からある。`config_checksums` の `/etc/ai-chat` の項を消した) |
-| 像 `ai-chat-code-sandbox:1`・ラベル `ai-chat.code-sandbox.source`・Python のプロジェクト名 | `rag-code-sandbox:1`・`rag.code-sandbox.source`・`rag-code-sandbox` (`deploy/code-sandbox` の pyproject・uv.lock・requirements の「via」) |
-| 実行の印 (コンテナのラベル `ai-chat.run-code=1`・名前の頭 `ai-chat-code-`) | `rag.run-code=1`・`rag-code-` |
+| 像 `ai-chat-code-sandbox:1`・ラベル `ai-chat.code-sandbox.source`・Python のプロジェクト名 | `rag-sandbox-code:1`・`rag.code-sandbox.source`・`rag-sandbox-code` (`deploy/code-sandbox` の pyproject・uv.lock・requirements の「via」) |
+| 実行の印 (コンテナのラベル `ai-chat.run-code=1`・名前の頭 `ai-chat-code-`) | `rag.run-code=1`・`rag-run-` (最終形。検証の節) |
 
 設定名 `AI_CHAT_SANDBOX_*`・`AI_CHAT_CODE_SANDBOX` と設定の鍵 `ai_chat_sandbox_*` は替えていない (依頼の外。画面と文書の語を揃えるときに決める)。
 `deploy/yt-dlp` の Python のプロジェクト名 `ai-chat-yt-dlp` も依頼の外なので残した。
@@ -113,3 +113,35 @@ root のユニットで、PID の隔離 (`PrivatePIDs=yes`) を足せるかを�
 前: `render_config` が仲立ちの設定とユニットのファイルを消すだけで、動いている仲立ちは止まらず、ユニットの名で `systemctl restart` に回って失敗した (ファイルが無い)。
 後: `apply_config` が、書き直す前 (ユニットのファイルがまだあるうち) に `stop_sandbox_broker` を呼ぶ。ソケットを先に `disable --now` し、次にサービス (ソケットが残ると呼ばれるたびに起こされる)。`start_sandbox_broker` の「入れない」側も同じ関数を使う。
 試験: `apply_config_stops_the_sandbox_broker_before_its_units_go` (関数の本文と順序)・`apply_config_restarts_what_reads_a_changed_file_...` に「false のとき `render_config` の前に止める・true のとき止めない」を足した。実機の `systemctl` は走らせていない。
+
+## 7. 落ちていた番人 2 つ (番人は緩めていない)
+
+- `chat_files_of_the_server::every_file_of_the_chat_has_a_place` (`src/lib.rs`): `src/ai_chat/` の 2 つの置き場 (`engine_status.rs`・`turns/`) が `FILES` の名簿に無かった。名簿に 2 行足した (この番人は「置き場は 1 つずつ理由をつけて名簿に入れる」設計で、例外の欄を足したのではない。テスト専用の `scripted_line`・`chat_turn_tests` は元から名簿の外)。
+- `duplicate_functions::no_function_body_is_written_twice`: `turns/own.rs` の `NoStorage` の `check_save` と `save` が同じ本文だった。`save` を「`check_save` と同じ理由で断る」(`self.check_save(..).await.map(|()| Vec::new())`) に直した。断る文は 1 か所。
+
+## 8. MCP のサーバーの失敗にコードをつけた
+
+`engine_status` の `error` は、サーバーの失敗の文をそのまま返していた。失敗の種類を型のうちに決め、画面は種類ごとの文で言い、生の文は「詳しく」に置く。
+
+- ハーネス (`chat/harness/src/mcp.rs`): `McpFailureCode` (`invalid`・`blocked`・`not_started`・`unreachable`・`timeout`・`unauthorized`・`protocol`) と `McpFailure { code, message }`。`connect_with`・`pool.acquire`・`with_client`・`discover_server` が `McpFailure` を返す。決める場所は、型が残っているところだけ: 定義が使えない (`invalid`)・出口の代理や proxy 設定 (`blocked`)・`StdioRun::begin`/`create_mcp_client` (`not_started`)・SDK の `McpSdkError`/`TransportError` の型 (`classify_sdk_error`: HTTP 401/403 は `unauthorized`、HTTP の接続の失敗は `unreachable`、`reqwest` の時間切れ・`ShutdownTimeout`・`Cancelled` は `timeout`、stdio の `Io`・`ProcessError` は `not_started`、そのほかは `protocol`)・掃引の時間切れ (`timeout`)。**文から決めていない。**
+- `errors` の行に `code` を足した (利用者向けの `status_value` にも。URL を伏せるのは文の方だけ)。
+- `fs` (`engine_status.rs`): `McpServerStatus.code: Option<McpFailureCode>` (ts-rs の型は `fs` 側の同名の enum。試験 `the_codes_are_the_harness_codes` が、ハーネスの 7 つが全部読めることを見る)。`api.generated.ts` を `RAG_WRITE_GENERATED=1` で書き直した。
+- 画面 (`McpServersPart.tsx`): コードごとの文 (`settings.chat.status.mcp.failure.<code>`、ja・en) と、`<details>` の「詳しく」に生の文。コードが無い失敗は従来の「つながりません」。vitest 3 件 (コードの文・生の文・コードなし・両言語に全コードの文)。
+
+## 9. ai-chat の文書 (LC-10)
+
+ai-chat の `docs/` は 4 つ (`chat-harness.md`・`chat-protocol.md`・`chat-ui-theming.md`・`setup.md`)。
+
+| 文書 | 扱い | 理由 |
+| --- | --- | --- |
+| `chat-harness.md` | `docs/chat-harness.md` に写して今の形に直した | ハーネス (ループ・MCP・`http_request`・エージェントの道具) の説明で、ここにしか無い。設定名は `ai_chat_*` に、パスは `chat/harness/` に、ブラウザの節は「利用者のタブ」(B1b) に、MCP の閉じ込めの節は「インストーラがまだ作っていない」と書いた。数字は上限・既定を `settings.rs` と `chat/harness/src/` の定数に当てた (確かめたものと確かめていないものは文書の冒頭に書いた)。AI_Chat.md の冒頭からリンクした |
+| `chat-protocol.md` (976 行) | 写さない | トークン (`aic_`・`aics_`)・`POST /v1/turns`・`/v1/capabilities`・CORS など、**別のサーバーと呼び手のアプリの間の取り決め**。いまは同じプロセスの中の呼び出し (`ports`・`host_tools`) で、画面が読む出来事の型は `chat/contract/src/wire.rs` と生成された `turn.generated.ts` が正。残る内容 (出来事の流れ・確認のカード) は AI_Chat.md と chat-harness.md が持つ |
+| `chat-ui-theming.md` | 写さない | `--chat-*` の色の取り決めは `chat-ui` のパッケージのもの (RAG-System は画面を自分の部品に戻した)。`apps/chat-ui/` は追跡外 (別の作業) なので、その README の側に置くのが正しい |
+| `setup.md` | 写さない | ai-chat のインストーラの説明。RAG-System の `docs/setup.md` が持つ。MCP の家・uid の置き場・18411 の nft をインストーラが作っていない点は、LC-11 の観点に書いた |
+
+## 検証
+
+- `cargo test --workspace --lib --locked -j2` (CARGO_INCREMENTAL=0): ai-chat-base 40・ai-harness 263・ai-host-contract 23・fs 1518 (1 ignored)・rag-core 324・rag-sandbox-broker 29 (1 ignored) 全部通った。root でしか走らない試験 (`/run` の覆いほか) は skipped。
+- vitest `components/Config/ChatSettings` 12 件・eslint 通った。`scripts/tests/test_assets_dist.py` 17 件通った。`scripts/check-doc-links.py`: 新しい落ちは無い (既存の FM 音源の 4 件のみ)。
+- 節 4 の名前の替えのあとで、像の名前を `rag-sandbox-code:1`、実行の名前の頭を `rag-run-` にした: ハーネスの番人 `the_chat_goes_by_names_of_its_own` が、旧 RAG-System の砂場の名前 (`rag-code`・`rag-system.run-code`) を「もう使わない名前」の名簿に持っているため、それとぶつからない名にした (番人は緩めていない。コンテナのラベルは `rag.run-code=1`)。番人の「チャットの名前」の確認は `rag-` に、uv プロジェクトの確認は `rag-sandbox-code` に更新した。
+- 実機 (dev) で未確認: root での変換器の試験 (`/run` の覆い)・`rag-sandbox-broker` ユニットの起動・apply-config の true→false。

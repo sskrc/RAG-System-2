@@ -179,7 +179,7 @@ use persistence::*;
 pub(crate) use status_info::{capabilities_payload, status_payload};
 pub(crate) use engine_status::engine_status;
 #[cfg(test)]
-pub(crate) use engine_status::{ChatEngineStatus, ConnectionState, ConnectionStatus, McpServerState, McpServerStatus};
+pub(crate) use engine_status::{ChatEngineStatus, ConnectionState, ConnectionStatus, McpFailureCode, McpServerState, McpServerStatus};
 use provider::*;
 use rag_search::*;
 pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};

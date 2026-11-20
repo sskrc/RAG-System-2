@@ -21,7 +21,7 @@ SANDBOX_BROKER_UNITS=(rag-sandbox-broker.socket rag-sandbox-broker.service)
 SANDBOX_BROKER_SOCKET=/run/rag-sandbox-broker.sock
 SANDBOX_CLIENTS_GROUP=rag-sandbox-clients
 SANDBOX_RUNS_DIR=/run/rag-sandbox
-SANDBOX_IMAGE=rag-code-sandbox:1
+SANDBOX_IMAGE=rag-sandbox-code:1
 
 sandbox_installed() {
   [[ "${AI_CHAT_CODE_SANDBOX:-true}" == "true" ]]

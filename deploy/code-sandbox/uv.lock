@@ -11,7 +11,7 @@ supported-markers = [
 ]
 
 [[package]]
-name = "rag-code-sandbox"
+name = "rag-sandbox-code"
 version = "0"
 source = { virtual = "." }
 dependencies = [

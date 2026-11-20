@@ -2753,7 +2753,17 @@
                 "mcp": {
                     "connected": "Connected ({{count}} tools)",
                     "pending": "Not checked yet",
-                    "failed": "Cannot connect"
+                    "failed": "Cannot connect",
+                    "failure": {
+                        "invalid": "The definition is off or cannot be read",
+                        "blocked": "The proxy settings do not fit; it was not started",
+                        "not_started": "Cannot start",
+                        "unreachable": "Cannot connect",
+                        "timeout": "No answer in time",
+                        "unauthorized": "Not authorized (check the key or the permission)",
+                        "protocol": "It does not speak the protocol"
+                    },
+                    "detail": "Details"
                 },
                 "connection": {
                     "up": "Answering",

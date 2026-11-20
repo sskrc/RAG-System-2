@@ -2753,7 +2753,17 @@
                 "mcp": {
                     "connected": "つながっています (ツール {{count}} 個)",
                     "pending": "まだ確かめていません",
-                    "failed": "つながりません"
+                    "failed": "つながりません",
+                    "failure": {
+                        "invalid": "設定が無効か、読めません",
+                        "blocked": "出口の代理の設定が合わず、起動しませんでした",
+                        "not_started": "起動できません",
+                        "unreachable": "つながりません",
+                        "timeout": "時間内に応答がありません",
+                        "unauthorized": "認証が通りません (キーや許可を確かめてください)",
+                        "protocol": "応答の取り決めが合いません"
+                    },
+                    "detail": "詳しく"
                 },
                 "connection": {
                     "up": "応答しています",

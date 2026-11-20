@@ -211,7 +211,7 @@ AI_ROUTER_WORKER_TOKEN = "..."
 
 チャットのターンのループ・組み込みのツール・MCP・外部 API の接続は、RAG-System のバックエンドの中で動きます。つなぐ先の設定は AI-Router の分だけです。チャットの設定は `AI_CHAT_*` で、管理者の設定画面の「チャット」の節で変えます (一覧は [settings-reference.toml](settings-reference.toml)。変えたらバックエンドを再起動します)。
 
-- **`run_code`** は、`AI_CHAT_CODE_SANDBOX` が true (既定) のとき、インストーラが gVisor (`runsc`)・像 `rag-code-sandbox:1`・仲立ち `rag-sandbox-broker` (設定 `/etc/rag-system/sandbox-broker.toml` と 2 つのユニット) を入れます。false にすると入れません (記録は [ai-chat-move-back-c7-2026-11-20.md](AI/prs/ai-chat-move-back-c7-2026-11-20.md))。
+- **`run_code`** は、`AI_CHAT_CODE_SANDBOX` が true (既定) のとき、インストーラが gVisor (`runsc`)・像 `rag-sandbox-code:1`・仲立ち `rag-sandbox-broker` (設定 `/etc/rag-system/sandbox-broker.toml` と 2 つのユニット) を入れます。false にすると入れません (記録は [ai-chat-move-back-c7-2026-11-20.md](AI/prs/ai-chat-move-back-c7-2026-11-20.md))。
 - **yt-dlp** は `install_yt_dlp` が入れ、`AI_CHAT_YT_DLP = true` で出ます。
 - **ブラウザ**の道具は、利用者のブラウザの中の firefox-wasm で動かします。インストーラが入れるものはなく、ネットワークの口 (WISP) の許す先は `FS_BROWSER_WISP_PORTS` で決めます。
 

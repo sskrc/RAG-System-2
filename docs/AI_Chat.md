@@ -6,7 +6,7 @@ AI 機能全体 (RAG インデックス・AI-Router への接続・写真 AI) �
 
 ## ターンのエンジンが持つもの
 
-2026-11-20 に、別のチャットサーバー (ai-chat) を廃止して、RAG-System の中へ戻しました (方針は [ai-chat-move-back-2026-11-20.md](AI/plan/open/ai-chat-move-back-2026-11-20.md))。置き場は次のとおりです。
+2026-11-20 に、別のチャットサーバー (ai-chat) を廃止して、RAG-System の中へ戻しました (方針は [ai-chat-move-back-2026-11-20.md](AI/plan/open/ai-chat-move-back-2026-11-20.md))。置き場は次のとおりです。ループ・MCP・`http_request`・エージェントの道具の動きの詳細は [chat-harness.md](chat-harness.md) です。
 
 | 何 | どこ |
 | --- | --- |

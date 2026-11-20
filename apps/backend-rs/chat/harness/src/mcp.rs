@@ -18,6 +18,76 @@ use rust_mcp_sdk::error::McpSdkError;
 use rust_mcp_sdk::TransportError;
 use sha1::{Digest, Sha1};
 
+/// Why an MCP server could not be listed or called, as a code the settings screen words
+/// (the raw text stays beside it, for "詳しく"): decided where the failure is still typed
+/// (`connect_with`, `classify_sdk_error`), never read back from its words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpFailureCode {
+    /// The definition is switched off or does not parse.
+    Invalid,
+    /// The egress proxy or the library's proxy settings are wrong, so the server was not started.
+    Blocked,
+    /// The program could not be started (no such command, no uid or home, a process error).
+    NotStarted,
+    /// A remote server did not take the connection.
+    Unreachable,
+    /// It did not answer in time.
+    Timeout,
+    /// It answered 401 or 403.
+    Unauthorized,
+    /// It answered, but not in the protocol (a wrong content type, an error of the exchange).
+    Protocol,
+}
+
+impl McpFailureCode {
+    pub const ALL: [McpFailureCode; 7] = [Self::Invalid, Self::Blocked, Self::NotStarted, Self::Unreachable, Self::Timeout, Self::Unauthorized, Self::Protocol];
+}
+
+/// A failure to reach an MCP server: its code and the words it came with.
+#[derive(Debug, Clone)]
+pub struct McpFailure {
+    pub code: McpFailureCode,
+    pub message: String,
+}
+
+impl McpFailure {
+    pub fn new(code: McpFailureCode, message: impl Into<String>) -> Self {
+        Self { code, message: message.into() }
+    }
+}
+
+impl std::fmt::Display for McpFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl From<McpFailure> for String {
+    fn from(failure: McpFailure) -> String {
+        failure.message
+    }
+}
+
+/// The code of an error of the SDK, from its type: `stdio` says the server is a program
+/// of ours (an I/O error is then a start that failed, not a network that did not answer).
+pub fn classify_sdk_error(error: &McpSdkError, stdio: bool) -> McpFailureCode {
+    match error {
+        McpSdkError::Transport(error) => match error {
+            TransportError::Http(status) if matches!(status.as_u16(), 401 | 403) => McpFailureCode::Unauthorized,
+            TransportError::Http(_) | TransportError::FailedToOpenSSEStream(_) | TransportError::SendFailure(_) | TransportError::SessionExpired => McpFailureCode::Unreachable,
+            TransportError::HttpConnection(error) if error.is_timeout() => McpFailureCode::Timeout,
+            TransportError::HttpConnection(error) if error.status().is_some_and(|status| matches!(status.as_u16(), 401 | 403)) => McpFailureCode::Unauthorized,
+            TransportError::HttpConnection(_) => McpFailureCode::Unreachable,
+            TransportError::Io(_) | TransportError::ProcessError(_) => if stdio { McpFailureCode::NotStarted } else { McpFailureCode::Unreachable },
+            TransportError::Cancelled(_) | TransportError::ShutdownTimeout => McpFailureCode::Timeout,
+            _ => McpFailureCode::Protocol,
+        },
+        McpSdkError::Io(_) => if stdio { McpFailureCode::NotStarted } else { McpFailureCode::Unreachable },
+        _ => McpFailureCode::Protocol,
+    }
+}
+
 
 /// The MCP host's state for `/ai/status` and the chat's metadata
 /// (security-review-2026-10-06.md SR-24). Everyone gets the server names, the
@@ -1202,6 +1272,7 @@ pub fn status_value(config: &HashMap<String, Value>, guard: &McpHostState, admin
             json!({
                 "server": error.get("server").cloned().unwrap_or(Value::Null),
                 "error": without_urls(error.get("error").and_then(Value::as_str).unwrap_or("")),
+                "code": error.get("code").cloned().unwrap_or(Value::Null),
             })
         })
         .collect::<Vec<_>>();
@@ -1485,7 +1556,7 @@ impl McpHost {
         let answers = futures::future::join_all(ordered.iter().map(|(server_name, spec)| async move {
             let found = tokio::time::timeout(limit, self.discover_server(server_name, (*spec).clone()))
                 .await
-                .unwrap_or_else(|_| Err(format!("MCP server {server_name} did not answer in {} seconds", limit.as_secs())));
+                .unwrap_or_else(|_| Err(McpFailure::new(McpFailureCode::Timeout, format!("MCP server {server_name} did not answer in {} seconds", limit.as_secs()))));
             ((*server_name).clone(), found)
         }))
         .await;
@@ -1501,7 +1572,7 @@ impl McpHost {
                     }
                 }
                 Err(error) => {
-                    errors.push(json!({"server": server_name, "error": error}));
+                    errors.push(json!({"server": server_name, "error": error.message, "code": error.code}));
                 }
             }
         }
@@ -1524,9 +1595,9 @@ impl McpHost {
         &self,
         server_name: &str,
         spec: Value,
-    ) -> Result<DiscoveredServer, String> {
+    ) -> Result<DiscoveredServer, McpFailure> {
         let spec = McpServerSpec::from_value(server_name, &spec)
-            .ok_or_else(|| format!("MCP server {server_name} is disabled or invalid"))?;
+            .ok_or_else(|| McpFailure::new(McpFailureCode::Invalid, format!("MCP server {server_name} is disabled or invalid")))?;
         let listing = spec.clone();
         let has_roots = !self.roots().is_empty();
         self.with_client(&spec, true, move |client| {
@@ -1543,7 +1614,7 @@ impl McpHost {
     /// or does the same twice with no harm (`idempotent`: a list, a read, a
     /// tool that says it only reads). A request that may have been run is not
     /// sent again.
-    pub async fn with_client<T, F, Fut>(&self, spec: &McpServerSpec, idempotent: bool, op: F) -> Result<T, String>
+    pub async fn with_client<T, F, Fut>(&self, spec: &McpServerSpec, idempotent: bool, op: F) -> Result<T, McpFailure>
     where
         F: Fn(Arc<rust_mcp_sdk::mcp_client::ClientRuntime>) -> Fut,
         Fut: std::future::Future<Output = Result<T, McpSdkError>>,
@@ -1565,7 +1636,7 @@ impl McpHost {
                         again = true;
                         continue;
                     }
-                    return Err(error.to_string());
+                    return Err(McpFailure::new(classify_sdk_error(&error, spec.transport == "stdio"), error.to_string()));
                 }
             }
         }
@@ -1911,7 +1982,7 @@ impl McpPool {
     /// The server's connection, opened when there is none, for a request to
     /// run on; and whether it had answered before (a request that fails on
     /// such a connection may be put to a new one).
-    pub async fn acquire(&self, spec: &McpServerSpec, idle: Duration, deployment: &dyn Deployment) -> Result<(Arc<McpConnection>, InFlight, bool), String> {
+    pub async fn acquire(&self, spec: &McpServerSpec, idle: Duration, deployment: &dyn Deployment) -> Result<(Arc<McpConnection>, InFlight, bool), McpFailure> {
         let slot = self.slot(&spec.name);
         for _ in 0..2 {
             let (connection, in_flight, was_used, idle_for) = Self::checkout(&slot, spec, idle, deployment).await?;
@@ -1922,7 +1993,7 @@ impl McpPool {
             }
             return Ok((connection, in_flight, was_used));
         }
-        Err(format!("MCP server {} did not answer", spec.name))
+        Err(McpFailure::new(McpFailureCode::Timeout, format!("MCP server {} did not answer", spec.name)))
     }
 
     pub async fn checkout(
@@ -1930,7 +2001,7 @@ impl McpPool {
         spec: &McpServerSpec,
         idle: Duration,
         deployment: &dyn Deployment,
-    ) -> Result<(Arc<McpConnection>, InFlight, bool, Duration), String> {
+    ) -> Result<(Arc<McpConnection>, InFlight, bool, Duration), McpFailure> {
         let signature = spec.to_value().to_string();
         let mut live = slot.live.lock().await;
         if let Some(connection) = live.clone() {
@@ -1983,27 +2054,27 @@ impl McpPool {
 
 /// A new connection: the process started (or the session opened) and
 /// initialized.
-pub async fn connect(spec: &McpServerSpec, signature: String, deployment: &dyn Deployment) -> Result<Arc<McpConnection>, String> {
+pub async fn connect(spec: &McpServerSpec, signature: String, deployment: &dyn Deployment) -> Result<Arc<McpConnection>, McpFailure> {
     connect_with(spec, signature, deployment, &library_problem_here).await
 }
 
 /// [`connect`] with the check of the environment given.
-pub async fn connect_with(spec: &McpServerSpec, signature: String, deployment: &dyn Deployment, library_problem: &(dyn Fn() -> Option<String> + Sync)) -> Result<Arc<McpConnection>, String> {
+pub async fn connect_with(spec: &McpServerSpec, signature: String, deployment: &dyn Deployment, library_problem: &(dyn Fn() -> Option<String> + Sync)) -> Result<Arc<McpConnection>, McpFailure> {
     // A server whose requests would not go through the egress proxy is not
     // started: the library's HTTP clients are the chat server's own, at no
     // firewall's mercy (`library_proxy_problem`).
     if let Some(problem) = egress_problem(spec, library_problem) {
-        return Err(format!("MCP server {} is not connected: {problem}", spec.name));
+        return Err(McpFailure::new(McpFailureCode::Blocked, format!("MCP server {} is not connected: {problem}", spec.name)));
     }
     // Before the client (dropped after it).
-    let run = StdioRun::begin(spec)?;
+    let run = StdioRun::begin(spec).map_err(|message| McpFailure::new(McpFailureCode::NotStarted, message))?;
     // The proxy a stdio server with `network = true` is sent to, and the one
     // the library's clients are sent to (by the unit's environment): both are
     // this one, started before the first of them is.
-    let egress = if spec.network || spec.transport != "stdio" { Some(mcp_egress().await?) } else { None };
+    let egress = if spec.network || spec.transport != "stdio" { Some(mcp_egress().await.map_err(|message| McpFailure::new(McpFailureCode::Blocked, message))?) } else { None };
     let proxy = if spec.network && spec.transport == "stdio" { egress.as_ref().map(|proxy| proxy.url()) } else { None };
-    let client = create_mcp_client(spec, deployment, &run, proxy.as_deref())?;
-    client.clone().start().await.map_err(|error| error.to_string())?;
+    let client = create_mcp_client(spec, deployment, &run, proxy.as_deref()).map_err(|message| McpFailure::new(McpFailureCode::NotStarted, message))?;
+    client.clone().start().await.map_err(|error| McpFailure::new(classify_sdk_error(&error, spec.transport == "stdio"), error.to_string()))?;
     Ok(Arc::new(McpConnection {
         client,
         _run: run,
@@ -3830,6 +3901,27 @@ mod server_free_tests {
             assert!(lines.iter().all(|line| line.contains("mcp.rs5-test.invalid")), "something else went to the proxy, or something went round it: {lines:?}");
         }
 
+
+        /// The code is decided from the type of the error, not from its words.
+        #[test]
+        fn a_failure_has_the_code_of_the_kind_of_error() {
+            use reqwest::StatusCode;
+            let transport = |error: TransportError| McpSdkError::Transport(error);
+            assert_eq!(classify_sdk_error(&transport(TransportError::Http(StatusCode::UNAUTHORIZED)), false), McpFailureCode::Unauthorized);
+            assert_eq!(classify_sdk_error(&transport(TransportError::Http(StatusCode::FORBIDDEN)), false), McpFailureCode::Unauthorized);
+            assert_eq!(classify_sdk_error(&transport(TransportError::Http(StatusCode::BAD_GATEWAY)), false), McpFailureCode::Unreachable);
+            assert_eq!(classify_sdk_error(&transport(TransportError::FailedToOpenSSEStream("x".to_string())), false), McpFailureCode::Unreachable);
+            assert_eq!(classify_sdk_error(&transport(TransportError::ShutdownTimeout), true), McpFailureCode::Timeout);
+            assert_eq!(classify_sdk_error(&transport(TransportError::Io(std::io::Error::from(std::io::ErrorKind::NotFound))), true), McpFailureCode::NotStarted);
+            assert_eq!(classify_sdk_error(&transport(TransportError::Io(std::io::Error::from(std::io::ErrorKind::ConnectionRefused))), false), McpFailureCode::Unreachable);
+            assert_eq!(classify_sdk_error(&transport(TransportError::ProcessError("exit 1".to_string())), true), McpFailureCode::NotStarted);
+            assert_eq!(classify_sdk_error(&transport(TransportError::UnexpectedContentType("text/html".to_string())), false), McpFailureCode::Protocol);
+            assert_eq!(classify_sdk_error(&McpSdkError::Io(std::io::Error::from(std::io::ErrorKind::NotFound)), true), McpFailureCode::NotStarted);
+            // The wire names are what the screen words.
+            let names: Vec<String> = McpFailureCode::ALL.iter().map(|code| serde_json::to_value(code).unwrap().as_str().unwrap().to_string()).collect();
+            assert_eq!(names, ["invalid", "blocked", "not_started", "unreachable", "timeout", "unauthorized", "protocol"]);
+        }
+
         /// RS5's second review (N6): `connect` asks the check of the process's environment before it starts an HTTP or
         /// SSE server, and an answer of a problem is the server not being started; a stdio server is not asked.
         #[tokio::test]
@@ -3838,10 +3930,11 @@ mod server_free_tests {
             let http = McpServerSpec::from_value("remote", &json!({"transport": "streamable_http", "url": "http://mcp.rs5-test.invalid/mcp"})).unwrap();
             let refused = connect_with(&http, "s".to_string(), &deployment, &|| Some("HTTPS_PROXY is wrong".to_string())).await;
             let error = refused.err().expect("a server that the environment would send past the proxy was connected");
-            assert!(error.contains("is not connected: HTTPS_PROXY is wrong"), "{error}");
+            assert!(error.message.contains("is not connected: HTTPS_PROXY is wrong"), "{error}");
+            assert_eq!(error.code, McpFailureCode::Blocked);
             // No problem: it goes on, and fails only for there being no such server (and no proxy that reaches it).
             let tried = tokio::time::timeout(Duration::from_secs(30), connect_with(&http, "s".to_string(), &deployment, &|| None)).await.expect("it ended");
-            assert!(tried.err().is_some_and(|error| !error.contains("is not connected")), "the check was asked though it said there was no problem");
+            assert!(tried.err().is_some_and(|error| !error.message.contains("is not connected")), "the check was asked though it said there was no problem");
             // A stdio server is never asked (its environment is its own).
             let stdio = McpServerSpec::from_value("local", &json!({"command": "/bin/true"})).unwrap();
             let asked = std::sync::atomic::AtomicBool::new(false);

@@ -469,11 +469,17 @@ router: AiRouterStatus, };
 
 export type McpServerState = "connected" | "failed" | "pending";
 
+export type McpFailureCode = "invalid" | "blocked" | "not_started" | "unreachable" | "timeout" | "unauthorized" | "protocol";
+
 export type McpServerStatus = { name: string, state: McpServerState, tool_count: number, 
 /**
- * What the sweep said when it failed, as it said it.
+ * What the sweep said when it failed, as it said it (the screen's "詳しく").
  */
-error?: string, };
+error?: string, 
+/**
+ * Why it failed (absent where the failure carried none).
+ */
+code?: McpFailureCode, };
 
 export type ConnectionState = "up" | "down" | "refused" | "unknown";
 

@@ -21,7 +21,7 @@ mod tests {
     };
     use crate::api::music_score::{ScoreRender, ScoreRenderRequest};
     use crate::common::music_score as score;
-    use crate::ai_chat::{ChatEngineStatus, ConnectionState, ConnectionStatus, McpServerState, McpServerStatus};
+    use crate::ai_chat::{ChatEngineStatus, ConnectionState, ConnectionStatus, McpFailureCode, McpServerState, McpServerStatus};
     use crate::api::service_health::ServiceHealthReply;
     use crate::common::build_version::BuildVersion;
     use crate::api::shares::{ShareListing, ShareListingTarget};
@@ -136,6 +136,7 @@ mod tests {
             AiBackendsReport::decl(&cfg),
             // The settings screen's chat engine status (ai-chat-engine-reload-2026-11-20.md).
             McpServerState::decl(&cfg),
+            McpFailureCode::decl(&cfg),
             McpServerStatus::decl(&cfg),
             ConnectionState::decl(&cfg),
             ConnectionStatus::decl(&cfg),

@@ -194,7 +194,7 @@ fn cpus_are_plain_numbers() {
 /// image comes only the command of the run.
 #[test]
 fn the_run_holds_the_fixed_restrictions() {
-    let args = run_args("rag-code-abc", CONTAINER_LABEL, Path::new("/run/rag-sandbox/rag-code-abc/workspace"), &limits());
+    let args = run_args("rag-run-abc", CONTAINER_LABEL, Path::new("/run/rag-sandbox/rag-run-abc/workspace"), &limits());
     let pair = |flag: &str| -> Vec<&str> { args.windows(2).filter(|pair| pair[0] == flag).map(|pair| pair[1].as_str()).collect() };
     let image = args.iter().position(|arg| arg == IMAGE).expect("the image");
     let before = &args[..image];
@@ -207,14 +207,14 @@ fn the_run_holds_the_fixed_restrictions() {
         ("--security-opt", "no-new-privileges"),
         ("--log-driver", "none"),
         ("--label", CONTAINER_LABEL),
-        ("--name", "rag-code-abc"),
+        ("--name", "rag-run-abc"),
         ("--ulimit", "nproc=128:128"),
         ("--pids-limit", "448"),
         ("--memory", "1024m"),
         ("--memory-swap", "1024m"),
         ("--cpus", "1.000"),
         ("--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m"),
-        ("--volume", "/run/rag-sandbox/rag-code-abc/workspace:/workspace"),
+        ("--volume", "/run/rag-sandbox/rag-run-abc/workspace:/workspace"),
         ("--workdir", "/workspace"),
     ] {
         assert_eq!(pair(flag), vec![value], "{flag}");
@@ -239,7 +239,7 @@ fn the_run_holds_the_fixed_restrictions() {
 /// that do not meet).
 #[test]
 fn the_sweep_lists_the_chats_label_alone() {
-    assert_eq!(RUNS, Names { label: "rag.run-code=1", prefix: "rag-code-" });
+    assert_eq!(RUNS, Names { label: "rag.run-code=1", prefix: "rag-run-" });
     assert_eq!(list_args(RUNS.label), ["ps", "--all", "--filter", "label=rag.run-code=1", "--format", "{{.Names}}"]);
     let key = |label: &str| label.split_once('=').map(|(key, _)| key.to_string()).unwrap();
     assert_ne!(key(TEST_RUNS.label), key(RUNS.label));

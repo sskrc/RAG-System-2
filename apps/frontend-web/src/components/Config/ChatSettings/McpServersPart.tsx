@@ -96,7 +96,17 @@ const McpServersPart: React.FC<{
                                     const heard = engine?.mcp_servers.find((item) => item.name === server.name);
                                     if (!heard) return null;
                                     if (heard.state === 'failed') {
-                                        return <span className={styles.error}>{t('settings.chat.status.mcp.failed')}{heard.error ? ` (${heard.error})` : ''}</span>;
+                                        return (
+                                            <div className={styles.failure}>
+                                                <span className={styles.error}>{t(heard.code ? `settings.chat.status.mcp.failure.${heard.code}` : 'settings.chat.status.mcp.failed')}</span>
+                                                {heard.error && (
+                                                    <details className={styles.detail}>
+                                                        <summary>{t('settings.chat.status.mcp.detail')}</summary>
+                                                        <code className={styles.meta}>{heard.error}</code>
+                                                    </details>
+                                                )}
+                                            </div>
+                                        );
                                     }
                                     return <span className={styles.meta}>{t(`settings.chat.status.mcp.${heard.state}`, { count: heard.tool_count })}</span>;
                                 })()}

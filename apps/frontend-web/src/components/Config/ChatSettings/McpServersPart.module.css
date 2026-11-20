@@ -76,3 +76,18 @@
   font-size: var(--text-2);
   color: var(--text-primary);
 }
+
+.failure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.detail {
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+}
+
+.detail summary {
+  cursor: pointer;
+}

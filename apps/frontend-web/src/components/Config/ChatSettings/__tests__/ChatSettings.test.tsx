@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { EXAMPLE_SETTINGS } from '../../../../types/settings.generated';
 import type { UnifiedConfig } from '../../../../types/config';
 import ChatSettingsSection from '../ChatSettingsSection';
+import McpServersPart from '../McpServersPart';
+import type { ChatEngineStatus, McpFailureCode } from '../../../../types/api.generated';
 import {
     applyConnectionEdit, formatPairs, parseConnections, parseMcpServers, parsePairs, serializeConnections, serializeMcpServers,
     type ChatConnection,
@@ -80,5 +82,35 @@ describe('ChatSettingsSection', () => {
             expect(rows.every((key) => key.startsWith('ai_chat_'))).toBe(true);
         }
         expect(Object.keys(en.settings.chat.rows)).toEqual(Object.keys(ja.settings.chat.rows));
+    });
+});
+
+describe('MCP server failures', () => {
+    const engine = (code: McpFailureCode | undefined): ChatEngineStatus => ({
+        engine: true, mcp_enabled: true, connections: [],
+        mcp_servers: [{ name: 'web', state: 'failed', tool_count: 0, error: 'HTTP error: 401 (raw words)', code }],
+    });
+    const render = (status: ChatEngineStatus) => renderToStaticMarkup(
+        <McpServersPart config={{ ...EXAMPLE_SETTINGS, ai_chat_mcp_servers: '{"web":{"url":"https://m.example.com"}}' }} setConfig={() => undefined} engine={status} />,
+    );
+
+    it('words the code, and keeps the raw words under "詳しく"', () => {
+        const html = render(engine('unauthorized'));
+        expect(html).toContain('settings.chat.status.mcp.failure.unauthorized');
+        expect(html).toContain('<details');
+        expect(html).toContain('settings.chat.status.mcp.detail');
+        expect(html).toContain('HTTP error: 401 (raw words)');
+    });
+
+    it('falls back to the plain "cannot connect" for a failure with no code', () => {
+        expect(render(engine(undefined))).toContain('settings.chat.status.mcp.failed');
+    });
+
+    it('has a sentence for every code in both languages', () => {
+        const codes: McpFailureCode[] = ['invalid', 'blocked', 'not_started', 'unreachable', 'timeout', 'unauthorized', 'protocol'];
+        for (const locale of [en, ja]) {
+            expect(Object.keys(locale.settings.chat.status.mcp.failure).sort()).toEqual([...codes].sort());
+            expect(locale.settings.chat.status.mcp.detail).toBeTruthy();
+        }
     });
 });

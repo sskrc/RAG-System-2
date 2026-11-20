@@ -23,7 +23,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// The image every run is a container of: the chat's own
 /// (`deploy/code-sandbox`), by the name its installer builds it under. Not
 /// the request's, and not the configuration's.
-pub const IMAGE: &str = "rag-code-sandbox:1";
+pub const IMAGE: &str = "rag-sandbox-code:1";
 
 /// The container runtime of every run: gVisor's, as `runsc install` names it in
 /// docker's `daemon.json` (gvisor-in-lxd-2026-11-07.md). docker refuses a run
@@ -53,9 +53,9 @@ pub const RUNTIME_ARGUMENT: &str = "--oci-seccomp";
 pub const CONTAINER_LABEL: &str = "rag.run-code=1";
 
 /// What the name of a run's container and of its run directory
-/// (`<runs_dir>/rag-code-<run_id>`) start with: the sweeps remove only
+/// (`<runs_dir>/rag-run-<run_id>`) start with: the sweeps remove only
 /// containers and run directories of this prefix.
-pub const RUN_PREFIX: &str = "rag-code-";
+pub const RUN_PREFIX: &str = "rag-run-";
 
 /// What a broker's runs go by: the label of their containers, and what the names
 /// of their containers and run directories start with. The sweeps look at these

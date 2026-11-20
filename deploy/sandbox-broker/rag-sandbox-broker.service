@@ -1,5 +1,5 @@
 # The sandbox broker of run_code (chat-product-split-k2-2026-11-08.md): it runs
-# the model's code in containers of one image (rag-code-sandbox:1) under
+# the model's code in containers of one image (rag-sandbox-code:1) under
 # gVisor (docker's runtime "runsc"), with one set of restrictions, for the
 # clients of its socket (rag-sandbox-broker.socket). The installer (I1)
 # puts this unit in /etc/systemd/system as it is, after it has installed docker,
