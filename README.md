@@ -3,7 +3,7 @@
 自分のサーバーで動かすファイルサーバーです。
 ふつうのファイルサーバーでは、置いたファイルを名前でしか探せません。
 このシステムは、置かれたファイルの中身 (文書の本文、画像に写った文字、音声や動画の発話、写真に写っているもの) を読み取ってインデックスし、中身で検索したり、AI チャットで内容を尋ねたりできるようにします。
-読み取りに使うモデル (OCR・文字起こし・埋め込み・LLM ほか) は、このシステムでは動かしません。**別のサーバー [AI-Router](https://github.com/sskrc/ai-router) (別のコンテナ。別の機械でもよい) に、URL とアクセストークンだけで頼みます**。AI チャットのターンも、別のサーバー [ai-chat](https://github.com/sskrc/ai-chat) (チャットサーバー) に頼みます。どちらも非公開のリポジトリです。このシステムのセットアップは、GPU の判別も、モデルや推論エンジンの取得も、AI のサービスの起動もしません ([docs/ai-features.md](docs/ai-features.md))。
+読み取りに使うモデル (OCR・文字起こし・埋め込み・LLM ほか) は、このシステムでは動かしません。**別のサーバー [AI-Router](https://github.com/sskrc/ai-router) (別のコンテナ。別の機械でもよい) に、URL とアクセストークンだけで頼みます**。AI チャットのターンのループとツールは、このシステムの中で動きます (モデルだけ AI-Router に頼みます)。AI-Router は非公開のリポジトリです。このシステムのセットアップは、GPU の判別も、モデルや推論エンジンの取得も、AI のサービスの起動もしません ([docs/ai-features.md](docs/ai-features.md))。
 
 ファイルそのものは Web UI・WebDAV・SMB から読み書きでき、100 種類を超える形式をブラウザの中で開けます。
 
@@ -42,7 +42,6 @@ graph TB
 
     subgraph 別のサーバー 別のコンテナ
         AIRouter[AI-Router<br/>モデル・GPU・Web 検索]
-        AIChat[ai-chat<br/>チャットサーバー]
     end
 
     Browser --> Caddy --> Backend
@@ -51,8 +50,6 @@ graph TB
     IndexWorker --> Qdrant
     IndexWorker -->|URL とトークン| AIRouter
     Backend -->|URL とトークン| AIRouter
-    Backend -->|短いトークン| AIChat
-    AIChat --> AIRouter
     Backend --> Collabora
     Backend --> Authentik
 ```
@@ -119,5 +116,5 @@ GPU (NVIDIA / AMD / Intel) は自動検出してパススルーされます。
 | --- | --- |
 | フロントエンド | React 19, TypeScript, Vite, Monaco Editor, Three.js, i18next (日英) |
 | バックエンド | Rust (Axum, fuser, yrs, rusqlite), SQLite |
-| AI | 持たない。AI-Router (モデル・GPU・Web 検索) とチャットサーバー ai-chat を、URL とトークンで呼ぶ (別のリポジトリ・別のコンテナ) |
+| AI | 持たない。AI-Router (モデル・GPU) を URL とトークンで呼ぶ (別のリポジトリ・別のコンテナ)。チャットのターンの実行は中にある |
 | インフラ | LXD, Docker (Qdrant, Collabora, Authentik), Caddy, systemd |

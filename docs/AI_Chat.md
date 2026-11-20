@@ -1,66 +1,74 @@
 # AI チャットのツールリファレンス
 
-AI チャットのモデルは、ツールを呼んで結果を読み、また次のツールを呼ぶ往復を、回答を書き終えるまで続けます。この往復 (ループ) は **チャットサーバー (ai-chat)** で動きます。RAG-System は、ターンをチャットサーバーに頼み、流れを画面へ中継し、会話を保存し、**ファイルのツール 18 個**をチャットサーバーの頼みで走らせる「呼び手」です。この文書は RAG-System が持つもの、つまりファイルのツールと、その確認待ち・安全層・呼び手としての決まりを書きます。
+AI チャットのモデルは、ツールを呼んで結果を読み、また次のツールを呼ぶ往復を、回答を書き終えるまで続けます。この往復 (ループ) は、RAG-System のバックエンドのプロセスの中で動きます (ターンのエンジン)。モデルだけは AI-Router か外部 API の接続に頼みます。エンジンは、ターンを動かし、流れを画面へ流し、会話を保存し、**ファイルのツール 18 個**を `FsHost` として走らせます。この文書は、ファイルのツールと、その確認待ち・安全層・エンジンとの決まりを書きます。
 
 AI 機能全体 (RAG インデックス・AI-Router への接続・写真 AI) の概要は [ai-features.md](ai-features.md) を参照してください。
 
-## チャットサーバーが持つもの
+## ターンのエンジンが持つもの
 
-次はチャットサーバーのリポジトリ ([sskrc/ai-chat](https://github.com/sskrc/ai-chat)、非公開) の `README.md` と `docs/chat-protocol.md` に書かれています。RAG-System は持ちません。
+2026-11-20 に、別のチャットサーバー (ai-chat) を廃止して、RAG-System の中へ戻しました (方針は [ai-chat-move-back-2026-11-20.md](AI/plan/open/ai-chat-move-back-2026-11-20.md))。置き場は次のとおりです。
 
-- ループ (ステップの上限・同じ失敗の打ち切り・未完了の差し戻し・思考)、システムプロンプトの規則
-- 組み込みのツール (Web 検索・`http_request`・yt-dlp・コード実行・サブエージェント・メディアの変換と生成)、運用者の MCP
-- 確認のカードを出すかどうかの判定と、利用者の答え (`decisions`) の保管
-- モデルの接続 (AI-Router か外部 API)。どのモデルとツールが使えるかは、チャットサーバーの設定と、このアプリのトークンの方針で決まります
+| 何 | どこ |
+| --- | --- |
+| ループ (ステップの上限・同じ失敗の打ち切り・未完了の差し戻し・思考)・システムプロンプトの規則・組み込みのツール・MCP | クレート `apps/backend-rs/chat/harness` (`ai-harness`) |
+| 呼び手 (ファイルのツール) との取り決めの型 | `apps/backend-rs/chat/contract` (`ai-host-contract`) |
+| `run_code` の仲立ち (Docker と gVisor) | `apps/backend-rs/chat/sandbox-broker` |
+| ターンを動かすエンジン・モデルの接続・メディアの道具・ファイルの置き場 | `apps/backend-rs/src/ai_chat/turns/` |
+| 画面 | `apps/frontend-web/src/chat/` |
 
-RAG-System が直に AI-Router を使うのは、チャットのターンの外です: 索引 (埋め込み・キャプション・OCR・文字起こし)、写真 (顔・CLIP)、ジョブ (変換・高解像度化・分離)、音声入力の文字起こしと読み上げ、画像を読めないモデルのための画像の説明。
+- 状態 (カード・ファイル・保持の印) は `metadata.sql` の表 `ai_chat_engine_*` にあります。
+- 設定は `ai_chat_*` (`common/settings.rs` の `settings!`。一覧は [settings-reference.toml](settings-reference.toml)) で、管理者の設定画面の「チャット」の節で変えます。エンジンは起動のときの設定で作るので、変えたら再起動します。
+- モデルの接続は、AI-Router (`router` という名前の 1 本) と、外部 API の接続 `ai_chat_connections` (`openai` か `anthropic`。URL・鍵・モデルの行・`confirm_reads`) です。全員が使えます。トークンごとの方針はありません。
+- MCP のサーバーは `ai_chat_mcp_servers` です。
+- yt-dlp と ffmpeg は RAG-System の基盤で動かします。ffmpeg は `common::ffmpeg` と `Converter::run_media` (メディアの順番待ちと入力の守り)、yt-dlp は変換用の利用者で、公開 Web だけの網 (`Converter::with_network`) から動かします。ダウンロードは確認待ちです。
+- `run_code` はインストーラが入れる Docker と gVisor の像で動かします (`AI_CHAT_CODE_SANDBOX`。既定は false)。
+- ブラウザの道具は、利用者のブラウザの中の firefox-wasm で動かします。ページは `/browser.html` で、ネットワークはバックエンドの WISP の口 (`/api/fs/ai/browser/wisp/`) を通ります。道具 7 つを画面で実行する配線は作業中です。
 
-音声入力の文字起こしと画像の説明は、利用者ごとのトークンを持たず、アプリのトークン (`air_…`) で頼みます。誰のための呼び出しかは、そのたびに `X-AI-End-User: rag-user-<uid>` で名乗ります (`ai_chat/router_user.rs`。名は ASCII の `rag-user-` と uid の数字だけで、AI-Router が読める形に必ずなります)。AI-Router は、互換のチャット (画像の説明) では、行の枠をトークンの中でこの名ごとに順に回します。文字起こしはヘッダーを読まないので、名乗りは何も変えません。AI-Router の上限 (`429` の `too_many_running`・`rate_limited`・`queue_full`) は利用者ごとではなくアプリのトークンのもので、このサーバーの全員で分け合います。画面には「このサーバーの AI-Router への要求が上限に達しています」と出ます。記録は [ai-router-end-user-s2a-2026-11-14.md](AI/prs/ai-router-end-user-s2a-2026-11-14.md) です。
+RAG-System が AI-Router を使う場所は、ターンの中のモデルの呼び出しのほか、索引 (埋め込み・キャプション・OCR・文字起こし)、写真 (顔・CLIP)、ジョブ (変換・高解像度化・分離)、音声入力の文字起こしと読み上げ、画像を読めないモデルのための画像の説明です。
 
-## チャットサーバーで動くターン
+利用者の名前は、そのたびに `X-AI-End-User: rag-user-<uid>` で名乗ります (`ai_chat/router_user.rs`。名は ASCII の `rag-user-` と uid の数字だけで、AI-Router が読める形に必ずなります)。AI-Router は、互換のチャット (画像の説明) では、行の枠をトークンの中でこの名ごとに順に回します。文字起こしはヘッダーを読まないので、名乗りは何も変えません。AI-Router の上限 (`429` の `too_many_running`・`rate_limited`・`queue_full`) は利用者ごとではなくアプリのトークンのもので、このサーバーの全員で分け合います。画面には「このサーバーの AI-Router への要求が上限に達しています」と出ます。記録は [ai-router-end-user-s2a-2026-11-14.md](AI/prs/ai-router-end-user-s2a-2026-11-14.md) です。
 
-記録は [ai-chat-turns-s3-2026-11-13.md](AI/prs/ai-chat-turns-s3-2026-11-13.md)。線の上の取り決めは ai-chat の `docs/chat-protocol.md` です。
+## ターンの流れ
 
 ```
-画面 ──POST /api/fs/ai/chat──▶ backend (ai_chat/chat_turn.rs) ──POST /v1/turns──▶ チャットサーバー ──▶ AI-Router か外部 API
-     ◀── SSE (画面の出来事) ──          ◀── SSE (ターンの出来事)・host_tool_call ──
-                                         ──POST /v1/turns/{id}/host-results──▶   (ファイルのツールの結果)
+画面 ──POST /api/fs/ai/chat──▶ backend (ai_chat/chat_turn.rs) ──▶ エンジン (ai_chat/turns/) ──▶ AI-Router か外部 API
+     ◀── SSE (画面の出来事) ──          ◀── ターンの出来事・host_tool_call ──
+                                         ──host_tool の答え──▶   (ファイルのツールの結果)
 ```
 
-- **画面は backend だけを呼びます。** ブラウザはチャットサーバーに届かず、チャットサーバーのトークンも受け取りません (CSP の `connect-src` も CORS も変えていません)。
-- **つなぐ先**: 設定 `ai_chat_url`・`ai_chat_token` (アプリのトークン `aic_…`)。**両方が無いとチャットは使えません** (片方だけでも同じ)。答えに「チャットサーバーがつながっていません」を出し、行は書きません。設定の画面のチャットサーバーの節が、つながっているか・どちらが足りないかを出します。読むのは `services/chat_server` の `configured` の 1 か所だけです。ログ・誤り・画面に出るのは URL の origin だけで、トークンはどこにも出しません。
-- **利用者ごとの短いトークン**: ターン・その流れ・ツールの結果・カードの答え・停止・ファイルは、どれも利用者 1 人のための短いトークン (`aics_…`、30 分、`end_user` は uid) で呼びます。アプリのトークンは、短いトークンを作ることと `capabilities` を聞くことにしか使いません。短いトークンは backend のメモリにだけあり、利用者ごとに 1 つ、期限の 2 分前か 401 で作り直します (同時の要求は 1 つを分け合う)。利用者を全部の端末からログアウトさせると、その利用者の短いトークンをチャットサーバーで取り消します。
-- **確認を省く**: 画面の「フルアクセス」(`approval_mode: full`) と「常に許可」(`always_allow`) は、チャットサーバーのトークンの方針が `skip_confirmation` を許し、短いトークンをそれつきで作れたときだけ送ります (フルアクセスは、さらに設定 `ai_chat_full_access_enabled`)。許されていなければ送らず、ターンは 1 件ずつ確認します (送るとターンごと `403` で断られるため)。
-- **モデル**: `model_id` (チャットサーバーの `capabilities.rows` の `name`。知らない名前は既定にする)、無ければ設定の既定 (`ai_assignments.chat`。チャットサーバーが持たない・落ちているなら、答える束、次に答える行)。
-- **前のやり取り**: チャットサーバーは会話を持たないので、各ターンの `turn_end` の `transcript_append` を、そのターンのアシスタントの行の `transcript` に保存し、次のターンの `messages` にそのまま足して送ります。中身は変えません (思考の署名と、`tool` のメッセージを落とさないため)。
-- **中継** (`chat_screen.rs`): 画面が読む出来事は変えていません。チャットサーバーの `content` は `draft_token` (段あり) か `token`、`tool_end` と続くカード (`approval_required`・`ask_user`) は `pending_operation` つきの `tool_result`/`tool_error` にします。`session`・`metadata`・`done` は backend が作ります。
-- **カード** (`chat_cards.rs`): カードにするかどうかはチャットサーバーが決め、何が動くかは RAG-System が決めます。変えるツールは、`phase: preview` の答え (カードと `operation_ref`: uuid・SHA-256・有無を固定した印) からチャットサーバーが `approval_required` を出します。クリックは `POST /ai/operations/execute` で、ファイルのツールのカードはその場で backend が動かし (安全層を通る)、続きのターンの `decisions` でチャットサーバーが送る `execute` には、その結果を 1 度だけ返します (2 度は動かさない)。チャットサーバー自身のカード (Web 検索・MCP ほか) は、`decisions` が届いたときにチャットサーバーで動きます。カードの記録は `ai_chat_pending_operations` に利用者ごとに置き、再起動をまたぎます。
-- **停止・つなぎ直し**: 停止はチャットサーバーの `/stop` に送り、そこまでの答えを行に残して `stopped` にします。画面の再接続は、backend が出来事を覚えていて `GET /ai/chat/sessions/{id}/stream` で最初から流します。backend とチャットサーバーの間が切れたときは、最後に読んだ番号の次から (`?after=`。番号は 0 から) 読み直し、2 度届いた出来事は 1 度だけ扱います (ツールの呼び出しを 2 度動かさない)。
-- **ファイルの id**: 会話のファイル (`ai-chat-attachments`) は自分の id を持ち続けます。チャットサーバーに渡したファイルと、チャットサーバーの道具が作って取り込んだファイル (`files` の出来事) は、チャットサーバーの id を `server_file` 列に覚えます。モデルにはチャットサーバーの id が `chat:<id>` で伝わり、どちらの id でも見つかります。
-- **フォルダのファイルを会話に渡す** (`copy_to_chat`): `run_code` やメディアの道具にフォルダのファイルを渡すときは、モデルが `copy_to_chat` を呼びます。backend が利用者の読む権利を確かめ (`read_file` と同じ引き方)、利用者の短いトークンでチャットサーバーの置き場に置き、結果の `files` で会話に渡します。元のファイルは変わらず、会話の側に写しは持ちません。
-- **モデルの一覧と「できること」**: `/ai/status` の `models.chat.available` は、チャットサーバーの `capabilities.rows` です (落ちているものは出ない。行の `id` はターンの `model` に書く名前)。画面の「できること」は `GET /api/fs/ai/chat/capabilities` (チャットサーバーの `capabilities` を、アプリのトークンの id と名前を除いて渡す) から作ります。どちらも裏の巡回 (15 秒) が最後に聞いた答えで、要求の中では聞きません。
+- **画面は backend だけを呼びます。** エンジンは backend のプロセスの中にあり、別のサーバーも、短いトークンもありません。
+- **確認を省く**: 画面の「フルアクセス」(`approval_mode: full`) と「常に許可」(`always_allow`) は、設定 `ai_chat_full_access_enabled` が許しているときだけ効きます。
+- **モデル**: `model_id` (エンジンの `capabilities.rows` の `name`。知らない名前は既定にする)、無ければ設定の既定 (`ai_assignments.chat`。無い・落ちているなら、答える束、次に答える行)。
+- **前のやり取り**: 各ターンの `turn_end` の `transcript_append` を、そのターンのアシスタントの行の `transcript` に保存し、次のターンの `messages` にそのまま足して送ります。中身は変えません (思考の署名と、`tool` のメッセージを落とさないため)。
+- **中継** (`chat_screen.rs`): 画面が読む出来事は変えていません。エンジンの `content` は `draft_token` (段あり) か `token`、`tool_end` と続くカード (`approval_required`・`ask_user`) は `pending_operation` つきの `tool_result`/`tool_error` にします。`session`・`metadata`・`done` は backend が作ります。
+- **待ちの状態**: AI-Router の待ちの出来事 `ai_router_wait` の `stage` (`slot`・`queue`・`loading`) は `status` として画面に出ます。ジョブ (画像・音楽・分離ほか) の `progress.state` は `tool_progress` に通します ([wait-status-display-2026-11-20.md](AI/prs/wait-status-display-2026-11-20.md))。
+- **カード** (`chat_cards.rs`): カードにするかどうかはエンジンが決め、何が動くかは RAG-System の安全層が決めます。変えるツールは、`phase: preview` の答え (カードと `operation_ref`: uuid・SHA-256・有無を固定した印) からエンジンが `approval_required` を出します。クリックは `POST /ai/operations/execute` で、ファイルのツールのカードはその場で backend が動かし (安全層を通る)、続きのターンの `decisions` で来る `execute` には、その結果を 1 度だけ返します (2 度は動かさない)。エンジン自身のカード (Web 検索・MCP ほか) は、`decisions` が届いたときにエンジンが動かします。カードの記録は `ai_chat_pending_operations` に利用者ごとに置き、再起動をまたぎます。
+- **停止・つなぎ直し**: 停止はエンジンのターンに送り、そこまでの答えを行に残して `stopped` にします。画面の再接続は、backend が出来事を覚えていて `GET /ai/chat/sessions/{id}/stream` で最初から流します。backend を再起動すると、動いていたターンも一緒に終わります (記録は外すだけです)。
+- **ファイルの置き場と会話**: チャットのファイルは「会話」に属します。ファイルを引く入口は、持ち主 (uid) と会話 id の**両方**を照合し、別の会話・別の利用者・無い id は同じ「見つかりません」で答えます ([chat-file-isolation-2026-11-20.md](AI/prs/chat-file-isolation-2026-11-20.md))。会話のファイル (`ai-chat-attachments`) は自分の id を持ち続け、エンジンの道具が作って取り込んだファイルは、エンジンの id (`file_…`) を持ちます。モデルにはエンジンの id が `chat:<id>` で伝わり、どちらの id でも見つかります。
+- **フォルダのファイルを会話に渡す** (`copy_to_chat`): `run_code` やメディアの道具にフォルダのファイルを渡すときは、モデルが `copy_to_chat` を呼びます。backend が利用者の読む権利を確かめ (`read_file` と同じ引き方)、エンジンの置き場に置き、結果の `files` で会話に渡します。元のファイルは変わらず、会話の側に写しは持ちません。
+- **モデルの一覧と「できること」**: `/ai/status` の `models.chat.available` は、エンジンの `capabilities.rows` です (落ちているものは出ない。行の `id` はターンの `model` に書く名前)。画面の「できること」は `GET /api/fs/ai/chat/capabilities` から作ります。どちらも 15 秒ごとに計算し直した写しで、要求の中では聞きません。
 - **未完了の差し戻しと書きかけ**: `FsHost` のツールは `target_args` (変える場所を指す引数)・`family` (編集のツールは互いに代わる) を持ちます。ファイルの本文を引数に書く 3 つ (`write_file`・`edit_file_replace`・`edit_file_lines`) は `drafts: true` を言い、書いている間の `tool_draft` が画面に出ます。
 
 渡す設定:
 
-| RAG-System の設定 | チャットサーバーへ |
+| RAG-System の設定 | エンジンでの効き方 |
 | --- | --- |
-| `ai_tool_policy` | チャットサーバーの提供元の on/off を `builtin` (トークンの方針の内側で狭める) にします。アプリ自身のツールは `tools` に出す・出さないで決まります |
-| `ai_chat_full_access_enabled` | 許可した上で、画面が `full` を求め、トークンが確認を省けるときだけ `approval_mode: full` |
-| `ai_chat_max_turns`・`ai_chat_max_turns_per_user` | backend が、ターンを頼む前に守ります (`429 chat_busy`) |
-| ステップ数・`http_request`・yt-dlp・`run_code` の入れ物・MCP | チャットサーバーの設定とトークンの方針。RAG-System の設定はありません |
+| `ai_tool_policy` | 提供元とツールの on/off を狭めます。アプリ自身のツールは `tools` に出す・出さないで決まります |
+| `ai_chat_full_access_enabled` | 許可した上で、画面が `full` を求めたときだけ `approval_mode: full` |
+| `ai_chat_max_turns`・`ai_chat_max_turns_per_user` | ターンを始める前に守ります (`429 chat_busy`) |
+| ステップ数・`http_request`・yt-dlp・`run_code` の入れ物・MCP・外部 API の接続 | `ai_chat_*` の設定 (管理者の設定画面の「チャット」の節) |
 
 ### 利用者ごとの指示
 
 利用者はチャットの会話の一覧の下の「AI への指示」(歯車) から、全部の会話で AI に伝えておきたいこと (口調・答えの形・前提) を 4,000 字まで書けます。サーバーの表 `ai_chat_user_preferences` に置くので、どの端末から使っても同じです (`GET`/`PUT /api/fs/ai/chat/preferences`、本人の行だけを読み書きする)。
-チャットサーバーへは、要求の `instructions` に利用者の好みだけを入れて送ります。システムプロンプトのどこに入れるか (規則・ツールの規則・確認待ち・セキュリティの指示より下) と、サブエージェントには渡さないことは、チャットサーバーが決めます。確認待ちにするかはチャットサーバーが決めるので (ツールの `approval`・会話が読んだか・トークンが確認を省けるか)、指示に「確認しないで書いて」と書いても、確認待ちは外れません。
+エンジンへは、要求の `instructions` に利用者の好みだけを入れて渡します。システムプロンプトのどこに入れるか (規則・ツールの規則・確認待ち・セキュリティの指示より下) と、サブエージェントには渡さないことは、エンジンが決めます。確認待ちにするかはエンジンが決めるので (ツールの `approval`・会話が読んだか・トークンが確認を省けるか)、指示に「確認しないで書いて」と書いても、確認待ちは外れません。
 管理者は設定「AI チャット › 利用者ごとの指示を使う」(`FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED`、既定 true) で機能ごと切れます。切ると、誰の指示もターンに入らず、設定の欄も消えます。
 
 
 
 ## 共通仕様
 
-ファイルのツールの実行結果は、概ね次の形で呼び手 (`FsHost`) からチャットサーバーに戻ります (型は ai-chat の `ai-host-contract` の `ToolResult` と `ToolError`)。
+ファイルのツールの実行結果は、概ね次の形で呼び手 (`FsHost`) からエンジンに戻ります (型は `chat/contract` の `ai-host-contract` の `ToolResult` と `ToolError`)。
 
 ```json
 {
@@ -88,7 +96,7 @@ RAG-System が直に AI-Router を使うのは、チャットのターンの外�
 
 `retryable` は失敗の型 (`ToolError` の `Failure`) で決まります。権限が無い・スイッチが切られている・テキストでないファイル・件数や大きさの上限など、同じ呼び出しがまた失敗するものは `false` です (前は文言の印で決めていました)。
 
-同じ引数の失敗の繰り返しの打ち切り・最終回答の差し戻し・ステップの上限・ツール結果の長さの切り詰めは、チャットサーバーのループの決まりです (ai-chat の `README.md` と `docs/chat-protocol.md`)。ファイルのツールの側では、`target_args` (変える場所を指す引数) と `family` (編集のツールは互いに代わる) を持ち、チャットサーバーがそれで「失敗したまま、後で成功していない操作」を数えます。
+同じ引数の失敗の繰り返しの打ち切り・最終回答の差し戻し・ステップの上限・ツール結果の長さの切り詰めは、エンジンのループ (`chat/harness`) の決まりです。ファイルのツールの側では、`target_args` (変える場所を指す引数) と `family` (編集のツールは互いに代わる) を持ち、エンジンがそれで「失敗したまま、後で成功していない操作」を数えます。
 
 ## ツール一覧
 
@@ -117,11 +125,11 @@ RAG-System の呼び手 (`FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`) �
 
 `list_chat_files` の使い方の行・`photo_search` の使い方の行など、モデルへの案内の文は `fs_host.rs` の `FileToolFacts::guide` にあり、そのツールを渡しているときだけプロンプトに入ります。
 
-チャットサーバー自身のツール (Web 検索・コード実行・MCP・サブエージェント・ffmpeg による変換・音の分離・高解像度化・生成・音声と動画を読むツールほか) は、チャットサーバーのリポジトリに書かれています。RAG-System が決めるのは、`ai_tool_policy` で出す・出さないを狭めることと、チャットの上限 (`AI_CHAT_MAX_TURNS`) だけです。
+エンジン自身のツール (Web 検索・コード実行・MCP・サブエージェント・ffmpeg による変換・音の分離・高解像度化・生成・音声と動画を読む・ブラウザほか) は、`chat/harness` と `src/ai_chat/turns/` にあります。出す・出さないは `ai_tool_policy` と `ai_chat_*` のスイッチで決めます。
 
 ### ツールの提供元と方針
 
-ツールの行は、どの機能の束かを表す提供元を 1 つ持ちます。アプリ自身のツールの分類は RAG-System のもので、ファイルのツールは `app:files`、`photo_search` は `app:photos` です (チャットサーバーの提供元ではないので、`builtin` には入れません)。チャットサーバーのツールの提供元 (`builtin:media`・`builtin:web`・`builtin:generate`・`builtin:code`・`builtin:agent`・外部 MCP の `mcp:<サーバー名>`) は、チャットサーバーが決めます。
+ツールの行は、どの機能の束かを表す提供元を 1 つ持ちます。アプリ自身のツールの分類は RAG-System のもので、ファイルのツールは `app:files`、`photo_search` は `app:photos` です (エンジンの提供元ではないので、`builtin` には入れません)。エンジンのツールの提供元 (`builtin:media`・`builtin:web`・`builtin:generate`・`builtin:code`・`builtin:agent`・外部 MCP の `mcp:<サーバー名>`) は、エンジンが決めます。
 
 方針は設定 `ai_tool_policy` (env `AI_TOOL_POLICY`、JSON。設定画面には出さない) に書きます。
 
@@ -132,15 +140,15 @@ RAG-System の呼び手 (`FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`) �
 
 - `providers` は提供元ごとの on/off、`tools` はツールごとの on/off です。ツールの名前は、組み込みはその名前、MCP は `mcp__<サーバー>__<ツール>` (モデルに見える名前) です。
 - ツール自身の指定が提供元の指定に勝ちます。書かないものは on です。既定は空 (全部 on)。
-- 方針は出すツールを減らすだけです。チャットサーバーのスイッチ (`code_sandbox`・`yt_dlp`・`http_request`・SearXNG・MCP の `allowTools`・`denyTools` など) はそのまま残り、どちらかが off のツールは、方針が on でも出ません。
+- 方針は出すツールを減らすだけです。エンジンのスイッチ (`ai_chat_code_sandbox`・`ai_chat_yt_dlp`・`ai_chat_http_request`・SearXNG・MCP の `allowTools`・`denyTools` など) はそのまま残り、どちらかが off のツールは、方針が on でも出ません。
 - ファイルのツールについては、同じ判定が 3 か所で使われます (`FileTool::refusal`)。ターンに出すツール (定義とプロンプト)、モデルが名前で呼んだときの実行、確認待ちのカードを押したときの実行です。切ったツールを名前で呼ぶと「<ツール> は方針で使えません」と断り (同じ呼び出しはもう通らない失敗)、切る前に作ったカードを押しても何も実行しません。
-- RAG-System はチャットサーバーのターンを頼むとき、提供元の on/off を `builtin` (トークンの方針の内側で狭める) にして渡します。名前で on にしたチャットサーバーのツールは、提供元が off でも `builtin` に名前で残します。on の提供元から 1 つだけ外すことは渡せないので、チャットサーバーのトークンの方針 (`tools`) に書きます。
+- ターンを始めるとき、提供元の on/off を `builtin` として渡します。名前で on にしたエンジンのツールは、提供元が off でも名前で残します。on の提供元から 1 つだけ外すときは、`tools` にそのツールの名前を false で書きます。
 - 提供元の名前に誤りがあると (`builtin:` の綴り違いなど) 保存を断ります (`invalid_settings`)。ツールの名前は、将来のツールもあるので、知らない名前も受けます。
 
 
 ### 呼び手のツール
 
-チャットを呼ぶアプリは、組み込みのツールのほかに、自分のツールをターンに渡せます (ai-router-2026-11-01.md B3a。取り決めの型は ai-chat の `ai-host-contract` の `HostToolSpec` ほか)。ファイルのツール (`search_rag`・`read_file`・`edit_file_*`・`write_file`・`move_file`・`delete_file`・`create_directory`・`photo_search`・`save_chat_files`・`present_files` など 18 個) も、この形で渡しています (B3b、サーバー自身の呼び手 `FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`。下の「ファイルのツールは `FsHost`」)。アプリが渡す道は、チャットサーバーのターン API の `tools` です (RAG-System も `FsHost` をこの道で渡します)。画面や RAG-System の API からは、アプリのツールは渡せません。
+チャットを呼ぶアプリは、組み込みのツールのほかに、自分のツールをターンに渡せます (ai-router-2026-11-01.md B3a。取り決めの型は `chat/contract` の `ai-host-contract` の `HostToolSpec` ほか)。ファイルのツール (`search_rag`・`read_file`・`edit_file_*`・`write_file`・`move_file`・`delete_file`・`create_directory`・`photo_search`・`save_chat_files`・`present_files` など 18 個) も、この形で渡しています (B3b、サーバー自身の呼び手 `FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`。下の「ファイルのツールは `FsHost`」)。ターンの要求の `tools` に載せる道です (`FsHost` もこの道です)。画面や RAG-System の API からは、アプリのツールは渡せません。
 
 - ツール 1 つは `HostToolSpec`: `name`・`description`・`input_schema` に、`approval` (`none`・`always`・`after_read`)・`reads` (呼ぶと「読んだ」ことになるか)・`preview` (確認待ちのカードの中身を呼び手が作るか)・`defer` (定義を `tool_search` で後から読むか)・`display` (画面での名前) を持ちます。
 - 名前が組み込みのツール・MCP のツール (`mcp__…`)・`tool_search` とぶつかる、呼び手の間で重なる、モデルが呼べない綴り (`[A-Za-z0-9_-]` で 64 文字まで) の場合、`HostToolSet::new` が断り、ターンは始まりません (`host_tool_name_taken`・`host_tool_duplicate`・`host_tool_invalid_name`・`host_tool_invalid_schema`・`host_duplicate`)。
@@ -149,10 +157,10 @@ RAG-System の呼び手 (`FsHost`、`apps/backend-rs/src/ai_chat/fs_host.rs`) �
 - 確認が要らないときは、すぐ `phase: execute` で呼びます。呼び手が 10 分以内に答えなければ、モデルに「答えませんでした」と返して続けます。
 - 「常に許可」の鍵は `host:<呼び手の id>:<カードの approval_key>` です (カードに書かれている。`approval_key` が無ければツールの名前)。呼び手が組み込みのツールの鍵と同じ綴りを書いても、通りません。
 - カードのクリックは、ターンとは別のリクエストです。ターンが始まるとき、そのターンの呼び手を (利用者, 呼び手の id) で覚え、カードを承認すると、その呼び手に `execute` を頼みます。再起動すると呼び手のつながりは消えるので、再起動の前に作ったカードは「つながっていません」で断り、カードは残ります。
-- 型 (`ApprovalCard` ほか) は `hostTools.generated.ts` (`@sskrc/chat-types`。ai-chat のリポジトリの `ai-host-contract` の試験が書き出す) にあります。
-- 画面は、カードを次のように描きます (ai-router-2026-11-01.md F4、`@sskrc/chat-ui` の `ApprovalCard.tsx`)。見出し (「実行確認が必要です」) と「実行」「常に許可」「却下」のボタンはチャットのもので、どのカードも同じです。その間の本文は、`ChatHost.cardKinds` (種類 → 描く部品) に登録された描き方で描きます。引く名前は、アプリのカード (`host_tool`) ではそのアプリが付けた `ApprovalCard::kind`、サーバー自身の確認待ち (編集・移動・MCP など) ではその操作の `kind` です。登録の無い種類は、汎用の描き方で `title`・`summary`・`preview` を描きます。`preview` は `format` で描き分け、`diff` は差分 (+/− の行数つき)、`markdown` は返事と同じ Markdown (画像は、チャットが読み込んでよい所のものだけ)、`json` は送る引数、`text` はそのままの文字です。長い中身は 8 行か 800 文字から先を畳みます。`json` は、キーの名前に `secret`・`token`・`password`・`api_key`・`authorization`・`cookie`・`session`・`credential` などを含む値を `[伏せ字: N 文字]` に伏せます (MCP のカードと同じ決まり)。RAG-System は、自分の操作の種類 (ファイルのツール・MCP・生成など) を `components/RagSystemChat/ragCardKinds.ts` で登録しています。
+- 型 (`ApprovalCard` ほか) は `hostTools.generated.ts` (`apps/frontend-web/src/types/`。`ai-host-contract` の試験が書き出す) にあります。
+- 画面は、カードを次のように描きます (ai-router-2026-11-01.md F4、`apps/frontend-web/src/chat/` の `ApprovalCard.tsx`)。見出し (「実行確認が必要です」) と「実行」「常に許可」「却下」のボタンはチャットのもので、どのカードも同じです。その間の本文は、`ChatHost.cardKinds` (種類 → 描く部品) に登録された描き方で描きます。引く名前は、アプリのカード (`host_tool`) ではそのアプリが付けた `ApprovalCard::kind`、サーバー自身の確認待ち (編集・移動・MCP など) ではその操作の `kind` です。登録の無い種類は、汎用の描き方で `title`・`summary`・`preview` を描きます。`preview` は `format` で描き分け、`diff` は差分 (+/− の行数つき)、`markdown` は返事と同じ Markdown (画像は、チャットが読み込んでよい所のものだけ)、`json` は送る引数、`text` はそのままの文字です。長い中身は 8 行か 800 文字から先を畳みます。`json` は、キーの名前に `secret`・`token`・`password`・`api_key`・`authorization`・`cookie`・`session`・`credential` などを含む値を `[伏せ字: N 文字]` に伏せます (MCP のカードと同じ決まり)。RAG-System は、自分の操作の種類 (ファイルのツール・MCP・生成など) を `components/RagSystemChat/ragCardKinds.ts` で登録しています。
 - 呼び手の答えには、ほかに次の欄があります。`done` の `sources` (答えの根拠として画面に並べるもの)・`images` (モデルに見せる画像、base64)・`data` (結果のほかの欄。画面のイベントにそのまま出る)、`failed` の `message_without_content` (読みを確認する行へは、ファイルの中身を引いた文)、カードの `fields` (呼び手が自分の描き方を登録した `kind` の、描くための欄)。`preview` への `done` は「承認するものが無い」(フォルダが既にある、など) で、カードは作りません。
-- チャットサーバーの `task` の子には、サーバー自身の呼び手 (ファイル) のツールだけを渡し、アプリが渡したツールは渡しません。
+- エンジンの `task` の子には、サーバー自身の呼び手 (ファイル) のツールだけを渡し、アプリが渡したツールは渡しません。
 
 
 #### ファイルのツールは `FsHost`
@@ -184,7 +192,7 @@ RAG/Qdrant のベクトル検索を行います。ファイル名で探す一般
 できること:
 
 - Qdrant に登録された文書チャンクをベクトル検索する (検索語はそのまま。人物名や顔の鍵を検索語に足すことはしない。写真の人物で絞るのは `search_photos`)
-- 検索結果の `sources[].path` を `read_file`、`open_original_file` に渡せる (チャットサーバーのツールにも渡せる)
+- 検索結果の `sources[].path` を `read_file`、`open_original_file` に渡せる (エンジンのツールにも渡せる)
 - 検索結果、ファイル候補、統計情報を `raw` に入れる (モデルには送らない)
 
 主な戻り値:
@@ -373,7 +381,7 @@ UUID、inode、`file_uuid`、`source_uuid`、`job_id`、確認待ちの `operati
 
 ### 確認の 2 段 (ask / full) と「常に許可」
 
-入力欄のチップで権限モードを切り替えます (`ChatRequest.permission_mode`。カードにするかはチャットサーバーが決め、`full`・「常に許可」を送ってよいかは RAG-System の `chat_turn::Approval` が決めます)。
+入力欄のチップで権限モードを切り替えます (`ChatRequest.permission_mode`。カードにするかはエンジンが決め、`full`・「常に許可」を送ってよいかは RAG-System の `chat_turn::Approval` が決めます)。
 
 | モード | 破壊的なツールの振る舞い |
 | --- | --- |
@@ -387,13 +395,13 @@ UUID、inode、`file_uuid`、`source_uuid`、`job_id`、確認待ちの `operati
 
 カードの「実行」の結果 (成功・失敗) と却下は、サーバーが会話の記録のカードにも書きます (`persistence.rs` の `record_card_outcome`。成功はジョブ・保存したファイル・結果を入れて `pending_operation` を外し、失敗は確認待ちに戻すので残します)。前は押した画面の状態にだけ入り、開き直すとカードが確認待ちに戻って、押すと 409 でした (chat-ui-feedback-2026-10-29.md U3b)。
 
-カードに答えた後の次のターンで、フロントが送るのは `operation_followup` (`operation_id` と `approved` / `rejected` / `error`) だけです (security-review-2026-10-07.md SC-56)。モデルへ伝える文はサーバーが組みます (チャットサーバーのハーネスの `followup.rs`)。`/api/fs/ai/operations/execute` が実行の結果を `operation_id` で 1 時間覚えておき、却下ならまだ登録されているカードを取り出します。`system` の役で保存するのは、承認・却下・失敗ごとの固定の文だけです。カードの種別・概要・対象と結果 (読み取り・検索・委任は 16,000 文字、ほかは 4,000 文字、失敗は 700 文字まで) は、ツールの結果として渡します。カードの道具を呼んだ assistant のメッセージと、その結果の tool のメッセージの組を、そのターンの user のメッセージの前に合成します (security-review-2026-10-10.md SD-70。前は user のメッセージの先頭に文字でつないでいて、結果が `ユーザー依頼:` と書けば利用者の依頼と見分けが付きませんでした)。user のメッセージには利用者が送った文だけが残り、結果は以後のターンの履歴には戻りません。前はフロントが組んだ文を `system_followup` で送り、読んだファイルや外部の返した文が、以後の毎ターン `system` の権威で入っていました。
+カードに答えた後の次のターンで、フロントが送るのは `operation_followup` (`operation_id` と `approved` / `rejected` / `error`) だけです (security-review-2026-10-07.md SC-56)。モデルへ伝える文はサーバーが組みます (`chat/harness` の `followup.rs`)。`/api/fs/ai/operations/execute` が実行の結果を `operation_id` で 1 時間覚えておき、却下ならまだ登録されているカードを取り出します。`system` の役で保存するのは、承認・却下・失敗ごとの固定の文だけです。カードの種別・概要・対象と結果 (読み取り・検索・委任は 16,000 文字、ほかは 4,000 文字、失敗は 700 文字まで) は、ツールの結果として渡します。カードの道具を呼んだ assistant のメッセージと、その結果の tool のメッセージの組を、そのターンの user のメッセージの前に合成します (security-review-2026-10-10.md SD-70。前は user のメッセージの先頭に文字でつないでいて、結果が `ユーザー依頼:` と書けば利用者の依頼と見分けが付きませんでした)。user のメッセージには利用者が送った文だけが残り、結果は以後のターンの履歴には戻りません。前はフロントが組んだ文を `system_followup` で送り、読んだファイルや外部の返した文が、以後の毎ターン `system` の権威で入っていました。
 
 管理者は設定「AI チャット › チャットの『フルアクセス』を許可」(`FS_AI_CHAT_FULL_ACCESS_ENABLED`、既定 true) で `full` を無効化できます。無効のときはリクエストの `full` を `ask` として扱い、UI のチップは無効表示になります。
 
 #### 読み取りの確認 (モデルの行ごと)
 
-チャットサーバーの接続は `confirm_reads` を持てます (security-review-2026-10-06.md SR-25。チャットサーバーの設定の接続ごと。既定は AI-Router の接続が有効、外部 API の接続が無効)。有効な行でチャットすると、ファイルを読む・探すツール (`search_rag`・`search_files`・`list_files`・`read_file`・`open_original_file`・`inspect_file`・`grep_files`・`photo_search`・`media_search`・`photo_people`・`media_transcript`・`video_frames`、`input_files` 付きの `run_code`) も、`kind` が `read_tool` の確認待ちの操作になります。ツールの結果は、そのままモデルの行へ送られます。別のノードのモデルは、そのノードが乗っ取られると、何を聞かれても読み取りを返して、利用者が見られるファイルを読み出せてしまうためです。
+モデルの接続は `confirm_reads` を持てます (security-review-2026-10-06.md SR-25。接続ごと。既定は AI-Router の接続が有効、外部 API の接続 `ai_chat_connections` が無効)。有効な行でチャットすると、ファイルを読む・探すツール (`search_rag`・`search_files`・`list_files`・`read_file`・`open_original_file`・`inspect_file`・`grep_files`・`photo_search`・`media_search`・`photo_people`・`media_transcript`・`video_frames`、`input_files` 付きの `run_code`) も、`kind` が `read_tool` の確認待ちの操作になります。ツールの結果は、そのままモデルの行へ送られます。別のノードのモデルは、そのノードが乗っ取られると、何を聞かれても読み取りを返して、利用者が見られるファイルを読み出せてしまうためです。
 
 - 既定 (未設定) は、行の URL がほかのノード (私設のアドレス、ドットの無い名前、`.local`・`.lan`・`.ts.net` など) を指すときだけ有効です。この機械の行と外部の API の行は既定で無効です。行ごとに「確認する」「確認しない」を選べます
 - カードには、読むツールの引数が「送る引数」として出ます。「実行」の後に読み、結果 (16,000 文字まで) を次のメッセージでモデルに渡します。画像はこの経路では渡せないので、そう書き添えます
@@ -657,7 +665,7 @@ SEARCH/REPLACE 形式、または `search` / `replace` で部分置換します�
 - path の解決: 仮想パスをルートから 1 段ずつ辿り、各段で `check_visible` を通す (`fs_helpers.rs` の `resolve_inode_by_path`)
 - 書き込みの権限: `check_writable`。移動と削除は `authorize_unlink` (どちらも `api/util.rs`)
 - 名前を外す・動かす操作: 確かめた ino を渡す `unlink_child_if`・`remove_empty_directory`・`rename_entry_if` (`common/metadata.rs`)。名前だけで外す `unlink_child`・`rename_entry` は呼ばない。認可と実行の間に名前が別の ino に替わると、確かめていないものを外すため (`common/metadata.rs` の試験が呼び手を検査する)
-- 新しいファイルの保存 (`write_file` の新規作成・チャットサーバーのツールが取ったファイルの保存): アップロードと同じ `import_uploaded_file` (`api/upload.rs`)
+- 新しいファイルの保存 (`write_file` の新規作成・エンジンのツールが取ったファイルの保存): アップロードと同じ `import_uploaded_file` (`api/upload.rs`)
 - 削除: Web・WebDAV と同じ `delete_and_announce` (`api/files.rs`)
 - 変換・高解像度化: Web の `/api/fs/jobs` と同じ `services::user_jobs::start_job`
 - 写真検索: 写真画面と同じ統合検索 (`api/photos/search_unified.rs`)
@@ -674,4 +682,4 @@ SEARCH/REPLACE 形式、または `search` / `replace` で部分置換します�
 ## 現在の注意点
 
 - ファイル系のツールは backend のストレージ抽象化を通して読み書きします。各ストレージバックエンドで正しく動くかどうかは、そのストレージ抽象化の実装に依存します。
-- チャットサーバーのツールの注意点 (yt-dlp の外部サイトへのアクセス・ffmpeg の変換ジョブ・MCP は外部コマンドを起動できることなど) は、チャットサーバーのリポジトリの文書にあります。
+- エンジンのツールの注意点: yt-dlp は外部サイトへ行く (変換用の利用者・公開 Web だけの網・確認待ち)、ffmpeg はメディアの順番待ちと入力の守りを通る、MCP は外部コマンドを起動できる (管理者が `ai_chat_mcp_servers` に書いたものだけ)。

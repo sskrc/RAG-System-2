@@ -70,7 +70,8 @@ docs/AI/
 
 ## AI との境目
 
-- RAG-System は **AI のモデルも、AI らしい動作 (ターンのループ・ツールの実行・モデルの選択・GPU の順番待ち) も持たない**。AI の仕事は、別のリポジトリの別のサーバーに、URL とアクセストークンだけで頼む。AI-Router (`sskrc/ai-router`、手元 `~/Desktop/ai-router`) がモデルと GPU・埋め込み・OCR・文字起こしほかを、チャットサーバー (`sskrc/ai-chat`、手元 `~/Desktop/ai-chat`) がチャットのターンを持つ。どちらも非公開。つなぎ方は [docs/ai-features.md](docs/ai-features.md)、チャットのうちこちらが持つファイルのツールは [docs/AI_Chat.md](docs/AI_Chat.md)。
-- 取り込むのは、それぞれの Release の資産 (crate の tarball・画面のパッケージ・`SHA256SUMS`) だけ。版と sha256 は `ai-router-assets.manifest.json` (いまは AI-Router `v0.5.0`)・`ai-chat-assets.manifest.json` (ai-chat `v0.5.0`) で固定し、`scripts/assets-dist.py` が `vendor/` に置く。新しい版は `assets-dist.py pin` で書く。取る側 (ここ) を先に新しい版へ替えてから、サーバーを入れ替える (古い `ai-router-client` は、新しい `capabilities` の知らない値を読めないことがある)。
-- インストーラ (`async-setup.sh`・`setup/`) は AI を入れない。AI-Router と ai-chat の URL とトークンを設定として受けるだけで、1 台に両方を入れる道は無い。AI の側のインストーラは、それぞれのリポジトリのもの。
-- AI-Router・ai-chat に関わる方針の段は、向こうのリポジトリの `docs/AI/` に記録がある。両方に関わる話は、それぞれに書いて互いの文書名を言う (パスでなくファイル名だけ)。
+- RAG-System は **AI のモデルも、モデルの選択も、GPU の順番待ちも持たない**。モデルが要る仕事 (埋め込み・OCR・文字起こし・画像や音声の生成・チャットのモデルほか) は、別のリポジトリの別のサーバー AI-Router (`sskrc/ai-router`、手元 `~/Desktop/ai-router`、非公開) に、URL とアクセストークンだけで頼む。AI-Router はファイルを持たない (要求の本文だけを読む)。つなぎ方は [docs/ai-features.md](docs/ai-features.md)。
+- **チャットのターンのループ・ツールの実行・MCP・外部 API の接続 (`ai_chat_connections`) は、RAG-System の中にある** (別のチャットサーバー ai-chat は 2026-11-20 に廃止して戻した。方針は `ai-chat-move-back-2026-11-20.md`)。クレートは `apps/backend-rs/chat/`、エンジンは `apps/backend-rs/src/ai_chat/turns/`、画面は `apps/frontend-web/src/chat/`。ツールと安全層は [docs/AI_Chat.md](docs/AI_Chat.md)。
+- 取り込むのは AI-Router の Release の資産 (crate の tarball・画面のパッケージ・`SHA256SUMS`) だけ。版と sha256 は `ai-router-assets.manifest.json` (いまは `v0.6.0`) で固定し、`scripts/assets-dist.py` が `vendor/` に置く (`ai-chat-assets.manifest.json` は消えた)。新しい版は `assets-dist.py pin` で書く。取る側 (ここ) を先に新しい版へ替えてから、サーバーを入れ替える (古い `ai-router-client` は、新しい `capabilities` の知らない値を読めないことがある)。
+- インストーラ (`async-setup.sh`・`setup/`) は AI (モデル) を入れない。AI-Router の URL とトークンを設定として受けるだけで、1 台に両方を入れる道は無い。ただしチャットの道具の基盤は入れる: `run_code` の仲立ち・gVisor・像 (`AI_CHAT_CODE_SANDBOX = true` のとき)・yt-dlp。AI-Router の側のインストーラは、向こうのリポジトリのもの。
+- AI-Router に関わる方針の段は、向こうのリポジトリの `docs/AI/` に記録がある。両方に関わる話は、それぞれに書いて互いの文書名を言う (パスでなくファイル名だけ)。

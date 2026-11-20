@@ -22,10 +22,10 @@ backend-rs は Cargo の workspace で、クレートは rag-core と fs です�
 - rag-core ([apps/backend-rs/core/](../apps/backend-rs/core/)): バックエンドが無くても動くものと、バックエンドが土台にするもの。設定と環境・HTTP のクライアント・変換器とその仲介・メディアの実行枠の調停・ffmpeg の実プローブなどです。バイナリは `rag_convert_run` (変換器の仲介) だけです。AI のモデルを動かす部品 (LLM のクライアント・GPU の調停・Whisper のサービス・埋め込みサーバーなど) は持ちません。
 - fs ([apps/backend-rs/src/](../apps/backend-rs/src/)): バックエンド。rag-core のモジュールを `common::*` として再エクスポートし、その上に下の役割を持ちます。ライブラリが外に出すのは、バイナリの入口 (`entry`) だけです (使われない `pub` の項目は、rustc の dead_code と CI の clippy が止めます)。
 - ai-contract (AI-Router): AI-Router の言葉の型 (サービスの種類・ジョブ・エンジンの能力・ツールの呼び出しなど)。I/O も状態も持ちません。
-- ai-host-contract (ai-chat): チャットを載せるアプリ (呼び手) の取り決め。ファイルのツール (`FsHost`) の型・画面へ流す出来事・ツールの失敗の型と、チャットの画面がアプリに聞く答えの型 (`chat_api`・`conversations`) です。
+- ai-host-contract (`apps/backend-rs/chat/contract`): エンジンと呼び手 (ファイルのツール) の取り決め。ファイルのツール (`FsHost`) の型・画面へ流す出来事・ツールの失敗の型と、チャットの画面がアプリに聞く答えの型 (`chat_api`・`conversations`) です。
 - ai-router-client: AI-Router の API の型つきのクライアント。バックエンド (`services::ai_router`) と索引ワーカーが使います。呼び出しの形は AI-Router のリポジトリの `docs/ai-router.md` にあります。
 
-画面の部品も、それぞれの製品の Release の tarball です。`@sskrc/ai-router-types` (AI-Router の型。`vendor/ai-router-packages/`)・`@sskrc/chat-ui` (チャットの画面)・`@sskrc/chat-types` (チャットの型)・`@sskrc/chat-sdk` (`vendor/ai-chat-packages/`) です。画面の共通の部品だった `@sskrc/ui-kit` は 2026-11 に解体した (ソースは `apps/frontend-web/src/` に戻し、チャットの画面は自分の部品だけで動く)。web アプリの `package.json` は使うものを版で書き、直下の `pnpm.overrides` が名前を tarball に向けます (表は 2 つの manifest で、`scripts/vendor-packages.py` が書き、`check` が見張ります)。`@sskrc/chat-sdk` は、まだどこも import していません (チャットサーバーへつなぎ替える段で使います)。
+画面の部品も、それぞれの製品の Release の tarball です。`@sskrc/ai-router-types` (AI-Router の型。`vendor/ai-router-packages/`) だけです。チャットの画面と型は `apps/frontend-web/src/chat/` のソースです。画面の共通の部品だった `@sskrc/ui-kit` は 2026-11 に解体した (ソースは `apps/frontend-web/src/` に戻し、チャットの画面は自分の部品だけで動く)。web アプリの `package.json` は使うものを版で書き、直下の `pnpm.overrides` が名前を tarball に向けます (表は manifest で、`scripts/vendor-packages.py` が書き、`check` が見張ります)。
 
 バックエンドは 1 プロセスで次の役割を兼ねる Rust モノリスです。
 
@@ -106,7 +106,7 @@ git に載せない資産は、[scripts/assets-dist.py](../scripts/assets-dist.p
 ```
 ブラウザ → Caddy → backend-rs API → ストレージ抽象化 → 各バックエンド
                      ├→ AI-Router (OCR・顔・文字起こし・埋め込み・ジョブ。トークンで。モデルは AI-Router の先)
-                     ├→ チャットサーバー ai-chat (チャットのターン。利用者ごとの短いトークンで。モデルはその先の AI-Router か外部 API)
+                     ├→ チャットのエンジン (同じプロセスの中。モデルは AI-Router か外部 API)
                      ├→ Collabora (Office 編集、WOPI コールバックは backend へ)
                      └→ Qdrant
 ```
@@ -116,7 +116,7 @@ git に載せない資産は、[scripts/assets-dist.py](../scripts/assets-dist.p
 
 ワーカー用の `FS_INTERNAL_API_TOKEN` はバックエンドに管理者 (uid 0) として通るので、持っていれば全ユーザーのファイルを読み書きできます (uid をヘッダで選ぶことはできません。身元はバックエンドが要求の内側に持ちます)。これは同じホストの外に出しません。
 
-AI-Router への呼び出しは、AI-Router のトークン (`air_…`) で認証します。アプリのトークン (`AI_ROUTER_TOKEN`) はバックエンドが、索引のワーカーのトークン (`AI_ROUTER_WORKER_TOKEN`) は索引のワーカーが使い、2 つは別のものです。索引のワーカーにはアプリのトークンを渡しません (ファイルを読む最も権限の低い利用者のプロセスに、チャットのツールを使えるトークンを持たせないため)。何を使えるかは AI-Router が、トークンごとの方針で決めます。AI-Router から RAG-System のファイルを読み書きする道はなく、AI-Router は要求の本文だけを読みます。AI-Router の URL が `http://` でほかの機械なら、`AI_ROUTER_ALLOW_PLAINTEXT` を true にしない限り断ります。チャットサーバー (ai-chat) のトークン (`AI_CHAT_TOKEN`) はバックエンドだけが持ち、索引のワーカーには渡しません (つなぐ先の設定だけで、まだ読む所はありません。[setup.md](setup.md) の「チャットサーバーにつなぐ」)。
+AI-Router への呼び出しは、AI-Router のトークン (`air_…`) で認証します。アプリのトークン (`AI_ROUTER_TOKEN`) はバックエンドが、索引のワーカーのトークン (`AI_ROUTER_WORKER_TOKEN`) は索引のワーカーが使い、2 つは別のものです。索引のワーカーにはアプリのトークンを渡しません (ファイルを読む最も権限の低い利用者のプロセスに、チャットのツールを使えるトークンを持たせないため)。何を使えるかは AI-Router が、トークンごとの方針で決めます。AI-Router から RAG-System のファイルを読み書きする道はなく、AI-Router は要求の本文だけを読みます。AI-Router の URL が `http://` でほかの機械なら、`AI_ROUTER_ALLOW_PLAINTEXT` を true にしない限り断ります。
 
 同じノードの中でも、全権のトークン (`FS_INTERNAL_API_TOKEN`) を持つのはバックエンド (root) だけで、索引ワーカー (利用者 rag-index) は自分の内部トークンと AI-Router の索引用のトークンだけを持ちます。索引ワーカーの利用者を分けるのは、同じ利用者のプロセスどうしでは環境変数 (`/proc/<pid>/environ`) を読めるからです。
 rag-index のユニットには、データディレクトリが空に見えます (作業場所だけを結び付ける)。ストレージ・metadata.db・設定 DB は、HTTP を通さずには届きません。
@@ -132,7 +132,7 @@ rag-index のユニットには、データディレクトリが空に見えま�
 
 - 別のアプリのページ (v86・EmulatorJS・Scratch・Netron) には付けません。
 - 読む人のスクリプトを動かすプレビュー (HTML の「スクリプトを実行」・TSX) は `/preview-frame.html` の中で動き、そこには別の CSP (常にサンドボックス) を付けます。
-- チャットのシミュレーション (`create_simulation`、モデルが書いた HTML) は `/simulation-host.html` の中の `/simulation-frame.html` で動きます (2 ページはチャットのパッケージ `@sskrc/chat-ui` の `assets/` のもので、`vite.config.ts` が束に入れます)。外へつながらない CSP (`default-src 'none'`) とサンドボックスに加え、枠を別のアドレスへ送れないよう、枠を持つホストのページに `frame-src 'self'` を付けます。「動かす」を押すまで動きません (AI-Router のツールです。AI-Router のリポジトリの文書を参照)。
+- チャットのシミュレーション (`create_simulation`、モデルが書いた HTML) は `/simulation-host.html` の中の `/simulation-frame.html` で動きます (2 ページは `apps/frontend-web/src/chat/` の `assets/` のもので、`vite.config.ts` が束に入れます)。外へつながらない CSP (`default-src 'none'`) とサンドボックスに加え、枠を別のアドレスへ送れないよう、枠を持つホストのページに `frame-src 'self'` を付けます。「動かす」を押すまで動きません (エンジンのツールです。[AI_Chat.md](AI_Chat.md))。
 - Mermaid の図は、アプリの window ではなく `/mermaid-frame.html` の中で組みます (`sandbox="allow-scripts"` の枠で、opaque origin)。図の本文はモデル・ツール・ファイルが書いたもので、mermaid は組む途中でノードの `img` を自分で取りに行くため、出来上がった SVG にかける画像の方針 (`withoutDisallowedSvgResources`) では間に合いません。この枠のページは meta の CSP (`default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:`) で、ネットワークの画像も接続も許さず、アプリへは SVG の文字列だけを postMessage で返します。枠の中の mermaid が取れる画像は `data:` と `blob:` だけなので、同じオリジンの画像 (`A@{ img: "/api/fs/files/<uuid>/content" }`) も図には使えません。その図は「The source image cannot be decoded」のエラー表示になります。図に画像を入れるときは `data:` の URL にします。図は 1 つずつ枠に渡し、30 秒の制限は枠がその図を受け取ったときから数えます。mermaid は `vite.config.ts` の `mermaidFramePlugin` が 1 本の IIFE (`/libs/mermaid-frame/mermaid-frame.js`) に束ねます (枠の中身は `apps/frontend-web/src/mermaidFrame/`、アプリの側の窓口は `components/Markdown/mermaidFrameClient.ts`。どちらもこのアプリのソースで、枠のページは `public/mermaid-frame.html`)。
 - STEP のビューアがメッシュ化に使う worker (`/assets/stepImport.worker-*`) にだけは、`'unsafe-eval'` を足した CSP を付けます。CAD カーネルの糊のコードが eval を使うためです。worker には worker のスクリプトと一緒に返した CSP が適用されるので、ページの側では eval は動きません。
 
@@ -163,4 +163,4 @@ Collabora は Docker で `127.0.0.1:9980` にプレーン HTTP で起動し、�
 
 サービスの死活は、バックエンドが 15 秒ごとに裏で調べます (`services::liveness`)。対象は Collabora・Qdrant・AI-Router の 3 つで、設定を保存するとすぐに 1 巡します。AI サービスと LLM の行の死活は AI-Router が持ち、バックエンドは AI-Router の答え (`GET /v1/capabilities`・`/v1/engines`) を同じ巡回で読むだけです。`GET /api/fs/system/services` (管理者) は、その結果 (状態・最後に調べた時刻・状態が変わった時刻・応答の時間・エラー・AI-Router の状態) を返すだけで、要求の中では調べません。
 
-`GET /api/fs/ai/status` は、チャットのモデル (チャットサーバーの `capabilities` の行。チャットサーバーのトークンのターンが使えるもの) と、声の入力と読み上げが使えるかを返します (形はチャットの取り決め `ai_host_contract::chat_api`。ツールの一覧とキャプションのモデルは返しません)。ここでも何も調べないので、AI-Router やチャットサーバーが落ちていても待たされません。チャットサーバー (`services::chat_server`) も、AI-Router と同じ裏の巡回が `GET /v1/capabilities` を聞き、`/system/services` に `ai-chat` の行として出ます (URL は origin だけ)。
+`GET /api/fs/ai/status` は、チャットのモデル (エンジンの `capabilities` の行) と、声の入力と読み上げが使えるかを返します (形はチャットの取り決め `ai_host_contract::chat_api`。ツールの一覧とキャプションのモデルは返しません)。ここでも何も調べないので、AI-Router が落ちていても待たされません。エンジンは同じプロセスの中なので、`/system/services` に ai-chat の行はありません。

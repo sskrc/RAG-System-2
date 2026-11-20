@@ -2,7 +2,7 @@
 
 数百 MB を超えるファイルは git のリポジトリに置けないので、GitHub Releases から配ります。リポジトリにコミットするのは manifest (リリースのタグ・束ごとの sha256) だけです。道具は [scripts/assets-dist.py](../scripts/assets-dist.py) の 1 つで、リポジトリ直下の `*.manifest.json` を同じ形で扱います (`files` の行は、Release の資産 1 つ (`asset`) か URL から取る 1 ファイルです)。セットアップは直下の `*.manifest.json` を全部取ります (`setup/lib/assets.sh` の `asset_manifests`。取るのはホストだけ。コンテナはキャッシュから展開するだけで、トークンも非公開リポジトリへの道も持たない)。フロントエンドが要らない node (`INSTALL_FRONTEND=false`) は web-assets を取りません。
 
-RAG-System は AI を動かしません。AI-Router とチャットを使うための資産 (crate と画面のパッケージの tarball) は、それぞれの製品のリポジトリの Release から取ります。AI-Router は `v0.5.0`、チャット ([sskrc/ai-chat](https://github.com/sskrc/ai-chat)) は `v0.3.0` です。どちらも非公開です。画面の共通の部品だった `ui-kit` は解体したので、取る資産はありません。llama.cpp・whisper.cpp・モデルなどの束 (旧 `native-stack.manifest.json`) は、AI-Router のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)) のものです。
+RAG-System は AI を動かしません。AI-Router を使うための資産 (crate と画面のパッケージの tarball) は、AI-Router のリポジトリの Release から取ります (`v0.6.0`、非公開)。チャットは RAG-System の中に戻したので (ai-chat は廃止)、チャットの資産はありません。画面の共通の部品だった `ui-kit` は解体したので、取る資産はありません。llama.cpp・whisper.cpp・モデルなどの束 (旧 `native-stack.manifest.json`) は、AI-Router のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)) のものです。
 
 | manifest | 中身 | 置き場所 |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ scripts/assets-dist.py ensure web-assets.manifest.json
 scripts/assets-dist.py verify web-assets.manifest.json
 ```
 
-private のリポジトリなので、Releases から取るには認証が要ります。`gh auth login` してあればそのまま動きます。gh が無ければ `GITHUB_TOKEN` (Fine-grained PAT / Contents: read-only) を設定すると、curl と API で取ります。トークンは、取る manifest のリポジトリを全部読めるものにします。Fine-grained PAT なら、このリポジトリ (web-assets の Release)・`sskrc/WebVensim` と、`sskrc/ai-router`・`sskrc/ai-chat` の 2 つに Contents: read が要ります (トークンは 0600 の一時ファイルのヘッダとして渡し、コマンドラインには載せない)。
+private のリポジトリなので、Releases から取るには認証が要ります。`gh auth login` してあればそのまま動きます。gh が無ければ `GITHUB_TOKEN` (Fine-grained PAT / Contents: read-only) を設定すると、curl と API で取ります。トークンは、取る manifest のリポジトリを全部読めるものにします。Fine-grained PAT なら、このリポジトリ (web-assets の Release)・`sskrc/WebVensim` と、`sskrc/ai-router` に Contents: read が要ります (トークンは 0600 の一時ファイルのヘッダとして渡し、コマンドラインには載せない)。
 
 ## 束を作り直して配る (メンテナ向け)
 
