@@ -900,6 +900,7 @@
                 "needed": "The file {{name}}, which the song names, was not found. Some sounds will be missing.",
                 "broken": "The file {{name}}, which the song names, is damaged and was not used.",
                 "unsupported": "The file {{name}}, which the song names, is a kind this player does not support.",
+                "tone": "The FM tones of this song are not in the file: it leans on a voice file (.FF) that this player cannot load, so the FM parts will not sound as the song means.",
                 "loading": "Looking for the files this song names…",
                 "problem": {
                     "invalid": "The file name \"{{name}}\" in this song cannot be a file name, so it is not looked for.",

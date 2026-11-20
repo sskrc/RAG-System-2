@@ -294,11 +294,15 @@ static uint32_t make_song2(uint8_t *out) {
   memset(g.ppz_start, 0, sizeof g.ppz_start);
   memset(g.fm3x_start, 0, sizeof g.fm3x_start);
   g.tones = 1 + below(6);
+  // a song with no tone table: its first part begins at 0x18, where the pointer to the tone table would be (the tones are in a voice file outside it: F2e-2).
+  // The streams that are not parts do not come before it, and nothing is written at 0x18 afterwards.
+  const int toneless = below(7) == 0;
+  if (toneless) g.at = 0x18;
   uint32_t starts[11];
   // the streams that are not one of the 11 parts first: the PPZ8 channels and the FM3 extension (the parts that name them name where they are)
-  uint32_t ppz_n = below(3) ? 0 : 1 + below(8);
+  uint32_t ppz_n = toneless || below(3) ? 0 : 1 + below(8);
   for (uint32_t i = 0; i < ppz_n; i++) { g.ppz_start[i] = g.at; gen_stream(&g, ST_PPZ8, 0); }
-  uint32_t fm3_n = below(3) ? 0 : 1 + below(3);
+  uint32_t fm3_n = toneless || below(3) ? 0 : 1 + below(3);
   for (uint32_t i = 0; i < fm3_n; i++) { g.fm3x_start[i] = g.at; gen_stream(&g, ST_FM, 1); }
   for (int p = 0; p < 11; p++) {
     starts[p] = g.at;
@@ -313,10 +317,12 @@ static uint32_t make_song2(uint8_t *out) {
   if (below(16) == 0) { g.d[0x16] = (uint8_t)rnd(); g.d[0x17] = (uint8_t)rnd(); }
   // the memo table (names of PCM files, the title ...), the flags before the tone table, the tone table
   uint32_t str[6];
-  static const char *names[] = {"TEST.PVI", "A.PZI,B.PZI", "NAME", "PPS", "X.Y.Z", "ONLYTHEFIRSTISLONGERTHANTWELVECHARS,ZZZ", ""};
+  // the names of the PCM files: what the engine reads of the one #PCMFile gives (a P86, a PVI/PZI in the ADPCM's place: F2e-2) is the first of the memo table
+  static const char *names[] = {"TEST.PVI", "A.PZI,B.PZI", "NAME", "PPS", "X.Y.Z", "ONLYTHEFIRSTISLONGERTHANTWELVECHARS,ZZZ", "",
+    "S.P86", "a.p86,b", "A.PZI", ".P86", "12345678.PVI", "A.P8", "A.P", "A.", "A.p86 ", "A.P86X", "ABCDEFGHIJK.P86", "A.PPC", "ABCDEFGH.PZI,C"};
   for (int i = 0; i < 6; i++) {
     str[i] = g.at;
-    const char *s = names[below(7)];
+    const char *s = names[below(sizeof names / sizeof names[0])];
     for (; *s; s++) put(&g, (uint8_t)*s);
     put(&g, 0);
   }
@@ -334,8 +340,12 @@ static uint32_t make_song2(uint8_t *out) {
     for (int i = 0; i < 25; i++) put(&g, below(4) ? rnd() & 255 : interesting());
   }
   put(&g, 0); put(&g, 0xff);
-  g.d[0x18] = (uint8_t)tonep; g.d[0x19] = (uint8_t)(tonep >> 8);
-  if (below(24) == 0) { g.d[0x18] = (uint8_t)rnd(); g.d[0x19] = (uint8_t)rnd(); }
+  if (!toneless) {
+    g.d[0x18] = (uint8_t)tonep; g.d[0x19] = (uint8_t)(tonep >> 8);
+    if (below(24) == 0) { g.d[0x18] = (uint8_t)rnd(); g.d[0x19] = (uint8_t)(rnd()); }
+  } else if (below(2)) {   // the first part is a lone end: no notes, so the song asks for no voice file
+    g.d[0x18] = 0x80;
+  }
   (void)memoslot;
   uint32_t len = g.at + 1 + (below(10) == 0 ? 0 : 0);
   if (below(12) == 0) len = 1 + below(len);   // cut short
@@ -517,8 +527,9 @@ static int cmd_fuzz(int argc, char **argv) {
     fm98_pmd_text(below(300), text, below(4) ? 1024 : below(1100));
     int tc = fm98_pmd_tone_count();
     if (tc > 0) { fm98_pmd_tone(below((uint32_t)tc + 2), (uint32_t *)tone); fm98_tone_string(below(4), (const uint32_t *)tone, (char *)tonestr, below(4) ? 256 : below(300)); }
-    fm98_pmd_pcm_name(below(6), name, below(4) ? 16 : below(20));
-    fm98_pmd_pcm_status(below(6));
+    fm98_pmd_pcm_name(below(7), name, below(4) ? 16 : below(20));   // the slots are 0..4 (4: the voice file); 5 and 6 are refused
+    fm98_pmd_pcm_status(below(7));
+    if (below(3) == 0) { uint32_t n = below(2) ? 1 + below(3000) : 0x420 + below(4000); uint8_t *f = pool_bytes(n, -1); if (f) { fm98_pmd_load_pcm(below(7), f, n); fm98_free(f); } }
     fm98_pmd_measure(1 + below(4), below(2) ? 5000 : 1 + below(0xfffff), (uint32_t *)meas);
     fm98_pmd_measure(below(300), below(0x200000), (uint32_t *)(meas + 1 + below(8)));
     // pointers the module did not give out (a stack address, a null, the middle of a buffer, past the end)

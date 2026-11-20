@@ -237,6 +237,35 @@ describe.skipIf(!BUILT)('the PMD engine under the session (the real WASM)', () =
     });
 });
 
+describe.skipIf(!BUILT)('what a song names besides a PPC, and the voice file (F2e-2)', () => {
+    const named = (info: { companions: { slot: number; status: string; nameBytes: Uint8Array }[] }) => info.companions.map((c) => [c.slot, c.status, new TextDecoder('latin1').decode(c.nameBytes)]);
+    /** ADPCM_SONG with the name of its file as the test says, of the same 7 bytes (the table of strings stays right). */
+    const withName = (name: string) => {
+        const bytes = Uint8Array.from(ADPCM_SONG);
+        const start = Array.from(bytes).findIndex((_, i) => String.fromCharCode(...bytes.subarray(i, i + 7)) === 'TESTPPC');
+        expect(start).toBeGreaterThan(0);
+        for (let i = 0; i < 7; i++) bytes[start + i] = name.charCodeAt(i);
+        return bytes;
+    };
+
+    it('says a P86 is named and not played, and takes no file for it', async () => {
+        const core = await newCore();
+        const info = core.load(withName('X.P86'.padEnd(7, ' ')), [{ slot: 0, bytes: song('TESTPPC.PPC') }], undefined);
+        expect(named(info)).toEqual([[0, 'unsupported', 'X.P86']]);
+        const plain = core.load(withName('XYZ.PPC'), [], undefined);
+        expect(named(plain)).toEqual([[0, 'needed', 'XYZ']]);
+    });
+
+    it('says a song with notes in an FM part and no tone table has a voice file it cannot load: slot 4, unsupported, FF', async () => {
+        const core = await newCore();
+        // song-builder.mjs's buildToneless: the parts begin at 0x18; part A is a tempo, tone 1, a volume, a loop mark, a note, a rest and an end
+        const toneless = hex('00180024002400240024002400240024002400240024002400fcc0ff01fd64f640180f188080');
+        const info = core.load(toneless, [], undefined);
+        expect(named(info)).toEqual([[4, 'unsupported', 'FF']]);
+        expect(info.tones).toEqual([]);
+    });
+});
+
 /** A song for the ADPCM channel that names a PPC (song-builder.mjs: part J, text.ppc 'TESTPPC'). */
 const ADPCM_SONG = Uint8Array.from(Buffer.from('001a001a001a001a001a001a001a001a001a001b001a001a002b0080fcc0ff00fdc8f640180f18803d0040fe00ff5445535450504300616470636d0000002d0035003b003c000000', 'hex'));
 

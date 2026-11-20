@@ -495,6 +495,20 @@ describe('what the song names and the rhythm', () => {
         expect(notes.some((text) => text?.includes('OK'))).toBe(false);
     });
 
+    it('says a P86 or a PVI that the song names is not played (by its name and extension), and says of the voice file (slot 4) the sentence of its own, with no name in it', async () => {
+        mount({ info: { ...SONG_INFO, companions: [
+            { slot: 0, nameBytes: sjis('BANK.P86'), status: 'unsupported' },
+            { slot: 4, nameBytes: sjis('FF'), status: 'unsupported' },
+        ] } });
+        await settle();
+        const notes = qa('[role="status"]').map((element) => element.textContent ?? '');
+        expect(notes.some((text) => text.includes('preview.fmMusic.companion.unsupported') && text.includes('BANK.P86'))).toBe(true);
+        const tone = notes.filter((text) => text.includes('preview.fmMusic.companion.tone'));
+        expect(tone).toHaveLength(1);
+        expect(tone[0]).not.toContain('FF');
+        expect(notes.some((text) => text.includes('companion.unsupported') && text.includes('FF'))).toBe(false);
+    });
+
     it('says how the rhythm sounds only once the song has used it, and in the words for how it is made', async () => {
         const cases = [
             { source: 'substitute', options: {} },

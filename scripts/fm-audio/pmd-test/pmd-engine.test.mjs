@@ -416,7 +416,7 @@ describe('the files a song names', () => {
     noVoice[0x10] = 5; // the first voice does not start at 0: the loader stops there, with none
     assert.equal(p.loadPcm(2, noVoice), ERR.FORMAT);
     assert.equal(p.loadPcm(3, fixture('TESTPPC.PPC')), ERR.UNSUPPORTED); // PPS
-    assert.equal(p.loadPcm(4, fixture('TESTPPC.PPC')), ERR.ARG);
+    assert.equal(p.loadPcm(5, fixture('TESTPPC.PPC')), ERR.ARG);
     assert.equal(p.loadPcm(0, new Uint8Array(0)), ERR.ARG);
   });
 

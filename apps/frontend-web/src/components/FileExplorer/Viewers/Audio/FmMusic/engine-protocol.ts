@@ -68,7 +68,8 @@ export type FmErrorCode =
     | 'audio' // the page could not make an audio output
     | 'internal';
 
-/** One file a song names (PMD: slot 0 PPC, 1 and 2 PPZ banks; fm-music-viewer-f2a-2026-11-14.md). */
+/** One file a song names (PMD: slot 0 PPC, 1 and 2 PPZ banks; fm-music-viewer-f2a-2026-11-14.md). Slot 4 of PMD is not a file the song names:
+ *  it is the voice file (.FF) a song with notes and no tone table leans on, and is only ever `unsupported` (fm-music-viewer-f2e2-2026-11-15.md). */
 export interface FmFile {
     slot: number;
     bytes: Uint8Array;

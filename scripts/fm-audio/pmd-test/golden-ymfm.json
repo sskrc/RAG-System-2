@@ -7,7 +7,8 @@
     "lofi5-20s-with-test-rom": "83fb2170fa55ecca697a79d861e2fc0b3e812a1e9645439d2f0a6291acebb068",
     "drum-song-9s-with-cc0-rom": "17aa115bdc5c63a597a6129b9bd3ca1325c26a8a3169bca24d73143921835c79",
     "lofi5-24s-with-cc0-rom": "53d7c55bc17eb19d853111ed3e7a754952ea72fe3e342dd14ce8eb532e6ab8a7",
-    "overload-tick-2s": "edafe4ab97090d646def804e44a4527894e636a5443a9cbb7847253556f0c600"
+    "overload-tick-2s": "edafe4ab97090d646def804e44a4527894e636a5443a9cbb7847253556f0c600",
+    "ppz8-mix": "0dc10bd56273c1a7a97de16af713ecc360955cc3289f813f91eeb82432d89f8d"
   },
   "ymfm-ssg": {
     "lofi3-10s": "732c5da7b0250c112eaf96bfb0c40b16e604bc71399dcad5abf6ad48b8a181e8",
@@ -17,6 +18,7 @@
     "lofi5-20s-with-test-rom": "83fb2170fa55ecca697a79d861e2fc0b3e812a1e9645439d2f0a6291acebb068",
     "drum-song-9s-with-cc0-rom": "17aa115bdc5c63a597a6129b9bd3ca1325c26a8a3169bca24d73143921835c79",
     "lofi5-24s-with-cc0-rom": "53d7c55bc17eb19d853111ed3e7a754952ea72fe3e342dd14ce8eb532e6ab8a7",
-    "overload-tick-2s": "edafe4ab97090d646def804e44a4527894e636a5443a9cbb7847253556f0c600"
+    "overload-tick-2s": "edafe4ab97090d646def804e44a4527894e636a5443a9cbb7847253556f0c600",
+    "ppz8-mix": "b003efa701cee901ca1f54dd7ed9747c83e80424d3bf81fd79e833e21340e8a6"
   }
 }

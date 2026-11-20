@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Info, VolumeX } from 'lucide-react';
-import type { CompanionProblem } from './companions';
+import { EXTERNAL_TONE_SLOT, type CompanionProblem } from './companions';
 import { decodeSjis } from './fmSongText';
 import type { FmSnapshot } from './fmPlayer';
 import type { FmRhythmSource, RhythmRefusal } from './rhythmRom';
@@ -57,7 +57,9 @@ const FmNotices: React.FC<FmNoticesProps> = ({ snapshot, rhythm, rhythmRefused, 
         if (companion.status === 'loaded' || explained.has(companion.slot)) continue;
         if (companion.status === 'needed' && companionsPending) continue;
         const name = decodeSjis(companion.nameBytes);
-        lines.push({ key: `companion-${companion.slot}`, tone: 'info', text: t(`preview.fmMusic.companion.${companion.status}`, { name }) });
+        // the voice file of a song with no tone table is not named in the song: its sentence is its own
+        const text = companion.slot === EXTERNAL_TONE_SLOT ? t('preview.fmMusic.companion.tone') : t(`preview.fmMusic.companion.${companion.status}`, { name });
+        lines.push({ key: `companion-${companion.slot}`, tone: companion.slot === EXTERNAL_TONE_SLOT ? 'warning' : 'info', text });
     }
     for (const problem of companionProblems) {
         lines.push({ key: `companion-problem-${problem.slot}`, tone: 'warning', text: t(`preview.fmMusic.companion.problem.${problem.reason}`, { name: problem.name }) });

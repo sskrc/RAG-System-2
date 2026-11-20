@@ -65,6 +65,8 @@ enum {
   FM98_MEASURE_WORK_MAX = 256 * 1024,
   FM98_MEASURE_MAX_TICKS = 0xfffff,
   FM98_COMMENT_LINES_MAX = 256,
+  // The slot after the four of the driver's files: the voice file the song does not name (above, fm98_pmd_pcm_name).
+  FM98_PCM_SLOT_TONE = 4,
 };
 
 // The ymfm host reads its outside memory (the ADPCM-B RAM, the rhythm ROM image) by these sizes: they are the sizes of the buffers it is given.
@@ -88,12 +90,20 @@ static struct {
   uint8_t adpcm_ram[OPNA_ADPCM_RAM_SIZE];
   int16_t *ppz_decode[2];
   uint8_t pcm_status[FMDRIVER_PCMCOUNT];
+  // What the song's #PCMFile/#PPCFile names besides a PPC: "P86", "PVI" or "PZI" ("" for a PPC or no extension), and whether the
+  // FM parts have notes while the song carries no tone table (the tones are in a voice file outside it). Both are read once, at the
+  // load (fm-music-viewer-f2e2-2026-11-15.md).
+  char pcm0_ext[4];
+  bool tone_external;
   bool stalled;
   uint32_t work_start;  // pmd_cmdload_total when the song was loaded
   unsigned chip;        // the core this song plays on (CHIP_*, from opt_chip at the load)
   unsigned ssg;         // and its SSG (SSG_*)
   int16_t scratch[2 * FM98_WORK_CHUNK];
 } g;
+
+// The driver's own reader of the song's memo table (fmdriver_pmd.c; its header does not declare it): index 0 is the file #PCMFile names, as written.
+const char *pmd_get_memo(const struct driver_pmd *pmd, int index);
 
 // The patch of 98fmplayer counts the asks for a command byte (patches/98fmplayer-safety.patch).
 extern uint32_t pmd_cmdload_total;
@@ -283,6 +293,42 @@ API void fm98_pmd_unload(void) {
   memset(&g, 0, sizeof(g));
 }
 
+// The extension of the file #PCMFile (or #PPCFile) names, when it is one this engine does not play in the ADPCM's place: a P86 (the 86 board's
+// PCM, PMD86 and P86DRV) or a PVI/PZI (PMDPPZE plays the ADPCM part from the PPZ8's bank). The driver cuts the name at the dot, so it is read from
+// the memo string itself, which is bytes of the song: at most 12 bytes are looked at, and only the three letters.
+static void read_pcm0_ext(void) {
+  g.pcm0_ext[0] = 0;
+  const char *s = pmd_get_memo(&g.pmd, 0);
+  if (!s) return;
+  unsigned i = 0;
+  while (i < 12 && s[i] && s[i] != '.' && s[i] != ',') i++;
+  if (i >= 12 || s[i] != '.') return;
+  char ext[4];
+  for (unsigned k = 0; k < 3; k++) {
+    char c = s[i + 1 + k];
+    if (!c) return;  // the string ends: not three letters (and nothing past its end is looked at)
+    if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+    ext[k] = c;
+  }
+  ext[3] = 0;
+  const char end = s[i + 4];  // the three letters were not the end of the string, so this is in it
+  if (end && end != ',' && end != ' ') return;
+  if (!strcmp(ext, "P86") || !strcmp(ext, "PVI") || !strcmp(ext, "PZI")) memcpy(g.pcm0_ext, ext, 4);
+}
+
+// A song with notes in the FM parts and no tone table asks for its tones of a voice file (PMD's .FF, loaded into the resident driver): the
+// driver finds none (its own "TODO: external tone") and the FM parts do not sound as the song means. Told by the first byte of each FM part: a part
+// that is only its end (0x80) has no notes. (A song with a tone table that lacks a tone is not this: it is the song's own mistake.)
+static bool song_wants_external_tone(void) {
+  if (g.pmd.tone_included) return false;
+  for (int p = PMD_PART_FM_1; p <= PMD_PART_FM_6; p++) {
+    // the start of the part as the file has it (the driver's own copy moves as it plays)
+    const uint32_t at = g.song_orig[1 + 2 * p] | ((uint32_t)g.song_orig[1 + 2 * p + 1] << 8);
+    if (at && at < g.pmd.datalen && g.song_orig[1 + at] != 0x80) return true;
+  }
+  return false;
+}
+
 static void refresh_pcm_status(void) {
   for (int i = 0; i < FMDRIVER_PCMCOUNT; i++) {
     const char *name = g.work.pcmname[i];
@@ -294,6 +340,8 @@ static void refresh_pcm_status(void) {
       g.pcm_status[i] = PCM_NONE;
     } else if (i == 3) {
       g.pcm_status[i] = PCM_UNSUPPORTED;  // PPS: the driver does not play it yet
+    } else if (i == 0 && g.pcm0_ext[0]) {
+      g.pcm_status[i] = PCM_UNSUPPORTED;  // P86, PVI, PZI in the ADPCM's place
     } else if (g.pcm_status[i] != PCM_LOADED && g.pcm_status[i] != PCM_BAD) {
       g.pcm_status[i] = PCM_NEEDED;
     }
@@ -399,26 +447,44 @@ API int fm98_pmd_load(const uint8_t *data, uint32_t len) {
   ppz8_set_mask(&g.ppz8, mask_ppz8);
   g.work_start = pmd_cmdload_total;
   g.loaded = true;
+  read_pcm0_ext();
+  g.tone_external = song_wants_external_tone();
   refresh_pcm_status();
   return FM98_OK;
 }
 
-// The files the song names. slot: 0 PPC (ADPCM), 1 PPZ1, 2 PPZ2 (PVI or PZI), 3 PPS (not played).
-// Copies the name (Shift_JIS, without the trailing spaces, no extension, 8 bytes at most) and
-// ends it with a 0 byte; returns the length (0: the song names nothing in this slot).
+// The files the song names. slot: 0 PPC (ADPCM; or the P86/PVI/PZI that #PCMFile names instead, not played), 1 PPZ1, 2 PPZ2 (PVI or PZI), 3 PPS (not
+// played), 4 the voice file (.FF) of a song that has notes in the FM parts and no tone table (not played: the slot has no name in the song, it says "FF").
+// Copies the name (Shift_JIS, without the trailing spaces, no extension, 8 bytes at most; the extension "P86", "PVI" or "PZI" is added to the
+// name in slot 0 when the song names such a file) and ends it with a 0 byte; returns the length (0: the song names nothing in this slot).
 API int fm98_pmd_pcm_name(uint32_t slot, uint8_t *out, uint32_t cap) {
   if (!g.loaded) return FM98_ERR_STATE;
-  if (slot >= FMDRIVER_PCMCOUNT || cap < 9 || !fm98_in_pool(out, cap)) return FM98_ERR_ARG;
+  if (slot > FM98_PCM_SLOT_TONE || cap < 9 || !fm98_in_pool(out, cap)) return FM98_ERR_ARG;
+  uint8_t text[13];  // 8 bytes of name, a dot and 3 letters, and the end
   uint32_t n = 0;
-  const char *name = g.work.pcmname[slot];
-  for (int c = 0; c < 8 && name[c]; c++) out[n++] = (uint8_t)name[c];
-  while (n && out[n - 1] == ' ') n--;
+  if (slot == FM98_PCM_SLOT_TONE) {
+    if (g.tone_external) {
+      text[n++] = 'F';
+      text[n++] = 'F';
+    }
+  } else {
+    const char *name = g.work.pcmname[slot];
+    for (int c = 0; c < 8 && name[c]; c++) text[n++] = (uint8_t)name[c];
+    while (n && text[n - 1] == ' ') n--;
+    if (n && slot == 0 && g.pcm0_ext[0]) {
+      text[n++] = '.';
+      for (int c = 0; c < 3; c++) text[n++] = (uint8_t)g.pcm0_ext[c];
+    }
+  }
+  if (n > cap - 1) n = cap - 1;
+  memcpy(out, text, n);
   out[n] = 0;
   return (int)n;
 }
 
 API int fm98_pmd_pcm_status(uint32_t slot) {
   if (!g.loaded) return FM98_ERR_STATE;
+  if (slot == FM98_PCM_SLOT_TONE) return g.tone_external ? PCM_UNSUPPORTED : PCM_NONE;
   if (slot >= FMDRIVER_PCMCOUNT) return FM98_ERR_ARG;
   return g.pcm_status[slot];
 }
@@ -427,9 +493,10 @@ API int fm98_pmd_pcm_status(uint32_t slot) {
 // header). Only before PCM is made (the load writes into the chip's memory).
 API int fm98_pmd_load_pcm(uint32_t slot, const uint8_t *data, uint32_t len) {
   if (!g.loaded || g.frames) return FM98_ERR_STATE;
-  if (slot >= FMDRIVER_PCMCOUNT) return FM98_ERR_ARG;
-  if (slot == 3) return FM98_ERR_UNSUPPORTED;
+  if (slot > FM98_PCM_SLOT_TONE) return FM98_ERR_ARG;
+  if (slot == 3 || slot == FM98_PCM_SLOT_TONE) return FM98_ERR_UNSUPPORTED;
   if (!len || !fm98_in_pool(data, len)) return FM98_ERR_ARG;
+  if (slot == 0 && g.pcm0_ext[0]) return FM98_ERR_UNSUPPORTED;  // the song asks for a P86 (or a PVI/PZI in the ADPCM's place): not a PPC
   if (slot == 0) {
     if (len > FM98_PPC_MAX) return FM98_ERR_SIZE;
     // pmd_ppc_load reads the buffer as it is: a copy it may not change (the driver does not).

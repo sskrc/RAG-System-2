@@ -19,6 +19,8 @@ import { RHYTHM_ROM_SIZE } from './rhythmRom';
 
 /** At most this many of the files a song names are asked for (a PMD song has three slots that are read). */
 export const MAX_COMPANIONS = 4;
+/** PMD's slot of the voice file a song with notes and no tone table leans on (wrapper.c: FM98_PCM_SLOT_TONE). It is no file the song names and is never asked for: the engine says `unsupported`, and the notice says why the FM parts are off. */
+export const EXTERNAL_TONE_SLOT = 4;
 /** At most this many names are asked for to find one file. */
 export const MAX_CANDIDATES = 24;
 /** A DOS name: 8 characters and a dot and 3 characters. The engine gives 8 bytes; a longer name is not a name. */

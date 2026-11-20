@@ -128,8 +128,8 @@ function fail(call: string, result: number): never {
     throw new FmEngineError(CODE_OF[result] ?? 'internal', `${call} gave ${result}`);
 }
 
-/** The slots a song's files go in (wrapper.c: 0 PPC, 1 PPZ1, 2 PPZ2, 3 PPS). */
-const FILE_SLOTS = [0, 1, 2, 3];
+/** The slots a song's files go in (wrapper.c: 0 PPC, 1 PPZ1, 2 PPZ2, 3 PPS, and 4 the voice file a song with no tone table leans on: PMD only, FMP's module says no slot 4). */
+const FILE_SLOTS = [0, 1, 2, 3, 4];
 /** The cores, in the numbers of fm98_pmd_set_core. */
 const CORES: FmCore[] = ['libopna', 'ymfm'];
 const NAME_BYTES_MAX = 16;

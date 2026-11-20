@@ -346,6 +346,34 @@ class WrapperGuards(unittest.TestCase):
                      "FM98_MEASURE_WORK_MAX = 256 * 1024"):
             self.assertIn(text, self.source)
 
+    def test_a_p86_or_a_ppz_bank_named_in_the_adpcms_place_is_read_from_the_memo_and_never_loaded_as_a_ppc(self):
+        # the driver cuts the name at its dot, so the kind is read from the memo string itself (fm-music-viewer-f2e2-2026-11-15.md)
+        body = self.source[self.source.index("static void read_pcm0_ext(void)"):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("pmd_get_memo(&g.pmd, 0)", body)
+        for ext in ('"P86"', '"PVI"', '"PZI"'):
+            self.assertIn(ext, body)
+        self.assertIn("i < 12", body)       # the bytes looked at are bounded
+        self.assertIn("if (!c) return;", body)  # and nothing past the end of the string is read
+        load = self.source[self.source.index("API int fm98_pmd_load_pcm("):]
+        load = load[:load.index("\n}\n")]
+        self.assertIn("slot == 0 && g.pcm0_ext[0]", load)
+        self.assertLess(load.index("slot == 0 && g.pcm0_ext[0]"), load.index("pmd_ppc_load("), "a P86 never reaches the PPC loader")
+        name = self.source[self.source.index("API int fm98_pmd_pcm_name("):]
+        name = name[:name.index("\n}\n")]
+        self.assertIn("n > cap - 1", name)  # a name that has grown an extension is cut to the room it is given
+
+    def test_the_voice_file_slot_is_one_past_the_drivers_four_and_takes_nothing(self):
+        self.assertIn("FM98_PCM_SLOT_TONE = 4", self.source)
+        load = self.source[self.source.index("API int fm98_pmd_load_pcm("):]
+        load = load[:load.index("\n}\n")]
+        self.assertIn("slot > FM98_PCM_SLOT_TONE", load)
+        self.assertIn("slot == FM98_PCM_SLOT_TONE", load)
+        func = self.source[self.source.index("static bool song_wants_external_tone(void)"):]
+        func = func[:func.index("\n}\n")]
+        self.assertIn("g.pmd.tone_included", func)  # a song that carries its tones does not ask for a voice file
+        self.assertIn("!= 0x80", func)               # and neither does one whose FM parts are only their ends
+
     def test_the_rhythm_rom_is_taken_by_size_by_pointer_and_not_blank_in_that_order(self):
         start = self.source.index("API int fm98_set_rhythm_rom(")
         body = self.source[start:self.source.index("\n}\n", start)]
@@ -455,6 +483,12 @@ class Wasm(unittest.TestCase):
         for core in self.CORES:
             with self.subTest(core=core):
                 self.node_test("rhythm-rom.test.mjs", core)
+
+    def test_the_tests_of_the_files_a_song_names_and_the_ppz8_pass_on_each_core(self):
+        # the PPZ8 played from a bank, the P86/PVI/PZI that #PCMFile names, the PPS, the voice file (fm-music-viewer-f2e2-2026-11-15.md)
+        for core in self.CORES:
+            with self.subTest(core=core):
+                self.node_test("pmd-pcm-files.test.mjs", core)
 
     def test_the_tests_of_the_cores_pass(self):
         # choosing the core, what ymfm adds, what the page reads of it, time and the limits (fm-music-viewer-f2e3-2026-11-15.md)

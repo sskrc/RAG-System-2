@@ -49,9 +49,11 @@ const latin = (s) => [...Buffer.from(s, 'latin1'), 0];
 
 /**
  * parts: { A: [bytes] or (address) => [bytes], ... }; a part that is not given is a lone 0x80.
- * tones: arrays of 26 bytes. text: {title, composer, arranger, ppc}.
+ * tones: arrays of 26 bytes. text: {title, composer, arranger, ppc, pps, ppz}.
+ * ppz: { 1: bytes, ... 8: bytes }: the streams of the PPZ8's channels (the command 0xb4, which names where they are, is put at the head of part J, the ADPCM's: PMD's compiler does the same, and only that part takes it;
+ * a PPZ stream is the commands of a part: 0xff v the voice (0..127 the first bank, 128.. the second), 0xfd v the volume, 0xec n the pan (1 left .. 5 middle .. 9 right)).
  */
-export function buildSong({ parts = {}, tones = [], text = {}, tonePtrOverride } = {}) {
+export function buildSong({ parts = {}, tones = [], text = {}, tonePtrOverride, ppz = {} } = {}) {
   const body = []; // data, from data[0]
   const put16 = (at, v) => { body[at] = v & 255; body[at + 1] = (v >> 8) & 255; };
   const header = 0x1a;
@@ -60,16 +62,27 @@ export function buildSong({ parts = {}, tones = [], text = {}, tonePtrOverride }
   let at = header;
   const endOnly = at; // the shared lone end
   body[at++] = 0x80;
+  const ppzAt = [];
+  for (let c = 1; c <= 8; c++) {
+    if (!ppz[c]) { ppzAt.push(0); continue; }
+    ppzAt.push(at);
+    for (const b of ppz[c]) body[at++] = b;
+  }
   const starts = [];
   for (const name of PARTS) {
     const bytes = parts[name];
-    if (!bytes) {
+    if (!bytes && !(name === 'J' && ppzAt.some(Boolean))) {
       starts.push(endOnly);
       continue;
     }
     starts.push(at);
+    // the head of part J (the ADPCM's) starts the PPZ8 channels
+    if (name === 'J' && ppzAt.some(Boolean)) {
+      body[at++] = 0xb4;
+      for (const a of ppzAt) { body[at++] = a & 255; body[at++] = a >> 8; }
+    }
     // A part may be given as a function of its own address (a jump to itself needs it).
-    for (const b of typeof bytes === 'function' ? bytes(at) : bytes) body[at++] = b;
+    for (const b of typeof bytes === 'function' ? bytes(at) : bytes ?? [0x80]) body[at++] = b;
   }
   starts.forEach((s, i) => put16(i * 2, s));
   put16(0x16, endOnly); // no rhythm patterns
@@ -80,7 +93,9 @@ export function buildSong({ parts = {}, tones = [], text = {}, tonePtrOverride }
   for (const t of tones) for (const b of t) body[at++] = b;
   body[at++] = 0x00;
   body[at++] = 0xff;
-  const strings = [text.ppc ?? '', text.title ?? '', text.composer ?? '', text.arranger ?? ''];
+  // The memo table's first strings name the PCM files, as many as the flag says (0x40: the PPC; 0x42: the PPS and the PPC; 0x48: the PPZ, the PPS and the PPC).
+  const named = text.ppz !== undefined ? [text.ppz, text.pps ?? '', text.ppc ?? ''] : text.pps !== undefined ? [text.pps, text.ppc ?? ''] : [text.ppc ?? ''];
+  const strings = [...named, text.title ?? '', text.composer ?? '', text.arranger ?? ''];
   const ptrs = [];
   for (const s of strings) {
     ptrs.push(at);
@@ -90,8 +105,25 @@ export function buildSong({ parts = {}, tones = [], text = {}, tonePtrOverride }
   for (const p of ptrs) { put16(at, p); at += 2; }
   put16(at, 0); at += 2;
   put16(memoSlot, memoTable);
-  body[memoSlot + 2] = 0x40;
+  body[memoSlot + 2] = text.ppz !== undefined ? 0x48 : text.pps !== undefined ? 0x42 : 0x40;
   body[memoSlot + 3] = 0xfe;
   put16(0x18, tonePtrOverride ?? tonePtr);
+  return Uint8Array.from([0, ...body]);
+}
+
+/**
+ * A song with no tone table: the parts begin at 0x18, where the pointer to the tone table would be (so the song's first part starts at 0x18: the
+ * driver reads that as "the tones are not in the file"). Only part A has notes; the others are a lone end.
+ */
+export function buildToneless(partA, text = []) {
+  const body = new Array(0x18).fill(0);
+  const put16 = (at, v) => { body[at] = v & 255; body[at + 1] = (v >> 8) & 255; };
+  for (const b of partA) body.push(b);
+  const lone = body.length;
+  body.push(0x80);
+  put16(0, 0x18);
+  for (let i = 1; i < 11; i++) put16(i * 2, lone);
+  put16(0x16, lone);
+  for (const t of text) for (const b of latin(t)) body.push(b);
   return Uint8Array.from([0, ...body]);
 }
