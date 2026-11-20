@@ -53,6 +53,7 @@ What `check` holds (exit status 1 on any):
      unpack or patch
 """
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -100,6 +101,9 @@ SRC_TOOLS = "scripts/fm-audio"
 TOOL_FILES = ("fm_audio.py", "build.sh", "build-in-container.sh")
 # Where a download may come from, and how much of it is taken (a tarball of an upstream is
 # a few MB; a license text is a few KB).
+# The source bundle, offered for download by every node that serves the bundle (docs/fm-audio.md "ソースの提供")
+SOURCE_OFFER_ASSET = "fm-audio-sources.tar.gz"
+SOURCE_OFFER_PATH = "/libs/fm-audio-sources.tar.gz"
 DOWNLOAD_HOSTS = {"github.com", "codeload.github.com", "objects.githubusercontent.com"}
 DOWNLOAD_MAX_BYTES = 128 * 1024 * 1024  # Furnace's tarball (its sources hold the emulators it uses) is 79 MB
 DOWNLOAD_MAX_SECONDS = 300
@@ -237,8 +241,12 @@ def check_engines(data, apps_dir=APP):
         need(isinstance(signature.get("name"), str) and re.fullmatch(r"([0-9a-f]{2}){16,}", str(signature.get("hex", ""))),
              f"rom_signatures の行は name と 16 バイト以上の hex: {signature}")
     offer = data.get("source_offer", {})
-    for key in ("repo", "asset", "manifest"):
+    for key in ("repo", "asset", "manifest", "path"):
         need(isinstance(offer.get(key), str) and offer[key], f"source_offer.{key} がありません")
+    # The offer is a file of the same origin as the bundle, at a fixed place (the setup puts it beside the bundle:
+    # fm-audio-assets.manifest.json's files row); the notices and the screen point at it.
+    need(offer.get("path") == SOURCE_OFFER_PATH, f"source_offer.path は {SOURCE_OFFER_PATH} です")
+    need(offer.get("asset") == SOURCE_OFFER_ASSET, f"source_offer.asset は {SOURCE_OFFER_ASSET} です")
 
     upstreams = data.get("upstreams", {})
     for uid, up in upstreams.items():
@@ -253,6 +261,14 @@ def check_engines(data, apps_dir=APP):
         else:
             need(up.get("tarball_url") == f"{repo}/archive/{commit}.tar.gz", f"{where}: tarball_url は repo と commit から決まる {repo}/archive/{commit}.tar.gz")
             need(HEX64.match(up.get("sha256", "")), f"{where}: sha256 は 64 桁の 16 進")
+            if "trimmed" in up:
+                trimmed = up["trimmed"]
+                need(isinstance(trimmed, dict) and HEX64.match(str(trimmed.get("original_sha256", ""))) and trimmed.get("original_sha256") != up.get("sha256"),
+                     f"{where}: trimmed.original_sha256 は元の tarball の 64 桁の 16 進 (削った tarball の sha256 とは別)")
+                need(isinstance(trimmed, dict) and isinstance(trimmed.get("remove"), list) and bool(trimmed["remove"])
+                     and all(isinstance(r, str) and re.fullmatch(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*", r) and ".." not in r.split("/") for r in trimmed["remove"]),
+                     f"{where}: trimmed.remove は tarball の最上位の下の相対の道の、空でない配列です")
+                need(isinstance(trimmed, dict) and provenance_ok(trimmed.get("reason")), f"{where}: trimmed.reason は ja と en の、同じ数の、空でない文の配列です")
         license_id = up.get("license", "")
         need(bool(license_id), f"{where}: license (SPDX) がありません")
         for token in spdx_tokens(license_id):
@@ -447,6 +463,48 @@ def verify_tarball(path, uid, up, apps_dir=APP):
         raise Problem(f"{uid}: tarball に {up['license_file']} がありません")
     if sha256_bytes(text) != up["license_sha256"]:
         raise Problem(f"{uid}: tarball のライセンス文が apps/fm-audio/{up['license_path']} と違います")
+    removed = {tuple(r.split("/")) for r in up.get("trimmed", {}).get("remove", [])}
+    if removed:
+        with tarfile.open(path) as tar:
+            for member in tar:
+                if tuple(member.name.split("/")[1:]) in removed:
+                    raise Problem(f"{uid}: 削ったはずの {member.name} が tarball に入っています")
+
+
+def trim_tarball(source, out, remove):
+    """A copy of a git-archive tarball without the members named in `remove` (paths under its top
+    directory): the same members in the same order with the same names, modes, owners and times, the same
+    global pax header (the commit), and a gzip with no name and time 0, so the same input gives the same
+    bytes. Returns how many members went."""
+    removed = {tuple(r.split("/")) for r in remove}
+    gone = 0
+    with tarfile.open(source) as reader, open(out, "wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=9) as packed:
+            with tarfile.open(fileobj=packed, mode="w", format=tarfile.PAX_FORMAT, pax_headers=dict(reader.pax_headers or {})) as writer:
+                for member in reader:
+                    if tuple(member.name.split("/")[1:]) in removed:
+                        gone += 1
+                        continue
+                    member.pax_headers = {}
+                    writer.addfile(member, reader.extractfile(member) if member.isfile() else None)
+    if gone != len(removed):
+        raise Problem(f"削る {sorted(removed)} のうち {len(removed) - gone} 件が tarball にありません")
+    return gone
+
+
+def download_pinned(uid, up, partial, apps_dir=APP):
+    """Download an upstream's tarball to `partial` and make it the pinned one: for a trimmed row, the
+    original is checked against trimmed.original_sha256 and cut down (the pin's sha256 is the cut one's)."""
+    download(up["tarball_url"], partial)
+    if "trimmed" in up:
+        original = partial.with_name(partial.name + ".original")
+        partial.rename(original)
+        try:
+            if sha256_of(original) != up["trimmed"]["original_sha256"]:
+                raise Problem(f"{uid}: 元の tarball の sha256 が engines.json の trimmed.original_sha256 と違います")
+            trim_tarball(original, partial, up["trimmed"]["remove"])
+        finally:
+            original.unlink(missing_ok=True)
 
 
 def tarball_name(uid, up):
@@ -504,7 +562,7 @@ def fetch_upstream(uid, up, cache=CACHE, apps_dir=APP):
     partial = target.with_name(target.name + ".partial")
     partial.unlink(missing_ok=True)
     try:
-        download(up["tarball_url"], partial)
+        download_pinned(uid, up, partial, apps_dir)
         verify_tarball(partial, uid, up, apps_dir)
     except BaseException:
         partial.unlink(missing_ok=True)
@@ -561,6 +619,11 @@ def cmd_pin(args):
         text = tarball_member(with_tmp, up["license_file"])
         if text is None:
             raise Problem(f"tarball に {up['license_file']} がありません")
+        if "trimmed" in up:
+            up["trimmed"]["original_sha256"] = sha256_of(with_tmp)
+            cut = with_tmp.with_name("pin.trimmed")
+            trim_tarball(with_tmp, cut, up["trimmed"]["remove"])
+            cut.replace(with_tmp)
         up["sha256"] = sha256_of(with_tmp)
         up["license_sha256"] = sha256_bytes(text)
         license_file = APP / up["license_path"]
@@ -619,9 +682,9 @@ def render_notices(data, apps_dir=APP, ids=None):
         f"WASM とグルー JavaScript には、ビルドに使った Emscripten {tool['emscripten']} の実行時の部品も入ります。",
         "各ソフトウェアの著作権表示とライセンス文を、そのまま載せます。",
         "対応するソース (上流のソースの固定したコミットの tarball・RAG-System の側のパッチとラッパー・ビルドの手順) は、",
-        f"GitHub のリポジトリ {offer['repo']} の Release に、資産 {offer['asset']} として置きます。",
-        f"どの Release かは {offer['manifest']} が指す版です。",
-        "セットアップがその束を展開した場所 (apps/fm-audio/sources/) にも、同じ内容があります。",
+        f"この束を配ったサーバー自身が、同じオリジンの {offer['path']} ({offer['asset']}) として配ります。",
+        "束と同じ版のソースの束で、誰でも、ログインなしで取れます。",
+        f"リポジトリ {offer['repo']} の Release の資産 {offer['asset']} と同じバイトです (版は {offer['manifest']} が指します)。",
         "",
     ]
     for uid in held:
@@ -633,6 +696,9 @@ def render_notices(data, apps_dir=APP, ids=None):
             "copyright": up["copyright"], "license_text": f"licenses/{Path(up['license_path']).name}",
             "modified": bool(patches), "patches": patches,
         }
+        if "trimmed" in up:
+            doc["upstreams"][uid]["trimmed"] = {"original_sha256": up["trimmed"]["original_sha256"], "removed": list(up["trimmed"]["remove"]),
+                                                "reason": up["trimmed"]["reason"]}
         if provenance_applies(up, engines):
             doc["upstreams"][uid]["provenance"] = up["provenance"]
             if "provenance_engines" in up:
@@ -645,6 +711,14 @@ def render_notices(data, apps_dir=APP, ids=None):
             f"著作権: {up['copyright']}",
             "RAG-System による変更: " + ("あり (" + ", ".join(patches) + ")" if patches else "なし"),
         ]
+        if "trimmed" in up:
+            trimmed = up["trimmed"]
+            lines += [
+                f"ソースの束の tarball: 上の URL の tarball (sha256 {trimmed['original_sha256']}) から {', '.join(trimmed['remove'])} を除いたもの (sha256 {up['sha256']})。",
+                *[f"  {line}" for line in trimmed["reason"]["ja"]],
+                "The tarball in the source bundle is the tarball at the URL above (sha256 " + trimmed["original_sha256"] + ") without " + ", ".join(trimmed["remove"]) + " (sha256 " + up["sha256"] + ").",
+                *[f"  {line}" for line in trimmed["reason"]["en"]],
+            ]
         if provenance_applies(up, engines):
             lines += ["", "出どころ (事実の表示です。許諾を主張するものではありません):", *[f"  {line}" for line in up["provenance"]["ja"]],
                       "", "Provenance (a statement of facts; it claims no permission):", *[f"  {line}" for line in up["provenance"]["en"]]]

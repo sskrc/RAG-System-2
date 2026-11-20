@@ -756,7 +756,7 @@ if (want('about')) {
     const ready = await waitFor(cdp, `${CARD}.querySelector('details')?.innerText.includes('KAJA')`, 15000);
     const body = await evaluate(cdp, `${CARD}.querySelector('details').innerText`);
     check('opened, it shows the engine, the licence, the copyright, the upstream and the statement of where PMD comes from', ready && ['PMD (98fmplayer のドライバと libopna・ymfm)', 'BSD-2-Clause', 'BSD-3-Clause', 'github.com/aaronsgiles/ymfm', 'Takamichi Horikawa', 'github.com/myon98/98fmplayer', '4fa914e4b2b994cb3ccf92d571a20a7cdf1fe36a', '再実装', '2019-12-25', 'pmd_ssgeff.h'].every((needle) => body.includes(needle)), body.slice(0, 160));
-    check('it shows the substitute rhythm samples as the file lists them, and the offer of the source, and says nothing of its own about their licence', body.includes('リズム音源の代替サンプル') && body.includes('rhythm/synth.py') && body.includes('fm-audio-sources.tar.gz') && body.includes('sskrc/RAG-System-2') && body.includes('CC0-1.0'));
+    check('it shows the substitute rhythm samples as the file lists them, and the offer of the source, and says nothing of its own about their licence', body.includes('リズム音源の代替サンプル') && body.includes('rhythm/synth.py') && body.includes('fm-audio-sources.tar.gz') && body.includes('/libs/fm-audio-sources.tar.gz') && body.includes('CC0-1.0'));
     const links = await evaluate(cdp, `[...${CARD}.querySelectorAll('details a')].map((a) => ({ href: a.getAttribute('href'), target: a.target, rel: a.rel }))`);
     check('every link is https or a file of the bundle with its digest, and opens away from the page safely', links.length >= 6 && links.every((l) => /^(https:\/\/|\/libs\/fm-audio\/[A-Za-z0-9_./-]+\?v=[0-9a-f]{16}$)/.test(l.href) && l.target === '_blank' && l.rel === 'noopener noreferrer'), JSON.stringify(links.map((l) => l.href)));
     const notice = links.find((l) => l.href.includes('THIRD_PARTY_NOTICES.txt'));
@@ -794,7 +794,7 @@ if (want('about')) {
   const hostile = Buffer.from(JSON.stringify({
     engines: [{ id: 'pmd', title: '<img src=x onerror="window.__hit=1">', license_expression: '<script>window.__hit=2</script>', upstreams: ['u'] }],
     upstreams: { u: { name: '<b>bold</b>', license: 'L', copyright: '<a href="javascript:window.__hit=3">x</a>', repo: 'javascript:window.__hit=4', commit: 'c', provenance: { ja: ['<iframe src="//evil.test"></iframe>', 'x'.repeat(200000)], en: [] }, license_text: 'javascript:window.__hit=5' } },
-    source_offer: { repo: '"><img src=x onerror=window.__hit=6>', asset: 'a' },
+    source_offer: { path: '"><img src=x onerror=window.__hit=6>', asset: 'a' },
   }));
   const list = JSON.parse(JSON.stringify(realList));
   list.files['notices.json'] = { sha256: await sha256(hostile), size: hostile.length };

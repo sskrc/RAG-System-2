@@ -275,5 +275,55 @@ class Unpack(unittest.TestCase):
             self.assertFalse(assets_dist.place_file(entry, source, root))
 
 
+class FileThatIsABundlesArchive(unittest.TestCase):
+    """The FM viewer's source bundle is unpacked into apps/fm-audio/sources and is
+    also served for download as the archive itself (fm-audio-source-offer-2026-11-21.md)."""
+
+    def manifest(self, root, sha=None, size=0):
+        path = Path(root) / "m.json"
+        path.write_text(json.dumps({"version": 2, "repo": "me/app", "release_tag": "t1", "root": str(root), "bundles": [
+            {"name": "s.tar.gz", "dir": "src", "size": size, "sha256": sha or "0" * 64, "parts": []},
+        ], "files": [
+            {"path": "pub/s.tar.gz", "asset": "s.tar.gz", "size": size, "sha256": sha or "0" * 64},
+        ]}))
+        return path
+
+    def test_it_is_one_download_one_cached_copy_and_the_archive_itself_is_placed(self):
+        with tempfile.TemporaryDirectory() as cache, tempfile.TemporaryDirectory() as root:
+            sha = bundle_archive(cache, {"BUILD.txt": b"x"})
+            archive = Path(cache) / f"{sha}.tar.gz"
+            manifest = self.manifest(root, sha)
+            args = type("Args", (), {"manifest": str(manifest), "select": None, "cache": cache, "into": root})()
+            data = json.loads(manifest.read_text())
+            self.assertEqual(assets_dist.fetch_file(data, data["files"][0], cache), archive, "no second download")
+            assets_dist.cmd_unpack(args)
+            self.assertEqual((Path(root) / "pub/s.tar.gz").read_bytes(), archive.read_bytes())
+            self.assertEqual((Path(root) / "src/BUILD.txt").read_bytes(), b"x")
+            self.assertEqual(sorted(p.name for p in cache_files(cache)), [archive.name], "nothing else cached")
+
+    def test_pack_gives_the_file_the_bundles_new_digest(self):
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "src").mkdir()
+            (Path(root) / "src/a").write_bytes(b"1")
+            manifest = self.manifest(root)
+            assets_dist.cmd_pack(type("Args", (), {"manifest": str(manifest), "tag": "t2"})())
+            data = json.loads(manifest.read_text())
+            archive = Path(root) / ".assets-dist/m/s.tar.gz"
+            self.assertEqual(data["bundles"][0]["sha256"], hashlib.sha256(archive.read_bytes()).hexdigest())
+            self.assertEqual(data["files"][0]["sha256"], data["bundles"][0]["sha256"])
+            self.assertEqual(data["files"][0]["size"], archive.stat().st_size)
+
+    def test_the_fm_manifest_serves_its_source_bundle_where_the_notices_say(self):
+        data = json.loads((ROOT / "fm-audio-assets.manifest.json").read_text())
+        sources = next(b for b in data["bundles"] if b["name"] == "fm-audio-sources.tar.gz")
+        row = next(f for f in data["files"] if f.get("asset") == "fm-audio-sources.tar.gz")
+        self.assertEqual((row["sha256"], row["size"]), (sources["sha256"], sources["size"]))
+        self.assertEqual(row["path"], "apps/frontend-web/public/libs/fm-audio-sources.tar.gz")
+
+
+def cache_files(cache):
+    return [p for p in Path(cache).iterdir() if p.is_file()]
+
+
 if __name__ == "__main__":
     unittest.main()

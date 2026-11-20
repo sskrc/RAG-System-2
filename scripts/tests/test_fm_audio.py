@@ -89,7 +89,7 @@ class Fixture:
                 },
             },
             "rom_signatures": [],
-            "source_offer": {"repo": "me/app", "asset": "fm-audio-sources.tar.gz", "manifest": "fm-audio-assets.manifest.json"},
+            "source_offer": {"repo": "me/app", "asset": "fm-audio-sources.tar.gz", "manifest": "fm-audio-assets.manifest.json", "path": "/libs/fm-audio-sources.tar.gz"},
             "upstreams": {
                 "fakeup": {
                     "name": "fakeup", "repo": "https://github.com/example/fakeup", "commit": COMMIT,
@@ -567,6 +567,126 @@ class Distribution(unittest.TestCase):
         # and a source bundle with one file less is what the check finds
         (sources_dir / "apps/fm-audio/fake-engine/wrapper.c").unlink()
         self.assertTrue(has(fm_audio.check_bundle(fx.data, bundle_dir, sources_dir, apps_dir=fx.apps, tools_dir=fx.tools), "ソースの束にありません"))
+
+
+class SourceOffer(unittest.TestCase):
+    """The notices, the screen and the manifest say one thing about where the source bundle is
+    (fm-audio-source-offer-2026-11-21.md)."""
+
+    def test_the_notices_say_the_same_origin_path_and_the_manifest_puts_the_archive_there(self):
+        data = fm_audio.load_engines()
+        offer = data["source_offer"]
+        self.assertEqual((offer["asset"], offer["path"]), ("fm-audio-sources.tar.gz", "/libs/fm-audio-sources.tar.gz"))
+        text, doc = fm_audio.render_notices(data)
+        self.assertIn(offer["path"], text)
+        self.assertEqual(doc["source_offer"]["path"], offer["path"])
+        manifest = json.loads((ROOT / "fm-audio-assets.manifest.json").read_text())
+        # the file the server serves is the very archive of the source bundle, placed under the site's public/ at the notice's path
+        row = next(f for f in manifest["files"] if f["asset"] == offer["asset"])
+        self.assertEqual(row["path"], "apps/frontend-web/public" + offer["path"])
+        bundle = next(b for b in manifest["bundles"] if b["name"] == offer["asset"])
+        self.assertEqual((row["sha256"], row["size"]), (bundle["sha256"], bundle["size"]))
+        self.assertTrue(fm_audio.check_engines(data) == [])
+
+    def test_an_offer_that_points_anywhere_else_is_refused(self):
+        fx = Fixture(self)
+        for key, value in (("path", "/elsewhere.tar.gz"), ("path", "https://example.com/fm-audio-sources.tar.gz"), ("asset", "other.tar.gz")):
+            data = copy.deepcopy(fx.data)
+            data["source_offer"][key] = value
+            self.assertTrue(any("source_offer" in problem for problem in fm_audio.check_engines(data, fx.apps)), (key, value))
+        data = copy.deepcopy(fx.data)
+        del data["source_offer"]["path"]
+        self.assertTrue(any("source_offer.path" in problem for problem in fm_audio.check_engines(data, fx.apps)))
+
+
+class TrimmedUpstream(unittest.TestCase):
+    """mdxmini's tarball without src/ym2151.c (M6): the pin records the original and what went."""
+
+    def setUp(self):
+        self.fx = Fixture(self)
+        self.up = self.fx.data["upstreams"]["fakeup"]
+        self.original = fake_tarball()
+        self.cut = self.fx.dir / "cut.tar.gz"
+        fm_audio.trim_tarball(self.write(self.original), self.cut, ["src/core.c"])
+        self.up["sha256"] = fm_audio.sha256_of(self.cut)
+        self.up["trimmed"] = {"original_sha256": hashlib.sha256(self.original).hexdigest(), "remove": ["src/core.c"],
+                              "reason": {"ja": ["理由"], "en": ["reason"]}}
+
+    def write(self, payload):
+        path = self.fx.dir / "orig.tar.gz"
+        path.write_bytes(payload)
+        return path
+
+    def test_the_cut_one_keeps_the_commit_the_license_and_every_other_member_and_is_the_same_bytes_each_time(self):
+        with tarfile.open(self.cut) as tar:
+            self.assertEqual([m.name for m in tar], ["fakeup-x/LICENSE"])
+        self.assertEqual(fm_audio.tarball_commit(self.cut), COMMIT)
+        again = self.fx.dir / "again.tar.gz"
+        fm_audio.trim_tarball(self.write(self.original), again, ["src/core.c"])
+        self.assertEqual(again.read_bytes(), self.cut.read_bytes())
+        fm_audio.verify_tarball(self.cut, "fakeup", self.up, self.fx.apps)
+        self.assertEqual(fm_audio.check_engines(self.fx.data, self.fx.apps), [])
+
+    def test_a_cut_tarball_that_still_holds_the_removed_file_is_refused(self):
+        self.up["sha256"] = hashlib.sha256(self.original).hexdigest()
+        with self.assertRaises(fm_audio.Problem) as raised:
+            fm_audio.verify_tarball(self.write(self.original), "fakeup", self.up, self.fx.apps)
+        self.assertIn("削ったはず", str(raised.exception))
+
+    def test_a_file_that_is_not_in_the_tarball_cannot_be_removed(self):
+        with self.assertRaises(fm_audio.Problem):
+            fm_audio.trim_tarball(self.write(self.original), self.fx.dir / "x.tar.gz", ["src/absent.c"])
+
+    def test_the_download_is_cut_only_when_it_is_the_recorded_original(self):
+        def download_of(payload):
+            return mock.patch.object(fm_audio, "download", lambda url, out: Path(out).write_bytes(payload))
+        partial = self.fx.dir / "p.partial"
+        with download_of(self.original):
+            fm_audio.download_pinned("fakeup", self.up, partial, self.fx.apps)
+        self.assertEqual(partial.read_bytes(), self.cut.read_bytes())
+        with download_of(self.original + b"x"):
+            with self.assertRaises(fm_audio.Problem) as raised:
+                fm_audio.download_pinned("fakeup", self.up, self.fx.dir / "q.partial", self.fx.apps)
+        self.assertIn("original_sha256", str(raised.exception))
+
+    def test_the_notice_names_the_original_and_what_was_removed(self):
+        text, doc = fm_audio.render_notices(self.fx.data, self.fx.apps)
+        self.assertIn(self.up["trimmed"]["original_sha256"], text)
+        self.assertIn("src/core.c を除いたもの", text)
+        self.assertEqual(doc["upstreams"]["fakeup"]["trimmed"]["removed"], ["src/core.c"])
+
+    def test_the_trim_row_is_checked(self):
+        for change in (lambda t: t.update(original_sha256="zz"), lambda t: t.update(remove=[]), lambda t: t.update(remove=["../x"]),
+                       lambda t: t.update(reason={"ja": ["a"], "en": []}), lambda t: t.update(original_sha256=self.up["sha256"])):
+            data = copy.deepcopy(self.fx.data)
+            change(data["upstreams"]["fakeup"]["trimmed"])
+            self.assertTrue(any("trimmed" in problem for problem in fm_audio.check_engines(data, self.fx.apps)))
+
+    def test_the_real_mdxmini_pin_drops_the_emulator_of_unknown_licence_and_the_notice_says_so(self):
+        data = fm_audio.load_engines()
+        up = data["upstreams"]["mdxmini"]
+        self.assertEqual(up["trimmed"]["remove"], ["src/ym2151.c"])
+        self.assertNotEqual(up["trimmed"]["original_sha256"], up["sha256"])
+        cached = fm_audio.CACHE / fm_audio.tarball_name("mdxmini", up)
+        # A cache left from before the trim holds the original: fetch_upstream drops it
+        # and takes the pinned bytes again, so only the pinned bytes are looked into.
+        if cached.exists() and fm_audio.sha256_of(cached) == up["sha256"]:
+            fm_audio.verify_tarball(cached, "mdxmini", up)
+            with tarfile.open(cached) as tar:
+                names = [m.name.split("/", 1)[-1] for m in tar]
+            self.assertNotIn("src/ym2151.c", names)
+            self.assertIn("src/mdxmini.c", names)
+        text, _ = fm_audio.render_notices(data)
+        self.assertIn(up["trimmed"]["original_sha256"], text)
+
+    def test_the_kmz80_notice_states_only_what_the_file_says_and_names_no_licence(self):
+        data = fm_audio.load_engines()
+        text = " ".join(data["upstreams"]["kmz80"]["provenance"]["en"])
+        self.assertIn('the one line "License: PDS"', text)
+        self.assertIn("claims no permission", text)
+        self.assertIn("does not mean that a license text exists", text)
+        for claim in ("public domain", "free to use", "permissive"):
+            self.assertNotIn(claim, text)
 
 
 class Notices(unittest.TestCase):

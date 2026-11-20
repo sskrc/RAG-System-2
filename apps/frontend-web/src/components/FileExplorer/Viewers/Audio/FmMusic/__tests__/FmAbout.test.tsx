@@ -118,7 +118,7 @@ describe('FmAbout', () => {
         await open();
         await settle();
         const text = host.textContent ?? '';
-        for (const expected of ['PMD (98fmplayer のドライバと libopna・ymfm)', 'BSD-2-Clause', 'BSD-3-Clause', 'Copyright (c) 2021, Aaron Giles', 'https://github.com/aaronsgiles/ymfm', 'Copyright (c) 2016, Takamichi Horikawa', 'https://github.com/myon98/98fmplayer', '4fa914e4b2b994cb3ccf92d571a20a7cdf1fe36a', 'patches/98fmplayer-safety.patch', 'リズム音源の代替サンプル', 'rhythm/synth.py', '75bbaec5aff714a1239541e6b50a73325ea391c4e69350bd936334c154ec8bfc', 'sskrc/RAG-System-2', 'fm-audio-sources.tar.gz', 'Emscripten 4.0.10']) {
+        for (const expected of ['PMD (98fmplayer のドライバと libopna・ymfm)', 'BSD-2-Clause', 'BSD-3-Clause', 'Copyright (c) 2021, Aaron Giles', 'https://github.com/aaronsgiles/ymfm', 'Copyright (c) 2016, Takamichi Horikawa', 'https://github.com/myon98/98fmplayer', '4fa914e4b2b994cb3ccf92d571a20a7cdf1fe36a', 'patches/98fmplayer-safety.patch', 'リズム音源の代替サンプル', 'rhythm/synth.py', '75bbaec5aff714a1239541e6b50a73325ea391c4e69350bd936334c154ec8bfc', '/libs/fm-audio-sources.tar.gz', 'fm-audio-sources.tar.gz', 'Emscripten 4.0.10']) {
             expect(text, expected).toContain(expected);
         }
         // the statement of where PMD comes from, in full, as it is in the file
@@ -143,17 +143,23 @@ describe('FmAbout', () => {
         render(async () => modelOf(JSON.parse(fs.readFileSync(NOTICES, 'utf8'))));
         await open();
         await settle();
-        const links = [...host.querySelectorAll('a')].map((a) => ({ href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') }));
+        const all = [...host.querySelectorAll('a')];
+        // the source bundle is the server's own file: a download of the same origin, not a link out
+        const offer = all.filter((a) => a.getAttribute('href') === '/libs/fm-audio-sources.tar.gz');
+        expect(offer).toHaveLength(1);
+        expect(offer[0].hasAttribute('download')).toBe(true);
+        expect(offer[0].hasAttribute('target')).toBe(false);
+        const links = all.filter((a) => !offer.includes(a)).map((a) => ({ href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') }));
         expect(links.length).toBeGreaterThanOrEqual(6);
         for (const link of links) {
             expect(link.href).toMatch(/^(https:\/\/|\/libs\/fm-audio\/[A-Za-z0-9_./-]+\?v=[0-9]{16}$)/);
             expect(link.target).toBe('_blank');
             expect(link.rel).toBe('noopener noreferrer');
         }
-        const hrefs = links.map((link) => link.href);
+        const hrefs = [...links.map((link) => link.href), ...offer.map((a) => a.getAttribute('href'))];
         expect(hrefs).toContain('https://github.com/myon98/98fmplayer');
         expect(hrefs).toContain('https://github.com/myon98/98fmplayer/commit/4fa914e4b2b994cb3ccf92d571a20a7cdf1fe36a');
-        expect(hrefs).toContain('https://github.com/sskrc/RAG-System-2/releases');
+        expect(hrefs).toContain('/libs/fm-audio-sources.tar.gz');
         expect(hrefs).toContain(`/libs/fm-audio/THIRD_PARTY_NOTICES.txt?v=${'0'.repeat(16)}`);
         expect(hrefs.some((href) => href?.includes('BSD-2-Clause-98fmplayer.txt'))).toBe(true);
     });
@@ -175,7 +181,7 @@ describe('FmAbout', () => {
             },
             samples: [{ id: 's', title: '<video src=x onerror=alert(1)>', license: 'L', used_by: ['pmd'], license_text: 'https://evil.test/a' }],
             runtime: { r: { name: '<object data=x>', license: 'javascript:alert(1)', license_text: '../../x' } },
-            source_offer: { repo: '<script>', asset: '"><img src=x>' },
+            source_offer: { path: '<script>', asset: '"><img src=x>' },
             toolchain: { emscripten: '<i>1</i>' },
         };
         render(async () => modelOf(hostile));
@@ -190,7 +196,7 @@ describe('FmAbout', () => {
         expect(body.textContent).toContain('<img src=x onerror=alert(1)>');
         expect(body.textContent).toContain('<script>alert(1)</script>');
         // no link: the notice file's, which the page itself makes, is the only one allowed
-        for (const a of body.querySelectorAll('a')) expect(a.getAttribute('href')).toMatch(/^\/libs\/fm-audio\/THIRD_PARTY_NOTICES\.txt\?v=\d{16}$/);
+        for (const a of body.querySelectorAll('a')) expect(a.getAttribute('href')).toMatch(/^\/libs\/fm-audio\/THIRD_PARTY_NOTICES\.txt\?v=\d{16}$/); // (a hostile offer makes no link)
         expect((body.textContent ?? '').length).toBeLessThan(5000);
     });
 

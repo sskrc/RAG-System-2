@@ -160,12 +160,12 @@ class Provenance(unittest.TestCase):
     def test_it_says_where_the_licenses_come_from_what_was_not_confirmed_and_claims_no_permission(self):
         en = " ".join(self.row["en"])
         for fact in ("COPYING", "mdxmini.txt", "GPL-2", "Daisuke Nagano", "BouKiCHi", "Misty De Meo", "milk.K", "K.MAEKAWA", "Missy.M", "Jarek Burczynski",
-                     "ported from MAME", "could not be confirmed", "does not use it", "not built", "still holds that file", "claims no permission", "have not been contacted"):
+                     "ported from MAME", "could not be confirmed", "does not use it", "not built", "without src/ym2151.c", "claims no permission", "have not been contacted"):
             self.assertIn(fact, en)
         self.assertIn("The distribution terms of MXDRV itself are not stated", en)
         self.assertIn("has no license text", en)
         ja = " ".join(self.row["ja"])
-        for fact in ("COPYING", "GPL-2", "Jarek Burczynski", "確かめられなかった", "使いません", "含んだまま", "許諾を主張するものではありません", "連絡していません"):
+        for fact in ("COPYING", "GPL-2", "Jarek Burczynski", "確かめられなかった", "使いません", "src/ym2151.c を除いた", "許諾を主張するものではありません", "連絡していません"):
             self.assertIn(fact, ja)
 
     def test_it_is_about_the_mdx_engine_and_only_that_engine(self):

@@ -73,7 +73,8 @@ export interface AboutModel {
     upstreams: AboutUpstream[];
     samples: AboutSample[];
     runtime: AboutRuntimePart[];
-    sourceOffer: { repo: string; asset: string; href: string | null } | null;
+    /** The source bundle the server itself offers for download (same origin): the link is made only when the file names the one place it is at. */
+    sourceOffer: { asset: string; path: string; href: string | null } | null;
     noticesUrl: string | null;
 }
 
@@ -137,7 +138,8 @@ function commitHref(repoHref: string | null, commit: string): string | null {
     return `https://github.com${path}/commit/${commit}`;
 }
 
-const REPOSITORY = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$/;
+/** Where the server offers the source bundle (scripts/fm-audio/fm_audio.py SOURCE_OFFER_PATH): the one path a link is made to. */
+export const SOURCE_OFFER_PATH = '/libs/fm-audio-sources.tar.gz';
 
 function parseUpstream(id: string, raw: unknown, digests: BundleDigests, language: 'ja' | 'en', engineId: string): AboutUpstream | null {
     if (!isRecord(raw)) return null;
@@ -216,9 +218,9 @@ export function parseNotices(json: unknown, engineId: string, digests: BundleDig
     }
 
     const offer = own(json, 'source_offer');
-    const repo = isRecord(offer) ? own(offer, 'repo') : undefined;
+    const offerPath = isRecord(offer) ? own(offer, 'path') : undefined;
     const sourceOffer = isRecord(offer)
-        ? { repo: clip(repo, MAX_NAME_CHARS), asset: clip(own(offer, 'asset'), MAX_NAME_CHARS), href: typeof repo === 'string' && REPOSITORY.test(repo) ? `https://github.com/${repo}/releases` : null }
+        ? { asset: clip(own(offer, 'asset'), MAX_NAME_CHARS), path: clip(offerPath, MAX_NAME_CHARS), href: offerPath === SOURCE_OFFER_PATH ? SOURCE_OFFER_PATH : null }
         : null;
 
     const toolchain = own(json, 'toolchain');

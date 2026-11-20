@@ -988,8 +988,8 @@
                 "runtime": "Runtime parts",
                 "builtWith": "Built with {{toolchain}}.",
                 "sourceOffer": "Where to get the source",
-                "sourceOfferText": "The asset {{asset}} of a release of {{repo}}.",
-                "releases": "Open the releases",
+                "sourceOfferText": "This server itself offers it, from the same origin, at {{path}} ({{asset}}). No login is needed.",
+                "sourceDownload": "Download the source bundle",
                 "thirdParty": "Open the full third-party notices (THIRD_PARTY_NOTICES.txt)"
             }
         },

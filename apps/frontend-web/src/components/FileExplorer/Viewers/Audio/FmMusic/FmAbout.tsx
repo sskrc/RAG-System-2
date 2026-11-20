@@ -119,8 +119,8 @@ const Notices: React.FC<{ model: AboutModel }> = ({ model }) => {
                 <>
                     <div className="vw-section">{t('preview.fmMusic.about.sourceOffer')}</div>
                     <p className={styles.value}>
-                        {t('preview.fmMusic.about.sourceOfferText', { repo: model.sourceOffer.repo, asset: model.sourceOffer.asset })}
-                        {model.sourceOffer.href && <> <External href={model.sourceOffer.href}>{t('preview.fmMusic.about.releases')}</External></>}
+                        {t('preview.fmMusic.about.sourceOfferText', { asset: model.sourceOffer.asset, path: model.sourceOffer.path })}
+                        {model.sourceOffer.href && <> <a className={styles.link} href={model.sourceOffer.href} download>{t('preview.fmMusic.about.sourceDownload')}</a></>}
                     </p>
                 </>
             )}

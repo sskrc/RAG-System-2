@@ -48,6 +48,8 @@ push_assets() {
   for archive in "${archives[@]}"; do
     name="${archive##*/}"
     grep -qxF -- "$name" <<<"$have" && continue
+    # one archive named twice (a file that is a bundle's own archive) goes once
+    have+=$'\n'"$name"
     log "Pushing $name ($(du -h "$archive" | cut -f1))"
     lxc file push "$archive" "$LXD_CONTAINER_NAME$ASSETS_CONTAINER_CACHE/$name.uploading"
     lxc exec "$LXD_CONTAINER_NAME" -- mv "$ASSETS_CONTAINER_CACHE/$name.uploading" "$ASSETS_CONTAINER_CACHE/$name"

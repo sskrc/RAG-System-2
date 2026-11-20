@@ -108,7 +108,7 @@ describe('parseNotices (the bundle\'s own notices)', () => {
         expect(sample.generator).toBe('rhythm/synth.py');
         expect(sample.sha256).toMatch(/^[0-9a-f]{64}$/);
         expect(sample.licenseTextUrl).toBe(`/libs/fm-audio/licenses/CC0-1.0-rhythm-rom.txt?v=${'d'.repeat(16)}`);
-        expect(about.sourceOffer).toEqual({ repo: 'sskrc/RAG-System-2', asset: 'fm-audio-sources.tar.gz', href: 'https://github.com/sskrc/RAG-System-2/releases' });
+        expect(about.sourceOffer).toEqual({ asset: 'fm-audio-sources.tar.gz', path: '/libs/fm-audio-sources.tar.gz', href: '/libs/fm-audio-sources.tar.gz' });
         expect(about.noticesUrl).toBe(`/libs/fm-audio/THIRD_PARTY_NOTICES.txt?v=${'a'.repeat(16)}`);
         expect(about.runtime.map((part) => part.id)).toEqual(['emscripten', 'musl', 'libcxx', 'libcxxabi', 'compiler-rt']);
     });
@@ -175,7 +175,7 @@ describe('parseNotices (the bundle\'s own notices)', () => {
             upstreams,
             samples: many.map((id) => ({ id, title: long, license: long, copyright: long, generator: long, sha256: long, used_by: ['pmd'] })),
             runtime: Object.fromEntries(many.map((id) => [id, { name: long, license: long, copyright: long }])),
-            source_offer: { repo: long, asset: long },
+            source_offer: { path: long, asset: long },
             toolchain: { emscripten: long },
         }, 'pmd', DIGESTS, 'ja')!;
         expect(about.title.length).toBeLessThanOrEqual(MAX_NAME_CHARS);
@@ -198,7 +198,7 @@ describe('parseNotices (the bundle\'s own notices)', () => {
             expect((sample.sha256 ?? '').length).toBeLessThanOrEqual(64);
         }
         expect(about.toolchain!.length).toBeLessThanOrEqual(MAX_NAME_CHARS);
-        expect(about.sourceOffer!.repo.length).toBeLessThanOrEqual(MAX_NAME_CHARS);
+        expect(about.sourceOffer!.path.length).toBeLessThanOrEqual(MAX_NAME_CHARS);
         expect(about.sourceOffer!.href).toBeNull();
     });
 
@@ -244,10 +244,10 @@ describe('parseNotices (the bundle\'s own notices)', () => {
         expect(make('https://github.com/a/b', '../../x')).toBeNull();
     });
 
-    it('makes the source offer\'s link only from a repository name of the owner/name form', () => {
-        const offer = (repo: unknown) => parseNotices({ engines: [{ id: 'pmd' }], source_offer: { repo, asset: 'a.tar.gz' } }, 'pmd', DIGESTS, 'ja')!.sourceOffer;
-        expect(offer('o/n')?.href).toBe('https://github.com/o/n/releases');
-        for (const repo of ['../x', 'a/b/c', 'a', 'https://evil.test/x/y', 'a b/c', 'a/b?x', 'a/b#x', '/a/b', 'a//b', '', 7]) expect(offer(repo)?.href ?? null, String(repo)).toBeNull();
+    it('makes the source offer\'s link only to the one place the server offers the bundle, never to what the file says otherwise', () => {
+        const offer = (path: unknown) => parseNotices({ engines: [{ id: 'pmd' }], source_offer: { path, asset: 'a.tar.gz' } }, 'pmd', DIGESTS, 'ja')!.sourceOffer;
+        expect(offer('/libs/fm-audio-sources.tar.gz')?.href).toBe('/libs/fm-audio-sources.tar.gz');
+        for (const path of ['/libs/other.tar.gz', 'https://evil.test/libs/fm-audio-sources.tar.gz', '//evil.test/libs/fm-audio-sources.tar.gz', '/libs/fm-audio-sources.tar.gz?x', '../libs/fm-audio-sources.tar.gz', 'javascript:alert(1)', '', 7]) expect(offer(path)?.href ?? null, String(path)).toBeNull();
     });
 
     it('makes the licence-text link only from a path of the bundle\'s licenses folder that the bundle lists', () => {

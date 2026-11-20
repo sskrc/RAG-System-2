@@ -72,7 +72,8 @@
   "source_offer": {
     "repo": "sskrc/RAG-System-2",
     "asset": "fm-audio-sources.tar.gz",
-    "manifest": "fm-audio-assets.manifest.json"
+    "manifest": "fm-audio-assets.manifest.json",
+    "path": "/libs/fm-audio-sources.tar.gz"
   },
   "upstreams": {
     "ymfm": {
@@ -249,11 +250,13 @@
       ],
       "provenance": {
         "ja": [
-          "kmz80 は Mamiya 氏の Z80 エミュレータで、NEZplug のソースから libkss の作者が取り出して公開しているものです。同梱の kmz80.txt が述べる条件は「License: PDS」の 1 行だけです。",
+          "kmz80 は Mamiya 氏の Z80 エミュレータで、NEZplug のソースから libkss の作者が取り出して公開しているものです。",
+          "同梱の kmz80.txt が述べる条件は「License: PDS」の 1 行だけで、「PDS」が何の略かも、使用・再配布・改変の条件も、kmz80.txt のほかの部分には書かれていません。この表示の「ライセンス」の欄の LicenseRef-PDS は、その語をそのまま識別子にしたもので、条件の文があることを示すものではありません。",
           "この表示は事実の記述で、許諾を主張するものではありません。"
         ],
         "en": [
-          "kmz80 is a Z80 emulator by Mamiya, which the author of libkss took from the NEZplug source and published. The only terms the included kmz80.txt states are the one line \"License: PDS\".",
+          "kmz80 is a Z80 emulator by Mamiya, which the author of libkss took from the NEZplug source and published.",
+          "The only terms the included kmz80.txt states are the one line \"License: PDS\"; nothing else in kmz80.txt says what \"PDS\" stands for or states any condition for use, redistribution or modification. LicenseRef-PDS in the \"license\" field of this notice is that word taken as an identifier; it does not mean that a license text exists.",
           "This notice is a statement of facts; it claims no permission."
         ]
       },
@@ -266,7 +269,23 @@
       "repo": "https://github.com/mistydemeo/mdxmini",
       "commit": "003531a471c1955f4ed4357d0e2a6cba809c34a0",
       "tarball_url": "https://github.com/mistydemeo/mdxmini/archive/003531a471c1955f4ed4357d0e2a6cba809c34a0.tar.gz",
-      "sha256": "22116edb56c0862080cecfff49459c76455dd75895219ff95352b92fa75e6333",
+      "sha256": "f9a04e177aad4df9e5d214be52fbf77c00b0d01b1a127d135eabe42342db4ffa",
+      "trimmed": {
+        "original_sha256": "22116edb56c0862080cecfff49459c76455dd75895219ff95352b92fa75e6333",
+        "remove": [
+          "src/ym2151.c"
+        ],
+        "reason": {
+          "ja": [
+            "src/ym2151.c は、AUTHORS によれば MAME から移した Jarek Burczynski 氏の YM2151 のエミュレータで、ライセンス文が無く、元の配布条件を確かめられませんでした。この WASM はこのファイルを使わない (ビルドしない) ので、ソースの束の tarball からは除きました。ヘッダ src/ym2151.h は残してあります。",
+            "除いた以外のメンバーは、元の tarball と同じ名前・内容・順序です。元の tarball は tarball_url から取れます。"
+          ],
+          "en": [
+            "src/ym2151.c is, according to AUTHORS, a YM2151 emulator ported from MAME and made by Jarek Burczynski. It has no license text, and its original distribution terms could not be confirmed. This WASM does not use the file (it is not built), so it was left out of the tarball of the source bundle. The header src/ym2151.h is kept.",
+            "Every other member is the same as in the original tarball (name, content and order). The original tarball can be fetched from tarball_url."
+          ]
+        }
+      },
       "license": "GPL-2.0-only",
       "license_file": "COPYING",
       "license_path": "licenses/GPL-2.0-mdxmini.txt",
@@ -283,13 +302,13 @@
         "ja": [
           "mdxmini は、X68000 の MXDRV の曲 (.mdx) を鳴らす Daisuke Nagano 氏の mdxplay (1999) を、BouKiCHi 氏がライブラリにし、Misty De Meo 氏が改良したものです。mdxmini の COPYING と mdxmini.txt は GPL-2 を示し、mdxplay 由来のソースの先頭には GPL (バージョン 2 か、それ以降) の文があります。",
           "MXDRV の原作者として、AUTHORS は milk.K 氏・K.MAEKAWA 氏・Missy.M 氏を挙げています。MXDRV そのものの配布条件は、mdxmini の文書には書かれていません。",
-          "mdxmini には、AUTHORS によれば MAME から移した Jarek Burczynski 氏の YM2151 のエミュレータ (src/ym2151.c・ym2151.h) も入っていますが、このファイルにはライセンス文が無く、元の配布条件を確かめられなかったので、この WASM はそれを使いません (ビルドせず、ヘッダも読みません)。YM2151 は Nuked-OPM (LGPL-2.1 以降) が鳴らします。ただし、固定した mdxmini の tarball は、このファイルを含んだままのものです。",
+          "mdxmini には、AUTHORS によれば MAME から移した Jarek Burczynski 氏の YM2151 のエミュレータ (src/ym2151.c・ym2151.h) も入っていますが、このファイルにはライセンス文が無く、元の配布条件を確かめられなかったので、この WASM はそれを使いません (ビルドせず、ヘッダも読みません)。YM2151 は Nuked-OPM (LGPL-2.1 以降) が鳴らします。ソースの束の tarball は、このうち src/ym2151.c を除いたものです (src/ym2151.h は残しています。元の tarball は tarball_url から取れます)。",
           "この表示は事実の記述で、許諾を主張するものではありません。作者の方々には連絡していません。"
         ],
         "en": [
           "mdxmini is Daisuke Nagano's mdxplay (1999), which plays the songs (.mdx) of the X68000's MXDRV, made a library by BouKiCHi and improved by Misty De Meo. mdxmini's COPYING and mdxmini.txt say GPL-2, and the sources that come from mdxplay begin with the GPL's notice (version 2, or any later version).",
           "AUTHORS names milk.K, K.MAEKAWA and Missy.M as the original authors of MXDRV. The distribution terms of MXDRV itself are not stated in mdxmini's documents.",
-          "mdxmini also holds a YM2151 emulator (src/ym2151.c and ym2151.h) that, according to AUTHORS, is ported from MAME and made by Jarek Burczynski. The file has no license text, and its original distribution terms could not be confirmed, so this WASM does not use it (it is not built and its header is not read). The YM2151 is sounded by Nuked-OPM (LGPL-2.1 or later). The pinned tarball of mdxmini, however, still holds that file.",
+          "mdxmini also holds a YM2151 emulator (src/ym2151.c and ym2151.h) that, according to AUTHORS, is ported from MAME and made by Jarek Burczynski. The file has no license text, and its original distribution terms could not be confirmed, so this WASM does not use it (it is not built and its header is not read). The YM2151 is sounded by Nuked-OPM (LGPL-2.1 or later). The tarball in the source bundle is the pinned tarball without src/ym2151.c (src/ym2151.h is kept; the original tarball can be fetched from tarball_url).",
           "This notice is a statement of facts; it claims no permission. The authors have not been contacted."
         ]
       },

@@ -37,7 +37,7 @@
 | 番人 | 設計 §3.4 の①〜⑤ (束・通知・ライセンス・ソースの束・CSP) の検査が全エンジンで通る |  ✅ 2026-11-20 `fm_audio.py check` (①〜⑤・束・ソースの束) と `test_fm_audio*.py` が全エンジンで通る。部分ビルド用の `check muc` が全エンジンの束の通知を差と見る試験の欠陥を直した ([fm-music-viewer-f13-2026-11-20.md](../../prs/fm-music-viewer-f13-2026-11-20.md)) |
 | 文書 | `docs/frontend-preview.md` の表と説明を、入れた形式に合わせる | ✅ 2026-11-20 (「音楽制作系」の表に 1 行。MDX・GME まで含む) |
 | 束 | `scripts/fm-audio/fm_audio.py` で全体の束を作り、`test_fm_audio` の束の検めを通す (`fm-audio.tar.gz` と `fm-audio-sources.tar.gz`) |  ✅ 2026-11-20 `assets-dist.py pack` で `fm-audio.tar.gz` (1.7 MB) と `fm-audio-sources.tar.gz` (95 MB) を作り、展開して `fm_audio.py check --bundle --sources` が通る。Release は上げていない ([fm-music-viewer-f13-2026-11-20.md](../../prs/fm-music-viewer-f13-2026-11-20.md)) |
-| Release | 束とソースの束を GitHub Release に上げる (`scripts/assets-dist.py`)。**利用者の許可が要る** (下) | ✅ 2026-11-21 利用者の許可で `fm-audio-20261121` を上げた。取り直した束が写しの束と同じ・manifest を直下へ・`test_fm_audio` と `test_assets_dist` が通る ([fm-audio-release-2026-11-21.md](../../prs/fm-audio-release-2026-11-21.md))。M6・M8 (配る前に見直す) と、ソースの提供の道は未 |
+| Release | 束とソースの束を GitHub Release に上げる (`scripts/assets-dist.py`)。**利用者の許可が要る** (下) | ✅ 2026-11-21 利用者の許可で `fm-audio-20261121` を上げた。取り直した束が写しの束と同じ・manifest を直下へ・`test_fm_audio` と `test_assets_dist` が通る ([fm-audio-release-2026-11-21.md](../../prs/fm-audio-release-2026-11-21.md))。M6・M8 とソースの提供の道は [fm-audio-source-offer-2026-11-21.md](../../prs/fm-audio-source-offer-2026-11-21.md) で済ませた (サーバー自身が `/libs/fm-audio-sources.tar.gz` で配る)。**作り直した束の Release (`fm-audio-20261122`) は親が上げる**。上げるまでは demo にこの束を出さない |
 | **耳での聴き取り** | **利用者の仕事** (下)。PMD・FMP・MDX・KSS・MGS・DX7/TX81Z・MUCOM88 (近似)・リズムの 6 音 (F4)。チップの核の聞き比べ (遅いアタックのパッドの立ち上がり・SSG のフェードアウトの低音量・ノイズ・LFO の脈動・ADPCM-B。[核の選び](../done/fm-chip-core-choice-2026-11-15.md) の「聴き取りによる確認」) | |
 | 実曲の LFO の使用率 | 手元の S98 (PMD・FMP の曲を S98 にしたもの) があれば、レジスタ 0x22・0xb4・0x60 系・0x90 系の書き込みを数える道具で走査する (曲はリポジトリに入れない)。無ければ聴き取りの項目 | |
 | 速い機械以外での MDX の実時間 | 速い機械の実ブラウザで実時間の約 5 倍 (F6)。遅い機械・携帯は未測定 | |
@@ -51,9 +51,9 @@
 | M3 | `.syx` を PC のキーボードで弾く機能 (ショートカットの表に keyup が無い: 足すか決める)。**細かい UI は利用者が後で指示する** | 利用者の指示 | |
 | M4 | `.muc` の未対応のコマンド: `J` `s` `S` `m` `y` のスロット形・`MT`・`@"名前"`・`@n=`・K パート (ADPCM)・`#voice` `#pcm`。実際の曲で必要になった順に足す。`.muc` の原本のリファレンス自体の権利は未確認 (通知には事実だけ書いてあり、許諾は主張していない) | F14c | |
 | M5 | MGSDRV は kss-drivers の v3.18 で、公式の現行 3.20 ではない。3.20 に替えるか決める (配布条件の原文を取り直す) | F14b | |
-| M6 | 固定した mdxmini の tarball に `ym2151.c` (MAME 2002 年の版・ライセンス不明) が入ったまま。使わず WASM にも入らないが、**配る前に削った写しに替えるか決める** | F6, Release | |
+| M6 | 固定した mdxmini の tarball に `ym2151.c` (MAME 2002 年の版・ライセンス不明) が入ったまま。使わず WASM にも入らないが、**配る前に削った写しに替えるか決める** | F6, Release | ✅ 2026-11-21 `engines.json` の `mdxmini` に `trimmed` (元の tarball の sha256 `22116edb…`・除いた `src/ym2151.c`・理由) を足し、ソースの束の tarball を `ym2151.c` を除いたもの (sha256 `f9a04e17…`) に替えた。docker の emsdk で除いた tarball から `mdx` を作り直し、`mdx.wasm`・`mdx.mjs` が前の束と 1 バイトも同じ ([fm-audio-source-offer-2026-11-21.md](../../prs/fm-audio-source-offer-2026-11-21.md)) |
 | M7 | `kss-drivers` の他の 4 ドライバ (`.mpk` `.mbm` `.opx` `.bgm`) は条件が見つからず同梱しない。条件が見つかったら F14b と同じ形で足す | F14b | |
-| M8 | `kmz80` の「License: PDS」は事実だけを `THIRD_PARTY_NOTICES` に書いた。許諾の主張はしていない。配る前に表示の文言を見直す | Release | |
+| M8 | `kmz80` の「License: PDS」は事実だけを `THIRD_PARTY_NOTICES` に書いた。許諾の主張はしていない。配る前に表示の文言を見直す | Release | ✅ 2026-11-21 表示を「`License: PDS` の 1 行を引用し、PDS の意味も条件の有無も言わない・`LicenseRef-PDS` は語をそのまま識別子にしただけ」に直した (許諾の主張なし。作者に連絡したとは書かない)。`TrimmedUpstream` の試験が見張る ([fm-audio-source-offer-2026-11-21.md](../../prs/fm-audio-source-offer-2026-11-21.md)) |
 | M9 | DX7 の `.syx` の ACED の 2 バイト (EG シフトと波形のどちらが上位ビットか) と DX21/DX100 の VMEM の配置は推定が入っている。**利用者の実物の `.syx` で確かめる** (下) | 利用者の実物 | |
 
 ## 利用者にしかできないこと

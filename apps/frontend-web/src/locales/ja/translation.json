@@ -988,8 +988,8 @@
                 "runtime": "実行時の部品",
                 "builtWith": "{{toolchain}} でビルドしています。",
                 "sourceOffer": "ソースの入手先",
-                "sourceOfferText": "{{repo}} の Release の資産 {{asset}}。",
-                "releases": "Release の一覧を開く",
+                "sourceOfferText": "このサーバー自身が、同じオリジンの {{path}} ({{asset}}) として配ります。ログインなしで取れます。",
+                "sourceDownload": "ソースの束をダウンロード",
                 "thirdParty": "サードパーティのライセンス表示の全文 (THIRD_PARTY_NOTICES.txt) を開く"
             }
         },
