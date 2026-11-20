@@ -366,6 +366,99 @@
 ## 1 人の利用者がチャットのターンを同時に走らせる数の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
 #AI_CHAT_MAX_TURNS_PER_USER = "3"
 
+## チャットの run_code (モデルの Python をコンテナで動かす) を出すか。true でも、この機械のサンドボックスの仲立ち (sandbox broker) が実行できると答えるときだけ出る
+#AI_CHAT_CODE_SANDBOX = "false"
+
+## チャットの http_request (モデル自身が公開サイトへ出す要求) を出すか
+#AI_CHAT_HTTP_REQUEST = "false"
+
+## 何かを読んだあとでも確認なしで読める http_request の行き先。名前と、2 ラベル以上の *.名前 をカンマか空白で区切る
+#AI_CHAT_HTTP_ALLOW_HOSTS = ""
+
+## この機械で動く Chrome の DevTools の口 (http://127.0.0.1:9222 か ws://...)。チャットの browser_* ツールが使う。空ならなし
+#AI_CHAT_BROWSER_CDP_URL = ""
+
+## チャットのターンが、アプリ側のツール (ファイルのツール) の答えを待つ秒数
+#AI_CHAT_HOST_CALL_SECONDS = "600"
+
+## モデルの 1 回の返信が同時に走らせる読み取りツールの数 (1〜16)
+#AI_CHAT_PARALLEL_READS = "4"
+
+## task の 1 回の呼び出しが同時に走らせるサブエージェントの数 (1〜8)
+#AI_CHAT_PARALLEL_SUBAGENTS = "4"
+
+## チャットの yt_dlp_* (モデルが選んだサイトへ要求を出す) を出すか
+#AI_CHAT_YT_DLP = "false"
+
+## yt-dlp の実行ファイル (絶対パス)。空なら yt-dlp、なければ python3 -m yt_dlp
+#AI_CHAT_YT_DLP_PROGRAM = ""
+
+## チャットのツールが ffmpeg・yt-dlp を同時に走らせる数 (この機械全体)
+#AI_CHAT_MEDIA_RUNS = "2"
+
+## チャットのツールが ffmpeg・yt-dlp を同時に走らせる数 (1 人の利用者)
+#AI_CHAT_MEDIA_RUNS_PER_USER = "1"
+
+## web_search が聞く、この機械の SearXNG の URL。空なら AI-Router の検索を通る
+#AI_CHAT_SEARXNG_URL = ""
+
+## false で web_search を一切出さない (SearXNG も AI-Router の検索も)
+#AI_CHAT_WEB_SEARCH = "true"
+
+## SearXNG への要求の User-Agent
+#AI_CHAT_SEARXNG_USER_AGENT = "rag-system-search/1"
+
+## SearXNG への要求の秒数の上限
+#AI_CHAT_SEARXNG_TIMEOUT_SECONDS = "20"
+
+## チャットが使える外部の MCP サーバー。MCP クライアントの mcpServers と同じ形の JSON ({"名前": {"command": "...", "args": [...]}})。env に鍵を書けるので秘密として扱う。画面は管理者の設定 (別の段)
+#AI_CHAT_MCP_SERVERS = ""
+
+## MCP サーバーのうちチャットが使うものの名前 (カンマか空白区切り)。空なら AI_CHAT_MCP_SERVERS の全部
+#AI_CHAT_MCP_ENABLED = ""
+
+## 誰も使わない MCP サーバーへの接続を閉じるまでの秒数
+#AI_CHAT_MCP_IDLE_SECONDS = "300"
+
+## MCP サーバーへの 1 回の要求の秒数の上限
+#AI_CHAT_MCP_TIMEOUT_SECONDS = "20"
+
+## MCP サーバーのツールの一覧を覚えておく秒数
+#AI_CHAT_MCP_CACHE_SECONDS = "60"
+
+## MCP サーバーに root として教えるディレクトリ (絶対パス、カンマか空白区切り)
+#AI_CHAT_MCP_ROOTS = ""
+
+## チャットの 1 ターンの最大の手数 (0 で制限なし)
+#AI_CHAT_AGENT_MAX_STEPS = "40"
+
+## サブエージェントの最大の手数
+#AI_CHAT_SUBAGENT_MAX_STEPS = "12"
+
+## run_code の仲立ち (sandbox broker) のソケット (絶対パス)
+#AI_CHAT_SANDBOX_BROKER = "/run/ai-chat-sandbox-broker.sock"
+
+## run_code の 1 回の実行が仲立ちに求める秒数 (仲立ちの上限の内側)
+#AI_CHAT_SANDBOX_TIMEOUT_SECONDS = "30"
+
+## run_code の 1 回の実行が仲立ちに求めるメモリ (MB。仲立ちの上限の内側)
+#AI_CHAT_SANDBOX_MEMORY_MB = "1024"
+
+## run_code を同時に走らせる数 (この機械全体)
+#AI_CHAT_SANDBOX_CONCURRENT = "2"
+
+## run_code を同時に走らせる数 (1 人の利用者)
+#AI_CHAT_SANDBOX_CONCURRENT_PER_USER = "1"
+
+## チャットのターンが一時的に預かるファイル (利用者が渡したもの・ツールが作ったもの) の置き場全体の大きさ (MiB)
+#AI_CHAT_ENGINE_FILES_TOTAL_MB = "10240"
+
+## その置き場に置ける 1 ファイルの大きさの上限 (MiB)
+#AI_CHAT_ENGINE_FILE_MAX_MB = "512"
+
+## その置き場がファイルを預かる秒数。過ぎたものは消える (残したいものは会話のファイルとして写される)
+#AI_CHAT_ENGINE_FILES_TTL_SECONDS = "86400"
+
 ## 1 人の利用者のジョブが、ダウンロード用に抱えられる出力の合計の上限バイト数 (終わったジョブの出力と、動いているジョブが確保した分)。超えるジョブは始めずに断る。0 で検査しない
 #USER_JOB_DOWNLOADS_MAX_BYTES_PER_USER = "10737418240"
 

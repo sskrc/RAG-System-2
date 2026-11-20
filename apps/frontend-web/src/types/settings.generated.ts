@@ -158,7 +158,85 @@ ai_chat_full_access_enabled: boolean,
  * Each user's own instructions to the chat, put into every turn's
  * system prompt below the rules (chat-features-2026-10-22.md D).
  */
-ai_chat_custom_instructions_enabled: boolean, ai_processing_enabled: boolean, image_ai_processing_enabled: boolean, yomitoku_ocr_enabled: boolean, whisper_transcription_enabled: boolean, 
+ai_chat_custom_instructions_enabled: boolean, 
+/**
+ * The chat's own tools that the turn engine in this process runs
+ * (ai-chat-move-back-2026-11-20.md C2). `run_code`: the model's Python in
+ * a container, when the sandbox broker on this machine says it can start
+ * a run. Off until the operator turns it on.
+ */
+ai_chat_code_sandbox: boolean, 
+/**
+ * `http_request`: the model's own requests to public sites. Off until
+ * the operator turns it on.
+ */
+ai_chat_http_request: boolean, 
+/**
+ * The hosts a read of `http_request` may reach unasked after something
+ * was read (names, and `*.name` of two labels or more), separated by a
+ * comma or a space.
+ */
+ai_chat_http_allow_hosts: string, 
+/**
+ * A Chrome DevTools endpoint (`http://127.0.0.1:9222` or `ws://...`) for
+ * the `browser_*` tools that run on this machine; empty is none.
+ */
+ai_chat_browser_cdp_url: string, 
+/**
+ * How long a turn waits for the app's own tool (the files') to answer.
+ */
+ai_chat_host_call_seconds: number, 
+/**
+ * How many read tools one reply of the model runs at once (1 to 16), and
+ * how many sub-agents one `task` call runs at once (1 to 8).
+ */
+ai_chat_parallel_reads: number, ai_chat_parallel_subagents: number, 
+/**
+ * yt-dlp for the model (`yt_dlp_info`, `yt_dlp_search`, `yt_dlp_download`):
+ * a call sends a request to a site the model picked. Off until the
+ * operator turns it on. `ai_chat_yt_dlp_program`: the program (absolute);
+ * empty is `yt-dlp`, then `python3 -m yt_dlp`.
+ */
+ai_chat_yt_dlp: boolean, ai_chat_yt_dlp_program: string, 
+/**
+ * How many runs of the media programs (ffmpeg, yt-dlp) the chat's tools
+ * make at once on this machine, and for one user.
+ */
+ai_chat_media_runs: number, ai_chat_media_runs_per_user: number, 
+/**
+ * The machine's own SearXNG for `web_search`; empty goes through
+ * AI-Router's search. `ai_chat_web_search` false: no `web_search` at all.
+ */
+ai_chat_searxng_url: string, ai_chat_web_search: boolean, ai_chat_searxng_user_agent: string, ai_chat_searxng_timeout_seconds: number, 
+/**
+ * The external MCP servers as the JSON of an MCP client's `mcpServers`
+ * (`{"docs": {"command": "...", "args": ["--stdio"]}}`). A definition may
+ * carry a key in its `env`, so the row is a secret. The screen for it is
+ * the admin's (C4); here it is read.
+ */
+ai_chat_mcp_servers: string, 
+/**
+ * Which of those servers the chat may use; empty is all of them.
+ */
+ai_chat_mcp_enabled: Array<string>, ai_chat_mcp_idle_seconds: number, ai_chat_mcp_timeout_seconds: number, ai_chat_mcp_cache_seconds: number, 
+/**
+ * The directories (absolute) the MCP servers are told of as their roots.
+ */
+ai_chat_mcp_roots: Array<string>, 
+/**
+ * The most steps of a turn (0 is no limit) and of a sub-agent.
+ */
+ai_chat_agent_max_steps: number, ai_chat_subagent_max_steps: number, 
+/**
+ * `run_code`'s sandbox: the broker's socket (absolute) and what a run asks
+ * of it (within the broker's own maximum).
+ */
+ai_chat_sandbox_broker: string, ai_chat_sandbox_timeout_seconds: number, ai_chat_sandbox_memory_mb: number, ai_chat_sandbox_concurrent: number, ai_chat_sandbox_concurrent_per_user: number, 
+/**
+ * The files the turn engine keeps for a conversation's tools: the whole
+ * store (MiB), one file (MiB) and how long a file is kept (seconds).
+ */
+ai_chat_engine_files_total_mb: number, ai_chat_engine_file_max_mb: number, ai_chat_engine_files_ttl_seconds: number, ai_processing_enabled: boolean, image_ai_processing_enabled: boolean, yomitoku_ocr_enabled: boolean, whisper_transcription_enabled: boolean, 
 /**
  * Which operations of the mount are written to the audit log.
  */
@@ -191,6 +269,15 @@ ai_chat_max_turns: number,
  * past it). 0 turns the limit off.
  */
 ai_chat_max_turns_per_user: number, 
+/**
+ * The ports a page of the in-browser browser may reach through the WISP
+ * door (`GET /api/fs/ai/browser/wisp/`, browser-b1a-2026-11-20.md): the
+ * door only carries TCP to a public address, and only to these ports.
+ * Names are separated by a space or a comma.
+ */
+/**
+ * How many streams one user holds open through the WISP door at once.
+ */
 /**
  * What one user's jobs may hold for download at once: the outputs of the
  * ones that finished and the room the running ones were admitted for.
@@ -291,7 +378,7 @@ export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_exp
 export type PublicSettings = Pick<Settings, PublicSettingKey>;
 
 /** The rows the setup page leaves out, or shows part of (it names them in `configured_secrets` when it holds more). */
-export type SecretSettingKey = 'ai_router_token' | 'ai_router_worker_token' | 'ai_chat_url' | 'ai_chat_token' | 'oidc_client_secret' | 'backends';
+export type SecretSettingKey = 'ai_chat_mcp_servers' | 'ai_router_token' | 'ai_router_worker_token' | 'ai_chat_url' | 'ai_chat_token' | 'oidc_client_secret' | 'backends';
 
 /** The rows the setup sets: the settings screen sends them back unchanged. */
 export type BootSettingKey = 'mount_point' | 'api_port';
@@ -366,6 +453,37 @@ export const EXAMPLE_SETTINGS: Settings = {
   "audio_separation_enabled": true,
   "ai_chat_full_access_enabled": true,
   "ai_chat_custom_instructions_enabled": true,
+  "ai_chat_code_sandbox": false,
+  "ai_chat_http_request": false,
+  "ai_chat_http_allow_hosts": "",
+  "ai_chat_browser_cdp_url": "",
+  "ai_chat_host_call_seconds": 600,
+  "ai_chat_parallel_reads": 4,
+  "ai_chat_parallel_subagents": 4,
+  "ai_chat_yt_dlp": false,
+  "ai_chat_yt_dlp_program": "",
+  "ai_chat_media_runs": 2,
+  "ai_chat_media_runs_per_user": 1,
+  "ai_chat_searxng_url": "",
+  "ai_chat_web_search": true,
+  "ai_chat_searxng_user_agent": "rag-system-search/1",
+  "ai_chat_searxng_timeout_seconds": 20,
+  "ai_chat_mcp_servers": "",
+  "ai_chat_mcp_enabled": [],
+  "ai_chat_mcp_idle_seconds": 300,
+  "ai_chat_mcp_timeout_seconds": 20,
+  "ai_chat_mcp_cache_seconds": 60,
+  "ai_chat_mcp_roots": [],
+  "ai_chat_agent_max_steps": 40,
+  "ai_chat_subagent_max_steps": 12,
+  "ai_chat_sandbox_broker": "/run/ai-chat-sandbox-broker.sock",
+  "ai_chat_sandbox_timeout_seconds": 30,
+  "ai_chat_sandbox_memory_mb": 1024,
+  "ai_chat_sandbox_concurrent": 2,
+  "ai_chat_sandbox_concurrent_per_user": 1,
+  "ai_chat_engine_files_total_mb": 10240,
+  "ai_chat_engine_file_max_mb": 512,
+  "ai_chat_engine_files_ttl_seconds": 86400,
   "ai_processing_enabled": true,
   "image_ai_processing_enabled": true,
   "yomitoku_ocr_enabled": true,
@@ -379,6 +497,9 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_files_max_bytes_per_user": 21474836480,
   "ai_chat_max_turns": 16,
   "ai_chat_max_turns_per_user": 3,
+    "80",
+    "443"
+  ],
   "user_job_downloads_max_bytes_per_user": 10737418240,
   "ai_router_url": "",
   "ai_router_token": "",

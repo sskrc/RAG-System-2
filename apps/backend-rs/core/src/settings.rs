@@ -750,6 +750,70 @@ settings! {
     /// Each user's own instructions to the chat, put into every turn's
     /// system prompt below the rules (chat-features-2026-10-22.md D).
     ai_chat_custom_instructions_enabled: bool = true, env("FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED"), [];
+    /// The chat's own tools that the turn engine in this process runs
+    /// (ai-chat-move-back-2026-11-20.md C2). `run_code`: the model's Python in
+    /// a container, when the sandbox broker on this machine says it can start
+    /// a run. Off until the operator turns it on.
+    ai_chat_code_sandbox: bool = false, env("AI_CHAT_CODE_SANDBOX"), [];
+    /// `http_request`: the model's own requests to public sites. Off until
+    /// the operator turns it on.
+    ai_chat_http_request: bool = false, env("AI_CHAT_HTTP_REQUEST"), [];
+    /// The hosts a read of `http_request` may reach unasked after something
+    /// was read (names, and `*.name` of two labels or more), separated by a
+    /// comma or a space.
+    ai_chat_http_allow_hosts: String = String::new(), env("AI_CHAT_HTTP_ALLOW_HOSTS"), [];
+    /// A Chrome DevTools endpoint (`http://127.0.0.1:9222` or `ws://...`) for
+    /// the `browser_*` tools that run on this machine; empty is none.
+    ai_chat_browser_cdp_url: String = String::new(), env("AI_CHAT_BROWSER_CDP_URL"), [];
+    /// How long a turn waits for the app's own tool (the files') to answer.
+    ai_chat_host_call_seconds: u64 = 600, env("AI_CHAT_HOST_CALL_SECONDS"), [], check(|value| at_least(*value, 1));
+    /// How many read tools one reply of the model runs at once (1 to 16), and
+    /// how many sub-agents one `task` call runs at once (1 to 8).
+    ai_chat_parallel_reads: u64 = 4, env("AI_CHAT_PARALLEL_READS"), [], check(|value| at_least(*value, 1));
+    ai_chat_parallel_subagents: u64 = 4, env("AI_CHAT_PARALLEL_SUBAGENTS"), [], check(|value| at_least(*value, 1));
+    /// yt-dlp for the model (`yt_dlp_info`, `yt_dlp_search`, `yt_dlp_download`):
+    /// a call sends a request to a site the model picked. Off until the
+    /// operator turns it on. `ai_chat_yt_dlp_program`: the program (absolute);
+    /// empty is `yt-dlp`, then `python3 -m yt_dlp`.
+    ai_chat_yt_dlp: bool = false, env("AI_CHAT_YT_DLP"), [];
+    ai_chat_yt_dlp_program: String = String::new(), env("AI_CHAT_YT_DLP_PROGRAM"), [];
+    /// How many runs of the media programs (ffmpeg, yt-dlp) the chat's tools
+    /// make at once on this machine, and for one user.
+    ai_chat_media_runs: u64 = 2, env("AI_CHAT_MEDIA_RUNS"), [], check(|value| at_least(*value, 1));
+    ai_chat_media_runs_per_user: u64 = 1, env("AI_CHAT_MEDIA_RUNS_PER_USER"), [], check(|value| at_least(*value, 1));
+    /// The machine's own SearXNG for `web_search`; empty goes through
+    /// AI-Router's search. `ai_chat_web_search` false: no `web_search` at all.
+    ai_chat_searxng_url: String = String::new(), env("AI_CHAT_SEARXNG_URL"), [], check(|value| http_url_or_empty(value));
+    ai_chat_web_search: bool = true, env("AI_CHAT_WEB_SEARCH"), [];
+    ai_chat_searxng_user_agent: String = "rag-system-search/1".to_string(), env("AI_CHAT_SEARXNG_USER_AGENT"), [], check(|value| required(value));
+    ai_chat_searxng_timeout_seconds: u64 = 20, env("AI_CHAT_SEARXNG_TIMEOUT_SECONDS"), [], check(|value| at_least(*value, 1));
+    /// The external MCP servers as the JSON of an MCP client's `mcpServers`
+    /// (`{"docs": {"command": "...", "args": ["--stdio"]}}`). A definition may
+    /// carry a key in its `env`, so the row is a secret. The screen for it is
+    /// the admin's (C4); here it is read.
+    ai_chat_mcp_servers: String = String::new(), env("AI_CHAT_MCP_SERVERS"), [Secret];
+    /// Which of those servers the chat may use; empty is all of them.
+    ai_chat_mcp_enabled: Vec<String> = Vec::new(), env("AI_CHAT_MCP_ENABLED"), [];
+    ai_chat_mcp_idle_seconds: u64 = 300, env("AI_CHAT_MCP_IDLE_SECONDS"), [], check(|value| at_least(*value, 1));
+    ai_chat_mcp_timeout_seconds: u64 = 20, env("AI_CHAT_MCP_TIMEOUT_SECONDS"), [], check(|value| at_least(*value, 1));
+    ai_chat_mcp_cache_seconds: u64 = 60, env("AI_CHAT_MCP_CACHE_SECONDS"), [];
+    /// The directories (absolute) the MCP servers are told of as their roots.
+    ai_chat_mcp_roots: Vec<String> = Vec::new(), env("AI_CHAT_MCP_ROOTS"), [];
+    /// The most steps of a turn (0 is no limit) and of a sub-agent.
+    ai_chat_agent_max_steps: u64 = 40, env("AI_CHAT_AGENT_MAX_STEPS"), [];
+    ai_chat_subagent_max_steps: u64 = 12, env("AI_CHAT_SUBAGENT_MAX_STEPS"), [], check(|value| at_least(*value, 1));
+    /// `run_code`'s sandbox: the broker's socket (absolute) and what a run asks
+    /// of it (within the broker's own maximum).
+    ai_chat_sandbox_broker: String = "/run/ai-chat-sandbox-broker.sock".to_string(), env("AI_CHAT_SANDBOX_BROKER"), [], check(|value| required(value));
+    ai_chat_sandbox_timeout_seconds: u64 = 30, env("AI_CHAT_SANDBOX_TIMEOUT_SECONDS"), [], check(|value| at_least(*value, 1));
+    ai_chat_sandbox_memory_mb: u64 = 1024, env("AI_CHAT_SANDBOX_MEMORY_MB"), [], check(|value| at_least(*value, 1));
+    ai_chat_sandbox_concurrent: u64 = 2, env("AI_CHAT_SANDBOX_CONCURRENT"), [], check(|value| at_least(*value, 1));
+    ai_chat_sandbox_concurrent_per_user: u64 = 1, env("AI_CHAT_SANDBOX_CONCURRENT_PER_USER"), [], check(|value| at_least(*value, 1));
+    /// The files the turn engine keeps for a conversation's tools: the whole
+    /// store (MiB), one file (MiB) and how long a file is kept (seconds).
+    ai_chat_engine_files_total_mb: u64 = 10 * 1024, env("AI_CHAT_ENGINE_FILES_TOTAL_MB"), [], check(|value| at_least(*value, 1));
+    ai_chat_engine_file_max_mb: u64 = 512, env("AI_CHAT_ENGINE_FILE_MAX_MB"), [], check(|value| at_least(*value, 1));
+    ai_chat_engine_files_ttl_seconds: u64 = 24 * 60 * 60, env("AI_CHAT_ENGINE_FILES_TTL_SECONDS"), [], check(|value| at_least(*value, 60));
     ai_processing_enabled: bool = true, env("FS_AI_PROCESSING_ENABLED"), [Public];
     image_ai_processing_enabled: bool = true, env("FS_IMAGE_AI_PROCESSING_ENABLED"), [];
     yomitoku_ocr_enabled: bool = true, env("FS_YOMITOKU_OCR_ENABLED"), [];

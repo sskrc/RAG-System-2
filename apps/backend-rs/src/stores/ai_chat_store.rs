@@ -370,6 +370,12 @@ impl AiChatStore {
     }
 
     /// Schema and PRAGMAs are owned by [`Database`].
+    /// The database the store keeps its rows in, which the turn engine's own
+    /// tables (`ai_chat_engine_*`) share.
+    pub fn database(&self) -> Arc<Database> {
+        self.db.clone()
+    }
+
     pub fn new(db: Arc<Database>) -> StoreResult<Self> {
         Ok(Self { db })
     }
