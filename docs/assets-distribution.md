@@ -6,7 +6,7 @@ RAG-System は AI を動かしません。AI-Router とチャットを使うた�
 
 | manifest | 中身 | 置き場所 |
 | --- | --- | --- |
-| [web-assets.manifest.json](../web-assets.manifest.json) | フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch のエディター・WebVensim のエディタ) | `apps/frontend-web/public/` の下 |
+| [web-assets.manifest.json](../web-assets.manifest.json) | フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch のエディター・WebVensim のエディタ・チャットのブラウザの firefox-wasm `gecko.js-v0.0.1.tar.gz`、`HeyPuter/firefox-wasm` の Release そのまま) | `apps/frontend-web/public/` の下 |
 | [ai-router-assets.manifest.json](../ai-router-assets.manifest.json) | AI-Router の crate (`ai-contract`・`ai-router-client`・`llm-wire`) の束と、型のパッケージ (`@sskrc/ai-router-types`) の tarball | `vendor/ai-router-crates/`・`vendor/ai-router-packages/` (git 管理外。cargo は path 依存、pnpm は `file:` で読む) |
 | [ai-chat-assets.manifest.json](../ai-chat-assets.manifest.json) | チャットの crate (`ai-host-contract`) の束と、画面のパッケージ (`@sskrc/chat-ui`・`@sskrc/chat-types`・`@sskrc/chat-sdk`) の tarball | `vendor/ai-chat-crates/`・`vendor/ai-chat-packages/` (同じ)。crate の束は `vendor/ai-router-crates/` の隣に置く (`ai-host-contract` が、隣の `ai-contract` を相対の path で読む) |
 

@@ -841,6 +841,13 @@ settings! {
     /// How many chat turns one user runs at once (refused with `chat_busy`
     /// past it). 0 turns the limit off.
     ai_chat_max_turns_per_user: u64 = 3, env("AI_CHAT_MAX_TURNS_PER_USER"), [];
+    /// The ports a page of the in-browser browser may reach through the WISP
+    /// door (`GET /api/fs/ai/browser/wisp/`, browser-b1a-2026-11-20.md): the
+    /// door only carries TCP to a public address, and only to these ports.
+    /// Names are separated by a space or a comma.
+    browser_wisp_ports: Vec<String> = vec!["80".to_string(), "443".to_string()], env("FS_BROWSER_WISP_PORTS"), [];
+    /// How many streams one user holds open through the WISP door at once.
+    browser_wisp_streams_per_user: u64 = 32, env("FS_BROWSER_WISP_STREAMS_PER_USER"), [], check(|value| at_least(*value, 1));
     /// What one user's jobs may hold for download at once: the outputs of the
     /// ones that finished and the room the running ones were admitted for.
     /// They go when downloaded or after a day. 0 turns the limit off.

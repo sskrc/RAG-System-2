@@ -26,6 +26,7 @@ const POLICIES = [
     'NETRON_CONTENT_SECURITY_POLICY',
     'WEBVENSIM_CONTENT_SECURITY_POLICY',
     'WEBVENSIM_WORKER_CONTENT_SECURITY_POLICY',
+    'BROWSER_PAGE_CONTENT_SECURITY_POLICY',
 ] as const;
 
 const lines = setup.split('\n');
@@ -63,6 +64,7 @@ describe('the frontend handles in the Caddyfile', () => {
         const handles = ownPolicyHandles();
         expect(handles.map((h) => h.path)).toEqual([
             '/preview-frame.html',
+            '/browser.html',
             '/simulation-host.html',
             '/simulation-frame.html',
             '/swf-frame.html',
@@ -94,7 +96,17 @@ describe('the frontend handles in the Caddyfile', () => {
         expect(header('/netron/*')).toBe(`header Content-Security-Policy "${policyOf('NETRON_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/libs/webvensim/*')).toBe(`header Content-Security-Policy "${policyOf('WEBVENSIM_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/libs/webvensim/assets/sim-worker-*')).toBe(`header Content-Security-Policy "${policyOf('WEBVENSIM_WORKER_CONTENT_SECURITY_POLICY')}"`);
+        expect(header('/browser.html')).toBe(`header Content-Security-Policy "${policyOf('BROWSER_PAGE_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/emulatorjs/*')).toBeUndefined();
+    });
+
+    it('send the cross-origin isolation headers on the chat browser page and on no other handle', () => {
+        const isolating = ownPolicyHandles().filter((h) => h.body.includes('header Cross-Origin-Embedder-Policy "require-corp"'));
+        expect(isolating.map((h) => h.path)).toEqual(['/browser.html']);
+        expect(isolating[0].body).toContain('header Cross-Origin-Opener-Policy "same-origin"');
+        expect(ownPolicyHandles().filter((h) => h.body.some((l) => l.includes('Cross-Origin-Opener-Policy'))).map((h) => h.path)).toEqual(['/browser.html']);
+        // Nowhere else in the Caddyfile: the app's own handle would break the frames of Collabora, Scratch and WebVensim.
+        expect(setup.match(/Cross-Origin-Embedder-Policy "require-corp"/g)).toHaveLength(1);
     });
 
     it('keep the page that runs what a model wrote from prefetching names and sending a Referer', () => {

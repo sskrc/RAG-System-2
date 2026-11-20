@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Browser</title>
+  <!-- The chat's browser (browser-b1a-2026-11-20.md): firefox-wasm (public/libs/gecko,
+       vendored from HeyPuter/firefox-wasm's release, web-assets.manifest.json) draws into
+       the canvas, and the chat's tab asks it to navigate, read and click over a
+       BroadcastChannel (browser-page.js). The server sends this page alone with
+       Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy:
+       require-corp (SharedArrayBuffer), and its policy (BROWSER_PAGE_CONTENT_SECURITY_POLICY
+       of deploy/content-security-policies.env); this copy holds where the header is
+       absent (the dev server). A test holds the two together (browserPage.test.ts). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' data:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'" />
+  <style>
+    html, body { margin: 0; height: 100%; background: #1b1b1f; color: #e6e6e6; font: 14px system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; }
+    #status { padding: 6px 12px; background: #26262b; border-bottom: 1px solid #38383f; white-space: pre-wrap; }
+    #status[data-state="failed"] { background: #4a2020; }
+    #stage { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; }
+    #screen { background: #fff; max-width: 100%; height: auto; }
+  </style>
+</head>
+<body>
+  <div id="status" data-state="starting"></div>
+  <div id="stage"><canvas id="screen" width="1024" height="768"></canvas></div>
+  <script type="module" src="/browser-page.js"></script>
+</body>
+</html>

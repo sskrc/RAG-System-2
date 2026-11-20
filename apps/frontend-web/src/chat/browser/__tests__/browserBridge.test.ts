@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BrowserBridge, BrowserBridgeError } from '../browserBridge';
@@ -124,6 +125,17 @@ describe('the browser page (public/browser.html, browser-page.js, browser-ops.js
         ]) {
             const run = new Function(`return ${ops.script(echo, arg)}`) as () => string;
             expect(JSON.parse(run())).toEqual(arg);
+        }
+    });
+
+    it('sends functions that need nothing outside themselves (they run as source, in the page)', async () => {
+        const ops = (await import(/* @vite-ignore */ pathToFileURL(publicFile('browser-ops.js')).href)) as Record<string, unknown>;
+        const document = { querySelector: () => null, querySelectorAll: () => [] };
+        for (const name of ['click', 'type']) {
+            const source = (ops[name] as (arg: unknown) => unknown).toString();
+            // A name the function leans on that is not its own is a ReferenceError in the page.
+            const run = runInNewContext(`(${source})`, { document, JSON, Number }) as (arg: unknown) => string;
+            expect(JSON.parse(run({ ref: 1, selector: 'a', text: 'x' })), name).toEqual({ ok: false, error: 'no such element' });
         }
     });
 });

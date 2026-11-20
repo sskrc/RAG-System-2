@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { buildProxy, type ProxyRoute } from './vite.proxy'
+import { browserPageHeadersPlugin } from './vite.browser-page'
 
 const DWV_WORKER_FILES = [
   'jpeg2000.worker.min.js',
@@ -463,7 +464,7 @@ export default defineConfig(({ mode }) => {
       // Matches tsconfig.app.json; Vite's default would down-level for nothing.
       target: 'es2022',
     },
-    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), mermaidFramePlugin(), chatSimulationPagesPlugin(), themeInitPlugin(), ruffleCorsPlugin(), spaPolicyMetaPlugin()],
+    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), mermaidFramePlugin(), chatSimulationPagesPlugin(), themeInitPlugin(), ruffleCorsPlugin(), browserPageHeadersPlugin(), spaPolicyMetaPlugin()],
     define: {
       // NODE_ENV first and explicitly: the blanket `process.env` replacement
       // below turns every other read into `({}).X`, and a library that checks

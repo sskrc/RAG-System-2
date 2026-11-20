@@ -33,6 +33,15 @@
       "size": 878738,
       "sha256": "81198e514b75f0feabf54528417aa9877386ba53cced0958dd45e9478276d88e",
       "parts": []
+    },
+    {
+      "name": "gecko.js-v0.0.1.tar.gz",
+      "dir": "apps/frontend-web/public/libs/gecko",
+      "repo": "HeyPuter/firefox-wasm",
+      "release_tag": "v0.0.1",
+      "size": 36693926,
+      "sha256": "bac28056a00ef6e5fb4345117e73d3629e75aca00dac71389fabbce39c018a73",
+      "parts": []
     }
   ],
   "files": []

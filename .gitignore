@@ -45,6 +45,7 @@ apps/frontend-web/public/libs/scratch/gui/
 apps/frontend-web/public/emulatorjs/
 apps/frontend-web/public/libs/ruffle/
 apps/frontend-web/public/libs/webvensim/
+apps/frontend-web/public/libs/gecko/
 .assets-dist/
 .assets-cache/
 # fm-audio (docs/fm-audio.md): the built bundle (scripts/fm-audio/build.sh), the source

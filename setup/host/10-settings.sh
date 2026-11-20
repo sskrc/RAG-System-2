@@ -179,6 +179,8 @@ AI_CHAT_SANDBOX_CONCURRENT_PER_USER|cb|1|run_code を同時に走らせる数 (1
 AI_CHAT_ENGINE_FILES_TOTAL_MB|cb|10240|チャットのターンが一時的に預かるファイル (利用者が渡したもの・ツールが作ったもの) の置き場全体の大きさ (MiB)
 AI_CHAT_ENGINE_FILE_MAX_MB|cb|512|その置き場に置ける 1 ファイルの大きさの上限 (MiB)
 AI_CHAT_ENGINE_FILES_TTL_SECONDS|cb|86400|その置き場がファイルを預かる秒数。過ぎたものは消える (残したいものは会話のファイルとして写される)
+FS_BROWSER_WISP_PORTS|cb|80 443|チャットのブラウザ (利用者のブラウザで動く) が WISP の口 (/api/fs/ai/browser/wisp/) から行ける TCP のポート。空白かカンマで区切る。口は公開のアドレスにしか繋がない
+FS_BROWSER_WISP_STREAMS_PER_USER|cb|32|1 人の利用者が WISP の口で同時に開ける通信の数。超える通信は断る
 USER_JOB_DOWNLOADS_MAX_BYTES_PER_USER|cb|10737418240|1 人の利用者のジョブが、ダウンロード用に抱えられる出力の合計の上限バイト数 (終わったジョブの出力と、動いているジョブが確保した分)。超えるジョブは始めずに断る。0 で検査しない
 AI_READ_TOOL_MAX_FILE_BYTES|cb|16777216|読み取り系 AI ツールが 1 ファイルから読む上限バイト数
 AI_EDIT_TOOL_MAX_FILE_BYTES|cb|2097152|編集系 AI ツールが 1 ファイルから読む上限バイト数
