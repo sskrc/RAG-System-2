@@ -1,0 +1,43 @@
+--- a/src/engine/config.cpp	2026-11-20 19:13:15.000000000 +0900
++++ b/src/engine/config.cpp	2026-11-20 22:37:03.308905073 +0900
+@@ -27,6 +27,12 @@
+ #define CHECK_BUF_SIZE 8192
+ 
+ bool DivConfig::save(const char* path, bool redundancy) {
++#ifdef __EMSCRIPTEN__
++  // a module with no file system keeps no settings: nothing is written (there is no file to write it to)
++  (void)path;
++  (void)redundancy;
++  return true;
++#endif
+   if (redundancy) {
+     char oldPath[4096];
+     char newPath[4096];
+--- a/src/engine/engine.cpp	2026-11-20 19:13:15.000000000 +0900
++++ b/src/engine/engine.cpp	2026-11-20 22:37:03.308703411 +0900
+@@ -4330,8 +4330,10 @@
+   }
+   */
+ 
++#ifndef __EMSCRIPTEN__
+   String logPath=configPath+DIR_SEPARATOR_STR+"furnace.log";
+   startLogFile(logPath.c_str());
++#endif
+ 
+   if (!conf.has("opn1Core")) {
+     if (conf.has("opnCore")) {
+--- a/src/engine/platform/pcspkr.cpp	2026-11-20 19:13:15.000000000 +0900
++++ b/src/engine/platform/pcspkr.cpp	2026-11-20 22:37:03.309013538 +0900
+@@ -675,9 +675,12 @@
+     beepFreq(0);
+   }*/
+ 
++#ifndef __EMSCRIPTEN__
++  // the thread of the real PC speaker's output: a WASM has no such output and makes no thread
+   if (realOutThread==NULL) {
+     realOutThread=new std::thread(_pcSpeakerThread,this);
+   }
++#endif
+ 
+   memset(regPool,0,2);
+ }

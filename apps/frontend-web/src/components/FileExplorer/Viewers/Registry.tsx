@@ -297,12 +297,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isSwfFile(name),
         component: SwfPreview,
     }),
-    defineViewer({
-        id: 'tracker',
-        extensions: fromKinds('trackerAudio'),
-        test: (name) => utils.isTrackerAudioFile(name),
-        component: TrackerPlayer,
-    }),
+    // before the tracker player: `.dmf` is DefleMask's (this viewer, by its mark) and X-Tracker's (the tracker player's, when the sniff says no)
     defineViewer({
         id: 'fm-music',
         // every FM-music extension the kind table has: `test` is narrower, it passes what an engine of fmEngines.ts takes
@@ -312,6 +307,12 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         sniff: { extensions: sharedFmExtensions(), test: (head, name) => chooseFmEngine(name, head) !== null },
         component: FmMusicSource,
         props: fileSize,
+    }),
+    defineViewer({
+        id: 'tracker',
+        extensions: fromKinds('trackerAudio'),
+        test: (name) => utils.isTrackerAudioFile(name),
+        component: TrackerPlayer,
     }),
     defineViewer({
         id: 'email',

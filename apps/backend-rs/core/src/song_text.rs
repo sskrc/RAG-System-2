@@ -316,6 +316,65 @@ pub fn syx_voice_names(head: &[u8]) -> Option<(SyxFamily, Vec<[u8; SYX_NAME_BYTE
     Some((family, names))
 }
 
+// ---- Furnace's `.fur` and DefleMask's `.dmf`: told by the first 16 bytes of the module, unpacked as far as that.
+//
+// Both are zlib streams (the engine also reads them raw). `.dmf` is also the extension of X-Tracker's modules (a tracker the viewer's tracker player
+// plays), so neither is taken by its name: the sniff is the page's (`furnaceSniff.ts`), which this agrees with (fm-music-viewer-f10-2026-11-20.md).
+
+/// Furnace's extension.
+pub const FUR_EXTENSION: &str = "fur";
+/// DefleMask's extension.
+pub const DMF_EXTENSION: &str = "dmf";
+/// How many first bytes the sniffs read (a zlib stream's first block is far shorter than this).
+pub const FURNACE_HEAD_BYTES: usize = 4096;
+
+const FUR_MAGIC: &[u8; 16] = b"-Furnace module-";
+const FUR_MAGIC_DS0: &[u8; 16] = b"Furnace-B module";
+const DMF_MAGIC: &[u8; 16] = b".DelekDefleMask.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FurnaceKind {
+    Fur,
+    Dmf,
+}
+
+/// Which module the first bytes are: Furnace's mark or DefleMask's, raw or at the start of a zlib stream (a first byte whose low nibble is 8 and a
+/// header whose 16-bit value is a multiple of 31, as zlib's own check says).
+pub fn furnace_kind(head: &[u8]) -> Option<FurnaceKind> {
+    use std::io::Read;
+    let head = &head[..head.len().min(FURNACE_HEAD_BYTES)];
+    let mark = |m: &[u8]| -> Option<FurnaceKind> {
+        if m == FUR_MAGIC || m == FUR_MAGIC_DS0 {
+            Some(FurnaceKind::Fur)
+        } else if m == DMF_MAGIC {
+            Some(FurnaceKind::Dmf)
+        } else {
+            None
+        }
+    };
+    if head.len() >= 16 {
+        if let Some(kind) = mark(&head[..16]) {
+            return Some(kind);
+        }
+    }
+    if head.len() < 2 || head[0] & 0x0f != 8 || ((u16::from(head[0]) << 8) | u16::from(head[1])) % 31 != 0 {
+        return None;
+    }
+    let mut unpacked = [0u8; 16];
+    flate2::read::ZlibDecoder::new(head).read_exact(&mut unpacked).ok()?;
+    mark(&unpacked)
+}
+
+/// Whether the first bytes of a file are a Furnace module.
+pub fn looks_like_fur(head: &[u8]) -> bool {
+    furnace_kind(head) == Some(FurnaceKind::Fur)
+}
+
+/// Whether the first bytes of a file are a DefleMask module.
+pub fn looks_like_dmf(head: &[u8]) -> bool {
+    furnace_kind(head) == Some(FurnaceKind::Dmf)
+}
+
 // ---- FM voice files (`.opm`, `.tfi`, `.dmp`, `.y12`): one voice (a bank, for `.opm`) of the OPM or the OPN family, told from the other files that share the extension by what each is.
 //
 // The sniffs are the browser's (`voiceFileSniff.ts` of the FM viewer), which these must agree with (fm-music-viewer-f11-2026-11-20.md). None has a mark inside, so each says
@@ -1570,5 +1629,35 @@ mod tests {
         let names = opm_voice_names(bank).unwrap();
         assert_eq!(names, vec![&b"Piano"[..], &b"Strings  A"[..]]);
         assert!(opm_voice_names(b"@:0 Piano\n").is_none() && opm_voice_names(b"").is_none());
+    }
+
+    // ---- Furnace's and DefleMask's modules (`furnaceSniff.test.ts` holds the same examples: the two sniffs must agree)
+
+    fn zlib(data: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn a_furnace_or_deflemask_module_is_told_by_the_mark_of_its_unpacked_head() {
+        let fur = [&b"-Furnace module-"[..], &[0xd2, 0, 0, 0], &[7u8; 300]].concat();
+        let dmf = [&b".DelekDefleMask."[..], &[24u8], &[1u8; 300]].concat();
+        let older = [&b"Furnace-B module"[..], &[1u8; 40]].concat();
+        for (bytes, kind) in [(&fur, FurnaceKind::Fur), (&dmf, FurnaceKind::Dmf), (&older, FurnaceKind::Fur)] {
+            assert_eq!(furnace_kind(bytes), Some(kind), "raw");
+            assert_eq!(furnace_kind(&zlib(bytes)), Some(kind), "zlib");
+        }
+        assert!(looks_like_fur(&zlib(&fur)) && !looks_like_dmf(&zlib(&fur)) && looks_like_dmf(&zlib(&dmf)));
+        // a stream cut after its first block's start still says what it is; a module of another kind, a tracker's DMF, a text and nothing do not
+        let packed = zlib(&fur);
+        assert_eq!(furnace_kind(&packed[..20]), Some(FurnaceKind::Fur));
+        assert_eq!(furnace_kind(&packed[..8]), None);
+        assert_eq!(furnace_kind(&zlib(b"DDMF\x0a X-Tracker module with a long enough name for sixteen bytes")), None);
+        assert_eq!(furnace_kind(&zlib(&[b'x'; 15])), None);
+        for other in [&b""[..], b"-Furnace module", b"just some text, nothing more", &[0x78, 0x9c], &[0x78, 0x9d, 1, 2, 3], &[0xff; 64]] {
+            assert_eq!(furnace_kind(other), None, "{other:?}");
+        }
     }
 }

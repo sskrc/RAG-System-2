@@ -18,7 +18,7 @@ describe('the server knows the FM-music extensions the viewer opens', () => {
     it('reads the Rust tables (parser health)', () => {
         expect(exclusive).toContain('vgm');
         // the rows are listed in the order they were added; what is held is which there are
-        expect([...shared].sort()).toEqual(['bgm', 'dmp', 'm', 'm2', 'mdx', 'muc', 'mz', 'opm', 'syx', 'tfi', 'y12']);
+        expect([...shared].sort()).toEqual(['bgm', 'dmf', 'dmp', 'fur', 'm', 'm2', 'mdx', 'muc', 'mz', 'opm', 'syx', 'tfi', 'y12']);
     });
 
     it('has a song row for every extension the viewer takes by its name', () => {

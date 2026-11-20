@@ -137,6 +137,7 @@ describe('viewer registry index', () => {
           [
             "brd: eda-ecad > eda-xschem",
             "ccs: cevioTalk > vocaloid",
+            "dmf: fm-music > tracker",
             "lbr: eda-ecad > eda-xschem",
             "lib: eda-ecad > eda-xschem",
             "net: eda-ecad > eda-xschem",
@@ -255,7 +256,7 @@ describe('FM music extensions', () => {
         const claimed: string[] = [];
         for (const extension of [...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared]) {
             for (const viewer of viewerCandidates(`song.${extension}`)) {
-                if (viewer.id !== 'fm-music') claimed.push(`${extension}:${viewer.id}`);
+                if (viewer.id !== 'fm-music' && !(extension === 'dmf' && viewer.id === 'tracker')) claimed.push(`${extension}:${viewer.id}`);
             }
         }
         expect(claimed).toEqual([]);
@@ -266,7 +267,7 @@ describe('FM music extensions', () => {
         expect(row).toHaveLength(1);
         expect([...row[0].extensions].sort()).toEqual([...new Set([...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared])].sort());
         const taken = [...FILE_KIND_EXTENSIONS.fmMusic, ...FILE_KIND_EXTENSIONS.fmMusicShared].filter((extension) => viewerCandidates(`song.${extension}`).some((viewer) => viewer.id === 'fm-music'));
-        expect(taken.sort()).toEqual(['ay', 'dmp', 'dro', 'gbs', 'gym', 'hes', 'kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'muc', 'mz', 'nsf', 'nsfe', 'opi', 'opm', 'ovi', 'ozi', 's98', 'sap', 'spc', 'syx', 'tfi', 'vgm', 'vgz', 'y12']);
+        expect(taken.sort()).toEqual(['ay', 'dmf', 'dmp', 'dro', 'fur', 'gbs', 'gym', 'hes', 'kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'muc', 'mz', 'nsf', 'nsfe', 'opi', 'opm', 'ovi', 'ozi', 's98', 'sap', 'spc', 'syx', 'tfi', 'vgm', 'vgz', 'y12']);
         // what is declared and not taken is declared for the extensions not yet implemented, and they open as before
         for (const extension of ['xgm', 'mbm']) expect(viewerCandidates(`song.${extension}`), extension).toEqual([]);
         expect(viewerExtensionCoverage()).toEqual(expect.arrayContaining(['m', 'm2', 'mz', 'm26', 'vgm']));

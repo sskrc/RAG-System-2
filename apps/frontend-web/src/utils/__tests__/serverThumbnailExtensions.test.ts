@@ -34,7 +34,9 @@ describe('server thumbnail extensions', () => {
         expect([...shared].sort((a, b) => a.ext.localeCompare(b.ext))).toEqual([
             { kind: 'text', ext: 'abc' },
             { kind: 'song', ext: 'bgm' },
+            { kind: 'song', ext: 'dmf' },
             { kind: 'song', ext: 'dmp' },
+            { kind: 'song', ext: 'fur' },
             { kind: 'song', ext: 'm' },
             { kind: 'song', ext: 'm2' },
             { kind: 'song', ext: 'mdx' },
@@ -48,7 +50,7 @@ describe('server thumbnail extensions', () => {
         ]);
         // A song is data: the server draws nothing for it (the DRAWN set above has no `song`).
         // (the voice files `.opm` `.tfi` `.dmp` `.y12` are shared rows: told by their layout)
-        expect(rows.filter((row) => row.kind === 'song').length).toBeGreaterThanOrEqual(26);
+        expect(rows.filter((row) => row.kind === 'song').length).toBeGreaterThanOrEqual(25);
         expect(serverExtensions().size).toBeGreaterThan(150);
     });
 

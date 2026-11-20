@@ -18,6 +18,7 @@ import { looksLikeMdx, MDX_SONG_MAX } from './mdxSniff';
 import { looksLikeMuc, MUC_SONG_MAX } from './mucText';
 import { looksLikePmd, PMD_SONG_MAX } from './pmdSniff';
 import { looksLikeSyx, SYX_FILE_MAX } from './syxSniff';
+import { furnaceKind, FURNACE_FILE_MAX } from './furnaceSniff';
 import { DMP_FILE_MAX, looksLikeDmp, looksLikeOpm, looksLikeTfi, looksLikeY12, OPM_FILE_MAX, TFI_FILE_BYTES, Y12_FILE_BYTES } from './voiceFileSniff';
 
 /** A file the song may name, and where the engine takes it (PMD: slot 0 the ADPCM bank, 1 and 2 the PPZ8's two PCM banks). */
@@ -227,6 +228,29 @@ export const FM_ENGINES: readonly FmEngineRow[] = [
         maxSongBytes: MUC_SONG_MAX,
         companionSlots: [],
         load: () => import('./mucEngineView').then((module) => module.default),
+    },
+    {
+        id: 'furnace-fur',
+        noticesId: 'furnace',
+        // `.fur` is Furnace's; it is taken by the module's mark, not by the name (furnaceSniff.ts): a module is a zlib stream, and the engine reads a dozen formats a
+        // `.fur` file is not. Two rows for one engine (`.dmf` is the other: it is also X-Tracker's, which the tracker player plays), as `.syx` has two.
+        extensions: [],
+        sharedExtensions: ['fur'],
+        sniff: (head) => furnaceKind(head) === 'fur',
+        maxSongBytes: FURNACE_FILE_MAX,
+        companionSlots: [],
+        load: () => import('./furEngineView').then((module) => module.default),
+    },
+    {
+        id: 'furnace-dmf',
+        noticesId: 'furnace',
+        // `.dmf` is DefleMask's and X-Tracker's (a module of the tracker player): the row takes the file when its unpacked head is DefleMask's mark.
+        extensions: [],
+        sharedExtensions: ['dmf'],
+        sniff: (head) => furnaceKind(head) === 'dmf',
+        maxSongBytes: FURNACE_FILE_MAX,
+        companionSlots: [],
+        load: () => import('./furEngineView').then((module) => module.default),
     },
     {
         id: 'gme',

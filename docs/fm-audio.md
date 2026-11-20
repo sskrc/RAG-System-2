@@ -260,6 +260,18 @@ X68000 の MXDRV の曲 (`.mdx`) と、その PCM (`.pdx`) を鳴らすエンジ
 
   ページの側は `FmMusic/__tests__/` の `syxSniff` `syxParse` (構造を意識した fuzz) `syxCore` (本物の WASM) `FmVoiceViewer` `syxSource` `fmVoicesLocales`。実ブラウザは `source-probe.mjs` の節 `syx` (`--only syx`)。**耳では聞いていない** (F13)。
 
+## Furnace エンジン (`furnace`、F10)
+
+`.fur` (Furnace) と `.dmf` (DefleMask) の曲を、**Furnace 自身のエンジン (`DivEngine`)** で鳴らす別の WASM (`furnace.wasm`)。チップの核も曲の読み込みもプレイヤーも上流のもの。ラッパー (`apps/fm-audio/furnace/wrapper.cpp`) が足すのは、曲を 1 つメインスレッドで読むこと・`nextBuf` で PCM を出すこと・画面の状態 (チャンネルごとのレベルと鍵と楽器)・曲の長さとループ (`DivSubSong::ts`) ・信用しない入力の上限だけ。API は GME と同じ形 (`fmfur_*`)。
+
+- **pthread 無し**: 本体のページは cross-origin isolated でないので、SharedArrayBuffer の WASM は使えない。エンジンは起動時にログのファイルのスレッドを作る (`DivEngine::preInit` の `startLogFile`) ので、`apps/fm-audio/patches/furnace-wasm.patch` がそれと設定ファイルの書き込みを WASM では行わない (2 か所)。そのほかの `std::thread` はビューアが呼ばない道 (音声の書き出し・サンプルのファイルのプレイヤー・ROM の書き出し・描画の作業プール = 既定でスレッド 0) にあり、`scripts/tests/test_fm_audio_furnace.py` が固定した tarball の中の生成の場所を数えて、増えたら気づく。
+- **ビルド**: `emcmake cmake` の GUI なし (`BUILD_GUI=OFF`) の設定でエンジンの全ソースをコンパイルし、`main.cpp` と CLI を除いたオブジェクトをラッパーとリンクする。C++ 例外 (WebAssembly 例外・`-fwasm-exceptions`) と RTTI が要る (ローダーが例外で終わりを知らせる)。スタックは 8 MiB (既定の 256 KiB では曲の読み込みで落ちる)。tarball の submodule の 4 つ (fmt・adpcm・json・YM2414-LLE) は別の上流の行。**`.wasm` は約 3.5 MB (gzip でおよそ 1.2 MB)**。
+- **信用しない曲**: エンジンは `.fur` `.dmf` のほか、トラッカーの形式 (MOD・IT・S3M・XM・FC・MIDI ほか) を読む。ラッパーは先頭 16 バイトの印 (zlib なら 1 つ開けたもの) を見て、`.fur` と `.dmf` 以外は断る。エンジンが投げる例外は C++ の `try` で受けて戻り値にする (出さないと WebAssembly の例外が JS に出る)。fuzz は構造を持たせた壊し方 (展開した曲の欄を端の値で書き換える・切る・複写する・戻す) 4 つの種 × 900 件。
+- **PCM の正しさ**: 同じソースのネイティブ (`scripts/fm-audio/furnace-test/native/build.sh`) の CLI の `-output` の WAV と、WASM の PCM を `compare-native.mjs` で比べる (`reference.sh`): 3 つの曲の 3 秒 (132,300 フレーム) で、Genesis の `.fur` と `.dmf` は **1 サンプルも違わず**、Genesis と NES の曲は 264,600 サンプルのうち 132 が **1 だけ**違う。
+- **曲の長さとループ**: 長さと、ループの始めの時刻は、エンジンが曲を読むときに出す `DivSubSong::ts` から。ループの回数は、曲の位置 (オーダーと行) が戻るのを数える (Furnace のループの数は書き出しのためのもので、再生にはない)。`measure` は 1 パスの長さ + (ループ - 1) × ループの本体。30 分を超えない。
+- 状態の並びは GME と同じ形 (ヘッダ 16 語・チャンネル 8 語ずつ 64 本)。マスクは 64 ビット (低い 32 は `opna`、高い 32 は `ppz8`)。メーターは「ノートが鳴っているチャンネルの音量」で、実際の音の大きさではない。
+- 詳しくは [fm-music-viewer-f10-2026-11-20.md](AI/prs/fm-music-viewer-f10-2026-11-20.md)。
+
 ## 音色ファイルのビューア (`.opm` `.tfi` `.dmp` `.y12`、F11)
 
 エンジンを持たず、鳴らさず、表示だけをする (`FmVoiceFileViewer.tsx`・`voiceFileParse.ts`)。オペレータごとの表 (AR D1R D2R RR D1L TL KS MUL DT と、あれば DT2・SSG-EG)・アルゴリズムの図 (OP1〜OP4 として並べられるとき)・オペレータごとのエンベロープの略図を出す。**試聴はしない**: `syx.wasm` が受けるのは DX7 と TX81Z の音色だけで、OPN の SSG-EG や OPM の DT2 を載せるにはラッパー・ゴールデン・fuzz をやり直すことになる。

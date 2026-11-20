@@ -21,9 +21,9 @@ const row = (overrides: Partial<FmEngineRow>): FmEngineRow => ({
 });
 
 describe('the FM engine registry', () => {
-    it('has the PMD, FMP, GME, KSS, MDX, MUCOM88 MML, SysEx and register-log (VGM) engines and the four voice-file views (no engine: F11) (KSS twice: MoonBlaster\'s files have a row of their own; the SysEx voices twice: one row for each machine\'s banks), and nothing else yet', () => {
+    it('has the PMD, FMP, GME, KSS, MDX, MUCOM88 MML, SysEx, register-log (VGM) and Furnace engines (Furnace twice: `.fur` and `.dmf`) and the four voice-file views (no engine: F11) (KSS twice: MoonBlaster\'s files have a row of their own; the SysEx voices twice: one row for each machine\'s banks), and nothing else yet', () => {
         // the order is the order the engines were added in, which a test does not hold: what is held is that these rows are there and no other
-        expect(FM_ENGINES.map((engine) => engine.id).sort()).toEqual(['fmp', 'gme', 'kss', 'kss-mbm', 'mdx', 'muc', 'pmd', 'syx-dx7', 'syx-tx81z', 'vgm', 'voice-dmp', 'voice-opm', 'voice-tfi', 'voice-y12']);
+        expect(FM_ENGINES.map((engine) => engine.id).sort()).toEqual(['fmp', 'furnace-dmf', 'furnace-fur', 'gme', 'kss', 'kss-mbm', 'mdx', 'muc', 'pmd', 'syx-dx7', 'syx-tx81z', 'vgm', 'voice-dmp', 'voice-opm', 'voice-tfi', 'voice-y12']);
         const pmd = FM_ENGINES.find((engine) => engine.id === 'pmd')!;
         expect(pmd.noticesId).toBe('pmd');
         // .m2 is Macaulay2's source as much as PMD's, .mz and .m are shared too: every PMD extension is taken by the sniff
@@ -67,11 +67,11 @@ describe('the FM engine registry', () => {
         const claimed = claimedFmExtensions();
         // (the logs of F5 are claimed now; .xgm is not played) and what other formats own (.pmd is a MikuMikuDance model, .pps a slide show)
         // (.mgs is claimed: MGSDRV is in the KSS engine. .mpk .mbm .opx .bgm are not: their drivers are not in the bundle)
-        for (const extension of ['xgm', 'mpk', 'mbm', 'opx', 'bgm', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
+        for (const extension of ['xgm', 'mpk', 'mbm', 'opx', 'bgm', 'pmd', 'pps', 'imf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
             expect(claimed, extension).not.toContain(extension);
         }
-        expect(claimed.sort()).toEqual(['ay', 'dmp', 'dro', 'gbs', 'gym', 'hes', 'kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'muc', 'mz', 'nsf', 'nsfe', 'opi', 'opm', 'ovi', 'ozi', 's98', 'sap', 'spc', 'syx', 'tfi', 'vgm', 'vgz', 'y12']);
-        expect(sharedFmExtensions().sort()).toEqual(['dmp', 'm', 'm2', 'mdx', 'muc', 'mz', 'opm', 'syx', 'tfi', 'y12']);
+        expect(claimed.sort()).toEqual(['ay', 'dmf', 'dmp', 'dro', 'fur', 'gbs', 'gym', 'hes', 'kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'muc', 'mz', 'nsf', 'nsfe', 'opi', 'opm', 'ovi', 'ozi', 's98', 'sap', 'spc', 'syx', 'tfi', 'vgm', 'vgz', 'y12']);
+        expect(sharedFmExtensions().sort()).toEqual(['dmf', 'dmp', 'fur', 'm', 'm2', 'mdx', 'muc', 'mz', 'opm', 'syx', 'tfi', 'y12']);
     });
 
     it('takes a voice file (F11) by its layout and nothing else of the same name', () => {
@@ -186,7 +186,8 @@ describe('the FM engine registry', () => {
         for (const engine of FM_ENGINES) {
             const [first, second] = await Promise.all([engine.load(), engine.load()]);
             expect(first).toBe(second);
-            expect(first.id).toBe(engine.id);
+            // the two rows of Furnace (`.fur` and `.dmf`: the extension, `.dmf`, is shared with another format) have one view, as the two of the SysEx banks have two
+            expect(first.id).toBe(engine.id.startsWith('furnace-') ? 'furnace' : engine.id);
         }
         const engine = FM_ENGINES[0];
         const [first, second] = await Promise.all([engine.load(), engine.load()]);

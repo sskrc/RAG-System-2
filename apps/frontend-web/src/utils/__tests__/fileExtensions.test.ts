@@ -167,13 +167,13 @@ describe('the FM music kinds', () => {
 
     it('hold exactly the planned extensions', () => {
         expect([...exclusive].sort()).toEqual([
-            'ay', 'dro', 'fur', 'gbs', 'gym', 'hes', 'kss', 'm26', 'm86', 'mbm', 'mgs',
+            'ay', 'dro', 'gbs', 'gym', 'hes', 'kss', 'm26', 'm86', 'mbm', 'mgs',
             'mnd', 'mpk', 'nrd', 'nsf', 'nsfe', 'opi', 'opx', 'ovi', 'ozi', 's98', 'sap',
             'spc', 'vgm', 'vgz', 'xgm',
         ]);
         // .m2 is Macaulay2's source and .mz is not PMD's alone: they are told by the head, as .m is
         // the voice files (F11) have no mark inside: `.dmp` is a Windows memory dump too
-        expect([...shared].sort()).toEqual(['bgm', 'dmp', 'm', 'm2', 'mdx', 'muc', 'mz', 'opm', 'syx', 'tfi', 'y12']);
+        expect([...shared].sort()).toEqual(['bgm', 'dmf', 'dmp', 'fur', 'm', 'm2', 'mdx', 'muc', 'mz', 'opm', 'syx', 'tfi', 'y12']);
     });
 
     it('share no extension with each other or with any other kind', () => {
@@ -181,14 +181,15 @@ describe('the FM music kinds', () => {
         for (const extension of [...exclusive, ...shared]) {
             const kinds = [...kindsOf(`sample.${extension}`)];
             const own = kinds.filter((kind) => kind !== 'fmMusic' && kind !== 'fmMusicShared');
-            if (own.length > 0 || kinds.length !== 1) owners.push(`${extension}:${kinds.join(',')}`);
+            // `.dmf` is X-Tracker's module too (the tracker kind): told by the mark of its unpacked head (furnaceSniff.ts)
+            if (extension === 'dmf' ? own.join() !== 'trackerAudio' : own.length > 0 || kinds.length !== 1) owners.push(`${extension}:${kinds.join(',')}`);
         }
         expect(owners).toEqual([]);
         expect(exclusive.filter((extension) => shared.includes(extension))).toEqual([]);
     });
 
     it('keep the shared extensions out of the exclusive kind', () => {
-        for (const extension of ['m', 'm2', 'mz', 'mdx', 'syx', 'bgm', 'muc', 'opm', 'tfi', 'dmp', 'y12']) {
+        for (const extension of ['m', 'm2', 'mz', 'mdx', 'syx', 'bgm', 'muc', 'opm', 'tfi', 'dmp', 'y12', 'fur', 'dmf']) {
             expect(hasKind(`a.${extension}`, 'fmMusicShared')).toBe(true);
             expect(hasKind(`a.${extension}`, 'fmMusic')).toBe(false);
         }
@@ -196,7 +197,7 @@ describe('the FM music kinds', () => {
 
     it('leave out what other formats own and the banks a song names', () => {
         const left = [
-            'pmd', 'pps', 'imf', 'dmf',
+            'pmd', 'pps', 'imf',
             'ppc', 'p86', 'pzi', 'pvi', 'pdx', 'mwi', 'owi', 'pwi',
             'ins', 'bnk', 'mub',
         ];

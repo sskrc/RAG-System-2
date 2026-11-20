@@ -39,6 +39,16 @@
         "pmd"
       ]
     },
+    "adpcm": {
+      "name": "adpcm (superctr)",
+      "repo": "https://github.com/superctr/adpcm",
+      "commit": "ef7a217154badc3b99978ac481b268c8aab67bd8",
+      "license": "Unlicense",
+      "copyright": "superctr (released into the public domain by its Unlicense text)",
+      "license_text": "licenses/Unlicense-adpcm.txt",
+      "modified": false,
+      "patches": []
+    },
     "emu2149": {
       "name": "emu2149",
       "repo": "https://github.com/digital-sound-antiques/emu2149",
@@ -91,6 +101,44 @@
       "modified": false,
       "patches": []
     },
+    "fmt": {
+      "name": "{fmt}",
+      "repo": "https://github.com/fmtlib/fmt",
+      "commit": "e57ca2e3685b160617d3d95fcd9e789c4e06ca88",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors",
+      "license_text": "licenses/MIT-fmt.txt",
+      "modified": false,
+      "patches": []
+    },
+    "furnace": {
+      "name": "Furnace (tildearrow/furnace)",
+      "repo": "https://github.com/tildearrow/furnace",
+      "commit": "93d646a571c15b9b9ba36774fa0fb7852f9917e3",
+      "license": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-2.0-only AND MIT AND BSD-3-Clause AND Zlib AND Unlicense",
+      "copyright": "Copyright (C) 2021-2026 tildearrow and contributors",
+      "license_text": "licenses/GPL-2.0-furnace.txt",
+      "modified": true,
+      "patches": [
+        "patches/furnace-wasm.patch"
+      ],
+      "provenance": {
+        "ja": [
+          "LICENSE は「Furnace の大部分は GNU General Public License (GPL) の版 2 か、それ以降の版」と述べます。各ソースの冒頭 (たとえば src/engine/engine.cpp) も、版 2 か、(選ぶなら) それ以降の版の GPL の条件で配ると書き、著作権の行は「Copyright (C) 2021-2026 tildearrow and contributors」です。上のライセンス文は、同じ tarball の LICENSE.GPLv2 です。",
+          "LICENSE は、ASIO SDK を GPL 版 3 (Steinberg の二重ライセンス) とし、ASIO を有効にしたビルドは GPL 版 3 の実行ファイルになると述べます。この WASM は ASIO を有効にしていません。LICENSE は続けて「エミュレーションのコア、ライブラリ、ツールなど一部は、それぞれのソースや木にあるライセンス」と述べます。",
+          "この WASM に入る、それらの部品のライセンスは、tarball の中の LICENSE か COPYING の冒頭で次のとおりです。LGPL 版 2.1: extern/libsndfile-modified (libsndfile の改変版)・ESFMu・Nuked-CQM・Nuked-OPL2-Lite・opl・opm・opn。GPL 版 2: extern/fftw (FFTW)・Nuked-OPLL・Nuked-PSG・YM2151-LLE・YM2203-LLE・YM2608-LLE・YM3812-LLE・YMF262-LLE・YMF276-LLE、src/engine/platform/sound/ の atomicssg・ymf278b・c64・c64_fp・sid2・tia、および別の上流 ym2414-lle。MIT: extern/emu2413・klattsch-cpp・pwrnoise、src/engine/platform/sound/gb (Lior Halphon)・c64_d (DefleMask Team)、および別の上流 fmt と json。BSD 3 条項: extern/adpcm-xq-s (David Bryant)・SAASound の LICENCE (BSD 型の文)、src/engine/platform/sound/ymfm (Aaron Giles)。zlib ライセンス: extern/vgsound_emu-modified・zlib。パブリックドメイン (Unlicense): 別の上流 adpcm。",
+          "ヘッドレスのビルドは、SDL2・FreeType・RtMidi・PortAudio・JACK・Ogg・Vorbis・FLAC・MPEG を使いません。リンクに入るのは、Furnace のエンジンのソースと、上の extern/ のうちエンジンが呼ぶもの (同梱の libsndfile-modified と FFTW を含む。曲の読み込みには使わず、エンジンのサンプルのファイルの再生の部品が要る) と、別の上流 fmt・json・adpcm・ym2414-lle だけです。",
+          "この WASM は、Furnace のエンジンを静的にリンクしたものです。RAG-System のラッパー (apps/fm-audio/furnace/wrapper.cpp) とパッチ、上流のソース、ビルドの手順は、ソースの束にあり、そこから同じ WASM を作り直せます。パッチは 3 か所で、起動時のログのスレッドを作らないこと、ファイルシステムの無い WASM で設定のファイルを書かないこと、PC スピーカーのチップの実機への出力のスレッドを作らないことです。"
+        ],
+        "en": [
+          "LICENSE says: most of Furnace is under the GNU General Public License (GPL) version 2 or later. The notice at the top of each source file (for example src/engine/engine.cpp) says the same, version 2 or, at the user's option, any later version, with the copyright line \"Copyright (C) 2021-2026 tildearrow and contributors\". The license text above is LICENSE.GPLv2 of the same tarball.",
+          "LICENSE says the ASIO SDK is under the GPL version 3 (Steinberg's dual licensing), and that a build with ASIO enabled is a GPL version 3 binary. This WASM does not enable ASIO. LICENSE goes on to say that certain components, such as emulation cores, libraries and tools, are under various licenses found in their respective source files or trees.",
+          "The licenses of those components that are in this WASM, as the top of their LICENSE or COPYING files in the tarball give them: LGPL version 2.1: extern/libsndfile-modified (a modified libsndfile), ESFMu, Nuked-CQM, Nuked-OPL2-Lite, opl, opm, opn. GPL version 2: extern/fftw (FFTW), Nuked-OPLL, Nuked-PSG, YM2151-LLE, YM2203-LLE, YM2608-LLE, YM3812-LLE, YMF262-LLE, YMF276-LLE, atomicssg, ymf278b, c64, c64_fp, sid2 and tia under src/engine/platform/sound/, and the separate upstream ym2414-lle. MIT: extern/emu2413, klattsch-cpp, pwrnoise, gb (Lior Halphon) and c64_d (DefleMask Team) under src/engine/platform/sound/, and the separate upstreams fmt and json. BSD 3-clause: extern/adpcm-xq-s (David Bryant), the LICENCE of SAASound (a BSD-style text), and ymfm (Aaron Giles) under src/engine/platform/sound/. zlib license: extern/vgsound_emu-modified and zlib. Public domain (Unlicense): the separate upstream adpcm.",
+          "The headless build does not use SDL2, FreeType, RtMidi, PortAudio, JACK, Ogg, Vorbis, FLAC or MPEG. What is linked is the engine's sources of Furnace, those of the extern/ trees above that the engine calls (the bundled libsndfile-modified and FFTW among them; the load of a song does not use them, but the engine's player of sample files needs them) and the separate upstreams fmt, json, adpcm and ym2414-lle.",
+          "This WASM is Furnace's engine linked statically. The wrapper of RAG-System (apps/fm-audio/furnace/wrapper.cpp), the patch, the upstream sources and the build steps are in the source bundle, from which the same WASM can be built again. The patch has three places: it does not make the log file's thread at start-up, it does not write the settings file in a WASM that has no file system, and it does not make the thread of the PC speaker chip's output to a real speaker."
+        ]
+      }
+    },
     "gme": {
       "name": "Game_Music_Emu (libgme)",
       "repo": "https://github.com/libgme/game-music-emu",
@@ -126,6 +174,16 @@
       "provenance_engines": [
         "gme"
       ]
+    },
+    "json": {
+      "name": "JSON for Modern C++",
+      "repo": "https://github.com/nlohmann/json",
+      "commit": "d10879bca8f0aa790105446075a9525b34a3f718",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2013-2026 Niels Lohmann",
+      "license_text": "licenses/MIT-nlohmann-json.txt",
+      "modified": false,
+      "patches": []
     },
     "kmz80": {
       "name": "kmz80",
@@ -300,6 +358,16 @@
       "provenance_engines": [
         "syx"
       ]
+    },
+    "ym2414-lle": {
+      "name": "YM2414-LLE (nukeykt)",
+      "repo": "https://github.com/nukeykt/YM2414-LLE",
+      "commit": "5e924ad7711ecb104b645f02d3794ca53f510ccd",
+      "license": "GPL-2.0-or-later",
+      "copyright": "Copyright (C) 2026 nukeykt",
+      "license_text": "licenses/GPL-2.0-ym2414-lle.txt",
+      "modified": false,
+      "patches": []
     },
     "ymfm": {
       "name": "ymfm",
@@ -524,6 +592,20 @@
           "The sound of the FM chips is ymfm (BSD-3-Clause, Copyright (c) 2021 Aaron Giles). This notice is a statement of facts; it claims no permission."
         ]
       }
+    },
+    {
+      "id": "furnace",
+      "title": "Furnace (.fur・.dmf)",
+      "role": "engine",
+      "license_expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-2.0-only AND MIT AND BSD-3-Clause AND Zlib AND Unlicense",
+      "upstreams": [
+        "furnace",
+        "fmt",
+        "json",
+        "adpcm",
+        "ym2414-lle"
+      ],
+      "modified": true
     }
   ]
 }

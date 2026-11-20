@@ -101,7 +101,7 @@ TOOL_FILES = ("fm_audio.py", "build.sh", "build-in-container.sh")
 # Where a download may come from, and how much of it is taken (a tarball of an upstream is
 # a few MB; a license text is a few KB).
 DOWNLOAD_HOSTS = {"github.com", "codeload.github.com", "objects.githubusercontent.com"}
-DOWNLOAD_MAX_BYTES = 64 * 1024 * 1024
+DOWNLOAD_MAX_BYTES = 128 * 1024 * 1024  # Furnace's tarball (its sources hold the emulators it uses) is 79 MB
 DOWNLOAD_MAX_SECONDS = 300
 LICENSE_MAX_BYTES = 1024 * 1024
 

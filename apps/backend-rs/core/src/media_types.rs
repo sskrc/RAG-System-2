@@ -277,7 +277,6 @@ pub const FORMATS: &[ExtInfo] = &[
     video("flc").convert(),
     video("fli").convert(),
     video("flv").convert(),
-    song("fur"),
     song("gbs"),
     image("gif").photo().convert().browser(),
     video("gifv").convert(),
@@ -514,6 +513,9 @@ pub struct SharedExt {
 ///   MXDRV song, `song_text::looks_like_mdx`) and `.bgm` (the name of MuSICA's
 ///   songs and of the music of every game, `song_text::looks_like_musica`) are
 ///   told by their bytes the same way (`mdxSniff.ts`, `kssSniff.ts`).
+/// - `.fur` (Furnace) and `.dmf` (DefleMask; X-Tracker's modules have the extension too, the tracker player's) are a `Song` when the first 16 bytes of
+///   the module, unpacked from its zlib stream, are the mark of one of them (`song_text::furnace_kind`, the page's `furnaceSniff.ts`,
+///   fm-music-viewer-f10-2026-11-20.md).
 /// - `.opm`, `.tfi`, `.dmp` and `.y12` are an FM voice (VOPM's bank, TFM Music
 ///   Maker's, DefleMask's preset, Gens KMod's dump: a `Song`, shown and not
 ///   played) or another type's file: `.dmp` is a memory dump of Windows and
@@ -530,6 +532,8 @@ pub const SHARED: &[SharedExt] = &[
     SharedExt { ext: "muc", head: crate::song_text::MUC_HEAD_BYTES, sniff: crate::song_text::looks_like_muc, row: song("muc") },
     SharedExt { ext: "mdx", head: crate::song_text::MDX_HEAD_BYTES, sniff: crate::song_text::looks_like_mdx, row: song("mdx") },
     SharedExt { ext: "bgm", head: crate::song_text::BGM_HEAD_BYTES, sniff: crate::song_text::looks_like_musica, row: song("bgm") },
+    SharedExt { ext: "fur", head: crate::song_text::FURNACE_HEAD_BYTES, sniff: crate::song_text::looks_like_fur, row: song("fur") },
+    SharedExt { ext: "dmf", head: crate::song_text::FURNACE_HEAD_BYTES, sniff: crate::song_text::looks_like_dmf, row: song("dmf") },
     SharedExt { ext: "opm", head: crate::song_text::OPM_HEAD_BYTES, sniff: crate::song_text::looks_like_opm, row: song("opm") },
     SharedExt { ext: "tfi", head: crate::song_text::TFI_HEAD_BYTES, sniff: crate::song_text::looks_like_tfi, row: song("tfi") },
     SharedExt { ext: "dmp", head: crate::song_text::DMP_HEAD_BYTES, sniff: crate::song_text::looks_like_dmp, row: song("dmp") },
@@ -950,7 +954,7 @@ mod tests {
     fn a_song_is_data_to_every_reader() {
         let songs: Vec<&ExtInfo> = FORMATS.iter().filter(|row| row.kind == Kind::Song).collect();
         // (the voice files `.opm` `.tfi` `.dmp` `.y12` are SHARED rows: told by their layout)
-        assert!(songs.len() >= 26, "{}", songs.len());
+        assert!(songs.len() >= 25, "{}", songs.len());
         for row in &songs {
             assert!(!row.convert_in && !row.photo && !row.is_text(), "{row:?}");
             assert_eq!((row.thumb(), row.av_kind(), media_kind_for_extension(row.ext)), (None, None, None), "{row:?}");
@@ -983,7 +987,7 @@ mod tests {
         assert_eq!(classify("M", LOFI3).map(|row| row.kind), Some(Kind::Song), "any case");
         // A song cut after its first 64 KiB is not one (the engine takes none).
         assert_eq!(classify("m", &vec![0u8; crate::song_text::PMD_HEAD_BYTES]), None);
-        for extension in ["dmf", "pmd", "pps", "imf"] {
+        for extension in ["pmd", "pps", "imf"] {
             assert!(ext_info(extension).is_none_or(|row| row.kind != Kind::Song), "{extension}");
             assert!(ext_rows(extension).all(|row| row.kind != Kind::Song), "{extension}");
         }
@@ -1012,7 +1016,7 @@ mod tests {
         assert_eq!(classify("dmp", b"MDMP\x93\xa7\x00\x00"), None);
         // `.muc`: MUCOM88's MML by its text, nothing by its name (the tests of song_text.rs hold the sniff).
         // Every shared row of a song is an extension the text is read for (a PMD song's, `.syx`, `.muc`, `.mdx`): `.bgm` has no words in it.
-        for row in SHARED.iter().map(|shared| &shared.row).filter(|row| row.kind == Kind::Song && row.ext != "bgm" && (row.ext == "opm" || !crate::song_text::VOICE_FILE_EXTENSIONS.contains(&row.ext))) {
+        for row in SHARED.iter().map(|shared| &shared.row).filter(|row| row.kind == Kind::Song && row.ext != "bgm" && (row.ext == "opm" || !crate::song_text::VOICE_FILE_EXTENSIONS.contains(&row.ext)) && row.ext != "fur" && row.ext != "dmf") {
             assert!(crate::song_text::reads_text(row.ext), "{row:?}");
         }
     }
