@@ -34,6 +34,7 @@ import ExternalServicesSection from './ExternalServicesSection';
 import BackendAccessFields from './BackendAccessFields';
 import DetachedMounts from './DetachedMounts';
 import AiBackendsSection from './AiBackends/AiBackendsSection';
+import ChatSettingsSection from './ChatSettings/ChatSettingsSection';
 import SelectMenu from '../common/SelectMenu';
 import type { SelectMenuOption } from '../common/SelectMenu';
 import styles from './UnifiedConfigForm.module.css';
@@ -815,6 +816,8 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       </div>
 
       <AiBackendsSection mode={mode} config={config} setConfig={setConfig} />
+
+      {mode === 'runtime' && <ChatSettingsSection config={config} setConfig={setConfig} />}
 
       <div className={styles.formSection}>
         <h3 className={styles.sectionTitle}>
