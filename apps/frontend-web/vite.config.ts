@@ -92,6 +92,27 @@ const ruffleCorsPlugin = (): Plugin => ({
   },
 })
 
+// The FM viewer's source bundle is offered as the very bytes of the Release
+// asset (fm-audio-source-offer-2026-11-21.md). Vite's static server labels a
+// `.gz` file `Content-Encoding: gzip`, so a browser unpacks it and saves a
+// plain tar under the `.tar.gz` name; Caddy's file_server (production) sends
+// it as `application/gzip`, and so does this.
+const fmSourceOfferPlugin = (): Plugin => ({
+  name: 'fm-source-offer',
+  configureServer(server) {
+    server.middlewares.use('/libs/fm-audio-sources.tar.gz', (_req, res, next) => {
+      const setHeader = res.setHeader.bind(res)
+      res.setHeader = (name, value) => {
+        const header = name.toLowerCase()
+        if (header === 'content-encoding') return res
+        return setHeader(name, header === 'content-type' ? 'application/gzip' : value)
+      }
+      setHeader('Content-Type', 'application/gzip')
+      next()
+    })
+  },
+})
+
 // The `.tsx` preview runs compiled user code in an opaque-origin sandbox
 // iframe, so the iframe cannot reach the app's own bundle and has to import
 // React itself. That import map used to point at esm.sh, which made the
@@ -464,7 +485,7 @@ export default defineConfig(({ mode }) => {
       // Matches tsconfig.app.json; Vite's default would down-level for nothing.
       target: 'es2022',
     },
-    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), mermaidFramePlugin(), chatSimulationPagesPlugin(), themeInitPlugin(), ruffleCorsPlugin(), browserPageHeadersPlugin(), spaPolicyMetaPlugin()],
+    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin(), mermaidFramePlugin(), chatSimulationPagesPlugin(), themeInitPlugin(), ruffleCorsPlugin(), fmSourceOfferPlugin(), browserPageHeadersPlugin(), spaPolicyMetaPlugin()],
     define: {
       // NODE_ENV first and explicitly: the blanket `process.env` replacement
       // below turns every other read into `({}).X`, and a library that checks

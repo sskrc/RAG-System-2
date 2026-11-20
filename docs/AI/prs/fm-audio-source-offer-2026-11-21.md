@@ -58,3 +58,7 @@
   `bundle.json`・通知・`mdx` の `inputs_digest` が前と違う。
 - 本番か dev で `curl -sI /libs/fm-audio-sources.tar.gz` を実際には流していない (束を置いた新しい setup が要る)。
 - `docs/fm-audio.md` の手順 3 (取ったソースの束での `build.sh` の再現) は今回も流していない。
+
+## dev (Vite) の Content-Encoding (2026-11-21 追記)
+
+dev に載せたら、Vite の静的配信が `.gz` に `Content-Encoding: gzip` を付け、ブラウザが展開して `.tar.gz` の名前で素の tar を保存する形になっていた (届くバイトが Release と違う)。`vite.config.ts` の `fmSourceOfferPlugin` で `application/gzip` にし、`Content-Encoding` を落とした。demo (本番の形・Caddy の file_server) は初めから `application/gzip` で、落としたものの sha256 が manifest と一致した。dev も直したあと `--compressed` で落として一致した。
