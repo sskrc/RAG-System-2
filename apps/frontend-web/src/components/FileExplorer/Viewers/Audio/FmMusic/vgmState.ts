@@ -15,7 +15,7 @@ export const VGM_HEADER = { flags: 1, loopCount: 2, framesLo: 3, framesHi: 4, fo
 /** Indexes of a voice's words (wrapper.cpp V_*). */
 export const VGM_VOICE = { level: 0, note: 1, flags: 2, chip: 3, inst: 4, channel: 5, tone: 6 } as const;
 
-export const VGM_FLAG = { loaded: 1, ended: 2 } as const;
+const VGM_FLAG = { loaded: 1, ended: 2 } as const;
 export const VGM_VOICE_FLAG = { sounded: 1, noKey: 2 } as const;
 
 /** The chips, in the numbers of the engine (song.h ChipType). */
