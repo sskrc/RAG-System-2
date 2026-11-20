@@ -1,14 +1,12 @@
-# Two crates: rag-core (core/: what the backend builds on) and this one, the
-# backend (architecture-review-workspace-2026-10-19.md). The crates it takes from
-# the other products are path dependencies on their Releases, which
-# scripts/assets-dist.py unpacks side by side under vendor/: AI-Router's ai-contract
-# and ai-router-client (ai-router-assets.manifest.json, vendor/ai-router-crates/) and
-# the chat's ai-host-contract (ai-chat-assets.manifest.json, vendor/ai-chat-crates/),
-# which names AI-Router's ai-contract by a path into the directory beside its own:
-# one ai-contract in the build (ai-assets-s2-rn12-2026-11-13.md). They are not
-# members of this workspace.
+# The crates: rag-core (core/: what the backend builds on), this one, the backend,
+# and the chat's four under chat/ (harness, contract, sandbox-broker, base),
+# moved back from the chat's repository (ai-chat-move-back-2026-11-20.md C1).
+# The crates it takes from AI-Router are path dependencies on its Release, which
+# scripts/assets-dist.py unpacks under vendor/ (ai-router-assets.manifest.json,
+# vendor/ai-router-crates/): ai-contract, ai-router-client and llm-wire, which the
+# chat's crates read too (one ai-contract in the build).
 [workspace]
-members = [".", "core"]
+members = [".", "core", "chat/harness", "chat/contract", "chat/sandbox-broker", "chat/base"]
 
 [workspace.package]
 # The system's version, which the sidebar shows with the commit build.rs reads
@@ -49,8 +47,12 @@ rag-core = { path = "core" }
 ai-contract = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/contract" }
 # What an app that hosts the chat reads and writes: its tools, the events, how a tool
 # fails, and the shapes the chat's screen reads of it (the status, the conversations).
-# The chat's crate, from ai-chat's Release (ai-assets-s2-rn12-2026-11-13.md).
-ai-host-contract = { path = "../../vendor/ai-chat-crates/ai-chat/apps/backend-rs/host-contract" }
+# The chat's crate, moved back into this repository (ai-chat-move-back-2026-11-20.md C1).
+ai-host-contract = { path = "chat/contract" }
+# The check of an address a connection may go to (`egress_proxy::is_public_address`):
+# the WISP door of the in-browser browser takes the chat's own, not a second copy
+# (browser-b1a-2026-11-20.md).
+ai-chat-base = { path = "chat/base" }
 # What AI-Router answers and how it is asked (ai-router-2026-11-01.md C1).
 ai-router-client = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/router/client" }
 fuser = { version = "0.14", default-features = false }

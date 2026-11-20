@@ -42,7 +42,7 @@ AI-Router の側の方針 (ファイルを持たない・ジョブの取り決�
 
 | 段 | 中身 | 依存 | 状態 |
 | --- | --- | --- | --- |
-| C1 | ソースだけ戻す: harness・host-contract・sandbox-broker・base を `apps/backend-rs/chat/` に (ai-chat の HEAD `9598738` = v0.5.2 から)。vendor の `ai-host-contract` を path に。`rust-mcp-sdk`・`toml` を lock に。番人 (layering・mutable_statics ほか) が当たるところは名簿に足すか直す (外さない)。`cargo check --workspace` | — | |
+| C1 | ソースだけ戻す: harness・host-contract・sandbox-broker・base を `apps/backend-rs/chat/` に (ai-chat の HEAD `9598738` = v0.5.2 から)。vendor の `ai-host-contract` を path に。`rust-mcp-sdk`・`toml` を lock に。番人 (layering・mutable_statics ほか) が当たるところは名簿に足すか直す (外さない)。`cargo check --workspace` | — | ✅ (prs/ai-chat-move-back-c1-2026-11-20.md) |
 | C2 | ターンのエンジンを fs の中へ: ai-chat の server の `turns/` (ループの呼び出し・道具・upstream・media・video・make3d・pictures・ytdlp・ports) を `src/ai_chat/` の下に。`services/chat_server` のクライアントをプロセスの中の呼び出しに替える。状態を `metadata.sql` に (J4)。設定 (`[turns]` の browser・yt_dlp・searxng ほか) は `common/settings.rs` の `settings!`。`ai_chat_url`・`ai_chat_token` の設定を消す。cargo test (ai_chat の分) | C1 | |
 | C3 | 画面: chat-ui と chat-types のソースを `apps/frontend-web/src/chat/` へ (J5)。`@sskrc/chat-ui`・`@sskrc/chat-types`・`@sskrc/chat-sdk` の依存と overrides を消す。tsc・vitest (chat の分) | C1 (C2 と並行可) | |
 | C4 | MCP・ツールの方針の設定を RAG-System の管理者の設定画面へ (J6) | C2, C3 | |
