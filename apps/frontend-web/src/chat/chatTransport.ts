@@ -12,6 +12,7 @@ import type {
 } from './chatSessionsApi';
 import type { ChatAttachmentPayload, PendingOperation, PermissionMode } from './chatTypes';
 import type { OperationFollowUp } from './operationFollowUp';
+import type { BrowserCallAnswer } from './browser/browserRelay';
 
 /**
  * What the chat asks of the server behind it (ai-router-2026-11-01.md, F3).
@@ -114,6 +115,13 @@ export interface ChatTransport {
     followTurn(sessionId: string, signal?: AbortSignal): Promise<ChatEventBody | 'idle'>;
     /** Stop the caller's running turn in a conversation. Rejects when none was running or the request failed. */
     stopTurn(sessionId: string): Promise<void>;
+    /**
+     * A call of a `browser_*` tool the turn put to this tab (`browser_call`): take it to run it.
+     * False when another tab has it (or it is over): this tab runs nothing.
+     */
+    claimBrowserCall(sessionId: string, callId: string): Promise<boolean>;
+    /** What the page answered the call this tab claimed. */
+    answerBrowserCall(sessionId: string, callId: string, answer: BrowserCallAnswer): Promise<void>;
     /** Run the operation of an approval card; the answer is the server's, as it came. */
     executeOperation(operation: PendingOperation): Promise<Record<string, unknown>>;
 

@@ -424,6 +424,11 @@
         "runCode": {
             "source": "Code that ran"
         },
+        "browser": {
+            "open": "Open the browser",
+            "openHint": "The browser runs in a page of its own. Keep it open while the chat uses it.",
+            "insecure": "This page is not on a secure connection (http), so the browser cannot run. Open it over https or on localhost."
+        },
         "browserPanel": {
             "title": "Browser screen",
             "button": "Browser",

@@ -9,10 +9,10 @@ import styles from './ChatSettingsSection.module.css';
 type Keys<V> = { [K in keyof UnifiedConfig]: UnifiedConfig[K] extends V ? K : never }[keyof UnifiedConfig] & `ai_chat_${string}`;
 
 /** The built-in tools a switch turns on or off. */
-const TOOLS: Keys<boolean>[] = ['ai_chat_code_sandbox', 'ai_chat_http_request', 'ai_chat_yt_dlp', 'ai_chat_web_search'];
+const TOOLS: Keys<boolean>[] = ['ai_chat_code_sandbox', 'ai_chat_http_request', 'ai_chat_yt_dlp', 'ai_chat_web_search', 'ai_chat_browser'];
 
 const TEXTS: Keys<string>[] = [
-    'ai_chat_http_allow_hosts', 'ai_chat_browser_cdp_url', 'ai_chat_yt_dlp_program', 'ai_chat_searxng_url',
+    'ai_chat_http_allow_hosts', 'ai_chat_yt_dlp_program', 'ai_chat_searxng_url',
     'ai_chat_searxng_user_agent', 'ai_chat_sandbox_broker',
 ];
 

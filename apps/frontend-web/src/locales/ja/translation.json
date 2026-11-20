@@ -2824,7 +2824,7 @@
                 "ai_chat_yt_dlp": "動画のダウンロード (yt-dlp)",
                 "ai_chat_web_search": "Web 検索",
                 "ai_chat_http_allow_hosts": "http_request が届くホスト (空: 公開ホストすべて)",
-                "ai_chat_browser_cdp_url": "ブラウザのツール: CDP のアドレス",
+                "ai_chat_browser": "ブラウザ (browser_*。利用者のブラウザで開く)",
                 "ai_chat_yt_dlp_program": "yt-dlp のプログラム (絶対パス)",
                 "ai_chat_searxng_url": "SearXNG の URL",
                 "ai_chat_searxng_user_agent": "SearXNG のユーザーエージェント",

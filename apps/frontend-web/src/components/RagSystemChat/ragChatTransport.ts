@@ -120,6 +120,25 @@ export const ragChatTransport: ChatTransport = {
         });
     }),
 
+    claimBrowserCall: (sessionId, callId) => told(async () => {
+        try {
+            await apiFetch(apiUrl(routes.aiChatBrowserCallClaim, { session_id: sessionId, call_id: callId }), { method: 'POST' });
+            return true;
+        } catch (error) {
+            // Taken by another tab, or over: this tab runs nothing.
+            if (error instanceof ApiError && (error.status === 404 || error.status === 409)) return false;
+            throw error;
+        }
+    }),
+
+    answerBrowserCall: (sessionId, callId, answer) => told(async () => {
+        await apiFetch(apiUrl(routes.aiChatBrowserCallResult, { session_id: sessionId, call_id: callId }), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(answer),
+        });
+    }),
+
     executeOperation: (operation) => told(async () => {
         const response = await apiClient.post<Record<string, unknown>>(apiUrl(routes.aiOperationsExecute), { operation });
         return response.data;

@@ -2824,7 +2824,7 @@
                 "ai_chat_yt_dlp": "Video download (yt-dlp)",
                 "ai_chat_web_search": "Web search",
                 "ai_chat_http_allow_hosts": "Hosts http_request may reach (empty: any public host)",
-                "ai_chat_browser_cdp_url": "Browser tool: CDP address",
+                "ai_chat_browser": "Browser (browser_*, opened in the user's own browser)",
                 "ai_chat_yt_dlp_program": "yt-dlp program (absolute path)",
                 "ai_chat_searxng_url": "SearXNG URL",
                 "ai_chat_searxng_user_agent": "SearXNG user agent",

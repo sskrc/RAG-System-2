@@ -176,10 +176,10 @@ ai_chat_http_request: boolean,
  */
 ai_chat_http_allow_hosts: string, 
 /**
- * A Chrome DevTools endpoint (`http://127.0.0.1:9222` or `ws://...`) for
- * the `browser_*` tools that run on this machine; empty is none.
+ * Whether the chat offers the `browser_*` tools: the user's own browser
+ * runs the page (`/browser.html`), so nothing here runs a browser.
  */
-ai_chat_browser_cdp_url: string, 
+ai_chat_browser: boolean, 
 /**
  * How long a turn waits for the app's own tool (the files') to answer.
  */
@@ -436,7 +436,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_code_sandbox": false,
   "ai_chat_http_request": false,
   "ai_chat_http_allow_hosts": "",
-  "ai_chat_browser_cdp_url": "",
+  "ai_chat_browser": true,
   "ai_chat_host_call_seconds": 600,
   "ai_chat_parallel_reads": 4,
   "ai_chat_parallel_subagents": 4,

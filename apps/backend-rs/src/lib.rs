@@ -95,7 +95,7 @@ mod chat_files_of_the_server {
     use crate::common::source_scan::rust_sources;
 
     const FILES: &[&str] = &[
-        "attachments", "chat_cards", "chat_files", "chat_line", "chat_screen", "chat_turn", "chat_turn_files", "config", "context", "deployment_env", "edit_match", "fs_helpers", "fs_host", "grep_tool", "host_schema", "image_copy", "interrupted", "live_turns", "media_kind", "mod", "operations", "persistence", "provider", "rag_search", "router_user", "router_vision", "runtime", "safety", "save_files", "server_ports", "status_payload", "text_diff", "tools", "turn_context", "uploads", "util", "voice",
+        "attachments", "browser_host", "chat_cards", "chat_files", "chat_line", "chat_screen", "chat_turn", "chat_turn_files", "config", "context", "deployment_env", "edit_match", "fs_helpers", "fs_host", "grep_tool", "host_schema", "image_copy", "interrupted", "live_turns", "media_kind", "mod", "operations", "persistence", "provider", "rag_search", "router_user", "router_vision", "runtime", "safety", "save_files", "server_ports", "status_payload", "text_diff", "tools", "turn_context", "uploads", "util", "voice",
     ];
 
     #[test]

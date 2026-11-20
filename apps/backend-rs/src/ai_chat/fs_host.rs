@@ -942,10 +942,24 @@ impl HostTools for FsHost {
 
     fn tools(&self) -> Vec<HostToolSpec> {
         let settings = self.state.settings.current();
-        FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&settings).is_none()).map(FileTool::host_spec).collect()
+        let files = FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&settings).is_none()).map(FileTool::host_spec);
+        let browser = BrowserTool::ALL.iter().copied().filter(|tool| tool.refusal(&settings).is_none()).map(BrowserTool::host_spec);
+        files.chain(browser).collect()
     }
 
     async fn call(&self, call: HostToolCall) -> HostToolOutcome {
+        // The browser's tools run on the screen (`OurHost::on_screen`): here is only their card, and
+        // the click on it.
+        if let Some(tool) = BrowserTool::named(&call.name) {
+            if let Some(refused) = tool.refusal(&self.state.settings.current()) {
+                return answer_of_error(refused);
+            }
+            return match (call.phase, tool.changes()) {
+                (HostPhase::Execute, true) if call.operation_ref.is_some() => browser_host::approval_noted(tool),
+                (HostPhase::Preview, true) => browser_host::card_of(tool, &call),
+                _ => HostToolOutcome::failed(format!("{} は、ターンの中で画面のブラウザに頼んで動かします", call.name), false),
+            };
+        }
         let Some(tool) = FileTool::named(&call.name) else {
             return HostToolOutcome::failed(format!("Unknown tool: {}", call.name), false);
         };
@@ -1082,7 +1096,8 @@ mod tests {
         assert!(host.in_process());
         let specs = host.tools();
         let names = specs.iter().map(|spec| spec.name.as_str()).collect::<Vec<_>>();
-        let expected = FileTool::ALL.iter().map(|tool| tool.name()).collect::<Vec<_>>();
+        // The files' tools, then the browser's (which the user's own tab runs).
+        let expected = FileTool::ALL.iter().map(|tool| tool.name()).chain(BrowserTool::ALL.iter().map(|tool| tool.name())).collect::<Vec<_>>();
         assert_eq!(names, expected);
         let fact = |name: &str| {
             let spec = specs.iter().find(|spec| spec.name == name).unwrap();
@@ -1094,6 +1109,9 @@ mod tests {
         assert_eq!(fact("move_file"), (HostApproval::Always, false, true, false));
         assert_eq!(fact("save_chat_files"), (HostApproval::Always, false, true, true));
         assert_eq!(fact("present_files"), (HostApproval::None, false, false, false));
+        assert_eq!(fact("browser_navigate"), (HostApproval::None, false, false, true));
+        assert_eq!(fact("browser_click"), (HostApproval::Always, false, true, true), "a click on a page asks first");
+        assert_eq!(fact("browser_type"), (HostApproval::Always, false, true, true));
         // Every schema is the row's own.
         assert!(specs.iter().all(|spec| spec.input_schema["type"] == "object" && !spec.description.is_empty()));
         // A task's child is given the files' tools by what they do: the reads

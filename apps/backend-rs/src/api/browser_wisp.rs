@@ -450,6 +450,7 @@ pub async fn connect(
     WispCaller(uid): WispCaller,
     State(state): State<Arc<ApiState>>,
     axum::Extension(holdings): axum::Extension<Arc<Holdings>>,
+    binding: Option<axum::Extension<crate::services::sessions::SessionBinding>>,
     ws: WebSocketUpgrade,
 ) -> Response {
     let Some(lease) = holdings.connect(uid) else {
@@ -460,10 +461,26 @@ pub async fn connect(
     let stream_limit = settings.browser_wisp_streams_per_user as usize;
     ws.max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
-        .on_upgrade(move |socket| serve(socket, uid, policy, holdings, stream_limit, lease))
+        .on_upgrade(move |socket| {
+            // It closes when the login it was opened with ends, as an editing socket does (SC-26):
+            // a logout used to leave the browser's network open.
+            let ended: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> = match binding {
+                Some(axum::Extension(binding)) => Box::pin(crate::services::sessions::session_ended(state.app.clone(), binding)),
+                None => Box::pin(std::future::pending()),
+            };
+            serve(socket, uid, policy, holdings, stream_limit, lease, ended)
+        })
 }
 
-async fn serve(socket: WebSocket, uid: u32, policy: Policy, holdings: Arc<Holdings>, stream_limit: usize, lease: Lease) {
+async fn serve(
+    socket: WebSocket,
+    uid: u32,
+    policy: Policy,
+    holdings: Arc<Holdings>,
+    stream_limit: usize,
+    lease: Lease,
+    ended: impl std::future::Future<Output = ()>,
+) {
     use futures::{SinkExt, StreamExt};
     let (mut sink, mut source) = socket.split();
     let (in_tx, in_rx) = mpsc::channel::<Vec<u8>>(STREAM_BUFFER);
@@ -494,6 +511,7 @@ async fn serve(socket: WebSocket, uid: u32, policy: Policy, holdings: Arc<Holdin
     tokio::select! {
         () = reader => {}
         () = writer => {}
+        () = ended => {}
     }
     session.abort();
     drop(lease);

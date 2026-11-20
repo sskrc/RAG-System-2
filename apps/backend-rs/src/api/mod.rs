@@ -633,6 +633,16 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/sessions/:session_id/attachments/:attachment_id",
             get(ai_chat::get_attachment),
         )
+        // The browser's tools run on the user's tab: it claims a call, then answers it
+        // (browser-b1b-2026-11-20.md).
+        .route(
+            "/api/fs/ai/chat/sessions/:session_id/browser-calls/:call_id/claim",
+            post(ai_chat::claim_browser_call),
+        )
+        .route(
+            "/api/fs/ai/chat/sessions/:session_id/browser-calls/:call_id/result",
+            post(ai_chat::answer_browser_call).layer(DefaultBodyLimit::max(crate::ai_chat::ANSWER_BODY_LIMIT)),
+        )
         // A file of a conversation into a folder the user chose.
         .route(
             "/api/fs/ai/chat/sessions/:session_id/attachments/:attachment_id/save",

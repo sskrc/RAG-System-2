@@ -27,8 +27,6 @@ pub struct TurnSettings {
     pub ai_chat_http_allow_hosts: String,
     pub ai_chat_max_parallel_reads: u64,
     pub ai_chat_max_parallel_subagents: u64,
-    /// Optional Chrome DevTools Protocol (CDP) HTTP/WS endpoint for `browser_*`.
-    pub browser_cdp_url: Option<String>,
 }
 
 impl Default for TurnSettings {
@@ -42,7 +40,6 @@ impl Default for TurnSettings {
             ai_chat_http_allow_hosts: String::new(),
             ai_chat_max_parallel_reads: 4,
             ai_chat_max_parallel_subagents: 4,
-            browser_cdp_url: None,
         }
     }
 }
@@ -59,7 +56,6 @@ pub struct TurnSettingsLayer {
     pub ai_chat_http_allow_hosts: Option<String>,
     pub ai_chat_max_parallel_reads: Option<u64>,
     pub ai_chat_max_parallel_subagents: Option<u64>,
-    pub browser_cdp_url: Option<String>,
 }
 
 impl TurnSettingsLayer {
@@ -75,7 +71,6 @@ impl TurnSettingsLayer {
             ai_chat_http_allow_hosts: self.ai_chat_http_allow_hosts.clone().unwrap_or(base.ai_chat_http_allow_hosts),
             ai_chat_max_parallel_reads: self.ai_chat_max_parallel_reads.unwrap_or(base.ai_chat_max_parallel_reads),
             ai_chat_max_parallel_subagents: self.ai_chat_max_parallel_subagents.unwrap_or(base.ai_chat_max_parallel_subagents),
-            browser_cdp_url: self.browser_cdp_url.clone().or(base.browser_cdp_url),
         }
     }
 }

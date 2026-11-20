@@ -16,8 +16,6 @@ pub struct ChatState {
     pub trace: TraceLog,
     /// The MCP servers as discovered.
     pub mcp: Arc<McpHost>,
-    /// Session-scoped CDP browser tabs (`browser_*` tools).
-    pub browser: Arc<BrowserPool>,
     /// The apps that gave a turn tools, which run the cards of those tools
     /// when they are approved.
     pub hosts: HostRegistry,
@@ -30,7 +28,7 @@ impl ChatState {
     /// The state of a loop on the machine `deployment` describes. The MCP
     /// connections are new; `with_mcp` shares some.
     pub fn new(deployment: Arc<dyn Deployment>) -> Self {
-        Self { operation_runs: Arc::default(), trace: TraceLog::new(deployment.clone()), mcp: Arc::new(McpHost::new(deployment.clone())), browser: Arc::default(), hosts: HostRegistry::default(), deployment }
+        Self { operation_runs: Arc::default(), trace: TraceLog::new(deployment.clone()), mcp: Arc::new(McpHost::new(deployment.clone())), hosts: HostRegistry::default(), deployment }
     }
 
     /// The same, over MCP connections that already exist (a router shares them

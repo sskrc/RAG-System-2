@@ -73,27 +73,6 @@ pub mod defs {
     pub fn update_simulation(_: &Offer) -> ToolDef {
         update_simulation_tool_definition()
     }
-    pub fn browser_navigate(_: &Offer) -> ToolDef {
-        browser_navigate_definition()
-    }
-    pub fn browser_snapshot(_: &Offer) -> ToolDef {
-        browser_snapshot_definition()
-    }
-    pub fn browser_click(_: &Offer) -> ToolDef {
-        browser_click_definition()
-    }
-    pub fn browser_type(_: &Offer) -> ToolDef {
-        browser_type_definition()
-    }
-    pub fn browser_scroll(_: &Offer) -> ToolDef {
-        browser_scroll_definition()
-    }
-    pub fn browser_screenshot(_: &Offer) -> ToolDef {
-        browser_screenshot_definition()
-    }
-    pub fn browser_preview_html(_: &Offer) -> ToolDef {
-        browser_preview_html_definition()
-    }
 
     pub fn tool_search(_: &Offer) -> ToolDef {
         tool_def(

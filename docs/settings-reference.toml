@@ -366,8 +366,8 @@
 ## 何かを読んだあとでも確認なしで読める http_request の行き先。名前と、2 ラベル以上の *.名前 をカンマか空白で区切る
 #AI_CHAT_HTTP_ALLOW_HOSTS = ""
 
-## この機械で動く Chrome の DevTools の口 (http://127.0.0.1:9222 か ws://...)。チャットの browser_* ツールが使う。空ならなし
-#AI_CHAT_BROWSER_CDP_URL = ""
+## チャットの browser_* ツール (利用者のブラウザの中で動く firefox-wasm のページを開いて操作する) を出すか。サーバーは何も動かさない
+#AI_CHAT_BROWSER = true
 
 ## チャットのターンが、アプリ側のツール (ファイルのツール) の答えを待つ秒数
 #AI_CHAT_HOST_CALL_SECONDS = "600"

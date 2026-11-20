@@ -38,6 +38,8 @@ export const unsupportedTransport = (overrides: Partial<ChatTransport> = {}): Ch
     startTurn: refused,
     followTurn: refused,
     stopTurn: refused,
+    claimBrowserCall: () => Promise.resolve(false),
+    answerBrowserCall: refused,
     executeOperation: refused,
     attachmentUrl: nowhere,
     fileUrl: unsupported,

@@ -55,7 +55,7 @@ AI-Router の側の方針 (ファイルを持たない・ジョブの取り決�
 | C10 | 音声のストリーミングの再生と部分結果 (J13) | C8 | ✅ (prs/audio-streaming-ui-2026-11-20.md。読み上げは WAV の頭を見てから流す・片ごとの先読みを保った Web Audio・声の入力は SSE で部分結果。道具の `speak` は `speech()` のまま) |
 | B0 | firefox-wasm の試作 (J11) | — | ✅ 2026-11-20 (5 項目すべて通った。`firefox-wasm-spike-2026-11-20.md`、`7e663eb7`。gecko.js の tarball だけで足りる・env 無しの `evalChrome` はページの中で評価される) |
 | B1a | ブラウザの土台: 資産 (`assets-dist.py` で gecko.js の tarball を sha256 で固定)・`/browser.html` (COOP/COEP はこのページだけ)・BroadcastChannel の取り次ぎ・WISP の口 | B0 | ✅ 2026-11-20 (`browser-b1a-2026-11-20.md`。headless Chrome の通しと、wisp-js の client での口の通しが通った。fs 本体を起動しての通しは未) |
-| B1b | 道具 7 つを画面で実行する配線とカード (「ブラウザを開く」) | B1a, C2, C3 | |
+| B1b | 道具 7 つを画面で実行する配線とカード (「ブラウザを開く」) | B1a, C2, C3 | ✅ 2026-11-20 (`browser-b1b-2026-11-20.md`。HostTools の 1 つにして、画面が取って答える。試験は通ったが、本物の fs と gecko.js をつないだ実ブラウザの通しは未。`setup/host/10-settings.sh` の 1 行は C7 待ち) |
 | C11 | `ai-chat-base` と rag-core の重複を寄せる (J3) | C2 | |
 | C12 | 文書: `CLAUDE.md` の「AI との境目」・`docs/AI_Chat.md`・`docs/ai-features.md`・`docs/setup.md`。ai-chat の方針の残りの扱い (J15) | C2〜 ✅ (prs/ai-chat-move-back-c12-2026-11-20.md。残りは ai-chat-leftovers-2026-11-20.md) |
 | C13 | dev に載せる (DB の作り直し 1 回)・`/system/services` から ai-chat の行が消える | C7, C8 | |

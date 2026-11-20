@@ -111,6 +111,7 @@ struct ChatAttachmentContext {
 }
 
 mod attachments;
+mod browser_host;
 mod chat_cards;
 mod chat_files;
 mod chat_line;
@@ -156,6 +157,8 @@ mod util;
 mod voice;
 
 use attachments::*;
+use browser_host::{BrowserTool, BrowserLink};
+pub(crate) use browser_host::{CallRefusal, ScreenAnswer, ANSWER_BODY_LIMIT};
 use config::*;
 pub use context::{ServerChat, ServerState};
 use edit_match::*;

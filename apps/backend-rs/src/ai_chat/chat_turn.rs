@@ -70,6 +70,11 @@ pub(super) fn app_rules(offered: &[HostToolSpec]) -> AppRules {
             rules.rules.extend(facts.guide.iter().map(|line| line.to_string()));
         }
     }
+    for tool in BrowserTool::ALL {
+        if offered.iter().any(|offer| offer.name == tool.name()) {
+            rules.rules.extend(tool.guide().iter().map(|line| line.to_string()));
+        }
+    }
     rules
 }
 
@@ -237,24 +242,35 @@ impl Issued {
 
 /// The files' tools, asked for one call by the chat server.
 #[derive(Clone)]
-struct OurHost {
-    state: ServerChat,
-    uid: u32,
+pub(super) struct OurHost {
+    pub(super) state: ServerChat,
+    pub(super) uid: u32,
     /// The user's line: a tool that hands a file to the conversation puts it in
     /// the chat server's store as the turn's holder.
     line: UserLine,
     /// The turn's rows, once they are opened (the calls come after).
-    turn: Arc<StdMutex<Option<TurnRecord>>>,
+    pub(super) turn: Arc<StdMutex<Option<TurnRecord>>>,
     /// The row that answers, once the chat server has said (`turn_started`).
-    row: Arc<StdMutex<Option<String>>>,
+    pub(super) row: Arc<StdMutex<Option<String>>>,
     language: language::Language,
     selected_parent_path: String,
     notes: PreviewNotes,
     issued: Issued,
+    /// Where the browser's tools go: the screen, which runs them (`browser_host.rs`).
+    pub(super) browser: Option<BrowserLink>,
 }
 
 impl OurHost {
     async fn answer(&self, call: HostToolCall) -> HostToolOutcome {
+        // The browser's tools run on the screen. What a click on a card pinned is checked as the
+        // files' are, but nothing was run by the click: the run is here.
+        if let Some(tool) = BrowserTool::named(&call.name).filter(|_| call.phase == HostPhase::Execute) {
+            if tool.changes() && call.operation_ref.is_some() && !self.issued.take(&call) {
+                tracing::warn!(tool = call.name, "AI chat: an execute named an operation this turn did not issue: it is not run");
+                return HostToolOutcome::failed("この操作は、このターンが出した確認待ちの操作ではありません。もう一度依頼して、確認待ちの操作を作り直してください。", false);
+            }
+            return self.on_screen(tool, call).await;
+        }
         // The card was run by its click: the chat server's `Execute` gets what it said.
         if call.phase == HostPhase::Execute {
             if let Some(ran) = call.operation_ref.as_deref().and_then(|reference| super::chat_cards::take_ran(&self.state, self.uid, reference)) {
@@ -717,7 +733,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         tx: &tx,
         control: &control,
         session_id: session_id.as_deref(),
-        host: OurHost { state: state.clone(), uid, line: line.clone(), turn: opening.record.clone(), row: Arc::default(), language, selected_parent_path, notes: PreviewNotes::default(), issued },
+        host: OurHost { state: state.clone(), uid, line: line.clone(), turn: opening.record.clone(), row: Arc::default(), language, selected_parent_path, notes: PreviewNotes::default(), issued, browser: Some(BrowserLink { tx: tx.clone(), session_id: session_id.clone(), stop: control.stop.clone() }) },
     };
     let read = reading.read(stream, &opening).await;
     if let Some(turn_id) = turn_id.as_deref() {

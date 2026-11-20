@@ -78,7 +78,6 @@ pub fn turn_settings(config: &TurnsConfig, runs_code: bool, policy: &Policy, row
         ai_chat_max_parallel_subagents: config.parallel_subagents.clamp(1, 8),
         // What `ApprovalPolicy` reads for `approval_mode: full`: the token's.
         ai_chat_full_access_enabled: policy.skip_confirmation,
-        browser_cdp_url: config.browser_cdp_url.clone(),
     }
 }
 

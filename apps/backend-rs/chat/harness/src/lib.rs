@@ -59,7 +59,6 @@ pub mod agent_step;
 pub mod approval;
 pub mod args;
 pub mod ask_user;
-pub mod browser;
 pub mod chat_lookup;
 pub mod code_sandbox;
 #[cfg(test)]
@@ -99,7 +98,6 @@ pub use language::*;
 pub use limits::*;
 pub use ports::*;
 pub use agent_step::*;
-pub use browser::*;
 pub use approval::*;
 pub use args::*;
 pub use ask_user::*;

@@ -134,7 +134,12 @@ state?: string,
 /**
  * How many jobs are before a queued one.
  */
-ahead?: number, } | { "type": "session", session_id: string, user_seq?: number, assistant_seq?: number, 
+ahead?: number, } | { "type": "browser_call", call_id: string, session_id: string, tool: string, 
+/**
+ * What the page is asked: `navigate`, `snapshot`, `click`, `type`, `scroll`,
+ * `screenshot` or `preview_html`.
+ */
+op: string, arg: unknown, } | { "type": "session", session_id: string, user_seq?: number, assistant_seq?: number, 
 /**
  * The row that answers.
  */

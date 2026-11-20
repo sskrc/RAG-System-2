@@ -6,6 +6,7 @@ import useFrameBatchedState from './useFrameBatchedState';
 import { randomUUID } from './ui/randomId';
 import type { ChatAttachment, ChatAttachmentPayload, ContextUsage, Message, ToolTraceItem } from './chatTypes';
 import { attachmentUrlsOf } from './attachmentUrls';
+import { runBrowserCall } from './browser/browserRelay';
 import { attachmentPayloads, sentAttachments } from './chatAttachments';
 import {
     appendDraftToken,
@@ -173,6 +174,11 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
 
     const applyStreamPayload = (event: ScreenEvent, answerRef: { current: StreamedAnswer }) => {
         switch (event.type) {
+            case 'browser_call':
+                // A call of a `browser_*` tool the server puts to this tab: it is run here
+                // and answered, and draws nothing of its own.
+                void runBrowserCall(transport, event).catch((error) => console.warn('browser call failed', error));
+                return;
             case 'todo': {
                 const items = todoItemsFromPayload(event.items);
                 updateLastAssistantMessage((message) => ({ ...message, todos: items }));

@@ -12,17 +12,18 @@
  * props.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AudioLines, Bot, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, FilePen, FileText, FileVideo, FolderInput, Globe, Layers, ListChecks, Loader2, MessageCircleQuestion, Plug, Sparkles, Wrench, type LucideIcon } from 'lucide-react';
 import ChatMarkdown from './ui/markdown/ChatMarkdown';
 import { useChatPictures } from './chatImagePolicy';
 import { safeLink } from './safeLink';
 import { useChatTransport } from './chatTransport';
-import { useAttachmentUrls, type AttachmentUrl } from './attachmentUrls';
+import { ChatSessionIdContext, useAttachmentUrls, type AttachmentUrl } from './attachmentUrls';
 import ZoomableImage from './ui/ZoomableImage';
 import SimulationCard from './SimulationCard';
 import BrowserScreenCard from './BrowserScreenCard';
+import { BrowserOpenButton } from './BrowserOpenButton';
 import { browserScreenOfTrace } from './browserScreens';
 import { CodeBlock } from './CodeBlock';
 import MessageAttachments from './MessageAttachments';
@@ -169,6 +170,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
     const panels = useOpenPanels();
     const transport = useChatTransport();
     const urls = useAttachmentUrls();
+    const sessionId = useContext(ChatSessionIdContext);
     const pictures = useChatPictures();
     const { tools, jobs: followsJobs } = useChatHost();
     const [failedSearchSrcs, setFailedSearchSrcs] = useState<Set<string>>(() => new Set());
@@ -648,6 +650,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                 {error && (
                     <div className={open ? styles.callErrorWhole : styles.callError}>{error}</div>
                 )}
+                {error && trace.tool.startsWith('browser_') && <BrowserOpenButton sessionId={sessionId} failure={error} />}
                 {operation === 'rejected' && (
                     <div className={styles.callNote}><span>{t('chat.operations.rejected')}</span></div>
                 )}

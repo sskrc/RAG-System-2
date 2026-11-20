@@ -57,15 +57,6 @@ pub async fn dispatch_tool(
         Tool::HttpRequest => Ok(run_http_request(state, &call.arguments, &call.id, step).await?),
         Tool::CreateSimulation => create_simulation_impl(state, call, step, turn).await,
         Tool::UpdateSimulation => update_simulation_impl(state, uid, call, step, turn).await,
-        Tool::BrowserNavigate => run_browser_navigate(state, call, step, turn).await,
-        Tool::BrowserSnapshot => run_browser_snapshot(state, call, step, turn).await,
-        Tool::BrowserClick | Tool::BrowserType => {
-            let session_key = turn.map(|t| t.session_id.as_str()).unwrap_or("ephemeral");
-            build_browser_pending(call, step, session_key)
-        }
-        Tool::BrowserScroll => run_browser_scroll(state, call, step, turn).await,
-        Tool::BrowserScreenshot => run_browser_screenshot(state, call, step, turn).await,
-        Tool::BrowserPreviewHtml => run_browser_preview_html(state, uid, call, step, turn).await,
         // The turn's own tools run in its loop (`AgentLoop`).
         Tool::TodoWrite | Tool::AskUser | Tool::Task | Tool::SearchTools => Err(ToolError::final_error(format!("{} is the conversation's own tool", tool.name()))),
     }
@@ -146,7 +137,6 @@ async fn execute_card(state: &ChatContext, uid: u32, operation: &Value, turn: Op
         return match tool {
             Tool::WebSearch => unless_turn_stopped(async { Ok(execute_web_search_operation_in(state, operation, turn).await?) }).await,
             Tool::HttpRequest => unless_turn_stopped(async { Ok(execute_http_request_operation(state, operation).await?) }).await,
-            Tool::BrowserClick | Tool::BrowserType => unless_turn_stopped(execute_browser_operation(state, operation, turn)).await,
             // The tools whose calls are not cards.
             Tool::RunCode
             | Tool::TodoWrite
@@ -154,12 +144,7 @@ async fn execute_card(state: &ChatContext, uid: u32, operation: &Value, turn: Op
             | Tool::Task
             | Tool::SearchTools
             | Tool::CreateSimulation
-            | Tool::UpdateSimulation
-            | Tool::BrowserNavigate
-            | Tool::BrowserSnapshot
-            | Tool::BrowserScroll
-            | Tool::BrowserScreenshot
-            | Tool::BrowserPreviewHtml => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),
+            | Tool::UpdateSimulation => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),
         };
     }
     match kind {

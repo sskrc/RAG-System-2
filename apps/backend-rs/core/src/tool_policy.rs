@@ -31,16 +31,19 @@ pub enum AppToolClass {
     Files,
     /// The photo library's search.
     Photos,
+    /// The browser the user's own tab runs (`browser_*`).
+    Browser,
 }
 
 impl AppToolClass {
-    pub const ALL: [AppToolClass; 2] = [Self::Files, Self::Photos];
+    pub const ALL: [AppToolClass; 3] = [Self::Files, Self::Photos, Self::Browser];
 
     /// The name the policy writes.
     pub fn key(self) -> &'static str {
         match self {
             Self::Files => "app:files",
             Self::Photos => "app:photos",
+            Self::Browser => "app:browser",
         }
     }
 }

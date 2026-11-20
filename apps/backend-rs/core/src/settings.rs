@@ -602,9 +602,9 @@ settings! {
     /// was read (names, and `*.name` of two labels or more), separated by a
     /// comma or a space.
     ai_chat_http_allow_hosts: String = String::new(), env("AI_CHAT_HTTP_ALLOW_HOSTS"), [];
-    /// A Chrome DevTools endpoint (`http://127.0.0.1:9222` or `ws://...`) for
-    /// the `browser_*` tools that run on this machine; empty is none.
-    ai_chat_browser_cdp_url: String = String::new(), env("AI_CHAT_BROWSER_CDP_URL"), [];
+    /// Whether the chat offers the `browser_*` tools: the user's own browser
+    /// runs the page (`/browser.html`), so nothing here runs a browser.
+    ai_chat_browser: bool = true, env("AI_CHAT_BROWSER"), [];
     /// How long a turn waits for the app's own tool (the files') to answer.
     ai_chat_host_call_seconds: u64 = 600, env("AI_CHAT_HOST_CALL_SECONDS"), [], check(|value| at_least(*value, 1));
     /// How many read tools one reply of the model runs at once (1 to 16), and

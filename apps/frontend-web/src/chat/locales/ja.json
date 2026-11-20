@@ -424,6 +424,11 @@
         "runCode": {
             "source": "実行したコード"
         },
+        "browser": {
+            "open": "ブラウザを開く",
+            "openHint": "ブラウザは、いまの画面とは別のページで動きます。開いたままにしておいてください。",
+            "insecure": "この画面は暗号化されていない接続 (http) なので、ブラウザは使えません。https か localhost で開いてください。"
+        },
         "browserPanel": {
             "title": "ブラウザ画面",
             "button": "ブラウザ",
