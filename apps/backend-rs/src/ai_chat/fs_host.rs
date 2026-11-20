@@ -943,7 +943,10 @@ impl HostTools for FsHost {
     fn tools(&self) -> Vec<HostToolSpec> {
         let settings = self.state.settings.current();
         let files = FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&settings).is_none()).map(FileTool::host_spec);
-        let browser = BrowserTool::ALL.iter().copied().filter(|tool| tool.refusal(&settings).is_none()).map(BrowserTool::host_spec);
+        // Without a sign-in the WISP door is shut (`api/browser_wisp.rs`): a browser tool would
+        // only fail, so it is not offered.
+        let wisp_open = !self.state.app.admins.auth().is_operator(self.uid);
+        let browser = BrowserTool::ALL.iter().copied().filter(|tool| wisp_open && tool.refusal(&settings).is_none()).map(BrowserTool::host_spec);
         files.chain(browser).collect()
     }
 
@@ -1084,6 +1087,18 @@ mod tests {
             HostToolOutcome::Done { data: Some(data), .. } => data,
             other => panic!("an answer with fields was expected: {other:?}"),
         }
+    }
+
+    /// With no sign-in the browser's tools are not offered (the WISP door is shut there).
+    #[test]
+    fn the_browser_tools_are_not_offered_without_a_sign_in() {
+        let state = test_chat();
+        let operator = crate::common::no_auth::uid();
+        let has_browser = |host: &FsHost| host.tools().iter().any(|spec| spec.name.starts_with("browser_"));
+        assert!(has_browser(&FsHost::for_card(&state, BOB)));
+        state.app.admins.auth().set_disabled(true);
+        assert!(!has_browser(&FsHost::for_card(&state, operator)), "no-auth operator");
+        assert!(has_browser(&FsHost::for_card(&state, BOB)), "another uid is still a user");
     }
 
     /// The app offers the files' tools with what the loop asks of a tool: a

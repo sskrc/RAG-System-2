@@ -426,6 +426,9 @@ impl OurHost {
         if let Some(refused) = tool.refusal(&self.state.settings.current()) {
             return answer_of_error(refused);
         }
+        if self.state.app.admins.auth().is_operator(self.uid) {
+            return failed("ブラウザは、ログインしていない構成では使えません (ネットワークの口が閉じています)", false);
+        }
         let Some(link) = self.browser.as_ref() else {
             return failed("この画面にはブラウザをつなげません", false);
         };

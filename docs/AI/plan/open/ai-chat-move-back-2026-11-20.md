@@ -10,9 +10,9 @@
 - OpenAI 互換の Chat Completions API は維持する。UVR など AI-Router を使うものも維持する。
 
 事実 (調査):
-- [ai-chat-move-back-inventory-2026-11-20.md](../../research/open/ai-chat-move-back-inventory-2026-11-20.md) — ai-chat の木・つなぎ目・衝突・issue
-- [chat-file-isolation-and-media-tools-2026-11-20.md](../../research/open/chat-file-isolation-and-media-tools-2026-11-20.md) — 漏れの経路 A〜E・yt-dlp/ffmpeg の呼び出し箇所
-- [firefox-wasm-client-browser-2026-11-20.md](../../research/open/firefox-wasm-client-browser-2026-11-20.md) — 今のブラウザの仕組みと firefox-wasm の要件
+- [ai-chat-move-back-inventory-2026-11-20.md](../../research/done/ai-chat-move-back-inventory-2026-11-20.md) — ai-chat の木・つなぎ目・衝突・issue
+- [chat-file-isolation-and-media-tools-2026-11-20.md](../../research/done/chat-file-isolation-and-media-tools-2026-11-20.md) — 漏れの経路 A〜E・yt-dlp/ffmpeg の呼び出し箇所
+- [firefox-wasm-client-browser-2026-11-20.md](../../research/done/firefox-wasm-client-browser-2026-11-20.md) — 今のブラウザの仕組みと firefox-wasm の要件
 
 AI-Router の側の方針 (ファイルを持たない・ジョブの取り決め・待ちの出来事・音声のストリーミングの client): AI-Router の `router-holds-no-files-2026-11-20.md`。ジョブ・待ちの出来事・client の関数の形はそこで固定した。
 

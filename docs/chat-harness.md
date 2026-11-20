@@ -107,7 +107,7 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 公開ウェブへ HTTP 要求を送るツールです (`curl` のようなもの。`apps/backend-rs/chat/harness/src/http_request.rs`)。運用者が設定 `ai_chat_http_request` (既定 false) を入れるまでは出ません。定義は省く側 (`tool_search` で読み込む) です。
 
 - 引数: `url` (必須)・`method` (GET・HEAD・POST・PUT・PATCH・DELETE、既定 GET)・`headers` (名前: 値、20 個まで)・`body` (256 KB まで。GET と HEAD には付けられない)・`max_bytes` (応答を読む上限、既定と最大は 1 MB)。
-- 行き先: `http`・`https` の完全な URL で、ポートは 80/443、認証情報なし、プライベート・ループバック・リンクローカルのアドレスを書いたものは不可 (`2130706433` や `0x7f.1` のような別の書き方も、URL の解釈で `127.0.0.1` になるので不可)。yt-dlp の `AI_YTDLP_ALLOW_PRIVATE_URLS` は、このツールには効きません。
+- 行き先: `http`・`https` の完全な URL で、ポートは 80/443、認証情報なし、プライベート・ループバック・リンクローカルのアドレスを書いたものは不可 (`2130706433` や `0x7f.1` のような別の書き方も、URL の解釈で `127.0.0.1` になるので不可)。この検査を飛ばす設定はありません (yt-dlp も同じです)。
 - 通信は要求ごとに専用の `EgressProxy` (`ai-chat-base` の `egress_proxy`) を通します。プロキシが名前を解決して、公開でないアドレスが 1 つでもあれば断り、検査したアドレスへつなぎます。名前の再解決はしないので、再束縛でも別のアドレスへは行けません。
 - リダイレクトは GET と HEAD だけ、5 回まで追い、行き先ごとに URL の検査をやり直します。本体のある要求は、行き先へ送り直しません (カードに出た 1 か所にだけ送るため)。`Authorization` など秘密になりうる見出しは、元のオリジンにだけ付けます。
 - モデルが付けられない見出し: `Host`・`Cookie`・`Proxy-*`・`X-Forwarded-*`・`X-Internal-*`・`Content-Length`・`Transfer-Encoding`・`Connection` など。断ります (黙って外しません)。

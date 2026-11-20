@@ -241,7 +241,7 @@ describe('each piece the app gives adds its own operations, and no other', () =>
         expect(buttons().find((button) => button.textContent === 'here')?.closest('[data-chat-host-part]')).not.toBeNull();
         await act(async () => buttons().find((button) => button.textContent === 'here')?.click());
         await settle();
-        expect(saved).toHaveBeenCalledWith('a-csv', 'notes:inbox');
+        expect(saved).toHaveBeenCalledWith('a-csv', 'notes:inbox', 's1');
         expect(text()).toContain('chat.attachments.saved');
     });
 
