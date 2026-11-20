@@ -1,0 +1,164 @@
+.userMessageActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--chat-x-space-3);
+}
+
+/* Copy and edit under the user's message: a framed round icon that firms up under the pointer. */
+.messageAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-pill);
+  background: var(--chat-x-surface-color);
+  color: var(--chat-x-text-muted);
+  cursor: pointer;
+  line-height: var(--chat-x-leading-none);
+  transition: color var(--chat-x-duration-fast) var(--chat-x-ease), border-color var(--chat-x-duration-fast) var(--chat-x-ease), background var(--chat-x-duration-fast) var(--chat-x-ease);
+}
+
+.messageAction:hover {
+  color: var(--chat-x-text-primary);
+  border-color: var(--chat-x-border-strong);
+  background: var(--chat-x-surface-hover);
+}
+
+.messageRow {
+  display: flex;
+  align-items: flex-start;
+  /* Every row remembers the height it was drawn at, so one that leaves the
+     newest six below keeps it when it stops being drawn. */
+  contain-intrinsic-size: auto 160px;
+  gap: var(--chat-x-space-6);
+}
+
+/* A message off screen is neither laid out nor painted: the long
+   conversation's windowing (chat-history-light-2026-10-23.md). The newest
+   six are always drawn: the list opens at its bottom, and a guessed height
+   there would move the bottom after the jump, which reads as the reader
+   scrolling away and stops the list following the answer. Popups leave the
+   row through portals, so the paint containment does not cut them. */
+.messageRow:nth-last-child(n + 7) {
+  content-visibility: auto;
+}
+
+.messageAvatar {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--chat-x-radius-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid var(--chat-x-border-color);
+}
+
+/* The user's words: a bubble as wide as they are, at the row's far end, and
+   the copy and edit buttons under it. */
+.bubbleColumn {
+  flex: 0 1 auto;
+  min-width: 0;
+  width: fit-content;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--chat-x-space-4);
+  max-width: 85%;
+}
+
+.messageBubble {
+  /* What the global name `markdown-content` gave the box of a message: a long word breaks rather than widens it. */
+  overflow-wrap: break-word;
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  font-size: var(--chat-x-text-3);
+  line-height: var(--chat-x-leading-normal);
+  min-width: 0;
+  background: var(--chat-x-accent-soft);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-4);
+  padding: var(--chat-x-space-5) var(--chat-x-space-6);
+}
+
+/* An answer is not in a bubble: it is the page, as wide as the row leaves it
+   beside the avatar. Its width does not follow what it holds, so the
+   thinking line and the tool lines keep one width while they change
+   (chat-answer-unboxed-thinking-ticker-2026-10-29.md). Its first line sits
+   level with the avatar's middle. */
+.answerColumn {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.answer {
+  overflow-wrap: break-word;
+  padding-top: var(--chat-x-space-3);
+  font-size: var(--chat-x-text-3);
+  line-height: var(--chat-x-leading-normal);
+}
+
+.answeredBy {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-2);
+  min-width: 0;
+  margin-top: var(--chat-x-space-2);
+  color: var(--chat-x-text-muted);
+  font-size: var(--chat-x-text-1);
+}
+
+.streamingStatus {
+  color: var(--chat-x-text-muted);
+  font-size: var(--chat-x-text-3);
+  font-style: italic;
+}
+
+.messageAvatarAssistant {
+  background: var(--chat-x-surface-color);
+}
+
+/* An administrator's is the same, with a crown for its figure: a colour of its
+   own would be one the app does not give (docs/chat-ui-theming.md). */
+.messageAvatarUser {
+  background: linear-gradient(135deg, var(--chat-x-accent-solid), var(--chat-x-info-solid));
+  color: var(--chat-x-text-on-accent);
+}
+
+.messageRowAssistant {
+  flex-direction: row;
+}
+
+.messageRowUser {
+  flex-direction: row-reverse;
+}
+
+/* The phone's avatar is 28px. */
+@media (max-width: 768px) {
+  .answer {
+    padding-top: var(--chat-x-space-2);
+  }
+
+  .messageRow {
+    gap: var(--chat-x-space-4);
+  }
+
+  .messageAvatar {
+    width: 28px;
+    height: 28px;
+  }
+
+  .bubbleColumn {
+    max-width: 100%;
+  }
+
+  .messageBubble {
+    border-radius: var(--chat-x-radius-3);
+    padding: var(--chat-x-space-4);
+  }
+}

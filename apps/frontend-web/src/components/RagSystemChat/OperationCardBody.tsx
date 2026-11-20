@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ChatCardBodyProps } from '@sskrc/chat-ui/chatHost';
-import { ArgumentsPreview, CardSummary, CardTarget, CardWarning, DiffPreview } from '@sskrc/chat-ui/CardBlocks';
+import type { ChatCardBodyProps } from '../../chat/chatHost';
+import { ArgumentsPreview, CardSummary, CardTarget, CardWarning, DiffPreview } from '../../chat/CardBlocks';
 
 /**
  * How RAG-System draws the cards of its own operations (an edit, a move, a

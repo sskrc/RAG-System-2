@@ -1,0 +1,10 @@
+/* What `<ai-chat>` needs of a page: the element is a block that fills the box the page gives it (`ai-chat { height: 600px }`), as a layered rule
+   so the page can say otherwise. Nothing else is here: the chat brings no stylesheet of anyone else's, its colours and measures are its own
+   (chatScope.module.css) and its parts' rules are in their CSS Modules. */
+@layer global {
+  ai-chat {
+    display: block;
+    height: 100%;
+    min-height: 0;
+  }
+}

@@ -1,0 +1,7 @@
+.failed {
+  padding: var(--chat-x-space-3) var(--chat-x-space-4);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-2);
+  color: var(--chat-x-text-secondary);
+  font-size: var(--chat-x-text-2);
+}

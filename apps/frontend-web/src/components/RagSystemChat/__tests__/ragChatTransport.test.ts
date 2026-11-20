@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, apiClient } from '../../../lib/api';
-import { ChatTransportError, chatErrorMessage, chatErrorStatus, isChatAbort } from '@sskrc/chat-ui/chatTransport';
-import { isChatBusy, isTurnInProgress } from '@sskrc/chat-ui/chatSessionsApi';
-import type { ChatTurnRequest } from '@sskrc/chat-ui/chatTransport';
+import { ChatTransportError, chatErrorMessage, chatErrorStatus, isChatAbort } from '../../../chat/chatTransport';
+import { isChatBusy, isTurnInProgress } from '../../../chat/chatSessionsApi';
+import type { ChatTurnRequest } from '../../../chat/chatTransport';
 import { chatTransportError, ragChatTransport } from '../ragChatTransport';
 
 const REQUEST: ChatTurnRequest = {

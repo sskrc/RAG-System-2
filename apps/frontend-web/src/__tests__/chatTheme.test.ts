@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CHAT_COLORS } from '@sskrc/chat-ui/chatColors';
+import { CHAT_COLORS } from '../chat/chatColors';
 import { pageCss } from './sourceRoots';
 
 /**

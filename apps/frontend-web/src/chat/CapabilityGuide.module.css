@@ -1,0 +1,69 @@
+/* The box (ScrollArea): where the panel sits in the chat and how tall it may get. */
+.capabilityGuideBox {
+  flex-shrink: 0;
+  max-height: 45%;
+}
+
+/* The scroller: the panel itself, the sections side by side, one under another on a phone. */
+.capabilityGuide {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--chat-x-border-color);
+  background: var(--chat-x-surface-color);
+  border-radius: var(--chat-x-radius-2);
+  padding: var(--chat-x-space-5);
+  display: grid;
+  align-content: start;
+  gap: var(--chat-x-space-5);
+}
+
+.guideSection {
+  display: flex;
+  gap: var(--chat-x-space-4);
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.guideSectionIcon {
+  color: var(--chat-x-accent-primary);
+  flex-shrink: 0;
+  margin-top: var(--chat-x-space-1);
+}
+
+.guideSectionText {
+  min-width: 0;
+}
+
+.guideSectionTitle {
+  font-size: var(--chat-x-text-3);
+  font-weight: var(--chat-x-weight-bold);
+  color: var(--chat-x-text-primary);
+  margin-bottom: var(--chat-x-space-1);
+}
+
+.guideSectionBody {
+  font-size: var(--chat-x-text-2);
+  line-height: var(--chat-x-leading-normal);
+  color: var(--chat-x-text-muted);
+}
+
+
+.guideSectionItems {
+  margin: 0;
+  padding-left: var(--chat-x-space-5);
+  font-size: var(--chat-x-text-2);
+  line-height: var(--chat-x-leading-normal);
+  color: var(--chat-x-text-muted);
+}
+
+/* What is not working now: the icon takes the warning tone, the words stay. */
+.guideNotice .guideSectionIcon {
+  color: var(--chat-x-warning);
+}
+
+@media (max-width: 768px) {
+  .capabilityGuide {
+    grid-template-columns: 1fr;
+  }
+}

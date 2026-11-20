@@ -1,0 +1,64 @@
+/* Centred by translating itself rather than by a flex parent: the dialog animates x and y, so it cannot be a flex
+   child. The look of the card is the chat's `modalContent` (chatControls.module.css). */
+.fixed {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: var(--chat-x-z-overlay);
+  max-width: 90vw;
+}
+
+/* The round tone badge above the question: destructive is the only tone, because that is the only kind of question
+   anything asks this way. */
+.badge {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--chat-x-danger-soft);
+  color: var(--chat-x-danger);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-6);
+  align-items: center;
+  text-align: center;
+}
+
+.title {
+  font-size: var(--chat-x-text-5);
+  font-weight: var(--chat-x-weight-semibold);
+  color: var(--chat-x-text-primary);
+  margin-bottom: var(--chat-x-space-4);
+}
+
+.message {
+  font-size: var(--chat-x-text-3);
+  color: var(--chat-x-text-secondary);
+  line-height: var(--chat-x-leading-normal);
+}
+
+.actions {
+  display: flex;
+  gap: var(--chat-x-space-5);
+  width: 100%;
+  margin-top: var(--chat-x-space-4);
+}
+
+.cancelButton {
+  flex: 1;
+  padding: var(--chat-x-space-4);
+}
+
+.confirmButton {
+  flex: 1;
+  padding: var(--chat-x-space-4);
+  border-radius: var(--chat-x-radius-2);
+  font-size: var(--chat-x-text-3);
+  font-weight: var(--chat-x-weight-medium);
+  box-shadow: 0 4px 12px var(--chat-x-danger-border);
+}

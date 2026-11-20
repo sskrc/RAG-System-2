@@ -1,0 +1,187 @@
+/* Model switcher: a chip that opens a listbox UPWARD (the composer sits at
+   the bottom edge). Rows are the chat's `menuItem` (chatControls.module.css);
+   the board is the same `--chat-panel-strong` plate as a dialog's. */
+.anchor {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 48px;
+  max-width: 280px;
+}
+
+/* The chip: opens the switcher; lit while it is open. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--chat-x-space-2);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--chat-x-space-2) var(--chat-x-space-4);
+  border: 1px solid transparent;
+  border-radius: var(--chat-x-radius-pill);
+  background: transparent;
+  color: var(--chat-x-text-secondary);
+  font: inherit;
+  font-size: var(--chat-x-text-2);
+  line-height: var(--chat-x-leading-normal);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--chat-x-duration-fast) var(--chat-x-ease), color var(--chat-x-duration-fast) var(--chat-x-ease);
+}
+
+.chip:hover,
+.chip[aria-expanded='true'] {
+  background: var(--chat-x-surface-hover);
+  color: var(--chat-x-text-primary);
+}
+
+.chevron {
+  flex-shrink: 0;
+  transition: transform var(--chat-x-duration-fast) var(--chat-x-ease);
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+}
+
+/* The step gives way before the model's name when the bar is narrow. */
+.chipEffort {
+  flex-shrink: 100;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--chat-x-text-muted);
+}
+
+.modelMenu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--chat-x-space-3));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-1);
+  min-width: 240px;
+  max-width: min(360px, calc(100vw - 32px));
+  max-height: 320px;
+  overflow: auto;
+  padding: var(--chat-x-space-3);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-3);
+  background: var(--chat-x-panel-strong);
+  backdrop-filter: blur(18px);
+  box-shadow: var(--chat-x-shadow-lg);
+}
+
+.option {
+  justify-content: space-between;
+}
+
+.optionSelected {
+  color: var(--chat-x-accent-primary);
+}
+
+.optionText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-1);
+  min-width: 0;
+}
+
+.optionMeta {
+  color: var(--chat-x-text-muted);
+  font-size: var(--chat-x-text-1);
+}
+
+/* The bundles, apart from the rows above them. */
+.separator {
+  flex-shrink: 0;
+  height: 1px;
+  margin: var(--chat-x-space-1) 0;
+  background: var(--chat-x-border-color);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-1);
+}
+
+.groupLabel {
+  padding: var(--chat-x-space-1) var(--chat-x-space-3);
+  color: var(--chat-x-text-muted);
+  font-size: var(--chat-x-text-1);
+  font-weight: var(--chat-x-weight-semibold);
+}
+
+.optionCheck {
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+  .anchor {
+    max-width: 180px;
+  }
+}
+
+/* The thinking card: the step in use over the model's name, a reset in the
+   corner, the slider under them. The plate is `.modelMenu`'s. */
+.card {
+  width: 260px;
+  min-width: 0;
+  gap: var(--chat-x-space-4);
+  overflow: visible;
+  padding: var(--chat-x-space-4) var(--chat-x-space-5) var(--chat-x-space-5);
+}
+
+.head {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  grid-template-areas:
+    '. effort reset'
+    '. model .';
+  align-items: center;
+  justify-items: center;
+  row-gap: var(--chat-x-space-1);
+}
+
+.effort {
+  grid-area: effort;
+  color: var(--chat-x-accent-primary);
+  font-size: var(--chat-x-text-3);
+  font-weight: var(--chat-x-weight-semibold);
+}
+
+.model {
+  grid-area: model;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--chat-x-space-1);
+  max-width: 100%;
+  padding: var(--chat-x-space-1) var(--chat-x-space-2);
+  border-radius: var(--chat-x-radius-2);
+  color: var(--chat-x-text-secondary);
+  font-size: var(--chat-x-text-2);
+}
+
+.reset {
+  grid-area: reset;
+}
+
+/* The way back from the list to the card. */
+.back {
+  justify-content: flex-start;
+  color: var(--chat-x-text-secondary);
+}
+
+/* While a turn answers: what is picked now goes with the next message. */
+.nextTurn {
+  margin: 0;
+  color: var(--chat-x-text-muted);
+  font-size: var(--chat-x-text-1);
+  line-height: var(--chat-x-leading-normal);
+}
+
+.nextTurnInList {
+  padding: var(--chat-x-space-2) var(--chat-x-space-3) var(--chat-x-space-1);
+  border-top: 1px solid var(--chat-x-border-color);
+}

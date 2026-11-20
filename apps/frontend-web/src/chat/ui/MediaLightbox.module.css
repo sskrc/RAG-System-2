@@ -1,0 +1,77 @@
+/* A diagram or picture over the whole screen, to pinch and drag (MediaLightbox.tsx). It is on the chat's layer
+   (`ChatPortal`), in the band above the page's own dialogs: the chat that opens it may itself run inside a viewer
+   the page keeps.
+
+   The ground follows the theme, not a fixed dark one: a diagram is drawn in the app's palette (dark ink in a light
+   theme) and would vanish on a dark stage. It is the ground code is set on (`--chat-code-bg`). */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: var(--chat-x-z-over-viewer);
+  display: flex;
+  background: var(--chat-x-code-bg);
+  color: var(--chat-x-text-primary);
+}
+
+/* The stage takes the fingers itself (`useStagePanZoom`): one finger moves the picture and two pinch it, so the browser
+   must neither scroll nor zoom the page under them, and a drag must not select text or lift an image out. */
+.stage {
+  flex: 1 1 auto;
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.stage:active {
+  cursor: grabbing;
+}
+
+/* The element `useStagePanZoom` moves. Its centre sits on the stage's centre; the hook writes the offset and the scale into
+   `transform`, which is why no transform is declared inline. */
+.content {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  transform-origin: 50% 50%;
+}
+
+/* Clear of the notch and the home bar on a phone. */
+.bar {
+  position: absolute;
+  top: max(var(--chat-x-space-5), env(safe-area-inset-top));
+  right: max(var(--chat-x-space-5), env(safe-area-inset-right));
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-2);
+  padding: var(--chat-x-space-2);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-3);
+  background: var(--chat-x-panel-strong);
+  box-shadow: var(--chat-x-shadow-md);
+}
+
+/* The wrapper carries the diagram's own size; the SVG fills it. Mermaid writes `width="100%"` and a `max-width` equal to
+   that size on the element. */
+.svg > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.broken {
+  max-width: 80vw;
+  padding: var(--chat-x-space-5);
+  color: var(--chat-x-text-secondary);
+  font-size: var(--chat-x-text-3);
+  text-align: center;
+}
+
+.image {
+  display: block;
+  max-width: none;
+}

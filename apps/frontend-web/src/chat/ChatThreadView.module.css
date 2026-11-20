@@ -1,0 +1,60 @@
+.emptyState {
+  margin: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: var(--chat-x-space-5);
+  text-align: center;
+  opacity: 0.5;
+}
+
+.emptyText {
+  font-size: var(--chat-x-text-3);
+}
+
+.messageListBox {
+  flex: 1;
+  min-height: 0;
+}
+
+.messageList {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  /* The list keeps its own place (useStickToBottom, the page above): the
+     browser's anchoring would move scrollTop when rows change height. */
+  overflow-anchor: none;
+  gap: var(--chat-x-space-7);
+  padding: var(--chat-x-space-8);
+}
+
+/* The list takes the focus when the reader clicks in it (tabIndex -1), so a
+   key that scrolls it reaches useStickToBottom; it is not a control. */
+.messageList:focus {
+  /* no-outline: focus target for the list's key handling, not a control the user aims at */
+  outline: none;
+}
+
+/* Reads the page of messages above (the list also reads it when scrolled
+   near the top). */
+.olderButton {
+  align-self: center;
+  margin: var(--chat-x-space-4) 0;
+  padding: var(--chat-x-space-2) var(--chat-x-space-5);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-pill);
+  background: var(--chat-x-surface-color);
+  color: var(--chat-x-text-secondary);
+  font-size: var(--chat-x-text-1);
+  cursor: pointer;
+}
+
+@media (max-width: 768px), (max-height: 480px) {
+  .messageList {
+    gap: var(--chat-x-space-6);
+    padding: var(--chat-x-space-5);
+  }
+}

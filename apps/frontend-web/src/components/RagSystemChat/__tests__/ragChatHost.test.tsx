@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatHost } from '@sskrc/chat-ui/chatHost';
+import type { ChatHost } from '../../../chat/chatHost';
 import type { UserJob } from '../../../services/UserJobService';
 import en from '../../../locales/en/translation.json';
 import ja from '../../../locales/ja/translation.json';

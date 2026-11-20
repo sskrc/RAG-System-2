@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { ChatFileThumbnailProps } from '@sskrc/chat-ui/chatHost';
+import type { ChatFileThumbnailProps } from '../../chat/chatHost';
 import { Thumbnail } from '../FileExplorer/Components/Thumbnail';
 import { presentedFileToInode } from './presentedFileInode';
 

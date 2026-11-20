@@ -1,4 +1,4 @@
-import type { ChatHostTool, ChatTools } from '@sskrc/chat-ui/chatHost';
+import type { ChatHostTool, ChatTools } from '../../chat/chatHost';
 import { FILE_TOOLS } from '../../types/fileTools.generated';
 
 /**

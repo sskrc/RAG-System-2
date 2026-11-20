@@ -3,10 +3,9 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { resources as chat } from '@sskrc/chat-ui/locales';
+import { resources as chat } from '../../chat/locales/index';
 import en from '../en/translation.json';
 import ja from '../ja/translation.json';
-import { chatDir } from '../../__tests__/sourceRoots';
 
 /**
  * i18n key coverage, enforced instead of documented.
@@ -18,15 +17,11 @@ import { chatDir } from '../../__tests__/sourceRoots';
  */
 
 const SRC = join(fileURLToPath(new URL('../../', import.meta.url)));
-/**
- * The app's sources, and the chat's where the install put the package: its
- * components ask for keys its own bundle answers.
- */
-const CHAT_SRC = chatDir;
-const SOURCE_ROOTS = [SRC, CHAT_SRC];
+/** The app's sources, the chat's (`src/chat/`) among them: its components ask for keys its own bundle answers. */
+const SOURCE_ROOTS = [SRC];
 
-/** A source file as the failure names it: the app's by its path in `src/`, the chat's under its name. */
-const nameOf = (root: string, file: string) => (root === SRC ? file.slice(SRC.length) : `chat-ui/${file.slice(root.length)}`);
+/** A source file as the failure names it: by its path in `src/`. */
+const nameOf = (root: string, file: string) => file.slice(root.length);
 
 /** Every `t('some.key'...)` with a literal key. Template literals are dynamic and skipped. */
 const KEY_CALL = /\bt\(\s*(['"])([A-Za-z0-9_.-]+)\1/g;

@@ -148,6 +148,8 @@ export default defineConfig([
       // The URL builders' own tests assert the literal shapes on purpose:
       // asserting them against the builders would pin nothing.
       'src/**/__tests__/**',
+      // The chat's test doubles (a transport of a made-up app, `/api/app/…`): test support like __tests__.
+      'src/chat/testing/**',
       // The dispatcher's provider listens for keys itself (the block below).
       'src/shortcuts/ShortcutProvider.tsx',
     ],

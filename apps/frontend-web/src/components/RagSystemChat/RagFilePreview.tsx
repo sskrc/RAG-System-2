@@ -1,5 +1,5 @@
 import { useEffect, type ComponentType } from 'react';
-import type { ChatFilePreviewProps } from '@sskrc/chat-ui/chatHost';
+import type { ChatFilePreviewProps } from '../../chat/chatHost';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { appFileUuid } from './presentedFileInode';
 

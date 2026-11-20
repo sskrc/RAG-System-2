@@ -8,7 +8,7 @@ import {
     type ShortcutHandlerMap,
     type ShortcutScopeName,
 } from '../shortcuts';
-import { resources as chat } from '@sskrc/chat-ui/locales';
+import { resources as chat } from '../chat/locales/index';
 import '../shortcuts/appShortcuts';
 import en from '../locales/en/translation.json';
 import ja from '../locales/ja/translation.json';

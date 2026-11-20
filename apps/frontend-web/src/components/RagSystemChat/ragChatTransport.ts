@@ -1,6 +1,6 @@
 import { ApiError, apiClient, apiFetch, apiUrl, routes } from '../../lib/api';
-import type { AiStatus, ChatPreferences, MessageDetails, VoiceTranscript } from '@sskrc/chat-types/chatApi';
-import type { Capabilities } from '@sskrc/chat-types/capabilities';
+import type { AiStatus, ChatPreferences, MessageDetails, VoiceTranscript } from '../../chat/types/chatApi.generated';
+import type { Capabilities } from '../../chat/types/capabilities.generated';
 import { ragSpeech } from '../../lib/speech/ragSpeech';
 import type {
     ChatMediaUpload,
@@ -9,8 +9,8 @@ import type {
     ChatSessionPatch,
     ChatSessionSummary,
     ChatUploadStatus,
-} from '@sskrc/chat-ui/chatSessionsApi';
-import { ChatTransportError, type ChatTransport } from '@sskrc/chat-ui/chatTransport';
+} from '../../chat/chatSessionsApi';
+import { ChatTransportError, type ChatTransport } from '../../chat/chatTransport';
 
 /**
  * RAG-System as the chat's server: the routes of `lib/api/routes.ts`, read

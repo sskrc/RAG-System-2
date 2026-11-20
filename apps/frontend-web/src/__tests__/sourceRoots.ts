@@ -11,12 +11,9 @@ import { fileURLToPath } from 'node:url';
  * (ui-kit-return-u4c-u4d-2026-11-15.md), so the conventions are held over the
  * one tree. A path is named by `relOf`: relative to `src/`.
  *
- * The chat (`@sskrc/chat-ui`) is not read as a source of the page since v0.2.0
- * (ai-chat-v0-2-0-adoption-2026-11-15.md): it reads no sheet, token or class of
- * the page and the page reads none of its, its colours are the `--chat-*`
- * the app gives it (`styles/chatTheme.css`), and its own repository holds its
- * conventions (the CSS Modules, the colours, the layers, the keyboard). `chatDir`
- * stays for the tests that read the package as the app uses it.
+ * The chat (`src/chat/`) is a tree of its own inside it: it reads no sheet, token or class of
+ * the page and the page reads none of its, its colours are the `--chat-*` the app gives it
+ * (`styles/chatTheme.css`). `chatDir` names it for the tests that hold that line.
  *
  * Not a test file: the style tests import it.
  */
@@ -32,7 +29,8 @@ export function packageRoot(name: string, exportedFile: string): string {
 }
 
 export const appDir = fileURLToPath(new URL('..', import.meta.url));
-export const chatDir = join(packageRoot('@sskrc/chat-ui', 'assets/simulation-frame.html'), 'src') + sep;
+/** The chat's sources (`src/chat/`): a part of the app since it came back from its own repository. */
+export const chatDir = join(appDir, 'chat') + sep;
 
 export const sourceRoots = [appDir];
 

@@ -1,5 +1,5 @@
-import type { ChatCardKinds } from '@sskrc/chat-ui/chatHost';
-import { CHAT_TOOLS } from '@sskrc/chat-types/chatTools';
+import type { ChatCardKinds } from '../../chat/chatHost';
+import { CHAT_TOOLS } from '../../chat/types/chatTools.generated';
 import { FILE_TOOLS } from '../../types/fileTools.generated';
 import OperationCardBody from './OperationCardBody';
 

@@ -1,5 +1,5 @@
 import type { Inode } from '../../types';
-import type { AppFile } from '@sskrc/chat-ui/chatTypes';
+import type { AppFile } from '../../chat/chatTypes';
 
 /** A field of the row that is the app's own (`uuid`, `content_version`), when it is of the type asked. */
 const own = <T extends 'string' | 'number'>(file: AppFile, field: string, type: T): (T extends 'string' ? string : number) | undefined => {

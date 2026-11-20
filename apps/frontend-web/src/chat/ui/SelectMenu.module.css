@@ -1,0 +1,103 @@
+/* A dropdown: a trigger that shows the chosen value, and a plate of rows that opens from it (SelectMenu.tsx). The rows are
+   the chat's menu row (`controls.menuItem`), so a dropdown row looks like a menu row everywhere in the chat. */
+.select {
+  position: relative;
+  width: 100%;
+}
+
+.trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--chat-x-space-4);
+  width: 100%;
+  min-height: 42px;
+  padding: 0 var(--chat-x-space-6);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-2);
+  background: var(--chat-x-surface-hover);
+  color: var(--chat-x-text-primary);
+  font: inherit;
+  font-size: var(--chat-x-text-3);
+  font-weight: var(--chat-x-weight-semibold);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--chat-x-duration-fast) var(--chat-x-ease), border-color var(--chat-x-duration-fast) var(--chat-x-ease);
+}
+
+/* A cell among other dense controls rather than a field of its own. */
+.triggerCompact {
+  min-height: 35px;
+  padding: 0 var(--chat-x-space-4);
+  font-size: var(--chat-x-text-2);
+  font-weight: var(--chat-x-weight-medium);
+}
+
+.trigger:hover {
+  background: var(--chat-x-surface-active);
+}
+
+/* Open carries the same ring a focused field does, so the plate reads as belonging to the control it came out of. */
+.trigger[aria-expanded='true'] {
+  border-color: var(--chat-x-accent-primary);
+  box-shadow: 0 0 0 4px var(--chat-x-accent-soft);
+}
+
+.value {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-4);
+  min-width: 0;
+}
+
+.chevron {
+  flex-shrink: 0;
+  opacity: 0.5;
+  transition: transform var(--chat-x-duration-fast) var(--chat-x-ease);
+}
+
+.trigger[aria-expanded='true'] .chevron {
+  transform: rotate(180deg);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + var(--chat-x-space-3));
+  left: 0;
+  /* Wider than the cell it hangs off, and anchored left, so it grows over what is to its right instead of off the edge of the window. */
+  min-width: 100%;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 32px));
+  /* A longer list scrolls. */
+  max-height: 400px;
+  overflow: auto;
+  /* Clears its own static siblings and nothing else: every band in the stacking order is far above this. */
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-1);
+  padding: var(--chat-x-space-3);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-3);
+  background: var(--chat-x-panel-strong);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--chat-x-shadow-lg);
+}
+
+/* Flipped when the field sits low. */
+.menuAbove {
+  top: auto;
+  bottom: calc(100% + var(--chat-x-space-3));
+}
+
+/* The current value says so in ink and with a check, not with a fill: a filled row would have to out-argue the row's own :hover. Two
+   classes, so it is heavier than `controls.menuItem` whichever sheet is later. */
+.option.optionSelected {
+  color: var(--chat-x-accent-primary);
+}
+
+.mark {
+  flex-shrink: 0;
+  margin-left: auto;
+}

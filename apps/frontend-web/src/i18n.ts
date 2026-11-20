@@ -1,7 +1,7 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
-import { resources as chatResources } from '@sskrc/chat-ui/locales';
+import { resources as chatResources } from './chat/locales/index';
 import enTranslation from './locales/en/translation.json';
 import jaTranslation from './locales/ja/translation.json';
 

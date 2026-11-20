@@ -1,0 +1,228 @@
+/* The spoken conversation in the chat's own colours: the panel stays as it
+   is, with the accent's gradient as a faint wash behind the glow. */
+.call {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--chat-x-space-8);
+  background:
+    radial-gradient(ellipse 60% 50% at 50% 45%, var(--chat-x-accent-soft), transparent 70%),
+    radial-gradient(ellipse 40% 35% at 62% 58%, var(--chat-x-accent-secondary-soft), transparent 70%);
+}
+
+.presence {
+  position: relative;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--chat-x-space-8);
+}
+
+/* While the camera or the screen is shared, the picture fills the stage and
+   the glow and the caption sit on a plate at its foot. */
+.stage[data-sharing='on'] .presence {
+  position: absolute;
+  left: var(--chat-x-space-10);
+  right: var(--chat-x-space-10);
+  bottom: var(--chat-x-space-9);
+  max-width: none;
+  flex-direction: row;
+  gap: var(--chat-x-space-5);
+  padding: var(--chat-x-space-4) var(--chat-x-space-5);
+  border-radius: var(--chat-x-radius-4);
+  background: var(--chat-x-on-media-plate);
+}
+
+.picture {
+  position: absolute;
+  top: var(--chat-x-space-6);
+  left: var(--chat-x-space-6);
+  width: calc(100% - var(--chat-x-space-6) * 2);
+  height: calc(100% - var(--chat-x-space-6) * 2);
+  object-fit: cover;
+  border-radius: var(--chat-x-radius-4);
+  background: var(--chat-x-surface-hover);
+}
+
+/* A screen is read, not framed: all of it shows. */
+.picture[data-source='screen'] {
+  object-fit: contain;
+}
+
+.live {
+  position: absolute;
+  top: var(--chat-x-space-9);
+  left: var(--chat-x-space-9);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  padding: var(--chat-x-space-2) var(--chat-x-space-4);
+  border-radius: var(--chat-x-radius-pill);
+  background: var(--chat-x-on-media-plate);
+  color: var(--chat-x-on-media-danger);
+  font-size: var(--chat-x-text-2);
+  font-weight: var(--chat-x-weight-medium);
+}
+
+/* A recording light: the camera is open while it shows. */
+.liveDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--chat-x-radius-pill);
+  background: var(--chat-x-danger-solid);
+  animation: liveBlink 1.4s ease-in-out infinite;
+}
+
+/* The glow: a sphere in the accent's gradient (::after) over a blurred halo
+   that turns (::before). It breathes while listening, swells while it hears
+   you, turns quickly while the words are written and the answer comes, and
+   rings while the answer is read. */
+.orb {
+  position: relative;
+  width: 144px;
+  height: 144px;
+  flex-shrink: 0;
+  animation: orbBreathe 3.2s ease-in-out infinite;
+}
+
+.orb::before {
+  content: '';
+  position: absolute;
+  inset: -18%;
+  border-radius: var(--chat-x-radius-pill);
+  background: conic-gradient(from 0deg, var(--chat-x-accent-primary), var(--chat-x-accent-secondary), var(--chat-x-accent-primary));
+  filter: blur(28px);
+  opacity: 0.5;
+  animation: orbSpin 9s linear infinite;
+}
+
+.orb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--chat-x-radius-pill);
+  background: radial-gradient(circle at 32% 28%, var(--chat-x-accent-secondary-soft), transparent 45%),
+    linear-gradient(135deg, var(--chat-x-accent-primary), var(--chat-x-accent-secondary));
+}
+
+.stage[data-sharing='on'] .orb {
+  width: 40px;
+  height: 40px;
+}
+
+.orb[data-phase='hearing'] {
+  animation: orbHear 0.8s ease-in-out infinite;
+}
+
+.orb[data-phase='hearing']::before {
+  opacity: 0.85;
+  animation-duration: 3s;
+}
+
+.orb[data-phase='transcribing']::before,
+.orb[data-phase='thinking']::before {
+  opacity: 0.7;
+  animation-duration: 1.6s;
+}
+
+.orb[data-phase='transcribing']::after,
+.orb[data-phase='thinking']::after {
+  animation: orbThink 1.6s ease-in-out infinite;
+}
+
+.orb[data-phase='speaking']::after {
+  animation: orbSpeak 1.4s ease-out infinite;
+}
+
+/* The last line, as a subtitle: a few lines, scrolled if longer. */
+.caption {
+  max-height: 7.5em;
+  margin: 0;
+  overflow-y: auto;
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-4);
+  line-height: var(--chat-x-leading-normal);
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.stage[data-sharing='on'] .caption {
+  max-height: 4.5em;
+  color: var(--chat-x-on-media-text);
+  font-size: var(--chat-x-text-3);
+  text-align: left;
+}
+
+.captionMine {
+  opacity: 0.65;
+}
+
+/* The voice menu takes the width of a name, not the bar's. */
+.voice {
+  flex: 0 1 140px;
+  min-width: 88px;
+}
+
+/* Where the text goes in the box: what is going on now. */
+.phase {
+  min-height: 40px;
+  margin: 0;
+  padding: var(--chat-x-space-3) var(--chat-x-space-2);
+  color: var(--chat-x-text-secondary);
+  font-size: var(--chat-x-text-3);
+  line-height: var(--chat-x-leading-normal);
+}
+
+@keyframes orbBreathe {
+  50% {
+    transform: scale(0.95);
+  }
+}
+
+@keyframes orbHear {
+  50% {
+    transform: scale(1.1);
+  }
+}
+
+@keyframes orbSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes orbThink {
+  50% {
+    opacity: 0.7;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes orbSpeak {
+  0% {
+    box-shadow: 0 0 0 0 var(--chat-x-accent-border);
+  }
+
+  100% {
+    box-shadow: 0 0 0 24px transparent;
+  }
+}
+
+@keyframes liveBlink {
+  50% {
+    opacity: 0.35;
+  }
+}

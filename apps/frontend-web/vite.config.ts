@@ -3,7 +3,6 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
-import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { buildProxy, type ProxyRoute } from './vite.proxy'
 
@@ -377,9 +376,8 @@ const mermaidFramePlugin = (): Plugin => {
   }
 }
 
-// The pages the chat's simulations run in. They are the chat package's
-// (the chat-ui package's assets: the host page, its script and the sandboxed frame), read
-// here through the package's `exports` table and served at the site's root,
+// The pages the chat's simulations run in (src/chat/assets: the host page, its
+// script and the sandboxed frame), served at the site's root,
 // where the app tells the chat to look (`simulationPage` of useRagChatHost). No
 // copy of them is kept in the repository: the build writes them into the bundle
 // (like the Mermaid frame below), the dev server answers for them. Their
@@ -389,8 +387,7 @@ const mermaidFramePlugin = (): Plugin => {
 const SIMULATION_PAGES = ['simulation-host.html', 'simulation-host.js', 'simulation-frame.html'] as const
 
 const chatSimulationPagesPlugin = (): Plugin => {
-  const resolvePackageFile = createRequire(import.meta.url).resolve
-  const read = (name: string) => fs.readFileSync(resolvePackageFile(`@sskrc/chat-ui/assets/${name}`))
+  const read = (name: string) => fs.readFileSync(fileURLToPath(new URL(`./src/chat/assets/${name}`, import.meta.url)))
   const typeOf = (name: string) => (name.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8')
   return {
     name: 'chat-simulation-pages',
@@ -508,14 +505,6 @@ export default defineConfig(({ mode }) => {
         // Vite's dep optimizer rewrites that URL into the deps cache, where the
         // worker file is not emitted, leaving image loads stuck indefinitely.
         '@cornerstonejs/dicom-image-loader',
-        // The chat's package is TypeScript sources that the
-        // install puts in node_modules. Prebundled, each subpath the app
-        // imports becomes a copy of its own, while the package's own files import
-        // each other by relative paths and load the raw file: two instances of
-        // chatHost.ts, two ChatHostContexts, and "useChatHost must be used within
-        // a ChatHostContext.Provider" (ai-chat-s4-fixes-2026-11-14.md). Left out
-        // they are served as the sources they are, one copy each.
-        '@sskrc/chat-ui',
       ],
       include: [
         '@cornerstonejs/codec-libjpeg-turbo-8bit',
@@ -539,6 +528,8 @@ export default defineConfig(({ mode }) => {
         // an export named 'default'". The build does not need them (rollup
         // converts CommonJS itself).
         'highlight.js/lib/common',
+        // The chat's score viewer (src/chat/scoreDrawing.ts): UMD, so prebundled.
+        'abcjs',
         'plantuml-encoder',
         'react-markdown',
         'rehype-katex',
@@ -550,30 +541,6 @@ export default defineConfig(({ mode }) => {
         'remark-emoji',
         'remark-gfm',
         'remark-math',
-        // The chat's own dependencies (its Markdown, since it stopped reading
-        // the app's: ai-chat-v0-2-0-adoption-2026-11-15.md) are the
-        // `@sskrc/chat-ui > …` rows. A package that the install puts in
-        // node_modules is a dependency to Vite, so its imports are not scanned;
-        // left alone they are served as they are, and the CommonJS ones fail in
-        // the same way, which opened no chat tab in dev
-        // (ai-chat-s4-fixes-2026-11-14.md). The `a > b` form is b as a's own
-        // install resolves it. A test holds this list to the package's
-        // dependencies (devPrebundle.test.ts).
-        '@sskrc/chat-ui > abcjs',
-        '@sskrc/chat-ui > dompurify',
-        '@sskrc/chat-ui > highlight.js',
-        '@sskrc/chat-ui > katex',
-        '@sskrc/chat-ui > plantuml-encoder',
-        '@sskrc/chat-ui > react-markdown',
-        '@sskrc/chat-ui > rehype-katex',
-        '@sskrc/chat-ui > rehype-raw',
-        '@sskrc/chat-ui > rehype-sanitize',
-        '@sskrc/chat-ui > remark-cjk-friendly',
-        '@sskrc/chat-ui > remark-cjk-friendly-gfm-strikethrough',
-        '@sskrc/chat-ui > remark-directive',
-        '@sskrc/chat-ui > remark-emoji',
-        '@sskrc/chat-ui > remark-gfm',
-        '@sskrc/chat-ui > remark-math',
       ],
     },
     server: {

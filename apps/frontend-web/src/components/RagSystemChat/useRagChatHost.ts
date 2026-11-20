@@ -7,7 +7,7 @@ import { navigate } from '../../router';
 import { getJob } from '../../services/UserJobService';
 import PathPickerModal from '../common/PathPickerModal';
 import { useUser } from '../UserContext';
-import type { ChatHost, ChatHostJobs, ChatPlacePickerProps } from '@sskrc/chat-ui/chatHost';
+import type { ChatHost, ChatHostJobs, ChatPlacePickerProps } from '../../chat/chatHost';
 import { explorerLink } from '../FileExplorer/utils/explorerUrl';
 import RagFilePreview from './RagFilePreview';
 import RagFileThumbnail from './RagFileThumbnail';

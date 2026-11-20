@@ -1,5 +1,5 @@
-import type { ChatJob } from '@sskrc/chat-types/chatJobs';
-import type { JobSeed as ChatJobSeed } from '@sskrc/chat-ui/chatHost';
+import type { ChatJob } from '../../chat/types/chatJobs.generated';
+import type { JobSeed as ChatJobSeed } from '../../chat/chatHost';
 import type { JobSeed } from '../../contexts/UserJobsContext';
 import type { UserJob } from '../../services/UserJobService';
 

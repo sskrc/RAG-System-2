@@ -1,0 +1,469 @@
+/* What the chat's parts share: the look of a dialog, an icon button, a primary
+   action, a field and a few small things, in the chat's colours.
+
+   These were the kit's classes (`.ui-icon-button`, `.modal-sheet`, `.glass`, ...),
+   written once for every screen of every app that used the kit, and global:
+   a name the page's own stylesheet could meet. They are the chat's own now, a
+   CSS Module's (the names are hashed), and a part takes one by
+   `import controls from './chatControls.module.css'`, **before** its own module, so
+   that where both say the same thing the part's own is the later and wins (a
+   class of the same weight is settled by the order of the sheets;
+   chatControls.test.ts holds the order of the imports).
+
+   Colours and the scale are the chat's own, by the names the scope sets
+   (`--chat-x-*`, chatScope.module.css; the colours are the contract's
+   `--chat-*` of docs/chat-ui-theming.md, read once there). Not in a layer: a rule of the
+   page's that names an element (`button { border-radius: 0 }`) cannot outweigh
+   a class here, which a layered rule would let it. Nothing is written for the
+   whole page: every rule is for a class.
+
+   `:hover` is here, in a module. It was not while the web app tinted every
+   `<button>` that did not restyle itself on hover and told the chat's own apart
+   by a list of class names (a hashed name is on no list): the app tints
+   nothing inside `[data-chat-ui]` and the chat's layer now. */
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The chat's page comes in. No fill-mode on purpose: the last keyframe is the natural state, and
+   `forwards` would keep `transform: translateY(0)` on the box, which makes it the containing block of
+   everything fixed inside it. */
+.fadeIn {
+  animation: fadeIn 0.5s ease;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gradientText {
+  background: linear-gradient(135deg, var(--chat-x-accent-primary), var(--chat-x-accent-secondary));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* A plate: the conversation's panel and the list of conversations. */
+.glass {
+  background: var(--chat-x-surface-color);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-4);
+  /* `none` in dark, where the fill already does the lifting. */
+  box-shadow: var(--chat-x-shadow-card);
+}
+
+.glassInput {
+  width: 100%;
+  min-width: 0;
+  padding: var(--chat-x-space-5);
+  border-radius: var(--chat-x-radius-2);
+  border: 1px solid var(--chat-x-border-color);
+  background: var(--chat-x-surface-hover);
+  color: var(--chat-x-text-primary);
+  transition: all var(--chat-x-duration-slow) var(--chat-x-ease);
+}
+
+.glassInput:focus {
+  outline: none;
+  border-color: var(--chat-x-accent-primary);
+  box-shadow: 0 0 0 4px var(--chat-x-accent-soft);
+}
+
+.fieldLabel {
+  display: block;
+  font-size: var(--chat-x-text-2);
+  font-weight: var(--chat-x-weight-semibold);
+  margin-bottom: var(--chat-x-space-3);
+}
+
+.fieldHint {
+  margin-top: var(--chat-x-space-3);
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-text-muted);
+  line-height: var(--chat-x-leading-normal);
+}
+
+/* A button that looks like what it holds: no frame, no fill, no padding, the surrounding type. The part's own class
+   gives it its shape. `:where()` keeps it at no weight, so it loses to every other class. */
+:where(.plainButton) {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+/* A picture that opens in the lightbox: the button is only the hit area. */
+.zoomTrigger {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: zoom-in;
+}
+
+/* A page's `button:not(:disabled) { cursor: pointer }`, and the Markdown's own for a button of a document, are heavier than the class above: said again for
+   what is not disabled, so that the picture's trigger is `zoom-in` on every page. */
+.zoomTrigger.zoomTrigger:not(:disabled) {
+  cursor: zoom-in;
+}
+
+.zoomTriggerBlock {
+  display: block;
+  width: 100%;
+}
+
+/* Icon-only button (a dialog's close, a row's actions): muted until pointed at. */
+.iconButton {
+  background: transparent;
+  border: none;
+  color: var(--chat-x-text-muted);
+  cursor: pointer;
+  padding: var(--chat-x-space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--chat-x-radius-2);
+  transition: color var(--chat-x-duration-fast), background var(--chat-x-duration-fast);
+}
+
+.iconButton:hover,
+.iconButton:focus-visible {
+  color: var(--chat-x-text-primary);
+  background: var(--chat-x-surface-hover);
+}
+
+.iconButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* A toggle that stays lit. */
+.iconButton.iconButtonOn {
+  background: var(--chat-x-accent-soft);
+  color: var(--chat-x-accent-primary);
+}
+
+/* A destructive row action tints toward danger instead of firming up to the body colour. */
+.iconButtonDanger {
+  color: var(--chat-x-danger);
+}
+
+.iconButtonDanger:hover,
+.iconButtonDanger:focus-visible {
+  color: var(--chat-x-danger);
+  background: var(--chat-x-danger-soft);
+}
+
+/* The same button with an outline, for when it sits next to text rather than among other icons. */
+.iconButtonBordered {
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-1);
+  padding: var(--chat-x-space-3) var(--chat-x-space-2);
+}
+
+/* The fill is `--chat-accent-solid` and not `--chat-accent-primary`: the second is the ink, which on a dark
+   ground is the light one, and a label on it does not read. */
+.primaryAction {
+  padding: var(--chat-x-space-4) var(--chat-x-space-8);
+  border: none;
+  border-radius: var(--chat-x-radius-2);
+  background: var(--chat-x-accent-solid);
+  color: var(--chat-x-text-on-accent);
+  font-size: var(--chat-x-text-3);
+  font-weight: var(--chat-x-weight-semibold);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--chat-x-space-4);
+  box-shadow: 0 4px 12px var(--chat-x-accent-border);
+  transition: all var(--chat-x-duration-slow) var(--chat-x-ease);
+}
+
+.primaryAction:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.primaryAction:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.secondaryAction {
+  padding: var(--chat-x-space-4) var(--chat-x-space-7);
+  border-radius: var(--chat-x-radius-2);
+  border: 1px solid var(--chat-x-border-color);
+  background: var(--chat-x-surface-hover);
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-3);
+  font-weight: var(--chat-x-weight-medium);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--chat-x-space-4);
+  transition: all var(--chat-x-duration-slow) var(--chat-x-ease);
+}
+
+.secondaryAction:hover:not(:disabled) {
+  background: var(--chat-x-surface-active);
+}
+
+.secondaryAction:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Filled destructive action. */
+.dangerSolid {
+  background: var(--chat-x-danger-solid);
+  color: var(--chat-x-text-on-accent);
+  border: none;
+  cursor: pointer;
+  transition: background var(--chat-x-duration-fast), box-shadow var(--chat-x-duration-fast);
+}
+
+.dangerSolid:hover,
+.dangerSolid:focus-visible {
+  background: color-mix(in srgb, var(--chat-x-danger-solid) 82%, black);
+}
+
+.dangerSolid:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Text button that firms up from secondary to primary. */
+.quietAction {
+  color: var(--chat-x-text-secondary);
+  cursor: pointer;
+  transition: color var(--chat-x-duration-fast);
+}
+
+.quietAction:hover,
+.quietAction:focus-visible {
+  color: var(--chat-x-text-primary);
+}
+
+/* A row in a menu. */
+.menuItem {
+  width: 100%;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-4);
+  padding: var(--chat-x-space-4) var(--chat-x-space-5);
+  border: 0;
+  border-radius: var(--chat-x-radius-2);
+  background: transparent;
+  color: var(--chat-x-text-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--chat-x-text-3);
+  font-weight: var(--chat-x-weight-medium);
+  text-align: left;
+}
+
+.menuItem:hover,
+.menuItem:focus-visible {
+  background: var(--chat-x-surface-active);
+  outline: none;
+}
+
+/* Dialogs. A backdrop that is also the centring layer of its own dialog. */
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--chat-x-z-overlay-backdrop);
+  background: var(--chat-x-overlay-scrim);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.modalBackdropCenter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The padded card shape: a confirm or a short form. The ground is translucent, so it carries the blur. */
+.modalContent {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: var(--chat-x-space-8);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-4);
+  background: var(--chat-x-panel-strong);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--chat-x-shadow-lg);
+  color: var(--chat-x-text-primary);
+}
+
+/* The other shape: a scroll container with its own header, body and footer, so the padding is theirs. */
+.modalSheet {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-4);
+  background: var(--chat-x-panel-strong);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--chat-x-shadow-lg);
+  color: var(--chat-x-text-primary);
+}
+
+/* A progress bar's track (a job's, an upload's) and the slide of one whose progress is not known. The bar in it is the
+   part's own (`height: 100%`, its colour and width): the track gives the height, which the host's stylesheet used to
+   (the web app's `.ai-tool-progress-track`), and a page with no such sheet had a bar of no height. */
+@keyframes progressSlide {
+  0% {
+    transform: translateX(-120%);
+  }
+
+  100% {
+    transform: translateX(240%);
+  }
+}
+
+.progressTrack {
+  width: 100%;
+  height: 5px;
+  overflow: hidden;
+  border-radius: var(--chat-x-radius-pill);
+  background: var(--chat-x-surface-active);
+}
+
+.progressIndeterminate {
+  animation: progressSlide 1.1s ease-in-out infinite;
+}
+
+/* The chat's own round controls, each used by more than one part. */
+
+/* The composer's round icon buttons: attach, microphone, camera. */
+.composerIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--chat-x-radius-pill);
+  background: transparent;
+  color: var(--chat-x-text-secondary);
+  cursor: pointer;
+  transition: background var(--chat-x-duration-fast) var(--chat-x-ease), color var(--chat-x-duration-fast) var(--chat-x-ease);
+}
+
+.composerIcon:hover {
+  background: var(--chat-x-surface-hover);
+  color: var(--chat-x-text-primary);
+}
+
+/* The permission chip: quiet while asking, warning-toned under full access. The live-share chips of the spoken
+   conversation wear it too, lit by `.modeChipOn`. The tones come after `:hover`, so they hold under the pointer. */
+.modeChip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--chat-x-space-2);
+  padding: var(--chat-x-space-2) var(--chat-x-space-4);
+  border: 1px solid transparent;
+  border-radius: var(--chat-x-radius-pill);
+  background: transparent;
+  color: var(--chat-x-text-secondary);
+  font-size: var(--chat-x-text-2);
+  line-height: var(--chat-x-leading-normal);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--chat-x-duration-fast) var(--chat-x-ease), color var(--chat-x-duration-fast) var(--chat-x-ease), border-color var(--chat-x-duration-fast) var(--chat-x-ease);
+}
+
+.modeChip:hover {
+  background: var(--chat-x-surface-hover);
+  color: var(--chat-x-text-primary);
+}
+
+.modeChip.modeChipFull {
+  color: var(--chat-x-warning);
+  border-color: var(--chat-x-warning-border);
+  background: var(--chat-x-warning-soft);
+}
+
+.modeChip.modeChipOn {
+  color: var(--chat-x-accent-primary);
+  border-color: var(--chat-x-accent-border);
+  background: var(--chat-x-accent-soft);
+}
+
+.modeChip:disabled,
+.modeChip[aria-disabled='true'] {
+  opacity: 0.55;
+}
+
+/* The send button, and stop (also the spoken conversation's end button). */
+.sendButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: var(--chat-x-radius-pill);
+  background: var(--chat-x-accent-solid);
+  color: var(--chat-x-text-on-accent);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: filter var(--chat-x-duration-fast) var(--chat-x-ease), opacity var(--chat-x-duration-fast) var(--chat-x-ease);
+}
+
+.sendButton:hover {
+  filter: brightness(1.08);
+}
+
+.sendButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sendButton.sendButtonStop {
+  background: var(--chat-x-danger-solid);
+}

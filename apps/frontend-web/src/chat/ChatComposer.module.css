@@ -1,0 +1,26 @@
+.fileInput {
+  display: none;
+}
+
+.composerInput {
+  width: 100%;
+  min-height: 40px;
+  padding: var(--chat-x-space-3) var(--chat-x-space-2);
+  border: none;
+  background: transparent;
+  color: var(--chat-x-text-primary);
+  font: inherit;
+  font-size: var(--chat-x-text-3);
+  line-height: var(--chat-x-leading-normal);
+  resize: none;
+}
+
+.composerInput:focus,
+.composerInput:focus-visible {
+  /* no-outline: the shell around it draws the focus ring (:focus-within), so the field itself draws none */
+  outline: none;
+}
+
+.composerInput::placeholder {
+  color: var(--chat-x-text-muted);
+}

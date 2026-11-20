@@ -2,7 +2,7 @@
 // `the_frontend_table_of_the_files_tools_is_generated`. Not to be edited:
 // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_table_of_the_files_tools` and commit it.
 
-import type { ChatToolInfo } from '@sskrc/chat-types/chatTools';
+import type { ChatToolInfo } from '../chat/types/chatTools.generated';
 
 /** The files' tools of the server: what each does. */
 export const FILE_TOOLS: Readonly<Record<string, Pick<ChatToolInfo, 'class'>>> = {

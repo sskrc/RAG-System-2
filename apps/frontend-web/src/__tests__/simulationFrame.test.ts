@@ -1,33 +1,31 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { packageRoot } from './sourceRoots';
+import { chatDir } from './sourceRoots';
 
 // The chat's simulations run a page the model wrote (create_simulation), so
 // what keeps one from reaching the network, the session or the app is the
 // frame it runs in: a sandbox with an opaque origin, under a policy that
-// loads nothing and opens no connection of its own kind (WebRTC aside: the policy file says). The pages are the chat package's
-// (its `assets/`, handed out through its exports table; the install puts the package in node_modules), the policy is
+// loads nothing and opens no connection of its own kind (WebRTC aside: the policy file says). The pages are the chat's
+// (`src/chat/assets/`), the policy is
 // the app's (`deploy/`, Caddy sends it), and the app puts the pages in its bundle
 // and names the host page to the chat (`simulationPage` of useRagChatHost.ts):
 // this holds the pages, the policy and the app's side together.
 
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
-const chatRoot = packageRoot('@sskrc/chat-ui', 'assets/simulation-frame.html');
-const readChat = (relative: string) => readFileSync(join(chatRoot, relative), 'utf8');
+const readChat = (relative: string) => readFileSync(join(chatDir, relative), 'utf8');
 const policies = read('../../../../deploy/content-security-policies.env');
 const page = readChat('assets/simulation-frame.html');
 const hostPage = readChat('assets/simulation-host.html');
 const hostScript = readChat('assets/simulation-host.js');
-const card = readChat('src/SimulationCard.tsx');
+const card = readChat('SimulationCard.tsx');
 // The frame's sandbox is written once, in the chat's SandboxFrame (a card cannot pass one in).
-const sandboxFrame = readChat('src/ui/SandboxFrame.tsx');
-const sandboxMessage = readChat('src/ui/sandboxMessage.ts');
-const packageManifest = JSON.parse(readChat('package.json')) as { exports: Record<string, string> };
+const sandboxFrame = readChat('ui/SandboxFrame.tsx');
+const sandboxMessage = readChat('ui/sandboxMessage.ts');
 const viteConfig = read('../../vite.config.ts');
 const ragHost = read('../components/RagSystemChat/useRagChatHost.ts');
-const limit = readChat('src/useSimulationHtml.ts').match(/SIMULATION_MAX_CHARS = (\d+) \* 1024;/)?.[1];
+const limit = readChat('useSimulationHtml.ts').match(/SIMULATION_MAX_CHARS = (\d+) \* 1024;/)?.[1];
 
 const policyOf = (name: string) => {
     const line = policies.split('\n').find((l) => l.startsWith(`${name}=`));
@@ -122,11 +120,11 @@ describe('the simulation host page', () => {
         expect([...hostPage.matchAll(/<script/g)]).toHaveLength(1);
     });
 
-    it('is served by the app: the package hands the three pages out, the bundle holds them, and the chat is told where the host page is', () => {
-        const names = Object.keys(packageManifest.exports).filter((key) => key.startsWith('./assets/simulation-')).map((key) => key.replace('./assets/', '')).sort();
+    it('is served by the app: the chat has the three pages in its `assets/`, the bundle holds them, and the chat is told where the host page is', () => {
+        const names = readdirSync(join(chatDir, 'assets')).filter((name) => name.startsWith('simulation-')).sort();
         expect(names).toEqual(['simulation-frame.html', 'simulation-host.html', 'simulation-host.js']);
         expect(viteConfig).toContain("const SIMULATION_PAGES = ['simulation-host.html', 'simulation-host.js', 'simulation-frame.html'] as const");
-        expect(viteConfig).toContain('@sskrc/chat-ui/assets/${name}');
+        expect(viteConfig).toContain('./src/chat/assets/${name}');
         expect(ragHost).toContain("const SIMULATION_PAGE = '/simulation-host.html'");
         expect(ragHost).toContain('simulationPage: SIMULATION_PAGE');
         // No copy of them is kept in the app's own public/.

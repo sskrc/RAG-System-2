@@ -1,0 +1,73 @@
+.card {
+  margin-top: var(--chat-x-space-3);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-2);
+  background: var(--chat-x-surface-hover);
+  overflow: hidden;
+  max-width: 440px;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  padding: var(--chat-x-space-2) var(--chat-x-space-4);
+  border-bottom: 1px solid var(--chat-x-border-color);
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-text-muted);
+  min-width: 0;
+}
+
+.icon {
+  flex-shrink: 0;
+  color: var(--chat-x-text-muted);
+}
+
+.meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.title {
+  color: var(--chat-x-text-primary);
+  font-weight: var(--chat-x-weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.url {
+  font-size: var(--chat-x-text-1);
+  color: var(--chat-x-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.externalLink {
+  flex-shrink: 0;
+  color: var(--chat-x-text-muted);
+  display: inline-flex;
+  align-items: center;
+  padding: var(--chat-x-space-1);
+  border-radius: var(--chat-x-radius-1);
+}
+
+.externalLink:hover {
+  color: var(--chat-x-text-primary);
+}
+
+.viewport {
+  display: block;
+  background: var(--chat-x-bg-elevated);
+}
+
+.image {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  object-position: top center;
+}

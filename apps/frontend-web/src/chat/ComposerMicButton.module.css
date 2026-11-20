@@ -1,0 +1,38 @@
+.mic {
+  /* A touch hold must not select text, open the callout or scroll. */
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* The open microphone: a danger-toned pill with the seconds, pulsing. Two classes, so that the tone holds under the pointer
+   (`.composerIcon:hover` is two as well, and this comes after it). */
+.mic.recording {
+  width: auto;
+  gap: var(--chat-x-space-2);
+  padding: 0 var(--chat-x-space-4);
+  background: var(--chat-x-danger-soft);
+  color: var(--chat-x-danger);
+  animation: micPulse 1.2s ease-in-out infinite;
+}
+
+.clock {
+  font-size: var(--chat-x-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.spin {
+  animation: micSpin 0.9s linear infinite;
+}
+
+@keyframes micPulse {
+  50% {
+    box-shadow: 0 0 0 4px var(--chat-x-danger-soft);
+  }
+}
+
+@keyframes micSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}

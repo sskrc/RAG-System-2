@@ -1,0 +1,3 @@
+/* KaTeX's own sheet, in a layer of its own: a page's rules outside every layer win over it, so a host that styles
+   `.katex` keeps what it wrote (chat-ui-standalone-2026-11-14.md, 4.5). Its font faces are inlined by the bundler. */
+@import "katex/dist/katex.min.css" layer(chat-vendor);

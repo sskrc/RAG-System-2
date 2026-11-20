@@ -3,11 +3,11 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import ToolTraceView from '@sskrc/chat-ui/ToolTraceView';
-import { WithChatHost } from '@sskrc/chat-ui/testing/WithChatHost';
-import { fakeChatHost } from '@sskrc/chat-ui/testing/fakeChatHost';
-import type { ToolTraceItem } from '@sskrc/chat-ui/chatTypes';
-import { CHAT_TOOLS } from '@sskrc/chat-types/chatTools';
+import ToolTraceView from '../../../chat/ToolTraceView';
+import { WithChatHost } from '../../../chat/testing/WithChatHost';
+import { fakeChatHost } from '../../../chat/testing/fakeChatHost';
+import type { ToolTraceItem } from '../../../chat/chatTypes';
+import { CHAT_TOOLS } from '../../../chat/types/chatTools.generated';
 import { FILE_TOOLS } from '../../../types/fileTools.generated';
 import { RAG_CARD_KINDS } from '../ragCardKinds';
 

@@ -1,0 +1,74 @@
+/* The box round a scroller and its thumb (ScrollArea.tsx). It is the one place the thumb is placed against, so it is
+   `position: relative`, and `isolation: isolate` keeps the thumb's `z-index` among what is in this box (the page's own
+   stacking is not touched, and a dialog or a drawer over the chat is over the thumb too). It is a column, so the scroller
+   fills it the way a `flex: 1` child fills a column: the part's own class on the box says where the box sits in the layout. */
+.box {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The scroller: its own scrollbar hidden. Hiding the native one is the whole point: it is what gives the 6px back to the
+   content. `flex: 1` and `min-height: 0` are the fill; the part's class dresses it. */
+.scroller {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scroller::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+/* The thumb, placed by the component from the scroller's numbers. The box is 14px so it can be grabbed; the bar inside
+   it is the 6px the old scrollbar drew, at the box's right edge (centred, it hung 6px in from the list's edge and read
+   as a bar drawn inside the list). */
+.thumb {
+  position: absolute;
+  right: 0;
+  z-index: 10;
+  width: 14px;
+  display: flex;
+  justify-content: flex-end;
+  opacity: 0;
+  /* A finger on the thumb drags it: without this the browser takes the move for a scroll of the page, cancels the pointer
+     (`pointercancel`) a few moves in, and the drag stops where it was. */
+  touch-action: none;
+  /* No pointer events while invisible: an idle scrollbar must not swallow a click meant for the row underneath it. */
+  pointer-events: none;
+  transition: opacity var(--chat-x-duration-base) var(--chat-x-ease);
+}
+
+.thumb[data-visible='true'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* No fade on the way in while dragging: the thumb has to track the pointer from the first frame. */
+.thumb[data-dragging='true'] {
+  transition: none;
+}
+
+.bar {
+  width: 6px;
+  height: 100%;
+  border-radius: var(--chat-x-radius-2);
+  background: var(--chat-x-border-color);
+  transition: background var(--chat-x-duration-fast) var(--chat-x-ease);
+}
+
+.thumb[data-dragging='true'] .bar {
+  background: var(--chat-x-border-strong);
+}
+
+@media (hover: hover) {
+  .thumb:hover .bar {
+    background: var(--chat-x-border-strong);
+  }
+}

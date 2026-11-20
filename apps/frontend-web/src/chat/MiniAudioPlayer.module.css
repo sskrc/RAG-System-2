@@ -1,0 +1,103 @@
+/* A music player in one card (MiniAudioPlayer.tsx): its media ground and
+   spectrum, its round button, its name and figures. */
+.player {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-5);
+  width: min(420px, 100%);
+  min-width: 0;
+  padding: var(--chat-x-space-3);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-3);
+  background: var(--chat-x-surface-color);
+}
+
+/* The spectrum's square: the media ground stays dark in both themes, as
+   a media stage does, and the button sits on it like artwork's. */
+.stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--chat-x-on-media-border);
+  border-radius: var(--chat-x-radius-2);
+  background: var(--chat-x-media-ground);
+  overflow: hidden;
+}
+
+.spectrum {
+  position: absolute;
+  left: var(--chat-x-space-3);
+  right: var(--chat-x-space-3);
+  bottom: var(--chat-x-space-3);
+  width: calc(100% - 2 * var(--chat-x-space-3));
+  height: calc(100% - 2 * var(--chat-x-space-3));
+}
+
+/* The round play and pause button. A fill, so `--chat-accent-solid` and not `--chat-accent-primary` (in dark that one is the ink for a dark
+   ground, and a white label on it does not hold); the glyph on it is a non-text control, which WCAG puts at 3:1. */
+.toggle {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  aspect-ratio: 1 / 1;
+  border: none;
+  border-radius: 50%;
+  background: var(--chat-x-accent-solid);
+  color: var(--chat-x-text-on-accent);
+  box-shadow: 0 4px 12px var(--chat-x-accent-border);
+  cursor: pointer;
+  transition: all var(--chat-x-duration-slow) var(--chat-x-ease);
+}
+
+.toggle:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+/* The triangle's weight sits left of its box: a nudge puts it where the eye centres it. */
+.playIcon {
+  margin-left: var(--chat-x-space-1);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.name {
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-3);
+  font-weight: var(--chat-x-weight-semibold);
+}
+
+.time {
+  color: var(--chat-x-text-muted);
+  font-family: var(--chat-x-font-mono);
+  font-size: var(--chat-x-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  min-width: 0;
+}
+
+.seek {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 6px;
+  accent-color: var(--chat-x-accent-primary);
+  cursor: pointer;
+}

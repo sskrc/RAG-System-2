@@ -1,0 +1,1249 @@
+/*
+ * The Markdown of the chat (`ChatMarkdown.tsx`).
+ *
+ * Someone else's document, not the chat's chrome: GitHub callouts, KaTeX, highlight.js and a slab of
+ * Bootstrap utility names that arrive inside a model's Markdown (the documents written for GROWI use them).
+ * Every embedded block (code, diagrams, math, tables, quotes) draws from the same few values below so the
+ * document reads as one surface.
+ *
+ * **Global names, and every one of them is `chat-md-…`.** The chat's other sheets are CSS Modules (hashed
+ * names); this one cannot be, because the document's elements are made by react-markdown and by the raw
+ * HTML of the answer, which carry names, not imports. So the names are the chat's own and nothing else:
+ * `.chat-md` is the root, `chat-md-<block>` the blocks it draws, and the Bootstrap names a document writes
+ * (`btn`, `alert`, `card`, `table`…) are renamed on their way in to `chat-md-bs-<name>`
+ * (`rehypeChatClasses.ts`), so a host page that styles `.btn` or `.alert` does not reach the document and
+ * the document does not reach the host's. Each rule below starts with `.chat-md`, except the blocks'
+ * own `chat-md-…` names (no host has them) and highlight.js's (`chat-md-hljs-…`, prefixed by
+ * `codeBlock.tsx`). There is no `html`, `body` or `:root` rule and no bare element or short class name
+ * (`chatMarkdownGuard.test.ts`).
+ *
+ * **Colours are the chat's: `--chat-*` and what is made of them here.** A Bootstrap colour is not a literal:
+ * it is a role (primary, danger, light…) given the chat's colour of that role below, so the document follows
+ * the app's palette, and the text on each is the pair the contract holds at 4.5:1
+ * (docs/chat-ui-theming.md). `--chat-x-md-*` and `--chat-x-bs-*` are written here and read here only.
+ *
+ * **No `!important`.** A Bootstrap utility wins over a component by being later in this file at the same weight
+ * (the utilities are after every component, and every rule that is a utility has two classes' weight,
+ * `.chat-md .chat-md-bs-x`), not by a flag.
+ *
+ * The measures are the chat's own (`--chat-x-space-4`, `--chat-x-radius-2`... set by chatScope.module.css), as the colours are: a
+ * document that is drawn with no `AIChat` around it is put in the scope by its part (partScope.tsx).
+ */
+
+.chat-md {
+  --chat-x-md-radius: 12px;
+  --chat-x-md-zebra: color-mix(in srgb, var(--chat-x-text-primary) 3%, transparent);
+  --chat-x-md-inline-code-text: color-mix(in srgb, var(--chat-x-accent-primary) 60%, var(--chat-x-text-primary));
+  /* A highlighter's yellow, as a wash of the chat's own caution colour. */
+  --chat-x-md-mark: color-mix(in srgb, var(--chat-x-warning) 28%, transparent);
+
+  /* Bootstrap's roles. `solid` is a fill with its text, `soft` a wash with its ink and line, `ink` a text colour.
+     A role the contract has a fill for (primary, danger, info) is that fill under the text-on-accent colour; one it has
+     only an ink and a wash for (success, warning) is the wash under the ink, as the chat draws its own status marks;
+     the neutral ones (secondary, light, dark) are the chat's surfaces and text. */
+  --chat-x-bs-primary-solid-bg: var(--chat-x-accent-solid);
+  --chat-x-bs-primary-solid-fg: var(--chat-x-text-on-accent);
+  --chat-x-bs-primary-solid-line: var(--chat-x-accent-solid);
+  --chat-x-bs-primary-soft-bg: var(--chat-x-accent-soft);
+  --chat-x-bs-primary-soft-fg: var(--chat-x-accent-primary);
+  --chat-x-bs-primary-soft-line: var(--chat-x-accent-border);
+  --chat-x-bs-primary-ink: var(--chat-x-accent-primary);
+
+  --chat-x-bs-secondary-solid-bg: var(--chat-x-surface-hover);
+  --chat-x-bs-secondary-solid-fg: var(--chat-x-text-primary);
+  --chat-x-bs-secondary-solid-line: var(--chat-x-border-strong);
+  --chat-x-bs-secondary-soft-bg: var(--chat-x-surface-hover);
+  --chat-x-bs-secondary-soft-fg: var(--chat-x-text-secondary);
+  --chat-x-bs-secondary-soft-line: var(--chat-x-border-strong);
+  --chat-x-bs-secondary-ink: var(--chat-x-text-muted);
+
+  --chat-x-bs-success-solid-bg: var(--chat-x-success-soft);
+  --chat-x-bs-success-solid-fg: var(--chat-x-success);
+  --chat-x-bs-success-solid-line: var(--chat-x-success-border);
+  --chat-x-bs-success-soft-bg: var(--chat-x-success-soft);
+  --chat-x-bs-success-soft-fg: var(--chat-x-success);
+  --chat-x-bs-success-soft-line: var(--chat-x-success-border);
+  --chat-x-bs-success-ink: var(--chat-x-success);
+
+  --chat-x-bs-danger-solid-bg: var(--chat-x-danger-solid);
+  --chat-x-bs-danger-solid-fg: var(--chat-x-text-on-accent);
+  --chat-x-bs-danger-solid-line: var(--chat-x-danger-solid);
+  --chat-x-bs-danger-soft-bg: var(--chat-x-danger-soft);
+  --chat-x-bs-danger-soft-fg: var(--chat-x-danger);
+  --chat-x-bs-danger-soft-line: var(--chat-x-danger-border);
+  --chat-x-bs-danger-ink: var(--chat-x-danger);
+
+  --chat-x-bs-warning-solid-bg: var(--chat-x-warning-soft);
+  --chat-x-bs-warning-solid-fg: var(--chat-x-warning);
+  --chat-x-bs-warning-solid-line: var(--chat-x-warning-border);
+  --chat-x-bs-warning-soft-bg: var(--chat-x-warning-soft);
+  --chat-x-bs-warning-soft-fg: var(--chat-x-warning);
+  --chat-x-bs-warning-soft-line: var(--chat-x-warning-border);
+  --chat-x-bs-warning-ink: var(--chat-x-warning);
+
+  --chat-x-bs-info-solid-bg: var(--chat-x-info-solid);
+  --chat-x-bs-info-solid-fg: var(--chat-x-text-on-accent);
+  --chat-x-bs-info-solid-line: var(--chat-x-info-solid);
+  --chat-x-bs-info-soft-bg: var(--chat-x-info-soft);
+  --chat-x-bs-info-soft-fg: var(--chat-x-info);
+  --chat-x-bs-info-soft-line: var(--chat-x-info-border);
+  --chat-x-bs-info-ink: var(--chat-x-info);
+
+  --chat-x-bs-light-solid-bg: var(--chat-x-surface-color);
+  --chat-x-bs-light-solid-fg: var(--chat-x-text-primary);
+  --chat-x-bs-light-solid-line: var(--chat-x-border-color);
+  --chat-x-bs-light-soft-bg: var(--chat-x-surface-color);
+  --chat-x-bs-light-soft-fg: var(--chat-x-text-secondary);
+  --chat-x-bs-light-soft-line: var(--chat-x-border-color);
+  --chat-x-bs-light-ink: var(--chat-x-text-secondary);
+
+  /* `dark` is the page's text colour as a fill with the page's elevated ground as the text on it: the contract's pair, turned round. */
+  --chat-x-bs-dark-solid-bg: var(--chat-x-text-primary);
+  --chat-x-bs-dark-solid-fg: var(--chat-x-bg-elevated);
+  --chat-x-bs-dark-solid-line: var(--chat-x-text-primary);
+  --chat-x-bs-dark-soft-bg: var(--chat-x-surface-hover);
+  --chat-x-bs-dark-soft-fg: var(--chat-x-text-primary);
+  --chat-x-bs-dark-soft-line: var(--chat-x-border-strong);
+  --chat-x-bs-dark-ink: var(--chat-x-text-primary);
+
+  /* Neutral chrome: a stripe, a hover, a line, a card. */
+  --chat-x-bs-stripe: color-mix(in srgb, var(--chat-x-text-primary) 5%, transparent);
+  --chat-x-bs-stripe-hover: color-mix(in srgb, var(--chat-x-text-primary) 8%, transparent);
+  --chat-x-bs-border: var(--chat-x-border-strong);
+  --chat-x-bs-card-bg: var(--chat-x-surface-color);
+  --chat-x-bs-card-fg: var(--chat-x-text-primary);
+  --chat-x-bs-card-line: var(--chat-x-border-color);
+  --chat-x-bs-card-band: var(--chat-x-surface-hover);
+
+  color: var(--chat-x-text-primary);
+  line-height: var(--chat-x-leading-loose);
+  overflow-wrap: break-word;
+}
+
+/* The chat's type for the controls and pictures of a document, written here and not left to a page (chat-ui-standalone-2026-11-14.md, M5): a page's
+   reboot (`button { font: inherit }`, `img { vertical-align: middle }`, `button:not(:disabled) { cursor: pointer }`) is lighter than these, so it does not
+   reach what an answer draws, and a page with none gets the same. A rule of a block below that says its own wins over these, as the zoom trigger's does. */
+.chat-md button {
+  font: inherit;
+}
+
+.chat-md button:not(:disabled) {
+  cursor: pointer;
+}
+
+.chat-md img {
+  vertical-align: baseline;
+}
+
+/* Vertical rhythm — one shared bottom margin for every block-level element */
+.chat-md p,
+.chat-md ul,
+.chat-md ol,
+.chat-md blockquote,
+.chat-md table,
+.chat-md pre,
+.chat-md figure,
+.chat-md .katex-display,
+.chat-md .chat-md-katex-block,
+.chat-md .chat-md-code-block,
+.chat-md .chat-md-mermaid,
+.chat-md .chat-md-plantuml,
+.chat-md .chat-md-mermaid-loading,
+.chat-md .chat-md-mermaid-error,
+.chat-md .chat-md-plantuml-error,
+.chat-md .chat-md-alert,
+.chat-md .chat-md-bs-alert,
+.chat-md .chat-md-bs-card {
+  margin-top: 0;
+  margin-bottom: 1em;
+}
+
+/* The sides too: a page that gives `blockquote` or `pre` a margin of its own (a reboot, a prose style) is not to move them. (The chat's scope zeroes every
+   margin, with a weight no rule of a page is under.) */
+.chat-md blockquote,
+.chat-md pre {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* A paragraph and a list leave the space the chat leaves under any text (the kit's `.markdown-content` rules of the same selectors won this tie, before). */
+.chat-md p,
+.chat-md ul,
+.chat-md ol,
+.chat-md pre {
+  margin-bottom: var(--chat-x-space-5);
+}
+
+/* --- Headings ------------------------------------------------------------ */
+
+.chat-md h1,
+.chat-md h2,
+.chat-md h3,
+.chat-md h4,
+.chat-md h5,
+.chat-md h6 {
+  margin: var(--chat-x-space-6) 0 var(--chat-x-space-4);
+  color: var(--chat-x-accent-primary);
+  font-weight: var(--chat-x-weight-semibold);
+  line-height: var(--chat-x-leading-tight);
+  letter-spacing: -0.015em;
+  /* No rule under it unless the heading says (h1 and h2 do): a page's rule for `h3` has none to give. */
+  border: 0;
+}
+
+.chat-md h1 {
+  font-size: 1.7em;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--chat-x-border-color);
+}
+
+.chat-md h2 {
+  font-size: 1.4em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--chat-x-border-color);
+}
+
+.chat-md h3 {
+  font-size: 1.2em;
+}
+
+.chat-md h4 {
+  font-size: 1.05em;
+}
+
+.chat-md h5 {
+  font-size: 1em;
+}
+
+.chat-md h6 {
+  font-size: 0.9em;
+  color: var(--chat-x-accent-primary);
+}
+
+/* --- Inline elements ------------------------------------------------------ */
+
+.chat-md a {
+  color: var(--chat-x-accent-primary);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--chat-x-duration-fast) var(--chat-x-ease);
+}
+
+.chat-md a:hover {
+  text-decoration-color: currentColor;
+}
+
+.chat-md strong {
+  font-weight: var(--chat-x-weight-semibold);
+}
+
+.chat-md mark {
+  padding: 0.1em 0.3em;
+  border-radius: var(--chat-x-radius-1);
+  background: var(--chat-x-md-mark);
+  color: inherit;
+}
+
+.chat-md code {
+  font-family: var(--chat-x-font-mono);
+  font-size: 0.9em;
+  background: var(--chat-x-surface-active);
+  color: var(--chat-x-md-inline-code-text);
+  padding: var(--chat-x-space-1) var(--chat-x-space-3);
+  border-radius: var(--chat-x-radius-1);
+}
+
+.chat-md pre code {
+  display: block;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+}
+
+.chat-md hr {
+  border: none;
+  height: 1px;
+  background: var(--chat-x-border-strong);
+  margin: 2em 0;
+}
+
+.chat-md img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--chat-x-radius-2);
+}
+
+.chat-md svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* --- Lists ---------------------------------------------------------------- */
+
+.chat-md ul,
+.chat-md ol {
+  padding-left: var(--chat-x-space-7);
+}
+
+.chat-md li {
+  margin: 0.3em 0;
+  margin-bottom: var(--chat-x-space-2);
+}
+
+.chat-md li > ul,
+.chat-md li > ol {
+  margin-top: 0.3em;
+  margin-bottom: 0.3em;
+}
+
+.chat-md li::marker {
+  color: var(--chat-x-text-muted);
+}
+
+.chat-md .chat-md-task-list {
+  list-style: none;
+  padding-left: 0.4em;
+}
+
+.chat-md input[type="checkbox"] {
+  margin-right: 0.5em;
+  accent-color: var(--chat-x-accent-primary);
+  vertical-align: -0.08em;
+}
+
+/* --- Blockquote ------------------------------------------------------------ */
+
+.chat-md blockquote {
+  padding: 0.6em 1.1em;
+  border-left: 3px solid var(--chat-x-accent-primary);
+  border-radius: 0 var(--chat-x-radius-2) var(--chat-x-radius-2) 0;
+  background: var(--chat-x-surface-color);
+  color: var(--chat-x-text-secondary);
+}
+
+.chat-md blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-md blockquote > :first-child {
+  margin-top: 0;
+}
+
+/* --- Alerts (GitHub / GROWI callouts: [!NOTE], [!TIP], ...) ----------------- */
+
+.chat-md .chat-md-alert {
+  --chat-x-md-alert-accent: var(--chat-x-accent-primary);
+  padding: 0.7em 1.1em 0.75em;
+  border-left: 3px solid var(--chat-x-md-alert-accent);
+  border-radius: 0 var(--chat-x-radius-2) var(--chat-x-radius-2) 0;
+  background: var(--chat-x-surface-color);
+}
+
+.chat-md .chat-md-alert > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-md .chat-md-alert-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-bottom: 0.45em;
+  font-weight: var(--chat-x-weight-semibold);
+  font-size: 0.95em;
+  color: var(--chat-x-md-alert-accent);
+}
+
+.chat-md .chat-md-alert-heading svg {
+  flex: none;
+}
+
+.chat-md .chat-md-alert--note {
+  --chat-x-md-alert-accent: var(--chat-x-info);
+}
+
+.chat-md .chat-md-alert--tip {
+  --chat-x-md-alert-accent: var(--chat-x-success);
+}
+
+.chat-md .chat-md-alert--important {
+  --chat-x-md-alert-accent: var(--chat-x-accent-secondary);
+}
+
+.chat-md .chat-md-alert--warning {
+  --chat-x-md-alert-accent: var(--chat-x-warning);
+}
+
+.chat-md .chat-md-alert--caution {
+  --chat-x-md-alert-accent: var(--chat-x-danger);
+}
+
+/* --- Tables ----------------------------------------------------------------- */
+
+.chat-md table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-2);
+  font-size: 0.95em;
+}
+
+.chat-md th,
+.chat-md td {
+  padding: var(--chat-x-space-4) var(--chat-x-space-5);
+  border: 0;
+  border-bottom: 1px solid var(--chat-x-border-color);
+  text-align: left;
+}
+
+.chat-md th + th,
+.chat-md td + td {
+  border-left: 1px solid var(--chat-x-border-color);
+}
+
+/* GFM column alignment (:--- / :---: / ---:) arrives as the align attribute */
+.chat-md th[align="center"],
+.chat-md td[align="center"] {
+  text-align: center;
+}
+
+.chat-md th[align="right"],
+.chat-md td[align="right"] {
+  text-align: right;
+}
+
+.chat-md thead th {
+  background: var(--chat-x-surface-color);
+  font-weight: var(--chat-x-weight-semibold);
+}
+
+.chat-md thead tr:first-child th:first-child {
+  border-top-left-radius: var(--chat-x-radius-2);
+}
+
+.chat-md thead tr:first-child th:last-child {
+  border-top-right-radius: var(--chat-x-radius-2);
+}
+
+.chat-md tbody tr:nth-child(2n) {
+  background: var(--chat-x-md-zebra);
+}
+
+.chat-md tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.chat-md tbody tr:last-child td:first-child {
+  border-bottom-left-radius: var(--chat-x-radius-2);
+}
+
+.chat-md tbody tr:last-child td:last-child {
+  border-bottom-right-radius: var(--chat-x-radius-2);
+}
+
+/* --- Code blocks -------------------------------------------------------------- */
+
+.chat-md pre {
+  font-family: var(--chat-x-font-mono);
+  font-size: 0.875em;
+  line-height: var(--chat-x-leading-loose);
+  background: var(--chat-x-code-bg);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-2);
+  padding: var(--chat-x-space-5);
+  overflow-x: auto;
+}
+
+.chat-md .chat-md-code-block {
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-md-radius);
+  background: var(--chat-x-code-bg);
+  overflow: hidden;
+}
+
+/* The plain text of a block of code (the highlighted ones, which the chat draws): the app's `--chat-syntax-plain`, which is the ink of the answer
+   (`--chat-text-primary`) until the app says another. The code of a notice (a PlantUML source the chat does not draw) is not one: it keeps the ink it is in. */
+.chat-md .chat-md-code-block pre code {
+  color: var(--chat-x-syntax-plain);
+}
+
+.chat-md .chat-md-code-block pre {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.chat-md .chat-md-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--chat-x-space-4);
+  padding: var(--chat-x-space-2) var(--chat-x-space-4) var(--chat-x-space-2) var(--chat-x-space-5);
+  border-bottom: 1px solid var(--chat-x-border-color);
+  background: var(--chat-x-surface-color);
+}
+
+.chat-md .chat-md-code-language {
+  font-family: var(--chat-x-font-mono);
+  font-size: var(--chat-x-text-2);
+  line-height: var(--chat-x-leading-normal);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  /* The secondary ink, not the muted one: the muted ink read 4.39:1 on this bar in the dark theme, short of AA (4.5:1). */
+  color: var(--chat-x-text-secondary);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chat-md .chat-md-code-filename {
+  font-family: var(--chat-x-font-mono);
+  font-size: var(--chat-x-text-2);
+  line-height: var(--chat-x-leading-normal);
+  color: var(--chat-x-text-secondary);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chat-md .chat-md-code-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: var(--chat-x-radius-2);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--chat-x-text-muted);
+  cursor: pointer;
+  transition: color var(--chat-x-duration-fast) var(--chat-x-ease), background var(--chat-x-duration-fast) var(--chat-x-ease), border-color var(--chat-x-duration-fast) var(--chat-x-ease), opacity var(--chat-x-duration-fast) var(--chat-x-ease);
+}
+
+.chat-md .chat-md-code-copy:hover {
+  color: var(--chat-x-text-primary);
+  background: var(--chat-x-surface-hover);
+  border-color: var(--chat-x-border-color);
+}
+
+.chat-md .chat-md-code-copy:focus-visible {
+  outline: 2px solid var(--chat-x-accent-primary);
+  outline-offset: 2px;
+}
+
+.chat-md .chat-md-code-block--single-line {
+  position: relative;
+}
+
+.chat-md .chat-md-code-block--single-line pre {
+  padding: var(--chat-x-space-4) var(--chat-x-space-10) var(--chat-x-space-4) var(--chat-x-space-5);
+}
+
+.chat-md .chat-md-code-block--single-line .chat-md-code-copy {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+
+.chat-md .chat-md-code-block--single-line:hover .chat-md-code-copy,
+.chat-md .chat-md-code-block--single-line .chat-md-code-copy:focus-visible {
+  opacity: 1;
+}
+
+/* --- Syntax highlighting (highlight.js) ---------------------------------------
+ * highlight.js writes `hljs-keyword`; `codeBlock.tsx` has it write `chat-md-hljs-keyword`, so a page's
+ * own highlight.js theme does not reach it. The colours are the `--chat-syntax-*` family.
+ * ------------------------------------------------------------------------- */
+
+.chat-md .chat-md-hljs-comment,
+.chat-md .chat-md-hljs-quote {
+  color: var(--chat-x-syntax-comment);
+  font-style: italic;
+}
+
+.chat-md .chat-md-hljs-doctag,
+.chat-md .chat-md-hljs-keyword,
+.chat-md .chat-md-hljs-selector-tag,
+.chat-md .chat-md-hljs-template-tag,
+.chat-md .chat-md-hljs-meta {
+  color: var(--chat-x-syntax-keyword);
+}
+
+.chat-md .chat-md-hljs-string,
+.chat-md .chat-md-hljs-regexp,
+.chat-md .chat-md-hljs-addition,
+.chat-md .chat-md-hljs-meta .chat-md-hljs-string {
+  color: var(--chat-x-syntax-string);
+}
+
+.chat-md .chat-md-hljs-title,
+.chat-md .chat-md-hljs-title.function_,
+.chat-md .chat-md-hljs-section,
+.chat-md .chat-md-hljs-name {
+  color: var(--chat-x-syntax-function);
+}
+
+.chat-md .chat-md-hljs-title.class_,
+.chat-md .chat-md-hljs-type,
+.chat-md .chat-md-hljs-built_in {
+  color: var(--chat-x-syntax-type);
+}
+
+.chat-md .chat-md-hljs-number,
+.chat-md .chat-md-hljs-literal,
+.chat-md .chat-md-hljs-symbol,
+.chat-md .chat-md-hljs-bullet,
+.chat-md .chat-md-hljs-link {
+  color: var(--chat-x-syntax-number);
+}
+
+.chat-md .chat-md-hljs-attr,
+.chat-md .chat-md-hljs-attribute,
+.chat-md .chat-md-hljs-variable,
+.chat-md .chat-md-hljs-template-variable,
+.chat-md .chat-md-hljs-selector-attr,
+.chat-md .chat-md-hljs-selector-class,
+.chat-md .chat-md-hljs-selector-id,
+.chat-md .chat-md-hljs-selector-pseudo {
+  color: var(--chat-x-syntax-attr);
+}
+
+.chat-md .chat-md-hljs-deletion {
+  color: var(--chat-x-syntax-deleted);
+}
+
+.chat-md .chat-md-hljs-emphasis {
+  font-style: italic;
+}
+
+.chat-md .chat-md-hljs-strong {
+  font-weight: var(--chat-x-weight-bold);
+}
+
+/* --- Diagrams (Mermaid / PlantUML) ---------------------------------------------- */
+
+.chat-md .chat-md-mermaid,
+.chat-md .chat-md-plantuml {
+  margin-left: 0;
+  margin-right: 0;
+  padding: var(--chat-x-space-6);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-md-radius);
+  background: var(--chat-x-surface-color);
+  overflow-x: auto;
+  text-align: center;
+}
+
+.chat-md .chat-md-mermaid svg {
+  display: inline-block;
+}
+
+/* A diagram that opens in the lightbox (`zoomableMedia`): tapping it anywhere
+   does, and the corner button is the same action for the keyboard. The
+   button sits on this wrapper rather than inside the diagram's own box, which
+   scrolls sideways and would carry it away. */
+.chat-md .chat-md-zoomable {
+  position: relative;
+}
+
+.chat-md .chat-md-zoomable > .chat-md-mermaid {
+  cursor: zoom-in;
+  /* Room for the button above the chart, so it never sits on a node. */
+  padding-top: calc(28px + var(--chat-x-space-2) * 2);
+}
+
+/* The button of the corner: a framed icon that firms up under the pointer. */
+.chat-md .chat-md-zoom {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  top: var(--chat-x-space-2);
+  right: var(--chat-x-space-2);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  flex-shrink: 0;
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-2);
+  background: var(--chat-x-surface-color);
+  color: var(--chat-x-text-secondary);
+  backdrop-filter: blur(16px);
+  cursor: pointer;
+  transition: color var(--chat-x-duration-fast), background var(--chat-x-duration-fast);
+}
+
+.chat-md .chat-md-zoom:hover,
+.chat-md .chat-md-zoom:focus-visible {
+  background: var(--chat-x-surface-hover);
+  color: var(--chat-x-text-primary);
+}
+
+.chat-md .chat-md-plantuml img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0;
+}
+
+.chat-md .chat-md-mermaid-loading,
+.chat-md .chat-md-mermaid-error,
+.chat-md .chat-md-plantuml-error {
+  padding: var(--chat-x-space-6);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-md-radius);
+  background: var(--chat-x-surface-color);
+  color: var(--chat-x-text-muted);
+  font-size: 0.9em;
+}
+
+.chat-md .chat-md-mermaid-error pre,
+.chat-md .chat-md-plantuml-error pre {
+  /* The space under a `pre` is the chat's (the line above sets the one under any text, and the old Markdown's rule for `.markdown-content pre` won the tie with this one). */
+  margin: 0.6em 0 var(--chat-x-space-5);
+  text-align: left;
+}
+
+.chat-md .chat-md-mermaid-error-title,
+.chat-md .chat-md-plantuml-error-title {
+  font-weight: var(--chat-x-weight-semibold);
+  color: var(--chat-x-danger);
+}
+
+.chat-md .chat-md-mermaid-error-message,
+.chat-md .chat-md-plantuml-error-message {
+  margin-top: 0.6em;
+  font-size: 0.85em;
+  color: var(--chat-x-danger);
+}
+
+/* The notice in the place of a diagram whose service cannot be called. */
+.chat-md .chat-md-service-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--chat-x-space-4);
+  width: 100%;
+  min-height: 96px;
+  padding: var(--chat-x-space-5);
+  text-align: center;
+  color: var(--chat-x-text-secondary);
+  background: var(--chat-x-surface-color);
+}
+
+.chat-md .chat-md-service-notice svg {
+  color: var(--chat-x-warning);
+}
+
+.chat-md .chat-md-service-notice-title {
+  color: var(--chat-x-text-primary);
+  font-weight: var(--chat-x-weight-semibold);
+}
+
+.chat-md .chat-md-service-notice-body {
+  max-width: 440px;
+  font-size: var(--chat-x-text-2);
+  line-height: var(--chat-x-leading-normal);
+}
+
+/* --- Math (KaTeX) ------------------------------------------------------------------ */
+
+.chat-md .chat-md-katex-block,
+.chat-md .katex-display {
+  padding: 0.4em 0.2em;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.chat-md .chat-md-katex-error {
+  color: var(--chat-x-danger);
+}
+
+/* --- Footnotes ------------------------------------------------------------------------ */
+
+.chat-md .chat-md-footnotes {
+  margin-top: 2.5em;
+  padding-top: 1em;
+  border-top: 1px solid var(--chat-x-border-color);
+  font-size: 0.9em;
+  color: var(--chat-x-text-secondary);
+}
+
+.chat-md .chat-md-footnotes p {
+  margin-bottom: 0.4em;
+}
+
+.chat-md [data-footnote-ref] {
+  text-decoration: none;
+  font-weight: var(--chat-x-weight-semibold);
+}
+
+/* The last paragraph of any box has nothing under it. */
+.chat-md p:last-child {
+  margin-bottom: 0;
+}
+
+.chat-md > :first-child {
+  margin-top: 0;
+}
+
+.chat-md > :last-child {
+  margin-bottom: 0;
+}
+
+/* --- The Bootstrap names a document may write ---------------------------------------------
+ * The components first, then the utilities: a utility wins over a component because it is later at the same weight.
+ * What is here is the list `sanitizeSchema.ts` lets through and nothing else (`sanitizeSchema.test.ts` holds
+ * the two to one set). */
+
+.chat-md .chat-md-bs-badge {
+  display: inline-block;
+  padding: 0.35em 0.65em;
+  border-radius: 0.375rem;
+  font-size: 0.75em;
+  font-weight: var(--chat-x-weight-bold);
+  line-height: var(--chat-x-leading-none);
+  text-align: center;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+
+.chat-md .chat-md-bs-alert {
+  position: relative;
+  padding: 1rem;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+}
+
+.chat-md .chat-md-bs-alert-primary {
+  color: var(--chat-x-bs-primary-soft-fg);
+  background-color: var(--chat-x-bs-primary-soft-bg);
+  border-color: var(--chat-x-bs-primary-soft-line);
+}
+
+.chat-md .chat-md-bs-alert-secondary {
+  color: var(--chat-x-bs-secondary-soft-fg);
+  background-color: var(--chat-x-bs-secondary-soft-bg);
+  border-color: var(--chat-x-bs-secondary-soft-line);
+}
+
+.chat-md .chat-md-bs-alert-success {
+  color: var(--chat-x-bs-success-soft-fg);
+  background-color: var(--chat-x-bs-success-soft-bg);
+  border-color: var(--chat-x-bs-success-soft-line);
+}
+
+.chat-md .chat-md-bs-alert-danger {
+  color: var(--chat-x-bs-danger-soft-fg);
+  background-color: var(--chat-x-bs-danger-soft-bg);
+  border-color: var(--chat-x-bs-danger-soft-line);
+}
+
+.chat-md .chat-md-bs-alert-warning {
+  color: var(--chat-x-bs-warning-soft-fg);
+  background-color: var(--chat-x-bs-warning-soft-bg);
+  border-color: var(--chat-x-bs-warning-soft-line);
+}
+
+.chat-md .chat-md-bs-alert-info {
+  color: var(--chat-x-bs-info-soft-fg);
+  background-color: var(--chat-x-bs-info-soft-bg);
+  border-color: var(--chat-x-bs-info-soft-line);
+}
+
+.chat-md .chat-md-bs-alert-light {
+  color: var(--chat-x-bs-light-soft-fg);
+  background-color: var(--chat-x-bs-light-soft-bg);
+  border-color: var(--chat-x-bs-light-soft-line);
+}
+
+.chat-md .chat-md-bs-alert-dark {
+  color: var(--chat-x-bs-dark-soft-fg);
+  background-color: var(--chat-x-bs-dark-soft-bg);
+  border-color: var(--chat-x-bs-dark-soft-line);
+}
+
+.chat-md .chat-md-bs-btn {
+  display: inline-block;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  font-size: 1rem;
+  font-weight: var(--chat-x-weight-normal);
+  line-height: var(--chat-x-leading-normal);
+  text-align: center;
+  text-decoration: none;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.chat-md .chat-md-bs-btn:hover {
+  filter: brightness(0.95);
+  text-decoration: none;
+}
+
+.chat-md .chat-md-bs-btn-sm {
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.chat-md .chat-md-bs-btn-lg {
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  font-size: 1.25rem;
+}
+
+.chat-md .chat-md-bs-card {
+  border: 1px solid var(--chat-x-bs-card-line);
+  border-radius: 0.375rem;
+  background-color: var(--chat-x-bs-card-bg);
+  color: var(--chat-x-bs-card-fg);
+}
+
+.chat-md .chat-md-bs-card-header,
+.chat-md .chat-md-bs-card-footer {
+  padding: 0.5rem 1rem;
+  border-color: var(--chat-x-bs-card-line);
+  background-color: var(--chat-x-bs-card-band);
+}
+
+.chat-md .chat-md-bs-card-header {
+  border-bottom: 1px solid var(--chat-x-bs-card-line);
+}
+
+.chat-md .chat-md-bs-card-footer {
+  border-top: 1px solid var(--chat-x-bs-card-line);
+}
+
+.chat-md .chat-md-bs-card-body {
+  padding: 1rem;
+}
+
+.chat-md .chat-md-bs-card-title {
+  margin-bottom: 0.5rem;
+  font-weight: var(--chat-x-weight-semibold);
+}
+
+.chat-md .chat-md-bs-card-subtitle {
+  margin-top: -0.25rem;
+  margin-bottom: 0.5rem;
+  color: var(--chat-x-text-muted);
+}
+
+.chat-md .chat-md-bs-card-text:last-child {
+  margin-bottom: 0;
+}
+
+.chat-md .chat-md-bs-table {
+  display: table;
+  width: 100%;
+  color: inherit;
+  vertical-align: top;
+}
+
+.chat-md .chat-md-bs-table-striped > tbody > tr:nth-of-type(odd) > * {
+  background-color: var(--chat-x-bs-stripe);
+}
+
+.chat-md .chat-md-bs-table-hover > tbody > tr:hover > * {
+  background-color: var(--chat-x-bs-stripe-hover);
+}
+
+.chat-md .chat-md-bs-table-bordered > :not(caption) > * {
+  border-width: 1px 0;
+}
+
+.chat-md .chat-md-bs-table-bordered > :not(caption) > * > * {
+  border-width: 0 1px;
+}
+
+.chat-md .chat-md-bs-table-sm > :not(caption) > * > * {
+  padding: 0.25rem;
+}
+
+/* Utilities, after every component. The colours first: a text colour is after the fill that names a text colour of its own. */
+
+.chat-md .chat-md-bs-text-bg-primary,
+.chat-md .chat-md-bs-btn-primary,
+.chat-md .chat-md-bs-bg-primary {
+  color: var(--chat-x-bs-primary-solid-fg);
+  background-color: var(--chat-x-bs-primary-solid-bg);
+  border-color: var(--chat-x-bs-primary-solid-line);
+}
+
+.chat-md .chat-md-bs-text-bg-secondary,
+.chat-md .chat-md-bs-btn-secondary,
+.chat-md .chat-md-bs-bg-secondary {
+  color: var(--chat-x-bs-secondary-solid-fg);
+  background-color: var(--chat-x-bs-secondary-solid-bg);
+  border-color: var(--chat-x-bs-secondary-solid-line);
+}
+
+.chat-md .chat-md-bs-text-bg-success,
+.chat-md .chat-md-bs-btn-success,
+.chat-md .chat-md-bs-bg-success {
+  color: var(--chat-x-bs-success-solid-fg);
+  background-color: var(--chat-x-bs-success-solid-bg);
+  border-color: var(--chat-x-bs-success-solid-line);
+}
+
+.chat-md .chat-md-bs-text-bg-danger,
+.chat-md .chat-md-bs-btn-danger,
+.chat-md .chat-md-bs-bg-danger {
+  color: var(--chat-x-bs-danger-solid-fg);
+  background-color: var(--chat-x-bs-danger-solid-bg);
+  border-color: var(--chat-x-bs-danger-solid-line);
+}
+
+.chat-md .chat-md-bs-text-bg-warning,
+.chat-md .chat-md-bs-btn-warning,
+.chat-md .chat-md-bs-bg-warning {
+  color: var(--chat-x-bs-warning-solid-fg);
+  background-color: var(--chat-x-bs-warning-solid-bg);
+  border-color: var(--chat-x-bs-warning-solid-line);
+}
+
+.chat-md .chat-md-bs-text-bg-info,
+.chat-md .chat-md-bs-btn-info,
+.chat-md .chat-md-bs-bg-info {
+  color: var(--chat-x-bs-info-solid-fg);
+  background-color: var(--chat-x-bs-info-solid-bg);
+  border-color: var(--chat-x-bs-info-solid-line);
+}
+
+.chat-md .chat-md-bs-text-bg-light,
+.chat-md .chat-md-bs-btn-light,
+.chat-md .chat-md-bs-bg-light {
+  color: var(--chat-x-bs-light-solid-fg);
+  background-color: var(--chat-x-bs-light-solid-bg);
+  border-color: var(--chat-x-bs-light-solid-line);
+}
+
+.chat-md .chat-md-bs-text-bg-dark,
+.chat-md .chat-md-bs-btn-dark,
+.chat-md .chat-md-bs-bg-dark {
+  color: var(--chat-x-bs-dark-solid-fg);
+  background-color: var(--chat-x-bs-dark-solid-bg);
+  border-color: var(--chat-x-bs-dark-solid-line);
+}
+
+.chat-md .chat-md-bs-btn-outline-primary {
+  color: var(--chat-x-bs-primary-ink);
+  border-color: var(--chat-x-bs-primary-ink);
+  background-color: transparent;
+}
+
+.chat-md .chat-md-bs-btn-outline-secondary {
+  color: var(--chat-x-bs-secondary-ink);
+  border-color: var(--chat-x-bs-secondary-ink);
+  background-color: transparent;
+}
+
+.chat-md .chat-md-bs-text-primary {
+  color: var(--chat-x-bs-primary-ink);
+}
+
+.chat-md .chat-md-bs-text-secondary,
+.chat-md .chat-md-bs-text-muted {
+  color: var(--chat-x-bs-secondary-ink);
+}
+
+.chat-md .chat-md-bs-text-success {
+  color: var(--chat-x-bs-success-ink);
+}
+
+.chat-md .chat-md-bs-text-danger {
+  color: var(--chat-x-bs-danger-ink);
+}
+
+.chat-md .chat-md-bs-text-warning {
+  color: var(--chat-x-bs-warning-ink);
+}
+
+.chat-md .chat-md-bs-text-info {
+  color: var(--chat-x-bs-info-ink);
+}
+
+.chat-md .chat-md-bs-text-light {
+  color: var(--chat-x-bs-light-ink);
+}
+
+.chat-md .chat-md-bs-text-dark,
+.chat-md .chat-md-bs-text-body {
+  color: var(--chat-x-bs-dark-ink);
+}
+
+.chat-md .chat-md-bs-text-start {
+  text-align: left;
+}
+
+.chat-md .chat-md-bs-text-center {
+  text-align: center;
+}
+
+.chat-md .chat-md-bs-text-end {
+  text-align: right;
+}
+
+.chat-md .chat-md-bs-fw-bold {
+  font-weight: var(--chat-x-weight-bold);
+}
+
+.chat-md .chat-md-bs-fw-semibold {
+  font-weight: var(--chat-x-weight-semibold);
+}
+
+.chat-md .chat-md-bs-fw-normal {
+  font-weight: var(--chat-x-weight-normal);
+}
+
+.chat-md .chat-md-bs-fst-italic {
+  font-style: italic;
+}
+
+.chat-md .chat-md-bs-lead {
+  font-size: 1.25rem;
+  font-weight: var(--chat-x-weight-normal);
+}
+
+.chat-md .chat-md-bs-border {
+  border: 1px solid var(--chat-x-bs-border);
+}
+
+.chat-md .chat-md-bs-border-0 {
+  border: 0;
+}
+
+.chat-md .chat-md-bs-rounded {
+  border-radius: 0.375rem;
+}
+
+.chat-md .chat-md-bs-rounded-0 {
+  border-radius: 0;
+}
+
+.chat-md .chat-md-bs-rounded-circle {
+  border-radius: 50%;
+}
+
+.chat-md .chat-md-bs-shadow-sm {
+  box-shadow: var(--chat-x-shadow-sm);
+}
+
+.chat-md .chat-md-bs-shadow {
+  box-shadow: var(--chat-x-shadow-md);
+}
+
+.chat-md .chat-md-bs-d-inline {
+  display: inline;
+}
+
+.chat-md .chat-md-bs-d-inline-block {
+  display: inline-block;
+}
+
+.chat-md .chat-md-bs-d-block {
+  display: block;
+}
+
+.chat-md .chat-md-bs-d-flex {
+  display: flex;
+}
+
+.chat-md .chat-md-bs-d-none {
+  display: none;
+}
+
+.chat-md .chat-md-bs-gap-1 {
+  gap: 0.25rem;
+}
+
+.chat-md .chat-md-bs-gap-2 {
+  gap: 0.5rem;
+}
+
+.chat-md .chat-md-bs-gap-3 {
+  gap: 1rem;
+}
+
+.chat-md .chat-md-bs-m-0 {
+  margin: 0;
+}
+
+.chat-md .chat-md-bs-mt-1,
+.chat-md .chat-md-bs-my-1 {
+  margin-top: 0.25rem;
+}
+
+.chat-md .chat-md-bs-mb-1,
+.chat-md .chat-md-bs-my-1 {
+  margin-bottom: 0.25rem;
+}
+
+.chat-md .chat-md-bs-mt-2,
+.chat-md .chat-md-bs-my-2 {
+  margin-top: 0.5rem;
+}
+
+.chat-md .chat-md-bs-mb-2,
+.chat-md .chat-md-bs-my-2 {
+  margin-bottom: 0.5rem;
+}
+
+.chat-md .chat-md-bs-mt-3,
+.chat-md .chat-md-bs-my-3 {
+  margin-top: 1rem;
+}
+
+.chat-md .chat-md-bs-mb-3,
+.chat-md .chat-md-bs-my-3 {
+  margin-bottom: 1rem;
+}
+
+.chat-md .chat-md-bs-p-0 {
+  padding: 0;
+}
+
+.chat-md .chat-md-bs-p-1 {
+  padding: 0.25rem;
+}
+
+.chat-md .chat-md-bs-p-2 {
+  padding: 0.5rem;
+}
+
+.chat-md .chat-md-bs-p-3 {
+  padding: 1rem;
+}
+
+/* A document that could not be drawn (a reply nested past what the stack holds): its words, as they were written. */
+.chat-md .chat-md-plain {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The line that says it (PlainText.tsx): above the words, quiet. */
+.chat-md .chat-md-plain-note {
+  margin: 0 0 var(--chat-x-space-3);
+  color: var(--chat-x-text-muted);
+  font-size: 0.9em;
+}

@@ -127,7 +127,7 @@ import StorageTreemap from './StorageTreemap';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import DrawerMenuButton from '../common/DrawerMenuButton';
 import styles from './Dashboard.module.css';
-import type { AiStatus } from '@sskrc/chat-types/chatApi';
+import type { AiStatus } from '../../chat/types/chatApi.generated';
 import type {
     QueueStatus,
     ServiceHealth,

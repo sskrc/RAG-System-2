@@ -1,0 +1,60 @@
+.overlay {
+  z-index: var(--chat-x-z-overlay);
+}
+
+.dialog {
+  width: min(560px, 100%);
+  max-height: 90vh;
+  pointer-events: auto;
+}
+
+.header {
+  padding: var(--chat-x-space-6) var(--chat-x-space-7);
+  border-bottom: 1px solid var(--chat-x-border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.title {
+  margin: 0;
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-4);
+}
+
+/* A picture's own colours, whatever the theme: the preview is the content. */
+.stage {
+  position: relative;
+  background: var(--chat-x-bar-sunken);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+}
+
+.waiting {
+  position: absolute;
+  margin: 0;
+  color: var(--chat-x-text-secondary);
+  font-size: var(--chat-x-text-3);
+}
+
+.footer {
+  padding: var(--chat-x-space-6) var(--chat-x-space-7);
+  border-top: 1px solid var(--chat-x-border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--chat-x-space-5);
+}
+
+.shutter {
+  border-radius: var(--chat-x-radius-1);
+}

@@ -1,0 +1,271 @@
+/* The conversation list beside the chat (ai-chat-multi-session-2026-09-23.md).
+
+   A 260px column on the desktop; below COMPACT the same element becomes a
+   drawer over the thread, which is why the width question is answered here
+   and not by a ternary in the component. The drawer is a modal dialog while it
+   is open (ui/modalLayer.ts), drawn where the list is. */
+.sessions {
+  width: 260px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding: var(--chat-x-space-5);
+  gap: var(--chat-x-space-5);
+}
+
+/* Off the desktop layout entirely: the column is always present there. */
+.scrim {
+  display: none;
+}
+
+.sessionsHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-4);
+}
+
+/* The "new conversation" button above the list. */
+.newButton {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--chat-x-space-3);
+  padding: var(--chat-x-space-4);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-2);
+  background: var(--chat-x-surface-color);
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-2);
+  cursor: pointer;
+  transition: background var(--chat-x-duration-fast), color var(--chat-x-duration-fast);
+}
+
+.newButton:hover,
+.newButton:focus-visible {
+  background: var(--chat-x-surface-hover);
+}
+
+/* The drawer's own close control; the desktop column cannot be closed. */
+.close {
+  display: none;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-2);
+}
+
+.empty {
+  padding: var(--chat-x-space-6) var(--chat-x-space-4);
+  color: var(--chat-x-text-muted);
+  font-size: var(--chat-x-text-2);
+  text-align: center;
+}
+
+/* A row of the list. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-2);
+  border-radius: var(--chat-x-radius-2);
+  padding-right: var(--chat-x-space-2);
+}
+
+.row:hover {
+  background: var(--chat-x-surface-hover);
+}
+
+.row.rowActive {
+  background: var(--chat-x-accent-soft);
+}
+
+/* The row's actions appear on hover or keyboard focus. On touch there is no hover, so `:focus-within` is not enough: the
+   row is wide enough to keep them visible below COMPACT instead (the media block below). */
+.rowActions {
+  display: none;
+  align-items: center;
+  gap: var(--chat-x-space-1);
+  flex-shrink: 0;
+}
+
+.row:hover .rowActions,
+.row:focus-within .rowActions,
+.row.rowActive .rowActions {
+  display: inline-flex;
+}
+
+.rowOpen {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-4);
+  padding: var(--chat-x-space-4);
+  border: none;
+  background: transparent;
+  color: var(--chat-x-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rowIcon {
+  flex-shrink: 0;
+  color: var(--chat-x-text-muted);
+}
+
+.rowText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-1);
+}
+
+.rowTitle {
+  font-size: var(--chat-x-text-2);
+}
+
+.rowPreview {
+  font-size: var(--chat-x-text-1);
+  color: var(--chat-x-text-muted);
+}
+
+/* Search box above the list. The icon sits inside the input's padding. */
+.sessionsSearch {
+  position: relative;
+  display: block;
+}
+
+.searchIcon {
+  position: absolute;
+  left: var(--chat-x-space-4);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--chat-x-text-muted);
+  pointer-events: none;
+}
+
+.searchInput {
+  padding-left: var(--chat-x-space-9);
+}
+
+/* A search hit's matched text: two lines, not the one-line preview. */
+.sessionSnippet {
+  font-size: var(--chat-x-text-1);
+  color: var(--chat-x-text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.sessionRename {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-2);
+  padding: var(--chat-x-space-2);
+}
+
+@media (max-width: 768px) {
+  /* The list becomes a drawer over the thread: same element, same band as
+     an app shell's sidebar would sit in (--chat-x-z-drawer / --chat-x-z-drawer-backdrop). */
+  .sessions {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: min(320px, 86vw);
+    margin: 0;
+    border-radius: 0;
+    z-index: var(--chat-x-z-drawer);
+    transform: translateX(-100%);
+    transition: transform var(--chat-x-duration-slow) var(--chat-x-ease);
+  }
+
+  .sessions.sessionsOpen {
+    transform: translateX(0);
+  }
+
+  .scrim.scrimOpen {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: var(--chat-x-z-drawer-backdrop);
+    background: var(--chat-x-overlay-scrim);
+    backdrop-filter: blur(4px);
+  }
+
+  .close {
+    display: inline-flex;
+  }
+
+  /* No hover on touch: the actions stay out. */
+  .rowActions {
+    display: inline-flex;
+  }
+}
+
+/* The editor's Ctrl+L chat: the conversation list is a drawer at every width
+   (the chat tab keeps its column), closed until the header's title button
+   opens it. It slides in inside the panel (the panel's `position: absolute`
+   is the containing block), not from the screen's edge. */
+.sessions.sessionsEmbedded {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: min(320px, 86%);
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+  z-index: var(--chat-x-z-drawer);
+  transform: translateX(-100%);
+  transition: transform var(--chat-x-duration-slow) var(--chat-x-ease);
+}
+
+.sessions.sessionsEmbedded.sessionsOpen {
+  transform: translateX(0);
+}
+
+.scrim.scrimOpen.scrimEmbedded {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: var(--chat-x-z-drawer-backdrop);
+  background: var(--chat-x-overlay-scrim);
+  backdrop-filter: blur(4px);
+}
+
+.close.closeEmbedded {
+  display: inline-flex;
+}
+
+/* The foot of the list: the user's own settings for every conversation.
+   The list above takes the height left (`.list` above),
+   so this stays at the bottom however few conversations there are. */
+.footer {
+  margin-top: auto;
+  padding-top: var(--chat-x-space-4);
+  border-top: 1px solid var(--chat-x-border-color);
+}
+
+.settingsButton {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-4);
+  width: 100%;
+  padding: var(--chat-x-space-4);
+  border-radius: var(--chat-x-radius-2);
+  font-size: var(--chat-x-text-3);
+  color: var(--chat-x-text-secondary);
+}

@@ -1,0 +1,47 @@
+/* The card of a camera frame's marker: its name, the words folded under it, the delete button. */
+.card {
+  border-radius: var(--chat-x-radius-2);
+  border: 1px solid var(--chat-x-border-color);
+  background: var(--chat-x-surface-color);
+  padding: var(--chat-x-space-4);
+  display: flex;
+  gap: var(--chat-x-space-4);
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.icon {
+  flex-shrink: 0;
+  margin-top: var(--chat-x-space-1);
+  color: var(--chat-x-text-muted);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-1);
+}
+
+.name {
+  font-size: var(--chat-x-text-2);
+  font-weight: var(--chat-x-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-text-muted);
+}
+
+.summary {
+  cursor: pointer;
+}
+
+.wordsText {
+  margin-top: var(--chat-x-space-2);
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-text-muted);
+  overflow-wrap: anywhere;
+}

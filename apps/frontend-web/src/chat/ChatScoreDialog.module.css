@@ -1,0 +1,60 @@
+.overlay {
+  z-index: var(--chat-x-z-overlay);
+}
+
+/* As large as a page of the score wants; the whole screen on a phone. */
+.dialog {
+  width: min(1100px, 94vw);
+  height: min(900px, 92vh);
+  pointer-events: auto;
+}
+
+@media (max-width: 768px) {
+  .dialog {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+  }
+}
+
+.header {
+  flex: 0 0 auto;
+  padding: var(--chat-x-space-4) var(--chat-x-space-4) var(--chat-x-space-4) var(--chat-x-space-7);
+  border-bottom: 1px solid var(--chat-x-border-color);
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-4);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-4);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+/* What fills the dialog while the score is read, and when it cannot be shown. */
+.status {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--chat-x-space-5);
+  color: var(--chat-x-text-muted);
+  background: var(--chat-x-code-bg);
+}
+
+.statusError {
+  flex-direction: column;
+  padding: var(--chat-x-space-8);
+  text-align: center;
+  color: var(--chat-x-danger);
+}

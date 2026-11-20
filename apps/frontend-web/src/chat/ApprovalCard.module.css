@@ -1,0 +1,77 @@
+/* The card of an operation waiting for the click (or running after it). Settled,
+   an operation is its call's line (chat-media-output-and-noise-2026-10-28.md). */
+
+.operationCard {
+  border-radius: var(--chat-x-radius-2);
+  border: 1px solid var(--chat-x-warning-border);
+  background: var(--chat-x-warning-soft);
+  padding: var(--chat-x-space-4) var(--chat-x-space-5);
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-2);
+  line-height: var(--chat-x-leading-normal);
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-3);
+}
+
+
+.operationHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  font-weight: var(--chat-x-weight-semibold);
+}
+
+
+.nestedPendingNote {
+  color: var(--chat-x-text-muted);
+}
+
+
+.operationActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--chat-x-space-4);
+}
+
+
+.executeButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  border: 1px solid var(--chat-x-success-border);
+  background: var(--chat-x-success-soft);
+  color: var(--chat-x-success);
+  border-radius: var(--chat-x-radius-2);
+  padding: var(--chat-x-space-3) var(--chat-x-space-4);
+  cursor: pointer;
+  font-size: var(--chat-x-text-2);
+}
+
+
+.alwaysAllowButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  border: 1px solid var(--chat-x-info-border);
+  background: var(--chat-x-info-soft);
+  color: var(--chat-x-info);
+  border-radius: var(--chat-x-radius-2);
+  padding: var(--chat-x-space-3) var(--chat-x-space-4);
+  cursor: pointer;
+  font-size: var(--chat-x-text-2);
+}
+
+
+.rejectButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  border: 1px solid var(--chat-x-border-color);
+  background: var(--chat-x-surface-color);
+  color: var(--chat-x-text-muted);
+  border-radius: var(--chat-x-radius-2);
+  padding: var(--chat-x-space-3) var(--chat-x-space-4);
+  cursor: pointer;
+  font-size: var(--chat-x-text-2);
+}
