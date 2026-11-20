@@ -112,6 +112,11 @@ pub async fn update_config(
 async fn apply_changes(state: &Arc<ApiState>, uid: u32, before: &Settings, after: &Settings) {
     use crate::workers::photo_reconcile::PhotoIndexSettings;
     let changed = after.changed_from(before);
+    // The chat's turn engine is made of its settings: a change makes a new one
+    // (the running turns finish on the old).
+    if changed.iter().any(|key| key.starts_with("ai_chat_")) {
+        state.chat.replace_engine(&state.app);
+    }
     let changed = |key: &str| changed.contains(&key);
 
     // A switch turned on asks for what the photos indexed before lack (faces,

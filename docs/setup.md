@@ -9,7 +9,7 @@
 | `setup/container/` | コンテナのインストーラ。`setup/bundle-container.sh` が `setup/lib/` と合わせて 1 つのファイルにし、ホストが木より先に送る。dev も同じインストーラで、違うのは木の出どころとビルドする利用者だけ (下の 6) |
 | `setup/constants.json` | セットアップとバックエンドが両方持つ値 (変換器の利用者とソケット、補助のサービスのポート、Caddy の口)。シェルはここから変数を作り、コンテナのインストーラには値を書き込む。バックエンドは `common::setup_constants` で読む |
 
-**RAG-System のコンテナは AI を動かしません。** GPU の判別・Ollama・埋め込みサーバー・Whisper・AI ワーカーの Python の環境・SearXNG・AI-Router は、ここに入りません (yt-dlp と、`run_code` の仲立ち・gVisor・像は AI のモデルではなく、チャットの道具が使うので、ここが入れます。yt-dlp は `install_yt_dlp`、`run_code` は `AI_CHAT_CODE_SANDBOX = true` のときだけです。`deploy/yt-dlp` の uv のロックから `scripts/hashed-locks.py` が書いたハッシュ付きの一覧で、版は `scripts/hashed-locks.py lock`・`check` で動かします)。AI の機能は、別のコンテナ (別の機械でもよい) の AI-Router が出し、この設定は、そこへつなぐ先 (`AI_ROUTER_URL` と 2 つのトークン) を受けるだけです (下の「AI-Router につなぐ」)。チャットのターンは RAG-System のバックエンドの中で動くので、つなぐ先はありません (下の「チャットとコードの実行」)。
+**RAG-System のコンテナは AI を動かしません。** GPU の判別・Ollama・埋め込みサーバー・Whisper・AI ワーカーの Python の環境・SearXNG・AI-Router は、ここに入りません (yt-dlp と、`run_code` の仲立ち・gVisor・像は AI のモデルではなく、チャットの道具が使うので、ここが入れます。yt-dlp は `install_yt_dlp`、`run_code` は `AI_CHAT_CODE_SANDBOX` が true (既定) のときです。`deploy/yt-dlp` の uv のロックから `scripts/hashed-locks.py` が書いたハッシュ付きの一覧で、版は `scripts/hashed-locks.py lock`・`check` で動かします)。AI の機能は、別のコンテナ (別の機械でもよい) の AI-Router が出し、この設定は、そこへつなぐ先 (`AI_ROUTER_URL` と 2 つのトークン) を受けるだけです (下の「AI-Router につなぐ」)。チャットのターンは RAG-System のバックエンドの中で動くので、つなぐ先はありません (下の「チャットとコードの実行」)。
 
 2 回目以降の実行では、既存のコンテナと、初回に生成した秘密をそのまま使います (コンテナを作り直すのは `RECREATE_CONTAINER` を付けたときだけ)。
 多くのフェーズは並列の非同期ジョブとして実行され、進捗は tmux のログダッシュボードで見られます。
@@ -211,7 +211,7 @@ AI_ROUTER_WORKER_TOKEN = "..."
 
 チャットのターンのループ・組み込みのツール・MCP・外部 API の接続は、RAG-System のバックエンドの中で動きます。つなぐ先の設定は AI-Router の分だけです。チャットの設定は `AI_CHAT_*` で、管理者の設定画面の「チャット」の節で変えます (一覧は [settings-reference.toml](settings-reference.toml)。変えたらバックエンドを再起動します)。
 
-- **`run_code`** は、`AI_CHAT_CODE_SANDBOX = true` のときだけ、インストーラが gVisor (`runsc`)・像 `ai-chat-code-sandbox:1`・仲立ち `ai-chat-sandbox-broker` (設定 `/etc/ai-chat/sandbox-broker.toml` と 2 つのユニット) を入れます。既定は false です (記録は [ai-chat-move-back-c7-2026-11-20.md](AI/prs/ai-chat-move-back-c7-2026-11-20.md))。
+- **`run_code`** は、`AI_CHAT_CODE_SANDBOX` が true (既定) のとき、インストーラが gVisor (`runsc`)・像 `ai-chat-code-sandbox:1`・仲立ち `ai-chat-sandbox-broker` (設定 `/etc/ai-chat/sandbox-broker.toml` と 2 つのユニット) を入れます。false にすると入れません (記録は [ai-chat-move-back-c7-2026-11-20.md](AI/prs/ai-chat-move-back-c7-2026-11-20.md))。
 - **yt-dlp** は `install_yt_dlp` が入れ、`AI_CHAT_YT_DLP = true` で出ます。
 - **ブラウザ**の道具は、利用者のブラウザの中の firefox-wasm で動かします。インストーラが入れるものはなく、ネットワークの口 (WISP) の許す先は `FS_BROWSER_WISP_PORTS` で決めます。
 

@@ -24,7 +24,7 @@ SANDBOX_RUNS_DIR=/run/ai-chat-sandbox
 SANDBOX_IMAGE=ai-chat-code-sandbox:1
 
 sandbox_installed() {
-  [[ "${AI_CHAT_CODE_SANDBOX:-false}" == "true" ]]
+  [[ "${AI_CHAT_CODE_SANDBOX:-true}" == "true" ]]
 }
 
 # The most one run may ask (the broker's [max]): the broker's own defaults

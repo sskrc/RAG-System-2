@@ -137,6 +137,16 @@ pub async fn status(AuthUid(_uid): AuthUid, State(state): State<Arc<ApiState>>) 
     (StatusCode::OK, Json(crate::ai_chat::status_payload(&state.chat_context()).await))
 }
 
+/// `GET /ai/chat/engine`: the admin's view of the turn engine: whether each MCP
+/// server answered and how many tools it gave, and what the last round heard of
+/// each external API. Read from what the engine keeps; nothing is asked.
+pub async fn engine_status(AuthUid(uid): AuthUid, State(state): State<Arc<ApiState>>) -> axum::response::Response {
+    if !state.is_admin_uid(uid) {
+        return AppError::forbidden("admin only").into_response();
+    }
+    Json(crate::ai_chat::engine_status(&state.chat_context()).await).into_response()
+}
+
 /// `GET /ai/chat/capabilities`: what a turn can do now (the chat server's
 /// capabilities, as the last round heard them). 503 `chat_unavailable` with no
 /// chat server set or before it has answered: the screen then says the general

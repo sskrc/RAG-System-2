@@ -161,7 +161,7 @@ ai_chat_custom_instructions_enabled: boolean,
  * The chat's own tools that the turn engine in this process runs
  * (ai-chat-move-back-2026-11-20.md C2). `run_code`: the model's Python in
  * a container, when the sandbox broker on this machine says it can start
- * a run. Off until the operator turns it on.
+ * a run. On, as it was on the chat server (the installer then sets the broker up).
  */
 ai_chat_code_sandbox: boolean, 
 /**
@@ -433,7 +433,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "audio_separation_enabled": true,
   "ai_chat_full_access_enabled": true,
   "ai_chat_custom_instructions_enabled": true,
-  "ai_chat_code_sandbox": false,
+  "ai_chat_code_sandbox": true,
   "ai_chat_http_request": false,
   "ai_chat_http_allow_hosts": "",
   "ai_chat_browser": true,

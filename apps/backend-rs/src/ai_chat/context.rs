@@ -23,8 +23,9 @@ pub struct ServerState {
     /// The recordings of voice input being transcribed, one per user.
     pub(super) voice_inputs: super::voice::VoiceInputs,
     /// The turn engine, made when the first chat call needs it (`engine_for`):
-    /// none when it could not start (its files' store could not be opened).
-    engine: std::sync::OnceLock<Option<Arc<super::turns::engine::Engine>>>,
+    /// none when it could not start (its files' store could not be opened). Made
+    /// again when the chat's settings change (`replace_engine`).
+    engine: parking_lot::Mutex<Option<Option<Arc<super::turns::engine::Engine>>>>,
     /// What a card's click said when it failed to run, for the turn that follows.
     pub(super) failed_clicks: super::chat_cards::FailedClicks,
     /// The calls of the browser's tools that wait for the user's tab.
@@ -36,27 +37,55 @@ pub struct ServerState {
 }
 
 impl ServerState {
-    /// The turn engine, made once over `app`'s handles. None when it did not start
-    /// (said in the log).
+    /// The turn engine, made once over `app`'s handles (and again by
+    /// [`Self::replace_engine`]). None when it did not start (said in the log).
     pub(super) fn engine_for(&self, app: &AppContext) -> Option<Arc<super::turns::engine::Engine>> {
-        self.engine
-            .get_or_init(|| {
-                let dir = engine_dir();
-                match super::turns::engine::Engine::open(app, &dir) {
-                    Ok(engine) => {
-                        let engine = Arc::new(engine);
-                        if tokio::runtime::Handle::try_current().is_ok() {
-                            engine.spawn_background();
-                        }
-                        Some(engine)
-                    }
-                    Err(error) => {
-                        tracing::error!(%error, dir = %dir.display(), "AI chat: the turn engine did not start: the chat has no turns");
-                        None
-                    }
+        self.engine.lock().get_or_insert_with(|| Self::made(app)).clone()
+    }
+
+    fn made(app: &AppContext) -> Option<Arc<super::turns::engine::Engine>> {
+        let dir = engine_dir();
+        match super::turns::engine::Engine::open(app, &dir) {
+            Ok(engine) => {
+                let engine = Arc::new(engine);
+                if tokio::runtime::Handle::try_current().is_ok() {
+                    engine.spawn_background();
                 }
-            })
-            .clone()
+                Some(engine)
+            }
+            Err(error) => {
+                tracing::error!(%error, dir = %dir.display(), "AI chat: the turn engine did not start: the chat has no turns");
+                None
+            }
+        }
+    }
+
+    /// The chat's settings changed: a new engine over them takes the old one's
+    /// place, and the old one is retired (its background tasks end, its MCP
+    /// connections close once its running turns have ended: a turn runs on the
+    /// engine it started on). Nothing is done before the first call made an
+    /// engine: that one reads the settings as they are.
+    pub fn replace_engine(&self, app: &AppContext) {
+        let old = {
+            let mut slot = self.engine.lock();
+            if slot.is_none() {
+                return;
+            }
+            // An engine that cannot start now keeps the old one: the chat is not left with none.
+            let Some(new) = Self::made(app) else { return };
+            slot.replace(Some(new)).flatten()
+        };
+        tracing::info!("AI chat: the chat's settings changed; the turn engine was made again");
+        if let Some(old) = old {
+            if tokio::runtime::Handle::try_current().is_ok() {
+                tokio::spawn(old.retire());
+            }
+        }
+    }
+
+    /// The engine now, for the status of the settings screen.
+    pub fn engine_now(&self) -> Option<Arc<super::turns::engine::Engine>> {
+        self.engine.lock().clone().flatten()
     }
 
     /// A tab takes a call of a browser tool to run it: once (`browser_host.rs`).

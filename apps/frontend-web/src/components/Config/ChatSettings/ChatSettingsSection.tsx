@@ -4,6 +4,7 @@ import { MessagesSquare } from 'lucide-react';
 import type { UnifiedConfig } from '../../../types/config';
 import ConnectionsPart from './ConnectionsPart';
 import McpServersPart from './McpServersPart';
+import { useChatEngineStatus } from './useChatEngineStatus';
 import styles from './ChatSettingsSection.module.css';
 
 type Keys<V> = { [K in keyof UnifiedConfig]: UnifiedConfig[K] extends V ? K : never }[keyof UnifiedConfig] & `ai_chat_${string}`;
@@ -33,14 +34,15 @@ const ChatSettingsSection: React.FC<{
     setConfig: React.Dispatch<React.SetStateAction<UnifiedConfig>>;
 }> = ({ config, setConfig }) => {
     const { t } = useTranslation();
+    const engine = useChatEngineStatus();
     const set = (key: keyof UnifiedConfig, value: unknown) => setConfig((prev) => ({ ...prev, [key]: value }));
     return (
         <div className={styles.section}>
             <h3 className={styles.title}><MessagesSquare size={22} aria-hidden="true" /> {t('settings.chat.title')}</h3>
             <p className={styles.restart} role="note">{t('settings.chat.restart')}</p>
 
-            <ConnectionsPart config={config} setConfig={setConfig} />
-            <McpServersPart config={config} setConfig={setConfig} />
+            <ConnectionsPart config={config} setConfig={setConfig} engine={engine} />
+            <McpServersPart config={config} setConfig={setConfig} engine={engine} />
 
             <div className={styles.part}>
                 <div className={styles.partHead}>

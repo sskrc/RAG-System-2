@@ -167,7 +167,13 @@ pub struct Engine {
     /// What a turn can do, as it was last worked out (`refresh_capabilities`), for
     /// the readers that cannot wait for it (the status, the model menu).
     heard: Arc<parking_lot::RwLock<Option<(std::time::Instant, Arc<ai_harness::capabilities::Capabilities>)>>>,
+    /// Ends the background tasks of this engine ([`Self::retire`]).
+    stop: tokio_util::sync::CancellationToken,
 }
+
+/// How long an engine that was replaced waits for its running turns before its
+/// MCP connections are closed all the same.
+const RETIRE_WAIT_MAX: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 /// How long what a turn can do is taken as it was before it is worked out again.
 const CAPABILITIES_FRESH: std::time::Duration = std::time::Duration::from_secs(15);
@@ -185,7 +191,7 @@ impl Engine {
         let liveness = Liveness::new(app.liveness.clone());
         let turns = Turns::new(clients, &config, liveness, Vec::new(), Some(Arc::new(FsPictures)));
         tracing::info!(media = turns.confines_children, "what the converters of this machine run for the chat's tools");
-        Ok(Self { turns, db, files, settings, heard: Arc::default() })
+        Ok(Self { turns, db, files, settings, heard: Arc::default(), stop: tokio_util::sync::CancellationToken::new() })
     }
 
     /// What a turn can do, as last worked out; none before the first time.
@@ -219,11 +225,14 @@ impl Engine {
     /// The tasks that keep the engine tidy and that hear the sandbox broker; run
     /// while the backend runs.
     pub fn spawn_background(&self) {
-        let (turns, db, files) = (self.turns.clone(), self.db.clone(), self.files.clone());
+        let (turns, db, files, stop) = (self.turns.clone(), self.db.clone(), self.files.clone(), self.stop.clone());
         tokio::spawn(async move {
             let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
             loop {
-                every.tick().await;
+                tokio::select! {
+                    _ = stop.cancelled() => break,
+                    _ = every.tick() => {}
+                }
                 turns.sweep();
                 match db.run(|db| super::ports::sweep_cards(db, super::util::now_ms())).await {
                     Ok(0) => {}
@@ -232,29 +241,53 @@ impl Engine {
                 }
             }
         });
-        let sweeper = files.clone();
+        let (sweeper, stop) = (files.clone(), self.stop.clone());
         tokio::spawn(async move {
             let mut every = tokio::time::interval(sweeper.config().sweep_every());
             loop {
-                every.tick().await;
+                tokio::select! {
+                    _ = stop.cancelled() => break,
+                    _ = every.tick() => {}
+                }
                 let swept = sweeper.sweep().await;
                 if swept > 0 {
                     tracing::info!(swept, "files of the chat's that ran out were removed");
                 }
             }
         });
-        let engine = self.clone();
+        let (engine, stop) = (self.clone(), self.stop.clone());
         tokio::spawn(async move {
             let mut every = tokio::time::interval(CAPABILITIES_FRESH);
             loop {
-                every.tick().await;
+                tokio::select! {
+                    _ = stop.cancelled() => break,
+                    _ = every.tick() => {}
+                }
                 engine.turns.round_externals().await;
                 engine.refresh_capabilities().await;
             }
         });
         if self.turns.config.code_sandbox {
-            tokio::spawn(self.turns.clone().watch_sandbox());
+            let (turns, stop) = (self.turns.clone(), self.stop.clone());
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = stop.cancelled() => {}
+                    _ = turns.watch_sandbox() => {}
+                }
+            });
         }
+    }
+
+    /// This engine is replaced by another (the settings changed): its background
+    /// tasks end now, and its MCP connections close once its running turns have
+    /// ended (a turn is never cut for it; at the latest after [`RETIRE_WAIT_MAX`]).
+    pub async fn retire(self: Arc<Self>) {
+        self.stop.cancel();
+        let started = std::time::Instant::now();
+        while self.turns.running() > 0 && started.elapsed() < RETIRE_WAIT_MAX {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+        self.turns.chat.mcp.close_all().await;
     }
 
     /// The settings now.

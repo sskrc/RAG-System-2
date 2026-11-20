@@ -123,6 +123,7 @@ pub(crate) mod deployment_env;
 pub(crate) use deployment_env::{direct_image_input_enabled, direct_image_max_bytes};
 mod context;
 mod edit_match;
+mod engine_status;
 mod fs_helpers;
 mod fs_host;
 mod grep_tool;
@@ -176,6 +177,9 @@ use media_kind::*;
 use operations::*;
 use persistence::*;
 pub(crate) use status_info::{capabilities_payload, status_payload};
+pub(crate) use engine_status::engine_status;
+#[cfg(test)]
+pub(crate) use engine_status::{ChatEngineStatus, ConnectionState, ConnectionStatus, McpServerState, McpServerStatus};
 use provider::*;
 use rag_search::*;
 pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};

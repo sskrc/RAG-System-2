@@ -466,3 +466,25 @@ pinned: Array<PinnedSetting>,
  * this says (ai-router-2026-11-01.md C1).
  */
 router: AiRouterStatus, };
+
+export type McpServerState = "connected" | "failed" | "pending";
+
+export type McpServerStatus = { name: string, state: McpServerState, tool_count: number, 
+/**
+ * What the sweep said when it failed, as it said it.
+ */
+error?: string, };
+
+export type ConnectionState = "up" | "down" | "refused" | "unknown";
+
+export type ConnectionStatus = { name: string, state: ConnectionState, model_count: number, checked_at_ms?: number, };
+
+export type ChatEngineStatus = { 
+/**
+ * The turn engine is running (false: it could not start, the chat has no turns).
+ */
+engine: boolean, 
+/**
+ * The MCP servers are switched on.
+ */
+mcp_enabled: boolean, mcp_servers: Array<McpServerStatus>, connections: Array<ConnectionStatus>, };

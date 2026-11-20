@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { UnifiedConfig } from '../../../types/config';
+import type { ChatEngineStatus } from '../../../types/api.generated';
 import EditDialog from './EditDialog';
 import {
     applyConnectionEdit, hasKey, parseConnections, plainName, serializeConnections,
@@ -18,7 +19,9 @@ type Edit = { index: number | null; draft: ChatConnection; clearKey: boolean; ke
 const ConnectionsPart: React.FC<{
     config: UnifiedConfig;
     setConfig: React.Dispatch<React.SetStateAction<UnifiedConfig>>;
-}> = ({ config, setConfig }) => {
+    /** What the engine heard of each API; null when it has not said. */
+    engine: ChatEngineStatus | null;
+}> = ({ config, setConfig, engine }) => {
     const { t } = useTranslation();
     const parsed = parseConnections(config.ai_chat_connections);
     const [edit, setEdit] = useState<Edit | null>(null);
@@ -67,6 +70,11 @@ const ConnectionsPart: React.FC<{
                                 <span className={styles.meta}>{connection.url}</span>
                                 <span className={styles.meta}>{hasKey(connection) ? t('settings.chat.connections.keySet') : t('settings.chat.connections.keyNone')}</span>
                                 <span className={styles.meta}>{t('settings.chat.connections.models', { count: connection.models.length })}</span>
+                                {(() => {
+                                    const heard = engine?.connections.find((item) => item.name === connection.name);
+                                    if (!heard) return null;
+                                    return <span className={heard.state === 'up' ? styles.meta : styles.error}>{t(`settings.chat.status.connection.${heard.state}`)}</span>;
+                                })()}
                             </div>
                             <button type="button" className="ui-icon-button" aria-label={t('settings.chat.edit', { name: connection.name })} title={t('settings.chat.edit', { name: connection.name })} onClick={() => open(index)}>
                                 <Pencil size={14} aria-hidden="true" />

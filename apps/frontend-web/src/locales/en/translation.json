@@ -2748,7 +2748,20 @@
         },
         "chat": {
             "title": "Chat",
-            "restart": "Changes here take effect when the server restarts (the chat engine is built at start-up).",
+            "restart": "Saving here rebuilds the chat engine with the new settings (no restart). Turns that are running finish on the old settings.",
+            "status": {
+                "mcp": {
+                    "connected": "Connected ({{count}} tools)",
+                    "pending": "Not checked yet",
+                    "failed": "Cannot connect"
+                },
+                "connection": {
+                    "up": "Answering",
+                    "down": "Cannot connect",
+                    "refused": "The key was refused",
+                    "unknown": "Not checked yet"
+                }
+            },
             "unreadable": "The saved value cannot be read ({{error}}). Fix it in the configuration file; editing here is off.",
             "edit": "Edit {{name}}",
             "remove": "Remove {{name}}",

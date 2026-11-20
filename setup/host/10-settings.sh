@@ -145,7 +145,7 @@ AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES|cb|2147483648|チャットに添付できる�
 AI_CHAT_FILES_MAX_BYTES_PER_USER|cb|21474836480|1 人の利用者がチャットに置けるファイル (添付・AI が作ったもの・送る前の録音) の合計の上限バイト数。超える添付と録音は断る。0 で検査しない
 AI_CHAT_MAX_TURNS|cb|16|チャットのターン (1 回の答え) を同時に走らせる数の、全体の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
 AI_CHAT_MAX_TURNS_PER_USER|cb|3|1 人の利用者がチャットのターンを同時に走らせる数の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
-AI_CHAT_CODE_SANDBOX|cb|false|チャットの run_code (モデルの Python を gVisor の入れ物で動かす) を入れて出すか。true なら Docker・gVisor (runsc)・像 ai-chat-code-sandbox:1・仲立ち (ai-chat-sandbox-broker) を入れる (AI のモデルではない。Docker はコンテナの中で動くので security.nesting が要る)。入れたあとも、仲立ちが実行できると答えるときだけ出る
+AI_CHAT_CODE_SANDBOX|cb|true|チャットの run_code (モデルの Python を gVisor の入れ物で動かす) を入れて出すか。true なら Docker・gVisor (runsc)・像 ai-chat-code-sandbox:1・仲立ち (ai-chat-sandbox-broker) を入れる (AI のモデルではない。Docker はコンテナの中で動くので security.nesting が要る)。入れたあとも、仲立ちが実行できると答えるときだけ出る
 AI_CHAT_HTTP_REQUEST|cb|false|チャットの http_request (モデル自身が公開サイトへ出す要求) を出すか
 AI_CHAT_HTTP_ALLOW_HOSTS|cb||何かを読んだあとでも確認なしで読める http_request の行き先。名前と、2 ラベル以上の *.名前 をカンマか空白で区切る
 AI_CHAT_BROWSER|cb|true|チャットの browser_* ツール (利用者のブラウザの中で動く firefox-wasm のページを開いて操作する) を出すか。サーバーは何も動かさない

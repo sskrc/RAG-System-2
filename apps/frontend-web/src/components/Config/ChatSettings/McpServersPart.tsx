@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { UnifiedConfig } from '../../../types/config';
+import type { ChatEngineStatus } from '../../../types/api.generated';
 import EditDialog from './EditDialog';
 import {
     formatPairs, parseLines, parseMcpServers, parsePairs, serializeMcpServers, type McpServer,
@@ -30,7 +31,9 @@ const textsOf = (server: McpServer): Texts => ({
 const McpServersPart: React.FC<{
     config: UnifiedConfig;
     setConfig: React.Dispatch<React.SetStateAction<UnifiedConfig>>;
-}> = ({ config, setConfig }) => {
+    /** What the engine heard of each server; null when it has not said. */
+    engine: ChatEngineStatus | null;
+}> = ({ config, setConfig, engine }) => {
     const { t } = useTranslation();
     const parsed = parseMcpServers(config.ai_chat_mcp_servers);
     const list = parsed.ok ? parsed.value : [];
@@ -89,6 +92,14 @@ const McpServersPart: React.FC<{
                                 {server.transport === 'stdio' && server.network && <span className={styles.meta}>{t('settings.chat.mcp.networkOn')}</span>}
                                 {Object.keys(server.env).length > 0 && <span className={styles.meta}>{t('settings.chat.mcp.envKeys', { keys: Object.keys(server.env).join(', ') })}</span>}
                                 {!server.enabled && <span className={styles.meta}>{t('settings.chat.mcp.off')}</span>}
+                                {(() => {
+                                    const heard = engine?.mcp_servers.find((item) => item.name === server.name);
+                                    if (!heard) return null;
+                                    if (heard.state === 'failed') {
+                                        return <span className={styles.error}>{t('settings.chat.status.mcp.failed')}{heard.error ? ` (${heard.error})` : ''}</span>;
+                                    }
+                                    return <span className={styles.meta}>{t(`settings.chat.status.mcp.${heard.state}`, { count: heard.tool_count })}</span>;
+                                })()}
                             </div>
                             <button type="button" className="ui-icon-button" aria-label={t('settings.chat.edit', { name: server.name })} title={t('settings.chat.edit', { name: server.name })} onClick={() => open(index)}>
                                 <Pencil size={14} aria-hidden="true" />

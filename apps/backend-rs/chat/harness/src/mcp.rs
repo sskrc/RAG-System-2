@@ -1579,8 +1579,7 @@ impl McpHost {
         self.state.lock().await.tool_map.insert(exposed_name.to_string(), mapping);
     }
 
-    /// Close every connection (the tests; nothing else ends a host).
-    #[cfg(any(test, feature = "test-support"))]
+    /// Close every connection (the tests, and an engine that was replaced).
     pub async fn close_all(&self) {
         self.pool.retain(|_| false).await;
     }

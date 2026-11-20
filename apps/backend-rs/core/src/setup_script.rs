@@ -518,7 +518,7 @@ mod tests {
         ] {
             assert!(!script.contains(word), "{word} is in the setup");
         }
-        let units = std::fs::read_dir(rendered("--dev").join("etc/systemd/system")).unwrap();
+        let units = std::fs::read_dir(rendered("--dev\nAI_CHAT_CODE_SANDBOX = \"false\"").join("etc/systemd/system")).unwrap();
         let mut units: Vec<String> = units.map(|entry| entry.unwrap().file_name().to_string_lossy().to_string()).collect();
         units.sort();
         assert_eq!(
@@ -533,12 +533,12 @@ mod tests {
                 "rag-loopback-guard.service"
             ]
         );
-        // run_code's broker is no AI: with AI_CHAT_CODE_SANDBOX it is the one thing
+        // run_code's broker is no AI: with AI_CHAT_CODE_SANDBOX (the default) it is the one thing
         // added (its file and its two units), without it none of them is written.
-        let with_sandbox = rendered("AI_CHAT_CODE_SANDBOX = \"true\"");
+        let with_sandbox = rendered("");
         for path in ["etc/ai-chat/sandbox-broker.toml", "etc/systemd/system/ai-chat-sandbox-broker.socket", "etc/systemd/system/ai-chat-sandbox-broker.service"] {
             assert!(with_sandbox.join(path).is_file(), "{path}");
-            assert!(!rendered("--dev").join(path).exists(), "{path} without run_code");
+            assert!(!rendered("--dev\nAI_CHAT_CODE_SANDBOX = \"false\"").join(path).exists(), "{path} without run_code");
         }
         // What it keeps of AI-Router is the address and the tokens, for the
         // backend; the index worker is told by the backend.
@@ -1258,10 +1258,12 @@ log() {{ :; }}"#
                 if *user == "root" {
                     // The backend (no mount namespace, so that its FUSE mount
                     // is seen by the host) and the guard's one-shot load of
-                    // the nft tables, which leaves no process behind.
+                    // the nft tables, which leaves no process behind; and the sandbox
+                    // broker (run_code, on by default: ai-chat-move-back-c7-2026-11-20.md),
+                    // which starts the containers through Docker.
                     let mut names = names;
                     names.sort();
-                    assert_eq!(names, ["rag-backend.service", "rag-loopback-guard.service"], "the units of root ({extra:?})");
+                    assert_eq!(names, ["ai-chat-sandbox-broker.service", "rag-backend.service", "rag-loopback-guard.service"], "the units of root ({extra:?})");
                     continue;
                 }
                 if units.len() > 1 {

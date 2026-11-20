@@ -192,6 +192,8 @@ export const routes = {
     aiStatus: fs('ai/status', 'GET'),
     /** What a turn can do now: the chat server's capabilities, as the backend last heard them (503 while there is none). */
     aiChatCapabilities: fs('ai/chat/capabilities', 'GET'),
+    /** The administrator's view of the chat engine: each MCP server's state and tools, each external API's last answer. */
+    aiChatEngine: fs('ai/chat/engine', 'GET'),
     /** `?mode=preview|full` */
     aiSummary: fs('ai/summary/:uuid', 'GET'),
 

@@ -321,7 +321,6 @@ impl Turns {
     }
 
     /// How many turns are running.
-    #[cfg(test)]
     pub fn running(&self) -> usize {
         self.live.lock().values().filter(|turn| turn.ended_at().is_none()).count()
     }

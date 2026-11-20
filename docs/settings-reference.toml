@@ -358,7 +358,7 @@
 #AI_CHAT_MAX_TURNS_PER_USER = "3"
 
 ## チャットの run_code (モデルの Python をコンテナで動かす) を出すか。true でも、この機械のサンドボックスの仲立ち (sandbox broker) が実行できると答えるときだけ出る
-#AI_CHAT_CODE_SANDBOX = "false"
+#AI_CHAT_CODE_SANDBOX = "true"
 
 ## チャットの http_request (モデル自身が公開サイトへ出す要求) を出すか
 #AI_CHAT_HTTP_REQUEST = "false"
