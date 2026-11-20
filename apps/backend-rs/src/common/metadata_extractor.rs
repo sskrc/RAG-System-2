@@ -291,14 +291,14 @@ mod tests {
     fn a_song_is_described_by_its_words_only() {
         use crate::common::media_types::ext_rows;
         let probe = |extension: &str| ext_rows(extension).find_map(|row| probe_for(Some(row)));
-        for extension in ["m", "m2", "mz", "syx"] {
+        for extension in ["m", "m2", "mz", "syx", "mdx"] {
             assert_eq!(probe(extension), Some(Probe::SongTags), "{extension}");
             assert!(extraction_does_work(&format!("song.{extension}")));
         }
         // MGS has an extension of its own, and the title of its text block is read
         assert_eq!(probe("mgs"), Some(Probe::SongTags));
         assert!(extraction_does_work("song.mgs"));
-        for extension in ["vgm", "s98", "kss", "nsf", "m26", "mdx"] {
+        for extension in ["vgm", "s98", "kss", "nsf", "m26"] {
             assert_eq!(probe(extension), None, "{extension}");
             assert!(!extraction_does_work(&format!("song.{extension}")), "{extension}");
         }
