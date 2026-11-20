@@ -1317,7 +1317,7 @@ mod tests {
     /// The screen's table of the files' tools: what each does, for the icon of a
     /// call and the name it is shown by. The chat reads it through the host it
     /// sits in (`ChatHost::tools`); the chat's own tools are
-    /// `@sskrc/chat-types/chatTools`. An app's tool has no provider there (the
+    /// `chat/types/chatTools.generated.ts`. An app's tool has no provider there (the
     /// providers are the chat's built-in tools'; ours are the app's policy's,
     /// `FileToolFacts::provider`). Made by this test.
     #[test]
@@ -1332,7 +1332,7 @@ mod tests {
             "// Made from apps/backend-rs/src/ai_chat/fs_host.rs by its test\n\
              // `the_frontend_table_of_the_files_tools_is_generated`. Not to be edited:\n\
              // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_table_of_the_files_tools` and commit it.\n\n\
-             import type { ChatToolInfo } from '@sskrc/chat-types/chatTools';\n\n\
+             import type { ChatToolInfo } from '../chat/types/chatTools.generated';\n\n\
              /** The files' tools of the server: what each does. */\n\
              export const FILE_TOOLS: Readonly<Record<string, Pick<ChatToolInfo, 'class'>>> = {\n",
         );
