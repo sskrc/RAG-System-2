@@ -52,8 +52,9 @@ AI-Router の側の方針 (ファイルを持たない・ジョブの取り決�
 | C8 | AI-Router v0.6.0 の取り込み (ジョブの取り決め・`files` の消滅・issue #1 の束・待ちの出来事・音声の client)。ai-chat の `lend/run_job/fetch` と `services/user_jobs/router_job.rs` を 1 つのジョブの呼び手にまとめてから替える。成果物は part ごとにディスクへ | C2, AI-Router R1 | |
 | C9 | 待ちの状態の表示 (J12) | C8 | |
 | C10 | 音声のストリーミングの再生と部分結果 (J13) | C8 | |
-| B0 | firefox-wasm の試作 (J11) | — | |
-| B1 | ブラウザの本実装 (J10): 資産 (`assets-dist.py` で Release の tar.gz を sha256 で固定)・`/browser.html` と COOP/COEP・WISP の口・道具を画面で実行・カード | B0, C3 | |
+| B0 | firefox-wasm の試作 (J11) | — | ✅ 2026-11-20 (5 項目すべて通った。`firefox-wasm-spike-2026-11-20.md`、`7e663eb7`。gecko.js の tarball だけで足りる・env 無しの `evalChrome` はページの中で評価される) |
+| B1a | ブラウザの土台: 資産 (`assets-dist.py` で gecko.js の tarball を sha256 で固定)・`/browser.html` (COOP/COEP はこのページだけ)・BroadcastChannel の取り次ぎ・WISP の口 | B0 | |
+| B1b | 道具 7 つを画面で実行する配線とカード (「ブラウザを開く」) | B1a, C2, C3 | |
 | C11 | `ai-chat-base` と rag-core の重複を寄せる (J3) | C2 | |
 | C12 | 文書: `CLAUDE.md` の「AI との境目」・`docs/AI_Chat.md`・`docs/ai-features.md`・`docs/setup.md`。ai-chat の方針の残りの扱い (J15) | C2〜 | |
 | C13 | dev に載せる (DB の作り直し 1 回)・`/system/services` から ai-chat の行が消える | C7, C8 | |
