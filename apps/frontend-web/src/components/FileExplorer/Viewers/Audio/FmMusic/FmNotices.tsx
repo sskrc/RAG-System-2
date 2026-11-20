@@ -31,7 +31,7 @@ const FmNotices: React.FC<FmNoticesProps> = ({ snapshot, rhythm, rhythmRefused, 
 
     if (snapshot.mode === 'silent') {
         if (snapshot.silentReason === 'failed') {
-            lines.push({ key: 'silent', tone: 'warning', text: t('preview.fmMusic.silent.failed', { detail: snapshot.silentDetail ? ` (${snapshot.silentDetail})` : '' }) });
+            lines.push({ key: 'silent', tone: 'warning', text: t('preview.fmMusic.silent.failed', { detail: snapshot.silentDetail ? ` (${snapshot.silentDetail})` : '', rate: snapshot.engine?.sampleRate ?? '?' }) });
         } else if (snapshot.silentReason === 'unsupported') {
             lines.push({ key: 'silent', tone: 'warning', text: t('preview.fmMusic.silent.unsupported') });
         } else {

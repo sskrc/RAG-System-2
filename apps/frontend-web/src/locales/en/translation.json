@@ -885,7 +885,7 @@
             "silent": {
                 "insecure": "There is no sound. Playback needs HTTPS (or localhost); over this HTTP connection the browser does not provide the audio component (AudioWorklet). The meters, keyboard and tones still move with the song, silently.",
                 "unsupported": "There is no sound. This browser has no audio component (AudioWorklet). The meters, keyboard and tones still move with the song, silently.",
-                "failed": "There is no sound. The audio output could not be made{{detail}}. This happens in browsers that cannot make an output at this engine's rate (55467 Hz), such as Safari and iOS. The meters, keyboard and tones still move with the song, silently."
+                "failed": "There is no sound. The audio output could not be made{{detail}}. This happens in browsers that cannot make an output at this engine's rate ({{rate}} Hz), such as Safari and iOS. The meters, keyboard and tones still move with the song, silently."
             },
             "error": {
                 "format": "This song could not be read as this engine's format.",

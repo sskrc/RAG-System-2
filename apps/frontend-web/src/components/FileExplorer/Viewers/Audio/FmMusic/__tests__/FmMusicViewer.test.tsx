@@ -462,6 +462,8 @@ describe('starting the sound', () => {
         await settle();
         const note = qa('[role="status"]').find((element) => element.textContent?.includes('silent.failed'));
         expect(note?.textContent).toContain('48000 Hz');
+        // the sentence names the rate of the engine that is playing, not a fixed one
+        expect(note?.textContent).toMatch(/"rate":\d+/);
         expect(q('button[aria-label="preview.fmMusic.playSilent"]')).not.toBeNull();
     });
 });
