@@ -14,12 +14,12 @@
 # - always: the words on the socket (`wire`) and the client (`client`), which the
 #   harness reads;
 # - `broker` (default): the broker itself (`broker`, the binary
-#   `ai_chat_sandbox_broker`), which the harness's tests start in their own process.
+#   `rag_sandbox_broker`), which the harness's tests start in their own process.
 #
 # It builds on no crate of the chat's or of AI-Router's (`tests.rs`): it runs as
 # root, and what it is made of is what it is.
 [package]
-name = "ai-chat-sandbox-broker"
+name = "rag-sandbox-broker"
 version.workspace = true
 edition = "2021"
 rust-version.workspace = true
@@ -28,11 +28,11 @@ rust-version.workspace = true
 workspace = true
 
 [lib]
-name = "ai_chat_sandbox_broker"
+name = "rag_sandbox_broker"
 path = "src/lib.rs"
 
 [[bin]]
-name = "ai_chat_sandbox_broker"
+name = "rag_sandbox_broker"
 path = "src/main.rs"
 required-features = ["broker"]
 

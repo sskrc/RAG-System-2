@@ -107,7 +107,7 @@ pub async fn collect_inputs(
 /// (at a character's end) to make room, and the extension stays. An extension of
 /// more than 16 bytes is taken as part of the stem.
 pub fn unique_name(name: &str, taken: &[SandboxInput]) -> String {
-    use ai_chat_sandbox_broker::wire::{ENTRYPOINT, MAX_NAME_BYTES};
+    use rag_sandbox_broker::wire::{ENTRYPOINT, MAX_NAME_BYTES};
     let used = |candidate: &str| candidate == ENTRYPOINT || taken.iter().any(|input| input.name == candidate);
     if !used(name) {
         return name.to_string();
@@ -534,7 +534,7 @@ mod figure_tests {
 #[cfg(test)]
 mod name_tests {
     use super::*;
-    use ai_chat_sandbox_broker::wire::{plain_name, MAX_NAME_BYTES};
+    use rag_sandbox_broker::wire::{plain_name, MAX_NAME_BYTES};
 
     fn input(name: &str) -> SandboxInput {
         SandboxInput { name: name.to_string(), bytes: Vec::new() }

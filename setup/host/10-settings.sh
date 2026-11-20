@@ -145,7 +145,7 @@ AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES|cb|2147483648|チャットに添付できる�
 AI_CHAT_FILES_MAX_BYTES_PER_USER|cb|21474836480|1 人の利用者がチャットに置けるファイル (添付・AI が作ったもの・送る前の録音) の合計の上限バイト数。超える添付と録音は断る。0 で検査しない
 AI_CHAT_MAX_TURNS|cb|16|チャットのターン (1 回の答え) を同時に走らせる数の、全体の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
 AI_CHAT_MAX_TURNS_PER_USER|cb|3|1 人の利用者がチャットのターンを同時に走らせる数の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
-AI_CHAT_CODE_SANDBOX|cb|true|チャットの run_code (モデルの Python を gVisor の入れ物で動かす) を入れて出すか。true なら Docker・gVisor (runsc)・像 ai-chat-code-sandbox:1・仲立ち (ai-chat-sandbox-broker) を入れる (AI のモデルではない。Docker はコンテナの中で動くので security.nesting が要る)。入れたあとも、仲立ちが実行できると答えるときだけ出る
+AI_CHAT_CODE_SANDBOX|cb|true|チャットの run_code (モデルの Python を gVisor の入れ物で動かす) を入れて出すか。true なら Docker・gVisor (runsc)・像 rag-code-sandbox:1・仲立ち (rag-sandbox-broker) を入れる (AI のモデルではない。Docker はコンテナの中で動くので security.nesting が要る)。入れたあとも、仲立ちが実行できると答えるときだけ出る
 AI_CHAT_HTTP_REQUEST|cb|false|チャットの http_request (モデル自身が公開サイトへ出す要求) を出すか
 AI_CHAT_HTTP_ALLOW_HOSTS|cb||何かを読んだあとでも確認なしで読める http_request の行き先。名前と、2 ラベル以上の *.名前 をカンマか空白で区切る
 AI_CHAT_BROWSER|cb|true|チャットの browser_* ツール (利用者のブラウザの中で動く firefox-wasm のページを開いて操作する) を出すか。サーバーは何も動かさない
@@ -169,7 +169,7 @@ AI_CHAT_MCP_CACHE_SECONDS|cb|60|MCP サーバーのツールの一覧を覚え�
 AI_CHAT_MCP_ROOTS|cb||MCP サーバーに root として教えるディレクトリ (絶対パス、カンマか空白区切り)
 AI_CHAT_AGENT_MAX_STEPS|cb|40|チャットの 1 ターンの最大の手数 (0 で制限なし)
 AI_CHAT_SUBAGENT_MAX_STEPS|cb|12|サブエージェントの最大の手数
-AI_CHAT_SANDBOX_BROKER|cb|/run/ai-chat-sandbox-broker.sock|run_code の仲立ち (sandbox broker) のソケット (絶対パス)
+AI_CHAT_SANDBOX_BROKER|cb|/run/rag-sandbox-broker.sock|run_code の仲立ち (sandbox broker) のソケット (絶対パス)
 AI_CHAT_SANDBOX_TIMEOUT_SECONDS|cb|30|run_code の 1 回の実行が仲立ちに求める秒数 (仲立ちの上限の内側)
 AI_CHAT_SANDBOX_MEMORY_MB|cb|1024|run_code の 1 回の実行が仲立ちに求めるメモリ (MB。仲立ちの上限の内側)
 AI_CHAT_SANDBOX_CONCURRENT|cb|2|run_code を同時に走らせる数 (この機械全体。仲立ちの concurrent と、バックエンドの上限)

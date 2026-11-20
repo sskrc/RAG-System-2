@@ -453,7 +453,7 @@ pub struct StreamTail {
 /// from it (chat-product-split-i1-2026-11-12.md). What the broker starts (the
 /// docker client) is dumpable again after its exec: its unit's bounding set holds
 /// a capability the chat server's does not, which keeps those too
-/// (deploy/sandbox-broker/ai-chat-sandbox-broker.service). Called first in `main`.
+/// (deploy/sandbox-broker/rag-sandbox-broker.service). Called first in `main`.
 pub fn forbid_inspection() -> std::io::Result<()> {
     // SAFETY: PR_SET_DUMPABLE takes one integer argument and touches no memory of ours.
     if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } == 0 {

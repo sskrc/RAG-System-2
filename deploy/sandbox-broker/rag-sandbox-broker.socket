@@ -11,15 +11,15 @@
 # The broker checks the peer again before it reads a byte of a request
 # (SO_PEERCRED, `clients` of sandbox-broker.toml).
 [Unit]
-Description=ai-chat: the socket of the sandbox broker of run_code
+Description=rag-system: the socket of the sandbox broker of run_code
 
 [Socket]
-ListenStream=/run/ai-chat-sandbox-broker.sock
+ListenStream=/run/rag-sandbox-broker.sock
 # One broker for every connection: it holds the machine's places among the runs,
 # the runs going on (which its sweeps leave alone) and its sweeps.
 Accept=no
 SocketUser=root
-SocketGroup=ai-chat-sandbox-clients
+SocketGroup=rag-sandbox-clients
 SocketMode=0660
 
 [Install]

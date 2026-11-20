@@ -84,20 +84,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ai-chat-sandbox-broker"
-version = "0.1.0"
-dependencies = [
- "libc",
- "serde",
- "serde_json",
- "tokio",
- "toml",
- "tracing",
- "tracing-subscriber",
- "uuid",
-]
-
-[[package]]
 name = "ai-contract"
 version = "0.6.0"
 dependencies = [
@@ -111,7 +97,6 @@ name = "ai-harness"
 version = "0.1.0"
 dependencies = [
  "ai-chat-base",
- "ai-chat-sandbox-broker",
  "ai-contract",
  "ai-host-contract",
  "ai-router-client",
@@ -127,6 +112,7 @@ dependencies = [
  "parking_lot",
  "proc-macro2",
  "rag-core",
+ "rag-sandbox-broker",
  "regex",
  "reqwest",
  "rust-mcp-sdk",
@@ -2574,6 +2560,20 @@ dependencies = [
  "users",
  "uuid",
  "zip",
+]
+
+[[package]]
+name = "rag-sandbox-broker"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

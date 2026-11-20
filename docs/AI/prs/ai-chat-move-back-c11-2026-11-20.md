@@ -79,3 +79,37 @@
 | `the_tests_shared_with_ai_routers_copies_keep_their_bodies` | 消した (写しが同じ木の中に 1 つになった) |
 
 ハーネスの番人 (環境・待ちの順番) は名前を `ai_chat_base` から `ai_chat_base` と `rag_core` の両方に広げた。`rag_core::arbiter`・`rag_core::config` はハーネスが名指しできない (待ちと行の表は AI-Router のもの)。
+
+## 4. run_code の仲立ちの名前を `ai-chat-*` から `rag-*` に
+
+互換のコードは書いていない (旧名の受け口も、旧名の撤去もしない。まだ誰にも入れていない)。
+
+| 前 | 後 |
+| --- | --- |
+| クレート `ai-chat-sandbox-broker` (`ai_chat_sandbox_broker`)・バイナリ `ai_chat_sandbox_broker` | `rag-sandbox-broker` (`rag_sandbox_broker`)。置き場 `apps/backend-rs/chat/sandbox-broker` はそのまま |
+| ユニット `ai-chat-sandbox-broker.{service,socket}` | `rag-sandbox-broker.{service,socket}` (`deploy/sandbox-broker/`。旧ファイルは `git rm`) |
+| ソケット `/run/ai-chat-sandbox-broker.sock`・グループ `ai-chat-sandbox-clients`・`RuntimeDirectory=ai-chat-sandbox` (`/run/ai-chat-sandbox`) | `/run/rag-sandbox-broker.sock`・`rag-sandbox-clients`・`rag-sandbox` |
+| 設定 `/etc/ai-chat/sandbox-broker.toml` | `/etc/rag-system/sandbox-broker.toml` (`/etc/rag-system` は元からある。`config_checksums` の `/etc/ai-chat` の項を消した) |
+| 像 `ai-chat-code-sandbox:1`・ラベル `ai-chat.code-sandbox.source`・Python のプロジェクト名 | `rag-code-sandbox:1`・`rag.code-sandbox.source`・`rag-code-sandbox` (`deploy/code-sandbox` の pyproject・uv.lock・requirements の「via」) |
+| 実行の印 (コンテナのラベル `ai-chat.run-code=1`・名前の頭 `ai-chat-code-`) | `rag.run-code=1`・`rag-code-` |
+
+設定名 `AI_CHAT_SANDBOX_*`・`AI_CHAT_CODE_SANDBOX` と設定の鍵 `ai_chat_sandbox_*` は替えていない (依頼の外。画面と文書の語を揃えるときに決める)。
+`deploy/yt-dlp` の Python のプロジェクト名 `ai-chat-yt-dlp` も依頼の外なので残した。
+
+## 5. 仲立ちのユニットの硬さ
+
+比べたのは ai-chat の `deploy/sandbox-broker/ai-chat-sandbox-broker.service` (このリポジトリの写しと全く同じだった)。
+root のユニットで、PID の隔離 (`PrivatePIDs=yes`) を足せるかを見た。**足さなかった**。
+
+- `PrivatePIDs=yes` は `/proc` を新しく積むので、ユニットは**マウントの名前空間**を持つことになる。仲立ちは作業場所 (サイズつきの tmpfs) を自分でマウントし、Docker の daemon がそれを bind する。ユニットの冒頭の注に、マウントの名前空間を持つと daemon から見えない (空のフォルダに見える) ことがあり、`PrivateTmp`・`ProtectSystem` などを付けない理由として書いてある (ai-router-dev の実機の結果)。`PrivatePIDs` も同じ名前空間を作る。
+- 作業場所のマウントが daemon に伝わる設定 (`MountFlags=shared`) で足りるかは、実機のユニット (systemd 257・root・Docker・gVisor) でないと確かめられない。この作業の環境は一般利用者で、ユニットを起動できない。確かめないまま足すと、`run_code` が「空のフォルダ」で動くか、すべて失敗する。
+- 足せる設定はすでに入っている (`NoNewPrivileges`・`CapabilityBoundingSet` の 3 つ・`RestrictAddressFamilies=AF_UNIX`・`IPAddressDeny=any`・`RestrictNamespaces`・`LockPersonality`・`MemoryDenyWriteExecute`・`RestrictRealtime`・`RestrictSUIDSGID`・`SystemCallArchitectures`・`LimitCORE=0`)。`ProtectKernelModules`・`ProtectKernelLogs`・`ProtectClock` は capability の束がもう `CAP_SYS_MODULE`・`CAP_SYSLOG`・`CAP_SYS_TIME` を持たないので、足しても守りは増えない。`SystemCallFilter` は同じユニットで docker の client が走るので付けられない (注に書いてある)。
+- 仲立ちは SIGTERM を受けて走っている run を止めてから終わる (ユニットの注)。`PrivatePIDs` を付ける場合に要る「ハンドラの無い SIGTERM を捨てる」対策は、すでに要らない形。
+
+番人 `units_that_share_a_user_do_not_see_each_other_in_proc` の root の許可の名簿は、ユニットが 3 つ (バックエンド・loopback-guard・仲立ち) のまま。名前が変わったので並びだけ直した。外すには実機で `PrivatePIDs=yes` + `MountFlags=shared` で `run_code` が通ることを見る必要がある。
+
+## 6. apply-config で `AI_CHAT_CODE_SANDBOX` を true から false にしたとき
+
+前: `render_config` が仲立ちの設定とユニットのファイルを消すだけで、動いている仲立ちは止まらず、ユニットの名で `systemctl restart` に回って失敗した (ファイルが無い)。
+後: `apply_config` が、書き直す前 (ユニットのファイルがまだあるうち) に `stop_sandbox_broker` を呼ぶ。ソケットを先に `disable --now` し、次にサービス (ソケットが残ると呼ばれるたびに起こされる)。`start_sandbox_broker` の「入れない」側も同じ関数を使う。
+試験: `apply_config_stops_the_sandbox_broker_before_its_units_go` (関数の本文と順序)・`apply_config_restarts_what_reads_a_changed_file_...` に「false のとき `render_config` の前に止める・true のとき止めない」を足した。実機の `systemctl` は走らせていない。

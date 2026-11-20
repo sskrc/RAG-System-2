@@ -1,11 +1,11 @@
-//! The broker's configuration file (`/etc/ai-chat/sandbox-broker.toml`, root's):
+//! The broker's configuration file (`/etc/rag-system/sandbox-broker.toml`, root's):
 //! who may ask, where the runs' directories go, how many containers run at once,
 //! how often what was left is swept, and the most one run may take. It reads no
 //! environment variable.
 //!
 //! ```toml
 //! clients = ["root"]               # the users whose processes may ask (SO_PEERCRED): the chat server's (root, as the installer runs it)
-//! runs_dir = "/run/ai-chat-sandbox" # root's, 0700 (the unit's RuntimeDirectory)
+//! runs_dir = "/run/rag-sandbox" # root's, 0700 (the unit's RuntimeDirectory)
 //! concurrent = 2                   # containers at once on this machine
 //! sweep_seconds = 300              # how often the containers and run directories no run holds are removed
 //!
@@ -29,7 +29,7 @@ use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
 /// Where the file is looked for when the command line does not say.
-pub const DEFAULT_PATH: &str = "/etc/ai-chat/sandbox-broker.toml";
+pub const DEFAULT_PATH: &str = "/etc/rag-system/sandbox-broker.toml";
 
 /// The least a run may ask of each: below these nothing runs (gVisor's kernel
 /// and Python start with a few tasks and a few dozen MiB).
@@ -81,7 +81,7 @@ pub struct Max {
 
 impl Config {
     fn default_runs_dir() -> PathBuf {
-        PathBuf::from("/run/ai-chat-sandbox")
+        PathBuf::from("/run/rag-sandbox")
     }
     fn default_concurrent() -> usize {
         2

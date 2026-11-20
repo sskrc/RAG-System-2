@@ -1,11 +1,11 @@
-//! `ai_chat_sandbox_broker [--config <file>]`: the broker of `run_code`, started
-//! by its socket unit (`ai-chat-sandbox-broker.socket`, `Accept=no`), which hands
+//! `rag_sandbox_broker [--config <file>]`: the broker of `run_code`, started
+//! by its socket unit (`rag-sandbox-broker.socket`, `Accept=no`), which hands
 //! it the listening socket as its descriptor 3. It sweeps what runs left when it
 //! starts and every `sweep_seconds`, and on SIGTERM stops the runs going on
 //! (their containers are removed) before it ends.
 
-use ai_chat_sandbox_broker::broker::Broker;
-use ai_chat_sandbox_broker::config::{Config, DEFAULT_PATH};
+use rag_sandbox_broker::broker::Broker;
+use rag_sandbox_broker::config::{Config, DEFAULT_PATH};
 use std::os::fd::{FromRawFd, RawFd};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -19,7 +19,7 @@ const STOP_WAIT: Duration = Duration::from_secs(60);
 fn main() -> ExitCode {
     // First: nothing of this process (docker's socket through its root, its memory)
     // is open through /proc to another process of root's.
-    let inspection = ai_chat_sandbox_broker::broker::forbid_inspection();
+    let inspection = rag_sandbox_broker::broker::forbid_inspection();
     tracing_subscriber::fmt().with_writer(std::io::stderr).with_max_level(tracing::Level::INFO).init();
     if let Err(error) = inspection {
         tracing::error!(%error, "the sandbox broker could not keep itself from being inspected");
@@ -30,7 +30,7 @@ fn main() -> ExitCode {
         [] => DEFAULT_PATH.to_string(),
         [flag, path] if flag == "--config" => path.clone(),
         _ => {
-            tracing::error!("usage: ai_chat_sandbox_broker [--config <file>] (started by ai-chat-sandbox-broker.socket)");
+            tracing::error!("usage: rag_sandbox_broker [--config <file>] (started by rag-sandbox-broker.socket)");
             return ExitCode::from(2);
         }
     };
@@ -95,7 +95,7 @@ fn listener_from_systemd() -> Result<std::os::unix::net::UnixListener, String> {
         (result == 0).then_some(value)
     };
     if option(libc::SO_DOMAIN) != Some(libc::AF_UNIX) || option(libc::SO_TYPE) != Some(libc::SOCK_STREAM) || option(libc::SO_ACCEPTCONN) != Some(1) {
-        return Err("descriptor 3 is not a listening Unix socket: the broker is started by ai-chat-sandbox-broker.socket".to_string());
+        return Err("descriptor 3 is not a listening Unix socket: the broker is started by rag-sandbox-broker.socket".to_string());
     }
     // SAFETY: fcntl on a descriptor this process holds.
     unsafe { libc::fcntl(LISTEN_FD, libc::F_SETFD, libc::FD_CLOEXEC) };

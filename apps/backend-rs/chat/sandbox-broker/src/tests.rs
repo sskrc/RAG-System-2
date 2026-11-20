@@ -19,7 +19,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(what: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("ai-chat-broker-test-{what}-{}", uuid::Uuid::new_v4().simple()));
+        let path = std::env::temp_dir().join(format!("rag-broker-test-{what}-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir(&path).unwrap();
         Scratch(path)
     }
@@ -148,7 +148,7 @@ fn a_request_past_the_maxima_is_refused() {
 #[test]
 fn the_configuration_is_read_with_its_defaults_and_checked() {
     let config = Config::parse("clients = [\"ai-chat\"]\n").unwrap();
-    assert_eq!((config.runs_dir.as_path(), config.concurrent, config.sweep_seconds), (Path::new("/run/ai-chat-sandbox"), 2, 300));
+    assert_eq!((config.runs_dir.as_path(), config.concurrent, config.sweep_seconds), (Path::new("/run/rag-sandbox"), 2, 300));
     let max = config.maxima().unwrap();
     assert_eq!(max, Maxima::default());
     assert_eq!((max.timeout_seconds, max.memory_mb, max.cpu_millis, max.pids, max.input_bytes), (600, 2048, 2000, 256, 64 << 20));
@@ -194,7 +194,7 @@ fn cpus_are_plain_numbers() {
 /// image comes only the command of the run.
 #[test]
 fn the_run_holds_the_fixed_restrictions() {
-    let args = run_args("ai-chat-code-abc", CONTAINER_LABEL, Path::new("/run/ai-chat-sandbox/ai-chat-code-abc/workspace"), &limits());
+    let args = run_args("rag-code-abc", CONTAINER_LABEL, Path::new("/run/rag-sandbox/rag-code-abc/workspace"), &limits());
     let pair = |flag: &str| -> Vec<&str> { args.windows(2).filter(|pair| pair[0] == flag).map(|pair| pair[1].as_str()).collect() };
     let image = args.iter().position(|arg| arg == IMAGE).expect("the image");
     let before = &args[..image];
@@ -207,14 +207,14 @@ fn the_run_holds_the_fixed_restrictions() {
         ("--security-opt", "no-new-privileges"),
         ("--log-driver", "none"),
         ("--label", CONTAINER_LABEL),
-        ("--name", "ai-chat-code-abc"),
+        ("--name", "rag-code-abc"),
         ("--ulimit", "nproc=128:128"),
         ("--pids-limit", "448"),
         ("--memory", "1024m"),
         ("--memory-swap", "1024m"),
         ("--cpus", "1.000"),
         ("--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m"),
-        ("--volume", "/run/ai-chat-sandbox/ai-chat-code-abc/workspace:/workspace"),
+        ("--volume", "/run/rag-sandbox/rag-code-abc/workspace:/workspace"),
         ("--workdir", "/workspace"),
     ] {
         assert_eq!(pair(flag), vec![value], "{flag}");
@@ -239,8 +239,8 @@ fn the_run_holds_the_fixed_restrictions() {
 /// that do not meet).
 #[test]
 fn the_sweep_lists_the_chats_label_alone() {
-    assert_eq!(RUNS, Names { label: "ai-chat.run-code=1", prefix: "ai-chat-code-" });
-    assert_eq!(list_args(RUNS.label), ["ps", "--all", "--filter", "label=ai-chat.run-code=1", "--format", "{{.Names}}"]);
+    assert_eq!(RUNS, Names { label: "rag.run-code=1", prefix: "rag-code-" });
+    assert_eq!(list_args(RUNS.label), ["ps", "--all", "--filter", "label=rag.run-code=1", "--format", "{{.Names}}"]);
     let key = |label: &str| label.split_once('=').map(|(key, _)| key.to_string()).unwrap();
     assert_ne!(key(TEST_RUNS.label), key(RUNS.label));
     assert!(!TEST_RUNS.prefix.starts_with(RUNS.prefix) && !RUNS.prefix.starts_with(TEST_RUNS.prefix));
@@ -490,7 +490,7 @@ async fn the_sweep_removes_only_the_containers_runs_left() {
     };
     create(&left, TEST_RUNS.label).await;
     create(&held, TEST_RUNS.label).await;
-    create(&other_label, "ai-chat-test.other=1").await;
+    create(&other_label, "rag-test.other=1").await;
     create(&other_name, TEST_RUNS.label).await;
     create(&the_chats, RUNS.label).await;
     let exists = |name: &str| {
@@ -515,14 +515,14 @@ async fn the_sweep_removes_only_the_containers_runs_left() {
 fn the_units_say_what_the_broker_goes_by() {
     let deploy = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../deploy/sandbox-broker");
     let read = |name: &str| std::fs::read_to_string(deploy.join(name)).unwrap_or_else(|error| panic!("deploy/sandbox-broker/{name}: {error}"));
-    let socket = read("ai-chat-sandbox-broker.socket");
+    let socket = read("rag-sandbox-broker.socket");
     assert!(socket.lines().any(|line| line == format!("ListenStream={DEFAULT_SOCKET}")), "{socket}");
     assert!(socket.lines().any(|line| line == "Accept=no") && socket.lines().any(|line| line == "SocketMode=0660"), "{socket}");
-    let service = read("ai-chat-sandbox-broker.service");
-    assert!(service.lines().any(|line| line == format!("ExecStart=/usr/local/bin/ai_chat_sandbox_broker --config {}", crate::config::DEFAULT_PATH)), "{service}");
+    let service = read("rag-sandbox-broker.service");
+    assert!(service.lines().any(|line| line == format!("ExecStart=/usr/local/bin/rag_sandbox_broker --config {}", crate::config::DEFAULT_PATH)), "{service}");
     let config = Config::parse(&read("sandbox-broker.toml")).expect("the file the installer writes");
     assert!(service.lines().any(|line| line == format!("RuntimeDirectory={}", config.runs_dir.file_name().unwrap().to_string_lossy())), "{service}");
-    assert_eq!(config.runs_dir, Path::new("/run/ai-chat-sandbox"));
+    assert_eq!(config.runs_dir, Path::new("/run/rag-sandbox"));
     assert_eq!((config.concurrent, config.sweep_seconds, config.maxima().unwrap()), (2, 300, Maxima::default()), "the file says the defaults");
     // No mount namespace of its own: docker's daemon binds the workspace it mounts.
     // (PrivateNetwork= gave a unit on ai-router-dev a mount namespace of its own too.)
@@ -569,7 +569,7 @@ fn the_broker_is_not_dumpable_from_its_start() {
 #[test]
 fn the_file_the_installer_renders_is_one_the_broker_takes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
-    let dir = std::env::temp_dir().join(format!("ai-chat-broker-setup-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rag-broker-setup-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("t.toml"), "[deploy]\nPUBLIC_BIND_ADDRESS = \"127.0.0.1\"\nAI_CHAT_CODE_SANDBOX = \"true\"\nAI_CHAT_SANDBOX_CONCURRENT = \"3\"\n").unwrap();
@@ -585,24 +585,24 @@ fn the_file_the_installer_renders_is_one_the_broker_takes() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-    let text = std::fs::read_to_string(dir.join("out/etc/ai-chat/sandbox-broker.toml")).unwrap();
-    let rendered_unit = std::fs::read_to_string(dir.join("out/etc/systemd/system/ai-chat-sandbox-broker.service")).unwrap();
-    let rendered_socket = std::fs::read_to_string(dir.join("out/etc/systemd/system/ai-chat-sandbox-broker.socket")).unwrap();
+    let text = std::fs::read_to_string(dir.join("out/etc/rag-system/sandbox-broker.toml")).unwrap();
+    let rendered_unit = std::fs::read_to_string(dir.join("out/etc/systemd/system/rag-sandbox-broker.service")).unwrap();
+    let rendered_socket = std::fs::read_to_string(dir.join("out/etc/systemd/system/rag-sandbox-broker.socket")).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     let config = Config::parse(&text).expect("the file the installer writes");
     assert_eq!(config.clients, ["root"]);
-    assert_eq!((config.runs_dir.as_path(), config.concurrent, config.sweep_seconds), (Path::new("/run/ai-chat-sandbox"), 3, 300));
+    assert_eq!((config.runs_dir.as_path(), config.concurrent, config.sweep_seconds), (Path::new("/run/rag-sandbox"), 3, 300));
     assert_eq!(config.maxima().unwrap(), Maxima::default(), "[max] is the broker's defaults");
-    let template = std::fs::read_to_string(root.join("deploy/sandbox-broker/ai-chat-sandbox-broker.service")).unwrap();
+    let template = std::fs::read_to_string(root.join("deploy/sandbox-broker/rag-sandbox-broker.service")).unwrap();
     assert_eq!(rendered_unit, template, "the unit is the template, as it is");
-    let template = std::fs::read_to_string(root.join("deploy/sandbox-broker/ai-chat-sandbox-broker.socket")).unwrap();
+    let template = std::fs::read_to_string(root.join("deploy/sandbox-broker/rag-sandbox-broker.socket")).unwrap();
     assert_eq!(rendered_socket, template, "the socket is the template, as it is");
     // What the installer says of the places is the socket unit's and the broker's.
     let installer = std::fs::read_to_string(root.join("setup/container/65-code-sandbox.sh")).unwrap();
     for line in [
         format!("SANDBOX_BROKER_SOCKET={}", crate::wire::DEFAULT_SOCKET),
         format!("SANDBOX_IMAGE={}", crate::wire::IMAGE),
-        "SANDBOX_CLIENTS_GROUP=ai-chat-sandbox-clients".to_string(),
+        "SANDBOX_CLIENTS_GROUP=rag-sandbox-clients".to_string(),
     ] {
         assert!(installer.lines().any(|have| have == line), "{line}");
     }

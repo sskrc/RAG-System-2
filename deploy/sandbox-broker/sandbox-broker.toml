@@ -1,4 +1,4 @@
-# /etc/ai-chat/sandbox-broker.toml: the sandbox broker of run_code
+# /etc/rag-system/sandbox-broker.toml: the sandbox broker of run_code
 # (chat-product-split-k2-2026-11-08.md, the keys in
 # apps/backend-rs/sandbox-broker/src/config.rs). Root's, not readable by
 # others. The installer writes it (setup/container/60-sandbox.sh,
@@ -7,11 +7,11 @@
 
 # The users whose processes may ask: the chat server's, root where the installer
 # put it (it reaches the socket as its owner). The socket is open to the group
-# ai-chat-sandbox-clients besides, and the broker checks the peer's user again.
+# rag-sandbox-clients besides, and the broker checks the peer's user again.
 clients = ["root"]
 
 # Where the runs' directories go: the unit's RuntimeDirectory, root's, 0700.
-runs_dir = "/run/ai-chat-sandbox"
+runs_dir = "/run/rag-sandbox"
 
 # Containers at once on this machine (as many more may wait for a place, holding
 # their inputs). The chat server's own count ([harness.sandbox] concurrent) is

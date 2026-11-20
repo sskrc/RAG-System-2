@@ -819,7 +819,7 @@ pub struct StandInBroker {
 impl StandInBroker {
     /// A broker whose every run leaves `outputs` (a name and the bytes).
     pub fn start(outputs: Vec<(&str, Vec<u8>)>) -> Self {
-        use ai_chat_sandbox_broker::wire::{read_bytes, read_frame, write_frame, Part, Ran, Reply, Request, Status, Tail};
+        use rag_sandbox_broker::wire::{read_bytes, read_frame, write_frame, Part, Ran, Reply, Request, Status, Tail};
         let dir = rag_core::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "ai-chat-stand-in-broker").expect("a directory for the socket");
         let socket = dir.path().join("broker.sock");
         let listener = tokio::net::UnixListener::bind(&socket).expect("the socket");

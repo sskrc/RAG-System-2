@@ -127,7 +127,7 @@ pub fn mount_workspace(dir: &Path, size: u64, files: u64) -> std::io::Result<()>
     let flags = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
     // SAFETY: NUL-terminated strings that outlive the call; tmpfs reads its
     // options as a string and has no source device.
-    let result = unsafe { libc::mount(c"ai-chat-code-sandbox".as_ptr(), target.as_ptr(), c"tmpfs".as_ptr(), flags, options.as_ptr().cast()) };
+    let result = unsafe { libc::mount(c"rag-code-sandbox".as_ptr(), target.as_ptr(), c"tmpfs".as_ptr(), flags, options.as_ptr().cast()) };
     if result == 0 {
         Ok(())
     } else {

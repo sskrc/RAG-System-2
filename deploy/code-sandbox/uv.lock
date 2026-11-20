@@ -11,7 +11,7 @@ supported-markers = [
 ]
 
 [[package]]
-name = "ai-chat-code-sandbox"
+name = "rag-code-sandbox"
 version = "0"
 source = { virtual = "." }
 dependencies = [

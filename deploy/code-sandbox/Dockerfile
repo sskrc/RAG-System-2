@@ -1,7 +1,7 @@
 # AI チャットの run_code が走らせる使い捨てコンテナ
 # (chat-code-execution-2026-09-24.md)。
 #
-# 起動側 (サンドボックスの仲立ち ai-chat-sandbox-broker の docker.rs) が
+# 起動側 (サンドボックスの仲立ち rag-sandbox-broker の docker.rs) が
 # --runtime runsc (gVisor) / --network none / --read-only / --user 65534:65534 /
 # --cap-drop ALL を必ず付けるので、この像自体は「必要なものが入っているだけ」で
 # よい。逆に言えば、ここに入れたものがモデルの書いたコードから触れるすべてになる。

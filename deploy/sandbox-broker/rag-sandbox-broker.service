@@ -1,12 +1,12 @@
 # The sandbox broker of run_code (chat-product-split-k2-2026-11-08.md): it runs
-# the model's code in containers of one image (ai-chat-code-sandbox:1) under
+# the model's code in containers of one image (rag-code-sandbox:1) under
 # gVisor (docker's runtime "runsc"), with one set of restrictions, for the
-# clients of its socket (ai-chat-sandbox-broker.socket). The installer (I1)
+# clients of its socket (rag-sandbox-broker.socket). The installer (I1)
 # puts this unit in /etc/systemd/system as it is, after it has installed docker,
 # gVisor (`runsc install -- --oci-seccomp`, then `systemctl reload docker`: docker
 # reads the runtimes again on a reload, and the containers it runs go on; the
 # broker starts no run where docker does not give runsc --oci-seccomp), built the
-# image from deploy/code-sandbox, and written /etc/ai-chat/sandbox-broker.toml.
+# image from deploy/code-sandbox, and written /etc/rag-system/sandbox-broker.toml.
 #
 # It is root: it mounts each run's workspace (a sized tmpfs), writes the code and
 # the inputs into it as the run's user's, and reads the outputs back, and it asks
@@ -26,14 +26,14 @@
 # not. No SystemCallFilter=: the docker client runs under this unit too.
 # Enabled, it starts at boot and sweeps what runs left.
 [Unit]
-Description=ai-chat: the sandbox broker of run_code (containers under gVisor)
-Requires=ai-chat-sandbox-broker.socket
-After=ai-chat-sandbox-broker.socket docker.service
+Description=rag-system: the sandbox broker of run_code (containers under gVisor)
+Requires=rag-sandbox-broker.socket
+After=rag-sandbox-broker.socket docker.service
 Wants=docker.service
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/ai_chat_sandbox_broker --config /etc/ai-chat/sandbox-broker.toml
+ExecStart=/usr/local/bin/rag_sandbox_broker --config /etc/rag-system/sandbox-broker.toml
 Restart=on-failure
 RestartSec=5
 # On SIGTERM the broker stops the runs going on (their containers are removed)
@@ -43,7 +43,7 @@ TimeoutStopSec=90
 UMask=0077
 # The runs' directories (`runs_dir`): root's, 0700. Kept over a restart, so that
 # the sweep at the start finds what a run left mounted.
-RuntimeDirectory=ai-chat-sandbox
+RuntimeDirectory=rag-sandbox
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
 # The mount of a workspace, and the files in it, which belong to the run's user

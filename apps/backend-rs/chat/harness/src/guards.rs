@@ -849,7 +849,7 @@ fn other_sandboxes() -> Vec<(&'static str, SandboxNames)> {
 /// (`ai-chat`).
 #[test]
 fn the_sandboxs_names_are_neither_ai_routers_nor_rag_systems() {
-    use ai_chat_sandbox_broker::wire::{CONTAINER_LABEL, IMAGE, RUN_PREFIX};
+    use rag_sandbox_broker::wire::{CONTAINER_LABEL, IMAGE, RUN_PREFIX};
     let key = |label: &str| label.split_once('=').map_or(label, |(key, _)| key).to_string();
     let meets = |ours: &str, theirs: &str| ours.starts_with(theirs) || theirs.starts_with(ours);
     for name in [CONTAINER_LABEL, RUN_PREFIX, IMAGE] {
@@ -871,8 +871,8 @@ fn the_sandboxs_names_are_neither_ai_routers_nor_rag_systems() {
 /// neither moved nor removed (a machine is set up anew).
 #[test]
 fn the_sweep_at_the_start_leaves_the_other_sandboxes_run_directories_alone() {
-    use ai_chat_sandbox_broker::wire::RUN_PREFIX;
-    use ai_chat_sandbox_broker::workspace::sweep_run_directories;
+    use rag_sandbox_broker::wire::RUN_PREFIX;
+    use rag_sandbox_broker::workspace::sweep_run_directories;
     let base = rag_core::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "ai-chat-g5-sweep").unwrap();
     let ours = base.path().join(format!("{RUN_PREFIX}left"));
     std::fs::create_dir_all(ours.join("workspace")).unwrap();
@@ -911,7 +911,7 @@ fn docker_findings(production: &str) -> Vec<String> {
 
 /// The chat server is not given docker's socket, which is as good as root (K2 of
 /// chat-product-split-2026-11-07.md, chat-product-split-k2-2026-11-08.md): only
-/// the sandbox broker (`ai-chat-sandbox-broker`, a unit of its own that holds a
+/// the sandbox broker (`rag-sandbox-broker`, a unit of its own that holds a
 /// run to fixed restrictions) starts containers, and the server asks it over its
 /// socket. No other crate of the chat names docker's program or socket in its
 /// production code (a way around the broker, a fallback to docker where the
@@ -959,7 +959,7 @@ fn only_the_sandbox_broker_reaches_docker() {
         "/// docker's socket is the broker's.\nfn f() { client::run(&socket, &request, code, &inputs, hold); }",
         "// Command::new(\"docker\")\nfn f() {}",
         "fn f() {}\n#[cfg(test)]\nmod tests { fn t() { Command::new(\"docker\"); } }",
-        "const SOCKET: &str = \"/run/ai-chat-sandbox-broker.sock\";",
+        "const SOCKET: &str = \"/run/rag-sandbox-broker.sock\";",
     ] {
         assert_eq!(docker_findings(&production_without_docs(quiet).unwrap()), Vec::<String>::new(), "{quiet:?} was found");
     }

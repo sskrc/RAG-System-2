@@ -536,7 +536,7 @@ mod tests {
         // run_code's broker is no AI: with AI_CHAT_CODE_SANDBOX (the default) it is the one thing
         // added (its file and its two units), without it none of them is written.
         let with_sandbox = rendered("");
-        for path in ["etc/ai-chat/sandbox-broker.toml", "etc/systemd/system/ai-chat-sandbox-broker.socket", "etc/systemd/system/ai-chat-sandbox-broker.service"] {
+        for path in ["etc/rag-system/sandbox-broker.toml", "etc/systemd/system/rag-sandbox-broker.socket", "etc/systemd/system/rag-sandbox-broker.service"] {
             assert!(with_sandbox.join(path).is_file(), "{path}");
             assert!(!rendered("--dev\nAI_CHAT_CODE_SANDBOX = \"false\"").join(path).exists(), "{path} without run_code");
         }
@@ -964,7 +964,9 @@ render_config() {{ STATE=after; [ "${{DIE_WRITING:-}}" != 1 ] || exit 1; }}
 config_checksums() {{ cat "{d}/$STATE"; }}
 config_reader() {{ [ "$1" = /etc/rag-system/backend.env ] && echo "unit rag-backend"; return 0; }}
 systemctl() {{ echo "systemctl $*" >>"{d}/calls"; [ "${{FAIL_RESTART:-}}" != 1 ] || [ "$1" != restart ]; }}
-log() {{ :; }}"#
+log() {{ :; }}
+sandbox_installed() {{ [ "${{SANDBOX_OFF:-}}" != 1 ]; }}
+stop_sandbox_broker() {{ echo "stop-broker $STATE" >>"{d}/calls"; }}"#
         );
         let run = |call: &str| run_setup_functions(&["apply_config", "config_changes", "keep_pending"], &prelude, call);
         let calls = || std::fs::read_to_string(dir.path().join("calls")).unwrap_or_default();
@@ -998,6 +1000,16 @@ log() {{ :; }}"#
         let (ok, _, error) = run("apply_config");
         assert!(ok, "{error}");
         assert!(calls().contains("systemctl restart rag-backend"), "{}", calls());
+        // run_code turned off: the broker is stopped before the files are written again, and
+        // not when it is on.
+        write("before", &format!("{b}  /etc/rag-system/backend.env\n"));
+        std::fs::remove_file(dir.path().join("calls")).unwrap();
+        let (ok, _, error) = run("apply_config");
+        assert!(ok, "{error}");
+        assert!(!calls().contains("stop-broker"), "{}", calls());
+        let (ok, _, error) = run("SANDBOX_OFF=1 apply_config");
+        assert!(ok, "{error}");
+        assert!(calls().contains("stop-broker before"), "stopped before render_config: {}", calls());
     }
 
     #[test]
@@ -1208,6 +1220,25 @@ log() {{ :; }}"#
         }
     }
 
+    /// run_code turned off by apply-config (`AI_CHAT_CODE_SANDBOX` true -> false): the
+    /// broker stops, and its socket first (it would start the service again), while the
+    /// units' files are still there: `render_config` drops them, and a unit with no file
+    /// cannot be disabled (ai-chat-move-back-c11-2026-11-20.md).
+    #[test]
+    fn apply_config_stops_the_sandbox_broker_before_its_units_go() {
+        let apply = setup_function_text("apply_config");
+        let stop = apply.find("sandbox_installed || stop_sandbox_broker").expect("apply_config stops the broker when run_code is off");
+        let render = apply.find("render_config\n").expect("apply_config renders");
+        assert!(stop < render, "the broker is stopped after its files went");
+        let stopping = setup_function_text("stop_sandbox_broker");
+        assert!(stopping.contains("systemctl disable --now \"$unit\""), "{stopping}");
+        let sources = super::setup_sources();
+        let units = sources.lines().find(|line| line.starts_with("SANDBOX_BROKER_UNITS=")).expect("the units");
+        assert!(units.find(".socket").unwrap() < units.find(".service").unwrap(), "the socket is stopped first: {units}");
+        // The start of the app's units stops it too when run_code is not installed.
+        assert!(setup_function_text("start_sandbox_broker").contains("stop_sandbox_broker"));
+    }
+
     /// Every service the setup writes, with the user it runs as and whether
     /// it has a PID namespace of its own (`PrivatePIDs=yes`, here or in a
     /// drop-in of its name): `(unit, user, private)`. A unit with no `User=`
@@ -1263,7 +1294,7 @@ log() {{ :; }}"#
                     // which starts the containers through Docker.
                     let mut names = names;
                     names.sort();
-                    assert_eq!(names, ["ai-chat-sandbox-broker.service", "rag-backend.service", "rag-loopback-guard.service"], "the units of root ({extra:?})");
+                    assert_eq!(names, ["rag-backend.service", "rag-loopback-guard.service", "rag-sandbox-broker.service"], "the units of root ({extra:?})");
                     continue;
                 }
                 if units.len() > 1 {

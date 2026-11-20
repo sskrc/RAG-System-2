@@ -14,14 +14,14 @@
 # what root may do.
 
 # The broker's file: root's, read by the broker alone.
-SANDBOX_BROKER_CONFIG=/etc/ai-chat/sandbox-broker.toml
-SANDBOX_BROKER_UNITS=(ai-chat-sandbox-broker.socket ai-chat-sandbox-broker.service)
+SANDBOX_BROKER_CONFIG=/etc/rag-system/sandbox-broker.toml
+SANDBOX_BROKER_UNITS=(rag-sandbox-broker.socket rag-sandbox-broker.service)
 # What the units of deploy/sandbox-broker and the broker's constants (`wire`) say;
 # a test of the broker's compares them with these.
-SANDBOX_BROKER_SOCKET=/run/ai-chat-sandbox-broker.sock
-SANDBOX_CLIENTS_GROUP=ai-chat-sandbox-clients
-SANDBOX_RUNS_DIR=/run/ai-chat-sandbox
-SANDBOX_IMAGE=ai-chat-code-sandbox:1
+SANDBOX_BROKER_SOCKET=/run/rag-sandbox-broker.sock
+SANDBOX_CLIENTS_GROUP=rag-sandbox-clients
+SANDBOX_RUNS_DIR=/run/rag-sandbox
+SANDBOX_IMAGE=rag-code-sandbox:1
 
 sandbox_installed() {
   [[ "${AI_CHAT_CODE_SANDBOX:-true}" == "true" ]]
@@ -122,13 +122,13 @@ build_code_sandbox_image() {
   local source hash have
   source=/opt/rag-system/deploy/code-sandbox
   hash="$(cd "$source" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
-  have="$(docker image inspect "$SANDBOX_IMAGE" --format '{{ index .Config.Labels "ai-chat.code-sandbox.source" }}' 2>/dev/null || true)"
+  have="$(docker image inspect "$SANDBOX_IMAGE" --format '{{ index .Config.Labels "rag.code-sandbox.source" }}' 2>/dev/null || true)"
   if [[ "$have" == "$hash" ]]; then
     log "The image $SANDBOX_IMAGE is up to date"
     return 0
   fi
   log "Building the image $SANDBOX_IMAGE from deploy/code-sandbox"
-  docker build --quiet --label "ai-chat.code-sandbox.source=$hash" --tag "$SANDBOX_IMAGE" "$source" >/dev/null
+  docker build --quiet --label "rag.code-sandbox.source=$hash" --tag "$SANDBOX_IMAGE" "$source" >/dev/null
 }
 
 # The parallel phase's job: docker, gVisor and the image (nothing when run_code
@@ -173,10 +173,23 @@ PY
 # one root runs (a dev tree is built as the build user). Built with the
 # backend (build_backend builds every bin of the workspace).
 install_sandbox_broker_program() {
-  local built="$BACKEND_TARGET_DIR/release/ai_chat_sandbox_broker"
+  local built="$BACKEND_TARGET_DIR/release/rag_sandbox_broker"
   [[ -x "$built" ]] || die "$built がありません (バックエンドのビルドが作る)"
-  install -m 0755 -o root -g root "$built" /usr/local/bin/ai_chat_sandbox_broker.new
-  mv -f /usr/local/bin/ai_chat_sandbox_broker.new /usr/local/bin/ai_chat_sandbox_broker
+  install -m 0755 -o root -g root "$built" /usr/local/bin/rag_sandbox_broker.new
+  mv -f /usr/local/bin/rag_sandbox_broker.new /usr/local/bin/rag_sandbox_broker
+}
+
+# The broker's units stopped and disabled (the socket first, so that nothing
+# starts the service again): run_code turned off. Called where the units' files
+# still exist: apply_config calls it before the configuration is written again,
+# which drops the files (a unit whose file is gone cannot be disabled), and
+# start_sandbox_broker where the setup runs the units of the app. Nothing when
+# there are no such units.
+stop_sandbox_broker() {
+  local unit
+  for unit in "${SANDBOX_BROKER_UNITS[@]}"; do
+    systemctl disable --now "$unit" >/dev/null 2>&1 || true
+  done
 }
 
 # The broker's units enabled and started again (its program may be new), and its
@@ -184,23 +197,21 @@ install_sandbox_broker_program() {
 # run_code that is never offered without a word. Called where the app's units
 # start (start_app_units).
 start_sandbox_broker() {
-  local unit answer="" _
+  local answer="" _
   if ! sandbox_installed; then
-    for unit in "${SANDBOX_BROKER_UNITS[@]}"; do
-      systemctl disable --now "$unit" >/dev/null 2>&1 || true
-    done
+    stop_sandbox_broker
     return 0
   fi
   install_sandbox_broker_program
   ensure_sandbox_clients_group
   systemctl daemon-reload
   systemctl enable "${SANDBOX_BROKER_UNITS[@]}" >/dev/null 2>&1
-  systemctl restart ai-chat-sandbox-broker.socket
-  systemctl restart ai-chat-sandbox-broker.service
+  systemctl restart rag-sandbox-broker.socket
+  systemctl restart rag-sandbox-broker.service
   for _ in $(seq 1 30); do
     answer="$(sandbox_broker_status 2>/dev/null || true)"
     [[ "$answer" == *'"ready": true'* ]] && { log "The sandbox broker can run run_code"; return 0; }
     sleep 1
   done
-  die "run_code の仲立ちが「走らせられる」と答えません (${answer:-答えなし})。journalctl -u ai-chat-sandbox-broker"
+  die "run_code の仲立ちが「走らせられる」と答えません (${answer:-答えなし})。journalctl -u rag-sandbox-broker"
 }

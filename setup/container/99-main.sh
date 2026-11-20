@@ -64,11 +64,11 @@ render_config() {
 
 # The files render_config may write, with their sha256, one per line.
 config_checksums() {
-  local -a paths=(/etc/rag-system /etc/ai-chat /etc/caddy/Caddyfile /etc/sssd/sssd.conf /etc/samba/smb.conf
+  local -a paths=(/etc/rag-system /etc/caddy/Caddyfile /etc/sssd/sssd.conf /etc/samba/smb.conf
     /etc/tmpfiles.d/rag-system.conf
     /etc/systemd/system/caddy.service.d)
   local path
-  for path in /etc/systemd/system/rag-* /etc/systemd/system/ai-chat-sandbox-broker.*; do
+  for path in /etc/systemd/system/rag-*; do
     paths+=("$path")
   done
   find "${paths[@]}" -type f -exec sha256sum {} + 2>/dev/null | sort -k2
@@ -85,7 +85,7 @@ config_reader() {
     /etc/rag-system/index-worker.env) printf 'unit rag-index-worker\n' ;;
     /etc/rag-system/loopback-guard/static.nft) printf 'unit rag-loopback-guard\n' ;;
     # run_code's broker (65-code-sandbox.sh) reads its file when it starts.
-    /etc/ai-chat/sandbox-broker.toml) printf 'unit ai-chat-sandbox-broker.service\n' ;;
+    /etc/rag-system/sandbox-broker.toml) printf 'unit rag-sandbox-broker.service\n' ;;
     /etc/rag-system/support-services/*) printf 'compose\n' ;;
     /etc/caddy/Caddyfile) printf 'caddy\n' ;;
     /etc/sssd/sssd.conf) printf 'sssd\n' ;;
@@ -134,6 +134,10 @@ apply_config() {
   local -a actions=() units=()
   config_checksums >"$APPLY_BEFORE"
   trap keep_pending EXIT
+  # run_code turned off (AI_CHAT_CODE_SANDBOX true -> false): the broker stops
+  # while its units' files are still there; render_config drops them, and a
+  # running broker would otherwise be left with no unit file and restarted by name.
+  sandbox_installed || stop_sandbox_broker
   render_config
   trap - EXIT
   keep_pending

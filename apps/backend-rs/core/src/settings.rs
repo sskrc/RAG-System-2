@@ -645,7 +645,7 @@ settings! {
     ai_chat_subagent_max_steps: u64 = 12, env("AI_CHAT_SUBAGENT_MAX_STEPS"), [], check(|value| at_least(*value, 1));
     /// `run_code`'s sandbox: the broker's socket (absolute) and what a run asks
     /// of it (within the broker's own maximum).
-    ai_chat_sandbox_broker: String = "/run/ai-chat-sandbox-broker.sock".to_string(), env("AI_CHAT_SANDBOX_BROKER"), [], check(|value| required(value));
+    ai_chat_sandbox_broker: String = "/run/rag-sandbox-broker.sock".to_string(), env("AI_CHAT_SANDBOX_BROKER"), [], check(|value| required(value));
     ai_chat_sandbox_timeout_seconds: u64 = 30, env("AI_CHAT_SANDBOX_TIMEOUT_SECONDS"), [], check(|value| at_least(*value, 1));
     ai_chat_sandbox_memory_mb: u64 = 1024, env("AI_CHAT_SANDBOX_MEMORY_MB"), [], check(|value| at_least(*value, 1));
     ai_chat_sandbox_concurrent: u64 = 2, env("AI_CHAT_SANDBOX_CONCURRENT"), [], check(|value| at_least(*value, 1));

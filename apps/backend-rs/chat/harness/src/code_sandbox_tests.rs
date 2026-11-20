@@ -1,6 +1,6 @@
 //! The tests of the sandbox of `run_code` (`code_sandbox`). Those that start
 //! containers go the way the chat server's runs go: through a sandbox broker
-//! (`ai-chat-sandbox-broker`) of the test's own, in this process, under gVisor
+//! (`rag-sandbox-broker`) of the test's own, in this process, under gVisor
 //! (chat-product-split-k2-2026-11-08.md). They skip, and say why, where root,
 //! docker, gVisor's runtime with docker's seccomp profile (`--oci-seccomp`) or the
 //! image is missing. The test's broker goes by the tests' names
@@ -21,8 +21,8 @@ use std::time::Duration;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ai_chat_sandbox_broker::broker::{Broker, Waits};
-    use ai_chat_sandbox_broker::config::Maxima;
+    use rag_sandbox_broker::broker::{Broker, Waits};
+    use rag_sandbox_broker::config::Maxima;
 
     /// A broker of the test's own, listening in a directory of its own, and the
     /// limits that ask it.
@@ -61,7 +61,7 @@ mod tests {
         let reason = if own_uid() != 0 {
             Some("the broker mounts the workspace, which takes root".to_string())
         } else {
-            ai_chat_sandbox_broker::docker::status().await.problem
+            rag_sandbox_broker::docker::status().await.problem
         };
         match reason {
             Some(reason) => {
@@ -98,11 +98,11 @@ mod tests {
     #[test]
     fn the_broker_is_asked_the_deployments_limits() {
         let limits = crate::FixedDeployment::default().sandbox().limits;
-        assert_eq!(limits.broker, PathBuf::from("/run/ai-chat-sandbox-broker.sock"));
+        assert_eq!(limits.broker, PathBuf::from("/run/rag-sandbox-broker.sock"));
         let asked = limits.asked();
         assert_eq!((asked.timeout_seconds, asked.memory_mb, asked.cpu_millis, asked.pids, asked.tmpfs_mb, asked.workspace_mb), (30, 1024, 1000, 128, 64, 128));
         assert_eq!((asked.output_files, asked.output_bytes), (8, 8 * MIB));
-        assert!(Maxima::default().refusal(&ai_chat_sandbox_broker::wire::RunRequest { limits: asked, code_bytes: 8, inputs: Vec::new() }).is_none(), "the defaults are within the broker's");
+        assert!(Maxima::default().refusal(&rag_sandbox_broker::wire::RunRequest { limits: asked, code_bytes: 8, inputs: Vec::new() }).is_none(), "the defaults are within the broker's");
     }
 
     #[test]
@@ -342,7 +342,7 @@ print(sorted(name for _, name in socket.if_nameindex()))
         let Some(test) = running().await else { return };
         let code = r#"
 import os
-for path in ['/run/docker.sock', '/var/run/docker.sock', '/run/containerd/containerd.sock', '/run/ai-chat-sandbox-broker.sock']:
+for path in ['/run/docker.sock', '/var/run/docker.sock', '/run/containerd/containerd.sock', '/run/rag-sandbox-broker.sock']:
     print('there' if os.path.exists(path) else 'absent', path)
 print('processes', len([name for name in os.listdir('/proc') if name.isdigit()]))
 def attempt(what, action):

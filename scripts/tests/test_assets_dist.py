@@ -219,7 +219,7 @@ class OtherRepository(unittest.TestCase):
             "ai-harness": {"apps/backend-rs/chat/harness"},
         })
         locked = re.findall(r'^name = "(ai-[a-z-]+)"$', (backend / "Cargo.lock").read_text(), re.M)
-        self.assertEqual(sorted(locked), ["ai-chat-base", "ai-chat-sandbox-broker", "ai-contract", "ai-harness", "ai-host-contract", "ai-router-client"])
+        self.assertEqual(sorted(locked), ["ai-chat-base", "ai-contract", "ai-harness", "ai-host-contract", "ai-router-client"])
 
     def test_webvensim_is_pinned_to_a_release_of_its_own(self):
         manifest = json.loads((ROOT / "web-assets.manifest.json").read_text())

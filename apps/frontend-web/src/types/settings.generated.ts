@@ -457,7 +457,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_mcp_roots": [],
   "ai_chat_agent_max_steps": 40,
   "ai_chat_subagent_max_steps": 12,
-  "ai_chat_sandbox_broker": "/run/ai-chat-sandbox-broker.sock",
+  "ai_chat_sandbox_broker": "/run/rag-sandbox-broker.sock",
   "ai_chat_sandbox_timeout_seconds": 30,
   "ai_chat_sandbox_memory_mb": 1024,
   "ai_chat_sandbox_concurrent": 2,

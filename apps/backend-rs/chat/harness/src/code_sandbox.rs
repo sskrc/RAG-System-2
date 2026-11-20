@@ -5,7 +5,7 @@
 //! Nothing the model writes runs in this process or as its user, and this
 //! process starts no container: that takes docker's socket, which is as good as
 //! root, and the chat server is not given it. The broker
-//! (`ai-chat-sandbox-broker`, a unit of its own) is asked over its socket to run
+//! (`rag-sandbox-broker`, a unit of its own) is asked over its socket to run
 //! the code with the inputs under the limits, and answers the end of each stream
 //! and the files the run left. It runs one image under gVisor (`runsc`) with one
 //! set of restrictions (no network, a read-only image, `nobody`, no capability,
@@ -21,15 +21,15 @@
 //! Input files are *copies* the caller already checked against the user's
 //! access, sent to the broker. The container never sees the storage.
 
-use ai_chat_sandbox_broker::client;
-use ai_chat_sandbox_broker::wire::{Limits, Part, RunRequest};
+use rag_sandbox_broker::client;
+use rag_sandbox_broker::wire::{Limits, Part, RunRequest};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-pub use ai_chat_sandbox_broker::wire::{safe_file_name, DEFAULT_SOCKET, STREAM_TAIL_BYTES};
+pub use rag_sandbox_broker::wire::{safe_file_name, DEFAULT_SOCKET, STREAM_TAIL_BYTES};
 
 pub const MIB: u64 = 1024 * 1024;
 
@@ -321,7 +321,7 @@ pub fn mime_for(name: &str) -> String {
 /// says: the app asks it, and offers `run_code` only while it says so
 /// (`TurnSettings::code_sandbox_enabled`). `Err`: the broker is not there or did
 /// not answer, in words for the log.
-pub async fn broker_status(limits: &SandboxLimits) -> Result<ai_chat_sandbox_broker::wire::Status, String> {
+pub async fn broker_status(limits: &SandboxLimits) -> Result<rag_sandbox_broker::wire::Status, String> {
     client::status(&limits.broker).await
 }
 

@@ -23,7 +23,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// The image every run is a container of: the chat's own
 /// (`deploy/code-sandbox`), by the name its installer builds it under. Not
 /// the request's, and not the configuration's.
-pub const IMAGE: &str = "ai-chat-code-sandbox:1";
+pub const IMAGE: &str = "rag-code-sandbox:1";
 
 /// The container runtime of every run: gVisor's, as `runsc install` names it in
 /// docker's `daemon.json` (gvisor-in-lxd-2026-11-07.md). docker refuses a run
@@ -50,12 +50,12 @@ pub const RUNTIME_ARGUMENT: &str = "--oci-seccomp";
 /// that program's running containers and unmount their workspaces
 /// (chat-product-split-g5-2026-11-08.md; the harness's `guards.rs` holds them
 /// apart).
-pub const CONTAINER_LABEL: &str = "ai-chat.run-code=1";
+pub const CONTAINER_LABEL: &str = "rag.run-code=1";
 
 /// What the name of a run's container and of its run directory
-/// (`<runs_dir>/ai-chat-code-<run_id>`) start with: the sweeps remove only
+/// (`<runs_dir>/rag-code-<run_id>`) start with: the sweeps remove only
 /// containers and run directories of this prefix.
-pub const RUN_PREFIX: &str = "ai-chat-code-";
+pub const RUN_PREFIX: &str = "rag-code-";
 
 /// What a broker's runs go by: the label of their containers, and what the names
 /// of their containers and run directories start with. The sweeps look at these
@@ -74,12 +74,12 @@ pub const RUNS: Names = Names { label: CONTAINER_LABEL, prefix: RUN_PREFIX };
 /// start with it), so that the tests run as root on a machine whose broker is
 /// running neither remove its containers nor have theirs removed by it.
 #[cfg(any(test, feature = "test-support"))]
-pub const TEST_RUNS: Names = Names { label: "ai-chat-test.run-code=1", prefix: "ai-chat-test-code-" };
+pub const TEST_RUNS: Names = Names { label: "rag-test.run-code=1", prefix: "rag-test-code-" };
 
 /// Where the broker listens unless its socket unit says otherwise
 /// (`deploy/sandbox-broker`), and where the chat server asks
 /// (`[harness.sandbox] broker`).
-pub const DEFAULT_SOCKET: &str = "/run/ai-chat-sandbox-broker.sock";
+pub const DEFAULT_SOCKET: &str = "/run/rag-sandbox-broker.sock";
 
 /// The one directory the run sees: its code, its inputs and its results.
 pub const WORKSPACE: &str = "/workspace";
