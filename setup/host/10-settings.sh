@@ -148,7 +148,7 @@ AI_CHAT_MAX_TURNS_PER_USER|cb|3|1 人の利用者がチャットのターンを�
 AI_CHAT_CODE_SANDBOX|cb|false|チャットの run_code (モデルの Python を gVisor の入れ物で動かす) を入れて出すか。true なら Docker・gVisor (runsc)・像 ai-chat-code-sandbox:1・仲立ち (ai-chat-sandbox-broker) を入れる (AI のモデルではない。Docker はコンテナの中で動くので security.nesting が要る)。入れたあとも、仲立ちが実行できると答えるときだけ出る
 AI_CHAT_HTTP_REQUEST|cb|false|チャットの http_request (モデル自身が公開サイトへ出す要求) を出すか
 AI_CHAT_HTTP_ALLOW_HOSTS|cb||何かを読んだあとでも確認なしで読める http_request の行き先。名前と、2 ラベル以上の *.名前 をカンマか空白で区切る
-AI_CHAT_BROWSER_CDP_URL|cb||この機械で動く Chrome の DevTools の口 (http://127.0.0.1:9222 か ws://...)。チャットの browser_* ツールが使う。空ならなし
+AI_CHAT_BROWSER|cb|true|チャットの browser_* ツール (利用者のブラウザの中で動く firefox-wasm のページを開いて操作する) を出すか。サーバーは何も動かさない
 AI_CHAT_HOST_CALL_SECONDS|cb|600|チャットのターンが、アプリ側のツール (ファイルのツール) の答えを待つ秒数
 AI_CHAT_PARALLEL_READS|cb|4|モデルの 1 回の返信が同時に走らせる読み取りツールの数 (1〜16)
 AI_CHAT_PARALLEL_SUBAGENTS|cb|4|task の 1 回の呼び出しが同時に走らせるサブエージェントの数 (1〜8)
