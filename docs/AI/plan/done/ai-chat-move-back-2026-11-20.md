@@ -61,4 +61,4 @@ AI-Router の側の方針 (ファイルを持たない・ジョブの取り決�
 | C12 | 文書: `CLAUDE.md` の「AI との境目」・`docs/AI_Chat.md`・`docs/ai-features.md`・`docs/setup.md`。ai-chat の方針の残りの扱い (J15) | C2〜 ✅ (prs/ai-chat-move-back-c12-2026-11-20.md。残りは ai-chat-leftovers-2026-11-20.md) |
 | C13 | dev に載せる (DB の作り直し 1 回)・`/system/services` から ai-chat の行が消える | C7, C8 | ✅ 2026-11-21 (prs/ai-chat-move-back-c13-2026-11-21.md。dev と demo に載せ、確かめ a〜f が通った。ただし dev の run_code は gVisor 20261116 が入れ子の LXD で動かず、前の版に固定して通した: research/done/gvisor-20261116-in-lxd-2026-11-21.md) |
 | C13b | C13 の残り 3 つ: gVisor を 20261109 に固定して入れる・画面のビルドの失敗でインストーラが止まる・stdio の MCP の実機の確認 | C13 | ✅ 2026-11-21 (prs/ai-chat-move-back-c13b-2026-11-21.md。dev と demo にインストーラを流し直し、runsc 20261109.0 で docker run が通る) |
-| C14 | 利用者に知らせて: ai-chat のアーカイブ・ai-chat-dev の撤去・issue #1 を閉じる | C13 | |
+| C14 | 利用者に知らせて: ai-chat のアーカイブ・ai-chat-dev の撤去・issue #1 を閉じる | C13 | ✅ 2026-11-21 (利用者の許可で、issue #1 を RAG-System 側で済ませた旨の文を付けて閉じ、sskrc/ai-chat をアーカイブし、LXD のコンテナ ai-chat-dev を消した。ホストの写し `~/ai-chat-dev-2026-11-14-clean` はコンテナが読んでいただけで、残してある) |
