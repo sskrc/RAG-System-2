@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
+import { ChatSessionIdContext } from './attachmentUrls';
 import { fetchAttachmentText } from './chatSessionsApi';
 import { useChatTransport } from './chatTransport';
 
@@ -25,17 +26,18 @@ export const checkSimulationHtml = (text: string | null): SimulationHtml =>
  */
 export const useSimulationHtml = (attachmentId: string, wanted: boolean): SimulationHtml => {
     const transport = useChatTransport();
+    const sessionId = useContext(ChatSessionIdContext);
     const [loaded, setLoaded] = useState<{ id: string; page: SimulationHtml } | null>(null);
     useEffect(() => {
         if (!wanted || loaded?.id === attachmentId) return undefined;
         let cancelled = false;
-        void fetchAttachmentText(transport, attachmentId).then((text) => {
+        void fetchAttachmentText(transport, sessionId, attachmentId).then((text) => {
             if (!cancelled) setLoaded({ id: attachmentId, page: checkSimulationHtml(text) });
         });
         return () => {
             cancelled = true;
         };
-    }, [attachmentId, wanted, loaded?.id, transport]);
+    }, [attachmentId, wanted, loaded?.id, transport, sessionId]);
     if (loaded?.id === attachmentId) return loaded.page;
     return wanted ? { status: 'loading' } : { status: 'idle' };
 };

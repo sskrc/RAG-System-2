@@ -9,6 +9,7 @@
  */
 
 import type { MessageView, SessionDetailResponse } from './types/chatApi.generated';
+import { attachmentUrlsOf, type AttachmentUrl } from './attachmentUrls';
 import { readChatEvents } from './chatStream';
 import { appFilesOf, mergeAppFiles } from './chatMessages';
 import { chatErrorStatus, isChatTransportError, type ChatTransport } from './chatTransport';
@@ -116,7 +117,7 @@ export const isChatBusy = (error: unknown): boolean =>
  */
 export const fetchUserMessageSeq = async (transport: ChatTransport, sessionId: string, fromEnd: number): Promise<number | undefined> => {
     const detail = await transport.fetchSession(sessionId);
-    const thread = hydrateStoredMessages(detail.messages, '', transport.attachmentUrl);
+    const thread = hydrateStoredMessages(detail.messages, '', attachmentUrlsOf(transport, sessionId).attachmentUrl);
     const message = thread[thread.length - fromEnd];
     return message?.role === 'user' ? message.seq : undefined;
 };
@@ -128,7 +129,7 @@ export const fetchUserMessageSeq = async (transport: ChatTransport, sessionId: s
  * fetches when it paints, so opening a long conversation no longer drags
  * every data URL back into memory.
  */
-export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string, attachmentUrl: ChatTransport['attachmentUrl']): Message => {
+export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string, attachmentUrl: AttachmentUrl): Message => {
     const attachments: ChatAttachment[] = message.attachments.map((attachment) => ({
         id: attachment.id,
         kind: attachment.kind as ChatAttachment['kind'],
@@ -207,7 +208,7 @@ export const hasRunningTurn = (detail: Pick<ChatSessionDetail, 'messages'>): boo
 export const hydrateStoredMessages = (
     messages: StoredMessage[],
     stoppedText: string,
-    attachmentUrl: ChatTransport['attachmentUrl'],
+    attachmentUrl: AttachmentUrl,
 ): Message[] =>
     messages
         .filter((message) => message.role !== 'system')
@@ -224,11 +225,12 @@ export const hydrateStoredMessages = (
  */
 export const fetchAttachmentDataUrl = async (
     transport: ChatTransport,
+    sessionId: string | null,
     attachmentId: string,
     mime: string,
 ): Promise<string | null> => {
     try {
-        const bytes = await transport.readUrl(transport.attachmentUrl(attachmentId));
+        const bytes = await transport.readUrl(attachmentUrlsOf(transport, sessionId).attachmentUrl(attachmentId));
         const blob = new Blob([bytes], { type: mime || 'application/octet-stream' });
         return await new Promise<string | null>((resolve) => {
             const reader = new FileReader();
@@ -245,9 +247,9 @@ export const fetchAttachmentDataUrl = async (
  * A text attachment's whole content, as the server stored it. `null` when it
  * cannot be read (gone, or the request failed).
  */
-export const fetchAttachmentText = async (transport: ChatTransport, attachmentId: string): Promise<string | null> => {
+export const fetchAttachmentText = async (transport: ChatTransport, sessionId: string | null, attachmentId: string): Promise<string | null> => {
     try {
-        return new TextDecoder().decode(await transport.readUrl(transport.attachmentUrl(attachmentId)));
+        return new TextDecoder().decode(await transport.readUrl(attachmentUrlsOf(transport, sessionId).attachmentUrl(attachmentId)));
     } catch {
         return null;
     }

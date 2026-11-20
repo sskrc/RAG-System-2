@@ -1,3 +1,4 @@
+import { attachmentUrlsOf } from '../attachmentUrls';
 import { describe, expect, it } from 'vitest';
 import {
     appendDraftToken,
@@ -145,7 +146,7 @@ describe('drawnSearchImages', () => {
                 { title: 'inline', image_url: 'data:image/png;base64,AAAA', thumbnail_url: 'data:image/png;base64,AAAA' },
             ],
         } as ToolTraceItem;
-        const drawn = drawnSearchImages(trace, { attachmentUrl: fakeChatTransport().attachmentUrl, mayLoad: (src) => src.startsWith('data:') });
+        const drawn = drawnSearchImages(trace, { attachmentUrl: attachmentUrlsOf(fakeChatTransport(), 'conv-1').attachmentUrl, mayLoad: (src) => src.startsWith('data:') });
         expect(drawn.map(({ image, src }) => [image.title, src])).toEqual([
             ['filed', '/api/app/chat/attachments/att-1'],
             ['inline', 'data:image/png;base64,AAAA'],

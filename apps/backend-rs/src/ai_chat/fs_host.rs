@@ -773,7 +773,7 @@ impl FsHost {
             ))
         }
         FileTool::PhotoSearch => Ok(photo_search_impl(state, uid, &call.arguments, &call.id, step).await?),
-        FileTool::SaveChatFiles => Ok(super::save_files::save_chat_files_pending(state, uid, call, step, selected_parent_path).await?),
+        FileTool::SaveChatFiles => Ok(super::save_files::save_chat_files_pending(state, uid, call, step, selected_parent_path, session).await?),
         FileTool::PresentFiles => {
             let mut paths = Vec::new();
             for value in [

@@ -19,6 +19,7 @@ import ChatMarkdown from './ui/markdown/ChatMarkdown';
 import { useChatPictures } from './chatImagePolicy';
 import { safeLink } from './safeLink';
 import { useChatTransport } from './chatTransport';
+import { useAttachmentUrls, type AttachmentUrl } from './attachmentUrls';
 import ZoomableImage from './ui/ZoomableImage';
 import SimulationCard from './SimulationCard';
 import BrowserScreenCard from './BrowserScreenCard';
@@ -93,7 +94,7 @@ const CallIcon: React.FC<{ trace: ToolTraceItem; tools: ChatTools }> = ({ trace,
 };
 
 /** A file a generation kept in the conversation, as a message's attachment. */
-const generatedAttachment = (file: RunCodeFigure, attachmentUrl: (id: string) => string): ChatAttachment => ({
+const generatedAttachment = (file: RunCodeFigure, attachmentUrl: AttachmentUrl): ChatAttachment => ({
     id: file.id,
     kind: file.mime.startsWith('image/') ? 'image' : 'document',
     name: file.name,
@@ -167,6 +168,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
     // asked for) and sub-agents.
     const panels = useOpenPanels();
     const transport = useChatTransport();
+    const urls = useAttachmentUrls();
     const pictures = useChatPictures();
     const { tools, jobs: followsJobs } = useChatHost();
     const [failedSearchSrcs, setFailedSearchSrcs] = useState<Set<string>>(() => new Set());
@@ -409,8 +411,8 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                         key={figure.id}
                         className={styles.codeFigure}
                         imageClassName={styles.codeFigureImage}
-                        href={transport.attachmentUrl(figure.id)}
-                        src={(transport.attachmentPreviewUrl ?? transport.attachmentUrl)(figure.id)}
+                        href={urls.attachmentUrl(figure.id)}
+                        src={(urls.attachmentPreviewUrl ?? urls.attachmentUrl)(figure.id)}
                         alt={figure.name}
                         loading="lazy"
                     >
@@ -462,7 +464,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
     const renderGeneratedFiles = (trace: ToolTraceItem) => {
         const files = generatedFilesOf(trace);
         if (files.length === 0) return null;
-        return <MessageAttachments items={files.map((file) => generatedAttachment(file, transport.attachmentUrl))} flush onOpenScore={onOpenScore} />;
+        return <MessageAttachments items={files.map((file) => generatedAttachment(file, urls.attachmentUrl))} flush onOpenScore={onOpenScore} />;
     };
 
     // `video_frames`: the stills the model looked at, each labelled with
@@ -477,8 +479,8 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                         key={figure.id}
                         imageClassName={styles.frameImage}
                         className={`${styles.frame} ${chatHover.traceFrame}`}
-                        href={transport.attachmentUrl(figure.id)}
-                        src={(transport.attachmentPreviewUrl ?? transport.attachmentUrl)(figure.id)}
+                        href={urls.attachmentUrl(figure.id)}
+                        src={(urls.attachmentPreviewUrl ?? urls.attachmentUrl)(figure.id)}
                         alt={figure.name}
                         loading="lazy"
                     >

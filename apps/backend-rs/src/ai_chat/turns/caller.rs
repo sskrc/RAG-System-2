@@ -102,8 +102,8 @@ impl Caller {
 /// What every turn may do: the settings', alike for every user.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Policy {
-    /// The connections a turn's model is looked for in: AI-Router's, the one
-    /// every turn calls through.
+    /// The connections a turn's model is looked for in: AI-Router's first, then the
+    /// external APIs of the settings; every user has them all.
     pub connections: Vec<String>,
     /// How many turns run at once in all, and for one user.
     pub concurrency: u32,
@@ -121,7 +121,7 @@ pub struct Policy {
     pub files_ttl_seconds: u64,
 }
 
-/// The name of the one connection the engine has.
+/// The name of AI-Router's connection.
 pub const ROUTER_CONNECTION: &str = "router";
 
 impl Policy {
@@ -137,7 +137,7 @@ impl Policy {
         let (all, per_user) = (settings.ai_chat_max_turns, settings.ai_chat_max_turns_per_user);
         let unlimited = u32::MAX;
         Self {
-            connections: vec![ROUTER_CONNECTION.to_string()],
+            connections: std::iter::once(ROUTER_CONNECTION.to_string()).chain(crate::common::chat_connections::parse(&settings.ai_chat_connections).unwrap_or_default().into_iter().map(|connection| connection.name)).collect(),
             concurrency: if all == 0 { unlimited } else { all.min(unlimited as u64) as u32 },
             concurrency_per_user: if per_user == 0 { unlimited } else { per_user.min(unlimited as u64) as u32 },
             tools,

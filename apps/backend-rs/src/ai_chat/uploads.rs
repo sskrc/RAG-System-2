@@ -99,12 +99,9 @@ pub(super) fn staged_upload(storage: &crate::storage::Storage, uid: u32, id: &st
 /// router's `media_transcript`), not when it is uploaded, so there is nothing
 /// of them to wait for: the file is there, or it is not.
 pub(crate) fn upload_status(state: &ServerChat, uid: u32, id: &str) -> Option<Value> {
-    match state.app.ai_chat_store.get_attachment(id, uid).ok().flatten() {
-        Some(_) => {}
-        None => {
-            staged_upload(&state.app.storage, uid, id)?;
-        }
-    }
+    // A recording is staged until a message carries it: the status is of the
+    // staged one (the user's own); one on a message is read through its conversation.
+    staged_upload(&state.app.storage, uid, id)?;
     Some(json!({"transcript": "none"}))
 }
 

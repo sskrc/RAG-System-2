@@ -8,6 +8,7 @@ import { unsupportedTransport } from '../unsupportedTransport';
  * Override what a test cares about.
  */
 export const fakeChatTransport = (overrides: Partial<ChatTransport> = {}): ChatTransport => unsupportedTransport({
+    // The made-up app serves a file by its id alone: the conversation the chat asks it through is not in its path.
     attachmentUrl: (attachmentId) => `/api/app/chat/attachments/${attachmentId}`,
     fileUrl: (id) => `/api/app/files/${id}`,
     speech: {

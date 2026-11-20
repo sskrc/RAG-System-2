@@ -177,7 +177,7 @@ const TESTS = {
     let fetched = 0;
     const html = `<!doctype html><body style="margin:0"><canvas id="c" width="40" height="40"></canvas><script>parent.postMessage({type:'simulation:ran',value:'inline-ok'},'*');</script></body>`;
     const extra = (url) => {
-      if (url.pathname === '/api/fs/ai/chat/attachments/att-sim') { fetched += 1; return { body: html, contentType: 'application/octet-stream' }; }
+      if (url.pathname === '/api/fs/ai/chat/sessions/c-sim/attachments/att-sim') { fetched += 1; return { body: html, contentType: 'application/octet-stream' }; }
       return undefined;
     };
     const cdp = await openChat(routesFor([conv], extra));
@@ -707,7 +707,7 @@ const TESTS = {
     const saved = [];
     let refuse = false;
     const extra = (url, request) => {
-      if (request.method === 'POST' && url.pathname === '/api/fs/ai/chat/attachments/att-photo/save') {
+      if (request.method === 'POST' && url.pathname === '/api/fs/ai/chat/sessions/c-save/attachments/att-photo/save') {
         saved.push(JSON.parse(request.postData || '{}'));
         return refuse ? json({ error: 'forbidden', message: 'Write access denied' }, 403) : json({ path: '/docs/街.jpg', filename: '街.jpg', is_dir: false });
       }

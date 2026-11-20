@@ -138,6 +138,10 @@ mod router_user;
 mod router_vision;
 
 mod runtime;
+#[cfg(test)]
+mod scripted_line;
+#[cfg(test)]
+mod chat_turn_tests;
 mod save_files;
 mod safety;
 mod server_ports;

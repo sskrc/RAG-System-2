@@ -2,7 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink, Globe } from 'lucide-react';
 import type { BrowserScreenRef } from './chatTypes';
-import { useChatTransport } from './chatTransport';
+import { useAttachmentUrls } from './attachmentUrls';
 import { safeLink } from './safeLink';
 import ZoomableImage from './ui/ZoomableImage';
 import styles from './BrowserScreenCard.module.css';
@@ -18,9 +18,9 @@ const isHttpUrl = (url?: string): url is string =>
 /** Inline browser viewport card shown under a `browser_*` tool call in the trace. */
 const BrowserScreenCard: React.FC<BrowserScreenCardProps> = ({ screen }) => {
     const { t } = useTranslation();
-    const transport = useChatTransport();
+    const { attachmentUrl } = useAttachmentUrls();
     if (!screen.screenshot_id) return null;
-    const src = transport.attachmentUrl(screen.screenshot_id);
+    const src = attachmentUrl(screen.screenshot_id);
     const label = screen.title || screen.url || t('chat.browserPanel.title');
 
     return (

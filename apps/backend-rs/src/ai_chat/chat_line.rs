@@ -13,24 +13,33 @@ use crate::ai_chat::turns::engine::{ChatLine, Error as ChatError};
 /// The line of `uid` to the engine, for the conversation `conversation` ('' when
 /// none is known yet). The words of why not when the engine did not start.
 pub(super) fn chat_line(state: &ServerChat, uid: u32, conversation: &str) -> Result<ChatLine, String> {
+    #[cfg(test)]
+    if let Some(line) = state.chat.scripted.lock().clone() {
+        return Ok(ChatLine::new(line));
+    }
     let Some(engine) = state.engine.as_ref() else {
         return Err("チャットのエンジンを起動できませんでした。バックエンドのログを確かめてください。".to_string());
     };
     Ok(engine.line(uid, conversation))
 }
 
-/// Fetches a file held by the turn engine for `uid` (used during streaming before
+/// Fetches a file held by the turn engine for `uid` in the conversation `session_id` (never another
+/// conversation's: the engine finds a file by its owner and its conversation both; used during streaming before
 /// `bring_in` copies the turn's files into local storage at `turn_end`).
 pub(crate) async fn fetch_server_file(
     state: &ServerChat,
     uid: u32,
+    session_id: &str,
     file_id: &str,
     max_bytes: usize,
 ) -> Option<Vec<u8>> {
     if !file_id.starts_with("file_") {
         return None;
     }
-    let line = chat_line(state, uid, "").ok()?;
+    if session_id.trim().is_empty() {
+        return None;
+    }
+    let line = chat_line(state, uid, session_id).ok()?;
     line.file_content(file_id, max_bytes).await.ok()
 }
 

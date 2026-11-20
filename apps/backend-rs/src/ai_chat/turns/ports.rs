@@ -201,7 +201,7 @@ impl TurnFiles {
     /// The store's bytes of a file the caller gave, for the copy the model is
     /// shown (no more than `max`).
     pub async fn read_given(&self, record: &FileRecord, max: u64) -> Option<Vec<u8>> {
-        self.store.read(&self.holder.key, &record.id, max).await.ok().map(|(_, bytes)| bytes)
+        self.store.read_in(&self.holder, &record.id, max).await.ok().map(|(_, bytes)| bytes)
     }
 
     /// What the turn's tools made, as the store keeps it (not a search's
@@ -214,7 +214,7 @@ impl TurnFiles {
             if !ai_harness::is_file(&made.row) {
                 continue;
             }
-            match made.stored.then(|| self.store.get_now(&self.holder.key, &id)).flatten() {
+            match made.stored.then(|| self.store.get_in(&self.holder, &id)).flatten() {
                 Some(record) => kept.push(record),
                 None => lost.push(made.row.name),
             }
@@ -236,7 +236,7 @@ impl TurnFiles {
     /// another holder's file (another token's, another end user's) is never found,
     /// as by `Files::read`.
     pub fn input(&self, id: &str) -> Option<(FileRecord, PathBuf)> {
-        let record = self.store.get_now(&self.holder.key, ai_harness::bare_id(id))?;
+        let record = self.store.get_in(&self.holder, ai_harness::bare_id(id))?;
         let path = self.store.path_of(&record);
         Some((record, path))
     }
@@ -244,7 +244,7 @@ impl TurnFiles {
     /// The holder's file `id` and its bytes, when they are no more than `max`
     /// (`Files::read`): a picture a tool shows the model.
     pub async fn read_input(&self, id: &str, max: u64) -> Result<(FileRecord, Vec<u8>), FileError> {
-        self.store.read(&self.holder.key, ai_harness::bare_id(id), max).await
+        self.store.read_in(&self.holder, ai_harness::bare_id(id), max).await
     }
 
     /// The holder's files from before this turn, as the model is told them (the note
@@ -258,7 +258,7 @@ impl TurnFiles {
         let given: Vec<String> = self.given.lock().iter().map(|record| record.id.clone()).collect();
         let listed: Vec<String> = self
             .store
-            .newest_now(&self.holder.key, EARLIER_FILES + given.len())
+            .newest_in(&self.holder, EARLIER_FILES + given.len())
             .into_iter()
             .filter(|record| !given.contains(&record.id) && ai_harness::is_file(&record.row()))
             .take(EARLIER_FILES)
@@ -273,7 +273,7 @@ impl TurnFiles {
     /// an id and does not make one (never another holder's: the holder's own rows).
     pub fn candidates(&self, kinds: &[Kind]) -> Vec<String> {
         self.store
-            .newest_now(&self.holder.key, CANDIDATES_SCAN)
+            .newest_in(&self.holder, CANDIDATES_SCAN)
             .into_iter()
             .filter(|record| kinds.contains(&record.kind) && ai_harness::is_file(&record.row()))
             .take(CANDIDATES)
@@ -362,7 +362,7 @@ impl Drop for Scratch {
 impl ai_harness::ChatFiles for TurnFiles {
     fn find(&self, _uid: u32, id: &str) -> Result<Option<(String, FileRow)>, String> {
         let id = ai_harness::bare_id(id);
-        if let Some(record) = self.store.get_now(&self.holder.key, id) {
+        if let Some(record) = self.store.get_in(&self.holder, id) {
             return Ok(Some((self.session.clone(), record.row())));
         }
         // Said and not written yet: found, and its bytes are not there.
@@ -374,7 +374,7 @@ impl ai_harness::ChatFiles for TurnFiles {
             return Ok(Vec::new());
         }
         let made: Vec<String> = self.made.lock().iter().filter(|(_, made)| made.stored).map(|(id, _)| id.clone()).collect();
-        let mut listed: Vec<ListedFile> = made.iter().filter_map(|id| self.store.get_now(&self.holder.key, id)).map(|record| ListedFile { row: record.row(), made_by: Maker::Assistant }).collect();
+        let mut listed: Vec<ListedFile> = made.iter().filter_map(|id| self.store.get_in(&self.holder, id)).map(|record| ListedFile { row: record.row(), made_by: Maker::Assistant }).collect();
         listed.extend(self.given.lock().iter().rev().map(|record| ListedFile { row: record.row(), made_by: Maker::User }));
         Ok(listed)
     }
@@ -383,7 +383,7 @@ impl ai_harness::ChatFiles for TurnFiles {
         if session_id != self.session {
             return None;
         }
-        self.store.get_now(&self.holder.key, id).map(|record| self.store.path_of(&record))
+        self.store.get_in(&self.holder, id).map(|record| self.store.path_of(&record))
     }
 
     fn staged(&self, _uid: u32, _id: &str) -> Option<StagedFile> {
@@ -524,6 +524,57 @@ mod tests {
         assert_eq!(store.read("token/bob", &bobs.id, 100).await.unwrap().1, b"bob's");
         assert!(files.find(0, &bobs.id).unwrap().is_none(), "another holder's is not found");
         assert!(files.find(0, &mine.id).unwrap().is_some(), "the holder's own is, for the model to name");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn holder_of_conversation(key: &str, conversation: &str) -> Holder {
+        Holder { token: "token".into(), key: key.into(), room: 1 << 20, token_room: 1 << 20, ttl_ms: 60_000, conversation: conversation.into() }
+    }
+
+    /// What of a file the tools find, as the turn of `holder`: by its id, as the model is
+    /// told of the files before it, as a miss offers candidates, and by the loop's port.
+    fn sees(files: &TurnFiles, id: &str) -> [bool; 5] {
+        [
+            files.input(&format!("chat:{id}")).is_some(),
+            ai_harness::ChatFiles::find(files, 0, id).unwrap().is_some(),
+            files.earlier_note().is_some_and(|note| note.contains(id)),
+            files.candidates(&[Kind::Image]).iter().any(|line| line.contains(id)),
+            files.path_of("turn_x", id).is_some(),
+        ]
+    }
+
+    /// A conversation's file is found by the tools of that conversation, and by the
+    /// tools of the same user's other conversation in none of the five ways: not by
+    /// its id, not in the note of the files before, not among a miss's candidates, not
+    /// by the port. The answer to an id that is another conversation's is the answer
+    /// to one that never was.
+    #[tokio::test]
+    async fn a_file_is_not_found_by_the_tools_of_another_conversation() {
+        let dir = crate::ai_chat::turns::db::test_dir();
+        let store = Files::open(Db::open_in_memory(), crate::ai_chat::turns::config::FilesConfig::in_dir(dir.join("files"))).unwrap();
+        let a = TurnFiles::new(store.clone(), holder_of_conversation("token/alice", "conv_a"), "turn_x".into());
+        let b = TurnFiles::new(store.clone(), holder_of_conversation("token/alice", "conv_b"), "turn_x".into());
+        let record = store.put(a.holder(), None, b"secret", "plan.png", "image/png", Kind::Image).await.unwrap();
+        assert_eq!(sees(&a, &record.id), [true; 5], "its own conversation finds it every way");
+        assert_eq!(sees(&b, &record.id), [false; 5], "the same user's other conversation finds it no way");
+        assert!(b.read_input(&record.id, 100).await.is_err());
+        assert!(store.get_in(b.holder(), &record.id).is_none());
+        assert!(!b.write_bytes("turn_x", &record.id, b"over").await, "nor writes over it");
+        assert_eq!(sees(&b, "file_00000000000000000000000000000000"), [false; 5], "an id that never was is answered alike");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Another user's tools do not find it either, though they name the same conversation.
+    #[tokio::test]
+    async fn a_file_is_not_found_by_the_tools_of_another_user() {
+        let dir = crate::ai_chat::turns::db::test_dir();
+        let store = Files::open(Db::open_in_memory(), crate::ai_chat::turns::config::FilesConfig::in_dir(dir.join("files"))).unwrap();
+        let a = TurnFiles::new(store.clone(), holder_of_conversation("token/alice", "conv_a"), "turn_x".into());
+        let bob = TurnFiles::new(store.clone(), holder_of_conversation("token/bob", "conv_a"), "turn_x".into());
+        let record = store.put(a.holder(), None, b"secret", "plan.png", "image/png", Kind::Image).await.unwrap();
+        assert_eq!(sees(&a, &record.id), [true; 5]);
+        assert_eq!(sees(&bob, &record.id), [false; 5]);
+        assert!(bob.read_input(&record.id, 100).await.is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -161,6 +161,7 @@ AI_CHAT_WEB_SEARCH|cb|true|false で web_search を一切出さない (SearXNG �
 AI_CHAT_SEARXNG_USER_AGENT|cb|rag-system-search/1|SearXNG への要求の User-Agent
 AI_CHAT_SEARXNG_TIMEOUT_SECONDS|cb|20|SearXNG への要求の秒数の上限
 AI_CHAT_MCP_SERVERS|cb||チャットが使える外部の MCP サーバー。MCP クライアントの mcpServers と同じ形の JSON ({"名前": {"command": "...", "args": [...]}})。env に鍵を書けるので秘密として扱う。画面は管理者の設定 (別の段)
+AI_CHAT_CONNECTIONS|cb||チャットのモデルを AI-Router のほかに呼ぶ外部 API。JSON の配列 [{"name": "cloud", "kind": "openai" か "anthropic", "url": "https://.../v1", "api_key": "...", "confirm_reads": false, "models": [{"id": "gpt", "model": "API での名前", "images": true}]}]。鍵を持つので秘密として扱う。全員が使える。name は router にしない
 AI_CHAT_MCP_ENABLED|cb||MCP サーバーのうちチャットが使うものの名前 (カンマか空白区切り)。空なら AI_CHAT_MCP_SERVERS の全部
 AI_CHAT_MCP_IDLE_SECONDS|cb|300|誰も使わない MCP サーバーへの接続を閉じるまでの秒数
 AI_CHAT_MCP_TIMEOUT_SECONDS|cb|20|MCP サーバーへの 1 回の要求の秒数の上限

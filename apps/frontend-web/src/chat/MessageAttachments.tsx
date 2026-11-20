@@ -24,7 +24,7 @@ import AttachmentActions from './AttachmentActions';
 import CameraWordsCard from './CameraWordsCard';
 import type { ChatAttachment } from './chatTypes';
 import { formatBytes, formatDuration, isCameraFrameMarker, isScoreAttachment, mediaKindOfAttachment, serverFileId } from './chatAttachments';
-import { useChatTransport } from './chatTransport';
+import { useAttachmentUrls } from './attachmentUrls';
 import { controls } from './chatControls';
 import styles from './MessageAttachments.module.css';
 
@@ -43,7 +43,7 @@ const sizeOf = (attachment: ChatAttachment) => (attachment.size > 0 ? formatByte
 
 const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = false, onOpenScore, onDeleteCameraWords }) => {
     const { t } = useTranslation();
-    const { attachmentUrl, attachmentPreviewUrl } = useChatTransport();
+    const { attachmentUrl, attachmentPreviewUrl } = useAttachmentUrls();
     if (items.length === 0) return null;
     const images = items.filter((attachment) => attachment.kind === 'image');
     const rest = items.filter((attachment) => attachment.kind !== 'image');

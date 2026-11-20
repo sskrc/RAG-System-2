@@ -2,7 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, ExternalLink, Globe, X } from 'lucide-react';
 import type { BrowserScreenEntry } from './browserScreens';
-import { useChatTransport } from './chatTransport';
+import { useAttachmentUrls } from './attachmentUrls';
 import { safeLink } from './safeLink';
 import ZoomableImage from './ui/ZoomableImage';
 import { controls } from './chatControls';
@@ -35,7 +35,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
     compact = false,
 }) => {
     const { t } = useTranslation();
-    const transport = useChatTransport();
+    const { attachmentUrl } = useAttachmentUrls();
     if (screens.length === 0) return null;
 
     const activeIndex = selectedIndex === null
@@ -44,7 +44,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
     const current = screens[activeIndex];
     if (!current?.screenshot_id) return null;
 
-    const src = transport.attachmentUrl(current.screenshot_id);
+    const src = attachmentUrl(current.screenshot_id);
     const label = current.title || current.url || t('chat.browserPanel.title');
 
     return (

@@ -8,6 +8,7 @@ import { copyTextToClipboard } from './ui/clipboard';
 import type { Message } from './chatTypes';
 import { mediaKindOfAttachment, restoreAttachmentsForEditing } from './chatAttachments';
 import { fetchAttachmentDataUrl, fetchAttachmentText } from './chatSessionsApi';
+import { ChatSessionIdContext } from './attachmentUrls';
 import { useChatTransport } from './chatTransport';
 import ChatSessionList from './ChatSessionList';
 import ChatHeader from './ChatHeader';
@@ -237,8 +238,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
             composer.showAttachmentNotice(t('chat.attachments.mediaNotRestored', { name: media.map((item) => item.name).join(', ') }));
         }
         const restoring = restoreAttachmentsForEditing(message.attachments || [], {
-            text: (id) => fetchAttachmentText(transport, id),
-            dataUrl: (id, mime) => fetchAttachmentDataUrl(transport, id, mime),
+            text: (id) => fetchAttachmentText(transport, view.sessionId, id),
+            dataUrl: (id, mime) => fetchAttachmentDataUrl(transport, view.sessionId, id, mime),
         }).then((usable) => {
             if (usable.length > 0 && thread.isShowing(view)) composer.setAttachments(usable);
         });
@@ -256,6 +257,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         <ChatThemeContext.Provider value={theme}>
             <ChatLayerContext.Provider value={layer}>
                 <InsideChatContext.Provider value>
+                    <ChatSessionIdContext.Provider value={sessions.activeId}>
                     <div
                         ref={box}
                         data-chat-ui=""
@@ -400,6 +402,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                             </HostPart>
                         )}
                     </div>
+                    </ChatSessionIdContext.Provider>
                 </InsideChatContext.Provider>
             </ChatLayerContext.Provider>
         </ChatThemeContext.Provider>

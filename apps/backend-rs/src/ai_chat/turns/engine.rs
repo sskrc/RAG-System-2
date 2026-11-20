@@ -121,6 +121,12 @@ impl TurnStream {
         Self { turn_id: turn.id.clone(), events: Box::pin(turn.events(after)) }
     }
 
+    /// A stream of events made by something other than the engine (a test's
+    /// scripted line).
+    pub fn from_events(turn_id: &str, events: impl Stream<Item = Value> + Send + 'static) -> Self {
+        Self { turn_id: turn_id.to_string(), events: Box::pin(events) }
+    }
+
     /// The turn's id, to follow it again, answer its calls and stop it by.
     pub fn turn_id(&self) -> Option<&str> {
         Some(self.turn_id.as_str())
@@ -242,6 +248,7 @@ impl Engine {
             let mut every = tokio::time::interval(CAPABILITIES_FRESH);
             loop {
                 every.tick().await;
+                engine.turns.round_externals().await;
                 engine.refresh_capabilities().await;
             }
         });
@@ -272,40 +279,136 @@ impl Engine {
     /// The engine as `uid` asks it, for the conversation `conversation` ('' when
     /// none is known yet).
     pub fn line(self: &Arc<Self>, uid: u32, conversation: &str) -> ChatLine {
-        ChatLine { engine: self.clone(), caller: self.caller(uid), conversation: conversation.to_string() }
+        // A call that names no conversation is a conversation of its own: the
+        // empty name is no bucket every such call shares (files are found by
+        // owner and conversation both).
+        let conversation = if conversation.trim().is_empty() { format!("unscoped-{}", uuid::Uuid::new_v4()) } else { conversation.to_string() };
+        ChatLine::new(Arc::new(EngineLine { engine: self.clone(), caller: self.caller(uid), conversation }))
     }
+}
+
+/// What a user's line to the engine does: the calls the chat makes of the engine
+/// for one user in one conversation. [`EngineLine`] is the engine's own; a test
+/// puts a scripted one behind [`ChatLine`] (`ai_chat::scripted_line`).
+#[async_trait::async_trait]
+pub trait Line: Send + Sync {
+    /// The user, as a turn is told them.
+    fn end_user(&self) -> &str;
+    /// What a turn can do now, worked out again when it is older than a round.
+    async fn capabilities_cached(&self) -> Arc<ai_harness::capabilities::Capabilities>;
+    /// Whether the user's turns may skip confirmations.
+    fn skips(&self) -> bool;
+    async fn start_turn(&self, body: Value) -> Result<TurnStream>;
+    async fn decide(&self, turn_id: &str, body: Value) -> Result<TurnStream>;
+    async fn follow_turn(&self, id: &str, after: Option<u64>) -> Result<TurnStream>;
+    async fn answer_host_call(&self, turn_id: &str, call_id: &str, outcome: HostToolOutcome) -> Result<()>;
+    async fn stop_turn(&self, id: &str) -> Result<bool>;
+    async fn upload_file_path(&self, name: &str, path: &Path) -> Result<FileRecord>;
+    async fn upload_file(&self, name: &str, bytes: &[u8]) -> Result<FileRecord>;
+    /// The bytes of a file of this conversation, up to `max_bytes`.
+    async fn file_content(&self, id: &str, max_bytes: usize) -> Result<Vec<u8>>;
 }
 
 /// The engine as one user of one conversation asks it.
 #[derive(Clone)]
-pub struct ChatLine {
-    engine: Arc<Engine>,
-    caller: Caller,
-    conversation: String,
-}
+pub struct ChatLine(Arc<dyn Line>);
 
 impl ChatLine {
+    pub fn new(line: Arc<dyn Line>) -> Self {
+        Self(line)
+    }
+
     /// The user, as a turn is told them.
     pub fn end_user(&self) -> &str {
-        &self.caller.end_user
+        self.0.end_user()
     }
 
     /// What a turn can do now, worked out again when it is older than a round.
     pub async fn capabilities_cached(&self) -> Arc<ai_harness::capabilities::Capabilities> {
-        self.engine.capabilities_cached().await
+        self.0.capabilities_cached().await
     }
 
     /// Whether the user's turns may skip confirmations: the settings' full
     /// access.
     pub fn skips(&self) -> bool {
-        self.caller.policy.skip_confirmation
+        self.0.skips()
     }
 
     /// Start a turn and read its events. Dropping the stream does not stop the
     /// turn: it runs to its end and can be followed again; [`Self::stop_turn`]
     /// stops it.
     pub async fn start_turn(&self, body: &impl Serialize) -> Result<TurnStream> {
-        let body = body_of(body)?;
+        self.0.start_turn(value_of(body)?).await
+    }
+
+    /// The user's decision on the card that stopped the turn `turn_id`: a turn's
+    /// body with `decision` in it, and the events of the turn that goes on from it.
+    pub async fn decide(&self, turn_id: &str, body: &impl Serialize) -> Result<TurnStream> {
+        self.0.decide(turn_id, value_of(body)?).await
+    }
+
+    /// The events of the turn `id` after the number `after`, and those still to
+    /// come. None is from the first.
+    pub async fn follow_turn(&self, id: &str, after: Option<u64>) -> Result<TurnStream> {
+        self.0.follow_turn(id, after).await
+    }
+
+    /// The app's answer to a call of its tool. `call_not_waiting` is an error: the
+    /// turn stopped waiting, or was answered already.
+    pub async fn answer_host_call(&self, turn_id: &str, call_id: &str, outcome: HostToolOutcome) -> Result<()> {
+        self.0.answer_host_call(turn_id, call_id, outcome).await
+    }
+
+    /// Stop the turn `id`. Whether it was still running.
+    pub async fn stop_turn(&self, id: &str) -> Result<bool> {
+        self.0.stop_turn(id).await
+    }
+
+    /// Put the file at `path` in the engine's store as the user's, streamed: its
+    /// type is read off its bytes. The same bytes of the same user are one file.
+    pub async fn upload_file_path(&self, name: &str, path: &Path) -> Result<FileRecord> {
+        self.0.upload_file_path(name, path).await
+    }
+
+    /// Put `bytes` in the engine's store as the user's file `name`.
+    pub async fn upload_file(&self, name: &str, bytes: impl AsRef<[u8]>) -> Result<FileRecord> {
+        self.0.upload_file(name, bytes.as_ref()).await
+    }
+
+    /// The bytes of a file of this conversation, up to `max_bytes` (a longer one is
+    /// an error: the caller names what it will keep in memory).
+    pub async fn file_content(&self, id: &str, max_bytes: usize) -> Result<Vec<u8>> {
+        self.0.file_content(id, max_bytes).await
+    }
+}
+
+fn value_of(body: &impl Serialize) -> Result<Value> {
+    serde_json::to_value(body).map_err(|error| Error::Unreadable(error.to_string()))
+}
+
+/// The engine's own line: one user's, in one conversation.
+pub struct EngineLine {
+    engine: Arc<Engine>,
+    caller: Caller,
+    conversation: String,
+}
+
+#[async_trait::async_trait]
+impl Line for EngineLine {
+    fn end_user(&self) -> &str {
+        &self.caller.end_user
+    }
+
+    async fn capabilities_cached(&self) -> Arc<ai_harness::capabilities::Capabilities> {
+        self.engine.capabilities_cached().await
+    }
+
+    fn skips(&self) -> bool {
+        self.caller.policy.skip_confirmation
+    }
+
+    async fn start_turn(&self, body: Value) -> Result<TurnStream> {
+        let body = body_of(&body)?;
         if body.decision.is_some() {
             return Err(Refusal::new("invalid_turn").into());
         }
@@ -313,10 +416,8 @@ impl ChatLine {
         Ok(TurnStream::of(&turn, None))
     }
 
-    /// The user's decision on the card that stopped the turn `turn_id`: a turn's
-    /// body with `decision` in it, and the events of the turn that goes on from it.
-    pub async fn decide(&self, turn_id: &str, body: &impl Serialize) -> Result<TurnStream> {
-        let body = body_of(body)?;
+    async fn decide(&self, turn_id: &str, body: Value) -> Result<TurnStream> {
+        let body = body_of(&body)?;
         let Some(decision) = body.decision.clone() else {
             return Err(Refusal::new("decision_missing").into());
         };
@@ -328,19 +429,11 @@ impl ChatLine {
         Ok(TurnStream::of(&turn, None))
     }
 
-    fn turn(&self, id: &str) -> Result<Arc<super::live::LiveTurn>> {
-        self.engine.turns.get(id, &owner_of(&self.caller)).ok_or_else(|| Refusal::new("turn_not_found").into())
-    }
-
-    /// The events of the turn `id` after the number `after`, and those still to
-    /// come. None is from the first.
-    pub async fn follow_turn(&self, id: &str, after: Option<u64>) -> Result<TurnStream> {
+    async fn follow_turn(&self, id: &str, after: Option<u64>) -> Result<TurnStream> {
         Ok(TurnStream::of(&self.turn(id)?, after))
     }
 
-    /// The app's answer to a call of its tool. `call_not_waiting` is an error: the
-    /// turn stopped waiting, or was answered already.
-    pub async fn answer_host_call(&self, turn_id: &str, call_id: &str, outcome: HostToolOutcome) -> Result<()> {
+    async fn answer_host_call(&self, turn_id: &str, call_id: &str, outcome: HostToolOutcome) -> Result<()> {
         if self.turn(turn_id)?.answer(call_id, outcome) {
             Ok(())
         } else {
@@ -348,21 +441,14 @@ impl ChatLine {
         }
     }
 
-    /// Stop the turn `id`. Whether it was still running.
-    pub async fn stop_turn(&self, id: &str) -> Result<bool> {
+    async fn stop_turn(&self, id: &str) -> Result<bool> {
         let turn = self.turn(id)?;
         let running = turn.ended_at().is_none();
         turn.stop.cancel();
         Ok(running)
     }
 
-    fn holder(&self) -> Holder {
-        Holder::of(&self.caller, Some(&self.caller.end_user), &self.conversation).expect("the caller's own user")
-    }
-
-    /// Put the file at `path` in the engine's store as the user's, streamed: its
-    /// type is read off its bytes. The same bytes of the same user are one file.
-    pub async fn upload_file_path(&self, name: &str, path: &Path) -> Result<FileRecord> {
+    async fn upload_file_path(&self, name: &str, path: &Path) -> Result<FileRecord> {
         let mut file = tokio::fs::File::open(path).await.map_err(|_| Error::Unreadable("the file could not be opened".to_string()))?;
         self.receive(name, |spool| async move {
             let mut spool = spool;
@@ -378,14 +464,29 @@ impl ChatLine {
         .await
     }
 
-    /// Put `bytes` in the engine's store as the user's file `name`.
-    pub async fn upload_file(&self, name: &str, bytes: impl AsRef<[u8]>) -> Result<FileRecord> {
-        let bytes = bytes.as_ref().to_vec();
+    async fn upload_file(&self, name: &str, bytes: &[u8]) -> Result<FileRecord> {
+        let bytes = bytes.to_vec();
         self.receive(name, |mut spool| async move {
             spool.write(&bytes).await?;
             Ok(spool)
         })
         .await
+    }
+
+    async fn file_content(&self, id: &str, max_bytes: usize) -> Result<Vec<u8>> {
+        let id = id.strip_prefix(ai_host_contract::chat_files::PREFIX).unwrap_or(id);
+        let (_, bytes) = self.engine.files.read_in(&self.holder(), id, max_bytes as u64).await?;
+        Ok(bytes)
+    }
+}
+
+impl EngineLine {
+    fn turn(&self, id: &str) -> Result<Arc<super::live::LiveTurn>> {
+        self.engine.turns.get(id, &owner_of(&self.caller)).ok_or_else(|| Refusal::new("turn_not_found").into())
+    }
+
+    fn holder(&self) -> Holder {
+        Holder::of(&self.caller, Some(&self.caller.end_user), &self.conversation).expect("the caller's own user")
     }
 
     async fn receive<F, Fut>(&self, name: &str, fill: F) -> Result<FileRecord>
@@ -399,14 +500,6 @@ impl ChatLine {
         let spool = files.receive(&holder, hold).await?;
         let spooled = fill(spool).await?.finish().await?;
         Ok(files.commit_upload(&holder, spooled, name).await?)
-    }
-
-    /// The bytes of a file of the user's, up to `max_bytes` (a longer one is an
-    /// error: the caller names what it will keep in memory).
-    pub async fn file_content(&self, id: &str, max_bytes: usize) -> Result<Vec<u8>> {
-        let id = id.strip_prefix(ai_host_contract::chat_files::PREFIX).unwrap_or(id);
-        let (_, bytes) = self.engine.files.read(&owner_of(&self.caller), id, max_bytes as u64).await?;
-        Ok(bytes)
     }
 }
 

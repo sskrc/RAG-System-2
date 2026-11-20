@@ -8,12 +8,13 @@
  * its own.
  */
 
-import React, { useState, type ComponentType } from 'react';
+import React, { useContext, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, FolderInput } from 'lucide-react';
 import { useChatHost, type ChatPlacePickerProps } from './chatHost';
 import { HostPart } from './partScope';
 import { hostWord } from './hostWords';
+import { ChatSessionIdContext, useAttachmentUrls } from './attachmentUrls';
 import { chatErrorMessage, useChatTransport } from './chatTransport';
 import type { ChatAttachment } from './chatTypes';
 import { serverFileId } from './chatAttachments';
@@ -27,6 +28,7 @@ const SaveIntoApp: React.FC<{ id: string; name: string; PlacePicker: ComponentTy
     const { t, i18n } = useTranslation();
     const host = useChatHost();
     const transport = useChatTransport();
+    const sessionId = useContext(ChatSessionIdContext);
     const [picking, setPicking] = useState(false);
     const [state, setState] = useState<SaveState>({ kind: 'idle' });
     const label = hostWord(host, i18n.language, 'save', name) ?? t('chat.attachments.save', { name });
@@ -35,7 +37,7 @@ const SaveIntoApp: React.FC<{ id: string; name: string; PlacePicker: ComponentTy
         setPicking(false);
         setState({ kind: 'saving' });
         try {
-            const saved = await transport.saveAttachment(id, place);
+            const saved = await transport.saveAttachment(id, place, sessionId ?? '');
             setState({ kind: 'saved', place: saved.place });
         } catch (error) {
             setState({ kind: 'failed', message: chatErrorMessage(error, t('chat.attachments.saveFailedUnknown')) });
@@ -96,7 +98,7 @@ interface AttachmentActionsProps {
  */
 const AttachmentActions: React.FC<AttachmentActionsProps> = ({ attachment, href }) => {
     const { t } = useTranslation();
-    const { attachmentUrl } = useChatTransport();
+    const { attachmentUrl } = useAttachmentUrls();
     const { PlacePicker } = useChatHost();
     const id = PlacePicker ? serverFileId(attachment, attachmentUrl) : undefined;
     if (!href && !id) return null;

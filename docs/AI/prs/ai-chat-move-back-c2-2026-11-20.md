@@ -1,6 +1,6 @@
 # ai-chat を戻す 段 C2: ターンのエンジンを fs の中へ (2026-11-20)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の判断 J1・J2・J4 と段 C2。**一部だけ済んだ。残りは末尾。**
+方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の判断 J1・J2・J4 と段 C2。**残りの 1〜4 は後の担当が済ませた (末尾の「残りの後」)。**
 
 ## 変えたこと
 
@@ -33,3 +33,18 @@
 5. ChatLine の `engine.capabilities` は 15 秒ごとの再計算 (`Engine::spawn_background`)。`/ai/status` の読み手はその写しを読む。
 6. docs (`docs/setup.md`・`ai-features.md`・`AI_Chat.md`・`architecture.md`) の ai-chat の URL・トークンの記述は C12。`ai-chat-assets.manifest.json` と `vendor/ai-chat-crates` は C7。
 7. AI-Router v0.6.0 (C8) は未対応 (v0.5.0 のまま)。
+
+## 残りの後 (同じ日、次の担当)
+
+1. **落ちていた試験 2 本を、番人を緩めずに直した。**
+   - `the_setup_table_writes_the_defaults_of_the_settings`: `browser_wisp_ports` が `Vec<String>` で既定が非空だったため、セットアップの表の `80 443` と JSON (`["80","443"]`) が食い違った。設定を空白かカンマで区切る 1 本の文字列 (`"80 443"`) にし、`allowed_ports` が割る。
+   - `api_errors_are_app_errors`: `api/ai_chat.rs` の 2 か所の `StatusCode::INTERNAL_SERVER_ERROR.into_response()` を `AppError::internal(..)` に。
+2. **外部 API の接続を戻した (J1 のとおり全員が使える。トークンごとの方針は無い)。** 設定 `ai_chat_connections` (`AI_CHAT_CONNECTIONS`、秘密。JSON の配列):
+   `[{"name": "cloud", "kind": "openai" か "anthropic", "url": "https://api.example.com/v1", "api_key": "...", "confirm_reads": false, "models": [{"id": "gpt", "model": "gpt-x", "label": "...", "context_length": ..., "images": true, "thinking": ..., "thinking_level": ..., "thinking_levels": [...]}]}]`。
+   型と検査は `core/src/chat_connections.rs` (`parse`。`Settings::validate` がエラーにする。`router` の名前・重複・URL・空の models を断る)。ターンの側は `turns/connections.rs` の `Connections::from_config` (AI-Router の行の次に外部 API の行)。`Policy::app` が全部の名前を持つので、モデルの一覧 (`rows_for`・`capabilities`) に AI-Router の行と並ぶ。鍵は設定の中 (ai-chat の `api_key_file` は無い。秘密の行は画面と `/api/fs/config` に出ない)。死活は `Turns::round_externals` (15 秒ごとの能力の再計算のとき。探りと各モデルの能力。ai-chat の `liveness` の外部の巡回と同じ)。`setup/host/10-settings.sh` と `docs/settings-reference.toml` に行を足した。
+3. **試験を戻した** (`chat_turn_tests.rs`、`scripted_line.rs`)。`ChatLine` は `Line` trait の上の薄い殻になり (`turns/engine.rs`)、本物は `EngineLine`。試験は台本で出来事を流す `ScriptedLine` を `ServerState::scripted` から差す。戻した試験 (8 本): 出来事の形と保存 (`a_turn_is_asked_of_the_engine_and_what_it_hands_back_is_kept`)・`host_tool_call` の往復と 2 度来ても 1 度だけ動く (`the_files_tools_answer_the_engines_host_tool_call`)・確認待ちのカードとクリックと決定が 2 度動かない (`a_card_of_the_files_runs_on_the_click_and_the_decision_does_not_run_it_again`)・断ったカード・`ask_user` の答えの検査・中断・つなぎ直し・ファイルの添付と道具の成果物の取り込み。ai-chat の HTTP 越しの試験 4,000 行は写していない (エンジンの中の試験は `turns/` の中)。
+4. `browser_wisp` の試験は通った (別の担当のもの)。
+
+5. 追加で落ちていた rag-core の試験 4 本のうち 2 本を直した (`settings.generated.ts` の生成し直し・`core/src/http.rs` の `AI_SERVICE_FILES` に `turns/upstream.rs`)。**残る 2 本は C6・C7 の分**: `ffmpeg::no_media_command_bypasses_the_input_guard` (`turns/media.rs` の ffmpeg 起動が `common::ffmpeg` を通らない。C6 で RAG-System の基盤に寄せる) と `setup_script::the_setup_runs_no_ai` (設定の表の行の説明に searxng・yt-dlp の語がある。C6・C7 で語の置き場を決める)。
+
+ビルドが `MemoryMax=6G` を超えて OOM で落ちた (テストのビルドの codegen)。`CARGO_INCREMENTAL=0` で通る。

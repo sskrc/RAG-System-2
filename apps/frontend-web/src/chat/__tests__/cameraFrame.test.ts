@@ -1,3 +1,4 @@
+import { attachmentUrlsOf } from '../attachmentUrls';
 import { describe, expect, it } from 'vitest';
 import { CAMERA_FRAME_MIME } from '../cameraCapture';
 import { attachmentPayloads, cameraFrameMarker, isCameraFrameMarker, restoreAttachmentForEditing, sentAttachments } from '../chatAttachments';
@@ -5,7 +6,7 @@ import type { ChatAttachment, Message } from '../chatTypes';
 import { cameraWordsFromEvent, numberTurnRows } from '../chatStreamEvents';
 import { fakeChatTransport } from '../testing/fakeChatTransport';
 
-const { attachmentUrl } = fakeChatTransport();
+const { attachmentUrl } = attachmentUrlsOf(fakeChatTransport(), 'conv-1');
 
 const frame: ChatAttachment = {
     id: 'f1',

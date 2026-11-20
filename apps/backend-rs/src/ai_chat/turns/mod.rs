@@ -94,6 +94,8 @@ pub struct Turns {
     /// What the external APIs' servers said of their models: no model is ever
     /// fetched (`ChatCatalog`).
     pub models: Arc<ChatCatalog>,
+    /// What the round last heard of the external APIs (`round_externals`).
+    pub external: parking_lot::RwLock<std::collections::HashMap<String, connections::External>>,
     pub users: Arc<users::Users>,
     /// What the backend's round last heard of AI-Router (`liveness`): what a
     /// turn and the capabilities read of it.
@@ -182,11 +184,12 @@ impl Turns {
         let chat = ChatState::new(deployment.clone());
         Arc::new(Self {
             config: config.turns.clone(),
-            connections: Connections::default(),
+            connections: Connections::from_config(&config.connections),
             clients,
             chat: Arc::new(chat),
             deployment,
             models: Arc::default(),
+            external: Default::default(),
             users: Arc::default(),
             liveness,
             sees_pictures: pictures.is_some(),

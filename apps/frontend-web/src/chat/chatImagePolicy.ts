@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useChatTransport, type ChatTransport } from './chatTransport';
+import { useAttachmentUrls, type AttachmentUrl } from './attachmentUrls';
 
 /**
  * Which pictures the chat draws by itself.
@@ -19,7 +19,7 @@ import { useChatTransport, type ChatTransport } from './chatTransport';
  */
 export const isChatImageSrc = (
     src: string,
-    attachmentUrl: ChatTransport['attachmentUrl'],
+    attachmentUrl: AttachmentUrl,
     origin: string = window.location.origin,
 ): boolean => {
     let url: URL;
@@ -52,18 +52,18 @@ export const isChatImageSrc = (
  * `allowImageSrc` a Markdown preview is handed).
  */
 export interface ChatPictures {
-    attachmentUrl: ChatTransport['attachmentUrl'];
+    attachmentUrl: AttachmentUrl;
     mayLoad: (src: string, origin?: string) => boolean;
 }
 
-export const chatPictures = (attachmentUrl: ChatTransport['attachmentUrl']): ChatPictures => ({
+export const chatPictures = (attachmentUrl: AttachmentUrl): ChatPictures => ({
     attachmentUrl,
     mayLoad: (src, origin) => isChatImageSrc(src, attachmentUrl, origin),
 });
 
 /** The pictures of the transport the chat sits on, one value for as long as it is (the previews handed `mayLoad` are memoized on it). */
 export const useChatPictures = (): ChatPictures => {
-    const { attachmentUrl } = useChatTransport();
+    const { attachmentUrl } = useAttachmentUrls();
     return useMemo(() => chatPictures(attachmentUrl), [attachmentUrl]);
 };
 

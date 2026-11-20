@@ -254,6 +254,8 @@ impl Default for TurnsConfig {
 /// The engine's configuration: the switches, the harness's and the files'.
 #[derive(Debug, Clone)]
 pub struct Config {
+    /// The external APIs the models may be called through (`ai_chat_connections`).
+    pub connections: Vec<crate::common::chat_connections::ConnectionConfig>,
     pub turns: TurnsConfig,
     pub harness: HarnessConfig,
     pub files: FilesConfig,
@@ -319,7 +321,12 @@ impl Config {
         let mut files = FilesConfig::in_dir(data_dir.join("ai-chat-engine-files"));
         files.total_mb = settings.ai_chat_engine_files_total_mb;
         files.max_file_mb = settings.ai_chat_engine_file_max_mb;
-        Self { turns, harness, files }
+        // A row that does not read is dropped with a word (the settings screen refuses it).
+        let connections = crate::common::chat_connections::parse(&settings.ai_chat_connections).unwrap_or_else(|errors| {
+            tracing::warn!(?errors, "ai_chat_connections does not read; no external API is used");
+            Vec::new()
+        });
+        Self { connections, turns, harness, files }
     }
 }
 

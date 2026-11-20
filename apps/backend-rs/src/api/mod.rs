@@ -626,16 +626,16 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/sessions/:session_id/stream",
             get(ai_chat::follow_turn),
         )
-        // Flat, not under the session: the id is a uuid the store resolves
-        // to its owner, so naming the session again would only be a second
-        // thing to keep in step.
+        // Under the conversation: a file is found through its conversation and
+        // its owner both, so another conversation's id and an id that never was
+        // answer alike (chat-file-isolation-2026-11-20.md).
         .route(
-            "/api/fs/ai/chat/attachments/:attachment_id",
+            "/api/fs/ai/chat/sessions/:session_id/attachments/:attachment_id",
             get(ai_chat::get_attachment),
         )
         // A file of a conversation into a folder the user chose.
         .route(
-            "/api/fs/ai/chat/attachments/:attachment_id/save",
+            "/api/fs/ai/chat/sessions/:session_id/attachments/:attachment_id/save",
             post(ai_chat::save_attachment),
         )
         // The words a camera frame left in a message, deleted.

@@ -1,3 +1,4 @@
+import { attachmentUrlsOf } from '../attachmentUrls';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatTransportError } from '../chatTransport';
 import { fakeChatTransport } from '../testing/fakeChatTransport';
@@ -12,7 +13,7 @@ import {
 } from '../chatSessionsApi';
 import type { StoredMessage } from '../chatSessionsApi';
 
-const { attachmentUrl } = fakeChatTransport();
+const { attachmentUrl } = attachmentUrlsOf(fakeChatTransport(), 'conv-1');
 
 const row = (overrides: Partial<StoredMessage>): StoredMessage => ({
     id: 'm1',

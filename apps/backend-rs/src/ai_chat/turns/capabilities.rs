@@ -23,7 +23,8 @@
 //! key, no name of the bound AI-Router token, and no upstream's name of a model.
 
 use super::engine::Engine;
-use crate::ai_chat::turns::connections::Reach as ConnectionReach;
+use crate::ai_chat::turns::connections::{ExternalState, Reach as ConnectionReach};
+use llm_wire::llm::{LlmClient, LlmProvider};
 use crate::ai_chat::turns::files::Holder;
 use crate::ai_chat::turns::caller::Caller;
 use crate::ai_chat::turns::media::ChatMedia;
@@ -83,6 +84,39 @@ pub(crate) async fn answer(state: &Engine, token: &Caller, end_user: Option<&str
                     }
                     model_rows.extend(upstream::rows_of_capabilities(side.said(), connection, url, bound, &ask, side.places()));
                 }
+            }
+            ConnectionReach::Direct { provider, .. } => {
+                let external = turns.external(name);
+                let state = external.as_ref().map_or(ConnectionState::Unknown, |heard| match heard.state {
+                    ExternalState::Up => ConnectionState::Up,
+                    ExternalState::Down => ConnectionState::Down,
+                    ExternalState::Refused => ConnectionState::Refused,
+                });
+                connections.push(ConnectionInfo { name: name.clone(), kind: if *provider == LlmProvider::Anthropic { ConnectionKind::Anthropic } else { ConnectionKind::Openai }, state, checked_at: external.as_ref().map(|heard| heard.at_ms) });
+                let direct = connection.direct_rows();
+                for row in &direct {
+                    // What its server said in the round, else what the settings say (the same rule).
+                    let offers = external.as_ref().and_then(|heard| heard.abilities.get(&row.name).cloned()).unwrap_or_else(|| turns.models.abilities_as_written(&LlmClient::new(&row.wire, &ai_harness::llm_http(&turns.clients))));
+                    rows.push(RowInfo {
+                        id: row.id.clone(),
+                        name: row.name.clone(),
+                        connection: name.clone(),
+                        label: row.label.clone(),
+                        kind: RowKind::Row,
+                        state: match state {
+                            ConnectionState::Up => RowState::Up,
+                            ConnectionState::Down | ConnectionState::Refused => RowState::Down,
+                            ConnectionState::Unknown | ConnectionState::Unavailable => RowState::Unknown,
+                        },
+                        external: row.external,
+                        context_length: offers.window,
+                        images: offers.images,
+                        thinking: offers.thinking,
+                        thinking_levels: Some(offers.thinking_levels).filter(|levels| !levels.is_empty()),
+                        tools: offers.tools,
+                    });
+                }
+                model_rows.extend(direct);
             }
         }
     }

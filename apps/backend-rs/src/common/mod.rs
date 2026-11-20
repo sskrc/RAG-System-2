@@ -50,6 +50,7 @@ pub use rag_core::{
     ai_backends,
     arbiter,
     audit,
+    chat_connections,
     config,
     converter,
     converter_sandbox,

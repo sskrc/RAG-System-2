@@ -1,0 +1,382 @@
+//! The chat's turn on the turn engine, against a scripted line (`scripted_line`)
+//! that plays the engine's side of the turn: the shape of the events the screen
+//! reads, the app's tools answering `host_tool_call`, the cards and their
+//! decisions, a question and its answers, the stop and the stream taken up
+//! again, and the files in and out. What the engine does of itself (the loop,
+//! the model, its tools) is the engine's own tests'.
+
+use super::chat_turn::Control;
+use super::scripted_line::{install, ScriptedLine, Step};
+use super::*;
+use crate::api::test_support::{make_inode, test_chat, test_chat_with_pool};
+use crate::common::inode::Permission;
+use crate::stores::ai_chat_store::MessageRole;
+
+const BOB: u32 = 12000;
+
+fn event(kind: &str, fields: Value) -> Step {
+    let mut event = json!({"type": kind});
+    event.as_object_mut().unwrap().extend(fields.as_object().cloned().unwrap_or_default());
+    Step::Say(event)
+}
+
+fn started() -> Step {
+    event("turn_started", json!({"turn_id": "t", "model": "gemma", "row": "gemma", "class": "interactive"}))
+}
+
+fn said(text: &str) -> Step {
+    event("content", json!({"content": text, "step": 1}))
+}
+
+/// The turn's end, with what the engine hands back to be kept.
+fn ended(status: &str, answer: &str, transcript: Value) -> Step {
+    event(
+        "turn_end",
+        json!({"status": status, "answer": answer, "thinking": "", "transcript_append": transcript, "operations": [], "sources": [], "presented_files": [],
+               "todos": [], "context_usage": {"prompt_tokens": 12, "completion_tokens": 3, "context_length": 8192}, "row": "gemma"}),
+    )
+}
+
+/// `/bob`, which uid `BOB` owns, in a chat whose engine is a scripted line.
+async fn chat_with(state: ServerChat) -> (ServerChat, Arc<ScriptedLine>, String) {
+    let line = install(&state, BOB);
+    let mut folder = make_inode(100, ROOT_INODE, "bob", FileKind::Directory, BOB);
+    folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
+    state.app.metadata.save_inode(Arc::new(folder)).unwrap();
+    state.app.metadata.link_child(ROOT_INODE, "bob", 100).unwrap();
+    let session = state.app.ai_chat_store.create_session(BOB, None, None).unwrap();
+    (state, line, session.id)
+}
+
+async fn fresh() -> (Arc<ScriptedLine>, ServerChat, String) {
+    let (state, line, session) = chat_with(test_chat()).await;
+    (line, state, session)
+}
+
+fn request(session: &str, text: &str) -> ChatRequest {
+    ChatRequest { text: text.to_string(), session_id: Some(session.to_string()), model_id: Some("gemma".to_string()), ..Default::default() }
+}
+
+/// One turn, run to its end, with what the screen was sent.
+async fn run_turn(state: &ServerChat, request: ChatRequest) -> Vec<Value> {
+    let (tx, mut rx) = mpsc::channel(512);
+    let control = Control { stop: tokio_util::sync::CancellationToken::new(), alive: None };
+    super::chat_turn::run(state.clone(), BOB, request, None, tx, control).await;
+    let mut events = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        // What the screen is sent is the loop's events (`ai_harness::wire`), so
+        // the TypeScript made from them is what it reads.
+        match event["type"].as_str() {
+            Some("tool_result" | "tool_error") => assert!(event["tool"].is_string() && event["call_id"].is_string(), "{event}"),
+            kind => {
+                serde_json::from_value::<LoopEvent>(event.clone()).unwrap_or_else(|error| panic!("{kind:?} is not a LoopEvent ({error}): {event}"));
+            }
+        }
+        events.push(event);
+    }
+    events
+}
+
+fn types(events: &[Value]) -> Vec<&str> {
+    events.iter().filter_map(|event| event["type"].as_str()).collect()
+}
+
+/// The shape of a turn: the rows are opened before the first token, the events
+/// the screen reads follow, the closing ones close it; the rows hold the answer
+/// and what the engine handed back, and the next turn is given that, as it came.
+#[tokio::test]
+async fn a_turn_is_asked_of_the_engine_and_what_it_hands_back_is_kept() {
+    let (line, state, session) = fresh().await;
+    let kept = json!([{"role": "user", "content": "ユーザー依頼:\nこんにちは"}, {"role": "assistant", "content": "はい", "wire_blocks": [{"type": "thinking", "signature": "sig"}]}]);
+    line.plan(vec![started(), said("は"), said("い"), ended("done", "はい", kept.clone())]);
+
+    let events = run_turn(&state, request(&session, "こんにちは")).await;
+
+    let kinds = types(&events);
+    assert_eq!(kinds.first(), Some(&"session"), "the rows are opened before the first token: {kinds:?}");
+    assert_eq!(&kinds[kinds.len() - 2..], ["metadata", "done"], "{kinds:?}");
+    assert_eq!(kinds.iter().filter(|kind| **kind == "draft_token").count(), 2);
+    assert_eq!(events[0]["row_id"], "gemma", "the row the engine said answered");
+    let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
+    assert_eq!(rows.iter().map(|row| row.role).collect::<Vec<_>>(), [MessageRole::User, MessageRole::Assistant]);
+    assert_eq!((rows[1].content.as_str(), rows[1].status), ("はい", MessageStatus::Complete));
+    assert_eq!(rows[1].row_id.as_deref(), Some("gemma"));
+
+    let asked = line.started();
+    assert_eq!(asked[0].0, "turns");
+    let body = &asked[0].1;
+    assert_eq!(body["model"], "gemma");
+    assert_eq!(body["input"]["text"], "こんにちは", "the engine labels the user's words: a message of nothing else is not labelled twice");
+    assert!(body["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == "read_file"), "the files' tools are ours to run");
+    assert!(body["app_prompt"]["identity"].as_str().unwrap().contains("RAG"), "the app says what it is, in the rules");
+    assert!(body["app_prompt"]["rules"].as_array().unwrap().iter().any(|rule| rule.as_str().unwrap().contains("read_file")), "and how its tools are used");
+    assert_eq!(body["instructions"], "", "what the user wrote of their own is all that is in `instructions`");
+    assert_eq!(body["approval_mode"], "ask");
+    assert_eq!(body["end_user"], BOB.to_string(), "the turn names the user it is for");
+    assert_eq!(body["always_allow"], json!([]));
+
+    // The next turn is given what the engine handed back, whole.
+    line.plan(vec![started(), ended("done", "二つ目", json!([{"role": "user", "content": "続き"}, {"role": "assistant", "content": "二つ目"}]))]);
+    run_turn(&state, request(&session, "続けて")).await;
+    assert_eq!(line.started()[1].1["messages"], kept, "the calls and the thinking's signatures are sent back as they were");
+}
+
+/// The app's tools answer the engine's `host_tool_call`: the answer goes back to
+/// the call, the screen is given the call and its result, a reload draws them
+/// again from the trace; and a call that comes twice is run once.
+#[tokio::test]
+async fn the_files_tools_answer_the_engines_host_tool_call() {
+    let (line, state, session) = fresh().await;
+    line.plan(vec![
+        started(),
+        event("tool_start", json!({"tool": "list_files", "label": "一覧", "detail": "/", "call_id": "c1", "step": 1})),
+        Step::Call(json!({"type": "host_tool_call", "call_id": "c1", "name": "list_files", "arguments": {"target": "/"}, "phase": "execute"})),
+        event("tool_end", json!({"ok": true, "tool": "list_files", "call_id": "c1", "step": 1, "content": "読み取りました"})),
+        said("あります"),
+        ended("done", "あります", json!([])),
+    ]);
+
+    let events = run_turn(&state, request(&session, "一覧を")).await;
+
+    let answer = line.answer_of("c1").expect("the engine was answered");
+    assert_eq!(answer["status"], "done", "{answer}");
+    assert!(answer["content"].as_str().unwrap().contains("bob"), "the listing of the root: {answer}");
+    let kinds = types(&events);
+    assert!(kinds.windows(2).any(|pair| pair == ["tool_start", "tool_result"]), "the screen gets the call and its result: {kinds:?}");
+    let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
+    let trace = rows[1].tool_trace.as_ref().unwrap().as_array().unwrap();
+    assert_eq!(trace.iter().map(|item| item["type"].as_str().unwrap()).collect::<Vec<_>>(), ["tool_start", "tool_result"], "a reload draws the calls again");
+
+    // The same event twice, under one number, as a follow from before it would bring it.
+    let call = json!({"type": "host_tool_call", "call_id": "d1", "name": "list_files", "arguments": {"path": "/bob"}, "phase": "execute"});
+    let mut again = call.clone();
+    again["seq"] = json!(1);
+    // A second call after it, which is answered before the turn ends: a second run of the first would have answered by then too.
+    let later = json!({"type": "host_tool_call", "call_id": "d2", "name": "list_files", "arguments": {"path": "/bob"}, "phase": "execute"});
+    line.plan(vec![started(), Step::Call(call), Step::SayAs(again), Step::Call(later.clone()), Step::Call({ let mut third = later; third["call_id"] = json!("d3"); third }), ended("done", "見ました", json!([]))]);
+    run_turn(&state, request(&session, "もう一度")).await;
+    assert_eq!(line.script.lock().answers.iter().filter(|(id, _)| id == "d1").count(), 1);
+}
+
+/// A tool that changes something stops for a card: the card is shown as the
+/// screen has always been given it, the click runs it here, and the decision the
+/// follow-up carries gets the same run for the engine's `Execute`, not a second one.
+#[tokio::test]
+async fn a_card_of_the_files_runs_on_the_click_and_the_decision_does_not_run_it_again() {
+    let (line, state, session) = fresh().await;
+    let arguments = json!({"target": "/bob/new"});
+    line.plan(vec![
+        started(),
+        event("tool_start", json!({"tool": "create_directory", "label": "フォルダ", "detail": "/bob/new", "call_id": "c1", "step": 1})),
+        Step::Call(json!({"type": "host_tool_call", "call_id": "c1", "name": "create_directory", "arguments": arguments, "phase": "preview"})),
+        Step::CardOf { call_id: "c1".into(), operation_id: "op1".into() },
+        ended("waiting_approval", "作ります", json!([{"role": "user", "content": "作って"}, {"role": "assistant", "content": "作ります"}])),
+    ]);
+
+    let events = run_turn(&state, request(&session, "フォルダを作って")).await;
+
+    let card = events.iter().find_map(|event| event.get("pending_operation")).expect("the card is on the result of its call");
+    assert_eq!((card["operation_id"].as_str(), card["kind"].as_str()), (Some("op1"), Some("create_directory")), "the operation the screen has always been given");
+    assert_eq!(card["approval_key"], "host:app:create_directory");
+    assert!(card.get("host_call").is_none(), "what runs on the click is ours to keep");
+    assert_eq!(state.app.ai_chat_store.list_messages(&session).unwrap()[1].status, MessageStatus::Complete);
+    assert!(lookup_path(&state, "/bob/new", BOB).is_err(), "nothing is made before the click");
+
+    // The click.
+    let click = ExecuteOperationRequest { operation: json!({"operation_id": "op1"}) };
+    let result = run_operation(state.clone(), BOB, click, None).await.expect("it ran");
+    assert_eq!(result["status"], "executed", "{result}");
+    assert!(lookup_path(&state, "/bob/new", BOB).is_ok(), "the folder is made by the click");
+    // What the click did is kept for the engine's `Execute`, which is told it.
+    let reference = line.answer_of("c1").unwrap()["operation_ref"].as_str().unwrap().to_string();
+    let ran = super::chat_cards::take_ran(&state, BOB, &reference).expect("the run is kept");
+    assert!(matches!(&ran, HostToolOutcome::Done { .. }), "{ran:?}");
+    super::chat_cards::keep_ran(&state, BOB, Some(&session), &reference, &ran);
+
+    // The follow-up: the engine asks for the same run, and is told what it did.
+    line.plan(vec![
+        started(),
+        event("operation_done", json!({"operation_id": "op1", "status": "executed"})),
+        Step::CallRef(json!({"type": "host_tool_call", "call_id": "c1", "name": "create_directory", "arguments": arguments, "phase": "execute"}), "c1".into()),
+        event("tool_end", json!({"ok": true, "tool": "create_directory", "call_id": "c1", "step": 1, "content": "作りました"})),
+        said("作りました"),
+        ended("done", "作りました", json!([{"role": "user", "content": "続けて"}, {"role": "assistant", "content": "作りました"}])),
+    ]);
+    let mut follow = request(&session, "操作の結果を踏まえて続けてください");
+    follow.hidden_user_message = true;
+    follow.operation_followup = Some(OperationFollowUpRequest { operation_id: "op1".into(), outcome: "approved".into(), answers: Vec::new() });
+    run_turn(&state, follow).await;
+
+    let asked = line.started();
+    assert_eq!(asked[1].0, "decisions/turn_1", "the decision goes to the turn the card was made in");
+    assert_eq!(asked[1].1["decision"]["operation_id"], "op1");
+    assert_eq!(asked[1].1["decision"]["outcome"], "approved");
+    assert_eq!(asked[1].1["messages"], json!([{"role": "user", "content": "作って"}, {"role": "assistant", "content": "作ります"}]), "the turn that stopped is given as it was kept");
+    let answers: Vec<Value> = line.script.lock().answers.iter().filter(|(id, _)| id == "c1").map(|(_, answer)| answer.clone()).collect();
+    assert_eq!(answers.len(), 2, "the preview and the execute");
+    assert_eq!(answers[1]["status"], "done", "{}", answers[1]);
+    assert_eq!(answers[1], serde_json::to_value(&ran).unwrap(), "the engine is told what the click did, not a second run's");
+    assert!(super::chat_cards::take_ran(&state, BOB, &reference).is_none(), "and it is told once");
+    // The row the continuation adds to is the one that asked, and what it kept goes after.
+    let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
+    assert_eq!(rows.iter().filter(|row| row.role == MessageRole::Assistant).count(), 1);
+    let record = state.app.ai_chat_store.transcript_for_prompt(&session, i64::MAX, 40).unwrap();
+    assert_eq!(record.len(), 4, "both turns' record, in order: {record:?}");
+}
+
+/// A card the user turns down is not run, and the engine is told.
+#[tokio::test]
+async fn a_rejected_card_is_sent_as_a_decision_and_run_by_no_one() {
+    let (line, state, session) = fresh().await;
+    line.plan(vec![
+        started(),
+        Step::Call(json!({"type": "host_tool_call", "call_id": "c1", "name": "create_directory", "arguments": {"target": "/bob/no"}, "phase": "preview"})),
+        Step::CardOf { call_id: "c1".into(), operation_id: "op9".into() },
+        ended("waiting_approval", "", json!([])),
+    ]);
+    run_turn(&state, request(&session, "作って")).await;
+    line.plan(vec![started(), ended("done", "やめました", json!([]))]);
+    let mut follow = request(&session, "続けて");
+    follow.hidden_user_message = true;
+    follow.operation_followup = Some(OperationFollowUpRequest { operation_id: "op9".into(), outcome: "rejected".into(), answers: Vec::new() });
+    run_turn(&state, follow).await;
+
+    assert_eq!(line.started()[1].1["decision"]["outcome"], "rejected");
+    assert!(lookup_path(&state, "/bob/no", BOB).is_err());
+}
+
+/// A question is a card of its own kind, and its answers are checked against the
+/// question that was kept before they are sent.
+#[tokio::test]
+async fn a_question_is_answered_by_a_decision_with_its_answers_checked() {
+    let (line, state, session) = fresh().await;
+    line.plan(vec![
+        started(),
+        event("tool_end", json!({"ok": true, "tool": "ask_user", "call_id": "q", "step": 1, "content": ""})),
+        event("ask_user", json!({"operation_id": "q1", "questions": [{"question": "どこへ?", "pick": "folder"}], "card": {"title": "質問", "summary": "どこへ?"}})),
+        ended("waiting_answer", "", json!([])),
+    ]);
+    let events = run_turn(&state, request(&session, "保存して")).await;
+    let card = events.iter().find_map(|event| event.get("pending_operation")).unwrap();
+    assert_eq!(card["kind"], "ask_user");
+    assert_eq!(card["arguments"]["questions"][0]["pick"], "folder");
+
+    // A place that is not a folder is refused before anything is sent.
+    let mut wrong = request(&session, "続けて");
+    wrong.hidden_user_message = true;
+    wrong.operation_followup = Some(OperationFollowUpRequest {
+        operation_id: "q1".into(),
+        outcome: "answered".into(),
+        answers: vec![QuestionAnswer { selected: Vec::new(), text: String::new(), path: "/nowhere".into() }],
+    });
+    let refused = run_turn(&state, wrong).await;
+    assert!(refused[0]["content"].as_str().unwrap().contains("エラー"), "{refused:?}");
+    assert_eq!(line.started().len(), 1, "the engine was not asked");
+
+    // A folder is taken, and the card was kept for the answer.
+    line.plan(vec![started(), ended("done", "保存しました", json!([]))]);
+    let mut right = request(&session, "続けて");
+    right.hidden_user_message = true;
+    right.operation_followup = Some(OperationFollowUpRequest {
+        operation_id: "q1".into(),
+        outcome: "answered".into(),
+        answers: vec![QuestionAnswer { selected: Vec::new(), text: String::new(), path: "/bob".into() }],
+    });
+    run_turn(&state, right).await;
+    let asked = line.started();
+    assert_eq!(asked[1].1["decision"]["outcome"], "answered");
+    assert_eq!(asked[1].1["decision"]["answers"][0]["path"], "/bob");
+}
+
+/// The stop reaches the engine, the turn ends with what it had said, and the
+/// conversation keeps it as stopped.
+#[tokio::test]
+async fn the_stop_is_sent_to_the_engine_and_the_turn_keeps_what_was_said() {
+    let (line, state, session) = fresh().await;
+    line.plan(vec![started(), said("途中"), Step::UntilStopped, ended("stopped", "途中", json!([{"role": "user", "content": "長い話"}]))]);
+    let (tx, mut rx) = mpsc::channel(512);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let control = Control { stop: stop.clone(), alive: None };
+    let turn = tokio::spawn(super::chat_turn::run(state.clone(), BOB, request(&session, "長い話"), None, tx, control));
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("a draft came").expect("the stream is open");
+        if event["type"] == "draft_token" {
+            break;
+        }
+    }
+    stop.cancel();
+    tokio::time::timeout(Duration::from_secs(10), turn).await.expect("the turn ended soon after the stop").unwrap();
+
+    assert_eq!(line.script.lock().stops, 1);
+    let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
+    assert_eq!((rows[1].content.as_str(), rows[1].status), ("途中", MessageStatus::Stopped));
+}
+
+/// The stream the turn was started on is cut while it runs: it is taken up again
+/// from the event after the last read, and the turn ends whole.
+#[tokio::test]
+async fn a_broken_stream_is_taken_up_again_from_where_it_was() {
+    let (line, state, session) = fresh().await;
+    line.plan(vec![started(), said("あ"), Step::Cut, said("い"), ended("done", "あい", json!([]))]);
+    let events = run_turn(&state, request(&session, "続き")).await;
+    assert_eq!(line.script.lock().follows, [1], "from the event after the last one read (the numbers start at 0)");
+    let texts: Vec<&str> = events.iter().filter(|event| event["type"] == "draft_token").filter_map(|event| event["content"].as_str()).collect();
+    assert_eq!(texts, ["あ", "い"]);
+    let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
+    assert_eq!((rows[1].content.as_str(), rows[1].status), ("あい", MessageStatus::Complete));
+}
+
+/// A recording the message carries goes to the engine's store under the id it
+/// gives, which is the id the conversation's file is named by for the model; the
+/// files the engine's tools made are copied into the conversation, under ids of
+/// ours, on the answer's message.
+#[tokio::test]
+async fn files_go_to_the_engine_and_what_its_tools_made_comes_back() {
+    let (state, pool) = test_chat_with_pool();
+    let (state, line, session) = chat_with(state).await;
+    let upload = {
+        use axum::extract::FromRequest;
+        let mut body = b"--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\n".to_vec();
+        body.extend(std::iter::repeat_n(0u8, 2048));
+        body.extend_from_slice(b"\r\n--b--\r\n");
+        let http = axum::http::Request::post("/").header("content-type", "multipart/form-data; boundary=b").body(axum::body::Body::from(body)).unwrap();
+        let multipart = axum::extract::Multipart::from_request(http, &()).await.unwrap();
+        receive_upload(state.clone(), BOB, multipart).await.unwrap()
+    };
+    let upload_id = upload["upload_id"].as_str().unwrap().to_string();
+    line.have_file("file_made", b"\x89PNGmade");
+    line.plan(vec![
+        started(),
+        event(
+            "files",
+            json!({"files": [{"id": "file_made", "object": "file", "bytes": 8, "created_at": 1, "expires_at": 2, "filename": "up.png", "purpose": "output", "mime_type": "image/png", "kind": "image", "sha256": "x"}], "not_kept": []}),
+        ),
+        ended("done", "聞きました", json!([])),
+    ]);
+    let mut turn = request(&session, "これを文字にして");
+    turn.attachments = vec![ChatAttachment { kind: "audio".into(), name: "a.mp3".into(), mime: "audio/mpeg".into(), size: 2048, upload_id: Some(upload_id), ..Default::default() }];
+
+    let events = run_turn(&state, turn).await;
+
+    assert_eq!(line.script.lock().uploads, [("a.mp3".to_string(), 2048)]);
+    let body = &line.started()[0].1;
+    let server_id = body["input"]["files"][0].as_str().unwrap().to_string();
+    assert!(server_id.starts_with("file_"));
+    let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
+    let ours = rows[0].attachments[0].id.clone();
+    assert_ne!(ours, server_id, "the conversation's file keeps an id of ours");
+    assert!(pool.join("ai-chat-attachments").join(&session).join(&ours).exists());
+    // The model is told the engine's id, and the tools of this side find the file by it, in this conversation.
+    let found = state.chat_files.find_in(BOB, Some(&session), &server_id).unwrap().expect("found by the engine's id");
+    assert_eq!(found.0, session);
+    assert!(state.chat_files.path_of(&session, &server_id).is_some(), "and its bytes are read by it");
+    assert!(state.chat_files.find_in(BOB, Some(&session), &ours).unwrap().is_some(), "or by ours");
+
+    let shown = events.iter().find(|event| event["tool"] == "files").expect("the screen is shown the file");
+    let made = shown["generated"][0]["id"].as_str().unwrap().to_string();
+    assert_ne!(made, "file_made", "taken in under an id of ours");
+    assert_eq!(rows[1].attachments.iter().map(|file| file.id.as_str()).collect::<Vec<_>>(), [made.as_str()]);
+    assert_eq!(std::fs::read(pool.join("ai-chat-attachments").join(&session).join(&made)).unwrap(), b"\x89PNGmade");
+    assert!(state.chat_files.find_in(BOB, Some(&session), "file_made").unwrap().is_some(), "the model names it by the engine's id");
+    let _ = std::fs::remove_dir_all(&pool);
+}

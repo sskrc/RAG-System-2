@@ -1,3 +1,4 @@
+import { attachmentUrlsOf } from '../attachmentUrls';
 import { describe, expect, it } from 'vitest';
 import en from '../locales/en.json';
 import ja from '../locales/ja.json';
@@ -7,7 +8,7 @@ import { chatPictures } from '../chatImagePolicy';
 import { fakeChatTransport } from '../testing/fakeChatTransport';
 import { awaitsUser, callEntries, durationText, foldRuns, isPlainLine, operationStatus, runSummary, toolLabel, type TimelineEntry } from '../traceTimeline';
 
-const pictures = chatPictures(fakeChatTransport().attachmentUrl);
+const pictures = chatPictures(attachmentUrlsOf(fakeChatTransport(), 'conv-1').attachmentUrl);
 
 const start = (tool: string, callId: string, extra: Partial<ToolTraceItem> = {}): ToolTraceItem => ({ type: 'tool_start', tool, call_id: callId, label: tool, ...extra });
 const result = (tool: string, callId: string, extra: Partial<ToolTraceItem> = {}): ToolTraceItem => ({ type: 'tool_result', tool, call_id: callId, ...extra });

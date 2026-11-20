@@ -1,5 +1,6 @@
 import type { ChatAttachment, ChatAttachmentPayload } from './chatTypes';
 import type { ChatJobOutput } from './types/chatJobs.generated';
+import type { AttachmentUrl } from './attachmentUrls';
 import type { ChatTransport } from './chatTransport';
 import { randomUUID } from './ui/randomId';
 import { CAMERA_FRAME_MIME, CAMERA_FRAME_NAME } from './cameraCapture';
@@ -205,7 +206,7 @@ export const isCameraFrameMarker = (attachment: Pick<ChatAttachment, 'mime'>): b
  */
 export const serverFileId = (
     attachment: Pick<ChatAttachment, 'id' | 'mime' | 'previewUrl'>,
-    attachmentUrl: ChatTransport['attachmentUrl'],
+    attachmentUrl: AttachmentUrl,
 ): string | null => {
     if (isCameraFrameMarker(attachment)) return null;
     return attachment.previewUrl === attachmentUrl(attachment.id) ? attachment.id : null;
@@ -455,7 +456,7 @@ export const attachmentPayloads = (attachments: ChatAttachment[]): ChatAttachmen
  * filed under its upload id once the turn starts, so the bubble plays it
  * from there; a picture shows its bytes.
  */
-export const sentAttachments = (attachments: ChatAttachment[], attachmentUrl: ChatTransport['attachmentUrl']): ChatAttachment[] => attachments.map((attachment) => {
+export const sentAttachments = (attachments: ChatAttachment[], attachmentUrl: AttachmentUrl): ChatAttachment[] => attachments.map((attachment) => {
     // A shared camera frame is not shown back: the bubble gets the marker the
     // server records, whose bytes are nowhere.
     if (attachment.live) return cameraFrameMarker(attachment.id);

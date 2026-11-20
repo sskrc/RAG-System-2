@@ -169,9 +169,10 @@ export const routes = {
     aiChatSearch: fs('ai/chat/search', 'GET'),
     /** The caller's own instructions to the chat (`ChatPreferences`). */
     aiChatPreferences: fs('ai/chat/preferences', 'GET', 'PUT'),
-    aiChatAttachment: fs('ai/chat/attachments/:attachment_id', 'GET'),
+    /** A file of a conversation, read through the conversation (`?preview=1`: a lighter picture); another conversation's id is not found (chat-file-isolation-2026-11-20.md). */
+    aiChatAttachment: fs('ai/chat/sessions/:session_id/attachments/:attachment_id', 'GET'),
     /** `{parent_path}`: a file of a conversation copied into a folder the user chose (chat-files-2026-10-30.md). */
-    aiChatAttachmentSave: fs('ai/chat/attachments/:attachment_id/save', 'POST'),
+    aiChatAttachmentSave: fs('ai/chat/sessions/:session_id/attachments/:attachment_id/save', 'POST'),
     /** The words a camera frame left in a message, deleted (chat-camera-text-2026-10-30.md). */
     aiChatCameraWords: fs('ai/chat/attachments/:attachment_id/camera-words', 'DELETE'),
     /** Audio / video for the next message, streamed ahead of it. */

@@ -27,12 +27,12 @@ afterEach(() => {
 
 describe('RAG-System as the chat transport', () => {
     it('names a conversation file and a file of the storage by the routes of the app', () => {
-        expect(ragChatTransport.attachmentUrl('att-1')).toBe('/api/fs/ai/chat/attachments/att-1');
+        expect(ragChatTransport.attachmentUrl('att-1', 'conv-1')).toBe('/api/fs/ai/chat/sessions/conv-1/attachments/att-1');
         expect(ragChatTransport.fileUrl('u-1')).toBe('/api/fs/files/u-1');
         // The chat takes the methods apart: none may need `this`.
         const { attachmentUrl, attachmentPreviewUrl } = ragChatTransport;
-        expect(attachmentUrl('att-2')).toBe('/api/fs/ai/chat/attachments/att-2');
-        expect(attachmentPreviewUrl?.('att-2')).toBe('/api/fs/ai/chat/attachments/att-2?preview=1');
+        expect(attachmentUrl('att-2', 'conv-1')).toBe('/api/fs/ai/chat/sessions/conv-1/attachments/att-2');
+        expect(attachmentPreviewUrl?.('att-2', 'conv-1')).toBe('/api/fs/ai/chat/sessions/conv-1/attachments/att-2?preview=1');
     });
 
     // What a turn can do is asked of the app's own backend, which passes on what the chat
@@ -53,8 +53,8 @@ describe('RAG-System as the chat transport', () => {
     it('saves a file of the conversation into the folder chosen, and answers where the server put it', async () => {
         const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { path: '/docs/reports/a (1).png' } });
         try {
-            await expect(ragChatTransport.saveAttachment('att-1', '/docs/reports')).resolves.toEqual({ place: '/docs/reports/a (1).png' });
-            expect(post).toHaveBeenCalledWith('/api/fs/ai/chat/attachments/att-1/save', { parent_path: '/docs/reports' });
+            await expect(ragChatTransport.saveAttachment('att-1', '/docs/reports', 'conv-1')).resolves.toEqual({ place: '/docs/reports/a (1).png' });
+            expect(post).toHaveBeenCalledWith('/api/fs/ai/chat/sessions/conv-1/attachments/att-1/save', { parent_path: '/docs/reports' });
         } finally {
             post.mockRestore();
         }

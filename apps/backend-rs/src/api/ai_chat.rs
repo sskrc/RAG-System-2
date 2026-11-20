@@ -349,7 +349,7 @@ fn attachment_headers(mime: &str, name: &str) -> (String, String) {
     )
 }
 
-/// Query parameters for `GET /ai/chat/attachments/:id`.
+/// Query parameters for `GET /ai/chat/sessions/:session_id/attachments/:id`.
 #[derive(Debug, Deserialize, Default)]
 pub struct AttachmentQuery {
     /// When true, serve a lightweight WebP preview for heavy raster images (e.g. PNG).
@@ -388,7 +388,7 @@ fn preview_response(bytes: Vec<u8>) -> axum::response::Response {
         .header("X-Content-Type-Options", "nosniff")
         .header("Cache-Control", "private, max-age=31536000, immutable")
         .body(axum::body::Body::from(bytes))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        .unwrap_or_else(|_| AppError::internal("the response could not be built").into_response())
 }
 
 async fn try_serve_preview(path: &std::path::Path) -> Option<axum::response::Response> {
@@ -421,21 +421,24 @@ fn sniff_server_file_mime(bytes: &[u8]) -> &'static str {
     }
 }
 
-/// The bytes of one attachment. Immutable once written, so it is cached hard;
-/// the id is a uuid, so a stale cache entry can never be the wrong file.
+/// The bytes of one attachment of the conversation `session`. Immutable once
+/// written, so it is cached hard; the id is a uuid, so a stale cache entry can
+/// never be the wrong file. A file is found in a conversation of the caller's:
+/// another conversation's, another user's and an id that never was all answer 404.
 pub async fn get_attachment(
     AuthUid(uid): AuthUid,
-    Path(attachment_id): Path<String>,
+    Path((session, attachment_id)): Path<(String, String)>,
     Query(query): Query<AttachmentQuery>,
     State(state): State<Arc<ApiState>>,
     headers: axum::http::HeaderMap,
 ) -> impl IntoResponse {
-    let (session_id, attachment) = match state.ai_chat_store.get_attachment(&attachment_id, uid) {
+    let (session_id, attachment) = match state.ai_chat_store.get_attachment(&attachment_id, uid, session.trim()) {
         Ok(Some(found)) => found,
         Ok(None) => {
             if let Some(bytes) = crate::ai_chat::fetch_server_file(
                 &state.chat_context(),
                 uid,
+                session.trim(),
                 &attachment_id,
                 16 * 1024 * 1024,
             )
@@ -463,7 +466,7 @@ pub async fn get_attachment(
                     .header("X-Content-Type-Options", "nosniff")
                     .header("Cache-Control", "private, max-age=60")
                     .body(axum::body::Body::from(raw_bytes))
-                    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+                    .unwrap_or_else(|_| AppError::internal("the response could not be built").into_response());
             }
             return AppError::not_found("Attachment not found").into_response();
         }
@@ -501,16 +504,16 @@ pub struct SaveAttachmentRequest {
     pub parent_path: String,
 }
 
-/// `POST /ai/chat/attachments/:id/save`: a file of the conversation (the
+/// `POST /ai/chat/sessions/:session_id/attachments/:id/save`: a file of the conversation (the
 /// user's attachment or one a tool made) copied into the folder the user
 /// chose, under the first free name there. The conversation keeps its own.
 pub async fn save_attachment(
     AuthUid(uid): AuthUid,
-    Path(attachment_id): Path<String>,
+    Path((session, attachment_id)): Path<(String, String)>,
     State(state): State<Arc<ApiState>>,
     Json(request): Json<SaveAttachmentRequest>,
 ) -> impl IntoResponse {
-    match crate::ai_chat::save_to_folder(&state.chat_context(), uid, &attachment_id, &request.parent_path).await {
+    match crate::ai_chat::save_to_folder(&state.chat_context(), uid, session.trim(), &attachment_id, &request.parent_path).await {
         Ok(saved) => (StatusCode::OK, Json(saved)).into_response(),
         Err(refusal) => AppError::from(refusal).into_response(),
     }
@@ -787,5 +790,78 @@ mod tests {
         .await
         .into_response();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+}
+
+/// A file of a conversation is read through that conversation and its owner, and
+/// by no other door (chat-file-isolation-2026-11-20.md D, E).
+#[cfg(test)]
+mod isolation_tests {
+    use super::*;
+    use crate::api::test_support::test_state_with_pool;
+    use crate::stores::ai_chat_store::{MessageRole, MessageStatus};
+
+    const ALICE: u32 = 2000;
+    const BOB: u32 = 2001;
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nA";
+
+    /// Alice's conversation `A` holding a picture (a row of ours, its bytes in the
+    /// pool) and a file in the engine's store; her other conversation `B`; and the
+    /// ids of the two files.
+    async fn alice() -> (Arc<ApiState>, std::path::PathBuf, String, String, String, String) {
+        let (state, pool) = test_state_with_pool();
+        let store = &state.ai_chat_store;
+        let (a, b) = (store.create_session(ALICE, None, None).unwrap().id, store.create_session(ALICE, None, None).unwrap().id);
+        let (message, _) = store.append_message(&a, ALICE, MessageRole::User, "見て", None, MessageStatus::Complete, false).unwrap();
+        let row = store.add_attachment(&message, 0, "image", "a.png", "image/png", PNG.len() as i64, false, None).unwrap();
+        for path in state.storage.ai_chat_attachment_paths(&a, &row) {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, PNG).unwrap();
+        }
+        let engine = state.chat_context().engine.clone().expect("the test chat has an engine");
+        let held = engine.line(ALICE, &a).upload_file("e.png", PNG).await.unwrap().id;
+        (state, pool, a, b, row, held)
+    }
+
+    async fn status(state: &Arc<ApiState>, uid: u32, id: &str, session: &str) -> StatusCode {
+        get_attachment(AuthUid(uid), Path((session.to_string(), id.to_string())), Query(AttachmentQuery { preview: false }), State(state.clone()), HeaderMap::new())
+            .await
+            .into_response()
+            .status()
+    }
+
+    /// Alice's file, asked for through her other conversation, through none, and
+    /// through a conversation that is not hers, is not found: the same answer an id
+    /// that never was gets, for a row of ours and for a file of the engine's. Through
+    /// its own conversation it is read, and so is it saved into a folder.
+    #[tokio::test]
+    async fn a_file_is_not_read_through_another_conversation_of_the_same_user() {
+        let (state, pool, a, b, row, held) = alice().await;
+        for id in [&row, &held] {
+            assert_eq!(status(&state, ALICE, id, &a).await, StatusCode::OK, "its own conversation reads it: {id}");
+            assert_eq!(status(&state, ALICE, id, &b).await, StatusCode::NOT_FOUND, "her other conversation: {id}");
+            assert_eq!(status(&state, ALICE, id, "").await, StatusCode::NOT_FOUND, "no conversation: {id}");
+            assert_eq!(status(&state, ALICE, id, "no-such-session").await, StatusCode::NOT_FOUND, "{id}");
+        }
+        assert_eq!(status(&state, ALICE, "no-such-file", &a).await, StatusCode::NOT_FOUND);
+        let chat = state.chat_context();
+        assert!(matches!(crate::ai_chat::save_to_folder(&chat, ALICE, &b, &row, "/").await, Err(crate::ai_chat::SaveRefusal::NotFound(_))), "saved through another conversation");
+        assert!(matches!(crate::ai_chat::save_to_folder(&chat, ALICE, "", &row, "/").await, Err(crate::ai_chat::SaveRefusal::NotFound(_))), "saved through none");
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// Another user, naming Alice's conversation and her file, finds nothing of it,
+    /// whichever store it is in.
+    #[tokio::test]
+    async fn a_file_is_not_read_by_another_user() {
+        let (state, pool, a, _b, row, held) = alice().await;
+        let theirs = state.ai_chat_store.create_session(BOB, None, None).unwrap().id;
+        for id in [&row, &held] {
+            assert_eq!(status(&state, BOB, id, &a).await, StatusCode::NOT_FOUND, "Alice's conversation, Bob asking: {id}");
+            assert_eq!(status(&state, BOB, id, &theirs).await, StatusCode::NOT_FOUND, "Bob's own conversation: {id}");
+        }
+        let chat = state.chat_context();
+        assert!(matches!(crate::ai_chat::save_to_folder(&chat, BOB, &a, &row, "/").await, Err(crate::ai_chat::SaveRefusal::NotFound(_))));
+        let _ = std::fs::remove_dir_all(pool);
     }
 }

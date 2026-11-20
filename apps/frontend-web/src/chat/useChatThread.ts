@@ -5,6 +5,7 @@ import useEventCallback from './ui/useEventCallback';
 import useFrameBatchedState from './useFrameBatchedState';
 import { randomUUID } from './ui/randomId';
 import type { ChatAttachment, ChatAttachmentPayload, ContextUsage, Message, ToolTraceItem } from './chatTypes';
+import { attachmentUrlsOf } from './attachmentUrls';
 import { attachmentPayloads, sentAttachments } from './chatAttachments';
 import {
     appendDraftToken,
@@ -149,7 +150,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
 
     /** Draw a conversation from the server's rows. */
     const restoreConversation = (detail: ChatSessionDetail) => {
-        const restored = hydrateStoredMessages(detail.messages, t('chat.stopped'), transport.attachmentUrl)
+        const restored = hydrateStoredMessages(detail.messages, t('chat.stopped'), attachmentUrlsOf(transport, detail.id).attachmentUrl)
             .map((message) => ({
                 ...message,
                 presentedFiles: message.presentedFiles ? mergeAppFiles([], message.presentedFiles) : undefined,
@@ -477,7 +478,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             role: 'user',
             rowKey: randomUUID(),
             content: text,
-            attachments: sentAttachments(attachments, transport.attachmentUrl),
+            attachments: sentAttachments(attachments, attachmentUrlsOf(transport, sessionId).attachmentUrl),
         };
         const initialAssistantMsg: Message = { role: 'assistant', rowKey: randomUUID(), content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
         // A hidden follow-up continues the last answer's bubble.
@@ -678,7 +679,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         try {
             const detail = await transport.fetchSession(stamp.sessionId, first);
             if (!turns.isShowing(stamp)) return;
-            const older = hydrateStoredMessages(detail.messages, t('chat.stopped'), transport.attachmentUrl)
+            const older = hydrateStoredMessages(detail.messages, t('chat.stopped'), attachmentUrlsOf(transport, stamp.sessionId).attachmentUrl)
                 .map((message) => ({
                     ...message,
                     presentedFiles: message.presentedFiles ? mergeAppFiles([], message.presentedFiles) : undefined,

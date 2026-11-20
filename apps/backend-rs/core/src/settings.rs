@@ -632,6 +632,7 @@ settings! {
     /// carry a key in its `env`, so the row is a secret. The screen for it is
     /// the admin's (C4); here it is read.
     ai_chat_mcp_servers: String = String::new(), env("AI_CHAT_MCP_SERVERS"), [Secret];
+    ai_chat_connections: String = String::new(), env("AI_CHAT_CONNECTIONS"), [Secret];
     /// Which of those servers the chat may use; empty is all of them.
     ai_chat_mcp_enabled: Vec<String> = Vec::new(), env("AI_CHAT_MCP_ENABLED"), [];
     ai_chat_mcp_idle_seconds: u64 = 300, env("AI_CHAT_MCP_IDLE_SECONDS"), [], check(|value| at_least(*value, 1));
@@ -685,7 +686,7 @@ settings! {
     /// door (`GET /api/fs/ai/browser/wisp/`, browser-b1a-2026-11-20.md): the
     /// door only carries TCP to a public address, and only to these ports.
     /// Names are separated by a space or a comma.
-    browser_wisp_ports: Vec<String> = vec!["80".to_string(), "443".to_string()], env("FS_BROWSER_WISP_PORTS"), [];
+    browser_wisp_ports: String = "80 443".to_string(), env("FS_BROWSER_WISP_PORTS"), [];
     /// How many streams one user holds open through the WISP door at once.
     browser_wisp_streams_per_user: u64 = 32, env("FS_BROWSER_WISP_STREAMS_PER_USER"), [], check(|value| at_least(*value, 1));
     /// What one user's jobs may hold for download at once: the outputs of the
@@ -758,6 +759,9 @@ impl Settings {
         check_backends(&self.backends, &mut errors);
         crate::tool_policy::check_tool_policy(&self.ai_tool_policy, "ai_tool_policy", &mut errors);
         self.external_services.check("external_services", &mut errors);
+        if let Err(found) = crate::chat_connections::parse(&self.ai_chat_connections) {
+            errors.extend(found);
+        }
         if is_plaintext_off_machine(&self.ai_router_url) && !self.ai_router_allow_plaintext {
             errors.push(SettingError::new("ai_router_url", Invalid::PlaintextOffMachine));
         }

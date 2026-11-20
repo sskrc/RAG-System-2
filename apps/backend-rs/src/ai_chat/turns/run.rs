@@ -112,7 +112,7 @@ pub async fn start(state: Engine, token: Caller, conversation: &str, body: TurnB
     let holder = Holder::of(&token, end_user.as_deref(), conversation)?;
     let mut given: Vec<FileRecord> = Vec::with_capacity(body.input.files.len());
     for file_id in &body.input.files {
-        let record = state.files.get(&holder.key, bare_id(file_id)).await.ok_or_else(|| Refusal::new("file_not_found"))?;
+        let record = state.files.get_in(&holder, bare_id(file_id)).ok_or_else(|| Refusal::new("file_not_found"))?;
         if !given.iter().any(|kept| kept.id == record.id) {
             given.push(record);
         }

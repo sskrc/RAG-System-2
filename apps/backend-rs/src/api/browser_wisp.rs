@@ -216,8 +216,12 @@ fn data_packet(stream: u32, payload: &[u8]) -> Vec<u8> {
 // ------------------------------------------------------------- destinations
 
 /// The ports of the setting: the ones that read as a port, the rest ignored.
-pub fn allowed_ports(names: &[String]) -> Vec<u16> {
-    names.iter().filter_map(|name| name.trim().parse::<u16>().ok()).filter(|port| *port != 0).collect()
+pub fn allowed_ports(names: &str) -> Vec<u16> {
+    names
+        .split(|ch: char| ch.is_whitespace() || ch == ',')
+        .filter_map(|name| name.parse::<u16>().ok())
+        .filter(|port| *port != 0)
+        .collect()
 }
 
 /// What the door decides about where a stream goes.
@@ -550,8 +554,7 @@ mod tests {
 
     #[test]
     fn the_ports_read_from_the_setting() {
-        let names: Vec<String> = ["80", " 443 ", "x", "0", "70000"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(allowed_ports(&names), vec![80, 443]);
+        assert_eq!(allowed_ports("80, 443 x 0 70000"), vec![80, 443]);
     }
 
     #[tokio::test]

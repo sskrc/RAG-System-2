@@ -8,7 +8,7 @@
 //   GET /api/fs/ai/chat/sessions          chatSessionsApi listChatSessions ({ sessions }); the first row opens
 //   GET /api/fs/ai/chat/sessions/:id      fetchChatSession (StoredMessage rows, hydrated by hydrateStoredMessage)
 //   GET /api/fs/ai/status                 AIChat fetchAiStatus (models.chat.available = endpoint rows)
-//   GET /api/fs/ai/chat/attachments/:id   attachment / figure bytes (served from samples/)
+//   GET /api/fs/ai/chat/sessions/:sid/attachments/:id attachment / figure bytes (served from samples/)
 //   GET /api/fs/files/:uuid/thumbnail     Thumbnail of a presented file
 //   GET /api/fs/files/:uuid               A finished job's output (FILES; drawn under the job's row)
 //   GET /api/fs/jobs/:id                  useJobRows getJob (UserJob; finished jobs only, so nothing polls;
@@ -541,7 +541,7 @@ const chatRoutes = ({ active, hits = [], status = AI_STATUS }) => async (url, re
   if (p === '/api/fs/ai/chat/capabilities') return json(CAPABILITIES);
   if (p === '/api/fs/ai/chat/preferences' && request.method === 'GET') return json(CHAT_PREFERENCES);
   if (p === '/api/fs/ai/chat/search') return json({ hits: (url.searchParams.get('q') || '').trim() ? hits : [] });
-  if ((m = p.match(/^\/api\/fs\/ai\/chat\/attachments\/([^/]+)$/))) {
+  if ((m = p.match(/^\/api\/fs\/ai\/chat\/sessions\/[^/]+\/attachments\/([^/]+)$/))) {
     const hit = ATTACHMENTS[decodeURIComponent(m[1])];
     return hit ? serveBytes(sample(hit[0]), hit[1], request) : json({ error: 'not_found' }, 404);
   }

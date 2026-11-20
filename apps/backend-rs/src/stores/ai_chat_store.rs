@@ -1585,18 +1585,19 @@ impl AiChatStore {
         Ok(CameraWordsRemoval::Removed)
     }
 
-    /// An attachment row, checked against its owner. Returns the session id
+    /// An attachment row of the conversation `session`, checked against its
+    /// owner: another user's, another conversation's and an id that never was
+    /// are all `None` (chat-file-isolation-2026-11-20.md). Returns the session id
     /// too, because the bytes are filed under it. `attachment_id` is the id of
-    /// ours or the id AI-Router knows the file by (the model names it by the
-    /// router's); the row is always read back with ours.
-    pub fn get_attachment(&self, attachment_id: &str, owner_uid: u32) -> StoreResult<Option<(String, StoredAttachment)>> {
-        self.find_attachment(attachment_id, owner_uid, None)
+    /// ours or the id the engine knows the file by (the model names it by the
+    /// engine's); the row is always read back with ours.
+    pub fn get_attachment(&self, attachment_id: &str, owner_uid: u32, session: &str) -> StoreResult<Option<(String, StoredAttachment)>> {
+        self.find_attachment(attachment_id, owner_uid, session)
     }
 
-    /// [`Self::get_attachment`] among the files of one conversation first: the
-    /// router keeps one file for the same bytes of one user, so the id it gave
-    /// may be on a file of several conversations.
-    pub fn find_attachment(&self, attachment_id: &str, owner_uid: u32, prefer_session: Option<&str>) -> StoreResult<Option<(String, StoredAttachment)>> {
+    /// [`Self::get_attachment`]: the engine keeps one file per upload, so the id
+    /// it gave may be on a file of several conversations; this one's is the one.
+    pub fn find_attachment(&self, attachment_id: &str, owner_uid: u32, session: &str) -> StoreResult<Option<(String, StoredAttachment)>> {
         let conn = self.reader();
         let row = conn
             .query_row(
@@ -1605,9 +1606,9 @@ impl AiChatStore {
                  FROM ai_chat_attachments a \
                  JOIN ai_chat_messages m ON m.id = a.message_id \
                  JOIN ai_chat_sessions s ON s.id = m.session_id \
-                 WHERE (a.id = ?1 OR a.server_file = ?1) AND s.owner_uid = ?2 \
-                 ORDER BY (a.id = ?1) DESC, (m.session_id = ?3) DESC, a.created_at DESC LIMIT 1",
-                params![attachment_id, owner_uid as i64, prefer_session.unwrap_or("")],
+                 WHERE (a.id = ?1 OR a.server_file = ?1) AND s.owner_uid = ?2 AND m.session_id = ?3 \
+                 ORDER BY (a.id = ?1) DESC, a.created_at DESC LIMIT 1",
+                params![attachment_id, owner_uid as i64, session],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
@@ -1911,7 +1912,7 @@ mod tests {
 
         assert!(store.delete_session(&session.id, 1000).unwrap());
         assert!(store.list_messages(&session.id).unwrap().is_empty());
-        assert!(store.get_attachment(&attachment, 1000).unwrap().is_none());
+        assert!(store.get_attachment(&attachment, 1000, &session.id).unwrap().is_none());
     }
 
     #[test]
@@ -1938,7 +1939,7 @@ mod tests {
             .unwrap();
         assert_eq!(named, "upload-1");
         let third = store.append_attachment(&message, "image", "c.png", "image/png", 1).unwrap();
-        let position = |id: &str| store.get_attachment(id, 1000).unwrap().unwrap().1.position;
+        let position = |id: &str| store.get_attachment(id, 1000, &session.id).unwrap().unwrap().1.position;
         assert_eq!(position(&first), 0);
         assert_eq!(position(&second), 1);
         assert_eq!(position("upload-1"), 7);

@@ -49,11 +49,14 @@ pub struct PoolChatFiles {
 
 #[async_trait::async_trait]
 impl ChatFiles for PoolChatFiles {
-    fn find(&self, uid: u32, id: &str) -> Result<Option<(String, FileRow)>, String> {
-        self.find_in(uid, None, id)
+    /// A file is found in a conversation, never among all of a user's: nothing
+    /// here is found without one (chat-file-isolation-2026-11-20.md).
+    fn find(&self, _uid: u32, _id: &str) -> Result<Option<(String, FileRow)>, String> {
+        Ok(None)
     }
 
     fn find_in(&self, uid: u32, session: Option<&str>, id: &str) -> Result<Option<(String, FileRow)>, String> {
+        let Some(session) = session else { return Ok(None) };
         let found = self.store.find_attachment(id, uid, session).map_err(|error| error.to_string())?;
         Ok(found.map(|(session_id, row)| (session_id, shown(row))))
     }

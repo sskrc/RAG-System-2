@@ -143,6 +143,27 @@ pub struct FileRecord {
 }
 
 impl FileRecord {
+    /// A record for a test's scripted line (`ai_chat::scripted_line`): no bytes of
+    /// the store's behind it.
+    #[cfg(test)]
+    pub(crate) fn for_test(id: &str, name: &str, mime: &str, bytes: u64) -> Self {
+        Self {
+            id: id.to_string(),
+            owner: String::new(),
+            token: String::new(),
+            conversation: String::new(),
+            blob: String::new(),
+            sha256: String::new(),
+            bytes,
+            name: name.to_string(),
+            mime: mime.to_string(),
+            kind: if mime.starts_with("image/") { Kind::Image } else { Kind::Document },
+            origin: Origin::Upload,
+            created_at: 0,
+            expires_at: 0,
+        }
+    }
+
     /// What a caller is told of it: OpenAI's file object with the chat's fields.
     /// Times are seconds.
     pub fn object(&self) -> FileObject {
@@ -851,7 +872,9 @@ impl Files {
 
     // ------------------------------------------------------------ reading
 
-    /// The holder's file `id`, if there is one and it has not run out.
+    /// The owner's file `id` in any conversation: only a test reads so (the engine
+    /// finds a file by its owner and its conversation both: `get_in`).
+    #[cfg(test)]
     pub async fn get(&self, owner: &str, id: &str) -> Option<FileRecord> {
         let store = self.clone();
         let (owner, id) = (owner.to_string(), id.to_string());
@@ -861,11 +884,60 @@ impl Files {
     /// [`Self::get`] for a caller that cannot wait (the loop's file ports are
     /// not async): a short read of one row. Another holder's file and an id that
     /// never was are the same query and the same answer.
+    #[cfg(test)]
     pub fn get_now(&self, owner: &str, id: &str) -> Option<FileRecord> {
         self.db
             .with(|conn| Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM ai_chat_engine_files WHERE id = ?1 AND owner = ?2 AND expires_at > ?3"), params![id, owner, now_ms()], record_of).optional()?))
             .ok()
             .flatten()
+    }
+
+    /// The file `id` of this holder in this holder's conversation, if there is
+    /// one and it has not run out: the one way a turn, a tool or the screen finds a
+    /// file. Another user's, another conversation's, and an id that never was are
+    /// the same query and the same answer (`None`): nothing says which of them it
+    /// was.
+    pub fn get_in(&self, holder: &Holder, id: &str) -> Option<FileRecord> {
+        self.db
+            .with(|conn| {
+                Ok(conn
+                    .query_row(
+                        &format!("SELECT {COLUMNS} FROM ai_chat_engine_files WHERE id = ?1 AND owner = ?2 AND conversation_id = ?3 AND expires_at > ?4"),
+                        params![id, holder.key, holder.conversation, now_ms()],
+                        record_of,
+                    )
+                    .optional()?)
+            })
+            .ok()
+            .flatten()
+    }
+
+    /// [`Self::get_in`] and its bytes, when they are no more than `max`.
+    pub async fn read_in(&self, holder: &Holder, id: &str, max: u64) -> std::result::Result<(FileRecord, Vec<u8>), FileError> {
+        let record = self.get_in(holder, id).ok_or(FileError::NotFound)?;
+        if record.bytes > max {
+            return Err(FileError::TooLarge);
+        }
+        match tokio::fs::read(self.path_of(&record)).await {
+            Ok(bytes) => Ok((record, bytes)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(FileError::NotFound),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// The newest files of the holder's conversation, no more than `limit`: what a
+    /// turn tells the model of the files before it, and what a tool says when it
+    /// is given an id that is not found. Never another conversation's.
+    pub fn newest_in(&self, holder: &Holder, limit: usize) -> Vec<FileRecord> {
+        self.db
+            .with(|conn| {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT {COLUMNS} FROM ai_chat_engine_files WHERE owner = ?1 AND conversation_id = ?2 AND expires_at > ?3 ORDER BY created_at DESC, id LIMIT ?4"
+                ))?;
+                let rows = stmt.query_map(params![holder.key, holder.conversation, now_ms(), limit.min(LIST_MAX) as i64], record_of)?.collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(rows)
+            })
+            .unwrap_or_default()
     }
 
     /// Whether no file has the id `id`, whoever's: what a tool may name a file it
@@ -882,6 +954,7 @@ impl Files {
 
     /// The holder's file `id` and its bytes, when they are no more than `max`:
     /// what a tool reads a file by (C3).
+    #[cfg(test)]
     pub async fn read(&self, owner: &str, id: &str, max: u64) -> std::result::Result<(FileRecord, Vec<u8>), FileError> {
         let record = self.get(owner, id).await.ok_or(FileError::NotFound)?;
         if record.bytes > max {
@@ -896,6 +969,7 @@ impl Files {
 
     /// The holder's files, the newest first, no more than `limit`, and whether
     /// there are more.
+    #[cfg(test)]
     pub async fn list(&self, owner: &str, limit: usize) -> (Vec<FileRecord>, bool) {
         let owner = owner.to_string();
         let limit = limit.min(LIST_MAX);
@@ -918,6 +992,7 @@ impl Files {
     /// The holder's newest files, no more than `limit`, a short read of rows (not
     /// async, as [`Self::get_now`]): what a tool says when it is given an id that is
     /// not found.
+    #[cfg(test)]
     pub fn newest_now(&self, owner: &str, limit: usize) -> Vec<FileRecord> {
         self.db
             .with(|conn| {
@@ -929,6 +1004,7 @@ impl Files {
     }
 
     /// Remove the holder's file `id`. Whether there was one.
+    #[cfg(test)]
     pub async fn delete(&self, owner: &str, id: &str) -> bool {
         let (store, owner, id) = (self.clone(), owner.to_string(), id.to_string());
         let removed = self

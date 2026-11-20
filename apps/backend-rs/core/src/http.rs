@@ -703,6 +703,7 @@ mod tests {
         "src/services/clip.rs",
         "src/services/liveness.rs",
         "src/ai_chat/voice.rs",
+        "src/ai_chat/turns/upstream.rs",
         "src/services/speech/mod.rs",
         "src/services/user_jobs/dubbing.rs",
         "src/services/user_jobs/separation.rs",

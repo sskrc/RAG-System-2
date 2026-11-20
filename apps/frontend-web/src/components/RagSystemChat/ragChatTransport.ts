@@ -124,8 +124,8 @@ export const ragChatTransport: ChatTransport = {
         return response.data;
     }),
 
-    attachmentUrl: (attachmentId) => apiUrl(routes.aiChatAttachment, { attachment_id: attachmentId }),
-    attachmentPreviewUrl: (attachmentId) => `${apiUrl(routes.aiChatAttachment, { attachment_id: attachmentId })}?preview=1`,
+    attachmentUrl: (attachmentId, sessionId) => apiUrl(routes.aiChatAttachment, { session_id: sessionId, attachment_id: attachmentId }),
+    attachmentPreviewUrl: (attachmentId, sessionId) => `${apiUrl(routes.aiChatAttachment, { session_id: sessionId, attachment_id: attachmentId })}?preview=1`,
 
     // The id of a file a job made is the file's uuid (`chatJobOf`).
     fileUrl: (id) => apiUrl(routes.file, { uuid: id }),
@@ -136,9 +136,9 @@ export const ragChatTransport: ChatTransport = {
     }),
 
     // The place is a folder's path (`RagPlacePicker`), and so is the answer.
-    saveAttachment: (attachmentId, place) => told(async () => {
+    saveAttachment: (attachmentId, place, sessionId) => told(async () => {
         const response = await apiClient.post<{ path: string }>(
-            apiUrl(routes.aiChatAttachmentSave, { attachment_id: attachmentId }),
+            apiUrl(routes.aiChatAttachmentSave, { session_id: sessionId, attachment_id: attachmentId }),
             { parent_path: place },
         );
         return { place: response.data.path };

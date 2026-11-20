@@ -1,3 +1,4 @@
+import { attachmentUrlsOf } from '../attachmentUrls';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ToolTraceView from '../ToolTraceView';
@@ -9,7 +10,7 @@ import { safeLink } from '../safeLink';
 import { WithChatHost } from '../testing/WithChatHost';
 
 const ORIGIN = 'https://app.example';
-const { attachmentUrl } = fakeChatTransport();
+const { attachmentUrl } = attachmentUrlsOf(fakeChatTransport(), 'conv-1');
 
 describe('isChatImageSrc', () => {
     // security-review-fixes-2026-10-07.md SC-53: the chat draws its own pictures
@@ -49,7 +50,7 @@ describe('a transport that serves no pictures of its own', () => {
     // RS-24: the draw of a message with a same-origin picture threw for an app whose `attachmentUrl`
     // refused, and the whole chat went with it.
     it('has no picture of the chat\'s own, and a draw does not throw', () => {
-        const { attachmentUrl: none } = unsupportedTransport();
+        const { attachmentUrl: none } = attachmentUrlsOf(unsupportedTransport(), 'conv-1');
         for (const src of ['/x.png', '/api/app/chat/attachments/abc', 'data:image/png;base64,AAAA', 'https://evil.example/p.png']) {
             expect(() => isChatImageSrc(src, none, ORIGIN), src).not.toThrow();
         }

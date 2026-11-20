@@ -196,10 +196,10 @@ pub(super) fn describe(file: &ChatFile) -> String {
 /// first free name there, as the user chose it. The conversation keeps its
 /// own. The one place a file of the conversation becomes a file of the
 /// storage.
-pub(super) async fn save_into(state: &ServerChat, uid: u32, id: &str, folder: &Inode, parent_path: &str) -> Result<Value, ToolError> {
-    // Found as the owner's, wherever in their conversations it is: the user
-    // chose the file and the folder on the screen, or a card named them.
-    let Some((session, row)) = state.chat_files.find(uid, bare_id(id))? else {
+pub(super) async fn save_into(state: &ServerChat, uid: u32, session: &str, id: &str, folder: &Inode, parent_path: &str) -> Result<Value, ToolError> {
+    // Found as the owner's, in the conversation the user chose the file in on the
+    // screen, or the card named: not in another of theirs.
+    let Some((session, row)) = state.chat_files.find_in(uid, Some(session), bare_id(id))? else {
         return Err("ファイルが見つかりません (会話が消えたか、期限切れです)".to_string().into());
     };
     if !is_file(&row) {
@@ -234,8 +234,8 @@ pub(crate) enum SaveRefusal {
 /// `parent_path`, which the user chose in the picker and may write. What the
 /// model's `save_chat_files` does at its card's click, for any file of the
 /// user's conversations.
-pub(crate) async fn save_to_folder(state: &ServerChat, uid: u32, id: &str, parent_path: &str) -> Result<Value, SaveRefusal> {
-    if state.chat_files.find(uid, id).ok().flatten().is_none() {
+pub(crate) async fn save_to_folder(state: &ServerChat, uid: u32, session: &str, id: &str, parent_path: &str) -> Result<Value, SaveRefusal> {
+    if state.chat_files.find_in(uid, Some(session), id).ok().flatten().is_none() {
         return Err(SaveRefusal::NotFound("Attachment not found".to_string()));
     }
     let path = normalize_virtual_path(if parent_path.trim().is_empty() { "/" } else { parent_path });
@@ -246,7 +246,7 @@ pub(crate) async fn save_to_folder(state: &ServerChat, uid: u32, id: &str, paren
     if !check_writable(&state.app, &folder, uid) {
         return Err(SaveRefusal::Denied("Write access denied".to_string()));
     }
-    save_into(state, uid, id, &folder, &path).await.map_err(|error| SaveRefusal::Failed(error.message))
+    save_into(state, uid, session, id, &folder, &path).await.map_err(|error| SaveRefusal::Failed(error.message))
 }
 
 /// A conversation of `uid` for the tests: a user's message carrying `sent`
@@ -314,8 +314,10 @@ mod tests {
         let session = Some(turn.session_id.as_str());
         assert!(resolve(&state, 3000, session, &sent).is_err(), "another user's");
         let error = resolve(&state, OWNER, session, &other_sent).unwrap_err();
-        assert!(error.contains("この会話のファイルではありません"), "{error}");
-        assert_eq!(error.kind, Failure::Final);
+        // The answer to another conversation's id is the answer to an id that never was: it
+        // does not say the file exists (chat-file-isolation-2026-11-20.md C).
+        assert!(error.contains("見つかりません") && !error.contains("この会話のファイルではありません"), "{error}");
+        assert_eq!(error.message, resolve(&state, OWNER, session, "nope").unwrap_err().message.replace("nope", &other_sent), "alike");
         assert!(resolve(&state, OWNER, None, &sent).is_err(), "no conversation");
         assert!(resolve(&state, OWNER, Some(other_turn.session_id.as_str()), &sent).is_err(), "the other conversation");
         assert!(resolve(&state, OWNER, session, "nope").is_err());
@@ -406,15 +408,15 @@ mod tests {
         let folder = state.app.files.mkdir(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "docs", None).unwrap();
         state.app.metadata.update_inode(folder.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(OWNER), ..Default::default() }).unwrap();
         let (turn, sent, _) = conversation(&state, OWNER).await;
-        let saved = save_to_folder(&state, OWNER, &sent, "/docs").await.unwrap();
+        let saved = save_to_folder(&state, OWNER, &turn.session_id, &sent, "/docs").await.unwrap();
         assert_eq!(saved["path"], "/docs/memo.txt");
-        let again = save_to_folder(&state, OWNER, &sent, "/docs").await.unwrap();
+        let again = save_to_folder(&state, OWNER, &turn.session_id, &sent, "/docs").await.unwrap();
         assert_ne!(again["path"], "/docs/memo.txt", "the free name after it");
         assert!(state.app.metadata.lookup(folder.id, "memo.txt").unwrap().is_some());
         assert!(resolve(&state, OWNER, Some(&turn.session_id), &sent).is_ok(), "the conversation keeps its own");
-        assert!(matches!(save_to_folder(&state, 3000, &sent, "/docs").await, Err(SaveRefusal::NotFound(_))), "another user's file");
-        assert!(matches!(save_to_folder(&state, OWNER, &sent, "/docs/memo.txt").await, Err(SaveRefusal::BadRequest(_))), "not a folder");
-        assert!(matches!(save_to_folder(&state, OWNER, &sent, "/nowhere").await, Err(SaveRefusal::NotFound(_))));
+        assert!(matches!(save_to_folder(&state, 3000, &turn.session_id, &sent, "/docs").await, Err(SaveRefusal::NotFound(_))), "another user's file");
+        assert!(matches!(save_to_folder(&state, OWNER, &turn.session_id, &sent, "/docs/memo.txt").await, Err(SaveRefusal::BadRequest(_))), "not a folder");
+        assert!(matches!(save_to_folder(&state, OWNER, &turn.session_id, &sent, "/nowhere").await, Err(SaveRefusal::NotFound(_))));
         let _ = std::fs::remove_dir_all(pool);
     }
 }

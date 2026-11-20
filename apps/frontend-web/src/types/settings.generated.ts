@@ -212,7 +212,7 @@ ai_chat_searxng_url: string, ai_chat_web_search: boolean, ai_chat_searxng_user_a
  * carry a key in its `env`, so the row is a secret. The screen for it is
  * the admin's (C4); here it is read.
  */
-ai_chat_mcp_servers: string, 
+ai_chat_mcp_servers: string, ai_chat_connections: string, 
 /**
  * Which of those servers the chat may use; empty is all of them.
  */
@@ -273,7 +273,7 @@ ai_chat_max_turns_per_user: number,
  * door only carries TCP to a public address, and only to these ports.
  * Names are separated by a space or a comma.
  */
-browser_wisp_ports: Array<string>, 
+browser_wisp_ports: string, 
 /**
  * How many streams one user holds open through the WISP door at once.
  */
@@ -358,7 +358,7 @@ export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_exp
 export type PublicSettings = Pick<Settings, PublicSettingKey>;
 
 /** The rows the setup page leaves out, or shows part of (it names them in `configured_secrets` when it holds more). */
-export type SecretSettingKey = 'ai_chat_mcp_servers' | 'ai_router_token' | 'ai_router_worker_token' | 'oidc_client_secret' | 'backends';
+export type SecretSettingKey = 'ai_chat_mcp_servers' | 'ai_chat_connections' | 'ai_router_token' | 'ai_router_worker_token' | 'oidc_client_secret' | 'backends';
 
 /** The rows the setup sets: the settings screen sends them back unchanged. */
 export type BootSettingKey = 'mount_point' | 'api_port';
@@ -449,6 +449,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_searxng_user_agent": "rag-system-search/1",
   "ai_chat_searxng_timeout_seconds": 20,
   "ai_chat_mcp_servers": "",
+  "ai_chat_connections": "",
   "ai_chat_mcp_enabled": [],
   "ai_chat_mcp_idle_seconds": 300,
   "ai_chat_mcp_timeout_seconds": 20,
@@ -477,10 +478,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_files_max_bytes_per_user": 21474836480,
   "ai_chat_max_turns": 16,
   "ai_chat_max_turns_per_user": 3,
-  "browser_wisp_ports": [
-    "80",
-    "443"
-  ],
+  "browser_wisp_ports": "80 443",
   "browser_wisp_streams_per_user": 32,
   "user_job_downloads_max_bytes_per_user": 10737418240,
   "ai_router_url": "",

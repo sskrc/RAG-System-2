@@ -118,10 +118,14 @@ export interface ChatTransport {
     executeOperation(operation: PendingOperation): Promise<Record<string, unknown>>;
 
     // Attachments and files.
-    /** Where a file of a conversation is read from (an `<img src>`, a link, `readUrl`). */
-    attachmentUrl(attachmentId: string): string;
+    /**
+     * Where a file of the conversation `sessionId` is read from (an `<img src>`, a
+     * link, `readUrl`). A file is found through its conversation: another's id
+     * is not found.
+     */
+    attachmentUrl(attachmentId: string, sessionId: string): string;
     /** Optional lightweight preview URL (e.g. WebP/JPEG) for inline image display; falls back to `attachmentUrl`. */
-    attachmentPreviewUrl?(attachmentId: string): string;
+    attachmentPreviewUrl?(attachmentId: string, sessionId: string): string;
     /** Where a file of the app's is read from, by the app's id of it (what a job the app follows made, `ChatHost.jobs`). */
     fileUrl(id: string): string;
     /** The bytes at a URL this transport made. */
@@ -131,7 +135,7 @@ export interface ChatTransport {
      * app's picker answered, `ChatHost.PlacePicker`); the answer is where it
      * went, in the app's words. Asked only of an app that gives a picker.
      */
-    saveAttachment(attachmentId: string, place: string): Promise<{ place: string }>;
+    saveAttachment(attachmentId: string, place: string, sessionId: string): Promise<{ place: string }>;
     /** Delete the words a camera frame left in a message. */
     deleteCameraWords(attachmentId: string): Promise<void>;
     /** Stream a recording ahead of the message that sends it. */

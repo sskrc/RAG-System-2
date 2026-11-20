@@ -183,6 +183,7 @@ pub async fn rows_for(turns: &Turns, ask: &TurnAsk<'_>, model: &str, router: Opt
                     continue;
                 }
             },
+            ConnectionReach::Direct { .. } => connection.direct_rows(),
         };
         if let Some(row) = rows.iter().find(|row| row.name == name) {
             if !row.up {

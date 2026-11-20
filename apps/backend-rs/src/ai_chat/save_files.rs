@@ -51,7 +51,10 @@ pub(super) async fn save_chat_files_pending(
     call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
+    session: Option<&str>,
 ) -> Result<ToolResult, ToolError> {
+    // The files are the conversation's: a call outside one saves nothing.
+    let session = session.ok_or_else(|| ToolError::from("save_chat_files は会話のターンの中でだけ使えます".to_string()))?;
     let ids = attachment_ids(&call.arguments);
     if ids.is_empty() {
         return Err("ids is required (the ids of the files in the chat)".to_string().into());
@@ -59,8 +62,8 @@ pub(super) async fn save_chat_files_pending(
     let (_, parent_path) = output_folder(state, uid, field_str(&call.arguments, "parent_path").unwrap_or(selected_parent_path)).await?;
     let mut files = Vec::new();
     for id in &ids {
-        // Only the user's own conversations' attachments are found.
-        let Some((_, row)) = state.app.ai_chat_store.get_attachment(id, uid).map_err(|error| error.to_string())? else {
+        // Only this conversation's attachments are found.
+        let Some((_, row)) = state.app.ai_chat_store.get_attachment(id, uid, session).map_err(|error| error.to_string())? else {
             return Err(format!("チャット欄にそのファイルはありません: {id}").into());
         };
         if row.name.starts_with(super::chat_files::SEARCH_THUMBNAIL_PREFIX) || row.mime == CAMERA_FRAME_MIME {
@@ -78,7 +81,7 @@ pub(super) async fn save_chat_files_pending(
         summary.clone(),
         "会話のファイルをストレージへ書き込みます。同じ名前があれば、番号を付けた別の名前で保存します。",
     );
-    set_pending_create_plan(&mut pending, json!({ "parent_path": parent_path, "files": files }));
+    set_pending_create_plan(&mut pending, json!({ "parent_path": parent_path, "session_id": session, "files": files }));
     Ok(ToolResult::pending(&call.name, &call.id, step, summary, pending))
 }
 
@@ -90,11 +93,12 @@ pub(super) async fn execute_save_chat_files(state: &ServerChat, uid: u32, operat
     let plan = operation.get("create_plan").ok_or_else(not_a_card)?;
     let files = plan.get("files").and_then(Value::as_array).filter(|files| !files.is_empty()).ok_or_else(not_a_card)?;
     let (folder, parent_path) = output_folder(state, uid, field_str(plan, "parent_path").ok_or_else(not_a_card)?).await?;
+    let session = field_str(plan, "session_id").ok_or_else(not_a_card)?;
     let mut uploaded = Vec::new();
     for file in files {
         // Looked up again, as the owner's: a card carrying another user's id
         // finds nothing.
-        uploaded.push(super::chat_files::save_into(state, uid, field_str(file, "id").unwrap_or(""), &folder, &parent_path).await?);
+        uploaded.push(super::chat_files::save_into(state, uid, session, field_str(file, "id").unwrap_or(""), &folder, &parent_path).await?);
     }
     Ok(json!({
         "status": "ok",

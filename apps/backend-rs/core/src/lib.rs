@@ -16,6 +16,7 @@ pub mod converter;
 pub mod converter_sandbox;
 pub mod data_dir;
 pub mod env;
+pub mod chat_connections;
 pub mod external_services;
 pub mod ffmpeg;
 pub mod http;

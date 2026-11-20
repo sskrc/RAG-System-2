@@ -27,6 +27,10 @@ pub struct ServerState {
     engine: std::sync::OnceLock<Option<Arc<super::turns::engine::Engine>>>,
     /// What a card's click said when it failed to run, for the turn that follows.
     pub(super) failed_clicks: super::chat_cards::FailedClicks,
+    /// A test's line to the engine, scripted (`scripted_line`): used in place of
+    /// the engine's own.
+    #[cfg(test)]
+    pub(super) scripted: parking_lot::Mutex<Option<Arc<dyn super::turns::engine::Line>>>,
 }
 
 impl ServerState {
