@@ -62,9 +62,9 @@ describe('the secrets the setup page is not sent', () => {
     it('are named on the form, and left out of what it sends back', async () => {
         const answered = {
             ...EXAMPLE_SETTINGS,
-            ai_chat_url: 'https://chat.example.com',
-            ai_chat_token: '',
-            configured_secrets: ['ai_chat_url', 'ai_chat_token', 'oidc_client_secret'],
+            ai_router_url: 'https://router.example.com',
+            ai_router_token: '',
+            configured_secrets: ['ai_router_token', 'oidc_client_secret'],
         };
         const sent: unknown[] = [];
         apiClient.defaults.adapter = (async (config) => {
@@ -72,14 +72,14 @@ describe('the secrets the setup page is not sent', () => {
             return { status: 200, statusText: 'OK', headers: {}, config, data: config.method === 'get' ? answered : {} };
         }) as AxiosAdapter;
         const form = await getSetupDefaults();
-        expect(form.configured_secrets).toEqual(['ai_chat_url', 'ai_chat_token', 'oidc_client_secret']);
-        expect(form.ai_chat_url).toBe('https://chat.example.com');
+        expect(form.configured_secrets).toEqual(['ai_router_token', 'oidc_client_secret']);
+        expect(form.ai_router_url).toBe('https://router.example.com');
         await submitSetup(form);
         expect(sent).toHaveLength(1);
         const body = sent[0] as Record<string, unknown>;
         expect(body).not.toHaveProperty('configured_secrets');
-        expect(body.ai_chat_url).toBe('https://chat.example.com');
-        expect(body.ai_chat_token).toBe('');
+        expect(body.ai_router_url).toBe('https://router.example.com');
+        expect(body.ai_router_token).toBe('');
         expect(Object.keys(body).sort()).toEqual(Object.keys(EXAMPLE_SETTINGS).sort());
     });
 

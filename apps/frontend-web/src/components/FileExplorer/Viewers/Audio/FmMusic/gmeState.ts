@@ -22,7 +22,7 @@ export const GME_HEADER = {
 export const GME_VOICE = { level: 0, note: 1, flags: 2, tone: 3, volume: 4, pitch: 5, env: 6 } as const;
 
 /** Bits of the header's flags (FLAG_*) and of a voice's (VF_*). */
-export const GME_FLAG = { loaded: 1, ended: 2, trackEnded: 4 } as const;
+const GME_FLAG = { loaded: 1, ended: 2, trackEnded: 4 } as const;
 export const GME_VOICE_FLAG = { sounded: 1, noKey: 2 } as const;
 
 const NONE = 0xffffffff;

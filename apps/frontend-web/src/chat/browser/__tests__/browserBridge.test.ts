@@ -87,7 +87,7 @@ describe('the browser bridge', () => {
     });
 
     it('names the page of a conversation', () => {
-        expect(browserChannelName('abc')).toBe('rag-browser:abc');
+        expect(browserChannelName('abc')).toBe('chat-browser:abc');
         expect(browserPageUrl('a b&c')).toBe('/browser.html?c=a%20b%26c');
     });
 });

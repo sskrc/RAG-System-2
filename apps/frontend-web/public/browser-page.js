@@ -1,5 +1,5 @@
 // The chat's browser page (browser.html, browser-b1a-2026-11-20.md): starts firefox-wasm and
-// answers the chat's tab over BroadcastChannel('rag-browser:<conversation id>').
+// answers the chat's tab over BroadcastChannel('chat-browser:<conversation id>').
 //
 //   request   {kind:'req', id, op, arg}
 //   response  {kind:'res', id, ok:true, result} | {kind:'res', id, ok:false, error}
@@ -23,7 +23,7 @@ const text = (jaText, enText) => (ja ? jaText : enText);
 const statusEl = document.getElementById('status');
 const canvas = document.getElementById('screen');
 const conversation = new URL(location.href).searchParams.get('c') || 'default';
-const channel = new BroadcastChannel('rag-browser:' + conversation);
+const channel = new BroadcastChannel('chat-browser:' + conversation);
 
 const page = (window.__ragBrowser = { state: 'starting', reason: null, conversation });
 function setState(state, message, reason) {

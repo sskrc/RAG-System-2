@@ -1,5 +1,5 @@
 // What the chat's tab and the browser page say to each other over
-// BroadcastChannel('rag-browser:<conversation id>') (browser-b1a-2026-11-20.md).
+// BroadcastChannel('chat-browser:<conversation id>') (browser-b1a-2026-11-20.md).
 // The page (public/browser-page.js) answers; browserBridge.ts asks.
 
 export const BROWSER_OPS = ['ping', 'navigate', 'snapshot', 'click', 'type', 'scroll', 'screenshot', 'preview_html'] as const;
@@ -73,7 +73,7 @@ export interface BrowserHello {
     reason?: string | null;
 }
 
-export const browserChannelName = (conversationId: string): string => `rag-browser:${conversationId}`;
+export const browserChannelName = (conversationId: string): string => `chat-browser:${conversationId}`;
 
 /** The page that runs the browser for a conversation: opened by the user's click (a popup needs one). */
 export const browserPageUrl = (conversationId: string): string => `/browser.html?c=${encodeURIComponent(conversationId)}`;
