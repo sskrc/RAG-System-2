@@ -63,6 +63,10 @@ pub struct SetupConstants {
     pub authentik_https_port: u16,
     #[serde(rename = "AUTHENTIK_APP_SLUG")]
     pub authentik_app_slug: String,
+    /// The gVisor release (runsc) the installer holds run_code's containers to
+    /// (`install_gvisor`; the dated suite of gVisor's apt repository).
+    #[serde(rename = "RAG_GVISOR_RELEASE")]
+    pub gvisor_release: String,
 }
 
 static CONSTANTS: LazyLock<SetupConstants> = LazyLock::new(|| {

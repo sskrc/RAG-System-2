@@ -83,7 +83,7 @@ build_web_apps() {
     # dist may be the link to the published site left by an earlier run on
     # this tree; vite must not empty that.
     [[ -L apps/frontend-web/dist ]] && rm -f apps/frontend-web/dist
-    pnpm install --frozen-lockfile --filter 'web_ui...'
+    pnpm install --frozen-lockfile --filter 'web_ui...' || die "画面の依存の取得 (pnpm install) に失敗しました。前のサイトはそのままです"
     build_frontend_site "$web_hash" "$web_marker"
   fi
   publish_frontend_site
@@ -97,7 +97,14 @@ build_frontend_site() {  # <content hash> <marker file>
   # Node sizes its heap from the container's memory (a quarter of it): the
   # bundle needs about 4 GiB, so a container limited to 8 GiB ran out of heap
   # (2026-11-21, the demo). The size is named here, not left to the container.
-  (cd apps/frontend-web && NODE_OPTIONS="--max-old-space-size=6144" pnpm build)
+  # A failed build stops the setup here (the caller may run this where `set -e`
+  # does not reach), before the bundle, the published site or the marker is
+  # touched: the site that was there stays, and the next run builds again. A
+  # build that exits 0 without an index.html is no build either.
+  (cd apps/frontend-web && NODE_OPTIONS="--max-old-space-size=6144" pnpm build) \
+    || die "画面のビルド (pnpm build) に失敗しました。前のサイトはそのままで、ビルドの印は書いていません"
+  [[ -f apps/frontend-web/dist/index.html ]] \
+    || die "画面のビルドが index.html を作りませんでした。前のサイトはそのままで、ビルドの印は書いていません"
   rm -rf "$bundle.new" "$bundle.old"
   cp -a apps/frontend-web/dist "$bundle.new"
   [[ -e "$bundle" ]] && mv "$bundle" "$bundle.old"

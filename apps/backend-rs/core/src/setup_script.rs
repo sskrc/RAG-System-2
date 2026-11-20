@@ -222,6 +222,27 @@ mod tests {
         assert!(script.contains("docker network create --label rag-system.network=identity ragstack_identity"));
     }
 
+    /// A frontend build that fails stops the setup before anything is kept
+    /// of it (ai-chat-move-back-c13b-2026-11-21.md): the failing `pnpm build` is
+    /// its own `die`, there is an `index.html` to check, and both come before
+    /// the bundle is replaced and the marker that says "built" is written. And
+    /// gVisor is installed at the one release setup/constants.json names.
+    #[test]
+    fn a_failed_frontend_build_stops_the_setup_and_gvisor_is_pinned() {
+        let script = super::setup_sources();
+        let body = &script[script.find("build_frontend_site() {").expect("build_frontend_site")..];
+        let build = body.find("pnpm build)").expect("pnpm build");
+        let die = body[build..].find("|| die").expect("pnpm build is followed by || die");
+        let index = body.find("dist/index.html").expect("index.html check");
+        let swap = body.find("mv \"$bundle.new\" \"$bundle\"").expect("bundle swap");
+        let marker = body.find("printf '%s\\n' \"$1\" >\"$2\"").expect("marker");
+        assert!(build + die < index && index < swap && swap < marker);
+        let install = &script[script.find("install_gvisor() {").expect("install_gvisor")..];
+        assert!(install.contains("Suites: %s") && install.contains("\"runsc=$want\""), "{install}");
+        assert!(!install.contains("Suites: release"));
+        assert!(!crate::setup_constants::get().gvisor_release.is_empty());
+    }
+
     /// dev's Vite runs as a user of its own, and so does the install before it:
     /// the tree is the host's repository, which the container's uid 1000 can
     /// write, and what root does in it follows a link that uid put there. The

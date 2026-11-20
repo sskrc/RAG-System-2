@@ -243,21 +243,32 @@ install_docker() {
 }
 
 # gVisor (runsc) for run_code's containers (65-code-sandbox.sh), from gVisor's
-# own repository, when run_code is installed. Not held to a version: its release
-# channel is what the repository has.
+# own repository, when run_code is installed. Held to one release
+# (RAG_GVISOR_RELEASE, setup/constants.json), through the repository's dated
+# suite of that release (signed by the same key, so apt checks the package's
+# hash): the newest release of the repository's `release` suite, 20261116, makes
+# no container inside a nested LXD ("configuring device cgroup: loading device
+# filter: operation not permitted"; gvisor-20261116-in-lxd-2026-11-21.md), and
+# runsc's `--ignore-cgroups`, the other way round it, drops the memory limit.
+# A different release that an earlier run (or a hand) installed is replaced, and
+# a hold put on it by hand is lifted. To move to another release: docs/setup.md.
 install_gvisor() {
   sandbox_installed || return 0
-  if command -v runsc >/dev/null 2>&1; then
-    log "gVisor already installed"
+  local want="$RAG_GVISOR_RELEASE.0" have
+  have="$(dpkg-query -W -f='${Version}' runsc 2>/dev/null || true)"
+  if [[ "$have" == "$want" ]] && grep -q "^Suites: $RAG_GVISOR_RELEASE\$" /etc/apt/sources.list.d/gvisor.sources 2>/dev/null; then
+    log "gVisor $want already installed"
     check_installed_apt_key /etc/apt/keyrings/gvisor-archive-keyring.gpg "$GVISOR_REPO_KEY_FINGERPRINT" gVisor
     return
   fi
-  log "Installing gVisor (runsc) from gVisor's apt repository"
+  log "Installing gVisor (runsc) $want from gVisor's apt repository"
   install_apt_key https://gvisor.dev/archive.key "$GVISOR_REPO_KEY_FINGERPRINT" /etc/apt/keyrings/gvisor-archive-keyring.gpg gVisor
-  printf 'Types: deb\nURIs: https://storage.googleapis.com/gvisor/releases\nSuites: release\nComponents: main\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/gvisor-archive-keyring.gpg\n' \
-    "$(dpkg --print-architecture)" >/etc/apt/sources.list.d/gvisor.sources
+  printf 'Types: deb\nURIs: https://storage.googleapis.com/gvisor/releases\nSuites: %s\nComponents: main\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/gvisor-archive-keyring.gpg\n' \
+    "$RAG_GVISOR_RELEASE" "$(dpkg --print-architecture)" >/etc/apt/sources.list.d/gvisor.sources
+  apt-mark unhold runsc >/dev/null 2>&1 || true
   apt_fast_update
-  apt_fast_install runsc
+  apt_fast_install --allow-downgrades "runsc=$want"
+  [[ "$(dpkg-query -W -f='${Version}' runsc 2>/dev/null || true)" == "$want" ]] || die "gVisor $want が入りませんでした"
 }
 
 # Cargo.toml の rust-version: ロックした依存が求める最も古い rustc
