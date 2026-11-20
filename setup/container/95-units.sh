@@ -274,12 +274,19 @@ EOF
   else
     drop_file /etc/systemd/system/rag-frontend-dev.service
   fi
+
+  # run_code's broker (65-code-sandbox.sh): its file and its two units, or none
+  # of them when run_code is not installed.
+  write_sandbox_broker_config
+  write_sandbox_broker_units
 }
 
-# Each unit of this node (app_units) enabled and started again.
+# Each unit of this node (app_units) enabled and started again, and run_code's
+# broker with them (it takes its program from the build).
 start_app_units() {
   local unit
   systemctl daemon-reload
+  start_sandbox_broker
   while read -r unit; do
     systemctl enable "$unit" </dev/null
     systemctl restart "$unit" </dev/null

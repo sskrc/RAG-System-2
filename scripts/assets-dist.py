@@ -3,11 +3,11 @@
 vendored runtimes (EmulatorJS, Ruffle, Scratch, and WebVensim's editor from
 that project's own releases) and what the other products release for this one
 to build on, a manifest each: AI-Router's crates and types
-(ai-router-assets.manifest.json), the chat's crate and screen packages
-(ai-chat-assets.manifest.json).
+(ai-router-assets.manifest.json; the chat's came back into this repository,
+ai-chat-move-back-c7-2026-11-20.md).
 One tool and one manifest format for all of them
 (architecture-review-assets-dist-2026-10-18.md, ai-assets-s2-rn12-2026-11-13.md).
-AI-Router's and the chat's repositories carry this tool as it is but for this
+AI-Router's repository carries this tool as it is but for this
 text: a fix here is carried there.
 
 A manifest lists bundles (a directory, archived on its own, optionally tagged
@@ -410,8 +410,8 @@ def unversioned(name):
 def find_pinned(data, name):
     """The entry `pin` moves: the one named NAME, else the one that differs
     from NAME only in the version its name carries (a crates' tarball and an
-    npm package's tarball are named by their version: `ai-chat-crates-v0.3.0.tar.gz`
-    finds the row of `ai-chat-crates-v0.2.0.tar.gz`, and renames it)."""
+    npm package's tarball are named by their version: `ai-router-crates-v0.3.0.tar.gz`
+    finds the row of `ai-router-crates-v0.2.0.tar.gz`, and renames it)."""
     rows = [(b, "name") for b in data["bundles"]] + [(f, "asset") for f in data.get("files", [])]
     exact = [row for row in rows if row[0].get(row[1]) == name]
     if exact:

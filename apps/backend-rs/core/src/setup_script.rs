@@ -503,7 +503,9 @@ mod tests {
     /// name one the operator runs, for `web_search`; the setup installs none),
     /// and the node has no role of that kind. yt-dlp is no AI: the setup
     /// installs its venv (`install_yt_dlp`) for the chat's video tools, as a
-    /// converter (ai-chat-move-back-c6-2026-11-20.md). What it is given is where
+    /// converter (ai-chat-move-back-c6-2026-11-20.md), and run_code's broker,
+    /// Docker, gVisor and its image are for the model's code, not a model
+    /// (ai-chat-move-back-c7-2026-11-20.md). What it is given is where
     /// AI-Router is (AI_ROUTER_URL and the tokens), which it writes into
     /// backend.env only (ai-router-switch-2026-11-02.md).
     #[test]
@@ -512,7 +514,7 @@ mod tests {
         for word in [
             "ollama", "install_searxng", "searxng/searxng", "searxng.service", "rag-searxng", "realesrgan", "gpu_probe", "gpu.json", "ai-worker", "ai_worker", "install_ai", "install_ollama",
             "rag_node_role", "llama-native-launcher", "whisper_service", "rag-whisper", "rag-ai-router", "ai_router_installed",
-            "native-stack", "code-sandbox", "ai-services.json", "make_first_ai_router_tokens",
+            "native-stack", "ai-services.json", "make_first_ai_router_tokens",
         ] {
             assert!(!script.contains(word), "{word} is in the setup");
         }
@@ -531,6 +533,13 @@ mod tests {
                 "rag-loopback-guard.service"
             ]
         );
+        // run_code's broker is no AI: with AI_CHAT_CODE_SANDBOX it is the one thing
+        // added (its file and its two units), without it none of them is written.
+        let with_sandbox = rendered("AI_CHAT_CODE_SANDBOX = \"true\"");
+        for path in ["etc/ai-chat/sandbox-broker.toml", "etc/systemd/system/ai-chat-sandbox-broker.socket", "etc/systemd/system/ai-chat-sandbox-broker.service"] {
+            assert!(with_sandbox.join(path).is_file(), "{path}");
+            assert!(!rendered("--dev").join(path).exists(), "{path} without run_code");
+        }
         // What it keeps of AI-Router is the address and the tokens, for the
         // backend; the index worker is told by the backend.
         let backend_env = rendered_file("", "/etc/rag-system/backend.env");

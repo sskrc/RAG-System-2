@@ -45,9 +45,9 @@ class PackagesFollowTheManifest(unittest.TestCase):
         done = subprocess.run([sys.executable, "-I", str(SCRIPT), "check"], capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "OK"), done.stderr)
 
-    def test_the_table_is_the_four_packages_of_the_two_products(self):
+    def test_the_table_is_the_one_package_of_ai_router(self):
         table = vendor_packages.table(vendor_packages.ROOT)
-        self.assertEqual(sorted(table), ["@sskrc/ai-router-types", "@sskrc/chat-sdk", "@sskrc/chat-types", "@sskrc/chat-ui"])
+        self.assertEqual(sorted(table), ["@sskrc/ai-router-types"])
         for name, (version, path) in table.items():
             self.assertTrue(path.endswith(f"/sskrc-{name.removeprefix('@sskrc/')}-{version}.tgz"), (name, path))
 

@@ -49,7 +49,7 @@ AI-Router の側の方針 (ファイルを持たない・ジョブの取り決�
 | C4b | 設定の変更で再起動せずにエンジンを作り直す (MCP の接続と背景のタスクを閉じて作り直す)・MCP のサーバーの状態 (つながったか・失敗の文) と外部 API の死活を返す口と、設定画面での表示 | C4, C8 | |
 | C5 | ファイルの分離 (J7)。試験 4 本 (同じ利用者の別の会話・別の利用者 × HTTP・道具) | C2, C3 | ✅ (prs/chat-file-isolation-2026-11-20.md。A〜E を塞いだ。URL は `/ai/chat/sessions/:session_id/attachments/:id`) |
 | C6 | yt-dlp と ffmpeg を RAG-System の基盤で (J8)。uv のプロジェクトとハッシュの一覧・インストーラ | C2 | ✅ (prs/ai-chat-move-back-c6-2026-11-20.md。ffmpeg は `common::ffmpeg` + `run_media`・yt-dlp は rag-core の `Converter::with_network`・`scripts/hashed-locks.py` と `install_yt_dlp`。rag-core の試験は全部通る) |
-| C7 | インストーラ: run_code の仲立ち・gVisor・像 (J9)、yt-dlp。`ai-chat-assets.manifest.json` と `scripts/assets-dist.py` の ai-chat の束・`setup/` の ai-chat の URL・トークンの設定を消す | C2, C6 | |
+| C7 | インストーラ: run_code の仲立ち・gVisor・像 (J9)、yt-dlp。`ai-chat-assets.manifest.json` と `scripts/assets-dist.py` の ai-chat の束・`setup/` の ai-chat の URL・トークンの設定を消す | C2, C6 | ✅ (prs/ai-chat-move-back-c7-2026-11-20.md。`65-code-sandbox.sh` 新規・gVisor は `install_gvisor`・既定は `AI_CHAT_CODE_SANDBOX = false` のまま・仲立ちの試験の ignore を外した。dev での通しは C13) |
 | C8 | AI-Router v0.6.0 の取り込み (ジョブの取り決め・`files` の消滅・issue #1 の束・待ちの出来事・音声の client)。ai-chat の `lend/run_job/fetch` と `services/user_jobs/router_job.rs` を 1 つのジョブの呼び手にまとめてから替える。成果物は part ごとにディスクへ | C2, AI-Router R1 | ✅ (prs/ai-chat-move-back-c8-2026-11-20.md。`services/router_jobs.rs` に 1 本化・issue #1 追従・camera-words を会話で絞った) |
 | C9 | 待ちの状態の表示 (J12) | C8 | ✅ (prs/wait-status-display-2026-11-20.md。`stage` を status に・ジョブは `tool_progress` の `state`/`ahead`・ファイルの画面は `stage` の符号) |
 | C10 | 音声のストリーミングの再生と部分結果 (J13) | C8 | ✅ (prs/audio-streaming-ui-2026-11-20.md。読み上げは WAV の頭を見てから流す・片ごとの先読みを保った Web Audio・声の入力は SSE で部分結果。道具の `speak` は `speech()` のまま) |

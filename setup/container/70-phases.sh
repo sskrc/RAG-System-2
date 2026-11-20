@@ -31,6 +31,7 @@ declare -A CONTAINER_JOBS=(
   [authentik]=authentik_async_job
   [sssd]=sssd_async_job
   [backend]=build_backend
+  [code-sandbox]=code_sandbox_async_job
   [frontend]=frontend_async_job
 )
 # The jobs that build from the tree: in the workers phase for a production
@@ -64,6 +65,8 @@ run_container_jobs() {
 
 run_parallel_setup_phase() {
   local -a jobs=(support-services authentik sssd)
+  # Docker, gVisor and run_code's image (nothing when run_code is not installed).
+  sandbox_installed && jobs+=(code-sandbox)
   [[ "${DEV_MODE:-false}" == "true" ]] || jobs+=("${BUILD_JOBS[@]}")
   run_container_jobs "${jobs[@]}"
 }

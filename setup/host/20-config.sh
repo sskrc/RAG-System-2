@@ -135,6 +135,20 @@ source_config() {
   # 表のデフォルトを一括適用 (デフォルト値の定義は settings_table に一元化)
   apply_setting_defaults
 
+  # run_code's broker (setup/container/65-code-sandbox.sh): the switch is a
+  # boolean, the count of runs a number the broker takes, and what a run asks is
+  # within the broker's [max] (a larger one is refused whole).
+  case "${AI_CHAT_CODE_SANDBOX,,}" in
+    true|false) ;;
+    *) die "AI_CHAT_CODE_SANDBOX=${AI_CHAT_CODE_SANDBOX@Q} は true か false です" ;;
+  esac
+  [[ "$AI_CHAT_SANDBOX_CONCURRENT" =~ ^[0-9]+$ ]] && (( AI_CHAT_SANDBOX_CONCURRENT >= 1 && AI_CHAT_SANDBOX_CONCURRENT <= 64 )) ||
+    die "AI_CHAT_SANDBOX_CONCURRENT は 1〜64 の整数です (今: ${AI_CHAT_SANDBOX_CONCURRENT@Q})"
+  [[ "$AI_CHAT_SANDBOX_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] && (( AI_CHAT_SANDBOX_TIMEOUT_SECONDS >= 1 && AI_CHAT_SANDBOX_TIMEOUT_SECONDS <= 600 )) ||
+    die "AI_CHAT_SANDBOX_TIMEOUT_SECONDS は仲立ちの上限 (600) 以下の正の整数です (今: ${AI_CHAT_SANDBOX_TIMEOUT_SECONDS@Q})"
+  [[ "$AI_CHAT_SANDBOX_MEMORY_MB" =~ ^[0-9]+$ ]] && (( AI_CHAT_SANDBOX_MEMORY_MB >= 1 && AI_CHAT_SANDBOX_MEMORY_MB <= 2048 )) ||
+    die "AI_CHAT_SANDBOX_MEMORY_MB は仲立ちの上限 (2048) 以下の正の整数です (今: ${AI_CHAT_SANDBOX_MEMORY_MB@Q})"
+
   # Authentik の LDAP は利用者の主グループの GID を UID と同じ番号にする。グループの
   # GID の範囲が利用者の UID の範囲と重なると、主グループの番号が管理者グループの
   # 番号と同じ利用者が、OS の上でその一員になる (SC-32)。グループは利用者の上に置く。

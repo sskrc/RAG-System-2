@@ -172,7 +172,6 @@ class OtherRepository(unittest.TestCase):
     # unpacked, where its package tarballs are put, and the packages.
     PRODUCTS = {
         "ai-router-assets.manifest.json": ("sskrc/ai-router", ["vendor/ai-router-crates"], "vendor/ai-router-packages", ["sskrc-ai-router-types"]),
-        "ai-chat-assets.manifest.json": ("sskrc/ai-chat", ["vendor/ai-chat-crates"], "vendor/ai-chat-packages", ["sskrc-chat-sdk", "sskrc-chat-types", "sskrc-chat-ui"]),
     }
 
     def test_the_other_products_assets_are_releases_of_their_repositories(self):
@@ -197,23 +196,14 @@ class OtherRepository(unittest.TestCase):
                 found.append(package.group(1))
             self.assertEqual(sorted(found), packages, name)
 
-    def test_the_manifests_at_the_root_are_the_three(self):
+    def test_the_manifests_at_the_root_are_the_two(self):
         # Every manifest at the root is taken by the setup (setup/lib/assets.sh) and read
         # by scripts/vendor-packages.py: one added or taken out is said here too.
         self.assertEqual(sorted(path.name for path in ROOT.glob("*.manifest.json")), sorted([*self.PRODUCTS, "web-assets.manifest.json"]))
 
-    def test_the_chats_crate_is_unpacked_beside_ai_routers(self):
-        # ai-host-contract names ai-contract by a path out of its own tarball into the
-        # directory beside it (`../../../../../ai-router-crates/...`): unpacked anywhere
-        # else, cargo would not find it, or would build a second ai-contract.
-        dirs = {name: [Path(b["dir"]) for b in json.loads((ROOT / name).read_text())["bundles"]] for name in self.PRODUCTS}
-        (router,), (chat,) = dirs["ai-router-assets.manifest.json"], dirs["ai-chat-assets.manifest.json"]
-        self.assertEqual((router.name, chat.name), ("ai-router-crates", "ai-chat-crates"))
-        self.assertEqual(router.parent, chat.parent)
-
     def test_the_backend_reads_each_crate_from_the_one_place_its_manifest_unpacks_it(self):
-        # One ai-contract in the build: AI-Router's, which the chat's ai-host-contract reads
-        # too. A second path to a crate of the same name (a copy left in another tarball)
+        # One ai-contract in the build: AI-Router's, which the chat's crates (chat/, back in
+        # this repository) read too. A second path to a crate of the same name (a copy left in another tarball)
         # would be another crate to cargo, whose types do not fit the first's.
         backend = ROOT / "apps" / "backend-rs"
         paths = {}
@@ -223,10 +213,13 @@ class OtherRepository(unittest.TestCase):
         self.assertEqual(paths, {
             "ai-contract": {"vendor/ai-router-crates/ai-router/apps/backend-rs/contract"},
             "ai-router-client": {"vendor/ai-router-crates/ai-router/apps/backend-rs/router/client"},
-            "ai-host-contract": {"vendor/ai-chat-crates/ai-chat/apps/backend-rs/host-contract"},
+            # The chat's own, in this repository (ai-chat-move-back-2026-11-20.md C1).
+            "ai-host-contract": {"apps/backend-rs/chat/contract"},
+            "ai-chat-base": {"apps/backend-rs/chat/base"},
+            "ai-harness": {"apps/backend-rs/chat/harness"},
         })
         locked = re.findall(r'^name = "(ai-[a-z-]+)"$', (backend / "Cargo.lock").read_text(), re.M)
-        self.assertEqual(sorted(locked), ["ai-contract", "ai-host-contract", "ai-router-client"])
+        self.assertEqual(sorted(locked), ["ai-chat-base", "ai-chat-sandbox-broker", "ai-contract", "ai-harness", "ai-host-contract", "ai-router-client"])
 
     def test_webvensim_is_pinned_to_a_release_of_its_own(self):
         manifest = json.loads((ROOT / "web-assets.manifest.json").read_text())

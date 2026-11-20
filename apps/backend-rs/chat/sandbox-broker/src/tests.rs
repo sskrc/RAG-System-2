@@ -561,38 +561,52 @@ fn the_broker_is_not_dumpable_from_its_start() {
     assert!(first.contains("forbid_inspection()"), "main makes the broker undumpable before anything else: {first}");
 }
 
-/// The broker's file the installer writes (`ai-chat-setup.sh render`,
-/// setup/container/60-sandbox.sh) is one the broker takes: the chat server (root,
+/// The broker's file the installer writes (`async-setup.sh render`,
+/// setup/container/65-code-sandbox.sh) is one the broker takes: the backend (root,
 /// chat-product-split-i1-2026-11-12.md) its one client, the template's places, the
-/// machine's count of containers, and the defaults of `[max]` written out.
+/// machine's count of containers, and the defaults of `[max]` written out. The
+/// installer's own constants (socket, group, image) are the broker's.
 #[test]
-#[ignore = "the installer here does not render the broker's file yet: ai-chat-move-back-2026-11-20.md C7 points the test at it and takes this off"]
 fn the_file_the_installer_renders_is_one_the_broker_takes() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let dir = std::env::temp_dir().join(format!("ai-chat-broker-setup-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("t.toml"), "[deploy]\nPUBLIC_BIND_ADDRESS = \"127.0.0.1\"\nAI_CHAT_SANDBOX_CONCURRENT = \"3\"\n").unwrap();
-    let setup = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ai-chat-setup.sh");
+    std::fs::write(dir.join("t.toml"), "[deploy]\nPUBLIC_BIND_ADDRESS = \"127.0.0.1\"\nAI_CHAT_CODE_SANDBOX = \"true\"\nAI_CHAT_SANDBOX_CONCURRENT = \"3\"\n").unwrap();
     let output = std::process::Command::new("bash")
-        .arg(&setup)
+        .arg(root.join("async-setup.sh"))
         .args(["render", "out", "t.toml"])
         .current_dir(&dir)
         .env_clear()
         .env("PATH", "/usr/local/bin:/usr/bin:/bin")
         .env("HOME", &dir)
+        .env("LANG", "C.UTF-8")
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
     let text = std::fs::read_to_string(dir.join("out/etc/ai-chat/sandbox-broker.toml")).unwrap();
     let rendered_unit = std::fs::read_to_string(dir.join("out/etc/systemd/system/ai-chat-sandbox-broker.service")).unwrap();
+    let rendered_socket = std::fs::read_to_string(dir.join("out/etc/systemd/system/ai-chat-sandbox-broker.socket")).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     let config = Config::parse(&text).expect("the file the installer writes");
     assert_eq!(config.clients, ["root"]);
     assert_eq!((config.runs_dir.as_path(), config.concurrent, config.sweep_seconds), (Path::new("/run/ai-chat-sandbox"), 3, 300));
     assert_eq!(config.maxima().unwrap(), Maxima::default(), "[max] is the broker's defaults");
-    let template = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../deploy/sandbox-broker/ai-chat-sandbox-broker.service")).unwrap();
+    let template = std::fs::read_to_string(root.join("deploy/sandbox-broker/ai-chat-sandbox-broker.service")).unwrap();
     assert_eq!(rendered_unit, template, "the unit is the template, as it is");
+    let template = std::fs::read_to_string(root.join("deploy/sandbox-broker/ai-chat-sandbox-broker.socket")).unwrap();
+    assert_eq!(rendered_socket, template, "the socket is the template, as it is");
+    // What the installer says of the places is the socket unit's and the broker's.
+    let installer = std::fs::read_to_string(root.join("setup/container/65-code-sandbox.sh")).unwrap();
+    for line in [
+        format!("SANDBOX_BROKER_SOCKET={}", crate::wire::DEFAULT_SOCKET),
+        format!("SANDBOX_IMAGE={}", crate::wire::IMAGE),
+        "SANDBOX_CLIENTS_GROUP=ai-chat-sandbox-clients".to_string(),
+    ] {
+        assert!(installer.lines().any(|have| have == line), "{line}");
+    }
+    assert!(rendered_socket.contains(&format!("ListenStream={}", crate::wire::DEFAULT_SOCKET)));
 }
 
 /// What the collection reads is a regular file at the moment it is opened: a

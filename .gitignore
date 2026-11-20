@@ -53,8 +53,8 @@ apps/frontend-web/public/libs/gecko/
 apps/frontend-web/public/libs/fm-audio/
 apps/fm-audio/sources/
 apps/fm-audio/.cache/
-# ほかの製品の Release の資産 (AI-Router・ai-chat の crate と、画面のパッケージ)。scripts/assets-dist.py が
-# ai-router-assets.manifest.json・ai-chat-assets.manifest.json から置く
+# AI-Router の Release の資産 (crate と、画面のパッケージ)。scripts/assets-dist.py が
+# ai-router-assets.manifest.json から置く
 /vendor/
 sample/
 

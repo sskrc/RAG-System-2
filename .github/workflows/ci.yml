@@ -1,17 +1,15 @@
 # 最小の CI。
 # - backend : cargo test --workspace --lib / cargo check --workspace --bins / cargo clippy --workspace --all-targets -D warnings (W-21 で 0 件にした)。
 #             ワークスペースはバックエンド (fs) と rag-core (core/)。--bins は rag-core を試験の feature 無しで組む。
-#             ほかの製品のクレートは、それぞれのリポジトリの Release の資産で、scripts/assets-dist.py ensure で vendor/ に
-#             置いてから組む (Cargo は path 依存): AI-Router の ai-contract・ai-router-client (ai-router-assets.manifest.json →
-#             vendor/ai-router-crates/) と、ai-chat の ai-host-contract (ai-chat-assets.manifest.json → vendor/ai-chat-crates/。
-#             隣の ai-router-crates の ai-contract を path で読むので、2 つとも置く)。
-#             どれも非公開のリリースなので、読める鍵を AI_ROUTER_ASSETS_TOKEN・AI_CHAT_ASSETS_TOKEN
-#             に置く (リポジトリの Actions の秘密。利用者が置く)。
+#             AI-Router のクレートは、そのリポジトリの Release の資産で、scripts/assets-dist.py ensure で vendor/ に
+#             置いてから組む (Cargo は path 依存): ai-contract・ai-router-client (ai-router-assets.manifest.json →
+#             vendor/ai-router-crates/)。チャットのクレートは chat/ に戻っていて、資産ではない。
+#             非公開のリリースなので、読める鍵を AI_ROUTER_ASSETS_TOKEN に置く (リポジトリの Actions の秘密。利用者が置く)。
 #             scripts/dead-pub-scan.sh も回す (lib の `pub` を絞って、何も使わない pub を出す。指摘が残るので今は
 #             continue-on-error。dead-pub-items-2026-10-30.md)
 # - frontend: pnpm lint / pnpm test / tsc -b / vite build (リポジトリ直下の pnpm の workspace を入れてから、apps/frontend-web で。
 #             画面のパッケージは、ほかの製品の Release の tarball で、pnpm install の前に scripts/assets-dist.py ensure で vendor/ に置く:
-#             @sskrc/ai-router-types (ai-router-assets.manifest.json)・@sskrc/chat-ui・chat-types・chat-sdk (ai-chat-assets.manifest.json)。
+#             @sskrc/ai-router-types (ai-router-assets.manifest.json)。
 #             package.json の版と pnpm.overrides は scripts/vendor-packages.py check が
 #             2 つの表と突き合わせる。パッケージ自身の試験は、それぞれのリポジトリの CI が持つ。
 #             vite build の前に、git に入れないベンダリングの資産 (EmulatorJS・Ruffle・Scratch・WebVensim) を
@@ -63,16 +61,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/backend-rs
-      - name: AI-Router と ai-chat の資産 (crates。ai-router-assets.manifest.json・ai-chat-assets.manifest.json)
-        # Cargo の path 依存の置き場 (vendor/ai-router-crates と、その隣の vendor/ai-chat-crates)。どちらのリポジトリも非公開で、
-        # Release の資産だけを読む。鍵はリポジトリごと (1 つの鍵が両方を読めるなら、同じ値を 2 つの秘密に置く)。
+      - name: AI-Router の資産 (crates。ai-router-assets.manifest.json)
+        # Cargo の path 依存の置き場 (vendor/ai-router-crates)。リポジトリは非公開で、Release の資産だけを読む。
         working-directory: .
         env:
           AI_ROUTER_TOKEN: ${{ secrets.AI_ROUTER_ASSETS_TOKEN }}
-          AI_CHAT_TOKEN: ${{ secrets.AI_CHAT_ASSETS_TOKEN }}
         run: |
           GH_TOKEN="$AI_ROUTER_TOKEN" python3 -I scripts/assets-dist.py ensure ai-router-assets.manifest.json
-          GH_TOKEN="$AI_CHAT_TOKEN" python3 -I scripts/assets-dist.py ensure ai-chat-assets.manifest.json
       - name: ffmpeg・exiftool・ImageMagick (テストが見本の音声・動画を作り、写真の向きを書き換える)
         # 実行時にはセットアップが入れるが、ランナーには無い。ffmpeg で見本を作るテスト
         # (チャットのメディア・写真の回転・字幕・変換の取り消し) が NotFound で落ちていた。
@@ -117,14 +112,12 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
-      - name: ほかの製品の資産 (画面のパッケージの tarball。ai-router・ai-chat の 2 つの manifest)
+      - name: AI-Router の資産 (画面のパッケージの tarball。ai-router-assets.manifest.json)
         working-directory: .
         env:
           AI_ROUTER_TOKEN: ${{ secrets.AI_ROUTER_ASSETS_TOKEN }}
-          AI_CHAT_TOKEN: ${{ secrets.AI_CHAT_ASSETS_TOKEN }}
         run: |
           GH_TOKEN="$AI_ROUTER_TOKEN" python3 -I scripts/assets-dist.py ensure ai-router-assets.manifest.json
-          GH_TOKEN="$AI_CHAT_TOKEN" python3 -I scripts/assets-dist.py ensure ai-chat-assets.manifest.json
           python3 -I scripts/vendor-packages.py check
       - name: pnpm install (workspace 全体)
         working-directory: .

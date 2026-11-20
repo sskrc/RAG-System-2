@@ -27,6 +27,7 @@ PY
 # (固定した版とハッシュの更新).
 APT_FAST_REPO_KEY_FINGERPRINT=BC5934FD3DEBD4DAEA544F791E2824A7F22B44BD
 DOCKER_REPO_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+GVISOR_REPO_KEY_FINGERPRINT=6F1DF85E3A71C24918E727D56FC6D554E32BD943
 
 # The primary key fingerprints in an OpenPGP key file (armored or not), one
 # per line.
@@ -239,6 +240,24 @@ install_docker() {
   apt_fast_update
   apt_fast_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   systemctl enable --now docker
+}
+
+# gVisor (runsc) for run_code's containers (65-code-sandbox.sh), from gVisor's
+# own repository, when run_code is installed. Not held to a version: its release
+# channel is what the repository has.
+install_gvisor() {
+  sandbox_installed || return 0
+  if command -v runsc >/dev/null 2>&1; then
+    log "gVisor already installed"
+    check_installed_apt_key /etc/apt/keyrings/gvisor-archive-keyring.gpg "$GVISOR_REPO_KEY_FINGERPRINT" gVisor
+    return
+  fi
+  log "Installing gVisor (runsc) from gVisor's apt repository"
+  install_apt_key https://gvisor.dev/archive.key "$GVISOR_REPO_KEY_FINGERPRINT" /etc/apt/keyrings/gvisor-archive-keyring.gpg gVisor
+  printf 'Types: deb\nURIs: https://storage.googleapis.com/gvisor/releases\nSuites: release\nComponents: main\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/gvisor-archive-keyring.gpg\n' \
+    "$(dpkg --print-architecture)" >/etc/apt/sources.list.d/gvisor.sources
+  apt_fast_update
+  apt_fast_install runsc
 }
 
 # Cargo.toml の rust-version: ロックした依存が求める最も古い rustc

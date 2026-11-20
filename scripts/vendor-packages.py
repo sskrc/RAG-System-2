@@ -5,9 +5,8 @@ whose asset is a package's tarball (`sskrc-<name>-<version>.tgz`), the one table
 (ai-assets-s2-rn12-2026-11-13.md):
 
   ai-router-assets.manifest.json   @sskrc/ai-router-types            sskrc/ai-router
-  ai-chat-assets.manifest.json     @sskrc/chat-ui, chat-types, chat-sdk   sskrc/ai-chat
 
-The web app names the ones it uses by their version (`"@sskrc/chat-ui": "0.2.0"`),
+The web app names the ones it uses by their version (`"@sskrc/ai-router-types": "0.2.0"`),
 which is also how the packages name each other (chat-ui says chat-types 0.2.0).
 The package.json at the root has a `pnpm.overrides` that points
 every name of the table at the tarball scripts/assets-dist.py puts under vendor/, so

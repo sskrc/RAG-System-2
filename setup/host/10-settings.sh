@@ -15,8 +15,8 @@
 #               要らない値 (鍵を含む) が届く (security-review-2026-10-06.md SR-37)。
 #               RAG-System は AI を動かさない (AI の機能は別の機械の AI-Router が出す)。
 #               AI-Router のサービスや GPU を入れる設定はここに無く、つなぐ先
-#               (AI_ROUTER_URL・トークン、チャットサーバーの AI_CHAT_URL・トークン)
-#               だけがある。
+#               (AI_ROUTER_URL・トークン) だけがある。run_code の仲立ちは AI でなく、
+#               AI_CHAT_CODE_SANDBOX が入れる (setup/container/65-code-sandbox.sh)。
 #               scripts/check-settings-registry.sh の (e) が突き合わせる
 #   デフォルト: 文字列。$VAR 参照は解決時に展開される。特殊値:
 #     !secret:N = 未設定なら rand_b64 N で自動生成し設定ファイル側へ永続化
@@ -145,7 +145,7 @@ AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES|cb|2147483648|チャットに添付できる�
 AI_CHAT_FILES_MAX_BYTES_PER_USER|cb|21474836480|1 人の利用者がチャットに置けるファイル (添付・AI が作ったもの・送る前の録音) の合計の上限バイト数。超える添付と録音は断る。0 で検査しない
 AI_CHAT_MAX_TURNS|cb|16|チャットのターン (1 回の答え) を同時に走らせる数の、全体の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
 AI_CHAT_MAX_TURNS_PER_USER|cb|3|1 人の利用者がチャットのターンを同時に走らせる数の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
-AI_CHAT_CODE_SANDBOX|cb|false|チャットの run_code (モデルの Python をコンテナで動かす) を出すか。true でも、この機械のサンドボックスの仲立ち (sandbox broker) が実行できると答えるときだけ出る
+AI_CHAT_CODE_SANDBOX|cb|false|チャットの run_code (モデルの Python を gVisor の入れ物で動かす) を入れて出すか。true なら Docker・gVisor (runsc)・像 ai-chat-code-sandbox:1・仲立ち (ai-chat-sandbox-broker) を入れる (AI のモデルではない。Docker はコンテナの中で動くので security.nesting が要る)。入れたあとも、仲立ちが実行できると答えるときだけ出る
 AI_CHAT_HTTP_REQUEST|cb|false|チャットの http_request (モデル自身が公開サイトへ出す要求) を出すか
 AI_CHAT_HTTP_ALLOW_HOSTS|cb||何かを読んだあとでも確認なしで読める http_request の行き先。名前と、2 ラベル以上の *.名前 をカンマか空白で区切る
 AI_CHAT_BROWSER_CDP_URL|cb||この機械で動く Chrome の DevTools の口 (http://127.0.0.1:9222 か ws://...)。チャットの browser_* ツールが使う。空ならなし
@@ -172,7 +172,7 @@ AI_CHAT_SUBAGENT_MAX_STEPS|cb|12|サブエージェントの最大の手数
 AI_CHAT_SANDBOX_BROKER|cb|/run/ai-chat-sandbox-broker.sock|run_code の仲立ち (sandbox broker) のソケット (絶対パス)
 AI_CHAT_SANDBOX_TIMEOUT_SECONDS|cb|30|run_code の 1 回の実行が仲立ちに求める秒数 (仲立ちの上限の内側)
 AI_CHAT_SANDBOX_MEMORY_MB|cb|1024|run_code の 1 回の実行が仲立ちに求めるメモリ (MB。仲立ちの上限の内側)
-AI_CHAT_SANDBOX_CONCURRENT|cb|2|run_code を同時に走らせる数 (この機械全体)
+AI_CHAT_SANDBOX_CONCURRENT|cb|2|run_code を同時に走らせる数 (この機械全体。仲立ちの concurrent と、バックエンドの上限)
 AI_CHAT_SANDBOX_CONCURRENT_PER_USER|cb|1|run_code を同時に走らせる数 (1 人の利用者)
 AI_CHAT_ENGINE_FILES_TOTAL_MB|cb|10240|チャットのターンが一時的に預かるファイル (利用者が渡したもの・ツールが作ったもの) の置き場全体の大きさ (MiB)
 AI_CHAT_ENGINE_FILE_MAX_MB|cb|512|その置き場に置ける 1 ファイルの大きさの上限 (MiB)

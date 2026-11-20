@@ -10,6 +10,7 @@ bootstrap_container() {
   run_timed_step "Hardening the ImageMagick policy" write_imagemagick_policy
   run_timed_step "Configuring timezone" configure_timezone
   run_timed_step "Installing Docker" install_docker
+  run_timed_step "Installing gVisor (run_code)" install_gvisor
   wait "$repo_unpack_pid"
   # Reads its pinned requirements from the unpacked tree.
   run_timed_step "Installing yt-dlp (pinned, with hashes)" install_yt_dlp
@@ -63,11 +64,11 @@ render_config() {
 
 # The files render_config may write, with their sha256, one per line.
 config_checksums() {
-  local -a paths=(/etc/rag-system /etc/caddy/Caddyfile /etc/sssd/sssd.conf /etc/samba/smb.conf
+  local -a paths=(/etc/rag-system /etc/ai-chat /etc/caddy/Caddyfile /etc/sssd/sssd.conf /etc/samba/smb.conf
     /etc/tmpfiles.d/rag-system.conf
     /etc/systemd/system/caddy.service.d)
   local path
-  for path in /etc/systemd/system/rag-*; do
+  for path in /etc/systemd/system/rag-* /etc/systemd/system/ai-chat-sandbox-broker.*; do
     paths+=("$path")
   done
   find "${paths[@]}" -type f -exec sha256sum {} + 2>/dev/null | sort -k2
@@ -83,6 +84,8 @@ config_reader() {
     /etc/rag-system/backend.env) printf 'unit rag-backend\n' ;;
     /etc/rag-system/index-worker.env) printf 'unit rag-index-worker\n' ;;
     /etc/rag-system/loopback-guard/static.nft) printf 'unit rag-loopback-guard\n' ;;
+    # run_code's broker (65-code-sandbox.sh) reads its file when it starts.
+    /etc/ai-chat/sandbox-broker.toml) printf 'unit ai-chat-sandbox-broker.service\n' ;;
     /etc/rag-system/support-services/*) printf 'compose\n' ;;
     /etc/caddy/Caddyfile) printf 'caddy\n' ;;
     /etc/sssd/sssd.conf) printf 'sssd\n' ;;
