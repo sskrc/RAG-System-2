@@ -1,0 +1,15 @@
+/* The register-log engine's Worker (a module Worker, built by Vite: `?worker`): the GME engine's Worker (gme.worker.ts) with the module of
+   apps/fm-audio/vgm, whose calls are the wrapper's (`fmvgm_*`), served from /libs/fm-audio/ by the page's own origin. */
+
+import { VgmCore, type VgmModule } from '../vgmCore';
+import { startWorkerShell, type ShellScope } from '../workerShell';
+
+type CreateModule = (options?: { locateFile?: (name: string) => string }) => Promise<VgmModule>;
+
+startWorkerShell(self as unknown as ShellScope, async (moduleUrl, wasmUrl) => {
+    // Resolved at run time, not bundled: the engine's glue is a built file of the bundle (fm-audio.tar.gz).
+    const glue = (await import(/* @vite-ignore */ moduleUrl)) as { default: CreateModule };
+    // the WASM at the URL the page gave (with its digest in it), where the glue would look beside itself
+    const core = new VgmCore(await glue.default(wasmUrl ? { locateFile: (name) => (name.endsWith('.wasm') ? wasmUrl : name) } : undefined));
+    return { core, meta: { id: 'vgm', sampleRate: core.sampleRate, stateLayout: core.layout } };
+});

@@ -298,6 +298,24 @@ MUCOM88 の MML のテキスト (`.muc`) を、**自前のコンパイラとシ�
   7 つの形式それぞれの**構造を持つ小さな正しいファイル** (`fuzz.inc`: ヘッダ・バンク・チャンク・ブロック・CPU が走るプログラム) を、ヘッダの項目の特別な値・切り詰め・プログラムの乱数・複写・延長で壊します。`--chaos` はプログラムが乱数の割合 (既定 40、100 で全部)。`--format` は 1 NSF・2 NSFE・3 HES・4 SPC・5 GBS・6 AY・7 SAP。
 - **ページ**: 行は `fmEngines.ts` の `gme`・`gmeView.ts`・`gmeCore.ts` (`FmEngineCore`)・`gmeState.ts`・`engines/gme.worker.ts`・`gmeRuntime.ts`・`gmeEngineView.ts`。画面 (F2c) に足したのは 3 つだけ: チャンネルの群 `wave` の色、`FmEngineView.channelLabels` (曲が声に付ける名前)、トラックの送り (`FmTransport` の `tracks`・`onTrack`)。
 
+## 記録のエンジン (`vgm`、F5)
+
+VGM・VGZ・S98 (版 1 と 3)・GYM (生と GYMX)・DRO (0.1 と 2.0) を鳴らすエンジンです。これらは**チップへの書き込みの記録**で、曲の形式ではありません。**libvgm は使いません** (ファイルに許諾の表示が無い。経緯は設計の「決め」)。パーサ・プレイヤー・SN76489 と AY-3-8910 のエミュレータは自前で、FM のチップは ymfm (BSD-3-Clause)、DEFLATE の展開は **zlib の `contrib/puff` (`puff.c`・`puff.h`、zlib の許諾) を固定したコミットの tarball のまま**使います (上流 `zlib-puff`)。記録は [fm-music-viewer-f5-2026-11-20.md](AI/prs/fm-music-viewer-f5-2026-11-20.md)。
+
+- **別の WASM (`vgm.wasm`)**。`vgm/`: `song.cpp` (5 つの形式のヘッダとコマンドを、どれも同じ操作の列 `Cursor` にする。ヘッダを読んだあと**全体を 1 回走査**して、長さ・ループ点・データのブロックを決める。読めないファイルはここで断る)、`chips.cpp` (チップ)、`inflate.cpp` (gzip と zlib の入れ物を読んで puff に渡す。展開後の大きさの上限は puff の外、渡す出力バッファの大きさ)、`wrapper.cpp` (`fmvgm_*` の API・プレイヤー・状態)。
+- **チップ**: YM2612・YM2151・YM2413・YM2203・YM2608・YM2610/B・YM3812・YM3526・Y8950・YMF262 (ymfm、FM は `generate` した音を線形補間で 44100 Hz へ)、SN76489・AY-3-8910 (自前。チップのクロックで数えた値を出力 1 フレームぶん平均する)。**2 つ目のチップ** (VGM の二重チップ・DRO の二重 OPL2。後者は左右) も鳴ります。YM2608 のリズムは F4 の画像 (ページが `fmvgm_set_rhythm` で渡す)、YM2610 の ADPCM-A と YM2608・Y8950 の ADPCM-B はファイルのデータブロック (VGM の型 0x82・0x83・0x81・0x88)。YM2612 の PCM は型 0 のブロックと `0x8n`・`0xE0`・**DAC ストリーム** (`0x90`〜`0x95`、YM2612 の DAC だけ)。
+- **鳴らさないもの**: 上のチップ以外 (Sega PCM・RF5C・PWM・Game Boy・NES・HuC6280・SCC・Pokey・QSound ほか)・T6W28・圧縮されたデータブロック・PCM RAM の書き込み・YM2612 以外への DAC ストリーム。**画面の曲の見出しの注意書き**に、チップの名前と事柄を出します (`vgmView.ts` の `vgmCaveat`、文は `preview.fmMusic.vgm`)。鳴るチップが 1 つも無いファイルは `unsupported` で断ります。
+- **長さ**: VGM はヘッダの Loop base・Loop modifier を使い、`ループの前 + ループ × 回数` と、終わりの**1 秒の余韻** (リリースが鳴る)。30 分を超えない (走査がそこで止める)。VGM の音量補正 (ヘッダ 0x7C) は掛けます。曲の前の位置へ戻る (シーク) は読み直して `skip` (音を作って捨てる: チップの状態が進むため)。
+- **声**: ファイルにあるチップの声を、FM のチップから順に最大 64 (`optional`: 鳴らしてから一覧に出る)。鍵はレジスタの書き込みから正確に、音の高さはクロックと周波数のレジスタから、メーターは「鍵と音量のレジスタ (FM はキャリアのトータルレベル)」から出した**目安**で、測った音量ではありません。**ミュートは 2 語** (声 0〜31 が `mask.opna`、32〜63 が `mask.ppz8`)。FM は鍵を切る書き込みを自分で入れ、以後のキーオンを落とす (外すとき、鳴っている音は戻らず次のキーオンから)。音色の表は出しません (「音色の表がありません」)。
+- **信用しない入力**: (1) ファイル 16 MiB・展開後 24 MiB (爆弾は `ERR_SIZE`: `fixtures/bomb.vgz` が 30 MiB に展開される)・PCM のバンク 8 MiB・ADPCM のメモリ 16 MiB ずつ・チップ 16・FM のチップの出力レートの合計 100 万/秒・PSG のクロックは 8 MHz まで・DAC ストリームは同時に 8 本・レート 192 kHz まで・時間の進まない操作は 100 万まで (超えるファイルは `stalled`)。(2) 全体の走査が**コマンドの長さと範囲を全部検める** (定義の無いコマンドは `format`)。(3) ポインタは `fmvgm_alloc` のバッファの中だけ。
+- **試験**: `node --test scripts/fm-audio/vgm-test/vgm-engine.test.mjs` (別のビルドは `FM_AUDIO_VGM_DIR`)。S98 は「S98V3仕様書」、GYM は vgmrips の「GYM File Format」を取り直して突き合わせた (GYMX の `packed_size` は**圧縮した大きさ**。展開後の大きさではない)。実物の VGZ・S98 v1・DRO で鳴ることを確かめた (記録 §4)。ゴールデン `golden-vgm.json` は 17 の曲 (`fixtures/`: `make_fixtures.py` が書き込みから作る) の 1 秒の PCM の sha256 で、**ネイティブのビルド (`native/harness pcm`) の PCM と全部同じ**。参照との比較 `reference.sh` と `reference.py` (YM2612 は ymfm と Nuked-OPN2 の波形の相関 1.0000・SN76489 と AY-3-8910 は emu76489・emu2149 との周波数と音量比)。ネイティブの ASan+UBSan の fuzz:
+  ```bash
+  ~/claude-heavy.sh -- scripts/fm-audio/vgm-test/native/build.sh ~/f5-work/h -fsanitize=address,undefined -g -O1
+  ~/f5-work/h fuzz --seed 31 --count 1500 --seeds scripts/fm-audio/vgm-test/fixtures
+  ```
+  VGM のヘッダの数・コマンド (ブロック・DAC ストリーム・シーク・二重チップ・予約)・S98 のヘッダとデバイス表と可変長の待ち・GYM と GYMX・DRO のコードの表を、構造を意識して壊します (gzip は本物の deflate の 1 ビット反転・ヘッダのフラグも)。
+- **ページ**: 行は `fmEngines.ts` の `vgm`・`vgmView.ts`・`vgmCore.ts`・`vgmState.ts`・`engines/vgm.worker.ts`・`vgmRuntime.ts`・`vgmEngineView.ts`。画面の殻は変えていません (見出しの注意書き `caveat` を使う)。
+
 ## リズム音源の代替サンプル (F4)
 
 YM2608 のリズム 6 音 (BD・SD・TOP・HH・TOM・RIM) は、実機では ROM (`ym2608_adpcm_rom.bin`、8192 バイト、ADPCM-A) から鳴ります。**実機の ROM は同梱せず、持ち込みも要求しません。** 代わりに、**自作の波形から作った同じ配置のイメージ** (CC0) を束に入れます。記録 [fm-music-viewer-f4-2026-11-14.md](AI/prs/fm-music-viewer-f4-2026-11-14.md) に、作り方・パラメータ・誤差・試験があります。

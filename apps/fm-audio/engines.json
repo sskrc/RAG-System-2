@@ -460,6 +460,19 @@
       "provenance_engines": [
         "gme"
       ]
+    },
+    "zlib-puff": {
+      "name": "zlib contrib/puff (puff.c, puff.h)",
+      "repo": "https://github.com/madler/zlib",
+      "license": "Zlib",
+      "license_file": "contrib/puff/puff.h",
+      "license_path": "licenses/Zlib-puff.txt",
+      "copyright": "Copyright (C) 2002-2013 Mark Adler, all rights reserved",
+      "patches": [],
+      "commit": "51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf",
+      "tarball_url": "https://github.com/madler/zlib/archive/51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf.tar.gz",
+      "sha256": "d9e270d46252734aa49770fbc544125391617956266f220bd63216c834f3a522",
+      "license_sha256": "969b7be2a930db0cdcb19b0e5b29ae6741f5a8f663b6dba6d647e12ec60cfa8e"
     }
   },
   "samples": [
@@ -662,6 +675,41 @@
         "gme.wasm"
       ],
       "assets": []
+    },
+    {
+      "id": "vgm",
+      "role": "engine",
+      "title": "VGM・VGZ・S98・GYM・DRO (自前のプレイヤーと ymfm)",
+      "description": "チップへの書き込みの記録 (VGM・VGZ・S98 の版 1 と 3・GYM と GYMX・DRO の 0.1 と 2.0) を、自前のパーサとプレイヤーで読み、ymfm の FM 音源 (YM2612・YM2151・YM2413・YM2203・YM2608・YM2610/B・YM3812・YM3526・Y8950・YMF262) と、この束のために書いた SN76489・AY-3-8910 で鳴らす。PCM・声ごとの鍵と音の高さ・曲の長さ・ループ点・GD3 などの文字を返す。上のチップ以外 (PCM 系・SCC・Game Boy・NES ほか) は鳴らさず、「未対応」の名前を返す。libvgm は使わない。",
+      "upstreams": [
+        "ymfm",
+        "zlib-puff"
+      ],
+      "license_expression": "BSD-3-Clause AND Zlib",
+      "wasm": "vgm.wasm",
+      "outputs": [
+        "vgm.mjs",
+        "vgm.wasm"
+      ],
+      "assets": [],
+      "provenance": {
+        "ja": [
+          "VGM・VGZ・S98・GYM・DRO のパーサ・プレイヤー・SN76489 と AY-3-8910 のエミュレータは、この束のために書いたコードです。libvgm (許諾の表示の無いファイルが多い) のコードは見ていません。",
+          "gzip と zlib の入れ物の読みはこの束のコードで、DEFLATE の展開は zlib の contrib/puff (puff.c と puff.h、Copyright (C) 2002-2013 Mark Adler) を、固定したコミットの tarball のまま (無改造で) 使います。puff.h の先頭の許諾は zlib の文で、原文を licenses/Zlib-puff.txt に載せています (表示を取り除かず、改変せず、出どころを偽らないことが条件)。",
+          "SN76489 と AY-3-8910 の実装は、他のエミュレータのコードを読まずに書きました。この作業で読んだ他のエミュレータのファイルは、許諾の表示を確かめるための冒頭だけです (MAME の sn76496.cpp の先頭 30 行にはチップの動作の説明の注釈があり、emu2149.c と emu76489.c の先頭と、Nuked-OPN2・Nuked-OPL3・Nuked-OPLL の先頭の許諾の文)。動作 (カウンタの分周・ノイズのシフトレジスタ・エンベロープの形) はデータシートと公開の解説にある一般的な知識によります。音量の表は自分で決めた値です。",
+          "試験では、emu76489・emu2149 (MIT) と Nuked-OPN2 (LGPL-2.1-or-later) を動かして、このエンジンの音と比べています。これらは試験の道具で、束には入りません。",
+          "構造は公開の仕様を読んで書きました。VGM は「VGM Spec v1.70」(https://www.smspower.org/uploads/Music/vgmspec170.txt)・DRO は ModdingWiki の「DRO Format」・S98 は「S98V3仕様書 2006/05/15版」(vgmrips の写し。S98 の版 1 は、この仕様書の V1 についての記述と、実物の S98 v1 で確かめた)・GYM は vgmrips の「GYM File Format」。S98 版 2・DRO の版番号の無い古い配置は鳴らしません。実物の VGZ (libgme の test.vgz)・S98 v1 (3 曲)・DRO (AdPlug の試験用の 3 曲) で流して鳴ることを確かめました。GYM は実物を取れませんでした (自作の曲だけ)。",
+          "FM の音は ymfm (BSD-3-Clause、Copyright (c) 2021 Aaron Giles) です。この表示は事実の記述で、許諾を主張するものではありません。"
+        ],
+        "en": [
+          "The parsers and the player of VGM, VGZ, S98, GYM and DRO and the emulators of the SN76489 and the AY-3-8910 are code written for this bundle. The code of libvgm (many of whose files carry no notice of permission) has not been looked at.",
+          "The container of gzip and zlib is read by this bundle's code, and the DEFLATE decoder is zlib's contrib/puff (puff.c and puff.h, Copyright (C) 2002-2013 Mark Adler) as it is in the tarball of the pinned commit, unmodified. The permission at the head of puff.h is the zlib one; its text is in licenses/Zlib-puff.txt (its conditions: the notice is not removed or altered, a changed version is marked as such, the origin is not misrepresented).",
+          "The SN76489 and the AY-3-8910 were written without reading other emulators' code. The files of other emulators that were read in this work are the heads of files, to check the notice of permission (the first 30 lines of MAME's sn76496.cpp, which hold comments that describe how the chip behaves; the heads of emu2149.c and emu76489.c; the notices at the head of Nuked-OPN2, Nuked-OPL3 and Nuked-OPLL). The behaviour (the counters' division, the noise shift register, the shapes of the envelope) is general knowledge from datasheets and published explanations. The volume tables are values we chose.",
+          "In the tests, emu76489 and emu2149 (MIT) and Nuked-OPN2 (LGPL-2.1-or-later) are run and the engine's sound is compared with theirs. They are tools of the tests and are not in the bundle.",
+          "The structures were written from published specifications. VGM from the \"VGM Spec v1.70\" (https://www.smspower.org/uploads/Music/vgmspec170.txt); DRO from ModdingWiki's \"DRO Format\"; S98 from the \"S98V3 specification, 2006/05/15\" (a mirror at vgmrips; version 1 from the notes about V1 in it and from real S98 v1 files); GYM from vgmrips's \"GYM File Format\". S98 version 2 and the older DRO layout that has no version number are not played. Real files were tried and play: a VGZ (libgme's test.vgz), S98 v1 (3 songs) and DRO (3 test files of AdPlug). No real GYM could be had (only songs made for the tests).",
+          "The sound of the FM chips is ymfm (BSD-3-Clause, Copyright (c) 2021 Aaron Giles). This notice is a statement of facts; it claims no permission."
+        ]
+      }
     }
   ]
 }

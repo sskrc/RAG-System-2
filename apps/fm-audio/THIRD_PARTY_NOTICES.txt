@@ -2112,6 +2112,51 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------
+zlib contrib/puff (puff.c, puff.h)
+------------------------------------------------------------
+プロジェクト: https://github.com/madler/zlib
+版: コミット 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+ライセンス: Zlib
+著作権: Copyright (C) 2002-2013 Mark Adler, all rights reserved
+RAG-System による変更: なし
+
+/* puff.h
+  Copyright (C) 2002-2013 Mark Adler, all rights reserved
+  version 2.3, 21 Jan 2013
+
+  This software is provided 'as-is', without any express or implied
+  warranty.  In no event will the author be held liable for any damages
+  arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
+
+  Mark Adler    madler@alumni.caltech.edu
+ */
+
+
+/*
+ * See puff.c for purpose and usage.
+ */
+#ifndef NIL
+#  define NIL ((unsigned char *)0)      /* for no output option */
+#endif
+
+int puff(unsigned char *dest,           /* pointer to destination pointer */
+         unsigned long *destlen,        /* amount of output space */
+         const unsigned char *source,   /* pointer to source data pointer */
+         unsigned long *sourcelen);     /* amount of input available */
+
+------------------------------------------------------------
 リズム音源の代替サンプル (YM2608 のリズム ROM 互換イメージ)
 ------------------------------------------------------------
 自作のデータです (上流のソフトウェアではありません)。実機の ROM のバイトは入っていません。
@@ -3583,3 +3628,22 @@ gme: GME (Game_Music_Emu: NSF・NSFE・HES・SPC・GBS・AY・SAP)
   ライセンス: LGPL-2.1-or-later AND MIT
   含む上流: gme
   RAG-System のラッパー (C/C++) と JavaScript、Emscripten の実行時の部品 (上の節) を含む。
+
+vgm: VGM・VGZ・S98・GYM・DRO (自前のプレイヤーと ymfm)
+  ライセンス: BSD-3-Clause AND Zlib
+  含む上流: ymfm, zlib-puff
+  RAG-System のラッパー (C/C++) と JavaScript、Emscripten の実行時の部品 (上の節) を含む。
+  出どころ (事実の表示です。許諾を主張するものではありません):
+    VGM・VGZ・S98・GYM・DRO のパーサ・プレイヤー・SN76489 と AY-3-8910 のエミュレータは、この束のために書いたコードです。libvgm (許諾の表示の無いファイルが多い) のコードは見ていません。
+    gzip と zlib の入れ物の読みはこの束のコードで、DEFLATE の展開は zlib の contrib/puff (puff.c と puff.h、Copyright (C) 2002-2013 Mark Adler) を、固定したコミットの tarball のまま (無改造で) 使います。puff.h の先頭の許諾は zlib の文で、原文を licenses/Zlib-puff.txt に載せています (表示を取り除かず、改変せず、出どころを偽らないことが条件)。
+    SN76489 と AY-3-8910 の実装は、他のエミュレータのコードを読まずに書きました。この作業で読んだ他のエミュレータのファイルは、許諾の表示を確かめるための冒頭だけです (MAME の sn76496.cpp の先頭 30 行にはチップの動作の説明の注釈があり、emu2149.c と emu76489.c の先頭と、Nuked-OPN2・Nuked-OPL3・Nuked-OPLL の先頭の許諾の文)。動作 (カウンタの分周・ノイズのシフトレジスタ・エンベロープの形) はデータシートと公開の解説にある一般的な知識によります。音量の表は自分で決めた値です。
+    試験では、emu76489・emu2149 (MIT) と Nuked-OPN2 (LGPL-2.1-or-later) を動かして、このエンジンの音と比べています。これらは試験の道具で、束には入りません。
+    構造は公開の仕様を読んで書きました。VGM は「VGM Spec v1.70」(https://www.smspower.org/uploads/Music/vgmspec170.txt)・DRO は ModdingWiki の「DRO Format」・S98 は「S98V3仕様書 2006/05/15版」(vgmrips の写し。S98 の版 1 は、この仕様書の V1 についての記述と、実物の S98 v1 で確かめた)・GYM は vgmrips の「GYM File Format」。S98 版 2・DRO の版番号の無い古い配置は鳴らしません。実物の VGZ (libgme の test.vgz)・S98 v1 (3 曲)・DRO (AdPlug の試験用の 3 曲) で流して鳴ることを確かめました。GYM は実物を取れませんでした (自作の曲だけ)。
+    FM の音は ymfm (BSD-3-Clause、Copyright (c) 2021 Aaron Giles) です。この表示は事実の記述で、許諾を主張するものではありません。
+  Provenance (a statement of facts; it claims no permission):
+    The parsers and the player of VGM, VGZ, S98, GYM and DRO and the emulators of the SN76489 and the AY-3-8910 are code written for this bundle. The code of libvgm (many of whose files carry no notice of permission) has not been looked at.
+    The container of gzip and zlib is read by this bundle's code, and the DEFLATE decoder is zlib's contrib/puff (puff.c and puff.h, Copyright (C) 2002-2013 Mark Adler) as it is in the tarball of the pinned commit, unmodified. The permission at the head of puff.h is the zlib one; its text is in licenses/Zlib-puff.txt (its conditions: the notice is not removed or altered, a changed version is marked as such, the origin is not misrepresented).
+    The SN76489 and the AY-3-8910 were written without reading other emulators' code. The files of other emulators that were read in this work are the heads of files, to check the notice of permission (the first 30 lines of MAME's sn76496.cpp, which hold comments that describe how the chip behaves; the heads of emu2149.c and emu76489.c; the notices at the head of Nuked-OPN2, Nuked-OPL3 and Nuked-OPLL). The behaviour (the counters' division, the noise shift register, the shapes of the envelope) is general knowledge from datasheets and published explanations. The volume tables are values we chose.
+    In the tests, emu76489 and emu2149 (MIT) and Nuked-OPN2 (LGPL-2.1-or-later) are run and the engine's sound is compared with theirs. They are tools of the tests and are not in the bundle.
+    The structures were written from published specifications. VGM from the "VGM Spec v1.70" (https://www.smspower.org/uploads/Music/vgmspec170.txt); DRO from ModdingWiki's "DRO Format"; S98 from the "S98V3 specification, 2006/05/15" (a mirror at vgmrips; version 1 from the notes about V1 in it and from real S98 v1 files); GYM from vgmrips's "GYM File Format". S98 version 2 and the older DRO layout that has no version number are not played. Real files were tried and play: a VGZ (libgme's test.vgz), S98 v1 (3 songs) and DRO (3 test files of AdPlug). No real GYM could be had (only songs made for the tests).
+    The sound of the FM chips is ymfm (BSD-3-Clause, Copyright (c) 2021 Aaron Giles). This notice is a statement of facts; it claims no permission.

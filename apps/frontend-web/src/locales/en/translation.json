@@ -839,6 +839,18 @@
             "loopPoint": "Loop starts at {{time}}",
             "lengthUnknown": "The length could not be measured",
             "memo": "Memo",
+            "vgm": {
+                "notPlayed": "Not played: {{chips}}. The file uses these chips and this player has no emulator for them, so their sound is missing.",
+                "flag": {
+                    "dacstream": "A DAC stream to a chip other than the YM2612 is not played.",
+                    "compressed": "A compressed block of data is not read, so the sound that uses it is missing.",
+                    "ramwrite": "A write of PCM data to a chip's RAM is not played.",
+                    "t6w28": "The PSG of the NeoGeo Pocket (T6W28) is not played.",
+                    "clock": "A chip whose clock is outside what this player plays is left out.",
+                    "truncated": "The song is longer than thirty minutes or ends in the middle of a command; the rest is not played.",
+                    "toomany": "The file has more chips than this player runs; the rest are left out."
+                }
+            },
             "muc": {
                 "at": "line {{line}}, column {{col}}",
                 "approximate": "This plays MUCOM88's MML with a compatible compiler and sequencer written for this page. The sound is an approximation that differs from the original (MUCOM88's driver): the quantize, the software LFO, the steps of the SSG envelope and the volume tables are values we chose, because the reference does not give them. ADPCM (the K part) and every command reported as unsupported are not played.",

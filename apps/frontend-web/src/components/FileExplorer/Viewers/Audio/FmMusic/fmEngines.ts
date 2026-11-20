@@ -74,6 +74,8 @@ const bundledAmong = (extensions: readonly KssDriverExtension[]): string[] => ex
 const PDX_MAX_BYTES = 8 * 1024 * 1024;
 /** GME's own limit (apps/fm-audio/gme/wrapper.cpp SONG_MAX): an NSF or a HES with all its banks is a megabyte or two. */
 const GME_SONG_MAX = 4 * 1024 * 1024;
+/** apps/fm-audio/vgm/song.h SONG_MAX: a VGM with the ROM images of its chips, or the VGZ of one. */
+const VGM_SONG_MAX = 16 * 1024 * 1024;
 
 export const FM_ENGINES: readonly FmEngineRow[] = [
     {
@@ -238,6 +240,19 @@ export const FM_ENGINES: readonly FmEngineRow[] = [
         // the files name no other file (a playlist, .m3u, is not read)
         companionSlots: [],
         load: () => import('./gmeEngineView').then((module) => module.default),
+    },
+    {
+        id: 'vgm',
+        noticesId: 'vgm',
+        // The five formats of register logs have extensions of their own (the kind table checked them: `.vgz` is a gzip with its own suffix, which the longest
+        // suffix wins over `.gz`; `.dro` and `.gym` belong to no other kind). The engine looks at the file's own magic (a VGZ is told by the gzip's) and refuses
+        // what is not one of them; a GYM has no magic, and the engine reads it as one when every byte is one of its commands.
+        extensions: ['vgm', 'vgz', 's98', 'gym', 'dro'],
+        sharedExtensions: [],
+        maxSongBytes: VGM_SONG_MAX,
+        // the files name no other file
+        companionSlots: [],
+        load: () => import('./vgmEngineView').then((module) => module.default),
     },
 ];
 
