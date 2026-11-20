@@ -353,6 +353,9 @@ export interface ToolTraceItem {
     browser_screen?: BrowserScreenRef;
     /** The latest `tool_progress` line of a call still running. */
     progress?: string;
+    /** Where an AI-Router job of the call stands (`queued`, `loading`, `running`), and how many are before a queued one. */
+    progress_state?: string;
+    progress_ahead?: number;
     /**
      * A `tool_draft`: a file the model is still writing the arguments of. The
      * card is replaced by the call's own when it starts

@@ -922,9 +922,7 @@ impl<'a> ChatOutputs<'a> {
 impl JobSink for ChatOutputs<'_> {
     fn progress(&mut self, update: &Progress) {
         if let Some((tx, call_id)) = self.progress {
-            if let Some(message) = super::services::job_progress_line(update) {
-                let _ = tx.try_send(json!({"type": "tool_progress", "call_id": call_id, "message": message}));
-            }
+            let _ = tx.try_send(super::services::job_progress_event(call_id, update));
         }
     }
 

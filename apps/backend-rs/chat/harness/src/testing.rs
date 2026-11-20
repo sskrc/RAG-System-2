@@ -529,9 +529,9 @@ impl Seen {
 #[cfg(test)]
 #[derive(Default)]
 struct Script {
-    /// The waits told before the reply, when the request asks for them, and the
-    /// time between two of them.
-    waits: Vec<u64>,
+    /// The waits told before the reply, when the request asks for them (their
+    /// events, as AI-Router writes them), and the time between two of them.
+    waits: Vec<Value>,
     wait_every: Duration,
     /// How long it says nothing after its head, before anything else.
     silence: Duration,
@@ -592,8 +592,8 @@ impl FakeRouter {
                     // (the wait before the piece, the piece)
                     let mut chunks: Vec<(Duration, String)> = Vec::new();
                     if asks_waits && !script.waits.is_empty() {
-                        for ahead in &script.waits {
-                            chunks.push((script.wait_every, event("ai_router_wait", json!({"type": "ai_router_wait", "ahead": ahead, "done": false}))));
+                        for wait in &script.waits {
+                            chunks.push((script.wait_every, event("ai_router_wait", wait.clone())));
                         }
                         chunks.push((script.wait_every, event("ai_router_wait", json!({"type": "ai_router_wait", "ahead": 0, "done": true}))));
                     }
@@ -638,7 +638,13 @@ impl FakeRouter {
     }
 
     pub fn wait_first(&self, aheads: &[u64]) {
-        self.script.lock().unwrap().waits = aheads.to_vec();
+        self.script.lock().unwrap().waits = aheads.iter().map(|ahead| json!({"type": "ai_router_wait", "ahead": ahead, "done": false})).collect();
+    }
+
+    /// The waits told before the reply, each `(stage, ahead)`: `slot`, `queue`, or
+    /// `loading`.
+    pub fn wait_stages(&self, stages: &[(&str, u64)]) {
+        self.script.lock().unwrap().waits = stages.iter().map(|(stage, ahead)| json!({"type": "ai_router_wait", "stage": stage, "ahead": ahead, "done": false})).collect();
     }
 
     /// The waits come `every` apart.

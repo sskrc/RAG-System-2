@@ -1,9 +1,10 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { useFileUploadGlobal } from '../contexts/FileUploadContext';
 import { useUserJobs } from '../contexts/UserJobsContext';
 import { userJobOutcome } from '../contexts/jobOutcome';
 import JobMonitoringWidget from './JobMonitoringWidget';
-import { uploadJobRows, type JobRow } from './jobRows';
+import { uploadJobRows, userJobStageText, type JobRow } from './jobRows';
 
 /**
  * The signed-in app's widget: the uploads and deletes, and the jobs a user
@@ -12,6 +13,7 @@ import { uploadJobRows, type JobRow } from './jobRows';
 const AppJobMonitor: React.FC = () => {
     const uploads = useFileUploadGlobal();
     const userJobs = useUserJobs();
+    const { t } = useTranslation();
     const rows: JobRow[] = [
         ...uploadJobRows(uploads.jobs, uploads.cancelJob),
         ...userJobs.jobs.map(j => ({
@@ -21,7 +23,7 @@ const AppJobMonitor: React.FC = () => {
             name: j.kind === 'dubbing' ? j.source_name || '' : j.outputs.map((output) => output.name).join(', ') || j.source_name || '',
             progress: j.progress,
             outcome: userJobOutcome(j.state),
-            detail: j.stage ?? undefined,
+            detail: userJobStageText(j.stage, t),
             error: j.error ?? undefined,
             cancel: () => { void userJobs.cancel(j.id); },
         })),

@@ -242,7 +242,12 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
         const job = toolInfo(trace.tool, tools)?.job;
         if (!job || trace.type !== 'tool_start') return null;
         const { percent, label } = parseInlineProgress(trace.progress);
+        // A job that waits is told by its state, in these words: its turn (with how many are ahead) or its model loading.
+        const waiting = trace.progress_state === 'queued'
+            ? (trace.progress_ahead === undefined ? t('chat.progress.waitQueued') : t('chat.progress.waitQueuedAhead', { ahead: trace.progress_ahead }))
+            : trace.progress_state === 'loading' ? t('chat.progress.waitLoading') : undefined;
         const parts = [t(RUNNING_LABELS[job])];
+        if (waiting) parts.push(waiting);
         if (percent !== undefined) parts.push(`${percent}%`);
         if (label) parts.push(label);
         return (

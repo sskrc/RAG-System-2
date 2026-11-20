@@ -3104,6 +3104,9 @@
         "imageUpscaleStartFailed": "高解像度化を開始できませんでした。詳細はコンソールを確認してください。",
         "failedCount": "{{count}} 件のタスクが失敗しました",
         "jobGone": "サーバーにこのジョブがありません (再起動などで失われました)",
+        "waitQueued": "順番待ち",
+        "waitQueuedAhead": "順番待ち (前に {{ahead}} 件)",
+        "waitLoading": "モデル読み込み中",
         "cancelled": "キャンセル済み"
     },
     "logs": {

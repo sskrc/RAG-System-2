@@ -205,8 +205,8 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             case 'tool_progress': {
                 // A long tool (a transcription) saying what it is waiting on;
                 // the running card shows the latest line.
-                const { call_id: callId, message: line } = event;
-                if (callId) updateLastAssistantMessage((message) => withToolProgress(message, callId, line));
+                const { call_id: callId, message: line, state, ahead } = event;
+                if (callId) updateLastAssistantMessage((message) => withToolProgress(message, callId, line, state, ahead));
                 return;
             }
             case 'metadata': {

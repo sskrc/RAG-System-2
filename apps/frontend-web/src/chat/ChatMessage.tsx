@@ -12,7 +12,7 @@ import {
     messageHasTimelineActivity,
     presentedFilesToShow,
 } from './chatMessages';
-import { downloadStageLabel } from './chatStreamEvents';
+import { waitingLabel } from './chatStreamEvents';
 import type { JobRow } from './useJobRows';
 import MessageAttachments from './MessageAttachments';
 import PresentedFiles from './PresentedFiles';
@@ -57,15 +57,7 @@ const StreamingStatus: React.FC<{ message: Message }> = ({ message }) => {
     const { t } = useTranslation();
     const label = message.statusStage === 'transcribing'
         ? `${t('chat.stageTranscribing')}${message.statusDetail ? ` — ${message.statusDetail}` : ''}`
-        : message.statusStage === 'queue_wait'
-            ? t('chat.stageQueueWait')
-            : message.statusStage === 'slot_wait'
-                ? t('chat.stageSlotWait', { ahead: message.statusAhead ?? 0 })
-                : message.statusStage === 'model_downloading'
-                    ? downloadStageLabel(message.statusProgress, t('chat.stageModelDownloading'), formatSize)
-                    : message.statusStage === 'model_loading'
-                        ? t('chat.stageModelLoading')
-                        : t('chat.thinking.label');
+        : waitingLabel(message, t, formatSize) ?? t('chat.thinking.label');
     return <div className={styles.streamingStatus}>{label}</div>;
 };
 
@@ -146,7 +138,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                     {attachments && assistant && <MessageAttachments items={attachments} onOpenScore={onOpenScore} />}
                     <ChatMarkdown content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} />
                     {assistant && <PresentedFiles items={presentedFilesToShow(message)} onOpenPreview={onOpenPreview} />}
-                    {assistant && message.isStreaming && !messageHasTimelineActivity(message) && <StreamingStatus message={message} />}
+                    {assistant && message.isStreaming && (!messageHasTimelineActivity(message) || waitingLabel(message, t, formatSize) !== undefined) && <StreamingStatus message={message} />}
                 </div>
 
                 {assistant && answeredBy && (

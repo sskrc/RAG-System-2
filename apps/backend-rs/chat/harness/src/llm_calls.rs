@@ -12,6 +12,7 @@ use super::*;
 use ai_contract::thinking::{ThinkingAsk, ThinkingLevel, ThinkingMode};
 use llm_wire::llm::{LlmClient, ReplySink};
 use llm_wire::openai_compat as oai;
+use ai_router_client::extensions::Wait;
 
 /// The clients an LLM row is called through (`llm_wire::llm::LlmHttp`): the AI
 /// client for a server of the operator's network, the external one for a
@@ -263,6 +264,12 @@ impl StepEvents<'_> {
     async fn slot_wait(&self, ahead: Option<usize>) {
         self.send(LoopEvent::Status { stage: "slot_wait".to_string(), ahead, completed: None, total: None, detail: None }).await;
     }
+
+
+    /// The step waits for the GPU's turn, with `ahead` calls before it.
+    async fn queue_wait(&self, ahead: usize) {
+        self.send(LoopEvent::Status { stage: "queue_wait".to_string(), ahead: Some(ahead), completed: None, total: None, detail: None }).await;
+    }
 }
 
 impl ReplySink for StepEvents<'_> {
@@ -291,13 +298,19 @@ impl ReplySink for StepEvents<'_> {
 }
 
 impl RouterSink for StepEvents<'_> {
-    /// AI-Router's queue, as the screen showed the slots' own: how many are
-    /// ahead, and when the slot is had, back to the answer's status.
-    async fn waiting(&mut self, ahead: u64, done: bool) {
-        if done {
-            self.send(LoopEvent::stage("inference")).await;
-        } else {
-            self.slot_wait(Some(usize::try_from(ahead).unwrap_or(usize::MAX))).await;
+    /// What AI-Router says the step waits for, as the screen has the words for
+    /// it: `slot` is `slot_wait` and `queue` is `queue_wait` (both with how many
+    /// are ahead), `loading` is `model_loading`; when the wait is over, back to
+    /// the answer's status (`inference`), also when words have streamed already
+    /// (a later step of the same stream).
+    async fn waiting(&mut self, wait: Wait) {
+        use ai_router_client::extensions::WaitStage;
+        let ahead = usize::try_from(wait.ahead).unwrap_or(usize::MAX);
+        match (wait.done, wait.stage) {
+            (true, _) => self.send(LoopEvent::stage("inference")).await,
+            (false, WaitStage::Slot) => self.slot_wait(Some(ahead)).await,
+            (false, WaitStage::Queue) => self.queue_wait(ahead).await,
+            (false, WaitStage::Loading) => self.send(LoopEvent::stage("model_loading")).await,
         }
     }
 }
@@ -725,6 +738,27 @@ mod router_tests {
         assert_eq!(statuses, [("slot_wait".to_string(), Some(2)), ("slot_wait".to_string(), Some(0)), ("inference".to_string(), None)]);
         let first_draft = events.iter().position(|event| event["type"] == "draft_token").unwrap();
         assert!(events.iter().rposition(|event| event["type"] == "status").unwrap() < first_draft, "the waits come before the answer");
+    }
+
+    /// What AI-Router says a step waits for is the turn's status in the screen's
+    /// words: the GPU's turn is `queue_wait` (with how many are ahead), the
+    /// model's loading is `model_loading`, and each ends in `inference`
+    /// (ai-chat-move-back-c8-2026-11-20.md, wait-status-display-2026-11-20.md).
+    #[tokio::test]
+    async fn the_stages_of_the_waits_are_the_screens_statuses() {
+        let router = FakeRouter::start().await;
+        router.wait_stages(&[("slot", 1), ("queue", 3), ("queue", 0), ("loading", 0)]);
+        let chat = test_chat();
+        chat.settings.edit(|layer| layer.llm_rows = Some(router.rows(&[("row", false)], None, LeaseClass::Interactive, 4)));
+        let state = chat.context.clone();
+        let models = TurnModels::resolve(&state, Some("row")).unwrap();
+        let (reply, events) = step(&state, &models).await;
+        assert_eq!(reply.unwrap().content, "はい");
+        let statuses: Vec<(String, Option<u64>)> = events.iter().filter(|event| event["type"] == "status").map(|event| (event["stage"].as_str().unwrap().to_string(), event["ahead"].as_u64())).collect();
+        assert_eq!(
+            statuses,
+            [("slot_wait", Some(1)), ("queue_wait", Some(3)), ("queue_wait", Some(0)), ("model_loading", None), ("inference", None)].map(|(stage, ahead)| (stage.to_string(), ahead))
+        );
     }
 
     /// SE-33: a row of AI-Router's is one model to a turn, a bundle that may

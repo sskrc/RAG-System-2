@@ -13,9 +13,11 @@
 //! - who the step is for (`metadata.user_id`, R1): the chat's names of users take
 //!   any script, which the header `X-AI-End-User` (ASCII) does not, and the body's
 //!   field is read as the same name;
-//! - the wait for a slot (`X-AI-Wait-Events: 1`, R3), told as AI-Router's
-//!   `ai_router_wait` events before the reply's first piece, which the wire
-//!   hands on as events it does not read ([`Waits`]);
+//! - the waits (`X-AI-Wait-Events: 1`, R3): for a slot, for the GPU's turn, for the
+//!   model to load, told as AI-Router's `ai_router_wait` events (`stage`: `slot`,
+//!   `queue`, `loading`), which the wire hands on as events it does not read
+//!   ([`Waits`]). They come before the reply's first piece and again in a later
+//!   step of the same stream (a server tool's answer, then the step after it);
 //! - the class (`X-AI-Priority`);
 //! - the tools whose calls are drafted: the turn's (its apps say which).
 //!
@@ -69,13 +71,13 @@ pub struct RouterAsk<'a> {
 
 /// Where a step's pieces go, and the waits AI-Router tells of.
 pub trait RouterSink: ReplySink {
-    /// AI-Router's `ai_router_wait`: `ahead` calls get a slot first; `done`, the
-    /// step has its slot.
-    fn waiting(&mut self, ahead: u64, done: bool) -> impl Future<Output = ()> + Send;
+    /// AI-Router's `ai_router_wait`: what the step waits for (`wait.stage`), how
+    /// many go first (`wait.ahead`), or that this wait is over (`wait.done`).
+    fn waiting(&mut self, wait: Wait) -> impl Future<Output = ()> + Send;
 }
 
 impl RouterSink for () {
-    async fn waiting(&mut self, _: u64, _: bool) {}
+    async fn waiting(&mut self, _: Wait) {}
 }
 
 /// Why a request to AI-Router did not get an answer, without the URL a reqwest
@@ -134,44 +136,36 @@ fn said(error: &MessageError) -> String {
 }
 
 /// The step's sink as the wire fills it: AI-Router's waits are events the wire
-/// does not read, handed on in their place among the pieces. They are told
-/// before the reply's first piece: once anything else came, no event is a wait.
+/// does not read, handed on in their place among the pieces, wherever they come
+/// (AI-Router tells the waits of a later step of the same stream too: a
+/// server tool's answer, then the model's wait for the step after it).
 struct Waits<'a, S> {
     sink: &'a mut S,
-    over: bool,
 }
 
 impl<S: RouterSink> ReplySink for Waits<'_, S> {
     async fn content(&mut self, text: &str) {
-        self.over = true;
         self.sink.content(text).await;
     }
 
     async fn thinking(&mut self, text: &str) {
-        self.over = true;
         self.sink.thinking(text).await;
     }
 
     async fn tool_draft(&mut self, draft: &ToolDraft) {
-        self.over = true;
         self.sink.tool_draft(draft).await;
     }
 
     /// Said before the reply only when the row said it then (an Anthropic row
     /// behind AI-Router); the wire does not hand on AI-Router's 0.
     async fn prompt_read(&mut self, usage: ContextUsage) {
-        self.over = true;
         self.sink.prompt_read(usage).await;
     }
 
     async fn other_event(&mut self, event: &Value) {
         match Wait::of(event) {
-            Some(wait) if !self.over => self.sink.waiting(wait.ahead, wait.done).await,
-            Some(_) => {}
-            None => {
-                self.over = true;
-                self.sink.other_event(event).await;
-            }
+            Some(wait) => self.sink.waiting(wait).await,
+            None => self.sink.other_event(event).await,
         }
     }
 }
@@ -208,7 +202,7 @@ pub async fn call(
         window: ask.window,
         drafted: ask.drafted.clone(),
     };
-    let answer = ant::send_message(http, endpoint, &body, &call, &mut Waits { sink, over: false }, stop).await.map_err(|error| said(&error))?;
+    let answer = ant::send_message(http, endpoint, &body, &call, &mut Waits { sink }, stop).await.map_err(|error| said(&error))?;
     let mut reply = answer.reply;
     ant::bind_blocks(&mut reply, &body, ask.model);
     Ok(AssistantReply::from_wire(reply, ask.window))
@@ -269,31 +263,32 @@ mod tests {
     }
 
     impl RouterSink for Told {
-        async fn waiting(&mut self, ahead: u64, done: bool) {
-            self.0.push(format!("wait {ahead} {done}"));
+        async fn waiting(&mut self, wait: Wait) {
+            self.0.push(format!("wait {:?} {} {}", wait.stage, wait.ahead, wait.done));
         }
     }
 
-    /// AI-Router's waits, among the events the wire hands on, are told before
-    /// the reply's first piece and not after it; an event of a server's own
-    /// goes on to the sink as it came, and is a piece of the reply as well.
+    /// AI-Router's waits, among the events the wire hands on, are told wherever
+    /// they come: before the reply's first piece and again after it (a later
+    /// step of the same stream), each with what it waits for; an event of a
+    /// server's own goes on to the sink as it came.
     #[tokio::test]
-    async fn a_wait_is_told_only_before_the_reply() {
-        let wait = |ahead: u64, done: bool| json!({"type": "ai_router_wait", "ahead": ahead, "done": done});
+    async fn a_wait_is_told_before_the_reply_and_after_it() {
+        let wait = |stage: &str, ahead: u64, done: bool| json!({"type": "ai_router_wait", "stage": stage, "ahead": ahead, "done": done});
         let mut told = Told::default();
-        let mut waits = Waits { sink: &mut told, over: false };
-        waits.other_event(&wait(2, false)).await;
-        waits.other_event(&wait(0, true)).await;
+        let mut waits = Waits { sink: &mut told };
+        waits.other_event(&wait("slot", 2, false)).await;
+        waits.other_event(&wait("slot", 0, true)).await;
         waits.thinking("考える").await;
-        waits.other_event(&wait(1, false)).await;
+        waits.other_event(&wait("queue", 1, false)).await;
+        waits.other_event(&wait("loading", 0, false)).await;
         waits.content("はい").await;
         waits.other_event(&json!({"type": "server_note"})).await;
-        assert_eq!(told.0, ["wait 2 false", "wait 0 true", "thinking 考える", "content はい", "other server_note"]);
-
-        let mut told = Told::default();
-        let mut waits = Waits { sink: &mut told, over: false };
-        waits.other_event(&json!({"type": "server_note"})).await;
-        waits.other_event(&wait(1, false)).await;
-        assert_eq!(told.0, ["other server_note"], "no wait after another event");
+        waits.other_event(&json!({"type": "ai_router_wait", "ahead": 3, "done": false})).await;
+        assert_eq!(
+            told.0,
+            ["wait Slot 2 false", "wait Slot 0 true", "thinking 考える", "wait Queue 1 false", "wait Loading 0 false", "content はい", "other server_note", "wait Slot 3 false"],
+            "a wait with no stage is the slot's"
+        );
     }
 }

@@ -216,30 +216,56 @@ impl ai_harness::RouterSearch for RouterSide {
     }
 }
 
-/// What a job's state is said as on a tool's line (`tool_progress`): the router's
-/// stage when it names one, else the state in words, and the percent while it runs.
-pub fn job_progress_line(update: &router_jobs::Progress) -> Option<String> {
+/// What a job's state is as the `tool_progress` event of its call: the state in
+/// the screen's codes (`queued`, `loading`, `running`) and how many are ahead of a
+/// queued one, and `message`, which is only what the job says while it runs
+/// (`42%`, `42% working`): a queued or loading job says none, whatever stage the
+/// router names (its words are not the screen's).
+pub fn job_progress_event(call_id: &str, update: &router_jobs::Progress) -> serde_json::Value {
     use router_jobs::JobState;
     let stage = update.stage.as_deref().map(str::trim).filter(|stage| !stage.is_empty());
-    match update.state {
-        JobState::Queued => Some(stage.unwrap_or("待機中").to_string()),
-        JobState::Loading => Some(stage.unwrap_or("読み込み中").to_string()),
-        JobState::Running => match update.fraction.filter(|fraction| fraction.is_finite()) {
-            Some(fraction) => {
-                let percent = (fraction.clamp(0.0, 1.0) * 100.0).round() as u32;
-                Some(match stage {
-                    Some(stage) => format!("{percent}% {stage}"),
-                    None => format!("{percent}%"),
-                })
-            }
-            None => stage.map(str::to_string),
-        },
+    let (state, message) = match update.state {
+        JobState::Queued => ("queued", String::new()),
+        JobState::Loading => ("loading", String::new()),
+        JobState::Running => (
+            "running",
+            match update.fraction.filter(|fraction| fraction.is_finite()) {
+                Some(fraction) => {
+                    let percent = (fraction.clamp(0.0, 1.0) * 100.0).round() as u32;
+                    match stage {
+                        Some(stage) => format!("{percent}% {stage}"),
+                        None => format!("{percent}%"),
+                    }
+                }
+                None => stage.unwrap_or_default().to_string(),
+            },
+        ),
+    };
+    let mut event = serde_json::json!({"type": "tool_progress", "call_id": call_id, "message": message, "state": state});
+    if let Some(ahead) = update.ahead.filter(|_| update.state == JobState::Queued) {
+        event["ahead"] = serde_json::json!(ahead);
     }
+    event
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use router_jobs::{JobState, Progress};
+
+    /// A job's state reaches the screen as codes, not sentences: queued with how
+    /// many are ahead, loading, and running with what the job says of itself.
+    #[test]
+    fn a_jobs_state_is_told_to_the_screen_as_codes() {
+        let said = |state, stage: Option<&str>, fraction, ahead| job_progress_event("c1", &Progress { state, stage: stage.map(str::to_string), fraction, ahead });
+        assert_eq!(said(JobState::Queued, Some("queued"), None, Some(2)), serde_json::json!({"type": "tool_progress", "call_id": "c1", "message": "", "state": "queued", "ahead": 2}));
+        assert_eq!(said(JobState::Queued, None, None, None), serde_json::json!({"type": "tool_progress", "call_id": "c1", "message": "", "state": "queued"}), "the first, with none counted");
+        assert_eq!(said(JobState::Loading, Some("loading"), None, Some(1)), serde_json::json!({"type": "tool_progress", "call_id": "c1", "message": "", "state": "loading"}), "a loading model has no one ahead");
+        assert_eq!(said(JobState::Running, Some("生成中"), Some(0.426), None)["message"], "43% 生成中");
+        assert_eq!(said(JobState::Running, None, Some(1.0), None)["message"], "100%");
+        assert_eq!(said(JobState::Running, None, None, None)["message"], "");
+        assert_eq!(said(JobState::Running, None, Some(0.5), Some(3)).get("ahead"), None, "only a queued job counts those ahead");
+    }
 
     /// What a job that did not end well says is AI-Router's code when it is
     /// one, and the chat's own word when it is not; the router stopping is the

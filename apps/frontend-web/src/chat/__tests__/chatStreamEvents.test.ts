@@ -11,6 +11,7 @@ import {
     traceItemFromResult,
     traceItemFromStart,
     upsertSubagent,
+    waitingLabel,
     withEventFilesAndSources,
     withoutDraftOf,
     withoutDrafts,
@@ -109,6 +110,29 @@ describe('progress lines', () => {
     it('puts the latest line on the running card of that call', () => {
         const message = answering({ toolTrace: [{ type: 'tool_start', tool: 'transcribe', call_id: 'c' }, { type: 'tool_start', tool: 'x', call_id: 'd' }] });
         expect(withToolProgress(message, 'c', '30%').toolTrace?.map((trace) => trace.progress)).toEqual(['30%', undefined]);
+    });
+
+    it("keeps where a job stands on the running card: queued with how many are ahead, loading, running", () => {
+        const message = answering({ toolTrace: [{ type: 'tool_start', tool: 'generate_music', call_id: 'c' }] });
+        const queued = withToolProgress(message, 'c', '', 'queued', 2).toolTrace?.[0];
+        expect([queued?.progress_state, queued?.progress_ahead]).toEqual(['queued', 2]);
+        const running = withToolProgress(withToolProgress(message, 'c', '', 'queued', 2), 'c', '43%', 'running').toolTrace?.[0];
+        expect([running?.progress, running?.progress_state, running?.progress_ahead]).toEqual(['43%', 'running', undefined]);
+        const plain = withToolProgress(message, 'c', '30%').toolTrace?.[0];
+        expect([plain?.progress_state, plain?.progress_ahead]).toEqual([undefined, undefined]);
+    });
+
+    it('has the words for each wait of AI-Router: a slot, the GPU, the model loading or downloading', () => {
+        // The key is the answer: what a language file turns it into is its own test.
+        const t = (key: string, options?: Record<string, unknown>) => (options ? `${key} ${JSON.stringify(options)}` : key);
+        const label = (over: Partial<Message>) => waitingLabel(answering(over), t, String);
+        expect(label({ statusStage: 'slot_wait', statusAhead: 2 })).toBe('chat.stageSlotWait {"ahead":2}');
+        expect(label({ statusStage: 'queue_wait', statusAhead: 3 })).toBe('chat.stageQueueWaitAhead {"ahead":3}');
+        expect(label({ statusStage: 'queue_wait' })).toBe('chat.stageQueueWait');
+        expect(label({ statusStage: 'model_loading' })).toBe('chat.stageModelLoading');
+        expect(label({ statusStage: 'model_downloading', statusProgress: { completed: 5, total: 10 } })).toBe('chat.stageModelDownloading 50% (5 / 10)');
+        expect(label({ statusStage: 'inference' })).toBeUndefined();
+        expect(label({})).toBeUndefined();
     });
 
     it("says what the turn waits on, with a download's bytes", () => {

@@ -208,13 +208,41 @@ export const applyMetadata = (message: Message, event: EventOf<'metadata'>): Mes
     presentedFiles: mergeAppFiles(message.presentedFiles, appFilesOf(event.presented_files)),
 });
 
-/** The latest line a long tool (a transcription) reported, on its running card. */
-export const withToolProgress = (message: Message, callId: string, line: string): Message => ({
+/**
+ * The latest line a long tool (a transcription) reported, on its running card, and
+ * where its AI-Router job stands when it says so (`state`, and how many are `ahead`
+ * of a queued one): the card has the words for those.
+ */
+export const withToolProgress = (message: Message, callId: string, line: string, state?: string, ahead?: number): Message => ({
     ...message,
     toolTrace: (message.toolTrace || []).map((trace) => (
-        trace.type === 'tool_start' && trace.call_id === callId ? { ...trace, progress: line } : trace
+        trace.type === 'tool_start' && trace.call_id === callId ? { ...trace, progress: line, progress_state: state, progress_ahead: ahead } : trace
     )),
 });
+
+/**
+ * What a turn that waits on AI-Router says, in the words of the screen: the model's
+ * slot or the GPU's turn (with how many are ahead), the model loading or being
+ * downloaded. None for any other stage (`inference` is the answer itself).
+ */
+export const waitingLabel = (
+    message: Pick<Message, 'statusStage' | 'statusAhead' | 'statusProgress'>,
+    t: (key: string, options?: Record<string, unknown>) => string,
+    formatBytes: (bytes: number) => string,
+): string | undefined => {
+    switch (message.statusStage) {
+        case 'queue_wait':
+            return message.statusAhead === undefined ? t('chat.stageQueueWait') : t('chat.stageQueueWaitAhead', { ahead: message.statusAhead });
+        case 'slot_wait':
+            return t('chat.stageSlotWait', { ahead: message.statusAhead ?? 0 });
+        case 'model_loading':
+            return t('chat.stageModelLoading');
+        case 'model_downloading':
+            return downloadStageLabel(message.statusProgress, t('chat.stageModelDownloading'), formatBytes);
+        default:
+            return undefined;
+    }
+};
 
 /**
  * A file the model is writing (`tool_draft`): its card grows with the lines

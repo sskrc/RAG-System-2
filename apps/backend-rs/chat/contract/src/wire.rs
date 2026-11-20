@@ -97,10 +97,10 @@ pub enum LoopEvent {
     },
     /// What the turn waits on before its first word, or while a tool runs.
     Status {
-        /// `slot_wait`, `inference`, `model_loading`, `model_downloading`,
-        /// `transcribing`.
+        /// `slot_wait`, `queue_wait`, `inference`, `model_loading`,
+        /// `model_downloading`, `transcribing`.
         stage: String,
-        /// `slot_wait`: how many calls are ahead.
+        /// `slot_wait`, `queue_wait`: how many calls are ahead.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ahead: Option<usize>,
         /// `model_downloading`: the pulled blob's bytes.
@@ -139,9 +139,20 @@ pub enum LoopEvent {
         step: usize,
         call_id: String,
     },
-    /// A long tool (a transcription) says what it is waiting on: the running
-    /// card shows the latest line.
-    ToolProgress { call_id: String, message: String },
+    /// A long tool (a transcription, a job of AI-Router's) says what it is
+    /// waiting on: the running card shows the latest line. `state` says where an
+    /// AI-Router job stands in the words of the screen (`queued`, `loading`,
+    /// `running`) and `ahead` how many jobs are before a queued one: the screen
+    /// has the words for them, and `message` is only what the job itself says
+    /// (the percent, its stage) while it runs.
+    ToolProgress {
+        call_id: String,
+        message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ahead: Option<usize>,
+    },
     /// The app has stored this turn's rows (or named the conversation): the
     /// numbers editing a message needs, and the title it was given. Not made
     /// by the loop: an app that keeps conversations says it; AI-Router, which

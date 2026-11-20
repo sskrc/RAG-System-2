@@ -110,12 +110,12 @@ context_length: number | null, estimated?: boolean, } | { "type": "todo",
  */
 items: Array<unknown>, step: number, call_id: string, } | { "type": "status", 
 /**
- * `slot_wait`, `inference`, `model_loading`, `model_downloading`,
- * `transcribing`.
+ * `slot_wait`, `queue_wait`, `inference`, `model_loading`,
+ * `model_downloading`, `transcribing`.
  */
 stage: string, 
 /**
- * `slot_wait`: how many calls are ahead.
+ * `slot_wait`, `queue_wait`: how many calls are ahead.
  */
 ahead?: number, 
 /**
@@ -125,7 +125,16 @@ completed?: number, total?: number, detail?: string, } | { "type": "subagent_sta
 /**
  * It stopped on a card the user has to answer.
  */
-pending: boolean, duration_ms: number, step: number, call_id: string, } | { "type": "tool_progress", call_id: string, message: string, } | { "type": "session", session_id: string, user_seq?: number, assistant_seq?: number, 
+pending: boolean, duration_ms: number, step: number, call_id: string, } | { "type": "tool_progress", call_id: string, message: string, 
+/**
+ * `queued`, `loading`, `running`: where an AI-Router job stands; the screen has
+ * the words for them (`message` is what the job itself says while it runs).
+ */
+state?: string, 
+/**
+ * How many jobs are before a queued one.
+ */
+ahead?: number, } | { "type": "session", session_id: string, user_seq?: number, assistant_seq?: number, 
 /**
  * The row that answers.
  */

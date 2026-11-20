@@ -3104,6 +3104,9 @@
         "imageUpscaleStartFailed": "Failed to start upscaling. Check console for details.",
         "failedCount": "{{count}} task(s) failed",
         "jobGone": "The server no longer has this job (it may have restarted)",
+        "waitQueued": "Waiting for its turn",
+        "waitQueuedAhead": "Waiting for its turn ({{ahead}} ahead)",
+        "waitLoading": "Loading the model",
         "cancelled": "Cancelled"
     },
     "logs": {

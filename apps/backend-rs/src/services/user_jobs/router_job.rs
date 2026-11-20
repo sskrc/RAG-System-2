@@ -102,6 +102,18 @@ pub fn error_text(error: &ai_router_client::Error) -> String {
     }
 }
 
+/// The stage of a job that waits, as a code the screen has the words for
+/// (`queued`, `queued:3` with how many jobs are ahead, `loading`: the model is
+/// being loaded); none for one that runs, whose stage is the router's own word.
+/// `UserJob.stage` is the one place the contract has for it.
+pub fn wait_stage(update: &Progress) -> Option<String> {
+    match update.state {
+        JobState::Queued => Some(update.ahead.map_or_else(|| "queued".to_string(), |ahead| format!("queued:{ahead}"))),
+        JobState::Loading => Some("loading".to_string()),
+        JobState::Running => None,
+    }
+}
+
 /// What a job that failed or was cut says, for the user.
 pub fn fault_text(fault: &JobFault) -> String {
     match fault {
@@ -135,17 +147,10 @@ struct UserSink<'a, F> {
 
 impl<F: FnMut(&OutputHead) -> Option<(PathBuf, Expect)>> JobSink for UserSink<'_, F> {
     /// The work has left this app's queue before it asks (`JobRun::running`);
-    /// what the router is doing is the stage.
+    /// what the router is doing is the stage: its own word while it runs, and a
+    /// code of the screen's while it waits ([`wait_stage`]).
     fn progress(&mut self, update: &Progress) {
-        let said = update.stage.clone();
-        self.run.stage(said.unwrap_or_else(|| {
-            match update.state {
-                JobState::Queued => "queued",
-                JobState::Loading => "loading",
-                JobState::Running => "working",
-            }
-            .to_string()
-        }));
+        self.run.stage(wait_stage(update).or_else(|| update.stage.clone()).unwrap_or_else(|| "working".to_string()));
         if let Some(fraction) = update.fraction {
             self.run.progress(self.from + fraction as f32 * self.span);
         }
@@ -219,6 +224,16 @@ mod tests {
         }
         assert_eq!(failure_text("router_restarted"), "AI-Router restarted while the job was running");
         assert_eq!(failure_text("something_new"), "AI-Router's job failed (something_new)");
+    }
+
+    /// A job that waits says so in codes: queued with how many are ahead, loading.
+    #[test]
+    fn a_job_that_waits_has_a_stage_code() {
+        let waiting = |state, ahead| wait_stage(&Progress { state, stage: Some("queued".to_string()), fraction: None, ahead });
+        assert_eq!(waiting(JobState::Queued, Some(3)).as_deref(), Some("queued:3"));
+        assert_eq!(waiting(JobState::Queued, None).as_deref(), Some("queued"));
+        assert_eq!(waiting(JobState::Loading, None).as_deref(), Some("loading"));
+        assert_eq!(waiting(JobState::Running, None), None, "a running job's stage is the router's word");
     }
 
     /// A job that waits in the router's queue first still gives its outputs, and
