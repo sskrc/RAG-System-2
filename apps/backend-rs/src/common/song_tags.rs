@@ -89,6 +89,10 @@ pub fn read(extension: &str, bytes: &[u8]) -> Option<SongTags> {
     if song_text::is_mgs_extension(extension) {
         return Some(tags_of("mgs", &song_text::mgs_lines(bytes)?));
     }
+    // Any text can be named `.mdx` (Markdown + JSX): its bytes have to be an MXDRV song's.
+    if extension.trim_start_matches('.').eq_ignore_ascii_case(song_text::MDX_EXTENSION) {
+        return Some(tags_of("mdx", &song_text::mdx_lines(bytes)?));
+    }
     // Any text can be named `.muc`: its bytes have to be MML.
     if extension.trim_start_matches('.').eq_ignore_ascii_case(song_text::MUC_EXTENSION) {
         let lines = song_text::muc_lines(bytes)?;
@@ -256,6 +260,22 @@ mod tests {
         assert!(read("kss", &song).is_none() && read("vgm", &song).is_none());
         // and a PMD file under the name .mgs is not read as one
         assert!(read("mgs", LOFI3).is_none());
+    }
+
+    #[test]
+    fn an_mdx_song_has_its_title_and_markdown_with_the_name_has_none() {
+        let mut song = b"\x83e\x83X\x83g\r\n\x1a".to_vec();
+        song.push(0);
+        for _ in 0..10 {
+            song.extend_from_slice(&20u16.to_be_bytes());
+        }
+        song.extend_from_slice(&[0xf1, 0x00]);
+        let tags = read("mdx", &song).unwrap();
+        assert_eq!((tags.format, tags.title.as_str()), ("mdx", "テスト"));
+        assert_eq!(read(".MDX", &song).map(|tags| tags.title), Some("テスト".to_string()));
+        assert!(read("mdx", b"# Title\n\n<Chart />\n").is_none() && read("mdx", b"").is_none());
+        // `.bgm` has no words to read
+        assert!(read("bgm", &song).is_none());
     }
 
     #[test]

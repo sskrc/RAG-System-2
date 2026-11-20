@@ -14,26 +14,19 @@ const exclusive = [...rust.matchAll(/^\s+song\("([^"]+)"\)/gm)].map((m) => m[1])
 /** The `SHARED` rows whose row is a song: a PMD song, by its first bytes. */
 const shared = [...rust.matchAll(/SharedExt \{ ext: "([^"]+)",[^\n]*row: song\(/g)].map((m) => m[1]);
 
-/** The viewer's shared names that have no sniff on the server yet: not claimed there (MDX is Markdown + JSX too, `.bgm` is a name games gave to music of every format: the viewer sniffs MuSICA's BSAVE file by its bytes (kssSniff.ts), the server has no such row yet). */
-const NOT_YET_SNIFFED = ['bgm', 'mdx'];
-
 describe('the server knows the FM-music extensions the viewer opens', () => {
     it('reads the Rust tables (parser health)', () => {
         expect(exclusive).toContain('vgm');
         // the rows are listed in the order they were added; what is held is which there are
-        expect([...shared].sort()).toEqual(['m', 'm2', 'muc', 'mz', 'syx']);
+        expect([...shared].sort()).toEqual(['bgm', 'm', 'm2', 'mdx', 'muc', 'mz', 'syx']);
     });
 
     it('has a song row for every extension the viewer takes by its name', () => {
         expect([...exclusive].sort()).toEqual([...FILE_KIND_EXTENSIONS.fmMusic].sort());
     });
 
-    it('sniffs the shared names it can, and claims none of the others', () => {
-        expect([...shared].sort()).toEqual(FILE_KIND_EXTENSIONS.fmMusicShared.filter((ext) => !NOT_YET_SNIFFED.includes(ext)).sort());
-        for (const ext of NOT_YET_SNIFFED) {
-            expect(FILE_KIND_EXTENSIONS.fmMusicShared).toContain(ext);
-            expect(exclusive).not.toContain(ext);
-            expect(shared).not.toContain(ext);
-        }
+    it('sniffs every shared name the viewer takes', () => {
+        expect([...shared].sort()).toEqual([...FILE_KIND_EXTENSIONS.fmMusicShared].sort());
+        for (const ext of FILE_KIND_EXTENSIONS.fmMusicShared) expect(exclusive).not.toContain(ext);
     });
 });

@@ -38,7 +38,7 @@ pub const MGS_EXTENSIONS: [&str; 1] = ["mgs"];
 /// the stages that bring their engines.
 pub fn reads_text(extension: &str) -> bool {
     let extension = extension.trim_start_matches('.').to_ascii_lowercase();
-    PMD_EXTENSIONS.contains(&extension.as_str()) || MGS_EXTENSIONS.contains(&extension.as_str()) || extension == SYX_EXTENSION || extension == MUC_EXTENSION
+    PMD_EXTENSIONS.contains(&extension.as_str()) || MGS_EXTENSIONS.contains(&extension.as_str()) || extension == SYX_EXTENSION || extension == MUC_EXTENSION || extension == MDX_EXTENSION
 }
 
 /// Whether the extension is an MGS song's.
@@ -523,6 +523,211 @@ pub fn muc_lines(head: &[u8]) -> Option<SongLines> {
     Some(lines)
 }
 
+// ---------------------------------------------------------------- `.mdx`: MXDRV's song (the X68000), `.bgm`: MuSICA's (MSX)
+
+// `.mdx` is also Markdown with JSX, and `.bgm` is a name games gave to music of every format. Both are claimed only by their bytes: the same tests as
+// the page's (`mdxSniff.ts`, `kssSniff.ts` of the FM viewer), which these must agree with.
+
+/// The extension of MXDRV's songs, shared with Markdown + JSX.
+pub const MDX_EXTENSION: &str = "mdx";
+/// The first bytes the MDX sniff and the title are read from: what the preview reads. A file this long may be longer still, and then its offsets need not lie inside the bytes.
+pub const MDX_HEAD_BYTES: usize = 64 * 1024;
+/// The largest song the engine loads.
+pub const MDX_SONG_MAX: usize = 1024 * 1024;
+const MDX_TITLE_SEARCH: usize = 1024 + 3;
+const MDX_NAME_MAX: usize = 255;
+const MDX_SET_PCM8_MODE: u8 = 0xe8;
+
+/// Where an MDX song's title ends, when `head` is the start of one: the title, CR LF, 0x1a, the name of the PDX file ended by 0, then the offsets of the
+/// voices and of each track (9 tracks, 16 when the first begins with PCM8's 0xe8), big-endian 16 bits from the end of the name, in the file and not in
+/// the table of offsets itself.
+fn mdx_title_end(head: &[u8]) -> Option<usize> {
+    if head.len() < 16 || head.len() > MDX_SONG_MAX {
+        return None;
+    }
+    let limit = (head.len() - 3).min(MDX_TITLE_SEARCH);
+    let mut end = None;
+    for i in 0..limit {
+        let byte = head[i];
+        if byte == 0x00 {
+            return None;
+        }
+        if byte == 0x0d && head[i + 1] == 0x0a && head[i + 2] == 0x1a {
+            end = Some(i);
+            break;
+        }
+        if byte == 0x1a {
+            return None;
+        }
+    }
+    let end = end?;
+    let name_start = end + 3;
+    let mut at = name_start;
+    while at < head.len() && head[at] != 0x00 {
+        if head[at] < 0x20 || at - name_start >= MDX_NAME_MAX {
+            return None;
+        }
+        at += 1;
+    }
+    if at >= head.len() {
+        return None;
+    }
+    let base = at + 1;
+    if base + 4 > head.len() {
+        return None;
+    }
+    let u16_at = |offset: usize| (usize::from(head[base + offset]) << 8) | usize::from(head[base + offset + 1]);
+    let maybe_longer = head.len() >= MDX_HEAD_BYTES;
+    let room = head.len() - base;
+    let first = u16_at(2);
+    let tracks = if first < room && head[base + first] == MDX_SET_PCM8_MODE { 16 } else { 9 };
+    let table_end = 2 + 2 * tracks;
+    if base + table_end > head.len() {
+        return None;
+    }
+    let ok = |offset: usize| offset >= table_end && (maybe_longer || offset <= room);
+    if !ok(u16_at(0)) || (0..tracks).any(|track| !ok(u16_at(2 + 2 * track))) {
+        return None;
+    }
+    Some(end)
+}
+
+/// Whether the first bytes of a file are an MXDRV song's.
+pub fn looks_like_mdx(head: &[u8]) -> bool {
+    mdx_title_end(head).is_some()
+}
+
+/// An MDX song's title (Shift_JIS, as the file has it); a song with an empty title has no words. `None` for bytes that are not an MDX song.
+pub fn mdx_lines(head: &[u8]) -> Option<SongLines> {
+    let end = mdx_title_end(head)?;
+    let title = &head[..end.min(MAX_LINE_BYTES)];
+    Some(SongLines { title: (!title.is_empty()).then(|| title.to_vec()), ..SongLines::default() })
+}
+
+/// The extension of MuSICA's songs, shared with the music of every game that named it so.
+pub const BGM_EXTENSION: &str = "bgm";
+/// A BSAVE file's data is 64 KiB at most, and the 7-byte header.
+pub const BGM_SONG_MAX: usize = 7 + 65535;
+/// The first bytes the sniff reads: a song whole, and one byte more, which says that a longer file is not one.
+pub const BGM_HEAD_BYTES: usize = BGM_SONG_MAX + 1;
+
+/// Whether the first bytes of a file are a MuSICA song: libkss's `KSS_isBGMdata` (Kaens's detection), a weight for each sign and the file taken when the
+/// sum is above 0, in the same order and with the same numbers as the page's `looksLikeMusica`. The 16-bit wraps of the C are kept.
+pub fn looks_like_musica(head: &[u8]) -> bool {
+    let size = head.len() as i64;
+    if size < 7 + 1 + 17 * 2 || head[0] != 0xfe || head.len() > BGM_SONG_MAX {
+        return false;
+    }
+    // a byte, or nothing where the index is outside the file (JS `undefined`)
+    let byte = |at: i64| usize::try_from(at).ok().and_then(|at| head.get(at)).copied();
+    let u16_at = |at: i64| -> i64 {
+        if at + 1 < size {
+            i64::from(byte(at).unwrap_or(0)) | (i64::from(byte(at + 1).unwrap_or(0)) << 8)
+        } else if at < size {
+            i64::from(byte(at).unwrap_or(0))
+        } else {
+            0
+        }
+    };
+    let within = |x: i64, low: i64, high: i64| low <= x && x <= high;
+    let base = u16_at(1);
+    let sz = (8 + u16_at(3) - base) & 0xffff;
+    let max_offset = sz.min(size);
+    if base != 0 && !within(base, 0x4000, 0xff80) {
+        return false;
+    }
+    let mut p = 7 + u16_at(5) - base;
+    let mut y: i64 = 20;
+    if !within(p, 0, size) {
+        return false;
+    }
+    let mut min_offset = (p + 1 + 17 * 2) & 0xffff;
+    if sz <= min_offset || size <= min_offset {
+        return false;
+    }
+    if sz > size {
+        y -= 15;
+    } else {
+        y += 5;
+    }
+    if !within(sz, 80, 16384) {
+        y -= 10;
+    }
+    if byte(p).is_some_and(|b| b > 1) {
+        y -= 20;
+    } else {
+        y += 5;
+    }
+    if size >= 0x60 && byte(0x50) == Some(0x42) && byte(0x51) == Some(0x54) && byte(0x52) == Some(0x4f) {
+        y += 30;
+    }
+    if y <= 0 {
+        return false;
+    }
+    let mut chp: Vec<i64> = Vec::new();
+    p += 1;
+    let mut i = 0;
+    while i < 17 && y > 0 && p < max_offset {
+        let mut t = u16_at(p);
+        if t != 0 {
+            t += 7 - base;
+            if within(t, min_offset, sz - 1) {
+                y += 3;
+                chp.push(t);
+                if p + chp.len() as i64 * 4 > min_offset {
+                    min_offset = (p + chp.len() as i64 * 4) & 0xffff;
+                }
+            } else {
+                y -= 15;
+            }
+        }
+        i += 1;
+        p += 2;
+    }
+    if chp.is_empty() || y <= 0 {
+        return false;
+    }
+    let mut total_blocks = 0;
+    let mut ff_seen = false;
+    let mut c = 0;
+    while c < chp.len() && y > 0 {
+        p = chp[c];
+        let mut t = u16_at(p);
+        let mut blocks = 0;
+        while y > 0 && p < max_offset {
+            if t == 0 {
+                p += 2;
+                break;
+            }
+            t += 7 - base;
+            if within(t, min_offset, max_offset - 1) {
+                y += 10;
+                if byte(p + 2).unwrap_or(0) == 0 {
+                    y -= 10;
+                }
+                if byte(t - 1) == Some(0xff) {
+                    y += 15;
+                    ff_seen = true;
+                }
+            } else {
+                y -= 15;
+            }
+            p += 3;
+            t = u16_at(p);
+            blocks += 1;
+        }
+        total_blocks += blocks;
+        if blocks == 0 {
+            y -= 15;
+        }
+        c += 1;
+    }
+    if total_blocks > 1 && !ff_seen {
+        y -= 50;
+    }
+    p <= max_offset && y > 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -707,7 +912,7 @@ mod tests {
         let _ = (looks_like_pmd(PLAY6), pmd_lines(PLAY6));
         assert!(pmd_lines(&[]).is_none() && pmd_lines(&[0]).is_none() && pmd_lines(&[2; 100]).is_none());
         assert!(pmd_lines(&vec![0u8; PMD_SONG_MAX + 1]).is_none());
-        assert!(reads_text("M") && reads_text(".mz") && !reads_text("vgm") && !reads_text("mdx"));
+        assert!(reads_text("M") && reads_text(".mz") && !reads_text("vgm") && !reads_text("bgm") && reads_text("mdx"));
     }
 
     /// Whatever the bytes are: no panic, no unbounded result. Random songs
@@ -932,7 +1137,7 @@ mod tests {
         let mut long_single = single.clone();
         long_single.insert(100, 0);
         assert!(syx_voice_names(&long_single).is_none() && syx_voice_names(&single[..single.len() - 1]).is_none());
-        assert!(reads_text("syx") && reads_text(".SYX") && reads_text("m") && !reads_text("mdx") && !reads_text("vgm"));
+        assert!(reads_text("syx") && reads_text(".SYX") && reads_text("m") && reads_text("mdx") && !reads_text("vgm"));
     }
 
     /// Whatever the bytes are: no panic, no read past the head. Cuts of a real-shaped bank, random bytes, banks with a few bytes changed, headers at the ends.
@@ -1113,5 +1318,49 @@ mod tests {
         let long = [b"#title ".as_slice(), &vec![b'x'; 1_000_000], b"\nA t200 @1 o4 c\n"].concat();
         let _ = (looks_like_muc(&long), muc_lines(&long));
         assert!(reads_text("muc") && reads_text(".MUC") && reads_text("m") && !reads_text("mub"));
+    }
+
+    /// An MXDRV song the way `mdx-test/song-builder.mjs` lays one out: the title, CR LF, 0x1a, the PDX name and 0, then the offsets and the tracks.
+    fn mdx_song(title: &[u8], pdx: &[u8]) -> Vec<u8> {
+        let mut data = title.to_vec();
+        data.extend_from_slice(b"\r\n\x1a");
+        data.extend_from_slice(pdx);
+        data.push(0);
+        // 9 tracks: the offsets of the voices and of each track, all at the stub (`0xf1 0x00`) right after the table
+        let table = 2 + 2 * 9;
+        for _ in 0..10 {
+            data.extend_from_slice(&(table as u16).to_be_bytes());
+        }
+        data.extend_from_slice(&[0xf1, 0x00]);
+        data
+    }
+
+    #[test]
+    fn an_mdx_song_is_told_from_markdown_and_has_its_title() {
+        let song = mdx_song(b"\x83e\x83X\x83g", b"DRUMS");
+        assert!(looks_like_mdx(&song));
+        assert_eq!(mdx_lines(&song).unwrap().title.as_deref(), Some(&b"\x83e\x83X\x83g"[..]));
+        // no title: no words; the title may be there and the PDX name not
+        assert_eq!(mdx_lines(&mdx_song(b"", b"")).unwrap(), SongLines::default());
+        // Markdown with JSX, noise and a cut song are not songs
+        assert!(!looks_like_mdx(b"# Title\n\nimport { Chart } from './chart'\n\n<Chart />\n"));
+        assert!(!looks_like_mdx(b"") && mdx_lines(b"short").is_none());
+        assert!(!looks_like_mdx(&song[..song.len() - 8]));
+        // a 0x00 in the title, or a 0x1a before its end, is not a song
+        let mut bad = song.clone();
+        bad[1] = 0;
+        assert!(!looks_like_mdx(&bad));
+        // an offset that points into the table of offsets is not a song
+        let mut bad = song.clone();
+        let table_at = song.iter().position(|&byte| byte == 0).unwrap() + 1;
+        bad[table_at + 3] = 0;
+        assert!(!looks_like_mdx(&bad));
+    }
+
+    #[test]
+    fn a_musica_song_is_told_from_the_other_bgm_files() {
+        // nothing a plain text or a short file has is a song, and a file that does not begin with the BSAVE byte is not one
+        assert!(!looks_like_musica(b"") && !looks_like_musica(b"BGM: a title\n") && !looks_like_musica(&[0u8; 64]));
+        assert!(!looks_like_musica(&[0xfe; 40]) && !looks_like_musica(&vec![0xfe; BGM_HEAD_BYTES]));
     }
 }

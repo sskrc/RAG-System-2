@@ -515,9 +515,9 @@ pub struct SharedExt {
 ///   when its first message is a voice dump of a Yamaha FM synthesizer
 ///   (`song_text::looks_like_syx`, the page's `syxSniff.ts`,
 ///   fm-music-viewer-f14a-2026-11-15.md). `.mdx` (Markdown + JSX or an
-///   MXDRV song) is the viewer's too, but has no row here until its sniff is
-///   written (the stage that brings that format): a name the server cannot
-///   tell is not claimed.
+///   MXDRV song, `song_text::looks_like_mdx`) and `.bgm` (the name of MuSICA's
+///   songs and of the music of every game, `song_text::looks_like_musica`) are
+///   told by their bytes the same way (`mdxSniff.ts`, `kssSniff.ts`).
 pub const SHARED: &[SharedExt] = &[
     SharedExt { ext: "abc", head: ABC_SNIFF_BYTES, sniff: is_abc_head, row: text("abc") },
     SharedExt { ext: "m", head: crate::song_text::PMD_HEAD_BYTES, sniff: crate::song_text::looks_like_pmd, row: song("m") },
@@ -525,6 +525,8 @@ pub const SHARED: &[SharedExt] = &[
     SharedExt { ext: "mz", head: crate::song_text::PMD_HEAD_BYTES, sniff: crate::song_text::looks_like_pmd, row: song("mz") },
     SharedExt { ext: "syx", head: crate::song_text::SYX_HEAD_BYTES, sniff: crate::song_text::looks_like_syx, row: song("syx") },
     SharedExt { ext: "muc", head: crate::song_text::MUC_HEAD_BYTES, sniff: crate::song_text::looks_like_muc, row: song("muc") },
+    SharedExt { ext: "mdx", head: crate::song_text::MDX_HEAD_BYTES, sniff: crate::song_text::looks_like_mdx, row: song("mdx") },
+    SharedExt { ext: "bgm", head: crate::song_text::BGM_HEAD_BYTES, sniff: crate::song_text::looks_like_musica, row: song("bgm") },
     SharedExt { ext: "ts", head: MPEG_TS_SNIFF_BYTES, sniff: is_mpeg_ts_head, row: video("ts").convert() },
 ];
 
@@ -955,7 +957,7 @@ mod tests {
     }
 
     /// `.m`, `.m2` and `.mz`: a PMD song by its bytes, nothing by its name.
-    /// `.mdx` is not claimed at all until its sniff exists; `.syx` is a song when its first message is a voice dump.
+    /// `.mdx` and `.bgm` are songs by their bytes too (their own test below); `.syx` is a song when its first message is a voice dump.
     #[test]
     fn a_pmd_song_is_told_from_the_sources_that_share_its_extension() {
         const LOFI3: &[u8] = include_bytes!("../../../../scripts/fm-audio/pmd-test/fixtures/LOFI3.M2");
@@ -973,7 +975,7 @@ mod tests {
         assert_eq!(classify("M", LOFI3).map(|row| row.kind), Some(Kind::Song), "any case");
         // A song cut after its first 64 KiB is not one (the engine takes none).
         assert_eq!(classify("m", &vec![0u8; crate::song_text::PMD_HEAD_BYTES]), None);
-        for extension in ["mdx", "bgm", "dmf", "pmd", "pps", "imf"] {
+        for extension in ["dmf", "pmd", "pps", "imf"] {
             assert!(ext_info(extension).is_none_or(|row| row.kind != Kind::Song), "{extension}");
             assert!(ext_rows(extension).all(|row| row.kind != Kind::Song), "{extension}");
         }
@@ -989,10 +991,30 @@ mod tests {
         assert!(!may_have_thumbnail("syx") && !is_text_extension("syx"));
         assert_eq!(ext_rows("syx").filter_map(ExtInfo::av_kind).count(), 0);
         // `.muc`: MUCOM88's MML by its text, nothing by its name (the tests of song_text.rs hold the sniff).
-        // Every shared row of a song is an extension the text is read for (a PMD song's, `.syx`, `.muc`).
-        for row in SHARED.iter().map(|shared| &shared.row).filter(|row| row.kind == Kind::Song) {
+        // Every shared row of a song is an extension the text is read for (a PMD song's, `.syx`, `.muc`, `.mdx`): `.bgm` has no words in it.
+        for row in SHARED.iter().map(|shared| &shared.row).filter(|row| row.kind == Kind::Song && row.ext != "bgm") {
             assert!(crate::song_text::reads_text(row.ext), "{row:?}");
         }
+    }
+
+    /// `.mdx` and `.bgm`: a song by their bytes, nothing by their names (`song_text` holds the sniffs).
+    #[test]
+    fn an_mdx_and_a_bgm_are_songs_only_by_their_bytes() {
+        let mut mdx = b"title\r\n\x1a\0".to_vec();
+        for _ in 0..10 {
+            mdx.extend_from_slice(&20u16.to_be_bytes());
+        }
+        mdx.extend_from_slice(&[0xf1, 0x00]);
+        for extension in ["mdx", "bgm"] {
+            assert!(shared(extension).is_some() && ext_info(extension).is_none(), "{extension}");
+            assert!(!may_have_thumbnail(extension) && !is_text_extension(extension), "{extension}");
+        }
+        assert_eq!(classify("mdx", &mdx).map(|row| (row.kind, row.ext)), Some((Kind::Song, "mdx")));
+        assert_eq!(classify("MDX", &mdx).map(|row| row.kind), Some(Kind::Song));
+        assert_eq!(classify("mdx", b"# Title\n\n<Chart />\n"), None);
+        assert_eq!(classify("bgm", &mdx), None);
+        assert_eq!(head_needed("mdx"), crate::song_text::MDX_HEAD_BYTES);
+        assert_eq!(head_needed("bgm"), crate::song_text::BGM_HEAD_BYTES);
     }
 
     /// `.muc`: MUCOM88's MML by its text, nothing by its name.
