@@ -76,6 +76,25 @@ describe('EngineSession: loading', () => {
 });
 
 describe('EngineSession: the stream', () => {
+    it('gives the engine the track the person chose on the first load and on the load again that a seek back makes (the track stays with the song)', () => {
+        const { core, session, drain, events } = setup();
+        session.handle({ type: 'load', epoch: 1, song: SONG, files: [], loops: 2, track: 3 });
+        drain();
+        expect(core.calls.filter((c) => c.startsWith('load'))).toEqual(['load:track=3']);
+        // far enough along that a seek back has to load the song again
+        session.handleConsumed({ type: 'consumed', epoch: 1, frame: 0 });
+        session.handle({ type: 'seek', epoch: 2, sec: 1 });
+        drain();
+        session.handle({ type: 'seek', epoch: 3, sec: 0 });
+        drain();
+        expect(events.some((e) => e.type === 'seeked' && e.epoch === 3)).toBe(true);
+        expect(core.calls.filter((c) => c.startsWith('load'))).toEqual(['load:track=3', 'load:track=3']);
+        // a load with no track is the first track, whatever the song before had
+        session.handle({ type: 'load', epoch: 4, song: SONG, files: [], loops: 2 });
+        drain();
+        expect(core.calls.filter((c) => c.startsWith('load')).at(-1)).toBe('load');
+    });
+
     it('makes blocks that follow each other with no gap, each carrying the epoch it was made in', () => {
         const { load, blocks, session, drain, pcm } = setup();
         load(3);

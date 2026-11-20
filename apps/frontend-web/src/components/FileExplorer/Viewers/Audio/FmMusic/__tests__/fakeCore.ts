@@ -28,8 +28,8 @@ export class FakeCore implements FmEngineCore {
     #loaded = false;
     #pcm = new Int16Array(this.renderMaxFrames * 2);
 
-    load(_song: Uint8Array, _files: FmFile[], rhythmRom: Uint8Array | null | undefined, core?: FmCoreChoice): FmSongInfo {
-        this.calls.push(`load${rhythmRom === undefined ? '' : ':rom'}${core ? `:core=${core.chip ?? ''}/${core.ssg ?? ''}` : ''}`);
+    load(_song: Uint8Array, _files: FmFile[], rhythmRom: Uint8Array | null | undefined, core?: FmCoreChoice, track?: number): FmSongInfo {
+        this.calls.push(`load${rhythmRom === undefined ? '' : ':rom'}${core ? `:core=${core.chip ?? ''}/${core.ssg ?? ''}` : ''}${track === undefined ? '' : `:track=${track}`}`);
         if (core) this.core = { chip: core.chip ?? this.core.chip, ssg: core.ssg ?? (core.chip === 'libopna' ? 'libopna' : this.core.ssg) };
         if (this.failLoad) throw this.failLoad;
         this.frame = 0;

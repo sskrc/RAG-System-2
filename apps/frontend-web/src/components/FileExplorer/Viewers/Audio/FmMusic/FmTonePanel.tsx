@@ -220,7 +220,7 @@ const FmTonePanel: React.FC<FmTonePanelProps> = ({ player, engine, channels, son
             )}
             {shown?.kind === 'ssg' && <SsgTable tone={shown} />}
             {shown?.kind === 'op2' && <TwoOpTable tone={shown} />}
-            {shown === null && <p className="vw-note">{spec && (spec.group === 'rhythm' || spec.group === 'adpcm' || spec.group === 'ppz') ? t('preview.fmMusic.tone.noneForChannel', { channel: spec.label }) : t('preview.fmMusic.tone.waiting')}</p>}
+            {shown === null && <p className="vw-note">{spec && (spec.group === 'rhythm' || spec.group === 'adpcm' || spec.group === 'ppz' || spec.group === 'wave') ? t('preview.fmMusic.tone.noneForChannel', { channel: spec.label }) : t('preview.fmMusic.tone.waiting')}</p>}
 
             <div className="vw-section">{t('preview.fmMusic.tone.songTones', { count: songTones.length })}</div>
             {songTones.length === 0 ? (

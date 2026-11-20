@@ -26,6 +26,8 @@ const GROUP_INK: Readonly<Record<FmChannelGroup, GroupInk>> = {
     adpcm: { on: '#38bdf8', off: '#0c2a3a', peak: '#bae6fd' },
     ppz: { on: '#c084fc', off: '#2a1840', peak: '#e9d5ff' },
     scc: { on: '#f472b6', off: '#3a1428', peak: '#fbcfe8' },
+    // the voices of the game consoles' and computers' sound chips (GME): no family of them is told apart
+    wave: { on: '#2dd4bf', off: '#0d2f2b', peak: '#99f6e4' },
 };
 
 export const FM_PALETTE = {

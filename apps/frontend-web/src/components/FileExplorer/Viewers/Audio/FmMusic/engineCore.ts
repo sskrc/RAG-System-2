@@ -32,8 +32,9 @@ export interface FmEngineCore {
      * Loads a song, and the files it names, from the start. A load that is refused leaves no
      * song. Loading again is how the song is rewound (the driver writes into the song's own memory).
      * `core`: the chip cores this song (and the ones after) plays on; absent, what is set stays.
+     * `track`: which song of a file that holds several (counting from 0); absent, the first. An engine whose files hold one song takes no track.
      */
-    load(song: Uint8Array, files: FmFile[], rhythmRom: Uint8Array | null | undefined, core?: FmCoreChoice): FmSongInfo;
+    load(song: Uint8Array, files: FmFile[], rhythmRom: Uint8Array | null | undefined, core?: FmCoreChoice, track?: number): FmSongInfo;
     /** Stereo interleaved int16 for `frames` frames. A view into the engine's memory: valid until the next call. */
     render(frames: number): Int16Array;
     /** Moves the song on `frames` frames without making sound. */

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Minus, Pause, Play, Plus, Square } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Minus, Pause, Play, Plus, Square } from 'lucide-react';
 import { formatMediaTime } from '../../../../../utils/fileUtils';
 import type { FmPlayer, FmSnapshot } from './fmPlayer';
 import styles from './FmTransport.module.css';
@@ -18,12 +18,15 @@ interface FmTransportProps {
     onPause(): void;
     onStop(): void;
     onLoops(loops: number): void;
+    /** The tracks of a file that holds several (GME: an NSF's songs); absent: one song. `current` counts from 0. */
+    tracks?: { count: number; current: number };
+    onTrack?(track: number): void;
 }
 
 const POSITION_INTERVAL_MS = 200;
 const LOOPS_MAX = 99;
 
-const FmTransport: React.FC<FmTransportProps> = ({ player, snapshot, resuming, onPlay, onPause, onStop, onLoops }) => {
+const FmTransport: React.FC<FmTransportProps> = ({ player, snapshot, resuming, onPlay, onPause, onStop, onLoops, tracks, onTrack }) => {
     const { t } = useTranslation();
     const [position, setPosition] = useState(0);
     // while the slider is held, it shows where it is held and nothing else moves it
@@ -97,6 +100,32 @@ const FmTransport: React.FC<FmTransportProps> = ({ player, snapshot, resuming, o
                     <span>{durationSec !== null ? formatMediaTime(durationSec) : '--:--'}</span>
                 </div>
             </div>
+            {tracks && tracks.count > 1 && onTrack && (
+                <div className={styles.loops}>
+                    <span className={styles.loopsLabel}>{t('preview.fmMusic.track')}</span>
+                    <button
+                        type="button"
+                        onClick={() => onTrack(tracks.current - 1)}
+                        disabled={tracks.current <= 0}
+                        aria-label={t('preview.fmMusic.trackPrevious')}
+                        title={t('preview.fmMusic.trackPrevious')}
+                        className="ui-icon-button"
+                    >
+                        <ChevronLeft size={13} />
+                    </button>
+                    <output className={styles.loopsValue} aria-label={t('preview.fmMusic.track')}>{`${tracks.current + 1} / ${tracks.count}`}</output>
+                    <button
+                        type="button"
+                        onClick={() => onTrack(tracks.current + 1)}
+                        disabled={tracks.current >= tracks.count - 1}
+                        aria-label={t('preview.fmMusic.trackNext')}
+                        title={t('preview.fmMusic.trackNext')}
+                        className="ui-icon-button"
+                    >
+                        <ChevronRight size={13} />
+                    </button>
+                </div>
+            )}
             <div className={styles.loops}>
                 <span className={styles.loopsLabel}>{t('preview.fmMusic.loops')}</span>
                 <button

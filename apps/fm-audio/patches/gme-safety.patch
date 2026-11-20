@@ -1,0 +1,131 @@
+diff -ruN a/gme/Ay_Apu.cpp b/gme/Ay_Apu.cpp
+--- a/gme/Ay_Apu.cpp	2026-11-15 16:36:50.279247978 +0900
++++ b/gme/Ay_Apu.cpp	2026-11-15 16:36:50.289679608 +0900
+@@ -120,6 +120,9 @@
+ void Ay_Apu::write_data_( int addr, int data )
+ {
+ 	assert( (unsigned) addr < reg_count );
++	// RAG-System: the address is a register the song latched; one it never latched is not a register (regs [addr] below is a write)
++	if ( (unsigned) addr >= reg_count )
++		return;
+ 
+ 	if ( (unsigned) addr >= 14 )
+ 	{
+diff -ruN a/gme/Ay_Emu.cpp b/gme/Ay_Emu.cpp
+--- a/gme/Ay_Emu.cpp	2026-11-15 16:36:50.279425344 +0900
++++ b/gme/Ay_Emu.cpp	2026-11-15 16:36:50.289869468 +0900
+@@ -56,7 +56,10 @@
+ 	long file_size = file.end - (byte const*) file.header;
+ 	assert( (unsigned long) pos <= (unsigned long) file_size - 2 );
+ 	int offset = (int16_t) get_be16( ptr );
+-	if ( !offset || uint32_t (pos + offset) > uint32_t (file_size - min_size) )
++	// RAG-System: with a file smaller than min_size, file_size - min_size is negative and as a uint32_t it is huge: the check let any
++	// pointer by (a file of 112 bytes with a track list of 1024 bytes). Compared as signed numbers.
++	long target = pos + offset;
++	if ( !offset || target < 0 || min_size > file_size || target > file_size - min_size )
+ 		return 0;
+ 	return ptr + offset;
+ }
+@@ -172,6 +175,7 @@
+ 	memset( mem.padding1, 0xFF, sizeof mem.padding1 );
+ 	memset( mem.ram + 0x10000, 0xFF, sizeof mem.ram - 0x10000 );
+ 
++	apu_addr = 0; // RAG-System: a data write before an address latch used the last song's (or an uninitialised) one as the register
+ 	// locate data blocks
+ 	byte const* const data = get_data( file, file.tracks + track * 4 + 2, 14 );
+ 	if ( !data ) return "File data missing";
+@@ -209,6 +213,9 @@
+ 		}
+ 		check( len );
+ 		byte const* in = get_data( file, blocks, 0 ); blocks += 2;
++		// RAG-System: get_data answers 0 for a pointer of 0 or outside the file, and the copy below ran from a null pointer
++		if ( !in )
++			return "File data missing";
+ 		if ( len > uint32_t (file.end - in) )
+ 		{
+ 			set_warning( "Missing file data" );
+diff -ruN a/gme/Gb_Cpu.cpp b/gme/Gb_Cpu.cpp
+--- a/gme/Gb_Cpu.cpp	2026-11-15 16:36:50.280107497 +0900
++++ b/gme/Gb_Cpu.cpp	2026-11-15 16:36:50.290560718 +0900
+@@ -124,6 +124,9 @@
+ 
+ loop:
+ 
++	// RAG-System: pc is a 16-bit register; code that ran off the end of the address space came to code_map [9] (the map has page_count + 1 entries)
++	pc &= 0xFFFF;
++
+ 	check( (unsigned long) pc < 0x10000 );
+ 	check( (unsigned long) sp < 0x10000 );
+ 	check( (flags & ~0xF0) == 0 );
+diff -ruN a/gme/Hes_Cpu.cpp b/gme/Hes_Cpu.cpp
+--- a/gme/Hes_Cpu.cpp	2026-11-15 16:36:50.280665955 +0900
++++ b/gme/Hes_Cpu.cpp	2026-11-15 16:36:50.291199839 +0900
+@@ -135,6 +135,10 @@
+ 	s_time -= 2;
+ loop:
+ 
++	// RAG-System: pc is a 16-bit register (it is stored in r.pc, a uint16_t, when the run ends), and uint_fast16_t is wider on most
++	// platforms: code that runs off the end of the address space came to code_map [9] and beyond (the map has page_count + 1 entries)
++	pc = (uint16_t) pc;
++
+ 	#ifndef NDEBUG
+ 	{
+ 		hes_time_t correct = end_time_;
+diff -ruN a/gme/Nsf_Emu.cpp b/gme/Nsf_Emu.cpp
+--- a/gme/Nsf_Emu.cpp	2026-11-15 16:36:50.282061931 +0900
++++ b/gme/Nsf_Emu.cpp	2026-11-15 16:36:50.292626983 +0900
+@@ -59,6 +59,7 @@
+ 	fds   = 0;
+ 	mmc5  = 0;
+ 	vrc7  = 0;
++	pal_only = false; // RAG-System: read by set_tempo_ before any file was loaded (an uninitialised bool)
+ 
+ 	set_type( gme_nsf_type );
+ 	set_silence_lookahead( 6 );
+@@ -214,8 +215,13 @@
+ 		noise_type | 0, mixed_type | 1,
+ 		wave_type  | 3, wave_type  | 4, wave_type | 5,
+ 		wave_type  | 6, wave_type  | 7, wave_type | 8, wave_type | 9,
+-		wave_type  |10, wave_type  |11, wave_type |12, wave_type |13
++		wave_type  |10, wave_type  |11, wave_type |12, wave_type |13,
++		// RAG-System: a file with every expansion chip has 29 voices (count_total below); the table had 16 and Classic_Emu reads one for each voice
++		wave_type  | 1, wave_type  | 2, wave_type | 3, wave_type | 4, wave_type | 5, wave_type | 6, wave_type | 7, wave_type | 8,
++		wave_type  | 9, wave_type  |10, wave_type |11, wave_type |12, wave_type |13
+ 	};
++	blaarg_static_assert( sizeof types / sizeof types [0] >= Nes_Apu::osc_count + Nes_Namco_Apu::osc_count + Nes_Vrc6_Apu::osc_count +
++			Nes_Fme7_Apu::osc_count + Nes_Fds_Apu::osc_count + Nes_Mmc5_Apu::osc_count + Nes_Vrc7_Apu::osc_count, "a type for each voice" );
+ 	set_voice_types( types ); // common to all sound chip configurations
+ 
+ 	double adjusted_gain = gain();
+diff -ruN a/gme/Nsfe_Emu.cpp b/gme/Nsfe_Emu.cpp
+--- a/gme/Nsfe_Emu.cpp	2026-11-15 16:36:50.282152252 +0900
++++ b/gme/Nsfe_Emu.cpp	2026-11-15 16:36:50.292715802 +0900
+@@ -148,7 +148,7 @@
+ 		{
+ 			case BLARGG_4CHAR('O','F','N','I'): {
+ 				check( phase == 0 );
+-				if ( size < 8 )
++				if ( phase != 0 || size < 8 )
+ 					return "Corrupt file";
+ 
+ 				nsfe_info_t finfo;
+@@ -211,6 +211,9 @@
+ 
+ 			case BLARGG_4CHAR('A','T','A','D'): {
+ 				check( phase == 1 );
++				// RAG-System: check() is nothing in a release build. A file with no INFO chunk before DATA, or a second DATA, is not a file
++				if ( phase != 1 )
++					return "Corrupt file";
+ 				phase = 2;
+ 				if ( !nsf_emu )
+ 				{
+@@ -228,6 +231,9 @@
+ 
+ 			case BLARGG_4CHAR('D','N','E','N'):
+ 				check( phase == 2 );
++				// RAG-System: an NSFE file with NEND and no DATA loaded as a song whose NSF emulator was never loaded (an uninitialised ROM map)
++				if ( phase != 2 )
++					return "Corrupt file";
+ 				phase = 3;
+ 				break;
+ 

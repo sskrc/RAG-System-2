@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FM_PALETTE, PALETTE_GROUPS, groupInk } from '../palette';
+import { GME_CHANNELS } from '../gmeView';
 import { PMD_CHANNELS } from '../pmdView';
 import { STAGE } from '../../../Common/viewerPalette';
 
@@ -10,7 +11,7 @@ const HERE = fileURLToPath(new URL('..', import.meta.url));
 
 describe('the display\'s palette', () => {
     it('has an ink for every kind of channel a view lists, each its own', () => {
-        const groups = new Set(PMD_CHANNELS.map((spec) => spec.group));
+        const groups = new Set([...PMD_CHANNELS, ...GME_CHANNELS].map((spec) => spec.group));
         for (const group of groups) expect(PALETTE_GROUPS).toContain(group);
         const lit = PALETTE_GROUPS.map((group) => groupInk(group).on);
         expect(new Set(lit).size).toBe(lit.length);

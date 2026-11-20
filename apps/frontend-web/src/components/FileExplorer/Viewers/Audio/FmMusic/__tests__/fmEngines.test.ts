@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FILE_KIND_EXTENSIONS } from '../../../../../../utils/fileExtensions';
+import { ROM_SYSTEMS } from '../../../../../../utils/fileUtils';
 import { chooseFmEngine, claimedFmExtensions, enginesFor, FM_ENGINES, KSS_DRIVERS_BUNDLED, sharedFmExtensions, type FmEngineRow } from '../fmEngines';
 import { mdxSong, mdxTextCorpus } from './mdxSniffCorpus';
 import { pmdSong, textCorpus } from './pmdSniffCorpus';
@@ -19,9 +20,9 @@ const row = (overrides: Partial<FmEngineRow>): FmEngineRow => ({
 });
 
 describe('the FM engine registry', () => {
-    it('has the PMD, FMP, KSS, MDX, MUCOM88 MML and SysEx engines (KSS twice: MoonBlaster\'s files have a row of their own; the SysEx voices twice: one row for each machine\'s banks), and nothing else yet', () => {
+    it('has the PMD, FMP, GME, KSS, MDX, MUCOM88 MML and SysEx engines (KSS twice: MoonBlaster\'s files have a row of their own; the SysEx voices twice: one row for each machine\'s banks), and nothing else yet', () => {
         // the order is the order the engines were added in, which a test does not hold: what is held is that these rows are there and no other
-        expect(FM_ENGINES.map((engine) => engine.id).sort()).toEqual(['fmp', 'kss', 'kss-mbm', 'mdx', 'muc', 'pmd', 'syx-dx7', 'syx-tx81z']);
+        expect(FM_ENGINES.map((engine) => engine.id).sort()).toEqual(['fmp', 'gme', 'kss', 'kss-mbm', 'mdx', 'muc', 'pmd', 'syx-dx7', 'syx-tx81z']);
         const pmd = FM_ENGINES.find((engine) => engine.id === 'pmd')!;
         expect(pmd.noticesId).toBe('pmd');
         // .m2 is Macaulay2's source as much as PMD's, .mz and .m are shared too: every PMD extension is taken by the sniff
@@ -65,10 +66,10 @@ describe('the FM engine registry', () => {
         const claimed = claimedFmExtensions();
         // the logs (F5), and what other formats own (.pmd is a MikuMikuDance model, .pps a slide show)
         // (.mgs is claimed: MGSDRV is in the KSS engine. .mpk .mbm .opx .bgm are not: their drivers are not in the bundle)
-        for (const extension of ['vgm', 's98', 'mpk', 'mbm', 'opx', 'bgm', 'nsf', 'spc', 'opm', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
+        for (const extension of ['vgm', 's98', 'mpk', 'mbm', 'opx', 'bgm', 'opm', 'pmd', 'pps', 'imf', 'dmf', 'ppc', 'pvi', 'pzi', 'p86', 'pdx']) {
             expect(claimed, extension).not.toContain(extension);
         }
-        expect(claimed.sort()).toEqual(['kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'muc', 'mz', 'opi', 'ovi', 'ozi', 'syx']);
+        expect(claimed.sort()).toEqual(['ay', 'gbs', 'hes', 'kss', 'm', 'm2', 'm26', 'm86', 'mdx', 'mgs', 'muc', 'mz', 'nsf', 'nsfe', 'opi', 'ovi', 'ozi', 'sap', 'spc', 'syx']);
         expect(sharedFmExtensions().sort()).toEqual(['m', 'm2', 'mdx', 'muc', 'mz', 'syx']);
     });
 
@@ -190,6 +191,24 @@ describe('the FM engine registry', () => {
         // the engine's own limits (fmp/wrapper.c FM98_PVI_MAX, FM98_BANK_MAX)
         expect(slots[0].maxBytes).toBe(0x210 + (1 << 18));
         expect(slots[1].maxBytes).toBe(4 * 1024 * 1024);
+    });
+
+    it('gives GME\'s seven formats to the GME row without looking inside, and none of them is a ROM or a shared extension', () => {
+        const gme = FM_ENGINES.find((engine) => engine.id === 'gme');
+        expect(gme?.noticesId).toBe('gme');
+        expect(gme?.sharedExtensions).toEqual([]);
+        expect(gme?.sniff).toBeUndefined();
+        expect(gme?.companionSlots).toEqual([]);
+        expect(gme?.maxSongBytes).toBe(4 * 1024 * 1024);
+        for (const name of ['a.nsf', 'A.NSFE', 'a.hes', 'a.gbs', 'A.SPC', 'a.ay', 'a.sap']) {
+            expect(chooseFmEngine(name, new Uint8Array(0))?.id, name).toBe('gme');
+            expect(chooseFmEngine(name, textCorpus()[0].bytes)?.id, name).toBe('gme');
+        }
+        // .gbs is a Game Boy Sound file and .gb a Game Boy ROM (the emulator's): the extension is the whole of the difference, and the viewer takes only the first
+        expect(chooseFmEngine('game.gb', new Uint8Array(0))).toBeNull();
+        expect(chooseFmEngine('game.gbc', new Uint8Array(0))).toBeNull();
+        expect(Object.keys(ROM_SYSTEMS)).not.toContain('gbs');
+        for (const extension of gme?.extensions ?? []) expect(Object.keys(ROM_SYSTEMS), extension).not.toContain(extension);
     });
 });
 

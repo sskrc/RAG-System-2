@@ -71,6 +71,8 @@ export const KSS_DRIVERS_BUNDLED: Readonly<Record<KssDriverExtension, boolean>> 
 const bundledAmong = (extensions: readonly KssDriverExtension[]): string[] => extensions.filter((extension) => KSS_DRIVERS_BUNDLED[extension]);
 /** apps/fm-audio/mdx/wrapper.c FM98_PDX_MAX (the library's MDX_PDX_MAX_BYTES). */
 const PDX_MAX_BYTES = 8 * 1024 * 1024;
+/** GME's own limit (apps/fm-audio/gme/wrapper.cpp SONG_MAX): an NSF or a HES with all its banks is a megabyte or two. */
+const GME_SONG_MAX = 4 * 1024 * 1024;
 
 export const FM_ENGINES: readonly FmEngineRow[] = [
     {
@@ -180,6 +182,19 @@ export const FM_ENGINES: readonly FmEngineRow[] = [
         maxSongBytes: MUC_SONG_MAX,
         companionSlots: [],
         load: () => import('./mucEngineView').then((module) => module.default),
+    },
+    {
+        id: 'gme',
+        noticesId: 'gme',
+        // The seven formats of Game_Music_Emu have extensions of their own (the kind table checked them against ROM_SYSTEMS, whose .gb is a
+        // Game Boy ROM and not a .gbs, and against the other kinds): the row takes them without looking inside, and the engine looks at the
+        // header (libgme's gme_identify_header) and refuses what is not one of the seven.
+        extensions: ['nsf', 'nsfe', 'hes', 'gbs', 'spc', 'ay', 'sap'],
+        sharedExtensions: [],
+        maxSongBytes: GME_SONG_MAX,
+        // the files name no other file (a playlist, .m3u, is not read)
+        companionSlots: [],
+        load: () => import('./gmeEngineView').then((module) => module.default),
     },
 ];
 

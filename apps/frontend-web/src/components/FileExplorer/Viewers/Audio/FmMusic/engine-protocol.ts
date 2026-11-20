@@ -114,8 +114,10 @@ export interface FmSongInfo {
     /** The tone table of the file, one record of words each (decodePmdTone). */
     tones: Uint32Array[];
     companions: FmCompanion[];
-    /** The chip cores the song plays on. Absent for an engine that has one core only (MDX: Nuked-OPM): there is nothing to choose. */
+    /** The chip cores the song plays on. Absent for an engine that has one core only (MDX: Nuked-OPM; GME: its own cores): there is nothing to choose. */
     core?: FmCoreInfo;
+    /** The song's tracks, for a file that holds several (NSF, HES, AY, SAP, GBS: GME); `current` counts from 0. Absent: a file of one song. */
+    tracks?: { count: number; current: number };
 }
 
 export interface FmMask {
@@ -157,6 +159,8 @@ export type WorkerRequest =
           rhythmRom?: Uint8Array | null;
           /** The chip cores (absent: leave what is set). */
           core?: FmCoreChoice;
+          /** The track of a file that holds several, counting from 0 (absent: the first). A seek loads the same track again. */
+          track?: number;
           loops: number;
       }
     /** Make the song's sound start from `sec` instead (a new epoch). */

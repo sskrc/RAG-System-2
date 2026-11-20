@@ -5,7 +5,7 @@
 // this player" section reads the bundle's notices (and says it could not when it cannot, and shows a hostile file as text), the viewer
 // holds its layout in a short window and at a phone's width, and a link of one file has no neighbours.
 //
-//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,kss,mdx,syx,muc,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
+//   node scripts/fm-audio/source-probe.mjs [--run secure|plain] [--only names,fmp,gme,kss,mdx,syx,muc,rom,dotm,m2,hold,rapid,about,layout,step,share] [--shots <dir>]
 //
 // The app is the app's own Vite dev server (apps/frontend-web, its config, a cache in a temporary directory), and the API is mocked as the e2e
 // scripts mock it (apps/frontend-web/e2e/lib.mjs `mockApi`: every /api request is answered by the probe, nothing is written anywhere). The `relative`
@@ -250,6 +250,48 @@ if (want('names')) {
     // the next file: nothing of this one's files is carried over (the arrow keys step through the list)
     await close(cdp);
     check('no error in the page console through all of it', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
+  } finally { cdp.close(); }
+}
+
+// ═════════════════════════════════════════════════════ 1c. GME (F8): the seven formats open in the viewer, with the tracks and the voices a song has
+if (want('gme')) {
+  const gmeFixture = (name) => fs.readFileSync(path.join(here, 'gme-test/fixtures', name));
+  const { cdp, relative } = await page({
+    list: [
+      { name: 'GAME.NSFE', body: gmeFixture('fuzz-seed.nsfe') },
+      { name: 'SONG.SPC', body: gmeFixture('fuzz-seed.spc') },
+      { name: 'TUNE.GBS', body: gmeFixture('fuzz-seed.gbs') },
+      { name: 'NOTSONG.NSF', body: MATLAB },
+      { name: 'ROM.GB', body: MATLAB },
+    ],
+  });
+  const tracks = `${CARD}.querySelector('output[aria-label="トラック"]')?.textContent ?? null`;
+  try {
+    let state = await open(cdp, 'GAME.NSFE', { viewer: false, wait: 3000 });
+    check('an NSFE opens in the viewer with the name of the engine (GME) and the song\'s own words, and shows the tracks of the file', state.card.includes('GME') && state.card.includes('Author') && (await evaluate(cdp, tracks)) === '1 / 5', `${state.card.slice(0, 120)} | ${await evaluate(cdp, tracks)}`);
+    check('it names no file: one load, and nothing asked for next to it', (await loadsOf(cdp)).length === 1 && relative.length === 0, JSON.stringify(relative));
+    check('the tone panel is there with no table: the voices have no tones', await evaluate(cdp, `!!${CARD}.querySelector('details summary')`));
+    // the next track: the song is loaded again with it
+    await evaluate(cdp, `${CARD}.querySelector('button[aria-label="次のトラック"]').click()`);
+    await sleep(2500);
+    check('the next track loads the song again, and the screen says it is the second of five', (await loadsOf(cdp)).length === 2 && (await evaluate(cdp, tracks)) === '2 / 5', `${(await loadsOf(cdp)).length} | ${await evaluate(cdp, tracks)}`);
+    await shot(cdp, 'source-gme-nsfe');
+    await close(cdp);
+    state = await open(cdp, 'SONG.SPC', { viewer: false, wait: 3000 });
+    check('a SPC opens in the viewer, a file of one song with no track control', state.card.includes('GME') && (await evaluate(cdp, tracks)) === null, state.card.slice(0, 120));
+    await close(cdp);
+    state = await open(cdp, 'TUNE.GBS', { viewer: false, wait: 3000 });
+    check('a GBS opens in the viewer', state.card.includes('GME') && state.card.includes('Fuzz game'), state.card.slice(0, 120));
+    await close(cdp);
+    state = await open(cdp, 'NOTSONG.NSF', { viewer: false, wait: 2500 });
+    check('an .nsf that is text is not played: the engine refuses it by its header and the screen says it could not be read as a song', state.card.includes('形式として読めませんでした'), state.card.slice(0, 120));
+    await close(cdp);
+    // .gb is a Game Boy ROM: the viewer is not the one that takes it
+    await dblclick(cdp, byText('ROM.GB'));
+    await sleep(2500);
+    check('a .gb file is not the FM viewer\'s (it is a Game Boy ROM: the emulator\'s, or the text)', !(await evaluate(cdp, `!!${CARD}?.querySelector('output[aria-label="ループ"]')`)));
+    await close(cdp);
+    check('no error in the page console', cdp.errors().length === 0, cdp.errors().join(' | ').slice(0, 400));
   } finally { cdp.close(); }
 }
 

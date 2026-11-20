@@ -33,8 +33,10 @@ describe('server thumbnail extensions', () => {
         // the rows are listed in the order they were added, which this does not hold: they are compared by extension
         expect([...shared].sort((a, b) => a.ext.localeCompare(b.ext))).toEqual([
             { kind: 'text', ext: 'abc' },
+            { kind: 'song', ext: 'bgm' },
             { kind: 'song', ext: 'm' },
             { kind: 'song', ext: 'm2' },
+            { kind: 'song', ext: 'mdx' },
             { kind: 'song', ext: 'muc' },
             { kind: 'song', ext: 'mz' },
             { kind: 'song', ext: 'syx' },

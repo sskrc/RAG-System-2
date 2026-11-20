@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ShortcutProvider } from '../../../../../../shortcuts';
 import FmMusicViewer from '../FmMusicViewer';
 import { createPmdView } from '../pmdView';
+import { createGmeView } from '../gmeView';
 import { RHYTHM_ROM_SIZE } from '../rhythmRom';
 import { groupInk } from '../palette';
 import { computeStageLayout } from '../fmDraw';
@@ -12,7 +13,7 @@ import { PMD_TRACK } from '../pmdState';
 import { fakePage, BLOCK, type FakePage, type FakePageOptions } from './fakeEnvironment';
 import { pmdStateWords, toneRecord, type StateWordsInit } from './pmdViewFixtures';
 import type { FmEngineView } from '../fmView';
-import type { FmFile, FmSongInfo } from '../engine-protocol';
+import type { FmEngineMeta, FmFile, FmSongInfo } from '../engine-protocol';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -1133,5 +1134,69 @@ describe('what is said while the song loads', () => {
         const note = qa('p').find((element) => element.textContent === 'preview.fmMusic.loading')!;
         expect(note).toBeDefined();
         expect(note.className).not.toMatch(/\bvw-note\b/);
+    });
+});
+
+describe('a file that holds several songs (GME) and a song that names its voices', () => {
+    // the wrapper's layout of the state words (fmgme_layout): the page reads a block's voices by it
+    const GME_META: FmEngineMeta = {
+        id: 'gme',
+        sampleRate: 44100,
+        stateLayout: { stateWords: 304, headerWords: 16, voiceOff: 16, voiceStride: 8, voiceMax: 32, spcOff: 272, spcWords: 32, renderMax: 8192, skipMax: 220500, songMax: 4194304, poolMax: 4194304, textLines: 16, sampleRate: 44100 },
+    };
+
+    const GME_INFO: FmSongInfo = {
+        text: [sjis('Stage'), sjis('Composer'), sjis('Game'), sjis('Nintendo NES'), null, null, null, sjis('NSF'), ...Array(8).fill(null), sjis('Square 1'), sjis('Square 2')],
+        tones: [],
+        companions: [],
+        tracks: { count: 3, current: 0 },
+    };
+
+    function mountGme(options: { info?: FmSongInfo } = {}) {
+        page = fakePage({ info: options.info ?? GME_INFO, infoFor: undefined, engine: GME_META });
+        const engine = createGmeView(() => page.env);
+        act(() => root.render(<ShortcutProvider><FmMusicViewer engine={engine} song={SONG} filename="GAME.NSF" /></ShortcutProvider>));
+    }
+
+    it('shows the track and steps by buttons: each step loads the song again with the track', async () => {
+        mountGme();
+        await settle();
+        expect(page.worker().sent('load')).toHaveLength(1);
+        expect(page.worker().sent('load')[0].track).toBeUndefined();
+        expect(q('output[aria-label="preview.fmMusic.track"]')!.textContent).toBe('1 / 3');
+        expect((q('button[aria-label="preview.fmMusic.trackPrevious"]') as HTMLButtonElement).disabled).toBe(true);
+        click(q('button[aria-label="preview.fmMusic.trackNext"]')!);
+        await settle();
+        expect(page.worker().sent('load')).toHaveLength(2);
+        expect(page.worker().sent('load')[1].track).toBe(1);
+    });
+
+    it('shows no track control for a file of one song (the other engines\')', async () => {
+        mount();
+        await settle();
+        expect(q('output[aria-label="preview.fmMusic.track"]')).toBeNull();
+        mountGme({ info: { ...GME_INFO, tracks: { count: 1, current: 0 } } });
+        await settle();
+        expect(q('output[aria-label="preview.fmMusic.track"]')).toBeNull();
+    });
+
+    it('lists the voice by the name the song gives it, once it has sounded', async () => {
+        mountGme();
+        await settle();
+        const words = new Uint32Array(304);
+        words[7] = 2;
+        words[16 + 1] = 57;
+        words[16 + 2] = 1;
+        words[16 + 3] = 0xffffffff;
+        words[16 + 4] = 0xffffffff;
+        words[24 + 1] = 0xffffffff;
+        words[24 + 3] = 0xffffffff;
+        words[24 + 4] = 0xffffffff;
+        page.worker().emit({ type: 'block', epoch: page.worker().sent('load').at(-1)!.epoch, startFrame: 0, frames: BLOCK, state: words });
+        click(q('button[aria-label="preview.fmMusic.play"]') ?? q('button[aria-label="preview.play"]')!);
+        runFrames(3);
+        await settle();
+        expect(q('button[aria-label^="preview.fmMusic.mute|"][aria-label*="Square 1"]')).not.toBeNull();
+        expect(q('button[aria-label^="preview.fmMusic.mute|"][aria-label*="Square 2"]')).toBeNull();
     });
 });

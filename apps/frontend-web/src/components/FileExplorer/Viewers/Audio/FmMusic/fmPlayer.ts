@@ -255,7 +255,7 @@ export class FmPlayer {
 
     // ── what a screen does
 
-    async load(song: Uint8Array, files: FmFile[] = [], options: { rhythmRom?: Uint8Array | null; loops?: number; core?: FmCoreChoice } = {}): Promise<FmSongInfo> {
+    async load(song: Uint8Array, files: FmFile[] = [], options: { rhythmRom?: Uint8Array | null; loops?: number; core?: FmCoreChoice; track?: number } = {}): Promise<FmSongInfo> {
         if (this.#disposed) throw new FmSupersededError();
         this.#waiter?.reject(new FmSupersededError());
         this.#waiter = null;
@@ -283,7 +283,7 @@ export class FmPlayer {
         // copies: the caller keeps its buffers, and what is transferred is gone from here
         const copy = song.slice();
         const copies = files.map((file) => ({ slot: file.slot, bytes: file.bytes.slice() }));
-        this.#send({ type: 'load', epoch, song: copy, files: copies, rhythmRom: options.rhythmRom, core: options.core, loops }, [copy.buffer, ...copies.map((file) => file.bytes.buffer)]);
+        this.#send({ type: 'load', epoch, song: copy, files: copies, rhythmRom: options.rhythmRom, core: options.core, track: options.track, loops }, [copy.buffer, ...copies.map((file) => file.bytes.buffer)]);
         return result;
     }
 

@@ -91,6 +91,42 @@
       "modified": false,
       "patches": []
     },
+    "gme": {
+      "name": "Game_Music_Emu (libgme)",
+      "repo": "https://github.com/libgme/game-music-emu",
+      "commit": "9e23d10f9fd2a6a2f33b10912dd8dc7153258995",
+      "license": "LGPL-2.1-or-later AND MIT",
+      "copyright": "Copyright (C) 1991, 1999 Free Software Foundation, Inc.",
+      "license_text": "licenses/LGPL-2.1-gme.txt",
+      "modified": true,
+      "patches": [
+        "patches/gme-spc-state.patch",
+        "patches/gme-safety.patch"
+      ],
+      "provenance": {
+        "ja": [
+          "libgme のソースの各ファイルの冒頭の表示は、たとえば Snes_Spc.cpp では「Copyright (C) 2004-2007 Shay Green」、Spc_Dsp.cpp では「Copyright (C) 2007 Shay Green」、Blip_Buffer.cpp では「Copyright (C) 2003-2006 Shay Green」で、いずれも GNU Lesser General Public License の版 2.1 か、それ以降の版の条件で配るとあります。上の著作権の行は、ライセンス文 (license.txt) の冒頭の行です。",
+          "readme.txt は、ライブラリの作者を Shay Green、現在のメンテナを Vitaly Novichkov と Michael Pyne とし、ライセンスを LGPL と述べます。同じ readme.txt は、MAME の YM2612 のエミュレータを選ぶとライブラリのライセンスは GPL v2.0 以降になると述べます。この WASM は VGM と GYM を含まず、YM2612 のエミュレータをビルドに入れていません。",
+          "ext/emu2413.c と ext/emu2413.h (emu2413 v1.5.9) は同じ tarball に入っていて、NSF の拡張音源 VRC7 に使われます。ext/LICENSE は MIT ライセンス (Copyright (c) 2001-2019 Mitsutaka Okazaki) です。その許諾文は次の 3 文です。",
+          "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:",
+          "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.",
+          "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+          "libgme は SPC の IPL ROM のバイトを持たず (Snes_Spc.h に「Library does not include ROM data」とあります)、曲のファイルの RAM から鳴らします。このビルドは、LGPL の条件で配られるライブラリを静的にリンクした WASM です。RAG-System のラッパー (apps/fm-audio/gme/wrapper.cpp) とパッチ、上流のソース、ビルドの手順は、ソースの束にあり、そこから同じ WASM を作り直せます。"
+        ],
+        "en": [
+          "The notice at the top of each source file of libgme says, for example, \"Copyright (C) 2004-2007 Shay Green\" in Snes_Spc.cpp, \"Copyright (C) 2007 Shay Green\" in Spc_Dsp.cpp and \"Copyright (C) 2003-2006 Shay Green\" in Blip_Buffer.cpp, each under the terms of the GNU Lesser General Public License, version 2.1 or (at the user's option) any later version. The copyright line above is the first line of the license text (license.txt).",
+          "readme.txt names Shay Green as the author of the library and Vitaly Novichkov and Michael Pyne as the current maintainers, and states the license as the LGPL. The same readme.txt states that choosing the MAME YM2612 emulator makes the library's license GPL v2.0 or later. This WASM has no VGM or GYM and does not build a YM2612 emulator.",
+          "ext/emu2413.c and ext/emu2413.h (emu2413 v1.5.9) are in the same tarball and are used for VRC7, an expansion chip of NSF. ext/LICENSE is the MIT license (Copyright (c) 2001-2019 Mitsutaka Okazaki). Its permission text is the next three sentences.",
+          "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:",
+          "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.",
+          "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+          "libgme holds no bytes of the SPC IPL ROM (Snes_Spc.h says \"Library does not include ROM data\") and plays from the RAM in the song's file. This build is a WASM that statically links a library distributed under the LGPL. The RAG-System wrapper (apps/fm-audio/gme/wrapper.cpp), the patches, the upstream source and the build steps are in the source bundle, from which the same WASM can be built again."
+        ]
+      },
+      "provenance_engines": [
+        "gme"
+      ]
+    },
     "kmz80": {
       "name": "kmz80",
       "repo": "https://github.com/digital-sound-antiques/kmz80",
@@ -439,6 +475,16 @@
           "The README of the Open MUCOM88 repository says its source and the Windows version are published under CC BY-NC-SA 4.0. The rights in the pages of the MML reference themselves have not been confirmed. This notice is a statement of facts; it claims no permission. The authors have not been contacted."
         ]
       }
+    },
+    {
+      "id": "gme",
+      "title": "GME (Game_Music_Emu: NSF・NSFE・HES・SPC・GBS・AY・SAP)",
+      "role": "engine",
+      "license_expression": "LGPL-2.1-or-later AND MIT",
+      "upstreams": [
+        "gme"
+      ],
+      "modified": true
     }
   ]
 }

@@ -11,7 +11,7 @@ import type { FmEngineMeta, FmMask, FmSongInfo } from './engine-protocol';
 import type { FmSongText } from './fmSongText';
 
 /** What a channel is, for its colour and where it is listed. */
-export type FmChannelGroup = 'fm' | 'ssg' | 'rhythm' | 'adpcm' | 'ppz' | 'scc';
+export type FmChannelGroup = 'fm' | 'ssg' | 'rhythm' | 'adpcm' | 'ppz' | 'scc' | 'wave';
 
 export interface FmChannelSpec {
     id: string;
@@ -172,4 +172,6 @@ export interface FmEngineView {
     songTones(info: FmSongInfo): FmFourOpTone[];
     /** Which channels sound with tone `number` now. */
     channelsUsingTone(frame: FmFrameView, number: number): string[];
+    /** The names the song's file gives its channels, by channel id, where they differ from song to song (GME's voices: `Square 1`, `Triangle`). Absent: the specs' labels. */
+    channelLabels?(info: FmSongInfo): Readonly<Record<string, string>>;
 }

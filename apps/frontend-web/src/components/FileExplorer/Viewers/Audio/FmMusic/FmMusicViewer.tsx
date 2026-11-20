@@ -87,9 +87,12 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
     // a song of its own: what was chosen for the last one is not carried to it
     const [songSeen, setSongSeen] = useState<{ song: Uint8Array; engine: FmEngineView } | null>(null);
     const [songKey, setSongKey] = useState(0);
+    // the track of a file that holds several (GME), the person's; absent: the first
+    const [track, setTrack] = useState<number | undefined>(undefined);
     if (songSeen === null || songSeen.song !== song || songSeen.engine !== engine) {
         setSongSeen({ song, engine });
         if (songSeen !== null) {
+            setTrack(undefined);
             setSongKey(songKey + 1);
             setMix(NO_MIX);
             setFocus({ kind: 'channel', id: engine.channels[0]?.id ?? '' });
@@ -103,16 +106,21 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
         // not before the rhythm image is known: the engine takes it when the song is loaded. What is given is an image or `null`,
         // never `undefined` (it would keep the last song's) and never an empty array (it would take the image away).
         if (!player || !rhythm) return;
-        player.load(song, files, engine.features.rhythmRom ? { rhythmRom: rhythm.rom } : {}).catch((error: unknown) => {
+        player.load(song, files, { ...(engine.features.rhythmRom ? { rhythmRom: rhythm.rom } : {}), ...(track === undefined ? {} : { track }) }).catch((error: unknown) => {
             if (error instanceof FmSupersededError) return;
             // any other refusal is in the player's snapshot (`error`), which the notices show
         });
-    }, [player, song, files, engine, rhythm]);
+    }, [player, song, files, engine, rhythm, track]);
 
-    const channels = useMemo(() => listedChannels(engine.channels, used), [engine, used]);
+    const info = snapshot?.info ?? null;
+    // a song may name its own channels (GME's voices); the specs are the engine's, so a copy with the song's label is what is listed
+    const labels = useMemo(() => (info ? engine.channelLabels?.(info) ?? null : null), [engine, info]);
+    const channels = useMemo(
+        () => listedChannels(engine.channels, used).map((spec) => (labels?.[spec.id] ? { ...spec, label: labels[spec.id] } : spec)),
+        [engine, used, labels],
+    );
     const allMuteIds = useMemo(() => muteIdsOf(engine.channels), [engine]);
     const silenced = useMemo(() => silencedIds(allMuteIds, mix), [allMuteIds, mix]);
-    const info = snapshot?.info ?? null;
 
     // the caller is told what the song names, once the engine has said it
     useEffect(() => {
@@ -234,6 +242,8 @@ const FmMusicViewer: React.FC<FmMusicViewerProps> = ({ engine, song, filename, f
                 onPause={onPause}
                 onStop={onStop}
                 onLoops={(loops) => player.setLoops(loops)}
+                tracks={info?.tracks}
+                onTrack={(next) => setTrack(next)}
             />
             <div className={styles.body}>
                 <div className={styles.main}>

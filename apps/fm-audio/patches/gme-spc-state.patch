@@ -1,0 +1,27 @@
+diff -ru a/gme/Snes_Spc.h b/gme/Snes_Spc.h
+--- a/gme/Snes_Spc.h	2026-11-15 16:16:06.267878058 +0900
++++ b/gme/Snes_Spc.h	2026-11-15 16:16:06.273998908 +0900
+@@ -121,6 +121,9 @@
+ 
+ 	uint8_t* smp_ram() { return m.ram.ram; }
+ 
++	// The DSP, to read its registers (RAG-System: the viewer draws the voices)
++	Spc_Dsp const& dsp_state() const { return dsp; }
++
+ 	void run_until( time_t t ) { run_until_( t ); }
+ public:
+ 	BLARGG_DISABLE_NOTHROW
+diff -ru a/gme/Spc_Emu.h b/gme/Spc_Emu.h
+--- a/gme/Spc_Emu.h	2026-11-15 16:16:06.268131880 +0900
++++ b/gme/Spc_Emu.h	2026-11-15 16:16:06.274227492 +0900
+@@ -44,6 +44,10 @@
+ 	// Prevents channels and global volumes from being phase-negated
+ 	void disable_surround( bool disable = true );
+ 
++	// The SPC700 and DSP behind the emulator, to read the voices' registers and the RAM (RAG-System: the viewer draws them)
++	Snes_Spc const& snes_spc() const { return apu; }
++	Snes_Spc& snes_spc_mut() { return apu; }
++
+ 	static gme_type_t static_type() { return gme_spc_type; }
+ 
+ public:

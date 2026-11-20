@@ -60,6 +60,8 @@ interface Song {
     files: FmFile[];
     rhythmRom: Uint8Array | null | undefined;
     core: FmCoreChoice | undefined;
+    /** The track the person chose (absent: the first); a load again for a seek loads the same. */
+    track: number | undefined;
 }
 
 export class EngineSession {
@@ -109,7 +111,7 @@ export class EngineSession {
         switch (request.type) {
             case 'load':
                 this.#epoch = request.epoch;
-                this.#song = { bytes: request.song, files: request.files, rhythmRom: request.rhythmRom, core: request.core };
+                this.#song = { bytes: request.song, files: request.files, rhythmRom: request.rhythmRom, core: request.core, track: request.track };
                 this.#loops = clampLoops(request.loops);
                 this.#loaded = false;
                 this.#failed = false;
@@ -221,7 +223,7 @@ export class EngineSession {
             this.#job = null;
             return;
         }
-        const info = this.#core.load(song.bytes, song.files, song.rhythmRom, song.core);
+        const info = this.#core.load(song.bytes, song.files, song.rhythmRom, song.core, song.track);
         // The rhythm ROM and the cores stay in the engine for the songs after this one; only the first load says them.
         song.rhythmRom = undefined;
         song.core = undefined;
@@ -240,7 +242,7 @@ export class EngineSession {
         }
         // The driver writes into the song's own memory: going back is loading again.
         if (this.#frame > job.target) {
-            this.#core.load(song.bytes, song.files, undefined);
+            this.#core.load(song.bytes, song.files, undefined, undefined, song.track);
             this.#frame = 0;
         }
         const step = Math.min(this.#tuning.skipStepFrames, job.target - this.#frame);

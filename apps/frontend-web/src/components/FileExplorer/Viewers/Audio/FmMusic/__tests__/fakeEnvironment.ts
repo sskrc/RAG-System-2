@@ -83,6 +83,8 @@ export interface FakePageOptions {
     autoLoad?: boolean;
     /** Make the audio output fail with this message. */
     outputFails?: string;
+    /** What the engine says it is (default: PMD's): its state layout is how the page reads a block's words. */
+    engine?: FmEngineMeta;
 }
 
 export function fakePage(options: FakePageOptions = {}): FakePage {
@@ -90,7 +92,7 @@ export function fakePage(options: FakePageOptions = {}): FakePage {
     const outputs: CountingOutput[] = [];
     const time = { now: 0 };
     const script = {
-        engine: PMD_TEST_META,
+        engine: options.engine ?? PMD_TEST_META,
         info: options.info ?? { text: [], tones: [], companions: [], core: { chip: 'ymfm', ssg: 'libopna' } },
         infoFor: options.infoFor,
         measure: options.measure ?? { result: 'loops' as const, frames: 20 * RATE, loopFrame: 5 * RATE },
