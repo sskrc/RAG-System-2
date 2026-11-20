@@ -1,7 +1,8 @@
 //! Reading a text aloud (`services::speech`): the text goes in, the sound
-//! comes back as one WAV that is kept nowhere, and the voices and credits of
-//! the engine are told to the screens. The engine's place is never in an
-//! answer (SR-51).
+//! comes back as a WAV that is handed on as AI-Router makes it and kept nowhere
+//! (ai-chat-move-back-c10 `audio-streaming-ui-2026-11-20.md`), and the voices and
+//! credits of the engine are told to the screens. The engine's place is never in
+//! an answer (SR-51).
 
 use crate::api::error::AppError;
 use crate::api::ApiState;
@@ -28,16 +29,29 @@ pub struct SpeakRequest {
     pub speed: f32,
 }
 
-/// `POST /ai/speech` `{text, voice, speed}` → `audio/wav`.
+/// `POST /ai/speech` `{text, voice, speed}` → `audio/wav`, as a body that goes on while
+/// AI-Router makes the sound (a WAV whose length fields may say `0xFFFFFFFF`: it has no
+/// length when it begins). Refused, it is a status before any sound; a reading that breaks
+/// off after that ends the body in an error.
 pub async fn speak(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     Json(request): Json<SpeakRequest>,
 ) -> Response {
+    use futures::StreamExt;
     let input = SpeechInput { text: request.text, voice: request.voice, speed: request.speed };
-    match state.speech.speak(&state, uid, &input).await {
-        // Played once; nothing of it is kept, here or in the browser's cache.
-        Ok(sound) => ([("Content-Type", "audio/wav"), ("Cache-Control", "no-store")], sound).into_response(),
+    match state.speech.speak_stream(&state, uid, &input).await {
+        // Played once; nothing of it is kept, here or in the browser's cache. A proxy in front
+        // is told not to hold the sound back (`X-Accel-Buffering`).
+        Ok(stream) => {
+            let body = tokio_stream::wrappers::ReceiverStream::new(stream.pieces).map(|piece| piece.map_err(|_| std::io::Error::other("the reading broke off")));
+            Response::builder()
+                .header("Content-Type", stream.content_type)
+                .header("Cache-Control", "no-store")
+                .header("X-Accel-Buffering", "no")
+                .body(axum::body::Body::from_stream(body))
+                .unwrap_or_else(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "the response could not be built").into_response())
+        }
         Err(error) => refusal(error).into_response(),
     }
 }

@@ -1,5 +1,6 @@
 import { SpeechError } from './speechError';
 import type { SpeechFailure } from './speechError';
+import type { PcmStreaming, StreamedSound } from './pcmStream';
 
 // The one player of spoken text (chat-features-2026-10-22.md F): a reading
 // is a list of pieces, each made into sound as the one before it plays, so
@@ -7,6 +8,13 @@ import type { SpeechFailure } from './speechError';
 // reading stops the one going, so two never sound at once, and a piece is
 // never made while the one before it is still being made (the server takes
 // one reading of a user's at a time).
+//
+// Where the browser can play a sound as it arrives (`PlayerDeps.stream`) a piece
+// sounds from its first bytes and the next is asked for when the bytes of this one
+// are all here, not when it has been played (the server lets the user ask for the
+// next the moment it has let go of this one); elsewhere a piece is made whole
+// and played from a file, as it always was (ai-chat-move-back-c10
+// `audio-streaming-ui-2026-11-20.md`).
 
 export type PlayerStatus = 'idle' | 'loading' | 'playing';
 
@@ -32,6 +40,11 @@ export interface PlayerDeps {
     synthesize(text: string, voice: string, speed: number, signal: AbortSignal): Promise<Blob>;
     /** The sound of a piece, and the way to let go of what it holds. */
     open(blob: Blob): { playback: Playback; release: () => void };
+    /**
+     * Where the browser can play a piece as it arrives (fetch streams and Web Audio): the pieces
+     * are begun and sounded by it, and `synthesize` and `open` are for where it is not.
+     */
+    stream?: PcmStreaming;
 }
 
 export interface Reading {
@@ -91,6 +104,9 @@ export class AudioPlayer {
         this.current = mine;
         const { signal } = mine.controller;
         this.set({ status: 'loading', owner: reading.owner, failure: null, failedOwner: null });
+        // Said at once, in the click that asked: an output is made ready by a gesture.
+        const streaming = this.deps.stream?.ready() ? this.deps.stream : null;
+        if (streaming) return this.readStreamed(reading, mine, streaming);
         const make = (index: number) => {
             const made = this.deps.synthesize(reading.segments[index], reading.voice, reading.speed, signal);
             // Looked at when its turn comes; a stop must not leave it unhandled.
@@ -109,6 +125,49 @@ export class AudioPlayer {
             }
         } catch (error) {
             if (signal.aborted) return;
+            this.set({ failure: error instanceof SpeechError ? error.failure : 'failed', failedOwner: reading.owner });
+        } finally {
+            if (this.current === mine) {
+                this.current = null;
+                this.set({ status: 'idle', owner: null });
+            }
+        }
+    }
+
+    /**
+     * The pieces as they arrive. A piece is begun (its request made, its sound scheduled on the output's
+     * clock as it comes), and the next is begun when this one's bytes are all here: while this one still
+     * plays, and never while it is still being made (the server takes one reading of a user's at a time).
+     */
+    private async readStreamed(reading: Reading, mine: Run, streaming: PcmStreaming): Promise<void> {
+        const { signal } = mine.controller;
+        const begun: StreamedSound[] = [];
+        mine.stopPlayback = () => begun.forEach((sound) => sound.stop());
+        const begin = (index: number) => {
+            const sound = streaming.begin(reading.segments[index], reading.voice, reading.speed, signal);
+            // Looked at when its turn comes; a stop must not leave them unhandled.
+            sound.received.catch(() => undefined);
+            sound.started.catch(() => undefined);
+            sound.ended.catch(() => undefined);
+            begun.push(sound);
+            void sound.started.then(() => {
+                if (!signal.aborted) this.set({ status: 'playing', owner: reading.owner });
+            });
+            return sound;
+        };
+        try {
+            let current = begin(0);
+            for (let index = 0; index < reading.segments.length; index++) {
+                const piece = current;
+                await piece.received;
+                if (signal.aborted) return;
+                if (index + 1 < reading.segments.length) current = begin(index + 1);
+                await piece.ended;
+                if (signal.aborted) return;
+            }
+        } catch (error) {
+            if (signal.aborted) return;
+            begun.forEach((sound) => sound.stop());
             this.set({ failure: error instanceof SpeechError ? error.failure : 'failed', failedOwner: reading.owner });
         } finally {
             if (this.current === mine) {

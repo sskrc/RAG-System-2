@@ -2,16 +2,17 @@
 //! turned into words for the box (chat-media-input-2026-10-24.md, G1).
 //!
 //! Unlike an upload (`uploads.rs`), nothing is staged and nothing waits to be
-//! polled: the recording comes in the request, is cut to a 16 kHz mono FLAC
+//! polled: the recording comes in the request, is cut to a 16 kHz mono WAV
 //! by ffmpeg (the only thing here that reads the browser's container), goes
 //! to AI-Router's transcription (class `interactive`: the router puts it
 //! before the index and loads whisper's model when it must), and the words
-//! come back in the reply. The audio is never kept: the scratch file is
-//! removed however the request ends.
+//! come back as AI-Router hears them (`transcribe_stream`: a window at a time
+//! for a recording of 15 seconds or more, all at once for a shorter one). The
+//! audio is never kept: the scratch file is removed however the request ends.
 
 use super::*;
 use crate::common::arbiter::media::MediaJobClass;
-use crate::common::transcription::extract_audio_for_transcription;
+use crate::common::transcription::extract_audio_wav_for_transcription;
 use ai_router_client::services::Upload;
 use ai_router_client::CallOptions;
 
@@ -55,8 +56,28 @@ pub(super) fn voice_input_available(state: &ServerChat) -> bool {
     state.settings.current().whisper_transcription_enabled && state.liveness.router().serves(ai_contract::ai_services::ServiceKind::Whisper)
 }
 
-/// The words of one recording of `uid`.
-pub(crate) async fn transcribe_voice(state: &ServerChat, uid: u32, recording: Vec<u8>) -> Result<VoiceTranscript, VoiceRefusal> {
+/// What a recording says as it is heard: words as they come (`Delta`: a window of a long recording, or
+/// all of a short one at once), then the whole (`Done`).
+#[derive(Debug)]
+pub(crate) enum VoiceEvent {
+    Delta(String),
+    Done(VoiceTranscript),
+}
+
+/// The words of a recording, in the order they are heard. A broken off transcription ends in an `Err`
+/// (what the user is told, never AI-Router's address).
+pub(crate) type VoiceEvents = tokio::sync::mpsc::Receiver<Result<VoiceEvent, String>>;
+
+/// The words of one recording of `uid`, handed on as AI-Router hears them
+/// (`transcribe_stream`, ai-chat-move-back-c10 `audio-streaming-ui-2026-11-20.md`).
+///
+/// The recording is cut by ffmpeg to a 16 kHz mono PCM WAV (the one sound AI-Router hears window by
+/// window: a recording of 15 seconds or more has its words come as they are heard, a shorter one has them
+/// at once, in one `Delta`), and everything that may be refused is, as a status, before the first event:
+/// the limits, the router's refusal (its first event is pulled here). The user's one recording at a time
+/// lasts until the words end.
+pub(crate) async fn transcribe_stream(state: &ServerChat, uid: u32, recording: Vec<u8>) -> Result<VoiceEvents, VoiceRefusal> {
+    use futures::StreamExt;
     if recording.is_empty() {
         return Err(VoiceRefusal::BadRequest("the recording is empty".to_string()));
     }
@@ -66,15 +87,15 @@ pub(crate) async fn transcribe_voice(state: &ServerChat, uid: u32, recording: Ve
     if !voice_input_available(state) {
         return Err(VoiceRefusal::Unavailable("voice input is not available".to_string()));
     }
-    let Some(_one_at_a_time) = state.chat.voice_inputs.running.try_lock(uid) else {
+    let Some(one_at_a_time) = state.chat.voice_inputs.running.try_lock(uid) else {
         return Err(VoiceRefusal::Busy("the last recording is still being transcribed".to_string()));
     };
 
     // The browser's container (webm, ogg, mp4) is read by ffmpeg only, and
-    // what whisper gets is the FLAC it makes. Both files go with this scope.
+    // what whisper gets is the WAV it makes. Both files go with this scope.
     let id = Uuid::new_v4().simple().to_string();
     let raw = crate::common::scratch::ScratchPath::new(std::env::temp_dir().join(format!("rag-voice-{id}.in")));
-    let flac = crate::common::scratch::ScratchPath::new(std::env::temp_dir().join(format!("rag-voice-{id}.flac")));
+    let wav = crate::common::scratch::ScratchPath::new(std::env::temp_dir().join(format!("rag-voice-{id}.wav")));
     // The user's voice, in a directory every account of the machine may
     // list: for its owner alone, and never over a file or a link already
     // there.
@@ -86,33 +107,70 @@ pub(crate) async fn transcribe_voice(state: &ServerChat, uid: u32, recording: Ve
     };
     written.await.map_err(|error| VoiceRefusal::Failed(error.to_string()))?;
     drop(recording);
-    extract_audio_for_transcription(raw.path(), flac.path(), Some((0.0, EXTRACT_SECONDS)), MediaJobClass::ConvertMedia)
+    extract_audio_wav_for_transcription(raw.path(), wav.path(), Some((0.0, EXTRACT_SECONDS)), MediaJobClass::ConvertMedia)
         .await
         .map_err(|_| VoiceRefusal::BadRequest("the recording could not be read as audio".to_string()))?;
     drop(raw);
     // A browser's recording has no length in its header, so the length is
-    // the FLAC's: more than the limit means the recording was.
-    let seconds = crate::common::media_probe::probe_media(flac.path()).await.and_then(|probe| probe.duration).unwrap_or(0.0);
+    // the WAV's: more than the limit means the recording was.
+    let seconds = crate::common::media_probe::probe_media(wav.path()).await.and_then(|probe| probe.duration).unwrap_or(0.0);
     if seconds > MAX_VOICE_SECONDS + 0.5 {
         return Err(VoiceRefusal::TooLong(format!("a recording is at most {MAX_VOICE_SECONDS} seconds")));
     }
-    let audio = tokio::fs::read(flac.path()).await.map_err(|error| VoiceRefusal::Failed(error.to_string()))?;
-    drop(flac);
+    let audio = tokio::fs::read(wav.path()).await.map_err(|error| VoiceRefusal::Failed(error.to_string()))?;
+    drop(wav);
 
     // The router puts it before the index (`interactive`), the call naming this user
     // (`X-AI-End-User`), and whisper's model is its to load.
     let router = super::router_user::router_line(state, uid).map_err(VoiceRefusal::Failed)?;
     let started = Instant::now();
-    let result = router.transcribe(Upload::bytes("voice.flac", audio), None, &CallOptions::class(ai_router_client::LeaseClass::Interactive)).await;
-    tracing::info!(uid, audio_seconds = seconds, elapsed_ms = started.elapsed().as_millis() as u64, ok = result.is_ok(), "voice input transcribed");
-    let result = result.map_err(|error| {
+    let mut heard = router.transcribe_stream(Upload::bytes("voice.wav", audio), None, &CallOptions::class(ai_router_client::LeaseClass::Interactive));
+    let trouble = |error: &ai_router_client::Error| {
         if error.is_temporary() || matches!(error.code(), Some("busy" | "model_busy" | "rows_busy" | "model_down")) {
-            VoiceRefusal::RouterBusy(super::router_user::router_trouble(&error))
+            VoiceRefusal::RouterBusy(super::router_user::router_trouble(error))
         } else {
-            VoiceRefusal::Failed(super::router_user::router_trouble(&error))
+            VoiceRefusal::Failed(super::router_user::router_trouble(error))
         }
-    })?;
-    Ok(VoiceTranscript { text: result.text.trim().to_string(), language: result.language.unwrap_or_default() })
+    };
+    // What the router refuses before it hears anything is the first event.
+    let first = match heard.next().await {
+        Some(Ok(event)) => event,
+        Some(Err(error)) => {
+            tracing::info!(uid, audio_seconds = seconds, elapsed_ms = started.elapsed().as_millis() as u64, ok = false, "voice input transcribed");
+            return Err(trouble(&error));
+        }
+        None => return Err(VoiceRefusal::Failed("AI-Router did not transcribe the recording".to_string())),
+    };
+    let (tx, rx) = tokio::sync::mpsc::channel(16);
+    tokio::spawn(async move {
+        // The user's one recording at a time lasts as long as the words come.
+        let _one_at_a_time = one_at_a_time;
+        let mut next = Some(Ok(first));
+        let mut ok = false;
+        while let Some(event) = next.take() {
+            let event = match event {
+                Ok(ai_router_client::services::TranscriptEvent::Delta(text)) => Ok(VoiceEvent::Delta(text)),
+                Ok(ai_router_client::services::TranscriptEvent::Done(done)) => {
+                    ok = true;
+                    Ok(VoiceEvent::Done(VoiceTranscript { text: done.text.trim().to_string(), language: done.language.unwrap_or_default() }))
+                }
+                Err(error) => Err(super::router_user::router_trouble(&error)),
+            };
+            let over = ok || event.is_err();
+            if tx.send(event).await.is_err() {
+                break;
+            }
+            if over {
+                break;
+            }
+            tokio::select! {
+                _ = tx.closed() => break,
+                more = heard.next() => next = more,
+            }
+        }
+        tracing::info!(uid, audio_seconds = seconds, elapsed_ms = started.elapsed().as_millis() as u64, ok, "voice input transcribed");
+    });
+    Ok(rx)
 }
 
 #[cfg(test)]
@@ -152,6 +210,24 @@ mod tests {
         state
     }
 
+    /// The words of a recording: what came as it was heard, and the whole. What the router said of a
+    /// transcription that broke off is a `Failed`.
+    async fn heard(state: &ServerChat, uid: u32, recording: Vec<u8>) -> Result<(Vec<String>, VoiceTranscript), VoiceRefusal> {
+        let mut events = transcribe_stream(state, uid, recording).await?;
+        let mut deltas = Vec::new();
+        while let Some(event) = events.recv().await {
+            match event.map_err(VoiceRefusal::Failed)? {
+                VoiceEvent::Delta(text) => deltas.push(text),
+                VoiceEvent::Done(done) => return Ok((deltas, done)),
+            }
+        }
+        Err(VoiceRefusal::Failed("the words ended before they were whole".to_string()))
+    }
+
+    async fn transcribe_voice(state: &ServerChat, uid: u32, recording: Vec<u8>) -> Result<VoiceTranscript, VoiceRefusal> {
+        Ok(heard(state, uid, recording).await?.1)
+    }
+
     /// The tests that make recordings, one after the other: one counts
     /// the scratch files the others would be making.
     static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -176,6 +252,41 @@ mod tests {
         // this module write none: they are refused before a file is made).
         assert!(transcribe_voice(&state, 1000, webm(65.0)).await.is_err());
         assert!(transcribe_voice(&state, 1000, b"not a recording at all".to_vec()).await.is_err());
+        assert_eq!(scratch_files(), 0, "no audio is left behind");
+    }
+
+    /// The recording is sent to the router as a 16 kHz mono PCM WAV (the sound it hears window by window),
+    /// and the words are handed on as they come: each window as a `Delta`, then the whole. The user's one
+    /// recording at a time lasts until the last of them.
+    #[tokio::test]
+    async fn the_words_are_handed_on_as_they_are_heard() {
+        let _alone = SERIAL.lock().await;
+        if !crate::common::converter::installed("ffmpeg") {
+            crate::common::converter::skipped("no ffmpeg");
+            return;
+        }
+        let fake = FakeRouter::start().await;
+        fake.script.lock().transcript_windows = vec!["こんにちは".to_string(), "世界".to_string()];
+        let state = chat_with_router(&fake, &[("whisper", "whisper", None)]);
+        let (deltas, whole) = heard(&state, 1000, webm(2.0)).await.unwrap();
+        assert_eq!(deltas, ["こんにちは", "世界"]);
+        assert_eq!(whole.text, "こんにちは世界");
+        let asked = fake.asked("transcribe");
+        assert_eq!((asked.len(), asked[0].class.as_deref()), (1, Some("interactive")));
+        assert_eq!(fake.script.lock().heard_wav, Some(true), "a PCM WAV, which the router hears window by window");
+        assert_eq!(fake.script.lock().streamed, Some(true), "and asked for as a stream");
+        // A transcription that breaks off is told in words, after the words that came.
+        fake.script.lock().break_off = true;
+        let mut events = transcribe_stream(&state, 1000, webm(2.0)).await.unwrap();
+        assert!(matches!(events.recv().await, Some(Ok(VoiceEvent::Delta(_)))));
+        let mut last = None;
+        while let Some(event) = events.recv().await {
+            last = Some(event);
+        }
+        assert!(matches!(last, Some(Err(_))), "{last:?}");
+        // And the user may record again.
+        fake.script.lock().break_off = false;
+        assert!(transcribe_voice(&state, 1000, webm(1.0)).await.is_ok());
         assert_eq!(scratch_files(), 0, "no audio is left behind");
     }
 

@@ -163,3 +163,130 @@ describe('the player', () => {
         expect(player.getState().status).toBe('idle');
     });
 });
+
+describe('the player, where a piece is played as it arrives', () => {
+    /** A piece begun by the player: what the test makes of its three moments. */
+    class Piece {
+        readonly log: string[];
+        received!: Promise<void>;
+        started!: Promise<void>;
+        ended!: Promise<void>;
+        private doReceived!: () => void;
+        private failReceived!: (error: unknown) => void;
+        private doStarted!: () => void;
+        private doEnded!: () => void;
+        stopped = false;
+        constructor(readonly text: string, log: string[]) {
+            this.log = log;
+            this.received = new Promise((resolve, reject) => { this.doReceived = resolve; this.failReceived = reject; });
+            this.started = new Promise((resolve) => { this.doStarted = resolve; });
+            this.ended = new Promise((resolve) => { this.doEnded = resolve; });
+        }
+        receive = () => this.doReceived();
+        fail = (failure: 'busy' | 'failed') => this.failReceived(new SpeechError(failure));
+        start = () => this.doStarted();
+        end = () => this.doEnded();
+        // As the real one: a stop ends what is waited for, and says nothing of it.
+        stop = () => {
+            this.stopped = true;
+            this.doReceived();
+            this.doEnded();
+        };
+    }
+
+    const makeStreamed = (ready = true) => {
+        const log: string[] = [];
+        const pieces: Piece[] = [];
+        const synthesized: string[] = [];
+        const deps: PlayerDeps = {
+            synthesize: async (text) => {
+                synthesized.push(text);
+                return new Blob([text]);
+            },
+            open: () => ({ playback: new FakePlayback('x'), release: () => undefined }),
+            stream: {
+                ready: () => {
+                    log.push('ready');
+                    return ready;
+                },
+                begin: (text) => {
+                    log.push(`begin ${text}`);
+                    const piece = new Piece(text, log);
+                    pieces.push(piece);
+                    return piece;
+                },
+            },
+        };
+        return { player: new AudioPlayer(deps), log, pieces, synthesized };
+    };
+
+    it('makes the output ready in the click, begins a piece, and the next when the bytes of this one are all here', async () => {
+        const { player, log, pieces } = makeStreamed();
+        const done = player.read({ owner: 'm1', segments: ['a', 'bb', 'ccc'], voice: 'v', speed: 1 });
+        // Before anything is waited for.
+        expect(log).toEqual(['ready', 'begin a']);
+        expect(player.getState().status).toBe('loading');
+        await settle();
+        // The first sound is the first bytes' and not the whole piece's.
+        pieces[0].start();
+        await settle();
+        expect(player.getState()).toMatchObject({ status: 'playing', owner: 'm1' });
+        expect(log).toEqual(['ready', 'begin a']);
+        // The next is asked for when this one's bytes are all here, while it still plays.
+        pieces[0].receive();
+        await settle();
+        expect(log).toEqual(['ready', 'begin a', 'begin bb']);
+        pieces[1].receive();
+        await settle();
+        expect(log, 'not before the one before it is all received').toEqual(['ready', 'begin a', 'begin bb']);
+        pieces[0].end();
+        await settle();
+        expect(log.at(-1), 'the third, once the second is received and the first has played').toBe('begin ccc');
+        pieces[1].end();
+        pieces[2].receive();
+        pieces[2].end();
+        await done;
+        expect(player.getState()).toEqual({ status: 'idle', owner: null, failure: null, failedOwner: null });
+    });
+
+    it('stops every piece that was begun on a stop, and says nothing of it', async () => {
+        const { player, pieces } = makeStreamed();
+        const done = player.read({ owner: 'm1', segments: ['a', 'b'], voice: 'v', speed: 1 });
+        await settle();
+        pieces[0].receive();
+        await settle();
+        expect(pieces).toHaveLength(2);
+        player.stop();
+        await done;
+        expect(pieces.every((piece) => piece.stopped)).toBe(true);
+        expect(player.getState()).toEqual({ status: 'idle', owner: null, failure: null, failedOwner: null });
+    });
+
+    it('says why a piece failed, stops the others, and the next reading starts clean', async () => {
+        const { player, pieces } = makeStreamed();
+        const done = player.read({ owner: 'm1', segments: ['a', 'b'], voice: 'v', speed: 1 });
+        await settle();
+        pieces[0].receive();
+        await settle();
+        pieces[1].fail('busy');
+        pieces[0].end();
+        await done;
+        expect(player.getState()).toEqual({ status: 'idle', owner: null, failure: 'busy', failedOwner: 'm1' });
+        expect(pieces.every((piece) => piece.stopped || piece === pieces[0])).toBe(true);
+        const next = player.read({ owner: 'm2', segments: ['c'], voice: 'v', speed: 1 });
+        expect(player.getState().failure).toBeNull();
+        await settle();
+        player.stop();
+        await next;
+    });
+
+    it('makes the pieces whole and plays them from files where the output cannot play as it arrives', async () => {
+        const { player, log, synthesized } = makeStreamed(false);
+        const done = player.read({ owner: 'm1', segments: ['a'], voice: 'v', speed: 1 });
+        await settle();
+        expect(log).toEqual(['ready']);
+        expect(synthesized).toEqual(['a']);
+        player.stop();
+        await done;
+    });
+});

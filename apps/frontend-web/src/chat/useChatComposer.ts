@@ -16,6 +16,8 @@ export const useChatComposer = () => {
     const { t } = useTranslation();
     const transport = useChatTransport();
     const [input, setInput] = useState('');
+    // What the microphone has heard so far of a recording that is still being transcribed: shown after what is typed, and not part of it until the whole comes.
+    const [heard, setHeard] = useState('');
     const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
     const attachmentsRef = useRef<ChatAttachment[]>([]);
     const notice = useTimedNotice(4200);
@@ -148,6 +150,7 @@ export const useChatComposer = () => {
     const reset = useEventCallback(() => {
         clearAttachments();
         setInput('');
+        setHeard('');
         notice.clear();
         setDragActive(false);
     });
@@ -174,14 +177,22 @@ export const useChatComposer = () => {
         });
     });
 
-    /** Words heard by the microphone, added to the box (and not sent). */
+    /** Words heard by the microphone, added to the box (and not sent). The whole replaces what was heard so far. */
     const insertDictation = useEventCallback((words: string) => {
         setInput((current) => appendDictation(current, words));
+        setHeard('');
         window.requestAnimationFrame(focus);
     });
 
+    /** What the microphone has heard so far, shown after what is typed (`''` takes it back). */
+    const showDictation = useEventCallback((words: string) => {
+        setHeard(words);
+    });
+
     const onChange = useEventCallback((event: React.ChangeEvent<HTMLTextAreaElement>) => {
+        // What is in the box, what was heard so far too, is the user's from the moment they type.
         setInput(event.target.value);
+        setHeard('');
     });
 
     const onPaste = useEventCallback((event: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -216,7 +227,7 @@ export const useChatComposer = () => {
     };
 
     return {
-        input,
+        input: appendDictation(input, heard),
         attachments,
         attachmentNotice: notice.notice,
         showAttachmentNotice: notice.show,
@@ -231,8 +242,12 @@ export const useChatComposer = () => {
         reset,
         focus,
         editText,
-        clearText: useEventCallback(() => setInput('')),
+        clearText: useEventCallback(() => {
+            setInput('');
+            setHeard('');
+        }),
         insertDictation,
+        showDictation,
         /** Files taken in the page (the camera's picture), attached as if chosen. */
         attachFiles: addFiles,
         onChange,

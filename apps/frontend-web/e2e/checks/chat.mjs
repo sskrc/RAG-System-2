@@ -746,7 +746,7 @@ const TESTS = {
     ]);
     const deleted = [];
     const extra = (url, request) => {
-      if (request.method === 'DELETE' && url.pathname === '/api/fs/ai/chat/attachments/att-cam/camera-words') {
+      if (request.method === 'DELETE' && url.pathname === '/api/fs/ai/chat/sessions/c-cam/attachments/att-cam/camera-words') {
         deleted.push(url.pathname);
         return { status: 204, body: '' };
       }

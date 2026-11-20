@@ -189,7 +189,7 @@ use tools::*;
 use turn_context::{place_in_storage, selected_folder};
 use uploads::*;
 pub(crate) use uploads::{receive_upload, run_staged_upload_sweeper, upload_status, UploadRefusal};
-pub(crate) use voice::{transcribe_voice, VoiceRefusal, MAX_VOICE_BYTES};
+pub(crate) use voice::{transcribe_stream, VoiceEvent, VoiceRefusal, MAX_VOICE_BYTES};
 use util::*;
 use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_text};
 

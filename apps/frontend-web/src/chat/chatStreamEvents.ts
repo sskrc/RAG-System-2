@@ -220,6 +220,15 @@ export const withToolProgress = (message: Message, callId: string, line: string,
     )),
 });
 
+const WAITING_STAGES = ['slot_wait', 'queue_wait', 'model_loading', 'model_downloading'];
+
+/** The wait is over once words arrive: a turn whose `inference` never came does not keep saying it waits. */
+export const withoutWait = (message: Message): Message => (
+    message.statusStage !== undefined && WAITING_STAGES.includes(message.statusStage)
+        ? { ...message, statusStage: undefined, statusAhead: undefined, statusProgress: undefined, statusDetail: undefined }
+        : message
+);
+
 /**
  * What a turn that waits on AI-Router says, in the words of the screen: the model's
  * slot or the GPU's turn (with how many are ahead), the model loading or being

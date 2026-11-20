@@ -129,6 +129,29 @@ pub async fn extract_audio_for_transcription(
     section: Option<(f64, f64)>,
     class: MediaJobClass,
 ) -> Result<(), String> {
+    extract_audio_as(source, target, section, class, ("flac", "flac")).await
+}
+
+/// [`extract_audio_for_transcription`] as a 16 kHz mono 16 bit PCM WAV: the one
+/// sound AI-Router's transcription hears window by window as the words come
+/// (`stream=true`; any other is heard whole, and its words come at the end).
+pub async fn extract_audio_wav_for_transcription(
+    source: &Path,
+    target: &Path,
+    section: Option<(f64, f64)>,
+    class: MediaJobClass,
+) -> Result<(), String> {
+    extract_audio_as(source, target, section, class, ("pcm_s16le", "wav")).await
+}
+
+/// `(codec, muxer)` of what the sound is made as.
+async fn extract_audio_as(
+    source: &Path,
+    target: &Path,
+    section: Option<(f64, f64)>,
+    class: MediaJobClass,
+    (codec, muxer): (&str, &str),
+) -> Result<(), String> {
     // `target` is made here and handed to ffmpeg open: the converter user
     // cannot write where the caller keeps it (security-review-2026-10-06.md
     // SR-44).
@@ -146,8 +169,8 @@ pub async fn extract_audio_for_transcription(
     command
         .args(["-vn", "-ac", "1", "-ar"])
         .arg(TRANSCRIPTION_SAMPLE_RATE.to_string())
-        .args(["-c:a", "flac"])
-        .ffmpeg_output(&target_file, &["-f", "flac"]);
+        .args(["-c:a", codec])
+        .ffmpeg_output(&target_file, &["-f", muxer]);
     // With the gate held until ffmpeg is gone, and killed if it hangs, like
     // every other media command (common::process).
     let output = command

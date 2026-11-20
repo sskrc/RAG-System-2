@@ -33,6 +33,19 @@ export const appendDictation = (input: string, words: string): string => {
     return `${input} ${text}`;
 };
 
+const CJK = /[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+
+/**
+ * What has been heard so far with the next window's words after it: a space between, unless the
+ * words run into each other as they do in Japanese (either side is kana, kanji or full width).
+ */
+export const appendHeard = (heard: string, more: string): string => {
+    const text = more.trim();
+    if (!text) return heard;
+    if (!heard) return text;
+    return CJK.test(heard.slice(-1)) || CJK.test(text[0]) ? `${heard}${text}` : `${heard} ${text}`;
+};
+
 /** What the recording is sent as: a file name by its container, for the server's log. */
 export const recordingFileName = (mime: string): string => {
     if (mime.includes('ogg')) return 'voice.ogg';

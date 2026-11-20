@@ -565,8 +565,12 @@ pub async fn upload_media(
 }
 
 /// `POST /ai/chat/transcribe`: one multipart `audio` (a few seconds of the
-/// composer's microphone) in, its words out. The recording is read up to a
-/// limit, cut to FLAC by ffmpeg, and kept nowhere (chat-media-input-2026-10-24.md G1).
+/// composer's microphone) in, its words out as server-sent events as AI-Router
+/// hears them: `delta` `{text}` (a window of a long recording, or all of a short
+/// one), then `done` `{text, language}`, or `error` `{message}` when it breaks off.
+/// What is refused (the limits, the router's refusal) is a status before any event.
+/// The recording is read up to a limit, cut to a WAV by ffmpeg, and kept nowhere
+/// (chat-media-input-2026-10-24.md G1).
 pub async fn transcribe_voice(
     AuthUid(uid): AuthUid,
     State(state): State<Arc<ApiState>>,
@@ -591,8 +595,23 @@ pub async fn transcribe_voice(
     let Some(recording) = recording else {
         return AppError::bad_request("an `audio` part is required").into_response();
     };
-    match crate::ai_chat::transcribe_voice(&state.chat_context(), uid, recording).await {
-        Ok(words) => (StatusCode::OK, Json(words)).into_response(),
+    use crate::ai_chat::VoiceEvent;
+    use axum::response::sse::{Event, Sse};
+    use futures::StreamExt;
+    match crate::ai_chat::transcribe_stream(&state.chat_context(), uid, recording).await {
+        Ok(events) => {
+            let stream = tokio_stream::wrappers::ReceiverStream::new(events).map(|event| {
+                Ok::<Event, std::convert::Infallible>(match event {
+                    Ok(VoiceEvent::Delta(text)) => Event::default().event("delta").data(serde_json::json!({"text": text}).to_string()),
+                    Ok(VoiceEvent::Done(words)) => Event::default().event("done").data(serde_json::to_string(&words).unwrap_or_default()),
+                    Err(message) => Event::default().event("error").data(serde_json::json!({"message": message}).to_string()),
+                })
+            });
+            // A proxy in front is told not to hold the words back.
+            let mut response = Sse::new(stream).into_response();
+            response.headers_mut().insert("X-Accel-Buffering", axum::http::HeaderValue::from_static("no"));
+            response
+        }
         Err(refusal) => AppError::from(refusal).into_response(),
     }
 }

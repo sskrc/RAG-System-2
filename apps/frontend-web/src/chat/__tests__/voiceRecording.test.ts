@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendDictation, formatClock, pickRecordingType, recordingFileName } from '../voiceRecording';
+import { appendDictation, appendHeard, formatClock, pickRecordingType, recordingFileName } from '../voiceRecording';
 
 describe('voice recording', () => {
     it('picks the first type the browser supports, or none', () => {
@@ -21,6 +21,15 @@ describe('voice recording', () => {
         expect(appendDictation('so ', 'hello')).toBe('so hello');
         expect(appendDictation('line\n', 'hello')).toBe('line\nhello');
         expect(appendDictation('keep', '   ')).toBe('keep');
+    });
+
+    it('joins the windows heard so far with a space, but not where the words run into each other', () => {
+        expect(appendHeard('', ' hello ')).toBe('hello');
+        expect(appendHeard('hello', 'world')).toBe('hello world');
+        expect(appendHeard('こんにちは', '世界')).toBe('こんにちは世界');
+        expect(appendHeard('hello', '世界')).toBe('hello世界');
+        expect(appendHeard('それは。', 'Yes')).toBe('それは。Yes');
+        expect(appendHeard('keep', '   ')).toBe('keep');
     });
 
     it('names the file by its container', () => {

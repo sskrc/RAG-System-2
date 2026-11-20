@@ -173,7 +173,7 @@ RAG のコレクションに入っているベクトルは 1 つのモデルの�
 
 - **高解像度化**: 画像を PNG に直して AI-Router の `POST /v1/jobs` (`upscale`) に送り、できた PNG をフォルダに保存します。モデルと上限は AI-Router が言います (`image_upscale_enabled` で切れる)。
 - **音の分離**: ffmpeg で最初の音声トラックを FLAC (44.1 kHz・ステレオ・16 bit) にして渡し、できた stem を選んだ形式 (flac・wav・mp3) で、元のファイルと同じフォルダに `<元の名> (ボーカル).flac` などで保存します (同じ名前があれば上書きせず `_1` を付ける)。使えるモデルは AI-Router が答えたものだけで、`SEPARATION_MAX_MINUTES` (既定 30 分) より長い録音は断ります (`audio_separation_enabled` で切れる)。
-- **読み上げ**: `POST /api/fs/ai/speech` が文を 4,096 字まで受け、AI-Router の `POST /v1/audio/speech` に `interactive` で渡し、WAV の形を確かめて返します (保存しません。利用者ごとに同時 1 本)。声とクレジットは `GET /api/fs/ai/speech/engine`。
+- **読み上げ**: `POST /api/fs/ai/speech` が文を 4,096 字まで受け、AI-Router の `POST /v1/audio/speech` に `stream: true` を付けて `interactive` で渡し、WAV の頭を確かめてから、音を作られる順に流して返します (保存しません。利用者ごとに同時 1 本)。画面は届いた順に鳴らします。ストリームを持たないエンジン (`/tts/stream` の無い `tts-wrapper`) は、1 回だけ `stream` なしでやり直して 1 片で返します。声の入力 (`POST /api/fs/ai/chat/transcribe`) は、録音を 16 kHz モノの PCM WAV に切り、文字を server-sent events で順に返します (`delta`・`done`・`error`。15 秒以上の録音は窓ごと、それより短い録音は終わりに 1 つ)。声とクレジットは `GET /api/fs/ai/speech/engine`。
 - **画像と音楽の生成**: チャットのツールとして AI-Router が提供します。承認のあとの保存は RAG-System の利用者のジョブが受け持ちます。
 - **字幕の翻訳**: 動画の文字起こしの cue を、LLM で別の言語に訳して重ねて出します。使うモデルは用途の割り当て `subtitle_translation` (AI-Router のモデルの `id`。無ければチャットと同じ) で、AI-Router の `/v1/chat/completions` に `user_job` で頼みます。保存せず、訳はメモリに 30 分だけ写します。翻訳の行が無いか届かないときは、言語のメニューを出しません。
 - **吹き替え**: 分離で作った伴奏に、訳した台詞を読み上げの声で重ねます。分離・読み上げ・翻訳のどれか 1 つでも使えないときは、ボタンを出しません。

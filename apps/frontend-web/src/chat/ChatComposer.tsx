@@ -149,7 +149,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                     >
                         <Plus size={20} />
                     </button>
-                    {voiceInput && <ComposerMicButton onWords={composer.insertDictation} onFailure={onNotice} />}
+                    {voiceInput && <ComposerMicButton onWords={composer.insertDictation} onHeard={composer.showDictation} onFailure={onNotice} />}
                     {cameraOffered && <ComposerCameraButton onPicture={(file) => void composer.attachFiles([file])} onNotice={onNotice} />}
                     <button
                         type="button"

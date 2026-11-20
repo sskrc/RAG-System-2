@@ -32,6 +32,7 @@ import {
     withToolDraft,
     withStatus,
     withToolProgress,
+    withoutWait,
 } from './chatStreamEvents';
 import { readChatEvents } from './chatStream';
 import { isChatAbort, useChatTransport } from './chatTransport';
@@ -265,7 +266,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
                 const chunk = event.content;
                 if (!chunk) return;
                 const label = t('chat.thinking.label');
-                updateLastAssistantMessage((message) => appendThinkingChunk(message, chunk, event.step, label));
+                updateLastAssistantMessage((message) => appendThinkingChunk(withoutWait(message), chunk, event.step, label));
                 return;
             }
             case 'draft_token':
@@ -275,7 +276,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
                     ? appendDraftToken(answerRef.current, chunk, event.step)
                     : { ...answerRef.current, content: `${answerRef.current.content}${chunk}` };
                 const answer = answerRef.current.content;
-                updateLastAssistantMessage((message) => ({ ...message, content: answer }));
+                updateLastAssistantMessage((message) => ({ ...withoutWait(message), content: answer }));
                 return;
             }
             default:

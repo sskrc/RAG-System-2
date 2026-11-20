@@ -142,8 +142,11 @@ export interface ChatTransport {
     uploadMedia(file: File, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<ChatMediaUpload>;
     /** Where the transcription an upload started stands. */
     uploadStatus(uploadId: string): Promise<ChatUploadStatus>;
-    /** The words of a voice recording. */
-    transcribe(recording: Blob, filename: string, signal?: AbortSignal): Promise<VoiceTranscript>;
+    /**
+     * The words of a voice recording. `onWords` is told the words as they are heard (a window of a
+     * long recording, or all of a short one at once); the answer is the whole.
+     */
+    transcribe(recording: Blob, filename: string, signal?: AbortSignal, onWords?: (words: string) => void): Promise<VoiceTranscript>;
 
     // Settings and state.
     getPreferences(): Promise<ChatPreferences>;

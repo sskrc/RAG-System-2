@@ -10,6 +10,8 @@ import styles from './ComposerMicButton.module.css';
 interface ComposerMicButtonProps {
     /** The words heard, for the box (never sent). */
     onWords: (words: string) => void;
+    /** The words heard so far of a recording being transcribed, provisional (`''`: taken back). */
+    onHeard: (words: string) => void;
     /** Why nothing came of it, for the composer's notice. */
     onFailure: (message: string) => void;
 }
@@ -23,10 +25,10 @@ interface ComposerMicButtonProps {
  * recorder. Where the server has no whisper that answers, the composer does
  * not show it (ai-feature-availability-2026-10-27.md).
  */
-const ComposerMicButton: React.FC<ComposerMicButtonProps> = ({ onWords, onFailure }) => {
+const ComposerMicButton: React.FC<ComposerMicButtonProps> = ({ onWords, onHeard, onFailure }) => {
     const { t } = useTranslation();
     const media = useMediaAvailability('microphone');
-    const voice = useVoiceInput(onWords, (reason: VoiceFailure) => onFailure(t(`chat.voice.failures.${reason}`)));
+    const voice = useVoiceInput(onWords, (reason: VoiceFailure) => onFailure(t(`chat.voice.failures.${reason}`)), onHeard);
     const blocked = media.reason;
     const recording = voice.state === 'recording';
     const transcribing = voice.state === 'transcribing';

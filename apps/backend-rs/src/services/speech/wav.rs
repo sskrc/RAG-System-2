@@ -58,6 +58,70 @@ fn parse(wav: &[u8]) -> Result<(Format, &[u8]), String> {
     Err("no samples".to_string())
 }
 
+/// What a WAV that arrives as a stream says before its sound begins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamHead {
+    pub rate: u32,
+    pub channels: u16,
+    /// Where the sound begins in the bytes read so far.
+    pub data_at: usize,
+}
+
+/// The longest a header is read for: a WAV that does not begin its sound by then is not
+/// taken (the chunks before `data` are a few dozen bytes).
+pub const HEAD_MAX_BYTES: usize = 64 * 1024;
+
+/// The head of a WAV read so far (a reading arrives in pieces): `Ok(None)` when more bytes
+/// are needed to see where the sound begins, `Ok(Some)` once its `data` chunk begins, and
+/// `Err` for what is not a 16 bit PCM WAV of one or two channels, the only sound the screen
+/// plays as it arrives. Its length fields may say `0xFFFFFFFF` (a reading of several pieces
+/// has no length when it begins): the sound is read to the end of the stream.
+pub fn head(bytes: &[u8]) -> Result<Option<StreamHead>, &'static str> {
+    if bytes.len() >= 12 && (&bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE") {
+        return Err("not a WAV");
+    }
+    if bytes.len() < 12 {
+        return Ok(None);
+    }
+    let (mut format, mut at) = (None, 12usize);
+    loop {
+        if at + 8 > bytes.len() {
+            return Ok(None);
+        }
+        let id = &bytes[at..at + 4];
+        let size = u32::from_le_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]]) as usize;
+        let body = at + 8;
+        match id {
+            b"data" => {
+                let (rate, channels, bits, tag) = format.ok_or("the sound comes before its format")?;
+                if tag != 1 || bits != 16 || !(1..=2).contains(&channels) || !(8_000..=96_000).contains(&rate) {
+                    return Err("not 16 bit PCM");
+                }
+                return Ok(Some(StreamHead { rate, channels, data_at: body }));
+            }
+            b"fmt " => {
+                if size < 16 {
+                    return Err("short format");
+                }
+                if body + 16 > bytes.len() {
+                    return Ok(None);
+                }
+                let tag = u16::from_le_bytes([bytes[body], bytes[body + 1]]);
+                let channels = u16::from_le_bytes([bytes[body + 2], bytes[body + 3]]);
+                let rate = u32::from_le_bytes([bytes[body + 4], bytes[body + 5], bytes[body + 6], bytes[body + 7]]);
+                let bits = u16::from_le_bytes([bytes[body + 14], bytes[body + 15]]);
+                format = Some((rate, channels, bits, tag));
+            }
+            _ => {}
+        }
+        // A chunk is padded to an even size; one that claims to go past the longest head is not one.
+        at = body.checked_add(size).and_then(|end| end.checked_add(size & 1)).ok_or("a chunk past the head")?;
+        if at > HEAD_MAX_BYTES {
+            return Err("no sound in the head");
+        }
+    }
+}
+
 /// Seconds of sound in a PCM WAV, for the logs.
 pub fn seconds(wav: &[u8]) -> Option<f64> {
     let (format, samples) = parse(wav).ok()?;
@@ -79,6 +143,29 @@ mod tests {
         float[20] = 3;
         assert!(seconds(&float).is_none());
         assert!(seconds(&wav[..30]).is_none(), "cut inside the header");
+    }
+
+    /// The head of a streamed WAV is read as it arrives, however it is cut, and its length
+    /// fields may be `0xFFFFFFFF`.
+    #[test]
+    fn the_head_of_a_streamed_wav_is_found_however_it_is_cut() {
+        let mut wav = wav_bytes(100);
+        wav[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        let data = wav.windows(4).position(|window| window == b"data").unwrap();
+        wav[data + 4..data + 8].copy_from_slice(&u32::MAX.to_le_bytes());
+        for cut in 0..data + 8 {
+            assert_eq!(head(&wav[..cut]), Ok(None), "cut at {cut}");
+        }
+        let found = head(&wav[..data + 8]).unwrap().unwrap();
+        assert_eq!((found.rate, found.channels, found.data_at), (24_000, 1, data + 8));
+        assert_eq!(head(&wav).unwrap(), Some(found), "more bytes change nothing");
+        assert_eq!(head(b"ID3 not a wav at all"), Err("not a WAV"));
+        let mut float = wav_bytes(100);
+        float[20] = 3;
+        assert_eq!(head(&float), Err("not 16 bit PCM"));
+        let mut deep = wav_bytes(100);
+        deep[34] = 24;
+        assert_eq!(head(&deep), Err("not 16 bit PCM"));
     }
 
     #[test]

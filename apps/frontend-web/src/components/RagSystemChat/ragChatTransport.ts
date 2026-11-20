@@ -11,6 +11,7 @@ import type {
     ChatUploadStatus,
 } from '../../chat/chatSessionsApi';
 import { ChatTransportError, type ChatTransport } from '../../chat/chatTransport';
+import { readVoiceEvents } from '../../chat/voiceStream';
 
 /**
  * RAG-System as the chat's server: the routes of `lib/api/routes.ts`, read
@@ -168,11 +169,32 @@ export const ragChatTransport: ChatTransport = {
         return response.data;
     }),
 
-    transcribe: (recording, filename, signal) => told(async () => {
+    // The words come as server-sent events as AI-Router hears them: a refusal is a status before the first.
+    transcribe: (recording, filename, signal, onWords) => told(async () => {
         const form = new FormData();
         form.append('audio', recording, filename);
-        const response = await apiClient.post<VoiceTranscript>(apiUrl(routes.aiChatTranscribe), form, { signal, timeout: 120_000 });
-        return response.data;
+        // The old call was cut at two minutes: so is this, by the caller's signal or by its own.
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        signal?.addEventListener('abort', cancel);
+        if (signal?.aborted) cancel();
+        const timer = setTimeout(cancel, 120_000);
+        try {
+            const response = await apiFetch(apiUrl(routes.aiChatTranscribe), { method: 'POST', headers: { Accept: EVENT_STREAM }, body: form, signal: controller.signal });
+            const heard: { whole: VoiceTranscript | null } = { whole: null };
+            await readVoiceEvents(response.body, (event) => {
+                if (event.type === 'delta') onWords?.(event.text);
+                else if (event.type === 'done') heard.whole = { text: event.text, language: event.language };
+                else throw new ChatTransportError({ message: event.message || 'the transcription broke off', status: 502, detail: event.message || undefined });
+            });
+            if (!heard.whole) throw new ChatTransportError({ message: 'the words ended before they were whole', status: 502 });
+            return heard.whole;
+        } finally {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', cancel);
+            // An `error` event that was thrown leaves the body open: it is let go.
+            controller.abort();
+        }
     }),
 
     getPreferences: () => told(async () => {

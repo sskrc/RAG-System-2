@@ -56,6 +56,13 @@ pub struct Behavior {
     pub chat_delay_ms: u64,
     /// The picture call takes this long to answer.
     pub image_delay_ms: u64,
+    /// A streamed reading (`stream: true`) is refused with `502 upstream_error`, as a
+    /// `tts-wrapper` whose wrapper has no `/tts/stream` is.
+    pub speech_no_stream: bool,
+    /// A streamed reading breaks off after its first piece.
+    pub speech_breaks: bool,
+    /// A streamed reading is not a WAV.
+    pub speech_not_wav: bool,
 }
 
 impl Default for Behavior {
@@ -74,6 +81,9 @@ impl Default for Behavior {
             echo_upper: false,
             chat_delay_ms: 0,
             image_delay_ms: 0,
+            speech_no_stream: false,
+            speech_breaks: false,
+            speech_not_wav: false,
         }
     }
 }
@@ -300,11 +310,39 @@ async fn speech(State(inner): State<Arc<Inner>>, headers: HeaderMap, Json(body):
     if let Err(refused) = admit(&inner, &headers, "speech", body.clone()) {
         return refused;
     }
-    if let Some((status, code)) = inner.behavior.lock().refuse_calls {
+    let behavior = inner.behavior.lock().clone();
+    if let Some((status, code)) = behavior.refuse_calls {
         return refuse(status, code);
     }
     let samples = body["input"].as_str().map_or(0, |text| text.chars().count() as u32 * 2_400);
-    ([("content-type", "audio/wav")], wav_bytes(samples)).into_response()
+    if body["stream"] != true {
+        return ([("content-type", "audio/wav")], wav_bytes(samples)).into_response();
+    }
+    if behavior.speech_no_stream {
+        return refuse(502, "upstream_error");
+    }
+    if behavior.speech_not_wav {
+        return ([("content-type", "audio/wav")], b"ID3 not a wav at all, but long enough to be a head of one".to_vec()).into_response();
+    }
+    // As a `tts-wrapper` row streams a reading of several pieces: the head says no length
+    // (`0xFFFFFFFF`), and the sound comes in pieces.
+    let mut wav = wav_bytes(samples);
+    wav[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    wav[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+    let (head, sound) = wav.split_at(44);
+    let mut pieces: Vec<Vec<u8>> = vec![head.to_vec()];
+    // Odd lengths, so a screen is seen to carry a half sample from one piece to the next.
+    pieces.extend(sound.chunks(sound.len().div_ceil(3).max(1) | 1).map(<[u8]>::to_vec));
+    let breaks = behavior.speech_breaks;
+    let body = futures::stream::unfold((pieces.into_iter(), 0usize), move |(mut pieces, sent)| async move {
+        let piece = pieces.next()?;
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        if breaks && sent >= 2 {
+            return Some((Err(std::io::Error::other("cut")), (pieces, sent + 1)));
+        }
+        Some((Ok::<_, std::io::Error>(axum::body::Bytes::from(piece)), (pieces, sent + 1)))
+    });
+    Response::builder().header("content-type", "audio/wav").body(axum::body::Body::from_stream(body)).unwrap()
 }
 
 async fn images(State(inner): State<Arc<Inner>>, headers: HeaderMap, Json(body): Json<Value>) -> Response {

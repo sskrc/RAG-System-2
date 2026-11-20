@@ -654,7 +654,8 @@ impl ChatMedia {
             {
                 let _run = self.turns.media_run(self.token()).await;
                 let after = ["-vn", "-sn", "-dn", "-ac", "1", "-ar", "16000"].map(String::from);
-                run_ffmpeg(path, &[], &after, &["-f", "flac"], scratch.path(), scratch.cap().min(TRANSCRIPT_MAX_BYTES)).await?;
+                // The scratch is only a place to cut it: the holder's room is not what this is held to.
+                run_ffmpeg(path, &[], &after, &["-f", "flac"], scratch.path(), TRANSCRIPT_MAX_BYTES).await?;
             }
             ("audio.flac", tokio::fs::read(scratch.path()).await.map_err(|_| Failure::fatal("音声を読めません"))?)
         } else {

@@ -120,7 +120,7 @@ impl Upscale {
         let mut request = JobRequest::new(JobKind::Upscale);
         request.params = serde_json::json!({"upscale_model": self.model_id});
         let made = remote
-            .job(request, Some((&input, "input.png", "image/png")), 8.0, 86.0, |_| Some((run.output().to_path_buf(), Expect::new(OutputShape::Png, MODEL_OUTPUT_MAX_BYTES))))
+            .job(request, Some((&input, "input.png", "image/png")), 8.0, 86.0, |head| (head.index == 0).then(|| (run.output().to_path_buf(), Expect::new(OutputShape::Png, MODEL_OUTPUT_MAX_BYTES))))
             .await;
         let _ = std::fs::remove_file(&input);
         if made?.outputs.is_empty() {

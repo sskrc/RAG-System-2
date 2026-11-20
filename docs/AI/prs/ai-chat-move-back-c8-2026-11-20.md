@@ -48,7 +48,7 @@ SE-33 の保証は「カードの結果は、クリックで名指した行だ�
 
 - `cargo check --workspace --tests`・`cargo test -p ai-harness --lib` (263 件)・`cargo test -p fs --lib` (1495 件通過)。
 - 落ちた 4 件はこの段の前から (C2 の残り): `chat_files_of_the_server::every_file_of_the_chat_has_a_place` (`turns` が FILES に無い)・`duplicate_functions` (`own.rs` の `check_save`/`save`)・`metadata_extractor` の `mdx`・`api.generated.ts` の `audio_input` (これは上の作り直しで解消)。
-- frontend: `tsc --noEmit` は `abcjs` が無い 2 件 (環境) だけ。vitest の chat・routes の失敗 9 件は同じ `abcjs` の解決失敗から。
+- frontend: `tsc --noEmit` は `abcjs` が無い 2 件 (環境) だけ。vitest の chat・routes の失敗 9 件は同じ `abcjs` の解決失敗から。**`pnpm install` は TTY が無く中断した (共有の node_modules は触っていない) ので、これらは型のパッケージ 0.5.0 の上で走った**。0.5.0 と 0.6.0 の tarball を比べると、変わったのは `aiSettings.generated.ts`・`arbiter.generated.ts` (どちらもこのリポジトリは import しない) だけで、使っている `userJobs.generated.ts` は同じ。0.6.0 の `ai-router-types` を入れた tsc は、親が `pnpm install` したあとに 1 回見る。
 
 ## 見ていないこと
 

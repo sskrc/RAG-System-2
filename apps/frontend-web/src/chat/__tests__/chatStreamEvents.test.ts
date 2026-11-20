@@ -18,6 +18,7 @@ import {
     withStatus,
     withToolDraft,
     withToolProgress,
+    withoutWait,
 } from '../chatStreamEvents';
 
 const answering = (over: Partial<Message> = {}): Message => ({ role: 'assistant', content: '', toolTrace: [], isStreaming: true, ...over });
@@ -133,6 +134,14 @@ describe('progress lines', () => {
         expect(label({ statusStage: 'model_downloading', statusProgress: { completed: 5, total: 10 } })).toBe('chat.stageModelDownloading 50% (5 / 10)');
         expect(label({ statusStage: 'inference' })).toBeUndefined();
         expect(label({})).toBeUndefined();
+    });
+
+    it('drops a wait once words arrive, and leaves any other status alone', () => {
+        expect(withoutWait(answering({ statusStage: 'queue_wait', statusAhead: 2 }))).toMatchObject({ statusStage: undefined, statusAhead: undefined });
+        const inference = answering({ statusStage: 'inference' });
+        expect(withoutWait(inference)).toBe(inference);
+        const none = answering();
+        expect(withoutWait(none)).toBe(none);
     });
 
     it("says what the turn waits on, with a download's bytes", () => {

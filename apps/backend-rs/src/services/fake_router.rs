@@ -60,6 +60,13 @@ pub struct Script {
     pub fail_code: Option<String>,
     pub caption: String,
     pub transcript: String,
+    /// What a streamed transcription says a window at a time; none: the transcript, in one.
+    pub transcript_windows: Vec<String>,
+    /// A streamed transcription breaks off after its first window.
+    pub break_off: bool,
+    /// Whether the last transcription asked for a stream, and whether what it was given was a PCM WAV.
+    pub streamed: Option<bool>,
+    pub heard_wav: Option<bool>,
     pub asked: Vec<Asked>,
     pub opened: Vec<String>,
     pub closed: Vec<String>,
@@ -84,6 +91,10 @@ impl Script {
             fail_code: None,
             caption: "a cat on a sofa".to_string(),
             transcript: "hello world".to_string(),
+            transcript_windows: Vec::new(),
+            break_off: false,
+            streamed: None,
+            heard_wav: None,
             asked: Vec::new(),
             opened: Vec::new(),
             closed: Vec::new(),
@@ -324,12 +335,57 @@ async fn clip_text_route(State(script): Shared, headers: HeaderMap, Json(body): 
     Json(json!({"model": "fake-clip", "vectors": vec![json!([0.25, 0.75]); texts]})).into_response()
 }
 
-async fn transcribe_route(State(script): Shared, headers: HeaderMap, multipart: Multipart) -> Response {
-    let files = parts(multipart, "file").await;
+async fn transcribe_route(State(script): Shared, headers: HeaderMap, mut multipart: Multipart) -> Response {
+    let (mut files, mut streamed, mut wav) = (0, false, false);
+    while let Ok(Some(mut part)) = multipart.next_field().await {
+        match part.name() {
+            Some("file") => {
+                files += 1;
+                let mut head = Vec::new();
+                while let Ok(Some(chunk)) = part.chunk().await {
+                    if head.len() < 12 {
+                        head.extend_from_slice(&chunk[..chunk.len().min(12 - head.len())]);
+                    }
+                }
+                wav = head.len() >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WAVE";
+            }
+            Some("stream") => streamed = part.text().await.is_ok_and(|text| text == "true"),
+            _ => while let Ok(Some(_)) = part.chunk().await {},
+        }
+    }
     note(&script, "transcribe", &headers, files);
+    {
+        let mut script = script.lock();
+        script.streamed = Some(streamed);
+        script.heard_wav = Some(wav);
+    }
     if let Some(refusal) = refused(&script, &headers) {
         return refusal;
     }
-    let text = script.lock().transcript.clone();
+    let (text, windows, break_off) = {
+        let script = script.lock();
+        (script.transcript.clone(), script.transcript_windows.clone(), script.break_off)
+    };
+    if streamed {
+        // As AI-Router says a transcription as it hears it: an event for each window, then the whole.
+        let windows = if windows.is_empty() { vec![text.clone()] } else { windows };
+        let whole = windows.concat();
+        let mut frames: Vec<Result<Vec<u8>, std::io::Error>> = windows
+            .iter()
+            .map(|window| Ok(format!("event: transcript.text.delta\ndata: {}\n\n", json!({"type": "transcript.text.delta", "delta": window})).into_bytes()))
+            .collect();
+        if break_off {
+            frames.truncate(1);
+            frames.push(Err(std::io::Error::other("cut")));
+        } else {
+            frames.push(Ok(format!("event: transcript.text.done\ndata: {}\n\n", json!({"type": "transcript.text.done", "text": whole, "language": "en", "duration": 2.0, "segments": []})).into_bytes()));
+        }
+        let body = futures::stream::unfold(frames.into_iter(), |mut frames| async move {
+            let frame = frames.next()?;
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            Some((frame.map(axum::body::Bytes::from), frames))
+        });
+        return Response::builder().header("content-type", "text/event-stream").body(axum::body::Body::from_stream(body)).unwrap();
+    }
     Json(json!({"text": text, "language": "en", "duration": 2.0, "segments": [{"id": 0, "start": 0.0, "end": 2.0, "text": text}], "warnings": []})).into_response()
 }

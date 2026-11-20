@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import useEventCallback from './ui/useEventCallback';
 import { chatErrorStatus, useChatTransport } from './chatTransport';
-import { MAX_VOICE_SECONDS, pickRecordingType, recordingFileName } from './voiceRecording';
+import { appendHeard, MAX_VOICE_SECONDS, pickRecordingType, recordingFileName } from './voiceRecording';
 
 export type VoiceState = 'idle' | 'recording' | 'transcribing';
 
@@ -19,8 +19,13 @@ export type VoiceFailure = 'denied' | 'failed' | 'busy' | 'tooLong' | 'unavailab
  *
  * While `recording`, `seconds` counts up for the visible mark; at the
  * server's limit the recording stops by itself.
+ *
+ * The words come as AI-Router hears them (a window of a long recording, or
+ * all of a short one at once): `onHeard` is told what has been heard so far
+ * and is provisional, the whole (`onWords`) replaces it, and a recording that
+ * fails or is dropped takes it back (`onHeard('')`).
  */
-export const useVoiceInput = (onWords: (words: string) => void, onFailure: (reason: VoiceFailure) => void) => {
+export const useVoiceInput = (onWords: (words: string) => void, onFailure: (reason: VoiceFailure) => void, onHeard?: (words: string) => void) => {
     const transport = useChatTransport();
     const [state, setState] = useState<VoiceState>('idle');
     const [seconds, setSeconds] = useState(0);
@@ -46,7 +51,12 @@ export const useVoiceInput = (onWords: (words: string) => void, onFailure: (reas
         const controller = new AbortController();
         abortRef.current = controller;
         try {
-            const words = await transport.transcribe(blob, recordingFileName(mime), controller.signal);
+            let heard = '';
+            const words = await transport.transcribe(blob, recordingFileName(mime), controller.signal, (more) => {
+                if (controller.signal.aborted) return;
+                heard = appendHeard(heard, more);
+                onHeard?.(heard);
+            });
             if (!controller.signal.aborted) onWords(words.text);
         } catch (error) {
             if (controller.signal.aborted) return;
@@ -54,6 +64,7 @@ export const useVoiceInput = (onWords: (words: string) => void, onFailure: (reas
             onFailure(status === 429 ? 'busy' : status === 422 ? 'tooLong' : status === 503 ? 'unavailable' : 'failed');
         } finally {
             abortRef.current = null;
+            onHeard?.('');
             setState('idle');
         }
     });
