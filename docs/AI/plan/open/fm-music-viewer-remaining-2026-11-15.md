@@ -35,7 +35,7 @@
 | ゴールデン・壊したファイル | 全エンジンのゴールデンの PCM が再現する・壊したファイルが落ちずに「開けません」で止まる (エンジンごとの fuzz は各段で済み。全体を 1 回流す) | |
 | CDP の画面検証 | 実ブラウザで曲を開く道 (`source-probe`・`viewer-probe`・`player-probe`)。サイドバーの曲名 (F12 のタグ) | |
 | 番人 | 設計 §3.4 の①〜⑤ (束・通知・ライセンス・ソースの束・CSP) の検査が全エンジンで通る | |
-| 文書 | `docs/frontend-preview.md` の表と説明を、入れた形式に合わせる | |
+| 文書 | `docs/frontend-preview.md` の表と説明を、入れた形式に合わせる | ✅ 2026-11-20 (「音楽制作系」の表に 1 行。MDX・GME まで含む) |
 | 束 | `scripts/fm-audio/fm_audio.py` で全体の束を作り、`test_fm_audio` の束の検めを通す (`fm-audio.tar.gz` と `fm-audio-sources.tar.gz`) | |
 | Release | 束とソースの束を GitHub Release に上げる (`scripts/assets-dist.py`)。**利用者の許可が要る** (下) | |
 | **耳での聴き取り** | **利用者の仕事** (下)。PMD・FMP・MDX・KSS・MGS・DX7/TX81Z・MUCOM88 (近似)・リズムの 6 音 (F4)。チップの核の聞き比べ (遅いアタックのパッドの立ち上がり・SSG のフェードアウトの低音量・ノイズ・LFO の脈動・ADPCM-B。[核の選び](../done/fm-chip-core-choice-2026-11-15.md) の「聴き取りによる確認」) | |

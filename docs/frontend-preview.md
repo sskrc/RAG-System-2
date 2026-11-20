@@ -106,6 +106,7 @@
 | 楽譜 (ABC、YuE2 の方言) | `abc` | 音楽生成で作った楽譜。サーバーが方言の解析器で MusicXML にし、MusicXML と同じ 3 つのタブ (楽譜・DAW・文字) で見る。小節・調・拍子・テンポ・長さ・区切り・和音を 1 行で出し、誤りは文字のタブに行と小節つきで並ぶ。文字のタブの編集は保存前から描き直す。中身が文字で `X:` の行があるときだけこのビューアで開く (`.abc` は 3D の Alembic でもある) |
 | ボーカロイド / UTAU | `vsqx` `vpr` `vsq` `ust` `ustx` `ccs` `svp` `s5p` `dv` `ppsf` `tssln` `ufdata` | プロジェクトを共通形式 (UfData) に変換し、WORLD (WebAssembly) と同梱の UTAU 音源 1 つでブラウザ内で歌声を合成して再生。ピアノロールと歌詞を表示し、ノート単位の合成進捗を表示 |
 | トラッカー / チップチューン | `mod` `xm` `s3m` `it` `mptm` `mtm` `med` `okt` `669` `umx` など 27 形式 | libopenmpt (WebAssembly) によるブラウザ内再生。シーク、Order/Pattern/Row 表示、ソングメッセージ表示 |
+| FM 音源・ゲーム音楽 | PC-98: `m` `m2` `mz` (PMD)・`m26` `m86` `opi` `ovi` `ozi` (FMP)。MSX: `kss` `mgs` (MGSDRV)・`muc` (MUCOM88 の MML。音は近似)。X68000: `mdx`。ゲーム機・PC: `nsf` `nsfe` `hes` `spc` `gbs` `ay` `sap`。DX7/TX81Z の音色: `syx` | チップのエミュレーション (WebAssembly) をブラウザの Worker と AudioWorklet で動かして再生。チャンネルごとのメーター・鍵盤・ミュート/ソロ、FM の音色の表 (GME 系は声の一覧)、シーク・ループ回数、複数曲の送り (NSF など)。`.m` `.m2` `.mz` `.mdx` `.muc` `.syx` は他の形式と拡張子が重なるので、中身が曲のときだけこのビューアで開く。付属ファイル (`.ppc` `.pdx` など) は同じフォルダから自動で取る。PPS・P86 は鳴らさず「対応していない種類」と画面で言う。エンジンごとのライセンス表示は「このプレーヤーについて」に出る。詳細は [fm-audio.md](./fm-audio.md) |
 | プレイリスト | `m3u` `m3u8` `pls` `cue` | トラック一覧表示。同フォルダの音声ファイルを自動で探し、その場で連続再生 (CUE はトラック位置へシーク)。HLS の `m3u8` は hls.js で再生 |
 
 Utaformatix 変換モーダルから、上記のボーカロイド系形式と MIDI / MusicXML の相互変換 (歌詞変換・音素マッピングプリセット付き) もできます (`ppsf` `tssln` は読み込みだけで、書き出し先には選べない)。
