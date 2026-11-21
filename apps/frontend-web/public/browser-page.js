@@ -32,6 +32,7 @@ const canvas = document.getElementById('screen');
 const conversation = new URL(location.href).searchParams.get('c') || 'default';
 // Opened as a frame inside the chat (browser-in-chat-2026-11-21.md), or as a tab of its own.
 const inFrame = window.top !== window;
+if (inFrame) document.body.dataset.inFrame = '';
 const channel = new BroadcastChannel('chat-browser:' + conversation);
 
 const page = (window.__ragBrowser = { state: 'starting', reason: null, conversation });

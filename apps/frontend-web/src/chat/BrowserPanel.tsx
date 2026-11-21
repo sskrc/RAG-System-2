@@ -54,6 +54,20 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
     const label = current?.title || current?.url || t('chat.browserPanel.title');
     const shape = compact ? `${styles.panelCompact}${liveUrl ? ` ${styles.panelCompactLive}` : ''}` : `${controls.glass} ${styles.panel}`;
 
+    const external = current && isHttpUrl(current.url) ? (
+        <a
+            href={safeLink(current.url)}
+            target="_blank"
+            rel="noreferrer"
+            className={`${styles.iconButton} ${chatHover.browserIcon}`}
+            aria-label={t('chat.browserPanel.openExternal')}
+            title={t('chat.browserPanel.openExternal')}
+        >
+            <ExternalLink size={compact ? 15 : 13} />
+        </a>
+    ) : null;
+    const iconSize = compact ? 16 : 14;
+
     return (
         <aside
             aria-label={t('chat.browserPanel.title')}
@@ -62,11 +76,23 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
             className={`${shape}${hidden ? ` ${styles.offscreen}` : ''}`}
         >
             <div className={styles.header}>
-                <div className={styles.headerTitle}>
-                    <Globe size={15} />
-                    <span>{t('chat.browserPanel.title')}</span>
-                    {loading && <span className={styles.liveDot} aria-label={t('chat.browserPanel.live')} />}
-                </div>
+                {/* On a phone the page's title and address take the header's line: one row, the rest is the screen (browser-mobile-ui-2026-11-21.md). */}
+                {compact && current && (current.title || current.url) ? (
+                    <div className={styles.headerPage}>
+                        <Globe size={15} className={styles.headerIcon} />
+                        <div className={styles.addressMeta}>
+                            {current.title && <span className={`${styles.pageTitle} ui-text-ellipsis`}>{current.title}</span>}
+                            {current.url && <span className={`${styles.pageUrl} ui-text-ellipsis`}>{current.url}</span>}
+                        </div>
+                        {loading && <span className={styles.liveDot} aria-label={t('chat.browserPanel.live')} />}
+                    </div>
+                ) : (
+                    <div className={styles.headerTitle}>
+                        <Globe size={15} />
+                        <span>{t('chat.browserPanel.title')}</span>
+                        {loading && <span className={styles.liveDot} aria-label={t('chat.browserPanel.live')} />}
+                    </div>
+                )}
                 <div className={styles.headerControls}>
                     {!liveUrl && screens.length > 1 && (
                         <div className={styles.stepNav}>
@@ -78,7 +104,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                                 aria-label={t('chat.browserPanel.prevStep')}
                                 title={t('chat.browserPanel.prevStep')}
                             >
-                                <ChevronLeft size={14} />
+                                <ChevronLeft size={iconSize} />
                             </button>
                             <span>{activeIndex + 1} / {screens.length}</span>
                             <button
@@ -92,10 +118,11 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                                 aria-label={t('chat.browserPanel.nextStep')}
                                 title={t('chat.browserPanel.nextStep')}
                             >
-                                <ChevronRight size={14} />
+                                <ChevronRight size={iconSize} />
                             </button>
                         </div>
                     )}
+                    {compact && external}
                     <button
                         type="button"
                         className={`${controls.plainButton} ${styles.iconButton} ${chatHover.browserIcon}`}
@@ -103,28 +130,17 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                         aria-label={t('chat.browserPanel.close')}
                         title={t('chat.browserPanel.close')}
                     >
-                        <X size={14} />
+                        <X size={iconSize} />
                     </button>
                 </div>
             </div>
-            {current && (current.title || current.url) && (
+            {!compact && current && (current.title || current.url) && (
                 <div className={styles.addressBar}>
                     <div className={styles.addressMeta}>
                         {current.title && <span className={`${styles.pageTitle} ui-text-ellipsis`}>{current.title}</span>}
                         {current.url && <span className={`${styles.pageUrl} ui-text-ellipsis`}>{current.url}</span>}
                     </div>
-                    {isHttpUrl(current.url) && (
-                        <a
-                            href={safeLink(current.url)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className={styles.iconButton}
-                            aria-label={t('chat.browserPanel.openExternal')}
-                            title={t('chat.browserPanel.openExternal')}
-                        >
-                            <ExternalLink size={13} />
-                        </a>
-                    )}
+                    {external}
                 </div>
             )}
             {liveUrl ? (

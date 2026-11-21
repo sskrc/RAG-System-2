@@ -18,6 +18,8 @@
     body { display: flex; flex-direction: column; }
     #status { padding: 6px 12px; background: #26262b; border-bottom: 1px solid #38383f; white-space: pre-wrap; }
     #status[data-state="failed"] { background: #4a2020; }
+    /* In the chat's frame the chat's panel heads it: the line is for starting and failing only (browser-mobile-ui-2026-11-21.md). */
+    body[data-in-frame] #status[data-state="ready"] { display: none; }
     #stage { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; }
     #screen { background: #fff; max-width: 100%; height: auto; }
   </style>

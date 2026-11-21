@@ -50,6 +50,8 @@ const ATTACHMENTS = {
   'att-thumb-2': ['photo-b.png', 'image/png'],
   'att-audio': ['tone-a.mp3', 'audio/mpeg'],
   'att-video': ['video-b.mp4', 'video/mp4'],
+  'att-web-1': ['web-page.png', 'image/png'],
+  'att-web-2': ['web-page.png', 'image/png'],
 };
 const UUID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 // Thumbnails of presented files that are pictures or videos; every other uuid 404s (icon fallback).
@@ -506,6 +508,38 @@ const SEARCH_HITS = [
   { session_id: 'c-attach', title: '添付ファイルの比較', updated_at: T + 400, message_id: 'c-attach-m2', seq: 2, role: 'assistant', snippet: 'PDF は予算案です。予算案の数字は議事録の決定事項と合っています。' },
 ];
 
+// The browser tools (browser-b1a-2026-11-20.md): pages opened and read, each
+// call with the screen it left (browser_screen), and one call that found no page.
+const WEB_URL = 'https://news.example.com/2026/11/open-dataset';
+const webScreen = (id) => ({ url: WEB_URL, title: 'Researchers publish a new open dataset - Example News', screenshot_id: id });
+const browserConversation = conversation('c-browser', 'ニュースのページを読む', [
+  U('example.com のニュースのページを開いて、要点を 3 行で'),
+  A('記事の要点は次の 3 つです。\n\n1. 新しいデータセットが公開された\n2. 利用の条件は記事の右の欄にある\n3. 作者への取材の記事が続く', {
+    tool_trace: [
+      { type: 'tool_start', tool: 'browser_navigate', call_id: 'b0', step: 1, label: 'browser_navigate', detail: WEB_URL },
+      { type: 'tool_error', tool: 'browser_navigate', call_id: 'b0', step: 1, label: 'browser_navigate', detail: WEB_URL, error: 'ブラウザが開いていません (not_open)。', duration_ms: 1200 },
+      { type: 'tool_start', tool: 'browser_navigate', call_id: 'b1', step: 2, label: 'browser_navigate', detail: WEB_URL },
+      { type: 'tool_result', tool: 'browser_navigate', call_id: 'b1', step: 2, label: 'browser_navigate', detail: WEB_URL, summary: 'Researchers publish a new open dataset', duration_ms: 3400, browser_screen: webScreen('att-web-1') },
+      { type: 'tool_start', tool: 'browser_snapshot', call_id: 'b2', step: 3, label: 'browser_snapshot' },
+      { type: 'tool_result', tool: 'browser_snapshot', call_id: 'b2', step: 3, label: 'browser_snapshot', summary: '要素 24 件・本文 1,830 字', duration_ms: 310 },
+      { type: 'tool_start', tool: 'browser_scroll', call_id: 'b3', step: 4, label: 'browser_scroll', detail: 'down' },
+      { type: 'tool_result', tool: 'browser_scroll', call_id: 'b3', step: 4, label: 'browser_scroll', detail: 'down', duration_ms: 420, browser_screen: webScreen('att-web-2') },
+    ],
+  }),
+]);
+// The chat's browser page, in place of the engine (which the build here does not carry):
+// the real page's frame with the sample screen where the engine draws, and a script that
+// marks it as framed the way browser-page.js does.
+const fakeBrowserPage = () => readFileSync(new URL('../../public/browser.html', import.meta.url), 'utf8')
+  .replace(/<canvas id="screen"[^>]*><\/canvas>/, '<img id="screen" src="/e2e-browser-screen.png" width="1024" height="768" alt="">')
+  .replace('<div id="status" data-state="starting"></div>', '<div id="status" data-state="ready">準備ができました。</div>');
+const browserAppRoutes = (url) => {
+  if (url.pathname === '/browser.html') return { body: fakeBrowserPage(), contentType: 'text/html' };
+  if (url.pathname === '/browser-page.js') return { body: "if (window.top !== window) document.body.dataset.inFrame = '';", contentType: 'text/javascript' };
+  if (url.pathname === '/e2e-browser-screen.png') return { body: sample('web-page.png'), contentType: 'image/png' };
+  return undefined;
+};
+
 // --- routes ---------------------------------------------------------------
 
 /**
@@ -958,6 +992,42 @@ export const chatScenarios = {
       await jsClick(cdp, `document.querySelector('[class*=headerSession]')`);
       await must(cdp, `!!document.querySelector('[class*=sessionsOpen]')`, 'drawer open');
       await imagesSettled(cdp);
+    },
+  },
+  // Phone width, the browser tools: the calls with the screens they left. The
+  // panel stays shut until the header's button (browser-mobile-ui-2026-11-21.md).
+  'ch-browser-mobile': {
+    path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: browserConversation }), ready: threadReady(2),
+    act: imagesSettled,
+  },
+  // ...with the header's browser button: the screens stepped through above the thread.
+  'ch-browser-panel-mobile': {
+    path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: browserConversation }), ready: threadReady(2),
+    act: async (cdp) => {
+      await imagesSettled(cdp);
+      await jsClick(cdp, `document.querySelector('button[aria-label="ブラウザ画面の表示を切り替え"]')`);
+      await must(cdp, `(() => { const p = document.querySelector('aside[aria-label="ブラウザ画面"]'); const t = document.querySelector('[class*="_messageList_"]'); return p && p.querySelector('img') && p.getBoundingClientRect().bottom <= t.getBoundingClientRect().top + 1; })()`, 'panel open, above the thread and not over it');
+      await sleep(600);
+    },
+  },
+  // ...and the page itself, opened from the call that found none (browser-in-chat-2026-11-21.md).
+  'ch-browser-live-mobile': {
+    path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: browserConversation }), appRoutes: browserAppRoutes, ready: threadReady(2),
+    act: async (cdp) => {
+      await imagesSettled(cdp);
+      await jsClick(cdp, byButtonText('ブラウザを開く'));
+      await must(cdp, `!!document.querySelector('aside[aria-label="ブラウザ画面"] iframe')`, 'page open');
+      await sleep(1500);
+    },
+  },
+  // The same on a desktop: the panel beside the thread.
+  'ch-browser-live': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: browserConversation }), appRoutes: browserAppRoutes, ready: threadReady(2),
+    act: async (cdp) => {
+      await imagesSettled(cdp);
+      await jsClick(cdp, byButtonText('ブラウザを開く'));
+      await must(cdp, `!!document.querySelector('aside[aria-label="ブラウザ画面"] iframe')`, 'page open');
+      await sleep(1500);
     },
   },
   // The editor's Ctrl+L chat: the file preview with the chat beside it. The

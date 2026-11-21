@@ -31,7 +31,7 @@ export const BrowserOpenButton: React.FC<{ sessionId: string | null; failure: st
                 <Globe size={13} aria-hidden="true" />
                 <span>{t('chat.browser.open')}</span>
             </button>
-            <span className={styles.note}>{t(frame ? 'chat.browser.openHintFrame' : 'chat.browser.openHint')}</span>
+            <span className={styles.note}>{t(frame && !frame.tabsOnly ? 'chat.browser.openHintFrame' : 'chat.browser.openHint')}</span>
         </div>
     );
 };

@@ -114,11 +114,13 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const [browserPanelDismissed, setBrowserPanelDismissed] = useState(false);
     const [selectedBrowserStep, setSelectedBrowserStep] = useState<number | null>(null);
     // Adjusted while rendering (not in an effect): the panel opens when a screen arrives, closes when none is left.
+    // On a phone and in the side chat it waits for the header's button: there it would sit above the
+    // thread, over the same screen the call's card already shows (browser-mobile-ui-2026-11-21.md).
     const [prevBrowserCount, setPrevBrowserCount] = useState(0);
     if (browserScreens.length !== prevBrowserCount) {
         setPrevBrowserCount(browserScreens.length);
         if (browserScreens.length > prevBrowserCount) {
-            if (!browserPanelDismissed) setBrowserPanelOpen(true);
+            if (!browserPanelDismissed && !compactHeader) setBrowserPanelOpen(true);
             setSelectedBrowserStep(null);
         } else if (browserScreens.length === 0) {
             setBrowserPanelOpen(false);

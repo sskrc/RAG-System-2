@@ -7,20 +7,53 @@
   overflow: hidden;
 }
 
+/* A phone and the editor's side chat: above the thread, one header line and
+   the screen (browser-mobile-ui-2026-11-21.md). A column that clips, so the
+   screen never spills onto the thread under it. */
 .panelCompact {
   width: 100%;
-  max-height: 280px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border-bottom: 1px solid var(--chat-x-border-color);
   border-radius: 0;
 }
 
-/* The live page needs room to be read: the page's own canvas is 1024 x 768. */
-.panelCompactLive {
-  max-height: none;
-  height: min(60vh, 520px);
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
+.panelCompact .header {
+  padding: var(--chat-x-space-2) var(--chat-x-space-2) var(--chat-x-space-2) var(--chat-x-space-4);
+}
+
+.panelCompact .iconButton {
+  width: 32px;
+  height: 32px;
+}
+
+/* The whole screen, shrunk to the width: no scrolling inside the panel (a tap zooms it). */
+.panelCompact .viewportWrap {
+  flex: none;
+  overflow: hidden;
+  padding: var(--chat-x-space-2);
+  justify-content: center;
+}
+
+.panelCompact .viewportFrame {
+  width: auto;
+  max-width: 100%;
+}
+
+.panelCompact .viewportImage {
+  width: auto;
+  max-width: 100%;
+  max-height: min(34vh, 300px);
+  object-fit: contain;
+}
+
+/* The live page: as tall as its canvas (1024 x 768) at this width, at most half the screen. */
+.panelCompactLive .liveWrap {
+  flex: none;
+  aspect-ratio: 1024 / 768;
+  max-height: 50vh;
 }
 
 /* During a call: still laid out (a page that is not drawn stops its frames), out of sight. */
@@ -40,6 +73,19 @@
   padding: var(--chat-x-space-3) var(--chat-x-space-4);
   border-bottom: 1px solid var(--chat-x-border-color);
   min-width: 0;
+}
+
+.headerPage {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  min-width: 0;
+  flex: 1;
+}
+
+.headerIcon {
+  flex-shrink: 0;
+  color: var(--chat-x-text-muted);
 }
 
 .headerTitle {

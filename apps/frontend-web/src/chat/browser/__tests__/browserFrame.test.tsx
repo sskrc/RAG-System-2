@@ -32,6 +32,7 @@ describe('useBrowserFrame (browser-in-chat-2026-11-21.md)', () => {
         act(() => { opened = frame.open('s1'); });
         expect(opened).toBe(true);
         expect(frame.sessionId).toBe('s1');
+        expect(frame.tabsOnly).toBe(false);
         act(() => frame.close());
         expect(frame.sessionId).toBeNull();
     });
@@ -43,6 +44,7 @@ describe('useBrowserFrame (browser-in-chat-2026-11-21.md)', () => {
         act(() => { dropped = frame.dropUnisolated('s1'); });
         expect(dropped).toBe(true);
         expect(frame.sessionId).toBeNull();
+        expect(frame.tabsOnly).toBe(true);
         let opened = true;
         act(() => { opened = frame.open('s1'); });
         expect(opened).toBe(false);

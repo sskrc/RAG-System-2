@@ -57,7 +57,7 @@ describe('BrowserOpenButton', () => {
     it("opens the page in the chat's frame when the chat has one, not a tab (browser-in-chat-2026-11-21.md)", () => {
         secure(true);
         const open = vi.spyOn(window, 'open').mockReturnValue(null);
-        const frame = { sessionId: null, open: vi.fn(() => true), dropUnisolated: vi.fn(() => false), close: vi.fn(), openByUser: vi.fn() };
+        const frame = { sessionId: null, open: vi.fn(() => true), dropUnisolated: vi.fn(() => false), close: vi.fn(), openByUser: vi.fn(), tabsOnly: false };
         act(() => root.render(
             <BrowserFrameContext.Provider value={frame}>
                 <BrowserOpenButton sessionId="s1" failure="ブラウザが開いていません (not_open)。" />
@@ -66,5 +66,18 @@ describe('BrowserOpenButton', () => {
         act(() => host.querySelector('button')?.click());
         expect(frame.openByUser).toHaveBeenCalledWith('s1');
         expect(open).not.toHaveBeenCalled();
+        expect(host.textContent).toContain('chat.browser.openHintFrame');
+    });
+
+    it('says the page opens in a tab once a frame was found not to run it (browser-mobile-ui-2026-11-21.md)', () => {
+        secure(true);
+        const frame = { sessionId: null, open: vi.fn(() => false), dropUnisolated: vi.fn(() => false), close: vi.fn(), openByUser: vi.fn(), tabsOnly: true };
+        act(() => root.render(
+            <BrowserFrameContext.Provider value={frame}>
+                <BrowserOpenButton sessionId="s1" failure="ブラウザが開いていません (not_open)。" />
+            </BrowserFrameContext.Provider>,
+        ));
+        expect(host.textContent).toContain('chat.browser.openHint');
+        expect(host.textContent).not.toContain('chat.browser.openHintFrame');
     });
 });

@@ -965,11 +965,13 @@
     height: var(--app-viewport-height);
     border-radius: 0;
     transform: translateX(-100%);
-    box-shadow: var(--shadow-lg);
   }
 
+  /* The shadow only while open: off the screen it fell 60px into the page's
+     left edge and greyed white pictures there (browser-mobile-ui-2026-11-21.md). */
   .sidebar-drawer.open {
     transform: translateX(0);
+    box-shadow: var(--shadow-lg);
   }
 
   /* The details panel is a full-screen sheet here (`.mobile-full-sidebar`,

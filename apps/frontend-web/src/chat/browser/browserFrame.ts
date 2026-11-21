@@ -20,6 +20,8 @@ export interface BrowserFrame {
     close: () => void;
     /** The tool card's button, on the user's own click: the frame, or a tab where a frame cannot run the page. */
     openByUser: (sessionId: string) => void;
+    /** A frame was found not to run the page here: the button opens a tab from now on (its hint says so). */
+    tabsOnly: boolean;
 }
 
 export const useBrowserFrame = (): BrowserFrame => {
@@ -27,6 +29,7 @@ export const useBrowserFrame = (): BrowserFrame => {
     // Read by calls that run outside a render (the relay awaits), so kept beside the state.
     const openRef = useRef<string | null>(null);
     const framesFail = useRef(false);
+    const [tabsOnly, setTabsOnly] = useState(false);
     const show = (id: string | null) => {
         openRef.current = id;
         setSessionId(id);
@@ -42,6 +45,7 @@ export const useBrowserFrame = (): BrowserFrame => {
         dropUnisolated: (id) => {
             if (openRef.current !== id) return false;
             framesFail.current = true;
+            setTabsOnly(true);
             show(null);
             return true;
         },
@@ -49,6 +53,7 @@ export const useBrowserFrame = (): BrowserFrame => {
         openByUser: (id) => {
             if (!open(id)) window.open(browserPageUrl(id), `chat-browser-${id}`);
         },
+        tabsOnly,
     };
 };
 

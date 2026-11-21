@@ -449,7 +449,7 @@
         "browser": {
             "open": "Open the browser",
             "openHint": "The browser runs in a page of its own. Keep it open while the chat uses it.",
-            "openHintFrame": "The browser opens inside the chat (Chrome 137 or later on a computer). Elsewhere it opens in a page of its own: keep that page open.",
+            "openHintFrame": "The browser opens inside the chat.",
             "insecure": "This page is not on a secure connection (http), so the browser cannot run. Open it over https or on localhost."
         },
         "browserPanel": {
