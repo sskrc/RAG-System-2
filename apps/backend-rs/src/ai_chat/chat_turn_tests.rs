@@ -5,7 +5,7 @@
 //! again, and the files in and out. What the engine does of itself (the loop,
 //! the model, its tools) is the engine's own tests'.
 
-use super::chat_turn::Control;
+use super::chat_turn::{Approval, Control};
 use super::scripted_line::{install, ScriptedLine, Step};
 use super::*;
 use crate::api::test_support::{make_inode, test_chat, test_chat_with_pool};
@@ -434,4 +434,15 @@ async fn a_browser_call_nobody_claims_fails_and_a_click_card_only_approves() {
     let bad = host.call(HostToolCall { arguments: json!({}), ..call(HostPhase::Preview, None) }).await;
     assert!(matches!(bad, HostToolOutcome::Failed { .. }), "{bad:?}");
     drop((line, session));
+}
+
+/// The composer's full access reaches the engine as `approval_mode: full`, and the
+/// request is held to the setting (chat-full-access-no-questions-2026-11-21.md).
+#[test]
+fn full_access_is_sent_as_the_approval_mode() {
+    let full = ChatRequest { permission_mode: Some(" Full ".to_string()), auto_approve_kinds: vec![" a ".to_string()], ..Default::default() };
+    assert_eq!(Approval::of(&full, true, true), Approval { full_access: true, always_allow: vec!["a".to_string()] });
+    assert!(!Approval::of(&full, false, true).full_access, "the setting off");
+    assert_eq!(Approval::of(&full, true, false), Approval { full_access: false, always_allow: Vec::new() });
+    assert_eq!(Approval::of(&ChatRequest::default(), true, true).full_access, false);
 }

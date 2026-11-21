@@ -284,7 +284,7 @@ pub fn approval_instruction(index: &ToolIndex, app: &AppPrompt, approval: &Appro
     let check = &app.check_before_change;
     if approval.full_access {
         return format!(
-            "現在は【フルアクセス】モードです。{destructive} は確認なしにその場で実行され、結果が tool 結果の operation_result (auto_approved=full_access) として返ります。ユーザーは途中で止められないので、{check}依頼された範囲だけを変更してください。実行後は待たずに次の作業へ進み、最後に何を変えたかをまとめてください。"
+            "現在は【フルアクセス】モードです。{destructive} は確認なしにその場で実行され、結果が tool 結果の operation_result (auto_approved=full_access) として返ります。ユーザーは途中で止められないので、{check}依頼された範囲だけを変更してください。ユーザーには質問せず (質問の道具は渡していません。最終回答の文にも問いや選択肢を書かない)、迷ったら最も妥当な案を自分で選んでそのまま進めてください。選んだ前提は最終回答に 1 行で書いてください (ユーザーは次のメッセージで直せます)。実行後は待たずに次の作業へ進み、最後に何を変えたかをまとめてください。"
         );
     }
     let mut text = format!(

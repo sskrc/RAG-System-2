@@ -36,6 +36,12 @@ impl ApprovalPolicy {
         }
     }
 
+    /// Whether the model is offered `ask_user`. In full access the user has
+    /// said not to be stopped: the model decides, and says what it assumed.
+    pub fn offers_questions(&self) -> bool {
+        !self.full_access
+    }
+
     /// Why `kind` may run now, or `None` to ask the user.
     pub fn auto_reason(&self, kind: &str) -> Option<&'static str> {
         if self.full_access {
@@ -111,7 +117,7 @@ pub async fn settle_pending_result(
                 });
             result.content = format!(
                 "{}\n[executed without confirmation: {reason}] {}",
-                result.content,
+                without_waiting_note(&result.content),
                 trim_text(&summary, result_chars(&pending))
             );
             result.operation_result = Some(outcome);
@@ -125,6 +131,14 @@ pub async fn settle_pending_result(
             (failed, None)
         }
     }
+}
+
+/// What a card's result said before it ran, without the sentence that says it
+/// waits for the user: the model reads that the call was executed, not both.
+pub fn without_waiting_note(content: &str) -> &str {
+    const NOTES: [&str; 2] = ["ユーザーの確認待ちです", "MCP tool の実行にはユーザー確認が必要です"];
+    let cut = NOTES.iter().filter_map(|note| content.find(note)).min().unwrap_or(content.len());
+    content[..cut].trim_end_matches(|c: char| c.is_whitespace() || c == '。')
 }
 
 /// The kind of the card a read tool becomes on a row with `confirm_reads`
@@ -492,6 +506,15 @@ mod tests {
             full_access: full,
             auto_kinds: kinds.iter().map(|kind| kind.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn a_result_that_ran_does_not_say_it_waits() {
+        assert_eq!(without_waiting_note("動画を取ります: x ユーザーの確認待ちです。確認されると、結果が次のメッセージで届きます。"), "動画を取ります: x");
+        assert_eq!(without_waiting_note("クリックします。ユーザーの確認待ちです。"), "クリックします");
+        assert_eq!(without_waiting_note("MCP tool の実行にはユーザー確認が必要です。"), "");
+        assert_eq!(without_waiting_note("そのまま"), "そのまま");
+        assert!(policy(false, &[]).offers_questions() && !policy(true, &[]).offers_questions());
     }
 
     #[test]

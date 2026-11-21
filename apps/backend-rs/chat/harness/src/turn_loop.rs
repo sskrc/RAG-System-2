@@ -163,6 +163,9 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
     // The core, with the rest named; the answered card's tool is loaded,
     // since the request carries its call (`ToolSet`).
     let mut tools = ToolSet::for_turn_with(state, Some(models), &hosts).await;
+    if !approval.offers_questions() {
+        tools = tools.retain(|def| def.name != ASK_USER_TOOL);
+    }
     if let Some(followup) = followup.as_ref() {
         tools.load_called(&followup.exchange[0]);
     }
@@ -635,6 +638,27 @@ mod tests {
         assert_eq!(chat.files.lists(), 0, "the loop lists no files itself");
         let sent = seen.lock().unwrap()[0]["messages"].to_string();
         assert!(sent.contains("chat:f1") && sent.contains("memo.txt"), "{sent}");
+    }
+
+    /// In full access the model is not offered `ask_user` and is told to decide
+    /// and say what it assumed; asking, it is offered (chat-full-access-no-questions-2026-11-21.md).
+    #[tokio::test]
+    async fn full_access_offers_no_question_tool_and_says_to_decide() {
+        let (base, seen) = recording_model(vec![json!({"content": "はい"}), json!({"content": "はい"})]).await;
+        let chat = state_on(&base);
+        let state = &chat.context;
+        let models = TurnModels::resolve(state, Some("row")).unwrap();
+        for full in [true, false] {
+            let approval = ApprovalPolicy { full_access: full, auto_kinds: Default::default() };
+            let (tx, _rx) = mpsc::channel(256);
+            run_turn(state, input(&models, &approval, Vec::new(), "こんにちは"), &tx).await;
+        }
+        let seen = seen.lock().unwrap();
+        let has_ask = |body: &Value| body["tools"].as_array().is_some_and(|tools| tools.iter().any(|tool| tool.to_string().contains("\"ask_user\"")));
+        assert!(!has_ask(&seen[0]) && has_ask(&seen[1]), "full: no ask_user, ask: ask_user");
+        let system = |body: &Value| body["messages"][0]["content"].to_string();
+        assert!(system(&seen[0]).contains("ユーザーには質問せず") && !system(&seen[0]).contains("ask_user"), "{}", system(&seen[0]));
+        assert!(system(&seen[1]).contains("ask_user"));
     }
 
     /// A model that cannot be asked fails the turn: the error is the answer,

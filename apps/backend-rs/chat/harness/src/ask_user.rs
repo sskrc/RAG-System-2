@@ -530,8 +530,8 @@ mod tests {
         chat
     }
 
-    /// chat-ask-user-2026-10-29.md: a question stops the turn even in full
-    /// access, and its card waits; the answer comes back as the call's result,
+    /// chat-ask-user-2026-10-29.md: a question stops the turn, and its card waits
+    /// (full access offers no question at all: chat-full-access-no-questions-2026-11-21.md); the answer comes back as the call's result,
     /// starts the user message the later turns read, and settles the card.
     /// Asked again, the same question is refused. (How the conversation's record
     /// keeps the card and the answer is the backend's, which its tests hold.)
@@ -542,9 +542,9 @@ mod tests {
         let (base, seen) = recording_model(vec![asks("c1", question.clone()), asks("c2", question.clone()), json!({"content": "webm にします"})]).await;
         let chat = chat_on(&base);
         let state = chat.context.clone();
-        let (events, _) = drive(&state, 1000, "row", Turn { text: "動画を変換して".into(), full_access: true, ..Default::default() }).await;
+        let (events, _) = drive(&state, 1000, "row", Turn { text: "動画を変換して".into(), ..Default::default() }).await;
         let card = events.iter().find_map(|event| event.get("pending_operation").filter(|pending| is_question(pending))).expect("the question's card").clone();
-        assert!(events.iter().all(|event| event.get("auto_approved").is_none()), "full access does not answer for the user");
+        assert!(events.iter().all(|event| event.get("auto_approved").is_none()), "no policy answers for the user");
         let operation_id = field_str(&card, "operation_id").unwrap().to_string();
         assert_eq!(seen.lock().unwrap().len(), 1, "the turn stopped at the question");
 
