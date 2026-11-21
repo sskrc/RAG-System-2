@@ -199,7 +199,10 @@ impl BrowserTool {
         HostToolSpec {
             approval: if self.changes() { HostApproval::Always } else { HostApproval::None },
             preview: self.changes(),
-            defer: true,
+            // The ones that browse are offered at once: a model that has to find them with
+            // `tool_search` first (Gemma4-E4B) answers "open example.com" with `web_search`
+            // instead (browser-dev-followup-2026-11-21.md).
+            defer: !matches!(self, Self::Navigate | Self::Snapshot | Self::Click | Self::Type | Self::Scroll),
             ..HostToolSpec::new(definition.name, definition.description, definition.parameters)
         }
     }
