@@ -64,6 +64,41 @@ describe('runBrowserCall', () => {
         expect(transport.answers).toEqual([{ ok: false, code: 'not_open', error: 'the browser page is not open' }]);
     });
 
+    it("opens the page in the chat's frame when none answers, and waits for it to start (browser-in-chat-2026-11-21.md)", async () => {
+        const transport = transportOf();
+        const pings: Array<() => unknown> = [
+            () => { throw new BrowserBridgeError('not_open', 'the browser page is not open'); },
+            () => { throw new BrowserBridgeError('not_open', 'the browser page is not open'); },
+            () => ({ state: 'starting', reason: null, conversation: 's1' }),
+            () => ({ state: 'ready', reason: null, conversation: 's1' }),
+        ];
+        const { bridge, calls } = bridgeOf({ ping: async () => pings.shift()!() });
+        const frame = { open: vi.fn(() => true), dropUnisolated: vi.fn(() => false) };
+        await runBrowserCall(transport, event('snapshot'), { secureContext: true, openBridge: () => bridge, sleep: async () => undefined, frame });
+        expect(frame.open).toHaveBeenCalledTimes(1);
+        expect(frame.open).toHaveBeenCalledWith('s1');
+        expect(calls.map(([op]) => op)).toEqual(['snapshot']);
+        expect(transport.answers[0]).toMatchObject({ ok: true });
+    });
+
+    it('takes away a frame that is not isolated and answers not_open, so the button opens a tab', async () => {
+        const transport = transportOf();
+        const { bridge, calls } = bridgeOf({ ping: async () => ({ state: 'failed', reason: 'not_cross_origin_isolated', conversation: 's1' }) });
+        const frame = { open: vi.fn(() => true), dropUnisolated: vi.fn(() => true) };
+        await runBrowserCall(transport, event('snapshot'), { secureContext: true, openBridge: () => bridge, frame });
+        expect(frame.dropUnisolated).toHaveBeenCalledWith('s1');
+        expect(calls).toEqual([]);
+        expect(transport.answers[0]).toMatchObject({ ok: false, code: 'not_open' });
+    });
+
+    it('says not_open when the frame cannot be opened (tabs stand in)', async () => {
+        const transport = transportOf();
+        const { bridge } = bridgeOf({ ping: async () => { throw new BrowserBridgeError('not_open', 'the browser page is not open'); } });
+        const frame = { open: vi.fn(() => false), dropUnisolated: vi.fn(() => false) };
+        await runBrowserCall(transport, event('snapshot'), { secureContext: true, openBridge: () => bridge, sleep: async () => undefined, frame });
+        expect(transport.answers).toEqual([{ ok: false, code: 'not_open', error: 'the browser page is not open' }]);
+    });
+
     it('says unavailable, and does not look for a page, on a page that is not a secure context', async () => {
         const transport = transportOf();
         const openBridge = vi.fn();

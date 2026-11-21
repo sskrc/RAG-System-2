@@ -14,6 +14,24 @@
   border-radius: 0;
 }
 
+/* The live page needs room to be read: the page's own canvas is 1024 x 768. */
+.panelCompactLive {
+  max-height: none;
+  height: min(60vh, 520px);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* During a call: still laid out (a page that is not drawn stops its frames), out of sight. */
+.offscreen {
+  position: fixed;
+  left: -20000px;
+  top: 0;
+  width: 1024px;
+  height: 800px;
+}
+
 .header {
   display: flex;
   align-items: center;
@@ -130,4 +148,18 @@
   display: block;
   width: 100%;
   height: auto;
+}
+
+.liveWrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: var(--chat-x-bg-elevated);
+}
+
+.liveFrame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
 }

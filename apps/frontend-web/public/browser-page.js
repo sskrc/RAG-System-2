@@ -23,6 +23,8 @@ const text = (jaText, enText) => (ja ? jaText : enText);
 const statusEl = document.getElementById('status');
 const canvas = document.getElementById('screen');
 const conversation = new URL(location.href).searchParams.get('c') || 'default';
+// Opened as a frame inside the chat (browser-in-chat-2026-11-21.md), or as a tab of its own.
+const inFrame = window.top !== window;
 const channel = new BroadcastChannel('chat-browser:' + conversation);
 
 const page = (window.__ragBrowser = { state: 'starting', reason: null, conversation });
@@ -40,7 +42,11 @@ function unmet() {
     return { code: 'insecure_context', message: text('安全なコンテキストではありません (https か localhost で開いてください)。', 'This is not a secure context (open it over https or on localhost).') };
   }
   if (!window.crossOriginIsolated) {
-    return { code: 'not_cross_origin_isolated', message: text('crossOriginIsolated ではありません (サーバーがこのページに COOP/COEP を付けていません)。', 'This page is not cross-origin isolated (the server did not send COOP/COEP with it).') };
+    // In the chat's frame, isolation comes from Document-Isolation-Policy, which only Chrome 137+ on the
+    // desktop knows; the chat then opens this page in a tab instead (browser-in-chat-2026-11-21.md).
+    return inFrame
+      ? { code: 'not_cross_origin_isolated', message: text('このブラウザでは、会話の中でブラウザを動かせません。別のページで開きます。', 'This browser cannot run the browser inside the chat; it opens in a page of its own instead.') }
+      : { code: 'not_cross_origin_isolated', message: text('crossOriginIsolated ではありません (サーバーがこのページに COOP/COEP を付けていません)。', 'This page is not cross-origin isolated (the server did not send COOP/COEP with it).') };
   }
   if (typeof WebAssembly === 'undefined' || typeof WebAssembly.Suspending !== 'function') {
     return { code: 'no_jspi', message: text('このブラウザは WebAssembly の JSPI に対応していません (Chrome 137 以降が必要です)。', 'This browser has no WebAssembly JSPI (Chrome 137 or later is needed).') };
@@ -74,7 +80,7 @@ const ready = (async () => {
     setState('failed', message, 'start_failed');
     throw Object.assign(new Error(message), { code: 'start_failed' });
   }
-  setState('ready', text('準備ができました。このページを開いたままにしてください。', 'Ready. Keep this page open.'));
+  setState('ready', inFrame ? text('準備ができました。', 'Ready.') : text('準備ができました。このページを開いたままにしてください。', 'Ready. Keep this page open.'));
 })();
 ready.catch(() => {});
 

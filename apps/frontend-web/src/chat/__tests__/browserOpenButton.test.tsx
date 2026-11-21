@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BrowserOpenButton } from '../BrowserOpenButton';
+import { BrowserFrameContext } from '../browser/browserFrame';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
@@ -52,5 +53,18 @@ describe('BrowserOpenButton', () => {
         expect(host.innerHTML).toBe('');
         draw(null, 'ブラウザが開いていません (not_open)。');
         expect(host.innerHTML).toBe('');
+    });
+    it("opens the page in the chat's frame when the chat has one, not a tab (browser-in-chat-2026-11-21.md)", () => {
+        secure(true);
+        const open = vi.spyOn(window, 'open').mockReturnValue(null);
+        const frame = { sessionId: null, open: vi.fn(() => true), dropUnisolated: vi.fn(() => false), close: vi.fn(), openByUser: vi.fn() };
+        act(() => root.render(
+            <BrowserFrameContext.Provider value={frame}>
+                <BrowserOpenButton sessionId="s1" failure="ブラウザが開いていません (not_open)。" />
+            </BrowserFrameContext.Provider>,
+        ));
+        act(() => host.querySelector('button')?.click());
+        expect(frame.openByUser).toHaveBeenCalledWith('s1');
+        expect(open).not.toHaveBeenCalled();
     });
 });

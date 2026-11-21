@@ -104,6 +104,7 @@ describe('the frontend handles in the Caddyfile', () => {
         const isolating = ownPolicyHandles().filter((h) => h.body.includes('header Cross-Origin-Embedder-Policy "require-corp"'));
         expect(isolating.map((h) => h.path)).toEqual(['/browser.html']);
         expect(isolating[0].body).toContain('header Cross-Origin-Opener-Policy "same-origin"');
+        expect(isolating[0].body).toContain('header Document-Isolation-Policy "isolate-and-require-corp"');
         expect(ownPolicyHandles().filter((h) => h.body.some((l) => l.includes('Cross-Origin-Opener-Policy'))).map((h) => h.path)).toEqual(['/browser.html']);
         // Nowhere else in the Caddyfile: the app's own handle would break the frames of Collabora, Scratch and WebVensim.
         expect(setup.match(/Cross-Origin-Embedder-Policy "require-corp"/g)).toHaveLength(1);

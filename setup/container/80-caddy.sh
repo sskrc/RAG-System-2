@@ -236,7 +236,9 @@ CONTENT_SECURITY_POLICIES="${RAG_TREE:-/opt/rag-system}/deploy/content-security-
 # <link rel=dns-prefetch> reaches a resolver outside the policy's connect rules)
 # and no Referer. `cross-origin-isolated` adds Cross-Origin-Opener-Policy: same-origin and
 # Cross-Origin-Embedder-Policy: require-corp, for the one page that needs SharedArrayBuffer
-# (the chat's browser, /browser.html) and no other: with COEP on the whole app, the frames of
+# (the chat's browser, /browser.html) and no other, and Document-Isolation-Policy:
+# isolate-and-require-corp, which isolates that page as a frame inside the chat too (COOP/COEP
+# isolate it only as a top-level page; browser-in-chat-2026-11-21.md): with COEP on the whole app, the frames of
 # Collabora, Scratch and WebVensim would stop loading. The separate apps (v86,
 # EmulatorJS, Scratch, Netron) bring their own scripts and are left as they
 # are; the preview frames and the STEP worker have policies of their own. Each
@@ -277,7 +279,7 @@ frontend_own_policy_handles() {
       printf '        header X-DNS-Prefetch-Control "off"\n        header Referrer-Policy "no-referrer"\n'
     fi
     if [[ " $flags " == *" cross-origin-isolated "* ]]; then
-      printf '        header Cross-Origin-Opener-Policy "same-origin"\n        header Cross-Origin-Embedder-Policy "require-corp"\n'
+      printf '        header Cross-Origin-Opener-Policy "same-origin"\n        header Cross-Origin-Embedder-Policy "require-corp"\n        header Document-Isolation-Policy "isolate-and-require-corp"\n'
     fi
     printf '        file_server\n    }\n\n'
   done

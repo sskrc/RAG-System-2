@@ -1,5 +1,6 @@
 import { BrowserBridge, BrowserBridgeError } from './browserBridge';
 import { BROWSER_OPS, type BrowserOp, type BrowserResults } from './browserProtocol';
+import type { BrowserFrame } from './browserFrame';
 import type { LoopEvent } from '../types/turn.generated';
 import type { ChatTransport } from '../chatTransport';
 
@@ -26,10 +27,17 @@ const CHANGES_THE_PAGE: ReadonlySet<BrowserOp> = new Set(['navigate', 'click', '
 /** How long a page that is starting up (the engine is a big download) is waited for. */
 const START_WAIT_MS = 90_000;
 const START_POLL_MS = 1_000;
+/** The page's reason when it is not cross-origin isolated (a frame in a browser without Document-Isolation-Policy). */
+const NOT_ISOLATED = 'not_cross_origin_isolated';
 
 export interface BrowserRelayOptions {
     /** Whether this page may run the browser at all (a secure context: not a plain-HTTP dev server). */
     secureContext?: boolean;
+    /**
+     * The chat's frame for the page (browserFrame.ts): a call that finds no page opens it there
+     * and waits for it to start. Without one, a page that is not open is answered `not_open`.
+     */
+    frame?: Pick<BrowserFrame, 'open' | 'dropUnisolated'>;
     openBridge?: (conversationId: string) => BrowserBridge;
     sleep?: (ms: number) => Promise<void>;
 }
@@ -49,8 +57,9 @@ const failureOf = (error: unknown): BrowserCallAnswer => {
  * Runs a call of a browser tool on the page of its conversation and answers the server.
  *
  * It claims first: a reload that replays the stream, or a second tab, finds the call
- * taken and does nothing, so a click never runs twice. A page that is not open is
- * an answer (`not_open`), which the card turns into its "open the browser" button.
+ * taken and does nothing, so a click never runs twice. A page that is not open is opened
+ * in the chat's frame; where a frame cannot run it (no isolation), the answer is `not_open`,
+ * which the card turns into its "open the browser" button (a tab).
  */
 export const runBrowserCall = async (
     transport: Pick<ChatTransport, 'claimBrowserCall' | 'answerBrowserCall'>,
@@ -73,9 +82,23 @@ const answerFor = async (event: BrowserCallEvent, options: BrowserRelayOptions):
     const sleep = options.sleep ?? wait;
     try {
         const started = Date.now();
+        let opened = false;
         for (;;) {
-            const page = await bridge.ping();
+            let page: BrowserResults['ping'];
+            try {
+                page = await bridge.ping();
+            } catch (error) {
+                // No page answers: open it in the chat, then wait for it like one that is starting.
+                if (!(error instanceof BrowserBridgeError && error.failure === 'not_open')) throw error;
+                if (!opened) opened = options.frame?.open(event.session_id) ?? false;
+                if (!opened || Date.now() - started > START_WAIT_MS) throw error;
+                await sleep(START_POLL_MS);
+                continue;
+            }
             if (page.state === 'ready') break;
+            if (page.state === 'failed' && page.reason === NOT_ISOLATED && options.frame?.dropUnisolated(event.session_id)) {
+                return { ok: false, code: 'not_open', error: 'this browser cannot run the page inside the chat; it opens in a tab instead' };
+            }
             if (page.state === 'failed') return { ok: false, code: 'unavailable', error: page.reason ?? 'the browser page could not start' };
             if (Date.now() - started > START_WAIT_MS) return { ok: false, code: 'timeout', error: 'the browser page is still starting' };
             await sleep(START_POLL_MS);

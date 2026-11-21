@@ -6,7 +6,7 @@ import useFrameBatchedState from './useFrameBatchedState';
 import { randomUUID } from './ui/randomId';
 import type { ChatAttachment, ChatAttachmentPayload, ContextUsage, Message, ToolTraceItem } from './chatTypes';
 import { attachmentUrlsOf } from './attachmentUrls';
-import { runBrowserCall } from './browser/browserRelay';
+import { runBrowserCall, type BrowserRelayOptions } from './browser/browserRelay';
 import { attachmentPayloads, sentAttachments } from './chatAttachments';
 import {
     appendDraftToken,
@@ -101,6 +101,8 @@ interface ChatThreadDeps {
     selectedFileId?: string;
     /** A line under the composer: why something did not happen. */
     notify: (text: string) => void;
+    /** Where a call of a browser tool opens the page (the chat's frame). */
+    browserFrame?: BrowserRelayOptions['frame'];
 }
 
 const records = (value: unknown): Record<string, unknown>[] => (
@@ -116,7 +118,7 @@ const records = (value: unknown): Record<string, unknown>[] => (
  * Each mount (the tab and the preview panel) has its own turn controller;
  * anything that awaits checks its stamp before it draws (PA-195).
  */
-export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, notify }: ChatThreadDeps) => {
+export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, notify, browserFrame }: ChatThreadDeps) => {
     const { t, i18n } = useTranslation();
     const transport = useChatTransport();
     const [messages, setMessages] = useFrameBatchedState<Message[]>([]);
@@ -177,7 +179,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             case 'browser_call':
                 // A call of a `browser_*` tool the server puts to this tab: it is run here
                 // and answered, and draws nothing of its own.
-                void runBrowserCall(transport, event).catch((error) => console.warn('browser call failed', error));
+                void runBrowserCall(transport, event, { frame: browserFrame }).catch((error) => console.warn('browser call failed', error));
                 return;
             case 'todo': {
                 const items = todoItemsFromPayload(event.items);

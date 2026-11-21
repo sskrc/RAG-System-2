@@ -16,15 +16,19 @@ interface BrowserPanelProps {
     onClose: () => void;
     loading: boolean;
     compact?: boolean;
+    /** The live page of the conversation (browserFrame.ts): shown in place of the screenshots while it is open. */
+    liveUrl?: string | null;
+    /** Kept running but out of sight (during a call): taking the frame away would end the page. */
+    hidden?: boolean;
 }
 
 const isHttpUrl = (url?: string): url is string =>
     Boolean(url && (url.startsWith('https://') || url.startsWith('http://')));
 
 /**
- * Live browser viewport panel (DeepSeek Harness style): shows the latest
- * browser screen alongside the conversation and lets the user step through
- * earlier browser actions or zoom the screenshot.
+ * Live browser viewport panel (DeepSeek Harness style): the chat's browser page itself
+ * while it is open (browser-in-chat-2026-11-21.md), and otherwise the latest browser
+ * screen, with the earlier browser actions to step through and the screenshot to zoom.
  */
 const BrowserPanel: React.FC<BrowserPanelProps> = ({
     screens,
@@ -33,24 +37,29 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
     onClose,
     loading,
     compact = false,
+    liveUrl = null,
+    hidden = false,
 }) => {
     const { t } = useTranslation();
     const { attachmentUrl } = useAttachmentUrls();
-    if (screens.length === 0) return null;
+    if (!liveUrl && screens.length === 0) return null;
 
     const activeIndex = selectedIndex === null
         ? screens.length - 1
         : Math.max(0, Math.min(selectedIndex, screens.length - 1));
-    const current = screens[activeIndex];
-    if (!current?.screenshot_id) return null;
+    const current = liveUrl ? undefined : screens[activeIndex];
+    if (!liveUrl && !current?.screenshot_id) return null;
 
-    const src = attachmentUrl(current.screenshot_id);
-    const label = current.title || current.url || t('chat.browserPanel.title');
+    const src = current?.screenshot_id ? attachmentUrl(current.screenshot_id) : '';
+    const label = current?.title || current?.url || t('chat.browserPanel.title');
+    const shape = compact ? `${styles.panelCompact}${liveUrl ? ` ${styles.panelCompactLive}` : ''}` : `${controls.glass} ${styles.panel}`;
 
     return (
         <aside
             aria-label={t('chat.browserPanel.title')}
-            className={`${compact ? styles.panelCompact : `${controls.glass} ${styles.panel}`}`}
+            aria-hidden={hidden || undefined}
+            inert={hidden || undefined}
+            className={`${shape}${hidden ? ` ${styles.offscreen}` : ''}`}
         >
             <div className={styles.header}>
                 <div className={styles.headerTitle}>
@@ -59,7 +68,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                     {loading && <span className={styles.liveDot} aria-label={t('chat.browserPanel.live')} />}
                 </div>
                 <div className={styles.headerControls}>
-                    {screens.length > 1 && (
+                    {!liveUrl && screens.length > 1 && (
                         <div className={styles.stepNav}>
                             <button
                                 type="button"
@@ -98,7 +107,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                     </button>
                 </div>
             </div>
-            {(current.title || current.url) && (
+            {current && (current.title || current.url) && (
                 <div className={styles.addressBar}>
                     <div className={styles.addressMeta}>
                         {current.title && <span className={`${styles.pageTitle} ui-text-ellipsis`}>{current.title}</span>}
@@ -118,15 +127,21 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                     )}
                 </div>
             )}
-            <div className={styles.viewportWrap}>
-                <ZoomableImage
-                    src={src}
-                    href={src}
-                    alt={label}
-                    className={styles.viewportFrame}
-                    imageClassName={styles.viewportImage}
-                />
-            </div>
+            {liveUrl ? (
+                <div className={styles.liveWrap}>
+                    <iframe className={styles.liveFrame} src={liveUrl} title={t('chat.browserPanel.title')} allow="cross-origin-isolated" />
+                </div>
+            ) : (
+                <div className={styles.viewportWrap}>
+                    <ZoomableImage
+                        src={src}
+                        href={src}
+                        alt={label}
+                        className={styles.viewportFrame}
+                        imageClassName={styles.viewportImage}
+                    />
+                </div>
+            )}
         </aside>
     );
 };
