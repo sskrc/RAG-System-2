@@ -11,6 +11,13 @@
 import * as ops from '/browser-ops.js';
 
 const GECKO = '/libs/gecko/gecko.js/dist/gecko.js';
+// The engine bakes in Liberation Sans alone, so Japanese drew as boxes. Noto Sans JP (OFL, pinned in
+// web-assets.manifest.json) goes into the directory the engine reads its fonts from, after it is up and
+// before the first page: the engine lists its fonts when it first lays out text
+// (browser-japanese-fonts-2026-11-21.md).
+const FONT_URL = '/libs/browser-fonts/';
+const FONTS = ['NotoSansJP-Regular.otf', 'NotoSansJP-Bold.otf'];
+const ENGINE_FONT_DIR = '/gre-baked/fonts/';
 const GECKO_WASM = '/libs/gecko/gecko.js/dist/gecko.wasm.zst';
 const WISP_PATH = '/api/fs/ai/browser/wisp/';
 const DEFAULT_NAVIGATE_MS = 30000;
@@ -74,7 +81,19 @@ const ready = (async () => {
       print: () => {},
       printErr: () => {},
     });
+    // Fetched while the engine starts; a font that does not come leaves that script as boxes, nothing worse.
+    const fonts = Promise.all(FONTS.map(async (name) => {
+      const response = await fetch(FONT_URL + name);
+      if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
+      return [name, new Uint8Array(await response.arrayBuffer())];
+    }));
+    fonts.catch(() => {}); // awaited below, after the engine is up
     await gecko.init();
+    try {
+      for (const [name, bytes] of await fonts) gecko.mod.FS.writeFile(ENGINE_FONT_DIR + name, bytes);
+    } catch (error) {
+      console.warn('the Japanese fonts were not added', error);
+    }
   } catch (error) {
     const message = text('ブラウザを起動できませんでした: ', 'The browser did not start: ') + String((error && error.message) || error);
     setState('failed', message, 'start_failed');
