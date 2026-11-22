@@ -120,6 +120,7 @@ mod chat_turn;
 mod chat_turn_files;
 mod config;
 pub(crate) mod deployment_env;
+pub(crate) mod design;
 pub(crate) use deployment_env::{direct_image_input_enabled, direct_image_max_bytes};
 mod context;
 mod edit_match;

@@ -125,7 +125,22 @@ export type ChatSession = { id: string, title: string, title_overridden: boolean
 /**
  * First line of the newest visible message, for the list's subtitle.
  */
-preview: string | null, };
+preview: string | null, kind: SessionKind, 
+/**
+ * The design system a design conversation is made with (`builtin:<slug>`
+ * or the id of one of the user's); none for a chat or a design without one.
+ */
+design_system: string | null, };
+
+export type SessionKind = "chat" | "design";
+
+export type DesignSystemRow = { id: string, name: string, 
+/**
+ * One line of what it suits, for the picker.
+ */
+summary: string, body: string, builtin: boolean, updated_at: number, };
+
+export type DesignSystemInput = { name: string, body: string, };
 
 export type MessageRole = "user" | "assistant" | "system";
 
@@ -169,7 +184,12 @@ has_more: boolean, id: string, title: string, title_overridden: boolean, model_i
 /**
  * First line of the newest visible message, for the list's subtitle.
  */
-preview: string | null, };
+preview: string | null, kind: SessionKind, 
+/**
+ * The design system a design conversation is made with (`builtin:<slug>`
+ * or the id of one of the user's); none for a chat or a design without one.
+ */
+design_system: string | null, };
 
 export type MessageDetails = { 
 /**

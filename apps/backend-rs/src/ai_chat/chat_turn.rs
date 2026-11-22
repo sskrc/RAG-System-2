@@ -26,6 +26,7 @@ use super::chat_cards::{keep, CardRecord, HostRef};
 use super::chat_line::{chat_line, chat_trouble};
 use super::chat_screen::{builtin_operation, own_operation, question_operation, CardSeen, Ledger};
 use super::runtime::SessionAlive;
+use crate::stores::ai_chat_store::SessionKind;
 use super::*;
 use super::turns::engine::{ChatLine as UserLine, TurnEvent, TurnStream};
 use ai_contract::call::ContextUsage;
@@ -76,6 +77,15 @@ pub(super) fn app_rules(offered: &[HostToolSpec]) -> AppRules {
         }
     }
     rules
+}
+
+/// The DESIGN.md a design conversation names: one the app ships, or one of the
+/// user's (another user's, or one removed, is none).
+pub(super) fn design_system_body(state: &ServerChat, uid: u32, id: &str) -> Option<String> {
+    if let Some(body) = super::design::builtin_body(id) {
+        return Some(body.to_string());
+    }
+    state.app.ai_chat_store.design_system(uid, id).ok().flatten().map(|row| row.body)
 }
 
 /// The user's own instructions, the one thing that goes in `instructions`: below
@@ -145,6 +155,8 @@ pub(super) struct TurnShape<'a> {
     pub always_allow: &'a [String],
     pub instructions: &'a str,
     pub app_prompt: &'a AppRules,
+    /// The DESIGN.md of a design conversation's design system, if it has one.
+    pub design_system: Option<&'a str>,
     pub language: language::Language,
     pub thinking: Option<bool>,
     pub thinking_level: Option<ai_contract::thinking::ThinkingLevel>,
@@ -168,6 +180,9 @@ pub(super) fn turn_body(shape: &TurnShape<'_>) -> Value {
     let fields = body.as_object_mut().expect("an object");
     if let Some(builtin) = &shape.builtin {
         fields.insert("builtin".to_string(), json!(builtin));
+    }
+    if let Some(design_system) = shape.design_system {
+        fields.insert("design_system".to_string(), json!(design_system));
     }
     if let Some(thinking) = shape.thinking {
         fields.insert("thinking".to_string(), json!(thinking));
@@ -653,7 +668,18 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     };
     let tools = FsHost::for_card(&state, uid).tools();
     let instructions = user_instructions(&state, uid);
-    let app_prompt = app_rules(&tools);
+    // What the conversation is for is its row's, never the request's: a design
+    // conversation's turns take the design rules and its design system
+    // (design-workspace-2026-11-23.md D2, D3).
+    let conversation = session_id.as_deref().and_then(|session| state.app.ai_chat_store.get_session(session, uid).ok().flatten());
+    let mut app_prompt = app_rules(&tools);
+    let design_system = match conversation.as_ref().filter(|conversation| conversation.kind == SessionKind::Design) {
+        Some(conversation) => {
+            app_prompt.rules.extend(super::design::rules());
+            conversation.design_system.as_deref().and_then(|id| design_system_body(&state, uid, id))
+        }
+        None => None,
+    };
     let approval = Approval::of(&request, settings.ai_chat_full_access_enabled, skips);
     let shape = TurnShape {
         model: &model,
@@ -667,6 +693,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         always_allow: &approval.always_allow,
         instructions: &instructions,
         app_prompt: &app_prompt,
+        design_system: design_system.as_deref(),
         language,
         thinking: request.thinking,
         thinking_level: request.thinking_level,

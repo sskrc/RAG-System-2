@@ -25,8 +25,8 @@
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
 | **D1** | 版の系統: `SimulationPayload` に `source` (`update_simulation` の元の id、`create_simulation` は無し) を足す。TS の型を作り直す (`turn.generated.ts`、手で直す `chatTools.generated.ts` は名前が変わらないので触らない)。試験 | |
-| **D2** | 会話の種類: `ai_chat_sessions.kind` (`chat`・`design`、CHECK)。作る API が `kind` を受け、一覧が `kind` で絞る。ターンは会話の行から種類を読み (要求からは読まない)、デザインの会話では `app_rules` にデザインの決まりを足す。決まりの文は `ai_chat/design/` に置く。試験 | |
-| **D3** | デザインシステム: 表 `ai_chat_design_systems` (持ち主・名前 80 字・本文 16,000 字)、会話の列 `design_system` (`builtin:<slug>` か表の id)。同梱 4 つ (`include_str!`)。API (一覧・作る・変える・消す・会話に選ぶ)。ターンが本文を `design_system` に入れる。試験 | |
+| **D2** | 会話の種類: `ai_chat_sessions.kind` (`chat`・`design`、CHECK)。作る API が `kind` を受け、一覧が `kind` で絞る。ターンは会話の行から種類を読み (要求からは読まない)、デザインの会話では `app_rules` にデザインの決まりを足す。決まりの文は `ai_chat/design/` に置く。試験 | ✅ 2026-11-23。cargo `chat_turn_tests::a_design_conversation_is_asked_with_its_rules_and_its_design_system` ほか。画面の側 (一覧と新規に `kind`) は D4 で入れる |
+| **D3** | デザインシステム: 表 `ai_chat_design_systems` (持ち主・名前 80 字・本文 16,000 字)、会話の列 `design_system` (`builtin:<slug>` か表の id)。同梱 4 つ (`include_str!`)。API (一覧・作る・変える・消す・会話に選ぶ)。ターンが本文を `design_system` に入れる。試験 | ✅ 2026-11-23。cargo の `design` 6 本 (表・API・同梱)。選ぶ画面は D4 |
 | **D4** | 頁 `/design` とキャンバス: `TABS` に 1 行。チャットの部品をデザインの形で置く (一覧はデザインの会話だけ、新規はデザインの会話)。キャンバスは会話のトレースから作品と版を集め、スクリプトを抜いた写しを描く。版の切り替え・幅 (デスクトップ/タブレット/スマホ)・拡大・「動かす」(今の枠)・HTML の保存・フォルダに保存。デザインシステムを選ぶ欄。vitest | |
 | **D4s** | キャンバスの枠の安全の確かめ: 実機の Chrome で、写しから外へ何も出ないこと (画像・CSS の `url()`・`@import`・`link rel=preconnect/dns-prefetch`・`meta refresh`・リンクのクリック・フォーム)。消す処理の単体の試験 | |
 | **D5** | 要素へのコメント: キャンバスの「コメント」で要素を指す (親が枠に輪郭を描く)。コメントは要素の道 (セレクタ)・文字の抜粋と一緒に並び、「送る」でまとめて 1 通のメッセージにする。モデルは `update_simulation` で直す | |

@@ -19,7 +19,10 @@ use std::sync::Arc;
 use crate::common::text_tokens;
 use crate::stores::db::{begin_write, Database};
 
+mod design_systems;
 mod preferences;
+pub(crate) use design_systems::summary_of as design_system_summary;
+pub use design_systems::DesignSystemRefused;
 pub use preferences::{InstructionsRefused, MAX_CUSTOM_INSTRUCTIONS_CHARS};
 
 pub type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -44,7 +47,7 @@ pub const MAX_ATTACHMENT_PREVIEW_CHARS: usize = 512;
 
 // What the chat's screen reads of a conversation is the contract's (the TypeScript is
 // its test's); this store fills it.
-pub use ai_host_contract::conversations::{ChatAttachmentRow, ChatSession, MessageRole, MessageStatus};
+pub use ai_host_contract::conversations::{ChatAttachmentRow, ChatSession, DesignSystemRow, MessageRole, MessageStatus, SessionKind};
 
 /// What `remove_camera_words` did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,6 +172,8 @@ pub struct ChatSearchHit {
     pub role: String,
     /// The matched message around its first match, one line.
     pub snippet: String,
+    /// Which page the conversation opens on.
+    pub kind: SessionKind,
 }
 
 /// What taking an approval card found.
@@ -304,7 +309,8 @@ const SESSION_COLUMNS: &str = "s.id, s.title, s.title_overridden, s.model_id, s.
      (SELECT COUNT(*) FROM ai_chat_messages m WHERE m.session_id = s.id AND m.hidden = 0), \
      (SELECT m.content FROM ai_chat_messages m \
         WHERE m.session_id = s.id AND m.hidden = 0 AND m.content <> '' \
-        ORDER BY m.seq DESC LIMIT 1)";
+        ORDER BY m.seq DESC LIMIT 1), \
+     s.kind, s.design_system";
 
 fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
     let preview: Option<String> = row.get(10)?;
@@ -320,6 +326,8 @@ fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
         updated_at: row.get(8)?,
         message_count: row.get(9)?,
         preview: preview.as_deref().and_then(preview_of),
+        kind: SessionKind::from_name(&row.get::<_, String>(11)?),
+        design_system: row.get(12)?,
     })
 }
 
@@ -407,22 +415,24 @@ impl AiChatStore {
     // Sessions
     // ---------------------------------------------------------------
 
+    /// The user's conversations of one kind: each page lists its own.
     pub fn list_sessions(
         &self,
         owner_uid: u32,
+        kind: SessionKind,
         limit: i64,
         offset: i64,
     ) -> StoreResult<Vec<ChatSession>> {
         let conn = self.reader();
         let mut stmt = conn.prepare(&format!(
             "SELECT {SESSION_COLUMNS} FROM ai_chat_sessions s \
-             WHERE s.owner_uid = ?1 \
+             WHERE s.owner_uid = ?1 AND s.kind = ?4 \
              ORDER BY s.pinned DESC, s.updated_at DESC, s.id DESC \
              LIMIT ?2 OFFSET ?3"
         ))?;
         let sessions = stmt
             .query_map(
-                params![owner_uid as i64, limit.clamp(1, 500), offset.max(0)],
+                params![owner_uid as i64, limit.clamp(1, 500), offset.max(0), kind.as_str()],
                 map_session,
             )?
             .collect::<Result<Vec<_>, _>>()?;
@@ -457,11 +467,23 @@ impl AiChatStore {
         Ok(count > 0)
     }
 
+    /// A new chat.
     pub fn create_session(
         &self,
         owner_uid: u32,
         title: Option<&str>,
         model_id: Option<&str>,
+    ) -> StoreResult<ChatSession> {
+        self.create_session_of(owner_uid, title, model_id, SessionKind::Chat)
+    }
+
+    /// A new conversation of `kind`; its kind never changes after.
+    pub fn create_session_of(
+        &self,
+        owner_uid: u32,
+        title: Option<&str>,
+        model_id: Option<&str>,
+        kind: SessionKind,
     ) -> StoreResult<ChatSession> {
         let id = new_id();
         let now = crate::common::util::unix_now_secs_i64();
@@ -469,9 +491,9 @@ impl AiChatStore {
         {
             let conn = self.writer();
             conn.execute(
-                "INSERT INTO ai_chat_sessions (id, owner_uid, title, model_id, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-                params![id, owner_uid as i64, title, model_id, now],
+                "INSERT INTO ai_chat_sessions (id, owner_uid, title, model_id, kind, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+                params![id, owner_uid as i64, title, model_id, kind.as_str(), now],
             )?;
         }
         self.get_session(&id, owner_uid)?
@@ -1168,7 +1190,7 @@ impl AiChatStore {
             }
             let hit = conn
                 .query_row(
-                    "SELECT s.id, s.title, s.updated_at, m.id, m.seq, m.role, m.content \
+                    "SELECT s.id, s.title, s.updated_at, m.id, m.seq, m.role, m.content, s.kind \
                      FROM ai_chat_messages m JOIN ai_chat_sessions s ON s.id = m.session_id \
                      WHERE m.id = ?1 AND s.owner_uid = ?2",
                     params![message_id, owner_uid as i64],
@@ -1181,6 +1203,7 @@ impl AiChatStore {
                             seq: row.get(4)?,
                             role: row.get(5)?,
                             snippet: search_snippet(&row.get::<_, String>(6)?, &words),
+                            kind: SessionKind::from_name(&row.get::<_, String>(7)?),
                         })
                     },
                 )
@@ -1810,7 +1833,7 @@ mod tests {
         let mine = store.create_session(1000, Some("mine"), None).unwrap();
         store.create_session(1001, Some("theirs"), None).unwrap();
 
-        let listed = store.list_sessions(1000, 50, 0).unwrap();
+        let listed = store.list_sessions(1000, SessionKind::Chat, 50, 0).unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, mine.id);
         assert!(store.get_session(&mine.id, 1001).unwrap().is_none());

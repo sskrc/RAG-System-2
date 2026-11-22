@@ -1,0 +1,97 @@
+//! The design page's conversations (design-workspace-2026-11-23.md D2, D3):
+//! the rules a design conversation's turns are given, and the design systems
+//! the app ships.
+//!
+//! A design is a page `create_simulation` files in the conversation, and a new
+//! version of it one `update_simulation` makes; the design page's canvas draws
+//! it without its scripts (the model's code runs only when the user presses
+//! Run). What is written here is the app's, not open-design's: the shape of a
+//! DESIGN.md (its sections) and the idea of a few distinct directions are
+//! borrowed, the words are not.
+
+use ai_host_contract::conversations::DesignSystemRow;
+
+/// A design system the app ships: its slug (the id is `builtin:<slug>`), its
+/// name and its DESIGN.md.
+struct Builtin {
+    slug: &'static str,
+    name: &'static str,
+    body: &'static str,
+}
+
+const BUILTINS: [Builtin; 4] = [
+    Builtin { slug: "neutral", name: "ニュートラル", body: include_str!("systems/neutral.md") },
+    Builtin { slug: "editorial", name: "和文エディトリアル", body: include_str!("systems/editorial.md") },
+    Builtin { slug: "night", name: "ナイトテック", body: include_str!("systems/night.md") },
+    Builtin { slug: "warm", name: "あたたかい手ざわり", body: include_str!("systems/warm.md") },
+];
+
+pub(crate) const BUILTIN_PREFIX: &str = "builtin:";
+
+/// The design systems the app ships, as the picker lists them.
+pub(crate) fn builtin_systems() -> Vec<DesignSystemRow> {
+    BUILTINS
+        .iter()
+        .map(|builtin| DesignSystemRow {
+            id: format!("{BUILTIN_PREFIX}{}", builtin.slug),
+            name: builtin.name.to_string(),
+            summary: crate::stores::ai_chat_store::design_system_summary(builtin.body),
+            body: builtin.body.to_string(),
+            builtin: true,
+            updated_at: 0,
+        })
+        .collect()
+}
+
+/// The body of the built-in design system `id` names, if it names one.
+pub(crate) fn builtin_body(id: &str) -> Option<&'static str> {
+    let slug = id.strip_prefix(BUILTIN_PREFIX)?;
+    BUILTINS.iter().find(|builtin| builtin.slug == slug).map(|builtin| builtin.body)
+}
+
+/// The rules a design conversation's turns add to the app's (`app_prompt`).
+/// They come after the tools' guides, and the design system (when the
+/// conversation has one) is the turn's own `<design_system>`, which the chat
+/// engine places and fences.
+pub(crate) fn rules() -> Vec<String> {
+    [
+        // The role.
+        "この会話はデザインの頁の会話です。あなたは上級のプロダクトデザイナーとして、利用者と一緒に作品 (画面の試作・LP・ダッシュボード・スライド・ポスター・1 枚ものの資料) を作ります。目的が先で、飾りは後です。情報の階層・余白・字の組み・色の関係を詰め、要素の重なり・はみ出し・文字の切れ・読みにくい色の組み合わせを出さないでください。",
+        // The tools.
+        "作品は create_simulation で出し、直しは update_simulation (source_id は直す版の chat:<id>。いちばん新しい版を元にする) で出します。全体を作り直すときだけ create_simulation を使います。2 つは後から読む道具なので、まだ定義が無ければ先に tool_search で読んでください。出したあとの答えは、何を作ったか・何を決めたかを 2〜4 行で言い、HTML を答えに貼らないでください。",
+        // The stages.
+        "新しい依頼で、作る物の種類・誰に向けるか・載せる中身のどれかが分からず、それで作品が大きく変わるときだけ、ask_user で 3 問までを聞きます。直しの依頼・「すぐ作って」・答えが推せる問いには聞かずに作ります。",
+        // What each kind of work is judged by.
+        "作る物ごとの基準: 画面の試作は操作の流れと状態 (空・読み込み中・誤り) まで見せる。LP は誰に何をしてほしいかを最初の画面で言い、行動の呼びかけは 1 つ。ダッシュボードは大事な数を先に、比べる数を近くに置き、図は軸と単位を書く。スライドは 1 枚に 1 つの主張で、縦に長い 1 枚のページにしない。ポスターと 1 枚ものは、離れて見て 3 秒で何かが分かる大きさの差を付ける。",
+        // The design system, or a direction.
+        "<design_system> があるときは、色・字・部品・余白はそれに従い、そこに無い色を作りません。足りない色が要るときは、近い色を使い、答えでそう言ってください。<design_system> が無いときは、依頼に合う方向を次から 1 つ選び、どれを選んだかを答えで言います: (1) 静かな業務 — 灰の地・青の差し色 1 つ・罫線と余白。(2) 編集誌 — 生成りの紙・明朝の大きな見出し・朱の差し色。(3) 技術の夜 — 黒に近い地・等幅の小さな印・電光の緑。(4) 手ざわり — 生成り・丸い形・テラコッタ。(5) 大胆なポスター — 大きな字・原色 2 つ・太い罫。",
+        // The page's contract with the canvas.
+        "HTML の約束: (a) 1 つの HTML で、外のファイル・CDN・Web フォント・外の画像は読めません (枠が止めます)。図や画像は SVG と CSS で描きます。(b) 字体は端末の字体の並びにし、日本語の字体を必ず含めます (ゴシック: \"Hiragino Sans\", \"Noto Sans JP\", \"Yu Gothic UI\", sans-serif。明朝: \"Hiragino Mincho ProN\", \"Noto Serif JP\", \"Yu Mincho\", serif)。(c) 色・字の大きさ・余白・角の丸みは :root の CSS 変数に置き、本文はその変数で書きます。(d) 節・カード・スライドなどの大きな区切りに data-design-id=\"<短い英数字の名前>\" を付けます (利用者のコメントがそれを指します)。",
+        "キャンバスはスクリプトを動かさずに作品を描きます (スクリプトは利用者が「動かす」を押したときだけ動きます)。見た目と中身はスクリプトなしで完成させ、スクリプトはタブの切り替え・スライドの送りなどの操作だけに使います。スライドは 1 枚を 16:9 の <section> にし、スクリプトが無くても縦に並んで全部見えるようにし、@media print で 1 枚 1 頁にします。",
+        // How the user's words about the canvas come.
+        "利用者は、キャンバスの要素を指して直しを頼むことがあります。そのときは要素の data-design-id・CSS セレクタ・中の文字の抜粋が書いてあります。その要素だけを直し、ほかは変えないでください。",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shipped_design_systems_fit_a_turn() {
+        let systems = builtin_systems();
+        assert_eq!(systems.len(), 4);
+        for system in &systems {
+            assert!(system.builtin);
+            assert!(system.id.starts_with(BUILTIN_PREFIX));
+            assert!(!system.summary.is_empty(), "{} has a line for the picker", system.id);
+            assert!(system.body.chars().count() <= ai_host_contract::text::DESIGN_SYSTEM_MAX_CHARS, "{} fits a turn", system.id);
+            assert_eq!(builtin_body(&system.id), Some(system.body.as_str()));
+        }
+        assert_eq!(builtin_body("builtin:missing"), None);
+        assert_eq!(builtin_body("neutral"), None, "only an id with the prefix names one");
+    }
+}

@@ -10,7 +10,7 @@
 use crate::api::error::AppError;
 use crate::api::util::AuthUid;
 use crate::api::ApiState;
-use crate::stores::ai_chat_store::{ChatSearchHit, ChatSession, SessionPatch};
+use crate::stores::ai_chat_store::{ChatSearchHit, ChatSession, SessionKind, SessionPatch};
 use crate::api::error::ErrorCode;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -197,6 +197,9 @@ pub async fn follow_turn(
 pub struct SessionListQuery {
     pub limit: Option<i64>,
     pub offset: Option<i64>,
+    /// Which page's conversations (`chat` when absent).
+    #[serde(default)]
+    pub kind: SessionKind,
 }
 
 #[derive(Debug, Serialize)]
@@ -210,6 +213,9 @@ pub struct SessionListResponse {
 pub struct CreateSessionRequest {
     pub title: Option<String>,
     pub model_id: Option<String>,
+    /// `design` for the design page's (design-workspace-2026-11-23.md D2).
+    #[serde(default)]
+    pub kind: SessionKind,
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,7 +239,7 @@ pub async fn list_sessions(
     let page_size = query.limit.unwrap_or(100).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
     // One extra row answers "is there another page?" without a COUNT.
-    let mut sessions = match state.ai_chat_store.list_sessions(uid, page_size + 1, offset) {
+    let mut sessions = match state.ai_chat_store.list_sessions(uid, query.kind, page_size + 1, offset) {
         Ok(sessions) => sessions,
         Err(error) => return internal_error(error),
     };
@@ -283,10 +289,11 @@ pub async fn create_session(
     body: Option<Json<CreateSessionRequest>>,
 ) -> impl IntoResponse {
     let request = body.map(|Json(request)| request).unwrap_or_default();
-    let session = match state.ai_chat_store.create_session(
+    let session = match state.ai_chat_store.create_session_of(
         uid,
         request.title.as_deref(),
         request.model_id.as_deref().filter(|id| !id.is_empty()),
+        request.kind,
     ) {
         Ok(session) => session,
         Err(error) => return internal_error(error),

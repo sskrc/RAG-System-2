@@ -16,6 +16,7 @@ use tokio::net::TcpListener;
 pub mod ai;
 pub mod ai_backends;
 pub mod ai_chat;
+pub mod ai_chat_design;
 pub mod ai_chat_preferences;
 pub mod ai_chat_view;
 pub mod auth;
@@ -618,6 +619,19 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route(
             "/api/fs/ai/chat/search",
             get(ai_chat::search_sessions),
+        )
+        // The design page's design systems (design-workspace-2026-11-23.md D3).
+        .route(
+            "/api/fs/ai/chat/design-systems",
+            get(ai_chat_design::list_design_systems).post(ai_chat_design::create_design_system),
+        )
+        .route(
+            "/api/fs/ai/chat/design-systems/:id",
+            put(ai_chat_design::update_design_system).delete(ai_chat_design::delete_design_system),
+        )
+        .route(
+            "/api/fs/ai/chat/sessions/:session_id/design-system",
+            put(ai_chat_design::set_session_design_system),
         )
         // The caller's own instructions to the chat (chat-features-2026-10-22.md D).
         .route(

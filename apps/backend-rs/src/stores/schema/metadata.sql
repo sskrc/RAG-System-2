@@ -888,10 +888,19 @@ CREATE TABLE ai_chat_sessions (
     -- Never cleared, since editing a message does not unread what was read
     -- (security-review-2026-10-10.md SD-65).
     has_read            INTEGER NOT NULL DEFAULT 0,
+    -- What the conversation is for: 'chat', or 'design' (the design page's,
+    -- design-workspace-2026-11-23.md D2). Set when it is made; each page lists
+    -- its own kind.
+    kind                TEXT    NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'design')),
+    -- The design system a design conversation is made with: 'builtin:<slug>'
+    -- (one the app ships) or the id of a row of ai_chat_design_systems. Not a
+    -- foreign key, since a built-in one has no row: a removed system of the
+    -- user's leaves the conversation without one (the turn finds none).
+    design_system       TEXT,
     CHECK (length(title) <= 200)
 );
 CREATE INDEX idx_ai_chat_sessions_owner
-    ON ai_chat_sessions(owner_uid, pinned DESC, updated_at DESC, id);
+    ON ai_chat_sessions(owner_uid, kind, pinned DESC, updated_at DESC, id);
 
 -- One turn's worth of one side of the conversation.
 --
@@ -1092,6 +1101,21 @@ INSERT INTO ai_chat_engine_files_held (one, bytes) VALUES (1, 0);
 -- what to assume), put into the system prompt below the rules
 -- (chat-features-2026-10-22.md D). Server-side so it follows the user to
 -- every device. No row = none.
+-- A user's own design systems (DESIGN.md), for the design page
+-- (design-workspace-2026-11-23.md D3). The body is given to a design
+-- conversation's turns as its <design_system>, whose limit is the CHECK's.
+CREATE TABLE ai_chat_design_systems (
+    id          TEXT    PRIMARY KEY,
+    owner_uid   INTEGER NOT NULL,
+    name        TEXT    NOT NULL,
+    body        TEXT    NOT NULL,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    CHECK (length(name) BETWEEN 1 AND 80),
+    CHECK (length(body) BETWEEN 1 AND 16000)
+);
+CREATE INDEX idx_ai_chat_design_systems_owner ON ai_chat_design_systems(owner_uid, updated_at DESC);
+
 CREATE TABLE ai_chat_user_preferences (
     uid                 INTEGER PRIMARY KEY,
     custom_instructions TEXT    NOT NULL,
