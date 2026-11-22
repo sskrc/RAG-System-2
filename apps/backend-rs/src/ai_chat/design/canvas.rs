@@ -78,9 +78,14 @@ pub(crate) async fn save_canvas_version(
         Err(CanvasLineRefused::TurnRunning) => return Err(CanvasRefusal::TurnRunning),
     };
     let name = format!("{}.html", title.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "-"));
-    let id = state.chat_files.append(&message, None, "document", &name, "text/html", html.len() as i64).map_err(|_| CanvasRefusal::Failed)?;
+    // A line whose page did not land is taken back, so the thread holds no empty one.
+    let failed = || {
+        let _ = store.remove_canvas_line(&message);
+        CanvasRefusal::Failed
+    };
+    let id = state.chat_files.append(&message, None, "document", &name, "text/html", html.len() as i64).map_err(|_| failed())?;
     if !state.chat_files.write_bytes(session, &id, html.as_bytes()).await {
-        return Err(CanvasRefusal::Failed);
+        return Err(failed());
     }
     let simulation = json!({"id": id, "title": title, "size": html.len(), "source": row.id});
     store.set_canvas_trace(&message, &line(simulation.clone())).map_err(|_| CanvasRefusal::Failed)?;

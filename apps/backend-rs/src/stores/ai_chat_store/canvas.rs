@@ -54,6 +54,15 @@ impl AiChatStore {
         Ok(Ok(id))
     }
 
+    /// Takes back a line whose page could not be kept (its attachment rows go with it).
+    pub fn remove_canvas_line(&self, message_id: &str) -> StoreResult<()> {
+        self.writer().execute(
+            "DELETE FROM ai_chat_messages WHERE id = ?1 AND role = 'assistant' AND content = '' AND transcript = '[]'",
+            params![message_id],
+        )?;
+        Ok(())
+    }
+
     /// Points the line's trace at the page once the page has its id.
     pub fn set_canvas_trace(&self, message_id: &str, trace: &Value) -> StoreResult<()> {
         self.writer().execute(

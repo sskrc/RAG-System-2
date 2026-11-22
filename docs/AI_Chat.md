@@ -58,6 +58,10 @@ RAG-System が AI-Router を使う場所は、ターンの中のモデルの呼�
 | `ai_chat_max_turns`・`ai_chat_max_turns_per_user` | ターンを始める前に守ります (`429 chat_busy`) |
 | ステップ数・`http_request`・yt-dlp・`run_code` の入れ物・MCP・外部 API の接続 | `ai_chat_*` の設定 (管理者の設定画面の「チャット」の節) |
 
+### デザインの会話
+
+会話には種類があり (`ai_chat_sessions.kind`)、デザインの頁の会話 (`design`) のターンは、アプリのルールにデザインの決まり (`ai_chat/design/mod.rs`) を足し、会話が選んだデザインシステムの本文を `design_system` に入れます。利用者がキャンバスで作った版 (直接の編集・つまみ) は、モデルが書いていない行として会話に置き、プロンプトの履歴には入れず、次のターンに「利用者が作った版がある」と知らせます。チャットの頁はデザインの会話を一覧せず、検索もしません。詳しくは [chat-harness.md](chat-harness.md) の「デザインの頁」です。
+
 ### 利用者ごとの指示
 
 利用者はチャットの会話の一覧の下の「AI への指示」(歯車) から、全部の会話で AI に伝えておきたいこと (口調・答えの形・前提) を 4,000 字まで書けます。サーバーの表 `ai_chat_user_preferences` に置くので、どの端末から使っても同じです (`GET`/`PUT /api/fs/ai/chat/preferences`、本人の行だけを読み書きする)。

@@ -354,7 +354,8 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
                         aria-label={t('design.download')}
                         title={t('design.download')}
                         disabled={page.status !== 'ready'}
-                        onClick={() => page.status === 'ready' && download(version.title || design.title, page.html)}
+                        // The file on the device carries its pictures: chat:<id> means nothing outside the conversation.
+                        onClick={() => page.status === 'ready' && download(version.title || design.title, drawn ?? page.html)}
                     >
                         <Download size={15} />
                     </button>

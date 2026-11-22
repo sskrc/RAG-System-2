@@ -25,7 +25,7 @@ const page = (heading) => `<!doctype html><html><head>
 <link rel="preconnect" href="https://x.example"><link rel="stylesheet" href="https://x.example/a.css">
 <script type="application/json" id="design-tweaks">[{"var": "--accent", "label": "差し色", "type": "color", "options": ["#2563eb", "#0f766e"]}]</script>
 <style>@import url("https://x.example/i.css"); :root { --accent: #2563eb; } body { margin: 0; font-family: sans-serif; background: url(https://x.example/bg.png); }
-section { padding: 40px; } h1 { color: var(--accent); font-size: 48px; }</style>
+section { padding: 40px; } p { background-image: image-set("https://x.example/image-set.png" 1x); } h1 { color: var(--accent); font-size: 48px; }</style>
 <script>document.documentElement.setAttribute('data-ran', 'yes'); fetch('https://x.example/script');</script>
 </head><body>
 <section data-design-id="hero"><h1>${heading}</h1><p>説明の文です。</p>
@@ -84,6 +84,13 @@ const openDesign = async () => {
   const cdp = await launch({ dir: OUT, width: 1440, height: 1000 });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
   const log = await mockApi(cdp, { shell: SHELL, routes });
+  // Why each load to the outside failed (the policy refuses with "csp").
+  const urls = new Map();
+  cdp.blocked = [];
+  cdp.on((m) => {
+    if (m.method === 'Network.requestWillBeSent') urls.set(m.params.requestId, m.params.request.url);
+    if (m.method === 'Network.loadingFailed' && (urls.get(m.params.requestId) || '').includes('x.example')) cdp.blocked.push(m.params.blockedReason || m.params.errorText);
+  });
   await cdp.send('Page.navigate', { url: `${APP}/design/d-1` });
   if (!(await waitFor(cdp, `!!${FRAME_DOC}?.querySelector('h1')`, 40000))) throw new Error('canvas not drawn');
   await sleep(600);
@@ -137,7 +144,8 @@ const TESTS = {
     try {
       const heading = await evaluate(cdp, `${FRAME_DOC}.querySelector('h1').textContent`);
       const sandbox = await evaluate(cdp, `${FRAME}.getAttribute('sandbox')`);
-      const copyClean = await evaluate(cdp, `!${FRAME}.getAttribute('srcdoc').includes('x.example')`);
+      // The copy still names one address (a style's image-set, which the cleaning does not read): the policy alone holds it.
+      const copyClean = await evaluate(cdp, `${FRAME}.getAttribute('srcdoc').split('x.example').length === 2 && ${FRAME}.getAttribute('srcdoc').includes('image-set.png')`);
       const accent = await evaluate(cdp, `getComputedStyle(${FRAME_DOC}.querySelector('h1')).color`);
       const versionShown = await evaluate(cdp, `document.body.innerText.includes('版 2 (最新)')`);
       // A refresh of a second, had it been kept, would have taken the frame away by now.
@@ -152,14 +160,17 @@ const TESTS = {
       await jsClick(cdp, byLabel('PDF に書き出す (印刷)'));
       const printed = await waitFor(cdp, `window.__printed === 1`, 4000);
       const newLabel = await evaluate(cdp, `!!${byLabel('新しいデザイン')}`);
-      const outside = [...cdp.requests.map((r) => r.url), ...log].filter((line) => line.includes('x.example'));
+      // What reached the network (the mock refuses every address off the app: a request it saw got past the frame's policy).
+      const outside = log.filter((line) => line.includes('x.example'));
+      const asked = cdp.requests.map((r) => r.url).filter((url) => url.includes('x.example'));
+      const refusedByPolicy = cdp.blocked.length === asked.length && cdp.blocked.every((reason) => reason === 'csp');
       const listedDesign = listed.includes('design') && !listed.includes(null);
       await evaluate(cdp, `${FRAME_DOC}.querySelector('a').click()`);
       await sleep(500);
       const linkStayed = await evaluate(cdp, `${FRAME}.contentWindow.location.href`);
       const ok = heading === '版 2 の見出し' && sandbox === 'allow-same-origin allow-modals' && copyClean && accent === 'rgb(37, 99, 235)' && versionShown
-        && newLabel && picture && printed && stayed === 'about:srcdoc' && linkStayed === 'about:srcdoc' && ran === null && outside.length === 0 && listedDesign;
-      return { ok, detail: { heading, newLabel, picture, printed, sandbox, copyClean, accent, versionShown, stayed, linkStayed, ran, outside, listed } };
+        && refusedByPolicy && newLabel && picture && printed && stayed === 'about:srcdoc' && linkStayed === 'about:srcdoc' && ran === null && outside.length === 0 && listedDesign;
+      return { ok, detail: { heading, asked, blocked: cdp.blocked, refusedByPolicy, newLabel, picture, printed, sandbox, copyClean, accent, versionShown, stayed, linkStayed, ran, outside, listed } };
     } finally { cdp.close(); }
   },
 

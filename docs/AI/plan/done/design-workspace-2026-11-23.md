@@ -1,6 +1,6 @@
 # デザインの頁 (Claude Design のような作業場) を作る (2026-11-23)
 
-事実は [design-workspace-2026-11-23.md](../../research/open/design-workspace-2026-11-23.md) (research)。
+事実は [design-workspace-2026-11-23.md](../../research/open/design-workspace-2026-11-23.md) (research)。残りは [design-workspace-remaining-2026-11-23.md](../open/design-workspace-remaining-2026-11-23.md)。
 参考は Claude Design (Anthropic Labs) と open-design (nexu-io/open-design、Apache-2.0)。open-design の文は写さない。考え方 (DESIGN.md の節・方向性・つまみ・講評の軸) を借りて、文は自分で書く。
 
 ## 決めたこと
@@ -35,7 +35,7 @@
 | **D8** | 書き出し: PDF (印刷。スライドは 1 枚 1 頁の `@media print` を決まりにする)。印刷を親から呼べるかを確かめ、だめなら別の道を書く | ✅ 2026-11-23。キャンバスの枠に `allow-modals` を足し (スクリプトが無いので枠の側からは開けない)、親が `contentWindow.print()` を呼ぶ。決まりに `@media print` (1 枚 1 頁・`print-color-adjust`) を足した。e2e で呼ばれることを確かめた (印刷の画面そのものは headless では見ない)。PPTX は行わない (下の「行わないこと」) |
 | **D9** | 会話の画像を作品に使う: 作品の `src="chat:<id>"` を、キャンバスが会話の添付から `data:` にして描く (生成した画像・利用者の写真)。「動かす」の枠にも同じ写しを渡す | ✅ 2026-11-23。`src=`・`url()` の `chat:<id>` を会話から読み、先頭のバイトで画像と分かったもの (png・jpeg・gif・webp・avif、8 MB まで、24 枚まで) だけ `data:` にする。SVG は入れない。保存するページは `chat:<id>` のまま。vitest `designImages.test.ts`・e2e |
 | **D10** | 自己点検: デザインの決まりに、出したあと `browser_preview_html` で見て直す手順を書く (外との通信は遮断されない道具なので、使える条件を文書に書く)。講評 (5 軸) を頼まれたときの形 | ✅ 2026-11-23。決まりに 2 行 (`browser_preview_html` は外を読まないページだけ開く・講評の 5 つの軸)。道具の通信の遮断はこの段では足さない (LC-11 の安全の再点検で見る) |
-| **Z** | 文書 (`docs/AI_Chat.md`・`docs/chat-harness.md`・`docs/ai-features.md`)・e2e の台本・dev の実機・`prs/` の記録 | |
+| **Z** | 文書 (`docs/AI_Chat.md`・`docs/chat-harness.md`・`docs/ai-features.md`)・e2e の台本・dev の実機・`prs/` の記録 | ✅ 2026-11-23 (分けた)。文書・e2e (`e2e/checks/design.mjs` 4 本)・`prs/` は済み。**dev の実機 (本物のモデルのターン) は [design-workspace-remaining-2026-11-23.md](design-workspace-remaining-2026-11-23.md) に分けた** |
 
 ## 段ごとの覚え
 

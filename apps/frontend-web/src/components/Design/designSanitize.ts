@@ -21,7 +21,17 @@ import { offlineDocumentPolicy } from '../../utils/offlineSrcDoc';
  *   (the app's own script) can point at, edit and restyle its elements.
  */
 
-const ALLOWED_URI = /^(?:#|blob:|data:(?:image|audio|video|font)\/)/i;
+/**
+ * DOMPurify tests every attribute value outside its own short list against this
+ * (an SVG's `viewBox` and `d`, a `width`, a cell's `colspan`), so it keeps the
+ * default's shape: plain values pass. Where an address goes is held by the
+ * hook below, on the attributes that name one.
+ */
+const PLAIN_VALUE = /^(?:(?:https?|mailto|tel|blob):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
+/** The addresses a copy may keep: a fragment of the page, and pictures, sounds and fonts it carries. */
+const IN_PAGE_ADDRESS = /^(?:#|blob:|data:(?:image|audio|video|font)\/)/i;
+/** The attributes that name an address the browser would follow or fetch. */
+const ADDRESS_ATTRIBUTES = new Set(['src', 'href', 'xlink:href', 'srcset', 'poster', 'background', 'action', 'formaction', 'data', 'cite', 'longdesc', 'manifest', 'codebase', 'ping', 'lowsrc', 'dynsrc', 'icon']);
 
 const PURIFY: Config = {
     IN_PLACE: true,
@@ -30,15 +40,24 @@ const PURIFY: Config = {
     ADD_TAGS: ['html', 'head', 'body', 'title', 'use'],
     FORBID_TAGS: ['script', 'noscript', 'iframe', 'frame', 'frameset', 'object', 'embed', 'base', 'meta', 'link', 'portal'],
     FORBID_ATTR: ['action', 'formaction', 'ping', 'srcdoc', 'target'],
-    ALLOWED_URI_REGEXP: ALLOWED_URI,
+    ALLOWED_URI_REGEXP: PLAIN_VALUE,
 };
 
 let purifier: Purifier | null = null;
 
 const designPurifier = (): Purifier => {
     // Its own instance, so no other caller's hooks apply.
-    purifier ??= createDOMPurify(window);
-    return purifier;
+    if (purifier) return purifier;
+    const instance = createDOMPurify(window);
+    instance.addHook('uponSanitizeAttribute', (_node, data) => {
+        if (!ADDRESS_ATTRIBUTES.has(data.attrName.toLowerCase())) return;
+        const value = data.attrValue.trim();
+        // A `srcset` names several: each must stay in the page.
+        const addresses = data.attrName.toLowerCase() === 'srcset' ? value.split(',').map((part) => part.trim().split(/\s+/)[0]) : [value];
+        if (!addresses.every((address) => IN_PAGE_ADDRESS.test(address))) data.keepAttr = false;
+    });
+    purifier = instance;
+    return instance;
 };
 
 /**

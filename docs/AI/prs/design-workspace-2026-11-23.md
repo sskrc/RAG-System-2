@@ -1,6 +1,6 @@
 # デザインの頁 (Claude Design のような作業場) (2026-11-23)
 
-方針は [design-workspace-2026-11-23.md](../plan/open/design-workspace-2026-11-23.md)、調査は [design-workspace-2026-11-23.md](../research/open/design-workspace-2026-11-23.md)。段ごとに足していく。
+方針は [design-workspace-2026-11-23.md](../plan/done/design-workspace-2026-11-23.md)、調査は [design-workspace-2026-11-23.md](../research/open/design-workspace-2026-11-23.md)。段ごとに足していく。
 
 ## D1 版の系統
 
@@ -48,3 +48,18 @@
 - **自己点検と講評**: 決まりに、`browser_preview_html` で開いて重なり・はみ出しを直してから答える (外を読むページは開かない) と、講評の 5 つの軸を足した。
 - **行わない**: PPTX・Canva・URL での公開 (plan の「行わないこと」)。
 - 確かめ: vitest 40 ファイル 216 本 (Design と番人)、cargo `design chat_turn` 21 本、e2e `design-canvas-draws-without-scripts` に画像と印刷を足した。
+
+## 仕上げの直し (2026-11-23)
+
+- **写しが図の属性を消していた**: DOMPurify は、自分の短い一覧の外の属性の値を `ALLOWED_URI_REGEXP` で試す。住所の決まり (`#`・`blob:`・`data:` だけ) をそこに書いたため、SVG の `viewBox`・`d`・`width`・`fill`、`type`・`colspan` まで消えていた。既定の形の正規表現に戻し、住所の決まりは住所を持つ属性 (`src`・`href`・`srcset`・`poster` ほか) だけにフックで当てた。`designSanitize.test.ts` に図・表・フォームの場合を足した。
+- **CSP の層だけで止まることを確かめた**: 写しのスタイルに、消す処理が読まない `image-set("https://x.example/…")` を残し、e2e で、要求は出ようとするが `blockedReason: csp` で止まり、ネットワーク (模擬の口) には何も届かないことを確かめた。
+- **残せなかった版の行を戻す**: `save_canvas_version` で添付の行か中身の書き込みが失敗したら、足した空の行を消す (`remove_canvas_line`)。
+- **端末への保存は画像を入れた写し**: `chat:<id>` は会話の外では読めないため。フォルダへの保存は元のページのまま (remaining に書いた)。
+- `lib.rs` のチャットのファイルの一覧に `design` を足した (番人 `every_file_of_the_chat_has_a_place`)。
+
+## 確かめ (全体)
+
+- cargo: `fs --lib` 1544 本 (全部)、`ai-harness` 266 本、`ai-host-contract` 28 本。
+- vitest: 全体 3884 本のうち 3 本が落ちる。どれもこの変更のものでない: `iframeSandbox.test.ts` は `chat/BrowserPanel.tsx:148` (11-21 の変更)、`voxParser`・`kicadPcbLayers` は負荷の下の時間の試験 (単独なら通る)。
+- e2e: `design.mjs` 4 本が通る。チャットの `chat.mjs` は 23 本中 11 本が落ちるが、変更の前の版 (`c2fd292c`) でも同じ 11 本が落ちる (名前で比べて同じ)。
+- 本物のモデルのターンと dev の実機は、まだ (remaining)。

@@ -18,6 +18,16 @@ const hostile = `<!doctype html><html style="background:url(https://x.example/ro
 <noscript><img src="https://x.example/n.png"></noscript>
 </section></body></html>`;
 
+describe('what the canvas copy keeps of a drawing', () => {
+    it('keeps the plain attributes an SVG, a table and a form are drawn with', () => {
+        const copy = staticDesignDocument('<svg viewBox="0 0 24 24" width="24"><path d="M3 12h18" stroke-width="2" fill="none"/></svg><input type="checkbox"><table><tr><td colspan="2">x</td></tr></table><img width="200" alt="a" src="data:image/png;base64,AAAA" srcset="https://x.example/a.png 2x">');
+        for (const kept of ['viewBox="0 0 24 24"', 'width="24"', 'd="M3 12h18"', 'stroke-width="2"', 'fill="none"', 'type="checkbox"', 'colspan="2"', 'width="200"']) {
+            expect(copy).toContain(kept);
+        }
+        expect(copy).not.toContain('srcset');
+    });
+});
+
 describe('the canvas copy of a design', () => {
     const copy = staticDesignDocument(hostile);
 
