@@ -59,3 +59,12 @@
   `iframeSandbox.test.ts` の `chat/BrowserPanel.tsx:148` は afba1da8 からの失敗で、この変更では触っていない。
 - 試験の一時 DB は `/tmp` (tmpfs) だとメモリの枠に当たって `disk I/O error` で落ちる。`TMPDIR` を
   ディスクに向けると全部通る。
+- 画面の台本 `e2e/checks/chatShare.mjs` (模擬の API、本番ビルド): `/chat/<id>` で開いて一覧から選ぶと URL が
+  変わり戻るで戻る・開けない id は言って新しいチャットの URL に置き換わる・共有ボタンからリンクを作る・共有の頁は
+  読むだけ (一覧・入力欄・編集・カードのボタン無し、題名と注記あり) で絵とプレビューは共有の道から読み、
+  `/api/fs/` には何も行かない・パスワード付きは先に聞く。4 回続けて通った。
+- 既存の `e2e/checks/chat.mjs` は `open-in-explorer` の戻り先を `/chat/c-files` に直した。ほかに落ちる 10 件
+  (`send disabled` ほか) は 174c4fe4 のビルドでも同じに落ちる (この変更の前から)。
+
+dev・demo への入れ替え (`shares` の作り直しが要る) と、そこでの通し、利用者に決めてもらうことは
+`chat-share-link-remaining-2026-11-22.md`。

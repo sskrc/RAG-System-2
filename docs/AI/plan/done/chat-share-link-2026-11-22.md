@@ -48,4 +48,7 @@ RAG-System の側は `AlbumShareModal` を汎用の `LinkShareModal` にして�
 | 5 | 画面: 共有の頁で会話を読むだけで出す (`ChatReadOnlyView`・`SharedChat` の transport と host・`ChatReadOnlyContext`) | ✅ |
 | 6 | 画面: `/chat/<id>` で開く・選んだら URL を変える・戻る/進む・見つからないときの表示 | ✅ |
 | 7 | 画面: 共有を作る (`ChatHost.ShareDialog`・`LinkShareModal`) | ✅ |
-| 8 | 型の生成・lint・tsc・vitest・cargo test、dev で通し | |
+| 8 | 型の生成・lint・tsc・vitest・cargo test・画面の台本 (`e2e/checks/chatShare.mjs`) | ✅ |
+
+dev・demo への入れ替えと、そこでの通し・利用者に決めてもらうこと (共有に要る権利・`sources` を含めるか) は
+`chat-share-link-remaining-2026-11-22.md` に分けた。

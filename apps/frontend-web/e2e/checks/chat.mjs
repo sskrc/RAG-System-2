@@ -132,7 +132,8 @@ const TESTS = {
       const selected = await waitFor(cdp, `[...document.querySelectorAll('[role=listbox] [data-file-id][aria-selected=true]')].map((e) => e.dataset.fileId).join() === '711'`, 15000);
       const explorerTab = await evaluate(cdp, `!!document.querySelector('.ui-nav-item.is-active')?.textContent.includes('エクスプローラー')`);
       await evaluate(cdp, '(history.back(), true)');
-      const backInChat = await waitFor(cdp, `location.pathname === '/chat' && !!document.querySelector('[class*="_messageList_"]')`, 10000);
+      // The chat's address names the conversation it is on (chat-share-link-2026-11-22.md).
+      const backInChat = await waitFor(cdp, `location.pathname === '/chat/c-files' && !!document.querySelector('[class*="_messageList_"]')`, 10000);
       return { ok: at && selected && explorerTab && backInChat, detail: { at, selected, explorerTab, backInChat } };
     } finally { cdp.close(); }
   },

@@ -1,12 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import AIChat from '../../chat/AIChat';
-import { navigate, useLocationValue } from '../../router';
+import { navigate, tabFromPath, useLocationValue } from '../../router';
 import { chatSessionFromPath, chatSessionPath } from './chatAddress';
 import { useTheme } from '../../theme';
 import { ChatHostContext } from '../../chat/chatHost';
 import { ChatTransportContext } from '../../chat/chatTransport';
 import { ragChatTransport } from './ragChatTransport';
 import { useRagChatHost } from './useRagChatHost';
+
+/**
+ * Whether the page is the chat's: the chat says what it shows only there. A
+ * conversation found late (the address's, asked of the server) must not pull
+ * someone who has gone to another page back.
+ */
+const onChatPage = () => tabFromPath(window.location.pathname) === 'chat';
 
 type RagSystemChatProps = Omit<React.ComponentProps<typeof AIChat>, 'openSessionId' | 'onActiveSessionChange'> & {
     /**
@@ -38,12 +45,12 @@ const RagSystemChat: React.FC<RagSystemChatProps> = ({ followsAddress = false, .
     const onActiveSessionChange = (id: string, how: 'chosen' | 'automatic') => {
         setShown(id);
         // A conversation the user chose is a new entry: Back goes to the one before.
-        navigate(chatSessionPath(id), { replace: how === 'automatic' });
+        if (onChatPage()) navigate(chatSessionPath(id), { replace: how === 'automatic' });
     };
     // Back on the chat's page with no conversation in the address (the
     // sidebar's link): the address says the one on show.
     useEffect(() => {
-        if (followsAddress && !addressed && shown) navigate(chatSessionPath(shown), { replace: true });
+        if (followsAddress && !addressed && shown && onChatPage()) navigate(chatSessionPath(shown), { replace: true });
     }, [followsAddress, addressed, shown]);
     return (
         <ChatHostContext.Provider value={host}>

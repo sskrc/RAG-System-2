@@ -421,7 +421,7 @@
             "searchPlaceholder": "Search conversations…",
             "noMatches": "No matches",
             "share": "Share this conversation",
-            "notFound": "That conversation was not found, or you may not open it. A new chat was opened."
+            "notFound": "That conversation was not found, or you may not open it."
         },
         "simulation": {
             "size": "{{size}} KB",

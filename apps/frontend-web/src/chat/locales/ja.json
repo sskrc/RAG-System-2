@@ -421,7 +421,7 @@
             "searchPlaceholder": "会話を検索…",
             "noMatches": "見つかりませんでした",
             "share": "この会話を共有",
-            "notFound": "この会話は見つからないか、開く権限がありません。新しいチャットを開きました。"
+            "notFound": "この会話は見つからないか、開く権限がありません。"
         },
         "simulation": {
             "size": "{{size}} KB",

@@ -652,7 +652,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                 {error && (
                     <div className={open ? styles.callErrorWhole : styles.callError}>{error}</div>
                 )}
-                {error && trace.tool.startsWith('browser_') && <BrowserOpenButton sessionId={sessionId} failure={error} />}
+                {error && !readOnly && trace.tool.startsWith('browser_') && <BrowserOpenButton sessionId={sessionId} failure={error} />}
                 {operation === 'rejected' && (
                     <div className={styles.callNote}><span>{t('chat.operations.rejected')}</span></div>
                 )}
