@@ -57,7 +57,8 @@ const simulationOf = (value: unknown): SimulationRef | undefined => {
     const item = record(value);
     const id = str(item?.id);
     if (!item || !id) return undefined;
-    return { id, title: str(item.title) ?? '', size: num(item.size) ?? 0 };
+    const source = str(item.source);
+    return { id, title: str(item.title) ?? '', size: num(item.size) ?? 0, ...(source ? { source } : {}) };
 };
 
 /** Files a result filed in the conversation (a code run's figures, a generation's output). */

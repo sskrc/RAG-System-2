@@ -82,6 +82,7 @@ pub async fn save_simulation_page(
     turn: Option<&TurnRecord>,
     title: &str,
     html: &str,
+    source: Option<&str>,
 ) -> Result<ToolResult, ToolError> {
     if html.len() > SIMULATION_MAX_BYTES {
         return Err(ToolError::from(format!(
@@ -112,9 +113,13 @@ pub async fn save_simulation_page(
         content.push_str(note);
     }
     let mut result = ToolResult::ok(&call.name, &call.id, step, content);
-    result.payload = ToolPayload::Simulation(SimulationPayload {
-        simulation: json!({"id": attachment_id, "title": title, "size": html.len()}),
-    });
+    // The version it was made from, so the screen can line the versions of one
+    // design up (design-workspace-2026-11-23.md D1). A new page has none.
+    let mut simulation = json!({"id": attachment_id, "title": title, "size": html.len()});
+    if let Some(source) = source {
+        simulation["source"] = json!(source);
+    }
+    result.payload = ToolPayload::Simulation(SimulationPayload { simulation });
     Ok(result)
 }
 
@@ -133,7 +138,7 @@ pub async fn create_simulation_impl(
     if html.trim().is_empty() {
         return Err("html is required".into());
     }
-    save_simulation_page(state, call, step, turn, &title, html).await
+    save_simulation_page(state, call, step, turn, &title, html, None).await
 }
 
 pub async fn update_simulation_impl(
@@ -190,7 +195,9 @@ pub async fn update_simulation_impl(
         .filter(|text| !text.is_empty())
         .unwrap_or_else(|| "Updated Design".to_string());
     let title = trim_text(&title, TITLE_MAX_CHARS);
-    save_simulation_page(state, call, step, turn, &title, &html).await
+    // The source as the conversation's store files it (`file_…` before the turn
+    // ends, the attachment's own id after), so it matches the id its own event holds.
+    save_simulation_page(state, call, step, turn, &title, &html, Some(&row.id)).await
 }
 
 #[cfg(test)]
@@ -229,6 +236,7 @@ mod tests {
         let event = result.into_event();
         assert_eq!(event["simulation"]["title"], "振り子 の運動");
         assert_eq!(event["simulation"]["size"], html.len());
+        assert!(event["simulation"].get("source").is_none(), "a new page comes from none");
         assert!(!event.to_string().contains("canvas"), "the page is not in the event: {event}");
         let id = event["simulation"]["id"].as_str().unwrap();
         assert_eq!(chat.files.made(), 1);
@@ -272,6 +280,7 @@ mod tests {
         let updated = update_simulation_impl(&chat.context, 0, &update_call, 2, Some(&turn)).await.unwrap();
         let event = updated.into_event();
         assert_eq!(event["simulation"]["title"], "v2");
+        assert_eq!(event["simulation"]["source"], source_id.as_str(), "the version says which one it was made from");
         let new_id = event["simulation"]["id"].as_str().unwrap();
         assert_ne!(new_id, source_id);
         let saved = String::from_utf8(chat.files.bytes_of("s1", new_id).unwrap()).unwrap();

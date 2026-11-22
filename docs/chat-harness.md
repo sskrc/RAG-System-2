@@ -260,7 +260,7 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 
 ### `update_simulation` と `DESIGN.md`・スライド出力
 
-- **`update_simulation`** (`apps/backend-rs/chat/harness/src/simulation.rs`): 既存の `create_simulation` / `update_simulation` 成果物を `source_id` (`chat:<id>`) 指定で `search` / `replace` 差分更新し、新しい添付として出し直します。UI カードの「ID をコピー」から `chat:<id>` をコピーしてモデルに修正を指示できます。
+- **`update_simulation`** (`apps/backend-rs/chat/harness/src/simulation.rs`): 既存の `create_simulation` / `update_simulation` 成果物を `source_id` (`chat:<id>`) 指定で `search` / `replace` 差分更新し、新しい添付として出し直します。出した版の出来事 (`simulation`) は、元の版の id を `source` に持ちます (`create_simulation` の版は持たない)。画面はこれで 1 つの作品の版を並べます (design-workspace-2026-11-23.md D1)。UI カードの「ID をコピー」から `chat:<id>` をコピーしてモデルに修正を指示できます。
 - **`design_system` (`DESIGN.md`)**: ターン要求 `TurnBody.design_system` にデザインシステム仕様（カラー・タイポグラフィ・余白規約）を渡すと、`<design_system>` ブロックとしてシステムプロンプトへ安全に注入されます。
 - **スライド・PDF 出力**: `create_simulation` で 16:9 の HTML スライドデッキを生成できるほか、`run_code` 内の `matplotlib.backends.backend_pdf.PdfPages` を使って複数ページの PDF 資料を `chat:<id>` ファイルとして生成・ダウンロードできます。
 

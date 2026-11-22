@@ -392,6 +392,8 @@ export interface SimulationRef {
     id: string;
     title: string;
     size: number;
+    /** The version it was made from (`update_simulation`); a new page has none (design-workspace-2026-11-23.md D1). */
+    source?: string;
 }
 
 /** A browser viewport snapshot (`browser_*`): URL, title and attachment id of the screenshot. */

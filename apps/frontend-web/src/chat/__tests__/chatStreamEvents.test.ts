@@ -35,6 +35,13 @@ const subagentDone = (over: Partial<EventOf<'subagent_done'>> = {}): EventOf<'su
 const status = (over: Partial<EventOf<'status'>> = {}): EventOf<'status'> => ({ type: 'status', stage: 'inference', ...over });
 
 describe('the trace card of a call', () => {
+    it('keeps which version a page was made from (design-workspace-2026-11-23.md D1)', () => {
+        const made = traceItemFromResult(result({ tool: 'create_simulation', simulation: { id: 'file_a', title: 'v1', size: 10 } }));
+        expect(made.simulation).toEqual({ id: 'file_a', title: 'v1', size: 10 });
+        const updated = traceItemFromResult(result({ tool: 'update_simulation', simulation: { id: 'file_b', title: 'v2', size: 12, source: 'file_a' } }));
+        expect(updated.simulation).toEqual({ id: 'file_b', title: 'v2', size: 12, source: 'file_a' });
+    });
+
     it('is made of the call as it starts, and of its result', () => {
         const start = traceItemFromStart({ type: 'tool_start', tool: 'search', label: '検索', detail: 'q', call_id: 'c1', step: 2 });
         expect(start).toMatchObject({ type: 'tool_start', tool: 'search', label: '検索', detail: 'q', call_id: 'c1', step: 2 });
