@@ -30,3 +30,21 @@
 - **コメント (D5)**: コメントの状態で枠の中の要素をクリックすると、`data-design-id`・セレクタ・文字の抜粋 (`designTarget.ts`) と一緒に下書きになる。まとめて送ると、版の id とそれぞれの要素・コメントを 1 通のメッセージにする (`designComments.ts`)。デザインの決まりが「指した要素だけを直す」と言う。
 - **ページのファイル名**: `create_simulation`/`update_simulation` の添付の名前を、固定の `simulation.html` から題 (`<題>.html`、使えない字は `-`、64 字まで) にした。フォルダに保存したとき何か分かるように。
 - **確かめ (D4s)**: e2e `e2e/checks/design.mjs` 3 本を headless Chrome で。外 (x.example) を指す meta refresh・preconnect・stylesheet・`@import`・背景の `url()`・画像・リンク・スクリプトを持つ版を描かせ、要求 0、枠は `about:srcdoc` のまま、スクリプトは動かない (`data-ran` が付かない)。親が `addEventListener` で付けた聞き手は、スクリプトの無い枠の中でも呼ばれた。vitest 162 ファイル 1154 本、tsc、ESLint。
+
+## D6 直接の編集・D7 つまみ
+
+- **直接の編集**: 作業の場の「文字を直接直す」で、枠の中の**文字だけの要素** (子の要素を持たない HTML の要素) をクリックすると、その要素だけが `contenteditable="plaintext-only"` になる。Enter か外のクリックで確定し、変わっていれば `{selector, before, after}` を残す。文字だけでない要素は「コメントで頼んで」と言う。キーの聞き手は ESLint の決まり (キーは shortcuts の表で) に合わせて付けず、Enter は `beforeinput` の改行で受ける。
+- **つまみ**: モデルが `<script type="application/json" id="design-tweaks">` に変数・名前・候補 (2〜8) か範囲を宣言する (デザインの決まりに足した)。作業の場が読み (`tweakControlsOf`、変数の名・値の字を確かめる、12 個まで)、横の欄 (`DesignTweaks.tsx`) を出す。動かすと枠の `:root` に値を書くので、すぐ描き変わる。
+- **版として残す**: 写しは残さない。モデルの書いたページを `DOMParser` で読み、同じセレクタの要素に元の文字があるのを確かめて変える (`withTextEdits`、合わないものは数を言う)。つまみは head の終わりの `<style data-design-tweaks>` 1 つ (次は置き換える)。ページのスクリプトはそのまま残る。
+- **置き場** (`POST /api/fs/ai/chat/sessions/:id/designs {source, html, title?, made}`、`ai_chat/design/canvas.rs`): デザインの会話の、元の版がその会話の HTML であること、200 KB まで、ターンが書いている最中でないこと、を確かめる。会話の終わりに、モデルが書いていない assistant の行を足す (文は空、トレースは `canvas_edit` の 1 行で `simulation` に新しい版と `source`、`transcript` は `[]`)。プロンプトの履歴には入らない (`transcript_for_prompt` は空の行を飛ばす)。
+- **モデルへの知らせ**: デザインの会話の次のターンで、いちばん新しい版がキャンバスで作ったものなら「利用者がキャンバスで新しい版を作りました: chat:<新> (元の版 chat:<元>)。次に直すときは、この版を元に」をメッセージの前に置く (`canvas_note`)。
+- 画面は残したあと会話を読み直し、最新の版 (残した版) を出す。会話の列には「キャンバスで編集」の行が出る。
+- 確かめ: cargo `design chat_turn` 21 本、vitest `designEdits.test.ts` ほか、e2e `design-edit-and-tweak-keep-a-version` (要素を打ち替え・Enter で 1 行のまま確定・つまみで色が変わる・送った HTML にスクリプトとつまみの規則が入る・会話を読み直す)。
+
+## D8 PDF・D9 会話の画像・D10 自己点検
+
+- **PDF (印刷)**: 作業の場の「PDF に書き出す (印刷)」が、キャンバスの枠の `contentWindow.print()` を呼ぶ。枠の `sandbox` は `allow-same-origin allow-modals` (枠の中のスクリプトは動かないので、枠の側から窓は開けない)。決まりに `@media print` を書くこと (スライドは 1 枚 1 頁、背景の色を刷る、操作の部品を隠す) を足した。
+- **会話の画像** (`designImages.ts`・`useDesignPictures.ts`): ページの `src="chat:<id>"`・`url(chat:<id>)` を、会話の添付として読み (別の会話の id は見つからない)、先頭のバイトで png・jpeg・gif・webp・avif と分かったものだけ `data:` にしてキャンバスと「スクリプトを動かす」の枠に渡す。保存するページは `chat:<id>` のまま。決まりに「会話の画像は chat:<id> で使える・要れば generate_image で作る」を足した。
+- **自己点検と講評**: 決まりに、`browser_preview_html` で開いて重なり・はみ出しを直してから答える (外を読むページは開かない) と、講評の 5 つの軸を足した。
+- **行わない**: PPTX・Canva・URL での公開 (plan の「行わないこと」)。
+- 確かめ: vitest 40 ファイル 216 本 (Design と番人)、cargo `design chat_turn` 21 本、e2e `design-canvas-draws-without-scripts` に画像と印刷を足した。

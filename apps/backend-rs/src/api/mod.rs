@@ -633,6 +633,12 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/sessions/:session_id/design-system",
             put(ai_chat_design::set_session_design_system),
         )
+        // A version the user made on the canvas (design-workspace-2026-11-23.md D6); a page is
+        // 200 KB at most, well inside the default body limit even escaped.
+        .route(
+            "/api/fs/ai/chat/sessions/:session_id/designs",
+            post(ai_chat_design::save_design_version),
+        )
         // The caller's own instructions to the chat (chat-features-2026-10-22.md D).
         .route(
             "/api/fs/ai/chat/preferences",

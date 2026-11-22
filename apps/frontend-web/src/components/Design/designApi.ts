@@ -25,6 +25,14 @@ export const deleteDesignSystem = async (id: string): Promise<void> => {
     await apiClient.delete(apiUrl(routes.aiChatDesignSystem, { id }));
 };
 
+/** A version the user made on the canvas, kept in the conversation without the model (D6, D7). */
+export const saveDesignVersion = async (
+    sessionId: string,
+    version: { source: string; html: string; title?: string; made: 'edit' | 'tweaks' },
+): Promise<void> => {
+    await apiClient.post(apiUrl(routes.aiChatSessionDesigns, { session_id: sessionId }), version);
+};
+
 /** Which design system the conversation is made with; answers the conversation. */
 export const setSessionDesignSystem = async (sessionId: string, designSystem: string | null): Promise<ChatSessionSummary> => (
     (await apiClient.put(apiUrl(routes.aiChatSessionDesignSystem, { session_id: sessionId }), { design_system: designSystem })).data

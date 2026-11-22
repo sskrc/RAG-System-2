@@ -11,6 +11,9 @@
 
 use ai_host_contract::conversations::DesignSystemRow;
 
+mod canvas;
+pub(crate) use canvas::{canvas_note, save_canvas_version, CanvasMade, CanvasRefusal};
+
 /// A design system the app ships: its slug (the id is `builtin:<slug>`), its
 /// name and its DESIGN.md.
 struct Builtin {
@@ -66,10 +69,16 @@ pub(crate) fn rules() -> Vec<String> {
         // The design system, or a direction.
         "<design_system> があるときは、色・字・部品・余白はそれに従い、そこに無い色を作りません。足りない色が要るときは、近い色を使い、答えでそう言ってください。<design_system> が無いときは、依頼に合う方向を次から 1 つ選び、どれを選んだかを答えで言います: (1) 静かな業務 — 灰の地・青の差し色 1 つ・罫線と余白。(2) 編集誌 — 生成りの紙・明朝の大きな見出し・朱の差し色。(3) 技術の夜 — 黒に近い地・等幅の小さな印・電光の緑。(4) 手ざわり — 生成り・丸い形・テラコッタ。(5) 大胆なポスター — 大きな字・原色 2 つ・太い罫。",
         // The page's contract with the canvas.
-        "HTML の約束: (a) 1 つの HTML で、外のファイル・CDN・Web フォント・外の画像は読めません (枠が止めます)。図や画像は SVG と CSS で描きます。(b) 字体は端末の字体の並びにし、日本語の字体を必ず含めます (ゴシック: \"Hiragino Sans\", \"Noto Sans JP\", \"Yu Gothic UI\", sans-serif。明朝: \"Hiragino Mincho ProN\", \"Noto Serif JP\", \"Yu Mincho\", serif)。(c) 色・字の大きさ・余白・角の丸みは :root の CSS 変数に置き、本文はその変数で書きます。(d) 節・カード・スライドなどの大きな区切りに data-design-id=\"<短い英数字の名前>\" を付けます (利用者のコメントがそれを指します)。",
-        "キャンバスはスクリプトを動かさずに作品を描きます (スクリプトは利用者が「動かす」を押したときだけ動きます)。見た目と中身はスクリプトなしで完成させ、スクリプトはタブの切り替え・スライドの送りなどの操作だけに使います。スライドは 1 枚を 16:9 の <section> にし、スクリプトが無くても縦に並んで全部見えるようにし、@media print で 1 枚 1 頁にします。",
+        "HTML の約束: (a) 1 つの HTML で、外のファイル・CDN・Web フォント・外の画像は読めません (枠が止めます)。図は SVG と CSS で描きます。この会話の画像 (generate_image で作ったもの・利用者の添付。png・jpeg・gif・webp・avif) は <img src=\"chat:<id>\"> か url(chat:<id>) で使えます (キャンバスが中身を入れます)。写真や絵が要るときは、generate_image で作ってから使ってもかまいません。(b) 字体は端末の字体の並びにし、日本語の字体を必ず含めます (ゴシック: \"Hiragino Sans\", \"Noto Sans JP\", \"Yu Gothic UI\", sans-serif。明朝: \"Hiragino Mincho ProN\", \"Noto Serif JP\", \"Yu Mincho\", serif)。(c) 色・字の大きさ・余白・角の丸みは :root の CSS 変数に置き、本文はその変数で書きます。(d) 節・カード・スライドなどの大きな区切りに data-design-id=\"<短い英数字の名前>\" を付けます (利用者のコメントがそれを指します)。",
+        "キャンバスはスクリプトを動かさずに作品を描きます (スクリプトは利用者が「動かす」を押したときだけ動きます)。見た目と中身はスクリプトなしで完成させ、スクリプトはタブの切り替え・スライドの送りなどの操作だけに使います。スライドは 1 枚を 16:9 の <section> にし、スクリプトが無くても縦に並んで全部見えるようにします。利用者は印刷の画面から PDF に書き出すので、@media print を書きます: スライドは 1 枚 1 頁 (break-after: page)、背景の色は print-color-adjust: exact、画面だけの操作の部品は隠す。",
+        // Checking one's own work (D10).
+        "出したあと、browser_preview_html が使えるときは、それで開いてスクリーンショットを見て、重なり・はみ出し・切れ・読みにくい色を直してから答えます。この道具の画面は外のネットにつながるので、外を読む書き方をしたページは開かず、先に約束 (a) に合わせてください。",
+        "講評を頼まれたら、目的との合い方・情報の階層・細部の仕上げ・使いやすさ・新しさの 5 つを 10 点で付け、それぞれの根拠と、残すもの・直すもの・すぐ効く直しを挙げます。",
+        // The tweak controls (D7).
+        "つまみ: 利用者が動かして試せる見た目の変数 (差し色・余白・字の大きさ・角の丸みなど 2〜6 個) を、<head> の <script type=\"application/json\" id=\"design-tweaks\"> に JSON の配列で宣言します。1 つは {\"var\": \"--accent\", \"label\": \"差し色\", \"type\": \"color\", \"options\": [\"#2563eb\", \"#0f766e\", \"#b3412e\"]} (候補は 2〜8 個) か {\"var\": \"--space\", \"label\": \"余白\", \"type\": \"range\", \"min\": 8, \"max\": 48, \"step\": 4, \"unit\": \"px\"} です。宣言した変数は :root に置き、本文はその変数で書きます (変数を変えれば見た目が変わるように)。",
         // How the user's words about the canvas come.
         "利用者は、キャンバスの要素を指して直しを頼むことがあります。そのときは要素の data-design-id・CSS セレクタ・中の文字の抜粋が書いてあります。その要素だけを直し、ほかは変えないでください。",
+        "利用者がキャンバスで文字を直接直した版や、つまみの値で残した版を作ることがあります (メッセージにその版の chat:<id> が書いてあります)。その後の直しは、その版を元にしてください。",
     ]
     .into_iter()
     .map(str::to_string)

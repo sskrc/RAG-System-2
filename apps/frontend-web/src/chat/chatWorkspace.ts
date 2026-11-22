@@ -23,6 +23,8 @@ export interface ChatWorkspaceProps {
     onSessionChanged: (session: ChatSessionSummary) => void;
     /** A narrow screen: the area sits above the conversation. */
     compact: boolean;
+    /** Read the conversation again from the server (after the area added to it). */
+    reload: () => Promise<void> | void;
     /** A page of the thread the user asked to see on the canvas (its line's button), newest ask last. */
     focus: { id: string; at: number } | null;
 }

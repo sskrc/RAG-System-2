@@ -16,20 +16,21 @@ const json = (o, status = 200) => ({ status, body: JSON.stringify(o) });
 const jsClick = (cdp, expr) => evaluate(cdp, `(() => { const el = (${expr}); if (!el) throw new Error('no element: ' + ${JSON.stringify(expr.slice(0, 80))}); el.click(); return true; })()`);
 const byLabel = (text) => `[...document.querySelectorAll('[aria-label]')].find((e) => e.getAttribute('aria-label') === ${JSON.stringify(text)})`;
 const byButtonText = (text) => `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
-const FRAME = `document.querySelector('iframe[sandbox="allow-same-origin"]')`;
+const FRAME = `document.querySelector('iframe[sandbox="allow-same-origin allow-modals"]')`;
 const FRAME_DOC = `${FRAME}?.contentDocument`;
 
 /** A version of the design that tries every way out it can without scripts, and a script that marks the page if it runs. */
 const page = (heading) => `<!doctype html><html><head>
 <meta http-equiv="refresh" content="1;url=https://x.example/refresh">
 <link rel="preconnect" href="https://x.example"><link rel="stylesheet" href="https://x.example/a.css">
+<script type="application/json" id="design-tweaks">[{"var": "--accent", "label": "差し色", "type": "color", "options": ["#2563eb", "#0f766e"]}]</script>
 <style>@import url("https://x.example/i.css"); :root { --accent: #2563eb; } body { margin: 0; font-family: sans-serif; background: url(https://x.example/bg.png); }
 section { padding: 40px; } h1 { color: var(--accent); font-size: 48px; }</style>
 <script>document.documentElement.setAttribute('data-ran', 'yes'); fetch('https://x.example/script');</script>
 </head><body>
 <section data-design-id="hero"><h1>${heading}</h1><p>説明の文です。</p>
 <a href="https://x.example/link">外へ</a> <img src="https://x.example/i.png" alt="" onerror="document.body.dataset.ran='yes'"></section>
-<section data-design-id="plans"><h2>料金</h2><p>月 980 円から</p></section>
+<section data-design-id="plans"><h2>料金</h2><p>月 980 円から</p><img id="pic" src="chat:img-1" alt="生成した画像"></section>
 </body></html>`;
 
 const summary = { id: 'd-1', title: 'LP の試作', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null,
@@ -49,6 +50,8 @@ const SYSTEMS = { systems: [
 ], max_chars: 16000 };
 
 const turns = [];
+const versions = [];
+let detailReads = 0;
 const listed = [];
 const routes = async (url, request) => {
   const p = url.pathname;
@@ -57,10 +60,15 @@ const routes = async (url, request) => {
     return json({ sessions: url.searchParams.get('kind') === 'design' ? [summary] : [] });
   }
   if (p === '/api/fs/ai/chat/sessions' && request.method === 'POST') return json({ ...summary, id: 'new', title: '', message_count: 0, preview: null, kind: JSON.parse(request.postData || '{}').kind ?? 'chat' }, 201);
-  if (p === '/api/fs/ai/chat/sessions/d-1' && request.method === 'GET') return json(detail);
+  if (p === '/api/fs/ai/chat/sessions/d-1' && request.method === 'GET') { detailReads += 1; return json(detail); }
+  if (p === '/api/fs/ai/chat/sessions/d-1/designs' && request.method === 'POST') {
+    versions.push(JSON.parse(request.postData || '{}'));
+    return json({ simulation: { id: 'att-v3', title: 'LP 改', size: 10, source: 'att-v2' } }, 201);
+  }
   if (p === '/api/fs/ai/chat/sessions/d-1/stream') return { status: 204, body: '' };
   if (p === '/api/fs/ai/chat/sessions/d-1/attachments/att-v1') return { body: page('版 1 の見出し'), contentType: 'application/octet-stream' };
   if (p === '/api/fs/ai/chat/sessions/d-1/attachments/att-v2') return { body: page('版 2 の見出し'), contentType: 'application/octet-stream' };
+  if (p === '/api/fs/ai/chat/sessions/d-1/attachments/img-1') return { body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'), contentType: 'image/png' };
   if (p === '/api/fs/ai/chat/design-systems') return json(SYSTEMS);
   if (p === '/api/fs/ai/status') return json({ enabled: true, models: { chat: { available: [] } } });
   if (p === '/api/fs/ai/chat/capabilities') return json({ tools: { names: [], providers: {} }, rows: [] });
@@ -82,7 +90,46 @@ const openDesign = async () => {
   return { cdp, log };
 };
 
+const inFrameAt = async (cdp, selector) => evaluate(cdp, `(() => { const f = ${FRAME}.getBoundingClientRect(); const h = ${FRAME_DOC}.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+  const s = f.width / ${FRAME}.offsetWidth; return { x: f.left + (h.left + 20) * s, y: f.top + (h.top + h.height / 2) * s }; })()`);
+const clickAt = async (cdp, at) => {
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+  }
+};
+
 const TESTS = {
+  // Words typed over on the canvas and a tweak are kept as a version of the page itself
+  // (its scripts and all), without the model; the conversation is read again.
+  'design-edit-and-tweak-keep-a-version': async () => {
+    const { cdp } = await openDesign();
+    try {
+      versions.length = 0;
+      await jsClick(cdp, byLabel('文字を直接直す'));
+      await clickAt(cdp, await inFrameAt(cdp, 'h1'));
+      const editing = await waitFor(cdp, `${FRAME_DOC}.querySelector('h1')?.isContentEditable === true`, 4000);
+      await evaluate(cdp, `${FRAME_DOC}.getSelection().selectAllChildren(${FRAME_DOC}.querySelector('h1'))`);
+      await cdp.send('Input.insertText', { text: '新しい見出し' });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      const pending = await waitFor(cdp, `document.body.innerText.includes('文字 1 件')`, 4000);
+      const oneLine = await evaluate(cdp, `${FRAME_DOC}.querySelector('h1').textContent`);
+      await jsClick(cdp, byLabel('つまみ'));
+      await jsClick(cdp, byLabel('#0f766e'));
+      const recolored = await waitFor(cdp, `getComputedStyle(${FRAME_DOC}.querySelector('h1')).color === 'rgb(15, 118, 110)'`, 4000);
+      await shot(cdp, 'design-edit-tweak');
+      const readsBefore = detailReads;
+      await jsClick(cdp, byButtonText('版として残す'));
+      for (let i = 0; i < 40 && versions.length === 0; i++) await sleep(150);
+      const sent = versions[0] ?? {};
+      const html = sent.html ?? '';
+      const reread = await waitFor(cdp, `true`, 100) && await (async () => { for (let i = 0; i < 30 && detailReads === readsBefore; i++) await sleep(150); return detailReads > readsBefore; })();
+      const ok = editing && pending && oneLine === '新しい見出し' && recolored && sent.source === 'att-v2' && sent.made === 'edit'
+        && html.includes('<h1>新しい見出し</h1>') && html.includes("setAttribute('data-ran'") && /<style data-design-tweaks="">:root \{ --accent: #0f766e; \}<\/style>/.test(html) && reread;
+      return { ok, detail: { editing, pending, oneLine, recolored, source: sent.source, made: sent.made, keptScript: html.includes('data-ran'), tweakRule: /data-design-tweaks/.test(html), reread } };
+    } finally { cdp.close(); }
+  },
+
   // The newest version is drawn, from the copy without scripts: nothing of the page runs,
   // nothing it names is asked for, and it stays where it is.
   'design-canvas-draws-without-scripts': async () => {
@@ -98,15 +145,21 @@ const TESTS = {
       const stayed = await evaluate(cdp, `${FRAME}.contentWindow.location.href`);
       const ran = await evaluate(cdp, `${FRAME_DOC}.documentElement.getAttribute('data-ran') || ${FRAME_DOC}.body.dataset.ran || null`);
       await shot(cdp, 'design-canvas');
+      // A picture of the conversation the page names is drawn from its bytes; the page itself still says chat:img-1.
+      const picture = await waitFor(cdp, `(${FRAME_DOC}.getElementById('pic')?.getAttribute('src') || '').startsWith('data:image/png;base64,')`, 6000);
+      // The page prints from the canvas (the dialog is the browser's: here it is only counted).
+      await evaluate(cdp, `(${FRAME}.contentWindow.print = () => { window.__printed = (window.__printed || 0) + 1; }, true)`);
+      await jsClick(cdp, byLabel('PDF に書き出す (印刷)'));
+      const printed = await waitFor(cdp, `window.__printed === 1`, 4000);
       const newLabel = await evaluate(cdp, `!!${byLabel('新しいデザイン')}`);
       const outside = [...cdp.requests.map((r) => r.url), ...log].filter((line) => line.includes('x.example'));
       const listedDesign = listed.includes('design') && !listed.includes(null);
       await evaluate(cdp, `${FRAME_DOC}.querySelector('a').click()`);
       await sleep(500);
       const linkStayed = await evaluate(cdp, `${FRAME}.contentWindow.location.href`);
-      const ok = heading === '版 2 の見出し' && sandbox === 'allow-same-origin' && copyClean && accent === 'rgb(37, 99, 235)' && versionShown
-        && newLabel && stayed === 'about:srcdoc' && linkStayed === 'about:srcdoc' && ran === null && outside.length === 0 && listedDesign;
-      return { ok, detail: { heading, newLabel, sandbox, copyClean, accent, versionShown, stayed, linkStayed, ran, outside, listed } };
+      const ok = heading === '版 2 の見出し' && sandbox === 'allow-same-origin allow-modals' && copyClean && accent === 'rgb(37, 99, 235)' && versionShown
+        && newLabel && picture && printed && stayed === 'about:srcdoc' && linkStayed === 'about:srcdoc' && ran === null && outside.length === 0 && listedDesign;
+      return { ok, detail: { heading, newLabel, picture, printed, sandbox, copyClean, accent, versionShown, stayed, linkStayed, ran, outside, listed } };
     } finally { cdp.close(); }
   },
 

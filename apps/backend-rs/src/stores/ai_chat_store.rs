@@ -19,8 +19,10 @@ use std::sync::Arc;
 use crate::common::text_tokens;
 use crate::stores::db::{begin_write, Database};
 
+mod canvas;
 mod design_systems;
 mod preferences;
+pub use canvas::CanvasLineRefused;
 pub(crate) use design_systems::summary_of as design_system_summary;
 pub use design_systems::DesignSystemRefused;
 pub use preferences::{InstructionsRefused, MAX_CUSTOM_INSTRUCTIONS_CHARS};

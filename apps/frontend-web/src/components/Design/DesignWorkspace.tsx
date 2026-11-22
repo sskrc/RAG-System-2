@@ -1,6 +1,6 @@
 import React, { useContext, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Code2, Download, Eye, FolderInput, Monitor, MessageSquarePlus, Play, Send, Smartphone, Square, Tablet, Trash2, X } from 'lucide-react';
+import { Check, Code2, Download, Eye, FolderInput, Monitor, MessageSquarePlus, Pencil, Play, Printer, Send, SlidersHorizontal, Smartphone, Square, Tablet, Trash2, Undo2, X } from 'lucide-react';
 import type { ChatWorkspaceProps } from '../../chat/chatWorkspace';
 import { useSimulationHtml } from '../../chat/useSimulationHtml';
 import { useChatHost } from '../../chat/chatHost';
@@ -17,6 +17,10 @@ import DesignSystemPicker from './DesignSystemPicker';
 import { collectDesigns, type DesignVersion } from './designVersions';
 import { commentMessage, type DesignComment } from './designComments';
 import type { DesignTarget } from './designTarget';
+import { tweakControlsOf, withTextEdits, withTweaks, type TextEdit, type TweakValues } from './designEdits';
+import DesignTweaks from './DesignTweaks';
+import { saveDesignVersion } from './designApi';
+import { useDesignPictures } from './useDesignPictures';
 import styles from './DesignWorkspace.module.css';
 
 type View = 'canvas' | 'run' | 'code';
@@ -25,6 +29,12 @@ const VIEWPORT_ICONS = { desktop: Monitor, tablet: Tablet, mobile: Smartphone } 
 
 /** What a new design conversation offers to start from: a click sends it. */
 const STARTERS = ['landing', 'dashboard', 'slides', 'poster', 'app'] as const;
+
+/** A second edit of the same element keeps the words it had first, so it is found on the page. */
+const mergedEdit = (all: readonly TextEdit[], edit: TextEdit): TextEdit => {
+    const earlier = all.find((item) => item.selector === edit.selector);
+    return earlier ? { ...edit, before: earlier.before } : edit;
+};
 
 /** The file name a design is saved under on the device. */
 const fileNameOf = (title: string): string => {
@@ -51,7 +61,7 @@ const download = (title: string, html: string) => {
  * the user asks; the source; saving; comments on the elements; and the
  * design system the conversation is made with.
  */
-const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, messages, loading, send, notify, onSessionChanged, compact, focus }) => {
+const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, messages, loading, send, notify, onSessionChanged, compact, focus, reload }) => {
     const { t } = useTranslation();
     const designs = useMemo(() => collectDesigns(messages), [messages]);
     const [chosenDesign, setChosenDesign] = useState<string | null>(null);
@@ -62,10 +72,50 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
     const version: DesignVersion | null = design?.versions.find((item) => item.id === chosenVersion) ?? latest;
     const [viewport, setViewport] = useState<Viewport>(compact ? 'mobile' : 'desktop');
     const [view, setView] = useState<View>('canvas');
-    const [commenting, setCommenting] = useState(false);
+    // What a click on the canvas does: nothing of the page's (`view`), point at an element, or type over its words.
+    const [tool, setTool] = useState<'view' | 'comment' | 'edit'>('view');
+    const commenting = tool === 'comment';
+    // Words typed over and the tweak controls' values, until they are kept as a version or dropped.
+    const [edits, setEdits] = useState<TextEdit[]>([]);
+    const [tweaks, setTweaks] = useState<TweakValues>({});
+    const [startValues, setStartValues] = useState<TweakValues>({});
+    const [tweaksOpen, setTweaksOpen] = useState(false);
+    const [saving, setSaving] = useState(false);
+    // Bumped to draw the version again as it was (the edits dropped).
+    const [canvasKey, setCanvasKey] = useState(0);
     const [comments, setComments] = useState<DesignComment[]>([]);
     const [draft, setDraft] = useState<{ target: DesignTarget; text: string } | null>(null);
     const page = useSimulationHtml(version?.id ?? '', Boolean(version));
+    // The conversation's pictures the page names, put in for the canvas and the run (D9).
+    const drawn = useDesignPictures(page.status === 'ready' ? page.html : null);
+    const [printRequest, setPrintRequest] = useState(0);
+    const controlsOf = useMemo(() => (page.status === 'ready' ? tweakControlsOf(page.html) : []), [page]);
+    const variableNames = useMemo(() => controlsOf.map((control) => control.name), [controlsOf]);
+    const changed = edits.length > 0 || Object.keys(tweaks).length > 0;
+    const dropChanges = () => {
+        setEdits([]);
+        setTweaks({});
+        setCanvasKey((key) => key + 1);
+    };
+    const keepChanges = async () => {
+        if (!version || !sessionId || page.status !== 'ready' || !changed) return;
+        const edited = withTextEdits(page.html, edits);
+        if (edited.missed.length > 0) notify(t('design.edit.missed', { count: edited.missed.length }));
+        const html = Object.keys(tweaks).length > 0 ? withTweaks(edited.html, tweaks) : edited.html;
+        setSaving(true);
+        try {
+            await saveDesignVersion(sessionId, { source: version.id, html, made: edits.length > 0 ? 'edit' : 'tweaks' });
+            setEdits([]);
+            setTweaks({});
+            setChosenVersion(null);
+            setTool('view');
+            await reload();
+        } catch (error) {
+            notify(t('design.edit.saveFailed', { error: chatErrorMessage(error, t('design.saveFailedUnknown')) }));
+        } finally {
+            setSaving(false);
+        }
+    };
     const { simulationPage, PlacePicker } = useChatHost();
     const transport = useChatTransport();
     const chatSession = useContext(ChatSessionIdContext);
@@ -80,7 +130,9 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
         setComments([]);
         setDraft(null);
         setView('canvas');
-        setCommenting(false);
+        setTool('view');
+        setEdits([]);
+        setTweaks({});
     }
 
     // A page the thread's line asked for: its design and that version go on show, on the canvas.
@@ -102,19 +154,23 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
         setChosenVersion(null);
         setComments([]);
         setDraft(null);
+        setEdits([]);
+        setTweaks({});
     };
 
     const chooseVersion = (id: string) => {
         setChosenVersion(id === latest?.id ? null : id);
         setComments([]);
         setDraft(null);
+        setEdits([]);
+        setTweaks({});
     };
 
     const sendComments = () => {
         if (!version || comments.length === 0) return;
         send(commentMessage(version.id, comments));
         setComments([]);
-        setCommenting(false);
+        setTool('view');
     };
 
     const saveToFolder = async (place: string) => {
@@ -209,13 +265,13 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
                 <span className={styles.group} role="group" aria-label={t('design.view.label')}>
                     <button
                         type="button"
-                        className={`${controls.iconButton}${view === 'canvas' && !commenting ? ` ${controls.iconButtonOn}` : ''}`}
+                        className={`${controls.iconButton}${view === 'canvas' && tool === 'view' ? ` ${controls.iconButtonOn}` : ''}`}
                         aria-label={t('design.view.canvas')}
                         title={t('design.view.canvas')}
-                        aria-pressed={view === 'canvas' && !commenting}
+                        aria-pressed={view === 'canvas' && tool === 'view'}
                         onClick={() => {
                             setView('canvas');
-                            setCommenting(false);
+                            setTool('view');
                         }}
                     >
                         <Eye size={15} />
@@ -228,11 +284,39 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
                         aria-pressed={commenting}
                         onClick={() => {
                             setView('canvas');
-                            setCommenting((on) => !on);
+                            setTool((was) => (was === 'comment' ? 'view' : 'comment'));
                         }}
                     >
                         <MessageSquarePlus size={15} />
                     </button>
+                    <button
+                        type="button"
+                        className={`${controls.iconButton}${tool === 'edit' ? ` ${controls.iconButtonOn}` : ''}`}
+                        aria-label={t('design.view.edit')}
+                        title={t('design.view.edit')}
+                        aria-pressed={tool === 'edit'}
+                        onClick={() => {
+                            setView('canvas');
+                            setTool((was) => (was === 'edit' ? 'view' : 'edit'));
+                        }}
+                    >
+                        <Pencil size={15} />
+                    </button>
+                    {controlsOf.length > 0 && (
+                        <button
+                            type="button"
+                            className={`${controls.iconButton}${tweaksOpen ? ` ${controls.iconButtonOn}` : ''}`}
+                            aria-label={t('design.view.tweaks')}
+                            title={t('design.view.tweaks')}
+                            aria-pressed={tweaksOpen}
+                            onClick={() => {
+                                setView('canvas');
+                                setTweaksOpen((open) => !open);
+                            }}
+                        >
+                            <SlidersHorizontal size={15} />
+                        </button>
+                    )}
                     <button
                         type="button"
                         className={`${controls.iconButton}${view === 'code' ? ` ${controls.iconButtonOn}` : ''}`}
@@ -241,7 +325,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
                         aria-pressed={view === 'code'}
                         onClick={() => {
                             setView(view === 'code' ? 'canvas' : 'code');
-                            setCommenting(false);
+                            setTool('view');
                         }}
                     >
                         <Code2 size={15} />
@@ -256,7 +340,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
                             onClick={() => {
                                 if (view !== 'run') markRun(version.id);
                                 setView(view === 'run' ? 'canvas' : 'run');
-                                setCommenting(false);
+                                setTool('view');
                             }}
                         >
                             {view === 'run' ? <Square size={15} /> : <Play size={15} />}
@@ -273,6 +357,19 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
                         onClick={() => page.status === 'ready' && download(version.title || design.title, page.html)}
                     >
                         <Download size={15} />
+                    </button>
+                    <button
+                        type="button"
+                        className={controls.iconButton}
+                        aria-label={t('design.print')}
+                        title={t('design.printNote')}
+                        disabled={page.status !== 'ready'}
+                        onClick={() => {
+                            setView('canvas');
+                            setPrintRequest((count) => count + 1);
+                        }}
+                    >
+                        <Printer size={15} />
                     </button>
                     {PlacePicker && (
                         <button
@@ -291,25 +388,56 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
             </div>
 
             {commenting && <p className={styles.hint} role="status">{t('design.commentHint')}</p>}
+            {tool === 'edit' && <p className={styles.hint} role="status">{t('design.edit.hint')}</p>}
+            {changed && (
+                <div className={styles.pending} role="status">
+                    <span className={styles.pendingText}>{t('design.edit.pending', { edits: edits.length, tweaks: Object.keys(tweaks).length })}</span>
+                    <button type="button" className={controls.secondaryAction} disabled={saving} onClick={dropChanges}>
+                        <Undo2 size={14} />
+                        {t('design.edit.drop')}
+                    </button>
+                    <button type="button" className={controls.primaryAction} disabled={saving || loading} onClick={() => void keepChanges()}>
+                        <Check size={14} />
+                        {t('design.edit.keep')}
+                    </button>
+                </div>
+            )}
 
             <div className={styles.body}>
                 {page.status === 'error' && <p className={styles.error} role="status">{t('design.unreadable')}</p>}
                 {page.status === 'loading' && <p className={styles.hint}>{t('design.loading')}</p>}
                 {page.status === 'ready' && view === 'canvas' && (
-                    <DesignCanvas
-                        html={page.html}
-                        title={version.title || design.title}
-                        viewport={viewport}
-                        mode={commenting ? 'comment' : 'view'}
-                        onPick={(target) => setDraft({ target, text: '' })}
-                        marked={marked}
-                    />
+                    <div className={styles.canvasRow}>
+                        <DesignCanvas
+                            key={`${version.id}:${canvasKey}`}
+                            html={drawn ?? page.html}
+                            printRequest={printRequest}
+                            title={version.title || design.title}
+                            viewport={viewport}
+                            mode={tool}
+                            onPick={(target) => setDraft({ target, text: '' })}
+                            marked={marked}
+                            onEdit={(edit) => setEdits((all) => [...all.filter((item) => item.selector !== edit.selector), mergedEdit(all, edit)])}
+                            onNotEditable={() => notify(t('design.edit.notWords'))}
+                            tweaks={tweaks}
+                            variables={variableNames}
+                            onVariables={setStartValues}
+                        />
+                        {tweaksOpen && controlsOf.length > 0 && (
+                            <DesignTweaks
+                                controls={controlsOf}
+                                values={{ ...startValues, ...tweaks }}
+                                onChange={(name, value) => setTweaks((all) => ({ ...all, [name]: value }))}
+                                onReset={() => setTweaks({})}
+                            />
+                        )}
+                    </div>
                 )}
                 {page.status === 'ready' && view === 'run' && simulationPage !== undefined && (
                     <div className={styles.runStage}>
                         <SandboxFrame
                             src={simulationPage}
-                            html={page.html}
+                            html={drawn ?? page.html}
                             title={version.title || design.title}
                             className={styles.runFrame}
                         />

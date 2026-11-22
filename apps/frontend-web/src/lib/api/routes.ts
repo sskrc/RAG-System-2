@@ -178,6 +178,8 @@ export const routes = {
     aiChatDesignSystem: fs('ai/chat/design-systems/:id', 'PUT', 'DELETE'),
     /** `{design_system}`: which one a design conversation is made with; answers the conversation. */
     aiChatSessionDesignSystem: fs('ai/chat/sessions/:session_id/design-system', 'PUT'),
+    /** `{source, html, title?, made}`: a version the user made on the canvas, kept without the model. */
+    aiChatSessionDesigns: fs('ai/chat/sessions/:session_id/designs', 'POST'),
     /** The caller's own instructions to the chat (`ChatPreferences`). */
     aiChatPreferences: fs('ai/chat/preferences', 'GET', 'PUT'),
     /** A file of a conversation, read through the conversation (`?preview=1`: a lighter picture); another conversation's id is not found (chat-file-isolation-2026-11-20.md). */

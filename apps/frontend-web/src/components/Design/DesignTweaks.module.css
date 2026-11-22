@@ -1,0 +1,80 @@
+/* The tweak controls beside the canvas (DesignTweaks.tsx). */
+.panel {
+  flex: 0 0 220px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-4);
+  padding: var(--chat-x-space-4);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-3);
+  overflow: auto;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.title {
+  font-weight: var(--chat-x-weight-semibold);
+  color: var(--chat-x-text-primary);
+}
+
+.control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-2);
+}
+
+.range {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-2);
+}
+
+.rangeInput {
+  flex: 1;
+  min-width: 0;
+}
+
+.value {
+  font-size: var(--chat-x-text-1);
+  color: var(--chat-x-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--chat-x-space-2);
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: var(--chat-x-space-1);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-2);
+  background: transparent;
+  color: var(--chat-x-text-primary);
+  cursor: pointer;
+}
+
+.choiceOn {
+  border-color: var(--chat-x-accent-primary);
+  box-shadow: 0 0 0 1px var(--chat-x-accent-primary);
+}
+
+.swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--chat-x-radius-1);
+}
+
+.word {
+  font-size: var(--chat-x-text-1);
+}

@@ -177,3 +177,32 @@
   display: flex;
   justify-content: flex-end;
 }
+
+.canvasRow {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: var(--chat-x-space-3);
+}
+
+@media (max-width: 768px) {
+  .canvasRow {
+    flex-direction: column;
+  }
+}
+
+.pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  padding: var(--chat-x-space-2) var(--chat-x-space-3);
+  border: 1px solid var(--chat-x-accent-border);
+  border-radius: var(--chat-x-radius-2);
+  background: var(--chat-x-accent-soft);
+}
+
+.pendingText {
+  flex: 1;
+  color: var(--chat-x-text-primary);
+}

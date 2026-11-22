@@ -3450,7 +3450,9 @@
             "code": "View code",
             "run": "Run scripts",
             "runNote": "Run scripts (the model's code runs in a frame that cannot reach the app's data)",
-            "stop": "Stop scripts"
+            "stop": "Stop scripts",
+            "edit": "Edit text directly",
+            "tweaks": "Tweaks"
         },
         "download": "Save HTML to this device",
         "saveToFolder": "Save to a folder",
@@ -3524,6 +3526,21 @@
             "deleteFailed": "Could not delete: {{error}}",
             "update": "Save changes",
             "create": "Create"
-        }
+        },
+        "edit": {
+            "hint": "Click an element of text to type over it. Enter or a click elsewhere confirms. \"Keep as a version\" makes a new version (without the AI).",
+            "pending": "Unsaved: {{edits}} text edits, {{tweaks}} tweaks",
+            "drop": "Discard",
+            "keep": "Keep as a version",
+            "missed": "{{count}} text edits could not be applied: the element was not found in the original HTML",
+            "saveFailed": "Could not keep the version: {{error}}",
+            "notWords": "Only elements of plain text can be edited. Ask for anything else with a comment."
+        },
+        "tweaks": {
+            "title": "Tweaks",
+            "reset": "Back to the page's values"
+        },
+        "print": "Export as PDF (print)",
+        "printNote": "Export as PDF: choose \"Save as PDF\" in the print dialog. Slides print one per page"
     }
 }

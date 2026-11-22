@@ -646,7 +646,11 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     }
     let (selected_parent_path, selected_note) = selected_folder(&state, uid, &request);
     let files_note = session_id.as_deref().and_then(|session| super::chat_files::recent_note(&state, uid, session, &attachment_ids));
-    let notes: Vec<String> = [selected_note, files_note].into_iter().flatten().collect();
+    // A version the user made on the design page's canvas, which the model has not seen.
+    let canvas_note = session_id.as_deref().filter(|session| {
+        state.app.ai_chat_store.get_session(session, uid).ok().flatten().is_some_and(|conversation| conversation.kind == SessionKind::Design)
+    }).and_then(|session| super::design::canvas_note(&state, session));
+    let notes: Vec<String> = [selected_note, files_note, canvas_note].into_iter().flatten().collect();
     // The chat server puts the user's words under its own label (`ユーザー依頼:`),
     // which the model reads as where they begin: a message of nothing but
     // them is not labelled twice. What came with it (a document's words, the

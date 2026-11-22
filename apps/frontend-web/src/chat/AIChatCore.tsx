@@ -369,6 +369,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                 onSessionChanged={sessions.noteSession}
                 compact={isMobile}
                 focus={canvasFocus}
+                reload={thread.reloadConversation}
             />
         </div>
     ) : null;
