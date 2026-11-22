@@ -199,10 +199,12 @@ fn music_properties(engine: Option<&MusicEngine>) -> (Value, bool) {
     });
     let duration = engine.and_then(|engine| {
         let limit = music_limit(engine);
+        // Left out, AI-Router sends none and the engine goes to its own longest (not cut to the rows').
+        let longest = engine.capabilities.max_seconds;
         let description = match engine.capabilities.length {
             MusicLength::Duration => format!("長さ (秒、{MUSIC_MIN_SECONDS}〜{limit})。"),
             MusicLength::Capped => format!(
-                "長さの上限 (秒、{MUSIC_MIN_SECONDS}〜{limit})。長さは歌詞と楽譜で決まり、ここに達したらそこで止めます。歌詞が短ければ早く終わります。長くしたいなら歌詞の節を増やしてください。省くとエンジンの最長 ({limit} 秒) まで。"
+                "長さの上限 (秒、{MUSIC_MIN_SECONDS}〜{limit})。長さは歌詞と楽譜で決まり、ここに達したらそこで止めます。歌詞が短ければ早く終わります。長くしたいなら歌詞の節を増やしてください。省くとエンジンの最長 ({longest} 秒) まで。"
             ),
             MusicLength::Lyrics => return None,
         };
@@ -1406,6 +1408,7 @@ mod tests {
         assert_eq!(parameters["properties"]["duration"]["maximum"], 120, "the rows' longest, not the engine's");
         assert_eq!(parameters["properties"]["duration"]["minimum"], 5);
         assert_eq!(parameters["required"], json!(["tags"]));
+        assert!(parameters["properties"]["duration"]["description"].as_str().is_some_and(|words| words.contains("最長 (300 秒)")), "left out, the engine's own longest");
         let timed = Says(engine(Family::MusicGen, MusicLength::Duration, 60, 120));
         let parameters = schema(&timed, def_music);
         assert_eq!(parameters["properties"]["duration"]["maximum"], 60, "the engine's longest, under the rows'");

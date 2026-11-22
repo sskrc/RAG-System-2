@@ -11,7 +11,7 @@ AI-Router の側の記録は向こうの `music-duration-cap-2026-11-22.md` と 
 - `ChatReach::music`: 登録簿の音楽のエンジン (`turns::liveness::Liveness::music_engines`)。ターンの始めと、道具の一覧 (`capabilities.rs`) で読む。
 - `generate_music`・`generate_music_turbo` の定義 (`turns/media.rs` の `music_def`):
   - `length: duration`: `duration` を必須に、範囲 5〜`min(limit_seconds, max_seconds)`。
-  - `length: capped`: `duration` を任意に、同じ範囲。「上限。歌詞が短ければ早く終わる。長くしたいなら歌詞の節を増やす。省くと最長」と書く。
+  - `length: capped`: `duration` を任意に、同じ範囲。「上限。歌詞が短ければ早く終わる。長くしたいなら歌詞の節を増やす。省くとエンジンの最長 (`max_seconds`。行の上限では切られない)」と書く。
   - `length: lyrics` (YuE2-Turbo): `duration` を出さず、説明に「長さは歌詞と楽譜で決まる」。
   - 能力がまだ分からない: `duration` を出さない。
 - 呼ぶ前の確かめ (`check_duration`): 受けないエンジンに付いた・必須なのに無い・範囲の外・整数でない `duration` を、直せる誤り (`retryable`) で返す。
