@@ -1,6 +1,6 @@
 # チャットの曲作りで秒数が効かない (2026-11-22)
 
-利用者の報告: 「AIChat の音楽生成機能で LLM が秒数を指定できない」。方針は [music-duration-cap-2026-11-22.md](../../plan/open/music-duration-cap-2026-11-22.md)。
+利用者の報告: 「AIChat の音楽生成機能で LLM が秒数を指定できない」。方針は [music-duration-cap-2026-11-22.md](../../plan/done/music-duration-cap-2026-11-22.md)。
 
 ## 起きていること
 

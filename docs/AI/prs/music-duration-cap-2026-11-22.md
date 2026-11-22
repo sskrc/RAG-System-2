@@ -1,6 +1,6 @@
 # チャットの曲作りの秒数を、エンジンの能力から言う (2026-11-22)
 
-方針 [music-duration-cap-2026-11-22.md](../plan/open/music-duration-cap-2026-11-22.md) の 4・5。調査は同じ名前の research。
+方針 [music-duration-cap-2026-11-22.md](../plan/done/music-duration-cap-2026-11-22.md) の 4・5。調査は同じ名前の research。
 AI-Router の側の記録は向こうの `music-duration-cap-2026-11-22.md` と `release-v0-7-1-2026-11-22.md`、エンジンの側は `sskrc/YuE2-V100` の `dcfac3e4`。
 
 ## 変えたもの
@@ -24,5 +24,5 @@ AI-Router の側の記録は向こうの `music-duration-cap-2026-11-22.md` と 
 
 ## 残り
 
-- 方針の 6 (dev で通す: YuE2-V100 の機械・ai-router-dev・rag-system-dev に入れ、チャットで秒を頼んで出来た曲の長さを測る)。
+- dev での通しは [music-duration-cap-remaining-2026-11-22.md](../plan/open/music-duration-cap-remaining-2026-11-22.md) (YuE2-V100 の機械・ai-router-dev に入れ、チャットで秒を頼んで出来た曲の長さを測る)。
   順番は RAG-System (これ) → AI-Router → YuE2-V100。古い `ai-router-client` は `"capped"` を読めない。
