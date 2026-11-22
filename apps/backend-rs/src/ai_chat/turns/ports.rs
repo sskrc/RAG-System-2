@@ -43,6 +43,9 @@ pub struct ChatReach {
     /// when the token is bound to none, the machine has no `[router]`, or AI-Router
     /// was not heard lately: then no tool of its services is offered.
     pub router: Option<Arc<RouterSide>>,
+    /// The music engines AI-Router last said it has (`liveness::Liveness::music_engines`):
+    /// what decides a song's length, for the tools that make songs.
+    pub music: Vec<ai_router_client::engines::MusicEngine>,
 }
 
 impl Reachability for ChatReach {
@@ -52,6 +55,10 @@ impl Reachability for ChatReach {
 
     fn router_service(&self, kind: ServiceKind) -> Option<bool> {
         self.router.as_ref().map(|router| router.answers(kind))
+    }
+
+    fn music_engine(&self, family: ai_contract::ai_services::Family) -> Option<&ai_router_client::engines::MusicEngine> {
+        self.music.iter().find(|engine| engine.family == family)
     }
 }
 
@@ -655,12 +662,12 @@ mod tests {
         let client = ai_router_client::RouterClient::of(&reqwest::Client::new(), "http://127.0.0.1:1", "air_x").unwrap();
         let router = RouterSide::new(client, Arc::new(capabilities), Arc::new(tokio::sync::Semaphore::new(1)), ai_contract::lease::LeaseClass::Interactive);
         assert!(!router.runs_jobs());
-        let reach = ChatReach { deployment: Arc::default(), router: Some(Arc::new(router)) };
+        let reach = ChatReach { deployment: Arc::default(), router: Some(Arc::new(router)), music: Vec::new() };
         assert_eq!(reach.router_service(ServiceKind::Whisper), Some(true));
         assert_eq!(reach.router_service(ServiceKind::Search), Some(false), "not asked yet by AI-Router is not offered");
         assert_eq!(reach.router_service(ServiceKind::Music), Some(false), "found down");
         assert_eq!(reach.router_service(ServiceKind::ImageGen), Some(false), "not the token's");
-        let alone = ChatReach { deployment: Arc::default(), router: None };
+        let alone = ChatReach { deployment: Arc::default(), router: None, music: Vec::new() };
         assert_eq!(alone.router_service(ServiceKind::Whisper), None);
     }
 

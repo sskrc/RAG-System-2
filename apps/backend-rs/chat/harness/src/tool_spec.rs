@@ -14,7 +14,8 @@
 //! argument shown is in the tool's schema.
 
 use super::*;
-use ai_contract::ai_services::ServiceKind;
+use ai_contract::ai_services::{Family, ServiceKind};
+use ai_router_client::engines::MusicEngine;
 use ai_host_contract::tool_policy::{ToolPolicy, ToolProvider as P};
 
 // A tool's failure is the contract's: the app's tools answer with it too.
@@ -154,6 +155,14 @@ pub trait Reachability: Send + Sync {
     fn router_service(&self, _kind: ServiceKind) -> Option<bool> {
         None
     }
+
+    /// What AI-Router said the music engine of `family` makes (`GET /v1/engines`):
+    /// what decides a piece's length and the longest it may be. A tool that makes
+    /// songs describes its `duration` by it (music-duration-cap-2026-11-22.md); not
+    /// known (`None`, the default) is not described.
+    fn music_engine(&self, _family: Family) -> Option<&MusicEngine> {
+        None
+    }
 }
 
 impl<T: Reachability + ?Sized> Reachability for Arc<T> {
@@ -163,6 +172,10 @@ impl<T: Reachability + ?Sized> Reachability for Arc<T> {
 
     fn router_service(&self, kind: ServiceKind) -> Option<bool> {
         (**self).router_service(kind)
+    }
+
+    fn music_engine(&self, family: Family) -> Option<&MusicEngine> {
+        (**self).music_engine(family)
     }
 }
 

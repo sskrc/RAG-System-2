@@ -43,6 +43,8 @@ use ai_harness::text::trim_text;
 use ai_harness::tool_policy::ToolProvider as P;
 use ai_harness::*;
 use crate::services::router_jobs::{InputFile, JobFault, JobSink, OutputHead, Place, Progress};
+use ai_contract::music::MusicLength;
+use ai_router_client::engines::MusicEngine;
 use ai_router_client::jobs::{JobKind, JobRequest};
 use ai_router_client::services::ImageRequest;
 use serde_json::{json, Value};
@@ -177,26 +179,90 @@ fn music_output_property() -> Value {
     })
 }
 
-fn music_properties() -> Value {
-    json!({
+/// The fewest seconds AI-Router takes for a piece (`music_ask`).
+const MUSIC_MIN_SECONDS: u64 = 5;
+
+/// The longest a piece of `engine` may be: its own longest, cut to the rows'.
+fn music_limit(engine: &MusicEngine) -> u64 {
+    u64::from(engine.limit_seconds.min(engine.capabilities.max_seconds))
+}
+
+/// A song tool's fields, and whether `duration` is required: `duration` as the
+/// engine AI-Router said decides a piece's length (music-duration-cap-2026-11-22.md).
+/// It is asked for where the seconds make the length, may be given where they
+/// stop it, and is not offered where the lyrics alone make it or nothing was said.
+fn music_properties(engine: Option<&MusicEngine>) -> (Value, bool) {
+    let mut properties = json!({
         "tags": {"type": "string", "description": "曲の雰囲気やジャンルを表す語 (英語、コンマ区切り)。"},
         "lyrics": {"type": "string", "description": "歌詞 (省略すると、歌なしの曲)。"},
-        "duration": {"type": "integer", "description": "長さ (秒)。エンジンが決めるなら省く。"},
         "output": music_output_property(),
-    })
-}
-
-fn def_music(_: &Offer) -> ToolDef {
-    tool_def(MUSIC, "曲を作ります。既定では音声のみ (ABC 楽譜なし) で、必要に応じて ABC 楽譜のみや両方を選べます。作ったファイルは chat:<id> で返ります。", object_schema(music_properties(), &["tags"]))
-}
-
-fn def_music_turbo(_: &Offer) -> ToolDef {
-    let mut properties = music_properties();
-    if let Some(fields) = properties.as_object_mut() {
-        fields.insert("candidates".to_string(), json!({"type": "integer", "minimum": 1, "maximum": 2, "description": "作る本数 (1 か 2。省略すると 1)。"}));
-        fields.insert("seed".to_string(), json!({"type": "integer", "minimum": 0, "description": "同じ曲を作り直すときの種 (省略可)。"}));
+    });
+    let duration = engine.and_then(|engine| {
+        let limit = music_limit(engine);
+        let description = match engine.capabilities.length {
+            MusicLength::Duration => format!("長さ (秒、{MUSIC_MIN_SECONDS}〜{limit})。"),
+            MusicLength::Capped => format!(
+                "長さの上限 (秒、{MUSIC_MIN_SECONDS}〜{limit})。長さは歌詞と楽譜で決まり、ここに達したらそこで止めます。歌詞が短ければ早く終わります。長くしたいなら歌詞の節を増やしてください。省くとエンジンの最長 ({limit} 秒) まで。"
+            ),
+            MusicLength::Lyrics => return None,
+        };
+        Some((json!({"type": "integer", "minimum": MUSIC_MIN_SECONDS, "maximum": limit, "description": description}), engine.capabilities.length == MusicLength::Duration))
+    });
+    let required = duration.as_ref().is_some_and(|(_, required)| *required);
+    if let (Some((duration, _)), Some(fields)) = (duration, properties.as_object_mut()) {
+        fields.insert("duration".to_string(), duration);
     }
-    tool_def(MUSIC_TURBO, "YuE2-Turbo で曲を作ります。2 本作って選ぶこともできます。既定では音声のみ (ABC 楽譜なし) で、必要に応じて ABC 楽譜のみや両方を選べます。作ったファイルは chat:<id> で返ります。", object_schema(properties, &["tags"]))
+    (properties, required)
+}
+
+/// What a song tool says of a piece's length, after its own words.
+fn music_description(words: &str, engine: Option<&MusicEngine>) -> String {
+    match engine.map(|engine| engine.capabilities.length) {
+        Some(MusicLength::Lyrics) => format!("{words}長さは歌詞と楽譜で決まり、秒では指定できません (長くしたいなら歌詞の節を増やす)。"),
+        _ => words.to_string(),
+    }
+}
+
+/// A song tool's definition, with `extra` fields: what the engine of `family`
+/// takes (`music_properties`).
+fn music_def(offer: &Offer, name: &str, family: Family, words: &str, extra: Value) -> ToolDef {
+    let engine = offer.liveness.music_engine(family);
+    let (mut properties, required) = music_properties(engine);
+    if let (Some(fields), Value::Object(extra)) = (properties.as_object_mut(), extra) {
+        fields.extend(extra);
+    }
+    let required: &[&str] = if required { &["tags", "duration"] } else { &["tags"] };
+    tool_def(name, &music_description(words, engine), object_schema(properties, required))
+}
+
+fn def_music(offer: &Offer) -> ToolDef {
+    music_def(offer, MUSIC, Family::MusicGen, "曲を作ります。既定では音声のみ (ABC 楽譜なし) で、必要に応じて ABC 楽譜のみや両方を選べます。作ったファイルは chat:<id> で返ります。", json!({}))
+}
+
+fn def_music_turbo(offer: &Offer) -> ToolDef {
+    let extra = json!({
+        "candidates": {"type": "integer", "minimum": 1, "maximum": 2, "description": "作る本数 (1 か 2。省略すると 1)。"},
+        "seed": {"type": "integer", "minimum": 0, "description": "同じ曲を作り直すときの種 (省略可)。"},
+    });
+    music_def(offer, MUSIC_TURBO, Family::Yue2Turbo, "YuE2-Turbo で曲を作ります。2 本作って選ぶこともできます。既定では音声のみ (ABC 楽譜なし) で、必要に応じて ABC 楽譜のみや両方を選べます。作ったファイルは chat:<id> で返ります。", extra)
+}
+
+/// Whether `duration` fits the engine AI-Router said (`music_properties`): one that
+/// does not is the model's to mend, said before AI-Router is asked (whose refusal
+/// is final). Nothing said of the engine is AI-Router's to judge.
+fn check_duration(engine: Option<&MusicEngine>, args: &Value) -> Result<(), Failure> {
+    let Some(engine) = engine else { return Ok(()) };
+    let limit = music_limit(engine);
+    let range = || Failure::retryable(format!("duration は {MUSIC_MIN_SECONDS}〜{limit} の整数 (秒) で渡してください。"));
+    match (engine.capabilities.length, args.get("duration").filter(|value| !value.is_null())) {
+        (MusicLength::Lyrics, Some(_)) => Err(Failure::retryable("このエンジンは長さを歌詞と楽譜で決めるので、duration を受けません。duration を省いて呼び直してください (長くしたいなら歌詞の節を増やす)。")),
+        (MusicLength::Duration, None) => Err(Failure::retryable(format!("このエンジンには長さ duration ({MUSIC_MIN_SECONDS}〜{limit} 秒) が要ります。"))),
+        (_, Some(seconds)) => match seconds.as_u64() {
+            Some(seconds) if (MUSIC_MIN_SECONDS..=limit).contains(&seconds) => Ok(()),
+            _ => Err(range()),
+        },
+        _ => Ok(()),
+    }
 }
 
 fn def_cover(_: &Offer) -> ToolDef {
@@ -858,12 +924,14 @@ impl ChatMedia {
             UPSCALE => self.job(JobKind::Upscale, Some(target()?), None, some(&["upscale_model"]), &[Kind::Image], call_id).await,
             SEPARATE => self.job(JobKind::Separation, Some(target()?), None, some(&["stems"]), &[Kind::Audio, Kind::Video], call_id).await,
             MUSIC => {
+                check_duration(self.reach.music_engine(Family::MusicGen), args)?;
                 let output = MusicOutput::parse(args)?;
                 let mut params = some(&["tags", "lyrics", "duration"]);
                 output.apply_params(&mut params, true);
                 self.job_filtered(JobKind::Music, None, Some(Family::MusicGen), params, &[], output.filter(), call_id).await
             }
             MUSIC_TURBO => {
+                check_duration(self.reach.music_engine(Family::Yue2Turbo), args)?;
                 let output = MusicOutput::parse(args)?;
                 let mut params = some(&["tags", "lyrics", "duration", "candidates", "seed"]);
                 output.apply_params(&mut params, false);
@@ -1307,5 +1375,67 @@ mod tests {
                 assert_eq!(tool.spec.switch.on(&Offer::new(&settings, &only, &[])), kind == service, "{} and {kind:?}", tool.spec.name);
             }
         }
+    }
+
+    /// A machine whose AI-Router said one music engine.
+    struct Says(MusicEngine);
+    impl ai_harness::Reachability for Says {
+        fn deployment(&self) -> &dyn ai_harness::Deployment {
+            static MACHINE: std::sync::OnceLock<ai_harness::FixedDeployment> = std::sync::OnceLock::new();
+            MACHINE.get_or_init(Default::default)
+        }
+        fn music_engine(&self, family: Family) -> Option<&MusicEngine> {
+            (family == self.0.family).then_some(&self.0)
+        }
+    }
+
+    fn engine(family: Family, length: MusicLength, max_seconds: u32, limit_seconds: u32) -> MusicEngine {
+        let capabilities = ai_contract::music::MusicCapabilities { length, max_seconds, ..ai_contract::music::MusicCapabilities::yue2_turbo() };
+        MusicEngine { family, capabilities, limit_seconds }
+    }
+
+    /// `duration` is what the engine AI-Router said takes (music-duration-cap-2026-11-22.md):
+    /// required within its seconds where they make the length, may be given where
+    /// they stop it, and not offered where the lyrics make it or nothing was said.
+    #[test]
+    fn a_song_tool_describes_duration_as_its_engine_takes_it() {
+        let settings = TurnSettings::default();
+        let schema = |reach: &dyn ai_harness::Reachability, definition: fn(&Offer) -> ToolDef| definition(&Offer::new(&settings, reach, &[])).parameters;
+        let capped = Says(engine(Family::MusicGen, MusicLength::Capped, 300, 120));
+        let parameters = schema(&capped, def_music);
+        assert_eq!(parameters["properties"]["duration"]["maximum"], 120, "the rows' longest, not the engine's");
+        assert_eq!(parameters["properties"]["duration"]["minimum"], 5);
+        assert_eq!(parameters["required"], json!(["tags"]));
+        let timed = Says(engine(Family::MusicGen, MusicLength::Duration, 60, 120));
+        let parameters = schema(&timed, def_music);
+        assert_eq!(parameters["properties"]["duration"]["maximum"], 60, "the engine's longest, under the rows'");
+        assert_eq!(parameters["required"], json!(["tags", "duration"]));
+        let turbo = Says(engine(Family::Yue2Turbo, MusicLength::Lyrics, 360, 120));
+        let definition = def_music_turbo(&Offer::new(&settings, &turbo, &[]));
+        assert!(definition.parameters["properties"].get("duration").is_none());
+        assert!(definition.parameters["properties"].get("candidates").is_some() && definition.parameters["properties"].get("seed").is_some());
+        assert!(definition.description.contains("歌詞"), "{}", definition.description);
+        let unsaid = ai_harness::testing::AllUp::default();
+        assert!(schema(&unsaid, def_music)["properties"].get("duration").is_none(), "not said is not offered");
+        assert!(schema(&capped, def_music_turbo)["properties"].get("duration").is_none(), "another family's engine says nothing of this one");
+    }
+
+    /// A `duration` the engine does not take is the model's to mend before AI-Router is asked.
+    #[test]
+    fn a_duration_the_engine_does_not_take_is_retried_before_the_router() {
+        let fails = |engine: &MusicEngine, args: Value| check_duration(Some(engine), &args).err().map(|failure| (failure.retryable, failure.message));
+        let lyrics = engine(Family::MusicGen, MusicLength::Lyrics, 300, 300);
+        assert!(fails(&lyrics, json!({"tags": "edm", "duration": 60})).is_some_and(|(retryable, _)| retryable));
+        assert_eq!(fails(&lyrics, json!({"tags": "edm", "duration": null})), None);
+        let capped = engine(Family::MusicGen, MusicLength::Capped, 300, 120);
+        assert_eq!(fails(&capped, json!({"tags": "edm"})), None, "the engine's longest");
+        assert_eq!(fails(&capped, json!({"tags": "edm", "duration": 120})), None);
+        for bad in [json!(4), json!(121), json!(30.5), json!("30")] {
+            assert!(fails(&capped, json!({"tags": "edm", "duration": bad})).is_some_and(|(retryable, message)| retryable && message.contains("5〜120")), "{bad}");
+        }
+        let timed = engine(Family::MusicGen, MusicLength::Duration, 300, 120);
+        assert!(fails(&timed, json!({"tags": "edm"})).is_some_and(|(retryable, _)| retryable));
+        assert_eq!(fails(&timed, json!({"tags": "edm", "duration": 30})), None);
+        assert!(check_duration(None, &json!({"duration": 9999})).is_ok(), "nothing said: AI-Router judges");
     }
 }

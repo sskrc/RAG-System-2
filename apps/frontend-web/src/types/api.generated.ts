@@ -191,7 +191,7 @@ instrumental: boolean,
  */
 audio_input: boolean, };
 
-export type MusicLength = "duration" | "lyrics";
+export type MusicLength = "duration" | "lyrics" | "capped";
 
 export type MusicPlan = "full" | "melody" | "off";
 

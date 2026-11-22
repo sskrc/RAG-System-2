@@ -85,7 +85,7 @@ dependencies = [
 
 [[package]]
 name = "ai-contract"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -147,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "ai-router-client"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "ai-contract",
  "base64 0.22.1",
@@ -1873,7 +1873,7 @@ checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 
 [[package]]
 name = "llm-wire"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "ai-contract",
  "base64 0.22.1",
@@ -2117,7 +2117,7 @@ version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51e219e79014df21a225b1860a479e2dcd7cbd9130f4defd4bd0e191ea31d67d"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.21.7",
  "chrono",
  "getrandom 0.2.17",
  "http",

@@ -52,6 +52,13 @@ impl Liveness {
         }
     }
 
+    /// The music engines AI-Router last said it has (`GET /v1/engines`), one per
+    /// family: what the tools that make songs describe their `duration` by. None
+    /// before it has said.
+    pub fn music_engines(&self) -> Vec<ai_router_client::engines::MusicEngine> {
+        self.app.router().engines().and_then(|engines| engines.music.as_ref()).map(|music| music.engines.clone()).unwrap_or_default()
+    }
+
     /// [`Self::router`], and while no round has asked yet, the first answer
     /// waited for `max` at most (a turn's start).
     pub async fn router_waiting(&self, max: Duration) -> RouterNow {

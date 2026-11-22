@@ -188,7 +188,7 @@ async fn offered_names(state: &Engine, token: &Caller, holder: Holder, tools: &T
     // row among them).
     let delegable: Vec<ModelRow> = rows.iter().filter(|row| !delegable_rows(std::slice::from_ref(*row), Some(*row)).is_empty()).cloned().collect();
     let settings = Arc::new(crate::ai_chat::turns::settings::turn_settings(&turns.config, turns.runs_code(), &token.policy, rows, tools.clone()));
-    let reach = Arc::new(ChatReach { deployment: turns.deployment.clone(), router: side });
+    let reach = Arc::new(ChatReach { deployment: turns.deployment.clone(), router: side, music: turns.liveness.music_engines() });
     let offer = Offer::new(&settings, reach.as_ref(), &delegable);
     let mut names: Vec<String> = offered_tools(&offer).into_iter().map(|tool| tool.name().to_string()).collect();
     let files = Arc::new(TurnFiles::new(state.files.clone(), holder, String::new()));
