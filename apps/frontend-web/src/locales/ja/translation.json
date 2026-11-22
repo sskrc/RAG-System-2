@@ -2056,16 +2056,8 @@
             "confirmDelete": "このアルバムを削除しますか？写真本体は削除されません。",
             "share": "共有",
             "shareTitle": "アルバムを共有",
-            "shareLinks": "共有リンク",
             "shareHint": "このアルバムに含まれる写真だけが共有されます。",
-            "createShare": "リンクを作成",
-            "noShareLinks": "共有リンクはまだありません",
-            "passwordProtected": "パスワードあり",
             "shareErrors": {
-                "load": "共有リンクの読み込みに失敗しました",
-                "create": "共有リンクを作成できませんでした",
-                "copy": "共有リンクをコピーできませんでした",
-                "delete": "共有リンクを削除できませんでした",
                 "notWritable": "書き込み権の無い写真が入っているアルバムは共有できません。その写真をアルバムから外してください。"
             },
             "errors": {
@@ -2844,7 +2836,14 @@
             "dialogue": {
                 "title": "音声の対話モード",
                 "lead": "通話の画面を、音声で直接話す対話モデル (AI-Router の dialogue、Haru-4B) につなぎます。AI-Router にその行があるときだけ使われ、無ければ今までの通話 (文字起こし・チャット・読み上げ) のままです。この通話では、利用者の声は文字にならず、ツールやファイルの検索は使いません。",
-                "options": {"female": "女性", "male": "男性", "unset": "指定しない", "low": "少ない", "mid": "ふつう", "high": "多い"}
+                "options": {
+                    "female": "女性",
+                    "male": "男性",
+                    "unset": "指定しない",
+                    "low": "少ない",
+                    "mid": "ふつう",
+                    "high": "多い"
+                }
             },
             "rows": {
                 "ai_chat_code_sandbox": "コード実行 (run_code)",
@@ -3235,7 +3234,19 @@
     },
     "share": {
         "createFailed": "共有の作成に失敗しました",
-        "deleteFailed": "共有の削除に失敗しました"
+        "deleteFailed": "共有の削除に失敗しました",
+        "links": "共有リンク",
+        "createLink": "リンクを作成",
+        "noLinks": "共有リンクはまだありません",
+        "passwordProtected": "パスワード付き",
+        "errors": {
+            "load": "共有リンクの読み込みに失敗しました",
+            "create": "共有リンクを作成できませんでした",
+            "copy": "共有リンクをコピーできませんでした",
+            "delete": "共有リンクを削除できませんでした"
+        },
+        "chatTitle": "会話を共有",
+        "chatHint": "リンクを開いた人は、ログインせずにこの会話を読めます (送ることはできません)。あとから増えたメッセージも見えます。会話の添付と、AI が会話に出した RAG-System のファイルも開けます。"
     },
     "editorShortcuts": {
         "title": "キーボードショートカット",

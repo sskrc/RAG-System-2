@@ -419,7 +419,9 @@
             "busy": "This conversation is already answering",
             "search": "Search conversations",
             "searchPlaceholder": "Search conversations…",
-            "noMatches": "No matches"
+            "noMatches": "No matches",
+            "share": "Share this conversation",
+            "notFound": "That conversation was not found, or you may not open it. A new chat was opened."
         },
         "simulation": {
             "size": "{{size}} KB",
@@ -544,6 +546,10 @@
                     "plantuml": "a PlantUML rendering server"
                 }
             }
+        },
+        "shared": {
+            "readOnly": "A shared conversation. You can read it, but not send to it.",
+            "loading": "Loading the conversation…"
         }
     },
     "media": {

@@ -37,6 +37,7 @@ import styles from './SharedView.module.css';
 
 const FullPreviewOverlay = React.lazy(() => import('../components/FileExplorer/FullPreviewOverlay'));
 const PhotoExplorer = React.lazy(() => import('../components/Photos/PhotoExplorer'));
+const SharedChat = React.lazy(() => import('../components/RagSystemChat/SharedChat'));
 
 interface SharedItemInfo {
     name: string;
@@ -51,6 +52,8 @@ interface SharedItemInfo {
     allow_write?: boolean;
     allow_photo_mode?: boolean;
     is_photo_album?: boolean;
+    /** A conversation of the AI chat, read only (chat-share-link-2026-11-22.md). */
+    is_chat?: boolean;
     /** False while a password-protected share is still locked: name / size /
      *  file_uuid / preview_url are redacted until the password is verified. */
     password_verified?: boolean;
@@ -225,7 +228,7 @@ const SharedView: React.FC = () => {
     // Built from the share's info, not kept in state: there is nothing that
     // closes it, so it is shown for as long as the share is a file.
     const sharedFile = useMemo(
-        () => (info && !info.is_dir && !needsPassword ? toSharedInode(info, 0, token) : null),
+        () => (info && !info.is_dir && !info.is_chat && !needsPassword ? toSharedInode(info, 0, token) : null),
         [info, needsPassword, token],
     );
 
@@ -653,6 +656,17 @@ const SharedView: React.FC = () => {
             name: step.name,
         }))
     ];
+    // A shared conversation is read in the chat's own rows, read only.
+    if (info?.is_chat && token) {
+        return (
+            <div className={styles.sharedChatScreen}>
+                <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
+                    <SharedChat token={token} />
+                </React.Suspense>
+            </div>
+        );
+    }
+
     // A shared file is its preview, which cannot be closed and carries the
     // download button; there is no other page for it to fall back to.
     if (sharedFile) {

@@ -560,8 +560,8 @@ impl SystemStore {
         let conn = self.writer();
         conn.execute(
             "INSERT INTO shares (token, inode_id, password_hash, expires_at, created_at, created_by,
-                                 allow_write, allow_photo_mode, photo_album_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                                 allow_write, allow_photo_mode, photo_album_id, chat_session_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 share.token,
                 share.tree_root().map(|ino| ino as i64),
@@ -572,6 +572,7 @@ impl SystemStore {
                 share.allow_write as i64,
                 share.allow_photo_mode as i64,
                 share.album(),
+                share.chat_session(),
             ],
         )?;
         Ok(())
@@ -606,6 +607,17 @@ impl SystemStore {
             "{SHARE_SELECT} WHERE photo_album_id = ?1 ORDER BY created_at DESC"
         ))?;
         let rows = stmt.query_map(params![album_id], map_share)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+    pub fn list_shares_for_chat_session(
+        &self,
+        session_id: &str,
+    ) -> Result<Vec<crate::common::metadata::Share>, BoxError> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached(&format!(
+            "{SHARE_SELECT} WHERE chat_session_id = ?1 ORDER BY created_at DESC"
+        ))?;
+        let rows = stmt.query_map(params![session_id], map_share)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
     pub fn count_shares_created_by(&self, uid: u32) -> Result<usize, BoxError> {
@@ -672,18 +684,23 @@ impl SystemStore {
 }
 
 const SHARE_SELECT: &str = "SELECT token, inode_id, password_hash, expires_at, created_at, created_by, \
-                            allow_write, allow_photo_mode, photo_album_id FROM shares";
+                            allow_write, allow_photo_mode, photo_album_id, chat_session_id FROM shares";
 fn map_share(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::common::metadata::Share> {
     use crate::common::metadata::ShareTarget;
-    // The table's CHECK holds a share to one of the two.
-    let target = match (row.get::<_, Option<i64>>(1)?, row.get::<_, Option<i64>>(8)?) {
-        (Some(ino), None) => ShareTarget::Tree(ino as u64),
-        (None, Some(album_id)) => ShareTarget::Album(album_id),
+    // The table's CHECK holds a share to one of the three.
+    let target = match (
+        row.get::<_, Option<i64>>(1)?,
+        row.get::<_, Option<i64>>(8)?,
+        row.get::<_, Option<String>>(9)?,
+    ) {
+        (Some(ino), None, None) => ShareTarget::Tree(ino as u64),
+        (None, Some(album_id), None) => ShareTarget::Album(album_id),
+        (None, None, Some(session_id)) => ShareTarget::Chat(session_id),
         _ => {
             return Err(rusqlite::Error::FromSqlConversionFailure(
                 1,
                 rusqlite::types::Type::Null,
-                "a share names one inode or one album".into(),
+                "a share names one inode, one album or one conversation".into(),
             ))
         }
     };

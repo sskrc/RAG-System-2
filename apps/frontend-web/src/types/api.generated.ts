@@ -168,9 +168,9 @@ handle: string, has_password: boolean,
 /**
  * Seconds since the epoch.
  */
-expires_at: number | null, created_at: number, created_by: number, allow_write: boolean, allow_photo_mode: boolean, } & ({ "kind": "tree", inode_id: number, inode_name: string, } | { "kind": "album", photo_album_id: number, title: string, });
+expires_at: number | null, created_at: number, created_by: number, allow_write: boolean, allow_photo_mode: boolean, } & ({ "kind": "tree", inode_id: number, inode_name: string, } | { "kind": "album", photo_album_id: number, title: string, } | { "kind": "chat", session_id: string, title: string, });
 
-export type ShareListingTarget = { "kind": "tree", inode_id: number, inode_name: string, } | { "kind": "album", photo_album_id: number, title: string, };
+export type ShareListingTarget = { "kind": "tree", inode_id: number, inode_name: string, } | { "kind": "album", photo_album_id: number, title: string, } | { "kind": "chat", session_id: string, title: string, };
 
 export type MusicCapabilities = { length: MusicLength, 
 /**

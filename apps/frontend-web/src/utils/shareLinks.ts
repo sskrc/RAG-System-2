@@ -13,5 +13,5 @@ export const ownShareListings = (listings: unknown): OwnShareListing[] => (
     Array.isArray(listings) ? (listings as ShareListing[]).filter((share): share is OwnShareListing => share.token !== null) : []
 );
 
-/** What a link shares, by name. */
-export const shareTargetName = (share: ShareListing) => (share.kind === 'album' ? share.title : share.inode_name);
+/** What a link shares, by name: a file or a folder, an album, or a conversation of the AI chat. */
+export const shareTargetName = (share: ShareListing) => (share.kind === 'tree' ? share.inode_name : share.title);

@@ -165,6 +165,23 @@
   background: var(--bg-color);
 }
 
+/* A shared conversation: the chat's rows, with the page's gutter. */
+.sharedChatScreen {
+  height: var(--app-viewport-height);
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5);
+  background: var(--bg-color);
+  box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+  .sharedChatScreen {
+    padding: var(--space-4) var(--space-3);
+  }
+}
+
 .folderScreen {
   height: var(--app-viewport-height);
   width: 100%;

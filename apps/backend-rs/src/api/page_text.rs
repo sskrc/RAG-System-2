@@ -22,6 +22,7 @@ pub(crate) struct PageText {
     pub photo_gallery: &'static str,
     pub shared_folder: &'static str,
     pub shared_file: &'static str,
+    pub shared_chat: &'static str,
     pub share: &'static str,
 }
 
@@ -41,6 +42,7 @@ const JA: PageText = PageText {
     photo_gallery: "写真ギャラリー",
     shared_folder: "共有フォルダ",
     shared_file: "共有ファイル",
+    shared_chat: "共有された AI チャット",
     share: "共有",
 };
 
@@ -60,6 +62,7 @@ const EN: PageText = PageText {
     photo_gallery: "Photo gallery",
     shared_folder: "Shared folder",
     shared_file: "Shared file",
+    shared_chat: "Shared AI chat",
     share: "Share",
 };
 
@@ -119,6 +122,7 @@ mod tests {
                 text.photo_gallery,
                 text.shared_folder,
                 text.shared_file,
+                text.shared_chat,
                 text.share,
             ] {
                 assert!(!word.trim().is_empty(), "{language:?}");

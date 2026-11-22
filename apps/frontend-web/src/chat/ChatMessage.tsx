@@ -2,6 +2,7 @@ import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import { useChatHost } from './chatHost';
+import { useChatReadOnly } from './chatReadOnly';
 import { Bot, Copy, Crown, Loader2, Pencil, User } from 'lucide-react';
 import ChatMarkdown from './ui/markdown/ChatMarkdown';
 import { formatSize } from './ui/fileKind';
@@ -90,6 +91,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
 }) => {
     const { t } = useTranslation();
     const { user } = useChatHost();
+    const readOnly = useChatReadOnly();
     const pictures = useChatPictures();
     const assistant = message.role === 'assistant';
     const attachments = attachmentsToShow(message);
@@ -158,15 +160,17 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                         >
                             <Copy size={14} />
                         </button>
-                        <button
-                            type="button"
-                            onClick={() => onEdit(index, message)}
-                            aria-label={t('chat.editMessage')}
-                            title={t('chat.editMessage')}
-                            className={`${styles.messageAction} ${chatHover.messageAction}`}
-                        >
-                            <Pencil size={14} />
-                        </button>
+                        {!readOnly && (
+                            <button
+                                type="button"
+                                onClick={() => onEdit(index, message)}
+                                aria-label={t('chat.editMessage')}
+                                title={t('chat.editMessage')}
+                                className={`${styles.messageAction} ${chatHover.messageAction}`}
+                            >
+                                <Pencil size={14} />
+                            </button>
+                        )}
                     </div>
                 )}
             </div>

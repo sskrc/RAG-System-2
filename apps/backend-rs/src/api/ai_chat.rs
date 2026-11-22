@@ -468,7 +468,21 @@ pub async fn get_attachment(
     Query(query): Query<AttachmentQuery>,
     State(state): State<Arc<ApiState>>,
     headers: axum::http::HeaderMap,
-) -> impl IntoResponse {
+) -> axum::response::Response {
+    serve_attachment(&state, uid, &session, &attachment_id, &query, &headers).await
+}
+
+/// A file of the conversation `session` of `owner_uid`: what its owner reads,
+/// and what its share link's visitor reads (chat-share-link-2026-11-22.md).
+pub(crate) async fn serve_attachment(
+    state: &Arc<ApiState>,
+    uid: u32,
+    session: &str,
+    attachment_id: &str,
+    query: &AttachmentQuery,
+    headers: &axum::http::HeaderMap,
+) -> axum::response::Response {
+    let attachment_id = attachment_id.to_string();
     let (session_id, attachment) = match state.ai_chat_store.get_attachment(&attachment_id, uid, session.trim()) {
         Ok(Some(found)) => found,
         Ok(None) => {
@@ -529,7 +543,7 @@ pub async fn get_attachment(
             .header("Content-Disposition", &disposition)
             .header("X-Content-Type-Options", "nosniff")
             .header("Cache-Control", "private, max-age=31536000, immutable");
-        return crate::api::serve::serve_ranged(file, &headers, false, base).await;
+        return crate::api::serve::serve_ranged(file, headers, false, base).await;
     }
     AppError::not_found("Attachment bytes are gone").into_response()
 }

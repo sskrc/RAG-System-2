@@ -1,0 +1,66 @@
+/* The page: the head, then the thread (as the chat's own page, AIChatCore.module.css). */
+.page {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-6);
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.panel {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* The head of a shared conversation: its title and that it is read only. */
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-3);
+  min-width: 0;
+  padding: 0 var(--chat-x-space-4);
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-4);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--chat-x-text-title);
+  font-weight: var(--chat-x-weight-semibold);
+  color: var(--chat-x-text-primary);
+}
+
+.titleIcon {
+  fill: currentColor;
+  flex-shrink: 0;
+}
+
+.note {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  margin: 0;
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-text-secondary);
+}
+
+.noteIcon {
+  flex-shrink: 0;
+}
+
+.status {
+  margin: auto;
+  padding: var(--chat-x-space-6);
+  font-size: var(--chat-x-text-3);
+  color: var(--chat-x-text-secondary);
+  text-align: center;
+}

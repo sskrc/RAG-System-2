@@ -138,7 +138,7 @@ const AppContent = () => {
   const pages: Record<TabId, () => ReactNode> = {
     explorer: () => <FileExplorer {...commonProps} />,
     photos: () => <PhotoExplorer {...commonProps} />,
-    chat: () => <ChatInterface {...commonProps} />,
+    chat: () => <ChatInterface {...commonProps} followsAddress />,
     dashboard: () => <Dashboard {...commonProps} />,
     logs: () => <LogViewer {...commonProps} />,
     settings: () => <Settings onConfigChange={refreshConfig} {...commonProps} />,

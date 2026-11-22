@@ -132,14 +132,22 @@ pub async fn get_session(
     State(state): State<Arc<ApiState>>,
     Query(query): Query<SessionPageQuery>,
 ) -> Response {
-    let session = match state.ai_chat_store.get_session(&session_id, uid) {
+    session_page(&state, uid, &session_id, &query)
+}
+
+/// The conversation `session_id` of `owner_uid` and one page of its messages:
+/// what its owner opens, and what its share link shows
+/// (chat-share-link-2026-11-22.md). Another's conversation and one that never
+/// was answer alike (404).
+pub(crate) fn session_page(state: &ApiState, owner_uid: u32, session_id: &str, query: &SessionPageQuery) -> Response {
+    let session = match state.ai_chat_store.get_session(session_id, owner_uid) {
         Ok(Some(session)) => session,
         Ok(None) => return AppError::not_found("Chat session not found").into_response(),
         Err(error) => return internal_error(error),
     };
     let limit = query.limit.unwrap_or(PAGE_MESSAGES).clamp(1, PAGE_MESSAGES);
     let before = query.before.as_deref().filter(|id| !id.is_empty());
-    let (messages, has_more) = match state.ai_chat_store.list_visible_page(&session_id, before, limit) {
+    let (messages, has_more) = match state.ai_chat_store.list_visible_page(session_id, before, limit) {
         Ok(Some(page)) => page,
         Ok(None) => return message_not_found(),
         Err(error) => return internal_error(error),
@@ -155,8 +163,14 @@ pub async fn message_details(
     State(state): State<Arc<ApiState>>,
     Query(query): Query<DetailQuery>,
 ) -> Response {
-    match state.ai_chat_store.get_owned_message(&session_id, uid, &message_id) {
-        Ok(Some(message)) => (StatusCode::OK, Json(details_of(message, query.part))).into_response(),
+    message_details_of(&state, uid, &session_id, &message_id, query.part)
+}
+
+/// A folded part of the message `message_id` of the conversation `session_id`
+/// of `owner_uid`.
+pub(crate) fn message_details_of(state: &ApiState, owner_uid: u32, session_id: &str, message_id: &str, part: DetailPart) -> Response {
+    match state.ai_chat_store.get_owned_message(session_id, owner_uid, message_id) {
+        Ok(Some(message)) => (StatusCode::OK, Json(details_of(message, part))).into_response(),
         Ok(None) => message_not_found(),
         Err(error) => internal_error(error),
     }

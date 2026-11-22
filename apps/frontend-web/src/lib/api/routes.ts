@@ -143,6 +143,10 @@ export const routes = {
     shareVerify: pub('shares/:token/verify', 'POST'),
     /** `?uuid=` the folder; the share's root without. */
     shareChildren: pub('shares/:token/children', 'GET'),
+    /** A shared conversation of the AI chat, read only (chat-share-link-2026-11-22.md): `?before=` the page above. */
+    shareChat: pub('shares/:token/chat', 'GET'),
+    shareChatMessageDetails: pub('shares/:token/chat/messages/:message_id/details', 'GET'),
+    shareChatAttachment: pub('shares/:token/chat/attachments/:attachment_id', 'GET'),
     shareUpload: pub('shares/:token/upload', 'POST'),
     shareUploadInit: pub('shares/:token/upload/init', 'POST'),
     shareUploadChunk: pub('shares/:token/upload/chunk/:upload_id', 'POST'),
@@ -163,6 +167,8 @@ export const routes = {
     /** `?part=thinking|trace`: what a message's folded parts hold. */
     aiChatMessageDetails: fs('ai/chat/sessions/:session_id/messages/:message_id/details', 'GET'),
     aiChatSessionTruncate: fs('ai/chat/sessions/:session_id/truncate', 'POST'),
+    /** The owner's links to a conversation; POST makes one (chat-share-link-2026-11-22.md). */
+    aiChatSessionShares: fs('ai/chat/sessions/:session_id/shares', 'GET', 'POST'),
     /** Join a turn that is still running, from its first event. 204 when none is. */
     aiChatSessionStream: fs('ai/chat/sessions/:session_id/stream', 'GET'),
     /** `?q=&limit=`: the caller's conversations that mention every word. */

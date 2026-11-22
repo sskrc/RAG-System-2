@@ -94,6 +94,15 @@ export interface ChatPlacePickerProps {
     onPick: (picked: { place: string }) => void;
 }
 
+/** What the app's dialog of a conversation's links is given (`ChatHost.ShareDialog`). */
+export interface ChatShareDialogProps {
+    /** The conversation, by the server's id. */
+    sessionId: string;
+    /** Its title, as the list shows it. */
+    title: string;
+    onClose: () => void;
+}
+
 /** Something laid over the chat that the app's Back button closes. */
 export interface ChatBackLayerProps {
     /** Back (or anything else that took the layer away) closed it: the chat drops what it shows. */
@@ -254,6 +263,12 @@ export interface ChatHost {
      * and what is laid over the chat closes by its own button.
      */
     BackLayer?: ComponentType<ChatBackLayerProps>;
+    /**
+     * The app's dialog that makes and lists links to a conversation, which
+     * open it read only to whoever has one (chat-share-link-2026-11-22.md).
+     * Without it the chat offers no sharing.
+     */
+    ShareDialog?: ComponentType<ChatShareDialogProps>;
 }
 
 export const ChatHostContext = createContext<ChatHost | undefined>(undefined);

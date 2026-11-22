@@ -1,6 +1,7 @@
-import { useEffect, type ComponentType } from 'react';
+import { useContext, useEffect, type ComponentType } from 'react';
 import type { ChatFilePreviewProps } from '../../chat/chatHost';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
+import { ShareContext } from '../FileExplorer/Viewers/Common/ShareContext';
 import { appFileUuid } from './presentedFileInode';
 
 /**
@@ -11,14 +12,18 @@ import { appFileUuid } from './presentedFileInode';
  * A row without one names no file of the explorer's: nothing is drawn and the
  * chat is told the viewer closed. The viewer itself would take a missing
  * uuid for the root folder and open that.
+ *
+ * Under a share (a conversation shared by link, `SharedChat`) the file is
+ * read through it: the visitor is signed in as no one.
  */
 const RagFilePreview: ComponentType<ChatFilePreviewProps> = ({ file, onClose, ...rest }) => {
     const uuid = appFileUuid(file);
+    const { shareToken } = useContext(ShareContext);
     useEffect(() => {
         if (!uuid) onClose();
     }, [uuid, onClose]);
     if (!uuid) return null;
-    return <FullPreviewOverlay {...rest} onClose={onClose} fileUuid={uuid} filename={file.name} />;
+    return <FullPreviewOverlay {...rest} onClose={onClose} fileUuid={uuid} filename={file.name} shareToken={shareToken} />;
 };
 
 export default RagFilePreview;

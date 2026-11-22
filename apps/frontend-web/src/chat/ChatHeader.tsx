@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Globe, Info, Menu, MessageSquarePlus, Sparkles } from 'lucide-react';
+import { ChevronDown, Globe, Info, Menu, MessageSquarePlus, Share2, Sparkles } from 'lucide-react';
 import CapabilityGuide from './CapabilityGuide';
 import { controls } from './chatControls';
 import styles from './ChatHeader.module.css';
@@ -23,6 +23,8 @@ interface ChatHeaderProps {
     browserScreenCount?: number;
     browserPanelOpen?: boolean;
     onToggleBrowserPanel?: () => void;
+    /** Opens the app's dialog of the conversation's links; without it, no share button. */
+    onShare?: () => void;
 }
 
 /** The chat's header: the conversation, the model, what the chat can do, and a new conversation. */
@@ -36,6 +38,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
     browserScreenCount = 0,
     browserPanelOpen = false,
     onToggleBrowserPanel,
+    onShare,
 }) => {
     const { t } = useTranslation();
     const [guideOpen, setGuideOpen] = useState(false);
@@ -86,6 +89,17 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                         >
                             <Globe size={14} />
                             <span className={on(styles.guideLabel, styles.guideLabelEmbedded)}>{t('chat.browserPanel.button')}</span>
+                        </button>
+                    )}
+                    {onShare && (
+                        <button
+                            type="button"
+                            onClick={onShare}
+                            aria-label={t('chat.sessions.share')}
+                            title={t('chat.sessions.share')}
+                            className={`${styles.guideButton} ${styles.guideButtonClosed}`}
+                        >
+                            <Share2 size={14} />
                         </button>
                     )}
                     <button

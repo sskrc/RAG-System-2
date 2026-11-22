@@ -4,13 +4,16 @@ use serde::{Deserialize, Serialize};
 pub const ROOT_INODE: u64 = 1;
 
 /// What a share was made on.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum ShareTarget {
     /// A file or folder of the tree, and everything below a folder.
     Tree(u64),
     /// One of its creator's photo albums: the photos it lists, wherever in
     /// the tree they are.
     Album(i64),
+    /// One of its creator's AI chat conversations, by its id: read only, with
+    /// the files the conversation showed (chat-share-link-2026-11-22.md).
+    Chat(String),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -28,19 +31,27 @@ pub struct Share {
 }
 
 impl Share {
-    /// The inode the share was made on; `None` for an album's.
+    /// The inode the share was made on; `None` for an album's or a conversation's.
     pub fn tree_root(&self) -> Option<u64> {
         match self.target {
             ShareTarget::Tree(ino) => Some(ino),
-            ShareTarget::Album(_) => None,
+            ShareTarget::Album(_) | ShareTarget::Chat(_) => None,
         }
     }
 
-    /// The album the share was made on; `None` for a file's or a folder's.
+    /// The album the share was made on; `None` for any other.
     pub fn album(&self) -> Option<i64> {
         match self.target {
             ShareTarget::Album(album_id) => Some(album_id),
-            ShareTarget::Tree(_) => None,
+            ShareTarget::Tree(_) | ShareTarget::Chat(_) => None,
+        }
+    }
+
+    /// The conversation the share was made on; `None` for any other.
+    pub fn chat_session(&self) -> Option<&str> {
+        match &self.target {
+            ShareTarget::Chat(session_id) => Some(session_id),
+            ShareTarget::Tree(_) | ShareTarget::Album(_) => None,
         }
     }
 }

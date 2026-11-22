@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MessageBoundary } from './MessageBoundary';
 import { useIsCompact } from './ui/viewport';
@@ -56,6 +56,19 @@ export interface AIChatProps {
      * and does not keep a theme of its own: the app says which one it is in, each time.
      */
     theme?: ChatTheme;
+    /**
+     * The conversation the app's address names (`/chat/<id>`,
+     * chat-share-link-2026-11-22.md): opened when the chat mounts and each
+     * time it changes. One that is not the user's, or not there, is said, and
+     * the chat stays where it was (opens as it would without, at mount).
+     */
+    openSessionId?: string | null;
+    /**
+     * The conversation on show changed: the user chose it (`chosen`: from the
+     * list, or a new one), or the chat did (`automatic`: the one it opens on,
+     * the next after a delete). For an app that keeps it in its address.
+     */
+    onActiveSessionChange?: (id: string, how: 'chosen' | 'automatic') => void;
 }
 
 /**
@@ -79,7 +92,7 @@ const NoBackLayer = ({ onBack, children }: ChatBackLayerProps) => <>{children(on
  * a place, the jobs it follows) comes from the `ChatHost` it is mounted in
  * (chatHost.ts).
  */
-const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId, autoFocus, embedded, theme = DEFAULT_CHAT_THEME, repaintKey }) => {
+const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId, autoFocus, embedded, theme = DEFAULT_CHAT_THEME, repaintKey, openSessionId, onActiveSessionChange }) => {
     const { t } = useTranslation();
     // The chat's box, and the layer on `<body>` its dialogs are drawn on (chatLayer.ts).
     const box = useRef<HTMLDivElement>(null);
@@ -95,13 +108,19 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     // The conversation list. Both mounts of the chat share the *last opened*
     // conversation rather than one hidden global one
     // (ai-chat-session-storage-2026-09-23.md).
-    const sessions = useChatSessions(true);
+    const composerNotice = useTimedNotice(7000);
+    const sessions = useChatSessions(true, {
+        wanted: openSessionId,
+        onNotFound: () => composerNotice.show(t('chat.sessions.notFound')),
+    });
     const [sessionsDrawerOpen, setSessionsDrawerOpen] = useState(false);
+    const [shareOpen, setShareOpen] = useState(false);
+    // Whether the next change of the conversation on show is the user's choice (the app's address takes a new entry).
+    const chosenRef = useRef(false);
     const jobs = useChatJobs();
     // Job rows keep their last state after the app lets a job go (PA-287).
     const jobRows = useJobRows();
     const filePreview = useChatFilePreview();
-    const composerNotice = useTimedNotice(7000);
     const agent = useChatAgentSettings(sessions.activeId, sessions.setModel);
     const composer = useChatComposer();
     // The chat's browser page, as a frame in the chat (browser-in-chat-2026-11-21.md).
@@ -143,7 +162,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
             return next;
         });
     };
-    const { FilePreview, ThumbnailSync } = host;
+    const { FilePreview, ThumbnailSync, ShareDialog } = host;
     const Layer = host.BackLayer ?? NoBackLayer;
     // The camera or the screen shown during the spoken conversation: its
     // latest frame rides with the next spoken message, and nowhere else.
@@ -233,6 +252,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const handleNewConversation = () => {
         leaveConversation();
         setSessionsDrawerOpen(false);
+        chosenRef.current = true;
         void sessions.startNew(agent.current().modelId);
     };
 
@@ -246,8 +266,37 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         setSessionsDrawerOpen(false);
         if (id === sessions.activeId) return;
         leaveConversation();
+        chosenRef.current = true;
         sessions.select(id);
     };
+
+    // The app is told which conversation is on show, for its address.
+    const reportActive = useEffectEvent((id: string) => {
+        const how = chosenRef.current ? 'chosen' : 'automatic';
+        chosenRef.current = false;
+        onActiveSessionChange?.(id, how);
+    });
+    useEffect(() => {
+        if (sessions.activeId) reportActive(sessions.activeId);
+    }, [sessions.activeId]);
+
+    // The app's address named another conversation (Back, Forward, a link):
+    // it is opened when the user may, and the address is put back otherwise.
+    const followAddress = useEffectEvent((id: string) => {
+        if (!sessions.ready || id === sessions.activeId) return;
+        void sessions.lookUp(id).then((found) => {
+            if (!found) {
+                composerNotice.show(t('chat.sessions.notFound'));
+                if (sessions.activeId) onActiveSessionChange?.(sessions.activeId, 'automatic');
+                return;
+            }
+            leaveConversation();
+            sessions.select(id);
+        });
+    });
+    useEffect(() => {
+        if (openSessionId) followAddress(openSessionId);
+    }, [openSessionId]);
 
     // Stable for the rows: a row is drawn again only when its own message changes.
     const copyMessage = useEventCallback((message: Message) => {
@@ -307,6 +356,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                             browserScreenCount={browserScreens.length + (liveBrowserUrl ? 1 : 0)}
                             browserPanelOpen={browserPanelOpen || Boolean(liveBrowserUrl)}
                             onToggleBrowserPanel={toggleBrowserPanel}
+                            onShare={ShareDialog && sessions.activeId ? () => setShareOpen(true) : undefined}
                         />
 
                         <div className={`${styles.withSessions}${embedded ? ` ${styles.withSessionsEmbedded}` : ''}`}>
@@ -418,6 +468,11 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                         )}
                         </div>
                         {ThumbnailSync && thumbnailIds.size > 0 && <HostPart><ThumbnailSync ids={thumbnailIds} /></HostPart>}
+                        {shareOpen && ShareDialog && sessions.activeId && (
+                            <HostPart>
+                                <ShareDialog sessionId={sessions.activeId} title={activeSessionTitle} onClose={() => setShareOpen(false)} />
+                            </HostPart>
+                        )}
                         {filePreview.isOpen && (
                             <HostPart>
                                 <Layer onBack={filePreview.reset}>

@@ -13,6 +13,7 @@ import RagFilePreview from './RagFilePreview';
 import RagFileThumbnail from './RagFileThumbnail';
 import PresentedThumbnailSync from './PresentedThumbnailSync';
 import RagBackLayer from './RagBackLayer';
+import ChatShareDialog from './ChatShareDialog';
 import { chatJobOf, userJobSeedOf } from './chatJobs';
 import { appFileUuid } from './presentedFileInode';
 import { RAG_CARD_KINDS } from './ragCardKinds';
@@ -31,7 +32,7 @@ export const lookUpJob: ChatHostJobs['look'] = (id) => getJob(id).then(chatJobOf
  * puts them in the bundle at the root; Caddy gives each its policy). The
  * chat has no default: without this it offers no Run.
  */
-const SIMULATION_PAGE = '/simulation-host.html';
+export const SIMULATION_PAGE = '/simulation-host.html';
 
 /** A folder or a file in the explorer, from the explorer's own link. */
 const showInExplorer: NonNullable<ChatHost['showInApp']> = (file) => {
@@ -66,6 +67,7 @@ export const useRagChatHost = (): ChatHost => {
     const uid = user?.uid;
     const isAdmin = user?.is_admin;
     const fullAccessEnabled = config?.ai_chat_full_access_enabled !== false;
+    const sharingAllowed = config?.allow_sharing !== false;
     const chatJobs = useMemo<ChatHostJobs>(() => ({
         list: jobs.map(chatJobOf),
         track: (seed, options) => track(userJobSeedOf(seed), options),
@@ -81,11 +83,13 @@ export const useRagChatHost = (): ChatHost => {
         ThumbnailSync: PresentedThumbnailSync,
         PlacePicker: RagPlacePicker,
         BackLayer: RagBackLayer,
+        // Only where the instance allows links (`allow_sharing`).
+        ...(sharingAllowed ? { ShareDialog: ChatShareDialog } : {}),
         showInApp: showInExplorer,
         cardKinds: RAG_CARD_KINDS,
         tools: RAG_CHAT_TOOLS,
         words: RAG_CHAT_WORDS,
         simulationPage: SIMULATION_PAGE,
         plantUmlServer,
-    }), [uid, isAdmin, fullAccessEnabled, chatJobs, plantUmlServer]);
+    }), [uid, isAdmin, fullAccessEnabled, sharingAllowed, chatJobs, plantUmlServer]);
 };

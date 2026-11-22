@@ -41,6 +41,7 @@ import type { ToolClass, ToolJob } from './types/chatTools.generated';
 import { StreamedThinking } from './ThinkingPanel';
 import { awaitsUser, callEntries, durationText, foldRuns, operationStatus, runSummary, toolInfo, toolLabel, type TimelineEntry } from './traceTimeline';
 import { useChatHost, type ChatTools } from './chatHost';
+import { useChatReadOnly } from './chatReadOnly';
 import { PartScope } from './partScope';
 import { controls } from './chatControls';
 import styles from './ToolTraceView.module.css';
@@ -171,6 +172,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
     const transport = useChatTransport();
     const urls = useAttachmentUrls();
     const sessionId = useContext(ChatSessionIdContext);
+    const readOnly = useChatReadOnly();
     const pictures = useChatPictures();
     const { tools, jobs: followsJobs } = useChatHost();
     const [failedSearchSrcs, setFailedSearchSrcs] = useState<Set<string>>(() => new Set());
@@ -335,7 +337,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
         const operation = trace.pending_operation;
         // A question has its own card; a child never asks.
         if (isQuestionCard(operation)) {
-            return operation && !nested ? <QuestionCard operation={operation} onAnswer={onAnswerQuestion} /> : null;
+            return operation && !nested && !readOnly ? <QuestionCard operation={operation} onAnswer={onAnswerQuestion} /> : null;
         }
         return (
             <ApprovalCardView

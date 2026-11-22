@@ -7,10 +7,14 @@
  *
  * The chat has two mount points — the tab and the preview's Ctrl+L side
  * panel. Each opens on a new conversation (an empty one is reused) and can
- * switch to any other from the list.
+ * switch to any other from the list. The tab can be asked for one by its
+ * address (`/chat/<id>`, chat-share-link-2026-11-22.md): `wanted` opens it,
+ * and one that is not the caller's, or not there, is said (`onNotFound`)
+ * and the chat opens as it would without.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import useEventCallback from './ui/useEventCallback';
 import type { ChatSessionPatch, ChatSessionSummary } from './chatSessionsApi';
 import { useChatTransport } from './chatTransport';
 
@@ -26,14 +30,31 @@ export interface UseChatSessions {
     setPinned: (id: string, pinned: boolean) => Promise<void>;
     setModel: (id: string, modelId: string | null) => Promise<void>;
     remove: (id: string) => Promise<void>;
+    /**
+     * Whether the caller may open the conversation `id` the app asks for (its
+     * address changed): one not in the list is asked of the server, and put
+     * in the list when it gives it. Opening it is `select`'s.
+     */
+    lookUp: (id: string) => Promise<boolean>;
     /** Pull the list again — after a turn renames or reorders it. */
     refresh: () => Promise<void>;
     /** Apply a title the running turn just assigned, without a round trip. */
     noteTitle: (id: string, title: string) => void;
 }
 
-export const useChatSessions = (enabled: boolean): UseChatSessions => {
+export interface ChatSessionsOptions {
+    /** The conversation to open first, when the app names one (its address). */
+    wanted?: string | null;
+    /** The conversation asked for is not the caller's, or not there. */
+    onNotFound?: () => void;
+}
+
+export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }: ChatSessionsOptions = {}): UseChatSessions => {
     const transport = useChatTransport();
+    // What the first load opens: the conversation asked for when the chat was mounted.
+    const [firstWanted] = useState(wanted);
+    const notFound = useEventCallback(() => onNotFound?.());
+    const sessionsRef = useRef<ChatSessionSummary[]>([]);
     const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
     const [activeId, setActiveId] = useState<string | null>(null);
     const [ready, setReady] = useState(false);
@@ -91,6 +112,41 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
         return id;
     }, [create]);
 
+    useEffect(() => {
+        sessionsRef.current = sessions;
+    }, [sessions]);
+
+    /**
+     * The conversation `id` as the server gives it to the caller, put in the
+     * list when it is not there (one older than the list's page); null for
+     * one it does not give.
+     */
+    const find = useCallback(async (id: string, listed: ChatSessionSummary[]): Promise<string | null> => {
+        if (listed.some((session) => session.id === id)) return id;
+        try {
+            const detail = await transport.fetchSession(id);
+            const summary: ChatSessionSummary = {
+                id: detail.id,
+                title: detail.title,
+                title_overridden: detail.title_overridden,
+                model_id: detail.model_id,
+                pinned: detail.pinned,
+                last_prompt_tokens: detail.last_prompt_tokens,
+                last_context_length: detail.last_context_length,
+                created_at: detail.created_at,
+                updated_at: detail.updated_at,
+                message_count: detail.message_count,
+                preview: detail.preview,
+            };
+            setSessions((previous) => (previous.some((session) => session.id === id) ? previous : [...previous, summary]));
+            return id;
+        } catch {
+            return null;
+        }
+    }, [transport]);
+
+    const lookUp = useCallback(async (id: string) => (await find(id, sessionsRef.current)) !== null, [find]);
+
     // First load: a new conversation. An empty one left by an earlier open is
     // reused, so opening the chat again does not pile up blank conversations.
     // What the user chose while the list or the new one came stays theirs: the
@@ -112,6 +168,17 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
             }
             if (cancelled) return;
             setSessions(listed);
+            // The conversation the app asked for, when it is the caller's.
+            if (firstWanted) {
+                const found = await find(firstWanted, listed);
+                if (cancelled) return;
+                if (found && choiceRef.current === choice) {
+                    setActiveId(found);
+                    setReady(true);
+                    return;
+                }
+                if (!found) notFound();
+            }
             const wanted = listed.find((session) => session.message_count === 0);
             if (choiceRef.current === choice && wanted) setActiveId(wanted.id);
             if (choiceRef.current !== choice || wanted) {
@@ -127,7 +194,7 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
         return () => {
             cancelled = true;
         };
-    }, [enabled, create, transport]);
+    }, [enabled, create, transport, firstWanted, find, notFound]);
 
     const select = useCallback((id: string) => {
         choiceRef.current += 1;
@@ -217,6 +284,7 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
         setPinned,
         setModel,
         remove,
+        lookUp,
         refresh,
         noteTitle,
     };

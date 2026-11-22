@@ -50,6 +50,7 @@ pub mod rag_lexical;
 pub mod serve;
 pub mod service_health;
 pub mod shares;
+pub mod chat_shares;
 pub mod smb;
 pub mod speech;
 pub mod storyboards;
@@ -371,6 +372,7 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         )
         // Shares (Internal)
         .merge(shares::internal_router())
+        .merge(chat_shares::internal_router())
         // PUT reads its own body, up to BODY_LIMIT_FILE (a JSON save: the
         // collaborative editor's size, SD-9), after the file and the
         // caller's Write are checked (SR-88); a layer here would read as a

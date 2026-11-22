@@ -350,6 +350,29 @@ fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
 }
 
 /// The last line of `text` that is not blank, its end kept when it is long.
+/// The `uuid`s of the files of the tree a message showed: its
+/// `presented_files` and `sources`, and the `uploaded` lists of its trace.
+fn shown_file_rows<'a>(
+    presented: Option<&'a str>,
+    sources: Option<&'a str>,
+    trace: Option<&'a str>,
+) -> impl Iterator<Item = String> + 'a {
+    let parse = |text: Option<&str>| -> Vec<Value> {
+        match text.and_then(|text| serde_json::from_str::<Value>(text).ok()) {
+            Some(Value::Array(items)) => items,
+            _ => Vec::new(),
+        }
+    };
+    let uuid_of = |row: &Value| row.get("uuid").and_then(Value::as_str).map(str::to_string);
+    let mut rows: Vec<String> = parse(presented).iter().chain(parse(sources).iter()).filter_map(uuid_of).collect();
+    for item in parse(trace) {
+        if let Some(Value::Array(uploaded)) = item.get("uploaded") {
+            rows.extend(uploaded.iter().filter_map(uuid_of));
+        }
+    }
+    rows.into_iter()
+}
+
 pub fn thinking_tail(text: &str) -> Option<String> {
     let line = text.lines().rev().map(str::trim_end).find(|line| !line.trim().is_empty())?;
     let chars = line.chars().count();
@@ -675,6 +698,42 @@ impl AiChatStore {
         let from_seq = messages.first().map_or(0, |message| message.seq);
         Self::attach(&conn, session_id, (from_seq, before_seq), &mut messages)?;
         Ok(Some((messages, has_more)))
+    }
+
+    /// Whether the conversation showed the file of the tree `file_uuid`: a
+    /// row of a shown message's `presented_files` or `sources`, or of an
+    /// `uploaded` list in its trace (what a card saved), names it by its
+    /// `uuid`. What a conversation's share link lets its visitor read of the
+    /// owner's files (chat-share-link-2026-11-22.md). `instr` narrows the
+    /// rows; the JSON decides, so a uuid that only appears in the text does
+    /// not count.
+    pub fn session_shows_file(&self, session_id: &str, file_uuid: &str) -> StoreResult<bool> {
+        let file_uuid = file_uuid.trim();
+        if file_uuid.is_empty() {
+            return Ok(false);
+        }
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached(
+            "SELECT presented_files, sources, tool_trace FROM ai_chat_messages \
+             WHERE session_id = ?1 AND hidden = 0 AND role <> 'system' \
+               AND (instr(presented_files, ?2) > 0 OR instr(sources, ?2) > 0 OR instr(tool_trace, ?2) > 0)",
+        )?;
+        let rows = stmt.query_map(params![session_id, file_uuid], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (presented, sources, trace) = row?;
+            if shown_file_rows(presented.as_deref(), sources.as_deref(), trace.as_deref())
+                .any(|uuid| uuid == file_uuid)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// One message of a session the caller owns, without its attachments.

@@ -419,7 +419,9 @@
             "busy": "この会話は応答中です",
             "search": "会話を検索",
             "searchPlaceholder": "会話を検索…",
-            "noMatches": "見つかりませんでした"
+            "noMatches": "見つかりませんでした",
+            "share": "この会話を共有",
+            "notFound": "この会話は見つからないか、開く権限がありません。新しいチャットを開きました。"
         },
         "simulation": {
             "size": "{{size}} KB",
@@ -544,6 +546,10 @@
                     "plantuml": "PlantUML の描画サーバー"
                 }
             }
+        },
+        "shared": {
+            "readOnly": "共有された会話です。読むだけで、ここからは送れません。",
+            "loading": "会話を読み込んでいます…"
         }
     },
     "media": {

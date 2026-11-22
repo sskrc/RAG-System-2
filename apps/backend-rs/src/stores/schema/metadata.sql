@@ -179,21 +179,25 @@ CREATE INDEX idx_audit_timestamp ON audit_logs(timestamp DESC);
 -- An ordinary user's log view reads only its own rows (SR-13).
 CREATE INDEX idx_audit_uid ON audit_logs(authority_uid, id);
 
--- A share exposes either an inode subtree or a photo album, never both.
+-- A share exposes one of: an inode subtree, a photo album, or an AI chat
+-- conversation (read only, with the files the conversation showed:
+-- chat-share-link-2026-11-22.md). A conversation's shares go with it.
 CREATE TABLE shares (
     token TEXT PRIMARY KEY,
     inode_id INTEGER REFERENCES inodes(ino) ON DELETE CASCADE,
     photo_album_id INTEGER,
+    chat_session_id TEXT REFERENCES ai_chat_sessions(id) ON DELETE CASCADE,
     password_hash TEXT,
     expires_at INTEGER,
     created_at INTEGER NOT NULL,
     created_by INTEGER NOT NULL,
     allow_write INTEGER NOT NULL DEFAULT 0 CHECK (allow_write IN (0, 1)),
     allow_photo_mode INTEGER NOT NULL DEFAULT 0 CHECK (allow_photo_mode IN (0, 1)),
-    CHECK ((inode_id IS NOT NULL) <> (photo_album_id IS NOT NULL))
+    CHECK ((inode_id IS NOT NULL) + (photo_album_id IS NOT NULL) + (chat_session_id IS NOT NULL) = 1)
 );
 CREATE INDEX idx_shares_inode ON shares(inode_id);
 CREATE INDEX idx_shares_photo_album ON shares(photo_album_id);
+CREATE INDEX idx_shares_chat_session ON shares(chat_session_id);
 
 -- What the visitors of a share that allows writing have put there, counted
 -- before each take-in by a conditional UPDATE: the base of the per-share

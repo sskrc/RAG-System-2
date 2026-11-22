@@ -11,6 +11,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Check, Loader2, ShieldCheck, X } from 'lucide-react';
 import { useChatHost, type ChatCardBodyProps } from './chatHost';
+import { useChatReadOnly } from './chatReadOnly';
 import { ArgumentsPreview, CardSummary, CardTitle, DiffPreview, MarkdownPreview, TextPreview } from './CardBlocks';
 import { cardKindOf, cardOf, diffLineCounts, maskedJson } from './cardPreview';
 import { alwaysAllowKey } from './operationFollowUp';
@@ -84,6 +85,7 @@ const ApprovalCardView: React.FC<ApprovalCardViewProps> = ({
     const HostBody = kind !== undefined && Object.hasOwn(cardKinds, kind) ? cardKinds[kind] : undefined;
     const Body = HostBody ?? GenericCardBody;
     const allowKey = alwaysAllowKey(operation);
+    const readOnly = useChatReadOnly();
 
     return (
         <div className={styles.operationCard}>
@@ -99,7 +101,7 @@ const ApprovalCardView: React.FC<ApprovalCardViewProps> = ({
             {operation && !busy && nested && (
                 <div className={styles.nestedPendingNote}>{t('chat.operations.nestedPending')}</div>
             )}
-            {operation && !busy && !nested && (
+            {operation && !busy && !nested && !readOnly && (
                 <div className={styles.operationActions}>
                     <button
                         type="button"

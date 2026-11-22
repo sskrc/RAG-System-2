@@ -1,12 +1,21 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import AIChat from '../../chat/AIChat';
+import { navigate, useLocationValue } from '../../router';
+import { chatSessionFromPath, chatSessionPath } from './chatAddress';
 import { useTheme } from '../../theme';
 import { ChatHostContext } from '../../chat/chatHost';
 import { ChatTransportContext } from '../../chat/chatTransport';
 import { ragChatTransport } from './ragChatTransport';
 import { useRagChatHost } from './useRagChatHost';
 
-type RagSystemChatProps = React.ComponentProps<typeof AIChat>;
+type RagSystemChatProps = Omit<React.ComponentProps<typeof AIChat>, 'openSessionId' | 'onActiveSessionChange'> & {
+    /**
+     * The chat's tab: the conversation on show is the page's address
+     * (`/chat/<id>`, chat-share-link-2026-11-22.md). The Ctrl+L panel leaves
+     * the address to the page it is on.
+     */
+    followsAddress?: boolean;
+};
 
 /**
  * The AI chat as RAG-System holds it: `AIChat` with RAG-System's own pieces
@@ -20,13 +29,30 @@ type RagSystemChatProps = React.ComponentProps<typeof AIChat>;
  * paints (the colours of the two themes are chatTheme.css's). Left out, it
  * would be dark in a light app (ai-chat-v0-2-0-adoption-2026-11-15.md).
  */
-const RagSystemChat: React.FC<RagSystemChatProps> = (props) => {
+const RagSystemChat: React.FC<RagSystemChatProps> = ({ followsAddress = false, ...props }) => {
     const host = useRagChatHost();
     const { theme } = useTheme();
+    const addressed = useLocationValue((url) => (followsAddress ? chatSessionFromPath(url.pathname) : null));
+    // The conversation on show, as the chat last said.
+    const [shown, setShown] = useState<string | null>(null);
+    const onActiveSessionChange = (id: string, how: 'chosen' | 'automatic') => {
+        setShown(id);
+        // A conversation the user chose is a new entry: Back goes to the one before.
+        navigate(chatSessionPath(id), { replace: how === 'automatic' });
+    };
+    // Back on the chat's page with no conversation in the address (the
+    // sidebar's link): the address says the one on show.
+    useEffect(() => {
+        if (followsAddress && !addressed && shown) navigate(chatSessionPath(shown), { replace: true });
+    }, [followsAddress, addressed, shown]);
     return (
         <ChatHostContext.Provider value={host}>
             <ChatTransportContext.Provider value={ragChatTransport}>
-                <AIChat {...props} theme={theme} />
+                <AIChat
+                    {...props}
+                    theme={theme}
+                    {...(followsAddress ? { openSessionId: addressed, onActiveSessionChange } : {})}
+                />
             </ChatTransportContext.Provider>
         </ChatHostContext.Provider>
     );

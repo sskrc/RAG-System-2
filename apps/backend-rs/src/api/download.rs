@@ -74,6 +74,8 @@ pub(crate) async fn download_one(
             return zip_response(state, entries, filename).await;
         }
         ShareNode::Inode(inode) => inode,
+        // A shared conversation is no file: its files are downloaded one by one.
+        ShareNode::Chat(_) => return Err(AppError::bad_request("uuid is required")),
     };
     // Through a share, the name below the share's root: a hard link's first
     // name may be a folder of the creator's outside it.

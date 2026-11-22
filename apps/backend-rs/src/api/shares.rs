@@ -24,7 +24,7 @@ use crate::api::files::inode_for_response;
 use crate::api::ApiState;
 use crate::stores::photo_store::{CatalogScope, PathMatch, PhotoAsset, PhotoPerson};
 
-fn sharing_enabled(state: &Arc<ApiState>) -> bool {
+pub(crate) fn sharing_enabled(state: &Arc<ApiState>) -> bool {
     state
         .settings
         .current().allow_sharing
@@ -184,12 +184,15 @@ pub enum ShareListingTarget {
     Tree { inode_id: u64, inode_name: String },
     /// A photo album: read only, in the photo view.
     Album { photo_album_id: i64, title: String },
+    /// An AI chat conversation: read only (chat-share-link-2026-11-22.md).
+    Chat { session_id: String, title: String },
 }
 
 impl ShareListing {
     /// `visible`: whether the caller may see the token.
-    fn of(share: &Share, visible: bool, target: ShareListingTarget) -> Self {
+    pub(crate) fn of(share: &Share, visible: bool, target: ShareListingTarget) -> Self {
         let album = matches!(target, ShareListingTarget::Album { .. });
+        let tree = matches!(target, ShareListingTarget::Tree { .. });
         Self {
             token: visible.then(|| share.token.clone()),
             handle: crate::common::util::share_handle(&share.token),
@@ -197,8 +200,8 @@ impl ShareListing {
             expires_at: share.expires_at,
             created_at: share.created_at,
             created_by: share.created_by,
-            allow_write: !album && share.allow_write,
-            allow_photo_mode: album || share.allow_photo_mode,
+            allow_write: tree && share.allow_write,
+            allow_photo_mode: album || (tree && share.allow_photo_mode),
             target,
         }
     }
@@ -431,9 +434,19 @@ pub async fn list_all_shares(
 
     let mut safe_shares = Vec::new();
     for s in shares {
-        let ino = match s.target {
-            ShareTarget::Tree(ino) => ino,
-            ShareTarget::Album(album_id) => {
+        let ino = match &s.target {
+            ShareTarget::Tree(ino) => *ino,
+            ShareTarget::Chat(session_id) => {
+                if !is_admin && s.created_by != uid {
+                    continue;
+                }
+                let Ok(Some(session)) = state.ai_chat_store.get_session(session_id, s.created_by) else {
+                    continue;
+                };
+                safe_shares.push(ShareListing::of(&s, true, ShareListingTarget::Chat { session_id: session.id, title: session.title }));
+                continue;
+            }
+            &ShareTarget::Album(album_id) => {
             let album = match state.photo_store.get_album(album_id, s.created_by) {
                 Ok(Some(album)) => album,
                 _ => continue,
@@ -503,7 +516,7 @@ pub async fn delete_share(
         let token = share.token.clone();
         // Must be admin or the creator of the share to delete it, or have write access to the inode
         let can_delete = match share.target {
-            ShareTarget::Album(_) => is_admin || share.created_by == uid,
+            ShareTarget::Album(_) | ShareTarget::Chat(_) => is_admin || share.created_by == uid,
             ShareTarget::Tree(ino) => {
                 let inode = state.metadata.get_inode(ino).unwrap_or(None);
                 is_admin || share.created_by == uid || inode.is_some_and(|i| state.files.policy().may_write(&i, uid))
@@ -541,6 +554,9 @@ pub struct PublicShareInfo {
     pub allow_write: bool,
     pub allow_photo_mode: bool,
     pub is_photo_album: bool,
+    /// An AI chat conversation: the page shows it read only, from
+    /// `/api/v1/public/shares/:token/chat` (chat-share-link-2026-11-22.md).
+    pub is_chat: bool,
     /// `true` unless the share has a password the caller has not yet
     /// verified. The frontend uses it to skip the password prompt for a
     /// returning visitor and to know when the redacted fields are real.
@@ -582,6 +598,9 @@ fn absolute_url(origin: &str, path: &str) -> String {
 
 fn share_kind_label(info: &PublicShareInfo, language: crate::common::language::Language) -> &'static str {
     let text = crate::api::page_text::page_text(language);
+    if info.is_chat {
+        return text.shared_chat;
+    }
     if info.is_photo_album {
         return text.shared_photo_album;
     }
@@ -765,9 +784,19 @@ fn build_public_share_info(
         allow_write: share.allow_write,
         allow_photo_mode: share.allow_photo_mode,
         is_photo_album: false,
+        is_chat: false,
         password_verified: true,
     };
     Ok(match root {
+        ShareNode::Chat(chat) => PublicShareInfo {
+            name: chat.title.clone(),
+            is_dir: false,
+            mtime: chat.updated_at.max(0) as u64,
+            allow_write: false,
+            allow_photo_mode: false,
+            is_chat: true,
+            ..base
+        },
         ShareNode::Album(album) => PublicShareInfo {
             name: album.title.clone(),
             size: album_share_total_size(state, album.owner, album.id)?,
@@ -836,6 +865,7 @@ fn redact_public_share_info(info: PublicShareInfo) -> PublicShareInfo {
         allow_write: false,
         allow_photo_mode: false,
         is_photo_album: info.is_photo_album,
+        is_chat: info.is_chat,
         password_verified: false,
     }
 }
@@ -945,6 +975,22 @@ pub(crate) struct SharedAlbum {
 pub(crate) enum ShareNode {
     Album(Arc<SharedAlbum>),
     Inode(Arc<crate::common::inode::Inode>),
+    /// The conversation of a chat share. It is no folder: nothing is walked
+    /// from it, and a file of the tree is reached by its uuid alone, when the
+    /// conversation showed it (`ensure_under_share_root`).
+    Chat(Arc<SharedChat>),
+}
+
+/// The conversation a chat share opens on (chat-share-link-2026-11-22.md).
+#[derive(Debug)]
+pub(crate) struct SharedChat {
+    pub session_id: String,
+    /// The share's creator, who owns the conversation: the visitor reads it,
+    /// and the files it showed, with their rights.
+    pub owner: u32,
+    pub title: String,
+    /// Seconds since the epoch.
+    pub updated_at: i64,
 }
 
 impl ShareNode {
@@ -952,15 +998,18 @@ impl ShareNode {
         match self {
             ShareNode::Album(_) => true,
             ShareNode::Inode(inode) => inode.kind == crate::common::inode::FileKind::Directory,
+            ShareNode::Chat(_) => false,
         }
     }
 
     /// The inode, for a request that needs a file or a folder of the tree:
-    /// the album is a folder of the share only, and names no file.
+    /// the album is a folder of the share only, and names no file; the
+    /// conversation is no file either.
     fn into_inode(self) -> Result<Arc<crate::common::inode::Inode>, AppError> {
         match self {
             ShareNode::Album(_) => Err(AppError::bad_request("Item is a directory")),
             ShareNode::Inode(inode) => Ok(inode),
+            ShareNode::Chat(_) => Err(AppError::not_found("File not found")),
         }
     }
 }
@@ -1022,6 +1071,7 @@ pub(crate) fn share_children(
     let inode = match folder {
         ShareNode::Album(album) => return album_share_entries(state, album.owner, album.id),
         ShareNode::Inode(inode) => inode,
+        ShareNode::Chat(_) => return Ok(Vec::new()),
     };
     Ok(state
         .metadata
@@ -1071,6 +1121,7 @@ fn share_lookup(
                 .map(|(_, ino)| ino))
         }
         ShareNode::Inode(inode) => inode,
+        ShareNode::Chat(_) => return Ok(None),
     };
     state
         .metadata
@@ -1106,12 +1157,27 @@ pub(crate) fn load_public_share(
     headers: Option<&axum::http::HeaderMap>,
 ) -> Result<(Share, ShareNode), AppError> {
     let share = load_public_share_record(state, token, headers)?;
-    let root_ino = match share.target {
-        ShareTarget::Album(album_id) => {
+    let root_ino = match &share.target {
+        &ShareTarget::Album(album_id) => {
             let album = load_shared_album(state, &share, album_id)?;
             return Ok((share, ShareNode::Album(album)));
         }
-        ShareTarget::Tree(ino) => ino,
+        ShareTarget::Chat(session_id) => {
+            // The creator's conversation, while it is still theirs.
+            let session = state
+                .ai_chat_store
+                .get_session(session_id, share.created_by)
+                .map_err(|e| AppError::internal(e.to_string()))?
+                .ok_or(AppError::not_found("Share not found".to_string()))?;
+            let chat = SharedChat {
+                session_id: session.id,
+                owner: share.created_by,
+                title: session.title,
+                updated_at: session.updated_at,
+            };
+            return Ok((share, ShareNode::Chat(Arc::new(chat))));
+        }
+        &ShareTarget::Tree(ino) => ino,
     };
     let root_inode = state
         .metadata
@@ -1261,6 +1327,24 @@ fn ensure_under_share_root(
     // decides it (security-review-fixes-2026-10-06.md SR-58).
     let root_inode = match root {
         ShareNode::Inode(inode) => inode,
+        // A file the conversation showed (its messages' `presented_files`
+        // and `sources`, a card's `uploaded`), as its owner sees it now: a
+        // file they lost the sight of is not served (chat-share-link-2026-11-22.md).
+        // A folder it showed is its name in the message only: through it the
+        // download's ZIP and the walks would reach every file below.
+        ShareNode::Chat(chat) => {
+            if candidate.kind == crate::common::inode::FileKind::Directory {
+                return Err(missing());
+            }
+            let shown = state
+                .ai_chat_store
+                .session_shows_file(&chat.session_id, &candidate.file_uuid)
+                .map_err(|e| AppError::internal(e.to_string()))?;
+            if shown && crate::services::access::check_visible(state, candidate, uid) {
+                return Ok(());
+            }
+            return Err(missing());
+        }
         ShareNode::Album(album) => {
             // One lookup in the album's items, then the owner's view of that
             // one photo: not the whole album's listing on every request
@@ -1657,6 +1741,8 @@ mod share_scope {
                 )),
                 // A photo's name in an album share is the album's.
                 ShareNode::Album(_) => Some(root.clone()),
+                // A conversation's share changes no name.
+                ShareNode::Chat(_) => return Err(AppError::not_found("File not found".to_string()).into()),
             };
             NamedEntry { parent, target }
         } else {
@@ -1906,7 +1992,7 @@ pub fn internal_router() -> Router<Arc<ApiState>> {
 const MAX_OWN_SHARES_PER_TARGET: usize = 100;
 const MAX_SHARES_PER_USER: usize = 5000;
 
-fn ensure_share_quota(
+pub(crate) fn ensure_share_quota(
     state: &Arc<ApiState>,
     uid: u32,
     own_on_target: usize,
@@ -1926,7 +2012,7 @@ fn ensure_share_quota(
 
 /// The hash of the password a new share asks for (none for none), made on a
 /// blocking thread.
-async fn hash_requested_password(
+pub(crate) async fn hash_requested_password(
     requested: Option<String>,
 ) -> Result<Option<String>, AppError> {
     let Some(password) = requested else {
@@ -1943,7 +2029,7 @@ async fn hash_requested_password(
 /// is a password at all) decide first; the password is checked, with one
 /// Argon2 run each on a blocking thread, only against what is left
 /// (SD-30, SD-77).
-async fn find_reusable_share(
+pub(crate) async fn find_reusable_share(
     mine: &[Share],
     same_settings: impl Fn(&Share) -> bool,
     requested_password: Option<&str>,
@@ -2028,6 +2114,8 @@ pub fn public_router() -> Router<Arc<ApiState>> {
         // A file's routes: the owner's handlers, with the file resolved
         // inside the share (`file_access::FileAccess`, AR-24).
         .merge(crate::api::file_routes("/api/v1/public/shares/:token", false))
+        // A shared conversation and its files (`chat_shares`).
+        .merge(crate::api::chat_shares::public_routes())
         .route_layer(axum::middleware::from_fn(refuse_cross_site_share_change))
         // The heavy-read gate counts a visitor's slots against the share as
         // well as the address (SD-6).
@@ -2538,6 +2626,7 @@ pub(crate) fn ensure_photo_share_asset_context(
             }
         }
         ShareNode::Inode(inode) => share_photo_scope_for_inode(state, &inode)?,
+        ShareNode::Chat(_) => return Err(AppError::not_found("Photo not found".to_string())),
     };
     Ok((share, scope))
 }
@@ -3106,6 +3195,9 @@ pub(crate) fn share_relative_path(
                 .ok_or(AppError::not_found("File not found".to_string()))
         }
         ShareNode::Inode(root_inode) => root_inode,
+        // A file a conversation showed is named by its own name: the row the
+        // visitor reads already says where it is.
+        ShareNode::Chat(_) => return Ok(inode.name.clone()),
     };
     if inode.id == root_inode.id {
         return Ok(inode.name.clone());
@@ -3160,6 +3252,7 @@ mod public_share_access_tests {
             allow_write: true,
             allow_photo_mode: true,
             is_photo_album: false,
+            is_chat: false,
             password_verified: true,
         };
         let redacted = redact_public_share_info(full);
@@ -6187,7 +6280,7 @@ mod share_hardlink_name_tests {
         .unwrap();
         assert_eq!(entry.parent.as_ref().and_then(|parent| match parent {
             ShareNode::Inode(parent) => Some(parent.id),
-            ShareNode::Album(_) => None,
+            ShareNode::Album(_) | ShareNode::Chat(_) => None,
         }), Some(CLONE));
         assert_eq!((entry.target.parent_id, entry.target.name.as_str()), (CLONE, "a.txt"));
 
@@ -6201,7 +6294,7 @@ mod share_hardlink_name_tests {
         .unwrap();
         assert_eq!(entry.parent.as_ref().and_then(|parent| match parent {
             ShareNode::Inode(parent) => Some(parent.id),
-            ShareNode::Album(_) => None,
+            ShareNode::Album(_) | ShareNode::Chat(_) => None,
         }), Some(SUB));
         assert_eq!((entry.target.parent_id, entry.target.name.as_str()), (SUB, "c.txt"));
     }
