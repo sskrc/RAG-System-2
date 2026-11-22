@@ -1,0 +1,29 @@
+/* In the design page's narrow conversation column: the title and size on one
+   row, the button below when there is no room beside them. */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--chat-x-space-2) var(--chat-x-space-3);
+  padding: var(--chat-x-space-3) var(--chat-x-space-4);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-2);
+}
+
+.title {
+  flex: 1 1 8em;
+  min-width: 0;
+  font-weight: var(--chat-x-weight-medium);
+  color: var(--chat-x-text-primary);
+}
+
+.size {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: var(--chat-x-text-1);
+  color: var(--chat-x-text-muted);
+}
+
+.open {
+  flex: 0 0 auto;
+}

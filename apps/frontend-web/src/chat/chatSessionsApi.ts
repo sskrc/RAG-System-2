@@ -8,7 +8,7 @@
  * `ChatTransport`'s (chatTransport.ts, ai-router-2026-11-01.md F3).
  */
 
-import type { MessageView, SessionDetailResponse } from './types/chatApi.generated';
+import type { MessageView, SessionDetailResponse, SessionKind } from './types/chatApi.generated';
 import { attachmentUrlsOf, type AttachmentUrl } from './attachmentUrls';
 import { readChatEvents } from './chatStream';
 import { appFilesOf, mergeAppFiles } from './chatMessages';
@@ -29,6 +29,10 @@ export interface ChatSessionSummary {
     updated_at: number;
     message_count: number;
     preview: string | null;
+    /** `chat`, or `design` for the design page's (design-workspace-2026-11-23.md D2). */
+    kind: SessionKind;
+    /** The design system a design conversation is made with. */
+    design_system: string | null;
 }
 
 /**
@@ -58,6 +62,8 @@ export interface ChatSearchHit {
     role: StoredMessageRole;
     /** The matched message around its first match, one line. */
     snippet: string;
+    /** Which page the conversation opens on. */
+    kind?: SessionKind;
 }
 
 /**

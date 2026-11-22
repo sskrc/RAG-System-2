@@ -17,7 +17,7 @@ import { useChatSessions, type UseChatSessions } from '../useChatSessions';
 
 const summary = (id: string, messageCount: number): ChatSessionSummary => ({
     id, title: id, title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null,
-    created_at: 1, updated_at: 1, message_count: messageCount, preview: null,
+    created_at: 1, updated_at: 1, message_count: messageCount, preview: null, kind: 'chat', design_system: null,
 });
 
 /** A server whose new conversations come when the test says. */

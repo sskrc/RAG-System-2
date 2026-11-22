@@ -1,0 +1,18 @@
+/* The space the design is shown in: the design keeps its own width and is
+   scaled down from the top left to fit (DesignCanvas.tsx). */
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--chat-x-surface-color);
+  border-radius: var(--chat-x-radius-3);
+}
+
+.frame {
+  position: absolute;
+  inset: 0 auto auto 0;
+  border: 0;
+  background: #fff;
+  transform-origin: top left;
+}

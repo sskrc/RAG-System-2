@@ -25,6 +25,12 @@ interface ChatHeaderProps {
     onToggleBrowserPanel?: () => void;
     /** Opens the app's dialog of the conversation's links; without it, no share button. */
     onShare?: () => void;
+    /** The page's name in place of the chat's (the design page). */
+    pageTitle?: string;
+    /** The list is a drawer at every width (a page with a work area): the conversation's button shows beside the page name. */
+    listInDrawer?: boolean;
+    /** What the new-conversation button says, in place of the chat's. */
+    newConversationLabel?: string;
 }
 
 /** The chat's header: the conversation, the model, what the chat can do, and a new conversation. */
@@ -39,8 +45,12 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
     browserPanelOpen = false,
     onToggleBrowserPanel,
     onShare,
+    pageTitle,
+    listInDrawer = false,
+    newConversationLabel,
 }) => {
     const { t } = useTranslation();
+    const newLabel = newConversationLabel ?? t('chat.sessions.new');
     const [guideOpen, setGuideOpen] = useState(false);
     // The side panel's changes to the header's own classes.
     const on = (base: string, embeddedClass: string) => (embedded ? `${base} ${embeddedClass}` : base);
@@ -65,7 +75,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                         next to the nav drawer's and looked identical to it. */}
                     <button
                         type="button"
-                        className={on(styles.headerSession, styles.headerSessionEmbedded)}
+                        className={listInDrawer ? `${styles.headerSession} ${styles.headerSessionEmbedded}` : on(styles.headerSession, styles.headerSessionEmbedded)}
                         onClick={onOpenSessions}
                         aria-label={t('chat.sessions.open')}
                     >
@@ -74,7 +84,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                     </button>
                     <h2 className={on(styles.title, styles.titleEmbedded)}>
                         <Sparkles size={20} className={`${controls.gradientText} ${styles.titleIcon}`} />
-                        <span className={`${controls.ellipsis} ${styles.name}`}>{t('chat.title')}</span>
+                        <span className={`${controls.ellipsis} ${styles.name}`}>{pageTitle ?? t('chat.title')}</span>
                     </h2>
                 </div>
                 <div className={styles.headerActions}>
@@ -116,12 +126,12 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                     <button
                         type="button"
                         onClick={onNewConversation}
-                        aria-label={t('chat.sessions.new')}
-                        title={t('chat.sessions.new')}
+                        aria-label={newLabel}
+                        title={newLabel}
                         className={styles.newConversationButton}
                     >
                         <MessageSquarePlus size={14} />
-                        {!compact && <span>{t('chat.sessions.new')}</span>}
+                        {!compact && <span>{newLabel}</span>}
                     </button>
                 </div>
             </header>

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { AiStatus, ChatPreferences, MessageDetails, ThinkingLevel, VoiceTranscript } from './types/chatApi.generated';
+import type { AiStatus, ChatPreferences, MessageDetails, SessionKind, ThinkingLevel, VoiceTranscript } from './types/chatApi.generated';
 import type { Capabilities } from './types/capabilities.generated';
 import type { SpeechSource } from './ui/speech/speechTypes';
 import type {
@@ -93,8 +93,9 @@ export type ChatEventBody = ReadableStream<Uint8Array> | null;
 
 export interface ChatTransport {
     // The conversation store.
-    listSessions(limit?: number): Promise<ChatSessionSummary[]>;
-    createSession(modelId: string | null): Promise<ChatSessionSummary>;
+    /** The caller's conversations of one kind (`chat` when absent): each page lists its own. */
+    listSessions(limit?: number, kind?: SessionKind): Promise<ChatSessionSummary[]>;
+    createSession(modelId: string | null, kind?: SessionKind): Promise<ChatSessionSummary>;
     /** The conversation and its newest page of messages, or the page before the message `before`. */
     fetchSession(id: string, before?: string): Promise<ChatSessionDetail>;
     /** What a stored message's folded parts hold: the kept thinking, or the trace uncut. */

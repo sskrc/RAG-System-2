@@ -443,7 +443,8 @@
             "viewSplit": "Split",
             "viewCode": "Code",
             "unreadable": "This simulation could not be loaded.",
-            "unavailable": "This app does not run simulations here. The code the model wrote can still be read."
+            "unavailable": "This app does not run simulations here. The code the model wrote can still be read.",
+            "openOnCanvas": "Show on the canvas"
         },
         "runCode": {
             "source": "Code that ran"

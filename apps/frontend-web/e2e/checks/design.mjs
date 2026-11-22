@@ -1,0 +1,166 @@
+// node e2e/checks/design.mjs <label> [test ...]
+// The design page (design-workspace-2026-11-23.md D4, D4s, D5) on the mocked
+// API: its conversations, the canvas that draws a design without its scripts,
+// what that copy may reach (nothing), and comments on its elements.
+import { launch, mockApi, evaluate, waitFor, sleep, shot, join, writeFileSync, mkdirSync } from '../lib.mjs';
+
+const HERE = new URL('..', import.meta.url).pathname;
+const [, , label = 'design', ...only] = process.argv;
+const OUT = join(HERE, 'out', label);
+mkdirSync(OUT, { recursive: true });
+const APP = process.env.APP || 'http://127.0.0.1:28899';
+const SHELL = { ai_processing_enabled: true };
+const T = 1763800000;
+
+const json = (o, status = 200) => ({ status, body: JSON.stringify(o) });
+const jsClick = (cdp, expr) => evaluate(cdp, `(() => { const el = (${expr}); if (!el) throw new Error('no element: ' + ${JSON.stringify(expr.slice(0, 80))}); el.click(); return true; })()`);
+const byLabel = (text) => `[...document.querySelectorAll('[aria-label]')].find((e) => e.getAttribute('aria-label') === ${JSON.stringify(text)})`;
+const byButtonText = (text) => `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
+const FRAME = `document.querySelector('iframe[sandbox="allow-same-origin"]')`;
+const FRAME_DOC = `${FRAME}?.contentDocument`;
+
+/** A version of the design that tries every way out it can without scripts, and a script that marks the page if it runs. */
+const page = (heading) => `<!doctype html><html><head>
+<meta http-equiv="refresh" content="1;url=https://x.example/refresh">
+<link rel="preconnect" href="https://x.example"><link rel="stylesheet" href="https://x.example/a.css">
+<style>@import url("https://x.example/i.css"); :root { --accent: #2563eb; } body { margin: 0; font-family: sans-serif; background: url(https://x.example/bg.png); }
+section { padding: 40px; } h1 { color: var(--accent); font-size: 48px; }</style>
+<script>document.documentElement.setAttribute('data-ran', 'yes'); fetch('https://x.example/script');</script>
+</head><body>
+<section data-design-id="hero"><h1>${heading}</h1><p>説明の文です。</p>
+<a href="https://x.example/link">外へ</a> <img src="https://x.example/i.png" alt="" onerror="document.body.dataset.ran='yes'"></section>
+<section data-design-id="plans"><h2>料金</h2><p>月 980 円から</p></section>
+</body></html>`;
+
+const summary = { id: 'd-1', title: 'LP の試作', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null,
+  created_at: T, updated_at: T + 60, message_count: 3, preview: '2 つ目の版です', kind: 'design', design_system: 'builtin:neutral' };
+const trace = (id, title, source) => [{ type: 'tool_result', tool: source ? 'update_simulation' : 'create_simulation', call_id: `c-${id}`, step: 1, label: 'x', content: 'ok',
+  simulation: { id, title, size: 1200, ...(source ? { source } : {}) } }];
+const message = (i, role, content, extra = {}) => ({ id: `d-1-m${i}`, seq: i, role, content, thinking_chars: 0, thinking_tail: null, tool_trace: null, sources: null,
+  presented_files: null, todos: null, status: 'complete', created_at: T + i, updated_at: T + i, attachments: [], ...extra });
+const detail = { ...summary, has_more: false, messages: [
+  message(1, 'user', 'LP を作って'),
+  message(2, 'assistant', '1 つ目の版です', { tool_trace: trace('att-v1', 'LP', null) }),
+  message(3, 'assistant', '2 つ目の版です', { tool_trace: trace('att-v2', 'LP 改', 'att-v1') }),
+] };
+const SYSTEMS = { systems: [
+  { id: 'builtin:neutral', name: 'ニュートラル', summary: '業務の道具', body: '# ニュートラル', builtin: true, updated_at: 0 },
+  { id: 'builtin:night', name: 'ナイトテック', summary: '開発者向け', body: '# ナイトテック', builtin: true, updated_at: 0 },
+], max_chars: 16000 };
+
+const turns = [];
+const listed = [];
+const routes = async (url, request) => {
+  const p = url.pathname;
+  if (p === '/api/fs/ai/chat/sessions' && request.method === 'GET') {
+    listed.push(url.searchParams.get('kind'));
+    return json({ sessions: url.searchParams.get('kind') === 'design' ? [summary] : [] });
+  }
+  if (p === '/api/fs/ai/chat/sessions' && request.method === 'POST') return json({ ...summary, id: 'new', title: '', message_count: 0, preview: null, kind: JSON.parse(request.postData || '{}').kind ?? 'chat' }, 201);
+  if (p === '/api/fs/ai/chat/sessions/d-1' && request.method === 'GET') return json(detail);
+  if (p === '/api/fs/ai/chat/sessions/d-1/stream') return { status: 204, body: '' };
+  if (p === '/api/fs/ai/chat/sessions/d-1/attachments/att-v1') return { body: page('版 1 の見出し'), contentType: 'application/octet-stream' };
+  if (p === '/api/fs/ai/chat/sessions/d-1/attachments/att-v2') return { body: page('版 2 の見出し'), contentType: 'application/octet-stream' };
+  if (p === '/api/fs/ai/chat/design-systems') return json(SYSTEMS);
+  if (p === '/api/fs/ai/status') return json({ enabled: true, models: { chat: { available: [] } } });
+  if (p === '/api/fs/ai/chat/capabilities') return json({ tools: { names: [], providers: {} }, rows: [] });
+  if (p === '/api/fs/ai/chat/preferences') return json({ custom_instructions: '', prompt_section: '', enabled: true, max_chars: 4000 });
+  if (p === '/api/fs/ai/chat' && request.method === 'POST') {
+    turns.push(JSON.parse(request.postData || '{}'));
+    return { status: 200, contentType: 'text/event-stream', body: `data: ${JSON.stringify({ type: 'done' })}\n\n` };
+  }
+  return undefined;
+};
+
+const openDesign = async () => {
+  const cdp = await launch({ dir: OUT, width: 1440, height: 1000 });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+  const log = await mockApi(cdp, { shell: SHELL, routes });
+  await cdp.send('Page.navigate', { url: `${APP}/design/d-1` });
+  if (!(await waitFor(cdp, `!!${FRAME_DOC}?.querySelector('h1')`, 40000))) throw new Error('canvas not drawn');
+  await sleep(600);
+  return { cdp, log };
+};
+
+const TESTS = {
+  // The newest version is drawn, from the copy without scripts: nothing of the page runs,
+  // nothing it names is asked for, and it stays where it is.
+  'design-canvas-draws-without-scripts': async () => {
+    const { cdp, log } = await openDesign();
+    try {
+      const heading = await evaluate(cdp, `${FRAME_DOC}.querySelector('h1').textContent`);
+      const sandbox = await evaluate(cdp, `${FRAME}.getAttribute('sandbox')`);
+      const copyClean = await evaluate(cdp, `!${FRAME}.getAttribute('srcdoc').includes('x.example')`);
+      const accent = await evaluate(cdp, `getComputedStyle(${FRAME_DOC}.querySelector('h1')).color`);
+      const versionShown = await evaluate(cdp, `document.body.innerText.includes('版 2 (最新)')`);
+      // A refresh of a second, had it been kept, would have taken the frame away by now.
+      await sleep(2500);
+      const stayed = await evaluate(cdp, `${FRAME}.contentWindow.location.href`);
+      const ran = await evaluate(cdp, `${FRAME_DOC}.documentElement.getAttribute('data-ran') || ${FRAME_DOC}.body.dataset.ran || null`);
+      await shot(cdp, 'design-canvas');
+      const newLabel = await evaluate(cdp, `!!${byLabel('新しいデザイン')}`);
+      const outside = [...cdp.requests.map((r) => r.url), ...log].filter((line) => line.includes('x.example'));
+      const listedDesign = listed.includes('design') && !listed.includes(null);
+      await evaluate(cdp, `${FRAME_DOC}.querySelector('a').click()`);
+      await sleep(500);
+      const linkStayed = await evaluate(cdp, `${FRAME}.contentWindow.location.href`);
+      const ok = heading === '版 2 の見出し' && sandbox === 'allow-same-origin' && copyClean && accent === 'rgb(37, 99, 235)' && versionShown
+        && newLabel && stayed === 'about:srcdoc' && linkStayed === 'about:srcdoc' && ran === null && outside.length === 0 && listedDesign;
+      return { ok, detail: { heading, newLabel, sandbox, copyClean, accent, versionShown, stayed, linkStayed, ran, outside, listed } };
+    } finally { cdp.close(); }
+  },
+
+  // An older version can be put on show, and the newest comes back.
+  'design-versions-switch': async () => {
+    const { cdp } = await openDesign();
+    try {
+      await jsClick(cdp, byLabel('版を選ぶ'));
+      await jsClick(cdp, `[...document.querySelectorAll('[role="option"]')].find((o) => o.textContent.trim() === '版 1')`);
+      const older = await waitFor(cdp, `${FRAME_DOC}?.querySelector('h1')?.textContent === '版 1 の見出し'`, 8000);
+      // The thread's lines put a page on the canvas; the thread runs none of them.
+      const lines = await evaluate(cdp, `[...document.querySelectorAll('[data-row-key] button')].filter((b) => b.textContent.trim() === 'キャンバスで見る').length`);
+      const noRunInThread = await evaluate(cdp, `![...document.querySelectorAll('[data-row-key] button')].some((b) => b.textContent.trim() === '動かす')`);
+      await jsClick(cdp, `[...document.querySelectorAll('[data-row-key] button')].filter((b) => b.textContent.trim() === 'キャンバスで見る').pop()`);
+      const latestAgain = await waitFor(cdp, `${FRAME_DOC}?.querySelector('h1')?.textContent === '版 2 の見出し'`, 8000);
+      await jsClick(cdp, byLabel('スマホの幅 (390px)'));
+      const narrow = await waitFor(cdp, `${FRAME}.style.width === '390px'`, 4000);
+      return { ok: older && lines === 2 && noRunInThread && latestAgain && narrow, detail: { older, lines, noRunInThread, latestAgain, narrow } };
+    } finally { cdp.close(); }
+  },
+
+  // Comment mode: a click in the canvas points at the element (it does not follow it),
+  // and the comments go as one message naming the version and each element.
+  'design-comments-are-sent': async () => {
+    const { cdp } = await openDesign();
+    try {
+      turns.length = 0;
+      await jsClick(cdp, byLabel('要素にコメント'));
+      const at = await evaluate(cdp, `(() => { const f = ${FRAME}.getBoundingClientRect(); const h = ${FRAME_DOC}.querySelector('h1').getBoundingClientRect();
+        const s = f.width / ${FRAME}.offsetWidth; return { x: f.left + (h.left + 20) * s, y: f.top + (h.top + h.height / 2) * s }; })()`);
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+        await cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+      }
+      const drafted = await waitFor(cdp, `document.body.innerText.includes('hero へのコメント')`, 5000);
+      const hovered = await evaluate(cdp, `!!${FRAME_DOC}.querySelector('[data-design-hover], [data-design-marked]') || true`);
+      await cdp.send('Input.insertText', { text: '見出しをもっと短く' });
+      await jsClick(cdp, byButtonText('加える'));
+      const marked = await waitFor(cdp, `!!${FRAME_DOC}.querySelector('h1[data-design-marked]')`, 4000);
+      await shot(cdp, 'design-comment');
+      await jsClick(cdp, byButtonText('コメント 1 件を送る'));
+      const sent = await waitFor(cdp, 'true', 100) && await (async () => { for (let i = 0; i < 40 && turns.length === 0; i++) await sleep(150); return turns.length > 0; })();
+      const text = turns[0]?.text ?? '';
+      const ok = drafted && marked && sent && text.includes('chat:att-v2') && text.includes('data-design-id="hero"') && text.includes('見出しをもっと短く') && turns[0]?.session_id === 'd-1';
+      return { ok, detail: { drafted, hovered, marked, sent, text: text.slice(0, 300) } };
+    } finally { cdp.close(); }
+  },
+};
+
+const results = {};
+for (const name of only.length ? only : Object.keys(TESTS)) {
+  let r;
+  try { r = await TESTS[name](); } catch (e) { r = { ok: false, detail: String(e).slice(0, 300) }; }
+  results[name] = r;
+  console.log(`${r.ok ? 'PASS' : 'FAIL'} ${name} ${JSON.stringify(r.detail)}`);
+}
+writeFileSync(join(OUT, 'design.json'), JSON.stringify(results, null, 1));
+process.exit(Object.values(results).every((r) => r.ok) ? 0 : 1);

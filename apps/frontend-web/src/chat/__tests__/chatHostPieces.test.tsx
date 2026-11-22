@@ -36,7 +36,7 @@ const SCORE = 'X:1\nT:\nM:4/4\nL:1/16\nQ:1/4=88\nV: Vocal clef=treble name="Voca
 
 const summary: ChatSessionSummary = {
     id: 's1', title: '', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null,
-    created_at: 1, updated_at: 1, message_count: 0, preview: null,
+    created_at: 1, updated_at: 1, message_count: 0, preview: null, kind: 'chat', design_system: null,
 };
 
 const message = (fields: Partial<MessageView> & Pick<MessageView, 'id' | 'seq' | 'role' | 'content'>): MessageView => ({

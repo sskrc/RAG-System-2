@@ -443,7 +443,8 @@
             "viewSplit": "分割",
             "viewCode": "コード",
             "unreadable": "このシミュレーションを読み込めませんでした。",
-            "unavailable": "このアプリでは動かせません。モデルが書いたコードは読めます。"
+            "unavailable": "このアプリでは動かせません。モデルが書いたコードは読めます。",
+            "openOnCanvas": "キャンバスで見る"
         },
         "runCode": {
             "source": "実行したコード"

@@ -264,6 +264,14 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 - **`design_system` (`DESIGN.md`)**: ターン要求 `TurnBody.design_system` にデザインシステム仕様（カラー・タイポグラフィ・余白規約）を渡すと、`<design_system>` ブロックとしてシステムプロンプトへ安全に注入されます。
 - **スライド・PDF 出力**: `create_simulation` で 16:9 の HTML スライドデッキを生成できるほか、`run_code` 内の `matplotlib.backends.backend_pdf.PdfPages` を使って複数ページの PDF 資料を `chat:<id>` ファイルとして生成・ダウンロードできます。
 
+### デザインの頁
+
+画面の頁 `/design` は、デザインの会話 (`ai_chat_sessions.kind = 'design'`) を左の列に、その会話のページ (`create_simulation`/`update_simulation`) を右のキャンバスに置きます (design-workspace-2026-11-23.md)。
+
+- デザインの会話のターンは、`app_rules` にデザインの決まり (`ai_chat/design/mod.rs`) を足し、会話が選んだデザインシステムの本文を `design_system` に入れます。同梱は 4 つ、利用者は自分のものを `ai_chat_design_systems` に 50 まで持てます。
+- キャンバスは、ページを**スクリプトを抜いた写し**で、`sandbox="allow-same-origin"` だけの枠に描きます。写しは DOMPurify と offline の CSP で何も読み込まず、どこへも行きません。アプリのスクリプトが枠の文書に触れて、要素へのコメントの印を付けます。モデルのスクリプトは、利用者が「スクリプトを動かす」を押したときだけ、上の 2 重の枠で動きます。
+- 会話の列では、ページの行は「キャンバスで見る」だけになり、会話の中では動かしません。
+
 ### ブラウザ操作 (`browser_*`) と視覚的自己検証 (`browser_preview_html`)
 
 ブラウザの道具は、**利用者のブラウザの中**で動きます。サーバーはブラウザを動かしません (CDP の経路と設定 `browser_cdp_url` は消えました。`apps/backend-rs/src/ai_chat/browser_host.rs`)。動くのは `/browser.html` (firefox-wasm) のページで、ネットワークはバックエンドの WISP の口 (`/api/fs/ai/browser/wisp/`) を通ります。設定 `ai_chat_browser` (既定 true) で出し入れします。

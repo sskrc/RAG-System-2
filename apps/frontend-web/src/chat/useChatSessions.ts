@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import useEventCallback from './ui/useEventCallback';
 import type { ChatSessionPatch, ChatSessionSummary } from './chatSessionsApi';
+import type { SessionKind } from './types/chatApi.generated';
 import { useChatTransport } from './chatTransport';
 
 export interface UseChatSessions {
@@ -40,6 +41,8 @@ export interface UseChatSessions {
     refresh: () => Promise<void>;
     /** Apply a title the running turn just assigned, without a round trip. */
     noteTitle: (id: string, title: string) => void;
+    /** Put a conversation the server answered with (a change made elsewhere) in the list. */
+    noteSession: (session: ChatSessionSummary) => void;
 }
 
 export interface ChatSessionsOptions {
@@ -47,9 +50,15 @@ export interface ChatSessionsOptions {
     wanted?: string | null;
     /** The conversation asked for is not the caller's, or not there. */
     onNotFound?: () => void;
+    /**
+     * Which conversations this mount lists, opens and makes (`chat` when absent):
+     * the design page's are `design` (design-workspace-2026-11-23.md D2). One of
+     * the other kind asked for by its address is not this mount's: not found.
+     */
+    kind?: SessionKind;
 }
 
-export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }: ChatSessionsOptions = {}): UseChatSessions => {
+export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound, kind = 'chat' }: ChatSessionsOptions = {}): UseChatSessions => {
     const transport = useChatTransport();
     // What the first load opens: the conversation asked for when the chat was mounted.
     const [firstWanted] = useState(wanted);
@@ -72,7 +81,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
     const refresh = useCallback(async () => {
         const seq = ++loadSeqRef.current;
         try {
-            const listed = await transport.listSessions();
+            const listed = await transport.listSessions(undefined, kind);
             if (loadSeqRef.current !== seq) return;
             setSessions(listed);
             setError(null);
@@ -80,7 +89,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
             if (loadSeqRef.current !== seq) return;
             setError(cause instanceof Error ? cause.message : String(cause));
         }
-    }, [transport]);
+    }, [transport, kind]);
 
     /**
      * Ask the server for a new conversation, one at a time: a double click on
@@ -91,7 +100,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
     const create = useCallback((modelId?: string | null): Promise<string | null> => {
         creatingRef.current ??= (async () => {
             try {
-                const created = await transport.createSession(modelId ?? null);
+                const created = await transport.createSession(modelId ?? null, kind);
                 setSessions((previous) => [created, ...previous]);
                 return created.id;
             } catch (cause) {
@@ -102,7 +111,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
             }
         })();
         return creatingRef.current;
-    }, [transport]);
+    }, [transport, kind]);
 
     const startNew = useCallback(async (modelId?: string | null) => {
         const choice = ++choiceRef.current;
@@ -125,6 +134,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
         if (listed.some((session) => session.id === id)) return id;
         try {
             const detail = await transport.fetchSession(id);
+            if (detail.kind !== kind) return null;
             const summary: ChatSessionSummary = {
                 id: detail.id,
                 title: detail.title,
@@ -137,13 +147,15 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
                 updated_at: detail.updated_at,
                 message_count: detail.message_count,
                 preview: detail.preview,
+                kind: detail.kind,
+                design_system: detail.design_system,
             };
             setSessions((previous) => (previous.some((session) => session.id === id) ? previous : [...previous, summary]));
             return id;
         } catch {
             return null;
         }
-    }, [transport]);
+    }, [transport, kind]);
 
     const lookUp = useCallback(async (id: string) => (await find(id, sessionsRef.current)) !== null, [find]);
 
@@ -159,7 +171,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
             const choice = choiceRef.current;
             let listed: ChatSessionSummary[] = [];
             try {
-                listed = await transport.listSessions();
+                listed = await transport.listSessions(undefined, kind);
             } catch (cause) {
                 if (cancelled) return;
                 setError(cause instanceof Error ? cause.message : String(cause));
@@ -194,7 +206,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
         return () => {
             cancelled = true;
         };
-    }, [enabled, create, transport, firstWanted, find, notFound]);
+    }, [enabled, create, transport, firstWanted, find, notFound, kind]);
 
     const select = useCallback((id: string) => {
         choiceRef.current += 1;
@@ -267,6 +279,10 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
         );
     }, []);
 
+    const noteSession = useCallback((session: ChatSessionSummary) => {
+        setSessions((previous) => previous.map((item) => (item.id === session.id ? session : item)));
+    }, []);
+
     // Deleting the last conversation leaves nothing to type into.
     useEffect(() => {
         if (!enabled || !ready || activeId || sessions.length > 0) return;
@@ -287,5 +303,6 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
         lookUp,
         refresh,
         noteTitle,
+        noteSession,
     };
 };

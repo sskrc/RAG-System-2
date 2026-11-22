@@ -22,6 +22,8 @@ import { useChatTransport } from './chatTransport';
 import { ChatSessionIdContext, useAttachmentUrls, type AttachmentUrl } from './attachmentUrls';
 import ZoomableImage from './ui/ZoomableImage';
 import SimulationCard from './SimulationCard';
+import SimulationOnCanvas from './SimulationOnCanvas';
+import { OpenOnCanvasContext } from './chatWorkspace';
 import BrowserScreenCard from './BrowserScreenCard';
 import { BrowserOpenButton } from './BrowserOpenButton';
 import { browserScreenOfTrace } from './browserScreens';
@@ -175,6 +177,8 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
     const readOnly = useChatReadOnly();
     const pictures = useChatPictures();
     const { tools, jobs: followsJobs } = useChatHost();
+    // On the design page a page goes to the canvas, not into a card that runs it here.
+    const openOnCanvas = useContext(OpenOnCanvasContext);
     const [failedSearchSrcs, setFailedSearchSrcs] = useState<Set<string>>(() => new Set());
     const markSearchImageFailed = useCallback((src: string) => {
         setFailedSearchSrcs((prev) => {
@@ -673,7 +677,9 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                         <div className={styles.toolProgressLine}>{trace.progress}</div>
                     )}
                     {renderCodeFigures(trace)}
-                    {trace.simulation && <SimulationCard simulation={trace.simulation} />}
+                    {trace.simulation && (openOnCanvas
+                        ? <SimulationOnCanvas simulation={trace.simulation} onOpen={openOnCanvas} />
+                        : <SimulationCard simulation={trace.simulation} />)}
                     {(() => {
                         const browserScreen = browserScreenOfTrace(trace);
                         return browserScreen?.screenshot_id ? <BrowserScreenCard screen={browserScreen} /> : null;

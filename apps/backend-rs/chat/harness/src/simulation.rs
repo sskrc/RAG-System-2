@@ -75,6 +75,26 @@ pub fn update_simulation_tool_definition() -> ToolDef {
     )
 }
 
+/// The page's file name: its title, so a design saved into a folder is found
+/// by what it is (design-workspace-2026-11-23.md D4). What a file name cannot
+/// hold becomes `-`.
+fn page_file_name(title: &str) -> String {
+    let cleaned: String = title
+        .chars()
+        .map(|ch| if ch.is_control() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || ch.is_whitespace() { '-' } else { ch })
+        .collect();
+    let mut name = String::new();
+    for part in cleaned.split('-').filter(|part| !part.is_empty()) {
+        if !name.is_empty() {
+            name.push('-');
+        }
+        name.push_str(part);
+    }
+    let name: String = name.chars().take(64).collect();
+    let name = name.trim_start_matches('.');
+    if name.is_empty() { "simulation.html".to_string() } else { format!("{name}.html") }
+}
+
 pub async fn save_simulation_page(
     state: &ChatContext,
     call: &ToolCall,
@@ -96,7 +116,7 @@ pub async fn save_simulation_page(
     };
     let attachment_id = state
         .chat_files
-        .append(&turn.assistant_message_id, None, "document", "simulation.html", "text/html", html.len() as i64)
+        .append(&turn.assistant_message_id, None, "document", &page_file_name(title), "text/html", html.len() as i64)
         .map_err(|error| {
             tracing::warn!(%error, "create_simulation: recording the page failed");
             ToolError::final_error("シミュレーションを保存できませんでした")
@@ -241,6 +261,13 @@ mod tests {
         let id = event["simulation"]["id"].as_str().unwrap();
         assert_eq!(chat.files.made(), 1);
         assert_eq!(chat.files.bytes_of("s1", id).as_deref(), Some(html.as_bytes()), "the page is filed under its id");
+    }
+
+    #[test]
+    fn a_page_is_filed_under_its_title() {
+        assert_eq!(page_file_name("料金 の LP / v2"), "料金-の-LP-v2.html");
+        assert_eq!(page_file_name("..\u{0}"), "simulation.html");
+        assert_eq!(page_file_name(&"あ".repeat(100)).chars().count(), 64 + ".html".len());
     }
 
     #[tokio::test]

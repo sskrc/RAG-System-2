@@ -167,8 +167,8 @@ describe('a dialog drawn through ChatPortal, open from the first render', () => 
 
 const transport = (): ChatTransport => unsupportedTransport({
     listSessions: async () => [],
-    createSession: async () => ({ id: 's1', title: '', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null, created_at: 1, updated_at: 1, message_count: 0, preview: null }),
-    fetchSession: async () => ({ id: 's1', title: '', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null, created_at: 1, updated_at: 1, message_count: 0, preview: null, messages: [], has_more: false }),
+    createSession: async () => ({ id: 's1', title: '', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null, created_at: 1, updated_at: 1, message_count: 0, preview: null, kind: 'chat', design_system: null }),
+    fetchSession: async () => ({ id: 's1', title: '', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null, created_at: 1, updated_at: 1, message_count: 0, preview: null, kind: 'chat', design_system: null, messages: [], has_more: false }),
     getPreferences: async () => ({ custom_instructions: '', enabled: true, max_chars: 2000, prompt_section: '' }),
     fetchStatus: async () => ({ status: 'online', voice_input: false, speech_output: false, dialogue: false, models: { chat: { provider: 'x', model: 'x', available: [] } } }),
 });

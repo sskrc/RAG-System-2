@@ -135,7 +135,7 @@ const serveBytes = (buf, type, request) => {
 const summaryOf = (id, title, extra = {}) => ({
   id, title, title_overridden: false, model_id: null, pinned: false,
   last_prompt_tokens: null, last_context_length: null,
-  created_at: T, updated_at: T + 600, message_count: 2, preview: null, ...extra,
+  created_at: T, updated_at: T + 600, message_count: 2, preview: null, kind: 'chat', design_system: null, ...extra,
 });
 
 /**

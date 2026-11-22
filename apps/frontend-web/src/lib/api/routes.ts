@@ -173,6 +173,11 @@ export const routes = {
     aiChatSessionStream: fs('ai/chat/sessions/:session_id/stream', 'GET'),
     /** `?q=&limit=`: the caller's conversations that mention every word. */
     aiChatSearch: fs('ai/chat/search', 'GET'),
+    /** The design page's design systems: the app's and the caller's own (design-workspace-2026-11-23.md D3). */
+    aiChatDesignSystems: fs('ai/chat/design-systems', 'GET', 'POST'),
+    aiChatDesignSystem: fs('ai/chat/design-systems/:id', 'PUT', 'DELETE'),
+    /** `{design_system}`: which one a design conversation is made with; answers the conversation. */
+    aiChatSessionDesignSystem: fs('ai/chat/sessions/:session_id/design-system', 'PUT'),
     /** The caller's own instructions to the chat (`ChatPreferences`). */
     aiChatPreferences: fs('ai/chat/preferences', 'GET', 'PUT'),
     /** A file of a conversation, read through the conversation (`?preview=1`: a lighter picture); another conversation's id is not found (chat-file-isolation-2026-11-20.md). */

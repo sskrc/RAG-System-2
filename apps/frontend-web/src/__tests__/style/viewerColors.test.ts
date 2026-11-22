@@ -57,6 +57,9 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     // The chat's mini player: the spectrum bars take a hue from the frequency they show.
     'chat/MiniAudioPlayer.tsx': "the hue of each spectrum bar is its frequency",
 
+    // The design page's canvas: a web page is drawn on white paper, as a browser draws one, under the design's own colors.
+    'components/Design/DesignCanvas.tsx': 'the white paper a web page is drawn on, under the design\'s own colors',
+
     // Boards, chips and schematics: a layer palette IS the drawing.
     [VIEWERS + 'Specialized/ic/kicadPcb.ts']: 'KiCad copper, mask and silkscreen layers',
     [VIEWERS + 'Specialized/ic/kicadDraw.ts']: 'KiCad layer palette',
