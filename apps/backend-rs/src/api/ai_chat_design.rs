@@ -1,7 +1,7 @@
-//! The design page's design systems (design-workspace-2026-11-23.md D3):
+//! The canvas's design systems (design-workspace-2026-11-23.md D3):
 //! `GET`/`POST /api/fs/ai/chat/design-systems`, `PUT`/`DELETE …/:id`, and
-//! `PUT /api/fs/ai/chat/sessions/:id/design-system`, which one a design
-//! conversation is made with. The uid comes from [`AuthUid`] only: a user reads
+//! `PUT /api/fs/ai/chat/sessions/:id/design-system`, which one a
+//! conversation's designs are made with. The uid comes from [`AuthUid`] only: a user reads
 //! and writes their own, and picks among the app's and their own.
 
 use crate::ai_chat::design::{builtin_body, builtin_systems, save_canvas_version, CanvasMade, CanvasRefusal, BUILTIN_PREFIX};
@@ -157,7 +157,6 @@ pub async fn save_design_version(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stores::ai_chat_store::SessionKind;
     use axum::body::to_bytes;
 
     async fn body(response: axum::response::Response) -> (StatusCode, serde_json::Value) {
@@ -191,7 +190,7 @@ mod tests {
     #[tokio::test]
     async fn a_conversation_takes_only_a_system_its_owner_may_use() {
         let state = crate::api::test_support::test_state();
-        let session = state.ai_chat_store.create_session_of(1000, None, None, SessionKind::Design).unwrap();
+        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
         let theirs = state.ai_chat_store.create_design_system(1001, "他人", "本文").unwrap().unwrap();
         let pick = |id: Option<&str>| Json(SessionDesignSystem { design_system: id.map(str::to_string) });
         for id in ["builtin:missing", theirs.id.as_str()] {

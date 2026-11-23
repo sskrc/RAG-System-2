@@ -3,7 +3,7 @@
 //! the model; the next turn is told which version is the newest.
 
 use crate::ai_chat::ServerChat;
-use crate::stores::ai_chat_store::{CanvasLineRefused, MessageRole, SessionKind};
+use crate::stores::ai_chat_store::{CanvasLineRefused, MessageRole};
 use ai_host_contract::chat_files::ChatFiles;
 use serde_json::{json, Value};
 
@@ -38,7 +38,7 @@ pub(crate) enum CanvasRefusal {
     Failed,
 }
 
-/// Files `html` as a new version of `source` in the user's design conversation; the
+/// Files `html` as a new version of `source` in the user's conversation; the
 /// line's `simulation` (what the screen draws: id, title, size, source).
 pub(crate) async fn save_canvas_version(
     state: &ServerChat,
@@ -50,10 +50,7 @@ pub(crate) async fn save_canvas_version(
     made: CanvasMade,
 ) -> Result<Value, CanvasRefusal> {
     let store = &state.app.ai_chat_store;
-    let conversation = store.get_session(session, uid).map_err(|_| CanvasRefusal::Failed)?.ok_or(CanvasRefusal::NotFound("Chat session not found"))?;
-    if conversation.kind != SessionKind::Design {
-        return Err(CanvasRefusal::BadRequest("not a design conversation".to_string()));
-    }
+    store.get_session(session, uid).map_err(|_| CanvasRefusal::Failed)?.ok_or(CanvasRefusal::NotFound("Chat session not found"))?;
     if html.trim().is_empty() {
         return Err(CanvasRefusal::BadRequest("html is empty".to_string()));
     }
@@ -92,7 +89,7 @@ pub(crate) async fn save_canvas_version(
     Ok(simulation)
 }
 
-/// For a design conversation's next turn: the newest version, when the user made
+/// For a conversation's next turn: the newest version, when the user made
 /// it on the canvas (the model has not seen it).
 pub(crate) fn canvas_note(state: &ServerChat, session: &str) -> Option<String> {
     let messages = state.app.ai_chat_store.list_messages(session).ok()?;
@@ -122,10 +119,10 @@ mod tests {
 
     const UID: u32 = 1000;
 
-    /// A design conversation whose model made one page; its id.
+    /// A conversation whose model made one page; its id.
     async fn design_with_page(state: &ServerChat) -> (String, String) {
         let store = &state.app.ai_chat_store;
-        let session = store.create_session_of(UID, None, None, SessionKind::Design).unwrap().id;
+        let session = store.create_session(UID, None, None).unwrap().id;
         store.append_message(&session, UID, MessageRole::User, "LP", None, MessageStatus::Complete, false).unwrap();
         let (answer, _) = store.append_message(&session, UID, MessageRole::Assistant, "作りました", None, MessageStatus::Complete, false).unwrap();
         let page = state.chat_files.append(&answer, None, "document", "LP.html", "text/html", 10).unwrap();
@@ -157,7 +154,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_a_design_of_the_users_design_conversation_takes_a_version() {
+    async fn only_a_design_of_the_users_conversation_takes_a_version() {
         let (state, _pool) = crate::api::test_support::test_chat_with_pool();
         let (session, page) = design_with_page(&state).await;
         let refused = |result: Result<Value, CanvasRefusal>| format!("{:?}", result.unwrap_err());
@@ -165,8 +162,9 @@ mod tests {
         assert!(refused(save_canvas_version(&state, UID, &session, "file_missing", "<p>x</p>", None, CanvasMade::Edit).await).contains("NotFound"));
         let big = "a".repeat(ai_harness::SIMULATION_MAX_BYTES + 1);
         assert!(refused(save_canvas_version(&state, UID, &session, &page, &big, None, CanvasMade::Edit).await).contains("TooLarge"));
-        let chat = state.app.ai_chat_store.create_session(UID, None, None).unwrap().id;
-        assert!(refused(save_canvas_version(&state, UID, &chat, &page, "<p>x</p>", None, CanvasMade::Edit).await).contains("BadRequest"));
+        // Another conversation's page is not found in this one.
+        let other = state.app.ai_chat_store.create_session(UID, None, None).unwrap().id;
+        assert!(refused(save_canvas_version(&state, UID, &other, &page, "<p>x</p>", None, CanvasMade::Edit).await).contains("NotFound"));
         // A turn writing the conversation: the line would land inside its answer.
         state.app.ai_chat_store.append_message(&session, UID, MessageRole::Assistant, "", None, MessageStatus::Streaming, false).unwrap();
         assert!(refused(save_canvas_version(&state, UID, &session, &page, "<p>x</p>", None, CanvasMade::Tweaks).await).contains("TurnRunning"));

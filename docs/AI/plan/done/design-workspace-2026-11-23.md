@@ -1,6 +1,6 @@
 # デザインの頁 (Claude Design のような作業場) を作る (2026-11-23)
 
-事実は [design-workspace-2026-11-23.md](../../research/open/design-workspace-2026-11-23.md) (research)。残りは [design-workspace-remaining-2026-11-23.md](../open/design-workspace-remaining-2026-11-23.md)。
+事実は [design-workspace-2026-11-23.md](../../research/done/design-workspace-2026-11-23.md) (research)。残りは [design-workspace-remaining-2026-11-23.md](design-workspace-remaining-2026-11-23.md)。
 参考は Claude Design (Anthropic Labs) と open-design (nexu-io/open-design、Apache-2.0)。open-design の文は写さない。考え方 (DESIGN.md の節・方向性・つまみ・講評の軸) を借りて、文は自分で書く。
 
 ## 決めたこと

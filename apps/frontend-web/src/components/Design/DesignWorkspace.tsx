@@ -61,7 +61,7 @@ const download = (title: string, html: string) => {
  * the user asks; the source; saving; comments on the elements; and the
  * design system the conversation is made with.
  */
-const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, messages, loading, send, notify, onSessionChanged, compact, focus, reload }) => {
+const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, messages, loading, send, notify, onSessionChanged, compact, focus, reload, onClose }) => {
     const { t } = useTranslation();
     const designs = useMemo(() => collectDesigns(messages), [messages]);
     const [chosenDesign, setChosenDesign] = useState<string | null>(null);
@@ -187,10 +187,19 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
     const systemPicker = sessionId && (
         <DesignSystemPicker sessionId={sessionId} chosen={session?.design_system ?? null} onChanged={onSessionChanged} notify={notify} />
     );
+    const closeButton = (
+        <button type="button" className={controls.iconButton} aria-label={t('design.close')} title={t('design.close')} onClick={onClose}>
+            <X size={15} />
+        </button>
+    );
 
     if (!design || !version) {
         return (
             <section className={`${controls.glass} ${styles.workspace}`} aria-label={t('design.canvas')}>
+                <div className={styles.toolbar}>
+                    <span className={styles.spacer} />
+                    {closeButton}
+                </div>
                 <div className={styles.empty}>
                     <h3 className={styles.emptyTitle}>{t('design.empty.title')}</h3>
                     <p className={styles.emptyNote}>{t('design.empty.note')}</p>
@@ -386,6 +395,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
                 </span>
                 <span className={styles.spacer} />
                 {systemPicker}
+                {closeButton}
             </div>
 
             {commenting && <p className={styles.hint} role="status">{t('design.commentHint')}</p>}

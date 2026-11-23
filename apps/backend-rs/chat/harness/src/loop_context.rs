@@ -86,6 +86,9 @@ pub struct AppPrompt {
     /// Words that stand for the app's own in a tool's guide lines (`{name}` is
     /// replaced by the text), as the list of models of a conversion.
     pub substitutions: Vec<(String, String)>,
+    /// The app's lines under a tool's own guide, by the tool's name
+    /// (`AppRules::tool_guides`): read where the tool's guide is.
+    pub tool_guides: std::collections::BTreeMap<String, Vec<String>>,
     /// What a model is told of the app's own check before a change under full
     /// access: how it finds out what it is about to change (ends with `、`).
     pub check_before_change: String,
@@ -106,6 +109,7 @@ impl Default for AppPrompt {
             cautions: Vec::new(),
             child_rules: Vec::new(),
             substitutions: Vec::new(),
+            tool_guides: std::collections::BTreeMap::new(),
             check_before_change: "削除・上書き・移動の前に、読むツールで対象を確かめ、".to_string(),
             filed_sound_hint: String::new(),
             filed_image_hint: String::new(),

@@ -203,7 +203,6 @@
             "photos": "写真",
             "logs": "操作ログ",
             "chat": "AI チャット",
-            "design": "デザイン",
             "settings": "設定"
         },
         "userMenu": {
@@ -3429,9 +3428,8 @@
         "subtitle": "有効なキーは画面の状態で切り替わります（プレビュー中はプレビューのキーが優先）。"
     },
     "design": {
-        "title": "デザイン",
-        "new": "新しいデザイン",
         "canvas": "キャンバス",
+        "close": "キャンバスを閉じる",
         "untitled": "無題のデザイン",
         "designChoice": "デザインを選ぶ",
         "versionChoice": "版を選ぶ",

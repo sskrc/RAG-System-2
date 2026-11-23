@@ -1,5 +1,5 @@
 //! Each user's own design systems (`ai_chat_design_systems`), and which one a
-//! design conversation is made with (`ai_chat_sessions.design_system`)
+//! conversation's designs are made with (`ai_chat_sessions.design_system`)
 //! (design-workspace-2026-11-23.md D3). The ones the app ships are not rows:
 //! they are `ai_chat::design`'s, named `builtin:<slug>`.
 
@@ -146,7 +146,6 @@ impl AiChatStore {
 
 #[cfg(test)]
 mod tests {
-    use super::super::SessionKind;
     use super::*;
     use crate::stores::db::Database;
     use std::sync::Arc;
@@ -185,14 +184,9 @@ mod tests {
     }
 
     #[test]
-    fn a_design_conversation_keeps_its_system_until_the_system_goes() {
+    fn a_conversation_keeps_its_system_until_the_system_goes() {
         let store = store();
-        let design = store.create_session_of(1000, None, None, SessionKind::Design).unwrap();
-        let chat = store.create_session(1000, None, None).unwrap();
-        assert_eq!(design.kind, SessionKind::Design);
-        assert_eq!(chat.kind, SessionKind::Chat);
-        let listed: Vec<String> = store.list_sessions(1000, SessionKind::Design, 50, 0).unwrap().into_iter().map(|session| session.id).collect();
-        assert_eq!(listed, vec![design.id.clone()], "each page lists its own kind");
+        let design = store.create_session(1000, None, None).unwrap();
         let system = store.create_design_system(1000, "名", "本文").unwrap().unwrap();
         assert!(store.set_session_design_system(&design.id, 1000, Some(&system.id)).unwrap());
         assert!(!store.set_session_design_system(&design.id, 1001, Some("builtin:neutral")).unwrap(), "only the owner's");

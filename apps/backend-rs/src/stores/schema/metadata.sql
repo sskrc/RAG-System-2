@@ -888,11 +888,8 @@ CREATE TABLE ai_chat_sessions (
     -- Never cleared, since editing a message does not unread what was read
     -- (security-review-2026-10-10.md SD-65).
     has_read            INTEGER NOT NULL DEFAULT 0,
-    -- What the conversation is for: 'chat', or 'design' (the design page's,
-    -- design-workspace-2026-11-23.md D2). Set when it is made; each page lists
-    -- its own kind.
-    kind                TEXT    NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'design')),
-    -- The design system a design conversation is made with: 'builtin:<slug>'
+    -- The design system the conversation's designs are made with (picked on
+    -- the canvas, chat-design-memory-schedule-2026-11-23.md): 'builtin:<slug>'
     -- (one the app ships) or the id of a row of ai_chat_design_systems. Not a
     -- foreign key, since a built-in one has no row: a removed system of the
     -- user's leaves the conversation without one (the turn finds none).
@@ -900,7 +897,7 @@ CREATE TABLE ai_chat_sessions (
     CHECK (length(title) <= 200)
 );
 CREATE INDEX idx_ai_chat_sessions_owner
-    ON ai_chat_sessions(owner_uid, kind, pinned DESC, updated_at DESC, id);
+    ON ai_chat_sessions(owner_uid, pinned DESC, updated_at DESC, id);
 
 -- One turn's worth of one side of the conversation.
 --

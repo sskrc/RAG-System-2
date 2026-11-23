@@ -1,4 +1,4 @@
-//! The versions of a design the user made on the design page's canvas (a
+//! The versions of a design the user made on the canvas beside the chat (a
 //! direct edit, the tweak controls' values), kept in the conversation as a
 //! line of their own (design-workspace-2026-11-23.md D6): an assistant row the
 //! model did not write, holding the page as its attachment and a trace line

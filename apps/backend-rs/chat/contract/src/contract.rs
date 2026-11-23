@@ -277,6 +277,13 @@ pub struct AppRules {
     /// Lines in the prompt of a task's child.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub child_rules: Vec<String>,
+    /// Lines the app puts under a tool's own guide, by the tool's name: the
+    /// model reads them only where it reads the tool's guide (the prompt of a
+    /// turn that has the tool loaded, and `tool_search`'s answer that loads a
+    /// deferred one), so a turn that never uses the tool does not carry them
+    /// (chat-design-memory-schedule-2026-11-23.md).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub tool_guides: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl AppRules {
@@ -287,7 +294,12 @@ impl AppRules {
     /// Whether it is within the limits a request may carry.
     pub fn within_limits(&self) -> bool {
         let fits = |lines: &[String]| lines.len() <= Self::MAX_LINES && lines.iter().all(|line| line.chars().count() <= Self::MAX_LINE_CHARS);
-        fits(&self.rules) && fits(&self.cautions) && fits(&self.child_rules) && self.identity.as_ref().is_none_or(|identity| identity.chars().count() <= Self::MAX_LINE_CHARS)
+        fits(&self.rules)
+            && fits(&self.cautions)
+            && fits(&self.child_rules)
+            && self.tool_guides.len() <= Self::MAX_LINES
+            && self.tool_guides.iter().all(|(name, lines)| name.chars().count() <= 128 && fits(lines))
+            && self.identity.as_ref().is_none_or(|identity| identity.chars().count() <= Self::MAX_LINE_CHARS)
     }
 }
 

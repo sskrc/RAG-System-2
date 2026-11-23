@@ -180,7 +180,7 @@ RAG のコレクションに入っているベクトルは 1 つのモデルの�
 - 利用者の添付の上限は `AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES`・`AI_CHAT_FILES_MAX_BYTES_PER_USER` ほか ([AI_Chat.md](AI_Chat.md))。
 - 設定 `ai_tool_policy` (env `AI_TOOL_POLICY`) は、チャットが出すツールを提供元・ツールごとに切ります。エンジンのツール (Web 検索・MCP・コード実行など) の有無は、`ai_chat_*` の設定 (管理者の設定画面の「チャット」の節) が決めます。
 - 声の入力 (マイク) は、AI-Router の Whisper と読み上げの両方が使えるときだけ出ます。
-- **デザインの頁** (`/design`): 会話の 1 種類 (`kind = design`) で、左にチャット、右にキャンバスです。モデルは画面の試作・LP・スライドなどを 1 つの HTML として作り、キャンバスはスクリプトを抜いた写しを描きます。要素へのコメント・文字の直接の編集・つまみ・デザインシステム (同梱 4 つと自分のもの)・PDF (印刷)・フォルダへの保存があります。仕組みは [chat-harness.md](chat-harness.md) の「デザインの頁」、記録は [design-workspace-2026-11-23.md](AI/prs/design-workspace-2026-11-23.md) です。
+- **キャンバス** (チャットの頁の右): どの会話でも、モデルは画面の試作・LP・スライドなどを 1 つの HTML として作り、キャンバスはスクリプトを抜いた写しを描きます。要素へのコメント・文字の直接の編集・つまみ・デザインシステム (同梱 4 つと自分のもの)・PDF (印刷)・フォルダへの保存があります。仕組みは [chat-harness.md](chat-harness.md) の「キャンバス」、記録は [design-workspace-2026-11-23.md](AI/prs/design-workspace-2026-11-23.md) と [chat-design-memory-schedule-2026-11-23.md](AI/prs/chat-design-memory-schedule-2026-11-23.md) です。
 
 ## AI バックエンドの設定画面
 

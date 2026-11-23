@@ -203,7 +203,6 @@
             "photos": "Photos",
             "logs": "Action Logs",
             "chat": "AI Chat",
-            "design": "Design",
             "settings": "Settings"
         },
         "userMenu": {
@@ -3429,9 +3428,8 @@
         "subtitle": "Which keys are live depends on what is on screen -- an open preview takes precedence over the file list."
     },
     "design": {
-        "title": "Design",
-        "new": "New design",
         "canvas": "Canvas",
+        "close": "Close the canvas",
         "untitled": "Untitled design",
         "designChoice": "Choose a design",
         "versionChoice": "Choose a version",

@@ -203,15 +203,13 @@ pub fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -> Value
 }
 
 /// A tool's lines for the model (`ToolSpec::guide`), with the app's own words
-/// put in (`AppPrompt::substitutions`).
+/// put in (`AppPrompt::substitutions`), and the app's own lines for the tool
+/// after them (`AppPrompt::tool_guides`).
 pub fn tool_guide_lines(spec: &ToolSpec, app: &AppPrompt) -> Vec<String> {
-    let guide = spec.guide;
-    if guide.is_empty() {
-        return Vec::new();
-    }
-    guide
+    spec.guide
         .iter()
         .map(|line| app.substitutions.iter().fold(line.to_string(), |line, (word, text)| line.replace(word.as_str(), text)))
+        .chain(app.tool_guides.get(spec.name).into_iter().flatten().cloned())
         .collect()
 }
 
@@ -709,6 +707,21 @@ mod tests {
         let without = system_prompt(&ToolSet::from_offered(defs(&["run_code"]), index), Language::Ja, &approval, None);
         assert!(!without.contains("3 手順以上かかる依頼では最初に todo_write で"), "{without}");
         assert!(without.contains("write_file, edit_file_replace, edit_file_lines, delete_file"), "the tools that ask first: {without}");
+    }
+
+    /// The app's lines for a tool come after the tool's own guide, and only for
+    /// that tool (chat-design-memory-schedule-2026-11-23.md I1).
+    #[test]
+    fn the_apps_lines_for_a_tool_follow_its_guide() {
+        let app = AppPrompt {
+            tool_guides: std::collections::BTreeMap::from([("create_simulation".to_string(), vec!["アプリの決まり".to_string()])]),
+            ..AppPrompt::default()
+        };
+        let made = tool_guide_lines(&Tool::named("create_simulation").unwrap().spec(), &app);
+        assert!(made.len() >= 2 && made.last().map(String::as_str) == Some("アプリの決まり"), "{made:?}");
+        assert!(made[0].starts_with("create_simulation は"), "the tool's own first: {made:?}");
+        let other = tool_guide_lines(&Tool::named("todo_write").unwrap().spec(), &app);
+        assert!(!other.iter().any(|line| line == "アプリの決まり"), "{other:?}");
     }
 
     /// D: the user's instructions come after the security lines and before

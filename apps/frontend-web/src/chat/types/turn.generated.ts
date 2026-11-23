@@ -248,7 +248,15 @@ cautions: Array<string>,
 /**
  * Lines in the prompt of a task's child.
  */
-child_rules: Array<string>, };
+child_rules: Array<string>, 
+/**
+ * Lines the app puts under a tool's own guide, by the tool's name: the
+ * model reads them only where it reads the tool's guide (the prompt of a
+ * turn that has the tool loaded, and `tool_search`'s answer that loads a
+ * deferred one), so a turn that never uses the tool does not carry them
+ * (chat-design-memory-schedule-2026-11-23.md).
+ */
+tool_guides?: { [key in string]?: Array<string> }, };
 
 export type Input = { text?: string, 
 /**

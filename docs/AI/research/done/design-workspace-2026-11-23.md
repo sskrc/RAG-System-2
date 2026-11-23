@@ -1,7 +1,7 @@
 # デザインの機能: open-design と Claude Design、いまのチャットにあるもの (2026-11-23)
 
 利用者の依頼: 「https://github.com/nexu-io/open-design を参考に、Claude Design のようなデザインの機能を作る」。
-この文書は事実だけを書く。どう作るかは [design-workspace-2026-11-23.md](../../plan/done/design-workspace-2026-11-23.md) (plan)。残り (dev の実機) は [design-workspace-remaining-2026-11-23.md](../../plan/open/design-workspace-remaining-2026-11-23.md)。
+この文書は事実だけを書く。どう作るかは [design-workspace-2026-11-23.md](../../plan/done/design-workspace-2026-11-23.md) (plan)。残り (dev の実機) は [design-workspace-remaining-2026-11-23.md](../../plan/done/design-workspace-remaining-2026-11-23.md)。
 
 ## 1. 参考にするもの
 

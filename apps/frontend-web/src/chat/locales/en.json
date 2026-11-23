@@ -455,6 +455,11 @@
             "openHintFrame": "The browser opens inside the chat.",
             "insecure": "This page is not on a secure connection (http), so the browser cannot run. Open it over https or on localhost."
         },
+        "canvas": {
+            "toggle": "Open or close the canvas",
+            "button": "Canvas",
+            "buttonCount": "Canvas ({{count}})"
+        },
         "browserPanel": {
             "title": "Browser screen",
             "button": "Browser",

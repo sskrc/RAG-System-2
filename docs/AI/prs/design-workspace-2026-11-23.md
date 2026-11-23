@@ -1,6 +1,6 @@
 # デザインの頁 (Claude Design のような作業場) (2026-11-23)
 
-方針は [design-workspace-2026-11-23.md](../plan/done/design-workspace-2026-11-23.md)、調査は [design-workspace-2026-11-23.md](../research/open/design-workspace-2026-11-23.md)。段ごとに足していく。
+方針は [design-workspace-2026-11-23.md](../plan/done/design-workspace-2026-11-23.md)、調査は [design-workspace-2026-11-23.md](../research/done/design-workspace-2026-11-23.md)。段ごとに足していく。
 
 ## D1 版の系統
 
@@ -64,3 +64,14 @@
 - vitest: 全体 3884 本のうち 3 本が落ちる。どれもこの変更のものでない: `iframeSandbox.test.ts` は `chat/BrowserPanel.tsx:148` (11-21 の変更)、`voxParser`・`kicadPcbLayers` は負荷の下の時間の試験 (単独なら通る)。
 - e2e: `design.mjs` 4 本が通る。チャットの `chat.mjs` は 23 本中 11 本が落ちるが、変更の前の版 (`c2fd292c`) でも同じ 11 本が落ちる (名前で比べて同じ)。
 - 本物のモデルのターンと dev の実機は、まだ (remaining)。
+
+## dev・demo に入れた (2026-11-23、`edd37af1`)
+
+利用者の OK (「dev と demo に入れて実機で確かめて」) を受けて入れた。
+
+- **DB は消さずに、変わった表だけ組み直した。** 判断待ちでは「`metadata.db` を消して作り直す」と書いたが、変わったのは `ai_chat_sessions` (`kind`・`design_system`・索引)、`shares` (`chat_session_id`。11-22 の共有リンク `a5d8f540` の分で、まだ入っていなかった)、新しい表 `ai_chat_design_systems` の 3 つだけだった。使い捨ての道具 (リポジトリには置かない) で、`ensure_schema` と同じ比べ方 (注釈を除き空白をならした DDL) で差を出し、違う表は名前を替えて新しく作り、共通の列を写して古い表を消し、索引を作り直した (`foreign_keys=OFF`・`legacy_alter_table=ON`、1 つのトランザクション)。先に DB の写しで試し、本物はサービスを止めて `sqlite3.backup` で `metadata.db.bak-design-2026-11-23` に退避してから当てた。
+  - dev: 会話 201 件・`shares` 0 件がそのまま。demo: 会話 3 件。どちらも差 0・`foreign_key_check` 0・`integrity_check` ok・新しいバイナリは `SchemaMismatch` なしで起動。
+- **dev**: HEAD の `git archive` (`apps/backend-rs`・`deploy`・`setup/constants.json`・`scripts/build-info.sh`) を `clean-src` に入れ替え、`rag-dev-build` で `cargo build --release --locked --workspace --bins` (2 分 57 秒)。バイナリに `edd37af1` が入っていること、`rag-backend`・`rag-index-worker` が active なことを確かめた。dev はログインが要るので、画面は dev では開いていない (同じコードの demo で見た)。
+- **demo**: `./async-setup.sh rag-demo.toml`。`/system/version` が `edd37af1`・`dirty: false`。
+  - **つまずき**: 1 回目はホストのメモリが尽き、カーネルの OOM が利用者の `code-tunnel` を落とした (systemd がすぐ起こし直した)。`/tmp` (メモリ上) にほかの会話の作業物が約 12 GB あり、swap も埋まっていた。2・3 回目は demo に一時 8 GiB の枠を付けたが、バックエンドと画面のビルドが同時に走って画面の方 (Node) が枠の中で落ちた (ホストは無事)。画面だけをセットアップと同じ手順 (`NODE_OPTIONS=--max-old-space-size=6144 pnpm build`・束と印を書く) でコンテナの中で単独に作り、4 回目のセットアップは「画面は最新」で飛ばして通った。枠は元 (なし) に戻した。demo は 11:10 から 11:28 ごろまで止まっていた。
+  - セットアップが 2 つのビルドを同時に流すため、メモリの枠のあるコンテナでは画面のビルドが落ちうる。これは直していない。

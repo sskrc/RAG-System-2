@@ -46,8 +46,8 @@ PRAGMA foreign_key_check;
 
 | 項目 | 状態 |
 | --- | --- |
-| 1 dev に入れる | |
-| 1 demo に入れる | |
+| 1 dev に入れる | ✅ 2026-11-23 `edd37af1` (デザインの頁と一緒)。`shares` は上の手順でなく、変わった表を `metadata.sql` の形に組み直す使い捨ての道具で作り直した (行は 0 件でそのまま・`ensure_schema` と同じ比べ方で差 0・外部キーの違反 0)。記録は `design-workspace-2026-11-23.md` (prs) |
+| 1 demo に入れる | ✅ 2026-11-23 同じ (`/system/version` が `edd37af1`・`dirty: false`) |
 | 2 dev で通す | |
 | 3 共有に要る権利 (利用者の決め) | |
 | 3 `sources` を含めるか (利用者の決め) | |

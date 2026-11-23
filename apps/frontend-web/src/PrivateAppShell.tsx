@@ -18,7 +18,6 @@ const FileExplorer = lazy(() => import('./components/FileExplorer/FileExplorer')
 const PhotoExplorer = lazy(() => import('./components/Photos/PhotoExplorer'));
 const LogViewer = lazy(() => import('./components/LogViewer/LogViewer'));
 const ChatInterface = lazy(() => import('./components/RagSystemChat/RagSystemChat'));
-const DesignPage = lazy(() => import('./components/Design/DesignPage'));
 const Settings = lazy(() => import('./components/Settings/Settings'));
 const SetupWizard = lazy(() => import('./components/SetupWizard'));
 const BackendOffline = lazy(() => import('./components/BackendOffline'));
@@ -140,7 +139,6 @@ const AppContent = () => {
     explorer: () => <FileExplorer {...commonProps} />,
     photos: () => <PhotoExplorer {...commonProps} />,
     chat: () => <ChatInterface {...commonProps} followsAddress />,
-    design: () => <DesignPage {...commonProps} />,
     dashboard: () => <Dashboard {...commonProps} />,
     logs: () => <LogViewer {...commonProps} />,
     settings: () => <Settings onConfigChange={refreshConfig} {...commonProps} />,

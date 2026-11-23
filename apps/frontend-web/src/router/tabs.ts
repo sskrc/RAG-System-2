@@ -1,4 +1,4 @@
-import { FolderTree, Images, LayoutDashboard, MessageSquare, Palette, ScrollText, Settings, type LucideIcon } from 'lucide-react';
+import { FolderTree, Images, LayoutDashboard, MessageSquare, ScrollText, Settings, type LucideIcon } from 'lucide-react';
 import { navigate, useLocationValue } from './history';
 
 /**
@@ -10,7 +10,7 @@ import { navigate, useLocationValue } from './history';
  * kept its URL for some pages and was put back to the explorer for others.
  */
 
-export type TabId = 'explorer' | 'photos' | 'chat' | 'design' | 'dashboard' | 'logs' | 'settings';
+export type TabId = 'explorer' | 'photos' | 'chat' | 'dashboard' | 'logs' | 'settings';
 
 /** What decides which pages someone can open. */
 export interface TabAccess {
@@ -32,8 +32,6 @@ export const TABS: readonly TabRoute[] = [
     { id: 'explorer', group: 'top', icon: FolderTree, labelKey: 'sidebar.menu.explorer', available: () => true },
     { id: 'photos', group: 'top', icon: Images, labelKey: 'sidebar.menu.photos', available: (access) => access.photosEnabled },
     { id: 'chat', group: 'top', icon: MessageSquare, labelKey: 'sidebar.menu.chat', available: (access) => access.aiEnabled },
-    // A design made with the chat on a canvas (design-workspace-2026-11-23.md D4).
-    { id: 'design', group: 'top', icon: Palette, labelKey: 'sidebar.menu.design', available: (access) => access.aiEnabled },
     { id: 'dashboard', group: 'bottom', icon: LayoutDashboard, labelKey: 'sidebar.menu.dashboard', available: (access) => access.isAdmin },
     { id: 'logs', group: 'bottom', icon: ScrollText, labelKey: 'sidebar.menu.logs', available: (access) => access.isAdmin },
     { id: 'settings', group: 'bottom', icon: Settings, labelKey: 'sidebar.menu.settings', available: () => true },

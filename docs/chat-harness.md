@@ -264,11 +264,12 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 - **`design_system` (`DESIGN.md`)**: ターン要求 `TurnBody.design_system` にデザインシステム仕様（カラー・タイポグラフィ・余白規約）を渡すと、`<design_system>` ブロックとしてシステムプロンプトへ安全に注入されます。
 - **スライド・PDF 出力**: `create_simulation` で 16:9 の HTML スライドデッキを生成できるほか、`run_code` 内の `matplotlib.backends.backend_pdf.PdfPages` を使って複数ページの PDF 資料を `chat:<id>` ファイルとして生成・ダウンロードできます。
 
-### デザインの頁
+### キャンバス (チャットの横のデザイン)
 
-画面の頁 `/design` は、デザインの会話 (`ai_chat_sessions.kind = 'design'`) を左の列に、その会話のページ (`create_simulation`/`update_simulation`) を右のキャンバスに置きます (design-workspace-2026-11-23.md)。
+チャットの頁は、会話のページ (`create_simulation`/`update_simulation`) を右のキャンバスに描きます (design-workspace-2026-11-23.md、chat-design-memory-schedule-2026-11-23.md I1・I2)。会話の種類は無く、どの会話でも作品を作れます。キャンバスは閉じているのが既定で、見出しの「キャンバス」・ページの行の「キャンバスで見る」・見ているターンが新しいページを作ったとき (広い画面だけ) に開きます。開いている間は、会話は細い列に、会話の一覧は引き出しになります。横のチャット (Ctrl+L) にはキャンバスが無く、ページはカードのままです。
 
-- デザインの会話のターンは、`app_rules` にデザインの決まり (`ai_chat/design/mod.rs`) を足し、会話が選んだデザインシステムの本文を `design_system` に入れます。同梱は 4 つ、利用者は自分のものを `ai_chat_design_systems` に 50 まで持てます。
+- デザインの決まり (`ai_chat/design/mod.rs` の `tool_guides`) は、アプリの決まりの `tool_guides` で `create_simulation`・`update_simulation` の案内の後ろに付きます。モデルはその道具を読んだとき (`tool_search` の答え、読んだ後のターンのシステムプロンプト) だけこれを読むので、作品を作らないターンは重くなりません。
+- 会話が選んだデザインシステム (`ai_chat_sessions.design_system`) の本文を、どのターンにも `design_system` で入れます。同梱は 4 つ、利用者は自分のものを `ai_chat_design_systems` に 50 まで持てます。選ぶのはキャンバスです。
 - キャンバスは、ページを**スクリプトを抜いた写し**で、`sandbox="allow-same-origin"` だけの枠に描きます。写しは DOMPurify と offline の CSP で何も読み込まず、どこへも行きません。アプリのスクリプトが枠の文書に触れて、要素へのコメントの印を付けます。モデルのスクリプトは、利用者が「スクリプトを動かす」を押したときだけ、上の 2 重の枠で動きます。
 - 会話の列では、ページの行は「キャンバスで見る」だけになり、会話の中では動かしません。
 - 利用者はキャンバスで、文字だけの要素を直接書き換え、ページが宣言したつまみ (`<script type="application/json" id="design-tweaks">`) を動かせます。残すと、写しではなくモデルの書いたページに同じ変更を当て、`POST /api/fs/ai/chat/sessions/:id/designs` で新しい版にします (モデルを通さない)。

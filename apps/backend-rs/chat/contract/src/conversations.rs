@@ -70,36 +70,7 @@ impl MessageStatus {
     }
 }
 
-/// What a conversation is for: talk (`chat`), or a design made on the design
-/// page's canvas (`design`, design-workspace-2026-11-23.md D2). It is set when
-/// the conversation is made and never changes; each page lists its own.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(rename_all = "lowercase")]
-pub enum SessionKind {
-    #[default]
-    Chat,
-    Design,
-}
-
-impl SessionKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SessionKind::Chat => "chat",
-            SessionKind::Design => "design",
-        }
-    }
-
-    /// The kind a stored name says; an unknown one is a chat.
-    pub fn from_name(value: &str) -> Self {
-        match value {
-            "design" => SessionKind::Design,
-            _ => SessionKind::Chat,
-        }
-    }
-}
-
-/// A design system as the design page lists it (design-workspace-2026-11-23.md
+/// A design system as the canvas lists it (design-workspace-2026-11-23.md
 /// D3): one the app ships (`builtin`, its id `builtin:<slug>`), or one of the
 /// user's. The body is the DESIGN.md the turn is given.
 #[derive(Debug, Clone, Serialize)]
@@ -137,9 +108,9 @@ pub struct ChatSession {
     pub message_count: i64,
     /// First line of the newest visible message, for the list's subtitle.
     pub preview: Option<String>,
-    pub kind: SessionKind,
-    /// The design system a design conversation is made with (`builtin:<slug>`
-    /// or the id of one of the user's); none for a chat or a design without one.
+    /// The design system the conversation's designs are made with
+    /// (`builtin:<slug>` or the id of one of the user's), if one was picked
+    /// (chat-design-memory-schedule-2026-11-23.md).
     pub design_system: Option<String>,
 }
 

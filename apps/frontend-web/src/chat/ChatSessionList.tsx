@@ -17,7 +17,6 @@ import { useChatModalLayer } from './ui/modalLayer';
 import ChatInstructionsDialog from './ChatInstructionsDialog';
 import { useChatTransport } from './chatTransport';
 import type { ChatSearchHit, ChatSessionSummary } from './chatSessionsApi';
-import type { SessionKind } from './types/chatApi.generated';
 import { controls } from './chatControls';
 import styles from './ChatSessionList.module.css';
 import { chatHover } from './chatHover';
@@ -40,10 +39,6 @@ interface ChatSessionListProps {
     /** Called once the user has confirmed in the dialog this list owns, or
         straight away on Shift+click. */
     onDelete: (id: string) => void;
-    /** The page's kind: a search finds only its conversations (design-workspace-2026-11-23.md D2). */
-    kind?: SessionKind;
-    /** What the new-conversation button says, in place of the chat's. */
-    newConversationLabel?: string;
 }
 
 const ChatSessionList: React.FC<ChatSessionListProps> = ({
@@ -57,8 +52,6 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     onRename,
     onTogglePin,
     onDelete,
-    kind = 'chat',
-    newConversationLabel,
 }) => {
     const { t } = useTranslation();
     const transport = useChatTransport();
@@ -103,7 +96,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
 
     const searching = searchQuery.trim().length > 0;
     // Only the answer to what is in the box now; an older one is not shown.
-    const hits = searching && searchResult?.query === searchQuery.trim() ? searchResult.hits.filter((hit) => (hit.kind ?? 'chat') === kind) : null;
+    const hits = searching && searchResult?.query === searchQuery.trim() ? searchResult.hits : null;
 
     useEffect(() => {
         if (renamingId) renameInputRef.current?.focus();
@@ -143,7 +136,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                 <div className={styles.sessionsHeader}>
                     <button type="button" className={`${styles.newButton} ${chatHover.newSession}`} onClick={onNew}>
                         <Plus size={16} />
-                        <span>{newConversationLabel ?? t('chat.sessions.new')}</span>
+                        <span>{t('chat.sessions.new')}</span>
                     </button>
                     <button
                         type="button"

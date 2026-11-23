@@ -49,14 +49,14 @@ const told = async <T>(call: () => Promise<T>): Promise<T> => {
 const EVENT_STREAM = 'text/event-stream';
 
 export const ragChatTransport: ChatTransport = {
-    listSessions: (limit = 100, kind = 'chat') => told(async (): Promise<ChatSessionSummary[]> => {
-        const response = await apiClient.get(apiUrl(routes.aiChatSessions, { query: { limit, kind } }));
+    listSessions: (limit = 100) => told(async (): Promise<ChatSessionSummary[]> => {
+        const response = await apiClient.get(apiUrl(routes.aiChatSessions, { query: { limit } }));
         const sessions = response.data?.sessions;
         return Array.isArray(sessions) ? sessions : [];
     }),
 
-    createSession: (modelId, kind = 'chat') => told(async (): Promise<ChatSessionSummary> => {
-        const response = await apiClient.post(apiUrl(routes.aiChatSessions), { model_id: modelId || null, kind });
+    createSession: (modelId) => told(async (): Promise<ChatSessionSummary> => {
+        const response = await apiClient.post(apiUrl(routes.aiChatSessions), { model_id: modelId || null });
         return response.data;
     }),
 

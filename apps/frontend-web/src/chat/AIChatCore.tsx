@@ -1,4 +1,4 @@
-import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MessageBoundary } from './MessageBoundary';
 import { useIsCompact } from './ui/viewport';
@@ -43,7 +43,7 @@ import { controls } from './chatControls';
 import styles from './AIChatCore.module.css';
 import { scope } from './chatScope';
 import { OpenOnCanvasContext, type ChatWorkspace } from './chatWorkspace';
-import type { SessionKind } from './types/chatApi.generated';
+import { simulationPagesOf } from './simulationPages';
 
 export interface AIChatProps {
     onMenuClick?: () => void;
@@ -72,20 +72,15 @@ export interface AIChatProps {
      */
     onActiveSessionChange?: (id: string, how: 'chosen' | 'automatic') => void;
     /**
-     * Which conversations this chat lists and makes: `chat` (the default), or
-     * `design` for the design page's (design-workspace-2026-11-23.md D2).
-     */
-    kind?: SessionKind;
-    /**
-     * A work area the page puts beside the conversation (the design page's
-     * canvas): it takes the wide side, the conversation becomes a narrow
-     * column and its list a drawer. Above the conversation on a narrow screen.
+     * A work area the app puts beside the conversation (the app's canvas of
+     * the conversation's designs, chat-design-memory-schedule-2026-11-23.md I2).
+     * Closed at first; the header's button, a line of the thread, and a new
+     * page made by the turn the user is watching open it. Open, it takes the
+     * wide side, the conversation becomes a narrow column and its list a
+     * drawer; above the conversation on a narrow screen. With one, the
+     * thread's pages are lines that open it, not cards.
      */
     workspace?: ChatWorkspace;
-    /** The page's name in the header in place of the chat's. */
-    pageTitle?: string;
-    /** What the new-conversation buttons say, in place of the chat's. */
-    newConversationLabel?: string;
 }
 
 /**
@@ -109,7 +104,7 @@ const NoBackLayer = ({ onBack, children }: ChatBackLayerProps) => <>{children(on
  * a place, the jobs it follows) comes from the `ChatHost` it is mounted in
  * (chatHost.ts).
  */
-const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId, autoFocus, embedded, theme = DEFAULT_CHAT_THEME, repaintKey, openSessionId, onActiveSessionChange, kind = 'chat', workspace: Workspace, pageTitle, newConversationLabel }) => {
+const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId, autoFocus, embedded, theme = DEFAULT_CHAT_THEME, repaintKey, openSessionId, onActiveSessionChange, workspace: Workspace }) => {
     const { t } = useTranslation();
     // The chat's box, and the layer on `<body>` its dialogs are drawn on (chatLayer.ts).
     const box = useRef<HTMLDivElement>(null);
@@ -129,7 +124,6 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const sessions = useChatSessions(true, {
         wanted: openSessionId,
         onNotFound: () => composerNotice.show(t('chat.sessions.notFound')),
-        kind,
     });
     const [sessionsDrawerOpen, setSessionsDrawerOpen] = useState(false);
     const [shareOpen, setShareOpen] = useState(false);
@@ -150,6 +144,16 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const [browserPanelOpen, setBrowserPanelOpen] = useState(false);
     // The page of the thread the user asked to see on the work area.
     const [canvasFocus, setCanvasFocus] = useState<{ id: string; at: number } | null>(null);
+    // The work area (the canvas): closed at first.
+    const [workspaceOpen, setWorkspaceOpen] = useState(false);
+    const pageCount = useMemo(() => (Workspace ? simulationPagesOf(thread.messages).length : 0), [Workspace, thread.messages]);
+    // Adjusted while rendering: a page the turn being watched makes opens the area (a conversation
+    // read from the server does not). On a phone and in the side chat it waits for the header's button.
+    const [prevPageCount, setPrevPageCount] = useState(0);
+    if (pageCount !== prevPageCount) {
+        setPrevPageCount(pageCount);
+        if (pageCount > prevPageCount && thread.loading && !compactHeader) setWorkspaceOpen(true);
+    }
     const [browserPanelDismissed, setBrowserPanelDismissed] = useState(false);
     const [selectedBrowserStep, setSelectedBrowserStep] = useState<number | null>(null);
     // Adjusted while rendering (not in an effect): the panel opens when a screen arrives, closes when none is left.
@@ -264,6 +268,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         setPrevBrowserCount(0);
         browserFrame.close();
         setCanvasFocus(null);
+        setWorkspaceOpen(false);
+        setPrevPageCount(0);
     };
 
     /**
@@ -352,13 +358,18 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     // fallback the session list uses for a conversation with no title yet.
     const activeSession = sessions.sessions.find((session) => session.id === sessions.activeId) ?? null;
     const activeSessionTitle = activeSession?.title?.trim() || t('chat.sessions.untitled');
-    const openOnCanvas = useEventCallback((id: string) => setCanvasFocus({ id, at: Date.now() }));
+    const openOnCanvas = useEventCallback((id: string) => {
+        setCanvasFocus({ id, at: Date.now() });
+        setWorkspaceOpen(true);
+    });
+    const workspaceShown = Boolean(Workspace) && workspaceOpen && !inCall;
     /** What the page's work area says as the user (a comment on the canvas). */
     const sendFromWorkspace = useEventCallback((text: string) => {
         void thread.send({ text, attachments: [], onRefused: () => composerNotice.show(t('chat.errors.turnInProgress')) });
     });
-    const workspace = Workspace && !inCall ? (
+    const workspace = Workspace && workspaceShown ? (
         <div className={styles.workspace}>
+            <Suspense fallback={null}>
             <Workspace
                 sessionId={sessions.activeId}
                 session={activeSession}
@@ -370,7 +381,9 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                 compact={isMobile}
                 focus={canvasFocus}
                 reload={thread.reloadConversation}
+                onClose={() => setWorkspaceOpen(false)}
             />
+            </Suspense>
         </div>
     ) : null;
 
@@ -398,19 +411,18 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                             browserPanelOpen={browserPanelOpen || Boolean(liveBrowserUrl)}
                             onToggleBrowserPanel={toggleBrowserPanel}
                             onShare={ShareDialog && sessions.activeId ? () => setShareOpen(true) : undefined}
-                            pageTitle={pageTitle}
-                            newConversationLabel={newConversationLabel}
-                            listInDrawer={Boolean(Workspace)}
+                            listInDrawer={workspaceShown}
+                            canvasCount={Workspace ? pageCount : undefined}
+                            canvasOpen={workspaceShown}
+                            onToggleCanvas={Workspace && !inCall ? () => setWorkspaceOpen((open) => !open) : undefined}
                         />
 
-                        <div className={`${styles.withSessions}${embedded || Workspace ? ` ${styles.withSessionsEmbedded}` : ''}${Workspace ? ` ${styles.withWorkspace}` : ''}`}>
+                        <div className={`${styles.withSessions}${embedded || workspaceShown ? ` ${styles.withSessionsEmbedded}` : ''}${workspaceShown ? ` ${styles.withWorkspace}` : ''}`}>
                         <ChatSessionList
                             sessions={sessions.sessions}
                             activeId={sessions.activeId}
                             open={sessionsDrawerOpen}
-                            alwaysDrawer={embedded || Boolean(Workspace)}
-                            kind={kind}
-                            newConversationLabel={newConversationLabel}
+                            alwaysDrawer={embedded || workspaceShown}
                             onClose={() => setSessionsDrawerOpen(false)}
                             onSelect={handleSelectConversation}
                             onNew={handleNewConversation}
@@ -419,7 +431,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                             onDelete={handleDeleteConversation}
                         />
                         {isMobile && workspace}
-                        <div className={`${controls.glass} ${styles.conversationPanel}${Workspace ? ` ${styles.conversationBeside}` : ''}`}>
+                        <div className={`${controls.glass} ${styles.conversationPanel}${workspaceShown ? ` ${styles.conversationBeside}` : ''}`}>
                             {composer.dragActive && (
                                 <div
                                     className={styles.dropOverlay}

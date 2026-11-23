@@ -455,6 +455,11 @@
             "openHintFrame": "ブラウザは会話の中に開きます。",
             "insecure": "この画面は暗号化されていない接続 (http) なので、ブラウザは使えません。https か localhost で開いてください。"
         },
+        "canvas": {
+            "toggle": "キャンバスを開く/閉じる",
+            "button": "キャンバス",
+            "buttonCount": "キャンバス ({{count}})"
+        },
         "browserPanel": {
             "title": "ブラウザ画面",
             "button": "ブラウザ",

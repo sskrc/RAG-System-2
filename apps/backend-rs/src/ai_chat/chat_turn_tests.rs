@@ -121,38 +121,36 @@ async fn a_turn_is_asked_of_the_engine_and_what_it_hands_back_is_kept() {
     assert_eq!(line.started()[1].1["messages"], kept, "the calls and the thinking's signatures are sent back as they were");
 }
 
-/// A design conversation's turn is given the design rules and its design system;
-/// a chat's is given neither (design-workspace-2026-11-23.md D2, D3).
+/// Every turn carries the design lines under the design tools' guides, never
+/// among the rules; a conversation's design system goes with its turns once
+/// picked (chat-design-memory-schedule-2026-11-23.md I1).
 #[tokio::test]
-async fn a_design_conversation_is_asked_with_its_rules_and_its_design_system() {
+async fn a_conversation_is_asked_with_the_design_lines_under_the_tools_and_its_design_system() {
     let (line, state, chat) = fresh().await;
-    let design = state.app.ai_chat_store.create_session_of(BOB, None, None, crate::stores::ai_chat_store::SessionKind::Design).unwrap().id;
-    let rules_of = |body: &Value| body["app_prompt"]["rules"].as_array().unwrap().iter().any(|rule| rule.as_str().unwrap().contains("デザインの頁の会話"));
+    let in_rules = |body: &Value| body["app_prompt"]["rules"].as_array().unwrap().iter().any(|rule| rule.as_str().unwrap().contains("HTML の約束"));
+    let under_tools = |body: &Value| {
+        body["app_prompt"]["tool_guides"]["create_simulation"].as_array().is_some_and(|lines| lines.iter().any(|line| line.as_str().unwrap().contains("HTML の約束")))
+            && body["app_prompt"]["tool_guides"]["update_simulation"].as_array().is_some_and(|lines| !lines.is_empty())
+    };
 
     line.plan(vec![started(), ended("done", "はい", json!([]))]);
-    run_turn(&state, request(&chat, "こんにちは")).await;
+    run_turn(&state, request(&chat, "LP を作って")).await;
     let body = &line.started()[0].1;
-    assert!(!rules_of(body), "a chat takes no design rules");
-    assert!(body.get("design_system").is_none());
-
-    line.plan(vec![started(), ended("done", "はい", json!([]))]);
-    run_turn(&state, request(&design, "LP を作って")).await;
-    let body = &line.started()[1].1;
-    assert!(rules_of(body), "a design conversation takes them");
+    assert!(under_tools(body) && !in_rules(body), "{}", body["app_prompt"]);
     assert!(body.get("design_system").is_none(), "none picked: none sent");
 
-    state.app.ai_chat_store.set_session_design_system(&design, BOB, Some("builtin:night")).unwrap();
+    state.app.ai_chat_store.set_session_design_system(&chat, BOB, Some("builtin:night")).unwrap();
     line.plan(vec![started(), ended("done", "はい", json!([]))]);
-    run_turn(&state, request(&design, "直して")).await;
-    let body = &line.started()[2].1;
+    run_turn(&state, request(&chat, "直して")).await;
+    let body = &line.started()[1].1;
     assert!(body["design_system"].as_str().unwrap().starts_with("# ナイトテック"), "the system's DESIGN.md: {}", body["design_system"]);
 
     // One of another user's, written in the row by hand, is not read.
     let theirs = state.app.ai_chat_store.create_design_system(BOB + 1, "他人", "# 他人の").unwrap().unwrap();
-    state.app.ai_chat_store.set_session_design_system(&design, BOB, Some(&theirs.id)).unwrap();
+    state.app.ai_chat_store.set_session_design_system(&chat, BOB, Some(&theirs.id)).unwrap();
     line.plan(vec![started(), ended("done", "はい", json!([]))]);
-    run_turn(&state, request(&design, "もう一度")).await;
-    assert!(line.started()[3].1.get("design_system").is_none());
+    run_turn(&state, request(&chat, "もう一度")).await;
+    assert!(line.started()[2].1.get("design_system").is_none());
 }
 
 /// The app's tools answer the engine's `host_tool_call`: the answer goes back to

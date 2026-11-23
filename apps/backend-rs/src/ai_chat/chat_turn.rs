@@ -26,7 +26,6 @@ use super::chat_cards::{keep, CardRecord, HostRef};
 use super::chat_line::{chat_line, chat_trouble};
 use super::chat_screen::{builtin_operation, own_operation, question_operation, CardSeen, Ledger};
 use super::runtime::SessionAlive;
-use crate::stores::ai_chat_store::SessionKind;
 use super::*;
 use super::turns::engine::{ChatLine as UserLine, TurnEvent, TurnStream};
 use ai_contract::call::ContextUsage;
@@ -65,6 +64,9 @@ fn model_to_ask(state: &ServerChat, capabilities: Option<&ai_host_contract::capa
 /// own rules, above the user's instructions.
 pub(super) fn app_rules(offered: &[HostToolSpec]) -> AppRules {
     let mut rules = base_rules();
+    // How a design is made, under the design tools' own guides: only a turn
+    // that loads them reads it (chat-design-memory-schedule-2026-11-23.md I1).
+    rules.tool_guides = super::design::tool_guides();
     for tool in FileTool::ALL {
         let facts = tool.facts();
         if offered.iter().any(|offer| offer.name == facts.name) {
@@ -79,7 +81,7 @@ pub(super) fn app_rules(offered: &[HostToolSpec]) -> AppRules {
     rules
 }
 
-/// The DESIGN.md a design conversation names: one the app ships, or one of the
+/// The DESIGN.md a conversation names: one the app ships, or one of the
 /// user's (another user's, or one removed, is none).
 pub(super) fn design_system_body(state: &ServerChat, uid: u32, id: &str) -> Option<String> {
     if let Some(body) = super::design::builtin_body(id) {
@@ -109,6 +111,7 @@ pub(super) fn base_rules() -> AppRules {
             "ファイル引数には必ず / から始まる仮想パスを使い、内部 ID は使わないでください。".to_string(),
             "ファイル本文の字句を探すときは grep_files、意味で探すときは search_rag、大きいファイルは read_file の start_line / end_line で範囲を読んでください。".to_string(),
         ],
+        ..AppRules::default()
     }
 }
 
@@ -646,10 +649,8 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     }
     let (selected_parent_path, selected_note) = selected_folder(&state, uid, &request);
     let files_note = session_id.as_deref().and_then(|session| super::chat_files::recent_note(&state, uid, session, &attachment_ids));
-    // A version the user made on the design page's canvas, which the model has not seen.
-    let canvas_note = session_id.as_deref().filter(|session| {
-        state.app.ai_chat_store.get_session(session, uid).ok().flatten().is_some_and(|conversation| conversation.kind == SessionKind::Design)
-    }).and_then(|session| super::design::canvas_note(&state, session));
+    // A version the user made on the canvas, which the model has not seen.
+    let canvas_note = session_id.as_deref().and_then(|session| super::design::canvas_note(&state, session));
     let notes: Vec<String> = [selected_note, files_note, canvas_note].into_iter().flatten().collect();
     // The chat server puts the user's words under its own label (`ユーザー依頼:`),
     // which the model reads as where they begin: a message of nothing but
@@ -672,18 +673,14 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     };
     let tools = FsHost::for_card(&state, uid).tools();
     let instructions = user_instructions(&state, uid);
-    // What the conversation is for is its row's, never the request's: a design
-    // conversation's turns take the design rules and its design system
-    // (design-workspace-2026-11-23.md D2, D3).
-    let conversation = session_id.as_deref().and_then(|session| state.app.ai_chat_store.get_session(session, uid).ok().flatten());
-    let mut app_prompt = app_rules(&tools);
-    let design_system = match conversation.as_ref().filter(|conversation| conversation.kind == SessionKind::Design) {
-        Some(conversation) => {
-            app_prompt.rules.extend(super::design::rules());
-            conversation.design_system.as_deref().and_then(|id| design_system_body(&state, uid, id))
-        }
-        None => None,
-    };
+    // The design system is the conversation's row's, never the request's
+    // (design-workspace-2026-11-23.md D3).
+    let app_prompt = app_rules(&tools);
+    let design_system = session_id
+        .as_deref()
+        .and_then(|session| state.app.ai_chat_store.get_session(session, uid).ok().flatten())
+        .and_then(|conversation| conversation.design_system)
+        .and_then(|id| design_system_body(&state, uid, &id));
     let approval = Approval::of(&request, settings.ai_chat_full_access_enabled, skips);
     let shape = TurnShape {
         model: &model,

@@ -1,6 +1,7 @@
 // node e2e/checks/design.mjs <label> [test ...]
-// The design page (design-workspace-2026-11-23.md D4, D4s, D5) on the mocked
-// API: its conversations, the canvas that draws a design without its scripts,
+// The canvas beside the chat (design-workspace-2026-11-23.md D4, D4s, D5;
+// chat-design-memory-schedule-2026-11-23.md I2) on the mocked API: it opens
+// from the chat's header, the canvas draws a design without its scripts,
 // what that copy may reach (nothing), and comments on its elements.
 import { launch, mockApi, evaluate, waitFor, sleep, shot, join, writeFileSync, mkdirSync } from '../lib.mjs';
 
@@ -34,7 +35,7 @@ section { padding: 40px; } p { background-image: image-set("https://x.example/im
 </body></html>`;
 
 const summary = { id: 'd-1', title: 'LP の試作', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null,
-  created_at: T, updated_at: T + 60, message_count: 3, preview: '2 つ目の版です', kind: 'design', design_system: 'builtin:neutral' };
+  created_at: T, updated_at: T + 60, message_count: 3, preview: '2 つ目の版です', design_system: 'builtin:neutral' };
 const trace = (id, title, source) => [{ type: 'tool_result', tool: source ? 'update_simulation' : 'create_simulation', call_id: `c-${id}`, step: 1, label: 'x', content: 'ok',
   simulation: { id, title, size: 1200, ...(source ? { source } : {}) } }];
 const message = (i, role, content, extra = {}) => ({ id: `d-1-m${i}`, seq: i, role, content, thinking_chars: 0, thinking_tail: null, tool_trace: null, sources: null,
@@ -52,14 +53,10 @@ const SYSTEMS = { systems: [
 const turns = [];
 const versions = [];
 let detailReads = 0;
-const listed = [];
 const routes = async (url, request) => {
   const p = url.pathname;
-  if (p === '/api/fs/ai/chat/sessions' && request.method === 'GET') {
-    listed.push(url.searchParams.get('kind'));
-    return json({ sessions: url.searchParams.get('kind') === 'design' ? [summary] : [] });
-  }
-  if (p === '/api/fs/ai/chat/sessions' && request.method === 'POST') return json({ ...summary, id: 'new', title: '', message_count: 0, preview: null, kind: JSON.parse(request.postData || '{}').kind ?? 'chat' }, 201);
+  if (p === '/api/fs/ai/chat/sessions' && request.method === 'GET') return json({ sessions: [summary] });
+  if (p === '/api/fs/ai/chat/sessions' && request.method === 'POST') return json({ ...summary, id: 'new', title: '', message_count: 0, preview: null }, 201);
   if (p === '/api/fs/ai/chat/sessions/d-1' && request.method === 'GET') { detailReads += 1; return json(detail); }
   if (p === '/api/fs/ai/chat/sessions/d-1/designs' && request.method === 'POST') {
     versions.push(JSON.parse(request.postData || '{}'));
@@ -91,9 +88,14 @@ const openDesign = async () => {
     if (m.method === 'Network.requestWillBeSent') urls.set(m.params.requestId, m.params.request.url);
     if (m.method === 'Network.loadingFailed' && (urls.get(m.params.requestId) || '').includes('x.example')) cdp.blocked.push(m.params.blockedReason || m.params.errorText);
   });
-  await cdp.send('Page.navigate', { url: `${APP}/design/d-1` });
+  await cdp.send('Page.navigate', { url: `${APP}/chat/d-1` });
+  // The conversation opens with the canvas closed: its pages are lines in the thread.
+  if (!(await waitFor(cdp, `[...document.querySelectorAll('[data-row-key] button')].some((b) => b.textContent.trim() === 'キャンバスで見る')`, 40000))) throw new Error('thread not drawn');
+  const closedAtFirst = await evaluate(cdp, `!${FRAME}`);
+  await jsClick(cdp, byLabel('キャンバスを開く/閉じる'));
   if (!(await waitFor(cdp, `!!${FRAME_DOC}?.querySelector('h1')`, 40000))) throw new Error('canvas not drawn');
   await sleep(600);
+  cdp.closedAtFirst = closedAtFirst;
   return { cdp, log };
 };
 
@@ -159,18 +161,21 @@ const TESTS = {
       await evaluate(cdp, `(${FRAME}.contentWindow.print = () => { window.__printed = (window.__printed || 0) + 1; }, true)`);
       await jsClick(cdp, byLabel('PDF に書き出す (印刷)'));
       const printed = await waitFor(cdp, `window.__printed === 1`, 4000);
-      const newLabel = await evaluate(cdp, `!!${byLabel('新しいデザイン')}`);
+      const headerCount = await evaluate(cdp, `${byLabel('キャンバスを開く/閉じる')}.textContent.trim()`);
       // What reached the network (the mock refuses every address off the app: a request it saw got past the frame's policy).
       const outside = log.filter((line) => line.includes('x.example'));
       const asked = cdp.requests.map((r) => r.url).filter((url) => url.includes('x.example'));
       const refusedByPolicy = cdp.blocked.length === asked.length && cdp.blocked.every((reason) => reason === 'csp');
-      const listedDesign = listed.includes('design') && !listed.includes(null);
       await evaluate(cdp, `${FRAME_DOC}.querySelector('a').click()`);
       await sleep(500);
       const linkStayed = await evaluate(cdp, `${FRAME}.contentWindow.location.href`);
+      // The canvas closes by its own button, and the conversation takes the page again.
+      await jsClick(cdp, byLabel('キャンバスを閉じる'));
+      const closed = await waitFor(cdp, `!${FRAME}`, 4000);
       const ok = heading === '版 2 の見出し' && sandbox === 'allow-same-origin allow-modals' && copyClean && accent === 'rgb(37, 99, 235)' && versionShown
-        && refusedByPolicy && newLabel && picture && printed && stayed === 'about:srcdoc' && linkStayed === 'about:srcdoc' && ran === null && outside.length === 0 && listedDesign;
-      return { ok, detail: { heading, asked, blocked: cdp.blocked, refusedByPolicy, newLabel, picture, printed, sandbox, copyClean, accent, versionShown, stayed, linkStayed, ran, outside, listed } };
+        && refusedByPolicy && headerCount === 'キャンバス (2)' && picture && printed && stayed === 'about:srcdoc' && linkStayed === 'about:srcdoc' && ran === null && outside.length === 0
+        && cdp.closedAtFirst && closed;
+      return { ok, detail: { heading, asked, blocked: cdp.blocked, refusedByPolicy, headerCount, picture, printed, sandbox, copyClean, accent, versionShown, stayed, linkStayed, ran, outside, closedAtFirst: cdp.closedAtFirst, closed } };
     } finally { cdp.close(); }
   },
 

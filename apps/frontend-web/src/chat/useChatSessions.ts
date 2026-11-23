@@ -16,7 +16,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import useEventCallback from './ui/useEventCallback';
 import type { ChatSessionPatch, ChatSessionSummary } from './chatSessionsApi';
-import type { SessionKind } from './types/chatApi.generated';
 import { useChatTransport } from './chatTransport';
 
 export interface UseChatSessions {
@@ -50,15 +49,9 @@ export interface ChatSessionsOptions {
     wanted?: string | null;
     /** The conversation asked for is not the caller's, or not there. */
     onNotFound?: () => void;
-    /**
-     * Which conversations this mount lists, opens and makes (`chat` when absent):
-     * the design page's are `design` (design-workspace-2026-11-23.md D2). One of
-     * the other kind asked for by its address is not this mount's: not found.
-     */
-    kind?: SessionKind;
 }
 
-export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound, kind = 'chat' }: ChatSessionsOptions = {}): UseChatSessions => {
+export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }: ChatSessionsOptions = {}): UseChatSessions => {
     const transport = useChatTransport();
     // What the first load opens: the conversation asked for when the chat was mounted.
     const [firstWanted] = useState(wanted);
@@ -81,7 +74,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound, k
     const refresh = useCallback(async () => {
         const seq = ++loadSeqRef.current;
         try {
-            const listed = await transport.listSessions(undefined, kind);
+            const listed = await transport.listSessions();
             if (loadSeqRef.current !== seq) return;
             setSessions(listed);
             setError(null);
@@ -89,7 +82,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound, k
             if (loadSeqRef.current !== seq) return;
             setError(cause instanceof Error ? cause.message : String(cause));
         }
-    }, [transport, kind]);
+    }, [transport]);
 
     /**
      * Ask the server for a new conversation, one at a time: a double click on
@@ -100,7 +93,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound, k
     const create = useCallback((modelId?: string | null): Promise<string | null> => {
         creatingRef.current ??= (async () => {
             try {
-                const created = await transport.createSession(modelId ?? null, kind);
+                const created = await transport.createSession(modelId ?? null);
                 setSessions((previous) => [created, ...previous]);
                 return created.id;
             } catch (cause) {
@@ -111,7 +104,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound, k
             }
         })();
         return creatingRef.current;
-    }, [transport, kind]);
+    }, [transport]);
 
     const startNew = useCallback(async (modelId?: string | null) => {
         const choice = ++choiceRef.current;
@@ -134,7 +127,6 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound, k
         if (listed.some((session) => session.id === id)) return id;
         try {
             const detail = await transport.fetchSession(id);
-            if (detail.kind !== kind) return null;
             const summary: ChatSessionSummary = {
                 id: detail.id,
                 title: detail.title,
@@ -147,7 +139,6 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound, k
                 updated_at: detail.updated_at,
                 message_count: detail.message_count,
                 preview: detail.preview,
-                kind: detail.kind,
                 design_system: detail.design_system,
             };
             setSessions((previous) => (previous.some((session) => session.id === id) ? previous : [...previous, summary]));
@@ -155,7 +146,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound, k
         } catch {
             return null;
         }
-    }, [transport, kind]);
+    }, [transport]);
 
     const lookUp = useCallback(async (id: string) => (await find(id, sessionsRef.current)) !== null, [find]);
 
@@ -171,7 +162,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound, k
             const choice = choiceRef.current;
             let listed: ChatSessionSummary[] = [];
             try {
-                listed = await transport.listSessions(undefined, kind);
+                listed = await transport.listSessions();
             } catch (cause) {
                 if (cancelled) return;
                 setError(cause instanceof Error ? cause.message : String(cause));
@@ -206,7 +197,7 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound, k
         return () => {
             cancelled = true;
         };
-    }, [enabled, create, transport, firstWanted, find, notFound, kind]);
+    }, [enabled, create, transport, firstWanted, find, notFound]);
 
     const select = useCallback((id: string) => {
         choiceRef.current += 1;

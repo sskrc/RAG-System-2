@@ -55,6 +55,9 @@ pub fn app_prompt_with(rules: Option<&AppRules>) -> AppPrompt {
     prompt.rules.extend(rules.rules.iter().cloned());
     prompt.cautions.extend(rules.cautions.iter().cloned());
     prompt.child_rules.extend(rules.child_rules.iter().cloned());
+    for (tool, lines) in &rules.tool_guides {
+        prompt.tool_guides.entry(tool.clone()).or_default().extend(lines.iter().cloned());
+    }
     prompt
 }
 

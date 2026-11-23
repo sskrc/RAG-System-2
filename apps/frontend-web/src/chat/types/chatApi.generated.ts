@@ -125,14 +125,13 @@ export type ChatSession = { id: string, title: string, title_overridden: boolean
 /**
  * First line of the newest visible message, for the list's subtitle.
  */
-preview: string | null, kind: SessionKind, 
+preview: string | null, 
 /**
- * The design system a design conversation is made with (`builtin:<slug>`
- * or the id of one of the user's); none for a chat or a design without one.
+ * The design system the conversation's designs are made with
+ * (`builtin:<slug>` or the id of one of the user's), if one was picked
+ * (chat-design-memory-schedule-2026-11-23.md).
  */
 design_system: string | null, };
-
-export type SessionKind = "chat" | "design";
 
 export type DesignSystemRow = { id: string, name: string, 
 /**
@@ -184,10 +183,11 @@ has_more: boolean, id: string, title: string, title_overridden: boolean, model_i
 /**
  * First line of the newest visible message, for the list's subtitle.
  */
-preview: string | null, kind: SessionKind, 
+preview: string | null, 
 /**
- * The design system a design conversation is made with (`builtin:<slug>`
- * or the id of one of the user's); none for a chat or a design without one.
+ * The design system the conversation's designs are made with
+ * (`builtin:<slug>` or the id of one of the user's), if one was picked
+ * (chat-design-memory-schedule-2026-11-23.md).
  */
 design_system: string | null, };
 

@@ -334,7 +334,7 @@ function offlineRoutes() {
 
 const T1 = 1760320000;
 const nullTitleSession = { id: 's-null', title: null, title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null,
-  created_at: T1, updated_at: T1 + 600, message_count: 0, preview: null, kind: 'chat', design_system: null };
+  created_at: T1, updated_at: T1 + 600, message_count: 0, preview: null, design_system: null };
 function crashRoutes() {
   return async (url, request) => {
     const p = url.pathname;
