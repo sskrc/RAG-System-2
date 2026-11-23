@@ -786,6 +786,10 @@ pub(super) fn build_file_source(
     if let Some(ino) = ino {
         source["id"] = json!(ino.to_string());
     }
+    // The folder it is in, as the screen says it under the name (`place`).
+    if let Some((folder, _)) = path.rsplit_once('/') {
+        source["place"] = json!(if folder.is_empty() { "/" } else { folder });
+    }
     source
 }
 

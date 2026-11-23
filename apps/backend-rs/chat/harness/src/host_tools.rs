@@ -618,14 +618,29 @@ pub fn with_handed_files(state: &ChatContext, uid: u32, outcome: HostToolOutcome
 /// turn that answers the click, and goes to the screen and the trace), and the
 /// pictures the app shows the model beside it, as a call that was no card
 /// carries them (`done`).
-fn card_run(state: &ChatContext, uid: u32, host_id: &str, tool: &str, outcome: HostToolOutcome) -> Result<CardRun, ToolError> {
+fn card_run(state: &ChatContext, uid: u32, host_id: &str, tool: &str, sources: Sources, outcome: HostToolOutcome) -> Result<CardRun, ToolError> {
     let outcome = with_handed_files(state, uid, outcome);
     let images = approved_pictures(&outcome);
     let mut outcome = approved_outcome(host_id, tool, outcome)?;
     if let Some(context) = outcome.get("context").and_then(Value::as_str).map(read_context) {
         outcome["context"] = Value::String(context);
     }
-    Ok(CardRun { outcome, images })
+    Ok(CardRun { outcome: card_sources(outcome, sources), images })
+}
+
+/// A card's result with the sources its tool says are the answer's: those of a
+/// tool that says nothing are taken out, as the same call's are on a row that
+/// asks for no click (`should_merge_sources`). The result goes to the screen
+/// and to the turn that answers the click (`OperationRun::Executed`), which
+/// would otherwise list a folder's listing among what the answer rests on
+/// (chat-answer-sources-2026-11-24.md).
+pub fn card_sources(mut outcome: Value, sources: Sources) -> Value {
+    if sources.is_dropped() {
+        if let Some(fields) = outcome.as_object_mut() {
+            fields.remove("sources");
+        }
+    }
+    outcome
 }
 
 /// The card as the screen is shown it: without the mark that pins the
@@ -648,9 +663,9 @@ pub async fn execute_host_operation(state: &ChatContext, uid: u32, operation: &V
         return Err(ToolError::final_error(format!("{host_id} はつながっていません。もう一度頼んで、新しい確認待ち操作を作ってください")));
     };
     // The app may have taken the tool away since the card was made.
-    if !host.tools().iter().any(|spec| spec.name == tool) {
+    let Some(sources) = host.tools().iter().find(|spec| spec.name == tool).map(|spec| spec.sources) else {
         return Err(ToolError::final_error(format!("{tool} は {host_id} がもう出していません")));
-    }
+    };
     let call = HostToolCall {
         call_id: field_str(args, "call_id").unwrap_or("approved").to_string(),
         name: tool.to_string(),
@@ -661,7 +676,7 @@ pub async fn execute_host_operation(state: &ChatContext, uid: u32, operation: &V
     let outcome = tokio::time::timeout(HOST_CALL_TIMEOUT, host.call(call))
         .await
         .map_err(|_| ToolError::final_error(format!("{tool}: {host_id} が {} 秒以内に答えませんでした", HOST_CALL_TIMEOUT.as_secs())))?;
-    card_run(state, uid, host_id, tool, outcome)
+    card_run(state, uid, host_id, tool, sources, outcome)
 }
 
 /// An approved card of an app that runs in this process, run (`host_call`).
@@ -683,7 +698,8 @@ pub async fn execute_own_operation(state: &ChatContext, uid: u32, operation: &Va
         phase: HostPhase::Execute,
         operation_ref: field_str(call, "operation_ref").map(str::to_string),
     };
-    card_run(state, uid, host_id, tool, host.call(call).await)
+    let sources = state.own.index().sources(tool);
+    card_run(state, uid, host_id, tool, sources, host.call(call).await)
 }
 
 #[cfg(test)]
@@ -1434,6 +1450,24 @@ mod tests {
             } else {
                 assert!(outcome.ctx.sources.is_empty(), "{tool}: {:?}", outcome.ctx.sources);
                 assert!(event.get("sources").is_none_or(|sources| sources.as_array().is_some_and(Vec::is_empty)), "{event}");
+            }
+
+            // The same on a row that confirms reads: the call is a card, and what
+            // its click ran says the same of its sources, to the screen (the card's
+            // result) and to the answer (the turn that goes on from it).
+            let (base, _) = recording_model(vec![calls("c1", tool, json!({"folder": "/本棚"})), json!({"content": "2 冊あります"})]).await;
+            let state = state_of(&base, true, false);
+            let (_, hosts) = shelf();
+            let operation_id = carded(&state, &hosts).await;
+            let done = click_card(&state.context, 1000, &operation_id).await.unwrap();
+            let (_, outcome) = drive(&state.context, 1000, "row", turn_of(answered(&hosts, &operation_id))).await;
+            let path = json!("/本棚/吾輩は猫である.txt");
+            if kept {
+                assert_eq!(done["sources"][0]["path"], path, "{done}");
+                assert_eq!(outcome.ctx.sources.iter().map(|source| source["path"].clone()).collect::<Vec<_>>(), std::slice::from_ref(&path), "{tool}: carded");
+            } else {
+                assert!(done.get("sources").is_none(), "{tool}: {done}");
+                assert!(outcome.ctx.sources.is_empty(), "{tool}: carded: {:?}", outcome.ctx.sources);
             }
         }
     }

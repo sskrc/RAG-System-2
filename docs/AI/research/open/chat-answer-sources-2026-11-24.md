@@ -46,8 +46,16 @@
 
 `media_transcript`・`video_frames` はいまは `turns/media.rs` の道具で、結果に出典を入れていない (`sources: Vec::new()`)。
 
-承認のカードを通る読み取り (`confirm_reads` の行) は、承認すると「続くターンで実行」になる
-(`operation_result.deferred`)。実行はふつうの呼び出しとして Harness を通るので、同じ所で落ちる。
+承認のカードを通る読み取り (`confirm_reads` の行。dev の読み取りはこれ) は、承認すると「続くターンで実行」になる
+(`operation_result.deferred`)。続くターンでは Harness の `execute_host_operation` → `card_run` が道具を呼び、
+`approved_outcome` (契約) がカードの結果に `sources` を**無条件に**入れる。そのあとの道は 2 つで、どちらも上とは別の所:
+
+- 答え: 実行の記録 `OperationRun::Executed` は `context` と `images` しか持たず、`OperationFollowup` にも出典の欄が無い。
+  続くターンの `ctx.sources` は空から始まるので、残すべき道具の出典も答えに残らない。
+- 画面: カードの結果の `sources` は、道具の扱いを見ずに `useOperationApprovals` が答えに足す。行が直っても、
+  `list_files` などの出典がカード経由でだけ画面に並ぶ (保存はされないので、読み直すと消える)。
+
+(11-24 の最初の版では「同じ所で落ちる」と書いたが、試験で確かめると上のとおりだった。)
 
 ## 3. 出典の行の中身
 

@@ -441,7 +441,7 @@ pub async fn execute_read_tool_operation(
         "context": context,
         "sources": result.sources,
     });
-    Ok(CardRun { outcome, images: result.llm_images })
+    Ok(CardRun { outcome: super::host_tools::card_sources(outcome, state.own.index().sources(&tool)), images: result.llm_images })
 }
 
 /// The outcome as the model sees it: without the UI-only parts (`meta`

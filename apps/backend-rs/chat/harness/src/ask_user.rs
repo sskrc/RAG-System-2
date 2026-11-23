@@ -407,6 +407,7 @@ pub fn question_followup(
         answer_note: note,
         answered_questions: AnsweredQuestions::new(&questions, answered),
         records,
+        sources: Vec::new(),
     })
 }
 

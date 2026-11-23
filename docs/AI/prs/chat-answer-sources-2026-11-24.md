@@ -35,6 +35,22 @@ dev の DB では、assistant の 302 行すべてで `sources` が NULL だっ�
   開くとファイルごとに役と抜粋。名前を押すとアプリのビューア、横のボタンで一覧の中の場所。
   流れている間は出さない。チャットの言葉の番人 (`appWords.test.ts`) に合わせ、アプリの言葉は使わない。
 
+### カードの道 (後のコミット)
+
+- 読み取りを確かめる行では、読み取りがカードになり、承認すると続くターンで実行される。ここは上の判定を通らない。
+  `approved_outcome` がカードの結果に出典を無条件に入れ、実行の記録 (`OperationRun::Executed`) には出典の欄が無かった。
+  そのため、残す道具の出典は答えに残らず、残さない道具の出典はカード経由で画面に出ていた。
+- `card_sources` (Harness の `host_tools.rs`): カードを実行した所 (`card_run`・組み込みの読み取りのカード) で、
+  `Dropped` の道具の結果から出典を外す。アプリの道具の扱いは `host.tools()` の行、組み込みは `ToolIndex::sources`。
+- `OperationRun::Executed.sources`・`OperationFollowup.sources` を足した。続くターンの `ctx.sources` はそれから始める。
+- `build_file_source` の行に `place` (フォルダ) を足した (`open_original_file` の出典も同じ形で描く)。
+
+### 画面の見た目 (後のコミット)
+
+- トグルにブラウザの既定のボタンの枠と灰の地が残り、暗いテーマで字が沈んでいた。`quietAction` は色だけを
+  決めるので、`AnswerSources.module.css` の `.toggle` で外した。
+- e2e に `ch-sources` (閉じた形)・`ch-sources-open` (開いた形) を足し、明・暗で撮って確かめた。
+
 ## 試験
 
 - Harness: `an_apps_tool_says_whether_its_sources_are_the_answers` (直す前は落ちることを確かめた)。
@@ -44,6 +60,9 @@ dev の DB では、assistant の 302 行すべてで `sources` が NULL だっ�
   `the_sources_the_engine_hands_back_are_the_answers`。`cargo test -p fs --lib -- ai_chat::` 282 件。
 - 画面: `answerSources.test.tsx` (新規)・`chatStreamEvents.test.ts` (ヒットごとの重複の除き方に合わせた)。
   `src/chat/` 909 件、`src/components/RagSystemChat`・`src/__tests__` 244 件。tsc・eslint 0 件。
+- カードの道: `an_apps_tool_says_whether_its_sources_are_the_answers` を、読み取りを確かめる行でも回す
+  (直す前は、残す道具の出典が続くターンの答えに入らずに落ちた)。`cargo test --workspace --lib` はすべて通った
+  (fs 1,566 件・Harness 274 件・core 328 件ほか)。
 - clippy: 契約と Harness は 0 件。`fs` には、今回触っていないファイル (`turns/files.rs`・`turns/request.rs`・
   `context.rs`・`browser_host.rs`・`services/speech/wav.rs` ほか) の指摘がもとからあり、変えた 3 ファイルには無い。
 

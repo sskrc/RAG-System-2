@@ -234,6 +234,9 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
         tools: hosts.index(),
         has_read,
         answered_questions: followup.as_ref().map(|followup| followup.answered_questions.clone()).unwrap_or_default(),
+        // What the approved card read is the answer's, as the same call's result
+        // would have been on a row that asks for no click.
+        sources: followup.as_ref().map(|followup| followup.sources.clone()).unwrap_or_default(),
         ..Default::default()
     };
     let max_agent_steps = state.chat.deployment.agent_max_steps();
