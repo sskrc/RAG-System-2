@@ -61,7 +61,7 @@
 
 11-24 の進み:
 
-- dev のバックエンドを `012e9f7b` の `fs` に入れ替えた (コンテナの中の release ビルド、`rag-backend.service` を再起動)。
+- dev のバックエンドを `012e9f7b` の `fs` に入れ替え、カードの道を直した `2b377d5b` にもう一度入れ替えた (コンテナの中の release ビルド、`rag-backend.service` を再起動)。
   画面は Vite の dev サーバーが作業ツリーを読むので、そのまま入っている。
 - 画面は e2e の場面 `ch-sources`・`ch-sources-open` (API は模擬) で、明・暗の両方を撮って確かめた。
   ここで、トグルにブラウザの既定のボタンの枠と地が残っていたのを直した (`quietAction` は色だけを決める)。
