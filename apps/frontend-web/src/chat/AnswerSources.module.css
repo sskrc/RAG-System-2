@@ -15,11 +15,16 @@
   min-width: 0;
 }
 
+/* `quietAction` gives the colours only: the button's own box is taken off here. */
 .toggle {
   display: inline-flex;
   align-items: center;
   gap: var(--chat-x-space-2);
   flex-shrink: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
 }
 
 .title {
