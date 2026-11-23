@@ -1097,10 +1097,6 @@ CREATE TABLE ai_chat_engine_files_held (
 );
 INSERT INTO ai_chat_engine_files_held (one, bytes) VALUES (1, 0);
 
--- What each user asks of the chat in every conversation (tone, format,
--- what to assume), put into the system prompt below the rules
--- (chat-features-2026-10-22.md D). Server-side so it follows the user to
--- every device. No row = none.
 -- A user's own design systems (DESIGN.md), for the design page
 -- (design-workspace-2026-11-23.md D3). The body is given to a design
 -- conversation's turns as its <design_system>, whose limit is the CHECK's.
@@ -1116,6 +1112,10 @@ CREATE TABLE ai_chat_design_systems (
 );
 CREATE INDEX idx_ai_chat_design_systems_owner ON ai_chat_design_systems(owner_uid, updated_at DESC);
 
+-- What each user asks of the chat in every conversation (tone, format,
+-- what to assume), put into the system prompt below the rules
+-- (chat-features-2026-10-22.md D). Server-side so it follows the user to
+-- every device. No row = none.
 CREATE TABLE ai_chat_user_preferences (
     uid                 INTEGER PRIMARY KEY,
     custom_instructions TEXT    NOT NULL,

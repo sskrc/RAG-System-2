@@ -56,6 +56,7 @@
 - **残せなかった版の行を戻す**: `save_canvas_version` で添付の行か中身の書き込みが失敗したら、足した空の行を消す (`remove_canvas_line`)。
 - **端末への保存は画像を入れた写し**: `chat:<id>` は会話の外では読めないため。フォルダへの保存は元のページのまま (remaining に書いた)。
 - `lib.rs` のチャットのファイルの一覧に `design` を足した (番人 `every_file_of_the_chat_has_a_place`)。
+- `metadata.sql` の `ai_chat_design_systems` を、`ai_chat_user_preferences` の注釈とその表の間に挟んでいた。注釈の下に表を戻し、デザインシステムの表はその前に置いた (DDL は変わらない)。
 
 ## 確かめ (全体)
 
