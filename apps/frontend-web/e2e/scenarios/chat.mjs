@@ -135,7 +135,7 @@ const serveBytes = (buf, type, request) => {
 const summaryOf = (id, title, extra = {}) => ({
   id, title, title_overridden: false, model_id: null, pinned: false,
   last_prompt_tokens: null, last_context_length: null,
-  created_at: T, updated_at: T + 600, message_count: 2, preview: null, design_system: null, unread: false, ...extra,
+  created_at: T, updated_at: T + 600, message_count: 2, preview: null, unread: false, ...extra,
 });
 
 /**
@@ -548,8 +548,6 @@ const designConversation = conversation('c-design', '見学会の案内', [
 ]);
 const designRoutes = (base, file = 'design-a4.html') => async (url, request) => {
   if (/\/attachments\/att-design-a4(-v2)?$/.test(url.pathname)) return { body: sample(file), contentType: 'text/html; charset=utf-8' };
-  // The design systems the picker lists (api/ai_chat_design.rs): none of the user's.
-  if (url.pathname === '/api/fs/ai/chat/design-systems') return json({ systems: [], max_chars: 16000 });
   return base(url, request);
 };
 
@@ -770,6 +768,9 @@ export const chatScenarios = {
       await must(cdp, `document.querySelector('[role=group][aria-label="版を選ぶ"]')?.textContent.includes('版 2 / 2')`, 'the versions stepped');
       await must(cdp, `!!document.querySelector('[data-paper="pages"]') && !document.querySelector('[role=group][aria-label="表示の幅"]')`, 'paper, no screen widths',
         15000, `[document.querySelector('[data-paper]')?.dataset.paper, [...document.querySelectorAll('[role=group]')].map((g) => g.getAttribute('aria-label'))]`);
+      // The stage scrolls through both sheets; the frame is as tall as they are and does not scroll itself (R2).
+      await must(cdp, `(() => { const stage = document.querySelector('[data-paper="pages"]'); const f = document.querySelector('iframe[title="見学会のご案内"]'); const d = f.contentDocument.documentElement; return stage.scrollHeight > stage.clientHeight + 400 && parseFloat(f.style.height) > 2 * 1123 && d.scrollHeight <= d.clientHeight + 1; })()`, 'the stage scrolls, the frame does not',
+        8000, `(() => { const stage = document.querySelector('[data-paper]'); const f = document.querySelector('iframe[title="見学会のご案内"]'); const d = f.contentDocument.documentElement; return [stage.scrollHeight, stage.clientHeight, f.style.height, d.scrollHeight, d.clientHeight]; })()`);
       const inside = `(() => { const shell = document.querySelector('[class*=composerShell]'); const bar = document.querySelector('[class*=composerBar]'); const last = bar && bar.lastElementChild; if (!shell || !last) return false; const s = shell.getBoundingClientRect(), b = last.getBoundingClientRect(); return b.right <= s.right + 0.5 && b.bottom <= s.bottom + 0.5; })()`;
       await must(cdp, inside, 'the send button inside the box', 5000, `(() => { const s = document.querySelector('[class*=composerShell]').getBoundingClientRect(); const b = document.querySelector('[class*=composerBar]').lastElementChild.getBoundingClientRect(); return { shell: [s.right, s.bottom, s.width], button: [b.right, b.bottom] }; })()`);
       await sleep(500);

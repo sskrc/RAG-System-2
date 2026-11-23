@@ -349,7 +349,6 @@ impl Run {
             previous: Vec::new(),
             window,
             instructions: body.instructions.clone(),
-            design_system: body.design_system.clone(),
             memory: body.memory.clone(),
             files_note: files.earlier_note(),
             has_read,

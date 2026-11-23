@@ -176,10 +176,6 @@ export const routes = {
     /** `?q=&limit=`: the caller's conversations that mention every word. */
     aiChatSearch: fs('ai/chat/search', 'GET'),
     /** The canvas's design systems: the app's and the caller's own (design-workspace-2026-11-23.md D3). */
-    aiChatDesignSystems: fs('ai/chat/design-systems', 'GET', 'POST'),
-    aiChatDesignSystem: fs('ai/chat/design-systems/:id', 'PUT', 'DELETE'),
-    /** `{design_system}`: which one the conversation's designs are made with; answers the conversation. */
-    aiChatSessionDesignSystem: fs('ai/chat/sessions/:session_id/design-system', 'PUT'),
     /** `{source, html, title?, made}`: a version the user made on the canvas, kept without the model. */
     aiChatSessionDesigns: fs('ai/chat/sessions/:session_id/designs', 'POST'),
     /** The caller's schedules (`ChatSchedules`); `POST` a `ChatScheduleInput` (chat-design-memory-schedule-2026-11-23.md S1). Each answers the list. */

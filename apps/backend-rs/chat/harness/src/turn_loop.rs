@@ -71,8 +71,6 @@ pub struct TurnInput<'a> {
     pub window: Option<u64>,
     /// The user's own instructions to the model.
     pub instructions: Option<String>,
-    /// Optional design system specification (`DESIGN.md` / tokens).
-    pub design_system: Option<String>,
     /// What the app remembers of the user, one note a line (`<user_memory>`,
     /// chat-design-memory-schedule-2026-11-23.md M1).
     pub memory: Option<String>,
@@ -161,7 +159,6 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
         previous,
         window,
         instructions,
-        design_system,
         memory,
         files_note,
         has_read,
@@ -183,7 +180,7 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
     let tools_enabled = !tool_schema.is_empty();
     let mut messages = Vec::new();
     let system_content = if tools_enabled {
-        system_prompt_with_design(&tools, language, approval, instructions.as_deref(), design_system.as_deref(), memory.as_deref())
+        system_prompt_with_memory(&tools, language, approval, instructions.as_deref(), memory.as_deref())
     } else {
         direct_system_prompt(&state.own.prompt(), language, instructions.as_deref(), memory.as_deref())
     };
@@ -533,7 +530,6 @@ mod tests {
             previous,
             window: None,
             instructions: None,
-            design_system: None,
             memory: None,
             files_note: None,
             has_read: false,

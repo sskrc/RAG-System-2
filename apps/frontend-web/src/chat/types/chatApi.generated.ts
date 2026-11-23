@@ -185,24 +185,10 @@ export type ChatSession = { id: string, title: string, title_overridden: boolean
  */
 preview: string | null, 
 /**
- * The design system the conversation's designs are made with
- * (`builtin:<slug>` or the id of one of the user's), if one was picked
- * (chat-design-memory-schedule-2026-11-23.md).
- */
-design_system: string | null, 
-/**
  * A schedule's run answered in it and the owner has not opened it since
  * (chat-design-memory-schedule-2026-11-23.md S1).
  */
 unread: boolean, };
-
-export type DesignSystemRow = { id: string, name: string, 
-/**
- * One line of what it suits, for the picker.
- */
-summary: string, body: string, builtin: boolean, updated_at: number, };
-
-export type DesignSystemInput = { name: string, body: string, };
 
 export type MessageRole = "user" | "assistant" | "system";
 
@@ -247,12 +233,6 @@ has_more: boolean, id: string, title: string, title_overridden: boolean, model_i
  * First line of the newest visible message, for the list's subtitle.
  */
 preview: string | null, 
-/**
- * The design system the conversation's designs are made with
- * (`builtin:<slug>` or the id of one of the user's), if one was picked
- * (chat-design-memory-schedule-2026-11-23.md).
- */
-design_system: string | null, 
 /**
  * A schedule's run answered in it and the owner has not opened it since
  * (chat-design-memory-schedule-2026-11-23.md S1).

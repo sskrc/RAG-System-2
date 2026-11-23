@@ -201,10 +201,10 @@ async fn a_message_says_when_it_was_sent_in_the_users_zone() {
 }
 
 /// Every turn carries the design lines under the design tools' guides, never
-/// among the rules; a conversation's design system goes with its turns once
-/// picked (chat-design-memory-schedule-2026-11-23.md I1).
+/// among the rules (chat-design-memory-schedule-2026-11-23.md I1), and no
+/// design system or direction to choose (design-direction-removal-and-canvas-scroll-2026-11-23.md).
 #[tokio::test]
-async fn a_conversation_is_asked_with_the_design_lines_under_the_tools_and_its_design_system() {
+async fn a_conversation_is_asked_with_the_design_lines_under_the_tools() {
     let (line, state, chat) = fresh().await;
     let in_rules = |body: &Value| body["app_prompt"]["rules"].as_array().unwrap().iter().any(|rule| rule.as_str().unwrap().contains("HTML の約束"));
     let under_tools = |body: &Value| {
@@ -218,20 +218,9 @@ async fn a_conversation_is_asked_with_the_design_lines_under_the_tools_and_its_d
     assert!(under_tools(body) && !in_rules(body), "{}", body["app_prompt"]);
     let rules = body["app_prompt"]["rules"].as_array().unwrap();
     assert!(rules.iter().any(|rule| rule.as_str().unwrap().contains("ファイルに書かず design_create")), "one line says which tool makes a design");
-    assert!(body.get("design_system").is_none(), "none picked: none sent");
-
-    state.app.ai_chat_store.set_session_design_system(&chat, BOB, Some("builtin:night")).unwrap();
-    line.plan(vec![started(), ended("done", "はい", json!([]))]);
-    run_turn(&state, request(&chat, "直して")).await;
-    let body = &line.started()[1].1;
-    assert!(body["design_system"].as_str().unwrap().starts_with("# ナイトテック"), "the system's DESIGN.md: {}", body["design_system"]);
-
-    // One of another user's, written in the row by hand, is not read.
-    let theirs = state.app.ai_chat_store.create_design_system(BOB + 1, "他人", "# 他人の").unwrap().unwrap();
-    state.app.ai_chat_store.set_session_design_system(&chat, BOB, Some(&theirs.id)).unwrap();
-    line.plan(vec![started(), ended("done", "はい", json!([]))]);
-    run_turn(&state, request(&chat, "もう一度")).await;
-    assert!(line.started()[2].1.get("design_system").is_none());
+    assert!(body.get("design_system").is_none());
+    let guide = body["app_prompt"]["tool_guides"]["design_create"].to_string();
+    assert!(!guide.contains("design_system") && !guide.contains("方向を次から"), "no direction to choose: {guide}");
 }
 
 /// The app's tools answer the engine's `host_tool_call`: the answer goes back to

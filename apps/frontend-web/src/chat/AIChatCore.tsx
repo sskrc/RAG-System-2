@@ -433,12 +433,10 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
             <Suspense fallback={null}>
             <Workspace
                 sessionId={sessions.activeId}
-                session={activeSession}
                 messages={thread.messages}
                 loading={thread.loading}
                 send={sendFromWorkspace}
                 notify={composerNotice.show}
-                onSessionChanged={sessions.noteSession}
                 compact={isMobile}
                 focus={canvasFocus}
                 reload={thread.reloadConversation}

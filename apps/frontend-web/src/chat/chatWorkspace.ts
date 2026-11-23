@@ -1,6 +1,5 @@
 import { createContext } from 'react';
 import type React from 'react';
-import type { ChatSessionSummary } from './chatSessionsApi';
 import type { Message } from './chatTypes';
 
 /**
@@ -11,7 +10,6 @@ import type { Message } from './chatTypes';
  */
 export interface ChatWorkspaceProps {
     sessionId: string | null;
-    session: ChatSessionSummary | null;
     messages: Message[];
     /** An answer is being written. */
     loading: boolean;
@@ -19,8 +17,6 @@ export interface ChatWorkspaceProps {
     send: (text: string) => void;
     /** A short notice under the composer. */
     notify: (text: string) => void;
-    /** The server answered with a change of the conversation (its design system). */
-    onSessionChanged: (session: ChatSessionSummary) => void;
     /** A narrow screen: the area sits above the conversation. */
     compact: boolean;
     /** Read the conversation again from the server (after the area added to it). */

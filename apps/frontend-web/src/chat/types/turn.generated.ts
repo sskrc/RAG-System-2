@@ -314,11 +314,6 @@ always_allow?: Array<string>,
  */
 instructions?: string, 
 /**
- * Optional design system specification (`DESIGN.md` / tokens) for
- * consistent UI, HTML, and slide generation.
- */
-design_system?: string, 
-/**
  * What the app remembers of the user, one note a line (`[<id>] <text>`):
  * the turn carries it as `<user_memory>`, below the user's instructions
  * (chat-design-memory-schedule-2026-11-23.md M1).

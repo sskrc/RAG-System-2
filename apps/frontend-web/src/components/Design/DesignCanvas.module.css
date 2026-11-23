@@ -24,3 +24,16 @@
 .sheet {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 10px 30px rgba(0, 0, 0, 0.16);
 }
+
+/* On paper the stage scrolls (the frame is as tall as the paper): the scrollbar
+   is the chat's, at the stage's edge (design-direction-removal-and-canvas-scroll-2026-11-23.md R2).
+   The gutter is kept, so the scrollbar coming does not narrow the paper and change its scale. */
+.stage[data-paper] {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.sizer {
+  width: 1px;
+}

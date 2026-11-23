@@ -29,8 +29,6 @@ export interface ChatSessionSummary {
     updated_at: number;
     message_count: number;
     preview: string | null;
-    /** The design system the conversation's designs are made with (design-workspace-2026-11-23.md D3). */
-    design_system: string | null;
     /** A schedule's run answered in it and the owner has not opened it since (chat-design-memory-schedule-2026-11-23.md S1). */
     unread: boolean;
 }

@@ -888,12 +888,6 @@ CREATE TABLE ai_chat_sessions (
     -- Never cleared, since editing a message does not unread what was read
     -- (security-review-2026-10-10.md SD-65).
     has_read            INTEGER NOT NULL DEFAULT 0,
-    -- The design system the conversation's designs are made with (picked on
-    -- the canvas, chat-design-memory-schedule-2026-11-23.md): 'builtin:<slug>'
-    -- (one the app ships) or the id of a row of ai_chat_design_systems. Not a
-    -- foreign key, since a built-in one has no row: a removed system of the
-    -- user's leaves the conversation without one (the turn finds none).
-    design_system       TEXT,
     -- 1 when a schedule's run answered in it and its owner has not opened it
     -- since (chat-design-memory-schedule-2026-11-23.md S1); opening clears it.
     unread              INTEGER NOT NULL DEFAULT 0 CHECK (unread IN (0, 1)),
@@ -1096,21 +1090,6 @@ CREATE TABLE ai_chat_engine_files_held (
     bytes INTEGER NOT NULL
 );
 INSERT INTO ai_chat_engine_files_held (one, bytes) VALUES (1, 0);
-
--- A user's own design systems (DESIGN.md), for the design page
--- (design-workspace-2026-11-23.md D3). The body is given to a design
--- conversation's turns as its <design_system>, whose limit is the CHECK's.
-CREATE TABLE ai_chat_design_systems (
-    id          TEXT    PRIMARY KEY,
-    owner_uid   INTEGER NOT NULL,
-    name        TEXT    NOT NULL,
-    body        TEXT    NOT NULL,
-    created_at  INTEGER NOT NULL,
-    updated_at  INTEGER NOT NULL,
-    CHECK (length(name) BETWEEN 1 AND 80),
-    CHECK (length(body) BETWEEN 1 AND 16000)
-);
-CREATE INDEX idx_ai_chat_design_systems_owner ON ai_chat_design_systems(owner_uid, updated_at DESC);
 
 -- The chat's schedules (chat-design-memory-schedule-2026-11-23.md S1): at
 -- the times set, the server sends `prompt` in the schedule's own conversation

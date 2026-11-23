@@ -64,8 +64,6 @@ fn the_frontend_types_are_generated_from_the_chat_host_answers() {
             ChatScheduleInput::decl(&cfg),
             // A conversation as it opens, and a message's folded parts.
             ChatSession::decl(&cfg),
-            DesignSystemRow::decl(&cfg),
-            DesignSystemInput::decl(&cfg),
             MessageRole::decl(&cfg),
             MessageStatus::decl(&cfg),
             ChatAttachmentRow::decl(&cfg),

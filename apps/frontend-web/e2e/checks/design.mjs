@@ -35,7 +35,7 @@ section { padding: 40px; } p { background-image: image-set("https://x.example/im
 </body></html>`;
 
 const summary = { id: 'd-1', title: 'LP の試作', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null,
-  created_at: T, updated_at: T + 60, message_count: 3, preview: '2 つ目の版です', design_system: 'builtin:neutral', unread: false };
+  created_at: T, updated_at: T + 60, message_count: 3, preview: '2 つ目の版です', unread: false };
 const trace = (id, title, source) => [{ type: 'tool_result', tool: source ? 'update_simulation' : 'create_simulation', call_id: `c-${id}`, step: 1, label: 'x', content: 'ok',
   simulation: { id, title, size: 1200, ...(source ? { source } : {}) } }];
 const message = (i, role, content, extra = {}) => ({ id: `d-1-m${i}`, seq: i, role, content, thinking_chars: 0, thinking_tail: null, tool_trace: null, sources: null,
@@ -45,10 +45,6 @@ const detail = { ...summary, has_more: false, messages: [
   message(2, 'assistant', '1 つ目の版です', { tool_trace: trace('att-v1', 'LP', null) }),
   message(3, 'assistant', '2 つ目の版です', { tool_trace: trace('att-v2', 'LP 改', 'att-v1') }),
 ] };
-const SYSTEMS = { systems: [
-  { id: 'builtin:neutral', name: 'ニュートラル', summary: '業務の道具', body: '# ニュートラル', builtin: true, updated_at: 0 },
-  { id: 'builtin:night', name: 'ナイトテック', summary: '開発者向け', body: '# ナイトテック', builtin: true, updated_at: 0 },
-], max_chars: 16000 };
 
 const turns = [];
 const versions = [];
@@ -66,7 +62,6 @@ const routes = async (url, request) => {
   if (p === '/api/fs/ai/chat/sessions/d-1/attachments/att-v1') return { body: page('版 1 の見出し'), contentType: 'application/octet-stream' };
   if (p === '/api/fs/ai/chat/sessions/d-1/attachments/att-v2') return { body: page('版 2 の見出し'), contentType: 'application/octet-stream' };
   if (p === '/api/fs/ai/chat/sessions/d-1/attachments/img-1') return { body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'), contentType: 'image/png' };
-  if (p === '/api/fs/ai/chat/design-systems') return json(SYSTEMS);
   if (p === '/api/fs/ai/status') return json({ enabled: true, models: { chat: { available: [] } } });
   if (p === '/api/fs/ai/chat/capabilities') return json({ tools: { names: [], providers: {} }, rows: [] });
   if (p === '/api/fs/ai/chat/preferences') return json({ custom_instructions: '', prompt_section: '', enabled: true, max_chars: 4000 });
@@ -147,7 +142,7 @@ const TESTS = {
       // The copy still names one address (a style's image-set, which the cleaning does not read): the policy alone holds it.
       const copyClean = await evaluate(cdp, `${FRAME}.getAttribute('srcdoc').split('x.example').length === 2 && ${FRAME}.getAttribute('srcdoc').includes('image-set.png')`);
       const accent = await evaluate(cdp, `getComputedStyle(${FRAME_DOC}.querySelector('h1')).color`);
-      const versionShown = await evaluate(cdp, `document.body.innerText.includes('版 2 (最新)')`);
+      const versionShown = await evaluate(cdp, `document.body.innerText.includes('版 2 / 2')`);
       // A refresh of a second, had it been kept, would have taken the frame away by now.
       await sleep(2500);
       const stayed = await evaluate(cdp, `${FRAME}.contentWindow.location.href`);
@@ -183,8 +178,7 @@ const TESTS = {
   'design-versions-switch': async () => {
     const { cdp } = await openDesign();
     try {
-      await jsClick(cdp, byLabel('版を選ぶ'));
-      await jsClick(cdp, `[...document.querySelectorAll('[role="option"]')].find((o) => o.textContent.trim() === '版 1')`);
+      await jsClick(cdp, byLabel('前の版'));
       const older = await waitFor(cdp, `${FRAME_DOC}?.querySelector('h1')?.textContent === '版 1 の見出し'`, 8000);
       // The thread's lines put a page on the canvas; the thread runs none of them.
       const lines = await evaluate(cdp, `[...document.querySelectorAll('[data-row-key] button')].filter((b) => b.textContent.trim() === '右に開く').length`);

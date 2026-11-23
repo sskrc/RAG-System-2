@@ -260,10 +260,9 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 
 残る危険: `<link rel="preconnect">` が名前の解決だけを外へ送る道は、ブラウザの実装によって CSP が止めない (本文は送れず、名前だけ。試験では確かめていない)。ページが親へ送る `postMessage` は、ホストのページが `simulation:` で始まる型だけを上 (アプリ) へ渡し、アプリはそれを聞いていない。
 
-### `update_simulation` と `DESIGN.md`・スライド出力
+### `update_simulation` とスライド出力
 
 - **`update_simulation`** (`apps/backend-rs/chat/harness/src/simulation.rs`): 既存の `create_simulation` / `update_simulation` 成果物を `source_id` (`chat:<id>`) 指定で `search` / `replace` 差分更新し、新しい添付として出し直します。出した版の出来事 (`simulation`) は、元の版の id を `source` に持ちます (`create_simulation` の版は持たない)。画面はこれで 1 つの作品の版を並べます (design-workspace-2026-11-23.md D1)。UI カードの「ID をコピー」から `chat:<id>` をコピーしてモデルに修正を指示できます。
-- **`design_system` (`DESIGN.md`)**: ターン要求 `TurnBody.design_system` にデザインシステム仕様（カラー・タイポグラフィ・余白規約）を渡すと、`<design_system>` ブロックとしてシステムプロンプトへ安全に注入されます。
 - **スライド・PDF 出力**: `create_simulation` で 16:9 の HTML スライドデッキを生成できるほか、`run_code` 内の `matplotlib.backends.backend_pdf.PdfPages` を使って複数ページの PDF 資料を `chat:<id>` ファイルとして生成・ダウンロードできます。
 
 ### デザイン (`design_create`・`design_update`) とデザイン領域
@@ -272,7 +271,7 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 チャットの頁では、会話のページ (デザインもシミュレーションも) は右のデザイン領域に描かれ、ブラウザの欄と同じに動きます: 会話にページがあれば自分で開き (広い画面だけ)、見出しの「デザイン」ボタンはページがあるときだけ出て、閉じると次のページが来るまで閉じたままです。開いている間は、会話は細い列に、会話の一覧は引き出しになります。横のチャット (Ctrl+L) にはデザイン領域が無く、ページはカードのままです。
 
 - デザインの決まり (`ai_chat/design/mod.rs` の `tool_guides`) は、アプリの決まりの `tool_guides` で `design_create`・`design_update` の案内の後ろに付きます。モデルはその道具を読んだとき (`tool_search` の答え、読んだ後のターンのシステムプロンプト) だけこれを読むので、作品を作らないターンは重くなりません。どのターンにも、アプリの決まりに「見た目の作品はファイルに書かず `design_create` で作る (定義が無ければ `tool_search` で読む)」の 1 行 (`design::POINTER`) が入ります (無いと、モデルは LP を利用者のファイルに書こうとした)。
-- 会話が選んだデザインシステム (`ai_chat_sessions.design_system`) の本文を、どのターンにも `design_system` で入れます。同梱は 4 つ、利用者は自分のものを `ai_chat_design_systems` に 50 まで持てます。選ぶのはデザイン領域です。
+- デザインシステム (DESIGN.md) や「方向性」を選ぶ仕組みはありません。利用者の指示で消しました (design-direction-removal-and-canvas-scroll-2026-11-23.md)。色・字・余白は、依頼に合わせてモデルが 1 つの調子にまとめます。
 - デザイン領域は、ページを**スクリプトを抜いた写し**で、`sandbox="allow-same-origin"` だけの枠に描きます。写しは DOMPurify と offline の CSP で何も読み込まず、どこへも行きません。アプリのスクリプトが枠の文書に触れて、要素へのコメントの印を付けます。モデルのスクリプトは、利用者が「スクリプトを動かす」を押したときだけ、上の 2 重の枠で動きます。
 - 会話の列では、ページの行は「右に開く」だけになり、会話の中では動かしません。
 - 利用者はデザイン領域で、文字だけの要素を直接書き換え、ページが宣言したつまみ (`<script type="application/json" id="design-tweaks">`) を動かせます。残すと、写しではなくモデルの書いたページに同じ変更を当て、`POST /api/fs/ai/chat/sessions/:id/designs` で新しい版にします (モデルを通さない)。

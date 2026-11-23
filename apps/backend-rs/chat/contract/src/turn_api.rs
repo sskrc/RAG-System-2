@@ -185,10 +185,6 @@ pub struct TurnBody {
     /// instructions do, below the rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
-    /// Optional design system specification (`DESIGN.md` / tokens) for
-    /// consistent UI, HTML, and slide generation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub design_system: Option<String>,
     /// What the app remembers of the user, one note a line (`[<id>] <text>`):
     /// the turn carries it as `<user_memory>`, below the user's instructions
     /// (chat-design-memory-schedule-2026-11-23.md M1).
@@ -389,7 +385,6 @@ mod tests {
             approval_mode: Some("full".into()),
             always_allow: vec!["k".into()],
             instructions: Some("i".into()),
-            design_system: Some("d".into()),
             memory: Some("[m_1] m".into()),
             app_prompt: Some(AppRules { identity: Some("x".into()), ..AppRules::default() }),
             end_user: Some("u".into()),
@@ -400,7 +395,7 @@ mod tests {
             decision: Some(Decision::answered("op_1", vec![QuestionAnswer { selected: vec!["a".into()], ..QuestionAnswer::default() }])),
         };
         let wire = serde_json::to_value(&full).unwrap();
-        for key in ["model", "messages", "input", "tools", "builtin", "approval_mode", "always_allow", "instructions", "design_system", "memory", "app_prompt", "end_user", "language", "priority", "thinking", "thinking_level", "decision"] {
+        for key in ["model", "messages", "input", "tools", "builtin", "approval_mode", "always_allow", "instructions", "memory", "app_prompt", "end_user", "language", "priority", "thinking", "thinking_level", "decision"] {
             assert!(wire.get(key).is_some(), "{key}");
         }
         assert_eq!(wire["language"], "en");

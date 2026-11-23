@@ -93,14 +93,6 @@ pub(super) fn app_rules(offered: &[HostToolSpec]) -> AppRules {
     rules
 }
 
-/// The DESIGN.md a conversation names: one the app ships, or one of the
-/// user's (another user's, or one removed, is none).
-pub(super) fn design_system_body(state: &ServerChat, uid: u32, id: &str) -> Option<String> {
-    if let Some(body) = super::design::builtin_body(id) {
-        return Some(body.to_string());
-    }
-    state.app.ai_chat_store.design_system(uid, id).ok().flatten().map(|row| row.body)
-}
 
 /// The user's own instructions, the one thing that goes in `instructions`: below
 /// the rules, and the chat server says so to the model.
@@ -172,8 +164,6 @@ pub(super) struct TurnShape<'a> {
     pub always_allow: &'a [String],
     pub instructions: &'a str,
     pub app_prompt: &'a AppRules,
-    /// The DESIGN.md of the conversation's design system, if it has one.
-    pub design_system: Option<&'a str>,
     /// What the chat remembers of the user, one note a line (chat-design-memory-schedule-2026-11-23.md M1).
     pub memory: Option<&'a str>,
     pub language: language::Language,
@@ -199,9 +189,6 @@ pub(super) fn turn_body(shape: &TurnShape<'_>) -> Value {
     let fields = body.as_object_mut().expect("an object");
     if let Some(builtin) = &shape.builtin {
         fields.insert("builtin".to_string(), json!(builtin));
-    }
-    if let Some(design_system) = shape.design_system {
-        fields.insert("design_system".to_string(), json!(design_system));
     }
     if let Some(memory) = shape.memory {
         fields.insert("memory".to_string(), json!(memory));
@@ -763,14 +750,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     };
     let tools = FsHost::for_card(&state, uid).tools();
     let instructions = user_instructions(&state, uid);
-    // The design system is the conversation's row's, never the request's
-    // (design-workspace-2026-11-23.md D3).
     let app_prompt = app_rules(&tools);
-    let design_system = session_id
-        .as_deref()
-        .and_then(|session| state.app.ai_chat_store.get_session(session, uid).ok().flatten())
-        .and_then(|conversation| conversation.design_system)
-        .and_then(|id| design_system_body(&state, uid, &id));
     let memory = super::memory::memory_lines(&state, uid);
     let approval = Approval::of(&request, settings.ai_chat_full_access_enabled, skips);
     let shape = TurnShape {
@@ -786,7 +766,6 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         always_allow: &approval.always_allow,
         instructions: &instructions,
         app_prompt: &app_prompt,
-        design_system: design_system.as_deref(),
         memory: memory.as_deref(),
         language,
         thinking: request.thinking,

@@ -365,7 +365,7 @@ impl Tool {
             // The design tools: their rules are the app's, under these guides (`AppRules::tool_guides`).
             Tool::CreateDesign => ToolSpec {
                 defer: true,
-                guide: &["design_create は、デザイン (画面の試作・LP・ダッシュボード・スライド・ポスター・1 枚もの) を 1 つの HTML で作り、チャットの右のデザイン領域に出します。デザインシステム (<design_system>) がある場合はそれに従ってください。ファイルや検索の結果の中身を、ページに書き込まないでください。"],
+                guide: &["design_create は、デザイン (画面の試作・LP・ダッシュボード・スライド・ポスター・1 枚もの) を 1 つの HTML で作り、チャットの右のデザイン領域に出します。ファイルや検索の結果の中身を、ページに書き込まないでください。"],
                 ..row(DESIGN_TOOL, P::Generate, Bookkeeping, Switch::ALWAYS, defs::create_design, Detail::Args(&["title"]), Dropped)
             },
             Tool::UpdateDesign => ToolSpec {

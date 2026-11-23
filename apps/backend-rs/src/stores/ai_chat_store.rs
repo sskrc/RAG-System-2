@@ -20,13 +20,10 @@ use crate::common::text_tokens;
 use crate::stores::db::{begin_write, Database};
 
 mod canvas;
-mod design_systems;
 mod memories;
 mod schedules;
 mod preferences;
 pub use canvas::CanvasLineRefused;
-pub(crate) use design_systems::summary_of as design_system_summary;
-pub use design_systems::DesignSystemRefused;
 pub use memories::{MemoryRefused, MAX_MEMORY_CHARS};
 pub use schedules::{ScheduleRefused, ScheduleRow, MAX_SCHEDULES_PER_USER};
 pub use preferences::{InstructionsRefused, MAX_CUSTOM_INSTRUCTIONS_CHARS};
@@ -53,7 +50,7 @@ pub const MAX_ATTACHMENT_PREVIEW_CHARS: usize = 512;
 
 // What the chat's screen reads of a conversation is the contract's (the TypeScript is
 // its test's); this store fills it.
-pub use ai_host_contract::conversations::{ChatAttachmentRow, ChatSession, DesignSystemRow, MessageRole, MessageStatus};
+pub use ai_host_contract::conversations::{ChatAttachmentRow, ChatSession, MessageRole, MessageStatus};
 
 /// What `remove_camera_words` did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -314,7 +311,7 @@ const SESSION_COLUMNS: &str = "s.id, s.title, s.title_overridden, s.model_id, s.
      (SELECT m.content FROM ai_chat_messages m \
         WHERE m.session_id = s.id AND m.hidden = 0 AND m.content <> '' \
         ORDER BY m.seq DESC LIMIT 1), \
-     s.design_system, s.unread";
+     s.unread";
 
 fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
     let preview: Option<String> = row.get(10)?;
@@ -330,8 +327,7 @@ fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
         updated_at: row.get(8)?,
         message_count: row.get(9)?,
         preview: preview.as_deref().and_then(preview_of),
-        design_system: row.get(11)?,
-        unread: row.get::<_, i64>(12)? != 0,
+        unread: row.get::<_, i64>(11)? != 0,
     })
 }
 

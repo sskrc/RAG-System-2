@@ -13,7 +13,6 @@ import { HostPart } from '../../chat/partScope';
 import { markRun } from '../../chat/simulationReviewed';
 import { controls } from '../../chat/chatControls';
 import DesignCanvas, { VIEWPORT_WIDTHS, type Viewport } from './DesignCanvas';
-import DesignSystemPicker from './DesignSystemPicker';
 import { collectDesigns, type DesignVersion } from './designVersions';
 import { commentMessage, type DesignComment } from './designComments';
 import type { DesignTarget } from './designTarget';
@@ -60,7 +59,7 @@ const download = (title: string, html: string) => {
  * the user asks; the source; saving; comments on the elements; and the
  * design system the conversation is made with.
  */
-const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, messages, loading, send, notify, onSessionChanged, compact, focus, reload, onClose }) => {
+const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, loading, send, notify, compact, focus, reload, onClose }) => {
     const { t } = useTranslation();
     const designs = useMemo(() => collectDesigns(messages), [messages]);
     const [chosenDesign, setChosenDesign] = useState<string | null>(null);
@@ -185,9 +184,6 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
         }
     };
 
-    const systemPicker = sessionId && (
-        <DesignSystemPicker sessionId={sessionId} chosen={session?.design_system ?? null} onChanged={onSessionChanged} notify={notify} />
-    );
     const closeButton = (
         <button type="button" className={controls.iconButton} aria-label={t('design.close')} title={t('design.close')} onClick={onClose}>
             <X size={15} />
@@ -392,7 +388,6 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
                     )}
                 </span>
                 <span className={styles.spacer} />
-                {systemPicker}
                 {closeButton}
             </div>
 

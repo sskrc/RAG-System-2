@@ -40,8 +40,6 @@ export interface UseChatSessions {
     refresh: () => Promise<void>;
     /** Apply a title the running turn just assigned, without a round trip. */
     noteTitle: (id: string, title: string) => void;
-    /** Put a conversation the server answered with (a change made elsewhere) in the list. */
-    noteSession: (session: ChatSessionSummary) => void;
 }
 
 export interface ChatSessionsOptions {
@@ -139,7 +137,6 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
                 updated_at: detail.updated_at,
                 message_count: detail.message_count,
                 preview: detail.preview,
-                design_system: detail.design_system,
                 // Opening it is reading it (the server cleared the mark).
                 unread: false,
             };
@@ -274,10 +271,6 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
         );
     }, []);
 
-    const noteSession = useCallback((session: ChatSessionSummary) => {
-        setSessions((previous) => previous.map((item) => (item.id === session.id ? session : item)));
-    }, []);
-
     // Deleting the last conversation leaves nothing to type into.
     useEffect(() => {
         if (!enabled || !ready || activeId || sessions.length > 0) return;
@@ -298,6 +291,5 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
         lookUp,
         refresh,
         noteTitle,
-        noteSession,
     };
 };

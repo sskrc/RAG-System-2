@@ -79,13 +79,14 @@ const DESK_GAP = 32;
  * that sets no background is white (`:where` gives way to any rule of the
  * page's).
  */
-const paperStyle = (desk: string) => `
+const paperStyle = (desk: string | null) => `
 @media screen {
-  html, body { background: ${desk} !important; }
+  html, body { overflow: hidden !important; }
+${desk === null ? '' : `  html, body { background: ${desk} !important; }
   body { margin: 0 !important; padding: ${DESK_GAP}px 0 !important; }
   [data-design-page] { margin: 0 auto ${DESK_GAP}px !important; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 10px 30px rgba(0, 0, 0, 0.16) !important; }
   :where([data-design-page]) { background-color: #fff; }
-}
+`}}
 `;
 
 /**
@@ -112,6 +113,10 @@ const DesignCanvas: React.FC<DesignCanvasProps> = ({ html, title, viewport, mode
     const { theme } = useTheme();
     const [pagesWidth, setPagesWidth] = useState<number | null>(null);
     const paper = pagesWidth ? 'pages' : sheet ? 'sheet' : null;
+    // On paper the frame is as tall as what it holds and the stage scrolls, so the
+    // scrollbar is the stage's, at its edge, not the frame's beside the sheet
+    // (design-direction-removal-and-canvas-scroll-2026-11-23.md R2).
+    const [contentHeight, setContentHeight] = useState<number | null>(null);
     const width = pagesWidth ? pagesWidth + 2 * DESK_GAP : sheet ? sheet.width : VIEWPORT_WIDTHS[viewport];
 
     useEffect(() => {
@@ -130,7 +135,7 @@ const DesignCanvas: React.FC<DesignCanvasProps> = ({ html, title, viewport, mode
     const gutter = paper === 'sheet' ? DESK_GAP : 0;
     const scale = size.width > 0 ? Math.min(1, Math.max(0.05, (size.width - 2 * gutter) / width)) : 1;
     const left = Math.max(0, (size.width - width * scale) / 2);
-    const height = size.height > 0 ? Math.max(0, size.height - gutter) / scale : 800;
+    const height = paper && contentHeight ? contentHeight : size.height > 0 ? Math.max(0, size.height - gutter) / scale : 800;
 
     /** A new document in the frame: its sheets are looked for (and measured). */
     const onFrameLoad = () => {
@@ -146,8 +151,9 @@ const DesignCanvas: React.FC<DesignCanvasProps> = ({ html, title, viewport, mode
     // not reach the frame), so it is written again when the theme changes.
     useEffect(() => {
         const doc = frame.current?.contentDocument;
-        if (!doc?.head || !box.current || paper !== 'pages') return;
-        const text = paperStyle(getComputedStyle(box.current).backgroundColor);
+        if (!doc?.head || !box.current || !paper) return;
+        // A whole page on paper keeps its own background; only the frame's scrolling goes.
+        const text = paperStyle(paper === 'pages' ? getComputedStyle(box.current).backgroundColor : null);
         let style = doc.getElementById(PAPER_STYLE_ID);
         if (!style) {
             style = doc.createElement('style');
@@ -156,6 +162,22 @@ const DesignCanvas: React.FC<DesignCanvasProps> = ({ html, title, viewport, mode
         }
         if (style.textContent !== text) style.textContent = text;
     }, [loads, paper, theme]);
+
+    // How tall the paper is, again whenever it changes (typing over words, the tweaks).
+    // The observer is the app's: the frame runs no script.
+    useEffect(() => {
+        const doc = frame.current?.contentDocument;
+        const body = doc?.body;
+        if (!body || !paper) return undefined;
+        const observer = new ResizeObserver(() => {
+            const style = doc.defaultView?.getComputedStyle(body);
+            const margins = style ? (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0) : 0;
+            const tall = body.getBoundingClientRect().height + margins;
+            setContentHeight(Math.ceil(Math.max(tall, paper === 'sheet' && sheet ? sheet.height : 0)));
+        });
+        observer.observe(body);
+        return () => observer.disconnect();
+    }, [loads, paper, sheet]);
 
     // Marks the pending comments' elements, and in comment mode the one under the pointer.
     useEffect(() => {
@@ -303,6 +325,8 @@ const DesignCanvas: React.FC<DesignCanvasProps> = ({ html, title, viewport, mode
                 className={paper === 'sheet' ? `${styles.frame} ${styles.sheet}` : styles.frame}
                 style={{ width: `${width}px`, height: `${height}px`, left: `${left}px`, top: `${gutter}px`, transform: `scale(${scale})` }}
             />
+            {/* What the stage scrolls through: the paper as tall as it is drawn, and the desk's margin under it. */}
+            {paper && contentHeight !== null && <div aria-hidden="true" className={styles.sizer} style={{ height: `${contentHeight * scale + 2 * gutter}px` }} />}
         </div>
     );
 };

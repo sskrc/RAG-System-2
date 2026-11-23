@@ -43,7 +43,7 @@ const transport = fakeChatTransport({
 const score: ChatAttachment = { id: 'a1', name: 'song.abc', size: MAX_SCORE_BYTES + 1, mime: 'text/vnd.abc', kind: 'text' } as unknown as ChatAttachment;
 const sessions: ChatSessionSummary[] = [{
     id: 's1', title: 'First', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null,
-    created_at: 1, updated_at: 1, message_count: 0, preview: null, design_system: null, unread: false,
+    created_at: 1, updated_at: 1, message_count: 0, preview: null, unread: false,
 }];
 
 /** The keys the app's own handler above the chat heard (see `Chat`). */
