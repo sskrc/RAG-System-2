@@ -50,10 +50,15 @@
   - `checks.mjs design`: 4 件すべて通った (版の送り・コメント・直接の編集とつまみ・スクリプトなしの描画)。
 - dev: `5e9d2abf` のバイナリで起動し、スキーマの不一致は出なかった。`/api/fs/ai/chat/design-systems` は 404 になった。
 
-## 残したこと
+## demo に入れた (2026-11-24)
 
-- **demo (`rag-system-demo`) の DB**: demo は古いバイナリで動いている。次に demo を更新するときに、同じ変更を当てる:
-  - `DROP TABLE ai_chat_design_systems;`
-  - `ALTER TABLE ai_chat_sessions DROP COLUMN design_system;`
-
-  当てないと、新しいバイナリはスキーマの不一致で起動しない。
+- 入れた版は `1179717c`。
+- DB: 写しで、表と列を落とした形を新しいスキーマと比べ、差がないことを先に確かめた。demo にもデザインシステムは 0 件だった。そのうえで本物に当てた。手順は dev と同じで、退避は `metadata.db.bak-design-systems-2026-11-23`。会話 3 件はそのまま、`integrity_check` ok、外部キーの違反 0。
+- セットアップ: `./async-setup.sh rag-demo.toml` を 8 GiB の枠で流した。
+  - 1 回目は、画面のビルドと Rust のビルドが同時に走り、両方とも枠の中で OOM になった (前回は画面だけが落ちた)。
+  - そこで画面だけを単独で作り (`/root/demo-frontend.sh`)、もう 1 度流した。2 回目は画面を飛ばし、バックエンドだけを作って通った。最後に枠を外した。
+- demo は 07:24 から 07:33 ごろまで止まっていた。そのうち 07:27 から 07:33 は、古いバイナリが新しい DB を拒んで起動を繰り返していた。
+- 新しいバイナリは 07:33:29 に起動し、スキーマの不一致は出なかった。
+  - `/api/fs/system/version` は `1179717c` (dirty なし) を返した。
+  - `/api/fs/ai/chat/design-systems` は 404 になった。
+  - 公開 URL は 200 を返した。
