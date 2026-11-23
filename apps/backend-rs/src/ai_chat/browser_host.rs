@@ -123,7 +123,7 @@ impl BrowserTool {
             Self::Type => &["browser_type は入力欄へ文字を入力します。確認待ちモードでは承認が必要です。"],
             Self::Scroll => &["browser_scroll はページをスクロールします。"],
             Self::Screenshot => &["browser_screenshot は現在のページのスクリーンショットを撮影して視覚確認用に返します。"],
-            Self::PreviewHtml => &["browser_preview_html は create_simulation / update_simulation で作成した HTML を、このブラウザのページで開いて視覚確認用のスクリーンショットを返します。外部との通信は遮断されません。いま開いているページは置き換わります。"],
+            Self::PreviewHtml => &["browser_preview_html は design_create・design_update・create_simulation・update_simulation で作成した HTML を、このブラウザのページで開いて視覚確認用のスクリーンショットを返します。外部との通信は遮断されません。いま開いているページは置き換わります。"],
         }
     }
 
@@ -181,7 +181,7 @@ impl BrowserTool {
             ),
             Self::PreviewHtml => tool_def(
                 self.name(),
-                "create_simulation / update_simulation で作成した HTML をブラウザのページで開き、レイアウト確認用のスクリーンショットを返します。外部との通信は遮断されません。開いているページは置き換わります。",
+                "design_create / design_update / create_simulation / update_simulation で作成した HTML をブラウザのページで開き、レイアウト確認用のスクリーンショットを返します。外部との通信は遮断されません。開いているページは置き換わります。",
                 object_schema(
                     json!({
                         "source_id": {"type": "string", "description": "確認するシミュレーション id (例: file_... または chat:file_...)"},

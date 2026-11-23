@@ -74,40 +74,10 @@
   overflow: auto;
 }
 
-.empty {
-  margin: auto;
-  max-width: 520px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--chat-x-space-4);
-}
 
-.emptyTitle {
-  margin: 0;
-  font-size: var(--chat-x-text-title, 20px);
-  font-weight: var(--chat-x-weight-semibold);
-  color: var(--chat-x-text-primary);
-}
 
-.emptyNote {
-  margin: 0;
-  color: var(--chat-x-text-secondary);
-  line-height: var(--chat-x-leading-normal);
-}
 
-.starters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--chat-x-space-3);
-}
 
-.emptySystem {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--chat-x-space-3);
-}
 
 .comments {
   display: flex;

@@ -3432,8 +3432,8 @@
         "subtitle": "Which keys are live depends on what is on screen -- an open preview takes precedence over the file list."
     },
     "design": {
-        "canvas": "Canvas",
-        "close": "Close the canvas",
+        "canvas": "Design area",
+        "close": "Close the design area",
         "untitled": "Untitled design",
         "designChoice": "Choose a design",
         "versionChoice": "Choose a version",
@@ -3447,7 +3447,7 @@
         },
         "view": {
             "label": "View",
-            "canvas": "Canvas",
+            "canvas": "View",
             "comment": "Comment on an element",
             "code": "View code",
             "run": "Run scripts",
@@ -3474,32 +3474,6 @@
             "cancel": "Cancel",
             "remove": "Remove this comment",
             "send": "Send {{count}} comments"
-        },
-        "empty": {
-            "title": "Tell the chat on the left what you want to make",
-            "note": "The AI makes app screens, landing pages, dashboards, slides and posters as one HTML page and draws it here. Point at elements to comment, and refine it version by version."
-        },
-        "starters": {
-            "landing": {
-                "label": "Landing page",
-                "prompt": "Make a landing page for a new service: hero, three features, pricing, FAQ and a sign-up call to action."
-            },
-            "dashboard": {
-                "label": "Admin dashboard",
-                "prompt": "Make an admin dashboard: four key numbers, a weekly trend chart and a table of recent activity."
-            },
-            "slides": {
-                "label": "8 slides",
-                "prompt": "Make an 8-slide internal proposal deck: title, problem, proposal, impact, schedule, summary."
-            },
-            "poster": {
-                "label": "Event poster",
-                "prompt": "Make a poster (A4 portrait) for a local event with the date, place and three highlights."
-            },
-            "app": {
-                "label": "Phone app screens",
-                "prompt": "Make three screens of a budgeting phone app: home, entry and monthly summary."
-            }
         },
         "system": {
             "label": "Design system",

@@ -42,7 +42,7 @@ export interface GuideInput {
  */
 const NOT_TOLD_OF = new Set(['tool_search', 'todo_write', 'ask_user', 'task']);
 
-type ToolGroupId = 'browser' | 'yt_dlp' | 'simulation' | 'music';
+type ToolGroupId = 'browser' | 'yt_dlp' | 'simulation' | 'design' | 'music';
 
 const TOOL_GROUP: Readonly<Record<string, ToolGroupId>> = {
     browser_navigate: 'browser',
@@ -58,6 +58,8 @@ const TOOL_GROUP: Readonly<Record<string, ToolGroupId>> = {
     yt_dlp_download_search: 'yt_dlp',
     create_simulation: 'simulation',
     update_simulation: 'simulation',
+    design_create: 'design',
+    design_update: 'design',
     generate_music: 'music',
     generate_music_turbo: 'music',
     cover_music: 'music',

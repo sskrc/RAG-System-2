@@ -73,6 +73,12 @@ pub mod defs {
     pub fn update_simulation(_: &Offer) -> ToolDef {
         update_simulation_tool_definition()
     }
+    pub fn create_design(_: &Offer) -> ToolDef {
+        create_design_tool_definition()
+    }
+    pub fn update_design(_: &Offer) -> ToolDef {
+        update_design_tool_definition()
+    }
 
     pub fn tool_search(_: &Offer) -> ToolDef {
         tool_def(

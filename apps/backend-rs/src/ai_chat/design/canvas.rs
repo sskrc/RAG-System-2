@@ -20,7 +20,7 @@ pub(crate) enum CanvasMade {
 impl CanvasMade {
     fn label(self) -> &'static str {
         match self {
-            CanvasMade::Edit => "キャンバスで編集",
+            CanvasMade::Edit => "デザイン領域で編集",
             CanvasMade::Tweaks => "つまみの値で残す",
         }
     }
@@ -105,8 +105,8 @@ pub(crate) fn canvas_note(state: &ServerChat, session: &str) -> Option<String> {
     }
     let page = &newest["simulation"];
     Some(format!(
-        "利用者がキャンバスで新しい版を作りました ({}): chat:{} (元の版 chat:{})。次に直すときは、この版を元にしてください。",
-        newest["label"].as_str().unwrap_or("キャンバス"),
+        "利用者がデザイン領域で新しい版を作りました ({}): chat:{} (元の版 chat:{})。次に直すときは、この版を元にしてください。",
+        newest["label"].as_str().unwrap_or("デザイン領域"),
         page["id"].as_str().unwrap_or(""),
         page["source"].as_str().unwrap_or("")
     ))

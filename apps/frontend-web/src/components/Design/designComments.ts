@@ -14,7 +14,7 @@ export interface DesignComment {
  * (ai_chat/design/mod.rs).
  */
 export const commentMessage = (versionId: string, comments: readonly DesignComment[]): string => {
-    const lines = [`キャンバスの要素へのコメントです (版 chat:${versionId})。この版を元に、指した要素だけを直してください。`, ''];
+    const lines = [`デザイン領域の要素へのコメントです (版 chat:${versionId})。この版を元に、指した要素だけを直してください。`, ''];
     comments.forEach((comment, index) => {
         const { designId, selector, excerpt } = comment.target;
         const where = [designId ? `data-design-id="${designId}"` : null, `セレクタ ${selector}`, excerpt ? `文字「${excerpt}」` : null].filter(Boolean).join(' / ');

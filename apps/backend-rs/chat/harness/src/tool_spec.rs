@@ -45,6 +45,8 @@ tools! {
     HttpRequest,
     CreateSimulation,
     UpdateSimulation,
+    CreateDesign,
+    UpdateDesign,
 }
 
 /// What a call of the tool does with what the user can see.
@@ -352,13 +354,24 @@ impl Tool {
             },
             Tool::CreateSimulation => ToolSpec {
                 defer: true,
-                guide: &["create_simulation は、動かして見せると分かりやすいもの (物理・アルゴリズム・グラフ・UIプロトタイプ・スライド) を 1 つの HTML で会話に出します。JS と CSS は HTML の中に書き、外のファイル・CDN・fetch・フォームの送信は使いません (枠が止めます)。複数案を比較したいときは複数回呼べます。デザインシステム (<design_system>) がある場合はそれに従ってください。ファイルや検索の結果の中身を、ページに書き込まないでください。"],
+                guide: &["create_simulation は、動かして見せると分かりやすいもの (物理・アルゴリズム・グラフ) を 1 つの HTML で会話に出します。JS と CSS は HTML の中に書き、外のファイル・CDN・fetch・フォームの送信は使いません (枠が止めます)。複数案を比較したいときは複数回呼べます。画面の試作・LP・スライドなど見た目の作品は design_create で作ります。ファイルや検索の結果の中身を、ページに書き込まないでください。"],
                 ..row(SIMULATION_TOOL, P::Generate, Bookkeeping, Switch::ALWAYS, defs::create_simulation, Detail::Args(&["title"]), Dropped)
             },
             Tool::UpdateSimulation => ToolSpec {
                 defer: true,
-                guide: &["update_simulation は、既存の create_simulation / update_simulation の HTML を source_id 指定で差分更新 (search / replace) して出し直します。デザインの一部修正や反復改善に使ってください。"],
+                guide: &["update_simulation は、既存の create_simulation / update_simulation の HTML を source_id 指定で差分更新 (search / replace) して出し直します。シミュレーションの一部修正や反復改善に使ってください。"],
                 ..row(UPDATE_SIMULATION_TOOL, P::Generate, Bookkeeping, Switch::ALWAYS, defs::update_simulation, Detail::Args(&["source_id", "title"]), Dropped)
+            },
+            // The design tools: their rules are the app's, under these guides (`AppRules::tool_guides`).
+            Tool::CreateDesign => ToolSpec {
+                defer: true,
+                guide: &["design_create は、デザイン (画面の試作・LP・ダッシュボード・スライド・ポスター・1 枚もの) を 1 つの HTML で作り、チャットの右のデザイン領域に出します。デザインシステム (<design_system>) がある場合はそれに従ってください。ファイルや検索の結果の中身を、ページに書き込まないでください。"],
+                ..row(DESIGN_TOOL, P::Generate, Bookkeeping, Switch::ALWAYS, defs::create_design, Detail::Args(&["title"]), Dropped)
+            },
+            Tool::UpdateDesign => ToolSpec {
+                defer: true,
+                guide: &["design_update は、design_create / design_update で出したデザインを source_id 指定で差分更新 (search / replace) して、新しい版として出し直します。"],
+                ..row(UPDATE_DESIGN_TOOL, P::Generate, Bookkeeping, Switch::ALWAYS, defs::update_design, Detail::Args(&["source_id", "title"]), Dropped)
             },
             Tool::Task => ToolSpec {
                 defer: true,

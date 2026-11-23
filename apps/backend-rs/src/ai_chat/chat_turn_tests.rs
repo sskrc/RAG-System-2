@@ -208,8 +208,8 @@ async fn a_conversation_is_asked_with_the_design_lines_under_the_tools_and_its_d
     let (line, state, chat) = fresh().await;
     let in_rules = |body: &Value| body["app_prompt"]["rules"].as_array().unwrap().iter().any(|rule| rule.as_str().unwrap().contains("HTML の約束"));
     let under_tools = |body: &Value| {
-        body["app_prompt"]["tool_guides"]["create_simulation"].as_array().is_some_and(|lines| lines.iter().any(|line| line.as_str().unwrap().contains("HTML の約束")))
-            && body["app_prompt"]["tool_guides"]["update_simulation"].as_array().is_some_and(|lines| !lines.is_empty())
+        body["app_prompt"]["tool_guides"]["design_create"].as_array().is_some_and(|lines| lines.iter().any(|line| line.as_str().unwrap().contains("HTML の約束")))
+            && body["app_prompt"]["tool_guides"]["design_update"].as_array().is_some_and(|lines| !lines.is_empty())
     };
 
     line.plan(vec![started(), ended("done", "はい", json!([]))]);
@@ -217,7 +217,7 @@ async fn a_conversation_is_asked_with_the_design_lines_under_the_tools_and_its_d
     let body = &line.started()[0].1;
     assert!(under_tools(body) && !in_rules(body), "{}", body["app_prompt"]);
     let rules = body["app_prompt"]["rules"].as_array().unwrap();
-    assert!(rules.iter().any(|rule| rule.as_str().unwrap().contains("ファイルに書かず create_simulation")), "one line says which tool makes a design");
+    assert!(rules.iter().any(|rule| rule.as_str().unwrap().contains("ファイルに書かず design_create")), "one line says which tool makes a design");
     assert!(body.get("design_system").is_none(), "none picked: none sent");
 
     state.app.ai_chat_store.set_session_design_system(&chat, BOB, Some("builtin:night")).unwrap();

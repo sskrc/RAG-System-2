@@ -28,7 +28,6 @@ type View = 'canvas' | 'run' | 'code';
 const VIEWPORT_ICONS = { desktop: Monitor, tablet: Tablet, mobile: Smartphone } as const;
 
 /** What a new design conversation offers to start from: a click sends it. */
-const STARTERS = ['landing', 'dashboard', 'slides', 'poster', 'app'] as const;
 
 /** A second edit of the same element keeps the words it had first, so it is found on the page. */
 const mergedEdit = (all: readonly TextEdit[], edit: TextEdit): TextEdit => {
@@ -193,37 +192,8 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
         </button>
     );
 
-    if (!design || !version) {
-        return (
-            <section className={`${controls.glass} ${styles.workspace}`} aria-label={t('design.canvas')}>
-                <div className={styles.toolbar}>
-                    <span className={styles.spacer} />
-                    {closeButton}
-                </div>
-                <div className={styles.empty}>
-                    <h3 className={styles.emptyTitle}>{t('design.empty.title')}</h3>
-                    <p className={styles.emptyNote}>{t('design.empty.note')}</p>
-                    <div className={styles.starters}>
-                        {STARTERS.map((starter) => (
-                            <button
-                                key={starter}
-                                type="button"
-                                className={controls.secondaryAction}
-                                disabled={loading || !sessionId}
-                                onClick={() => send(t(`design.starters.${starter}.prompt`))}
-                            >
-                                {t(`design.starters.${starter}.label`)}
-                            </button>
-                        ))}
-                    </div>
-                    <div className={styles.emptySystem}>
-                        <span className={controls.fieldLabel}>{t('design.system.label')}</span>
-                        {systemPicker}
-                    </div>
-                </div>
-            </section>
-        );
-    }
+    // The area opens only with a page; for the moment a conversation is changing, nothing.
+    if (!design || !version) return null;
 
     const marked = comments.map((comment) => comment.target.selector);
     return (

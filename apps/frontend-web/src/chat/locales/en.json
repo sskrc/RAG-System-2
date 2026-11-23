@@ -120,6 +120,10 @@
                     "title": "Simulations",
                     "body": "Creates and updates interactive simulations (physics, algorithms, graphs, and the like) in the conversation. They do not run until you press Run."
                 },
+                "design": {
+                    "title": "Design",
+                    "body": "Make a screen mock-up, landing page, dashboard, slides or poster and the right side of the chat becomes the design area: comment on elements, edit words, try the tweaks, export a PDF."
+                },
                 "music": {
                     "title": "Music generation",
                     "body": "Generates songs and scores from genres, instruments, and lyrics, or creates covers from existing melodies."
@@ -157,7 +161,9 @@
                 "browser_type": "Types text into an input on the open browser page after approval.",
                 "browser_scroll": "Scrolls the open browser page.",
                 "browser_screenshot": "Captures a screenshot of the open browser page for visual inspection.",
-                "browser_preview_html": "Renders a generated HTML simulation in an isolated browser and returns a screenshot for layout checking."
+                "browser_preview_html": "Renders a generated HTML simulation in an isolated browser and returns a screenshot for layout checking.",
+                "design_create": "Makes a design (screen mock-up, landing page, slides…) and shows it on the right of the chat.",
+                "design_update": "Revises a design and shows it as a new version."
             }
         },
         "attachments": {
@@ -295,7 +301,9 @@
             "browser_type": "Type in browser",
             "browser_scroll": "Scroll browser",
             "browser_screenshot": "Take screenshot",
-            "browser_preview_html": "Preview HTML layout"
+            "browser_preview_html": "Preview HTML layout",
+            "design_create": "Create a design",
+            "design_update": "Update a design"
         },
         "question": {
             "title": "A question from the AI",
@@ -445,7 +453,7 @@
             "viewCode": "Code",
             "unreadable": "This simulation could not be loaded.",
             "unavailable": "This app does not run simulations here. The code the model wrote can still be read.",
-            "openOnCanvas": "Show on the canvas"
+            "openOnCanvas": "Open on the right"
         },
         "runCode": {
             "source": "Code that ran"
@@ -457,9 +465,9 @@
             "insecure": "This page is not on a secure connection (http), so the browser cannot run. Open it over https or on localhost."
         },
         "canvas": {
-            "toggle": "Open or close the canvas",
-            "button": "Canvas",
-            "buttonCount": "Canvas ({{count}})"
+            "toggle": "Open or close the design area",
+            "button": "Design",
+            "buttonCount": "Design ({{count}})"
         },
         "browserPanel": {
             "title": "Browser screen",

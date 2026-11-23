@@ -72,13 +72,15 @@ export interface AIChatProps {
      */
     onActiveSessionChange?: (id: string, how: 'chosen' | 'automatic') => void;
     /**
-     * A work area the app puts beside the conversation (the app's canvas of
-     * the conversation's designs, chat-design-memory-schedule-2026-11-23.md I2).
-     * Closed at first; the header's button, a line of the thread, and a new
-     * page made by the turn the user is watching open it. Open, it takes the
-     * wide side, the conversation becomes a narrow column and its list a
-     * drawer; above the conversation on a narrow screen. With one, the
-     * thread's pages are lines that open it, not cards.
+     * A work area the app puts beside the conversation (the app's design area,
+     * chat-design-memory-schedule-2026-11-23.md I3), which comes as the browser's
+     * panel does: when the conversation has a page (a design the model made, or
+     * one it is making) it opens on the right by itself, the header has a button
+     * for it, and a line of the thread opens it; closed, it stays closed until a
+     * new page comes. Open, it takes the wide side, the conversation becomes a
+     * narrow column and its list a drawer. On a narrow screen it waits for the
+     * button and sits above the conversation. With one, the thread's pages are
+     * lines that open it, not cards.
      */
     workspace?: ChatWorkspace;
 }
@@ -144,15 +146,18 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const [browserPanelOpen, setBrowserPanelOpen] = useState(false);
     // The page of the thread the user asked to see on the work area.
     const [canvasFocus, setCanvasFocus] = useState<{ id: string; at: number } | null>(null);
-    // The work area (the canvas): closed at first.
+    // The work area (the design area): it opens when the conversation has a page, as the browser's panel does.
     const [workspaceOpen, setWorkspaceOpen] = useState(false);
+    const [workspaceDismissed, setWorkspaceDismissed] = useState(false);
     const pageCount = useMemo(() => (Workspace ? simulationPagesOf(thread.messages).length : 0), [Workspace, thread.messages]);
-    // Adjusted while rendering: a page the turn being watched makes opens the area (a conversation
-    // read from the server does not). On a phone and in the side chat it waits for the header's button.
+    // Adjusted while rendering: more pages open it (a conversation read with some, a page the turn makes);
+    // one the user closed stays closed for what was there, and opens for a page a turn makes.
+    // On a phone and in the side chat it waits for the header's button.
     const [prevPageCount, setPrevPageCount] = useState(0);
     if (pageCount !== prevPageCount) {
         setPrevPageCount(pageCount);
-        if (pageCount > prevPageCount && thread.loading && !compactHeader) setWorkspaceOpen(true);
+        if (pageCount > prevPageCount && !compactHeader && (thread.loading || !workspaceDismissed)) setWorkspaceOpen(true);
+        if (pageCount === 0) setWorkspaceOpen(false);
     }
     const [browserPanelDismissed, setBrowserPanelDismissed] = useState(false);
     const [selectedBrowserStep, setSelectedBrowserStep] = useState<number | null>(null);
@@ -269,6 +274,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         browserFrame.close();
         setCanvasFocus(null);
         setWorkspaceOpen(false);
+        setWorkspaceDismissed(false);
         setPrevPageCount(0);
     };
 
@@ -381,7 +387,10 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                 compact={isMobile}
                 focus={canvasFocus}
                 reload={thread.reloadConversation}
-                onClose={() => setWorkspaceOpen(false)}
+                onClose={() => {
+                    setWorkspaceOpen(false);
+                    setWorkspaceDismissed(true);
+                }}
             />
             </Suspense>
         </div>
@@ -414,7 +423,10 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                             listInDrawer={workspaceShown}
                             canvasCount={Workspace ? pageCount : undefined}
                             canvasOpen={workspaceShown}
-                            onToggleCanvas={Workspace && !inCall ? () => setWorkspaceOpen((open) => !open) : undefined}
+                            onToggleCanvas={Workspace && !inCall && pageCount > 0 ? () => {
+                                setWorkspaceDismissed(workspaceOpen);
+                                setWorkspaceOpen(!workspaceOpen);
+                            } : undefined}
                         />
 
                         <div className={`${styles.withSessions}${embedded || workspaceShown ? ` ${styles.withSessionsEmbedded}` : ''}${workspaceShown ? ` ${styles.withWorkspace}` : ''}`}>

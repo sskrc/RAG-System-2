@@ -120,6 +120,10 @@
                     "title": "シミュレーション",
                     "body": "物理・アルゴリズム・グラフなどの動くシミュレーションを会話の中に作成・更新します（「動かす」を押すまで実行されません）。"
                 },
+                "design": {
+                    "title": "デザイン",
+                    "body": "画面の試作・LP・ダッシュボード・スライド・ポスターを作ると、チャットの右側がデザインの領域になります。要素を指してコメントし、文字を直し、つまみで試し、PDF に書き出せます。"
+                },
                 "music": {
                     "title": "音楽生成",
                     "body": "ジャンル・楽器・歌詞から曲や楽譜を生成したり、既存曲のカバーを作成できます。"
@@ -157,7 +161,9 @@
                 "browser_type": "承認後に、開いているページの入力欄へ文字を入力します。",
                 "browser_scroll": "開いているページをスクロールします。",
                 "browser_screenshot": "開いているページのスクリーンショットを撮影して確認します。",
-                "browser_preview_html": "生成した HTML を外部通信遮断済みのブラウザで描画し、レイアウト確認用スクリーンショットを返します。"
+                "browser_preview_html": "生成した HTML を外部通信遮断済みのブラウザで描画し、レイアウト確認用スクリーンショットを返します。",
+                "design_create": "画面の試作・LP・スライドなどのデザインを作り、チャットの右側に出します。",
+                "design_update": "デザインを直して、新しい版として出し直します。"
             }
         },
         "attachments": {
@@ -295,7 +301,9 @@
             "browser_type": "ブラウザで入力",
             "browser_scroll": "ブラウザをスクロール",
             "browser_screenshot": "スクリーンショット撮影",
-            "browser_preview_html": "HTML レイアウト検証"
+            "browser_preview_html": "HTML レイアウト検証",
+            "design_create": "デザインを作成",
+            "design_update": "デザインを更新"
         },
         "question": {
             "title": "AI からの質問",
@@ -445,7 +453,7 @@
             "viewCode": "コード",
             "unreadable": "このシミュレーションを読み込めませんでした。",
             "unavailable": "このアプリでは動かせません。モデルが書いたコードは読めます。",
-            "openOnCanvas": "キャンバスで見る"
+            "openOnCanvas": "右に開く"
         },
         "runCode": {
             "source": "実行したコード"
@@ -457,9 +465,9 @@
             "insecure": "この画面は暗号化されていない接続 (http) なので、ブラウザは使えません。https か localhost で開いてください。"
         },
         "canvas": {
-            "toggle": "キャンバスを開く/閉じる",
-            "button": "キャンバス",
-            "buttonCount": "キャンバス ({{count}})"
+            "toggle": "デザインの領域を開く/閉じる",
+            "button": "デザイン",
+            "buttonCount": "デザイン ({{count}})"
         },
         "browserPanel": {
             "title": "ブラウザ画面",

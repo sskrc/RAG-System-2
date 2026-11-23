@@ -43,6 +43,8 @@ export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {
     http_request: { class: 'http_request', provider: 'builtin:web' },
     create_simulation: { class: 'bookkeeping', provider: 'builtin:generate' },
     update_simulation: { class: 'bookkeeping', provider: 'builtin:generate' },
+    design_create: { class: 'bookkeeping', provider: 'builtin:generate' },
+    design_update: { class: 'bookkeeping', provider: 'builtin:generate' },
     browser_navigate: { class: 'read', provider: 'builtin:web' },
     browser_snapshot: { class: 'read', provider: 'builtin:web' },
     browser_click: { class: 'http_request', provider: 'builtin:web' },

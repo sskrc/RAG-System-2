@@ -89,13 +89,11 @@ const openDesign = async () => {
     if (m.method === 'Network.loadingFailed' && (urls.get(m.params.requestId) || '').includes('x.example')) cdp.blocked.push(m.params.blockedReason || m.params.errorText);
   });
   await cdp.send('Page.navigate', { url: `${APP}/chat/d-1` });
-  // The conversation opens with the canvas closed: its pages are lines in the thread.
-  if (!(await waitFor(cdp, `[...document.querySelectorAll('[data-row-key] button')].some((b) => b.textContent.trim() === 'キャンバスで見る')`, 40000))) throw new Error('thread not drawn');
-  const closedAtFirst = await evaluate(cdp, `!${FRAME}`);
-  await jsClick(cdp, byLabel('キャンバスを開く/閉じる'));
-  if (!(await waitFor(cdp, `!!${FRAME_DOC}?.querySelector('h1')`, 40000))) throw new Error('canvas not drawn');
+  // A conversation with designs opens with the design area on the right by itself (as the browser's panel
+  // does); its pages are lines in the thread.
+  if (!(await waitFor(cdp, `[...document.querySelectorAll('[data-row-key] button')].some((b) => b.textContent.trim() === '右に開く')`, 40000))) throw new Error('thread not drawn');
+  if (!(await waitFor(cdp, `!!${FRAME_DOC}?.querySelector('h1')`, 40000))) throw new Error('design area not drawn');
   await sleep(600);
-  cdp.closedAtFirst = closedAtFirst;
   return { cdp, log };
 };
 
@@ -161,7 +159,7 @@ const TESTS = {
       await evaluate(cdp, `(${FRAME}.contentWindow.print = () => { window.__printed = (window.__printed || 0) + 1; }, true)`);
       await jsClick(cdp, byLabel('PDF に書き出す (印刷)'));
       const printed = await waitFor(cdp, `window.__printed === 1`, 4000);
-      const headerCount = await evaluate(cdp, `${byLabel('キャンバスを開く/閉じる')}.textContent.trim()`);
+      const headerCount = await evaluate(cdp, `${byLabel('デザインの領域を開く/閉じる')}.textContent.trim()`);
       // What reached the network (the mock refuses every address off the app: a request it saw got past the frame's policy).
       const outside = log.filter((line) => line.includes('x.example'));
       const asked = cdp.requests.map((r) => r.url).filter((url) => url.includes('x.example'));
@@ -169,13 +167,15 @@ const TESTS = {
       await evaluate(cdp, `${FRAME_DOC}.querySelector('a').click()`);
       await sleep(500);
       const linkStayed = await evaluate(cdp, `${FRAME}.contentWindow.location.href`);
-      // The canvas closes by its own button, and the conversation takes the page again.
-      await jsClick(cdp, byLabel('キャンバスを閉じる'));
+      // The area closes by its own button, and the conversation takes the page again; the header's button opens it.
+      await jsClick(cdp, byLabel('デザインの領域を閉じる'));
       const closed = await waitFor(cdp, `!${FRAME}`, 4000);
+      await jsClick(cdp, byLabel('デザインの領域を開く/閉じる'));
+      const reopened = await waitFor(cdp, `!!${FRAME_DOC}?.querySelector('h1')`, 6000);
       const ok = heading === '版 2 の見出し' && sandbox === 'allow-same-origin allow-modals' && copyClean && accent === 'rgb(37, 99, 235)' && versionShown
-        && refusedByPolicy && headerCount === 'キャンバス (2)' && picture && printed && stayed === 'about:srcdoc' && linkStayed === 'about:srcdoc' && ran === null && outside.length === 0
-        && cdp.closedAtFirst && closed;
-      return { ok, detail: { heading, asked, blocked: cdp.blocked, refusedByPolicy, headerCount, picture, printed, sandbox, copyClean, accent, versionShown, stayed, linkStayed, ran, outside, closedAtFirst: cdp.closedAtFirst, closed } };
+        && refusedByPolicy && headerCount === 'デザイン (2)' && picture && printed && stayed === 'about:srcdoc' && linkStayed === 'about:srcdoc' && ran === null && outside.length === 0
+        && closed && reopened;
+      return { ok, detail: { heading, asked, blocked: cdp.blocked, refusedByPolicy, headerCount, picture, printed, sandbox, copyClean, accent, versionShown, stayed, linkStayed, ran, outside, closed, reopened } };
     } finally { cdp.close(); }
   },
 
@@ -187,9 +187,9 @@ const TESTS = {
       await jsClick(cdp, `[...document.querySelectorAll('[role="option"]')].find((o) => o.textContent.trim() === '版 1')`);
       const older = await waitFor(cdp, `${FRAME_DOC}?.querySelector('h1')?.textContent === '版 1 の見出し'`, 8000);
       // The thread's lines put a page on the canvas; the thread runs none of them.
-      const lines = await evaluate(cdp, `[...document.querySelectorAll('[data-row-key] button')].filter((b) => b.textContent.trim() === 'キャンバスで見る').length`);
+      const lines = await evaluate(cdp, `[...document.querySelectorAll('[data-row-key] button')].filter((b) => b.textContent.trim() === '右に開く').length`);
       const noRunInThread = await evaluate(cdp, `![...document.querySelectorAll('[data-row-key] button')].some((b) => b.textContent.trim() === '動かす')`);
-      await jsClick(cdp, `[...document.querySelectorAll('[data-row-key] button')].filter((b) => b.textContent.trim() === 'キャンバスで見る').pop()`);
+      await jsClick(cdp, `[...document.querySelectorAll('[data-row-key] button')].filter((b) => b.textContent.trim() === '右に開く').pop()`);
       const latestAgain = await waitFor(cdp, `${FRAME_DOC}?.querySelector('h1')?.textContent === '版 2 の見出し'`, 8000);
       await jsClick(cdp, byLabel('スマホの幅 (390px)'));
       const narrow = await waitFor(cdp, `${FRAME}.style.width === '390px'`, 4000);

@@ -27,7 +27,7 @@ interface ChatHeaderProps {
     onShare?: () => void;
     /** The list is a drawer at every width (the work area is open): the conversation's button shows beside the page name. */
     listInDrawer?: boolean;
-    /** Opens and closes the app's work area (the canvas, chat-design-memory-schedule-2026-11-23.md I2); without it, no button. */
+    /** Opens and closes the app's work area (the design area, chat-design-memory-schedule-2026-11-23.md I3), given when the conversation has a page; without it, no button. */
     onToggleCanvas?: () => void;
     canvasOpen?: boolean;
     /** How many pages the conversation holds, said on the button when there are any. */
@@ -101,7 +101,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                         >
                             <Palette size={14} />
                             <span className={on(styles.guideLabel, styles.guideLabelEmbedded)}>
-                                {canvasCount > 0 ? t('chat.canvas.buttonCount', { count: canvasCount }) : t('chat.canvas.button')}
+                                {canvasCount > 1 ? t('chat.canvas.buttonCount', { count: canvasCount }) : t('chat.canvas.button')}
                             </span>
                         </button>
                     )}

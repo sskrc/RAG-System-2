@@ -19,6 +19,11 @@ use super::*;
 
 pub const SIMULATION_TOOL: &str = "create_simulation";
 pub const UPDATE_SIMULATION_TOOL: &str = "update_simulation";
+/// The design tools (chat-design-memory-schedule-2026-11-23.md I3): a page made
+/// and filed as a simulation's is, but for a design, which the screen puts on
+/// its design area beside the conversation as it comes.
+pub const DESIGN_TOOL: &str = "design_create";
+pub const UPDATE_DESIGN_TOOL: &str = "design_update";
 
 /// The most a page may be: also the frame's own limit (simulation-frame.html).
 pub const SIMULATION_MAX_BYTES: usize = 200 * 1024;
@@ -47,6 +52,47 @@ pub fn external_use_note(html: &str) -> Option<&'static str> {
         .iter()
         .any(|needle| lower.contains(needle));
     loads.then_some("注意: このページには外のファイルや通信を使っていそうな箇所があります。枠はそれらをすべて止めます。必要なものは HTML の中に書き込んでください。")
+}
+
+pub fn create_design_tool_definition() -> ToolDef {
+    tool_def(
+        DESIGN_TOOL,
+        "デザイン (画面の試作・LP・ダッシュボード・スライド・ポスター・1 枚ものの資料) を 1 つの HTML として作り、チャットの右のデザイン領域に出します。\
+         利用者はそこで要素を指してコメントし、文字を直し、つまみで試し、PDF に書き出します。HTML は 200 KB までです。",
+        object_schema(
+            json!({
+                "title": {"type": "string", "description": "デザインの題 (80 字まで)"},
+                "html": {"type": "string", "description": "完全な HTML (<!doctype html> から)。CSS は中に書く。外のファイル・CDN・Web フォント・外の画像は使えない。200 KB まで"},
+            }),
+            &["title", "html"],
+        ),
+    )
+}
+
+pub fn update_design_tool_definition() -> ToolDef {
+    tool_def(
+        UPDATE_DESIGN_TOOL,
+        "design_create / design_update で出したデザインを差分編集し、新しい版として出し直します (200 KB まで)。",
+        object_schema(
+            json!({
+                "source_id": {"type": "string", "description": "直す版の id (例: file_... または chat:file_...)"},
+                "title": {"type": "string", "description": "新しい題 (80 字まで。省略時は元の題)"},
+                "edits": {
+                    "type": "array",
+                    "description": "search / replace の組を順に適用する差分リスト",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "search": {"type": "string", "description": "置き換え対象の正確な文字列 (空文字不可)"},
+                            "replace": {"type": "string", "description": "置き換え後の文字列"}
+                        },
+                        "required": ["search", "replace"]
+                    }
+                }
+            }),
+            &["source_id", "edits"],
+        ),
+    )
 }
 
 pub fn update_simulation_tool_definition() -> ToolDef {
