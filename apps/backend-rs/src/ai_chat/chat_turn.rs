@@ -67,6 +67,7 @@ pub(super) fn app_rules(offered: &[HostToolSpec]) -> AppRules {
     // How a design is made, under the design tools' own guides: only a turn
     // that loads them reads it (chat-design-memory-schedule-2026-11-23.md I1).
     rules.tool_guides = super::design::tool_guides();
+    rules.rules.push(super::design::POINTER.to_string());
     for tool in FileTool::ALL {
         let facts = tool.facts();
         if offered.iter().any(|offer| offer.name == facts.name) {

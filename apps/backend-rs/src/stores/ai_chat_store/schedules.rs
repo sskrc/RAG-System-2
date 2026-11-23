@@ -89,7 +89,7 @@ impl AiChatStore {
     /// Keep a new schedule (its id and times are the caller's to have set,
     /// but for the id, made here). Refused past the user's limit.
     pub fn insert_schedule(&self, mut row: ScheduleRow) -> StoreResult<Result<ScheduleRow, ScheduleRefused>> {
-        row.id = format!("sch_{}", &new_id()[..12]);
+        row.id = format!("sch_{}", &new_id().replace('-', "")[..12]);
         let conn = self.writer();
         let count: i64 = conn.query_row("SELECT COUNT(*) FROM ai_chat_schedules WHERE owner_uid = ?1", params![row.owner_uid as i64], |r| r.get(0))?;
         if count as usize >= MAX_SCHEDULES_PER_USER {

@@ -51,7 +51,7 @@ impl AiChatStore {
         if chars > MAX_MEMORY_CHARS {
             return Ok(Err(MemoryRefused::TooLong { chars }));
         }
-        let id = format!("m_{}", &new_id()[..12]);
+        let id = format!("m_{}", &new_id().replace('-', "")[..12]);
         let now = crate::common::util::unix_now_secs_i64();
         let conn = self.writer();
         let (count, held): (i64, i64) = conn.query_row(

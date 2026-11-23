@@ -67,6 +67,11 @@ pub(crate) fn tool_guides() -> BTreeMap<String, Vec<String>> {
     ])
 }
 
+/// The one line every turn carries of designs (among the app's rules): which
+/// tool makes one, so a model that has not loaded it does not write the page
+/// into the user's files instead (it did, chat-design-memory-schedule-2026-11-23.md Z).
+pub(crate) const POINTER: &str = "画面の試作・LP・ダッシュボード・スライド・ポスターなど見た目の作品を頼まれたら、ファイルに書かず create_simulation で 1 つの HTML として出します (チャットの横のキャンバスに描かれます。まだ定義が無ければ tool_search で create_simulation を読み、案内の決まりに従います)。ファイルに保存してと言われたときだけファイルに書きます。";
+
 const SIMULATION_TOOL: &str = "create_simulation";
 const UPDATE_SIMULATION_TOOL: &str = "update_simulation";
 

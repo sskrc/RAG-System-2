@@ -222,6 +222,8 @@ pub(crate) fn create_schedule(state: &ServerChat, uid: u32, input: &ChatSchedule
     }
     let now = crate::common::util::unix_now_secs_i64();
     let session = store.create_session(uid, Some(&checked.title), checked.model_id.as_deref()).map_err(store_error)?;
+    // Named by the schedule, for good: the first run's request would otherwise retitle it.
+    keep_title(state, uid, &session.id, &checked.title);
     let mut row = ScheduleRow {
         id: String::new(),
         owner_uid: uid,
@@ -254,11 +256,22 @@ pub(crate) fn create_schedule(state: &ServerChat, uid: u32, input: &ChatSchedule
     }
 }
 
+/// The schedule's conversation is named by it, as a title the user set (no run retitles it).
+fn keep_title(state: &ServerChat, uid: u32, session: &str, title: &str) {
+    let patch = crate::stores::ai_chat_store::SessionPatch { title: Some(title.to_string()), model_id: None, pinned: None };
+    if let Err(error) = state.app.ai_chat_store.update_session(session, uid, &patch) {
+        tracing::warn!(%error, "AI chat: a schedule's conversation could not be named");
+    }
+}
+
 /// Change a schedule of `uid`'s: what it says and when it runs; the next run is counted again.
 pub(crate) fn update_schedule(state: &ServerChat, uid: u32, id: &str, input: &ChatScheduleInput) -> Result<ScheduleRow, ScheduleFailure> {
     let store = &state.app.ai_chat_store;
     let mut row = store.schedule(uid, id).map_err(store_error)?.ok_or(ScheduleFailure::NotFound)?;
     let checked = check(input).map_err(ScheduleFailure::Refused)?;
+    if checked.title != row.title {
+        keep_title(state, uid, &row.session_id, &checked.title);
+    }
     let now = crate::common::util::unix_now_secs_i64();
     fields_of(&checked, &mut row);
     row.enabled = input.enabled.unwrap_or(row.enabled);
@@ -416,7 +429,7 @@ impl ScheduleTool {
                         "repeat": {"type": "string", "enum": ["once", "daily", "weekly", "hourly"], "description": "1 回だけ・毎日・毎週・N 時間ごと"},
                         "at": {"type": "string", "description": "once: 現地の日時 YYYY-MM-DDTHH:MM"},
                         "time": {"type": "string", "description": "daily・weekly: 現地の時刻 HH:MM"},
-                        "weekdays": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 6}, "description": "weekly: 曜日 (0 月 … 6 日)"},
+                        "weekdays": {"type": "array", "items": {"type": "string", "enum": WEEKDAY_NAMES}, "description": "weekly: 曜日 (mon・tue・wed・thu・fri・sat・sun)"},
                         "every_hours": {"type": "integer", "minimum": 1, "maximum": 168, "description": "hourly: 何時間ごとか"},
                         "time_zone": {"type": "string", "description": "IANA の時間帯 (例: Asia/Tokyo)"}
                     }),
@@ -442,6 +455,28 @@ pub(super) fn schedule_tools(state: &ServerChat) -> Vec<HostToolSpec> {
     } else {
         Vec::new()
     }
+}
+
+/// The days as the model names them (`schedule_create`): a name, not a number,
+/// which a model read off by one (Monday as 1) in Z.
+const WEEKDAY_NAMES: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/// The model's arguments with the days' names made the numbers the input takes
+/// (0 Monday … 6 Sunday). A name it does not know is left as it is, and the
+/// input then fails to read and says so.
+fn with_day_numbers(arguments: &Value) -> Value {
+    let mut arguments = arguments.clone();
+    if let Some(days) = arguments.get_mut("weekdays").and_then(Value::as_array_mut) {
+        for day in days.iter_mut() {
+            let named = day.as_str().map(|name| name.trim().to_ascii_lowercase()).and_then(|name| {
+                WEEKDAY_NAMES.iter().position(|known| name.starts_with(known)).or_else(|| ["月", "火", "水", "木", "金", "土", "日"].iter().position(|known| name.starts_with(known)))
+            });
+            if let Some(number) = named {
+                *day = json!(number);
+            }
+        }
+    }
+    arguments
 }
 
 /// When a schedule runs, in words.
@@ -493,7 +528,7 @@ pub(super) fn run_schedule_tool(state: &ServerChat, uid: u32, tool: ScheduleTool
             Err(error) => HostToolOutcome::failed(store_error(error).words(), true),
         },
         ScheduleTool::Create => {
-            let input: ChatScheduleInput = match serde_json::from_value(call.arguments.clone()) {
+            let input: ChatScheduleInput = match serde_json::from_value(with_day_numbers(&call.arguments)) {
                 Ok(input) => input,
                 Err(error) => return HostToolOutcome::failed(format!("引数が読めません: {error}"), true),
             };
@@ -602,13 +637,21 @@ mod tests {
         let (state, _pool) = crate::api::test_support::test_chat_with_pool();
         let made = create_schedule(&state, 1000, &ChatScheduleInput { time: Some("07:00".into()), weekdays: Some(vec![0, 4]), ..input("weekly") }).unwrap();
         let conversation = state.app.ai_chat_store.get_session(&made.session_id, 1000).unwrap().unwrap();
-        assert_eq!(conversation.title, "朝");
+        assert_eq!((conversation.title.as_str(), conversation.title_overridden), ("朝", true), "named for good: a run does not retitle it");
+        assert!(made.id.starts_with("sch_") && made.id.len() == 16 && !made.id.contains('-'), "{}", made.id);
         let seen = shown(&made);
         assert_eq!((seen.repeat.as_str(), seen.time.as_deref(), seen.weekdays.clone()), ("weekly", Some("07:00"), vec![0, 4]));
         assert!(seen.next_run_at.unwrap() > crate::common::util::unix_now_secs_i64());
         assert!(update_schedule(&state, 1001, &made.id, &ChatScheduleInput { time: Some("08:00".into()), ..input("daily") }).is_err(), "another user's is not found");
         let changed = update_schedule(&state, 1000, &made.id, &ChatScheduleInput { time: Some("08:00".into()), enabled: Some(false), ..input("daily") }).unwrap();
         assert_eq!((changed.repeat.as_str(), changed.enabled, changed.weekdays), ("daily", false, None));
+    }
+
+    #[test]
+    fn the_model_names_the_days() {
+        let named = with_day_numbers(&json!({"weekdays": ["mon", "Thursday", "日"]}));
+        assert_eq!(named["weekdays"], json!([0, 3, 6]));
+        assert_eq!(with_day_numbers(&json!({"weekdays": ["someday"]}))["weekdays"], json!(["someday"]), "left to fail to read");
     }
 
     #[tokio::test]

@@ -216,6 +216,8 @@ async fn a_conversation_is_asked_with_the_design_lines_under_the_tools_and_its_d
     run_turn(&state, request(&chat, "LP を作って")).await;
     let body = &line.started()[0].1;
     assert!(under_tools(body) && !in_rules(body), "{}", body["app_prompt"]);
+    let rules = body["app_prompt"]["rules"].as_array().unwrap();
+    assert!(rules.iter().any(|rule| rule.as_str().unwrap().contains("ファイルに書かず create_simulation")), "one line says which tool makes a design");
     assert!(body.get("design_system").is_none(), "none picked: none sent");
 
     state.app.ai_chat_store.set_session_design_system(&chat, BOB, Some("builtin:night")).unwrap();
