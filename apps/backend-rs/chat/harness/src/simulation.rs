@@ -102,7 +102,7 @@ pub fn update_simulation_tool_definition() -> ToolDef {
         object_schema(
             json!({
                 "source_id": {"type": "string", "description": "更新元のシミュレーション id (例: file_... または chat:file_...)"},
-                "title": {"type": "string", "description": "新しい題 (80 字まで。省略時は元の題または Updated Design)"},
+                "title": {"type": "string", "description": "新しい題 (80 字まで。省略時は元の題)"},
                 "edits": {
                     "type": "array",
                     "description": "search / replace の組を順に適用する差分リスト",
@@ -139,6 +139,15 @@ fn page_file_name(title: &str) -> String {
     let name: String = name.chars().take(64).collect();
     let name = name.trim_start_matches('.');
     if name.is_empty() { "simulation.html".to_string() } else { format!("{name}.html") }
+}
+
+/// A page's title, read back from its file's name (`page_file_name`): what was a
+/// space is a space again. One with no title of its own has the old default.
+fn title_of_file(name: &str) -> String {
+    match name.strip_suffix(".html").unwrap_or(name) {
+        "" | "simulation" => "Updated Design".to_string(),
+        stem => stem.replace('-', " "),
+    }
 }
 
 pub async fn save_simulation_page(
@@ -259,7 +268,8 @@ pub async fn update_simulation_impl(
     let title = field_str(&call.arguments, "title")
         .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
         .filter(|text| !text.is_empty())
-        .unwrap_or_else(|| "Updated Design".to_string());
+        // Left out, the source's: its file is named by its title (`page_file_name`, spaces made `-`).
+        .unwrap_or_else(|| title_of_file(&row.name));
     let title = trim_text(&title, TITLE_MAX_CHARS);
     // The source as the conversation's store files it (`file_…` before the turn
     // ends, the attachment's own id after), so it matches the id its own event holds.
@@ -373,5 +383,11 @@ mod tests {
         };
         let err = update_simulation_impl(&chat.context, 0, &missing, 2, Some(&turn)).await.unwrap_err();
         assert!(err.contains("見つかりません"), "{err}");
+    }
+
+    #[test]
+    fn a_title_left_out_is_the_sources() {
+        assert_eq!(title_of_file(&page_file_name("しおり — スマホ読書アプリ LP")), "しおり — スマホ読書アプリ LP");
+        assert_eq!(title_of_file("simulation.html"), "Updated Design");
     }
 }
