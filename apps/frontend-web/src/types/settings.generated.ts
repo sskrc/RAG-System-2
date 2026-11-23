@@ -164,6 +164,13 @@ ai_chat_custom_instructions_enabled: boolean,
  */
 ai_chat_memory_enabled: boolean, 
 /**
+ * The chat's schedules: a request the server sends in a conversation of
+ * the user's at the times the user set, with nobody at the screen
+ * (chat-design-memory-schedule-2026-11-23.md S1). Off, none runs and none
+ * is made.
+ */
+ai_chat_schedules_enabled: boolean, 
+/**
  * The chat's own tools that the turn engine in this process runs
  * (ai-chat-move-back-2026-11-20.md C2). `run_code`: the model's Python in
  * a container, when the sandbox broker on this machine says it can start
@@ -449,6 +456,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_full_access_enabled": true,
   "ai_chat_custom_instructions_enabled": true,
   "ai_chat_memory_enabled": true,
+  "ai_chat_schedules_enabled": true,
   "ai_chat_code_sandbox": true,
   "ai_chat_http_request": false,
   "ai_chat_http_allow_hosts": "",

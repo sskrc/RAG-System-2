@@ -83,6 +83,12 @@ pub(super) fn app_rules(offered: &[HostToolSpec]) -> AppRules {
             rules.rules.extend(tool.guide().iter().map(|line| line.to_string()));
         }
     }
+    // The schedules' tools are deferred: their lines go with their guides.
+    for tool in super::schedules::ScheduleTool::ALL {
+        if offered.iter().any(|offer| offer.name == tool.name()) {
+            rules.tool_guides.insert(tool.name().to_string(), tool.guide().iter().map(|line| line.to_string()).collect());
+        }
+    }
     rules
 }
 
@@ -666,7 +672,11 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     let notes: Vec<String> = [selected_note, files_note, canvas_note].into_iter().flatten().collect();
     // When the message was sent, in the user's zone: at the head of the message, outside the
     // label of the user's words (chat-design-memory-schedule-2026-11-23.md T1).
-    let head_notes = vec![super::sent_at::sent_at_note(chrono::Utc::now(), super::sent_at::time_zone(request.time_zone.as_deref()), language)];
+    let mut head_notes = vec![super::sent_at::sent_at_note(chrono::Utc::now(), super::sent_at::time_zone(request.time_zone.as_deref()), language)];
+    // A run of a schedule says so: nobody is at the screen (chat-design-memory-schedule-2026-11-23.md S1).
+    if let Some(title) = request.scheduled.as_deref() {
+        head_notes.push(super::schedules::scheduled_note(title));
+    }
     // The chat server puts the user's words under its own label (`ユーザー依頼:`),
     // which the model reads as where they begin: a message of nothing but
     // them is not labelled twice. What came with it (a document's words, the

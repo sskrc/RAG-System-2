@@ -22,11 +22,13 @@ use crate::stores::db::{begin_write, Database};
 mod canvas;
 mod design_systems;
 mod memories;
+mod schedules;
 mod preferences;
 pub use canvas::CanvasLineRefused;
 pub(crate) use design_systems::summary_of as design_system_summary;
 pub use design_systems::DesignSystemRefused;
 pub use memories::{MemoryRefused, MAX_MEMORY_CHARS};
+pub use schedules::{ScheduleRefused, ScheduleRow, MAX_SCHEDULES_PER_USER};
 pub use preferences::{InstructionsRefused, MAX_CUSTOM_INSTRUCTIONS_CHARS};
 
 pub type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -312,7 +314,7 @@ const SESSION_COLUMNS: &str = "s.id, s.title, s.title_overridden, s.model_id, s.
      (SELECT m.content FROM ai_chat_messages m \
         WHERE m.session_id = s.id AND m.hidden = 0 AND m.content <> '' \
         ORDER BY m.seq DESC LIMIT 1), \
-     s.design_system";
+     s.design_system, s.unread";
 
 fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
     let preview: Option<String> = row.get(10)?;
@@ -329,6 +331,7 @@ fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
         message_count: row.get(9)?,
         preview: preview.as_deref().and_then(preview_of),
         design_system: row.get(11)?,
+        unread: row.get::<_, i64>(12)? != 0,
     })
 }
 
@@ -451,6 +454,16 @@ impl AiChatStore {
             )
             .optional()?;
         Ok(session)
+    }
+
+    /// Mark the conversation as answered by a schedule while its owner was away
+    /// (`unread`), or as seen (chat-design-memory-schedule-2026-11-23.md S1).
+    pub fn set_session_unread(&self, id: &str, owner_uid: u32, unread: bool) -> StoreResult<bool> {
+        let conn = self.writer();
+        Ok(conn.execute(
+            "UPDATE ai_chat_sessions SET unread = ?3 WHERE id = ?1 AND owner_uid = ?2 AND unread <> ?3",
+            params![id, owner_uid as i64, unread as i64],
+        )? > 0)
     }
 
     /// Whether a session id is still a row, regardless of owner. Used by

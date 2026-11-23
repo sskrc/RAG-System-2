@@ -141,6 +141,44 @@ export type ChatMemoryInput = { text: string, };
 
 export type ChatMemorySwitch = { enabled: boolean, };
 
+export type ChatSchedule = { id: string, 
+/**
+ * The conversation the runs answer in.
+ */
+session_id: string, title: string, prompt: string, repeat: 'once' | 'daily' | 'weekly' | 'hourly', 
+/**
+ * `once`: the local date and time (`2026-11-24T07:00`).
+ */
+at: string | null, 
+/**
+ * `daily`, `weekly`: the local time (`07:00`).
+ */
+time: string | null, 
+/**
+ * `weekly`: the days, 0 Monday … 6 Sunday.
+ */
+weekdays: Array<number>, 
+/**
+ * `hourly`: every so many hours.
+ */
+every_hours: number | null, time_zone: string, model_id: string | null, enabled: boolean, 
+/**
+ * When it runs next (unix seconds); none when nothing is due.
+ */
+next_run_at: number | null, last_run_at: number | null, last_status: 'ok' | 'failed' | 'busy' | 'stopped' | null, last_error: string | null, created_at: number, updated_at: number, };
+
+export type ChatSchedules = { schedules: Array<ChatSchedule>, 
+/**
+ * Off: the admin took the feature out (none runs).
+ */
+allowed: boolean, 
+/**
+ * The most one user keeps.
+ */
+max: number, };
+
+export type ChatScheduleInput = { title: string, prompt: string, repeat: 'once' | 'daily' | 'weekly' | 'hourly', at?: string, time?: string, weekdays?: Array<number>, every_hours?: number, time_zone: string, model_id?: string, enabled?: boolean, };
+
 export type ChatSession = { id: string, title: string, title_overridden: boolean, model_id: string | null, pinned: boolean, last_prompt_tokens: number | null, last_context_length: number | null, created_at: number, updated_at: number, message_count: number, 
 /**
  * First line of the newest visible message, for the list's subtitle.
@@ -151,7 +189,12 @@ preview: string | null,
  * (`builtin:<slug>` or the id of one of the user's), if one was picked
  * (chat-design-memory-schedule-2026-11-23.md).
  */
-design_system: string | null, };
+design_system: string | null, 
+/**
+ * A schedule's run answered in it and the owner has not opened it since
+ * (chat-design-memory-schedule-2026-11-23.md S1).
+ */
+unread: boolean, };
 
 export type DesignSystemRow = { id: string, name: string, 
 /**
@@ -209,7 +252,12 @@ preview: string | null,
  * (`builtin:<slug>` or the id of one of the user's), if one was picked
  * (chat-design-memory-schedule-2026-11-23.md).
  */
-design_system: string | null, };
+design_system: string | null, 
+/**
+ * A schedule's run answered in it and the owner has not opened it since
+ * (chat-design-memory-schedule-2026-11-23.md S1).
+ */
+unread: boolean, };
 
 export type MessageDetails = { 
 /**

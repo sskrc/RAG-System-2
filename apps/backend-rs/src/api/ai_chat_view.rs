@@ -132,6 +132,12 @@ pub async fn get_session(
     State(state): State<Arc<ApiState>>,
     Query(query): Query<SessionPageQuery>,
 ) -> Response {
+    // Its owner opening it has seen what a schedule's run left (chat-design-memory-schedule-2026-11-23.md S1).
+    if query.before.as_deref().is_none_or(str::is_empty) {
+        if let Err(error) = state.ai_chat_store.set_session_unread(&session_id, uid, false) {
+            tracing::warn!(%error, "AI chat: a conversation could not be marked seen");
+        }
+    }
     session_page(&state, uid, &session_id, &query)
 }
 

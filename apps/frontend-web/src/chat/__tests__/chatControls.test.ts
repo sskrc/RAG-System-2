@@ -104,7 +104,7 @@ describe('a dialog of the chat', () => {
 
     it('is on the chat\'s modal layer, and the kit\'s is not used (the kit\'s part of the same name had its keys in the kit\'s own registry)', () => {
         expect(users.map(rel).sort()).toEqual([
-            'CameraCaptureDialog.tsx', 'ChatInstructionsDialog.tsx', 'ChatMemoryDialog.tsx', 'ChatScoreDialog.tsx', 'ChatSessionList.tsx', 'SimulationCard.tsx', 'ui/ConfirmDialog.tsx', 'ui/MediaLightbox.tsx',
+            'CameraCaptureDialog.tsx', 'ChatInstructionsDialog.tsx', 'ChatMemoryDialog.tsx', 'ChatScheduleDialog.tsx', 'ChatScoreDialog.tsx', 'ChatSessionList.tsx', 'SimulationCard.tsx', 'ui/ConfirmDialog.tsx', 'ui/MediaLightbox.tsx',
         ]);
         const kits = sources.filter((file) => /@sskrc\/ui-kit\/(?:hooks\/useChatModalLayer|components\/(?:ConfirmDialog|StatusPane))/.test(read(file)));
         expect(kits.map(rel)).toEqual([]);
@@ -149,8 +149,8 @@ describe('a dialog of the chat', () => {
             };
             visit(source);
         }
-        // Instructions, memory, camera, score, the enlarged simulation, and the confirm (its backdrop is the first of two siblings).
-        expect(backdrops).toBe(6);
+        // Instructions, memory, schedules, camera, score, the enlarged simulation, and the confirm (its backdrop is the first of two siblings).
+        expect(backdrops).toBe(7);
         expect(unmarked).toEqual([]);
         expect(autoFocused).toEqual([]);
         // The drawer's scrim is the same: marked, though it is no `modalBackdrop` (it is the drawer's own).

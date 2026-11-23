@@ -175,6 +175,75 @@ pub struct ChatMemoryInput {
     pub text: String,
 }
 
+/// A schedule of the user's (chat-design-memory-schedule-2026-11-23.md S1): what
+/// is sent, when, and how its last run went.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ChatSchedule {
+    pub id: String,
+    /// The conversation the runs answer in.
+    pub session_id: String,
+    pub title: String,
+    pub prompt: String,
+    #[cfg_attr(feature = "ts", ts(type = "'once' | 'daily' | 'weekly' | 'hourly'"))]
+    pub repeat: String,
+    /// `once`: the local date and time (`2026-11-24T07:00`).
+    pub at: Option<String>,
+    /// `daily`, `weekly`: the local time (`07:00`).
+    pub time: Option<String>,
+    /// `weekly`: the days, 0 Monday … 6 Sunday.
+    pub weekdays: Vec<u8>,
+    /// `hourly`: every so many hours.
+    pub every_hours: Option<u32>,
+    pub time_zone: String,
+    pub model_id: Option<String>,
+    pub enabled: bool,
+    /// When it runs next (unix seconds); none when nothing is due.
+    pub next_run_at: Option<i64>,
+    pub last_run_at: Option<i64>,
+    #[cfg_attr(feature = "ts", ts(type = "'ok' | 'failed' | 'busy' | 'stopped' | null"))]
+    pub last_status: Option<String>,
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// The caller's schedules, the newest first.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ChatSchedules {
+    pub schedules: Vec<ChatSchedule>,
+    /// Off: the admin took the feature out (none runs).
+    pub allowed: bool,
+    /// The most one user keeps.
+    pub max: usize,
+}
+
+/// What a schedule is made or changed with, by the screen or the model's
+/// `schedule_create`: the fields its `repeat` needs.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(optional_fields))]
+pub struct ChatScheduleInput {
+    pub title: String,
+    pub prompt: String,
+    #[cfg_attr(feature = "ts", ts(type = "'once' | 'daily' | 'weekly' | 'hourly'"))]
+    pub repeat: String,
+    #[serde(default)]
+    pub at: Option<String>,
+    #[serde(default)]
+    pub time: Option<String>,
+    #[serde(default)]
+    pub weekdays: Option<Vec<u8>>,
+    #[serde(default)]
+    pub every_hours: Option<u32>,
+    pub time_zone: String,
+    #[serde(default)]
+    pub model_id: Option<String>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+}
+
 /// The user's switch of the chat's memory.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

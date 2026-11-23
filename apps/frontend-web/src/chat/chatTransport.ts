@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { AiStatus, ChatMemories, ChatPreferences, MessageDetails, ThinkingLevel, VoiceTranscript } from './types/chatApi.generated';
+import type { AiStatus, ChatMemories, ChatPreferences, ChatScheduleInput, ChatSchedules, MessageDetails, ThinkingLevel, VoiceTranscript } from './types/chatApi.generated';
 import type { Capabilities } from './types/capabilities.generated';
 import type { SpeechSource } from './ui/speech/speechTypes';
 import type {
@@ -178,6 +178,18 @@ export interface ChatTransport {
         add(text: string): Promise<ChatMemories>;
         forget(id: string): Promise<ChatMemories>;
         setEnabled(enabled: boolean): Promise<ChatMemories>;
+    };
+    /**
+     * The user's schedules: a request the server sends at set times in a conversation of its own
+     * (chat-design-memory-schedule-2026-11-23.md S2). Each change answers the whole list; `run` starts one now.
+     * An app without them leaves it out.
+     */
+    schedules?: {
+        list(): Promise<ChatSchedules>;
+        create(input: ChatScheduleInput): Promise<ChatSchedules>;
+        update(id: string, input: ChatScheduleInput): Promise<ChatSchedules>;
+        remove(id: string): Promise<ChatSchedules>;
+        run(id: string): Promise<void>;
     };
     /** What the AI side can do now: the models, and whether it hears and speaks. What the chat can do is `fetchCapabilities`. */
     fetchStatus(options?: { timeoutMs?: number }): Promise<AiStatus>;

@@ -180,6 +180,11 @@ export const routes = {
     aiChatSessionDesignSystem: fs('ai/chat/sessions/:session_id/design-system', 'PUT'),
     /** `{source, html, title?, made}`: a version the user made on the canvas, kept without the model. */
     aiChatSessionDesigns: fs('ai/chat/sessions/:session_id/designs', 'POST'),
+    /** The caller's schedules (`ChatSchedules`); `POST` a `ChatScheduleInput` (chat-design-memory-schedule-2026-11-23.md S1). Each answers the list. */
+    aiChatSchedules: fs('ai/chat/schedules', 'GET', 'POST'),
+    aiChatSchedule: fs('ai/chat/schedules/:id', 'PUT', 'DELETE'),
+    /** Run it now, outside its times (202). */
+    aiChatScheduleRun: fs('ai/chat/schedules/:id/run', 'POST'),
     /** What the chat remembers of the caller (`ChatMemories`); `POST {text}` a note of their own (chat-design-memory-schedule-2026-11-23.md M1). */
     aiChatMemories: fs('ai/chat/memories', 'GET', 'POST'),
     /** `{enabled}`: the caller's switch of the memory; answers the list. */

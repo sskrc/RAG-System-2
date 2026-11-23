@@ -1,0 +1,631 @@
+//! The chat's schedules (chat-design-memory-schedule-2026-11-23.md S1): at
+//! the times the user set, the server sends the schedule's request in its own
+//! conversation as its owner, with nobody at the screen, and marks the
+//! conversation unread.
+//!
+//! - When it runs next is counted in the schedule's time zone, summer time
+//!   and all (a local time the clocks skip is taken an hour later; one they
+//!   pass twice, the first time).
+//! - A run is its owner's, with no session behind it: it runs only while the
+//!   directory still has the owner and the sign-in mode is the one it was
+//!   made under; otherwise the schedule is turned off and says why.
+//! - What asks first still asks: a card waits in the conversation for the
+//!   owner (a schedule never runs in full access).
+//! - The model makes one with `schedule_create` (a card: the user approves
+//!   it), lists them with `schedule_list`, and removes one with
+//!   `schedule_delete` (a card).
+
+use super::*;
+use crate::stores::ai_chat_store::{MessageRole, MessageStatus, ScheduleRefused, ScheduleRow, MAX_SCHEDULES_PER_USER};
+use ai_host_contract::chat_api::{ChatSchedule, ChatScheduleInput};
+use ai_host_contract::contract::{HostApproval, HostPhase, HostToolCall, HostToolOutcome, HostToolSpec};
+use ai_host_contract::schema::object_schema;
+use chrono::{DateTime, Datelike, Duration as Span, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
+use chrono_tz::Tz;
+
+/// How often the due schedules are looked for.
+const LOOK_EVERY: Duration = Duration::from_secs(20);
+
+/// What a schedule repeats on, as it is checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Repeat {
+    Once { at: NaiveDateTime },
+    Daily { time: NaiveTime },
+    /// Bit 0 Monday … bit 6 Sunday.
+    Weekly { time: NaiveTime, days: u8 },
+    Hourly { every: u32 },
+}
+
+/// `local` in `zone`: a time the clocks skip is taken an hour later; one they
+/// pass twice, the first time.
+fn at_local(zone: Tz, local: NaiveDateTime) -> Option<DateTime<Utc>> {
+    match zone.from_local_datetime(&local) {
+        LocalResult::Single(at) | LocalResult::Ambiguous(at, _) => Some(at.with_timezone(&Utc)),
+        LocalResult::None => match zone.from_local_datetime(&(local + Span::hours(1))) {
+            LocalResult::Single(at) | LocalResult::Ambiguous(at, _) => Some(at.with_timezone(&Utc)),
+            LocalResult::None => None,
+        },
+    }
+}
+
+/// When a schedule runs next after `after` (unix seconds, not itself), in
+/// `zone`; `anchor` is where an hourly one counts from. None: never again.
+pub(crate) fn next_run(repeat: Repeat, zone: Tz, after: i64, anchor: i64) -> Option<i64> {
+    let after_at = DateTime::<Utc>::from_timestamp(after, 0)?;
+    let on_day = |day: NaiveDate, time: NaiveTime| at_local(zone, day.and_time(time)).map(|at| at.timestamp());
+    match repeat {
+        Repeat::Once { at } => at_local(zone, at).map(|at| at.timestamp()).filter(|at| *at > after),
+        Repeat::Daily { time } => {
+            let today = after_at.with_timezone(&zone).date_naive();
+            (0..3).filter_map(|ahead| on_day(today + Span::days(ahead), time)).find(|at| *at > after)
+        }
+        Repeat::Weekly { time, days } => {
+            let today = after_at.with_timezone(&zone).date_naive();
+            (0..9)
+                .map(|ahead| today + Span::days(ahead))
+                .filter(|day| days & (1 << day.weekday().num_days_from_monday()) != 0)
+                .filter_map(|day| on_day(day, time))
+                .find(|at| *at > after)
+        }
+        Repeat::Hourly { every } => {
+            let step = i64::from(every) * 3600;
+            if after < anchor {
+                return Some(anchor);
+            }
+            Some(anchor + ((after - anchor) / step + 1) * step)
+        }
+    }
+}
+
+fn time_of(text: &str) -> Option<NaiveTime> {
+    NaiveTime::parse_from_str(text.trim(), "%H:%M").ok()
+}
+
+fn local_of(text: &str) -> Option<NaiveDateTime> {
+    let text = text.trim();
+    NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M").or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M")).ok()
+}
+
+/// What is wrong with a schedule as asked, in words the model and the screen
+/// can act on.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Refusal(pub String);
+
+/// A schedule as asked, checked: its fields as kept, and when it repeats.
+pub(crate) struct Checked {
+    pub title: String,
+    pub prompt: String,
+    pub repeat: Repeat,
+    pub zone: Tz,
+    pub model_id: Option<String>,
+}
+
+pub(crate) fn check(input: &ChatScheduleInput) -> Result<Checked, Refusal> {
+    let title = input.title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title: String = title.chars().take(80).collect();
+    if title.is_empty() {
+        return Err(Refusal("予定の名前 (title) がありません。".into()));
+    }
+    let prompt = input.prompt.trim().to_string();
+    if prompt.is_empty() {
+        return Err(Refusal("送る依頼 (prompt) がありません。".into()));
+    }
+    if prompt.chars().count() > 4000 {
+        return Err(Refusal("依頼 (prompt) は 4,000 字までです。".into()));
+    }
+    let zone = super::sent_at::time_zone(Some(&input.time_zone)).ok_or_else(|| Refusal(format!("時間帯「{}」が分かりません。Asia/Tokyo のような IANA の名前にしてください。", input.time_zone)))?;
+    let time = || input.time.as_deref().and_then(time_of).ok_or_else(|| Refusal("時刻 (time) を HH:MM で書いてください (例: 07:30)。".into()));
+    let repeat = match input.repeat.trim() {
+        "once" => Repeat::Once { at: input.at.as_deref().and_then(local_of).ok_or_else(|| Refusal("日時 (at) を YYYY-MM-DDTHH:MM で書いてください (例: 2026-11-24T07:00)。".into()))? },
+        "daily" => Repeat::Daily { time: time()? },
+        "weekly" => {
+            let days = input.weekdays.as_deref().unwrap_or_default().iter().filter(|day| **day < 7).fold(0u8, |days, day| days | (1 << day));
+            if days == 0 {
+                return Err(Refusal("曜日 (weekdays) を 0 (月)〜6 (日) の数で 1 つ以上書いてください。".into()));
+            }
+            Repeat::Weekly { time: time()?, days }
+        }
+        "hourly" => match input.every_hours {
+            Some(every) if (1..=168).contains(&every) => Repeat::Hourly { every },
+            _ => return Err(Refusal("間隔 (every_hours) を 1〜168 の時間で書いてください。".into())),
+        },
+        other => return Err(Refusal(format!("繰り返し (repeat)「{other}」は分かりません。once・daily・weekly・hourly のどれかです。"))),
+    };
+    let model_id = input.model_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).map(str::to_string);
+    Ok(Checked { title, prompt, repeat, zone, model_id })
+}
+
+/// The row's repeat, as `check` would make it of the same fields.
+fn repeat_of(row: &ScheduleRow) -> Option<Repeat> {
+    Some(match row.repeat.as_str() {
+        "once" => Repeat::Once { at: local_of(row.at_local.as_deref()?)? },
+        "daily" => Repeat::Daily { time: time_of(row.time_of_day.as_deref()?)? },
+        "weekly" => Repeat::Weekly { time: time_of(row.time_of_day.as_deref()?)?, days: row.weekdays? },
+        "hourly" => Repeat::Hourly { every: row.every_hours? },
+        _ => return None,
+    })
+}
+
+/// The kept fields of a checked schedule (the times as asked, in the zone's terms).
+fn fields_of(checked: &Checked, row: &mut ScheduleRow) {
+    row.title = checked.title.clone();
+    row.prompt = checked.prompt.clone();
+    row.time_zone = checked.zone.name().to_string();
+    row.model_id = checked.model_id.clone();
+    (row.repeat, row.at_local, row.time_of_day, row.weekdays, row.every_hours) = match checked.repeat {
+        Repeat::Once { at } => ("once".into(), Some(at.format("%Y-%m-%dT%H:%M").to_string()), None, None, None),
+        Repeat::Daily { time } => ("daily".into(), None, Some(time.format("%H:%M").to_string()), None, None),
+        Repeat::Weekly { time, days } => ("weekly".into(), None, Some(time.format("%H:%M").to_string()), Some(days), None),
+        Repeat::Hourly { every } => ("hourly".into(), None, None, None, Some(every)),
+    };
+}
+
+/// A schedule as the screen and the model read it.
+pub(crate) fn shown(row: &ScheduleRow) -> ChatSchedule {
+    ChatSchedule {
+        id: row.id.clone(),
+        session_id: row.session_id.clone(),
+        title: row.title.clone(),
+        prompt: row.prompt.clone(),
+        repeat: row.repeat.clone(),
+        at: row.at_local.clone(),
+        time: row.time_of_day.clone(),
+        weekdays: (0..7u8).filter(|day| row.weekdays.is_some_and(|days| days & (1 << day) != 0)).collect(),
+        every_hours: row.every_hours,
+        time_zone: row.time_zone.clone(),
+        model_id: row.model_id.clone(),
+        enabled: row.enabled,
+        next_run_at: row.next_run_at,
+        last_run_at: row.last_run_at,
+        last_status: row.last_status.clone(),
+        last_error: row.last_error.clone(),
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    }
+}
+
+/// Why a schedule was not made or changed.
+#[derive(Debug)]
+pub(crate) enum ScheduleFailure {
+    Off,
+    Refused(Refusal),
+    TooMany,
+    NotFound,
+    Store(String),
+}
+
+impl ScheduleFailure {
+    pub(crate) fn words(&self) -> String {
+        match self {
+            Self::Off => "定期実行は管理者が止めています。".into(),
+            Self::Refused(Refusal(words)) => words.clone(),
+            Self::TooMany => format!("予定は 1 人 {MAX_SCHEDULES_PER_USER} 件までです。要らないものを消してから作ってください。"),
+            Self::NotFound => "その予定はありません。".into(),
+            Self::Store(error) => format!("予定を保存できませんでした: {error}"),
+        }
+    }
+}
+
+fn store_error(error: impl std::fmt::Display) -> ScheduleFailure {
+    ScheduleFailure::Store(error.to_string())
+}
+
+/// Make a schedule of `uid`'s, with a conversation of its own for its runs.
+pub(crate) fn create_schedule(state: &ServerChat, uid: u32, input: &ChatScheduleInput) -> Result<ScheduleRow, ScheduleFailure> {
+    if !state.settings.current().ai_chat_schedules_enabled {
+        return Err(ScheduleFailure::Off);
+    }
+    let checked = check(input).map_err(ScheduleFailure::Refused)?;
+    let store = &state.app.ai_chat_store;
+    if store.schedules(uid).map_err(store_error)?.len() >= MAX_SCHEDULES_PER_USER {
+        return Err(ScheduleFailure::TooMany);
+    }
+    let now = crate::common::util::unix_now_secs_i64();
+    let session = store.create_session(uid, Some(&checked.title), checked.model_id.as_deref()).map_err(store_error)?;
+    let mut row = ScheduleRow {
+        id: String::new(),
+        owner_uid: uid,
+        session_id: session.id.clone(),
+        title: String::new(),
+        prompt: String::new(),
+        repeat: String::new(),
+        at_local: None,
+        time_of_day: None,
+        weekdays: None,
+        every_hours: None,
+        time_zone: String::new(),
+        model_id: None,
+        no_auth: state.app.admins.auth().disabled(),
+        enabled: input.enabled.unwrap_or(true),
+        next_run_at: next_run(checked.repeat, checked.zone, now, now),
+        last_run_at: None,
+        last_status: None,
+        last_error: None,
+        created_at: now,
+        updated_at: now,
+    };
+    fields_of(&checked, &mut row);
+    match store.insert_schedule(row).map_err(store_error)? {
+        Ok(row) => Ok(row),
+        Err(ScheduleRefused::TooMany) => {
+            let _ = store.delete_session(&session.id, uid);
+            Err(ScheduleFailure::TooMany)
+        }
+    }
+}
+
+/// Change a schedule of `uid`'s: what it says and when it runs; the next run is counted again.
+pub(crate) fn update_schedule(state: &ServerChat, uid: u32, id: &str, input: &ChatScheduleInput) -> Result<ScheduleRow, ScheduleFailure> {
+    let store = &state.app.ai_chat_store;
+    let mut row = store.schedule(uid, id).map_err(store_error)?.ok_or(ScheduleFailure::NotFound)?;
+    let checked = check(input).map_err(ScheduleFailure::Refused)?;
+    let now = crate::common::util::unix_now_secs_i64();
+    fields_of(&checked, &mut row);
+    row.enabled = input.enabled.unwrap_or(row.enabled);
+    row.next_run_at = next_run(checked.repeat, checked.zone, now, row.created_at);
+    row.updated_at = now;
+    store.update_schedule(&row).map_err(store_error)?;
+    Ok(row)
+}
+
+/// Run a schedule of `uid`'s now, outside its times (the screen's "run now").
+pub(crate) fn run_now(state: &ServerChat, uid: u32, id: &str) -> Result<(), ScheduleFailure> {
+    if !state.settings.current().ai_chat_schedules_enabled {
+        return Err(ScheduleFailure::Off);
+    }
+    let row = state.app.ai_chat_store.schedule(uid, id).map_err(store_error)?.ok_or(ScheduleFailure::NotFound)?;
+    tokio::spawn(run_schedule(state.clone(), row));
+    Ok(())
+}
+
+/// The loop that runs the due schedules (a worker of the app's).
+pub async fn run_schedules(state: ServerChat) {
+    loop {
+        tokio::time::sleep(LOOK_EVERY).await;
+        if !state.settings.current().ai_chat_schedules_enabled {
+            continue;
+        }
+        let now = crate::common::util::unix_now_secs_i64();
+        let due = match state.app.ai_chat_store.due_schedules(now, 16) {
+            Ok(due) => due,
+            Err(error) => {
+                tracing::warn!(%error, "AI chat: the due schedules could not be read");
+                continue;
+            }
+        };
+        for row in due {
+            let Some(due_at) = row.next_run_at else { continue };
+            let next = match (repeat_of(&row), super::sent_at::time_zone(Some(&row.time_zone))) {
+                (Some(repeat), Some(zone)) => next_run(repeat, zone, now, row.created_at),
+                _ => None,
+            };
+            match state.app.ai_chat_store.take_schedule_run(&row.id, due_at, next, now) {
+                Ok(true) => {
+                    tokio::spawn(run_schedule(state.clone(), row));
+                }
+                Ok(false) => {}
+                Err(error) => tracing::warn!(%error, schedule = row.id, "AI chat: a due schedule could not be taken"),
+            }
+        }
+    }
+}
+
+/// One run of a schedule: its request, sent in its conversation as its owner.
+pub(super) async fn run_schedule(state: ServerChat, row: ScheduleRow) {
+    let store = &state.app.ai_chat_store;
+    let finish = |status: &str, error: Option<&str>, stop: bool| {
+        if let Err(failure) = store.finish_schedule_run(&row.id, status, error, stop) {
+            tracing::warn!(error = %failure, schedule = row.id, "AI chat: a schedule's run could not be recorded");
+        }
+    };
+    // The run is the owner's with no session behind it: only while the
+    // sign-in mode is the one it was made under, and the directory has them.
+    if row.no_auth != state.app.admins.auth().disabled() {
+        return finish("stopped", Some("サインインの設定が、予定を作ったときと変わったので止めました。もう一度入れてください。"), true);
+    }
+    if state.app.directory.account_is_gone(row.owner_uid) {
+        return finish("stopped", Some("持ち主のアカウントがディレクトリに無いので止めました。"), true);
+    }
+    if !matches!(store.get_session(&row.session_id, row.owner_uid), Ok(Some(_))) {
+        let _ = store.delete_schedule(row.owner_uid, &row.id);
+        return;
+    }
+    let limits = TurnLimits::of(&state.settings.current());
+    let guard = match SessionTurnGuard::acquire_within(&state.chat.active_turns, Some(&row.session_id), row.owner_uid, limits) {
+        Ok(guard) => guard,
+        Err(_) => return finish("busy", Some("その時刻に、この会話か利用者のほかの答えが動いていたので、この回は飛ばしました。"), false),
+    };
+    let request = ChatRequest {
+        text: row.prompt.clone(),
+        session_id: Some(row.session_id.clone()),
+        model_id: row.model_id.clone(),
+        time_zone: Some(row.time_zone.clone()),
+        scheduled: Some(row.title.clone()),
+        ..Default::default()
+    };
+    // Relayed like any turn of a conversation, so the owner who opens it meanwhile follows it.
+    let (tx, mut rx) = mpsc::channel::<Value>(128);
+    let loop_tx = relay_turn(&state.chat.live_turns, &row.session_id, tx);
+    let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+    let control = super::chat_turn::Control { stop: guard.stop_token(), alive: None };
+    super::chat_turn::run(state.clone(), row.owner_uid, request, None, loop_tx, control).await;
+    drop(guard);
+    let _ = drain.await;
+    // How the answer ended is its row's.
+    let last = store.list_messages(&row.session_id).ok().and_then(|messages| messages.into_iter().rev().find(|message| message.role == MessageRole::Assistant));
+    match last {
+        Some(message) if message.status == MessageStatus::Error => finish("failed", Some(&trim_text(&message.content, 300)), false),
+        Some(_) => finish("ok", None, false),
+        None => finish("failed", Some("答えがありませんでした。"), false),
+    }
+    if let Err(error) = store.set_session_unread(&row.session_id, row.owner_uid, true) {
+        tracing::warn!(%error, "AI chat: a schedule's conversation could not be marked unread");
+    }
+}
+
+/// The line at the head of a scheduled run's message (`Input.notes`).
+pub(super) fn scheduled_note(title: &str) -> String {
+    let title: String = title.chars().take(80).collect();
+    format!(
+        "これは予定「{title}」の定期実行です。利用者はいま画面を見ていません。質問 (ask_user) とブラウザの道具は使わず、確認待ちになる操作は実行せずに提案として書き、結果は後で読んで分かるようにまとめてください。"
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ScheduleTool {
+    Create,
+    List,
+    Delete,
+}
+
+impl ScheduleTool {
+    pub(super) const ALL: &'static [ScheduleTool] = &[ScheduleTool::Create, ScheduleTool::List, ScheduleTool::Delete];
+
+    pub(super) fn named(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|tool| tool.name() == name)
+    }
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Create => "schedule_create",
+            Self::List => "schedule_list",
+            Self::Delete => "schedule_delete",
+        }
+    }
+
+    fn asks(self) -> bool {
+        !matches!(self, Self::List)
+    }
+
+    pub(super) fn guide(self) -> &'static [&'static str] {
+        match self {
+            Self::Create => &["schedule_create は、決まった時刻に依頼を自動で送る予定を作ります (例: 「毎朝 7 時にニュースをまとめて」)。利用者が頼んだときだけ使います。予定ごとに専用の会話ができ、結果はそこに積まれます。time_zone はメッセージの送信日時の行にある時間帯をそのまま渡します。prompt は、その時刻に送る依頼の文そのものを、それだけで分かるように書きます。作るには利用者の承認が要ります。"],
+            Self::List => &["schedule_list は、利用者の予定 (id・名前・繰り返し・次の時刻・前回の結果) を一覧します。"],
+            Self::Delete => &["schedule_delete は、id の予定を消します (会話は残ります)。利用者の承認が要ります。"],
+        }
+    }
+
+    fn spec(self) -> HostToolSpec {
+        let (description, parameters) = match self {
+            Self::Create => (
+                "決まった時刻に、依頼を自動で送る予定を作ります。",
+                object_schema(
+                    json!({
+                        "title": {"type": "string", "description": "予定の名前 (80 字まで)"},
+                        "prompt": {"type": "string", "description": "その時刻に送る依頼の文"},
+                        "repeat": {"type": "string", "enum": ["once", "daily", "weekly", "hourly"], "description": "1 回だけ・毎日・毎週・N 時間ごと"},
+                        "at": {"type": "string", "description": "once: 現地の日時 YYYY-MM-DDTHH:MM"},
+                        "time": {"type": "string", "description": "daily・weekly: 現地の時刻 HH:MM"},
+                        "weekdays": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 6}, "description": "weekly: 曜日 (0 月 … 6 日)"},
+                        "every_hours": {"type": "integer", "minimum": 1, "maximum": 168, "description": "hourly: 何時間ごとか"},
+                        "time_zone": {"type": "string", "description": "IANA の時間帯 (例: Asia/Tokyo)"}
+                    }),
+                    &["title", "prompt", "repeat", "time_zone"],
+                ),
+            ),
+            Self::List => ("利用者の予定を一覧します。", object_schema(json!({}), &[])),
+            Self::Delete => ("予定を 1 件消します。", object_schema(json!({"id": {"type": "string", "description": "schedule_list の id (例: sch_1a2b3c4d5e6f)"}}), &["id"])),
+        };
+        HostToolSpec {
+            approval: if self.asks() { HostApproval::Always } else { HostApproval::None },
+            preview: self.asks(),
+            defer: true,
+            ..HostToolSpec::new(self.name(), description, parameters)
+        }
+    }
+}
+
+/// The tools a turn of `uid`'s is offered (none when the admin turned schedules off).
+pub(super) fn schedule_tools(state: &ServerChat) -> Vec<HostToolSpec> {
+    if state.settings.current().ai_chat_schedules_enabled {
+        ScheduleTool::ALL.iter().map(|tool| tool.spec()).collect()
+    } else {
+        Vec::new()
+    }
+}
+
+/// When a schedule runs, in words.
+fn when_words(row: &ScheduleRow) -> String {
+    const DAYS: [&str; 7] = ["月", "火", "水", "木", "金", "土", "日"];
+    let rule = match row.repeat.as_str() {
+        "once" => format!("{} に 1 回", row.at_local.as_deref().unwrap_or("?").replace('T', " ")),
+        "daily" => format!("毎日 {}", row.time_of_day.as_deref().unwrap_or("?")),
+        "weekly" => format!(
+            "毎週 {} の {}",
+            (0..7).filter(|day| row.weekdays.is_some_and(|days| days & (1 << day) != 0)).map(|day| DAYS[day]).collect::<Vec<_>>().join("・"),
+            row.time_of_day.as_deref().unwrap_or("?")
+        ),
+        _ => format!("{} 時間ごと", row.every_hours.unwrap_or(0)),
+    };
+    format!("{rule} ({})", row.time_zone)
+}
+
+fn card(tool: ScheduleTool, call: &HostToolCall, summary: String, detail: String) -> HostToolOutcome {
+    let mut pending = pending_operation(tool.name(), call.arguments.clone(), tool.name().to_string(), tool.name().to_string(), summary.clone(), "予定は、利用者が画面にいなくても決まった時刻に動きます。内容を確かめてください。");
+    if let Some(object) = pending.as_object_mut() {
+        object.insert("approval_key".to_string(), Value::String(format!("schedule:{}", tool.name())));
+    }
+    if let Some(shown) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+        shown.insert("arguments".to_string(), Value::String(detail));
+    }
+    answer_of(tool.name(), ToolResult::pending(tool.name(), &call.call_id, 0, format!("{summary}。ユーザーの確認待ちです。"), pending))
+}
+
+/// A call of one of the tools, for `uid`: a card first for what changes something.
+pub(super) fn run_schedule_tool(state: &ServerChat, uid: u32, tool: ScheduleTool, call: &HostToolCall) -> HostToolOutcome {
+    if !state.settings.current().ai_chat_schedules_enabled {
+        return HostToolOutcome::failed(ScheduleFailure::Off.words(), false);
+    }
+    let store = &state.app.ai_chat_store;
+    let approved = call.phase == HostPhase::Execute && call.operation_ref.is_some();
+    match tool {
+        ScheduleTool::List => match store.schedules(uid) {
+            Ok(rows) if rows.is_empty() => HostToolOutcome::done("予定はありません。"),
+            Ok(rows) => HostToolOutcome::done(
+                rows.iter()
+                    .map(|row| {
+                        let next = row.next_run_at.and_then(|at| DateTime::<Utc>::from_timestamp(at, 0)).map(|at| at.to_rfc3339()).unwrap_or_else(|| "なし".into());
+                        format!("- {} 「{}」 {}・{}・次: {next}・前回: {}", row.id, row.title, when_words(row), if row.enabled { "有効" } else { "停止" }, row.last_status.as_deref().unwrap_or("まだ"))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            Err(error) => HostToolOutcome::failed(store_error(error).words(), true),
+        },
+        ScheduleTool::Create => {
+            let input: ChatScheduleInput = match serde_json::from_value(call.arguments.clone()) {
+                Ok(input) => input,
+                Err(error) => return HostToolOutcome::failed(format!("引数が読めません: {error}"), true),
+            };
+            if !approved {
+                return match check(&input) {
+                    Ok(checked) => {
+                        let mut row = ScheduleRow { id: String::new(), owner_uid: uid, session_id: String::new(), title: String::new(), prompt: String::new(), repeat: String::new(), at_local: None, time_of_day: None, weekdays: None, every_hours: None, time_zone: String::new(), model_id: None, no_auth: false, enabled: true, next_run_at: None, last_run_at: None, last_status: None, last_error: None, created_at: 0, updated_at: 0 };
+                        fields_of(&checked, &mut row);
+                        card(tool, call, format!("予定「{}」を作ります ({})", row.title, when_words(&row)), format!("繰り返し: {}\n送る依頼:\n{}", when_words(&row), row.prompt))
+                    }
+                    Err(Refusal(words)) => HostToolOutcome::failed(words, true),
+                };
+            }
+            match create_schedule(state, uid, &input) {
+                Ok(row) => HostToolOutcome::Done {
+                    content: format!("予定「{}」を作りました (id {}、{})。結果は専用の会話に積まれます。", row.title, row.id, when_words(&row)),
+                    summary: Some(format!("予定を作った: {}", row.title)),
+                    sources: Vec::new(),
+                    images: Vec::new(),
+                    data: Some(json!({"schedule": shown(&row)})),
+                    files: Vec::new(),
+                },
+                Err(failure) => HostToolOutcome::failed(failure.words(), matches!(failure, ScheduleFailure::Refused(_))),
+            }
+        }
+        ScheduleTool::Delete => {
+            let id = call.arguments.get("id").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+            let row = match store.schedule(uid, &id) {
+                Ok(Some(row)) => row,
+                Ok(None) => return HostToolOutcome::failed(format!("予定 {id} はありません。schedule_list の id を渡してください。"), true),
+                Err(error) => return HostToolOutcome::failed(store_error(error).words(), true),
+            };
+            if !approved {
+                return card(tool, call, format!("予定「{}」を消します", row.title), format!("{} ({})", row.title, when_words(&row)));
+            }
+            match store.delete_schedule(uid, &id) {
+                Ok(_) => HostToolOutcome::done(format!("予定「{}」を消しました。会話は残っています。", row.title)),
+                Err(error) => HostToolOutcome::failed(store_error(error).words(), true),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn utc(y: i32, m: u32, d: u32, h: u32, min: u32) -> i64 {
+        Utc.with_ymd_and_hms(y, m, d, h, min, 0).unwrap().timestamp()
+    }
+    fn tokyo() -> Tz {
+        "Asia/Tokyo".parse().unwrap()
+    }
+    fn input(repeat: &str) -> ChatScheduleInput {
+        ChatScheduleInput { title: "朝".into(), prompt: "まとめて".into(), repeat: repeat.into(), time_zone: "Asia/Tokyo".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn the_next_run_is_counted_in_the_zone() {
+        let seven = NaiveTime::from_hms_opt(7, 0, 0).unwrap();
+        // 2026-11-23 (Mon) 08:00 in Tokyo is 23:00 UTC the day before.
+        let now = utc(2026, 11, 22, 23, 0);
+        assert_eq!(next_run(Repeat::Daily { time: seven }, tokyo(), now, now), Some(utc(2026, 11, 23, 22, 0)), "tomorrow at seven, Tokyo");
+        assert_eq!(next_run(Repeat::Daily { time: seven }, tokyo(), utc(2026, 11, 22, 21, 0), now), Some(utc(2026, 11, 22, 22, 0)), "today, before seven");
+        // Wednesdays and Fridays (bits 2 and 4) from Monday: Wednesday.
+        assert_eq!(next_run(Repeat::Weekly { time: seven, days: 0b10100 }, tokyo(), now, now), Some(utc(2026, 11, 24, 22, 0)));
+        let once = Repeat::Once { at: local_of("2026-11-24T07:00").unwrap() };
+        assert_eq!(next_run(once, tokyo(), now, now), Some(utc(2026, 11, 23, 22, 0)));
+        assert_eq!(next_run(once, tokyo(), utc(2026, 11, 24, 0, 0), now), None, "once, past");
+        assert_eq!(next_run(Repeat::Hourly { every: 6 }, tokyo(), now + 3600, now), Some(now + 6 * 3600));
+        assert_eq!(next_run(Repeat::Hourly { every: 6 }, tokyo(), now + 6 * 3600, now), Some(now + 12 * 3600), "not the time itself");
+    }
+
+    #[test]
+    fn summer_time_is_the_zones() {
+        let york: Tz = "America/New_York".parse().unwrap();
+        let half_two = NaiveTime::from_hms_opt(2, 30, 0).unwrap();
+        // 2026-03-08: the clocks skip 02:00–03:00 in New York; 02:30 is taken as 03:30 (EDT, UTC-4).
+        let before = utc(2026, 3, 8, 5, 0);
+        assert_eq!(next_run(Repeat::Daily { time: half_two }, york, before, before), Some(utc(2026, 3, 8, 7, 30)));
+        // In July, 07:00 is UTC-4.
+        let seven = NaiveTime::from_hms_opt(7, 0, 0).unwrap();
+        let july = utc(2026, 7, 1, 0, 0);
+        assert_eq!(next_run(Repeat::Daily { time: seven }, york, july, july), Some(utc(2026, 7, 1, 11, 0)));
+    }
+
+    #[test]
+    fn a_schedule_is_checked_as_asked() {
+        assert!(check(&ChatScheduleInput { time: Some("07:30".into()), ..input("daily") }).is_ok());
+        for (bad, words) in [
+            (ChatScheduleInput { time: Some("25:00".into()), ..input("daily") }, "HH:MM"),
+            (ChatScheduleInput { time: Some("07:00".into()), weekdays: Some(vec![9]), ..input("weekly") }, "曜日"),
+            (ChatScheduleInput { every_hours: Some(0), ..input("hourly") }, "every_hours"),
+            (ChatScheduleInput { at: Some("明日".into()), ..input("once") }, "YYYY"),
+            (ChatScheduleInput { time_zone: "Nowhere/Land".into(), time: Some("07:00".into()), ..input("daily") }, "時間帯"),
+            (ChatScheduleInput { title: " ".into(), time: Some("07:00".into()), ..input("daily") }, "title"),
+            (input("monthly"), "monthly"),
+        ] {
+            let Err(Refusal(said)) = check(&bad) else { panic!("{bad:?} was taken") };
+            assert!(said.contains(words), "{said}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_schedule_is_made_with_a_conversation_and_shown_as_kept() {
+        let (state, _pool) = crate::api::test_support::test_chat_with_pool();
+        let made = create_schedule(&state, 1000, &ChatScheduleInput { time: Some("07:00".into()), weekdays: Some(vec![0, 4]), ..input("weekly") }).unwrap();
+        let conversation = state.app.ai_chat_store.get_session(&made.session_id, 1000).unwrap().unwrap();
+        assert_eq!(conversation.title, "朝");
+        let seen = shown(&made);
+        assert_eq!((seen.repeat.as_str(), seen.time.as_deref(), seen.weekdays.clone()), ("weekly", Some("07:00"), vec![0, 4]));
+        assert!(seen.next_run_at.unwrap() > crate::common::util::unix_now_secs_i64());
+        assert!(update_schedule(&state, 1001, &made.id, &ChatScheduleInput { time: Some("08:00".into()), ..input("daily") }).is_err(), "another user's is not found");
+        let changed = update_schedule(&state, 1000, &made.id, &ChatScheduleInput { time: Some("08:00".into()), enabled: Some(false), ..input("daily") }).unwrap();
+        assert_eq!((changed.repeat.as_str(), changed.enabled, changed.weekdays), ("daily", false, None));
+    }
+
+    #[tokio::test]
+    async fn the_model_makes_one_only_through_a_card() {
+        let (state, _pool) = crate::api::test_support::test_chat_with_pool();
+        let arguments = json!({"title": "朝のニュース", "prompt": "今日のニュースを 3 行で", "repeat": "daily", "time": "07:00", "time_zone": "Asia/Tokyo"});
+        let preview: HostToolCall = serde_json::from_value(json!({"call_id": "c1", "name": "schedule_create", "arguments": arguments.clone(), "phase": "preview"})).unwrap();
+        let carded = run_schedule_tool(&state, 1000, ScheduleTool::Create, &preview);
+        assert!(matches!(carded, HostToolOutcome::Preview { .. }), "{carded:?}");
+        assert!(state.app.ai_chat_store.schedules(1000).unwrap().is_empty(), "nothing made before the click");
+        let execute: HostToolCall = serde_json::from_value(json!({"call_id": "c1", "name": "schedule_create", "arguments": arguments, "phase": "execute", "operation_ref": "{\"operation_id\":\"o1\"}"})).unwrap();
+        let made = run_schedule_tool(&state, 1000, ScheduleTool::Create, &execute);
+        assert!(matches!(made, HostToolOutcome::Done { .. }), "{made:?}");
+        let rows = state.app.ai_chat_store.schedules(1000).unwrap();
+        assert_eq!(rows.len(), 1);
+        let listed = run_schedule_tool(&state, 1000, ScheduleTool::List, &serde_json::from_value(json!({"call_id": "c2", "name": "schedule_list", "arguments": {}, "phase": "execute"})).unwrap());
+        let HostToolOutcome::Done { content, .. } = listed else { panic!() };
+        assert!(content.contains(&rows[0].id) && content.contains("毎日 07:00 (Asia/Tokyo)"), "{content}");
+    }
+}

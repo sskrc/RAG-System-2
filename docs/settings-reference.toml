@@ -195,6 +195,9 @@
 ## AI チャットが、利用者について言われたこと・「覚えて」と頼まれたことを会話をまたいで覚え (モデルの道具 memory_save・memory_forget)、その人の会話のシステムプロンプトに入れるか。利用者は会話の一覧の下の「メモリー」で見て消せる。false なら誰の覚え書きも使わず、新しく覚えない (覚え書きは消えない)
 #FS_AI_CHAT_MEMORY_ENABLED = "true"
 
+## AI チャットの定期実行 (利用者が決めた時刻に、サーバーが予定の会話で依頼を送り、画面がなくても答えさせる。モデルの道具 schedule_create・schedule_list・schedule_delete と、会話の一覧の下の「定期実行」) を使えるようにするか。確認待ちの操作は実行されず、会話でカードが待つ。false なら予定は動かず、新しく作れない
+#FS_AI_CHAT_SCHEDULES_ENABLED = "true"
+
 ## ビューアとサーバーが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/services/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl/geocodingUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont / nominatim.openstreetmap.org)。geocodingUrl はサーバーが写真の GPS 座標 (小数 5 桁) を送る逆ジオコーディングの宛先で、services.geocoding=false か空欄で止まる。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示し、逆ジオコーディングも送らない
 #FS_EXTERNAL_SERVICES = ""
 

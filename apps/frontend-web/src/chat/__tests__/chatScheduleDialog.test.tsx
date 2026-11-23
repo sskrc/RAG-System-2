@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import { act, useRef, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { ChatSchedule, ChatScheduleInput, ChatSchedules } from '../types/chatApi.generated';
+import ChatScheduleDialog from '../ChatScheduleDialog';
+import { ChatLayerContext, useChatLayer } from '../chatLayer';
+import { fakeChatHost } from '../testing/fakeChatHost';
+import { fakeChatTransport } from '../testing/fakeChatTransport';
+import { WithChatHost } from '../testing/WithChatHost';
+
+// The schedules' dialog (chat-design-memory-schedule-2026-11-23.md S2): it lists what the server
+// answers, makes one from its form in the browser's time zone, runs one now, turns one off with
+// its own fields, and opens a schedule's conversation.
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+beforeAll(() => {
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
+});
+
+const morning: ChatSchedule = {
+    id: 'sch_1', session_id: 's-morning', title: '朝のまとめ', prompt: '今日の予定を 3 行で', repeat: 'weekly', at: null, time: '07:00', weekdays: [0, 4],
+    every_hours: null, time_zone: 'Asia/Tokyo', model_id: null, enabled: true, next_run_at: 1795500000, last_run_at: null, last_status: null, last_error: null,
+    created_at: 1, updated_at: 1,
+};
+let state: ChatSchedules;
+const calls: Array<[string, unknown]> = [];
+const opened: string[] = [];
+const transport = fakeChatTransport({
+    schedules: {
+        list: async () => state,
+        create: async (input: ChatScheduleInput) => { calls.push(['create', input]); state = { ...state, schedules: [...state.schedules, { ...morning, id: 'sch_2', title: input.title }] }; return state; },
+        update: async (id: string, input: ChatScheduleInput) => { calls.push(['update', { id, ...input }]); state = { ...state, schedules: state.schedules.map((one) => (one.id === id ? { ...one, enabled: input.enabled ?? one.enabled } : one)) }; return state; },
+        remove: async (id: string) => { calls.push(['remove', id]); state = { ...state, schedules: state.schedules.filter((one) => one.id !== id) }; return state; },
+        run: async (id: string) => { calls.push(['run', id]); },
+    },
+});
+
+const Chat = ({ children }: { children: ReactNode }) => {
+    const box = useRef<HTMLDivElement>(null);
+    const layer = useChatLayer({ theme: 'dark', box });
+    return <div ref={box}><ChatLayerContext.Provider value={layer}>{children}</ChatLayerContext.Provider></div>;
+};
+
+let root: Root;
+beforeEach(() => {
+    document.body.replaceChildren();
+    const mount = document.createElement('div');
+    document.body.appendChild(mount);
+    root = createRoot(mount);
+    calls.length = 0;
+    opened.length = 0;
+    state = { schedules: [morning], allowed: true, max: 20 };
+});
+afterEach(() => act(() => root.unmount()));
+
+const draw = async () => {
+    await act(async () => root.render(
+        <WithChatHost host={fakeChatHost()} transport={transport}><Chat><ChatScheduleDialog onClose={() => {}} onOpenConversation={(id) => opened.push(id)} /></Chat></WithChatHost>,
+    ));
+    await act(async () => {});
+};
+const press = async (element: Element | null | undefined) => {
+    if (!element) throw new Error('not drawn');
+    await act(async () => (element as HTMLElement).click());
+};
+const type = async (element: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    await act(async () => {
+        const proto = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(element, value);
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+};
+const itemButtons = () => [...document.querySelectorAll('li button')];
+
+describe('the schedules dialog', () => {
+    it('lists a schedule with its title and request', async () => {
+        await draw();
+        const item = document.querySelector('li')!;
+        expect(item.textContent).toContain('朝のまとめ');
+        expect(item.textContent).toContain('今日の予定を 3 行で');
+        expect(item.textContent).toContain('Asia/Tokyo');
+    });
+
+    it('opens its conversation, runs it now, turns it off with its own fields, and removes it', async () => {
+        await draw();
+        const [open, run] = itemButtons();
+        await press(open);
+        expect(opened).toEqual(['s-morning']);
+        await press(run);
+        await press(document.querySelector('li input[type="checkbox"]'));
+        expect(calls[0]).toEqual(['run', 'sch_1']);
+        expect(calls[1]).toEqual(['update', { id: 'sch_1', title: '朝のまとめ', prompt: '今日の予定を 3 行で', repeat: 'weekly', time: '07:00', weekdays: [0, 4], time_zone: 'Asia/Tokyo', enabled: false }]);
+        await press(itemButtons()[3]);
+        expect(calls[2]).toEqual(['remove', 'sch_1']);
+        expect(document.querySelector('li')).toBeNull();
+    });
+
+    it('makes one from its form, in the browser\'s time zone', async () => {
+        await draw();
+        const add = [...document.querySelectorAll('button')].filter((button) => !button.closest('li')).pop();
+        await press(add);
+        const [name] = [...document.querySelectorAll<HTMLInputElement>('input:not([type])')];
+        await type(name, '夜の振り返り');
+        await type(document.querySelector('textarea')!, '今日やったことをまとめて');
+        const save = [...document.querySelectorAll('button')].pop();
+        await press(save);
+        const [kind, input] = calls[0] as [string, ChatScheduleInput];
+        expect(kind).toBe('create');
+        expect(input).toMatchObject({ title: '夜の振り返り', prompt: '今日やったことをまとめて', repeat: 'daily', time: '07:00', time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    });
+});

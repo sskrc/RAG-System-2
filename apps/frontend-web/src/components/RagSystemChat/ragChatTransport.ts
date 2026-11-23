@@ -1,5 +1,5 @@
 import { ApiError, apiClient, apiFetch, apiUrl, routes } from '../../lib/api';
-import type { AiStatus, ChatMemories, ChatPreferences, MessageDetails, VoiceTranscript } from '../../chat/types/chatApi.generated';
+import type { AiStatus, ChatMemories, ChatPreferences, ChatSchedules, MessageDetails, VoiceTranscript } from '../../chat/types/chatApi.generated';
 import type { Capabilities } from '../../chat/types/capabilities.generated';
 import { ragSpeech } from '../../lib/speech/ragSpeech';
 import type {
@@ -238,6 +238,16 @@ export const ragChatTransport: ChatTransport = {
         add: (text) => told(async () => (await apiClient.post<ChatMemories>(apiUrl(routes.aiChatMemories), { text })).data),
         forget: (id) => told(async () => (await apiClient.delete<ChatMemories>(apiUrl(routes.aiChatMemory, { id }))).data),
         setEnabled: (enabled) => told(async () => (await apiClient.put<ChatMemories>(apiUrl(routes.aiChatMemoriesEnabled), { enabled })).data),
+    },
+
+    schedules: {
+        list: () => told(async () => (await apiClient.get<ChatSchedules>(apiUrl(routes.aiChatSchedules))).data),
+        create: (input) => told(async () => (await apiClient.post<ChatSchedules>(apiUrl(routes.aiChatSchedules), input)).data),
+        update: (id, input) => told(async () => (await apiClient.put<ChatSchedules>(apiUrl(routes.aiChatSchedule, { id }), input)).data),
+        remove: (id) => told(async () => (await apiClient.delete<ChatSchedules>(apiUrl(routes.aiChatSchedule, { id }))).data),
+        run: (id) => told(async () => {
+            await apiClient.post(apiUrl(routes.aiChatScheduleRun, { id }));
+        }),
     },
 
     fetchStatus: (options) => told(async () => {

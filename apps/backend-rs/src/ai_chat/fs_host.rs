@@ -949,12 +949,17 @@ impl HostTools for FsHost {
         let browser = BrowserTool::ALL.iter().copied().filter(|tool| wisp_open && tool.refusal(&settings).is_none()).map(BrowserTool::host_spec);
         // What the chat remembers of the user (chat-design-memory-schedule-2026-11-23.md M1).
         let memory = super::memory::memory_tools(&self.state, self.uid);
-        files.chain(browser).chain(memory).collect()
+        // The schedules (chat-design-memory-schedule-2026-11-23.md S1).
+        let schedules = super::schedules::schedule_tools(&self.state);
+        files.chain(browser).chain(memory).chain(schedules).collect()
     }
 
     async fn call(&self, call: HostToolCall) -> HostToolOutcome {
         if let Some(tool) = super::memory::MemoryTool::named(&call.name) {
             return super::memory::run_memory_tool(&self.state, self.uid, tool, &call);
+        }
+        if let Some(tool) = super::schedules::ScheduleTool::named(&call.name) {
+            return super::schedules::run_schedule_tool(&self.state, self.uid, tool, &call);
         }
         // The browser's tools run on the screen (`OurHost::on_screen`): here is only their card, and
         // the click on it.
@@ -1122,6 +1127,7 @@ mod tests {
             .map(|tool| tool.name())
             .chain(BrowserTool::ALL.iter().map(|tool| tool.name()))
             .chain(super::super::memory::MemoryTool::ALL.iter().map(|tool| tool.name()))
+            .chain(super::super::schedules::ScheduleTool::ALL.iter().map(|tool| tool.name()))
             .collect::<Vec<_>>();
         assert_eq!(names, expected);
         let fact = |name: &str| {

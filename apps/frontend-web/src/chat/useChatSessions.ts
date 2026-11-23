@@ -140,6 +140,8 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
                 message_count: detail.message_count,
                 preview: detail.preview,
                 design_system: detail.design_system,
+                // Opening it is reading it (the server cleared the mark).
+                unread: false,
             };
             setSessions((previous) => (previous.some((session) => session.id === id) ? previous : [...previous, summary]));
             return id;
@@ -202,6 +204,8 @@ export const useChatSessions = (enabled: boolean, { wanted = null, onNotFound }:
     const select = useCallback((id: string) => {
         choiceRef.current += 1;
         setActiveId(id);
+        // Opening it reads what a schedule's run left (the server clears its mark as it answers).
+        setSessions((previous) => previous.map((session) => (session.id === id && session.unread ? { ...session, unread: false } : session)));
     }, []);
 
     const patch = useCallback(async (id: string, body: ChatSessionPatch) => {

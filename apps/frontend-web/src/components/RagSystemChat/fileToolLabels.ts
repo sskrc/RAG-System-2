@@ -75,13 +75,25 @@ const MEMORY_GUIDE_GROUP: GuideGroup = {
     },
 };
 
+const SCHEDULE_GUIDE_GROUP: GuideGroup = {
+    id: 'schedules',
+    labels: { ja: '定期実行', en: 'Schedules' },
+    descriptions: {
+        ja: '「毎朝 7 時にニュースをまとめて」のように頼むと、決まった時刻に依頼を自動で送る予定を作ります (作る前に確認します)。結果は予定ごとの会話に積まれ、会話の一覧の下の「定期実行」で見て直せます。',
+        en: 'Ask for something like "summarize the news every morning at 7" and it makes a schedule that sends the request at those times (it asks first). The results go to the schedule\'s own conversation; see and change schedules under "Schedules" below the conversation list.',
+    },
+};
+
 /**
  * The app's tools that are not the files' (chat-design-memory-schedule-2026-11-23.md):
- * what the chat remembers of the user.
+ * what the chat remembers of the user, and the schedules.
  */
 const OTHER_TOOLS: ChatTools = {
     memory_save: { class: 'bookkeeping', labels: { ja: 'メモリーに覚える', en: 'Remember' }, guideGroup: MEMORY_GUIDE_GROUP } as ChatHostTool,
     memory_forget: { class: 'bookkeeping', labels: { ja: 'メモリーから消す', en: 'Forget' }, guideGroup: MEMORY_GUIDE_GROUP } as ChatHostTool,
+    schedule_create: { class: 'bookkeeping', labels: { ja: '予定を作る', en: 'Make a schedule' }, guideGroup: SCHEDULE_GUIDE_GROUP } as ChatHostTool,
+    schedule_list: { class: 'bookkeeping', labels: { ja: '予定を見る', en: 'List schedules' }, guideGroup: SCHEDULE_GUIDE_GROUP } as ChatHostTool,
+    schedule_delete: { class: 'bookkeeping', labels: { ja: '予定を消す', en: 'Remove a schedule' }, guideGroup: SCHEDULE_GUIDE_GROUP } as ChatHostTool,
 };
 
 /** The files' tools with what each does (the server's table) and the app's names for them, and the app's other tools. */

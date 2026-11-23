@@ -78,6 +78,11 @@ pub struct ChatRequest {
     /// (chat-design-memory-schedule-2026-11-23.md T1). Absent or unknown: UTC.
     #[serde(default)]
     pub time_zone: Option<String>,
+    /// The title of the schedule this turn is a run of
+    /// (chat-design-memory-schedule-2026-11-23.md S1). Never the client's: a
+    /// request cannot carry it, the server sets it for its own runs.
+    #[serde(skip)]
+    pub scheduled: Option<String>,
     /// Endpoint-table row (`id`) the user switched the chat to. Absent or
     /// stale = the `chat_default` row (llm-model-rows-2026-09-20.md).
     #[serde(default)]
@@ -152,6 +157,8 @@ mod scripted_line;
 #[cfg(test)]
 mod chat_turn_tests;
 mod save_files;
+pub(crate) mod schedules;
+pub use schedules::run_schedules;
 mod sent_at;
 mod safety;
 mod server_ports;

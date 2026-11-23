@@ -59,6 +59,9 @@ fn the_frontend_types_are_generated_from_the_chat_host_answers() {
             ChatMemories::decl(&cfg),
             ChatMemoryInput::decl(&cfg),
             ChatMemorySwitch::decl(&cfg),
+            ChatSchedule::decl(&cfg),
+            ChatSchedules::decl(&cfg),
+            ChatScheduleInput::decl(&cfg),
             // A conversation as it opens, and a message's folded parts.
             ChatSession::decl(&cfg),
             DesignSystemRow::decl(&cfg),

@@ -894,6 +894,9 @@ CREATE TABLE ai_chat_sessions (
     -- foreign key, since a built-in one has no row: a removed system of the
     -- user's leaves the conversation without one (the turn finds none).
     design_system       TEXT,
+    -- 1 when a schedule's run answered in it and its owner has not opened it
+    -- since (chat-design-memory-schedule-2026-11-23.md S1); opening clears it.
+    unread              INTEGER NOT NULL DEFAULT 0 CHECK (unread IN (0, 1)),
     CHECK (length(title) <= 200)
 );
 CREATE INDEX idx_ai_chat_sessions_owner
@@ -1108,6 +1111,45 @@ CREATE TABLE ai_chat_design_systems (
     CHECK (length(body) BETWEEN 1 AND 16000)
 );
 CREATE INDEX idx_ai_chat_design_systems_owner ON ai_chat_design_systems(owner_uid, updated_at DESC);
+
+-- The chat's schedules (chat-design-memory-schedule-2026-11-23.md S1): at
+-- the times set, the server sends `prompt` in the schedule's own conversation
+-- as its owner, with nobody at the screen. The times are counted in
+-- `time_zone` (an IANA name): `once` at `at_local`; `daily` at `time_of_day`;
+-- `weekly` at `time_of_day` on the days of `weekdays` (bit 0 Monday … bit 6
+-- Sunday); `hourly` every `every_hours` hours from `created_at`. `next_run_at`
+-- is NULL when nothing is due. `no_auth`: made while sign-in was off; such a
+-- schedule runs only while it stays off, and one made with sign-in only while
+-- it stays on (the run is its owner's, with no session behind it).
+CREATE TABLE ai_chat_schedules (
+    id           TEXT    PRIMARY KEY,
+    owner_uid    INTEGER NOT NULL,
+    session_id   TEXT    NOT NULL REFERENCES ai_chat_sessions(id) ON DELETE CASCADE,
+    title        TEXT    NOT NULL,
+    prompt       TEXT    NOT NULL,
+    repeat       TEXT    NOT NULL CHECK (repeat IN ('once', 'daily', 'weekly', 'hourly')),
+    at_local     TEXT,
+    time_of_day  TEXT,
+    weekdays     INTEGER,
+    every_hours  INTEGER,
+    time_zone    TEXT    NOT NULL,
+    model_id     TEXT,
+    no_auth      INTEGER NOT NULL DEFAULT 0 CHECK (no_auth IN (0, 1)),
+    enabled      INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    next_run_at  INTEGER,
+    last_run_at  INTEGER,
+    last_status  TEXT    CHECK (last_status IN ('ok', 'failed', 'busy', 'stopped')),
+    last_error   TEXT,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    CHECK (length(title) BETWEEN 1 AND 80),
+    CHECK (length(prompt) BETWEEN 1 AND 4000),
+    CHECK (weekdays IS NULL OR weekdays BETWEEN 1 AND 127),
+    CHECK (every_hours IS NULL OR every_hours BETWEEN 1 AND 168)
+);
+CREATE INDEX idx_ai_chat_schedules_owner ON ai_chat_schedules(owner_uid, created_at);
+CREATE INDEX idx_ai_chat_schedules_due ON ai_chat_schedules(enabled, next_run_at);
+CREATE INDEX idx_ai_chat_schedules_session ON ai_chat_schedules(session_id);
 
 -- What the chat remembers of each user across conversations
 -- (chat-design-memory-schedule-2026-11-23.md M1): notes the model kept with

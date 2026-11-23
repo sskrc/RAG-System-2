@@ -421,7 +421,8 @@
             "searchPlaceholder": "Search conversations…",
             "noMatches": "No matches",
             "share": "Share this conversation",
-            "notFound": "That conversation was not found, or you may not open it."
+            "notFound": "That conversation was not found, or you may not open it.",
+            "unread": "New results"
         },
         "simulation": {
             "size": "{{size}} KB",
@@ -529,6 +530,63 @@
             "saveFailed": "Could not change it.",
             "loadFailed": "Could not load the memory.",
             "off": "An administrator has turned this off. The AI neither uses nor adds to what it remembers (you can still remove it)."
+        },
+        "schedules": {
+            "open": "Schedules",
+            "title": "Schedules",
+            "description": "Sends a request to the AI at set times. Each schedule has a conversation of its own where the results collect (a conversation with new results is marked). Operations that need approval are not run: their card waits in the conversation. Times are counted in this browser's time zone.",
+            "empty": "No schedules yet. You can also ask in a chat, e.g. \"summarize the news every morning at 7\".",
+            "add": "Make a schedule",
+            "edit": "Change",
+            "remove": "Remove (the conversation stays)",
+            "runNow": "Run now",
+            "openConversation": "Open the conversation",
+            "enabled": "Turn \"{{title}}\" on",
+            "started": "Started \"{{title}}\". The result appears in its conversation.",
+            "next": "Next: {{at}}",
+            "last": "Last: {{at}} ({{status}})",
+            "zone": "Time zone: {{zone}}",
+            "loadFailed": "Could not load the schedules.",
+            "saveFailed": "Could not change it.",
+            "off": "An administrator has turned schedules off. None runs.",
+            "fields": {
+                "title": "Name",
+                "prompt": "Request to send",
+                "promptPlaceholder": "e.g. Summarize three technology news items of today, one line each",
+                "repeat": "Repeat",
+                "at": "Date and time",
+                "time": "Time",
+                "weekdays": "Days",
+                "everyHours": "hours apart"
+            },
+            "repeat": {
+                "once": "Once",
+                "daily": "Daily",
+                "weekly": "Weekly",
+                "hourly": "Every N hours"
+            },
+            "rule": {
+                "once": "Once at {{at}}",
+                "daily": "Daily at {{time}}",
+                "weekly": "Weekly on {{days}} at {{time}}",
+                "hourly": "Every {{hours}} hours"
+            },
+            "days": {
+                "0": "Mon",
+                "1": "Tue",
+                "2": "Wed",
+                "3": "Thu",
+                "4": "Fri",
+                "5": "Sat",
+                "6": "Sun"
+            },
+            "status": {
+                "ok": "done",
+                "failed": "failed",
+                "busy": "skipped (another answer was running)",
+                "stopped": "stopped",
+                "none": "not yet"
+            }
         },
         "ui": {
             "common": {

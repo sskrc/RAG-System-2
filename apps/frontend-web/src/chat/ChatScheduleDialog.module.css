@@ -1,0 +1,138 @@
+.overlay {
+  z-index: var(--chat-x-z-overlay);
+}
+
+.dialog {
+  width: min(640px, 100%);
+  max-height: 90vh;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  padding: var(--chat-x-space-6) var(--chat-x-space-7);
+  border-bottom: 1px solid var(--chat-x-border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.title {
+  margin: 0;
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-4);
+}
+
+.body {
+  padding: var(--chat-x-space-6) var(--chat-x-space-7);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--chat-x-space-5);
+}
+
+.description {
+  margin: 0;
+  color: var(--chat-x-text-muted);
+  font-size: var(--chat-x-text-3);
+  line-height: var(--chat-x-leading-normal);
+}
+
+.problem {
+  margin: 0;
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-warning);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-2);
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-3);
+  padding: var(--chat-x-space-5);
+}
+
+.item + .item {
+  border-top: 1px solid var(--chat-x-border-color);
+}
+
+.itemHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--chat-x-space-4);
+}
+
+.itemTitle {
+  color: var(--chat-x-text-primary);
+  font-weight: var(--chat-x-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.itemActions {
+  display: flex;
+  gap: var(--chat-x-space-2);
+  flex-shrink: 0;
+}
+
+.rule {
+  margin: 0;
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.request {
+  margin: 0;
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-text-muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-4);
+}
+
+.prompt {
+  resize: vertical;
+  font: inherit;
+  line-height: var(--chat-x-leading-normal);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--chat-x-space-5);
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-3);
+}
+
+.hours {
+  width: 6em;
+}
+
+.formActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--chat-x-space-4);
+}

@@ -121,6 +121,43 @@ async fn a_turn_is_asked_of_the_engine_and_what_it_hands_back_is_kept() {
     assert_eq!(line.started()[1].1["messages"], kept, "the calls and the thinking's signatures are sent back as they were");
 }
 
+/// A schedule's run sends its request in its conversation as its owner, says it
+/// is a run with nobody at the screen, records how it went and marks the
+/// conversation unread; a run whose sign-in mode changed turns the schedule
+/// off instead (chat-design-memory-schedule-2026-11-23.md S1).
+#[tokio::test]
+async fn a_schedule_runs_in_its_conversation_and_leaves_it_unread() {
+    let (line, state, _chat) = fresh().await;
+    let input = ai_host_contract::chat_api::ChatScheduleInput {
+        title: "朝のまとめ".into(),
+        prompt: "今日の予定を 3 行で".into(),
+        repeat: "daily".into(),
+        time: Some("07:00".into()),
+        time_zone: "Asia/Tokyo".into(),
+        model_id: Some("gemma".into()),
+        ..Default::default()
+    };
+    let row = super::schedules::create_schedule(&state, BOB, &input).unwrap();
+    line.plan(vec![started(), ended("done", "まとめました", json!([]))]);
+    super::schedules::run_schedule(state.clone(), row.clone()).await;
+    let body = &line.started()[0].1;
+    assert!(body["input"]["text"].as_str().unwrap().contains("今日の予定を 3 行で"), "{body}");
+    let notes: Vec<&str> = body["input"]["notes"].as_array().unwrap().iter().map(|note| note.as_str().unwrap()).collect();
+    assert!(notes[0].ends_with("(Asia/Tokyo、UTC+09:00)") && notes[1].contains("予定「朝のまとめ」の定期実行"), "{notes:?}");
+    assert_eq!(body["approval_mode"], "ask", "a schedule never runs in full access");
+    let kept = state.app.ai_chat_store.schedule(BOB, &row.id).unwrap().unwrap();
+    assert_eq!(kept.last_status.as_deref(), Some("ok"));
+    assert!(state.app.ai_chat_store.get_session(&row.session_id, BOB).unwrap().unwrap().unread);
+
+    // Made with sign-in on, run while it is off: turned off, nothing sent.
+    let mut made_otherwise = row.clone();
+    made_otherwise.no_auth = !state.app.admins.auth().disabled();
+    super::schedules::run_schedule(state.clone(), made_otherwise).await;
+    assert_eq!(line.started().len(), 1);
+    let kept = state.app.ai_chat_store.schedule(BOB, &row.id).unwrap().unwrap();
+    assert_eq!((kept.last_status.as_deref(), kept.enabled), (Some("stopped"), false));
+}
+
 /// The user's notes go with every turn of theirs, with the tools that keep
 /// them and their guides; with the memory off, neither (chat-design-memory-schedule-2026-11-23.md M1).
 #[tokio::test]

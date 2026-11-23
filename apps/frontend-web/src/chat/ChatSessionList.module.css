@@ -264,3 +264,14 @@
   font-size: var(--chat-x-text-3);
   color: var(--chat-x-text-secondary);
 }
+
+/* A schedule's run answered in the conversation since it was last opened. */
+.unreadDot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: var(--chat-x-space-3);
+  border-radius: 50%;
+  background: var(--chat-x-accent-primary);
+  vertical-align: middle;
+}

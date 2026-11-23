@@ -35,7 +35,7 @@ section { padding: 40px; } p { background-image: image-set("https://x.example/im
 </body></html>`;
 
 const summary = { id: 'd-1', title: 'LP の試作', title_overridden: false, model_id: null, pinned: false, last_prompt_tokens: null, last_context_length: null,
-  created_at: T, updated_at: T + 60, message_count: 3, preview: '2 つ目の版です', design_system: 'builtin:neutral' };
+  created_at: T, updated_at: T + 60, message_count: 3, preview: '2 つ目の版です', design_system: 'builtin:neutral', unread: false };
 const trace = (id, title, source) => [{ type: 'tool_result', tool: source ? 'update_simulation' : 'create_simulation', call_id: `c-${id}`, step: 1, label: 'x', content: 'ok',
   simulation: { id, title, size: 1200, ...(source ? { source } : {}) } }];
 const message = (i, role, content, extra = {}) => ({ id: `d-1-m${i}`, seq: i, role, content, thinking_chars: 0, thinking_tail: null, tool_trace: null, sources: null,

@@ -108,6 +108,10 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
         WorkerSpec::new("chat-upload-sweep", Kind::Restartable, with!(api, |api| {
             crate::ai_chat::run_staged_upload_sweeper(api.chat_context())
         })),
+        // The chat's schedules, run at their times (chat-design-memory-schedule-2026-11-23.md S1).
+        WorkerSpec::new("chat-schedules", Kind::Restartable, with!(api, |api| {
+            crate::ai_chat::run_schedules(api.chat_context())
+        })),
         // What a deleted conversation left behind in the attachment pools.
         WorkerSpec::new("chat-orphan-attachments", Kind::Restartable, with!(api, |api| {
             crate::api::ai_chat::run_orphan_attachment_sweeper(api)

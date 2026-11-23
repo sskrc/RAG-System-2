@@ -18,6 +18,7 @@ pub mod ai_backends;
 pub mod ai_chat;
 pub mod ai_chat_design;
 pub mod ai_chat_memory;
+pub mod ai_chat_schedules;
 pub mod ai_chat_preferences;
 pub mod ai_chat_view;
 pub mod auth;
@@ -640,6 +641,10 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/sessions/:session_id/designs",
             post(ai_chat_design::save_design_version),
         )
+        // The caller's schedules (chat-design-memory-schedule-2026-11-23.md S1).
+        .route("/api/fs/ai/chat/schedules", get(ai_chat_schedules::list_schedules).post(ai_chat_schedules::create))
+        .route("/api/fs/ai/chat/schedules/:id", put(ai_chat_schedules::update).delete(ai_chat_schedules::delete))
+        .route("/api/fs/ai/chat/schedules/:id/run", post(ai_chat_schedules::run))
         // What the chat remembers of the caller (chat-design-memory-schedule-2026-11-23.md M1).
         .route("/api/fs/ai/chat/memories", get(ai_chat_memory::list_memories).post(ai_chat_memory::add_memory))
         .route("/api/fs/ai/chat/memories/enabled", put(ai_chat_memory::set_memory_enabled))

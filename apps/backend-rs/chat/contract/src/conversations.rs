@@ -112,6 +112,9 @@ pub struct ChatSession {
     /// (`builtin:<slug>` or the id of one of the user's), if one was picked
     /// (chat-design-memory-schedule-2026-11-23.md).
     pub design_system: Option<String>,
+    /// A schedule's run answered in it and the owner has not opened it since
+    /// (chat-design-memory-schedule-2026-11-23.md S1).
+    pub unread: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

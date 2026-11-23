@@ -9,13 +9,14 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Brain, Check, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, X } from 'lucide-react';
+import { Brain, CalendarClock, Check, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, X } from 'lucide-react';
 import ConfirmDialog from './ui/ConfirmDialog';
 import { isImeComposing } from './ui/ime';
 import { useIsMobile } from './ui/viewport';
 import { useChatModalLayer } from './ui/modalLayer';
 import ChatInstructionsDialog from './ChatInstructionsDialog';
 import ChatMemoryDialog from './ChatMemoryDialog';
+import ChatScheduleDialog from './ChatScheduleDialog';
 import { useChatTransport } from './chatTransport';
 import type { ChatSearchHit, ChatSessionSummary } from './chatSessionsApi';
 import { controls } from './chatControls';
@@ -72,6 +73,8 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     const [instructionsOpen, setInstructionsOpen] = useState(false);
     const [memoryOpen, setMemoryOpen] = useState(false);
     const hasMemory = Boolean(transport.memories);
+    const [schedulesOpen, setSchedulesOpen] = useState(false);
+    const hasSchedules = Boolean(transport.schedules);
     // What is in the box, and what was last settled on: a Japanese word is
     // still being composed while the box already holds its kana, and asking
     // the server about half a word is noise.
@@ -264,6 +267,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                                             <span className={styles.rowText}>
                                                 <span className={`${styles.rowTitle} ${controls.ellipsis}`}>
                                                     {title}
+                                                    {session.unread && !isActive && <span className={styles.unreadDot} role="img" aria-label={t('chat.sessions.unread')} />}
                                                 </span>
                                                 {session.preview && (
                                                     <span className={`${styles.rowPreview} ${controls.ellipsis}`}>
@@ -323,6 +327,12 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                         <Settings size={16} aria-hidden="true" />
                         <span>{t('chat.instructions.open')}</span>
                     </button>
+                    {hasSchedules && (
+                        <button type="button" className={`${controls.plainButton} ${styles.settingsButton}`} onClick={() => setSchedulesOpen(true)}>
+                            <CalendarClock size={16} aria-hidden="true" />
+                            <span>{t('chat.schedules.open')}</span>
+                        </button>
+                    )}
                     {hasMemory && (
                         <button type="button" className={`${controls.plainButton} ${styles.settingsButton}`} onClick={() => setMemoryOpen(true)}>
                             <Brain size={16} aria-hidden="true" />
@@ -333,6 +343,15 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
             </aside>
             {instructionsOpen && <ChatInstructionsDialog onClose={() => setInstructionsOpen(false)} />}
             {memoryOpen && <ChatMemoryDialog onClose={() => setMemoryOpen(false)} />}
+            {schedulesOpen && (
+                <ChatScheduleDialog
+                    onClose={() => setSchedulesOpen(false)}
+                    onOpenConversation={(id) => {
+                        setSchedulesOpen(false);
+                        onSelect(id);
+                    }}
+                />
+            )}
             <ConfirmDialog
                 isOpen={pendingDelete !== null}
                 onClose={() => setPendingDelete(null)}
