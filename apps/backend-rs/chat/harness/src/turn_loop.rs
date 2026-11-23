@@ -280,8 +280,9 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
     let mut stopped = false;
     let mut step = 1usize;
     while max_agent_steps == 0 || step <= max_agent_steps {
-        // What the user sent meanwhile goes in after the last step's results.
-        if let Some(inbox) = &steer {
+        // What the user sent meanwhile goes in after the last step's results;
+        // not into a turn that was stopped (the screen gives it back).
+        if let Some(inbox) = steer.as_ref().filter(|_| !turn_stopped()) {
             for message in inbox.take() {
                 push_steer(&mut agent, message, step).await;
             }

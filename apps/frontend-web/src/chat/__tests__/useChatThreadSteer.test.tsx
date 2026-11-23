@@ -116,6 +116,22 @@ describe('a message sent while the answer comes', () => {
         expect(thread.steers).toEqual([]);
     });
 
+    it('goes back to the box when the turn stops for a card, and does not go past it', async () => {
+        const fake = server();
+        await mount(fake.transport);
+        await act(async () => { void thread.send({ text: 'まとめて' }); });
+        await settle();
+        thread.steer('短く');
+        await settle();
+        const card = { operation_id: 'op1', kind: 'ask_user', arguments: { questions: [{ question: 'どれ?', options: ['a', 'b'] }] } };
+        await act(async () => fake.turns[0].say({ type: 'tool_result', tool: 'ask_user', call_id: 'c1', step: 1, content: '', pending_operation: card }));
+        await act(async () => fake.turns[0].end());
+        await settle();
+        expect(fake.turns).toHaveLength(1);
+        expect(givenBack).toEqual(['短く']);
+        expect(thread.steers).toEqual([]);
+    });
+
     it('is given back by a stop, with the message the turn answered, and sends nothing', async () => {
         const fake = server();
         await mount(fake.transport);

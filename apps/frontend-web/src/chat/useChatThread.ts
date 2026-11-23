@@ -167,6 +167,9 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
     // yet: the state draws them, the ref is read in the same tick.
     const [steers, setSteers] = useState<PendingSteer[]>([]);
     const steersRef = useRef<PendingSteer[]>([]);
+    // The turn read last stopped for a card (a question, an approval): told by
+    // its events as they come, which the thread draws a frame later.
+    const cardWaitsRef = useRef(false);
     const updateSteers = (update: (prev: PendingSteer[]) => PendingSteer[]) => {
         steersRef.current = update(steersRef.current);
         setSteers(steersRef.current);
@@ -315,6 +318,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
                     ? appendChildTrace(message, agentId, event.agent_label || '', trace)
                     : { ...message, toolTrace: [...(message.toolTrace || []), trace] }));
                 if (event.type === 'tool_result') jobs.registerJobs(records(event.jobs));
+                if (event.pending_operation) cardWaitsRef.current = true;
                 updateLastAssistantMessage((message) => withEventFilesAndSources(message, event));
                 return;
             }
@@ -351,6 +355,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         const sessionId = stamp.sessionId;
         if (!sessionId || !turns.isShowing(stamp) || turns.current()) return;
         const turn = turns.begin(sessionId, { joined: true });
+        cardWaitsRef.current = false;
         const reload = async () => {
             try {
                 const detail = await transport.fetchSession(sessionId);
@@ -581,6 +586,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         if (suppressUserBubble) updateLastAssistantMessage((message) => ({ ...message, isStreaming: true }));
         else setMessages((prev) => [...prev, userMsg, initialAssistantMsg]);
         const turn: ChatTurn = turns.begin(sessionId, { content: streamingContent, hidden: suppressUserBubble });
+        cardWaitsRef.current = false;
         setLoading(true);
 
         // The conversation is still answering an earlier message, and the
@@ -653,6 +659,13 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
     const flushSteers = useEventCallback(() => {
         if (turns.current() || steersRef.current.length === 0 || steersRef.current.some((steer) => steer.sending)) return;
         const text = takeSteers().join('\n\n');
+        // A turn that stopped for a card (a question, an approval) waits for
+        // the user: a message sent now would go past it unanswered. The words
+        // go back to the box instead, for the user to send once they have.
+        if (cardWaitsRef.current) {
+            giveBackText(text);
+            return;
+        }
         void send({ text, onRefused: () => giveBackText(text) });
     });
     // The turn ending, and a message's request coming back, are what let them go.

@@ -321,11 +321,14 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         });
     });
 
-    /** Take a message back into the box: the thread is cut there, and its attachments come back. */
-    const editMessage = useEventCallback((messageIndex: number, message: Message) => {
-        if (message.role !== 'user') return;
+    /**
+     * Cut the thread at a message of the user's, here and on the server, and
+     * bring its attachments back to the box: in place of what is there, or,
+     * `keepStaged`, before it.
+     */
+    const takeBackMessage = (messageIndex: number, message: Message, keepStaged: boolean) => {
         const view = thread.view();
-        composer.clearAttachments();
+        if (!keepStaged) composer.clearAttachments();
         // An attachment that came back with the conversation has a URL but no
         // bytes; the composer needs the bytes, so they are fetched back —
         // before the truncate, which deletes them on the server.
@@ -337,9 +340,15 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
             text: (id) => fetchAttachmentText(transport, view.sessionId, id),
             dataUrl: (id, mime) => fetchAttachmentDataUrl(transport, view.sessionId, id, mime),
         }).then((usable) => {
-            if (usable.length > 0 && thread.isShowing(view)) composer.setAttachments(usable);
+            if (usable.length > 0 && thread.isShowing(view)) composer.setAttachments((staged) => (keepStaged ? [...usable, ...staged] : usable));
         });
         thread.truncateFrom(messageIndex, message, restoring);
+    };
+
+    /** Take a message back into the box: the thread is cut there, and its attachments come back. */
+    const editMessage = useEventCallback((messageIndex: number, message: Message) => {
+        if (message.role !== 'user') return;
+        takeBackMessage(messageIndex, message, false);
         composer.editText(message.content || '');
     });
 
@@ -357,7 +366,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         const typed = composer.input;
         if (stopped?.nothingShown) {
             const unread = thread.takeSteers();
-            editMessage(stopped.index, stopped.message);
+            // What is in the tray stays: the stopped message's attachments come before it.
+            takeBackMessage(stopped.index, stopped.message, true);
             const back = [stopped.message.content || '', ...unread].filter((text) => text.trim()).join('\n\n');
             composer.editText(typed.trim() ? `${back}\n${typed}` : back);
             return;
