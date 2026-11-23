@@ -595,6 +595,7 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         // binaries at most, 4/3 of that once encoded).
         // Stops the caller's running turn (PA-194).
         .route("/api/fs/ai/chat/stop", post(ai_chat::stop))
+        .route("/api/fs/ai/chat/steer", post(ai_chat::steer))
         .route(
             "/api/fs/ai/chat",
             post(ai_chat::chat).layer(DefaultBodyLimit::max(BODY_LIMIT_LARGE_JSON)),

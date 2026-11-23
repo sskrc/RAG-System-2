@@ -99,7 +99,7 @@ detail: string, call_id: string, step: number,
  * A sub-agent's call carries the sub-agent's id and name
  * (`tag_agent`).
  */
-agent_id?: string, agent_label?: string, } | { "type": "assistant_text", content: string, step: number, discarded?: string, } | { "type": "context", step?: number, prompt_tokens: number, completion_tokens: number, 
+agent_id?: string, agent_label?: string, } | { "type": "assistant_text", content: string, step: number, discarded?: string, } | { "type": "steer", id: string, content: string, step: number, } | { "type": "context", step?: number, prompt_tokens: number, completion_tokens: number, 
 /**
  * None: no ring is drawn, rather than a guessed one.
  */
@@ -227,7 +227,7 @@ export type ToolEnd = ToolEndFields & Partial<JobPayload & UploadsPayload & Code
 export type TurnStreamEvent = (
     | TurnEvent
     | ToolEnd
-    | Extract<LoopEvent, { type: 'thinking' | 'tool_draft' | 'tool_start' | 'tool_progress' | 'assistant_text' | 'context' | 'todo' | 'status' | 'subagent_start' | 'subagent_done' }>
+    | Extract<LoopEvent, { type: 'thinking' | 'tool_draft' | 'tool_start' | 'tool_progress' | 'assistant_text' | 'steer' | 'context' | 'todo' | 'status' | 'subagent_start' | 'subagent_done' }>
 ) & { seq: number };
 
 // ---- What a caller sends.

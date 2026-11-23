@@ -160,6 +160,8 @@ export const routes = {
     // ── The AI chat ─────────────────────────────────────────────────────────
     aiChat: fs('ai/chat', 'POST'),
     aiChatStop: fs('ai/chat/stop', 'POST'),
+    /** A message for the turn that is answering (chat-steer-and-stop-restore-2026-11-23.md). */
+    aiChatSteer: fs('ai/chat/steer', 'POST'),
     /** `?limit=&offset=` */
     aiChatSessions: fs('ai/chat/sessions', 'GET', 'POST'),
     /** GET `?before=<message id>&limit=`: one page of the messages, newest first page. */

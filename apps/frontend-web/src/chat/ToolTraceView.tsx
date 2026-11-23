@@ -14,7 +14,7 @@
 
 import React, { useCallback, useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AudioLines, Bot, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, FilePen, FileText, FileVideo, FolderInput, Globe, Layers, ListChecks, Loader2, MessageCircleQuestion, Plug, Sparkles, Wrench, type LucideIcon } from 'lucide-react';
+import { AudioLines, Bot, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, CornerDownRight, ExternalLink, FilePen, FileText, FileVideo, FolderInput, Globe, Layers, ListChecks, Loader2, MessageCircleQuestion, Plug, Sparkles, Wrench, type LucideIcon } from 'lucide-react';
 import ChatMarkdown from './ui/markdown/ChatMarkdown';
 import { useChatPictures } from './chatImagePolicy';
 import { safeLink } from './safeLink';
@@ -225,6 +225,23 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                     </div>
                 )}
                 <ChatMarkdown content={content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} />
+            </div>
+        );
+    };
+
+    // A message the user sent while the turn answered, where the model read
+    // it: the user's words, as the user's bubble draws them, at the far end
+    // (chat-steer-and-stop-restore-2026-11-23.md).
+    const renderSteer = (trace: ToolTraceItem, traceIndex: number) => {
+        const content = trace.content || '';
+        if (!content.trim()) return null;
+        return (
+            <div key={`steer-${trace.step ?? 'x'}-${traceIndex}`} className={styles.steer}>
+                <div className={styles.steerLabel}>
+                    <CornerDownRight size={12} aria-hidden="true" />
+                    {t('chat.steer.label')}
+                </div>
+                <div className={styles.steerBubble}>{content}</div>
             </div>
         );
     };
@@ -737,6 +754,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
             <React.Fragment key={`item-${index}`}>
                 {trace.type === 'thinking' && renderTraceThinking(trace, index, index === writing)}
                 {trace.type === 'assistant_text' && renderAssistantText(trace, index)}
+                {trace.type === 'steer' && renderSteer(trace, index)}
                 {trace.type === 'tool_draft' && <ToolDraftLine trace={trace} name={toolName(trace)} />}
                 {trace.type === 'subagent' && renderSubagent(trace, index)}
                 {trace.abridged && onLoadWhole && <AbridgedNote chars={trace.abridged_chars} onLoad={onLoadWhole} />}

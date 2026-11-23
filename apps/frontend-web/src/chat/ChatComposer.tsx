@@ -1,10 +1,11 @@
 import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { CornerDownRight, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { isImeComposing } from './ui/ime';
 import type { ChatModelOption, ContextUsage, PermissionMode, ThinkingChoice } from './chatTypes';
 import type { ChatComposerState } from './useChatComposer';
+import type { PendingSteer } from './useChatThread';
 import ComposerAttachments from './ComposerAttachments';
 import ContextGauge from './ContextGauge';
 import ChatModelMenu from './ChatModelMenu';
@@ -22,9 +23,13 @@ const MAX_INPUT_HEIGHT = 140;
 
 interface ChatComposerProps {
     composer: ChatComposerState;
-    /** A turn is answering: the send button stops it, and Enter does not send. */
+    /** A turn is answering: what is sent goes to it, and the stop button is shown. */
     loading: boolean;
     onSend: () => void;
+    /** Stop the answer (the stop button). */
+    onStop: () => void;
+    /** Sent while the turn answers, not read by the model yet: shown above the box. */
+    steers?: PendingSteer[];
     permissionMode: PermissionMode;
     fullAccessAllowed: boolean;
     onTogglePermission: () => void;
@@ -59,6 +64,8 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
     composer,
     loading,
     onSend,
+    onStop,
+    steers = [],
     permissionMode,
     fullAccessAllowed,
     onTogglePermission,
@@ -79,6 +86,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
     const { t } = useTranslation();
     const { input, attachments, attachmentNotice, textareaRef, fileInputRef } = composer;
     const full = permissionMode === 'full';
+    const hasContent = input.trim() !== '' || attachments.length > 0;
 
     useEffect(() => {
         if (!autoFocus) return undefined;
@@ -117,6 +125,18 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                 )}
             </AnimatePresence>
 
+            {steers.length > 0 && (
+                <div className={styles.steers} aria-live="polite">
+                    {steers.map((steer) => (
+                        <div key={steer.id} className={styles.steer}>
+                            <CornerDownRight size={12} className={styles.steerIcon} aria-hidden="true" />
+                            <span>{steer.text}</span>
+                        </div>
+                    ))}
+                    <div className={styles.steerHint}>{t('chat.steer.waiting')}</div>
+                </div>
+            )}
+
             <ComposerShell full={full}>
                 <input
                     type="file"
@@ -133,9 +153,10 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                     onChange={composer.onChange}
                     onKeyDown={(e) => {
                         // The Enter that confirms a conversion is not a send (PA-282).
+                        // While an answer is coming, Enter sends to it; an empty box's Enter does not stop it.
                         if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
                             e.preventDefault();
-                            if (!loading) onSend();
+                            if (!loading || hasContent) onSend();
                         }
                     }}
                     onPaste={composer.onPaste}
@@ -178,8 +199,9 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                     />
                     <ComposerSendButton
                         loading={loading}
-                        hasContent={input.trim() !== '' || attachments.length > 0}
+                        hasContent={hasContent}
                         onSend={onSend}
+                        onStop={onStop}
                         conversation={voiceConversation}
                         serverReady={dialogueOffered || (voiceInput && speechOutput)}
                     />

@@ -6,11 +6,12 @@ import type { VoiceConversation } from './useVoiceConversation';
 import { controls } from './chatControls';
 
 interface ComposerSendButtonProps {
-    /** A turn is answering: the button stops it. */
+    /** A turn is answering: the stop button is shown, and what is sent goes to the answer. */
     loading: boolean;
     /** The box has text or attachments: the button sends them. */
     hasContent: boolean;
     onSend: () => void;
+    onStop: () => void;
     /** The spoken conversation the empty box's button opens. */
     conversation: VoiceConversation;
     /** The server can transcribe and read aloud (`voice_input` and `speech_output` of what `fetchStatus` answers). */
@@ -27,19 +28,42 @@ interface ComposerSendButtonProps {
  * plain HTTP or without a recorder, which the user can change, it is the
  * conversation's button, off, with the reason as its `title`.
  */
-const ComposerSendButton: React.FC<ComposerSendButtonProps> = ({ loading, hasContent, onSend, conversation, serverReady }) => {
+const ComposerSendButton: React.FC<ComposerSendButtonProps> = ({ loading, hasContent, onSend, onStop, conversation, serverReady }) => {
     const { t } = useTranslation();
     const media = useMediaAvailability('microphone');
-    if (loading || hasContent || !serverReady || !conversation.speechReady) {
+    // While an answer is coming: the stop, and beside it, once something is
+    // typed, the send that gives it to the answer
+    // (chat-steer-and-stop-restore-2026-11-23.md).
+    if (loading) {
+        return (
+            <>
+                <button
+                    type="button"
+                    className={`${controls.sendButton} ${controls.sendButtonStop}`}
+                    onClick={onStop}
+                    aria-label={t('chat.stop')}
+                    title={t('chat.stop')}
+                >
+                    <Square size={16} fill="currentColor" />
+                </button>
+                {hasContent && (
+                    <button type="button" className={controls.sendButton} onClick={onSend} aria-label={t('chat.steer.send')} title={t('chat.steer.send')}>
+                        <ArrowUp size={18} />
+                    </button>
+                )}
+            </>
+        );
+    }
+    if (hasContent || !serverReady || !conversation.speechReady) {
         return (
             <button
                 type="button"
-                className={loading ? `${controls.sendButton} ${controls.sendButtonStop}` : controls.sendButton}
+                className={controls.sendButton}
                 onClick={onSend}
-                disabled={!loading && !hasContent}
-                aria-label={loading ? t('chat.stop') : t('chat.send')}
+                disabled={!hasContent}
+                aria-label={t('chat.send')}
             >
-                {loading ? <Square size={16} fill="currentColor" /> : <ArrowUp size={18} />}
+                <ArrowUp size={18} />
             </button>
         );
     }

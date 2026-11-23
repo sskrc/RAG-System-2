@@ -27,7 +27,7 @@ use super::chat_line::{chat_line, chat_trouble};
 use super::chat_screen::{builtin_operation, own_operation, question_operation, CardSeen, Ledger};
 use super::runtime::SessionAlive;
 use super::*;
-use super::turns::engine::{ChatLine as UserLine, TurnEvent, TurnStream};
+use super::turns::engine::{ChatLine as UserLine, SteerTaken, TurnEvent, TurnStream};
 use ai_contract::call::ContextUsage;
 use std::sync::Mutex as StdMutex;
 use tokio::task::JoinSet;
@@ -220,6 +220,67 @@ pub(super) fn turn_body(shape: &TurnShape<'_>) -> Value {
 pub(super) struct Control {
     pub stop: CancellationToken,
     pub alive: Option<SessionAlive>,
+    /// Where a message sent while the turn answers goes: bound to the chat
+    /// server's turn once it is known.
+    pub steer: SteerRelay,
+}
+
+/// The way from the API to the running turn's inbox
+/// (chat-steer-and-stop-restore-2026-11-23.md). A message that comes before
+/// the chat server has named its turn waits here, and is passed on when it
+/// has.
+#[derive(Clone, Default)]
+pub struct SteerRelay(Arc<StdMutex<Relay>>);
+
+#[derive(Default)]
+struct Relay {
+    turn: Option<(UserLine, String)>,
+    early: Vec<(String, String)>,
+}
+
+/// The most messages that wait for the turn to be named.
+const STEER_EARLY_MAX: usize = 16;
+
+impl SteerRelay {
+    /// A message for the running turn.
+    pub async fn send(&self, message_id: &str, text: &str) -> SteerTaken {
+        let turn = {
+            let Ok(mut relay) = self.0.lock() else { return SteerTaken::Ending };
+            match relay.turn.clone() {
+                Some(turn) => turn,
+                None => {
+                    if relay.early.len() >= STEER_EARLY_MAX || text.trim().is_empty() {
+                        return SteerTaken::Unfit;
+                    }
+                    relay.early.push((message_id.to_string(), text.to_string()));
+                    return SteerTaken::Taken;
+                }
+            }
+        };
+        let (line, turn_id) = turn;
+        match line.steer(&turn_id, message_id, text).await {
+            Ok(taken) => taken,
+            Err(error) => {
+                tracing::debug!(%error, "AI chat: the turn did not take the message");
+                SteerTaken::Ending
+            }
+        }
+    }
+
+    /// The chat server's turn the messages go to from now on; those that
+    /// waited for it go now.
+    async fn bind(&self, line: &UserLine, turn_id: &str) {
+        let early = {
+            let Ok(mut relay) = self.0.lock() else { return };
+            relay.turn = Some((line.clone(), turn_id.to_string()));
+            std::mem::take(&mut relay.early)
+        };
+        for (message_id, text) in early {
+            if let Err(error) = line.steer(turn_id, &message_id, &text).await {
+                tracing::debug!(%error, "AI chat: the turn did not take a message sent before it started");
+            }
+        }
+    }
 }
 
 /// How a turn on the chat server ended, as the conversation's row holds it.
@@ -366,6 +427,9 @@ impl Reading<'_> {
     /// `turn_started` comes, before anything after it is passed on.
     async fn read(&self, mut stream: TurnStream, opening: &Opening) -> Read {
         let mut read = Read { turn_id: stream.turn_id().unwrap_or_default().to_string(), ..Default::default() };
+        if !read.turn_id.is_empty() {
+            self.control.steer.bind(self.line, &read.turn_id).await;
+        }
         let mut calls: JoinSet<()> = JoinSet::new();
         // The number of the last event taken: none before the first (the
         // numbers start at 0, and following "after 0" would pass over it).

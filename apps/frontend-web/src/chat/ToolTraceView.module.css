@@ -635,3 +635,33 @@
     aspect-ratio: 1 / 1;
   }
 }
+
+/* A message the user sent while the turn answered, where it went in
+   (chat-steer-and-stop-restore-2026-11-23.md): the user's bubble, at the far end. */
+.steer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--chat-x-space-2);
+}
+
+.steerLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-2);
+  color: var(--chat-x-text-muted);
+  font-size: var(--chat-x-text-1);
+}
+
+.steerBubble {
+  max-width: 85%;
+  padding: var(--chat-x-space-4) var(--chat-x-space-5);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-4);
+  background: var(--chat-x-accent-soft);
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-3);
+  line-height: var(--chat-x-leading-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

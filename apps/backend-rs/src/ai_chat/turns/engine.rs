@@ -352,6 +352,8 @@ pub trait Line: Send + Sync {
     async fn follow_turn(&self, id: &str, after: Option<u64>) -> Result<TurnStream>;
     async fn answer_host_call(&self, turn_id: &str, call_id: &str, outcome: HostToolOutcome) -> Result<()>;
     async fn stop_turn(&self, id: &str) -> Result<bool>;
+    /// A message the user sent while the turn `id` answers, for its loop.
+    async fn steer(&self, id: &str, message_id: &str, text: &str) -> Result<SteerTaken>;
     async fn upload_file_path(&self, name: &str, path: &Path) -> Result<FileRecord>;
     async fn upload_file(&self, name: &str, bytes: &[u8]) -> Result<FileRecord>;
     /// The bytes of a file of this conversation, up to `max_bytes`.
@@ -413,6 +415,12 @@ impl ChatLine {
         self.0.stop_turn(id).await
     }
 
+    /// A message the user sent while the turn `id` answers: its loop reads it
+    /// before it next asks the model (chat-steer-and-stop-restore-2026-11-23.md).
+    pub async fn steer(&self, id: &str, message_id: &str, text: &str) -> Result<SteerTaken> {
+        self.0.steer(id, message_id, text).await
+    }
+
     /// Put the file at `path` in the engine's store as the user's, streamed: its
     /// type is read off its bytes. The same bytes of the same user are one file.
     pub async fn upload_file_path(&self, name: &str, path: &Path) -> Result<FileRecord> {
@@ -429,6 +437,17 @@ impl ChatLine {
     pub async fn file_content(&self, id: &str, max_bytes: usize) -> Result<Vec<u8>> {
         self.0.file_content(id, max_bytes).await
     }
+}
+
+/// What came of a message sent to a running turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SteerTaken {
+    /// In the turn's inbox: the loop reads it before it next asks the model.
+    Taken,
+    /// The loop has ended, or is ending: the message is the next turn's.
+    Ending,
+    /// Empty, too long, or too many waiting.
+    Unfit,
 }
 
 fn value_of(body: &impl Serialize) -> Result<Value> {
@@ -495,6 +514,14 @@ impl Line for EngineLine {
         let running = turn.ended_at().is_none();
         turn.stop.cancel();
         Ok(running)
+    }
+
+    async fn steer(&self, id: &str, message_id: &str, text: &str) -> Result<SteerTaken> {
+        Ok(match self.turn(id)?.steer.put(message_id, text) {
+            Ok(()) => SteerTaken::Taken,
+            Err(ai_harness::SteerRefusal::Closed) => SteerTaken::Ending,
+            Err(ai_harness::SteerRefusal::Unfit) => SteerTaken::Unfit,
+        })
     }
 
     async fn upload_file_path(&self, name: &str, path: &Path) -> Result<FileRecord> {

@@ -294,7 +294,8 @@ export interface ToolDraftInfo {
 }
 
 export interface ToolTraceItem {
-    type: 'thinking' | 'assistant_text' | 'tool_start' | 'tool_result' | 'tool_error' | 'subagent' | 'tool_draft';
+    /** `steer`: a message the user sent while the turn answered, where it went in (its words in `content`). */
+    type: 'thinking' | 'assistant_text' | 'steer' | 'tool_start' | 'tool_result' | 'tool_error' | 'subagent' | 'tool_draft';
     tool: string;
     call_id?: string;
     step?: number;

@@ -83,6 +83,9 @@ pub struct TurnInput<'a> {
     /// attachment, a card's result, or a flag it had (SC-51).
     pub has_read: bool,
     pub note: RequestNote,
+    /// What the user sends while the turn answers: the loop takes it between
+    /// steps (`steer.rs`). None: nothing can be sent in.
+    pub steer: Option<SteerInbox>,
 }
 
 /// How the turn ended.
@@ -163,7 +166,10 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
         files_note,
         has_read,
         note,
+        steer,
     } = input;
+    // However the loop ends, nothing more is let in after it.
+    let _closing = steer.clone().map(ClosesInbox);
     // The core, with the rest named; the answered card's tool is loaded,
     // since the request carries its call (`ToolSet`).
     let mut tools = ToolSet::for_turn_with(state, Some(models), &hosts).await;
@@ -274,12 +280,34 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
     let mut stopped = false;
     let mut step = 1usize;
     while max_agent_steps == 0 || step <= max_agent_steps {
+        // What the user sent meanwhile goes in after the last step's results.
+        if let Some(inbox) = &steer {
+            for message in inbox.take() {
+                push_steer(&mut agent, message, step).await;
+            }
+        }
         match agent.step(step).await {
             StepEnd::Next => step += 1,
             // Already on screen: its `draft_token`s are the answer.
             StepEnd::Answer(answer) => {
-                final_reply = answer;
-                break;
+                // A message that waits keeps the turn going, but not past the
+                // steps it has: one the loop does not take is the screen's to
+                // send as the next turn.
+                let waiting = match &steer {
+                    Some(inbox) if max_agent_steps == 0 || step < max_agent_steps => inbox.take_or_close(),
+                    _ => Vec::new(),
+                };
+                if waiting.is_empty() {
+                    final_reply = answer;
+                    break;
+                }
+                // The reply was not the answer: it joins the trace, and the
+                // model reads the message after it.
+                agent.take_back(step, &answer, None).await;
+                for message in waiting {
+                    push_steer(&mut agent, message, step + 1).await;
+                }
+                step += 1;
             }
             StepEnd::Stopped(written) => {
                 if let Some(written) = written {
@@ -332,6 +360,15 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
     }
     ctx.final_answer = final_reply.clone();
     TurnOutcome { end: if stopped { TurnEnd::Stopped } else { TurnEnd::Answered }, final_reply, thinking, ctx, transcript_append }
+}
+
+/// A message the user sent while the turn answered, to the model before step
+/// `step`, and to the screen and the trace as it went in.
+async fn push_steer(agent: &mut AgentLoop<'_>, message: Steer, step: usize) {
+    agent.messages.push(steer_message(&message));
+    let event = LoopEvent::Steer { id: message.id, content: message.text, step }.into_value();
+    agent.ctx.tool_trace.push(event.clone());
+    let _ = agent.tx.send(event).await;
 }
 
 /// The turn's closing events: what the answer cites and shows, and how full
@@ -500,6 +537,7 @@ mod tests {
             files_note: None,
             has_read: false,
             note: RequestNote::default(),
+            steer: None,
         }
     }
 
@@ -683,6 +721,87 @@ mod tests {
         let events = events_of(&mut rx).await;
         assert!(events.iter().any(|event| event["type"] == "token" && event["content"] == outcome.final_reply.as_str()));
         assert!(events.iter().all(|event| event["type"] != "done"));
+    }
+
+    /// A message the user sent while the model answered keeps the turn going:
+    /// the reply it had written joins the trace, the model reads the message
+    /// and answers again, and the inbox is closed once the turn is over
+    /// (chat-steer-and-stop-restore-2026-11-23.md).
+    #[tokio::test]
+    async fn a_message_sent_while_answering_is_read_before_the_turn_ends() {
+        use axum::routing::post;
+        let inbox = SteerInbox::new();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let (sender, kept) = (inbox.clone(), seen.clone());
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(move |axum::Json(body): axum::Json<Value>| {
+                let (sender, kept) = (sender.clone(), kept.clone());
+                async move {
+                    let first = {
+                        let mut kept = kept.lock().unwrap();
+                        kept.push(body);
+                        kept.len() == 1
+                    };
+                    // The user writes while the first reply streams.
+                    if first {
+                        sender.put("s1", "英語で").unwrap();
+                    }
+                    let content = if first { "途中の答え" } else { "In English" };
+                    let body = format!("data: {}\n\ndata: [DONE]\n\n", json!({"choices": [{"delta": {"content": content}}]}));
+                    axum::response::Response::builder().header("Content-Type", "text/event-stream").body(axum::body::Body::from(body)).unwrap()
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let chat = state_on(&format!("http://{address}/v1"));
+        let state = &chat.context;
+        let models = TurnModels::resolve(state, Some("row")).unwrap();
+        let approval = ApprovalPolicy::default();
+        let (tx, mut rx) = mpsc::channel(256);
+        let mut given = input(&models, &approval, Vec::new(), "答えて");
+        given.steer = Some(inbox.clone());
+
+        let outcome = run_turn(state, given, &tx).await;
+
+        assert_eq!((outcome.end, outcome.final_reply.as_str()), (TurnEnd::Answered, "In English"));
+        assert_eq!(roles(&outcome.transcript_append), ["user", "assistant", "user", "assistant"]);
+        assert!(outcome.transcript_append[2]["content"].as_str().unwrap().ends_with("英語で"));
+        let second = seen.lock().unwrap()[1]["messages"].to_string();
+        assert!(second.contains("途中の答え") && second.contains("英語で"), "{second}");
+        let events = events_of(&mut rx).await;
+        let steer = events.iter().find(|event| event["type"] == "steer").expect("the screen is told");
+        assert_eq!((steer["id"].as_str(), steer["content"].as_str(), steer["step"].as_u64()), (Some("s1"), Some("英語で"), Some(2)));
+        assert!(events.iter().any(|event| event["type"] == "assistant_text" && event["content"] == "途中の答え"), "the first reply leaves the answer");
+        let trace: Vec<&str> = outcome.ctx.tool_trace.iter().filter_map(|item| item["type"].as_str()).collect();
+        assert_eq!(trace, ["assistant_text", "steer"], "the row keeps what the screen drew");
+        assert_eq!(inbox.put("late", "遅い"), Err(SteerRefusal::Closed), "the turn is over: the next message is the next turn");
+    }
+
+    /// A message that waits when a step begins goes in after the results it
+    /// follows, as a message of the user's.
+    #[tokio::test]
+    async fn a_message_waiting_goes_in_after_the_tools_results() {
+        let (base, seen) = recording_model(vec![call_of("c1", "find_note", json!({})), json!({"content": "はい"})]).await;
+        let chat = state_on(&base);
+        let state = &chat.context;
+        let models = TurnModels::resolve(state, Some("row")).unwrap();
+        let approval = ApprovalPolicy::default();
+        let (tx, _rx) = mpsc::channel(256);
+        let inbox = SteerInbox::new();
+        let mut given = input(&models, &approval, Vec::new(), "メモを探して");
+        given.hosts = HostToolSet::new(vec![Arc::new(Notes)]).unwrap();
+        given.steer = Some(inbox.clone());
+        // Taken at the first step's start: it follows the user's message.
+        inbox.put("s1", "急いで").unwrap();
+
+        let outcome = run_turn(state, given, &tx).await;
+
+        assert_eq!(roles(&outcome.transcript_append), ["user", "user", "assistant", "tool", "assistant"]);
+        let first = seen.lock().unwrap()[0]["messages"].clone();
+        assert!(first.as_array().unwrap().last().unwrap()["content"].as_str().unwrap().ends_with("急いで"));
     }
 
     fn entry(role: &'static str, text: &str) -> Prior {

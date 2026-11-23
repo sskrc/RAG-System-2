@@ -118,6 +118,13 @@ export interface ChatTransport {
     /** Stop the caller's running turn in a conversation. Rejects when none was running or the request failed. */
     stopTurn(sessionId: string): Promise<void>;
     /**
+     * A message for the caller's turn that is answering in a conversation: its loop
+     * reads it before it next asks the model, and the turn's `steer` event says when
+     * it has. False when the turn did not take it (it is ending, or none runs): the
+     * message is then the next turn's (chat-steer-and-stop-restore-2026-11-23.md).
+     */
+    steerTurn(sessionId: string, id: string, text: string): Promise<boolean>;
+    /**
      * A call of a `browser_*` tool the turn put to this tab (`browser_call`): take it to run it.
      * False when another tab has it (or it is over): this tab runs nothing.
      */

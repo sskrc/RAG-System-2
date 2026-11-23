@@ -28,18 +28,21 @@ afterEach(() => {
 
 const draw = (props: { loading?: boolean; hasContent?: boolean; serverReady?: boolean; speechReady?: boolean }) => {
     const onSend = vi.fn();
+    const onStop = vi.fn();
     const toggle = vi.fn();
     act(() => root.render(
         <ComposerSendButton
             loading={props.loading ?? false}
             hasContent={props.hasContent ?? false}
             onSend={onSend}
+            onStop={onStop}
             conversation={{ phase: 'off', toggle, speechReady: props.speechReady ?? true, voices: [], voice: null, selectVoice: () => undefined }}
             serverReady={props.serverReady ?? true}
         />,
     ));
     const button = host.querySelector('button')!;
-    return { button, onSend, toggle };
+    const buttons = Array.from(host.querySelectorAll('button'));
+    return { button, buttons, onSend, onStop, toggle };
 };
 
 // chat-voice-call-2026-10-24.md: the empty box's send button opens the spoken conversation.
@@ -59,7 +62,22 @@ describe('ComposerSendButton', () => {
         expect(typed.onSend).toHaveBeenCalledTimes(1);
         expect(typed.toggle).not.toHaveBeenCalled();
         const answering = draw({ loading: true });
-        expect(answering.button.getAttribute('aria-label')).toBe('chat.stop');
+        expect(answering.buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['chat.stop']);
+        act(() => answering.button.click());
+        expect(answering.onStop).toHaveBeenCalledTimes(1);
+        expect(answering.onSend).not.toHaveBeenCalled();
+    });
+
+    // chat-steer-and-stop-restore-2026-11-23.md: what is typed while an answer
+    // comes goes to it, and the stop stays beside the send.
+    it('keeps the stop beside the send while an answer comes and something is typed', () => {
+        const { buttons, onSend, onStop } = draw({ loading: true, hasContent: true });
+        expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['chat.stop', 'chat.steer.send']);
+        act(() => buttons[1].click());
+        expect(onSend).toHaveBeenCalledTimes(1);
+        expect(onStop).not.toHaveBeenCalled();
+        act(() => buttons[0].click());
+        expect(onStop).toHaveBeenCalledTimes(1);
     });
 
     // ai-feature-availability-2026-10-27.md: without a whisper or a speech

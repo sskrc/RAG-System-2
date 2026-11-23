@@ -72,6 +72,10 @@ pub enum LoopEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         discarded: Option<String>,
     },
+    /// A message the user sent while the turn answered reached the model,
+    /// before step `step` (chat-steer-and-stop-restore-2026-11-23.md). `id` is
+    /// the screen's own: the screen knows by it which of its messages got in.
+    Steer { id: String, content: String, step: usize },
     /// How full the model's window is for step `step`: the gauge replaces its
     /// reading with this. `estimated`: guessed before the step, until the
     /// server says.

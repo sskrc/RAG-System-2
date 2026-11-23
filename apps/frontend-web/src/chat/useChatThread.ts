@@ -101,6 +101,26 @@ export interface ChatSendRequest {
     onRefused?: () => void;
 }
 
+/**
+ * A message sent while the turn answered that the model has not read yet
+ * (chat-steer-and-stop-restore-2026-11-23.md). It leaves the list when the
+ * turn's `steer` event says it went in; one still here when the turn ends is
+ * sent as the next message (or, on a stop, given back to the box).
+ */
+export interface PendingSteer {
+    id: string;
+    text: string;
+    /** Its request is still going out. */
+    sending: boolean;
+}
+
+/** What a stop gives back to the box: the message the turn answered, and whether the turn showed anything of its own. */
+export interface StoppedMessage {
+    index: number;
+    message: Message;
+    nothingShown: boolean;
+}
+
 interface ChatThreadDeps {
     sessions: ReturnType<typeof useChatSessions>;
     agent: ReturnType<typeof useChatAgentSettings>;
@@ -112,6 +132,8 @@ interface ChatThreadDeps {
     notify: (text: string) => void;
     /** Where a call of a browser tool opens the page (the chat's frame). */
     browserFrame?: BrowserRelayOptions['frame'];
+    /** Words that could not be sent, back in the box above what is typed. */
+    giveBackText: (text: string) => void;
 }
 
 const records = (value: unknown): Record<string, unknown>[] => (
@@ -127,7 +149,7 @@ const records = (value: unknown): Record<string, unknown>[] => (
  * Each mount (the tab and the preview panel) has its own turn controller;
  * anything that awaits checks its stamp before it draws (PA-195).
  */
-export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, notify, browserFrame }: ChatThreadDeps) => {
+export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, notify, browserFrame, giveBackText }: ChatThreadDeps) => {
     const { t, i18n } = useTranslation();
     const transport = useChatTransport();
     const [messages, setMessages] = useFrameBatchedState<Message[]>([]);
@@ -141,6 +163,14 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
     const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
     const messagesRef = useRef<Message[]>([]);
     const [turns] = useState(createTurnController);
+    // The messages sent while the turn answers that the model has not read
+    // yet: the state draws them, the ref is read in the same tick.
+    const [steers, setSteers] = useState<PendingSteer[]>([]);
+    const steersRef = useRef<PendingSteer[]>([]);
+    const updateSteers = (update: (prev: PendingSteer[]) => PendingSteer[]) => {
+        steersRef.current = update(steersRef.current);
+        setSteers(steersRef.current);
+    };
 
     useEffect(() => {
         messagesRef.current = messages;
@@ -231,6 +261,15 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
                 const finalUsage = contextUsageFromPayload(event.context_usage);
                 if (finalUsage) setContextUsage(finalUsage);
                 updateLastAssistantMessage((message) => applyMetadata(withoutDrafts(message), event));
+                return;
+            }
+            case 'steer': {
+                // A message sent while the turn answered went in: it leaves
+                // the list over the box, and the trace shows it where it did.
+                const { id, content, step } = event;
+                if (steersRef.current.some((steer) => steer.id === id)) updateSteers((prev) => prev.filter((steer) => steer.id !== id));
+                const trace: ToolTraceItem = { type: 'steer', tool: 'user', step, content };
+                updateLastAssistantMessage((message) => ({ ...withoutWait(message), toolTrace: [...(message.toolTrace || []), trace] }));
                 return;
             }
             case 'assistant_text': {
@@ -371,6 +410,8 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         // Leaving a conversation stops reading the turn in it; the turn
         // itself runs on, and coming back joins it again.
         const stamp = turns.show(sessionId);
+        // What was sent to the turn of the conversation left is not sent into the next one.
+        if (steersRef.current.length > 0) updateSteers(() => []);
         if (!sessionId) {
             setMessages([]);
             setHasOlder(false);
@@ -440,15 +481,44 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         return ended;
     };
 
-    /** Stop the answer. A joined turn too: stop means the answer stops, whichever tab asked. The server keeps what streamed, marked stopped. */
-    const stop = useEventCallback(() => {
+    /** The messages sent while the turn answered that the model has not read, taken out of the list. */
+    const takeSteers = (): string[] => {
+        const taken = steersRef.current.map((steer) => steer.text);
+        if (taken.length > 0) updateSteers(() => []);
+        return taken;
+    };
+
+    /**
+     * Stop the answer. A joined turn too: stop means the answer stops, whichever tab asked. The server keeps what streamed, marked stopped.
+     * Returns the messages sent meanwhile that the model had not read: the caller gives them back to the box, or lets them go.
+     */
+    const stop = useEventCallback((): string[] => {
+        const unread = takeSteers();
         const running = turns.current();
-        if (!running) return;
+        if (!running) return unread;
         void stopServerTurn(running.sessionId);
         turns.leave();
         setLoading(false);
         const stoppedText = t('chat.stopped');
         updateLastAssistantMessage((message) => markStopped(message, stoppedText));
+        return unread;
+    });
+
+    /**
+     * Before a stop: the message the turn this screen sent was answering, and
+     * whether the turn has shown anything (its words, its thinking, its
+     * trace, its checklist). None for a hidden follow-up or a joined turn,
+     * whose message is not known here to be the last one.
+     */
+    const stoppedMessage = useEventCallback((): StoppedMessage | null => {
+        const running = turns.current();
+        if (!running || running.hidden || running.joined) return null;
+        const list = messagesRef.current;
+        const last = list.length - 1;
+        if (last < 1 || list[last].role !== 'assistant' || list[last - 1].role !== 'user') return null;
+        const answer = list[last];
+        const nothingShown = !answer.content?.trim() && !answer.thinking?.trim() && !answer.toolTrace?.length && !answer.todos?.length;
+        return { index: last - 1, message: list[last - 1], nothingShown };
     });
 
     /**
@@ -510,7 +580,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         settleQuestion('skipped');
         if (suppressUserBubble) updateLastAssistantMessage((message) => ({ ...message, isStreaming: true }));
         else setMessages((prev) => [...prev, userMsg, initialAssistantMsg]);
-        const turn: ChatTurn = turns.begin(sessionId, { content: streamingContent });
+        const turn: ChatTurn = turns.begin(sessionId, { content: streamingContent, hidden: suppressUserBubble });
         setLoading(true);
 
         // The conversation is still answering an earlier message, and the
@@ -576,6 +646,43 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
     });
 
     /**
+     * The turn is over and these were not read: they go as the next message,
+     * in the order they were typed (Claude Code's queue does the same). Not
+     * while one of them is still going out: its answer calls this again.
+     */
+    const flushSteers = useEventCallback(() => {
+        if (turns.current() || steersRef.current.length === 0 || steersRef.current.some((steer) => steer.sending)) return;
+        const text = takeSteers().join('\n\n');
+        void send({ text, onRefused: () => giveBackText(text) });
+    });
+    // The turn ending, and a message's request coming back, are what let them go.
+    useEffect(() => {
+        flushSteers();
+    }, [loading, steers, flushSteers]);
+
+
+
+    /**
+     * A message for the turn that is answering: its loop reads it before it
+     * next asks the model (chat-steer-and-stop-restore-2026-11-23.md). False
+     * when no turn is being read here: the caller sends it as a message.
+     */
+    const steer = useEventCallback((text: string): boolean => {
+        const running = turns.current();
+        const words = text.trim();
+        if (!running || !words) return false;
+        const id = randomUUID();
+        updateSteers((prev) => [...prev, { id, text: words, sending: true }]);
+        void transport.steerTurn(running.sessionId, id, words).catch(() => false).then(() => {
+            // Taken or not, it waits for the turn's `steer` event; one the
+            // turn did not take goes when the turn is over.
+            if (!steersRef.current.some((steer) => steer.id === id)) return;
+            updateSteers((prev) => prev.map((steer) => (steer.id === id ? { ...steer, sending: false } : steer)));
+        });
+        return true;
+    });
+
+    /**
      * Cut the thread at the message being edited, here and on the server, or
      * the next turn would be answered against a history the user has already
      * walked back. A turn still running is stopped first: it would refuse
@@ -586,6 +693,9 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
     const truncateFrom = useEventCallback((messageIndex: number, message: Message, restoring: Promise<unknown>) => {
         const view = turns.view();
         const running = turns.current();
+        // What was sent to the answer being walked back goes with it: it
+        // would otherwise go as the next message once the turn has let go.
+        takeSteers();
         const runningEnded = running ? stopServerTurn(running.sessionId) : null;
         if (running) {
             turns.leave();
@@ -678,6 +788,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
     /** Leaving the conversation: nothing still in flight for it may draw into the next one (PA-195). */
     const leave = useEventCallback(() => {
         turns.show(null);
+        takeSteers();
         jobs.reset();
         setMessages([]);
         setHasOlder(false);
@@ -775,6 +886,11 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         contextUsage,
         /** A turn of this mount is being read (sent here, or joined). */
         isAnswering: () => turns.current() !== null,
+        /** Sent while the turn answers, not read by the model yet. */
+        steers,
+        steer,
+        takeSteers: useEventCallback(takeSteers),
+        stoppedMessage,
         view: () => turns.view(),
         isShowing: (stamp: ViewStamp) => turns.isShowing(stamp),
         send,

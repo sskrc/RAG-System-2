@@ -104,6 +104,36 @@ pub async fn stop(
     }
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SteerTurnRequest {
+    /// The conversation whose running turn the message is for.
+    pub session_id: String,
+    /// The screen's id of the message: the turn's `steer` event names it
+    /// when the message has gone in.
+    pub id: String,
+    pub text: String,
+}
+
+/// `POST /ai/chat/steer`: a message the user sent while the turn answers,
+/// for its loop to read before it next asks the model
+/// (chat-steer-and-stop-restore-2026-11-23.md). 204 when the turn took it;
+/// 409 when the turn is ending (the message is the next turn's); 400 for an
+/// empty or long one, or too many waiting; 404 when none of the caller's
+/// turns runs there.
+pub async fn steer(
+    AuthUid(uid): AuthUid,
+    State(state): State<Arc<ApiState>>,
+    Json(request): Json<SteerTurnRequest>,
+) -> Result<StatusCode, AppError> {
+    use crate::ai_chat::turns::engine::SteerTaken;
+    match state.chat.steer_turn(&request.session_id, uid, &request.id, &request.text).await {
+        Some(SteerTaken::Taken) => Ok(StatusCode::NO_CONTENT),
+        Some(SteerTaken::Ending) => Err(AppError::new(StatusCode::CONFLICT, "The answer is ending; send the message as the next one")),
+        Some(SteerTaken::Unfit) => Err(AppError::new(StatusCode::BAD_REQUEST, "The message is empty or too long, or too many wait")),
+        None => Err(AppError::new(StatusCode::NOT_FOUND, "No answer is running in this conversation")),
+    }
+}
+
 /// `POST /ai/chat/sessions/:session_id/browser-calls/:call_id/claim`: the tab takes a call
 /// of a browser tool to run it. 204 once; 409 when a tab has it already (a second tab, a
 /// replayed stream), 404 when no such call waits for the caller.

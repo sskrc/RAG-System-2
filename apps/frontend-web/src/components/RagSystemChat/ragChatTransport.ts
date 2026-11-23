@@ -120,6 +120,19 @@ export const ragChatTransport: ChatTransport = {
         });
     }),
 
+    steerTurn: async (sessionId, id, text) => {
+        try {
+            await apiFetch(apiUrl(routes.aiChatSteer), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: sessionId, id, text }),
+            });
+            return true;
+        } catch {
+            return false;
+        }
+    },
+
     claimBrowserCall: (sessionId, callId) => told(async () => {
         try {
             await apiFetch(apiUrl(routes.aiChatBrowserCallClaim, { session_id: sessionId, call_id: callId }), { method: 'POST' });

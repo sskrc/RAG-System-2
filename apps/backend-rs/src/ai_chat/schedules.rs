@@ -360,7 +360,7 @@ pub(super) async fn run_schedule(state: ServerChat, row: ScheduleRow) {
     let (tx, mut rx) = mpsc::channel::<Value>(128);
     let loop_tx = relay_turn(&state.chat.live_turns, &row.session_id, tx);
     let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
-    let control = super::chat_turn::Control { stop: guard.stop_token(), alive: None };
+    let control = super::chat_turn::Control { stop: guard.stop_token(), alive: None, steer: guard.steer_relay() };
     super::chat_turn::run(state.clone(), row.owner_uid, request, None, loop_tx, control).await;
     drop(guard);
     let _ = drain.await;

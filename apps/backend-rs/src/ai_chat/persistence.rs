@@ -33,6 +33,8 @@ struct ActiveTurn {
     /// A turn of the chat, as against the run of an approved card, which the
     /// limits of the turns do not count (`TurnLimits`).
     counted: bool,
+    /// Where a message sent while it answers goes (`SteerRelay`).
+    steer: super::chat_turn::SteerRelay,
 }
 
 /// How many turns may run at once, as the settings say: in all, and for one
@@ -78,6 +80,7 @@ pub struct SessionTurnGuard {
     turns: TurnTable,
     session_id: Option<String>,
     stop: tokio_util::sync::CancellationToken,
+    steer: super::chat_turn::SteerRelay,
 }
 
 impl SessionTurnGuard {
@@ -119,8 +122,9 @@ impl SessionTurnGuard {
             // A key no conversation id can have (ids are uuids).
             format!("\0turn-without-conversation-{}", active.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
         });
-        turns.insert(key.clone(), ActiveTurn { owner_uid, stop: stop.clone(), counted: true });
-        Ok(Self { turns: active.turns.clone(), session_id: Some(key), stop })
+        let steer = super::chat_turn::SteerRelay::default();
+        turns.insert(key.clone(), ActiveTurn { owner_uid, stop: stop.clone(), counted: true, steer: steer.clone() });
+        Ok(Self { turns: active.turns.clone(), session_id: Some(key), stop, steer })
     }
 
     /// The run of the approved card `operation_id` (`run_operation`): listed
@@ -135,13 +139,19 @@ impl SessionTurnGuard {
         if turns.contains_key(&key) {
             return None;
         }
-        turns.insert(key.clone(), ActiveTurn { owner_uid, stop: stop.clone(), counted: false });
-        Some(Self { turns: active.turns.clone(), session_id: Some(key), stop })
+        let steer = super::chat_turn::SteerRelay::default();
+        turns.insert(key.clone(), ActiveTurn { owner_uid, stop: stop.clone(), counted: false, steer: steer.clone() });
+        Some(Self { turns: active.turns.clone(), session_id: Some(key), stop, steer })
     }
 
     /// The flag this turn stops at (see `run_turn_stoppable`).
     pub(super) fn stop_token(&self) -> tokio_util::sync::CancellationToken {
         self.stop.clone()
+    }
+
+    /// Where a message sent while this turn answers goes.
+    pub(super) fn steer_relay(&self) -> super::chat_turn::SteerRelay {
+        self.steer.clone()
     }
 }
 
@@ -178,6 +188,14 @@ impl ActiveTurns {
             }
             _ => false,
         }
+    }
+
+    /// Where a message goes that `uid` sends while the turn of `session_id`
+    /// answers. None when no turn of theirs runs there (or it is someone
+    /// else's: not told apart).
+    pub(super) fn steer(&self, session_id: &str, uid: u32) -> Option<super::chat_turn::SteerRelay> {
+        let turns = self.turns.lock().ok()?;
+        turns.get(session_id.trim()).filter(|turn| turn.owner_uid == uid).map(|turn| turn.steer.clone())
     }
 
     /// Stops the run of the approved card `operation_id` if `uid` clicked it

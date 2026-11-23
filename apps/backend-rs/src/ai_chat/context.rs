@@ -106,6 +106,14 @@ impl ServerState {
         self.active_turns.stop(session_id, uid)
     }
 
+    /// A message `uid` sent while the turn of `session_id` answers, for its
+    /// loop (chat-steer-and-stop-restore-2026-11-23.md). None when no turn of
+    /// theirs runs there.
+    pub async fn steer_turn(&self, session_id: &str, uid: u32, message_id: &str, text: &str) -> Option<super::turns::engine::SteerTaken> {
+        let relay = self.active_turns.steer(session_id, uid)?;
+        Some(relay.send(message_id, text).await)
+    }
+
     /// Stops the run of the approved card `operation_id` if `uid` clicked it
     /// ([`ActiveTurns::stop_operation`]).
     pub fn stop_operation(&self, operation_id: &str, uid: u32) -> bool {

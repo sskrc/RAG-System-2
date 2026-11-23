@@ -354,6 +354,7 @@ impl Run {
             files_note: files.earlier_note(),
             has_read,
             note: RequestNote { session_id: Some(live.id.clone()), text: body.input.text.trim().to_string() },
+            steer: Some(live.steer.clone()),
         };
         let mut outcome = run_turn_over(&ctx, input, Some(earlier), events).await;
         settle_dangling(&mut outcome.transcript_append);

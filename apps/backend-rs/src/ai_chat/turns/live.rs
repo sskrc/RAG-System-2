@@ -39,6 +39,9 @@ pub struct LiveTurn {
     /// turns it is counted among too; none: the token's own.
     pub end_user: Option<String>,
     pub stop: CancellationToken,
+    /// What the user sends while the turn answers, for its loop to take
+    /// between steps (chat-steer-and-stop-restore-2026-11-23.md).
+    pub steer: ai_harness::SteerInbox,
     log: Mutex<Log>,
     wake: Notify,
     /// The calls put to the caller that wait for an answer, by call id.
@@ -47,7 +50,7 @@ pub struct LiveTurn {
 
 impl LiveTurn {
     pub fn new(id: String, holder: String, token: String, end_user: Option<String>) -> Arc<Self> {
-        Arc::new(Self { id, holder, token, end_user, stop: CancellationToken::new(), log: Mutex::default(), wake: Notify::new(), waiting: Mutex::default() })
+        Arc::new(Self { id, holder, token, end_user, stop: CancellationToken::new(), steer: ai_harness::SteerInbox::new(), log: Mutex::default(), wake: Notify::new(), waiting: Mutex::default() })
     }
 
     /// Adds an event to the log, numbered (`seq`). Returns its number.

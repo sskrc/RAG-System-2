@@ -105,6 +105,13 @@ impl Ledger {
                 }
                 Some(event)
             }
+            // A message the user sent while the turn answered: the row keeps
+            // it where it went in, as the screen drew it.
+            "steer" => {
+                let event = without_seq(event.clone());
+                self.trace.push(event.clone());
+                Some(event)
+            }
             "thinking" | "tool_draft" | "tool_progress" | "context" | "todo" | "status" | "subagent_start" | "subagent_done" => Some(without_seq(event.clone())),
             // What the chat server says of the turn itself is the driver's.
             _ => None,

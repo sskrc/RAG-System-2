@@ -139,7 +139,16 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const composer = useChatComposer();
     // The chat's browser page, as a frame in the chat (browser-in-chat-2026-11-21.md).
     const browserFrame = useBrowserFrame();
-    const thread = useChatThread({ sessions, agent, jobs, jobRows, selectedFileId, notify: composerNotice.show, browserFrame });
+    const thread = useChatThread({
+        sessions,
+        agent,
+        jobs,
+        jobRows,
+        selectedFileId,
+        notify: composerNotice.show,
+        browserFrame,
+        giveBackText: (text) => composer.giveBack(text, []),
+    });
     const approvals = useOperationApprovals(thread, jobs);
     const thumbnailIds = useMemo(() => presentedThumbnailIds(thread.messages), [thread.messages]);
     const browserScreens = useMemo(() => collectBrowserScreens(thread.messages), [thread.messages]);
@@ -234,32 +243,6 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const togglePermissionMode = () => {
         if (agent.togglePermissionMode()) composerNotice.clear();
         else composerNotice.show(t('chat.permission.disabled'));
-    };
-
-    /** The send button and Enter: send what is in the box, or stop the answer while one is coming. */
-    const sendFromComposer = () => {
-        if (thread.isAnswering()) {
-            thread.stop();
-            return;
-        }
-        const text = composer.input;
-        const attachments = composer.attachments;
-        if (attachments.some((attachment) => attachment.uploadState === 'uploading')) {
-            composerNotice.show(t('chat.attachments.uploadPending'));
-            return;
-        }
-        void thread.send({
-            text,
-            attachments,
-            onStart: () => {
-                composer.clearText();
-                composer.clearAttachments();
-            },
-            onRefused: () => {
-                composer.giveBack(text, attachments);
-                composerNotice.show(t('chat.errors.turnInProgress'));
-            },
-        });
     };
 
     /** Everything this mount holds about the conversation it is leaving. */
@@ -359,6 +342,68 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         thread.truncateFrom(messageIndex, message, restoring);
         composer.editText(message.content || '');
     });
+
+    /**
+     * The stop button: the answer stops, and what it answered comes back to
+     * the box with what was sent meanwhile and not read, above what is typed
+     * (chat-steer-and-stop-restore-2026-11-23.md). A turn that showed nothing
+     * yet is taken back as an edit is (the thread is cut at its message, and
+     * its attachments come back too), so the message is not in the
+     * conversation twice once it is sent again. Not the spoken conversation's
+     * stop, which calls `thread.stop` itself.
+     */
+    const stopFromComposer = () => {
+        const stopped = thread.stoppedMessage();
+        const typed = composer.input;
+        if (stopped?.nothingShown) {
+            const unread = thread.takeSteers();
+            editMessage(stopped.index, stopped.message);
+            const back = [stopped.message.content || '', ...unread].filter((text) => text.trim()).join('\n\n');
+            composer.editText(typed.trim() ? `${back}\n${typed}` : back);
+            return;
+        }
+        const unread = thread.stop();
+        const back = [stopped?.message.content || '', ...unread].filter((text) => text.trim()).join('\n\n');
+        if (back) composer.giveBack(back, []);
+    };
+
+    /**
+     * The send button and Enter: send what is in the box. While an answer is
+     * coming it goes to that answer, which reads it before it next asks the
+     * model; a message with attachments waits for the answer to end.
+     */
+    const sendFromComposer = () => {
+        const text = composer.input;
+        const attachments = composer.attachments;
+        if (thread.isAnswering()) {
+            if (!text.trim() && attachments.length === 0) {
+                stopFromComposer();
+                return;
+            }
+            if (attachments.length > 0) {
+                composerNotice.show(t('chat.steer.noAttachments'));
+                return;
+            }
+            if (thread.steer(text)) composer.clearText();
+            return;
+        }
+        if (attachments.some((attachment) => attachment.uploadState === 'uploading')) {
+            composerNotice.show(t('chat.attachments.uploadPending'));
+            return;
+        }
+        void thread.send({
+            text,
+            attachments,
+            onStart: () => {
+                composer.clearText();
+                composer.clearAttachments();
+            },
+            onRefused: () => {
+                composer.giveBack(text, attachments);
+                composerNotice.show(t('chat.errors.turnInProgress'));
+            },
+        });
+    };
 
     // The header shows this instead of the page name below COMPACT. Same
     // fallback the session list uses for a conversation with no title yet.
@@ -508,6 +553,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                         composer={composer}
                                         loading={thread.loading}
                                         onSend={sendFromComposer}
+                                        onStop={stopFromComposer}
+                                        steers={thread.steers}
                                         permissionMode={agent.permissionMode}
                                         fullAccessAllowed={agent.fullAccessAllowed}
                                         onTogglePermission={togglePermissionMode}

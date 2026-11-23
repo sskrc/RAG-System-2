@@ -60,7 +60,7 @@ fn request(session: &str, text: &str) -> ChatRequest {
 /// One turn, run to its end, with what the screen was sent.
 async fn run_turn(state: &ServerChat, request: ChatRequest) -> Vec<Value> {
     let (tx, mut rx) = mpsc::channel(512);
-    let control = Control { stop: tokio_util::sync::CancellationToken::new(), alive: None };
+    let control = Control { stop: tokio_util::sync::CancellationToken::new(), alive: None, steer: Default::default() };
     super::chat_turn::run(state.clone(), BOB, request, None, tx, control).await;
     let mut events = Vec::new();
     while let Ok(event) = rx.try_recv() {
@@ -409,7 +409,7 @@ async fn the_stop_is_sent_to_the_engine_and_the_turn_keeps_what_was_said() {
     line.plan(vec![started(), said("途中"), Step::UntilStopped, ended("stopped", "途中", json!([{"role": "user", "content": "長い話"}]))]);
     let (tx, mut rx) = mpsc::channel(512);
     let stop = tokio_util::sync::CancellationToken::new();
-    let control = Control { stop: stop.clone(), alive: None };
+    let control = Control { stop: stop.clone(), alive: None, steer: Default::default() };
     let turn = tokio::spawn(super::chat_turn::run(state.clone(), BOB, request(&session, "長い話"), None, tx, control));
     loop {
         let event = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("a draft came").expect("the stream is open");
@@ -423,6 +423,33 @@ async fn the_stop_is_sent_to_the_engine_and_the_turn_keeps_what_was_said() {
     assert_eq!(line.script.lock().stops, 1);
     let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
     assert_eq!((rows[1].content.as_str(), rows[1].status), ("途中", MessageStatus::Stopped));
+}
+
+/// A message sent before the engine named its turn waits, and goes to the
+/// turn once it is named; the turn's `steer` reaches the screen and stays in
+/// the row's trace (chat-steer-and-stop-restore-2026-11-23.md).
+#[tokio::test]
+async fn a_message_sent_while_answering_reaches_the_turn_and_its_row() {
+    let (line, state, session) = fresh().await;
+    line.plan(vec![started(), event("steer", json!({"id": "s1", "content": "急いで", "step": 2})), said("はい"), ended("done", "はい", json!([]))]);
+    let (tx, mut rx) = mpsc::channel(512);
+    let relay = super::chat_turn::SteerRelay::default();
+    let control = Control { stop: tokio_util::sync::CancellationToken::new(), alive: None, steer: relay.clone() };
+    assert_eq!(relay.send("s1", "急いで").await, crate::ai_chat::turns::engine::SteerTaken::Taken, "held until the turn is named");
+    assert!(line.script.lock().steers.is_empty());
+    super::chat_turn::run(state.clone(), BOB, request(&session, "まとめて"), None, tx, control).await;
+
+    assert_eq!(line.script.lock().steers, [("s1".to_string(), "急いで".to_string())]);
+    let mut events = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        events.push(event);
+    }
+    let steer = events.iter().find(|event| event["type"] == "steer").expect("the screen is told");
+    assert!(steer.get("seq").is_none());
+    serde_json::from_value::<LoopEvent>(steer.clone()).unwrap();
+    let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
+    let trace = rows[1].tool_trace.as_ref().unwrap().as_array().unwrap();
+    assert!(trace.iter().any(|item| item["type"] == "steer" && item["content"] == "急いで"), "{trace:?}");
 }
 
 /// The stream the turn was started on is cut while it runs: it is taken up again

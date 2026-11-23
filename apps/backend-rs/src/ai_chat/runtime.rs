@@ -80,7 +80,7 @@ pub(super) async fn with_sse_stream(
         // stops a tool that is already running (SD-42).
         let stop = turn_guard.stop_token();
         let (watcher, session_alive) = bind_turn_to_session(&state, &stop, binding);
-        let control = super::chat_turn::Control { stop: stop.clone(), alive: session_alive.clone() };
+        let control = super::chat_turn::Control { stop: stop.clone(), alive: session_alive.clone(), steer: turn_guard.steer_relay() };
         super::chat_turn::run(state, uid, request, accept_language, loop_tx, control).await;
         if let Some(watcher) = watcher {
             watcher.abort();

@@ -9,7 +9,7 @@
 //! to it; a follow reads the turn's log from after the number it is given; a stop
 //! ends a turn that waits for it.
 
-use super::turns::engine::{Error, Line, Result, TurnStream};
+use super::turns::engine::{Error, Line, Result, SteerTaken, TurnStream};
 use super::turns::files::FileRecord;
 use super::turns::refusal::Refusal;
 use ai_harness::HostToolOutcome;
@@ -55,6 +55,8 @@ pub(super) struct Script {
     /// From which number the stream of a turn was followed again.
     pub follows: Vec<u64>,
     pub stops: usize,
+    /// The messages sent to the running turn (`steer`): the screen's id and the text.
+    pub steers: Vec<(String, String)>,
     /// The files given to it (name, size), and what it can give back by id.
     pub uploads: Vec<(String, usize)>,
     pub files: HashMap<String, Vec<u8>>,
@@ -259,6 +261,11 @@ impl Line for ScriptedLine {
         self.shared.stopped.notify_waiters();
         self.shared.stopped.notify_one();
         Ok(true)
+    }
+
+    async fn steer(&self, _id: &str, message_id: &str, text: &str) -> Result<SteerTaken> {
+        self.script.lock().steers.push((message_id.to_string(), text.to_string()));
+        Ok(SteerTaken::Taken)
     }
 
     async fn upload_file_path(&self, name: &str, path: &Path) -> Result<FileRecord> {

@@ -65,6 +65,12 @@
         "send": "Send",
         "stop": "Stop",
         "stopped": "Generation stopped.",
+        "steer": {
+            "send": "Send to the answer in progress",
+            "waiting": "The model reads this the next time it thinks. If the answer ends first, it is sent as the next message.",
+            "noAttachments": "A message with attachments can be sent once the answer has finished.",
+            "label": "Sent while answering"
+        },
         "copyMessage": "Copy",
         "editMessage": "Edit",
         "capabilities": {

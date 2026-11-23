@@ -9,6 +9,7 @@
 //! | `tool_result`, `tool_error` | `tool_end` (+ `approval_required` or `ask_user` for a card) |
 //! | `thinking`, `tool_draft`, `tool_start`, `context`, `todo`, `host_tool_call` | the same |
 //! | `assistant_text` | `assistant_text`: the text of step `step` was not the answer |
+//! | `steer` | `steer`: a message the user sent while the turn answered went in |
 //! | `status`, `subagent_start`, `subagent_done` | the same |
 
 use super::wire::{ToolEnd, TurnEvent};
@@ -78,7 +79,7 @@ pub fn to_wire(event: Value) -> Vec<Value> {
             }
             out
         }
-        "thinking" | "tool_draft" | "tool_start" | "tool_progress" | "context" | "todo" | "host_tool_call" | "assistant_text" | "status" | "subagent_start" | "subagent_done" => vec![event],
+        "thinking" | "tool_draft" | "tool_start" | "tool_progress" | "context" | "todo" | "host_tool_call" | "assistant_text" | "steer" | "status" | "subagent_start" | "subagent_done" => vec![event],
         // What the server itself says of the turn goes as it is.
         "turn_started" | "files" | "turn_end" | "error" | "operation_done" => vec![event],
         // Nothing else is the server's to send: the closing events (`metadata`,
@@ -97,6 +98,7 @@ mod tests {
         assert_eq!(to_wire(json!({"type": "draft_token", "content": "a", "step": 1})), [json!({"type": "content", "content": "a", "step": 1})]);
         assert_eq!(to_wire(json!({"type": "thinking", "content": "t"}))[0]["type"], "thinking");
         assert_eq!(to_wire(json!({"type": "tool_progress", "call_id": "c1", "message": "42%"}))[0]["message"], "42%");
+        assert_eq!(to_wire(json!({"type": "steer", "id": "s1", "content": "急いで", "step": 2}))[0]["content"], "急いで");
         assert!(to_wire(json!({"type": "metadata"})).is_empty() && to_wire(json!({"type": "done"})).is_empty());
     }
 

@@ -24,3 +24,39 @@
 .composerInput::placeholder {
   color: var(--chat-x-text-muted);
 }
+
+/* What was sent while the answer is coming and the model has not read yet
+   (chat-steer-and-stop-restore-2026-11-23.md): above the box, in the order typed. */
+.steers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-2);
+  margin-bottom: var(--chat-x-space-4);
+}
+
+.steer {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--chat-x-space-3);
+  align-self: flex-end;
+  max-width: 85%;
+  padding: var(--chat-x-space-3) var(--chat-x-space-5);
+  border: 1px dashed var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-4);
+  color: var(--chat-x-text-muted);
+  font-size: var(--chat-x-text-2);
+  line-height: var(--chat-x-leading-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.steerIcon {
+  flex-shrink: 0;
+  margin-top: var(--chat-x-space-1);
+}
+
+.steerHint {
+  align-self: flex-end;
+  color: var(--chat-x-text-muted);
+  font-size: var(--chat-x-text-1);
+}

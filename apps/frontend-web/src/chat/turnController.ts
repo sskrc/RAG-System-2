@@ -32,6 +32,8 @@ export interface ViewStamp {
 export interface ChatTurn extends ViewStamp {
     readonly sessionId: string;
     readonly joined: boolean;
+    /** An approval's hidden follow-up: no message of the user's of its own. */
+    readonly hidden: boolean;
     /** Aborts the reading only; the server's turn runs on. */
     readonly controller: AbortController;
     /** The answer as streamed so far, draft tokens included. */
@@ -51,7 +53,7 @@ export interface ChatTurnController {
     isShowing(stamp: ViewStamp): boolean;
     current(): ChatTurn | null;
     /** Start reading a turn in the conversation on screen. */
-    begin(sessionId: string, options?: { content?: string; joined?: boolean }): ChatTurn;
+    begin(sessionId: string, options?: { content?: string; joined?: boolean; hidden?: boolean }): ChatTurn;
     /** Whether what `turn` delivers may still be drawn. */
     isLive(turn: ChatTurn): boolean;
     /** `turn` ended by itself. True when it was still the one being read. */
@@ -111,6 +113,7 @@ export const createTurnController = (): ChatTurnController => {
                 sessionId,
                 generation: view.generation,
                 joined: options.joined ?? false,
+                hidden: options.hidden ?? false,
                 controller: new AbortController(),
                 answer: { current: { content: options.content ?? '', draft: null } },
                 ended,
