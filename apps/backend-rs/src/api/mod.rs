@@ -17,6 +17,7 @@ pub mod ai;
 pub mod ai_backends;
 pub mod ai_chat;
 pub mod ai_chat_design;
+pub mod ai_chat_memory;
 pub mod ai_chat_preferences;
 pub mod ai_chat_view;
 pub mod auth;
@@ -620,7 +621,7 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/search",
             get(ai_chat::search_sessions),
         )
-        // The design page's design systems (design-workspace-2026-11-23.md D3).
+        // The canvas's design systems (design-workspace-2026-11-23.md D3).
         .route(
             "/api/fs/ai/chat/design-systems",
             get(ai_chat_design::list_design_systems).post(ai_chat_design::create_design_system),
@@ -639,6 +640,10 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/sessions/:session_id/designs",
             post(ai_chat_design::save_design_version),
         )
+        // What the chat remembers of the caller (chat-design-memory-schedule-2026-11-23.md M1).
+        .route("/api/fs/ai/chat/memories", get(ai_chat_memory::list_memories).post(ai_chat_memory::add_memory))
+        .route("/api/fs/ai/chat/memories/enabled", put(ai_chat_memory::set_memory_enabled))
+        .route("/api/fs/ai/chat/memories/:id", delete(ai_chat_memory::forget_memory))
         // The caller's own instructions to the chat (chat-features-2026-10-22.md D).
         .route(
             "/api/fs/ai/chat/preferences",

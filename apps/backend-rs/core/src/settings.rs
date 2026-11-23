@@ -609,6 +609,10 @@ settings! {
     /// Each user's own instructions to the chat, put into every turn's
     /// system prompt below the rules (chat-features-2026-10-22.md D).
     ai_chat_custom_instructions_enabled: bool = true, env("FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED"), [];
+    /// What the chat remembers of each user across conversations: the model
+    /// keeps and forgets notes with its tools, every turn carries them, and
+    /// the user sees and removes them (chat-design-memory-schedule-2026-11-23.md M1).
+    ai_chat_memory_enabled: bool = true, env("FS_AI_CHAT_MEMORY_ENABLED"), [];
     /// The chat's own tools that the turn engine in this process runs
     /// (ai-chat-move-back-2026-11-20.md C2). `run_code`: the model's Python in
     /// a container, when the sandbox broker on this machine says it can start

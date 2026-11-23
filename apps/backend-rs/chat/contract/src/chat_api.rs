@@ -143,3 +143,41 @@ pub struct ChatPreferences {
 pub struct ChatPreferencesUpdate {
     pub custom_instructions: String,
 }
+
+/// A note the chat remembers of the user (chat-design-memory-schedule-2026-11-23.md M1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ChatMemory {
+    pub id: String,
+    pub text: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// The caller's notes, oldest first, and whether the chat uses them.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ChatMemories {
+    pub memories: Vec<ChatMemory>,
+    /// The user's own switch: off, no turn carries or adds to them.
+    pub enabled: bool,
+    /// Off: the admin took the feature out.
+    pub allowed: bool,
+    /// The longest a note may be, and the most they may hold together.
+    pub max_chars: usize,
+    pub max_total_chars: usize,
+}
+
+/// A note the user writes themselves.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ChatMemoryInput {
+    pub text: String,
+}
+
+/// The user's switch of the chat's memory.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ChatMemorySwitch {
+    pub enabled: bool,
+}

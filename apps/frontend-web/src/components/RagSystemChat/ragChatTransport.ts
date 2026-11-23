@@ -1,5 +1,5 @@
 import { ApiError, apiClient, apiFetch, apiUrl, routes } from '../../lib/api';
-import type { AiStatus, ChatPreferences, MessageDetails, VoiceTranscript } from '../../chat/types/chatApi.generated';
+import type { AiStatus, ChatMemories, ChatPreferences, MessageDetails, VoiceTranscript } from '../../chat/types/chatApi.generated';
 import type { Capabilities } from '../../chat/types/capabilities.generated';
 import { ragSpeech } from '../../lib/speech/ragSpeech';
 import type {
@@ -232,6 +232,13 @@ export const ragChatTransport: ChatTransport = {
         const response = await apiClient.put<ChatPreferences>(apiUrl(routes.aiChatPreferences), { custom_instructions: text });
         return response.data;
     }),
+
+    memories: {
+        list: () => told(async () => (await apiClient.get<ChatMemories>(apiUrl(routes.aiChatMemories))).data),
+        add: (text) => told(async () => (await apiClient.post<ChatMemories>(apiUrl(routes.aiChatMemories), { text })).data),
+        forget: (id) => told(async () => (await apiClient.delete<ChatMemories>(apiUrl(routes.aiChatMemory, { id }))).data),
+        setEnabled: (enabled) => told(async () => (await apiClient.put<ChatMemories>(apiUrl(routes.aiChatMemoriesEnabled), { enabled })).data),
+    },
 
     fetchStatus: (options) => told(async () => {
         const response = await apiClient.get<AiStatus>(apiUrl(routes.aiStatus), options?.timeoutMs === undefined ? undefined : { timeout: options.timeoutMs });

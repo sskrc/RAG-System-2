@@ -90,6 +90,7 @@ FS_IMAGE_UPSCALE_ENABLED|cb|true|画像アップスケール機能を有効に�
 FS_AUDIO_SEPARATION_ENABLED|cb|true|音の分離 (UVR のモデルでボーカルと伴奏などに分ける) を有効にするか。false なら分離の行があっても分離と、伴奏を分離で作る吹き替えを出さない
 FS_AI_CHAT_FULL_ACCESS_ENABLED|cb|true|AI チャットの「フルアクセス」(編集・移動・削除・取得・変換を確認なしで実行するモード) をユーザーが選べるようにするか。false なら全操作が都度確認になる。バックアップと編集前 read 強制はどちらでも効く
 FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED|cb|true|AI チャットで、利用者ごとの指示 (設定の「AI チャットへの指示」) を会話のシステムプロンプトに入れるか。指示は規則・確認待ち・セキュリティの指示より下に置かれ、確認待ちは外せない。false なら誰の指示も使わない
+FS_AI_CHAT_MEMORY_ENABLED|cb|true|AI チャットが、利用者について言われたこと・「覚えて」と頼まれたことを会話をまたいで覚え (モデルの道具 memory_save・memory_forget)、その人の会話のシステムプロンプトに入れるか。利用者は会話の一覧の下の「メモリー」で見て消せる。false なら誰の覚え書きも使わず、新しく覚えない (覚え書きは消えない)
 FS_EXTERNAL_SERVICES|cb||ビューアとサーバーが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/services/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl/geocodingUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont / nominatim.openstreetmap.org)。geocodingUrl はサーバーが写真の GPS 座標 (小数 5 桁) を送る逆ジオコーディングの宛先で、services.geocoding=false か空欄で止まる。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示し、逆ジオコーディングも送らない
 FS_YOMITOKU_OCR_ENABLED|cb|true|Yomitoku OCR を有効にするか
 FS_WHISPER_TRANSCRIPTION_ENABLED|cb|true|Whisper 文字起こしを有効にするか

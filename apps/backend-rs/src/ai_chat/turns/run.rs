@@ -350,6 +350,7 @@ impl Run {
             window,
             instructions: body.instructions.clone(),
             design_system: body.design_system.clone(),
+            memory: body.memory.clone(),
             files_note: files.earlier_note(),
             has_read,
             note: RequestNote { session_id: Some(live.id.clone()), text: body.input.text.trim().to_string() },

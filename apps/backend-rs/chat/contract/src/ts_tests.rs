@@ -55,6 +55,10 @@ fn the_frontend_types_are_generated_from_the_chat_host_answers() {
             // The user's instructions to the chat (settings).
             ChatPreferences::decl(&cfg),
             ChatPreferencesUpdate::decl(&cfg),
+            ChatMemory::decl(&cfg),
+            ChatMemories::decl(&cfg),
+            ChatMemoryInput::decl(&cfg),
+            ChatMemorySwitch::decl(&cfg),
             // A conversation as it opens, and a message's folded parts.
             ChatSession::decl(&cfg),
             DesignSystemRow::decl(&cfg),

@@ -319,6 +319,12 @@ instructions?: string,
  */
 design_system?: string, 
 /**
+ * What the app remembers of the user, one note a line (`[<id>] <text>`):
+ * the turn carries it as `<user_memory>`, below the user's instructions
+ * (chat-design-memory-schedule-2026-11-23.md M1).
+ */
+memory?: string, 
+/**
  * The app's rules (who the assistant is, how its tools are used): among
  * the turn's own rules, above `instructions`.
  */

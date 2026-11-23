@@ -121,6 +121,26 @@ prompt_section: string, };
 
 export type ChatPreferencesUpdate = { custom_instructions: string, };
 
+export type ChatMemory = { id: string, text: string, created_at: number, updated_at: number, };
+
+export type ChatMemories = { memories: Array<ChatMemory>, 
+/**
+ * The user's own switch: off, no turn carries or adds to them.
+ */
+enabled: boolean, 
+/**
+ * Off: the admin took the feature out.
+ */
+allowed: boolean, 
+/**
+ * The longest a note may be, and the most they may hold together.
+ */
+max_chars: number, max_total_chars: number, };
+
+export type ChatMemoryInput = { text: string, };
+
+export type ChatMemorySwitch = { enabled: boolean, };
+
 export type ChatSession = { id: string, title: string, title_overridden: boolean, model_id: string | null, pinned: boolean, last_prompt_tokens: number | null, last_context_length: number | null, created_at: number, updated_at: number, message_count: number, 
 /**
  * First line of the newest visible message, for the list's subtitle.

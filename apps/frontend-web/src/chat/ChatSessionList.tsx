@@ -9,12 +9,13 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, X } from 'lucide-react';
+import { Brain, Check, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, X } from 'lucide-react';
 import ConfirmDialog from './ui/ConfirmDialog';
 import { isImeComposing } from './ui/ime';
 import { useIsMobile } from './ui/viewport';
 import { useChatModalLayer } from './ui/modalLayer';
 import ChatInstructionsDialog from './ChatInstructionsDialog';
+import ChatMemoryDialog from './ChatMemoryDialog';
 import { useChatTransport } from './chatTransport';
 import type { ChatSearchHit, ChatSessionSummary } from './chatSessionsApi';
 import { controls } from './chatControls';
@@ -69,6 +70,8 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     const renameInputRef = useRef<HTMLInputElement | null>(null);
     const [pendingDelete, setPendingDelete] = useState<ChatSessionSummary | null>(null);
     const [instructionsOpen, setInstructionsOpen] = useState(false);
+    const [memoryOpen, setMemoryOpen] = useState(false);
+    const hasMemory = Boolean(transport.memories);
     // What is in the box, and what was last settled on: a Japanese word is
     // still being composed while the box already holds its kana, and asking
     // the server about half a word is noise.
@@ -320,9 +323,16 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                         <Settings size={16} aria-hidden="true" />
                         <span>{t('chat.instructions.open')}</span>
                     </button>
+                    {hasMemory && (
+                        <button type="button" className={`${controls.plainButton} ${styles.settingsButton}`} onClick={() => setMemoryOpen(true)}>
+                            <Brain size={16} aria-hidden="true" />
+                            <span>{t('chat.memory.open')}</span>
+                        </button>
+                    )}
                 </div>
             </aside>
             {instructionsOpen && <ChatInstructionsDialog onClose={() => setInstructionsOpen(false)} />}
+            {memoryOpen && <ChatMemoryDialog onClose={() => setMemoryOpen(false)} />}
             <ConfirmDialog
                 isOpen={pendingDelete !== null}
                 onClose={() => setPendingDelete(null)}

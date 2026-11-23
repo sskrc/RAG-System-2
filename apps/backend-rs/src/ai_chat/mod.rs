@@ -138,6 +138,7 @@ mod image_copy;
 mod interrupted;
 mod live_turns;
 mod media_kind;
+mod memory;
 mod operations;
 mod persistence;
 mod provider;

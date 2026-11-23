@@ -78,6 +78,11 @@ pub(super) fn app_rules(offered: &[HostToolSpec]) -> AppRules {
             rules.rules.extend(tool.guide().iter().map(|line| line.to_string()));
         }
     }
+    for tool in super::memory::MemoryTool::ALL {
+        if offered.iter().any(|offer| offer.name == tool.name()) {
+            rules.rules.extend(tool.guide().iter().map(|line| line.to_string()));
+        }
+    }
     rules
 }
 
@@ -160,8 +165,10 @@ pub(super) struct TurnShape<'a> {
     pub always_allow: &'a [String],
     pub instructions: &'a str,
     pub app_prompt: &'a AppRules,
-    /// The DESIGN.md of a design conversation's design system, if it has one.
+    /// The DESIGN.md of the conversation's design system, if it has one.
     pub design_system: Option<&'a str>,
+    /// What the chat remembers of the user, one note a line (chat-design-memory-schedule-2026-11-23.md M1).
+    pub memory: Option<&'a str>,
     pub language: language::Language,
     pub thinking: Option<bool>,
     pub thinking_level: Option<ai_contract::thinking::ThinkingLevel>,
@@ -188,6 +195,9 @@ pub(super) fn turn_body(shape: &TurnShape<'_>) -> Value {
     }
     if let Some(design_system) = shape.design_system {
         fields.insert("design_system".to_string(), json!(design_system));
+    }
+    if let Some(memory) = shape.memory {
+        fields.insert("memory".to_string(), json!(memory));
     }
     if let Some(thinking) = shape.thinking {
         fields.insert("thinking".to_string(), json!(thinking));
@@ -686,6 +696,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         .and_then(|session| state.app.ai_chat_store.get_session(session, uid).ok().flatten())
         .and_then(|conversation| conversation.design_system)
         .and_then(|id| design_system_body(&state, uid, &id));
+    let memory = super::memory::memory_lines(&state, uid);
     let approval = Approval::of(&request, settings.ai_chat_full_access_enabled, skips);
     let shape = TurnShape {
         model: &model,
@@ -701,6 +712,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         instructions: &instructions,
         app_prompt: &app_prompt,
         design_system: design_system.as_deref(),
+        memory: memory.as_deref(),
         language,
         thinking: request.thinking,
         thinking_level: request.thinking_level,

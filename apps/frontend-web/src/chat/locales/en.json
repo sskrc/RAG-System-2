@@ -511,6 +511,25 @@
             "off": "The administrator has turned this off. Instructions are not used for now.",
             "loadFailed": "Could not load the instructions."
         },
+        "memory": {
+            "open": "Memory",
+            "title": "Memory",
+            "description": "The AI remembers what you said about yourself, or asked it to remember, across conversations, and draws on it in every conversation (not as instructions). Remove anything wrong or no longer needed.",
+            "enabled": "Remember across conversations",
+            "empty": "Nothing remembered yet.",
+            "listLabel": "What it remembers",
+            "forget": "Remove \"{{text}}\"",
+            "forgetShort": "Remove",
+            "held": "{{count}} / {{max}} characters",
+            "placeholder": "e.g. Prefers answers as bullet points",
+            "addLabel": "Something to remember",
+            "add": "Remember",
+            "full": "The memory is full. Remove something first.",
+            "tooLong": "A note is at most {{max}} characters.",
+            "saveFailed": "Could not change it.",
+            "loadFailed": "Could not load the memory.",
+            "off": "An administrator has turned this off. The AI neither uses nor adds to what it remembers (you can still remove it)."
+        },
         "ui": {
             "common": {
                 "cancel": "Cancel",

@@ -173,13 +173,19 @@ export const routes = {
     aiChatSessionStream: fs('ai/chat/sessions/:session_id/stream', 'GET'),
     /** `?q=&limit=`: the caller's conversations that mention every word. */
     aiChatSearch: fs('ai/chat/search', 'GET'),
-    /** The design page's design systems: the app's and the caller's own (design-workspace-2026-11-23.md D3). */
+    /** The canvas's design systems: the app's and the caller's own (design-workspace-2026-11-23.md D3). */
     aiChatDesignSystems: fs('ai/chat/design-systems', 'GET', 'POST'),
     aiChatDesignSystem: fs('ai/chat/design-systems/:id', 'PUT', 'DELETE'),
-    /** `{design_system}`: which one a design conversation is made with; answers the conversation. */
+    /** `{design_system}`: which one the conversation's designs are made with; answers the conversation. */
     aiChatSessionDesignSystem: fs('ai/chat/sessions/:session_id/design-system', 'PUT'),
     /** `{source, html, title?, made}`: a version the user made on the canvas, kept without the model. */
     aiChatSessionDesigns: fs('ai/chat/sessions/:session_id/designs', 'POST'),
+    /** What the chat remembers of the caller (`ChatMemories`); `POST {text}` a note of their own (chat-design-memory-schedule-2026-11-23.md M1). */
+    aiChatMemories: fs('ai/chat/memories', 'GET', 'POST'),
+    /** `{enabled}`: the caller's switch of the memory; answers the list. */
+    aiChatMemoriesEnabled: fs('ai/chat/memories/enabled', 'PUT'),
+    /** Remove one note; answers the list. */
+    aiChatMemory: fs('ai/chat/memories/:id', 'DELETE'),
     /** The caller's own instructions to the chat (`ChatPreferences`). */
     aiChatPreferences: fs('ai/chat/preferences', 'GET', 'PUT'),
     /** A file of a conversation, read through the conversation (`?preview=1`: a lighter picture); another conversation's id is not found (chat-file-isolation-2026-11-20.md). */

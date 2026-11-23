@@ -21,10 +21,12 @@ use crate::stores::db::{begin_write, Database};
 
 mod canvas;
 mod design_systems;
+mod memories;
 mod preferences;
 pub use canvas::CanvasLineRefused;
 pub(crate) use design_systems::summary_of as design_system_summary;
 pub use design_systems::DesignSystemRefused;
+pub use memories::{MemoryRefused, MAX_MEMORY_CHARS};
 pub use preferences::{InstructionsRefused, MAX_CUSTOM_INSTRUCTIONS_CHARS};
 
 pub type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;

@@ -1109,6 +1109,28 @@ CREATE TABLE ai_chat_design_systems (
 );
 CREATE INDEX idx_ai_chat_design_systems_owner ON ai_chat_design_systems(owner_uid, updated_at DESC);
 
+-- What the chat remembers of each user across conversations
+-- (chat-design-memory-schedule-2026-11-23.md M1): notes the model kept with
+-- memory_save (or the user wrote), which every turn of the user's carries
+-- as <user_memory>. The store keeps a user's notes within a total the
+-- prompt can carry.
+CREATE TABLE ai_chat_memories (
+    id          TEXT    PRIMARY KEY,
+    owner_uid   INTEGER NOT NULL,
+    text        TEXT    NOT NULL,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    CHECK (length(text) BETWEEN 1 AND 400)
+);
+CREATE INDEX idx_ai_chat_memories_owner ON ai_chat_memories(owner_uid, created_at);
+
+-- A user who turned the chat's memory off: no row = on. Their notes are kept
+-- (not carried, not added to) until they remove them.
+CREATE TABLE ai_chat_memory_off (
+    uid         INTEGER PRIMARY KEY,
+    since       INTEGER NOT NULL
+);
+
 -- What each user asks of the chat in every conversation (tone, format,
 -- what to assume), put into the system prompt below the rules
 -- (chat-features-2026-10-22.md D). Server-side so it follows the user to

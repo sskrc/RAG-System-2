@@ -121,6 +121,28 @@ async fn a_turn_is_asked_of_the_engine_and_what_it_hands_back_is_kept() {
     assert_eq!(line.started()[1].1["messages"], kept, "the calls and the thinking's signatures are sent back as they were");
 }
 
+/// The user's notes go with every turn of theirs, with the tools that keep
+/// them and their guides; with the memory off, neither (chat-design-memory-schedule-2026-11-23.md M1).
+#[tokio::test]
+async fn a_turn_carries_the_users_memory_and_its_tools() {
+    let (line, state, chat) = fresh().await;
+    let kept = state.app.ai_chat_store.add_memory(BOB, "表で答えてほしい").unwrap().unwrap();
+    line.plan(vec![started(), ended("done", "はい", json!([]))]);
+    run_turn(&state, request(&chat, "こんにちは")).await;
+    let body = &line.started()[0].1;
+    assert_eq!(body["memory"], format!("[{}] 表で答えてほしい", kept.id));
+    let tools: Vec<&str> = body["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
+    assert!(tools.contains(&"memory_save") && tools.contains(&"memory_forget"), "{tools:?}");
+    assert!(body["app_prompt"]["rules"].as_array().unwrap().iter().any(|rule| rule.as_str().unwrap().starts_with("memory_save は")));
+
+    state.app.ai_chat_store.set_memory_enabled(BOB, false).unwrap();
+    line.plan(vec![started(), ended("done", "はい", json!([]))]);
+    run_turn(&state, request(&chat, "もう一度")).await;
+    let body = &line.started()[1].1;
+    assert!(body.get("memory").is_none());
+    assert!(!body["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == "memory_save"));
+}
+
 /// The message's head says when it was sent, in the user's zone, outside the
 /// user's words (chat-design-memory-schedule-2026-11-23.md T1).
 #[tokio::test]

@@ -192,6 +192,9 @@
 ## AI チャットで、利用者ごとの指示 (設定の「AI チャットへの指示」) を会話のシステムプロンプトに入れるか。指示は規則・確認待ち・セキュリティの指示より下に置かれ、確認待ちは外せない。false なら誰の指示も使わない
 #FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED = "true"
 
+## AI チャットが、利用者について言われたこと・「覚えて」と頼まれたことを会話をまたいで覚え (モデルの道具 memory_save・memory_forget)、その人の会話のシステムプロンプトに入れるか。利用者は会話の一覧の下の「メモリー」で見て消せる。false なら誰の覚え書きも使わず、新しく覚えない (覚え書きは消えない)
+#FS_AI_CHAT_MEMORY_ENABLED = "true"
+
 ## ビューアとサーバーが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/services/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl/geocodingUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont / nominatim.openstreetmap.org)。geocodingUrl はサーバーが写真の GPS 座標 (小数 5 桁) を送る逆ジオコーディングの宛先で、services.geocoding=false か空欄で止まる。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示し、逆ジオコーディングも送らない
 #FS_EXTERNAL_SERVICES = ""
 

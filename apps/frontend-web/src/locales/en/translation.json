@@ -2652,6 +2652,8 @@
             "chatGroupDescription": "How much the chat may do without asking.",
             "chatCustomInstructionsEnabled": "Use each user's instructions",
             "chatCustomInstructionsEnabledDesc": "Puts what each user wrote under \"Instructions to the AI chat\" in their settings (tone, the shape of answers) into their conversations. The instructions rank below the system's rules, approvals and security instructions and cannot skip an approval. Off uses nobody's instructions and hides the field.",
+            "chatMemoryEnabled": "Use the memory across conversations",
+            "chatMemoryEnabledDesc": "The AI remembers what each user said about themselves, or asked it to remember, across conversations, and draws on it in their conversations. Users see and remove the notes under \"Memory\" below the conversation list. Off uses nobody's notes and adds none (the notes are kept).",
             "chatFullAccessEnabled": "Allow \"full access\" in the chat",
             "chatFullAccessEnabledDesc": "Lets users switch the composer to full access, where edits, moves, deletes, downloads and conversions run without a confirmation click. Backups and the read-before-edit rule still apply. Off makes every user confirm each operation.",
             "ocrDevice": "OCR device",

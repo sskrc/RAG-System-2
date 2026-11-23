@@ -73,6 +73,9 @@ pub struct TurnInput<'a> {
     pub instructions: Option<String>,
     /// Optional design system specification (`DESIGN.md` / tokens).
     pub design_system: Option<String>,
+    /// What the app remembers of the user, one note a line (`<user_memory>`,
+    /// chat-design-memory-schedule-2026-11-23.md M1).
+    pub memory: Option<String>,
     /// The note of the files the conversation held before this turn, by id:
     /// its own message ahead of this turn's.
     pub files_note: Option<String>,
@@ -156,6 +159,7 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
         window,
         instructions,
         design_system,
+        memory,
         files_note,
         has_read,
         note,
@@ -173,9 +177,9 @@ pub async fn run_turn_over(state: &ChatContext, input: TurnInput<'_>, earlier: O
     let tools_enabled = !tool_schema.is_empty();
     let mut messages = Vec::new();
     let system_content = if tools_enabled {
-        system_prompt_with_design(&tools, language, approval, instructions.as_deref(), design_system.as_deref())
+        system_prompt_with_design(&tools, language, approval, instructions.as_deref(), design_system.as_deref(), memory.as_deref())
     } else {
-        direct_system_prompt(&state.own.prompt(), language, instructions.as_deref())
+        direct_system_prompt(&state.own.prompt(), language, instructions.as_deref(), memory.as_deref())
     };
     // What this turn sends no matter what: the history gets what the window
     // has left after it.
@@ -492,6 +496,7 @@ mod tests {
             window: None,
             instructions: None,
             design_system: None,
+            memory: None,
             files_note: None,
             has_read: false,
             note: RequestNote::default(),

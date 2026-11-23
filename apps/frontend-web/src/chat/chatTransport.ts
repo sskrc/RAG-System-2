@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { AiStatus, ChatPreferences, MessageDetails, ThinkingLevel, VoiceTranscript } from './types/chatApi.generated';
+import type { AiStatus, ChatMemories, ChatPreferences, MessageDetails, ThinkingLevel, VoiceTranscript } from './types/chatApi.generated';
 import type { Capabilities } from './types/capabilities.generated';
 import type { SpeechSource } from './ui/speech/speechTypes';
 import type {
@@ -169,6 +169,16 @@ export interface ChatTransport {
     getPreferences(): Promise<ChatPreferences>;
     /** Save the user's instructions to the chat; the answer is what the server kept. */
     setCustomInstructions(text: string): Promise<ChatPreferences>;
+    /**
+     * What the chat remembers of the user across conversations (chat-design-memory-schedule-2026-11-23.md M1):
+     * each call answers the whole list. An app without a memory leaves it out (and the chat shows none).
+     */
+    memories?: {
+        list(): Promise<ChatMemories>;
+        add(text: string): Promise<ChatMemories>;
+        forget(id: string): Promise<ChatMemories>;
+        setEnabled(enabled: boolean): Promise<ChatMemories>;
+    };
     /** What the AI side can do now: the models, and whether it hears and speaks. What the chat can do is `fetchCapabilities`. */
     fetchStatus(options?: { timeoutMs?: number }): Promise<AiStatus>;
     /**

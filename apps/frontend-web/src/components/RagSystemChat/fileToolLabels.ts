@@ -66,10 +66,31 @@ const guideGroupOf = (name: string): GuideGroup => {
     return FILE_GUIDE_GROUP;
 };
 
-/** The files' tools with what each does (the server's table) and the app's names for them. */
-export const RAG_CHAT_TOOLS: ChatTools = Object.fromEntries(
-    Object.entries(FILE_TOOLS).map(([name, info]): [string, ChatHostTool] => [
-        name,
-        { ...info, labels: FILE_TOOL_LABELS[name], guideGroup: guideGroupOf(name) } as ChatHostTool,
-    ]),
-);
+const MEMORY_GUIDE_GROUP: GuideGroup = {
+    id: 'memory',
+    labels: { ja: 'メモリー', en: 'Memory' },
+    descriptions: {
+        ja: 'あなたについて言ったことや「覚えて」と頼んだことを、会話をまたいで覚えます。覚えたことは会話の一覧の下の「メモリー」で見て消せます。',
+        en: 'Remembers what you said about yourself, or asked it to remember, across conversations. See and remove it under "Memory" below the conversation list.',
+    },
+};
+
+/**
+ * The app's tools that are not the files' (chat-design-memory-schedule-2026-11-23.md):
+ * what the chat remembers of the user.
+ */
+const OTHER_TOOLS: ChatTools = {
+    memory_save: { class: 'bookkeeping', labels: { ja: 'メモリーに覚える', en: 'Remember' }, guideGroup: MEMORY_GUIDE_GROUP } as ChatHostTool,
+    memory_forget: { class: 'bookkeeping', labels: { ja: 'メモリーから消す', en: 'Forget' }, guideGroup: MEMORY_GUIDE_GROUP } as ChatHostTool,
+};
+
+/** The files' tools with what each does (the server's table) and the app's names for them, and the app's other tools. */
+export const RAG_CHAT_TOOLS: ChatTools = {
+    ...Object.fromEntries(
+        Object.entries(FILE_TOOLS).map(([name, info]): [string, ChatHostTool] => [
+            name,
+            { ...info, labels: FILE_TOOL_LABELS[name], guideGroup: guideGroupOf(name) } as ChatHostTool,
+        ]),
+    ),
+    ...OTHER_TOOLS,
+};
