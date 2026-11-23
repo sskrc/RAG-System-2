@@ -220,16 +220,9 @@ pub enum ToolJob {
     Separation,
 }
 
-/// What becomes of the sources a result carries.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Sources {
-    /// Kept for the answer, and shown with the tool's event.
-    Kept,
-    /// Kept for the answer only (the photo search shows its own cards).
-    AnswerOnly,
-    /// Not sources of the answer.
-    Dropped,
-}
+/// What becomes of the sources a result carries: the contract's, so a row of
+/// the harness's and an app's `HostToolSpec` say it alike.
+pub use crate::contract::Sources;
 
 /// How a running call is told on its card.
 #[derive(Clone, Copy)]

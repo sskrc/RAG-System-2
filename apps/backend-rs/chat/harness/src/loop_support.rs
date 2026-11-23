@@ -42,14 +42,14 @@ pub async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatSessionS
     let _ = tx.send(LoopEvent::Done.into_value()).await;
 }
 
-/// Whether a result's sources are sources of the answer (`ToolSpec::sources`).
+/// Whether a result's sources are sources of the answer (`ToolIndex::sources`).
 pub fn should_merge_sources(index: &ToolIndex, tool_name: &str) -> bool {
-    index.spec(tool_name).is_some_and(|spec| spec.sources != Sources::Dropped)
+    index.sources(tool_name) != Sources::Dropped
 }
 
 /// Whether a result's sources go out with its event.
 pub fn should_send_sources(index: &ToolIndex, tool_name: &str) -> bool {
-    index.spec(tool_name).is_some_and(|spec| spec.sources == Sources::Kept)
+    index.sources(tool_name) == Sources::Kept
 }
 
 pub fn event_result_for_user(index: &ToolIndex, tool_name: &str, mut result: ToolResult) -> ToolResult {

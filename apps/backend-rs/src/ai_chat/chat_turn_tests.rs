@@ -121,6 +121,30 @@ async fn a_turn_is_asked_of_the_engine_and_what_it_hands_back_is_kept() {
     assert_eq!(line.started()[1].1["messages"], kept, "the calls and the thinking's signatures are sent back as they were");
 }
 
+/// What the answer rests on reaches the screen and the row: the engine's
+/// `turn_end.sources` is the `metadata` event's, and the message's `sources`,
+/// and the files' tools say which of theirs are (chat-answer-sources-2026-11-24.md).
+#[tokio::test]
+async fn the_sources_the_engine_hands_back_are_the_answers() {
+    let (line, state, session) = fresh().await;
+    let hit = json!({"id": "200", "name": "議事録.txt", "uuid": "uuid-200", "source_key": "uuid-200:3:text_chunk", "label": "本文", "excerpt": "決定事項"});
+    let mut end = ended("done", "決まりました", json!([]));
+    if let Step::Say(event) = &mut end {
+        event["sources"] = json!([hit.clone()]);
+    }
+    line.plan(vec![started(), end]);
+
+    let events = run_turn(&state, request(&session, "決定事項は?")).await;
+
+    let metadata = events.iter().find(|event| event["type"] == "metadata").expect("the metadata");
+    assert_eq!(metadata["sources"], json!([hit.clone()]), "{metadata}");
+    let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
+    assert_eq!(rows[1].sources, Some(json!([hit])));
+    let tools = line.started()[0].1["tools"].clone();
+    let says = |name: &str| tools.as_array().unwrap().iter().find(|tool| tool["name"] == name).map(|tool| tool.get("sources").cloned());
+    assert_eq!((says("search_rag"), says("list_files")), (Some(Some(json!("kept"))), Some(None)), "{tools}");
+}
+
 /// A schedule's run sends its request in its conversation as its owner, says it
 /// is a run with nobody at the screen, records how it went and marks the
 /// conversation unread; a run whose sign-in mode changed turns the schedule

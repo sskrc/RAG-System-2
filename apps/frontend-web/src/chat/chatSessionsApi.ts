@@ -11,7 +11,7 @@
 import type { MessageView, SessionDetailResponse } from './types/chatApi.generated';
 import { attachmentUrlsOf, type AttachmentUrl } from './attachmentUrls';
 import { readChatEvents } from './chatStream';
-import { appFilesOf, mergeAppFiles } from './chatMessages';
+import { appFilesOf, mergeAppFiles, sourceHitsOf } from './chatMessages';
 import { chatErrorStatus, isChatTransportError, type ChatTransport } from './chatTransport';
 import type { ChatAttachment, Message, TodoItem, ToolTraceItem } from './chatTypes';
 
@@ -168,7 +168,7 @@ export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string
         thinkingTail: message.thinking_tail ?? undefined,
         attachments: attachments.length > 0 ? attachments : undefined,
         presentedFiles: savedByCards.length > 0 ? mergeAppFiles(presentedFiles, savedByCards) : presentedFiles,
-        sources: message.sources ? appFilesOf(message.sources) : undefined,
+        sources: message.sources ? sourceHitsOf(message.sources) : undefined,
         toolTrace,
         todos: (message.todos as unknown as TodoItem[] | null) ?? undefined,
         // Nothing is streaming into a conversation we have just loaded: a row

@@ -1,15 +1,15 @@
 import type { ChatPictures } from './chatImagePolicy';
 import { isImageFile, isVideoFile } from './ui/fileKind';
 import { FILE_KINDS } from './chatTypes';
-import type { AppFile, ContextUsage, FileKind, FileRef, Message, RunCodeFigure, SearchImageItem, TodoItem, TodoStatus, ToolTraceItem } from './chatTypes';
+import type { AppFile, ContextUsage, FileKind, FileRef, Message, RunCodeFigure, SearchImageItem, SourceHit, TodoItem, TodoStatus, ToolTraceItem } from './chatTypes';
 
 /**
  * Merging the pieces that arrive across a streamed answer.
  *
  * Sources and presented files come in over several chunks and must be
- * de-duplicated as they land (both are files of the app's, one row for each
- * id: `mergeAppFiles`), and the timeline needs to know whether a message has
- * anything to show yet.
+ * de-duplicated as they land (presented files one row for each id:
+ * `mergeAppFiles`; sources one for each hit: `mergeSourceHits`), and the
+ * timeline needs to know whether a message has anything to show yet.
  */
 
 /**
@@ -153,6 +153,57 @@ const appFileOf = (value: unknown): AppFile | null => {
 export const appFilesOf = (items: unknown): AppFile[] => (
     Array.isArray(items) ? items.flatMap((item) => appFileOf(item) ?? []) : []
 );
+
+/** How long a hit's passage is drawn, in characters; the app may send more. */
+export const SOURCE_EXCERPT_CHARS = 240;
+
+const cut = (text: string, limit: number): string => {
+    const chars = Array.from(text.replace(/\s+/g, ' '));
+    return chars.length > limit ? `${chars.slice(0, limit).join('')}…` : chars.join('');
+};
+
+/**
+ * The rows of `sources` that are hits in files of the app's: a row without the
+ * app's id (a hit whose file is gone) is no file to open, and is dropped. A hit
+ * is told from the others by its `source_key`, else by its file.
+ */
+export const sourceHitsOf = (items: unknown): SourceHit[] => {
+    if (!Array.isArray(items)) return [];
+    return items.flatMap((item) => {
+        const file = appFileOf(item);
+        if (!file) return [];
+        const row = item as Record<string, unknown>;
+        const label = trimmed(row.label);
+        const excerpt = trimmed(row.excerpt);
+        return [{
+            ...file,
+            key: trimmed(row.source_key) ?? `file:${file.id}`,
+            ...(label ? { label } : {}),
+            ...(excerpt ? { excerpt: cut(excerpt, SOURCE_EXCERPT_CHARS) } : {}),
+        }];
+    });
+};
+
+/** `existing` and then what of `incoming` is not in it, one row for each hit. */
+export const mergeSourceHits = (existing: SourceHit[] = [], incoming: SourceHit[] = []): SourceHit[] => {
+    const seen = new Set<string>();
+    return [...existing, ...incoming].filter((hit) => {
+        if (seen.has(hit.key)) return false;
+        seen.add(hit.key);
+        return true;
+    });
+};
+
+/** The files an answer rests on, each with its hits, in the order they were first found. */
+export const sourceFiles = (hits: SourceHit[]): Array<{ file: SourceHit; hits: SourceHit[] }> => {
+    const byId = new Map<string, { file: SourceHit; hits: SourceHit[] }>();
+    for (const hit of hits) {
+        const entry = byId.get(hit.id);
+        if (entry) entry.hits.push(hit);
+        else byId.set(hit.id, { file: hit, hits: [hit] });
+    }
+    return [...byId.values()];
+};
 
 /** `existing` and then what of `incoming` is not in it, one row for each id. */
 export const mergeAppFiles = (existing: AppFile[] = [], incoming: AppFile[] = []): AppFile[] => {

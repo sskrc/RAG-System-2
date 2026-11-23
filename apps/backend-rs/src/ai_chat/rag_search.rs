@@ -155,18 +155,53 @@ pub(super) async fn rag_search_impl(
     Ok(result)
 }
 
-/// A hit as the chat's screen keeps the files an answer drew on: a file of the
+/// How much of a hit's text its row keeps (`summary`, `excerpt`): what the
+/// model is shown of a source's summary too (the chat's `SOURCE_SUMMARY_LIMIT`).
+const SOURCE_EXCERPT_CHARS: usize = 240;
+
+/// A hit's whole text. The model reads it in the result's content and the
+/// chat never shows it of a source, so the row the answer keeps, sends and
+/// stores is without it: with it, an answer's sources were a median 9 KB and
+/// up to 40 KB, against 5 KB of six answers' words (chat-answer-sources-2026-11-24.md).
+const SOURCE_BODY_KEYS: [&str; 3] = ["source_text", "display_text", "search_text"];
+
+/// A hit as the chat's screen keeps what an answer rests on: a file of the
 /// app's, by the id its rows have everywhere (the inode's number) and its name,
-/// with what the search said of it. A hit whose file is gone keeps no id, and
-/// the screen keeps no file for it.
+/// the folder it is in (`place`), the part of it the hit is (`label`) and a
+/// short passage (`excerpt`). A hit whose file is gone keeps no id, and the
+/// screen keeps no file for it. `uuid` and `source_key` stay: a share lets its
+/// visitor open the files of the conversation's sources by the one, and the
+/// turn tells hits apart by the other.
 fn as_app_file(state: &ServerChat, source: &Value) -> Value {
     let mut row = source.clone();
     let Some(fields) = row.as_object_mut() else { return row };
-    let name = fields.get("filename").and_then(Value::as_str).unwrap_or_default().to_string();
+    for key in SOURCE_BODY_KEYS {
+        fields.remove(key);
+    }
+    fields.retain(|_, value| !value.is_null());
+    let text = |fields: &serde_json::Map<String, Value>, key: &str| fields.get(key).and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();
+    let summary = normalize_whitespace(&text(fields, "summary"));
+    if summary.is_empty() {
+        fields.remove("summary");
+    } else {
+        let kept: String = summary.chars().take(SOURCE_EXCERPT_CHARS).collect();
+        let excerpt = if kept.chars().count() < summary.chars().count() { format!("{kept}…") } else { kept.clone() };
+        fields.insert("summary".to_string(), json!(kept));
+        fields.insert("excerpt".to_string(), json!(excerpt));
+    }
+    let label = text(fields, "display_role_ja");
+    if !label.is_empty() {
+        fields.insert("label".to_string(), json!(label));
+    }
+    let name = text(fields, "filename");
     if !name.is_empty() {
         fields.insert("name".to_string(), json!(name));
     }
-    let uuid = fields.get("uuid").and_then(Value::as_str).unwrap_or_default().to_string();
+    let path = text(fields, "path");
+    if let Some((folder, _)) = path.rsplit_once('/') {
+        fields.insert("place".to_string(), json!(if folder.is_empty() { "/" } else { folder }));
+    }
+    let uuid = text(fields, "uuid");
     if let Some(inode) = (!uuid.is_empty()).then(|| state.app.metadata.get_inode_by_uuid(&uuid).ok().flatten()).flatten() {
         fields.insert("id".to_string(), json!(inode.id.to_string()));
     }
@@ -191,5 +226,42 @@ mod query_cap_tests {
         let repeated = json!({"queries": ["a", "a", "a", "b"]});
         assert_eq!(rag_queries(&repeated), (vec!["a".to_string(), "b".to_string()], 0));
         assert_eq!(rag_queries(&json!({"query": "one"})), (vec!["one".to_string()], 0));
+    }
+}
+
+#[cfg(test)]
+mod source_row_tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_chat};
+
+    /// A hit keeps what the screen draws and what the turn and a share tell it
+    /// by, and not its whole text (chat-answer-sources-2026-11-24.md).
+    #[test]
+    fn a_hit_keeps_what_is_drawn_and_not_its_whole_text() {
+        let state = test_chat();
+        state.app.metadata.save_inode(Arc::new(make_inode(200, ROOT_INODE, "議事録.txt", FileKind::File, 1000))).unwrap();
+        let body = "会議の 決定事項".repeat(2000);
+        let hit = |uuid: &str| json!({
+            "source_key": format!("{uuid}:3:text_chunk"), "filename": "議事録.txt", "uuid": uuid, "path": "/docs/2026/議事録.txt",
+            "unit_index": 3, "unit_type": "text_chunk", "display_role_ja": "本文", "caption_model": null,
+            "source_text": body, "display_text": body, "search_text": body, "summary": format!("  {}  ", &body[..1000]), "relevance": 0.8,
+        });
+
+        let row = as_app_file(&state, &hit("uuid-200"));
+        for key in SOURCE_BODY_KEYS {
+            assert!(row.get(key).is_none(), "{key}: {row}");
+        }
+        assert!(row.get("caption_model").is_none(), "nothing null: {row}");
+        assert_eq!((row["id"].as_str(), row["name"].as_str(), row["place"].as_str(), row["label"].as_str()), (Some("200"), Some("議事録.txt"), Some("/docs/2026"), Some("本文")));
+        assert_eq!((row["uuid"].as_str(), row["source_key"].as_str(), row["unit_index"].as_u64()), (Some("uuid-200"), Some("uuid-200:3:text_chunk"), Some(3)));
+        assert_eq!(row["summary"].as_str().unwrap().chars().count(), SOURCE_EXCERPT_CHARS);
+        let excerpt = row["excerpt"].as_str().unwrap();
+        assert!(excerpt.starts_with("会議の 決定事項") && excerpt.ends_with('…') && excerpt.chars().count() == SOURCE_EXCERPT_CHARS + 1, "{excerpt}");
+        assert!(row.to_string().len() < 2_000, "{} bytes", row.to_string().len());
+
+        let gone = as_app_file(&state, &hit("uuid-999"));
+        assert!(gone.get("id").is_none(), "a file that is gone is no file to open: {gone}");
+        let top = as_app_file(&state, &json!({"filename": "a.txt", "path": "/a.txt", "summary": "短い"}));
+        assert_eq!((top["place"].as_str(), top["excerpt"].as_str()), (Some("/"), Some("短い")));
     }
 }

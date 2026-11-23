@@ -19,6 +19,9 @@ pub struct ToolIndex {
     /// change (`HostToolSpec::target_args`): the ledger of work left undone
     /// follows them by it.
     pub tracked: Arc<Vec<TrackedTool>>,
+    /// What becomes of the sources of the tools of the apps that are only
+    /// talked to, for those that keep them (`HostToolSpec::sources`).
+    pub host_sources: Arc<Vec<(String, Sources)>>,
 }
 
 /// What a tool of an app says of what its calls change.
@@ -33,7 +36,7 @@ impl ToolIndex {
     /// The index of the table and of `own`, the rows of the apps of the
     /// process, in the order they are offered.
     pub fn new(own: Vec<ToolSpec>) -> Self {
-        Self { own: Arc::new(own), tracked: Arc::default() }
+        Self { own: Arc::new(own), tracked: Arc::default(), host_sources: Arc::default() }
     }
 
     /// This index, following the tools of the apps that name what they change.
@@ -45,6 +48,23 @@ impl ToolIndex {
             .collect();
         self.tracked = Arc::new(tracked);
         self
+    }
+
+    /// This index, knowing what becomes of the sources of the tools of the
+    /// apps that are only talked to.
+    pub fn with_host_sources<'a>(mut self, specs: impl IntoIterator<Item = &'a HostToolSpec>) -> Self {
+        let kept = specs.into_iter().filter(|spec| !spec.sources.is_dropped()).map(|spec| (spec.name.clone(), spec.sources)).collect();
+        self.host_sources = Arc::new(kept);
+        self
+    }
+
+    /// What becomes of the sources of the tool called `name`: its row's, else
+    /// what its app says, else none are the answer's.
+    pub fn sources(&self, name: &str) -> Sources {
+        match self.spec(name) {
+            Some(spec) => spec.sources,
+            None => self.host_sources.iter().find(|(tool, _)| tool == name).map(|(_, sources)| *sources).unwrap_or(Sources::Dropped),
+        }
     }
 
     /// The tracked tool called `name`.

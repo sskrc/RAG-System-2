@@ -127,6 +127,19 @@ export interface AppFile extends FileRef {
     readonly [field: string]: unknown;
 }
 
+/**
+ * One hit of what an answer rests on (`sources` of a tool's result): a file of
+ * the app's, and where in it. A file the answer drew on twice is two hits.
+ */
+export interface SourceHit extends AppFile {
+    /** What tells this hit from the others (the row's `source_key`, else the file's id). */
+    key: string;
+    /** The part of the file the hit is, in the app's words (its body, a picture's text). */
+    label?: string;
+    /** The passage the hit is, short. */
+    excerpt?: string;
+}
+
 export interface Message {
     role: 'user' | 'assistant';
     content: string;
@@ -144,8 +157,8 @@ export interface Message {
     attachments?: ChatAttachment[];
     /** The files of the app's the answer pointed at. */
     presentedFiles?: AppFile[];
-    /** The files of the app's the answer drew on (`sources` of a tool's result), kept and not drawn. */
-    sources?: AppFile[];
+    /** What the answer rests on (`sources` of a tool's result), drawn under it (`AnswerSources`). */
+    sources?: SourceHit[];
     toolTrace?: ToolTraceItem[];
     /** The model's checklist for this turn (`todo_write`). */
     todos?: TodoItem[];

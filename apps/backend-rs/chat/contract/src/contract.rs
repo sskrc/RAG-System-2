@@ -24,6 +24,27 @@ pub enum HostApproval {
     AfterRead,
 }
 
+/// What becomes of the sources a tool's result carries
+/// (`HostToolOutcome::Done::sources`): the files and hits the answer rests on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum Sources {
+    /// Kept for the answer, and shown with the tool's event.
+    Kept,
+    /// Kept for the answer only (a tool that draws its own cards).
+    AnswerOnly,
+    /// Not sources of the answer.
+    #[default]
+    Dropped,
+}
+
+impl Sources {
+    pub fn is_dropped(&self) -> bool {
+        *self == Sources::Dropped
+    }
+}
+
 /// One tool of the caller, as it is offered to the model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -75,6 +96,13 @@ pub struct HostToolSpec {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
     pub drafts: bool,
+    /// What becomes of the sources of a call's result. Left out, they are
+    /// none of the answer's: which of an app's results the answer rests on
+    /// (a search's hits, not a folder's listing) is the app's to say
+    /// (chat-answer-sources-2026-11-24.md).
+    #[serde(default, skip_serializing_if = "Sources::is_dropped")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Sources>"))]
+    pub sources: Sources,
 }
 
 impl HostToolSpec {
@@ -93,6 +121,7 @@ impl HostToolSpec {
             target_args: Vec::new(),
             family: None,
             drafts: false,
+            sources: Sources::Dropped,
         }
     }
 
@@ -468,6 +497,7 @@ mod ts_tests {
             CardPreview::decl(&cfg),
             ApprovalCard::decl(&cfg),
             HostApproval::decl(&cfg),
+            Sources::decl(&cfg),
             HostToolSpec::decl(&cfg),
             HostPhase::decl(&cfg),
             HostToolCall::decl(&cfg),

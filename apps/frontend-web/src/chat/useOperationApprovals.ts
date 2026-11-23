@@ -1,7 +1,7 @@
 import { useChatTransport } from './chatTransport';
 import useEventCallback from './ui/useEventCallback';
 import type { ToolTraceItem } from './chatTypes';
-import { appFilesOf, mergeAppFiles } from './chatMessages';
+import { appFilesOf, mergeAppFiles, mergeSourceHits, sourceHitsOf } from './chatMessages';
 import { filesOf } from './chatStreamEvents';
 import { chatJobId, type useChatJobs } from './useChatJobs';
 import type { useChatThread } from './useChatThread';
@@ -80,7 +80,7 @@ export const useOperationApprovals = (
             // The first job is the one the card follows (an upscale's progress).
             const firstJob = resultJobs[0];
             const uploadedFiles = appFilesOf(resultUploaded);
-            const sources = appFilesOf(result.sources);
+            const sources = sourceHitsOf(result.sources);
             // The files the call filed in the conversation (an MCP call's picture): the card draws them as soon as it settles.
             const generated = filedBy(result, operationResult);
             thread.updateOperationCardIn(
@@ -105,7 +105,7 @@ export const useOperationApprovals = (
                 (message) => ({
                     ...message,
                     presentedFiles: uploadedFiles.length > 0 ? mergeAppFiles(message.presentedFiles, uploadedFiles) : message.presentedFiles,
-                    sources: sources.length > 0 ? mergeAppFiles(message.sources, sources) : message.sources,
+                    sources: sources.length > 0 ? mergeSourceHits(message.sources, sources) : message.sources,
                 }),
             );
             void thread.sendFollowUp(origin, { operation_id: operationId, outcome: 'approved' });

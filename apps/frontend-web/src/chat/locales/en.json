@@ -244,6 +244,11 @@
             "hideDiff": "Collapse the diff",
             "nestedPending": "Confirm on the parent card"
         },
+        "sources": {
+            "titleWithCount": "Sources ({{count}})",
+            "show": "Show the sources",
+            "hide": "Hide the sources"
+        },
         "presentedFiles": {
             "titleWithCount": "Presented files ({{count}})",
             "openInApp": "Open in the app"

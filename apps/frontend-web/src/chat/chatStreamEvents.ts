@@ -5,7 +5,9 @@ import { browserScreenOf } from './browserScreens';
 import {
     appFilesOf,
     mergeAppFiles,
+    mergeSourceHits,
     messageHasTimelineActivity,
+    sourceHitsOf,
 } from './chatMessages';
 
 /**
@@ -205,7 +207,7 @@ export const appendThinkingChunk = (message: Message, chunk: string, step: numbe
  */
 export const applyMetadata = (message: Message, event: EventOf<'metadata'>): Message => ({
     ...message,
-    sources: mergeAppFiles(message.sources, appFilesOf(event.sources)),
+    sources: mergeSourceHits(message.sources, sourceHitsOf(event.sources)),
     presentedFiles: mergeAppFiles(message.presentedFiles, appFilesOf(event.presented_files)),
 });
 
@@ -313,7 +315,7 @@ export const withEventFilesAndSources = (message: Message, event: ToolResult): M
         next = { ...next, presentedFiles: mergeAppFiles(next.presentedFiles, appFilesOf(event.presented_files)) };
     }
     if (event.sources && event.sources.length > 0) {
-        next = { ...next, sources: mergeAppFiles(next.sources, appFilesOf(event.sources)) };
+        next = { ...next, sources: mergeSourceHits(next.sources, sourceHitsOf(event.sources)) };
     }
     return next;
 };

@@ -22,6 +22,7 @@
 use super::*;
 use crate::common::settings::Settings;
 use crate::common::tool_policy::AppToolClass as P;
+use ai_host_contract::contract::Sources;
 
 /// The id by which this app's cards are run.
 pub(super) const FS_HOST_ID: &str = "fs";
@@ -88,12 +89,15 @@ impl FileTool {
     /// The tool's facts.
     pub(super) fn facts(self) -> FileToolFacts {
         match self {
-            FileTool::SearchRag => file_tool("search_rag", P::Files, Role::Reads),
+            // The hits of a search and the file opened are what the answer rests on;
+            // a listing, a grep's lines and a read are not (as the table of 10-18,
+            // before these tools moved to this app: chat-answer-sources-2026-11-24.md).
+            FileTool::SearchRag => FileToolFacts { sources: Sources::Kept, ..file_tool("search_rag", P::Files, Role::Reads) },
             FileTool::SearchFiles => file_tool("search_files", P::Files, Role::Reads),
             FileTool::ListFiles => file_tool("list_files", P::Files, Role::Reads),
             FileTool::ListChatFiles => FileToolFacts { guide: &["この会話の添付 (利用者のもの・AI が作ったもの) は、path ではなく chat:<id> で指します。ターンの頭に最近のファイルの id が書かれています。全部は list_chat_files で引けます。chat:<id> は read_file・inspect_file・open_original_file・image_upscale・ffmpeg_convert・separate_audio・media_transcript・video_frames・run_code の input_files に渡せます。入力が chat:<id> で、保存先を言われていなければ、できたファイルも会話のファイルになります。"], ..file_tool("list_chat_files", P::Files, Role::Reads) },
             FileTool::ReadFile => FileToolFacts { guide: &["read_file は start_line / end_line (または limit) で範囲を読めます。大きいファイルは範囲で読んでください。行番号付き出力の行頭「番号|」はファイルの内容ではないので、search や expected_text に含めないでください。"], ..file_tool("read_file", P::Files, Role::Reads) },
-            FileTool::OpenOriginalFile => FileToolFacts { guide: &["検索でヒットした画像がユーザーの探しているものか確信が持てない場合は、open_original_file で画像本体を確認してから答えてください。tool 結果に images が添付されている場合はその画像を直接確認できます。"], ..file_tool("open_original_file", P::Files, Role::Reads) },
+            FileTool::OpenOriginalFile => FileToolFacts { guide: &["検索でヒットした画像がユーザーの探しているものか確信が持てない場合は、open_original_file で画像本体を確認してから答えてください。tool 結果に images が添付されている場合はその画像を直接確認できます。"], sources: Sources::Kept, ..file_tool("open_original_file", P::Files, Role::Reads) },
             FileTool::InspectFile => file_tool("inspect_file", P::Files, Role::Reads),
             FileTool::GrepFiles => FileToolFacts { guide: &["ファイル本文の字句 (識別子・設定キー・固有の文言) を探すときは grep_files を使ってください。結果の path:行番号 は read_file の start_line / edit_file_lines にそのまま使えます。意味で探すときは search_rag です。"], ..file_tool(GREP_TOOL_NAME, P::Files, Role::Reads) },
             FileTool::EditFileReplace => FileToolFacts {
@@ -175,6 +179,7 @@ impl FileTool {
             // API that holds a call's arguments back is asked to stream them. The
             // chat server names none of an app's tools; left unsaid, there is no draft.
             drafts: facts.role == Role::EditsText,
+            sources: facts.sources,
             ..HostToolSpec::new(definition.name, definition.description, definition.parameters)
         }
     }
@@ -223,11 +228,13 @@ pub(super) struct FileToolFacts {
     pub tracked: bool,
     /// The prompt's lines about this tool, given while it is offered.
     pub guide: &'static [&'static str],
+    /// Whether the sources of a call's result are the answer's.
+    pub sources: Sources,
 }
 
-/// A tool of the files without a switch, a guide or a ledger.
+/// A tool of the files without a switch, a guide, a ledger or sources.
 fn file_tool(name: &'static str, provider: P, role: Role) -> FileToolFacts {
-    FileToolFacts { name, provider, role, switch: |_| true, defer: false, tracked: false, guide: &[] }
+    FileToolFacts { name, provider, role, switch: |_| true, defer: false, tracked: false, guide: &[], sources: Sources::Dropped }
 }
 
 
@@ -1302,6 +1309,20 @@ mod tests {
         assert_eq!(one_kept, without(&files.iter().copied().filter(|name| *name != "read_file").collect::<Vec<_>>()));
         // A provider the policy does not name, and one that is not the files', change nothing.
         assert_eq!(offered_with(|_| {}, r#"{"providers": {"mcp:mail": false, "builtin:web": false}, "tools": {"nothing": false}}"#), all);
+    }
+
+    /// The answer rests on what a search found and the file opened, and these
+    /// tools say so to the turn (`HostToolSpec::sources`); a listing, a grep, a
+    /// read, the photo search (its cards draw the pictures) and the changes do
+    /// not (chat-answer-sources-2026-11-24.md).
+    #[test]
+    fn the_searches_and_the_opened_file_are_the_answers_sources() {
+        let kept: Vec<&str> = FileTool::ALL.iter().copied().filter(|tool| tool.host_spec().sources == Sources::Kept).map(FileTool::name).collect();
+        assert_eq!(kept, ["search_rag", "open_original_file"]);
+        assert!(FileTool::ALL.iter().all(|tool| matches!(tool.host_spec().sources, Sources::Kept | Sources::Dropped)), "none is the answer's alone");
+        let spec = serde_json::to_value(FileTool::SearchRag.host_spec()).unwrap();
+        assert_eq!(spec["sources"], "kept", "the turn is told over the wire");
+        assert!(serde_json::to_value(FileTool::ListFiles.host_spec()).unwrap().get("sources").is_none());
     }
 
     /// The setting's switch is decided first: the policy only takes tools out,

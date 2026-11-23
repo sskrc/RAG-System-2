@@ -189,7 +189,7 @@ impl HostToolSet {
 
     /// What the loop knows of each tool of this set by its name.
     pub fn index(&self) -> ToolIndex {
-        ToolIndex::new(self.own.clone()).with_tracked(self.entries.iter().map(|entry| &entry.spec))
+        ToolIndex::new(self.own.clone()).with_tracked(self.entries.iter().map(|entry| &entry.spec)).with_host_sources(self.entries.iter().map(|entry| &entry.spec))
     }
 
     /// How long one call may take (the tests').
@@ -1277,7 +1277,8 @@ mod tests {
         fn tools(&self) -> Vec<HostToolSpec> {
             let schema = json!({"type": "object", "properties": {"folder": {"type": "string"}}});
             vec![
-                HostToolSpec { reads: true, ..HostToolSpec::new("list_shelf", "棚の本を一覧します。", schema.clone()) },
+                HostToolSpec { reads: true, sources: Sources::Kept, ..HostToolSpec::new("list_shelf", "棚の本を一覧します。", schema.clone()) },
+                HostToolSpec { reads: true, ..HostToolSpec::new("peek_shelf", "棚をのぞきます。", schema.clone()) },
                 HostToolSpec { reads: true, ..HostToolSpec::new("long_shelf", "長い棚の本を一覧します。", schema.clone()) },
                 HostToolSpec { reads: true, ..HostToolSpec::new("show_cover", "本の表紙をモデルに見せます。", schema.clone()) },
                 // Cards by their own `approval`, whatever the row does with reads.
@@ -1290,7 +1291,7 @@ mod tests {
             let folder = call.arguments["folder"].as_str().unwrap_or("-").to_string();
             self.log.lock().unwrap().push(format!("{}:{:?}:{folder}", call.name, call.phase));
             match call.name.as_str() {
-                "list_shelf" => HostToolOutcome::Done {
+                "list_shelf" | "peek_shelf" => HostToolOutcome::Done {
                     content: Self::listing(&folder),
                     summary: Some("2 冊".into()),
                     sources: vec![json!({"path": format!("{folder}/吾輩は猫である.txt"), "title": "吾輩は猫である"})],
@@ -1411,6 +1412,30 @@ mod tests {
         let events = run_turn(&state_of(&base, true, false), Req { auto_approve_kinds: vec!["host_read:cloud/other:shelf:list_shelf".into(), "host:shelf:list_shelf".into(), "list_shelf".into()], ..request(&hosts) }).await;
         assert_eq!(card_of(&events)["approval_key"], key.as_str(), "another row's key is no key");
         assert_eq!((host.log().len(), seen.lock().unwrap().len()), (0, 1), "nothing was read");
+    }
+
+    /// An app's tool says what becomes of the sources its result carries
+    /// (`HostToolSpec::sources`), as a row of the harness's says it: kept,
+    /// they are the answer's (`TurnEnd.sources`) and go out with the call's
+    /// event. A tool that says nothing gives the answer none: from 11-01 to
+    /// 11-24 no tool of an app could say it, and the files' sources were lost
+    /// (chat-answer-sources-2026-11-24.md).
+    #[tokio::test]
+    async fn an_apps_tool_says_whether_its_sources_are_the_answers() {
+        for (tool, kept) in [("list_shelf", true), ("peek_shelf", false)] {
+            let (base, _) = recording_model(vec![calls("c1", tool, json!({"folder": "/本棚"})), json!({"content": "2 冊あります"})]).await;
+            let (_, hosts) = shelf();
+            let (events, outcome) = drive(&state_of(&base, false, false).context, 1000, "row", turn_of(request(&hosts))).await;
+            let event = events.iter().find(|event| event["type"] == "tool_result" && event["tool"] == tool).expect("the result");
+            let path = json!("/本棚/吾輩は猫である.txt");
+            if kept {
+                assert_eq!(outcome.ctx.sources.iter().map(|source| source["path"].clone()).collect::<Vec<_>>(), std::slice::from_ref(&path), "{tool}");
+                assert_eq!((event["sources"][0]["path"].clone(), event["source_count"].clone()), (path, json!(1)), "{event}");
+            } else {
+                assert!(outcome.ctx.sources.is_empty(), "{tool}: {:?}", outcome.ctx.sources);
+                assert!(event.get("sources").is_none_or(|sources| sources.as_array().is_some_and(Vec::is_empty)), "{event}");
+            }
+        }
     }
 
     /// The approved read is held to a read's limit (`READ_RESULT_CHARS`, what an

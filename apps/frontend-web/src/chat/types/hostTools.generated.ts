@@ -24,6 +24,8 @@ fields?: unknown, };
 
 export type HostApproval = "none" | "always" | "after_read";
 
+export type Sources = "kept" | "answer_only" | "dropped";
+
 export type HostToolSpec = { 
 /**
  * What the model calls it. Not a name of a built-in tool.
@@ -75,7 +77,14 @@ family?: string,
  * asked to stream them. Which tools write a file is the app's to say: the
  * chat names none of an app's tools (chat-product-split-l2b-2026-11-08.md).
  */
-drafts?: boolean, };
+drafts?: boolean, 
+/**
+ * What becomes of the sources of a call's result. Left out, they are
+ * none of the answer's: which of an app's results the answer rests on
+ * (a search's hits, not a folder's listing) is the app's to say
+ * (chat-answer-sources-2026-11-24.md).
+ */
+sources?: Sources, };
 
 export type HostPhase = "preview" | "execute";
 

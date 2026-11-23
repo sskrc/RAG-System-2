@@ -1,0 +1,146 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-3);
+  margin-top: var(--chat-x-space-4);
+  min-width: 0;
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-text-muted);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  min-width: 0;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--chat-x-space-2);
+  flex-shrink: 0;
+}
+
+.title {
+  font-weight: var(--chat-x-weight-bold);
+  white-space: nowrap;
+}
+
+/* Folded: the files' names on one line, cut where the bubble ends. */
+.chips {
+  display: flex;
+  gap: var(--chat-x-space-3);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.chip {
+  max-width: 16em;
+  flex-shrink: 1;
+  min-width: 0;
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-pill);
+  background: var(--chat-x-surface-color);
+  padding: 0 var(--chat-x-space-3);
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-text-primary);
+}
+
+/* A name the app's viewer opens. */
+.opens {
+  cursor: pointer;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-3);
+}
+
+.file {
+  min-width: 0;
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-2);
+  background: var(--chat-x-surface-color);
+  padding: var(--chat-x-space-3) var(--chat-x-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-2);
+}
+
+.fileLine {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  min-width: 0;
+}
+
+.fileIcon {
+  flex-shrink: 0;
+}
+
+.fileName {
+  min-width: 0;
+  flex-shrink: 1;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font-size: var(--chat-x-text-3);
+  color: var(--chat-x-text-primary);
+}
+
+.place {
+  min-width: 0;
+  flex: 1;
+}
+
+.showButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  padding: var(--chat-x-space-1);
+  color: var(--chat-x-accent-primary);
+  cursor: pointer;
+}
+
+.hits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-2);
+}
+
+.hit {
+  display: flex;
+  align-items: baseline;
+  gap: var(--chat-x-space-3);
+  min-width: 0;
+}
+
+.label {
+  flex-shrink: 0;
+  font-weight: var(--chat-x-weight-bold);
+  white-space: nowrap;
+}
+
+/* The passage, three lines at most: the file is a click away. */
+.excerpt {
+  min-width: 0;
+  color: var(--chat-x-text-secondary);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

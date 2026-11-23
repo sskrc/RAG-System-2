@@ -244,6 +244,11 @@
             "hideDiff": "差分を折りたたむ",
             "nestedPending": "確認は親の操作カードで行います"
         },
+        "sources": {
+            "titleWithCount": "出典 ({{count}})",
+            "show": "出典を開く",
+            "hide": "出典を閉じる"
+        },
         "presentedFiles": {
             "titleWithCount": "提示されたファイル ({{count}})",
             "openInApp": "アプリで開く"

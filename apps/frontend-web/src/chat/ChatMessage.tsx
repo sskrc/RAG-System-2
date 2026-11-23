@@ -17,6 +17,7 @@ import { waitingLabel } from './chatStreamEvents';
 import type { JobRow } from './useJobRows';
 import MessageAttachments from './MessageAttachments';
 import PresentedFiles from './PresentedFiles';
+import AnswerSources from './AnswerSources';
 import ToolTraceView, { TodoList } from './ToolTraceView';
 import type { QuestionAnswer } from './operationFollowUp';
 import { StoredThinking } from './ThinkingPanel';
@@ -140,6 +141,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                     {attachments && assistant && <MessageAttachments items={attachments} onOpenScore={onOpenScore} />}
                     <ChatMarkdown content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} />
                     {assistant && <PresentedFiles items={presentedFilesToShow(message)} onOpenPreview={onOpenPreview} />}
+                    {assistant && !message.isStreaming && <AnswerSources items={message.sources ?? []} onOpenPreview={onOpenPreview} />}
                     {assistant && message.isStreaming && (!messageHasTimelineActivity(message) || waitingLabel(message, t, formatSize) !== undefined) && <StreamingStatus message={message} />}
                 </div>
 
