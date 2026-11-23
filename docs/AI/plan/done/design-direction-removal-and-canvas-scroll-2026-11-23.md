@@ -5,7 +5,7 @@
 - 「方向性みたいなものを決めるのはいらない」
 - 「スクロールバーの位置がダサい」
 
-前の段は `design-canvas-paper-and-preview-2026-11-23.md` (prs)。
+前の段は `design-canvas-paper-and-preview-2026-11-23.md` (prs)。実装の記録は同じ名前の prs。
 
 ## 決めたこと
 
@@ -13,7 +13,7 @@
   - 画面: デザイン領域の右上の選択 (`DesignSystemPicker`)。
   - モデルへの決まり: 「`<design_system>` が無いときは 5 つの方向から 1 つ選び、どれを選んだか答えで言う」と、`<design_system>` に従えという行。
   - デザインシステム (DESIGN.md) の仕組み全体: 同梱の 4 つ (`design/systems/`)、利用者の行 (`ai_chat_design_systems`)、会話の列 (`ai_chat_sessions.design_system`)、API (`/ai/chat/design-systems`・`/sessions/:id/design-system`)、ターンの `design_system` と `<design_system>` の節。
-  - 互換は残さない (配布前・移行のコードは書かない)。dev と demo の DB は、表と列を落として合わせる。
+  - 互換は残さない (配布前・移行のコードは書かない)。dev の DB は、表と列を落として合わせる。demo は古いバイナリのまま動いているので、DB だけ先に変えると起動しなくなる。demo は、次に更新するときに同じ変更を当てる (prs の「残したこと」)。
 - **R2 スクロールバー**
   - 紙の表示 (`pages`・`sheet`) では、枠 (iframe) の中では巻かない。枠を中身の高さにし、外の領域が巻く。
   - 外の領域のスクロールバーは、チャットのほかの欄と同じ細いものにする。紙の上ではなく、領域の端に出る。
@@ -23,5 +23,5 @@
 
 | # | 段 | 状態 |
 | --- | --- | --- |
-| R1 | 方向性 (デザインシステム) を backend・画面・スキーマ・文書から消す。dev と demo の DB を合わせる | |
+| R1 | 方向性 (デザインシステム) を backend・画面・スキーマ・文書から消す。dev の DB を合わせる | ✅ |
 | R2 | 紙の表示は外の領域が巻く | ✅ |
