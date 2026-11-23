@@ -81,6 +81,8 @@ export interface ChatTurnRequest {
     /** The app's id of the file the user has open (`selected-file-id` of `<ai-chat>`), for an app that has one. */
     selected_file_id?: string;
     language: string;
+    /** The browser's time zone (IANA): the model is told when the message was sent, in it (chat-design-memory-schedule-2026-11-23.md T1). */
+    time_zone?: string;
     model_id: string | null;
     permission_mode: PermissionMode;
     auto_approve_kinds: string[];

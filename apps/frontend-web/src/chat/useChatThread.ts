@@ -58,6 +58,15 @@ import type { useChatJobs } from './useChatJobs';
 import type { useChatSessions } from './useChatSessions';
 import type { useChatAgentSettings } from './useChatAgentSettings';
 
+/** The browser's time zone by its IANA name, if it says one. */
+const browserTimeZone = (): string | undefined => {
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+    } catch {
+        return undefined;
+    }
+};
+
 /**
  * How long a message waits for the server to finish with a turn this screen
  * stopped (or an edit's truncate) before it is handed back as "still
@@ -406,6 +415,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             hidden_user_message: fields.hidden,
             selected_file_id: fields.selectedFileId,
             language: i18n.language,
+            time_zone: browserTimeZone(),
             model_id: fields.modelId !== undefined ? fields.modelId : settings.modelId,
             permission_mode: settings.permissionMode,
             auto_approve_kinds: settings.autoApproveKinds,

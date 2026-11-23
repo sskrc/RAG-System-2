@@ -121,6 +121,26 @@ async fn a_turn_is_asked_of_the_engine_and_what_it_hands_back_is_kept() {
     assert_eq!(line.started()[1].1["messages"], kept, "the calls and the thinking's signatures are sent back as they were");
 }
 
+/// The message's head says when it was sent, in the user's zone, outside the
+/// user's words (chat-design-memory-schedule-2026-11-23.md T1).
+#[tokio::test]
+async fn a_message_says_when_it_was_sent_in_the_users_zone() {
+    let (line, state, chat) = fresh().await;
+    line.plan(vec![started(), ended("done", "はい", json!([]))]);
+    run_turn(&state, ChatRequest { time_zone: Some("Asia/Tokyo".to_string()), ..request(&chat, "いま何時?") }).await;
+    let body = &line.started()[0].1;
+    let notes = body["input"]["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 1, "{body}");
+    let note = notes[0].as_str().unwrap();
+    assert!(note.starts_with("送信日時: ") && note.ends_with("(Asia/Tokyo、UTC+09:00)"), "{note}");
+    assert!(!body["input"]["text"].as_str().unwrap().contains("送信日時"), "not among the user's words: {body}");
+
+    line.plan(vec![started(), ended("done", "はい", json!([]))]);
+    run_turn(&state, ChatRequest { time_zone: Some("Nowhere/Land".to_string()), ..request(&chat, "もう一度") }).await;
+    let note = line.started()[1].1["input"]["notes"][0].as_str().unwrap().to_string();
+    assert!(note.ends_with("(UTC、UTC+00:00)"), "an unknown zone is UTC: {note}");
+}
+
 /// Every turn carries the design lines under the design tools' guides, never
 /// among the rules; a conversation's design system goes with its turns once
 /// picked (chat-design-memory-schedule-2026-11-23.md I1).

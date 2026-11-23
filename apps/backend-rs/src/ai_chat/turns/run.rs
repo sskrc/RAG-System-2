@@ -37,6 +37,23 @@ fn invalid(code: &'static str) -> Refusal {
     Refusal::new(code)
 }
 
+/// The app's notes about the message (`Input::notes`) at its head, before the
+/// label of the user's words; past the limits, the rest is left out.
+pub fn with_notes(notes: &[String], message: String) -> String {
+    let notes: Vec<String> = notes
+        .iter()
+        .map(|note| note.trim())
+        .filter(|note| !note.is_empty())
+        .take(ai_host_contract::turn_api::Input::MAX_NOTES)
+        .map(|note| note.chars().take(ai_host_contract::turn_api::Input::MAX_NOTE_CHARS).collect())
+        .collect();
+    if notes.is_empty() {
+        message
+    } else {
+        format!("{}\n\n{message}", notes.join("\n"))
+    }
+}
+
 /// The user's message as the model reads it: the files they gave (and what
 /// became of their pictures, `pictures`), then their words (the label tells the
 /// model where the user's own words begin, so a file that says "User request:"
@@ -313,6 +330,7 @@ impl Run {
             (_, Some(note)) => format!("{note}\n\n{}", user_message(&body.input.text, &given, pictures.as_deref())),
             _ => user_message(&body.input.text, &given, pictures.as_deref()),
         };
+        let text = with_notes(&body.input.notes, text);
         let earlier = super::request::earlier(&body);
         let has_read = !given.is_empty() || earlier.iter().any(|message| message.get("role").and_then(Value::as_str) == Some("tool")) || followup.as_ref().is_some_and(|followup| followup.reads);
         let window = models.window(&ctx).await;
@@ -445,4 +463,21 @@ async fn run_approved(ctx: &ChatContext, uid: u32, operation_id: &str, turn: &Tu
         restore_pending_operation(ctx, taken, uid);
     }
     let _ = events.send(event).await;
+}
+
+#[cfg(test)]
+mod notes_tests {
+    use super::*;
+
+    /// The app's notes stand before the label of the user's words, within their limits.
+    #[test]
+    fn the_notes_head_the_message_outside_the_users_words() {
+        let message = user_message("いま何時?", &[], None);
+        assert_eq!(with_notes(&[" 送信日時: x ".to_string(), String::new()], message.clone()), "送信日時: x\n\nユーザー依頼:\nいま何時?");
+        assert_eq!(with_notes(&[], message.clone()), message);
+        let many: Vec<String> = (0..20).map(|at| format!("n{at}")).collect();
+        assert_eq!(with_notes(&many, message.clone()).lines().take_while(|line| line.starts_with('n')).count(), ai_host_contract::turn_api::Input::MAX_NOTES);
+        let long = with_notes(&["あ".repeat(5_000)], message);
+        assert_eq!(long.lines().next().unwrap().chars().count(), ai_host_contract::turn_api::Input::MAX_NOTE_CHARS);
+    }
 }

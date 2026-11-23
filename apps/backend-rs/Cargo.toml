@@ -136,6 +136,9 @@ async-trait = "0.1"
 # what is left of the input before memory is reserved for it, and the work of
 # integrating one is limited (yrs::work_limit, used by api/editor_collab.rs).
 yrs = "0.24"
+# The time zones the user sends their messages from, and a schedule runs in
+# (chat-design-memory-schedule-2026-11-23.md T1, S1).
+chrono-tz = "0.10"
 
 # yrs 0.24.0 reserves memory for the number of items an update *claims*
 # (a delete-set range count of u32::MAX asks for ~32 GiB), so one short update

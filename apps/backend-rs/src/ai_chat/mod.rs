@@ -73,6 +73,11 @@ pub struct ChatRequest {
     /// language beats `Accept-Language`, which reflects OS settings rather
     /// than what the user switched the app to.
     pub language: Option<String>,
+    /// The user's time zone, as the browser names it (IANA, `Asia/Tokyo`): the
+    /// time the message was sent is told the model in it
+    /// (chat-design-memory-schedule-2026-11-23.md T1). Absent or unknown: UTC.
+    #[serde(default)]
+    pub time_zone: Option<String>,
     /// Endpoint-table row (`id`) the user switched the chat to. Absent or
     /// stale = the `chat_default` row (llm-model-rows-2026-09-20.md).
     #[serde(default)]
@@ -146,6 +151,7 @@ mod scripted_line;
 #[cfg(test)]
 mod chat_turn_tests;
 mod save_files;
+mod sent_at;
 mod safety;
 mod server_ports;
 #[path = "status_payload.rs"]

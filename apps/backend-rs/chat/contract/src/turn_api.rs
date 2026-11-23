@@ -72,6 +72,18 @@ pub struct Input {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<String>>"))]
     pub files: Vec<String>,
+    /// The app's lines about the message (when it was sent,
+    /// chat-design-memory-schedule-2026-11-23.md T1), put at its head, outside
+    /// the label of the user's own words. Kept in the record with the message.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<String>>"))]
+    pub notes: Vec<String>,
+}
+
+impl Input {
+    /// The most notes a message carries, and the longest one.
+    pub const MAX_NOTES: usize = 8;
+    pub const MAX_NOTE_CHARS: usize = 2_000;
 }
 
 /// How the user answered a card (the body of a decision).
@@ -209,7 +221,7 @@ fn is_empty_input(input: &Input) -> bool {
 impl TurnBody {
     /// A turn of `model`, the user's words and nothing else.
     pub fn new(model: impl Into<String>, text: impl Into<String>) -> Self {
-        Self { model: model.into(), input: Input { text: text.into(), files: Vec::new() }, ..Self::default() }
+        Self { model: model.into(), input: Input { text: text.into(), ..Input::default() }, ..Self::default() }
     }
 }
 
@@ -366,7 +378,7 @@ mod tests {
         let full = TurnBody {
             model: "gemma".into(),
             messages: vec![json!({"role": "user", "content": "a"})],
-            input: Input { text: "b".into(), files: vec!["file_1".into()] },
+            input: Input { text: "b".into(), files: vec!["file_1".into()], notes: Vec::new() },
             tools: vec![HostToolSpec::new("t", "d", json!({"type": "object"}))],
             builtin: Some(Vec::new()),
             approval_mode: Some("full".into()),

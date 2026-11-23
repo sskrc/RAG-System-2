@@ -262,7 +262,13 @@ export type Input = { text?: string,
 /**
  * Ids of the chat's files kept for the token (`/v1/files`, C4).
  */
-files?: Array<string>, };
+files?: Array<string>, 
+/**
+ * The app's lines about the message (when it was sent,
+ * chat-design-memory-schedule-2026-11-23.md T1), put at its head, outside
+ * the label of the user's own words. Kept in the record with the message.
+ */
+notes?: Array<string>, };
 
 export type Decision = { operation_id: string, 
 /**

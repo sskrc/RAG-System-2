@@ -152,6 +152,8 @@ pub(super) struct TurnShape<'a> {
     pub messages: Vec<Value>,
     pub text: &'a str,
     pub files: &'a [String],
+    /// The app's lines at the head of the message, outside the label of the user's words.
+    pub notes: &'a [String],
     pub tools: &'a [HostToolSpec],
     pub builtin: Option<Vec<String>>,
     pub full_access: bool,
@@ -170,7 +172,7 @@ pub(super) fn turn_body(shape: &TurnShape<'_>) -> Value {
     let mut body = json!({
         "model": shape.model,
         "messages": shape.messages,
-        "input": {"text": shape.text, "files": shape.files},
+        "input": {"text": shape.text, "files": shape.files, "notes": shape.notes},
         "tools": shape.tools,
         "approval_mode": if shape.full_access { "full" } else { "ask" },
         "always_allow": shape.always_allow,
@@ -652,6 +654,9 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     // A version the user made on the canvas, which the model has not seen.
     let canvas_note = session_id.as_deref().and_then(|session| super::design::canvas_note(&state, session));
     let notes: Vec<String> = [selected_note, files_note, canvas_note].into_iter().flatten().collect();
+    // When the message was sent, in the user's zone: at the head of the message, outside the
+    // label of the user's words (chat-design-memory-schedule-2026-11-23.md T1).
+    let head_notes = vec![super::sent_at::sent_at_note(chrono::Utc::now(), super::sent_at::time_zone(request.time_zone.as_deref()), language)];
     // The chat server puts the user's words under its own label (`ユーザー依頼:`),
     // which the model reads as where they begin: a message of nothing but
     // them is not labelled twice. What came with it (a document's words, the
@@ -688,6 +693,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         messages,
         text: &message,
         files: &server_files,
+        notes: &head_notes,
         tools: &tools,
         builtin,
         full_access: approval.full_access,
