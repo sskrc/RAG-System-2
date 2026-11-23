@@ -3437,8 +3437,11 @@
         "untitled": "Untitled design",
         "designChoice": "Choose a design",
         "versionChoice": "Choose a version",
-        "version": "Version {{number}}",
-        "versionLatest": "Version {{number}} (latest)",
+        "versionOf": "v{{number}} / {{count}}",
+        "versionOlder": "Previous version",
+        "versionNewer": "Next version",
+        "versionLatestHint": "The latest version",
+        "versionOldHint": "An older version (the latest is v{{latest}})",
         "viewport": {
             "label": "Width",
             "desktop": "Desktop width (1280px)",

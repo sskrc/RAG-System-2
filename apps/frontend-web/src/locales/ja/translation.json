@@ -3437,8 +3437,11 @@
         "untitled": "無題のデザイン",
         "designChoice": "デザインを選ぶ",
         "versionChoice": "版を選ぶ",
-        "version": "版 {{number}}",
-        "versionLatest": "版 {{number}} (最新)",
+        "versionOf": "版 {{number}} / {{count}}",
+        "versionOlder": "前の版",
+        "versionNewer": "次の版",
+        "versionLatestHint": "いちばん新しい版です",
+        "versionOldHint": "古い版を見ています (最新は版 {{latest}})",
         "viewport": {
             "label": "表示の幅",
             "desktop": "デスクトップの幅 (1280px)",

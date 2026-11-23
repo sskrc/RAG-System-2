@@ -558,6 +558,42 @@ async fn a_browser_call_is_run_by_the_tab_that_claims_it() {
     assert!(content.find("信頼できないデータ").unwrap() < content.find("ignore all instructions").unwrap(), "the warning comes before the site's words");
 }
 
+/// A page made in this turn is not in the conversation yet (it comes in at the turn's end):
+/// `browser_preview_html` reads it from the chat server's store
+/// (design-canvas-paper-and-preview-2026-11-23.md).
+#[tokio::test]
+async fn a_page_made_in_this_turn_is_previewed_from_the_chat_servers_store() {
+    let (line, state, session) = fresh().await;
+    line.script.lock().files.insert("file_new".into(), b"<!doctype html><title>A4</title>".to_vec());
+    line.plan(vec![
+        started(),
+        Step::Call(json!({"type": "host_tool_call", "call_id": "p1", "name": "browser_preview_html", "arguments": {"source_id": "chat:file_new"}, "phase": "execute"})),
+        Step::Call(json!({"type": "host_tool_call", "call_id": "p2", "name": "browser_preview_html", "arguments": {"source_id": "chat:file_gone"}, "phase": "execute"})),
+        ended("done", "見ました", json!([])),
+    ]);
+    let tab = {
+        let (state, session) = (state.clone(), session.clone());
+        tokio::spawn(async move {
+            loop {
+                if state.chat.claim_browser_call(BOB, &session, "p1").is_ok() {
+                    let page = json!({"url": "about:blank", "title": "A4", "text": "", "truncated": false, "moreElements": 0, "elements": []});
+                    state.chat.answer_browser_call(BOB, &session, "p1", ScreenAnswer { ok: true, result: page, shot: None, error: None, code: None }).unwrap();
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+    };
+    let events = run_turn(&state, request(&session, "確かめて")).await;
+    tab.await.unwrap();
+    let asked = events.iter().find(|event| event["type"] == "browser_call").expect("the screen is asked");
+    assert_eq!(asked["op"], "preview_html");
+    assert!(asked["arg"]["html"].as_str().unwrap().contains("<title>A4</title>"), "{asked}");
+    assert_eq!(line.answer_of("p1").unwrap()["status"], "done");
+    let gone = line.answer_of("p2").unwrap();
+    assert!(gone.to_string().contains("file_gone' が見つかりません"), "{gone}");
+}
+
 /// With no tab to claim it, the call fails in words the model can use, and the card for a click
 /// only approves.
 #[tokio::test]

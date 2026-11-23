@@ -55,3 +55,11 @@
     display: none;
   }
 }
+
+/* Narrower still, the gauge goes: the send button keeps its place in the box
+   (design-canvas-paper-and-preview-2026-11-23.md P4). The composer's shell is the container. */
+@container (max-width: 380px) {
+  .gauge {
+    display: none;
+  }
+}

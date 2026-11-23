@@ -1,6 +1,6 @@
 import React, { useContext, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Code2, Download, Eye, FolderInput, Monitor, MessageSquarePlus, Pencil, Play, Printer, Send, SlidersHorizontal, Smartphone, Square, Tablet, Trash2, Undo2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Code2, Download, Eye, FolderInput, Monitor, MessageSquarePlus, Pencil, Play, Printer, Send, SlidersHorizontal, Smartphone, Square, Tablet, Trash2, Undo2, X } from 'lucide-react';
 import type { ChatWorkspaceProps } from '../../chat/chatWorkspace';
 import { useSimulationHtml } from '../../chat/useSimulationHtml';
 import { useChatHost } from '../../chat/chatHost';
@@ -70,6 +70,8 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
     const latest = design?.versions[design.versions.length - 1] ?? null;
     const version: DesignVersion | null = design?.versions.find((item) => item.id === chosenVersion) ?? latest;
     const [viewport, setViewport] = useState<Viewport>(compact ? 'mobile' : 'desktop');
+    // A design on paper is laid out at the paper's size: the screen widths do nothing for it (P1).
+    const [onPaper, setOnPaper] = useState(false);
     const [view, setView] = useState<View>('canvas');
     // What a click on the canvas does: nothing of the page's (`view`), point at an element, or type over its words.
     const [tool, setTool] = useState<'view' | 'comment' | 'edit'>('view');
@@ -210,18 +212,43 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
                     />
                     </span>
                 )}
-                <span className={styles.choice}>
-                <SelectMenu
-                    compact
-                    ariaLabel={t('design.versionChoice')}
-                    value={version.id}
-                    onChange={chooseVersion}
-                    options={[...design.versions].reverse().map((item) => ({
-                        value: item.id,
-                        label: item.id === latest?.id ? t('design.versionLatest', { number: item.number }) : t('design.version', { number: item.number }),
-                    }))}
-                />
-                </span>
+                {design.versions.length > 1 && (() => {
+                    // The versions are stepped through, as the other tools are clicked
+                    // (design-canvas-paper-and-preview-2026-11-23.md P3).
+                    const at = design.versions.findIndex((item) => item.id === version.id);
+                    const isLatest = version.id === latest?.id;
+                    return (
+                        <span className={styles.versions} role="group" aria-label={t('design.versionChoice')}>
+                            <button
+                                type="button"
+                                className={controls.iconButton}
+                                aria-label={t('design.versionOlder')}
+                                title={t('design.versionOlder')}
+                                disabled={at <= 0}
+                                onClick={() => chooseVersion(design.versions[at - 1].id)}
+                            >
+                                <ChevronLeft size={15} />
+                            </button>
+                            <span
+                                className={isLatest ? styles.versionLabel : `${styles.versionLabel} ${styles.versionOld}`}
+                                title={isLatest ? t('design.versionLatestHint') : t('design.versionOldHint', { latest: latest?.number })}
+                            >
+                                {t('design.versionOf', { number: version.number, count: design.versions.length })}
+                            </span>
+                            <button
+                                type="button"
+                                className={controls.iconButton}
+                                aria-label={t('design.versionNewer')}
+                                title={t('design.versionNewer')}
+                                disabled={isLatest}
+                                onClick={() => chooseVersion(design.versions[at + 1].id)}
+                            >
+                                <ChevronRight size={15} />
+                            </button>
+                        </span>
+                    );
+                })()}
+                {!onPaper && (
                 <span className={styles.group} role="group" aria-label={t('design.viewport.label')}>
                     {(Object.keys(VIEWPORT_WIDTHS) as Viewport[]).map((width) => {
                         const Icon = VIEWPORT_ICONS[width];
@@ -241,6 +268,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
                         );
                     })}
                 </span>
+                )}
                 <span className={styles.group} role="group" aria-label={t('design.view.label')}>
                     <button
                         type="button"
@@ -403,6 +431,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, session, mes
                             tweaks={tweaks}
                             variables={variableNames}
                             onVariables={setStartValues}
+                            onPaper={setOnPaper}
                         />
                         {tweaksOpen && controlsOf.length > 0 && (
                             <DesignTweaks

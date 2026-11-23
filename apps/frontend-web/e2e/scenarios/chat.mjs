@@ -527,6 +527,32 @@ const browserConversation = conversation('c-browser', 'ニュースのページ�
     ],
   }),
 ]);
+// A design on A4 paper (design-canvas-paper-and-preview-2026-11-23.md P1): its sheets carry
+// data-design-page, and its own background is the cream of the paper.
+const DESIGN_PAGE = { id: 'att-design-a4', title: '見学会のご案内', size: 1200, source: null };
+const designConversation = conversation('c-design', '見学会の案内', [
+  U('見学会の案内を A4 で 2 枚'),
+  A('A4 の 2 枚で作りました。表紙と会場までの道です。', {
+    tool_trace: [
+      { type: 'tool_start', tool: 'design_create', call_id: 'd1', step: 1, label: 'design_create' },
+      { type: 'tool_result', tool: 'design_create', call_id: 'd1', step: 1, label: 'design_create', summary: '見学会のご案内', duration_ms: 900, simulation: DESIGN_PAGE },
+    ],
+  }),
+  U('見出しをもう少し小さく'),
+  A('見出しを 28pt にしました。', {
+    tool_trace: [
+      { type: 'tool_start', tool: 'design_update', call_id: 'd2', step: 1, label: 'design_update' },
+      { type: 'tool_result', tool: 'design_update', call_id: 'd2', step: 1, label: 'design_update', summary: '見学会のご案内', duration_ms: 700, simulation: { ...DESIGN_PAGE, id: 'att-design-a4-v2', source: DESIGN_PAGE.id } },
+    ],
+  }),
+]);
+const designRoutes = (base, file = 'design-a4.html') => async (url, request) => {
+  if (/\/attachments\/att-design-a4(-v2)?$/.test(url.pathname)) return { body: sample(file), contentType: 'text/html; charset=utf-8' };
+  // The design systems the picker lists (api/ai_chat_design.rs): none of the user's.
+  if (url.pathname === '/api/fs/ai/chat/design-systems') return json({ systems: [], max_chars: 16000 });
+  return base(url, request);
+};
+
 // The chat's browser page, in place of the engine (which the build here does not carry):
 // the real page's frame with the sample screen where the engine draws, and a script that
 // marks it as framed the way browser-page.js does.
@@ -724,6 +750,31 @@ const embeddedChat = async (cdp) => {
 };
 
 export const chatScenarios = {
+  // The design area with an A4 design (design-canvas-paper-and-preview-2026-11-23.md P1, P4):
+  // the sheets lie on the desk with a shadow, the screen widths are not offered, and
+  // beside the area the composer's send button stays inside its box.
+  // An older design that only names its paper (`@page { size: A4 }`, no sheets marked):
+  // the whole page is laid out at A4's width, on the desk (P1).
+  'ch-design-sheet': {
+    path: '/chat', shell: SHELL, routes: designRoutes(chatRoutes({ active: designConversation }), 'design-a4-sheet.html'), ready: threadReady(4),
+    act: async (cdp) => {
+      await must(cdp, `(() => { const f = document.querySelector('iframe[title="見学会のご案内"]'); return !!f && f.style.width === '794px' && !!document.querySelector('[data-paper="sheet"]'); })()`, 'the page at A4 width, on the desk',
+        15000, `document.querySelector('iframe[title="見学会のご案内"]')?.style.cssText`);
+      await sleep(500);
+    },
+  },
+  'ch-design-paper': {
+    path: '/chat', shell: SHELL, routes: designRoutes(chatRoutes({ active: designConversation })), ready: threadReady(4),
+    act: async (cdp) => {
+      await must(cdp, `(() => { const f = document.querySelector('iframe[title="見学会のご案内"]'); return !!f && !!f.contentDocument && !!f.contentDocument.getElementById('design-canvas-paper'); })()`, 'the sheets on the desk');
+      await must(cdp, `document.querySelector('[role=group][aria-label="版を選ぶ"]')?.textContent.includes('版 2 / 2')`, 'the versions stepped');
+      await must(cdp, `!!document.querySelector('[data-paper="pages"]') && !document.querySelector('[role=group][aria-label="表示の幅"]')`, 'paper, no screen widths',
+        15000, `[document.querySelector('[data-paper]')?.dataset.paper, [...document.querySelectorAll('[role=group]')].map((g) => g.getAttribute('aria-label'))]`);
+      const inside = `(() => { const shell = document.querySelector('[class*=composerShell]'); const bar = document.querySelector('[class*=composerBar]'); const last = bar && bar.lastElementChild; if (!shell || !last) return false; const s = shell.getBoundingClientRect(), b = last.getBoundingClientRect(); return b.right <= s.right + 0.5 && b.bottom <= s.bottom + 0.5; })()`;
+      await must(cdp, inside, 'the send button inside the box', 5000, `(() => { const s = document.querySelector('[class*=composerShell]').getBoundingClientRect(); const b = document.querySelector('[class*=composerBar]').lastElementChild.getBoundingClientRect(); return { shell: [s.right, s.bottom, s.width], button: [b.right, b.bottom] }; })()`);
+      await sleep(500);
+    },
+  },
   // Session column (active, pinned, untitled, long title; one row being renamed),
   // the capabilities guide with every section, a markdown answer, gauge at 76%.
   'ch-guide': {

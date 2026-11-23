@@ -176,3 +176,25 @@
   flex: 1;
   color: var(--chat-x-text-primary);
 }
+
+/* The versions, stepped through (design-canvas-paper-and-preview-2026-11-23.md P3):
+   two of the tool row's own buttons and the number between them. */
+.versions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--chat-x-space-1);
+}
+
+.versionLabel {
+  min-width: 52px;
+  text-align: center;
+  font-size: var(--chat-x-text-2);
+  font-variant-numeric: tabular-nums;
+  color: var(--chat-x-text-secondary);
+  white-space: nowrap;
+}
+
+/* An older version on show: the number says so in the warning tone. */
+.versionOld {
+  color: var(--chat-x-warning);
+}

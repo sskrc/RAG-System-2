@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { staticDesignDocument } from './designSanitize';
 import { describeTarget, type DesignTarget } from './designTarget';
 import type { TextEdit, TweakValues } from './designEdits';
+import { pageSizeOf } from './designPaper';
+import { useTheme } from '../../theme/ThemeContext';
 import styles from './DesignCanvas.module.css';
 
 /** The widths the canvas lays a design out at. */
@@ -28,6 +30,8 @@ interface DesignCanvasProps {
     onVariables?: (values: TweakValues) => void;
     /** Counted up to print the page (the browser's dialog, from which a PDF is saved). */
     printRequest?: number;
+    /** Whether the design is drawn as paper (its own size, not a screen's width): told on each load. */
+    onPaper?: (paper: boolean) => void;
 }
 
 /** An element of the frame's document (its own realm's `Element`, so not `instanceof` ours). */
@@ -63,6 +67,26 @@ const makeEditable = (element: HTMLElement) => {
     }
 };
 const CANVAS_STYLE_ID = 'design-canvas-marks';
+const PAPER_STYLE_ID = 'design-canvas-paper';
+/** The desk's margin around a paper, in the design's pixels. */
+const DESK_GAP = 32;
+
+/**
+ * The paper look in the frame, for a design whose sheets carry
+ * `data-design-page` (design-canvas-paper-and-preview-2026-11-23.md P1): the
+ * page's own background is the desk, and each sheet sits on it with a shadow.
+ * On screen only: what is printed is the page as it wrote itself. A sheet
+ * that sets no background is white (`:where` gives way to any rule of the
+ * page's).
+ */
+const paperStyle = (desk: string) => `
+@media screen {
+  html, body { background: ${desk} !important; }
+  body { margin: 0 !important; padding: ${DESK_GAP}px 0 !important; }
+  [data-design-page] { margin: 0 auto ${DESK_GAP}px !important; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 10px 30px rgba(0, 0, 0, 0.16) !important; }
+  :where([data-design-page]) { background-color: #fff; }
+}
+`;
 
 /**
  * A design drawn without its scripts (designSanitize.ts), laid out at the
@@ -74,14 +98,21 @@ const CANVAS_STYLE_ID = 'design-canvas-marks';
  * the element under the pointer and say which one was pointed at (D5). The
  * listeners are the app's, in the app's own realm: the page has none.
  */
-const DesignCanvas: React.FC<DesignCanvasProps> = ({ html, title, viewport, mode, onPick, marked = [], onEdit, onNotEditable, tweaks, variables, onVariables, printRequest = 0 }) => {
+const DesignCanvas: React.FC<DesignCanvasProps> = ({ html, title, viewport, mode, onPick, marked = [], onEdit, onNotEditable, tweaks, variables, onVariables, printRequest = 0, onPaper }) => {
     const srcDoc = useMemo(() => staticDesignDocument(html), [html]);
     const box = useRef<HTMLDivElement>(null);
     const frame = useRef<HTMLIFrameElement>(null);
     const [size, setSize] = useState({ width: 0, height: 0 });
     // Counted each time the frame has a new document, so the marks are put in it again.
     const [loads, setLoads] = useState(0);
-    const width = VIEWPORT_WIDTHS[viewport];
+    // Paper: sheets marked `data-design-page` (the widest one's width, measured on
+    // load), or a whole page made for the paper its `@page` names. Either is laid out
+    // at the paper's width, whatever screen is chosen.
+    const sheet = useMemo(() => pageSizeOf(html), [html]);
+    const { theme } = useTheme();
+    const [pagesWidth, setPagesWidth] = useState<number | null>(null);
+    const paper = pagesWidth ? 'pages' : sheet ? 'sheet' : null;
+    const width = pagesWidth ? pagesWidth + 2 * DESK_GAP : sheet ? sheet.width : VIEWPORT_WIDTHS[viewport];
 
     useEffect(() => {
         const element = box.current;
@@ -94,9 +125,37 @@ const DesignCanvas: React.FC<DesignCanvasProps> = ({ html, title, viewport, mode
         return () => observer.disconnect();
     }, []);
 
-    // The design keeps its width and is scaled down to fit; never up.
-    const scale = size.width > 0 ? Math.min(1, size.width / width) : 1;
-    const height = size.height > 0 ? size.height / scale : 800;
+    // The design keeps its width and is scaled down to fit; never up. A whole page on
+    // paper keeps the desk's margin around it, and its top edge shows.
+    const gutter = paper === 'sheet' ? DESK_GAP : 0;
+    const scale = size.width > 0 ? Math.min(1, Math.max(0.05, (size.width - 2 * gutter) / width)) : 1;
+    const left = Math.max(0, (size.width - width * scale) / 2);
+    const height = size.height > 0 ? Math.max(0, size.height - gutter) / scale : 800;
+
+    /** A new document in the frame: its sheets are looked for (and measured). */
+    const onFrameLoad = () => {
+        setLoads((count) => count + 1);
+        const doc = frame.current?.contentDocument;
+        const pages = doc ? Array.from(doc.querySelectorAll('[data-design-page]')) : [];
+        const widest = Math.max(0, ...pages.map((page) => page.getBoundingClientRect().width));
+        setPagesWidth(widest > 0 ? Math.ceil(widest) : null);
+        onPaper?.(widest > 0 || sheet !== null);
+    };
+
+    // The sheets on the desk. The desk is the stage's own colour (the app's tokens do
+    // not reach the frame), so it is written again when the theme changes.
+    useEffect(() => {
+        const doc = frame.current?.contentDocument;
+        if (!doc?.head || !box.current || paper !== 'pages') return;
+        const text = paperStyle(getComputedStyle(box.current).backgroundColor);
+        let style = doc.getElementById(PAPER_STYLE_ID);
+        if (!style) {
+            style = doc.createElement('style');
+            style.id = PAPER_STYLE_ID;
+            doc.head.appendChild(style);
+        }
+        if (style.textContent !== text) style.textContent = text;
+    }, [loads, paper, theme]);
 
     // Marks the pending comments' elements, and in comment mode the one under the pointer.
     useEffect(() => {
@@ -232,7 +291,7 @@ const DesignCanvas: React.FC<DesignCanvasProps> = ({ html, title, viewport, mode
     }, [loads, variables, onVariables]);
 
     return (
-        <div ref={box} className={styles.stage} data-mode={mode}>
+        <div ref={box} className={styles.stage} data-mode={mode} data-paper={paper ?? undefined}>
             <iframe
                 ref={frame}
                 title={title}
@@ -240,9 +299,9 @@ const DesignCanvas: React.FC<DesignCanvasProps> = ({ html, title, viewport, mode
                 // document; `allow-modals` lets the canvas print it (no script of the page can open one).
                 sandbox="allow-same-origin allow-modals"
                 srcDoc={srcDoc}
-                onLoad={() => setLoads((count) => count + 1)}
-                className={styles.frame}
-                style={{ width: `${width}px`, height: `${height}px`, transform: `scale(${scale})` }}
+                onLoad={onFrameLoad}
+                className={paper === 'sheet' ? `${styles.frame} ${styles.sheet}` : styles.frame}
+                style={{ width: `${width}px`, height: `${height}px`, left: `${left}px`, top: `${gutter}px`, transform: `scale(${scale})` }}
             />
         </div>
     );

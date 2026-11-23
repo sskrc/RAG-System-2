@@ -179,6 +179,8 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                         type="button"
                         className={full ? `${controls.modeChip} ${controls.modeChipFull}` : controls.modeChip}
                         onClick={onTogglePermission}
+                        // Its words go on a narrow bar (the icon stays): the name does not.
+                        aria-label={full ? t('chat.permission.full') : t('chat.permission.ask')}
                         aria-pressed={full}
                         aria-disabled={!fullAccessAllowed}
                         title={!fullAccessAllowed
@@ -186,7 +188,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                             : full ? t('chat.permission.fullHint') : t('chat.permission.askHint')}
                     >
                         {full ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
-                        <span>{full ? t('chat.permission.full') : t('chat.permission.ask')}</span>
+                        <span className={styles.permissionLabel}>{full ? t('chat.permission.full') : t('chat.permission.ask')}</span>
                     </button>
                     <ComposerSpacer />
                     <ContextGauge usage={contextUsage} />

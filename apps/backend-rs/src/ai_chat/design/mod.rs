@@ -76,7 +76,7 @@ const DESIGN_TOOL: &str = "design_create";
 const UPDATE_DESIGN_TOOL: &str = "design_update";
 
 /// How a design is made: under `design_create`.
-const MAKING: [&str; 10] = [
+const MAKING: [&str; 11] = [
     // The role.
     "作品 (画面の試作・LP・ダッシュボード・スライド・ポスター・1 枚ものの資料) を作るときは、上級のプロダクトデザイナーとして作ります。目的が先で、飾りは後です。情報の階層・余白・字の組み・色の関係を詰め、要素の重なり・はみ出し・文字の切れ・読みにくい色の組み合わせを出さないでください。出したあとの答えは、何を作ったか・何を決めたかを 2〜4 行で言い、HTML を答えに貼らないでください。全体を作り直すときだけ design_create を使い、直しは design_update で出します。",
     // The stages.
@@ -88,6 +88,8 @@ const MAKING: [&str; 10] = [
     // The page's contract with the canvas.
     "HTML の約束: (a) 1 つの HTML で、外のファイル・CDN・Web フォント・外の画像は読めません (枠が止めます)。図は SVG と CSS で描きます。この会話の画像 (generate_image で作ったもの・利用者の添付。png・jpeg・gif・webp・avif) は <img src=\"chat:<id>\"> か url(chat:<id>) で使えます (デザイン領域が中身を入れます)。写真や絵が要るときは、generate_image で作ってから使ってもかまいません。(b) 字体は端末の字体の並びにし、日本語の字体を必ず含めます (ゴシック: \"Hiragino Sans\", \"Noto Sans JP\", \"Yu Gothic UI\", sans-serif。明朝: \"Hiragino Mincho ProN\", \"Noto Serif JP\", \"Yu Mincho\", serif)。(c) 色・字の大きさ・余白・角の丸みは :root の CSS 変数に置き、本文はその変数で書きます。(d) 節・カード・スライドなどの大きな区切りに data-design-id=\"<短い英数字の名前>\" を付けます (利用者のコメントがそれを指します)。",
     "利用者は、チャットの右のデザイン領域で作品を見ます。デザイン領域はスクリプトを動かさずに描きます (スクリプトは利用者が「動かす」を押したときだけ動きます)。見た目と中身はスクリプトなしで完成させ、スクリプトはタブの切り替え・スライドの送りなどの操作だけに使います。スライドは 1 枚を 16:9 の <section> にし、スクリプトが無くても縦に並んで全部見えるようにします。利用者は印刷の画面から PDF に書き出すので、@media print を書きます: スライドは 1 枚 1 頁 (break-after: page)、背景の色は print-color-adjust: exact、画面だけの操作の部品は隠す。",
+    // Paper (design-canvas-paper-and-preview-2026-11-23.md P1).
+    "大きさの決まった物 (A4 などの書類・はがき・ポスター・スライド) は、1 枚ずつを data-design-page を付けた要素にし、その要素に width と height (mm か px) と背景を書きます (例: <section data-design-page style=\"width:210mm;height:297mm\">)。中身は紙の中に収め、紙からはみ出させません。html と body の背景は紙の外の机で、デザイン領域は灰の机として描くので、紙の色は紙の要素に付けます。@page { size: A4; margin: 0 } のように紙の大きさを書き、印刷では紙 1 枚を 1 頁にします。",
     // The tweak controls.
     "つまみ: 利用者が動かして試せる見た目の変数 (差し色・余白・字の大きさ・角の丸みなど 2〜6 個) を、<head> の <script type=\"application/json\" id=\"design-tweaks\"> に JSON の配列で宣言します。1 つは {\"var\": \"--accent\", \"label\": \"差し色\", \"type\": \"color\", \"options\": [\"#2563eb\", \"#0f766e\", \"#b3412e\"]} (候補は 2〜8 個) か {\"var\": \"--space\", \"label\": \"余白\", \"type\": \"range\", \"min\": 8, \"max\": 48, \"step\": 4, \"unit\": \"px\"} です。宣言した変数は :root に置き、本文はその変数で書きます (変数を変えれば見た目が変わるように)。",
     // Checking one's own work.

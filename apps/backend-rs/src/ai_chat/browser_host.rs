@@ -68,6 +68,9 @@ macro_rules! browser_tools {
 
 browser_tools! { Navigate, Snapshot, Click, Type, Scroll, Screenshot, PreviewHtml }
 
+/// The most HTML `browser_preview_html` opens: what the page takes (`preview_html`).
+const PREVIEW_HTML_MAX_BYTES: usize = 1_500_000;
+
 impl BrowserTool {
     pub(super) fn named(name: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|tool| tool.name() == name)
@@ -498,7 +501,7 @@ impl OurHost {
         }
     }
 
-    /// The HTML of a simulation of the conversation, for the page to open.
+    /// The HTML of a simulation (or a design) of the conversation, for the page to open.
     async fn simulation_html(&self, call: &HostToolCall) -> Result<String, ToolError> {
         let turn = self.turn.lock().ok().and_then(|turn| turn.clone()).ok_or_else(|| ToolError::final_error("この会話は保存されていないので、プレビュー確認できません"))?;
         let raw = field_str(&call.arguments, "source_id").unwrap_or_default().trim();
@@ -506,22 +509,41 @@ impl OurHost {
         if source_id.is_empty() {
             return Err("source_id is required".into());
         }
-        let (session, row) = self
+        let found = self
             .state
             .chat_files
             .find_in(self.uid, Some(&turn.session_id), source_id)
-            .map_err(|_| ToolError::final_error("シミュレーションを読み込めませんでした"))?
-            .ok_or_else(|| ToolError::from(format!("source_id '{source_id}' が見つかりません")))?;
+            .map_err(|_| ToolError::final_error("シミュレーションを読み込めませんでした"))?;
+        // Made in this turn: the page is in the chat server's store, and comes into the
+        // conversation only once the turn is over (design-canvas-paper-and-preview-2026-11-23.md).
+        let Some((session, row)) = found else {
+            return self.made_this_turn(source_id).await;
+        };
         if row.mime != "text/html" && !row.name.ends_with(".html") {
             return Err(ToolError::from(format!("'{source_id}' は HTML ではありません")));
         }
         // The page takes 1.5 MB (`preview_html`); a simulation is far smaller.
-        if row.size < 0 || row.size > 1_500_000 {
+        if row.size < 0 || row.size as usize > PREVIEW_HTML_MAX_BYTES {
             return Err("HTML が大きすぎます".into());
         }
         let path = self.state.chat_files.path_of(&session, &row.id).ok_or_else(|| ToolError::from("HTML ファイルの実体が見つかりません"))?;
         let bytes = tokio::fs::read(&path).await.map_err(|_| ToolError::final_error("HTML を読み込めませんでした"))?;
         String::from_utf8(bytes).map_err(|_| ToolError::from("HTML が UTF-8 ではありません"))
+    }
+
+    /// The HTML of a page a tool of the chat server's made in this turn, from the
+    /// conversation's files there.
+    async fn made_this_turn(&self, source_id: &str) -> Result<String, ToolError> {
+        let bytes = match self.line.file_content(source_id, PREVIEW_HTML_MAX_BYTES).await {
+            Ok(bytes) => bytes,
+            Err(error) if error.code() == Some("file_too_large") => return Err("HTML が大きすぎます".into()),
+            Err(_) => return Err(ToolError::from(format!("source_id '{source_id}' が見つかりません"))),
+        };
+        let html = String::from_utf8(bytes).map_err(|_| ToolError::from("HTML が UTF-8 ではありません"))?;
+        if !html.contains('<') {
+            return Err(ToolError::from(format!("'{source_id}' は HTML ではありません")));
+        }
+        Ok(html)
     }
 
     /// The model's words (and the panel's picture) from what the page answered.

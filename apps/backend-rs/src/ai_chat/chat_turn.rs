@@ -345,7 +345,7 @@ pub(super) struct OurHost {
     pub(super) uid: u32,
     /// The user's line: a tool that hands a file to the conversation puts it in
     /// the chat server's store as the turn's holder.
-    line: UserLine,
+    pub(super) line: UserLine,
     /// The turn's rows, once they are opened (the calls come after).
     pub(super) turn: Arc<StdMutex<Option<TurnRecord>>>,
     /// The row that answers, once the chat server has said (`turn_started`).

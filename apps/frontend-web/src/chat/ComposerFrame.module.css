@@ -14,6 +14,10 @@
 }
 
 .composerShell {
+  /* The bar under the text gives way by the shell's own width, not the window's: the chat
+     column is narrow beside an open design or browser area too
+     (design-canvas-paper-and-preview-2026-11-23.md P4). */
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--chat-x-space-3);
@@ -44,6 +48,15 @@
   align-items: center;
   gap: var(--chat-x-space-3);
   min-width: 0;
+}
+
+/* The narrowest box: the buttons close up, and the model chip gives way to them
+   (design-canvas-paper-and-preview-2026-11-23.md P4). The row does not wrap: a
+   wrapping row breaks at the chip's full width before the chip can shrink. */
+@container (max-width: 320px) {
+  .composerBar {
+    gap: var(--chat-x-space-1);
+  }
 }
 
 .composerSpacer {
