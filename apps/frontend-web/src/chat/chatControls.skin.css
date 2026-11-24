@@ -13,7 +13,7 @@
 
    Colours and the scale are the chat's own, by the names the scope sets
    (`--chat-x-*`, chatScope.module.css; the colours are the contract's
-   `--chat-*` of docs/chat-ui-theming.md, read once there). Not in a layer: a rule of the
+   `--chat-*` of chatColors.ts, read once there). Not in a layer: a rule of the
    page's that names an element (`button { border-radius: 0 }`) cannot outweigh
    a class here, which a layered rule would let it. Nothing is written for the
    whole page: every rule is for a class.

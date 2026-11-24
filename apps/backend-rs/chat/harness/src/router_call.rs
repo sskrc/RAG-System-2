@@ -1,7 +1,7 @@
 //! A step on AI-Router: its compatible API in Anthropic's form
 //! (`POST /v1/messages`), with the extension headers of R1 to R3
-//! (chat-product-split-2026-11-07.md section 2, C2; the contract is the section
-//! "拡張の見出し" of `docs/ai-router.md`).
+//! (chat-product-split-2026-11-07.md section 2, C2; the headers are AI-Router's,
+//! described in its own repository).
 //!
 //! `llm-wire`'s Anthropic wire builds the body, converts the messages and the
 //! tools, sends the step and reads its answer (`send_message`, the one reader of

@@ -36,3 +36,9 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | # | 操作 | 出どころ | 状態 |
 | --- | --- | --- | --- |
 | U13 | 安全の最終再点検 (V1)。利用者が頼むまで自動で起こさない決まり。観点は MCP の閉じ込め・確認のカードの経路・承認なしに GPU を動かせないこと | `ai-chat-leftovers-2026-11-20.md` (LC-11)・`security-leftovers-remaining-2026-10-31.md` (42 の「最後の点検」) | |
+
+## 作業ツリーの掃除
+
+| # | 操作 | 出どころ | 状態 |
+| --- | --- | --- | --- |
+| U14 | 使われていないディレクトリを消す (git の管理外・どこからも参照されない。自動モードでは止められた): `rm -rf vendor/ui-kit vendor/ai-chat-packages vendor/ai-chat-crates vendor/ai-chat-crates.stale-root-2026-11-15 vendor/ai-router-crates.stale-root-2026-11-21 apps/ui-kit` (リポジトリの直下で)。消したら Issue #1 を閉じる | `ui-kit-ai-chat-leftovers-2026-11-24.md` (prs)・Issue #1 | |

@@ -20,7 +20,7 @@
  * **Colours are the chat's: `--chat-*` and what is made of them here.** A Bootstrap colour is not a literal:
  * it is a role (primary, danger, light…) given the chat's colour of that role below, so the document follows
  * the app's palette, and the text on each is the pair the contract holds at 4.5:1
- * (docs/chat-ui-theming.md). `--chat-x-md-*` and `--chat-x-bs-*` are written here and read here only.
+ * (the pairs of chatColors.ts). `--chat-x-md-*` and `--chat-x-bs-*` are written here and read here only.
  *
  * **No `!important`.** A Bootstrap utility wins over a component by being later in this file at the same weight
  * (the utilities are after every component, and every rule that is a utility has two classes' weight,

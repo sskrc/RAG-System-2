@@ -119,7 +119,7 @@
 }
 
 /* An administrator's is the same, with a crown for its figure: a colour of its
-   own would be one the app does not give (docs/chat-ui-theming.md). */
+   own would be one the app does not give (chatColors.ts). */
 .messageAvatarUser {
   background: linear-gradient(135deg, var(--chat-x-accent-solid), var(--chat-x-info-solid));
   color: var(--chat-x-text-on-accent);

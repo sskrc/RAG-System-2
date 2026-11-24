@@ -1,5 +1,5 @@
 //! The files a turn on the chat server takes in and brings back
-//! (ai-chat-turns-s3-2026-11-13.md; ai-chat's `chat-protocol.md` 4.5 and 5).
+//! (ai-chat-turns-s3-2026-11-13.md; the files of the turn API, `ai_host_contract::turn_api`).
 //!
 //! Going in: what the model is to read by `chat:<id>` of a picture or a
 //! recording is put in the chat server's store when the turn needs it (the

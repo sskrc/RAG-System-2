@@ -1,11 +1,11 @@
-//! What an app sends the chat server and what the chat server answers, as types:
+//! What an app sends the turn engine and what the engine answers, as types:
 //! the body of a turn and of a decision, a short token's request and answer, the
-//! app's answer to a call of its tool, a stop's answer, and a chat file's record
-//! (`chat-protocol.md` 2.2, 3, 4.2 and 5). The chat server reads and writes them,
-//! and the Rust client (`ai-chat-client`) writes and reads them, so the two speak
-//! one type instead of one's `json!` and the other's struct. The wire is the one
-//! the document says; the TypeScript of `apps/chat-types` is written from these
-//! types by the chat server's tests.
+//! app's answer to a call of its tool, a stop's answer, and a chat file's record.
+//! These types are the wire: the engine (`ai_chat::turns`) and the app's side
+//! (`ai_chat::chat_turn`) both speak them, and the TypeScript of
+//! `apps/frontend-web/src/chat/types` is written from them by the tests. (The
+//! wire was described by ai-chat's own document while the chat ran there; it came
+//! back on 2026-11-20, ai-chat-move-back-2026-11-20.md.)
 //!
 //! The limits a body is held to are here as constants; what refuses a body that
 //! goes past them is the server (`400 too_many_messages`, ...).

@@ -7,9 +7,8 @@ open/ and done/), e.g. `security-review-fixes-2026-10-06.md SR-54`. A name that 
 file under docs/ has, or an id that the named document does not contain, is a
 reference that leads nowhere (architecture-review-foundation-2026-10-17.md AR-9).
 
-A document of another repository (ai-chat's `chat-protocol.md`) is named by its
-file name alone, without `docs/`: this repository does not have it, and a
-`docs/...` name is taken to be one of its own.
+Code names only this repository's documents: a document of another repository
+is not something a reader here can open.
 
 usage: scripts/check-code-doc-refs.py      (exit 1 when something is wrong)
 """

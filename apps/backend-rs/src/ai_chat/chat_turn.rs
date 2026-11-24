@@ -1,5 +1,5 @@
 //! The chat's turn, run by the chat server (ai-chat-turns-s3-2026-11-13.md; the
-//! wire is ai-chat's `chat-protocol.md`).
+//! wire is `ai_host_contract::turn_api`).
 //!
 //! The loop (the model, the built-in tools, the sub-agents, the cards, the
 //! questions) runs on the chat server. This server is the app that calls it:

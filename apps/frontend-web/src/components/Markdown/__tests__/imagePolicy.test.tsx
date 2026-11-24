@@ -6,7 +6,7 @@ import { PlantUmlServerContext, type PlantUmlServer } from '../plantUmlServer';
 
 // security-review-2026-10-06.md SR-6: what a diagram's SVG names must not load
 // from elsewhere by itself. (A document's own images go through the asset
-// resolver, and the chat's policy is held by @sskrc/chat-ui's tests.)
+// resolver, and the chat's policy is held by src/chat/ui/markdown/__tests__/imagePolicy.test.tsx.)
 
 const ORIGIN = 'https://rag.example';
 describe('isLocalImageSrc', () => {

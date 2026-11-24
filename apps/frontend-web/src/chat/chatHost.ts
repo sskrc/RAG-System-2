@@ -206,9 +206,9 @@ export interface ChatHost {
     tools: ChatTools;
     /**
      * Where the app serves the page a simulation runs in: the address of the
-     * package's `simulation-host.html` (`@sskrc/chat-ui/assets/…`), which
-     * the app puts out with its two files and the policies they need
-     * (README.md of the package). **No default**: an app that does not serve
+     * chat's `simulation-host.html` (`assets/` beside this file), which the app
+     * puts out with its two files and the policies they need. **No default**:
+     * an app that does not serve
      * them gives none, and the chat does not offer to run a simulation (it
      * says so, and still shows the source).
      */

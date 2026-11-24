@@ -32,7 +32,7 @@
  * `hoverFeedback.test.ts` regenerates the list from the stylesheet and fails if
  * the two disagree.
  *
- * The chat (`@sskrc/chat-ui`) is outside it, by `[data-chat-ui]` (its root) and
+ * The chat (`src/chat/`) is outside it, by `[data-chat-ui]` (its root) and
  * `[data-ai-chat-layer]` (the layer its dialogs are drawn on): its own buttons
  * carry their own hover, and the page's tint on top would be a colour the chat did
  * not choose (the chat's README asks every page for this exception).
@@ -2356,7 +2356,7 @@ textarea::-webkit-scrollbar-thumb:hover {
    The shared-link page and the upscale dialog: layout that follows the
    viewport (see the photo section above for why; moved 2026-09-19). The
    upscale dialog used the same breakpoint under the name `isCompact`. The
-   chat's own look is in the CSS Modules beside its components (@sskrc/chat-ui).
+   chat's own look is in the CSS Modules beside its components (src/chat/).
    --------------------------------------------------------------------------- */
 
 .shared-header {

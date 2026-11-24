@@ -1,16 +1,16 @@
 /**
  * The colours the chat takes from the app: the names of its `--chat-*`
- * variables, the whole of what an app sets to paint the chat its own way
- * (docs/chat-ui-theming.md, the table of which is this list).
+ * variables, the whole of what an app sets to paint the chat its own way:
+ * this list is the contract (the app's values are styles/chatTheme.css).
  *
  * `chatScope.module.css` reads each by an internal name (`--chat-x-<role>`)
  * with its default (the value the kit's token of the same role had, in the
  * chat's theme) as the fallback; the chat's sheets read the internal names.
  * `<ai-chat>` reads this list to take `colors` (a name not in it is
  * refused) and to carry the values the page gave the element over to the layer
- * its dialogs are drawn on (chatLayer.tsx). `chatThemeContract.test.ts` holds
- * this list, the defaults, what the sheets read and the document's table to
- * one set.
+ * its dialogs are drawn on (chatLayer.ts). `chatScope.test.ts` holds this
+ * list, the defaults and what the sheets read to one set, and the app's
+ * `chatTheme.test.ts` holds its values to it.
  */
 export const CHAT_COLORS = [
     // Text
