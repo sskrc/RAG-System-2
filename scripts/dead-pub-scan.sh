@@ -21,9 +21,8 @@ work="$tmp"
 target="${DEAD_PUB_SCAN_TARGET:-$tmp/target}"
 
 # The copy keeps the repository's layout: the crates read files outside the
-# backend with include_str! (../../deploy, ../../setup/constants.json,
-# ../../scripts/setup/gpu_probe.py), since rag-core moved out (the workspace
-# split, architecture-review-workspace-2026-10-19.md).
+# backend with include_str! (../../deploy, ../../setup/constants.json), since
+# rag-core moved out (the workspace split, architecture-review-workspace-2026-10-19.md).
 mkdir -p "$work/apps/backend-rs" "$work/scripts"
 (cd "$crate" && tar --exclude=./target -cf - .) | (cd "$work/apps/backend-rs" && tar xf -)
 cp -a "$repo/deploy" "$repo/setup" "$work/"

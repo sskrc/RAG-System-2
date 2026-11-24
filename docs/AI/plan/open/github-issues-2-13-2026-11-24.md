@@ -22,17 +22,17 @@
 | A13 | #10 | `add_album_items` の 2 回目の読みをやめる || ✅ 1 回目の読みを `assets` に持ち、共有の検査はそれを見る |
 | A14 | #10 | `fsops` の `compared` を古いものから刈る || ✅ 1024 件を超えたら `REMOTE_LISTING_FRESH` より古いものを刈る |
 | A15 | #10 | `McpLease::drop` の重い片付けを tokio の手から外す (ロックの不変条件を保ったまま) || ✅ 終わりかけの名前を `ending()` に印し、ロックを放してから `end_server`。同じ名前の `take` だけが Condvar で待つ。待ちと片付けは多スレッドの実行時なら `block_in_place`。`drop` が戻るときに片付けが済んでいるのは前と同じ。root の試験 (`each_server_has_a_uid_and_a_home_of_its_own` ほか) はこの機械では飛ぶ |
-| A16 | #11 | `DjvuPreview`: 失敗した `<script>` を外す・Viewer の `destroy()` | |
-| A17 | #11 | `tsxPreviewDocument` の誤りの表示を `textContent` に | |
-| A18 | #11 | モバイル: 同期のタイマーをログインしているときだけ。死んだ `isAdmin` を消す | |
-| A19 | #11 | `git-update.sh`: パスを付けてコミット・追跡中のファイルは名前の規則で断らない・鍵の型を足す | |
-| A20 | #11 | `80-commands.sh`: `--dev` の表示・`AI_CHAT_CODE_SANDBOX` の false→true を断る | |
-| A21 | #11 | 古い記述: `10-settings.sh` の `w`・`l`・`sandbox-broker.toml` のパス・`dead-pub-scan.sh`・`emulator.html` の `web-assets-dist.sh` | |
+| A16 | #11 | `DjvuPreview`: 失敗した `<script>` を外す・Viewer の `destroy()` || ✅ 型と試験 (tsc) |
+| A17 | #11 | `tsxPreviewDocument` の誤りの表示を `textContent` に || ✅ `<pre>` の `textContent`。試験 `tsxPreviewDocument.test.ts` |
+| A18 | #11 | モバイル: 同期のタイマーをログインしているときだけ。死んだ `isAdmin` を消す || ✅ `_rescheduleAutoSync` は `AuthStatus.ready` のときだけ。`isAdmin` を消した。`flutter analyze` 0 件 |
+| A19 | #11 | `git-update.sh`: パスを付けてコミット・追跡中のファイルは名前の規則で断らない・鍵の型を足す || ✅ 試しのリポジトリで確かめた: 先にステージされた別のファイルは載らない・改名の古い側と削除が載る・追跡中の `.env` は通る・新しい `id_ed25519`・`.env` は断る |
+| A20 | #11 | `80-commands.sh`: `--dev` の表示・`AI_CHAT_CODE_SANDBOX` の false→true を断る || ✅ `setting_value_in` で前後の値を比べる。一時ファイルは `die` の前に消す |
+| A21 | #11 | 古い記述: `10-settings.sh` の `w`・`l`・`sandbox-broker.toml` のパス・`dead-pub-scan.sh`・`emulator.html` の `web-assets-dist.sh` || ✅ `check-settings-registry.sh` は OK (`LC_ALL=C`) |
 | A22 | #9 | `load_toml_config.py`: `[env]` の名前の形・既知・生成・消した・予約の名前を断る | |
 | A23 | #9 | compose の秘密を YAML の文字列として書く (`$` は `$$`) | |
 | A24 | #9 | `lxc file push` に `--mode 0600`・`cmd_apply_config` の一時ファイルを必ず消す・LDAP の確かめを位置引数で | |
 | A25 | #9 | CI: action を SHA で固定・dependabot・`python3 -I`・shellcheck-py にハッシュ | |
-| A26 | #8 | `downloadToDirectory` は転送を追わない (`followRedirects: false`) | |
+| A26 | #8 | `downloadToDirectory` は転送を追わない (`followRedirects: false`) || ✅ `flutter analyze` 0 件 |
 | A27 | #12 | Cargo の使われない依存 15 件 (harness の `ts` feature も)・`ModelKind::Bundle`・`host_tools.rs` の古い allow | |
 | A28 | #12 | 画面: `admin.generated.ts`・`sessionTokens.generated.ts` を消す・`standaloneChatHost.ts` を試験の手伝いへ | |
 | A29 | #12 | `rag-score-distribution*.py` を消し、文書のリンクを直す | |

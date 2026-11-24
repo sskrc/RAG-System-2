@@ -19,7 +19,6 @@ class AppState extends ChangeNotifier {
   String? serverUrl;
   String? _sessionCookie;
   String? username;
-  bool isAdmin = false;
 
   /// 接続中のサーバー (とその上のユーザー)。status が ready の間は必ずある。
   ServerIdentity? serverIdentity;
@@ -167,7 +166,6 @@ class AppState extends ChangeNotifier {
 
   void _applyUserInfo(Map<String, dynamic> info) {
     username = info['username']?.toString();
-    isAdmin = info['is_admin'] == true;
   }
 
   Future<void> _persistServer() async {

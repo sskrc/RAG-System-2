@@ -98,10 +98,10 @@ FS_WHISPER_TRANSCRIPTION_ENABLED|cb|true|Whisper 文字起こしを有効にす�
 FS_AUDIT_LEVEL|cb|write|FUSE 監査ログの粒度 (off / write=変更操作のみ / all=lookup・open・read・access も記録。all は読み取り 1 回ごとに 1 行増える)
 FS_ATTR_TTL_SECONDS|cb|1|FUSE がカーネルに許すメタデータ (dentry / 属性) キャッシュの秒数。既定 1 は意図的に短い — Web API / WebDAV / SMB / ワーカーも同じメタデータを書き、書いてもカーネルのキャッシュは無効化されないため、この値がマウントとそれらの食い違う最大時間になる。マウントが唯一の書き手である構成でだけ上げる (getattr / lookup が 1 回ごとに 3 クエリ引くので、読み取り中心の木ではメタデータ問い合わせが桁で減る)。上限 3600
 FS_ATTR_CACHE_PRIVATE|cb|false|dentry と属性を FS_ATTR_TTL_SECONDS の間カーネルにキャッシュさせるか。カーネルのキャッシュは全ユーザー共有で、既定 false では他人の名前を当てたユーザー (アプリの利用者でないローカルのアカウントを含む) に存在・大きさ・時刻が見えないように毎回問い合わせる (lookup / stat が数倍〜数十倍遅くなる)。ACL で * に Read のあるものも同じ (* が当たるのはアプリの利用者だけのため)。マウントを使うユーザーが 1 人だけの構成で true にする。無認証の構成でも同じ (運用者が引いた名前を、ほかのローカルのアカウントがキャッシュから stat できるため)
-FS_LOG_FORMAT|cbiwl|text|バックエンド/ワーカーのログ形式 (text=人が読む形式 / json=tracing の JSON フォーマッタ)。レベルは RUST_LOG (既定 info)
+FS_LOG_FORMAT|cbi|text|バックエンド/ワーカーのログ形式 (text=人が読む形式 / json=tracing の JSON フォーマッタ)。レベルは RUST_LOG (既定 info)
 RAG_AUDIT_LOG_RETENTION_DAYS|cb|365|監査ログを保持する日数 (これより古い行は起動時に削除)
 FS_THUMBNAIL_WORKERS|cb||サムネイル生成の並列数 (空=自動)
-FS_MEDIA_JOB_SLOTS|cbiw||ffmpeg/ImageMagick を同時に走らせる本数 (空=CPU数の半分、2〜8)。変換ツール(画像→動画/音声)が最優先で (ただし枠の半分まで)、その次がサムネイル・プレビュー、最後がRAG/インデックスの抽出
+FS_MEDIA_JOB_SLOTS|cbi||ffmpeg/ImageMagick を同時に走らせる本数 (空=CPU数の半分、2〜8)。変換ツール(画像→動画/音声)が最優先で (ただし枠の半分まで)、その次がサムネイル・プレビュー、最後がRAG/インデックスの抽出
 FS_THUMBNAIL_FFMPEG_HWACCEL|cb|none|サムネイルの ffmpeg HWアクセラレーション (none=ソフトウェア (既定。1 フレームならこちらが速い) / auto=実プローブ / cuda / vaapi。値の意味は RAG_FFMPEG_HWACCEL と同じ)
 RAG_FFMPEG_HWACCEL|cb|auto|メディア変換/フレーム抽出の ffmpeg HWアクセラレーション (auto=実プローブ / none / cuda / vaapi)
 FS_PHOTO_EXPLORER_ENABLED|cb|true|写真エクスプローラ機能を有効にするか

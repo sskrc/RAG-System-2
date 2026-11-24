@@ -18,6 +18,8 @@ interface DjvuViewerInstance {
     render: (element: HTMLElement) => void;
     loadDocument: (buffer: ArrayBuffer, name?: string) => Promise<void>;
     configure?: (config: Record<string, unknown>) => DjvuViewerInstance;
+    /** Unmounts the viewer's UI and ends its worker (djvu_viewer.js). */
+    destroy?: () => void;
 }
 
 interface DjvuGlobal {
@@ -37,7 +39,10 @@ const loadScript = (src: string) => new Promise<void>((resolve, reject) => {
     const script = document.createElement('script');
     script.src = src;
     script.addEventListener('load', () => { script.setAttribute('data-loaded', 'true'); resolve(); });
-    script.addEventListener('error', () => reject(new Error(`Failed to load ${src}`)));
+    // A script that failed is taken out: the next try finds none and loads it again,
+    // instead of waiting on this one's events, which never come again
+    // (github-issues-2-13-2026-11-24.md A16).
+    script.addEventListener('error', () => { script.remove(); reject(new Error(`Failed to load ${src}`)); });
     document.head.appendChild(script);
 });
 
@@ -75,6 +80,7 @@ const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToke
         if (!container) return;
 
         let cancelled = false;
+        let viewer: DjvuViewerInstance | null = null;
 
         (async () => {
             try {
@@ -86,7 +92,7 @@ const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToke
                 if (cancelled) return;
 
                 container.innerHTML = '';
-                const viewer = new djvu.Viewer();
+                viewer = new djvu.Viewer();
                 viewer.configure?.({ uiOptions: { hideFullPageSwitch: true } });
                 viewer.render(container);
                 await viewer.loadDocument(buffer, filename);
@@ -102,6 +108,8 @@ const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToke
 
         return () => {
             cancelled = true;
+            // The viewer's own end: its React root and its worker (`innerHTML` alone left both).
+            viewer?.destroy?.();
             container.innerHTML = '';
         };
     }, [fileUuid, shareToken, filename]);

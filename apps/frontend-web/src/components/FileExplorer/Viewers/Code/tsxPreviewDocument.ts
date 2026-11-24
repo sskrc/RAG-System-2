@@ -100,7 +100,11 @@ export const buildTsxPreviewDocument = (source: string, runtimeErrorMessage: str
             document.getElementById('root').innerHTML = '<div style="color:${PAPER.inkMuted};text-align:center;margin-top:50px;">Component not found. Please export default or define an "App" component.</div>';
         }
     } catch (e) {
-        document.getElementById('root').innerHTML = '<pre style="color:#dc2626;padding:20px;background:rgba(220, 38, 38, 0.1);border:1px solid rgba(220, 38, 38, 0.3);border-radius:8px;">' + e.stack + '</pre>';
+        // The stack is text: a message holding "<" is shown, not parsed.
+        const pre = document.createElement('pre');
+        pre.style.cssText = 'color:#dc2626;padding:20px;background:rgba(220, 38, 38, 0.1);border:1px solid rgba(220, 38, 38, 0.3);border-radius:8px;';
+        pre.textContent = String((e && e.stack) || e);
+        document.getElementById('root').replaceChildren(pre);
     }
 </script>
 </body>

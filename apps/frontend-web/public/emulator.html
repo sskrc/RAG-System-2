@@ -28,7 +28,7 @@
     <script src="/emulator-params.js"></script>
     <script>
         // EmulatorJS is vendored under public/emulatorjs (web-assets.manifest.json,
-        // fetched by `scripts/web-assets-dist.sh ensure`). The runtime, its cores and
+        // fetched by `scripts/assets-dist.py ensure web-assets.manifest.json`). The runtime, its cores and
         // its localization all load from this origin, so opening a ROM sends nothing
         // off-site. EJS_CDN_FALLBACK re-introduces cdn.emulatorjs.org as a second
         // try when the local copy is missing; it is off so a half-installed server
@@ -114,7 +114,7 @@
             const showRuntimeMissing = () => {
                 document.body.innerHTML = '<div style="color:white;text-align:center;padding:20px;">'
                     + 'EmulatorJS runtime is not installed on this server (public/emulatorjs). '
-                    + 'Run <code>scripts/web-assets-dist.sh ensure</code>.</div>';
+                    + 'Run <code>scripts/assets-dist.py ensure web-assets.manifest.json</code>.</div>';
             };
             const loadRuntime = (base, onError) => {
                 const script = document.createElement('script');

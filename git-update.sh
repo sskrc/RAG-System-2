@@ -4,7 +4,9 @@
 # 作業ツリーはほかの作業と共有なので、対象は渡したパスの下の変更だけにする
 # (全部を add すると、他人の作業途中の変更まで載る)。パスの下に未追跡ファイルが
 # あれば中止する (--include-untracked で追加)。秘密らしいファイル
-# (*.secrets.env / *.env / *.pem / *.key / id_rsa*) と巨大ファイルは追加を拒否する。
+# (*.secrets.env / *.env / *.pem / *.key / *.p12 / *.pfx / id_rsa* / id_ed25519* / id_ecdsa*) と
+# 巨大ファイルは追加を拒否する。.env と直下の設定ファイルの規則は、まだ追跡していないファイルにだけ効く
+# (追跡中の deploy/content-security-policies.env を直せるように)。
 set -euo pipefail
 
 usage() {
@@ -43,25 +45,31 @@ if ((${#untracked[@]})) && [[ "$include_untracked" != true ]]; then
   exit 1
 fi
 
-# 対象 = パスの下の変更・削除 (+ 未追跡)。"R old -> new" は new 側、引用符付きパスは中身を取る。
+# 対象 = パスの下の変更・削除 (+ 未追跡)。"R old -> new" は両方 (古い側の削除も同じコミットに載せる)、
+# 引用符付きパスは中身を取る。
 mapfile -t files < <(git status --porcelain --untracked-files=all -- "${paths[@]}" \
-  | sed -E 's/^.. //; s/^.* -> //; s/^"(.*)"$/\1/' | sort -u)
+  | sed -E 's/^.. //; s/ -> /\n/' | sed -E 's/^"(.*)"$/\1/' | sort -u)
 ((${#files[@]})) || { echo "コミットする変更がありません" >&2; exit 1; }
 
 bad=()
 limit=$((max_mb * 1024 * 1024))
 for f in "${files[@]}"; do
   case "${f##*/}" in
-    *.secrets.env|*.pem|*.key|id_rsa*) bad+=("$f (秘密らしいファイル)") ;;
-    *.env) [[ "$f" == *example* || "$f" == *sample* || "$f" == *template* ]] || bad+=("$f (.env は追跡しない)") ;;
+    *.secrets.env|*.pem|*.key|*.p12|*.pfx|id_rsa*|id_ed25519*|id_ecdsa*|id_dsa*) bad+=("$f (秘密らしいファイル)") ;;
   esac
-  # 直下の設定ファイルは名前を問わず鍵やトークンを持つ (docs/setup.md は
-  # --dev my-config.toml のように任意の名前を案内する。SC-78)。
-  case "$f" in
-    */*) ;;
-    *.toml|*.toml.*|*.env.*)
-      [[ "$f" == *example* || "$f" == *sample* || "$f" == *template* ]] || bad+=("$f (設定ファイルは追跡しない)") ;;
-  esac
+  # 名前で断るのは、これから追跡に入るファイルだけ。追跡中のものは既にリポジトリにある。
+  if ! git ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+    case "${f##*/}" in
+      *.env) [[ "$f" == *example* || "$f" == *sample* || "$f" == *template* ]] || bad+=("$f (.env は追跡しない)") ;;
+    esac
+    # 直下の設定ファイルは名前を問わず鍵やトークンを持つ (docs/setup.md は
+    # --dev my-config.toml のように任意の名前を案内する。SC-78)。
+    case "$f" in
+      */*) ;;
+      *.toml|*.toml.*|*.env.*)
+        [[ "$f" == *example* || "$f" == *sample* || "$f" == *template* ]] || bad+=("$f (設定ファイルは追跡しない)") ;;
+    esac
+  fi
   if [[ -f "$f" ]]; then
     size="$(stat -c %s "$f")"
     (( size > limit )) && bad+=("$f ($((size / 1024 / 1024)) MB > ${max_mb} MB)")
@@ -79,6 +87,16 @@ if [[ "$dry_run" == true ]]; then
   exit 0
 fi
 
-git add -A -- "${files[@]}"
-git commit -m "$message"
+# 作業ツリーにも index にも無いパス (削除や改名の古い側を既にステージしたもの) は add できないが、
+# コミットには載る。
+to_add=()
+for f in "${files[@]}"; do
+  if [[ -e "$f" || -L "$f" ]] || git ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+    to_add+=("$f")
+  fi
+done
+((${#to_add[@]} == 0)) || git add -A -- "${to_add[@]}"
+# 対象のパスだけをコミットする: 前から誰かがステージしていた別の変更は載せない
+# (作業ツリーとステージはほかの作業と共有。github-issues-2-13-2026-11-24.md A19)。
+git commit -m "$message" -- "${files[@]}"
 git push origin main

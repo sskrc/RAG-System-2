@@ -55,7 +55,14 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   void _rescheduleAutoSync() {
     _autoTimer?.cancel();
     _autoTimer = null;
-    if (!app.autoSync || !_foreground || app.destinationIno == null) return;
+    // ログアウトした後は回さない: 同期先は残っても、送るセッションが無い
+    // (github-issues-2-13-2026-11-24.md A18)。
+    if (app.status != AuthStatus.ready ||
+        !app.autoSync ||
+        !_foreground ||
+        app.destinationIno == null) {
+      return;
+    }
     _autoTimer = Timer.periodic(
       Duration(seconds: app.autoSyncIntervalSeconds),
       (_) {

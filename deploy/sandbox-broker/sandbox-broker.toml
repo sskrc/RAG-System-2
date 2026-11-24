@@ -1,7 +1,7 @@
 # /etc/rag-system/sandbox-broker.toml: the sandbox broker of run_code
 # (chat-product-split-k2-2026-11-08.md, the keys in
-# apps/backend-rs/sandbox-broker/src/config.rs). Root's, not readable by
-# others. The installer writes it (setup/container/60-sandbox.sh,
+# apps/backend-rs/chat/sandbox-broker/src/config.rs). Root's, not readable by
+# others. The installer writes it (setup/container/65-code-sandbox.sh,
 # chat-product-split-i1-2026-11-12.md); the values below are the defaults but
 # `clients`, which has none.
 
