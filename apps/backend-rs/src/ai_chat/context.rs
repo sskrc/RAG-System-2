@@ -91,12 +91,12 @@ impl ServerState {
     }
 
     /// A tab takes a call of a browser tool to run it: once (`browser_host.rs`).
-    pub fn claim_browser_call(&self, uid: u32, session_id: &str, call_id: &str) -> Result<(), super::CallRefusal> {
+    pub(crate) fn claim_browser_call(&self, uid: u32, session_id: &str, call_id: &str) -> Result<(), super::CallRefusal> {
         self.browser_calls.claim(uid, session_id, call_id)
     }
 
     /// What the tab that claimed a call of a browser tool says the page answered.
-    pub fn answer_browser_call(&self, uid: u32, session_id: &str, call_id: &str, answer: super::ScreenAnswer) -> Result<(), super::CallRefusal> {
+    pub(crate) fn answer_browser_call(&self, uid: u32, session_id: &str, call_id: &str, answer: super::ScreenAnswer) -> Result<(), super::CallRefusal> {
         self.browser_calls.answer(uid, session_id, call_id, answer)
     }
 

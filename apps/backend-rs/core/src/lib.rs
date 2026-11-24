@@ -8,6 +8,7 @@
 // What AI-Router answers, in the contract crate; the old paths stay.
 
 pub mod ai_backends;
+pub mod allow_hosts;
 pub mod arbiter;
 pub mod audit;
 pub mod config;

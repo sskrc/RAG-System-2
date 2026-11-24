@@ -633,5 +633,5 @@ fn full_access_is_sent_as_the_approval_mode() {
     assert_eq!(Approval::of(&full, true, true), Approval { full_access: true, always_allow: vec!["a".to_string()] });
     assert!(!Approval::of(&full, false, true).full_access, "the setting off");
     assert_eq!(Approval::of(&full, true, false), Approval { full_access: false, always_allow: Vec::new() });
-    assert_eq!(Approval::of(&ChatRequest::default(), true, true).full_access, false);
+    assert!(!Approval::of(&ChatRequest::default(), true, true).full_access);
 }

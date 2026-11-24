@@ -1148,7 +1148,7 @@ mod tests {
         assert_eq!(fact("save_chat_files"), (HostApproval::Always, false, true, true));
         assert_eq!(fact("present_files"), (HostApproval::None, false, false, false));
         assert_eq!(fact("browser_navigate"), (HostApproval::None, false, false, false), "browsing is offered at once: a small model does not search for it");
-        assert_eq!(fact("browser_screenshot").3, true);
+        assert!(fact("browser_screenshot").3);
         assert_eq!(fact("browser_click"), (HostApproval::Always, false, true, false), "a click on a page asks first");
         assert_eq!(fact("browser_type"), (HostApproval::Always, false, true, false));
         // Every schema is the row's own.

@@ -156,6 +156,9 @@ impl ai_harness::ImageCopies for FsPictures {
     }
 }
 
+/// What a turn can do as last worked out, and when (`Engine::heard`).
+type Heard = Arc<parking_lot::RwLock<Option<(std::time::Instant, Arc<ai_harness::capabilities::Capabilities>)>>>;
+
 /// What is made once: the turns, the engine's rows and files, and the settings
 /// every call reads its caller from.
 #[derive(Clone)]
@@ -166,7 +169,7 @@ pub struct Engine {
     settings: Arc<SettingsStore>,
     /// What a turn can do, as it was last worked out (`refresh_capabilities`), for
     /// the readers that cannot wait for it (the status, the model menu).
-    heard: Arc<parking_lot::RwLock<Option<(std::time::Instant, Arc<ai_harness::capabilities::Capabilities>)>>>,
+    heard: Heard,
     /// Ends the background tasks of this engine ([`Self::retire`]).
     stop: tokio_util::sync::CancellationToken,
 }

@@ -46,7 +46,8 @@ pub fn detect_rom_from_zip_path(path: &std::path::Path) -> Result<RomDetectionRe
             continue;
         }
 
-        let name = entry.name().to_string();
+        // A name zip cannot read is no ROM the emulator could be pointed at.
+        let Ok(name) = entry.name().map(|name| name.into_owned()) else { continue };
         let size = entry.size();
 
         file_count += 1;

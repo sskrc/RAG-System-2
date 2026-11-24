@@ -409,7 +409,7 @@ mod zip_entry_name_tests {
         }
         let bytes = zip.finish().unwrap().into_inner();
         let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-        let names: Vec<_> = archive.file_names().map(str::to_string).collect();
+        let names: Vec<_> = archive.file_names().filter_map(Result::ok).map(|name| name.into_owned()).collect();
         assert_eq!(names, ["d/.._.._x.bat", "d/a_b", "d/.._.._x (2).bat"]);
     }
 }

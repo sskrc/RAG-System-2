@@ -254,14 +254,6 @@ pub(crate) fn searches_through_router(turns: &super::Turns, tools: &ai_harness::
     search.enabled && !search.asks_searxng() && tools.allows(web.provider.key(), web.name)
 }
 
-/// Whether a turn of a token with `policy` may use AI-Router at all (its widest:
-/// no `builtin`, no short token's narrowing): the round asks AI-Router only for
-/// the bindings of such tokens (`liveness`).
-pub(crate) fn may_use_router(turns: &super::Turns, policy: &crate::ai_chat::turns::caller::Policy) -> bool {
-    let tools = super::settings::steps_policy(&policy.access(), &configured_servers(turns));
-    uses_router(turns, policy, &tools)
-}
-
 /// The MCP servers of this machine, by the names its configuration gives them.
 pub(crate) fn configured_servers(turns: &super::Turns) -> Vec<String> {
     turns.chat.mcp.load_config().into_keys().collect()

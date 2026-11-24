@@ -85,7 +85,8 @@ fn open_readonly(db_path: &std::path::Path) -> rusqlite::Result<Connection> {
     // The file's schema is the uploader's: no value larger than this, no
     // function in it that is not marked harmless, and the defensive mode that
     // keeps a hostile schema from corrupting what SQLite reads (SC-7).
-    conn.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH, USER_DATABASE_MAX_VALUE);
+    // rusqlite 0.43 says whether the limit took: a connection without it is not opened.
+    conn.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH, USER_DATABASE_MAX_VALUE)?;
     conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
     conn.pragma_update(None, "trusted_schema", "OFF")?;
     Ok(conn)

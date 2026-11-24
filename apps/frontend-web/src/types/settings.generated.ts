@@ -370,9 +370,9 @@ oidc_issuer_url: string, oidc_client_id: string, oidc_client_secret: string, oid
  */
 backends: Array<BackendConfig>, };
 
-export type Invalid = { "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" } | { "code": "plaintext_off_machine" };
+export type Invalid = { "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "host_pattern", entry: string, } | { "code": "plaintext_off_machine" };
 
-export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "group_of_its_own" } | { "code": "id_taken" } | { "code": "not_an_llm_row" } | { "code": "plaintext_off_machine" });
+export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" } | { "code": "host_pattern", entry: string, } | { "code": "plaintext_off_machine" });
 
 /** The rows the public shell configuration carries. */
 export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_explorer_enabled' | 'photo_derivative_generation_enabled' | 'photo_heic_high_quality_enabled' | 'media_conversion_enabled' | 'image_upscale_enabled' | 'ai_chat_full_access_enabled' | 'ai_processing_enabled' | 'external_services' | 'default_language' | 'instance_name';

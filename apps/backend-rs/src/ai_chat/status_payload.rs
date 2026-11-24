@@ -88,7 +88,7 @@ mod tests {
         let listed: Vec<Value> = rows.iter().map(|(name, label, reach)| json!({"id": format!("router/{name}"), "name": name, "connection": "router", "label": label, "kind": "row", "state": reach, "external": false})).collect();
         let mut capabilities = testing::capabilities();
         capabilities["rows"] = json!(listed);
-        hears(&state, serde_json::from_value(capabilities).unwrap());
+        hears(state, serde_json::from_value(capabilities).unwrap());
     }
 
     /// SR-51: an ordinary user's `/ai/status` names the chat rows but not

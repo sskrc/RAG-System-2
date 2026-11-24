@@ -178,8 +178,9 @@ fn unpack(bytes: &[u8]) -> Result<String, Vec<Problem>> {
         }
         None => archive
             .file_names()
+            .filter_map(Result::ok)
             .find(|name| !name.starts_with("META-INF/") && (name.ends_with(".xml") || name.ends_with(".musicxml")))
-            .map(str::to_string)
+            .map(|name| name.into_owned())
             .ok_or_else(|| refused("the .mxl has neither META-INF/container.xml nor a score"))?,
     };
     let data = entry(&mut archive, &root, MAX_UNPACKED_BYTES)?

@@ -588,7 +588,7 @@ mod tests {
         // The legacy spellings of 127.0.0.1 that a resolver may take: judged by what they resolve to.
         for host in ["0x7f.1", "2130706433", "017700000001"] {
             let got = policy.resolve(host.as_bytes(), 443).await;
-            assert!(!matches!(got, Ok(_)), "{host} was let through: {got:?}");
+            assert!(got.is_err(), "{host} was let through: {got:?}");
         }
     }
 

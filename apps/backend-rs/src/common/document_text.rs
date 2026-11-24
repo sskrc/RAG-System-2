@@ -117,7 +117,7 @@ fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult {
 
     // Names come from the central directory; reading an encrypted part below
     // fails per part with a warning.
-    let entry_names = || archive.file_names().map(str::to_string);
+    let entry_names = || archive.file_names().filter_map(Result::ok).map(|name| name.into_owned());
     let mut names: Vec<String> = Vec::new();
     if ext == "docx" {
         names.extend(

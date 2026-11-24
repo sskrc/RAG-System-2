@@ -170,12 +170,10 @@ fn issue_token(
         exp: expires_at,
         sid: session.map(|binding| binding.id_hash.clone()),
     };
-    let access_token = encode(
-        &Header::new(Algorithm::HS256),
-        &claims,
-        &EncodingKey::from_secret(state.wopi_token_secret.as_bytes()),
-    )
-    .map_err(|e| e.to_string())?;
+    // jsonwebtoken 12 refuses an empty secret: the server's own
+    // secret, so a refusal is the server's to report, never a token.
+    let key = EncodingKey::from_secret(state.wopi_token_secret.as_bytes()).map_err(|e| e.to_string())?;
+    let access_token = encode(&Header::new(Algorithm::HS256), &claims, &key).map_err(|e| e.to_string())?;
     Ok(WopiTokenResponse {
         access_token,
         expires_at,
@@ -194,12 +192,9 @@ fn decode_wopi_claims(
         .ok_or(AppError::new(StatusCode::UNAUTHORIZED, "Missing WOPI token".to_string()))?;
     let mut validation = Validation::new(Algorithm::HS256);
     validation.validate_exp = true;
-    let data = decode::<WopiClaims>(
-        token,
-        &DecodingKey::from_secret(state.wopi_token_secret.as_bytes()),
-        &validation,
-    )
-    .map_err(|_| AppError::new(StatusCode::UNAUTHORIZED, "Invalid WOPI token".to_string()))?;
+    let key = DecodingKey::from_secret(state.wopi_token_secret.as_bytes()).map_err(|error| AppError::internal(error.to_string()))?;
+    let data = decode::<WopiClaims>(token, &key, &validation)
+        .map_err(|_| AppError::new(StatusCode::UNAUTHORIZED, "Invalid WOPI token".to_string()))?;
     if data.claims.uuid != expected_identifier {
         return Err(AppError::forbidden("WOPI token UUID mismatch".to_string()));
     }

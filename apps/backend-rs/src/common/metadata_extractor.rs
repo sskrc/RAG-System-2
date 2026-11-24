@@ -220,7 +220,7 @@ fn scan_zip_for_gerber(path: &Path) -> Option<String> {
 
     // From the central directory: `by_index` skips an encrypted entry,
     // and only the names are needed here.
-    let names: Vec<String> = archive.file_names().map(str::to_string).collect();
+    let names: Vec<String> = archive.file_names().filter_map(Result::ok).map(|name| name.into_owned()).collect();
 
     let gerber_files = gerber_entries(names)?;
 

@@ -11,7 +11,7 @@ use serde_json::Value;
 
 // The body and its limits are the host contract's: the chat server reads what
 // the Rust client writes as one type (`ai_host_contract::turn_api`).
-pub use ai_host_contract::turn_api::{Decision, Input, TurnBody, MAX_ALWAYS_ALLOW, MAX_FILES, MAX_HOST_TOOLS, MAX_MESSAGES, MAX_TEXT_BYTES};
+pub use ai_host_contract::turn_api::{Decision, TurnBody, MAX_ALWAYS_ALLOW, MAX_FILES, MAX_HOST_TOOLS, MAX_MESSAGES, MAX_TEXT_BYTES};
 
 fn invalid(code: &'static str) -> Refusal {
     Refusal::new(code)

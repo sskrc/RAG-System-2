@@ -73,8 +73,6 @@ pub fn rendered(extra: &str) -> std::path::PathBuf {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    // What it said, beside what it wrote (`render_log`).
-    std::fs::write(dir.join("render.log"), [output.stdout.as_slice(), output.stderr.as_slice()].concat()).unwrap();
     let root = dir.join("out");
     renders.insert(extra.to_string(), root.clone());
     root
@@ -87,16 +85,9 @@ pub fn rendered_file(extra: &str, path: &str) -> String {
     std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{path} was not rendered: {error}"))
 }
 
-/// What a render (see `rendered`) printed, its standard output and error.
-#[cfg(test)]
-fn render_log(extra: &str) -> String {
-    let root = rendered(extra);
-    std::fs::read_to_string(root.parent().unwrap().join("render.log")).unwrap()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{render_log, rendered, rendered_file};
+    use super::{rendered, rendered_file};
 
     fn repo_file(relative: &str) -> String {
         let path = std::path::Path::new(crate::source_scan::BACKEND_DIR).join(relative);
@@ -1343,34 +1334,5 @@ stop_sandbox_broker() {{ echo "stop-broker $STATE" >>"{d}/calls"; }}"#
                 }
             }
         }
-    }
-
-    /// A render of `toml` (the lines under `[deploy]`'s address) in a directory of its own, whatever it ends
-    /// in: whether it went through, and what it printed. For a setting the setup refuses (`rendered` takes
-    /// only what goes through).
-    fn render_once(toml: &str) -> (bool, String) {
-        let dir = std::env::temp_dir().join(format!("rag-setup-refusal-{}", uuid_like()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("render-test.toml"), format!("[deploy]\nPUBLIC_BIND_ADDRESS = \"127.0.0.1\"\n{toml}\n")).unwrap();
-        let output = std::process::Command::new("bash")
-            .arg(std::path::Path::new(crate::source_scan::BACKEND_DIR).join("../../async-setup.sh"))
-            .arg("render")
-            .arg(dir.join("out"))
-            .arg("render-test.toml")
-            .current_dir(&dir)
-            .env_clear()
-            .env("PATH", "/usr/local/bin:/usr/bin:/bin")
-            .env("HOME", &dir)
-            .env("LANG", "C.UTF-8")
-            .output()
-            .expect("bash");
-        let _ = std::fs::remove_dir_all(&dir);
-        (output.status.success(), format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)))
-    }
-
-    fn uuid_like() -> String {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
     }
 }

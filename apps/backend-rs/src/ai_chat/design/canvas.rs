@@ -98,8 +98,7 @@ pub(crate) fn canvas_note(state: &ServerChat, session: &str) -> Option<String> {
         .filter(|message| message.role == MessageRole::Assistant)
         .filter_map(|message| message.tool_trace.as_ref()?.as_array())
         .flatten()
-        .filter(|item| item.get("simulation").is_some_and(Value::is_object))
-        .last()?;
+        .rfind(|item| item.get("simulation").is_some_and(Value::is_object))?;
     if newest["tool"] != CANVAS_TOOL {
         return None;
     }

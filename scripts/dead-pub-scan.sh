@@ -28,6 +28,9 @@ mkdir -p "$work/apps/backend-rs" "$work/scripts"
 (cd "$crate" && tar --exclude=./target -cf - .) | (cd "$work/apps/backend-rs" && tar xf -)
 cp -a "$repo/deploy" "$repo/setup" "$work/"
 cp -a "$repo/scripts/setup" "$work/scripts/"
+# The crates AI-Router releases are path dependencies under vendor/
+# (scripts/assets-dist.py): read where they are, not copied.
+ln -s "$repo/vendor" "$work/vendor"
 work="$work/apps/backend-rs"
 
 python3 - "$work" <<'PY'

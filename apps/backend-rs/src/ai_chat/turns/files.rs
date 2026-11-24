@@ -46,7 +46,6 @@ use crate::ai_chat::turns::error::Result;
 use crate::ai_chat::turns::caller::{holder_of, Caller};
 use crate::ai_chat::turns::wire::FileObject;
 use crate::ai_chat::turns::util::now_ms;
-use axum::http::StatusCode;
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 pub use sniff::Kind;

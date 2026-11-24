@@ -2,6 +2,7 @@
 //! is given to the user, and how long it is (for the logs). A long text is read
 //! in pieces and joined by AI-Router (file-jobs-on-ai-router-2026-11-01.md).
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Format {
     /// The `fmt ` chunk's first 16 bytes: the tag, channels, rate, bytes per
@@ -9,6 +10,7 @@ struct Format {
     bytes: [u8; 16],
 }
 
+#[cfg(test)]
 impl Format {
     fn channels(&self) -> u16 {
         u16::from_le_bytes([self.bytes[2], self.bytes[3]])
@@ -25,6 +27,7 @@ impl Format {
 }
 
 /// The format and the sample bytes of a PCM WAV.
+#[cfg(test)]
 fn parse(wav: &[u8]) -> Result<(Format, &[u8]), String> {
     if wav.len() < 12 || &wav[..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
         return Err("not a WAV".to_string());
@@ -122,7 +125,8 @@ pub fn head(bytes: &[u8]) -> Result<Option<StreamHead>, &'static str> {
     }
 }
 
-/// Seconds of sound in a PCM WAV, for the logs.
+/// Seconds of sound in a PCM WAV: what the tests measure a reply by.
+#[cfg(test)]
 pub fn seconds(wav: &[u8]) -> Option<f64> {
     let (format, samples) = parse(wav).ok()?;
     let per_second = f64::from(format.rate()) * f64::from(format.channels()) * f64::from(format.bits().div_ceil(8));

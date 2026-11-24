@@ -550,7 +550,7 @@ impl OurHost {
     async fn worded(&self, tool: BrowserTool, call: &HostToolCall, answer: ScreenAnswer) -> HostToolOutcome {
         let result = &answer.result;
         let mut lines: Vec<String> = vec![OUTSIDE.to_string()];
-        let mut picture: Option<Vec<u8>> = answer.shot.as_ref().and_then(|shot| picture_of(shot));
+        let mut picture: Option<Vec<u8>> = answer.shot.as_ref().and_then(picture_of);
         let mut url = String::new();
         let mut title = String::new();
         match tool {

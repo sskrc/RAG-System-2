@@ -1741,34 +1741,6 @@ impl AiChatStore {
         Ok(found.unwrap_or_else(|| id.to_string()))
     }
 
-    /// Every value of every table but `settings` (where the address and the
-    /// token are kept), as text: what a test looks for a secret in.
-    #[cfg(test)]
-    pub(crate) fn dump_all_but_settings(&self) -> String {
-        let conn = self.reader();
-        let tables: Vec<String> = conn
-            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'settings' AND name NOT LIKE 'sqlite_%'")
-            .and_then(|mut statement| statement.query_map([], |row| row.get::<_, String>(0))?.collect())
-            .unwrap_or_default();
-        let mut out = String::new();
-        for table in tables {
-            let Ok(mut statement) = conn.prepare(&format!("SELECT * FROM \"{table}\"")) else { continue };
-            let columns = statement.column_count();
-            let Ok(mut rows) = statement.query([]) else { continue };
-            while let Ok(Some(row)) = rows.next() {
-                for at in 0..columns {
-                    match row.get_ref(at) {
-                        Ok(rusqlite::types::ValueRef::Text(text)) => out.push_str(&String::from_utf8_lossy(text)),
-                        Ok(rusqlite::types::ValueRef::Blob(blob)) => out.push_str(&String::from_utf8_lossy(blob)),
-                        _ => {}
-                    }
-                    out.push('\n');
-                }
-            }
-        }
-        out
-    }
-
     /// Records the id the chat server knows the file by.
     pub fn set_server_file(&self, attachment_id: &str, server_file: &str) -> StoreResult<()> {
         self.writer().execute("UPDATE ai_chat_attachments SET server_file = ?2 WHERE id = ?1", params![attachment_id, server_file])?;

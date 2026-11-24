@@ -136,6 +136,17 @@ pub async fn make(
         if let Some(parent) = picture_path.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
+        // The floor's room for what is about to be written, as for a thumbnail:
+        // out of it, the storyboard is left for a later pass (nothing recorded).
+        let bytes = picture.as_ref().map_or(0, Vec::len) + layout_json.len();
+        let _room = match picture_path.parent().map(|parent| crate::services::photo_derivatives::derivative_room(parent, bytes as u64)) {
+            Some(Err(error)) => {
+                tracing::warn!(uuid = inode.file_uuid, %error, "storyboard: no room for it");
+                return Ok(());
+            }
+            Some(Ok(room)) => Some(room),
+            None => None,
+        };
         // The picture first: a layout is never read with an older picture
         // than the one it describes.
         match &picture {

@@ -45,14 +45,9 @@ pub enum Invalid {
     NotAUid,
     /// Read when the server starts; the setup sets it.
     SetAtSetup,
-    /// A GPU group a YuE2-Turbo row shares with another service: Turbo
-    /// keeps its weights on the device and cannot let them go for the other.
-    GroupOfItsOwn,
-    /// An id a row or another bundle already has.
-    IdTaken,
-    /// A bundle's member that is not an LLM row of the endpoint table with
-    /// a model.
-    NotAnLlmRow,
+    /// An entry of `ai_chat_http_allow_hosts` the rule does not take: `*`,
+    /// `*.com`, a name of one label (`allow_hosts::allow_hosts_problem`).
+    HostPattern { entry: String },
     /// An `http://` address of another machine, which the token and the users' data
     /// would cross in the clear, without `ai_router_allow_plaintext`.
     PlaintextOffMachine,
@@ -296,6 +291,15 @@ fn at_least(value: u64, min: u64) -> Result<(), Invalid> {
         Ok(())
     } else {
         Err(Invalid::AtLeast { min })
+    }
+}
+
+/// A list of hosts the chat may reach unasked holds only what the matching
+/// can use: `*.com` or `*` would be every site (open-docs-cleanup-2026-11-24.md).
+fn allow_hosts_check(value: &str) -> Result<(), Invalid> {
+    match crate::allow_hosts::first_unusable_entry(value) {
+        Some(entry) => Err(Invalid::HostPattern { entry }),
+        None => Ok(()),
     }
 }
 
@@ -629,7 +633,7 @@ settings! {
     /// The hosts a read of `http_request` may reach unasked after something
     /// was read (names, and `*.name` of two labels or more), separated by a
     /// comma or a space.
-    ai_chat_http_allow_hosts: String = String::new(), env("AI_CHAT_HTTP_ALLOW_HOSTS"), [];
+    ai_chat_http_allow_hosts: String = String::new(), env("AI_CHAT_HTTP_ALLOW_HOSTS"), [], check(|value| allow_hosts_check(value));
     /// Whether the chat offers the `browser_*` tools: the user's own browser
     /// runs the page (`/browser.html`), so nothing here runs a browser.
     ai_chat_browser: bool = true, env("AI_CHAT_BROWSER"), [];
@@ -1143,6 +1147,7 @@ mod tests {
             ai_index_batch_size: 0,
             photo_preview_video_crf: 64,
             mount_point: "mnt".into(),
+            ai_chat_http_allow_hosts: "example.com *.com".into(),
             ..Settings::default()
         };
         let mut second_root = BackendConfig::native("relative");
@@ -1154,6 +1159,7 @@ mod tests {
         assert_eq!(errors["ai_index_batch_size"], Invalid::AtLeast { min: 1 });
         assert_eq!(errors["photo_preview_video_crf"], Invalid::Between { min: 0, max: 63 });
         assert_eq!(errors["oidc_client_id"], Invalid::Required);
+        assert_eq!(errors["ai_chat_http_allow_hosts"], Invalid::HostPattern { entry: "*.com".into() }, "every .com would be reached unasked");
         assert_eq!(errors["oidc_client_secret"], Invalid::Required);
         assert!(!errors.contains_key("oidc_issuer_url"));
         assert_eq!(errors["backends"], Invalid::OneRootMount);

@@ -151,7 +151,9 @@ pub fn list_zip_entries<R: std::io::Read + std::io::Seek>(
     for i in 0..archive.len() {
         let file = archive.by_index_raw(i).map_err(|e| e.to_string())?;
         let last_modified = file.last_modified().map(|d| d.to_string());
-        if !listing.push(file.name().as_bytes(), file.size(), file.is_dir(), last_modified, file.encrypted()) {
+        // The name as stored: the listing decodes it (a name zip cannot read as
+        // UTF-8 or CP437 is still an entry of the listing).
+        if !listing.push(file.name_raw(), file.size(), file.is_dir(), last_modified, file.encrypted()) {
             break;
         }
     }

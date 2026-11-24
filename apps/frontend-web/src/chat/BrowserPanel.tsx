@@ -145,6 +145,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
             )}
             {liveUrl ? (
                 <div className={styles.liveWrap}>
+                    {/* no-sandbox: the frame is the app's own /browser.html, which answers the chat over a same-origin BroadcastChannel and reaches WISP with the session cookie; without allow-same-origin it could do neither, and allow-scripts with allow-same-origin is no sandbox (browser-in-chat-2026-11-21.md). */}
                     <iframe className={styles.liveFrame} src={liveUrl} title={t('chat.browserPanel.title')} allow="cross-origin-isolated" />
                 </div>
             ) : (

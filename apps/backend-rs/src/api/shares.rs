@@ -1742,7 +1742,7 @@ mod share_scope {
                 // A photo's name in an album share is the album's.
                 ShareNode::Album(_) => Some(root.clone()),
                 // A conversation's share changes no name.
-                ShareNode::Chat(_) => return Err(AppError::not_found("File not found".to_string()).into()),
+                ShareNode::Chat(_) => return Err(AppError::not_found("File not found".to_string())),
             };
             NamedEntry { parent, target }
         } else {

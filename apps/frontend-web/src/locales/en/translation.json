@@ -2999,12 +2999,8 @@
             "malformed": "is not in the right form",
             "one_root_mount": "only one backend can be mounted at /",
             "not_a_uid": "must be a uid or *",
-            "group_of_its_own": "give a YuE2-Turbo row a GPU group of its own (Turbo cannot unload its model)",
-            "id_taken": "a row or another bundle already has this id",
-            "not_an_llm_row": "pick an LLM row of the endpoint table that has a model",
+            "host_pattern": "{{entry}}  is not usable. Write a host name (example.com), or *. before two labels or more (*.example.com): *.com or * would be every site",
             "plaintext_off_machine": "is a plain http:// address of another machine: the token would cross the network unencrypted. Use https://, or allow it below",
-            "secret_in_url": "holds a key (a user name and password, a query, or the token). Put the token in its own field",
-            "not_a_chat_token": "is not an app token of the chat server (aic_ and at least 47 characters). air_ is an AI-Router token, aics_ a short-lived one; the value of an AI-Router token is refused too",
             "set_at_setup": "is set by the setup only"
         }
     },

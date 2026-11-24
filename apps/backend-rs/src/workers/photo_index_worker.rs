@@ -368,6 +368,13 @@ async fn generate_face_thumbnails(
             if let Some(parent) = path.parent() {
                 let _ = tokio::fs::create_dir_all(parent).await;
             }
+            // The floor's room for the crop, as for a thumbnail: out of it, the
+            // crop is left for a later pass (open-docs-cleanup-2026-11-24.md).
+            let room = path.parent().map(|parent| crate::services::photo_derivatives::derivative_room(parent, data.len() as u64));
+            if let Some(Err(error)) = &room {
+                tracing::warn!(uuid = asset.file_uuid, %error, "face crop: no room for it");
+                continue;
+            }
             if tokio::fs::write(path, &data).await.is_ok() && is_heic {
                 let marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
                 let _ = tokio::fs::write(marker, b"").await;

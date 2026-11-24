@@ -197,44 +197,9 @@ impl HttpRequest {
     }
 }
 
-/// Whether `host` is one the admin listed (`ai_chat_http_allow_hosts`: host
-/// names separated by commas or spaces; `*.example.com` takes the names
-/// below example.com, not example.com itself).
-pub fn host_is_allowed(host: &str, list: &str) -> bool {
-    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    if host.is_empty() {
-        return false;
-    }
-    list.split(|c: char| c == ',' || c.is_whitespace()).map(|entry| entry.trim().trim_end_matches('.').to_ascii_lowercase()).any(|entry| {
-        match entry.strip_prefix("*.") {
-            Some(suffix) => !suffix.is_empty() && host.len() > suffix.len() + 1 && host.ends_with(&format!(".{suffix}")),
-            None => !entry.is_empty() && entry == host,
-        }
-    })
-}
-
-/// Whether the list the admin wrote holds only what `host_is_allowed` can use: a name, or `*.` and a name of at least
-/// two labels (`*.example.com`, not `*.com` or `*`, which would be every site). There is no list of public suffixes
-/// here: a suffix that many people share (`*.github.io`) is the admin's to leave out, and the docs say so. The first
-/// entry that is not usable, said.
-pub fn allow_hosts_problem(list: &str) -> Option<String> {
-    for entry in list.split(|c: char| c == ',' || c.is_whitespace()).map(str::trim).filter(|entry| !entry.is_empty()) {
-        let name = entry.strip_prefix("*.").unwrap_or(entry);
-        let wildcard = name.len() != entry.len();
-        let labels: Vec<&str> = name.trim_end_matches('.').split('.').collect();
-        let usable_label = |label: &&str| !label.is_empty() && label.len() <= 63 && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') && !label.starts_with('-') && !label.ends_with('-');
-        if entry.contains('*') && !wildcard || name.contains('*') || !labels.iter().all(usable_label) {
-            return Some(format!("{entry}: ホスト名か `*.` で始めたホスト名にしてください (`*` の位置は先頭のラベルだけです)"));
-        }
-        if wildcard && labels.len() < 2 {
-            return Some(format!("{entry}: `*.` の後ろには 2 つ以上のラベル (`*.example.com`) が要ります。`*.com` はすべてのサイトを許すことになります"));
-        }
-        if !wildcard && labels.len() < 2 && !entry.eq_ignore_ascii_case("localhost") {
-            return Some(format!("{entry}: ホスト名は 2 つ以上のラベル (`example.com`) で書いてください"));
-        }
-    }
-    None
-}
+// The admin's list and its rule are the settings' (`rag_core::allow_hosts`): the
+// settings refuse a list the rule does not take, and the turn matches by it.
+pub use rag_core::allow_hosts::{allow_hosts_problem, host_is_allowed};
 
 /// Whether a redirect of a read from `from` to `to` may be followed: to the same site, to the `www.` twin of it (or
 /// the other way), or to a host the admin listed. Any other host is not followed: the first URL was held to the card

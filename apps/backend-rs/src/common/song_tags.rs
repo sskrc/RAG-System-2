@@ -161,7 +161,9 @@ fn tags_of(format: &'static str, lines: &SongLines) -> SongTags {
 
 /// A line of Shift_JIS as text of at most `max_chars` characters: undecodable
 /// bytes and the characters of [`is_unprintable`] dropped, runs of white
-/// space made one space, the ends trimmed.
+/// space made one space, the ends trimmed. The tests' view of
+/// [`decode_line_as`] for Shift_JIS.
+#[cfg(test)]
 pub fn decode_line(bytes: &[u8], max_chars: usize) -> String {
     decode_line_as(bytes, max_chars, false)
 }
