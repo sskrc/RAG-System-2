@@ -103,6 +103,9 @@ class ApiClient {
           // ギャラリーの画像/動画はサイズが大きいことがあるので、
           // 通常の API 呼び出しより長めに待つ。
           receiveTimeout: const Duration(minutes: 30),
+          // 確かめたのは最初の URL のオリジンだけなので、転送は追わない
+          // (サーバーはファイルの取得で転送しない。github-issues-2-13-2026-11-24.md A26)。
+          followRedirects: false,
         ),
       );
       return File(targetPath);
