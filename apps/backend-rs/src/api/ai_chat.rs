@@ -381,21 +381,56 @@ pub async fn truncate_session(
     }
 }
 
+/// Raster image types an attachment may be shown inline as. A list, not "any
+/// `image/` but SVG": the stored type is whatever the client sent, and every
+/// XML-based image type (`image/SVG+xml`, `image/x+xml`) is a document that runs
+/// script (github-issues-2-13-2026-11-24.md A1).
+const INLINE_IMAGE_TYPES: &[&str] = &[
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/pjpeg",
+    "image/gif",
+    "image/webp",
+    "image/avif",
+    "image/bmp",
+    "image/x-ms-bmp",
+    "image/tiff",
+    "image/heic",
+    "image/heif",
+    "image/x-icon",
+    "image/vnd.microsoft.icon",
+];
+
+/// The type an attachment may be served inline as, or `None` for a download.
+/// The stored value came from the client, so it is cut to its base type,
+/// lowercased, and must be a plain `type/subtype` token: a value such as
+/// `image/png, text/html` would otherwise be echoed back as a type list.
+fn inline_attachment_type(mime: &str) -> Option<String> {
+    let base = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let token = base
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'+' | b'-'));
+    if !token || base.matches('/').count() != 1 || crate::api::files::is_active_content_type(&base) {
+        return None;
+    }
+    // Audio and video play in the bubble (chat-media-input-2026-09-25.md 段 4).
+    let media = base.starts_with("audio/") || base.starts_with("video/");
+    (media || INLINE_IMAGE_TYPES.contains(&base.as_str())).then_some(base)
+}
+
 /// How a stored attachment may be handed back to a browser.
 ///
 /// These are bytes a user uploaded, served from the app's own origin: a
 /// `text/html` attachment rendered inline would be stored XSS against every
-/// other page on it. Only images are given their own type and shown inline;
-/// everything else is an opaque download, and `nosniff` stops the browser
-/// from second-guessing either.
+/// other page on it. Only raster images, audio and video are given their own
+/// type and shown inline; everything else is an opaque download, and
+/// `nosniff` stops the browser from second-guessing either. The answer also
+/// carries `Content-Security-Policy: sandbox` ([`serve_attachment`]), so even
+/// a type this misjudges cannot run on the app's origin.
 fn attachment_headers(mime: &str, name: &str) -> (String, String) {
-    // Audio and video play in the bubble (chat-media-input-2026-09-25.md 段 4);
-    // neither can carry script the way an SVG or HTML file can.
-    if (mime.starts_with("image/") && !mime.contains("svg"))
-        || mime.starts_with("audio/")
-        || mime.starts_with("video/")
-    {
-        return (mime.to_string(), "inline".to_string());
+    if let Some(base) = inline_attachment_type(mime) {
+        return (base, "inline".to_string());
     }
     let ascii: String = name
         .chars()
@@ -464,6 +499,7 @@ fn preview_response(bytes: Vec<u8>) -> axum::response::Response {
         .header("Content-Type", "image/webp")
         .header("Content-Disposition", "inline")
         .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Security-Policy", "sandbox")
         .header("Cache-Control", "private, max-age=31536000, immutable")
         .body(axum::body::Body::from(bytes))
         .unwrap_or_else(|_| AppError::internal("the response could not be built").into_response())
@@ -556,6 +592,7 @@ pub(crate) async fn serve_attachment(
                     .header("Content-Type", mime)
                     .header("Content-Disposition", "inline")
                     .header("X-Content-Type-Options", "nosniff")
+                    .header("Content-Security-Policy", "sandbox")
                     .header("Cache-Control", "private, max-age=60")
                     .body(axum::body::Body::from(raw_bytes))
                     .unwrap_or_else(|_| AppError::internal("the response could not be built").into_response());
@@ -583,6 +620,7 @@ pub(crate) async fn serve_attachment(
             .header("Content-Type", &content_type)
             .header("Content-Disposition", &disposition)
             .header("X-Content-Type-Options", "nosniff")
+            .header("Content-Security-Policy", "sandbox")
             .header("Cache-Control", "private, max-age=31536000, immutable");
         return crate::api::serve::serve_ranged(file, headers, false, base).await;
     }
@@ -877,6 +915,33 @@ mod tests {
     }
 
     #[test]
+    fn xml_and_odd_types_from_the_client_are_never_inline() {
+        // The stored type is the client's; MIME types ignore case, and any
+        // `+xml` subtype opens as an XML document that runs XHTML script.
+        for mime in [
+            "image/SVG+xml",
+            "IMAGE/SVG+XML",
+            "image/x+xml",
+            "audio/x+xml",
+            "video/x+xml",
+            "image/png, text/html",
+            "image/png/x",
+            "image/x-unknown",
+            "text/xml",
+        ] {
+            let (content_type, disposition) = attachment_headers(mime, "a.bin");
+            assert_eq!(content_type, "application/octet-stream", "{mime}");
+            assert!(disposition.starts_with("attachment;"), "{mime}");
+        }
+        // A real type in odd case is served as its normalized base type.
+        let (content_type, disposition) = attachment_headers("Image/PNG; q=1", "a.png");
+        assert_eq!(content_type, "image/png");
+        assert_eq!(disposition, "inline");
+        let (content_type, _) = attachment_headers("video/mp4", "a.mp4");
+        assert_eq!(content_type, "video/mp4");
+    }
+
+    #[test]
     fn a_japanese_filename_survives_as_the_rfc_5987_form() {
         let (_, disposition) = attachment_headers("text/plain", "議事録.txt");
         // The ASCII fallback is unusable, so it degrades rather than lying.
@@ -991,6 +1056,37 @@ mod isolation_tests {
         let chat = state.chat_context();
         assert!(matches!(crate::ai_chat::save_to_folder(&chat, ALICE, &b, &row, "/").await, Err(crate::ai_chat::SaveRefusal::NotFound(_))), "saved through another conversation");
         assert!(matches!(crate::ai_chat::save_to_folder(&chat, ALICE, "", &row, "/").await, Err(crate::ai_chat::SaveRefusal::NotFound(_))), "saved through none");
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// A script-carrying file stored under a type the client chose comes back as a
+    /// sandboxed download, through the door the public share also uses
+    /// (`serve_attachment`), and so does a picture of a tool's server
+    /// (github-issues-2-13-2026-11-24.md A1).
+    #[tokio::test]
+    async fn a_stored_svg_is_a_sandboxed_download_whatever_its_case() {
+        let (state, pool, a, _b, row, held) = alice().await;
+        let store = &state.ai_chat_store;
+        let (message, _) = store.append_message(&a, ALICE, MessageRole::User, "svg", None, MessageStatus::Complete, false).unwrap();
+        let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>";
+        let evil = store.add_attachment(&message, 0, "image", "x.svg", "image/SVG+xml", svg.len() as i64, false, None).unwrap();
+        for path in state.storage.ai_chat_attachment_paths(&a, &evil) {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, svg).unwrap();
+        }
+        let query = AttachmentQuery { preview: false };
+        let answer = serve_attachment(&state, ALICE, &a, &evil, &query, &HeaderMap::new()).await;
+        assert_eq!(answer.status(), StatusCode::OK);
+        let header = |name: &str| answer.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        assert_eq!(header("content-type"), "application/octet-stream");
+        assert!(header("content-disposition").starts_with("attachment;"));
+        assert_eq!(header("content-security-policy"), "sandbox");
+        for id in [&row, &held] {
+            let answer = serve_attachment(&state, ALICE, &a, id, &query, &HeaderMap::new()).await;
+            assert_eq!(answer.status(), StatusCode::OK, "{id}");
+            let csp = answer.headers().get("content-security-policy").and_then(|v| v.to_str().ok());
+            assert_eq!(csp, Some("sandbox"), "{id}");
+        }
         let _ = std::fs::remove_dir_all(pool);
     }
 
