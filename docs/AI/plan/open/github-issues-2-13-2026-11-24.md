@@ -28,10 +28,10 @@
 | A19 | #11 | `git-update.sh`: パスを付けてコミット・追跡中のファイルは名前の規則で断らない・鍵の型を足す || ✅ 試しのリポジトリで確かめた: 先にステージされた別のファイルは載らない・改名の古い側と削除が載る・追跡中の `.env` は通る・新しい `id_ed25519`・`.env` は断る |
 | A20 | #11 | `80-commands.sh`: `--dev` の表示・`AI_CHAT_CODE_SANDBOX` の false→true を断る || ✅ `setting_value_in` で前後の値を比べる。一時ファイルは `die` の前に消す |
 | A21 | #11 | 古い記述: `10-settings.sh` の `w`・`l`・`sandbox-broker.toml` のパス・`dead-pub-scan.sh`・`emulator.html` の `web-assets-dist.sh` || ✅ `check-settings-registry.sh` は OK (`LC_ALL=C`) |
-| A22 | #9 | `load_toml_config.py`: `[env]` の名前の形・既知・生成・消した・予約の名前を断る | |
-| A23 | #9 | compose の秘密を YAML の文字列として書く (`$` は `$$`) | |
-| A24 | #9 | `lxc file push` に `--mode 0600`・`cmd_apply_config` の一時ファイルを必ず消す・LDAP の確かめを位置引数で | |
-| A25 | #9 | CI: action を SHA で固定・dependabot・`python3 -I`・shellcheck-py にハッシュ | |
+| A22 | #9 | `load_toml_config.py`: `[env]` の名前の形・既知・生成・消した・予約の名前を断る || ✅ 試しの TOML で確かめた (`FOO;id;BAR`・`PATH`・`LD_PRELOAD`・表の名前・生成の名前を断り、`GOOD = "1 2"` は通る)。手元の 3 つの設定に `[env]` は無い |
+| A23 | #9 | compose の秘密を YAML の文字列として書く (`$` は `$$`) || ✅ `yaml_str` (`"`・`\\` を逃がし `$` を `$$`)。改行は書く前に断る |
+| A24 | #9 | `lxc file push` に `--mode 0600`・`cmd_apply_config` の一時ファイルを必ず消す・LDAP の確かめを位置引数で || ✅ `--mode 0600 --uid 0 --gid 0` (入れる台本は 0700)。shellcheck の SC2016 は理由付きで抑えた |
+| A25 | #9 | CI: action を SHA で固定・`python3 -I`・shellcheck-py にハッシュ | ✅ 7 種の action を 40 桁の SHA に (タグは行末の注記)。shellcheck-py は wheel と sdist のハッシュで入れることを手元の venv で確かめた。dependabot は入れない (下の「行わないもの」) |
 | A26 | #8 | `downloadToDirectory` は転送を追わない (`followRedirects: false`) || ✅ `flutter analyze` 0 件 |
 | A27 | #12 | Cargo の使われない依存 15 件 (harness の `ts` feature も)・`ModelKind::Bundle`・`host_tools.rs` の古い allow | |
 | A28 | #12 | 画面: `admin.generated.ts`・`sessionTokens.generated.ts` を消す・`standaloneChatHost.ts` を試験の手伝いへ | |
@@ -52,4 +52,6 @@
 - #10 (3) 非同期の中の小さな `std::fs`・(5) uid と名前で有界の表・(7) 予定 (既に重複を防いでいる)
 - #11 (2) の `</script>` (既にエスケープ済み)・(3) x3d の blob (枠と一緒に消える)・
   (7) 設定の表の検査で `chat/` を見ること (chat は env を読まない)
+- #9 の dependabot (PR を自動で開く外向きの仕組みで、main に直接入れる運用と合わない。固定した SHA は手で上げる。
+  `scripts/check-shell.sh` の fm-audio の指摘と `RAG_SYSTEM_MCP_UID_CLAIMS` の SC2034 はこの変更の前からある)
 - #12 の `benchmarks/` (11-24 に今の形と決めた)・レビューのスクリプト 2 本 (U13 で使う)

@@ -17,13 +17,17 @@ PY
   # This job now overlaps Authentik provisioning, so keep enough slack for the outpost to appear.
   wait_attempts=$(( (SSSD_WAIT_TIMEOUT_SECONDS + 1) / 2 ))
   (( wait_attempts >= 1 )) || wait_attempts=1
+  # The host and port go in as arguments, not into the script's text
+  # (github-issues-2-13-2026-11-24.md A24).
   for _ in $(seq 1 "$wait_attempts"); do
-    if timeout 2 bash -c "</dev/tcp/${ldap_host}/${ldap_port}" >/dev/null 2>&1; then
+    # shellcheck disable=SC2016 # $1 and $2 are the inner shell's, given after `_`.
+    if timeout 2 bash -c 'exec <"/dev/tcp/$1/$2"' _ "$ldap_host" "$ldap_port" >/dev/null 2>&1; then
       break
     fi
     sleep 2
   done
-  timeout 2 bash -c "</dev/tcp/${ldap_host}/${ldap_port}" >/dev/null 2>&1 || {
+  # shellcheck disable=SC2016 # as above
+  timeout 2 bash -c 'exec <"/dev/tcp/$1/$2"' _ "$ldap_host" "$ldap_port" >/dev/null 2>&1 || {
     docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' || true
     return 1
   }

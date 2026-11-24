@@ -89,8 +89,10 @@ push_payload_support_files() {
   write_settings_env "$envfile"
   write_container_install_script "$install_script"
 
-  lxc file push "$envfile" "$LXD_CONTAINER_NAME/root/rag-dev.env"
-  lxc file push "$install_script" "$LXD_CONTAINER_NAME/root/rag-container-install.sh"
+  # Root's alone in the container: the settings hold the secrets
+  # (github-issues-2-13-2026-11-24.md A24).
+  lxc file push --mode 0600 --uid 0 --gid 0 "$envfile" "$LXD_CONTAINER_NAME/root/rag-dev.env"
+  lxc file push --mode 0700 --uid 0 --gid 0 "$install_script" "$LXD_CONTAINER_NAME/root/rag-container-install.sh"
   lxc exec "$LXD_CONTAINER_NAME" -- rm -f /root/rag-system.tar.gz /root/rag-system.tar.gz.uploading
   rm -rf "$tmpdir"
 }

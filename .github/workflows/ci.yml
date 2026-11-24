@@ -51,14 +51,14 @@ jobs:
       run:
         working-directory: apps/backend-rs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # システムライブラリは不要: ldap3 は tls-rustls (openssl 非依存)、fuser は
       # default-features=false (libfuse 非依存)、rusqlite は bundled、
       # unrar_sys / bzip2-sys / zstd-sys は cc で同梱ソースをビルドする。
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: apps/backend-rs
       - name: AI-Router の資産 (crates。ai-router-assets.manifest.json)
@@ -101,13 +101,13 @@ jobs:
       run:
         working-directory: apps/frontend-web
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         # pnpm のバージョンは直下の package.json の packageManager (pnpm@10.30.1+sha512.…) から取る。
         # リポジトリは pnpm の workspace (pnpm-workspace.yaml) で、lockfile は直下の 1 つ
         with:
           package_json_file: package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
@@ -132,8 +132,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WEB_ASSETS_TOKEN || github.token }}
         run: |
-          python3 scripts/assets-dist.py ensure web-assets.manifest.json
-          python3 scripts/assets-dist.py ensure fm-audio-assets.manifest.json
+          python3 -I scripts/assets-dist.py ensure web-assets.manifest.json
+          python3 -I scripts/assets-dist.py ensure fm-audio-assets.manifest.json
       - name: vite build (pnpm build の後半と同じ)
         run: pnpm exec vite build
 
@@ -144,8 +144,8 @@ jobs:
       run:
         working-directory: apps/mobile-app
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           # android/ と ios/ を作ったテンプレートの版 (apps/mobile-app/README.md の「セットアップ」)
           flutter-version: 3.44.8
@@ -162,7 +162,7 @@ jobs:
     name: settings registry (drift)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: セットアップの構文検査 (async-setup.sh と setup/、コンテナのインストーラ)
         run: |
           bash -n async-setup.sh
@@ -174,7 +174,10 @@ jobs:
         # 指摘は 2026-10-18 に 0 件にした。わざと残すものは、その行に理由付きの disable を書く。
         run: |
           python3 -m venv /tmp/shellcheck
-          /tmp/shellcheck/bin/pip install shellcheck-py==0.11.0.1
+          # The wheel (and the sdist) of this version by their hashes, as the
+          # installer's Python is (github-issues-2-13-2026-11-24.md A25).
+          printf '%s\n' 'shellcheck-py==0.11.0.1 --hash=sha256:1b274df81de5b000ff78db433e7328b87e52e3c38481c60f8e488c3095beef05 --hash=sha256:5c620c88901e8f1d3be5934b31ea99e3310065e1245253741eafd0a275c8c9cc' >/tmp/shellcheck/requirements.txt
+          /tmp/shellcheck/bin/pip install --require-hashes --no-deps -r /tmp/shellcheck/requirements.txt
           SHELLCHECK=/tmp/shellcheck/bin/shellcheck scripts/check-shell.sh
       - name: settings_table と実装のずれ検査
         # ずれは 2026-09-13 に 0 件にしたので、これは失敗させる
@@ -196,9 +199,9 @@ jobs:
     name: audit (cargo audit / pnpm audit)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
         with:
           tool: cargo-audit
       - name: cargo audit
@@ -207,10 +210,10 @@ jobs:
         # 除外してある (scripts/audit-deps.sh と同じコマンド)。
         working-directory: apps/backend-rs
         run: cargo audit
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           package_json_file: package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: pnpm audit --prod

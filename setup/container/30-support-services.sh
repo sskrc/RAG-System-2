@@ -24,6 +24,19 @@
 # (allow="true") ので、net.post_allow[@allow]=false で外す。REST の送信元の絞りはこの属性と別なので
 # 変わらない。上書きの仕方は net.post_allow と同じ (添字なし + 0〜7)。実効値は、起動ログの
 # "Adding trusted LOK_ALLOW host" の行で読める。
+# A value the operator may set (a password, a key, a name) as a YAML
+# double-quoted string that compose takes as it is: `"` and `\` escaped, and
+# `$` doubled (compose interpolates inside quotes too). Written bare, a value
+# with `$`, `: `, `#` or a quote broke the file (github-issues-2-13-2026-11-24.md A23).
+# A line break is refused before the file is written (write_support_compose).
+yaml_str() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  value="${value//\$/\$\$}"
+  printf '"%s"' "$value"
+}
+
 collabora_extra_params() {
   local params="--o:ssl.enable=false --o:ssl.termination=true" i
   params+=" --o:net.post_allow[@allow]=false"
@@ -47,6 +60,10 @@ collabora_extra_params() {
 SUPPORT_COMPOSE=/etc/rag-system/support-services/docker-compose.yml
 
 write_support_compose() {
+  local secret
+  for secret in QDRANT_API_KEY AUTHENTIK_PG_PASS AUTHENTIK_SECRET_KEY AUTHENTIK_BOOTSTRAP_USERNAME AUTHENTIK_BOOTSTRAP_EMAIL AUTHENTIK_BOOTSTRAP_PASSWORD; do
+    [[ "${!secret:-}" != *$'\n'* && "${!secret:-}" != *$'\r'* ]] || die "${secret} に改行は使えません"
+  done
   log "Writing support-services Docker Compose"
   local qdrant_volume
   local authentik_db_volume authentik_data_volume authentik_certs_volume authentik_templates_volume
@@ -103,7 +120,7 @@ services:
       # Every client (backend, index worker) sends it; without it anything on
       # the compose network (e.g. Collabora fetching a WOPISrc) could read and
       # write the vectors (PA-297).
-      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY}
+      QDRANT__SERVICE__API_KEY: $(yaml_str "${QDRANT_API_KEY}")
     volumes:
       - "${qdrant_volume}"
 
@@ -136,7 +153,7 @@ ${wopi_extra_host}    environment:
     environment:
       POSTGRES_DB: authentik
       POSTGRES_USER: authentik
-      POSTGRES_PASSWORD: ${AUTHENTIK_PG_PASS}
+      POSTGRES_PASSWORD: $(yaml_str "${AUTHENTIK_PG_PASS}")
     networks:
       - identity
     healthcheck:
@@ -163,11 +180,11 @@ ${wopi_extra_host}    environment:
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgresql
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_POSTGRESQL__USER: authentik
-      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_PG_PASS}
-      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
-      AUTHENTIK_BOOTSTRAP_USERNAME: ${AUTHENTIK_BOOTSTRAP_USERNAME}
-      AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL}
-      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD}
+      AUTHENTIK_POSTGRESQL__PASSWORD: $(yaml_str "${AUTHENTIK_PG_PASS}")
+      AUTHENTIK_SECRET_KEY: $(yaml_str "${AUTHENTIK_SECRET_KEY}")
+      AUTHENTIK_BOOTSTRAP_USERNAME: $(yaml_str "${AUTHENTIK_BOOTSTRAP_USERNAME}")
+      AUTHENTIK_BOOTSTRAP_EMAIL: $(yaml_str "${AUTHENTIK_BOOTSTRAP_EMAIL}")
+      AUTHENTIK_BOOTSTRAP_PASSWORD: $(yaml_str "${AUTHENTIK_BOOTSTRAP_PASSWORD}")
     shm_size: 512mb
     volumes:
       - "${authentik_data_volume}"
@@ -189,11 +206,11 @@ ${wopi_extra_host}    environment:
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgresql
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_POSTGRESQL__USER: authentik
-      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_PG_PASS}
-      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
-      AUTHENTIK_BOOTSTRAP_USERNAME: ${AUTHENTIK_BOOTSTRAP_USERNAME}
-      AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL}
-      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD}
+      AUTHENTIK_POSTGRESQL__PASSWORD: $(yaml_str "${AUTHENTIK_PG_PASS}")
+      AUTHENTIK_SECRET_KEY: $(yaml_str "${AUTHENTIK_SECRET_KEY}")
+      AUTHENTIK_BOOTSTRAP_USERNAME: $(yaml_str "${AUTHENTIK_BOOTSTRAP_USERNAME}")
+      AUTHENTIK_BOOTSTRAP_EMAIL: $(yaml_str "${AUTHENTIK_BOOTSTRAP_EMAIL}")
+      AUTHENTIK_BOOTSTRAP_PASSWORD: $(yaml_str "${AUTHENTIK_BOOTSTRAP_PASSWORD}")
     shm_size: 512mb
     networks:
       - identity

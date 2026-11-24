@@ -5,6 +5,7 @@
 async-setup.sh から呼ばれる (元は同スクリプト内のヒアドキュメント)。
 """
 import difflib
+import re
 import shlex
 import sys
 import tomllib
@@ -24,6 +25,15 @@ REMOVED = {
     # セットアップが実行ごとに 30 分のトークンを作り、終わりに消す (SC-76)。
     'AUTHENTIK_BOOTSTRAP_TOKEN': 'Authentik の API トークンは、セットアップが実行ごとに作って終わりに消します。設定から消してください',
 }
+# [env] の名前: シェルの変数名の形だけ (この出力は eval される)。セットアップ自身と
+# プロセスの動きを変える名前は受けない (github-issues-2-13-2026-11-24.md A22)。
+ENV_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+RESERVED_ENV = {
+    'PATH', 'HOME', 'IFS', 'SHELL', 'USER', 'PWD', 'OLDPWD', 'ENV', 'BASH_ENV', 'PS4', 'CDPATH',
+    'SCRIPT_DIR', 'CONFIG_FILE', 'DEV_MODE', 'RAG_EXTRA_ENV_VARS',
+}
+RESERVED_ENV_PREFIXES = ('BASH_', 'LD_')
+
 known = set()
 generated = set()
 for line in open(sys.argv[2]):
@@ -58,8 +68,19 @@ for prefix, key, value in flatten(data):
         errors.append(f"{key}: 配列/複合値は使えません (文字列で指定してください)")
         continue
     if prefix and prefix[0] == 'env':
-        extra.append(key)
-        exports.append(f"{key}={shlex.quote(value)}")
+        if not ENV_NAME.fullmatch(key):
+            errors.append(f"[env] {key!r}: 環境変数の名前は英字・数字・_ だけで、数字で始まりません")
+        elif key in RESERVED_ENV or key.startswith(RESERVED_ENV_PREFIXES):
+            errors.append(f"[env] {key}: セットアップやプロセスの動きを変える名前なので [env] では設定できません")
+        elif key in REMOVED:
+            errors.append(f"[env] {key}: 廃止されました -- {REMOVED[key]}")
+        elif key in generated:
+            errors.append(f"[env] {key}: 自動生成される値なので設定できません")
+        elif key in known:
+            errors.append(f"[env] {key}: 設定表にある名前です。[env] の外 (どのセクションでもよい) に書いてください")
+        else:
+            extra.append(key)
+            exports.append(f"{key}={shlex.quote(value)}")
         continue
     if key in REMOVED:
         errors.append(f"{key}: 廃止されました -- {REMOVED[key]}")
