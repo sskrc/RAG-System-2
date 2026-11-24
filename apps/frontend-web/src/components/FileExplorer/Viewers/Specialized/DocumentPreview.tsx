@@ -125,7 +125,7 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
                 src={iframeUrl}
                 className="vw-paper-frame vw-paper-frame--fill"
                 title={filename}
-                allow="autoplay; camera; microphone; display-capture"
+                allow="autoplay"
             />
         </div>
     );
