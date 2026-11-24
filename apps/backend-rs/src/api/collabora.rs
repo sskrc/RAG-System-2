@@ -35,7 +35,6 @@ pub async fn proxy_collabora_cool_html(
     let forwarded_proto = forwarded_proto(&headers);
     let forwarded_host = forwarded_host(&headers);
     let mut response = None;
-    let mut attempt_errors: Vec<String> = Vec::new();
     // Transient connect failures happen (nested-container networking, coolwsd
     // mid-restart), so retry each upstream candidate a few times before
     // falling back to the other scheme.
@@ -88,7 +87,6 @@ pub async fn proxy_collabora_cool_html(
                         error = %chain,
                         "Collabora proxy attempt failed"
                     );
-                    attempt_errors.push(format!("{} ({})", upstream_base, chain));
                 }
             }
         }
@@ -100,11 +98,9 @@ pub async fn proxy_collabora_cool_html(
             headers = %header_names.join(", "),
             "Collabora proxy: all attempts failed"
         );
-        return AppError::new(StatusCode::BAD_GATEWAY, format!(
-                "Failed to fetch Collabora HTML: {}",
-                attempt_errors.join("; ")
-            ))
-            .into_response();
+        // The answer is unauthenticated: the upstream addresses and their errors
+        // are in the log above, not in it (github-issues-2-13-2026-11-24.md A6).
+        return AppError::new(StatusCode::BAD_GATEWAY, "Collabora is not reachable").into_response();
     };
 
     let status = response.status();
@@ -116,8 +112,8 @@ pub async fn proxy_collabora_cool_html(
             return AppError::new(StatusCode::BAD_GATEWAY, "Collabora HTML is larger than the proxy reads").into_response();
         }
         Err(error) => {
-            return AppError::new(StatusCode::BAD_GATEWAY, format!("Failed to read Collabora HTML: {}", error))
-                .into_response();
+            tracing::warn!(error = %error, "Collabora proxy: the HTML could not be read");
+            return AppError::new(StatusCode::BAD_GATEWAY, "Collabora is not reachable").into_response();
         }
     };
 
@@ -330,6 +326,11 @@ fn forwarded_proto(headers: &HeaderMap) -> String {
         .unwrap_or_else(|| "http".to_string())
 }
 
+/// The host the request came to, as the proxy in front says. It is written
+/// into cool.html's `data-host` attribute, so it is taken only when it is a
+/// host and port and nothing else: Caddy sets the header from the request's
+/// Host, but a path to the backend that let a client set it must not reach the
+/// page with a quote in it (github-issues-2-13-2026-11-24.md A6).
 fn forwarded_host(headers: &HeaderMap) -> String {
     headers
         .get("x-forwarded-host")
@@ -337,7 +338,7 @@ fn forwarded_host(headers: &HeaderMap) -> String {
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(',').next())
         .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+        .filter(|value| !value.is_empty() && is_valid_ws_origin(&format!("ws://{value}")))
         .unwrap_or_else(|| "127.0.0.1:28080".to_string())
 }
 
@@ -535,6 +536,11 @@ mod tests {
             "ws://100.89.33.65:28080"
         );
         assert_eq!(public_socket_origin(None, &direct), "ws://100.89.33.65:28080");
+        // A forwarded host that is not a host and port is not written into the page.
+        for odd in ["evil.example\" onload=\"x", "a b", "a/b", "a<b"] {
+            let forged = headers(&[("host", "100.89.33.65:28080"), ("x-forwarded-host", odd)]);
+            assert_eq!(public_socket_origin(None, &forged), "ws://127.0.0.1:28080", "{odd}");
+        }
     }
 
     #[test]
