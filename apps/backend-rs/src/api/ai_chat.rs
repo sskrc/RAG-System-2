@@ -461,7 +461,7 @@ pub struct AttachmentQuery {
 }
 
 /// A flag of a query string: `1`/`true` set it, `0`/`false`/empty do not.
-fn query_flag<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+pub(crate) fn query_flag<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     let value = String::deserialize(deserializer)?;
     match value.as_str() {
         "1" | "true" => Ok(true),

@@ -69,7 +69,7 @@ mod tests {
                 "-c:v", "mpeg4", "-c:a", "aac", "-f", "mp4",
             ],
         );
-        assert!(crate::common::thumbnail_maker::generate_thumbnail_data(&video, "mp4").await.is_some());
+        assert!(crate::common::thumbnail_maker::generate_whole_thumbnail_data(&video, "mp4").await.is_some());
         let probe = crate::common::media_probe::probe_media(&video).await.expect("a probe");
         assert!(probe.duration.is_some_and(|seconds| seconds > 2.0), "{probe:?}");
         let flac = dir.path().join("cut.flac");
@@ -85,7 +85,7 @@ mod tests {
 
         if installed("magick") || installed("convert") {
             let ppm = make("picture", &["-f", "lavfi", "-i", "testsrc=size=64x48", "-frames:v", "1", "-c:v", "ppm", "-f", "image2pipe"]);
-            let thumbnail = crate::common::thumbnail_maker::generate_thumbnail_data(&ppm, "ppm").await.expect("a thumbnail");
+            let thumbnail = crate::common::thumbnail_maker::generate_whole_thumbnail_data(&ppm, "ppm").await.expect("a thumbnail");
             assert!(thumbnail.starts_with(b"RIFF"), "a WebP thumbnail");
         } else {
             skipped("ImageMagick is not installed");
@@ -198,8 +198,8 @@ mod tests {
         };
         assert_eq!(subtitles(victim.clone()).await.as_deref(), Some("the other user's words"));
         assert_eq!(subtitles(list.clone()).await, None);
-        assert!(crate::common::thumbnail_maker::generate_thumbnail_data(&victim, "mkv").await.is_some());
-        assert!(crate::common::thumbnail_maker::generate_thumbnail_data(&list, "mkv").await.is_none());
+        assert!(crate::common::thumbnail_maker::generate_whole_thumbnail_data(&victim, "mkv").await.is_some());
+        assert!(crate::common::thumbnail_maker::generate_whole_thumbnail_data(&list, "mkv").await.is_none());
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

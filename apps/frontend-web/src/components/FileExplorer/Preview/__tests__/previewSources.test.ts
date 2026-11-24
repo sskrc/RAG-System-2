@@ -65,19 +65,19 @@ describe('previewMediaSources', () => {
         expect(heic.imageHighResolutionUrl).toBe('/hq.jpg');
         expect(heic.showPreviewSourceMenu).toBe(true);
         const off = previewMediaSources({ ...base, filename: 'a.heic', heicHighQualityEnabled: false, photoAsset: { ...base.photoAsset, high_quality_url: '/hq.jpg' } });
-        expect(off.imageHighResolutionUrl).toBe('/th');
+        expect(off.imageHighResolutionUrl).toBe('/th?whole=1');
         expect(off.showPreviewSourceMenu).toBe(false);
     });
 
-    it('shows an image the browser cannot draw by its thumbnail', () => {
-        expect(previewMediaSources({ ...base, filename: 'a.tiff', photoAsset: null }).imageHighResolutionUrl).toBe('/th');
-        expect(previewMediaSources({ ...base, filename: 'a.eps', photoAsset: null }).imageHighResolutionUrl).toBe('/th');
+    it('shows an image the browser cannot draw by its whole thumbnail, not the square one', () => {
+        expect(previewMediaSources({ ...base, filename: 'a.tiff', photoAsset: null }).imageHighResolutionUrl).toBe('/th?whole=1');
+        expect(previewMediaSources({ ...base, filename: 'a.eps', photoAsset: null }).imageHighResolutionUrl).toBe('/th?whole=1');
     });
 
     it('falls back to the URLs the listing gave', () => {
         const sources = previewMediaSources({ ...base, photoAsset: null, fileUrls: { preview_url: '/lp', thumbnail_url: '/lt' } });
         expect(sources.previewUrl).toBe('/lp');
-        expect(sources.posterUrl).toBe('/lt');
+        expect(sources.posterUrl).toBe('/lt?whole=1');
         expect(sources.readyPreviewUrl).toBeNull();
     });
 });

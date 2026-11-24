@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
+import { wholeThumbnailUrl } from '../Common/fileUrls';
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
@@ -52,7 +53,7 @@ const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, shareToken 
     if (!current.canvas) {
         return (
             <img
-                src={urls.thumbnailUrl(fileUuid)}
+                src={wholeThumbnailUrl(urls.thumbnailUrl(fileUuid))}
                 alt={filename || t('preview.image.tgaAlt')}
                 className={styles.fallbackThumbnail}
             />

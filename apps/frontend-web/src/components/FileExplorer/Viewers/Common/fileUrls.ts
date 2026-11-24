@@ -39,6 +39,16 @@ export const buildNamedContentUrl = (fileUuid: string, filename: string, shareTo
 export const buildThumbnailUrl = (fileUuid?: string, shareToken?: string) =>
     apiUrl(routes.fileThumbnail, { uuid: fileUuid ?? '' }, { share: shareToken });
 
+/**
+ * The thumbnail URL of the whole picture instead of the square one the lists
+ * show (`?whole=1`): what a viewer shows in place of a file the browser cannot
+ * draw, and a video's poster. Takes a URL the server gave too (it may carry a
+ * `?v=` already). The server falls back to the other kind while one is not made
+ * (thumbnail-square-faces-2026-11-24.md).
+ */
+export const wholeThumbnailUrl = (thumbnailUrl: string): string =>
+    thumbnailUrl ? `${thumbnailUrl}${thumbnailUrl.includes('?') ? '&' : '?'}whole=1` : thumbnailUrl;
+
 /** A video's storyboard layout (404 until the worker has made it). */
 export const buildStoryboardUrl = (fileUuid: string, shareToken?: string) =>
     apiUrl(routes.fileStoryboard, { uuid: fileUuid }, { share: shareToken });

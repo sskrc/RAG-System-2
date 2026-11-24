@@ -1175,9 +1175,20 @@ pub async fn rotate_image_file(
         .into_response()
 }
 
+/// `GET …/thumbnail[?whole=1]`.
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct ThumbnailQuery {
+    /// The whole picture in the thumbnail's box, not the square one: what a
+    /// viewer shows in place of a file the browser cannot draw, and a video's
+    /// poster (thumbnail-square-faces-2026-11-24.md).
+    #[serde(default, deserialize_with = "crate::api::ai_chat::query_flag")]
+    pub whole: bool,
+}
+
 pub async fn get_file_thumbnail(
     State(state): State<Arc<super::ApiState>>,
     access: crate::api::file_access::FileAccess,
+    Query(query): Query<ThumbnailQuery>,
     headers: axum::http::HeaderMap,
 ) -> impl IntoResponse {
     let inode = access.inode();
@@ -1190,8 +1201,12 @@ pub async fn get_file_thumbnail(
     // Thumbnails can be replaced in place (after an EXIF rotation), so they
     // are served to be revalidated: the ETag of the file's time and size,
     // and `no-cache` so a browser asks again (a cheap 304 while unchanged,
-    // the new bytes as soon as the thumbnail is made again).
-    for path in state.storage.get_thumbnail_paths(uuid) {
+    // the new bytes as soon as the thumbnail is made again). The kind asked for
+    // first, then the other: a file whose square one the reconcile has not made
+    // yet shows the whole one it had, and the other way round.
+    let (asked, other) = (state.storage.get_thumbnail_paths(uuid), state.storage.get_whole_thumbnail_paths(uuid));
+    let paths = if query.whole { other.into_iter().chain(asked) } else { asked.into_iter().chain(other) };
+    for path in paths {
         if !path.exists() {
             continue;
         }

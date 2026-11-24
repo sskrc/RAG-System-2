@@ -67,7 +67,7 @@ impl PoolArea {
         let dir = PathBuf::from(self.dir());
         match self {
             PoolArea::Blob => vec![PathBuf::from(uuid)],
-            PoolArea::Thumbnail => vec![dir.join(format!("{uuid}.webp"))],
+            PoolArea::Thumbnail => vec![dir.join(format!("{uuid}.webp")), dir.join(format!("{uuid}.{SQUARE_THUMBNAIL_SUFFIX}"))],
             PoolArea::PhotoPreview => PREVIEW_EXTENSIONS.iter().map(|extension| dir.join(format!("{uuid}.{extension}"))).collect(),
             PoolArea::HeicHq => vec![dir.join(format!("{uuid}.png"))],
             PoolArea::FaceCrops => vec![dir.join(uuid)],
@@ -76,6 +76,10 @@ impl PoolArea {
         }
     }
 }
+
+/// What a square thumbnail's name ends in after the file's uuid (the whole one
+/// is `<uuid>.webp`).
+pub const SQUARE_THUMBNAIL_SUFFIX: &str = "square.webp";
 
 /// Put `data` at `path` in one step: written beside it under a temporary
 /// name, then renamed over it, so a reader sees the old file or the new one

@@ -1,4 +1,4 @@
-use crate::common::thumbnail_maker::generate_thumbnail_data;
+use crate::common::thumbnail_maker::generate_whole_thumbnail_data;
 use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
 use crate::common::settings::Settings;
 use crate::common::event::{FsEvent, PhotoEvent};
@@ -290,6 +290,9 @@ async fn apply_index_result(
         storage.remove_photo_face_thumbnails(&summary.asset.file_uuid).await;
     }
     generate_face_thumbnails(&photo_store, storage, files, &summary.asset).await;
+    if faces_replaced {
+        square_thumbnail_around_faces(&photo_store, storage, files, &summary.asset).await;
+    }
 
     crate::common::event::send_photo_event(event_tx, summary.asset.changed(crate::common::event::AssetChange::Analysed));
     emit_photo_people_changed_for_asset(
@@ -310,6 +313,36 @@ async fn apply_index_result(
         tracing::warn!(asset_id = summary.asset.id, "the photo similarity worker is gone");
     }
     Ok(())
+}
+
+/// The photo's square thumbnail again, now that its faces are known: the square
+/// moved as far as it takes to hold them (thumbnail-square-faces-2026-11-24.md).
+/// A photo with no face keeps the middle square it was given; one with no
+/// thumbnail yet gets it from the thumbnail worker, which asks for the faces too.
+async fn square_thumbnail_around_faces(
+    photo_store: &PhotoStore,
+    storage: &Storage,
+    files: &FileOps,
+    asset: &crate::stores::photo_store::PhotoAsset,
+) {
+    let uuid = asset.file_uuid.as_str();
+    let faces = crate::workers::thumbnail_worker::face_boxes_of(photo_store, uuid);
+    let paths = storage.get_thumbnail_paths(uuid);
+    if faces.is_empty() || !paths.iter().any(|path| path.exists()) {
+        return;
+    }
+    let Ok(readable) = files.read_uuid(uuid) else {
+        return;
+    };
+    let read_path = readable.path().to_path_buf();
+    let ext = asset.extension.trim_start_matches('.').to_ascii_lowercase();
+    let _permit = crate::common::arbiter::media::acquire(crate::common::arbiter::media::MediaJobClass::Index).await;
+    let Some(square) = crate::common::thumbnail_maker::generate_square_thumbnail(&read_path, &ext, faces).await else {
+        return;
+    };
+    if let Err(error) = crate::workers::thumbnail_worker::write_thumbnail(&paths, &square, &ext, uuid).await {
+        tracing::warn!(uuid, %error, "photo index worker: the square thumbnail around the faces was not written");
+    }
 }
 
 /// Cut and cache one WebP crop per detected face. Missing crops are written;
@@ -536,7 +569,7 @@ async fn load_image_bytes_for_analysis(
             crate::common::arbiter::media::MediaJobClass::Index,
         )
         .await;
-        generate_thumbnail_data(&read_path, extension)
+        generate_whole_thumbnail_data(&read_path, extension)
             .await
             .ok_or_else(|| format!("failed to generate thumbnail for {}", file_uuid))
     } else {

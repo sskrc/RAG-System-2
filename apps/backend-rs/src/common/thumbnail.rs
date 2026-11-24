@@ -390,12 +390,12 @@ mod tests {
         let huge = dir.path().join("huge.png");
         std::fs::File::create(&huge).unwrap().set_len(MAX_IN_MEMORY_DECODE_BYTES + 1).unwrap();
         assert!(read_for_decode(&huge).is_none());
-        assert!(crate::common::thumbnail_maker::generate_thumbnail_data(&huge, "png").await.is_none());
+        assert!(crate::common::thumbnail_maker::generate_whole_thumbnail_data(&huge, "png").await.is_none());
 
         let small = dir.path().join("small.png");
         image::RgbImage::new(4, 3).save(&small).unwrap();
         assert!(read_for_decode(&small).is_some());
-        assert!(crate::common::thumbnail_maker::generate_thumbnail_data(&small, "png").await.is_some());
+        assert!(crate::common::thumbnail_maker::generate_whole_thumbnail_data(&small, "png").await.is_some());
     }
 
     /// The in-memory decoder has its own limits: a BMP whose header claims a

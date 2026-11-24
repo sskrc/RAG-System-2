@@ -546,7 +546,12 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     </div>
                 </div>
 
-                <AnimatePresence mode="wait">
+                {/* Keyed by the view on the desktop: switching to the grid (which has
+                    no details panel) drops the panel in the same commit, with no exit
+                    slide. Sliding out, it held its width while the grid was laid out
+                    beside it, and the grid then measured the wider area a frame late:
+                    the grid, the panel leaving, a blank, then the grid again. */}
+                <AnimatePresence key={isMobile ? 'mobile' : viewMode} mode="wait">
                     {sidebarDetailsVisible && (
                         <React.Suspense fallback={null}>
                             <FileDetailsSidebar

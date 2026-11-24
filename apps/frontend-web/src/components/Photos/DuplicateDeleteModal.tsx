@@ -1,6 +1,7 @@
 import React, { useId, useMemo } from 'react';
 import { Check, ImageIcon, Loader2, Trash2, X } from 'lucide-react';
 import { galleryThumbnailUrl } from './photoShared';
+import { wholeThumbnailUrl } from '../FileExplorer/Viewers/Common/fileUrls';
 import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
 import type { SimilarityGroup } from './photoTypes';
 import { createPortal } from 'react-dom';
@@ -87,10 +88,11 @@ const DuplicateDeleteModal: React.FC<{
                         title={asset.filename}
                       >
                         {/* `objectFit: contain` なので余白は「写真を置く床」になる。
-                            床はテーマで動かさない (--media-ground)。 */}
+                            床はテーマで動かさない (--media-ground)。比べるので写真の全体
+                            (サムネイルの正方形でなく、`wholeThumbnailUrl`)。 */}
                         <div className={styles.thumbFrame}>
                           <SmartThumbnailImage
-                            src={galleryThumbnailUrl(asset)}
+                            src={wholeThumbnailUrl(galleryThumbnailUrl(asset))}
                             alt=""
                             fallback={<ImageIcon size={24} className={styles.thumbFallbackIcon} />}
                             className={styles.thumbImage}

@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import LayerTree from './LayerTree';
 import LayeredImageShell from './LayeredImageShell';
 import { useFileUrls } from '../Common/ShareContext';
+import { wholeThumbnailUrl } from '../Common/fileUrls';
 import StatusPane from '../../../common/StatusPane';
 import { buildPsdLayerTree, composePsd, type PsdLayerNode as LayerNode } from './psdComposite';
 import styles from './PsdPreview.module.css';
@@ -210,7 +211,7 @@ const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shareToken 
                     <span>{t('preview.image.psdFlattened')}</span>
                 </div>
                 <img
-                    src={thumbnailUrl(fileUuid)}
+                    src={wholeThumbnailUrl(thumbnailUrl(fileUuid))}
                     alt={filename}
                     onError={() => setError(t('preview.contentLoadFailed'))}
                     className={styles.flatImage}

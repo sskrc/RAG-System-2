@@ -74,8 +74,32 @@ fn thumbnail_worker_count() -> usize {
         .unwrap_or(2)
 }
 
+/// Both thumbnails' places of `uuid` (the square one first).
+fn every_thumbnail_path(storage: &Storage, uuid: &str) -> Vec<std::path::PathBuf> {
+    let mut paths = storage.get_thumbnail_paths(uuid);
+    paths.extend(storage.get_whole_thumbnail_paths(uuid));
+    paths
+}
+
+/// The faces a photo's square thumbnail is cut around: the still picture's
+/// faces the analysis found and nobody said are not faces. None for a file
+/// that is no photo, or one not analysed yet (its thumbnail is made again when
+/// it is: `photo_index_worker`).
+pub(crate) fn face_boxes_of(photo_store: &crate::stores::photo_store::PhotoStore, uuid: &str) -> Vec<crate::common::thumbnail_maker::FaceBox> {
+    let Ok(Some(asset)) = photo_store.get_asset_by_file_uuid(uuid) else {
+        return Vec::new();
+    };
+    photo_store
+        .list_asset_faces(asset.id)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|face| face.frame_ms.is_none() && face.counted)
+        .map(|face| crate::common::thumbnail_maker::FaceBox { x: face.bbox_x, y: face.bbox_y, w: face.bbox_w, h: face.bbox_h })
+        .collect()
+}
+
 async fn remove_cached_thumbnails(storage: &Storage, uuid: &str) {
-    for path in storage.get_thumbnail_paths(uuid) {
+    for path in every_thumbnail_path(storage, uuid) {
         let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&path);
         let negative = crate::common::thumbnail::thumbnail_negative_marker_path(&path);
         let _ = tokio::fs::remove_file(path).await;
@@ -98,6 +122,7 @@ pub(crate) async fn generate_for_inode(
     metadata: Arc<TreeStore>,
     storage: Storage,
     files: &FileOps,
+    photo_store: &crate::stores::photo_store::PhotoStore,
     event_tx: &broadcast::Sender<FsEvent>,
     ino: u64,
     class: MediaJobClass,
@@ -129,7 +154,7 @@ pub(crate) async fn generate_for_inode(
         return Ok(false);
     }
 
-    let thumb_paths = storage.get_thumbnail_paths(uuid);
+    let thumb_paths = every_thumbnail_path(&storage, uuid);
     let row = crate::common::media_types::ext_info_at_async(&ext, &read_path).await;
     if row.and_then(crate::common::media_types::ExtInfo::thumb).is_none() {
         remove_cached_thumbnails(&storage, uuid).await;
@@ -149,7 +174,8 @@ pub(crate) async fn generate_for_inode(
     // it was gone from every listing for as long as the generation waited
     // at the media-job gate (PA-144).
     let _permit = media::acquire(class).await;
-    let Some(thumb_data) = crate::common::thumbnail_maker::generate_thumbnail_data(&read_path, &ext).await
+    let faces = face_boxes_of(photo_store, uuid);
+    let Some(thumbnails) = crate::common::thumbnail_maker::generate_thumbnails(&read_path, &ext, faces).await
     else {
         if !crate::common::converter::can_start() {
             // Not the file's doing: no converter could start (the converter
@@ -168,32 +194,12 @@ pub(crate) async fn generate_for_inode(
         return Ok(false);
     };
 
-    for path in &thumb_paths {
-        if let Some(parent) = path.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-        // The floor's room for the bytes about to be written: out of it, the
-        // thumbnail is left for a later pass (no marker).
-        let _room = match path
-            .parent()
-            .map(|parent| crate::services::photo_derivatives::derivative_room(parent, thumb_data.len() as u64))
-        {
-            Some(Err(error)) => {
-                tracing::warn!(uuid, %error, "thumbnail worker: no room for the thumbnail");
-                return Ok(false);
-            }
-            Some(Ok(room)) => Some(room),
-            None => None,
-        };
-        crate::storage::area::replace_derivative(path, &thumb_data).await?;
-        let heic_marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
-        if matches!(ext.as_str(), "heic" | "heif") {
-            tokio::fs::write(heic_marker, b"").await?;
-        } else {
-            let _ = tokio::fs::remove_file(heic_marker).await;
-        }
-        let negative = crate::common::thumbnail::thumbnail_negative_marker_path(path);
-        let _ = tokio::fs::remove_file(negative).await;
+    // The whole one first: the square one is what a listing waits for, and
+    // the reconcile looks for (a pass that stops between the two makes both again).
+    if !write_thumbnail(&storage.get_whole_thumbnail_paths(uuid), &thumbnails.whole, &ext, uuid).await?
+        || !write_thumbnail(&storage.get_thumbnail_paths(uuid), &thumbnails.square, &ext, uuid).await?
+    {
+        return Ok(false);
     }
 
     // Tell listing clients the thumbnail exists now. A file shows up in a
@@ -208,11 +214,48 @@ pub(crate) async fn generate_for_inode(
 
     tracing::info!(
         name = inode.name,
-        bytes = thumb_data.len(),
+        bytes = thumbnails.square.len(),
         "thumbnail worker saved a thumbnail"
     );
     // The full-size decode above is exactly the kind of burst glibc keeps.
     crate::common::mem::trim_heap_throttled();
+    Ok(true)
+}
+
+/// Put one thumbnail in its places; `Ok(false)` when the disk is at its floor
+/// (left for a later pass, no marker).
+pub(crate) async fn write_thumbnail(
+    paths: &[std::path::PathBuf],
+    data: &[u8],
+    ext: &str,
+    uuid: &str,
+) -> std::io::Result<bool> {
+    for path in paths {
+        if let Some(parent) = path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        // The floor's room for the bytes about to be written.
+        let _room = match path
+            .parent()
+            .map(|parent| crate::services::photo_derivatives::derivative_room(parent, data.len() as u64))
+        {
+            Some(Err(error)) => {
+                tracing::warn!(uuid, %error, "thumbnail worker: no room for the thumbnail");
+                return Ok(false);
+            }
+            Some(Ok(room)) => Some(room),
+            None => None,
+        };
+        crate::storage::area::replace_derivative(path, data).await?;
+        let heic_marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
+        if matches!(ext, "heic" | "heif") {
+            tokio::fs::write(heic_marker, b"").await?;
+        } else {
+            let _ = tokio::fs::remove_file(heic_marker).await;
+        }
+        let negative = crate::common::thumbnail::thumbnail_negative_marker_path(path);
+        let _ = tokio::fs::remove_file(negative).await;
+    }
     Ok(true)
 }
 
@@ -243,6 +286,7 @@ pub async fn start_thumbnail_worker(
     let storage = app.storage.clone();
     let files = app.files.clone();
     let event_tx = app.event_tx.clone();
+    let photo_store = app.photo_store.clone();
     let ops = app.ops_log();
     let worker_count = thumbnail_worker_count();
     let semaphore = Arc::new(Semaphore::new(worker_count));
@@ -286,6 +330,7 @@ pub async fn start_thumbnail_worker(
         let storage = storage.clone();
         let files = files.clone();
         let event_tx = event_tx.clone();
+        let photo_store = photo_store.clone();
         let inflight_table = inflight_table.clone();
         let ops = ops.clone();
         tokio::spawn(async move {
@@ -299,6 +344,7 @@ pub async fn start_thumbnail_worker(
                     metadata.clone(),
                     storage.clone(),
                     &files,
+                    &photo_store,
                     &event_tx,
                     ino,
                     MediaJobClass::Thumbnail,
@@ -408,6 +454,7 @@ pub async fn start_thumbnail_reconcile_worker(
     let storage = app.storage.clone();
     let files = app.files.clone();
     let event_tx = app.event_tx.clone();
+    let photo_store = app.photo_store.clone();
     tracing::info!(
         first_pass_secs = RECONCILE_FIRST_PASS_DELAY.as_secs(),
         interval_secs = RECONCILE_PASS_INTERVAL.as_secs(),
@@ -416,7 +463,7 @@ pub async fn start_thumbnail_reconcile_worker(
     tokio::time::sleep(RECONCILE_FIRST_PASS_DELAY).await;
     let mut cursor = load_reconcile_cursor(files.system());
     loop {
-        let outcome = reconcile_pass(&metadata, &storage, &files, &event_tx, &mut cursor).await;
+        let outcome = reconcile_pass(&metadata, &storage, &files, &photo_store, &event_tx, &mut cursor).await;
         save_reconcile_cursor(files.system(), cursor);
         if outcome.attempted > 0 {
             tracing::info!(
@@ -473,6 +520,7 @@ async fn reconcile_pass(
     metadata: &Arc<TreeStore>,
     storage: &Storage,
     files: &FileOps,
+    photo_store: &crate::stores::photo_store::PhotoStore,
     event_tx: &broadcast::Sender<FsEvent>,
     cursor: &mut u64,
 ) -> ReconcileOutcome {
@@ -506,6 +554,7 @@ async fn reconcile_pass(
                 metadata.clone(),
                 storage.clone(),
                 files,
+                photo_store,
                 event_tx,
                 ino,
                 MediaJobClass::Index,
@@ -616,7 +665,7 @@ mod tests {
 
         let (event_tx, _rx) = broadcast::channel(4);
         let written =
-            generate_for_inode(metadata, storage, &state.files, &event_tx, 10, MediaJobClass::Thumbnail)
+            generate_for_inode(metadata, storage, &state.files, &state.photo_store, &event_tx, 10, MediaJobClass::Thumbnail)
                 .await
                 .unwrap();
         assert!(written);
@@ -627,7 +676,14 @@ mod tests {
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(left, vec!["uuid-10.webp".to_string()], "no temp file is left");
+        let mut left = left;
+        left.sort();
+        assert_eq!(left, vec!["uuid-10.square.webp".to_string(), "uuid-10.webp".to_string()], "no temp file is left");
+        // The square one is square, the whole one keeps the picture's shape.
+        let square = image::load_from_memory(&new).unwrap();
+        assert_eq!((square.width(), square.height()), (48, 48));
+        let whole = image::load_from_memory(&std::fs::read(thumb.with_file_name("uuid-10.webp")).unwrap()).unwrap();
+        assert_eq!((whole.width(), whole.height()), (64, 48));
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

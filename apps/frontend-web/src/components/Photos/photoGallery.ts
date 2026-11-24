@@ -1,6 +1,7 @@
 import type { GpsBoundsValue } from './MapAreaPicker';
 import type { PhotoAsset } from './photoShared';
 import { assetThumbnailUrl } from './photoShared';
+import { wholeThumbnailUrl } from '../FileExplorer/Viewers/Common/fileUrls';
 import { apiUrl, routes } from '../../lib/api';
 
 /**
@@ -73,7 +74,8 @@ export const buildPhotoSearchPayload = (
   return payload;
 };
 
-export const previewPosterUrl = (asset: PhotoAsset) => assetThumbnailUrl(asset);
+/** The whole picture while the preview loads, not the gallery's square. */
+export const previewPosterUrl = (asset: PhotoAsset) => wholeThumbnailUrl(assetThumbnailUrl(asset));
 
 export const faceThumbnailUrlById = (faceId: number, shareToken?: string) =>
   apiUrl(routes.photoFaceThumbnail, { id: faceId }, { share: shareToken });

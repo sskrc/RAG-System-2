@@ -19,7 +19,7 @@ pub(crate) mod test_drive;
 pub mod tree;
 
 use crate::common::config::StoragePool;
-pub use area::PoolArea;
+pub use area::{PoolArea, SQUARE_THUMBNAIL_SUFFIX};
 pub use benchmarks::{Benchmarks, PerformanceStats};
 pub use pools::PoolSet;
 use parking_lot::Mutex;
@@ -297,8 +297,16 @@ impl Storage {
         self.derivative_pools(uuid).into_iter().map(|pool| pool.join(area.dir()).join(name)).collect()
     }
 
-    /// The file grid's thumbnail of `uuid`, in each place it may be.
+    /// The lists' and grids' square thumbnail of `uuid`, in each place it may be
+    /// (thumbnail-square-faces-2026-11-24.md).
     pub fn get_thumbnail_paths(&self, uuid: &str) -> Vec<PathBuf> {
+        self.derivative_paths(PoolArea::Thumbnail, uuid, &format!("{uuid}.{SQUARE_THUMBNAIL_SUFFIX}"))
+    }
+
+    /// The whole picture of `uuid` in the thumbnail's box: what a viewer shows in
+    /// place of a file the browser cannot draw, and a video's poster. The name the
+    /// thumbnail had before it was square, so the ones made then are these.
+    pub fn get_whole_thumbnail_paths(&self, uuid: &str) -> Vec<PathBuf> {
         self.derivative_paths(PoolArea::Thumbnail, uuid, &format!("{uuid}.webp"))
     }
 
@@ -641,12 +649,14 @@ mod pool_tests {
     fn derivatives_have_a_place_and_go_with_their_file() {
         let root = std::env::temp_dir().join(format!("rag-areas-{}", uuid::Uuid::new_v4()));
         let storage = Storage::new_with_pools(pools(&root, &["a", "b"]));
-        assert_eq!(storage.get_thumbnail_paths("outside"), vec![root.join("a/thumbnails/outside.webp")]);
+        assert_eq!(storage.get_thumbnail_paths("outside"), vec![root.join("a/thumbnails/outside.square.webp")]);
+        assert_eq!(storage.get_whole_thumbnail_paths("outside"), vec![root.join("a/thumbnails/outside.webp")]);
         std::fs::write(root.join("b").join("inside"), b"blob").unwrap();
         assert_eq!(storage.get_photo_preview_paths("inside", "webp"), vec![root.join("b/photo-previews/inside.webp")]);
 
         for path in [
             storage.get_thumbnail_paths("inside").remove(0),
+            storage.get_whole_thumbnail_paths("inside").remove(0),
             storage.get_photo_preview_paths("inside", "webm").remove(0),
             storage.get_photo_heic_high_quality_paths("inside").remove(0),
             storage.get_photo_face_thumbnail_paths("inside", 3).remove(0),

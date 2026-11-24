@@ -214,10 +214,118 @@ fn decode_thumbnail_image(
     Some((image, true))
 }
 
-/// The thumbnail's WebP of an upright picture.
-fn thumbnail_webp(img: &image::DynamicImage) -> Option<Vec<u8>> {
-    let thumb = img.thumbnail(256, 256);
-    crate::common::thumbnail::encode_thumbnail_webp_lossy(&thumb)
+/// The side of a thumbnail.
+pub const THUMBNAIL_SIDE: u32 = 256;
+
+/// A face's place in a picture, as fractions of the upright picture's width
+/// and height (the photo store's `bbox_*`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FaceBox {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// The square of a `width` × `height` picture its thumbnail shows, as
+/// `(x, y, side)`: the short side whole, and of the long side the middle,
+/// moved only as far as it takes to hold the faces (thumbnail-square-faces-2026-11-24.md).
+/// The faces are not put
+/// in the middle and nothing is enlarged: a portrait with a face at its top
+/// edge shows its top square, one with a face in the middle its middle one.
+/// Faces that do not fit in one square together get the square on the middle
+/// of the span they take.
+pub fn square_window(width: u32, height: u32, faces: &[FaceBox]) -> (u32, u32, u32) {
+    let side = width.min(height);
+    let along_x = width >= height;
+    let long = if along_x { width } else { height };
+    let spare = long - side;
+    let centered = spare / 2;
+    let span = faces
+        .iter()
+        .filter_map(|face| {
+            let (start, length) = if along_x { (face.x, face.w) } else { (face.y, face.h) };
+            (start.is_finite() && length.is_finite() && length > 0.0).then(|| {
+                let low = (start * long as f64).clamp(0.0, long as f64);
+                let high = ((start + length) * long as f64).clamp(0.0, long as f64);
+                (low, high)
+            })
+        })
+        .reduce(|(low, high), (other_low, other_high)| (low.min(other_low), high.max(other_high)));
+    let start = match span {
+        None => centered,
+        Some((low, high)) => {
+            let side = side as f64;
+            let start = if high - low <= side {
+                let mut start = centered as f64;
+                if low < start {
+                    start = low.floor();
+                }
+                if high > start + side {
+                    start = high.ceil() - side;
+                }
+                start
+            } else {
+                ((low + high) / 2.0 - side / 2.0).round()
+            };
+            start.clamp(0.0, spare as f64) as u32
+        }
+    };
+    if along_x {
+        (start, 0, side)
+    } else {
+        (0, start, side)
+    }
+}
+
+/// The square thumbnail of an upright picture: [`square_window`], brought down
+/// to [`THUMBNAIL_SIDE`] when it is larger, kept as it is when it is not.
+pub fn square_thumbnail(img: &image::DynamicImage, faces: &[FaceBox]) -> image::DynamicImage {
+    let (x, y, side) = square_window(img.width(), img.height(), faces);
+    let square = img.crop_imm(x, y, side, side);
+    if side > THUMBNAIL_SIDE {
+        square.resize_exact(THUMBNAIL_SIDE, THUMBNAIL_SIDE, image::imageops::FilterType::Lanczos3)
+    } else {
+        square
+    }
+}
+
+/// An upright picture of a file, and whether its thumbnails keep every pixel
+/// (an icon's transparency and hard edges).
+struct Raster {
+    image: image::DynamicImage,
+    lossless: bool,
+}
+
+impl Raster {
+    fn encode(&self, image: &image::DynamicImage) -> Option<Vec<u8>> {
+        if self.lossless {
+            crate::common::thumbnail::encode_webp_lossless_rgba(image)
+        } else {
+            crate::common::thumbnail::encode_thumbnail_webp_lossy(image)
+        }
+    }
+
+    /// The whole picture in a [`THUMBNAIL_SIDE`] box, as thumbnails were before
+    /// they were square: what a viewer shows in place of the file. A picture
+    /// that fits is kept as it is (`thumbnail` alone enlarged it to the box).
+    fn whole(&self) -> Option<Vec<u8>> {
+        if self.image.width() <= THUMBNAIL_SIDE && self.image.height() <= THUMBNAIL_SIDE {
+            return self.encode(&self.image);
+        }
+        self.encode(&self.image.thumbnail(THUMBNAIL_SIDE, THUMBNAIL_SIDE))
+    }
+
+    fn square(&self, faces: &[FaceBox]) -> Option<Vec<u8>> {
+        self.encode(&square_thumbnail(&self.image, faces))
+    }
+}
+
+/// A file's two thumbnails: the square one of the lists and grids, and the
+/// whole picture a viewer shows in place of a file the browser cannot draw.
+pub struct Thumbnails {
+    pub square: Vec<u8>,
+    pub whole: Vec<u8>,
 }
 
 /// The most of a file's head that says it is a HEIF family container.
@@ -271,15 +379,46 @@ fn decode_user_picture(path: &std::path::Path, extension: &str) -> Option<image:
     crate::common::thumbnail::decode_image(&output.stdout).ok()
 }
 
-pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> Option<Vec<u8>> {
+/// Both thumbnails of a file; the square one around `faces` (a photo's, once
+/// they are known). `None` when the file draws nothing.
+pub async fn generate_thumbnails(read_path: &std::path::Path, ext: &str, faces: Vec<FaceBox>) -> Option<Thumbnails> {
     let read_path_buf = read_path.to_path_buf();
     let ext_string = ext.to_string();
+    tokio::task::spawn_blocking(move || {
+        let raster = render_upright(read_path_buf, ext_string)?;
+        Some(Thumbnails { square: raster.square(&faces)?, whole: raster.whole()? })
+    })
+    .await
+    .unwrap_or(None)
+}
 
-    tokio::task::spawn_blocking(move || -> Option<Vec<u8>> {
+/// The square thumbnail alone, around `faces`: a photo's again once its faces
+/// are known (the whole one does not change with them).
+pub async fn generate_square_thumbnail(read_path: &std::path::Path, ext: &str, faces: Vec<FaceBox>) -> Option<Vec<u8>> {
+    let read_path_buf = read_path.to_path_buf();
+    let ext_string = ext.to_string();
+    tokio::task::spawn_blocking(move || render_upright(read_path_buf, ext_string)?.square(&faces))
+        .await
+        .unwrap_or(None)
+}
+
+/// The whole picture in a [`THUMBNAIL_SIDE`] box: what the photo analysis
+/// reads of a format it cannot decode itself. Not cut square: the faces it
+/// finds are placed as fractions of the whole picture.
+pub async fn generate_whole_thumbnail_data(read_path: &std::path::Path, ext: &str) -> Option<Vec<u8>> {
+    let read_path_buf = read_path.to_path_buf();
+    let ext_string = ext.to_string();
+    tokio::task::spawn_blocking(move || render_upright(read_path_buf, ext_string)?.whole())
+        .await
+        .unwrap_or(None)
+}
+
+/// The upright picture a file's thumbnails are made of.
+fn render_upright(read_path_buf: std::path::PathBuf, ext_string: String) -> Option<Raster> {
         use image::ImageFormat;
         use image::{Rgba, RgbaImage};
 
-        let make_3d_placeholder = || -> Option<Vec<u8>> {
+        let make_3d_placeholder = || -> Option<Raster> {
             let size = 256u32;
             let mut img = RgbaImage::new(size, size);
 
@@ -343,11 +482,7 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             line(&mut img, x + w, y + h, x + w + ox, y + h + oy, c2);
             line(&mut img, x, y + h, x + ox, y + h + oy, c2);
 
-            let mut buf = std::io::Cursor::new(Vec::new());
-            image::DynamicImage::ImageRgba8(img)
-                .write_to(&mut buf, ImageFormat::Png)
-                .ok()?;
-            Some(buf.into_inner())
+            Some(Raster { image: image::DynamicImage::ImageRgba8(img), lossless: true })
         };
 
         use crate::common::media_types::Thumb;
@@ -364,7 +499,7 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                     return None;
                 }
             };
-            return crate::common::thumbnail::encode_webp_lossless_rgba(&icon);
+            return Some(Raster { image: icon, lossless: true });
         }
 
         let is_video = thumb == Thumb::Frame;
@@ -441,7 +576,8 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
         } else if is_icns {
             // The icns crate reads it in the parser helper, which sends the
             // largest icon as the PNG the crate wrote.
-            return crate::common::parse_helper::icns_png(&read_path_buf).ok();
+            let png = crate::common::parse_helper::icns_png(&read_path_buf).ok()?;
+            return Some(Raster { image: crate::common::thumbnail::decode_image(&png).ok()?, lossless: true });
         } else if is_heic {
             match crate::common::thumbnail::decode_heic_primary_png(&read_path_buf, Some(512)) {
                 Ok(bytes) => bytes,
@@ -526,7 +662,7 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             // The user's own picture: decoded in the parser helper, which
             // holds it only if it is small enough to hold (SR-31).
             let img = decode_user_picture(&read_path_buf, &ext_string)?;
-            return thumbnail_webp(&img);
+            return Some(Raster { image: img, lossless: false });
         };
 
         let (mut img, baked_orientation) =
@@ -545,10 +681,7 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                 });
             img = crate::common::exif_orientation::apply_orientation(img, orientation);
         }
-        thumbnail_webp(&img)
-    })
-    .await
-    .unwrap_or(None)
+        Some(Raster { image: img, lossless: false })
 }
 
 #[cfg(test)]
@@ -602,5 +735,73 @@ mod thumbnail_decode_tests {
     fn ignores_png_magic_bytes() {
         let png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x00IHDR";
         assert!(!looks_like_heif_family_container(png_bytes));
+    }
+}
+
+#[cfg(test)]
+mod square_tests {
+    use super::{square_thumbnail, square_window, FaceBox, THUMBNAIL_SIDE};
+
+    fn face(x: f64, y: f64, w: f64, h: f64) -> FaceBox {
+        FaceBox { x, y, w, h }
+    }
+
+    /// The short side whole; of the long side the middle, with no face.
+    #[test]
+    fn without_faces_the_middle_square_is_shown() {
+        assert_eq!(square_window(512, 1024, &[]), (0, 256, 512));
+        assert_eq!(square_window(1024, 512, &[]), (256, 0, 512));
+        assert_eq!(square_window(300, 300, &[]), (0, 0, 300));
+    }
+
+    /// The square moves only as far as it takes to hold the faces: a face at
+    /// the top edge of a portrait shows its top square, one in the middle the
+    /// middle one, one near the bottom the square that just reaches it.
+    #[test]
+    fn the_square_moves_only_as_far_as_the_faces_need() {
+        // 512 wide, 1024 high: a face in the first rows.
+        assert_eq!(square_window(512, 1024, &[face(0.4, 0.0, 0.2, 0.1)]), (0, 0, 512));
+        // A face in the middle stays in the middle square.
+        assert_eq!(square_window(512, 1024, &[face(0.4, 0.45, 0.2, 0.1)]), (0, 256, 512));
+        // A face lower down: the square ends just under it (rows 900..950).
+        let (x, y, side) = square_window(512, 1024, &[face(0.4, 900.0 / 1024.0, 0.2, 50.0 / 1024.0)]);
+        assert_eq!((x, side), (0, 512));
+        assert_eq!(y, 950 - 512);
+        // Landscape: a face at the right edge.
+        assert_eq!(square_window(1024, 512, &[face(0.9, 0.3, 0.1, 0.2)]), (512, 0, 512));
+    }
+
+    /// Several people: the square holds them all when it can, and is on the
+    /// middle of the span they take when it cannot.
+    #[test]
+    fn several_faces_are_held_together_or_centred_as_a_group() {
+        // Two faces 100..200 and 500..560 of 1024 rows fit in 512 rows.
+        let both = [face(0.1, 100.0 / 1024.0, 0.2, 100.0 / 1024.0), face(0.5, 500.0 / 1024.0, 0.2, 60.0 / 1024.0)];
+        let (_, y, side) = square_window(512, 1024, &both);
+        assert!(y <= 100 && y + side >= 560, "{y}");
+        // Faces at both ends of 1024 rows cannot share 512: the middle of their span.
+        let apart = [face(0.1, 0.0, 0.2, 0.05), face(0.1, 0.95, 0.2, 0.05)];
+        assert_eq!(square_window(512, 1024, &apart), (0, 256, 512));
+    }
+
+    /// A box the analysis gave that is not a number moves nothing.
+    #[test]
+    fn a_broken_box_is_ignored() {
+        // On a portrait only the vertical place counts.
+        assert_eq!(square_window(512, 1024, &[face(0.1, f64::NAN, 0.1, 0.1)]), (0, 256, 512));
+        assert_eq!(square_window(512, 1024, &[face(0.1, 0.0, 0.1, f64::INFINITY)]), (0, 256, 512));
+        assert_eq!(square_window(512, 1024, &[face(0.0, 0.0, 0.1, 0.0)]), (0, 256, 512));
+    }
+
+    /// Nothing is enlarged: a picture smaller than the thumbnail is its own short
+    /// side square, a larger one is brought down to the thumbnail's side.
+    #[test]
+    fn a_small_picture_is_not_enlarged() {
+        let small = image::DynamicImage::new_rgb8(200, 100);
+        let thumb = square_thumbnail(&small, &[]);
+        assert_eq!((thumb.width(), thumb.height()), (100, 100));
+        let large = image::DynamicImage::new_rgb8(1024, 512);
+        let thumb = square_thumbnail(&large, &[]);
+        assert_eq!((thumb.width(), thumb.height()), (THUMBNAIL_SIDE, THUMBNAIL_SIDE));
     }
 }

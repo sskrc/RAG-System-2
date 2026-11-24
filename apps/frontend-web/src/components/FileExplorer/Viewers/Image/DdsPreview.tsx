@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
+import { wholeThumbnailUrl } from '../Common/fileUrls';
 import StatusPane from '../../../common/StatusPane';
 import ImageStage from './ImageStage';
 import styles from './DdsPreview.module.css';
@@ -19,7 +20,8 @@ interface DdsPreviewProps {
 const DdsPreview: React.FC<DdsPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { thumbnailUrl } = useFileUrls({ shareToken });
-    const src = thumbnailUrl(fileUuid);
+    // The whole texture, not the lists' square.
+    const src = wholeThumbnailUrl(thumbnailUrl(fileUuid));
     const [picture, setPicture] = useState<{ src: string; width: number; height: number } | { src: string; failed: true } | null>(null);
 
     useEffect(() => {

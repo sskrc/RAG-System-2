@@ -1,4 +1,5 @@
 import { isBrowserViewableImage, isEpsFile, isHeicFile } from '../../../utils/fileUtils';
+import { wholeThumbnailUrl } from '../Viewers/Common/fileUrls';
 
 interface MediaUrls {
   preview_url?: string | null;
@@ -36,7 +37,9 @@ export interface PreviewMediaSourceInput {
 export const previewMediaSources = (input: PreviewMediaSourceInput) => {
   const asset = input.photoAsset;
   const previewUrl = asset?.preview_url || input.fileUrls?.preview_url || null;
-  const posterUrl = asset?.thumbnail_url || input.fileUrls?.thumbnail_url || null;
+  // The whole picture, not the lists' square: a poster is shown at the video's shape.
+  const thumbnailUrl = asset?.thumbnail_url || input.fileUrls?.thumbnail_url || null;
+  const posterUrl = thumbnailUrl ? wholeThumbnailUrl(thumbnailUrl) : null;
   const highQualityUrl = asset?.high_quality_url || null;
   const hasPreviewSource = input.derivativeGenerationEnabled
     && (asset?.derivative_status || '').toLowerCase() === 'ready'
@@ -50,7 +53,7 @@ export const previewMediaSources = (input: PreviewMediaSourceInput) => {
   const previewSourceVisible = hasPreviewSource && !input.originalRequested;
   // An image the browser cannot draw (and EPS) is shown by its thumbnail.
   const imageFallbackUrl = !isBrowserViewableImage(input.filename) || isEpsFile(input.filename)
-    ? input.thumbnailUrl
+    ? wholeThumbnailUrl(input.thumbnailUrl)
     : input.contentUrl;
   return {
     /** The made preview, whether or not it is ready (a viewer may check it itself). */
