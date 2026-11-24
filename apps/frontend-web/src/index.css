@@ -601,9 +601,11 @@
   border: 2px dashed var(--accent-primary);
 }
 
+/* Square, as the thumbnails are (thumbnail-square-faces-2026-11-24.md): the
+   picture fills the tile with no bars at its sides. */
 .file-grid-preview {
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 1 / 1;
   background: var(--bg-inset);
   border-radius: var(--radius-2);
   display: flex;
