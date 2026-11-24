@@ -89,6 +89,9 @@ pub struct ApiState {
     pub share_streams: shares::ShareStreams,
     /// The gallery's event streams each signed-in user holds open (SD-27).
     pub photo_streams: open_counts::OpenCounts<u32>,
+    /// The other event streams each signed-in user holds open (the explorer's,
+    /// a summary's, the jobs', the log's), per kind.
+    pub user_streams: open_counts::UserStreams,
     /// The budgets of the public links' passwords (SD-13).
     pub link_passwords: password_limits::PasswordLimits,
     /// The WebDAV logins' cache, flights and budgets (SR-9, SE-28, SE-74).
@@ -252,6 +255,7 @@ impl ApiState {
             chat: Default::default(),
             share_streams: shares::ShareStreams::default(),
             photo_streams: Default::default(),
+            user_streams: Default::default(),
             link_passwords: Default::default(),
             webdav_logins: Arc::new(webdav_login::WebdavLogins::from_env()),
             passdb: Default::default(),

@@ -10,13 +10,13 @@
 | A1 | #2 | `attachment_headers`: 型を小文字にして `;` の前だけを取り、ラスタ画像・音声・動画の許可の表に当たり、`is_active_content_type` でないものだけ inline。返す Content-Type は正規化した値。`serve_attachment` の答えには常に `Content-Security-Policy: sandbox` | ✅ 試験 `xml_and_odd_types_from_the_client_are_never_inline`・`a_stored_svg_is_a_sandboxed_download_whatever_its_case` |
 | A2 | #3 | `browser_navigate` を読んだ後は確認 (`AfterRead`)。カードに URL を出す。`changes()` を見ていた呼び手をカードの有無に揃える | ✅ `browser_host.rs` の `approval()`・`asks()`。試験 `fs_host` の facts |
 | A3 | #3 | `browser_preview_html` の外への通信: 止められるなら止める。止められなければ `AfterRead` | ✅ 止めた。WISP の口の `BrowserNetwork` (利用者ごと)。プレビューで閉じ、`browser_navigate` だけが開ける。試験 `a_shut_network_closes_open_streams_and_refuses_new_ones` |
-| A4 | #6 | `batch_move_files`・`create_upload_dirs` に件数の上限と `spawn_blocking`。画面は上限ごとに分けて送る | |
-| A5 | #6 | 長く開く SSE (`stream_logs`・`stream_events`・`stream_summary_events`・`jobs::events`) に利用者ごとの本数の上限。`stream_logs` は毎秒の読みをやめ、監査の書き込みで起きる | |
-| A6 | #5 | `public_socket_origin` の代わりの値を `is_valid_ws_origin` で検査。502 の本文は決まった文にし、詳細はログだけ | |
-| A7 | #4 | Collabora の枠の `allow` を `autoplay` だけにする。`access_token` を form POST で渡す (WebSocket の URL に残るかを確かめてから決める) | |
-| A8 | #7 | `v86.html` の `?url=` を `resolveRomUrl` と同じ規則で限る | |
-| A9 | #7 | `DrawioPreview` で `evt.source` を確かめる | |
-| A10 | #7 | `latexToHtml` の塊の印を入力に現れない文字にする | |
+| A4 | #6 | `batch_move_files`・`create_upload_dirs` に件数の上限と `spawn_blocking`。画面は上限ごとに分けて送る || ✅ 上限 1000 (`MAX_BATCH_MOVE_INOS`・`MAX_UPLOAD_DIR_PATHS`)。画面は `chunked` で分ける。試験 `a_batch_move_takes_only_so_many`・`an_unseen_folder_is_neither_used_nor_described`・`batchCopy.test.ts` |
+| A5 | #6 | 長く開く SSE (`stream_logs`・`stream_events`・`stream_summary_events`・`jobs::events`) に利用者ごとの本数の上限。`stream_logs` は毎秒の読みをやめ、監査の書き込みで起きる || ✅ `open_counts::UserStreams` (種類ごと 16 本)。`stream_logs` は監査の書き手の `audit_written` で起きる (最短 1 秒)。試験 `a_log_stream_waits_for_rows_and_one_user_holds_only_so_many`・SE-30 の試験を書き直した |
+| A6 | #5 | `public_socket_origin` の代わりの値を `is_valid_ws_origin` で検査。502 の本文は決まった文にし、詳細はログだけ || ✅ `forwarded_host` は `is_valid_ws_origin` に通るものだけ。502 は「Collabora is not reachable」 |
+| A7 | #4 | Collabora の枠の `allow` を `autoplay` だけにする。`access_token` を form POST で渡す (WebSocket の URL に残るかを確かめてから決める) || ✅ `allow="autoplay"`。form POST は行わない (下の「行わないもの」) |
+| A8 | #7 | `v86.html` の `?url=` を `resolveRomUrl` と同じ規則で限る || ✅ `emulator-params.js` の `resolveContentUrl`。試験 `emulatorParams.test.ts` |
+| A9 | #7 | `DrawioPreview` で `evt.source` を確かめる || ✅ `evt.source !== iframeRef.current?.contentWindow` |
+| A10 | #7 | `latexToHtml` の塊の印を入力に現れない文字にする || ✅ 印は私用領域の `U+E000` で、入力から先に消す。印を含むアドレスは `#`。試験 `latexToHtml.test.ts` |
 | A11 | #10 | `normalize_capture_date` を ASCII のときだけ切る。é の試験 | |
 | A12 | #10 | `delete_file_points` の失敗を記録。写真の `queue.complete/fail` の失敗を記録 | |
 | A13 | #10 | `add_album_items` の 2 回目の読みをやめる | |
@@ -42,6 +42,9 @@
 ## 行わないもの (理由は research)
 
 - #5 の XSS としての対処 (成り立たない。A6 の堅牢化だけ行う)
+- #4 の `access_token` の form POST (Collabora の画面は、WebSocket の URL (`/cool/<WOPISrc?access_token=…>/ws`) と
+  WOPI の呼び出しに自分でトークンを載せる。POST にしても URL に載る場所の 1 つが減るだけで、狙いの「URL に出さない」は
+  成り立たない。トークンは 1 ファイル・8 時間・ログインのセッションに結ばれ、Caddy に access log は無い)
 - #7 (2) Netron・v86・EmulatorJS を不透明なオリジンへ (Netron は CSP と修正で既に防がれている。
   v86・EmulatorJS は Cookie つきの同じオリジンの取得が要り、移すと動かなくなる)
 - #8 (1) 平文の禁止 (LAN と Tailscale の IP の http が壊れる)・(3) 同じオリジンへの遷移の制限

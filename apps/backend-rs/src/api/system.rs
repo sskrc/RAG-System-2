@@ -5,7 +5,6 @@ use axum::body::Bytes;
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::sse::{Event, Sse};
 use axum::{extract::State, response::IntoResponse, Json};
-use futures::stream::Stream;
 use std::convert::Infallible;
 use std::fs::read_to_string;
 use std::sync::Arc;
@@ -68,9 +67,15 @@ fn fs_event_for_viewer(
 pub async fn stream_events(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
-) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+) -> axum::response::Response {
+    let slot = match crate::api::open_counts::take_user_stream(&state.user_streams, uid, "fs-events") {
+        Ok(slot) => slot,
+        Err(response) => return response,
+    };
     let rx = state.event_tx.subscribe();
     let stream = BroadcastStream::new(rx).filter_map(move |res| {
+        // Held for as long as the stream is.
+        let _held = &slot;
         let event = res.ok()?;
         let event = fs_event_for_viewer(&state, uid, &event)?;
         Event::default()
@@ -79,7 +84,7 @@ pub async fn stream_events(
             .map(Ok::<Event, Infallible>)
     });
 
-    Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default())
+    Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default()).into_response()
 }
 
 pub async fn stream_summary_events(
@@ -92,6 +97,10 @@ pub async fn stream_summary_events(
     if let Err(response) = crate::api::ai::ensure_file_visible(uid, &state, &uuid) {
         return response;
     }
+    let slot = match crate::api::open_counts::take_user_stream(&state.user_streams, uid, "summary-events") {
+        Ok(slot) => slot,
+        Err(response) => return response,
+    };
     let rx = state.event_tx.subscribe();
     let file = uuid.clone();
     let stream = BroadcastStream::new(rx)
@@ -114,7 +123,12 @@ pub async fn stream_summary_events(
                 .is_some_and(|inode| crate::services::access::check_visible(&state, &inode, uid));
             visible.then(|| Event::default().json_data(event).ok())
         })
-        .filter_map(|event| event.map(Ok::<Event, Infallible>));
+        .filter_map(|event| event.map(Ok::<Event, Infallible>))
+        .map(move |item| {
+            // Held for as long as the stream is.
+            let _held = &slot;
+            item
+        });
 
     Sse::new(stream)
         .keep_alive(axum::response::sse::KeepAlive::default())

@@ -62,3 +62,29 @@ impl<K: Eq + Hash> Drop for OpenSlot<K> {
         }
     }
 }
+
+/// The long-lived event streams of a signed-in user other than the gallery's:
+/// the explorer's events, a summary's, the jobs', the log's. Each kind is
+/// counted on its own, so a user's tabs of one page do not take the places of
+/// another (github-issues-2-13-2026-11-24.md A5).
+pub type UserStreams = OpenCounts<(u32, &'static str)>;
+
+/// How many streams of one kind one user may hold open: a page in a few tabs,
+/// with room to spare (as the gallery's, SD-27).
+pub const USER_STREAMS_PER_KIND: usize = 16;
+
+/// A place for one more `kind` stream of `uid`, or the refusal (429).
+pub fn take_user_stream(
+    open: &UserStreams,
+    uid: u32,
+    kind: &'static str,
+) -> Result<OpenSlot<(u32, &'static str)>, axum::response::Response> {
+    use axum::response::IntoResponse;
+    open.take(&[((uid, kind), USER_STREAMS_PER_KIND)]).ok_or_else(|| {
+        crate::api::error::AppError::new(
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            "Too many event streams are open; close one and retry",
+        )
+        .into_response()
+    })
+}

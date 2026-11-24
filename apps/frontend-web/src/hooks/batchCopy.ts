@@ -6,13 +6,26 @@ import { isApiError } from '../lib/api';
  */
 export const BATCH_COPY_MAX_INOS = 1000;
 
-/** `inos` を要求 1 回の上限ごとに分ける。 */
-export function chunkInos(inos: readonly number[], size: number = BATCH_COPY_MAX_INOS): number[][] {
-    const chunks: number[][] = [];
-    for (let start = 0; start < inos.length; start += size) {
-        chunks.push(inos.slice(start, start + size));
+/**
+ * 一括移動で 1 回の要求に載せられる項目数。バックエンドの MAX_BATCH_MOVE_INOS (api/files.rs)。
+ * 空のフォルダを作る要求 (`uploadDirs`) のパスの数も同じ値 (MAX_UPLOAD_DIR_PATHS、api/upload.rs)。
+ * 超えると 413 になる (github-issues-2-13-2026-11-24.md A4)。
+ */
+export const BATCH_MOVE_MAX_INOS = 1000;
+export const UPLOAD_DIRS_MAX_PATHS = 1000;
+
+/** `items` を要求 1 回の上限ごとに分ける。 */
+export function chunked<T>(items: readonly T[], size: number): T[][] {
+    const chunks: T[][] = [];
+    for (let start = 0; start < items.length; start += size) {
+        chunks.push(items.slice(start, start + size));
     }
     return chunks;
+}
+
+/** `inos` を一括コピーの要求 1 回の上限ごとに分ける。 */
+export function chunkInos(inos: readonly number[], size: number = BATCH_COPY_MAX_INOS): number[][] {
+    return chunked(inos, size);
 }
 
 /** コピーの失敗を利用者に伝える文言のキー。空き容量不足 (507) と件数超過 (413) は理由が分かる文言にする。 */

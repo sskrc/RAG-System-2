@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useEventCallback } from './useEventCallback';
 import { apiClient, buildUploadForm, isApiError, apiUrl, routes } from '../lib/api';
-import { chunkInos, copyFailureKey } from './batchCopy';
+import { BATCH_MOVE_MAX_INOS, chunkInos, chunked, copyFailureKey } from './batchCopy';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../types';
 import { useFileUploadGlobal } from '../contexts/FileUploadContext';
@@ -131,10 +131,13 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
     /** Move `inos` into folder `destParentIno`; whether it went through. */
     const handleBatchMove = useCallback(async (inos: number[], destParentIno: number): Promise<boolean> => {
         try {
-            await apiClient.post(apiUrl(routes.batchMove), {
-                inos,
-                destination_parent_ino: destParentIno
-            });
+            // バックエンドは 1 回に BATCH_MOVE_MAX_INOS 件までなので、超える分は要求を分ける。
+            for (const chunk of chunked(inos, BATCH_MOVE_MAX_INOS)) {
+                await apiClient.post(apiUrl(routes.batchMove), {
+                    inos: chunk,
+                    destination_parent_ino: destParentIno
+                });
+            }
             setSelectedFiles([]);
             return true;
         } catch (err) {

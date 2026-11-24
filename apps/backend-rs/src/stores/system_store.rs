@@ -65,18 +65,24 @@ struct AuditWriter {
     tx: Option<std::sync::mpsc::SyncSender<AuditMessage>>,
     thread: Option<std::thread::JoinHandle<()>>,
     dropped: AtomicU64,
+    /// How many batches have been written: the log's event stream waits on
+    /// this instead of reading the table every second per connection
+    /// (github-issues-2-13-2026-11-24.md A5).
+    written: tokio::sync::watch::Receiver<u64>,
 }
 impl AuditWriter {
     fn spawn(db: Arc<Database>) -> Self {
         let (tx, rx) = std::sync::mpsc::sync_channel(AUDIT_QUEUE_CAPACITY);
+        let (written_tx, written) = tokio::sync::watch::channel(0u64);
         let thread = std::thread::Builder::new()
             .name("audit-log".into())
-            .spawn(move || run_audit_writer(&db, rx))
+            .spawn(move || run_audit_writer(&db, rx, &written_tx))
             .expect("failed to spawn the audit log thread");
         Self {
             tx: Some(tx),
             thread: Some(thread),
             dropped: AtomicU64::new(0),
+            written,
         }
     }
 
@@ -103,7 +109,11 @@ impl Drop for AuditWriter {
 }
 /// Block on the first message, then gather for `AUDIT_LINGER` (up to
 /// `AUDIT_BATCH_MAX` rows) so the rows of that stretch share a transaction.
-fn run_audit_writer(db: &Database, rx: std::sync::mpsc::Receiver<AuditMessage>) {
+fn run_audit_writer(
+    db: &Database,
+    rx: std::sync::mpsc::Receiver<AuditMessage>,
+    written: &tokio::sync::watch::Sender<u64>,
+) {
     // `TreeStore::new` swept just before spawning this thread.
     let mut last_prune = crate::common::util::unix_now_secs_i64();
     while let Ok(first) = rx.recv() {
@@ -131,8 +141,11 @@ fn run_audit_writer(db: &Database, rx: std::sync::mpsc::Receiver<AuditMessage>) 
             };
         }
         if !batch.is_empty() {
-            if let Err(e) = write_audit_batch(db, &mut last_prune, batch) {
-                tracing::warn!("audit log batch write failed: {}", e);
+            match write_audit_batch(db, &mut last_prune, batch) {
+                Ok(()) => {
+                    written.send_modify(|count| *count = count.wrapping_add(1));
+                }
+                Err(e) => tracing::warn!("audit log batch write failed: {}", e),
             }
         }
         #[cfg(test)]
@@ -217,6 +230,11 @@ impl SystemStore {
     pub fn new(db: Arc<Database>) -> Result<Self, BoxError> {
         prune_audit_logs(&db.writer())?;
         Ok(Self { audit: AuditWriter::spawn(db.clone()), db })
+    }
+
+    /// Changes each time a batch of audit rows has been committed.
+    pub fn audit_written(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.audit.written.clone()
     }
 
     /// A read-only connection from the shared pool ([`Database::reader`]).

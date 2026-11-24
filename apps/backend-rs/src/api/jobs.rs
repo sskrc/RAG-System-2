@@ -198,7 +198,11 @@ pub async fn download(
 pub async fn events(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
-) -> Sse<impl futures::Stream<Item = Result<Event, Infallible>>> {
+) -> Response {
+    let slot = match crate::api::open_counts::take_user_stream(&state.user_streams, uid, "job-events") {
+        Ok(slot) => slot,
+        Err(response) => return response,
+    };
     // Subscribed before the snapshot is read: a change between the two is
     // sent after it, never lost.
     let news = state.user_jobs.news();
@@ -206,7 +210,7 @@ pub async fn events(
     let first = snapshot(state.user_jobs.list(uid));
     let stream = futures::stream::unfold((Some(first), news, state), move |(pending, mut news, state)| async move {
         if let Some(event) = pending {
-            return Some((Ok(event), (None, news, state)));
+            return Some((Ok::<Event, Infallible>(event), (None, news, state)));
         }
         loop {
             match news.recv().await {
@@ -223,7 +227,12 @@ pub async fn events(
             }
         }
     });
-    Sse::new(stream).keep_alive(KeepAlive::default())
+    // The place is held for as long as the stream is.
+    let stream = futures::StreamExt::map(stream, move |item| {
+        let _held = &slot;
+        item
+    });
+    Sse::new(stream).keep_alive(KeepAlive::default()).into_response()
 }
 
 #[derive(Debug, Serialize)]

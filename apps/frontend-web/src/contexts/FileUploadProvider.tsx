@@ -2,6 +2,7 @@ import React, { useState, useCallback, type ReactNode } from 'react';
 import { apiClient, buildUploadForm, errorStatus, isAbortLike, apiUrl, routes } from '../lib/api';
 import type { Inode } from '../types';
 import { randomUUID } from '../utils/randomId';
+import { UPLOAD_DIRS_MAX_PATHS, chunked } from '../hooks/batchCopy';
 import {
     FileUploadContext,
     type ConflictInfo,
@@ -172,12 +173,18 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         }]);
 
         try {
-            const response = await apiClient.post<Inode[]>(apiUrl(routes.uploadDirs), {
-                parent_id: targetIno,
-                paths: cleaned,
-            });
+            // The server takes UPLOAD_DIRS_MAX_PATHS paths a request; a larger folder goes in parts.
+            // A top folder named by two parts is reported by both: keep it once.
+            const made = new Map<number, Inode>();
+            for (const part of chunked(cleaned, UPLOAD_DIRS_MAX_PATHS)) {
+                const response = await apiClient.post<Inode[]>(apiUrl(routes.uploadDirs), {
+                    parent_id: targetIno,
+                    paths: part,
+                });
+                for (const inode of response.data) made.set(inode.id, inode);
+            }
             updateJob(jobId, { status: 'completed', progress: 100 });
-            return response.data;
+            return [...made.values()];
         } catch (err: any) {
             updateJob(jobId, { status: 'error', error: err.message });
             return [];

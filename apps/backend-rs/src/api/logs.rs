@@ -9,8 +9,6 @@ use serde::Deserialize;
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::Mutex;
-use tokio_stream::StreamExt;
 
 
 #[derive(Deserialize)]
@@ -77,46 +75,74 @@ pub async fn get_logs(
     }
 }
 
+/// The shortest time between two reads of one log stream: a burst of audit
+/// batches (an ingest) is read at most this often, as the stream used to be.
+const LOG_STREAM_MIN_INTERVAL: Duration = Duration::from_secs(1);
+
+/// `GET /logs/events`: the caller's new audit rows as they are written. The
+/// stream waits for the audit writer to commit a batch (`audit_written`)
+/// instead of reading the table every second for every open connection, which
+/// held one of the readers FUSE shares (github-issues-2-13-2026-11-24.md A5).
+/// Only a read that found rows is sent; the keep-alive holds the connection.
 pub async fn stream_logs(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     Query(query): Query<LogQuery>,
-) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
-    let last_id = Arc::new(Mutex::new(query.since_id));
-    let stream =
-        tokio_stream::wrappers::IntervalStream::new(tokio::time::interval(Duration::from_secs(1)))
-            .then(move |_| {
-                let state = Arc::clone(&state);
-                let last_id = Arc::clone(&last_id);
-                async move {
-                    // Asked at every tick, not once on connect: an admin's
-                    // stream that outlives the admin's rights does not go on
-                    // sending every user's rows (security-review-2026-10-12.md
-                    // SE-30).
-                    let uid_filter = audit_uid_filter(&state, uid);
-                    let since_id = *last_id.lock().await;
-                    // Filtered in the query, so the rows a client may not see
-                    // are never read and the cursor moves over its own.
-                    match load_audit_logs(&state, 200, since_id, uid_filter).await {
-                        Ok(logs) => {
-                            if let Some(max_id) = logs.iter().filter_map(|l| l.id).max() {
-                                let mut last_id_guard = last_id.lock().await;
-                                if last_id_guard.map(|v| max_id > v).unwrap_or(true) {
-                                    *last_id_guard = Some(max_id);
-                                }
-                            }
-                            let data =
-                                serde_json::to_string(&logs).unwrap_or_else(|_| "[]".to_string());
-                            Ok::<Event, Infallible>(Event::default().data(data))
-                        }
-                        Err(e) => Ok::<Event, Infallible>(
-                            Event::default().data(serde_json::json!({ "error": e }).to_string()),
-                        ),
-                    }
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let slot = match crate::api::open_counts::take_user_stream(&state.user_streams, uid, "log-events") {
+        Ok(slot) => slot,
+        Err(response) => return response,
+    };
+    let written = state.system.audit_written();
+    struct Cursor {
+        state: Arc<ApiState>,
+        written: tokio::sync::watch::Receiver<u64>,
+        since_id: Option<i64>,
+        read_at: Option<tokio::time::Instant>,
+        _slot: crate::api::open_counts::OpenSlot<(u32, &'static str)>,
+    }
+    let cursor = Cursor { state, written, since_id: query.since_id, read_at: None, _slot: slot };
+    let stream = futures::stream::unfold(cursor, move |mut cursor| async move {
+        loop {
+            // The first read is at once (what was written since `since_id`);
+            // each later one waits for a batch, and for the interval.
+            if let Some(read_at) = cursor.read_at {
+                if cursor.written.changed().await.is_err() {
+                    return None;
                 }
-            });
+                tokio::time::sleep_until(read_at + LOG_STREAM_MIN_INTERVAL).await;
+            }
+            cursor.written.borrow_and_update();
+            cursor.read_at = Some(tokio::time::Instant::now());
+            // Asked at every read, not once on connect: an admin's stream that
+            // outlives the admin's rights does not go on sending every user's
+            // rows (security-review-2026-10-12.md SE-30). Filtered in the
+            // query, so the rows a client may not see are never read and the
+            // cursor moves over its own.
+            let uid_filter = audit_uid_filter(&cursor.state, uid);
+            match load_audit_logs(&cursor.state, 200, cursor.since_id, uid_filter).await {
+                Ok(logs) => {
+                    if let Some(max_id) = logs.iter().filter_map(|l| l.id).max() {
+                        if cursor.since_id.is_none_or(|since| max_id > since) {
+                            cursor.since_id = Some(max_id);
+                        }
+                    }
+                    if logs.is_empty() {
+                        continue;
+                    }
+                    let data = serde_json::to_string(&logs).unwrap_or_else(|_| "[]".to_string());
+                    return Some((Ok::<Event, Infallible>(Event::default().data(data)), cursor));
+                }
+                Err(e) => {
+                    let event = Event::default().data(serde_json::json!({ "error": e }).to_string());
+                    return Some((Ok::<Event, Infallible>(event), cursor));
+                }
+            }
+        }
+    });
 
-    Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default())
+    Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default()).into_response()
 }
 
 /// A step of the RAG index worker that failed on a file: what it writes in
@@ -149,12 +175,13 @@ mod tests {
     use super::*;
     use crate::common::audit::SYSTEM_UID;
     use crate::api::test_support::test_state;
+    use tokio_stream::StreamExt;
 
     fn entry(uid: u32, path: &str) -> crate::common::audit::AuditEntry {
         crate::common::audit::AuditEntry::by(uid, "mount", "write", path).gid(uid)
     }
 
-    /// SE-30: the stream asks again at every tick whether the caller is an
+    /// SE-30: the stream asks again at every read whether the caller is an
     /// admin. One that was when it opened, and is not any more, goes on
     /// with its own rows only: a row of someone else's written after the
     /// change does not reach it.
@@ -190,10 +217,47 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "audit rows were not written");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        for _ in 0..4 {
+        // The caller's own row, written after it, comes; the other user's does not.
+        state.system.log_audit(entry(admin, "own-after-the-change")).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            assert!(std::time::Instant::now() < deadline, "the caller's own row did not come");
             let frame = next_frame(&mut frames).await;
-            assert!(!frame.contains("after-the-change"), "a stream of a user who is no admin: {frame}");
+            assert!(!frame.contains("\"after-the-change\""), "a stream of a user who is no admin: {frame}");
+            if frame.contains("own-after-the-change") {
+                break;
+            }
         }
+    }
+
+    /// A log stream reads when a batch of rows is written, not on a clock: with
+    /// nothing written it sends nothing (the keep-alive holds it), and a row
+    /// written later comes. One user holds only so many of them
+    /// (github-issues-2-13-2026-11-24.md A5).
+    #[tokio::test]
+    async fn a_log_stream_waits_for_rows_and_one_user_holds_only_so_many() {
+        use axum::response::IntoResponse;
+        let state = test_state();
+        let uid = 20_201;
+        let open = || stream_logs(crate::api::util::AuthUid(uid), State(state.clone()), Query(LogQuery { limit: 50, since_id: None }));
+        let mut frames = open().await.into_response().into_body().into_data_stream();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(2500), frames.next()).await.is_err(),
+            "a stream with nothing written sent a frame"
+        );
+        state.system.log_audit(entry(uid, "written-later")).unwrap();
+        let frame = tokio::time::timeout(Duration::from_secs(10), frames.next()).await.unwrap().unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&frame).contains("written-later"));
+
+        let mut held = Vec::new();
+        for _ in 1..crate::api::open_counts::USER_STREAMS_PER_KIND {
+            let response = open().await;
+            assert_eq!(response.status(), axum::http::StatusCode::OK);
+            held.push(response);
+        }
+        assert_eq!(open().await.status(), axum::http::StatusCode::TOO_MANY_REQUESTS);
+        drop(held);
+        assert_eq!(open().await.status(), axum::http::StatusCode::OK, "a closed stream gives its place back");
     }
 
     /// SR-13: an ordinary user's request reads its own rows only, however

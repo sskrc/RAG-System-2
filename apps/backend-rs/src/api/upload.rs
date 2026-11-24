@@ -101,6 +101,29 @@ pub async fn create_upload_dirs(
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<CreateUploadDirsRequest>,
 ) -> impl IntoResponse {
+    // Bounded like a batch move, and run off the async threads: every path is
+    // a `mkdir -p` written synchronously (github-issues-2-13-2026-11-24.md A4).
+    // The screen sends a larger upload's folders in parts.
+    if payload.paths.len() > MAX_UPLOAD_DIR_PATHS {
+        return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, format!("At most {MAX_UPLOAD_DIR_PATHS} folders can be made at once"))
+            .into_response();
+    }
+    let made = tokio::task::spawn_blocking(move || make_upload_dirs(&state, uid, payload)).await;
+    match made {
+        Ok(Ok(created)) => (StatusCode::CREATED, Json(created)).into_response(),
+        Ok(Err(error)) => AppError::from(error).into_response(),
+        Err(_) => AppError::internal("the folders were not made").into_response(),
+    }
+}
+
+/// How many folder paths one `POST /fs/upload/dirs` takes.
+pub const MAX_UPLOAD_DIR_PATHS: usize = 1000;
+
+fn make_upload_dirs(
+    state: &super::ApiState,
+    uid: u32,
+    payload: CreateUploadDirsRequest,
+) -> Result<Vec<Inode>, crate::common::fs_error::FsError> {
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
     let mut created: Vec<Inode> = Vec::new();
     let mut reported: std::collections::HashSet<u64> = std::collections::HashSet::new();
@@ -110,22 +133,16 @@ pub async fn create_upload_dirs(
         let Some(first) = parts.first() else {
             continue;
         };
-        let top = match state.files.mkdir_p(&ctx, payload.parent_id, &[first]) {
-            Ok(top) => top.folder,
-            Err(error) => return AppError::from(error).into_response(),
-        };
-        if let Err(error) = state.files.mkdir_p(&ctx, top.id, &parts[1..]) {
-            return AppError::from(error).into_response();
-        }
+        let top = state.files.mkdir_p(&ctx, payload.parent_id, &[first])?.folder;
+        state.files.mkdir_p(&ctx, top.id, &parts[1..])?;
         // Only the directory sitting directly under the upload target is
         // reported back: that is the one the explorer listing has to show.
         if reported.insert(top.id) {
             // As any listing shows it to this caller (SR-53).
-            created.push(super::files::inode_for_viewer(&state, &top, uid));
+            created.push(super::files::inode_for_viewer(state, &top, uid));
         }
     }
-
-    (StatusCode::CREATED, Json(created)).into_response()
+    Ok(created)
 }
 
 #[derive(serde::Deserialize)]
@@ -793,6 +810,11 @@ mod overwrite_tests {
         let (status, body) = call(vec!["mine/new"]).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         assert!(body.contains("\"name\":\"mine\""));
+        // A request names only so many folders, and one over makes none
+        // (github-issues-2-13-2026-11-24.md A4).
+        let (status, _) = call(vec!["many/x"; MAX_UPLOAD_DIR_PATHS + 1]).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(state.metadata.lookup(2, "many").unwrap(), None);
         let _ = std::fs::remove_dir_all(&pool);
     }
 

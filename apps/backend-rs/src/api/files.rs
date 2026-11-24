@@ -1409,6 +1409,12 @@ pub(crate) async fn delete_named_inode(
 /// file's bytes, or of a folder's tree, from one small request.
 pub const MAX_BATCH_COPY_INOS: usize = 1000;
 
+/// How many entries one batch move takes. A move is a rename in the tree,
+/// cheap on its own, but a request of the default 16 MiB body named about two
+/// million of them, and ran them on an async thread (github-issues-2-13-2026-11-24.md A4).
+/// The screen sends a larger selection in parts (`batchCopy.ts`).
+pub const MAX_BATCH_MOVE_INOS: usize = 1000;
+
 pub async fn rename_file(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(ino): Path<u64>,
@@ -1461,20 +1467,37 @@ pub async fn batch_move_files(
         _ => return AppError::bad_request("Invalid destination").into_response(),
     }
 
-    // An item that cannot go is left where it is (not visible, not the
-    // caller's to take out, a taken name, a folder into itself).
-    let mut moved_count = 0;
-    for &ino in &payload.inos {
-        let Ok(Some(inode)) = state.metadata.get_inode(ino) else {
-            continue;
-        };
-        if inode.parent_id == dest_parent_ino {
-            continue;
-        }
-        if state.files.rename(&ctx, &inode, dest_parent_ino, &inode.name).is_ok() {
-            moved_count += 1;
-        }
+    if payload.inos.len() > MAX_BATCH_MOVE_INOS {
+        return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, format!("At most {MAX_BATCH_MOVE_INOS} items can be moved at once"))
+            .into_response();
     }
+
+    // An item that cannot go is left where it is (not visible, not the
+    // caller's to take out, a taken name, a folder into itself). The tree and
+    // the disk are written synchronously, so the loop runs off the async threads.
+    let inos = payload.inos;
+    let moved = {
+        let state = state.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut moved_count = 0;
+            for ino in inos {
+                let Ok(Some(inode)) = state.metadata.get_inode(ino) else {
+                    continue;
+                };
+                if inode.parent_id == dest_parent_ino {
+                    continue;
+                }
+                if state.files.rename(&ctx, &inode, dest_parent_ino, &inode.name).is_ok() {
+                    moved_count += 1;
+                }
+            }
+            moved_count
+        })
+        .await
+    };
+    let Ok(moved_count) = moved else {
+        return AppError::internal("the move did not finish").into_response();
+    };
 
     (
         StatusCode::OK,
@@ -2282,6 +2305,32 @@ mod batch_copy_tests {
         // The limit is on what is sent, not on what is distinct.
         let response = batch_copy(&state, vec![file.id; MAX_BATCH_COPY_INOS], dest.id).await;
         assert_eq!(response.status(), StatusCode::OK);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// A batch move names only so many, and moves what it names
+    /// (github-issues-2-13-2026-11-24.md A4).
+    #[tokio::test]
+    async fn a_batch_move_takes_only_so_many() {
+        let (state, pool, file, dest) = a_file_and_a_destination();
+        let moved = |inos: Vec<u64>| {
+            let state = state.clone();
+            async move {
+                batch_move_files(
+                    crate::api::util::AuthUid(0),
+                    State(state),
+                    Json(BatchMoveRequest { inos, destination_parent_ino: dest.id }),
+                )
+                .await
+                .into_response()
+            }
+        };
+        let response = moved(vec![file.id; MAX_BATCH_MOVE_INOS + 1]).await;
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(state.metadata.readdir(dest.id).unwrap().is_empty(), "a request over the limit moves nothing");
+        let response = moved(vec![file.id]).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(state.metadata.readdir(dest.id).unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&pool);
     }
 }
