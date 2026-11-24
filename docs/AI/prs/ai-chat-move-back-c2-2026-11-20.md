@@ -1,6 +1,6 @@
 # ai-chat を戻す 段 C2: ターンのエンジンを fs の中へ (2026-11-20)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の判断 J1・J2・J4 と段 C2。**残りの 1〜4 は後の担当が済ませた (末尾の「残りの後」)。**
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の判断 J1・J2・J4 と段 C2。**残りの 1〜4 は後の担当が済ませた (末尾の「残りの後」)。**
 
 ## 変えたこと
 

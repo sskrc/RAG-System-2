@@ -1,0 +1,38 @@
+# 利用者の操作が要るもの (2026-11-24)
+
+open の調査と方針をすべて `done/` に移したとき (`open-docs-cleanup-2026-11-24.md`)、**利用者にしかできない操作**
+(実機・人の目と耳・秘密・ほかの機械・利用者の判断で待っているもの) だけをここに集めた。ほかはすべて済んだか、
+行わないと決めた。各行の出どころは右の文書 (`done/`)。済んだら ✅ を付け、全部済んだら `done/` へ移す。
+
+## dev の実画面と本物のモデル (dev はログインが要る)
+
+| # | 操作 | 出どころ | 状態 |
+| --- | --- | --- | --- |
+| U1 | 索引済みのファイルについて質問を 1 つ送る。答えに出典が出て、押すとそのファイルが開くか。送ったら、DB の `ai_chat_messages.sources` を数える (Claude が読み取りでできる) | `chat-answer-sources-remaining-2026-11-24.md` | |
+| U2 | テキストを 1 つ保存し直し、PDF と短い録画を 1 つずつ同じ名前で置き直してから、それに当たる質問をする。出典に「行目」「ページ」「時刻」が出て、その位置で開くか | 同じ | |
+| U3 | 会話の共有の通し: `/chat/<id>` の再読み込み・戻る/進む・ログアウト中に開く。共有リンクをログインしていない窓で開く (パスワード・期限) | `chat-share-link-remaining-2026-11-22.md` | |
+| U4 | 問いのカード: Anthropic の行で、問い → カードで答える → 続きのターンが 400 で落ちないか。音声会話で、問いで終わったターンが問いを読み上げ、次の発話が答えになるか | `chat-ask-user-remaining-2026-10-29.md` | |
+| U5 | デザインの残り: コメントと版・デザインシステム・印刷を本物のモデルで | `chat-design-memory-schedule-2026-11-23.md` | |
+| U6 | チャットの実機: 録音や画像の添付・Web 検索・MCP のカード・設定画面・画像と音楽の生成。iOS・タッチ・Firefox・Safari での表示 | `ai-router-remaining-2026-11-02.md`・`ai-chat-leftovers-2026-11-20.md` (LC-1・LC-9) | |
+| U7 | 解体前との見た目の比べ (`ConfirmDialog` の幅・`ErrorBoundary`) を人の目で | `cleanup-and-dev-redeploy-leftovers-2026-11-15.md` (C1) | |
+
+## 声・音楽 (マイク・耳・ほかの機械)
+
+| # | 操作 | 出どころ | 状態 |
+| --- | --- | --- | --- |
+| U8 | 通話: AI-Router の `--mock` の haru-server で、順番待ち → 通話 → 終了 → 会話に答えが残るか。マイクの許可・echoCancellation (Chrome・Firefox)・スマホ。本物の haru-server で、無音 15 秒の終わり・長さの上限・`busy` の言葉 | `voice-call-dialogue-remaining-2026-11-21.md` (7b・7c) | |
+| U9 | 曲の長さ: ai-router-dev を v0.7.1 に (向こうの作業ツリーの別のセッションの作業がコミットされてから)・YuE2-V100 に `dcfac3e4` を入れる・長い歌詞で 30 秒ほどを頼んで長さを測る | `music-duration-cap-remaining-2026-11-22.md` (3〜5)・`yue2-music-backends-2026-10-29.md` (B0・B11) | |
+| U10 | FM 音源を耳で聴く (F13)。決めてほしいもの: 画面の細部とキーの離し (M3)・MGSDRV の版 (M5)。実物の `.syx` を渡してもらう (M9) | `fm-music-viewer-remaining-2026-11-15.md` | |
+
+## GitHub と秘密
+
+| # | 操作 | 出どころ | 状態 |
+| --- | --- | --- | --- |
+| U11 | Actions の秘密 `AI_ROUTER_ASSETS_TOKEN` (`sskrc/ai-router` の Contents: Read-only) を置き、課金を戻して CI を一度通す | `ai-router-switch-remaining-2026-11-07.md` (5b-4) | |
+| U12 | 使わなくなった秘密 `UI_KIT_ASSETS_TOKEN` を消す | `cleanup-and-dev-redeploy-leftovers-2026-11-15.md`・`ai-chat-leftovers-2026-11-20.md` | |
+
+## 頼まれたときに回すもの
+
+| # | 操作 | 出どころ | 状態 |
+| --- | --- | --- | --- |
+| U13 | 安全の最終再点検 (V1)。利用者が頼むまで自動で起こさない決まり。観点は MCP の閉じ込め・確認のカードの経路・承認なしに GPU を動かせないこと | `ai-chat-leftovers-2026-11-20.md` (LC-11)・`security-leftovers-remaining-2026-10-31.md` (42 の「最後の点検」) | |

@@ -1,6 +1,6 @@
 # C7: インストーラが run_code の仲立ち・gVisor・像を入れる
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の C7 (判断 J9)。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の C7 (判断 J9)。
 ai-chat のインストーラ (`60-sandbox.sh`・`10-packages.sh`) のやり方を、RAG-System の `setup/` の形に写した。
 
 ## 入れるもの (`AI_CHAT_CODE_SANDBOX = true` のときだけ)

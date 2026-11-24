@@ -1,5 +1,8 @@
 # dev の実機で見つかった、チャットの不具合の残り (S4 の調査から分けた、2026-11-14)
 
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): 1 は契約の `approved_outcome` で直った (`chat-product-split-fx2-2026-11-14.md`)。4 は、画像を読めない行には画像を送らず文で伝える形になった (`agent_step.rs`)。「ai-chat の側に送るもの」は、チャットがこのリポジトリに戻って送り先が無くなった。
+
+
 [ai-chat-dev-s4-findings-2026-11-14.md](../done/ai-chat-dev-s4-findings-2026-11-14.md) から、RAG-System の側で直した分 (2・3・5 と軽いもの) を [ai-chat-s4-fixes-2026-11-14.md](../../prs/ai-chat-s4-fixes-2026-11-14.md) に移し、残りをここに分けました。残りは **ai-chat (`sskrc/ai-chat`) の側**で、別の子が ai-chat で直しています。そちらの `docs/AI/research/open/host-read-cards-s4-2026-11-14.md` に同じ事実があります。直し終わったら、dev の実機で確かめ直してから、この文書を `done/` に移します。
 
 ## 1. 読むツールの結果の本文がモデルに届かない (重い・ai-chat)

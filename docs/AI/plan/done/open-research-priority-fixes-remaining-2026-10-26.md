@@ -6,7 +6,7 @@
 
 [open-research-priority-fixes-2026-10-26.md](open-research-priority-fixes-2026-10-26.md) の段 10。ほかの 12 段は済んだ。
 運用者が 2026-10-26 に「今回は見送る」と答えたので、別のホスト名にするか別のポートにするかが決まるまで、着手しない。
-元の調査は [security-leftovers-remaining-2026-10-31.md](../../research/open/security-leftovers-remaining-2026-10-31.md) の 38。
+元の調査は [security-leftovers-remaining-2026-10-31.md](../../research/done/security-leftovers-remaining-2026-10-31.md) の 38。
 
 ## 決めるための事実
 

@@ -1,6 +1,6 @@
 # 音楽生成を YuE2 単体と YuE2-Turbo の 2 つで動かし、楽譜・手直し・カバーを通す (2026-10-29)
 
-方針 [yue2-music-backends-2026-10-29.md](../plan/open/yue2-music-backends-2026-10-29.md)、調査 [yue2-capabilities-2026-10-29.md](../research/open/yue2-capabilities-2026-10-29.md)。
+方針 [yue2-music-backends-2026-10-29.md](../plan/done/yue2-music-backends-2026-10-29.md)、調査 [yue2-capabilities-2026-10-29.md](../research/done/yue2-capabilities-2026-10-29.md)。
 コミットは 3a12a0ba (B1・B2) から b32ef620 (B7) まで。別の PC の作業 (B0) と本物での確認 (B11) は残っている。
 
 ## 変えたこと

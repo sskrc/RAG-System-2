@@ -1,7 +1,7 @@
 # 4 回目の精査で見ていなかった範囲: キーフレーム・可視性の再計算・派生物の容量 (42a)
 
 方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 42a。
-調査: [security-leftovers-remaining-2026-10-31.md](../research/open/security-leftovers-remaining-2026-10-31.md) の 42。
+調査: [security-leftovers-remaining-2026-10-31.md](../research/done/security-leftovers-remaining-2026-10-31.md) の 42。
 
 読んだ範囲は 3 つ。3 つとも欠陥があった。
 

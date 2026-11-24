@@ -1,5 +1,8 @@
 # 通話の対話モード: 残り (2026-11-21)
 
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): 7d は行わない (今の形が正しい)。7b・7c の残りは利用者の操作 (マイク・本物の haru-server) なので `user-actions-2026-11-24.md` の U8 へ。
+
+
 元の方針 [voice-call-dialogue-2026-11-21.md](../done/voice-call-dialogue-2026-11-21.md) から、段 7 を分けた。済んだ部分の記録は [prs/voice-call-dialogue-2026-11-21.md](../../prs/voice-call-dialogue-2026-11-21.md)。
 
 | # | 段 | 状態 |

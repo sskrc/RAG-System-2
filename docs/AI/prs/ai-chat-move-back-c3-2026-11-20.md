@@ -1,6 +1,6 @@
 # ai-chat を戻す 段 C3: チャットの画面のソースを RAG-System へ (2026-11-20)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の判断 J5 と段 C3。挙動は変えていない。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の判断 J5 と段 C3。挙動は変えていない。
 
 ## 変えたこと
 

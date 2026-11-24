@@ -1,6 +1,6 @@
 # 待ちの状態の表示 段 C9 (2026-11-20)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の判断 J12 と段 C9。前の段: [ai-chat-move-back-c8-2026-11-20.md](ai-chat-move-back-c8-2026-11-20.md)。AI-Router 側: `wait-stages-2026-11-20.md`。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の判断 J12 と段 C9。前の段: [ai-chat-move-back-c8-2026-11-20.md](ai-chat-move-back-c8-2026-11-20.md)。AI-Router 側: `wait-stages-2026-11-20.md`。
 
 ## 出元
 

@@ -1,6 +1,6 @@
 # AI-Router v0.6.0 の取り込み 段 C8 (2026-11-20)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の判断 J14 と段 C8。AI-Router 側: `router-holds-no-files-2026-11-20.md` の「取り決め」と、`jobs-in-one-request`・`no-file-store`・`wait-stages`・`audio-streaming-client` の各 prs。ai-chat の issue #1 (束が 1 つのモデルになった) もここで直した。issue は閉じない。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の判断 J14 と段 C8。AI-Router 側: `router-holds-no-files-2026-11-20.md` の「取り決め」と、`jobs-in-one-request`・`no-file-store`・`wait-stages`・`audio-streaming-client` の各 prs。ai-chat の issue #1 (束が 1 つのモデルになった) もここで直した。issue は閉じない。
 
 ## 取り込み
 

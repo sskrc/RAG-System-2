@@ -1,6 +1,9 @@
 # 音楽生成を YuE2 単体と YuE2-Turbo の 2 つで動かし、楽譜・手直し・カバーを通す (2026-10-29)
 
-元: [yue2-capabilities-2026-10-29.md](../../research/open/yue2-capabilities-2026-10-29.md) (research。Turbo の API は 9 節)。
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): B1〜B10 は済み。B0・B11 は実エンジンの仕事で `music-duration-cap-remaining-2026-11-22.md` と重なるので `user-actions-2026-11-24.md` の U9 へ。文中のファイル (`deploy/ai-services.json` ほか) は 11-01 の C5 で消えた。
+
+
+元: [yue2-capabilities-2026-10-29.md](../../research/done/yue2-capabilities-2026-10-29.md) (research。Turbo の API は 9 節)。
 
 この計画は、行わないことにした 2 つの計画の続き。
 - [yue2-music-features-2026-10-29.md](../done/yue2-music-features-2026-10-29.md): 単体の取り決めを広げる。

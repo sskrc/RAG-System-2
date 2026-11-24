@@ -1,6 +1,6 @@
 # デザインの頁の残り: dev の実機 (2026-11-23)
 
-**R1 は済み。R2〜R5 は行わない (この形では)。** 2026-11-23、利用者が「デザインは別枠にしないで、チャットと完全に統合して」と決めた。デザインの頁 (`/design`・会話の種類) は消えるので、本物のモデルでの確かめは、統合したあとの形で [chat-design-memory-schedule-2026-11-23.md](../open/chat-design-memory-schedule-2026-11-23.md) (plan) の段 Z で行う。
+**R1 は済み。R2〜R5 は行わない (この形では)。** 2026-11-23、利用者が「デザインは別枠にしないで、チャットと完全に統合して」と決めた。デザインの頁 (`/design`・会話の種類) は消えるので、本物のモデルでの確かめは、統合したあとの形で [chat-design-memory-schedule-2026-11-23.md](../done/chat-design-memory-schedule-2026-11-23.md) (plan) の段 Z で行う。
 
 [design-workspace-2026-11-23.md](../done/design-workspace-2026-11-23.md) (段 D1〜D10 と Z の済んだ分) から、実機の確かめを分けた。事実は [design-workspace-2026-11-23.md](../../research/done/design-workspace-2026-11-23.md) (research)、記録は [design-workspace-2026-11-23.md](../../prs/design-workspace-2026-11-23.md) (prs)。
 

@@ -1,6 +1,6 @@
 # ai-chat を戻す 段 C11b: `/run` の覆い (網のある変換器)・stdio の MCP の家 (2026-11-21)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の段 C11b。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の段 C11b。
 前の段: [ai-chat-move-back-c11-2026-11-20.md](ai-chat-move-back-c11-2026-11-20.md) で残った 2 つ。利用者の指示は「チャットの機能はそのまま」。
 
 ## 1. 網のある変換器も `/run` を覆う

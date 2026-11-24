@@ -1,6 +1,9 @@
 # 設計の監査の残り: AR-107 の使われない pub (2026-11-15)
 
-[architecture-review-remaining-2026-10-26.md](../done/architecture-review-remaining-2026-10-26.md) の残り。AR-107 以外は全部入ったので、元の調査を `done/` に置き、残りをここに分けた。事実だけを書く (直し方は [architecture-review-leftovers-remaining-2026-11-15.md](../../plan/open/architecture-review-leftovers-remaining-2026-11-15.md))。
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): AR-107 は行わない (`architecture-review-leftovers-remaining-2026-11-15.md`)。
+
+
+[architecture-review-remaining-2026-10-26.md](../done/architecture-review-remaining-2026-10-26.md) の残り。AR-107 以外は全部入ったので、元の調査を `done/` に置き、残りをここに分けた。事実だけを書く (直し方は [architecture-review-leftovers-remaining-2026-11-15.md](../../plan/done/architecture-review-leftovers-remaining-2026-11-15.md))。
 
 ## AR-107 CI が見ていないもの: 使われない pub だけが残る
 

@@ -1,5 +1,8 @@
 # YuE2 でできること: 楽譜・カバー・自然言語での手直し・その他 (2026-10-29)
 
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): 方針 `yue2-music-backends-2026-10-29.md` を閉じた。実エンジンでの確かめは `user-actions-2026-11-24.md` の U9。
+
+
 利用者の問い: YuE2 には楽譜・既存の曲のカバー・自然言語での曲の手直し、ほかにも機能があるらしい。何ができるのか。
 
 この文書は事実だけを書く。前の調査は [ai-media-services-and-settings-2026-10-23.md](../done/ai-media-services-and-settings-2026-10-23.md) の「音楽生成」、方針は [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md) の R。

@@ -1,6 +1,6 @@
 # カメラの「見えたものの文」を吹き出しに出し、消せるようにした (2026-10-30)
 
-方針は [chat-features-remaining-2026-10-24.md](../plan/open/chat-features-remaining-2026-10-24.md) の段 H4 (未確定の 4)。
+方針は [chat-features-remaining-2026-10-24.md](../plan/done/chat-features-remaining-2026-10-24.md) の段 H4 (未確定の 4)。
 前の決定は [chat-media-input-2026-10-24.md](chat-media-input-2026-10-24.md) の「決めたこと (H2)」。形は 10-30 にユーザーが (c) に決めた。
 
 ## 何が困っていたか

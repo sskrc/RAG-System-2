@@ -1,7 +1,7 @@
 # 機能追加の見直しで、直さずに残したもの (2026-10-24)
 
 > **2026-10-26: 3 件とも直したので `done/` に移した。** 1 は、字幕の翻訳の既定の行を、この機械の行だけにした (管理者が割り当てた行は信じる)。2 は、生成のエンジンの PNG を変換用の利用者の ImageMagick で作り直して保存する形にした。3 は、内部トークンの付く行 (LLM 以外の全部の系統) の URL が公開のアドレスなら、設定画面が警告する。
-> 判断は [chat-features-remaining-2026-10-24.md](../../plan/open/chat-features-remaining-2026-10-24.md) の「未確定」の 2・3・6 (推奨のとおり)。方針は [open-research-priority-fixes-2026-10-26.md](../../plan/done/open-research-priority-fixes-2026-10-26.md) の段 3・4・6、直した内容は [prs/open-research-priority-fixes-2026-10-26.md](../../prs/open-research-priority-fixes-2026-10-26.md)。
+> 判断は [chat-features-remaining-2026-10-24.md](../../plan/done/chat-features-remaining-2026-10-24.md) の「未確定」の 2・3・6 (推奨のとおり)。方針は [open-research-priority-fixes-2026-10-26.md](../../plan/done/open-research-priority-fixes-2026-10-26.md) の段 3・4・6、直した内容は [prs/open-research-priority-fixes-2026-10-26.md](../../prs/open-research-priority-fixes-2026-10-26.md)。
 
 見直しの記録と直したものは [security-review-chat-features-2026-10-24.md](../../prs/security-review-chat-features-2026-10-24.md)。
 ここには、判断が要るものと、直せなかったものを置く。事実と根拠だけで、直し方は決めない。

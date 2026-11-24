@@ -1,6 +1,6 @@
 # Netron のタイトル・XSLT の取得・接頭辞付きの根の章 (47c)
 
-方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 47c。元の調査: [security-leftovers-remaining-2026-10-31.md](../research/open/security-leftovers-remaining-2026-10-31.md) の 47。前の段: [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の SE-44・SE-47・SE-48。
+方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 47c。元の調査: [security-leftovers-remaining-2026-10-31.md](../research/done/security-leftovers-remaining-2026-10-31.md) の 47。前の段: [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の SE-44・SE-47・SE-48。
 
 ## 欠陥と直し
 

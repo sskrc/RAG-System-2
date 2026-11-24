@@ -1,6 +1,9 @@
 # AI-Router のセキュリティの見直しの直し: 残り (2026-11-02)
 
-元の方針 (済んだ分): [ai-router-security-fixes-2026-11-01.md](../done/ai-router-security-fixes-2026-11-01.md)。調査: [ai-router-security-review-2026-11-01.md](../../research/done/ai-router-security-review-2026-11-01.md) と、その残り [ai-router-security-review-remaining-2026-11-02.md](../../research/open/ai-router-security-review-remaining-2026-11-02.md)。直した記録: [ai-router-security-fixes-2026-11-01.md](../../prs/ai-router-security-fixes-2026-11-01.md)。
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): 関門-1 (`cargo audit`・`pnpm audit`) と検査-1 (`ai_chat_http_allow_hosts`) は `open-docs-cleanup-2026-11-24.md` で済み (どちらも 0 件・設定が断る)。関門-2・関門-3 は AI ノード (`RAG_NODE_ROLE=ai`) の廃止で無くなった。絞り-1 は行わない (Caddy の `read_header` の既定は 1 分)。RS-5 は行わない (管理者が置くサーバーで、PID と `/proc` は分けてある)。関門-4 (見直しの再実行) は `user-actions-2026-11-24.md` の U13。
+
+
+元の方針 (済んだ分): [ai-router-security-fixes-2026-11-01.md](../done/ai-router-security-fixes-2026-11-01.md)。調査: [ai-router-security-review-2026-11-01.md](../../research/done/ai-router-security-review-2026-11-01.md) と、その残り [ai-router-security-review-remaining-2026-11-02.md](../../research/done/ai-router-security-review-remaining-2026-11-02.md)。直した記録: [ai-router-security-fixes-2026-11-01.md](../../prs/ai-router-security-fixes-2026-11-01.md)。
 
 高は見つからず、中 7 件 (RS-1〜6・28) は全部直した。ここに残るのは、**実機の道具が要るもの**と、**大きな別の段が要るもの**だけである。
 

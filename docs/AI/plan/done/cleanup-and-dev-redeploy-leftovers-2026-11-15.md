@@ -1,5 +1,8 @@
 # 掃除・確認・dev への反映の残り (2026-11-15)
 
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): D1〜D3 は 11-24 に dev へ入れた HEAD に含まれる。D4 は 11-24 に依存を変えて `rag-frontend-dev` を再起動し、画面が配られることで確かめた。C2・C3 は今の形のまま。`vendor/ai-chat-packages` は ai-chat の廃止で不要、`docs/native-stack-distribution.md` は消えてリンク切れも無い。C1 の人の目の比べと `UI_KIT_ASSETS_TOKEN` は `user-actions-2026-11-24.md` の U7・U12 へ。
+
+
 ui-kit の解体 (U4)・ai-chat と AI-Router の取り込み (v0.3.0 / v0.5.0)・死んだコードの削除のあとに、**このチャットで終わらなかったこと**。記録: [ui-kit-return-real-screen-2026-11-15.md](../../prs/ui-kit-return-real-screen-2026-11-15.md)・[ui-kit-return-u4e-2026-11-15.md](../../prs/ui-kit-return-u4e-2026-11-15.md)・[dead-code-after-ui-kit-2026-11-15.md](../../prs/dead-code-after-ui-kit-2026-11-15.md)・[index-waits-for-the-window-2026-11-15.md](../../prs/index-waits-for-the-window-2026-11-15.md)・[ai-chat-v0-3-0-adoption-2026-11-15.md](../../prs/ai-chat-v0-3-0-adoption-2026-11-15.md)・前回の dev への反映 [dev-redeploy-2026-11-15.md](../../prs/dev-redeploy-2026-11-15.md)。
 ✅ は、検証が通ってから付ける (先書き禁止)。番号の常設表は置かない。
 

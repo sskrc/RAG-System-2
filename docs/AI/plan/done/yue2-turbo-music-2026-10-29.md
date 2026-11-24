@@ -1,8 +1,8 @@
 # 音楽生成を YuE2-Turbo の API に合わせ、楽譜・手直し・カバーを通す (2026-10-29)
 
-**行わない (10-29)。** Turbo は負荷が高いので、YuE2 単体も残し、両方を別の道具として LLM に選ばせることにした (ユーザーの指示)。Turbo だけに替えるこの計画の前提が無くなった。Turbo の部分は [yue2-music-backends-2026-10-29.md](../open/yue2-music-backends-2026-10-29.md) が引き継ぐ。どの段にも手を付けていない。
+**行わない (10-29)。** Turbo は負荷が高いので、YuE2 単体も残し、両方を別の道具として LLM に選ばせることにした (ユーザーの指示)。Turbo だけに替えるこの計画の前提が無くなった。Turbo の部分は [yue2-music-backends-2026-10-29.md](../done/yue2-music-backends-2026-10-29.md) が引き継ぐ。どの段にも手を付けていない。
 
-元: [yue2-capabilities-2026-10-29.md](../../research/open/yue2-capabilities-2026-10-29.md) (research。Turbo の API は 9 節)。前の計画 [yue2-music-features-2026-10-29.md](../done/yue2-music-features-2026-10-29.md) は行わないことにし、この計画が引き継ぐ。
+元: [yue2-capabilities-2026-10-29.md](../../research/done/yue2-capabilities-2026-10-29.md) (research。Turbo の API は 9 節)。前の計画 [yue2-music-features-2026-10-29.md](../done/yue2-music-features-2026-10-29.md) は行わないことにし、この計画が引き継ぐ。
 
 ## 決めたこと (ユーザーの指示)
 

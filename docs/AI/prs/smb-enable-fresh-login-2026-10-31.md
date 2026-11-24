@@ -1,6 +1,6 @@
 # SMB の有効化に、その場で確かめたサインインを求める (46a)
 
-方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 46a。調査: [security-leftovers-remaining-2026-10-31.md](../research/open/security-leftovers-remaining-2026-10-31.md) の 46「強制ログアウトと SMB」。
+方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 46a。調査: [security-leftovers-remaining-2026-10-31.md](../research/done/security-leftovers-remaining-2026-10-31.md) の 46「強制ログアウトと SMB」。
 
 ## 欠陥
 

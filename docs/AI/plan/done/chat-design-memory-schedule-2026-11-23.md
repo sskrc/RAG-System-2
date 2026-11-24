@@ -1,6 +1,9 @@
 # チャットへのデザインの統合・送信時刻・メモリー・定期実行 (2026-11-23)
 
-事実は [chat-design-memory-schedule-2026-11-23.md](../../research/open/chat-design-memory-schedule-2026-11-23.md) (research)。元のデザインの頁は [design-workspace-2026-11-23.md](../done/design-workspace-2026-11-23.md) (plan、済み)。
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): Z の残り (コメントと版・デザインシステム・印刷を本物のモデルで) は利用者の操作なので `user-actions-2026-11-24.md` の U5 へ。ほかの段は済み。
+
+
+事実は [chat-design-memory-schedule-2026-11-23.md](../../research/done/chat-design-memory-schedule-2026-11-23.md) (research)。元のデザインの頁は [design-workspace-2026-11-23.md](../done/design-workspace-2026-11-23.md) (plan、済み)。
 
 ## 決めたこと
 

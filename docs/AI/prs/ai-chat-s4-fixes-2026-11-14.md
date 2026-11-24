@@ -2,7 +2,7 @@
 
 調査は [ai-chat-dev-s4-findings-2026-11-14.md](../research/done/ai-chat-dev-s4-findings-2026-11-14.md) (チャットサーバーへつなぎ替えたチャットを dev の実機で確かめた記録 [ai-chat-dev-s4-2026-11-14.md](ai-chat-dev-s4-2026-11-14.md) から出た 5 つと軽いもの)、前の段は [ai-chat-turns-s3-2026-11-13.md](ai-chat-turns-s3-2026-11-13.md) です。仕事の一覧と進みは [ai-chat-s4-fixes-2026-11-14.md](../plan/done/ai-chat-s4-fixes-2026-11-14.md)。互換・旧名・移行のコードは書いていません (利用者の方針、2026-11-13)。
 
-**ai-chat の側の不具合 (調査の 1 と 4、`media_transcript` の理由、`run_code` の説明) は別の子が ai-chat で直しています**。残りは [ai-chat-dev-s4-findings-remaining-2026-11-14.md](../research/open/ai-chat-dev-s4-findings-remaining-2026-11-14.md) に分けました。dev のコンテナには触っていません (反映は親が指示する)。
+**ai-chat の側の不具合 (調査の 1 と 4、`media_transcript` の理由、`run_code` の説明) は別の子が ai-chat で直しています**。残りは [ai-chat-dev-s4-findings-remaining-2026-11-14.md](../research/done/ai-chat-dev-s4-findings-remaining-2026-11-14.md) に分けました。dev のコンテナには触っていません (反映は親が指示する)。
 
 | # | 不具合 | 直し |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
 # 通話の画面を全二重の音声対話につなぐ (2026-11-21)
 
-方針: [voice-call-dialogue-2026-11-21.md](../plan/done/voice-call-dialogue-2026-11-21.md)。残り: [voice-call-dialogue-remaining-2026-11-21.md](../plan/open/voice-call-dialogue-remaining-2026-11-21.md)。AI-Router 側は `dialogue-haru-2026-11-21.md` と `haru-server.md` (向こうのリポジトリの `docs/`)。モデルを動かすバックエンドは `sskrc/haru-server`。
+方針: [voice-call-dialogue-2026-11-21.md](../plan/done/voice-call-dialogue-2026-11-21.md)。残り: [voice-call-dialogue-remaining-2026-11-21.md](../plan/done/voice-call-dialogue-remaining-2026-11-21.md)。AI-Router 側は `dialogue-haru-2026-11-21.md` と `haru-server.md` (向こうのリポジトリの `docs/`)。モデルを動かすバックエンドは `sskrc/haru-server`。
 
 利用者の言葉: 「Haru-4B を対話モードでは使いたい」。
 
@@ -36,4 +36,4 @@ AI-Router が `dialogue` の種類を出すとき、チャットの通話の画�
 
 ## 行っていないこと
 
-[remaining](../plan/open/voice-call-dialogue-remaining-2026-11-21.md) のとおり。実機 (マイク・Web Audio の実際の音・Firefox の 24 kHz の MediaStream) は確かめていない。`other_name` は渡さない。AI-Router の版の固定は親が行う (`vendor/ai-router-crates/ai-router` は、このリポジトリの作業用の複製では `~/Desktop/ai-router` への symlink)。
+[remaining](../plan/done/voice-call-dialogue-remaining-2026-11-21.md) のとおり。実機 (マイク・Web Audio の実際の音・Firefox の 24 kHz の MediaStream) は確かめていない。`other_name` は渡さない。AI-Router の版の固定は親が行う (`vendor/ai-router-crates/ai-router` は、このリポジトリの作業用の複製では `~/Desktop/ai-router` への symlink)。

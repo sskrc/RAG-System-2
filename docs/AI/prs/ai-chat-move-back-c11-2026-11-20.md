@@ -1,6 +1,6 @@
 # ai-chat を戻す 段 C11: `ai-chat-base` と rag-core の重複を寄せる (2026-11-20)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の段 C11 と判断 J3。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の段 C11 と判断 J3。
 この文書は C11 のほか、同じ依頼で行った周りの作業 (仲立ちの名前・ユニットの硬さ・apply-config・番人・MCP の失敗の分類・文書) も節を分けて記す。
 
 ## 1. 重複を寄せた (J3)

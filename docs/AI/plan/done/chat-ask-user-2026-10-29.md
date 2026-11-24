@@ -5,7 +5,7 @@
 2026-10-29 に利用者が「実装して」と言い、下の「未確定」は 3 つとも案のとおりで進めた (最後の節)。
 
 段は全部済んだ。実機で確かめ切れなかった 2 つ (Anthropic の行での D10・実機の音声) は
-[chat-ask-user-remaining-2026-10-29.md](../open/chat-ask-user-remaining-2026-10-29.md) に分けた。
+[chat-ask-user-remaining-2026-10-29.md](../done/chat-ask-user-remaining-2026-10-29.md) に分けた。
 
 ## 聞きたくなる場面
 

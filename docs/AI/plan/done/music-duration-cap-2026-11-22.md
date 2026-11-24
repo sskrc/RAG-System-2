@@ -3,7 +3,7 @@
 調査: [music-duration-cap-2026-11-22.md](../../research/done/music-duration-cap-2026-11-22.md)。
 AI-Router の側の記録は向こうの `docs/AI/` の `music-duration-cap-2026-11-22.md`。
 
-段 1〜5 は済み。段 6 (dev での通し) は [music-duration-cap-remaining-2026-11-22.md](../open/music-duration-cap-remaining-2026-11-22.md) に分けた。
+段 1〜5 は済み。段 6 (dev での通し) は [music-duration-cap-remaining-2026-11-22.md](../done/music-duration-cap-remaining-2026-11-22.md) に分けた。
 
 ## 決めたこと
 
@@ -32,4 +32,4 @@ AI-Router の側の記録は向こうの `docs/AI/` の `music-duration-cap-2026
 | 3 | Release `v0.7.1` | `sskrc/ai-router` | ✅ `5b18778` |
 | 4 | `assets-dist.py pin` で `v0.7.1`・生成した型 (`MusicLength`) | RAG-System | ✅ |
 | 5 | `Reachability::music_engine`・`ChatReach` に系統の能力・道具の定義を能力から・呼ぶ前の確かめ・試験 | RAG-System `chat/harness`・`ai_chat/turns` | ✅ (`music-duration-cap-2026-11-22.md` の prs) |
-| 6 | dev で通す | dev | → [music-duration-cap-remaining-2026-11-22.md](../open/music-duration-cap-remaining-2026-11-22.md) |
+| 6 | dev で通す | dev | → [music-duration-cap-remaining-2026-11-22.md](../done/music-duration-cap-remaining-2026-11-22.md) |

@@ -1,6 +1,6 @@
 # AI-Router の仕上げ (列「後」の最後、2026-11-02)
 
-方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md)、残りは [ai-router-remaining-2026-11-02.md](../plan/open/ai-router-remaining-2026-11-02.md)。
+方針は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md)、残りは [ai-router-remaining-2026-11-02.md](../plan/done/ai-router-remaining-2026-11-02.md)。
 
 ## 1. 広いトークンに黙って戻る道を塞いだ
 
@@ -65,7 +65,7 @@
 
 ### 直さずに一覧にしたもの
 
-設計の判断や実機が要るので、直していない。まとめは [ai-router-remaining-2026-11-02.md](../plan/open/ai-router-remaining-2026-11-02.md) の「ほかの持ち越し」。
+設計の判断や実機が要るので、直していない。まとめは [ai-router-remaining-2026-11-02.md](../plan/done/ai-router-remaining-2026-11-02.md) の「ほかの持ち越し」。
 
 ## 4. 文書の整理
 

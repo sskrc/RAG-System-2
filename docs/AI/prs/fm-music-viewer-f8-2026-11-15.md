@@ -1,6 +1,6 @@
 # FM 音源ビューア F8: GME のエンジン (`gme`・`.nsf` `.nsfe` `.hes` `.spc` `.gbs` `.ay` `.sap`) (2026-11-15)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F8。雛形: [F3](fm-music-viewer-f3-2026-11-15.md)・[F3b](fm-music-viewer-f3b-2026-11-15.md) (信用しない曲を読むエンジンを足す手順)。**実装・検証まで。耳での確認は F13。写し (`~/fm-f8/`) でコミットし、push・Release・タグは作っていない。**
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F8。雛形: [F3](fm-music-viewer-f3-2026-11-15.md)・[F3b](fm-music-viewer-f3b-2026-11-15.md) (信用しない曲を読むエンジンを足す手順)。**実装・検証まで。耳での確認は F13。写し (`~/fm-f8/`) でコミットし、push・Release・タグは作っていない。**
 
 ## 決め
 

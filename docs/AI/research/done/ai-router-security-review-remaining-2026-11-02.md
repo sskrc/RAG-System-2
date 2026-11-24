@@ -1,6 +1,9 @@
 # AI-Router のセキュリティの見直し: 確かめられていない範囲 (2026-11-02)
 
-元の調査 (済んだ分): [ai-router-security-review-2026-11-01.md](../done/ai-router-security-review-2026-11-01.md)。残りの直し: [ai-router-security-fixes-remaining-2026-11-02.md](../../plan/open/ai-router-security-fixes-remaining-2026-11-02.md)。
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): 残りの直しは `ai-router-security-fixes-remaining-2026-11-02.md` で済んだか、行わないと決めた。
+
+
+元の調査 (済んだ分): [ai-router-security-review-2026-11-01.md](../done/ai-router-security-review-2026-11-01.md)。残りの直し: [ai-router-security-fixes-remaining-2026-11-02.md](../../plan/done/ai-router-security-fixes-remaining-2026-11-02.md)。
 
 調査の項目 (RS-1〜30) は、1 件を除いて直した。ここには、直していない・確かめていない事実だけを書く。
 

@@ -2,11 +2,11 @@
 
 RAG-System のチャットのハーネス (`apps/backend-rs/chat/harness/`、クレート `ai-harness`) が、ターンの中でどう動くかを書きます。モデルに聞き、ツールを走らせ、結果を返す往復 (ループ)、外部の MCP サーバーとのつなぎ、`http_request`、`todo_write`・`ask_user`・`task`・`create_simulation`、ツールの結果の形、定義を省くツール (`tool_search`) です。ハーネスはバックエンド (`fs`) の中のライブラリで、ファイルの道具・保存・認証はバックエンドが `ports` と `host_tools` の trait で渡します (`apps/backend-rs/src/ai_chat/turns/`)。ターンの流れと、ファイルの道具・写真検索・添付は [AI_Chat.md](AI_Chat.md) です。
 
-> **この文書の来歴。** 2026-11-15 に別のチャットサーバー (ai-chat) の `docs/chat-harness.md` として AI-Router の `AI_Chat.md` から移され、2026-11-20 のチャットの戻し ([ai-chat-move-back-2026-11-20.md](AI/plan/open/ai-chat-move-back-2026-11-20.md)) で RAG-System の `docs/` に写して直しました (LC-10、[ai-chat-move-back-c11-2026-11-20.md](AI/prs/ai-chat-move-back-c11-2026-11-20.md))。
+> **この文書の来歴。** 2026-11-15 に別のチャットサーバー (ai-chat) の `docs/chat-harness.md` として AI-Router の `AI_Chat.md` から移され、2026-11-20 のチャットの戻し ([ai-chat-move-back-2026-11-20.md](AI/plan/done/ai-chat-move-back-2026-11-20.md)) で RAG-System の `docs/` に写して直しました (LC-10、[ai-chat-move-back-c11-2026-11-20.md](AI/prs/ai-chat-move-back-c11-2026-11-20.md))。
 >
 > - 設定は、RAG-System の設定の行 (`apps/backend-rs/core/src/settings.rs` の `ai_chat_*`。環境変数は `AI_CHAT_*`、設定の画面とインストーラの設定にも出る) の名前に直し、**名前・既定値・上限の数字は `settings.rs` と `chat/harness/src/` の定数に当たって確かめました** (`[harness]`・`[turns]`・`ai-chat.toml` はもうありません)。確かめた数字: 同時のターン 16・1 人 3、読み取りの並列 4 (上限 16)、子の並列 4 (上限 8)・子のステップ 12、ステップ 40、`todo_write` 30 件、`create_simulation` 200 KB、`http_request` の見出し 20・本文 256 KB・応答 1 MB・リダイレクト 5 回、ツール結果の切り詰め 24,000 / 4,000 字、MCP の `ping` 10 秒・メディア 32 MiB・uid の束 3,110,000 から 1024、MCP の設定の既定 (キャッシュ 60・タイムアウト 20・つなぎっぱなし 300 秒)。確かめていないもの: `http_request` の応答の本文 16,000 字、`ask_user` の各上限 (20 字・6 個・2,000 字)、画像 8 件、`agent_max_steps` の 0 以下が無制限になること。文の中身 (振る舞い) までは、1 文ずつ試験と突き合わせてはいません。食い違いを見つけたら、コードが正です。
 > - AI-Router から見ると、ここに書いたものは何もありません。AI-Router は互換 API で LLM の行を渡すだけで、ハーネスを持ちません。
-> - 呼び手のツールの取り決め (ai-chat の `chat-protocol.md`: トークン・`POST /v1/turns`・`/v1/capabilities`) は写していません。別のサーバーとの間の取り決めで、いまは同じプロセスの中の呼び出し (`ports`・`host_tools`) です (理由は [ai-chat-leftovers-2026-11-20.md](AI/plan/open/ai-chat-leftovers-2026-11-20.md) の LC-10)。
+> - 呼び手のツールの取り決め (ai-chat の `chat-protocol.md`: トークン・`POST /v1/turns`・`/v1/capabilities`) は写していません。別のサーバーとの間の取り決めで、いまは同じプロセスの中の呼び出し (`ports`・`host_tools`) です (理由は [ai-chat-leftovers-2026-11-20.md](AI/plan/done/ai-chat-leftovers-2026-11-20.md) の LC-10)。
 
 ## 実行フロー
 

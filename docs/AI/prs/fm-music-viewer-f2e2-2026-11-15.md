@@ -1,7 +1,7 @@
 # FM 音源ビューア F2e-2: PMD の欠け (PPS・P86・PPZ8・外部音色) (2026-11-15)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/open/fm-music-viewer-2026-11-14.md) の F2e の行 (「PMD の欠けのパッチ」)。前の段: [F2e-1](fm-music-viewer-f2e1-2026-11-14.md) (チップの比較)・[F2e-3](fm-music-viewer-f2e3-2026-11-15.md) (ymfm の核)・[F2d](fm-music-viewer-f2d-2026-11-14.md) (付属ファイル)。
-**事実 (何が実際に欠けているか・出典・ライセンスの表) は研究の文書 [fm-pmd-pcm-gaps-2026-11-15.md](../research/open/fm-pmd-pcm-gaps-2026-11-15.md)。** この文書は「何を調べ、何を直し、何を決めず親に返したか」。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F2e の行 (「PMD の欠けのパッチ」)。前の段: [F2e-1](fm-music-viewer-f2e1-2026-11-14.md) (チップの比較)・[F2e-3](fm-music-viewer-f2e3-2026-11-15.md) (ymfm の核)・[F2d](fm-music-viewer-f2d-2026-11-14.md) (付属ファイル)。
+**事実 (何が実際に欠けているか・出典・ライセンスの表) は研究の文書 [fm-pmd-pcm-gaps-2026-11-15.md](../research/done/fm-pmd-pcm-gaps-2026-11-15.md)。** この文書は「何を調べ、何を直し、何を決めず親に返したか」。
 進捗表の ✅ は付けていません (親が付ける)。Release・タグ・push はしていません。**耳では聞いていません** (聴き取りは F13)。
 
 ## 結論 (最初に)

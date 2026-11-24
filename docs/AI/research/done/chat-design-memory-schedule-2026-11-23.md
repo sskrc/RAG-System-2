@@ -1,7 +1,10 @@
 # チャットへのデザインの統合・定期実行・メモリー・送信時刻: いまあるもの (2026-11-23)
 
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): 方針の段は済み。本物のモデルでの残りは `user-actions-2026-11-24.md` の U5。
+
+
 利用者の依頼 (2026-11-23): 「デザインは別枠にしないでほしい。Chat と完全に統合してほしい。また定期実行機能。ユーザーごとのメモリー機能。DeepSeek のハーネスのように、送信したときに現在の時刻などもプロンプトに入れる機能が欲しい」。
-この文書は事実だけを書く。どう作るかは [chat-design-memory-schedule-2026-11-23.md](../../plan/open/chat-design-memory-schedule-2026-11-23.md) (plan)。
+この文書は事実だけを書く。どう作るかは [chat-design-memory-schedule-2026-11-23.md](../../plan/done/chat-design-memory-schedule-2026-11-23.md) (plan)。
 
 調べた日の main は `edd37af1` (dev・demo にも入っている)。
 

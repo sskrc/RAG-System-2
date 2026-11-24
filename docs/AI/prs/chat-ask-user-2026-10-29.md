@@ -2,7 +2,7 @@
 
 方針は [chat-ask-user-2026-10-29.md (plan)](../plan/done/chat-ask-user-2026-10-29.md)、事実は
 [chat-ask-user-2026-10-29.md (research)](../research/done/chat-ask-user-2026-10-29.md)。
-残り (Anthropic の行での確認・実機の音声) は [chat-ask-user-remaining-2026-10-29.md](../plan/open/chat-ask-user-remaining-2026-10-29.md)。
+残り (Anthropic の行での確認・実機の音声) は [chat-ask-user-remaining-2026-10-29.md](../plan/done/chat-ask-user-remaining-2026-10-29.md)。
 
 ## 何が変わったか
 

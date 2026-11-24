@@ -1,6 +1,6 @@
 # C13b: gVisor の版の固定・画面のビルドの失敗で止まる・stdio の MCP の実機 (2026-11-21)
 
-C13 ([ai-chat-move-back-c13-2026-11-21.md](ai-chat-move-back-c13-2026-11-21.md)) で残った 3 つ。方針は [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の C13b、元の事実は [gvisor-20261116-in-lxd-2026-11-21.md](../research/done/gvisor-20261116-in-lxd-2026-11-21.md)。
+C13 ([ai-chat-move-back-c13-2026-11-21.md](ai-chat-move-back-c13-2026-11-21.md)) で残った 3 つ。方針は [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の C13b、元の事実は [gvisor-20261116-in-lxd-2026-11-21.md](../research/done/gvisor-20261116-in-lxd-2026-11-21.md)。
 
 ## 1. gVisor を 20261109 に固定
 

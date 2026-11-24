@@ -4,7 +4,7 @@
 元の調査は [ai-router-current-state-2026-11-01.md](../../research/done/ai-router-current-state-2026-11-01.md)。
 形は [sonnet-session-prompts-2026-10-30.md](../done/sonnet-session-prompts-2026-10-30.md) に合わせた。
 
-**2026-11-02 に `done/` へ移した** (方針と同じ扱い)。タスクの大半 (D2 を除く全部) は済んでいる。D2 の手順は、今のツリーのパスで書き直して、[ai-router-remaining-2026-11-02.md](../open/ai-router-remaining-2026-11-02.md) の「D2 の手順」に移した。下の「タスク D2」は元の短い形で、実行するときは移した手順を使う。
+**2026-11-02 に `done/` へ移した** (方針と同じ扱い)。タスクの大半 (D2 を除く全部) は済んでいる。D2 の手順は、今のツリーのパスで書き直して、[ai-router-remaining-2026-11-02.md](../done/ai-router-remaining-2026-11-02.md) の「D2 の手順」に移した。下の「タスク D2」は元の短い形で、実行するときは移した手順を使う。
 
 ## 使い方
 

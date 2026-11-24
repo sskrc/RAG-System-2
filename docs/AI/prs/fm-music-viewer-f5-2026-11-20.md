@@ -1,6 +1,6 @@
 # FM 音源ビューア F5: 記録のエンジン (`vgm`・`.vgm` `.vgz` `.s98` `.gym` `.dro`) (2026-11-20)
 
-方針: [fm-music-viewer-remaining-2026-11-15.md](../plan/open/fm-music-viewer-remaining-2026-11-15.md) の F5 と「決め」(libvgm は使わない・自前のプレイヤー・ファイルに許諾の表示があるコアだけ・表示が無いチップは「未対応」)。事実: [research](../research/open/fm-music-viewer-2026-11-14.md)・[チップの核の選び](../plan/done/fm-chip-core-choice-2026-11-15.md)。雛形: [F8](fm-music-viewer-f8-2026-11-15.md) (GME)・[F14c](fm-music-viewer-f14c-2026-11-15.md) (ymfm のチップだけの WASM)。**実装・検証まで。耳での確認は F13。写し (`~/fm-f5c/`) でコミットし、push・Release・タグは作っていない。**
+方針: [fm-music-viewer-remaining-2026-11-15.md](../plan/done/fm-music-viewer-remaining-2026-11-15.md) の F5 と「決め」(libvgm は使わない・自前のプレイヤー・ファイルに許諾の表示があるコアだけ・表示が無いチップは「未対応」)。事実: [research](../research/done/fm-music-viewer-2026-11-14.md)・[チップの核の選び](../plan/done/fm-chip-core-choice-2026-11-15.md)。雛形: [F8](fm-music-viewer-f8-2026-11-15.md) (GME)・[F14c](fm-music-viewer-f14c-2026-11-15.md) (ymfm のチップだけの WASM)。**実装・検証まで。耳での確認は F13。写し (`~/fm-f5c/`) でコミットし、push・Release・タグは作っていない。**
 
 ## 1. 使うコアの許諾の表示 (原文を取り直した)
 

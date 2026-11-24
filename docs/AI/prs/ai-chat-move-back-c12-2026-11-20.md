@@ -1,6 +1,6 @@
 # ai-chat を戻す 段 C12: 文書 (2026-11-20)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の段 C12 と判断 J15。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の段 C12 と判断 J15。
 
 ## 変えたこと
 
@@ -9,7 +9,7 @@
 - `docs/ai-features.md`: 冒頭・分担の表・「チャットサーバーへの接続」の節 (`AI_CHAT_URL` ほか) を消し、AI チャットの節を直した。`ai-chat-assets.manifest.json` へのリンクを外した。
 - `docs/setup.md`: 「チャットサーバーにつなぐ」を「チャットとコードの実行」に替えた。設定の一覧・manifest の記述・`constants.json` の説明を直した。
 - `docs/architecture.md`・`docs/assets-distribution.md`・`README.md`: ai-chat の行・図・`@sskrc/chat-*` の記述を外した。
-- ai-chat の残り (J15): 6 件の plan を読み、戻した先で要るものを [ai-chat-leftovers-2026-11-20.md](../plan/open/ai-chat-leftovers-2026-11-20.md) (LC-1〜LC-11) にした。research の `generated-files-model-result-2026-11-16.md` は写して `research/open/` に置いた。ai-chat の側は、全部の先頭に「行わない」と書いて `plan/done/`・`research/done/` へ移し (コミット `1e2797b`)、push した。アーカイブ・Release・コンテナの撤去はしていない (C14)。
+- ai-chat の残り (J15): 6 件の plan を読み、戻した先で要るものを [ai-chat-leftovers-2026-11-20.md](../plan/done/ai-chat-leftovers-2026-11-20.md) (LC-1〜LC-11) にした。research の `generated-files-model-result-2026-11-16.md` は写して `research/open/` に置いた。ai-chat の側は、全部の先頭に「行わない」と書いて `plan/done/`・`research/done/` へ移し (コミット `1e2797b`)、push した。アーカイブ・Release・コンテナの撤去はしていない (C14)。
 
 ## 検証
 

@@ -1,6 +1,9 @@
 # 設計の監査の残り: AR-107 の使われない pub (2026-11-15)
 
-元 (済んだ分): [architecture-review-leftovers-2026-10-30.md](../done/architecture-review-leftovers-2026-10-30.md)。調査: [architecture-review-remaining-2026-11-15.md](../../research/open/architecture-review-remaining-2026-11-15.md) と、事実の一覧 [dead-pub-items-2026-10-30.md](../../research/open/dead-pub-items-2026-10-30.md) (17 件)。
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): AR-107 は行わない。11-24 の数は 31 件で、試験だけが使うものと作りかけの口が混ざる。今の「CI で警告として出す」形が正しい。スキャンは `vendor/` の取り込みのあと組めなくなっていたので直した (`open-docs-cleanup-2026-11-24.md`)。
+
+
+元 (済んだ分): [architecture-review-leftovers-2026-10-30.md](../done/architecture-review-leftovers-2026-10-30.md)。調査: [architecture-review-remaining-2026-11-15.md](../../research/done/architecture-review-remaining-2026-11-15.md) と、事実の一覧 [dead-pub-items-2026-10-30.md](../../research/done/dead-pub-items-2026-10-30.md) (17 件)。
 
 14 項目のうち 13 は済み (AR-8・AR-110 は行わない)。残るのは AR-107 の「CI が使われない pub を見ていない」の、**指摘を 0 件にして CI の `continue-on-error: true` を外す**ことだけ。✅ は検証が通ってから付ける。
 

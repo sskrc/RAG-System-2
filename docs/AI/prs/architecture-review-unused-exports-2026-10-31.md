@@ -28,4 +28,4 @@
 
 ## 残ったこと
 
-なし。AR-107 の pub の死蔵 (17 件) は別の判断待ちで、この段とは別 ([dead-pub-items-2026-10-30.md](../research/open/dead-pub-items-2026-10-30.md))。
+なし。AR-107 の pub の死蔵 (17 件) は別の判断待ちで、この段とは別 ([dead-pub-items-2026-10-30.md](../research/done/dead-pub-items-2026-10-30.md))。

@@ -19,5 +19,5 @@
 
 ## 残ったこと
 
-- 17 件の使われない pub (fs クレート)。[dead-pub-items-2026-10-30.md](../research/open/dead-pub-items-2026-10-30.md) に一覧を書いた。0 件にして、`continue-on-error` を外す。AR-116 (ファイルの中でしか使わない export) とは別の話 (向こうはフロント)。
+- 17 件の使われない pub (fs クレート)。[dead-pub-items-2026-10-30.md](../research/done/dead-pub-items-2026-10-30.md) に一覧を書いた。0 件にして、`continue-on-error` を外す。AR-116 (ファイルの中でしか使わない export) とは別の話 (向こうはフロント)。
 - rag-core (`core/`) の `pub` は、このスクリプトが絞らない。core の死蔵は見ていない。

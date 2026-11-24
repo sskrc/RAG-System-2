@@ -1,6 +1,6 @@
 # FM 音源ビューア F11: 音色ファイル `.opm` `.tfi` `.dmp` `.y12` の表示 (2026-11-20)
 
-方針: [fm-music-viewer-remaining-2026-11-15.md](../plan/open/fm-music-viewer-remaining-2026-11-15.md) の F11。雛形: [F14a](fm-music-viewer-f14a-2026-11-15.md) (`.syx` の音色ビューア)。
+方針: [fm-music-viewer-remaining-2026-11-15.md](../plan/done/fm-music-viewer-remaining-2026-11-15.md) の F11。雛形: [F14a](fm-music-viewer-f14a-2026-11-15.md) (`.syx` の音色ビューア)。
 **実装・検証まで。耳での確認は要らない (鳴らさない)。実ブラウザでの目視は行っていない (jsdom の描画の試験まで)。コミットは写し (`~/fm-f11`) でして push していない。**
 
 ## 決め

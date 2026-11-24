@@ -1,5 +1,8 @@
 # ai-chat の方針の残りのうち、戻した先で要るもの (2026-11-20)
 
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): LC-2 はコードで確かめた (ターンの道具の結果は `transcript_append` に入り、次のターンに渡る)。LC-3〜LC-8 は行わない (今の形が正しい。束の概念は無い)。LC-1・LC-9・LC-11 と `UI_KIT_ASSETS_TOKEN` は利用者の操作なので `user-actions-2026-11-24.md` の U6・U12・U13 へ。
+
+
 元: [ai-chat-move-back-2026-11-20.md](ai-chat-move-back-2026-11-20.md) の判断 J15。ai-chat のリポジトリの `docs/AI/plan/open/` の 6 件と `research/open/` の 1 件を読み、戻した先 (このリポジトリ) で要るものだけを写した。ai-chat の側は、各文書の先頭に「行わない (廃止)」と書いて `done/` へ移した。
 
 ✅ は、直して検証が通ってから付ける (先書きしない)。コードの場所は戻した先のもの (`apps/backend-rs/src/ai_chat/turns/`・`apps/backend-rs/chat/harness/`・`apps/frontend-web/src/chat/`)。
@@ -8,7 +11,7 @@
 
 | 番号 | 内容 (ai-chat の何から) | 先に要る | 状態 |
 | --- | --- | --- | --- |
-| LC-1 | **失敗した会話の確認と実機での見直し** (G0)。`ai_chat_messages.tool_trace` と、モデルへ送った `messages` を 1〜2 本取り、[generated-files-model-result-2026-11-16.md](../../research/open/generated-files-model-result-2026-11-16.md) の見立て (結果の文・画像が見えない・途中の失敗・`chat:<id>` を見失う) のどれに当たったかを調査に追記する。実機で曲と画像を作らせて、繰り返しが減ったかを見る | dev (C13) | ☐ |
+| LC-1 | **失敗した会話の確認と実機での見直し** (G0)。`ai_chat_messages.tool_trace` と、モデルへ送った `messages` を 1〜2 本取り、[generated-files-model-result-2026-11-16.md](../../research/done/generated-files-model-result-2026-11-16.md) の見立て (結果の文・画像が見えない・途中の失敗・`chat:<id>` を見失う) のどれに当たったかを調査に追記する。実機で曲と画像を作らせて、繰り返しが減ったかを見る | dev (C13) | ☐ |
 | LC-2 | **前のターンの道具の結果 (`role: tool`) が次のターンの `messages` に入るか** (G7)。いまは同じプロセスで、各ターンの `transcript_append` を `transcript` に保存して足す作りなので、コードで確かめるだけで足りるはず。入っていなければ直す | なし | ☐ |
 | LC-3 | **本文の `![](chat:<id>)`・`[名前](chat:<id>)` を添付の URL に置き換える** (G8)。`id` は英数・`-`・`_` だけ、置き換えたあとの URL は `isChatImageSrc` を通るものだけ (SC-52・SC-53。読み込みの方針は広げない)。サニタイズより前の段で行い、`chat:` のままの `href`・`src` は今までどおり落とす。会話の URL は C5 で `/ai/chat/sessions/:session_id/attachments/:id` になったので、会話 id を取る `attachmentUrl` を使う。LC-1 で `chat:<id>` を本文に書いて困る会話が見つからなければ、行わないと決めて `done/` へ | LC-1 | ☐ |
 | LC-4 | **動画・音楽・3D の待ちの間、同じトークンの他の会話も待たされる** (NB-1)。AI-Router はジョブを待ちの間も `concurrency` に数える (`429 too_many_running`) ので、呼び出しの場所 (`places`) をジョブが終わるまで持つ。直すなら、長いジョブだけ別に数える。C8 で `services/router_jobs.rs` に 1 本化したので、その作りで同じことが起きるかを見てから決める。確認のカードの `caution` に「作る間、同じトークンの他の会話も待たされることがあります」と書く手当ては済み | なし (設計の判断が先) | ☐ |

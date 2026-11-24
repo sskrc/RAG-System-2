@@ -1,4 +1,7 @@
-> ai-chat のリポジトリの同名の調査の写し (2026-11-20 に ai-chat の廃止で移した。事実は書いたときのまま)。文中の `apps/backend-rs/server/src/turns/media.rs` は、いまは `apps/backend-rs/src/ai_chat/turns/media.rs`。直し方の方針は [ai-chat-leftovers-2026-11-20.md](../../plan/open/ai-chat-leftovers-2026-11-20.md) の G の行。
+> ai-chat のリポジトリの同名の調査の写し (2026-11-20 に ai-chat の廃止で移した。事実は書いたときのまま)。文中の `apps/backend-rs/server/src/turns/media.rs` は、いまは `apps/backend-rs/src/ai_chat/turns/media.rs`。直し方の方針は [ai-chat-leftovers-2026-11-20.md](../../plan/done/ai-chat-leftovers-2026-11-20.md) の G の行。
+
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): 事実 1・4 と `files_note` は直った (`turns/media.rs`・`turns/run.rs`)。残りの LC は `ai-chat-leftovers-2026-11-20.md` で閉じ、実機は `user-actions-2026-11-24.md` の U6。
+
 
 # サーバー自身の道具が作ったファイルが、モデルに「画面に出ている」と伝わらない (2026-11-16)
 

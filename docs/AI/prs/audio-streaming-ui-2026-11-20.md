@@ -1,6 +1,6 @@
 # 音声のストリーミング 段 C10 (2026-11-20)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の判断 J13 と段 C10。AI-Router 側: `audio-streaming-client-2026-11-20.md` (client の `speech_stream`・`transcribe_stream`)。前の段: [wait-status-display-2026-11-20.md](wait-status-display-2026-11-20.md)。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の判断 J13 と段 C10。AI-Router 側: `audio-streaming-client-2026-11-20.md` (client の `speech_stream`・`transcribe_stream`)。前の段: [wait-status-display-2026-11-20.md](wait-status-display-2026-11-20.md)。
 
 ## 読み上げ (サーバー → 画面へ、届いた順に鳴らす)
 

@@ -1,6 +1,6 @@
 # FM 音源ビューア F0: ビルドの足場と CSP の実測 (2026-11-14)
 
-方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F0 (★)。調査: [fm-music-viewer-2026-11-14.md](../research/open/fm-music-viewer-2026-11-14.md)。
+方針: [fm-music-viewer-2026-11-14.md](../plan/done/fm-music-viewer-2026-11-14.md) の F0 (★)。調査: [fm-music-viewer-2026-11-14.md](../research/done/fm-music-viewer-2026-11-14.md)。
 手順の本体は利用者向けの `docs/fm-audio.md`。この文書は「何をしたか・何が決まったか・何が残ったか」の記録です。**Release は切っていません** (利用者の決め。方針の §10)。方針の進捗表の F0 の ✅ は付けていません (レビューのあとで親が付ける)。
 
 ## やったこと

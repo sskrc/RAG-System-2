@@ -1,6 +1,6 @@
 # dev の実機で見つかった、チャットの不具合 (S4 の調査、2026-11-14)
 
-[ai-chat-dev-s4-2026-11-14.md](../../prs/ai-chat-dev-s4-2026-11-14.md) (チャットサーバーへつなぎ替えたチャットを dev の実機で確かめた記録) で見つけた不具合です。このうち RAG-System の側のもの (2・3・5 と軽いもの) は [ai-chat-s4-fixes-2026-11-14.md](../../prs/ai-chat-s4-fixes-2026-11-14.md) で直しました。ai-chat の側 (1・4 と、軽いものの ai-chat の持ち分) は [ai-chat-dev-s4-findings-remaining-2026-11-14.md](../open/ai-chat-dev-s4-findings-remaining-2026-11-14.md) に分けました。確かめた構成は、`rag-system-dev` (`59f93018`)・`ai-chat-dev` (ai-chat `0083401`)・`ai-router-dev` (0.3.0) で、モデルは `dev-qwen3` (`qwen3:1.7b`)、利用者は無認証の dev の uid 1000 です。項目の (a)〜(j) は、その記録の節です。
+[ai-chat-dev-s4-2026-11-14.md](../../prs/ai-chat-dev-s4-2026-11-14.md) (チャットサーバーへつなぎ替えたチャットを dev の実機で確かめた記録) で見つけた不具合です。このうち RAG-System の側のもの (2・3・5 と軽いもの) は [ai-chat-s4-fixes-2026-11-14.md](../../prs/ai-chat-s4-fixes-2026-11-14.md) で直しました。ai-chat の側 (1・4 と、軽いものの ai-chat の持ち分) は [ai-chat-dev-s4-findings-remaining-2026-11-14.md](../done/ai-chat-dev-s4-findings-remaining-2026-11-14.md) に分けました。確かめた構成は、`rag-system-dev` (`59f93018`)・`ai-chat-dev` (ai-chat `0083401`)・`ai-router-dev` (0.3.0) で、モデルは `dev-qwen3` (`qwen3:1.7b`)、利用者は無認証の dev の uid 1000 です。項目の (a)〜(j) は、その記録の節です。
 
 重さの順は 1・3・2・4・5 です。1 と 3 が入るまで、dev のチャットは利用者が試せる形になっていません。1 と 4 は ai-chat (`sskrc/ai-chat`) の側で、そちらの `docs/AI/research/open/host-read-cards-s4-2026-11-14.md` に同じ事実を書きました。
 

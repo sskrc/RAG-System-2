@@ -1,6 +1,6 @@
 # FM 音源ビューア F10: Furnace のエンジン (`furnace`・`.fur` `.dmf`) (2026-11-20)
 
-方針: [fm-music-viewer-remaining-2026-11-15.md](../plan/open/fm-music-viewer-remaining-2026-11-15.md) の F10。調査: [fm-furnace-feasibility-2026-11-20.md](../research/done/fm-furnace-feasibility-2026-11-20.md) (abort の原因と、pthread 無しで PCM が出ること)。雛形: [F8](fm-music-viewer-f8-2026-11-15.md) (GME)・[F3](fm-music-viewer-f3-2026-11-15.md)。
+方針: [fm-music-viewer-remaining-2026-11-15.md](../plan/done/fm-music-viewer-remaining-2026-11-15.md) の F10。調査: [fm-furnace-feasibility-2026-11-20.md](../research/done/fm-furnace-feasibility-2026-11-20.md) (abort の原因と、pthread 無しで PCM が出ること)。雛形: [F8](fm-music-viewer-f8-2026-11-15.md) (GME)・[F3](fm-music-viewer-f3-2026-11-15.md)。
 **実装・検証まで。耳での確認は F13 (耳では聞いていない)。実ブラウザでの目視はしていない。コミットは写し (`~/fm-f11`) でして push していない。**
 
 ## 決め

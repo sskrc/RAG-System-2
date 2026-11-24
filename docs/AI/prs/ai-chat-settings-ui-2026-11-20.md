@@ -1,6 +1,6 @@
 # ai-chat を戻す 段 C4: チャットの設定画面 (2026-11-20)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の判断 J6 と段 C4。設定の形は [ai-chat-move-back-c2-2026-11-20.md](ai-chat-move-back-c2-2026-11-20.md)。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の判断 J6 と段 C4。設定の形は [ai-chat-move-back-c2-2026-11-20.md](ai-chat-move-back-c2-2026-11-20.md)。
 
 ## 変えたこと
 

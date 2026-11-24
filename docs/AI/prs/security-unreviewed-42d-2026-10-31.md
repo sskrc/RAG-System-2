@@ -1,7 +1,7 @@
 # WebDAV の Basic のサインインの名前の食い違い (42d)
 
 方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 42d。
-調査: [security-leftovers-remaining-2026-10-31.md](../research/open/security-leftovers-remaining-2026-10-31.md) の 42。
+調査: [security-leftovers-remaining-2026-10-31.md](../research/done/security-leftovers-remaining-2026-10-31.md) の 42。
 前提の直し: [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の SE-12・SE-13。
 
 ## 読んだこと

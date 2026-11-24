@@ -1,6 +1,6 @@
 # AI チャットと AI サービスの機能追加の方針 (2026-10-22、10-23 に更新)
 
-> **2026-10-24 に分けた。** この文書は実装済みの設計で、進捗表の T0〜Y1 は T5・G3・Z を除いて ✅ になっている (実装の記録は `prs/` の各文書)。済んでいない 3 段 — T5 (思考の実機の確認)・G3 (リアルタイムの会話。実機の測定の結果しだい)・Z (各束の実機確認の追記と、声と音・翻訳と生成の束のセキュリティの見直し) — と、ユーザーの判断待ちの 6 件は、[chat-features-remaining-2026-10-24.md](../open/chat-features-remaining-2026-10-24.md) に移した。コードのコメントがこの文書の名前で指しているのは、ここに書かれた設計である。
+> **2026-10-24 に分けた。** この文書は実装済みの設計で、進捗表の T0〜Y1 は T5・G3・Z を除いて ✅ になっている (実装の記録は `prs/` の各文書)。済んでいない 3 段 — T5 (思考の実機の確認)・G3 (リアルタイムの会話。実機の測定の結果しだい)・Z (各束の実機確認の追記と、声と音・翻訳と生成の束のセキュリティの見直し) — と、ユーザーの判断待ちの 6 件は、[chat-features-remaining-2026-10-24.md](../done/chat-features-remaining-2026-10-24.md) に移した。コードのコメントがこの文書の名前で指しているのは、ここに書かれた設計である。
 
 2 つの方針を 1 つにまとめ、いまのコードに合わせて書き直した。
 
@@ -716,7 +716,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **T3** | バックエンド: `ChatRequest.thinking`、`LlmClient::with_thinking` と `ThinkingMode` の解決、4 通りの送り方、Anthropic の `display`・温度を送らない・`disabled`/`between_tools`・署名の往復 (`wire_blocks`)、断られたときの再送、題名づけは `Off`、サブエージェントは親に従う、`measure` も同じ解決を通す。模擬のサーバーで本体を捕まえる試験 (対応しない行には指定が無い・OFF・ON と深さ・`always`・断られて外して再送・Anthropic の往復で署名が返る) | ✅ (2026-10-23、chat-thinking-backend-2026-10-23.md。ターンの中の切り詰めは今のコードに無い) |
 | **T4** | フロント: W の行に「思考」(自動・切り替えられる・常に思考・対応しない)、「思考の深さ」(既定・low・medium・high)、OpenAI 互換の行だけ「送り方」。入力欄の ON/OFF の切り替え (`aria-pressed`・`aria-label`+`title`、`localStorage` の `aiChat.thinking`、`toggle` の行だけ出す)。要求と承認の続きの要求に値を付ける。日本語・英語の文言。`controlNames` の試験 | ✅ (2026-10-24、入力欄は chat-thinking-switch-composer-2026-10-24.md、行の欄は ai-backends-settings-2026-10-24.md) |
 | **T6** | (10-24) 利用者が選べる深さ: 行の `thinking_levels`・`ChatRequest.thinking_level`・`resolve` の `pick_level`・`/ai/status` の一覧・入力欄の深さの選択・管理者の行の「利用者が選べる深さ」。試験 (解析・許可外・OFF・3 系統の本体・サブエージェント・状態の一覧・フロントの選択と保存・e2e `thinking-depth-is-sent`) | ✅ (2026-10-24、chat-thinking-depth-choice-2026-10-24.md) |
-| **T5** | dev の実機: gemma4:e4b で ON/OFF を切り替え、思考の表示が出る・出ないこと。対応しない行で切り替えが出ないこと。llama-server の行。管理者が深さを変えて、送った本体が変わること。[device-verification-pending-2026-10-13.md](../../research/done/device-verification-pending-2026-10-13.md) に書く | 残りの文書へ移した ([chat-features-remaining-2026-10-24.md](../open/chat-features-remaining-2026-10-24.md) の T5) |
+| **T5** | dev の実機: gemma4:e4b で ON/OFF を切り替え、思考の表示が出る・出ないこと。対応しない行で切り替えが出ないこと。llama-server の行。管理者が深さを変えて、送った本体が変わること。[device-verification-pending-2026-10-13.md](../../research/done/device-verification-pending-2026-10-13.md) に書く | 残りの文書へ移した ([chat-features-remaining-2026-10-24.md](../done/chat-features-remaining-2026-10-24.md) の T5) |
 | **A0** | 実測: dev で長い会話 (思考と大きなツール結果、`write_file` の確認待ちを含む) を作り、開く応答の大きさ・フロントのヒープ・スマホ相当 (CPU/メモリを絞った headless) を測り、research に書く | ✅ |
 | **A1** | バックエンド: `thinking_chars`・`thinking_tail` の列、開く応答の切り詰め、ページ分け (`before`)、`details` の API。確認待ちが本文を持たないフロントで承認できる試験 | ✅ |
 | **A2** | フロント: ストリームの思考を 1 か所に・rAF のまとめ・末尾 N 行・展開で全文取得・上への読み足し・窓掛け。vitest と CDP での実画面。A0 と同じ測り方で前後を比べる | ✅ |
@@ -741,7 +741,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **G0** | 音声入力 1 回の時間と、LLM の載せ直しが起きるかを dev で測る (Kokoro を同じグループに置いた場合も) |✅ [voice-input-whisper-group-2026-10-24.md](../../research/done/voice-input-whisper-group-2026-10-24.md) |
 | **G1** | 同期の文字起こし API と、音声入力 (押している間) → 入力欄 |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
 | **G2** | ターン制の音声会話 (VAD・割り込みで再生停止) |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) (答えは書き終わってから読む。書きながら読むのはプレイヤーに続きを足す口を足してから) |
-| **G3** | リアルタイム (WebSocket のストリーム)。段 G2 のあとに測って決める | 残りの文書へ移した ([chat-features-remaining-2026-10-24.md](../open/chat-features-remaining-2026-10-24.md) の G3) |
+| **G3** | リアルタイム (WebSocket のストリーム)。段 G2 のあとに測って決める | 残りの文書へ移した ([chat-features-remaining-2026-10-24.md](../done/chat-features-remaining-2026-10-24.md) の G3) |
 | **H1** | 静止画のカメラ入力 → 画像の添付 (縮小) |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
 | **H2** | 会話の中のカメラのフレーム (縮小・間隔・保存しない・履歴は印だけ) | ✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
 | **U0** | dev の GPU と CPU で、モデルごと (MDX-Net 2 stem・htdemucs 4 stem・6 stem) に 3 分の曲を分ける時間と VRAM を測り、research に書く。許すモデルの既定と長さの上限を決める | ✅ 範囲を絞った: CPU の 1 モデル (MDX-Net 2 stem) の 30 秒だけを測った (実時間の 2.5 倍、読み込み 36 秒)。dev の GPU・htdemucs・6 stem・3 分の曲は測っていない (理由と続きは [separation-cpu-measure-2026-10-24.md](../../research/done/separation-cpu-measure-2026-10-24.md)、dev での確認は device-verification-pending) |
@@ -764,7 +764,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **Q2** | フロント: 変換ダイアログの詳細モード (`ConversionAdvancedFields`) と、チャットの `ffmpeg_convert` への接続。日本語・英語の文言 |✅ [ffmpeg-advanced-conversion-mode-2026-10-23.md](../../prs/ffmpeg-advanced-conversion-mode-2026-10-23.md) |
 | **Y0** | ImageMagick が `.ani` を読めるかを dev で確かめ、サムネイルの道を決める | ✅ (読めない。[ani-thumbnail-imagemagick-2026-10-23.md](../../research/done/ani-thumbnail-imagemagick-2026-10-23.md)) |
 | **Y1** | `aniFormat.ts` (上限と検査)・`AniPreview` (`ImageStage` + フレームの再生)・サムネイル・10 か所の配線と `FORMATS` の行。パーサの試験と実画面 | ✅ ([ani-cursor-preview-2026-10-23.md](../../prs/ani-cursor-preview-2026-10-23.md)) |
-| **Z** | 各束の終わりに、dev の実機確認を [device-verification-pending-2026-10-13.md](../../research/done/device-verification-pending-2026-10-13.md) に追記し、`docs/ai-features.md` を更新し、記録を `prs/` に残す。声と音・翻訳と生成の束の終わりには、新しい AI サービスとファイルのパーサのセキュリティの見直しを 1 回行う | 残りの文書へ移した ([chat-features-remaining-2026-10-24.md](../open/chat-features-remaining-2026-10-24.md) の Z) |
+| **Z** | 各束の終わりに、dev の実機確認を [device-verification-pending-2026-10-13.md](../../research/done/device-verification-pending-2026-10-13.md) に追記し、`docs/ai-features.md` を更新し、記録を `prs/` に残す。声と音・翻訳と生成の束の終わりには、新しい AI サービスとファイルのパーサのセキュリティの見直しを 1 回行う | 残りの文書へ移した ([chat-features-remaining-2026-10-24.md](../done/chat-features-remaining-2026-10-24.md) の Z) |
 
 ## 確かめ方
 
@@ -796,4 +796,4 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 
 ## 未確定 (ユーザーの判断待ち)
 
-6 件は [chat-features-remaining-2026-10-24.md](../open/chat-features-remaining-2026-10-24.md) に移した。
+6 件は [chat-features-remaining-2026-10-24.md](../done/chat-features-remaining-2026-10-24.md) に移した。

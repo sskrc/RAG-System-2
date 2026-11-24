@@ -1,6 +1,6 @@
 # AI-Router を別のリポジトリに分ける (段 D2、2026-11-02)
 
-方針は [ai-router-remaining-2026-11-02.md](../plan/open/ai-router-remaining-2026-11-02.md) の「D2 の手順」。設計は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の §10。
+方針は [ai-router-remaining-2026-11-02.md](../plan/done/ai-router-remaining-2026-11-02.md) の「D2 の手順」。設計は [ai-router-2026-11-01.md](../plan/done/ai-router-2026-11-01.md) の §10。
 **この文書は書き足していく。今は「段 0 と段 1 の途中」まで。D2 は済んでいない (下の「状態」)。**
 
 利用者の許可 (2026-11-02): GitHub の利用者 `sskrc` の下に**非公開の**リポジトリ `ai-router` を作る・`git filter-repo` で履歴を書き換えた**写し**をそこへ push する・このリポジトリの main に AI-Router の部分を外す**通常のコミット**を積む。このリポジトリの履歴の書き換え・force push・公開リポジトリは許可の外。

@@ -1,6 +1,6 @@
 # FM 音源ビューア F12 (a)(c)(d): `.mdx` と `.bgm` のサーバー側の判定 (2026-11-20)
 
-方針: [fm-music-viewer-remaining-2026-11-15.md](../plan/open/fm-music-viewer-remaining-2026-11-15.md) の F12。
+方針: [fm-music-viewer-remaining-2026-11-15.md](../plan/done/fm-music-viewer-remaining-2026-11-15.md) の F12。
 
 ## 変えたもの
 

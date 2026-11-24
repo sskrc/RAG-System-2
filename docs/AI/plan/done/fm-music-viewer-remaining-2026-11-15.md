@@ -1,7 +1,10 @@
 # FM 音源ビューアの残り (2026-11-15)
 
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): Release の行は済み (`fm-audio-20261122` は 11-20 に公開・manifest が固定)。仕様の文書の無い形式 (F2e-2 の PPS・P86・`.FF`、F9 の FMP7・MNDRV、M4・M7) と F12(b) は行わない (今の形が正しい・資料が無い)。耳での確認 (F13) と M3・M5・M9 は `user-actions-2026-11-24.md` の U10 へ。
+
+
 元 (済んだ段): [fm-music-viewer-2026-11-14.md](../done/fm-music-viewer-2026-11-14.md)。2026-11-15 に、済んだ段 (F0・F1・F2a〜F2d・F2e-1・F2e-3・F3・F4・F6・F7・F12 の PMD の分・F14a〜F14c) を元の名前のまま `done/` に残し、残りをここに分けた。設計 (§3 の画面・契約・ビルドの足場、§7 の規約、§8 の未確認) は元の文書にある。
-事実 (調査): [fm-music-viewer-2026-11-14.md (research)](../../research/open/fm-music-viewer-2026-11-14.md)。互換プレビューの方針と事実: [fm-compat-preview-2026-11-15.md (plan)](../done/fm-compat-preview-2026-11-15.md)・[同 research](../../research/done/fm-compat-preview-2026-11-15.md)。チップの核の選び: [fm-chip-core-choice-2026-11-15.md](../done/fm-chip-core-choice-2026-11-15.md)。記録: `prs/fm-music-viewer-*.md`。
+事実 (調査): [fm-music-viewer-2026-11-14.md (research)](../../research/done/fm-music-viewer-2026-11-14.md)。互換プレビューの方針と事実: [fm-compat-preview-2026-11-15.md (plan)](../done/fm-compat-preview-2026-11-15.md)・[同 research](../../research/done/fm-compat-preview-2026-11-15.md)。チップの核の選び: [fm-chip-core-choice-2026-11-15.md](../done/fm-chip-core-choice-2026-11-15.md)。記録: `prs/fm-music-viewer-*.md`。
 
 **✅ は、検証が通ってから付ける (先書き禁止)。** 番号の常設表は置かない。この文書が FM 音源の残りの正本で、行は項目・依存・状態。
 

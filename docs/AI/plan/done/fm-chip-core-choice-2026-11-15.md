@@ -1,6 +1,6 @@
 # PMD・FMP のチップの核の選び (2026-11-15)
 
-> 2026-11-15 に `done/` へ移した (最終の整理): 核の選び (C を既定・D を実行時に選べる) と実装 (F2e-3、`0fe6122f`) は済んだ。残る「聴き取りによる確認」と「実曲の LFO 使用率」は耳と実曲が要る確認で、[../open/fm-music-viewer-remaining-2026-11-15.md](../open/fm-music-viewer-remaining-2026-11-15.md) の F13 に移した。
+> 2026-11-15 に `done/` へ移した (最終の整理): 核の選び (C を既定・D を実行時に選べる) と実装 (F2e-3、`0fe6122f`) は済んだ。残る「聴き取りによる確認」と「実曲の LFO 使用率」は耳と実曲が要る確認で、[../open/fm-music-viewer-remaining-2026-11-15.md](../done/fm-music-viewer-remaining-2026-11-15.md) の F13 に移した。
 
 ## 親の決め (2026-11-15): C を選び、D を実行時に選べるようにした
 
@@ -66,6 +66,6 @@ F2e-2: PMD の欠け (PPS・P86・PPZ8・外部音色)。**核に依らない**�
 | --- | --- |
 | 3 者比較の道具 (libopna・ymfm・Nuked-OPN2) と測定 | ✅ 2026-11-15 (記録 `fm-music-viewer-f2e1-2026-11-14.md`) |
 | 核の選び (A〜F) | ✅ 2026-11-15 親が **C** を選び、**D を実行時に選べる**ようにした (既定は ymfm の FM・ADPCM・リズム + libopna の SSG。libopna の核も選べる) |
-| 聴き取りによる確認 | → [remaining](../open/fm-music-viewer-remaining-2026-11-15.md) の F13 (耳は利用者の仕事) |
-| 実曲の LFO 使用率 | → [remaining](../open/fm-music-viewer-remaining-2026-11-15.md) の F13 (S98 の走査。手元の S98 が要る) |
+| 聴き取りによる確認 | → [remaining](../done/fm-music-viewer-remaining-2026-11-15.md) の F13 (耳は利用者の仕事) |
+| 実曲の LFO 使用率 | → [remaining](../done/fm-music-viewer-remaining-2026-11-15.md) の F13 (S98 の走査。手元の S98 が要る) |
 | 選んだ案の実装 (F2e-3) | ✅ 2026-11-15 `0fe6122f` (記録 `fm-music-viewer-f2e3-2026-11-15.md`) |

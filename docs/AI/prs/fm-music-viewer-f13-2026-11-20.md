@@ -1,6 +1,6 @@
 # FM 音源ビューア F13: 自動でできる検証と M2 (2026-11-20)
 
-方針: [fm-music-viewer-remaining-2026-11-15.md](../plan/open/fm-music-viewer-remaining-2026-11-15.md) の「F13 の中身」と M2。写し `~/fm-f11` で実施 (HEAD `99277aaf` 以降、F10 Furnace 取り込み済み)。
+方針: [fm-music-viewer-remaining-2026-11-15.md](../plan/done/fm-music-viewer-remaining-2026-11-15.md) の「F13 の中身」と M2。写し `~/fm-f11` で実施 (HEAD `99277aaf` 以降、F10 Furnace 取り込み済み)。
 **耳では聞いていない。Release は作っていない・上げていない。遅い機械の MDX・LFO の使用率も対象外。**
 
 ## 束の作り直し

@@ -1,10 +1,10 @@
 # D2 の前に分かった、RAG-System と AI-Router のつながり (2026-11-02)
 
-> `done/` へ移した (2026-11-15、最終の整理): この調査が測った分け方 (D2) は 2026-11-07 に済んだ ([ai-router-remaining-2026-11-02.md](../../plan/open/ai-router-remaining-2026-11-02.md) の D2 の行・記録 [ai-router-split-2026-11-02.md](../../prs/ai-router-split-2026-11-02.md))。本文は分ける前の事実のまま。
+> `done/` へ移した (2026-11-15、最終の整理): この調査が測った分け方 (D2) は 2026-11-07 に済んだ ([ai-router-remaining-2026-11-02.md](../../plan/done/ai-router-remaining-2026-11-02.md) の D2 の行・記録 [ai-router-split-2026-11-02.md](../../prs/ai-router-split-2026-11-02.md))。本文は分ける前の事実のまま。
 
 > 注 (2026-11-15): ここに出る `ui-kit` (`apps/ui-kit`・`@sskrc/ui-kit`) は、2026-11-14 に解体した (AI-Router の `ui-kit-dissolution-2026-11-14.md`)。中身は各リポジトリが自分の部品として持ち、`sskrc/ui-kit` はアーカイブした。以下は書いた日の事実で、直していない。
 
-D2 (リポジトリを分ける) の段 1 を始めて測ったこと。**事実だけで、直し方は書かない** (直し方は [ai-router-remaining-2026-11-02.md](../../plan/open/ai-router-remaining-2026-11-02.md) の D2 と、記録 [ai-router-split-2026-11-02.md](../../prs/ai-router-split-2026-11-02.md))。数えたのは始点 `04eb7ba4` の木 (`pre-ai-router-split-2026-11-02`) から。
+D2 (リポジトリを分ける) の段 1 を始めて測ったこと。**事実だけで、直し方は書かない** (直し方は [ai-router-remaining-2026-11-02.md](../../plan/done/ai-router-remaining-2026-11-02.md) の D2 と、記録 [ai-router-split-2026-11-02.md](../../prs/ai-router-split-2026-11-02.md))。数えたのは始点 `04eb7ba4` の木 (`pre-ai-router-split-2026-11-02`) から。
 
 ## 1. 「`fs` が AI の部品を読む」は、ほとんどが試験の道具
 

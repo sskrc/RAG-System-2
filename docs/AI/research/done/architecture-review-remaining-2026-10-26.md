@@ -1,6 +1,6 @@
 # 設計の監査の残り (2026-10-26)
 
-> 2026-11-15 に分けた (最終の整理): この調査から出た修正のうち、AR-107 の「使われない pub の 17 件」以外は全部入った (行わないと決めた AR-8・AR-110 を含む。直し方と結果は [architecture-review-leftovers-2026-10-30.md](../../plan/done/architecture-review-leftovers-2026-10-30.md))。AR-107 の残りは [architecture-review-remaining-2026-11-15.md](../open/architecture-review-remaining-2026-11-15.md) に分けた。下の本文は、各項目が直る前の事実のまま残してある。
+> 2026-11-15 に分けた (最終の整理): この調査から出た修正のうち、AR-107 の「使われない pub の 17 件」以外は全部入った (行わないと決めた AR-8・AR-110 を含む。直し方と結果は [architecture-review-leftovers-2026-10-30.md](../../plan/done/architecture-review-leftovers-2026-10-30.md))。AR-107 の残りは [architecture-review-remaining-2026-11-15.md](../done/architecture-review-remaining-2026-11-15.md) に分けた。下の本文は、各項目が直る前の事実のまま残してある。
 
 [architecture-review-remaining-2026-10-19.md](../done/architecture-review-remaining-2026-10-19.md) の残り。2026-10-26 に、直した AR-39・AR-48・AR-55 を元の名前の文書に残して `done/` に移し、残りをここに分けた。
 方針 [architecture-review-2026-10-16.md](../../plan/done/architecture-review-2026-10-16.md) はこの項目を直す段を持たなかったか、段の中で一部だけを直した (各項目の「過去の決定」に、直した部分と残した理由がある)。

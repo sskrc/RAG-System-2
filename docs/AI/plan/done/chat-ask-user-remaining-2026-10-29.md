@@ -1,5 +1,8 @@
 # ask_user の残り: 実機で確かめ切れなかったこと (2026-10-29)
 
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): R1・R2 は利用者の操作 (dev の Anthropic の行・音声) なので `user-actions-2026-11-24.md` の U4 へ。
+
+
 [chat-ask-user-2026-10-29.md (plan)](../done/chat-ask-user-2026-10-29.md) から分けた残り。実装は
 [chat-ask-user-2026-10-29.md (prs)](../../prs/chat-ask-user-2026-10-29.md) で全部入っている。ここに残すのは確認だけ。
 

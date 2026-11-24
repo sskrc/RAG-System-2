@@ -1,6 +1,6 @@
 # Furnace (`.fur`) と DefleMask (`.dmf`) のエンジンを WASM にできるか: 実現性の測定 (2026-11-20)
 
-[fm-music-viewer-remaining-2026-11-15.md](../../plan/open/fm-music-viewer-remaining-2026-11-15.md) の F10。**実装はしていない。測った事実だけを書く。** 直し方・やる/やらないの判断は書かない (方針の文書の仕事)。
+[fm-music-viewer-remaining-2026-11-15.md](../../plan/done/fm-music-viewer-remaining-2026-11-15.md) の F10。**実装はしていない。測った事実だけを書く。** 直し方・やる/やらないの判断は書かない (方針の文書の仕事)。
 
 ## 結論 (事実だけ)
 

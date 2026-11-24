@@ -1,6 +1,6 @@
 # チャットのファイルの分離 段 C5 (2026-11-20)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の判断 J7 と段 C5 。調査: [chat-file-isolation-and-media-tools-2026-11-20.md](../research/done/chat-file-isolation-and-media-tools-2026-11-20.md)。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の判断 J7 と段 C5 。調査: [chat-file-isolation-and-media-tools-2026-11-20.md](../research/done/chat-file-isolation-and-media-tools-2026-11-20.md)。
 
 チャットのファイルは「会話」に属する。ファイルを引く入口は、持ち主 (uid) と会話 id の**両方**を照合する。別の会話の id・別の利用者の id・もともと無い id は、どれも同じ「見つからない」で答える (存在を教えない)。
 

@@ -304,4 +304,4 @@
 直した内容と確かめ方は [prs/ai-router-security-fixes-2026-11-01.md](../../prs/ai-router-security-fixes-2026-11-01.md)、進捗は方針 [ai-router-security-fixes-2026-11-01.md](../../plan/done/ai-router-security-fixes-2026-11-01.md) の表にある。
 
 - 直した (2026-11-02): RS-1〜30 の全部。RS-5 のうち MCP の子の uid とネットワークの分離だけは、サーバーごとの uid が要る別の段なので残した (PID の空間は分けた)。RS-28 (枠の WebRTC) は、ブラウザが止められないので、初めて見るシミュレーションをコードを開いて出す UI で受けた。
-- 残り: 実機が要る関門 (`cargo audit`・`pnpm audit`・インストール済みの Caddy・実機の AI ノード)・MCP の uid・Caddy の `read_header`・RAG-System 本体の許可ホストの検査。[ai-router-security-review-remaining-2026-11-02.md](../open/ai-router-security-review-remaining-2026-11-02.md) と [ai-router-security-fixes-remaining-2026-11-02.md](../../plan/open/ai-router-security-fixes-remaining-2026-11-02.md)。
+- 残り: 実機が要る関門 (`cargo audit`・`pnpm audit`・インストール済みの Caddy・実機の AI ノード)・MCP の uid・Caddy の `read_header`・RAG-System 本体の許可ホストの検査。[ai-router-security-review-remaining-2026-11-02.md](../done/ai-router-security-review-remaining-2026-11-02.md) と [ai-router-security-fixes-remaining-2026-11-02.md](../../plan/done/ai-router-security-fixes-remaining-2026-11-02.md)。

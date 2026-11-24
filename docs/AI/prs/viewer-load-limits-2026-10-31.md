@@ -1,7 +1,7 @@
 # ビューアの負荷の上限を 6 か所で直した (47f)
 
 方針: [security-leftovers-fixes-2026-10-30.md](../plan/done/security-leftovers-fixes-2026-10-30.md) の 47f。
-調査: [security-leftovers-remaining-2026-10-31.md](../research/open/security-leftovers-remaining-2026-10-31.md) の 47。
+調査: [security-leftovers-remaining-2026-10-31.md](../research/done/security-leftovers-remaining-2026-10-31.md) の 47。
 元の記録は [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の段 12。
 
 ビューアはファイルをブラウザの主スレッドで読む。ファイルが言う数が、そのまま仕事の量になる形を 6 か所で直した。

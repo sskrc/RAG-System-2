@@ -73,4 +73,4 @@
 
 ## 残り
 
-[ai-router-switch-remaining-2026-11-07.md](../plan/open/ai-router-switch-remaining-2026-11-07.md): CI を動かして確かめる (Actions の秘密と課金)・`wav.rs` の写し (AI-Router 側が音の長さを返してから)・画面の規約の番人の持ち主・パッケージの `exports` の `./package.json`。
+[ai-router-switch-remaining-2026-11-07.md](../plan/done/ai-router-switch-remaining-2026-11-07.md): CI を動かして確かめる (Actions の秘密と課金)・`wav.rs` の写し (AI-Router 側が音の長さを返してから)・画面の規約の番人の持ち主・パッケージの `exports` の `./package.json`。

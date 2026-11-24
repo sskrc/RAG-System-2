@@ -1,6 +1,6 @@
 # ai-chat を戻す 段 C13: dev と demo に載せる (2026-11-21)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の段 C13。載せた版は main の `6cda72f3` (C11b)。秘密の値はこの文書にもログにも書いていない。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の段 C13。載せた版は main の `6cda72f3` (C11b)。秘密の値はこの文書にもログにも書いていない。
 
 ## 載せたもの
 

@@ -2,7 +2,7 @@
 
 利用者の指示 (2026-11-21): 「Haru-4B を対話モードでは使いたい」。AI-Router 側の段は `dialogue-haru-2026-11-21.md` (向こうのリポジトリの `docs/AI/`) と `haru-server.md`、バックエンドは別の非公開リポジトリ `sskrc/haru-server`。3 つの区間で同じメッセージを使う取り決めは向こうの文書にある。
 
-残りの段 (実機の通し・取り込む版の固定) は [voice-call-dialogue-remaining-2026-11-21.md](../open/voice-call-dialogue-remaining-2026-11-21.md)。何を変えたかは [voice-call-dialogue-2026-11-21.md](../../prs/voice-call-dialogue-2026-11-21.md)。
+残りの段 (実機の通し・取り込む版の固定) は [voice-call-dialogue-remaining-2026-11-21.md](../done/voice-call-dialogue-remaining-2026-11-21.md)。何を変えたかは [voice-call-dialogue-2026-11-21.md](../../prs/voice-call-dialogue-2026-11-21.md)。
 
 ## 判断
 
@@ -27,4 +27,4 @@
 | 4 | 扉 `api/ai_chat_dialogue.rs` と経路 `GET /api/fs/ai/chat/sessions/:session_id/dialogue` | ✅ `routes.ts` の行と契約の試験 |
 | 5 | フロント: 枠切り `dialogueFrames.ts`・状態機械 `dialogueSession.ts`・取り込みの worklet・`DialogueCall` (マイク・ソケット・再生)・`useDialogueCall`・`VoiceCallView` の対話の表示・通話ボタンの分岐・終了後の会話の読み直し | ✅ 型・eslint・枠切りと状態機械の試験 |
 | 6 | 文書 (この文書・`prs/`・`AI_Chat.md`) | ✅ |
-| 7 | 実機 (dev + 実際の haru-server か AI-Router の `--mock`) での通し・取り込む AI-Router の版の固定 | ⬜ [remaining](../open/voice-call-dialogue-remaining-2026-11-21.md) |
+| 7 | 実機 (dev + 実際の haru-server か AI-Router の `--mock`) での通し・取り込む AI-Router の版の固定 | ⬜ [remaining](../done/voice-call-dialogue-remaining-2026-11-21.md) |

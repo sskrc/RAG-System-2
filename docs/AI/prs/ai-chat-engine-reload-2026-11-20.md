@@ -1,6 +1,6 @@
 # ai-chat を戻す 段 C4b: エンジンの作り直しと状態の表示 (2026-11-20)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の段 C4b。C4 の記録は [ai-chat-settings-ui-2026-11-20.md](ai-chat-settings-ui-2026-11-20.md)。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の段 C4b。C4 の記録は [ai-chat-settings-ui-2026-11-20.md](ai-chat-settings-ui-2026-11-20.md)。
 
 ## 変えたこと
 

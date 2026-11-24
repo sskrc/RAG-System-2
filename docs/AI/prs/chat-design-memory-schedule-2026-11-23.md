@@ -1,6 +1,6 @@
 # チャットへのデザインの統合・送信時刻・メモリー・定期実行 (2026-11-23)
 
-方針は [chat-design-memory-schedule-2026-11-23.md](../plan/open/chat-design-memory-schedule-2026-11-23.md)、調査は [chat-design-memory-schedule-2026-11-23.md](../research/open/chat-design-memory-schedule-2026-11-23.md)。段ごとに足していく。
+方針は [chat-design-memory-schedule-2026-11-23.md](../plan/done/chat-design-memory-schedule-2026-11-23.md)、調査は [chat-design-memory-schedule-2026-11-23.md](../research/done/chat-design-memory-schedule-2026-11-23.md)。段ごとに足していく。
 
 ## 統合の前の、本物のモデルでの確かめ (デザインの頁の旧 R2)
 

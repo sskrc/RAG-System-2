@@ -1,6 +1,9 @@
 # PMD の欠け (PPS・P86・PPZ8・外部音色): 何が実際に欠けているか (2026-11-15)
 
-事実だけを書く (直し方は書かない)。調べた段は F2e-2 ([fm-music-viewer-f2e2-2026-11-15.md](../../prs/fm-music-viewer-f2e2-2026-11-15.md))。設計は [fm-music-viewer-2026-11-14.md](../../plan/open/fm-music-viewer-2026-11-14.md)。出どころは上流のソース (98fmplayer のコミット `4fa914e4b2b9`) と、KAJA 氏の PMD の文書 (下の出典)。
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): PPS・P86・`.FF` の再生は行わない (仕様の文書が無い)。
+
+
+事実だけを書く (直し方は書かない)。調べた段は F2e-2 ([fm-music-viewer-f2e2-2026-11-15.md](../../prs/fm-music-viewer-f2e2-2026-11-15.md))。設計は [fm-music-viewer-2026-11-14.md](../../plan/done/fm-music-viewer-2026-11-14.md)。出どころは上流のソース (98fmplayer のコミット `4fa914e4b2b9`) と、KAJA 氏の PMD の文書 (下の出典)。
 
 ## 欠けているものの一覧
 

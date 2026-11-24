@@ -1,5 +1,8 @@
 # AI-Router: 残り (2026-11-02)
 
+> **2026-11-24 に done へ** (`open-docs-cleanup-2026-11-24.md`、利用者の指示「今の状態が正しい・必要なものだけ・利用者の操作が要るものだけ残す」): D2 は済み。持ち越しの設計の項目はコードで決着したか (MCP の `readOnlyHint`・`Kind::Carried`・`transcript_append`)、消えたディレクトリ・別のリポジトリの話。バイナリのファイルを「読んでから消す」で断るのは今の形のまま。C3・C5 の実機は `user-actions-2026-11-24.md` の U6 へ。
+
+
 > 注 (2026-11-15): ここに出る `ui-kit` (`apps/ui-kit`・`@sskrc/ui-kit`) は、2026-11-14 に解体した (AI-Router の `ui-kit-dissolution-2026-11-14.md`)。中身は各リポジトリが自分の部品として持ち、`sskrc/ui-kit` はアーカイブした。以下は書いた日の事実で、直していない。
 
 元の方針 (済んだ段と設計): [ai-router-2026-11-01.md](../done/ai-router-2026-11-01.md)。プロンプト: [ai-router-sonnet-prompts-2026-11-01.md](../done/ai-router-sonnet-prompts-2026-11-01.md)。調査: [ai-router-current-state-2026-11-01.md](../../research/done/ai-router-current-state-2026-11-01.md)。

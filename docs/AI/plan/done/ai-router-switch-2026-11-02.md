@@ -1,8 +1,8 @@
 # RAG-System を AI-Router のリポジトリに向ける (D2 段 5b)
 
-**2026-11-07: 済んだ。切り替えの形は利用者の方針で置き換わった (Cargo の git 依存・デプロイキーは使わず、Release の資産を取る)。残りは [ai-router-switch-remaining-2026-11-07.md](../open/ai-router-switch-remaining-2026-11-07.md)。以下の「使い捨ての写しでの確かめ」と「利用者に頼むこと」は 2026-11-02 の時点の記録。**
+**2026-11-07: 済んだ。切り替えの形は利用者の方針で置き換わった (Cargo の git 依存・デプロイキーは使わず、Release の資産を取る)。残りは [ai-router-switch-remaining-2026-11-07.md](../done/ai-router-switch-remaining-2026-11-07.md)。以下の「使い捨ての写しでの確かめ」と「利用者に頼むこと」は 2026-11-02 の時点の記録。**
 
-D2 の段 2〜4 は済んでいる。AI-Router は `sskrc/ai-router` (非公開) に分かれ、タグ `v0.1.0` と Release (画面のパッケージの tarball 4 つと `SHA256SUMS`) がある。記録は [ai-router-split-2026-11-02.md](../../prs/ai-router-split-2026-11-02.md) の「段 2〜4」と、向こうの `docs/AI/prs/repo-split-2026-11-02.md`。元の方針は [ai-router-remaining-2026-11-02.md](../open/ai-router-remaining-2026-11-02.md) の「D2 の手順」の 5。
+D2 の段 2〜4 は済んでいる。AI-Router は `sskrc/ai-router` (非公開) に分かれ、タグ `v0.1.0` と Release (画面のパッケージの tarball 4 つと `SHA256SUMS`) がある。記録は [ai-router-split-2026-11-02.md](../../prs/ai-router-split-2026-11-02.md) の「段 2〜4」と、向こうの `docs/AI/prs/repo-split-2026-11-02.md`。元の方針は [ai-router-remaining-2026-11-02.md](../done/ai-router-remaining-2026-11-02.md) の「D2 の手順」の 5。
 
 **この文書が扱うのは、手順 5 (このリポジトリが、自分の中にある AI-Router の写しを消して、新しいリポジトリを読む側になること) だけである。** 2026-11-02 の時点では**行っていない**。このリポジトリの `main` は、AI-Router を自分の中に持つ今の形のままで、全部の確かめが通る。行わなかった理由は 2 つ。
 
@@ -29,8 +29,8 @@ D2 の段 2〜4 は済んでいる。AI-Router は `sskrc/ai-router` (非公開)
 | 5b-1 | Rust: `ai-contract`・`ai-host-contract`・`ai-router-client` を Release の crate の tarball の path 依存にして、`contract/`・`host-contract/`・`router/`・`harness/` を消す。`build-info.sh`・生成物の書き先・pnpm の workspace の試験を直す | ✅ `cargo test --workspace` (fs 1,411・rag-core 280)・clippy 0 件 |
 | 5b-2 | 画面: tarball を `assets-dist.py` の表に足し、`file:`・`pnpm.overrides` を表から作る。`kitRoot` を引き直す。落ちる試験を仕分ける | ✅ tsc・vitest 1,814 件・ESLint 0 エラー・`vite build`・e2e の台本 (台帳)。仕分けは台帳。パッケージの規約の番人は AI-Router の側に無いので、インストール先のソースを歩く形で残した |
 | 5b-3 | インストーラ: AI-Router を入れる道 | **行わない**: RAG-System のインストーラから AI を全部外した (`installer-without-ai-2026-11-07.md`)。AI-Router のインストーラは `sskrc/ai-router` の `ai-router-setup.sh` で、2 つを同時に流す道は作らない |
-| 5b-4 | CI: AI の job を消し、Release の資産を取る形にする | 書いた (`ci.yml`)。**Actions は課金で動かないので、動かして確かめていない** → [ai-router-switch-remaining-2026-11-07.md](../open/ai-router-switch-remaining-2026-11-07.md) |
-| 5b-5 | `speech_text.rs`・`wav.rs` の写しを消す | **行わない (今は)**: Release `v0.2.0` の答えに音の長さが無い → [ai-router-switch-remaining-2026-11-07.md](../open/ai-router-switch-remaining-2026-11-07.md) |
+| 5b-4 | CI: AI の job を消し、Release の資産を取る形にする | 書いた (`ci.yml`)。**Actions は課金で動かないので、動かして確かめていない** → [ai-router-switch-remaining-2026-11-07.md](../done/ai-router-switch-remaining-2026-11-07.md) |
+| 5b-5 | `speech_text.rs`・`wav.rs` の写しを消す | **行わない (今は)**: Release `v0.2.0` の答えに音の長さが無い → [ai-router-switch-remaining-2026-11-07.md](../done/ai-router-switch-remaining-2026-11-07.md) |
 | 5b-6 | 切り替えたあとの両方の確かめ | ✅ dev を作り直し (HEAD)、`ai-router-dev` とつないで、チャット 1 往復・`search_files`・インデックス (文書・画像)・検索・高解像度化・読み上げ・AI-Router を止めたときの縮退と復帰を確かめた (台帳)。分離・画像と音楽の生成・添付・Web 検索・MCP は未 |
 
 ## 利用者に頼むこと

@@ -1,6 +1,6 @@
 # ai-chat を戻す 段 C1: ソースだけ戻す (2026-11-20)
 
-方針: [ai-chat-move-back-2026-11-20.md](../plan/open/ai-chat-move-back-2026-11-20.md) の判断 J2・J3 と段 C1。挙動は変えていない。
+方針: [ai-chat-move-back-2026-11-20.md](../plan/done/ai-chat-move-back-2026-11-20.md) の判断 J2・J3 と段 C1。挙動は変えていない。
 
 ## 変えたこと
 
