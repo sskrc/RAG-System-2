@@ -547,9 +547,7 @@
 }
 
 .app-main {
-  max-width: 1400px;
   width: 100%;
-  margin: 0 auto;
   /* Was the `.p-6` utility on the element. The narrow-screen block below
      tightens it, which a class of equal specificity can only do from behind. */
   padding: var(--space-8);
@@ -952,7 +950,6 @@
      date headers below the scrollport edge. */
   .app-main {
     padding: var(--space-6);
-    max-width: none;
   }
 
   /* Sidebar Drawer Logic */
