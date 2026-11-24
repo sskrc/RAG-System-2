@@ -92,5 +92,5 @@ dev の DB では、assistant の 302 行すべてで `sources` が NULL だっ�
 
 ## 残り
 
-段 4 (dev で確かめる) と、位置 (段 5〜8)、`read_file`・`grep_files` を出典に入れるか (段 9) は plan に残した。
-古い答えの `sources` は空のまま (戻す手段を書かない)。
+dev での確かめ (出典が保存されるか・再インデックスのあと位置が出て開くか) は
+`chat-answer-sources-remaining-2026-11-24.md` (plan/open) に残した。古い答えの `sources` は空のまま (戻す手段を書かない)。
