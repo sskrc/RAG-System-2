@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Atom as AtomIcon, Box, ChevronLeft, ChevronRight, Maximize2, PanelRight, X } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
@@ -24,6 +23,7 @@ import {
 } from './molecule/scene';
 import styles from './MoleculePreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Molecular structure viewer: PDB / PQR / mmCIF / CIF / MOL / SDF / MOL2 / GRO.
 // three.js with OrbitControls, so the mouse mapping matches the other 3D
@@ -74,6 +74,7 @@ const toError = (e: unknown): LoadError =>
 const fmt = (v: number, d = 3) => (Number.isInteger(v) ? String(v) : v.toFixed(d));
 
 const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [file, setFile] = useState<MoleculeFile | null>(null);
     const [loading, setLoading] = useState(true);
@@ -114,7 +115,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
         (async () => {
             try {
                 // Only LIMITS.maxBytes of the file is read (PA-211).
-                const head = await fetchHead(buildContentUrl(fileUuid, shareToken), LIMITS.maxBytes);
+                const head = await fetchHead(contentUrl, LIMITS.maxBytes);
                 if (cancelled) return;
                 const parsed = parseMoleculeBytes(head.buffer, filename, head.truncated);
                 if (cancelled) return;
@@ -135,7 +136,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, filename]);
+    }, [filename, contentUrl]);
 
     // ───────────── derived structure ─────────────
     const current = useMemo<Current | null>(() => {

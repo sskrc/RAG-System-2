@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2, Maximize2, Minimize2, Save } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementSize, useElementWidth } from '../Common/useElementWidth';
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
 import { EDITOR_LAYOUT_WIDTH, editorScale } from './scratchLayout';
 import { apiFetch, apiUrl, routes } from '../../../../lib/api';
 import styles from './ScratchPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Scratch 3 projects (.sb3 / .sb2 / .sb) opened in the official editor.
 //
@@ -58,6 +58,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
     onDirtyStateChange,
     registerSaveHandler,
 }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t, i18n } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
@@ -155,14 +156,14 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
         setStatus('loading');
         setError(null);
         try {
-            const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+            const res = await apiFetch(contentUrl);
             const buffer = await res.arrayBuffer();
             postToEditor({ type: 'scratch:load', buffer, name: filename }, [buffer]);
         } catch (e) {
             setStatus('error');
             setError(e instanceof Error ? e.message : String(e));
         }
-    }, [fileUuid, filename, postToEditor, shareToken]);
+    }, [filename, postToEditor, contentUrl]);
 
     useEffect(() => {
         const onMessage = (evt: MessageEvent) => {

@@ -10,6 +10,7 @@ import { useUser } from '../UserContext';
 import type { ChatHost, ChatHostJobs, ChatPlacePickerProps } from '../../chat/chatHost';
 import { explorerLink } from '../FileExplorer/utils/explorerUrl';
 import RagFilePreview from './RagFilePreview';
+import RagAttachmentPreview from './RagAttachmentPreview';
 import RagFileThumbnail from './RagFileThumbnail';
 import PresentedThumbnailSync from './PresentedThumbnailSync';
 import RagBackLayer from './RagBackLayer';
@@ -79,6 +80,7 @@ export const useRagChatHost = (): ChatHost => {
         fullAccessEnabled,
         jobs: chatJobs,
         FilePreview: RagFilePreview,
+        AttachmentPreview: RagAttachmentPreview,
         FileThumbnail: RagFileThumbnail,
         ThumbnailSync: PresentedThumbnailSync,
         PlacePicker: RagPlacePicker,

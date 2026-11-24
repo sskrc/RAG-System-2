@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Minus, Plus } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { STAGE } from '../Common/viewerPalette';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { walkDxfEntities } from './dxfWalk';
 import styles from './DxfPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // 2D DXF viewer: dxf-parser + a small canvas renderer supporting the common
 // entity types (LINE, LWPOLYLINE, POLYLINE, CIRCLE, ARC, ELLIPSE, SPLINE,
@@ -56,6 +56,7 @@ interface DxfDocument {
 }
 
 const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const dxfRef = useRef<DxfDocument | null>(null);
     const [loading, setLoading] = useState(true);
@@ -276,7 +277,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken 
             try {
                 const [dxfModule, res] = await Promise.all([
                     import('dxf-parser'),
-                    apiFetch(buildContentUrl(fileUuid, shareToken)),
+                    apiFetch(contentUrl),
                 ]);
                 const text = await res.text();
                 if (cancelled) return;
@@ -303,7 +304,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken 
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, computeBounds, fit]);
+    }, [computeBounds, fit, contentUrl]);
 
     if (error) {
         return (

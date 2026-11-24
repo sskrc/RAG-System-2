@@ -56,6 +56,7 @@ const mount = async (props: { shareToken?: string; filename?: string }) => {
         shareToken: props.shareToken,
         fileSizeBytes: 100,
         isShareMode: Boolean(props.shareToken),
+        readOnly: Boolean(props.shareToken),
         setIsDirty: () => {},
         registerSaveHandler: () => () => {},
     };

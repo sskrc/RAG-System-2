@@ -19,6 +19,8 @@ export interface PreviewBodyInput<V> {
   archiveRoute: ArchiveRoute;
   /** The file's head (`usePreviewHead`), once read. */
   head: Uint8Array | 'unread' | 'failed';
+  /** Only the file's bytes can be read (`DetachedFile`): an archive has no listing, and shows as hex. */
+  bytesOnly?: boolean;
 }
 
 /** What the preview's body shows. */
@@ -81,6 +83,7 @@ export const planPreviewBody = <V>(input: PreviewBodyInput<V>): PreviewBodyPlan<
   if ((isImageFile(name) || video) && input.viewer.kind === 'none') return { kind: 'inline-media' };
   if (input.viewer.kind === 'viewer') return { kind: 'viewer', viewer: input.viewer.viewer };
   if (input.viewer.kind === 'needs-head') return head === 'failed' ? { kind: 'read-failed' } : { kind: 'needs-head' };
+  if (isArchiveFile(name) && input.bytesOnly) return { kind: 'binary' };
   if (isArchiveFile(name)) {
     if (!input.archiveListed && !input.richMetadataKnown && input.canRead) return { kind: 'archive-loading' };
     if (input.archiveRoute === 'gerber') return { kind: 'gerber-archive' };

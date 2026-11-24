@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, Maximize2, PanelRight, Telescope } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { toScreen, useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
@@ -20,6 +19,7 @@ import { COLORMAPS, colormapGradient, colormapLut, type ColormapId } from './fit
 import { arrayMax } from '../../../../utils/arrayExtent';
 import styles from './FitsPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
+import { useContentUrl } from '../Common/ShareContext';
 
 // FITS viewer (astronomy images, cubes and tables).
 //
@@ -72,6 +72,7 @@ interface Readout {
 }
 
 const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToken, bytes }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const loadKey = `${fileUuid}|${shareToken ?? ''}`;
     const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -104,7 +105,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                 if (bytes) {
                     data = bytes.slice().buffer;
                 } else {
-                    const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                    const res = await apiFetch(contentUrl);
                     const len = Number(res.headers.get('content-length') ?? 0);
                     if (len > MAX_FILE_BYTES) throw new Error(`TOO_LARGE:${len}`);
                     data = await res.arrayBuffer();
@@ -120,7 +121,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, loadKey, bytes]);
+    }, [loadKey, bytes, contentUrl]);
 
     const hduIndex = fits ? (sel && sel.key === loadKey ? sel.hdu : defaultHdu(fits)) : 0;
     const hdu: FitsHdu | null = fits?.hdus[hduIndex] ?? null;

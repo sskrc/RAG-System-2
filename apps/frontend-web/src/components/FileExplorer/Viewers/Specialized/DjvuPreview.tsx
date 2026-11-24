@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './DjvuPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // DjVu document viewer backed by djvujs (https://djvu.js.org), vendored under
 // public/libs/djvu/ (djvu.js = decoding library, djvu_viewer.js = viewer UI).
@@ -61,6 +61,7 @@ const loadDjvu = (): Promise<DjvuGlobal> => {
 };
 
 const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const [loading, setLoading] = useState(true);
@@ -86,7 +87,7 @@ const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToke
             try {
                 const [djvu, res] = await Promise.all([
                     loadDjvu(),
-                    apiFetch(buildContentUrl(fileUuid, shareToken)),
+                    apiFetch(contentUrl),
                 ]);
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
@@ -112,7 +113,7 @@ const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToke
             viewer?.destroy?.();
             container.innerHTML = '';
         };
-    }, [fileUuid, shareToken, filename]);
+    }, [filename, contentUrl]);
 
     return (
         <div className={styles.viewerArea}>

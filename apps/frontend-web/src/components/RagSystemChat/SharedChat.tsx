@@ -6,6 +6,7 @@ import { useTheme } from '../../theme';
 import { PlantUmlServerContext } from '../Markdown/plantUmlServer';
 import { ShareProvider } from '../FileExplorer/Viewers/Common/ShareProvider';
 import RagFilePreview from './RagFilePreview';
+import RagAttachmentPreview from './RagAttachmentPreview';
 import RagFileThumbnail from './RagFileThumbnail';
 import RagBackLayer from './RagBackLayer';
 import { RAG_CARD_KINDS } from './ragCardKinds';
@@ -28,6 +29,7 @@ const SharedChat = ({ token }: { token: string }) => {
         user: null,
         fullAccessEnabled: false,
         FilePreview: RagFilePreview,
+        AttachmentPreview: RagAttachmentPreview,
         FileThumbnail: RagFileThumbnail,
         BackLayer: RagBackLayer,
         cardKinds: RAG_CARD_KINDS,

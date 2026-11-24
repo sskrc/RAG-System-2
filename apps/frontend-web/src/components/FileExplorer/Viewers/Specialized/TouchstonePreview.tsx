@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Activity, ChevronLeft, ChevronRight, PanelRight } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementSize, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
@@ -17,6 +16,7 @@ import {
 import { STABILITY, traceStyle } from './touchstone/palette';
 import styles from './TouchstonePreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Touchstone (.s1p … .s8p / .snp) network-parameter viewer: magnitude, phase,
 // Smith chart, group delay, 2-port stability and a table. The plots are data
@@ -71,6 +71,7 @@ function formatPair(re: number, im: number, fmt: DataFormat): [string, string] {
 }
 
 const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loaded, setLoaded] = useState<Loaded | null>(null);
     const [tab, setTab] = useState<Tab>('mag');
@@ -101,7 +102,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
             try {
                 // Only the head is downloaded: the cap used to be applied after
                 // the whole file was already in memory (PA-211).
-                const read = await fetchHead(buildContentUrl(fileUuid, shareToken), MAX_BYTES);
+                const read = await fetchHead(contentUrl, MAX_BYTES);
                 if (cancelled) return;
                 const bytesTruncated = read.truncated;
                 const bytes = read.bytes;
@@ -117,7 +118,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, filename]);
+    }, [fileUuid, shareToken, filename, contentUrl]);
 
     const current = loaded && loaded.key === `${fileUuid}|${shareToken ?? ''}` ? loaded : null;
     const ts = current?.ts ?? null;

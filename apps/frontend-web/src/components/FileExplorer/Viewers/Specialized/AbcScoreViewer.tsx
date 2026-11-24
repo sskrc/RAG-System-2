@@ -9,12 +9,12 @@ import TextEditor from '../Code/TextEditor';
 import type { TextChangeMeta } from '../Code/CollaborativeMonacoEditor';
 import { useTextFileSave } from '../Code/useTextFileSave';
 import type { ViewerBytesProps, ViewerFileProps } from '../Registry';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import type { ScoreProblem, ScoreRender, ScoreSummary } from '../../../../types/api.generated';
 import { useScoreRender, type ScoreRenderFailure } from './abcScore/useScoreRender';
 import styles from './AbcScoreViewer.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 /** The longest score the server draws, for the words of a refusal (`SCORE_MAX_CHARS`). */
 const MAX_SCORE_CHARS = 64_000;
@@ -83,6 +83,7 @@ const AbcScoreViewer: React.FC<AbcScoreViewerProps> = ({
     onDirtyStateChange,
     registerSaveHandler,
 }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [tab, setTab] = useState<ScoreTab>('score');
     const [text, setText] = useState<string | null>(null);
@@ -100,7 +101,7 @@ const AbcScoreViewer: React.FC<AbcScoreViewerProps> = ({
             setLoading(true);
             setLoadError(null);
             try {
-                const source = bytes ?? new Uint8Array(await (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer());
+                const source = bytes ?? new Uint8Array(await (await apiFetch(contentUrl)).arrayBuffer());
                 if (dead) return;
                 // A leading byte-order mark is dropped by the decoder.
                 const body = new TextDecoder('utf-8').decode(source);
@@ -118,7 +119,7 @@ const AbcScoreViewer: React.FC<AbcScoreViewerProps> = ({
         };
         void load();
         return () => { dead = true; };
-    }, [fileUuid, shareToken, bytes, loaded]);
+    }, [bytes, loaded, contentUrl]);
 
     const handleChange = (value: string, meta?: TextChangeMeta) => {
         setText(value);

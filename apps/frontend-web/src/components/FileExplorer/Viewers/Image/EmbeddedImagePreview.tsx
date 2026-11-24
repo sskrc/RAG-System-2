@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Download } from 'lucide-react';
-import { buildArchiveExtractUrl, buildArchiveListUrl, buildContentUrl } from '../Common/fileUrls';
+import { buildArchiveExtractUrl, buildArchiveListUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './EmbeddedImagePreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Shows the flattened preview image embedded in design/painting app formats.
 // ZIP-based containers (kra, ora, sketch, xd, procreate, iWork) are read via
@@ -63,6 +64,7 @@ const extractLargestPng = (buffer: ArrayBuffer): Blob | null => {
 };
 
 const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const [isPdf, setIsPdf] = useState(false);
@@ -93,7 +95,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
         (async () => {
             try {
                 if (ext === 'clip') {
-                    const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                    const res = await apiFetch(contentUrl);
                     const png = extractLargestPng(await res.arrayBuffer());
                     if (!png) throw new Error(t('preview.embedded.noPreviewFound'));
                     setEntryName('embedded thumbnail');
@@ -125,7 +127,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, ext, t]);
+    }, [fileUuid, shareToken, ext, t, contentUrl]);
 
     useEffect(() => () => {
         if (objectUrlRef.current) {

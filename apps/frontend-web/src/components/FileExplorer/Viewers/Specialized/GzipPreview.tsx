@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, FileArchive } from 'lucide-react';
 import { gunzipSync } from 'fflate';
-import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize, isBrowserViewableImage, isLikelyBinary } from '../../../../utils/fileUtils';
 import { OPAQUE_BLOB_TYPE, rasterImageBlobType, svgDataUrl } from '../../../../utils/blobType';
 import TextEditor from '../Code/TextEditor';
@@ -11,6 +10,7 @@ import StatusPane from '../../../common/StatusPane';
 import type { PreviewViewerContext } from '../../Preview/previewTypes';
 import { chooseViewer, resolveViewerProps, type ViewerDefinition } from '../Registry';
 import styles from './GzipPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Viewer for single-file gzip payloads (.gz, .svgz): decompress in the
 // browser and hand the payload on by its inner name
@@ -44,6 +44,7 @@ type InnerContent =
     | { kind: 'binary'; url: string; size: number };
 
 const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToken, context }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -60,7 +61,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
 
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                const res = await apiFetch(contentUrl);
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
 
@@ -104,7 +105,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, filename]);
+    }, [filename, contentUrl]);
 
     useEffect(() => () => {
         objectUrlsRef.current.forEach(url => URL.revokeObjectURL(url));

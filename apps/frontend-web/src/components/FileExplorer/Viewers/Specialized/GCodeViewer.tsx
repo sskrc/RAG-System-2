@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Layers, Printer } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { createThreeHost } from '../Common/threeHost';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { parseGCode, type GCodeLayer } from './gcode/parseGCode';
 import styles from './GCodeViewer.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 interface GCodeViewerProps {
     fileUuid: string;
@@ -18,6 +18,7 @@ interface GCodeViewerProps {
 }
 
 const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -91,7 +92,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToke
 
         // Load and parse gcode
     const resolveUrl = () => {
-        return buildContentUrl(fileUuid, shareToken);
+        return contentUrl;
     };
         const url = resolveUrl();
         apiFetch(url)
@@ -207,7 +208,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToke
             travelLinesRef.current = null;
             layersRef.current = [];
         };
-    }, [fileUuid, filename, shareToken, t]);
+    }, [filename, t, contentUrl]);
 
     // Sync showTravel ref
     useEffect(() => {

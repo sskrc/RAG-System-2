@@ -4,12 +4,12 @@ import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Box, RotateCcw } from 'lucide-react';
 import { importStep, type StepMesh } from './stepImport';
-import { buildContentUrl } from '../Common/fileUrls';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { createThreeHost } from '../Common/threeHost';
 import StatusPane from '../../../common/StatusPane';
 import { apiFetch } from '../../../../lib/api';
 import styles from './StepPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 interface StepPreviewProps {
     fileUuid: string;
@@ -136,6 +136,7 @@ const disposeObject = (object: THREE.Object3D) => {
 };
 
 const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, shareToken, bytes: givenBytes }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -147,7 +148,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, shareToke
     const [error, setError] = useState<string | null>(null);
     const [stats, setStats] = useState<MeshStats | null>(null);
 
-    const resolveUrl = useCallback(() => buildContentUrl(fileUuid, shareToken), [fileUuid, shareToken]);
+    const resolveUrl = useCallback(() => contentUrl, [contentUrl]);
 
     const fitCameraToObject = (object: THREE.Object3D) => {
         const camera = cameraRef.current;

@@ -55,6 +55,14 @@ interface ViewerMatch {
     };
     /** The viewer can draw the file from bytes in hand (`ViewerBytesProps`): the gzip wrapper's payload. */
     fromBytes?: boolean;
+    /**
+     * The viewer reads more of the file than its bytes, from the server's
+     * routes of an explorer's file (its SQLite tables, its archive, its
+     * thumbnail, Collabora's WOPI): a file outside the explorer (a
+     * conversation's) has none, and is not offered to it
+     * (chat-attachment-viewer-2026-11-24.md).
+     */
+    needsServer?: boolean;
 }
 
 /**
@@ -108,6 +116,7 @@ const defineViewer = <L extends { readonly _result: unknown }>(
     test: row.test,
     sniff: row.sniff,
     fromBytes: row.fromBytes,
+    needsServer: row.needsServer,
     component: row.component as unknown as React.ComponentType<Record<string, unknown>>,
     props: (row as { props?: (context: PreviewViewerContext) => object }).props ?? (() => ({})),
 });
@@ -126,9 +135,9 @@ const headText = (head: Uint8Array) => new TextDecoder().decode(head);
 
 /** The file's size, for viewers that read only part of it. */
 const fileSize = (c: PreviewViewerContext) => ({ fileSizeBytes: c.fileSizeBytes });
-/** A viewer that edits and saves the file: read-only through a share link. */
+/** A viewer that edits and saves the file: read-only through a share link, and for a file outside the explorer. */
 const saving = (c: PreviewViewerContext) => ({
-    readOnly: c.isShareMode,
+    readOnly: c.readOnly,
     onDirtyStateChange: c.setIsDirty,
     registerSaveHandler: c.registerSaveHandler,
 });
@@ -254,6 +263,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('dds'),
         test: (name) => utils.isDdsFile(name),
         component: DdsPreview,
+        // Drawn from the server's thumbnail of it.
+        needsServer: true,
     }),
     defineViewer({
         id: 'tga',
@@ -284,6 +295,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('comicArchive'),
         test: (name) => utils.isComicArchiveFile(name),
         component: ComicViewer,
+        needsServer: true,
     }),
     defineViewer({
         id: 'embedded-image',
@@ -603,6 +615,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('sqlite'),
         test: (name) => utils.isSqliteFile(name),
         component: DatabasePreview,
+        needsServer: true,
     }),
     defineViewer({
         id: 'netron',
@@ -669,9 +682,10 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('office'),
         test: (name) => utils.isOfficeFile(name),
         component: DocumentPreview,
+        needsServer: true,
         // Collabora saves through WOPI itself, and when its frame closes it
         // saves what is left: the preview offers no save of its own.
-        props: (c) => ({ readOnly: c.isShareMode }),
+        props: (c) => ({ readOnly: c.readOnly }),
     }),
     defineViewer({
         id: 'drawio',
@@ -680,7 +694,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         component: DrawioPreview,
         // The editor sends each edit as an autosave, which the viewer writes
         // at once: the preview offers no save of its own.
-        props: (c) => ({ readOnly: c.isShareMode }),
+        props: (c) => ({ readOnly: c.readOnly }),
     }),
     defineViewer({
         id: 'mmd',
@@ -766,8 +780,11 @@ export const chooseViewer = (
     filename: string,
     richMetadata: RichMetadata | null | undefined,
     head: Uint8Array | null,
+    { bytesOnly = false }: { bytesOnly?: boolean } = {},
 ): ViewerChoice => {
     for (const viewer of viewerCandidates(filename, richMetadata)) {
+        // A file with only its bytes (`needsServer`) goes on to the next candidate, then to text or hex.
+        if (bytesOnly && viewer.needsServer) continue;
         if (!sniffsHead(viewer, filename)) return { kind: 'viewer', viewer };
         if (!head) return { kind: 'needs-head' };
         if (viewer.sniff?.test(head, filename)) return { kind: 'viewer', viewer };

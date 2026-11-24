@@ -2,13 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, Mail, Paperclip } from 'lucide-react';
 import PostalMime, { type Email } from 'postal-mime';
-import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { buildMailSrcDoc } from '../../../../utils/mailSrcDoc';
 import { OPAQUE_BLOB_TYPE } from '../../../../utils/blobType';
 import styles from './EmailPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Email viewer for .eml (single message) and .mbox (mailbox) files.
 
@@ -56,6 +56,7 @@ const addressListToString = (value: Email['to']): string =>
     (value || []).map(v => addressToString(v as Email['from'])).filter(Boolean).join(', ');
 
 const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -76,7 +77,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
 
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                const res = await apiFetch(contentUrl);
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
 
@@ -111,7 +112,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, isMbox, t]);
+    }, [isMbox, t, contentUrl]);
 
     // Blob URLs for the current message's attachments, made once and revoked
     // when the message changes or the view unmounts. Building them inline in

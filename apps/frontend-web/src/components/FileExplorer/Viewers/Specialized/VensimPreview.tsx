@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2, Maximize2, Minimize2 } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { NARROW_BREAKPOINT, useElementWidth } from '../Common/useElementWidth';
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
 import { apiFetch, apiUrl, routes } from '../../../../lib/api';
@@ -10,6 +9,7 @@ import { schemeOfTheme } from '../../../../theme/theme';
 import { randomUUID } from '../../../../utils/randomId';
 import { WEBVENSIM_EMBED_URL, WEBVENSIM_PROTOCOL, isWebVensimMessage, type WebVensimMessage } from './vensim/webvensimEmbed';
 import styles from './VensimPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Vensim .mdl models, opened in WebVensim's editor (webvensim-integration-2026-10-28.md).
 //
@@ -57,6 +57,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
     onDirtyStateChange,
     registerSaveHandler,
 }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t, i18n } = useTranslation();
     const scheme = schemeOfTheme(useTheme().theme);
     const lang = (i18n.language || 'en').toLowerCase().startsWith('ja') ? 'ja' : 'en';
@@ -91,7 +92,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
         onDirtyStateChange?.(next);
     }, [onDirtyStateChange]);
 
-    const readFile = useCallback(async () => (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer(), [fileUuid, shareToken]);
+    const readFile = useCallback(async () => (await apiFetch(contentUrl)).arrayBuffer(), [contentUrl]);
 
     const load = useCallback(async () => {
         setStatus('loading');

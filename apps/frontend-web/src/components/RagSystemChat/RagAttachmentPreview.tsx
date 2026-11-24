@@ -1,0 +1,30 @@
+import { useContext, type ComponentType } from 'react';
+import type { ChatAttachmentPreviewProps } from '../../chat/chatHost';
+import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
+import { ShareContext } from '../FileExplorer/Viewers/Common/ShareContext';
+
+/**
+ * The explorer's own file viewer for a file of the conversation
+ * (`ChatHost.AttachmentPreview`, chat-attachment-viewer-2026-11-24.md).
+ *
+ * A file of the explorer's (a job's output, `appFileId`) opens as the explorer
+ * opens it, by its uuid, through the share when there is one (`SharedChat`).
+ * Any other file is the conversation's: it opens from the URL the chat gave,
+ * with only its bytes (`DetachedFile`): nothing is written back, and a viewer
+ * that needs the server's reading of an explorer's file is not offered.
+ */
+const RagAttachmentPreview: ComponentType<ChatAttachmentPreviewProps> = ({ attachment, url, ...rest }) => {
+    const { shareToken } = useContext(ShareContext);
+    if (attachment.appFileId) {
+        return <FullPreviewOverlay {...rest} fileUuid={attachment.appFileId} filename={attachment.name} shareToken={shareToken} />;
+    }
+    return (
+        <FullPreviewOverlay
+            {...rest}
+            filename={attachment.name}
+            detachedFile={{ id: attachment.id, url, size: attachment.size, mime: attachment.mime || undefined }}
+        />
+    );
+};
+
+export default RagAttachmentPreview;

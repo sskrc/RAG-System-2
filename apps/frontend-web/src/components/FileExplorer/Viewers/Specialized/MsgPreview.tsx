@@ -2,13 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Mail, Paperclip } from 'lucide-react';
 import MsgReader from '@kenjiuno/msgreader';
-import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { buildMailSrcDoc } from '../../../../utils/mailSrcDoc';
 import { OPAQUE_BLOB_TYPE } from '../../../../utils/blobType';
 import styles from './MsgPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Viewer for Outlook .msg files (CFB container), the binary sibling of .eml.
 
@@ -36,6 +36,7 @@ interface MsgView {
 }
 
 const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -50,7 +51,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken }) => {
 
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                const res = await apiFetch(contentUrl);
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
 
@@ -104,7 +105,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken }) => {
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken]);
+    }, [contentUrl]);
 
     useEffect(() => () => {
         objectUrlsRef.current.forEach(url => URL.revokeObjectURL(url));

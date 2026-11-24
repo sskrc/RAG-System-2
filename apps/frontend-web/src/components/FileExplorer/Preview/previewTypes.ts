@@ -36,9 +36,26 @@ export interface PreviewViewerContext {
   shareParentUuid?: string;
   fileSizeBytes: number;
   isShareMode: boolean;
+  /** Nothing is written back: a shared file, or a file outside the explorer (`DetachedFile`). */
+  readOnly: boolean;
   setIsDirty: (dirty: boolean) => void;
   /** Makes the viewer's save the preview's; returns the undo (usePreviewText). */
   registerSaveHandler: (handler: () => Promise<boolean>) => () => void;
   /** Where to open the file (`PreviewOpenAt`). */
   openAt?: PreviewOpenAt;
+}
+
+/**
+ * A file that is not the explorer's (a file of a conversation): only its
+ * bytes, at `url`, which its owner made (chat-attachment-viewer-2026-11-24.md).
+ * The preview reads nothing else of it (no thumbnail, rich metadata, OCR,
+ * archive listing or photo record) and writes nothing back.
+ */
+export interface DetachedFile {
+  /** The owner's id of it: the preview names it `detached:<id>`, which is no uuid of the explorer's. */
+  id: string;
+  url: string;
+  /** Bytes; 0 when not known. */
+  size: number;
+  mime?: string;
 }

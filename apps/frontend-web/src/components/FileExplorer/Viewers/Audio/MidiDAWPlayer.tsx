@@ -8,7 +8,6 @@ import PlaybackToggleButton from '../../../common/PlaybackToggleButton';
 import { UtaformatixService } from '../../../../services/UtaformatixService';
 import { MusicXmlPlaybackService } from '../../../../services/MusicXmlPlaybackService';
 import { isMusicXmlFile } from '../../../../utils/fileUtils';
-import { buildContentUrl } from '../Common/fileUrls';
 import { usePlayerShortcuts } from '../Common/mediaShortcuts';
 import { useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
@@ -42,6 +41,7 @@ import {
     pinchView,
 } from './midiZoom';
 import styles from './MidiDAWPlayer.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 declare global {
     interface Window {
@@ -266,6 +266,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     bytes,
     shareToken,
 }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     // Whether the clock is running. Written by `setPlaying` only; the rAF and
     // scheduler loops read the ref, the transport button reads the state.
@@ -962,7 +963,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 /* Fetch MIDI binary */
                 let buf: ArrayBuffer = bytes
                     ? bytes.slice().buffer
-                    : await (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer();
+                    : await (await apiFetch(contentUrl)).arrayBuffer();
 
                 if (dead) return;
 
@@ -1253,7 +1254,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             cancelWafQueue();
             disposeLiteVoices();
         };
-    }, [fileUuid, filename, bytes, shareToken]);
+    }, [filename, bytes, contentUrl]);
 
 
     /* ── Scheduler loop ──

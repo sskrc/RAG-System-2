@@ -2,11 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Excalidraw } from '@excalidraw/excalidraw';
 import '../../../../vendor/excalidraw.css';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { sanitizeExcalidrawScene, type ExcalidrawScene } from './excalidrawScene';
 import styles from './ExcalidrawPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Read-only viewer for .excalidraw scene files, rendered with the official
 // component. Fonts are vendored under public/libs/excalidraw/ so nothing is
@@ -28,6 +28,7 @@ interface ExcalidrawPreviewProps {
 }
 
 const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -41,7 +42,7 @@ const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filenam
 
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                const res = await apiFetch(contentUrl);
                 const parsed = await res.json();
                 if (cancelled) return;
                 if (!parsed || !Array.isArray(parsed.elements)) {
@@ -58,7 +59,7 @@ const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filenam
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, t]);
+    }, [t, contentUrl]);
 
     if (loading) {
         return (

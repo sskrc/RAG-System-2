@@ -1,7 +1,6 @@
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Brain, Columns2, PanelRight, Square } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import { STAGE } from '../Common/viewerPalette';
@@ -21,6 +20,7 @@ import { formatValue, renderColor, renderScalar, volumeStats } from './nifti/ren
 import { COLORMAPS, CROSSHAIR, LABEL_HALO, LABEL_INK, buildLut, lutGradient, type ColormapName } from './nifti/palette';
 import styles from './NiftiPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
+import { useContentUrl } from '../Common/ShareContext';
 
 // NIfTI-1 / NIfTI-2 (.nii, .nii.gz) neuroimaging viewer: three orthogonal
 // slices in the standard orientation, linked crosshair, window/level, 4D.
@@ -255,6 +255,7 @@ const SlicePane: React.FC<PaneProps> = ({
 // ─────────────────────────── the viewer ───────────────────────────
 
 const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
@@ -291,7 +292,7 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
             try {
                 // Streamed, inflated on the way, and read only as far as the
                 // header says the volume reaches (fetchNifti.ts).
-                const bytes = await fetchNiftiBytes(buildContentUrl(fileUuid, shareToken), {
+                const bytes = await fetchNiftiBytes(contentUrl, {
                     isCancelled: () => cancelled,
                     onInflate: n => { if (!cancelled) setPhase({ kind: 'inflate', mb: Math.round(n / 1048576) }); },
                 });
@@ -316,7 +317,7 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken]);
+    }, [contentUrl]);
 
     const vol = loaded?.vol ?? null;
     const scalar = vol ? vol.components === 1 : true;

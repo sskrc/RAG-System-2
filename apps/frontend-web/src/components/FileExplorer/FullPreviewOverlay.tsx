@@ -48,7 +48,7 @@ import InlineMediaPage from './Preview/InlineMediaPage';
 import RegistryViewerHost from './Preview/RegistryViewerHost';
 import GerberArchiveView from './Preview/GerberArchiveView';
 import UnplayableAudioFallback from './Preview/UnplayableAudioFallback';
-import type { PreviewOpenAt, PreviewViewerContext } from './Preview/previewTypes';
+import type { DetachedFile, PreviewOpenAt, PreviewViewerContext } from './Preview/previewTypes';
 import { useRichMetadata } from './richMetadata';
 import { isChatKey } from '../RagSystemChat/chatKeys';
 import styles from './FullPreviewOverlay.module.css';
@@ -85,6 +85,8 @@ interface FullPreviewOverlayProps {
     videoStartMs?: number | null;
     /** Where in the file to open it: a line, a page, a second (`PreviewOpenAt`; an answer's source). */
     openAt?: PreviewOpenAt;
+    /** A file outside the explorer (a conversation's), in place of `file`/`fileUuid`: only its bytes (`DetachedFile`). */
+    detachedFile?: DetachedFile;
 }
 
 const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
@@ -102,33 +104,41 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         hideCloseButton = false,
         videoStartMs = null,
         openAt,
+        detachedFile,
     } = props;
 
-    const actualFileUuid = file?.file_uuid || fileUuid || 'root';
+    // A file outside the explorer is named by a key no file of the explorer's
+    // has, so a route that needs one (the photo record, OCR) finds nothing;
+    // those are not asked for it in the first place.
+    const detachedKey = detachedFile ? `detached:${detachedFile.id}` : null;
+    const actualFileUuid = detachedKey ?? (file?.file_uuid || fileUuid || 'root');
     const actualFilename = file?.name || filename || 'File';
-    const lookupPhotoFileUuid = file?.file_uuid || fileUuid || null;
+    const lookupPhotoFileUuid = detachedKey ? null : (file?.file_uuid || fileUuid || null);
+    const detachedUrl = detachedFile?.url;
     const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
     const photoHeicHighQualityEnabled = configContext?.config?.photo_heic_high_quality_enabled ?? true;
 
     const isShareMode = !!shareToken;
-    const resolveUrl = useCallback((kind: PreviewEndpointKind = 'content') => previewEndpoint(kind, {
-        fileUuid: actualFileUuid,
-        shareToken,
-    }), [actualFileUuid, shareToken]);
+    const bytesOnly = Boolean(detachedFile);
+    // A file outside the explorer has its bytes and nothing else to read.
+    const resolveUrl = useCallback((kind: PreviewEndpointKind = 'content') => {
+        if (detachedUrl !== undefined) return kind === 'content' ? detachedUrl : '';
+        return previewEndpoint(kind, { fileUuid: actualFileUuid, shareToken });
+    }, [actualFileUuid, shareToken, detachedUrl]);
     // What the server's pipeline extracted from the file (the media streams,
     // the archive type), for the file shown here: the caller's selection may
     // be another (the preview steps on its own).
-    const richMetadataState = useRichMetadata(actualFileUuid, { filename: actualFilename, shareToken });
+    const richMetadataState = useRichMetadata(actualFileUuid, { filename: actualFilename, shareToken, enabled: !bytesOnly });
     const richMetadata = richMetadataState.metadata;
     const contentKey = `${actualFileUuid}\u0000${shareToken ?? ''}`;
     const canRead = Boolean(actualFileUuid || shareToken);
     // The listing of an archive; the preview shows its loading state until it is in.
-    const archiveResource = useApiResource<ArchiveEntry[]>(isArchiveFile(actualFilename) ? resolveUrl('archive') : null);
+    const archiveResource = useApiResource<ArchiveEntry[]>(isArchiveFile(actualFilename) && !bytesOnly ? resolveUrl('archive') : null);
     const localArchiveEntries = Array.isArray(archiveResource.data) ? archiveResource.data : EMPTY_ARCHIVE_ENTRIES;
     const archivePending = archiveResource.loading;
     // A `.zip` may be a ROM set: the server looks inside and names the system.
     const romDetect = useApiResource<{ system?: unknown; is_mame_rom?: unknown }>(
-        mayHoldRomSet(actualFilename) ? resolveUrl('rom-detect') : null,
+        mayHoldRomSet(actualFilename) && !bytesOnly ? resolveUrl('rom-detect') : null,
     );
     const detectedRomSystem = typeof romDetect.data?.system === 'string' ? romDetect.data.system.trim() : '';
     const zipRomSystem = !romDetect.data?.is_mame_rom && detectedRomSystem ? detectedRomSystem : null;
@@ -144,8 +154,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         richMetadataKnown: richMetadataState.known,
         canRead,
         archiveRoute: archiveRouting.route,
+        bytesOnly,
     };
-    const unreadPlan = planPreviewBody({ ...bodyInput, viewer: chooseViewer(actualFilename, richMetadata, null), head: 'unread' });
+    const unreadPlan = planPreviewBody({ ...bodyInput, viewer: chooseViewer(actualFilename, richMetadata, null, { bytesOnly }), head: 'unread' });
     const headRead = usePreviewHead({
         contentKey,
         contentUrl: resolveUrl('content'),
@@ -154,8 +165,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const headBytes = headRead.head?.bytes ?? null;
     // useMemo keeps the viewer's identity across renders.
     const viewerChoice = React.useMemo(
-        () => chooseViewer(actualFilename, richMetadata, headBytes),
-        [actualFilename, richMetadata, headBytes]
+        () => chooseViewer(actualFilename, richMetadata, headBytes, { bytesOnly }),
+        [actualFilename, richMetadata, headBytes, bytesOnly]
     );
     const plan = planPreviewBody({
         ...bodyInput,
@@ -188,15 +199,17 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const [originalRequestedFor, setOriginalRequestedFor] = useState<string | null>(null);
     const showOriginalPreview = originalRequestedFor === contentKey;
     
-    const aiChatFileUuid = actualFileUuid && actualFileUuid !== 'root' ? actualFileUuid : undefined;
+    const aiChatFileUuid = actualFileUuid && actualFileUuid !== 'root' && !bytesOnly ? actualFileUuid : undefined;
     const canOpenAiChat = !isShareMode && Boolean(aiChatFileUuid);
 
 
     const canDownloadContent = actualFileUuid !== 'root';
+    // Nothing is written back through a share link, or to a file outside the explorer.
+    const readOnly = isShareMode || bytesOnly;
 
     const handleLoadOriginalPreview = () => setOriginalRequestedFor(contentKey);
 
-    const textWrite = usePreviewTextWrite(file?.file_uuid || fileUuid, onSaved);
+    const textWrite = usePreviewTextWrite(bytesOnly ? undefined : (file?.file_uuid || fileUuid), onSaved);
     const text = usePreviewText({
         contentKey,
         contentUrl: resolveUrl('content'),
@@ -218,7 +231,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const mediaPage = useInlineMediaPage(hasInlineMediaPage, contentKey);
     const { scrollPageRef, mediaSectionRef, infoSectionRef } = mediaPage;
 
-    const rotationEnabled = !isShareMode && isExifRotatableImage(actualFilename);
+    const rotationEnabled = !readOnly && isExifRotatableImage(actualFilename);
 
 
     const handlePrev = () => {
@@ -347,19 +360,20 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const shouldDeferOriginalImageLoad = fetchesPhotoDetail && photoDetailResource.loading;
     const rotation = usePhotoRotation({
         fileUuid: actualFileUuid,
-        allowed: !isShareMode,
+        allowed: !readOnly,
         getBaseOrientation: () => finalPhotoDetail?.asset?.orientation ?? null,
         readyPreviewUrl,
     });
     const { rotateBy, degrees: rotationDegrees, isRotating } = rotation;
     const imagePreviewUrl = rotation.previewUrl || undefined;
-    const ocr = usePreviewOcr(actualFileUuid, resolveUrl('ocr'));
+    // OCR is the server's reading of an explorer's file: a file outside it has none to ask for.
+    const ocr = usePreviewOcr(bytesOnly ? '' : actualFileUuid, resolveUrl('ocr'));
     const richMetadataSize = toFiniteNumber(richMetadata?.size) ?? toFiniteNumber(richMetadata?.format?.size);
     const fileMetadata = file as (Inode & { mime?: string | null; mime_type?: string | null }) | undefined;
     const metadata = {
         name: actualFilename,
-        size: finalPhotoDetail?.asset?.size ?? richMetadataSize ?? file?.size ?? 0,
-        mime: finalPhotoDetail?.asset?.mime || richMetadata?.mime || richMetadata?.mime_type || fileMetadata?.mime || fileMetadata?.mime_type || '',
+        size: finalPhotoDetail?.asset?.size ?? richMetadataSize ?? file?.size ?? detachedFile?.size ?? 0,
+        mime: detachedFile?.mime || finalPhotoDetail?.asset?.mime || richMetadata?.mime || richMetadata?.mime_type || fileMetadata?.mime || fileMetadata?.mime_type || '',
         width: finalPhotoDetail?.asset?.width ?? null,
         height: finalPhotoDetail?.asset?.height ?? null,
         durationMs: finalPhotoDetail?.asset?.duration_ms ?? null,
@@ -414,7 +428,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const bodyLoading = body.kind === 'loading' || body.kind === 'needs-head' || (body.kind === 'text' && text.pending);
     const emulatorSystem = archiveRouting.emulatorSystem;
     const romUrlPath = actualFileUuid
-        ? (isShareMode
+        ? (isShareMode || bytesOnly
             ? resolveUrl('content')
             : apiUrl(routes.fileNamed, { uuid: actualFileUuid, filename: actualFilename }))
         : '';
@@ -422,7 +436,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const faceActions = usePreviewFaceActions({
         fileUuid: lookupPhotoFileUuid,
         faces: finalPhotoDetail?.faces ?? EMPTY_FACES,
-        enabled: !isShareMode,
+        enabled: !readOnly,
         onSelectSubject: onPhotoFaceSelect,
         onFacesChanged: onPhotoFacesChanged,
         onDetailRefreshed: (detailFileUuid, detail) => setActionPhotoDetail({ fileUuid: detailFileUuid, detail }),
@@ -446,6 +460,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         actualFileUuid, actualFilename, file, shareToken, shareParentUuid,
         fileSizeBytes: metadata.size,
         isShareMode,
+        readOnly,
         setIsDirty: text.setIsDirty,
         registerSaveHandler: text.registerSaveHandler,
         openAt,
@@ -453,7 +468,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // The text editor writes the file itself, whoever opened the preview (the
     // server refuses a user who may not write it); another body has no text
     // of the file to save. A shared file is read-only here.
-    const textEditable = !isShareMode && Boolean(file?.file_uuid || fileUuid);
+    const textEditable = !readOnly && Boolean(file?.file_uuid || fileUuid);
     // The text editor registers its save like any viewer that saves; nothing
     // else falls back to it.
     const textSaves = body.kind === 'text' && textEditable;
@@ -586,7 +601,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         // Share credentials are provided once here so viewers can build URLs
         // via useFileUrls() instead of every registry row remembering to thread
         // the token through (13 of them did not, and 401'd on share links).
-        <ShareProvider shareToken={shareToken} shareParentUuid={shareParentUuid}>
+        <ShareProvider shareToken={shareToken} shareParentUuid={shareParentUuid} detached={detachedKey && detachedUrl !== undefined ? { key: detachedKey, url: detachedUrl } : undefined}>
         {/* A dialog over the app, except on a shared file's page, where the
             preview is the page itself and cannot be closed. Named by the file
             directly: while one file slides out and the next slides in, two

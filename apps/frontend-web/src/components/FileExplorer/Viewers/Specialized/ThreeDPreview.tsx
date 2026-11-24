@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsType } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Box, RotateCcw } from 'lucide-react';
-import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
+import { buildThumbnailUrl } from '../Common/fileUrls';
+import { useFileUrls } from '../Common/ShareContext';
 import { ASSET_REFERENCE_BASE, createAssetResolver, referenceDirectoryBase } from '../Common/siblings';
 import { fbxReferenceRemap, fbxRelativeTexturePaths } from './fbxTextureRefs';
 import { assertNoReservedFbxNames } from './fbxReservedNames';
@@ -79,7 +80,8 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
     // solely to build URLs, so they are read through Effect Events: a parent
     // that resolves late (SharedView fills `parentUuid` from the share info)
     // must not dispose the renderer and re-download the model.
-    const resolveUrl = useEffectEvent((uuid: string) => buildContentUrl(uuid, shareToken));
+    const fileUrls = useFileUrls({ shareToken });
+    const resolveUrl = useEffectEvent((uuid: string) => fileUrls.contentUrl(uuid));
     // Every external reference below - a texture, an `mtllib`, a glTF's `.bin` -
     // goes through this: the reference as written, resolved against the
     // directory holding the model, in one request. The loaders are handed

@@ -9,10 +9,10 @@ import TextEditor from '../Code/TextEditor';
 import type { TextChangeMeta } from '../Code/CollaborativeMonacoEditor';
 import { useTextFileSave } from '../Code/useTextFileSave';
 import type { ViewerBytesProps, ViewerFileProps } from '../Registry';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './MusicXmlViewer.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 const decodeUtf8 = (buffer: ArrayBuffer) => new TextDecoder('utf-8').decode(buffer).replace(/^\uFEFF/, '');
 
@@ -77,6 +77,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
     onDirtyStateChange,
     registerSaveHandler,
 }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [viewMode, setViewMode] = useState<ScoreTab>('score');
     const [xmlData, setXmlData] = useState<string | null>(null);
@@ -103,7 +104,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
             try {
                 const source = bytes
                     ? bytes.slice().buffer
-                    : await (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer();
+                    : await (await apiFetch(contentUrl)).arrayBuffer();
                 if (dead) return;
 
                 const xmlText = await normalizeMusicXmlSource(filename, source);
@@ -124,7 +125,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
 
         fetchData();
         return () => { dead = true; };
-    }, [fileUuid, filename, shareToken, bytes, loaded]);
+    }, [filename, bytes, loaded, contentUrl]);
 
     const handleContentChange = (newVal: string, meta?: TextChangeMeta) => {
         setXmlData(newVal);

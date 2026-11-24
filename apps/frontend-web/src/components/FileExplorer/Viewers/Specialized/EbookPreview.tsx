@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { sanitizeBookSections } from '../../../../utils/bookSanitize';
 import styles from './EbookPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // E-book reader for MOBI / AZW / AZW3 / FB2 via foliate-js.
 // EPUB keeps its dedicated viewer; this covers the remaining formats
@@ -42,6 +42,7 @@ const bookTitleOf = (view: FoliateView): string | null => {
 };
 
 const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<FoliateView | null>(null);
@@ -66,7 +67,7 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
                 const { makeBook } = (await import('foliate-js/view.js')) as {
                     makeBook: (file: File) => Promise<FoliateBook>;
                 };
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                const res = await apiFetch(contentUrl);
                 const blob = await res.blob();
                 if (cancelled) return;
 
@@ -107,7 +108,7 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
             viewRef.current?.remove();
             viewRef.current = null;
         };
-    }, [fileUuid, shareToken, filename]);
+    }, [filename, contentUrl]);
 
     return (
         <div className="vw-shell">

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ChevronDown, ChevronRight, Clock, Filter, Network, Palette, X } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementSize, useElementWidth } from '../Common/useElementWidth';
 import { BREAKPOINT } from '../../../../theme/breakpoints';
@@ -16,6 +15,7 @@ import {
 } from './pcap/session';
 import { addPacket, flattenHierarchy, newStats, protocolLabel, topConversations, type ConvRow, type Stats } from './pcap/stats';
 import styles from './PcapPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Packet-capture viewer (.pcap / .pcapng / .cap): a Wireshark-style packet
 // list (virtualised — only the rows on screen are dissected), a display
@@ -36,6 +36,7 @@ type Loaded = { key: string; session: CaptureSession; headOnly: boolean } | { ke
 const MAX_CAPTURE_BYTES = 256 * 1024 * 1024;
 
 const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToken, bytes }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const key = `${fileUuid}|${shareToken ?? ''}`;
     const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -49,7 +50,7 @@ const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToke
                 // after a multi-GB capture was already in memory (PA-211).
                 const head = bytes
                     ? { bytes: bytes.subarray(0, MAX_CAPTURE_BYTES), truncated: bytes.length > MAX_CAPTURE_BYTES, totalBytes: bytes.length }
-                    : await fetchHead(buildContentUrl(fileUuid, shareToken), MAX_CAPTURE_BYTES);
+                    : await fetchHead(contentUrl, MAX_CAPTURE_BYTES);
                 if (cancelled) return;
                 const cap = parseCapture(head.bytes);
                 if (head.truncated) {
@@ -64,7 +65,7 @@ const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToke
             }
         })();
         return () => { cancelled = true; };
-    }, [key, fileUuid, shareToken, bytes]);
+    }, [key, bytes, contentUrl]);
 
     if (!current) return <StatusPane tone="loading">{t('preview.pcap.loading')}</StatusPane>;
     if ('error' in current) {

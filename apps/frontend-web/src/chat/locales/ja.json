@@ -201,7 +201,8 @@
             "tooLarge": "「{{name}}」は添付サイズ上限を超えています。",
             "extraImageIgnored": "画像は4枚まで対応しています。「{{name}}」は追加しませんでした。",
             "score": "楽譜",
-            "scoreTitle": "「{{name}}」を楽譜で開く"
+            "scoreTitle": "「{{name}}」を楽譜で開く",
+            "openTitle": "「{{name}}」をビューアで開く"
         },
         "progress": {
             "ytdlpRunning": "yt-dlpを実行中...",

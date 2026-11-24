@@ -1,13 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { AlertCircle, BookOpen, ChevronLeft, ChevronRight, List, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { buildContentUrl } from '../Common/fileUrls';
 import { PAPER } from '../Common/viewerPalette';
 import { apiFetch } from '../../../../lib/api';
 import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
 import { sanitizeBookDocument } from '../../../../utils/bookSanitize';
 import styles from './EpubPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 interface EpubPreviewProps {
     fileUuid: string;
@@ -505,10 +505,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
     const [tocOpen, setTocOpen] = useState(true);
     const [pendingHash, setPendingHash] = useState<string | null>(null);
 
-    const contentUrl = useMemo(
-        () => buildContentUrl(fileUuid, shareToken),
-        [fileUuid, shareToken]
-    );
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
 
     useEffect(() => {
         let cancelled = false;

@@ -29,15 +29,31 @@ import {
 export interface ShareContextValue {
     shareToken?: string;
     shareParentUuid?: string;
+    /**
+     * A file that is not the explorer's (a file of a conversation): only its
+     * bytes, read at `url`. The preview names it by `key` (never a uuid of the
+     * explorer's), and `contentUrl(key)` is that URL
+     * (chat-attachment-viewer-2026-11-24.md).
+     */
+    detached?: DetachedSource;
+}
+
+/** Where the bytes of a file outside the explorer are read (`ShareContextValue.detached`). */
+export interface DetachedSource {
+    key: string;
+    url: string;
 }
 
 export const ShareContext = React.createContext<ShareContextValue>({});
 
-const useShareContext = (overrides?: ShareContextValue): ShareContextValue => {
+type ShareOverrides = Pick<ShareContextValue, 'shareToken' | 'shareParentUuid'>;
+
+const useShareContext = (overrides?: ShareOverrides): ShareContextValue => {
     const ctx = React.useContext(ShareContext);
     return {
         shareToken: overrides?.shareToken ?? ctx.shareToken,
         shareParentUuid: overrides?.shareParentUuid ?? ctx.shareParentUuid,
+        detached: ctx.detached,
     };
 };
 
@@ -45,13 +61,14 @@ const useShareContext = (overrides?: ShareContextValue): ShareContextValue => {
  * URL builders bound to the active share token. Prefer this over importing the
  * raw builders so a viewer can never forget the token.
  */
-export const useFileUrls = (overrides?: ShareContextValue) => {
-    const { shareToken, shareParentUuid } = useShareContext(overrides);
+export const useFileUrls = (overrides?: ShareOverrides) => {
+    const { shareToken, shareParentUuid, detached } = useShareContext(overrides);
     return React.useMemo(() => ({
         shareToken,
         shareParentUuid,
         isShareMode: Boolean(shareToken),
-        contentUrl: (fileUuid?: string) => buildContentUrl(fileUuid, shareToken),
+        /** The file's bytes: the only URL a viewer builds for them (a file outside the explorer has no other). */
+        contentUrl: (fileUuid?: string) => (detached && fileUuid === detached.key ? detached.url : buildContentUrl(fileUuid, shareToken)),
         thumbnailUrl: (fileUuid?: string) => buildThumbnailUrl(fileUuid, shareToken),
         storyboardUrl: (fileUuid: string) => buildStoryboardUrl(fileUuid, shareToken),
         storyboardImageUrl: (fileUuid: string, contentVersion: number) =>
@@ -64,7 +81,14 @@ export const useFileUrls = (overrides?: ShareContextValue) => {
             buildSqliteTableContentUrl(fileUuid, table, shareToken),
         archiveExtractUrl: (fileUuid: string | undefined, entryPath: string) =>
             buildArchiveExtractUrl(fileUuid, entryPath, shareToken),
-    }), [shareToken, shareParentUuid]);
+    }), [shareToken, shareParentUuid, detached]);
 };
+
+/**
+ * The bytes of `fileUuid`, as a viewer reads them: `useFileUrls().contentUrl`
+ * as a value, for a viewer that reads one file.
+ */
+export const useContentUrl = (fileUuid: string | undefined, overrides?: ShareOverrides): string =>
+    useFileUrls(overrides).contentUrl(fileUuid);
 
 export default ShareContext;

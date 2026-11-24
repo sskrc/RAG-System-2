@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Table2 } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import StatusPane from '../../../common/StatusPane';
 import type { ParquetSource } from './parquetSource';
 import styles from './ParquetPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Apache Parquet table preview via hyparquet (pure JS). The file is read by
 // Range requests (parquetSource.ts): the footer, then the column chunks of the
@@ -32,6 +32,7 @@ const formatCell = (value: unknown): string => {
 };
 
 const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fileSizeBytes, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -54,7 +55,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
         (async () => {
             try {
                 const { openParquet } = await import('./parquetSource');
-                const opened = await openParquet(buildContentUrl(fileUuid, shareToken), { signal: controller.signal });
+                const opened = await openParquet(contentUrl, { signal: controller.signal });
                 if (controller.signal.aborted) return;
                 setColumns(opened.columns);
                 setTotalRows(opened.totalRows);
@@ -69,7 +70,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
 
         // Also stops the Range reads of a page still loading.
         return () => controller.abort();
-    }, [fileUuid, shareToken]);
+    }, [contentUrl]);
 
     useEffect(() => {
         if (!source) return;

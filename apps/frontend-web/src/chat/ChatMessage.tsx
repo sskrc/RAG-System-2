@@ -44,8 +44,8 @@ interface ChatMessageProps {
     onAllowKindAlways: (kind: string) => void;
     /** A file of the app's the answer pointed at, opened in the app's viewer (paging through `siblings`). */
     onOpenPreview: (file: AppFile, siblings: AppFile[]) => void;
-    /** A score attached or made (`.abc`), opened in the score viewer. */
-    onOpenScore: (attachment: ChatAttachment) => void;
+    /** A file of the message (attached, or made by a call) opened: in the app's viewer, or a score in the chat's (paging through `siblings`). */
+    onOpenAttachment: (attachment: ChatAttachment, siblings: ChatAttachment[]) => void;
     onCopy: (message: Message) => void;
     onEdit: (index: number, message: Message) => void;
     /** A stored message's folded part, fetched when it is opened (its row key). */
@@ -84,7 +84,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     onAnswerQuestion,
     onAllowKindAlways,
     onOpenPreview,
-    onOpenScore,
+    onOpenAttachment,
     onCopy,
     onEdit,
     onLoadDetails,
@@ -116,7 +116,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                     {attachments && !assistant && (
                         <MessageAttachments
                             items={attachments}
-                            onOpenScore={onOpenScore}
+                            onOpenAttachment={onOpenAttachment}
                             onDeleteCameraWords={onDeleteCameraWords ? (id) => onDeleteCameraWords(message.rowKey ?? '', id) : undefined}
                         />
                     )}
@@ -133,12 +133,12 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                             onRejectOperation={onRejectOperation}
                             onAnswerQuestion={onAnswerQuestion}
                             onAllowKindAlways={onAllowKindAlways}
-                            onOpenScore={onOpenScore}
+                            onOpenAttachment={onOpenAttachment}
                             onLoadWhole={message.storedId ? () => onLoadDetails(message.rowKey ?? '', 'trace') : undefined}
                             live={message.isStreaming}
                         />
                     )}
-                    {attachments && assistant && <MessageAttachments items={attachments} onOpenScore={onOpenScore} />}
+                    {attachments && assistant && <MessageAttachments items={attachments} onOpenAttachment={onOpenAttachment} />}
                     <ChatMarkdown content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} />
                     {assistant && <PresentedFiles items={presentedFilesToShow(message)} onOpenPreview={onOpenPreview} />}
                     {assistant && !message.isStreaming && <AnswerSources items={message.sources ?? []} onOpenPreview={onOpenPreview} />}

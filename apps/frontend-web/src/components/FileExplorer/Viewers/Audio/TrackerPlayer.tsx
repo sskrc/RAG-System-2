@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Music2, Pause, Play, Square, Volume2, VolumeX } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { formatMediaTime } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './TrackerPlayer.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Tracker/module playback (MOD, XM, S3M, IT, …) via libopenmpt compiled to
 // WebAssembly (chiptune3). The runtime is vendored under /libs/chiptune3/
@@ -46,6 +46,7 @@ interface ChiptunePlayer {
 }
 
 const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const playerRef = useRef<ChiptunePlayer | null>(null);
     const seekingRef = useRef(false);
@@ -89,7 +90,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                 const chiptuneModuleUrl = new URL('/libs/chiptune3/chiptune3.js', window.location.origin).href;
                 const [module, response] = await Promise.all([
                     import(/* @vite-ignore */ chiptuneModuleUrl),
-                    apiFetch(buildContentUrl(fileUuid, shareToken)),
+                    apiFetch(contentUrl),
                 ]);
                 const buffer = await response.arrayBuffer();
                 if (cancelled) return;

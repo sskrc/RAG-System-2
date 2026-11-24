@@ -201,7 +201,8 @@
             "tooLarge": "\"{{name}}\" exceeds the attachment size limit.",
             "extraImageIgnored": "Up to four images are supported. \"{{name}}\" was not added.",
             "score": "Score",
-            "scoreTitle": "Open \"{{name}}\" as a score"
+            "scoreTitle": "Open \"{{name}}\" as a score",
+            "openTitle": "Open \"{{name}}\" in the viewer"
         },
         "progress": {
             "ytdlpRunning": "Running yt-dlp...",

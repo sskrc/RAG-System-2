@@ -94,7 +94,7 @@ describe.each([
         const props = {
             message: answer, index: 0, isMobile: false, jobRows: { rowFor: () => ({}) as never },
             onExecuteOperation: async () => undefined, onRejectOperation: () => undefined, onAnswerQuestion: () => undefined, onAllowKindAlways: () => undefined,
-            onOpenPreview: () => undefined, onOpenScore: () => undefined, onCopy: () => undefined, onEdit: () => undefined, onLoadDetails: async () => undefined,
+            onOpenPreview: () => undefined, onOpenAttachment: () => undefined, onCopy: () => undefined, onEdit: () => undefined, onLoadDetails: async () => undefined,
         };
         show(<ChatMessage {...props} />, withLayer);
         act(() => button('chat.ui.media.enlarge').click());

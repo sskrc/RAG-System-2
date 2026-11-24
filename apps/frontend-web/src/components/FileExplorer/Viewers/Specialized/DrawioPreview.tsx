@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient, apiUrl, routes } from '../../../../lib/api';
 import { useTranslation } from 'react-i18next';
-import { buildContentUrl } from '../Common/fileUrls';
 import { externalServiceOrigin, useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
 import StatusPane from '../../../common/StatusPane';
 import styles from './DrawioPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 interface DrawioPreviewProps {
     fileUuid: string;
@@ -20,6 +20,7 @@ interface DrawioPreviewProps {
  * preview has no save of its own to offer.
  */
 const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, readOnly, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t, i18n } = useTranslation();
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -81,7 +82,7 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, readO
 
         const loadFileContent = async () => {
             try {
-                const response = await apiClient.get(buildContentUrl(fileUuid, shareToken), { responseType: 'text' });
+                const response = await apiClient.get(contentUrl, { responseType: 'text' });
                 const xml = response.data;
 
                 if (iframeRef.current?.contentWindow) {
@@ -112,7 +113,7 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, readO
 
         window.addEventListener('message', handleMessage);
         return () => window.removeEventListener('message', handleMessage);
-    }, [fileUuid, i18n.language, shareToken, readOnly, editorOrigin, t]);
+    }, [fileUuid, i18n.language, readOnly, editorOrigin, t, contentUrl]);
 
     if (service.isLoading) return null;
 

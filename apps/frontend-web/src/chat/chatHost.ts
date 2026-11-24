@@ -3,7 +3,7 @@ import type { ChatJobKind, ChatJob } from './types/chatJobs.generated';
 import type { ApprovalCard } from './types/hostTools.generated';
 import type { ChatToolInfo } from './types/chatTools.generated';
 import type { OpenPanels } from './openPanels';
-import type { AppFile, PendingOperation, ToolTraceItem } from './chatTypes';
+import type { AppFile, ChatAttachment, PendingOperation, ToolTraceItem } from './chatTypes';
 
 /**
  * What the chat asks of the app it sits in (ai-router-2026-11-01.md, F1;
@@ -64,6 +64,23 @@ export interface ChatHostJobs {
 export interface ChatFilePreviewProps {
     /** The file, as the app's tool named it: the viewer finds the app's own record of it by its id (or a field of its own in the row). */
     file: AppFile;
+    onClose: () => void;
+    onPrev?: () => void;
+    onNext?: () => void;
+    hasPrev: boolean;
+    hasNext: boolean;
+}
+
+/**
+ * The app's viewer of a file of the conversation (an attachment, a file a tool
+ * or a job made), laid over the chat (chat-attachment-viewer-2026-11-24.md).
+ * The chat says where its bytes are (`url`: the conversation's URL of it, or
+ * the app's for a file of the app's, `appFileId`), since only the chat knows
+ * which conversation (and which share link) it is read through.
+ */
+export interface ChatAttachmentPreviewProps {
+    attachment: ChatAttachment;
+    url: string;
     onClose: () => void;
     onPrev?: () => void;
     onNext?: () => void;
@@ -236,6 +253,12 @@ export interface ChatHost {
      * opens nothing: its card is its name, kind and size, and no button.
      */
     FilePreview?: ComponentType<ChatFilePreviewProps>;
+    /**
+     * The app's viewer of a file of the conversation. Without it a picture
+     * enlarges in the chat's own lightbox, a score opens in the chat's score
+     * viewer, and any other file is its name and size, with no button.
+     */
+    AttachmentPreview?: ComponentType<ChatAttachmentPreviewProps>;
     /**
      * A picture of a file of the app's. Without it a file's card has the
      * icon of its kind, and a picture or a video is a row, not a tile.

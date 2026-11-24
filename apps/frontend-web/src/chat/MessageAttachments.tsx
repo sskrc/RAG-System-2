@@ -9,21 +9,26 @@
  * one that saves it into the app (`AttachmentActions`, chat-files-2026-10-30.md U6c).
  * A camera frame's marker folds the words it showed under it, deletable
  * (`CameraWordsCard`, chat-camera-text-2026-10-30.md).
- * A score (a music generation's `.abc`) has one that opens it in the score
- * viewer (yue2-music-backends-2026-10-29.md §6).
+ * In an app that gives a viewer of the conversation's files
+ * (`ChatHost.AttachmentPreview`), every file opens in it: a tap on a picture
+ * or a card, the open button of a player (chat-attachment-viewer-2026-11-24.md).
+ * Without one, a picture enlarges in the chat's lightbox and a score (a music
+ * generation's `.abc`) has a button that opens it in the chat's score viewer
+ * (yue2-music-backends-2026-10-29.md §6).
  *
  * Split out of `AIChat.tsx` (4,092 lines) as rendering only.
  */
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { FileText, Film, Image as ImageIcon, Music } from 'lucide-react';
+import { FileText, Film, Image as ImageIcon, Maximize2, Music } from 'lucide-react';
 import ZoomableImage from './ui/ZoomableImage';
 import MiniAudioPlayer from './MiniAudioPlayer';
 import AttachmentActions from './AttachmentActions';
 import CameraWordsCard from './CameraWordsCard';
 import type { ChatAttachment } from './chatTypes';
-import { formatBytes, formatDuration, isCameraFrameMarker, isScoreAttachment, mediaKindOfAttachment, serverFileId } from './chatAttachments';
+import { attachmentViewUrl, formatBytes, formatDuration, isCameraFrameMarker, isScoreAttachment, mediaKindOfAttachment, serverFileId } from './chatAttachments';
+import { useChatHost } from './chatHost';
 import { useAttachmentUrls } from './attachmentUrls';
 import { controls } from './chatControls';
 import styles from './MessageAttachments.module.css';
@@ -32,8 +37,12 @@ interface MessageAttachmentsProps {
     items: ChatAttachment[];
     /** Under a tool line, where nothing follows close below. */
     flush?: boolean;
-    /** Opens a score in the score viewer; without it, a score is a file like any other. */
-    onOpenScore?: (attachment: ChatAttachment) => void;
+    /**
+     * Opens a file: in the app's viewer (`ChatHost.AttachmentPreview`), or a
+     * score in the chat's; `siblings` are the files of the list that open.
+     * Without it nothing opens (a picture still enlarges).
+     */
+    onOpenAttachment?: (attachment: ChatAttachment, siblings: ChatAttachment[]) => void;
     /** Deletes the words a camera frame left; without it they cannot be deleted from here. */
     onDeleteCameraWords?: (attachmentId: string) => Promise<void>;
 }
@@ -41,10 +50,25 @@ interface MessageAttachmentsProps {
 /** The size when it is known: a job's output comes by its id alone. */
 const sizeOf = (attachment: ChatAttachment) => (attachment.size > 0 ? formatBytes(attachment.size) : '');
 
-const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = false, onOpenScore, onDeleteCameraWords }) => {
+const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = false, onOpenAttachment, onDeleteCameraWords }) => {
     const { t } = useTranslation();
+    const { AttachmentPreview } = useChatHost();
     const { attachmentUrl, attachmentPreviewUrl } = useAttachmentUrls();
     if (items.length === 0) return null;
+    // In the app's viewer every file that can be read whole; in the chat's own, only a score.
+    const viewer = Boolean(onOpenAttachment && AttachmentPreview);
+    const opens = (attachment: ChatAttachment) => (viewer
+        ? attachmentViewUrl(attachment) !== null
+        : Boolean(onOpenAttachment && isScoreAttachment(attachment) && attachment.previewUrl));
+    const openable = items.filter(opens);
+    const open = (attachment: ChatAttachment) => onOpenAttachment?.(attachment, openable);
+    const openLabel = (attachment: ChatAttachment) => t('chat.attachments.openTitle', { name: attachment.name });
+    // The button a player has beside its own controls: they stay where they are.
+    const openButton = (attachment: ChatAttachment) => viewer && opens(attachment) && (
+        <button type="button" className={controls.iconButton} title={openLabel(attachment)} aria-label={openLabel(attachment)} onClick={() => open(attachment)}>
+            <Maximize2 size={14} />
+        </button>
+    );
     const images = items.filter((attachment) => attachment.kind === 'image');
     const rest = items.filter((attachment) => attachment.kind !== 'image');
     return (
@@ -57,7 +81,17 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                         const displaySource = serverId && attachmentPreviewUrl ? attachmentPreviewUrl(serverId) : source;
                         return (
                             <div key={attachment.id} className={styles.imageCard}>
-                                {displaySource ? (
+                                {displaySource && viewer && opens(attachment) ? (
+                                    <button
+                                        type="button"
+                                        className={`${controls.zoomTrigger} ${controls.zoomTriggerBlock}`}
+                                        title={openLabel(attachment)}
+                                        aria-label={openLabel(attachment)}
+                                        onClick={() => open(attachment)}
+                                    >
+                                        <img src={displaySource} alt={attachment.name} className={styles.imageWhole} />
+                                    </button>
+                                ) : displaySource ? (
                                     <ZoomableImage
                                         src={displaySource}
                                         alt={attachment.name}
@@ -96,7 +130,7 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                                 name={attachment.name}
                                 meta={sizeOf(attachment)}
                                 preload={preload}
-                                extra={<AttachmentActions attachment={attachment} href={source} />}
+                                extra={<>{openButton(attachment)}<AttachmentActions attachment={attachment} href={source} /></>}
                             />
                         );
                     }
@@ -109,6 +143,7 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                                     {sizeOf(attachment)}
                                     {typeof attachment.duration === 'number' ? ` · ${formatDuration(attachment.duration)}` : ''}
                                 </span>
+                                {openButton(attachment)}
                                 <AttachmentActions attachment={attachment} href={source} />
                             </div>
                             {source && mediaKind === 'video' && (
@@ -124,38 +159,46 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                 const preview = attachment.kind === 'text'
                     ? (attachment.content || '').replace(/\s+/g, ' ').trim().slice(0, 180)
                     : '';
-                const score = Boolean(onOpenScore && isScoreAttachment(attachment) && attachment.previewUrl);
+                // Without the app's viewer, a score opens by its own button in the chat's.
+                const score = !viewer && opens(attachment);
+                const cardOpens = viewer && opens(attachment);
                 // A job's file comes by its id alone, with no size.
                 const meta = [
                     attachment.size > 0 || !attachment.appFileId ? formatBytes(attachment.size) : '',
                     attachment.truncated ? t('chat.attachments.truncated') : '',
                     attachment.kind === 'document' ? t('chat.attachments.document') : '',
                 ].filter(Boolean).join(' · ');
+                const fileText = (
+                    <>
+                        <span className={styles.fileName}>{attachment.name}</span>
+                        <span className={styles.fileMeta}>{meta}</span>
+                        {preview && <span className={styles.filePreview}>{preview}</span>}
+                    </>
+                );
                 return (
                     <div
                         key={attachment.id}
                         className={styles.fileCard}
                     >
-                        {score ? <Music size={14} className={styles.fileIcon} /> : <FileText size={14} className={styles.fileIcon} />}
-                        <div className={styles.fileText}>
-                            <div className={styles.fileName}>
-                                {attachment.name}
-                            </div>
-                            <div className={styles.fileMeta}>
-                                {meta}
-                            </div>
-                            {preview && (
-                                <div className={styles.filePreview}>
-                                    {preview}
-                                </div>
-                            )}
-                        </div>
+                        {isScoreAttachment(attachment) ? <Music size={14} className={styles.fileIcon} /> : <FileText size={14} className={styles.fileIcon} />}
+                        {cardOpens ? (
+                            <button
+                                type="button"
+                                className={`${controls.plainButton} ${styles.fileText}`}
+                                title={openLabel(attachment)}
+                                onClick={() => open(attachment)}
+                            >
+                                {fileText}
+                            </button>
+                        ) : (
+                            <div className={styles.fileText}>{fileText}</div>
+                        )}
                         {score && (
                             <button
                                 type="button"
                                 className={`${controls.secondaryAction} ${styles.openScore}`}
                                 title={t('chat.attachments.scoreTitle', { name: attachment.name })}
-                                onClick={() => onOpenScore?.(attachment)}
+                                onClick={() => open(attachment)}
                             >
                                 <Music size={14} />
                                 {t('chat.attachments.score')}

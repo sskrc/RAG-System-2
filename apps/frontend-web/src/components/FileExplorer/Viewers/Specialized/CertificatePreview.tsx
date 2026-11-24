@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyRound, ShieldCheck, ShieldX } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './CertificatePreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // X.509 certificate / CSR viewer (.pem .crt .cer .der .csr) built on pkijs.
 // PEM files may contain multiple blocks; each block is decoded separately.
@@ -82,6 +82,7 @@ const looksLikePem = (bytes: Uint8Array): boolean => {
 };
 
 const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -98,7 +99,7 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
                 const [pkijs, asn1js, res] = await Promise.all([
                     import('pkijs'),
                     import('asn1js'),
-                    apiFetch(buildContentUrl(fileUuid, shareToken)),
+                    apiFetch(contentUrl),
                 ]);
                 const buffer = await res.arrayBuffer();
                 const bytes = new Uint8Array(buffer);
@@ -213,7 +214,7 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, filename, t]);
+    }, [filename, t, contentUrl]);
 
     if (loading) {
         return (

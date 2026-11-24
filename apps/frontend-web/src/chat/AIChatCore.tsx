@@ -200,7 +200,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
             return next;
         });
     };
-    const { FilePreview, ThumbnailSync, ShareDialog } = host;
+    const { FilePreview, AttachmentPreview, ThumbnailSync, ShareDialog } = host;
     const Layer = host.BackLayer ?? NoBackLayer;
     // The camera or the screen shown during the spoken conversation: its
     // latest frame rides with the next spoken message, and nowhere else.
@@ -546,7 +546,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                                 onAnswerQuestion={approvals.answer}
                                                 onAllowKindAlways={agent.allowKindAlways}
                                                 onOpenPreview={filePreview.open}
-                                                onOpenScore={filePreview.openScore}
+                                                onOpenAttachment={filePreview.openAttachment}
                                                 onCopy={copyMessage}
                                                 onEdit={editMessage}
                                                 onLoadDetails={thread.loadMessageDetails}
@@ -610,6 +610,17 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                             {filePreview.target && FilePreview && (
                                                 <FilePreview
                                                     file={filePreview.target.file}
+                                                    onClose={close}
+                                                    onPrev={filePreview.hasPrev ? () => filePreview.move(-1) : undefined}
+                                                    onNext={filePreview.hasNext ? () => filePreview.move(1) : undefined}
+                                                    hasPrev={filePreview.hasPrev}
+                                                    hasNext={filePreview.hasNext}
+                                                />
+                                            )}
+                                            {filePreview.attachment && AttachmentPreview && (
+                                                <AttachmentPreview
+                                                    attachment={filePreview.attachment.attachment}
+                                                    url={filePreview.attachment.url}
                                                     onClose={close}
                                                     onPrev={filePreview.hasPrev ? () => filePreview.move(-1) : undefined}
                                                     onNext={filePreview.hasNext ? () => filePreview.move(1) : undefined}

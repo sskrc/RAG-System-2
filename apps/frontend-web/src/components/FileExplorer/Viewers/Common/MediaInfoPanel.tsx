@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Info } from 'lucide-react';
-import { buildContentUrl } from './fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import StatusPane from '../../../common/StatusPane';
 import styles from './MediaInfoPanel.module.css';
+import { useContentUrl } from './ShareContext';
 
 // Codec/track details for media the browser cannot play, via MediaInfoLib
 // (WASM). Only the head of the file is fetched; that is enough for most
@@ -36,6 +36,7 @@ const pickFields = (track: Record<string, unknown>, fields: Array<[string, strin
 };
 
 const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, fileSizeBytes }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -52,7 +53,7 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
             try {
                 const [{ default: mediaInfoFactory }, { bytes: head }] = await Promise.all([
                     import('mediainfo.js'),
-                    fetchHead(buildContentUrl(fileUuid, shareToken), HEAD_BYTES),
+                    fetchHead(contentUrl, HEAD_BYTES),
                 ]);
                 if (cancelled) return;
 
@@ -126,7 +127,7 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, fileSizeBytes, t]);
+    }, [fileSizeBytes, t, contentUrl]);
 
     if (loading) {
         // `filled={false}`: this panel is nested inside the "cannot play this

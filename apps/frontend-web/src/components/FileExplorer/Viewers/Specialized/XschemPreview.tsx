@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, CircuitBoard, Maximize2, PanelRight } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { createAssetResolver } from '../Common/siblings';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
@@ -12,6 +11,7 @@ import { looksLikeXschem } from './ic/ecadSniff';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import styles from './XschemPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
+import { useContentUrl } from '../Common/ShareContext';
 
 // xschem schematic (.sch) / symbol (.sym) viewer. Symbols referenced by the
 // schematic are resolved from sibling files in the same directory when the
@@ -32,6 +32,7 @@ interface Loaded {
 }
 
 const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, shareToken, bytes }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -84,7 +85,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
             try {
                 const text = bytes
                     ? new TextDecoder().decode(bytes)
-                    : await (await apiFetch(buildContentUrl(fileUuid, shareToken))).text();
+                    : await (await apiFetch(contentUrl)).text();
                 if (cancelled) return;
                 if (!looksLikeXschem(text)) {
                     setNotXschem(text.slice(0, 20000));
@@ -140,7 +141,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, bytes, fit]);
+    }, [fileUuid, shareToken, bytes, fit, contentUrl]);
 
     const nets = React.useMemo(() => {
         const m = new Map<string, number>();

@@ -4,7 +4,6 @@ import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsType } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createThreeHost, type ThreeHost } from '../Common/threeHost';
 import { Box, CircuitBoard, Maximize2, PanelRight, RotateCcw } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
@@ -19,6 +18,7 @@ import { buildLayerMeshes, defaultStack, disposeMeshes, type StackEntry } from '
 import { apiFetch } from '../../../../lib/api';
 import styles from './IcLayoutPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
+import { useContentUrl } from '../Common/ShareContext';
 
 // GDSII layout viewer: 2D layout tab (canvas) + 3D extrusion tab (three.js,
 // OrbitControls so the mouse mapping matches the other 3D previews:
@@ -50,6 +50,7 @@ const VIEWS: Record<ViewPreset, [number, number]> = {
 };
 
 const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [tab, setTab] = useState<Tab>('layout');
     const [loading, setLoading] = useState(true);
@@ -106,7 +107,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
         gdsRef.current = null;
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                const res = await apiFetch(contentUrl);
                 const buf = await res.arrayBuffer();
                 if (cancelled) return;
                 const lib = parseGDS(buf);
@@ -121,7 +122,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, applyTop]);
+    }, [applyTop, contentUrl]);
 
     useEffect(() => {
         if (tab === 'layout') requestAnimationFrame(() => { requestDraw(); });

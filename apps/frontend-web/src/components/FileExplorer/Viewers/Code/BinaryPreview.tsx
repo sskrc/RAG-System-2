@@ -5,10 +5,10 @@ import { joinRange, readRange } from '../../../../lib/rangeBuffer';
 import { Terminal, Database, Loader2, AlertCircle } from 'lucide-react';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { formatSize } from '../../../../utils/fileUtils';
-import { buildContentUrl } from '../Common/fileUrls';
 import StatusPane from '../../../common/StatusPane';
 import { disassembleX86, makeCapstone, parsePeDisasmTarget, readU32, type CapstoneModuleShape } from './peDisasm';
 import styles from './BinaryPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 interface BinaryPreviewProps {
     fileUuid: string;
@@ -73,6 +73,7 @@ const isLikelyExecutableBinary = (filename: string, data: Uint8Array | null): bo
 };
 
 const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [viewMode, setViewMode] = useState<'hex' | 'disasm'>('hex');
     const [binaryData, setBinaryData] = useState<Uint8Array | null>(null);
@@ -88,8 +89,8 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
     const [hexViewportHeight, setHexViewportHeight] = useState(0);
     const canShowDisasm = useMemo(() => isLikelyExecutableBinary(filename, binaryData), [filename, binaryData]);
     const sourceUrl = useMemo(() => {
-        return buildContentUrl(fileUuid, shareToken);
-    }, [fileUuid, shareToken]);
+        return contentUrl;
+    }, [contentUrl]);
     const currentIsWasm = useMemo(() => {
         return !!binaryData && binaryData.length >= 4 &&
             binaryData[0] === 0x00 &&

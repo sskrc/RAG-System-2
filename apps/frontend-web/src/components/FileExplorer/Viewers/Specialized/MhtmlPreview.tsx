@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Globe } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { withOfflinePolicy } from '../../../../utils/offlineSrcDoc';
 import styles from './MhtmlPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Viewer for MHTML web archives (.mht / .mhtml). The multipart/related
 // container is parsed by hand: postal-mime does not expose Content-Location,
@@ -116,6 +116,7 @@ const parseMhtml = (buffer: ArrayBuffer): MhtPart[] => {
 };
 
 const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -130,7 +131,7 @@ const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareTo
 
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                const res = await apiFetch(contentUrl);
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
 
@@ -179,7 +180,7 @@ const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareTo
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, t]);
+    }, [t, contentUrl]);
 
     if (loading) {
         return (

@@ -20,11 +20,12 @@ import {
     nextPlaybackRate,
 } from '../Common/mediaShortcuts';
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
-import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
+import { buildThumbnailUrl } from '../Common/fileUrls';
 import { NARROW_BREAKPOINT, useElementWidth } from '../Common/useElementWidth';
 import type { AttachMedia } from './mediaSources';
 import VideoSeekBar from './VideoSeekBar';
 import styles from './VideoPlayer.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 interface VideoPlayerProps {
     fileUuid: string;
@@ -110,6 +111,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     seekRequest,
     attach,
 }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const previewVideoRef = useRef<HTMLVideoElement>(null);
     const originalVideoRef = useRef<HTMLVideoElement>(null);
@@ -151,7 +153,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const [controlsHeight, setControlsHeight] = useState(92);
     // An attached source has no URL: the library feeds the element.
     const previewContentUrl = attach ? '' : sourceUrl?.trim() || '';
-    const resolvedOriginalContentUrl = attach ? '' : originalSourceUrl?.trim() || (!sourceUrl ? buildContentUrl(fileUuid, shareToken) : '');
+    const resolvedOriginalContentUrl = attach ? '' : originalSourceUrl?.trim() || (!sourceUrl ? contentUrl : '');
     // Which of the two elements is the one the controls drive. `activeSource` is
     // the owner; `activeSourceRef` is its synchronous half for handlers and
     // timers, and `selectSource` is the only function that writes either.
@@ -793,7 +795,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
                 <AlertCircle size={32} />
                 <span>{attachError}</span>
-                <a href={buildContentUrl(fileUuid, shareToken)} download={filename} className={styles.downloadLink}>
+                <a href={contentUrl} download={filename} className={styles.downloadLink}>
                     {t('preview.downloadFile')}
                 </a>
             </div>

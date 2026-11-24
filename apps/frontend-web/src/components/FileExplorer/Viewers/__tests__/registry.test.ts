@@ -109,6 +109,15 @@ describe('viewer registry index', () => {
         expect(findViewer('cartridge.gbc')).toBeNull();
     });
 
+    // chat-attachment-viewer-2026-11-24.md: a viewer that reads the server's
+    // routes of an explorer's file is not offered a file with only its bytes.
+    it('passes over the viewers that need the server for a file with only its bytes', () => {
+        expect(chooseViewer('report.docx', null, null)).toMatchObject({ kind: 'viewer', viewer: { id: 'office' } });
+        expect(chooseViewer('report.docx', null, null, { bytesOnly: true })).toEqual({ kind: 'none' });
+        expect(chooseViewer('app.sqlite', null, null, { bytesOnly: true })).toEqual({ kind: 'none' });
+        expect(chooseViewer('paper.pdf', null, null, { bytesOnly: true })).toMatchObject({ kind: 'viewer', viewer: { id: 'pdf' } });
+    });
+
     it('returns nothing for a file no viewer claims', () => {
         expect(findViewer('notes.zzzz')).toBeNull();
         expect(findViewer('noextension')).toBeNull();

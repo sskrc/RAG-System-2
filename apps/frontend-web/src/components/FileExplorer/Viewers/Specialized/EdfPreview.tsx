@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
     Activity, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, Minus, PanelRight, Plus, ScanLine,
 } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { attachCanvasGestures } from '../Common/canvasGestures';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
@@ -22,6 +21,7 @@ import { NO_FILTERS, filtersActive, type DisplayFilters } from './edf/filters';
 import { traceColor } from './edf/palette';
 import styles from './EdfPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
+import { useContentUrl } from '../Common/ShareContext';
 
 // EDF / EDF+ / BDF biosignal viewer (EEG, ECG, PSG): stacked traces on a
 // canvas in the manner of EDFbrowser, a time window that pages through the
@@ -77,6 +77,7 @@ function computeScales(file: EdfFile, sigs: EdfSignal[], t0: number, span: numbe
 }
 
 const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     // One result per file; anything keyed to another file means "still loading".
     const loadKey = `${fileUuid}|${shareToken ?? ''}`;
@@ -110,7 +111,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken 
             try {
                 // Only the head is downloaded; the records after it are not
                 // shown. The whole file used to be read first (PA-211).
-                const head = await fetchHead(buildContentUrl(fileUuid, shareToken), MAX_EDF_BYTES);
+                const head = await fetchHead(contentUrl, MAX_EDF_BYTES);
                 if (cancelled) return;
                 const file = openEdf(head.buffer);
                 const first = Math.min(10, file.duration || 10);
@@ -131,7 +132,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken 
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, loadKey]);
+    }, [loadKey, contentUrl]);
 
     // ───────────────────────── canvas size ─────────────────────────
     useEffect(() => {

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { fetchHead } from '../../../../lib/rangeBuffer';
-import { buildContentUrl } from '../Common/fileUrls';
 import { parseVoiceProject, VOICE_PROJECT_LIMITS, VoiceProjectError } from './voiceProject';
 import type { VoiceProject, VoiceProjectErrorCode } from './voiceProject';
+import { useContentUrl } from '../Common/ShareContext';
 
 export type VoiceProjectState =
     | { status: 'loading' }
@@ -16,6 +16,7 @@ export type VoiceProjectState =
  * parser is the pure function of its format (`parseVoiceProject`).
  */
 export function useVoiceProject(fileUuid: string, filename: string, shareToken?: string): VoiceProjectState {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const key = `${fileUuid}|${shareToken ?? ''}|${filename}`;
     const [result, setResult] = useState<{ key: string; state: VoiceProjectState } | null>(null);
 
@@ -24,7 +25,7 @@ export function useVoiceProject(fileUuid: string, filename: string, shareToken?:
         (async () => {
             let state: VoiceProjectState;
             try {
-                const head = await fetchHead(buildContentUrl(fileUuid, shareToken), VOICE_PROJECT_LIMITS.maxBytes, { signal: controller.signal });
+                const head = await fetchHead(contentUrl, VOICE_PROJECT_LIMITS.maxBytes, { signal: controller.signal });
                 if (head.truncated) throw new VoiceProjectError('tooLarge');
                 const project = parseVoiceProject(filename, new TextDecoder('utf-8').decode(head.bytes));
                 state = project ? { status: 'ready', project } : { status: 'unsupported' };
@@ -35,7 +36,7 @@ export function useVoiceProject(fileUuid: string, filename: string, shareToken?:
             setResult({ key, state });
         })();
         return () => controller.abort();
-    }, [fileUuid, filename, shareToken, key]);
+    }, [filename, key, contentUrl]);
 
     return result?.key === key ? result.state : { status: 'loading' };
 }

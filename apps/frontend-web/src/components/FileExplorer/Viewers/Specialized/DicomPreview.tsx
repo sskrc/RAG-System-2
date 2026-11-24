@@ -2,19 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { App, AppOptions, ViewConfig } from 'dwv';
 import type { App as DwvApp } from 'dwv';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import './DicomPreview.skin.css';
 import styles from './DicomPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 interface DicomPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
 }
-
-const buildFileUrl = (fileUuid: string, shareToken?: string) => buildContentUrl(fileUuid, shareToken);
 
 const getDwvErrorMessage = (event: unknown) => {
     if (event && typeof event === 'object') {
@@ -41,6 +39,7 @@ const getDwvErrorMessage = (event: unknown) => {
 };
 
 const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
     const layerGroupId = useMemo(
@@ -145,7 +144,7 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
                     }
                 };
 
-                const fileUrl = buildFileUrl(fileUuid, shareToken);
+                const fileUrl = contentUrl;
                 const response = await apiFetch(fileUrl);
                 const blob = await response.blob();
                 if (cancelled) return;
@@ -175,7 +174,7 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
             appRef.current = null;
             loadedRef.current = false;
         };
-    }, [fileUuid, filename, layerGroupId, shareToken]);
+    }, [fileUuid, filename, layerGroupId, contentUrl]);
 
     return (
         /* The viewer is one media stage: what fills it is the study's own

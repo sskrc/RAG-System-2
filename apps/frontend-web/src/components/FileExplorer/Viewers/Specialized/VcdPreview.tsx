@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Activity, ChevronDown, ChevronRight, Maximize2, PanelLeft, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { attachCanvasGestures } from '../Common/canvasGestures';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
@@ -15,6 +14,7 @@ import { formatTime, formatTimescale, rowValues, rowWindow, type Radix } from '.
 import { ROW_H, RULER_H, drawWaves, snapTime, type DrawRow } from './vcd/vcdDraw';
 import styles from './VcdPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
+import { useContentUrl } from '../Common/ShareContext';
 
 // VCD waveform viewer (GTKWave-like): scope tree on the left, a names/values
 // column (chrome), and the waveform canvas on a media stage. Wheel / pinch
@@ -56,6 +56,7 @@ function defaultExpanded(root: VcdScope): Set<string> {
 }
 
 const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken, bytes: givenBytes }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [progress, setProgress] = useState(0);
@@ -96,7 +97,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
             try {
                 let bytes: Uint8Array;
                 try {
-                    bytes = givenBytes ?? new Uint8Array(await (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer());
+                    bytes = givenBytes ?? new Uint8Array(await (await apiFetch(contentUrl)).arrayBuffer());
                 } catch (e) {
                     if (!cancelled) { setError({ code: 'FETCH', detail: e instanceof Error ? e.message : String(e) }); setLoading(false); }
                     return;
@@ -129,7 +130,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, givenBytes]);
+    }, [givenBytes, contentUrl]);
 
     const rows = useMemo<DrawRow[]>(() => {
         if (!file) return [];

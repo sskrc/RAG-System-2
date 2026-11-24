@@ -14,9 +14,10 @@ import {
     nextPlaybackRate,
 } from '../Common/mediaShortcuts';
 import { toggleFullscreenFor } from '../Common/fullscreen';
-import { buildContentUrl, buildThumbnailUrl, withStartFragment } from '../Common/fileUrls';
+import { buildThumbnailUrl, withStartFragment } from '../Common/fileUrls';
 import { NARROW_BREAKPOINT } from '../Common/useElementWidth';
 import styles from './AudioAnalysisPlayer.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 interface AudioAnalysisPlayerProps {
     fileUuid: string;
@@ -76,6 +77,7 @@ const getFreqMagnitude = (
 };
 
 const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, filename, shareToken, startSeconds }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     // --- State ---
     const [isPlaying, setIsPlaying] = useState(false);
@@ -178,7 +180,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         audio.crossOrigin = "anonymous";
 
         // A media fragment (`#t=`) has the browser load it from that second.
-        audio.src = withStartFragment(buildContentUrl(fileUuid, shareToken), startSecondsRef.current);
+        audio.src = withStartFragment(contentUrl, startSecondsRef.current);
         audio.playbackRate = playbackRateRef.current;
         audioElRef.current = audio;
 
@@ -281,7 +283,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
 
             if (ctx.state !== 'closed') ctx.close();
         };
-    }, [fileUuid, shareToken]); // Re-run if source changes
+    }, [contentUrl]); // Re-run if source changes
 
     // --- Artwork mode defaults ---
     // Per-source view state (artwork, visualizer choice, open panels) is reset when

@@ -1,7 +1,6 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeftRight, Check, ChevronDown, ChevronUp, Copy, Dna, Palette, PanelRight, Search } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementSize, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
@@ -20,6 +19,7 @@ import {
 } from './sequence/palette';
 import styles from './SequencePreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
+import { useContentUrl } from '../Common/ShareContext';
 
 // FASTA / FASTQ / GenBank viewer: a record list, whole-file statistics, a
 // virtualised sequence grid (colour, reverse complement, translation, motif
@@ -854,6 +854,7 @@ const FRAMES: (Frame | 0)[] = [0, 1, 2, 3, -1, -2, -3];
 const frameText = (f: Frame | 0) => (f > 0 ? `+${f}` : f < 0 ? `−${-f}` : '');
 
 const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, shareToken, bytes: givenBytes }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const loadKey = `${fileUuid}|${shareToken ?? ''}`;
     const [load, setLoad] = useState<LoadState | null>(null);
@@ -870,7 +871,7 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
                 // then cover a prefix. The whole file used to be read first (PA-211).
                 const head = givenBytes
                     ? { bytes: givenBytes.subarray(0, MAX_SEQUENCE_BYTES), truncated: givenBytes.length > MAX_SEQUENCE_BYTES }
-                    : await fetchHead(buildContentUrl(fileUuid, shareToken), MAX_SEQUENCE_BYTES);
+                    : await fetchHead(contentUrl, MAX_SEQUENCE_BYTES);
                 if (cancelled) return;
                 // Let the loading pane paint before a long synchronous parse.
                 await new Promise(r => setTimeout(r, 0));
@@ -883,7 +884,7 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, loadKey, givenBytes]);
+    }, [loadKey, givenBytes, contentUrl]);
 
     const current = load && load.key === loadKey ? load : null;
     const file = current?.file ?? null;

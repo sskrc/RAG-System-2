@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, CircuitBoard, Layers, Maximize2, PanelRight } from 'lucide-react';
-import { buildChildrenUrl, buildContentUrl } from '../Common/fileUrls';
+import { buildChildrenUrl } from '../Common/fileUrls';
 import { createAssetResolver, normalizeChildrenListing } from '../Common/siblings';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
@@ -23,6 +23,7 @@ import {
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import styles from './EcadPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
+import { useFileUrls } from '../Common/ShareContext';
 
 // Electronic CAD viewer.
 //
@@ -119,6 +120,8 @@ const MAX_SIDE_LIST = 400;
 const EcadPreview: React.FC<EcadPreviewProps> = ({
     fileUuid, filename, shareToken, shareParentUuid, parentIno, bytes: givenBytes,
 }) => {
+    const fileUrls = useFileUrls({ shareToken });
+    const contentUrl = fileUrls.contentUrl(fileUuid);
     const { t } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
@@ -205,7 +208,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         (async () => {
             try {
                 const raw = givenBytes
-                    ?? new Uint8Array(await (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer());
+                    ?? new Uint8Array(await (await apiFetch(contentUrl)).arrayBuffer());
                 if (cancelled) return;
                 // Pre-v6 EAGLE is binary, so the bytes are kept whole and only
                 // decoded once they turn out to be one of the text formats.
@@ -286,7 +289,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, filename, shareToken, givenBytes]);
+    }, [filename, givenBytes, contentUrl]);
 
     /* -------------------------------------------------- sibling files (schematic) */
 
@@ -328,7 +331,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
             let changed = false;
             for (const l of libs) {
                 try {
-                    const r = await apiFetchOptional(buildContentUrl(l.uuid, shareToken));
+                    const r = await apiFetchOptional(fileUrls.contentUrl(l.uuid));
                     if (!r) continue;
                     const txt = await r.text();
                     if (cancelled) return;
@@ -345,7 +348,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
             }
         })();
         return () => { cancelled = true; };
-    }, [sch, listSiblings, shareToken, requestDraw]);
+    }, [sch, listSiblings, fileUrls, requestDraw]);
 
     /**
      * Follow a hierarchical sheet into the file it names. The name is a path

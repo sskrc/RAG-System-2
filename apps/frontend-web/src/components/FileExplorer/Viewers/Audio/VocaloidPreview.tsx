@@ -11,11 +11,11 @@ import { lyricToMorae, moraVowelFallback } from '../../../../lib/webutau/LyricCo
 import { TempoMap } from '../../../../lib/webutau/TempoMap';
 import { Play, Pause, CheckCircle2, Circle, Music, Loader2 } from 'lucide-react';
 import { formatMediaTime } from '../../../../utils/fileUtils';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { useOwnedAudioContext } from '../../../../hooks/useOwnedAudioContext';
 import styles from './VocaloidPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 interface VocaloidPreviewProps {
     fileUuid: string;
@@ -121,6 +121,7 @@ const TrackClipPreview: React.FC<{
 };
 
 const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [ufData, setUfData] = useState<UfDataDocument | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -341,7 +342,7 @@ const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, filename, s
         const init = async () => {
             let data: UfDataDocument;
             try {
-                const fetchUrl = buildContentUrl(fileUuid, shareToken);
+                const fetchUrl = contentUrl;
 
                 // We need to fetch the file blob first because UtaformatixService.getUfData expects a File object
                 const res = await apiFetch(fetchUrl);
@@ -471,7 +472,7 @@ const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, filename, s
             voicebankRef.current = null;
             trackPlayerRef.current = null;
         };
-    }, [fileUuid, filename, shareToken, startSynthesisLoop, stopPlayback, audio]);
+    }, [filename, startSynthesisLoop, stopPlayback, audio, contentUrl]);
 
     const scheduleNotesFrom = useCallback((startTimeSec: number, data: UfDataDocument, enabled: boolean[], targetTrackIdx?: number) => {
         const ctx = audio.current();

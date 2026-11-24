@@ -44,12 +44,29 @@ describe('MessageAttachments', () => {
     const scoreButtons = () => Array.from(container.querySelectorAll('button')).filter((button) => button.textContent?.includes('chat.attachments.score'));
 
     it('opens a score in the score viewer', () => {
-        const onOpenScore = vi.fn();
-        show(<MessageAttachments items={[score, notes]} onOpenScore={onOpenScore} />);
+        const onOpen = vi.fn();
+        show(<MessageAttachments items={[score, notes]} onOpenAttachment={onOpen} />);
         const buttons = scoreButtons();
         expect(buttons).toHaveLength(1);
         act(() => buttons[0].click());
-        expect(onOpenScore).toHaveBeenCalledWith(score);
+        expect(onOpen).toHaveBeenCalledWith(score, [score]);
+    });
+
+    // chat-attachment-viewer-2026-11-24.md: in an app that gives a viewer of the
+    // conversation's files, every file that can be read whole opens in it (the
+    // score too), and the files of the list page through one another.
+    it("opens every readable file in the app's viewer when the app gives one", () => {
+        const onOpen = vi.fn();
+        const picture: ChatAttachment = { ...score, id: 'p-1', kind: 'image', name: 'chart.png', mime: 'image/png', previewUrl: '/api/app/chat/attachments/p-1' };
+        const pasted: ChatAttachment = { ...notes, previewUrl: undefined, dataUrl: undefined };
+        show(<MessageAttachments items={[picture, score, pasted]} onOpenAttachment={onOpen} />, fakeChatHost({ AttachmentPreview: () => null }));
+        expect(scoreButtons()).toHaveLength(0);
+        const opens = Array.from(container.querySelectorAll('button')).filter((button) => button.title.includes('chat.attachments.openTitle'));
+        expect(opens).toHaveLength(2);
+        act(() => opens[0].click());
+        expect(onOpen).toHaveBeenLastCalledWith(picture, [picture, score]);
+        act(() => opens[1].click());
+        expect(onOpen).toHaveBeenLastCalledWith(score, [picture, score]);
     });
 
     it('offers nothing where no viewer is wired', () => {
@@ -59,7 +76,7 @@ describe('MessageAttachments', () => {
 
     it("shows no size for a job's file, which comes by its id alone", () => {
         const filed: ChatAttachment = { ...score, id: 'u-score', size: 0, appFileId: 'u-score', previewUrl: '/api/app/files/u-score' };
-        show(<MessageAttachments items={[filed]} onOpenScore={() => undefined} />);
+        show(<MessageAttachments items={[filed]} onOpenAttachment={() => undefined} />);
         expect(container.textContent).not.toContain('0 B');
         expect(scoreButtons()).toHaveLength(1);
     });

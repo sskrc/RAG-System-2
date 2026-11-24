@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Download } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './AiPdfPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Adobe Illustrator (.ai) preview. Modern .ai files embed a full PDF
 // representation, so the file is served to the browser's PDF viewer via a
@@ -17,6 +17,7 @@ interface AiPdfPreviewProps {
 }
 
 const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [pdfUrl, setPdfUrl] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
@@ -33,7 +34,7 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
 
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                const res = await apiFetch(contentUrl);
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
 
@@ -56,7 +57,7 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken]);
+    }, [contentUrl]);
 
     useEffect(() => () => {
         if (objectUrlRef.current) {
@@ -79,7 +80,7 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
                     {error || t('preview.ai.legacyFormat')}
                 </span>
                 <a
-                    href={buildContentUrl(fileUuid, shareToken)}
+                    href={contentUrl}
                     download={filename}
                     className={styles.downloadLink}
                 >

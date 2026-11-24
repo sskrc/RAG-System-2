@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
 import { parseVox, voxGridFor, voxPlacements } from './voxParser';
 import styles from './VoxPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // MagicaVoxel (.vox) viewer: minimal parser for the RIFF-style VOX format
 // (SIZE / XYZI / RGBA chunks, multiple models), rendered as instanced cubes
@@ -18,6 +18,7 @@ interface VoxPreviewProps {
 }
 
 const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const mountRef = useRef<HTMLDivElement>(null);
     const [loading, setLoading] = useState(true);
@@ -36,7 +37,7 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken 
                 const [THREE, { createThreeHost }, res] = await Promise.all([
                     import('three'),
                     import('../Common/threeHost'),
-                    apiFetch(buildContentUrl(fileUuid, shareToken)),
+                    apiFetch(contentUrl),
                 ]);
                 const voxFile = parseVox(await res.arrayBuffer());
                 const mount = mountRef.current;
@@ -135,7 +136,7 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken 
             disposed = true;
             cleanup?.();
         };
-    }, [fileUuid, shareToken]);
+    }, [contentUrl]);
 
     return (
         // The voxels are drawn in the file's own palette, so this rectangle is a

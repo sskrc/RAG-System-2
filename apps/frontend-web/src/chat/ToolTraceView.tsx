@@ -147,8 +147,8 @@ interface ToolTraceViewProps {
     onAnswerQuestion: (operation: PendingOperation, answers: QuestionAnswer[]) => void;
     /** "Always allow": the operation kind runs without a click for the rest of the page session. */
     onAllowKindAlways: (kind: string) => void;
-    /** A score a call made (a music generation's `.abc`), opened in the score viewer. */
-    onOpenScore?: (attachment: ChatAttachment) => void;
+    /** A file a call made opened: in the app's viewer, or a score in the chat's (paging through `siblings`). */
+    onOpenAttachment?: (attachment: ChatAttachment, siblings: ChatAttachment[]) => void;
     /** A stored message's cut items, put back whole (absent while a turn streams). */
     onLoadWhole?: () => Promise<void>;
     /** The turn is still streaming: the run of lines at the end stays open. */
@@ -163,7 +163,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
     onRejectOperation,
     onAnswerQuestion,
     onAllowKindAlways,
-    onOpenScore,
+    onOpenAttachment,
     onLoadWhole,
     live = false,
 }) => {
@@ -340,7 +340,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                             {known?.state === 'failed' && known.error && (
                                 <div className={styles.jobError}>{known.error}</div>
                             )}
-                            {shown.length > 0 && <MessageAttachments items={shown} flush onOpenScore={onOpenScore} />}
+                            {shown.length > 0 && <MessageAttachments items={shown} flush onOpenAttachment={onOpenAttachment} />}
                         </div>
                     );
                 })}
@@ -494,7 +494,7 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
     const renderGeneratedFiles = (trace: ToolTraceItem) => {
         const files = generatedFilesOf(trace);
         if (files.length === 0) return null;
-        return <MessageAttachments items={files.map((file) => generatedAttachment(file, urls.attachmentUrl))} flush onOpenScore={onOpenScore} />;
+        return <MessageAttachments items={files.map((file) => generatedAttachment(file, urls.attachmentUrl))} flush onOpenAttachment={onOpenAttachment} />;
     };
 
     // `video_frames`: the stills the model looked at, each labelled with

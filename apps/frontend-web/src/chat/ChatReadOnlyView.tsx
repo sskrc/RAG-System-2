@@ -116,7 +116,7 @@ const ChatReadOnlyView: React.FC<ChatReadOnlyViewProps> = ({ theme = DEFAULT_CHA
         });
     });
 
-    const { FilePreview } = host;
+    const { FilePreview, AttachmentPreview } = host;
     const Layer = host.BackLayer ?? NoBackLayer;
     const shownTitle = title || t('chat.sessions.untitled');
 
@@ -159,7 +159,7 @@ const ChatReadOnlyView: React.FC<ChatReadOnlyViewProps> = ({ theme = DEFAULT_CHA
                                                 onAnswerQuestion={nothing}
                                                 onAllowKindAlways={nothing}
                                                 onOpenPreview={filePreview.open}
-                                                onOpenScore={filePreview.openScore}
+                                                onOpenAttachment={filePreview.openAttachment}
                                                 onCopy={copyMessage}
                                                 onEdit={nothing}
                                                 onLoadDetails={loadMessageDetails}
@@ -177,6 +177,17 @@ const ChatReadOnlyView: React.FC<ChatReadOnlyViewProps> = ({ theme = DEFAULT_CHA
                                             {filePreview.target && FilePreview && (
                                                 <FilePreview
                                                     file={filePreview.target.file}
+                                                    onClose={close}
+                                                    onPrev={filePreview.hasPrev ? () => filePreview.move(-1) : undefined}
+                                                    onNext={filePreview.hasNext ? () => filePreview.move(1) : undefined}
+                                                    hasPrev={filePreview.hasPrev}
+                                                    hasNext={filePreview.hasNext}
+                                                />
+                                            )}
+                                            {filePreview.attachment && AttachmentPreview && (
+                                                <AttachmentPreview
+                                                    attachment={filePreview.attachment.attachment}
+                                                    url={filePreview.attachment.url}
                                                     onClose={close}
                                                     onPrev={filePreview.hasPrev ? () => filePreview.move(-1) : undefined}
                                                     onNext={filePreview.hasNext ? () => filePreview.move(1) : undefined}

@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Calendar, Clock, Mail, MapPin, Phone, User } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './CalendarContactPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Viewer for iCalendar (.ics) events and vCard (.vcf / .vcard) contacts.
 
@@ -118,6 +118,7 @@ const parseVcf = (text: string): ContactCard[] => {
 };
 
 const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -135,7 +136,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
 
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                const res = await apiFetch(contentUrl);
                 const text = (await res.text()).replace(/^\uFEFF/, '');
                 if (cancelled) return;
 
@@ -152,7 +153,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, isCalendar]);
+    }, [isCalendar, contentUrl]);
 
     const eventDateLabel = useMemo(() => (event: CalendarEvent) => {
         if (!event.start) return '--';

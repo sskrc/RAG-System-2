@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Activity, ChevronDown, ChevronRight } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { arrayMax, arrayMin } from '../../../../utils/arrayExtent';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './HarPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Viewer for HTTP Archive (.har) captures: request table with a timing
 // waterfall, expandable to headers per entry.
@@ -61,6 +61,7 @@ const mimeBadge = (mime?: string): string => {
 };
 
 const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -76,7 +77,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
 
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                const res = await apiFetch(contentUrl);
                 const har = await res.json();
                 if (cancelled) return;
                 const list = har?.log?.entries;
@@ -90,7 +91,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, t]);
+    }, [t, contentUrl]);
 
     const timeline = useMemo(() => {
         if (entries.length === 0) return null;

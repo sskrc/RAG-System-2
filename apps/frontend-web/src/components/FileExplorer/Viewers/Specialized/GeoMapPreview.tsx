@@ -3,7 +3,6 @@ import JSZip from 'jszip';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Crosshair, ExternalLink, FileText, Loader2, Map, MapPin, Minus, Plus, Route } from 'lucide-react';
 import ViewModeTabs from '../Common/ViewModeTabs';
-import { buildContentUrl } from '../Common/fileUrls';
 import { attachCanvasGestures, type CanvasGestureHandlers } from '../Common/canvasGestures';
 import { formatTileUrl, useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
@@ -12,6 +11,7 @@ import { importFit } from './fitImport';
 import { fitShapeOf } from './fitShape';
 import { MAX_ZOOM, MIN_ZOOM, TILE_SIZE, getFitView, project, unproject, visibleTiles } from './geomap/mercator';
 import styles from './GeoMapPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 interface GeoMapPreviewProps {
     fileUuid?: string;
@@ -712,13 +712,6 @@ const formatCount = (count: number, singular: string, plural: string) => `${coun
 const buildOpenStreetMapPageUrl = (lat: number, lon: number, zoom: number) =>
     `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=${zoom}/${lat}/${lon}`;
 
-const resolveSourceUrl = (fileUuid?: string, shareToken?: string) => {
-    if (!shareToken && !fileUuid) {
-        throw new Error('Missing file identifier');
-    }
-    return buildContentUrl(fileUuid, shareToken);
-};
-
 const getFeatureLabel = (feature: GeoFeature, index: number) => feature.name || `${feature.kind} ${index + 1}`;
 
 const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
@@ -727,6 +720,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     shareToken,
     bytes,
 }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     // The basemap is a third-party raster source. The geometry itself is in
     // the file, so without tiles the tracks and waypoints still draw — over an
@@ -784,7 +778,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         // parses a copy.
                         buffer = givenBytes.slice().buffer;
                     } else {
-                        const response = await apiFetch(resolveSourceUrl(fileUuid, shareToken));
+                        const response = await apiFetch(contentUrl);
                         buffer = await response.arrayBuffer();
                     }
                     const parsed = lower.endsWith('.shp')
@@ -803,7 +797,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         ? await extractKmzText(givenBytes.slice().buffer)
                         : decodeUtf8(givenBytes.slice().buffer);
                 } else {
-                    const response = await apiFetch(resolveSourceUrl(fileUuid, shareToken));
+                    const response = await apiFetch(contentUrl);
                     if (wantsZipExtraction) {
                         sourceText = await extractKmzText(await response.arrayBuffer());
                     } else {
@@ -836,7 +830,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         return () => {
             cancelled = true;
         };
-    }, [fileUuid, filename, givenBytes, shareToken]);
+    }, [filename, givenBytes, contentUrl]);
 
     const setMapViewportRef = useCallback((node: HTMLDivElement | null) => {
         setViewportNode(node);

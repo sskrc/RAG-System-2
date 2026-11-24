@@ -91,4 +91,10 @@ describe('planPreviewBody', () => {
         expect(kind('a.unknownext')).toBe('text');
         expect(kind('a.unknownext', { head: BINARY })).toBe('binary');
     });
+
+    // chat-attachment-viewer-2026-11-24.md: a file outside the explorer has no listing to wait for.
+    it('shows an archive with only its bytes as hex', () => {
+        expect(kind('bundle.zip', { archiveListed: false, richMetadataKnown: false, head: BINARY, bytesOnly: true })).toBe('binary');
+        expect(kind('bundle.zip', { archiveListed: false, richMetadataKnown: false, head: BINARY })).toBe('archive-loading');
+    });
 });

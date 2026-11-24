@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, ListTree } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { parseBinaryPlist, type PlistValue } from './binaryPlist';
 import styles from './PlistPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Viewer for Apple property lists (.plist), both XML and binary (bplist00).
 // The binary parser lives in binaryPlist.ts, where it can be tested against
@@ -120,6 +120,7 @@ const PlistNode: React.FC<{ data: PlistValue; label: string; isRoot?: boolean }>
 };
 
 const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -134,7 +135,7 @@ const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareTo
 
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                const res = await apiFetch(contentUrl);
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
 
@@ -154,7 +155,7 @@ const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareTo
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken]);
+    }, [contentUrl]);
 
     if (loading) {
         return (

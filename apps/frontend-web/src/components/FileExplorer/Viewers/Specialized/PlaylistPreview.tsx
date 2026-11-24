@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink, ListMusic, Music, Pause, Play, Volume2, VolumeX } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
 import { createAssetResolver } from '../Common/siblings';
 import { formatMediaTime, isBrowserPlayableAudio } from '../../../../utils/fileUtils';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
@@ -12,6 +11,7 @@ import PlaybackToggleButton from '../../../common/PlaybackToggleButton';
 import { usePlayerShortcuts } from '../Common/mediaShortcuts';
 import { attachHls, type HlsManifest } from '../Video/mediaSources';
 import styles from './PlaylistPreview.module.css';
+import { useContentUrl } from '../Common/ShareContext';
 
 // Playlist viewer for M3U / M3U8 / PLS / CUE. Entries pointing at files in
 // the same folder are resolved through the sibling listing (same mechanism
@@ -188,6 +188,7 @@ const parseCue = (text: string): ParsedPlaylist => {
 const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     fileUuid, filename, shareToken,
 }) => {
+    const contentUrl = useContentUrl(fileUuid, { shareToken });
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -215,7 +216,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
 
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                const res = await apiFetch(contentUrl);
                 const text = (await res.text()).replace(/^\uFEFF/, '').replace(/\r/g, '');
                 if (cancelled) return;
                 setRawText(text);
@@ -231,7 +232,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, filename]);
+    }, [filename, contentUrl]);
 
     // Location → content URL, for HLS segments and nested playlists (no
     // audio-extension filter: segments are .ts/.m4s/.aac and friends)
