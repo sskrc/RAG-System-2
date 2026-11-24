@@ -974,7 +974,7 @@ impl HostTools for FsHost {
             if let Some(refused) = tool.refusal(&self.state.settings.current()) {
                 return answer_of_error(refused);
             }
-            return match (call.phase, tool.changes()) {
+            return match (call.phase, tool.asks()) {
                 (HostPhase::Execute, true) if call.operation_ref.is_some() => browser_host::approval_noted(tool),
                 (HostPhase::Preview, true) => browser_host::card_of(tool, &call),
                 _ => HostToolOutcome::failed(format!("{} は、ターンの中で画面のブラウザに頼んで動かします", call.name), false),
@@ -1147,7 +1147,8 @@ mod tests {
         assert_eq!(fact("move_file"), (HostApproval::Always, false, true, false));
         assert_eq!(fact("save_chat_files"), (HostApproval::Always, false, true, true));
         assert_eq!(fact("present_files"), (HostApproval::None, false, false, false));
-        assert_eq!(fact("browser_navigate"), (HostApproval::None, false, false, false), "browsing is offered at once: a small model does not search for it");
+        assert_eq!(fact("browser_navigate"), (HostApproval::AfterRead, false, true, false), "browsing is offered at once (a small model does not search for it), and asks once something was read");
+        assert_eq!(fact("browser_preview_html").0, HostApproval::None, "a preview runs with the network shut");
         assert!(fact("browser_screenshot").3);
         assert_eq!(fact("browser_click"), (HostApproval::Always, false, true, false), "a click on a page asks first");
         assert_eq!(fact("browser_type"), (HostApproval::Always, false, true, false));

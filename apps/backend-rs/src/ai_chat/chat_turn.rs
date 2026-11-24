@@ -350,7 +350,7 @@ impl OurHost {
         // The browser's tools run on the screen. What a click on a card pinned is checked as the
         // files' are, but nothing was run by the click: the run is here.
         if let Some(tool) = BrowserTool::named(&call.name).filter(|_| call.phase == HostPhase::Execute) {
-            if tool.changes() && call.operation_ref.is_some() && !self.issued.take(&call) {
+            if tool.asks() && call.operation_ref.is_some() && !self.issued.take(&call) {
                 tracing::warn!(tool = call.name, "AI chat: an execute named an operation this turn did not issue: it is not run");
                 return HostToolOutcome::failed("この操作は、このターンが出した確認待ちの操作ではありません。もう一度依頼して、確認待ちの操作を作り直してください。", false);
             }

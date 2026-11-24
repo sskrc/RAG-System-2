@@ -8,8 +8,8 @@
 | # | Issue | 直すこと | 状態 |
 | --- | --- | --- | --- |
 | A1 | #2 | `attachment_headers`: 型を小文字にして `;` の前だけを取り、ラスタ画像・音声・動画の許可の表に当たり、`is_active_content_type` でないものだけ inline。返す Content-Type は正規化した値。`serve_attachment` の答えには常に `Content-Security-Policy: sandbox` | ✅ 試験 `xml_and_odd_types_from_the_client_are_never_inline`・`a_stored_svg_is_a_sandboxed_download_whatever_its_case` |
-| A2 | #3 | `browser_navigate` を読んだ後は確認 (`AfterRead`)。カードに URL を出す。`changes()` を見ていた呼び手をカードの有無に揃える | |
-| A3 | #3 | `browser_preview_html` の外への通信: 止められるなら止める。止められなければ `AfterRead` | |
+| A2 | #3 | `browser_navigate` を読んだ後は確認 (`AfterRead`)。カードに URL を出す。`changes()` を見ていた呼び手をカードの有無に揃える | ✅ `browser_host.rs` の `approval()`・`asks()`。試験 `fs_host` の facts |
+| A3 | #3 | `browser_preview_html` の外への通信: 止められるなら止める。止められなければ `AfterRead` | ✅ 止めた。WISP の口の `BrowserNetwork` (利用者ごと)。プレビューで閉じ、`browser_navigate` だけが開ける。試験 `a_shut_network_closes_open_streams_and_refuses_new_ones` |
 | A4 | #6 | `batch_move_files`・`create_upload_dirs` に件数の上限と `spawn_blocking`。画面は上限ごとに分けて送る | |
 | A5 | #6 | 長く開く SSE (`stream_logs`・`stream_events`・`stream_summary_events`・`jobs::events`) に利用者ごとの本数の上限。`stream_logs` は毎秒の読みをやめ、監査の書き込みで起きる | |
 | A6 | #5 | `public_socket_origin` の代わりの値を `is_valid_ws_origin` で検査。502 の本文は決まった文にし、詳細はログだけ | |

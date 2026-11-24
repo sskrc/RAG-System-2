@@ -25,7 +25,10 @@
 //!   chat's own egress proxy makes);
 //! - only the ports of `browser_wisp_ports` (80 and 443);
 //! - a user holds at most `browser_wisp_streams_per_user` streams and
-//!   [`CONNECTIONS_PER_USER`] sockets open at once.
+//!   [`CONNECTIONS_PER_USER`] sockets open at once;
+//! - while the page shows HTML of the conversation (`browser_preview_html`),
+//!   the user's network is shut ([`BrowserNetwork`]): no stream opens, and the
+//!   ones that were open are closed.
 
 use crate::api::error::AppError;
 use crate::api::ApiState;
@@ -38,7 +41,7 @@ use axum::{
     http::request::Parts,
     response::{IntoResponse, Response},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -76,6 +79,48 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECTIONS_PER_USER: usize = 4;
 /// A hostname is at most this long (DNS).
 const MAX_HOST_BYTES: usize = 253;
+
+/// Whose browser has its network shut now.
+///
+/// `browser_preview_html` opens HTML a tool of the conversation wrote (or a
+/// file in it) in the page, and that HTML is the model's: once the conversation
+/// has read something, a page that fetches `https://elsewhere/?<what was read>`
+/// would carry it out with no card. So the tool shuts the user's network before
+/// the page opens it, and only `browser_navigate` (which asks once something was
+/// read) opens it again (github-issues-2-13-2026-11-24.md A3). The door has no
+/// conversation, so this is per user: a preview in one conversation shuts the
+/// browser of another one of the same user's too, until it navigates.
+pub struct BrowserNetwork {
+    shut: tokio::sync::watch::Sender<HashSet<u32>>,
+}
+
+impl Default for BrowserNetwork {
+    fn default() -> Self {
+        BrowserNetwork { shut: tokio::sync::watch::channel(HashSet::new()).0 }
+    }
+}
+
+impl BrowserNetwork {
+    /// Shuts the user's network: no new stream, and the open ones close.
+    pub fn shut(&self, uid: u32) {
+        self.shut.send_modify(|shut| {
+            shut.insert(uid);
+        });
+    }
+
+    /// Opens it again.
+    pub fn open(&self, uid: u32) {
+        self.shut.send_if_modified(|shut| shut.remove(&uid));
+    }
+
+    pub fn is_shut(&self, uid: u32) -> bool {
+        self.shut.borrow().contains(&uid)
+    }
+
+    fn watch(&self) -> tokio::sync::watch::Receiver<HashSet<u32>> {
+        self.shut.subscribe()
+    }
+}
 
 /// What the door counts per user. One per route, handed to the handler as an
 /// extension (no static: ApiState is not the place for a door of its own).
@@ -295,7 +340,9 @@ async fn run_session(
     policy: Policy,
     holdings: Arc<Holdings>,
     stream_limit: usize,
+    network: Arc<BrowserNetwork>,
 ) {
+    let mut shut = network.watch();
     // WISP v1: the server speaks first, with the buffer each stream gets.
     if outgoing.send(continue_packet(0, STREAM_BUFFER)).await.is_err() {
         return;
@@ -316,6 +363,10 @@ async fn run_session(
                         if kind != STREAM_TCP {
                             // UDP is not carried.
                             let _ = outgoing.send(close_packet(stream, CLOSE_INVALID)).await;
+                            continue;
+                        }
+                        if network.is_shut(uid) {
+                            let _ = outgoing.send(close_packet(stream, CLOSE_BLOCKED)).await;
                             continue;
                         }
                         let Some(lease) = holdings.open_stream(uid, stream_limit) else {
@@ -352,6 +403,13 @@ async fn run_session(
             }
             Some(stream) = ended_rx.recv() => {
                 streams.remove(&stream);
+            }
+            Ok(()) = shut.changed() => {
+                // A connection that was open to a site carries no more: its
+                // sender is dropped, so its writer ends and the stream closes.
+                if shut.borrow_and_update().contains(&uid) {
+                    streams.clear();
+                }
             }
         }
     }
@@ -459,6 +517,7 @@ pub async fn connect(
     let settings = state.settings.current();
     let policy = Policy::public_web(allowed_ports(&settings.browser_wisp_ports));
     let stream_limit = settings.browser_wisp_streams_per_user as usize;
+    let network = state.app.browser_network.clone();
     ws.max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
         .on_upgrade(move |socket| {
@@ -468,7 +527,7 @@ pub async fn connect(
                 Some(axum::Extension(binding)) => Box::pin(crate::services::sessions::session_ended(state.app.clone(), binding)),
                 None => Box::pin(std::future::pending()),
             };
-            serve(socket, uid, policy, holdings, stream_limit, lease, ended)
+            serve(socket, uid, policy, holdings, stream_limit, network, lease, ended)
         })
 }
 
@@ -478,6 +537,7 @@ async fn serve(
     policy: Policy,
     holdings: Arc<Holdings>,
     stream_limit: usize,
+    network: Arc<BrowserNetwork>,
     lease: Lease,
     ended: impl std::future::Future<Output = ()>,
 ) {
@@ -485,7 +545,7 @@ async fn serve(
     let (mut sink, mut source) = socket.split();
     let (in_tx, in_rx) = mpsc::channel::<Vec<u8>>(STREAM_BUFFER);
     let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(STREAM_BUFFER);
-    let session = tokio::spawn(run_session(uid, in_rx, out_tx, policy, holdings, stream_limit));
+    let session = tokio::spawn(run_session(uid, in_rx, out_tx, policy, holdings, stream_limit, network));
     let reader = async {
         while let Some(Ok(message)) = source.next().await {
             match message {
@@ -545,11 +605,17 @@ mod tests {
 
     /// A session with channels in place of the WebSocket.
     fn session(policy: Policy, limit: usize) -> (mpsc::Sender<Vec<u8>>, mpsc::Receiver<Vec<u8>>, Arc<Holdings>) {
+        let (to_session, from_session, holdings, _) = session_with_network(policy, limit);
+        (to_session, from_session, holdings)
+    }
+
+    fn session_with_network(policy: Policy, limit: usize) -> (mpsc::Sender<Vec<u8>>, mpsc::Receiver<Vec<u8>>, Arc<Holdings>, Arc<BrowserNetwork>) {
         let (in_tx, in_rx) = mpsc::channel(64);
         let (out_tx, out_rx) = mpsc::channel(64);
         let holdings = Arc::new(Holdings::default());
-        tokio::spawn(run_session(7, in_rx, out_tx, policy, holdings.clone(), limit));
-        (in_tx, out_rx, holdings)
+        let network = Arc::new(BrowserNetwork::default());
+        tokio::spawn(run_session(7, in_rx, out_tx, policy, holdings.clone(), limit, network.clone()));
+        (in_tx, out_rx, holdings, network)
     }
 
     async fn next(out: &mut mpsc::Receiver<Vec<u8>>) -> Vec<u8> {
@@ -685,6 +751,72 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert_eq!(holdings.held(7).1, 0);
+    }
+
+    /// While a preview is shown the user's network is shut: an open stream is
+    /// closed, a new one is refused, and once it is opened again a stream goes
+    /// through. Another user's is not touched (github-issues-2-13-2026-11-24.md A3).
+    #[tokio::test]
+    async fn a_shut_network_closes_open_streams_and_refuses_new_ones() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else { return };
+                tokio::spawn(async move {
+                    let mut buffer = [0u8; 64];
+                    while let Ok(n) = socket.read(&mut buffer).await {
+                        if n == 0 || socket.write_all(&buffer[..n]).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        let policy = Policy { ports: vec![port], address_allowed: only_loopback };
+        let (to_session, mut from_session, _, network) = session_with_network(policy, 8);
+        assert_eq!(next(&mut from_session).await, continue_packet(0, STREAM_BUFFER));
+        // A stream to a site, carrying.
+        to_session.send(connect_packet(1, STREAM_TCP, port, "127.0.0.1")).await.unwrap();
+        to_session.send(data_packet(1, b"hi")).await.unwrap();
+        loop {
+            if let Packet::Data { stream: 1, .. } = parse(&next(&mut from_session).await).unwrap() {
+                break;
+            }
+        }
+        // Another user's preview changes nothing here.
+        network.shut(8);
+        assert!(!network.is_shut(7));
+        // This user's preview closes the stream.
+        network.shut(7);
+        loop {
+            if let Packet::Close { stream: 1 } = parse(&next(&mut from_session).await).unwrap() {
+                break;
+            }
+        }
+        // And a new one is refused while it is shut.
+        to_session.send(connect_packet(2, STREAM_TCP, port, "127.0.0.1")).await.unwrap();
+        loop {
+            let packet = next(&mut from_session).await;
+            if let Packet::Close { stream: 2 } = parse(&packet).unwrap() {
+                assert_eq!(packet, close_packet(2, CLOSE_BLOCKED));
+                break;
+            }
+        }
+        // `browser_navigate` opens it again.
+        network.open(7);
+        to_session.send(connect_packet(3, STREAM_TCP, port, "127.0.0.1")).await.unwrap();
+        to_session.send(data_packet(3, b"ok")).await.unwrap();
+        loop {
+            match parse(&next(&mut from_session).await).unwrap() {
+                Packet::Data { stream: 3, payload } => {
+                    assert_eq!(payload, b"ok");
+                    break;
+                }
+                Packet::Close { stream: 3 } => panic!("the reopened network refused a stream"),
+                _ => {}
+            }
+        }
     }
 
     #[test]
