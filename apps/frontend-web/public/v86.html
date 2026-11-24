@@ -64,10 +64,12 @@
         <button id="btn-reset">RESET</button>
     </div>
 
+    <script src="/emulator-params.js"></script>
     <script>
         (function() {
             const params = new URLSearchParams(window.location.search);
-            const imageUrl = params.get('url');
+            // Only the app's own content routes on this origin (emulator-params.js).
+            const imageUrl = window.resolveContentUrl(params.get('url'), window.location.origin);
             const imageType = params.get('type') || 'hda';
             /** Dedicated tab: isolate WASM from the main SPA stack (required for Win9x-sized guests). */
             const isolated = params.get('isolated') === '1';
@@ -99,7 +101,7 @@
 
             async function init() {
                 if (!imageUrl) {
-                    statusEl.innerText = "ERROR: NO DISK IMAGE PROVIDED";
+                    statusEl.innerText = "ERROR: NO DISK IMAGE OF THIS SERVER PROVIDED";
                     loadingOverlay.style.display = 'none';
                     return;
                 }

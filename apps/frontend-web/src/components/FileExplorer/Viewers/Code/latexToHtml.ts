@@ -40,8 +40,17 @@ function findCloser(s: string, closer: string, from: number): number {
 }
 
 /**
- * Replaces each math span (delimiters included) with `@@MATH_n@@` and returns
- * the spans. A delimiter with no closer is left as text.
+ * Brackets the placeholders of math and of pre-rendered HTML. A private-use
+ * character, removed from the input first, so a document cannot write a
+ * placeholder of its own (`@@HTML_BLOCK_0@@` in an address used to put the
+ * block's markup inside the `href`).
+ */
+const MARK = '\uE000';
+
+/**
+ * Replaces each math span (delimiters included) with `⟦MATH_n⟧` (between
+ * private-use marks, `MARK`) and returns the spans. A delimiter with no closer
+ * is left as text.
  */
 export function stashMath(s: string): { text: string; math: string[] } {
     const math: string[] = [];
@@ -64,7 +73,7 @@ export function stashMath(s: string): { text: string; math: string[] } {
         const close = findCloser(s, open.right, i + open.left.length);
         if (close === -1) { i += open.left.length; continue; }
         const end = close + open.right.length;
-        out += s.slice(copied, i) + `@@MATH_${math.length}@@`;
+        out += s.slice(copied, i) + `${MARK}MATH_${math.length}${MARK}`;
         math.push(s.slice(i, end));
         i = copied = end;
     }
@@ -74,7 +83,9 @@ export function stashMath(s: string): { text: string; math: string[] } {
 /** The document body with preamble and comments removed, math set aside. */
 function prepare(value: string): { text: string; math: string[] } {
     // Keep content between \begin{document} and \end{document} if present.
-    let content = value;
+    // The placeholders' mark is taken out of the text first, so only the
+    // converter writes one (github-issues-2-13-2026-11-24.md A10).
+    let content = value.replaceAll(MARK, '');
     const startDoc = content.indexOf('\\begin{document}');
     const endDoc = content.indexOf('\\end{document}');
 
@@ -119,13 +130,16 @@ export function latexToHtml(value: string): string {
     const stashHtml = (htmlBlock: string) => {
         const id = blocks.length;
         blocks.push(htmlBlock);
-        return `@@HTML_BLOCK_${id}@@`;
+        return `${MARK}HTML_BLOCK_${id}${MARK}`;
     };
 
     // Only allow safe link schemes; reject javascript:/data:/etc. The input is
     // already HTML-escaped at this point, so we normalise before testing.
     const sanitizeUrl = (rawUrl: string): string => {
         const url = rawUrl.trim();
+        // A placeholder (`\includegraphics` or math put in the address) would put
+        // markup into the attribute when it is restored.
+        if (url.includes(MARK)) return '#';
         const probe = url.replace(/&amp;/g, '&');
         return /^(https?:\/\/|mailto:|\/|#)/i.test(probe) ? url : '#';
     };
@@ -209,8 +223,8 @@ export function latexToHtml(value: string): string {
 
     // Restore pre-rendered HTML blocks, then the math (a tabular cell can hold
     // math, so after the blocks). Math goes back as escaped text for KaTeX.
-    html = html.replace(/@@HTML_BLOCK_(\d+)@@/g, (_m, idx) => blocks[Number(idx)] || '');
-    html = html.replace(/@@MATH_(\d+)@@/g, (_m, idx) => escapeHtml(math[Number(idx)] ?? ''));
+    html = html.replace(new RegExp(`${MARK}HTML_BLOCK_(\\d+)${MARK}`, 'g'), (_m, idx) => blocks[Number(idx)] || '');
+    html = html.replace(new RegExp(`${MARK}MATH_(\\d+)${MARK}`, 'g'), (_m, idx) => escapeHtml(math[Number(idx)] ?? ''));
 
     return html;
 }

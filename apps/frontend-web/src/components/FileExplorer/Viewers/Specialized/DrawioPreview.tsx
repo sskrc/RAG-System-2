@@ -57,6 +57,10 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, readO
         // diagrams.net integration via postMessage
         const handleMessage = async (evt: MessageEvent) => {
             if (evt.origin !== editorOrigin) return;
+            // This frame's editor, not another window of the same origin (a second
+            // draw.io frame's autosave would overwrite this file;
+            // github-issues-2-13-2026-11-24.md A9).
+            if (evt.source !== iframeRef.current?.contentWindow) return;
 
             try {
                 const data = JSON.parse(evt.data);

@@ -36,7 +36,7 @@ describe('stashMath', () => {
     it('finds each kind of delimiter and leaves unclosed ones as text', () => {
         const { text, math } = stashMath('a $x$ b \\(y\\) c \\[z\\] d $$w$$ e \\begin{align*}p\\\\q\\end{align*} f $open');
         expect(math).toEqual(['$x$', '\\(y\\)', '\\[z\\]', '$$w$$', '\\begin{align*}p\\\\q\\end{align*}']);
-        expect(text).toBe('a @@MATH_0@@ b @@MATH_1@@ c @@MATH_2@@ d @@MATH_3@@ e @@MATH_4@@ f $open');
+        expect(text).toBe('a \uE000MATH_0\uE000 b \uE000MATH_1\uE000 c \uE000MATH_2\uE000 d \uE000MATH_3\uE000 e \uE000MATH_4\uE000 f $open');
     });
 
     it('treats escaped dollars and \\\\[2pt] as text', () => {
@@ -47,5 +47,15 @@ describe('stashMath', () => {
 
     it('ignores a dollar sign in a comment', () => {
         expect(latexToHtml('price % costs $5\nnext $x$')).toBe('price \nnext $x$');
+    });
+});
+
+describe('placeholders', () => {
+    it('a document cannot name one, and one in an address is not restored into the attribute', () => {
+        const forged = latexToHtml('\\href{/@@HTML_BLOCK_0@@}{x} \\includegraphics{a.png} \uE000HTML_BLOCK_0\uE000');
+        expect(forged).toContain('href="/@@HTML_BLOCK_0@@"');
+        const placed = latexToHtml('\\includegraphics{a.png}\n\\href{\\includegraphics{b.png}}{x}');
+        expect(placed).toContain('href="#"');
+        expect(placed).not.toMatch(/href="[^"]*<div/);
     });
 });

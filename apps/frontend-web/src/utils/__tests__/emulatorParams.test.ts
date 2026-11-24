@@ -20,7 +20,12 @@ const script = readFileSync(
 );
 const page = readFileSync(fileURLToPath(new URL('../../../public/emulator.html', import.meta.url)), 'utf8');
 
-const sandbox: { window: { resolveEmulatorParams?: (search: string, origin: string) => Resolved } } = {
+const sandbox: {
+    window: {
+        resolveEmulatorParams?: (search: string, origin: string) => Resolved;
+        resolveContentUrl?: (url: string | null, origin: string) => string | null;
+    };
+} = {
     window: {},
 };
 runInNewContext(script, { ...sandbox, URL, URLSearchParams });
@@ -93,5 +98,24 @@ describe('emulator.html query check', () => {
         expect(paramsScript).toBeLessThan(inline);
         expect(page).toContain('window.resolveEmulatorParams(window.location.search');
         expect(page).not.toMatch(/params\.get\(/);
+    });
+});
+
+describe('v86.html disk image check', () => {
+    const v86 = readFileSync(fileURLToPath(new URL('../../../public/v86.html', import.meta.url)), 'utf8');
+
+    it('takes only the app content routes of its own origin', () => {
+        const check = sandbox.window.resolveContentUrl!;
+        expect(check(`${ORIGIN}${ROM}`, ORIGIN)).toBe(ROM);
+        expect(check('/api/v1/public/shares/tok/files/x.img', ORIGIN)).toBe('/api/v1/public/shares/tok/files/x.img');
+        for (const url of ['https://evil.example/disk.img', '//evil.example/disk.img', '/lib/v86/x.img', '/api/fs/files/../../x', null, '']) {
+            expect(check(url, ORIGIN), String(url)).toBeNull();
+        }
+    });
+
+    it('runs the check before its own script', () => {
+        const check = v86.indexOf('<script src="/emulator-params.js"></script>');
+        expect(check).toBeGreaterThan(-1);
+        expect(v86.indexOf('resolveContentUrl(params.get(\'url\')')).toBeGreaterThan(check);
     });
 });

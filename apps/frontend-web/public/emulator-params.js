@@ -13,8 +13,9 @@
  * So `system` must be one of the fixed names below, and `rom` one of the app's
  * own content routes on this origin. Anything else starts nothing.
  *
- * A plain script, loaded before emulator.html's inline one, so the check is
- * one function a test can run (src/utils/__tests__/emulatorParams.test.ts).
+ * A plain script, loaded before emulator.html's (and v86.html's) inline one,
+ * so the check is one function a test can run
+ * (src/utils/__tests__/emulatorParams.test.ts).
  */
 (function (root) {
     'use strict';
@@ -107,6 +108,14 @@
      * `{ romUrl, system, coreOverride }` from emulator.html's query, or null
      * when either value is missing or not allowed.
      */
+    /**
+     * The same check for v86.html's `url`: a disk image is one of the app's
+     * content routes on this origin, or v86 boots nothing. A link to the app's
+     * own v86.html naming another server's image booted that image under the
+     * app's name (github-issues-2-13-2026-11-24.md A8).
+     */
+    root.resolveContentUrl = resolveRomUrl;
+
     root.resolveEmulatorParams = function (search, origin) {
         var params = new URLSearchParams(search);
         var romUrl = resolveRomUrl(params.get('rom'), origin);
