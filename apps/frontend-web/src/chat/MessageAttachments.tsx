@@ -60,7 +60,10 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
     const opens = (attachment: ChatAttachment) => (viewer
         ? attachmentViewUrl(attachment) !== null
         : Boolean(onOpenAttachment && isScoreAttachment(attachment) && attachment.previewUrl));
-    const openable = items.filter(opens);
+    const images = items.filter((attachment) => attachment.kind === 'image');
+    const rest = items.filter((attachment) => attachment.kind !== 'image');
+    // Paged in the order they are drawn: the pictures first, then the rest.
+    const openable = [...images, ...rest].filter(opens);
     const open = (attachment: ChatAttachment) => onOpenAttachment?.(attachment, openable);
     const openLabel = (attachment: ChatAttachment) => t('chat.attachments.openTitle', { name: attachment.name });
     // The button a player has beside its own controls: they stay where they are.
@@ -69,8 +72,6 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
             <Maximize2 size={14} />
         </button>
     );
-    const images = items.filter((attachment) => attachment.kind === 'image');
-    const rest = items.filter((attachment) => attachment.kind !== 'image');
     return (
         <div className={`${styles.attachmentList} ${flush ? '' : styles.attachmentListSpaced}`}>
             {images.length > 0 && (

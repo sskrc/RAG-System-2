@@ -115,6 +115,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const actualFilename = file?.name || filename || 'File';
     const lookupPhotoFileUuid = detachedKey ? null : (file?.file_uuid || fileUuid || null);
     const detachedUrl = detachedFile?.url;
+    const detachedSource = detachedKey && detachedUrl !== undefined ? { key: detachedKey, url: detachedUrl } : undefined;
     const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
     const photoHeicHighQualityEnabled = configContext?.config?.photo_heic_high_quality_enabled ?? true;
 
@@ -601,7 +602,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         // Share credentials are provided once here so viewers can build URLs
         // via useFileUrls() instead of every registry row remembering to thread
         // the token through (13 of them did not, and 401'd on share links).
-        <ShareProvider shareToken={shareToken} shareParentUuid={shareParentUuid} detached={detachedKey && detachedUrl !== undefined ? { key: detachedKey, url: detachedUrl } : undefined}>
+        <ShareProvider shareToken={shareToken} shareParentUuid={shareParentUuid}>
         {/* A dialog over the app, except on a shared file's page, where the
             preview is the page itself and cannot be closed. Named by the file
             directly: while one file slides out and the next slides in, two
@@ -638,6 +639,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         className={`glass full-preview-card ${hasInlineMediaPage ? 'full-preview-card--inline-media' : ''} ${styles.previewCard}`}
                         onClick={(e) => e.stopPropagation()}
                     >
+                        {/* A file outside the explorer is given to its own card: the
+                            card that slides out keeps its source while the next one
+                            comes in, so its viewer never reads the next file's (a PDF
+                            frame sent to another URL is a new history entry, which
+                            Back then spends) (chat-attachment-viewer-2026-11-24.md). */}
+                        <ShareProvider shareToken={shareToken} shareParentUuid={shareParentUuid} detached={detachedSource}>
                         <PreviewHeader
                             file={previewFile}
                             filename={actualFilename}
@@ -690,6 +697,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                 </React.Suspense>
                             )}
                         </div>
+                        </ShareProvider>
                     </motion.div>
                 </AnimatePresence>
             </div>

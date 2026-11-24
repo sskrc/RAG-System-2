@@ -33,16 +33,35 @@
   持ち主の `/api/fs` (訪問者には 401) でなく共有の経路 (見つからない) に行く。
 - 読み取り専用のテキストエディタは共同編集を始めない (`TextEditor` の `useCollaborativeEditor` は `!readOnly` のとき)。
 
+## dev の実画面で確かめた (同じ日)
+
+dev (`rag-system-dev`、画面は Vite が作業ツリーをそのまま出す) に試験用の管理者 `e2e-admin` で入り、headless Chrome で確かめた。
+試験用の会話 (PDF・PNG・CSV を添付して 1 ターン、`run_code` で `table.csv`・`note.txt` を作らせて 1 ターン) と 1 時間の共有リンクを作り、終わったら両方消した。
+
+- 送ったばかりの添付・読み戻した添付とも、PDF (2 ページ、Chrome の PDF ビューア)・画像 (インラインの写真のページ、回転と OCR なし)・CSV (読み取り専用のエディタと表) が RAG のビューアで開いた。
+  保存のボタンは出ない。送ったばかりの CSV は会話の URL も data URL も無いので開かない (読み戻すと開く)。
+- `run_code` の出力は道具の行の下のカードから開き、同じ行の 2 つの間で前後に送れた。
+- 共有リンクをログインしていない Chrome で開くと、同じ 3 つが開いた (要求は共有の `chat/attachments` だけ)。
+- ビューアが出した要求は会話の添付の URL だけで、`detached:` の経路への要求も 401 も無かった。
+
+実画面で見つけて直したこと:
+
+- **前後送りの順。** 画面は画像を先に並べるのに、前後送りは添付した順だった。描いた順 (画像 → ほか) で送る。
+- **前後送りの後の戻る。** PDF から次へ送ると、戻るが 1 回空振りした。滑って出ていくカード (`AnimatePresence`) が、次のファイルに替わった
+  `ShareProvider` の `detached` を読み、PDF の枠を `/api/fs/files/detached:…` へ送り直していた (枠の移動は履歴を 1 つ足す)。
+  `detached` はカードごとの `ShareProvider` で渡し、出ていくカードは自分のファイルのままにした。
+
 ## 残したこと
 
 - 会話のファイルの Office・SQLite・漫画のアーカイブは 16 進で出る。これらは VFS のファイル (Collabora の WOPI・サーバーでの解析) が要る。
   見るには、カードの「アプリに保存」で置いてから開く。会話のファイルを `files/:uuid` に混ぜる道は、会話を通してだけ見つかる設計
   (`chat-file-isolation-2026-11-20.md`) を崩すので取らなかった。
-- 実画面の確かめは `user-actions-2026-11-24.md` の U14。
+- 楽譜 (`.abc`) とジョブの出力 (`appFileId`) は、音楽や画像の生成が要るので実画面では試していない (`user-actions-2026-11-24.md` の U14)。
+- Chrome の PDF ビューアの帯には、ファイル名でなく object URL の id が出る。
 
 ## 確かめ
 
 - `tsc -p tsconfig.app.json --noEmit`・変えたファイルの eslint: エラー 0。
 - vitest 全体: 451 ファイル・3922 件が通った。足した試験は `detachedFileUrls.test.tsx`・`registry.test.ts` (needsServer)・
   `planPreviewBody.test.ts` (bytesOnly)・`messageAttachments.test.tsx` (部品があるとき)・`chatAttachments.test.ts` (`attachmentViewUrl`)。
-- ブラウザでは動かしていない (U14)。
+- dev の実画面は上のとおり。
