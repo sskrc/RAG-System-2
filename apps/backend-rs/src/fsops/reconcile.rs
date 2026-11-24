@@ -42,6 +42,9 @@ pub const VANISHED_GRACE: Duration = Duration::from_secs(60);
 /// more than once, and the change feed brings in the rest.
 const REMOTE_LISTING_FRESH: Duration = Duration::from_secs(10);
 
+/// How many comparison times are kept before the stale ones are dropped.
+const COMPARED_PRUNE_AT: usize = 1024;
+
 /// An inode whose name the source took away, waiting.
 #[derive(Debug, Clone)]
 pub(crate) struct Vanished {
@@ -124,7 +127,15 @@ impl FileOps {
                 let _ = store.record_external(folder.id, &own.key, &own.version);
             }
         }
-        self.compared.lock().insert(folder.id, Instant::now());
+        let mut compared = self.compared.lock();
+        // Only a time younger than `REMOTE_LISTING_FRESH` is ever read: the
+        // older ones go once there are many, or the map kept every folder a
+        // mount ever listed, gone ones too (github-issues-2-13-2026-11-24.md A14).
+        if compared.len() >= COMPARED_PRUNE_AT {
+            compared.retain(|_, at| at.elapsed() < REMOTE_LISTING_FRESH);
+        }
+        compared.insert(folder.id, Instant::now());
+        drop(compared);
         Ok(outcome)
     }
 

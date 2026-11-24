@@ -405,11 +405,15 @@ fn parse_f64_prefix(value: &str) -> Option<f64> {
     prefix.parse::<f64>().ok()
 }
 
+/// EXIF's `2024:01:02 03:04:05` as `2024-01-02T03:04:05`. The value is the
+/// file's (exiftool, ffprobe), so it is cut by bytes only when its first 19 are
+/// ASCII: a multi-byte character there used to panic the slicing, and with it
+/// the worker that read the file (github-issues-2-13-2026-11-24.md A11).
 fn normalize_capture_date(value: &str) -> String {
     let trimmed = value.trim();
-    if trimmed.len() >= 19 {
+    if trimmed.len() >= 19 && trimmed.as_bytes()[..19].is_ascii() {
         let bytes = trimmed.as_bytes();
-        if bytes.get(4) == Some(&b':') && bytes.get(7) == Some(&b':') {
+        if bytes[4] == b':' && bytes[7] == b':' {
             return format!(
                 "{}-{}-{}T{}",
                 &trimmed[0..4],
@@ -453,6 +457,18 @@ fn project_media_metadata(
 
 #[cfg(test)]
 mod tests {
+
+    /// A date a file wrote: the EXIF form is turned into ISO, and one with a
+    /// multi-byte character where the cut falls is kept as it is, not a panic.
+    #[test]
+    fn a_capture_date_with_odd_characters_is_kept_not_cut() {
+        assert_eq!(normalize_capture_date("2024:01:02 03:04:05"), "2024-01-02T03:04:05");
+        assert_eq!(normalize_capture_date(" 2024:01:02 03:04:05+09:00 "), "2024-01-02T03:04:05");
+        for odd in ["2024:01:0é 12:34:56", "2024:01:02 12:34:5é", "2024:01:02é12:34:56"] {
+            assert_eq!(normalize_capture_date(odd), odd.replace(' ', "T"), "{odd}");
+        }
+    }
+
     use super::*;
 
     /// A coordinate string is not a place name; a name is.

@@ -1186,7 +1186,10 @@ async fn settle_photo_results(
                 // error result so the parent still finalizes. The attempt
                 // stays counted even when the service is gone now: this
                 // task's own request is what it stopped answering after.
-                let _ = queue.fail(&prepared_task.task_id, &StageFailure::processing(error), true).await;
+                if let Err(error) = queue.fail(&prepared_task.task_id, &StageFailure::processing(error), true).await {
+                    // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
+                    tracing::warn!(task_id = %prepared_task.task_id, %error, "photo index worker: the queue did not take a task's outcome");
+                }
                 // 落とした 1 枚の後ろは、まだ何も送っていない。リトライを
                 // 消費せずキューへ返して復帰を待つ。境目は round が持つ
                 // lost_at と unsent_from だけで決める。ここで改めて到達を
@@ -1251,7 +1254,10 @@ pub async fn start_photo_index_worker(
         for task in coordinator_batch {
             progressed = true;
             if task.kind != TaskKind::PhotoIndex {
-                let _ = queue.fail(&task.id, &StageFailure::processing("unsupported task type"), false).await;
+                if let Err(error) = queue.fail(&task.id, &StageFailure::processing("unsupported task type"), false).await {
+                    // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
+                    tracing::warn!(task_id = %task.id, %error, "photo index worker: the queue did not take a task's outcome");
+                }
                 continue;
             }
             match coordinate_photo_task(
@@ -1272,7 +1278,10 @@ pub async fn start_photo_index_worker(
                     }
                 }
                 PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Gone)) => {
-                    let _ = queue.complete(&task.id, Ack::OK).await;
+                    if let Err(error) = queue.complete(&task.id, Ack::OK).await {
+                        // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
+                        tracing::warn!(task_id = %task.id, %error, "photo index worker: the queue did not take a task's outcome");
+                    }
                 }
                 PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Failed(error))) => {
                     tracing::error!(task_id = task.id, %error, "photo index worker failed for a task");
@@ -1280,7 +1289,10 @@ pub async fn start_photo_index_worker(
                     // photo scan holds a write lock) must not park the task on
                     // the first hit: requeue with backoff until the queue's
                     // attempt limit parks it for inspection.
-                    let _ = queue.fail(&task.id, &StageFailure::processing(error), true).await;
+                    if let Err(error) = queue.fail(&task.id, &StageFailure::processing(error), true).await {
+                        // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
+                        tracing::warn!(task_id = %task.id, %error, "photo index worker: the queue did not take a task's outcome");
+                    }
                 }
                 PhotoCoordinationOutcome::SpawnedChildren => {}
             }
@@ -1403,7 +1415,10 @@ impl StageProcessor for PhotoStages {
                 let context = match resolve_task_context(task) {
                     Ok(context) => context,
                     Err(error) => {
-                        let _ = self.queue.fail(&task.id, &StageFailure::processing(error), false).await;
+                        if let Err(error) = self.queue.fail(&task.id, &StageFailure::processing(error), false).await {
+                            // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
+                            tracing::warn!(task_id = %task.id, %error, "photo index worker: the queue did not take a task's outcome");
+                        }
                         continue;
                     }
                 };
@@ -1430,7 +1445,10 @@ impl StageProcessor for PhotoStages {
                         // went with it): nothing to look at, now or later.
                         if matches!(self.photo_store.get_asset(context.asset_id), Ok(None)) {
                             tracing::debug!(queue = %stage, filename = context.filename, "photo deleted before its analysis");
-                            let _ = self.queue.fail(&task.id, &StageFailure::input("the file was deleted"), false).await;
+                            if let Err(error) = self.queue.fail(&task.id, &StageFailure::input("the file was deleted"), false).await {
+                                // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
+                                tracing::warn!(task_id = %task.id, %error, "photo index worker: the queue did not take a task's outcome");
+                            }
                             continue;
                         }
                         tracing::error!(
@@ -1439,7 +1457,10 @@ impl StageProcessor for PhotoStages {
                             %error,
                             "photo input preparation failed"
                         );
-                        let _ = self.queue.fail(&task.id, &StageFailure::input(error), true).await;
+                        if let Err(error) = self.queue.fail(&task.id, &StageFailure::input(error), true).await {
+                            // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
+                            tracing::warn!(task_id = %task.id, %error, "photo index worker: the queue did not take a task's outcome");
+                        }
                     }
                 }
             }

@@ -369,7 +369,10 @@ async fn run_stage(
 /// Fail a batch for good: `reason`, with no retry.
 pub async fn fail_batch(queue: &dyn QueueClient, batch: &[Task], reason: &str) {
     for task in batch {
-        let _ = queue.fail(&task.id, &StageFailure::processing(reason), false).await;
+        if let Err(error) = queue.fail(&task.id, &StageFailure::processing(reason), false).await {
+            // The task comes back when its lease runs out (github-issues-2-13-2026-11-24.md A12).
+            tracing::warn!(task_id = %task.id, %error, "stage batch: the queue did not take a task's failure");
+        }
     }
 }
 

@@ -210,6 +210,9 @@ pub async fn add_album_items(
         Ok(asset_ids) => asset_ids,
         Err(message) => return AppError::bad_request(message).into_response(),
     };
+    // Read once: the sharing check below asks of the same rows
+    // (github-issues-2-13-2026-11-24.md A13).
+    let mut assets = Vec::with_capacity(asset_ids.len());
     for asset_id in &asset_ids {
         let asset = match state.photo_store.get_asset(*asset_id) {
             Ok(Some(asset)) => asset,
@@ -218,6 +221,7 @@ pub async fn add_album_items(
         if !asset_visible_in_photo_index(&state, &asset, uid) {
             return AppError::not_found("Photo asset not found").into_response();
         }
+        assets.push(asset);
     }
     // A shared album is a public link to every photo in it: what goes in
     // must be its owner's to share, as the share itself asked (SR-57).
@@ -226,16 +230,8 @@ pub async fn add_album_items(
         Ok(shares) => !shares.is_empty(),
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-    if shared {
-        for asset_id in &asset_ids {
-            let writable = matches!(
-                state.photo_store.get_asset(*asset_id),
-                Ok(Some(asset)) if asset_writable_by(&state, &asset, uid)
-            );
-            if !writable {
-                return album_photo_not_writable();
-            }
-        }
+    if shared && !assets.iter().all(|asset| asset_writable_by(&state, asset, uid)) {
+        return album_photo_not_writable();
     }
     let changed_count = match state.photo_store.add_album_items(album_id, uid, &asset_ids) {
         Ok(changed_count) => changed_count,

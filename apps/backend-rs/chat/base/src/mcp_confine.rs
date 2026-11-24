@@ -57,7 +57,7 @@ use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 /// The uids the stdio MCP servers run as: `MCP_UID_BASE` and the `MCP_UID_COUNT - 1`
@@ -251,6 +251,25 @@ fn locked() -> std::sync::MutexGuard<'static, HashMap<String, Running>> {
     running().lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The names whose last lease went and whose processes are being ended now, and
+/// the signal that one of them is done. A lease of such a name waits for its
+/// end (it would find the uid still claimed); a lease of any other name does not
+/// (github-issues-2-13-2026-11-24.md A15). Locked after `running()`, never before.
+fn ending() -> &'static (Mutex<HashSet<String>>, Condvar) {
+    static ENDING: OnceLock<(Mutex<HashSet<String>>, Condvar)> = OnceLock::new();
+    ENDING.get_or_init(|| (Mutex::new(HashSet::new()), Condvar::new()))
+}
+
+/// `work`, on a thread the async runtime may block: the runtime's other tasks
+/// move off a worker of a multi-threaded runtime while it runs. Elsewhere (no
+/// runtime, a current-thread one) it just runs.
+fn blocking<R>(work: impl FnOnce() -> R) -> R {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(work),
+        _ => work(),
+    }
+}
+
 /// The right to run one server as its uid: its uid and gid (the same number: a
 /// group of its own), its home, and the cgroup it joins. The server's processes
 /// are killed and its cgroup and claim let go when the last lease of the name is
@@ -281,6 +300,22 @@ impl McpLease {
         }
         let homes = homes_dir();
         let mut running = locked();
+        // A name whose server is still being ended: wait for that end, without
+        // holding the other names' lock.
+        loop {
+            let (names, done) = ending();
+            let names = names.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !names.contains(name) {
+                break;
+            }
+            drop(running);
+            blocking(|| {
+                let _ended = done
+                    .wait_while(names, |names| names.contains(name))
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            });
+            running = locked();
+        }
         if let Some(found) = running.get_mut(name) {
             found.leases += 1;
             return Ok(Some(McpLease { name: name.to_string(), uid: found.uid, home: homes.join(name), cgroup: found.cgroup.clone() }));
@@ -352,11 +387,20 @@ impl Drop for McpLease {
         if found.leases > 0 {
             return;
         }
-        // Under the lock: a lease of the name that is taken meanwhile waits for
-        // the end of this one, and does not find the uid claimed.
-        if let Some(ended) = running.remove(&self.name) {
-            end_server(&ended);
-        }
+        let Some(ended) = running.remove(&self.name) else { return };
+        // Marked as ending under the lock: a lease of the name taken meanwhile
+        // waits for the end of this one, and does not find the uid claimed. The
+        // end itself (a kill, a fork, a cgroup that takes a moment to empty) runs
+        // without the lock, so the other names' leases do not wait for it, and
+        // off the async runtime's worker. It is over when `drop` returns.
+        let (names, done) = ending();
+        names.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(self.name.clone());
+        drop(running);
+        blocking(|| end_server(&ended));
+        // The claim goes with `ended`, before the name is let go.
+        drop(ended);
+        names.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.name);
+        done.notify_all();
     }
 }
 

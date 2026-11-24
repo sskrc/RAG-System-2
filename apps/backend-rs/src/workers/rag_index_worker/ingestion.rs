@@ -32,7 +32,12 @@ pub(super) async fn process_ingestion(
             // The file was deleted while the task sat in the queue: nothing
             // to index. Clean up any stale vectors and complete the task
             // instead of retrying.
-            let _ = qdrant.delete_file_points(&file_uuid).await;
+            if let Err(error) = qdrant.delete_file_points(&file_uuid).await {
+            // The vectors stay until the reconcile's sweep (or the file's next
+            // index): say so rather than finish as if they were gone
+            // (github-issues-2-13-2026-11-24.md A12).
+            tracing::warn!(file_uuid = %file_uuid, error = %error, "RAG index: stale vectors could not be removed");
+        }
             log_index_event(
                 backend,
                 "SKIPPED",
@@ -272,7 +277,12 @@ pub(super) async fn finalize_units(
         // produce no units: retrying cannot change that, and the next
         // FileModified re-enqueues once content exists. Drop any stale
         // vectors so a file that was emptied stops matching its old text.
-        let _ = qdrant.delete_file_points(file_uuid).await;
+        if let Err(error) = qdrant.delete_file_points(file_uuid).await {
+            // The vectors stay until the reconcile's sweep (or the file's next
+            // index): say so rather than finish as if they were gone
+            // (github-issues-2-13-2026-11-24.md A12).
+            tracing::warn!(file_uuid = %file_uuid, error = %error, "RAG index: stale vectors could not be removed");
+        }
         log_index_event(
             backend,
             "SKIPPED",
@@ -434,7 +444,12 @@ pub(super) async fn finalize_units(
     // re-check just before the vectors land so we never leave orphaned
     // points for a file that no longer exists.
     if let Ok(None) = backend.resolve_virtual_metadata(file_uuid).await {
-        let _ = qdrant.delete_file_points(file_uuid).await;
+        if let Err(error) = qdrant.delete_file_points(file_uuid).await {
+            // The vectors stay until the reconcile's sweep (or the file's next
+            // index): say so rather than finish as if they were gone
+            // (github-issues-2-13-2026-11-24.md A12).
+            tracing::warn!(file_uuid = %file_uuid, error = %error, "RAG index: stale vectors could not be removed");
+        }
         log_index_event(
             backend,
             "SKIPPED",

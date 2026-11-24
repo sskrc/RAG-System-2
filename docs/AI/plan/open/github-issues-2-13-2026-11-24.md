@@ -17,11 +17,11 @@
 | A8 | #7 | `v86.html` の `?url=` を `resolveRomUrl` と同じ規則で限る || ✅ `emulator-params.js` の `resolveContentUrl`。試験 `emulatorParams.test.ts` |
 | A9 | #7 | `DrawioPreview` で `evt.source` を確かめる || ✅ `evt.source !== iframeRef.current?.contentWindow` |
 | A10 | #7 | `latexToHtml` の塊の印を入力に現れない文字にする || ✅ 印は私用領域の `U+E000` で、入力から先に消す。印を含むアドレスは `#`。試験 `latexToHtml.test.ts` |
-| A11 | #10 | `normalize_capture_date` を ASCII のときだけ切る。é の試験 | |
-| A12 | #10 | `delete_file_points` の失敗を記録。写真の `queue.complete/fail` の失敗を記録 | |
-| A13 | #10 | `add_album_items` の 2 回目の読みをやめる | |
-| A14 | #10 | `fsops` の `compared` を古いものから刈る | |
-| A15 | #10 | `McpLease::drop` の重い片付けを tokio の手から外す (ロックの不変条件を保ったまま) | |
+| A11 | #10 | `normalize_capture_date` を ASCII のときだけ切る。é の試験 || ✅ 試験 `a_capture_date_with_odd_characters_is_kept_not_cut` |
+| A12 | #10 | `delete_file_points` の失敗を記録。写真の `queue.complete/fail` の失敗を記録 || ✅ `ingestion.rs` の 3 か所・`photo_index_worker.rs` の 7 か所・`stage_batch.rs` の 1 か所を `warn!` |
+| A13 | #10 | `add_album_items` の 2 回目の読みをやめる || ✅ 1 回目の読みを `assets` に持ち、共有の検査はそれを見る |
+| A14 | #10 | `fsops` の `compared` を古いものから刈る || ✅ 1024 件を超えたら `REMOTE_LISTING_FRESH` より古いものを刈る |
+| A15 | #10 | `McpLease::drop` の重い片付けを tokio の手から外す (ロックの不変条件を保ったまま) || ✅ 終わりかけの名前を `ending()` に印し、ロックを放してから `end_server`。同じ名前の `take` だけが Condvar で待つ。待ちと片付けは多スレッドの実行時なら `block_in_place`。`drop` が戻るときに片付けが済んでいるのは前と同じ。root の試験 (`each_server_has_a_uid_and_a_home_of_its_own` ほか) はこの機械では飛ぶ |
 | A16 | #11 | `DjvuPreview`: 失敗した `<script>` を外す・Viewer の `destroy()` | |
 | A17 | #11 | `tsxPreviewDocument` の誤りの表示を `textContent` に | |
 | A18 | #11 | モバイル: 同期のタイマーをログインしているときだけ。死んだ `isAdmin` を消す | |
