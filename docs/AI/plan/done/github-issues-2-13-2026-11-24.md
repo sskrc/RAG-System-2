@@ -33,11 +33,11 @@
 | A24 | #9 | `lxc file push` に `--mode 0600`・`cmd_apply_config` の一時ファイルを必ず消す・LDAP の確かめを位置引数で || ✅ `--mode 0600 --uid 0 --gid 0` (入れる台本は 0700)。shellcheck の SC2016 は理由付きで抑えた |
 | A25 | #9 | CI: action を SHA で固定・`python3 -I`・shellcheck-py にハッシュ | ✅ 7 種の action を 40 桁の SHA に (タグは行末の注記)。shellcheck-py は wheel と sdist のハッシュで入れることを手元の venv で確かめた。dependabot は入れない (下の「行わないもの」) |
 | A26 | #8 | `downloadToDirectory` は転送を追わない (`followRedirects: false`) || ✅ `flutter analyze` 0 件 |
-| A27 | #12 | Cargo の使われない依存 15 件 (harness の `ts` feature も)・`ModelKind::Bundle`・`host_tools.rs` の古い allow | |
-| A28 | #12 | 画面: `admin.generated.ts`・`sessionTokens.generated.ts` を消す・`standaloneChatHost.ts` を試験の手伝いへ | |
-| A29 | #12 | `rag-score-distribution*.py` を消し、文書のリンクを直す | |
-| A30 | #12 | 追跡外の残骸を消す操作を user-actions に足す | |
-| A31 | #13 | 大きいファイルの分割 (別の方針の文書に分けて段にする) | |
+| A27 | #12 | Cargo の使われない依存 15 件 (harness の `ts` feature も)・`ModelKind::Bundle`・`host_tools.rs` の古い allow || ✅ 15 件と harness の `ts` feature を消した。`ModelKind` は `kind`・`rows`・`up` の欄ごと消した (束の概念は無い)。`api.generated.ts` を作り直し、設定画面と翻訳の `purposes.bundle` も消した。`cargo check --workspace --all-targets` と clippy (`-D warnings`) が 0 件 |
+| A28 | #12 | 画面: `admin.generated.ts`・`sessionTokens.generated.ts` を消す・`standaloneChatHost.ts` を試験の手伝いへ || ✅ `standaloneChatHost.ts` は `chat/testing/` へ。vitest の `src/chat`・`src/components/Config` 939 件が通る |
+| A29 | #12 | `rag-score-distribution*.py` を消し、文書のリンクを直す || ✅ 文書の 3 か所は、消したことと残っているコミット (`33602f66`) を書いた。`check-doc-links.py` 0 件 |
+| A30 | #12 | 追跡外の残骸を消す操作を user-actions に足す || ✅ `user-actions-2026-11-24.md` の U15 |
+| A31 | #13 | 大きいファイルの分割 (別の方針の文書に分けて段にする) | ✅ `backend-large-file-split-2026-11-24.md` (plan/open) に段 S1〜S8 を書いた。分割そのものはそちらで進める |
 
 ## 行わないもの (理由は research)
 

@@ -2671,7 +2671,6 @@
             "purposes": {
                 "unused": "Not used",
                 "notListed": "Not in AI-Router",
-                "bundle": "Bundle · {{rows}} rows ({{up}} answering)",
                 "down": "down",
                 "away": {
                     "unasked": "This page cannot ask AI-Router, so the saved values are shown as they are. The models to choose from appear on the settings screen once the settings are saved.",

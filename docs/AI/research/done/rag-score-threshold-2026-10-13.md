@@ -25,7 +25,7 @@ TS の `types/config.ts` と async-setup.sh の設定表は `common/app_config.r
 ## 2026-10-13 dense スコアの実測 (dev・読み取りのみ)
 
 判定済みのクエリ集は作れないので、利用者の判定が要らない代わりの測り方で、dense スコア (Qdrant の生のコサイン、`score_threshold` が掛かる値) の分布だけを取った。
-測定は [scripts/rag-score-distribution.py](../../../../scripts/rag-score-distribution.py) (dev で流す。本文は出さず数字だけ出す)。対象は `rag_units_v3` の 5,033 点
+測定は `scripts/rag-score-distribution.py` (11-24 に消した。埋め込みをこの機械の `:6900` から取る前の構成のもので、今は動かない。中身は `33602f66` にある。github-issues-2-13-2026-11-24.md) (dev で流す。本文は出さず数字だけ出す)。対象は `rag_units_v3` の 5,033 点
 (text_chunk 2,067・image_ocr 1,018・metadata 1,011・image_caption 759・media_transcript 100・video_frame_caption 78)。文書のテキストを持つファイルは 51 で、残りは画像と動画。
 
 - **負例** (コーパスと関係の無い 30 本。天気・料理・無意味な文字列など): 上位 1 件のスコアは 0.33〜0.57 (中央 0.48)、上位 20 件目は 0.30〜0.50 (中央 0.43)。しきい値が無いので、負例でも 20 件が返る。
@@ -59,7 +59,7 @@ TS の `types/config.ts` と async-setup.sh の設定表は `common/app_config.r
 
 上の正例は本文の断片なので、字句が重なって高く出る。そこで dev の LLM (`gemma4:e4b`、`keep_alive: 0`) に、
 単位の本文を読ませて「その資料を探す人が打つ短い質問を、本文の語句を写さず言い換えて 1 つ」書かせ、同じ文書を当たりとして測った
-(text_chunk・image_caption・image_ocr 各 35 本、計 105 本。質問と本文は出力していない。[scripts/rag-score-distribution-llm.py](../../../../scripts/rag-score-distribution-llm.py))。
+(text_chunk・image_caption・image_ocr 各 35 本、計 105 本。質問と本文は出力していない。`scripts/rag-score-distribution-llm.py`、同じく `33602f66`)。
 
 | しきい値 | 当たりを残す (全体) | text_chunk | image_caption | image_ocr | 外れの残る平均件数 (20 件中) |
 | --- | --- | --- | --- | --- | --- |

@@ -68,13 +68,10 @@ base64 = "0.22"
 uuid = { version = "1.11.0", features = ["v4", "v5"] }
 xattr = "1.4.0"
 sha2 = "0.10"
-sha1 = "0.10"
 chrono = "0.4"
 users = "0.11"
 hex = "0.4.3"
 argon2 = "0.5"
-hmac = "0.12"
-subtle = "2"
 rusqlite = { version = "0.43.0", features = ["bundled", "limits"] }
 # Non-poisoning locks: a panic while holding a std Mutex poisons it and every
 # later lock().unwrap() panics too.
@@ -124,11 +121,8 @@ url = "2.5.8"
 # reason build hosts needed libssl-dev + pkg-config).
 ldap3 = { version = "0.12.1", default-features = false, features = ["sync", "tls-rustls-ring"] }
 axum-extra = { version = "0.9.3", features = ["cookie", "cookie-private"] }
-mime_guess = "2.0.5"
 rand = "0.8"
-walkdir = "2.5"
 tracing = { version = "0.1", features = ["attributes"] }
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 roxmltree = "0.21"
 async-trait = "0.1"
 # CRDT for the shared editor. Decoded with the patched copy in vendor/yrs

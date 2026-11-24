@@ -5,14 +5,14 @@ import type { AiAssignments } from '../../../../types/settings.generated';
 import type { AiBackendsReport, AssignableModel } from '../../../../types/api.generated';
 
 const row = (id: string, patch: Partial<AssignableModel> = {}): AssignableModel => ({
-    id, label: id.toUpperCase(), kind: 'row', state: 'up', external: false, model: `${id}-model`, purposes: ['chat', 'caption', 'subtitle_translation'], ...patch,
+    id, label: id.toUpperCase(), state: 'up', external: false, model: `${id}-model`, purposes: ['chat', 'caption', 'subtitle_translation'], ...patch,
 });
 
 const models: AssignableModel[] = [
     row('a'),
     row('b'),
     row('blind', { images: false, purposes: ['chat', 'subtitle_translation'] }),
-    row('pair', { label: 'A と B', kind: 'bundle', rows: 2, up: 2, model: undefined }),
+    row('pair', { label: 'A と B', model: undefined }),
 ];
 
 const report = (patch: Partial<AiBackendsReport> = {}): AiBackendsReport => ({
@@ -59,7 +59,7 @@ describe('UsageAssignments', () => {
         expect(shown(saved, 'subtitle_translation')).toBe('B、BLIND');
     });
 
-    it('shows a bundle as it shows a row, for every use that can take it', () => {
+    it('shows a row the router names by its label alone, for every use that can take it', () => {
         const html = render({ chat: 'pair', caption: ['pair'], subtitle_translation: ['pair'] });
         for (const purpose of ['chat', 'caption', 'subtitle_translation']) expect(shown(html, purpose)).toBe('A と B');
     });

@@ -3,13 +3,13 @@ import { assignChat, assignModels, captionChoice, chatChoice, choicesFor, router
 import type { AiBackendsReport, AssignableModel } from '../../../types/api.generated';
 
 const model = (id: string, patch: Partial<AssignableModel> = {}): AssignableModel => ({
-    id, label: id.toUpperCase(), kind: 'row', state: 'up', external: false, model: `${id}-model`, purposes: ['chat', 'caption', 'subtitle_translation'], ...patch,
+    id, label: id.toUpperCase(), state: 'up', external: false, model: `${id}-model`, purposes: ['chat', 'caption', 'subtitle_translation'], ...patch,
 });
 
 const models: AssignableModel[] = [
     model('a'),
     model('blind', { images: false, purposes: ['chat', 'subtitle_translation'] }),
-    model('pair', { kind: 'bundle', rows: 2, up: 1, model: undefined }),
+    model('pair', { model: undefined }),
 ];
 
 const report = (patch: Partial<AiBackendsReport> = {}): AiBackendsReport => ({

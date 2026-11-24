@@ -338,20 +338,18 @@ kind: string, size: number, children?: Array<UsageNode>, };
 
 export type Reach = "unknown" | "up" | "down" | "disabled";
 
-export type ModelKind = "row" | "bundle";
-
 export type AssignableModel = { 
 /**
- * What a request names: the row's id or the bundle's name.
+ * What a request names: the row's id.
  */
-id: string, label: string, kind: ModelKind, 
+id: string, label: string, 
 /**
  * Whether it answers now. `unavailable` is never listed.
  */
 state: 'up' | 'down' | 'unknown' | 'unavailable', 
 /**
  * A row on a hosted API: what is sent to it leaves the network and is
- * billed. Not said of a bundle.
+ * billed.
  */
 external: boolean, 
 /**
@@ -362,10 +360,6 @@ model?: string,
  * Whether it takes images, as far as the router says.
  */
 images?: boolean, 
-/**
- * A bundle's rows the token may use, and how many of them answer.
- */
-rows?: number, up?: number, 
 /**
  * The uses it can serve: the captions need a model that is not said not to
  * read images.

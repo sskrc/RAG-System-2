@@ -25,37 +25,22 @@ use crate::common::ai_backends::{AiAssignments, Purpose};
 use ai_router_client::{Availability, Capabilities, Reach, ServiceKind};
 use serde::Serialize;
 
-/// What a listed model is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "snake_case")]
-pub enum ModelKind {
-    /// A row of the router's table.
-    Row,
-    /// Rows the router's administrator declared to be one model. The router no
-    /// longer lists them apart (a bundle is one row to a caller,
-    /// ai-chat-move-back-c8-2026-11-20.md): nothing here makes one, and the screens
-    /// may drop the case.
-    #[allow(dead_code)] // the settings screen still reads it
-    Bundle,
-}
-
-/// One model a use can be assigned: a row or a bundle of AI-Router, as the
-/// token may see it.
+/// One model a use can be assigned: a row of AI-Router, as the token may see
+/// it. A bundle of rows is one row to a caller (ai-chat-move-back-c8-2026-11-20.md),
+/// so a model has no kind (github-issues-2-13-2026-11-24.md A27).
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 // Every `Option` here is left out when it is none.
 #[cfg_attr(test, ts(optional_fields))]
 pub struct AssignableModel {
-    /// What a request names: the row's id or the bundle's name.
+    /// What a request names: the row's id.
     pub id: String,
     pub label: String,
-    pub kind: ModelKind,
     /// Whether it answers now. `unavailable` is never listed.
     #[cfg_attr(test, ts(type = "'up' | 'down' | 'unknown' | 'unavailable'"))]
     pub state: Availability,
     /// A row on a hosted API: what is sent to it leaves the network and is
-    /// billed. Not said of a bundle.
+    /// billed.
     pub external: bool,
     /// A row's model.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -63,11 +48,6 @@ pub struct AssignableModel {
     /// Whether it takes images, as far as the router says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub images: Option<bool>,
-    /// A bundle's rows the token may use, and how many of them answer.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rows: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub up: Option<usize>,
     /// The uses it can serve: the captions need a model that is not said not to
     /// read images.
     pub purposes: Vec<Purpose>,
@@ -95,7 +75,6 @@ pub fn models(capabilities: &Capabilities) -> Vec<AssignableModel> {
     let rows = capabilities.rows_of(ServiceKind::Llm).map(|row| AssignableModel {
         id: row.id.clone(),
         label: row.label.clone().or_else(|| row.model.clone()).unwrap_or_else(|| row.id.clone()),
-        kind: ModelKind::Row,
         state: match row.state {
             Reach::Up => Availability::Up,
             Reach::Down => Availability::Down,
@@ -104,8 +83,6 @@ pub fn models(capabilities: &Capabilities) -> Vec<AssignableModel> {
         external: row.external,
         model: row.model.clone(),
         images: row.images,
-        rows: None,
-        up: None,
         purposes: purposes_of(row.images),
     });
     rows.collect()
@@ -121,7 +98,7 @@ fn find<'a>(models: &'a [AssignableModel], id: &str) -> Option<&'a AssignableMod
 pub fn chat_default(assignments: &AiAssignments, models: &[AssignableModel]) -> Option<String> {
     let named = assignments.chat.as_deref().and_then(|id| find(models, id)).filter(|model| model.answers());
     named
-        .or_else(|| models.iter().find(|model| model.kind == ModelKind::Row && model.answers()))
+        .or_else(|| models.iter().find(|model| model.answers()))
         .map(|model| model.id.clone())
 }
 
@@ -133,7 +110,7 @@ fn chat_shown(assignments: &AiAssignments, models: &[AssignableModel]) -> Option
 
 /// What the captions and the subtitles go to when nothing is assigned.
 fn default_for(purpose: Purpose, assignments: &AiAssignments, models: &[AssignableModel]) -> Vec<String> {
-    let usable = |model: &&AssignableModel| model.kind == ModelKind::Row && !model.external && model.serves(purpose);
+    let usable = |model: &&AssignableModel| !model.external && model.serves(purpose);
     let chat = chat_shown(assignments, models).and_then(|id| models.iter().find(|model| model.id == id));
     chat.filter(usable)
         .or_else(|| models.iter().filter(usable).find(|model| model.answers()))
@@ -207,7 +184,7 @@ mod tests {
     fn the_models_are_the_routers_rows() {
         let capabilities = router(json!([row("a", "up", false, Some(true)), row("b", "down", true, Some(false)), row("pair", "up", false, None), row("hosted", "up", true, None)]));
         let listed = models(&capabilities);
-        assert_eq!(listed.iter().map(|model| (model.id.as_str(), model.kind)).collect::<Vec<_>>(), [("a", ModelKind::Row), ("b", ModelKind::Row), ("pair", ModelKind::Row), ("hosted", ModelKind::Row)]);
+        assert_eq!(listed.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["a", "b", "pair", "hosted"]);
         assert_eq!((listed[2].external, listed[3].external), (false, true), "a row says whether it is on a hosted API (a bundle: one of its rows is)");
         assert_eq!(listed[1].state, Availability::Down);
         assert!(listed[1].external);

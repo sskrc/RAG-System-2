@@ -609,7 +609,10 @@ mod tests {
         (to_session, from_session, holdings)
     }
 
-    fn session_with_network(policy: Policy, limit: usize) -> (mpsc::Sender<Vec<u8>>, mpsc::Receiver<Vec<u8>>, Arc<Holdings>, Arc<BrowserNetwork>) {
+    /// The client's end of a session: what it sends, what it gets, and the door's counters and switch.
+    type Session = (mpsc::Sender<Vec<u8>>, mpsc::Receiver<Vec<u8>>, Arc<Holdings>, Arc<BrowserNetwork>);
+
+    fn session_with_network(policy: Policy, limit: usize) -> Session {
         let (in_tx, in_rx) = mpsc::channel(64);
         let (out_tx, out_rx) = mpsc::channel(64);
         let holdings = Arc::new(Holdings::default());

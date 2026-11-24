@@ -39,12 +39,8 @@ use std::time::Duration;
 /// (§7).
 pub const HOST_CALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
-/// Why a set of tools cannot start a turn. Nothing builds a set yet: the
-/// files' tools (B3b) and the turn API (R6) are its first users, so until
-/// then only the tests do (`dead_code` is allowed for what only a set's
-/// making uses).
+/// Why a set of tools cannot start a turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub enum HostToolError {
     /// The name is not one a model can call (`[A-Za-z0-9_-]`, 64 at most).
     InvalidName(String),
@@ -59,7 +55,6 @@ pub enum HostToolError {
     DuplicateHost(String),
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 impl HostToolError {
     /// The answer's code (the API says codes, not sentences).
     pub fn code(&self) -> &'static str {
@@ -122,7 +117,6 @@ impl std::fmt::Debug for HostToolSet {
 }
 
 /// What a model can call a tool (the providers' rule).
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn callable_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
@@ -132,7 +126,6 @@ impl HostToolSet {
     /// by a built-in tool, an MCP tool (every one is `mcp__…`) or the search
     /// for tools, or is given twice: the turn is not started with a name that
     /// could mean two tools.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new(hosts: Vec<Arc<dyn HostTools>>) -> Result<Self, HostToolError> {
         let mut entries: Vec<HostEntry> = Vec::new();
         let mut ids = HashSet::new();

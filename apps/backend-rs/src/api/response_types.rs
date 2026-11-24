@@ -13,7 +13,7 @@
 
 #[cfg(test)]
 mod tests {
-    use crate::services::assignments::{AssignableModel, ModelKind};
+    use crate::services::assignments::AssignableModel;
     use crate::api::ai_backends::{AiBackendsReport, PinnedSetting, PurposeRows};
     use crate::api::photos::{
         AssignClusterRequest, CreatePersonGroupRequest, CreatePersonRequest, FaceClusterPage, FaceMoveRequest, MergePersonRequest,
@@ -126,7 +126,6 @@ mod tests {
             // What a service answers to a reach check (the dashboard's, and the router's below).
             Reach::decl(&cfg),
             // The settings screen's AI backends.
-            ModelKind::decl(&cfg),
             AssignableModel::decl(&cfg),
             PurposeRows::decl(&cfg),
             PinnedSetting::decl(&cfg),

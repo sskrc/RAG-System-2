@@ -46,9 +46,7 @@ const UsageAssignments: React.FC<{
     const optionFor = (choice: ModelChoice): SelectMenuOption => {
         const { model } = choice;
         if (!model) return { value: choice.id, label: choice.id, meta: t('settings.aiBackends.purposes.notListed') };
-        const meta = model.kind === 'bundle'
-            ? t('settings.aiBackends.purposes.bundle', { rows: model.rows ?? 0, up: model.up ?? 0 })
-            : model.model !== model.label ? model.model : undefined;
+        const meta = model.model !== model.label ? model.model : undefined;
         const down = model.state === 'down' ? t('settings.aiBackends.purposes.down') : undefined;
         return { value: model.id, label: model.label, meta: [meta, down].filter(Boolean).join(' · ') || undefined };
     };

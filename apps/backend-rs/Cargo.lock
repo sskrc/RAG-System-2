@@ -60,14 +60,10 @@ dependencies = [
  "proc-macro2",
  "rag-core",
  "reqwest",
- "serde",
- "serde_json",
  "tokio",
  "tokio-util",
  "tracing",
- "tracing-subscriber",
  "url",
- "users",
  "uuid",
 ]
 
@@ -107,12 +103,9 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
- "sha2 0.10.9",
  "tokio",
- "tokio-stream",
  "tokio-util",
  "tracing",
- "ts-rs",
  "url",
  "users",
  "uuid",
@@ -1161,7 +1154,6 @@ dependencies = [
  "fuser",
  "futures",
  "hex",
- "hmac 0.12.1",
  "icns",
  "image",
  "jsonwebtoken",
@@ -1169,7 +1161,6 @@ dependencies = [
  "libc",
  "llm-wire",
  "lzma-rust2 0.20.1",
- "mime_guess",
  "openidconnect",
  "parking_lot",
  "rag-core",
@@ -1181,9 +1172,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sevenz-rust2",
- "sha1",
  "sha2 0.10.9",
- "subtle",
  "tar",
  "tokio",
  "tokio-stream",
@@ -1191,13 +1180,11 @@ dependencies = [
  "tower",
  "tower-http",
  "tracing",
- "tracing-subscriber",
  "ts-rs",
  "unrar",
  "url",
  "users",
  "uuid",
- "walkdir",
  "xattr",
  "yrs",
  "zip",
@@ -2719,7 +2706,6 @@ dependencies = [
  "ai-contract",
  "argon2",
  "axum",
- "base64 0.22.1",
  "bytes",
  "flate2",
  "futures",
@@ -2737,7 +2723,6 @@ dependencies = [
  "sha2 0.10.9",
  "subtle",
  "tokio",
- "tokio-util",
  "tower",
  "tracing",
  "tracing-subscriber",
@@ -3169,15 +3154,6 @@ name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
-
-[[package]]
-name = "same-file"
-version = "1.0.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
-dependencies = [
- "winapi-util",
-]
 
 [[package]]
 name = "schannel"
@@ -4209,16 +4185,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "walkdir"
-version = "2.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29790946404f91d9c5d06f9874efddea1dc06c5efe94541a7d6863108e3a5e4b"
-dependencies = [
- "same-file",
- "winapi-util",
-]
 
 [[package]]
 name = "want"

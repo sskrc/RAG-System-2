@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import ChatMarkdown from '../ChatMarkdown';
 import { chatPictures } from '../../../chatImagePolicy';
 import { ChatHostContext, type PlantUmlServer } from '../../../chatHost';
-import { standaloneChatHost } from '../../../standaloneChatHost';
+import { standaloneChatHost } from '../../../testing/standaloneChatHost';
 import { WithWords } from './withWords';
 
 // A reply in the chat must not load an image from elsewhere by itself

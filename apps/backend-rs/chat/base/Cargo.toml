@@ -26,16 +26,12 @@ test-support = ["dep:proc-macro2"]
 # What the crate shares with the backend: the environment, the converters (ai-chat-move-back-c11-2026-11-20.md).
 rag-core = { path = "../../core" }
 libc = "0.2"
-users = "0.11"
 uuid = { version = "1.11.0", features = ["v4"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 tokio = { version = "1.42.0", features = ["full"] }
 tokio-util = { version = "0.7.13", features = ["io"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 url = "2.5.8"
 tracing = { version = "0.1", features = ["attributes"] }
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 # The guards' reader of the sources (`source_tokens`, `test-support`).
 proc-macro2 = { version = "1", optional = true }
 

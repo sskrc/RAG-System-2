@@ -13,7 +13,7 @@ import type { AppFile, PendingOperation, ToolTraceItem } from './chatTypes';
  * around it comes through here, so the chat reads none of the app directly
  * and any app can hold it: who is signed in, what the app lets a turn do, how
  * it draws its own cards and names its own tools. Those are plain values every
- * app has (`standaloneChatHost` holds the ones of an app that says nothing).
+ * app has (the tests' `standaloneChatHost` holds the ones of an app that says nothing).
  *
  * The rest are the app's pieces, and an app gives the ones it has: a viewer of
  * its files, a picture of one, a place where it lists them, a picker of a place,
