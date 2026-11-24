@@ -2315,7 +2315,7 @@ mod index_freshness_tests {
             )
             .unwrap();
         let id = crate::common::qdrant::rag_point_id("u-plan", 0, "text_chunk");
-        let point = json!({"id": id, "score": 0.9, "payload": {"uuid": "u-plan", "filename": "plan.txt", "unit_index": 0, "unit_type": "text_chunk", "source_text": "merger with acme next quarter", "owner_uid": 1000}});
+        let point = json!({"id": id, "score": 0.9, "payload": {"uuid": "u-plan", "filename": "plan.txt", "unit_index": 0, "unit_type": "text_chunk", "source_text": "merger with acme next quarter", "owner_uid": 1000, "line_start": 12, "line_end": 30}});
         let (qdrant_url, asked) = fake_qdrant(vec![point]).await;
         let mut app: AppContext = (**state).clone();
         app.qdrant = crate::common::qdrant::Qdrant::new(
@@ -2333,6 +2333,9 @@ mod index_freshness_tests {
         assert_eq!(result.stats["lexical_candidate_count"], 1);
         assert_eq!(result.sources.len(), 1, "{:?}", result.stats);
         assert!(result.sources[0]["source_text"].as_str().unwrap().contains("acme"));
+        // Where in the file the unit is reaches the source, from the point read back
+        // by its id (chat-answer-sources-2026-11-24.md).
+        assert_eq!((result.sources[0]["line_start"].as_u64(), result.sources[0]["line_end"].as_u64(), result.sources[0]["page_start"].is_null()), (Some(12), Some(30), true));
         assert!(result.stats["variant_errors"][0]["error"].as_str().unwrap().contains("embedding failed"));
         {
             let asked = asked.lock().unwrap();
@@ -2363,5 +2366,6 @@ mod index_freshness_tests {
         assert_eq!(result.stats["degraded"], json!([]));
         assert_eq!(result.stats["lexical_candidate_count"], 0, "found by the vector already: one candidate");
         assert_eq!(result.sources.len(), 1);
+        assert_eq!(result.sources[0]["line_start"].as_u64(), Some(12), "found by the vector, it says where it is too");
     }
 }
