@@ -6,6 +6,7 @@
 pub mod access;
 pub mod ai_router;
 pub mod assignments;
+pub mod browser_network;
 pub mod clip;
 pub mod context;
 #[cfg(test)]

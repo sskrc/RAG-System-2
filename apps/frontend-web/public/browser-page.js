@@ -149,6 +149,18 @@ async function open(url, timeoutMs) {
   return settled({ from: before, timeoutMs, minimumMs: 1500 });
 }
 
+/** Replaces a preview's page with an empty one, and waits until it is gone (2 s at most). */
+async function leavePreview() {
+  const here = ((await where()) || {}).url || '';
+  if (!here.startsWith('data:')) return;
+  await gecko.load('about:blank');
+  const start = Date.now();
+  while (Date.now() - start < 2000) {
+    if ((((await where()) || {}).url || '') === 'about:blank') return;
+    await sleep(50);
+  }
+}
+
 function checkedTarget(arg) {
   if ((arg.ref === undefined || arg.ref === null) && !arg.selector) throw new Error('ref or selector is required');
 }
@@ -171,6 +183,10 @@ const handlers = {
       throw new Error('url is not an absolute address');
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('only http and https addresses can be opened');
+    // A preview's page (data:) is shown with the network shut, and the server opens it for
+    // this navigation: the preview goes first, so its scripts do not get the network
+    // (github-issues-2-13-2026-11-24.md A3).
+    await leavePreview();
     return open(url.href, pickTimeout(arg.timeoutMs, DEFAULT_NAVIGATE_MS));
   },
   async snapshot(arg) {

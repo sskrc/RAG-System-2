@@ -69,9 +69,10 @@ impl<K: Eq + Hash> Drop for OpenSlot<K> {
 /// another (github-issues-2-13-2026-11-24.md A5).
 pub type UserStreams = OpenCounts<(u32, &'static str)>;
 
-/// How many streams of one kind one user may hold open: a page in a few tabs,
-/// with room to spare (as the gallery's, SD-27).
-pub const USER_STREAMS_PER_KIND: usize = 16;
+/// How many streams of one kind one user may hold open. A tab opens up to two
+/// of a kind (the explorer's and the chat's file events), so this is a dozen
+/// tabs and more; one past it is retried by the screen when a place frees.
+pub const USER_STREAMS_PER_KIND: usize = 32;
 
 /// A place for one more `kind` stream of `uid`, or the refusal (429).
 pub fn take_user_stream(

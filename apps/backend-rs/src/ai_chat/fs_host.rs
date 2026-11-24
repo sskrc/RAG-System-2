@@ -1148,7 +1148,7 @@ mod tests {
         assert_eq!(fact("save_chat_files"), (HostApproval::Always, false, true, true));
         assert_eq!(fact("present_files"), (HostApproval::None, false, false, false));
         assert_eq!(fact("browser_navigate"), (HostApproval::AfterRead, false, true, false), "browsing is offered at once (a small model does not search for it), and asks once something was read");
-        assert_eq!(fact("browser_preview_html").0, HostApproval::None, "a preview runs with the network shut");
+        assert_eq!(fact("browser_preview_html").0, HostApproval::AfterRead, "a preview's HTML is the model's: once something was read, it asks");
         assert!(fact("browser_screenshot").3);
         assert_eq!(fact("browser_click"), (HostApproval::Always, false, true, false), "a click on a page asks first");
         assert_eq!(fact("browser_type"), (HostApproval::Always, false, true, false));

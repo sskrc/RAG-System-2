@@ -41,7 +41,8 @@ use axum::{
     http::request::Parts,
     response::{IntoResponse, Response},
 };
-use std::collections::{HashMap, HashSet};
+use crate::services::browser_network::BrowserNetwork;
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -79,48 +80,6 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECTIONS_PER_USER: usize = 4;
 /// A hostname is at most this long (DNS).
 const MAX_HOST_BYTES: usize = 253;
-
-/// Whose browser has its network shut now.
-///
-/// `browser_preview_html` opens HTML a tool of the conversation wrote (or a
-/// file in it) in the page, and that HTML is the model's: once the conversation
-/// has read something, a page that fetches `https://elsewhere/?<what was read>`
-/// would carry it out with no card. So the tool shuts the user's network before
-/// the page opens it, and only `browser_navigate` (which asks once something was
-/// read) opens it again (github-issues-2-13-2026-11-24.md A3). The door has no
-/// conversation, so this is per user: a preview in one conversation shuts the
-/// browser of another one of the same user's too, until it navigates.
-pub struct BrowserNetwork {
-    shut: tokio::sync::watch::Sender<HashSet<u32>>,
-}
-
-impl Default for BrowserNetwork {
-    fn default() -> Self {
-        BrowserNetwork { shut: tokio::sync::watch::channel(HashSet::new()).0 }
-    }
-}
-
-impl BrowserNetwork {
-    /// Shuts the user's network: no new stream, and the open ones close.
-    pub fn shut(&self, uid: u32) {
-        self.shut.send_modify(|shut| {
-            shut.insert(uid);
-        });
-    }
-
-    /// Opens it again.
-    pub fn open(&self, uid: u32) {
-        self.shut.send_if_modified(|shut| shut.remove(&uid));
-    }
-
-    pub fn is_shut(&self, uid: u32) -> bool {
-        self.shut.borrow().contains(&uid)
-    }
-
-    fn watch(&self) -> tokio::sync::watch::Receiver<HashSet<u32>> {
-        self.shut.subscribe()
-    }
-}
 
 /// What the door counts per user. One per route, handed to the handler as an
 /// extension (no static: ApiState is not the place for a door of its own).

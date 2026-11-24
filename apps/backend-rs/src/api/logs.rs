@@ -117,7 +117,7 @@ pub async fn stream_logs(
             cursor.read_at = Some(tokio::time::Instant::now());
             // Asked at every read, not once on connect: an admin's stream that
             // outlives the admin's rights does not go on sending every user's
-            // rows (security-review-2026-10-12.md SE-30). Filtered in the
+            // rows (security-review-fixes-2026-10-12.md SE-30). Filtered in the
             // query, so the rows a client may not see are never read and the
             // cursor moves over its own.
             let uid_filter = audit_uid_filter(&cursor.state, uid);

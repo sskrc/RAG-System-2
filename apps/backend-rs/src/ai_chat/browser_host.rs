@@ -106,14 +106,17 @@ impl BrowserTool {
     /// Opening an address the model chose is a request to that site carrying
     /// whatever the address holds, so once the conversation has read something
     /// it asks too, as `http_request`, `web_search` and yt-dlp's lookups do
-    /// (github-issues-2-13-2026-11-24.md A2). A preview opens a page of the
-    /// conversation with the network shut ([`crate::api::browser_wisp::BrowserNetwork`]),
-    /// so it reaches no one and does not ask.
+    /// (github-issues-2-13-2026-11-24.md A2). So does a preview: its HTML is the
+    /// model's, and may hold what was read. Its page is shown with the network
+    /// shut ([`crate::services::browser_network::BrowserNetwork`]), like the design
+    /// canvas, but the shut is per user and the old page lives on for a moment
+    /// while the next navigation opens the network again: the card is what keeps
+    /// what was read in (A3).
     pub(super) fn approval(self) -> HostApproval {
         match self {
             Self::Click | Self::Type => HostApproval::Always,
-            Self::Navigate => HostApproval::AfterRead,
-            Self::Snapshot | Self::Scroll | Self::Screenshot | Self::PreviewHtml => HostApproval::None,
+            Self::Navigate | Self::PreviewHtml => HostApproval::AfterRead,
+            Self::Snapshot | Self::Scroll | Self::Screenshot => HostApproval::None,
         }
     }
 
@@ -141,7 +144,7 @@ impl BrowserTool {
             Self::Type => &["browser_type は入力欄へ文字を入力します。確認待ちモードでは承認が必要です。"],
             Self::Scroll => &["browser_scroll はページをスクロールします。"],
             Self::Screenshot => &["browser_screenshot は現在のページのスクリーンショットを撮影して視覚確認用に返します。"],
-            Self::PreviewHtml => &["browser_preview_html は design_create・design_update・create_simulation・update_simulation で作成した HTML を、このブラウザのページで開いて視覚確認用のスクリーンショットを返します。プレビューの間はブラウザの外との通信を止めます (外のファイル・CDN・外の画像は読めず、ページの中のリンクも外へは開けません)。外のページを開くには、もう一度 browser_navigate を使います。いま開いているページは置き換わります。"],
+            Self::PreviewHtml => &["browser_preview_html は design_create・design_update・create_simulation・update_simulation で作成した HTML を、このブラウザのページで開いて視覚確認用のスクリーンショットを返します。会話がファイルなどを読んだ後は、開く前に利用者の確認が要ります。プレビューの間はブラウザの外との通信を止めます (外のファイル・CDN・外の画像は読めず、ページの中のリンクも外へは開けません)。外のページを開くには、もう一度 browser_navigate を使います。いま開いているページは置き換わります。"],
         }
     }
 
@@ -411,14 +414,29 @@ fn is_web_url(raw: &str) -> Result<String, ToolError> {
 /// opens an address after the conversation has read something. The card shows
 /// the whole address: what it carries is what the user is asked about.
 pub(super) fn card_of(tool: BrowserTool, call: &HostToolCall) -> HostToolOutcome {
+    // What "always allow" remembers: a navigation by the site, as `http_request` by its
+    // host; the other tools by the tool.
+    let mut approval_key = format!("browser:{}", tool.name());
     let (summary, warning) = if tool == BrowserTool::Navigate {
         let url = match is_web_url(field_str(&call.arguments, "url").unwrap_or_default()) {
             Ok(url) => url,
             Err(error) => return answer_of_error(error),
         };
+        if let Some(host) = url::Url::parse(&url).ok().and_then(|parsed| parsed.host_str().map(str::to_ascii_lowercase)) {
+            approval_key = format!("{approval_key}:{host}");
+        }
         (
             format!("ブラウザで {} を開きます", trim_text(&url, 300)),
             "会話が読んだ内容が、開くアドレスに含まれていないか確認してください (アドレスはそのサイトに送られます)。",
+        )
+    } else if tool == BrowserTool::PreviewHtml {
+        let source = field_str(&call.arguments, "source_id").unwrap_or_default().trim().to_string();
+        if source.is_empty() {
+            return answer_of_error("source_id is required".into());
+        }
+        (
+            format!("会話の HTML「{}」をブラウザで開きます", trim_text(&source, 120)),
+            "モデルが書いた HTML です。会話が読んだ内容を含みうるので、開いてよいか確認してください (開いている間、ブラウザは外と通信しません)。",
         )
     } else {
         let target = match target_args(&call.arguments) {
@@ -440,7 +458,7 @@ pub(super) fn card_of(tool: BrowserTool, call: &HostToolCall) -> HostToolOutcome
         warning,
     );
     if let Some(object) = pending.as_object_mut() {
-        object.insert("approval_key".to_string(), Value::String(format!("browser:{}", tool.name())));
+        object.insert("approval_key".to_string(), Value::String(approval_key));
     }
     if let Some(shown) = pending.get_mut("preview").and_then(Value::as_object_mut) {
         shown.insert("arguments".to_string(), Value::String(serde_json::to_string_pretty(&call.arguments).unwrap_or_else(|_| "{}".to_string())));
@@ -476,7 +494,7 @@ impl OurHost {
         };
         // A preview opens the conversation's HTML with the user's network shut; only a
         // navigation (asked for once something was read) opens it again
-        // (`api/browser_wisp.rs` `BrowserNetwork`).
+        // (`services/browser_network.rs`).
         match tool {
             BrowserTool::PreviewHtml => self.state.app.browser_network.shut(self.uid),
             BrowserTool::Navigate => self.state.app.browser_network.open(self.uid),

@@ -284,7 +284,7 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 - **提供ツール**: `browser_navigate` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_scroll` / `browser_screenshot` / `browser_preview_html` (`defer`)。
 - **流れ**: ターンの呼び出しは画面の出来事 `browser_call` になり、チャットの画面が**ただ 1 度**受け取って (`claim`) ページに頼み、答えを返します。答えはページの JSON そのままで、モデルに渡す文にするのはサーバー側です (サイトの文を「外部からのデータ」と印すのもここ)。画面が開いていないと、20 秒で「ブラウザが開いていない」の失敗になります。
 - `browser_navigate` は公開ウェブ (`http://` / `https://`) を開きます。会話がファイルなどを読んだ後は (`AfterRead`)、アドレス全体を見せる確認待ちのカードを出します (`web_search`・yt-dlp の検索と同じ。アドレスに読んだ内容を載せて外へ送れるため)。`browser_click` / `browser_type` は `ask` モードで確認待ちのカードを出します。どれも押すのは承認だけで、走らせるのはそのあとのターンの呼び出しです。
-- `browser_preview_html` は `create_simulation` / `update_simulation` の HTML をこのページで開いてスクリーンショットを返します。開く前に、その利用者のブラウザの通信を WISP の口で止めます (`api/browser_wisp.rs` の `BrowserNetwork`): 開いていた接続は閉じ、新しい接続は断ります。止めた通信を開け直すのは `browser_navigate` だけです。口には会話の区別が無いので、同じ利用者の別の会話のブラウザも、次の `browser_navigate` まで止まります。いま開いているページは置き換わります。
+- `browser_preview_html` は `create_simulation` / `update_simulation` の HTML をこのページで開いてスクリーンショットを返します。会話がファイルなどを読んだ後は、開く前に確認待ちのカードを出します (HTML はモデルが書いたもので、読んだ内容を含みうる)。開く前に、その利用者のブラウザの通信を WISP の口で止めます (`services/browser_network.rs` の `BrowserNetwork`、口は `api/browser_wisp.rs`): 開いていた接続は閉じ、新しい接続は断ります。止めた通信を開け直すのは `browser_navigate` だけで、ページはプレビューを空のページに替えてから次のアドレスを開きます。封じは見た目をデザインの枠と揃えるためのもので、持ち出しを止めるのはカードです (封じは利用者ごとで、開け直す瞬間に古いページが一瞬残るため)。口には会話の区別が無いので、同じ利用者の別の会話のブラウザも、次の `browser_navigate` まで止まります。いま開いているページは置き換わります。
 - スクリーンショットをモデルへ渡す前の再エンコード、WISP の SSRF の守り (プライベート・ループバックのアドレスへの出口) は、このファイルでは確かめていません。LC-11 (安全の再点検) で見ます。
 
 ### Figma MCP 連携
