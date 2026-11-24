@@ -31,3 +31,10 @@ Issue #1「廃止予定の ui-kit / ai-chat の残り（vendor・apps/ui-kit）�
 - `scripts/check-code-doc-refs.py`: OK (前は 134 件)。`scripts/check-doc-links.py`: 823 ファイル・0 件。
 - vitest: `src/chat`・`chatTheme.test.ts`・`src/__tests__/style`・`src/components/Markdown` の 1,069 件。
   `cargo check -p ai-harness -p ai-host-contract`。
+
+## 削除 (同じ日の後)
+
+利用者が `rm -rf` を流し、持ち主がホストの root とコンテナの画面の利用者 (`rag-frontend-dev`) のため消せなかった
+`vendor/ai-chat-crates.stale-root-2026-11-15`・`vendor/ai-router-crates.stale-root-2026-11-21`・`apps/ui-kit` は、dev コンテナの root から
+同じ作業ツリー (bind mount) に対して消した。`vendor/` に残るのは `ai-router-crates`・`ai-router-packages` (`ai-router-assets.manifest.json`) だけ。
+Issue #1 を閉じた。

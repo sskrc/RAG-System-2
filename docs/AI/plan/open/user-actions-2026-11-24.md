@@ -41,4 +41,4 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 
 | # | 操作 | 出どころ | 状態 |
 | --- | --- | --- | --- |
-| U14 | 使われていないディレクトリを消す (git の管理外・どこからも参照されない。自動モードでは止められた): `rm -rf vendor/ui-kit vendor/ai-chat-packages vendor/ai-chat-crates vendor/ai-chat-crates.stale-root-2026-11-15 vendor/ai-router-crates.stale-root-2026-11-21 apps/ui-kit` (リポジトリの直下で)。消したら Issue #1 を閉じる | `ui-kit-ai-chat-leftovers-2026-11-24.md` (prs)・Issue #1 | |
+| U14 | 使われていないディレクトリを消す (git の管理外・どこからも参照されない。自動モードでは止められた): `rm -rf vendor/ui-kit vendor/ai-chat-packages vendor/ai-chat-crates vendor/ai-chat-crates.stale-root-2026-11-15 vendor/ai-router-crates.stale-root-2026-11-21 apps/ui-kit` (リポジトリの直下で)。消したら Issue #1 を閉じる | `ui-kit-ai-chat-leftovers-2026-11-24.md` (prs)・Issue #1 | ✅ 2026-11-24 利用者が消し、ホストの利用者で消せなかった 3 つ (持ち主がホストの root とコンテナの画面の利用者) は dev コンテナの root で消した。`vendor/` には `ai-router-crates`・`ai-router-packages` だけが残る |
