@@ -37,6 +37,9 @@
 .chat-hv-trace-frame:hover {
   --chat-hv-trace-frame-border-color: var(--chat-x-accent-primary);
 }
+.chat-hv-source-hit:hover {
+  --chat-hv-source-hit-background: var(--chat-x-surface-hover);
+}
 .chat-hv-subagent-toggle:hover {
   --chat-hv-subagent-toggle-background: var(--chat-x-surface-hover);
 }

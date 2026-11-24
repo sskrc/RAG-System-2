@@ -2,11 +2,13 @@
  * What an answer rests on (`Message.sources`), under it
  * (chat-answer-sources-2026-11-24.md): the files, each with the hits the
  * answer drew on. Folded, it is a line of the files' names; open, each file
- * says the part of it each hit is and a short passage.
+ * says the part of it each hit is, where in it (`at`) and a short passage.
  *
  * A name opens the file in the app's viewer (`FilePreview`) when the app gives
  * one, and the app's list shows it where it is (`showInApp`); without them a
- * name is only said.
+ * name is only said. The viewer is handed the hit's row as it came: a hit
+ * opens the file where it is, by the app's own fields of the row, and a name
+ * where its first hit is. The chat does not know what the place is.
  */
 
 import React, { useState } from 'react';
@@ -17,6 +19,7 @@ import type { AppFile, SourceHit } from './chatTypes';
 import { sourceFiles } from './chatMessages';
 import { hostWord } from './hostWords';
 import { controls } from './chatControls';
+import { chatHover } from './chatHover';
 import styles from './AnswerSources.module.css';
 
 interface AnswerSourcesProps {
@@ -44,6 +47,7 @@ const AnswerSources: React.FC<AnswerSourcesProps> = ({ items, onOpenPreview }) =
         )
     );
     const toggleLabel = open ? t('chat.sources.hide') : t('chat.sources.show');
+    const said = (hit: SourceHit) => Boolean(hit.label || hit.at || hit.excerpt);
     return (
         <div className={styles.panel}>
             <div className={styles.header}>
@@ -86,14 +90,28 @@ const AnswerSources: React.FC<AnswerSourcesProps> = ({ items, onOpenPreview }) =
                                     </button>
                                 )}
                             </div>
-                            {hits.some((hit) => hit.label || hit.excerpt) && (
+                            {hits.some(said) && (
                                 <ul className={styles.hits}>
-                                    {hits.filter((hit) => hit.label || hit.excerpt).map((hit) => (
-                                        <li key={hit.key} className={styles.hit}>
-                                            {hit.label && <span className={styles.label}>{hit.label}</span>}
-                                            {hit.excerpt && <span className={styles.excerpt}>{hit.excerpt}</span>}
-                                        </li>
-                                    ))}
+                                    {hits.filter(said).map((hit) => {
+                                        const words = (
+                                            <>
+                                                {hit.label && <span className={styles.label}>{hit.label}</span>}
+                                                {hit.at && <span className={styles.at}>{hit.at}</span>}
+                                                {hit.excerpt && <span className={styles.excerpt}>{hit.excerpt}</span>}
+                                            </>
+                                        );
+                                        return (
+                                            <li key={hit.key}>
+                                                {opens(hit) ? (
+                                                    <button type="button" onClick={() => onOpenPreview(hit, siblings)} title={hit.at ?? hit.name} className={`${styles.hit} ${styles.hitButton} ${styles.opens} ${chatHover.sourceHit}`}>
+                                                        {words}
+                                                    </button>
+                                                ) : (
+                                                    <div className={styles.hit}>{words}</div>
+                                                )}
+                                            </li>
+                                        );
+                                    })}
                                 </ul>
                             )}
                         </li>

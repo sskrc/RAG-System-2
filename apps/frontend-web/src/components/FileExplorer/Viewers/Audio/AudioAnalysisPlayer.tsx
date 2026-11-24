@@ -14,7 +14,7 @@ import {
     nextPlaybackRate,
 } from '../Common/mediaShortcuts';
 import { toggleFullscreenFor } from '../Common/fullscreen';
-import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
+import { buildContentUrl, buildThumbnailUrl, withStartFragment } from '../Common/fileUrls';
 import { NARROW_BREAKPOINT } from '../Common/useElementWidth';
 import styles from './AudioAnalysisPlayer.module.css';
 
@@ -23,6 +23,8 @@ interface AudioAnalysisPlayerProps {
     filename: string;
     onClose?: () => void;
     shareToken?: string;
+    /** The second to start at (an answer's source): the viewer is made again for each file, so the first one given is the one. */
+    startSeconds?: number;
 }
 
 const EQ_BANDS = [
@@ -73,7 +75,7 @@ const getFreqMagnitude = (
     return data[i0] * (1 - t) + data[i1] * t;
 };
 
-const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, filename, shareToken }) => {
+const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, filename, shareToken, startSeconds }) => {
     const { t } = useTranslation();
     // --- State ---
     const [isPlaying, setIsPlaying] = useState(false);
@@ -114,6 +116,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
     // DOM Refs
     const rootRef = useRef<HTMLDivElement | null>(null);
     const audioElRef = useRef<HTMLAudioElement | null>(null);
+    const startSecondsRef = useRef(startSeconds);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const meterCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const animationFrameRef = useRef<number>(0);
@@ -174,7 +177,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         const audio = new Audio();
         audio.crossOrigin = "anonymous";
 
-        audio.src = buildContentUrl(fileUuid, shareToken);
+        // A media fragment (`#t=`) has the browser load it from that second.
+        audio.src = withStartFragment(buildContentUrl(fileUuid, shareToken), startSecondsRef.current);
         audio.playbackRate = playbackRateRef.current;
         audioElRef.current = audio;
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, ExternalLink } from 'lucide-react';
 import { useFileUrls } from '../Common/ShareContext';
+import { withPageFragment } from '../Common/fileUrls';
 import styles from './PdfPreview.module.css';
 
 // PDF preview backed by the browser's built-in PDF viewer. The backend serves
@@ -18,6 +19,8 @@ interface PdfPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    /** The page to open at (an answer's source): the browser's viewer reads `#page=`. */
+    page?: number;
 }
 
 const canEmbedPdf = () => {
@@ -26,10 +29,11 @@ const canEmbedPdf = () => {
     return enabled === undefined ? true : enabled;
 };
 
-const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken, page }) => {
     const { t } = useTranslation();
     const { contentUrl } = useFileUrls({ shareToken });
     const url = contentUrl(fileUuid);
+    const frameUrl = withPageFragment(url, page);
 
     if (!canEmbedPdf()) {
         return (
@@ -75,7 +79,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken 
         // so a comment slipped in between silently unjustifies the frame.
         // no-sandbox: Chrome refuses to instantiate its PDF viewer inside a sandboxed frame — with any `sandbox` value, allow-same-origin included, the frame shows the blocked-document placeholder instead (measured with Chrome 139, 2026-09-13). The built-in viewer is isolated by the browser itself.
         <iframe
-            src={url}
+            src={frameUrl}
             title={filename}
             className="vw-paper-frame vw-paper-frame--fill"
         />

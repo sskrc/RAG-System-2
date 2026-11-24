@@ -51,6 +51,24 @@ dev の DB では、assistant の 302 行すべてで `sources` が NULL だっ�
   決めるので、`AnswerSources.module.css` の `.toggle` で外した。
 - e2e に `ch-sources` (閉じた形)・`ch-sources-open` (開いた形) を足し、明・暗で撮って確かめた。
 
+### 位置 (段 6・7、後のコミット)
+
+利用者に「すべて任せる」と言われ (11-24)、残りの段を決めて実装した。段 5・8・9 は行わない
+(`grep_files` は `read_file` と同じく出典に入れない、`media_transcript`・`video_frames` は会話の添付しか読まない)。
+
+- 索引: `chunk_text_spans` がチャンクごとの行の範囲を返す。テキストのファイルのユニットに `line_start`・`line_end`、
+  PDF に `page_start`・`page_end` (`pdftotext` の `-nopgbrk` を外し、区切りを数えてから取り除く。
+  `DocumentTextResult.page_lines`)、文字起こしに `start_seconds`・`end_seconds` (区間を 1 行ずつ並べて切る。
+  `transcript_lines`) を入れる。チャットが読む文書の本文は今までと同じ。
+- 検索: `build_source` が位置の欄を写し、`as_app_file` が画面のための `at` (「12〜30 行目」「3 ページ」「1:23〜2:05」) を足す。
+- チャットの画面: ヒットの `at` を出し、開いた一覧ではヒットの行を押すとその行のままアプリのビューアに渡す。
+  ホバーはチャットの共有の語彙 (`chatHover.sourceHit`)。
+- アプリ: `RagFilePreview` が行の位置の欄を `appFileOpenAt` で読み、`FullPreviewOverlay.openAt` に渡す。
+  動画は今の `seekRequest`、音声は `#t=` (Media Fragments)、PDF は `#page=`、テキストは Monaco で行を中央に出して選ぶ
+  (`revealLineWhenThere`。共同編集で本文が後から来るときは、その行が届いてから)。
+- 既にある索引には位置が無い。付けるには再インデックスか、ファイルの更新が要る。互換のコードは書かない。
+- e2e: `ch-sources-opens-there` で、PDF のヒットが `#page=3` で、議事録のヒットが 12 行目を選んで開くのを本物のアプリで確かめた。
+
 ## 試験
 
 - Harness: `an_apps_tool_says_whether_its_sources_are_the_answers` (直す前は落ちることを確かめた)。
@@ -63,6 +81,12 @@ dev の DB では、assistant の 302 行すべてで `sources` が NULL だっ�
 - カードの道: `an_apps_tool_says_whether_its_sources_are_the_answers` を、読み取りを確かめる行でも回す
   (直す前は、残す道具の出典が続くターンの答えに入らずに落ちた)。`cargo test --workspace --lib` はすべて通った
   (fs 1,566 件・Harness 274 件・core 328 件ほか)。
+- 位置: `a_piece_knows_the_lines_it_was_cut_from`・`a_unit_says_where_in_its_file_it_is`・
+  `a_transcript_unit_says_the_stretch_of_the_recording`・`the_pages_of_a_pdf_are_counted_and_their_breaks_taken_out`・
+  `a_hit_says_where_in_its_file_it_is`。実物の `pdftotext` を通す既存の試験も通る。画面は `revealLine.test.ts`・
+  `fileUrls.test.ts`・`presentedFileInode.test.ts`・`answerSources.test.tsx`。`cargo test --workspace --lib` は fs 1,571 件ほか全部通った。
+  画面の試験で落ちる 2 件は今回の変更と関係しない: `iframeSandbox` (`chat/BrowserPanel.tsx:148`、3 日前のコミットのまま) と、
+  負荷の下でだけ時間切れになる `scoreViewFailure` (単独では通る)。
 - clippy: 契約と Harness は 0 件。`fs` には、今回触っていないファイル (`turns/files.rs`・`turns/request.rs`・
   `context.rs`・`browser_host.rs`・`services/speech/wav.rs` ほか) の指摘がもとからあり、変えた 3 ファイルには無い。
 

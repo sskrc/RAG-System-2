@@ -139,6 +139,28 @@
   white-space: nowrap;
 }
 
+/* A hit the app's viewer opens where it is: the whole line is the button. */
+.hitButton {
+  width: 100%;
+  border: none;
+  border-radius: var(--chat-x-radius-1);
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--chat-hv-source-hit-background, transparent);
+}
+
+.hitButton:focus-visible {
+  background: var(--chat-x-surface-hover);
+}
+
+.at {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--chat-x-accent-primary);
+}
+
 /* The passage, three lines at most: the file is a click away. */
 .excerpt {
   min-width: 0;

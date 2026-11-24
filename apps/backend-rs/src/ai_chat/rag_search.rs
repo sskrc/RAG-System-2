@@ -201,11 +201,42 @@ fn as_app_file(state: &ServerChat, source: &Value) -> Value {
     if let Some((folder, _)) = path.rsplit_once('/') {
         fields.insert("place".to_string(), json!(if folder.is_empty() { "/" } else { folder }));
     }
+    if let Some(at) = place_in_file(fields) {
+        fields.insert("at".to_string(), json!(at));
+    }
     let uuid = text(fields, "uuid");
     if let Some(inode) = (!uuid.is_empty()).then(|| state.app.metadata.get_inode_by_uuid(&uuid).ok().flatten()).flatten() {
         fields.insert("id".to_string(), json!(inode.id.to_string()));
     }
     row
+}
+
+/// Where in its file a hit is, as the screen says it beside the hit (`at`):
+/// its pages, its lines, or the stretch of the recording. The fields stay in
+/// the row too, for the app's viewer to open the file there.
+fn place_in_file(fields: &serde_json::Map<String, Value>) -> Option<String> {
+    let number = |key: &str| fields.get(key).and_then(Value::as_u64);
+    let seconds = |key: &str| fields.get(key).and_then(Value::as_f64).filter(|value| value.is_finite() && *value >= 0.0);
+    let range = |start: u64, end: Option<u64>, unit: &str| match end.filter(|end| *end > start) {
+        Some(end) => format!("{start}〜{end} {unit}"),
+        None => format!("{start} {unit}"),
+    };
+    if let Some(start) = number("page_start") {
+        return Some(range(start, number("page_end"), "ページ"));
+    }
+    if let Some(start) = number("line_start") {
+        return Some(range(start, number("line_end"), "行目"));
+    }
+    let start = seconds("start_seconds")?;
+    let clock = |seconds: f64| {
+        let whole = seconds as u64;
+        let (hours, minutes, rest) = (whole / 3600, whole / 60 % 60, whole % 60);
+        if hours > 0 { format!("{hours}:{minutes:02}:{rest:02}") } else { format!("{minutes}:{rest:02}") }
+    };
+    Some(match seconds("end_seconds").filter(|end| *end as u64 > start as u64) {
+        Some(end) => format!("{}〜{}", clock(start), clock(end)),
+        None => clock(start),
+    })
 }
 
 #[cfg(test)]
@@ -263,5 +294,25 @@ mod source_row_tests {
         assert!(gone.get("id").is_none(), "a file that is gone is no file to open: {gone}");
         let top = as_app_file(&state, &json!({"filename": "a.txt", "path": "/a.txt", "summary": "短い"}));
         assert_eq!((top["place"].as_str(), top["excerpt"].as_str()), (Some("/"), Some("短い")));
+    }
+
+    /// A hit says where in its file it is, in words beside it (`at`), and
+    /// keeps the fields the app's viewer opens the file there by.
+    #[test]
+    fn a_hit_says_where_in_its_file_it_is() {
+        let state = test_chat();
+        let at = |fields: Value| {
+            let mut row = json!({"filename": "a", "path": "/a"});
+            row.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+            as_app_file(&state, &row)
+        };
+        assert_eq!(at(json!({"page_start": 3, "page_end": 3}))["at"], "3 ページ");
+        assert_eq!(at(json!({"page_start": 3, "page_end": 5}))["at"], "3〜5 ページ");
+        let lines = at(json!({"line_start": 12, "line_end": 30}));
+        assert_eq!((lines["at"].as_str(), lines["line_start"].as_u64()), (Some("12〜30 行目"), Some(12)));
+        let stretch = at(json!({"start_seconds": 83.4, "end_seconds": 125.0}));
+        assert_eq!((stretch["at"].as_str(), stretch["start_seconds"].as_f64()), (Some("1:23〜2:05"), Some(83.4)));
+        assert_eq!(at(json!({"start_seconds": 3725.0, "end_seconds": 3725.2}))["at"], "1:02:05");
+        assert!(at(json!({"line_start": null})).get("at").is_none(), "no place, no words");
     }
 }

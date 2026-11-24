@@ -1,11 +1,32 @@
 import type { Inode } from '../../types';
 import { apiUrl, routes } from '../../lib/api';
 import type { AppFile } from '../../chat/chatTypes';
+import type { PreviewOpenAt } from '../FileExplorer/Preview/previewTypes';
 
 /** A field of the row that is the app's own (`uuid`, `content_version`), when it is of the type asked. */
 const own = <T extends 'string' | 'number'>(file: AppFile, field: string, type: T): (T extends 'string' ? string : number) | undefined => {
     const value = file[field];
     return (typeof value === type ? value : undefined) as (T extends 'string' ? string : number) | undefined;
+};
+
+/**
+ * Where in its file a row of an answer's sources is (the search's fields of
+ * the hit, RAG-System's own: `line_start`, `page_start`, `start_seconds`), as
+ * the preview opens the file there (chat-answer-sources-2026-11-24.md). A row
+ * that says none opens the file as it always does.
+ */
+export const appFileOpenAt = (file: AppFile): PreviewOpenAt | undefined => {
+    const whole = (field: string) => {
+        const value = own(file, field, 'number');
+        return value !== undefined && Number.isInteger(value) && value >= 1 ? value : undefined;
+    };
+    const seconds = own(file, 'start_seconds', 'number');
+    const at: PreviewOpenAt = {
+        ...(whole('line_start') !== undefined ? { line: whole('line_start') } : {}),
+        ...(whole('page_start') !== undefined ? { page: whole('page_start') } : {}),
+        ...(seconds !== undefined && Number.isFinite(seconds) && seconds >= 0 ? { seconds } : {}),
+    };
+    return Object.keys(at).length > 0 ? at : undefined;
 };
 
 /** The explorer's id of the file a row of the chat names: the row's `uuid`, a field of RAG-System's own. */

@@ -48,7 +48,7 @@ import InlineMediaPage from './Preview/InlineMediaPage';
 import RegistryViewerHost from './Preview/RegistryViewerHost';
 import GerberArchiveView from './Preview/GerberArchiveView';
 import UnplayableAudioFallback from './Preview/UnplayableAudioFallback';
-import type { PreviewViewerContext } from './Preview/previewTypes';
+import type { PreviewOpenAt, PreviewViewerContext } from './Preview/previewTypes';
 import { useRichMetadata } from './richMetadata';
 import { isChatKey } from '../RagSystemChat/chatKeys';
 import styles from './FullPreviewOverlay.module.css';
@@ -83,6 +83,8 @@ interface FullPreviewOverlayProps {
     /** 写真検索から「当たった時刻」で開いたときの再生開始位置 (ミリ秒)。
      *  動画プレイヤーにだけ届き、資産を送ったら呼び出し側が null に戻す。 */
     videoStartMs?: number | null;
+    /** Where in the file to open it: a line, a page, a second (`PreviewOpenAt`; an answer's source). */
+    openAt?: PreviewOpenAt;
 }
 
 const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
@@ -99,6 +101,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         isPersistent = false,
         hideCloseButton = false,
         videoStartMs = null,
+        openAt,
     } = props;
 
     const actualFileUuid = file?.file_uuid || fileUuid || 'root';
@@ -366,11 +369,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // VideoPlayer の seekRequest は**オブジェクトの同一性**で発火するので、
     // 毎レンダーで作り直すと再生中に頭へ巻き戻る。ミリ秒が変わったときだけ
     // 新しい要求にする (requestId も同じ値でよい — 識別子として十分に一意)。
+    const startMs = videoStartMs ?? (openAt?.seconds !== undefined ? openAt.seconds * 1000 : null);
     const videoSeekRequest = React.useMemo(() => (
-        typeof videoStartMs === 'number' && Number.isFinite(videoStartMs) && videoStartMs > 0
-            ? { requestId: videoStartMs, seconds: videoStartMs / 1000 }
+        typeof startMs === 'number' && Number.isFinite(startMs) && startMs > 0
+            ? { requestId: startMs, seconds: startMs / 1000 }
             : null
-    ), [videoStartMs]);
+    ), [startMs]);
     const previewVideoProps = {
         shareToken,
         sourceUrl: previewSourceUrl,
@@ -444,6 +448,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         isShareMode,
         setIsDirty: text.setIsDirty,
         registerSaveHandler: text.registerSaveHandler,
+        openAt,
     };
     // The text editor writes the file itself, whoever opened the preview (the
     // server refuses a user who may not write it); another body has no text
@@ -509,6 +514,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         loaded={rawTextResult?.kind === 'text' ? rawTextResult : null}
                         shareToken={shareToken}
                         onPeerCountChange={text.setPeerCount}
+                        revealLine={openAt?.line}
                     />
                 );
             case 'binary':

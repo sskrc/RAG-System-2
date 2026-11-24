@@ -28,7 +28,7 @@ afterEach(() => {
 
 /** Two hits in the minutes, one in the plan; a row whose file is gone. */
 const rows = [
-    { id: '200', name: '議事録.txt', place: '/docs', source_key: 'm:3', label: '本文', excerpt: '決定事項は三つ' },
+    { id: '200', name: '議事録.txt', place: '/docs', source_key: 'm:3', label: '本文', excerpt: '決定事項は三つ', at: '12〜30 行目', line_start: 12 },
     { id: '201', name: '計画.pdf', source_key: 'p:0', label: 'OCR', excerpt: '予算' },
     { id: '200', name: '議事録.txt', place: '/docs', source_key: 'm:7', label: '本文', excerpt: '次回は来週' },
     { name: '消えた.txt', source_key: 'gone:0' },
@@ -38,6 +38,7 @@ describe('the hits an answer rests on', () => {
     it('are read one row a hit, and a row without the app\'s id is none', () => {
         const hits = sourceHitsOf(rows);
         expect(hits.map((hit) => hit.key)).toEqual(['m:3', 'p:0', 'm:7']);
+        expect([hits[0].at, hits[1].at]).toEqual(['12〜30 行目', undefined]);
         expect(sourceHitsOf([{ id: '9', name: 'a' }])[0].key).toBe('file:9');
         const long = sourceHitsOf([{ id: '9', name: 'a', excerpt: 'あ'.repeat(SOURCE_EXCERPT_CHARS + 50) }])[0];
         expect(Array.from(long.excerpt ?? '')).toHaveLength(SOURCE_EXCERPT_CHARS + 1);
@@ -82,10 +83,17 @@ describe('AnswerSources', () => {
         expect(toggle.getAttribute('aria-expanded')).toBe('true');
         const files = Array.from(host.querySelectorAll('ol > li'));
         expect(files.map((item) => Array.from(item.querySelectorAll('ul > li')).map((hit) => hit.textContent))).toEqual([
-            ['本文決定事項は三つ', '本文次回は来週'],
+            ['本文12〜30 行目決定事項は三つ', '本文次回は来週'],
             ['OCR予算'],
         ]);
         expect(files[0].textContent).toContain('/docs');
+
+        // A hit opens the file where it is: the viewer is handed the hit's own row.
+        const hit = files[0].querySelector('ul > li button') as HTMLButtonElement;
+        expect(hit.title).toBe('12〜30 行目');
+        act(() => hit.click());
+        const [opened_hit] = opened.mock.calls[1] as [AppFile, AppFile[]];
+        expect([opened_hit.id, opened_hit.line_start, (opened_hit as SourceHit).key]).toEqual(['200', 12, 'm:3']);
     });
 
     it('opens nothing without the app\'s viewer, and shows the file in the app\'s list when it can', () => {

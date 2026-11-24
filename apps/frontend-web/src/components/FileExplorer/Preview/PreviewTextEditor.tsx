@@ -20,6 +20,8 @@ interface PreviewTextEditorProps {
   loaded: LoadedText | null;
   shareToken?: string;
   onPeerCountChange: (peers: number) => void;
+  /** A line to show and select when the text is there (1-based): an answer's source. */
+  revealLine?: number;
 }
 
 /**
@@ -43,6 +45,7 @@ const PreviewTextEditor: React.FC<PreviewTextEditorProps> = ({
   loaded,
   shareToken,
   onPeerCountChange,
+  revealLine,
 }) => {
   const { t } = useTranslation();
   const cut = loaded?.truncated ? loaded : null;
@@ -57,6 +60,7 @@ const PreviewTextEditor: React.FC<PreviewTextEditorProps> = ({
       readOnly={!editable || Boolean(cut) || Boolean(notUtf8)}
       shareToken={shareToken}
       onPeerCountChange={onPeerCountChange}
+      revealLine={revealLine}
     />
   );
   if (!cut && !notUtf8) return editor;

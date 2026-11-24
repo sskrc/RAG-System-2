@@ -596,6 +596,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: [...fromKinds('browserPlayableAudio'), 'webm'],
         test: (name, meta) => utils.isBrowserPlayableAudio(name) || utils.isWebmAudioOnly(name, meta),
         component: AudioAnalysisPlayer,
+        props: (c) => ({ startSeconds: c.openAt?.seconds }),
     }),
     defineViewer({
         id: 'sqlite',
@@ -661,6 +662,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('pdf'),
         test: (name) => utils.isPdfFile(name),
         component: PdfPreview,
+        props: (c) => ({ page: c.openAt?.page }),
     }),
     defineViewer({
         id: 'office',

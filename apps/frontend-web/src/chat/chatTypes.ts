@@ -138,6 +138,8 @@ export interface SourceHit extends AppFile {
     label?: string;
     /** The passage the hit is, short. */
     excerpt?: string;
+    /** Where in the file the hit is, in the app's words (its pages, its lines, a stretch of a recording). The app's viewer opens the file there by the row's own fields. */
+    at?: string;
 }
 
 export interface Message {

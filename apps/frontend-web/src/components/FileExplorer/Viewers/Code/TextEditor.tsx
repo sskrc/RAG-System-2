@@ -22,6 +22,7 @@ import StatusPane from '../../../common/StatusPane';
 import { below } from '../../../../theme/breakpoints';
 import { pickEditorPreview } from './editorPreviews';
 import { editorLanguageOf } from '../../../../utils/editorLanguages';
+import { revealLineWhenThere } from './revealLine';
 
 type TextEditorViewMode = 'edit' | 'preview' | 'split';
 
@@ -43,9 +44,11 @@ interface TextEditorProps {
     readOnly?: boolean;
     shareToken?: string;
     onPeerCountChange?: (count: number) => void;
+    /** A line to show and select once the text has it (1-based): where an answer's source is. */
+    revealLine?: number;
 }
 
-const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, fileUuid, assetBaseFileUuid, fileSizeBytes, readOnly, shareToken, onPeerCountChange }) => {
+const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, fileUuid, assetBaseFileUuid, fileSizeBytes, readOnly, shareToken, onPeerCountChange, revealLine }) => {
     const { t } = useTranslation();
     // Monaco resolves its palette in JS and cannot see a custom property, so it
     // is told which side of the theme it is on rather than reading a token.
@@ -157,15 +160,25 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     }), [t]);
 
     const disposeShortcutsRef = useRef<(() => void) | null>(null);
+    // The line is read when the editor mounts: the file was opened there.
+    const revealLineRef = useRef(revealLine);
+    useEffect(() => {
+        revealLineRef.current = revealLine;
+    }, [revealLine]);
+    const stopRevealRef = useRef<(() => void) | null>(null);
     const handleEditorMount = useCallback<OnMount>((editor, monaco) => {
         setMonacoApi(monaco);
         disposeShortcutsRef.current?.();
         disposeShortcutsRef.current = registerEditorShortcuts(editor, monaco, shortcutHandlers, shortcutLabels);
+        stopRevealRef.current?.();
+        stopRevealRef.current = revealLineRef.current ? revealLineWhenThere(editor, revealLineRef.current) : null;
     }, [shortcutHandlers, shortcutLabels]);
 
     useEffect(() => () => {
         disposeShortcutsRef.current?.();
         disposeShortcutsRef.current = null;
+        stopRevealRef.current?.();
+        stopRevealRef.current = null;
     }, []);
 
     const effectiveLanguage = languageOverride?.key === viewModeKey ? languageOverride.language : language;

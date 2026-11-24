@@ -12,5 +12,6 @@ export const chatHover = {
     messageAction: 'chat-hv-message-action',
     traceFrame: 'chat-hv-trace-frame',
     subagentToggle: 'chat-hv-subagent-toggle',
+    sourceHit: 'chat-hv-source-hit',
     scrollThumb: 'chat-hv-scroll-thumb',
 } as const;

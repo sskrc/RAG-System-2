@@ -1223,6 +1223,14 @@ fn build_source(
         "current_filename": field_string(payload, "current_filename"),
         "current_path": field_string(payload, "current_path"),
         "unit_index": payload.get("unit_index").cloned().unwrap_or(Value::Null),
+        // Where in the file the unit is: its lines, its pages, the stretch of
+        // the recording (chat-answer-sources-2026-11-24.md).
+        "line_start": payload.get("line_start").cloned().unwrap_or(Value::Null),
+        "line_end": payload.get("line_end").cloned().unwrap_or(Value::Null),
+        "page_start": payload.get("page_start").cloned().unwrap_or(Value::Null),
+        "page_end": payload.get("page_end").cloned().unwrap_or(Value::Null),
+        "start_seconds": payload.get("start_seconds").cloned().unwrap_or(Value::Null),
+        "end_seconds": payload.get("end_seconds").cloned().unwrap_or(Value::Null),
         "unit_type": payload.get("unit_type").cloned().unwrap_or(Value::Null),
         "search_role": payload.get("search_role").cloned().unwrap_or(Value::Null),
         "display_role_ja": localized_search_role_label(payload),

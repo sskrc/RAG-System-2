@@ -493,23 +493,44 @@ const filesConversation = conversation('c-files', '写真と資料を探す', [
 // hits in the minutes, one in a PDF's text, one in a file with a long name.
 // The hits of one file share its id (the inode's number), as the backend's rows do.
 const hitIds = new Map();
-const hit = (path, uuid, unit, label, excerpt) => {
+const hit = (path, uuid, unit, label, excerpt, place = {}) => {
   const row = pf(path, uuid);
   if (!hitIds.has(uuid)) hitIds.set(uuid, row.id);
-  return { ...row, id: hitIds.get(uuid), source_key: `${uuid}:${unit}`, unit_index: unit, label, excerpt, relevance: 0.8 };
+  return { ...row, id: hitIds.get(uuid), source_key: `${uuid}:${unit}`, unit_index: unit, label, excerpt, relevance: 0.8, ...place };
 };
 const MINUTES = '/docs/会議/定例-1013.md';
 const sourcesConversation = conversation('c-sources', '予算の決定事項', [
   U('10 月の定例で決まった予算のことを教えて'),
   A('10/13 の定例で、予算は **10/20 に確定** すると決まりました。人件費は前年より 12% 増えています。', {
     sources: [
-      hit(MINUTES, UUID(731), 3, '本文', '決定事項: 予算は 10/20 に確定する。資料は共有フォルダに置く。出席者は田中、佐藤、鈴木、高橋の 4 人。'),
-      hit('/docs/予算/2026-予算案.pdf', UUID(732), 0, 'OCR', '人件費 前年比 +12% 設備費 前年比 -3% 合計 4,820 万円…'),
-      hit(MINUTES, UUID(731), 7, '本文', '次回は 10/27。予算の確定は 10/20 のメールで知らせる。'),
+      hit(MINUTES, UUID(731), 3, '本文', '決定事項: 予算は 10/20 に確定する。資料は共有フォルダに置く。出席者は田中、佐藤、鈴木、高橋の 4 人。', { line_start: 12, line_end: 30, at: '12〜30 行目' }),
+      hit('/docs/予算/2026-予算案.pdf', UUID(732), 0, '本文', '人件費 前年比 +12% 設備費 前年比 -3% 合計 4,820 万円…', { page_start: 3, page_end: 3, at: '3 ページ' }),
+      hit(MINUTES, UUID(731), 7, '本文', '次回は 10/27。予算の確定は 10/20 のメールで知らせる。', { line_start: 41, line_end: 52, at: '41〜52 行目' }),
+      hit('/videos/定例-1013.mp4', UUID(734), 2, '動画文字起こし', '田中: では予算の件から始めます。確定は 20 日です。', { start_seconds: 83.4, end_seconds: 125, at: '1:23〜2:05' }),
       hit('/shared/とても長い名前の共有フォルダ/さらに深いフォルダ/2025-予算の比較表-最終版-修正済み.xlsx', UUID(733), 2, '本文', '2025 年度との比較: 人件費 +12%、外注費 +4%'),
     ],
   }),
 ]);
+
+// The files the sources open, as the preview reads them (`metadata/uuid`, then
+// the bytes): the minutes as a text of 60 lines, the plan as a PDF of any bytes
+// (only the frame's address is looked at).
+const MINUTES_TEXT = Array.from({ length: 60 }, (_, n) => `${n + 1} 行目: ${n === 11 ? '決定事項: 予算は 10/20 に確定する。' : '議事の記録'}`).join('\n');
+const [minutesInode, planInode] = makeInodes([
+  { name: '定例-1013.md', body: MINUTES_TEXT, file_uuid: UUID(731), mime: 'text/markdown' },
+  { name: '2026-予算案.pdf', body: '%PDF-1.4\n', file_uuid: UUID(732), mime: 'application/pdf' },
+], { startId: 7731 });
+const sourceFileRoutes = (routes) => async (url, request) => {
+  const p = url.pathname; let m;
+  for (const inode of [minutesInode, planInode]) {
+    if (p === `/api/fs/metadata/uuid/${inode.file_uuid}`) {
+      const { __bytes, __rich, ...row } = inode;
+      return json(row);
+    }
+    if ((m = p.match(/^\/api\/fs\/files\/([^/]+)$/)) && m[1] === inode.file_uuid) return serveBytes(inode.__bytes, inode.mime, request);
+  }
+  return routes(url, request);
+};
 
 const attachmentsConversation = conversation('c-attach', '添付ファイルの比較', [
   U('この 3 つを比べて', { attachments: [
@@ -934,11 +955,25 @@ export const chatScenarios = {
   'ch-sources': {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: sourcesConversation }), ready: threadReady(2),
   },
+  // A hit opens its file where it is: the PDF at its page (the browser's viewer
+  // reads `#page=`), the minutes with the hit's first line selected.
+  'ch-sources-opens-there': {
+    path: '/chat', shell: SHELL, routes: sourceFileRoutes(chatRoutes({ active: sourcesConversation })), ready: threadReady(2),
+    act: async (cdp) => {
+      await jsClick(cdp, `document.querySelector('button[aria-expanded="false"][aria-label*="出典"]')`);
+      await jsClick(cdp, `document.querySelector('button[title="3 ページ"]')`);
+      await must(cdp, `!!document.querySelector('iframe[src$="#page=3"]')`, 'the PDF opened at its page', 15000, `[...document.querySelectorAll('iframe')].map((f) => f.getAttribute('src'))`);
+      await key(cdp, 'Escape');
+      await must(cdp, `!document.querySelector('iframe[src$="#page=3"]')`, 'the PDF closed', 5000);
+      await jsClick(cdp, `document.querySelector('button[title="12〜30 行目"]')`);
+      await must(cdp, `document.querySelector('.monaco-editor .active-line-number')?.textContent.trim() === '12' && !!document.querySelector('.monaco-editor .selected-text')`, 'the minutes opened with line 12 selected', 20000, `[document.querySelector('.monaco-editor .active-line-number')?.textContent, !!document.querySelector('.monaco-editor')]`);
+    },
+  },
   'ch-sources-open': {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: sourcesConversation }), ready: threadReady(2),
     act: async (cdp) => {
       await jsClick(cdp, `document.querySelector('button[aria-expanded="false"][aria-label*="出典"]')`);
-      await must(cdp, `document.querySelectorAll('ol > li').length === 3 && document.querySelectorAll('ol li ul li').length === 4`, 'the hits drawn under their files', 5000);
+      await must(cdp, `document.querySelectorAll('ol > li').length === 4 && document.querySelectorAll('ol li ul li').length === 5`, 'the hits drawn under their files', 5000);
     },
   },
   // Presented files: a shared folder with picture/video tiles and a row, then

@@ -82,3 +82,20 @@ export const buildArchiveListUrl = (fileUuid?: string, shareToken?: string) =>
 
 export const buildArchiveExtractUrl = (fileUuid: string | undefined, entryPath: string, shareToken?: string) =>
     apiUrl(routes.fileArchiveExtract, { uuid: fileUuid ?? '' }, { share: shareToken, query: { path: entryPath } });
+
+/**
+ * `url` opening at a page of a PDF (1-based): the fragment the browser's own
+ * PDF viewer reads. No page, or one that is not a page number, leaves it as it
+ * is (chat-answer-sources-2026-11-24.md).
+ */
+export const withPageFragment = (url: string, page?: number): string => (
+    page !== undefined && Number.isInteger(page) && page >= 1 ? `${url}#page=${page}` : url
+);
+
+/**
+ * `url` starting at a second of a recording: a media fragment (`#t=`), which
+ * an `<audio>` or `<video>` loads from.
+ */
+export const withStartFragment = (url: string, seconds?: number): string => (
+    seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? `${url}#t=${Math.round(seconds * 10) / 10}` : url
+);

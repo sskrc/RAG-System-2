@@ -10,6 +10,8 @@ import {
     buildSqliteTablesUrl,
     buildThumbnailUrl,
     buildTranscriptUrl,
+    withPageFragment,
+    withStartFragment,
 } from '../fileUrls';
 
 const TOKEN = 'shr_abc123';
@@ -85,5 +87,17 @@ describe('share URLs', () => {
             .toContain('/sqlite/tables/my%20table/content');
         expect(buildSqliteTableContentUrl(UUID, 'my table'))
             .toBe(`/api/fs/files/${UUID}/sqlite/tables/my%20table/content`);
+    });
+});
+
+describe('opening a file where an answer\'s source is', () => {
+    it("says a PDF's page to the browser's viewer, and only a page number", () => {
+        expect(withPageFragment('/api/c?u=1', 3)).toBe('/api/c?u=1#page=3');
+        for (const page of [undefined, 0, -1, 1.5, Number.NaN]) expect(withPageFragment('/c', page)).toBe('/c');
+    });
+
+    it('starts a recording at its second, as a media fragment', () => {
+        expect(withStartFragment('/c', 83.44)).toBe('/c#t=83.4');
+        for (const seconds of [undefined, 0, -3, Number.POSITIVE_INFINITY]) expect(withStartFragment('/c', seconds)).toBe('/c');
     });
 });

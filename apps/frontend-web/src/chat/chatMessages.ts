@@ -175,10 +175,12 @@ export const sourceHitsOf = (items: unknown): SourceHit[] => {
         const row = item as Record<string, unknown>;
         const label = trimmed(row.label);
         const excerpt = trimmed(row.excerpt);
+        const at = trimmed(row.at);
         return [{
             ...file,
             key: trimmed(row.source_key) ?? `file:${file.id}`,
             ...(label ? { label } : {}),
+            ...(at ? { at } : {}),
             ...(excerpt ? { excerpt: cut(excerpt, SOURCE_EXCERPT_CHARS) } : {}),
         }];
     });

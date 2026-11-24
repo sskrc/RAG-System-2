@@ -28,6 +28,12 @@ pub struct DocumentTextResult {
     /// its name (security-review-2026-10-10.md SD-16).
     #[serde(default)]
     pub retry: bool,
+    /// The line of `text` each page starts on (0-based, as `str::lines`
+    /// counts them), for a document whose pages the extractor said (a PDF):
+    /// where in it a piece of its text is (chat-answer-sources-2026-11-24.md).
+    /// Empty when it said none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub page_lines: Vec<usize>,
 }
 
 /// A scratch directory `<prefix>-<uuid>` that goes when dropped.
@@ -255,11 +261,45 @@ fn extract_pdf_text(source_path: &Path, timeout_seconds: u64) -> DocumentTextRes
 fn pdf_text(mut command: crate::common::converter::Converter, source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
     // The PDF on stdin: a descriptor this worker opened. The stdin of a
     // regular file seeks, which a PDF needs.
+    // With its page breaks (a form feed after each page): they say the
+    // pages, and are taken out of the text (`pdf_pages`).
     command
-        .args(["-layout", "-enc", "UTF-8", "-nopgbrk", "-", "-"])
+        .args(["-layout", "-enc", "UTF-8", "-", "-"])
         .stdin_file(source_path);
     let output = command.run_blocking(Duration::from_secs(timeout_seconds.max(1)));
-    extraction_result("pdftotext", output, |text| text.trim().to_string())
+    let mut result = extraction_result("pdftotext", output, str::to_string);
+    let (text, page_lines) = pdf_pages(&result.text);
+    result.text = text;
+    result.page_lines = page_lines;
+    result
+}
+
+/// pdftotext's text without its page breaks, trimmed, and the line each page
+/// starts on in it. A page ends with a break, so the text after the last one
+/// is no page.
+fn pdf_pages(raw: &str) -> (String, Vec<usize>) {
+    let pages: Vec<&str> = raw.split('\u{c}').collect();
+    let mut text = String::with_capacity(raw.len());
+    let mut starts = Vec::with_capacity(pages.len());
+    let mut line = 0usize;
+    for (index, page) in pages.iter().enumerate() {
+        if index > 0 && index + 1 == pages.len() && page.trim().is_empty() {
+            break;
+        }
+        if index > 0 && !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+            line += 1;
+        }
+        starts.push(line);
+        text.push_str(page);
+        line += page.matches('\n').count();
+    }
+    // The text is trimmed as it always was: the lines that go from its head
+    // move every page up by as many.
+    let head = text.len() - text.trim_start().len();
+    let lines_gone = text[..head].matches('\n').count();
+    let starts = if text.trim().is_empty() { Vec::new() } else { starts.into_iter().map(|start| start.saturating_sub(lines_gone)).collect() };
+    (text.trim().to_string(), starts)
 }
 
 fn extract_with_soffice(source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
@@ -430,6 +470,22 @@ pub(crate) fn pdf_saying(text: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// pdftotext's page breaks say the pages and are taken out: the text is the
+    /// one the chat and the index always read, and each page's first line is
+    /// known (chat-answer-sources-2026-11-24.md).
+    #[test]
+    fn the_pages_of_a_pdf_are_counted_and_their_breaks_taken_out() {
+        let (text, starts) = pdf_pages("\n\n  一\n二\n\u{c}三\n\u{c}\u{c}四\n五\n\u{c}");
+        assert_eq!(text, "一\n二\n三\n四\n五");
+        assert!(!text.contains('\u{c}'));
+        // Page 3 is blank: it starts where page 4 does.
+        assert_eq!(starts, [0, 2, 3, 3]);
+        let page_of = |line: usize| starts.partition_point(|start| *start <= line);
+        assert_eq!((0..5).map(page_of).collect::<Vec<_>>(), [1, 1, 2, 4, 4]);
+        assert_eq!(pdf_pages(""), (String::new(), Vec::new()));
+        assert_eq!(pdf_pages("一ページだけ\n"), ("一ページだけ".to_string(), vec![0]));
+    }
 
     /// SD-16: a document that an extractor never ran on (the broker out of
     /// reach, a run it dropped) is tried again, not completed by its name;

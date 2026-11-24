@@ -998,7 +998,86 @@ mod tests {
         assert!(worker.contains("process::stop_requested()"), "rag_index_worker");
     }
 
-    use super::{build_media_transcript_units_from_text, chunk_text, interval_frame_timestamps};
+    use super::{build_media_transcript_units_from_text, build_text_units_from_text, chunk_text, chunk_text_spans, interval_frame_timestamps, transcript_lines, TextPlace};
+    use crate::common::transcription::TranscriptionResult;
+
+    /// Each piece says the lines it was cut from, as the file's editor numbers
+    /// them (0-based here, 1-based in a unit), and is those lines' text
+    /// (chat-answer-sources-2026-11-24.md).
+    #[test]
+    fn a_piece_knows_the_lines_it_was_cut_from() {
+        let lines: Vec<String> = (0..120).map(|n| format!("行 {n} {}", "あ".repeat(40))).collect();
+        let text = lines.join("\n");
+        let chunks = chunk_text_spans(&text, None, 1800, 3);
+        assert!(chunks.len() >= 3, "{}", chunks.len());
+        assert_eq!(chunks[0].first_line, 0);
+        assert_eq!(chunks.last().unwrap().last_line, 119);
+        for chunk in &chunks {
+            assert_eq!(chunk.text, lines[chunk.first_line..=chunk.last_line].join("\n"), "{}..{}", chunk.first_line, chunk.last_line);
+        }
+        assert!(chunks.windows(2).all(|pair| pair[1].first_line <= pair[0].last_line + 1 && pair[1].first_line > pair[0].first_line), "in order, overlapping by a few lines at most");
+        assert_eq!(chunk_text(&text, None, 1800, 3), chunks.iter().map(|chunk| chunk.text.clone()).collect::<Vec<_>>());
+
+        // A line too long for one piece is cut, each cut on that line; a function
+        // boundary of code starts a piece on its own line.
+        let long = format!("head\n{}\ntail", "x".repeat(4000));
+        let cut = chunk_text_spans(&long, None, 1800, 3);
+        assert_eq!(cut.iter().map(|chunk| (chunk.first_line, chunk.last_line)).collect::<Vec<_>>(), [(0, 0), (1, 1), (1, 1), (1, 1), (2, 2)]);
+        let code: String = (0..40).map(|n| format!("fn f{n}() {{\n    let value = {n}; // {}\n}}\n", "c".repeat(30))).collect();
+        for chunk in chunk_text_spans(&code, Some("a.rs"), 600, 3) {
+            assert_eq!(chunk.text, code.lines().collect::<Vec<_>>()[chunk.first_line..=chunk.last_line].join("\n").trim());
+        }
+    }
+
+    /// A text file's units say their lines; a PDF's, their pages; a document
+    /// whose extraction said no pages, nothing.
+    #[test]
+    fn a_unit_says_where_in_its_file_it_is() {
+        let lines: Vec<String> = (0..120).map(|n| format!("行 {n} {}", "あ".repeat(40))).collect();
+        let text = lines.join("\n");
+        let place = |place: TextPlace<'_>| -> Vec<[Option<u64>; 4]> {
+            build_text_units_from_text("a.txt", None, &text, "text", "text", "plain", &[], place)
+                .iter()
+                .map(|unit| ["line_start", "line_end", "page_start", "page_end"].map(|key| unit.metadata.get(key).and_then(|value| value.as_u64())))
+                .collect()
+        };
+        let by_lines = place(TextPlace::Lines);
+        assert_eq!(by_lines[0][0], Some(1));
+        assert_eq!(by_lines.last().unwrap()[1], Some(120));
+        assert!(by_lines.iter().all(|unit| unit[2].is_none()));
+        // Pages of 50 lines: line 0, 50, 100 start pages 1, 2, 3.
+        let by_pages = place(TextPlace::Pages(&[0, 50, 100]));
+        assert_eq!(by_pages[0][2], Some(1));
+        assert_eq!(by_pages.last().unwrap()[3], Some(3));
+        assert!(by_pages.iter().all(|unit| unit[0].is_none() && unit[2] <= unit[3]));
+        assert!(place(TextPlace::Pages(&[])).iter().all(|unit| unit.iter().all(Option::is_none)), "a document that said no pages");
+    }
+
+    /// A transcript in timed sections is cut a section a line, and each unit
+    /// says the stretch of the recording it is; one without sections has no times.
+    #[test]
+    fn a_transcript_unit_says_the_stretch_of_the_recording() {
+        let chunks: Vec<serde_json::Value> = (0..200)
+            .map(|n| serde_json::json!({"text": format!(" 第{n}区間の話。{} ", "話".repeat(30)), "start": n as f64 * 5.0, "end": n as f64 * 5.0 + 4.5}))
+            .chain([serde_json::json!({"text": "  ", "start": 1000.0, "end": 1001.0})])
+            .collect();
+        let transcription: TranscriptionResult = serde_json::from_value(serde_json::json!({"text": "全文", "chunks": chunks})).unwrap();
+        let (text, times) = transcript_lines(&transcription);
+        let times = times.expect("timed");
+        assert_eq!((text.lines().count(), times.len()), (200, 200), "an empty section is no line");
+        assert!(text.starts_with("第0区間の話。"));
+        let units = build_media_transcript_units_from_text("a.mp4", None, &text, "video", None, Some(&times));
+        assert!(units.len() > 1);
+        let stretch = |unit: &super::units::IndexUnit| ["start_seconds", "end_seconds"].map(|key| unit.metadata.get(key).and_then(|value| value.as_f64()).unwrap());
+        assert_eq!(stretch(&units[0])[0], 0.0);
+        assert_eq!(stretch(units.last().unwrap())[1], 199.0 * 5.0 + 4.5);
+        assert!(units.iter().all(|unit| { let [start, end] = stretch(unit); start < end }));
+
+        let untimed: TranscriptionResult = serde_json::from_value(serde_json::json!({"text": "全文だけ"})).unwrap();
+        assert_eq!(transcript_lines(&untimed), ("全文だけ".to_string(), None));
+        let units = build_media_transcript_units_from_text("a.mp4", None, "全文だけ", "video", None, None);
+        assert!(units[0].metadata.get("start_seconds").is_none());
+    }
 
     #[test]
     fn chunk_text_splits_oversized_single_line() {
@@ -1072,6 +1151,7 @@ mod tests {
             Some("/video.webm"),
             &text,
             "video",
+            None,
             None,
         );
         assert!(units.len() > 1);

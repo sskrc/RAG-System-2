@@ -17,6 +17,17 @@ export type TextEditorChangeMeta = {
  * common ones (`defineViewer`): the file's row and size, whether it is shown
  * through a share, and the save hooks of a viewer that edits.
  */
+/**
+ * Where in a file the preview opens it (chat-answer-sources-2026-11-24.md):
+ * a line of a text (1-based), a page of a PDF (1-based), a second of a
+ * recording. A viewer that has no such place opens the file as it always does.
+ */
+export interface PreviewOpenAt {
+  line?: number;
+  page?: number;
+  seconds?: number;
+}
+
 export interface PreviewViewerContext {
   actualFileUuid: string;
   actualFilename: string;
@@ -28,4 +39,6 @@ export interface PreviewViewerContext {
   setIsDirty: (dirty: boolean) => void;
   /** Makes the viewer's save the preview's; returns the undo (usePreviewText). */
   registerSaveHandler: (handler: () => Promise<boolean>) => () => void;
+  /** Where to open the file (`PreviewOpenAt`). */
+  openAt?: PreviewOpenAt;
 }

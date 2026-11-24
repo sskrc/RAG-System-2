@@ -406,6 +406,7 @@ mod tests {
             "text",
             "plain",
             &[],
+            TextPlace::Lines,
         )
         .into_iter()
         .next()

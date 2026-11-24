@@ -141,6 +141,26 @@ pub(super) fn chunk_text(
     chunk_size: usize,
     overlap_lines: usize,
 ) -> Vec<String> {
+    chunk_text_spans(text, filename, chunk_size, overlap_lines).into_iter().map(|chunk| chunk.text).collect()
+}
+
+/// A piece of a text as [`chunk_text_spans`] cuts it, and the lines of the
+/// text it was cut from (0-based, both ends included, as `str::lines` counts
+/// them): where in the file a hit is (chat-answer-sources-2026-11-24.md).
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct TextChunk {
+    pub text: String,
+    pub first_line: usize,
+    pub last_line: usize,
+}
+
+/// [`chunk_text`], with the lines each piece was cut from.
+pub(super) fn chunk_text_spans(
+    text: &str,
+    filename: Option<&str>,
+    chunk_size: usize,
+    overlap_lines: usize,
+) -> Vec<TextChunk> {
     let mut is_code = false;
     let mut func_pattern: Option<Regex> = None;
     if let Some(filename) = filename {
@@ -160,21 +180,24 @@ pub(super) fn chunk_text(
         }
     }
 
-    let mut chunks = Vec::new();
+    let mut chunks: Vec<TextChunk> = Vec::new();
     let mut current: Vec<String> = Vec::new();
+    // The line `current[0]` is; the lines in `current` follow on from it.
+    let mut current_first: usize = 0;
     let mut current_length: usize = 0;
     let func_pattern = func_pattern;
     // Overlap must leave room for new content, or every chunk is mostly the
     // previous one. One third bounds the worst-case re-emission to 1.5x.
     let overlap_char_cap = chunk_size / 3;
+    let piece = |lines: &[String], first: usize| TextChunk { text: lines.join("\n"), first_line: first, last_line: first + lines.len() - 1 };
 
-    for line in text.lines() {
+    for (index, line) in text.lines().enumerate() {
         // 改行を含まない巨大な1行 (minified JSON / 整形なし文字起こし等) は
         // 行単位の分割では1チャンクに丸ごと残り、埋め込みサーバーの
         // バッチ上限を超えるため、文字数ウィンドウで強制分割する。
         if line.chars().count() >= chunk_size {
             if !current.is_empty() {
-                chunks.push(current.join("\n"));
+                chunks.push(piece(&current, current_first));
                 current = Vec::new();
                 current_length = 0;
             }
@@ -182,7 +205,7 @@ pub(super) fn chunk_text(
             let mut start = 0;
             while start < chars.len() {
                 let end = (start + chunk_size).min(chars.len());
-                chunks.push(chars[start..end].iter().collect());
+                chunks.push(TextChunk { text: chars[start..end].iter().collect(), first_line: index, last_line: index });
                 start = end;
             }
             continue;
@@ -195,28 +218,33 @@ pub(super) fn chunk_text(
                 .unwrap_or(false)
             && !current.is_empty()
         {
-            chunks.push(current.join("\n"));
+            chunks.push(piece(&current, current_first));
             current = retain_overlap(current, overlap_lines, overlap_char_cap);
+            current_first = index - current.len();
             current_length = current.iter().map(|l| l.chars().count() + 1).sum();
         }
 
+        if current.is_empty() {
+            current_first = index;
+        }
         current.push(line.to_string());
         current_length += line.chars().count() + 1;
         if current_length >= chunk_size {
-            chunks.push(current.join("\n"));
+            chunks.push(piece(&current, current_first));
             current = retain_overlap(current, overlap_lines, overlap_char_cap);
+            current_first = index + 1 - current.len();
             current_length = current.iter().map(|l| l.chars().count() + 1).sum();
         }
     }
 
     if !current.is_empty() {
-        chunks.push(current.join("\n"));
+        chunks.push(piece(&current, current_first));
     }
 
     chunks
         .into_iter()
-        .map(|chunk| chunk.trim().to_string())
-        .filter(|chunk| !chunk.is_empty())
+        .map(|chunk| TextChunk { text: chunk.text.trim().to_string(), ..chunk })
+        .filter(|chunk| !chunk.text.is_empty())
         .collect()
 }
 
@@ -318,7 +346,7 @@ pub(super) fn trim_partial_utf8_tail(mut bytes: Vec<u8>) -> Vec<u8> {
 
 /// Keep the first `limit` chunks; the warning the units carry when some
 /// were dropped.
-fn cap_text_chunks(chunks: &mut Vec<String>, limit: usize) -> Option<String> {
+fn cap_text_chunks<T>(chunks: &mut Vec<T>, limit: usize) -> Option<String> {
     if chunks.len() <= limit {
         return None;
     }
@@ -327,6 +355,35 @@ fn cap_text_chunks(chunks: &mut Vec<String>, limit: usize) -> Option<String> {
     Some(warning)
 }
 
+/// Where in its file a unit of a text is, as the file is shown: its lines
+/// (a text file, as its editor numbers them) or its pages (a PDF: the line each
+/// page starts on, 0-based, `DocumentTextResult::page_lines`). No pages (an
+/// Office document's extraction, which says none) say nothing.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum TextPlace<'a> {
+    Lines,
+    Pages(&'a [usize]),
+}
+
+impl TextPlace<'_> {
+    /// The fields that say where `chunk` is (1-based, both ends included).
+    fn fields_of(self, chunk: &TextChunk, metadata: &mut Map<String, Value>) {
+        match self {
+            TextPlace::Lines => {
+                metadata.insert("line_start".to_string(), Value::from(chunk.first_line + 1));
+                metadata.insert("line_end".to_string(), Value::from(chunk.last_line + 1));
+            }
+            TextPlace::Pages(starts) if !starts.is_empty() => {
+                let page = |line: usize| starts.partition_point(|start| *start <= line).max(1);
+                metadata.insert("page_start".to_string(), Value::from(page(chunk.first_line)));
+                metadata.insert("page_end".to_string(), Value::from(page(chunk.last_line)));
+            }
+            TextPlace::Pages(_) => {}
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build_text_units_from_text(
     filename: &str,
     _path: Option<&str>,
@@ -335,8 +392,9 @@ pub(super) fn build_text_units_from_text(
     input_kind: &str,
     extraction_method: &str,
     extraction_warnings: &[String],
+    place: TextPlace<'_>,
 ) -> Vec<IndexUnit> {
-    let mut chunks = chunk_text(text, Some(filename), 1800, 3);
+    let mut chunks = chunk_text_spans(text, Some(filename), 1800, 3);
     let mut extraction_warnings = extraction_warnings.to_vec();
     if let Some(warning) = cap_text_chunks(&mut chunks, MAX_TEXT_UNITS) {
         tracing::warn!(filename, %warning, "text index truncated to the chunk limit");
@@ -346,6 +404,8 @@ pub(super) fn build_text_units_from_text(
         .into_iter()
         .map(|chunk| {
             let mut metadata = Map::new();
+            place.fields_of(&chunk, &mut metadata);
+            let chunk = chunk.text;
             metadata.insert(
                 "input_kind".to_string(),
                 Value::String(input_kind.to_string()),
@@ -697,6 +757,7 @@ pub(super) fn document_units_from(filename: &str, path: Option<&str>, extracted:
         "document",
         &extracted.method,
         &extracted.warnings,
+        TextPlace::Pages(&extracted.page_lines),
     ))
 }
 
@@ -704,12 +765,16 @@ pub(super) fn build_media_transcription_payload(transcription: &TranscriptionRes
     crate::common::transcription::media_transcription_payload(transcription)
 }
 
+/// `times`: the `(start, end)` in seconds of each line of `text`, when the
+/// transcript came in timed sections (one line each, [`transcript_lines`]):
+/// each unit then says the stretch of the recording it is.
 pub(super) fn build_media_transcript_units_from_text(
     filename: &str,
     _path: Option<&str>,
     text: &str,
     media_kind: &str,
     media_metadata: Option<&Value>,
+    times: Option<&[(f64, f64)]>,
 ) -> Vec<IndexUnit> {
     let clean_text = text.trim().to_string();
     if clean_text.is_empty() {
@@ -745,7 +810,9 @@ pub(super) fn build_media_transcript_units_from_text(
     // 長尺の文字起こしを1ユニットのまま埋め込むと bge-m3 のバッチ上限
     // (8192トークン) を超えて llama-server が 500 を返すので、テキスト
     // ファイルと同様にチャンク分割してユニット化する。
-    let chunks = chunk_text(&clean_text, Some(filename), 1800, 3);
+    // `text` is not trimmed for the cut: a trimmed head would move the lines
+    // off the sections they stand for.
+    let chunks = chunk_text_spans(text, Some(filename), 1800, 3);
     let chunk_count = chunks.len();
     chunks
         .into_iter()
@@ -754,6 +821,11 @@ pub(super) fn build_media_transcript_units_from_text(
             let mut metadata = base_metadata.clone();
             metadata.insert("chunk_index".to_string(), Value::from(index));
             metadata.insert("chunk_count".to_string(), Value::from(chunk_count));
+            if let Some((start, end)) = times.and_then(|times| Some((times.get(chunk.first_line)?.0, times.get(chunk.last_line)?.1))) {
+                metadata.insert("start_seconds".to_string(), Value::from(start));
+                metadata.insert("end_seconds".to_string(), Value::from(end));
+            }
+            let chunk = chunk.text;
             let display_label = if chunk_count > 1 {
                 format!("## {transcript_label} ({}/{})", index + 1, chunk_count)
             } else {
@@ -1043,6 +1115,25 @@ pub(super) async fn persist_media_transcription(
         .map(|_| ())
 }
 
+/// A transcript as the lines the index cuts: its timed sections one a line,
+/// with the seconds each one is, or its whole text, untimed, when it came
+/// without sections.
+pub(super) fn transcript_lines(transcription: &TranscriptionResult) -> (String, Option<Vec<(f64, f64)>>) {
+    let sections: Vec<(&str, f64, f64)> = transcription
+        .chunks
+        .iter()
+        .map(|chunk| (chunk.text.trim(), chunk.start, chunk.end))
+        .filter(|(text, start, end)| !text.is_empty() && start.is_finite() && end.is_finite())
+        .map(|(text, start, end)| (text, start.max(0.0), end.max(start).max(0.0)))
+        .collect();
+    if sections.is_empty() {
+        return (transcription.text.clone(), None);
+    }
+    // A section is one line: a line break inside one is a space.
+    let text = sections.iter().map(|(text, _, _)| text.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n");
+    (text, Some(sections.iter().map(|(_, start, end)| (*start, *end)).collect()))
+}
+
 pub(super) fn build_media_units(
     filename: &str,
     path: Option<&str>,
@@ -1051,12 +1142,14 @@ pub(super) fn build_media_units(
     media_metadata: Option<&Value>,
 ) -> Vec<IndexUnit> {
     if let Some(transcription) = transcription {
+        let (text, times) = transcript_lines(&transcription);
         let units = build_media_transcript_units_from_text(
             filename,
             path,
-            &transcription.text,
+            &text,
             media_kind,
             media_metadata,
+            times.as_deref(),
         );
         if !units.is_empty() {
             return units;

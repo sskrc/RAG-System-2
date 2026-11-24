@@ -755,6 +755,7 @@ pub(super) async fn build_text_modality(ctx: &IngestionContext<'_>) -> ModalityR
                     "text",
                     "native",
                     &warnings,
+                    TextPlace::Lines,
                 )
             }
             Ok(None) => {
@@ -1227,7 +1228,7 @@ mod window_wait_tests {
 
     /// One text file's units, finalized as the worker does after the stages.
     async fn index_a_file(rig: &Rig) -> (bool, bool) {
-        let units = build_text_units_from_text("a.txt", Some("/a.txt"), "revenue grew by twelve percent", "text", "text", "plain", &[]);
+        let units = build_text_units_from_text("a.txt", Some("/a.txt"), "revenue grew by twelve percent", "text", "text", "plain", &[], TextPlace::Lines);
         let flags = RemoteFlags::default();
         let ctx = IngestionContext {
             config: &rig.config,
