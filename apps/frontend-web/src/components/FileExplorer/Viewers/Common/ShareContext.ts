@@ -69,6 +69,8 @@ export const useFileUrls = (overrides?: ShareOverrides) => {
         isShareMode: Boolean(shareToken),
         /** The file's bytes: the only URL a viewer builds for them (a file outside the explorer has no other). */
         contentUrl: (fileUuid?: string) => (detached && fileUuid === detached.key ? detached.url : buildContentUrl(fileUuid, shareToken)),
+        /** `fileUuid` is a file outside the explorer (`detached`): its URL is its owner's, with that route's headers. */
+        isDetached: (fileUuid?: string) => Boolean(detached && fileUuid === detached.key),
         thumbnailUrl: (fileUuid?: string) => buildThumbnailUrl(fileUuid, shareToken),
         storyboardUrl: (fileUuid: string) => buildStoryboardUrl(fileUuid, shareToken),
         storyboardImageUrl: (fileUuid: string, contentVersion: number) =>

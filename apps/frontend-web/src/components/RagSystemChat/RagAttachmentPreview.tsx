@@ -11,7 +11,11 @@ import { ShareContext } from '../FileExplorer/Viewers/Common/ShareContext';
  * opens it, by its uuid, through the share when there is one (`SharedChat`).
  * Any other file is the conversation's: it opens from the URL the chat gave,
  * with only its bytes (`DetachedFile`): nothing is written back, and a viewer
- * that needs the server's reading of an explorer's file is not offered.
+ * that needs the server's reading of an explorer's file is not offered. Under
+ * a share it still goes with the share's token: what a viewer asks of the
+ * server beside the bytes (a video's storyboard) then goes to the share's
+ * routes and finds nothing, instead of to the owner's, which a visitor is
+ * refused.
  */
 const RagAttachmentPreview: ComponentType<ChatAttachmentPreviewProps> = ({ attachment, url, ...rest }) => {
     const { shareToken } = useContext(ShareContext);
@@ -22,6 +26,7 @@ const RagAttachmentPreview: ComponentType<ChatAttachmentPreviewProps> = ({ attac
         <FullPreviewOverlay
             {...rest}
             filename={attachment.name}
+            shareToken={shareToken}
             detachedFile={{ id: attachment.id, url, size: attachment.size, mime: attachment.mime || undefined }}
         />
     );

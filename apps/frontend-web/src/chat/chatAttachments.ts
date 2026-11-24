@@ -216,12 +216,14 @@ export const serverFileId = (
  * Where a file of a message can be read whole, for the app's viewer
  * (`ChatHost.AttachmentPreview`): the server's copy (the conversation's URL,
  * or the app's for a file of the app's), or the bytes still in hand of one
- * just sent. A camera frame was never kept, and a text pasted in the composer
- * has no file: neither opens.
+ * just sent (its data URL). An object URL is not one: sending revokes it.
+ * A camera frame was never kept, and a text pasted in the composer has no
+ * file: neither opens.
  */
 export const attachmentViewUrl = (attachment: Pick<ChatAttachment, 'mime' | 'previewUrl' | 'dataUrl'>): string | null => {
     if (isCameraFrameMarker(attachment)) return null;
-    return attachment.previewUrl || attachment.dataUrl || null;
+    const lasting = (url: string | undefined) => (url && !url.startsWith('blob:') ? url : null);
+    return lasting(attachment.previewUrl) ?? lasting(attachment.dataUrl);
 };
 
 export const restoreAttachmentForEditing = (attachment: ChatAttachment): ChatAttachment | null => {

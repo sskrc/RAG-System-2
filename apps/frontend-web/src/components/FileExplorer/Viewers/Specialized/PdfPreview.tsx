@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, ExternalLink } from 'lucide-react';
 import { useFileUrls } from '../Common/ShareContext';
 import { withPageFragment } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 import styles from './PdfPreview.module.css';
 
 // PDF preview backed by the browser's built-in PDF viewer. The backend serves
@@ -14,6 +16,37 @@ import styles from './PdfPreview.module.css';
 // builds where the user disabled it) would show a blank frame or start a
 // download instead, so `navigator.pdfViewerEnabled` decides whether to embed;
 // when it says no we offer the two paths that do work: a new tab, or download.
+//
+// A file outside the explorer (a conversation's, `isDetached`) is served as a
+// sandboxed download, which the frame would save rather than show, and Chrome
+// does not run its viewer in a sandboxed document: its bytes are read and the
+// frame shows them from an object URL (chat-attachment-viewer-2026-11-24.md).
+
+type DetachedPdf = { source: string; url: string } | { source: string; failed: true };
+
+/** The bytes at `source` as an object URL of a PDF, for as long as `source` is shown; nothing without one. */
+const usePdfObjectUrl = (source: string | null): DetachedPdf | null => {
+    const [loaded, setLoaded] = useState<DetachedPdf | null>(null);
+    useEffect(() => {
+        if (!source) return undefined;
+        let objectUrl: string | null = null;
+        const controller = new AbortController();
+        void (async () => {
+            try {
+                const bytes = await (await apiFetch(source, { signal: controller.signal })).arrayBuffer();
+                objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+                setLoaded({ source, url: objectUrl });
+            } catch {
+                if (!controller.signal.aborted) setLoaded({ source, failed: true });
+            }
+        })();
+        return () => {
+            controller.abort();
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [source]);
+    return source && loaded?.source === source ? loaded : null;
+};
 
 interface PdfPreviewProps {
     fileUuid: string;
@@ -31,9 +64,10 @@ const canEmbedPdf = () => {
 
 const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken, page }) => {
     const { t } = useTranslation();
-    const { contentUrl } = useFileUrls({ shareToken });
+    const { contentUrl, isDetached } = useFileUrls({ shareToken });
     const url = contentUrl(fileUuid);
-    const frameUrl = withPageFragment(url, page);
+    const detached = usePdfObjectUrl(isDetached(fileUuid) ? url : null);
+    const frameUrl = withPageFragment(isDetached(fileUuid) && detached && 'url' in detached ? detached.url : url, page);
 
     if (!canEmbedPdf()) {
         return (
@@ -60,6 +94,12 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken,
                 </div>
             </div>
         );
+    }
+
+    if (isDetached(fileUuid) && !(detached && 'url' in detached)) {
+        return detached
+            ? <StatusPane tone="error">{t('preview.contentLoadFailed')}</StatusPane>
+            : <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>;
     }
 
     return (
