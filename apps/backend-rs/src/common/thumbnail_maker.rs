@@ -235,6 +235,10 @@ pub struct FaceBox {
 /// edge shows its top square, one with a face in the middle its middle one.
 /// Faces that do not fit in one square together get the square on the middle
 /// of the span they take.
+///
+/// A face is held with the head around it: a detector's box runs from the brows
+/// to the chin, and a square that only just held it cut the hair off at its
+/// edge, a shift too small to see ([`FACE_MARGIN_ABOVE`] and the others).
 pub fn square_window(width: u32, height: u32, faces: &[FaceBox]) -> (u32, u32, u32) {
     let side = width.min(height);
     let along_x = width >= height;
@@ -244,10 +248,14 @@ pub fn square_window(width: u32, height: u32, faces: &[FaceBox]) -> (u32, u32, u
     let span = faces
         .iter()
         .filter_map(|face| {
-            let (start, length) = if along_x { (face.x, face.w) } else { (face.y, face.h) };
+            let (start, length, before, after) = if along_x {
+                (face.x, face.w, FACE_MARGIN_SIDE, FACE_MARGIN_SIDE)
+            } else {
+                (face.y, face.h, FACE_MARGIN_ABOVE, FACE_MARGIN_BELOW)
+            };
             (start.is_finite() && length.is_finite() && length > 0.0).then(|| {
-                let low = (start * long as f64).clamp(0.0, long as f64);
-                let high = ((start + length) * long as f64).clamp(0.0, long as f64);
+                let low = ((start - length * before) * long as f64).clamp(0.0, long as f64);
+                let high = ((start + length * (1.0 + after)) * long as f64).clamp(0.0, long as f64);
                 (low, high)
             })
         })
@@ -277,6 +285,13 @@ pub fn square_window(width: u32, height: u32, faces: &[FaceBox]) -> (u32, u32, u
         (0, start, side)
     }
 }
+
+/// How much of a face's height above its box is the head (the forehead and the
+/// hair), below it the chin and neck, and of its width at each side the ears:
+/// what [`square_window`] holds with the face.
+pub const FACE_MARGIN_ABOVE: f64 = 0.6;
+pub const FACE_MARGIN_BELOW: f64 = 0.3;
+pub const FACE_MARGIN_SIDE: f64 = 0.3;
 
 /// The square thumbnail of an upright picture: [`square_window`], brought down
 /// to [`THUMBNAIL_SIDE`] when it is larger, kept as it is when it is not.
@@ -763,10 +778,11 @@ mod square_tests {
         assert_eq!(square_window(512, 1024, &[face(0.4, 0.0, 0.2, 0.1)]), (0, 0, 512));
         // A face in the middle stays in the middle square.
         assert_eq!(square_window(512, 1024, &[face(0.4, 0.45, 0.2, 0.1)]), (0, 256, 512));
-        // A face lower down: the square ends just under it (rows 900..950).
+        // A face lower down (rows 900..950): the square ends just under its chin
+        // and neck (0.3 of its height below, rows to 965).
         let (x, y, side) = square_window(512, 1024, &[face(0.4, 900.0 / 1024.0, 0.2, 50.0 / 1024.0)]);
         assert_eq!((x, side), (0, 512));
-        assert_eq!(y, 950 - 512);
+        assert_eq!(y, 965 - 512);
         // Landscape: a face at the right edge.
         assert_eq!(square_window(1024, 512, &[face(0.9, 0.3, 0.1, 0.2)]), (512, 0, 512));
     }
@@ -782,6 +798,19 @@ mod square_tests {
         // Faces at both ends of 1024 rows cannot share 512: the middle of their span.
         let apart = [face(0.1, 0.0, 0.2, 0.05), face(0.1, 0.95, 0.2, 0.05)];
         assert_eq!(square_window(512, 1024, &apart), (0, 256, 512));
+    }
+
+    /// The head above a face is held too: a face whose box starts 150 rows above
+    /// the middle square is shown with 0.6 of its height above it (the hair),
+    /// not with the square's edge on its brows (3f18e2f93c968b8ef094dc0e5bbd42d6.png).
+    #[test]
+    fn the_head_above_a_face_is_held() {
+        // 2976 × 4175, a face at rows 449..839: the middle square starts at 599.
+        let box_ = face(0.537, 449.0 / 4175.0, 0.11, 390.0 / 4175.0);
+        let (_, y, side) = square_window(2976, 4175, &[box_]);
+        assert_eq!(side, 2976);
+        // 0.6 of the face's 390 rows above it, floored to the row that holds them.
+        assert!((449 - 235..=449 - 234).contains(&y), "{y}");
     }
 
     /// A box the analysis gave that is not a number moves nothing.
