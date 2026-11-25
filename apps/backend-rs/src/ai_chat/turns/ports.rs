@@ -211,14 +211,15 @@ impl TurnFiles {
         self.store.read_in(&self.holder, &record.id, max).await.ok().map(|(_, bytes)| bytes)
     }
 
-    /// What the turn's tools made, as the store keeps it (not a search's
-    /// thumbnail: those are the search's own pictures), and the names of the ones
-    /// whose bytes never landed.
+    /// What the turn's tools made, as the store keeps it, and the names of the
+    /// ones whose bytes never landed. A search's thumbnails are among them: the
+    /// conversation keeps them under their own ids, though they are not files to
+    /// show (chat-search-thumbnails-2026-11-25.md); a camera frame's marker is not.
     pub fn settle(&self) -> (Vec<FileObject>, Vec<String>) {
         let made: Vec<(String, Made)> = self.made.lock().drain().collect();
         let (mut kept, mut lost) = (Vec::new(), Vec::new());
         for (id, made) in made {
-            if !ai_harness::is_file(&made.row) {
+            if !ai_harness::is_file(&made.row) && !made.row.name.starts_with(ai_harness::SEARCH_THUMBNAIL_PREFIX) {
                 continue;
             }
             match made.stored.then(|| self.store.get_in(&self.holder, &id)).flatten() {
@@ -494,7 +495,8 @@ mod tests {
     }
 
     /// The bytes may come before what the tool says of them; a file said and never
-    /// written is named as not kept; a search's thumbnails are kept and not named.
+    /// written is named as not kept; a search's thumbnails are named too, for the
+    /// conversation to keep.
     #[tokio::test]
     async fn the_bytes_and_the_row_come_in_either_order() {
         let (files, store, dir) = turn_files(1 << 20);
@@ -509,7 +511,9 @@ mod tests {
         assert!(files.write_bytes("turn_a", thumb, b"\x89PNG").await);
         files.append("m", Some(thumb), "image", &format!("{}1.webp", ai_harness::SEARCH_THUMBNAIL_PREFIX), "image/webp", 4).unwrap();
         let (kept, lost) = files.settle();
-        assert_eq!(kept.iter().map(|file| file.id.as_str()).collect::<Vec<_>>(), [id]);
+        let mut named: Vec<&str> = kept.iter().map(|file| file.id.as_str()).collect();
+        named.sort_unstable();
+        assert_eq!(named, [id, thumb]);
         assert_eq!(lost, ["never.png"]);
         assert!(store.get_now("token/alice", thumb).is_some(), "the thumbnail is read by its id after the turn");
         std::fs::remove_dir_all(dir).unwrap();

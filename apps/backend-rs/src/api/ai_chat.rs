@@ -1073,6 +1073,30 @@ mod isolation_tests {
         let _ = std::fs::remove_dir_all(pool);
     }
 
+    /// A web search's thumbnail is filed in the engine's store under an id of its
+    /// own (a uuid, not `file_*`) while the turn runs: its conversation reads it as
+    /// the WebP it is; her other conversation and another user do not
+    /// (chat-search-thumbnails-2026-11-25.md).
+    #[tokio::test]
+    async fn a_search_thumbnail_of_the_engine_is_read_through_its_conversation() {
+        let (state, pool, a, b, _row, _held) = alice().await;
+        let engine = state.chat_context().engine.clone().unwrap();
+        let caller = engine.caller(ALICE);
+        let holder = crate::ai_chat::turns::files::Holder::of(&caller, Some(&caller.end_user.clone()), &a).unwrap();
+        let thumb = uuid::Uuid::new_v4().to_string();
+        let name = format!("{}1.webp", ai_harness::SEARCH_THUMBNAIL_PREFIX);
+        let webp = b"RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\0\0\0\x10\x07\x10\x11\x11\x88\x88\xfe\x07\0";
+        engine.files.put(&holder, Some(&thumb), webp, &name, "image/webp", crate::ai_chat::turns::files::Kind::Image).await.unwrap();
+        let response = get_attachment(AuthUid(ALICE), Path((a.clone(), thumb.clone())), Query(AttachmentQuery { preview: false }), State(state.clone()), HeaderMap::new())
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::OK, "its conversation draws it");
+        assert_eq!(response.headers().get("content-type").unwrap(), "image/webp");
+        assert_eq!(status(&state, ALICE, &thumb, &b).await, StatusCode::NOT_FOUND, "her other conversation does not");
+        assert_eq!(status(&state, BOB, &thumb, &a).await, StatusCode::NOT_FOUND, "nor another user");
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
     /// A script-carrying file stored under a type the client chose comes back as a
     /// sandboxed download, through the door the public share also uses
     /// (`serve_attachment`), and so does a picture of a tool's server

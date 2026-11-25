@@ -25,7 +25,8 @@ pub(super) fn chat_line(state: &ServerChat, uid: u32, conversation: &str) -> Res
 
 /// Fetches a file held by the turn engine for `uid` in the conversation `session_id` (never another
 /// conversation's: the engine finds a file by its owner and its conversation both; used during streaming before
-/// `bring_in` copies the turn's files into local storage at `turn_end`).
+/// `bring_in` copies the turn's files into local storage at `turn_end`). Any id: a file a tool made is `file_*`,
+/// a search's thumbnail a uuid of its own (chat-search-thumbnails-2026-11-25.md).
 pub(crate) async fn fetch_server_file(
     state: &ServerChat,
     uid: u32,
@@ -33,9 +34,6 @@ pub(crate) async fn fetch_server_file(
     file_id: &str,
     max_bytes: usize,
 ) -> Option<Vec<u8>> {
-    if !file_id.starts_with("file_") {
-        return None;
-    }
     if session_id.trim().is_empty() {
         return None;
     }

@@ -534,6 +534,32 @@ async fn files_go_to_the_engine_and_what_its_tools_made_comes_back() {
     let _ = std::fs::remove_dir_all(&pool);
 }
 
+/// A web search's thumbnails come into the conversation under the ids the
+/// search's result names, so the grid draws them after the engine's copies run
+/// out; they are no files to show, and one that does not come is no file lost
+/// (chat-search-thumbnails-2026-11-25.md).
+#[tokio::test]
+async fn a_searchs_thumbnails_are_kept_under_their_own_ids() {
+    let (state, pool) = test_chat_with_pool();
+    let (state, line, session) = chat_with(state).await;
+    let thumb = "7d6a1f2e-0000-4000-8000-0000000000a1";
+    line.have_file(thumb, b"RIFF\0\0\0\0WEBPVP8 ");
+    let row = |id: &str, name: &str| json!({"id": id, "object": "file", "bytes": 16, "created_at": 1, "expires_at": 2, "filename": name, "purpose": "output", "mime_type": "image/webp", "kind": "image", "sha256": "x"});
+    line.plan(vec![
+        started(),
+        event("files", json!({"files": [row(thumb, "search-thumbnail-1.webp"), row("7d6a1f2e-0000-4000-8000-0000000000a2", "search-thumbnail-2.webp")], "not_kept": []})),
+        ended("done", "見つけました", json!([])),
+    ]);
+
+    let events = run_turn(&state, request(&session, "検索して")).await;
+
+    assert!(events.iter().all(|event| event["tool"] != "files"), "no card of files, and no file lost: {events:?}");
+    let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
+    assert_eq!(rows[1].attachments.iter().map(|file| file.id.as_str()).collect::<Vec<_>>(), [thumb]);
+    assert!(pool.join("ai-chat-attachments").join(&session).join(thumb).exists());
+    let _ = std::fs::remove_dir_all(&pool);
+}
+
 /// A file a tool made that cannot be taken in (gone from the engine's store, or
 /// no room on the disk) is said on the screen, and kept in the answer's trace:
 /// the tool told the model it is on the screen (chat-large-tool-files-2026-11-25.md).

@@ -171,8 +171,9 @@ pub(super) struct Brought {
 /// Takes the files the chat server's tools made into the conversation: each
 /// copied file to file from the engine's store (as the user's; never read into
 /// memory, so a long video comes in as a picture does:
-/// chat-large-tool-files-2026-11-25.md), under an id of ours, and a row on
-/// `message_id` for each. One the conversation holds already is not taken
+/// chat-large-tool-files-2026-11-25.md), under an id of ours (a search's
+/// thumbnail under its own), and a row on `message_id` for each. One the
+/// conversation holds already is not taken
 /// twice. One that cannot be taken is said in `lost` (the chat server keeps it
 /// until its period ends): the tool told the model it is on the screen.
 pub(super) async fn bring_in(state: &ServerChat, line: &UserLine, uid: u32, session_id: &str, message_id: &str, files: &[Value]) -> Brought {
@@ -186,23 +187,35 @@ pub(super) async fn bring_in(state: &ServerChat, line: &UserLine, uid: u32, sess
         let name = if text("filename").is_empty() { id } else { text("filename") };
         let mime = if text("mime_type").is_empty() { "application/octet-stream" } else { text("mime_type") };
         let kind = if text("kind") == "image" { "image" } else { "document" };
+        // A search's thumbnail keeps its id, which the search's result names
+        // (`thumbnail_id`), and is no file to show (chat-search-thumbnails-2026-11-25.md).
+        let thumbnail = name.starts_with(super::chat_files::SEARCH_THUMBNAIL_PREFIX);
+        // A thumbnail that does not come is a tile the grid leaves out, not a file lost.
+        let mut lose = |why: String| {
+            if !thumbnail {
+                brought.lost.push(why);
+            }
+        };
         let (source, bytes) = match line.file_path(id).await {
             Ok(found) => found,
             Err(error) => {
                 tracing::warn!(%error, id, "AI chat: a file the chat server made could not be taken in");
-                brought.lost.push(format!("{name} は、もう見つかりません。"));
+                lose(format!("{name} は、もう見つかりません。"));
                 continue;
             }
         };
-        let ours = Uuid::new_v4().to_string();
+        let ours = if thumbnail { id.to_string() } else { Uuid::new_v4().to_string() };
         if !state.chat_files.copy_in(session_id, &ours, &source, bytes).await {
             tracing::warn!(id, bytes, "AI chat: a file the chat server made went nowhere");
-            brought.lost.push(format!("{name} ({:.0} MB) を置けませんでした。ディスクの空きが足りない可能性があります。", bytes as f64 / 1e6));
+            lose(format!("{name} ({:.0} MB) を置けませんでした。ディスクの空きが足りない可能性があります。", bytes as f64 / 1e6));
             continue;
         }
         if let Err(error) = state.chat_files.append(message_id, Some(&ours), kind, name, mime, bytes as i64) {
             tracing::warn!(%error, id, "AI chat: recording a file the chat server made failed");
-            brought.lost.push(format!("{name} を会話に記録できませんでした。"));
+            lose(format!("{name} を会話に記録できませんでした。"));
+            continue;
+        }
+        if thumbnail {
             continue;
         }
         if let Err(error) = state.app.ai_chat_store.set_server_file(&ours, id) {

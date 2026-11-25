@@ -304,6 +304,13 @@
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
 }
 
+/* A tile is drawn once its picture has loaded, and the grid once one has
+   (chat-search-thumbnails-2026-11-25.md): one that fails never shows. */
+.searchImages[hidden],
+.searchImageCard[hidden] {
+  display: none;
+}
+
 .searchImageCard {
   display: flex;
   flex-direction: column;

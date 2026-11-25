@@ -180,8 +180,9 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
     // On the design page a page goes to the canvas, not into a card that runs it here.
     const openOnCanvas = useContext(OpenOnCanvasContext);
     const [failedSearchSrcs, setFailedSearchSrcs] = useState<Set<string>>(() => new Set());
-    const markSearchImageFailed = useCallback((src: string) => {
-        setFailedSearchSrcs((prev) => {
+    const [loadedSearchSrcs, setLoadedSearchSrcs] = useState<Set<string>>(() => new Set());
+    const markSearchImage = useCallback((src: string, loaded: boolean) => {
+        (loaded ? setLoadedSearchSrcs : setFailedSearchSrcs)((prev) => {
             if (prev.has(src)) return prev;
             const next = new Set(prev);
             next.add(src);
@@ -523,12 +524,15 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
 
     // A search's pictures: the thumbnails the server fetched and filed in
     // the conversation, each opening the page it is from. One it could not
-    // fetch (or that failed to load) is not drawn (chat-ui-feedback-2026-10-29.md U7).
+    // fetch (or that failed to load) is not drawn (chat-ui-feedback-2026-10-29.md U7),
+    // and none is drawn before its picture has loaded, so one that fails never
+    // shows for a moment (chat-search-thumbnails-2026-11-25.md). The pictures
+    // load eagerly: a lazy one that is not drawn would never load.
     const renderSearchImages = (trace: ToolTraceItem) => {
         const drawn = drawnSearchImages(trace, pictures).filter(({ src }) => !failedSearchSrcs.has(src));
         if (drawn.length === 0) return null;
         return (
-            <div className={styles.searchImages}>
+            <div className={styles.searchImages} hidden={!drawn.some(({ src }) => loadedSearchSrcs.has(src))}>
                 <div className={styles.searchImageGrid}>
                     {drawn.map(({ image, src }, imageIndex) => {
                         const targetUrl = image.page_url || image.image_url;
@@ -542,14 +546,15 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                                 aria-label={title}
                                 title={title}
                                 className={styles.searchImageCard}
+                                hidden={!loadedSearchSrcs.has(src)}
                             >
                                 <div className={styles.searchImagePreview}>
                                     <img
                                         src={src}
                                         alt={title}
-                                        loading="lazy"
                                         className={styles.searchImageThumbnail}
-                                        onError={() => markSearchImageFailed(src)}
+                                        onLoad={() => markSearchImage(src, true)}
+                                        onError={() => markSearchImage(src, false)}
                                     />
                                     {image.page_url && (
                                         <div className={styles.searchImageLinkBadge}>
