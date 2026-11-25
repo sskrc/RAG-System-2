@@ -524,15 +524,63 @@ impl Reading<'_> {
                 return true;
             }
             _ => {
+                let mut data = event.data;
+                if event.kind == "tool_end" {
+                    self.take_in_made(&mut data).await;
+                }
                 let (state, uid, session_id, turn_id) = (self.state, self.uid, self.session_id, read.turn_id.clone());
                 let notes = self.host.notes.clone();
                 let mut card = |seen: CardSeen| -> Value { shown_card(state, uid, session_id, &turn_id, &notes, seen) };
-                for screen in read.ledger.screen(&event.data, &mut card) {
+                for screen in read.ledger.screen(&data, &mut card) {
                     let _ = self.tx.send(screen).await;
                 }
             }
         }
         false
+    }
+
+    /// The files a call of the chat server's tools made (`file_*` in its
+    /// `generated`, or its card's), taken into the conversation as the call
+    /// ends, not at the turn's end: the next calls of the same turn find them
+    /// (`save_chat_files`, `list_chat_files`), and the call's own line shows
+    /// them, under the ids of ours it is given here
+    /// (chat-made-files-mid-turn-2026-11-25.md). One that does not come now is
+    /// tried again, and said, with the turn's `files` at its end.
+    async fn take_in_made(&self, data: &mut Value) {
+        let made: Vec<Value> = [data.get("generated"), data.get("operation_result").and_then(|result| result.get("generated"))]
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter_map(|item| {
+                let id = item.get("id").and_then(Value::as_str).filter(|id| id.starts_with("file_"))?;
+                let text = |key: &str| item.get(key).cloned().unwrap_or(Value::Null);
+                Some(json!({"id": id, "filename": text("name"), "mime_type": text("mime"), "kind": text("kind")}))
+            })
+            .collect();
+        if made.is_empty() {
+            return;
+        }
+        let Some(turn) = self.host.turn.lock().ok().and_then(|turn| turn.clone()) else { return };
+        let session = turn.session_id.as_str();
+        super::chat_turn_files::bring_in(self.state, self.line, self.uid, session, &turn.assistant_message_id, &made).await;
+        let store = &self.state.app.ai_chat_store;
+        let ours = |id: &str| store.attachment_id_in_session(session, id).ok().filter(|ours| ours != id);
+        let rename = |list: Option<&mut Value>| {
+            for item in list.and_then(Value::as_array_mut).into_iter().flatten() {
+                if let Some(ours) = item.get("id").and_then(Value::as_str).and_then(&ours) {
+                    item["id"] = Value::String(ours);
+                }
+            }
+        };
+        rename(data.get_mut("generated"));
+        rename(data.get_mut("operation_result").and_then(|result| result.get_mut("generated")));
+        // A card's files are drawn from the call's own `generated`.
+        if data.get("generated").is_none() {
+            if let Some(list) = data.get("operation_result").and_then(|result| result.get("generated")).cloned() {
+                data["generated"] = list;
+            }
+        }
     }
 
     /// Answers the call of one of our tools on a task of its own: the chat server

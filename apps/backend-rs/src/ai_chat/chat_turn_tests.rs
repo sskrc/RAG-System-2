@@ -534,6 +534,40 @@ async fn files_go_to_the_engine_and_what_its_tools_made_comes_back() {
     let _ = std::fs::remove_dir_all(&pool);
 }
 
+/// A file a tool of the engine's made comes into the conversation as the call
+/// ends: the next call of the same turn finds it (here `list_chat_files`; a
+/// download saved into a folder by `save_chat_files` the same way), the call's
+/// own line shows it under the id of ours, and the turn's `files` at its end do
+/// not bring it twice (chat-made-files-mid-turn-2026-11-25.md).
+#[tokio::test]
+async fn a_made_file_is_the_conversations_as_its_call_ends() {
+    let (state, pool) = test_chat_with_pool();
+    let (state, line, session) = chat_with(state).await;
+    line.have_file("file_made", b"\x1aE\xdf\xa3webm");
+    let made = json!([{"id": "file_made", "name": "download.webm", "mime": "video/webm", "size": 8, "kind": "video"}]);
+    line.plan(vec![
+        started(),
+        event("tool_start", json!({"tool": "yt_dlp_download", "label": "yt_dlp_download", "detail": "", "call_id": "c1", "step": 1})),
+        event("tool_end", json!({"ok": true, "tool": "yt_dlp_download", "call_id": "c1", "step": 1, "content": "作ったファイル", "operation_result": {"action": "yt_dlp_download", "generated": made}})),
+        Step::Call(json!({"type": "host_tool_call", "call_id": "c2", "name": "list_chat_files", "arguments": {}, "phase": "execute"})),
+        event("files", json!({"files": [{"id": "file_made", "object": "file", "bytes": 8, "created_at": 1, "expires_at": 2, "filename": "download.webm", "purpose": "output", "mime_type": "video/webm", "kind": "video", "sha256": "x"}], "not_kept": []})),
+        ended("done", "落としました", json!([])),
+    ]);
+
+    let events = run_turn(&state, request(&session, "動画を落として")).await;
+
+    let listed = line.answer_of("c2").expect("the engine was answered");
+    assert!(listed["content"].as_str().unwrap().contains("download.webm"), "the next call finds it: {listed}");
+    let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
+    let ours: Vec<&str> = rows[1].attachments.iter().map(|file| file.id.as_str()).collect();
+    assert_eq!(ours.len(), 1, "brought once");
+    let shown = events.iter().find(|event| event["type"] == "tool_result" && event["tool"] == "yt_dlp_download").expect("the call's line");
+    assert_eq!(shown["generated"][0]["id"], ours[0], "drawn on its own line under our id: {shown}");
+    assert!(events.iter().all(|event| event["tool"] != "files"), "no second card at the end");
+    assert!(pool.join("ai-chat-attachments").join(&session).join(ours[0]).exists());
+    let _ = std::fs::remove_dir_all(&pool);
+}
+
 /// A web search's thumbnails come into the conversation under the ids the
 /// search's result names, so the grid draws them after the engine's copies run
 /// out; they are no files to show, and one that does not come is no file lost
