@@ -228,56 +228,33 @@ pub struct FaceBox {
 }
 
 /// The square of a `width` × `height` picture its thumbnail shows, as
-/// `(x, y, side)`: the short side whole, and of the long side the middle,
-/// moved only as far as it takes to hold the faces (thumbnail-square-faces-2026-11-24.md).
-/// The faces are not put
-/// in the middle and nothing is enlarged: a portrait with a face at its top
-/// edge shows its top square, one with a face in the middle its middle one.
-/// Faces that do not fit in one square together get the square on the middle
-/// of the span they take.
-///
-/// A face is held with the head around it: a detector's box runs from the brows
-/// to the chin, and a square that only just held it cut the hair off at its
-/// edge, a shift too small to see ([`FACE_MARGIN_ABOVE`] and the others).
+/// `(x, y, side)`: the short side whole, and along the long side the square
+/// whose middle is the middle of the faces, stopped at the picture's edge when
+/// there is not that much room (thumbnail-square-faces-2026-11-24.md). Nothing
+/// is enlarged or cut tighter around the faces: only where the square sits
+/// changes. With no face it is the middle square. A portrait of 2976 × 4175
+/// whose face is near the top (rows 449..839) cannot have the face in its
+/// middle, so it shows rows 0..2976; a face in the middle keeps the middle
+/// square. Several faces: the middle of the span they take together.
 pub fn square_window(width: u32, height: u32, faces: &[FaceBox]) -> (u32, u32, u32) {
     let side = width.min(height);
     let along_x = width >= height;
     let long = if along_x { width } else { height };
     let spare = long - side;
-    let centered = spare / 2;
     let span = faces
         .iter()
         .filter_map(|face| {
-            let (start, length, before, after) = if along_x {
-                (face.x, face.w, FACE_MARGIN_SIDE, FACE_MARGIN_SIDE)
-            } else {
-                (face.y, face.h, FACE_MARGIN_ABOVE, FACE_MARGIN_BELOW)
-            };
+            let (start, length) = if along_x { (face.x, face.w) } else { (face.y, face.h) };
             (start.is_finite() && length.is_finite() && length > 0.0).then(|| {
-                let low = ((start - length * before) * long as f64).clamp(0.0, long as f64);
-                let high = ((start + length * (1.0 + after)) * long as f64).clamp(0.0, long as f64);
+                let low = (start * long as f64).clamp(0.0, long as f64);
+                let high = ((start + length) * long as f64).clamp(0.0, long as f64);
                 (low, high)
             })
         })
         .reduce(|(low, high), (other_low, other_high)| (low.min(other_low), high.max(other_high)));
     let start = match span {
-        None => centered,
-        Some((low, high)) => {
-            let side = side as f64;
-            let start = if high - low <= side {
-                let mut start = centered as f64;
-                if low < start {
-                    start = low.floor();
-                }
-                if high > start + side {
-                    start = high.ceil() - side;
-                }
-                start
-            } else {
-                ((low + high) / 2.0 - side / 2.0).round()
-            };
-            start.clamp(0.0, spare as f64) as u32
-        }
+        None => spare / 2,
+        Some((low, high)) => ((low + high) / 2.0 - side as f64 / 2.0).round().clamp(0.0, spare as f64) as u32,
     };
     if along_x {
         (start, 0, side)
@@ -285,13 +262,6 @@ pub fn square_window(width: u32, height: u32, faces: &[FaceBox]) -> (u32, u32, u
         (0, start, side)
     }
 }
-
-/// How much of a face's height above its box is the head (the forehead and the
-/// hair), below it the chin and neck, and of its width at each side the ears:
-/// what [`square_window`] holds with the face.
-pub const FACE_MARGIN_ABOVE: f64 = 0.6;
-pub const FACE_MARGIN_BELOW: f64 = 0.3;
-pub const FACE_MARGIN_SIDE: f64 = 0.3;
 
 /// The square thumbnail of an upright picture: [`square_window`], brought down
 /// to [`THUMBNAIL_SIDE`] when it is larger, kept as it is when it is not.
@@ -769,48 +739,41 @@ mod square_tests {
         assert_eq!(square_window(300, 300, &[]), (0, 0, 300));
     }
 
-    /// The square moves only as far as it takes to hold the faces: a face at
+    /// The square's middle is the faces' middle, stopped at the edge: a face at
     /// the top edge of a portrait shows its top square, one in the middle the
-    /// middle one, one near the bottom the square that just reaches it.
+    /// middle one, one near the bottom the bottom one.
     #[test]
-    fn the_square_moves_only_as_far_as_the_faces_need() {
+    fn the_square_is_centred_on_the_faces_as_far_as_there_is_room() {
         // 512 wide, 1024 high: a face in the first rows.
         assert_eq!(square_window(512, 1024, &[face(0.4, 0.0, 0.2, 0.1)]), (0, 0, 512));
         // A face in the middle stays in the middle square.
         assert_eq!(square_window(512, 1024, &[face(0.4, 0.45, 0.2, 0.1)]), (0, 256, 512));
-        // A face lower down (rows 900..950): the square ends just under its chin
-        // and neck (0.3 of its height below, rows to 965).
-        let (x, y, side) = square_window(512, 1024, &[face(0.4, 900.0 / 1024.0, 0.2, 50.0 / 1024.0)]);
-        assert_eq!((x, side), (0, 512));
-        assert_eq!(y, 965 - 512);
+        // A face a little above the middle (rows 400..500): the square on it.
+        assert_eq!(square_window(512, 1024, &[face(0.4, 400.0 / 1024.0, 0.2, 100.0 / 1024.0)]), (0, 450 - 256, 512));
+        // A face near the bottom: the bottom square.
+        assert_eq!(square_window(512, 1024, &[face(0.4, 900.0 / 1024.0, 0.2, 50.0 / 1024.0)]), (0, 512, 512));
         // Landscape: a face at the right edge.
         assert_eq!(square_window(1024, 512, &[face(0.9, 0.3, 0.1, 0.2)]), (512, 0, 512));
     }
 
-    /// Several people: the square holds them all when it can, and is on the
-    /// middle of the span they take when it cannot.
+    /// 3f18e2f93c968b8ef094dc0e5bbd42d6.png: 2976 × 4175, a face at rows
+    /// 449..839. There is no room to put it in the middle, so the square is
+    /// rows 0..2976 (the picture's upper part), brought down to 256.
     #[test]
-    fn several_faces_are_held_together_or_centred_as_a_group() {
-        // Two faces 100..200 and 500..560 of 1024 rows fit in 512 rows.
-        let both = [face(0.1, 100.0 / 1024.0, 0.2, 100.0 / 1024.0), face(0.5, 500.0 / 1024.0, 0.2, 60.0 / 1024.0)];
-        let (_, y, side) = square_window(512, 1024, &both);
-        assert!(y <= 100 && y + side >= 560, "{y}");
-        // Faces at both ends of 1024 rows cannot share 512: the middle of their span.
-        let apart = [face(0.1, 0.0, 0.2, 0.05), face(0.1, 0.95, 0.2, 0.05)];
-        assert_eq!(square_window(512, 1024, &apart), (0, 256, 512));
+    fn a_face_near_the_top_gets_the_top_square() {
+        let near_top = face(0.537, 449.0 / 4175.0, 0.11, 390.0 / 4175.0);
+        assert_eq!(square_window(2976, 4175, &[near_top]), (0, 0, 2976));
     }
 
-    /// The head above a face is held too: a face whose box starts 150 rows above
-    /// the middle square is shown with 0.6 of its height above it (the hair),
-    /// not with the square's edge on its brows (3f18e2f93c968b8ef094dc0e5bbd42d6.png).
+    /// Several people: the middle of the span they take together.
     #[test]
-    fn the_head_above_a_face_is_held() {
-        // 2976 × 4175, a face at rows 449..839: the middle square starts at 599.
-        let box_ = face(0.537, 449.0 / 4175.0, 0.11, 390.0 / 4175.0);
-        let (_, y, side) = square_window(2976, 4175, &[box_]);
-        assert_eq!(side, 2976);
-        // 0.6 of the face's 390 rows above it, floored to the row that holds them.
-        assert!((449 - 235..=449 - 234).contains(&y), "{y}");
+    fn several_faces_are_centred_as_a_group() {
+        // Faces at rows 100..200 and 500..560: their middle is row 330.
+        let both = [face(0.1, 100.0 / 1024.0, 0.2, 100.0 / 1024.0), face(0.5, 500.0 / 1024.0, 0.2, 60.0 / 1024.0)];
+        assert_eq!(square_window(512, 1024, &both), (0, 330 - 256, 512));
+        // Faces at both ends of 1024 rows: their middle is the picture's.
+        let apart = [face(0.1, 0.0, 0.2, 0.05), face(0.1, 0.95, 0.2, 0.05)];
+        assert_eq!(square_window(512, 1024, &apart), (0, 256, 512));
     }
 
     /// A box the analysis gave that is not a number moves nothing.
