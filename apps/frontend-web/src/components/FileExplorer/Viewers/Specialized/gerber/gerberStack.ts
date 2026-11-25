@@ -377,11 +377,13 @@ const segmentData = (seg: PathSegment): string =>
  * once, so a short real edge cannot be swallowed by a longer gap elsewhere.
  * Every chain that comes round to its start is a loop; whatever is still open
  * after that (a dimension line, a stray stroke) is left out, because the clip
- * would only close it into something that is not board. The gap between two
+ * would only close it into something that is not board - unless it reaches
+ * outside the loops, when it is the edge itself that would not join. The gap between two
  * pieces is bridged with a straight line; nothing already drawn is moved.
  *
  * Null when every subpath already closes on itself (the outline is fine and
- * stays byte for byte what the library made) and when no loop can be formed.
+ * stays byte for byte what the library made), when no loop can be formed, and
+ * when a piece left open lies outside the loops.
  */
 export const closeOutlineLoops = (d: string, tolerance: number): string | null => {
     const paths = parseOutlinePath(d);
@@ -435,7 +437,18 @@ export const closeOutlineLoops = (d: string, tolerance: number): string | null =
         });
         loops.push(`${d2} Z`);
     }
-    return loops.length ? loops.join(' ') : null;
+    if (!loops.length) return null;
+
+    // A piece left open that reaches outside every loop is part of the edge
+    // that could not be joined, not a stray stroke inside the board. Clipping
+    // to the loops alone would then keep a cutout and throw the board away,
+    // so the outline is left as the library drew it.
+    const kept = paths.filter((_, k) => used[k]).flatMap((p) => [p.start, ...p.segs.map((s) => s.to)]);
+    const [x0, x1] = [Math.min(...kept.map((p) => p[0])) - tolerance, Math.max(...kept.map((p) => p[0])) + tolerance];
+    const [y0, y1] = [Math.min(...kept.map((p) => p[1])) - tolerance, Math.max(...kept.map((p) => p[1])) + tolerance];
+    const outside = paths.some((p, k) => !used[k]
+        && [p.start, ...p.segs.map((s) => s.to)].some(([x, y]) => x < x0 || x > x1 || y < y0 || y > y1));
+    return outside ? null : loops.join(' ');
 };
 
 /**

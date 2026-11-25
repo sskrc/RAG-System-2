@@ -53,4 +53,5 @@ pcb-stackup と gerber-to-svg は、根の `<svg>` に `fill-rule="evenodd" clip
 
 ## 他の基板
 
-手元の 4 枚 (KiCad 3 枚、EasyEDA Pro 1 枚: DENKEN-EC の `gerber.zip` 2 つ・`Gerber_PCB1_2026-10-06.zip`、`e2e/samples/vwc/board-gerbers.zip`) は、外形の部分パスがどれも自分で閉じていて、この崩れは起きない。
+手元の他の 3 枚 (KiCad の `gerber.zip`・`e2e/samples/vwc/board-gerbers.zip`、EasyEDA Pro の `Gerber_PCB1_2026-10-06.zip`) は、外形の部分パスがどれも自分で閉じていて、この崩れは起きない。
+ただし根の属性が落ちている影響は全部の基板にあり、線の端が四角く切れていた (PCB1 の 7 セグのシルクが目立つ)。

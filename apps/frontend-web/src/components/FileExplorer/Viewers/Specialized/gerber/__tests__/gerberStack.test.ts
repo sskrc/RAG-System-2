@@ -379,9 +379,16 @@ describe('closeOutlineLoops', () => {
     });
 
     it('drops a piece that never closes, rather than letting the clip close it', () => {
-        const d = closeOutlineLoops('M 0 0 10 0 10 10 M 10 10 0 10 0 0 M 50 50 60 60', 1)!;
+        // A stroke inside the board, such as a dimension line.
+        const d = closeOutlineLoops('M 0 0 100 0 100 100 M 100 100 0 100 0 0 M 50 50 60 60', 1)!;
         expect(loopsOf(d)).toHaveLength(1);
         expect(d).not.toContain('50 50');
+    });
+
+    it('gives up when the edge itself will not close, rather than keep only a cutout', () => {
+        // A 100 x 100 edge with a 5-unit gap (tolerance 1) and a closed cutout inside it.
+        const d = 'M 0 0 100 0 100 100 0 100 0 5 M 40 40 60 40 60 60 40 40';
+        expect(closeOutlineLoops(d, 1)).toBeNull();
     });
 
     it('returns null when nothing can be closed', () => {
