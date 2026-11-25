@@ -73,6 +73,17 @@ describe('folding runs of plain lines', () => {
         expect(kinds(entries)).toEqual(['run(4)', 'call:7', 'item:8']);
     });
 
+    // chat-large-tool-files-2026-11-25.md: the line that says a made file did not
+    // come into the conversation stays in sight, after the call that made it.
+    it('never folds the line of the files the turn took in, or could not', () => {
+        const entries = foldRuns(callEntries([
+            ...plainRun,
+            start('list_files', 'c3'), result('list_files', 'c3'),
+            failure('files', 'files-lost-t1', 'download.webm を置けませんでした'),
+        ]), false, pictures);
+        expect(kinds(entries)).toEqual(['run(5)', 'call:8']);
+    });
+
     it('does not fold fewer than two calls, or fewer than three lines', () => {
         expect(kinds(foldRuns(callEntries([thinking('一'), thinking('二'), thinking('三')]), false, pictures))).toEqual(['item:0', 'item:1', 'item:2']);
         expect(kinds(foldRuns(callEntries([thinking('一'), result('list_files', 'c1'), thinking('二')]), false, pictures))).toEqual(['item:0', 'call:1', 'item:2']);

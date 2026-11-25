@@ -534,6 +534,32 @@ async fn files_go_to_the_engine_and_what_its_tools_made_comes_back() {
     let _ = std::fs::remove_dir_all(&pool);
 }
 
+/// A file a tool made that cannot be taken in (gone from the engine's store, or
+/// no room on the disk) is said on the screen, and kept in the answer's trace:
+/// the tool told the model it is on the screen (chat-large-tool-files-2026-11-25.md).
+#[tokio::test]
+async fn a_made_file_that_does_not_come_is_said_on_the_screen() {
+    let (line, state, session) = fresh().await;
+    line.plan(vec![
+        started(),
+        event(
+            "files",
+            json!({"files": [{"id": "file_gone", "object": "file", "bytes": 291352163u64, "created_at": 1, "expires_at": 2, "filename": "download.webm", "purpose": "output", "mime_type": "video/webm", "kind": "video", "sha256": "x"}], "not_kept": []}),
+        ),
+        ended("done", "ダウンロードしました", json!([])),
+    ]);
+
+    let events = run_turn(&state, request(&session, "動画を落として")).await;
+
+    assert!(events.iter().all(|event| !(event["tool"] == "files" && event["type"] == "tool_result")), "nothing came");
+    let said = events.iter().find(|event| event["tool"] == "files" && event["type"] == "tool_error").expect("the screen is told");
+    assert!(said["error"].as_str().unwrap().contains("download.webm"), "{said}");
+    let rows = state.app.ai_chat_store.list_messages(&session).unwrap();
+    assert!(rows[1].attachments.is_empty());
+    let trace = rows[1].tool_trace.as_ref().and_then(Value::as_array).cloned().unwrap_or_default();
+    assert!(trace.iter().any(|entry| entry["type"] == "tool_error" && entry["tool"] == "files"), "kept for a reload");
+}
+
 /// The browser's tools run on the user's tab: the call goes to the screen as `browser_call`, the
 /// tab claims it and answers, and the engine is told the page in the words of data from
 /// outside. A second claim (a reload that replays the stream, another tab) finds it taken.

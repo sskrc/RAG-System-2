@@ -185,7 +185,7 @@ AI_CHAT_SANDBOX_MEMORY_MB|cb|1024|run_code の 1 回の実行が仲立ちに求�
 AI_CHAT_SANDBOX_CONCURRENT|cb|2|run_code を同時に走らせる数 (この機械全体。仲立ちの concurrent と、バックエンドの上限)
 AI_CHAT_SANDBOX_CONCURRENT_PER_USER|cb|1|run_code を同時に走らせる数 (1 人の利用者)
 AI_CHAT_ENGINE_FILES_TOTAL_MB|cb|10240|チャットのターンが一時的に預かるファイル (利用者が渡したもの・ツールが作ったもの) の置き場全体の大きさ (MiB)
-AI_CHAT_ENGINE_FILE_MAX_MB|cb|512|その置き場に置ける 1 ファイルの大きさの上限 (MiB)
+AI_CHAT_ENGINE_FILE_MAX_MB|cb|5120|その置き場に置ける 1 ファイルの大きさの上限 (MiB)
 AI_CHAT_ENGINE_FILES_TTL_SECONDS|cb|86400|その置き場がファイルを預かる秒数。過ぎたものは消える (残したいものは会話のファイルとして写される)
 FS_BROWSER_WISP_PORTS|cb|80 443|チャットのブラウザ (利用者のブラウザで動く) が WISP の口 (/api/fs/ai/browser/wisp/) から行ける TCP のポート。空白かカンマで区切る。口は公開のアドレスにしか繋がない
 FS_BROWSER_WISP_STREAMS_PER_USER|cb|32|1 人の利用者が WISP の口で同時に開ける通信の数。超える通信は断る

@@ -685,7 +685,7 @@ settings! {
     /// The files the turn engine keeps for a conversation's tools: the whole
     /// store (MiB), one file (MiB) and how long a file is kept (seconds).
     ai_chat_engine_files_total_mb: u64 = 10 * 1024, env("AI_CHAT_ENGINE_FILES_TOTAL_MB"), [], check(|value| at_least(*value, 1));
-    ai_chat_engine_file_max_mb: u64 = 512, env("AI_CHAT_ENGINE_FILE_MAX_MB"), [], check(|value| at_least(*value, 1));
+    ai_chat_engine_file_max_mb: u64 = 5 * 1024, env("AI_CHAT_ENGINE_FILE_MAX_MB"), [], check(|value| at_least(*value, 1));
     ai_chat_engine_files_ttl_seconds: u64 = 24 * 60 * 60, env("AI_CHAT_ENGINE_FILES_TTL_SECONDS"), [], check(|value| at_least(*value, 60));
     /// The call mode's full-duplex dialogue (`GET /api/fs/ai/chat/sessions/:id/dialogue`,
     /// voice-call-dialogue-2026-11-21.md): when AI-Router serves the `dialogue` kind (haru-server's

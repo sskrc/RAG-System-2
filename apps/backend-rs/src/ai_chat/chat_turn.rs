@@ -957,8 +957,16 @@ async fn finish(state: &ServerChat, line: &UserLine, uid: u32, tx: &mpsc::Sender
     // The files the chat server's tools made are the conversation's from now on.
     if let (Some(turn), false) = (turn, read.files.is_empty()) {
         let brought = super::chat_turn_files::bring_in(state, line, uid, &turn.record.session_id, &turn.record.assistant_message_id, &read.files).await;
-        if !brought.is_empty() {
-            let shown = json!({"type": "tool_result", "tool": "files", "call_id": format!("files-{}", read.turn_id), "step": 0, "content": "", "generated": brought});
+        if !brought.taken.is_empty() {
+            let shown = json!({"type": "tool_result", "tool": "files", "call_id": format!("files-{}", read.turn_id), "step": 0, "content": "", "generated": brought.taken});
+            ledger.trace.push(shown.clone());
+            let _ = tx.send(shown).await;
+        }
+        // The tool told the model the file is on the screen: one that did not
+        // come is said on the screen, where the user looks for it.
+        if !brought.lost.is_empty() {
+            let error = format!("ツールが作ったファイルを会話に取り込めませんでした。\n{}", brought.lost.join("\n"));
+            let shown = json!({"type": "tool_error", "tool": "files", "label": "会話のファイル", "call_id": format!("files-lost-{}", read.turn_id), "step": 0, "content": error, "error": error, "retryable": false});
             ledger.trace.push(shown.clone());
             let _ = tx.send(shown).await;
         }

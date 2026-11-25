@@ -66,7 +66,7 @@ impl FilesConfig {
 
     /// The defaults, for a store in `dir`.
     pub fn in_dir(dir: PathBuf) -> Self {
-        Self { dir, total_mb: 10 * 1024, max_file_mb: 512, files_per_token: 10_000, uploads_per_token: 4, spool_mb: None, upload_idle_seconds: 60, sweep_seconds: 60 }
+        Self { dir, total_mb: 10 * 1024, max_file_mb: 5 * 1024, files_per_token: 10_000, uploads_per_token: 4, spool_mb: None, upload_idle_seconds: 60, sweep_seconds: 60 }
     }
 }
 

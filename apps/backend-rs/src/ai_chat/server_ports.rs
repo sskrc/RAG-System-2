@@ -82,33 +82,10 @@ impl ChatFiles for PoolChatFiles {
         super::uploads::staged_upload(&self.storage, uid, id)
     }
 
-    /// Into every pool that has a directory for the session. Under the
-    /// free-space floor like every write of a user's bytes (SE-58): a pool's
-    /// disk is measured where this lands, and an attachment the disk has no
-    /// room for is not written.
+    /// Into every pool that has a directory for the session, under the floor
+    /// (`PoolChatFiles::place`).
     async fn write_bytes(&self, session_id: &str, id: &str, bytes: &[u8]) -> bool {
-        let mut written = false;
-        for path in self.storage.ai_chat_attachment_paths(session_id, id) {
-            if let Some(parent) = path.parent() {
-                let mut floor = match DiskFloor::enter_at(parent.to_path_buf(), bytes.len() as u64) {
-                    Ok(floor) => floor,
-                    Err(reason) => {
-                        tracing::warn!(?path, %reason, "AI chat: an attachment was not written");
-                        continue;
-                    }
-                };
-                if floor.wrote(bytes.len() as u64).is_err() || fs::create_dir_all(parent).await.is_err() {
-                    continue;
-                }
-            }
-            match fs::write(&path, bytes).await {
-                Ok(()) => written = true,
-                Err(error) => {
-                    tracing::warn!(?path, %error, "AI chat: writing an attachment failed");
-                }
-            }
-        }
-        written
+        self.place(session_id, id, bytes.len() as u64, |path| async move { fs::write(&path, bytes).await.map(|()| bytes.len() as u64) }).await
     }
 
     fn append(&self, message_id: &str, id: Option<&str>, kind: &str, name: &str, mime: &str, size: i64) -> Result<String, String> {
@@ -117,6 +94,52 @@ impl ChatFiles for PoolChatFiles {
             None => self.store.append_attachment(message_id, kind, name, mime, size),
         }
         .map_err(|error| error.to_string())
+    }
+}
+
+impl PoolChatFiles {
+    /// [`ChatFiles::write_bytes`] for bytes that lie in a file at `source`, `bytes`
+    /// long: copied file to file, never read into memory, so a tool's file of any
+    /// size the engine kept comes in (a long video a download made;
+    /// chat-large-tool-files-2026-11-25.md).
+    pub(super) async fn copy_in(&self, session_id: &str, id: &str, source: &Path, bytes: u64) -> bool {
+        self.place(session_id, id, bytes, |path| async move { fs::copy(source, &path).await }).await
+    }
+
+    /// Writes a file of `size` bytes with `write` into every pool that has a
+    /// directory for the session. Under the free-space floor like every write
+    /// of a user's bytes (SE-58): a pool's disk is measured where this lands,
+    /// and an attachment the disk has no room for is not written. A write that
+    /// fails or comes out of another size leaves nothing behind.
+    async fn place<F, Fut>(&self, session_id: &str, id: &str, size: u64, write: F) -> bool
+    where
+        F: Fn(PathBuf) -> Fut,
+        Fut: std::future::Future<Output = std::io::Result<u64>>,
+    {
+        let mut written = false;
+        for path in self.storage.ai_chat_attachment_paths(session_id, id) {
+            let Some(parent) = path.parent() else { continue };
+            // Held while the bytes are written.
+            let mut floor = match DiskFloor::enter_at(parent.to_path_buf(), size) {
+                Ok(floor) => floor,
+                Err(reason) => {
+                    tracing::warn!(?path, %reason, "AI chat: an attachment was not written");
+                    continue;
+                }
+            };
+            if floor.wrote(size).is_err() || fs::create_dir_all(parent).await.is_err() {
+                continue;
+            }
+            match write(path.clone()).await {
+                Ok(wrote) if wrote == size => written = true,
+                outcome => {
+                    tracing::warn!(?path, ?outcome, size, "AI chat: writing an attachment failed");
+                    let _ = fs::remove_file(&path).await;
+                }
+            }
+            drop(floor);
+        }
+        written
     }
 }
 

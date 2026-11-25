@@ -116,6 +116,10 @@ export const isPlainLine = (entry: TimelineEntry, pictures: ChatPictures, tools:
     const { trace } = entry;
     if (entry.kind === 'item') return trace.type === 'thinking' && Boolean(trace.content?.trim());
     if (trace.type === 'tool_start' || toolInfo(trace.tool, tools)?.job) return false;
+    // The turn's taking in of the files its tools made (`files`): its files, or
+    // why one did not come, which the tool had said was on the screen
+    // (chat-large-tool-files-2026-11-25.md).
+    if (trace.tool === 'files') return false;
     const operation = operationStatus(trace);
     const jobs = drawn.jobs !== false && Boolean(trace.jobs?.length);
     return !(trace.figures?.length || drawnSearchImages(trace, pictures).length > 0 || jobs || trace.simulation || browserScreenOfTrace(trace)?.screenshot_id

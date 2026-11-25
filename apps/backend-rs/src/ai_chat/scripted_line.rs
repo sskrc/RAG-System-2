@@ -16,7 +16,7 @@ use ai_harness::HostToolOutcome;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot, Notify};
 
@@ -289,6 +289,15 @@ impl Line for ScriptedLine {
             return Err(Refusal::new("file_too_large").into());
         }
         Ok(bytes)
+    }
+
+    /// The file's bytes, written out where the test's temporary files go (the
+    /// engine's lie in its store).
+    async fn file_path(&self, id: &str) -> Result<(PathBuf, u64)> {
+        let bytes = self.script.lock().files.get(id).cloned().ok_or_else(|| Error::Refused(Refusal::new("file_not_found")))?;
+        let path = std::env::temp_dir().join(format!("scripted-line-{}-{id}", uuid::Uuid::new_v4()));
+        std::fs::write(&path, &bytes).map_err(|error| Error::Unreadable(error.to_string()))?;
+        Ok((path, bytes.len() as u64))
     }
 }
 

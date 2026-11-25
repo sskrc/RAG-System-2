@@ -24,7 +24,7 @@ use ai_harness::HostToolOutcome;
 use futures::{Stream, StreamExt};
 use serde::Serialize;
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use tokio::io::AsyncReadExt;
@@ -361,6 +361,8 @@ pub trait Line: Send + Sync {
     async fn upload_file(&self, name: &str, bytes: &[u8]) -> Result<FileRecord>;
     /// The bytes of a file of this conversation, up to `max_bytes`.
     async fn file_content(&self, id: &str, max_bytes: usize) -> Result<Vec<u8>>;
+    /// Where the bytes of a file of this conversation lie, and how many there are.
+    async fn file_path(&self, id: &str) -> Result<(PathBuf, u64)>;
 }
 
 /// The engine as one user of one conversation asks it.
@@ -439,6 +441,13 @@ impl ChatLine {
     /// an error: the caller names what it will keep in memory).
     pub async fn file_content(&self, id: &str, max_bytes: usize) -> Result<Vec<u8>> {
         self.0.file_content(id, max_bytes).await
+    }
+
+    /// Where the bytes of a file of this conversation lie, and how many there
+    /// are: for a copy made file to file, of a file too large to hold in memory.
+    /// The place is the engine's: it is read, never written, moved or linked.
+    pub async fn file_path(&self, id: &str) -> Result<(PathBuf, u64)> {
+        self.0.file_path(id).await
     }
 }
 
@@ -556,6 +565,12 @@ impl Line for EngineLine {
         let id = id.strip_prefix(ai_host_contract::chat_files::PREFIX).unwrap_or(id);
         let (_, bytes) = self.engine.files.read_in(&self.holder(), id, max_bytes as u64).await?;
         Ok(bytes)
+    }
+
+    async fn file_path(&self, id: &str) -> Result<(PathBuf, u64)> {
+        let id = id.strip_prefix(ai_host_contract::chat_files::PREFIX).unwrap_or(id);
+        let record = self.engine.files.get_in(&self.holder(), id).ok_or(FileError::NotFound)?;
+        Ok((self.engine.files.path_of(&record), record.bytes))
     }
 }
 

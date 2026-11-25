@@ -478,7 +478,7 @@
 #AI_CHAT_ENGINE_FILES_TOTAL_MB = "10240"
 
 ## その置き場に置ける 1 ファイルの大きさの上限 (MiB)
-#AI_CHAT_ENGINE_FILE_MAX_MB = "512"
+#AI_CHAT_ENGINE_FILE_MAX_MB = "5120"
 
 ## その置き場がファイルを預かる秒数。過ぎたものは消える (残したいものは会話のファイルとして写される)
 #AI_CHAT_ENGINE_FILES_TTL_SECONDS = "86400"

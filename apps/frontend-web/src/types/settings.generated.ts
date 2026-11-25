@@ -487,7 +487,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_sandbox_concurrent": 2,
   "ai_chat_sandbox_concurrent_per_user": 1,
   "ai_chat_engine_files_total_mb": 10240,
-  "ai_chat_engine_file_max_mb": 512,
+  "ai_chat_engine_file_max_mb": 5120,
   "ai_chat_engine_files_ttl_seconds": 86400,
   "ai_chat_dialogue_enabled": true,
   "ai_chat_dialogue_persona": "あなたは親しみやすく、聞き上手な話し相手です。相手の話に相づちを打ちながら、短く自然な言葉で答えます。",

@@ -24,10 +24,6 @@
 use super::*;
 use super::turns::engine::{ChatLine as UserLine, Error as ChatError};
 
-/// The most one file the chat server made is taken in at: it is read into
-/// memory to be written under the floor of the disk (`ChatFiles::write_bytes`).
-const MAX_BROUGHT_BYTES: usize = 256 * 1024 * 1024;
-
 /// How many files one call of `copy_to_chat` hands over.
 pub(super) const MAX_HANDED_FILES: usize = 8;
 
@@ -164,42 +160,55 @@ fn generated_of(id: &str, name: &str, mime: &str, kind: &str, size: usize) -> Va
     json!({"id": id, "name": name, "mime": mime, "kind": kind, "size": size})
 }
 
-/// Takes the files the chat server's tools made into the conversation: their
-/// bytes from the chat server (as the user's), written under their ids, and a
-/// row on `message_id` for each. The files taken, as the screen draws them; one
-/// that could not be taken is left out (the chat server keeps it until its
-/// period ends), and one the conversation holds already is not taken twice.
-pub(super) async fn bring_in(state: &ServerChat, line: &UserLine, uid: u32, session_id: &str, message_id: &str, files: &[Value]) -> Vec<Value> {
-    let mut brought = Vec::new();
+/// What came of taking in the files the chat server's tools made: the ones
+/// taken, as the screen draws them, and why each other one was not, in the
+/// words the screen shows.
+pub(super) struct Brought {
+    pub taken: Vec<Value>,
+    pub lost: Vec<String>,
+}
+
+/// Takes the files the chat server's tools made into the conversation: each
+/// copied file to file from the engine's store (as the user's; never read into
+/// memory, so a long video comes in as a picture does:
+/// chat-large-tool-files-2026-11-25.md), under an id of ours, and a row on
+/// `message_id` for each. One the conversation holds already is not taken
+/// twice. One that cannot be taken is said in `lost` (the chat server keeps it
+/// until its period ends): the tool told the model it is on the screen.
+pub(super) async fn bring_in(state: &ServerChat, line: &UserLine, uid: u32, session_id: &str, message_id: &str, files: &[Value]) -> Brought {
+    let mut brought = Brought { taken: Vec::new(), lost: Vec::new() };
     for file in files {
         let Some(id) = file.get("id").and_then(Value::as_str) else { continue };
         if matches!(state.chat_files.find_in(uid, Some(session_id), id), Ok(Some(_))) {
             continue;
         }
         let text = |key: &str| file.get(key).and_then(Value::as_str).unwrap_or_default();
-        let bytes = match line.file_content(id, MAX_BROUGHT_BYTES).await {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                tracing::warn!(%error, id, "AI chat: a file the chat server made could not be taken in");
-                continue;
-            }
-        };
         let name = if text("filename").is_empty() { id } else { text("filename") };
         let mime = if text("mime_type").is_empty() { "application/octet-stream" } else { text("mime_type") };
         let kind = if text("kind") == "image" { "image" } else { "document" };
+        let (source, bytes) = match line.file_path(id).await {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::warn!(%error, id, "AI chat: a file the chat server made could not be taken in");
+                brought.lost.push(format!("{name} は、もう見つかりません。"));
+                continue;
+            }
+        };
         let ours = Uuid::new_v4().to_string();
-        if !state.chat_files.write_bytes(session_id, &ours, &bytes).await {
-            tracing::warn!(id, "AI chat: a file the chat server made went nowhere");
+        if !state.chat_files.copy_in(session_id, &ours, &source, bytes).await {
+            tracing::warn!(id, bytes, "AI chat: a file the chat server made went nowhere");
+            brought.lost.push(format!("{name} ({:.0} MB) を置けませんでした。ディスクの空きが足りない可能性があります。", bytes as f64 / 1e6));
             continue;
         }
-        if let Err(error) = state.chat_files.append(message_id, Some(&ours), kind, name, mime, bytes.len() as i64) {
+        if let Err(error) = state.chat_files.append(message_id, Some(&ours), kind, name, mime, bytes as i64) {
             tracing::warn!(%error, id, "AI chat: recording a file the chat server made failed");
+            brought.lost.push(format!("{name} を会話に記録できませんでした。"));
             continue;
         }
         if let Err(error) = state.app.ai_chat_store.set_server_file(&ours, id) {
             tracing::warn!(%error, id, "AI chat: recording the chat server's id of a file failed");
         }
-        brought.push(generated_of(&ours, name, mime, kind, bytes.len()));
+        brought.taken.push(generated_of(&ours, name, mime, kind, bytes as usize));
     }
     brought
 }
