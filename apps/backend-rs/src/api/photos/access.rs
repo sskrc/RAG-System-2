@@ -121,9 +121,12 @@ fn asset_response(shared: Option<&SharedGallery>, mut asset: PhotoAsset) -> supe
         asset.virtual_path = format!("/{}", inside.trim_start_matches('/'));
     }
     let version = asset.derivative_updated_at.unwrap_or(0);
+    // The square thumbnail is cut again around the faces once they are known
+    // (thumbnail-square-faces-2026-11-24.md), with the analysis and before its event.
+    let thumbnail_version = version.max(asset.last_indexed_at.unwrap_or(0));
     let photos = photos_root(shared);
     super::PhotoAssetResponse {
-        thumbnail_url: format!("{}?v={version}", file_url(shared, &asset.file_uuid, "thumbnail")),
+        thumbnail_url: format!("{}?v={thumbnail_version}", file_url(shared, &asset.file_uuid, "thumbnail")),
         content_url: file_url(shared, &asset.file_uuid, ""),
         preview_url: format!("{photos}/assets/{}/preview?v={version}", asset.id),
         high_quality_url: super::is_heic_asset(&asset)

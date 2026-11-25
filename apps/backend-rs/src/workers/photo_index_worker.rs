@@ -291,7 +291,7 @@ async fn apply_index_result(
     }
     generate_face_thumbnails(&photo_store, storage, files, &summary.asset).await;
     if faces_replaced {
-        square_thumbnail_around_faces(&photo_store, storage, files, &summary.asset).await;
+        square_thumbnail_around_faces(&photo_store, storage, files, event_tx, &summary.asset).await;
     }
 
     crate::common::event::send_photo_event(event_tx, summary.asset.changed(crate::common::event::AssetChange::Analysed));
@@ -323,6 +323,7 @@ async fn square_thumbnail_around_faces(
     photo_store: &PhotoStore,
     storage: &Storage,
     files: &FileOps,
+    event_tx: &broadcast::Sender<FsEvent>,
     asset: &crate::stores::photo_store::PhotoAsset,
 ) {
     let uuid = asset.file_uuid.as_str();
@@ -340,8 +341,17 @@ async fn square_thumbnail_around_faces(
     let Some(square) = crate::common::thumbnail_maker::generate_square_thumbnail(&read_path, &ext, faces).await else {
         return;
     };
-    if let Err(error) = crate::workers::thumbnail_worker::write_thumbnail(&paths, &square, &ext, uuid).await {
-        tracing::warn!(uuid, %error, "photo index worker: the square thumbnail around the faces was not written");
+    match crate::workers::thumbnail_worker::write_thumbnail(&paths, &square, &ext, uuid).await {
+        // The listings ask for it again, as for a thumbnail the worker made
+        // (`useLiveInodeSync` bumps the URL's nonce): the URL is the same, and a
+        // page that drew the middle square a moment ago kept it.
+        Ok(true) => {
+            if let Ok(inode) = files.inode(asset.ino) {
+                let _ = event_tx.send(FsEvent::AttributesChanged { ino: inode.id, parent_ino: inode.parent_id });
+            }
+        }
+        Ok(false) => {}
+        Err(error) => tracing::warn!(uuid, %error, "photo index worker: the square thumbnail around the faces was not written"),
     }
 }
 
