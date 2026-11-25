@@ -257,6 +257,212 @@ export const overlayTransform = (
 };
 
 /* ------------------------------------------------------------------ *
+ * Board outline: closing the loops the clip needs
+ * ------------------------------------------------------------------ */
+
+/**
+ * How far apart two loose ends of the outline may be and still be one
+ * corner, in millimetres.
+ *
+ * EasyEDA Pro writes the edge as lines and arcs in no particular order or
+ * direction, and the ends it writes do not meet: the Piano board has gaps of
+ * up to 0.0125 mm, and one edge runs 0.178 mm past the start of the arc that
+ * follows it. A real feature of the outline can be shorter than that (the
+ * same board's cutout has a 0.151 mm chamfer), which is why only loose ENDS
+ * are joined and never the corners in between.
+ */
+export const OUTLINE_GAP_MM = 0.3;
+
+type Point = readonly [number, number];
+
+type PathSegment =
+    | { kind: 'L'; to: Point }
+    | { kind: 'A'; rx: number; ry: number; rot: number; large: number; sweep: number; to: Point };
+
+interface OpenPath {
+    start: Point;
+    segs: PathSegment[];
+}
+
+const endOf = (p: OpenPath): Point => (p.segs.length ? p.segs[p.segs.length - 1].to : p.start);
+
+const distance = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+/**
+ * The subpaths of the `d` gerber-to-svg writes: absolute `M`, `L`, `A` and
+ * `Z`, with the SVG rule that more numbers after a command repeat it (after
+ * `M`, as `L`). Anything else - a relative or curve command - returns null,
+ * and the outline is then left as the library drew it.
+ */
+export const parseOutlinePath = (d: string): OpenPath[] | null => {
+    const tokens = d.match(/[A-Za-z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) ?? [];
+    const paths: OpenPath[] = [];
+    let current: OpenPath | null = null;
+    let cmd = '';
+    let i = 0;
+    const num = () => {
+        const n = Number(tokens[i++]);
+        return Number.isFinite(n) ? n : NaN;
+    };
+    const point = (): Point => [num(), num()];
+    while (i < tokens.length) {
+        if (/^[A-Za-z]$/.test(tokens[i])) {
+            cmd = tokens[i++];
+            if (cmd === 'Z') {
+                if (current) {
+                    if (distance(endOf(current), current.start) > 0) {
+                        current.segs.push({ kind: 'L', to: current.start });
+                    }
+                    const start: Point = current.start;
+                    current = { start, segs: [] };
+                    paths.push(current);
+                }
+                continue;
+            }
+            if (cmd !== 'M' && cmd !== 'L' && cmd !== 'A') return null;
+        }
+        if (cmd === 'M') {
+            current = { start: point(), segs: [] };
+            paths.push(current);
+            cmd = 'L';
+        } else if (cmd === 'L') {
+            if (!current) return null;
+            current.segs.push({ kind: 'L', to: point() });
+        } else if (cmd === 'A') {
+            if (!current) return null;
+            const [rx, ry, rot, large, sweep] = [num(), num(), num(), num(), num()];
+            current.segs.push({ kind: 'A', rx, ry, rot, large, sweep, to: point() });
+        } else {
+            return null;
+        }
+        if (!current) return null;
+        const last = current.segs.length ? current.segs[current.segs.length - 1].to : current.start;
+        if (last.some(Number.isNaN)) return null;
+    }
+    return paths.filter((p) => p.segs.length > 0);
+};
+
+/** The same path walked from its end. An arc keeps its size and turns the other way. */
+const reversePath = (p: OpenPath): OpenPath => {
+    const segs: PathSegment[] = [];
+    for (let k = p.segs.length - 1; k >= 0; k -= 1) {
+        const from = k === 0 ? p.start : p.segs[k - 1].to;
+        const seg = p.segs[k];
+        segs.push(seg.kind === 'L' ? { kind: 'L', to: from } : { ...seg, sweep: seg.sweep ? 0 : 1, to: from });
+    }
+    return { start: endOf(p), segs };
+};
+
+const fmt = (p: Point) => `${p[0]} ${p[1]}`;
+
+const segmentData = (seg: PathSegment): string =>
+    seg.kind === 'L'
+        ? `L ${fmt(seg.to)}`
+        : `A ${seg.rx} ${seg.ry} ${seg.rot} ${seg.large} ${seg.sweep} ${fmt(seg.to)}`;
+
+/**
+ * The outline's subpaths joined end to end into closed loops, as a `d`, or
+ * null when there is nothing to fix.
+ *
+ * The outline is the board's clip, and SVG fills - and clips - each open
+ * subpath as if it were closed by a straight line back to its own start.
+ * When the edge comes as loose pieces (EasyEDA Pro), every piece closes on
+ * itself: a long arc becomes a lens, a pair of lines a triangle, and under the
+ * even-odd rule they cancel out most of the board while the cutouts come out
+ * solid. gerber-plotter is meant to join them (`plotAsOutline`), but it snaps
+ * every corner rather than just the loose ends, and the threshold it is given
+ * in millimetres is divided by 25.4 for a millimetre file.
+ *
+ * Ends are paired closest first across the whole outline, each end at most
+ * once, so a short real edge cannot be swallowed by a longer gap elsewhere.
+ * Every chain that comes round to its start is a loop; whatever is still open
+ * after that (a dimension line, a stray stroke) is left out, because the clip
+ * would only close it into something that is not board. The gap between two
+ * pieces is bridged with a straight line; nothing already drawn is moved.
+ *
+ * Null when every subpath already closes on itself (the outline is fine and
+ * stays byte for byte what the library made) and when no loop can be formed.
+ */
+export const closeOutlineLoops = (d: string, tolerance: number): string | null => {
+    const paths = parseOutlinePath(d);
+    if (!paths || paths.length === 0) return null;
+    if (paths.every((p) => distance(p.start, endOf(p)) <= tolerance)) return null;
+
+    // Endpoint 2k is path k's start, 2k+1 its end.
+    const ends: Point[] = paths.flatMap((p) => [p.start, endOf(p)]);
+    const pairs: [number, number, number][] = [];
+    for (let a = 0; a < ends.length; a += 1) {
+        for (let b = a + 1; b < ends.length; b += 1) {
+            const gap = distance(ends[a], ends[b]);
+            if (gap <= tolerance) pairs.push([gap, a, b]);
+        }
+    }
+    pairs.sort((x, y) => x[0] - y[0]);
+    const mate = new Int32Array(ends.length).fill(-1);
+    for (const [, a, b] of pairs) {
+        if (mate[a] === -1 && mate[b] === -1) {
+            mate[a] = b;
+            mate[b] = a;
+        }
+    }
+
+    const used = new Uint8Array(paths.length);
+    const loops: string[] = [];
+    for (let first = 0; first < paths.length; first += 1) {
+        if (used[first]) continue;
+        // Walk forward from `first`'s start until the chain returns to it or runs out.
+        const order: OpenPath[] = [];
+        const members: number[] = [];
+        let entry = 2 * first;
+        let closed = false;
+        for (;;) {
+            const k = entry >> 1;
+            const forward = (entry & 1) === 0;
+            order.push(forward ? paths[k] : reversePath(paths[k]));
+            members.push(k);
+            const next = mate[entry ^ 1];
+            if (next === -1) break;
+            if (next === 2 * first) { closed = true; break; }
+            if (members.includes(next >> 1)) break;
+            entry = next;
+        }
+        if (!closed) continue;
+        for (const k of members) used[k] = 1;
+        let d2 = `M ${fmt(order[0].start)}`;
+        order.forEach((p, n) => {
+            if (n > 0 && distance(endOf(order[n - 1]), p.start) > 0) d2 += ` L ${fmt(p.start)}`;
+            for (const seg of p.segs) d2 += ` ${segmentData(seg)}`;
+        });
+        loops.push(`${d2} Z`);
+    }
+    return loops.length ? loops.join(' ') : null;
+};
+
+/**
+ * The outline converter's `layer` with its paths replaced by closed loops,
+ * or null when it needs nothing (see `closeOutlineLoops`).
+ *
+ * Only the board's clip should get this. The layer overlay keeps drawing the
+ * outline as the file has it, open ends and all.
+ */
+export const closeOutlineLayer = (converter: ConverterLike): unknown[] | null => {
+    if (!converter.units) return null;
+    const pathRe = /^<path\b[^>]*?\sd="([^"]*)"/;
+    const ds: string[] = [];
+    const rest: unknown[] = [];
+    for (const node of converter.layer) {
+        const m = typeof node === 'string' ? pathRe.exec(node) : null;
+        if (m) ds.push(m[1]); else rest.push(node);
+    }
+    if (ds.length === 0) return null;
+    // The path is in 1000x the layer's own unit.
+    const tolerance = OUTLINE_GAP_MM * 1000 * unitScale(converter.units, 'mm');
+    const closed = closeOutlineLoops(ds.join(' '), tolerance);
+    if (!closed) return null;
+    return [...rest, `<path d="${closed}" fill="none"/>`];
+};
+
+/* ------------------------------------------------------------------ *
  * What is worth drawing, and in what order
  * ------------------------------------------------------------------ */
 

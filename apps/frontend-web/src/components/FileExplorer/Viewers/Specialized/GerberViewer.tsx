@@ -15,6 +15,7 @@ import {
     type GerberUnits,
     DEFAULT_HIDDEN_ROLES,
     canRenderBoard,
+    closeOutlineLayer,
     colorSilkscreenRole,
     isEncryptedColorLayer,
     isIgnoredEntry,
@@ -71,6 +72,25 @@ const STACKUP_ID = 'pcbv';
 const PARSE_TIMEOUT_MS = 30_000;
 
 const baseName = (entryPath: string) => entryPath.split('/').pop() ?? entryPath;
+
+/**
+ * What gerber-to-svg and pcb-stackup put on the root `<svg>` that `innerSvg`
+ * strips, given back on the `<svg>` the geometry is re-parented into.
+ *
+ * They are not cosmetic. The board is clipped to its outline and a cutout is
+ * a loop inside that outline, which only comes out as a hole under the
+ * even-odd clip rule; SVG's default (nonzero) leaves it board whenever the
+ * two loops run the same way round, which is the norm for EasyEDA Pro. The
+ * same goes for a copper region with a hole in it, and a trace without round
+ * caps ends square (gerber-outline-loose-ends-2026-11-25.md).
+ */
+const GERBER_ROOT_ATTRS = {
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    strokeWidth: 0,
+    fillRule: 'evenodd',
+    clipRule: 'evenodd',
+} as const;
 
 /** Strip a generated root `<svg>` so the geometry can be re-parented. */
 const innerSvg = (svg: string): string => svg
@@ -223,8 +243,25 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 ]);
                 if (cancelled) return;
 
-                const box = stackup.top.viewBox;
-                const units = (stackup.top.units || 'mm') as GerberUnits;
+                // The board is clipped to its outline, and an outline that
+                // comes as loose pieces clips away most of the board. When
+                // its ends need joining, stack again on the joined copy: the
+                // converters are reused, so nothing is parsed twice
+                // (gerber-outline-loose-ends-2026-11-25.md).
+                const outline = stackup.layers.find((l) => l.type === 'outline' && isRenderable(l));
+                const closedOutline = outline ? closeOutlineLayer(outline.converter) : null;
+                const board = outline && closedOutline
+                    ? await pcbStackup(
+                        stackup.layers.map((l) => (l === outline
+                            ? { ...l, converter: { ...l.converter, layer: closedOutline } }
+                            : l)),
+                        { id: STACKUP_ID },
+                    )
+                    : stackup;
+                if (cancelled) return;
+
+                const box = board.top.viewBox;
+                const units = (board.top.units || 'mm') as GerberUnits;
 
                 const drawable = stackup.layers.filter(isRenderable);
                 const skipped = stackup.layers
@@ -255,8 +292,8 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 setStack({
                     box,
                     units,
-                    top: stackup.top.svg,
-                    bottom: stackup.bottom.svg,
+                    top: board.top.svg,
+                    bottom: board.bottom.svg,
                     layers,
                     hasBoard,
                     skipped,
@@ -425,7 +462,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
      * only a viewBox defaults to 100% on both axes with no aspect ratio kept,
      * so the board stretches to the shape of the stage.
      */
-    const svgSize = { width: '100%', height: '100%' } as const;
+    const svgSize = { width: '100%', height: '100%', ...GERBER_ROOT_ATTRS } as const;
 
     return (
         <div className="vw-shell vw-shell--row">

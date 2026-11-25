@@ -4,6 +4,8 @@ import {
     type StackLayerLike,
     DEFAULT_HIDDEN_ROLES,
     canRenderBoard,
+    closeOutlineLayer,
+    closeOutlineLoops,
     colorSilkscreenRole,
     isEncryptedColorLayer,
     isIgnoredEntry,
@@ -13,6 +15,7 @@ import {
     looksLikeGerberText,
     needsExcellonSniff,
     overlayTransform,
+    parseOutlinePath,
     sortForOverlay,
     stepRepeatFits,
     unitScale,
@@ -309,5 +312,105 @@ describe('stepRepeatFits (PA-227)', () => {
         });
         // One <use> per copy of the block (the pad itself is one more <use>).
         expect(svg.match(/<use [^>]*_block-/g)).toHaveLength(6);
+    });
+});
+
+/**
+ * The board outline of Piano.zip (EasyEDA Pro v3.2), as gerber-plotter hands
+ * it back: the edge in seven loose pieces with gaps up to 0.0125 mm and one
+ * line that runs 0.178 mm past the arc after it, plus two cutouts that are
+ * already closed. 1000x mm.
+ */
+const PIANO_OUTLINE_D = 'M 59500.47 62915.8 90603.55 41683.08 A 20429.6030539 20429.6030539 0 0 0 99811.54 27449.17 L 99822 26162 99821.64 1908.51 A 1905.0000059 1905.0000059 0 0 0 97916.8 0 M 0 38000.94 0 54736.9 M 1905 0 98094.8 0 M 0 37999.92 0 1905 M -0.03 1904.97 A 1905.0000059 1905.0000059 0 0 1 1908.48 0.13 M 59509.18 62907.42 A 42115.2789688 42115.2789688 0 0 1 1222.12 57832.4 M 1222.81 57826.58 A 5004.840113 5004.840113 0 0 1 -0.76 54749.42 M 18266.01 45150.87 18266.01 42737.9 A 4999.99 4999.99 0 0 0 13266.02 37737.91 4999.99 4999.99 0 0 0 8266.03 42737.9 L 8266 45150.87 18266.01 45150.87 M 18265.98 49595.87 18265.98 47118.32 8372.75 47118.32 8266.03 47225.05 8266.03 49595.87 A 4999.99 4999.99 0 0 0 13266.02 54595.86 4999.97 4999.97 0 0 0 18265.98 49595.87';
+
+/** A d's subpaths, each as the list of points it passes through. */
+const loopsOf = (d: string) => (parseOutlinePath(d) ?? []).map((p) => [p.start, ...p.segs.map((s) => s.to)]);
+
+describe('parseOutlinePath', () => {
+    it('reads the implicit repeats after M and A', () => {
+        const paths = parseOutlinePath('M 0 0 10 0 A 5 5 0 0 1 20 0 5 5 0 0 1 30 0')!;
+        expect(paths).toHaveLength(1);
+        expect(paths[0].segs.map((s) => s.kind)).toEqual(['L', 'A', 'A']);
+        expect(paths[0].segs[2].to).toEqual([30, 0]);
+    });
+
+    it('gives up on commands gerber-to-svg does not write', () => {
+        expect(parseOutlinePath('M 0 0 l 10 0')).toBeNull();
+        expect(parseOutlinePath('M 0 0 C 1 1 2 2 3 3')).toBeNull();
+    });
+});
+
+describe('closeOutlineLoops', () => {
+    it('joins the Piano edge into one loop and keeps both cutouts', () => {
+        const d = closeOutlineLoops(PIANO_OUTLINE_D, 300)!;
+        expect(d).not.toBeNull();
+        const loops = loopsOf(d);
+        expect(loops).toHaveLength(3);
+        expect(d.match(/Z/g)).toHaveLength(3);
+        // Every loop ends where it began (Z draws the last hair of a gap).
+        for (const pts of loops) {
+            const [a, b] = [pts[0], pts[pts.length - 1]];
+            expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeLessThanOrEqual(300);
+        }
+        // The edge loop goes all the way round the board.
+        const edge = loops.find((pts) => pts.length > 10)!;
+        const xs = edge.map((p) => p[0]);
+        const ys = edge.map((p) => p[1]);
+        expect(Math.min(...xs)).toBeLessThan(1);
+        expect(Math.max(...xs)).toBeGreaterThan(99800);
+        expect(Math.min(...ys)).toBeLessThan(1);
+        expect(Math.max(...ys)).toBeGreaterThan(62900);
+        // The 0.151 mm chamfer on the lower cutout is shorter than the
+        // overshoot that had to be bridged, and must survive.
+        expect(d).toContain('8372.75 47118.32 L 8266.03 47225.05');
+    });
+
+    it('leaves an outline that already closes alone', () => {
+        expect(closeOutlineLoops('M 0 0 10 0 10 10 0 10 0 0 M 2 2 4 2 4 4 2 2', 300)).toBeNull();
+    });
+
+    it('turns a piece round, arcs included, to fit it in', () => {
+        // Top edge drawn right to left as an arc, the rest left to right.
+        const d = closeOutlineLoops('M 0 0 100 0 100 100 M 0 100 A 50 50 0 0 1 100 100 M 0 0 0 100', 1)!;
+        expect(d).not.toBeNull();
+        expect(loopsOf(d)).toHaveLength(1);
+        // Walked from (100,100) back to (0,100), the arc turns the other way.
+        expect(d).toContain('A 50 50 0 0 0 0 100');
+    });
+
+    it('drops a piece that never closes, rather than letting the clip close it', () => {
+        const d = closeOutlineLoops('M 0 0 10 0 10 10 M 10 10 0 10 0 0 M 50 50 60 60', 1)!;
+        expect(loopsOf(d)).toHaveLength(1);
+        expect(d).not.toContain('50 50');
+    });
+
+    it('returns null when nothing can be closed', () => {
+        expect(closeOutlineLoops('M 0 0 10 0 M 50 0 60 0', 1)).toBeNull();
+    });
+});
+
+describe('closeOutlineLayer', () => {
+    it('replaces the paths and keeps the other elements', () => {
+        const layer = closeOutlineLayer(converter({
+            layer: ['<use xlink:href="#p"/>', `<path d="${PIANO_OUTLINE_D}" fill="none" stroke-width="254"/>`],
+        }))!;
+        expect(layer).toHaveLength(2);
+        expect(layer[0]).toBe('<use xlink:href="#p"/>');
+        expect(layer[1]).toMatch(/^<path d="M [^"]+ Z" fill="none"\/>$/);
+    });
+
+    it('measures the gap in the layer\'s own unit', () => {
+        // Two halves of a 1 x 1 in square, 0.2 mm (7.87 thou) apart at one
+        // corner: joined in an inch file, and the same numbers in a mm file
+        // are 0.00787 mm - joined too. A 0.5 mm gap in inches is not.
+        const halves = (gap: number) => `<path d="M 0 0 1000 0 1000 1000 M 1000 ${1000 + gap} 0 1000 0 0"/>`;
+        expect(closeOutlineLayer(converter({ units: 'in', layer: [halves(7.87)] }))).not.toBeNull();
+        expect(closeOutlineLayer(converter({ units: 'in', layer: [halves(19.7)] }))).toBeNull();
+        expect(closeOutlineLayer(converter({ units: 'mm', layer: [halves(299)] }))).not.toBeNull();
+        expect(closeOutlineLayer(converter({ units: 'mm', layer: [halves(301)] }))).toBeNull();
+    });
+
+    it('does nothing for a layer that plotted nothing', () => {
+        expect(closeOutlineLayer(converter({ units: '', layer: [] }))).toBeNull();
     });
 });
