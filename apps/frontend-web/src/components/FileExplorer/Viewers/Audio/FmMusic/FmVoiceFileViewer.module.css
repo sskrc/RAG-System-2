@@ -1,4 +1,5 @@
-/* The voice-file viewer's layout (the same as the voice viewer's, FmVoiceViewer.module.css: a module is one component's) and its envelopes. */
+/* The voice-file viewer's layout (the same as the voice viewer's, FmVoiceViewer.module.css: a module is one component's, the narrow screen's column and the scrolling
+   included: fm-voice-viewer-phone-layout-2026-11-25.md) and its envelopes. */
 .body {
   flex: 1 1 auto;
   min-height: 0;
@@ -8,6 +9,7 @@
 .list {
   flex: 0 0 12rem;
   min-height: 0;
+  overflow-y: auto;
   border-right: 1px solid var(--border-color);
 }
 
@@ -26,6 +28,7 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  overflow-y: auto;
 }
 
 .section {
@@ -109,4 +112,16 @@
   stroke-width: 1;
   stroke-dasharray: 3 3;
   vector-effect: non-scaling-stroke;
+}
+
+@media (max-width: 768px) {
+  .body {
+    flex-direction: column;
+  }
+
+  .list {
+    flex: 0 0 9rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-color);
+  }
 }
