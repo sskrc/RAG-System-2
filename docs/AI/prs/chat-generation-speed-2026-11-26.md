@@ -35,8 +35,21 @@
 - `cargo test -p fs`: 1591 件通る。足した試験は `an_answers_speed_is_kept_and_a_continuation_adds_to_it`。`a_turn_is_asked_of_the_engine_and_what_it_hands_back_is_kept` に、`metadata` と行の `generation` を足した。
 - clippy (`fs`・`ai-harness`・`ai-host-contract`、`--all-targets`): 警告なし。
 - 画面: `tsc -p tsconfig.app.json --noEmit` と eslint は通る。`vitest run src/chat` は 117 ファイル・919 件が通る。足した試験は `chatMessageSpeed.test.tsx`、`chatStreamEvents.test.ts` の合算、`chatSessionsApi.test.ts` の読み込み。
-- dev には入れていない。実機の画面では見ていない。
+- 2026-11-26 に dev に入れた (下)。実際のターンで出る数字は、まだ見ていない。
 
 ## 入れるときの注意
 
 `metadata.sql` に列を足したので、既存の DB (dev・demo) は今の形と合わず、新しいバイナリが開くのを拒む。入れるときは、DB を消すか、`ai_chat_messages` を組み直す (前に使った使い捨ての align の手順) 必要がある。
+
+## dev に入れた (2026-11-26)
+
+- `50f54453` を `git archive` で dev の `clean-src` に置き、`vendor/` も一緒に送った。そこで `cargo build --release --bins` を組んだ (`RAG_BUILD_DIRTY=0`)。
+- 新しいスキーマを `:memory:` に流した DB と dev の DB を突き合わせた。違いは 2 つ。
+  - `ai_chat_messages`: 列が 2 つ足りない。
+  - `ai_chat_sessions`: コメントだけの違い。照合はコメントを数えないので、そのままにした。
+- `rag-backend`・`rag-index-worker` を止め、`ai_chat_messages` を組み直した。
+  - 手順: `foreign_keys=OFF`・`legacy_alter_table=ON` で古い表の名前を変え、新しい形で作り、共通の列を写し、古い表を消し、索引と FTS の引き金を作り直した。
+  - 行は 734 件そのまま、`foreign_key_check` は空。写しで先に試した。
+  - 前の DB は `metadata.db.bak-generation-speed-2026-11-26`。
+- 起動のあと、再起動 0 回で動いている。
+
