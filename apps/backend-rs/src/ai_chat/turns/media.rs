@@ -43,7 +43,7 @@ use ai_harness::text::trim_text;
 use ai_harness::tool_policy::ToolProvider as P;
 use ai_harness::*;
 use crate::services::router_jobs::{InputFile, JobFault, JobSink, OutputHead, Place, Progress};
-use ai_contract::music::MusicLength;
+use ai_contract::music::{MusicLength, MusicPlan};
 use ai_router_client::engines::MusicEngine;
 use ai_router_client::jobs::{JobKind, JobRequest};
 use ai_router_client::services::ImageRequest;
@@ -65,6 +65,7 @@ pub const IMAGE: &str = "generate_image";
 pub const MUSIC: &str = "generate_music";
 pub const MUSIC_TURBO: &str = "generate_music_turbo";
 pub const COVER: &str = "cover_music";
+pub const TRANSCRIBE: &str = "transcribe_music";
 pub const MESH: &str = "generate_3d";
 pub const VIDEO: &str = "generate_video";
 pub const SPEAK: &str = "speak";
@@ -268,7 +269,55 @@ fn check_duration(engine: Option<&MusicEngine>, args: &Value) -> Result<(), Fail
 }
 
 fn def_cover(_: &Offer) -> ToolDef {
-    tool_def(COVER, "音声や動画の旋律を元に、歌詞とスタイルを入れ替えたカバーを作ります。既定では音声のみ (ABC 楽譜なし) で、必要に応じて ABC 楽譜のみや両方を選べます。作ったファイルは chat:<id> で返ります。", target_schema(json!({"tags": {"type": "string"}, "lyrics": {"type": "string"}, "output": music_output_property()}), &["tags", "lyrics"]))
+    let output = json!({
+        "type": "string",
+        "enum": ["audio", "both"],
+        "description": "作るもの。既定は audio (音声のみ)。カバーの音声と ABC 楽譜の両方が要るときは both。",
+    });
+    tool_def(COVER, "音声や動画の旋律を元に、歌詞とスタイルを入れ替えたカバーを作ります。既定では音声のみで、ABC 楽譜も要るときは output を both にします。録音から楽譜だけが要るときは、このツールでなく transcribe_music を使います。作ったファイルは chat:<id> で返ります。", target_schema(json!({"tags": {"type": "string"}, "lyrics": {"type": "string"}, "output": output}), &["tags", "lyrics"]))
+}
+
+/// Whether the engine of `music-gen` AI-Router said transcribes a recording into
+/// a score without making a sound (issue #16: `cover` with `only_score`): it takes
+/// a recording and makes scores. YuE2-Turbo has no such way (`only_score_not_supported`).
+fn transcribes(engine: Option<&MusicEngine>) -> bool {
+    engine.is_some_and(|engine| !engine.is_turbo() && engine.capabilities.audio_input && engine.capabilities.scores())
+}
+
+/// The plans a transcription may be asked for: the engine's, but `off` (a score
+/// is what it makes). Not said: both.
+fn transcription_plans(engine: Option<&MusicEngine>) -> Vec<MusicPlan> {
+    let said = engine.map(|engine| engine.capabilities.plans.clone()).unwrap_or_else(|| vec![MusicPlan::Melody, MusicPlan::Full]);
+    said.into_iter().filter(|plan| *plan != MusicPlan::Off).collect()
+}
+
+fn def_transcribe(offer: &Offer) -> ToolDef {
+    let plans: Vec<&str> = transcription_plans(offer.liveness.music_engine(Family::MusicGen)).into_iter().map(MusicPlan::as_str).collect();
+    let mut properties = json!({});
+    if !plans.is_empty() {
+        properties = json!({"plan": {"type": "string", "enum": plans, "description": "melody は旋律だけ、full は和声 (コード) も。省くとエンジンの既定。"}});
+    }
+    tool_def(
+        TRANSCRIBE,
+        "音声や動画の曲を採譜して、ABC 楽譜 (score-1.abc) だけを作ります。音は作りません。使うのは先頭の 10 分です。歌詞の文字起こしではありません (言葉が要るなら media_transcript)。作った楽譜は chat:<id> で返ります。",
+        target_schema(properties, &[]),
+    )
+}
+
+/// What a transcription asks AI-Router (`params` of a `cover`): a score alone,
+/// with the plan the model gave, which must be one the engine takes.
+fn transcription_params(engine: Option<&MusicEngine>, args: &Value) -> Result<Value, Failure> {
+    let mut params = json!({"only_score": true});
+    if let Some(plan) = args.get("plan").filter(|plan| !plan.is_null()) {
+        let plans = transcription_plans(engine);
+        let named = plan.as_str().and_then(MusicPlan::parse).filter(|plan| plans.contains(plan));
+        let Some(plan) = named else {
+            let names: Vec<&str> = plans.iter().map(|plan| plan.as_str()).collect();
+            return Err(Failure::retryable(format!("plan は {} のどれかを渡すか、省いてください。", names.join("・"))));
+        };
+        params["plan"] = json!(plan.as_str());
+    }
+    Ok(params)
 }
 
 fn def_3d(_: &Offer) -> ToolDef {
@@ -381,8 +430,9 @@ const SPEECH: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::Tts
 pub enum Needs {
     /// AI-Router: the service it calls (what its row's switch asks of AI-Router),
     /// the engine (`music-gen`, `yue2-turbo`) when one makes it, and the token's
-    /// jobs (`POST /v1/jobs`) when it runs as one.
-    Router { service: ServiceKind, engine: Option<&'static str>, jobs: bool },
+    /// jobs (`POST /v1/jobs`) when it runs as one, and whether the engine of
+    /// `music-gen` must have said it makes a score of a recording ([`transcribes`]).
+    Router { service: ServiceKind, engine: Option<&'static str>, jobs: bool, transcribes: bool },
     /// ffmpeg, run here as a confined converter.
     Ffmpeg,
     /// The child that makes the copy of a picture a model is shown.
@@ -427,7 +477,7 @@ pub fn table() -> Vec<Tool> {
         job: Some(ToolJob::Generation),
         ..row(name, provider, Outbound, switch, definition, Detail::Args(args), Sources::Dropped)
     };
-    let router = |service, engine, jobs| Needs::Router { service, engine, jobs };
+    let router = |service, engine, jobs| Needs::Router { service, engine, jobs, transcribes: false };
     // A tool given one of the conversation's files makes a file of it: a read of it.
     let reading = |spec: ToolSpec| ToolSpec { reads_args: &["target"], ..spec };
     vec![
@@ -442,6 +492,8 @@ pub fn table() -> Vec<Tool> {
         Tool { spec: make(MUSIC, P::Generate, SONGS, def_music, &["tags"], ToolJob::Generation), needs: router(ServiceKind::Music, Some(MUSIC_GEN), true), makes_files: true },
         Tool { spec: make(MUSIC_TURBO, P::Generate, SONGS, def_music_turbo, &["tags"], ToolJob::Generation), needs: router(ServiceKind::Music, Some(YUE2_TURBO), true), makes_files: true },
         Tool { spec: reading(make(COVER, P::Generate, SONGS, def_cover, &["target", "tags"], ToolJob::Generation)), needs: router(ServiceKind::Music, None, true), makes_files: true },
+        // A score alone, of a recording: a `cover` of `music-gen` with `only_score` (issue #16).
+        Tool { spec: reading(make(TRANSCRIBE, P::Generate, SONGS, def_transcribe, &["target"], ToolJob::Generation)), needs: Needs::Router { service: ServiceKind::Music, engine: Some(MUSIC_GEN), jobs: true, transcribes: true }, makes_files: true },
         // The model and the video are jobs, one file each; the sound comes back in the answer.
         Tool { spec: reading(make(MESH, P::Generate, MESHES, def_3d, &["target"], ToolJob::Generation)), needs: router(ServiceKind::MeshGen, None, true), makes_files: true },
         Tool { spec: reading(heavy(VIDEO, P::Generate, VIDEOS, def_video, &["prompt"])), needs: router(ServiceKind::VideoGen, None, true), makes_files: true },
@@ -645,7 +697,10 @@ impl ChatMedia {
     /// Whether the machine and AI-Router have what `tool` needs, besides its switch.
     fn has(&self, tool: &Tool) -> bool {
         let needs = match tool.needs {
-            Needs::Router { engine, jobs, .. } => self.reach.router.as_ref().is_some_and(|router| engine.is_none_or(|engine| router.engine_answers(engine)) && (!jobs || router.runs_jobs())),
+            Needs::Router { engine, jobs, transcribes: scores, .. } => {
+                self.reach.router.as_ref().is_some_and(|router| engine.is_none_or(|engine| router.engine_answers(engine)) && (!jobs || router.runs_jobs()))
+                    && (!scores || transcribes(self.reach.music_engine(Family::MusicGen)))
+            }
             // A program that reads what it is given, or fetches from anywhere, runs only
             // where it can be confined (`Turns::confines_children`).
             Needs::Ffmpeg => self.turns.confines_children,
@@ -941,12 +996,20 @@ impl ChatMedia {
             }
             COVER => {
                 let output = MusicOutput::parse(args)?;
+                if output == MusicOutput::Score {
+                    return Err(Failure::retryable("cover_music は楽譜だけを作りません。録音から楽譜だけが要るなら transcribe_music を、カバーの音声と楽譜の両方なら output に both を渡してください。"));
+                }
                 let family = if self.router()?.engine_answers(YUE2_TURBO) {
                     Family::Yue2Turbo
                 } else {
                     Family::MusicGen
                 };
                 self.job_filtered(JobKind::Cover, Some(target()?), Some(family), some(&["tags", "lyrics"]), &[Kind::Audio, Kind::Video], output.filter(), call_id).await
+            }
+            TRANSCRIBE => {
+                // Always `music-gen`'s: YuE2-Turbo, which a cover would go to, makes no score alone.
+                let params = transcription_params(self.reach.music_engine(Family::MusicGen), args)?;
+                self.job_filtered(JobKind::Cover, Some(target()?), Some(Family::MusicGen), params, &[Kind::Audio, Kind::Video], OutputFilter::ScoreOnly, call_id).await
             }
             MESH => self.make_3d(args, call_id).await,
             VIDEO => self.make_video(args, call_id).await,
@@ -1341,7 +1404,7 @@ mod tests {
     #[test]
     fn the_table_says_what_each_tool_is() {
         let tools = table();
-        assert_eq!(tools.len(), 17);
+        assert_eq!(tools.len(), 18);
         for tool in &tools {
             let spec = &tool.spec;
             assert!(spec.defer && spec.heavy, "{}", spec.name);
@@ -1440,5 +1503,46 @@ mod tests {
         assert!(fails(&timed, json!({"tags": "edm"})).is_some_and(|(retryable, _)| retryable));
         assert_eq!(fails(&timed, json!({"tags": "edm", "duration": 30})), None);
         assert!(check_duration(None, &json!({"duration": 9999})).is_ok(), "nothing said: AI-Router judges");
+    }
+
+    /// A score alone of a recording (issue #16) is offered only where the engine of
+    /// `music-gen` said it takes a recording and makes scores; YuE2-Turbo has no
+    /// such way, and what was not said is not offered.
+    #[test]
+    fn a_transcription_is_offered_where_music_gen_said_it_takes_a_recording_and_makes_scores() {
+        let yue2 = engine(Family::MusicGen, MusicLength::Capped, 300, 300);
+        assert!(transcribes(Some(&yue2)));
+        assert!(!transcribes(None));
+        assert!(!transcribes(Some(&engine(Family::Yue2Turbo, MusicLength::Lyrics, 360, 360))));
+        let mut deaf = yue2.clone();
+        deaf.capabilities.audio_input = false;
+        assert!(!transcribes(Some(&deaf)));
+        let mut unscored = yue2.clone();
+        unscored.capabilities.score = None;
+        assert!(!transcribes(Some(&unscored)));
+        let tool = table().into_iter().find(|tool| tool.spec.name == TRANSCRIBE).expect("in the table");
+        assert!(matches!(tool.needs, Needs::Router { service: ServiceKind::Music, engine: Some(MUSIC_GEN), jobs: true, transcribes: true }));
+        assert!(table().iter().filter(|tool| tool.spec.name != TRANSCRIBE).all(|tool| !matches!(tool.needs, Needs::Router { transcribes: true, .. })));
+    }
+
+    /// What a transcription asks: `only_score` and no words, with a plan the engine
+    /// takes (never `off`), and the plans offered are the engine's.
+    #[test]
+    fn a_transcription_asks_a_score_alone_with_a_plan_the_engine_takes() {
+        let mut melody_only = engine(Family::MusicGen, MusicLength::Capped, 300, 300);
+        melody_only.capabilities.plans = vec![MusicPlan::Melody, MusicPlan::Off];
+        let params = |args: Value| transcription_params(Some(&melody_only), &args).map_err(|failure| failure.retryable);
+        assert_eq!(params(json!({"target": "chat:1"})), Ok(json!({"only_score": true})));
+        assert_eq!(params(json!({"target": "chat:1", "plan": null})), Ok(json!({"only_score": true})));
+        assert_eq!(params(json!({"target": "chat:1", "plan": "melody"})), Ok(json!({"only_score": true, "plan": "melody"})));
+        for bad in [json!("off"), json!("full"), json!("chords"), json!(1)] {
+            assert_eq!(params(json!({"target": "chat:1", "plan": bad})), Err(true), "{bad}");
+        }
+        assert_eq!(transcription_params(None, &json!({"plan": "full"})).ok(), Some(json!({"only_score": true, "plan": "full"})), "nothing said: melody and full");
+        let settings = TurnSettings::default();
+        let parameters = def_transcribe(&Offer::new(&settings, &Says(melody_only.clone()), &[])).parameters;
+        assert_eq!(parameters["properties"]["plan"]["enum"], json!(["melody"]));
+        assert_eq!(parameters["required"], json!(["target"]));
+        assert!(parameters["properties"].get("tags").is_none() && parameters["properties"].get("lyrics").is_none());
     }
 }
