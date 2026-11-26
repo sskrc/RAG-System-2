@@ -200,6 +200,8 @@ export type ChatAttachmentRow = { id: string, position: number, kind: string, na
  */
 preview: string | null, };
 
+export type GenerationSpeed = { tokens: number, ms: number, };
+
 export type MessageView = { id: string, seq: number, role: MessageRole, content: string, 
 /**
  * How long the thinking was (0 when there was none). Its text comes
@@ -218,7 +220,12 @@ tool_trace: Array<Record<string, unknown>> | null, sources: Array<Record<string,
  * The endpoint-table row that answered (an assistant message); under a
  * bundle, the member that took the turn.
  */
-row_id?: string, attachments: Array<ChatAttachmentRow>, };
+row_id?: string, 
+/**
+ * How fast the answer was written, when it was timed (an assistant
+ * message).
+ */
+generation?: GenerationSpeed, attachments: Array<ChatAttachmentRow>, };
 
 export type SessionDetailResponse = { 
 /**

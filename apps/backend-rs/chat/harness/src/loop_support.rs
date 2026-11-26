@@ -37,6 +37,7 @@ pub async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatSessionS
         sources: ctx.sources.clone(),
         presented_files: ctx.presented_files.clone(),
         context_usage: ctx.context_usage.map(UsageReading::from),
+        generation: ctx.generation,
     };
     let _ = tx.send(metadata.into_value()).await;
     let _ = tx.send(LoopEvent::Done.into_value()).await;

@@ -198,6 +198,9 @@ pub enum LoopEvent {
         presented_files: Vec<Value>,
         #[cfg_attr(feature = "ts", ts(optional = false))]
         context_usage: Option<UsageReading>,
+        /// How fast the turn wrote, when it was timed.
+        #[cfg_attr(feature = "ts", ts(optional = false))]
+        generation: Option<GenerationSpeed>,
     },
     /// The end of the stream. The reader takes it as the end and does not pass it on.
     Done,
@@ -225,6 +228,50 @@ pub struct UsageReading {
     pub completion_tokens: u64,
     #[cfg_attr(feature = "ts", ts(optional = false))]
     pub context_length: Option<u64>,
+}
+
+/// How fast a turn's answer was written (chat-generation-speed-2026-11-26.md):
+/// the tokens the model wrote while the clock ran and for how long it ran,
+/// over the steps that were timed. The clock of a step runs from the first
+/// piece of it that came (thinking, text, a file being written) to the end of
+/// its call, and stands still while the step waits; the first token of each
+/// run is outside it, as it came when the clock started. Queues, loading the
+/// model and reading the prompt are before the first piece, so they are not
+/// in it. The screen says `tokens / ms` per second.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct GenerationSpeed {
+    pub tokens: u64,
+    pub ms: u64,
+}
+
+impl GenerationSpeed {
+    /// The fewest milliseconds a step is timed in: a shorter one says no speed
+    /// (AI-Router's benchmark does the same, `tokens_per_second`).
+    pub const LEAST_MS: u64 = 1;
+
+    /// A step's speed: `written` tokens (the server's count) over `runs` runs
+    /// of the clock that came to `ran`. None when nothing was timed: no piece
+    /// came, the server did not count, or fewer tokens than runs were written.
+    pub fn of_step(written: u64, runs: u64, ran: std::time::Duration) -> Option<Self> {
+        let tokens = written.checked_sub(runs).filter(|tokens| *tokens > 0)?;
+        let ms = u64::try_from(ran.as_micros().div_ceil(1000)).unwrap_or(u64::MAX);
+        (runs > 0 && ran >= std::time::Duration::from_millis(Self::LEAST_MS)).then_some(Self { tokens, ms })
+    }
+
+    /// This and `other` together: a turn of several steps, or a turn that
+    /// goes on after an answered card.
+    pub fn and(self, other: Self) -> Self {
+        Self { tokens: self.tokens.saturating_add(other.tokens), ms: self.ms.saturating_add(other.ms) }
+    }
+
+    /// `a` and `b`, either of them missing.
+    pub fn joined(a: Option<Self>, b: Option<Self>) -> Option<Self> {
+        match (a, b) {
+            (Some(a), Some(b)) => Some(a.and(b)),
+            (a, b) => a.or(b),
+        }
+    }
 }
 
 impl From<ContextUsage> for UsageReading {
@@ -294,5 +341,23 @@ mod tests {
         assert!(done["error"].is_null() && done.as_object().unwrap().contains_key("error"), "{done}");
         let read: LoopEvent = serde_json::from_value(done).unwrap();
         assert!(matches!(read, LoopEvent::SubagentDone { tool_calls: 2, .. }));
+    }
+
+    /// A step is timed from its first piece: the first token of each run of
+    /// the clock is outside it, and a step with nothing timed says nothing.
+    #[test]
+    fn a_steps_speed_leaves_out_the_first_token_of_each_run() {
+        use std::time::Duration;
+        assert_eq!(GenerationSpeed::of_step(81, 1, Duration::from_millis(1400)), Some(GenerationSpeed { tokens: 80, ms: 1400 }));
+        assert_eq!(GenerationSpeed::of_step(10, 2, Duration::from_micros(200_400)), Some(GenerationSpeed { tokens: 8, ms: 201 }), "two runs, and the milliseconds rounded up");
+        assert_eq!(GenerationSpeed::of_step(1, 1, Duration::from_millis(50)), None, "one token is not a speed");
+        assert_eq!(GenerationSpeed::of_step(0, 1, Duration::from_millis(50)), None, "the server did not count");
+        assert_eq!(GenerationSpeed::of_step(30, 0, Duration::ZERO), None, "no piece came");
+        assert_eq!(GenerationSpeed::of_step(30, 1, Duration::from_micros(900)), None, "under a millisecond");
+        let a = GenerationSpeed { tokens: 80, ms: 1400 };
+        let b = GenerationSpeed { tokens: 20, ms: 600 };
+        assert_eq!(GenerationSpeed::joined(Some(a), Some(b)), Some(GenerationSpeed { tokens: 100, ms: 2000 }));
+        assert_eq!(GenerationSpeed::joined(None, Some(b)), Some(b));
+        assert_eq!(GenerationSpeed::joined(None, None), None);
     }
 }

@@ -176,6 +176,7 @@ export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string
         isStreaming: false,
         seq: message.seq,
         rowId: message.row_id ?? undefined,
+        generation: message.generation,
         rowKey: message.id,
         storedId: message.id,
     };

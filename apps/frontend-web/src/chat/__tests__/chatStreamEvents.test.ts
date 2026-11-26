@@ -6,6 +6,7 @@ import {
     appendThinkingChunk,
     applyMetadata,
     downloadStageLabel,
+    tokensPerSecond,
     markStopped,
     numberTurnRows,
     traceItemFromResult,
@@ -111,6 +112,7 @@ describe('the closing metadata', () => {
             ],
             presented_files: [{ id: 'u', name: 'a.txt' }, { uuid: 'no-id', filename: 'b.txt' }],
             context_usage: null,
+            generation: null,
         });
         // A source is a hit in a file of the app's: one row for each hit (its
         // `source_key`, else its file), the app's other fields kept; a row without
@@ -122,6 +124,21 @@ describe('the closing metadata', () => {
         ]);
         // A row is a file by the app's id; one without is none.
         expect(message.presentedFiles?.map((file) => file.id)).toEqual(['u']);
+        expect(message.generation).toBeUndefined();
+    });
+
+    it('keeps how fast the answer was written, a continuation added in', () => {
+        const closing = (generation: { tokens: number; ms: number } | null) => ({
+            type: 'metadata' as const, phase: 'final', sources: [], presented_files: [], context_usage: null, generation,
+        });
+        const first = applyMetadata(answering({}), closing({ tokens: 80, ms: 1400 }));
+        expect(first.generation).toEqual({ tokens: 80, ms: 1400 });
+        const continued = applyMetadata(first, closing({ tokens: 20, ms: 600 }));
+        expect(continued.generation).toEqual({ tokens: 100, ms: 2000 });
+        expect(applyMetadata(continued, closing(null)).generation).toEqual({ tokens: 100, ms: 2000 });
+        expect(tokensPerSecond(continued.generation)).toBe(50);
+        expect(tokensPerSecond(undefined)).toBeUndefined();
+        expect(tokensPerSecond({ tokens: 5, ms: 0 })).toBeUndefined();
     });
 });
 

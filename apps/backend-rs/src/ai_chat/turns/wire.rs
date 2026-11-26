@@ -9,7 +9,7 @@
 //! The tests below hold the JSON to AI-Router's.
 
 use ai_contract::lease::LeaseClass;
-use ai_harness::{ApprovalCard, HostToolCall, Question, UsageReading};
+use ai_harness::{ApprovalCard, GenerationSpeed, HostToolCall, Question, UsageReading};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -92,6 +92,8 @@ pub enum TurnEvent {
         presented_files: Vec<Value>,
         todos: Vec<Value>,
         context_usage: Option<UsageReading>,
+        /// How fast the turn wrote, when it was timed.
+        generation: Option<GenerationSpeed>,
         /// The row that answered.
         row: String,
     },
@@ -210,11 +212,13 @@ mod tests {
             presented_files: Vec::new(),
             todos: Vec::new(),
             context_usage: None,
+            generation: Some(GenerationSpeed { tokens: 80, ms: 1400 }),
             row: "local".into(),
         }
         .into_value();
         assert_eq!(end["status"], "waiting_answer");
         assert!(end["context_usage"].is_null() && end.as_object().unwrap().contains_key("context_usage"), "{end}");
+        assert_eq!(end["generation"], json!({"tokens": 80, "ms": 1400}));
         assert!(serde_json::from_value::<TurnEvent>(end).is_ok());
     }
 

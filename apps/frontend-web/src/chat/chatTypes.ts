@@ -1,4 +1,4 @@
-import type { ChatModelRow, ThinkingLevel } from './types/chatApi.generated';
+import type { ChatModelRow, GenerationSpeed, ThinkingLevel } from './types/chatApi.generated';
 
 /**
  * The shapes the chat passes around: a message and everything hanging off it
@@ -185,6 +185,12 @@ export interface Message {
      * opens, a stored message carries it as `row_id`.
      */
     rowId?: string;
+    /**
+     * How fast the answer was written (tokens and the milliseconds the clock
+     * ran, the turns that continued it added in): the turn's closing
+     * `metadata` says it, a stored message carries it as `generation`.
+     */
+    generation?: GenerationSpeed;
     /**
      * The row this message is drawn in: the server's id for a stored message,
      * a new one for a message sent here. It stays while the message streams

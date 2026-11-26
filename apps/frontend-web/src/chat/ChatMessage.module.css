@@ -98,14 +98,19 @@
   line-height: var(--chat-x-leading-normal);
 }
 
-.answeredBy {
+.answerFooter {
   display: flex;
   align-items: center;
-  gap: var(--chat-x-space-2);
+  gap: var(--chat-x-space-3);
   min-width: 0;
   margin-top: var(--chat-x-space-2);
   color: var(--chat-x-text-muted);
   font-size: var(--chat-x-text-1);
+}
+
+.generationSpeed {
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
 .streamingStatus {

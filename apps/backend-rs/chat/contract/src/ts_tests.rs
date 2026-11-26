@@ -67,6 +67,7 @@ fn the_frontend_types_are_generated_from_the_chat_host_answers() {
             MessageRole::decl(&cfg),
             MessageStatus::decl(&cfg),
             ChatAttachmentRow::decl(&cfg),
+            crate::wire::GenerationSpeed::decl(&cfg),
             MessageView::decl(&cfg),
             SessionDetailResponse::decl(&cfg),
             MessageDetails::decl(&cfg),

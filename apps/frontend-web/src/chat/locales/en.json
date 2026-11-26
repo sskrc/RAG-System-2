@@ -11,6 +11,8 @@
         "subtitle": "AI Runtime",
         "modelSwitcher": "Model",
         "answeredBy": "Answered by: {{row}}",
+        "generationSpeed": "{{rate}} tok/s",
+        "generationSpeedDetail": "{{tokens}} tokens written in {{seconds}} s (thinking included; waiting, loading the model and reading the prompt are not)",
         "bundle": {
             "title": "Bundles",
             "hint": "Rows that run the same model, taken as one. A row that is free answers.",

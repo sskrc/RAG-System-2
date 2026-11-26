@@ -235,6 +235,8 @@ pub(super) struct TurnResult {
     pub presented_files: Vec<Value>,
     pub todos: Vec<Value>,
     pub context_usage: Option<ContextUsage>,
+    /// How fast the turn wrote, when it was timed.
+    pub generation: Option<GenerationSpeed>,
     /// The conversation holds what a tool read from now on.
     pub has_read: bool,
 }
@@ -547,6 +549,7 @@ pub(super) fn finish_turn(
         presented_files: array_column(&ctx.presented_files),
         todos: array_column(&ctx.todos),
         status: Some(status),
+        generation: ctx.generation,
     };
     let record = &turn.record;
     if turn.appending {
@@ -724,6 +727,8 @@ fn merge_with_existing(
     completion.presented_files = concat_arrays(existing.presented_files, completion.presented_files);
     // The checklist is a snapshot, not a log: the newest one wins.
     completion.todos = completion.todos.or(existing.todos);
+    // The answer was written by both turns: their speed is the two together.
+    completion.generation = GenerationSpeed::joined(existing.generation, completion.generation);
     completion
 }
 
@@ -821,6 +826,37 @@ mod tests {
         let title = auto_title(&"あ".repeat(60));
         assert_eq!(title.chars().count(), 41);
         assert!(title.ends_with('…'));
+    }
+
+    /// How fast an answer was written is kept on its row, and a turn that
+    /// continues it after a card adds to it (chat-generation-speed-2026-11-26.md);
+    /// a continuing turn that was not timed leaves it as it was.
+    #[test]
+    fn an_answers_speed_is_kept_and_a_continuation_adds_to_it() {
+        use crate::stores::ai_chat_store::{GenerationSpeed, MessageCompletion, MessageRole, MessageStatus};
+        let state = crate::api::test_support::test_chat();
+        let store = &state.app.ai_chat_store;
+        let session = store.create_session(1000, None, None).unwrap();
+        let (id, _) = store
+            .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
+            .unwrap();
+        let first = GenerationSpeed { tokens: 80, ms: 1400 };
+        store.finish_message(&id, &MessageCompletion { content: "前半".into(), generation: Some(first), ..Default::default() }).unwrap();
+        assert_eq!(store.get_message(&id).unwrap().unwrap().generation, Some(first));
+
+        let next = MessageCompletion { content: "後半".into(), generation: Some(GenerationSpeed { tokens: 20, ms: 600 }), ..Default::default() };
+        let merged = merge_with_existing(store, &id, next);
+        assert_eq!(merged.generation, Some(GenerationSpeed { tokens: 100, ms: 2000 }));
+        store.finish_message(&id, &merged).unwrap();
+        let untimed = merge_with_existing(store, &id, MessageCompletion { content: "続き".into(), ..Default::default() });
+        assert_eq!(untimed.generation, Some(GenerationSpeed { tokens: 100, ms: 2000 }));
+
+        let view = crate::api::ai_chat_view::MessageView::from(store.get_message(&id).unwrap().unwrap());
+        assert_eq!(serde_json::to_value(&view).unwrap()["generation"], json!({"tokens": 100, "ms": 2000}));
+        store.finish_message(&id, &MessageCompletion { content: "やり直し".into(), ..Default::default() }).unwrap();
+        let row = store.get_message(&id).unwrap().unwrap();
+        assert_eq!(row.generation, None, "a turn not timed leaves no speed");
+        assert!(serde_json::to_value(crate::api::ai_chat_view::MessageView::from(row)).unwrap().get("generation").is_none());
     }
 
     #[test]
@@ -1146,6 +1182,7 @@ mod read_flag_tests {
                     presented_files: None,
                     todos: None,
                     status: Some(MessageStatus::Complete),
+                    generation: None,
                 },
             )
             .unwrap();

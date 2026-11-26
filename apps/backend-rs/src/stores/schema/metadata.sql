@@ -941,6 +941,12 @@ CREATE TABLE ai_chat_messages (
     -- the next turn keeps the conversation on and what the screen can say
     -- answered. NULL for the user's messages.
     row_id          TEXT,
+    -- How fast the answer was written (an assistant message): the tokens
+    -- written while the clock ran and the milliseconds it ran, the turns
+    -- that continued it added in (chat-generation-speed-2026-11-26.md).
+    -- NULL: not timed.
+    generated_tokens INTEGER,
+    generating_ms    INTEGER,
     -- What the turn added to what the model reads next time (an assistant
     -- message): the router's `transcript_append`, a JSON array of messages
     -- (the user's, the model's calls with the thinking's signatures, the

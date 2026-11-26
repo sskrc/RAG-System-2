@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 use std::sync::Arc;
 
 use crate::common::text_tokens;
+pub use ai_host_contract::GenerationSpeed;
 use crate::stores::db::{begin_write, Database};
 
 mod canvas;
@@ -109,6 +110,8 @@ pub struct ChatMessage {
     /// The endpoint-table row that answered (an assistant message): for a
     /// model named by a bundle, the member that took the turn.
     pub row_id: Option<String>,
+    /// How fast the answer was written, when it was timed.
+    pub generation: Option<GenerationSpeed>,
     pub attachments: Vec<ChatAttachmentRow>,
 }
 
@@ -133,6 +136,8 @@ pub struct MessageCompletion {
     pub presented_files: Option<Value>,
     pub todos: Option<Value>,
     pub status: Option<MessageStatus>,
+    /// How fast the answer was written; `None` leaves the row not timed.
+    pub generation: Option<GenerationSpeed>,
 }
 
 /// How long a thinking was and how it ended.
@@ -333,7 +338,7 @@ fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
 
 const MESSAGE_COLUMNS: &str = "id, seq, role, content, thinking, tool_trace, \
      sources, presented_files, todos, hidden, status, created_at, updated_at, \
-     thinking_chars, thinking_tail, row_id";
+     thinking_chars, thinking_tail, row_id, generated_tokens, generating_ms";
 
 fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
     Ok(ChatMessage {
@@ -353,6 +358,10 @@ fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
         thinking_chars: row.get(13)?,
         thinking_tail: row.get(14)?,
         row_id: row.get(15)?,
+        generation: match (row.get::<_, Option<i64>>(16)?, row.get::<_, Option<i64>>(17)?) {
+            (Some(tokens), Some(ms)) => Some(GenerationSpeed { tokens: tokens.max(0) as u64, ms: ms.max(0) as u64 }),
+            _ => None,
+        },
         attachments: Vec::new(),
     })
 }
@@ -955,7 +964,8 @@ impl AiChatStore {
             "UPDATE ai_chat_messages SET \
                 content = ?2, thinking = ?3, tool_trace = ?4, sources = ?5, \
                 presented_files = ?6, todos = ?7, status = ?8, updated_at = ?9, \
-                thinking_chars = ?10, thinking_tail = ?11 \
+                thinking_chars = ?10, thinking_tail = ?11, \
+                generated_tokens = ?12, generating_ms = ?13 \
              WHERE id = ?1",
             params![
                 message_id,
@@ -969,6 +979,8 @@ impl AiChatStore {
                 now,
                 summary.chars,
                 summary.tail,
+                completion.generation.map(|speed| i64::try_from(speed.tokens).unwrap_or(i64::MAX)),
+                completion.generation.map(|speed| i64::try_from(speed.ms).unwrap_or(i64::MAX)),
             ],
         )?;
         tx.execute(
@@ -2119,6 +2131,7 @@ mod tests {
                     presented_files: None,
                     todos: None,
                     status: Some(MessageStatus::Complete),
+                    generation: None,
                 },
             )
             .unwrap();

@@ -33,7 +33,8 @@ fn ended(status: &str, answer: &str, transcript: Value) -> Step {
     event(
         "turn_end",
         json!({"status": status, "answer": answer, "thinking": "", "transcript_append": transcript, "operations": [], "sources": [], "presented_files": [],
-               "todos": [], "context_usage": {"prompt_tokens": 12, "completion_tokens": 3, "context_length": 8192}, "row": "gemma"}),
+               "todos": [], "context_usage": {"prompt_tokens": 12, "completion_tokens": 3, "context_length": 8192}, "generation": {"tokens": 80, "ms": 1400},
+               "row": "gemma"}),
     )
 }
 
@@ -101,6 +102,10 @@ async fn a_turn_is_asked_of_the_engine_and_what_it_hands_back_is_kept() {
     assert_eq!(rows.iter().map(|row| row.role).collect::<Vec<_>>(), [MessageRole::User, MessageRole::Assistant]);
     assert_eq!((rows[1].content.as_str(), rows[1].status), ("はい", MessageStatus::Complete));
     assert_eq!(rows[1].row_id.as_deref(), Some("gemma"));
+    // How fast the turn wrote, on the screen and on the row (chat-generation-speed-2026-11-26.md).
+    let metadata = events.iter().find(|event| event["type"] == "metadata").expect("the metadata");
+    assert_eq!(metadata["generation"], json!({"tokens": 80, "ms": 1400}), "{metadata}");
+    assert_eq!(rows[1].generation, Some(ai_host_contract::GenerationSpeed { tokens: 80, ms: 1400 }));
 
     let asked = line.started();
     assert_eq!(asked[0].0, "turns");

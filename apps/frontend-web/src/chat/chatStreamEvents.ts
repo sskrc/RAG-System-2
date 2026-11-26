@@ -1,4 +1,5 @@
 import type { CameraWords, LoopEvent, ToolResult } from './types/turn.generated';
+import type { GenerationSpeed } from './types/chatApi.generated';
 import { CAMERA_FRAME_MIME } from './cameraCapture';
 import type { Message, RunCodeFigure, SearchImageItem, SimulationRef, ToolTraceItem } from './chatTypes';
 import { browserScreenOf } from './browserScreens';
@@ -209,7 +210,24 @@ export const applyMetadata = (message: Message, event: EventOf<'metadata'>): Mes
     ...message,
     sources: mergeSourceHits(message.sources, sourceHitsOf(event.sources)),
     presentedFiles: mergeAppFiles(message.presentedFiles, appFilesOf(event.presented_files)),
+    generation: joinGeneration(message.generation, event.generation ?? undefined),
 });
+
+/**
+ * Two turns' speeds as one: a turn that goes on after an answered card
+ * writes into the same answer, and the server keeps the two added up.
+ */
+export const joinGeneration = (a?: GenerationSpeed, b?: GenerationSpeed): GenerationSpeed | undefined => (
+    a && b ? { tokens: a.tokens + b.tokens, ms: a.ms + b.ms } : a ?? b
+);
+
+/**
+ * Tokens a second, from a speed the server timed
+ * (chat-generation-speed-2026-11-26.md); none when nothing was timed.
+ */
+export const tokensPerSecond = (speed?: GenerationSpeed): number | undefined => (
+    speed && speed.tokens > 0 && speed.ms > 0 ? (speed.tokens * 1000) / speed.ms : undefined
+);
 
 /**
  * The latest line a long tool (a transcription) reported, on its running card, and

@@ -381,6 +381,7 @@ impl Run {
             presented_files: outcome.ctx.presented_files,
             todos: outcome.ctx.todos,
             context_usage: outcome.ctx.context_usage.map(UsageReading::from),
+            generation: outcome.ctx.generation,
             row: models.shown_row(),
         }
         .into_value())

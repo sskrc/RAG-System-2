@@ -1000,6 +1000,7 @@ async fn finish(state: &ServerChat, line: &UserLine, uid: u32, tx: &mpsc::Sender
     let status = text("status");
     let (answer, thinking) = (text("answer"), text("thinking"));
     let usage: Option<UsageReading> = end.get("context_usage").and_then(|usage| serde_json::from_value(usage.clone()).ok());
+    let generation: Option<GenerationSpeed> = end.get("generation").and_then(|speed| serde_json::from_value(speed.clone()).ok());
     let mut ledger = read.ledger;
 
     // The files the chat server's tools made are the conversation's from now on.
@@ -1023,7 +1024,7 @@ async fn finish(state: &ServerChat, line: &UserLine, uid: u32, tx: &mpsc::Sender
     if status == "failed" {
         let _ = tx.send(LoopEvent::Done.into_value()).await;
     } else {
-        let metadata = LoopEvent::Metadata { phase: "final".to_string(), sources: list("sources"), presented_files: list("presented_files"), context_usage: usage };
+        let metadata = LoopEvent::Metadata { phase: "final".to_string(), sources: list("sources"), presented_files: list("presented_files"), context_usage: usage, generation };
         let _ = tx.send(metadata.into_value()).await;
         let _ = tx.send(LoopEvent::Done.into_value()).await;
     }
@@ -1040,6 +1041,7 @@ async fn finish(state: &ServerChat, line: &UserLine, uid: u32, tx: &mpsc::Sender
         presented_files: list("presented_files"),
         todos: list("todos"),
         context_usage: usage.map(|usage| ContextUsage { prompt_tokens: usage.prompt_tokens, completion_tokens: usage.completion_tokens, context_length: usage.context_length }),
+        generation,
         has_read: read_something,
     };
     // A closed channel means the reader is gone. The turn was let run to the

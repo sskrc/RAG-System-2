@@ -13,7 +13,7 @@ import {
     messageHasTimelineActivity,
     presentedFilesToShow,
 } from './chatMessages';
-import { waitingLabel } from './chatStreamEvents';
+import { tokensPerSecond, waitingLabel } from './chatStreamEvents';
 import type { JobRow } from './useJobRows';
 import MessageAttachments from './MessageAttachments';
 import PresentedFiles from './PresentedFiles';
@@ -96,6 +96,9 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     const pictures = useChatPictures();
     const assistant = message.role === 'assistant';
     const attachments = attachmentsToShow(message);
+    // How fast the answer was written, once it is: a turn that goes on
+    // after a card adds to it (chat-generation-speed-2026-11-26.md).
+    const rate = assistant && !message.isStreaming ? tokensPerSecond(message.generation) : undefined;
     return (
         <motion.div
             className={`${styles.messageRow} ${assistant ? styles.messageRowAssistant : styles.messageRowUser}`}
@@ -145,9 +148,19 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                     {assistant && message.isStreaming && (!messageHasTimelineActivity(message) || waitingLabel(message, t, formatSize) !== undefined) && <StreamingStatus message={message} />}
                 </div>
 
-                {assistant && answeredBy && (
-                    <div className={styles.answeredBy} title={t('chat.answeredBy', { row: answeredBy })}>
-                        <span className={controls.ellipsis}>{t('chat.answeredBy', { row: answeredBy })}</span>
+                {assistant && (answeredBy || rate !== undefined) && (
+                    <div className={styles.answerFooter}>
+                        {answeredBy && (
+                            <span className={controls.ellipsis} title={t('chat.answeredBy', { row: answeredBy })}>{t('chat.answeredBy', { row: answeredBy })}</span>
+                        )}
+                        {rate !== undefined && message.generation && (
+                            <span
+                                className={styles.generationSpeed}
+                                title={t('chat.generationSpeedDetail', { tokens: message.generation.tokens, seconds: (message.generation.ms / 1000).toFixed(1) })}
+                            >
+                                {t('chat.generationSpeed', { rate: rate >= 100 ? Math.round(rate).toString() : rate.toFixed(1) })}
+                            </span>
+                        )}
                     </div>
                 )}
 

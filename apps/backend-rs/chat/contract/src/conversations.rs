@@ -134,6 +134,11 @@ pub struct MessageView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub row_id: Option<String>,
+    /// How fast the answer was written, when it was timed (an assistant
+    /// message).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub generation: Option<crate::wire::GenerationSpeed>,
     pub attachments: Vec<ChatAttachmentRow>,
 }
 

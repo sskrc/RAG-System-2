@@ -26,6 +26,8 @@ pub struct ChatSessionState {
     pub mode: String,
     /// The last step's token accounting, for the composer's context gauge.
     pub context_usage: Option<ContextUsage>,
+    /// How fast the turn's steps wrote, all of them together.
+    pub generation: Option<GenerationSpeed>,
     /// Language the user is reading the UI in; tool feedback that tells the
     /// model how to phrase things back has to agree with the system prompt.
     pub language: language::Language,

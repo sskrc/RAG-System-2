@@ -304,7 +304,7 @@ impl<'a> AgentLoop<'a> {
             }
         }
         let events = self.streams().then_some(self.tx);
-        let reply = match chat_once(
+        let (reply, speed) = match chat_timed(
             self.state,
             self.models.call(),
             self.messages.clone(),
@@ -316,9 +316,15 @@ impl<'a> AgentLoop<'a> {
         )
         .await
         {
-            Ok(reply) => reply,
+            Ok(timed) => timed,
             Err(error) => return StepEnd::Failed(error),
         };
+        // How fast the turn writes: its own steps, all of them together
+        // (chat-generation-speed-2026-11-26.md). A sub-agent's steps are on
+        // a row of their own, beside the turn's, and are not in it.
+        if self.streams() {
+            self.ctx.generation = GenerationSpeed::joined(self.ctx.generation, speed);
+        }
 
         // The gauge in the composer: the latest step's prompt is the whole
         // window as it stands, so this replaces the last value instead of

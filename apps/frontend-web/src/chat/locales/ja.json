@@ -11,6 +11,8 @@
         "subtitle": "AI ランタイム",
         "modelSwitcher": "モデル",
         "answeredBy": "答えた行: {{row}}",
+        "generationSpeed": "{{rate}} tok/s",
+        "generationSpeedDetail": "{{tokens}} トークンを {{seconds}} 秒で生成 (考えを含む。待ち・モデルの読み込み・プロンプトの読み込みは含まない)",
         "bundle": {
             "title": "束",
             "hint": "同じモデルを複数の行で動かしているときの組です。空いている行が答えます。",

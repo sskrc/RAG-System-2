@@ -39,6 +39,11 @@ describe('hydrateStoredMessage', () => {
         expect(hydrateStoredMessage(row({}), 'stopped', attachmentUrl).rowId).toBeUndefined();
     });
 
+    it('keeps how fast the answer was written', () => {
+        expect(hydrateStoredMessage(row({ generation: { tokens: 80, ms: 1400 } }), 'stopped', attachmentUrl).generation).toEqual({ tokens: 80, ms: 1400 });
+        expect(hydrateStoredMessage(row({}), 'stopped', attachmentUrl).generation).toBeUndefined();
+    });
+
     it('points an attachment at its URL instead of inlining the bytes', () => {
         const message = hydrateStoredMessage(
             row({

@@ -3,7 +3,7 @@
 // by the test `the_frontend_types_are_generated_from_the_turn_wire`. Not to be edited: in
 // apps/backend-rs run `AI_CHAT_WRITE_GENERATED=1 cargo test -p ai-chat-server --lib -- the_frontend_types` and commit it.
 
-import type { ThinkingLevel } from './chatApi.generated';
+import type { GenerationSpeed, ThinkingLevel } from './chatApi.generated';
 import type { ApprovalCard, HostToolCall, HostToolOutcome, HostToolSpec } from './hostTools.generated';
 
 // ---- What the loop makes (the screen of an app that runs the loop itself reads these as they are).
@@ -147,7 +147,7 @@ row_id?: string, title?: string,
 /**
  * What a camera frame showed, under the marker's id.
  */
-camera?: CameraWords, } | { "type": "metadata", phase: string, sources: Array<unknown>, presented_files: Array<unknown>, context_usage: UsageReading | null, } | { "type": "done" };
+camera?: CameraWords, } | { "type": "metadata", phase: string, sources: Array<unknown>, presented_files: Array<unknown>, context_usage: UsageReading | null, generation: GenerationSpeed | null, } | { "type": "done" };
 
 /** Everything the loop makes: a tool's result and the other events. */
 export type ScreenEvent = LoopEvent | ToolResult;
@@ -212,6 +212,10 @@ transcript_append: Array<unknown>,
  * The cards that wait for an answer.
  */
 operations: Array<string>, sources: Array<unknown>, presented_files: Array<unknown>, todos: Array<unknown>, context_usage: UsageReading | null, 
+/**
+ * How fast the turn wrote, when it was timed.
+ */
+generation: GenerationSpeed | null, 
 /**
  * The row that answered.
  */

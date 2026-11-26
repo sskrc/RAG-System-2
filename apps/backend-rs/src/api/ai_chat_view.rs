@@ -46,6 +46,7 @@ impl From<ChatMessage> for MessageView {
             created_at: message.created_at,
             updated_at: message.updated_at,
             row_id: message.row_id,
+            generation: message.generation,
             attachments: message.attachments,
         }
     }

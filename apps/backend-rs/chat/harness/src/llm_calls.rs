@@ -251,6 +251,42 @@ pub struct StepEvents<'a> {
     pub step: Option<usize>,
     /// Which drafts of a file being written go out (`tool_draft`).
     pub drafts: llm_wire::tool_draft::DraftThrottle,
+    /// How long the step wrote (`GenerationSpeed`).
+    pub clock: WritingClock,
+}
+
+/// The clock of a step's writing (`GenerationSpeed`): it starts with the
+/// first piece that comes, of any kind, and stands still while AI-Router says
+/// the step waits; the next piece starts it again. The end of the call stops
+/// it, not the last piece: the arguments of a call no draft shows are written
+/// after it.
+#[derive(Debug, Default)]
+pub struct WritingClock {
+    since: Option<std::time::Instant>,
+    ran: std::time::Duration,
+    runs: u64,
+}
+
+impl WritingClock {
+    pub fn piece(&mut self, now: std::time::Instant) {
+        if self.since.is_none() {
+            self.since = Some(now);
+            self.runs += 1;
+        }
+    }
+
+    pub fn wait(&mut self, now: std::time::Instant) {
+        if let Some(since) = self.since.take() {
+            self.ran += now.saturating_duration_since(since);
+        }
+    }
+
+    /// The step's speed once its call is over, from the server's count of
+    /// what it wrote.
+    pub fn speed(mut self, reply: &AssistantReply, now: std::time::Instant) -> Option<GenerationSpeed> {
+        self.wait(now);
+        GenerationSpeed::of_step(reply.usage?.completion_tokens, self.runs, self.ran)
+    }
 }
 
 impl StepEvents<'_> {
@@ -280,16 +316,19 @@ impl ReplySink for StepEvents<'_> {
     }
 
     async fn content(&mut self, text: &str) {
+        self.clock.piece(std::time::Instant::now());
         self.send(LoopEvent::DraftToken { content: text.to_string(), step: self.step }).await;
     }
 
     async fn thinking(&mut self, text: &str) {
+        self.clock.piece(std::time::Instant::now());
         self.send(LoopEvent::Thinking { content: text.to_string(), step: self.step }).await;
     }
 
     /// A file being written: which file, how many lines so far, never the
     /// text. Its own event: `tool_progress` is a tool's progress line.
     async fn tool_draft(&mut self, draft: &llm_wire::tool_draft::ToolDraft) {
+        self.clock.piece(std::time::Instant::now());
         if self.tx.is_none() || !self.drafts.allows(draft, std::time::Instant::now()) {
             return;
         }
@@ -306,6 +345,9 @@ impl RouterSink for StepEvents<'_> {
     async fn waiting(&mut self, wait: Wait) {
         use ai_router_client::extensions::WaitStage;
         let ahead = usize::try_from(wait.ahead).unwrap_or(usize::MAX);
+        if !wait.done {
+            self.clock.wait(std::time::Instant::now());
+        }
         match (wait.done, wait.stage) {
             (true, _) => self.send(LoopEvent::stage("inference")).await,
             (false, WaitStage::Slot) => self.slot_wait(Some(ahead)).await,
@@ -333,14 +375,31 @@ pub async fn chat_once(
     events: Option<&mpsc::Sender<Value>>,
     step: Option<usize>,
 ) -> Result<AssistantReply, String> {
-    let mut sink = StepEvents { tx: events, step, drafts: Default::default() };
-    match call.row.router_link() {
+    chat_timed(state, call, messages, tools, drafted, stream, events, step).await.map(|(reply, _)| reply)
+}
+
+/// [`chat_once`], and how fast the step wrote when it was timed
+/// (`GenerationSpeed`).
+pub async fn chat_timed(
+    state: &ChatContext,
+    call: &RowClient,
+    messages: Vec<Value>,
+    tools: Option<Vec<Value>>,
+    drafted: &Drafted,
+    stream: bool,
+    events: Option<&mpsc::Sender<Value>>,
+    step: Option<usize>,
+) -> Result<(AssistantReply, Option<GenerationSpeed>), String> {
+    let mut sink = StepEvents { tx: events, step, drafts: Default::default(), clock: WritingClock::default() };
+    let reply = match call.row.router_link() {
         Some(link) => router_step(state, call, link, messages, tools, drafted, stream, &mut sink).await,
         None => {
             let client = call.client().clone().with_drafted(drafted.clone());
             state.llm_models.chat(&client, messages, tools, stream, &mut sink, until_turn_stopped()).await
         }
-    }
+    }?;
+    let speed = sink.clock.speed(&reply, std::time::Instant::now());
+    Ok((reply, speed))
 }
 
 /// A step on AI-Router (`router_call`): a place among the bound token's calls,
@@ -628,7 +687,7 @@ mod chat_once_tests {
     async fn a_draft_is_its_own_event_and_is_thinned_out() {
         use llm_wire::tool_draft::ToolDraft;
         let (tx, mut rx) = mpsc::channel(64);
-        let mut sink = StepEvents { tx: Some(&tx), step: Some(2), drafts: Default::default() };
+        let mut sink = StepEvents { tx: Some(&tx), step: Some(2), drafts: Default::default(), clock: WritingClock::default() };
         let draft = |lines: usize| ToolDraft { index: 1, tool: "write_file".into(), target: Some("/a.md".into()), lines, bytes: lines * 9 };
         for lines in 0..10 {
             sink.tool_draft(&draft(lines)).await;
@@ -1072,6 +1131,80 @@ mod router_tests {
         .into_iter()
         .map(event)
         .collect()
+    }
+
+    /// The clock of a step runs from its first piece to the end of the call,
+    /// and stands still while the step waits: what came before the first piece
+    /// (the queue, the model's loading, reading the prompt) and a wait between
+    /// the pieces are not in it, and the first token of each run is not counted.
+    #[test]
+    fn the_writing_clock_runs_from_the_first_piece_and_stands_in_a_wait() {
+        let at = std::time::Instant::now();
+        let ms = |n: u64| at + Duration::from_millis(n);
+        let written = |tokens: u64| AssistantReply { usage: Some(ContextUsage { prompt_tokens: 10, completion_tokens: tokens, context_length: None }), ..Default::default() };
+        let mut clock = WritingClock::default();
+        clock.wait(ms(0));
+        clock.piece(ms(500));
+        clock.piece(ms(600));
+        clock.wait(ms(700));
+        clock.piece(ms(2_700));
+        clock.piece(ms(2_800));
+        assert_eq!(clock.speed(&written(12), ms(3_000)), Some(GenerationSpeed { tokens: 10, ms: 500 }), "200 ms before the wait and 300 after it; a token for each run");
+        let mut silent = WritingClock::default();
+        silent.wait(ms(0));
+        assert_eq!(silent.speed(&written(12), ms(900)), None, "a step with no piece is not timed");
+        let mut uncounted = WritingClock::default();
+        uncounted.piece(ms(0));
+        assert_eq!(uncounted.speed(&AssistantReply::default(), ms(900)), None, "a step the server did not count is not timed");
+    }
+
+    /// A step's speed leaves out what came before its first piece: an
+    /// Anthropic stream that says nothing for a while (a prompt being read),
+    /// then writes a piece every 20 ms, is timed from its first piece.
+    #[tokio::test]
+    async fn a_steps_speed_leaves_out_the_time_before_its_first_piece() {
+        use axum::routing::post;
+        let event = |data: Value| format!("event: {}\ndata: {data}\n\n", data["type"].as_str().unwrap());
+        let app = axum::Router::new().route(
+            "/v1/messages",
+            post(move || async move {
+                let head = [
+                    event(json!({"type": "message_start", "message": {"usage": {"input_tokens": 9, "output_tokens": 1}}})),
+                    event(json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})),
+                ];
+                let pieces = (0..5).map(|n| event(json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": format!("t{n}")}})));
+                let tail = [
+                    event(json!({"type": "content_block_stop", "index": 0})),
+                    event(json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 6}})),
+                    event(json!({"type": "message_stop"})),
+                ];
+                let timed: Vec<(u64, String)> = std::iter::once((0, head.concat()))
+                    .chain(pieces.enumerate().map(|(n, piece)| (if n == 0 { 400 } else { 20 }, piece)))
+                    .chain(std::iter::once((0, tail.concat())))
+                    .collect();
+                let body = futures::StreamExt::then(futures::stream::iter(timed), |(wait, text)| async move {
+                    tokio::time::sleep(Duration::from_millis(wait)).await;
+                    Ok::<_, std::convert::Infallible>(text)
+                });
+                axum::response::Response::builder().header("content-type", "text/event-stream").body(axum::body::Body::from_stream(body)).unwrap()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let chat = test_chat();
+        let rows = crate::testing::rows_of(json!([{"service": "anthropic", "url": url, "model": "m", "id": "anthropic", "context_length": 8192}]));
+        chat.settings.edit(|layer| layer.llm_rows = Some(rows));
+        let state = chat.context.clone();
+        let models = TurnModels::resolve(&state, Some("anthropic")).unwrap();
+        let started = std::time::Instant::now();
+        let (reply, speed) = chat_timed(&state, models.call(), vec![json!({"role": "user", "content": "x"})], None, &Drafted::default(), true, None, Some(1)).await.unwrap();
+        let whole = started.elapsed();
+        assert_eq!(reply.content, "t0t1t2t3t4");
+        let speed = speed.expect("the step was timed");
+        assert_eq!(speed.tokens, 5, "the first of the 6 came as the clock started");
+        assert!(whole >= Duration::from_millis(480), "{whole:?}");
+        assert!((80..350).contains(&speed.ms), "four gaps of 20 ms, not the 400 ms before the first piece: {speed:?}");
     }
 
     /// One reader of the stream (`llm-wire`'s `send_message`) serves a step on
