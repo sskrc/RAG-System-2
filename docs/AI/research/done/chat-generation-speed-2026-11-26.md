@@ -20,7 +20,7 @@
   | --- | --- | --- | --- |
   | `openai` (llama-server・OpenAI 互換) | `usage.completion_tokens` (`stream_options.include_usage` を付けて頼む) | llama-server だけが最後の断片に `timings` (`predicted_n`・`predicted_ms`・`predicted_per_second`)。`ChatReply.timings` に読むが、`AssistantReply::from_wire` で捨てる | 数だけ |
   | `ollama` | `done` の断片の `eval_count` (`ollama_usage`) | `eval_duration` (ns) を返すが、`llm-wire` は読まない | 数だけ |
-  | `anthropic`・`strata` | `message_delta` の `output_tokens` | 無い | 数だけ |
+  | `anthropic`・`strata` | `message_delta` の `output_tokens` | Anthropic の形には無い (strata のサーバーが形の外で返すかは見ていない) | 数だけ |
 
 - dev の AI-Router (`jevk5-4b`、上流は OpenAI 互換) に `/v1/messages` を流して見た (2026-11-26)。`message_start` (`output_tokens: 1`)、本文の断片、`message_delta` (`input_tokens: 24, output_tokens: 81`) の順で来て、時間の情報は無かった。`message_start` から `message_delta` まで 1.4 秒 (約 57 tok/s)。
 - dev の LLM の上流はどれも OpenAI 互換か strata で、Tailscale の向こうの機械にある (`100.x`)。上流を直接呼んで `timings` が実際に来るかは確かめていない (行の鍵を使って上流を直接呼ぶのは、権限の判定で止められた)。
