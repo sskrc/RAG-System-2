@@ -268,13 +268,16 @@ fn check_duration(engine: Option<&MusicEngine>, args: &Value) -> Result<(), Fail
     }
 }
 
-fn def_cover(_: &Offer) -> ToolDef {
+fn def_cover(offer: &Offer) -> ToolDef {
     let output = json!({
         "type": "string",
         "enum": ["audio", "both"],
         "description": "作るもの。既定は audio (音声のみ)。カバーの音声と ABC 楽譜の両方が要るときは both。",
     });
-    tool_def(COVER, "音声や動画の旋律を元に、歌詞とスタイルを入れ替えたカバーを作ります。既定では音声のみで、ABC 楽譜も要るときは output を both にします。録音から楽譜だけが要るときは、このツールでなく transcribe_music を使います。作ったファイルは chat:<id> で返ります。", target_schema(json!({"tags": {"type": "string"}, "lyrics": {"type": "string"}, "output": output}), &["tags", "lyrics"]))
+    // `transcribe_music` is named only where it is offered (YuE2-Turbo alone has none).
+    let score_alone = if transcribes(offer.liveness.music_engine(Family::MusicGen)) { "録音から楽譜だけが要るときは、このツールでなく transcribe_music を使います。" } else { "" };
+    let description = format!("音声や動画の旋律を元に、歌詞とスタイルを入れ替えたカバーを作ります。既定では音声のみで、ABC 楽譜も要るときは output を both にします。{score_alone}作ったファイルは chat:<id> で返ります。");
+    tool_def(COVER, &description, target_schema(json!({"tags": {"type": "string"}, "lyrics": {"type": "string"}, "output": output}), &["tags", "lyrics"]))
 }
 
 /// Whether the engine of `music-gen` AI-Router said transcribes a recording into
@@ -997,7 +1000,11 @@ impl ChatMedia {
             COVER => {
                 let output = MusicOutput::parse(args)?;
                 if output == MusicOutput::Score {
-                    return Err(Failure::retryable("cover_music は楽譜だけを作りません。録音から楽譜だけが要るなら transcribe_music を、カバーの音声と楽譜の両方なら output に both を渡してください。"));
+                    return Err(Failure::retryable(if transcribes(self.reach.music_engine(Family::MusicGen)) {
+                        "cover_music は楽譜だけを作りません。録音から楽譜だけが要るなら transcribe_music を、カバーの音声と楽譜の両方なら output に both を渡してください。"
+                    } else {
+                        "cover_music は楽譜だけを作りません。カバーの音声と楽譜の両方なら output に both を渡してください。"
+                    }));
                 }
                 let family = if self.router()?.engine_answers(YUE2_TURBO) {
                     Family::Yue2Turbo
@@ -1544,5 +1551,9 @@ mod tests {
         assert_eq!(parameters["properties"]["plan"]["enum"], json!(["melody"]));
         assert_eq!(parameters["required"], json!(["target"]));
         assert!(parameters["properties"].get("tags").is_none() && parameters["properties"].get("lyrics").is_none());
+        let cover = |reach: &dyn ai_harness::Reachability| def_cover(&Offer::new(&settings, reach, &[])).description;
+        assert!(cover(&Says(melody_only)).contains(TRANSCRIBE));
+        assert!(!cover(&Says(engine(Family::Yue2Turbo, MusicLength::Lyrics, 360, 360))).contains(TRANSCRIBE), "not named where it is not offered");
+        assert_eq!(def_cover(&Offer::new(&settings, &Says(engine(Family::MusicGen, MusicLength::Capped, 300, 300)), &[])).parameters["properties"]["output"]["enum"], json!(["audio", "both"]));
     }
 }
