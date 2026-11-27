@@ -95,7 +95,13 @@ const child = (element: Element, tagName: string) =>
 const childText = (element: Element, tagName: string) =>
     child(element, tagName)?.textContent?.trim() || '';
 
+/**
+ * A number, or `fallback` when the text is missing or blank: `Number('')` and
+ * `Number(null)` are 0, which read a `<midi-instrument>` without `<volume>`
+ * as volume 0 and played the server's ABC scores in silence.
+ */
 const parseNumber = (value: string | null | undefined, fallback = 0) => {
+    if (value == null || value.trim() === '') return fallback;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : fallback;
 };
