@@ -78,8 +78,9 @@ const ChatSettingsSection: React.FC<{
                     </label>
                     <div className={styles.field}>
                         <label className="ui-field-label" htmlFor="chat-ai_chat_dialogue_persona">{t('settings.chat.rows.ai_chat_dialogue_persona')}</label>
-                        <textarea id="chat-ai_chat_dialogue_persona" className="glass-input" rows={3} maxLength={1000} value={config.ai_chat_dialogue_persona}
-                            onChange={(e) => set('ai_chat_dialogue_persona', e.target.value)} />
+                        <textarea id="chat-ai_chat_dialogue_persona" className="glass-input" rows={4} maxLength={1000} value={config.ai_chat_dialogue_persona}
+                            aria-describedby="chat-ai_chat_dialogue_persona-hint" onChange={(e) => set('ai_chat_dialogue_persona', e.target.value)} />
+                        <div id="chat-ai_chat_dialogue_persona-hint" className="ui-field-hint">{t('settings.chat.dialogue.personaHint')}</div>
                     </div>
                     {DIALOGUE_TEXTS.map((key) => (
                         <div key={key} className={styles.field}>

@@ -148,12 +148,12 @@ AI_CHAT_FILES_MAX_BYTES_PER_USER|cb|21474836480|1 人の利用者がチャット
 AI_CHAT_MAX_TURNS|cb|16|チャットのターン (1 回の答え) を同時に走らせる数の、全体の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
 AI_CHAT_MAX_TURNS_PER_USER|cb|3|1 人の利用者がチャットのターンを同時に走らせる数の上限。超えて始めるターンは chat_busy (429) で断る。0 で検査しない
 AI_CHAT_DIALOGUE_ENABLED|cb|true|チャットの通話で、AI-Router が dialogue (全二重の音声対話。haru-server の Haru-4B) を出すときは、文字起こし・チャット・読み上げの代わりにそのモデルと直接話す。false なら今までの通話のまま (AI のモデルは入れない)
-AI_CHAT_DIALOGUE_PERSONA|cb|あなたは親しみやすく、聞き上手な話し相手です。相手の話に相づちを打ちながら、短く自然な言葉で答えます。|対話モードのモデルへのカード: 人格 (1,000 文字まで)
+AI_CHAT_DIALOGUE_PERSONA|cb|20歳の大学2年生。明るく好奇心旺盛で、カフェ巡りと音楽が好き。最近は料理にも凝っている。普段はフランクで親しみやすく、友達とは冗談も言い合う。相手の話をよく聞き、気になったことはすぐ質問する。自分の体験や意見も積極的に話し、話題が途切れたら自分から新しい話題を振る。|対話モードのモデルへのカード: 人格 (1,000 文字まで)。指示 (「あなたは〜しなさい」) でなく、人物の説明 (年齢・趣味・興味・話し方) を書く。モデルはその人物として話すので、話の材料が無いと黙る
 AI_CHAT_DIALOGUE_NAME|cb|ハル|対話モードのモデルへのカード: 名前
 AI_CHAT_DIALOGUE_GENDER|cb|female|対話モードのモデルへのカード: 性別 (female / male。空で指定しない)
 AI_CHAT_DIALOGUE_BACKCHANNEL|cb|mid|対話モードのモデルへのカード: 相づちの多さ (low / mid / high。空で指定しない)
-AI_CHAT_DIALOGUE_RELATIONSHIP|cb|友人|対話モードのモデルへのカード: 相手との関係
-AI_CHAT_DIALOGUE_SITUATION|cb|気軽な雑談|対話モードのモデルへのカード: 場面
+AI_CHAT_DIALOGUE_RELATIONSHIP|cb|相手とは仲の良い友達。|対話モードのモデルへのカード: 相手との関係
+AI_CHAT_DIALOGUE_SITUATION|cb|電話で気軽に雑談している。話題は決めず、お互いに質問や相槌、ツッコミを交えながら自然に会話を続ける。|対話モードのモデルへのカード: 場面
 AI_CHAT_DIALOGUE_VOICE|cb||対話モードの声 (haru-server の設定にある声の名前。空で既定の声)
 AI_CHAT_CODE_SANDBOX|cb|true|チャットの run_code (モデルの Python を gVisor の入れ物で動かす) を入れて出すか。true なら Docker・gVisor (runsc)・像 rag-sandbox-code:1・仲立ち (rag-sandbox-broker) を入れる (AI のモデルではない。Docker はコンテナの中で動くので security.nesting が要る)。入れたあとも、仲立ちが実行できると答えるときだけ出る
 AI_CHAT_HTTP_REQUEST|cb|false|チャットの http_request (モデル自身が公開サイトへ出す要求) を出すか

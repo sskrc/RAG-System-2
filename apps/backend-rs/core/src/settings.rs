@@ -694,12 +694,12 @@ settings! {
     /// `render_card`'s fields; a text is at most 1,000 characters). `ai_chat_dialogue_voice`: a
     /// voice of the engine's configuration, empty for its default.
     ai_chat_dialogue_enabled: bool = true, env("AI_CHAT_DIALOGUE_ENABLED"), [];
-    ai_chat_dialogue_persona: String = "あなたは親しみやすく、聞き上手な話し相手です。相手の話に相づちを打ちながら、短く自然な言葉で答えます。".to_string(), env("AI_CHAT_DIALOGUE_PERSONA"), [], check(|value| card_text(value));
+    ai_chat_dialogue_persona: String = "20歳の大学2年生。明るく好奇心旺盛で、カフェ巡りと音楽が好き。最近は料理にも凝っている。普段はフランクで親しみやすく、友達とは冗談も言い合う。相手の話をよく聞き、気になったことはすぐ質問する。自分の体験や意見も積極的に話し、話題が途切れたら自分から新しい話題を振る。".to_string(), env("AI_CHAT_DIALOGUE_PERSONA"), [], check(|value| card_text(value));
     ai_chat_dialogue_name: String = "ハル".to_string(), env("AI_CHAT_DIALOGUE_NAME"), [], check(|value| card_text(value));
     ai_chat_dialogue_gender: String = "female".to_string(), env("AI_CHAT_DIALOGUE_GENDER"), [], check(|value| one_of_or_empty(value, &["female", "male"]));
     ai_chat_dialogue_backchannel: String = "mid".to_string(), env("AI_CHAT_DIALOGUE_BACKCHANNEL"), [], check(|value| one_of_or_empty(value, &["low", "mid", "high"]));
-    ai_chat_dialogue_relationship: String = "友人".to_string(), env("AI_CHAT_DIALOGUE_RELATIONSHIP"), [], check(|value| card_text(value));
-    ai_chat_dialogue_situation: String = "気軽な雑談".to_string(), env("AI_CHAT_DIALOGUE_SITUATION"), [], check(|value| card_text(value));
+    ai_chat_dialogue_relationship: String = "相手とは仲の良い友達。".to_string(), env("AI_CHAT_DIALOGUE_RELATIONSHIP"), [], check(|value| card_text(value));
+    ai_chat_dialogue_situation: String = "電話で気軽に雑談している。話題は決めず、お互いに質問や相槌、ツッコミを交えながら自然に会話を続ける。".to_string(), env("AI_CHAT_DIALOGUE_SITUATION"), [], check(|value| card_text(value));
     ai_chat_dialogue_voice: String = String::new(), env("AI_CHAT_DIALOGUE_VOICE"), [], check(|value| card_text_at_most(value, 64));
     ai_processing_enabled: bool = true, env("FS_AI_PROCESSING_ENABLED"), [Public];
     image_ai_processing_enabled: bool = true, env("FS_IMAGE_AI_PROCESSING_ENABLED"), [];

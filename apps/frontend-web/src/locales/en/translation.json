@@ -2839,6 +2839,7 @@
             "dialogue": {
                 "title": "Voice dialogue mode",
                 "lead": "Connects the call screen to a model that talks by voice directly (AI-Router's dialogue, Haru-4B). It is used only while AI-Router has such a row; otherwise the call stays the transcribe, chat and read-aloud one. In this call the user's voice is not turned into text, and tools and file search are not used.",
+                "personaHint": "Describe a person (age, hobbies, interests, way of speaking), not instructions such as \"You are … Answer …\". The model talks as this person, so with nothing to talk about it tends to fall silent.",
                 "options": {
                     "female": "Female",
                     "male": "Male",

@@ -366,8 +366,8 @@
 ## チャットの通話で、AI-Router が dialogue (全二重の音声対話。haru-server の Haru-4B) を出すときは、文字起こし・チャット・読み上げの代わりにそのモデルと直接話す。false なら今までの通話のまま (AI のモデルは入れない)
 #AI_CHAT_DIALOGUE_ENABLED = "true"
 
-## 対話モードのモデルへのカード: 人格 (1,000 文字まで)
-#AI_CHAT_DIALOGUE_PERSONA = "あなたは親しみやすく、聞き上手な話し相手です。相手の話に相づちを打ちながら、短く自然な言葉で答えます。"
+## 対話モードのモデルへのカード: 人格 (1,000 文字まで)。指示 (「あなたは〜しなさい」) でなく、人物の説明 (年齢・趣味・興味・話し方) を書く。モデルはその人物として話すので、話の材料が無いと黙る
+#AI_CHAT_DIALOGUE_PERSONA = "20歳の大学2年生。明るく好奇心旺盛で、カフェ巡りと音楽が好き。最近は料理にも凝っている。普段はフランクで親しみやすく、友達とは冗談も言い合う。相手の話をよく聞き、気になったことはすぐ質問する。自分の体験や意見も積極的に話し、話題が途切れたら自分から新しい話題を振る。"
 
 ## 対話モードのモデルへのカード: 名前
 #AI_CHAT_DIALOGUE_NAME = "ハル"
@@ -379,15 +379,15 @@
 #AI_CHAT_DIALOGUE_BACKCHANNEL = "mid"
 
 ## 対話モードのモデルへのカード: 相手との関係
-#AI_CHAT_DIALOGUE_RELATIONSHIP = "友人"
+#AI_CHAT_DIALOGUE_RELATIONSHIP = "相手とは仲の良い友達。"
 
 ## 対話モードのモデルへのカード: 場面
-#AI_CHAT_DIALOGUE_SITUATION = "気軽な雑談"
+#AI_CHAT_DIALOGUE_SITUATION = "電話で気軽に雑談している。話題は決めず、お互いに質問や相槌、ツッコミを交えながら自然に会話を続ける。"
 
 ## 対話モードの声 (haru-server の設定にある声の名前。空で既定の声)
 #AI_CHAT_DIALOGUE_VOICE = ""
 
-## チャットの run_code (モデルの Python をコンテナで動かす) を出すか。true でも、この機械のサンドボックスの仲立ち (sandbox broker) が実行できると答えるときだけ出る
+## チャットの run_code (モデルの Python を gVisor の入れ物で動かす) を入れて出すか。true なら Docker・gVisor (runsc)・像 rag-sandbox-code:1・仲立ち (rag-sandbox-broker) を入れる (AI のモデルではない。Docker はコンテナの中で動くので security.nesting が要る)。入れたあとも、仲立ちが実行できると答えるときだけ出る
 #AI_CHAT_CODE_SANDBOX = "true"
 
 ## チャットの http_request (モデル自身が公開サイトへ出す要求) を出すか
@@ -397,7 +397,7 @@
 #AI_CHAT_HTTP_ALLOW_HOSTS = ""
 
 ## チャットの browser_* ツール (利用者のブラウザの中で動く firefox-wasm のページを開いて操作する) を出すか。サーバーは何も動かさない
-#AI_CHAT_BROWSER = true
+#AI_CHAT_BROWSER = "true"
 
 ## チャットのターンが、アプリ側のツール (ファイルのツール) の答えを待つ秒数
 #AI_CHAT_HOST_CALL_SECONDS = "600"
@@ -468,7 +468,7 @@
 ## run_code の 1 回の実行が仲立ちに求めるメモリ (MB。仲立ちの上限の内側)
 #AI_CHAT_SANDBOX_MEMORY_MB = "1024"
 
-## run_code を同時に走らせる数 (この機械全体)
+## run_code を同時に走らせる数 (この機械全体。仲立ちの concurrent と、バックエンドの上限)
 #AI_CHAT_SANDBOX_CONCURRENT = "2"
 
 ## run_code を同時に走らせる数 (1 人の利用者)
