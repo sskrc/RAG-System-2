@@ -832,7 +832,7 @@ mod tests {
             arguments: json!({"tasks": [{"description": "d", "prompt": "p", "agent": "explore", "model_id": "row-y"}]}),
         };
         let (tx, _rx) = mpsc::channel(8);
-        let ask = ApprovalPolicy { full_access: false, auto_kinds: HashSet::new() };
+        let ask = ApprovalPolicy { full_access: false, auto_kinds: HashSet::new(), unattended: None };
         for (sent, row) in [(Some("row-gone"), "row-x"), (None, "row-x"), (Some("row-x"), "row-x")] {
             let result = run_task_tool(
                 &state, 1000, &call, 1, "/", &TurnModels::resolve(&state, sent).unwrap(), &ask, &tx, language::Language::Ja, None, true,

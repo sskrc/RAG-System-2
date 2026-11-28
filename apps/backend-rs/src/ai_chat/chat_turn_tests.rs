@@ -173,7 +173,10 @@ async fn a_schedule_runs_in_its_conversation_and_leaves_it_unread() {
     assert!(body["input"]["text"].as_str().unwrap().contains("今日の予定を 3 行で"), "{body}");
     let notes: Vec<&str> = body["input"]["notes"].as_array().unwrap().iter().map(|note| note.as_str().unwrap()).collect();
     assert!(notes[0].ends_with("(Asia/Tokyo、UTC+09:00)") && notes[1].contains("予定「朝のまとめ」の定期実行"), "{notes:?}");
-    assert_eq!(body["approval_mode"], "ask", "a schedule never runs in full access");
+    // Unattended, and writing nowhere without a click (schedule-unattended-access-2026-11-28.md);
+    // no browser, which runs on a tab.
+    assert_eq!((body["approval_mode"].as_str(), body.get("writable_places")), (Some("unattended"), None), "{body}");
+    assert!(body["tools"].as_array().unwrap().iter().all(|tool| !tool["name"].as_str().unwrap().starts_with("browser_")), "{body}");
     let kept = state.app.ai_chat_store.schedule(BOB, &row.id).unwrap().unwrap();
     assert_eq!(kept.last_status.as_deref(), Some("ok"));
     assert!(state.app.ai_chat_store.get_session(&row.session_id, BOB).unwrap().unwrap().unread);
@@ -185,6 +188,20 @@ async fn a_schedule_runs_in_its_conversation_and_leaves_it_unread() {
     assert_eq!(line.started().len(), 1);
     let kept = state.app.ai_chat_store.schedule(BOB, &row.id).unwrap().unwrap();
     assert_eq!((kept.last_status.as_deref(), kept.enabled), (Some("stopped"), false));
+
+    // The folders its owner let go with the run; with the admin's switch off, every card asks.
+    let writes = super::schedules::update_schedule(&state, BOB, &row.id, &ai_host_contract::chat_api::ChatScheduleInput { writable_places: Some(vec!["/bob/notes".into()]), enabled: Some(true), ..input.clone() }).unwrap();
+    line.plan(vec![started(), ended("done", "整理しました", json!([]))]);
+    super::schedules::run_schedule(state.clone(), writes.clone()).await;
+    let body = &line.started()[1].1;
+    assert_eq!((body["approval_mode"].as_str(), body["writable_places"].clone()), (Some("unattended"), json!(["/bob/notes"])));
+    let mut layer = state.settings.stored();
+    layer.ai_chat_full_access_enabled = Some(false);
+    state.settings.save(&layer).unwrap();
+    line.plan(vec![started(), ended("done", "はい", json!([]))]);
+    super::schedules::run_schedule(state.clone(), writes).await;
+    let body = &line.started()[2].1;
+    assert_eq!((body["approval_mode"].as_str(), body.get("writable_places")), (Some("ask"), None), "the admin's switch off");
 }
 
 /// The user's notes go with every turn of theirs, with the tools that keep
@@ -721,8 +738,35 @@ async fn a_browser_call_nobody_claims_fails_and_a_click_card_only_approves() {
 #[test]
 fn full_access_is_sent_as_the_approval_mode() {
     let full = ChatRequest { permission_mode: Some(" Full ".to_string()), auto_approve_kinds: vec![" a ".to_string()], ..Default::default() };
-    assert_eq!(Approval::of(&full, true, true), Approval { full_access: true, always_allow: vec!["a".to_string()] });
+    assert_eq!(Approval::of(&full, true, true), Approval { full_access: true, always_allow: vec!["a".to_string()], unattended: None });
     assert!(!Approval::of(&full, false, true).full_access, "the setting off");
-    assert_eq!(Approval::of(&full, true, false), Approval { full_access: false, always_allow: Vec::new() });
+    assert_eq!(Approval::of(&full, true, false), Approval { full_access: false, always_allow: Vec::new(), unattended: None });
     assert!(!Approval::of(&ChatRequest::default(), true, true).full_access);
+}
+
+/// A schedule's run is unattended with its owner's places, under the same two
+/// switches as full access; a client cannot ask for it
+/// (schedule-unattended-access-2026-11-28.md).
+#[test]
+fn a_schedules_run_is_unattended_and_a_client_cannot_ask_for_it() {
+    let run = ChatRequest { unattended: Some(vec!["/notes".to_string()]), permission_mode: Some("full".to_string()), ..Default::default() };
+    assert_eq!(Approval::of(&run, true, true), Approval { full_access: false, always_allow: Vec::new(), unattended: Some(vec!["/notes".to_string()]) });
+    assert_eq!(Approval::of(&run, false, true).unattended, None, "the admin's switch off: every card asks");
+    assert_eq!(Approval::of(&run, true, false).unattended, None, "a line that may not skip");
+    let asked: ChatRequest = serde_json::from_value(json!({"text": "x", "unattended": ["/"], "permission_mode": "unattended"})).unwrap();
+    assert_eq!(asked.unattended, None, "the field is the server's");
+    assert_eq!(Approval::of(&asked, true, true), Approval { full_access: false, always_allow: Vec::new(), unattended: None });
+    let rules = Default::default();
+    let body_of = |unattended: Option<&[String]>| {
+        super::chat_turn::turn_body(&super::chat_turn::TurnShape {
+            model: "m", end_user: "u", messages: Vec::new(), text: "t", files: &[], notes: &[], tools: &[], builtin: None, full_access: false, always_allow: &[], unattended,
+            instructions: "", app_prompt: &rules, memory: None, language: Default::default(), thinking: None, thinking_level: None,
+        })
+    };
+    let places = ["/notes".to_string()];
+    let body = body_of(Some(&places));
+    assert_eq!((body["approval_mode"].as_str(), body["writable_places"].clone()), (Some("unattended"), json!(["/notes"])));
+    let none = body_of(Some(&[]));
+    assert_eq!((none["approval_mode"].as_str(), none.get("writable_places")), (Some("unattended"), None));
+    assert_eq!(body_of(None)["approval_mode"], "ask");
 }

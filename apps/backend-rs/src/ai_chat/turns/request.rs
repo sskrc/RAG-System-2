@@ -13,6 +13,11 @@ use serde_json::Value;
 // the Rust client writes as one type (`ai_host_contract::turn_api`).
 pub use ai_host_contract::turn_api::{Decision, TurnBody, MAX_ALWAYS_ALLOW, MAX_FILES, MAX_HOST_TOOLS, MAX_MESSAGES, MAX_TEXT_BYTES};
 
+/// The most places an unattended turn may be let write (a schedule keeps at most
+/// as many: `ai_chat::schedules`), and the longest path of one.
+pub const MAX_WRITABLE_PLACES: usize = 16;
+pub const MAX_PLACE_BYTES: usize = 1024;
+
 fn invalid(code: &'static str) -> Refusal {
     Refusal::new(code)
 }
@@ -72,9 +77,16 @@ fn check(body: &TurnBody) -> Result<(), Refusal> {
         return Err(invalid("invalid_app_prompt"));
     }
     if let Some(mode) = &body.approval_mode {
-        if !matches!(mode.trim().to_ascii_lowercase().as_str(), "ask" | "full") {
+        if !matches!(mode.trim().to_ascii_lowercase().as_str(), "ask" | "full" | "unattended") {
             return Err(invalid("invalid_approval_mode"));
         }
+    }
+    // The places an unattended turn may write: only with that mode, absolute, and few.
+    let unattended = body.approval_mode.as_deref().is_some_and(|mode| mode.trim().eq_ignore_ascii_case("unattended"));
+    if !body.writable_places.is_empty()
+        && (!unattended || body.writable_places.len() > MAX_WRITABLE_PLACES || body.writable_places.iter().any(|place| !place.trim().starts_with('/') || place.len() > MAX_PLACE_BYTES))
+    {
+        return Err(invalid("invalid_writable_places"));
     }
     if let Some(priority) = &body.priority {
         if parse_class(priority).is_none() {

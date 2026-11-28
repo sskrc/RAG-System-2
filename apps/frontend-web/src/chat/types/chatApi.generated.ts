@@ -165,7 +165,13 @@ every_hours: number | null, time_zone: string, model_id: string | null, enabled:
 /**
  * When it runs next (unix seconds); none when nothing is due.
  */
-next_run_at: number | null, last_run_at: number | null, last_status: 'ok' | 'failed' | 'busy' | 'stopped' | null, last_error: string | null, created_at: number, updated_at: number, };
+next_run_at: number | null, last_run_at: number | null, last_status: 'ok' | 'failed' | 'busy' | 'stopped' | null, last_error: string | null, created_at: number, updated_at: number, 
+/**
+ * The folders a run may write, delete or move in without a click (`/`:
+ * all of them; none: every such change waits for the owner). Everything
+ * else a run does needs no click (schedule-unattended-access-2026-11-28.md).
+ */
+writable_places: Array<string>, };
 
 export type ChatSchedules = { schedules: Array<ChatSchedule>, 
 /**
@@ -175,9 +181,19 @@ allowed: boolean,
 /**
  * The most one user keeps.
  */
-max: number, };
+max: number, 
+/**
+ * The admin lets runs skip the click (`ai_chat_full_access_enabled`): off,
+ * every card of a run waits for its owner, whatever the schedule lets.
+ */
+unattended: boolean, };
 
-export type ChatScheduleInput = { title: string, prompt: string, repeat: 'once' | 'daily' | 'weekly' | 'hourly', at?: string, time?: string, weekdays?: Array<number>, every_hours?: number, time_zone: string, model_id?: string, enabled?: boolean, };
+export type ChatScheduleInput = { title: string, prompt: string, repeat: 'once' | 'daily' | 'weekly' | 'hourly', at?: string, time?: string, weekdays?: Array<number>, every_hours?: number, time_zone: string, model_id?: string, enabled?: boolean, 
+/**
+ * The folders a run may write, delete or move in without a click (`/`:
+ * all). Left out: none for a new schedule, unchanged for one changed.
+ */
+writable_places?: Array<string>, };
 
 export type ChatSession = { id: string, title: string, title_overridden: boolean, model_id: string | null, pinned: boolean, last_prompt_tokens: number | null, last_context_length: number | null, created_at: number, updated_at: number, message_count: number, 
 /**

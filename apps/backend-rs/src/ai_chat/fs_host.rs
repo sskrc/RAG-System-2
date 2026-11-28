@@ -998,11 +998,53 @@ impl HostTools for FsHost {
             _ => {
                 let tool_call = ToolCall { id: call.call_id, name: call.name, arguments: call.arguments };
                 match self.run_tool(tool, &tool_call, 0).await {
-                    Ok(result) => answer_of(tool.name(), result),
+                    Ok(mut result) => {
+                        if let Some(pending) = result.pending_operation.as_mut() {
+                            mark_writes(tool, pending);
+                        }
+                        answer_of(tool.name(), result)
+                    }
                     Err(error) => answer_of_error(error),
                 }
             }
         }
+    }
+}
+
+/// Where a card of a tool that changes files writes, deletes or moves, as it
+/// will run: the paths the tool resolved (a move's source and destination).
+/// An unattended turn (a schedule's run) runs the card without a click only
+/// when every one is under a place its owner let; a card of such a tool whose
+/// places cannot be told names none, and waits
+/// (schedule-unattended-access-2026-11-28.md). `None` for a tool that changes nothing.
+pub(super) fn card_writes(tool: FileTool, pending: &Value) -> Option<Vec<String>> {
+    let at = |pointer: &str| pending.pointer(pointer).and_then(Value::as_str).filter(|path| !path.trim().is_empty()).map(normalize_virtual_path);
+    let target = || pending.get("arguments").and_then(|arguments| field_str_any(arguments, &["target", "path", "file"])).map(normalize_virtual_path);
+    let places = match tool {
+        FileTool::WriteFile => vec![at("/create_plan/path")],
+        FileTool::EditFileReplace | FileTool::EditFileLines | FileTool::DeleteFile => vec![target()],
+        FileTool::MoveFile => vec![target(), at("/preview/destination")],
+        FileTool::CreateDirectory => vec![at("/target/path")],
+        FileTool::SaveChatFiles => vec![at("/create_plan/parent_path")],
+        FileTool::SearchRag
+        | FileTool::SearchFiles
+        | FileTool::ListFiles
+        | FileTool::ListChatFiles
+        | FileTool::ReadFile
+        | FileTool::OpenOriginalFile
+        | FileTool::InspectFile
+        | FileTool::GrepFiles
+        | FileTool::PhotoSearch
+        | FileTool::PresentFiles
+        | FileTool::CopyToChat => return None,
+    };
+    // One that cannot be told: none, so the card is let nowhere.
+    Some(places.into_iter().collect::<Option<Vec<_>>>().unwrap_or_default())
+}
+
+fn mark_writes(tool: FileTool, pending: &mut Value) {
+    if let (Some(places), Some(object)) = (card_writes(tool, pending), pending.as_object_mut()) {
+        object.insert(ai_harness::approval::WRITES_FIELD.to_string(), json!(places));
     }
 }
 
@@ -1193,6 +1235,42 @@ mod tests {
         let done = done_data(&outcome);
         assert_eq!((done["status"].as_str(), done["action"].as_str()), (Some("executed"), Some("create_directory")), "{done}");
         assert!(resolve_inode_by_path(&state, "/bob/a", BOB).await.is_ok());
+    }
+
+    /// Each card that changes the files says where it writes, deletes or moves,
+    /// as it will run; an unattended turn lets it only there
+    /// (schedule-unattended-access-2026-11-28.md). A tool that changes files and
+    /// whose card says nothing is let nowhere; a tool that reads has no places.
+    #[tokio::test]
+    async fn a_card_that_changes_the_files_says_where() {
+        for tool in FileTool::ALL.iter().copied() {
+            let changes = matches!(tool.facts().role, Role::EditsText | Role::ChangesFiles);
+            assert_eq!(card_writes(tool, &json!({})), changes.then(Vec::new), "{}", tool.name());
+        }
+        let state = state_with_bob();
+        let host = host(&state);
+        let (written, _) = card_of(&host, "write_file", json!({"path": "/bob//a.txt", "content": "hello\n"})).await;
+        assert_eq!(written["writes"], json!(["/bob/a.txt"]));
+        // An edit names the file its arguments name, as the click resolves it.
+        assert_eq!(card_writes(FileTool::EditFileReplace, &json!({"arguments": {"path": "/bob//a.txt/"}})), Some(vec!["/bob/a.txt".to_string()]));
+        assert_eq!(card_writes(FileTool::SaveChatFiles, &json!({"create_plan": {"parent_path": "/bob/out"}})), Some(vec!["/bob/out".to_string()]));
+        let (made, mark) = card_of(&host, "create_directory", json!({"target": "/bob/d"})).await;
+        assert_eq!(made["writes"], json!(["/bob/d"]));
+        click(&host, "create_directory", json!({"target": "/bob/d"}), &mark).await;
+        let (made, mark) = card_of(&host, "create_directory", json!({"target": "/bob/e"})).await;
+        assert_eq!(made["writes"], json!(["/bob/e"]));
+        click(&host, "create_directory", json!({"target": "/bob/e"}), &mark).await;
+        let (moved, _) = card_of(&host, "move_file", json!({"target": "/bob/e", "destination": "/bob/d"})).await;
+        let places: Vec<String> = serde_json::from_value(moved["writes"].clone()).unwrap();
+        assert_eq!(places.len(), 2, "{moved}");
+        assert_eq!(places[0], "/bob/e", "the source");
+        assert!(ai_harness::approval::is_under(&places[1], "/bob/d"), "the destination: {places:?}");
+        let (deleted, _) = card_of(&host, "delete_file", json!({"target": "/bob/d"})).await;
+        assert_eq!(deleted["writes"], json!(["/bob/d"]));
+        match ask(&host, "list_files", json!({"target": "/bob"}), HostPhase::Execute, None).await {
+            HostToolOutcome::Done { data, .. } => assert!(data.unwrap_or_default().get("writes").is_none()),
+            other => panic!("{other:?}"),
+        }
     }
 
     /// A call that finds nothing to approve answers `Done` to `Preview`: no

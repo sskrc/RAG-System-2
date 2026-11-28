@@ -460,6 +460,14 @@ impl HostEntry {
         );
         if let Some(object) = pending.as_object_mut() {
             object.insert("approval_key".to_string(), Value::String(key));
+            // Where the card writes and whether only its owner runs it are the
+            // app's to say, in its fields, as an own card's are
+            // (`ApprovalPolicy::holds`).
+            for field in [WRITES_FIELD, OWNER_ONLY_FIELD] {
+                if let Some(value) = card.fields.as_ref().and_then(|fields| fields.get(field)) {
+                    object.insert(field.to_string(), value.clone());
+                }
+            }
             object.insert("card".to_string(), serde_json::to_value(&card).unwrap_or(Value::Null));
         }
         pending
@@ -710,6 +718,8 @@ mod tests {
     struct NoteHost {
         log: Mutex<Vec<String>>,
         execute_fails: AtomicBool,
+        /// Where the card of `save_note` says it writes, if it says.
+        writes: Mutex<Option<Vec<String>>>,
         hangs: AtomicBool,
         wrong_answer: AtomicBool,
         preview_fails: AtomicBool,
@@ -762,7 +772,7 @@ mod tests {
                         preview: Some(CardPreview { format: CardFormat::Diff, body: "+牛乳".into() }),
                         approval_key: Some("save".into()),
                         kind: Some("note_diff".into()),
-                        fields: None,
+                        fields: self.writes.lock().unwrap().clone().map(|places| json!({WRITES_FIELD: places})),
                     },
                     operation_ref: Some("ref-1".into()),
                 },
@@ -809,14 +819,15 @@ mod tests {
         full_access: bool,
         auto_approve_kinds: Vec<String>,
         followup: Option<OperationFollowUpRequest>,
+        unattended: Option<Vec<String>>,
     }
 
     fn request(hosts: &HostToolSet) -> Req {
-        Req { hosts: hosts.clone(), full_access: false, auto_approve_kinds: Vec::new(), followup: None }
+        Req { hosts: hosts.clone(), full_access: false, auto_approve_kinds: Vec::new(), followup: None, unattended: None }
     }
 
     fn turn_of(request: Req) -> Turn {
-        Turn { hosts: request.hosts, text: "メモを保存して".into(), full_access: request.full_access, auto_kinds: request.auto_approve_kinds, followup: request.followup, has_read: false }
+        Turn { hosts: request.hosts, text: "メモを保存して".into(), full_access: request.full_access, auto_kinds: request.auto_approve_kinds, followup: request.followup, has_read: false, unattended: request.unattended }
     }
 
     async fn run_turn(state: &TestChat, request: Req) -> Vec<Value> {
@@ -1052,6 +1063,36 @@ mod tests {
         let events = run_turn(&state, Req { auto_approve_kinds: vec!["save_note".into(), "host:other:save".into(), HOST_TOOL_KIND.into()], ..request(&hosts) }).await;
         assert_eq!(card_of(&events)["kind"], HOST_TOOL_KIND, "a key of someone else's is no key");
         assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// A schedule's run (schedule-unattended-access-2026-11-28.md): a card that
+    /// writes nowhere runs inside the turn, and one that writes runs only under a
+    /// place its owner let; elsewhere it is a card and the turn ends there.
+    #[tokio::test]
+    async fn an_unattended_turn_runs_cards_but_writes_only_where_let() {
+        let host = Arc::new(NoteHost::default());
+        let hosts = set_of(&host);
+        let script = || vec![calls("c1", "save_note", json!({"title": "a"})), json!({"content": "済み"})];
+        let unattended = |places: &[&str]| Req { unattended: Some(places.iter().map(|place| place.to_string()).collect()), ..request(&hosts) };
+
+        let (base, seen) = recording_model(script()).await;
+        let events = run_turn(&state_on(&base), unattended(&[])).await;
+        let result = events.iter().find(|event| event["type"] == "tool_result" && event["tool"] == "save_note").expect("the result");
+        assert_eq!(result["auto_approved"], "unattended", "a card that writes nowhere runs");
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        assert!(!tool_names(&seen.lock().unwrap()[0]).contains(&crate::ask_user::ASK_USER_TOOL.to_string()), "nobody is there to answer");
+
+        *host.writes.lock().unwrap() = Some(vec!["/notes/a.md".into()]);
+        let (base, seen) = recording_model(script()).await;
+        let events = run_turn(&state_on(&base), unattended(&["/other"])).await;
+        let card = card_of(&events);
+        assert_eq!(card["writes"], json!(["/notes/a.md"]), "the app's places are on the card");
+        assert_eq!(seen.lock().unwrap().len(), 1, "a write outside the places waits for the owner");
+
+        let (base, _) = recording_model(script()).await;
+        let events = run_turn(&state_on(&base), unattended(&["/notes"])).await;
+        let result = events.iter().find(|event| event["type"] == "tool_result" && event["tool"] == "save_note").expect("the result");
+        assert_eq!(result["auto_approved"], "unattended", "a write under a place let runs");
     }
 
     /// `after_read`: before the conversation has read anything the call runs

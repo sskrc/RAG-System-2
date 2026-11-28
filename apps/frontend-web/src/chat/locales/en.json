@@ -561,7 +561,7 @@
         "schedules": {
             "open": "Schedules",
             "title": "Schedules",
-            "description": "Sends a request to the AI at set times. Each schedule has a conversation of its own where the results collect (a conversation with new results is marked). Operations that need approval are not run: their card waits in the conversation. Times are counted in this browser's time zone.",
+            "description": "Sends a request to the AI at set times. Each schedule has a conversation of its own where the results collect (a conversation with new results is marked). Runs go ahead without asking; only writing, deleting and moving files outside the places you allow wait as a card in the conversation. Times are counted in this browser's time zone.",
             "empty": "No schedules yet. You can also ask in a chat, e.g. \"summarize the news every morning at 7\".",
             "add": "Make a schedule",
             "edit": "Change",
@@ -576,6 +576,30 @@
             "loadFailed": "Could not load the schedules.",
             "saveFailed": "Could not change it.",
             "off": "An administrator has turned schedules off. None runs.",
+            "access": {
+                "title": "Permissions",
+                "explain": "A schedule runs without asking you, even when you are not at the screen. Reading and searching files, web search, HTTP fetches, external tools (MCP), downloads and generated pictures or music (kept in the conversation) and sub-tasks are not confirmed, nor is a web search after something was read. Only writing, deleting and moving files (making places and saving the conversation's files included) outside the places allowed below become a card that waits for you in the conversation. Questions and the browser tools are not used.",
+                "adminOff": "The administrator has turned off skipping confirmations, so every operation waits as a card for now.",
+                "choice": {
+                    "ask": "Confirm writing, deleting and moving files (default)",
+                    "places": "Allow writing, deleting and moving without asking, only inside the places chosen",
+                    "full": "Full access (allow writing, deleting and moving anywhere without asking)"
+                },
+                "list": {
+                    "ask": "Permissions: writing, deleting and moving are confirmed",
+                    "full": "Permissions: full access"
+                },
+                "listPlaces": "Permissions: writing, deleting and moving allowed only inside: {{places}}",
+                "places": "Places allowed to write",
+                "removePlace": "Remove {{place}}",
+                "pickPlace": "Choose a place",
+                "pickTitle": "Place allowed to write",
+                "pickSubmit": "Allow",
+                "typePlace": "Path of the place",
+                "addPlace": "Add",
+                "byPath": "Places are kept by their path, what is under them included. Renaming or moving one drops the permission: choose it again.",
+                "fullWarning": "With full access, files can be changed or deleted without asking, even on instructions written in a document or page that was read. Use it only when needed."
+            },
             "fields": {
                 "title": "Name",
                 "prompt": "Request to send",

@@ -1127,6 +1127,9 @@ CREATE TABLE ai_chat_schedules (
     last_error   TEXT,
     created_at   INTEGER NOT NULL,
     updated_at   INTEGER NOT NULL,
+    -- The folders a run may write, delete or move in without a click, a JSON
+    -- array of paths ('/' is all of them) (schedule-unattended-access-2026-11-28.md).
+    writable_places TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(writable_places) AND json_type(writable_places) = 'array'),
     CHECK (length(title) BETWEEN 1 AND 80),
     CHECK (length(prompt) BETWEEN 1 AND 4000),
     CHECK (weekdays IS NULL OR weekdays BETWEEN 1 AND 127),

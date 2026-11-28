@@ -33,10 +33,14 @@ pub struct ScheduleRow {
     pub last_error: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+    /// The folders a run may write, delete or move in without a click (`/` is
+    /// all of them; none: every such change waits for the owner)
+    /// (schedule-unattended-access-2026-11-28.md).
+    pub writable_places: Vec<String>,
 }
 
 const COLUMNS: &str = "id, owner_uid, session_id, title, prompt, repeat, at_local, time_of_day, weekdays, every_hours, time_zone, model_id, \
-     no_auth, enabled, next_run_at, last_run_at, last_status, last_error, created_at, updated_at";
+     no_auth, enabled, next_run_at, last_run_at, last_status, last_error, created_at, updated_at, writable_places";
 
 fn row_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduleRow> {
     Ok(ScheduleRow {
@@ -60,7 +64,13 @@ fn row_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduleRow> {
         last_error: row.get(17)?,
         created_at: row.get(18)?,
         updated_at: row.get(19)?,
+        // Kept by this file only, as JSON: what does not read is no place.
+        writable_places: serde_json::from_str(&row.get::<_, String>(20)?).unwrap_or_default(),
     })
+}
+
+fn places_json(places: &[String]) -> String {
+    serde_json::to_string(places).unwrap_or_else(|_| "[]".to_string())
 }
 
 /// Why a schedule was not kept.
@@ -96,7 +106,7 @@ impl AiChatStore {
             return Ok(Err(ScheduleRefused::TooMany));
         }
         conn.execute(
-            &format!("INSERT INTO ai_chat_schedules ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)"),
+            &format!("INSERT INTO ai_chat_schedules ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)"),
             params![
                 row.id,
                 row.owner_uid as i64,
@@ -118,6 +128,7 @@ impl AiChatStore {
                 row.last_error,
                 row.created_at,
                 row.updated_at,
+                places_json(&row.writable_places),
             ],
         )?;
         Ok(Ok(row))
@@ -129,7 +140,7 @@ impl AiChatStore {
         let conn = self.writer();
         Ok(conn.execute(
             "UPDATE ai_chat_schedules SET title = ?3, prompt = ?4, repeat = ?5, at_local = ?6, time_of_day = ?7, weekdays = ?8, every_hours = ?9, \
-             time_zone = ?10, model_id = ?11, enabled = ?12, next_run_at = ?13, updated_at = ?14 WHERE id = ?1 AND owner_uid = ?2",
+             time_zone = ?10, model_id = ?11, enabled = ?12, next_run_at = ?13, updated_at = ?14, writable_places = ?15 WHERE id = ?1 AND owner_uid = ?2",
             params![
                 row.id,
                 row.owner_uid as i64,
@@ -145,6 +156,7 @@ impl AiChatStore {
                 row.enabled as i64,
                 row.next_run_at,
                 row.updated_at,
+                places_json(&row.writable_places),
             ],
         )? > 0)
     }
@@ -218,6 +230,7 @@ mod tests {
             last_error: None,
             created_at: 1,
             updated_at: 1,
+            writable_places: Vec::new(),
         }
     }
 
@@ -239,6 +252,18 @@ mod tests {
         store.finish_schedule_run(&kept.id, "stopped", Some("gone"), true).unwrap();
         assert!(!store.schedule(1000, &kept.id).unwrap().unwrap().enabled);
         assert!(store.due_schedules(1_000, 10).unwrap().is_empty(), "an off one is never due");
+    }
+
+    #[test]
+    fn the_places_a_run_may_write_are_kept() {
+        let store = store();
+        let mut row = daily(&store, 1000, None);
+        row.writable_places = vec!["/メモ".into(), "/a b".into()];
+        let mut kept = store.insert_schedule(row).unwrap().unwrap();
+        assert_eq!(store.schedule(1000, &kept.id).unwrap().unwrap().writable_places, ["/メモ", "/a b"]);
+        kept.writable_places = vec!["/".into()];
+        assert!(store.update_schedule(&kept).unwrap());
+        assert_eq!(store.schedule(1000, &kept.id).unwrap().unwrap().writable_places, ["/"]);
     }
 
     #[test]

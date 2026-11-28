@@ -19,7 +19,7 @@ fn listing(state: &ApiState, uid: u32) -> axum::response::Response {
     match state.ai_chat_store.schedules(uid) {
         Ok(rows) => (
             StatusCode::OK,
-            Json(ChatSchedules { schedules: rows.iter().map(shown).collect(), allowed: state.settings.current().ai_chat_schedules_enabled, max: MAX_SCHEDULES_PER_USER }),
+            Json(ChatSchedules { schedules: rows.iter().map(shown).collect(), allowed: state.settings.current().ai_chat_schedules_enabled, max: MAX_SCHEDULES_PER_USER, unattended: state.settings.current().ai_chat_full_access_enabled }),
         )
             .into_response(),
         Err(error) => AppError::internal(error.to_string()).into_response(),

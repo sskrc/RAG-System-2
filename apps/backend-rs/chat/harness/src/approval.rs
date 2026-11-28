@@ -19,33 +19,107 @@ pub struct ApprovalPolicy {
     pub full_access: bool,
     /// Kinds the user answered "always allow" for in this browser session.
     pub auto_kinds: HashSet<String>,
+    /// A turn nobody watches (a schedule's run): every card runs without a
+    /// click but those that write, delete or move outside the places let
+    /// (schedule-unattended-access-2026-11-28.md).
+    pub unattended: Option<Unattended>,
+}
+
+/// What an unattended turn may change in the user's tree: the places under
+/// which a card may write, delete or move without a click (`/` is all of it).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Unattended {
+    pub writable: Vec<String>,
+}
+
+/// The field of a card that names the places it writes, deletes or moves
+/// (the paths the app resolved, as it will run them).
+pub const WRITES_FIELD: &str = "writes";
+/// The field of a card that runs only on its owner's click, under every policy
+/// (a schedule that would be let write: what a turn read must not make one).
+pub const OWNER_ONLY_FIELD: &str = "owner_only";
+
+/// The segments of an absolute path of the app, or `None` for one that is
+/// not (relative, or with `.` or `..` in it): such a path is under no place.
+fn segments(path: &str) -> Option<Vec<&str>> {
+    let rest = path.trim().strip_prefix('/')?;
+    let parts: Vec<&str> = rest.split('/').filter(|part| !part.is_empty()).collect();
+    if parts.iter().any(|part| *part == "." || *part == "..") {
+        return None;
+    }
+    Some(parts)
+}
+
+/// Whether `path` is `place` or under it, segment by segment (`/a` holds
+/// `/a/b`, not `/ab`).
+pub fn is_under(path: &str, place: &str) -> bool {
+    match (segments(path), segments(place)) {
+        (Some(path), Some(place)) => path.len() >= place.len() && path[..place.len()] == place[..],
+        _ => false,
+    }
+}
+
+impl Unattended {
+    /// Whether a card that writes to `places` may run without a click: every
+    /// one under a place let. A card that names none of them does not.
+    pub fn lets(&self, places: &[String]) -> bool {
+        !places.is_empty() && places.iter().all(|path| self.writable.iter().any(|place| is_under(path, place)))
+    }
+}
+
+/// Where a card writes, deletes or moves, if it does: the places it names
+/// (`WRITES_FIELD`), or for a sandbox's save, its folder. `None` for a card
+/// that changes nothing in the user's tree.
+pub fn writes_of(pending: &Value) -> Option<Vec<String>> {
+    if let Some(places) = pending.get(WRITES_FIELD).and_then(Value::as_array) {
+        return Some(places.iter().filter_map(Value::as_str).map(str::to_string).collect());
+    }
+    if field_str(pending, "kind") == Some("code_sandbox_save") {
+        let folder = pending.pointer("/arguments/parent_path").and_then(Value::as_str).unwrap_or("/");
+        return Some(vec![folder.to_string()]);
+    }
+    None
+}
+
+/// Whether the card waits for its owner's click whatever the policy: a
+/// question, or a card that says so (`OWNER_ONLY_FIELD`).
+pub fn owner_only(pending: &Value) -> bool {
+    is_question(pending) || pending.get(OWNER_ONLY_FIELD).and_then(Value::as_bool).unwrap_or(false)
 }
 
 impl ApprovalPolicy {
-    /// The policy a turn asks for (`permission_mode`: `ask` or `full`, and the
-    /// kinds the user answered "always allow" for), held to what the admin allows.
-    pub fn asked_for(state: &ChatContext, permission_mode: Option<&str>, auto_approve_kinds: &[String]) -> Self {
-        let wants_full = permission_mode.map(|mode| mode.trim().eq_ignore_ascii_case("full")).unwrap_or(false);
+    /// The policy a turn asks for (`permission_mode`: `ask`, `full` or
+    /// `unattended` with the places it may write, and the kinds the user
+    /// answered "always allow" for), held to what the admin allows.
+    pub fn asked_for(state: &ChatContext, permission_mode: Option<&str>, auto_approve_kinds: &[String], writable: &[String]) -> Self {
+        let mode = permission_mode.map(|mode| mode.trim().to_ascii_lowercase()).unwrap_or_default();
+        let switch = state.settings.current().ai_chat_full_access_enabled;
         Self {
-            full_access: wants_full && state.settings.current().ai_chat_full_access_enabled,
+            full_access: mode == "full" && switch,
             auto_kinds: auto_approve_kinds
                 .iter()
                 .map(|kind| kind.trim().to_string())
                 .filter(|kind| !kind.is_empty())
                 .collect(),
+            unattended: (mode == "unattended" && switch).then(|| Unattended { writable: writable.iter().map(|place| place.trim().to_string()).filter(|place| !place.is_empty()).collect() }),
         }
     }
 
     /// Whether the model is offered `ask_user`. In full access the user has
     /// said not to be stopped: the model decides, and says what it assumed.
+    /// Nobody watches an unattended turn to answer.
     pub fn offers_questions(&self) -> bool {
-        !self.full_access
+        !self.full_access && self.unattended.is_none()
     }
 
-    /// Why `kind` may run now, or `None` to ask the user.
+    /// Why `kind` may run now, or `None` to ask the user. An unattended turn
+    /// lets every kind: what it may not write is the card's
+    /// ([`Self::holds`]).
     pub fn auto_reason(&self, kind: &str) -> Option<&'static str> {
         if self.full_access {
             Some("full_access")
+        } else if self.unattended.is_some() {
+            Some("unattended")
         } else if self.auto_kinds.contains(kind.trim()) {
             Some("always")
         } else {
@@ -53,9 +127,24 @@ impl ApprovalPolicy {
         }
     }
 
+    /// Whether the card waits for its owner though its kind is let: one only
+    /// its owner may run, or in an unattended turn one that writes, deletes or
+    /// moves outside the places let.
+    pub fn holds(&self, pending: &Value) -> bool {
+        if owner_only(pending) {
+            return true;
+        }
+        match (&self.unattended, writes_of(pending)) {
+            (Some(unattended), Some(places)) => !unattended.lets(&places),
+            _ => false,
+        }
+    }
+
     pub fn mode_label(&self) -> &'static str {
         if self.full_access {
             "full"
+        } else if self.unattended.is_some() {
+            "unattended"
         } else {
             "ask"
         }
@@ -92,8 +181,10 @@ pub async fn settle_pending_result(
     let Some(pending) = result.pending_operation.clone() else {
         return (result, None);
     };
-    // A question is the user's to answer, whatever the policy.
-    if is_question(&pending) {
+    // A question is the user's to answer, whatever the policy; so is a card
+    // only its owner runs, and in an unattended turn one that writes where it
+    // was not let.
+    if policy.holds(&pending) {
         return (result, Some(pending));
     }
     let key = approval_key(&pending);
@@ -505,7 +596,53 @@ mod tests {
         ApprovalPolicy {
             full_access: full,
             auto_kinds: kinds.iter().map(|kind| kind.to_string()).collect(),
+            unattended: None,
         }
+    }
+
+    /// A schedule's run (schedule-unattended-access-2026-11-28.md): every kind
+    /// runs but a card that writes outside the places let; a question and a
+    /// card only its owner runs wait under every policy.
+    #[test]
+    fn an_unattended_turn_holds_only_what_writes_outside_its_places() {
+        let unattended = |places: &[&str]| ApprovalPolicy { unattended: Some(Unattended { writable: places.iter().map(|place| place.to_string()).collect() }), ..ApprovalPolicy::default() };
+        let card = |writes: Option<&[&str]>| {
+            let mut card = json!({"kind": "host_tool", "operation_id": "o"});
+            if let Some(writes) = writes {
+                card[WRITES_FIELD] = json!(writes);
+            }
+            card
+        };
+        let none = unattended(&[]);
+        assert_eq!(none.auto_reason("mcp_call:mail/send"), Some("unattended"));
+        assert_eq!(none.auto_reason("web_search"), Some("unattended"));
+        assert!(!none.offers_questions());
+        assert_eq!(none.mode_label(), "unattended");
+        assert!(!none.holds(&card(None)), "a card that writes nowhere runs");
+        assert!(none.holds(&card(Some(&["/a/x.txt"]))), "a write waits");
+        assert!(none.holds(&card(Some(&[]))), "a write that names no place waits");
+        let notes = unattended(&["/notes"]);
+        assert!(!notes.holds(&card(Some(&["/notes"]))) && !notes.holds(&card(Some(&["/notes/a/b.md"]))));
+        assert!(notes.holds(&card(Some(&["/notes2/a.md"]))), "/notes does not hold /notes2");
+        assert!(notes.holds(&card(Some(&["/notes/../x"]))), "a path with .. is under nothing");
+        assert!(notes.holds(&card(Some(&["/notes/a.md", "/elsewhere/a.md"]))), "a move out of the place");
+        assert!(!unattended(&["/"]).holds(&card(Some(&["/a/x.txt", "/b"]))), "/ is all of them");
+        let save = json!({"kind": "code_sandbox_save", "arguments": {"parent_path": "/out"}});
+        assert!(none.holds(&save) && !unattended(&["/out"]).holds(&save), "a sandbox's save writes to its folder");
+        let question = json!({"kind": ASK_USER_TOOL});
+        let owners = json!({"kind": "host_tool", "owner_only": true});
+        for policy in [unattended(&["/"]), policy(true, &[]), policy(false, &["host_tool"])] {
+            assert!(policy.holds(&question) && policy.holds(&owners), "{policy:?}");
+        }
+        assert!(!policy(true, &[]).holds(&card(Some(&["/a"]))), "full access is not held to places");
+        assert!(policy(false, &[]).auto_reason("host_tool").is_none(), "an asking turn asks");
+    }
+
+    #[test]
+    fn a_place_holds_what_is_under_it_segment_by_segment() {
+        assert!(is_under("/a/b", "/a") && is_under("/a", "/a") && is_under("/a/b", "/") && is_under("/", "/"));
+        assert!(!is_under("/ab", "/a") && !is_under("/a", "/a/b") && !is_under("a/b", "/a") && !is_under("/a/./b", "/a") && !is_under("/a/b", "/a/.."));
+        assert!(is_under("/a//b/", "/a/"), "empty segments do not count");
     }
 
     #[test]
@@ -667,9 +804,9 @@ mod read_confirmation_tests {
         // The row's setting off: nothing to confirm.
         assert!(read_confirmation_card(&row, false, &call("read_file", json!({"target": "/a"})), 1, "/", &ask, language::Language::Ja).is_none());
         // Full access, and "always allow" for that one tool.
-        let full = ApprovalPolicy { full_access: true, auto_kinds: HashSet::new() };
+        let full = ApprovalPolicy { full_access: true, auto_kinds: HashSet::new(), unattended: None };
         assert!(read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a"})), 1, "/", &full, language::Language::Ja).is_none());
-        let always = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:row:read_file".to_string()].into() };
+        let always = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:row:read_file".to_string()].into(), unattended: None };
         assert!(read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a"})), 1, "/", &always, language::Language::Ja).is_none());
         assert!(read_confirmation_card(&row, true, &call("grep_files", json!({"pattern": "a"})), 1, "/", &always, language::Language::Ja).is_some());
     }
@@ -738,7 +875,7 @@ mod read_confirmation_tests {
         assert_eq!(pending["arguments"]["chat_model_id"], "parent");
         assert_eq!(pending["approval_key"], "read_tool:child+parent:read_file");
 
-        let allowed = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:child+parent:read_file".to_string()].into() };
+        let allowed = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:child+parent:read_file".to_string()].into(), unattended: None };
         let card_for = |row: &CardRow, seen: &[&str], policy: &ApprovalPolicy| {
             read_confirmation_card_seen_by(&files_hosts().index(), row, seen, true, &read, 1, "/", policy, language::Language::Ja)
         };
@@ -749,7 +886,7 @@ mod read_confirmation_tests {
         assert!(card_for(other, &["other", "child"], &allowed).is_some());
         assert!(card_for(parent, &["parent", "other"], &allowed).is_some());
         assert!(card_for(parent, &["parent"], &allowed).is_some());
-        let old = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:read_file".to_string()].into() };
+        let old = ApprovalPolicy { full_access: false, auto_kinds: ["read_tool:read_file".to_string()].into(), unattended: None };
         assert!(card_for(parent, &["parent", "child"], &old).is_some());
     }
 
@@ -921,7 +1058,7 @@ mod stopped_card_tests {
             "",
         );
         let result = ToolResult::pending("web_search", "call-1", 1, "waiting".to_string(), pending);
-        let everything = ApprovalPolicy { full_access: true, auto_kinds: Default::default() };
+        let everything = ApprovalPolicy { full_access: true, auto_kinds: Default::default(), unattended: None };
         let stop = tokio_util::sync::CancellationToken::new();
         stop.cancel();
         let (settled, still_pending) =
@@ -948,6 +1085,7 @@ mod web_search_card_tests {
         ApprovalPolicy {
             full_access,
             auto_kinds: auto.iter().map(|kind| kind.to_string()).collect(),
+            unattended: None,
         }
     }
 

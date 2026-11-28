@@ -131,6 +131,56 @@
   width: 6em;
 }
 
+.accessNote {
+  margin: 0;
+  color: var(--chat-x-text-secondary);
+  font-size: var(--chat-x-text-2);
+  line-height: var(--chat-x-leading-normal);
+}
+
+.accessChoices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-3);
+}
+
+.places {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--chat-x-space-3);
+  padding-left: var(--chat-x-space-6);
+}
+
+.placeList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-2);
+  align-self: stretch;
+}
+
+.placeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--chat-x-space-3);
+}
+
+.placePath {
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-2);
+  overflow-wrap: anywhere;
+}
+
+.placeAdd {
+  display: flex;
+  gap: var(--chat-x-space-3);
+  align-self: stretch;
+}
+
 .formActions {
   display: flex;
   justify-content: flex-end;

@@ -162,6 +162,8 @@ pub(super) struct TurnShape<'a> {
     pub builtin: Option<Vec<String>>,
     pub full_access: bool,
     pub always_allow: &'a [String],
+    /// A schedule's run: the places it may write, delete or move without a click.
+    pub unattended: Option<&'a [String]>,
     pub instructions: &'a str,
     pub app_prompt: &'a AppRules,
     /// What the chat remembers of the user, one note a line (chat-design-memory-schedule-2026-11-23.md M1).
@@ -178,7 +180,7 @@ pub(super) fn turn_body(shape: &TurnShape<'_>) -> Value {
         "messages": shape.messages,
         "input": {"text": shape.text, "files": shape.files, "notes": shape.notes},
         "tools": shape.tools,
-        "approval_mode": if shape.full_access { "full" } else { "ask" },
+        "approval_mode": if shape.full_access { "full" } else if shape.unattended.is_some() { "unattended" } else { "ask" },
         "always_allow": shape.always_allow,
         "instructions": shape.instructions,
         "app_prompt": shape.app_prompt,
@@ -192,6 +194,9 @@ pub(super) fn turn_body(shape: &TurnShape<'_>) -> Value {
     }
     if let Some(memory) = shape.memory {
         fields.insert("memory".to_string(), json!(memory));
+    }
+    if let Some(places) = shape.unattended.filter(|places| !places.is_empty()) {
+        fields.insert("writable_places".to_string(), json!(places));
     }
     if let Some(thinking) = shape.thinking {
         fields.insert("thinking".to_string(), json!(thinking));
@@ -796,7 +801,11 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         }),
         None => Vec::new(),
     };
-    let tools = FsHost::for_card(&state, uid).tools();
+    let mut tools = FsHost::for_card(&state, uid).tools();
+    // A schedule's run has no tab: the browser's tools run on the screen, and would only wait.
+    if request.scheduled.is_some() {
+        tools.retain(|tool| super::browser_host::BrowserTool::named(&tool.name).is_none());
+    }
     let instructions = user_instructions(&state, uid);
     let app_prompt = app_rules(&tools);
     let memory = super::memory::memory_lines(&state, uid);
@@ -812,6 +821,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         builtin,
         full_access: approval.full_access,
         always_allow: &approval.always_allow,
+        unattended: approval.unattended.as_deref(),
         instructions: &instructions,
         app_prompt: &app_prompt,
         memory: memory.as_deref(),
@@ -901,19 +911,28 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
 /// for both: only a token that skips confirmations may send either, and a turn
 /// that sends one without it is refused whole (`approval_mode_not_allowed`).
 /// So without it neither is sent: the turn runs and asks, card by card.
+///
+/// A schedule's run is unattended (`ChatRequest::unattended`, the server's own,
+/// never a client's): every card runs without a click but those that write,
+/// delete or move outside the places its owner let, under the same two
+/// switches as full access (schedule-unattended-access-2026-11-28.md).
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Approval {
     pub full_access: bool,
     pub always_allow: Vec<String>,
+    pub unattended: Option<Vec<String>>,
 }
 
 impl Approval {
     pub(super) fn of(request: &ChatRequest, switch: bool, skips: bool) -> Self {
         if !skips {
-            return Self { full_access: false, always_allow: Vec::new() };
+            return Self { full_access: false, always_allow: Vec::new(), unattended: None };
+        }
+        if let Some(places) = &request.unattended {
+            return Self { full_access: false, always_allow: Vec::new(), unattended: switch.then(|| places.clone()) };
         }
         let asked_full = request.permission_mode.as_deref().is_some_and(|mode| mode.trim().eq_ignore_ascii_case("full"));
-        Self { full_access: asked_full && switch, always_allow: request.auto_approve_kinds.iter().map(|key| key.trim().to_string()).filter(|key| !key.is_empty()).collect() }
+        Self { full_access: asked_full && switch, always_allow: request.auto_approve_kinds.iter().map(|key| key.trim().to_string()).filter(|key| !key.is_empty()).collect(), unattended: None }
     }
 }
 

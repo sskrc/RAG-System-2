@@ -206,6 +206,10 @@ pub struct ChatSchedule {
     pub last_error: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+    /// The folders a run may write, delete or move in without a click (`/`:
+    /// all of them; none: every such change waits for the owner). Everything
+    /// else a run does needs no click (schedule-unattended-access-2026-11-28.md).
+    pub writable_places: Vec<String>,
 }
 
 /// The caller's schedules, the newest first.
@@ -217,6 +221,9 @@ pub struct ChatSchedules {
     pub allowed: bool,
     /// The most one user keeps.
     pub max: usize,
+    /// The admin lets runs skip the click (`ai_chat_full_access_enabled`): off,
+    /// every card of a run waits for its owner, whatever the schedule lets.
+    pub unattended: bool,
 }
 
 /// What a schedule is made or changed with, by the screen or the model's
@@ -242,6 +249,10 @@ pub struct ChatScheduleInput {
     pub model_id: Option<String>,
     #[serde(default)]
     pub enabled: Option<bool>,
+    /// The folders a run may write, delete or move in without a click (`/`:
+    /// all). Left out: none for a new schedule, unchanged for one changed.
+    #[serde(default)]
+    pub writable_places: Option<Vec<String>>,
 }
 
 /// The user's switch of the chat's memory.

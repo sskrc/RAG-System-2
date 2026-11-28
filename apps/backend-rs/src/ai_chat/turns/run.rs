@@ -110,7 +110,8 @@ pub async fn start(state: Engine, token: Caller, conversation: &str, body: TurnB
     // A caller may have the turn run what asks first without a click only if the
     // token says so: a request for it is refused, not run as if it were not made
     // (RS-2).
-    let wants_full = body.approval_mode.as_deref().is_some_and(|mode| mode.trim().eq_ignore_ascii_case("full"));
+    // An unattended turn skips the click as full access does: the same gate.
+    let wants_full = body.approval_mode.as_deref().is_some_and(|mode| mode.trim().eq_ignore_ascii_case("full") || mode.trim().eq_ignore_ascii_case("unattended"));
     if !policy.skip_confirmation && (wants_full || !body.always_allow.is_empty()) {
         return Err(Refusal::new("approval_mode_not_allowed"));
     }
@@ -304,7 +305,7 @@ impl Run {
         // that was answered.
         ctx.chat.hosts.keep(uid, &hosts);
         let language = super::request::language_of(&body);
-        let approval = ApprovalPolicy::asked_for(&ctx, body.approval_mode.as_deref(), &body.always_allow);
+        let approval = ApprovalPolicy::asked_for(&ctx, body.approval_mode.as_deref(), &body.always_allow, &body.writable_places);
 
         // The card that was answered is run first, and the turn goes on from
         // what came of it.

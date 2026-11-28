@@ -173,14 +173,22 @@ pub struct TurnBody {
     /// the token allows. An empty list: none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin: Option<Vec<String>>,
-    /// `ask` (the default) or `full`.
+    /// `ask` (the default), `full`, or `unattended`: nobody watches (a
+    /// schedule's run), every card runs without a click but those that write,
+    /// delete or move outside `writable_places`
+    /// (schedule-unattended-access-2026-11-28.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(optional, type = "'ask' | 'full'"))]
+    #[cfg_attr(feature = "ts", ts(optional, type = "'ask' | 'full' | 'unattended'"))]
     pub approval_mode: Option<String>,
     /// The approval keys the user answered "always allow" for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<String>>"))]
     pub always_allow: Vec<String>,
+    /// `unattended`: the folders (absolute paths of the app) under which a
+    /// card may write, delete or move without a click; `/` is all of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<String>>"))]
+    pub writable_places: Vec<String>,
     /// The app's instructions to the model: they stand where the user's own
     /// instructions do, below the rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -384,6 +392,7 @@ mod tests {
             builtin: Some(Vec::new()),
             approval_mode: Some("full".into()),
             always_allow: vec!["k".into()],
+            writable_places: vec!["/a".into()],
             instructions: Some("i".into()),
             memory: Some("[m_1] m".into()),
             app_prompt: Some(AppRules { identity: Some("x".into()), ..AppRules::default() }),
@@ -395,7 +404,7 @@ mod tests {
             decision: Some(Decision::answered("op_1", vec![QuestionAnswer { selected: vec!["a".into()], ..QuestionAnswer::default() }])),
         };
         let wire = serde_json::to_value(&full).unwrap();
-        for key in ["model", "messages", "input", "tools", "builtin", "approval_mode", "always_allow", "instructions", "memory", "app_prompt", "end_user", "language", "priority", "thinking", "thinking_level", "decision"] {
+        for key in ["model", "messages", "input", "tools", "builtin", "approval_mode", "always_allow", "writable_places", "instructions", "memory", "app_prompt", "end_user", "language", "priority", "thinking", "thinking_level", "decision"] {
             assert!(wire.get(key).is_some(), "{key}");
         }
         assert_eq!(wire["language"], "en");

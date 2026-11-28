@@ -9,8 +9,14 @@
 //! - A run is its owner's, with no session behind it: it runs only while the
 //!   directory still has the owner and the sign-in mode is the one it was
 //!   made under; otherwise the schedule is turned off and says why.
-//! - What asks first still asks: a card waits in the conversation for the
-//!   owner (a schedule never runs in full access).
+//! - A run is unattended (schedule-unattended-access-2026-11-28.md, which
+//!   reverses S1's "never full access"): every card runs without a click but
+//!   those that write, delete or move files outside the folders the owner let
+//!   (`writable_places`, `/` is all), which wait in the conversation for the
+//!   owner. No questions and no browser (there is no tab). With the admin's
+//!   switch of skipping clicks off, every card waits, as before.
+//! - A schedule that may write is made by its owner: the model's
+//!   `schedule_create` with places is a card only the owner's click runs.
 //! - The model makes one with `schedule_create` (a card: the user approves
 //!   it), lists them with `schedule_list`, and removes one with
 //!   `schedule_delete` (a card).
@@ -98,6 +104,49 @@ pub(crate) struct Checked {
     pub repeat: Repeat,
     pub zone: Tz,
     pub model_id: Option<String>,
+    /// The folders a run may write in, as kept; `None`: not asked (a new one has none).
+    pub writable_places: Option<Vec<String>>,
+}
+
+/// The most folders a schedule lets write in.
+pub(crate) const MAX_WRITABLE_PLACES: usize = super::turns::request::MAX_WRITABLE_PLACES;
+
+/// The folders as kept: absolute, normalized, each once, none under another
+/// (`/` alone when it is one of them). A path with `.` or `..` in it is refused.
+fn writable_places_of(asked: &[String]) -> Result<Vec<String>, Refusal> {
+    let mut places: Vec<String> = Vec::new();
+    for place in asked.iter().map(|place| place.trim()).filter(|place| !place.is_empty()) {
+        let bad = || Refusal(format!("書き込みを許すフォルダ「{place}」は、/ から始まるフォルダのパスにしてください (. や .. は使えません)。"));
+        if !place.starts_with('/') || place.len() > super::turns::request::MAX_PLACE_BYTES {
+            return Err(bad());
+        }
+        let normalized = normalize_virtual_path(place);
+        if normalized.split('/').any(|part| part == "." || part == "..") {
+            return Err(bad());
+        }
+        places.push(normalized);
+    }
+    if places.iter().any(|place| place == "/") {
+        return Ok(vec!["/".to_string()]);
+    }
+    places.sort();
+    places.dedup();
+    let kept: Vec<String> = places.iter().filter(|place| !places.iter().any(|other| other != *place && ai_harness::approval::is_under(place, other))).cloned().collect();
+    if kept.len() > MAX_WRITABLE_PLACES {
+        return Err(Refusal(format!("書き込みを許すフォルダは {MAX_WRITABLE_PLACES} 個までです。")));
+    }
+    Ok(kept)
+}
+
+/// The folders in words: what the screen and the card say a run may change.
+pub(crate) fn places_words(places: &[String]) -> String {
+    if places.iter().any(|place| place == "/") {
+        "フルアクセス (どのフォルダでも書き込み・削除・移動を確認なしで行う)".to_string()
+    } else if places.is_empty() {
+        "ファイルの書き込み・削除・移動は確認待ち (それ以外は確認なし)".to_string()
+    } else {
+        format!("次のフォルダの中だけ書き込み・削除・移動を確認なしで行う: {}", places.join("、"))
+    }
 }
 
 pub(crate) fn check(input: &ChatScheduleInput) -> Result<Checked, Refusal> {
@@ -132,7 +181,8 @@ pub(crate) fn check(input: &ChatScheduleInput) -> Result<Checked, Refusal> {
         other => return Err(Refusal(format!("繰り返し (repeat)「{other}」は分かりません。once・daily・weekly・hourly のどれかです。"))),
     };
     let model_id = input.model_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).map(str::to_string);
-    Ok(Checked { title, prompt, repeat, zone, model_id })
+    let writable_places = input.writable_places.as_deref().map(writable_places_of).transpose()?;
+    Ok(Checked { title, prompt, repeat, zone, model_id, writable_places })
 }
 
 /// The row's repeat, as `check` would make it of the same fields.
@@ -152,6 +202,9 @@ fn fields_of(checked: &Checked, row: &mut ScheduleRow) {
     row.prompt = checked.prompt.clone();
     row.time_zone = checked.zone.name().to_string();
     row.model_id = checked.model_id.clone();
+    if let Some(places) = &checked.writable_places {
+        row.writable_places = places.clone();
+    }
     (row.repeat, row.at_local, row.time_of_day, row.weekdays, row.every_hours) = match checked.repeat {
         Repeat::Once { at } => ("once".into(), Some(at.format("%Y-%m-%dT%H:%M").to_string()), None, None, None),
         Repeat::Daily { time } => ("daily".into(), None, Some(time.format("%H:%M").to_string()), None, None),
@@ -181,6 +234,7 @@ pub(crate) fn shown(row: &ScheduleRow) -> ChatSchedule {
         last_error: row.last_error.clone(),
         created_at: row.created_at,
         updated_at: row.updated_at,
+        writable_places: row.writable_places.clone(),
     }
 }
 
@@ -245,6 +299,7 @@ pub(crate) fn create_schedule(state: &ServerChat, uid: u32, input: &ChatSchedule
         last_error: None,
         created_at: now,
         updated_at: now,
+        writable_places: Vec::new(),
     };
     fields_of(&checked, &mut row);
     match store.insert_schedule(row).map_err(store_error)? {
@@ -354,6 +409,7 @@ pub(super) async fn run_schedule(state: ServerChat, row: ScheduleRow) {
         model_id: row.model_id.clone(),
         time_zone: Some(row.time_zone.clone()),
         scheduled: Some(row.title.clone()),
+        unattended: Some(row.writable_places.clone()),
         ..Default::default()
     };
     // Relayed like any turn of a conversation, so the owner who opens it meanwhile follows it.
@@ -376,11 +432,12 @@ pub(super) async fn run_schedule(state: ServerChat, row: ScheduleRow) {
     }
 }
 
-/// The line at the head of a scheduled run's message (`Input.notes`).
+/// The line at the head of a scheduled run's message (`Input.notes`). What
+/// runs without a click is the approval's own words (`approval_instruction`).
 pub(super) fn scheduled_note(title: &str) -> String {
     let title: String = title.chars().take(80).collect();
     format!(
-        "これは予定「{title}」の定期実行です。利用者はいま画面を見ていません。質問 (ask_user) とブラウザの道具は使わず、確認待ちになる操作は実行せずに提案として書き、結果は後で読んで分かるようにまとめてください。"
+        "これは予定「{title}」の定期実行です。利用者はいま画面を見ていません。質問 (ask_user) とブラウザの道具は使えません。確認待ちになった操作はそこで止まり、利用者が後で確認します。結果は後で読んで分かるようにまとめてください。"
     )
 }
 
@@ -412,7 +469,7 @@ impl ScheduleTool {
 
     pub(super) fn guide(self) -> &'static [&'static str] {
         match self {
-            Self::Create => &["schedule_create は、決まった時刻に依頼を自動で送る予定を作ります (例: 「毎朝 7 時にニュースをまとめて」)。利用者が頼んだときだけ使います。予定ごとに専用の会話ができ、結果はそこに積まれます。time_zone はメッセージの送信日時の行にある時間帯をそのまま渡します。prompt は、その時刻に送る依頼の文そのものを、それだけで分かるように書きます。作るには利用者の承認が要ります。"],
+            Self::Create => &["schedule_create は、決まった時刻に依頼を自動で送る予定を作ります (例: 「毎朝 7 時にニュースをまとめて」)。利用者が頼んだときだけ使います。予定ごとに専用の会話ができ、結果はそこに積まれます。time_zone はメッセージの送信日時の行にある時間帯をそのまま渡します。prompt は、その時刻に送る依頼の文そのものを、それだけで分かるように書きます。作るには利用者の承認が要ります。予定の実行は確認なしで進みます (Web 検索・外部の道具・ダウンロードなど)。ファイルの書き込み・削除・移動だけは確認待ちになります。利用者が特定のフォルダへの書き込み (またはフルアクセス) をはっきり頼んだときだけ、writable_places にそのフォルダ (フルアクセスは /) を渡します。"],
             Self::List => &["schedule_list は、利用者の予定 (id・名前・繰り返し・次の時刻・前回の結果) を一覧します。"],
             Self::Delete => &["schedule_delete は、id の予定を消します (会話は残ります)。利用者の承認が要ります。"],
         }
@@ -431,7 +488,8 @@ impl ScheduleTool {
                         "time": {"type": "string", "description": "daily・weekly: 現地の時刻 HH:MM"},
                         "weekdays": {"type": "array", "items": {"type": "string", "enum": WEEKDAY_NAMES}, "description": "weekly: 曜日 (mon・tue・wed・thu・fri・sat・sun)"},
                         "every_hours": {"type": "integer", "minimum": 1, "maximum": 168, "description": "hourly: 何時間ごとか"},
-                        "time_zone": {"type": "string", "description": "IANA の時間帯 (例: Asia/Tokyo)"}
+                        "time_zone": {"type": "string", "description": "IANA の時間帯 (例: Asia/Tokyo)"},
+                        "writable_places": {"type": "array", "items": {"type": "string"}, "description": "実行が確認なしで書き込み・削除・移動してよいフォルダの path (/ はフルアクセス)。利用者がはっきり頼んだときだけ。省くと書き込みは毎回確認待ち"}
                     }),
                     &["title", "prompt", "repeat", "time_zone"],
                 ),
@@ -495,10 +553,21 @@ fn when_words(row: &ScheduleRow) -> String {
     format!("{rule} ({})", row.time_zone)
 }
 
-fn card(tool: ScheduleTool, call: &HostToolCall, summary: String, detail: String) -> HostToolOutcome {
-    let mut pending = pending_operation(tool.name(), call.arguments.clone(), tool.name().to_string(), tool.name().to_string(), summary.clone(), "予定は、利用者が画面にいなくても決まった時刻に動きます。内容を確かめてください。");
+/// The warning of a card that makes a schedule: what a run does without a click.
+const RUN_WARNING: &str = "予定は、利用者が画面にいなくても決まった時刻に動きます。実行は確認なしで進みます (読む・検索する・Web 検索・HTTP の取得・外部の道具 (MCP)・ダウンロードや生成・子のタスク。何かを読んだあとの Web 検索なども確認しません)。ファイルの書き込み・削除・移動だけは、許したフォルダの外では確認待ちになって会話に残ります。内容を確かめてください。";
+
+/// A card of a schedule's tool. `owner_only`: one that lets a schedule write,
+/// which only the owner's click runs, whatever the policy of the turn (a full
+/// access, an "always allow", a schedule's own run): what a turn read must not
+/// make a schedule that writes.
+fn card(tool: ScheduleTool, call: &HostToolCall, summary: String, detail: String, owner_only: bool) -> HostToolOutcome {
+    let mut pending = pending_operation(tool.name(), call.arguments.clone(), tool.name().to_string(), tool.name().to_string(), summary.clone(), RUN_WARNING);
     if let Some(object) = pending.as_object_mut() {
-        object.insert("approval_key".to_string(), Value::String(format!("schedule:{}", tool.name())));
+        let key = if owner_only { format!("schedule:{}:writes", tool.name()) } else { format!("schedule:{}", tool.name()) };
+        object.insert("approval_key".to_string(), Value::String(key));
+        if owner_only {
+            object.insert(ai_harness::approval::OWNER_ONLY_FIELD.to_string(), Value::Bool(true));
+        }
     }
     if let Some(shown) = pending.get_mut("preview").and_then(Value::as_object_mut) {
         shown.insert("arguments".to_string(), Value::String(detail));
@@ -535,9 +604,16 @@ pub(super) fn run_schedule_tool(state: &ServerChat, uid: u32, tool: ScheduleTool
             if !approved {
                 return match check(&input) {
                     Ok(checked) => {
-                        let mut row = ScheduleRow { id: String::new(), owner_uid: uid, session_id: String::new(), title: String::new(), prompt: String::new(), repeat: String::new(), at_local: None, time_of_day: None, weekdays: None, every_hours: None, time_zone: String::new(), model_id: None, no_auth: false, enabled: true, next_run_at: None, last_run_at: None, last_status: None, last_error: None, created_at: 0, updated_at: 0 };
+                        let mut row = ScheduleRow { id: String::new(), owner_uid: uid, session_id: String::new(), title: String::new(), prompt: String::new(), repeat: String::new(), at_local: None, time_of_day: None, weekdays: None, every_hours: None, time_zone: String::new(), model_id: None, no_auth: false, enabled: true, next_run_at: None, last_run_at: None, last_status: None, last_error: None, created_at: 0, updated_at: 0, writable_places: Vec::new() };
                         fields_of(&checked, &mut row);
-                        card(tool, call, format!("予定「{}」を作ります ({})", row.title, when_words(&row)), format!("繰り返し: {}\n送る依頼:\n{}", when_words(&row), row.prompt))
+                        let writes = !row.writable_places.is_empty();
+                        card(
+                            tool,
+                            call,
+                            format!("予定「{}」を作ります ({})", row.title, when_words(&row)),
+                            format!("繰り返し: {}\n権限: {}\n送る依頼:\n{}", when_words(&row), places_words(&row.writable_places), row.prompt),
+                            writes,
+                        )
                     }
                     Err(Refusal(words)) => HostToolOutcome::failed(words, true),
                 };
@@ -562,7 +638,7 @@ pub(super) fn run_schedule_tool(state: &ServerChat, uid: u32, tool: ScheduleTool
                 Err(error) => return HostToolOutcome::failed(store_error(error).words(), true),
             };
             if !approved {
-                return card(tool, call, format!("予定「{}」を消します", row.title), format!("{} ({})", row.title, when_words(&row)));
+                return card(tool, call, format!("予定「{}」を消します", row.title), format!("{} ({})", row.title, when_words(&row)), false);
             }
             match store.delete_schedule(uid, &id) {
                 Ok(_) => HostToolOutcome::done(format!("予定「{}」を消しました。会話は残っています。", row.title)),
@@ -645,6 +721,50 @@ mod tests {
         assert!(update_schedule(&state, 1001, &made.id, &ChatScheduleInput { time: Some("08:00".into()), ..input("daily") }).is_err(), "another user's is not found");
         let changed = update_schedule(&state, 1000, &made.id, &ChatScheduleInput { time: Some("08:00".into()), enabled: Some(false), ..input("daily") }).unwrap();
         assert_eq!((changed.repeat.as_str(), changed.enabled, changed.weekdays), ("daily", false, None));
+        assert!(made.writable_places.is_empty(), "a new one writes nowhere without a click");
+        // The folders are changed only when asked: the list's switch sends no folders and keeps them.
+        let let_write = update_schedule(&state, 1000, &made.id, &ChatScheduleInput { time: Some("08:00".into()), writable_places: Some(vec!["/notes/".into()]), ..input("daily") }).unwrap();
+        assert_eq!(let_write.writable_places, ["/notes"]);
+        let switched = update_schedule(&state, 1000, &made.id, &ChatScheduleInput { time: Some("08:00".into()), enabled: Some(true), ..input("daily") }).unwrap();
+        assert_eq!((switched.enabled, switched.writable_places.clone()), (true, vec!["/notes".to_string()]));
+        assert_eq!(shown(&switched).writable_places, ["/notes"]);
+    }
+
+    /// The folders as kept: normalized, each once, none under another, `/` alone.
+    #[test]
+    fn the_folders_a_run_may_write_are_checked() {
+        let places = |asked: &[&str]| writable_places_of(&asked.iter().map(|place| place.to_string()).collect::<Vec<_>>());
+        assert_eq!(places(&["/b/", "/a//x", "/a", " ", "/b"]).unwrap(), ["/a", "/b"]);
+        assert_eq!(places(&["/a", "/"]).unwrap(), ["/"], "all of them");
+        assert_eq!(places(&["/ab", "/a"]).unwrap(), ["/a", "/ab"], "/a does not hold /ab");
+        for bad in ["notes", "/a/../b", "/./a"] {
+            assert!(places(&[bad]).is_err(), "{bad}");
+        }
+        let many: Vec<String> = (0..=MAX_WRITABLE_PLACES).map(|at| format!("/p{at}")).collect();
+        assert!(writable_places_of(&many).is_err());
+    }
+
+    /// A schedule that may write is made only on its owner's click: its card is
+    /// one no policy runs (schedule-unattended-access-2026-11-28.md).
+    #[tokio::test]
+    async fn a_schedule_that_writes_is_a_card_only_the_owner_runs() {
+        let (state, _pool) = crate::api::test_support::test_chat_with_pool();
+        let preview = |arguments: Value| -> HostToolCall { serde_json::from_value(json!({"call_id": "c1", "name": "schedule_create", "arguments": arguments, "phase": "preview"})).unwrap() };
+        let base = json!({"title": "整理", "prompt": "メモを整理して", "repeat": "daily", "time": "07:00", "time_zone": "Asia/Tokyo"});
+        let fields = |outcome: HostToolOutcome| match outcome {
+            HostToolOutcome::Preview { card, .. } => card.fields.unwrap(),
+            other => panic!("{other:?}"),
+        };
+        let plain = fields(run_schedule_tool(&state, 1000, ScheduleTool::Create, &preview(base.clone())));
+        assert!(!ai_harness::approval::owner_only(&plain), "{plain}");
+        let mut writing = base.clone();
+        writing["writable_places"] = json!(["/メモ"]);
+        let card = fields(run_schedule_tool(&state, 1000, ScheduleTool::Create, &preview(writing)));
+        assert!(ai_harness::approval::owner_only(&card), "{card}");
+        assert_eq!(card["approval_key"], "schedule:schedule_create:writes", "an \"always allow\" of the plain card does not reach it");
+        let everything = ai_harness::ApprovalPolicy { full_access: true, auto_kinds: ["schedule:schedule_create:writes".to_string()].into(), unattended: Some(ai_harness::approval::Unattended { writable: vec!["/".into()] }) };
+        assert!(everything.holds(&card), "no policy runs it");
+        assert!(card["preview"]["arguments"].as_str().unwrap().contains("/メモ"), "the card says where: {card}");
     }
 
     #[test]

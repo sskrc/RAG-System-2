@@ -692,7 +692,7 @@ mod tests {
         let state = &chat.context;
         let models = TurnModels::resolve(state, Some("row")).unwrap();
         for full in [true, false] {
-            let approval = ApprovalPolicy { full_access: full, auto_kinds: Default::default() };
+            let approval = ApprovalPolicy { full_access: full, auto_kinds: Default::default(), unattended: None };
             let (tx, _rx) = mpsc::channel(256);
             run_turn(state, input(&models, &approval, Vec::new(), "こんにちは"), &tx).await;
         }

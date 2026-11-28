@@ -719,6 +719,8 @@ pub struct Turn {
     pub followup: Option<OperationFollowUpRequest>,
     /// The conversation held a read before this turn.
     pub has_read: bool,
+    /// A turn nobody watches, with the places it may write.
+    pub unattended: Option<Vec<String>>,
 }
 
 /// One turn of the loop, as a server drives it: the policy from what the user
@@ -732,7 +734,7 @@ pub async fn drive(state: &ChatContext, uid: u32, row: &str, turn: Turn) -> (Vec
         models.follow_on(state, named.as_deref());
     }
     let language = language::Language::Ja;
-    let approval = ApprovalPolicy { full_access: turn.full_access, auto_kinds: turn.auto_kinds.iter().cloned().collect() };
+    let approval = ApprovalPolicy { full_access: turn.full_access, auto_kinds: turn.auto_kinds.iter().cloned().collect(), unattended: turn.unattended.clone().map(|writable| Unattended { writable }) };
     let shows_pictures = turn_shows_pictures(state, &models).await;
     let followup = operation_followup(state, uid, turn.followup.as_ref(), &models, shows_pictures, language, &|_, _| Err("no storage".to_string()));
     // A question's answers are what the user sent: they start the user message.

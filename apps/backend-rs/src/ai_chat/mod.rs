@@ -83,6 +83,12 @@ pub struct ChatRequest {
     /// request cannot carry it, the server sets it for its own runs.
     #[serde(skip)]
     pub scheduled: Option<String>,
+    /// A schedule's run nobody watches: the folders its owner let it write,
+    /// delete or move in without a click (`/` is all; empty is none, and only
+    /// writes wait). Never the client's, as `scheduled`
+    /// (schedule-unattended-access-2026-11-28.md).
+    #[serde(skip)]
+    pub unattended: Option<Vec<String>>,
     /// Endpoint-table row (`id`) the user switched the chat to. Absent or
     /// stale = the `chat_default` row (llm-model-rows-2026-09-20.md).
     #[serde(default)]

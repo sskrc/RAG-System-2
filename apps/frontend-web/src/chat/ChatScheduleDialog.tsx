@@ -3,12 +3,19 @@
  * from the foot of the conversation list: each one's request, when it runs and
  * how its last run went, to turn off, run now, change, remove, or open its
  * conversation; and a form to make one. The times are the browser's time zone's.
+ *
+ * A run needs no click but for writing, deleting and moving files, which wait
+ * for the owner outside the places the schedule lets (all of them: full
+ * access). The form says so where that is chosen
+ * (schedule-unattended-access-2026-11-28.md).
  */
 
 import React, { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MessageSquare, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
+import { MapPinPlus, MessageSquare, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
 import { chatErrorMessage, useChatTransport } from './chatTransport';
+import { useChatHost } from './chatHost';
+import { HostPart } from './partScope';
 import { useChatModalLayer } from './ui/modalLayer';
 import type { ChatSchedule, ChatScheduleInput, ChatSchedules } from './types/chatApi.generated';
 import { ChatPortal } from './chatLayer';
@@ -17,6 +24,15 @@ import styles from './ChatScheduleDialog.module.css';
 
 type Repeat = ChatScheduleInput['repeat'];
 const REPEATS: readonly Repeat[] = ['once', 'daily', 'weekly', 'hourly'];
+/** What a run may change without a click: nothing of the files, the places chosen, or everything. */
+type Access = 'ask' | 'places' | 'full';
+const ACCESSES: readonly Access[] = ['ask', 'places', 'full'];
+
+/** The access a schedule's places are (`/` is all of them). */
+const accessOf = (places: readonly string[]): Access => (places.includes('/') ? 'full' : places.length > 0 ? 'places' : 'ask');
+
+/** The places a form's access sends. */
+const placesOf = (access: Access, places: readonly string[]): string[] => (access === 'full' ? ['/'] : access === 'places' ? [...places] : []);
 const DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 
 const browserZone = (): string => {
@@ -38,9 +54,12 @@ interface Draft {
     weekdays: number[];
     everyHours: number;
     timeZone: string;
+    access: Access;
+    /** The places chosen, kept while another access is picked. */
+    places: string[];
 }
 
-const blank = (): Draft => ({ id: null, title: '', prompt: '', repeat: 'daily', at: '', time: '07:00', weekdays: [0, 1, 2, 3, 4], everyHours: 6, timeZone: browserZone() });
+const blank = (): Draft => ({ id: null, title: '', prompt: '', repeat: 'daily', at: '', time: '07:00', weekdays: [0, 1, 2, 3, 4], everyHours: 6, timeZone: browserZone(), access: 'ask', places: [] });
 
 const draftOf = (schedule: ChatSchedule): Draft => ({
     ...blank(),
@@ -53,6 +72,8 @@ const draftOf = (schedule: ChatSchedule): Draft => ({
     weekdays: schedule.weekdays.length > 0 ? schedule.weekdays : [0, 1, 2, 3, 4],
     everyHours: schedule.every_hours ?? 6,
     timeZone: schedule.time_zone,
+    access: accessOf(schedule.writable_places),
+    places: schedule.writable_places.filter((place) => place !== '/'),
 });
 
 const inputOf = (draft: Draft, enabled?: boolean): ChatScheduleInput => ({
@@ -65,6 +86,8 @@ const inputOf = (draft: Draft, enabled?: boolean): ChatScheduleInput => ({
     ...(draft.repeat === 'weekly' ? { weekdays: draft.weekdays } : {}),
     ...(draft.repeat === 'hourly' ? { every_hours: draft.everyHours } : {}),
     ...(enabled === undefined ? {} : { enabled }),
+    // Sent every time, the list's switch too: what is not sent is kept, but the form says it all.
+    writable_places: placesOf(draft.access, draft.places),
 });
 
 const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (sessionId: string) => void }> = ({ onClose, onOpenConversation }) => {
@@ -77,6 +100,15 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
     const [notice, setNotice] = useState<string | null>(null);
     const [draft, setDraft] = useState<Draft | null>(null);
     const [busy, setBusy] = useState(false);
+    const { PlacePicker } = useChatHost();
+    const [pickingPlace, setPickingPlace] = useState(false);
+    const [typedPlace, setTypedPlace] = useState('');
+    const addPlace = (picked: string) => {
+        const place = picked.trim();
+        if (!draft || !place.startsWith('/')) return;
+        if (!draft.places.includes(place)) setDraft({ ...draft, places: [...draft.places, place] });
+        setTypedPlace('');
+    };
 
     useEffect(() => {
         if (!schedules) return undefined;
@@ -131,6 +163,12 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
             case 'weekly': return t('chat.schedules.rule.weekly', { days, time: schedule.time });
             default: return t('chat.schedules.rule.hourly', { hours: schedule.every_hours });
         }
+    };
+    const accessText = (schedule: ChatSchedule): string => {
+        const access = accessOf(schedule.writable_places);
+        return access === 'places'
+            ? t('chat.schedules.access.listPlaces', { places: schedule.writable_places.join('、') })
+            : t(`chat.schedules.access.list.${access}`);
     };
     const timeText = (unix: number | null) => (unix === null ? '—' : new Date(unix * 1000).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }));
 
@@ -190,9 +228,84 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
                 </label>
             )}
             <p className={controls.fieldHint}>{t('chat.schedules.zone', { zone: draft.timeZone })}</p>
+            <span className={controls.fieldLabel}>{t('chat.schedules.access.title')}</span>
+            <p className={styles.accessNote}>{t('chat.schedules.access.explain')}</p>
+            {data && !data.unattended && <p className={styles.problem} role="note">{t('chat.schedules.access.adminOff')}</p>}
+            <div className={styles.accessChoices} role="radiogroup" aria-label={t('chat.schedules.access.title')}>
+                {ACCESSES.map((access) => (
+                    <label key={access} className={styles.choice}>
+                        <input type="radio" name={`${titleId}-access`} checked={draft.access === access} onChange={() => setDraft({ ...draft, access })} />
+                        <span>{t(`chat.schedules.access.choice.${access}`)}</span>
+                    </label>
+                ))}
+            </div>
+            {draft.access === 'places' && (
+                <div className={styles.places}>
+                    {draft.places.length > 0 && (
+                        <ul className={styles.placeList} aria-label={t('chat.schedules.access.places')}>
+                            {draft.places.map((place) => (
+                                <li key={place} className={styles.placeRow}>
+                                    <span className={styles.placePath}>{place}</span>
+                                    <button
+                                        type="button"
+                                        className={controls.iconButton}
+                                        aria-label={t('chat.schedules.access.removePlace', { place })}
+                                        title={t('chat.schedules.access.removePlace', { place })}
+                                        onClick={() => setDraft({ ...draft, places: draft.places.filter((other) => other !== place) })}
+                                    >
+                                        <X size={14} />
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    {PlacePicker ? (
+                        <button type="button" className={controls.secondaryAction} onClick={() => setPickingPlace(true)}>
+                            <MapPinPlus size={14} />
+                            {t('chat.schedules.access.pickPlace')}
+                        </button>
+                    ) : (
+                        <div className={styles.placeAdd}>
+                            <input
+                                className={controls.glassInput}
+                                aria-label={t('chat.schedules.access.typePlace')}
+                                placeholder="/メモ"
+                                value={typedPlace}
+                                onChange={(event) => setTypedPlace(event.target.value)}
+                            />
+                            <button type="button" className={controls.secondaryAction} disabled={!typedPlace.trim().startsWith('/')} onClick={() => addPlace(typedPlace)}>
+                                {t('chat.schedules.access.addPlace')}
+                            </button>
+                        </div>
+                    )}
+                    <p className={controls.fieldHint}>{t('chat.schedules.access.byPath')}</p>
+                    {pickingPlace && PlacePicker && (
+                        <HostPart>
+                            <PlacePicker
+                                isOpen
+                                onClose={() => setPickingPlace(false)}
+                                pick="folder"
+                                icon={<MapPinPlus size={20} />}
+                                title={t('chat.schedules.access.pickTitle')}
+                                submitLabel={t('chat.schedules.access.pickSubmit')}
+                                onPick={(picked) => {
+                                    addPlace(picked.place);
+                                    setPickingPlace(false);
+                                }}
+                            />
+                        </HostPart>
+                    )}
+                </div>
+            )}
+            {draft.access === 'full' && <p className={styles.problem}>{t('chat.schedules.access.fullWarning')}</p>}
             <div className={styles.formActions}>
                 <button type="button" className={controls.secondaryAction} disabled={busy} onClick={() => setDraft(null)}>{t('chat.ui.common.cancel')}</button>
-                <button type="button" className={controls.primaryAction} disabled={busy || !draft.title.trim() || !draft.prompt.trim()} onClick={() => void save()}>
+                <button
+                    type="button"
+                    className={controls.primaryAction}
+                    disabled={busy || !draft.title.trim() || !draft.prompt.trim() || (draft.access === 'places' && draft.places.length === 0)}
+                    onClick={() => void save()}
+                >
                     {t('chat.ui.common.save')}
                 </button>
             </div>
@@ -269,6 +382,7 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
                                                 </div>
                                                 <p className={styles.rule}>{when(schedule)} · {schedule.time_zone}</p>
                                                 <p className={styles.request}>{schedule.prompt}</p>
+                                                <p className={controls.fieldHint}>{accessText(schedule)}</p>
                                                 <p className={controls.fieldHint}>
                                                     {t('chat.schedules.next', { at: schedule.enabled ? timeText(schedule.next_run_at) : '—' })}
                                                     {' · '}
