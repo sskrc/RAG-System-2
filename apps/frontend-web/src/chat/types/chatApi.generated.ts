@@ -161,7 +161,11 @@ weekdays: Array<number>,
 /**
  * `hourly`: every so many hours.
  */
-every_hours: number | null, time_zone: string, model_id: string | null, enabled: boolean, 
+every_hours: number | null, time_zone: string, 
+/**
+ * The model a run asks, an id of the chat's model menu; none: the chat's default.
+ */
+model_id: string | null, enabled: boolean, 
 /**
  * When it runs next (unix seconds); none when nothing is due.
  */
@@ -188,7 +192,12 @@ max: number,
  */
 unattended: boolean, };
 
-export type ChatScheduleInput = { title: string, prompt: string, repeat: 'once' | 'daily' | 'weekly' | 'hourly', at?: string, time?: string, weekdays?: Array<number>, every_hours?: number, time_zone: string, model_id?: string, enabled?: boolean, 
+export type ChatScheduleInput = { title: string, prompt: string, repeat: 'once' | 'daily' | 'weekly' | 'hourly', at?: string, time?: string, weekdays?: Array<number>, every_hours?: number, time_zone: string, 
+/**
+ * The model a run asks, an id of the chat's model menu. Left out: unchanged
+ * (a new schedule has the chat's default); empty: the chat's default.
+ */
+model_id?: string, enabled?: boolean, 
 /**
  * The folders a run may write, delete or move in without a click (`/`:
  * all). Left out: none for a new schedule, unchanged for one changed.

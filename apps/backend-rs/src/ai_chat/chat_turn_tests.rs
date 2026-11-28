@@ -178,7 +178,7 @@ async fn a_schedule_runs_in_its_conversation_and_leaves_it_unread() {
     assert_eq!((body["approval_mode"].as_str(), body.get("writable_places")), (Some("unattended"), None), "{body}");
     assert!(body["tools"].as_array().unwrap().iter().all(|tool| !tool["name"].as_str().unwrap().starts_with("browser_")), "{body}");
     let offered: Vec<&str> = body["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
-    assert!(offered.contains(&"schedule_list") && !offered.contains(&"schedule_create") && !offered.contains(&"schedule_delete"), "a run neither makes nor removes schedules: {offered:?}");
+    assert!(offered.contains(&"schedule_list") && !offered.contains(&"schedule_create") && !offered.contains(&"schedule_update") && !offered.contains(&"schedule_delete"), "a run neither makes nor removes schedules: {offered:?}");
     assert!(notes[1].contains("確認待ちになった操作はそこで止まり"), "{notes:?}");
     let kept = state.app.ai_chat_store.schedule(BOB, &row.id).unwrap().unwrap();
     assert_eq!(kept.last_status.as_deref(), Some("ok"));

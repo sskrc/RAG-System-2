@@ -196,6 +196,7 @@ pub struct ChatSchedule {
     /// `hourly`: every so many hours.
     pub every_hours: Option<u32>,
     pub time_zone: String,
+    /// The model a run asks, an id of the chat's model menu; none: the chat's default.
     pub model_id: Option<String>,
     pub enabled: bool,
     /// When it runs next (unix seconds); none when nothing is due.
@@ -245,6 +246,8 @@ pub struct ChatScheduleInput {
     #[serde(default)]
     pub every_hours: Option<u32>,
     pub time_zone: String,
+    /// The model a run asks, an id of the chat's model menu. Left out: unchanged
+    /// (a new schedule has the chat's default); empty: the chat's default.
     #[serde(default)]
     pub model_id: Option<String>,
     #[serde(default)]

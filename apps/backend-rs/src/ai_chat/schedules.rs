@@ -18,8 +18,10 @@
 //! - A schedule that may write is made by its owner: the model's
 //!   `schedule_create` with places is a card only the owner's click runs.
 //! - The model makes one with `schedule_create` (a card: the user approves
-//!   it), lists them with `schedule_list`, and removes one with
-//!   `schedule_delete` (a card).
+//!   it), lists them with `schedule_list`, changes one with `schedule_update`
+//!   (a card that shows what changes) and removes one with `schedule_delete`
+//!   (a card). A run is the schedule's model, one of the chat's model menu
+//!   (schedule-edit-model-phone-2026-11-29.md).
 
 use super::*;
 use crate::stores::ai_chat_store::{MessageRole, MessageStatus, ScheduleRefused, ScheduleRow, MAX_SCHEDULES_PER_USER};
@@ -103,7 +105,9 @@ pub(crate) struct Checked {
     pub prompt: String,
     pub repeat: Repeat,
     pub zone: Tz,
-    pub model_id: Option<String>,
+    /// The model a run asks: `None` not asked (unchanged; a new one has the
+    /// chat's default), `Some(None)` the chat's default, `Some(Some(id))` that one.
+    pub model_id: Option<Option<String>>,
     /// The folders a run may write in, as kept; `None`: not asked (a new one has none).
     pub writable_places: Option<Vec<String>>,
 }
@@ -180,7 +184,7 @@ pub(crate) fn check(input: &ChatScheduleInput) -> Result<Checked, Refusal> {
         },
         other => return Err(Refusal(format!("繰り返し (repeat)「{other}」は分かりません。once・daily・weekly・hourly のどれかです。"))),
     };
-    let model_id = input.model_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).map(str::to_string);
+    let model_id = input.model_id.as_deref().map(|id| Some(id.trim()).filter(|id| !id.is_empty()).map(str::to_string));
     let writable_places = input.writable_places.as_deref().map(writable_places_of).transpose()?;
     Ok(Checked { title, prompt, repeat, zone, model_id, writable_places })
 }
@@ -201,7 +205,9 @@ fn fields_of(checked: &Checked, row: &mut ScheduleRow) {
     row.title = checked.title.clone();
     row.prompt = checked.prompt.clone();
     row.time_zone = checked.zone.name().to_string();
-    row.model_id = checked.model_id.clone();
+    if let Some(model) = &checked.model_id {
+        row.model_id = model.clone();
+    }
     if let Some(places) = &checked.writable_places {
         row.writable_places = places.clone();
     }
@@ -264,18 +270,47 @@ fn store_error(error: impl std::fmt::Display) -> ScheduleFailure {
     ScheduleFailure::Store(error.to_string())
 }
 
+/// The models a run may ask: the chat's model menu, id and name (`chat_model_rows`).
+/// Empty while AI-Router has not been heard.
+pub(crate) fn chat_models(state: &ServerChat) -> Vec<(String, String)> {
+    let settings = state.settings.current();
+    chat_model_rows(&settings.ai_assignments, state.chat_capabilities().as_deref()).into_iter().map(|row| (row.id, row.label)).collect()
+}
+
+/// A model asked of a schedule is one of the menu's, when the menu is known: a
+/// run would otherwise go to the chat's default without saying so. Not known
+/// (AI-Router away), it is taken as it is.
+fn check_model(state: &ServerChat, checked: &Checked) -> Result<(), ScheduleFailure> {
+    let Some(Some(id)) = &checked.model_id else { return Ok(()) };
+    let models = chat_models(state);
+    if models.is_empty() || models.iter().any(|(known, _)| known == id) {
+        return Ok(());
+    }
+    let offered = models.iter().map(|(id, label)| format!("{id} ({label})")).collect::<Vec<_>>().join("、");
+    Err(ScheduleFailure::Refused(Refusal(format!("モデル「{id}」はありません。使えるのは: {offered}。空にするとチャットの既定です。"))))
+}
+
+/// A run's model in words: its name in the menu, else its id; none is the chat's default.
+fn model_words(state: &ServerChat, model_id: Option<&str>) -> String {
+    match model_id {
+        None => "チャットの既定".to_string(),
+        Some(id) => chat_models(state).into_iter().find(|(known, _)| known == id).map(|(_, label)| label).unwrap_or_else(|| id.to_string()),
+    }
+}
+
 /// Make a schedule of `uid`'s, with a conversation of its own for its runs.
 pub(crate) fn create_schedule(state: &ServerChat, uid: u32, input: &ChatScheduleInput) -> Result<ScheduleRow, ScheduleFailure> {
     if !state.settings.current().ai_chat_schedules_enabled {
         return Err(ScheduleFailure::Off);
     }
     let checked = check(input).map_err(ScheduleFailure::Refused)?;
+    check_model(state, &checked)?;
     let store = &state.app.ai_chat_store;
     if store.schedules(uid).map_err(store_error)?.len() >= MAX_SCHEDULES_PER_USER {
         return Err(ScheduleFailure::TooMany);
     }
     let now = crate::common::util::unix_now_secs_i64();
-    let session = store.create_session(uid, Some(&checked.title), checked.model_id.as_deref()).map_err(store_error)?;
+    let session = store.create_session(uid, Some(&checked.title), checked.model_id.clone().flatten().as_deref()).map_err(store_error)?;
     // Named by the schedule, for good: the first run's request would otherwise retitle it.
     keep_title(state, uid, &session.id, &checked.title);
     let mut row = ScheduleRow {
@@ -324,6 +359,7 @@ pub(crate) fn update_schedule(state: &ServerChat, uid: u32, id: &str, input: &Ch
     let store = &state.app.ai_chat_store;
     let mut row = store.schedule(uid, id).map_err(store_error)?.ok_or(ScheduleFailure::NotFound)?;
     let checked = check(input).map_err(ScheduleFailure::Refused)?;
+    check_model(state, &checked)?;
     if checked.title != row.title {
         keep_title(state, uid, &row.session_id, &checked.title);
     }
@@ -457,11 +493,12 @@ pub(super) fn scheduled_note(title: &str, unattended: bool) -> String {
 pub(super) enum ScheduleTool {
     Create,
     List,
+    Update,
     Delete,
 }
 
 impl ScheduleTool {
-    pub(super) const ALL: &'static [ScheduleTool] = &[ScheduleTool::Create, ScheduleTool::List, ScheduleTool::Delete];
+    pub(super) const ALL: &'static [ScheduleTool] = &[ScheduleTool::Create, ScheduleTool::List, ScheduleTool::Update, ScheduleTool::Delete];
 
     pub(super) fn named(name: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|tool| tool.name() == name)
@@ -471,6 +508,7 @@ impl ScheduleTool {
         match self {
             Self::Create => "schedule_create",
             Self::List => "schedule_list",
+            Self::Update => "schedule_update",
             Self::Delete => "schedule_delete",
         }
     }
@@ -482,31 +520,47 @@ impl ScheduleTool {
     pub(super) fn guide(self) -> &'static [&'static str] {
         match self {
             Self::Create => &["schedule_create は、決まった時刻に依頼を自動で送る予定を作ります (例: 「毎朝 7 時にニュースをまとめて」)。利用者が頼んだときだけ使います。予定ごとに専用の会話ができ、結果はそこに積まれます。time_zone はメッセージの送信日時の行にある時間帯をそのまま渡します。prompt は、その時刻に送る依頼の文そのものを、それだけで分かるように書きます。作るには利用者の承認が要ります。予定の実行は確認なしで進みます (Web 検索・外部の道具・ダウンロードなど)。ファイルの書き込み・削除・移動だけは確認待ちになります。利用者が特定のフォルダへの書き込み (またはフルアクセス) をはっきり頼んだときだけ、writable_places にそのフォルダ (フルアクセスは /) を渡します。"],
-            Self::List => &["schedule_list は、利用者の予定 (id・名前・繰り返し・次の時刻・前回の結果) を一覧します。"],
+            Self::List => &["schedule_list は、利用者の予定 (id・名前・繰り返し・モデル・権限・次の時刻・前回の結果) を一覧します。"],
+            Self::Update => &["schedule_update は、id の予定を直します。変えたい項目だけを渡します (渡さない項目は今のまま)。繰り返しを変えるときは、その繰り返しに要る項目 (time・weekdays・at・every_hours) も渡します。model_id は実行に使うモデルで、空の文字はチャットの既定です。直すには利用者の承認が要り、カードには変わる項目が出ます。writable_places は、利用者がはっきり頼んだときだけ渡します。"],
             Self::Delete => &["schedule_delete は、id の予定を消します (会話は残ります)。利用者の承認が要ります。"],
         }
     }
 
-    fn spec(self) -> HostToolSpec {
+    /// The tool as a turn is offered it. `models`: the chat's models a run may
+    /// ask, named in the description of `model_id` (the model cannot see the menu).
+    fn spec(self, models: &[(String, String)]) -> HostToolSpec {
+        const SHOWN_MODELS: usize = 30;
+        let offered = if models.is_empty() {
+            String::new()
+        } else {
+            format!(" 使えるモデル (id: 名前): {}", models.iter().take(SHOWN_MODELS).map(|(id, label)| format!("{id}: {label}")).collect::<Vec<_>>().join("、"))
+        };
+        let fields = |model: &str| {
+            json!({
+                "title": {"type": "string", "description": "予定の名前 (80 字まで)"},
+                "prompt": {"type": "string", "description": "その時刻に送る依頼の文"},
+                "repeat": {"type": "string", "enum": ["once", "daily", "weekly", "hourly"], "description": "1 回だけ・毎日・毎週・N 時間ごと"},
+                "at": {"type": "string", "description": "once: 現地の日時 YYYY-MM-DDTHH:MM"},
+                "time": {"type": "string", "description": "daily・weekly: 現地の時刻 HH:MM"},
+                "weekdays": {"type": "array", "items": {"type": "string", "enum": WEEKDAY_NAMES}, "description": "weekly: 曜日 (mon・tue・wed・thu・fri・sat・sun)"},
+                "every_hours": {"type": "integer", "minimum": 1, "maximum": 168, "description": "hourly: 何時間ごとか"},
+                "time_zone": {"type": "string", "description": "IANA の時間帯 (例: Asia/Tokyo)"},
+                "model_id": {"type": "string", "description": format!("{model}{offered}")},
+                "writable_places": {"type": "array", "items": {"type": "string"}, "description": "実行が確認なしで書き込み・削除・移動してよいフォルダの path (/ はフルアクセス)。利用者がはっきり頼んだときだけ。省くと書き込みは毎回確認待ち"}
+            })
+        };
         let (description, parameters) = match self {
             Self::Create => (
                 "決まった時刻に、依頼を自動で送る予定を作ります。",
-                object_schema(
-                    json!({
-                        "title": {"type": "string", "description": "予定の名前 (80 字まで)"},
-                        "prompt": {"type": "string", "description": "その時刻に送る依頼の文"},
-                        "repeat": {"type": "string", "enum": ["once", "daily", "weekly", "hourly"], "description": "1 回だけ・毎日・毎週・N 時間ごと"},
-                        "at": {"type": "string", "description": "once: 現地の日時 YYYY-MM-DDTHH:MM"},
-                        "time": {"type": "string", "description": "daily・weekly: 現地の時刻 HH:MM"},
-                        "weekdays": {"type": "array", "items": {"type": "string", "enum": WEEKDAY_NAMES}, "description": "weekly: 曜日 (mon・tue・wed・thu・fri・sat・sun)"},
-                        "every_hours": {"type": "integer", "minimum": 1, "maximum": 168, "description": "hourly: 何時間ごとか"},
-                        "time_zone": {"type": "string", "description": "IANA の時間帯 (例: Asia/Tokyo)"},
-                        "writable_places": {"type": "array", "items": {"type": "string"}, "description": "実行が確認なしで書き込み・削除・移動してよいフォルダの path (/ はフルアクセス)。利用者がはっきり頼んだときだけ。省くと書き込みは毎回確認待ち"}
-                    }),
-                    &["title", "prompt", "repeat", "time_zone"],
-                ),
+                object_schema(fields("実行に使うモデルの id。利用者が選んだときだけ。省くとチャットの既定。"), &["title", "prompt", "repeat", "time_zone"]),
             ),
             Self::List => ("利用者の予定を一覧します。", object_schema(json!({}), &[])),
+            Self::Update => {
+                let mut properties = fields("実行に使うモデルの id。空の文字でチャットの既定に戻す。省くと今のまま。");
+                properties["id"] = json!({"type": "string", "description": "schedule_list の id (例: sch_1a2b3c4d5e6f)"});
+                properties["enabled"] = json!({"type": "boolean", "description": "有効 (true) か止める (false) か"});
+                ("予定を 1 件直します。変える項目だけを渡します。", object_schema(properties, &["id"]))
+            }
             Self::Delete => ("予定を 1 件消します。", object_schema(json!({"id": {"type": "string", "description": "schedule_list の id (例: sch_1a2b3c4d5e6f)"}}), &["id"])),
         };
         HostToolSpec {
@@ -521,7 +575,8 @@ impl ScheduleTool {
 /// The tools a turn of `uid`'s is offered (none when the admin turned schedules off).
 pub(super) fn schedule_tools(state: &ServerChat) -> Vec<HostToolSpec> {
     if state.settings.current().ai_chat_schedules_enabled {
-        ScheduleTool::ALL.iter().map(|tool| tool.spec()).collect()
+        let models = chat_models(state);
+        ScheduleTool::ALL.iter().map(|tool| tool.spec(&models)).collect()
     } else {
         Vec::new()
     }
@@ -565,6 +620,42 @@ fn when_words(row: &ScheduleRow) -> String {
     format!("{rule} ({})", row.time_zone)
 }
 
+/// The schedule as it is, with what the model's call of `schedule_update` asks
+/// put over it: what is not asked stays (the model, the places and the switch
+/// are left out, so unchanged unless asked).
+fn merged_input(row: &ScheduleRow, arguments: &Value) -> Result<ChatScheduleInput, String> {
+    let seen = shown(row);
+    let mut input = json!({
+        "title": seen.title, "prompt": seen.prompt, "repeat": seen.repeat, "at": seen.at, "time": seen.time,
+        "weekdays": seen.weekdays, "every_hours": seen.every_hours, "time_zone": seen.time_zone,
+    });
+    if let (Some(fields), Some(asked)) = (input.as_object_mut(), with_day_numbers(arguments).as_object()) {
+        for (key, value) in asked.iter().filter(|(key, _)| key.as_str() != "id") {
+            fields.insert(key.clone(), value.clone());
+        }
+    }
+    serde_json::from_value(input).map_err(|error| format!("引数が読めません: {error}"))
+}
+
+/// What a change of a schedule changes, a line each: "項目: 前 → 後".
+fn change_lines(state: &ServerChat, before: &ScheduleRow, after: &ScheduleRow) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut put = |what: &str, old: String, new: String| {
+        if old != new {
+            lines.push(format!("{what}: {old} → {new}"));
+        }
+    };
+    put("名前", before.title.clone(), after.title.clone());
+    put("繰り返し", when_words(before), when_words(after));
+    put("モデル", model_words(state, before.model_id.as_deref()), model_words(state, after.model_id.as_deref()));
+    put("有効", if before.enabled { "有効" } else { "停止" }.into(), if after.enabled { "有効" } else { "停止" }.into());
+    put("権限", places_words(&before.writable_places), places_words(&after.writable_places));
+    if before.prompt != after.prompt {
+        lines.push(format!("送る依頼:\n{}\n→\n{}", before.prompt, after.prompt));
+    }
+    lines
+}
+
 /// The warning of a card that makes a schedule: what a run does without a click.
 const RUN_WARNING: &str = "予定は、利用者が画面にいなくても決まった時刻に動きます。実行は確認なしで進みます (読む・検索する・Web 検索・HTTP の取得と送信 (POST など)・外部の道具 (MCP)・ダウンロードや生成・子のタスク。何かを読んだあとの Web 検索なども確認しません)。ファイルの書き込み・削除・移動だけは、許したフォルダの外では確認待ちになって会話に残ります。内容を確かめてください。";
 
@@ -601,7 +692,16 @@ pub(super) fn run_schedule_tool(state: &ServerChat, uid: u32, tool: ScheduleTool
                 rows.iter()
                     .map(|row| {
                         let next = row.next_run_at.and_then(|at| DateTime::<Utc>::from_timestamp(at, 0)).map(|at| at.to_rfc3339()).unwrap_or_else(|| "なし".into());
-                        format!("- {} 「{}」 {}・{}・次: {next}・前回: {}", row.id, row.title, when_words(row), if row.enabled { "有効" } else { "停止" }, row.last_status.as_deref().unwrap_or("まだ"))
+                        format!(
+                            "- {} 「{}」 {}・{}・モデル: {}・権限: {}・次: {next}・前回: {}",
+                            row.id,
+                            row.title,
+                            when_words(row),
+                            if row.enabled { "有効" } else { "停止" },
+                            model_words(state, row.model_id.as_deref()),
+                            places_words(&row.writable_places),
+                            row.last_status.as_deref().unwrap_or("まだ")
+                        )
                     })
                     .collect::<Vec<_>>()
                     .join("\n"),
@@ -623,7 +723,7 @@ pub(super) fn run_schedule_tool(state: &ServerChat, uid: u32, tool: ScheduleTool
                             tool,
                             call,
                             format!("予定「{}」を作ります ({})", row.title, when_words(&row)),
-                            format!("繰り返し: {}\n権限: {}\n送る依頼:\n{}", when_words(&row), places_words(&row.writable_places), row.prompt),
+                            format!("繰り返し: {}\nモデル: {}\n権限: {}\n送る依頼:\n{}", when_words(&row), model_words(state, row.model_id.as_deref()), places_words(&row.writable_places), row.prompt),
                             writes,
                         )
                     }
@@ -634,6 +734,48 @@ pub(super) fn run_schedule_tool(state: &ServerChat, uid: u32, tool: ScheduleTool
                 Ok(row) => HostToolOutcome::Done {
                     content: format!("予定「{}」を作りました (id {}、{})。結果は専用の会話に積まれます。", row.title, row.id, when_words(&row)),
                     summary: Some(format!("予定を作った: {}", row.title)),
+                    sources: Vec::new(),
+                    images: Vec::new(),
+                    data: Some(json!({"schedule": shown(&row)})),
+                    files: Vec::new(),
+                },
+                Err(failure) => HostToolOutcome::failed(failure.words(), matches!(failure, ScheduleFailure::Refused(_))),
+            }
+        }
+        ScheduleTool::Update => {
+            let id = call.arguments.get("id").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+            let row = match store.schedule(uid, &id) {
+                Ok(Some(row)) => row,
+                Ok(None) => return HostToolOutcome::failed(format!("予定 {id} はありません。schedule_list の id を渡してください。"), true),
+                Err(error) => return HostToolOutcome::failed(store_error(error).words(), true),
+            };
+            let input = match merged_input(&row, &call.arguments) {
+                Ok(input) => input,
+                Err(words) => return HostToolOutcome::failed(words, true),
+            };
+            if !approved {
+                let checked = match check(&input) {
+                    Ok(checked) => checked,
+                    Err(Refusal(words)) => return HostToolOutcome::failed(words, true),
+                };
+                if let Err(failure) = check_model(state, &checked) {
+                    return HostToolOutcome::failed(failure.words(), true);
+                }
+                let mut after = row.clone();
+                fields_of(&checked, &mut after);
+                after.enabled = input.enabled.unwrap_or(row.enabled);
+                let changes = change_lines(state, &row, &after);
+                if changes.is_empty() {
+                    return HostToolOutcome::failed("変わる項目がありません。変えたい項目を渡してください。".to_string(), true);
+                }
+                // A place it may write that it may not now: only the owner lets it.
+                let widens = after.writable_places.iter().any(|place| !row.writable_places.iter().any(|kept| ai_harness::approval::is_under(place, kept)));
+                return card(tool, call, format!("予定「{}」を直します", row.title), changes.join("\n"), widens);
+            }
+            match update_schedule(state, uid, &id, &input) {
+                Ok(row) => HostToolOutcome::Done {
+                    content: format!("予定「{}」を直しました ({}、モデル: {}、権限: {})。", row.title, when_words(&row), model_words(state, row.model_id.as_deref()), places_words(&row.writable_places)),
+                    summary: Some(format!("予定を直した: {}", row.title)),
                     sources: Vec::new(),
                     images: Vec::new(),
                     data: Some(json!({"schedule": shown(&row)})),
@@ -740,6 +882,85 @@ mod tests {
         let switched = update_schedule(&state, 1000, &made.id, &ChatScheduleInput { time: Some("08:00".into()), enabled: Some(true), ..input("daily") }).unwrap();
         assert_eq!((switched.enabled, switched.writable_places.clone()), (true, vec!["/notes".to_string()]));
         assert_eq!(shown(&switched).writable_places, ["/notes"]);
+    }
+
+    /// The chat offers the models `(name, label)`, as the model menu lists them.
+    fn offers(state: &ServerChat, models: &[(&str, &str)]) {
+        let rows: Vec<Value> = models.iter().map(|(name, label)| json!({"id": format!("router/{name}"), "name": name, "connection": "router", "label": label, "kind": "row", "state": "up", "external": false})).collect();
+        let mut capabilities = crate::ai_chat::turns::testing::capabilities();
+        capabilities["rows"] = json!(rows);
+        crate::ai_chat::turns::testing::hears(state, serde_json::from_value(capabilities).unwrap());
+    }
+
+    /// A run's model is one of the menu's; left out it stays, empty it is the
+    /// chat's default (schedule-edit-model-phone-2026-11-29.md).
+    #[tokio::test]
+    async fn a_schedules_model_is_one_of_the_menu_and_kept_unless_asked() {
+        let (state, _pool) = crate::api::test_support::test_chat_with_pool();
+        offers(&state, &[("gemma", "Gemma"), ("qwen", "Qwen")]);
+        let ids: Vec<String> = chat_models(&state).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids.len(), 2, "{ids:?}");
+        let gemma = ids[0].clone();
+        let daily = || ChatScheduleInput { time: Some("07:00".into()), ..input("daily") };
+        let made = create_schedule(&state, 1000, &ChatScheduleInput { model_id: Some(gemma.clone()), ..daily() }).unwrap();
+        assert_eq!(made.model_id.as_deref(), Some(gemma.as_str()));
+        let kept = update_schedule(&state, 1000, &made.id, &ChatScheduleInput { prompt: "変えた".into(), ..daily() }).unwrap();
+        assert_eq!(kept.model_id.as_deref(), Some(gemma.as_str()), "left out: unchanged (the screen's edit used to reset it)");
+        let reset = update_schedule(&state, 1000, &made.id, &ChatScheduleInput { model_id: Some(" ".into()), ..daily() }).unwrap();
+        assert_eq!(reset.model_id, None, "empty: the chat's default");
+        let Err(ScheduleFailure::Refused(Refusal(said))) = update_schedule(&state, 1000, &made.id, &ChatScheduleInput { model_id: Some("gone".into()), ..daily() }) else { panic!("an unknown model is taken") };
+        assert!(said.contains("gone") && said.contains("Gemma") && said.contains("Qwen"), "{said}");
+        // The tools name the models: the model cannot see the menu.
+        let create = schedule_tools(&state).into_iter().find(|tool| tool.name == "schedule_create").unwrap();
+        let described = create.input_schema["properties"]["model_id"]["description"].as_str().unwrap().to_string();
+        assert!(described.contains(&gemma) && described.contains("Qwen"), "{described}");
+    }
+
+    fn call(name: &str, arguments: Value, approved: bool) -> HostToolCall {
+        let mut call = json!({"call_id": "c1", "name": name, "arguments": arguments, "phase": if approved { "execute" } else { "preview" }});
+        if approved {
+            call["operation_ref"] = json!("{\"operation_id\":\"o1\"}");
+        }
+        serde_json::from_value(call).unwrap()
+    }
+
+    /// The model changes a schedule only through a card that says what
+    /// changes; what it does not name stays; a change that lets it write
+    /// somewhere new is the owner's alone.
+    #[tokio::test]
+    async fn the_model_changes_a_schedule_through_a_card_that_says_what_changes() {
+        let (state, _pool) = crate::api::test_support::test_chat_with_pool();
+        offers(&state, &[("gemma", "Gemma"), ("qwen", "Qwen")]);
+        let qwen = chat_models(&state).into_iter().find(|(_, label)| label == "Qwen").unwrap().0;
+        let made = create_schedule(&state, 1000, &ChatScheduleInput { time: Some("07:00".into()), writable_places: Some(vec!["/メモ".into()]), ..input("daily") }).unwrap();
+        let asked = json!({"id": made.id, "time": "08:30", "model_id": qwen});
+        let HostToolOutcome::Preview { card, .. } = run_schedule_tool(&state, 1000, ScheduleTool::Update, &call("schedule_update", asked.clone(), false)) else { panic!("a card") };
+        let fields = card.fields.unwrap();
+        let detail = fields["preview"]["arguments"].as_str().unwrap();
+        assert!(detail.contains("毎日 07:00 (Asia/Tokyo) → 毎日 08:30 (Asia/Tokyo)") && detail.contains("チャットの既定 → Qwen"), "{detail}");
+        assert!(!detail.contains("名前") && !detail.contains("権限"), "only what changes: {detail}");
+        assert!(!ai_harness::approval::owner_only(&fields));
+        assert_eq!(state.app.ai_chat_store.schedule(1000, &made.id).unwrap().unwrap().time_of_day.as_deref(), Some("07:00"), "nothing before the click");
+
+        let done = run_schedule_tool(&state, 1000, ScheduleTool::Update, &call("schedule_update", asked, true));
+        assert!(matches!(done, HostToolOutcome::Done { .. }), "{done:?}");
+        let after = state.app.ai_chat_store.schedule(1000, &made.id).unwrap().unwrap();
+        assert_eq!((after.time_of_day.as_deref(), after.model_id.as_deref(), after.title.as_str()), (Some("08:30"), Some(qwen.as_str()), "朝"));
+        assert_eq!(after.writable_places, ["/メモ"], "what it did not name stays");
+
+        let card_of = |arguments: Value| match run_schedule_tool(&state, 1000, ScheduleTool::Update, &call("schedule_update", arguments, false)) {
+            HostToolOutcome::Preview { card, .. } => card.fields.unwrap(),
+            other => panic!("{other:?}"),
+        };
+        assert!(!ai_harness::approval::owner_only(&card_of(json!({"id": made.id, "writable_places": ["/メモ/日記"]}))), "narrower");
+        assert!(ai_harness::approval::owner_only(&card_of(json!({"id": made.id, "writable_places": ["/写真"]}))), "somewhere new");
+        assert!(ai_harness::approval::owner_only(&card_of(json!({"id": made.id, "writable_places": ["/"]}))), "everything");
+        let same = run_schedule_tool(&state, 1000, ScheduleTool::Update, &call("schedule_update", json!({"id": made.id, "time": "08:30"}), false));
+        assert!(matches!(&same, HostToolOutcome::Failed { message, .. } if message.contains("変わる項目")), "{same:?}");
+        let unknown = run_schedule_tool(&state, 1000, ScheduleTool::Update, &call("schedule_update", json!({"id": made.id, "model_id": "gone"}), false));
+        assert!(matches!(&unknown, HostToolOutcome::Failed { message, .. } if message.contains("Gemma")), "{unknown:?}");
+        let other = run_schedule_tool(&state, 1001, ScheduleTool::Update, &call("schedule_update", json!({"id": made.id, "time": "09:00"}), false));
+        assert!(matches!(other, HostToolOutcome::Failed { .. }), "another user's is not found");
     }
 
     /// The folders as kept: normalized, each once, none under another, `/` alone.

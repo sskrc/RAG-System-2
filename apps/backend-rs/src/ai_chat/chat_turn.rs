@@ -809,7 +809,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     if request.scheduled.is_some() {
         tools.retain(|tool| {
             super::browser_host::BrowserTool::named(&tool.name).is_none()
-                && !matches!(super::schedules::ScheduleTool::named(&tool.name), Some(super::schedules::ScheduleTool::Create | super::schedules::ScheduleTool::Delete))
+                && !matches!(super::schedules::ScheduleTool::named(&tool.name), Some(super::schedules::ScheduleTool::Create | super::schedules::ScheduleTool::Update | super::schedules::ScheduleTool::Delete))
         });
     }
     let instructions = user_instructions(&state, uid);

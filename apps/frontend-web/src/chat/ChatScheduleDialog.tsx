@@ -7,7 +7,8 @@
  * A run needs no click but for writing, deleting and moving files, which wait
  * for the owner outside the places the schedule lets (all of them: full
  * access). The form says so where that is chosen
- * (schedule-unattended-access-2026-11-28.md).
+ * (schedule-unattended-access-2026-11-28.md). A run asks the model chosen here, one
+ * of the chat's model menu, or the chat's default (schedule-edit-model-phone-2026-11-29.md).
  */
 
 import React, { useEffect, useId, useState } from 'react';
@@ -17,7 +18,8 @@ import { chatErrorMessage, useChatTransport } from './chatTransport';
 import { useChatHost } from './chatHost';
 import { HostPart } from './partScope';
 import { useChatModalLayer } from './ui/modalLayer';
-import type { ChatSchedule, ChatScheduleInput, ChatSchedules } from './types/chatApi.generated';
+import type { ChatModelRow, ChatSchedule, ChatScheduleInput, ChatSchedules } from './types/chatApi.generated';
+import SelectMenu from './ui/SelectMenu';
 import { ChatPortal } from './chatLayer';
 import { controls } from './chatControls';
 import styles from './ChatScheduleDialog.module.css';
@@ -57,9 +59,11 @@ interface Draft {
     access: Access;
     /** The places chosen, kept while another access is picked. */
     places: string[];
+    /** The model a run asks; empty is the chat's default. */
+    modelId: string;
 }
 
-const blank = (): Draft => ({ id: null, title: '', prompt: '', repeat: 'daily', at: '', time: '07:00', weekdays: [0, 1, 2, 3, 4], everyHours: 6, timeZone: browserZone(), access: 'ask', places: [] });
+const blank = (): Draft => ({ id: null, title: '', prompt: '', repeat: 'daily', at: '', time: '07:00', weekdays: [0, 1, 2, 3, 4], everyHours: 6, timeZone: browserZone(), access: 'ask', places: [], modelId: '' });
 
 const draftOf = (schedule: ChatSchedule): Draft => ({
     ...blank(),
@@ -74,6 +78,7 @@ const draftOf = (schedule: ChatSchedule): Draft => ({
     timeZone: schedule.time_zone,
     access: accessOf(schedule.writable_places),
     places: schedule.writable_places.filter((place) => place !== '/'),
+    modelId: schedule.model_id ?? '',
 });
 
 const inputOf = (draft: Draft, enabled?: boolean): ChatScheduleInput => ({
@@ -88,18 +93,36 @@ const inputOf = (draft: Draft, enabled?: boolean): ChatScheduleInput => ({
     ...(enabled === undefined ? {} : { enabled }),
     // Sent every time, the list's switch too: what is not sent is kept, but the form says it all.
     writable_places: placesOf(draft.access, draft.places),
+    // Empty is the chat's default.
+    model_id: draft.modelId,
 });
 
 const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (sessionId: string) => void }> = ({ onClose, onOpenConversation }) => {
     const { t, i18n } = useTranslation();
     const titleId = useId();
     const { layerRef, onKeyDown } = useChatModalLayer<HTMLDivElement>(onClose);
-    const schedules = useChatTransport().schedules;
+    const transport = useChatTransport();
+    const schedules = transport.schedules;
     const [data, setData] = useState<ChatSchedules | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const [draft, setDraft] = useState<Draft | null>(null);
     const [busy, setBusy] = useState(false);
+    // The chat's model menu: what a run may ask.
+    const [models, setModels] = useState<ChatModelRow[]>([]);
+    useEffect(() => {
+        let cancelled = false;
+        transport.fetchStatus()
+            .then((status) => {
+                if (!cancelled) setModels(status.models.chat.available);
+            })
+            // No menu: the field offers the chat's default and what the schedule has.
+            .catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, [transport]);
+    const modelName = (id: string | null) => (id ? models.find((model) => model.id === id)?.label ?? id : t('chat.schedules.model.default'));
     const { PlacePicker } = useChatHost();
     const [pickingPlace, setPickingPlace] = useState(false);
     const [typedPlace, setTypedPlace] = useState('');
@@ -166,9 +189,10 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
     };
     const accessText = (schedule: ChatSchedule): string => {
         const access = accessOf(schedule.writable_places);
-        return access === 'places'
+        const permissions = access === 'places'
             ? t('chat.schedules.access.listPlaces', { places: schedule.writable_places.join('、') })
             : t(`chat.schedules.access.list.${access}`);
+        return `${t('chat.schedules.model.list', { model: modelName(schedule.model_id) })} · ${permissions}`;
     };
     const timeText = (unix: number | null) => (unix === null ? '—' : new Date(unix * 1000).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }));
 
@@ -195,10 +219,10 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
                 ))}
             </div>
             {draft.repeat === 'once' && (
-                <input type="datetime-local" className={controls.glassInput} aria-label={t('chat.schedules.fields.at')} value={draft.at} onChange={(event) => setDraft({ ...draft, at: event.target.value })} />
+                <input type="datetime-local" className={`${controls.glassInput} ${styles.when}`} aria-label={t('chat.schedules.fields.at')} value={draft.at} onChange={(event) => setDraft({ ...draft, at: event.target.value })} />
             )}
             {(draft.repeat === 'daily' || draft.repeat === 'weekly') && (
-                <input type="time" className={controls.glassInput} aria-label={t('chat.schedules.fields.time')} value={draft.time} onChange={(event) => setDraft({ ...draft, time: event.target.value })} />
+                <input type="time" className={`${controls.glassInput} ${styles.when}`} aria-label={t('chat.schedules.fields.time')} value={draft.time} onChange={(event) => setDraft({ ...draft, time: event.target.value })} />
             )}
             {draft.repeat === 'weekly' && (
                 <div className={styles.choices} role="group" aria-label={t('chat.schedules.fields.weekdays')}>
@@ -228,6 +252,18 @@ const ChatScheduleDialog: React.FC<{ onClose: () => void; onOpenConversation: (s
                 </label>
             )}
             <p className={controls.fieldHint}>{t('chat.schedules.zone', { zone: draft.timeZone })}</p>
+            <span className={controls.fieldLabel}>{t('chat.schedules.model.title')}</span>
+            <SelectMenu
+                value={draft.modelId}
+                ariaLabel={t('chat.schedules.model.title')}
+                onChange={(modelId) => setDraft({ ...draft, modelId })}
+                options={[
+                    { value: '', label: t('chat.schedules.model.default') },
+                    ...models.map((model) => ({ value: model.id, label: model.label })),
+                    // A model the menu no longer has stays shown, so it can be seen and changed.
+                    ...(draft.modelId && !models.some((model) => model.id === draft.modelId) ? [{ value: draft.modelId, label: t('chat.schedules.model.gone', { id: draft.modelId }) }] : []),
+                ]}
+            />
             <span className={controls.fieldLabel}>{t('chat.schedules.access.title')}</span>
             <p className={styles.accessNote}>{t('chat.schedules.access.explain')}</p>
             {data && !data.unattended && <p className={styles.problem} role="note">{t('chat.schedules.access.adminOff')}</p>}

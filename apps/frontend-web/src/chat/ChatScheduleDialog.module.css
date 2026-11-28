@@ -5,6 +5,8 @@
 .dialog {
   width: min(640px, 100%);
   max-height: 90vh;
+  /* The screen that shows, not the one behind a phone browser's bars. */
+  max-height: 90dvh;
   pointer-events: auto;
   display: flex;
   flex-direction: column;
@@ -125,6 +127,33 @@
   gap: var(--chat-x-space-3);
   color: var(--chat-x-text-primary);
   font-size: var(--chat-x-text-3);
+}
+
+/* The time and the date-and-time fields (schedule-edit-model-phone-2026-11-29.md). WebKit on an
+   iPhone (Safari, and Chrome there too) draws them its own way: a width of their own that
+   `width: 100%` does not hold, so they ran past the dialog, and an empty one that loses its
+   height. Only iOS WebKit matches the test; elsewhere the field keeps its own picker button. */
+.when {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+@supports (-webkit-touch-callout: none) {
+  .when {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    /* off-scale: one line of the field's text and its padding, the height the other fields have */
+    min-height: calc(1.5em + 2 * var(--chat-x-space-5) + 2px);
+    line-height: 1.5;
+    text-align: left;
+  }
+
+  .when::-webkit-date-and-time-value {
+    min-width: 0;
+    text-align: left;
+  }
 }
 
 .hours {

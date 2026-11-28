@@ -21,13 +21,16 @@ beforeAll(() => {
 
 const morning: ChatSchedule = {
     id: 'sch_1', session_id: 's-morning', title: '朝のまとめ', prompt: '今日の予定を 3 行で', repeat: 'weekly', at: null, time: '07:00', weekdays: [0, 4],
-    every_hours: null, time_zone: 'Asia/Tokyo', model_id: null, enabled: true, next_run_at: 1795500000, last_run_at: null, last_status: null, last_error: null,
+    every_hours: null, time_zone: 'Asia/Tokyo', model_id: 'qwen', enabled: true, next_run_at: 1795500000, last_run_at: null, last_status: null, last_error: null,
     created_at: 1, updated_at: 1, writable_places: ['/メモ'],
 };
 let state: ChatSchedules;
 const calls: Array<[string, unknown]> = [];
 const opened: string[] = [];
 const transport = fakeChatTransport({
+    fetchStatus: async () => ({ status: 'ok', models: { chat: { provider: 'p', model: 'm', available: [
+        { id: 'gemma', label: 'Gemma' }, { id: 'qwen', label: 'Qwen' },
+    ] } } } as never),
     schedules: {
         list: async () => state,
         create: async (input: ChatScheduleInput) => { calls.push(['create', input]); state = { ...state, schedules: [...state.schedules, { ...morning, id: 'sch_2', title: input.title }] }; return state; },
@@ -92,7 +95,7 @@ describe('the schedules dialog', () => {
         await press(document.querySelector('li input[type="checkbox"]'));
         expect(calls[0]).toEqual(['run', 'sch_1']);
         // The places go with the switch, so turning it off does not change what it may write.
-        expect(calls[1]).toEqual(['update', { id: 'sch_1', title: '朝のまとめ', prompt: '今日の予定を 3 行で', repeat: 'weekly', time: '07:00', weekdays: [0, 4], time_zone: 'Asia/Tokyo', enabled: false, writable_places: ['/メモ'] }]);
+        expect(calls[1]).toEqual(['update', { id: 'sch_1', title: '朝のまとめ', prompt: '今日の予定を 3 行で', repeat: 'weekly', time: '07:00', weekdays: [0, 4], time_zone: 'Asia/Tokyo', enabled: false, writable_places: ['/メモ'], model_id: 'qwen' }]);
         await press(itemButtons()[3]);
         expect(calls[2]).toEqual(['remove', 'sch_1']);
         expect(document.querySelector('li')).toBeNull();
@@ -133,6 +136,30 @@ describe('the schedules dialog', () => {
         await press(document.querySelectorAll<HTMLInputElement>('input[type="radio"][name$="-access"]')[2]);
         await press([...document.querySelectorAll('button')].pop());
         expect(calls[1]).toEqual(['update', expect.objectContaining({ writable_places: ['/'] })]);
+    });
+
+    // schedule-edit-model-phone-2026-11-29.md: a run's model is chosen from the chat's menu; the
+    // form keeps the one it has (editing used to reset it to the default).
+    it('keeps the model a schedule has, and lets another or the default be chosen', async () => {
+        await draw();
+        expect(document.querySelector('li')!.textContent).toContain('chat.schedules.model.list');
+        await press(itemButtons()[2]);
+        const trigger = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.getAttribute('aria-label') === 'chat.schedules.model.title' || button.textContent?.includes('Qwen'))!;
+        expect(trigger.textContent).toContain('Qwen');
+        await press([...document.querySelectorAll('button')].pop());
+        expect(calls[0]).toEqual(['update', expect.objectContaining({ model_id: 'qwen' })]);
+
+        await press(itemButtons()[2]);
+        await press([...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Qwen')));
+        await press([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === 'Gemma'));
+        await press([...document.querySelectorAll('button')].pop());
+        expect(calls[1]).toEqual(['update', expect.objectContaining({ model_id: 'gemma' })]);
+
+        await press(itemButtons()[2]);
+        await press([...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('Qwen')));
+        await press([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === 'chat.schedules.model.default'));
+        await press([...document.querySelectorAll('button')].pop());
+        expect(calls[2]).toEqual(['update', expect.objectContaining({ model_id: '' })]);
     });
 
     it('says when the administrator has every run ask', async () => {

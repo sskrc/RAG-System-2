@@ -858,6 +858,9 @@ const TESTS = {
       await jsClick(cdp, `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === '保存')`);
       for (let i = 0; i < 40 && sent.length === 0; i += 1) await sleep(100);
       const savedPlaces = JSON.stringify(sent[0]?.writable_places);
+      if (!(await waitFor(cdp, `!!document.querySelector('[role=dialog] li button[aria-label="直す"]')`, 4000))) {
+        return { ok: false, detail: { sent, dialogs: await evaluate(cdp, `[...document.querySelectorAll('[role=dialog]')].map((d) => d.textContent.slice(0, 200))`) } };
+      }
       await jsClick(cdp, `document.querySelector('[role=dialog] li button[aria-label="直す"]')`);
       await waitFor(cdp, `!!document.querySelector('[role=dialog] input[type=radio][name$="-access"]')`, 3000);
       await jsClick(cdp, `${radios}[2]`);
@@ -867,6 +870,69 @@ const TESTS = {
       for (let i = 0; i < 40 && sent.length < 2; i += 1) await sleep(100);
       const ok = listed && explained && placesChosen === 'false,true,false' && pickerOpen && escapeKeptForm && added && savedPlaces === '["/メモ","/docs"]' && warned && JSON.stringify(sent[1]?.writable_places) === '["/"]';
       return { ok, detail: { listed, explained, placesChosen, pickerOpen, escapeKeptForm, added, savedPlaces, warned, full: sent[1]?.writable_places, errors: cdp.errors().slice(0, 3) } };
+    } finally { cdp.close(); }
+  },
+
+  // The schedules' dialog on a phone: nothing is wider than the screen, in the list or the form
+  // (schedule-edit-model-phone-2026-11-29.md).
+  'schedule-dialog-phone': async () => {
+    const SHOT = process.env.SHOT ? (await import('../lib.mjs')).shot : async () => undefined;
+    const schedule = {
+      id: 'sch_1', session_id: 'c-code', title: '毎朝のテクノロジーニュースのまとめと、気になる論文の要約', prompt: '今日のテクノロジーのニュースを 3 つ、1 行ずつにまとめて。https://example.com/a/very/long/path/that/does/not/break/anywhere/at/all',
+      repeat: 'weekly', at: null, time: '07:00', weekdays: [0, 1, 2, 3, 4], every_hours: null, time_zone: 'America/Argentina/ComodRivadavia', model_id: null, enabled: true,
+      next_run_at: 1795500000, last_run_at: 1795400000, last_status: 'ok', last_error: '確認待ちの操作が 2 件あります。会話を開いて確かめてください。', created_at: 1, updated_at: 1,
+      writable_places: ['/メモ/とても長いフォルダの名前がここに続いていて画面の幅を超えてしまうかもしれない/2026'],
+    };
+    const extra = async (url, request) => {
+      if (url.pathname === '/api/fs/ai/chat/schedules' && request.method === 'GET') return json({ schedules: [schedule], allowed: true, max: 20, unattended: true });
+      return undefined;
+    };
+    const routes = routesFor([runCodeConv], extra);
+    const width = Number(process.env.PHONE_WIDTH || 360);
+    const cdp = await launch({ dir: OUT, width, height: 780, mobile: true });
+    try {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+      await mockApi(cdp, { inodesByParent: { 1: [] }, shell: SHELL, routes });
+      await cdp.send('Page.navigate', { url: APP + '/chat/c-code' });
+      if (!(await waitFor(cdp, `document.querySelectorAll('[data-row-key]').length >= 2`, 40000))) throw new Error('chat not ready');
+      await jsClick(cdp, `document.querySelector('button[aria-label="会話一覧を開く"], button[aria-label="会話の一覧"]') || [...document.querySelectorAll('header button, button')].find((b) => /会話/.test(b.getAttribute('aria-label') || ''))`);
+      if (!(await waitFor(cdp, `!!(${byButtonText('定期実行')})`, 8000))) throw new Error('no schedules button: ' + (await evaluate(cdp, `[...document.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') || b.textContent.trim()).join('|')`)));
+      await jsClick(cdp, byButtonText('定期実行'));
+      await waitFor(cdp, `!![...document.querySelectorAll('[role=dialog]')].find((d) => d.querySelector('h3')?.textContent === '定期実行')?.querySelector('li')`, 8000);
+      await sleep(500);
+      // What is wider than the screen, and what does not show at all (cut by the screen's foot).
+      const D = `[...document.querySelectorAll('[role=dialog]')].find((d) => d.querySelector('h3')?.textContent === '定期実行')`;
+      const wide = `(() => { const w = window.innerWidth, h = window.innerHeight; const d = ${D}; if (!d) return ['no dialog']; const out = []; const dr = d.getBoundingClientRect(); if (dr.bottom > h + 0.5 || dr.top < -0.5) out.push('dialog ' + Math.round(dr.top) + '..' + Math.round(dr.bottom) + ' of ' + h); for (const el of d.querySelectorAll('*')) { const r = el.getBoundingClientRect(); if (r.width > 0 && (r.right > w + 0.5 || r.left < -0.5)) out.push(el.tagName + '.' + String(el.className).slice(0, 40) + ' ' + Math.round(r.left) + '..' + Math.round(r.right)); } for (const el of d.querySelectorAll('*:not(input):not(textarea)')) { if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible') out.push('scrolls sideways: ' + el.tagName + '.' + String(el.className).slice(0, 30)); } return out.slice(0, 12); })()`;
+      const listOut = await evaluate(cdp, wide);
+      await SHOT(cdp, 'schedule-phone-list');
+      await jsClick(cdp, `${D}.querySelector('li button[aria-label="直す"]')`);
+      await waitFor(cdp, `!!${D}.querySelector('input[type=radio][name$="-access"]')`, 3000);
+      await sleep(300);
+      const formOut = await evaluate(cdp, wide);
+      await SHOT(cdp, 'schedule-phone-form');
+      // Each repeat brings its own field (a date and time, a time, a number): none is wider than the screen.
+      const repeats = {};
+      for (const [at, name] of [[0, 'once'], [3, 'hourly'], [1, 'daily']]) {
+        await jsClick(cdp, `${D}.querySelectorAll('input[type=radio][name$="-repeat"]')[${at}]`);
+        await sleep(200);
+        const out = await evaluate(cdp, wide);
+        if (out.length) repeats[name] = out;
+        if (name === 'once') await SHOT(cdp, 'schedule-phone-once');
+      }
+      formOut.push(...Object.entries(repeats).map(([name, out]) => `${name}: ${out.join(' / ')}`));
+      // The model's field, open: its list stays on the screen.
+      await jsClick(cdp, `[...${D}.querySelectorAll('button')].find((b) => b.textContent.includes('チャットの既定'))`);
+      await sleep(200);
+      const listOpen = await evaluate(cdp, wide);
+      if (listOpen.length) formOut.push('model list: ' + listOpen.join(' / '));
+      await SHOT(cdp, 'schedule-phone-model');
+      await key(cdp, 'Escape', 'Escape', 27);
+      await evaluate(cdp, `(${D}.querySelector('[class*=_body_]').scrollTop = 99999, true)`);
+      await sleep(200);
+      const saveShown = await evaluate(cdp, `(() => { const b = [...${D}.querySelectorAll('button')].find((x) => x.textContent.trim() === '保存'); const r = b.getBoundingClientRect(); return r.bottom <= window.innerHeight && r.right <= window.innerWidth; })()`);
+      await SHOT(cdp, 'schedule-phone-form-end');
+      return { ok: listOut.length === 0 && formOut.length === 0 && saveShown, detail: { width, listOut, formOut, saveShown } };
     } finally { cdp.close(); }
   },
 
