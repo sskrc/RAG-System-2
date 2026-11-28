@@ -322,7 +322,7 @@ export interface ToolTraceItem {
     step?: number;
     /** Set on events a `task` sub-agent produced; groups them under one card. */
     agent_id?: string;
-    /** `full_access` / `always`: the operation ran without a click. */
+    /** `full_access` / `always` / `unattended` (a schedule's run): the operation ran without a click. */
     auto_approved?: string;
     subagent?: SubagentInfo;
     children?: ToolTraceItem[];

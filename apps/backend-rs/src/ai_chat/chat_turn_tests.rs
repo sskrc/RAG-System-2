@@ -177,6 +177,9 @@ async fn a_schedule_runs_in_its_conversation_and_leaves_it_unread() {
     // no browser, which runs on a tab.
     assert_eq!((body["approval_mode"].as_str(), body.get("writable_places")), (Some("unattended"), None), "{body}");
     assert!(body["tools"].as_array().unwrap().iter().all(|tool| !tool["name"].as_str().unwrap().starts_with("browser_")), "{body}");
+    let offered: Vec<&str> = body["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
+    assert!(offered.contains(&"schedule_list") && !offered.contains(&"schedule_create") && !offered.contains(&"schedule_delete"), "a run neither makes nor removes schedules: {offered:?}");
+    assert!(notes[1].contains("確認待ちになった操作はそこで止まり"), "{notes:?}");
     let kept = state.app.ai_chat_store.schedule(BOB, &row.id).unwrap().unwrap();
     assert_eq!(kept.last_status.as_deref(), Some("ok"));
     assert!(state.app.ai_chat_store.get_session(&row.session_id, BOB).unwrap().unwrap().unread);
@@ -202,6 +205,7 @@ async fn a_schedule_runs_in_its_conversation_and_leaves_it_unread() {
     super::schedules::run_schedule(state.clone(), writes).await;
     let body = &line.started()[2].1;
     assert_eq!((body["approval_mode"].as_str(), body.get("writable_places")), (Some("ask"), None), "the admin's switch off");
+    assert!(body["input"]["notes"][1].as_str().unwrap().contains("提案として書き"), "a run that asks writes what would wait as a proposal: {body}");
 }
 
 /// The user's notes go with every turn of theirs, with the tools that keep

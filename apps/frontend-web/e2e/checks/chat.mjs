@@ -833,7 +833,8 @@ const TESTS = {
       }
       return undefined;
     };
-    const cdp = await openChat(routesFor([runCodeConv], extra));
+    const folders = makeInodes([{ name: 'docs', kind: 'Directory', id: 900 }]);
+    const cdp = await openChat(routesFor([runCodeConv], extra), { inodes: folders });
     try {
       await jsClick(cdp, byButtonText('定期実行'));
       const listed = await waitFor(cdp, `[...document.querySelectorAll('[role=dialog] li')].some((li) => li.textContent.includes('次の場所の中だけ書き込み・削除・移動を許す: /メモ'))`, 8000);
@@ -842,13 +843,30 @@ const TESTS = {
       const radios = `[...document.querySelectorAll('[role=dialog] input[type=radio][name$="-access"]')]`;
       const placesChosen = await evaluate(cdp, `${radios}.map((r) => r.checked).join()`);
       await SHOT(cdp, 'schedule-permissions-places');
+      // The app's picker opens over the dialog; Escape closes only the picker, and a pick adds the place.
+      const pickButton = byButtonText('場所を選ぶ');
+      await jsClick(cdp, pickButton);
+      const pickerOpen = await waitFor(cdp, `!!(${byText('docs')})`, 10000);
+      await key(cdp, 'Escape', 'Escape', 27);
+      const escapeKeptForm = await waitFor(cdp, `!(${byText('docs')}) && !!document.querySelector('[role=dialog] input[type=radio][name$="-access"]')`, 3000);
+      await jsClick(cdp, pickButton);
+      await waitFor(cdp, `!!(${byText('docs')})`, 10000);
+      await jsClick(cdp, byText('docs'));
+      await jsClick(cdp, byButtonText('許す'));
+      const added = await waitFor(cdp, `[...document.querySelectorAll('[role=dialog] li span')].some((span) => span.textContent === '/docs') && !!document.querySelector('[role=dialog] input[type=radio][name$="-access"]')`, 4000);
+      await SHOT(cdp, 'schedule-permissions-picked');
+      await jsClick(cdp, `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === '保存')`);
+      for (let i = 0; i < 40 && sent.length === 0; i += 1) await sleep(100);
+      const savedPlaces = JSON.stringify(sent[0]?.writable_places);
+      await jsClick(cdp, `document.querySelector('[role=dialog] li button[aria-label="直す"]')`);
+      await waitFor(cdp, `!!document.querySelector('[role=dialog] input[type=radio][name$="-access"]')`, 3000);
       await jsClick(cdp, `${radios}[2]`);
       const warned = await waitFor(cdp, `document.querySelector('[role=dialog]').textContent.includes('フルアクセスでは')`, 3000);
       await SHOT(cdp, 'schedule-permissions-full');
       await jsClick(cdp, `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === '保存')`);
-      const saved = await waitFor(cdp, `true`, 100) && await (async () => { for (let i = 0; i < 40 && sent.length === 0; i += 1) await sleep(100); return sent.length === 1; })();
-      const ok = listed && explained && placesChosen === 'false,true,false' && warned && saved && JSON.stringify(sent[0]?.writable_places) === '["/"]';
-      return { ok, detail: { listed, explained, placesChosen, warned, saved, sent: sent[0]?.writable_places, errors: cdp.errors().slice(0, 3) } };
+      for (let i = 0; i < 40 && sent.length < 2; i += 1) await sleep(100);
+      const ok = listed && explained && placesChosen === 'false,true,false' && pickerOpen && escapeKeptForm && added && savedPlaces === '["/メモ","/docs"]' && warned && JSON.stringify(sent[1]?.writable_places) === '["/"]';
+      return { ok, detail: { listed, explained, placesChosen, pickerOpen, escapeKeptForm, added, savedPlaces, warned, full: sent[1]?.writable_places, errors: cdp.errors().slice(0, 3) } };
     } finally { cdp.close(); }
   },
 

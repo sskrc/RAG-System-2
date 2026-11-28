@@ -1291,6 +1291,16 @@ impl AiChatStore {
     /// go first, and past `max_per_owner` the owner's own oldest ones: the cap
     /// is counted per user, so one user's cards cannot push out anyone
     /// else's (security-review-fixes-2026-10-06.md SR-65).
+    /// How many cards wait in a conversation that were made at `since` or after
+    /// (a schedule's run that stopped at one says so: schedule-unattended-access-2026-11-28.md).
+    pub fn pending_operations_since(&self, session_id: &str, since: i64) -> StoreResult<i64> {
+        Ok(self.reader().query_row(
+            "SELECT COUNT(*) FROM ai_chat_pending_operations WHERE session_id = ?1 AND created_at >= ?2",
+            params![session_id, since],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn put_pending_operation(
         &self,
         operation_id: &str,

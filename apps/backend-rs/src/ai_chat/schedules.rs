@@ -398,6 +398,7 @@ pub(super) async fn run_schedule(state: ServerChat, row: ScheduleRow) {
         let _ = store.delete_schedule(row.owner_uid, &row.id);
         return;
     }
+    let started_at = crate::common::util::unix_now_secs_i64();
     let limits = TurnLimits::of(&state.settings.current());
     let guard = match SessionTurnGuard::acquire_within(&state.chat.active_turns, Some(&row.session_id), row.owner_uid, limits) {
         Ok(guard) => guard,
@@ -422,8 +423,11 @@ pub(super) async fn run_schedule(state: ServerChat, row: ScheduleRow) {
     let _ = drain.await;
     // How the answer ended is its row's.
     let last = store.list_messages(&row.session_id).ok().and_then(|messages| messages.into_iter().rev().find(|message| message.role == MessageRole::Assistant));
+    // A run that stopped at a card (a write where it was not let) waits for its owner: the list says so.
+    let waiting = store.pending_operations_since(&row.session_id, started_at).unwrap_or(0);
     match last {
         Some(message) if message.status == MessageStatus::Error => finish("failed", Some(&trim_text(&message.content, 300)), false),
+        Some(_) if waiting > 0 => finish("ok", Some(&format!("確認待ちの操作が {waiting} 件あります。会話を開いて確かめてください。")), false),
         Some(_) => finish("ok", None, false),
         None => finish("failed", Some("答えがありませんでした。"), false),
     }
@@ -433,12 +437,20 @@ pub(super) async fn run_schedule(state: ServerChat, row: ScheduleRow) {
 }
 
 /// The line at the head of a scheduled run's message (`Input.notes`). What
-/// runs without a click is the approval's own words (`approval_instruction`).
-pub(super) fn scheduled_note(title: &str) -> String {
+/// runs without a click in an unattended run is the approval's own words
+/// (`approval_instruction`); a run that asks (the admin's switch off) is told
+/// to write what would wait as a proposal, as before.
+pub(super) fn scheduled_note(title: &str, unattended: bool) -> String {
     let title: String = title.chars().take(80).collect();
-    format!(
-        "これは予定「{title}」の定期実行です。利用者はいま画面を見ていません。質問 (ask_user) とブラウザの道具は使えません。確認待ちになった操作はそこで止まり、利用者が後で確認します。結果は後で読んで分かるようにまとめてください。"
-    )
+    if unattended {
+        format!(
+            "これは予定「{title}」の定期実行です。利用者はいま画面を見ていません。質問 (ask_user) とブラウザの道具は使えません。確認待ちになった操作はそこで止まり、利用者が後で確認します。結果は後で読んで分かるようにまとめてください。"
+        )
+    } else {
+        format!(
+            "これは予定「{title}」の定期実行です。利用者はいま画面を見ていません。質問 (ask_user) とブラウザの道具は使わず、確認待ちになる操作は実行せずに提案として書き、結果は後で読んで分かるようにまとめてください。"
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -554,7 +566,7 @@ fn when_words(row: &ScheduleRow) -> String {
 }
 
 /// The warning of a card that makes a schedule: what a run does without a click.
-const RUN_WARNING: &str = "予定は、利用者が画面にいなくても決まった時刻に動きます。実行は確認なしで進みます (読む・検索する・Web 検索・HTTP の取得・外部の道具 (MCP)・ダウンロードや生成・子のタスク。何かを読んだあとの Web 検索なども確認しません)。ファイルの書き込み・削除・移動だけは、許したフォルダの外では確認待ちになって会話に残ります。内容を確かめてください。";
+const RUN_WARNING: &str = "予定は、利用者が画面にいなくても決まった時刻に動きます。実行は確認なしで進みます (読む・検索する・Web 検索・HTTP の取得と送信 (POST など)・外部の道具 (MCP)・ダウンロードや生成・子のタスク。何かを読んだあとの Web 検索なども確認しません)。ファイルの書き込み・削除・移動だけは、許したフォルダの外では確認待ちになって会話に残ります。内容を確かめてください。";
 
 /// A card of a schedule's tool. `owner_only`: one that lets a schedule write,
 /// which only the owner's click runs, whatever the policy of the turn (a full

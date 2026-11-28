@@ -780,7 +780,8 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     let mut head_notes = vec![super::sent_at::sent_at_note(chrono::Utc::now(), super::sent_at::time_zone(request.time_zone.as_deref()), language)];
     // A run of a schedule says so: nobody is at the screen (chat-design-memory-schedule-2026-11-23.md S1).
     if let Some(title) = request.scheduled.as_deref() {
-        head_notes.push(super::schedules::scheduled_note(title));
+        let unattended = Approval::of(&request, settings.ai_chat_full_access_enabled, skips).unattended.is_some();
+        head_notes.push(super::schedules::scheduled_note(title, unattended));
     }
     // The chat server puts the user's words under its own label (`ユーザー依頼:`),
     // which the model reads as where they begin: a message of nothing but
@@ -803,8 +804,13 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     };
     let mut tools = FsHost::for_card(&state, uid).tools();
     // A schedule's run has no tab: the browser's tools run on the screen, and would only wait.
+    // Nor does it make or remove schedules: what a run read must not leave a schedule
+    // behind or take the owner's away (schedule-unattended-access-2026-11-28.md).
     if request.scheduled.is_some() {
-        tools.retain(|tool| super::browser_host::BrowserTool::named(&tool.name).is_none());
+        tools.retain(|tool| {
+            super::browser_host::BrowserTool::named(&tool.name).is_none()
+                && !matches!(super::schedules::ScheduleTool::named(&tool.name), Some(super::schedules::ScheduleTool::Create | super::schedules::ScheduleTool::Delete))
+        });
     }
     let instructions = user_instructions(&state, uid);
     let app_prompt = app_rules(&tools);

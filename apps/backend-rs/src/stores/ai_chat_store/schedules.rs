@@ -267,6 +267,16 @@ mod tests {
     }
 
     #[test]
+    fn the_cards_a_run_left_are_counted() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap().id;
+        store.put_pending_operation("op1", 1000, Some(&session), &serde_json::json!({"kind": "write_file"}), 3600, 100).unwrap();
+        let now = crate::common::util::unix_now_secs_i64();
+        assert_eq!(store.pending_operations_since(&session, now - 5).unwrap(), 1);
+        assert_eq!(store.pending_operations_since(&session, now + 5).unwrap(), 0, "one made before the run");
+    }
+
+    #[test]
     fn a_user_keeps_so_many_and_their_conversation_takes_them_with_it() {
         let store = store();
         for _ in 0..MAX_SCHEDULES_PER_USER {

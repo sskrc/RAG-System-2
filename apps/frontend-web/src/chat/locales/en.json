@@ -578,7 +578,7 @@
             "off": "An administrator has turned schedules off. None runs.",
             "access": {
                 "title": "Permissions",
-                "explain": "A schedule runs without asking you, even when you are not at the screen. Reading and searching files, web search, HTTP fetches, external tools (MCP), downloads and generated pictures or music (kept in the conversation) and sub-tasks are not confirmed, nor is a web search after something was read. Only writing, deleting and moving files (making places and saving the conversation's files included) outside the places allowed below become a card that waits for you in the conversation. Questions and the browser tools are not used.",
+                "explain": "A schedule runs without asking you, even when you are not at the screen. Reading and searching files, web search, HTTP requests that fetch or send (POST and the like: data can go out to other sites), external tools (MCP, sending mail included), downloads and generated pictures or music (kept in the conversation) and sub-tasks are not confirmed, nor is a web search after something was read. Only writing, deleting and moving files (making places and saving the conversation's files included) outside the places allowed below become a card that waits for you in the conversation. Questions, the browser and the tools that make or remove schedules are not used.",
                 "adminOff": "The administrator has turned off skipping confirmations, so every operation waits as a card for now.",
                 "choice": {
                     "ask": "Confirm writing, deleting and moving files (default)",

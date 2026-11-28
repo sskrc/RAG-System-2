@@ -1024,7 +1024,12 @@ pub(super) fn card_writes(tool: FileTool, pending: &Value) -> Option<Vec<String>
         FileTool::WriteFile => vec![at("/create_plan/path")],
         FileTool::EditFileReplace | FileTool::EditFileLines | FileTool::DeleteFile => vec![target()],
         FileTool::MoveFile => vec![target(), at("/preview/destination")],
-        FileTool::CreateDirectory => vec![at("/target/path")],
+        // Every folder it makes, the missing parents too: a place let that does
+        // not exist yet does not let its parents be made outside it.
+        FileTool::CreateDirectory => match pending.pointer("/preview/directories").and_then(Value::as_array).filter(|made| !made.is_empty()) {
+            Some(made) => made.iter().map(|path| path.as_str().filter(|path| !path.trim().is_empty()).map(normalize_virtual_path)).collect(),
+            None => vec![at("/target/path")],
+        },
         FileTool::SaveChatFiles => vec![at("/create_plan/parent_path")],
         FileTool::SearchRag
         | FileTool::SearchFiles
@@ -1256,6 +1261,8 @@ mod tests {
         assert_eq!(card_writes(FileTool::SaveChatFiles, &json!({"create_plan": {"parent_path": "/bob/out"}})), Some(vec!["/bob/out".to_string()]));
         let (made, mark) = card_of(&host, "create_directory", json!({"target": "/bob/d"})).await;
         assert_eq!(made["writes"], json!(["/bob/d"]));
+        let (deep, _) = card_of(&host, "create_directory", json!({"target": "/bob/x/y"})).await;
+        assert_eq!(deep["writes"], json!(["/bob/x", "/bob/x/y"]), "the missing parent is made too: {deep}");
         click(&host, "create_directory", json!({"target": "/bob/d"}), &mark).await;
         let (made, mark) = card_of(&host, "create_directory", json!({"target": "/bob/e"})).await;
         assert_eq!(made["writes"], json!(["/bob/e"]));
