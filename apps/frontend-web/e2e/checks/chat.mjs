@@ -765,6 +765,56 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // After an answer read to its end, the box offers the next message faintly and Tab takes it
+  // (chat-input-suggestion-2026-11-28.md). Opening a conversation asks nothing; a long suggestion
+  // is not cut off, and on a narrow screen its key stays as a button.
+  'input-suggestion': async () => {
+    const SUGGESTION = '京都の観光プランをもう少し詳しくして、午後に行ける美術館と夕食のおすすめも足してくれませんか?';
+    const SHOT = process.env.SHOT ? (await import('../lib.mjs')).shot : async () => undefined;
+    let asked = 0;
+    const extra = (url, request) => {
+      if (/^\/api\/fs\/ai\/chat\/sessions\/[^/]+\/suggestion$/.test(url.pathname) && request.method === 'POST') {
+        asked += 1;
+        return json({ suggestion: SUGGESTION });
+      }
+      return undefined;
+    };
+    const cdp = await openChat(routesFor([runCodeConv], extra));
+    try {
+      const box = `document.querySelector('[class*=composerInput]')`;
+      const keyButton = `document.querySelector('button[aria-label="次の入力の候補を入れる (Tab)"]')`;
+      // Whether the box is tall enough for the suggestion as text (the placeholder is not measured by the browser).
+      const fits = `(() => { const t = ${box}; const h = t.clientHeight; t.value = ${JSON.stringify(SUGGESTION)}; const need = t.scrollHeight; t.value = ''; return need <= h + 1; })()`;
+      const openedAsksNothing = asked === 0;
+      await evaluate(cdp, CONTROLLED_STREAM);
+      await evaluate(cdp, `(${box}.focus(), true)`);
+      await cdp.send('Input.insertText', { text: '明日の京都の観光プランを考えて' });
+      await key(cdp, 'Enter', 'Enter', 13);
+      if (!(await waitFor(cdp, `(window.__chatBodies || []).length === 1`, 8000))) throw new Error('not sent');
+      await sleep(200);
+      await evaluate(cdp, `(window.__chatPush([{ type: 'token', content: '午前は清水寺、午後は伏見稲荷です。' }]), window.__chatClose(), true)`);
+      const offered = await waitFor(cdp, `${box}.placeholder === ${JSON.stringify(SUGGESTION)} && !!${keyButton}`, 8000);
+      const wideFits = await evaluate(cdp, fits);
+      await SHOT(cdp, 'input-suggestion-wide');
+      // A narrow screen: the box grows to the whole suggestion, the key keeps its icon.
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 400, height: 860, deviceScaleFactor: 2, mobile: true });
+      const narrowOffered = await waitFor(cdp, `${box}.placeholder === ${JSON.stringify(SUGGESTION)} && !!${keyButton}`, 5000);
+      await sleep(300);
+      const narrowFits = await evaluate(cdp, fits);
+      const narrowLines = await evaluate(cdp, `Math.round(${box}.clientHeight / parseFloat(getComputedStyle(${box}).lineHeight))`);
+      const keyShown = await evaluate(cdp, `(() => { const r = ${keyButton}.getBoundingClientRect(); return r.width > 0 && r.right <= window.innerWidth; })()`);
+      await SHOT(cdp, 'input-suggestion-narrow');
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+      await waitFor(cdp, `!!${keyButton}`, 5000);
+      // Tab takes it into the box.
+      await evaluate(cdp, `(${box}.focus(), true)`);
+      await key(cdp, 'Tab', 'Tab', 9);
+      const taken = await waitFor(cdp, `${box}.value === ${JSON.stringify(SUGGESTION)} && document.activeElement === ${box} && !${keyButton}`, 4000);
+      const ok = openedAsksNothing && offered && wideFits && narrowOffered && narrowFits && keyShown && taken && asked === 1;
+      return { ok, detail: { openedAsksNothing, offered, wideFits, narrowOffered, narrowFits, narrowLines, keyShown, taken, asked } };
+    } finally { cdp.close(); }
+  },
+
   'voice-call': async () => {
     const status = { ...AI_STATUS, models: { chat: { ...AI_STATUS.models.chat, available: AI_STATUS.models.chat.available.map((row, index) => (
       index === 0 ? { ...row, thinking: 'toggle', thinking_levels: ['low', 'medium', 'high'], thinking_level: 'medium', images: true, reachable: true } : { ...row, thinking: null, thinking_levels: [], thinking_level: null, images: null, reachable: true })) } } };

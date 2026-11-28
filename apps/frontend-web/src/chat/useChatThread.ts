@@ -149,6 +149,9 @@ const records = (value: unknown): Record<string, unknown>[] => (
  * Each mount (the tab and the preview panel) has its own turn controller;
  * anything that awaits checks its stamp before it draws (PA-195).
  */
+/** A turn read to its end, and how many were before it in this mount: a new one is a new object. */
+export type AnsweredTurn = { sessionId: string; n: number };
+
 export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, notify, browserFrame, giveBackText }: ChatThreadDeps) => {
     const { t, i18n } = useTranslation();
     const transport = useChatTransport();
@@ -170,6 +173,13 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
     // The turn read last stopped for a card (a question, an approval): told by
     // its events as they come, which the thread draws a frame later.
     const cardWaitsRef = useRef(false);
+    // The last turn this mount read to its end: what the box's suggestion of the next message is asked
+    // after (chat-input-suggestion-2026-11-28.md). Not a turn stopped, edited away or left, nor one that
+    // stopped for a card (the card is the next step).
+    const [answered, setAnswered] = useState<AnsweredTurn | null>(null);
+    const markAnswered = (sessionId: string) => {
+        if (!cardWaitsRef.current) setAnswered((prev) => ({ sessionId, n: (prev?.n ?? 0) + 1 }));
+    };
     const updateSteers = (update: (prev: PendingSteer[]) => PendingSteer[]) => {
         steersRef.current = update(steersRef.current);
         setSteers(steersRef.current);
@@ -399,6 +409,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         if (turns.finish(turn)) {
             setLoading(false);
             updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
+            if (finished) markAnswered(sessionId);
         }
         // Cut off before the end (too far behind, or the connection dropped):
         // what is stored is more complete than what was drawn.
@@ -619,7 +630,10 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             await readChatEvents(body, (event) => {
                 if (turns.isLive(turn)) applyStreamPayload(event, turn.answer);
             });
-            if (turns.isLive(turn)) updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
+            if (turns.isLive(turn)) {
+                updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
+                markAnswered(sessionId);
+            }
         } catch (err) {
             // Stopped, edited away or left for another conversation: whoever
             // ended the turn has drawn the bubble already.
@@ -896,6 +910,8 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         loadMessageDetails,
         deleteCameraWords,
         loading,
+        /** The last turn this mount read to its end (a new object each time). */
+        answered,
         contextUsage,
         /** A turn of this mount is being read (sent here, or joined). */
         isAnswering: () => turns.current() !== null,

@@ -115,6 +115,16 @@ pub struct ChatMessage {
     pub attachments: Vec<ChatAttachmentRow>,
 }
 
+/// A message as the conversation shows it, and the row that wrote an answer
+/// ([`AiChatStore::shown_tail`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShownMessage {
+    pub role: MessageRole,
+    pub status: MessageStatus,
+    pub content: String,
+    pub row_id: Option<String>,
+}
+
 /// One entry of the prompt the next turn is built from.
 #[derive(Debug, Clone)]
 pub struct PromptEntry {
@@ -858,26 +868,26 @@ impl AiChatStore {
     }
 
     /// The newest `limit` messages the conversation shows (not the hidden
-    /// ones nor `system`), oldest first: who wrote each, how it ended, and its
-    /// text as the bubble shows it. What the next message is guessed from
-    /// (chat-input-suggestion-2026-11-28.md).
-    pub fn shown_tail(&self, session_id: &str, limit: i64) -> StoreResult<Vec<(MessageRole, MessageStatus, String)>> {
+    /// ones nor `system`), oldest first, as their bubbles show them. What the
+    /// next message is guessed from (chat-input-suggestion-2026-11-28.md).
+    pub fn shown_tail(&self, session_id: &str, limit: i64) -> StoreResult<Vec<ShownMessage>> {
         if limit <= 0 {
             return Ok(Vec::new());
         }
         let conn = self.reader();
         let mut stmt = conn.prepare(
-            "SELECT role, status, content FROM ai_chat_messages \
+            "SELECT role, status, content, row_id FROM ai_chat_messages \
              WHERE session_id = ?1 AND hidden = 0 AND role <> 'system' \
              ORDER BY seq DESC LIMIT ?2",
         )?;
         let mut tail = stmt
             .query_map(params![session_id, limit], |row| {
-                Ok((
-                    MessageRole::from_name(&row.get::<_, String>(0)?),
-                    MessageStatus::from_name(&row.get::<_, String>(1)?),
-                    row.get::<_, String>(2)?,
-                ))
+                Ok(ShownMessage {
+                    role: MessageRole::from_name(&row.get::<_, String>(0)?),
+                    status: MessageStatus::from_name(&row.get::<_, String>(1)?),
+                    content: row.get(2)?,
+                    row_id: row.get(3)?,
+                })
             })?
             .collect::<Result<Vec<_>, _>>()?;
         tail.reverse();

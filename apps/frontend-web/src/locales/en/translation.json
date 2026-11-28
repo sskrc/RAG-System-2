@@ -2693,7 +2693,7 @@
                 },
                 "prompt_suggestion": {
                     "title": "Input suggestions",
-                    "hint": "After a chat answer, the message the user is likely to type next is shown faintly in the box (Tab takes it). The last few messages of the conversation are sent to this model. By default a row inside this network: nothing is sent to a hosted API."
+                    "hint": "After a chat answer, the message the user is likely to type next is shown faintly in the box (Tab takes it). The last few messages of the conversation are sent to the model. Unless one is chosen, the model that answered when it is a row inside this network (already loaded: fast, and nothing is swapped out), else a row inside this network: nothing is sent to a hosted API."
                 }
             },
             "router": {

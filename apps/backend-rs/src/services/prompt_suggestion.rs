@@ -5,14 +5,19 @@
 //! It is guessed only after an answer that ended well (`complete`), from the
 //! last few messages the conversation shows, as their bubbles show them (no
 //! attachment, no tool's record). The model is the use's
-//! (`Purpose::PromptSuggestion`): by default a row on this side of the
-//! network, as the subtitles' is, so a conversation is not sent to a hosted
-//! API unasked and each turn is not billed twice. It is asked as a job a person
+//! (`Purpose::PromptSuggestion`) when the admin assigned one. Unset, it is the
+//! row that just answered when that row is on this side of the network: it is
+//! loaded already, and another model on its GPU would push it out after every
+//! answer (on dev, Gemma4-12B and Inkling-2Mini reloaded each other each
+//! time, 5 to 11 s). Else the use's default, a row on this side of the network
+//! as the subtitles' is, so a conversation is not sent to a hosted API unasked
+//! and each turn is not billed twice. It is asked as a job a person
 //! waits for (`user_job`), so it takes no place from the chat's turns; thinking
 //! is off and the call is cut at [`CALL_TIMEOUT`]: a late guess is no use.
 //! Every failure is "no suggestion".
 
 use crate::common::ai_backends::Purpose;
+use crate::stores::ai_chat_store::ShownMessage;
 use ai_host_contract::conversations::{MessageRole, MessageStatus};
 use ai_router_client::{CallOptions, LeaseClass, RouterClient};
 use serde_json::{json, Value};
@@ -45,11 +50,20 @@ fn suggestion_models(app: &crate::services::context::AppContext) -> Vec<String> 
     crate::services::assignments::for_work(Purpose::PromptSuggestion, &app.settings.current().ai_assignments, router.capabilities())
 }
 
-/// The model a guess asks now: the first of the use's that answers.
-pub fn suggestion_model(app: &crate::services::context::AppContext) -> Option<String> {
+/// The model a guess asks now. With nothing assigned, the row that wrote the
+/// answer (`answered_by`) when the router lists it on this side of the network
+/// and it answers; else, and with a choice saved, the first of the use's that
+/// answers. None when the use is turned off.
+pub fn suggestion_model(app: &crate::services::context::AppContext, answered_by: Option<&str>) -> Option<String> {
     let router = app.liveness.router();
     let capabilities = router.capabilities()?;
     let listed = crate::services::assignments::models(capabilities);
+    if app.settings.current().ai_assignments.prompt_suggestion.is_none() {
+        let answering = answered_by.and_then(|id| listed.iter().find(|model| model.id == id));
+        if let Some(model) = answering.filter(|model| !model.external && model.answers()) {
+            return Some(model.id.clone());
+        }
+    }
     crate::services::assignments::first_answering(&suggestion_models(app), &listed)
 }
 
@@ -65,18 +79,18 @@ fn clipped(text: &str) -> String {
 /// first, `ChatStore::shown_tail`); `None` when the last one is not an answer
 /// that ended well with words in it (a stopped or failed answer, a message the
 /// user sent last, an empty conversation).
-pub fn ask_of(tail: &[(MessageRole, MessageStatus, String)]) -> Option<Vec<Value>> {
-    let (role, status, text) = tail.last()?;
-    if *role != MessageRole::Assistant || *status != MessageStatus::Complete || text.trim().is_empty() {
+pub fn ask_of(tail: &[ShownMessage]) -> Option<Vec<Value>> {
+    let last = tail.last()?;
+    if last.role != MessageRole::Assistant || last.status != MessageStatus::Complete || last.content.trim().is_empty() {
         return None;
     }
     let mut conversation = String::from("<conversation>\n");
-    for (role, _, text) in tail {
-        if text.trim().is_empty() {
+    for message in tail {
+        if message.content.trim().is_empty() {
             continue;
         }
-        let who = if *role == MessageRole::Assistant { "Assistant" } else { "User" };
-        conversation.push_str(&format!("{who}: {}\n\n", clipped(text)));
+        let who = if message.role == MessageRole::Assistant { "Assistant" } else { "User" };
+        conversation.push_str(&format!("{who}: {}\n\n", clipped(&message.content)));
     }
     conversation.push_str("</conversation>\n\nThe user's next message:");
     Some(vec![json!({"role": "system", "content": SYSTEM_PROMPT}), json!({"role": "user", "content": conversation})])
@@ -130,8 +144,8 @@ pub async fn suggest(router: &RouterClient, model: &str, messages: &[Value]) -> 
 mod tests {
     use super::*;
 
-    fn said(role: MessageRole, status: MessageStatus, text: &str) -> (MessageRole, MessageStatus, String) {
-        (role, status, text.to_string())
+    fn said(role: MessageRole, status: MessageStatus, text: &str) -> ShownMessage {
+        ShownMessage { role, status, content: text.to_string(), row_id: None }
     }
 
     #[test]

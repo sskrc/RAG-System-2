@@ -62,10 +62,11 @@
 }
 
 /* A narrow box (the chat column beside an open design or browser area, a small
-   window): the permission chip keeps its icon, and its words go first
+   window): the permission chip and the suggestion's key keep their icons, and their words go first
    (design-canvas-paper-and-preview-2026-11-23.md P4). The shell is the container. */
 @container (max-width: 480px) {
-  .permissionLabel {
+  .permissionLabel,
+  .suggestionLabel {
     display: none;
   }
 }

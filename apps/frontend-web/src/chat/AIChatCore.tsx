@@ -151,13 +151,6 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         giveBackText: (text) => composer.giveBack(text, []),
     });
     const approvals = useOperationApprovals(thread, jobs);
-    // The next message the box offers after an answer (chat-input-suggestion-2026-11-28.md).
-    const promptSuggestion = usePromptSuggestion(sessions.activeId, thread.loading);
-    const takeSuggestion = () => {
-        if (!promptSuggestion.suggestion) return;
-        composer.editText(promptSuggestion.suggestion);
-        promptSuggestion.clear();
-    };
     const thumbnailIds = useMemo(() => presentedThumbnailIds(thread.messages), [thread.messages]);
     const browserScreens = useMemo(() => collectBrowserScreens(thread.messages), [thread.messages]);
     const [browserPanelOpen, setBrowserPanelOpen] = useState(false);
@@ -237,6 +230,14 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const inVoiceCall = voiceConversation.phase !== 'off';
     const inDialogue = dialogue.phase !== 'off';
     const inCall = inVoiceCall || inDialogue;
+    // The next message the box offers after an answer (chat-input-suggestion-2026-11-28.md); not for
+    // the turns of a call, whose box is hidden.
+    const promptSuggestion = usePromptSuggestion(sessions.activeId, thread.loading, inCall ? null : thread.answered);
+    const takeSuggestion = () => {
+        if (!promptSuggestion.suggestion) return;
+        composer.editText(promptSuggestion.suggestion);
+        promptSuggestion.clear();
+    };
     // What the call button opens: the dialogue where it is offered, the pipeline otherwise.
     const callConversation = dialogue.offered
         ? { ...voiceConversation, toggle: dialogue.toggle, speechReady: true }

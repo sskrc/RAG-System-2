@@ -166,6 +166,7 @@ RAG のコレクションに入っているベクトルは 1 つのモデルの�
 - **読み上げ**: `POST /api/fs/ai/speech` が文を 4,096 字まで受け、AI-Router の `POST /v1/audio/speech` に `stream: true` を付けて `interactive` で渡し、WAV の頭を確かめてから、音を作られる順に流して返します (保存しません。利用者ごとに同時 1 本)。画面は届いた順に鳴らします。ストリームを持たないエンジン (`/tts/stream` の無い `tts-wrapper`) は、1 回だけ `stream` なしでやり直して 1 片で返します。声の入力 (`POST /api/fs/ai/chat/transcribe`) は、録音を 16 kHz モノの PCM WAV に切り、文字を server-sent events で順に返します (`delta`・`done`・`error`。15 秒以上の録音は窓ごと、それより短い録音は終わりに 1 つ)。声とクレジットは `GET /api/fs/ai/speech/engine`。
 - **画像と音楽の生成**: チャットのツールがジョブとして AI-Router に頼みます (1 本の要求の中で結果を流します)。承認のあとの保存は RAG-System の利用者のジョブが受け持ちます。
 - **字幕の翻訳**: 動画の文字起こしの cue を、LLM で別の言語に訳して重ねて出します。使うモデルは用途の割り当て `subtitle_translation` (AI-Router のモデルの `id`。無ければチャットと同じ) で、AI-Router の `/v1/chat/completions` に `user_job` で頼みます。保存せず、訳はメモリに 30 分だけ写します。翻訳の行が無いか届かないときは、言語のメニューを出しません。
+- **入力の候補**: チャットの答えが正常に終わると、利用者が次に打ちそうな 1 行を、空の入力欄に薄く出します。Tab・→・「Tab」のチップで入ります。画面は、この画面で読んでいたターンが終わったときに 1 回だけ `POST /api/fs/ai/chat/sessions/:id/suggestion` を頼みます (会話を開いただけ・止めた・編集した・カードで止まった、では頼みません)。サーバーは最後の 6 発言の見える本文を `user_job`・考えない・20 秒で頼み、1 行に整えます。使うモデルは用途の割り当て `prompt_suggestion`。無ければ、答えた行がこの側のネットワークの行ならその行 (読み込み済みで、同じ GPU の別のモデルと入れ替わらない)、でなければ字幕と同じ既定 (外の API には送らない)。空の配列は「使わない」。保存しません。
 - **吹き替え**: 分離で作った伴奏に、訳した台詞を読み上げの声で重ねます。分離・読み上げ・翻訳のどれか 1 つでも使えないときは、ボタンを出しません。
 
 人が完了を待つ仕事 (読み上げ・吹き替え) は `interactive`、それ以外の利用者のジョブは `user_job`、索引は `batch` で頼みます。AI-Router には、利用者のファイルの容れ物 (mp4 など) を渡さず、バックエンドが ffmpeg で作った FLAC か PNG だけを渡します。外から来るバイト列は上限を決めて読み、形を確かめてから使います。
@@ -175,7 +176,7 @@ RAG のコレクションに入っているベクトルは 1 つのモデルの�
 チャットのターン (モデルに聞き、ツールを呼び、答える往復) は、RAG-System のバックエンドの中のエンジンで動きます。モデルは AI-Router (または外部 API の接続) に頼みます。会話の保存・**ファイルのツール 18 個** (`FsHost`)・確認待ちのカードの承認・却下・「常に許可」・読んでから編集の規則・バックアップも、同じプロセスにあります。詳しくは [AI_Chat.md](AI_Chat.md) です。
 
 - 使うモデルは、AI-Router の `GET /v1/models` の行か束です。リクエストの `model_id` (チャット画面の切替。ブラウザに残る)、無ければ `ai_assignments.chat`、それも無ければ AI-Router が答えている最初の束か行です。
-- `ai_assignments` (env `AI_ASSIGNMENTS`) は、用途を AI-Router のモデルの `id` に結ぶ RAG-System の設定です。用途は `chat` (id を 1 つ)・`caption`・`subtitle_translation` (id の配列。複数のときは落ちていない最初の 1 つ)。行・束の解決は AI-Router がします。
+- `ai_assignments` (env `AI_ASSIGNMENTS`) は、用途を AI-Router のモデルの `id` に結ぶ RAG-System の設定です。用途は `chat` (id を 1 つ)・`caption`・`subtitle_translation`・`prompt_suggestion` (id の配列。複数のときは落ちていない最初の 1 つ。`caption` と `prompt_suggestion` は空の配列で「使わない」)。行・束の解決は AI-Router がします。
 - 同時に走るターンは、全体で `AI_CHAT_MAX_TURNS` (既定 16)、1 人で `AI_CHAT_MAX_TURNS_PER_USER` (既定 3) までで、超えると、書き込む前に `429 {"error":"chat_busy"}` で断ります (0 でその上限を使いません)。
 - 利用者の添付の上限は `AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES`・`AI_CHAT_FILES_MAX_BYTES_PER_USER` ほか ([AI_Chat.md](AI_Chat.md))。
 - 設定 `ai_tool_policy` (env `AI_TOOL_POLICY`) は、チャットが出すツールを提供元・ツールごとに切ります。エンジンのツール (Web 検索・MCP・コード実行など) の有無は、`ai_chat_*` の設定 (管理者の設定画面の「チャット」の節) が決めます。

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatTransport } from '../chatTransport';
 import type { ChatComposerState } from '../useChatComposer';
+import type { AnsweredTurn } from '../useChatThread';
 import { fakeChatTransport } from '../testing/fakeChatTransport';
 import { WithChatHost } from '../testing/WithChatHost';
 
@@ -47,25 +48,34 @@ const settle = () => act(async () => { await Promise.resolve(); });
 describe('usePromptSuggestion', () => {
     const mount = (transport: ChatTransport) => {
         const seen: { now: ReturnType<typeof usePromptSuggestion> | null } = { now: null };
-        const Probe = ({ sessionId, loading }: { sessionId: string | null; loading: boolean }) => {
-            const suggestion = usePromptSuggestion(sessionId, loading);
+        const Probe = ({ sessionId, loading, answered }: { sessionId: string | null; loading: boolean; answered: AnsweredTurn | null }) => {
+            const suggestion = usePromptSuggestion(sessionId, loading, answered);
             useEffect(() => {
                 seen.now = suggestion;
             });
             return null;
         };
-        const draw = (sessionId: string | null, loading: boolean) => act(() => root.render(
-            <WithChatHost transport={transport}><Probe sessionId={sessionId} loading={loading} /></WithChatHost>,
-        ));
+        let answered: AnsweredTurn | null = null;
+        const draw = (sessionId: string | null, loading: boolean, ended?: string) => {
+            if (ended) answered = { sessionId: ended, n: (answered?.n ?? 0) + 1 };
+            act(() => root.render(
+                <WithChatHost transport={transport}><Probe sessionId={sessionId} loading={loading} answered={answered} /></WithChatHost>,
+            ));
+        };
         return { draw, now: () => seen.now! };
     };
 
-    it('asks once when a turn ends, not when a conversation opens', async () => {
+    it('asks once when a turn is read to its end, not when a conversation opens or a turn is stopped', async () => {
         const { transport, asked } = answering();
         const { draw, now } = mount(transport);
         draw('s1', false);
         expect(asked).toHaveLength(0);
+        // Stopped (or edited away, or left): the thread says no turn ended.
         draw('s1', true);
+        draw('s1', false);
+        expect(asked).toHaveLength(0);
+        draw('s1', true);
+        draw('s1', false, 's1');
         draw('s1', false);
         expect(asked.map((ask) => ask.sessionId)).toEqual(['s1']);
         asked[0].answer('東京は?');
@@ -80,7 +90,7 @@ describe('usePromptSuggestion', () => {
         const { transport, asked } = answering();
         const { draw, now } = mount(transport);
         draw('s1', true);
-        draw('s1', false);
+        draw('s1', false, 's1');
         draw('s2', false);
         expect(asked[0].signal?.aborted).toBe(true);
         asked[0].answer('late');
@@ -94,7 +104,7 @@ describe('usePromptSuggestion', () => {
         const { transport, asked } = answering();
         const { draw, now } = mount(transport);
         draw('s1', true);
-        draw('s1', false);
+        draw('s1', false, 's1');
         asked[0].answer('続けて');
         await settle();
         act(() => now().clear());

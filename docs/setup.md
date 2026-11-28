@@ -188,7 +188,7 @@ RAG-System は AI を動かしません。LLM・埋め込み・OCR・顔認識�
 
 - **RAG-System は、このトークンで使えるものを AI-Router に尋ね (`GET /v1/capabilities`)、AI の機能 (チャット・検索の AI の段・ジョブ・設定の画面の AI の表示) を、答えのとおりに出します。** URL が空、または届かないときは、AI の機能だけが出ず・止まり、ほかは動きます
 - ほかの機械の AI-Router に**平文の `http://` を書くと、設定の検査が断ります** (トークンと、利用者が AI に送る内容が暗号化されずに流れるため。同じ機械の `127.0.0.1` は除く)。`https://` を書くか、TLS の無い閉じた LAN を信頼するときだけ `AI_ROUTER_ALLOW_PLAINTEXT = true` で許します
-- どのモデルを何に使うか (チャット・キャプション・字幕の翻訳) は `AI_ASSIGNMENTS`、チャットが出すツールの方針は `AI_TOOL_POLICY` です。モデルの表 (エンドポイント) と束は AI-Router のもので、AI-Router の管理画面で作ります
+- どのモデルを何に使うか (チャット・キャプション・字幕の翻訳・入力の候補) は `AI_ASSIGNMENTS`、チャットが出すツールの方針は `AI_TOOL_POLICY` です。モデルの表 (エンドポイント) と束は AI-Router のもので、AI-Router の管理画面で作ります
 - 設定を書き換えたら `./async-setup.sh apply-config` で当て直します (バックエンドが再起動します)
 
 AI-Router のコンテナの作り方・トークンの作り方 (`./ai-router-setup.sh tokens --env`)・GPU の扱いは AI-Router のリポジトリの文書 (`docs/connect-rag-system.md`) にあります。

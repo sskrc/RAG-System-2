@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRightToLine, CornerDownRight, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
@@ -102,17 +102,38 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
         return () => window.clearTimeout(timer);
     }, [autoFocus, composer.focus]);
 
-    // The box grows with its text up to MAX_INPUT_HEIGHT.
-    useEffect(() => {
+    // Only in an empty box with nothing attached and no answer coming: typing anything hides it.
+    const offered = suggestion && onTakeSuggestion && input === '' && attachments.length === 0 && !loading ? suggestion : null;
+
+    // The box grows with its text up to MAX_INPUT_HEIGHT. A suggestion stands in the placeholder,
+    // which the height does not count: it is measured as text, so a long one is not cut off.
+    const fitHeight = useEffectEvent(() => {
         const textarea = textareaRef.current;
         if (!textarea) return;
         textarea.style.height = 'auto';
-        textarea.style.height = `${Math.min(textarea.scrollHeight, MAX_INPUT_HEIGHT)}px`;
-        textarea.style.overflowY = textarea.scrollHeight > MAX_INPUT_HEIGHT ? 'auto' : 'hidden';
-    }, [input, textareaRef]);
-
-    // Only in an empty box with nothing attached and no answer coming: typing anything hides it.
-    const offered = suggestion && onTakeSuggestion && input === '' && attachments.length === 0 && !loading ? suggestion : null;
+        const measured = offered !== null && textarea.value === '';
+        if (measured) textarea.value = offered;
+        const height = textarea.scrollHeight;
+        if (measured) textarea.value = '';
+        textarea.style.height = `${Math.min(height, MAX_INPUT_HEIGHT)}px`;
+        textarea.style.overflowY = height > MAX_INPUT_HEIGHT ? 'auto' : 'hidden';
+    });
+    useEffect(() => {
+        fitHeight();
+    }, [input, offered]);
+    // And again when the box gets narrower or wider (a phone turned, the side chat resized): the lines change.
+    useEffect(() => {
+        const textarea = textareaRef.current;
+        if (!textarea || typeof ResizeObserver === 'undefined') return undefined;
+        let width = textarea.clientWidth;
+        const observer = new ResizeObserver(() => {
+            if (textarea.clientWidth === width) return;
+            width = textarea.clientWidth;
+            fitHeight();
+        });
+        observer.observe(textarea);
+        return () => observer.disconnect();
+    }, [textareaRef]);
     const placeholder = offered ?? (attachments.some((attachment) => attachment.kind === 'image')
         ? t('chat.placeholderImage')
         : attachments.length > 0 ? t('chat.placeholderAttachment') : t('chat.placeholder'));
@@ -216,7 +237,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                             title={t('chat.suggestion.take')}
                         >
                             <ArrowRightToLine size={14} aria-hidden="true" />
-                            <span>Tab</span>
+                            <span className={styles.suggestionLabel}>Tab</span>
                         </button>
                     )}
                     <ComposerSpacer />

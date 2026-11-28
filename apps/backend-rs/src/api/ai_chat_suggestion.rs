@@ -43,7 +43,7 @@ pub async fn suggest_next(AuthUid(uid): AuthUid, State(state): State<Arc<ApiStat
             Ok(tail) => tail,
             Err(error) => return AppError::internal(error.to_string()).into_response(),
         };
-        let writing = tail.last().is_some_and(|(_, status, _)| *status == MessageStatus::Streaming);
+        let writing = tail.last().is_some_and(|message| message.status == MessageStatus::Streaming);
         if !writing || waits >= STREAMING_WAITS {
             break tail;
         }
@@ -52,7 +52,8 @@ pub async fn suggest_next(AuthUid(uid): AuthUid, State(state): State<Arc<ApiStat
     };
     let Some(messages) = suggestion::ask_of(&tail) else { return none() };
     let Some(router) = crate::services::user_jobs::router_job::router_of(&state.app) else { return none() };
-    let Some(model) = suggestion::suggestion_model(&state.app) else { return none() };
+    let answered_by = tail.last().and_then(|message| message.row_id.as_deref());
+    let Some(model) = suggestion::suggestion_model(&state.app, answered_by) else { return none() };
     Json(SuggestionAnswer { suggestion: suggestion::suggest(&router, &model, &messages).await }).into_response()
 }
 
@@ -73,7 +74,7 @@ mod tests {
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
-    /// A router with a row on this machine, `local`, and one on a hosted API, `api`.
+    /// A router with two rows on this machine, `local` and `big`, and one on a hosted API, `api`.
     async fn with_router(state: &Arc<ApiState>, reply: &str) -> FakeRouter {
         let router = FakeRouter::start().await;
         router.set(Behavior { replies: vec![reply.to_string()], ..Default::default() });
@@ -82,29 +83,42 @@ mod tests {
         capabilities["rows"] = json!([
             {"id": "api", "service": "openai", "kind": "llm", "state": "up", "external": true, "model": "api"},
             {"id": "local", "service": "openai", "kind": "llm", "state": "up", "external": false, "model": "local"},
+            {"id": "big", "service": "openai", "kind": "llm", "state": "up", "external": false, "model": "big"},
         ]);
         state.liveness.set_router(crate::services::ai_router::RouterState::answered("http://router.test", serde_json::from_value(capabilities).unwrap()));
         router
     }
 
-    fn conversation(state: &Arc<ApiState>, uid: u32, answer: MessageStatus) -> String {
+    /// A conversation whose last answer (ended `answer`) the row `row` wrote.
+    fn conversation(state: &Arc<ApiState>, uid: u32, answer: MessageStatus, row: &str) -> String {
         let store = &state.ai_chat_store;
-        let session = store.create_session(uid, None, Some("api")).unwrap();
+        let session = store.create_session(uid, None, Some(row)).unwrap();
         store.append_message(&session.id, uid, MessageRole::User, "札幌の天気は?", None, MessageStatus::Complete, false).unwrap();
         store.append_message(&session.id, uid, MessageRole::User, "(カードの続き)", None, MessageStatus::Complete, true).unwrap();
-        store.append_message(&session.id, uid, MessageRole::Assistant, "晴れです。", None, answer, false).unwrap();
+        let (id, _) = store.append_message(&session.id, uid, MessageRole::Assistant, "晴れです。", None, answer, false).unwrap();
+        store.set_message_row(&id, row).unwrap();
         session.id
+    }
+
+    fn assign(state: &Arc<ApiState>, ids: Option<Vec<&str>>) {
+        let mut layer = state.settings.stored();
+        layer.ai_assignments = Some(AiAssignments { prompt_suggestion: ids.map(|ids| ids.into_iter().map(str::to_string).collect()), ..Default::default() });
+        state.settings.save(&layer).unwrap();
+    }
+
+    fn model_asked(router: &FakeRouter) -> Option<String> {
+        router.last("chat").map(|call| call.body["model"].as_str().unwrap_or_default().to_string())
     }
 
     #[tokio::test]
     async fn the_next_message_is_guessed_on_a_row_of_this_machine() {
         let state = crate::api::test_support::test_state();
         let router = with_router(&state, "「東京は?」\n(理由)").await;
-        let session = conversation(&state, 1000, MessageStatus::Complete);
+        let session = conversation(&state, 1000, MessageStatus::Complete, "api");
         let (status, json) = ask(&state, 1000, &session).await;
         assert_eq!((status, json["suggestion"].as_str()), (StatusCode::OK, Some("東京は?")));
         let call = router.last("chat").unwrap();
-        assert_eq!(call.body["model"], "local", "the chat's row is a hosted API: the guess stays here");
+        assert_eq!(call.body["model"], "local", "the answer's row is a hosted API: the guess stays here");
         assert_eq!(call.body["reasoning_effort"], "none");
         assert_eq!(call.class.as_deref(), Some("user_job"), "it takes no place of the chat's turns");
         let asked = call.body["messages"][1]["content"].as_str().unwrap();
@@ -115,19 +129,34 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND, "another user's conversation");
     }
 
+    /// The row that answered is loaded: asking another could push it out of its GPU.
+    #[tokio::test]
+    async fn the_row_that_answered_guesses_unless_one_is_assigned() {
+        let state = crate::api::test_support::test_state();
+        let router = with_router(&state, "続けて").await;
+        let session = conversation(&state, 1000, MessageStatus::Complete, "big");
+        ask(&state, 1000, &session).await;
+        assert_eq!(model_asked(&router).as_deref(), Some("big"));
+        assign(&state, Some(vec!["local"]));
+        ask(&state, 1000, &session).await;
+        assert_eq!(model_asked(&router).as_deref(), Some("local"), "the admin's choice");
+        assign(&state, None);
+        let gone = conversation(&state, 1000, MessageStatus::Complete, "a-row-since-removed");
+        ask(&state, 1000, &gone).await;
+        assert_eq!(model_asked(&router).as_deref(), Some("local"), "a row the router no longer lists: the default");
+    }
+
     #[tokio::test]
     async fn nothing_is_asked_after_a_stopped_answer_or_with_the_use_off() {
         let state = crate::api::test_support::test_state();
         let router = with_router(&state, "続けて").await;
-        let stopped = conversation(&state, 1000, MessageStatus::Stopped);
+        let stopped = conversation(&state, 1000, MessageStatus::Stopped, "local");
         let (status, json) = ask(&state, 1000, &stopped).await;
         assert_eq!((status, json["suggestion"].clone()), (StatusCode::OK, Value::Null));
         assert!(router.calls("chat").is_empty());
 
-        let mut layer = state.settings.stored();
-        layer.ai_assignments = Some(AiAssignments { prompt_suggestion: Some(Vec::new()), ..Default::default() });
-        state.settings.save(&layer).unwrap();
-        let done = conversation(&state, 1000, MessageStatus::Complete);
+        assign(&state, Some(Vec::new()));
+        let done = conversation(&state, 1000, MessageStatus::Complete, "local");
         let (_, json) = ask(&state, 1000, &done).await;
         assert_eq!(json["suggestion"], Value::Null, "the admin turned the suggestions off");
         assert!(router.calls("chat").is_empty());
