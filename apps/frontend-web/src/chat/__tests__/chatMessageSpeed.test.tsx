@@ -78,3 +78,19 @@ describe('the speed under an answer', () => {
         expect(speedLine()).toBeUndefined();
     });
 });
+
+// What an answer that has drawn nothing yet shows is "Generating", not the
+// thinking panel's "Thinking"; a wait of AI-Router says its own words.
+describe('the line of an answer that has drawn nothing yet', () => {
+    const status = () => mount.textContent ?? '';
+    it('says it is generating', () => {
+        show({ role: 'assistant', content: '', isStreaming: true });
+        expect(status()).toContain('chat.generating');
+        expect(status()).not.toContain('chat.thinking.label');
+    });
+    it('says what it waits on while it waits', () => {
+        show({ role: 'assistant', content: '', isStreaming: true, statusStage: 'model_loading' });
+        expect(status()).toContain('chat.stageModelLoading');
+        expect(status()).not.toContain('chat.generating');
+    });
+});

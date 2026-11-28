@@ -54,12 +54,16 @@ interface ChatMessageProps {
     onDeleteCameraWords?: (rowKey: string, attachmentId: string) => Promise<void>;
 }
 
-/** What an answer that has drawn nothing yet is waiting on. */
+/**
+ * What an answer that has drawn nothing yet is waiting on. Once the model has
+ * its turn it is "Generating": not "Thinking", which is the model's thinking
+ * (the panel above the answer, and the effort in the model menu).
+ */
 const StreamingStatus: React.FC<{ message: Message }> = ({ message }) => {
     const { t } = useTranslation();
     const label = message.statusStage === 'transcribing'
         ? `${t('chat.stageTranscribing')}${message.statusDetail ? ` — ${message.statusDetail}` : ''}`
-        : waitingLabel(message, t, formatSize) ?? t('chat.thinking.label');
+        : waitingLabel(message, t, formatSize) ?? t('chat.generating');
     return <div className={styles.streamingStatus}>{label}</div>;
 };
 

@@ -64,6 +64,7 @@
         "stageModelLoading": "モデル読み込み中...",
         "stageModelDownloading": "モデルをダウンロード中...",
         "stageTranscribing": "文字起こし中",
+        "generating": "Generating",
         "send": "送信",
         "stop": "停止",
         "stopped": "生成を停止しました。",
@@ -368,7 +369,7 @@
                 "listening": "聞いています",
                 "hearing": "話を聞いています",
                 "transcribing": "文字にしています",
-                "thinking": "答えを考えています",
+                "thinking": "答えを生成しています",
                 "speaking": "読み上げています"
             },
             "voice": "読み上げの声",

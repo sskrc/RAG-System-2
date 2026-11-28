@@ -64,6 +64,7 @@
         "stageModelLoading": "Loading the model...",
         "stageModelDownloading": "Downloading the model...",
         "stageTranscribing": "Transcribing",
+        "generating": "Generating",
         "send": "Send",
         "stop": "Stop",
         "stopped": "Generation stopped.",
@@ -368,7 +369,7 @@
                 "listening": "Listening",
                 "hearing": "Hearing you",
                 "transcribing": "Writing your words",
-                "thinking": "Thinking",
+                "thinking": "Generating the answer",
                 "speaking": "Reading the answer"
             },
             "voice": "Voice for reading aloud",
