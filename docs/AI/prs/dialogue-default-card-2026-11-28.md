@@ -48,3 +48,13 @@ Issue の主張は正しい。上流の haru (`haru/assets/card_templates.json` 
 
 保存された設定 (`system_config.db` の `settings` 表) と `backend.env` に前の既定値が残っていると、新しい既定は効かない。
 dev の扱いは下に書く。
+
+## dev に入れた (2026-11-28)
+
+- スキーマの変更は無い (前のバイナリ `50f54453` からの差は `settings.rs` の既定値だけ)。
+- `d1f06ecb` を `git archive` で dev の `clean-src` に置き (`vendor/` も)、`rag-dev-build` で `cargo build --release --locked --workspace --bins` を組んだ (`RAG_BUILD_DIRTY=0`)。
+- `system_config.db` の `settings` 表に前の既定値 (人格・関係・場面) がそのまま保存されていたので、前の値と同じ行だけを新しい値に替えた。前の DB は `system_config.db.bak-dialogue-card-2026-11-28`。
+- `/etc/rag-system/backend.env` の 3 行も替えた。前は `backend.env.bak-dialogue-card-2026-11-28`。
+- 走っているターンが 0 件なのを見てから `rag-backend`・`rag-index-worker` を再起動した。再起動 0 回で動き、プロセスの env に新しい人格が入っている。
+- 画面 (設定の説明) は dev の Vite が作業ツリーから出すので、そのまま新しくなる。
+- 通話で Haru の返事が変わったかは、まだ聞いていない。
