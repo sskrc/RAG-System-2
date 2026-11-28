@@ -815,6 +815,43 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // A schedule's form says what a run does without asking and lets places, or everything, be
+  // written (schedule-unattended-access-2026-11-28.md); the list says each one's permissions.
+  'schedule-permissions': async () => {
+    const SHOT = process.env.SHOT ? (await import('../lib.mjs')).shot : async () => undefined;
+    const schedule = {
+      id: 'sch_1', session_id: 'c-code', title: '朝のまとめ', prompt: 'メモを整理して', repeat: 'daily', at: null, time: '07:00', weekdays: [], every_hours: null,
+      time_zone: 'Asia/Tokyo', model_id: null, enabled: true, next_run_at: 1795500000, last_run_at: null, last_status: null, last_error: null, created_at: 1, updated_at: 1,
+      writable_places: ['/メモ'],
+    };
+    const sent = [];
+    const extra = async (url, request) => {
+      if (url.pathname === '/api/fs/ai/chat/schedules' && request.method === 'GET') return json({ schedules: [schedule], allowed: true, max: 20, unattended: true });
+      if (url.pathname === '/api/fs/ai/chat/schedules/sch_1' && request.method === 'PUT') {
+        sent.push(JSON.parse(request.postData || '{}'));
+        return json({ schedules: [schedule], allowed: true, max: 20, unattended: true });
+      }
+      return undefined;
+    };
+    const cdp = await openChat(routesFor([runCodeConv], extra));
+    try {
+      await jsClick(cdp, byButtonText('定期実行'));
+      const listed = await waitFor(cdp, `[...document.querySelectorAll('[role=dialog] li')].some((li) => li.textContent.includes('次の場所の中だけ書き込み・削除・移動を許す: /メモ'))`, 8000);
+      await jsClick(cdp, `document.querySelector('[role=dialog] li button[aria-label="直す"]')`);
+      const explained = await waitFor(cdp, `document.querySelector('[role=dialog]').textContent.includes('予定は、あなたが画面にいなくても確認なしで動きます')`, 4000);
+      const radios = `[...document.querySelectorAll('[role=dialog] input[type=radio][name$="-access"]')]`;
+      const placesChosen = await evaluate(cdp, `${radios}.map((r) => r.checked).join()`);
+      await SHOT(cdp, 'schedule-permissions-places');
+      await jsClick(cdp, `${radios}[2]`);
+      const warned = await waitFor(cdp, `document.querySelector('[role=dialog]').textContent.includes('フルアクセスでは')`, 3000);
+      await SHOT(cdp, 'schedule-permissions-full');
+      await jsClick(cdp, `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === '保存')`);
+      const saved = await waitFor(cdp, `true`, 100) && await (async () => { for (let i = 0; i < 40 && sent.length === 0; i += 1) await sleep(100); return sent.length === 1; })();
+      const ok = listed && explained && placesChosen === 'false,true,false' && warned && saved && JSON.stringify(sent[0]?.writable_places) === '["/"]';
+      return { ok, detail: { listed, explained, placesChosen, warned, saved, sent: sent[0]?.writable_places, errors: cdp.errors().slice(0, 3) } };
+    } finally { cdp.close(); }
+  },
+
   'voice-call': async () => {
     const status = { ...AI_STATUS, models: { chat: { ...AI_STATUS.models.chat, available: AI_STATUS.models.chat.available.map((row, index) => (
       index === 0 ? { ...row, thinking: 'toggle', thinking_levels: ['low', 'medium', 'high'], thinking_level: 'medium', images: true, reachable: true } : { ...row, thinking: null, thinking_levels: [], thinking_level: null, images: null, reachable: true })) } } };
