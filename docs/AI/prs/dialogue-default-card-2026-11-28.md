@@ -56,5 +56,10 @@ dev の扱いは下に書く。
 - `system_config.db` の `settings` 表に前の既定値 (人格・関係・場面) がそのまま保存されていたので、前の値と同じ行だけを新しい値に替えた。前の DB は `system_config.db.bak-dialogue-card-2026-11-28`。
 - `/etc/rag-system/backend.env` の 3 行も替えた。前は `backend.env.bak-dialogue-card-2026-11-28`。
 - 走っているターンが 0 件なのを見てから `rag-backend`・`rag-index-worker` を再起動した。再起動 0 回で動き、プロセスの env に新しい人格が入っている。
+- そのあとコンテナごと `lxc restart` した。止まったあと、GPU (CDI) のマウントで起動に失敗した (lxd-cdi-gpu-start-fails-2026-11-28.md)。
+  - GPU の機器を外して起動した。dev は今、GPU なしで動いている。
+  - 起動のあと、`rag-backend`・`caddy`・`rag-frontend-dev` は再起動 0 回で動いている。API は 401、画面は 200 を返す。`/mnt/rag` はマウントされ、Docker の 6 つは上がった。env に新しい人格が入っている。
+  - `rag-index-worker` は 1 回だけ落ちた。起動の直後で Qdrant がまだ答えず、再起動で戻った。
+  - GPU の機器を戻す行: `lxc config device add rag-system-dev gpu gpu gputype=physical id=nvidia.com/gpu=all mode=0666`。今のまま戻すと、次の起動で同じように失敗する。
 - 画面 (設定の説明) は dev の Vite が作業ツリーから出すので、そのまま新しくなる。
 - 通話で Haru の返事が変わったかは、まだ聞いていない。
