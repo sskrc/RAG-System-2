@@ -13,10 +13,12 @@ pub enum Purpose {
     Chat,
     Caption,
     SubtitleTranslation,
+    /// The next message the chat's box offers to type (chat-input-suggestion-2026-11-28.md).
+    PromptSuggestion,
 }
 
 impl Purpose {
-    pub const ALL: [Purpose; 3] = [Purpose::Chat, Purpose::Caption, Purpose::SubtitleTranslation];
+    pub const ALL: [Purpose; 4] = [Purpose::Chat, Purpose::Caption, Purpose::SubtitleTranslation, Purpose::PromptSuggestion];
 }
 
 /// What each use goes to, by row id: the chat's one default row, and the
@@ -44,6 +46,11 @@ pub struct AiAssignments {
     /// Empty reads as unset: the chat's row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subtitle_translation: Option<Vec<String>>,
+    /// The rows that guess the user's next message after an answer. Unset is
+    /// the subtitles' default (a row on this machine: the conversation is not
+    /// sent out unasked). Empty: no suggestions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_suggestion: Option<Vec<String>>,
 }
 
 impl AiAssignments {
@@ -53,12 +60,13 @@ impl AiAssignments {
             Purpose::Chat => self.chat.clone().map(|id| vec![id]),
             Purpose::Caption => self.caption.clone(),
             Purpose::SubtitleTranslation => self.subtitle_translation.clone(),
+            Purpose::PromptSuggestion => self.prompt_suggestion.clone(),
         }
     }
 
     /// The setting as the backend reads it: ids trimmed, blanks and
     /// repeats dropped; a blank chat and an empty list of the subtitles are
-    /// unset (only the captions can be turned off).
+    /// unset (the captions and the suggestions can be turned off).
     pub fn normalized(self) -> Self {
         let ids = |ids: Option<Vec<String>>| {
             ids.map(|ids| {
@@ -76,6 +84,7 @@ impl AiAssignments {
             chat: self.chat.map(|id| id.trim().to_string()).filter(|id| !id.is_empty()),
             caption: ids(self.caption),
             subtitle_translation: some(ids(self.subtitle_translation)),
+            prompt_suggestion: ids(self.prompt_suggestion),
         }
     }
 }
@@ -90,19 +99,22 @@ mod tests {
             chat: Some("  ".into()),
             caption: Some(vec![" a ".into(), "".into(), "a".into(), "b".into()]),
             subtitle_translation: Some(vec![]),
+            prompt_suggestion: Some(vec![" ".into()]),
         }
         .normalized();
         assert_eq!(read.chat, None, "a blank chat is unset");
         assert_eq!(read.caption, Some(vec!["a".to_string(), "b".to_string()]));
         assert_eq!(read.subtitle_translation, None, "an empty list of the subtitles is unset");
-        assert_eq!(AiAssignments { caption: Some(vec![]), ..Default::default() }.normalized().caption, Some(vec![]), "only the captions can be turned off");
+        assert_eq!(read.prompt_suggestion, Some(vec![]), "the suggestions are turned off, as the captions can be");
+        assert_eq!(AiAssignments { caption: Some(vec![]), ..Default::default() }.normalized().caption, Some(vec![]), "the captions can be turned off");
     }
 
     #[test]
     fn what_is_assigned_is_by_use() {
-        let all = AiAssignments { chat: Some("c".into()), caption: Some(vec!["x".into()]), subtitle_translation: None };
+        let all = AiAssignments { chat: Some("c".into()), caption: Some(vec!["x".into()]), subtitle_translation: None, prompt_suggestion: Some(vec![]) };
         assert_eq!(all.assigned(Purpose::Chat), Some(vec!["c".to_string()]));
         assert_eq!(all.assigned(Purpose::Caption), Some(vec!["x".to_string()]));
         assert_eq!(all.assigned(Purpose::SubtitleTranslation), None);
+        assert_eq!(all.assigned(Purpose::PromptSuggestion), Some(vec![]));
     }
 }

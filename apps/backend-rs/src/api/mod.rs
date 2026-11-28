@@ -19,6 +19,7 @@ pub mod ai_chat;
 pub mod ai_chat_design;
 pub mod ai_chat_memory;
 pub mod ai_chat_schedules;
+pub mod ai_chat_suggestion;
 pub mod ai_chat_preferences;
 pub mod ai_chat_view;
 pub mod auth;
@@ -626,6 +627,11 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route(
             "/api/fs/ai/chat/search",
             get(ai_chat::search_sessions),
+        )
+        // The next message the box offers after an answer (chat-input-suggestion-2026-11-28.md).
+        .route(
+            "/api/fs/ai/chat/sessions/:session_id/suggestion",
+            post(ai_chat_suggestion::suggest_next),
         )
         // A version the user made on the canvas (design-workspace-2026-11-23.md D6); a page is
         // 200 KB at most, well inside the default body limit even escaped.

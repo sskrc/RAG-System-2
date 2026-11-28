@@ -2,7 +2,7 @@
 // `the_frontend_types_are_generated_from_the_settings`. Not to be edited:
 // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.
 
-export type Purpose = "chat" | "caption" | "subtitle_translation";
+export type Purpose = "chat" | "caption" | "subtitle_translation" | "prompt_suggestion";
 
 export type AiAssignments = { 
 /**
@@ -18,7 +18,13 @@ caption?: Array<string>,
 /**
  * Empty reads as unset: the chat's row.
  */
-subtitle_translation?: Array<string>, };
+subtitle_translation?: Array<string>, 
+/**
+ * The rows that guess the user's next message after an answer. Unset is
+ * the subtitles' default (a row on this machine: the conversation is not
+ * sent out unasked). Empty: no suggestions.
+ */
+prompt_suggestion?: Array<string>, };
 
 export type ToolPolicy = { providers: { [key in string]: boolean }, tools: { [key in string]: boolean }, };
 

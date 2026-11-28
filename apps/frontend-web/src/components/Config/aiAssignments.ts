@@ -1,13 +1,13 @@
 import type { AiAssignments, Purpose } from '../../types/settings.generated';
 import type { AiBackendsReport, AssignableModel, PurposeRows } from '../../types/api.generated';
 
-// What the three uses go to: ids of AI-Router's models (`GET /v1/models`, a
+// What the uses go to: ids of AI-Router's models (`GET /v1/models`, a
 // row's id or a bundle's name), as `ai_assignments` saves them
 // (assignments-on-router-models-2026-11-01.md). The router's list comes with
 // the report (`AiBackendsReport.models`); the backend decides what an unset or
 // stale use falls back to (`PurposeRows.models`), and the form only shows that
 // and writes an explicit choice back. The chat has one model
-// (ai-chat-default-single-2026-10-26.md); the captions and the subtitles may
+// (ai-chat-default-single-2026-10-26.md); the others may
 // have several, and the first that answers is asked (a bundle is how a use is
 // spread over machines).
 
@@ -43,12 +43,16 @@ export const choicesFor = (models: readonly AssignableModel[], assignments: AiAs
 export const chatChoice = (report: AiBackendsReport | undefined, assignments: AiAssignments): string | undefined =>
     assignments.chat ?? effectiveIds(report, 'chat')?.models[0];
 
+/** The uses that can be turned off: an empty list saved is "not used". */
+export type SwitchablePurpose = 'caption' | 'prompt_suggestion';
+
 /**
- * The captions' models: the saved ones (`[]` is none), else the backend's
- * default. Before the router has answered there is no default to show.
+ * The models of a use that can be turned off (the captions, the input
+ * suggestions): the saved ones (`[]` is none), else the backend's default.
+ * Before the router has answered there is no default to show.
  */
-export const captionChoice = (report: AiBackendsReport | undefined, assignments: AiAssignments): string[] =>
-    assignments.caption ?? effectiveIds(report, 'caption')?.models ?? [];
+export const switchableChoice = (report: AiBackendsReport | undefined, assignments: AiAssignments, purpose: SwitchablePurpose): string[] =>
+    assignments[purpose] ?? effectiveIds(report, purpose)?.models ?? [];
 
 /** The subtitles' models when saved; `null` is "the chat's" (the default). */
 export const translationChoice = (assignments: AiAssignments): string[] | null => {

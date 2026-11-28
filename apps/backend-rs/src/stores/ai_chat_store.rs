@@ -857,6 +857,33 @@ impl AiChatStore {
         Ok(entries)
     }
 
+    /// The newest `limit` messages the conversation shows (not the hidden
+    /// ones nor `system`), oldest first: who wrote each, how it ended, and its
+    /// text as the bubble shows it. What the next message is guessed from
+    /// (chat-input-suggestion-2026-11-28.md).
+    pub fn shown_tail(&self, session_id: &str, limit: i64) -> StoreResult<Vec<(MessageRole, MessageStatus, String)>> {
+        if limit <= 0 {
+            return Ok(Vec::new());
+        }
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            "SELECT role, status, content FROM ai_chat_messages \
+             WHERE session_id = ?1 AND hidden = 0 AND role <> 'system' \
+             ORDER BY seq DESC LIMIT ?2",
+        )?;
+        let mut tail = stmt
+            .query_map(params![session_id, limit], |row| {
+                Ok((
+                    MessageRole::from_name(&row.get::<_, String>(0)?),
+                    MessageStatus::from_name(&row.get::<_, String>(1)?),
+                    row.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        tail.reverse();
+        Ok(tail)
+    }
+
     /// Whether the conversation has read something: what the user can see,
     /// search results, MCP results, or an attachment, any of which can hold
     /// words aimed at the model (security-review-2026-10-07.md SC-51). A flag

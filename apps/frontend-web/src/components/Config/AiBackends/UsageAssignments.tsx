@@ -5,7 +5,7 @@ import SelectMenu from '../../common/SelectMenu';
 import type { SelectMenuOption } from '../../common/SelectMenu';
 import type { AiAssignments, Purpose } from '../../../types/settings.generated';
 import type { AiBackendsReport } from '../../../types/api.generated';
-import { assignChat, assignModels, captionChoice, chatChoice, choicesFor, routerAway, translationChoice } from '../aiAssignments';
+import { assignChat, assignModels, chatChoice, choicesFor, routerAway, switchableChoice, translationChoice } from '../aiAssignments';
 import type { ModelChoice } from '../aiAssignments';
 import styles from './UsageAssignments.module.css';
 
@@ -14,17 +14,16 @@ import styles from './UsageAssignments.module.css';
  * separation and the generators are not assigned: the router picks among
  * their rows (ai-purpose-assignments-2026-10-26.md).
  */
-const PURPOSES: readonly Purpose[] = ['chat', 'caption', 'subtitle_translation'];
+const PURPOSES: readonly Purpose[] = ['chat', 'caption', 'subtitle_translation', 'prompt_suggestion'];
 
-/** The choice that is not a model: "使わない" for the captions, "チャットの既定と同じ" for the subtitles. */
+/** The choice that is not a model: "使わない" for the captions and the suggestions, "チャットの既定と同じ" for the subtitles. */
 const NONE = '';
 
 /**
  * "何に使うか": the model each use asks, written to `ai_assignments` by the
- * id AI-Router lists it under (a row's id, or a bundle's name). The three uses
- * have one dropdown each. The chat's takes one model, the one the chat opens
- * on (ai-chat-default-single-2026-10-26.md); the captions' and the
- * subtitles' take several (the first that answers is asked), one by default.
+ * id AI-Router lists it under (a row's id, or a bundle's name). Each use has
+ * one dropdown. The chat's takes one model, the one the chat opens
+ * on (ai-chat-default-single-2026-10-26.md); the others take several (the first that answers is asked), one by default.
  * Bundles are chosen as rows are: which row of a bundle answers is the
  * router's (ai-router-2026-11-01.md C5a). The list is the router's, as the
  * backend last read it; with the router away the saved values are shown as
@@ -53,18 +52,19 @@ const UsageAssignments: React.FC<{
 
     /** The models in effect for a use of several, or `[NONE]` for its choice that is not a model. */
     const chosenFor = (purpose: Exclude<Purpose, 'chat'>): string[] => {
-        const ids = purpose === 'caption' ? captionChoice(report, assignments) : translationChoice(assignments) ?? [];
+        const ids = purpose === 'subtitle_translation' ? translationChoice(assignments) ?? [] : switchableChoice(report, assignments, purpose);
         return ids.length > 0 ? ids : [NONE];
     };
 
     /** The setting after a pick: picking the choice that is not a model clears the models, and the last model taken off falls back to it. */
     const pickedFor = (purpose: Exclude<Purpose, 'chat'>, next: string[], toggled: string): AiAssignments => {
         const ids = toggled === NONE ? [] : next.filter((id) => id !== NONE);
-        return assignModels(assignments, purpose, purpose === 'caption' ? ids : ids.length > 0 ? ids : null);
+        return assignModels(assignments, purpose, purpose !== 'subtitle_translation' ? ids : ids.length > 0 ? ids : null);
     };
 
     const noneLabel: Partial<Record<Purpose, string>> = {
         caption: t('settings.aiBackends.purposes.unused'),
+        prompt_suggestion: t('settings.aiBackends.purposes.unused'),
         subtitle_translation: t('settings.aiBackends.purposes.subtitle_translation.sameAsChat'),
     };
 
@@ -105,7 +105,7 @@ const UsageAssignments: React.FC<{
                 <div key={purpose} className={styles.row}>
                     <div className={styles.what}>
                         <label className="ui-field-label" htmlFor={`ai-usage-${purpose}`}>{t(`settings.aiBackends.purposes.${purpose}.title`)}</label>
-                        {purpose === 'chat' && <div className="ui-field-hint">{t('settings.aiBackends.purposes.chat.hint')}</div>}
+                        {(purpose === 'chat' || purpose === 'prompt_suggestion') && <div className="ui-field-hint">{t(`settings.aiBackends.purposes.${purpose}.hint`)}</div>}
                     </div>
                     <div className={styles.control}>{renderControl(purpose)}</div>
                 </div>

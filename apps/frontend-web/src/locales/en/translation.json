@@ -2690,6 +2690,10 @@
                 "subtitle_translation": {
                     "title": "Subtitle translation",
                     "sameAsChat": "Same as the chat default"
+                },
+                "prompt_suggestion": {
+                    "title": "Input suggestions",
+                    "hint": "After a chat answer, the message the user is likely to type next is shown faintly in the box (Tab takes it). The last few messages of the conversation are sent to this model. By default a row inside this network: nothing is sent to a hosted API."
                 }
             },
             "router": {

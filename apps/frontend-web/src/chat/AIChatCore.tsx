@@ -26,6 +26,7 @@ import { useChatFilePreview } from './useChatFilePreview';
 import { useChatAgentSettings } from './useChatAgentSettings';
 import { useChatComposer } from './useChatComposer';
 import { useChatThread } from './useChatThread';
+import { usePromptSuggestion } from './usePromptSuggestion';
 import { useLiveShare } from './useLiveShare';
 import { useVoiceConversation } from './useVoiceConversation';
 import { useOperationApprovals } from './useOperationApprovals';
@@ -150,6 +151,13 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         giveBackText: (text) => composer.giveBack(text, []),
     });
     const approvals = useOperationApprovals(thread, jobs);
+    // The next message the box offers after an answer (chat-input-suggestion-2026-11-28.md).
+    const promptSuggestion = usePromptSuggestion(sessions.activeId, thread.loading);
+    const takeSuggestion = () => {
+        if (!promptSuggestion.suggestion) return;
+        composer.editText(promptSuggestion.suggestion);
+        promptSuggestion.clear();
+    };
     const thumbnailIds = useMemo(() => presentedThumbnailIds(thread.messages), [thread.messages]);
     const browserScreens = useMemo(() => collectBrowserScreens(thread.messages), [thread.messages]);
     const [browserPanelOpen, setBrowserPanelOpen] = useState(false);
@@ -578,6 +586,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                         onNotice={composerNotice.show}
                                         voiceConversation={callConversation}
                                         dialogueOffered={dialogue.offered}
+                                        suggestion={promptSuggestion.suggestion}
+                                        onTakeSuggestion={takeSuggestion}
                                         autoFocus={autoFocus}
                                     />
                                 </>

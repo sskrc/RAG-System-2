@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CornerDownRight, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ArrowRightToLine, CornerDownRight, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { isImeComposing } from './ui/ime';
 import type { ChatModelOption, ContextUsage, PermissionMode, ThinkingChoice } from './chatTypes';
 import type { ChatComposerState } from './useChatComposer';
@@ -47,6 +47,12 @@ interface ChatComposerProps {
     speechOutput: boolean;
     /** The call can be a dialogue with the model itself (`dialogue` of what `fetchStatus` answers): the call is offered without `voiceInput` and `speechOutput`. */
     dialogueOffered?: boolean;
+    /**
+     * The message the user is likely to type next (`usePromptSuggestion`): shown faintly in the empty
+     * box, and Tab, → or the key button takes it (chat-input-suggestion-2026-11-28.md).
+     */
+    suggestion?: string | null;
+    onTakeSuggestion?: () => void;
     /** The camera button is shown (`cameraOffered`: the picture can reach a model). */
     cameraOffered: boolean;
     /** A line for the notice under the box. */
@@ -81,6 +87,8 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
     onNotice,
     voiceConversation,
     dialogueOffered = false,
+    suggestion = null,
+    onTakeSuggestion,
     autoFocus,
 }) => {
     const { t } = useTranslation();
@@ -103,9 +111,11 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
         textarea.style.overflowY = textarea.scrollHeight > MAX_INPUT_HEIGHT ? 'auto' : 'hidden';
     }, [input, textareaRef]);
 
-    const placeholder = attachments.some((attachment) => attachment.kind === 'image')
+    // Only in an empty box with nothing attached and no answer coming: typing anything hides it.
+    const offered = suggestion && onTakeSuggestion && input === '' && attachments.length === 0 && !loading ? suggestion : null;
+    const placeholder = offered ?? (attachments.some((attachment) => attachment.kind === 'image')
         ? t('chat.placeholderImage')
-        : attachments.length > 0 ? t('chat.placeholderAttachment') : t('chat.placeholder');
+        : attachments.length > 0 ? t('chat.placeholderAttachment') : t('chat.placeholder'));
 
     return (
         <ComposerFrame>
@@ -152,6 +162,12 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                     value={input}
                     onChange={composer.onChange}
                     onKeyDown={(e) => {
+                        // Tab (or →) takes the suggestion; without one, Tab leaves the box as usual.
+                        if (offered && (e.key === 'Tab' || e.key === 'ArrowRight') && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !isImeComposing(e)) {
+                            e.preventDefault();
+                            onTakeSuggestion?.();
+                            return;
+                        }
                         // The Enter that confirms a conversion is not a send (PA-282).
                         // While an answer is coming, Enter sends to it; an empty box's Enter does not stop it.
                         if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
@@ -190,6 +206,19 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                         {full ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
                         <span className={styles.permissionLabel}>{full ? t('chat.permission.full') : t('chat.permission.ask')}</span>
                     </button>
+                    {offered && (
+                        // The suggestion's key, and its button where there is no Tab (a phone).
+                        <button
+                            type="button"
+                            className={controls.modeChip}
+                            onClick={onTakeSuggestion}
+                            aria-label={t('chat.suggestion.take')}
+                            title={t('chat.suggestion.take')}
+                        >
+                            <ArrowRightToLine size={14} aria-hidden="true" />
+                            <span>Tab</span>
+                        </button>
+                    )}
                     <ComposerSpacer />
                     <ContextGauge usage={contextUsage} />
                     <ChatModelMenu

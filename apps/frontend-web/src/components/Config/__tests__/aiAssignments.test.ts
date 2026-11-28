@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { assignChat, assignModels, captionChoice, chatChoice, choicesFor, routerAway, translationChoice } from '../aiAssignments';
+import { assignChat, assignModels, chatChoice, choicesFor, routerAway, switchableChoice, translationChoice } from '../aiAssignments';
 import type { AiBackendsReport, AssignableModel } from '../../../types/api.generated';
 
 const model = (id: string, patch: Partial<AssignableModel> = {}): AssignableModel => ({
-    id, label: id.toUpperCase(), state: 'up', external: false, model: `${id}-model`, purposes: ['chat', 'caption', 'subtitle_translation'], ...patch,
+    id, label: id.toUpperCase(), state: 'up', external: false, model: `${id}-model`, purposes: ['chat', 'caption', 'subtitle_translation', 'prompt_suggestion'], ...patch,
 });
 
 const models: AssignableModel[] = [
     model('a'),
-    model('blind', { images: false, purposes: ['chat', 'subtitle_translation'] }),
+    model('blind', { images: false, purposes: ['chat', 'subtitle_translation', 'prompt_suggestion'] }),
     model('pair', { model: undefined }),
 ];
 
@@ -17,6 +17,7 @@ const report = (patch: Partial<AiBackendsReport> = {}): AiBackendsReport => ({
         { purpose: 'chat', models: ['pair'], assigned: false },
         { purpose: 'caption', models: ['a'], assigned: false },
         { purpose: 'subtitle_translation', models: ['a'], assigned: false },
+        { purpose: 'prompt_suggestion', models: ['a'], assigned: false },
     ],
     models,
     pinned: [],
@@ -30,10 +31,12 @@ describe('aiAssignments', () => {
         expect(chatChoice(report(), {})).toBe('pair');
         expect(chatChoice(report(), { chat: 'a' })).toBe('a');
         expect(chatChoice(undefined, {})).toBeUndefined();
-        expect(captionChoice(report(), {})).toEqual(['a']);
-        expect(captionChoice(report(), { caption: [] })).toEqual([]);
-        expect(captionChoice(report(), { caption: ['pair', 'a'] })).toEqual(['pair', 'a']);
-        expect(captionChoice(undefined, {})).toEqual([]);
+        expect(switchableChoice(report(), {}, 'caption')).toEqual(['a']);
+        expect(switchableChoice(report(), { caption: [] }, 'caption')).toEqual([]);
+        expect(switchableChoice(report(), { caption: ['pair', 'a'] }, 'caption')).toEqual(['pair', 'a']);
+        expect(switchableChoice(undefined, {}, 'caption')).toEqual([]);
+        expect(switchableChoice(report(), {}, 'prompt_suggestion')).toEqual(['a']);
+        expect(switchableChoice(report(), { prompt_suggestion: [] }, 'prompt_suggestion')).toEqual([]);
         expect(translationChoice({})).toBeNull();
         expect(translationChoice({ subtitle_translation: [] })).toBeNull();
         expect(translationChoice({ subtitle_translation: ['blind'] })).toEqual(['blind']);

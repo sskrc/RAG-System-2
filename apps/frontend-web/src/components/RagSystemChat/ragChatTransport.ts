@@ -133,6 +133,11 @@ export const ragChatTransport: ChatTransport = {
         }
     },
 
+    suggestNext: (sessionId, signal) => told(async () => {
+        const response = await apiClient.post<{ suggestion: string | null }>(apiUrl(routes.aiChatSessionSuggestion, { session_id: sessionId }), undefined, { signal });
+        return response.data.suggestion ?? null;
+    }),
+
     claimBrowserCall: (sessionId, callId) => told(async () => {
         try {
             await apiFetch(apiUrl(routes.aiChatBrowserCallClaim, { session_id: sessionId, call_id: callId }), { method: 'POST' });

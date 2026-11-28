@@ -169,6 +169,8 @@ export const routes = {
     /** `?part=thinking|trace`: what a message's folded parts hold. */
     aiChatMessageDetails: fs('ai/chat/sessions/:session_id/messages/:message_id/details', 'GET'),
     aiChatSessionTruncate: fs('ai/chat/sessions/:session_id/truncate', 'POST'),
+    /** The next message the box offers after an answer, or null (chat-input-suggestion-2026-11-28.md). */
+    aiChatSessionSuggestion: fs('ai/chat/sessions/:session_id/suggestion', 'POST'),
     /** The owner's links to a conversation; POST makes one (chat-share-link-2026-11-22.md). */
     aiChatSessionShares: fs('ai/chat/sessions/:session_id/shares', 'GET', 'POST'),
     /** Join a turn that is still running, from its first event. 204 when none is. */

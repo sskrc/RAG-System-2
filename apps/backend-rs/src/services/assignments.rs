@@ -108,7 +108,8 @@ fn chat_shown(assignments: &AiAssignments, models: &[AssignableModel]) -> Option
     assignments.chat.as_deref().and_then(|id| find(models, id)).map(|model| model.id.clone()).or_else(|| chat_default(assignments, models))
 }
 
-/// What the captions and the subtitles go to when nothing is assigned.
+/// What the captions, the subtitles and the suggestions go to when nothing is
+/// assigned: a row on this side of the network.
 fn default_for(purpose: Purpose, assignments: &AiAssignments, models: &[AssignableModel]) -> Vec<String> {
     let usable = |model: &&AssignableModel| !model.external && model.serves(purpose);
     let chat = chat_shown(assignments, models).and_then(|id| models.iter().find(|model| model.id == id));
@@ -124,15 +125,15 @@ fn default_for(purpose: Purpose, assignments: &AiAssignments, models: &[Assignab
 /// does not move with a round of the router's liveness.
 ///
 /// The chat's is one model (the one the settings name, else what a turn would
-/// ask). A saved list for the captions or the subtitles keeps the ids the router
-/// has that can serve the use, in the saved order; none left is the default. The
-/// captions' empty list is "no captions" (only they can be turned off).
+/// ask). A saved list for the other uses keeps the ids the router has that can
+/// serve the use, in the saved order; none left is the default. The captions'
+/// and the suggestions' empty list is "none" (only they can be turned off).
 pub fn effective(purpose: Purpose, assignments: &AiAssignments, models: &[AssignableModel]) -> Vec<String> {
     if purpose == Purpose::Chat {
         return chat_shown(assignments, models).into_iter().collect();
     }
     if let Some(saved) = assignments.assigned(purpose) {
-        if saved.is_empty() && purpose == Purpose::Caption {
+        if saved.is_empty() && matches!(purpose, Purpose::Caption | Purpose::PromptSuggestion) {
             return Vec::new();
         }
         let kept: Vec<String> = saved.into_iter().filter(|id| find(models, id).is_some_and(|model| model.serves(purpose))).collect();
@@ -188,7 +189,7 @@ mod tests {
         assert_eq!((listed[2].external, listed[3].external), (false, true), "a row says whether it is on a hosted API (a bundle: one of its rows is)");
         assert_eq!(listed[1].state, Availability::Down);
         assert!(listed[1].external);
-        assert_eq!(listed[1].purposes, [Purpose::Chat, Purpose::SubtitleTranslation], "a model said not to read images does not caption");
+        assert_eq!(listed[1].purposes, [Purpose::Chat, Purpose::SubtitleTranslation, Purpose::PromptSuggestion], "a model said not to read images does not caption");
     }
 
     /// An id the settings name is the chat's while the router has it and it
@@ -222,6 +223,9 @@ mod tests {
         assert_eq!(ids(Purpose::SubtitleTranslation, &translating, &capabilities), ["b", "pair"], "a model that does not read images translates");
         let empty = AiAssignments { subtitle_translation: Some(Vec::new()), ..Default::default() };
         assert_eq!(ids(Purpose::SubtitleTranslation, &empty, &capabilities), ["a"], "an empty list of the subtitles is unset");
+        assert_eq!(ids(Purpose::PromptSuggestion, &AiAssignments::default(), &capabilities), ["a"], "the suggestions' default is the chat's row");
+        let off = AiAssignments { prompt_suggestion: Some(Vec::new()), ..Default::default() };
+        assert!(ids(Purpose::PromptSuggestion, &off, &capabilities).is_empty(), "turned off");
     }
 
     /// The defaults of the captions and the subtitles: the chat's model when it
@@ -238,6 +242,7 @@ mod tests {
         let only_api = router(json!([row("api", "up", true, None)]));
         assert!(ids(Purpose::Caption, &AiAssignments::default(), &only_api).is_empty());
         assert!(ids(Purpose::SubtitleTranslation, &AiAssignments::default(), &only_api).is_empty());
+        assert!(ids(Purpose::PromptSuggestion, &AiAssignments::default(), &only_api).is_empty(), "a conversation is not sent to a hosted API unasked");
         let assigned_api = AiAssignments { caption: Some(vec!["api".into()]), ..Default::default() };
         assert_eq!(ids(Purpose::Caption, &assigned_api, &only_api), ["api"], "only an explicit choice sends them to a hosted API");
     }

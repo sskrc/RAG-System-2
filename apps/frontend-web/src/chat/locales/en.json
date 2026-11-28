@@ -67,6 +67,9 @@
         "send": "Send",
         "stop": "Stop",
         "stopped": "Generation stopped.",
+        "suggestion": {
+            "take": "Use the suggested message (Tab)"
+        },
         "steer": {
             "send": "Send to the answer in progress",
             "waiting": "The model reads this the next time it thinks. If the answer ends first, it is sent as the next message.",

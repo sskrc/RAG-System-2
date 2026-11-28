@@ -5,13 +5,13 @@ import type { AiAssignments } from '../../../../types/settings.generated';
 import type { AiBackendsReport, AssignableModel } from '../../../../types/api.generated';
 
 const row = (id: string, patch: Partial<AssignableModel> = {}): AssignableModel => ({
-    id, label: id.toUpperCase(), state: 'up', external: false, model: `${id}-model`, purposes: ['chat', 'caption', 'subtitle_translation'], ...patch,
+    id, label: id.toUpperCase(), state: 'up', external: false, model: `${id}-model`, purposes: ['chat', 'caption', 'subtitle_translation', 'prompt_suggestion'], ...patch,
 });
 
 const models: AssignableModel[] = [
     row('a'),
     row('b'),
-    row('blind', { images: false, purposes: ['chat', 'subtitle_translation'] }),
+    row('blind', { images: false, purposes: ['chat', 'subtitle_translation', 'prompt_suggestion'] }),
     row('pair', { label: 'A と B', model: undefined }),
 ];
 
@@ -20,6 +20,7 @@ const report = (patch: Partial<AiBackendsReport> = {}): AiBackendsReport => ({
         { purpose: 'chat', models: ['a'], assigned: false },
         { purpose: 'caption', models: ['a'], assigned: false },
         { purpose: 'subtitle_translation', models: ['a'], assigned: false },
+        { purpose: 'prompt_suggestion', models: ['a'], assigned: false },
     ],
     models,
     pinned: [],
@@ -35,11 +36,11 @@ const shown = (html: string, purpose: string): string | undefined =>
     html.match(new RegExp(`id="ai-usage-${purpose}"[\\s\\S]*?ui-text-ellipsis">([^<]*)<`))?.[1];
 
 describe('UsageAssignments', () => {
-    // ai-purpose-assignments-2026-10-26.md: the three uses, one dropdown
-    // each; the rest is not assigned.
-    it('lists the three uses, and nothing else', () => {
+    // ai-purpose-assignments-2026-10-26.md: the uses, one dropdown each; the
+    // rest is not assigned (the input suggestions came 2026-11-28).
+    it('lists the four uses, and nothing else', () => {
         const html = render({});
-        expect(html.match(/role="combobox"/g)).toHaveLength(3);
+        expect(html.match(/role="combobox"/g)).toHaveLength(4);
         expect(html).not.toContain('<input type="checkbox"');
         for (const gone of ['speech', 'separation', 'image_generation', 'music_generation']) {
             expect(html).not.toContain(`ai-usage-${gone}`);
@@ -53,9 +54,11 @@ describe('UsageAssignments', () => {
         expect(shown(defaults, 'chat')).toBe('A');
         expect(shown(defaults, 'caption')).toBe('A');
         expect(shown(defaults, 'subtitle_translation')).toBe('settings.aiBackends.purposes.subtitle_translation.sameAsChat');
-        const saved = render({ chat: 'b', caption: [], subtitle_translation: ['b', 'blind'] });
+        expect(shown(defaults, 'prompt_suggestion')).toBe('A');
+        const saved = render({ chat: 'b', caption: [], subtitle_translation: ['b', 'blind'], prompt_suggestion: [] });
         expect(shown(saved, 'chat')).toBe('B');
         expect(shown(saved, 'caption')).toBe('settings.aiBackends.purposes.unused');
+        expect(shown(saved, 'prompt_suggestion')).toBe('settings.aiBackends.purposes.unused');
         expect(shown(saved, 'subtitle_translation')).toBe('B、BLIND');
     });
 

@@ -125,6 +125,13 @@ export interface ChatTransport {
      */
     steerTurn(sessionId: string, id: string, text: string): Promise<boolean>;
     /**
+     * The message the user is likely to type next, after the answer that ended the
+     * conversation; null when the server has none (the answer did not end well, no
+     * model guesses). The box shows it faintly and Tab takes it
+     * (chat-input-suggestion-2026-11-28.md). An app without it leaves it out.
+     */
+    suggestNext?(sessionId: string, signal?: AbortSignal): Promise<string | null>;
+    /**
      * A call of a `browser_*` tool the turn put to this tab (`browser_call`): take it to run it.
      * False when another tab has it (or it is over): this tab runs nothing.
      */
