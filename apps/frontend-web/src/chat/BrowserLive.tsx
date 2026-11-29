@@ -48,7 +48,11 @@ const LINE_PIXELS = 40;
  */
 const IDLE_MS = 15 * 60 * 1000;
 
-const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socketUrl, compact = false }) => {
+/**
+ * `startUrl`: what the page opens when it is empty (a new page, the browser started again): the
+ * address of the screen the view was opened from.
+ */
+const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean; startUrl?: string | null }> = ({ socketUrl, compact = false, startUrl = null }) => {
     const { t } = useTranslation();
     const boxRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -78,6 +82,12 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
         const socket = socketRef.current;
         if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
     };
+
+    // Read by the socket's handler, which outlives a render; a new address does not reconnect.
+    const startRef = useRef(startUrl);
+    useEffect(() => {
+        startRef.current = startUrl;
+    }, [startUrl]);
 
     const pointOf = (clientX: number, clientY: number) => {
         const canvas = canvasRef.current;
@@ -118,6 +128,8 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
         let waiting: ArrayBuffer | null = null;
         // Whether this socket has shown the page: a failure after that is of something the user did.
         let shown = false;
+        // Whether the empty page was sent to the address it was opened for (once a socket).
+        let started = false;
         const draw = async (data: ArrayBuffer) => {
             drawing = true;
             try {
@@ -176,6 +188,12 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
                 return;
             }
             if (message.t === 'state') {
+                const start = startRef.current;
+                if (!started && start && /^https?:\/\//.test(start) && (!message.url || message.url === 'about:blank')) {
+                    started = true;
+                    socket.send(JSON.stringify({ t: 'nav', action: 'go', url: start }));
+                }
+                started = true;
                 shown = true;
                 setPhase('live');
                 setPage({ url: message.url ?? '', title: message.title ?? '', loading: message.loading === true });

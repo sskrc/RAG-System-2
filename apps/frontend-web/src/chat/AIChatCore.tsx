@@ -42,6 +42,8 @@ import { controls } from './chatControls';
 import styles from './AIChatCore.module.css';
 import { scope } from './chatScope';
 import { OpenOnCanvasContext, type ChatWorkspace } from './chatWorkspace';
+import { OpenBrowserContext } from './browserOpen';
+import type { BrowserScreenRef } from './chatTypes';
 import { simulationPagesOf } from './simulationPages';
 
 export interface AIChatProps {
@@ -166,6 +168,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     }
     const [browserPanelDismissed, setBrowserPanelDismissed] = useState(false);
     const [browserLive, setBrowserLive] = useState(false);
+    // What the live page opens when it is empty: the address of the screen it was opened from.
+    const [browserStartUrl, setBrowserStartUrl] = useState<string | null>(null);
     const [selectedBrowserStep, setSelectedBrowserStep] = useState<number | null>(null);
     // Adjusted while rendering (not in an effect): the panel opens when a screen arrives, closes when none is left.
     // On a phone and in the side chat it waits for the header's button: there it would sit above the
@@ -196,11 +200,23 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         setBrowserPanelDismissed(true);
     };
     const goLive = agent.browserOffered && sessions.activeId && transport.browserLiveUrl
-        ? () => {
+        ? (startUrl?: string) => {
             setBrowserLive(true);
             setSelectedBrowserStep(null);
+            setBrowserStartUrl(startUrl ?? browserScreens.at(-1)?.url ?? null);
         }
         : undefined;
+    // A screen's card in the trace: the panel, on the page live where the server has the browser, else on that screen.
+    const openBrowserOn = (screen: BrowserScreenRef) => {
+        setBrowserPanelOpen(true);
+        setBrowserPanelDismissed(false);
+        if (goLive) {
+            goLive(screen.url);
+            return;
+        }
+        const at = browserScreens.findIndex((entry) => entry.screenshot_id === screen.screenshot_id);
+        setSelectedBrowserStep(at >= 0 && at < browserScreens.length - 1 ? at : null);
+    };
     const toggleBrowserPanel = () => {
         if (browserLiveUrl || browserPanelOpen) {
             closeBrowserPanel();
@@ -208,6 +224,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         }
         setBrowserPanelOpen(true);
         setBrowserLive(true);
+        setBrowserStartUrl(browserScreens.at(-1)?.url ?? null);
         setBrowserPanelDismissed(false);
     };
     const { FilePreview, AttachmentPreview, ThumbnailSync, ShareDialog } = host;
@@ -273,6 +290,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         setSelectedBrowserStep(null);
         setPrevBrowserCount(0);
         setBrowserLive(false);
+        setBrowserStartUrl(null);
         setCanvasFocus(null);
         setWorkspaceOpen(false);
         setWorkspaceDismissed(false);
@@ -472,6 +490,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
             <ChatLayerContext.Provider value={layer}>
                 <InsideChatContext.Provider value>
                     <ChatSessionIdContext.Provider value={sessions.activeId}>
+                    <OpenBrowserContext.Provider value={openBrowserOn}>
                     <div
                         ref={box}
                         data-chat-ui=""
@@ -529,7 +548,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                     onClose={closeBrowserPanel}
                                     loading={thread.loading}
                                     liveSocketUrl={browserLiveUrl}
-                                    onGoLive={goLive}
+                                    onGoLive={goLive ? () => goLive() : undefined}
+                                    liveStartUrl={browserStartUrl}
                                     compact
                                 />
                             )}
@@ -611,7 +631,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                 onClose={closeBrowserPanel}
                                 loading={thread.loading}
                                 liveSocketUrl={browserLiveUrl}
-                                onGoLive={goLive}
+                                onGoLive={goLive ? () => goLive() : undefined}
+                                liveStartUrl={browserStartUrl}
                             />
                         )}
                         </div>
@@ -654,6 +675,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                             </HostPart>
                         )}
                     </div>
+                    </OpenBrowserContext.Provider>
                     </ChatSessionIdContext.Provider>
                 </InsideChatContext.Provider>
             </ChatLayerContext.Provider>

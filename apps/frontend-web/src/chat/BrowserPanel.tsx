@@ -24,6 +24,8 @@ interface BrowserPanelProps {
     liveSocketUrl?: string | null;
     /** Where the server has the browser: shows the conversation's page live in place of its screens. */
     onGoLive?: () => void;
+    /** What the live page opens when it is empty (the address of the screen it was opened from). */
+    liveStartUrl?: string | null;
 }
 
 const isHttpUrl = (url?: string): url is string =>
@@ -43,6 +45,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
     compact = false,
     liveSocketUrl = null,
     onGoLive,
+    liveStartUrl = null,
 }) => {
     const { t } = useTranslation();
     const { attachmentUrl } = useAttachmentUrls();
@@ -154,7 +157,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                 </div>
             )}
             {liveSocketUrl ? (
-                <BrowserLive socketUrl={liveSocketUrl} compact={compact} />
+                <BrowserLive socketUrl={liveSocketUrl} compact={compact} startUrl={liveStartUrl} />
             ) : (
                 <div className={styles.viewportWrap}>
                     <ZoomableImage

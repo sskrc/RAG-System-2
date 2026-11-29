@@ -513,7 +513,8 @@
             "nextStep": "次の画面",
             "openExternal": "新しいタブで開く",
             "close": "ブラウザ画面を閉じる",
-            "goLive": "ライブで見る (操作もできます)"
+            "goLive": "ライブで見る (操作もできます)",
+            "openInPanel": "ブラウザ欄で開く"
         },
         "score": {
             "text": "ABC 記法",

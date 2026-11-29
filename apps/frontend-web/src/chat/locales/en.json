@@ -513,7 +513,8 @@
             "nextStep": "Next step",
             "openExternal": "Open in new tab",
             "close": "Close browser screen",
-            "goLive": "Watch live (and take over)"
+            "goLive": "Watch live (and take over)",
+            "openInPanel": "Open in the browser panel"
         },
         "score": {
             "text": "ABC text",

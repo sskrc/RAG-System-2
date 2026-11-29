@@ -46,7 +46,7 @@ describe('the live view of the browser', () => {
 
     it('keeps the keys after a click on the page, and sends what is typed to the browser', async () => {
         const i18n = createInstance();
-        await i18n.use(initReactI18next).init({ lng: 'ja', resources, interpolation: { escapeValue: false } });
+        await i18n.use(initReactI18next).init({ lng: 'ja', resources: { ja: { translation: resources.ja } }, interpolation: { escapeValue: false } });
         act(() => root.render(<I18nextProvider i18n={i18n}><BrowserLive socketUrl="ws://x/live" /></I18nextProvider>));
         const canvas = host.querySelector('canvas')!;
         const keys = host.querySelector('textarea')!;
@@ -75,7 +75,7 @@ describe('the live view of the browser', () => {
 
     it('shows what an IME composes in the page, commits what it became, and sits the keys at the caret', async () => {
         const i18n = createInstance();
-        await i18n.use(initReactI18next).init({ lng: 'ja', resources, interpolation: { escapeValue: false } });
+        await i18n.use(initReactI18next).init({ lng: 'ja', resources: { ja: { translation: resources.ja } }, interpolation: { escapeValue: false } });
         act(() => root.render(<I18nextProvider i18n={i18n}><BrowserLive socketUrl="ws://x/live" /></I18nextProvider>));
         const keys = host.querySelector('textarea')!;
         const socket = FakeSocket.last!;
@@ -108,5 +108,22 @@ describe('the live view of the browser', () => {
         expect([keys.style.left, keys.style.top, keys.style.height]).toEqual(['100px', '40px', '20px']);
         act(() => socket.onmessage!({ data: JSON.stringify({ t: 'caret', caret: null }) }));
         expect(keys.style.left).toBe('');
+    });
+
+    it('opens the address it was opened for when the page is empty, once', async () => {
+        const i18n = createInstance();
+        await i18n.use(initReactI18next).init({ lng: 'ja', resources: { ja: { translation: resources.ja } }, interpolation: { escapeValue: false } });
+        act(() => root.render(<I18nextProvider i18n={i18n}><BrowserLive socketUrl="ws://x/live" startUrl="https://example.com/" /></I18nextProvider>));
+        const socket = FakeSocket.last!;
+        const navs = () => socket.sent.map((text) => JSON.parse(text)).filter((message) => message.t === 'nav');
+        act(() => socket.onmessage!({ data: JSON.stringify({ t: 'state', url: 'about:blank', title: '', loading: false }) }));
+        expect(navs()).toEqual([{ t: 'nav', action: 'go', url: 'https://example.com/' }]);
+        act(() => socket.onmessage!({ data: JSON.stringify({ t: 'state', url: 'about:blank', title: '', loading: false }) }));
+        expect(navs()).toHaveLength(1);
+        // A page that is open already is left as it is.
+        act(() => root.render(<I18nextProvider i18n={i18n}><BrowserLive socketUrl="ws://y/live" startUrl="https://example.com/" /></I18nextProvider>));
+        const other = FakeSocket.last!;
+        act(() => other.onmessage!({ data: JSON.stringify({ t: 'state', url: 'https://news.example.org/', title: 'N', loading: false }) }));
+        expect(other.sent.map((text) => JSON.parse(text)).filter((message) => message.t === 'nav')).toEqual([]);
     });
 });
