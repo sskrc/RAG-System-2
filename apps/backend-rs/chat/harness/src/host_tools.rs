@@ -607,8 +607,20 @@ pub fn with_handed_files(state: &ChatContext, uid: u32, outcome: HostToolOutcome
     if files.is_empty() {
         return HostToolOutcome::Done { content, summary, sources, images, data, files };
     }
-    if let Some(note) = handed_files(state, uid, &files).note() {
+    let handed = handed_files(state, uid, &files);
+    if let Some(note) = handed.note() {
         content = if content.trim().is_empty() { note } else { format!("{content}\n\n{note}") };
+    }
+    // The rows go with the card's result (`generated`), as a call that was no card gives them
+    // (`hand_over_files`): the screen draws them and the turn takes them in as the call ends.
+    let mut data = data;
+    if !handed.rows.is_empty() {
+        let mut fields = match data.take() {
+            Some(Value::Object(fields)) => fields,
+            _ => Map::new(),
+        };
+        fields.insert("generated".to_string(), Value::Array(handed.rows));
+        data = Some(Value::Object(fields));
     }
     HostToolOutcome::Done { content, summary, sources, images, data, files: Vec::new() }
 }
@@ -1287,7 +1299,12 @@ mod tests {
         assert!(content.contains("chat:file_a") && files.is_empty(), "{content}");
         let HostToolOutcome::Done { content, data, .. } = with_handed_files(&chat.context, 1000, outcome(Some(json!({"saved": 1})), handed)) else { panic!("done") };
         assert!(content.starts_with("保存しました\n\n") && content.contains("chat:file_a"), "after the app's words, whatever fields it gave: {content}");
-        assert_eq!(data, Some(json!({"saved": 1})), "the screen's fields as they were");
+        assert_eq!(data, Some(json!({"saved": 1, "generated": [{"id": "file_a", "name": "a.csv", "mime": "text/csv", "size": 3, "kind": "document"}]})), "the screen's fields, and the files it is given");
+        let HostToolOutcome::Done { data, .. } = with_handed_files(&chat.context, 1000, outcome(None, vec!["file_a".into()])) else { panic!("done") };
+        let result = approved_outcome("app", "save", outcome(data, Vec::new())).unwrap();
+        assert_eq!(result["generated"][0]["id"], "file_a", "the card's result carries them to the screen and the turn: {result}");
+        let HostToolOutcome::Done { data, .. } = with_handed_files(&chat.context, 1000, outcome(None, vec!["file_gone".into()])) else { panic!("done") };
+        assert_eq!(data, None, "nothing handed, no rows");
         assert_eq!(with_handed_files(&chat.context, 1000, outcome(None, Vec::new())), outcome(None, Vec::new()), "no files: the answer as it was");
     }
 

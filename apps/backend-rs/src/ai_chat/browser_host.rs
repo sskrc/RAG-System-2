@@ -553,7 +553,15 @@ pub(super) fn card_of(tool: BrowserTool, call: &HostToolCall, page_host: Option<
     if let Some(shown) = pending.get_mut("preview").and_then(Value::as_object_mut) {
         shown.insert("arguments".to_string(), Value::String(serde_json::to_string_pretty(&call.arguments).unwrap_or_else(|_| "{}".to_string())));
     }
-    answer_of(tool.name(), ToolResult::pending(tool.name(), &call.call_id, 0, format!("{summary}。ユーザーの確認待ちです。"), pending))
+    // The key goes on the card too: the engine keeps "always allow" by the card's key under the
+    // app's (`HostEntry::approval_key`), and with none it would be the tool alone, on every site (L6).
+    match answer_of(tool.name(), ToolResult::pending(tool.name(), &call.call_id, 0, format!("{summary}。ユーザーの確認待ちです。"), pending)) {
+        HostToolOutcome::Preview { mut card, operation_ref } => {
+            card.approval_key = card.fields.as_ref().and_then(|fields| field_str(fields, "approval_key")).map(str::to_string);
+            HostToolOutcome::Preview { card, operation_ref }
+        }
+        other => other,
+    }
 }
 
 /// What a page saved as a PDF is called among the conversation's files: its title (L9).
@@ -716,7 +724,7 @@ impl OurHost {
                     let name = pdf_name(&pdf_title);
                     match self.line.upload_file(&name, &bytes).await {
                         Ok(stored) => {
-                            content.push_str(&format!("\nPDF にしました: {name} ({} bytes) → chat:{}", bytes.len(), stored.id));
+                            content.push_str(&format!("\nPDF にしました: {name} ({} bytes) → chat:{} (会話のファイルに入り、利用者の画面にも出ています。present_files は要りません)", bytes.len(), stored.id));
                             files.push(stored.id);
                         }
                         Err(error) => content.push_str(&format!("\nPDF を会話に入れられませんでした: {error}")),
@@ -762,7 +770,7 @@ impl OurHost {
                 DownloadState::Going => {}
             }
         }
-        content.push_str("\n\nダウンロードしたファイル:\n");
+        content.push_str("\n\nダウンロードしたファイル (会話のファイルに入り、利用者の画面にも出ています。present_files は要りません):\n");
         content.push_str(&lines.join("\n"));
         HostToolOutcome::Done { content, summary, sources, images, data, files }
     }
@@ -1130,7 +1138,11 @@ mod tests {
     fn a_hand_off_is_a_card_only_its_owner_answers_and_the_others_say_what_they_do() {
         let call = |name: &str, arguments: Value| HostToolCall { call_id: "c".into(), name: name.into(), arguments, phase: HostPhase::Preview, operation_ref: None };
         let card = |tool: BrowserTool, arguments: Value| match card_of(tool, &call(tool.name(), arguments), Some("example.com")) {
-            HostToolOutcome::Preview { card, .. } => card.fields.expect("the card's fields"),
+            HostToolOutcome::Preview { card, .. } => {
+                // The engine keeps "always allow" by the card's own key: the same as the fields'.
+                assert_eq!(card.approval_key.as_deref(), card.fields.as_ref().and_then(|fields| fields["approval_key"].as_str()), "{card:?}");
+                card.fields.expect("the card's fields")
+            }
             other => panic!("a card: {other:?}"),
         };
         let pending = |fields: &Value| fields.clone();
