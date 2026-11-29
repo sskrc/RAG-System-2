@@ -163,18 +163,22 @@ fn media_pointer(name: &str, kind: super::media_kind::MediaKind, reference: &str
 }
 
 /// `open_original_file` for a file of the conversation: a picture is shown
-/// to the model as a storage's picture is, the rest is read.
+/// to the model as a storage's picture is, a document's pages too, the rest is read.
 pub(super) async fn open_original(
     state: &ServerChat,
     uid: u32,
     file: &ChatFile,
     query: &str,
+    pages: Option<&str>,
     max_chars: usize,
     row: Option<&str>,
     language: super::language::Language,
 ) -> Result<OriginalFileContent, ToolError> {
     if super::image_copy::can_copy(&file.extension()) {
         return Ok(super::fs_helpers::analyze_image_at(state, uid, &file.name, &file.path, &file.extension(), query, row, language).await?);
+    }
+    if is_document_extension(&file.extension()) {
+        return super::fs_helpers::analyze_document_at(state, &file.name, &file.path, &file.extension(), pages, max_chars, row).await;
     }
     Ok(OriginalFileContent { text: read_text(file, max_chars).await?, llm_images: Vec::new() })
 }

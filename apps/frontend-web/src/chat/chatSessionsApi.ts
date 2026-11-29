@@ -258,13 +258,13 @@ export const fetchAttachmentText = async (transport: ChatTransport, sessionId: s
     }
 };
 
-/** What `uploadMedia` answers for one recording. */
-export interface ChatMediaUpload {
+/** What `uploadFile` answers for one file sent ahead; only a recording has a length. */
+export interface ChatFileUpload {
     upload_id: string;
     name: string;
     mime: string;
     size: number;
-    kind: 'audio' | 'video';
+    kind: 'audio' | 'video' | 'image' | 'document' | 'text' | 'file';
     duration: number | null;
     has_video: boolean | null;
 }

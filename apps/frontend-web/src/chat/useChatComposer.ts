@@ -8,8 +8,11 @@ import { attachmentsBackInComposer, readAttachmentFiles, revokeAttachmentPreview
 import { isChatAbort, isChatTransportError, useChatTransport } from './chatTransport';
 import { appendDictation } from './voiceRecording';
 
+/** How many of a user's files the server takes at once (`MAX_UPLOADS_AT_ONCE`). */
+const UPLOADS_AT_ONCE = 3;
+
 /**
- * The message being written: its text and attachments, the recordings
+ * The message being written: its text and attachments, the files
  * uploading ahead of it, and the drop, paste and file-picker ways in.
  */
 export const useChatComposer = () => {
@@ -22,9 +25,12 @@ export const useChatComposer = () => {
     const attachmentsRef = useRef<ChatAttachment[]>([]);
     const notice = useTimedNotice(4200);
     const [dragActive, setDragActive] = useState(false);
-    // Recordings on their way up (`uploadMedia`), and the polls that watch
-    // the transcription each upload started, by attachment id.
+    // Files on their way up (`uploadFile`), the ones waiting their turn (the
+    // server takes three of a user's at once), and the polls that watch the
+    // transcription a recording's upload started, by attachment id.
     const uploadsRef = useRef(new Map<string, AbortController>());
+    const queuedRef = useRef<Array<{ id: string; file: File }>>([]);
+    const lanesRef = useRef(0);
     const pollsRef = useRef(new Map<string, number>());
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -48,6 +54,7 @@ export const useChatComposer = () => {
     };
 
     const stopUpload = (id: string) => {
+        queuedRef.current = queuedRef.current.filter((queued) => queued.id !== id);
         uploadsRef.current.get(id)?.abort();
         uploadsRef.current.delete(id);
         const poll = pollsRef.current.get(id);
@@ -75,23 +82,24 @@ export const useChatComposer = () => {
         pollsRef.current.set(id, window.setTimeout(() => { void tick(); }, 1500));
     });
 
-    // A recording is streamed ahead of the message: it is too big for the
-    // chat request's base64, and the upload is what starts its transcription.
-    const startUpload = (id: string, file: File) => {
+    // A file too big for the chat request's base64 is streamed ahead of the
+    // message, a few at a time; a recording's upload is what starts its transcription.
+    const uploadOne = (id: string, file: File) => {
         const controller = new AbortController();
         uploadsRef.current.set(id, controller);
-        void transport.uploadMedia(file, (fraction) => patchAttachment(id, { uploadProgress: fraction }), controller.signal)
+        return transport.uploadFile(file, (fraction) => patchAttachment(id, { uploadProgress: fraction }), controller.signal)
             .then((uploaded) => {
                 uploadsRef.current.delete(id);
+                const recording = uploaded.kind === 'audio' || uploaded.kind === 'video';
                 patchAttachment(id, {
                     uploadId: uploaded.upload_id,
                     uploadState: 'uploaded',
                     uploadProgress: 1,
                     mime: uploaded.mime || file.type,
                     duration: typeof uploaded.duration === 'number' ? uploaded.duration : undefined,
-                    transcriptState: 'running',
+                    ...(recording ? { transcriptState: 'running' as const } : {}),
                 });
-                pollTranscript(id, uploaded.upload_id);
+                if (recording) pollTranscript(id, uploaded.upload_id);
             })
             .catch((error: unknown) => {
                 uploadsRef.current.delete(id);
@@ -104,12 +112,30 @@ export const useChatComposer = () => {
             });
     };
 
+    // One lane sends the files waiting one after another; there are as many
+    // lanes as the server takes of a user's files at once.
+    const runLane = async () => {
+        while (queuedRef.current.length > 0) {
+            const [next, ...rest] = queuedRef.current;
+            queuedRef.current = rest;
+            await uploadOne(next.id, next.file);
+        }
+        lanesRef.current -= 1;
+    };
+    const sendQueued = () => {
+        while (lanesRef.current < UPLOADS_AT_ONCE && queuedRef.current.length > 0) {
+            lanesRef.current += 1;
+            void runLane();
+        }
+    };
+
     const addFiles = useEventCallback(async (fileList: FileList | File[]) => {
         const files = Array.from(fileList);
         if (files.length === 0) return;
         const read = await readAttachmentFiles(files, attachmentsRef.current);
         if (read.attachments.length > 0) setAttachments((prev) => [...prev, ...read.attachments]);
-        read.uploads.forEach(({ id, file }) => startUpload(id, file));
+        queuedRef.current = [...queuedRef.current, ...read.uploads];
+        sendQueued();
         if (read.refusals.length > 0) {
             notice.show(read.refusals.slice(0, 2).map(({ reason, name }) => t(`chat.attachments.${reason}`, { name })).join(' '));
         }
@@ -125,6 +151,7 @@ export const useChatComposer = () => {
 
     /** Empty the tray (sent, or the conversation left); the text is the caller's. */
     const clearAttachments = useEventCallback(() => {
+        queuedRef.current = [];
         attachmentsRef.current.forEach((attachment) => {
             revokeAttachmentPreviewUrl(attachment.previewUrl);
             stopUpload(attachment.id);

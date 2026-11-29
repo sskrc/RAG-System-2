@@ -6,7 +6,7 @@ import useTimedNotice from './useTimedNotice';
 import useEventCallback from './ui/useEventCallback';
 import { copyTextToClipboard } from './ui/clipboard';
 import type { Message } from './chatTypes';
-import { mediaKindOfAttachment, restoreAttachmentsForEditing } from './chatAttachments';
+import { canRestoreForEditing, restoreAttachmentsForEditing } from './chatAttachments';
 import { fetchAttachmentDataUrl, fetchAttachmentText } from './chatSessionsApi';
 import { ChatSessionIdContext } from './attachmentUrls';
 import { useChatTransport } from './chatTransport';
@@ -396,9 +396,9 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         // An attachment that came back with the conversation has a URL but no
         // bytes; the composer needs the bytes, so they are fetched back —
         // before the truncate, which deletes them on the server.
-        const media = (message.attachments || []).filter((attachment) => mediaKindOfAttachment(attachment));
-        if (media.length > 0) {
-            composer.showAttachmentNotice(t('chat.attachments.mediaNotRestored', { name: media.map((item) => item.name).join(', ') }));
+        const left = (message.attachments || []).filter((attachment) => !canRestoreForEditing(attachment));
+        if (left.length > 0) {
+            composer.showAttachmentNotice(t('chat.attachments.notRestored', { name: left.map((item) => item.name).join(', ') }));
         }
         const restoring = restoreAttachmentsForEditing(message.attachments || [], {
             text: (id) => fetchAttachmentText(transport, view.sessionId, id),

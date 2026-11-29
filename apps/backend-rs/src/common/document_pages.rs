@@ -1,0 +1,229 @@
+//! The pages of a document (PDF, Office, OpenDocument) as pictures and words,
+//! for a model to look at (chat-attachments-documents-office-2026-11-29.md B2).
+//!
+//! The words of a slide deck say little of it: its layout, charts and
+//! pictures are what it is. A page is drawn by poppler's `pdftoppm` as a JPEG
+//! no larger than the edge asked for; an Office document is made a PDF by
+//! `soffice --convert-to pdf` first. Every program runs as a converter (a uid
+//! of its own, no network: `common::converter`), in one workspace, so the
+//! picture a model's server decodes is one our converter wrote, never the
+//! document's own bytes (security-review-2026-10-07.md SC-25).
+
+use crate::common::converter::{Converter, Workspace};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// The most one page's picture may be when it is read back.
+const PAGE_MAX_BYTES: u64 = 8 * 1024 * 1024;
+/// The most of the PDF's words read back.
+const WORDS_MAX_BYTES: usize = 8 * 1024 * 1024;
+/// How long one document's conversion to PDF may take.
+const CONVERT_LIMIT: Duration = Duration::from_secs(180);
+/// How long the drawing of the pages, and the reading of the words, may take.
+const DRAW_LIMIT: Duration = Duration::from_secs(120);
+
+/// One page drawn.
+#[derive(Debug, Clone)]
+pub struct Page {
+    /// From 1.
+    pub number: usize,
+    /// A JPEG.
+    pub jpeg: Vec<u8>,
+    /// What the page says, as pdftotext reads it.
+    pub words: String,
+}
+
+/// The pages drawn of a document, and how many it has.
+#[derive(Debug, Clone)]
+pub struct Pages {
+    pub total: usize,
+    pub pages: Vec<Page>,
+}
+
+/// Whether the pages of a file of `extension` can be drawn: a PDF, and the
+/// documents soffice opens (Office, OpenDocument, RTF).
+pub fn can_draw(extension: &str) -> bool {
+    let extension = extension.trim_start_matches('.').to_ascii_lowercase();
+    extension == "pdf" || crate::common::media_types::is_document_extension(&extension)
+}
+
+/// Pages `first..=last` (from 1; cut to the pages there are) of the document
+/// at `path`, of type `extension`, each no larger than `edge` on its longer
+/// side. Blocking: soffice and pdftoppm run up to their limits.
+pub fn draw_pages(path: &Path, extension: &str, first: usize, last: usize, edge: u32) -> Result<Pages, String> {
+    let extension = extension.trim_start_matches('.').to_ascii_lowercase();
+    if !can_draw(&extension) {
+        return Err(format!("{extension} の頁は描けません"));
+    }
+    let workspace = Workspace::new().map_err(|error| format!("作業場所を作れませんでした: {error}"))?;
+    // The converters read by name: the copy is `input.<ext>`, whatever the
+    // file is kept as.
+    let input = format!("input.{extension}");
+    workspace.copy_in(path, &input).map_err(|error| format!("文書を写せませんでした: {error}"))?;
+    if extension != "pdf" {
+        to_pdf(&workspace, &input)?;
+    }
+    let words = pdf_words(&workspace)?;
+    let total = words.len();
+    if total == 0 {
+        return Err("頁がありません".to_string());
+    }
+    let first = first.max(1);
+    let last = last.min(total);
+    if first > last {
+        return Err(format!("{first} 頁はありません (全 {total} 頁)"));
+    }
+    draw(&workspace, first, last, edge)?;
+    let mut drawn: Vec<(usize, String)> = workspace
+        .names()
+        .map_err(|error| format!("描いた頁を読めませんでした: {error}"))?
+        .into_iter()
+        .filter_map(|name| page_number(&name).map(|number| (number, name)))
+        .filter(|(number, _)| (first..=last).contains(number))
+        .collect();
+    drawn.sort();
+    let mut pages = Vec::with_capacity(drawn.len());
+    for (number, name) in drawn {
+        let jpeg = workspace.read(&name, PAGE_MAX_BYTES).map_err(|error| format!("{number} 頁を読めませんでした: {error}"))?;
+        pages.push(Page { number, jpeg, words: words.get(number - 1).cloned().unwrap_or_default() });
+    }
+    if pages.is_empty() {
+        return Err("頁を描けませんでした".to_string());
+    }
+    Ok(Pages { total, pages })
+}
+
+/// [`draw_pages`] on a blocking thread.
+pub async fn draw_pages_async(path: std::path::PathBuf, extension: String, first: usize, last: usize, edge: u32) -> Result<Pages, String> {
+    tokio::task::spawn_blocking(move || draw_pages(&path, &extension, first, last, edge))
+        .await
+        .map_err(|error| format!("頁を描く処理が終わりませんでした: {error}"))?
+}
+
+/// `input` made `input.pdf` by soffice, in the workspace. Its profile is new,
+/// in the workspace, each run (SC-15), as for its words (`document_text`).
+fn to_pdf(workspace: &Arc<Workspace>, input: &str) -> Result<(), String> {
+    let mut command = Converter::in_workspace("soffice", workspace);
+    command.args(["-env:UserInstallation=file://$HOME/profile", "--headless", "--convert-to", "pdf", "--outdir", ".", input]);
+    let output = command.run_blocking(CONVERT_LIMIT).map_err(|error| format!("soffice {error}"))?;
+    if !output.status.success() || workspace.open("input.pdf").is_err() {
+        return Err(format!("PDF にできませんでした: {}", last_line(&output.stderr)));
+    }
+    Ok(())
+}
+
+/// The words of each page of `input.pdf`: pdftotext ends each page with a form feed.
+fn pdf_words(workspace: &Arc<Workspace>) -> Result<Vec<String>, String> {
+    let mut command = Converter::in_workspace("pdftotext", workspace);
+    command.limit_stdout(WORDS_MAX_BYTES).args(["-layout", "-enc", "UTF-8", "input.pdf", "-"]);
+    let output = command.run_blocking(DRAW_LIMIT).map_err(|error| format!("pdftotext {error}"))?;
+    if !output.status.success() {
+        return Err(format!("PDF を読めませんでした: {}", last_line(&output.stderr)));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut pages: Vec<String> = text.split('\u{c}').map(|page| page.trim().to_string()).collect();
+    // The text ends with a form feed: what follows the last is no page.
+    if pages.last().is_some_and(String::is_empty) {
+        pages.pop();
+    }
+    Ok(pages)
+}
+
+/// Pages `first..=last` of `input.pdf` as `page-<n>.jpg` in the workspace.
+fn draw(workspace: &Arc<Workspace>, first: usize, last: usize, edge: u32) -> Result<(), String> {
+    let mut command = Converter::in_workspace("pdftoppm", workspace);
+    command.args([
+        "-f",
+        &first.to_string(),
+        "-l",
+        &last.to_string(),
+        "-scale-to",
+        &edge.to_string(),
+        "-jpeg",
+        "-jpegopt",
+        "quality=85",
+        "input.pdf",
+        "page",
+    ]);
+    let output = command.run_blocking(DRAW_LIMIT).map_err(|error| format!("pdftoppm {error}"))?;
+    if !output.status.success() {
+        return Err(format!("頁を描けませんでした: {}", last_line(&output.stderr)));
+    }
+    Ok(())
+}
+
+/// The page a picture pdftoppm wrote is of: `page-7.jpg`, `page-07.jpg` (it
+/// pads the number to the digits of the last page).
+fn page_number(name: &str) -> Option<usize> {
+    name.strip_prefix("page-")?.strip_suffix(".jpg")?.parse().ok()
+}
+
+fn last_line(stderr: &[u8]) -> String {
+    String::from_utf8_lossy(stderr).lines().rev().map(str::trim).find(|line| !line.is_empty()).unwrap_or("").chars().take(300).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pictures_page_is_read_from_its_name() {
+        assert_eq!(page_number("page-7.jpg"), Some(7));
+        assert_eq!(page_number("page-012.jpg"), Some(12));
+        assert_eq!(page_number("page-x.jpg"), None);
+        assert_eq!(page_number("input.pdf"), None);
+    }
+
+    #[test]
+    fn a_pdf_and_the_documents_soffice_opens_are_drawn() {
+        for extension in ["pdf", "PPTX", ".docx", "xlsx", "odp", "ppt"] {
+            assert!(can_draw(extension), "{extension}");
+        }
+        for extension in ["png", "txt", "zip", ""] {
+            assert!(!can_draw(extension), "{extension}");
+        }
+    }
+
+    /// A real PDF's pages, drawn as converters do: where the machine has
+    /// poppler (the dev container, the installed server).
+    #[test]
+    fn a_pdfs_pages_come_out_as_pictures_with_their_words() {
+        if !crate::common::converter::can_start() || which("pdftoppm").is_none() || which("pdftotext").is_none() {
+            eprintln!("skipped: no converter or no poppler here");
+            return;
+        }
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "pages").unwrap();
+        let path = dir.path().join("doc");
+        std::fs::write(&path, crate::common::document_text::pdf_saying("Hello pages")).unwrap();
+        let pages = draw_pages(&path, "pdf", 1, 5, 400).unwrap();
+        assert_eq!(pages.total, 1);
+        assert_eq!(pages.pages.len(), 1);
+        assert_eq!(pages.pages[0].number, 1);
+        assert!(pages.pages[0].jpeg.starts_with(&[0xFF, 0xD8]), "a JPEG");
+        assert!(pages.pages[0].words.contains("Hello pages"), "{}", pages.pages[0].words);
+        assert!(draw_pages(&path, "pdf", 3, 4, 400).unwrap_err().contains("3 頁はありません"));
+    }
+
+    /// A document soffice opens is made a PDF first, then drawn: where the
+    /// machine has soffice.
+    #[test]
+    fn an_office_documents_pages_come_out_through_a_pdf() {
+        if !crate::common::converter::can_start() || which("soffice").is_none() || which("pdftoppm").is_none() {
+            eprintln!("skipped: no converter or no soffice here");
+            return;
+        }
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "pages").unwrap();
+        // Kept under an id, with no extension, as a chat file is.
+        let path = dir.path().join("0123abcd");
+        std::fs::write(&path, br"{\rtf1\ansi Hello office pages\par}").unwrap();
+        let pages = draw_pages(&path, "rtf", 1, 6, 400).unwrap();
+        assert_eq!(pages.total, 1);
+        assert!(pages.pages[0].jpeg.starts_with(&[0xFF, 0xD8]), "a JPEG");
+        assert!(pages.pages[0].words.contains("Hello office pages"), "{}", pages.pages[0].words);
+    }
+
+    fn which(program: &str) -> Option<std::path::PathBuf> {
+        std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(program)).find(|path| path.exists())
+    }
+}

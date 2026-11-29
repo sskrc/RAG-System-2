@@ -3,7 +3,7 @@ import type { AiStatus, ChatMemories, ChatPreferences, ChatSchedules, MessageDet
 import type { Capabilities } from '../../chat/types/capabilities.generated';
 import { ragSpeech } from '../../lib/speech/ragSpeech';
 import type {
-    ChatMediaUpload,
+    ChatFileUpload,
     ChatSearchHit,
     ChatSessionDetail,
     ChatSessionPatch,
@@ -178,10 +178,10 @@ export const ragChatTransport: ChatTransport = {
         await apiClient.delete(apiUrl(routes.aiChatCameraWords, { session_id: sessionId, attachment_id: attachmentId }));
     }),
 
-    uploadMedia: (file, onProgress, signal) => told(async () => {
+    uploadFile: (file, onProgress, signal) => told(async () => {
         const form = new FormData();
         form.append('file', file, file.name);
-        const response = await apiClient.post<ChatMediaUpload>(apiUrl(routes.aiChatUploads), form, {
+        const response = await apiClient.post<ChatFileUpload>(apiUrl(routes.aiChatUploads), form, {
             signal,
             // A multi-GB file is minutes of upload; the default timeout would
             // cut it off.

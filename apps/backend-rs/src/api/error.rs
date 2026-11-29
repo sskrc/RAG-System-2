@@ -240,7 +240,6 @@ impl From<crate::ai_chat::UploadRefusal> for AppError {
             UploadRefusal::Quota(why) => Self::new(StatusCode::INSUFFICIENT_STORAGE, why),
             UploadRefusal::Unavailable(why) => Self::new(StatusCode::SERVICE_UNAVAILABLE, why),
             UploadRefusal::BadRequest(why) => Self::bad_request(why),
-            UploadRefusal::NotMedia(why) => Self::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, why),
             UploadRefusal::TooLarge(why) => Self::new(StatusCode::PAYLOAD_TOO_LARGE, why),
             UploadRefusal::StorageFull(full) => full.into(),
             UploadRefusal::Internal(why) => Self::internal(why),

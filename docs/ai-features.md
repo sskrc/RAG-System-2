@@ -178,7 +178,7 @@ RAG のコレクションに入っているベクトルは 1 つのモデルの�
 - 使うモデルは、AI-Router の `GET /v1/models` の行か束です。リクエストの `model_id` (チャット画面の切替。ブラウザに残る)、無ければ `ai_assignments.chat`、それも無ければ AI-Router が答えている最初の束か行です。
 - `ai_assignments` (env `AI_ASSIGNMENTS`) は、用途を AI-Router のモデルの `id` に結ぶ RAG-System の設定です。用途は `chat` (id を 1 つ)・`caption`・`subtitle_translation`・`prompt_suggestion` (id の配列。複数のときは落ちていない最初の 1 つ。`caption` と `prompt_suggestion` は空の配列で「使わない」)。行・束の解決は AI-Router がします。
 - 同時に走るターンは、全体で `AI_CHAT_MAX_TURNS` (既定 16)、1 人で `AI_CHAT_MAX_TURNS_PER_USER` (既定 3) までで、超えると、書き込む前に `429 {"error":"chat_busy"}` で断ります (0 でその上限を使いません)。
-- 利用者の添付の上限は `AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES`・`AI_CHAT_FILES_MAX_BYTES_PER_USER` ほか ([AI_Chat.md](AI_Chat.md))。
+- 利用者の添付の上限は `AI_CHAT_ATTACHMENT_MAX_BYTES`・`AI_CHAT_FILES_MAX_BYTES_PER_USER` ほか ([AI_Chat.md](AI_Chat.md))。
 - 設定 `ai_tool_policy` (env `AI_TOOL_POLICY`) は、チャットが出すツールを提供元・ツールごとに切ります。エンジンのツール (Web 検索・MCP・コード実行など) の有無は、`ai_chat_*` の設定 (管理者の設定画面の「チャット」の節) が決めます。
 - 声の入力 (マイク) は、AI-Router の Whisper と読み上げの両方が使えるときだけ出ます。
 - **デザイン** (道具 `design_create`・`design_update`、チャットの頁の右のデザイン領域): どの会話でも、モデルは画面の試作・LP・スライドなどを 1 つの HTML として作り、デザインができると右側がデザイン領域になって、スクリプトを抜いた写しを描きます。要素へのコメント・文字の直接の編集・つまみ・デザインシステム (同梱 4 つと自分のもの)・PDF (印刷)・フォルダへの保存があります。仕組みは [chat-harness.md](chat-harness.md) の「デザイン」、記録は [design-workspace-2026-11-23.md](AI/prs/design-workspace-2026-11-23.md) と [chat-design-memory-schedule-2026-11-23.md](AI/prs/chat-design-memory-schedule-2026-11-23.md) です。

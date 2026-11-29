@@ -10,6 +10,7 @@ pub mod dead_props;
 pub mod deployment;
 pub mod directory_accounts;
 pub mod document_text;
+pub mod document_pages;
 pub mod disk_floor;
 pub mod embedding_profile;
 pub mod encoding;

@@ -28,7 +28,9 @@ pub mod defs {
             &format!(
                 "Python をサンドボックスで実行し、標準出力と生成した画像を返します。\
     計算・集計・統計・日付の処理・グラフの作図など、確実な答えが要るものは推測せずこれを使ってください。\
-    利用できるのは numpy / pandas / matplotlib / pillow と標準ライブラリだけです。\
+    利用できるのは numpy / pandas / matplotlib / pillow / python-pptx / python-docx / openpyxl / reportlab と標準ライブラリだけです。\
+    PowerPoint (pptx)・Word (docx)・Excel (xlsx)・PDF を作るときもこれを使い、作業ディレクトリに保存してください。保存したファイルは会話のファイルになり、利用者がダウンロードできます。\
+    日本語の字体は Noto Sans CJK JP です (python-pptx・python-docx は font.name に指定。reportlab は UnicodeCIDFont('HeiseiKakuGo-W5') を登録して使う)。\
     ネットワークは使えません (pip install も URL の取得も失敗します)。\
     利用者のファイルは直接開けません。読みたいファイルは input_files に / から始まる path (この会話のファイルは chat:<id>) で渡すと作業ディレクトリに置かれ、ファイル名だけで開けます (例: pd.read_csv('売上.csv'))。\
     グラフや表を見せたいときは作業ディレクトリにファイル名だけで保存してください (例: plt.savefig('chart.png'))。保存した画像はそのまま会話に表示されます。\

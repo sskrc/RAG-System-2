@@ -88,7 +88,7 @@
             },
             "attachments": {
                 "title": "Attachments",
-                "body": "Images, PDFs, Office documents, and text files can be sent with your message."
+                "body": "Any file can be attached (images, PDFs, Office documents, text, audio, video and more), up to 5 GiB each."
             },
             "models": {
                 "title": "Models you can use",
@@ -191,7 +191,7 @@
             }
         },
         "attachments": {
-            "dropHint": "Drop images, PDFs, documents, text, audio or video files",
+            "dropHint": "Drop files (images, PDFs, Office documents, text, audio, video and more; up to 5 GiB each)",
             "image": "Image",
             "text": "Text",
             "document": "Document",
@@ -202,8 +202,8 @@
             "transcribed": "Transcribed",
             "transcribeFailed": "Could not transcribe",
             "uploadFailed": "Could not upload \"{{name}}\": {{error}}",
-            "uploadPending": "Wait for the audio / video upload to finish before sending.",
-            "mediaNotRestored": "Audio / video ({{name}}) cannot be restored when editing. Attach it again.",
+            "uploadPending": "Wait for the file uploads to finish before sending.",
+            "notRestored": "Audio, video and large files ({{name}}) cannot be restored when editing. Attach them again.",
             "remove": "Remove attachment",
             "download": "Download \"{{name}}\"",
             "save": "Save \"{{name}}\"",
@@ -214,9 +214,8 @@
             "saveFailed": "Could not save: {{error}}",
             "saveFailedUnknown": "unknown reason",
             "truncated": "partially sent",
-            "unsupported": "\"{{name}}\" is an unsupported binary file.",
             "readFailed": "Could not read \"{{name}}\".",
-            "tooLarge": "\"{{name}}\" exceeds the attachment size limit.",
+            "tooLarge": "\"{{name}}\" is larger than a file can be (5 GiB).",
             "extraImageIgnored": "Up to four images are supported. \"{{name}}\" was not added.",
             "score": "Score",
             "scoreTitle": "Open \"{{name}}\" as a score",

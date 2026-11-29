@@ -38,9 +38,10 @@ export interface ChatAttachment {
      */
     partialContent?: boolean;
     /**
-     * A recording goes up (`ChatTransport.uploadMedia`) before the message does
-     * (chat-media-input-2026-09-25.md 3-A); this is the id it came back
-     * with, and the id the conversation files it under.
+     * A file sent ahead of the message (`ChatTransport.uploadFile`: a
+     * recording, a document, a large picture or any other file,
+     * chat-attachments-documents-office-2026-11-29.md); this is the id it came
+     * back with, and the id the conversation files it under.
      */
     uploadId?: string;
     /**
@@ -78,7 +79,7 @@ export type ChatAttachmentPayload =
         truncated: boolean;
     }
     | {
-        kind: 'audio' | 'video';
+        kind: 'audio' | 'video' | 'image' | 'document';
         name: string;
         mime: string;
         size: number;

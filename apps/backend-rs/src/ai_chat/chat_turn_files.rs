@@ -1,12 +1,13 @@
 //! The files a turn on the chat server takes in and brings back
 //! (ai-chat-turns-s3-2026-11-13.md; the files of the turn API, `ai_host_contract::turn_api`).
 //!
-//! Going in: what the model is to read by `chat:<id>` of a picture or a
-//! recording is put in the chat server's store when the turn needs it (the
-//! files of this turn's message). The conversation's file keeps its id and the
+//! Going in: the files of this turn's message are put in the chat server's
+//! store when the turn starts -- a picture as a converted copy, a recording and
+//! any other file sent ahead as it is -- so its tools (`run_code`, the media
+//! tools) take them by `chat:<id>`. The conversation's file keeps its id and the
 //! chat server's id of it is kept beside it, so the tools of both sides find it
-//! by the one the model is told. Documents and text are not files to the chat
-//! server: their words are in the message.
+//! by the one the model is told. Text and a document carried in the request are
+//! words in the message only (chat-attachments-documents-office-2026-11-29.md A2).
 //!
 //! Handed over: a file of the user's folders that a tool of the chat server's is
 //! to work on (`run_code`, the media tools) is put there by the app's own tool
@@ -47,8 +48,8 @@ async fn put_path(line: &UserLine, name: &str, path: &Path) -> Result<super::tur
 
 /// The chat server's id of each of the request's attachments that was given to
 /// it, by the attachment's place in the request: a picture the message carries
-/// and a recording uploaded ahead. A shared camera frame (words only) and the
-/// documents (their words are in the message) are not.
+/// and every file uploaded ahead. A shared camera frame (words only) and the
+/// text the request carries (its words are in the message) are not.
 pub(super) async fn send_attachments(state: &ServerChat, line: &UserLine, uid: u32, request: &ChatRequest) -> Result<Vec<Option<String>>, String> {
     let mut ids = Vec::with_capacity(request.attachments.len());
     for att in &request.attachments {
@@ -66,8 +67,30 @@ async fn send_one(state: &ServerChat, line: &UserLine, uid: u32, att: &ChatAttac
         let Some(staged) = staged_upload(&state.app.storage, uid, upload_id) else {
             return Ok(None);
         };
-        let stored = put_path(line, &staged.name, &staged.path).await.map_err(|error| refused(&staged.name, &error))?;
-        return Ok(Some(stored.id));
+        let given = match StagedKind::of(&staged.name, &staged.mime) {
+            // A recording is what the turn was sent for: one the chat server
+            // does not take stops it, with why.
+            StagedKind::Media(_) => {
+                let stored = put_path(line, &staged.name, &staged.path).await.map_err(|error| refused(&staged.name, &error))?;
+                return Ok(Some(stored.id));
+            }
+            // A picture as a converted copy, as one the message carries (SC-25).
+            StagedKind::Image => match super::image_copy::from_file(&staged.path, &file_ext_lower(&staged.name)).await {
+                Ok(copy) => line.upload_file(&staged.name, &bytes::Bytes::from(copy.bytes)).await.map_err(|error| refused(&staged.name, &error)),
+                Err(error) => Err(format!("{}: {error}", staged.name)),
+            },
+            _ => put_path(line, &staged.name, &staged.path).await.map_err(|error| refused(&staged.name, &error)),
+        };
+        // Any other file the chat server did not take is still the
+        // conversation's: the message names it (`request_message_content`),
+        // and the turn goes on without the chat server's tools on it.
+        return Ok(match given {
+            Ok(stored) => Some(stored.id),
+            Err(why) => {
+                tracing::warn!(name = %staged.name, %why, "AI chat: a file sent ahead was not given to the chat server");
+                None
+            }
+        });
     }
     if !is_image_attachment(att) {
         return Ok(None);

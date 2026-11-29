@@ -3,7 +3,7 @@ import type { AiStatus, ChatMemories, ChatPreferences, ChatScheduleInput, ChatSc
 import type { Capabilities } from './types/capabilities.generated';
 import type { SpeechSource } from './ui/speech/speechTypes';
 import type {
-    ChatMediaUpload,
+    ChatFileUpload,
     ChatSearchHit,
     ChatSessionDetail,
     ChatSessionPatch,
@@ -154,8 +154,8 @@ export interface ChatTransport {
     saveAttachment(attachmentId: string, place: string, sessionId: string): Promise<{ place: string }>;
     /** Delete the words a camera frame left in a message. */
     deleteCameraWords(attachmentId: string, sessionId: string): Promise<void>;
-    /** Stream a recording ahead of the message that sends it. */
-    uploadMedia(file: File, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<ChatMediaUpload>;
+    /** Stream a file (a recording, a document, any file too large for the request) ahead of the message that sends it. */
+    uploadFile(file: File, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<ChatFileUpload>;
     /** Where the transcription an upload started stands. */
     uploadStatus(uploadId: string): Promise<ChatUploadStatus>;
     /**

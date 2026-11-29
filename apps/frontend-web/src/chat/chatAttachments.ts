@@ -77,8 +77,12 @@ export const MAX_TOTAL_TEXT_ATTACHMENT_BYTES = 1024 * 1024;
 export const MAX_BINARY_ATTACHMENT_BYTES = 12 * 1024 * 1024;
 export const MAX_TOTAL_BINARY_ATTACHMENT_BYTES = 24 * 1024 * 1024;
 export const MAX_IMAGE_ATTACHMENTS = 4;
-/** The server's default `AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES`; it enforces its own. */
-const MAX_MEDIA_ATTACHMENT_BYTES = 2 * 1024 * 1024 * 1024;
+/**
+ * The most one file sent ahead may be: the server's default
+ * `AI_CHAT_ATTACHMENT_MAX_BYTES`, which it enforces itself, as it does the
+ * user's chat files in all (chat-attachments-documents-office-2026-11-29.md).
+ */
+export const MAX_UPLOAD_ATTACHMENT_BYTES = 5 * 1024 * 1024 * 1024;
 
 /** `audio` / `video` for a file the upload endpoint should take, else `null`. */
 export const mediaKindForFile = (mime: string, ext: string): 'audio' | 'video' | null => {
@@ -302,7 +306,7 @@ export const restoreAttachmentsForEditing = async (
     },
 ): Promise<ChatAttachment[]> => {
     const restored = await Promise.all(attachments.map(async (attachment) => {
-        if (mediaKindOfAttachment(attachment)) return null;
+        if (!canRestoreForEditing(attachment)) return null;
         if (attachment.kind === 'text') {
             if (!attachment.partialContent) return restoreAttachmentForEditing(attachment);
             const whole = await fetchBack.text(attachment.id);
@@ -318,9 +322,21 @@ export const restoreAttachmentsForEditing = async (
     return restored.filter((attachment): attachment is ChatAttachment => Boolean(attachment));
 };
 
+/**
+ * Whether a sent attachment can come back to the composer when its message is
+ * edited: not a recording, nor a file past what the request carries — those
+ * went ahead of their message, and fetching gigabytes back as a data URL to
+ * send them again is no way to keep them. The composer says to attach them again.
+ */
+export const canRestoreForEditing = (attachment: ChatAttachment) => {
+    if (mediaKindOfAttachment(attachment)) return false;
+    if (attachment.kind === 'text') return true;
+    return attachment.size <= MAX_BINARY_ATTACHMENT_BYTES;
+};
+
 /** A file the composer did not take: the reason's translation key under `chat.attachments`, and the file. */
 export interface AttachmentRefusal {
-    reason: 'tooLarge' | 'extraImageIgnored' | 'readFailed' | 'unsupported';
+    reason: 'tooLarge' | 'extraImageIgnored' | 'readFailed';
     name: string;
 }
 
@@ -338,9 +354,14 @@ const isDocumentFile = (mime: string, ext: string) => {
 
 /**
  * Files dropped, pasted or picked, as composer attachments after the ones
- * already there (`current`), within the count and size ceilings. A
- * recording is not read: it comes back with the file to upload ahead of the
- * message. What did not fit or could not be read comes back as a refusal.
+ * already there (`current`), within the count and size ceilings.
+ *
+ * Two roads (chat-attachments-documents-office-2026-11-29.md A3): small text
+ * and small pictures are read here and ride in the request; everything else
+ * — a recording, a document of any size, a picture or a text file past the
+ * request's size, a file of any other kind — comes back with the file to
+ * upload ahead of the message. What did not fit or could not be read comes
+ * back as a refusal.
  */
 export const readAttachmentFiles = async (files: File[], current: ChatAttachment[]) => {
     const attachments: ChatAttachment[] = [];
@@ -351,49 +372,54 @@ export const readAttachmentFiles = async (files: File[], current: ChatAttachment
         .filter((attachment) => attachment.kind === 'text')
         .reduce((sum, attachment) => sum + attachment.size, 0);
     let totalBinaryBytes = current
-        .filter((attachment) => attachment.kind === 'image' || attachment.kind === 'document')
+        .filter((attachment) => (attachment.kind === 'image' || attachment.kind === 'document') && !attachment.uploadState)
         .reduce((sum, attachment) => sum + attachment.size, 0);
     const refuse = (reason: AttachmentRefusal['reason'], file: File) => refusals.push({ reason, name: file.name });
+    const sendAhead = (file: File, kind: ChatAttachment['kind'], mime: string, previewUrl?: string) => {
+        const id = attachmentIdForFile(file);
+        attachments.push({ id, kind, name: file.name, mime, size: file.size, uploadState: 'uploading', uploadProgress: 0, ...(previewUrl ? { previewUrl } : {}) });
+        uploads.push({ id, file });
+    };
 
     for (const file of files) {
         const ext = fileExtension(file.name);
         const mime = mimeForFile(file, ext);
+        if (file.size > MAX_UPLOAD_ATTACHMENT_BYTES) {
+            refuse('tooLarge', file);
+            continue;
+        }
         const mediaKind = mediaKindForFile(mime, ext);
         if (mediaKind) {
-            if (file.size > MAX_MEDIA_ATTACHMENT_BYTES) {
-                refuse('tooLarge', file);
-                continue;
-            }
-            const id = attachmentIdForFile(file);
-            attachments.push({ id, kind: mediaKind, name: file.name, mime, size: file.size, uploadState: 'uploading', uploadProgress: 0 });
-            uploads.push({ id, file });
+            sendAhead(file, mediaKind, mime);
+            continue;
+        }
+        // A document goes ahead whatever its size: the chat server keeps it
+        // as a file its tools (run_code) open, and the server reads its words.
+        if (isDocumentFile(mime, ext)) {
+            sendAhead(file, 'document', mime);
             continue;
         }
         const isImage = mime.startsWith('image/') || IMAGE_ATTACHMENT_EXTENSIONS.has(ext);
-        if (isImage || isDocumentFile(mime, ext)) {
-            if (isImage && imageCount >= MAX_IMAGE_ATTACHMENTS) {
+        if (isImage) {
+            if (imageCount >= MAX_IMAGE_ATTACHMENTS) {
                 refuse('extraImageIgnored', file);
                 continue;
             }
+            let objectUrl: string | undefined;
+            try {
+                objectUrl = URL.createObjectURL(file);
+            } catch {
+                objectUrl = undefined;
+            }
             if (file.size > MAX_BINARY_ATTACHMENT_BYTES || totalBinaryBytes + file.size > MAX_TOTAL_BINARY_ATTACHMENT_BYTES) {
-                refuse('tooLarge', file);
+                sendAhead(file, 'image', mime, objectUrl);
+                imageCount += 1;
                 continue;
             }
             try {
                 const dataUrl = await readAsDataUrl(file, mime);
-                const base = { id: attachmentIdForFile(file), name: file.name, mime, size: file.size, dataUrl };
-                if (isImage) {
-                    let previewUrl = dataUrl;
-                    try {
-                        previewUrl = URL.createObjectURL(file);
-                    } catch {
-                        previewUrl = dataUrl;
-                    }
-                    attachments.push({ ...base, kind: 'image', previewUrl });
-                    imageCount += 1;
-                } else {
-                    attachments.push({ ...base, kind: 'document' });
-                }
+                attachments.push({ id: attachmentIdForFile(file), kind: 'image', name: file.name, mime, size: file.size, dataUrl, previewUrl: objectUrl ?? dataUrl });
+                imageCount += 1;
                 totalBinaryBytes += file.size;
             } catch {
                 refuse('readFailed', file);
@@ -401,21 +427,18 @@ export const readAttachmentFiles = async (files: File[], current: ChatAttachment
             continue;
         }
 
+        // Text small enough rides in the request; a larger one, or a file
+        // that is not text, goes ahead as a file.
         const isKnownText = mime.startsWith('text/') || TEXT_ATTACHMENT_EXTENSIONS.has(ext);
         const remainingBytes = Math.max(0, MAX_TOTAL_TEXT_ATTACHMENT_BYTES - totalTextBytes);
-        if (remainingBytes <= 0) {
-            refuse('tooLarge', file);
+        if (file.size > MAX_TEXT_ATTACHMENT_BYTES || file.size > remainingBytes) {
+            sendAhead(file, 'document', mime);
             continue;
         }
-        if (!isKnownText && file.size > MAX_TEXT_ATTACHMENT_BYTES) {
-            refuse('unsupported', file);
-            continue;
-        }
-        const readBytes = Math.min(file.size, MAX_TEXT_ATTACHMENT_BYTES, remainingBytes);
         try {
-            const text = await file.slice(0, readBytes).text();
+            const text = await file.text();
             if (!looksLikeText(text)) {
-                refuse('unsupported', file);
+                sendAhead(file, 'document', mime);
                 continue;
             }
             attachments.push({
@@ -425,11 +448,12 @@ export const readAttachmentFiles = async (files: File[], current: ChatAttachment
                 mime,
                 size: file.size,
                 content: text,
-                truncated: readBytes < file.size,
+                truncated: false,
             });
-            totalTextBytes += readBytes;
+            totalTextBytes += file.size;
         } catch {
-            refuse('readFailed', file);
+            if (isKnownText) refuse('readFailed', file);
+            else sendAhead(file, 'document', mime);
         }
     }
     return { attachments, uploads, refusals };
@@ -438,10 +462,11 @@ export const readAttachmentFiles = async (files: File[], current: ChatAttachment
 /** The attachments as a turn's request carries them (`ChatTurnRequest.attachments`); a recording is named by its upload, which has the bytes. */
 export const attachmentPayloads = (attachments: ChatAttachment[]): ChatAttachmentPayload[] => (
     attachments.flatMap<ChatAttachmentPayload>((attachment) => {
-        const mediaKind = mediaKindOfAttachment(attachment);
-        if (mediaKind) {
+        // A file sent ahead is named by its upload, which has the bytes.
+        if (attachment.uploadId || attachment.uploadState) {
             if (!attachment.uploadId) return [];
-            return [{ kind: mediaKind, name: attachment.name, mime: attachment.mime, size: attachment.size, upload_id: attachment.uploadId }];
+            const kind = mediaKindOfAttachment(attachment) ?? (attachment.kind === 'image' ? 'image' : 'document');
+            return [{ kind, name: attachment.name, mime: attachment.mime, size: attachment.size, upload_id: attachment.uploadId }];
         }
         if (attachment.kind === 'image' || attachment.kind === 'document') {
             if (!attachment.dataUrl) return [];
@@ -474,7 +499,7 @@ export const sentAttachments = (attachments: ChatAttachment[], attachmentUrl: At
     // A shared camera frame is not shown back: the bubble gets the marker the
     // server records, whose bytes are nowhere.
     if (attachment.live) return cameraFrameMarker(attachment.id);
-    if (mediaKindOfAttachment(attachment) && attachment.uploadId) {
+    if (attachment.uploadId) {
         return { ...attachment, id: attachment.uploadId, previewUrl: attachmentUrl(attachment.uploadId) };
     }
     return {

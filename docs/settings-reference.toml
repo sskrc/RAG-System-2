@@ -351,8 +351,8 @@
 ## 直接添付する画像の上限バイト数 (縮小したコピーの大きさ。元の画像はこの値と 64MB の大きい方まで読む)
 #AI_CHAT_DIRECT_IMAGE_MAX_BYTES = "20971520"
 
-## チャットに添付できる音声・動画 1 件の上限バイト数
-#AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES = "2147483648"
+## チャットに添付できるファイル 1 件の上限バイト数 (合計は AI_CHAT_FILES_MAX_BYTES_PER_USER まで)
+#AI_CHAT_ATTACHMENT_MAX_BYTES = "5368709120"
 
 ## 1 人の利用者がチャットに置けるファイル (添付・AI が作ったもの・送る前の録音) の合計の上限バイト数。超える添付と録音は断る。0 で検査しない
 #AI_CHAT_FILES_MAX_BYTES_PER_USER = "21474836480"

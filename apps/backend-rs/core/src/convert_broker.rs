@@ -48,7 +48,7 @@ use std::time::{Duration, Instant};
 
 /// The programs a run may start, by name, on the converters' `PATH`: what
 /// the index worker runs on a file.
-pub const PROGRAMS: &[&str] = &["ffmpeg", "ffprobe", "pdftotext", "soffice", "libreoffice"];
+pub const PROGRAMS: &[&str] = &["ffmpeg", "ffprobe", "pdftotext", "pdftoppm", "soffice", "libreoffice"];
 
 /// The number the first handed-over descriptor gets in the converter, and
 /// how many there may be: above every descriptor the broker holds when it

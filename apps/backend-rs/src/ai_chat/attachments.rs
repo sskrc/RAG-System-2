@@ -207,6 +207,58 @@ pub(super) async fn document_words(name: &str, bytes: Vec<u8>, max_chars: usize)
     })
 }
 
+/// The largest document whose words are read for the message or a read of
+/// it: past this, pdftotext and soffice would only run out their time on it,
+/// and the model is told to work on the file with its tools.
+pub(super) const DOCUMENT_WORDS_MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+/// [`document_words`] of the file at `path` (`size` bytes), read where it
+/// lies and never held whole (chat-attachments-documents-office-2026-11-29.md A2).
+pub(super) async fn document_words_at(name: &str, path: &Path, size: u64, max_chars: usize) -> Result<String, String> {
+    if size > DOCUMENT_WORDS_MAX_BYTES {
+        return Err(format!(
+            "{name} は大きいので ({size} bytes)、文字を取り出していません。中身は run_code (input_files) などの道具で読んでください。"
+        ));
+    }
+    let config = crate::common::document_text::DocumentTextConfig::from_env(super::CHAT_WORK_KIND);
+    let result = crate::common::document_text::extract_document_text_at_async(name.to_string(), path.to_path_buf(), config).await;
+    let words = trim_text(&result.text, max_chars);
+    if !words.is_empty() {
+        return Ok(words);
+    }
+    tracing::warn!(name, method = %result.method, warnings = %result.warnings.join("; "), "no words came out of a document of the chat");
+    Err(if result.retry {
+        format!("{name} から文字を取り出せませんでした。文書を読む仕組みが今は動いていません。")
+    } else {
+        format!("{name} から文字を取り出せませんでした。壊れているか、文字のない文書 (画像だけをスキャンした PDF など) かもしれません。")
+    })
+}
+
+/// The start of the text file at `path`, up to `max_chars`, read no further
+/// than that needs.
+async fn text_head_at(path: &Path, max_chars: usize) -> Option<String> {
+    use tokio::io::AsyncReadExt;
+    let file = fs::File::open(path).await.ok()?;
+    let mut bytes = Vec::new();
+    // Four bytes a character at most, in UTF-8.
+    file.take((max_chars as u64).saturating_mul(4)).read_to_end(&mut bytes).await.ok()?;
+    Some(text_from_bytes(&bytes, max_chars))
+}
+
+/// The words of a file sent ahead, for the message: a document's and the
+/// start of a text file's. A recording, a picture and any other file have
+/// none here (the router's tools read them).
+async fn staged_words(state: &ServerChat, uid: u32, upload_id: &str, max_chars: usize) -> Option<String> {
+    let staged = super::uploads::staged_upload(&state.app.storage, uid, upload_id)?;
+    match super::uploads::StagedKind::of(&staged.name, &staged.mime) {
+        super::uploads::StagedKind::Document => Some(
+            document_words_at(&staged.name, &staged.path, staged.size, max_chars / 2).await.unwrap_or_else(|told| told),
+        ),
+        super::uploads::StagedKind::Text => text_head_at(&staged.path, max_chars).await,
+        _ => None,
+    }
+}
+
 pub(super) async fn prepare_attachment_context(
     state: &ServerChat,
     uid: u32,
@@ -230,7 +282,10 @@ pub(super) async fn prepare_attachment_context(
     let mut live_taken = false;
     let mut camera = None;
     for (at, att) in request.attachments.iter().enumerate() {
-        if on_router.get(at).copied().unwrap_or(false) {
+        let staged = att.upload_id.as_deref().map(str::trim).filter(|id| !id.is_empty());
+        // A file sent ahead is the chat server's too (its tools take it), and
+        // a document's or a text file's words still go in the message.
+        if on_router.get(at).copied().unwrap_or(false) && staged.is_none() {
             continue;
         }
         if att.live {
@@ -239,65 +294,67 @@ pub(super) async fn prepare_attachment_context(
             }
             live_taken = true;
         }
-        // A recording the router did not take has no words to give.
-        if att.upload_id.as_deref().map(str::trim).is_some_and(|id| !id.is_empty()) {
-            continue;
-        }
         let name = att.name.trim();
         let mime = att.mime.trim();
         let declared_size = att.size;
-        if declared_size > DEFAULT_MAX_ATTACHMENT_BYTES {
+        let mut extracted = String::new();
+        if let Some(upload_id) = staged {
+            match staged_words(state, uid, upload_id, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS).await {
+                Some(words) => extracted = words,
+                None => continue,
+            }
+        } else if declared_size > DEFAULT_MAX_ATTACHMENT_BYTES {
             text_blocks.push(format!(
                 "添付ファイル: {name}\nこのファイルはサイズ上限を超えたため読み取りませんでした。"
             ));
             continue;
         }
 
-        let payload = att.content.as_deref().or(att.data.as_deref());
-        let Some(payload) = payload else { continue };
-
-        let mut extracted = String::new();
-        if let Some(content) = att.content.as_ref() {
-            extracted = trim_text(content, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS);
-        } else if let Some((decoded_mime, bytes)) = parse_data_url(payload) {
-            let mime_l = if !mime.is_empty() {
-                mime.to_ascii_lowercase()
-            } else {
-                decoded_mime.to_ascii_lowercase()
-            };
-            if att.live && bytes.len() > LIVE_FRAME_MAX_BYTES {
-                continue;
-            }
-            if is_image_attachment(att) {
-                if can_describe {
-                    // A converted copy, not the bytes sent (SC-25), described by a model
-                    // of the router's that takes images.
-                    let copy = super::image_copy::from_bytes(bytes, &mime_l).await;
-                    if let Ok(caption) = match copy {
-                        Ok(copy) => {
-                            let prompt = image_description_prompt(language, query_text);
-                            super::router_vision::describe(state, uid, &copy.bytes, copy.mime, &prompt, router_row).await
+        // What the request carries: its text, or its bytes as a data URL.
+        if staged.is_none() {
+            let Some(payload) = att.content.as_deref().or(att.data.as_deref()) else { continue };
+            if let Some(content) = att.content.as_ref() {
+                extracted = trim_text(content, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS);
+            } else if let Some((decoded_mime, bytes)) = parse_data_url(payload) {
+                let mime_l = if !mime.is_empty() {
+                    mime.to_ascii_lowercase()
+                } else {
+                    decoded_mime.to_ascii_lowercase()
+                };
+                if att.live && bytes.len() > LIVE_FRAME_MAX_BYTES {
+                    continue;
+                }
+                if is_image_attachment(att) {
+                    if can_describe {
+                        // A converted copy, not the bytes sent (SC-25), described by a model
+                        // of the router's that takes images.
+                        let copy = super::image_copy::from_bytes(bytes, &mime_l).await;
+                        if let Ok(caption) = match copy {
+                            Ok(copy) => {
+                                let prompt = image_description_prompt(language, query_text);
+                                super::router_vision::describe(state, uid, &copy.bytes, copy.mime, &prompt, router_row).await
+                            }
+                            Err(error) => Err(error),
+                        } {
+                            extracted = caption;
+                        } else {
+                            extracted = "画像を読み取れませんでした。".to_string();
                         }
-                        Err(error) => Err(error),
-                    } {
-                        extracted = caption;
                     } else {
                         extracted = "画像を読み取れませんでした。".to_string();
                     }
-                } else {
-                    extracted = "画像を読み取れませんでした。".to_string();
+                } else if is_document_attachment(att) {
+                    // Before the text arm: a document whose MIME type begins with
+                    // `text/` (an RTF) is still not text.
+                    extracted = document_words(name, bytes, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS / 2)
+                        .await
+                        .unwrap_or_else(|told| told);
+                } else if is_text_attachment(att) {
+                    extracted = text_from_bytes(&bytes, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS);
                 }
-            } else if is_document_attachment(att) {
-                // Before the text arm: a document whose MIME type begins with
-                // `text/` (an RTF) is still not text.
-                extracted = document_words(name, bytes, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS / 2)
-                    .await
-                    .unwrap_or_else(|told| told);
-            } else if is_text_attachment(att) {
-                extracted = text_from_bytes(&bytes, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS);
+            } else {
+                extracted = trim_text(payload, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS);
             }
-        } else {
-            extracted = trim_text(payload, DEFAULT_MAX_ATTACHMENT_TEXT_CHARS);
         }
 
         if extracted.is_empty() {
@@ -513,6 +570,45 @@ mod document_tests {
         let told = document_words("broken.docx", b"PK-not-a-zip SECRETBYTES".to_vec(), 1000).await.unwrap_err();
         assert!(told.contains("broken.docx") && told.contains("文字を取り出せませんでした"), "{told}");
         assert!(!told.contains("SECRETBYTES"), "{told}");
+    }
+
+    /// A document sent ahead gives its words from where it lies, whatever the
+    /// chat server was given: kept under its id (no extension), a docx and an
+    /// rtf read, a text file's start read, a file of no words gives none, and
+    /// one past the limit is told to be worked on with the tools
+    /// (chat-attachments-documents-office-2026-11-29.md A2).
+    #[tokio::test]
+    async fn a_document_sent_ahead_reaches_the_model_as_words() {
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let dir = pool.join("ai-chat-uploads/1000");
+        std::fs::create_dir_all(&dir).unwrap();
+        let stage = |id: &str, name: &str, mime: &str, bytes: &[u8]| {
+            std::fs::write(dir.join(id), bytes).unwrap();
+            let meta = json!({"name": name, "mime": mime, "size": bytes.len(), "uid": 1000, "created_at": 0});
+            std::fs::write(dir.join(format!("{id}.json")), meta.to_string()).unwrap();
+            ChatAttachment { kind: "document".into(), name: name.into(), mime: mime.into(), size: bytes.len(), upload_id: Some(id.into()), ..Default::default() }
+        };
+        let request = ChatRequest {
+            text: "読んで".to_string(),
+            attachments: vec![
+                stage("0000000000000000000000000000000a", "deck.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", &docx_saying("Slide words")),
+                stage("0000000000000000000000000000000b", "note.rtf", "text/rtf", br"{\rtf1\ansi Meeting notes\par}"),
+                stage("0000000000000000000000000000000c", "data.csv", "text/csv", b"name,price\napple,120\n"),
+                stage("0000000000000000000000000000000d", "tools.zip", "application/zip", b"PK SECRETBYTES"),
+            ],
+            ..Default::default()
+        };
+        // The chat server has every one of them: their words are still ours to give.
+        let on_server = vec![true; request.attachments.len()];
+        let context = prepare_attachment_context(&state, 1000, &request, None, "読んで", super::super::language::Language::Ja, &on_server).await;
+        for words in ["Slide words", "Meeting notes", "apple,120"] {
+            assert!(context.text.contains(words), "{words}: {}", context.text);
+        }
+        assert!(!context.text.contains("tools.zip") && !context.text.contains("SECRETBYTES"), "{}", context.text);
+        let path = dir.join("0000000000000000000000000000000a");
+        let told = document_words_at("deck.docx", &path, DOCUMENT_WORDS_MAX_BYTES + 1, 1000).await.unwrap_err();
+        assert!(told.contains("deck.docx") && told.contains("run_code"), "{told}");
+        let _ = std::fs::remove_dir_all(&pool);
     }
 
     /// An attachment that is a document gives the model its words (an RTF

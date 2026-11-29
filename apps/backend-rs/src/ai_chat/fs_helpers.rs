@@ -27,13 +27,15 @@ pub(super) fn read_text_file_blocking(path: &FsPath, max_chars: usize) -> Result
 }
 
 /// The words of a document of the storage or of a conversation (PDF, Office,
-/// OpenDocument, RTF), as the index reads them (`document_words`). Its bytes
-/// are not text, so a document that gives no words, or is past the read limit,
-/// is an error the same call will not get past (`Failure::Final`), never its
+/// OpenDocument, RTF), as the index reads them, read where the file lies and
+/// never held whole (`document_words_at`: a slide deck of gigabytes is a chat
+/// attachment now, chat-attachments-documents-office-2026-11-29.md). Its bytes
+/// are not text, so a document that gives no words, or is past the limit, is
+/// an error the same call will not get past (`Failure::Final`), never its
 /// bytes as text (ai-router-finishing-2026-11-01.md).
 pub(super) async fn read_document_words(name: &str, path: &FsPath, max_chars: usize) -> Result<String, ToolError> {
-    let bytes = rag_core::util::read_capped_path(path, read_tool_max_file_bytes()).await.map_err(ToolError::final_error)?;
-    super::attachments::document_words(name, bytes, max_chars).await.map_err(ToolError::final_error)
+    let size = tokio::fs::metadata(path).await.map_err(|error| ToolError::final_error(error.to_string()))?.len();
+    super::attachments::document_words_at(name, path, size, max_chars).await.map_err(ToolError::final_error)
 }
 
 pub(super) fn edit_tool_max_file_bytes() -> u64 {
@@ -1059,11 +1061,79 @@ pub(super) async fn analyze_image_at(
     })
 }
 
+/// The most pages one `open_original_file` shows a model.
+pub(super) const MAX_PAGES_SHOWN: usize = 6;
+
+/// Which pages `pages` asks for (`"3"`, `"3-6"`, `"3〜6"`; none: from the
+/// first), never more than [`MAX_PAGES_SHOWN`].
+pub(super) fn pages_asked(pages: Option<&str>) -> Result<(usize, usize), String> {
+    let Some(pages) = pages.map(str::trim).filter(|pages| !pages.is_empty()) else {
+        return Ok((1, MAX_PAGES_SHOWN));
+    };
+    let bad = || format!("pages は \"3\" か \"3-6\" の形で書いてください ({pages})");
+    let mut ends = pages.splitn(2, ['-', '〜', '~', '–']).map(|end| end.trim().parse::<usize>());
+    let first = ends.next().and_then(Result::ok).filter(|first| *first >= 1).ok_or_else(bad)?;
+    let last = match ends.next() {
+        Some(last) => last.ok().filter(|last| *last >= first).ok_or_else(bad)?,
+        None => first,
+    };
+    Ok((first, last.min(first + MAX_PAGES_SHOWN - 1)))
+}
+
+/// A document (PDF, Office, OpenDocument) as `open_original_file` shows it:
+/// its pages drawn as pictures, each with its words, when the turn's row
+/// takes images (chat-attachments-documents-office-2026-11-29.md B2); else,
+/// or when they cannot be drawn, its words.
+pub(super) async fn analyze_document_at(
+    state: &ServerChat,
+    name: &str,
+    path: &FsPath,
+    ext: &str,
+    pages: Option<&str>,
+    max_chars: usize,
+    row: Option<&str>,
+) -> Result<OriginalFileContent, ToolError> {
+    let words = || async { read_document_words(name, path, max_chars).await };
+    if !direct_image_input_enabled() || !super::router_vision::takes_images(state, row) || !crate::common::document_pages::can_draw(ext) {
+        return Ok(OriginalFileContent { text: words().await?, llm_images: Vec::new() });
+    }
+    let (first, last) = pages_asked(pages).map_err(ToolError::from)?;
+    let size = tokio::fs::metadata(path).await.map_err(|error| ToolError::final_error(error.to_string()))?.len();
+    if size > super::attachments::DOCUMENT_WORDS_MAX_BYTES {
+        return Ok(OriginalFileContent { text: words().await?, llm_images: Vec::new() });
+    }
+    let drawn = match crate::common::document_pages::draw_pages_async(path.to_path_buf(), ext.to_string(), first, last, super::image_copy::MAX_EDGE).await {
+        Ok(drawn) => drawn,
+        Err(why) if why.contains("頁はありません") => return Err(ToolError::from(why)),
+        Err(why) => {
+            tracing::warn!(name, %why, "the pages of a document could not be drawn");
+            let text = words().await?;
+            return Ok(OriginalFileContent { text: format!("(頁を画像にできませんでした: {why})\n\n{text}"), llm_images: Vec::new() });
+        }
+    };
+    let shown_first = drawn.pages.first().map_or(first, |page| page.number);
+    let shown_last = drawn.pages.last().map_or(last, |page| page.number);
+    let mut text = format!(
+        "{name} の {shown_first}〜{shown_last} 頁 (全 {total} 頁) を画像にして、この tool 結果に頁の順で添付しました。図・表・配置は画像で確かめてください。",
+        total = drawn.total,
+    );
+    if shown_last < drawn.total {
+        text.push_str(&format!(" 続きは pages に \"{}-{}\" のように渡すと見られます (1 回に {MAX_PAGES_SHOWN} 頁まで)。", shown_last + 1, (shown_last + MAX_PAGES_SHOWN).min(drawn.total)));
+    }
+    text.push_str("\n\n各頁の文字:");
+    let per_page = max_chars / drawn.pages.len().max(1);
+    for page in &drawn.pages {
+        text.push_str(&format!("\n--- {} 頁 ---\n{}", page.number, trim_text(&page.words, per_page)));
+    }
+    Ok(OriginalFileContent { text, llm_images: drawn.pages.iter().map(|page| BASE64_STANDARD.encode(&page.jpeg)).collect() })
+}
+
 pub(super) async fn analyze_original_file(
     state: &ServerChat,
     uid: u32,
     inode: &Inode,
     query: &str,
+    pages: Option<&str>,
     max_chars: usize,
     row: Option<&str>,
     language: super::language::Language,
@@ -1074,7 +1144,7 @@ pub(super) async fn analyze_original_file(
     let path = readable.path().to_path_buf();
     let ext = file_ext_lower(&inode.name);
     if is_document_extension(&ext) {
-        return Ok(OriginalFileContent { text: read_document_words(&inode.name, &path, max_chars).await?, llm_images: Vec::new() });
+        return analyze_document_at(state, &inode.name, &path, &ext, pages, max_chars, row).await;
     }
     if let Some(overview) = media_overview(state, inode, &path, &display_path_of(state, inode)).await
     {
@@ -1869,5 +1939,26 @@ mod line_rule_tests {
         let args = serde_json::json!({"content": "    indented\n\nlast\n"});
         assert_eq!(file_content_arg(&args), "    indented\n\nlast\n");
         assert_eq!(file_content_arg(&serde_json::json!({})), "");
+    }
+}
+
+#[cfg(test)]
+mod pages_asked_tests {
+    use super::*;
+
+    /// The pages a model asks for: one, a range (with the separators it writes),
+    /// from the first when none, never more than are shown at once, and a
+    /// request that is no page is told how to write one.
+    #[test]
+    fn the_pages_asked_for_are_read_and_held_to_what_is_shown() {
+        assert_eq!(pages_asked(None).unwrap(), (1, MAX_PAGES_SHOWN));
+        assert_eq!(pages_asked(Some(" ")).unwrap(), (1, MAX_PAGES_SHOWN));
+        assert_eq!(pages_asked(Some("4")).unwrap(), (4, 4));
+        assert_eq!(pages_asked(Some("3-6")).unwrap(), (3, 6));
+        assert_eq!(pages_asked(Some("3〜5")).unwrap(), (3, 5));
+        assert_eq!(pages_asked(Some("2-40")).unwrap(), (2, 1 + MAX_PAGES_SHOWN));
+        for bad in ["0", "6-3", "abc", "3-x"] {
+            assert!(pages_asked(Some(bad)).unwrap_err().contains("pages"), "{bad}");
+        }
     }
 }

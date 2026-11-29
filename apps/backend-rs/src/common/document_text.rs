@@ -101,9 +101,14 @@ const ZIP_XML_PART_MAX_BYTES: u64 = 32 * 1024 * 1024;
 const ZIP_XML_TOTAL_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult {
-    use std::io::Cursor;
+    zip_xml_text(std::io::Cursor::new(data), ext)
+}
+
+/// [`extract_zip_xml_text`] of a file read where it lies: only the parts read
+/// are decompressed, so a slide deck of gigabytes of pictures is not held.
+fn zip_xml_text<R: std::io::Read + std::io::Seek>(reader: R, ext: &str) -> DocumentTextResult {
     let mut warnings = Vec::new();
-    let mut archive = match crate::common::zip_open::open(Cursor::new(data)) {
+    let mut archive = match crate::common::zip_open::open(reader) {
         Ok(archive) => archive,
         Err(error) => {
             return DocumentTextResult {
@@ -411,6 +416,84 @@ pub fn extract_document_text(filename: &str, file_bytes: &[u8], config: &Documen
             ..Default::default()
         },
     }
+}
+
+/// The most of an RTF file read for its words: RTF is read whole, and is text.
+const RTF_AT_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// [`extract_document_text`] of the file at `path`, named `filename`, read
+/// where it lies and never held whole: pdftotext reads it as its stdin, the
+/// Office XML is read part by part, soffice gets a copy in its workspace.
+/// For a file of gigabytes (a chat attachment: chat-attachments-documents-office-2026-11-29.md).
+pub fn extract_document_text_at(filename: &str, path: &Path, config: &DocumentTextConfig) -> DocumentTextResult {
+    let ext = crate::common::media_types::extension_lower(filename).unwrap_or_default();
+    let failed = |method: &str, error: std::io::Error| DocumentTextResult {
+        method: method.to_string(),
+        warnings: vec![format!("failed to open the input: {error}")],
+        retry: true,
+        ..Default::default()
+    };
+    match ext.as_str() {
+        "pdf" => extract_pdf_text(path, config.pdf_to_text_timeout_seconds),
+        "docx" | "pptx" | "xlsx" | "odt" | "ods" | "odp" => match std::fs::File::open(path) {
+            Ok(file) => zip_xml_text(std::io::BufReader::new(file), &ext),
+            Err(error) => failed("zip_xml", error),
+        },
+        "rtf" => match std::fs::File::open(path) {
+            Ok(file) => {
+                let mut data = Vec::new();
+                match std::io::Read::read_to_end(&mut std::io::Read::take(file, RTF_AT_MAX_BYTES), &mut data) {
+                    Ok(_) => extract_rtf_text(&data, "text/rtf"),
+                    Err(error) => failed("rtf", error),
+                }
+            }
+            Err(error) => failed("rtf", error),
+        },
+        // soffice is told the type by the name of its copy: a file kept under
+        // an id, with no extension, is named first.
+        _ if is_document_extension(&ext) => {
+            if path.extension().and_then(|found| found.to_str()).is_some_and(|found| found.eq_ignore_ascii_case(&ext)) {
+                extract_with_soffice(path, config.soffice_timeout_seconds)
+            } else {
+                with_named_copy(config, &ext, path, |named| extract_with_soffice(named, config.soffice_timeout_seconds))
+            }
+        }
+        _ => DocumentTextResult {
+            text: String::new(),
+            method: "none".to_string(),
+            warnings: vec![format!("unsupported document extension: {ext}")],
+            ..Default::default()
+        },
+    }
+}
+
+/// A link (or a copy, across disks) of `path` named `input.<ext>` in a work
+/// directory, and `run` on it.
+fn with_named_copy(config: &DocumentTextConfig, ext: &str, path: &Path, run: impl FnOnce(&Path) -> DocumentTextResult) -> DocumentTextResult {
+    let workspace = temp_workspace(config.work_kind, "rag-soffice-src");
+    let named = workspace.path().join(format!("input.{ext}"));
+    let made = std::fs::hard_link(path, &named).or_else(|_| std::fs::copy(path, &named).map(|_| ()));
+    if let Err(error) = made {
+        return DocumentTextResult {
+            method: "workspace".to_string(),
+            warnings: vec![format!("failed to name the input: {error}")],
+            retry: true,
+            ..Default::default()
+        };
+    }
+    run(&named)
+}
+
+/// [`extract_document_text_at`] on a blocking thread.
+pub async fn extract_document_text_at_async(filename: String, path: std::path::PathBuf, config: DocumentTextConfig) -> DocumentTextResult {
+    tokio::task::spawn_blocking(move || extract_document_text_at(&filename, &path, &config))
+        .await
+        .unwrap_or_else(|error| DocumentTextResult {
+            method: "extraction".to_string(),
+            warnings: vec![format!("the extraction did not finish: {error}")],
+            retry: true,
+            ..Default::default()
+        })
 }
 
 /// [`extract_document_text`] on a blocking thread. A thread that did not

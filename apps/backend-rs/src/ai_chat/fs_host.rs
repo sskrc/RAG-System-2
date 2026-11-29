@@ -455,9 +455,10 @@ impl FsHost {
                 .ok_or_else(|| "target is required".to_string())?;
             let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
             let query = field_str(&call.arguments, "query").unwrap_or("");
+            let pages = field_str(&call.arguments, "pages");
             if let Some(id) = reference_id(target) {
                 let file = super::chat_files::resolve(state, uid, session, id)?;
-                let content = super::chat_files::open_original(state, uid, &file, query, max_chars, self.row.as_deref(), language).await?;
+                let content = super::chat_files::open_original(state, uid, &file, query, pages, max_chars, self.row.as_deref(), language).await?;
                 let mut result = ToolResult::ok(
                     &call.name,
                     &call.id,
@@ -472,7 +473,7 @@ impl FsHost {
                 return Err(directory_read_error(target).into());
             }
             let content =
-                analyze_original_file(state, uid, &inode, query, max_chars, self.row.as_deref(), language).await?;
+                analyze_original_file(state, uid, &inode, query, pages, max_chars, self.row.as_deref(), language).await?;
             let mut result = ToolResult::ok(
                 &call.name,
                 &call.id,

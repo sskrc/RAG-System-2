@@ -810,7 +810,8 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
     // which the model reads as where they begin: a message of nothing but
     // them is not labelled twice. What came with it (a document's words, the
     // folder open, the files before) keeps ours, after those lines.
-    let only_words = notes.is_empty() && failed_run_note.is_none() && on_server.iter().all(|sent| *sent);
+    // A document sent ahead is the chat server's too, and its words are ours to give.
+    let only_words = notes.is_empty() && failed_run_note.is_none() && on_server.iter().all(|sent| *sent) && attachment_context.text.trim().is_empty();
     if only_words {
         message = request_text.clone();
     } else if !notes.is_empty() {

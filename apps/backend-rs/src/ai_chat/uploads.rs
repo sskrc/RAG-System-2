@@ -1,17 +1,17 @@
-//! Audio / video uploaded ahead of the message that sends it
-//! (chat-media-input-2026-09-25.md 3-A, 3-C).
+//! Files uploaded ahead of the message that sends them
+//! (chat-media-input-2026-09-25.md 3-A, chat-attachments-documents-office-2026-11-29.md A1).
 //!
-//! Images and documents ride in the chat request as data URLs, capped at
-//! 12 MB. A phone video is ten times that, so media takes its own road: the
+//! Small text and small pictures ride in the chat request (as words and data
+//! URLs). Everything else -- a recording, a document of any size, a picture
+//! past the request's size, a file of any other kind -- takes this road: the
 //! composer streams the file here, gets an id back, and the chat request
 //! names the id. The file waits under the uploader's uid until the turn that
 //! sends it files it under the conversation, keeping the id -- the model is
 //! told `chat:<id>` before the message row exists.
 //!
-//! Transcription starts the moment the upload lands (the user asked for
-//! exactly that, and it is the rule for every derivative: made by the upload,
-//! never by a request for it). By the time the message is typed the words
-//! are usually ready.
+//! One file is held to `AI_CHAT_ATTACHMENT_MAX_BYTES` (5 GiB, as one file of
+//! the engine's store), and what a user holds in all to the chat files'
+//! limit per user: the user asked that a file be taken until that is reached.
 
 use super::*;
 use crate::common::media_probe::probe_media;
@@ -20,19 +20,62 @@ use axum::extract::Multipart;
 /// Staged uploads nobody sent are deleted after this long.
 const STAGED_TTL_SECONDS: i64 = 24 * 3600;
 
-/// How many recordings one user may have on their way at once. The composer
-/// sends them one by one as the user picks them, a few at a time is its use.
+/// How many files one user may have on their way at once. The composer
+/// sends them this many at a time, the rest after.
 const MAX_UPLOADS_AT_ONCE: usize = 3;
 
-/// How many recordings one user may have waiting to be sent: each is up to
-/// the size limit and stays a day.
-const MAX_STAGED_UPLOADS: usize = 24;
+/// How many files one user may have waiting to be sent: as many as one
+/// message carries (`attachments::MAX_ATTACHMENTS_PER_REQUEST`). Each is up
+/// to the size limit and stays a day.
+const MAX_STAGED_UPLOADS: usize = 32;
 
-fn max_upload_bytes() -> u64 {
-    crate::common::env::env_positive_u64(
-        "AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES",
-        2 * 1024 * 1024 * 1024,
-    )
+/// The most one file may be (`AI_CHAT_ATTACHMENT_MAX_BYTES`, 5 GiB).
+pub(super) fn max_upload_bytes() -> u64 {
+    crate::common::env::env_positive_u64("AI_CHAT_ATTACHMENT_MAX_BYTES", 5 * 1024 * 1024 * 1024)
+}
+
+/// What a file sent ahead is, as the turn treats it: a recording (read by
+/// the router's tools), a picture (shown to the model as a converted copy),
+/// a document (its words go in the message), text (its start goes in the
+/// message), or any other file (named to the model, for its tools).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StagedKind {
+    Media(MediaKind),
+    Image,
+    Document,
+    Text,
+    File,
+}
+
+impl StagedKind {
+    pub(super) fn of(name: &str, mime: &str) -> Self {
+        if let Some(kind) = media_kind_of(name, Some(mime)) {
+            return Self::Media(kind);
+        }
+        let ext = file_ext_lower(name);
+        let mime = mime.trim().to_ascii_lowercase();
+        if mime.starts_with("image/") || crate::common::media_types::ext_info(&ext).is_some_and(|row| row.kind == crate::common::media_types::Kind::Image) {
+            Self::Image
+        } else if crate::common::media_types::is_document_extension(&ext) {
+            Self::Document
+        } else if mime.starts_with("text/") || crate::common::media_types::is_text_extension(&ext) {
+            Self::Text
+        } else {
+            Self::File
+        }
+    }
+
+    /// The word the composer is told.
+    fn word(self) -> &'static str {
+        match self {
+            Self::Media(MediaKind::Audio) => "audio",
+            Self::Media(MediaKind::Video) => "video",
+            Self::Image => "image",
+            Self::Document => "document",
+            Self::Text => "text",
+            Self::File => "file",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -227,16 +270,23 @@ pub(super) async fn chat_files_held(state: &ServerChat, uid: u32, skip: Option<&
 /// the words as they are.
 fn too_many_at_once() -> String {
     format!(
-        "同時に送れる録音は {MAX_UPLOADS_AT_ONCE} 件までです。終わってからやり直してください / \
-         At most {MAX_UPLOADS_AT_ONCE} recordings can be sent at once; wait for one to finish"
+        "同時に送れるファイルは {MAX_UPLOADS_AT_ONCE} 件までです。終わってからやり直してください / \
+         At most {MAX_UPLOADS_AT_ONCE} files can be sent at once; wait for one to finish"
     )
 }
 
 fn too_many_waiting() -> String {
     format!(
-        "送信を待つ録音が {MAX_STAGED_UPLOADS} 件に達しています。送るか消してからやり直してください / \
-         {MAX_STAGED_UPLOADS} recordings are already waiting to be sent; send or remove some first"
+        "送信を待つファイルが {MAX_STAGED_UPLOADS} 件に達しています。送るか消してからやり直してください / \
+         {MAX_STAGED_UPLOADS} files are already waiting to be sent; send or remove some first"
     )
+}
+
+/// One file past the limit, in GiB when it is a whole number of them.
+fn too_large(limit: u64) -> String {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let shown = if limit % GIB == 0 { format!("{} GiB", limit / GIB) } else { format!("{limit} bytes") };
+    format!("添付できるファイルは 1 件 {shown} までです / A file can be at most {shown}")
 }
 
 pub(crate) fn chat_files_full() -> String {
@@ -255,8 +305,6 @@ pub(crate) enum UploadRefusal {
     /// No pool to put it in.
     Unavailable(String),
     BadRequest(String),
-    /// Not an audio or video file.
-    NotMedia(String),
     TooLarge(String),
     /// The pool is at its free-space floor (SE-58).
     StorageFull(crate::common::disk_floor::StorageFull),
@@ -298,16 +346,14 @@ pub(crate) async fn receive_upload(
             .file_name()
             .map(|name| name.trim().to_string())
             .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| "media".to_string());
+            .unwrap_or_else(|| "file".to_string());
         let mime = field
             .content_type()
             .map(str::to_string)
             .filter(|mime| !mime.is_empty() && mime != "application/octet-stream")
             .or_else(|| crate::common::media_types::content_type_for_name_opt(&name))
             .unwrap_or_else(|| "application/octet-stream".to_string());
-        let Some(kind) = media_kind_of(&name, Some(&mime)) else {
-            return Err(UploadRefusal::NotMedia(format!("{name} は音声・動画ファイルではありません")));
-        };
+        let kind = StagedKind::of(&name, &mime);
         let id = Uuid::new_v4().simple().to_string();
         // Removed however the upload ends — a dropped connection drops this
         // future, and the `.part` used to stay (PA-199).
@@ -346,7 +392,7 @@ pub(crate) async fn receive_upload(
             size += chunk.len() as u64;
             if size > limit {
                 drop(file);
-                return Err(UploadRefusal::TooLarge(format!("添付できる音声・動画は {} バイトまでです", limit)));
+                return Err(UploadRefusal::TooLarge(too_large(limit)));
             }
             if size > room {
                 drop(file);
@@ -386,13 +432,17 @@ pub(crate) async fn receive_upload(
             .await
             .map_err(|error| UploadRefusal::Internal(error.to_string()))?;
 
-        let probe = probe_media(&path).await;
+        // Only a recording has a length to tell.
+        let probe = match kind {
+            StagedKind::Media(_) => probe_media(&path).await,
+            _ => None,
+        };
         return Ok(json!({
             "upload_id": id,
             "name": name,
             "mime": mime,
             "size": size,
-            "kind": match kind { MediaKind::Audio => "audio", MediaKind::Video => "video" },
+            "kind": kind.word(),
             "duration": probe.as_ref().and_then(|probe| probe.duration),
             "has_video": probe.as_ref().map(|probe| probe.has_video()),
         }));
@@ -447,7 +497,9 @@ pub(super) async fn file_staged_upload(
         as_id,
         message_id,
         position,
-        "document",
+        // The column knows three kinds: a recording is a `document` with its
+        // own MIME type, as is any file that is not a picture.
+        if StagedKind::of(&staged.name, &staged.mime) == StagedKind::Image { "image" } else { "document" },
         &staged.name,
         &staged.mime,
         staged.size as i64,
@@ -493,8 +545,12 @@ mod tests {
         uid: u32,
         size: usize,
     ) -> Result<Value, UploadRefusal> {
+        upload_named(state, uid, "a.mp3", "audio/mpeg", size).await
+    }
+
+    async fn upload_named(state: &ServerChat, uid: u32, name: &str, mime: &str, size: usize) -> Result<Value, UploadRefusal> {
         use axum::extract::FromRequest;
-        let mut body = b"--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\n".to_vec();
+        let mut body = format!("--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: {mime}\r\n\r\n").into_bytes();
         body.extend(std::iter::repeat_n(0u8, size));
         body.extend_from_slice(b"\r\n--b--\r\n");
         let request = axum::http::Request::post("/")
@@ -503,6 +559,31 @@ mod tests {
             .unwrap();
         let multipart = Multipart::from_request(request, &()).await.unwrap();
         receive_upload(state.clone(), uid, multipart).await
+    }
+
+    /// Any file is taken ahead of its message, not only a recording, and the
+    /// composer is told what it is (chat-attachments-documents-office-2026-11-29.md A1).
+    #[tokio::test]
+    async fn a_file_of_any_kind_is_taken_and_said_what_it_is() {
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        for (name, mime, kind) in [
+            ("a.pdf", "application/pdf", "document"),
+            ("deck.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "document"),
+            ("big.png", "image/png", "image"),
+            ("data.csv", "text/csv", "text"),
+            ("tools.zip", "application/zip", "file"),
+            ("noname", "application/octet-stream", "file"),
+            ("a.mp3", "audio/mpeg", "audio"),
+        ] {
+            let taken = upload_named(&state, 1000, name, mime, 64).await.unwrap_or_else(|refusal| panic!("{name}: {refusal:?}"));
+            assert_eq!(taken["kind"], kind, "{name}");
+            assert_eq!(taken["size"], 64, "{name}");
+            if kind != "audio" {
+                assert!(taken["duration"].is_null(), "only a recording is probed: {name}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&pool);
     }
 
     /// SE-58: the chat's media upload keeps the free-space floor the other
