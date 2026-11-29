@@ -154,6 +154,22 @@ Collabora は Docker で `127.0.0.1:9980` にプレーン HTTP で起動し、�
 - 公開サイトの Caddy が coolwsd へ通すのはアプリが使う入口だけです (許可表 `CADDY_COLLABORA_ALLOWED`)。coolwsd の側でも、文書を直に受ける REST (`convert-to`・`get-thumbnail` など) の送信元 `net.post_allow` をループバックだけにしています (`collabora_extra_params`)。Caddy と docker を通った要求は docker のゲートウェイから来て、既定の許可 (192.168/16・172.16/12・10/8) に入ってしまうためです。アプリはこの REST を呼びません。`COLLABORA_IMAGE` を上げたら、`coolwsd.xml` の `net.post_allow` の件数を確かめます
 - coolwsd の `net.lok_allow` (文書の中身がエンジンに出させる取得の宛先。リンク画像・外部セル参照・`WEBSERVICE`) は、イメージの既定だとプライベート範囲とループバックが入っていて、Collabora のコンテナから見た docker のゲートウェイ・LXD コンテナのほかのアドレス・LAN に届きます。`collabora_extra_params` が全部を何にも一致しない値 (`a^`) にして、取得先を WOPI ホストだけにします。`net.post_allow` の host も取得先に加わる属性 (`allow="true"`) なので `false` にします。実効値は coolwsd の起動ログの `Adding trusted LOK_ALLOW host` で読めます。あわせて Collabora の docker ネットワーク (`ragstack_office`。セットアップが作ります) の出口は、ループバックのガード (`static.nft` の `rag_office_guard` 表) が、新しい接続をアプリのポート (`FS_WOPI_CALLBACK_URL` のポート) だけ通します。docker の NAT の先 (LXD ブリッジ・LAN・外) へは出られません。WOPI ホストが別の機械なら、セットアップが引いた IPv4 アドレス 1 つを compose の `extra_hosts` に名前つきで入れ (docker の名前解決は、絞ったネットワークの側から外へ問い合わせるので使えません)、同じアドレスの同じポートだけ forward を通します。compose のあとに表を書くとき (`write_loopback_guard require`) にブリッジが引けなければ、表が `static.nft` から黙って消えないよう、セットアップを止めます
 
+### Collabora の AI アシスタント
+
+Collabora 26.04 には、文書の横の欄で話し、文書を読んで直す AI アシスタントが入っています
+(会話のループと道具の承認は coolwsd の中)。このサーバーは、その問い合わせ先 (OpenAI 互換の口) になり、AI-Router に中継します
+(方針は `chat-attachments-documents-office-2026-11-29.md`)。
+
+- coolwsd の `ai.api_url` は `FS_WOPI_CALLBACK_URL` の `/api/wopi/ai` (Collabora のネットワークが届く唯一の宛先)。
+  `ai.api_key` はセットアップが作る `AI_OFFICE_KEY`。`ai.allow_user_settings=false` で、利用者は宛先も鍵も変えられません。
+  セットアップの `collabora_extra_params` が書きます。`AI_OFFICE_ENABLED=false` なら何も書きません。
+- 口 (`api/office_ai.rs`) は鍵を確かめ、AI-Router の `/v1/chat/completions` (画像は `/v1/images/generations`) に、
+  このサーバーの AI-Router のトークンで中継します。答えるモデルは `AI_OFFICE_MODEL` (空ならチャットの既定、道具を呼べないなら道具を呼べる行)。
+  文書を直すには、道具を呼べるモデルが要ります。
+- AI-Router には、利用者ではなく `rag-office-assistant` として伝わります。coolwsd 26.04 は利用者ごとの鍵を、
+  利用者の設定の置き場 (WOPI の UserSettings) からしか読みません (CheckFileInfo の `UserPrivateInfo` の鍵は、そこへ移されるだけ)。
+  このサーバーはその置き場を持たないため、利用者ごとに分けられません。
+
 ## 起動時ベンチマーク
 
 起動時に各コンポーネントの性能を自動計測し、ダッシュボードに表示します ([benchmarks/](../benchmarks/) のサンプルメディアを使用)。

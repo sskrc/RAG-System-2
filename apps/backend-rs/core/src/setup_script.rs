@@ -1104,6 +1104,33 @@ stop_sandbox_broker() {{ echo "stop-broker $STATE" >>"{d}/calls"; }}"#
         String::from_utf8(output.stdout).unwrap()
     }
 
+    /// Collabora's AI assistant asks this server, at the WOPI host's address
+    /// (the one its network reaches), with this server's key, and a user cannot
+    /// point it elsewhere; with the assistant off, no WOPI host or no key, coolwsd
+    /// gets nothing of it
+    /// (chat-attachments-documents-office-2026-11-29.md D2).
+    #[test]
+    fn collabora_ai_asks_this_server_only() {
+        let run = |prelude: &str| run_setup_functions(&["collabora_extra_params"], prelude, "collabora_extra_params");
+        let (ok, params, err) = run("FS_WOPI_CALLBACK_URL=http://host.docker.internal:28080/ AI_OFFICE_KEY=k3y-of-the-office-assistant");
+        assert!(ok, "{err}");
+        for word in [
+            "--o:ai.enabled=true",
+            "--o:ai.allow_user_settings=false",
+            "--o:ai.api_url=http://host.docker.internal:28080/api/wopi/ai",
+            "--o:ai.image_api_url=http://host.docker.internal:28080/api/wopi/ai",
+            "--o:ai.api_key=k3y-of-the-office-assistant",
+        ] {
+            assert!(params.split_whitespace().any(|w| w == word), "{word}: {params}");
+        }
+        // Off, no WOPI host, or no key: coolwsd is told nothing of the assistant.
+        for prelude in ["FS_WOPI_CALLBACK_URL=http://host.docker.internal:28080 AI_OFFICE_KEY=k3y AI_OFFICE_ENABLED=false", "AI_OFFICE_KEY=k3y", "FS_WOPI_CALLBACK_URL=http://host.docker.internal:28080"] {
+            let (ok, params, err) = run(prelude);
+            assert!(ok, "{err}");
+            assert!(!params.contains("--o:ai."), "{prelude}: {params}");
+        }
+    }
+
     /// What a document can make the Office engine fetch is closed too
     /// (security-review-2026-10-12.md SE-53). coolwsd's `net.lok_allow` is the
     /// list of hosts a file's own content (a linked image, an external cell

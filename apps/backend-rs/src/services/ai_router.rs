@@ -87,6 +87,12 @@ impl EndUser {
         &self.0
     }
 
+    /// The headers that name the user to AI-Router (`X-AI-End-User`), for a call made
+    /// without the typed client (the office assistant's: `api::office_ai`).
+    pub(crate) fn headers(&self) -> reqwest::header::HeaderMap {
+        self.header()
+    }
+
     fn header(&self) -> reqwest::header::HeaderMap {
         let mut headers = reqwest::header::HeaderMap::new();
         // The name is visible ASCII, which a header value takes: a name that cannot be one is not sent.

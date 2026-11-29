@@ -50,6 +50,17 @@ collabora_extra_params() {
     fi
     params+=" --o:net.lok_allow.host[${i}]=a^"
   done
+  # Collabora's AI assistant, answered by this server (api/office_ai.rs,
+  # chat-attachments-documents-office-2026-11-29.md D2): at the one address its network
+  # reaches (the WOPI host), with this server's key for it (AI_OFFICE_KEY, the compose is
+  # root's alone). A user may not point it anywhere else (allow_user_settings), so a
+  # document's reader cannot make coolwsd ask a host of their choosing. ai.model is
+  # only the name the panel shows: the server chooses the row.
+  if [[ "${AI_OFFICE_ENABLED:-true}" == true && -n "${FS_WOPI_CALLBACK_URL:-}" && -n "${AI_OFFICE_KEY:-}" ]]; then
+    local ai="${FS_WOPI_CALLBACK_URL%/}/api/wopi/ai"
+    params+=" --o:ai.enabled=true --o:ai.allow_user_settings=false --o:ai.api_url=${ai} --o:ai.image_api_url=${ai}"
+    params+=" --o:ai.api_key=${AI_OFFICE_KEY} --o:ai.image_api_key=${AI_OFFICE_KEY} --o:ai.model=AI-Router"
+  fi
   printf '%s\n' "$params"
 }
 
@@ -61,7 +72,7 @@ SUPPORT_COMPOSE=/etc/rag-system/support-services/docker-compose.yml
 
 write_support_compose() {
   local secret
-  for secret in QDRANT_API_KEY AUTHENTIK_PG_PASS AUTHENTIK_SECRET_KEY AUTHENTIK_BOOTSTRAP_USERNAME AUTHENTIK_BOOTSTRAP_EMAIL AUTHENTIK_BOOTSTRAP_PASSWORD; do
+  for secret in QDRANT_API_KEY AI_OFFICE_KEY AUTHENTIK_PG_PASS AUTHENTIK_SECRET_KEY AUTHENTIK_BOOTSTRAP_USERNAME AUTHENTIK_BOOTSTRAP_EMAIL AUTHENTIK_BOOTSTRAP_PASSWORD; do
     [[ "${!secret:-}" != *$'\n'* && "${!secret:-}" != *$'\r'* ]] || die "${secret} に改行は使えません"
   done
   log "Writing support-services Docker Compose"

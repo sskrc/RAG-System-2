@@ -720,6 +720,13 @@ settings! {
     /// to be sent (security-leftovers-fixes-2026-10-30.md 46b). 0 turns the
     /// limit off.
     ai_chat_files_max_bytes_per_user: u64 = 20 * 1024 * 1024 * 1024, env("AI_CHAT_FILES_MAX_BYTES_PER_USER"), [];
+    /// Whether Collabora's AI assistant is answered by AI-Router, as the user who
+    /// opened the document (chat-attachments-documents-office-2026-11-29.md D2). The
+    /// office server's own switch (`ai.enabled`) is written by the setup from the same name.
+    ai_office_enabled: bool = true, env("AI_OFFICE_ENABLED"), [];
+    /// The row Collabora's assistant is answered by. Empty: the chat's own when it is
+    /// not known not to call tools, else a row that says it calls them.
+    ai_office_model: String = String::new(), env("AI_OFFICE_MODEL"), [];
     /// How many chat turns run at once, in all (ai-router-2026-11-01.md A3):
     /// a turn started past it is refused with `chat_busy`. A turn is the
     /// whole of an answer, including a conversation's own turns and a

@@ -178,11 +178,11 @@ pub fn model_report(run: &SandboxRun, input_notes: &[String], figures_shown: boo
         // answer "as you can see in the chart above" about nothing.
         // A file that is not a picture (a deck, a sheet, a PDF) is the
         // conversation's too: a model that does not know it hands it again
-        // with present_files, by a path no folder has
+        // with another tool, by a path no folder has
         // (chat-attachments-documents-office-2026-11-29.md B4).
         let shown = match (figures_shown, files_kept) {
-            (true, _) => " (画像はそのままユーザーの画面に出ています。ほかのファイルも会話のファイルとして画面に出ます。present_files は要りません)",
-            (false, true) => " (会話のファイルとして利用者の画面に出ます。present_files は要りません)",
+            (true, _) => " (画像はそのままユーザーの画面に出ています。ほかのファイルも会話のファイルとして画面に出ます。ほかの道具でもう一度渡す必要はありません)",
+            (false, true) => " (会話のファイルとして利用者の画面に出ます。ほかの道具でもう一度渡す必要はありません)",
             (false, false) => "",
         };
         lines.push(format!("作業ディレクトリに残ったファイル: {names}{shown}"));

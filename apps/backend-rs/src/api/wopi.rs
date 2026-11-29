@@ -738,7 +738,8 @@ mod tests {
 /// the ones that do, and each gives what any visitor gets: the shell's public
 /// settings, the branding images, the pages an owner published, the login
 /// redirect, the callbacks that need a secret of the flow, the shares (their
-/// own token), the WOPI calls (the access token) and Collabora's own files.
+/// own token), the WOPI calls (the access token), Collabora's AI assistant
+/// (a POST with this server's key for it, `office_ai`: a GET is refused) and Collabora's own files.
 /// Everything else sits under the user, worker and WebDAV routers, which
 /// refuse a request with no credential (and, with authentication off, one
 /// under a name that is not the site's: `host_is_this_site`). A route added
@@ -791,6 +792,8 @@ mod unauthenticated_routes_tests {
                 "/api/auth/frontchannel-logout",
                 "/api/wopi/files/:uuid/contents",
                 "/api/wopi/files/:uuid",
+                "/api/wopi/ai/v1/chat/completions",
+                "/api/wopi/ai/v1/images/generations",
                 "/browser/dist/cool.html",
                 "/api/v1/public/wopi/src/:identifier",
                 "/api/v1/public/shares/:token/wopi-token",

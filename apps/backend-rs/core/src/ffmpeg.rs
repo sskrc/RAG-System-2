@@ -462,6 +462,8 @@ mod tests {
         const OTHER_TOOLS: &[(&str, &str)] = &[
             ("src/common/thumbnail.rs", "JxrDecApp"),
             ("src/services/user_jobs/upscale.rs", "realesrgan-ncnn-vulkan"),
+            // `env -i`: the browser's environment, emptied (browser-server-chromium-2026-11-29.md).
+            ("src/services/browser/launch.rs", "env"),
         ];
         let mut found = Vec::new();
         for (rel, path) in rust_sources() {

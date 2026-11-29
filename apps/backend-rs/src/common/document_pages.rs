@@ -190,7 +190,6 @@ mod tests {
     #[test]
     fn a_pdfs_pages_come_out_as_pictures_with_their_words() {
         if !crate::common::converter::can_start() || which("pdftoppm").is_none() || which("pdftotext").is_none() {
-            eprintln!("skipped: no converter or no poppler here");
             return;
         }
         let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "pages").unwrap();
@@ -210,7 +209,6 @@ mod tests {
     #[test]
     fn an_office_documents_pages_come_out_through_a_pdf() {
         if !crate::common::converter::can_start() || which("soffice").is_none() || which("pdftoppm").is_none() {
-            eprintln!("skipped: no converter or no soffice here");
             return;
         }
         let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "pages").unwrap();

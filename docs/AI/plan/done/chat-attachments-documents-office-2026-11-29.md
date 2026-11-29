@@ -1,6 +1,6 @@
 # 添付は 5 GiB まで・文書を見る/作る・デザインの書き出し・Collabora の AI (2026-11-29)
 
-調査: `chat-attachments-documents-office-2026-11-29.md` (research/open)。
+調査: `chat-attachments-documents-office-2026-11-29.md` (research)。記録: 同じ名前の prs。
 
 ## 方針
 
@@ -54,10 +54,13 @@
 
 - Collabora 26.04 に組み込まれている AI のアシスタント (横の欄・文書を読んで直す道具・承認) を使う。自分で作り直さない。
 - まず dev で試す: coolwsd の `ai.api_url` を記録するだけの口に向け、何が届くかを見る (認証・ストリーム・道具・利用者)。
-- そのうえで、RAG-System に OpenAI 互換の口を置き、利用者として AI-Router へ中継する。
-  - AI-Router のトークンを `coolwsd.xml` に書かない。
+- RAG-System に OpenAI 互換の口 (`/api/wopi/ai/v1/chat/completions`・`/v1/images/generations`) を置き、AI-Router へ中継する。
+  - Collabora のネットワークが届くのは WOPI ホスト (28080) だけなので、`/api/wopi/` の下に置く。
+  - 鍵はセットアップが作る `AI_OFFICE_KEY` 1 つ (coolwsd の `ai.api_key` と backend.env)。AI-Router のトークンを `coolwsd.xml` に書かない。
   - `allow_user_settings` は false にする (利用者が勝手な宛先を向けられないように)。
-  - モデルは道具を呼べる行にする。
+  - モデルは道具を呼べる行にする (`AI_OFFICE_MODEL`、空ならチャットの既定か道具を呼べる行)。
+  - 利用者ごとに分けるのは行わない (2026-11-29)。coolwsd は利用者の鍵を利用者の設定の置き場 (WOPI の UserSettings) からしか読まず、
+    CheckFileInfo の `UserPrivateInfo` に入れた鍵は dev で届かなかった。AI-Router には `rag-office-assistant` として伝わる。
 - この段は A〜C を止めない。
 
 ## 進捗
@@ -76,6 +79,6 @@
 | C1 | サーバーの書き出し (PDF・PNG・PPTX・DOCX) と画面の口 | ✅ 2026-11-29 |
 | C2 | 画面の書き出しの欄 (モデルの道具は作らない: 上の理由) | ✅ 2026-11-29 |
 | C3 | dev で確かめる: スライドのデザインを 4 形式で書き出し、開いて見る | ✅ 2026-11-29。3 枚のスライドが PDF 3 頁・PNG 3 枚の zip・PPTX 3 枚 (LibreOffice で描け、python-pptx で読める)・DOCX (文字を直せる。背景の色は落ちる)。画面の欄から PPTX を保存できた |
-| D1 | dev で coolwsd の AI を記録の口に向け、届くものを書き留める | ⬜ |
-| D2 | RAG-System の中継の口・setup の `coolwsd.xml`・Caddy | ⬜ |
-| D3 | dev で確かめる: 表計算・スライドで AI の欄から直してもらう | ⬜ |
+| D1 | dev で coolwsd の AI を記録の口に向け、届くものを書き留める | ✅ 2026-11-29。調査の文書の「Collabora の AI を dev で試した結果」 |
+| D2 | RAG-System の中継の口・setup の coolwsd の `ai.*` (Caddy は `/api/wopi` のまま通る) | ✅ 2026-11-29 |
+| D3 | dev で確かめる: AI の欄から読んで答える・直してもらう | ✅ 2026-11-29。スライド 11 枚を日本語の 1 文に要約した (読む道具は承認のあと)。書き込める試験用の pptx で 3 枚目の本文を書き換え、WOPI で保存された (表計算では試していない) |

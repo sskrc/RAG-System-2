@@ -1,6 +1,6 @@
 # チャットの添付の上限・文書の扱い・デザインの書き出し・Collabora の AI (2026-11-29)
 
-方針: `chat-attachments-documents-office-2026-11-29.md` (plan)。
+方針と記録: `chat-attachments-documents-office-2026-11-29.md` (plan・prs)。
 
 利用者の依頼 (2026-11-29):
 
@@ -82,3 +82,24 @@
   - 公式の文書 (sdk.collaboraonline.com) は bot よけで読めなかった。
 - 画面の iframe から送れる PostMessage (同じ像の `bundle.js`): `Send_UNO_Command`・`CallPythonScript`・
   `Action_Save`・`Action_SaveAs`・`Action_Export`・`Get_Export_Formats` ほか。
+
+## Collabora の AI を dev で試した結果 (2026-11-29、D1)
+
+- 試し方: Collabora のコンテナのネットワークの中に、届いたものを記録する口 (127.0.0.1:9999) を置き、
+  `--o:ai.enabled=true --o:ai.allow_user_settings=false --o:ai.api_url=http://127.0.0.1:9999` で coolwsd を起こし直した。
+  文書を開き、AI の欄から質問を送った。
+- coolwsd が送ってくるもの:
+  - `POST {api_url}/v1/chat/completions`。ストリームなし。`model`・`temperature` 0.1・`tool_choice` auto・`messages`・`tools`。
+  - 道具: `generate_image`・`extract_document_structure`・`transform_document_structure`・`propose_outline`・`extract_link_targets`。
+  - 鍵は設定の `ai.api_key` 1 つ (`Authorization: Bearer`)。利用者の名や文書の名は入らない。User-Agent は `COOLWSD HTTP Agent 26.04.4.1`。
+  - 道具を呼ぶ前に、画面に承認を求める (`aichatapproval`)。
+- Collabora のネットワークからは AI-Router に届かない (`rag_office_guard` が新しい接続を 28080 だけ通す)。
+  届くのは `host.docker.internal:28080` (Caddy) だけなので、問い合わせ先はこのサーバーの `/api/wopi/` の下に置くしかない。
+- CheckFileInfo の `UserPrivateInfo.aiProviderAPIKey` に利用者ごとの鍵を入れても使われなかった
+  (`allow_user_settings` が true でも false でも、口には鍵が届かなかった)。coolwsd の中の文言は
+  `Migrating field [...] from user private info` で、利用者の設定の置き場へ移すだけと読める。
+- このサーバーの口とサーバーの鍵 1 つで試すと、Qwen (AI-Router) が文書を読む道具を呼び、承認のあと、11 枚のスライドを日本語の 1 文に要約した。
+  書き込める試験用の pptx では、3 枚目の本文の書き換えを頼むと、承認 2 回 (読む・書き換える) で書き換わり、WOPI で保存された。
+- dev の Qwen (`qwen3.8-27b`) は文脈が 16,384 トークン。頁の画像を何枚も見たターンや、デザインの HTML を書くターンは超えることがあり、
+  AI-Router は llama の 400 (`exceeds the available context size`) を 502 `upstream_error` にして返す。
+  前の会話で原因の分からなかった 502 も、これだった。

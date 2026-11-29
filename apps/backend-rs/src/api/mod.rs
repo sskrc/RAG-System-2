@@ -69,6 +69,7 @@ pub mod upload;
 pub mod util;
 pub mod webdav;
 pub mod webdav_login;
+pub mod office_ai;
 pub mod wopi;
 
 /// The API's state: the shared handles (`AppContext`, which it derefs to)
@@ -881,6 +882,16 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             get(wopi::get_file).post(wopi::put_file),
         )
         .route("/api/wopi/files/:uuid", get(wopi::check_file_info))
+        // Collabora's AI assistant, answered by AI-Router as the user whose key it
+        // carries (chat-attachments-documents-office-2026-11-29.md D2).
+        .route(
+            "/api/wopi/ai/v1/chat/completions",
+            post(office_ai::chat_completions).layer(DefaultBodyLimit::max(office_ai::BODY_MAX_BYTES)),
+        )
+        .route(
+            "/api/wopi/ai/v1/images/generations",
+            post(office_ai::image_generations).layer(DefaultBodyLimit::max(office_ai::BODY_MAX_BYTES)),
+        )
         .route(
             "/browser/dist/cool.html",
             any(collabora::proxy_collabora_cool_html).layer(DefaultBodyLimit::max(BODY_LIMIT_PUBLIC)),

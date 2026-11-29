@@ -347,7 +347,6 @@ mod tests {
     #[test]
     fn a_designs_html_becomes_a_docx() {
         if !crate::common::converter::can_start() || !crate::common::converter::installed("soffice") {
-            eprintln!("skipped: no converter or no soffice here");
             return;
         }
         let docx = docx_of("<!doctype html><html><body><h1>見出し</h1><p>Hello docx export</p></body></html>").unwrap();
