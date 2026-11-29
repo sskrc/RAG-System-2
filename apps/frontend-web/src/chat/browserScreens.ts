@@ -35,10 +35,11 @@ const pushTraceScreens = (
     out: BrowserScreenEntry[],
     trace: ToolTraceItem,
     prefix: string,
+    asked: Map<string, string>,
 ) => {
     if (trace.children?.length) {
         trace.children.forEach((child, childIndex) => {
-            pushTraceScreens(out, child, `${prefix}:${childIndex}`);
+            pushTraceScreens(out, child, `${prefix}:${childIndex}`, asked);
         });
     }
     const screen = browserScreenOfTrace(trace);
@@ -49,16 +50,25 @@ const pushTraceScreens = (
         url: screen.url,
         title: screen.title,
         screenshot_id: screen.screenshot_id,
-        detail: nonEmptyStr(trace.detail),
+        detail: nonEmptyStr(trace.detail) ?? (trace.call_id ? asked.get(trace.call_id) : undefined),
     });
 };
 
 /** Collects all browser screen snapshots across a conversation's messages in chronological order. */
 export const collectBrowserScreens = (messages: Message[]): BrowserScreenEntry[] => {
     const out: BrowserScreenEntry[] = [];
+    // What each call was asked: the words of its start, which the result does not repeat.
+    const asked = new Map<string, string>();
+    const noteAsked = (trace: ToolTraceItem) => {
+        trace.children?.forEach(noteAsked);
+        const detail = nonEmptyStr(trace.detail);
+        // A call asked nothing (`{}`) says nothing in the record.
+        if (trace.type === 'tool_start' && trace.call_id && detail && detail.trim() !== '{}') asked.set(trace.call_id, detail);
+    };
+    messages.forEach((message) => message.toolTrace?.forEach(noteAsked));
     messages.forEach((message, msgIndex) => {
         message.toolTrace?.forEach((trace, traceIndex) => {
-            pushTraceScreens(out, trace, `${msgIndex}:${traceIndex}`);
+            pushTraceScreens(out, trace, `${msgIndex}:${traceIndex}`, asked);
         });
     });
     return out;

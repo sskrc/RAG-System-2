@@ -175,11 +175,19 @@ describe('BrowserScreenCard & BrowserPanel', () => {
         expect(host.querySelector('ol'), 'back to the screen').toBeNull();
     });
 
-    it('carries what a step was asked into the record', () => {
+    it('carries what a step was asked into the record, from its result or its start', () => {
         const messages: Message[] = [
             { role: 'assistant', content: '', toolTrace: [{ type: 'tool_result', tool: 'browser_click', call_id: 'c1', detail: 'e5', browser_screen: { url: 'https://a.test', screenshot_id: 'f1' } }] },
+            {
+                role: 'assistant',
+                content: '',
+                toolTrace: [
+                    { type: 'tool_start', tool: 'browser_navigate', call_id: 'c2', detail: 'https://b.test' },
+                    { type: 'tool_result', tool: 'browser_navigate', call_id: 'c2', browser_screen: { url: 'https://b.test', screenshot_id: 'f2' } },
+                ],
+            },
         ];
-        expect(collectBrowserScreens(messages)[0].detail).toBe('e5');
+        expect(collectBrowserScreens(messages).map((screen) => screen.detail)).toEqual(['e5', 'https://b.test']);
     });
 });
 

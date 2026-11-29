@@ -680,7 +680,8 @@ impl OurHost {
                 BrowserTool::Console => tab.console(arg.get("clear").and_then(Value::as_bool).unwrap_or(false)).await?,
                 BrowserTool::Network => tab.network(arg.get("failedOnly").and_then(Value::as_bool).unwrap_or(false)).await?,
                 BrowserTool::Evaluate => tab.evaluate_expression(text_of(&arg, "expression")).await?,
-                BrowserTool::Screenshot => Value::Null,
+                // The page the picture is of: its address and title go with the panel's screen.
+                BrowserTool::Screenshot => tab.fresh_page().await,
                 BrowserTool::Pdf => {
                     pdf = Some(tab.pdf().await?);
                     let page = tab.fresh_page().await;
@@ -1043,6 +1044,9 @@ impl OurHost {
             }
             BrowserTool::Screenshot => {
                 lines.insert(0, "現在のページを撮影しました。".to_string());
+                lines.extend(page_lines(result));
+                url = text_of(result, "url").to_string();
+                title = text_of(result, "title").to_string();
             }
         }
         // The panel's picture: a conversation's file, shown by its id.

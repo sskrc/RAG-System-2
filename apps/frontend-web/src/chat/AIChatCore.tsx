@@ -207,6 +207,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const browserLiveUrl = browserLive && agent.browserOffered && sessions.activeId && transport.browserLiveUrl
         ? transport.browserLiveUrl(sessions.activeId)
         : null;
+    // Where the live page opens when it is empty: the last screen that names its address.
+    const lastBrowserUrl = [...browserScreens].reverse().find((screen) => screen.url)?.url;
     const closeBrowserPanel = () => {
         setBrowserPanelOpen(false);
         setBrowserLive(false);
@@ -216,7 +218,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         ? (startUrl?: string) => {
             setBrowserLive(true);
             setSelectedBrowserStep(null);
-            setBrowserStartUrl(startUrl ?? browserScreens.at(-1)?.url ?? null);
+            setBrowserStartUrl(startUrl ?? lastBrowserUrl ?? null);
         }
         : undefined;
     // A screen's card in the trace: the panel, on the page live where the server has the browser, else on that screen.
@@ -250,7 +252,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         }
         setBrowserPanelOpen(true);
         setBrowserLive(true);
-        setBrowserStartUrl(browserScreens.at(-1)?.url ?? null);
+        setBrowserStartUrl(lastBrowserUrl ?? null);
         setBrowserPanelDismissed(false);
     };
     const { FilePreview, AttachmentPreview, ThumbnailSync, ShareDialog } = host;
