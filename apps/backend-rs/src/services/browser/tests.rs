@@ -57,6 +57,8 @@ customElements.define('x-card', class extends HTMLElement {{ constructor() {{ su
 </script>
 {many}"#
                     )
+                } else if path.starts_with("/noisy") {
+                    r#"<title>noisy</title><img src="/missing.png"><script>fetch('http://127.0.0.1:1/nowhere').catch(() => {}); console.log('loaded', 42); console.warn('careful'); setTimeout(() => { throw new Error('boom'); }, 10);</script>"#.to_string()
                 } else if path.starts_with("/dl") {
                     r#"<title>dl</title><a id="get" href="/file.csv">get the file</a>"#.to_string()
                 } else if path.starts_with("/ops") {
@@ -272,6 +274,43 @@ async fn frames_shadow_roots_states_and_reading_on() {
     let on = tab.snapshot_from(10, 1, 10, 0).await.unwrap();
     assert_eq!(on["textOffset"], 10);
     assert_ne!(words["text"], on["text"]);
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_console_the_requests_and_a_script_of_the_turn() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/noisy"), Duration::from_secs(20)).await.unwrap();
+    // The first call starts the recording; the page loaded again is recorded whole.
+    assert_eq!(tab.console(false).await.unwrap()["recording"], false);
+    assert_eq!(tab.network(false).await.unwrap()["recording"], true, "one switch for both");
+    tab.history("reload").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let console = tab.console(false).await.unwrap();
+    let said = console["messages"].to_string();
+    assert!(said.contains("loaded 42") && said.contains("careful") && said.contains("boom"), "{said}");
+    let all = tab.network(false).await.unwrap();
+    let picture = all["requests"].as_array().unwrap().iter().find(|request| request["url"].as_str().unwrap_or_default().ends_with("/missing.png")).cloned().expect("the picture's request");
+    assert_eq!(picture["status"], 200, "{picture}");
+    let failed = tab.network(true).await.unwrap();
+    let failed = failed["requests"].as_array().unwrap();
+    assert!(failed.iter().any(|request| request["url"].as_str().unwrap_or_default().contains("/nowhere") && request.get("failed").is_some()), "the request that failed: {failed:?}");
+    assert!(failed.iter().all(|request| request["status"] != 200), "only the failures: {failed:?}");
+    // A script's value, and its exception.
+    let value = tab.evaluate_expression("document.title + ':' + [1, 2].length").await.unwrap();
+    assert_eq!(value, json!({"ok": true, "value": "noisy:2"}));
+    let thrown = tab.evaluate_expression("(() => { throw new Error('nope'); })()").await.unwrap();
+    assert!(thrown["error"].as_str().unwrap().contains("nope"), "{thrown}");
+    assert_eq!(tab.console(true).await.unwrap()["recording"], true);
+    assert!(tab.console(false).await.unwrap()["messages"].as_array().unwrap().is_empty(), "cleared");
     browsers.stop_all().await;
     let _ = std::fs::remove_dir_all(homes);
 }

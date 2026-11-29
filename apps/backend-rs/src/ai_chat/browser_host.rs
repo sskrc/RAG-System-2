@@ -48,7 +48,7 @@ macro_rules! browser_tools {
     };
 }
 
-browser_tools! { Navigate, Snapshot, Click, Type, Scroll, Press, Select, Hover, Drag, History, Wait, Handoff, Screenshot, PreviewHtml }
+browser_tools! { Navigate, Snapshot, Click, Type, Scroll, Press, Select, Hover, Drag, History, Wait, Handoff, Screenshot, PreviewHtml, Console, Network, Evaluate }
 
 /// The most HTML `browser_preview_html` opens: what the page takes (`preview_html`).
 const PREVIEW_HTML_MAX_BYTES: usize = 1_500_000;
@@ -74,6 +74,9 @@ impl BrowserTool {
             Self::Handoff => "browser_handoff",
             Self::Screenshot => "browser_screenshot",
             Self::PreviewHtml => "browser_preview_html",
+            Self::Console => "browser_console",
+            Self::Network => "browser_network",
+            Self::Evaluate => "browser_evaluate",
         }
     }
 
@@ -89,9 +92,10 @@ impl BrowserTool {
     pub(super) fn approval(self) -> HostApproval {
         match self {
             // A hand-off is a card too: its click is the user's "done" (browser-tools-more-2026-11-29.md L1).
-            Self::Click | Self::Type | Self::Press | Self::Select | Self::Drag | Self::Handoff => HostApproval::Always,
+            // JavaScript runs on the page with the user's logins: always asked, its owner alone (L7).
+            Self::Click | Self::Type | Self::Press | Self::Select | Self::Drag | Self::Handoff | Self::Evaluate => HostApproval::Always,
             Self::Navigate | Self::PreviewHtml => HostApproval::AfterRead,
-            Self::Snapshot | Self::Scroll | Self::Screenshot | Self::Hover | Self::History | Self::Wait => HostApproval::None,
+            Self::Snapshot | Self::Scroll | Self::Screenshot | Self::Hover | Self::History | Self::Wait | Self::Console | Self::Network => HostApproval::None,
         }
     }
 
@@ -126,6 +130,9 @@ impl BrowserTool {
             Self::Wait => &["browser_wait は、文字 (text) か要素 (selector) が出るまで (gone なら消えるまで) 待ちます (30 秒まで)。読み込みが遅いページで、snapshot を繰り返す代わりに使います。"],
             Self::Handoff => &["browser_handoff は、ログイン・CAPTCHA・支払い・利用者の判断が要る操作を、利用者に頼みます。利用者は会話の画面のブラウザ欄で操作を済ませてカードを承認します (承認の後に、その時のページが返ります)。パスワードや個人情報をモデルが入力しないでください。reason には何をしてほしいかを短く書きます。"],
             Self::Screenshot => &["browser_screenshot は現在のページのスクリーンショットを撮影して視覚確認用に返します。"],
+            Self::Console => &["browser_console は、開いているページのコンソールの出力と例外を読みます (最初に呼んだ時から記録を始めます。browser_preview_html のプレビューは最初から記録します)。自分で作ったページやシミュレーションの不具合を調べるのに使います。"],
+            Self::Network => &["browser_network は、開いているページの通信 (アドレス・方法・状態・失敗) を読みます (最初に呼んだ時から記録を始めます。記録を始めたら browser_history の reload で読み直すと全部が見えます)。中身やヘッダは読みません。"],
+            Self::Evaluate => &["browser_evaluate は、開いているページで JavaScript の式を実行して値を返します。ログインしたページで動くので、毎回利用者の承認が要ります (常に許可はできません)。値は JSON にして返します。ページの外へ情報を送るコードは書かないでください。"],
             Self::PreviewHtml => &["browser_preview_html は design_create・design_update・create_simulation・update_simulation で作成した HTML を、このブラウザのページで開いて視覚確認用のスクリーンショットを返します。会話がファイルなどを読んだ後は、開く前に利用者の確認が要ります。プレビューの間はそのページの外との通信を止めます (外のファイル・CDN・外の画像は読めません)。外のページを開くには、もう一度 browser_navigate を使います。いま開いているページは置き換わります。"],
         }
     }
@@ -255,6 +262,21 @@ impl BrowserTool {
                 "ログイン・CAPTCHA・支払いなど、利用者がブラウザ欄で操作する必要があることを頼み、済むのを待ちます。",
                 object_schema(json!({"reason": {"type": "string", "description": "利用者に頼む操作 (例: 「example.com にログインしてください」)"}}), &["reason"]),
             ),
+            Self::Console => tool_def(
+                self.name(),
+                "開いているページのコンソールの出力と例外を読みます。",
+                object_schema(json!({"clear": {"type": "boolean", "description": "読んだ後に記録を消すか (既定 false)"}}), &[]),
+            ),
+            Self::Network => tool_def(
+                self.name(),
+                "開いているページの通信の一覧 (アドレス・方法・種類・状態・失敗) を読みます。",
+                object_schema(json!({"failed_only": {"type": "boolean", "description": "失敗と 400 以上だけにするか (既定 false)"}}), &[]),
+            ),
+            Self::Evaluate => tool_def(
+                self.name(),
+                "開いているページで JavaScript の式を実行し、値を JSON で返します。毎回利用者の承認が要ります。",
+                object_schema(json!({"expression": {"type": "string", "description": "実行する式 (例: document.querySelectorAll('li').length)"}}), &["expression"]),
+            ),
             Self::Screenshot => tool_def(
                 self.name(),
                 "現在開いているページの表示範囲のスクリーンショットを撮影し、会話ファイルに保存して視覚確認用に返します。",
@@ -287,7 +309,7 @@ impl BrowserTool {
             // What a page says comes into the conversation: once read, the next address opened asks
             // (K15). The pages are the user's own logins' too.
             // A hover and a wait say nothing of the page but that they were done (L13).
-            reads: matches!(self, Self::Navigate | Self::Snapshot | Self::Screenshot | Self::Click | Self::Type | Self::Press | Self::Select | Self::Drag | Self::History | Self::Handoff),
+            reads: matches!(self, Self::Navigate | Self::Snapshot | Self::Screenshot | Self::Click | Self::Type | Self::Press | Self::Select | Self::Drag | Self::History | Self::Handoff | Self::Console | Self::Network | Self::Evaluate),
             ..HostToolSpec::new(definition.name, definition.description, definition.parameters)
         }
     }
@@ -445,6 +467,19 @@ pub(super) fn card_of(tool: BrowserTool, call: &HostToolCall, page_host: Option<
             format!("会話の HTML「{}」をブラウザで開きます", trim_text(&source, 120)),
             "モデルが書いた HTML です。会話が読んだ内容を含みうるので、開いてよいか確認してください (開いている間、ブラウザは外と通信しません)。",
         )
+    } else if tool == BrowserTool::Evaluate {
+        let expression = field_str(&call.arguments, "expression").unwrap_or_default().trim().to_string();
+        if expression.is_empty() {
+            return answer_of_error("expression is required".into());
+        }
+        if expression.chars().count() > 20_000 {
+            return answer_of_error("expression が長すぎます (20,000 字まで)".into());
+        }
+        owner_only = true;
+        (
+            format!("ブラウザのページで JavaScript を実行します ({} 字)", expression.chars().count()),
+            "ログインしたページの中で動きます (クッキーや保存された情報を読み、外へ送ることもできるコードです)。内容を読んで、よければ承認してください。",
+        )
     } else if tool == BrowserTool::Handoff {
         let reason = field_str(&call.arguments, "reason").unwrap_or_default().trim().to_string();
         if reason.is_empty() {
@@ -597,12 +632,15 @@ impl OurHost {
                 }
                 // The user's "done" was the card's click: the page as it is now.
                 BrowserTool::Handoff => tab.fresh_page().await,
+                BrowserTool::Console => tab.console(arg.get("clear").and_then(Value::as_bool).unwrap_or(false)).await?,
+                BrowserTool::Network => tab.network(arg.get("failedOnly").and_then(Value::as_bool).unwrap_or(false)).await?,
+                BrowserTool::Evaluate => tab.evaluate_expression(text_of(&arg, "expression")).await?,
                 BrowserTool::Screenshot => Value::Null,
                 BrowserTool::PreviewHtml => tab.preview(text_of(&arg, "html")).await?,
             };
             // The page after the call, for the panel (and, of a screenshot, for the model).
             let shot = match tool {
-                BrowserTool::Snapshot | BrowserTool::Wait | BrowserTool::Hover => None,
+                BrowserTool::Snapshot | BrowserTool::Wait | BrowserTool::Hover | BrowserTool::Console | BrowserTool::Network | BrowserTool::Evaluate => None,
                 BrowserTool::Screenshot => Some(tab.screenshot().await?.0),
                 _ => tab.screenshot().await.ok().map(|(png, _, _)| png),
             };
@@ -736,6 +774,12 @@ impl OurHost {
                 Ok(json!({"text": text, "selector": selector, "gone": arguments.get("gone").and_then(Value::as_bool).unwrap_or(false), "timeoutMs": timeout}))
             }
             BrowserTool::Handoff => Ok(json!({})),
+            BrowserTool::Console => Ok(json!({"clear": arguments.get("clear").and_then(Value::as_bool).unwrap_or(false)})),
+            BrowserTool::Network => Ok(json!({"failedOnly": arguments.get("failed_only").and_then(Value::as_bool).unwrap_or(false)})),
+            BrowserTool::Evaluate => {
+                let expression = field_str(arguments, "expression").map(str::trim).filter(|text| !text.is_empty()).ok_or_else(|| ToolError::from("expression is required"))?;
+                Ok(json!({"expression": expression}))
+            }
             BrowserTool::Screenshot => Ok(json!({})),
             BrowserTool::PreviewHtml => Ok(json!({"html": self.simulation_html(call).await?, "timeoutMs": 30_000})),
         }
@@ -858,6 +902,34 @@ impl OurHost {
                     lines.extend(page_lines(page));
                     url = text_of(page, "url").to_string();
                     title = text_of(page, "title").to_string();
+                }
+            }
+            BrowserTool::Console => {
+                let messages = result.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+                lines.insert(0, if result.get("recording").and_then(Value::as_bool) == Some(true) { format!("コンソールの出力 ({} 件、古い順):", messages.len()) } else { "コンソールの記録を始めました (いまから出るものが記録されます。読み直すと見えます)。".to_string() });
+                for message in messages.iter().rev().take(100).rev() {
+                    lines.push(format!("[{}] {}", trim_text(text_of(message, "level"), 12), trim_text(text_of(message, "text"), 500)));
+                }
+            }
+            BrowserTool::Network => {
+                let requests = result.get("requests").and_then(Value::as_array).cloned().unwrap_or_default();
+                lines.insert(0, if result.get("recording").and_then(Value::as_bool) == Some(true) { format!("通信 ({} 件、古い順):", requests.len()) } else { "通信の記録を始めました (browser_history の reload で読み直すと、ページの通信が全部記録されます)。".to_string() });
+                for request in requests.iter().rev().take(100).rev() {
+                    let state = match (request.get("failed").and_then(Value::as_str), request.get("status").and_then(Value::as_u64)) {
+                        (Some(failed), _) => format!("失敗 {}", trim_text(failed, 60)),
+                        (None, Some(status)) => status.to_string(),
+                        _ => "…".to_string(),
+                    };
+                    lines.push(format!("{} {} [{}] {}", trim_text(text_of(request, "method"), 8), state, trim_text(text_of(request, "type"), 16), trim_text(text_of(request, "url"), 300)));
+                }
+            }
+            BrowserTool::Evaluate => {
+                if result.get("ok").and_then(Value::as_bool) == Some(true) {
+                    let value = serde_json::to_string(result.get("value").unwrap_or(&Value::Null)).unwrap_or_default();
+                    lines.insert(0, "実行しました。値:".to_string());
+                    lines.push(trim_text(&value, MAX_PAGE_CHARS));
+                } else {
+                    lines.insert(0, format!("実行しましたが、例外になりました: {}", trim_text(text_of(result, "error"), 1_000)));
                 }
             }
             BrowserTool::Hover => {
@@ -998,6 +1070,9 @@ mod tests {
         assert_eq!(pinned_host(Some(&json!({"target": {"path": "browser_click@example.com"}}).to_string())).as_deref(), Some("example.com"));
         assert!(matches!(card_of(BrowserTool::Click, &call("browser_click", json!({"ref_id": "e1"})), None), HostToolOutcome::Failed { .. }), "no page, no card");
         assert_eq!(handoff["approval_key"], "browser:browser_handoff", "a hand-off is no site's");
+        let script = pending(&card(BrowserTool::Evaluate, json!({"expression": "document.cookie"})));
+        assert!(ai_harness::approval::owner_only(&script), "a script on a page with the user's logins is its owner's click alone: {script}");
+        assert!(script["preview"]["arguments"].as_str().unwrap().contains("document.cookie"), "the code is shown");
         assert_eq!(BrowserTool::Hover.approval(), HostApproval::None);
         assert_eq!(BrowserTool::Wait.approval(), HostApproval::None);
         assert_eq!(BrowserTool::History.approval(), HostApproval::None);

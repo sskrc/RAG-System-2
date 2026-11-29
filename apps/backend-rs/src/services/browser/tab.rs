@@ -16,6 +16,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, watch};
 
+/// How many of the console's messages and of the requests a page keeps.
+const RECORDED: usize = 200;
+
 /// The page's size when no one is watching it yet.
 pub const DEFAULT_VIEWPORT: Viewport = Viewport { width: 1280, height: 800, dpr: 1.0, mobile: false };
 
@@ -226,6 +229,11 @@ pub struct Tab {
     frames: Mutex<std::collections::HashSet<String>>,
     /// The downloads of the page, from their start until a call takes them.
     downloads: Mutex<Vec<Download>>,
+    /// Whether the page's console and requests are recorded (from the first call that asks,
+    /// or a preview: the notices are not turned on for every page a site could see them on).
+    devtools: AtomicBool,
+    console: Mutex<std::collections::VecDeque<Value>>,
+    requests: Mutex<std::collections::VecDeque<Value>>,
     /// One call of the model's at a time.
     turns: tokio::sync::Mutex<()>,
     used: Mutex<Instant>,
@@ -257,6 +265,9 @@ impl Tab {
             dragged: Mutex::new(None),
             frames: Mutex::new(std::collections::HashSet::new()),
             downloads: Mutex::new(Vec::new()),
+            devtools: AtomicBool::new(false),
+            console: Mutex::new(std::collections::VecDeque::new()),
+            requests: Mutex::new(std::collections::VecDeque::new()),
             turns: tokio::sync::Mutex::new(()),
             used: Mutex::new(Instant::now()),
         });
@@ -364,6 +375,55 @@ impl Tab {
                 let accept = matches!(kind, "alert" | "beforeunload");
                 let _ = self.cdp.call(Some(&self.session), "Page.handleJavaScriptDialog", json!({"accept": accept})).await;
             }
+            "Runtime.consoleAPICalled" => {
+                let level = params.get("type").and_then(Value::as_str).unwrap_or("log");
+                let text: Vec<String> = params
+                    .get("args")
+                    .and_then(Value::as_array)
+                    .map(|args| {
+                        args.iter()
+                            .map(|arg| match arg.get("value") {
+                                Some(Value::String(text)) => text.clone(),
+                                Some(value) if !value.is_null() => value.to_string(),
+                                _ => arg.get("description").and_then(Value::as_str).unwrap_or_else(|| arg.get("type").and_then(Value::as_str).unwrap_or("?")).to_string(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                self.record_console(level, &text.join(" "));
+            }
+            "Runtime.exceptionThrown" => {
+                let details = params.get("exceptionDetails");
+                let text = details.and_then(|details| details.pointer("/exception/description").or_else(|| details.get("text"))).and_then(Value::as_str).unwrap_or("exception");
+                self.record_console("exception", text);
+            }
+            "Log.entryAdded" => {
+                let entry = params.get("entry");
+                let field = |key: &str| entry.and_then(|entry| entry.get(key)).and_then(Value::as_str).unwrap_or_default();
+                let place = if field("url").is_empty() { String::new() } else { format!(" ({})", field("url")) };
+                self.record_console(field("level"), &format!("{}{place}", field("text")));
+            }
+            "Network.requestWillBeSent" => {
+                let request = params.get("request");
+                let field = |key: &str| request.and_then(|request| request.get(key)).and_then(Value::as_str).unwrap_or_default().to_string();
+                let mut requests = self.requests.lock();
+                requests.push_back(json!({"id": params.get("requestId"), "method": field("method"), "url": field("url").chars().take(500).collect::<String>(), "type": params.get("type")}));
+                while requests.len() > RECORDED {
+                    requests.pop_front();
+                }
+            }
+            "Network.responseReceived" | "Network.loadingFailed" => {
+                let id = params.get("requestId").cloned().unwrap_or(Value::Null);
+                let mut requests = self.requests.lock();
+                if let Some(request) = requests.iter_mut().rev().find(|request| request["id"] == id) {
+                    if event.method == "Network.responseReceived" {
+                        request["status"] = params.pointer("/response/status").cloned().unwrap_or(Value::Null);
+                        request["mime"] = params.pointer("/response/mimeType").cloned().unwrap_or(Value::Null);
+                    } else {
+                        request["failed"] = params.get("errorText").cloned().unwrap_or(Value::Null);
+                    }
+                }
+            }
             "Input.dragIntercepted" => {
                 *self.dragged.lock() = params.get("data").cloned();
             }
@@ -449,6 +509,70 @@ impl Tab {
         let (ended, going): (Vec<Download>, Vec<Download>) = downloads.drain(..).partition(|download| !matches!(download.state, DownloadState::Going));
         *downloads = going;
         ended
+    }
+
+    fn record_console(&self, level: &str, text: &str) {
+        let mut console = self.console.lock();
+        console.push_back(json!({"level": level, "text": text.chars().take(2_000).collect::<String>()}));
+        while console.len() > RECORDED {
+            console.pop_front();
+        }
+    }
+
+    /// Turns the recording of the console and the requests on; true when it was on already.
+    async fn record_devtools(&self) -> Result<bool, TabError> {
+        if self.devtools.swap(true, Ordering::Relaxed) {
+            return Ok(true);
+        }
+        for method in ["Runtime.enable", "Log.enable", "Network.enable"] {
+            self.call(method, json!({})).await?;
+        }
+        Ok(false)
+    }
+
+    /// The console's latest messages (and the page's errors), the oldest first.
+    pub async fn console(&self, clear: bool) -> Result<Value, TabError> {
+        self.touch();
+        self.check()?;
+        let already = self.record_devtools().await?;
+        let mut console = self.console.lock();
+        let messages: Vec<Value> = console.iter().cloned().collect();
+        if clear {
+            console.clear();
+        }
+        Ok(json!({"recording": already, "messages": messages}))
+    }
+
+    /// The page's latest requests (address, method, kind, status or failure), the oldest first.
+    pub async fn network(&self, failed_only: bool) -> Result<Value, TabError> {
+        self.touch();
+        self.check()?;
+        let already = self.record_devtools().await?;
+        let requests: Vec<Value> = self
+            .requests
+            .lock()
+            .iter()
+            .filter(|request| !failed_only || request.get("failed").is_some() || request.get("status").and_then(Value::as_u64).is_some_and(|status| status >= 400))
+            .cloned()
+            .collect();
+        Ok(json!({"recording": already, "requests": requests}))
+    }
+
+    /// Runs `expression` in the page (its value as JSON, held to a size), the turn's own.
+    pub async fn evaluate_expression(&self, expression: &str) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        let answer = self
+            .cdp
+            .call_within(Some(&self.session), "Runtime.evaluate", json!({"expression": expression, "returnByValue": true, "awaitPromise": true, "timeout": 10_000}), Duration::from_secs(15))
+            .await?;
+        if let Some(exception) = answer.get("exceptionDetails") {
+            let words = exception.pointer("/exception/description").or_else(|| exception.get("text")).and_then(Value::as_str).unwrap_or("the script failed");
+            return Ok(json!({"ok": false, "error": words.chars().take(1_000).collect::<String>()}));
+        }
+        let value = answer.pointer("/result/value").cloned().unwrap_or_else(|| answer.pointer("/result/description").cloned().unwrap_or(Value::Null));
+        Ok(json!({"ok": true, "value": value}))
     }
 
     /// Whether the page shows a preview, with its network shut.
@@ -937,6 +1061,8 @@ impl Tab {
             self.call("Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]})).await?;
             self.state.lock().offline = true;
         }
+        // A preview is the conversation's own page: its console and requests are kept from the start.
+        self.record_devtools().await?;
         self.open_address("about:blank", Duration::from_secs(10)).await?;
         let frame = self.frame.lock().clone();
         self.call("Page.setDocumentContent", json!({"frameId": frame, "html": format!("{PREVIEW_POLICY}{html}")})).await?;
