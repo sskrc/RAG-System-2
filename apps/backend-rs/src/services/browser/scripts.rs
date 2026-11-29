@@ -111,6 +111,61 @@ pub const FOCUSED_VALUE: &str = r#"function () {
   return String(el.value).slice(0, 200);
 }"#;
 
+/// Where the caret of the focused field is, in the viewport's CSS pixels (`{x, y, h}`), or
+/// null when nothing that takes text has the focus. A text field's caret is measured on a copy
+/// of it laid out the same way (the browser tells no caret's place in an `<input>`).
+pub const CARET: &str = r#"function () {
+  let doc = document;
+  let el = doc.activeElement;
+  let dx = 0, dy = 0;
+  // Into the frames of this origin that hold the focus.
+  while (el && el.tagName === 'IFRAME') {
+    let inner = null;
+    try { inner = el.contentDocument; } catch (e) { inner = null; }
+    if (!inner) break;
+    const box = el.getBoundingClientRect();
+    dx += box.left; dy += box.top;
+    doc = inner; el = inner.activeElement;
+  }
+  if (!el || el === doc.body) return null;
+  const view = doc.defaultView;
+  if (el.isContentEditable) {
+    const selection = view.getSelection();
+    if (selection && selection.rangeCount) {
+      const range = selection.getRangeAt(0).cloneRange();
+      range.collapse(false);
+      let r = range.getClientRects()[0] || range.getBoundingClientRect();
+      if (!r || (r.height === 0 && r.left === 0 && r.top === 0)) r = el.getBoundingClientRect();
+      return { x: r.left + dx, y: r.top + dy, h: r.height || 16 };
+    }
+  }
+  const typed = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|email|url|tel|password|number|)$/.test(el.type || ''));
+  if (!typed) return null;
+  const style = view.getComputedStyle(el);
+  const box = el.getBoundingClientRect();
+  const copy = doc.createElement('div');
+  for (const name of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'textTransform', 'textIndent', 'wordSpacing', 'tabSize']) copy.style[name] = style[name];
+  copy.style.position = 'absolute';
+  copy.style.visibility = 'hidden';
+  copy.style.top = '0';
+  copy.style.left = '-9999px';
+  copy.style.whiteSpace = el.tagName === 'TEXTAREA' ? 'pre-wrap' : 'pre';
+  copy.style.overflowWrap = 'break-word';
+  const at = typeof el.selectionEnd === 'number' ? el.selectionEnd : (el.value || '').length;
+  copy.textContent = (el.type === 'password' ? '•'.repeat(at) : (el.value || '').slice(0, at));
+  const mark = doc.createElement('span');
+  mark.textContent = '​';
+  copy.appendChild(mark);
+  doc.body.appendChild(copy);
+  const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2 || 16;
+  const left = mark.offsetLeft - el.scrollLeft;
+  const top = el.tagName === 'TEXTAREA' ? mark.offsetTop - el.scrollTop : (box.height - lineHeight) / 2 - parseFloat(style.borderTopWidth || '0');
+  copy.remove();
+  const x = Math.min(Math.max(box.left + left, box.left), box.right - 1);
+  const y = Math.min(Math.max(box.top + top, box.top), box.bottom - 1);
+  return { x: x + dx, y: y + dy, h: Math.min(lineHeight, box.height || lineHeight) };
+}"#;
+
 /// Scrolls the page (`{direction, amount}`).
 pub const SCROLL: &str = r#"function (arg) {
   const before = window.scrollY;

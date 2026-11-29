@@ -92,6 +92,23 @@ async fn a_page_is_opened_read_clicked_typed_into_and_previewed_offline() {
     tab.navigate(&format!("{base}/"), Duration::from_secs(20)).await.unwrap();
     let moved = tab.scroll("down", 600).await.unwrap();
     assert_eq!(moved["moved"], true, "{moved}");
+    // An IME's composition shows in the field as it is typed, and is replaced by what it became;
+    // the caret is told where it is.
+    tab.click(&json!({"selector": "input[name=q]"})).await.unwrap();
+    assert!(tab.caret().await.is_some_and(|caret| caret["h"].as_f64().unwrap_or(0.0) > 0.0), "the caret of the field");
+    tab.input(LiveInput::Compose { text: "にほん".to_string(), cursor: None }).await.unwrap();
+    let field = |tab: &Arc<Tab>| {
+        let tab = tab.clone();
+        async move { tab.snapshot(100, 50).await.unwrap()["elements"].as_array().unwrap().iter().find(|element| element["placeholder"] == "search").and_then(|element| element["value"].as_str().map(str::to_string)) }
+    };
+    assert_eq!(field(&tab).await.as_deref(), Some("にほん"), "the composition shows in the page");
+    tab.input(LiveInput::Text { text: "日本".to_string() }).await.unwrap();
+    assert_eq!(field(&tab).await.as_deref(), Some("日本"), "the commit replaces it");
+    tab.input(LiveInput::Compose { text: "ご".to_string(), cursor: Some(1) }).await.unwrap();
+    tab.input(LiveInput::Compose { text: String::new(), cursor: None }).await.unwrap();
+    assert_eq!(field(&tab).await.as_deref(), Some("日本"), "an empty composition takes back what it showed");
+    tab.navigate(&format!("{base}/"), Duration::from_secs(20)).await.unwrap();
+    assert!(tab.caret().await.is_none(), "no field has the focus");
     let refused = tab.click(&json!({"ref": 999})).await.unwrap_err();
     assert!(matches!(refused, TabError::Refused(_)), "{refused:?}");
 

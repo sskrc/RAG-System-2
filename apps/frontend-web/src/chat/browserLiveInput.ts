@@ -32,3 +32,21 @@ export const pagePoint = (
         y: Math.min(Math.max((at.y - top) / scale, 0), page.height),
     };
 };
+
+/**
+ * Where a point of the page (CSS pixels) is drawn in a box of `box` size (the frame whole and
+ * centred), and at what scale: the other way of [`pagePoint`].
+ */
+export const viewPoint = (
+    at: { x: number; y: number },
+    box: { width: number; height: number },
+    page: { width: number; height: number },
+): { x: number; y: number; scale: number } => {
+    if (box.width <= 0 || box.height <= 0 || page.width <= 0 || page.height <= 0) return { x: 0, y: 0, scale: 1 };
+    const scale = Math.min(box.width / page.width, box.height / page.height);
+    return {
+        x: (box.width - page.width * scale) / 2 + at.x * scale,
+        y: (box.height - page.height * scale) / 2 + at.y * scale,
+        scale,
+    };
+};

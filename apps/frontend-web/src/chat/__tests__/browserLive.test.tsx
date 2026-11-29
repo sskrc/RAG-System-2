@@ -72,4 +72,41 @@ describe('the live view of the browser', () => {
         });
         expect(FakeSocket.last!.sent.map((text) => JSON.parse(text))).toContainEqual(expect.objectContaining({ t: 'key', kind: 'down', key: 'Enter' }));
     });
+
+    it('shows what an IME composes in the page, commits what it became, and sits the keys at the caret', async () => {
+        const i18n = createInstance();
+        await i18n.use(initReactI18next).init({ lng: 'ja', resources, interpolation: { escapeValue: false } });
+        act(() => root.render(<I18nextProvider i18n={i18n}><BrowserLive socketUrl="ws://x/live" /></I18nextProvider>));
+        const keys = host.querySelector('textarea')!;
+        const socket = FakeSocket.last!;
+        const sent = () => socket.sent.map((text) => JSON.parse(text));
+        act(() => {
+            keys.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+            keys.value = 'にほ';
+            keys.setSelectionRange(2, 2);
+            keys.dispatchEvent(new CompositionEvent('compositionupdate', { bubbles: true, data: 'にほ' }));
+        });
+        expect(sent()).toContainEqual({ t: 'compose', text: 'にほ', cursor: 2 });
+        act(() => {
+            keys.value = '日本';
+            keys.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '日本' }));
+        });
+        expect(sent()).toContainEqual({ t: 'text', text: '日本' });
+        expect(keys.value).toBe('');
+        // Escape: nothing committed, and the page's composition taken back.
+        act(() => {
+            keys.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+            keys.value = '';
+            keys.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }));
+        });
+        expect(sent().at(-1)).toEqual({ t: 'compose', text: '' });
+        // The caret the server tells: the keys' field goes there (the frame fills the view at scale 1 here).
+        const canvas = host.querySelector('canvas')!;
+        Object.defineProperty(canvas, 'clientWidth', { value: 1280 });
+        Object.defineProperty(canvas, 'clientHeight', { value: 800 });
+        act(() => socket.onmessage!({ data: JSON.stringify({ t: 'caret', caret: { x: 100, y: 40, h: 20 } }) }));
+        expect([keys.style.left, keys.style.top, keys.style.height]).toEqual(['100px', '40px', '20px']);
+        act(() => socket.onmessage!({ data: JSON.stringify({ t: 'caret', caret: null }) }));
+        expect(keys.style.left).toBe('');
+    });
 });

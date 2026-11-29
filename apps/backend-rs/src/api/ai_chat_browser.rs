@@ -6,8 +6,9 @@
 //! browser on this server (`services::browser`); opening the view starts the
 //! browser when it is not running. Sent: binary messages, each a frame of the
 //! screencast (the CSS size of the page it shows, two little-endian u16s, then a
-//! JPEG), and text messages, the page's state (`{"t": "state", ...}`) or a failure
-//! (`{"t": "error", ...}`). Taken: text messages, what the user does
+//! JPEG), and text messages, the page's state (`{"t": "state", ...}`), where the caret
+//! of the focused field is after what the user did (`{"t": "caret", "caret": {x, y, h} | null}`)
+//! or a failure (`{"t": "error", ...}`). Taken: text messages, what the user does
 //! (`services::browser::LiveInput`: the size of the view, the mouse, the keys,
 //! text, the address bar). What the user does here asks no card: it is their own hand.
 //!
@@ -129,8 +130,16 @@ async fn serve(socket: WebSocket, app: Arc<crate::services::context::AppContext>
                     let _ = sink.send(error_text("invalid", None)).await;
                     continue;
                 };
+                // What may have moved the caret: where it is now is told back (the view puts its keys'
+                // field there, so an IME's candidates come up beside what is typed).
+                let moves_caret = matches!(&input, LiveInput::Mouse { kind, .. } if kind == "up") || matches!(input, LiveInput::Key { .. } | LiveInput::Text { .. } | LiveInput::Compose { .. });
                 if let Err(error) = tab.input(input).await {
                     if sink.send(error_text("failed", Some(error.to_string()))).await.is_err() {
+                        return;
+                    }
+                } else if moves_caret {
+                    let caret = tab.caret().await;
+                    if sink.send(Message::Text(json!({"t": "caret", "caret": caret}).to_string())).await.is_err() {
                         return;
                     }
                 }

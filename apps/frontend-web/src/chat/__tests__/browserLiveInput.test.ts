@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modifiersOf, pagePoint, sentAsKey } from '../browserLiveInput';
+import { modifiersOf, pagePoint, sentAsKey, viewPoint } from '../browserLiveInput';
 
 describe('the live view of the browser', () => {
     it('counts the modifier keys as CDP does', () => {
@@ -20,5 +20,13 @@ describe('the live view of the browser', () => {
         expect(pagePoint({ x: 0, y: 50 }, { width: 500, height: 500 }, { width: 1000, height: 800 })).toEqual({ x: 0, y: 0 });
         expect(pagePoint({ x: 600, y: 10 }, { width: 500, height: 500 }, { width: 1000, height: 800 }), 'held to the page').toEqual({ x: 1000, y: 0 });
         expect(pagePoint({ x: 1, y: 1 }, { width: 0, height: 0 }, { width: 1000, height: 800 })).toEqual({ x: 0, y: 0 });
+    });
+
+    it('draws a point of the page where pagePoint would find it', () => {
+        const box = { width: 500, height: 500 };
+        const page = { width: 1000, height: 800 };
+        expect(viewPoint({ x: 500, y: 400 }, box, page)).toEqual({ x: 250, y: 250, scale: 0.5 });
+        const back = viewPoint({ x: 120, y: 60 }, box, page);
+        expect(pagePoint(back, box, page)).toEqual({ x: 120, y: 60 });
     });
 });

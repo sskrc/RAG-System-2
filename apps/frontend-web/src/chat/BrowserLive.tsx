@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, RotateCw } from 'lucide-react';
 import { controls } from './chatControls';
 import { chatHover } from './chatHover';
 import styles from './BrowserLive.module.css';
-import { modifiersOf, pagePoint, sentAsKey } from './browserLiveInput';
+import { modifiersOf, pagePoint, sentAsKey, viewPoint } from './browserLiveInput';
 
 /**
  * The live view of the conversation's page in the user's browser on the server
@@ -64,6 +64,9 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
     const [address, setAddress] = useState<string | null>(null);
     const [attempt, setAttempt] = useState(0);
     const [note, setNote] = useState<Failure | null>(null);
+    // Where the page's caret is drawn in the view: the keys' field sits there, so an IME's candidates
+    // come up beside what is typed (and what it composes shows in the page itself).
+    const [caretAt, setCaretAt] = useState<{ left: number; top: number; height: number } | null>(null);
     // A tab out of sight lets go of the browser, and takes it again when it is shown.
     const [visible, setVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
     const [idle, setIdle] = useState(false);
@@ -156,10 +159,20 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
                 else void draw(event.data);
                 return;
             }
-            let message: { t?: string; url?: string; title?: string; loading?: boolean; code?: string; detail?: string | null };
+            let message: { t?: string; url?: string; title?: string; loading?: boolean; code?: string; detail?: string | null; caret?: { x: number; y: number; h: number } | null };
             try {
                 message = JSON.parse(String(event.data));
             } catch {
+                return;
+            }
+            if (message.t === 'caret') {
+                const canvas = canvasRef.current;
+                if (!message.caret || !canvas) {
+                    setCaretAt(null);
+                    return;
+                }
+                const at = viewPoint(message.caret, { width: canvas.clientWidth, height: canvas.clientHeight }, pageSize.current);
+                setCaretAt({ left: at.x, top: at.y, height: Math.max(12, message.caret.h * at.scale) });
                 return;
             }
             if (message.t === 'state') {
@@ -379,7 +392,18 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
                     onInput={(event) => {
                         if (!(event.nativeEvent as InputEvent).isComposing) takeText(event.currentTarget);
                     }}
-                    onCompositionEnd={(event) => takeText(event.currentTarget)}
+                    onCompositionUpdate={(event) => {
+                        // What the IME composes, shown in the page's field as it is typed (underlined there).
+                        const field = event.currentTarget;
+                        send({ t: 'compose', text: event.data, cursor: Math.min(field.selectionEnd ?? event.data.length, event.data.length) });
+                    }}
+                    onCompositionEnd={(event) => {
+                        const field = event.currentTarget;
+                        // Committed: the text replaces the composition. Nothing committed (Escape): the composition is taken back.
+                        if (field.value) takeText(field);
+                        else send({ t: 'compose', text: '' });
+                    }}
+                    style={caretAt ? { left: caretAt.left, top: caretAt.top, height: caretAt.height, fontSize: caretAt.height * 0.8, lineHeight: `${caretAt.height}px` } : undefined}
                 />
                 {note && !status && <div className={styles.note} role="status">{wordsOf(note)}</div>}
                 {status && (

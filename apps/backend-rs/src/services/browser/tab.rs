@@ -157,6 +157,9 @@ pub enum LiveInput {
     Wheel { x: f64, y: f64, dx: f64, dy: f64, #[serde(default)] modifiers: u32 },
     Key { kind: String, key: String, #[serde(default)] code: String, #[serde(default)] key_code: u32, #[serde(default)] modifiers: u32 },
     Text { text: String },
+    /// What an IME is composing (not yet committed), shown in the page as it is typed;
+    /// `cursor` is where the caret is in it. An empty text ends the composition.
+    Compose { text: String, #[serde(default)] cursor: Option<u32> },
     Nav { action: String, #[serde(default)] url: Option<String> },
 }
 
@@ -742,7 +745,16 @@ impl Tab {
                 if text.is_empty() || text.chars().count() > 10_000 {
                     return Ok(());
                 }
+                // Commits the composition, when there is one, with what it became.
                 self.call("Input.insertText", json!({"text": text})).await.map(drop)
+            }
+            LiveInput::Compose { text, cursor } => {
+                let length = text.encode_utf16().count();
+                if length > 1_000 {
+                    return Ok(());
+                }
+                let at = cursor.map_or(length, |cursor| (cursor as usize).min(length));
+                self.call("Input.imeSetComposition", json!({"text": text, "selectionStart": at, "selectionEnd": at})).await.map(drop)
             }
             LiveInput::Nav { action, url } => match action.as_str() {
                 "go" => {
@@ -772,6 +784,13 @@ impl Tab {
     #[cfg(test)]
     pub async fn crash_for_test(&self) {
         let _ = self.cdp.call_within(Some(&self.session), "Page.crash", json!({}), Duration::from_secs(2)).await;
+    }
+
+    /// Where the caret of the field that has the focus is (CSS pixels of the viewport: `{x, y, h}`),
+    /// or `None` when no field has it: the live view puts its keys' field there, so an IME's
+    /// candidates come up beside what is typed.
+    pub async fn caret(&self) -> Option<Value> {
+        self.evaluate(scripts::CARET, &Value::Null).await.ok().filter(|caret| caret.is_object())
     }
 
     /// Closes the page.
