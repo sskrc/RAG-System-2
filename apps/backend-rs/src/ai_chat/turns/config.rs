@@ -272,7 +272,7 @@ impl Config {
         let mcp_servers: BTreeMap<String, serde_json::Value> = serde_json::from_str::<BTreeMap<String, serde_json::Value>>(&settings.ai_chat_mcp_servers)
             .unwrap_or_default()
             .into_iter()
-            .filter(|(name, spec)| spec.is_object() && ai_chat_base::mcp_confine::valid_name(name))
+            .filter(|(name, spec)| spec.is_object() && ai_chat_base::confine::valid_name(name))
             .filter(|(name, _)| settings.ai_chat_mcp_enabled.is_empty() || settings.ai_chat_mcp_enabled.contains(name))
             .collect();
         let clamp = |value: u64, most: u64| value.clamp(1, most) as usize;

@@ -203,33 +203,33 @@ fn the_base_prints_nothing() {
 fn the_guards_find_what_they_look_for() {
     type Finder = fn(&str, &str) -> Vec<String>;
     let broken: &[(Finder, &str, &str)] = &[
-        (environment_findings, "src/mcp_confine.rs", "use std::env as e;\nfn f() { e::var(\"X\"); }"),
-        (environment_findings, "src/mcp_confine.rs", "use std::{env as e};\nfn f() { e::args(); }"),
-        (environment_findings, "src/mcp_confine.rs", "fn f() { std::env::var(\"X\"); }"),
-        (environment_findings, "src/mcp_confine.rs", "fn f() { ::std::env::vars_os(); }"),
-        (environment_findings, "src/mcp_confine.rs", "use std::env::{var};\nfn f() { var(\"X\"); }"),
-        (environment_findings, "src/mcp_confine.rs", "fn f() { unsafe { libc::getenv(c\"X\".as_ptr()) }; }"),
-        (environment_findings, "src/mcp_confine.rs", "fn f() { rag_core::env::env_raw(\"X\"); }"),
-        (environment_findings, "src/mcp_confine.rs", "use rag_core::env::env_raw as read_it;\nfn f() { read_it(\"X\"); }"),
-        (program_findings, "src/mcp_confine.rs", "fn f() { std::process::Command::new(\"sh\"); }"),
-        (program_findings, "src/mcp_confine.rs", "use std::process::Command as Cmd;\nfn f() { Cmd::new(\"sh\"); }"),
-        (program_findings, "src/mcp_confine.rs", "fn f() { tokio::process::Command::from(c); }"),
-        (program_findings, "src/mcp_confine.rs", "fn f() { unsafe { libc::fork() }; }"),
-        (print_findings, "src/mcp_confine.rs", "fn f() { println!(\"x\"); }"),
-        (print_findings, "src/mcp_confine.rs", "fn f() { eprintln!(\"x\"); }"),
-        (print_findings, "src/mcp_confine.rs", "fn f() { dbg!(x); }"),
-        (print_findings, "src/mcp_confine.rs", "use std::println as say;\nfn f() { say!(\"x\"); }"),
-        (print_findings, "src/mcp_confine.rs", "fn f() { let _ = std::io::stderr(); }"),
+        (environment_findings, "src/confine.rs", "use std::env as e;\nfn f() { e::var(\"X\"); }"),
+        (environment_findings, "src/confine.rs", "use std::{env as e};\nfn f() { e::args(); }"),
+        (environment_findings, "src/confine.rs", "fn f() { std::env::var(\"X\"); }"),
+        (environment_findings, "src/confine.rs", "fn f() { ::std::env::vars_os(); }"),
+        (environment_findings, "src/confine.rs", "use std::env::{var};\nfn f() { var(\"X\"); }"),
+        (environment_findings, "src/confine.rs", "fn f() { unsafe { libc::getenv(c\"X\".as_ptr()) }; }"),
+        (environment_findings, "src/confine.rs", "fn f() { rag_core::env::env_raw(\"X\"); }"),
+        (environment_findings, "src/confine.rs", "use rag_core::env::env_raw as read_it;\nfn f() { read_it(\"X\"); }"),
+        (program_findings, "src/confine.rs", "fn f() { std::process::Command::new(\"sh\"); }"),
+        (program_findings, "src/confine.rs", "use std::process::Command as Cmd;\nfn f() { Cmd::new(\"sh\"); }"),
+        (program_findings, "src/confine.rs", "fn f() { tokio::process::Command::from(c); }"),
+        (program_findings, "src/confine.rs", "fn f() { unsafe { libc::fork() }; }"),
+        (print_findings, "src/confine.rs", "fn f() { println!(\"x\"); }"),
+        (print_findings, "src/confine.rs", "fn f() { eprintln!(\"x\"); }"),
+        (print_findings, "src/confine.rs", "fn f() { dbg!(x); }"),
+        (print_findings, "src/confine.rs", "use std::println as say;\nfn f() { say!(\"x\"); }"),
+        (print_findings, "src/confine.rs", "fn f() { let _ = std::io::stderr(); }"),
     ];
     for (finder, rel, source) in broken {
         assert!(!finder(rel, source).is_empty(), "{rel}: {source:?} got past");
     }
     let quiet: &[(Finder, &str, &str)] = &[
         (environment_findings, "src/env.rs", "pub(crate) fn proxy_variable(name: &str) -> Option<String> { rag_core::env::env_raw(name) }"),
-        (environment_findings, "src/mcp_confine.rs", "fn f() { let b = std::env::temp_dir(); }"),
-        (environment_findings, "src/mcp_confine.rs", "// std::env::var(\"X\")\nfn f() { let a = \"env::var\"; let environment = 1; }"),
-        (program_findings, "src/mcp_confine.rs", "#[cfg(test)]\nmod tests { fn t() { std::process::Command::new(\"sh\"); } }"),
-        (print_findings, "src/mcp_confine.rs", "#[cfg(test)]\nmod tests { fn t() { println!(\"x\"); } }"),
+        (environment_findings, "src/confine.rs", "fn f() { let b = std::env::temp_dir(); }"),
+        (environment_findings, "src/confine.rs", "// std::env::var(\"X\")\nfn f() { let a = \"env::var\"; let environment = 1; }"),
+        (program_findings, "src/confine.rs", "#[cfg(test)]\nmod tests { fn t() { std::process::Command::new(\"sh\"); } }"),
+        (print_findings, "src/confine.rs", "#[cfg(test)]\nmod tests { fn t() { println!(\"x\"); } }"),
     ];
     for (finder, rel, source) in quiet {
         assert_eq!(finder(rel, source), Vec::<String>::new(), "{rel}: {source:?} was found");

@@ -92,7 +92,7 @@ WorkingDirectory=/opt/rag-system/apps/backend-rs
 EnvironmentFile=/etc/rag-system/backend.env
 # The MCP library's HTTP clients (an HTTP or SSE MCP server) read these on their own, and
 # go to the egress proxy the backend listens on at that port, which holds them to the
-# public web (mcp_confine's library_proxy_problem: the backend does not
+# public web (confine's library_proxy_problem: the backend does not
 # connect such a server without them). The backend's own clients read no proxy variable
 # (rag_core::http).
 Environment=HTTP_PROXY=http://127.0.0.1:${RAG_SYSTEM_MCP_EGRESS_PORT}

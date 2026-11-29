@@ -973,7 +973,7 @@ const GONE: &[(&str, &str)] = &[
     ("rag-system.run-code", "the containers' label (the sandbox broker's `wire::CONTAINER_LABEL`)"),
     ("rag-code", "the containers' and the run directories' names and the image's (`RUN_PREFIX`, `IMAGE`)"),
     ("rag_ai_chat_trace", "the trace's file (`TraceSettings`)"),
-    ("RAG_MCP", "what a stdio MCP server's shell is told to cover (`AI_CHAT_MCP_HIDE`)"),
+    ("RAG_MCP", "what a stdio MCP server's shell is told to cover (`CONFINE_HIDE`)"),
     ("rag-mcp", "the MCP servers' user and where their `/dev` is put together (`/run/ai-chat/mcp-dev.*`)"),
     ("rag-yt-dlp", "yt-dlp's uv project (`ai-chat-yt-dlp`)"),
     ("AI_MCP_", "AI-Router's variables of MCP: the harness reads none (the app answers `Deployment`)"),
@@ -1032,7 +1032,7 @@ fn foreign_variable_findings(production: &str) -> Vec<String> {
 /// The chat goes by names of its own on a machine (G5,
 /// chat-product-split-g5-2026-11-08.md): the variables it reads (`AI_CHAT_LOG`,
 /// `AI_CHAT_LOG_FORMAT`; the tests' `AI_CHAT_WRITE_GENERATED`) and hands its
-/// children (`AI_CHAT_MCP_HIDE`), its users and places (`ai-chat-base`'s
+/// children (`CONFINE_HIDE`), its users and places (`ai-chat-base`'s
 /// `setup_constants`, whose own guard holds them), what `run_code` leaves, and
 /// its uv projects. No source names one of what it went by before ([`GONE`]),
 /// none reads or hands on another program's variable in production code, and
@@ -1134,7 +1134,7 @@ fn connect_asks_the_real_check_of_the_environment() {
     let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mcp.rs")).unwrap();
     let code: String = code_lines(&text).collect::<Vec<_>>().join("\n");
     assert!(
-        code.contains("#[cfg(not(any(test, feature = \"test-support\")))]\nfn library_problem_here() -> Option<String> {\n    ai_chat_base::mcp_confine::library_proxy_problem_here()\n}"),
+        code.contains("#[cfg(not(any(test, feature = \"test-support\")))]\nfn library_problem_here() -> Option<String> {\n    ai_chat_base::confine::library_proxy_problem_here()\n}"),
         "the production check of the environment is not the foundations': {code}"
     );
     assert!(code.contains("connect_with(spec, signature, deployment, &library_problem_here).await"), "`connect` does not ask `library_problem_here`");

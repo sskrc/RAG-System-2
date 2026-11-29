@@ -12,7 +12,7 @@ pub struct McpToolMapping {
     /// The server's `readOnlyHint` for the tool (a meta-tool of the host is not).
     pub read_only: bool,
 }
-use ai_chat_base::mcp_confine::McpLease;
+use ai_chat_base::confine::Lease;
 use ai_host_contract::tool_policy::{mcp_provider, McpToolOf, ToolPolicy};
 use rust_mcp_sdk::error::McpSdkError;
 use rust_mcp_sdk::TransportError;
@@ -445,7 +445,7 @@ pub fn create_mcp_client(
         // proxy would be sent past the one the firewall allows.
         let mut env = spec.env.clone();
         if let (true, Some(proxy)) = (spec.network, proxy) {
-            env.extend(ai_chat_base::mcp_confine::proxy_environment(proxy));
+            env.extend(ai_chat_base::confine::proxy_environment(proxy));
         }
         // The launch takes out of the server's environment every variable of the
         // chat server's own by name (`env -u`), except the ones this server is given:
@@ -524,111 +524,7 @@ fn is_root() -> bool {
     unsafe { libc::geteuid() == 0 }
 }
 
-/// What runs in the server's own mount, IPC, PID and (unless the definition has
-/// `network = true`) network namespaces, as root, before its uid is taken on
-/// (SE-41, RS5): its cgroup joined, before it starts anything; a `/dev` that holds only the nodes every tool opens (null, zero,
-/// full, random, urandom, tty), the links for the descriptors, and a `/dev/shm`
-/// of its own, put together in a tmpfs and moved over the container's; and the
-/// seccomp program the converters have, put there for `setpriv` to load. The setup
-/// attaches the GPU with its nodes open to every uid (`/dev/dri`, `/dev/nvidia*`,
-/// `/dev/kfd`), which the lack of groups (`--clear-groups`) does not close, and the
-/// GPU is the AI services' too. This is what `PrivateDevices=yes` gives a unit,
-/// and the converters' own `/dev` (converter_sandbox.rs, SE-40); `exec "$@"` is the
-/// `setpriv` that follows. A failure of any step ends the shell (`set -e`): the
-/// server does not start in the container's `/dev`, outside its cgroup or
-/// without the filter.
-pub const STDIO_PRIVATE_DEV: &str = r#"set -euf
-# (No globbing, `-f`: the places to hide are names, and one with a `*` in it is not a pattern.)
-# The tools below are found on a `PATH` of the machine's, whatever the launch was given.
-PATH=/usr/sbin:/usr/bin:/sbin:/bin
-export PATH
-# The server's cgroup, joined before anything it starts: a cap on its tasks and
-# memory of its own, and one write to `cgroup.kill` that ends all of it. The
-# variable is gone before the server is started.
-if [ -n "${AI_CHAT_MCP_CGROUP:-}" ]; then
-    cgroup=$AI_CHAT_MCP_CGROUP
-    unset AI_CHAT_MCP_CGROUP
-    echo 0 > "$cgroup/cgroup.procs"
-fi
-unset AI_CHAT_MCP_CGROUP
-# The places of this machine that the server does not see (the storage of another
-# program that lives here): each is covered by an empty tmpfs in this mount
-# namespace. They come in AI_CHAT_MCP_HIDE, one to a line, and the variable is gone
-# before the server is started.
-if [ -n "${AI_CHAT_MCP_HIDE:-}" ]; then
-    list=$AI_CHAT_MCP_HIDE
-    unset AI_CHAT_MCP_HIDE
-    old_ifs=$IFS
-    IFS='
-'
-    for place in $list; do
-        [ -d "$place" ] || continue
-        mount -t tmpfs -o ro,mode=0555,nosuid,nodev,noexec,size=4k,nr_inodes=2 tmpfs "$place"
-    done
-    IFS=$old_ifs
-fi
-unset AI_CHAT_MCP_HIDE
-# Put together under the place the uid claims and the seccomp program are in (the
-# machine's, told in AI_CHAT_MCP_RUN_DIR, which the server does not see).
-run_dir=$AI_CHAT_MCP_RUN_DIR
-unset AI_CHAT_MCP_RUN_DIR
-mkdir -p -m 0700 "$run_dir"
-holder=$(mktemp -d "$run_dir/mcp-dev.XXXXXX")
-# A step that fails from here to the move leaves nothing in that place.
-trap 'umount -R "$holder" 2>/dev/null; rmdir "$holder" 2>/dev/null' EXIT
-mount -t tmpfs -o mode=0755,nosuid,noexec,size=64k,nr_inodes=64 tmpfs "$holder"
-for node in null zero full random urandom tty; do
-    [ -e "/dev/$node" ] || continue
-    : > "$holder/$node"
-    mount --bind "/dev/$node" "$holder/$node"
-done
-ln -s /proc/self/fd "$holder/fd"
-ln -s /proc/self/fd/0 "$holder/stdin"
-ln -s /proc/self/fd/1 "$holder/stdout"
-ln -s /proc/self/fd/2 "$holder/stderr"
-mkdir -m 1777 "$holder/shm"
-mount -t tmpfs -o mode=1777,nosuid,nodev,noexec,size=128m tmpfs "$holder/shm"
-# The terminals of servers that open a pty: an instance of devpts that is this
-# namespace's own (a mount of it is always a new instance), so a server
-# allocates its own and sees none of the container's. /dev/ptmx is the
-# instance's multiplexer; the group is not set, since the server's uid has no tty
-# group (46e).
-mkdir -m 755 "$holder/pts"
-mount -t devpts -o mode=0600,ptmxmode=0666,max=256,nosuid,noexec devpts "$holder/pts"
-ln -s pts/ptmx "$holder/ptmx"
-# The seccomp program, for `setpriv --seccomp-filter` to read while it is still root: a
-# copy, root's and 0400, in the server's own /dev, since /run (where the original is) is
-# covered below.
-cat "$AI_CHAT_MCP_SECCOMP" > "$holder/.seccomp"
-chmod 0400 "$holder/.seccomp"
-unset AI_CHAT_MCP_SECCOMP
-mount --move "$holder" /dev
-trap - EXIT
-rmdir "$holder"
-# /tmp and /var/tmp of its own: the unit's private ones are shared by every server and
-# the chat server, and a file left there would be read by the next (RS5's review).
-# Their pages are charged to the server's cgroup.
-for dir in /tmp /var/tmp; do
-    [ -d "$dir" ] || continue
-    mount -t tmpfs -o mode=1777,nosuid,nodev,size=128m tmpfs "$dir"
-done
-# /run covered by an empty tmpfs: the sockets of the machine's services there are open to
-# every uid (the resolver's varlink, D-Bus, the journal's, snapd's, polkit's), and a server
-# with no network could ask them to look a name up or speak as a unit. A server needs none.
-mount -t tmpfs -o ro,mode=0555,nosuid,nodev,noexec,size=4k,nr_inodes=2 tmpfs /run
-# Nothing of the backend's but the three it is given: the descriptors from 3
-# up are closed here, as root, before the server is anyone's (a library that
-# makes one without close-on-exec would hand it on to a server taken over,
-# open-research-priority-fixes-2026-10-26.md). Python closes the range at
-# once and starts what follows; a host with no Python goes on without it.
-closer='import os, sys, resource
-top = min(resource.getrlimit(resource.RLIMIT_NOFILE)[0], 1 << 20)
-os.closerange(3, top)
-os.execvp(sys.argv[1], sys.argv[1:])'
-if [ -x /usr/bin/python3 ]; then
-    exec /usr/bin/python3 -I -c "$closer" "$@"
-fi
-exec "$@""#;
+
 
 /// The launch's very first process, which runs in a root launch and in one that is not: a shell that
 /// redirects its own standard error to `/dev/null`, and only then starts `env` (and with it all the rest).
@@ -669,9 +565,6 @@ HOME=$home
 export HOME
 exec "$@""#;
 
-/// Where the filter is in the server's own `/dev` (`.seccomp`, put there by
-/// [`STDIO_PRIVATE_DEV`]).
-const STDIO_SECCOMP_IN_DEV: &str = "/dev/.seccomp";
 
 /// What a stdio server is started with: `names` are the variables of the
 /// backend's environment, which are taken out of the server's own.
@@ -696,8 +589,8 @@ const STDIO_SECCOMP_IN_DEV: &str = "/dev/.seccomp";
 /// converters' seccomp filter, its own home (SC-60). Between them, `unshare` gives
 /// the server a mount namespace, an IPC namespace and a network namespace of its
 /// own (empty, unless the definition has `network = true`), and a `/dev`
-/// without the GPU's nodes ([`STDIO_PRIVATE_DEV`], SE-41).
-pub fn stdio_launch_taking_out(spec: &McpServerSpec, names: Vec<String>, lease: Option<&McpLease>) -> Result<(String, Vec<String>), String> {
+/// without the GPU's nodes ([`ai_chat_base::confine::PRIVATE_DEV`], SE-41).
+pub fn stdio_launch_taking_out(spec: &McpServerSpec, names: Vec<String>, lease: Option<&Lease>) -> Result<(String, Vec<String>), String> {
     stdio_launch(spec, names, &[], lease)
 }
 
@@ -710,13 +603,13 @@ pub fn stdio_launch_taking_out(spec: &McpServerSpec, names: Vec<String>, lease: 
 /// (RS-5), and it is killed with the `unshare` that started it
 /// (`--kill-child`), which the namespace's init would otherwise outlive.
 ///
-/// As root, `lease` is the server's (`McpLease::take`); not as root, there is
+/// As root, `lease` is the server's (`Lease::take`); not as root, there is
 /// none and the server runs as this process does.
 pub fn stdio_launch(
     spec: &McpServerSpec,
     mut names: Vec<String>,
     hidden: &[std::path::PathBuf],
-    lease: Option<&McpLease>,
+    lease: Option<&Lease>,
 ) -> Result<(String, Vec<String>), String> {
     let confined = match (is_root(), lease) {
         (true, Some(lease)) => Some(lease),
@@ -742,11 +635,11 @@ pub fn stdio_launch(
     }
     if let Some(lease) = confined {
         // Whoever the lease says, it is not root and not an account's: a pool uid.
-        if lease.uid() == 0 || !ai_chat_base::mcp_confine::is_pool_uid(lease.uid()) {
+        if lease.uid() == 0 || !ai_chat_base::confine::MCP.is_pool_uid(lease.uid()) {
             return Err(format!("the uid {} is not one of the MCP servers' own; the server is not started", lease.uid()));
         }
         let home = lease.home().to_string_lossy().to_string();
-        let filter = ai_chat_base::mcp_confine::seccomp_file()?;
+        let filter = ai_chat_base::confine::seccomp_file()?;
         // The root stage runs in `/`, with a `PATH` of its own: it must not meet the
         // server's home (where the server writes what it likes) as its working
         // directory, nor a definition's `PATH` or `LD_PRELOAD` (RS5's review: a server
@@ -757,13 +650,13 @@ pub fn stdio_launch(
         args.push(format!("PATH={STDIO_ROOT_PATH}"));
         let hidden: Vec<String> = hidden.iter().map(|place| place.to_string_lossy().to_string()).filter(|place| place.starts_with('/') && !place.contains(['\n', '\0'])).collect();
         if !hidden.is_empty() {
-            args.push(format!("AI_CHAT_MCP_HIDE={}", hidden.join("\n")));
+            args.push(format!("CONFINE_HIDE={}", hidden.join("\n")));
         }
         if let Some(cgroup) = lease.cgroup() {
-            args.push(format!("AI_CHAT_MCP_CGROUP={}", cgroup.display()));
+            args.push(format!("CONFINE_CGROUP={}", cgroup.display()));
         }
-        args.push(format!("AI_CHAT_MCP_SECCOMP={}", filter.display()));
-        args.push(format!("AI_CHAT_MCP_RUN_DIR={}", filter.parent().unwrap_or(std::path::Path::new("/run")).display()));
+        args.push(format!("CONFINE_SECCOMP={}", filter.display()));
+        args.push(format!("CONFINE_RUN_DIR={}", filter.parent().unwrap_or(std::path::Path::new("/run")).display()));
         args.extend([
             found("/usr/bin/unshare", "unshare").to_string(),
             "--mount".to_string(),
@@ -786,7 +679,7 @@ pub fn stdio_launch(
             "--".to_string(),
             found("/bin/sh", "sh").to_string(),
             "-c".to_string(),
-            STDIO_PRIVATE_DEV.to_string(),
+            ai_chat_base::confine::PRIVATE_DEV.to_string(),
             "mcp-dev".to_string(),
             found("/usr/bin/prlimit", "prlimit").to_string(),
         ]);
@@ -798,7 +691,7 @@ pub fn stdio_launch(
             format!("--regid={}", lease.gid()),
             "--clear-groups".to_string(),
             "--no-new-privs".to_string(),
-            format!("--seccomp-filter={STDIO_SECCOMP_IN_DEV}"),
+            format!("--seccomp-filter={}", ai_chat_base::confine::SECCOMP_IN_DEV),
             "--".to_string(),
             // The last stage, as the server's uid: its home as its working directory, the
             // definition's variables back under their names, and its stderr thrown away.
@@ -851,10 +744,10 @@ pub fn valid_env_name(name: &str) -> bool {
 
 /// Names a definition may not give a variable: the ones the last stage's own shell variables
 /// (`home`, `__n`, `__v`) and its travelling names (`AI_CHAT_MCP_…`: the launch's own, `AI_CHAT_MCP_ENV_`,
-/// `AI_CHAT_MCP_HIDE`...) would clash with: a definition with both `X` and `AI_CHAT_MCP_ENV_X` had the value of
+/// `CONFINE_HIDE`...) would clash with: a definition with both `X` and `AI_CHAT_MCP_ENV_X` had the value of
 /// the second in `X`, and `home` was `HOME`.
 pub fn reserved_env_name(name: &str) -> bool {
-    name.starts_with("AI_CHAT_MCP_") || matches!(name, "home" | "__n" | "__v")
+    name.starts_with("AI_CHAT_MCP_") || name.starts_with("CONFINE_") || matches!(name, "home" | "__n" | "__v")
 }
 
 /// The environment the transport gives the first process of the launch. As root, every
@@ -871,10 +764,10 @@ pub fn launch_environment(spec: &McpServerSpec, confined: bool) -> HashMap<Strin
 /// One server's life as the harness holds it: from before its client is made until
 /// after it is dropped. A stdio server as root has a lease (its uid, its home and
 /// its cgroup); when the last lease of the name is dropped, everything of its
-/// uid is killed and its cgroup and claim are let go (`mcp_confine`). Declare it
+/// uid is killed and its cgroup and claim are let go (`confine`). Declare it
 /// before the client: locals drop in reverse order.
 pub struct StdioRun {
-    lease: Option<McpLease>,
+    lease: Option<Lease>,
 }
 
 impl StdioRun {
@@ -883,13 +776,13 @@ impl StdioRun {
     /// that are not mapped, a uid another process holds) is the server's start
     /// failing, and says why.
     pub fn begin(spec: &McpServerSpec) -> Result<StdioRun, String> {
-        let lease = if spec.transport == "stdio" { McpLease::take(&spec.name)? } else { None };
+        let lease = if spec.transport == "stdio" { Lease::take(&ai_chat_base::confine::MCP, &spec.name)? } else { None };
         Ok(StdioRun { lease })
     }
 
     /// The uid the server runs as, when it has one of its own.
     pub fn uid(&self) -> Option<u32> {
-        self.lease.as_ref().map(McpLease::uid)
+        self.lease.as_ref().map(Lease::uid)
     }
 }
 
@@ -942,7 +835,7 @@ fn egress_problem(spec: &McpServerSpec, library_problem: &(dyn Fn() -> Option<St
 /// call [`connect_with`] with one).
 #[cfg(not(any(test, feature = "test-support")))]
 fn library_problem_here() -> Option<String> {
-    ai_chat_base::mcp_confine::library_proxy_problem_here()
+    ai_chat_base::confine::library_proxy_problem_here()
 }
 #[cfg(any(test, feature = "test-support"))]
 fn library_problem_here() -> Option<String> {
@@ -2813,8 +2706,8 @@ mod launch_tests {
     }
 
     /// The lease of `spec` as root (none otherwise), the way `StdioRun` takes it.
-    fn lease_of(spec: &McpServerSpec) -> Option<McpLease> {
-        McpLease::take(&spec.name).unwrap()
+    fn lease_of(spec: &McpServerSpec) -> Option<Lease> {
+        Lease::take(&ai_chat_base::confine::MCP, &spec.name).unwrap()
     }
 
     /// The places given to the launch reach the script as one variable of lines,
@@ -2827,16 +2720,16 @@ mod launch_tests {
         let lease = lease_of(&spec);
         let (_, args) = stdio_launch(&spec, Vec::new(), &hidden, lease.as_ref()).unwrap();
         if !is_root() {
-            assert!(!args.iter().any(|arg| arg.starts_with("AI_CHAT_MCP_HIDE=")), "nobody to become, and no mount namespace to cover in: {args:?}");
+            assert!(!args.iter().any(|arg| arg.starts_with("CONFINE_HIDE=")), "nobody to become, and no mount namespace to cover in: {args:?}");
             return;
         }
-        assert!(args.iter().any(|arg| arg == "AI_CHAT_MCP_HIDE=/var/lib/ai-chat\n/mnt"), "only plain absolute paths, one to a line: {args:?}");
+        assert!(args.iter().any(|arg| arg == "CONFINE_HIDE=/var/lib/ai-chat\n/mnt"), "only plain absolute paths, one to a line: {args:?}");
         for flag in ["--pid", "--fork", "--kill-child", "--mount-proc"] {
             assert!(args.iter().any(|arg| arg == flag), "{flag} in {args:?}");
         }
-        assert!(STDIO_PRIVATE_DEV.contains("unset AI_CHAT_MCP_HIDE"), "the server is not told the list");
+        assert!(ai_chat_base::confine::PRIVATE_DEV.contains("unset CONFINE_HIDE"), "the server is not told the list");
         let none = lease_of(&spec).map(|lease| stdio_launch(&spec, Vec::new(), &[], Some(&lease)).unwrap().1).unwrap();
-        assert!(!none.iter().any(|arg| arg.starts_with("AI_CHAT_MCP_HIDE=")));
+        assert!(!none.iter().any(|arg| arg.starts_with("CONFINE_HIDE=")));
     }
 
     /// RS5: the launch gives the server a uid of its own and the rest of what a
@@ -2865,8 +2758,8 @@ mod launch_tests {
             for expected in ["--clear-groups", "--no-new-privs", "--seccomp-filter=/dev/.seccomp", "--core=0", "--nproc=1024", "--mount", "--ipc", "--pid"] {
                 assert!(args.iter().any(|arg| arg == expected), "{expected} in {args:?}");
             }
-            assert!(args.iter().any(|arg| arg.starts_with("AI_CHAT_MCP_SECCOMP=")), "{args:?}");
-            assert_eq!(args.iter().any(|arg| arg.starts_with("AI_CHAT_MCP_CGROUP=")), lease.cgroup().is_some(), "{args:?}");
+            assert!(args.iter().any(|arg| arg.starts_with("CONFINE_SECCOMP=")), "{args:?}");
+            assert_eq!(args.iter().any(|arg| arg.starts_with("CONFINE_CGROUP=")), lease.cgroup().is_some(), "{args:?}");
             // The root stages run in `/` with a `PATH` of the machine's; the last stage (the server's
             // uid) is given the home, the default `PATH` and the names of the definition's variables.
             assert!(args.iter().any(|arg| arg == "--chdir=/"), "{args:?}");
@@ -2879,14 +2772,14 @@ mod launch_tests {
         assert_ne!(closed_lease.uid(), open_lease.uid(), "no two servers share a uid");
         // The script is the one that joins the cgroup before it starts anything, fails
         // without the filter, and does not hand the server what it was told.
-        assert!(STDIO_PRIVATE_DEV.contains("echo 0 > \"$cgroup/cgroup.procs\""));
+        assert!(ai_chat_base::confine::PRIVATE_DEV.contains("echo 0 > \"$cgroup/cgroup.procs\""));
         // Every step ends the shell when it fails (`set -e`), /run is covered and /tmp and /var/tmp are its own.
-        assert!(STDIO_PRIVATE_DEV.starts_with("set -euf\n"), "a failed step must end the launch, and nothing is a pattern");
-        assert!(STDIO_PRIVATE_DEV.contains("tmpfs /run\n") || STDIO_PRIVATE_DEV.contains("tmpfs /run"), "/run is covered");
-        assert!(STDIO_PRIVATE_DEV.contains("for dir in /tmp /var/tmp"), "/tmp and /var/tmp are the server's own");
+        assert!(ai_chat_base::confine::PRIVATE_DEV.starts_with("set -euf\n"), "a failed step must end the launch, and nothing is a pattern");
+        assert!(ai_chat_base::confine::PRIVATE_DEV.contains("tmpfs /run\n") || ai_chat_base::confine::PRIVATE_DEV.contains("tmpfs /run"), "/run is covered");
+        assert!(ai_chat_base::confine::PRIVATE_DEV.contains("for dir in /tmp /var/tmp"), "/tmp and /var/tmp are the server's own");
         assert!(STDIO_FIRST.starts_with("exec 2>/dev/null;"), "the very first process closes the standard error");
         assert!(!STDIO_RESTORE.contains("2>"), "no later stage holds the pipe by redirecting it: the first took it away");
-        assert!(STDIO_PRIVATE_DEV.contains("unset AI_CHAT_MCP_SECCOMP") && STDIO_PRIVATE_DEV.contains("unset AI_CHAT_MCP_CGROUP"));
+        assert!(ai_chat_base::confine::PRIVATE_DEV.contains("unset CONFINE_SECCOMP") && ai_chat_base::confine::PRIVATE_DEV.contains("unset CONFINE_CGROUP"));
     }
 
     /// RS5's review: the host reads `{"mcpServers": {…}}` and no other shape of a set of servers (`servers`, a
@@ -3002,7 +2895,7 @@ mod launch_tests {
         }
         let spec = probe("true");
         let lease = lease_of(&spec).unwrap();
-        for bad in ["bad name", "x;y", "a=b", "9x", "", "é", "$(x)", "AI_CHAT_MCP_ENV_X", "AI_CHAT_MCP_HIDE", "AI_CHAT_MCP_", "home", "__n", "__v"] {
+        for bad in ["bad name", "x;y", "a=b", "9x", "", "é", "$(x)", "AI_CHAT_MCP_ENV_X", "CONFINE_HIDE", "AI_CHAT_MCP_", "home", "__n", "__v"] {
             let mut with = spec.clone();
             with.env.insert(bad.to_string(), "v".to_string());
             let error = stdio_launch(&with, Vec::new(), &[], Some(&lease)).unwrap_err();
@@ -3016,7 +2909,7 @@ mod launch_tests {
         assert!(reserved_env_name("home") && reserved_env_name("AI_CHAT_MCP_X") && !reserved_env_name("HOME") && !reserved_env_name("X"));
         // A uid that is root's, or an account's, or another product's (the converters' pool): not a server's.
         for uid in [0u32, 1000, 65_534, 3_100_000, 3_000_000] {
-            let forged = McpLease::forged("forged", uid, lease.home().to_path_buf());
+            let forged = Lease::forged("forged", uid, lease.home().to_path_buf());
             let error = stdio_launch(&spec, Vec::new(), &[], Some(&forged)).unwrap_err();
             assert!(error.contains("not one of the MCP servers' own"), "{uid}: {error}");
         }
@@ -3071,7 +2964,7 @@ mod launch_tests {
         );
         let reader = probe(&reader_script);
         let (a, b) = (lease_of(&writer).unwrap(), lease_of(&reader).unwrap());
-        let run = |spec: &McpServerSpec, lease: &McpLease| {
+        let run = |spec: &McpServerSpec, lease: &Lease| {
             let (command, args) = stdio_launch(spec, rag_core::env::environment_names(), &[], Some(lease)).unwrap();
             std::process::Command::new(command).args(args).output().unwrap()
         };
@@ -3095,13 +2988,13 @@ mod launch_tests {
         let marker = crate::testing::probe::scratch().join(format!("ai-chat-rs5-started-{}", uuid::Uuid::new_v4().simple()));
         let starts = probe(&format!("touch {}", marker.display()));
         let c = lease_of(&starts).unwrap();
-        for (variable, broken) in [("AI_CHAT_MCP_SECCOMP=", "AI_CHAT_MCP_SECCOMP=/nonexistent/filter"), ("AI_CHAT_MCP_CGROUP=", "AI_CHAT_MCP_CGROUP=/nonexistent/cgroup")] {
+        for (variable, broken) in [("CONFINE_SECCOMP=", "CONFINE_SECCOMP=/nonexistent/filter"), ("CONFINE_CGROUP=", "CONFINE_CGROUP=/nonexistent/cgroup")] {
             let (command, mut args) = stdio_launch(&starts, rag_core::env::environment_names(), &[], Some(&c)).unwrap();
             match args.iter().position(|arg| arg.starts_with(variable)) {
                 Some(at) => args[at] = broken.to_string(),
                 // No cgroup here (the unit does not delegate one): give the launch one that is not there.
                 None => {
-                    let at = args.iter().position(|arg| arg.starts_with("AI_CHAT_MCP_SECCOMP=")).unwrap();
+                    let at = args.iter().position(|arg| arg.starts_with("CONFINE_SECCOMP=")).unwrap();
                     args.insert(at, broken.to_string());
                 }
             }
@@ -3147,7 +3040,7 @@ mod launch_tests {
         std::fs::write(place.join("secret"), "x").unwrap();
         std::fs::set_permissions(place.join("secret"), std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
         let script = format!(
-            "ls -A {0} | wc -l; echo ---; ls /proc | grep -c '^[0-9]*$'; echo ---; env | grep -c AI_CHAT_MCP_HIDE; echo ---; grep -c : /proc/net/dev; grep -c '^ *lo:' /proc/net/dev; true",
+            "ls -A {0} | wc -l; echo ---; ls /proc | grep -c '^[0-9]*$'; echo ---; env | grep -c CONFINE_HIDE; echo ---; grep -c : /proc/net/dev; grep -c '^ *lo:' /proc/net/dev; true",
             place.display()
         );
         let spec = probe(&script);
@@ -3516,8 +3409,8 @@ mod server_free_tests {
         use super::*;
 
         /// The lease of `spec` as root (none otherwise).
-        fn lease_of(spec: &McpServerSpec) -> Option<McpLease> {
-            McpLease::take(&spec.name).unwrap()
+        fn lease_of(spec: &McpServerSpec) -> Option<Lease> {
+            Lease::take(&ai_chat_base::confine::MCP, &spec.name).unwrap()
         }
 
         /// A server of a name of its own, which the tests that run side by side
@@ -3562,7 +3455,7 @@ mod server_free_tests {
             let lines: Vec<&str> = printed.lines().collect();
             assert_eq!(lines[0], lease.uid().to_string(), "{printed}");
             assert_eq!(lines[1], lease.gid().to_string(), "no other group: {printed}");
-            assert!(ai_chat_base::mcp_confine::is_pool_uid(lease.uid()));
+            assert!(ai_chat_base::confine::MCP.is_pool_uid(lease.uid()));
             assert_eq!(lines[2], lease.home().to_string_lossy());
             assert!(lines[3].ends_with("\t1"), "no new privileges: {printed}");
             assert_eq!(lines[4], lease.home().to_string_lossy(), "not the backend's directory: {printed}");
@@ -3651,7 +3544,7 @@ mod server_free_tests {
             assert!(!std::path::Path::new("/dev/.seccomp").exists(), "the filter is in the server's /dev, not the container's");
             // (Another test's server may be putting its own together as this one
             // looks: wait for those to be done.)
-            let left = || -> Vec<_> { std::fs::read_dir("/var/tmp/rag-system-mcp-test").into_iter().flatten().flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with("mcp-dev.")).collect() };
+            let left = || -> Vec<_> { std::fs::read_dir("/var/tmp/rag-system-confine-test").into_iter().flatten().flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with("confine-dev.")).collect() };
             for _ in 0..50 {
                 if left().is_empty() {
                     break;
@@ -3694,7 +3587,7 @@ mod server_free_tests {
             assert!(seen.contains("AI_CHAT_MCP_ENV_MCP_SERVER_KEY=its-own-key"), "{seen}");
             assert!(!seen.lines().any(|line| line.starts_with("MCP_SERVER_KEY=")), "a definition's variable reached the root stage by its own name: {seen}");
             assert!(seen.lines().any(|line| line == format!("PATH={STDIO_ROOT_PATH}")), "{seen}");
-            for told in ["AI_CHAT_MCP_SECCOMP", "AI_CHAT_MCP_RUN_DIR", "AI_CHAT_MCP_CGROUP", "AI_CHAT_MCP_HIDE"] {
+            for told in ["CONFINE_SECCOMP", "CONFINE_RUN_DIR", "CONFINE_CGROUP", "CONFINE_HIDE"] {
                 assert!(!seen.contains(told), "the server is told {told}: {seen}");
             }
         }
@@ -3702,7 +3595,7 @@ mod server_free_tests {
         /// RS5: each stdio server has a uid of its own, and the servers of one
         /// name share it (what runs it twice at once is one server's); a server
         /// that is not stdio has none. What each leaves running is killed when the
-        /// last that holds it is dropped (the kill itself is `mcp_confine`'s test).
+        /// last that holds it is dropped (the kill itself is `confine`'s test).
         #[test]
         fn each_server_has_a_uid_of_its_own() {
             // SAFETY: no arguments.
@@ -3743,7 +3636,7 @@ mod server_free_tests {
             let mut ours = std::process::Command::new("sleep").arg("60").spawn().unwrap();
             // SAFETY: signal 0 only asks whether the process exists.
             assert_eq!(unsafe { libc::kill(left, 0) }, 0, "left running");
-            ai_chat_base::mcp_confine::sweep_uid(uid, gid);
+            ai_chat_base::confine::sweep_uid(uid, gid);
             std::thread::sleep(Duration::from_millis(300));
             // SAFETY: as above.
             assert_ne!(unsafe { libc::kill(left, 0) }, 0, "swept");
@@ -4060,7 +3953,7 @@ mod server_free_tests {
             let deployment = crate::deployment::FixedDeployment::default();
             let connection = connect(&spec, spec.to_value().to_string(), &deployment).await.unwrap();
             let uid = connection._run.uid().expect("a stdio server as root has a uid of its own");
-            assert!(ai_chat_base::mcp_confine::is_pool_uid(uid));
+            assert!(ai_chat_base::confine::MCP.is_pool_uid(uid));
             assert_eq!(probe.uid(), Some(uid), "the server ran as it: {:?}", probe.lines());
             assert!(!processes_of(uid).is_empty());
             // A process the server leaves running on its own (here: started by the test as the uid).
@@ -4101,7 +3994,7 @@ mod server_free_tests {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
             let script = |body: String| McpServerSpec::from_value(&one.name, &json!({"command": "/bin/sh", "args": ["-c", body]})).unwrap();
-            let run = |spec: &McpServerSpec, lease: &McpLease| {
+            let run = |spec: &McpServerSpec, lease: &Lease| {
                 let (command, args) = stdio_launch(spec, rag_core::env::environment_names(), &[], Some(lease)).unwrap();
                 let output = std::process::Command::new(command).args(args).output().unwrap();
                 (output.status.success(), String::from_utf8_lossy(&output.stdout).to_string(), String::from_utf8_lossy(&output.stderr).to_string())
@@ -4133,8 +4026,8 @@ mod server_free_tests {
             }
         }
 
-        fn lease_of_server(spec: &McpServerSpec) -> McpLease {
-            McpLease::take(&spec.name).unwrap().expect("root has leases")
+        fn lease_of_server(spec: &McpServerSpec) -> Lease {
+            Lease::take(&ai_chat_base::confine::MCP, &spec.name).unwrap().expect("root has leases")
         }
 
         fn policy(json: &str) -> ToolPolicy {

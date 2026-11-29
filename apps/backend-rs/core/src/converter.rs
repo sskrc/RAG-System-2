@@ -255,7 +255,7 @@ fn kill_everything_of(identity: &Identity) {
 }
 
 /// [`kill_everything_of`] for a uid and a group that are no converter's (a stdio MCP
-/// server's: `ai_chat_base::mcp_confine`), so the one place that starts a
+/// server's: `ai_chat_base::confine`), so the one place that starts a
 /// program to do it is this file.
 pub fn kill_everything_of_ids(uid: u32, gid: u32) {
     kill_everything_of(&Identity::Become { uid, gid, groups: vec![gid] });
@@ -447,7 +447,7 @@ fn converters_cgroup() -> Option<RawFd> {
 static CONVERTERS_CGROUP: OnceLock<Option<File>> = OnceLock::new();
 
 /// The caps of the `mcp` cgroup beside the converters', which holds one cgroup for
-/// each stdio MCP server (`ai_chat_base::mcp_confine` makes those, with caps of
+/// each stdio MCP server (`ai_chat_base::confine` makes those, with caps of
 /// their own): all the servers together.
 const MCP_TASKS_MAX: &str = "2048";
 /// Under what the backend itself needs, so the servers together cannot take all of it.
@@ -457,10 +457,20 @@ const MCP_MEMORY_MAX: &str = "3G";
 /// processes took `/healthz` from 0.3 ms to 140 ms).
 const MCP_CPU_MAX: &str = "200000 100000";
 
-/// The cgroup the stdio MCP servers' own cgroups are made in, once
-/// [`prepare_cgroup`] has split the unit's and set `mcp` up: `None` where it did
-/// not (no delegation, not root, a controller missing).
+/// The caps of the `browser` cgroup beside it, which holds one cgroup for each
+/// user's browser (`ai_chat_base::confine::BROWSER`): all of them together. The
+/// memory is each browser's own to cap (a setting, times the browsers that may
+/// run at once, `FS_BROWSER_MAX_RUNNING`), so this one caps the tasks and the CPU:
+/// four cores' worth, so that pages that spin do not slow the backend's own threads.
+const BROWSER_TASKS_MAX: &str = "8192";
+const BROWSER_MEMORY_MAX: &str = "max";
+const BROWSER_CPU_MAX: &str = "400000 100000";
+
+/// The cgroups the stdio MCP servers' and the browsers' own cgroups are made in,
+/// once [`prepare_cgroup`] has split the unit's and set `mcp` and `browser` up:
+/// `None` where it did not (no delegation, not root, a controller missing).
 static MCP_CGROUP: OnceLock<PathBuf> = OnceLock::new();
+static BROWSER_CGROUP: OnceLock<PathBuf> = OnceLock::new();
 
 /// `<the backend's cgroup>/mcp`: where a stdio MCP server's cgroup is made, or
 /// `None` when the unit's cgroup was not split.
@@ -468,16 +478,22 @@ pub fn mcp_cgroup() -> Option<&'static Path> {
     MCP_CGROUP.get().map(PathBuf::as_path)
 }
 
-/// The `mcp` cgroup's caps, and its controllers turned on for the cgroups of the
-/// servers below it. It holds no process itself. The CPU's is best-effort (a
-/// machine that delegates no `cpu` controller still has the tasks' and the
-/// memory's caps).
-pub(crate) fn prepare_mcp_cgroup(mcp: &Path) -> io::Result<()> {
-    std::fs::write(mcp.join("pids.max"), MCP_TASKS_MAX)?;
-    std::fs::write(mcp.join("memory.max"), MCP_MEMORY_MAX)?;
-    std::fs::write(mcp.join("cgroup.subtree_control"), "+pids +memory")?;
-    if std::fs::write(mcp.join("cgroup.subtree_control"), "+cpu").is_ok() {
-        let _ = std::fs::write(mcp.join("cpu.max"), MCP_CPU_MAX);
+/// `<the backend's cgroup>/browser`: where a user's browser's cgroup is made, or
+/// `None` when the unit's cgroup was not split.
+pub fn browser_cgroup() -> Option<&'static Path> {
+    BROWSER_CGROUP.get().map(PathBuf::as_path)
+}
+
+/// A pool's cgroup's caps (`mcp`, `browser`), and its controllers turned on for the
+/// cgroups of the programs below it. It holds no process itself. The CPU's is
+/// best-effort (a machine that delegates no `cpu` controller still has the tasks'
+/// and the memory's caps).
+pub(crate) fn prepare_pool_cgroup(pool: &Path, tasks: &str, memory: &str, cpu: &str) -> io::Result<()> {
+    std::fs::write(pool.join("pids.max"), tasks)?;
+    std::fs::write(pool.join("memory.max"), memory)?;
+    std::fs::write(pool.join("cgroup.subtree_control"), "+pids +memory")?;
+    if std::fs::write(pool.join("cgroup.subtree_control"), "+cpu").is_ok() {
+        let _ = std::fs::write(pool.join("cpu.max"), cpu);
     }
     Ok(())
 }
@@ -511,9 +527,12 @@ pub fn prepare_cgroup() {
             return None;
         }
         match split_cgroup(&base) {
-            Ok((file, mcp)) => {
-                if let Some(mcp) = mcp {
+            Ok((file, pools)) => {
+                if let Some(mcp) = pools.mcp {
                     let _ = MCP_CGROUP.set(mcp);
+                }
+                if let Some(browser) = pools.browser {
+                    let _ = BROWSER_CGROUP.set(browser);
                 }
                 Some(file)
             }
@@ -550,8 +569,8 @@ fn cgroup_limit(value: &str) -> Option<String> {
 }
 
 /// The converters' cgroup's `cgroup.procs` (what [`converters_cgroup`] holds), and the
-/// `mcp` cgroup beside it where that could be set up too.
-fn split_cgroup(base: &Path) -> io::Result<(File, Option<PathBuf>)> {
+/// `mcp` and `browser` cgroups beside it where those could be set up too.
+fn split_cgroup(base: &Path) -> io::Result<(File, PoolCgroups)> {
     let tasks = crate::env::env_positive_u64("FS_CONVERTER_TASKS_MAX", 2048).to_string();
     let memory_setting = crate::env::env_string("FS_CONVERTER_MEMORY_MAX", "8G");
     let memory = cgroup_limit(&memory_setting).ok_or_else(|| {
@@ -572,24 +591,36 @@ fn split_cgroup(base: &Path) -> io::Result<(File, Option<PathBuf>)> {
     let _ = std::fs::write(base.join("cgroup.subtree_control"), "+cpu");
     std::fs::write(base.join("converters/pids.max"), tasks)?;
     std::fs::write(base.join("converters/memory.max"), memory)?;
-    // The servers' cgroup is best-effort: the converters' own caps do not wait on it.
-    let mcp = base.join("mcp");
-    let created = match std::fs::create_dir(&mcp) {
-        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
-        _ => prepare_mcp_cgroup(&mcp),
-    };
-    let mcp = match created {
-        Ok(()) => Some(mcp),
-        Err(error) => {
-            tracing::warn!(%error, "the stdio MCP servers' cgroup could not be set up; they run without their own caps");
-            None
+    // The pools' cgroups are best-effort: the converters' own caps do not wait on them.
+    let pool = |name: &str, tasks: &str, memory: &str, cpu: &str, what: &str| {
+        let path = base.join(name);
+        let created = match std::fs::create_dir(&path) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+            _ => prepare_pool_cgroup(&path, tasks, memory, cpu),
+        };
+        match created {
+            Ok(()) => Some(path),
+            Err(error) => {
+                tracing::warn!(%error, "the {what}' cgroup could not be set up; they run without their own caps");
+                None
+            }
         }
+    };
+    let pools = PoolCgroups {
+        mcp: pool("mcp", MCP_TASKS_MAX, MCP_MEMORY_MAX, MCP_CPU_MAX, "stdio MCP servers"),
+        browser: pool("browser", BROWSER_TASKS_MAX, BROWSER_MEMORY_MAX, BROWSER_CPU_MAX, "browsers"),
     };
     let procs = std::fs::OpenOptions::new()
         .write(true)
         .custom_flags(libc::O_CLOEXEC)
         .open(base.join("converters/cgroup.procs"))?;
-    Ok((procs, mcp))
+    Ok((procs, pools))
+}
+
+/// The cgroups of the confined programs' pools beside the converters', where they could be set up.
+struct PoolCgroups {
+    mcp: Option<PathBuf>,
+    browser: Option<PathBuf>,
 }
 
 /// What the child does between fork and exec, after std has set up its
@@ -1663,7 +1694,8 @@ mod tests {
         // The kernel makes a cgroup's files with the directory.
         std::fs::create_dir(base.path().join("converters")).unwrap();
         std::fs::write(base.path().join("converters/cgroup.procs"), "").unwrap();
-        let (joined, mcp) = split_cgroup(base.path()).unwrap();
+        let (joined, pools) = split_cgroup(base.path()).unwrap();
+        let mcp = pools.mcp;
         let read = |name: &str| std::fs::read_to_string(base.path().join(name)).unwrap();
         assert_eq!(read("main/cgroup.procs"), std::process::id().to_string());
         // (A file of the kernel takes each write as one more command; a plain file keeps the last: the CPU's.)
@@ -1675,6 +1707,10 @@ mod tests {
         assert_eq!((read("mcp/pids.max"), read("mcp/memory.max"), read("mcp/cpu.max")), ("2048".to_string(), "3G".to_string(), "200000 100000".to_string()));
         assert_eq!(read("mcp/cgroup.subtree_control"), "+cpu");
         assert_eq!(mcp_cgroup(), None, "only prepare_cgroup, on a unit that delegates, says where the servers' cgroups go");
+        // The browsers' beside it: their tasks and CPU (each browser caps its own memory).
+        assert_eq!(pools.browser.as_deref(), Some(base.path().join("browser").as_path()));
+        assert_eq!((read("browser/pids.max"), read("browser/memory.max"), read("browser/cpu.max")), ("8192".to_string(), "max".to_string(), "400000 100000".to_string()));
+        assert_eq!(browser_cgroup(), None);
         // SAFETY: write on the descriptor just opened.
         assert_eq!(unsafe { libc::write(joined.as_raw_fd(), b"0".as_ptr().cast(), 1) }, 1);
         assert_eq!(read("converters/cgroup.procs"), "0");

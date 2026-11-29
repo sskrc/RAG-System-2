@@ -25,7 +25,7 @@
 //! (`turns::ytdlp` of the server), the harness's own requests (`http_request`,
 //! the thumbnails of a search, by [`EgressClient`]), and the stdio MCP
 //! servers with `network = true` and the library's HTTP and SSE clients (one proxy on a port
-//! the installer's firewall rule names: `mcp_confine`, RS5).
+//! the installer's firewall rule names: `confine`, RS5).
 //!
 //! This began as a copy of `core/src/egress_proxy.rs` of AI-Router's
 //! `ai-router-core`, and its policy (`is_public_address`, `EgressPolicy::public_web`, the
@@ -251,7 +251,7 @@ impl EgressProxy {
 
     /// [`Self::start`] on a loopback port the caller names (`0`: any). For the one
     /// proxy that lives as long as the process and that a firewall rule names
-    /// (the MCP servers', `mcp_confine`); a port that is taken is an error, not
+    /// (the MCP servers' and the browsers', `confine`); a port that is taken is an error, not
     /// another port. AI-Router's copy has no such door: the chat's own.
     pub async fn start_on(policy: EgressPolicy, port: u16) -> std::io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;

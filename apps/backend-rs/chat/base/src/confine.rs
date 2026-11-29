@@ -1,55 +1,53 @@
-//! What a stdio MCP server runs as, and where (RS5,
-//! chat-product-split-rs5-2026-11-14.md).
+//! What a program the chat starts for a long while runs as, and where: a stdio MCP
+//! server (RS5, chat-product-split-rs5-2026-11-14.md) and the chat's browser, a
+//! Chromium for each user (browser-server-chromium-2026-11-29.md).
 //!
-//! The chat server runs as root, and a stdio MCP server is a program an operator
-//! named (often an `npx` or `uvx` package fetched on the way), which reads what a
-//! model sent it and what the web answers it. One that was taken over had what
-//! its uid had. They all ran as one user (one account), so the first one to fall
-//! read the home, the environment (`/proc/<pid>/environ`) and the files of every
-//! other, and killed or replaced them. So each server runs as a uid of its own:
+//! The chat server runs as root. A stdio MCP server is a program an operator named
+//! (often an `npx` or `uvx` package fetched on the way), which reads what a model
+//! sent it and what the web answers it; the browser renders whatever page a model
+//! or a user opened. One that was taken over had what its uid had. So each runs as
+//! a uid of its own, from a [`Pool`] of its kind ([`MCP`], [`BROWSER`]):
 //!
-//! - **A uid for each server, for good.** The pool is [`MCP_UID_BASE`] and the
-//!   [`MCP_UID_COUNT`] - 1 above it, apart from the converters' (3,100,000) and
-//!   from AI-Router's and RAG-System's (3,000,000): no account has one, and root
-//!   may become any. The uid is the owner of the server's home,
-//!   `<MCP_HOME>/<name>` (0700), so it is the same each time the server starts and
-//!   what the server keeps there stays its own; a server with no home yet takes
-//!   the first uid that no home has. `MCP_HOME` is root's and 0711: a server
-//!   reaches its own directory by name and cannot list the others'.
-//! - **Claimed against the other processes of this machine** (`MCP_UID_CLAIMS`,
-//!   a file for each uid held with `flock` while the server runs), as the
-//!   converters' uids are: what ends a server is a kill of everything of its uid,
-//!   and a second process (a test, a run by hand) that took the same uid would
-//!   kill the first's server.
-//! - **One lease for each name at a time**, shared by what runs the server
-//!   together (a listing and a call may open it twice): the server's processes are
-//!   killed when the last lease is dropped, and not before. That is the server's
-//!   life: from the chat server starting it to its stopping it (idle, failed,
-//!   replaced by a changed definition, or the chat server ending).
-//! - **A cgroup for each server** (`<unit's cgroup>/mcp/<uid>`, made when the unit
-//!   delegates its own: `converter::prepare_cgroup`), with a cap on its tasks and
-//!   memory of its own; the server joins it before it starts. Ending the server
-//!   writes `cgroup.kill`, which takes every task of it at once, the ones a fork
-//!   bomb is still making too; the kill of the uid's processes (`kill -9 -1`
+//! - **A uid for each name, for good.** The pool is its base and the count - 1
+//!   above it, apart from the converters' (3,100,000), from AI-Router's and
+//!   RAG-System's (3,000,000) and from the other pool's: no account has one, and
+//!   root may become any. The uid is the owner of the name's home,
+//!   `<pool's homes>/<name>` (0700), so it is the same each time the program starts
+//!   and what it keeps there stays its own; a name with no home yet takes the first
+//!   uid that no home has. The homes' directory is root's and 0711: a program
+//!   reaches its own directory by name and cannot list the others'. An MCP server's
+//!   name is its definition's; a browser's is the number of the user it is for, so
+//!   one user's logins (its profile) are never another's.
+//! - **Claimed against the other processes of this machine** (a file for each uid
+//!   in the pool's place of claims, held with `flock` while the program runs), as
+//!   the converters' uids are: what ends a program is a kill of everything of its
+//!   uid, and a second process (a test, a run by hand) that took the same uid would
+//!   kill the first's.
+//! - **One lease for each name at a time**, shared by what runs it together (a
+//!   listing and a call may open an MCP server twice): the processes are killed
+//!   when the last lease is dropped, and not before.
+//! - **A cgroup for each name** (`<unit's cgroup>/<pool>/<uid>`, made when the unit
+//!   delegates its own: `converter::prepare_cgroup`), with caps of its own on its
+//!   tasks, memory and CPU ([`Caps`]); the program joins it before it starts.
+//!   Ending it writes `cgroup.kill`, which takes every task of it at once, the ones
+//!   a fork bomb is still making too; the kill of the uid's processes (`kill -9 -1`
 //!   as the uid) follows, for the machine with no cgroup to use.
 //! - **What is left running by a chat server that was killed** is killed at the
-//!   next start ([`sweep_orphans`]): the servers' processes outlive their parent
-//!   only until their PID namespace's init (`unshare --kill-child`) goes, but a
-//!   process that escaped it would wait for the next server of its uid.
+//!   next start ([`sweep_orphans`]).
 //!
-//! The rest of what a converter has, a stdio server has too, and the harness's
-//! launch (`mcp.rs`) puts it together: an empty network namespace (unless the
-//! definition says `network = true`: then the host's, held by the installer's
-//! nft rule to the egress proxy's one port), mount, IPC and PID namespaces of its
-//! own, a `/dev` of its own, an empty `/run` (every socket the machine's services
-//! listen on there, the resolver's and the journal's among them, is out of sight)
-//! and `/tmp` and `/var/tmp` of its own, `no_new_privs`, the converters' seccomp
-//! filter ([`seccomp_file`]) and rlimits.
+//! The launch (the MCP server's in the harness's `mcp.rs`, the browser's in the
+//! backend) puts the rest together, with [`PRIVATE_DEV`] as its root stage: mount,
+//! IPC and PID namespaces of its own, a `/dev` of its own, an empty `/run` (every
+//! socket the machine's services listen on there, the resolver's and the journal's
+//! among them, is out of sight), `/tmp` and `/var/tmp` of its own, `no_new_privs`,
+//! the converters' seccomp filter ([`seccomp_file`]) and rlimits. The network is
+//! an empty namespace or the host's held by the installer's nft rule to one egress
+//! proxy's port (an MCP server with `network = true`, and every browser).
 //!
 //! Not root (tests, a run by hand): nobody to become, and no lease is made
-//! ([`McpLease::take`] answers `None`). Root where the uids are not mapped (a
-//! user namespace that maps less than the pool): nothing starts, rather than
-//! the server as root.
+//! ([`Lease::take`] answers `None`). Root where the uids are not mapped (a user
+//! namespace that maps less than the pool): nothing starts, rather than the
+//! program as root.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -74,83 +72,249 @@ use std::time::Duration;
 /// proxy's port alone.
 pub const MCP_UID_BASE: u32 = 3_110_000;
 pub const MCP_UID_COUNT: u32 = 1024;
+/// The uids the browsers run as, one for each user who has used one (a home of
+/// its own: the user's profile). Held by the installer's rule to the browsers'
+/// egress proxy's port alone, as the MCP servers' are to theirs.
+pub const BROWSER_UID_BASE: u32 = 3_130_000;
+pub const BROWSER_UID_COUNT: u32 = 1024;
 
-/// The pool the tests use: apart from the machine's (a throwaway container where the
-/// installer ran has servers of its own at [`MCP_UID_BASE`], and a test that took one
-/// of their uids would read their homes and kill their processes). Only the
-/// `test-support` builds have it.
-#[cfg(any(test, feature = "test-support"))]
-pub const TEST_UID_BASE: u32 = 3_120_000;
-
-/// The pool this build takes uids from: the machine's, or the tests' own.
-#[cfg(not(any(test, feature = "test-support")))]
-fn pool() -> (u32, u32) {
-    (MCP_UID_BASE, MCP_UID_COUNT)
-}
-#[cfg(any(test, feature = "test-support"))]
-fn pool() -> (u32, u32) {
-    (TEST_UID_BASE, MCP_UID_COUNT)
+/// What one program's cgroup holds at most: `pids.max`, `memory.max` and `cpu.max`
+/// (quota and period, microseconds). Smaller than its pool's cgroup's, which is all
+/// the pool's programs together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Caps {
+    pub tasks: String,
+    pub memory: String,
+    pub cpu: String,
 }
 
-/// What one server's cgroup holds at most: tasks and memory. Smaller than the
-/// `mcp` cgroup's, which is all the servers' together.
-const SERVER_TASKS_MAX: &str = "1024";
-const SERVER_MEMORY_MAX: &str = "2G";
-/// And one core's worth of CPU time (`cpu.max`: quota and period, microseconds),
-/// the `mcp` cgroup's two (`converter::MCP_CPU_MAX`).
-const SERVER_CPU_MAX: &str = "100000 100000";
+impl Caps {
+    /// An MCP server's: 1024 tasks, 2G and one core.
+    pub fn mcp() -> Caps {
+        Caps { tasks: "1024".to_string(), memory: "2G".to_string(), cpu: "100000 100000".to_string() }
+    }
 
-/// The longest name of a server that has a home: the name is the directory's.
+    /// A browser's: its many processes (a renderer for each site, the GPU's, the
+    /// network's), `memory` (the setting's) and two cores.
+    pub fn browser(memory_mb: u64) -> Caps {
+        Caps { tasks: "2048".to_string(), memory: format!("{}M", memory_mb.max(256)), cpu: "200000 100000".to_string() }
+    }
+}
+
+/// One kind of confined program: its uids, its homes, its claims and its cgroups.
+pub struct Pool {
+    /// The name of the pool's cgroup and of its launches' places (`mcp`, `browser`).
+    key: &'static str,
+    /// What a program of the pool is, in the words of an error, without an article and with one.
+    what: &'static str,
+    a_what: &'static str,
+    base: u32,
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
+    test_base: u32,
+    count: u32,
+    homes: &'static str,
+    claims: &'static str,
+    /// The tests' place for the homes and the claims (`<top>/homes-<pid>`, `<top>/claims`).
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
+    test_top: &'static str,
+    /// The pool's cgroup, once `converter::prepare_cgroup` has made it.
+    cgroup_parent: fn() -> Option<&'static Path>,
+    mapped: OnceLock<bool>,
+    claims_usable: OnceLock<bool>,
+    #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
+    test_homes: OnceLock<PathBuf>,
+}
+
+/// The stdio MCP servers' pool.
+pub static MCP: Pool = Pool {
+    key: "mcp",
+    what: "MCP server",
+    a_what: "an MCP server",
+    base: MCP_UID_BASE,
+    // The tests' pool: apart from the machine's (a throwaway container where the installer ran
+    // has programs of its own at the real ones, and a test that took one of their uids would read
+    // their homes and kill their processes).
+    test_base: 3_120_000,
+    count: MCP_UID_COUNT,
+    homes: crate::setup_constants::MCP_HOME,
+    claims: crate::setup_constants::MCP_UID_CLAIMS,
+    test_top: "/var/lib/rag-system-mcp-test",
+    cgroup_parent: rag_core::converter::mcp_cgroup,
+    mapped: OnceLock::new(),
+    claims_usable: OnceLock::new(),
+    test_homes: OnceLock::new(),
+};
+
+/// The browsers' pool: a uid and a home (the profile) for each user.
+pub static BROWSER: Pool = Pool {
+    key: "browser",
+    what: "browser",
+    a_what: "a browser",
+    base: BROWSER_UID_BASE,
+    test_base: 3_140_000,
+    count: BROWSER_UID_COUNT,
+    homes: crate::setup_constants::BROWSER_HOME,
+    claims: crate::setup_constants::BROWSER_UID_CLAIMS,
+    test_top: "/var/lib/rag-system-browser-test",
+    cgroup_parent: rag_core::converter::browser_cgroup,
+    mapped: OnceLock::new(),
+    claims_usable: OnceLock::new(),
+    test_homes: OnceLock::new(),
+};
+
+/// The longest name that has a home: the name is the directory's.
 const NAME_MAX: usize = 64;
 
-/// The tests have places of their own, not the machine's: a throwaway container
-/// where the installer ran has a server of its own at the real ones.
-#[cfg(not(any(test, feature = "test-support")))]
-fn homes_dir() -> PathBuf {
-    PathBuf::from(crate::setup_constants::MCP_HOME)
-}
-#[cfg(any(test, feature = "test-support"))]
-fn homes_dir() -> PathBuf {
-    // Not under /tmp or /var/tmp: the launch gives a server tmpfs of its own there, and the server
-    // starts in its home.
-    // One directory for each process that runs tests (the uids are claimed against
-    // the others, the homes are not shared), and the ones of processes that are gone
-    // are removed the first time: a run leaves its homes until the next, not for good.
-    static OWN: OnceLock<PathBuf> = OnceLock::new();
-    OWN.get_or_init(|| {
-        let top = Path::new("/var/lib/rag-system-mcp-test");
-        for entry in std::fs::read_dir(top).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if let Some(pid) = name.strip_prefix("homes-").and_then(|pid| pid.parse::<u32>().ok()) {
-                if !Path::new(&format!("/proc/{pid}")).exists() {
-                    let _ = std::fs::remove_dir_all(entry.path());
+impl Pool {
+    /// The pool this build takes uids from: the machine's, or the tests' own.
+    fn range(&self) -> (u32, u32) {
+        #[cfg(not(any(test, feature = "test-support")))]
+        return (self.base, self.count);
+        #[cfg(any(test, feature = "test-support"))]
+        return (self.test_base, self.count);
+    }
+
+    /// The tests have places of their own, not the machine's: a throwaway container
+    /// where the installer ran has programs of its own at the real ones.
+    fn homes_dir(&self) -> PathBuf {
+        #[cfg(not(any(test, feature = "test-support")))]
+        return PathBuf::from(self.homes);
+        #[cfg(any(test, feature = "test-support"))]
+        return self
+            .test_homes
+            .get_or_init(|| {
+                // Not under /tmp or /var/tmp: the launch gives a program tmpfs of its own there, and it
+                // starts in its home. One directory for each process that runs tests (the uids are
+                // claimed against the others, the homes are not shared), and the ones of processes
+                // that are gone are removed the first time.
+                let top = Path::new(self.test_top);
+                for entry in std::fs::read_dir(top).into_iter().flatten().flatten() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if let Some(pid) = name.strip_prefix("homes-").and_then(|pid| pid.parse::<u32>().ok()) {
+                        if !Path::new(&format!("/proc/{pid}")).exists() {
+                            let _ = std::fs::remove_dir_all(entry.path());
+                        }
+                    }
                 }
+                top.join(format!("homes-{}", std::process::id()))
+            })
+            .clone();
+    }
+
+    fn claims_dir(&self) -> PathBuf {
+        #[cfg(not(any(test, feature = "test-support")))]
+        return PathBuf::from(self.claims);
+        #[cfg(any(test, feature = "test-support"))]
+        return PathBuf::from(self.test_top).join("claims");
+    }
+
+    /// The directory of a name's home (whether it is there or not).
+    pub fn home_of(&self, name: &str) -> PathBuf {
+        self.homes_dir().join(name)
+    }
+
+    /// Whether `uid` is one of the pool's.
+    pub fn is_pool_uid(&self, uid: u32) -> bool {
+        let (base, count) = self.range();
+        (base..base + count).contains(&uid)
+    }
+
+    /// Whether this process's user namespace maps every uid and gid of the pool (an
+    /// LXD container maps a range of its own).
+    fn is_mapped(&self) -> bool {
+        *self.mapped.get_or_init(|| {
+            let (base, count) = self.range();
+            let covers = |file: &str| {
+                std::fs::read_to_string(file).is_ok_and(|map| {
+                    map.lines().any(|line| {
+                        let fields: Vec<u64> = line.split_whitespace().filter_map(|field| field.parse().ok()).collect();
+                        fields.len() == 3 && fields[0] <= u64::from(base) && fields[0] + fields[2] >= u64::from(base) + u64::from(count)
+                    })
+                })
+            };
+            let mapped = covers("/proc/self/uid_map") && covers("/proc/self/gid_map");
+            if !mapped {
+                tracing::error!(base, count, pool = self.key, "the pool's own uids are not mapped in this user namespace; its programs do not start");
+            }
+            mapped
+        })
+    }
+
+    /// `uid` claimed against the other processes of this host, or `Ok(None)` where
+    /// another holds it; `Ok(Some(None))` when claims cannot be made here (the
+    /// directory cannot be made), and the registry of this process alone decides.
+    fn claim_uid(&self, uid: u32) -> io::Result<Option<Option<File>>> {
+        let usable = *self.claims_usable.get_or_init(|| {
+            let made = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(self.claims_dir());
+            if let Err(error) = &made {
+                tracing::warn!(%error, pool = self.key, "the pool's uids are not claimed against other processes of this host");
+            }
+            made.is_ok()
+        });
+        if !usable {
+            return Ok(Some(None));
+        }
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .mode(0o600)
+            .open(self.claims_dir().join(uid.to_string()))?;
+        // SAFETY: flock on a descriptor this function owns.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Ok(Some(Some(file)));
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() == io::ErrorKind::WouldBlock {
+            Ok(None)
+        } else {
+            Err(error)
+        }
+    }
+
+    /// Which directories of `dir` are owned by which uid of the pool.
+    fn owners_in(&self, dir: &Path) -> Result<HashMap<u32, Vec<String>>, String> {
+        let mut owners: HashMap<u32, Vec<String>> = HashMap::new();
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(owners),
+            Err(error) => return Err(format!("{}: {error}", dir.display())),
+        };
+        for entry in entries.flatten() {
+            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
+            if meta.is_dir() && self.is_pool_uid(meta.uid()) {
+                owners.entry(meta.uid()).or_default().push(entry.file_name().to_string_lossy().to_string());
             }
         }
-        top.join(format!("homes-{}", std::process::id()))
-    })
-    .clone()
+        Ok(owners)
+    }
+
+    /// The first uid of the pool that no home has and that no other process holds,
+    /// with its claim.
+    fn free_uid(&self, taken: &HashSet<u32>, mut claim: impl FnMut(u32) -> io::Result<Option<Option<File>>>) -> Result<(u32, Option<File>), String> {
+        let (base, count) = self.range();
+        for uid in base..base + count {
+            if taken.contains(&uid) {
+                continue;
+            }
+            match claim(uid) {
+                Ok(Some(claim)) => return Ok((uid, claim)),
+                Ok(None) => continue,
+                Err(error) => return Err(format!("claiming uid {uid}: {error}")),
+            }
+        }
+        Err(format!("every uid of the {} pool ({count}) has a home or is in use; remove the homes of the ones that are gone", self.what))
+    }
+
+    /// The program's cgroup, made in the pool's with caps of its own, or `None`
+    /// where the unit did not delegate its cgroup (the rlimits still apply).
+    fn make_cgroup(&self, uid: u32, caps: &Caps) -> Option<PathBuf> {
+        make_cgroup_in((self.cgroup_parent)()?, uid, caps)
+    }
 }
 
-#[cfg(not(any(test, feature = "test-support")))]
-fn claims_dir() -> PathBuf {
-    PathBuf::from(crate::setup_constants::MCP_UID_CLAIMS)
-}
-#[cfg(any(test, feature = "test-support"))]
-fn claims_dir() -> PathBuf {
-    PathBuf::from("/var/tmp/rag-system-mcp-test/claims")
-}
-
-#[cfg(not(any(test, feature = "test-support")))]
-fn seccomp_path() -> PathBuf {
-    Path::new(crate::setup_constants::MCP_UID_CLAIMS).with_file_name("mcp-seccomp.bpf")
-}
-#[cfg(any(test, feature = "test-support"))]
-fn seccomp_path() -> PathBuf {
-    PathBuf::from("/var/tmp/rag-system-mcp-test/seccomp.bpf")
-}
-
-/// Whether `name` may be a server's: it is a directory's name under `MCP_HOME`,
+/// Whether `name` may have a home: it is a directory's name under the pool's homes,
 /// and a cgroup's and a shell's argument, so letters, digits, `_`, `-` and `.`
 /// only, not starting with a dot.
 pub fn valid_name(name: &str) -> bool {
@@ -160,88 +324,22 @@ pub fn valid_name(name: &str) -> bool {
         && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
 }
 
-/// Whether `uid` is one of the pool's.
-pub fn is_pool_uid(uid: u32) -> bool {
-    let (base, count) = pool();
-    (base..base + count).contains(&uid)
-}
-
 fn is_root() -> bool {
     // SAFETY: no arguments.
     unsafe { libc::geteuid() == 0 }
 }
 
-/// Whether this process's user namespace maps every uid and gid of the pool (an
-/// LXD container maps a range of its own).
-fn pool_is_mapped() -> bool {
-    static MAPPED: OnceLock<bool> = OnceLock::new();
-    *MAPPED.get_or_init(|| {
-        let covers = |file: &str| {
-            std::fs::read_to_string(file).is_ok_and(|map| {
-                map.lines().any(|line| {
-                    let fields: Vec<u64> = line.split_whitespace().filter_map(|field| field.parse().ok()).collect();
-                    fields.len() == 3
-                        && fields[0] <= u64::from(pool().0)
-                        && fields[0] + fields[2] >= u64::from(pool().0) + u64::from(pool().1)
-                })
-            })
-        };
-        let mapped = covers("/proc/self/uid_map") && covers("/proc/self/gid_map");
-        if !mapped {
-            tracing::error!(
-                base = pool().0,
-                count = pool().1,
-                "the MCP servers' own uids are not mapped in this user namespace; stdio MCP servers do not start"
-            );
-        }
-        mapped
-    })
-}
-
-/// `uid` claimed against the other processes of this host, or `Ok(None)` where
-/// another holds it; `Ok(Some(None))` when claims cannot be made here (the
-/// directory cannot be made), and the registry of this process alone decides.
-fn claim_uid(uid: u32) -> io::Result<Option<Option<File>>> {
-    static DIRECTORY: OnceLock<bool> = OnceLock::new();
-    let usable = *DIRECTORY.get_or_init(|| {
-        let made = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(claims_dir());
-        if let Err(error) = &made {
-            tracing::warn!(%error, "MCP uids are not claimed against other processes of this host");
-        }
-        made.is_ok()
-    });
-    if !usable {
-        return Ok(Some(None));
-    }
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .mode(0o600)
-        .open(claims_dir().join(uid.to_string()))?;
-    // SAFETY: flock on a descriptor this function owns.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-        return Ok(Some(Some(file)));
-    }
-    let error = io::Error::last_os_error();
-    if error.kind() == io::ErrorKind::WouldBlock {
-        Ok(None)
-    } else {
-        Err(error)
-    }
-}
-
-/// What runs for a server while it has a lease.
+/// What runs for a name while it has a lease.
 struct Running {
     uid: u32,
     cgroup: Option<PathBuf>,
-    /// Held until the server's processes are gone (it is let go by being dropped).
+    /// Held until the processes are gone (it is let go by being dropped).
     #[allow(dead_code)]
     claim: Option<File>,
     leases: usize,
 }
 
+/// The names that run, by `<pool>/<name>`.
 fn running() -> &'static Mutex<HashMap<String, Running>> {
     static RUNNING: OnceLock<Mutex<HashMap<String, Running>>> = OnceLock::new();
     RUNNING.get_or_init(|| Mutex::new(HashMap::new()))
@@ -270,97 +368,103 @@ fn blocking<R>(work: impl FnOnce() -> R) -> R {
     }
 }
 
-/// The right to run one server as its uid: its uid and gid (the same number: a
-/// group of its own), its home, and the cgroup it joins. The server's processes
-/// are killed and its cgroup and claim let go when the last lease of the name is
-/// dropped.
+/// The right to run one program as its uid: its uid and gid (the same number: a
+/// group of its own), its home, and the cgroup it joins. The processes are killed
+/// and the cgroup and claim let go when the last lease of the name is dropped.
 #[derive(Debug)]
-pub struct McpLease {
-    name: String,
+pub struct Lease {
+    key: String,
     uid: u32,
     home: PathBuf,
     cgroup: Option<PathBuf>,
 }
 
-impl McpLease {
-    /// A lease for the server `name`, or `Ok(None)` when this process is not
-    /// root (nobody to become). Root where the server cannot have a uid of its
-    /// own is an error, never the server as root.
-    pub fn take(name: &str) -> Result<Option<McpLease>, String> {
+impl Lease {
+    /// A lease for `name` of `pool`, with its pool's caps for an MCP server
+    /// ([`Caps::mcp`]); see [`Lease::take_with`].
+    pub fn take(pool: &'static Pool, name: &str) -> Result<Option<Lease>, String> {
+        Lease::take_with(pool, name, &Caps::mcp())
+    }
+
+    /// A lease for `name` of `pool`, or `Ok(None)` when this process is not
+    /// root (nobody to become). Root where the program cannot have a uid of its
+    /// own is an error, never the program as root. `caps` are its cgroup's when
+    /// this lease is the first (a second lease of a running name shares its cgroup).
+    pub fn take_with(pool: &'static Pool, name: &str, caps: &Caps) -> Result<Option<Lease>, String> {
         if !is_root() {
             return Ok(None);
         }
+        let (what, a_what) = (pool.what, pool.a_what);
         if !valid_name(name) {
             return Err(format!(
-                "the MCP server name {name:?} is not one a home can have (letters, digits, _ - and . up to {NAME_MAX}, not starting with a dot); stdio MCP servers are not run as root"
+                "the {what} name {name:?} is not one a home can have (letters, digits, _ - and . up to {NAME_MAX}, not starting with a dot); it is not run as root"
             ));
         }
-        if !pool_is_mapped() {
-            return Err("the MCP servers' own uids are not mapped here; stdio MCP servers are not run as root".to_string());
+        if !pool.is_mapped() {
+            return Err(format!("the {what}s' own uids are not mapped here; they are not run as root"));
         }
-        let homes = homes_dir();
+        let key = format!("{}/{name}", pool.key);
+        let homes = pool.homes_dir();
         let mut running = locked();
-        // A name whose server is still being ended: wait for that end, without
+        // A name whose program is still being ended: wait for that end, without
         // holding the other names' lock.
         loop {
             let (names, done) = ending();
             let names = names.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if !names.contains(name) {
+            if !names.contains(&key) {
                 break;
             }
             drop(running);
             blocking(|| {
-                let _ended = done
-                    .wait_while(names, |names| names.contains(name))
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let _ended = done.wait_while(names, |names| names.contains(&key)).unwrap_or_else(std::sync::PoisonError::into_inner);
             });
             running = locked();
         }
-        if let Some(found) = running.get_mut(name) {
+        if let Some(found) = running.get_mut(&key) {
             found.leases += 1;
-            return Ok(Some(McpLease { name: name.to_string(), uid: found.uid, home: homes.join(name), cgroup: found.cgroup.clone() }));
+            return Ok(Some(Lease { key, uid: found.uid, home: homes.join(name), cgroup: found.cgroup.clone() }));
         }
         ensure_homes_dir(&homes)?;
-        let owners = owners_in(&homes)?;
+        let owners = pool.owners_in(&homes)?;
         // A name that is there and has no uid of the pool is not a home of ours (an
-        // operator's directory, a link): not a server's to be given.
+        // operator's directory, a link): not one to be given.
         let owned = owners.values().any(|names| names.iter().any(|home| home == name));
         if !owned && std::fs::symlink_metadata(homes.join(name)).is_ok() {
-            return Err(format!("{} exists and is no home of an MCP server (a directory of a uid of the pool); remove it or rename the server", homes.join(name).display()));
+            return Err(format!("{} exists and is no home of {a_what} (a directory of a uid of the pool); remove it or rename it", homes.join(name).display()));
         }
         let (uid, claim) = match owners.iter().find(|(_, names)| names.iter().any(|home| home == name)).map(|(uid, _)| *uid) {
             Some(uid) => {
                 if owners[&uid].len() > 1 {
-                    return Err(format!("the homes {:?} of the MCP servers are all owned by uid {uid}; each server has a uid of its own", owners[&uid]));
+                    return Err(format!("the homes {:?} of the {what}s are all owned by uid {uid}; each has a uid of its own", owners[&uid]));
                 }
-                let claim = match claim_uid(uid).map_err(|error| format!("claiming uid {uid}: {error}"))? {
+                let claim = match pool.claim_uid(uid).map_err(|error| format!("claiming uid {uid}: {error}"))? {
                     Some(claim) => claim,
-                    None => return Err(format!("another process of this machine is running the MCP server {name} (uid {uid})")),
+                    None => return Err(format!("another process of this machine is running the {what} {name} (uid {uid})")),
                 };
                 (uid, claim)
             }
             None => {
                 let taken: HashSet<u32> = owners.keys().copied().collect();
-                let (uid, claim) = free_uid(&taken, claim_uid)?;
+                let (uid, claim) = pool.free_uid(&taken, |uid| pool.claim_uid(uid))?;
                 make_home(&homes, name, uid)?;
                 (uid, claim)
             }
         };
         let home = homes.join(name);
         mend_home(&home, uid)?;
-        let cgroup = make_cgroup(uid);
-        running.insert(name.to_string(), Running { uid, cgroup: cgroup.clone(), claim, leases: 1 });
-        Ok(Some(McpLease { name: name.to_string(), uid, home, cgroup }))
+        let cgroup = pool.make_cgroup(uid, caps);
+        running.insert(key.clone(), Running { uid, cgroup: cgroup.clone(), claim, leases: 1 });
+        Ok(Some(Lease { key, uid, home, cgroup }))
     }
 
     pub fn uid(&self) -> u32 {
         self.uid
     }
 
-    /// A lease that was not taken, for a test of what a launch does with a uid it should not run a server as.
+    /// A lease that was not taken, for a test of what a launch does with a uid it should not run a program as.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn forged(name: &str, uid: u32, home: PathBuf) -> McpLease {
-        McpLease { name: name.to_string(), uid, home, cgroup: None }
+    pub fn forged(name: &str, uid: u32, home: PathBuf) -> Lease {
+        Lease { key: format!("forged/{name}"), uid, home, cgroup: None }
     }
 
     /// The group is the uid's own number.
@@ -368,44 +472,53 @@ impl McpLease {
         self.uid
     }
 
-    /// `<MCP_HOME>/<name>`: the server's `HOME` and where it starts.
+    /// `<homes>/<name>`: the program's `HOME` and where it starts.
     pub fn home(&self) -> &Path {
         &self.home
     }
 
-    /// The server's cgroup, when the unit delegated one to split.
+    /// The program's cgroup, when the unit delegated one to split.
     pub fn cgroup(&self) -> Option<&Path> {
         self.cgroup.as_deref()
     }
+
+    /// Whether the program's cgroup was killed by the kernel for its memory (an
+    /// `oom_kill` in its `memory.events`), for the words of a program that died.
+    pub fn was_out_of_memory(&self) -> bool {
+        let Some(cgroup) = &self.cgroup else { return false };
+        std::fs::read_to_string(cgroup.join("memory.events")).is_ok_and(|events| {
+            events.lines().any(|line| line.strip_prefix("oom_kill ").and_then(|count| count.trim().parse::<u64>().ok()).is_some_and(|count| count > 0))
+        })
+    }
 }
 
-impl Drop for McpLease {
+impl Drop for Lease {
     fn drop(&mut self) {
         let mut running = locked();
-        let Some(found) = running.get_mut(&self.name) else { return };
+        let Some(found) = running.get_mut(&self.key) else { return };
         found.leases = found.leases.saturating_sub(1);
         if found.leases > 0 {
             return;
         }
-        let Some(ended) = running.remove(&self.name) else { return };
+        let Some(ended) = running.remove(&self.key) else { return };
         // Marked as ending under the lock: a lease of the name taken meanwhile
         // waits for the end of this one, and does not find the uid claimed. The
         // end itself (a kill, a fork, a cgroup that takes a moment to empty) runs
         // without the lock, so the other names' leases do not wait for it, and
         // off the async runtime's worker. It is over when `drop` returns.
         let (names, done) = ending();
-        names.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(self.name.clone());
+        names.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(self.key.clone());
         drop(running);
-        blocking(|| end_server(&ended));
+        blocking(|| end_program(&ended));
         // The claim goes with `ended`, before the name is let go.
         drop(ended);
-        names.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.name);
+        names.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.key);
         done.notify_all();
     }
 }
 
-/// Everything of the server's uid killed, its cgroup removed, its claim let go.
-fn end_server(ended: &Running) {
+/// Everything of the program's uid killed, its cgroup removed, its claim let go.
+fn end_program(ended: &Running) {
     if let Some(cgroup) = &ended.cgroup {
         // The kernel's own: every task of the cgroup, together (Linux 5.14).
         let _ = std::fs::write(cgroup.join("cgroup.kill"), "1");
@@ -432,26 +545,27 @@ pub fn sweep_uid(uid: u32, gid: u32) {
     rag_core::converter::kill_everything_of_ids(uid, gid);
 }
 
-/// At the start of the chat server: whatever a server of an earlier run left, as a
-/// pool uid that has a home, is killed (a process that got out of its PID
-/// namespace would wait for the next server of its uid). A uid another process of
-/// this machine holds is not touched. Returns how many uids had something running, and were swept.
-pub fn sweep_orphans() -> usize {
-    if !is_root() || !pool_is_mapped() {
+/// At the start of the chat server: whatever a program of `pool` of an earlier run
+/// left, as a pool uid that has a home, is killed (a process that got out of its
+/// PID namespace would wait for the next program of its uid). A uid another
+/// process of this machine holds is not touched. Returns how many uids had
+/// something running, and were swept.
+pub fn sweep_orphans(pool: &'static Pool) -> usize {
+    if !is_root() || !pool.is_mapped() {
         return 0;
     }
     // The places a launch that was killed in the middle left in the chat's own place of `/run`
     // (empty directories: the mounts went with its namespace).
-    for entry in std::fs::read_dir(claims_dir().parent().unwrap_or(Path::new("/run/rag-system"))).into_iter().flatten().flatten() {
-        if entry.file_name().to_string_lossy().starts_with("mcp-dev.") {
+    for entry in std::fs::read_dir(seccomp_path().parent().unwrap_or(Path::new("/run/rag-system"))).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(PRIVATE_DEV_PREFIX) {
             let _ = std::fs::remove_dir(entry.path());
         }
     }
-    let Ok(owners) = owners_in(&homes_dir()) else { return 0 };
+    let Ok(owners) = pool.owners_in(&pool.homes_dir()) else { return 0 };
     let held = locked().values().map(|running| running.uid).collect::<HashSet<_>>();
     let mut swept = 0;
     for uid in owners.keys().copied().filter(|uid| !held.contains(uid)) {
-        if let Ok(Some(_claim)) = claim_uid(uid) {
+        if let Ok(Some(_claim)) = pool.claim_uid(uid) {
             // Only a uid that has something running is swept (and counted): the others have nothing to kill.
             if has_processes(uid) {
                 sweep_uid(uid, uid);
@@ -462,7 +576,7 @@ pub fn sweep_orphans() -> usize {
     swept
 }
 
-/// Whether any process runs as `uid` (one of the pool's: root sees them all, in its own PID namespace and
+/// Whether any process runs as `uid` (one of a pool's: root sees them all, in its own PID namespace and
 /// the ones below).
 fn has_processes(uid: u32) -> bool {
     std::fs::read_dir("/proc").into_iter().flatten().flatten().any(|entry| {
@@ -470,9 +584,9 @@ fn has_processes(uid: u32) -> bool {
     })
 }
 
-/// `MCP_HOME`, made root's and 0711 when it is not there; one that someone else
-/// owns, or that others may write in, is refused (a home made in it would be
-/// theirs to replace).
+/// The homes' directory, made root's and 0711 when it is not there; one that
+/// someone else owns, or that others may write in, is refused (a home made in it
+/// would be theirs to replace).
 fn ensure_homes_dir(dir: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(dir) {
         Ok(meta) => {
@@ -485,53 +599,12 @@ fn ensure_homes_dir(dir: &Path) -> Result<(), String> {
             Ok(())
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o711)
-                .create(dir)
-                .map_err(|error| format!("making {}: {error}", dir.display()))?;
+            std::fs::DirBuilder::new().recursive(true).mode(0o711).create(dir).map_err(|error| format!("making {}: {error}", dir.display()))?;
             // The mode of a directory made is what the umask leaves of it.
             std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o711)).map_err(|error| format!("{}: {error}", dir.display()))
         }
         Err(error) => Err(format!("{}: {error}", dir.display())),
     }
-}
-
-/// Which directories of `dir` are owned by which uid of the pool.
-fn owners_in(dir: &Path) -> Result<HashMap<u32, Vec<String>>, String> {
-    let mut owners: HashMap<u32, Vec<String>> = HashMap::new();
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(owners),
-        Err(error) => return Err(format!("{}: {error}", dir.display())),
-    };
-    for entry in entries.flatten() {
-        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
-        if meta.is_dir() && is_pool_uid(meta.uid()) {
-            owners.entry(meta.uid()).or_default().push(entry.file_name().to_string_lossy().to_string());
-        }
-    }
-    Ok(owners)
-}
-
-/// The first uid of the pool that no home has and that no other process holds,
-/// with its claim.
-fn free_uid(
-    taken: &HashSet<u32>,
-    mut claim: impl FnMut(u32) -> io::Result<Option<Option<File>>>,
-) -> Result<(u32, Option<File>), String> {
-    let (base, count) = pool();
-    for uid in base..base + count {
-        if taken.contains(&uid) {
-            continue;
-        }
-        match claim(uid) {
-            Ok(Some(claim)) => return Ok((uid, claim)),
-            Ok(None) => continue,
-            Err(error) => return Err(format!("claiming uid {uid}: {error}")),
-        }
-    }
-    Err(format!("every uid of the MCP pool ({count}) has a home or is in use; remove the homes of servers that are gone"))
 }
 
 /// A home made for `name`, the uid's and 0700: root's until it is the uid's, so
@@ -542,7 +615,7 @@ fn make_home(homes: &Path, name: &str, uid: u32) -> Result<(), String> {
     std::os::unix::fs::lchown(&home, Some(uid), Some(uid)).map_err(|error| format!("{}: {error}", home.display()))
 }
 
-/// A home that is there: its mode and owner as they should be (the server may
+/// A home that is there: its mode and owner as they should be (the program may
 /// have changed its own mode), and not a link.
 fn mend_home(home: &Path, uid: u32) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(home).map_err(|error| format!("{}: {error}", home.display()))?;
@@ -556,14 +629,8 @@ fn mend_home(home: &Path, uid: u32) -> Result<(), String> {
     Ok(())
 }
 
-/// The server's cgroup, made in the `mcp` one with caps of its own, or `None`
-/// where the unit did not delegate its cgroup (the rlimits still apply).
-fn make_cgroup(uid: u32) -> Option<PathBuf> {
-    make_cgroup_in(rag_core::converter::mcp_cgroup()?, uid)
-}
-
-/// [`make_cgroup`] in `base`.
-fn make_cgroup_in(base: &Path, uid: u32) -> Option<PathBuf> {
+/// A program's cgroup in `base`, with `caps`.
+fn make_cgroup_in(base: &Path, uid: u32, caps: &Caps) -> Option<PathBuf> {
     let cgroup = base.join(uid.to_string());
     let made = (|| -> io::Result<()> {
         match std::fs::create_dir(&cgroup) {
@@ -571,19 +638,30 @@ fn make_cgroup_in(base: &Path, uid: u32) -> Option<PathBuf> {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
-        std::fs::write(cgroup.join("pids.max"), SERVER_TASKS_MAX)?;
-        std::fs::write(cgroup.join("memory.max"), SERVER_MEMORY_MAX)
+        std::fs::write(cgroup.join("pids.max"), &caps.tasks)?;
+        std::fs::write(cgroup.join("memory.max"), &caps.memory)
     })();
     // The CPU's cap is best-effort: a machine without the controller still has the
     // two above.
-    let _ = std::fs::write(cgroup.join("cpu.max"), SERVER_CPU_MAX);
+    let _ = std::fs::write(cgroup.join("cpu.max"), &caps.cpu);
     match made {
         Ok(()) => Some(cgroup),
         Err(error) => {
-            tracing::error!(%error, cgroup = %cgroup.display(), "an MCP server's cgroup could not be made; it runs without caps of its own");
+            tracing::error!(%error, cgroup = %cgroup.display(), "a confined program's cgroup could not be made; it runs without caps of its own");
             None
         }
     }
+}
+
+/// Where the seccomp program is written: the chat's own place of `/run`, which a
+/// launch covers (each copies it into its own `/dev` first).
+#[cfg(not(any(test, feature = "test-support")))]
+fn seccomp_path() -> PathBuf {
+    Path::new(crate::setup_constants::MCP_UID_CLAIMS).with_file_name("confine-seccomp.bpf")
+}
+#[cfg(any(test, feature = "test-support"))]
+fn seccomp_path() -> PathBuf {
+    PathBuf::from("/var/tmp/rag-system-confine-test/seccomp.bpf")
 }
 
 /// The seccomp program the converters install on themselves (`converter_sandbox`,
@@ -600,11 +678,8 @@ pub fn seccomp_bytes() -> Vec<u8> {
     bytes
 }
 
-/// [`seccomp_bytes`] in a file of root's (0600), made the first time and put in
-/// place whole: the launch copies it into the server's own `/dev` (where it is root's
-/// and 0400), because the launch covers `/run` before `setpriv` runs, and `setpriv`
-/// loads it there while it is still root (util-linux 2.41.3 opens the file, sets the
-/// filter, and only then changes the uid: checked with strace).
+/// The file `setpriv --seccomp-filter` reads, written once (root's, 0600, in a
+/// directory of root's 0700).
 pub fn seccomp_file() -> Result<PathBuf, String> {
     static WRITTEN: OnceLock<PathBuf> = OnceLock::new();
     if let Some(path) = WRITTEN.get() {
@@ -628,6 +703,138 @@ pub fn seccomp_file() -> Result<PathBuf, String> {
     let _ = WRITTEN.set(path.clone());
     Ok(path)
 }
+
+/// The prefix of the places [`PRIVATE_DEV`] puts a `/dev` together in (in the
+/// chat's place of `/run`), which [`sweep_orphans`] removes when a launch left one.
+const PRIVATE_DEV_PREFIX: &str = "confine-dev.";
+
+/// Where the filter is in the program's own `/dev` (`.seccomp`, put there by
+/// [`PRIVATE_DEV`]).
+pub const SECCOMP_IN_DEV: &str = "/dev/.seccomp";
+
+/// What runs in the program's own mount, IPC, PID (and, for a program with no
+/// network, network) namespaces, as root, before its uid is taken on (SE-41, RS5):
+/// its cgroup joined, before it starts anything; a `/dev` that holds only the nodes
+/// every tool opens (null, zero, full, random, urandom, tty), the links for the
+/// descriptors, and a `/dev/shm` of its own, put together in a tmpfs and moved over
+/// the container's; and the seccomp program the converters have, put there for
+/// `setpriv` to load. The setup attaches the GPU with its nodes open to every uid
+/// (`/dev/dri`, `/dev/nvidia*`, `/dev/kfd`), which the lack of groups
+/// (`--clear-groups`) does not close. This is what `PrivateDevices=yes` gives a
+/// unit, and the converters' own `/dev` (converter_sandbox.rs, SE-40); `exec "$@"`
+/// is the `setpriv` that follows. A failure of any step ends the shell (`set -e`):
+/// the program does not start in the container's `/dev`, outside its cgroup or
+/// without the filter.
+///
+/// It reads (and unsets) `CONFINE_CGROUP` (the cgroup to join), `CONFINE_HIDE`
+/// (places to cover, one to a line), `CONFINE_RUN_DIR` (where to put the `/dev`
+/// together: the chat's place of `/run`), `CONFINE_SECCOMP` (the filter's file),
+/// `CONFINE_SHM` (the size of `/dev/shm`, 128m when unset) and `CONFINE_KEEP_FDS`
+/// (how many descriptors from 3 up the program is handed: 0 when unset; the
+/// browser's CDP pipe is 3 and 4).
+pub const PRIVATE_DEV: &str = r#"set -euf
+# (No globbing, `-f`: the places to hide are names, and one with a `*` in it is not a pattern.)
+# The tools below are found on a `PATH` of the machine's, whatever the launch was given.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+# The program's cgroup, joined before anything it starts: a cap on its tasks and
+# memory of its own, and one write to `cgroup.kill` that ends all of it. The
+# variable is gone before the program is started.
+if [ -n "${CONFINE_CGROUP:-}" ]; then
+    cgroup=$CONFINE_CGROUP
+    unset CONFINE_CGROUP
+    echo 0 > "$cgroup/cgroup.procs"
+fi
+unset CONFINE_CGROUP
+# The places of this machine that the program does not see (the storage of another
+# program that lives here): each is covered by an empty tmpfs in this mount
+# namespace. They come in CONFINE_HIDE, one to a line, and the variable is gone
+# before the program is started.
+if [ -n "${CONFINE_HIDE:-}" ]; then
+    list=$CONFINE_HIDE
+    unset CONFINE_HIDE
+    old_ifs=$IFS
+    IFS='
+'
+    for place in $list; do
+        [ -d "$place" ] || continue
+        mount -t tmpfs -o ro,mode=0555,nosuid,nodev,noexec,size=4k,nr_inodes=2 tmpfs "$place"
+    done
+    IFS=$old_ifs
+fi
+unset CONFINE_HIDE
+shm=${CONFINE_SHM:-128m}
+unset CONFINE_SHM
+case $shm in
+    *[!0-9kmg]*|'') echo "CONFINE_SHM is not a size" >&2; exit 1 ;;
+esac
+keep=${CONFINE_KEEP_FDS:-0}
+unset CONFINE_KEEP_FDS
+case $keep in
+    [0-9]) ;;
+    *) echo "CONFINE_KEEP_FDS is not a count" >&2; exit 1 ;;
+esac
+# Put together under the place the uid claims and the seccomp program are in (the
+# machine's, told in CONFINE_RUN_DIR, which the program does not see).
+run_dir=$CONFINE_RUN_DIR
+unset CONFINE_RUN_DIR
+mkdir -p -m 0700 "$run_dir"
+holder=$(mktemp -d "$run_dir/confine-dev.XXXXXX")
+# A step that fails from here to the move leaves nothing in that place.
+trap 'umount -R "$holder" 2>/dev/null; rmdir "$holder" 2>/dev/null' EXIT
+mount -t tmpfs -o mode=0755,nosuid,noexec,size=64k,nr_inodes=64 tmpfs "$holder"
+for node in null zero full random urandom tty; do
+    [ -e "/dev/$node" ] || continue
+    : > "$holder/$node"
+    mount --bind "/dev/$node" "$holder/$node"
+done
+ln -s /proc/self/fd "$holder/fd"
+ln -s /proc/self/fd/0 "$holder/stdin"
+ln -s /proc/self/fd/1 "$holder/stdout"
+ln -s /proc/self/fd/2 "$holder/stderr"
+mkdir -m 1777 "$holder/shm"
+mount -t tmpfs -o "mode=1777,nosuid,nodev,noexec,size=$shm" tmpfs "$holder/shm"
+# The terminals of programs that open a pty: an instance of devpts that is this
+# namespace's own (a mount of it is always a new instance), so a program
+# allocates its own and sees none of the container's. /dev/ptmx is the
+# instance's multiplexer; the group is not set, since the program's uid has no tty
+# group (46e).
+mkdir -m 755 "$holder/pts"
+mount -t devpts -o mode=0600,ptmxmode=0666,max=256,nosuid,noexec devpts "$holder/pts"
+ln -s pts/ptmx "$holder/ptmx"
+# The seccomp program, for `setpriv --seccomp-filter` to read while it is still root: a
+# copy, root's and 0400, in the program's own /dev, since /run (where the original is) is
+# covered below.
+cat "$CONFINE_SECCOMP" > "$holder/.seccomp"
+chmod 0400 "$holder/.seccomp"
+unset CONFINE_SECCOMP
+mount --move "$holder" /dev
+trap - EXIT
+rmdir "$holder"
+# /tmp and /var/tmp of its own: the unit's private ones are shared by every program and
+# the chat server, and a file left there would be read by the next (RS5's review).
+# Their pages are charged to the program's cgroup.
+for dir in /tmp /var/tmp; do
+    [ -d "$dir" ] || continue
+    mount -t tmpfs -o mode=1777,nosuid,nodev,size=128m tmpfs "$dir"
+done
+# /run covered by an empty tmpfs: the sockets of the machine's services there are open to
+# every uid (the resolver's varlink, D-Bus, the journal's, snapd's, polkit's), and a program
+# with no network could ask them to look a name up or speak as a unit. A program needs none.
+mount -t tmpfs -o ro,mode=0555,nosuid,nodev,noexec,size=4k,nr_inodes=2 tmpfs /run
+# Nothing of the backend's but the three it is given and the ones the launch hands on
+# (CONFINE_KEEP_FDS from 3 up): the descriptors above are closed here, as root, before the
+# program is anyone's (a library that makes one without close-on-exec would hand it on to a
+# program taken over, open-research-priority-fixes-2026-10-26.md). Python closes the range at
+# once and starts what follows; a host with no Python goes on without it.
+closer='import os, sys, resource
+top = min(resource.getrlimit(resource.RLIMIT_NOFILE)[0], 1 << 20)
+os.closerange(3 + int(sys.argv[1]), top)
+os.execvp(sys.argv[2], sys.argv[2:])'
+if [ -x /usr/bin/python3 ]; then
+    exec /usr/bin/python3 -I -c "$closer" "$keep" "$@"
+fi
+exec "$@""#;
 
 /// The proxy variables of a stdio server that has `network = true`, which the
 /// launch sets in its environment: every request an HTTP client of the
@@ -695,6 +902,50 @@ mod tests {
         is_root()
     }
 
+    fn pool() -> (u32, u32) {
+        MCP.range()
+    }
+
+    fn pool_is_mapped() -> bool {
+        MCP.is_mapped()
+    }
+
+    fn homes_dir() -> PathBuf {
+        MCP.homes_dir()
+    }
+
+    fn claims_dir() -> PathBuf {
+        MCP.claims_dir()
+    }
+
+    fn is_pool_uid(uid: u32) -> bool {
+        MCP.is_pool_uid(uid)
+    }
+
+    fn claim_uid(uid: u32) -> io::Result<Option<Option<File>>> {
+        MCP.claim_uid(uid)
+    }
+
+    fn owners_in(dir: &Path) -> Result<HashMap<u32, Vec<String>>, String> {
+        MCP.owners_in(dir)
+    }
+
+    fn free_uid(taken: &HashSet<u32>, claim: impl FnMut(u32) -> io::Result<Option<Option<File>>>) -> Result<(u32, Option<File>), String> {
+        MCP.free_uid(taken, claim)
+    }
+
+    fn sweep() -> usize {
+        sweep_orphans(&MCP)
+    }
+
+    fn take(name: &str) -> Result<Option<Lease>, String> {
+        Lease::take(&MCP, name)
+    }
+
+    fn running_name(name: &str) -> String {
+        format!("mcp/{name}")
+    }
+
     /// The tests that take uids of the pool one at a time: `sweep_orphans` and the search for a
     /// free uid claim (for a moment) every uid with a home, and a test that meets another's
     /// claim finds "another process is running this server".
@@ -715,19 +966,28 @@ mod tests {
     #[test]
     fn the_pool_is_not_the_converters_nor_ai_routers_and_the_tests_are_not_the_machines() {
         let ours = MCP_UID_BASE..MCP_UID_BASE + MCP_UID_COUNT;
-        let tests = TEST_UID_BASE..TEST_UID_BASE + MCP_UID_COUNT;
+        let tests = 3_120_000..3_120_000 + MCP_UID_COUNT;
+        let browsers = BROWSER_UID_BASE..BROWSER_UID_BASE + BROWSER_UID_COUNT;
+        let browser_tests = 3_140_000..3_140_000 + BROWSER_UID_COUNT;
         let converters = rag_core::converter::CONVERTER_UID_BASE..rag_core::converter::CONVERTER_UID_BASE + rag_core::converter::CONVERTER_UID_COUNT;
         const AI_ROUTERS_AND_RAG_SYSTEMS: std::ops::Range<u32> = 3_000_000..3_000_000 + 4096;
+        let pools = [&ours, &tests, &browsers, &browser_tests];
         for theirs in [converters.clone(), AI_ROUTERS_AND_RAG_SYSTEMS] {
-            for mine in [&ours, &tests] {
+            for mine in pools {
                 assert!(mine.end <= theirs.start || theirs.end <= mine.start, "{mine:?} meets {theirs:?}");
             }
         }
-        assert!(ours.end <= tests.start || tests.end <= ours.start, "the tests' pool {tests:?} meets the machine's {ours:?}");
+        for (index, one) in pools.iter().enumerate() {
+            for other in &pools[index + 1..] {
+                assert!(one.end <= other.start || other.end <= one.start, "the pool {one:?} meets {other:?}");
+            }
+        }
         // What this build takes uids from is the tests'.
-        assert_eq!(pool(), (TEST_UID_BASE, MCP_UID_COUNT));
-        assert!(is_pool_uid(TEST_UID_BASE) && is_pool_uid(TEST_UID_BASE + MCP_UID_COUNT - 1));
-        assert!(!is_pool_uid(TEST_UID_BASE - 1) && !is_pool_uid(TEST_UID_BASE + MCP_UID_COUNT));
+        assert_eq!(pool(), (3_120_000, MCP_UID_COUNT));
+        assert_eq!(BROWSER.range(), (3_140_000, BROWSER_UID_COUNT));
+        assert!(is_pool_uid(3_120_000) && is_pool_uid(3_120_000 + MCP_UID_COUNT - 1));
+        assert!(!is_pool_uid(3_120_000 - 1) && !is_pool_uid(3_120_000 + MCP_UID_COUNT));
+        assert!(!MCP.is_pool_uid(3_140_000) && !BROWSER.is_pool_uid(3_120_000), "a pool's uid is not the other's");
         assert!(!is_pool_uid(MCP_UID_BASE) && !is_pool_uid(converters.start), "a uid of the machine's servers is a test's to take");
         // Above the LDAP range of RAG-System (its uids stop at 3,000,000) and the
         // converters' own: one block of the chat's, 3,1xx,xxx.
@@ -817,8 +1077,8 @@ mod tests {
             rag_core::converter::skipped("root: see the tests that run as root");
             return;
         }
-        assert!(McpLease::take("docs").unwrap().is_none());
-        assert!(McpLease::take("../etc").unwrap().is_none());
+        assert!(take("docs").unwrap().is_none());
+        assert!(take("../etc").unwrap().is_none());
     }
 
     /// As root, each server has a uid of its own from the pool, a home that is
@@ -833,8 +1093,8 @@ mod tests {
         }
         let _alone = alone();
         let (first, second) = (unique("rs5-a"), unique("rs5-b"));
-        let a = McpLease::take(&first).unwrap().unwrap();
-        let b = McpLease::take(&second).unwrap().unwrap();
+        let a = take(&first).unwrap().unwrap();
+        let b = take(&second).unwrap().unwrap();
         assert!(is_pool_uid(a.uid()) && is_pool_uid(b.uid()));
         assert_ne!(a.uid(), b.uid(), "servers share no uid");
         assert_eq!(a.gid(), a.uid());
@@ -844,15 +1104,15 @@ mod tests {
         let parent = std::fs::metadata(homes_dir()).unwrap();
         assert_eq!((parent.uid(), parent.mode() & 0o7777), (0, 0o711), "the others' names cannot be listed");
         // The same name again is the same server: the same uid, one end for both.
-        let again = McpLease::take(&first).unwrap().unwrap();
+        let again = take(&first).unwrap().unwrap();
         assert_eq!(again.uid(), a.uid());
         let uid = a.uid();
         drop(a);
-        assert!(locked().contains_key(&first), "the server runs while a lease of it is held");
+        assert!(locked().contains_key(&running_name(&first)), "the server runs while a lease of it is held");
         drop(again);
-        assert!(!locked().contains_key(&first), "the last lease ends it");
+        assert!(!locked().contains_key(&running_name(&first)), "the last lease ends it");
         // Started again, the server has the uid its home has, not a new one.
-        let back = McpLease::take(&first).unwrap().unwrap();
+        let back = take(&first).unwrap().unwrap();
         assert_eq!(back.uid(), uid, "the uid stays with the home");
         drop(back);
         drop(b);
@@ -876,7 +1136,7 @@ mod tests {
         std::os::unix::fs::symlink("/etc", &home).unwrap();
         // A link is no directory of the pool's uid: it has no owner there, so the
         // server is given a uid, and making its home finds the name taken.
-        let result = McpLease::take(&name);
+        let result = take(&name);
         assert!(result.is_err(), "{result:?}");
         let _ = std::fs::remove_file(&home);
         // Two homes with one uid are two servers sharing it: refused.
@@ -884,8 +1144,8 @@ mod tests {
         make_home(&homes_dir(), &one, pool().0 + 900).unwrap();
         make_home(&homes_dir(), &two, pool().0 + 900).unwrap();
         for name in [&one, &two] {
-            let error = McpLease::take(name).unwrap_err();
-            assert!(error.contains("each server has a uid of its own"), "{error}");
+            let error = take(name).unwrap_err();
+            assert!(error.contains("each has a uid of its own"), "{error}");
         }
         for name in [&one, &two] {
             let _ = std::fs::remove_dir_all(homes_dir().join(name));
@@ -901,11 +1161,11 @@ mod tests {
         }
         let _alone = alone();
         let name = unique("rs5-mode");
-        let lease = McpLease::take(&name).unwrap().unwrap();
+        let lease = take(&name).unwrap().unwrap();
         std::fs::set_permissions(lease.home(), std::fs::Permissions::from_mode(0o755)).unwrap();
         let home = lease.home().to_path_buf();
         drop(lease);
-        let lease = McpLease::take(&name).unwrap().unwrap();
+        let lease = take(&name).unwrap().unwrap();
         assert_eq!(std::fs::metadata(&home).unwrap().mode() & 0o7777, 0o700);
         drop(lease);
         let _ = std::fs::remove_dir_all(home);
@@ -922,7 +1182,7 @@ mod tests {
         }
         let _alone = alone();
         let name = unique("rs5-end");
-        let lease = McpLease::take(&name).unwrap().unwrap();
+        let lease = take(&name).unwrap().unwrap();
         let (uid, gid) = (lease.uid(), lease.gid());
         let pid_file = std::env::temp_dir().join(format!("ai-chat-rs5-{}", uuid::Uuid::new_v4()));
         let started = std::process::Command::new("/usr/bin/setpriv")
@@ -962,7 +1222,7 @@ mod tests {
         }
         let _alone = alone();
         let name = unique("rs5-held");
-        let lease = McpLease::take(&name).unwrap().unwrap();
+        let lease = take(&name).unwrap().unwrap();
         let uid = lease.uid();
         let home = lease.home().to_path_buf();
         let pid_file = std::env::temp_dir().join(format!("ai-chat-rs5-held-{}", uuid::Uuid::new_v4()));
@@ -975,7 +1235,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
         let running: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
         // The orphans' sweep leaves a held uid alone (here: held by this process's lease).
-        sweep_orphans();
+        sweep();
         // SAFETY: signal 0 only asks whether the process exists.
         assert_eq!(unsafe { libc::kill(running, 0) }, 0, "a server that runs is not swept as an orphan");
         // Another process is refused the uid while the server runs: a claim made
@@ -1002,7 +1262,7 @@ mod tests {
         assert!(started.success());
         std::thread::sleep(Duration::from_millis(300));
         let orphan: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
-        assert!(sweep_orphans() >= 1);
+        assert!(sweep() >= 1);
         std::thread::sleep(Duration::from_millis(300));
         // SAFETY: as above.
         assert_ne!(unsafe { libc::kill(orphan, 0) }, 0, "an orphan of a server that is gone is killed at the start");
@@ -1050,7 +1310,7 @@ mod tests {
         let owners = owners_in(&homes_dir()).unwrap();
         assert!(!owners.values().any(|names| names.contains(&name)), "{owners:?}");
         assert!(!owners.contains_key(&65_534));
-        let error = McpLease::take(&name).unwrap_err();
+        let error = take(&name).unwrap_err();
         assert!(error.contains("no home of an MCP server"), "{error}");
         let _ = std::fs::remove_dir_all(&outside);
     }
@@ -1083,17 +1343,17 @@ mod tests {
         assert!(claim.is_some() || !claims_dir().exists());
         // Held by `claim` (another process's, as far as the sweep can tell): left alone.
         assert!(claim.is_some() || !claims_dir().exists(), "the claim is held here");
-        sweep_orphans();
+        sweep();
         std::thread::sleep(Duration::from_millis(300));
         // SAFETY: signal 0 only asks whether the process exists.
         assert_eq!(unsafe { libc::kill(running, 0) }, 0, "a uid another process holds was swept");
         // Let go, it is an orphan's.
         drop(claim);
-        assert!(sweep_orphans() >= 1);
+        assert!(sweep() >= 1);
         std::thread::sleep(Duration::from_millis(300));
         // SAFETY: as above.
         assert_ne!(unsafe { libc::kill(running, 0) }, 0, "an orphan of a uid nobody holds was left");
-        assert_eq!(sweep_orphans(), 0, "a uid with nothing running was swept, or counted");
+        assert_eq!(sweep(), 0, "a uid with nothing running was swept, or counted");
         let _ = std::fs::remove_file(&pid_file);
         let _ = std::fs::remove_dir_all(homes_dir().join(&name));
     }
@@ -1162,7 +1422,7 @@ mod tests {
             rag_core::converter::skipped("cgroups cannot be made here, or have no controllers for their children");
             return;
         };
-        let cgroup = make_cgroup_in(&base, 4242).expect("the server's cgroup is made");
+        let cgroup = make_cgroup_in(&base, 4242, &Caps::mcp()).expect("the server's cgroup is made");
         let read = |file: &str| std::fs::read_to_string(cgroup.join(file)).unwrap().trim().to_string();
         assert_eq!(read("pids.max"), "1024", "the server's tasks are capped");
         assert_eq!(read("memory.max"), (2u64 << 30).to_string(), "the server's memory is capped");
@@ -1174,7 +1434,7 @@ mod tests {
         let mut child = std::process::Command::new("/bin/sh").args(["-c", "sleep 60"]).spawn().unwrap();
         std::fs::write(cgroup.join("cgroup.procs"), child.id().to_string()).unwrap();
         let ended = Running { uid: 4242, cgroup: Some(cgroup.clone()), claim: None, leases: 0 };
-        end_server(&ended);
+        end_program(&ended);
         std::thread::sleep(Duration::from_millis(300));
         let status = child.try_wait().unwrap();
         let _ = child.kill();

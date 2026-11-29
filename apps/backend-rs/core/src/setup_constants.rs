@@ -26,7 +26,7 @@ pub struct SetupConstants {
     /// The group the socket belongs to (`SocketGroup=`, mode 0660).
     #[serde(rename = "RAG_CONVERT_CLIENTS_GROUP")]
     pub converter_clients_group: String,
-    /// The stdio MCP servers of the chat (`ai_chat_base::mcp_confine`): where their
+    /// The stdio MCP servers of the chat (`ai_chat_base::confine`): where their
     /// homes go (root's 0711, a directory of each server's uid inside), where a
     /// process claims a uid of their pool, the pool's first and last uid, and the
     /// loopback port of the egress proxy that `network = true` servers (and the MCP
@@ -42,6 +42,24 @@ pub struct SetupConstants {
     pub mcp_uid_last: u32,
     #[serde(rename = "RAG_SYSTEM_MCP_EGRESS_PORT")]
     pub mcp_egress_port: u16,
+    /// The chat's browsers (`ai_chat_base::confine::BROWSER`, a Chromium for each
+    /// user): where their homes (the profiles) go, where the backend keeps what it
+    /// carries over a browser's restart for each user (root's 0700: the session
+    /// cookies), where a process claims a uid of their pool, the pool's first and
+    /// last uid, and the loopback port of the egress proxy the browsers reach the web
+    /// through, the one place the setup's firewall rule lets their uids connect to.
+    #[serde(rename = "RAG_SYSTEM_BROWSER_HOME")]
+    pub browser_home: String,
+    #[serde(rename = "RAG_SYSTEM_BROWSER_STATE")]
+    pub browser_state: String,
+    #[serde(rename = "RAG_SYSTEM_BROWSER_UID_CLAIMS")]
+    pub browser_uid_claims: String,
+    #[serde(rename = "RAG_SYSTEM_BROWSER_UID_FIRST")]
+    pub browser_uid_first: u32,
+    #[serde(rename = "RAG_SYSTEM_BROWSER_UID_LAST")]
+    pub browser_uid_last: u32,
+    #[serde(rename = "RAG_SYSTEM_BROWSER_EGRESS_PORT")]
+    pub browser_egress_port: u16,
     /// The tool the backend runs to hide what lies outside the data directory
     /// from the index worker and the converters (`install_storage_hide_tool`).
     #[serde(rename = "RAG_STORAGE_HIDE_TOOL")]

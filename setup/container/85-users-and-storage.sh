@@ -90,10 +90,22 @@ ensure_converter_user() {
 # server reaches its own home by name and cannot list the others'. The uids are
 # claimed in RAG_SYSTEM_MCP_UID_CLAIMS (under /run/rag-system, which tmpfiles
 # makes). The pool is held to the egress proxy by the loopback guard
-# (write_loopback_guard). (`ai_chat_base::mcp_confine`,
+# (write_loopback_guard). (`ai_chat_base::confine`,
 # ai-chat-move-back-c11b-2026-11-21.md.)
 ensure_mcp_home() {
   install -d -o root -g root -m 0711 "$RAG_SYSTEM_MCP_HOME"
+}
+
+# The chat's browsers (a Chromium for each user, `ai_chat_base::confine::BROWSER`,
+# browser-server-chromium-2026-11-29.md): as the MCP servers, no user of theirs.
+# Each user's browser runs as a uid of its own from RAG_SYSTEM_BROWSER_UID_FIRST..LAST,
+# and its home RAG_SYSTEM_BROWSER_HOME/<the user's uid> (that uid's, 0700) is the
+# browser's profile: the user's logins stay there. RAG_SYSTEM_BROWSER_STATE is root's
+# alone (0700): what the backend carries over a browser's restart (its session cookies),
+# out of the browser's reach. The pool is held to its egress proxy by the loopback guard.
+ensure_browser_homes() {
+  install -d -o root -g root -m 0711 "$RAG_SYSTEM_BROWSER_HOME"
+  install -d -o root -g root -m 0700 "$RAG_SYSTEM_BROWSER_STATE"
 }
 
 # A directory of one of these users under the data directory: 0700 and theirs,
@@ -115,6 +127,7 @@ ensure_parser_users() {
   # picks the group up when it starts (the restarts below).
   ensure_convert_clients_group
   ensure_mcp_home
+  ensure_browser_homes
 }
 
 # /run/rag-system, the runtime directory of the setup's units.
