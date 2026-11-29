@@ -19,6 +19,7 @@ describe('alwaysAllowKey', () => {
         expect(alwaysAllowKey({ kind: 'mcp_call' })).toBe('');
         // An app's tool is remembered by its own key, never by the bare kind that would let every app's tool through.
         expect(alwaysAllowKey({ kind: 'host_tool', approval_key: 'host:notes:save' })).toBe('host:notes:save');
+        expect(alwaysAllowKey({ kind: 'browser_evaluate', approval_key: 'host_read:r:app:browser_evaluate', owner_only: true }), 'only its owner runs it, every time').toBe('');
         expect(alwaysAllowKey({ kind: 'host_tool' })).toBe('');
         expect(alwaysAllowKey({ kind: 'write_file' })).toBe('write_file');
         expect(alwaysAllowKey(undefined)).toBe('');

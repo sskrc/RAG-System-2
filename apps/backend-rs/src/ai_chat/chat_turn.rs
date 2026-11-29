@@ -531,6 +531,17 @@ impl Reading<'_> {
                 if event.data.get("status").and_then(Value::as_str) == Some("failed") {
                     tracing::warn!(error = ?event.data.get("error"), "AI chat: a card the chat server ran failed");
                 }
+                // The files the approved card's tool handed (a download of the browser's):
+                // the conversation's now, as a call's are at its end, and on the screen as
+                // the turn's files are.
+                let mut data = json!({"generated": event.data.get("generated").cloned().unwrap_or_else(|| json!([]))});
+                if data["generated"].as_array().is_some_and(|rows| !rows.is_empty()) {
+                    self.take_in_made(&mut data).await;
+                    let operation = event.data.get("operation_id").and_then(Value::as_str).unwrap_or_default();
+                    let shown = json!({"type": "tool_result", "tool": "files", "call_id": format!("files-{operation}"), "step": 0, "content": "", "generated": data["generated"]});
+                    read.ledger.trace.push(shown.clone());
+                    let _ = self.tx.send(shown).await;
+                }
             }
             "error" => {}
             "turn_end" => {

@@ -69,6 +69,10 @@ pub enum TurnEvent {
         status: OperationStatus,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+        /// The files an app's tool handed as the card ran (`with_handed_files`): its
+        /// `generated` rows, which no tool's end carries here, for the chat to take in.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        generated: Vec<Value>,
     },
     /// The files the turn's tools made, which the chat keeps for the turn's
     /// holder until they run out (`chat:<id>`, `GET /v1/files/{id}/content`), and
@@ -198,8 +202,10 @@ mod tests {
         assert_eq!(started, json!({"type": "turn_started", "turn_id": "t", "model": "gemma", "row": "local", "class": "interactive"}));
         let call = TurnEvent::HostToolCall(HostToolCall { call_id: "c".into(), name: "n".into(), arguments: json!({}), phase: HostPhase::Execute, operation_ref: None }).into_value();
         assert_eq!(call, json!({"type": "host_tool_call", "call_id": "c", "name": "n", "arguments": {}, "phase": "execute"}));
-        let done = TurnEvent::OperationDone { operation_id: "op".into(), status: OperationStatus::Executed, error: None }.into_value();
+        let done = TurnEvent::OperationDone { operation_id: "op".into(), status: OperationStatus::Executed, error: None, generated: Vec::new() }.into_value();
         assert_eq!(done, json!({"type": "operation_done", "operation_id": "op", "status": "executed"}));
+        let handed = TurnEvent::OperationDone { operation_id: "op".into(), status: OperationStatus::Executed, error: None, generated: vec![json!({"id": "file_a"})] }.into_value();
+        assert_eq!(handed["generated"], json!([{"id": "file_a"}]));
         let files = TurnEvent::Files { files: Vec::new(), not_kept: vec!["plot.png".into()] }.into_value();
         assert_eq!(files, json!({"type": "files", "files": [], "not_kept": ["plot.png"]}));
         let end = TurnEvent::TurnEnd {

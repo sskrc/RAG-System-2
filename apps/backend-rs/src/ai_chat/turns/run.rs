@@ -442,7 +442,7 @@ async fn run_approved(ctx: &ChatContext, uid: u32, operation_id: &str, turn: &Tu
     let taken = match take_pending_operation(ctx, operation_id, uid) {
         Ok(taken) => taken,
         Err(error) => {
-            let failed = TurnEvent::OperationDone { operation_id: operation_id.to_string(), status: OperationStatus::Failed, error: Some(shown_error(&error)) };
+            let failed = TurnEvent::OperationDone { operation_id: operation_id.to_string(), status: OperationStatus::Failed, error: Some(shown_error(&error)), generated: Vec::new() };
             let _ = events.send(failed.into_value()).await;
             return;
         }
@@ -450,8 +450,12 @@ async fn run_approved(ctx: &ChatContext, uid: u32, operation_id: &str, turn: &Tu
     let result = execute_pending_operation_in(ctx, uid, &taken.operation, Some(turn)).await;
     ctx.chat.operation_runs.record(uid, operation_id, OperationRun::of_card(&taken.operation, &result));
     let event = match &result {
-        Ok(_) => TurnEvent::OperationDone { operation_id: operation_id.to_string(), status: OperationStatus::Executed, error: None },
-        Err(error) => TurnEvent::OperationDone { operation_id: operation_id.to_string(), status: OperationStatus::Failed, error: Some(shown_error(&error.message)) },
+        Ok(run) => {
+            // What an app's tool handed as it ran: no tool's end says it in this turn.
+            let generated = run.outcome.get("generated").and_then(Value::as_array).cloned().unwrap_or_default();
+            TurnEvent::OperationDone { operation_id: operation_id.to_string(), status: OperationStatus::Executed, error: None, generated }
+        }
+        Err(error) => TurnEvent::OperationDone { operation_id: operation_id.to_string(), status: OperationStatus::Failed, error: Some(shown_error(&error.message)), generated: Vec::new() },
     }
     .into_value();
     if result.is_err() {
