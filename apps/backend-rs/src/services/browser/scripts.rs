@@ -270,7 +270,7 @@ pub const CARET: &str = r#"function () {
   const at = typeof el.selectionEnd === 'number' ? el.selectionEnd : (el.value || '').length;
   copy.textContent = (el.type === 'password' ? '•'.repeat(at) : (el.value || '').slice(0, at));
   const mark = doc.createElement('span');
-  mark.textContent = '​';
+  mark.textContent = '\u200b';
   copy.appendChild(mark);
   doc.body.appendChild(copy);
   const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2 || 16;

@@ -71,7 +71,16 @@ pub(crate) async fn export_design(app: &crate::services::context::AppContext, ui
         let bytes = tokio::task::spawn_blocking(move || docx_of(&html)).await.map_err(|error| error.to_string())??;
         return Ok(Exported { bytes, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", extension: "docx" });
     }
-    let limits = Limits::from_settings(&app.settings.current());
+    let settings = app.settings.current();
+    // The page is drawn by the chat's browser: where it is off, so is this (a DOCX needs none).
+    if !settings.ai_chat_browser {
+        return Err("このサーバーではチャットのブラウザが無効なので、PDF・PNG・PPTX には書き出せません (DOCX は書き出せます)".to_string());
+    }
+    let limits = Limits::from_settings(&settings);
+    // One export at a time for a user: they share the one page, and a second
+    // drawn into it would be captured by the first.
+    let turn = app.browsers.export_turn(uid);
+    let _held = turn.lock().await;
     let tab = app.browsers.tab(uid, EXPORT_PAGE, limits).await.map_err(|error| error.to_string())?;
     tab.draw_static(html, DRAW_WIDTH).await.map_err(|error| error.to_string())?;
     if format == ExportFormat::Pdf {

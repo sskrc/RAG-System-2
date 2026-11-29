@@ -22,7 +22,7 @@
 //!   call tools for the assistant to touch the document.
 
 use crate::api::ApiState;
-use axum::body::Bytes;
+use axum::body::Body;
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -53,20 +53,24 @@ fn carries(headers: &HeaderMap, key: &str) -> bool {
         .is_some_and(|given| crate::common::util::constant_time_eq(given.trim().as_bytes(), key.as_bytes()))
 }
 
-/// The row the assistant is answered by: the one the settings name, else the
-/// chat's own when it is not known not to call tools, else the first row that
-/// says it calls them; never one found down.
+/// The row the assistant is answered by.
 fn row_for(state: &ApiState) -> Option<String> {
-    use ai_router_client::{Reach, ServiceKind};
     let settings = state.app.settings.current();
-    let named = settings.ai_office_model.trim();
+    let router = state.app.liveness.router();
+    choose_row(&settings.ai_office_model, settings.ai_assignments.chat.as_deref(), router.capabilities())
+}
+
+/// The one `named`, else the chat's own (`chat`) when it is not known not to
+/// call tools, else the first row that says it calls them; never one found down.
+fn choose_row(named: &str, chat: Option<&str>, capabilities: Option<&ai_router_client::Capabilities>) -> Option<String> {
+    use ai_router_client::{Reach, ServiceKind};
+    let named = named.trim();
     if !named.is_empty() {
         return Some(named.to_string());
     }
-    let router = state.app.liveness.router();
-    let capabilities = router.capabilities()?;
+    let capabilities = capabilities?;
     let up = || capabilities.rows_of(ServiceKind::Llm).filter(|row| row.state != Reach::Down);
-    let chat = settings.ai_assignments.chat.as_deref().filter(|id| up().any(|row| row.id == *id && row.tools != Some(false)));
+    let chat = chat.filter(|id| up().any(|row| row.id == *id && row.tools != Some(false)));
     chat.map(str::to_string).or_else(|| up().find(|row| row.tools == Some(true)).map(|row| row.id.clone()))
 }
 
@@ -76,16 +80,19 @@ fn refused(status: StatusCode, message: &str) -> Response {
 }
 
 /// `POST /api/wopi/ai/v1/chat/completions`: the assistant's question, asked of AI-Router.
-pub async fn chat_completions(State(state): State<Arc<ApiState>>, headers: HeaderMap, body: Bytes) -> Response {
-    forward(&state, &headers, &body, "/v1/chat/completions").await
+pub async fn chat_completions(State(state): State<Arc<ApiState>>, headers: HeaderMap, body: Body) -> Response {
+    forward(&state, &headers, body, "/v1/chat/completions").await
 }
 
 /// `POST /api/wopi/ai/v1/images/generations`: a picture the assistant draws, made by AI-Router.
-pub async fn image_generations(State(state): State<Arc<ApiState>>, headers: HeaderMap, body: Bytes) -> Response {
-    forward(&state, &headers, &body, "/v1/images/generations").await
+pub async fn image_generations(State(state): State<Arc<ApiState>>, headers: HeaderMap, body: Body) -> Response {
+    forward(&state, &headers, body, "/v1/images/generations").await
 }
 
-async fn forward(state: &ApiState, headers: &HeaderMap, body: &[u8], path: &str) -> Response {
+/// The key is looked at before a byte of the body is read: the route answers
+/// anyone who reaches the site, and a body is up to [`BODY_MAX_BYTES`] (as
+/// PutFile reads its own only after its token, SR-2).
+async fn forward(state: &ApiState, headers: &HeaderMap, body: Body, path: &str) -> Response {
     let settings = state.app.settings.current();
     if !settings.ai_office_enabled {
         return refused(StatusCode::NOT_FOUND, "the office assistant is off on this server");
@@ -96,7 +103,10 @@ async fn forward(state: &ApiState, headers: &HeaderMap, body: &[u8], path: &str)
     if !carries(headers, &key) {
         return refused(StatusCode::UNAUTHORIZED, "not this server's office assistant key");
     }
-    let Ok(mut request) = serde_json::from_slice::<Value>(body) else {
+    let Ok(body) = axum::body::to_bytes(body, BODY_MAX_BYTES).await else {
+        return refused(StatusCode::PAYLOAD_TOO_LARGE, "the body is larger than the assistant's requests are");
+    };
+    let Ok(mut request) = serde_json::from_slice::<Value>(&body) else {
         return refused(StatusCode::BAD_REQUEST, "the body is not JSON");
     };
     if !request.is_object() {
@@ -172,6 +182,25 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(header::AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
         headers
+    }
+
+    /// The row: the one named; else the chat's when it may call tools; else the
+    /// first that says it does; never one found down; none without AI-Router.
+    #[test]
+    fn the_row_is_one_that_calls_tools() {
+        let mut value = crate::services::fake_router::llm_capabilities();
+        value["rows"] = json!([
+            {"id": "chat-small", "service": "ollama", "kind": "llm", "state": "up", "external": false, "tools": false},
+            {"id": "down-tools", "service": "ollama", "kind": "llm", "state": "down", "external": false, "tools": true},
+            {"id": "tooled", "service": "ollama", "kind": "llm", "state": "up", "external": false, "tools": true},
+            {"id": "unsaid", "service": "ollama", "kind": "llm", "state": "up", "external": false},
+        ]);
+        let capabilities: ai_router_client::Capabilities = serde_json::from_value(value).unwrap();
+        assert_eq!(choose_row(" picked ", Some("chat-small"), Some(&capabilities)).as_deref(), Some("picked"));
+        assert_eq!(choose_row("", Some("chat-small"), Some(&capabilities)).as_deref(), Some("tooled"), "the chat's cannot call tools");
+        assert_eq!(choose_row("", Some("unsaid"), Some(&capabilities)).as_deref(), Some("unsaid"), "not known not to");
+        assert_eq!(choose_row("", Some("down-tools"), Some(&capabilities)).as_deref(), Some("tooled"), "the chat's is down");
+        assert_eq!(choose_row("", None, None), None);
     }
 
     /// Only the server's key passes: not another, not a prefix of it, not none.

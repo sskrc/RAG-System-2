@@ -882,15 +882,15 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             get(wopi::get_file).post(wopi::put_file),
         )
         .route("/api/wopi/files/:uuid", get(wopi::check_file_info))
-        // Collabora's AI assistant, answered by AI-Router as the user whose key it
-        // carries (chat-attachments-documents-office-2026-11-29.md D2).
+        // Collabora's AI assistant, answered by AI-Router (chat-attachments-documents-office-2026-11-29.md D2).
+        // The handler reads the body itself, up to its own limit, after the key.
         .route(
             "/api/wopi/ai/v1/chat/completions",
-            post(office_ai::chat_completions).layer(DefaultBodyLimit::max(office_ai::BODY_MAX_BYTES)),
+            post(office_ai::chat_completions).layer(DefaultBodyLimit::disable()),
         )
         .route(
             "/api/wopi/ai/v1/images/generations",
-            post(office_ai::image_generations).layer(DefaultBodyLimit::max(office_ai::BODY_MAX_BYTES)),
+            post(office_ai::image_generations).layer(DefaultBodyLimit::disable()),
         )
         .route(
             "/browser/dist/cool.html",

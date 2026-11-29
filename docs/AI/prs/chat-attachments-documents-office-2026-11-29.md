@@ -51,6 +51,9 @@
 - 利用者ごとには分けていない。AI-Router には `rag-office-assistant` として伝わる。
   CheckFileInfo の `UserPrivateInfo` に入れた利用者の鍵を、coolwsd が使わなかったため (調査の文書)。
 - 未認証で届く経路の一覧 (`wopi.rs` の試験) に、この 2 つを理由付きで足した。
+  口は鍵を確かめてから本文を読む (16 MiB まで)。PutFile と同じ順にした (SR-2)。
+- デザインの書き出しは、利用者ごとに 1 つずつ描く (同じページを使うため)。チャットのブラウザが無効 (`ai_chat_browser`) なら、
+  PDF・PNG・PPTX は断る (DOCX はブラウザを使わないので書き出せる)。
 
 ## ついでに直したもの
 
@@ -67,10 +70,21 @@
 - `run_code` で添付の xlsx を開いて合計を出した。pptx・docx・xlsx・PDF も作れた。4 つとも LibreOffice で開ける。
 - デザインを 4 形式で書き出した。PPTX は LibreOffice で描けて、python-pptx でも読めた。画面の欄からの保存もできた。
 - Collabora の AI の欄で、スライドの要約ができた。書き込める pptx では、3 枚目の本文の書き換えが WOPI で保存された。
-  表計算では試していない。
+- 表計算 (xlsx) でも動いた。AI は表を読み、式を試算してから、承認のあと数量を書き換え、D 列に見出しと式 (`=B2*C2` ほか) を入れた。保存されたファイルにも入っていた。
+- 道具を使わない指示で、Qwen が先に送った PDF の言葉 (抜き出した本文そのもの) をそのまま答えた。言葉がメッセージに入っている。
+
+## 確かめていないこと
+
+- インストーラが `AI_OFFICE_KEY` を作り、compose と backend.env の両方に書く流れは、dev で流していない。dev のインストーラ全体と apply-config は、GPU (CDI) を付け直すところで止まるため。
+  `collabora_extra_params` の試験と、dev に手で同じ値を入れた動作で確かめた。
+- `AI_OFFICE_MODEL` が空のときの選び方は、単体の試験だけで確かめた。dev は設定の DB に `ai_office_model` が入っていて、env を空にしても効かないため。
+- 画像を作る中継 (`/v1/images/generations`) は、通していない。
 
 ## 残り・気づいたこと
 
 - dev の Qwen の文脈は 16k しかない。頁の画像が多いターンや長いデザインのターンは超えることがあり、
   AI-Router はそれを 502 `upstream_error` で返す。エンジンが画像の分をどう数えているかは、まだ調べていない。
 - 設定の検査の (b) (`SSSD_DOMAIN`・`SSSD_WAIT_TIMEOUT_SECONDS` がどこからも読まれない) は、今回より前からある。
+- shellcheck は、束ねたインストーラの `RAG_SYSTEM_MCP_UID_CLAIMS`・`RAG_SYSTEM_BROWSER_UID_CLAIMS` (どちらもシェルからは使わない定数) と、FM 音源の台本を指摘する。今回より前からある。
+- 画面の試験の `unusedExports` (`joinGeneration`・`OUTLINE_GAP_MM`) と、eslint の error 1 件 (`useChatSessionsAddress.test.tsx`) も、今回より前の変更から来ている。
+- clippy が、前の段のブラウザの 2 件 (見えない文字・clamp) を指摘したので直した。

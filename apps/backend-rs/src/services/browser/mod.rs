@@ -159,13 +159,16 @@ type Slot = Arc<tokio::sync::Mutex<Option<Arc<UserBrowser>>>>;
 /// The users' browsers.
 pub struct Browsers {
     users: Mutex<HashMap<u32, Slot>>,
+    /// Each user's turn at the page a design is drawn in for its export: one at a time,
+    /// as they share it (`ai_chat::design::export`).
+    exports: Mutex<HashMap<u32, Arc<tokio::sync::Mutex<()>>>>,
     egress: tokio::sync::OnceCell<Arc<EgressProxy>>,
     launcher: Launcher,
 }
 
 impl Default for Browsers {
     fn default() -> Self {
-        Browsers { users: Mutex::new(HashMap::new()), egress: tokio::sync::OnceCell::new(), launcher: Launcher::Confined }
+        Browsers { users: Mutex::new(HashMap::new()), exports: Mutex::new(HashMap::new()), egress: tokio::sync::OnceCell::new(), launcher: Launcher::Confined }
     }
 }
 
@@ -179,6 +182,11 @@ impl Browsers {
     #[cfg(test)]
     fn for_tests(program: PathBuf, homes: PathBuf, allow_loopback: bool) -> Browsers {
         Browsers { launcher: Launcher::Unconfined { program, homes, allow_loopback }, ..Browsers::default() }
+    }
+
+    /// `uid`'s turn at the export page, to hold while a design is drawn and taken.
+    pub fn export_turn(&self, uid: u32) -> Arc<tokio::sync::Mutex<()>> {
+        self.exports.lock().entry(uid).or_default().clone()
     }
 
     fn slot(&self, uid: u32) -> Slot {

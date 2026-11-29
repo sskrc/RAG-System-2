@@ -1099,7 +1099,7 @@ impl Tab {
         let metrics = self.call("Page.getLayoutMetrics", json!({})).await?;
         let viewport = self.viewport();
         let content_height = metrics.pointer("/cssContentSize/height").and_then(Value::as_f64).unwrap_or(f64::from(viewport.height));
-        let height = content_height.min(FULL_PAGE_HEIGHT).max(1.0);
+        let height = content_height.clamp(1.0, FULL_PAGE_HEIGHT);
         let width = f64::from(viewport.width);
         let fit = (1280.0 / width).min(1.0);
         let shot = self

@@ -285,7 +285,7 @@ fn too_many_waiting() -> String {
 /// One file past the limit, in GiB when it is a whole number of them.
 fn too_large(limit: u64) -> String {
     const GIB: u64 = 1024 * 1024 * 1024;
-    let shown = if limit % GIB == 0 { format!("{} GiB", limit / GIB) } else { format!("{limit} bytes") };
+    let shown = if limit.is_multiple_of(GIB) { format!("{} GiB", limit / GIB) } else { format!("{limit} bytes") };
     format!("添付できるファイルは 1 件 {shown} までです / A file can be at most {shown}")
 }
 
