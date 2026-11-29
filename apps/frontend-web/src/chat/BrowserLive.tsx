@@ -224,6 +224,9 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
     const buttonOf = (button: number) => (button === 1 ? 'middle' : button === 2 ? 'right' : 'left');
 
     const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+        // The page's own mousedown would move the focus off the keys' field (to the body, the canvas
+        // taking none): cancelled, and the field focused, so what is typed next goes to the browser.
+        event.preventDefault();
         keysRef.current?.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
         if (event.pointerType === 'touch') {
