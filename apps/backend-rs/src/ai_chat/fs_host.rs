@@ -1478,6 +1478,15 @@ mod tests {
         let rules = super::super::chat_turn::app_rules(&tools(&|_| {}));
         assert!(rules.rules.len() > super::super::chat_turn::base_rules().rules.len());
         assert!(rules.within_limits(), "the router refuses rules past the limits of a request");
+        // With every browser tool too: still within them, the deferred ones' lines under their own guides.
+        let mut every = tools(&|_| {});
+        every.extend(crate::ai_chat::browser_host::all_specs());
+        let rules = super::super::chat_turn::app_rules(&every);
+        // The memory's two lines come on top in a turn that has them: room for them is left.
+        assert!(rules.rules.len() + super::super::memory::MemoryTool::ALL.len() <= ai_host_contract::contract::AppRules::MAX_LINES, "{} lines", rules.rules.len());
+        assert!(rules.within_limits(), "the router refuses rules past the limits of a request: {} lines", rules.rules.len());
+        assert!(rules.tool_guides.contains_key("browser_pdf") && !rules.rules.iter().any(|line| line.starts_with("browser_pdf")), "{:?}", rules.tool_guides.keys().collect::<Vec<_>>());
+        assert!(rules.rules.iter().any(|line| line.starts_with("browser_click")), "an immediate tool's lines are in the prompt");
     }
 
     /// The screen's table of the files' tools: what each does, for the icon of a

@@ -74,9 +74,16 @@ pub(super) fn app_rules(offered: &[HostToolSpec]) -> AppRules {
             rules.rules.extend(facts.guide.iter().map(|line| line.to_string()));
         }
     }
+    // The browser's deferred tools, like the schedules': their lines go with their guides, read
+    // only by a turn that loads them (browser-tools-more-2026-11-29.md L12).
     for tool in BrowserTool::ALL {
         if offered.iter().any(|offer| offer.name == tool.name()) {
-            rules.rules.extend(tool.guide().iter().map(|line| line.to_string()));
+            let lines = tool.guide().iter().map(|line| line.to_string());
+            if tool.host_spec().defer {
+                rules.tool_guides.insert(tool.name().to_string(), lines.collect());
+            } else {
+                rules.rules.extend(lines);
+            }
         }
     }
     for tool in super::memory::MemoryTool::ALL {

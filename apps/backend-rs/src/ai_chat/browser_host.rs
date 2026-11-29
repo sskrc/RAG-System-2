@@ -563,6 +563,12 @@ fn pdf_name(title: &str) -> String {
     format!("{base}.pdf")
 }
 
+/// Every browser tool as a turn holds it (for the tests of what a turn carries).
+#[cfg(test)]
+pub(crate) fn all_specs() -> Vec<HostToolSpec> {
+    BrowserTool::ALL.iter().map(|tool| tool.host_spec()).collect()
+}
+
 /// The point a click names by the picture's pixels (`x` and `y`, both), when it does.
 fn point_of(arguments: &Value) -> Option<(f64, f64)> {
     Some((arguments.get("x")?.as_f64()?, arguments.get("y")?.as_f64()?))
