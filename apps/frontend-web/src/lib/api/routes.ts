@@ -180,6 +180,7 @@ export const routes = {
     /** The canvas's design systems: the app's and the caller's own (design-workspace-2026-11-23.md D3). */
     /** `{source, html, title?, made}`: a version the user made on the canvas, kept without the model. */
     aiChatSessionDesigns: fs('ai/chat/sessions/:session_id/designs', 'POST'),
+    aiChatSessionDesignExport: fs('ai/chat/sessions/:session_id/designs/export', 'POST'),
     /** The caller's schedules (`ChatSchedules`); `POST` a `ChatScheduleInput` (chat-design-memory-schedule-2026-11-23.md S1). Each answers the list. */
     aiChatSchedules: fs('ai/chat/schedules', 'GET', 'POST'),
     aiChatSchedule: fs('ai/chat/schedules/:id', 'PUT', 'DELETE'),

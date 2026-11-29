@@ -43,7 +43,12 @@
   - **DOCX**: HTML を `soffice` で Word の形式にする。
 - デザインは、利用者が画面で見ているものと同じ写し (スクリプトを抜いた写し・`chat:<id>` の画像を埋めたもの) から作る。
   読み込みは `browser_preview_html` の道を使い、新しい道は作らない。
-- 画面の書き出しの欄に 4 つを足し、モデルにも道具 (`design_export`) を渡して、会話のファイルにさせる。
+- 画面の書き出しの欄に 4 つを足す。
+  - 画面が、いま見ている写し (スクリプトを抜き、`chat:<id>` の画像を埋め、直しとつまみの値も入れたもの) を送る。
+    サーバーは利用者のブラウザの別のページ (`design-export`、会話のページは触らない) で、ネットワークを止めて描く。
+  - モデルの道具 (`design_export`) は作らない (2026-11-29)。写しを作る仕組み (スクリプトを抜く・画像を埋める) は画面にあり、
+    サーバーにもう 1 つ作ると 2 つが食い違う。モデルが PDF を渡すときは `browser_preview_html` と `browser_pdf`、
+    PPTX・DOCX は `run_code` で作れる。
 
 ### D. Collabora の AI
 
@@ -68,9 +73,9 @@
 | B2 | `open_original_file` が PDF・Office の頁を画像で見せる (`pages`)。broker に `pdftoppm` | ✅ 2026-11-29 |
 | B3 | `run_code` の像に python-pptx・python-docx・openpyxl・reportlab (と日本語の字体)。説明を直す | ✅ 2026-11-29 |
 | B4 | dev で確かめる: pptx の頁を見て答える・`run_code` で pptx・docx・xlsx を作って会話に出る | ⬜ |
-| C1 | サーバーの書き出し (PDF・PNG・PPTX・DOCX) と画面の口 | ⬜ |
-| C2 | 画面の書き出しの欄・モデルの道具 `design_export` | ⬜ |
-| C3 | dev で確かめる: スライドのデザインを 4 形式で書き出し、開いて見る | ⬜ |
+| C1 | サーバーの書き出し (PDF・PNG・PPTX・DOCX) と画面の口 | ✅ 2026-11-29 |
+| C2 | 画面の書き出しの欄 (モデルの道具は作らない: 上の理由) | ✅ 2026-11-29 |
+| C3 | dev で確かめる: スライドのデザインを 4 形式で書き出し、開いて見る | ✅ 2026-11-29。3 枚のスライドが PDF 3 頁・PNG 3 枚の zip・PPTX 3 枚 (LibreOffice で描け、python-pptx で読める)・DOCX (文字を直せる。背景の色は落ちる)。画面の欄から PPTX を保存できた |
 | D1 | dev で coolwsd の AI を記録の口に向け、届くものを書き留める | ⬜ |
 | D2 | RAG-System の中継の口・setup の `coolwsd.xml`・Caddy | ⬜ |
 | D3 | dev で確かめる: 表計算・スライドで AI の欄から直してもらう | ⬜ |

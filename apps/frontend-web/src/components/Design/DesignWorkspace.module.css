@@ -34,6 +34,13 @@
   flex: 1;
 }
 
+.exportRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--chat-x-space-2);
+}
+
 .hint {
   margin: 0;
   font-size: var(--chat-x-text-2);

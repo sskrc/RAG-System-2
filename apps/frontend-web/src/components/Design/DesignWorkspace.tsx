@@ -1,6 +1,6 @@
 import React, { useContext, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, ChevronLeft, ChevronRight, Code2, Download, Eye, FolderInput, Monitor, MessageSquarePlus, Pencil, Play, Printer, Send, SlidersHorizontal, Smartphone, Square, Tablet, Trash2, Undo2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Code2, Download, Eye, FileDown, FolderInput, Monitor, MessageSquarePlus, Pencil, Play, Printer, Send, SlidersHorizontal, Smartphone, Square, Tablet, Trash2, Undo2, X } from 'lucide-react';
 import type { ChatWorkspaceProps } from '../../chat/chatWorkspace';
 import { useSimulationHtml } from '../../chat/useSimulationHtml';
 import { useChatHost } from '../../chat/chatHost';
@@ -18,7 +18,8 @@ import { commentMessage, type DesignComment } from './designComments';
 import type { DesignTarget } from './designTarget';
 import { tweakControlsOf, withTextEdits, withTweaks, type TextEdit, type TweakValues } from './designEdits';
 import DesignTweaks from './DesignTweaks';
-import { saveDesignVersion } from './designApi';
+import { exportDesign, saveDesignVersion, type DesignExportFormat } from './designApi';
+import { staticDesignDocument } from './designSanitize';
 import { useDesignPictures } from './useDesignPictures';
 import styles from './DesignWorkspace.module.css';
 
@@ -34,22 +35,27 @@ const mergedEdit = (all: readonly TextEdit[], edit: TextEdit): TextEdit => {
     return earlier ? { ...edit, before: earlier.before } : edit;
 };
 
-/** The file name a design is saved under on the device. */
-const fileNameOf = (title: string): string => {
+/** The name a design is saved under on the device, without its extension. */
+const baseNameOf = (title: string): string => {
     const cleaned = Array.from(title, (ch) => (ch.charCodeAt(0) < 0x20 ? '-' : ch)).join('')
         .replace(/[\\/:*?"<>|\s]+/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
-    return `${cleaned || 'design'}.html`;
+    return cleaned || 'design';
 };
 
-const download = (title: string, html: string) => {
-    const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+const saveOnDevice = (file: Blob, name: string) => {
+    const url = URL.createObjectURL(file);
     const link = document.createElement('a');
     link.href = url;
-    link.download = fileNameOf(title);
+    link.download = name;
     link.rel = 'noopener';
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
 };
+
+const download = (title: string, html: string) => saveOnDevice(new Blob([html], { type: 'text/html;charset=utf-8' }), `${baseNameOf(title)}.html`);
+
+/** The forms the export row offers, in its order. */
+const EXPORT_FORMATS: readonly DesignExportFormat[] = ['pdf', 'png', 'pptx', 'docx'];
 
 /**
  * The design page's canvas beside its conversation
@@ -89,6 +95,8 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
     // The conversation's pictures the page names, put in for the canvas and the run (D9).
     const drawn = useDesignPictures(page.status === 'ready' ? page.html : null);
     const [printRequest, setPrintRequest] = useState(0);
+    const [exportOpen, setExportOpen] = useState(false);
+    const [exporting, setExporting] = useState<DesignExportFormat | null>(null);
     const controlsOf = useMemo(() => (page.status === 'ready' ? tweakControlsOf(page.html) : []), [page]);
     const variableNames = useMemo(() => controlsOf.map((control) => control.name), [controlsOf]);
     const changed = edits.length > 0 || Object.keys(tweaks).length > 0;
@@ -96,6 +104,23 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
         setEdits([]);
         setTweaks({});
         setCanvasKey((key) => key + 1);
+    };
+    // The design as the canvas draws it now (the edits and the controls not yet kept too),
+    // written out by the server (chat-attachments-documents-office-2026-11-29.md C2).
+    const exportAs = async (format: DesignExportFormat) => {
+        if (!version || !sessionId || page.status !== 'ready' || exporting) return;
+        const edited = withTextEdits(drawn ?? page.html, edits).html;
+        const html = staticDesignDocument(Object.keys(tweaks).length > 0 ? withTweaks(edited, tweaks) : edited);
+        const title = version.title || design?.title || '';
+        setExporting(format);
+        try {
+            const { file, extension } = await exportDesign(sessionId, { html, format, title: baseNameOf(title) });
+            saveOnDevice(file, `${baseNameOf(title)}.${extension}`);
+        } catch (error) {
+            notify(t('design.export.failed', { error: chatErrorMessage(error, t('design.saveFailedUnknown')) }));
+        } finally {
+            setExporting(null);
+        }
     };
     const keepChanges = async () => {
         if (!version || !sessionId || page.status !== 'ready' || !changed) return;
@@ -365,6 +390,17 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                     <button
                         type="button"
                         className={controls.iconButton}
+                        aria-label={t('design.export.open')}
+                        title={t('design.export.open')}
+                        aria-pressed={exportOpen}
+                        disabled={page.status !== 'ready' || !sessionId}
+                        onClick={() => setExportOpen((open) => !open)}
+                    >
+                        <FileDown size={15} />
+                    </button>
+                    <button
+                        type="button"
+                        className={controls.iconButton}
                         aria-label={t('design.print')}
                         title={t('design.printNote')}
                         disabled={page.status !== 'ready'}
@@ -391,6 +427,23 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                 {closeButton}
             </div>
 
+            {exportOpen && (
+                <div className={styles.exportRow} role="group" aria-label={t('design.export.open')}>
+                    <span className={styles.hint}>{exporting ? t('design.export.working', { format: exporting.toUpperCase() }) : t('design.export.hint')}</span>
+                    {EXPORT_FORMATS.map((format) => (
+                        <button
+                            key={format}
+                            type="button"
+                            className={controls.secondaryAction}
+                            disabled={exporting !== null}
+                            title={t(`design.export.${format}`)}
+                            onClick={() => { void exportAs(format); }}
+                        >
+                            {format.toUpperCase()}
+                        </button>
+                    ))}
+                </div>
+            )}
             {commenting && <p className={styles.hint} role="status">{t('design.commentHint')}</p>}
             {tool === 'edit' && <p className={styles.hint} role="status">{t('design.edit.hint')}</p>}
             {changed && (
@@ -531,7 +584,7 @@ const DesignWorkspace: React.FC<ChatWorkspaceProps> = ({ sessionId, messages, lo
                         onClose={() => setPicking(false)}
                         pick="folder"
                         icon={<FolderInput size={20} />}
-                        title={t('design.saveTitle', { name: fileNameOf(version.title || design.title) })}
+                        title={t('design.saveTitle', { name: `${baseNameOf(version.title || design.title)}.html` })}
                         submitLabel={t('design.saveSubmit')}
                         onPick={(picked) => void saveToFolder(picked.place)}
                     />

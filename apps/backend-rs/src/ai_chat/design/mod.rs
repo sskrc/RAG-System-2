@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 
 mod canvas;
+pub(crate) mod export;
 pub(crate) use canvas::{canvas_note, save_canvas_version, CanvasMade, CanvasRefusal};
 
 /// The lines the app puts under the design tools' own guides

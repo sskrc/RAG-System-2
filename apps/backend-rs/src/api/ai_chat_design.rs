@@ -2,12 +2,13 @@
 //! `POST /api/fs/ai/chat/sessions/:id/designs` (design-workspace-2026-11-23.md D6).
 //! The uid comes from [`AuthUid`] only.
 
+use crate::ai_chat::design::export::{export_design, ExportFormat};
 use crate::ai_chat::design::{save_canvas_version, CanvasMade, CanvasRefusal};
 use crate::api::error::{AppError, ErrorCode};
 use crate::api::util::AuthUid;
 use crate::api::ApiState;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
 use serde::Deserialize;
@@ -38,5 +39,42 @@ pub async fn save_design_version(
         Err(CanvasRefusal::TooLarge) => AppError::coded(StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::PayloadTooLarge, "the design is larger than a page may be").into_response(),
         Err(CanvasRefusal::TurnRunning) => AppError::conflict("an answer is being written; try again when it is done").into_response(),
         Err(CanvasRefusal::Failed) => AppError::internal("the version could not be kept").into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExportRequest {
+    /// The design as the canvas draws it: without its scripts, its pictures in it.
+    pub html: String,
+    pub format: ExportFormat,
+    /// What the file is called (without its extension).
+    pub title: Option<String>,
+}
+
+/// `POST /ai/chat/sessions/:session_id/designs/export`: a design of the user's
+/// conversation written out as PDF, PNG (a zip of them for more than one
+/// sheet), PPTX or DOCX, the file in the answer
+/// (chat-attachments-documents-office-2026-11-29.md C1).
+pub async fn export_design_file(
+    AuthUid(uid): AuthUid,
+    Path(session_id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+    Json(request): Json<ExportRequest>,
+) -> impl IntoResponse {
+    if state.ai_chat_store.get_session(session_id.trim(), uid).ok().flatten().is_none() {
+        return AppError::not_found("conversation not found").into_response();
+    }
+    match export_design(&state.app, uid, &request.html, request.format).await {
+        Ok(exported) => {
+            let title = request.title.as_deref().map(str::trim).filter(|title| !title.is_empty()).unwrap_or("design");
+            let name = format!("{}.{}", title.chars().take(64).collect::<String>(), exported.extension);
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, exported.mime.to_string()), (header::CONTENT_DISPOSITION, crate::api::util::attachment_disposition(&name))],
+                exported.bytes,
+            )
+                .into_response()
+        }
+        Err(why) => AppError::bad_request(why).into_response(),
     }
 }

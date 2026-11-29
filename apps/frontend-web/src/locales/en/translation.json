@@ -3491,7 +3491,17 @@
             "title": "Tweaks",
             "reset": "Back to the page's values"
         },
-        "print": "Export as PDF (print)",
-        "printNote": "Export as PDF: choose \"Save as PDF\" in the print dialog. Slides print one per page"
+        "print": "Print",
+        "printNote": "Opens the print dialog. Slides print one per page",
+        "export": {
+            "open": "Export (PDF, PNG, PPTX, DOCX)",
+            "hint": "Written out on the server and saved on this device:",
+            "working": "Exporting as {{format}}…",
+            "failed": "Could not export: {{error}}",
+            "pdf": "PDF (paged as printed)",
+            "png": "PNG (one per sheet; a zip for more than one)",
+            "pptx": "PowerPoint (one slide per sheet, as pictures: its look is kept, its text cannot be edited)",
+            "docx": "Word (its text can be edited; its layout is Word's reading)"
+        }
     }
 }

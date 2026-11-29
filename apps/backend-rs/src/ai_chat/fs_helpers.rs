@@ -1061,14 +1061,21 @@ pub(super) async fn analyze_image_at(
     })
 }
 
-/// The most pages one `open_original_file` shows a model.
+/// The most pages one `open_original_file` shows a model, and how many when
+/// it names none. A page is a picture of some thousand tokens: a model of a
+/// 16k context (dev's Qwen) was past it after two calls of six
+/// (chat-attachments-documents-office-2026-11-29.md A5).
 pub(super) const MAX_PAGES_SHOWN: usize = 6;
+pub(super) const PAGES_SHOWN_FIRST: usize = 3;
+/// The longer side of a page's picture: a slide's words read at it, and it
+/// costs a model under half the tokens of a picture of [`super::image_copy::MAX_EDGE`].
+const PAGE_EDGE: u32 = 1024;
 
-/// Which pages `pages` asks for (`"3"`, `"3-6"`, `"3〜6"`; none: from the
-/// first), never more than [`MAX_PAGES_SHOWN`].
+/// Which pages `pages` asks for (`"3"`, `"3-6"`, `"3〜6"`; none: the first
+/// [`PAGES_SHOWN_FIRST`]), never more than [`MAX_PAGES_SHOWN`].
 pub(super) fn pages_asked(pages: Option<&str>) -> Result<(usize, usize), String> {
     let Some(pages) = pages.map(str::trim).filter(|pages| !pages.is_empty()) else {
-        return Ok((1, MAX_PAGES_SHOWN));
+        return Ok((1, PAGES_SHOWN_FIRST));
     };
     let bad = || format!("pages は \"3\" か \"3-6\" の形で書いてください ({pages})");
     let mut ends = pages.splitn(2, ['-', '〜', '~', '–']).map(|end| end.trim().parse::<usize>());
@@ -1102,7 +1109,7 @@ pub(super) async fn analyze_document_at(
     if size > super::attachments::DOCUMENT_WORDS_MAX_BYTES {
         return Ok(OriginalFileContent { text: words().await?, llm_images: Vec::new() });
     }
-    let drawn = match crate::common::document_pages::draw_pages_async(path.to_path_buf(), ext.to_string(), first, last, super::image_copy::MAX_EDGE).await {
+    let drawn = match crate::common::document_pages::draw_pages_async(path.to_path_buf(), ext.to_string(), first, last, PAGE_EDGE).await {
         Ok(drawn) => drawn,
         Err(why) if why.contains("頁はありません") => return Err(ToolError::from(why)),
         Err(why) => {
@@ -1118,7 +1125,7 @@ pub(super) async fn analyze_document_at(
         total = drawn.total,
     );
     if shown_last < drawn.total {
-        text.push_str(&format!(" 続きは pages に \"{}-{}\" のように渡すと見られます (1 回に {MAX_PAGES_SHOWN} 頁まで)。", shown_last + 1, (shown_last + MAX_PAGES_SHOWN).min(drawn.total)));
+        text.push_str(&format!(" 続きは pages に \"{}-{}\" のように渡すと見られます (1 回に {MAX_PAGES_SHOWN} 頁まで。要る頁だけを見てください)。", shown_last + 1, (shown_last + PAGES_SHOWN_FIRST).min(drawn.total)));
     }
     text.push_str("\n\n各頁の文字:");
     let per_page = max_chars / drawn.pages.len().max(1);
@@ -1951,8 +1958,8 @@ mod pages_asked_tests {
     /// request that is no page is told how to write one.
     #[test]
     fn the_pages_asked_for_are_read_and_held_to_what_is_shown() {
-        assert_eq!(pages_asked(None).unwrap(), (1, MAX_PAGES_SHOWN));
-        assert_eq!(pages_asked(Some(" ")).unwrap(), (1, MAX_PAGES_SHOWN));
+        assert_eq!(pages_asked(None).unwrap(), (1, PAGES_SHOWN_FIRST));
+        assert_eq!(pages_asked(Some(" ")).unwrap(), (1, PAGES_SHOWN_FIRST));
         assert_eq!(pages_asked(Some("4")).unwrap(), (4, 4));
         assert_eq!(pages_asked(Some("3-6")).unwrap(), (3, 6));
         assert_eq!(pages_asked(Some("3〜5")).unwrap(), (3, 5));

@@ -79,7 +79,7 @@ pub mod host_defs {
     pub fn open_original_file() -> ToolDef {
         tool_def(
             "open_original_file",
-            "元ファイルを確認します。画像ならモデル入力に画像を直接添付します(非対応モデルでは説明テキストを返します)。PDF・PowerPoint・Word・Excel などの文書は、頁 (スライド) を画像にして、各頁の文字と一緒に添付します (1 回に 6 頁まで。pages で選ぶ)。図・表・レイアウトを確かめるときに使います。検索でヒットした画像が要求に合うかの確認にも使えます。",
+            "元ファイルを確認します。画像ならモデル入力に画像を直接添付します(非対応モデルでは説明テキストを返します)。PDF・PowerPoint・Word・Excel などの文書は、頁 (スライド) を画像にして、各頁の文字と一緒に添付します (既定は最初の 3 頁、pages で選べば 1 回に 6 頁まで。画像は文脈を多く使うので、要る頁だけを見てください)。図・表・レイアウトを確かめるときに使います。検索でヒットした画像が要求に合うかの確認にも使えます。",
             object_schema(
                 json!({
                     "target": {"type": "string", "description": TARGET_OR_CHAT_FILE},

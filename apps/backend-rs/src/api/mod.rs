@@ -639,6 +639,13 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/sessions/:session_id/designs",
             post(ai_chat_design::save_design_version),
         )
+        // A design written out (chat-attachments-documents-office-2026-11-29.md C1): the page as the
+        // canvas draws it carries its pictures, so its body may be larger than the default.
+        .route(
+            "/api/fs/ai/chat/sessions/:session_id/designs/export",
+            post(ai_chat_design::export_design_file)
+                .layer(DefaultBodyLimit::max(crate::ai_chat::design::export::EXPORT_HTML_MAX_BYTES * 2)),
+        )
         // The caller's schedules (chat-design-memory-schedule-2026-11-23.md S1).
         .route("/api/fs/ai/chat/schedules", get(ai_chat_schedules::list_schedules).post(ai_chat_schedules::create))
         .route("/api/fs/ai/chat/schedules/:id", put(ai_chat_schedules::update).delete(ai_chat_schedules::delete))

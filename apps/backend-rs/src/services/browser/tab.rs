@@ -26,6 +26,15 @@ const FULL_PAGE_HEIGHT: f64 = 8000.0;
 const RECORDED: usize = 200;
 
 /// The page's size when no one is watching it yet.
+/// A sheet of a page drawn for its export (`Tab::sheets`).
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct Sheet {
+    /// `[x, y, width, height]` in the document's CSS pixels.
+    pub area: [f64; 4],
+    /// What it says.
+    pub words: String,
+}
+
 pub const DEFAULT_VIEWPORT: Viewport = Viewport { width: 1280, height: 800, dpr: 1.0, mobile: false };
 
 /// How big a viewport may be asked for (CSS pixels), and how dense.
@@ -1159,6 +1168,52 @@ impl Tab {
         page["timedOut"] = Value::Bool(false);
         let _ = self.live.send(Live::State);
         Ok(page)
+    }
+
+    /// A page that is only drawn (a design as the canvas draws it, for its export:
+    /// chat-attachments-documents-office-2026-11-29.md C1), `width` CSS pixels wide, with its
+    /// network shut as a preview's is.
+    pub async fn draw_static(&self, html: &str, width: u32) -> Result<(), TabError> {
+        self.resize(Viewport { width, height: DEFAULT_VIEWPORT.height, dpr: 1.0, mobile: false }).await?;
+        self.preview(html).await?;
+        Ok(())
+    }
+
+    /// The sheets of the page (`[data-design-page]`), where each is in the document's CSS
+    /// pixels and the words on it; the whole page as one when it has none.
+    pub async fn sheets(&self) -> Result<Vec<Sheet>, TabError> {
+        let _turn = self.turns.lock().await;
+        self.check()?;
+        let found = self
+            .evaluate(
+                "() => { const of = (e) => { const r = e.getBoundingClientRect(); return {area: [r.left + scrollX, r.top + scrollY, r.width, r.height], words: (e.innerText || '').slice(0, 4000)}; }; \
+                 const sheets = [...document.querySelectorAll('[data-design-page]')].map(of).filter((s) => s.area[2] > 0 && s.area[3] > 0); \
+                 if (sheets.length) return sheets; const d = document.documentElement; \
+                 return [{area: [0, 0, Math.max(d.scrollWidth, innerWidth), Math.max(d.scrollHeight, document.body ? document.body.scrollHeight : 0, 1)], words: (document.body ? document.body.innerText : '').slice(0, 4000)}]; }",
+                &Value::Null,
+            )
+            .await?;
+        let sheets: Vec<Sheet> = serde_json::from_value(found).map_err(|_| TabError::Refused("the sheets could not be found".to_string()))?;
+        Ok(sheets.into_iter().filter(|sheet| sheet.area.iter().all(|value| value.is_finite()) && sheet.area[2] >= 1.0 && sheet.area[3] >= 1.0).collect())
+    }
+
+    /// A PNG of the document's area `[x, y, width, height]` (CSS pixels), at `scale` device
+    /// pixels to a CSS pixel.
+    pub async fn shot_of_area(&self, area: [f64; 4], scale: f64) -> Result<Vec<u8>, TabError> {
+        let _turn = self.turns.lock().await;
+        self.check()?;
+        let viewport = self.viewport();
+        let [x, y, width, height] = area;
+        let shot = self
+            .cdp
+            .call_within(
+                Some(&self.session),
+                "Page.captureScreenshot",
+                json!({"format": "png", "captureBeyondViewport": true, "clip": {"x": x, "y": y, "width": width, "height": height, "scale": scale / viewport.dpr}}),
+                Duration::from_secs(60),
+            )
+            .await?;
+        shot.get("data").and_then(Value::as_str).and_then(|data| BASE64.decode(data).ok()).ok_or_else(|| TabError::Refused("no picture".to_string()))
     }
 
     /// What the user did in the live view: no card is asked, it is the user's own hand.
