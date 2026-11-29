@@ -559,3 +559,48 @@ async fn the_web_proxy_refuses_the_loopback_for_the_machines_browsers() {
     browsers.stop_all().await;
     let _ = std::fs::remove_dir_all(homes);
 }
+
+/// A design's words lifted out for an editable PPTX (design-export-editable-pptx-2026-11-30.md):
+/// a box for each block, its runs styled, and the picture taken after has none of them; the
+/// turned words stay in the picture and are not lifted, so each word is in one place.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_designs_words_are_lifted_and_its_picture_is_without_them() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let tab = browsers.tab(1000, "design-export", LIMITS).await.unwrap();
+    let design = r#"<!doctype html><html><head><meta charset="utf-8"><style>
+        body { margin: 0; background: #888; font-family: sans-serif; }
+        section { width: 640px; height: 360px; background: #fff; padding: 40px; box-sizing: border-box; position: relative; }
+        h1 { margin: 0; font-size: 40px; color: #111; text-align: center; text-shadow: 0 2px 2px #000; }
+        p { width: 300px; font-size: 20px; line-height: 30px; color: #222; }
+        .turned { position: absolute; right: 30px; bottom: 30px; transform: rotate(-20deg); color: #f00; font-size: 30px; }
+        </style></head><body><section data-design-page><h1>見出し</h1>
+        <p>一行目の文は <b>太く</b> 書いた部分を含み、幅を超えて次の行へ折り返します。</p><div class="turned">回</div></section></body></html>"#;
+    tab.draw_static(design, 1280).await.unwrap();
+    let sheets = tab.lift_words(100, 10_000).await.unwrap();
+    assert_eq!(sheets.len(), 1);
+    let boxes = &sheets[0].boxes;
+    assert_eq!(boxes.len(), 2, "the heading and the paragraph, not the turned word: {boxes:?}");
+    let (heading, paragraph) = (&boxes[0], &boxes[1]);
+    assert_eq!((heading.align.as_str(), heading.wrap, heading.runs[0].text.as_str()), ("ctr", false, "見出し"));
+    assert_eq!(heading.runs[0].color, "111111");
+    assert!((heading.runs[0].size - 40.0).abs() < 0.01);
+    assert!(paragraph.wrap, "more than one line: {paragraph:?}");
+    assert_eq!(paragraph.line, Some(30.0));
+    assert!((paragraph.area[2] - 300.0).abs() < 1.0, "the paragraph's width: {:?}", paragraph.area);
+    let words: Vec<(&str, bool)> = paragraph.runs.iter().map(|run| (run.text.as_str(), run.bold)).collect();
+    assert_eq!(words, [("一行目の文は ", false), ("太く", true), (" 書いた部分を含み、幅を超えて次の行へ折り返します。", false)]);
+    // The picture after: white, and the turned word's red, but no dark words or shadow.
+    let png = tab.shot_of_area(sheets[0].area, 1.0).await.unwrap();
+    let picture = image::load_from_memory(&png).unwrap().to_rgb8();
+    let dark = picture.pixels().filter(|pixel| pixel.0.iter().all(|value| *value < 160)).count();
+    let red = picture.pixels().filter(|pixel| pixel.0[0] > 200 && pixel.0[1] < 80).count();
+    assert_eq!(dark, 0, "no lifted word is left in the picture");
+    assert!(red > 20, "the turned word is: {red}");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}

@@ -326,6 +326,213 @@ pub const SCROLL: &str = r#"function (arg) {
   return { scrollY: window.scrollY, moved: window.scrollY !== before, scrollHeight: document.documentElement.scrollHeight, viewportHeight: window.innerHeight };
 }"#;
 
+/// The words of a design's sheets lifted out as text boxes, for an editable PPTX
+/// (`{maxBoxes, maxChars}`; design-export-editable-pptx-2026-11-30.md). Each block's
+/// inline words that Chromium drew are one box: its place in the document, its alignment,
+/// whether it was one line, its line pitch, and its runs (size, weight, slant, lines,
+/// colour, font, spacing, raise). The words lifted are then hidden in the page (a
+/// highlight that paints them clear, their shadow and outline off), so a picture taken
+/// after has all but them: each word is in the picture or in a box, not both. Words a box
+/// cannot draw as they are (turned, upright, filtered, blended, a background in their
+/// shape, in an SVG, ruby) stay in the picture, as do list markers and generated content.
+pub const LIFT_WORDS: &str = r#"function (arg) {
+  const MAX_BOXES = arg.maxBoxes, MAX_CHARS = arg.maxChars;
+  const found = [...document.querySelectorAll('[data-design-page]')];
+  const roots = found.length ? found : [document.body];
+  const SKIPPED = new Set(['script', 'style', 'noscript', 'template', 'svg', 'canvas', 'video', 'audio', 'iframe', 'object', 'embed', 'img', 'picture', 'input', 'textarea', 'select', 'math', 'ruby', 'head']);
+  const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const colors = new Map();
+  const colorOf = (css) => {
+    if (colors.has(css)) return colors.get(css);
+    paint.clearRect(0, 0, 1, 1);
+    paint.fillStyle = '#000';
+    paint.fillStyle = css;
+    paint.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = paint.getImageData(0, 0, 1, 1).data;
+    const value = { hex: [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join(''), alpha: a / 255 };
+    colors.set(css, value);
+    return value;
+  };
+  const px = (value) => { const n = parseFloat(value); return Number.isFinite(n) ? n : 0; };
+  const turned = (style) => {
+    if (style.rotate && style.rotate !== 'none') return true;
+    if (style.transform && style.transform !== 'none') {
+      const m = new DOMMatrixReadOnly(style.transform);
+      if (Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6 || !m.is2D) return true;
+    }
+    return false;
+  };
+  // What keeps an element's words in the picture: they are drawn in a way a text box is not.
+  const keeps = (style) => turned(style) || (style.writingMode && !style.writingMode.startsWith('horizontal'))
+    || (style.filter && style.filter !== 'none') || (style.mixBlendMode && style.mixBlendMode !== 'normal')
+    || style.webkitBackgroundClip === 'text' || style.backgroundClip === 'text';
+  const lifted = [];
+  const marked = [];
+  let boxes = 0, chars = 0;
+  const caseOf = (text, transform) => {
+    if (transform === 'uppercase') return text.toUpperCase();
+    if (transform === 'lowercase') return text.toLowerCase();
+    if (transform === 'capitalize') return text.replace(/(^|\s)(\S)/g, (_, space, first) => space + first.toUpperCase());
+    return text;
+  };
+  const collapsed = (text, space) => {
+    if (space === 'pre' || space === 'pre-wrap' || space === 'break-spaces') return text.replace(/\r\n?/g, '\n');
+    if (space === 'pre-line') return text.replace(/\r\n?/g, '\n').replace(/[ \t\f]+/g, ' ').replace(/ ?\n ?/g, '\n');
+    return text.replace(/[ \t\n\r\f]+/g, ' ');
+  };
+  const sheets = roots.map((root) => {
+    const r = root.getBoundingClientRect();
+    const area = [r.left + scrollX, r.top + scrollY, r.width, r.height];
+    const out = [];
+    let kept = false, opacity = 1;
+    for (let up = root; up && up.nodeType === 1; up = up.parentElement) {
+      const style = getComputedStyle(up);
+      opacity *= px(style.opacity);
+      if (keeps(style)) kept = true;
+    }
+    const inside = (u) => u.r > area[0] - scrollX - 1 && u.l < area[0] - scrollX + area[2] + 1 && u.b > area[1] - scrollY - 1 && u.t < area[1] - scrollY + area[3] + 1;
+    const block = (el, ctx) => {
+      let seg = null;
+      const start = () => ({ runs: [], rects: [], ranges: [], parents: new Set(), lineHeights: [] });
+      const finish = () => {
+        const done = seg;
+        seg = null;
+        if (!done || !done.runs.some((run) => run.text && run.text.trim())) return;
+        if (boxes >= MAX_BOXES) return;
+        // The words as drawn: the spaces at the ends of the box and doubled between runs go.
+        const runs = [];
+        for (const run of done.runs) {
+          if (run.br) { runs.push(run); continue; }
+          let text = run.text;
+          const last = runs[runs.length - 1];
+          if ((!last || last.br || /[ \n]$/.test(last.text)) && run.space !== 'pre' && run.space !== 'pre-wrap' && run.space !== 'break-spaces') text = text.replace(/^ +/, '');
+          if (text) runs.push({ ...run, text });
+        }
+        while (runs.length && !runs[runs.length - 1].br && runs[runs.length - 1].text.trim() === '') runs.pop();
+        while (runs.length && runs[runs.length - 1].br) runs.pop();
+        if (runs.length && !runs[runs.length - 1].br) runs[runs.length - 1].text = runs[runs.length - 1].text.replace(/ +$/, '');
+        const words = runs.reduce((n, run) => n + (run.text ? run.text.length : 1), 0);
+        if (!words || chars + words > MAX_CHARS) return;
+        const u = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+        for (const rect of done.rects) {
+          u.l = Math.min(u.l, rect.left); u.t = Math.min(u.t, rect.top);
+          u.r = Math.max(u.r, rect.right); u.b = Math.max(u.b, rect.bottom);
+        }
+        if (!(u.r > u.l && u.b > u.t) || !inside(u)) return;
+        // Lines: the rects whose middles are within half a line of each other are one.
+        const middles = done.rects.map((rect) => [(rect.top + rect.bottom) / 2, rect.bottom - rect.top]).sort((a, b) => a[0] - b[0]);
+        const lines = [];
+        for (const [middle, height] of middles) {
+          const line = lines[lines.length - 1];
+          if (line && middle - line.middle < Math.max(line.height, height) / 2) { line.height = Math.max(line.height, height); continue; }
+          lines.push({ middle, height });
+        }
+        const style = getComputedStyle(el);
+        const box = el.getBoundingClientRect();
+        const scale = el.offsetWidth > 0 ? box.width / el.offsetWidth : 1;
+        const given = done.lineHeights.length ? Math.max(...done.lineHeights) * scale : 0;
+        const line = lines.length > 1 ? (lines[lines.length - 1].middle - lines[0].middle) / (lines.length - 1) : given;
+        let left = u.l, right = u.r, wrap = false;
+        if (lines.length > 1) {
+          wrap = true;
+          left = Math.min(u.l, box.left + (px(style.borderLeftWidth) + px(style.paddingLeft)) * scale);
+          right = Math.max(u.r, box.right - (px(style.borderRightWidth) + px(style.paddingRight)) * scale);
+        }
+        // The box holds whole lines: half the leading above the first glyphs and below the last.
+        const first = lines[0].height, lead = line > first ? (line - first) / 2 : 0;
+        const align = ({ center: 'ctr', right: 'r', end: 'r', justify: 'just', '-webkit-center': 'ctr', '-webkit-right': 'r' })[style.textAlign] || 'l';
+        for (const run of runs) { run.size *= scale; if (!run.br) run.spacing *= scale; }
+        out.push({ area: [left + scrollX, u.t - lead + scrollY, right - left, u.b - u.t + 2 * lead], align, wrap, line: line > 0 ? line : null, runs: runs.map(({ space, ...run }) => run) });
+        boxes += 1;
+        chars += words;
+        lifted.push(...done.ranges);
+        for (const parent of done.parents) marked.push(parent);
+      };
+      const text = (node, ctx) => {
+        if (ctx.kept) return;
+        const parent = node.parentElement;
+        const style = getComputedStyle(parent);
+        if (style.visibility !== 'visible') return;
+        const range = new Range();
+        range.selectNodeContents(node);
+        const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
+        if (!rects.length) return;
+        const fill = colorOf(style.webkitTextFillColor || style.color);
+        const alpha = fill.alpha * ctx.opacity;
+        if (alpha < 0.02) return;
+        const words = caseOf(collapsed(node.data, style.whiteSpace), style.textTransform);
+        if (!words) return;
+        if (!seg) seg = start();
+        const lineHeight = style.lineHeight === 'normal' ? 0 : px(style.lineHeight);
+        if (lineHeight) seg.lineHeights.push(lineHeight);
+        const lines = words.split('\n');
+        lines.forEach((piece, at) => {
+          if (at > 0) seg.runs.push({ br: true, size: px(style.fontSize) });
+          if (!piece) return;
+          seg.runs.push({
+            text: piece,
+            space: style.whiteSpace,
+            // A raised run is written at its line's size: PowerPoint makes it smaller itself.
+            size: ctx.shift ? ctx.shiftSize : px(style.fontSize),
+            bold: (parseInt(style.fontWeight, 10) || 400) >= 600,
+            italic: style.fontStyle !== 'normal',
+            underline: ctx.underline || style.textDecorationLine.includes('underline'),
+            strike: ctx.strike || style.textDecorationLine.includes('line-through'),
+            color: fill.hex,
+            alpha,
+            font: style.fontFamily,
+            spacing: style.letterSpacing === 'normal' ? 0 : px(style.letterSpacing),
+            shift: ctx.shift,
+          });
+        });
+        seg.rects.push(...rects);
+        seg.ranges.push(range);
+        seg.parents.add(parent);
+      };
+      const walk = (node, ctx) => {
+        for (const child of node.childNodes) {
+          if (boxes >= MAX_BOXES) return;
+          if (child.nodeType === 3) { text(child, ctx); continue; }
+          if (child.nodeType !== 1) continue;
+          const name = child.localName;
+          if (SKIPPED.has(name)) continue;
+          if (name === 'br') {
+            if (seg) seg.runs.push({ br: true, size: px(getComputedStyle(child).fontSize) });
+            continue;
+          }
+          const style = getComputedStyle(child);
+          if (style.display === 'none') continue;
+          const line = style.textDecorationLine || '';
+          const align = style.verticalAlign;
+          const inner = {
+            kept: ctx.kept || keeps(style),
+            opacity: ctx.opacity * px(style.opacity),
+            underline: ctx.underline || line.includes('underline'),
+            strike: ctx.strike || line.includes('line-through'),
+            shift: align === 'super' ? 30 : align === 'sub' ? -25 : ctx.shift,
+            shiftSize: align === 'super' || align === 'sub' ? px(getComputedStyle(node).fontSize) : ctx.shiftSize,
+          };
+          if (style.display === 'inline' || style.display === 'contents') { walk(child, inner); continue; }
+          finish();
+          block(child, { ...inner, underline: false, strike: false, shift: 0, shiftSize: 0 });
+        }
+      };
+      walk(el, ctx);
+      finish();
+    };
+    block(root, { kept, opacity, underline: false, strike: false, shift: 0, shiftSize: 0 });
+    return { area, boxes: out };
+  });
+  if (lifted.length) {
+    CSS.highlights.set('rag-lifted', new Highlight(...lifted));
+    for (const el of marked) el.setAttribute('data-rag-lifted', '');
+    const hide = new CSSStyleSheet();
+    hide.replaceSync('::highlight(rag-lifted) { color: transparent; -webkit-text-fill-color: transparent; text-decoration-color: transparent; text-shadow: none; } [data-rag-lifted] { text-shadow: none !important; -webkit-text-stroke-width: 0 !important; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, hide];
+  }
+  return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(sheets))));
+}"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3500,7 +3500,7 @@
             "failed": "Could not export: {{error}}",
             "pdf": "PDF (paged as printed)",
             "png": "PNG (one per sheet; a zip for more than one)",
-            "pptx": "PowerPoint (one slide per sheet, as pictures: its look is kept, its text cannot be edited)",
+            "pptx": "PowerPoint (one slide per sheet: its text in text boxes you can edit, its pictures, shapes and backgrounds as an image)",
             "docx": "Word (its text can be edited; its layout is Word's reading)"
         }
     }

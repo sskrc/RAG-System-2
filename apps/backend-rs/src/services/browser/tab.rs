@@ -26,13 +26,51 @@ const FULL_PAGE_HEIGHT: f64 = 8000.0;
 const RECORDED: usize = 200;
 
 /// The page's size when no one is watching it yet.
-/// A sheet of a page drawn for its export (`Tab::sheets`).
+/// A sheet of a page drawn for its export (`Tab::sheets`, `Tab::lift_words`).
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct Sheet {
     /// `[x, y, width, height]` in the document's CSS pixels.
     pub area: [f64; 4],
-    /// What it says.
-    pub words: String,
+    /// Its words lifted out as text boxes (`Tab::lift_words`; none from `Tab::sheets`).
+    #[serde(default)]
+    pub boxes: Vec<TextBox>,
+}
+
+/// A block's words on a sheet, lifted out of the page (`scripts::LIFT_WORDS`).
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct TextBox {
+    /// `[x, y, width, height]` in the document's CSS pixels: whole lines, their leading too.
+    pub area: [f64; 4],
+    /// `l`, `ctr`, `r` or `just`.
+    pub align: String,
+    /// Whether the words ran over more than one line (and wrap at the box's width).
+    pub wrap: bool,
+    /// The pitch of its lines, CSS pixels, where known.
+    pub line: Option<f64>,
+    pub runs: Vec<TextRun>,
+}
+
+/// A run of words in one style, or a line break (`br`).
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct TextRun {
+    pub text: String,
+    pub br: bool,
+    /// CSS pixels.
+    pub size: f64,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    /// `rrggbb`.
+    pub color: String,
+    pub alpha: f64,
+    /// The CSS `font-family` list.
+    pub font: String,
+    /// Letter spacing, CSS pixels.
+    pub spacing: f64,
+    /// Raised (`30`, superscript) or lowered (`-25`), in percent of the size.
+    pub shift: i32,
 }
 
 pub const DEFAULT_VIEWPORT: Viewport = Viewport { width: 1280, height: 800, dpr: 1.0, mobile: false };
@@ -1180,20 +1218,32 @@ impl Tab {
     }
 
     /// The sheets of the page (`[data-design-page]`), where each is in the document's CSS
-    /// pixels and the words on it; the whole page as one when it has none.
+    /// pixels; the whole page as one when it has none.
     pub async fn sheets(&self) -> Result<Vec<Sheet>, TabError> {
         let _turn = self.turns.lock().await;
         self.check()?;
         let found = self
             .evaluate(
-                "() => { const of = (e) => { const r = e.getBoundingClientRect(); return {area: [r.left + scrollX, r.top + scrollY, r.width, r.height], words: (e.innerText || '').slice(0, 4000)}; }; \
+                "() => { const of = (e) => { const r = e.getBoundingClientRect(); return {area: [r.left + scrollX, r.top + scrollY, r.width, r.height]}; }; \
                  const sheets = [...document.querySelectorAll('[data-design-page]')].map(of).filter((s) => s.area[2] > 0 && s.area[3] > 0); \
                  if (sheets.length) return sheets; const d = document.documentElement; \
-                 return [{area: [0, 0, Math.max(d.scrollWidth, innerWidth), Math.max(d.scrollHeight, document.body ? document.body.scrollHeight : 0, 1)], words: (document.body ? document.body.innerText : '').slice(0, 4000)}]; }",
+                 return [{area: [0, 0, Math.max(d.scrollWidth, innerWidth), Math.max(d.scrollHeight, document.body ? document.body.scrollHeight : 0, 1)]}]; }",
                 &Value::Null,
             )
             .await?;
         let sheets: Vec<Sheet> = serde_json::from_value(found).map_err(|_| TabError::Refused("the sheets could not be found".to_string()))?;
+        Ok(sheets.into_iter().filter(|sheet| sheet.area.iter().all(|value| value.is_finite()) && sheet.area[2] >= 1.0 && sheet.area[3] >= 1.0).collect())
+    }
+
+    /// The sheets of the page as [`Tab::sheets`] finds them, each with its words lifted out
+    /// as text boxes (at most `max_boxes` and `max_chars` in all), and those words then
+    /// hidden in the page: the pictures taken after are the sheets without them
+    /// (design-export-editable-pptx-2026-11-30.md).
+    pub async fn lift_words(&self, max_boxes: usize, max_chars: usize) -> Result<Vec<Sheet>, TabError> {
+        let _turn = self.turns.lock().await;
+        self.check()?;
+        let found = self.evaluate(scripts::LIFT_WORDS, &json!({"maxBoxes": max_boxes, "maxChars": max_chars})).await?;
+        let sheets: Vec<Sheet> = serde_json::from_value(found).map_err(|error| TabError::Refused(format!("the words could not be lifted: {error}")))?;
         Ok(sheets.into_iter().filter(|sheet| sheet.area.iter().all(|value| value.is_finite()) && sheet.area[2] >= 1.0 && sheet.area[3] >= 1.0).collect())
     }
 

@@ -11,11 +11,15 @@
 //!   `@media print` rules).
 //! - **PNG**: a picture of each sheet (`[data-design-page]`; the whole page
 //!   when it has none), in a zip when there are more than one.
-//! - **PPTX**: the pictures of the sheets, one slide each, the slide the
-//!   first sheet's shape. Its look is the design's, and its words cannot be
-//!   edited (on 2026-11-23 the design was not made into PowerPoint's shapes,
-//!   which do not keep its layout); each picture's alternative text is the
-//!   words on its sheet.
+//! - **PPTX**: a slide for each sheet, the slide the first sheet's shape, its
+//!   words in text boxes that can be edited, over a picture of the sheet without
+//!   them (design-export-editable-pptx-2026-11-30.md). The page lifts each block's
+//!   words out (its place, alignment, lines and the style of each run) and hides
+//!   them before the picture is taken, so each word is in a box or in the
+//!   picture, never both. Words a box cannot draw as they are (turned, in an
+//!   SVG, a background in their shape) stay in the picture, as do the layout,
+//!   the pictures and the shapes: the design is not made into PowerPoint's
+//!   shapes, which do not keep its layout (decided 2026-11-23).
 //! - **DOCX**: the design opened by LibreOffice Writer as HTML, as a converter
 //!   (`soffice`): its words can be edited, and its layout is Writer's reading of it.
 
@@ -38,6 +42,9 @@ const PICTURE_SCALE: f64 = 2.0;
 const MAX_PICTURE_SIDE: f64 = 8000.0;
 /// The most sheets one export draws.
 const MAX_SHEETS: usize = 60;
+/// The most text boxes, and words in them, a PPTX's sheets are given in all.
+const MAX_BOXES: usize = 3000;
+const MAX_LIFTED_CHARS: usize = 200_000;
 /// How long LibreOffice may take to write a DOCX.
 const DOCX_LIMIT: Duration = Duration::from_secs(120);
 const DOCX_MAX_BYTES: u64 = 256 * 1024 * 1024;
@@ -87,7 +94,9 @@ pub(crate) async fn export_design(app: &crate::services::context::AppContext, ui
         let bytes = tab.pdf().await.map_err(|error| error.to_string())?;
         return Ok(Exported { bytes, mime: "application/pdf", extension: "pdf" });
     }
-    let sheets = tab.sheets().await.map_err(|error| error.to_string())?;
+    // A PPTX's words are lifted out of the page first, so its pictures are taken without them.
+    let sheets = if format == ExportFormat::Pptx { tab.lift_words(MAX_BOXES, MAX_LIFTED_CHARS).await } else { tab.sheets().await };
+    let sheets = sheets.map_err(|error| error.to_string())?;
     if sheets.is_empty() {
         return Err("描くものがありません".to_string());
     }
@@ -160,8 +169,8 @@ const EMU_PER_PX: f64 = 9525.0;
 const SLIDE_WIDTH_EMU: i64 = 12_192_000;
 
 /// A PPTX of `pictures` (PNGs), one slide each, the slide the shape of the
-/// first sheet, each picture fitted in its slide and centered; its
-/// alternative text is the words on its sheet.
+/// first sheet, each picture fitted in its slide and centered, and the sheet's
+/// text boxes over it, placed and sized by the same fit.
 pub(crate) fn pptx_of(sheets: &[Sheet], pictures: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     let first = sheets.first().ok_or("描くものがありません")?;
     let (cx, cy) = slide_size(first.area[2], first.area[3]);
@@ -184,8 +193,7 @@ pub(crate) fn pptx_of(sheets: &[Sheet], pictures: &[Vec<u8>]) -> Result<Vec<u8>,
     put("ppt/theme/theme1.xml", THEME.as_bytes(), deflated)?;
     for (at, (sheet, png)) in sheets.iter().zip(pictures).enumerate() {
         let n = at + 1;
-        let (x, y, width, height) = fitted(sheet.area[2], sheet.area[3], cx, cy);
-        put(&format!("ppt/slides/slide{n}.xml"), slide(n, &sheet.words, x, y, width, height).as_bytes(), deflated)?;
+        put(&format!("ppt/slides/slide{n}.xml"), slide(n, sheet, cx, cy).as_bytes(), deflated)?;
         put(&format!("ppt/slides/_rels/slide{n}.xml.rels"), slide_rels(n).as_bytes(), deflated)?;
         put(&format!("ppt/media/image{n}.png"), png, stored)?;
     }
@@ -279,12 +287,134 @@ const THEME: &str = concat!(
     r#"</a:themeElements></a:theme>"#
 );
 
-fn slide(n: usize, words: &str, x: i64, y: i64, width: i64, height: i64) -> String {
-    let words: String = words.chars().take(2000).collect();
-    let words = crate::common::xml_text::escape(words.trim());
+/// A slide: the sheet's picture fitted in it, its text boxes over the picture.
+fn slide(n: usize, sheet: &Sheet, cx: i64, cy: i64) -> String {
+    let (x, y, width, height) = fitted(sheet.area[2], sheet.area[3], cx, cy);
+    // EMU to a CSS pixel of the sheet, as the picture is fitted.
+    let emu = width as f64 / sheet.area[2].max(1.0);
+    let place = Placement { x0: x as f64 - sheet.area[0] * emu, y0: y as f64 - sheet.area[1] * emu, emu };
+    let boxes: String = sheet.boxes.iter().enumerate().filter_map(|(at, text)| text_box(at + 3, text, &place)).collect();
     format!(
-        r#"{XML_HEAD}<p:sld {NS}><p:cSld><p:spTree>{EMPTY_TREE}<p:pic><p:nvPicPr><p:cNvPr id="2" name="Page {n}" descr="{words}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{width}" cy="{height}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"#
+        r#"{XML_HEAD}<p:sld {NS}><p:cSld><p:spTree>{EMPTY_TREE}<p:pic><p:nvPicPr><p:cNvPr id="2" name="Page {n}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{width}" cy="{height}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>{boxes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"#
     )
+}
+
+/// Where a sheet's CSS pixels land on its slide: `x0 + x * emu`.
+struct Placement {
+    x0: f64,
+    y0: f64,
+    /// EMU to a CSS pixel.
+    emu: f64,
+}
+
+/// The most runs one box is written with, and characters one run.
+const MAX_RUNS: usize = 400;
+const MAX_RUN_CHARS: usize = 20_000;
+
+/// A text box (`p:sp`, shape `id`) of `text`, or none when it is not one that can be drawn.
+fn text_box(id: usize, text: &crate::services::browser::tab::TextBox, place: &Placement) -> Option<String> {
+    let [x, y, w, h] = text.area;
+    if ![x, y, w, h].iter().all(|value| value.is_finite()) || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let off_x = (place.x0 + x * place.emu).round() as i64;
+    let off_y = (place.y0 + y * place.emu).round() as i64;
+    let (cx, cy) = (((w * place.emu).round() as i64).max(1), ((h * place.emu).round() as i64).max(1));
+    // A CSS pixel at the slide's scale, in hundredths of a point (a pixel is 3/4 of a point at 1:1).
+    let hundredths = |px: f64| px * place.emu / EMU_PER_PX * 75.0;
+    let align = match text.align.as_str() {
+        "ctr" => "ctr",
+        "r" => "r",
+        "just" => "just",
+        _ => "l",
+    };
+    let spacing = text.line.filter(|line| line.is_finite() && *line > 0.0).map(|line| format!(r#"<a:lnSpc><a:spcPts val="{}"/></a:lnSpc>"#, (hundredths(line).round() as i64).clamp(0, 158_400))).unwrap_or_default();
+    let mut runs = String::new();
+    let mut last_size = None;
+    for run in text.runs.iter().take(MAX_RUNS) {
+        let properties = run_properties(run, &hundredths);
+        last_size = Some(size_of(run, &hundredths));
+        if run.br {
+            runs.push_str(&format!("<a:br>{properties}</a:br>"));
+            continue;
+        }
+        let words: String = run.text.chars().take(MAX_RUN_CHARS).collect();
+        if words.is_empty() {
+            continue;
+        }
+        runs.push_str(&format!("<a:r>{properties}<a:t>{}</a:t></a:r>", crate::common::xml_text::escape(&words)));
+    }
+    if runs.is_empty() {
+        return None;
+    }
+    let end = last_size.map(|size| format!(r#" sz="{size}""#)).unwrap_or_default();
+    let wrap = if text.wrap { "square" } else { "none" };
+    Some(format!(
+        r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="Text {id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{off_x}" y="{off_y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="{wrap}" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="t"><a:spAutoFit/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="{align}">{spacing}<a:buNone/></a:pPr>{runs}<a:endParaRPr lang="ja-JP" altLang="en-US"{end} dirty="0"/></a:p></p:txBody></p:sp>"#
+    ))
+}
+
+/// A run's size in hundredths of a point, within PowerPoint's (1 to 4000 points).
+fn size_of(run: &crate::services::browser::tab::TextRun, hundredths: &dyn Fn(f64) -> f64) -> i64 {
+    let size = if run.size.is_finite() && run.size > 0.0 { run.size } else { 16.0 };
+    (hundredths(size).round() as i64).clamp(100, 400_000)
+}
+
+/// A run's `a:rPr`: its size, weight, slant, lines, spacing and raise, then its colour and font.
+fn run_properties(run: &crate::services::browser::tab::TextRun, hundredths: &dyn Fn(f64) -> f64) -> String {
+    let mut attributes = format!(r#" lang="ja-JP" altLang="en-US" sz="{}""#, size_of(run, hundredths));
+    if run.bold {
+        attributes.push_str(r#" b="1""#);
+    }
+    if run.italic {
+        attributes.push_str(r#" i="1""#);
+    }
+    if run.underline {
+        attributes.push_str(r#" u="sng""#);
+    }
+    if run.strike {
+        attributes.push_str(r#" strike="sngStrike""#);
+    }
+    if run.spacing.is_finite() && run.spacing != 0.0 {
+        attributes.push_str(&format!(r#" spc="{}""#, (hundredths(run.spacing).round() as i64).clamp(-400_000, 400_000)));
+    }
+    if run.shift != 0 {
+        attributes.push_str(&format!(r#" baseline="{}""#, i64::from(run.shift.clamp(-100, 100)) * 1000));
+    }
+    let color = if run.color.len() == 6 && run.color.bytes().all(|byte| byte.is_ascii_hexdigit()) { run.color.to_ascii_uppercase() } else { "000000".to_string() };
+    let alpha = if run.alpha.is_finite() && run.alpha < 0.995 { format!(r#"<a:alpha val="{}"/>"#, (run.alpha.max(0.0) * 100_000.0).round() as i64) } else { String::new() };
+    let font = typeface(&run.font).map(|name| {
+        let name = crate::common::xml_text::escape(&name);
+        format!(r#"<a:latin typeface="{name}"/><a:ea typeface="{name}"/><a:cs typeface="{name}"/>"#)
+    });
+    format!(r#"<a:rPr{attributes} dirty="0"><a:solidFill><a:srgbClr val="{color}">{alpha}</a:srgbClr></a:solidFill>{}</a:rPr>"#, font.unwrap_or_default())
+}
+
+/// Fonts that come with Windows or Office, where PowerPoint is opened.
+const OFFICE_FONTS: &[&str] = &[
+    "Yu Gothic UI", "Yu Gothic", "游ゴシック", "Meiryo", "Meiryo UI", "メイリオ", "MS PGothic", "MS Gothic", "BIZ UDPGothic", "BIZ UDGothic",
+    "Yu Mincho", "游明朝", "MS PMincho", "MS Mincho", "BIZ UDPMincho", "BIZ UDMincho", "Arial", "Calibri", "Cambria", "Segoe UI", "Aptos",
+    "Times New Roman", "Georgia", "Verdana", "Tahoma", "Trebuchet MS", "Century Gothic", "Consolas", "Courier New",
+];
+
+/// The font a run is written in, of its CSS list: the first that comes with Windows
+/// or Office; else what the list's kind is there (a gothic, a mincho, a fixed width);
+/// else the first it names. None for an empty list (the theme's).
+fn typeface(css: &str) -> Option<String> {
+    let names: Vec<String> = css.split(',').map(|name| name.trim().trim_matches(|c| c == '"' || c == '\'').trim().to_string()).filter(|name| !name.is_empty() && name.len() <= 64).collect();
+    if let Some(name) = names.iter().find(|name| OFFICE_FONTS.iter().any(|office| office.eq_ignore_ascii_case(name))) {
+        return Some(name.clone());
+    }
+    let generic = |name: &str| match name.to_ascii_lowercase().as_str() {
+        "serif" | "ui-serif" => Some("Yu Mincho"),
+        "monospace" | "ui-monospace" => Some("Consolas"),
+        "sans-serif" | "ui-sans-serif" | "system-ui" | "-apple-system" | "blinkmacsystemfont" | "cursive" | "fantasy" | "ui-rounded" => Some("Yu Gothic"),
+        _ => None,
+    };
+    if let Some(kind) = names.iter().find_map(|name| generic(name)) {
+        return Some(kind.to_string());
+    }
+    names.into_iter().next()
 }
 
 fn slide_rels(n: usize) -> String {
@@ -297,8 +427,15 @@ fn slide_rels(n: usize) -> String {
 mod tests {
     use super::*;
 
+    use crate::services::browser::tab::{TextBox, TextRun};
+
+    fn run(text: &str, size: f64) -> TextRun {
+        TextRun { text: text.to_string(), size, color: "1f2937".to_string(), alpha: 1.0, font: "\"Hiragino Sans\", \"Noto Sans JP\", \"Yu Gothic UI\", sans-serif".to_string(), ..TextRun::default() }
+    }
+
     fn sheet(width: f64, height: f64, words: &str) -> Sheet {
-        Sheet { area: [0.0, 0.0, width, height], words: words.to_string() }
+        let boxes = vec![TextBox { area: [100.0, 50.0, 400.0, 60.0], align: "ctr".to_string(), wrap: false, line: Some(40.0), runs: vec![run(words, 32.0)] }];
+        Sheet { area: [0.0, 0.0, width, height], boxes }
     }
 
     /// A slide is the first sheet's shape at PowerPoint's width (a tall one at
@@ -315,8 +452,8 @@ mod tests {
     }
 
     /// The PPTX is a package of the parts PowerPoint reads, a slide for each
-    /// picture with the picture in its media, and the words of each sheet in its
-    /// picture's alternative text, written as XML.
+    /// picture with the picture in its media, and the words of each sheet in
+    /// text boxes over it, written as XML.
     #[test]
     fn a_pptx_has_a_slide_for_each_picture_and_its_words() {
         let sheets = [sheet(1920.0, 1080.0, "表紙 <A&B> \"引用\""), sheet(1920.0, 1080.0, "二枚目")];
@@ -346,10 +483,48 @@ mod tests {
         assert!(presentation.contains(r#"<p:sldSz cx="12192000" cy="6858000"/>"#), "{presentation}");
         assert_eq!(presentation.matches("<p:sldId ").count(), 2);
         let first = read(&mut archive, "ppt/slides/slide1.xml");
-        assert!(first.contains(r#"descr="表紙 &lt;A&amp;B&gt; &quot;引用&quot;""#), "{first}");
+        assert!(first.contains("<a:t>表紙 &lt;A&amp;B&gt; &quot;引用&quot;</a:t>"), "{first}");
+        assert!(first.find("<p:pic>").unwrap() < first.find("<p:sp>").unwrap(), "the words are over the picture");
+        assert!(first.contains(r#"<p:cNvSpPr txBox="1"/>"#) && first.contains(r#"<a:pPr algn="ctr">"#), "{first}");
         let mut media = Vec::new();
         std::io::Read::read_to_end(&mut archive.by_name("ppt/media/image2.png").unwrap(), &mut media).unwrap();
         assert_eq!(media, b"\x89PNG two");
+    }
+
+    /// A box is placed and its words sized by the sheet's fit in its slide: a
+    /// 1920-pixel sheet is 2/3 of a 1280-pixel one, a pixel 3/4 of a point.
+    #[test]
+    fn a_box_is_placed_and_sized_by_the_sheets_fit() {
+        let place = Placement { x0: 0.0, y0: 0.0, emu: 12_192_000.0 / 1920.0 };
+        let mut text = sheet(1920.0, 1080.0, "x").boxes.remove(0);
+        text.runs.push(TextRun { br: true, size: 32.0, ..TextRun::default() });
+        text.runs.push(TextRun { bold: true, underline: true, alpha: 0.5, spacing: 2.0, shift: 30, color: "zz<>".to_string(), ..run("y", 48.0) });
+        let shape = text_box(7, &text, &place).unwrap();
+        // 100 px at 6350 EMU a pixel; 32 px is 16 pt at 2/3 (24 pt × 2/3).
+        assert!(shape.contains(r#"<a:off x="635000" y="317500"/>"#), "{shape}");
+        assert!(shape.contains(r#"sz="1600""#) && shape.contains(r#"sz="2400""#), "{shape}");
+        assert!(shape.contains(r#"<a:spcPts val="2000"/>"#), "40 px a line: {shape}");
+        assert!(shape.contains(r#"<p:cNvPr id="7""#) && shape.contains(r#"wrap="none""#), "{shape}");
+        assert!(shape.contains(r#" b="1" u="sng" spc="100" baseline="30000""#), "{shape}");
+        assert!(shape.contains(r#"<a:srgbClr val="000000"><a:alpha val="50000"/></a:srgbClr>"#), "a colour not hex is black: {shape}");
+        assert!(shape.contains("<a:br><a:rPr"), "{shape}");
+        assert!(shape.contains(r#"<a:latin typeface="Yu Gothic UI"/>"#), "{shape}");
+        let empty = TextBox { runs: vec![], ..text.clone() };
+        assert!(text_box(8, &empty, &place).is_none());
+        let broken = TextBox { area: [f64::NAN, 0.0, 1.0, 1.0], ..text };
+        assert!(text_box(9, &broken, &place).is_none());
+    }
+
+    /// A run's font: the first of its list that Windows or Office has, else its kind's there,
+    /// else the first named.
+    #[test]
+    fn a_runs_font_is_one_powerpoint_has() {
+        assert_eq!(typeface(r#""Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif"#).as_deref(), Some("Yu Gothic UI"));
+        assert_eq!(typeface(r#""Hiragino Mincho ProN", "Noto Serif JP", serif"#).as_deref(), Some("Yu Mincho"));
+        assert_eq!(typeface("ui-monospace, monospace").as_deref(), Some("Consolas"));
+        assert_eq!(typeface("'Inter', Arial").as_deref(), Some("Arial"));
+        assert_eq!(typeface("\"My Brand\"").as_deref(), Some("My Brand"));
+        assert_eq!(typeface(""), None);
     }
 
     /// A Word file is made of a design's HTML by LibreOffice, where the machine has it.
