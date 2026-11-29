@@ -140,7 +140,7 @@ pub fn unique_name(name: &str, taken: &[SandboxInput]) -> String {
 
 /// What the model reads back. The exit status comes first because that is
 /// what decides whether it should try again.
-pub fn model_report(run: &SandboxRun, input_notes: &[String], figures_shown: bool) -> String {
+pub fn model_report(run: &SandboxRun, input_notes: &[String], figures_shown: bool, files_kept: bool) -> String {
     let mut lines = Vec::new();
     if run.timed_out {
         lines.push("結果: 時間切れで打ち切りました。処理を軽くするか、対象を絞ってください。".to_string());
@@ -176,10 +176,14 @@ pub fn model_report(run: &SandboxRun, input_notes: &[String], figures_shown: boo
         // Only claim the user can see them when they were actually filed.
         // Telling the model a picture is on screen when it is not makes it
         // answer "as you can see in the chart above" about nothing.
-        let shown = if figures_shown {
-            " (画像はそのままユーザーの画面に出ています)"
-        } else {
-            ""
+        // A file that is not a picture (a deck, a sheet, a PDF) is the
+        // conversation's too: a model that does not know it hands it again
+        // with present_files, by a path no folder has
+        // (chat-attachments-documents-office-2026-11-29.md B4).
+        let shown = match (figures_shown, files_kept) {
+            (true, _) => " (画像はそのままユーザーの画面に出ています。ほかのファイルも会話のファイルとして画面に出ます。present_files は要りません)",
+            (false, true) => " (会話のファイルとして利用者の画面に出ます。present_files は要りません)",
+            (false, false) => "",
         };
         lines.push(format!("作業ディレクトリに残ったファイル: {names}{shown}"));
     }
@@ -411,7 +415,7 @@ pub async fn run_code_impl(
         &call.name,
         &call.id,
         step,
-        model_report(&run, &input_notes, !figures.is_empty()),
+        model_report(&run, &input_notes, !figures.is_empty(), !stored.is_empty()),
     );
     result.summary = Some(if run.timed_out {
         "時間切れ".to_string()
