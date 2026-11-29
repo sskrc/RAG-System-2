@@ -218,3 +218,78 @@
   border: 1px solid var(--chat-x-border-color);
   font-weight: var(--chat-x-weight-medium);
 }
+
+/* The record (browser-tools-more-2026-11-29.md L11): every browser step of the conversation,
+   newest last; a step shows its screen. */
+.record {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: var(--chat-x-space-2);
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-1);
+  background: var(--chat-x-bg-elevated);
+}
+
+.panelCompact .record {
+  flex: none;
+  max-height: min(45vh, 420px);
+}
+
+.recordStep {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-3);
+  width: 100%;
+  min-width: 0;
+  padding: var(--chat-x-space-2);
+  border-radius: var(--chat-x-radius-1);
+  text-align: left;
+  color: var(--chat-x-text-primary);
+}
+
+.recordStep[aria-current='step'] {
+  background: var(--chat-x-accent-soft);
+}
+
+.recordNumber {
+  flex-shrink: 0;
+  min-width: 1.5em;
+  text-align: right;
+  font-size: var(--chat-x-text-1);
+  color: var(--chat-x-text-muted);
+}
+
+.recordShot {
+  flex-shrink: 0;
+  width: 64px;
+  height: 40px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: var(--chat-x-radius-1);
+  border: 1px solid var(--chat-x-border-color);
+}
+
+.recordWords {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--chat-x-space-1);
+}
+
+.recordTool {
+  font-size: var(--chat-x-text-2);
+}
+
+.recordDetail {
+  font-size: var(--chat-x-text-1);
+  color: var(--chat-x-text-secondary);
+}
+
+.recordUrl {
+  font-size: var(--chat-x-text-1);
+  color: var(--chat-x-text-muted);
+}

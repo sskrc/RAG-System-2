@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight, ExternalLink, Globe, MonitorPlay, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Globe, ListOrdered, MonitorPlay, X } from 'lucide-react';
 import type { BrowserHandoff, BrowserScreenEntry } from './browserScreens';
 import { useAttachmentUrls } from './attachmentUrls';
 import { safeLink } from './safeLink';
@@ -28,6 +28,11 @@ interface BrowserPanelProps {
     liveStartUrl?: string | null;
     /** A hand-off the model asked of the user: its words, and the card's two answers. */
     handoff?: (BrowserHandoff & { onDone: () => void; onCancel: () => void }) | null;
+    /**
+     * A step chosen in the record: its screen shown (out of the live page). Without it the record
+     * only selects among the screens.
+     */
+    onShowStep?: (index: number) => void;
     /** A spot marked on the live page: the frame with its box, and the page's address. */
     onMark?: (picture: File, url: string) => void;
 }
@@ -52,9 +57,12 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
     liveStartUrl = null,
     handoff = null,
     onMark,
+    onShowStep,
 }) => {
     const { t } = useTranslation();
     const { attachmentUrl } = useAttachmentUrls();
+    // The record (browser-tools-more-2026-11-29.md L11): the conversation's browser steps in a list.
+    const [recordOpen, setRecordOpen] = useState(false);
     if (!liveSocketUrl && screens.length === 0) return null;
 
     const activeIndex = selectedIndex === null
@@ -130,6 +138,18 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                             </button>
                         </div>
                     )}
+                    {screens.length > 0 && (
+                        <button
+                            type="button"
+                            className={`${controls.plainButton} ${styles.iconButton} ${chatHover.browserIcon}`}
+                            onClick={() => setRecordOpen((open) => !open)}
+                            aria-pressed={recordOpen}
+                            aria-label={t('chat.browserPanel.record')}
+                            title={t('chat.browserPanel.record')}
+                        >
+                            <ListOrdered size={iconSize} />
+                        </button>
+                    )}
                     {compact && external}
                     {!liveSocketUrl && onGoLive && (
                         <button
@@ -175,7 +195,32 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                     </div>
                 </div>
             )}
-            {liveSocketUrl ? (
+            {recordOpen && screens.length > 0 ? (
+                <ol className={styles.record} aria-label={t('chat.browserPanel.record')}>
+                    {screens.map((screen, index) => (
+                        <li key={screen.key}>
+                            <button
+                                type="button"
+                                className={`${controls.plainButton} ${styles.recordStep}`}
+                                aria-current={!liveSocketUrl && index === activeIndex ? 'step' : undefined}
+                                onClick={() => {
+                                    setRecordOpen(false);
+                                    if (onShowStep) onShowStep(index);
+                                    else onSelectIndex(index >= screens.length - 1 ? null : index);
+                                }}
+                            >
+                                <span className={styles.recordNumber}>{index + 1}</span>
+                                {screen.screenshot_id && <img className={styles.recordShot} src={attachmentUrl(screen.screenshot_id)} alt="" loading="lazy" />}
+                                <span className={styles.recordWords}>
+                                    <span className={`${styles.recordTool} ui-text-ellipsis`}>{t(`chat.tools.${screen.tool}`, { defaultValue: screen.tool })}</span>
+                                    {screen.detail && <span className={`${styles.recordDetail} ui-text-ellipsis`}>{screen.detail}</span>}
+                                    {(screen.title || screen.url) && <span className={`${styles.recordUrl} ui-text-ellipsis`}>{screen.title || screen.url}</span>}
+                                </span>
+                            </button>
+                        </li>
+                    ))}
+                </ol>
+            ) : liveSocketUrl ? (
                 <BrowserLive socketUrl={liveSocketUrl} compact={compact} startUrl={liveStartUrl} onMark={onMark} />
             ) : (
                 <div className={styles.viewportWrap}>

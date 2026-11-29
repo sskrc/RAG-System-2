@@ -538,6 +538,7 @@
             "nextStep": "次の画面",
             "openExternal": "新しいタブで開く",
             "close": "ブラウザ画面を閉じる",
+            "record": "記録",
             "goLive": "ライブで見る (操作もできます)",
             "openInPanel": "ブラウザ欄で開く",
             "handoff": "ブラウザで操作してください。",

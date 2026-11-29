@@ -233,6 +233,11 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const handoffShown = handoff
         ? { ...handoff, onDone: () => void approvals.execute(handoff.operation), onCancel: () => approvals.reject(handoff.operation) }
         : null;
+    // A step chosen in the panel's record: its screen, out of the live page.
+    const showBrowserStep = (index: number) => {
+        setBrowserLive(false);
+        setSelectedBrowserStep(index >= browserScreens.length - 1 ? null : index);
+    };
     // A spot marked on the live page: the picture in the tray, and a line that says what it is (L10).
     const markInComposer = (picture: File, url: string) => {
         void composer.attachFiles([picture]);
@@ -573,6 +578,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                     liveStartUrl={browserStartUrl}
                                     handoff={handoffShown}
                                     onMark={markInComposer}
+                                    onShowStep={showBrowserStep}
                                     compact
                                 />
                             )}
@@ -658,6 +664,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                 liveStartUrl={browserStartUrl}
                                 handoff={handoffShown}
                                 onMark={markInComposer}
+                                onShowStep={showBrowserStep}
                             />
                         )}
                         </div>

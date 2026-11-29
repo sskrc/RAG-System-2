@@ -538,6 +538,7 @@
             "nextStep": "Next step",
             "openExternal": "Open in new tab",
             "close": "Close browser screen",
+            "record": "Steps",
             "goLive": "Watch live (and take over)",
             "openInPanel": "Open in the browser panel",
             "handoff": "Please do this in the browser.",

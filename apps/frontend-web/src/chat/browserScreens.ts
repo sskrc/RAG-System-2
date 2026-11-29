@@ -6,6 +6,8 @@ export interface BrowserScreenEntry {
     url?: string;
     title?: string;
     screenshot_id?: string;
+    /** What the call was asked (the trace's words for its arguments), for the panel's record. */
+    detail?: string;
 }
 
 const nonEmptyStr = (value: unknown): string | undefined =>
@@ -47,6 +49,7 @@ const pushTraceScreens = (
         url: screen.url,
         title: screen.title,
         screenshot_id: screen.screenshot_id,
+        detail: nonEmptyStr(trace.detail),
     });
 };
 

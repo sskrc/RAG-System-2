@@ -146,4 +146,40 @@ describe('BrowserScreenCard & BrowserPanel', () => {
         });
         expect(onClose).toHaveBeenCalledTimes(1);
     });
+
+    it('lists every browser step in the record, and a step chosen shows its screen', async () => {
+        const onShowStep = vi.fn();
+        const screens = [
+            { key: '0:0:c1', tool: 'browser_navigate', url: 'https://a.example', title: 'Page A', screenshot_id: 'f1', detail: 'https://a.example' },
+            { key: '0:1:c2', tool: 'browser_click', url: 'https://a.example', title: 'Page A', screenshot_id: 'f2', detail: 'e3' },
+            { key: '0:2:c3', tool: 'browser_type', url: 'https://b.example', title: 'Page B', screenshot_id: 'f3' },
+        ];
+        await act(async () => draw(
+            <BrowserPanel screens={screens} selectedIndex={null} onSelectIndex={() => {}} onClose={() => {}} loading={false} onShowStep={onShowStep} liveSocketUrl={null} />,
+        ));
+        const record = host.querySelector<HTMLButtonElement>('button[aria-label="chat.browserPanel.record"]')!;
+        await act(async () => {
+            record.click();
+        });
+        expect(record.getAttribute('aria-pressed')).toBe('true');
+        const steps = Array.from(host.querySelectorAll<HTMLButtonElement>('ol li button'));
+        expect(steps).toHaveLength(3);
+        expect(steps[1].textContent).toContain('browser_click');
+        expect(steps[1].textContent).toContain('e3');
+        expect(steps[2].getAttribute('aria-current'), 'the screen shown now').toBe('step');
+        expect(steps[0].querySelector('img')?.getAttribute('src')).toBe('/api/app/chat/attachments/f1');
+        await act(async () => {
+            steps[1].click();
+        });
+        expect(onShowStep).toHaveBeenCalledWith(1);
+        expect(host.querySelector('ol'), 'back to the screen').toBeNull();
+    });
+
+    it('carries what a step was asked into the record', () => {
+        const messages: Message[] = [
+            { role: 'assistant', content: '', toolTrace: [{ type: 'tool_result', tool: 'browser_click', call_id: 'c1', detail: 'e5', browser_screen: { url: 'https://a.test', screenshot_id: 'f1' } }] },
+        ];
+        expect(collectBrowserScreens(messages)[0].detail).toBe('e5');
+    });
 });
+
