@@ -16,6 +16,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, watch};
 
+/// The long side of a picture of the page (CSS pixels at most): what the model is shown of one
+/// as it is (`image_copy` keeps 1536), so a click by its pixels lands where it points.
+const SHOT_SIDE: f64 = 1536.0;
+/// The most of a page a picture of the whole of it holds (CSS pixels down).
+const FULL_PAGE_HEIGHT: f64 = 8000.0;
+
 /// How many of the console's messages and of the requests a page keeps.
 const RECORDED: usize = 200;
 
@@ -223,6 +229,9 @@ pub struct Tab {
     screencasting: AtomicBool,
     pending_ack: Mutex<Option<i64>>,
     last_frame: Mutex<Option<Bytes>>,
+    /// The scale of the last picture the model was shown (its pixels per page pixel) and the
+    /// layout it was taken in: what a click by that picture's pixels is taken back with.
+    shot_scale: Mutex<Option<(f64, Viewport)>>,
     /// What a native drag carried, while `drag` holds drags (`Input.dragIntercepted`).
     dragged: Mutex<Option<Value>>,
     /// The frames of the page (the main one and the ones in it): whose a download is.
@@ -262,6 +271,7 @@ impl Tab {
             screencasting: AtomicBool::new(false),
             pending_ack: Mutex::new(None),
             last_frame: Mutex::new(None),
+            shot_scale: Mutex::new(None),
             dragged: Mutex::new(None),
             frames: Mutex::new(std::collections::HashSet::new()),
             downloads: Mutex::new(Vec::new()),
@@ -1040,13 +1050,90 @@ impl Tab {
         Ok(moved)
     }
 
-    /// A picture of what the page shows now: a PNG and its size.
+    /// A picture of what the page shows now (not one to point on): a PNG and its size.
     pub async fn screenshot(&self) -> Result<(Vec<u8>, u32, u32), TabError> {
+        self.screenshot_of(false).await
+    }
+
+    /// A picture of what the page shows now, at the page's own (CSS) pixels held to
+    /// [`SHOT_SIDE`] on the long side: a PNG and its size. `for_model`: the picture the model
+    /// is shown, whose scale a click by its pixels is taken back with (L8).
+    pub async fn screenshot_of(&self, for_model: bool) -> Result<(Vec<u8>, u32, u32), TabError> {
         self.check()?;
-        let shot = self.call("Page.captureScreenshot", json!({"format": "png"})).await?;
-        let bytes = shot.get("data").and_then(Value::as_str).and_then(|data| BASE64.decode(data).ok()).ok_or_else(|| TabError::Refused("no picture".to_string()))?;
         let viewport = self.viewport();
-        Ok((bytes, (f64::from(viewport.width) * viewport.dpr) as u32, (f64::from(viewport.height) * viewport.dpr) as u32))
+        let fit = (SHOT_SIDE / f64::from(viewport.width.max(viewport.height))).min(1.0);
+        // A clip is the document's place, not the screen's: where the view is scrolled to, as
+        // much of the document as it holds (a phone's page without a viewport of its own is
+        // zoomed out), scaled to the screen's size.
+        let metrics = self.call("Page.getLayoutMetrics", json!({})).await?;
+        let at = |key: &str| metrics.pointer(&format!("/cssVisualViewport/{key}")).and_then(Value::as_f64).filter(|value| value.is_finite());
+        let (seen_width, seen_height) = (at("clientWidth").filter(|w| *w > 0.0).unwrap_or(f64::from(viewport.width)), at("clientHeight").filter(|h| *h > 0.0).unwrap_or(f64::from(viewport.height)));
+        let zoom = f64::from(viewport.width) / seen_width;
+        let shot = self
+            .call(
+                "Page.captureScreenshot",
+                json!({"format": "png", "clip": {"x": at("pageX").unwrap_or(0.0), "y": at("pageY").unwrap_or(0.0), "width": seen_width, "height": seen_height, "scale": fit * zoom / viewport.dpr}}),
+            )
+            .await?;
+        let bytes = shot.get("data").and_then(Value::as_str).and_then(|data| BASE64.decode(data).ok()).ok_or_else(|| TabError::Refused("no picture".to_string()))?;
+        let (width, height) = ((f64::from(viewport.width) * fit).round() as u32, (f64::from(viewport.height) * fit).round() as u32);
+        if for_model {
+            *self.shot_scale.lock() = Some((fit, viewport));
+        }
+        Ok((bytes, width, height))
+    }
+
+    /// The whole page, down to [`FULL_PAGE_HEIGHT`] CSS pixels, at most 1280 pixels wide. Not a
+    /// picture to click by: the last one to is forgotten.
+    pub async fn screenshot_full(&self) -> Result<(Vec<u8>, u32, u32), TabError> {
+        self.check()?;
+        let metrics = self.call("Page.getLayoutMetrics", json!({})).await?;
+        let viewport = self.viewport();
+        let content_height = metrics.pointer("/cssContentSize/height").and_then(Value::as_f64).unwrap_or(f64::from(viewport.height));
+        let height = content_height.min(FULL_PAGE_HEIGHT).max(1.0);
+        let width = f64::from(viewport.width);
+        let fit = (1280.0 / width).min(1.0);
+        let shot = self
+            .call(
+                "Page.captureScreenshot",
+                json!({"format": "png", "captureBeyondViewport": true, "clip": {"x": 0, "y": 0, "width": width, "height": height, "scale": fit / viewport.dpr}}),
+            )
+            .await?;
+        let bytes = shot.get("data").and_then(Value::as_str).and_then(|data| BASE64.decode(data).ok()).ok_or_else(|| TabError::Refused("no picture".to_string()))?;
+        *self.shot_scale.lock() = None;
+        Ok((bytes, (width * fit).round() as u32, (height * fit).round() as u32))
+    }
+
+    /// The page as a PDF (as printed, its backgrounds too).
+    pub async fn pdf(&self) -> Result<Vec<u8>, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        let printed = self.cdp.call_within(Some(&self.session), "Page.printToPDF", json!({"printBackground": true, "preferCSSPageSize": true}), Duration::from_secs(60)).await?;
+        printed.get("data").and_then(Value::as_str).and_then(|data| BASE64.decode(data).ok()).ok_or_else(|| TabError::Refused("no PDF".to_string()))
+    }
+
+    /// Clicks at a point of the last picture the model was shown (its pixels), taken back to
+    /// the page's by that picture's scale; refused when there is none, or the page was laid out
+    /// anew since.
+    pub async fn click_at(&self, x: f64, y: f64) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        let Some((fit, shown)) = *self.shot_scale.lock() else {
+            return Err(TabError::Refused("座標で押すには、先に browser_screenshot (表示範囲) を撮ってください".to_string()));
+        };
+        if shown != self.viewport() {
+            return Err(TabError::Refused("撮った後に画面の大きさが変わりました。browser_screenshot を撮り直してください".to_string()));
+        }
+        let (page_x, page_y) = (x / fit, y / fit);
+        if !(x.is_finite() && y.is_finite()) || page_x < 0.0 || page_y < 0.0 || page_x >= f64::from(shown.width) || page_y >= f64::from(shown.height) {
+            return Err(TabError::Refused(format!("座標が画像の外です (画像は {}x{})", (f64::from(shown.width) * fit).round(), (f64::from(shown.height) * fit).round())));
+        }
+        let (starts, loads) = (*self.starts.borrow(), *self.loads.borrow());
+        self.mouse_click(page_x, page_y).await?;
+        self.settle_after(starts, loads).await;
+        Ok(json!({"ok": true, "tag": "", "text": format!("({x}, {y})"), "page": self.fresh_page().await}))
     }
 
     /// Shows `html` (the conversation's) in the page with its network shut (K9): every

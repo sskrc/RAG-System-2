@@ -183,8 +183,9 @@
                 "browser_console": "ページのコンソールの出力を読みます。",
                 "browser_network": "ページの通信の一覧を読みます。",
                 "browser_evaluate": "ページで JavaScript を実行します。",
+                "browser_pdf": "ページを PDF にして会話のファイルに保存します。",
                 "browser_pdf": "ページを PDF にして会話に保存します。",
-                "browser_screenshot": "開いているページのスクリーンショットを撮影して確認します。",
+                "browser_screenshot": "開いているページ (またはページ全体) のスクリーンショットを撮影して確認します。",
                 "browser_preview_html": "生成した HTML を外部通信遮断済みのブラウザで描画し、レイアウト確認用スクリーンショットを返します。",
                 "design_create": "画面の試作・LP・スライドなどのデザインを作り、チャットの右側に出します。",
                 "design_update": "デザインを直して、新しい版として出し直します。"
@@ -341,6 +342,7 @@
             "browser_console": "ブラウザのコンソールを読む",
             "browser_network": "ブラウザの通信を読む",
             "browser_evaluate": "ブラウザで JavaScript を実行",
+            "browser_pdf": "ページを PDF に保存",
             "browser_pdf": "ブラウザのページを PDF に",
             "browser_screenshot": "スクリーンショット撮影",
             "browser_preview_html": "HTML レイアウト検証",

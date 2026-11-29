@@ -183,8 +183,9 @@
                 "browser_console": "Reads the page's console.",
                 "browser_network": "Reads the page's requests.",
                 "browser_evaluate": "Runs JavaScript in the page.",
+                "browser_pdf": "Saves the page as a PDF among the conversation's files.",
                 "browser_pdf": "Saves the page as a PDF.",
-                "browser_screenshot": "Captures a screenshot of the open browser page for visual inspection.",
+                "browser_screenshot": "Captures a screenshot of the open browser page (or the whole page) for visual inspection.",
                 "browser_preview_html": "Renders a generated HTML simulation in an isolated browser and returns a screenshot for layout checking.",
                 "design_create": "Makes a design (screen mock-up, landing page, slides…) and shows it on the right of the chat.",
                 "design_update": "Revises a design and shows it as a new version."
@@ -341,6 +342,7 @@
             "browser_console": "Read the browser console",
             "browser_network": "Read the browser requests",
             "browser_evaluate": "Run JavaScript in the browser",
+            "browser_pdf": "Save the page as a PDF",
             "browser_pdf": "Save the page as PDF",
             "browser_screenshot": "Take screenshot",
             "browser_preview_html": "Preview HTML layout",

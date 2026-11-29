@@ -64,4 +64,5 @@ export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {
     browser_network: { class: 'read', provider: 'builtin:web' },
     browser_evaluate: { class: 'http_request', provider: 'builtin:web' },
     browser_pdf: { class: 'read', provider: 'builtin:web' },
+    browser_pdf: { class: 'read', provider: 'builtin:web' },
 };

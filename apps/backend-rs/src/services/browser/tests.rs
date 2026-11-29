@@ -74,6 +74,13 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.t
 setTimeout(() => { const late = document.createElement('p'); late.id = 'late'; late.textContent = 'arrived late'; document.body.appendChild(late); }, 1200);
 </script>"#
                         .to_string()
+                } else if path.starts_with("/shots") {
+                    r#"<meta name="viewport" content="width=device-width"><title>shots</title><style>body{margin:0}</style>
+<div style="position:absolute;left:0;top:1900px;width:100%;height:300px;background:rgb(0,200,0)"></div>
+<button style="position:absolute;left:20px;top:1950px;width:100px;height:40px" onclick="document.title='clicked'">here</button>
+<button style="position:fixed;right:0;bottom:0;width:100px;height:100px" onclick="document.title='corner'">corner</button>
+<div style="height:3000px"></div>"#
+                        .to_string()
                 } else if path.starts_with("/width") {
                     "<meta name=\"viewport\" content=\"width=device-width\"><title>w</title><script>document.title = 'w' + innerWidth + (matchMedia('(pointer: coarse)').matches ? 'touch' : '')</script>".to_string()
                 } else {
@@ -350,6 +357,57 @@ async fn a_download_is_saved_where_it_can_be_taken() {
     assert!(place.exists());
     browsers.stop_all().await;
     assert!(!place.exists(), "the downloads' place goes with the browser");
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+/// L8 and L9: the picture the model is shown is the page's CSS pixels (held to 1536 on the long
+/// side) of what is in view, and a click by its pixels lands there; the whole page and a PDF.
+#[tokio::test(flavor = "multi_thread")]
+async fn pictures_points_on_them_the_whole_page_and_a_pdf() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.input(LiveInput::Viewport { width: 390, height: 700, dpr: 3.0, mobile: true }).await.unwrap();
+    tab.navigate(&format!("{base}/shots"), Duration::from_secs(20)).await.unwrap();
+    assert!(tab.click_at(10.0, 10.0).await.is_err(), "no picture to point on yet");
+    tab.evaluate_expression("scrollTo(0, 1900)").await.unwrap();
+    let (png, width, height) = tab.screenshot_of(true).await.unwrap();
+    assert_eq!((width, height), (390, 700), "CSS pixels, not the screen's three");
+    let picture = image::load_from_memory(&png).unwrap().to_rgb8();
+    assert_eq!(picture.dimensions(), (390, 700));
+    assert_eq!(picture.get_pixel(300, 200).0, [0, 200, 0], "what is in view, scrolled");
+    let clicked = tab.click_at(70.0, 70.0).await.unwrap();
+    assert_eq!(clicked["page"]["title"], "clicked", "{clicked}");
+    // A phone's page without a viewport of its own is zoomed out: the picture is the screen's.
+    tab.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap();
+    let (png, width, height) = tab.screenshot_of(true).await.unwrap();
+    assert_eq!(image::load_from_memory(&png).unwrap().to_rgb8().dimensions(), (width, height));
+    assert_eq!((width, height), (390, 700));
+    tab.history("back").await.unwrap();
+    // A wide screen: the picture is held to 1536 and the point taken back by its scale.
+    tab.input(LiveInput::Viewport { width: 2000, height: 1000, dpr: 1.0, mobile: false }).await.unwrap();
+    let (png, width, height) = tab.screenshot_of(true).await.unwrap();
+    assert_eq!((width, height), (1536, 768));
+    assert_eq!(image::load_from_memory(&png).unwrap().to_rgb8().dimensions(), (1536, 768));
+    let corner = tab.click_at(1497.0, 729.0).await.unwrap();
+    assert_eq!(corner["page"]["title"], "corner", "{corner}");
+    assert!(tab.click_at(2000.0, 10.0).await.is_err(), "outside the picture");
+    tab.input(LiveInput::Viewport { width: 1200, height: 800, dpr: 1.0, mobile: false }).await.unwrap();
+    assert!(tab.click_at(10.0, 10.0).await.is_err(), "laid out anew since the picture");
+    // The whole page: down past the view, and no point on it.
+    let (png, width, height) = tab.screenshot_full().await.unwrap();
+    assert_eq!(width, 1200);
+    assert!(height >= 2900, "{height}");
+    assert_eq!(image::load_from_memory(&png).unwrap().to_rgb8().dimensions(), (width, height));
+    assert!(tab.click_at(10.0, 10.0).await.is_err(), "a picture of the whole page is not pointed on");
+    let pdf = tab.pdf().await.unwrap();
+    assert!(pdf.starts_with(b"%PDF"), "a PDF");
+    browsers.stop_all().await;
     let _ = std::fs::remove_dir_all(homes);
 }
 
