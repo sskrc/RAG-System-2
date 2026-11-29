@@ -439,7 +439,13 @@ impl Tab {
         self.lay_out(viewport).await
     }
 
+    /// Starts the screencast at the viewport's size; one that runs is stopped first (the
+    /// browser refuses a second start, and the frames of the old size are done with).
     async fn start_screencast(&self) -> Result<(), TabError> {
+        if self.screencasting.swap(false, Ordering::Relaxed) {
+            self.call("Page.stopScreencast", json!({})).await?;
+            self.pending_ack.lock().take();
+        }
         let (width, height) = self.viewport().frame_size();
         self.call("Page.startScreencast", json!({"format": "jpeg", "quality": 70, "maxWidth": width, "maxHeight": height, "everyNthFrame": 1})).await?;
         self.screencasting.store(true, Ordering::Relaxed);

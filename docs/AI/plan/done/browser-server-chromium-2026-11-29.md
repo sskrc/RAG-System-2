@@ -1,6 +1,6 @@
 # チャットのブラウザをサーバー側の Chromium に替える (2026-11-29)
 
-調査は browser-tool-approaches-2026-11-29.md。利用者の指示 (2026-11-29):「サーバー側の Chromium に替える方針で実装して。ユーザーごとに分けて、ログイン状態も維持できるように。クライアント側の画面幅に合わせる処理も」。
+調査は browser-tool-approaches-2026-11-29.md。残りは browser-server-chromium-remaining-2026-11-29.md。利用者の指示 (2026-11-29):「サーバー側の Chromium に替える方針で実装して。ユーザーごとに分けて、ログイン状態も維持できるように。クライアント側の画面幅に合わせる処理も」。
 これで ai-chat-move-back-2026-11-20.md の J10 (firefox-wasm を利用者のブラウザで動かす) を置き換える。
 
 ## 決めたこと
@@ -31,12 +31,20 @@
 | 段 | 中身 | 状態 |
 | --- | --- | --- |
 | P0 | 試作: dev のコンテナで、`chrome-headless-shell` 158 をプールの uid (3130000)・名前空間・自前の `/dev`・`no_new_privs`・変換器と同じ seccomp で起動し、CDP をパイプで話す | ✅ 2026-11-29 (下の「P0 の結果」) |
-| P1 | 土台: `mcp_confine` (uid・ホーム・取り合い・cgroup) と harness の `mcp.rs` の起動の組み立て (`stdio_launch`・`STDIO_PRIVATE_DEV`) を、MCP とブラウザの 2 つのプールで使える形にする。違いは引数: shm の大きさ・cgroup の上限と親・隠すディレクトリ・fd 3 と 4 を全段に通す。`setup/constants.json` にブラウザのプール・ホーム・取り合いの置き場・出口のポート。nft の規則と起動時の確認。検証は**本物の起動の経路**で P0 をもう一度通す | |
-| P2 | バックエンドのブラウザ: まず出口の中継と nft を通して重い実サイトを開き、`EgressLimits` の値を決める。閉じ込めた起動・CDP のパイプのクライアント・利用者ごとのブラウザと会話ごとのタブ・止める仕組み (K10)・セッションクッキー (K2)・7 つの操作・K8・K9・K16・試験 (CDP の枠組み・本物の Chromium があるときの通し・「レンダラを kill → 次の呼び出しで戻る」・「ブラウザを kill -9 → 同じプロファイルで起動し直せる」) | |
-| P3 | 道具の配線: `browser_host.rs` が P2 を直に呼ぶ・K15。claim/answer・`BrowserCalls`・`browser_call`・WISP の口・`browser_network` を消し、**画面の側の中継・枠・「ブラウザを開く」ボタン・`/browser.html` も同じ段で消す** (main を壊さない)。設定 (止めるまでの分・同時の数・メモリの上限)。この段の終わりは「道具はサーバーで動き、欄はスクリーンショット」 | |
-| P4 | 画面: ライブの口 (WebSocket: コマ・状態・入力・大きさ) と画面の部品 (コマの表示・入力・ResizeObserver・アドレス欄と戻る/進む/再読み込み)・ヘッダーのボタンで会話のブラウザを開く (自分でログインできる)・日本語の IME とスマホのソフトキーボード・e2e の場面 | |
-| P5 | インストーラと文書: Chrome for Testing の zip を sha256 で入れる・依存のパッケージと日本語フォント・ホームの置き場・`docs/AI_Chat.md`・`docs/setup.md` (版の上げ方)・`docs/settings-reference.toml`・`THIRD_PARTY_NOTICES.md` | |
-| P6 | dev に入れて通し: ログインした利用者でモデルが navigate・snapshot・click・type・screenshot・preview_html を使う・ライブの画面で自分で操作する (日本語の IME・日本語のページの字)・スマホの幅で mobile になる・止めて起こしてもクッキー (セッションクッキーを含む) が残る・別の利用者から見えない | |
+| P1 | 土台: `mcp_confine` (uid・ホーム・取り合い・cgroup) と harness の `mcp.rs` の起動の組み立て (`stdio_launch`・`STDIO_PRIVATE_DEV`) を、MCP とブラウザの 2 つのプールで使える形にする。違いは引数: shm の大きさ・cgroup の上限と親・隠すディレクトリ・fd 3 と 4 を全段に通す。`setup/constants.json` にブラウザのプール・ホーム・取り合いの置き場・出口のポート。nft の規則と起動時の確認。検証は**本物の起動の経路**で P0 をもう一度通す | ✅ 2026-11-29 (`4d62cfe0`。dev で backend が起動したブラウザが uid 3130000・cgroup `browser/3130000` (2GiB・2048・2 コア)・CapEff 0・NoNewPrivs 1・Seccomp 2・自前の mnt/pid/ipc・空の `/run`・最小の `/dev`・データの置き場は見えない。MCP の試験 68 件 (root の分は dev で未実行)) |
+| P2 | バックエンドのブラウザ: まず出口の中継と nft を通して重い実サイトを開き、`EgressLimits` の値を決める。閉じ込めた起動・CDP のパイプのクライアント・利用者ごとのブラウザと会話ごとのタブ・止める仕組み (K10)・セッションクッキー (K2)・7 つの操作・K8・K9・K16・試験 (CDP の枠組み・本物の Chromium があるときの通し・「レンダラを kill → 次の呼び出しで戻る」・「ブラウザを kill -9 → 同じプロファイルで起動し直せる」) | ✅ 2026-11-29 (`b70f68bd`。本物の Chromium の試験 16 件。dev: 中継は 127.0.0.1・169.254.169.254 を 403、example.com を 200。ブラウザの uid からの直接の外向き・DNS (UDP)・ループバックは nft で断られる。`EgressLimits` は接続 1024・1 利用者 256・無通信 300 秒) |
+| P3 | 道具の配線: `browser_host.rs` が P2 を直に呼ぶ・K15。claim/answer・`BrowserCalls`・`browser_call`・WISP の口・`browser_network` を消し、**画面の側の中継・枠・「ブラウザを開く」ボタン・`/browser.html` も同じ段で消す** (main を壊さない)。設定 (止めるまでの分・同時の数・メモリの上限)。この段の終わりは「道具はサーバーで動き、欄はスクリーンショット」 | ✅ 2026-11-29 (`b70f68bd`。fs の試験 1611 件が通る。P2〜P5 を 1 つのコミットにした) |
+| P4 | 画面: ライブの口 (WebSocket: コマ・状態・入力・大きさ) と画面の部品 (コマの表示・入力・ResizeObserver・アドレス欄と戻る/進む/再読み込み)・ヘッダーのボタンで会話のブラウザを開く (自分でログインできる)・e2e の場面の書き換え | ✅ 2026-11-29 (`b70f68bd`、幅を変えたときの screencast の直しは次のコミット。dev の実画面でデスクトップ 404×724・スマホ 390 幅 (mobile) で描けた。日本語の IME・スマホのソフトキーボードの実機と、e2e の場面の実行は browser-server-chromium-remaining-2026-11-29.md) |
+| P5 | インストーラと文書: Chrome for Testing の zip を sha256 で入れる・依存のパッケージと日本語フォント・ホームの置き場・`docs/AI_Chat.md`・`docs/setup.md` (版の上げ方)・`docs/settings-reference.toml`・`THIRD_PARTY_NOTICES.md` | ✅ 2026-11-29 (`install_browser` を dev で単独に流し、取得・sha256・展開・ldd・`current` が通った。インストーラ全体は GPU の件で流せず: remaining) |
+| P6 | dev に入れて通し: ログインした利用者でモデルが道具を使う・ライブの画面で自分で操作する・日本語のページの字・スマホの幅で mobile になる・セッションクッキーが保存される | ✅ 2026-11-29 (下の「P6 の結果」。残り (click・type・screenshot・preview_html をモデルで・IME・別の利用者) は browser-server-chromium-remaining-2026-11-29.md) |
+
+## P6 の結果 (2026-11-29、dev)
+
+- 入れ方: インストーラ全体 (`./async-setup.sh --dev`) は、GPU の機器を付け直してコンテナを再起動し、起動に失敗した (lxd-cdi-gpu-start-fails-2026-11-28.md の件)。GPU の機器を外して起動し直し、`apply-config --dev` (nft・Caddy・ユニット) と、コンテナの中で `install_browser` だけを流し、バックエンドを `rag-dev-build` でリリースビルドして再起動した。
+- `e2e-admin` (uid 10007) でログインし、`/api/fs/ai/status` の `browser` は true。ライブの口を開くとブラウザが 0.3 秒で起動し、example.com・ja.wikipedia.org (日本語の字は Noto CJK で正しく出る) が開いた。幅 900 → 390 (dpr 3、mobile) でコマの幅が変わった (最初は「Screencast is already active」で新しい幅のコマが来ず、止めてから始め直すよう直した)。127.0.0.1:28080 は開けなかった (題が空)。
+- モデル (Gemma4-E4B、AI-Router の行) に `browser_navigate` と `browser_snapshot` を頼み、`full` で通った (「Example Domain」「Learn more」)。`ask` では、この行が読みを毎回確かめる行なので、K15 の `reads` で navigate も snapshot もカードになった (remaining の R6)。
+- セッションクッキーは 2 分後に `/var/lib/rag-system-browser-state/10007.json` (root・0600) に 2 件 (ja.wikipedia.org のセッション) 保存された。
+- ブラウザの 1 つの大きさ: 2 ページを開いて cgroup の `memory.current` が 254 MiB。
 
 ## P0 の結果 (2026-11-29、dev のコンテナ rag-system-dev)
 

@@ -145,6 +145,21 @@ async fn the_page_is_laid_out_for_the_viewers_screen() {
     assert_eq!(u16::from_le_bytes([frame[0], frame[1]]), 390, "the frame's CSS width");
     assert_eq!(&frame[4..6], b"\xff\xd8", "a JPEG");
     tab.ack_frame().await;
+    // A new size while it is watched: the frames come at it.
+    tab.input(LiveInput::Viewport { width: 1000, height: 700, dpr: 1.0, mobile: false }).await.unwrap();
+    let resized = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(tab::Live::Frame(frame)) = frames.recv().await {
+                tab.ack_frame().await;
+                if u16::from_le_bytes([frame[0], frame[1]]) == 1000 {
+                    return frame;
+                }
+            }
+        }
+    })
+    .await
+    .expect("a frame at the new width while watched");
+    assert_eq!(u16::from_le_bytes([resized[2], resized[3]]), 700);
     drop(viewer);
     tab.input(LiveInput::Viewport { width: 1200, height: 800, dpr: 1.0, mobile: false }).await.unwrap();
     let page = tab.navigate(&format!("{base}/width"), Duration::from_secs(20)).await.unwrap();
