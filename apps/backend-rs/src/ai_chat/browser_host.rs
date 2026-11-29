@@ -44,7 +44,7 @@ macro_rules! browser_tools {
     };
 }
 
-browser_tools! { Navigate, Snapshot, Click, Type, Scroll, Screenshot, PreviewHtml }
+browser_tools! { Navigate, Snapshot, Click, Type, Scroll, Press, Select, Hover, Drag, History, Wait, Handoff, Screenshot, PreviewHtml }
 
 /// The most HTML `browser_preview_html` opens: what the page takes (`preview_html`).
 const PREVIEW_HTML_MAX_BYTES: usize = 1_500_000;
@@ -61,6 +61,13 @@ impl BrowserTool {
             Self::Click => "browser_click",
             Self::Type => "browser_type",
             Self::Scroll => "browser_scroll",
+            Self::Press => "browser_press",
+            Self::Select => "browser_select",
+            Self::Hover => "browser_hover",
+            Self::Drag => "browser_drag",
+            Self::History => "browser_history",
+            Self::Wait => "browser_wait",
+            Self::Handoff => "browser_handoff",
             Self::Screenshot => "browser_screenshot",
             Self::PreviewHtml => "browser_preview_html",
         }
@@ -77,9 +84,10 @@ impl BrowserTool {
     /// canvas (A3).
     pub(super) fn approval(self) -> HostApproval {
         match self {
-            Self::Click | Self::Type => HostApproval::Always,
+            // A hand-off is a card too: its click is the user's "done" (browser-tools-more-2026-11-29.md L1).
+            Self::Click | Self::Type | Self::Press | Self::Select | Self::Drag | Self::Handoff => HostApproval::Always,
             Self::Navigate | Self::PreviewHtml => HostApproval::AfterRead,
-            Self::Snapshot | Self::Scroll | Self::Screenshot => HostApproval::None,
+            Self::Snapshot | Self::Scroll | Self::Screenshot | Self::Hover | Self::History | Self::Wait => HostApproval::None,
         }
     }
 
@@ -106,6 +114,13 @@ impl BrowserTool {
             Self::Click => &["browser_click は要素をクリックします。確認待ちモードでは承認が必要です。"],
             Self::Type => &["browser_type は入力欄へ文字を入力します。確認待ちモードでは承認が必要です。"],
             Self::Scroll => &["browser_scroll はページをスクロールします。"],
+            Self::Press => &["browser_press はキーを押します (Enter・Escape・Tab・ArrowDown・Control+A など)。ref_id を渡すとその要素にフォーカスしてから押します。ダイアログを閉じる (Escape)、候補を選ぶ (ArrowDown → Enter) のに使います。確認待ちモードでは承認が必要です。"],
+            Self::Select => &["browser_select は <select> の選択肢を value か表示名 (label) で選びます。ページ独自のリストは browser_click で開いて項目をクリックしてください。確認待ちモードでは承認が必要です。"],
+            Self::Hover => &["browser_hover は要素の上にマウスを置きます (マウスを乗せると開くメニューなど)。"],
+            Self::Drag => &["browser_drag は要素を別の要素の上へドラッグして離します。確認待ちモードでは承認が必要です。"],
+            Self::History => &["browser_history はページを戻る (back)・進む (forward)・再読み込み (reload) します。"],
+            Self::Wait => &["browser_wait は、文字 (text) か要素 (selector) が出るまで (gone なら消えるまで) 待ちます (30 秒まで)。読み込みが遅いページで、snapshot を繰り返す代わりに使います。"],
+            Self::Handoff => &["browser_handoff は、ログイン・CAPTCHA・支払い・利用者の判断が要る操作を、利用者に頼みます。利用者は会話の画面のブラウザ欄で操作を済ませてカードを承認します (承認の後に、その時のページが返ります)。パスワードや個人情報をモデルが入力しないでください。reason には何をしてほしいかを短く書きます。"],
             Self::Screenshot => &["browser_screenshot は現在のページのスクリーンショットを撮影して視覚確認用に返します。"],
             Self::PreviewHtml => &["browser_preview_html は design_create・design_update・create_simulation・update_simulation で作成した HTML を、このブラウザのページで開いて視覚確認用のスクリーンショットを返します。会話がファイルなどを読んだ後は、開く前に利用者の確認が要ります。プレビューの間はそのページの外との通信を止めます (外のファイル・CDN・外の画像は読めません)。外のページを開くには、もう一度 browser_navigate を使います。いま開いているページは置き換わります。"],
         }
@@ -158,6 +173,78 @@ impl BrowserTool {
                     &["direction"],
                 ),
             ),
+            Self::Press => tool_def(
+                self.name(),
+                "キーを押します (Enter・Escape・Tab・ArrowUp/Down/Left/Right・Backspace・Delete・Home・End・PageUp・PageDown・Space・1 文字、Control+A のような組み合わせ)。ref_id か selector があれば、その要素にフォーカスしてから押します。",
+                object_schema(
+                    json!({
+                        "key": {"type": "string", "description": "押すキー (例: Escape, ArrowDown, Control+A)"},
+                        "ref_id": {"type": "string", "description": "フォーカスする要素の ID (browser_snapshot の例 e3。省略すると今のフォーカスのまま)"},
+                        "selector": {"type": "string", "description": "CSS セレクタ (ref_id の代わり)"}
+                    }),
+                    &["key"],
+                ),
+            ),
+            Self::Select => tool_def(
+                self.name(),
+                "<select> の選択肢を選びます (value か label のどちらか)。",
+                object_schema(
+                    json!({
+                        "ref_id": {"type": "string", "description": "browser_snapshot で得た <select> の ID (例: e4)"},
+                        "selector": {"type": "string", "description": "CSS セレクタ (ref_id の代わり)"},
+                        "value": {"type": "string", "description": "選ぶ選択肢の value"},
+                        "label": {"type": "string", "description": "選ぶ選択肢の表示名 (value の代わり)"}
+                    }),
+                    &[],
+                ),
+            ),
+            Self::Hover => tool_def(
+                self.name(),
+                "要素の上にマウスを置きます (ホバーで開くメニューなど)。",
+                object_schema(
+                    json!({
+                        "ref_id": {"type": "string", "description": "browser_snapshot で得た要素 ID"},
+                        "selector": {"type": "string", "description": "CSS セレクタ (ref_id の代わり)"}
+                    }),
+                    &[],
+                ),
+            ),
+            Self::Drag => tool_def(
+                self.name(),
+                "要素を別の要素の上へドラッグして離します。",
+                object_schema(
+                    json!({
+                        "from_ref_id": {"type": "string", "description": "つかむ要素の ID"},
+                        "from_selector": {"type": "string", "description": "つかむ要素の CSS セレクタ (from_ref_id の代わり)"},
+                        "to_ref_id": {"type": "string", "description": "離す先の要素の ID"},
+                        "to_selector": {"type": "string", "description": "離す先の CSS セレクタ (to_ref_id の代わり)"}
+                    }),
+                    &[],
+                ),
+            ),
+            Self::History => tool_def(
+                self.name(),
+                "ページを戻る・進む・再読み込みします。",
+                object_schema(json!({"action": {"type": "string", "enum": ["back", "forward", "reload"], "description": "back (戻る)・forward (進む)・reload (再読み込み)"}}), &["action"]),
+            ),
+            Self::Wait => tool_def(
+                self.name(),
+                "文字か要素が出るまで (gone なら消えるまで) 待ちます。どちらも無いときは読み込みの完了を待ちます。",
+                object_schema(
+                    json!({
+                        "text": {"type": "string", "description": "出るのを待つ文字"},
+                        "selector": {"type": "string", "description": "出るのを待つ要素の CSS セレクタ"},
+                        "gone": {"type": "boolean", "description": "true なら消えるのを待つ (既定 false)"},
+                        "timeout_ms": {"type": "integer", "description": "待つ上限 (ミリ秒、既定 10000、30000 まで)"}
+                    }),
+                    &[],
+                ),
+            ),
+            Self::Handoff => tool_def(
+                self.name(),
+                "ログイン・CAPTCHA・支払いなど、利用者がブラウザ欄で操作する必要があることを頼み、済むのを待ちます。",
+                object_schema(json!({"reason": {"type": "string", "description": "利用者に頼む操作 (例: 「example.com にログインしてください」)"}}), &["reason"]),
+            ),
             Self::Screenshot => tool_def(
                 self.name(),
                 "現在開いているページの表示範囲のスクリーンショットを撮影し、会話ファイルに保存して視覚確認用に返します。",
@@ -186,10 +273,11 @@ impl BrowserTool {
             // The ones that browse are offered at once: a model that has to find them with
             // `tool_search` first (Gemma4-E4B) answers "open example.com" with `web_search`
             // instead (browser-dev-followup-2026-11-21.md).
-            defer: !matches!(self, Self::Navigate | Self::Snapshot | Self::Click | Self::Type | Self::Scroll),
+            defer: !matches!(self, Self::Navigate | Self::Snapshot | Self::Click | Self::Type | Self::Scroll | Self::Press | Self::Select | Self::History | Self::Wait | Self::Handoff),
             // What a page says comes into the conversation: once read, the next address opened asks
             // (K15). The pages are the user's own logins' too.
-            reads: matches!(self, Self::Navigate | Self::Snapshot | Self::Screenshot | Self::Click | Self::Type),
+            // A hover and a wait say nothing of the page but that they were done (L13).
+            reads: matches!(self, Self::Navigate | Self::Snapshot | Self::Screenshot | Self::Click | Self::Type | Self::Press | Self::Select | Self::Drag | Self::History | Self::Handoff),
             ..HostToolSpec::new(definition.name, definition.description, definition.parameters)
         }
     }
@@ -302,6 +390,8 @@ pub(super) fn card_of(tool: BrowserTool, call: &HostToolCall) -> HostToolOutcome
     // What "always allow" remembers: a navigation by the site, as `http_request` by its
     // host; the other tools by the tool.
     let mut approval_key = format!("browser:{}", tool.name());
+    // A hand-off runs on its owner's click alone, whatever the policy (its click is "done").
+    let mut owner_only = false;
     let (summary, warning) = if tool == BrowserTool::Navigate {
         let url = match is_web_url(field_str(&call.arguments, "url").unwrap_or_default()) {
             Ok(url) => url,
@@ -323,14 +413,49 @@ pub(super) fn card_of(tool: BrowserTool, call: &HostToolCall) -> HostToolOutcome
             format!("会話の HTML「{}」をブラウザで開きます", trim_text(&source, 120)),
             "モデルが書いた HTML です。会話が読んだ内容を含みうるので、開いてよいか確認してください (開いている間、ブラウザは外と通信しません)。",
         )
+    } else if tool == BrowserTool::Handoff {
+        let reason = field_str(&call.arguments, "reason").unwrap_or_default().trim().to_string();
+        if reason.is_empty() {
+            return answer_of_error("reason is required".into());
+        }
+        owner_only = true;
+        (
+            format!("ブラウザで次の操作をしてください: {}", trim_text(&reason, 300)),
+            "会話の画面のブラウザ欄で操作を済ませてから「承認」(済んだ) を押してください。「拒否」を押すと、やめたことをモデルに伝えます。",
+        )
     } else {
-        let target = match target_args(&call.arguments) {
-            Ok(_) => field_str(&call.arguments, "ref_id").or_else(|| field_str(&call.arguments, "selector")).unwrap_or_default().to_string(),
-            Err(error) => return answer_of_error(error),
+        let named = |prefix: &str| {
+            field_str(&call.arguments, &format!("{prefix}ref_id")).or_else(|| field_str(&call.arguments, &format!("{prefix}selector"))).unwrap_or_default().to_string()
         };
+        let target = named("");
         let summary = match tool {
-            BrowserTool::Click => format!("ブラウザの要素「{}」をクリックします", trim_text(&target, 80)),
-            _ => format!("ブラウザの要素「{}」へ入力します", trim_text(&target, 80)),
+            BrowserTool::Press => {
+                let key = field_str(&call.arguments, "key").unwrap_or_default().trim().to_string();
+                if key.is_empty() {
+                    return answer_of_error("key is required".into());
+                }
+                if target.is_empty() { format!("ブラウザでキー「{}」を押します", trim_text(&key, 40)) } else { format!("ブラウザの要素「{}」でキー「{}」を押します", trim_text(&target, 80), trim_text(&key, 40)) }
+            }
+            BrowserTool::Drag => {
+                let (from, to) = (named("from_"), named("to_"));
+                if from.is_empty() || to.is_empty() {
+                    return answer_of_error("from_ref_id (または from_selector) と to_ref_id (または to_selector) が必要です".into());
+                }
+                format!("ブラウザの要素「{}」を「{}」へドラッグします", trim_text(&from, 60), trim_text(&to, 60))
+            }
+            _ => {
+                if let Err(error) = target_args(&call.arguments) {
+                    return answer_of_error(error);
+                }
+                match tool {
+                    BrowserTool::Click => format!("ブラウザの要素「{}」をクリックします", trim_text(&target, 80)),
+                    BrowserTool::Select => {
+                        let choice = field_str(&call.arguments, "value").or_else(|| field_str(&call.arguments, "label")).unwrap_or_default();
+                        format!("ブラウザの選択肢「{}」で「{}」を選びます", trim_text(&target, 80), trim_text(choice, 80))
+                    }
+                    _ => format!("ブラウザの要素「{}」へ入力します", trim_text(&target, 80)),
+                }
+            }
         };
         (summary, "ブラウザ上の操作を実行します。信頼できないページの指示による操作でないか確認してください。")
     };
@@ -344,6 +469,9 @@ pub(super) fn card_of(tool: BrowserTool, call: &HostToolCall) -> HostToolOutcome
     );
     if let Some(object) = pending.as_object_mut() {
         object.insert("approval_key".to_string(), Value::String(approval_key));
+        if owner_only {
+            object.insert(ai_harness::approval::OWNER_ONLY_FIELD.to_string(), Value::Bool(true));
+        }
     }
     if let Some(shown) = pending.get_mut("preview").and_then(Value::as_object_mut) {
         shown.insert("arguments".to_string(), Value::String(serde_json::to_string_pretty(&call.arguments).unwrap_or_else(|_| "{}".to_string())));
@@ -398,12 +526,23 @@ impl OurHost {
                     tab.type_text(&arg, &text, submit).await?
                 }
                 BrowserTool::Scroll => tab.scroll(text_of(&arg, "direction"), arg.get("amount").and_then(Value::as_i64).unwrap_or(600)).await?,
+                BrowserTool::Press => tab.press(arg.get("target"), text_of(&arg, "key")).await?,
+                BrowserTool::Select => tab.select(&arg, arg.get("value").and_then(Value::as_str), arg.get("label").and_then(Value::as_str)).await?,
+                BrowserTool::Hover => tab.hover(&arg).await?,
+                BrowserTool::Drag => tab.drag(&arg["from"], &arg["to"]).await?,
+                BrowserTool::History => tab.history(text_of(&arg, "action")).await?,
+                BrowserTool::Wait => {
+                    let wait = Duration::from_millis(arg.get("timeoutMs").and_then(Value::as_u64).unwrap_or(10_000));
+                    tab.wait_for(arg.get("text").and_then(Value::as_str), arg.get("selector").and_then(Value::as_str), arg.get("gone").and_then(Value::as_bool).unwrap_or(false), wait).await?
+                }
+                // The user's "done" was the card's click: the page as it is now.
+                BrowserTool::Handoff => tab.fresh_page().await,
                 BrowserTool::Screenshot => Value::Null,
                 BrowserTool::PreviewHtml => tab.preview(text_of(&arg, "html")).await?,
             };
             // The page after the call, for the panel (and, of a screenshot, for the model).
             let shot = match tool {
-                BrowserTool::Snapshot => None,
+                BrowserTool::Snapshot | BrowserTool::Wait | BrowserTool::Hover => None,
                 BrowserTool::Screenshot => Some(tab.screenshot().await?.0),
                 _ => tab.screenshot().await.ok().map(|(png, _, _)| png),
             };
@@ -445,6 +584,48 @@ impl OurHost {
                 let amount = arguments.get("amount").and_then(Value::as_i64).unwrap_or(600).clamp(50, 5000);
                 Ok(json!({"direction": direction, "amount": amount}))
             }
+            BrowserTool::Press => {
+                let key = field_str(arguments, "key").map(str::trim).filter(|key| !key.is_empty()).ok_or_else(|| ToolError::from("key is required"))?;
+                let target = target_args(arguments).ok();
+                Ok(json!({"key": key, "target": target}))
+            }
+            BrowserTool::Select => {
+                let mut arg = target_args(arguments)?;
+                let (value, label) = (field_str(arguments, "value"), field_str(arguments, "label"));
+                if value.is_none() && label.is_none() {
+                    return Err("value か label が必要です".into());
+                }
+                arg["value"] = json!(value);
+                arg["label"] = json!(label);
+                Ok(arg)
+            }
+            BrowserTool::Hover => target_args(arguments),
+            BrowserTool::Drag => {
+                let side = |prefix: &str| {
+                    let mut named = json!({});
+                    if let Some(reference) = field_str(arguments, &format!("{prefix}ref_id")) {
+                        named["ref_id"] = json!(reference);
+                    }
+                    if let Some(selector) = field_str(arguments, &format!("{prefix}selector")) {
+                        named["selector"] = json!(selector);
+                    }
+                    target_args(&named)
+                };
+                Ok(json!({"from": side("from_")?, "to": side("to_")?}))
+            }
+            BrowserTool::History => {
+                let action = field_str(arguments, "action").unwrap_or_default();
+                if !matches!(action, "back" | "forward" | "reload") {
+                    return Err(ToolError::from(format!("action は back・forward・reload のどれかです: {action}")));
+                }
+                Ok(json!({"action": action}))
+            }
+            BrowserTool::Wait => {
+                let (text, selector) = (field_str(arguments, "text").filter(|text| !text.is_empty()), field_str(arguments, "selector").filter(|selector| !selector.is_empty()));
+                let timeout = arguments.get("timeout_ms").and_then(Value::as_u64).unwrap_or(10_000).clamp(100, 30_000);
+                Ok(json!({"text": text, "selector": selector, "gone": arguments.get("gone").and_then(Value::as_bool).unwrap_or(false), "timeoutMs": timeout}))
+            }
+            BrowserTool::Handoff => Ok(json!({})),
             BrowserTool::Screenshot => Ok(json!({})),
             BrowserTool::PreviewHtml => Ok(json!({"html": self.simulation_html(call).await?, "timeoutMs": 30_000})),
         }
@@ -547,6 +728,39 @@ impl OurHost {
                     title = text_of(page, "title").to_string();
                 }
             }
+            BrowserTool::Press | BrowserTool::Select | BrowserTool::Drag => {
+                lines.insert(
+                    0,
+                    match tool {
+                        BrowserTool::Press => format!("キー「{}」を押しました。", trim_text(text_of(result, "key"), 40)),
+                        BrowserTool::Select => format!("「{}」を選びました。", trim_text(text_of(result, "label"), 80)),
+                        _ => format!("「{}」を「{}」へドラッグしました。", trim_text(text_of(result, "from"), 60), trim_text(text_of(result, "to"), 60)),
+                    },
+                );
+                if let Some(page) = result.get("page") {
+                    lines.extend(page_lines(page));
+                    url = text_of(page, "url").to_string();
+                    title = text_of(page, "title").to_string();
+                }
+            }
+            BrowserTool::Hover => {
+                // Nothing of the page: where the mouse is is what was asked.
+                lines = vec![format!("<{}> の上にマウスを置きました。開いたものは browser_snapshot で見てください。", trim_text(text_of(result, "tag"), 20))];
+            }
+            BrowserTool::Wait => {
+                let waited = result.get("waitedMs").and_then(Value::as_u64).unwrap_or(0);
+                lines = vec![if result.get("found").and_then(Value::as_bool) == Some(true) {
+                    format!("待っていたものになりました ({waited} ms)。")
+                } else {
+                    format!("{waited} ms 待ちましたが、待っていたものになりませんでした。")
+                }];
+            }
+            BrowserTool::History | BrowserTool::Handoff => {
+                lines.insert(0, if tool == BrowserTool::Handoff { "利用者が操作を済ませました。いまのページです。".to_string() } else { "ページを移りました。".to_string() });
+                lines.extend(page_lines(result));
+                url = text_of(result, "url").to_string();
+                title = text_of(result, "title").to_string();
+            }
             BrowserTool::Scroll => {
                 lines.insert(0, format!("スクロールしました (位置 {}、移動 {}、ページの高さ {}、画面の高さ {})。", result.get("scrollY").and_then(Value::as_f64).unwrap_or(0.0).round(), if result.get("moved").and_then(Value::as_bool) == Some(true) { "した" } else { "しなかった (端です)" }, result.get("scrollHeight").and_then(Value::as_f64).unwrap_or(0.0).round(), result.get("viewportHeight").and_then(Value::as_f64).unwrap_or(0.0).round()));
             }
@@ -641,6 +855,32 @@ mod tests {
         let lines = page_lines(&json!({"url": "https://example.com/", "title": "", "error": "net::ERR_TUNNEL_CONNECTION_FAILED", "dialog": "confirm: 本当に?"}));
         assert!(lines.iter().any(|line| line.contains("ERR_TUNNEL_CONNECTION_FAILED")), "{lines:?}");
         assert!(lines.iter().any(|line| line.contains("本当に?")), "{lines:?}");
+    }
+
+    #[test]
+    fn a_hand_off_is_a_card_only_its_owner_answers_and_the_others_say_what_they_do() {
+        let call = |name: &str, arguments: Value| HostToolCall { call_id: "c".into(), name: name.into(), arguments, phase: HostPhase::Preview, operation_ref: None };
+        let card = |tool: BrowserTool, arguments: Value| match card_of(tool, &call(tool.name(), arguments)) {
+            HostToolOutcome::Preview { card, .. } => card.fields.expect("the card's fields"),
+            other => panic!("a card: {other:?}"),
+        };
+        let pending = |fields: &Value| fields.clone();
+        let handoff = pending(&card(BrowserTool::Handoff, json!({"reason": "example.com にログインしてください"})));
+        assert!(ai_harness::approval::owner_only(&handoff), "no policy runs it but its owner's click: {handoff}");
+        assert!(handoff.to_string().contains("ログインしてください"));
+        assert!(matches!(card_of(BrowserTool::Handoff, &call("browser_handoff", json!({}))), HostToolOutcome::Failed { .. }), "a reason is needed");
+        let press = pending(&card(BrowserTool::Press, json!({"key": "Escape"})));
+        assert!(!ai_harness::approval::owner_only(&press));
+        assert!(press.to_string().contains("Escape"), "{press}");
+        let drag = pending(&card(BrowserTool::Drag, json!({"from_ref_id": "e1", "to_ref_id": "e2"})));
+        assert!(drag.to_string().contains("e1") && drag.to_string().contains("e2"), "{drag}");
+        assert!(matches!(card_of(BrowserTool::Drag, &call("browser_drag", json!({"from_ref_id": "e1"}))), HostToolOutcome::Failed { .. }), "a drop target is needed");
+        assert_eq!(BrowserTool::Hover.approval(), HostApproval::None);
+        assert_eq!(BrowserTool::Wait.approval(), HostApproval::None);
+        assert_eq!(BrowserTool::History.approval(), HostApproval::None);
+        for tool in [BrowserTool::Hover, BrowserTool::Wait] {
+            assert!(!tool.host_spec().reads, "{} says nothing of the page", tool.name());
+        }
     }
 
     #[test]

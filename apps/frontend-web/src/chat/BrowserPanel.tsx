@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, ExternalLink, Globe, MonitorPlay, X } from 'lucide-react';
-import type { BrowserScreenEntry } from './browserScreens';
+import type { BrowserHandoff, BrowserScreenEntry } from './browserScreens';
 import { useAttachmentUrls } from './attachmentUrls';
 import { safeLink } from './safeLink';
 import ZoomableImage from './ui/ZoomableImage';
@@ -26,6 +26,8 @@ interface BrowserPanelProps {
     onGoLive?: () => void;
     /** What the live page opens when it is empty (the address of the screen it was opened from). */
     liveStartUrl?: string | null;
+    /** A hand-off the model asked of the user: its words, and the card's two answers. */
+    handoff?: (BrowserHandoff & { onDone: () => void; onCancel: () => void }) | null;
 }
 
 const isHttpUrl = (url?: string): url is string =>
@@ -46,6 +48,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
     liveSocketUrl = null,
     onGoLive,
     liveStartUrl = null,
+    handoff = null,
 }) => {
     const { t } = useTranslation();
     const { attachmentUrl } = useAttachmentUrls();
@@ -154,6 +157,19 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                         {current.url && <span className={`${styles.pageUrl} ui-text-ellipsis`}>{current.url}</span>}
                     </div>
                     {external}
+                </div>
+            )}
+            {handoff && (
+                <div className={styles.handoff} role="status">
+                    <span className={styles.handoffText}>{handoff.summary || t('chat.browserPanel.handoff')}</span>
+                    <div className={styles.handoffButtons}>
+                        <button type="button" className={`${controls.plainButton} ${styles.handoffDone}`} onClick={handoff.onDone}>
+                            {t('chat.browserPanel.handoffDone')}
+                        </button>
+                        <button type="button" className={`${controls.plainButton} ${styles.handoffCancel}`} onClick={handoff.onCancel}>
+                            {t('chat.browserPanel.handoffCancel')}
+                        </button>
+                    </div>
                 </div>
             )}
             {liveSocketUrl ? (

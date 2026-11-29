@@ -75,7 +75,7 @@ pub const LOCATE: &str = r#"function (arg) {
     try { el = document.querySelector(arg.selector); } catch (e) { return { ok: false, error: 'invalid selector' }; }
   }
   if (!el) return { ok: false, error: 'no such element (take a new browser_snapshot: the numbers change when the page does)' };
-  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  if (!arg.noScroll) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
   const r = el.getBoundingClientRect();
   if (r.width === 0 && r.height === 0) return { ok: false, error: 'the element is not shown' };
   const x = Math.min(Math.max(r.left + r.width / 2, 0), window.innerWidth - 1);
@@ -87,6 +87,7 @@ pub const LOCATE: &str = r#"function (arg) {
     result.coveredBy = hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '');
   }
   if (el.disabled) result.disabled = true;
+  if (arg.focusAny) el.focus();
   if (arg.focus) {
     const editable = el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
     if (!editable) return { ok: false, error: 'the element takes no text' };
@@ -164,6 +165,40 @@ pub const CARET: &str = r#"function () {
   const x = Math.min(Math.max(box.left + left, box.left), box.right - 1);
   const y = Math.min(Math.max(box.top + top, box.top), box.bottom - 1);
   return { x: x + dx, y: y + dy, h: Math.min(lineHeight, box.height || lineHeight) };
+}"#;
+
+/// Chooses an option of the `<select>` `{ref}` or `{selector}` names by its value or its
+/// label (`{value?, label?}`), as a user's choice would (input and change are fired).
+pub const SELECT: &str = r#"function (arg) {
+  let el = null;
+  if (arg.ref !== undefined && arg.ref !== null) el = document.querySelector('[data-rag-ref="' + Number(arg.ref) + '"]');
+  else if (arg.selector) {
+    try { el = document.querySelector(arg.selector); } catch (e) { return { ok: false, error: 'invalid selector' }; }
+  }
+  if (!el) return { ok: false, error: 'no such element (take a new browser_snapshot: the numbers change when the page does)' };
+  if (el.tagName !== 'SELECT') return { ok: false, error: 'the element is no <select> (a list the page draws itself is opened with browser_click, and its item clicked)' };
+  if (el.disabled) return { ok: false, error: 'the element is disabled' };
+  const options = Array.from(el.options);
+  const norm = (text) => String(text || '').replace(/\s+/g, ' ').trim();
+  let chosen = null;
+  if (arg.value !== undefined && arg.value !== null) chosen = options.find((o) => o.value === String(arg.value));
+  if (!chosen && arg.label) chosen = options.find((o) => norm(o.label || o.text) === norm(arg.label)) || options.find((o) => norm(o.label || o.text).includes(norm(arg.label)));
+  if (!chosen) return { ok: false, error: 'no such option; the options are: ' + options.slice(0, 30).map((o) => norm(o.label || o.text) + ' (' + o.value + ')').join(', ') };
+  el.focus();
+  el.value = chosen.value;
+  chosen.selected = true;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  return { ok: true, value: chosen.value, label: norm(chosen.label || chosen.text) };
+}"#;
+
+/// Whether the page has `{text}` in its words, or an element `{selector}`.
+pub const PRESENT: &str = r#"function (arg) {
+  if (arg.selector) {
+    try { return !!document.querySelector(arg.selector); } catch (e) { return false; }
+  }
+  if (arg.text) return ((document.body && document.body.innerText) || '').includes(arg.text);
+  return document.readyState === 'complete';
 }"#;
 
 /// Scrolls the page (`{direction, amount}`).

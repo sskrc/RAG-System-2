@@ -60,3 +60,35 @@ export const collectBrowserScreens = (messages: Message[]): BrowserScreenEntry[]
     });
     return out;
 };
+
+/** A `browser_handoff` card that waits for the user (browser-tools-more-2026-11-29.md L1). */
+export interface BrowserHandoff {
+    operation: NonNullable<ToolTraceItem['pending_operation']>;
+    /** What the model asked the user to do, as the card says it. */
+    summary: string;
+}
+
+const handoffOf = (trace: ToolTraceItem): BrowserHandoff | null => {
+    for (const child of trace.children ?? []) {
+        const found = handoffOf(child);
+        if (found) return found;
+    }
+    const operation = trace.pending_operation;
+    if (!operation || operation.kind !== 'browser_handoff') return null;
+    const status = trace.operation_status;
+    if (status && status !== 'pending' && status !== 'error') return null;
+    const summary = typeof operation.preview?.summary === 'string' ? operation.preview.summary : '';
+    return { operation, summary };
+};
+
+/** The newest hand-off card of the conversation that still waits for the user's "done", or null. */
+export const pendingHandoff = (messages: Message[]): BrowserHandoff | null => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+        const traces = messages[index].toolTrace ?? [];
+        for (let at = traces.length - 1; at >= 0; at -= 1) {
+            const found = handoffOf(traces[at]);
+            if (found) return found;
+        }
+    }
+    return null;
+};

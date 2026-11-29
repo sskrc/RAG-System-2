@@ -37,6 +37,19 @@ async fn site() -> (String, Arc<AtomicUsize>) {
                 } else if path.starts_with("/form") {
                     let query = path.split_once('?').map(|(_, query)| query).unwrap_or_default();
                     format!("<title>Form {query}</title><p>got</p>")
+                } else if path.starts_with("/ops") {
+                    r#"<title>ops</title>
+<input id="field" value="abc">
+<select id="pick"><option value="a">Apple</option><option value="b">Banana</option></select>
+<button id="menu" onmouseenter="document.title='hovered'">menu</button>
+<div id="card" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','card')" style="width:80px;height:40px;background:#ccc">card</div>
+<div id="bin" ondragover="event.preventDefault()" ondrop="event.preventDefault(); document.title='dropped:' + event.dataTransfer.getData('text/plain')" style="width:120px;height:60px;margin-top:20px;background:#eee">bin</div>
+<script>
+document.getElementById('pick').addEventListener('change', (e) => { document.title = 'picked:' + e.target.value; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.title = 'escaped'; });
+setTimeout(() => { const late = document.createElement('p'); late.id = 'late'; late.textContent = 'arrived late'; document.body.appendChild(late); }, 1200);
+</script>"#
+                        .to_string()
                 } else if path.starts_with("/width") {
                     "<meta name=\"viewport\" content=\"width=device-width\"><title>w</title><script>document.title = 'w' + innerWidth + (matchMedia('(pointer: coarse)').matches ? 'touch' : '')</script>".to_string()
                 } else {
@@ -137,6 +150,54 @@ async fn a_page_is_opened_read_clicked_typed_into_and_previewed_offline() {
     tab.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap();
     assert_eq!(tab.page()["title"], "Next");
 
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keys_choices_hover_drag_history_and_waiting() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap();
+    tab.navigate(&format!("{base}/ops"), Duration::from_secs(20)).await.unwrap();
+    // Waiting: what comes late, and what is not coming.
+    let came = tab.wait_for(Some("arrived late"), None, false, Duration::from_secs(5)).await.unwrap();
+    assert_eq!(came["found"], true, "{came}");
+    let never = tab.wait_for(None, Some("#nothing"), false, Duration::from_millis(600)).await.unwrap();
+    assert_eq!(never["found"], false);
+    let gone = tab.wait_for(None, Some("#nothing"), true, Duration::from_millis(600)).await.unwrap();
+    assert_eq!(gone["found"], true, "what is not there is gone at once");
+    // A key on the page, and keys in a field.
+    tab.press(None, "Escape").await.unwrap();
+    assert_eq!(tab.page()["title"], "escaped");
+    tab.press(Some(&json!({"selector": "#field"})), "Control+A").await.unwrap();
+    tab.press(None, "Backspace").await.unwrap();
+    tab.press(None, "x").await.unwrap();
+    let field = tab.snapshot(1000, 50).await.unwrap()["elements"].as_array().unwrap().iter().find(|element| element["tag"] == "input").cloned().unwrap();
+    assert_eq!(field["value"], "x", "select all, delete, type: {field}");
+    // A choice by its label.
+    let picked = tab.select(&json!({"selector": "#pick"}), None, Some("Banana")).await.unwrap();
+    assert_eq!((picked["value"].as_str(), picked["page"]["title"].as_str()), (Some("b"), Some("picked:b")), "{picked}");
+    assert!(matches!(tab.select(&json!({"selector": "#field"}), Some("a"), None).await, Err(TabError::Refused(_))), "only a <select>");
+    // The mouse over a menu.
+    tab.hover(&json!({"selector": "#menu"})).await.unwrap();
+    assert_eq!(tab.fresh_page().await["title"], "hovered");
+    // A native drag, dropped.
+    let dragged = tab.drag(&json!({"selector": "#card"}), &json!({"selector": "#bin"})).await.unwrap();
+    assert_eq!(dragged["page"]["title"], "dropped:card", "{dragged}");
+    // Back, forward and again.
+    let back = tab.history("back").await.unwrap();
+    assert_eq!(back["title"], "Next", "{back}");
+    let forward = tab.history("forward").await.unwrap();
+    assert_eq!(forward["title"], "ops", "{forward}");
+    let again = tab.history("reload").await.unwrap();
+    assert_eq!(again["timedOut"], false, "{again}");
     browsers.stop_all().await;
     let _ = std::fs::remove_dir_all(homes);
 }

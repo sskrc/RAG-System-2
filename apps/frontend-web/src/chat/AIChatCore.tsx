@@ -31,7 +31,7 @@ import { useLiveShare } from './useLiveShare';
 import { useVoiceConversation } from './useVoiceConversation';
 import { useOperationApprovals } from './useOperationApprovals';
 import { presentedThumbnailIds } from './presentedThumbnails';
-import { collectBrowserScreens } from './browserScreens';
+import { collectBrowserScreens, pendingHandoff } from './browserScreens';
 import BrowserPanel from './BrowserPanel';
 import { answeringRowLabel } from './chatModels';
 import { useChatHost, type ChatBackLayerProps } from './chatHost';
@@ -167,10 +167,23 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         if (pageCount === 0) setWorkspaceOpen(false);
     }
     const [browserPanelDismissed, setBrowserPanelDismissed] = useState(false);
+    // A hand-off the model asked of the user waits on its card: the page live, whatever was closed or how wide.
+    const handoff = useMemo(() => pendingHandoff(thread.messages), [thread.messages]);
+    const [prevHandoffId, setPrevHandoffId] = useState<string | null>(null);
     const [browserLive, setBrowserLive] = useState(false);
     // What the live page opens when it is empty: the address of the screen it was opened from.
     const [browserStartUrl, setBrowserStartUrl] = useState<string | null>(null);
     const [selectedBrowserStep, setSelectedBrowserStep] = useState<number | null>(null);
+    const handoffId = handoff ? String(handoff.operation.operation_id ?? '') : null;
+    if (handoffId !== prevHandoffId) {
+        setPrevHandoffId(handoffId);
+        if (handoffId) {
+            setBrowserPanelOpen(true);
+            setBrowserPanelDismissed(false);
+            setBrowserLive(true);
+            setSelectedBrowserStep(null);
+        }
+    }
     // Adjusted while rendering (not in an effect): the panel opens when a screen arrives, closes when none is left.
     // On a phone and in the side chat it waits for the header's button: there it would sit above the
     // thread, over the same screen the call's card already shows (browser-mobile-ui-2026-11-21.md).
@@ -217,6 +230,9 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         const at = browserScreens.findIndex((entry) => entry.screenshot_id === screen.screenshot_id);
         setSelectedBrowserStep(at >= 0 && at < browserScreens.length - 1 ? at : null);
     };
+    const handoffShown = handoff
+        ? { ...handoff, onDone: () => void approvals.execute(handoff.operation), onCancel: () => approvals.reject(handoff.operation) }
+        : null;
     const toggleBrowserPanel = () => {
         if (browserLiveUrl || browserPanelOpen) {
             closeBrowserPanel();
@@ -550,6 +566,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                     liveSocketUrl={browserLiveUrl}
                                     onGoLive={goLive ? () => goLive() : undefined}
                                     liveStartUrl={browserStartUrl}
+                                    handoff={handoffShown}
                                     compact
                                 />
                             )}
@@ -633,6 +650,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                 liveSocketUrl={browserLiveUrl}
                                 onGoLive={goLive ? () => goLive() : undefined}
                                 liveStartUrl={browserStartUrl}
+                                handoff={handoffShown}
                             />
                         )}
                         </div>

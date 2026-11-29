@@ -191,6 +191,8 @@ pub struct Tab {
     screencasting: AtomicBool,
     pending_ack: Mutex<Option<i64>>,
     last_frame: Mutex<Option<Bytes>>,
+    /// What a native drag carried, while `drag` holds drags (`Input.dragIntercepted`).
+    dragged: Mutex<Option<Value>>,
     /// One call of the model's at a time.
     turns: tokio::sync::Mutex<()>,
     used: Mutex<Instant>,
@@ -219,6 +221,7 @@ impl Tab {
             screencasting: AtomicBool::new(false),
             pending_ack: Mutex::new(None),
             last_frame: Mutex::new(None),
+            dragged: Mutex::new(None),
             turns: tokio::sync::Mutex::new(()),
             used: Mutex::new(Instant::now()),
         });
@@ -229,6 +232,9 @@ impl Tab {
             ("Page.setLifecycleEventsEnabled", json!({"enabled": true})),
             ("Inspector.enable", json!({})),
             ("Page.setInterceptFileChooserDialog", json!({"enabled": true})),
+            // The page is the focused one, as a window in front is: keys reach it, and a page that
+            // waits for the focus (or stops when it loses it) goes on.
+            ("Emulation.setFocusEmulationEnabled", json!({"enabled": true})),
         ] {
             cdp.call(session, method, params).await?;
         }
@@ -314,6 +320,9 @@ impl Tab {
                 // An alert is closed, a confirm or a prompt is declined: nothing a page asks is agreed to unasked.
                 let accept = matches!(kind, "alert" | "beforeunload");
                 let _ = self.cdp.call(Some(&self.session), "Page.handleJavaScriptDialog", json!({"accept": accept})).await;
+            }
+            "Input.dragIntercepted" => {
+                *self.dragged.lock() = params.get("data").cloned();
             }
             "Inspector.targetCrashed" => {
                 self.state.lock().crashed = true;
@@ -489,6 +498,13 @@ impl Tab {
         }
     }
 
+    /// The page's state now, its address and title read from the page first (a page that
+    /// changed its title in a script tells no event of it).
+    pub async fn fresh_page(&self) -> Value {
+        self.refresh_title().await;
+        self.page()
+    }
+
     /// The page's state now, as the model reads it.
     pub fn page(&self) -> Value {
         let mut state = self.state.lock();
@@ -598,7 +614,7 @@ impl Tab {
         let (starts, loads) = (*self.starts.borrow(), *self.loads.borrow());
         self.mouse_click(x, y).await?;
         self.settle_after(starts, loads).await;
-        Ok(json!({"ok": true, "tag": found.get("tag"), "text": found.get("text"), "page": self.page()}))
+        Ok(json!({"ok": true, "tag": found.get("tag"), "text": found.get("text"), "page": self.fresh_page().await}))
     }
 
     async fn press_enter(&self) -> Result<(), TabError> {
@@ -636,7 +652,157 @@ impl Tab {
         } else {
             tokio::time::sleep(SETTLE).await;
         }
-        Ok(json!({"ok": true, "submitted": submitted, "value": value, "page": self.page()}))
+        Ok(json!({"ok": true, "submitted": submitted, "value": value, "page": self.fresh_page().await}))
+    }
+
+    /// Presses `key` (a key's name, or a chord such as `Control+A`), on the element `target`
+    /// names when there is one (it is focused first), else wherever the focus is.
+    pub async fn press(&self, target: Option<&Value>, key: &str) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        let chord = Chord::parse(key).ok_or_else(|| TabError::Refused(format!("知らないキーです: {key} (Enter・Escape・Tab・ArrowUp・Control+A などの形で)")))?;
+        if let Some(target) = target {
+            let mut argument = target.clone();
+            argument["focusAny"] = Value::Bool(true);
+            self.locate(&argument, false).await?;
+        }
+        let (starts, loads) = (*self.starts.borrow(), *self.loads.borrow());
+        let mut down = json!({"type": if chord.text.is_some() { "keyDown" } else { "rawKeyDown" }, "key": chord.key, "code": chord.code, "windowsVirtualKeyCode": chord.key_code, "nativeVirtualKeyCode": chord.key_code, "modifiers": chord.modifiers});
+        if let Some(text) = &chord.text {
+            down["text"] = json!(text);
+        }
+        if let Some(command) = chord.command {
+            down["commands"] = json!([command]);
+        }
+        self.call("Input.dispatchKeyEvent", down).await?;
+        self.call("Input.dispatchKeyEvent", json!({"type": "keyUp", "key": chord.key, "code": chord.code, "windowsVirtualKeyCode": chord.key_code, "nativeVirtualKeyCode": chord.key_code, "modifiers": chord.modifiers})).await?;
+        self.settle_after(starts, loads).await;
+        Ok(json!({"ok": true, "key": key, "page": self.fresh_page().await}))
+    }
+
+    /// Chooses an option of a `<select>` by its value or its label.
+    pub async fn select(&self, target: &Value, value: Option<&str>, label: Option<&str>) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        let mut argument = target.clone();
+        argument["value"] = json!(value);
+        argument["label"] = json!(label);
+        let (starts, loads) = (*self.starts.borrow(), *self.loads.borrow());
+        let chosen = self.evaluate(scripts::SELECT, &argument).await?;
+        if chosen.get("ok").and_then(Value::as_bool) != Some(true) {
+            return Err(TabError::Refused(chosen.get("error").and_then(Value::as_str).unwrap_or("could not choose").to_string()));
+        }
+        self.settle_after(starts, loads).await;
+        Ok(json!({"ok": true, "value": chosen.get("value"), "label": chosen.get("label"), "page": self.fresh_page().await}))
+    }
+
+    /// Puts the mouse over the element `target` names (a menu that opens on it opens).
+    pub async fn hover(&self, target: &Value) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        let found = self.locate(target, false).await?;
+        let (x, y) = (found.get("x").and_then(Value::as_f64).unwrap_or(0.0), found.get("y").and_then(Value::as_f64).unwrap_or(0.0));
+        self.call("Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": x, "y": y})).await?;
+        tokio::time::sleep(SETTLE).await;
+        Ok(json!({"ok": true, "tag": found.get("tag")}))
+    }
+
+    /// Drags the element `from` names onto the one `to` names, as a hand would: the mouse
+    /// pressed on it, moved in steps, let go on the other. A native drag (HTML's
+    /// `draggable`, which mouse events alone do not finish in this browser) is held and
+    /// dropped through `Input.dispatchDragEvent`.
+    pub async fn drag(&self, from: &Value, to: &Value) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        let source = self.locate(from, false).await?;
+        let (x0, y0) = (source.get("x").and_then(Value::as_f64).unwrap_or(0.0), source.get("y").and_then(Value::as_f64).unwrap_or(0.0));
+        let mut target_arg = to.clone();
+        target_arg["noScroll"] = Value::Bool(true);
+        let target = self.evaluate(scripts::LOCATE, &target_arg).await?;
+        if target.get("ok").and_then(Value::as_bool) != Some(true) {
+            return Err(TabError::Refused(format!("drop target: {}", target.get("error").and_then(Value::as_str).unwrap_or("no such element"))));
+        }
+        let (x1, y1) = (target.get("x").and_then(Value::as_f64).unwrap_or(0.0), target.get("y").and_then(Value::as_f64).unwrap_or(0.0));
+        *self.dragged.lock() = None;
+        self.call("Input.setInterceptDrags", json!({"enabled": true})).await?;
+        let moved = async {
+            self.call("Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": x0, "y": y0})).await?;
+            self.call("Input.dispatchMouseEvent", json!({"type": "mousePressed", "x": x0, "y": y0, "button": "left", "buttons": 1, "clickCount": 1})).await?;
+            for step in 1..=10 {
+                let t = f64::from(step) / 10.0;
+                self.call("Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": x0 + (x1 - x0) * t, "y": y0 + (y1 - y0) * t, "button": "left", "buttons": 1})).await?;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let dragged = self.dragged.lock().take();
+            if let Some(data) = dragged {
+                for kind in ["dragEnter", "dragOver", "drop"] {
+                    self.call("Input.dispatchDragEvent", json!({"type": kind, "x": x1, "y": y1, "data": data, "modifiers": 0})).await?;
+                }
+            }
+            self.call("Input.dispatchMouseEvent", json!({"type": "mouseReleased", "x": x1, "y": y1, "button": "left", "buttons": 0, "clickCount": 1})).await?;
+            Ok::<_, TabError>(())
+        }
+        .await;
+        let _ = self.call("Input.setInterceptDrags", json!({"enabled": false})).await;
+        moved?;
+        tokio::time::sleep(SETTLE).await;
+        Ok(json!({"ok": true, "from": source.get("text"), "to": target.get("text"), "page": self.fresh_page().await}))
+    }
+
+    /// Goes back, forward, or loads the page again, and waits for it.
+    pub async fn history(&self, action: &str) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.go_online().await?;
+        let seen = *self.loads.borrow();
+        match action {
+            "reload" => {
+                self.call("Page.reload", json!({})).await?;
+            }
+            "back" | "forward" => {
+                let history = self.call("Page.getNavigationHistory", json!({})).await?;
+                let at = history.get("currentIndex").and_then(Value::as_i64).unwrap_or(0);
+                let entries = history.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
+                let index = if action == "back" { at - 1 } else { at + 1 };
+                let Some(entry) = usize::try_from(index).ok().and_then(|index| entries.get(index)) else {
+                    return Err(TabError::Refused(if action == "back" { "これより前のページはありません".to_string() } else { "これより先のページはありません".to_string() }));
+                };
+                let id = entry.get("id").and_then(Value::as_i64).unwrap_or(0);
+                self.call("Page.navigateToHistoryEntry", json!({"entryId": id})).await?;
+            }
+            _ => return Err(TabError::Refused(format!("知らない操作です: {action}"))),
+        }
+        let loaded = self.loaded_after(seen, Duration::from_secs(30)).await;
+        self.check()?;
+        tokio::time::sleep(SETTLE).await;
+        self.refresh_title().await;
+        let mut page = self.page();
+        page["timedOut"] = Value::Bool(!loaded);
+        Ok(page)
+    }
+
+    /// Waits until the page has `text`, or an element `selector` (or, with `gone`, until it
+    /// has not), up to `wait`. Says whether it came, and how long it took.
+    pub async fn wait_for(&self, text: Option<&str>, selector: Option<&str>, gone: bool, wait: Duration) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        let began = Instant::now();
+        let argument = json!({"text": text, "selector": selector});
+        loop {
+            self.check()?;
+            let present = self.evaluate(scripts::PRESENT, &argument).await.ok().and_then(|value| value.as_bool()).unwrap_or(false);
+            if present != gone {
+                return Ok(json!({"found": true, "waitedMs": began.elapsed().as_millis() as u64}));
+            }
+            if began.elapsed() >= wait {
+                return Ok(json!({"found": false, "waitedMs": began.elapsed().as_millis() as u64}));
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
     }
 
     pub async fn scroll(&self, direction: &str, amount: i64) -> Result<Value, TabError> {
@@ -818,6 +984,86 @@ impl Drop for Viewer {
     }
 }
 
+/// A key as `browser_press` names it (`Enter`, `Escape`, `a`, `Control+A`): what CDP is told.
+#[derive(Debug, Clone, PartialEq)]
+struct Chord {
+    key: String,
+    code: String,
+    key_code: u32,
+    modifiers: u32,
+    text: Option<String>,
+    command: Option<&'static str>,
+}
+
+impl Chord {
+    fn parse(raw: &str) -> Option<Chord> {
+        let parts: Vec<&str> = raw.split('+').map(str::trim).collect();
+        let (name, held) = parts.split_last()?;
+        let mut modifiers = 0;
+        for part in held {
+            modifiers |= match part.to_ascii_lowercase().as_str() {
+                "alt" | "option" => 1,
+                "control" | "ctrl" => 2,
+                "meta" | "cmd" | "command" => 4,
+                "shift" => 8,
+                _ => return None,
+            };
+        }
+        let named: &[(&str, &str, u32, Option<&str>)] = &[
+            ("Enter", "Enter", 13, Some("\r")),
+            ("Escape", "Escape", 27, None),
+            ("Tab", "Tab", 9, None),
+            ("Backspace", "Backspace", 8, None),
+            ("Delete", "Delete", 46, None),
+            ("ArrowUp", "ArrowUp", 38, None),
+            ("ArrowDown", "ArrowDown", 40, None),
+            ("ArrowLeft", "ArrowLeft", 37, None),
+            ("ArrowRight", "ArrowRight", 39, None),
+            ("Home", "Home", 36, None),
+            ("End", "End", 35, None),
+            ("PageUp", "PageUp", 33, None),
+            ("PageDown", "PageDown", 34, None),
+            ("Space", "Space", 32, Some(" ")),
+        ];
+        let lower = name.to_ascii_lowercase();
+        let lower = match lower.as_str() {
+            "esc" => "escape".to_string(),
+            "return" => "enter".to_string(),
+            "up" | "down" | "left" | "right" => format!("arrow{lower}"),
+            " " => "space".to_string(),
+            _ => lower,
+        };
+        let shortcut = modifiers & 0b0110 != 0;
+        if let Some((key, code, key_code, text)) = named.iter().find(|(key, ..)| key.to_ascii_lowercase() == lower) {
+            let key = if *key == "Space" { " " } else { key };
+            return Some(Chord { key: key.to_string(), code: code.to_string(), key_code: *key_code, modifiers, text: text.filter(|_| !shortcut).map(str::to_string), command: None });
+        }
+        let mut chars = name.chars();
+        let one = chars.next()?;
+        if chars.next().is_some() || !one.is_ascii_graphic() {
+            return None;
+        }
+        let upper = one.to_ascii_uppercase();
+        let code = if one.is_ascii_digit() { format!("Digit{one}") } else if one.is_ascii_alphabetic() { format!("Key{upper}") } else { String::new() };
+        let key_code = if one.is_ascii_alphanumeric() { u32::from(upper) } else { 0 };
+        let command = if shortcut {
+            match lower.as_str() {
+                "a" => Some("selectAll"),
+                "c" => Some("copy"),
+                "x" => Some("cut"),
+                "v" => Some("paste"),
+                "z" => Some("undo"),
+                "y" => Some("redo"),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let key = if modifiers & 8 != 0 { one.to_ascii_uppercase().to_string() } else { one.to_string() };
+        Some(Chord { text: (!shortcut).then(|| key.clone()), key, code, key_code, modifiers, command })
+    }
+}
+
 /// `raw` when it is an address the browser may open: http or https, a host, no
 /// user name or password in it. What the user types in the live view's address
 /// bar may leave the scheme out.
@@ -850,6 +1096,21 @@ mod tests {
             assert_eq!(agent.contains("Mobile"), mobile);
             assert_eq!(over["userAgentMetadata"]["mobile"], json!(mobile));
             assert!(!over.to_string().contains("Headless"));
+        }
+    }
+
+    #[test]
+    fn a_key_is_read_from_its_name_or_a_chord() {
+        let enter = Chord::parse("Enter").unwrap();
+        assert_eq!((enter.key.as_str(), enter.key_code, enter.text.as_deref()), ("Enter", 13, Some("\r")));
+        assert_eq!(Chord::parse("esc").unwrap().key, "Escape");
+        let all = Chord::parse("Control+A").unwrap();
+        assert_eq!((all.modifiers, all.command, all.text), (2, Some("selectAll"), None));
+        let shifted = Chord::parse("Shift+b").unwrap();
+        assert_eq!((shifted.key.as_str(), shifted.code.as_str(), shifted.text.as_deref()), ("B", "KeyB", Some("B")));
+        assert_eq!(Chord::parse("Space").unwrap().text.as_deref(), Some(" "));
+        for refused in ["", "Hyper+A", "F99", "あ", "Control+"] {
+            assert!(Chord::parse(refused).is_none(), "{refused:?}");
         }
     }
 

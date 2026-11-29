@@ -179,3 +179,42 @@
   width: 100%;
   height: auto;
 }
+
+/* The model's hand-off: what it asks the user to do in the page below, and the two answers. */
+.handoff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--chat-x-space-2) var(--chat-x-space-3);
+  padding: var(--chat-x-space-3) var(--chat-x-space-4);
+  border-bottom: 1px solid var(--chat-x-border-color);
+  background: var(--chat-x-surface-active);
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-text-primary);
+}
+
+.handoffText {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.handoffButtons {
+  display: flex;
+  gap: var(--chat-x-space-2);
+}
+
+.handoffDone {
+  padding: var(--chat-x-space-1) var(--chat-x-space-4);
+  border-radius: var(--chat-x-radius-1);
+  border: 1px solid var(--chat-x-accent-primary);
+  font-weight: var(--chat-x-weight-medium);
+  color: var(--chat-x-text-on-accent);
+  background: var(--chat-x-accent-primary);
+}
+
+.handoffCancel {
+  padding: var(--chat-x-space-1) var(--chat-x-space-4);
+  border-radius: var(--chat-x-radius-1);
+  border: 1px solid var(--chat-x-border-color);
+  font-weight: var(--chat-x-weight-medium);
+}
