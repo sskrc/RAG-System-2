@@ -174,7 +174,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         catch_ups: Default::default(),
         speech: Default::default(),
         subtitle_translations: Default::default(),
-        browser_network: Default::default(),
+        browsers: Default::default(),
         qdrant,
         liveness: Default::default(),
     });

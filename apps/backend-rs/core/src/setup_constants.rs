@@ -60,6 +60,11 @@ pub struct SetupConstants {
     pub browser_uid_last: u32,
     #[serde(rename = "RAG_SYSTEM_BROWSER_EGRESS_PORT")]
     pub browser_egress_port: u16,
+    /// Where the installer puts Chromium (Chrome for Testing's
+    /// `chrome-headless-shell`, of a version and sha256 it holds): `current/` is the
+    /// version that runs.
+    #[serde(rename = "RAG_SYSTEM_BROWSER_DIR")]
+    pub browser_dir: String,
     /// The tool the backend runs to hide what lies outside the data directory
     /// from the index worker and the converters (`install_storage_hide_tool`).
     #[serde(rename = "RAG_STORAGE_HIDE_TOOL")]

@@ -134,33 +134,6 @@ pub async fn steer(
     }
 }
 
-/// `POST /ai/chat/sessions/:session_id/browser-calls/:call_id/claim`: the tab takes a call
-/// of a browser tool to run it. 204 once; 409 when a tab has it already (a second tab, a
-/// replayed stream), 404 when no such call waits for the caller.
-pub async fn claim_browser_call(AuthUid(uid): AuthUid, State(state): State<Arc<ApiState>>, Path((session_id, call_id)): Path<(String, String)>) -> StatusCode {
-    browser_call_status(state.chat.claim_browser_call(uid, &session_id, &call_id))
-}
-
-/// `POST /ai/chat/sessions/:session_id/browser-calls/:call_id/result`: what the page answered,
-/// from the tab that claimed the call (browser-b1b-2026-11-20.md).
-pub async fn answer_browser_call(
-    AuthUid(uid): AuthUid,
-    State(state): State<Arc<ApiState>>,
-    Path((session_id, call_id)): Path<(String, String)>,
-    Json(answer): Json<crate::ai_chat::ScreenAnswer>,
-) -> StatusCode {
-    browser_call_status(state.chat.answer_browser_call(uid, &session_id, &call_id, answer))
-}
-
-fn browser_call_status(taken: Result<(), crate::ai_chat::CallRefusal>) -> StatusCode {
-    use crate::ai_chat::CallRefusal;
-    match taken {
-        Ok(()) => StatusCode::NO_CONTENT,
-        Err(CallRefusal::NotWaiting) => StatusCode::NOT_FOUND,
-        Err(CallRefusal::Claimed | CallRefusal::NotClaimed) => StatusCode::CONFLICT,
-    }
-}
-
 /// `GET /ai/status`: the chat's models, and whether it can hear and speak. The
 /// same for every signed-in user.
 pub async fn status(AuthUid(_uid): AuthUid, State(state): State<Arc<ApiState>>) -> impl IntoResponse {

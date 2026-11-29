@@ -1,0 +1,375 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ArrowLeft, ArrowRight, RotateCw } from 'lucide-react';
+import { controls } from './chatControls';
+import { chatHover } from './chatHover';
+import styles from './BrowserLive.module.css';
+import { modifiersOf, pagePoint, sentAsKey } from './browserLiveInput';
+
+/**
+ * The live view of the conversation's page in the user's browser on the server
+ * (browser-server-chromium-2026-11-29.md K6, K7): its frames drawn on a canvas, and
+ * the user's own mouse, wheel, keys and typing sent back (no card is asked: it is the
+ * user's hand). The page is laid out for this view's size: the view says it whenever
+ * it changes, with the screen's density and whether it is a phone's.
+ *
+ * Keys go through a hidden text field that has the focus while the view does: what
+ * an IME or a phone's keyboard composes arrives as text (`input`), and only the keys
+ * that type nothing (Enter, the arrows, Backspace, a shortcut) go as keys.
+ */
+
+/** What the server says of the page. */
+interface PageState {
+    url: string;
+    title: string;
+    loading: boolean;
+}
+
+type Phase = 'connecting' | 'starting' | 'live' | 'closed' | 'error';
+
+/** A failure the server said: its code, and what the browser said of it. */
+interface Failure {
+    code: string;
+    detail: string | null;
+}
+
+/** The failures the server words by a code (`api/ai_chat_browser.rs`). */
+const ERROR_CODES = ['unavailable', 'busy', 'failed', 'gone', 'crashed', 'invalid'];
+
+/** A view this narrow, on a touch screen, is laid out as a phone's. */
+const PHONE_WIDTH = 768;
+/** How far a finger moves before a touch is a scroll, not a tap (CSS pixels). */
+const TAP_SLOP = 8;
+/** The wheel's lines, in pixels. */
+const LINE_PIXELS = 40;
+
+const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socketUrl, compact = false }) => {
+    const { t } = useTranslation();
+    const boxRef = useRef<HTMLDivElement>(null);
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const keysRef = useRef<HTMLTextAreaElement>(null);
+    const socketRef = useRef<WebSocket | null>(null);
+    // The CSS size of the page the last frame showed.
+    const pageSize = useRef({ width: 1280, height: 800 });
+    const touch = useRef<{ id: number; x: number; y: number; lastX: number; lastY: number; scrolling: boolean } | null>(null);
+    const pendingMove = useRef<{ x: number; y: number; buttons: number } | null>(null);
+    const [phase, setPhase] = useState<Phase>('connecting');
+    const [failure, setFailure] = useState<Failure | null>(null);
+    const [page, setPage] = useState<PageState>({ url: '', title: '', loading: false });
+    const [address, setAddress] = useState<string | null>(null);
+    const [attempt, setAttempt] = useState(0);
+    const [note, setNote] = useState<Failure | null>(null);
+
+    const send = (message: Record<string, unknown>) => {
+        const socket = socketRef.current;
+        if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    };
+
+    const pointOf = (clientX: number, clientY: number) => {
+        const canvas = canvasRef.current;
+        if (!canvas) return { x: 0, y: 0 };
+        const rect = canvas.getBoundingClientRect();
+        return pagePoint({ x: clientX - rect.left, y: clientY - rect.top }, { width: rect.width, height: rect.height }, pageSize.current);
+    };
+
+    // The socket: frames in, the page's state in, and the view's size out when it opens.
+    useEffect(() => {
+        const socket = new WebSocket(socketUrl);
+        socket.binaryType = 'arraybuffer';
+        socketRef.current = socket;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let sent = '';
+        const sizeChanged = () => {
+            const box = boxRef.current;
+            if (!box) return;
+            const width = Math.round(box.clientWidth);
+            const height = Math.round(box.clientHeight);
+            if (width < 50 || height < 50) return;
+            const mobile = width < PHONE_WIDTH && window.matchMedia('(pointer: coarse)').matches;
+            const size = { t: 'viewport', width, height, dpr: Math.min(window.devicePixelRatio || 1, 3), mobile };
+            const key = JSON.stringify(size);
+            if (key === sent || socket.readyState !== WebSocket.OPEN) return;
+            sent = key;
+            socket.send(key);
+        };
+        let drawing = false;
+        let waiting: ArrayBuffer | null = null;
+        // Whether this socket has shown the page: a failure after that is of something the user did.
+        let shown = false;
+        const draw = async (data: ArrayBuffer) => {
+            drawing = true;
+            try {
+                const view = new DataView(data);
+                const width = view.getUint16(0, true);
+                const height = view.getUint16(2, true);
+                if (width > 0 && height > 0) pageSize.current = { width, height };
+                const bitmap = await createImageBitmap(new Blob([data.slice(4)], { type: 'image/jpeg' }));
+                const canvas = canvasRef.current;
+                const context = canvas?.getContext('2d');
+                if (canvas && context) {
+                    if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+                        canvas.width = bitmap.width;
+                        canvas.height = bitmap.height;
+                    }
+                    context.drawImage(bitmap, 0, 0);
+                }
+                bitmap.close();
+            } catch {
+                // A frame that does not decode is skipped: the next one draws.
+            } finally {
+                drawing = false;
+                // Only the newest frame that came while this one was drawn: older ones are past.
+                const next = waiting;
+                waiting = null;
+                if (next) void draw(next);
+            }
+        };
+        socket.onopen = () => {
+            setPhase('starting');
+            sizeChanged();
+        };
+        socket.onmessage = (event: MessageEvent) => {
+            if (event.data instanceof ArrayBuffer) {
+                shown = true;
+                setPhase('live');
+                if (drawing) waiting = event.data;
+                else void draw(event.data);
+                return;
+            }
+            let message: { t?: string; url?: string; title?: string; loading?: boolean; code?: string; detail?: string | null };
+            try {
+                message = JSON.parse(String(event.data));
+            } catch {
+                return;
+            }
+            if (message.t === 'state') {
+                shown = true;
+                setPhase('live');
+                setPage({ url: message.url ?? '', title: message.title ?? '', loading: message.loading === true });
+                sizeChanged();
+            } else if (message.t === 'error') {
+                const code = ERROR_CODES.includes(message.code ?? '') ? message.code! : 'failed';
+                const said: Failure = { code, detail: message.detail ?? null };
+                // What the user did failed (an address that cannot be opened): said a moment, the page goes on.
+                if (shown && (code === 'failed' || code === 'invalid')) {
+                    setNote(said);
+                    clearTimeout(noteTimer);
+                    noteTimer = setTimeout(() => setNote(null), 5000);
+                    return;
+                }
+                setFailure(said);
+                setPhase('error');
+            }
+        };
+        socket.onclose = () => setPhase((now) => (now === 'error' ? now : 'closed'));
+        let noteTimer: ReturnType<typeof setTimeout> | undefined;
+        const observer = new ResizeObserver(() => {
+            clearTimeout(timer);
+            timer = setTimeout(sizeChanged, 250);
+        });
+        if (boxRef.current) observer.observe(boxRef.current);
+        return () => {
+            observer.disconnect();
+            clearTimeout(timer);
+            clearTimeout(noteTimer);
+            socket.onopen = null;
+            socket.onmessage = null;
+            socket.onclose = null;
+            socket.close();
+            if (socketRef.current === socket) socketRef.current = null;
+        };
+    }, [socketUrl, attempt]);
+
+    // The wheel: not passive, so the panel itself does not scroll under it.
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const onWheel = (event: WheelEvent) => {
+            event.preventDefault();
+            const scale = event.deltaMode === 1 ? LINE_PIXELS : event.deltaMode === 2 ? canvas.clientHeight : 1;
+            const point = pointOf(event.clientX, event.clientY);
+            const socket = socketRef.current;
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ t: 'wheel', ...point, dx: event.deltaX * scale, dy: event.deltaY * scale, modifiers: modifiersOf(event) }));
+            }
+        };
+        canvas.addEventListener('wheel', onWheel, { passive: false });
+        return () => canvas.removeEventListener('wheel', onWheel);
+    }, []);
+
+    const buttonOf = (button: number) => (button === 1 ? 'middle' : button === 2 ? 'right' : 'left');
+
+    const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+        keysRef.current?.focus({ preventScroll: true });
+        event.currentTarget.setPointerCapture(event.pointerId);
+        if (event.pointerType === 'touch') {
+            touch.current = { id: event.pointerId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, scrolling: false };
+            return;
+        }
+        send({ t: 'mouse', kind: 'down', ...pointOf(event.clientX, event.clientY), button: buttonOf(event.button), buttons: event.buttons, clicks: event.detail || 1, modifiers: modifiersOf(event) });
+    };
+
+    const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+        const held = touch.current;
+        if (event.pointerType === 'touch') {
+            if (!held || held.id !== event.pointerId) return;
+            if (!held.scrolling && Math.hypot(event.clientX - held.x, event.clientY - held.y) > TAP_SLOP) held.scrolling = true;
+            if (held.scrolling) {
+                send({ t: 'wheel', ...pointOf(event.clientX, event.clientY), dx: held.lastX - event.clientX, dy: held.lastY - event.clientY });
+            }
+            held.lastX = event.clientX;
+            held.lastY = event.clientY;
+            return;
+        }
+        // One move a frame of the screen: the mouse sends far more than the page needs.
+        const first = pendingMove.current === null;
+        pendingMove.current = { ...pointOf(event.clientX, event.clientY), buttons: event.buttons };
+        if (first) {
+            requestAnimationFrame(() => {
+                const move = pendingMove.current;
+                pendingMove.current = null;
+                if (move) send({ t: 'mouse', kind: 'move', x: move.x, y: move.y, buttons: move.buttons, button: move.buttons & 1 ? 'left' : 'none' });
+            });
+        }
+    };
+
+    const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+        const held = touch.current;
+        if (event.pointerType === 'touch') {
+            touch.current = null;
+            if (held && held.id === event.pointerId && !held.scrolling) {
+                // A tap: a click where it landed.
+                const point = pointOf(event.clientX, event.clientY);
+                send({ t: 'mouse', kind: 'down', ...point, button: 'left', buttons: 1, clicks: 1 });
+                send({ t: 'mouse', kind: 'up', ...point, button: 'left', buttons: 0, clicks: 1 });
+            }
+            return;
+        }
+        send({ t: 'mouse', kind: 'up', ...pointOf(event.clientX, event.clientY), button: buttonOf(event.button), buttons: event.buttons, clicks: event.detail || 1, modifiers: modifiersOf(event) });
+    };
+
+    const keyMessage = (kind: 'down' | 'up', event: React.KeyboardEvent<HTMLTextAreaElement>) => ({
+        t: 'key',
+        kind,
+        key: event.key,
+        code: event.code,
+        key_code: event.keyCode,
+        modifiers: modifiersOf(event),
+    });
+
+    const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (event.nativeEvent.isComposing || !sentAsKey(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        send(keyMessage('down', event));
+    };
+
+    const onKeyUp = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (event.nativeEvent.isComposing || !sentAsKey(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        send(keyMessage('up', event));
+    };
+
+    const takeText = (field: HTMLTextAreaElement) => {
+        const text = field.value;
+        field.value = '';
+        if (text) send({ t: 'text', text });
+    };
+
+    const go = (event: React.FormEvent) => {
+        event.preventDefault();
+        if (address && address.trim()) send({ t: 'nav', action: 'go', url: address.trim() });
+        setAddress(null);
+    };
+
+    const wordsOf = (said: Failure) => {
+        const words = t(`chat.browserLive.errors.${said.code}`);
+        return said.detail ? `${words} (${said.detail})` : words;
+    };
+    const status = phase === 'error'
+        ? failure ? wordsOf(failure) : t('chat.browserLive.failed')
+        : phase === 'closed'
+            ? t('chat.browserLive.closed')
+            : phase === 'live'
+                ? null
+                : t('chat.browserLive.starting');
+
+    return (
+        <div className={`${styles.live}${compact ? ` ${styles.liveCompact}` : ''}`}>
+            <form className={styles.bar} onSubmit={go}>
+                <button type="button" className={`${controls.plainButton} ${styles.barButton} ${chatHover.browserIcon}`} onClick={() => send({ t: 'nav', action: 'back' })} aria-label={t('chat.browserLive.back')} title={t('chat.browserLive.back')}>
+                    <ArrowLeft size={14} />
+                </button>
+                <button type="button" className={`${controls.plainButton} ${styles.barButton} ${chatHover.browserIcon}`} onClick={() => send({ t: 'nav', action: 'forward' })} aria-label={t('chat.browserLive.forward')} title={t('chat.browserLive.forward')}>
+                    <ArrowRight size={14} />
+                </button>
+                <button type="button" className={`${controls.plainButton} ${styles.barButton} ${chatHover.browserIcon}`} onClick={() => send({ t: 'nav', action: 'reload' })} aria-label={t('chat.browserLive.reload')} title={t('chat.browserLive.reload')}>
+                    <RotateCw size={14} className={page.loading ? styles.spinning : undefined} />
+                </button>
+                <input
+                    className={styles.address}
+                    value={address ?? page.url}
+                    onChange={(event) => setAddress(event.target.value)}
+                    onFocus={(event) => {
+                        setAddress(page.url);
+                        event.target.select();
+                    }}
+                    onBlur={() => setAddress(null)}
+                    aria-label={t('chat.browserLive.address')}
+                    placeholder={t('chat.browserLive.addressPlaceholder')}
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    inputMode="url"
+                    enterKeyHint="go"
+                />
+            </form>
+            <div ref={boxRef} className={styles.screen}>
+                <canvas
+                    ref={canvasRef}
+                    className={styles.canvas}
+                    aria-label={page.title || t('chat.browserPanel.title')}
+                    onPointerDown={onPointerDown}
+                    onPointerMove={onPointerMove}
+                    onPointerUp={onPointerUp}
+                    onPointerCancel={() => {
+                        touch.current = null;
+                    }}
+                    onContextMenu={(event) => event.preventDefault()}
+                />
+                <textarea
+                    ref={keysRef}
+                    className={styles.keys}
+                    aria-label={t('chat.browserLive.keys')}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    onKeyDown={onKeyDown}
+                    onKeyUp={onKeyUp}
+                    onInput={(event) => {
+                        if (!(event.nativeEvent as InputEvent).isComposing) takeText(event.currentTarget);
+                    }}
+                    onCompositionEnd={(event) => takeText(event.currentTarget)}
+                />
+                {note && !status && <div className={styles.note} role="status">{wordsOf(note)}</div>}
+                {status && (
+                    <div className={styles.status} role="status">
+                        <span>{status}</span>
+                        {(phase === 'closed' || phase === 'error') && (
+                            <button type="button" className={`${controls.plainButton} ${styles.retry}`} onClick={() => {
+                                setFailure(null);
+                                setPhase('connecting');
+                                setAttempt((count) => count + 1);
+                            }}>
+                                {t('chat.browserLive.retry')}
+                            </button>
+                        )}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
+export default BrowserLive;

@@ -38,6 +38,13 @@ export const chatTransportError = (error: unknown): unknown => (
 );
 
 /** `call`, with its failure told the way the chat reads it. */
+/** A socket's address on this page's origin (`ws:` or `wss:` as the page is). */
+const socketUrl = (path: string): string => {
+    const url = new URL(path, window.location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    return url.toString();
+};
+
 const told = async <T>(call: () => Promise<T>): Promise<T> => {
     try {
         return await call();
@@ -138,25 +145,6 @@ export const ragChatTransport: ChatTransport = {
         return response.data.suggestion ?? null;
     }),
 
-    claimBrowserCall: (sessionId, callId) => told(async () => {
-        try {
-            await apiFetch(apiUrl(routes.aiChatBrowserCallClaim, { session_id: sessionId, call_id: callId }), { method: 'POST' });
-            return true;
-        } catch (error) {
-            // Taken by another tab, or over: this tab runs nothing.
-            if (error instanceof ApiError && (error.status === 404 || error.status === 409)) return false;
-            throw error;
-        }
-    }),
-
-    answerBrowserCall: (sessionId, callId, answer) => told(async () => {
-        await apiFetch(apiUrl(routes.aiChatBrowserCallResult, { session_id: sessionId, call_id: callId }), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(answer),
-        });
-    }),
-
     executeOperation: (operation) => told(async () => {
         const response = await apiClient.post<Record<string, unknown>>(apiUrl(routes.aiOperationsExecute), { operation });
         return response.data;
@@ -165,12 +153,9 @@ export const ragChatTransport: ChatTransport = {
     attachmentUrl: (attachmentId, sessionId) => apiUrl(routes.aiChatAttachment, { session_id: sessionId, attachment_id: attachmentId }),
     attachmentPreviewUrl: (attachmentId, sessionId) => `${apiUrl(routes.aiChatAttachment, { session_id: sessionId, attachment_id: attachmentId })}?preview=1`,
 
-    // The call's dialogue: the same origin's socket (the server refuses any other page).
-    dialogueSocketUrl: (sessionId) => {
-        const url = new URL(apiUrl(routes.aiChatDialogue, { session_id: sessionId }), window.location.href);
-        url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-        return url.toString();
-    },
+    // The call's dialogue and the browser's live view: the same origin's sockets (the server refuses any other page).
+    dialogueSocketUrl: (sessionId) => socketUrl(apiUrl(routes.aiChatDialogue, { session_id: sessionId })),
+    browserLiveUrl: (sessionId) => socketUrl(apiUrl(routes.aiChatBrowserLive, { session_id: sessionId })),
 
     // The id of a file a job made is the file's uuid (`chatJobOf`).
     fileUrl: (id) => apiUrl(routes.file, { uuid: id }),

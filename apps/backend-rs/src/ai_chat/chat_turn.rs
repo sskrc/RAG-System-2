@@ -346,20 +346,20 @@ pub(super) struct OurHost {
     selected_parent_path: String,
     notes: PreviewNotes,
     issued: Issued,
-    /// Where the browser's tools go: the screen, which runs them (`browser_host.rs`).
+    /// Where the browser's tools go: the conversation's page in the user's browser (`browser_host.rs`).
     pub(super) browser: Option<BrowserLink>,
 }
 
 impl OurHost {
     async fn answer(&self, call: HostToolCall) -> HostToolOutcome {
-        // The browser's tools run on the screen. What a click on a card pinned is checked as the
-        // files' are, but nothing was run by the click: the run is here.
+        // The browser's tools run here, in the user's browser. What a click on a card pinned is
+        // checked as the files' are, but nothing was run by the click: the run is here.
         if let Some(tool) = BrowserTool::named(&call.name).filter(|_| call.phase == HostPhase::Execute) {
             if tool.asks() && call.operation_ref.is_some() && !self.issued.take(&call) {
                 tracing::warn!(tool = call.name, "AI chat: an execute named an operation this turn did not issue: it is not run");
                 return HostToolOutcome::failed("この操作は、このターンが出した確認待ちの操作ではありません。もう一度依頼して、確認待ちの操作を作り直してください。", false);
             }
-            return self.on_screen(tool, call).await;
+            return self.on_server(tool, call).await;
         }
         // The card was run by its click: the chat server's `Execute` gets what it said.
         if call.phase == HostPhase::Execute {
@@ -803,8 +803,9 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         None => Vec::new(),
     };
     let mut tools = FsHost::for_card(&state, uid).tools();
-    // A schedule's run has no tab: the browser's tools run on the screen, and would only wait.
-    // Nor does it make or remove schedules: what a run read must not leave a schedule
+    // A schedule's run has no browser: its tools act on pages with the owner's logins, and what is
+    // asked of them (a click, a navigation once something was read) has no one to answer it
+    // (browser-server-chromium-2026-11-29.md K12). Nor does it make or remove schedules: what a run read must not leave a schedule
     // behind or take the owner's away (schedule-unattended-access-2026-11-28.md).
     if request.scheduled.is_some() {
         tools.retain(|tool| {
@@ -897,7 +898,7 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
         tx: &tx,
         control: &control,
         session_id: session_id.as_deref(),
-        host: OurHost { state: state.clone(), uid, line: line.clone(), turn: opening.record.clone(), row: Arc::default(), language, selected_parent_path, notes: PreviewNotes::default(), issued, browser: Some(BrowserLink { tx: tx.clone(), session_id: session_id.clone(), stop: control.stop.clone() }) },
+        host: OurHost { state: state.clone(), uid, line: line.clone(), turn: opening.record.clone(), row: Arc::default(), language, selected_parent_path, notes: PreviewNotes::default(), issued, browser: Some(BrowserLink { session_id: session_id.clone(), stop: control.stop.clone() }) },
     };
     let read = reading.read(stream, &opening).await;
     if let Some(turn_id) = turn_id.as_deref() {

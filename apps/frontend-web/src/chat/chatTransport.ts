@@ -12,7 +12,6 @@ import type {
 } from './chatSessionsApi';
 import type { ChatAttachmentPayload, PendingOperation, PermissionMode } from './chatTypes';
 import type { OperationFollowUp } from './operationFollowUp';
-import type { BrowserCallAnswer } from './browser/browserRelay';
 
 /**
  * What the chat asks of the server behind it (ai-router-2026-11-01.md, F3).
@@ -131,13 +130,6 @@ export interface ChatTransport {
      * (chat-input-suggestion-2026-11-28.md). An app without it leaves it out.
      */
     suggestNext?(sessionId: string, signal?: AbortSignal): Promise<string | null>;
-    /**
-     * A call of a `browser_*` tool the turn put to this tab (`browser_call`): take it to run it.
-     * False when another tab has it (or it is over): this tab runs nothing.
-     */
-    claimBrowserCall(sessionId: string, callId: string): Promise<boolean>;
-    /** What the page answered the call this tab claimed. */
-    answerBrowserCall(sessionId: string, callId: string, answer: BrowserCallAnswer): Promise<void>;
     /** Run the operation of an approval card; the answer is the server's, as it came. */
     executeOperation(operation: PendingOperation): Promise<Record<string, unknown>>;
 
@@ -178,6 +170,13 @@ export interface ChatTransport {
      * that has no such door leaves it out (voice-call-dialogue-2026-11-21.md).
      */
     dialogueSocketUrl?(sessionId: string): string;
+
+    /**
+     * Where the live view of the conversation's page in the user's browser on the server is (a WebSocket,
+     * `ws:` or `wss:`; the app's own origin): its frames, and the user's own hand in it
+     * (browser-server-chromium-2026-11-29.md). An app with no such browser leaves it out.
+     */
+    browserLiveUrl?(sessionId: string): string;
 
     // Settings and state.
     getPreferences(): Promise<ChatPreferences>;

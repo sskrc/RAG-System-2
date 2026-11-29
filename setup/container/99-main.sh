@@ -11,6 +11,7 @@ bootstrap_container() {
   run_timed_step "Configuring timezone" configure_timezone
   run_timed_step "Installing Docker" install_docker
   run_timed_step "Installing gVisor (run_code)" install_gvisor
+  run_timed_step "Installing the chat's browser (Chromium, pinned)" install_browser
   wait "$repo_unpack_pid"
   # Reads its pinned requirements from the unpacked tree.
   run_timed_step "Installing yt-dlp (pinned, with hashes)" install_yt_dlp

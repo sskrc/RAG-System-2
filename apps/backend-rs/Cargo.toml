@@ -49,9 +49,8 @@ ai-contract = { path = "../../vendor/ai-router-crates/ai-router/apps/backend-rs/
 # fails, and the shapes the chat's screen reads of it (the status, the conversations).
 # The chat's crate, moved back into this repository (ai-chat-move-back-2026-11-20.md C1).
 ai-host-contract = { path = "chat/contract" }
-# The check of an address a connection may go to (`egress_proxy::is_public_address`):
-# the WISP door of the in-browser browser takes the chat's own, not a second copy
-# (browser-b1a-2026-11-20.md).
+# The confinement of the chat's browsers (`confine::BROWSER`) and their egress proxy
+# (browser-server-chromium-2026-11-29.md): the chat's own, not a second copy.
 ai-chat-base = { path = "chat/base" }
 # The loop of a chat turn, its tools and the ports it asks of the app (the turn engine of
 # `ai_chat::turns`), and the wire of the LLM APIs it reads (ai-chat-move-back-2026-11-20.md C2).

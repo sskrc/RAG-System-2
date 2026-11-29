@@ -1,0 +1,833 @@
+//! A conversation's page in its user's browser: what the chat's `browser_*` tools
+//! do to it, what the live view shows of it (the screencast) and what the user
+//! does in it there (browser-server-chromium-2026-11-29.md K6–K9, K16).
+
+use super::cdp::{Cdp, CdpError, Event};
+use super::scripts;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
+use bytes::Bytes;
+use parking_lot::Mutex;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::{broadcast, watch};
+
+/// The page's size when no one is watching it yet.
+pub const DEFAULT_VIEWPORT: Viewport = Viewport { width: 1280, height: 800, dpr: 1.0, mobile: false };
+
+/// How big a viewport may be asked for (CSS pixels), and how dense.
+const MIN_SIDE: u32 = 200;
+const MAX_SIDE: u32 = 4000;
+const MAX_DPR: f64 = 3.0;
+/// The most pixels a frame of the screencast has on a side: a phone's 3x screen
+/// does not need a frame of its own size to be read.
+const MAX_FRAME_SIDE: f64 = 1920.0;
+
+/// How long a click or a key waits to see whether it started a navigation, and how
+/// long it then waits for that page; and how long the page is given to settle after.
+const NAVIGATION_START_WAIT: Duration = Duration::from_millis(700);
+const ACTION_LOAD_WAIT: Duration = Duration::from_secs(15);
+const SETTLE: Duration = Duration::from_millis(300);
+
+/// The size and the kind of screen the page is laid out for.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct Viewport {
+    pub width: u32,
+    pub height: u32,
+    pub dpr: f64,
+    pub mobile: bool,
+}
+
+impl Viewport {
+    /// One that can be asked for: the sides and the density held to what a screen has.
+    pub fn held(self) -> Viewport {
+        Viewport {
+            width: self.width.clamp(MIN_SIDE, MAX_SIDE),
+            height: self.height.clamp(MIN_SIDE, MAX_SIDE),
+            dpr: if self.dpr.is_finite() { self.dpr.clamp(1.0, MAX_DPR) } else { 1.0 },
+            mobile: self.mobile,
+        }
+    }
+
+    /// The most pixels of a frame of the screencast: the screen's own, held to [`MAX_FRAME_SIDE`].
+    fn frame_size(self) -> (u32, u32) {
+        let scale = (MAX_FRAME_SIDE / (f64::from(self.width.max(self.height)) * self.dpr)).min(1.0);
+        ((f64::from(self.width) * self.dpr * scale).round() as u32, (f64::from(self.height) * self.dpr * scale).round() as u32)
+    }
+}
+
+/// How the browser calls itself, without "Headless" (sites refuse a headless
+/// browser), for a desktop and for a phone.
+#[derive(Debug, Clone)]
+pub struct Agents {
+    pub major: String,
+    pub full: String,
+}
+
+impl Agents {
+    /// From `Browser.getVersion`'s `product` (`HeadlessChrome/158.0.8127.88`).
+    pub fn from_product(product: &str) -> Agents {
+        let full = product.rsplit('/').next().filter(|version| !version.is_empty()).unwrap_or("158.0.0.0").to_string();
+        let major = full.split('.').next().unwrap_or("158").to_string();
+        Agents { major, full }
+    }
+
+    fn override_for(&self, mobile: bool) -> Value {
+        let major = &self.major;
+        let (agent, platform) = if mobile {
+            (format!("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Mobile Safari/537.36"), "Android")
+        } else {
+            (format!("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"), "Linux")
+        };
+        json!({
+            "userAgent": agent,
+            "acceptLanguage": "ja,en-US;q=0.8,en;q=0.6",
+            "platform": if mobile { "Linux armv8l" } else { "Linux x86_64" },
+            "userAgentMetadata": {
+                "brands": [{"brand": "Chromium", "version": major}, {"brand": "Not_A Brand", "version": "24"}],
+                "fullVersionList": [{"brand": "Chromium", "version": self.full}, {"brand": "Not_A Brand", "version": "24.0.0.0"}],
+                "fullVersion": self.full,
+                "platform": platform,
+                "platformVersion": "",
+                "architecture": if mobile { "arm" } else { "x86" },
+                "model": "",
+                "mobile": mobile,
+            },
+        })
+    }
+}
+
+/// Why a tab could not do what it was asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TabError {
+    /// The browser is gone (it ended, crashed or ran out of memory).
+    Gone,
+    /// The page's renderer crashed: the tab is made again at the next call.
+    Crashed,
+    /// The browser did not answer in time.
+    Timeout(String),
+    /// What was asked cannot be done to this page (its words, for the model).
+    Refused(String),
+}
+
+impl std::fmt::Display for TabError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TabError::Gone => write!(f, "the browser is gone"),
+            TabError::Crashed => write!(f, "the page crashed"),
+            TabError::Timeout(what) => write!(f, "{what} did not answer in time"),
+            TabError::Refused(words) => write!(f, "{words}"),
+        }
+    }
+}
+
+impl From<CdpError> for TabError {
+    fn from(error: CdpError) -> Self {
+        match error {
+            CdpError::Closed => TabError::Gone,
+            CdpError::Timeout(method) => TabError::Timeout(method),
+            CdpError::Answered(words) => TabError::Refused(words),
+        }
+    }
+}
+
+/// What the live view is sent.
+#[derive(Debug, Clone)]
+pub enum Live {
+    /// A frame: the CSS size of the page it shows (two little-endian u16s), then the JPEG.
+    Frame(Bytes),
+    /// The page's address, title and state changed.
+    State,
+}
+
+/// What the user does in the live view.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum LiveInput {
+    Viewport { width: u32, height: u32, dpr: f64, mobile: bool },
+    Mouse { kind: String, x: f64, y: f64, #[serde(default)] button: String, #[serde(default)] buttons: u32, #[serde(default)] clicks: u32, #[serde(default)] modifiers: u32 },
+    Wheel { x: f64, y: f64, dx: f64, dy: f64, #[serde(default)] modifiers: u32 },
+    Key { kind: String, key: String, #[serde(default)] code: String, #[serde(default)] key_code: u32, #[serde(default)] modifiers: u32 },
+    Text { text: String },
+    Nav { action: String, #[serde(default)] url: Option<String> },
+}
+
+#[derive(Debug, Clone, Default)]
+struct State {
+    url: String,
+    title: String,
+    loading: bool,
+    crashed: bool,
+    offline: bool,
+    /// A dialog the page opened (`alert`, `confirm`) since the last call: what it said.
+    dialog: Option<String>,
+}
+
+/// One conversation's page.
+pub struct Tab {
+    cdp: Arc<Cdp>,
+    pub target: String,
+    session: String,
+    frame: Mutex<String>,
+    agents: Agents,
+    viewport: Mutex<Viewport>,
+    state: Mutex<State>,
+    /// Counts of the main frame's loads and of the navigations it started.
+    loads: watch::Sender<u64>,
+    starts: watch::Sender<u64>,
+    live: broadcast::Sender<Live>,
+    viewers: AtomicUsize,
+    screencasting: AtomicBool,
+    pending_ack: Mutex<Option<i64>>,
+    last_frame: Mutex<Option<Bytes>>,
+    /// One call of the model's at a time.
+    turns: tokio::sync::Mutex<()>,
+    used: Mutex<Instant>,
+}
+
+impl Tab {
+    /// A new page in the browser `cdp` talks to, laid out for `viewport`.
+    pub async fn open(cdp: Arc<Cdp>, agents: Agents, viewport: Viewport) -> Result<Arc<Tab>, TabError> {
+        let target = cdp.call(None, "Target.createTarget", json!({"url": "about:blank"})).await?;
+        let target = target.get("targetId").and_then(Value::as_str).ok_or_else(|| TabError::Refused("no target".to_string()))?.to_string();
+        let attached = cdp.call(None, "Target.attachToTarget", json!({"targetId": target, "flatten": true})).await?;
+        let session = attached.get("sessionId").and_then(Value::as_str).ok_or_else(|| TabError::Refused("no session".to_string()))?.to_string();
+        let events = cdp.listen(&session);
+        let tab = Arc::new(Tab {
+            cdp: cdp.clone(),
+            target,
+            session,
+            frame: Mutex::new(String::new()),
+            agents,
+            viewport: Mutex::new(viewport.held()),
+            state: Mutex::new(State { url: "about:blank".to_string(), ..State::default() }),
+            loads: watch::channel(0).0,
+            starts: watch::channel(0).0,
+            live: broadcast::channel(4).0,
+            viewers: AtomicUsize::new(0),
+            screencasting: AtomicBool::new(false),
+            pending_ack: Mutex::new(None),
+            last_frame: Mutex::new(None),
+            turns: tokio::sync::Mutex::new(()),
+            used: Mutex::new(Instant::now()),
+        });
+        tokio::spawn(Tab::follow(Arc::downgrade(&tab), events));
+        let session = Some(tab.session.as_str());
+        for (method, params) in [
+            ("Page.enable", json!({})),
+            ("Page.setLifecycleEventsEnabled", json!({"enabled": true})),
+            ("Inspector.enable", json!({})),
+            ("Page.setInterceptFileChooserDialog", json!({"enabled": true})),
+        ] {
+            cdp.call(session, method, params).await?;
+        }
+        let tree = cdp.call(session, "Page.getFrameTree", json!({})).await?;
+        if let Some(id) = tree.pointer("/frameTree/frame/id").and_then(Value::as_str) {
+            *tab.frame.lock() = id.to_string();
+        }
+        tab.lay_out(tab.viewport()).await?;
+        Ok(tab)
+    }
+
+    /// The page's events, until the tab or the browser goes.
+    async fn follow(tab: std::sync::Weak<Tab>, mut events: tokio::sync::mpsc::UnboundedReceiver<Event>) {
+        while let Some(event) = events.recv().await {
+            let Some(tab) = tab.upgrade() else { return };
+            tab.on_event(event).await;
+        }
+    }
+
+    /// The title read again, on a task of its own: the page may be held by a dialog
+    /// whose event is still behind this one, and the events must go on meanwhile.
+    fn refresh_title_later(self: &Arc<Self>) {
+        let tab = self.clone();
+        tokio::spawn(async move { tab.refresh_title().await });
+    }
+
+    async fn on_event(self: &Arc<Self>, event: Event) {
+        let params = &event.params;
+        let main = |frame: Option<&str>| frame.is_some_and(|frame| frame == self.frame.lock().as_str());
+        match event.method.as_str() {
+            "Page.screencastFrame" => {
+                let Some(data) = params.get("data").and_then(Value::as_str) else { return };
+                let Ok(jpeg) = BASE64.decode(data) else { return };
+                let css = |key: &str| params.pointer(&format!("/metadata/{key}")).and_then(Value::as_f64).unwrap_or(0.0).round().clamp(0.0, 65535.0) as u16;
+                let mut frame = Vec::with_capacity(jpeg.len() + 4);
+                frame.extend_from_slice(&css("deviceWidth").to_le_bytes());
+                frame.extend_from_slice(&css("deviceHeight").to_le_bytes());
+                frame.extend_from_slice(&jpeg);
+                let frame = Bytes::from(frame);
+                *self.last_frame.lock() = Some(frame.clone());
+                *self.pending_ack.lock() = params.get("sessionId").and_then(Value::as_i64);
+                if self.live.send(Live::Frame(frame)).is_err() {
+                    // No one is watching any more: the frame is acknowledged here, so the browser does not wait.
+                    self.ack_frame().await;
+                }
+            }
+            "Page.frameStartedLoading" if main(params.get("frameId").and_then(Value::as_str)) => {
+                self.starts.send_modify(|count| *count += 1);
+                self.state.lock().loading = true;
+                let _ = self.live.send(Live::State);
+            }
+            "Page.frameNavigated" => {
+                let frame = params.get("frame");
+                if frame.and_then(|frame| frame.get("parentId")).is_none() {
+                    if let Some(id) = frame.and_then(|frame| frame.get("id")).and_then(Value::as_str) {
+                        *self.frame.lock() = id.to_string();
+                    }
+                    if let Some(url) = frame.and_then(|frame| frame.get("url")).and_then(Value::as_str) {
+                        self.state.lock().url = url.to_string();
+                    }
+                    let _ = self.live.send(Live::State);
+                }
+            }
+            "Page.navigatedWithinDocument" if main(params.get("frameId").and_then(Value::as_str)) => {
+                if let Some(url) = params.get("url").and_then(Value::as_str) {
+                    self.state.lock().url = url.to_string();
+                }
+                let _ = self.live.send(Live::State);
+            }
+            "Page.loadEventFired" => {
+                self.loads.send_modify(|count| *count += 1);
+                self.state.lock().loading = false;
+                self.refresh_title_later();
+            }
+            "Page.frameStoppedLoading" if main(params.get("frameId").and_then(Value::as_str)) => {
+                self.state.lock().loading = false;
+                self.refresh_title_later();
+            }
+            "Page.javascriptDialogOpening" => {
+                let kind = params.get("type").and_then(Value::as_str).unwrap_or("alert");
+                let message = params.get("message").and_then(Value::as_str).unwrap_or_default();
+                self.state.lock().dialog = Some(format!("{kind}: {}", message.chars().take(300).collect::<String>()));
+                // An alert is closed, a confirm or a prompt is declined: nothing a page asks is agreed to unasked.
+                let accept = matches!(kind, "alert" | "beforeunload");
+                let _ = self.cdp.call(Some(&self.session), "Page.handleJavaScriptDialog", json!({"accept": accept})).await;
+            }
+            "Inspector.targetCrashed" => {
+                self.state.lock().crashed = true;
+                self.loads.send_modify(|count| *count += 1);
+                let _ = self.live.send(Live::State);
+            }
+            "Fetch.requestPaused" => {
+                // Only while a preview is shown is Fetch on: every request of it fails.
+                if let Some(id) = params.get("requestId").and_then(Value::as_str) {
+                    let _ = self.cdp.call(Some(&self.session), "Fetch.failRequest", json!({"requestId": id, "errorReason": "BlockedByClient"})).await;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    async fn refresh_title(&self) {
+        if let Ok(found) = self.evaluate(scripts::WHERE, &Value::Null).await {
+            let mut state = self.state.lock();
+            if let Some(url) = found.get("url").and_then(Value::as_str) {
+                state.url = url.to_string();
+            }
+            state.title = found.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
+        }
+        let _ = self.live.send(Live::State);
+    }
+
+    /// What the browser's own `Target.targetInfoChanged` says of the page.
+    pub fn take_info(&self, url: &str, title: &str) {
+        let mut state = self.state.lock();
+        let changed = state.url != url || state.title != title;
+        state.url = url.to_string();
+        state.title = title.to_string();
+        drop(state);
+        if changed {
+            let _ = self.live.send(Live::State);
+        }
+    }
+
+    /// Cancelled when the browser the page is in goes.
+    pub fn gone(&self) -> tokio_util::sync::CancellationToken {
+        self.cdp.closed()
+    }
+
+    pub fn is_crashed(&self) -> bool {
+        self.state.lock().crashed
+    }
+
+    pub fn last_used(&self) -> Instant {
+        *self.used.lock()
+    }
+
+    fn touch(&self) {
+        *self.used.lock() = Instant::now();
+    }
+
+    pub fn viewport(&self) -> Viewport {
+        *self.viewport.lock()
+    }
+
+    pub fn viewers(&self) -> usize {
+        self.viewers.load(Ordering::Relaxed)
+    }
+
+    /// The page's address, title and state, for the live view.
+    pub fn state_json(&self) -> Value {
+        let state = self.state.lock();
+        let viewport = self.viewport();
+        json!({
+            "t": "state",
+            "url": state.url,
+            "title": state.title,
+            "loading": state.loading,
+            "crashed": state.crashed,
+            "offline": state.offline,
+            "viewport": {"width": viewport.width, "height": viewport.height, "mobile": viewport.mobile},
+        })
+    }
+
+    fn check(&self) -> Result<(), TabError> {
+        if self.cdp.is_closed() {
+            return Err(TabError::Gone);
+        }
+        if self.is_crashed() {
+            return Err(TabError::Crashed);
+        }
+        Ok(())
+    }
+
+    async fn call(&self, method: &str, params: Value) -> Result<Value, TabError> {
+        self.check()?;
+        Ok(self.cdp.call(Some(&self.session), method, params).await?)
+    }
+
+    /// `function(argument)` in the page, its value.
+    async fn evaluate(&self, function: &str, argument: &Value) -> Result<Value, TabError> {
+        let answer = self
+            .cdp
+            .call(Some(&self.session), "Runtime.evaluate", json!({"expression": scripts::call(function, argument), "returnByValue": true, "awaitPromise": true}))
+            .await?;
+        if let Some(exception) = answer.get("exceptionDetails") {
+            let words = exception.pointer("/exception/description").or_else(|| exception.get("text")).and_then(Value::as_str).unwrap_or("the page's script failed");
+            return Err(TabError::Refused(words.chars().take(300).collect()));
+        }
+        Ok(answer.pointer("/result/value").cloned().unwrap_or(Value::Null))
+    }
+
+    /// Lays the page out for `viewport`: its size, its density, a phone's touch and name or a desktop's.
+    async fn lay_out(&self, viewport: Viewport) -> Result<(), TabError> {
+        let viewport = viewport.held();
+        *self.viewport.lock() = viewport;
+        self.call(
+            "Emulation.setDeviceMetricsOverride",
+            json!({"width": viewport.width, "height": viewport.height, "deviceScaleFactor": viewport.dpr, "mobile": viewport.mobile}),
+        )
+        .await?;
+        self.call("Emulation.setTouchEmulationEnabled", json!({"enabled": viewport.mobile, "maxTouchPoints": if viewport.mobile { 5 } else { 1 }})).await?;
+        self.call("Emulation.setUserAgentOverride", self.agents.override_for(viewport.mobile)).await?;
+        if self.screencasting.load(Ordering::Relaxed) {
+            self.start_screencast().await?;
+        }
+        let _ = self.live.send(Live::State);
+        Ok(())
+    }
+
+    /// A new size from the live view; the same one again changes nothing.
+    pub async fn resize(&self, viewport: Viewport) -> Result<(), TabError> {
+        if viewport.held() == self.viewport() {
+            return Ok(());
+        }
+        self.lay_out(viewport).await
+    }
+
+    async fn start_screencast(&self) -> Result<(), TabError> {
+        let (width, height) = self.viewport().frame_size();
+        self.call("Page.startScreencast", json!({"format": "jpeg", "quality": 70, "maxWidth": width, "maxHeight": height, "everyNthFrame": 1})).await?;
+        self.screencasting.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// One more viewer: the frames and the changes of state from now on, the
+    /// last frame first. The screencast runs while someone watches.
+    pub async fn watch(self: &Arc<Self>) -> Result<(broadcast::Receiver<Live>, Option<Bytes>, Viewer), TabError> {
+        let receiver = self.live.subscribe();
+        let viewer = Viewer { tab: self.clone() };
+        if self.viewers.fetch_add(1, Ordering::Relaxed) == 0 || !self.screencasting.load(Ordering::Relaxed) {
+            self.start_screencast().await?;
+        }
+        self.touch();
+        Ok((receiver, self.last_frame.lock().clone(), viewer))
+    }
+
+    /// The frame last sent was shown: the browser may send the next. One viewer's
+    /// word is enough (the fastest sets the pace; a slower one skips frames).
+    pub async fn ack_frame(&self) {
+        let pending = self.pending_ack.lock().take();
+        if let Some(id) = pending {
+            let _ = self.cdp.call(Some(&self.session), "Page.screencastFrameAck", json!({"sessionId": id})).await;
+        }
+    }
+
+    /// The page's state now, as the model reads it.
+    pub fn page(&self) -> Value {
+        let mut state = self.state.lock();
+        let mut page = json!({"url": state.url, "title": state.title, "state": if state.loading { "loading" } else { "complete" }});
+        if let Some(dialog) = state.dialog.take() {
+            page["dialog"] = Value::String(dialog);
+        }
+        page
+    }
+
+    /// Waits until a load of the main frame after `seen` (true), or `wait` passes (false).
+    async fn loaded_after(&self, seen: u64, wait: Duration) -> bool {
+        let mut loads = self.loads.subscribe();
+        tokio::time::timeout(wait, loads.wait_for(|count| *count > seen)).await.is_ok_and(|waited| waited.is_ok())
+    }
+
+    /// After a click or a key: if it started a navigation, its page loading (up to
+    /// a while); then a moment for the page to settle.
+    async fn settle_after(&self, starts: u64, loads: u64) {
+        let mut started = self.starts.subscribe();
+        let began = tokio::time::timeout(NAVIGATION_START_WAIT, started.wait_for(|count| *count > starts)).await.is_ok();
+        if began {
+            self.loaded_after(loads, ACTION_LOAD_WAIT).await;
+        }
+        tokio::time::sleep(SETTLE).await;
+    }
+
+    /// Leaves a preview: the page may reach the web again.
+    async fn go_online(&self) -> Result<(), TabError> {
+        if std::mem::take(&mut self.state.lock().offline) {
+            self.call("Fetch.disable", json!({})).await?;
+        }
+        Ok(())
+    }
+
+    /// Opens `url` (an address already checked to be http or https) and waits up to
+    /// `wait` for it to load.
+    pub async fn navigate(&self, url: &str, wait: Duration) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.go_online().await?;
+        self.open_address(url, wait).await
+    }
+
+    async fn open_address(&self, url: &str, wait: Duration) -> Result<Value, TabError> {
+        let seen = *self.loads.borrow();
+        let answer = self.call("Page.navigate", json!({"url": url})).await?;
+        if let Some(error) = answer.get("errorText").and_then(Value::as_str).filter(|error| !error.is_empty()) {
+            let mut page = self.page();
+            page["timedOut"] = Value::Bool(false);
+            page["error"] = Value::String(error.to_string());
+            return Ok(page);
+        }
+        // A move within the same document has no loader and no load.
+        let loaded = answer.get("loaderId").is_none() || self.loaded_after(seen, wait).await;
+        self.check()?;
+        tokio::time::sleep(SETTLE).await;
+        self.refresh_title().await;
+        let mut page = self.page();
+        page["timedOut"] = Value::Bool(!loaded);
+        Ok(page)
+    }
+
+    pub async fn snapshot(&self, max_chars: usize, max_elements: usize) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        let mut found = self.evaluate(scripts::SNAPSHOT, &json!({"maxChars": max_chars, "maxElements": max_elements})).await?;
+        if let Some(dialog) = self.page().get("dialog") {
+            found["dialog"] = dialog.clone();
+        }
+        Ok(found)
+    }
+
+    /// The element `target` names, found and brought into view; refused when it is
+    /// not there, not shown, disabled or covered (a click there would land on
+    /// something else: agent-browser's rule).
+    async fn locate(&self, target: &Value, focus: bool) -> Result<Value, TabError> {
+        let mut argument = target.clone();
+        argument["focus"] = Value::Bool(focus);
+        let found = self.evaluate(scripts::LOCATE, &argument).await?;
+        if found.get("ok").and_then(Value::as_bool) != Some(true) {
+            return Err(TabError::Refused(found.get("error").and_then(Value::as_str).unwrap_or("no such element").to_string()));
+        }
+        if found.get("disabled").and_then(Value::as_bool) == Some(true) {
+            return Err(TabError::Refused("the element is disabled".to_string()));
+        }
+        if let Some(cover) = found.get("coveredBy").and_then(Value::as_str) {
+            return Err(TabError::Refused(format!("the element is covered by <{cover}> (a dialog or a banner may be in the way: take a browser_snapshot)")));
+        }
+        Ok(found)
+    }
+
+    async fn mouse_click(&self, x: f64, y: f64) -> Result<(), TabError> {
+        self.call("Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": x, "y": y})).await?;
+        self.call("Input.dispatchMouseEvent", json!({"type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1})).await?;
+        self.call("Input.dispatchMouseEvent", json!({"type": "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 0, "clickCount": 1})).await?;
+        Ok(())
+    }
+
+    pub async fn click(&self, target: &Value) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        let found = self.locate(target, false).await?;
+        let (x, y) = (found.get("x").and_then(Value::as_f64).unwrap_or(0.0), found.get("y").and_then(Value::as_f64).unwrap_or(0.0));
+        let (starts, loads) = (*self.starts.borrow(), *self.loads.borrow());
+        self.mouse_click(x, y).await?;
+        self.settle_after(starts, loads).await;
+        Ok(json!({"ok": true, "tag": found.get("tag"), "text": found.get("text"), "page": self.page()}))
+    }
+
+    async fn press_enter(&self) -> Result<(), TabError> {
+        let key = json!({"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13});
+        let mut down = key.clone();
+        down["type"] = json!("keyDown");
+        down["text"] = json!("\r");
+        let mut up = key;
+        up["type"] = json!("keyUp");
+        self.call("Input.dispatchKeyEvent", down).await?;
+        self.call("Input.dispatchKeyEvent", up).await?;
+        Ok(())
+    }
+
+    /// Types `text` into the field `target` names (what it held is replaced), as a
+    /// user's keyboard would, and presses Enter when `submit`.
+    pub async fn type_text(&self, target: &Value, text: &str, submit: bool) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        let found = self.locate(target, true).await?;
+        if text.is_empty() {
+            self.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46})).await?;
+            self.call("Input.dispatchKeyEvent", json!({"type": "keyUp", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46})).await?;
+        } else {
+            self.call("Input.insertText", json!({"text": text})).await?;
+        }
+        let value = if found.get("password").and_then(Value::as_bool) == Some(true) { Value::Null } else { self.evaluate(scripts::FOCUSED_VALUE, &Value::Null).await.unwrap_or(Value::Null) };
+        let mut submitted = false;
+        if submit {
+            let (starts, loads) = (*self.starts.borrow(), *self.loads.borrow());
+            self.press_enter().await?;
+            submitted = true;
+            self.settle_after(starts, loads).await;
+        } else {
+            tokio::time::sleep(SETTLE).await;
+        }
+        Ok(json!({"ok": true, "submitted": submitted, "value": value, "page": self.page()}))
+    }
+
+    pub async fn scroll(&self, direction: &str, amount: i64) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        let moved = self.evaluate(scripts::SCROLL, &json!({"direction": direction, "amount": amount})).await?;
+        tokio::time::sleep(SETTLE).await;
+        Ok(moved)
+    }
+
+    /// A picture of what the page shows now: a PNG and its size.
+    pub async fn screenshot(&self) -> Result<(Vec<u8>, u32, u32), TabError> {
+        self.check()?;
+        let shot = self.call("Page.captureScreenshot", json!({"format": "png"})).await?;
+        let bytes = shot.get("data").and_then(Value::as_str).and_then(|data| BASE64.decode(data).ok()).ok_or_else(|| TabError::Refused("no picture".to_string()))?;
+        let viewport = self.viewport();
+        Ok((bytes, (f64::from(viewport.width) * viewport.dpr) as u32, (f64::from(viewport.height) * viewport.dpr) as u32))
+    }
+
+    /// Shows `html` (the conversation's) in the page with its network shut: every
+    /// request it makes fails (K9). The next navigation opens it again.
+    pub async fn preview(&self, html: &str) -> Result<Value, TabError> {
+        let _turn = self.turns.lock().await;
+        self.touch();
+        self.check()?;
+        if !self.state.lock().offline {
+            self.call("Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]})).await?;
+            self.state.lock().offline = true;
+        }
+        self.open_address("about:blank", Duration::from_secs(10)).await?;
+        let frame = self.frame.lock().clone();
+        self.call("Page.setDocumentContent", json!({"frameId": frame, "html": html})).await?;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        self.refresh_title().await;
+        let mut page = self.page();
+        page["timedOut"] = Value::Bool(false);
+        let _ = self.live.send(Live::State);
+        Ok(page)
+    }
+
+    /// What the user did in the live view: no card is asked, it is the user's own hand.
+    pub async fn input(&self, input: LiveInput) -> Result<(), TabError> {
+        self.touch();
+        let viewport = self.viewport();
+        let inside = |x: f64, y: f64| (x.clamp(0.0, f64::from(viewport.width)), y.clamp(0.0, f64::from(viewport.height)));
+        match input {
+            LiveInput::Viewport { width, height, dpr, mobile } => self.resize(Viewport { width, height, dpr, mobile }).await,
+            LiveInput::Mouse { kind, x, y, button, buttons, clicks, modifiers } => {
+                let kind = match kind.as_str() {
+                    "down" => "mousePressed",
+                    "up" => "mouseReleased",
+                    _ => "mouseMoved",
+                };
+                let button = match button.as_str() {
+                    "left" | "middle" | "right" => button.as_str(),
+                    _ => "none",
+                };
+                let (x, y) = inside(x, y);
+                self.call(
+                    "Input.dispatchMouseEvent",
+                    json!({"type": kind, "x": x, "y": y, "button": button, "buttons": buttons.min(31), "clickCount": clicks.min(3), "modifiers": modifiers & 0xf}),
+                )
+                .await
+                .map(drop)
+            }
+            LiveInput::Wheel { x, y, dx, dy, modifiers } => {
+                let (x, y) = inside(x, y);
+                let held = |delta: f64| if delta.is_finite() { delta.clamp(-5000.0, 5000.0) } else { 0.0 };
+                self.call("Input.dispatchMouseEvent", json!({"type": "mouseWheel", "x": x, "y": y, "deltaX": held(dx), "deltaY": held(dy), "modifiers": modifiers & 0xf})).await.map(drop)
+            }
+            LiveInput::Key { kind, key, code, key_code, modifiers } => {
+                if key.chars().count() > 32 || code.chars().count() > 32 {
+                    return Ok(());
+                }
+                let mut event = json!({"key": key, "code": code, "windowsVirtualKeyCode": key_code.min(255), "nativeVirtualKeyCode": key_code.min(255), "modifiers": modifiers & 0xf});
+                if kind == "down" {
+                    event["type"] = json!("rawKeyDown");
+                    if key == "Enter" {
+                        event["type"] = json!("keyDown");
+                        event["text"] = json!("\r");
+                    }
+                    // The editing shortcuts a headless browser does not map by itself.
+                    let control = modifiers & 0b0110 != 0;
+                    if control {
+                        let command = match key.to_ascii_lowercase().as_str() {
+                            "a" => Some("selectAll"),
+                            "z" => Some("undo"),
+                            "y" => Some("redo"),
+                            "x" => Some("cut"),
+                            "c" => Some("copy"),
+                            _ => None,
+                        };
+                        if let Some(command) = command {
+                            event["commands"] = json!([command]);
+                        }
+                    }
+                } else {
+                    event["type"] = json!("keyUp");
+                }
+                self.call("Input.dispatchKeyEvent", event).await.map(drop)
+            }
+            LiveInput::Text { text } => {
+                if text.is_empty() || text.chars().count() > 10_000 {
+                    return Ok(());
+                }
+                self.call("Input.insertText", json!({"text": text})).await.map(drop)
+            }
+            LiveInput::Nav { action, url } => match action.as_str() {
+                "go" => {
+                    let Some(url) = url.as_deref().and_then(web_address) else {
+                        return Err(TabError::Refused("http:// か https:// のアドレスだけを開けます".to_string()));
+                    };
+                    self.go_online().await?;
+                    self.call("Page.navigate", json!({"url": url})).await.map(drop)
+                }
+                "reload" => self.call("Page.reload", json!({})).await.map(drop),
+                "back" | "forward" => {
+                    let history = self.call("Page.getNavigationHistory", json!({})).await?;
+                    let at = history.get("currentIndex").and_then(Value::as_i64).unwrap_or(0);
+                    let entries = history.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
+                    let index = if action == "back" { at - 1 } else { at + 1 };
+                    let Some(entry) = usize::try_from(index).ok().and_then(|index| entries.get(index)) else { return Ok(()) };
+                    let Some(id) = entry.get("id").and_then(Value::as_i64) else { return Ok(()) };
+                    self.go_online().await?;
+                    self.call("Page.navigateToHistoryEntry", json!({"entryId": id})).await.map(drop)
+                }
+                _ => Ok(()),
+            },
+        }
+    }
+
+    /// Crashes the page's renderer, as a page that takes it over or runs it out of memory would.
+    #[cfg(test)]
+    pub async fn crash_for_test(&self) {
+        let _ = self.cdp.call_within(Some(&self.session), "Page.crash", json!({}), Duration::from_secs(2)).await;
+    }
+
+    /// Closes the page.
+    pub async fn close(&self) {
+        self.cdp.forget(&self.session);
+        let _ = self.cdp.call(None, "Target.closeTarget", json!({"targetId": self.target})).await;
+    }
+}
+
+/// A watcher of a tab: when the last goes, the screencast stops.
+pub struct Viewer {
+    tab: Arc<Tab>,
+}
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        if self.tab.viewers.fetch_sub(1, Ordering::Relaxed) == 1 {
+            let tab = self.tab.clone();
+            tokio::spawn(async move {
+                if tab.viewers() == 0 && tab.screencasting.swap(false, Ordering::Relaxed) {
+                    let _ = tab.cdp.call(Some(&tab.session), "Page.stopScreencast", json!({})).await;
+                }
+            });
+        }
+    }
+}
+
+/// `raw` when it is an address the browser may open: http or https, a host, no
+/// user name or password in it. What the user types in the live view's address
+/// bar may leave the scheme out.
+pub fn web_address(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let parsed = url::Url::parse(raw).or_else(|_| url::Url::parse(&format!("https://{raw}"))).ok()?;
+    (matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() && parsed.username().is_empty() && parsed.password().is_none()).then(|| parsed.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_viewport_is_held_to_what_a_screen_has_and_a_frame_to_its_pixels() {
+        let held = Viewport { width: 10, height: 99_999, dpr: f64::NAN, mobile: true }.held();
+        assert_eq!((held.width, held.height, held.dpr, held.mobile), (MIN_SIDE, MAX_SIDE, 1.0, true));
+        assert_eq!(Viewport { width: 390, height: 700, dpr: 3.0, mobile: true }.held().frame_size(), (1070, 1920), "a phone's 3x is held to 1920 on the long side");
+        assert_eq!(DEFAULT_VIEWPORT.frame_size(), (1280, 800));
+    }
+
+    #[test]
+    fn the_browser_does_not_call_itself_headless() {
+        let agents = Agents::from_product("HeadlessChrome/158.0.8127.88");
+        for mobile in [false, true] {
+            let over = agents.override_for(mobile);
+            let agent = over["userAgent"].as_str().unwrap();
+            assert!(!agent.contains("Headless"), "{agent}");
+            assert!(agent.contains("Chrome/158.0.0.0"));
+            assert_eq!(agent.contains("Mobile"), mobile);
+            assert_eq!(over["userAgentMetadata"]["mobile"], json!(mobile));
+            assert!(!over.to_string().contains("Headless"));
+        }
+    }
+
+    #[test]
+    fn only_a_web_address_is_opened_from_the_address_bar() {
+        assert_eq!(web_address("example.com").as_deref(), Some("https://example.com/"));
+        assert_eq!(web_address(" http://example.com/a?b ").as_deref(), Some("http://example.com/a?b"));
+        for refused in ["file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "data:text/html,x", "https://user:pw@example.com/", "about:blank"] {
+            assert_eq!(web_address(refused), None, "{refused}");
+        }
+    }
+
+    #[test]
+    fn the_live_inputs_are_read_from_their_words() {
+        let mouse: LiveInput = serde_json::from_value(json!({"t": "mouse", "kind": "down", "x": 1.5, "y": 2, "button": "left", "buttons": 1, "clicks": 1})).unwrap();
+        assert!(matches!(mouse, LiveInput::Mouse { ref kind, .. } if kind == "down"));
+        let key: LiveInput = serde_json::from_value(json!({"t": "key", "kind": "down", "key": "Enter", "code": "Enter", "key_code": 13})).unwrap();
+        assert!(matches!(key, LiveInput::Key { key_code: 13, .. }));
+        assert!(serde_json::from_value::<LiveInput>(json!({"t": "eval", "code": "x"})).is_err(), "nothing but what the view sends");
+    }
+}

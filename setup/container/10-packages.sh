@@ -287,6 +287,69 @@ declare -A RUSTUP_INIT_SHA256=(
   [aarch64-unknown-linux-gnu]=15f6e4ce9f583b929c996c91562bad6d4454f3281de858b02cdfdef615fac433
 )
 
+# The chat's browser (browser-server-chromium-2026-11-29.md): Chrome for Testing's
+# chrome-headless-shell, of a fixed version checked against its sha256, unpacked under
+# RAG_SYSTEM_BROWSER_DIR/<version> with `current` naming it. The backend runs it for each
+# user, confined (`services::browser`); this only puts the program and what it needs in
+# place: the libraries it links (Ubuntu's names, ldd checks each) and the fonts a page in
+# Japanese draws with. A pinned browser grows old: it renders whatever page it is given,
+# so the version is raised as Chrome's Stable moves (docs/setup.md, 固定した版とハッシュの更新).
+RAG_BROWSER_VERSION=158.0.8127.88
+declare -A RAG_BROWSER_SHA256=(
+  [linux64]=63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b
+  [linux-arm64]=9f89b7ef6574e4bbf6ddda9f17f1fab5626e93d6f7d852653232d0d3554df975
+)
+BROWSER_PACKAGES=(
+  libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libdbus-1-3 libdrm2 libexpat1
+  libgbm1 libglib2.0-0t64 libnspr4 libnss3 libudev1 libx11-6 libxcb1 libxcomposite1 libxdamage1
+  libxext6 libxfixes3 libxi6 libxkbcommon0 libxrandr2 libxrender1 libxres1
+  fonts-liberation fonts-noto-cjk fonts-noto-color-emoji
+)
+
+install_browser() {
+  local platform dir="$RAG_SYSTEM_BROWSER_DIR" target tmp missing
+  case "$(uname -m)" in
+    x86_64) platform=linux64 ;;
+    aarch64|arm64) platform=linux-arm64 ;;
+    *) die "チャットのブラウザの対応していないアーキテクチャです: $(uname -m)" ;;
+  esac
+  apt_fast_install "${BROWSER_PACKAGES[@]}"
+  target="$dir/$RAG_BROWSER_VERSION"
+  if [[ -x "$target/chrome-headless-shell" ]]; then
+    log "Chromium (chrome-headless-shell) $RAG_BROWSER_VERSION already installed"
+  else
+    install -d -o root -g root -m 0755 "$dir"
+    tmp="$(mktemp -d)"
+    if ! curl --proto '=https' --tlsv1.2 -fsSL -o "$tmp/browser.zip" \
+      "https://storage.googleapis.com/chrome-for-testing-public/${RAG_BROWSER_VERSION}/${platform}/chrome-headless-shell-${platform}.zip"; then
+      rm -rf "$tmp"
+      die "Chromium (chrome-headless-shell $RAG_BROWSER_VERSION) を取得できません"
+    fi
+    if ! printf '%s  %s\n' "${RAG_BROWSER_SHA256[$platform]}" "$tmp/browser.zip" | sha256sum --check --quiet --status -; then
+      rm -rf "$tmp"
+      die "Chromium ($RAG_BROWSER_VERSION, $platform) の sha256 が固定値と一致しません"
+    fi
+    python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$tmp/browser.zip" "$tmp/out" ||
+      { rm -rf "$tmp"; die "Chromium のアーカイブを展開できません"; }
+    rm -rf "$target.part"
+    mv "$tmp/out/chrome-headless-shell-${platform}" "$target.part"
+    rm -rf "$tmp"
+    # zipfile keeps no modes: the files are root's and readable by all, the programs runnable.
+    chown -R root:root "$target.part"
+    find "$target.part" -type d -exec chmod 0755 {} +
+    find "$target.part" -type f -exec chmod 0644 {} +
+    chmod 0755 "$target.part/chrome-headless-shell"
+    [[ -f "$target.part/chrome_crashpad_handler" ]] && chmod 0755 "$target.part/chrome_crashpad_handler"
+    mv "$target.part" "$target"
+  fi
+  missing="$(ldd "$target/chrome-headless-shell" | awk '/not found/ {print $1}' | tr '\n' ' ')"
+  [[ -z "$missing" ]] || die "Chromium の動かすライブラリが足りません: $missing (BROWSER_PACKAGES に足す)"
+  ln -sfn "$RAG_BROWSER_VERSION" "$dir/current"
+  # The versions that no longer run.
+  find "$dir" -mindepth 1 -maxdepth 1 -type d ! -name "$RAG_BROWSER_VERSION" -exec rm -rf {} +
+  log "Chromium (chrome-headless-shell) $RAG_BROWSER_VERSION installed"
+}
+
 # uv, from its release tarball of a fixed version checked against its
 # sha256 (as rustup-init is): it installs the Python yt-dlp's venv runs
 # (managed_python). The packages go in with the venv's own pip, from the

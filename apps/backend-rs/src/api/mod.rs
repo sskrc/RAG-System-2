@@ -24,7 +24,7 @@ pub mod ai_chat_preferences;
 pub mod ai_chat_view;
 pub mod auth;
 pub mod branding;
-pub mod browser_wisp;
+pub mod ai_chat_browser;
 pub mod ai_chat_dialogue;
 pub mod collabora;
 pub mod config;
@@ -664,15 +664,11 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/sessions/:session_id/attachments/:attachment_id",
             get(ai_chat::get_attachment),
         )
-        // The browser's tools run on the user's tab: it claims a call, then answers it
-        // (browser-b1b-2026-11-20.md).
+        // The live view of the conversation's page in the user's browser: its frames, and the
+        // user's own hand in it (browser-server-chromium-2026-11-29.md K6, K7).
         .route(
-            "/api/fs/ai/chat/sessions/:session_id/browser-calls/:call_id/claim",
-            post(ai_chat::claim_browser_call),
-        )
-        .route(
-            "/api/fs/ai/chat/sessions/:session_id/browser-calls/:call_id/result",
-            post(ai_chat::answer_browser_call).layer(DefaultBodyLimit::max(crate::ai_chat::ANSWER_BODY_LIMIT)),
+            "/api/fs/ai/chat/sessions/:session_id/browser/live",
+            get(ai_chat_browser::connect).layer(axum::middleware::from_fn(util::require_same_origin)),
         )
         // A file of a conversation into a folder the user chose.
         .route(
@@ -706,7 +702,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             post(ai_chat::execute_operation),
         )
         .route("/api/fs/ai/status", get(ai_chat::status))
-        .route("/api/fs/ai/browser/wisp/", browser_wisp::route())
         // The call's full-duplex dialogue with a speech-to-speech model (voice-call-dialogue-2026-11-21.md).
         .route(
             "/api/fs/ai/chat/sessions/:session_id/dialogue",

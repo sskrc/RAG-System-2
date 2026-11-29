@@ -634,8 +634,8 @@ settings! {
     /// was read (names, and `*.name` of two labels or more), separated by a
     /// comma or a space.
     ai_chat_http_allow_hosts: String = String::new(), env("AI_CHAT_HTTP_ALLOW_HOSTS"), [], check(|value| allow_hosts_check(value));
-    /// Whether the chat offers the `browser_*` tools: the user's own browser
-    /// runs the page (`/browser.html`), so nothing here runs a browser.
+    /// Whether the chat offers the `browser_*` tools and the live view of its
+    /// browser (a Chromium for each user, on this server).
     ai_chat_browser: bool = true, env("AI_CHAT_BROWSER"), [];
     /// How long a turn waits for the app's own tool (the files') to answer.
     ai_chat_host_call_seconds: u64 = 600, env("AI_CHAT_HOST_CALL_SECONDS"), [], check(|value| at_least(*value, 1));
@@ -728,13 +728,14 @@ settings! {
     /// How many chat turns one user runs at once (refused with `chat_busy`
     /// past it). 0 turns the limit off.
     ai_chat_max_turns_per_user: u64 = 3, env("AI_CHAT_MAX_TURNS_PER_USER"), [];
-    /// The ports a page of the in-browser browser may reach through the WISP
-    /// door (`GET /api/fs/ai/browser/wisp/`, browser-b1a-2026-11-20.md): the
-    /// door only carries TCP to a public address, and only to these ports.
-    /// Names are separated by a space or a comma.
-    browser_wisp_ports: String = "80 443".to_string(), env("FS_BROWSER_WISP_PORTS"), [];
-    /// How many streams one user holds open through the WISP door at once.
-    browser_wisp_streams_per_user: u64 = 32, env("FS_BROWSER_WISP_STREAMS_PER_USER"), [], check(|value| at_least(*value, 1));
+    /// The chat's browser (a Chromium for each user, on this server:
+    /// browser-server-chromium-2026-11-29.md): one that no one used or watched
+    /// for this many minutes is stopped (its profile, the user's logins, stays).
+    browser_idle_minutes: u64 = 10, env("FS_BROWSER_IDLE_MINUTES"), [], check(|value| at_least(*value, 1));
+    /// How many users' browsers run at once: one more stops the one used least lately.
+    browser_max_running: u64 = 4, env("FS_BROWSER_MAX_RUNNING"), [], check(|value| at_least(*value, 1));
+    /// The memory one user's browser may hold (MiB, its cgroup's `memory.max`).
+    browser_memory_mb: u64 = 2048, env("FS_BROWSER_MEMORY_MB"), [], check(|value| at_least(*value, 256));
     /// What one user's jobs may hold for download at once: the outputs of the
     /// ones that finished and the room the running ones were admitted for.
     /// They go when downloaded or after a day. 0 turns the limit off.

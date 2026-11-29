@@ -97,7 +97,13 @@ speech_output: boolean,
  * (AI-Router serves `dialogue` and the setting is on): the call then needs neither
  * `voice_input` nor `speech_output` (voice-call-dialogue-2026-11-21.md).
  */
-dialogue: boolean, };
+dialogue: boolean, 
+/**
+ * Whether the chat has its browser (the `browser_*` tools and the live view of
+ * a conversation's page): the setting is on, the machine has the browser and
+ * users sign in (browser-server-chromium-2026-11-29.md).
+ */
+browser: boolean, };
 
 export type VoiceTranscript = { text: string, 
 /**

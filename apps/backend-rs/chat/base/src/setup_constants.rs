@@ -41,6 +41,9 @@ pub const BROWSER_UID_CLAIMS: &str = "/run/rag-system/browser-uids";
 /// the installer's nft rule lets their uids send to.
 pub const BROWSER_EGRESS_PORT: u16 = 18412;
 
+/// Where the installer puts Chromium; `current/chrome-headless-shell` is what runs.
+pub const BROWSER_DIR: &str = "/opt/rag-system-browser";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,6 +76,7 @@ mod tests {
         assert_eq!(BROWSER_STATE, file.browser_state);
         assert_eq!(BROWSER_UID_CLAIMS, file.browser_uid_claims);
         assert_eq!(BROWSER_EGRESS_PORT, file.browser_egress_port);
+        assert_eq!(BROWSER_DIR, file.browser_dir);
         assert_eq!(crate::confine::BROWSER_UID_BASE, file.browser_uid_first);
         assert_eq!(crate::confine::BROWSER_UID_BASE + crate::confine::BROWSER_UID_COUNT - 1, file.browser_uid_last);
     }

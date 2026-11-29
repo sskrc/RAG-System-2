@@ -108,11 +108,14 @@ pub struct Pool {
     /// What a program of the pool is, in the words of an error, without an article and with one.
     what: &'static str,
     a_what: &'static str,
+    #[cfg_attr(any(test, feature = "test-support"), allow(dead_code))]
     base: u32,
     #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
     test_base: u32,
     count: u32,
+    #[cfg_attr(any(test, feature = "test-support"), allow(dead_code))]
     homes: &'static str,
+    #[cfg_attr(any(test, feature = "test-support"), allow(dead_code))]
     claims: &'static str,
     /// The tests' place for the homes and the claims (`<top>/homes-<pid>`, `<top>/claims`).
     #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]

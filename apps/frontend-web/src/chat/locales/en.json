@@ -478,11 +478,25 @@
         "runCode": {
             "source": "Code that ran"
         },
-        "browser": {
-            "open": "Open the browser",
-            "openHint": "The browser runs in a page of its own. Keep it open while the chat uses it.",
-            "openHintFrame": "The browser opens inside the chat.",
-            "insecure": "This page is not on a secure connection (http), so the browser cannot run. Open it over https or on localhost."
+        "browserLive": {
+            "starting": "Starting the browser…",
+            "failed": "The browser could not be opened.",
+            "closed": "The connection to the browser was lost.",
+            "retry": "Reopen",
+            "back": "Back",
+            "forward": "Forward",
+            "reload": "Reload",
+            "address": "Address",
+            "addressPlaceholder": "Enter an address (e.g. example.com)",
+            "keys": "Keys to the browser",
+            "errors": {
+                "unavailable": "The browser cannot be used.",
+                "busy": "Other users' browsers are running and no more can start now. Reopen it in a moment.",
+                "failed": "The browser could not do that.",
+                "gone": "The browser stopped. Reopen it to start it again.",
+                "crashed": "The page crashed. Reopen it for a new page.",
+                "invalid": "That cannot be sent to the browser."
+            }
         },
         "canvas": {
             "toggle": "Open or close the design area",

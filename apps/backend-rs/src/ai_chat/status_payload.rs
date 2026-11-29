@@ -32,7 +32,8 @@ pub(crate) async fn status_payload(state: &ServerChat) -> AiStatus {
     let voice_input = super::voice::voice_input_available(state);
     let speech_output = state.liveness.router().can_speak();
     let dialogue = super::dialogue::dialogue_available(state);
-    AiStatus { status: "online", models: AiModels { chat: chat_model_state(&app, state) }, voice_input, speech_output, dialogue }
+    let browser = app.ai_chat_browser && !state.app.admins.auth().disabled() && crate::services::browser::launch::chromium().exists();
+    AiStatus { status: "online", models: AiModels { chat: chat_model_state(&app, state) }, voice_input, speech_output, dialogue, browser }
 }
 
 /// `/ai/chat/capabilities`: what a turn can do now, as the chat server last
@@ -121,7 +122,8 @@ mod tests {
         let status = serde_json::to_value(status_payload(&state).await).unwrap();
         let mut top: Vec<&str> = status.as_object().unwrap().keys().map(String::as_str).collect();
         top.sort_unstable();
-        assert_eq!(top, ["dialogue", "models", "speech_output", "status", "voice_input"], "{status}");
+        assert_eq!(top, ["browser", "dialogue", "models", "speech_output", "status", "voice_input"], "{status}");
+        assert_eq!(status["browser"], false, "no Chromium here: {status}");
         assert_eq!(status["models"].as_object().unwrap().keys().collect::<Vec<_>>(), ["chat"], "{status}");
         let mut names = Vec::new();
         keys(&status, &mut names);

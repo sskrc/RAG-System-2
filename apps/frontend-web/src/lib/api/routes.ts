@@ -195,8 +195,7 @@ export const routes = {
     aiChatPreferences: fs('ai/chat/preferences', 'GET', 'PUT'),
     /** A file of a conversation, read through the conversation (`?preview=1`: a lighter picture); another conversation's id is not found (chat-file-isolation-2026-11-20.md). */
     /** The browser's tools run on this tab: it claims a call of a turn (204 once, 409 when taken), then answers it (browser-b1b-2026-11-20.md). */
-    aiChatBrowserCallClaim: fs('ai/chat/sessions/:session_id/browser-calls/:call_id/claim', 'POST'),
-    aiChatBrowserCallResult: fs('ai/chat/sessions/:session_id/browser-calls/:call_id/result', 'POST'),
+    aiChatBrowserLive: fs('ai/chat/sessions/:session_id/browser/live', 'GET'),
     aiChatAttachment: fs('ai/chat/sessions/:session_id/attachments/:attachment_id', 'GET'),
     /** `{parent_path}`: a file of a conversation copied into a folder the user chose (chat-files-2026-10-30.md). */
     aiChatAttachmentSave: fs('ai/chat/sessions/:session_id/attachments/:attachment_id/save', 'POST'),

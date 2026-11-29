@@ -562,7 +562,7 @@ const browserConversation = conversation('c-browser', 'ニュースのページ�
   A('記事の要点は次の 3 つです。\n\n1. 新しいデータセットが公開された\n2. 利用の条件は記事の右の欄にある\n3. 作者への取材の記事が続く', {
     tool_trace: [
       { type: 'tool_start', tool: 'browser_navigate', call_id: 'b0', step: 1, label: 'browser_navigate', detail: WEB_URL },
-      { type: 'tool_error', tool: 'browser_navigate', call_id: 'b0', step: 1, label: 'browser_navigate', detail: WEB_URL, error: 'ブラウザが開いていません (not_open)。', duration_ms: 1200 },
+      { type: 'tool_error', tool: 'browser_navigate', call_id: 'b0', step: 1, label: 'browser_navigate', detail: WEB_URL, error: 'ページが落ちました。もう一度呼ぶと新しいページで開き直します (開いていたページは失われました)。', duration_ms: 1200 },
       { type: 'tool_start', tool: 'browser_navigate', call_id: 'b1', step: 2, label: 'browser_navigate', detail: WEB_URL },
       { type: 'tool_result', tool: 'browser_navigate', call_id: 'b1', step: 2, label: 'browser_navigate', detail: WEB_URL, summary: 'Researchers publish a new open dataset', duration_ms: 3400, browser_screen: webScreen('att-web-1') },
       { type: 'tool_start', tool: 'browser_snapshot', call_id: 'b2', step: 3, label: 'browser_snapshot' },
@@ -596,18 +596,42 @@ const designRoutes = (base, file = 'design-a4.html') => async (url, request) => 
   return base(url, request);
 };
 
-// The chat's browser page, in place of the engine (which the build here does not carry):
-// the real page's frame with the sample screen where the engine draws, and a script that
-// marks it as framed the way browser-page.js does.
-const fakeBrowserPage = () => readFileSync(new URL('../../public/browser.html', import.meta.url), 'utf8')
-  .replace(/<canvas id="screen"[^>]*><\/canvas>/, '<img id="screen" src="/e2e-browser-screen.png" width="1024" height="768" alt="">')
-  .replace('<div id="status" data-state="starting"></div>', '<div id="status" data-state="ready">準備ができました。</div>');
+// The live view's socket (browser-server-chromium-2026-11-29.md), in place of the server's browser
+// (which the harness does not run: it mocks HTTP, not sockets): the page's state, then one frame,
+// the sample screen behind the four bytes of its CSS size.
+const FAKE_LIVE_SOCKET = `(() => {
+  const Real = window.WebSocket;
+  class Live extends EventTarget {
+    constructor(url) {
+      super();
+      if (!String(url).includes('/browser/live')) return new Real(url);
+      this.url = String(url);
+      this.readyState = 0;
+      this.binaryType = 'blob';
+      setTimeout(async () => {
+        this.readyState = 1;
+        if (this.onopen) this.onopen({});
+        if (this.onmessage) this.onmessage({ data: JSON.stringify({ t: 'state', url: '${WEB_URL}', title: 'Researchers publish a new open dataset', loading: false }) });
+        const shot = await (await fetch('/e2e-browser-screen.png')).arrayBuffer();
+        const frame = new Uint8Array(4 + shot.byteLength);
+        new DataView(frame.buffer).setUint16(0, 1024, true);
+        new DataView(frame.buffer).setUint16(2, 768, true);
+        frame.set(new Uint8Array(shot), 4);
+        if (this.onmessage) this.onmessage({ data: frame.buffer });
+      }, 50);
+    }
+    send() {}
+    close() { this.readyState = 3; }
+  }
+  Live.CONNECTING = 0; Live.OPEN = 1; Live.CLOSING = 2; Live.CLOSED = 3;
+  window.WebSocket = Live;
+})();`;
 const browserAppRoutes = (url) => {
-  if (url.pathname === '/browser.html') return { body: fakeBrowserPage(), contentType: 'text/html' };
-  if (url.pathname === '/browser-page.js') return { body: "if (window.top !== window) document.body.dataset.inFrame = '';", contentType: 'text/javascript' };
   if (url.pathname === '/e2e-browser-screen.png') return { body: sample('web-page.png'), contentType: 'image/png' };
   return undefined;
 };
+const BROWSER_STATUS = { ...AI_STATUS, browser: true };
+const liveShown = `(() => { const p = document.querySelector('aside[aria-label="ブラウザ画面"]'); const c = p && p.querySelector('canvas'); return !!c && c.width > 0 && !p.querySelector('[role="status"]'); })()`;
 
 // --- routes ---------------------------------------------------------------
 
@@ -1133,24 +1157,24 @@ export const chatScenarios = {
       await sleep(600);
     },
   },
-  // ...and the page itself, opened from the call that found none (browser-in-chat-2026-11-21.md).
+  // ...and the page live, where the server has the browser: opened with the header's button, the
+  // address bar above the page's frames (browser-server-chromium-2026-11-29.md).
   'ch-browser-live-mobile': {
-    path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: browserConversation }), appRoutes: browserAppRoutes, ready: threadReady(2),
+    path: '/chat', mobile: true, shell: SHELL, init: FAKE_LIVE_SOCKET, routes: chatRoutes({ active: browserConversation, status: BROWSER_STATUS }), appRoutes: browserAppRoutes, ready: threadReady(2),
     act: async (cdp) => {
       await imagesSettled(cdp);
-      await jsClick(cdp, byButtonText('ブラウザを開く'));
-      await must(cdp, `!!document.querySelector('aside[aria-label="ブラウザ画面"] iframe')`, 'page open');
-      await sleep(1500);
+      await jsClick(cdp, `document.querySelector('button[aria-label="ブラウザ画面の表示を切り替え"]')`);
+      await must(cdp, liveShown, 'the live page drawn');
+      await sleep(600);
     },
   },
-  // The same on a desktop: the panel beside the thread.
+  // The same on a desktop: the panel beside the thread, open with the conversation's browser screens.
   'ch-browser-live': {
-    path: '/chat', shell: SHELL, routes: chatRoutes({ active: browserConversation }), appRoutes: browserAppRoutes, ready: threadReady(2),
+    path: '/chat', shell: SHELL, init: FAKE_LIVE_SOCKET, routes: chatRoutes({ active: browserConversation, status: BROWSER_STATUS }), appRoutes: browserAppRoutes, ready: threadReady(2),
     act: async (cdp) => {
       await imagesSettled(cdp);
-      await jsClick(cdp, byButtonText('ブラウザを開く'));
-      await must(cdp, `!!document.querySelector('aside[aria-label="ブラウザ画面"] iframe')`, 'page open');
-      await sleep(1500);
+      await must(cdp, liveShown, 'the live page drawn');
+      await sleep(600);
     },
   },
   // The editor's Ctrl+L chat: the file preview with the chat beside it. The

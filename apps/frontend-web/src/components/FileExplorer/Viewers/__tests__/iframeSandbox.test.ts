@@ -68,11 +68,9 @@ describe('iframe sandboxing', () => {
 
     it('keeps the list of justified exceptions deliberate', () => {
         // Adding a frame here is a decision, not a default: the PDF viewer
-        // cannot be sandboxed in Chrome, the editors (Scratch, WebVensim) need the full frame,
-        // and the chat's browser is the app's own page on the app's origin.
+        // cannot be sandboxed in Chrome, and the editors (Scratch, WebVensim) need the full frame.
         const justified = [...new Set(frames.filter((f) => !f.sandboxed && f.justified).map((f) => f.file))].sort();
         expect(justified).toEqual([
-            'chat/BrowserPanel.tsx',
             'components/FileExplorer/Viewers/Image/EmbeddedImagePreview.tsx',
             'components/FileExplorer/Viewers/Specialized/AiPdfPreview.tsx',
             'components/FileExplorer/Viewers/Specialized/DocumentPreview.tsx',

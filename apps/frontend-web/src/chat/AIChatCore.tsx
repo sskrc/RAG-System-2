@@ -33,8 +33,6 @@ import { useOperationApprovals } from './useOperationApprovals';
 import { presentedThumbnailIds } from './presentedThumbnails';
 import { collectBrowserScreens } from './browserScreens';
 import BrowserPanel from './BrowserPanel';
-import { BrowserFrameContext, useBrowserFrame } from './browser/browserFrame';
-import { browserPageUrl } from './browser/browserProtocol';
 import { answeringRowLabel } from './chatModels';
 import { useChatHost, type ChatBackLayerProps } from './chatHost';
 import { ChatLayerContext, InsideChatContext, useChatLayer } from './chatLayer';
@@ -138,8 +136,6 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const filePreview = useChatFilePreview();
     const agent = useChatAgentSettings(sessions.activeId, sessions.setModel);
     const composer = useChatComposer();
-    // The chat's browser page, as a frame in the chat (browser-in-chat-2026-11-21.md).
-    const browserFrame = useBrowserFrame();
     const thread = useChatThread({
         sessions,
         agent,
@@ -147,7 +143,6 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         jobRows,
         selectedFileId,
         notify: composerNotice.show,
-        browserFrame,
         giveBackText: (text) => composer.giveBack(text, []),
     });
     const approvals = useOperationApprovals(thread, jobs);
@@ -170,6 +165,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         if (pageCount === 0) setWorkspaceOpen(false);
     }
     const [browserPanelDismissed, setBrowserPanelDismissed] = useState(false);
+    const [browserLive, setBrowserLive] = useState(false);
     const [selectedBrowserStep, setSelectedBrowserStep] = useState<number | null>(null);
     // Adjusted while rendering (not in an effect): the panel opens when a screen arrives, closes when none is left.
     // On a phone and in the side chat it waits for the header's button: there it would sit above the
@@ -178,28 +174,34 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     if (browserScreens.length !== prevBrowserCount) {
         setPrevBrowserCount(browserScreens.length);
         if (browserScreens.length > prevBrowserCount) {
-            if (!browserPanelDismissed && !compactHeader) setBrowserPanelOpen(true);
+            if (!browserPanelDismissed && !compactHeader) {
+                setBrowserPanelOpen(true);
+                // The page the tools act on, live: the user watches it and may take it over.
+                setBrowserLive(true);
+            }
             setSelectedBrowserStep(null);
         } else if (browserScreens.length === 0) {
             setBrowserPanelOpen(false);
         }
     }
-    const liveBrowserUrl = browserFrame.sessionId && browserFrame.sessionId === sessions.activeId ? browserPageUrl(browserFrame.sessionId) : null;
+    // The live view of the conversation's page in the user's browser on the server
+    // (browser-server-chromium-2026-11-29.md): where the server has the browser and the conversation is saved.
+    const browserLiveUrl = browserLive && agent.browserOffered && sessions.activeId && transport.browserLiveUrl
+        ? transport.browserLiveUrl(sessions.activeId)
+        : null;
     const closeBrowserPanel = () => {
         setBrowserPanelOpen(false);
+        setBrowserLive(false);
         setBrowserPanelDismissed(true);
-        browserFrame.close();
     };
     const toggleBrowserPanel = () => {
-        if (liveBrowserUrl) {
+        if (browserLiveUrl || browserPanelOpen) {
             closeBrowserPanel();
             return;
         }
-        setBrowserPanelOpen((open) => {
-            const next = !open;
-            setBrowserPanelDismissed(!next);
-            return next;
-        });
+        setBrowserPanelOpen(true);
+        setBrowserLive(true);
+        setBrowserPanelDismissed(false);
     };
     const { FilePreview, AttachmentPreview, ThumbnailSync, ShareDialog } = host;
     const Layer = host.BackLayer ?? NoBackLayer;
@@ -242,8 +244,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     const callConversation = dialogue.offered
         ? { ...voiceConversation, toggle: dialogue.toggle, speechReady: true }
         : voiceConversation;
-    // The live page stays mounted during a call, out of sight: taking its frame away would end it.
-    const showBrowserPanel = Boolean(liveBrowserUrl) || (browserPanelOpen && browserScreens.length > 0 && !inCall);
+    // Not during a call: the page goes on in the server's browser meanwhile, and the view opens again on it.
+    const showBrowserPanel = !inCall && (Boolean(browserLiveUrl) || (browserPanelOpen && browserScreens.length > 0));
     // The camera and the screen are shown only during the conversation.
     if (!inCall && liveShare.source) liveShare.share(null);
     // The conversation thinks as it was told to during it ("off" when it opens).
@@ -263,7 +265,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         setBrowserPanelDismissed(false);
         setSelectedBrowserStep(null);
         setPrevBrowserCount(0);
-        browserFrame.close();
+        setBrowserLive(false);
         setCanvasFocus(null);
         setWorkspaceOpen(false);
         setWorkspaceDismissed(false);
@@ -463,7 +465,6 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
             <ChatLayerContext.Provider value={layer}>
                 <InsideChatContext.Provider value>
                     <ChatSessionIdContext.Provider value={sessions.activeId}>
-                    <BrowserFrameContext.Provider value={browserFrame}>
                     <div
                         ref={box}
                         data-chat-ui=""
@@ -478,8 +479,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                             onNewConversation={handleNewConversation}
                             compact={compactHeader}
                             embedded={embedded}
-                            browserScreenCount={browserScreens.length + (liveBrowserUrl ? 1 : 0)}
-                            browserPanelOpen={browserPanelOpen || Boolean(liveBrowserUrl)}
+                            browserScreenCount={browserScreens.length + (agent.browserOffered && sessions.activeId ? 1 : 0)}
+                            browserPanelOpen={showBrowserPanel}
                             onToggleBrowserPanel={toggleBrowserPanel}
                             onShare={ShareDialog && sessions.activeId ? () => setShareOpen(true) : undefined}
                             listInDrawer={workspaceShown}
@@ -520,8 +521,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                     onSelectIndex={setSelectedBrowserStep}
                                     onClose={closeBrowserPanel}
                                     loading={thread.loading}
-                                    liveUrl={liveBrowserUrl}
-                                    hidden={inCall}
+                                    liveSocketUrl={browserLiveUrl}
                                     compact
                                 />
                             )}
@@ -602,8 +602,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                 onSelectIndex={setSelectedBrowserStep}
                                 onClose={closeBrowserPanel}
                                 loading={thread.loading}
-                                liveUrl={liveBrowserUrl}
-                                hidden={inCall}
+                                liveSocketUrl={browserLiveUrl}
                             />
                         )}
                         </div>
@@ -646,7 +645,6 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                             </HostPart>
                         )}
                     </div>
-                    </BrowserFrameContext.Provider>
                     </ChatSessionIdContext.Provider>
                 </InsideChatContext.Provider>
             </ChatLayerContext.Provider>

@@ -30,8 +30,6 @@ pub struct ServerState {
     engine: parking_lot::Mutex<Option<Option<Arc<super::turns::engine::Engine>>>>,
     /// What a card's click said when it failed to run, for the turn that follows.
     pub(super) failed_clicks: super::chat_cards::FailedClicks,
-    /// The calls of the browser's tools that wait for the user's tab.
-    pub(super) browser_calls: super::browser_host::BrowserCalls,
     /// A test's line to the engine, scripted (`scripted_line`): used in place of
     /// the engine's own.
     #[cfg(test)]
@@ -88,16 +86,6 @@ impl ServerState {
     /// The engine now, for the status of the settings screen.
     pub fn engine_now(&self) -> Option<Arc<super::turns::engine::Engine>> {
         self.engine.lock().clone().flatten()
-    }
-
-    /// A tab takes a call of a browser tool to run it: once (`browser_host.rs`).
-    pub(crate) fn claim_browser_call(&self, uid: u32, session_id: &str, call_id: &str) -> Result<(), super::CallRefusal> {
-        self.browser_calls.claim(uid, session_id, call_id)
-    }
-
-    /// What the tab that claimed a call of a browser tool says the page answered.
-    pub(crate) fn answer_browser_call(&self, uid: u32, session_id: &str, call_id: &str, answer: super::ScreenAnswer) -> Result<(), super::CallRefusal> {
-        self.browser_calls.answer(uid, session_id, call_id, answer)
     }
 
     /// Stops the running turn of `session_id` if `uid` started it

@@ -75,9 +75,9 @@ pub struct AppContext {
     /// What was translated for the subtitles lately, and who is translating
     /// (`services::subtitle_translate`).
     pub subtitle_translations: Arc<crate::services::subtitle_translate::TranslationCache>,
-    /// Whose chat browser has its network shut while it shows a preview
-    /// (`api/browser_wisp.rs`, github-issues-2-13-2026-11-24.md A3).
-    pub browser_network: Arc<crate::services::browser_network::BrowserNetwork>,
+    /// The chat's browsers: a Chromium for each user, on this server
+    /// (`services::browser`, browser-server-chromium-2026-11-29.md).
+    pub browsers: Arc<crate::services::browser::Browsers>,
     /// The vector store (`common::qdrant::Qdrant`): where it is, its key and
     /// its collections, read once.
     pub qdrant: crate::common::qdrant::Qdrant,

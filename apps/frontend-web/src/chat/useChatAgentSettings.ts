@@ -103,6 +103,8 @@ export const useChatAgentSettings = (
     const speechOutput = status?.speech_output === true;
     // The call can be a dialogue with a speech-to-speech model (voice-call-dialogue-2026-11-21.md).
     const dialogueOffered = status?.dialogue === true;
+    // The browser on the server: its tools and the live view (browser-server-chromium-2026-11-29.md).
+    const browserOffered = status?.browser === true;
     const cameraOffered = chatCameraOffered(activeModel);
     const fullAccessAllowed = fullAccessEnabled;
     const effectivePermissionMode: PermissionMode = fullAccessAllowed ? permissionMode : 'ask';
@@ -215,6 +217,7 @@ export const useChatAgentSettings = (
         voiceInput,
         speechOutput,
         dialogueOffered,
+        browserOffered,
         cameraOffered,
         adoptConversationModel,
         permissionMode: effectivePermissionMode,

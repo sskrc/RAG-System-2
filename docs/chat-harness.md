@@ -279,13 +279,20 @@ MCP は外部コマンドを起動できるため、信頼できる MCP サー�
 
 ### ブラウザ操作 (`browser_*`) と視覚的自己検証 (`browser_preview_html`)
 
-ブラウザの道具は、**利用者のブラウザの中**で動きます。サーバーはブラウザを動かしません (CDP の経路と設定 `browser_cdp_url` は消えました。`apps/backend-rs/src/ai_chat/browser_host.rs`)。動くのは `/browser.html` (firefox-wasm) のページで、ネットワークはバックエンドの WISP の口 (`/api/fs/ai/browser/wisp/`) を通ります。設定 `ai_chat_browser` (既定 true) で出し入れします。
+ブラウザの道具は、**サーバーで利用者ごとに動く Chromium** を操作します (browser-server-chromium-2026-11-29.md。`apps/backend-rs/src/services/browser/`、道具は `src/ai_chat/browser_host.rs`)。会話ごとに 1 ページ (タブ) を持ち、同じ利用者の会話どうしはクッキー (ログイン) を共有し、別の利用者とは分かれます。設定 `ai_chat_browser` (既定 true) で出し入れし、ログインの無い構成では使えません (誰もが同じ利用者になり、残ったログインを他人が使えるため)。
 
-- **提供ツール**: `browser_navigate` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_scroll` / `browser_screenshot` / `browser_preview_html` (`defer`)。
-- **流れ**: ターンの呼び出しは画面の出来事 `browser_call` になり、チャットの画面が**ただ 1 度**受け取って (`claim`) ページに頼み、答えを返します。答えはページの JSON そのままで、モデルに渡す文にするのはサーバー側です (サイトの文を「外部からのデータ」と印すのもここ)。画面が開いていないと、20 秒で「ブラウザが開いていない」の失敗になります。
-- `browser_navigate` は公開ウェブ (`http://` / `https://`) を開きます。会話がファイルなどを読んだ後は (`AfterRead`)、アドレス全体を見せる確認待ちのカードを出します (`web_search`・yt-dlp の検索と同じ。アドレスに読んだ内容を載せて外へ送れるため)。`browser_click` / `browser_type` は `ask` モードで確認待ちのカードを出します。どれも押すのは承認だけで、走らせるのはそのあとのターンの呼び出しです。
-- `browser_preview_html` は `create_simulation` / `update_simulation` の HTML をこのページで開いてスクリーンショットを返します。会話がファイルなどを読んだ後は、開く前に確認待ちのカードを出します (HTML はモデルが書いたもので、読んだ内容を含みうる)。開く前に、その利用者のブラウザの通信を WISP の口で止めます (`services/browser_network.rs` の `BrowserNetwork`、口は `api/browser_wisp.rs`): 開いていた接続は閉じ、新しい接続は断ります。止めた通信を開け直すのは `browser_navigate` だけで、ページはプレビューを空のページに替えてから次のアドレスを開きます。封じは見た目をデザインの枠と揃えるためのもので、持ち出しを止めるのはカードです (封じは利用者ごとで、開け直す瞬間に古いページが一瞬残るため)。口には会話の区別が無いので、同じ利用者の別の会話のブラウザも、次の `browser_navigate` まで止まります。いま開いているページは置き換わります。
-- スクリーンショットをモデルへ渡す前の再エンコード、WISP の SSRF の守り (プライベート・ループバックのアドレスへの出口) は、このファイルでは確かめていません。LC-11 (安全の再点検) で見ます。
+- **提供ツール**: `browser_navigate` / `browser_snapshot` / `browser_click` / `browser_type` / `browser_scroll` は即座に渡し、`browser_screenshot` / `browser_preview_html` は `defer`。
+- **エンジン**: Chrome for Testing の `chrome-headless-shell` (版と sha256 はインストーラが固定、`/opt/rag-system-browser/current/`)。CDP はポートでなくパイプ (`--remote-debugging-pipe`、fd 3 と 4)。
+- **閉じ込め**: MCP のサーバーと同じ仕組み (`ai_chat_base::confine` の `BROWSER` のプール)。利用者ごとに固定の uid (3130000〜)・ホーム `/var/lib/rag-system-browser/<利用者の uid>/` (プロファイル、0700)・cgroup (メモリは `FS_BROWSER_MEMORY_MB`、タスク 2048、CPU 2 コア。全ブラウザの親で CPU 4 コア)・mount/IPC/PID の名前空間・自前の `/dev` (shm 512m)・空の `/run`・データの置き場を覆う・`no_new_privs`・変換器と同じ seccomp。Chromium 自身のサンドボックスは seccomp が user namespace を禁じるので切ってあり (`--no-sandbox`)、外の閉じ込めがその代わりです。
+- **網**: Chromium は専用の出口の中継 (`127.0.0.1:18412`、`egress_proxy`) だけを使い (`--proxy-server`、ループバックも中継へ)、QUIC と WebRTC の UDP は切ります。中継は名前を自分で引き、公開のアドレスの 80・443 だけへつなぎます。インストーラの nft がブラウザの uid に、その口以外への送信を禁じます。
+- **ログインの保持**: プロファイルはディスクに残ります。期限の無いクッキー (セッションクッキー) は Chromium が終わるときに捨てるので、2 分ごとと止める前に `Storage.getCookies` で取り、root だけが読める `/var/lib/rag-system-browser-state/<uid>.json` (0600) に置き、次の起動で戻します。
+- **止める**: 使われず見られてもいない状態が `FS_BROWSER_IDLE_MINUTES` (既定 10) 分続くと止めます。同時に動く数は `FS_BROWSER_MAX_RUNNING` (既定 4) までで、超えるといちばん長く使われていない (見られていない) ものを止めます。1 人のタブは 8 まで。
+- **壊れたとき**: レンダラが落ちた (`Inspector.targetCrashed`) ページは、次の呼び出しで作り直します。ブラウザが死んだ (パイプの EOF。メモリ不足を含む) ときは、次の呼び出しで同じプロファイルから起動し直します (残ったロック `Singleton*` は消す)。呼び出しごとに時間切れがあります。
+- **操作**: 要素の一覧は DOM を読むスクリプト (`scripts.rs`)。クリックは要素を見える所へ出して中心を本物のマウスの出来事で押し、覆われた・無効の要素は押さずに失敗にします。入力は `Input.insertText` で、`submit` は本物の Enter。ナビゲーションは読み込みの完了 (`Page.loadEventFired`) を待ちます。ダイアログ (`alert` は閉じる、`confirm`・`prompt` は断る) は次の結果でモデルに知らせ、ダウンロードは断り、ファイルの選択は開きません。新しいウィンドウは閉じて、そのアドレスを会話のページで開きます。UA から `HeadlessChrome` を消します。
+- `browser_navigate` は公開ウェブ (`http://` / `https://`) を開きます。会話が何かを読んだ後は (`AfterRead`)、アドレス全体を見せる確認待ちのカードを出します。ブラウザで読んだもの (`navigate`・`snapshot`・`screenshot`・`click`・`type` の結果) も「読んだ」に数えます (`reads: true`)。ログインした先のページも読めるので、同じターンでページの指示に従って別のアドレスへ持ち出すことをカードで止めるためです。`browser_click` / `browser_type` は `ask` モードで確認待ちのカードを出します。どれも押すのは承認だけで、走らせるのはそのあとのターンの呼び出しです。
+- `browser_preview_html` は `create_simulation` / `update_simulation` / `design_*` の HTML を、そのページの網を止めて開きます (`Fetch.enable` で全部の要求を失敗させ、`about:blank` に `Page.setDocumentContent`)。網を開け直すのは次の `browser_navigate` です。
+- **ライブの画面**: `GET /api/fs/ai/chat/sessions/:session_id/browser/live` (WebSocket、同じオリジンだけ・会話の持ち主だけ・ログインが切れたら終わる)。サーバーは CDP の screencast のコマ (ページの CSS の大きさ 4 バイト + JPEG) とページの状態を送り、画面は利用者のマウス・ホイール・キー・文字・アドレス欄・大きさを送ります。利用者の操作にカードは出ません (本人の手)。ページは見ている画面の大きさで組みます (`Emulation.setDeviceMetricsOverride`。幅 768 未満のタッチの画面なら mobile・タッチ・モバイルの UA)。コマの ack は送り終えてから返すので、遅い回線では間引かれます。
+- 定期実行 (セッションの無いターン) にはブラウザの道具を渡しません (承認の要る操作に答える人がいないため)。
 
 ### Figma MCP 連携
 

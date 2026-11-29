@@ -51,6 +51,7 @@
 | --- | --- | --- | --- |
 | コンテナ | Ubuntu (`LXD_IMAGE` は `ubuntu:X.Y`)。apt のリポジトリが Ubuntu 向けで、systemd 257 以上が要る (`rag-convert@` の `PrivatePIDs=`)。確かめたのは 26.04 | 同じ | `setup/host/40-lxd.sh`・`setup/container/95-units.sh` |
 | rustup | 入る | 入る | `RUSTUP_INIT_SHA256` |
+| チャットのブラウザ (Chrome for Testing の `chrome-headless-shell`) | 入る | 入る (sha256 は固定したが、実機では未確認) | `setup/container/10-packages.sh` の `RAG_BROWSER_VERSION` と `RAG_BROWSER_SHA256` |
 | AI-Router の crate と画面のパッケージ | Release の資産 (sha256 を `ai-router-assets.manifest.json` に固定) | 同じ | `scripts/assets-dist.py` |
 
 ## セットアップの流れ
@@ -66,7 +67,7 @@
 
 ### コンテナ内
 
-1. bootstrap — 基本パッケージ、タイムゾーン、Docker、データディレクトリ、秘密の写し、サポートサービスの compose ファイル
+1. bootstrap — 基本パッケージ、タイムゾーン、Docker、gVisor、チャットのブラウザ (Chromium)、データディレクトリ、秘密の写し、サポートサービスの compose ファイル
 2. workers — 並列のジョブ (サポートサービス起動、Authentik 設定、SSSD 設定、バックエンドのビルド、フロントエンドビルド) の後に、env ファイル生成、Caddyfile、Samba、systemd ユニット登録
 
 ### ホストのデータディレクトリ (RAG_DATA_DIR)
@@ -213,7 +214,7 @@ AI_ROUTER_WORKER_TOKEN = "..."
 
 - **`run_code`** は、`AI_CHAT_CODE_SANDBOX` が true (既定) のとき、インストーラが gVisor (`runsc`)・像 `rag-sandbox-code:1`・仲立ち `rag-sandbox-broker` (設定 `/etc/rag-system/sandbox-broker.toml` と 2 つのユニット) を入れます。false にすると入れません (記録は [ai-chat-move-back-c7-2026-11-20.md](AI/prs/ai-chat-move-back-c7-2026-11-20.md))。
 - **yt-dlp** は `install_yt_dlp` が入れ、`AI_CHAT_YT_DLP = true` で出ます。
-- **ブラウザ**の道具は、利用者のブラウザの中の firefox-wasm で動かします。インストーラが入れるものはなく、ネットワークの口 (WISP) の許す先は `FS_BROWSER_WISP_PORTS` で決めます。
+- **ブラウザ**の道具は、サーバーで利用者ごとに閉じ込めて動かす Chromium (Chrome for Testing の `chrome-headless-shell`) を使います。`install_browser` が固定した版を sha256 で確かめて `/opt/rag-system-browser/` に入れ、依存のライブラリと日本語のフォント (`fonts-noto-cjk`) も入れます。ブラウザの uid は nft で出口の中継 (`127.0.0.1:18412`) にしか送れません。止めるまでの分・同時の数・メモリは `FS_BROWSER_IDLE_MINUTES`・`FS_BROWSER_MAX_RUNNING`・`FS_BROWSER_MEMORY_MB` です。
 
 
 ## ループバックの守り
@@ -259,6 +260,7 @@ RAG-System の GPU は動画の変換のためだけです (AI の GPU は AI-Ro
 | LDAP のアウトポストの像 | settings_table の `AUTHENTIK_OUTPOST_IMAGE` (タグ) と `AUTHENTIK_OUTPOST_IMAGE_DIGEST` (ダイジェスト) の既定値 | 下の手順 |
 | rustup | `setup/container/10-packages.sh` の `RUSTUP_INIT_VERSION` と `RUSTUP_INIT_SHA256` (x86_64・aarch64) | `https://static.rust-lang.org/rustup/archive/<版>/<target>/rustup-init.sha256` |
 | apt のリポジトリの鍵 | `setup/container/10-packages.sh` の `CADDY_REPO_KEY_FINGERPRINT` `DOCKER_REPO_KEY_FINGERPRINT` `APT_FAST_REPO_KEY_FINGERPRINT` | 配布元の文書に載る指紋と、取った鍵の `gpg --show-keys <鍵のファイル>` の指紋が同じこと。鍵のファイルには、その鍵 1 つだけが入っていなければならない |
+| チャットのブラウザ (Chromium) | `setup/container/10-packages.sh` の `RAG_BROWSER_VERSION` と `RAG_BROWSER_SHA256` (linux64・linux-arm64)。`THIRD_PARTY_NOTICES.md` の版と sha256 も合わせる | `https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json` の Stable の版。zip は `https://storage.googleapis.com/chrome-for-testing-public/<版>/<platform>/chrome-headless-shell-<platform>.zip` で、`sha256sum` を取る。もう 1 か所は Playwright の写し `https://cdn.playwright.dev/builds/cft/<版>/<platform>/chrome-headless-shell-<platform>.zip` (同じ大きさ・同じ sha256 であること)。**ページを描くプログラムなので、Stable が進んだら上げる** (古い版は知られた穴を持つ) |
 | pnpm | リポジトリ直下の `package.json` の `packageManager` (`pnpm@<版>+sha512.<16 進>`。リポジトリは pnpm の workspace で、版はここだけに書く) | `npm pack pnpm@<版>` で取った tarball の `sha512sum`。`npm view pnpm@<版> dist.integrity` (base64) と同じ値であることを確かめる |
 
 - 設定ファイルにダイジェストの無いイメージ (例: `AUTHENTIK_IMAGE = "ghcr.io/goauthentik/server:2026.5.6"`) を書くと、タグの指す中身をそのまま pull し、セットアップが警告を出します

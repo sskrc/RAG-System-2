@@ -6,7 +6,6 @@ import useFrameBatchedState from './useFrameBatchedState';
 import { randomUUID } from './ui/randomId';
 import type { ChatAttachment, ChatAttachmentPayload, ContextUsage, Message, ToolTraceItem } from './chatTypes';
 import { attachmentUrlsOf } from './attachmentUrls';
-import { runBrowserCall, type BrowserRelayOptions } from './browser/browserRelay';
 import { attachmentPayloads, sentAttachments } from './chatAttachments';
 import {
     appendDraftToken,
@@ -130,8 +129,6 @@ interface ChatThreadDeps {
     selectedFileId?: string;
     /** A line under the composer: why something did not happen. */
     notify: (text: string) => void;
-    /** Where a call of a browser tool opens the page (the chat's frame). */
-    browserFrame?: BrowserRelayOptions['frame'];
     /** Words that could not be sent, back in the box above what is typed. */
     giveBackText: (text: string) => void;
 }
@@ -152,7 +149,7 @@ const records = (value: unknown): Record<string, unknown>[] => (
 /** A turn read to its end, and how many were before it in this mount: a new one is a new object. */
 export type AnsweredTurn = { sessionId: string; n: number };
 
-export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, notify, browserFrame, giveBackText }: ChatThreadDeps) => {
+export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, notify, giveBackText }: ChatThreadDeps) => {
     const { t, i18n } = useTranslation();
     const transport = useChatTransport();
     const [messages, setMessages] = useFrameBatchedState<Message[]>([]);
@@ -228,11 +225,6 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
 
     const applyStreamPayload = (event: ScreenEvent, answerRef: { current: StreamedAnswer }) => {
         switch (event.type) {
-            case 'browser_call':
-                // A call of a `browser_*` tool the server puts to this tab: it is run here
-                // and answered, and draws nothing of its own.
-                void runBrowserCall(transport, event, { frame: browserFrame }).catch((error) => console.warn('browser call failed', error));
-                return;
             case 'todo': {
                 const items = todoItemsFromPayload(event.items);
                 updateLastAssistantMessage((message) => ({ ...message, todos: items }));

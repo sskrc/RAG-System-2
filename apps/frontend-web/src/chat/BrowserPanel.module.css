@@ -49,22 +49,6 @@
   object-fit: contain;
 }
 
-/* The live page: as tall as its canvas (1024 x 768) at this width, at most half the screen. */
-.panelCompactLive .liveWrap {
-  flex: none;
-  aspect-ratio: 1024 / 768;
-  max-height: 50vh;
-}
-
-/* During a call: still laid out (a page that is not drawn stops its frames), out of sight. */
-.offscreen {
-  position: fixed;
-  left: -20000px;
-  top: 0;
-  width: 1024px;
-  height: 800px;
-}
-
 .header {
   display: flex;
   align-items: center;
@@ -194,18 +178,4 @@
   display: block;
   width: 100%;
   height: auto;
-}
-
-.liveWrap {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  background: var(--chat-x-bg-elevated);
-}
-
-.liveFrame {
-  flex: 1;
-  width: 100%;
-  min-height: 0;
-  border: 0;
 }

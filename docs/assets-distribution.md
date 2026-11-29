@@ -6,7 +6,7 @@ RAG-System は AI を動かしません。AI-Router を使うための資産 (cr
 
 | manifest | 中身 | 置き場所 |
 | --- | --- | --- |
-| [web-assets.manifest.json](../web-assets.manifest.json) | フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch のエディター・WebVensim のエディタ・チャットのブラウザの firefox-wasm `gecko.js-v0.0.1.tar.gz`、`HeyPuter/firefox-wasm` の Release そのまま) | `apps/frontend-web/public/` の下 |
+| [web-assets.manifest.json](../web-assets.manifest.json) | フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch のエディター・WebVensim のエディタ) | `apps/frontend-web/public/` の下 |
 | [fm-audio-assets.manifest.json](../fm-audio-assets.manifest.json) | FM 音源ビューアの WASM の束 (`fm-audio.tar.gz`) と、それに対応するソースの束 (`fm-audio-sources.tar.gz`)。このリポジトリの Release (`fm-audio-20261121` から) | `apps/frontend-web/public/libs/fm-audio/`・`apps/fm-audio/sources/` |
 | [ai-router-assets.manifest.json](../ai-router-assets.manifest.json) | AI-Router の crate (`ai-contract`・`ai-router-client`・`llm-wire`) の束と、型のパッケージ (`@sskrc/ai-router-types`) の tarball | `vendor/ai-router-crates/`・`vendor/ai-router-packages/` (git 管理外。cargo は path 依存、pnpm は `file:` で読む) |
 

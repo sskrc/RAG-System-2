@@ -142,8 +142,7 @@ ${strip_client_auth_headers}
         }"
   fi
   # Collabora's three paths are directories (/browser/<hash>/..., /hosting/..., /cool/...), so
-  # their handles take "<path>/*". With "/browser*" the handle also caught /browser.html (the
-  # chat's browser page) and answered it with this route's last "respond 403".
+  # their handles take "<path>/*": "/browser*" would also catch an app file whose name begins so.
   local glob="${path}*"
   [[ "$target" == "collabora" ]] && glob="${path}/*"
   printf '    handle %s {\n%s%s%s\n    }\n\n' "$glob" "$pre" "$body" "$upstream_block"
@@ -231,14 +230,10 @@ caddy_global_options() {
 CONTENT_SECURITY_POLICIES="${RAG_TREE:-/opt/rag-system}/deploy/content-security-policies.env"
 
 # Files of the frontend served under a policy other than the app's: "<path>
-# <variable holding the policy, or - for none> [isolated] [cross-origin-isolated]". `isolated` adds the
+# <variable holding the policy, or - for none> [isolated]". `isolated` adds the
 # headers for a page that runs what a model wrote: no DNS prefetch (a name in a
 # <link rel=dns-prefetch> reaches a resolver outside the policy's connect rules)
-# and no Referer. `cross-origin-isolated` adds Cross-Origin-Opener-Policy: same-origin and
-# Cross-Origin-Embedder-Policy: require-corp, for the one page that needs SharedArrayBuffer
-# (the chat's browser, /browser.html) and no other, and Document-Isolation-Policy:
-# isolate-and-require-corp, which isolates that page as a frame inside the chat too (COOP/COEP
-# isolate it only as a top-level page; browser-in-chat-2026-11-21.md): with COEP on the whole app, the frames of
+# and no Referer. No page is sent COOP/COEP: with COEP on the app, the frames of
 # Collabora, Scratch and WebVensim would stop loading. The separate apps (v86,
 # EmulatorJS, Scratch, Netron) bring their own scripts and are left as they
 # are; the preview frames and the STEP worker have policies of their own. Each
@@ -250,7 +245,6 @@ CONTENT_SECURITY_POLICIES="${RAG_TREE:-/opt/rag-system}/deploy/content-security-
 # and the app went out without its policy (SC-23).
 FRONTEND_OWN_POLICY_FILES=(
   "/preview-frame.html PREVIEW_FRAME_CONTENT_SECURITY_POLICY"
-  "/browser.html BROWSER_PAGE_CONTENT_SECURITY_POLICY cross-origin-isolated"
   "/simulation-host.html SIMULATION_HOST_CONTENT_SECURITY_POLICY isolated"
   "/simulation-frame.html SIMULATION_FRAME_CONTENT_SECURITY_POLICY isolated"
   "/swf-frame.html SWF_FRAME_CONTENT_SECURITY_POLICY"
@@ -277,9 +271,6 @@ frontend_own_policy_handles() {
     fi
     if [[ " $flags " == *" isolated "* ]]; then
       printf '        header X-DNS-Prefetch-Control "off"\n        header Referrer-Policy "no-referrer"\n'
-    fi
-    if [[ " $flags " == *" cross-origin-isolated "* ]]; then
-      printf '        header Cross-Origin-Opener-Policy "same-origin"\n        header Cross-Origin-Embedder-Policy "require-corp"\n        header Document-Isolation-Policy "isolate-and-require-corp"\n'
     fi
     printf '        file_server\n    }\n\n'
   done

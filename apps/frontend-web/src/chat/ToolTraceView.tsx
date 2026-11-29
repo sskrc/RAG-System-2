@@ -19,13 +19,12 @@ import ChatMarkdown from './ui/markdown/ChatMarkdown';
 import { useChatPictures } from './chatImagePolicy';
 import { safeLink } from './safeLink';
 import { useChatTransport } from './chatTransport';
-import { ChatSessionIdContext, useAttachmentUrls, type AttachmentUrl } from './attachmentUrls';
+import { useAttachmentUrls, type AttachmentUrl } from './attachmentUrls';
 import ZoomableImage from './ui/ZoomableImage';
 import SimulationCard from './SimulationCard';
 import SimulationOnCanvas from './SimulationOnCanvas';
 import { OpenOnCanvasContext } from './chatWorkspace';
 import BrowserScreenCard from './BrowserScreenCard';
-import { BrowserOpenButton } from './BrowserOpenButton';
 import { browserScreenOfTrace } from './browserScreens';
 import { CodeBlock } from './CodeBlock';
 import MessageAttachments from './MessageAttachments';
@@ -173,7 +172,6 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
     const panels = useOpenPanels();
     const transport = useChatTransport();
     const urls = useAttachmentUrls();
-    const sessionId = useContext(ChatSessionIdContext);
     const readOnly = useChatReadOnly();
     const pictures = useChatPictures();
     const { tools, jobs: followsJobs } = useChatHost();
@@ -678,7 +676,6 @@ const ToolTraceBody: React.FC<ToolTraceViewProps> = ({
                 {error && (
                     <div className={open ? styles.callErrorWhole : styles.callError}>{error}</div>
                 )}
-                {error && !readOnly && trace.tool.startsWith('browser_') && <BrowserOpenButton sessionId={sessionId} failure={error} />}
                 {operation === 'rejected' && (
                     <div className={styles.callNote}><span>{t('chat.operations.rejected')}</span></div>
                 )}

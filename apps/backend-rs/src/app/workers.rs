@@ -97,6 +97,10 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
         WorkerSpec::new("liveness", Kind::Restartable, with!(app, |app| {
             crate::services::liveness::run(app)
         })),
+        // The chat's browsers: what the last run left, and the ones idle a while, stopped.
+        WorkerSpec::new("chat-browsers", Kind::Restartable, with!(app, |app| {
+            crate::services::browser::run_sweeper(app)
+        })),
         // The periodic sweeps.
         WorkerSpec::new("user-jobs-cleanup", Kind::Restartable, with!(app, |app| {
             app.user_jobs.clone().run_cleanup()

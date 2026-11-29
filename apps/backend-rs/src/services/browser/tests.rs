@@ -1,0 +1,253 @@
+//! The browser with a real Chromium, where the test is given one
+//! (`RAG_TEST_CHROMIUM`: a `chrome-headless-shell`): started as this process
+//! (the tests are not root), its pages served by a server of the test's own on the
+//! loopback, which the test's proxy lets it reach.
+
+use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+fn chromium() -> Option<PathBuf> {
+    let path = PathBuf::from(std::env::var_os("RAG_TEST_CHROMIUM")?);
+    path.exists().then_some(path)
+}
+
+const LIMITS: Limits = Limits { idle: Duration::from_secs(600), max_running: 2, memory_mb: 2048 };
+
+/// A server of the test's pages: what each path answers, and how many requests came.
+async fn site() -> (String, Arc<AtomicUsize>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let pixels = Arc::new(AtomicUsize::new(0));
+    let counted = pixels.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else { return };
+            let counted = counted.clone();
+            tokio::spawn(async move {
+                let mut head = vec![0u8; 8192];
+                let read = stream.read(&mut head).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&head[..read]).to_string();
+                let path = head.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let body = if path.starts_with("/pixel") {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    String::new()
+                } else if path.starts_with("/next") {
+                    "<title>Next</title><p>arrived</p>".to_string()
+                } else if path.starts_with("/form") {
+                    let query = path.split_once('?').map(|(_, query)| query).unwrap_or_default();
+                    format!("<title>Form {query}</title><p>got</p>")
+                } else if path.starts_with("/width") {
+                    "<meta name=\"viewport\" content=\"width=device-width\"><title>w</title><script>document.title = 'w' + innerWidth + (matchMedia('(pointer: coarse)').matches ? 'touch' : '')</script>".to_string()
+                } else {
+                    r#"<title>Start</title>
+<a id="next" href="/next">次へ</a>
+<a id="away" href="/next" target="_blank">別窓</a>
+<button id="alert" onclick="alert('hello')">alert</button>
+<form action="/form"><input name="q" placeholder="search"><button>go</button></form>
+<div style="height:3000px"></div>"#
+                        .to_string()
+                };
+                let answer = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = stream.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    (base, pixels)
+}
+
+fn homes() -> PathBuf {
+    let base = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("claude-tmp");
+    base.join(format!("rag-browser-test-{}", uuid::Uuid::new_v4().simple()))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_is_opened_read_clicked_typed_into_and_previewed_offline() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, pixels) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+
+    let page = tab.navigate(&format!("{base}/"), Duration::from_secs(20)).await.unwrap();
+    assert_eq!((page["title"].as_str(), page["timedOut"].as_bool()), (Some("Start"), Some(false)), "{page}");
+
+    let snapshot = tab.snapshot(5000, 50).await.unwrap();
+    let elements = snapshot["elements"].as_array().unwrap();
+    let next = elements.iter().find(|element| element["text"] == "次へ").expect("the link is listed");
+    let input = elements.iter().find(|element| element["placeholder"] == "search").expect("the field is listed");
+
+    let clicked = tab.click(&json!({"ref": next["ref"]})).await.unwrap();
+    assert_eq!(clicked["page"]["title"], "Next", "the click navigated and waited for the page: {clicked}");
+
+    tab.navigate(&format!("{base}/"), Duration::from_secs(20)).await.unwrap();
+    tab.snapshot(5000, 50).await.unwrap();
+    let typed = tab.type_text(&json!({"ref": input["ref"]}), "日本語 & <x>", true).await.unwrap();
+    assert_eq!(typed["submitted"], true);
+    assert!(typed["page"]["title"].as_str().unwrap().starts_with("Form q="), "Enter submitted the form: {typed}");
+
+    tab.navigate(&format!("{base}/"), Duration::from_secs(20)).await.unwrap();
+    let moved = tab.scroll("down", 600).await.unwrap();
+    assert_eq!(moved["moved"], true, "{moved}");
+    let refused = tab.click(&json!({"ref": 999})).await.unwrap_err();
+    assert!(matches!(refused, TabError::Refused(_)), "{refused:?}");
+
+    // A dialog is closed, and the model is told what it said.
+    tab.snapshot(5000, 50).await.unwrap();
+    let alert = tab.click(&json!({"selector": "#alert"})).await.unwrap();
+    assert!(alert["page"]["dialog"].as_str().unwrap_or_default().contains("hello"), "{alert}");
+
+    let (png, width, height) = tab.screenshot().await.unwrap();
+    assert!(png.starts_with(b"\x89PNG"), "a PNG");
+    assert_eq!((width, height), (1280, 800));
+
+    // A preview reaches nothing outside.
+    let before = pixels.load(Ordering::SeqCst);
+    let shown = tab.preview(&format!("<title>Preview</title><img src=\"{base}/pixel\"><script>fetch('{base}/pixel?f')</script>")).await.unwrap();
+    assert_eq!(shown["title"], "Preview", "{shown}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(pixels.load(Ordering::SeqCst), before, "the preview's requests did not get out");
+    // The next navigation opens the network again.
+    tab.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap();
+    assert_eq!(tab.page()["title"], "Next");
+
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_is_laid_out_for_the_viewers_screen() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.input(LiveInput::Viewport { width: 390, height: 700, dpr: 3.0, mobile: true }).await.unwrap();
+    let page = tab.navigate(&format!("{base}/width"), Duration::from_secs(20)).await.unwrap();
+    assert_eq!(page["title"], "w390touch", "a phone's width and touch: {page}");
+    // The frames of the live view come at the screen's size.
+    let (mut frames, _, viewer) = tab.watch().await.unwrap();
+    let frame = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(tab::Live::Frame(frame)) = frames.recv().await {
+                return frame;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(u16::from_le_bytes([frame[0], frame[1]]), 390, "the frame's CSS width");
+    assert_eq!(&frame[4..6], b"\xff\xd8", "a JPEG");
+    tab.ack_frame().await;
+    drop(viewer);
+    tab.input(LiveInput::Viewport { width: 1200, height: 800, dpr: 1.0, mobile: false }).await.unwrap();
+    let page = tab.navigate(&format!("{base}/width"), Duration::from_secs(20)).await.unwrap();
+    assert_eq!(page["title"], "w1200");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_popup_opens_in_the_page_and_the_session_cookies_outlive_a_stop() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/"), Duration::from_secs(20)).await.unwrap();
+    tab.snapshot(5000, 50).await.unwrap();
+    tab.click(&json!({"selector": "#away"})).await.unwrap();
+    let arrived = async {
+        for _ in 0..50 {
+            if tab.page()["title"] == "Next" {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        false
+    };
+    assert!(arrived.await, "the new window's address opened in the page: {}", tab.page());
+    let pages = browsers.browser(1000, LIMITS).await.unwrap().cdp.call(None, "Target.getTargets", json!({})).await.unwrap();
+    let count = pages["targetInfos"].as_array().unwrap().iter().filter(|info| info["type"] == "page").count();
+    assert_eq!(count, 1, "the window was closed: {pages}");
+
+    // A session cookie, set by the page: kept when the browser stops, given back when it starts.
+    let browser = browsers.browser(1000, LIMITS).await.unwrap();
+    browser.cdp.call(None, "Storage.setCookies", json!({"cookies": [{"name": "sid", "value": "kept", "domain": "127.0.0.1", "path": "/"}]})).await.unwrap();
+    drop(browser);
+    browsers.stop(1000).await;
+    let browser = browsers.browser(1000, LIMITS).await.unwrap();
+    let cookies = browser.cdp.call(None, "Storage.getCookies", json!({})).await.unwrap();
+    assert!(cookies["cookies"].as_array().unwrap().iter().any(|cookie| cookie["name"] == "sid" && cookie["value"] == "kept"), "{cookies}");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crashed_page_and_a_killed_browser_come_back() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/"), Duration::from_secs(20)).await.unwrap();
+    tab.crash_for_test().await;
+    let crashed = async {
+        for _ in 0..50 {
+            if tab.is_crashed() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        false
+    };
+    assert!(crashed.await, "the crash is seen");
+    assert_eq!(tab.snapshot(100, 10).await.unwrap_err(), TabError::Crashed);
+    let again = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    assert!(!Arc::ptr_eq(&tab, &again), "a new page");
+    assert_eq!(again.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap()["title"], "Next");
+
+    // The browser killed: the next call starts it again, on the same profile (its locks are left behind).
+    let browser = browsers.browser(1000, LIMITS).await.unwrap();
+    let pid = browser._child.id().unwrap();
+    // SAFETY: a signal to the browser's own process.
+    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+    tokio::time::timeout(Duration::from_secs(10), browser.cdp.closed().cancelled()).await.unwrap();
+    assert_eq!(again.snapshot(100, 10).await.unwrap_err(), TabError::Gone);
+    drop(browser);
+    let back = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    assert_eq!(back.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap()["title"], "Next");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_web_proxy_refuses_the_loopback_for_the_machines_browsers() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    // The public web's policy, as the machine's browsers have it.
+    let browsers = Browsers::for_tests(program, homes.clone(), false);
+    let (base, pixels) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/pixel"), Duration::from_secs(20)).await.unwrap();
+    tab.preview(&format!("<img src=\"{base}/pixel?img\">")).await.unwrap();
+    tab.navigate("about:blank", Duration::from_secs(5)).await.unwrap();
+    assert_eq!(pixels.load(Ordering::SeqCst), 0, "no request reached the loopback");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}

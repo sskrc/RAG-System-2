@@ -1,0 +1,124 @@
+/* The live view of the conversation's page (browser-server-chromium-2026-11-29.md):
+   the address bar, then the page's frames as large as the panel lets them be. */
+.live {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--chat-x-bg-elevated);
+}
+
+/* On a phone the panel sits above the thread: the page has a height of its own. */
+.liveCompact {
+  flex: none;
+  height: min(55vh, 560px);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-x-space-1);
+  padding: var(--chat-x-space-2) var(--chat-x-space-3);
+  border-bottom: 1px solid var(--chat-x-border-color);
+  background: var(--chat-x-surface-hover);
+  min-width: 0;
+}
+
+.barButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--chat-x-radius-1);
+  color: var(--chat-hv-browser-icon-color, var(--chat-x-text-muted));
+  background: var(--chat-hv-browser-icon-background, transparent);
+}
+
+.spinning {
+  animation: browserLiveSpin 1s linear infinite;
+}
+
+@keyframes browserLiveSpin {
+  to { transform: rotate(360deg); }
+}
+
+.address {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--chat-x-space-3);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-1);
+  background: var(--chat-x-surface-color);
+  color: var(--chat-x-text-primary);
+  font-size: var(--chat-x-text-1);
+}
+
+.screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The frame, whole and centred: the page is laid out for this size, so there is little to spare. */
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  touch-action: none;
+  cursor: default;
+}
+
+/* The field the keys go through: focused, out of sight, and not zoomed into on a phone. */
+.keys {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+  resize: none;
+  font-size: var(--chat-x-text-4);
+  pointer-events: none;
+}
+
+.status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--chat-x-space-3);
+  padding: var(--chat-x-space-4);
+  text-align: center;
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-text-muted);
+  background: var(--chat-x-bg-elevated);
+}
+
+.note {
+  position: absolute;
+  left: var(--chat-x-space-3);
+  right: var(--chat-x-space-3);
+  bottom: var(--chat-x-space-3);
+  padding: var(--chat-x-space-2) var(--chat-x-space-3);
+  border-radius: var(--chat-x-radius-1);
+  font-size: var(--chat-x-text-2);
+  color: var(--chat-x-text-primary);
+  background: var(--chat-x-surface-color);
+  border: 1px solid var(--chat-x-border-color);
+}
+
+.retry {
+  padding: var(--chat-x-space-2) var(--chat-x-space-4);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-1);
+  color: var(--chat-x-text-primary);
+}

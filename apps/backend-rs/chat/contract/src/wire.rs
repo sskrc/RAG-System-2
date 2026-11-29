@@ -157,18 +157,6 @@ pub enum LoopEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ahead: Option<usize>,
     },
-    /// A call of a `browser_*` tool put to the user's tab, which runs the page: it
-    /// claims the call (once), runs `op` with `arg` and answers. Drawn by no card.
-    BrowserCall {
-        call_id: String,
-        session_id: String,
-        tool: String,
-        /// What the page is asked: `navigate`, `snapshot`, `click`, `type`, `scroll`,
-        /// `screenshot` or `preview_html`.
-        op: String,
-        #[cfg_attr(feature = "ts", ts(type = "unknown"))]
-        arg: Value,
-    },
     /// The app has stored this turn's rows (or named the conversation): the
     /// numbers editing a message needs, and the title it was given. Not made
     /// by the loop: an app that keeps conversations says it; AI-Router, which

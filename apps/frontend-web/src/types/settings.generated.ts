@@ -195,8 +195,8 @@ ai_chat_http_request: boolean,
  */
 ai_chat_http_allow_hosts: string, 
 /**
- * Whether the chat offers the `browser_*` tools: the user's own browser
- * runs the page (`/browser.html`), so nothing here runs a browser.
+ * Whether the chat offers the `browser_*` tools and the live view of its
+ * browser (a Chromium for each user, on this server).
  */
 ai_chat_browser: boolean, 
 /**
@@ -296,16 +296,19 @@ ai_chat_max_turns: number,
  */
 ai_chat_max_turns_per_user: number, 
 /**
- * The ports a page of the in-browser browser may reach through the WISP
- * door (`GET /api/fs/ai/browser/wisp/`, browser-b1a-2026-11-20.md): the
- * door only carries TCP to a public address, and only to these ports.
- * Names are separated by a space or a comma.
+ * The chat's browser (a Chromium for each user, on this server:
+ * browser-server-chromium-2026-11-29.md): one that no one used or watched
+ * for this many minutes is stopped (its profile, the user's logins, stays).
  */
-browser_wisp_ports: string, 
+browser_idle_minutes: number, 
 /**
- * How many streams one user holds open through the WISP door at once.
+ * How many users' browsers run at once: one more stops the one used least lately.
  */
-browser_wisp_streams_per_user: number, 
+browser_max_running: number, 
+/**
+ * The memory one user's browser may hold (MiB, its cgroup's `memory.max`).
+ */
+browser_memory_mb: number, 
 /**
  * What one user's jobs may hold for download at once: the outputs of the
  * ones that finished and the room the running ones were admitted for.
@@ -516,8 +519,9 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_files_max_bytes_per_user": 21474836480,
   "ai_chat_max_turns": 16,
   "ai_chat_max_turns_per_user": 3,
-  "browser_wisp_ports": "80 443",
-  "browser_wisp_streams_per_user": 32,
+  "browser_idle_minutes": 10,
+  "browser_max_running": 4,
+  "browser_memory_mb": 2048,
   "user_job_downloads_max_bytes_per_user": 10737418240,
   "ai_router_url": "",
   "ai_router_token": "",

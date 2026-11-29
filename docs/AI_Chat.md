@@ -22,7 +22,7 @@ AI 機能全体 (RAG インデックス・AI-Router への接続・写真 AI) �
 - MCP のサーバーは `ai_chat_mcp_servers` です。
 - yt-dlp と ffmpeg は RAG-System の基盤で動かします。ffmpeg は `common::ffmpeg` と `Converter::run_media` (メディアの順番待ちと入力の守り)、yt-dlp は変換用の利用者で、公開 Web だけの網 (`Converter::with_network`) から動かします。ダウンロードは確認待ちです。
 - `run_code` はインストーラが入れる Docker と gVisor の像で動かします (`AI_CHAT_CODE_SANDBOX`。既定は true)。
-- ブラウザの道具は、利用者のブラウザの中の firefox-wasm で動かします。ページは `/browser.html` で、ネットワークはバックエンドの WISP の口 (`/api/fs/ai/browser/wisp/`) を通ります。道具 7 つを画面で実行する配線は作業中です。
+- ブラウザの道具は、サーバーで利用者ごとに動く Chromium (閉じ込めた `chrome-headless-shell`) を操作します。会話ごとに 1 ページで、ログインの状態は利用者ごとに残ります。会話の画面のブラウザ欄で同じページをライブで見て、自分で操作 (ログインなど) できます。詳しくは [chat-harness.md](chat-harness.md) の「ブラウザ操作」です。
 
 RAG-System が AI-Router を使う場所は、ターンの中のモデルの呼び出しのほか、索引 (埋め込み・キャプション・OCR・文字起こし)、写真 (顔・CLIP)、ジョブ (変換・高解像度化・分離)、音声入力の文字起こしと読み上げ、画像を読めないモデルのための画像の説明です。
 

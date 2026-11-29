@@ -380,6 +380,12 @@ fn current_view() -> Option<(Hidden, Vec<PathBuf>)> {
     }
 }
 
+/// The directories a converter does not see (the storage, the data directory),
+/// which the chat's browsers do not see either (`services::browser`).
+pub fn hidden_dirs() -> Vec<PathBuf> {
+    HIDDEN.read().unwrap_or_else(std::sync::PoisonError::into_inner).dirs.clone()
+}
+
 /// [`SCRATCH_PLACES`] as paths.
 pub fn scratch_places() -> Vec<PathBuf> {
     SCRATCH_PLACES.iter().map(|place| PathBuf::from(std::ffi::OsStr::from_bytes(place.to_bytes()))).collect()

@@ -671,7 +671,7 @@ mod tests {
             for row in rows {
                 let path = row["path"].as_str().unwrap();
                 // Collabora's paths are directories: their handle is "<path>/*", so that
-                // /browser.html is not taken by the /browser handle (browser-e2e-dev-2026-11-21.md).
+                // An app file whose name begins with /browser is not taken by Collabora's /browser handle.
                 let glob = if row["target"] == "collabora" { format!("{path}/*") } else { format!("{path}*") };
                 let at = caddyfile[from..].find(&format!("\n    handle {glob} {{\n")).unwrap_or_else(|| panic!("{path} is not a handle, or is out of order, in the Caddyfile"));
                 from += at + 1;
@@ -703,8 +703,8 @@ mod tests {
         let script = super::setup_sources();
         assert!(!script.contains("CADDY_BLOCKED_PATHS"), "the deny list is gone");
         let handles = collabora_handles();
-        // /browser.html (the chat's browser page) is not Collabora's: no handle of "/browser*".
-        assert!(!handles.contains("handle /browser* "), "/browser.html would be answered by the Collabora 403");
+        // An app file whose name begins with /browser is not Collabora's: no handle of "/browser*".
+        assert!(!handles.contains("handle /browser* "), "an app file named /browser… would be answered by the Collabora 403");
         for family in ["browser", "hosting", "cool"] {
             let handle = handles.split(&format!("    handle /{family}/* {{\n")).nth(1).unwrap_or_else(|| panic!("handle /{family}/*"));
             let handle = &handle[..handle.find("\n    }\n").unwrap()];

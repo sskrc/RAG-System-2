@@ -158,7 +158,7 @@ AI_CHAT_DIALOGUE_VOICE|cb||対話モードの声 (haru-server の設定にある
 AI_CHAT_CODE_SANDBOX|cb|true|チャットの run_code (モデルの Python を gVisor の入れ物で動かす) を入れて出すか。true なら Docker・gVisor (runsc)・像 rag-sandbox-code:1・仲立ち (rag-sandbox-broker) を入れる (AI のモデルではない。Docker はコンテナの中で動くので security.nesting が要る)。入れたあとも、仲立ちが実行できると答えるときだけ出る
 AI_CHAT_HTTP_REQUEST|cb|false|チャットの http_request (モデル自身が公開サイトへ出す要求) を出すか
 AI_CHAT_HTTP_ALLOW_HOSTS|cb||何かを読んだあとでも確認なしで読める http_request の行き先。名前と、2 ラベル以上の *.名前 をカンマか空白で区切る
-AI_CHAT_BROWSER|cb|true|チャットの browser_* ツール (利用者のブラウザの中で動く firefox-wasm のページを開いて操作する) を出すか。サーバーは何も動かさない
+AI_CHAT_BROWSER|cb|true|チャットのブラウザ (browser_* ツールと、会話の画面のライブのブラウザ欄) を出すか。サーバーで利用者ごとに Chromium を動かす (ログインが要る構成だけ)
 AI_CHAT_HOST_CALL_SECONDS|cb|600|チャットのターンが、アプリ側のツール (ファイルのツール) の答えを待つ秒数
 AI_CHAT_PARALLEL_READS|cb|4|モデルの 1 回の返信が同時に走らせる読み取りツールの数 (1〜16)
 AI_CHAT_PARALLEL_SUBAGENTS|cb|4|task の 1 回の呼び出しが同時に走らせるサブエージェントの数 (1〜8)
@@ -187,8 +187,9 @@ AI_CHAT_SANDBOX_CONCURRENT_PER_USER|cb|1|run_code を同時に走らせる数 (1
 AI_CHAT_ENGINE_FILES_TOTAL_MB|cb|10240|チャットのターンが一時的に預かるファイル (利用者が渡したもの・ツールが作ったもの) の置き場全体の大きさ (MiB)
 AI_CHAT_ENGINE_FILE_MAX_MB|cb|5120|その置き場に置ける 1 ファイルの大きさの上限 (MiB)
 AI_CHAT_ENGINE_FILES_TTL_SECONDS|cb|86400|その置き場がファイルを預かる秒数。過ぎたものは消える (残したいものは会話のファイルとして写される)
-FS_BROWSER_WISP_PORTS|cb|80 443|チャットのブラウザ (利用者のブラウザで動く) が WISP の口 (/api/fs/ai/browser/wisp/) から行ける TCP のポート。空白かカンマで区切る。口は公開のアドレスにしか繋がない
-FS_BROWSER_WISP_STREAMS_PER_USER|cb|32|1 人の利用者が WISP の口で同時に開ける通信の数。超える通信は断る
+FS_BROWSER_IDLE_MINUTES|cb|10|チャットのブラウザ (サーバーで利用者ごとに動く Chromium) を、使われず見られてもいない状態が何分続いたら止めるか。止めてもプロファイル (ログインの状態) は残る
+FS_BROWSER_MAX_RUNNING|cb|4|同時に動かすチャットのブラウザの数 (利用者の数)。超えると、いちばん長く使われていないものを止める
+FS_BROWSER_MEMORY_MB|cb|2048|チャットのブラウザ 1 つが使えるメモリ (MiB、cgroup の memory.max)
 USER_JOB_DOWNLOADS_MAX_BYTES_PER_USER|cb|10737418240|1 人の利用者のジョブが、ダウンロード用に抱えられる出力の合計の上限バイト数 (終わったジョブの出力と、動いているジョブが確保した分)。超えるジョブは始めずに断る。0 で検査しない
 AI_READ_TOOL_MAX_FILE_BYTES|cb|16777216|読み取り系 AI ツールが 1 ファイルから読む上限バイト数
 AI_EDIT_TOOL_MAX_FILE_BYTES|cb|2097152|編集系 AI ツールが 1 ファイルから読む上限バイト数

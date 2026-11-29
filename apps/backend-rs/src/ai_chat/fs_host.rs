@@ -950,10 +950,10 @@ impl HostTools for FsHost {
     fn tools(&self) -> Vec<HostToolSpec> {
         let settings = self.state.settings.current();
         let files = FileTool::ALL.iter().copied().filter(|tool| tool.refusal(&settings).is_none()).map(FileTool::host_spec);
-        // Without a sign-in the WISP door is shut (`api/browser_wisp.rs`): a browser tool would
-        // only fail, so it is not offered.
-        let wisp_open = !self.state.app.admins.auth().is_operator(self.uid);
-        let browser = BrowserTool::ALL.iter().copied().filter(|tool| wisp_open && tool.refusal(&settings).is_none()).map(BrowserTool::host_spec);
+        // Without a sign-in everyone is one user and the browser is not run (one's logins would
+        // be the next one's): a browser tool would only fail, so it is not offered.
+        let signed_in = !self.state.app.admins.auth().is_operator(self.uid);
+        let browser = BrowserTool::ALL.iter().copied().filter(|tool| signed_in && tool.refusal(&settings).is_none()).map(BrowserTool::host_spec);
         // What the chat remembers of the user (chat-design-memory-schedule-2026-11-23.md M1).
         let memory = super::memory::memory_tools(&self.state, self.uid);
         // The schedules (chat-design-memory-schedule-2026-11-23.md S1).
@@ -1153,7 +1153,7 @@ mod tests {
         }
     }
 
-    /// With no sign-in the browser's tools are not offered (the WISP door is shut there).
+    /// With no sign-in the browser's tools are not offered (the browser is not run there).
     #[test]
     fn the_browser_tools_are_not_offered_without_a_sign_in() {
         let state = test_chat();
@@ -1194,11 +1194,12 @@ mod tests {
         assert_eq!(fact("move_file"), (HostApproval::Always, false, true, false));
         assert_eq!(fact("save_chat_files"), (HostApproval::Always, false, true, true));
         assert_eq!(fact("present_files"), (HostApproval::None, false, false, false));
-        assert_eq!(fact("browser_navigate"), (HostApproval::AfterRead, false, true, false), "browsing is offered at once (a small model does not search for it), and asks once something was read");
+        assert_eq!(fact("browser_navigate"), (HostApproval::AfterRead, true, true, false), "browsing is offered at once (a small model does not search for it), asks once something was read, and what it opens is read (K15)");
+        assert_eq!(fact("browser_snapshot"), (HostApproval::None, true, false, false), "a page's words come into the conversation: the next address opened asks");
         assert_eq!(fact("browser_preview_html").0, HostApproval::AfterRead, "a preview's HTML is the model's: once something was read, it asks");
         assert!(fact("browser_screenshot").3);
-        assert_eq!(fact("browser_click"), (HostApproval::Always, false, true, false), "a click on a page asks first");
-        assert_eq!(fact("browser_type"), (HostApproval::Always, false, true, false));
+        assert_eq!(fact("browser_click"), (HostApproval::Always, true, true, false), "a click on a page asks first, and the page after it is read");
+        assert_eq!(fact("browser_type"), (HostApproval::Always, true, true, false));
         // Every schema is the row's own.
         assert!(specs.iter().all(|spec| spec.input_schema["type"] == "object" && !spec.description.is_empty()));
         // A task's child is given the files' tools by what they do: the reads
