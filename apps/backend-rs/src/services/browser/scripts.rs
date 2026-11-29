@@ -336,9 +336,9 @@ pub const SCROLL: &str = r#"function (arg) {
 /// cannot draw as they are (turned, upright, filtered, blended, a background in their
 /// shape, in an SVG, ruby) stay in the picture, as do list markers and generated content.
 pub const LIFT_WORDS: &str = r#"function (arg) {
-  const MAX_BOXES = arg.maxBoxes, MAX_CHARS = arg.maxChars;
+  const MAX_BOXES = arg.maxBoxes, MAX_CHARS = arg.maxChars, MAX_RUNS = arg.maxRuns, MAX_RUN_CHARS = arg.maxRunChars;
   const found = [...document.querySelectorAll('[data-design-page]')];
-  const roots = found.length ? found : [document.body];
+  const roots = found.length ? found : document.body ? [document.body] : [];
   const SKIPPED = new Set(['script', 'style', 'noscript', 'template', 'svg', 'canvas', 'video', 'audio', 'iframe', 'object', 'embed', 'img', 'picture', 'input', 'textarea', 'select', 'math', 'ruby', 'head']);
   const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   const colors = new Map();
@@ -365,7 +365,8 @@ pub const LIFT_WORDS: &str = r#"function (arg) {
   // What keeps an element's words in the picture: they are drawn in a way a text box is not.
   const keeps = (style) => turned(style) || (style.writingMode && !style.writingMode.startsWith('horizontal'))
     || (style.filter && style.filter !== 'none') || (style.mixBlendMode && style.mixBlendMode !== 'normal')
-    || style.webkitBackgroundClip === 'text' || style.backgroundClip === 'text';
+    || style.webkitBackgroundClip === 'text' || style.backgroundClip === 'text'
+    || style.textOverflow === 'ellipsis' || (style.webkitLineClamp && style.webkitLineClamp !== 'none');
   const lifted = [];
   const marked = [];
   let boxes = 0, chars = 0;
@@ -382,7 +383,10 @@ pub const LIFT_WORDS: &str = r#"function (arg) {
   };
   const sheets = roots.map((root) => {
     const r = root.getBoundingClientRect();
-    const area = [r.left + scrollX, r.top + scrollY, r.width, r.height];
+    // Without sheets the page is one, as Tab::sheets measures it: the whole document.
+    const d = document.documentElement;
+    const area = found.length ? [r.left + scrollX, r.top + scrollY, r.width, r.height]
+      : [0, 0, Math.max(d.scrollWidth, innerWidth), Math.max(d.scrollHeight, document.body.scrollHeight, 1)];
     const out = [];
     let kept = false, opacity = 1;
     for (let up = root; up && up.nodeType === 1; up = up.parentElement) {
@@ -412,7 +416,8 @@ pub const LIFT_WORDS: &str = r#"function (arg) {
         while (runs.length && runs[runs.length - 1].br) runs.pop();
         if (runs.length && !runs[runs.length - 1].br) runs[runs.length - 1].text = runs[runs.length - 1].text.replace(/ +$/, '');
         const words = runs.reduce((n, run) => n + (run.text ? run.text.length : 1), 0);
-        if (!words || chars + words > MAX_CHARS) return;
+        // A box too big to write stays in the picture whole: none of it is hidden.
+        if (!words || chars + words > MAX_CHARS || runs.length > MAX_RUNS || runs.some((run) => run.text && run.text.length > MAX_RUN_CHARS)) return;
         const u = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
         for (const rect of done.rects) {
           u.l = Math.min(u.l, rect.left); u.t = Math.min(u.t, rect.top);

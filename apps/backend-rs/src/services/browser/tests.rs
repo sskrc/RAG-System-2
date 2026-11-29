@@ -581,7 +581,8 @@ async fn a_designs_words_are_lifted_and_its_picture_is_without_them() {
         </style></head><body><section data-design-page><h1>見出し</h1>
         <p>一行目の文は <b>太く</b> 書いた部分を含み、幅を超えて次の行へ折り返します。</p><div class="turned">回</div></section></body></html>"#;
     tab.draw_static(design, 1280).await.unwrap();
-    let sheets = tab.lift_words(100, 10_000).await.unwrap();
+    let limits = tab::LiftLimits { boxes: 100, chars: 10_000, runs: 50, run_chars: 1_000 };
+    let sheets = tab.lift_words(limits).await.unwrap();
     assert_eq!(sheets.len(), 1);
     let boxes = &sheets[0].boxes;
     assert_eq!(boxes.len(), 2, "the heading and the paragraph, not the turned word: {boxes:?}");
@@ -601,6 +602,21 @@ async fn a_designs_words_are_lifted_and_its_picture_is_without_them() {
     let red = picture.pixels().filter(|pixel| pixel.0[0] > 200 && pixel.0[1] < 80).count();
     assert_eq!(dark, 0, "no lifted word is left in the picture");
     assert!(red > 20, "the turned word is: {red}");
+    // A page without sheets is one, the whole document as Tab::sheets has it: past the first
+    // screen, though the body is only the screen's height; words cut short stay in the picture.
+    let page = r#"<!doctype html><html><head><meta charset="utf-8"><style>
+        html, body { height: 100%; } body { font-family: sans-serif; }
+        .low { position: absolute; top: 1500px; left: 20px; font-size: 20px; }
+        .cut { width: 80px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        </style></head><body><p>上の文</p><p class="cut">とても長いので切れる文です</p><div class="low">下の文</div></body></html>"#;
+    tab.draw_static(page, 1280).await.unwrap();
+    let whole = tab.sheets().await.unwrap();
+    let lifted = tab.lift_words(limits).await.unwrap();
+    assert_eq!((whole.len(), lifted.len()), (1, 1));
+    assert_eq!(lifted[0].area, whole[0].area, "the same area as the picture's");
+    let texts: Vec<&str> = lifted[0].boxes.iter().map(|text| text.runs[0].text.as_str()).collect();
+    assert_eq!(texts, ["上の文", "下の文"], "{:?}", lifted[0].boxes);
+    assert!(lifted[0].boxes[1].area[1] > 1400.0, "below the first screen: {:?}", lifted[0].boxes[1].area);
     browsers.stop_all().await;
     let _ = std::fs::remove_dir_all(homes);
 }

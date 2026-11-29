@@ -36,6 +36,16 @@ pub struct Sheet {
     pub boxes: Vec<TextBox>,
 }
 
+/// The most a page's words are lifted out as: boxes and characters in all, runs in a
+/// box, characters in a run.
+#[derive(Debug, Clone, Copy)]
+pub struct LiftLimits {
+    pub boxes: usize,
+    pub chars: usize,
+    pub runs: usize,
+    pub run_chars: usize,
+}
+
 /// A block's words on a sheet, lifted out of the page (`scripts::LIFT_WORDS`).
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct TextBox {
@@ -1236,13 +1246,15 @@ impl Tab {
     }
 
     /// The sheets of the page as [`Tab::sheets`] finds them, each with its words lifted out
-    /// as text boxes (at most `max_boxes` and `max_chars` in all), and those words then
+    /// as text boxes (within `limits`: a box past them is left in the page), and those words then
     /// hidden in the page: the pictures taken after are the sheets without them
     /// (design-export-editable-pptx-2026-11-30.md).
-    pub async fn lift_words(&self, max_boxes: usize, max_chars: usize) -> Result<Vec<Sheet>, TabError> {
+    pub async fn lift_words(&self, limits: LiftLimits) -> Result<Vec<Sheet>, TabError> {
         let _turn = self.turns.lock().await;
         self.check()?;
-        let found = self.evaluate(scripts::LIFT_WORDS, &json!({"maxBoxes": max_boxes, "maxChars": max_chars})).await?;
+        let found = self
+            .evaluate(scripts::LIFT_WORDS, &json!({"maxBoxes": limits.boxes, "maxChars": limits.chars, "maxRuns": limits.runs, "maxRunChars": limits.run_chars}))
+            .await?;
         let sheets: Vec<Sheet> = serde_json::from_value(found).map_err(|error| TabError::Refused(format!("the words could not be lifted: {error}")))?;
         Ok(sheets.into_iter().filter(|sheet| sheet.area.iter().all(|value| value.is_finite()) && sheet.area[2] >= 1.0 && sheet.area[3] >= 1.0).collect())
     }

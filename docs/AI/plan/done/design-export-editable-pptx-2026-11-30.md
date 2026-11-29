@@ -29,4 +29,5 @@
 | 2 | PPTX の各スライドに文字の枠 (`text_box`・`run_properties`・`typeface`) | ✅ |
 | 3 | 単体の試験 (位置と大きさの比率・字体・壊れた値) と、実際の Chromium の試験 (抜いた後の画像に文字が残らない・回転した文字は残る) | ✅ |
 | 4 | 画面の文言 (書き出しの欄の PPTX の説明)・デザインの指示 (見出しと本文は HTML の文字で書く) | ✅ |
-| 5 | dev: 画面から書き出し、python-pptx で枠を読み、LibreOffice で描いて PNG と比べる。Collabora で見出しを書き換えて保存 | ✅ |
+| 5 | 紙の無いページの範囲を `sheets` に合わせる・途中で切った文字と大きすぎる枠は画像に残す | ✅ |
+| 6 | dev: 画面から書き出し、python-pptx で枠を読み、LibreOffice で描いて PNG と比べる。Collabora で見出しを書き換えて保存 | ✅ |

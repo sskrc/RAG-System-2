@@ -24,7 +24,7 @@
 //!   (`soffice`): its words can be edited, and its layout is Writer's reading of it.
 
 use crate::common::converter::{Converter, Workspace};
-use crate::services::browser::tab::Sheet;
+use crate::services::browser::tab::{LiftLimits, Sheet};
 use crate::services::browser::Limits;
 use std::io::Write;
 use std::time::Duration;
@@ -42,9 +42,8 @@ const PICTURE_SCALE: f64 = 2.0;
 const MAX_PICTURE_SIDE: f64 = 8000.0;
 /// The most sheets one export draws.
 const MAX_SHEETS: usize = 60;
-/// The most text boxes, and words in them, a PPTX's sheets are given in all.
-const MAX_BOXES: usize = 3000;
-const MAX_LIFTED_CHARS: usize = 200_000;
+/// The most words a PPTX's sheets are lifted out as: a box past these stays in the picture.
+const LIFT_LIMITS: LiftLimits = LiftLimits { boxes: 3000, chars: 200_000, runs: 400, run_chars: 20_000 };
 /// How long LibreOffice may take to write a DOCX.
 const DOCX_LIMIT: Duration = Duration::from_secs(120);
 const DOCX_MAX_BYTES: u64 = 256 * 1024 * 1024;
@@ -95,7 +94,7 @@ pub(crate) async fn export_design(app: &crate::services::context::AppContext, ui
         return Ok(Exported { bytes, mime: "application/pdf", extension: "pdf" });
     }
     // A PPTX's words are lifted out of the page first, so its pictures are taken without them.
-    let sheets = if format == ExportFormat::Pptx { tab.lift_words(MAX_BOXES, MAX_LIFTED_CHARS).await } else { tab.sheets().await };
+    let sheets = if format == ExportFormat::Pptx { tab.lift_words(LIFT_LIMITS).await } else { tab.sheets().await };
     let sheets = sheets.map_err(|error| error.to_string())?;
     if sheets.is_empty() {
         return Err("描くものがありません".to_string());
@@ -307,10 +306,6 @@ struct Placement {
     emu: f64,
 }
 
-/// The most runs one box is written with, and characters one run.
-const MAX_RUNS: usize = 400;
-const MAX_RUN_CHARS: usize = 20_000;
-
 /// A text box (`p:sp`, shape `id`) of `text`, or none when it is not one that can be drawn.
 fn text_box(id: usize, text: &crate::services::browser::tab::TextBox, place: &Placement) -> Option<String> {
     let [x, y, w, h] = text.area;
@@ -331,18 +326,18 @@ fn text_box(id: usize, text: &crate::services::browser::tab::TextBox, place: &Pl
     let spacing = text.line.filter(|line| line.is_finite() && *line > 0.0).map(|line| format!(r#"<a:lnSpc><a:spcPts val="{}"/></a:lnSpc>"#, (hundredths(line).round() as i64).clamp(0, 158_400))).unwrap_or_default();
     let mut runs = String::new();
     let mut last_size = None;
-    for run in text.runs.iter().take(MAX_RUNS) {
+    // The page leaves a box past [`LIFT_LIMITS`] in the picture, so all of a box is written.
+    for run in &text.runs {
         let properties = run_properties(run, &hundredths);
         last_size = Some(size_of(run, &hundredths));
         if run.br {
             runs.push_str(&format!("<a:br>{properties}</a:br>"));
             continue;
         }
-        let words: String = run.text.chars().take(MAX_RUN_CHARS).collect();
-        if words.is_empty() {
+        if run.text.is_empty() {
             continue;
         }
-        runs.push_str(&format!("<a:r>{properties}<a:t>{}</a:t></a:r>", crate::common::xml_text::escape(&words)));
+        runs.push_str(&format!("<a:r>{properties}<a:t>{}</a:t></a:r>", crate::common::xml_text::escape(&run.text)));
     }
     if runs.is_empty() {
         return None;
