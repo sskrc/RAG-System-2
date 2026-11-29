@@ -106,10 +106,16 @@ async fn a_page_is_opened_read_clicked_typed_into_and_previewed_offline() {
 
     // A preview reaches nothing outside.
     let before = pixels.load(Ordering::SeqCst);
-    let shown = tab.preview(&format!("<title>Preview</title><img src=\"{base}/pixel\"><script>fetch('{base}/pixel?f')</script>")).await.unwrap();
+    let ws_base = base.replace("http://", "ws://");
+    let shown = tab
+        .preview(&format!(
+            "<title>Preview</title><img src=\"{base}/pixel\"><script>fetch('{base}/pixel?f'); try {{ new WebSocket('{ws_base}/pixel?ws'); }} catch (e) {{}} window.open('{base}/pixel?open'); setTimeout(() => {{ location.href = '{base}/pixel?nav'; }}, 200);</script><form action=\"{base}/pixel\"><button id=\"f\">x</button></form><script>document.getElementById('f').click()</script>"
+        ))
+        .await
+        .unwrap();
     assert_eq!(shown["title"], "Preview", "{shown}");
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(pixels.load(Ordering::SeqCst), before, "the preview's requests did not get out");
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    assert_eq!(pixels.load(Ordering::SeqCst), before, "the preview's requests did not get out (an image, fetch, a socket, a new window, a navigation, a form)");
     // The next navigation opens the network again.
     tab.navigate(&format!("{base}/next"), Duration::from_secs(20)).await.unwrap();
     assert_eq!(tab.page()["title"], "Next");

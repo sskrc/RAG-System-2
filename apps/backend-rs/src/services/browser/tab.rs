@@ -26,6 +26,11 @@ const MAX_DPR: f64 = 3.0;
 /// does not need a frame of its own size to be read.
 const MAX_FRAME_SIDE: f64 = 1920.0;
 
+/// What a preview is put under, first in its document (a policy is not taken back by the
+/// page): its own scripts, styles and inline pictures run, nothing is fetched from anywhere
+/// and no socket opens.
+const PREVIEW_POLICY: &str = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data: blob:; img-src data: blob:; font-src data: blob:; media-src data: blob:; worker-src blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'\">";
+
 /// How long a click or a key waits to see whether it started a navigation, and how
 /// long it then waits for that page; and how long the page is given to settle after.
 const NAVIGATION_START_WAIT: Duration = Duration::from_millis(700);
@@ -313,9 +318,12 @@ impl Tab {
                 let _ = self.live.send(Live::State);
             }
             "Fetch.requestPaused" => {
-                // Only while a preview is shown is Fetch on: every request of it fails.
+                // Only while a preview is shown is Fetch on: every request of it fails. A
+                // navigation of the page is aborted, not failed: the preview stays, where a
+                // failed one would be replaced by the browser's page of the error.
                 if let Some(id) = params.get("requestId").and_then(Value::as_str) {
-                    let _ = self.cdp.call(Some(&self.session), "Fetch.failRequest", json!({"requestId": id, "errorReason": "BlockedByClient"})).await;
+                    let reason = if params.get("resourceType").and_then(Value::as_str) == Some("Document") { "Aborted" } else { "BlockedByClient" };
+                    let _ = self.cdp.call(Some(&self.session), "Fetch.failRequest", json!({"requestId": id, "errorReason": reason})).await;
                 }
             }
             _ => {}
@@ -343,6 +351,11 @@ impl Tab {
         if changed {
             let _ = self.live.send(Live::State);
         }
+    }
+
+    /// Whether the page shows a preview, with its network shut.
+    pub fn is_offline(&self) -> bool {
+        self.state.lock().offline
     }
 
     /// Cancelled when the browser the page is in goes.
@@ -641,8 +654,10 @@ impl Tab {
         Ok((bytes, (f64::from(viewport.width) * viewport.dpr) as u32, (f64::from(viewport.height) * viewport.dpr) as u32))
     }
 
-    /// Shows `html` (the conversation's) in the page with its network shut: every
-    /// request it makes fails (K9). The next navigation opens it again.
+    /// Shows `html` (the conversation's) in the page with its network shut (K9): every
+    /// request it makes fails (`Fetch`, which takes the page's navigations and forms too),
+    /// the page's own policy refuses what `Fetch` does not see (a WebSocket), and a new
+    /// window it opens is closed (`redirect_popup`). The next navigation opens it again.
     pub async fn preview(&self, html: &str) -> Result<Value, TabError> {
         let _turn = self.turns.lock().await;
         self.touch();
@@ -653,7 +668,7 @@ impl Tab {
         }
         self.open_address("about:blank", Duration::from_secs(10)).await?;
         let frame = self.frame.lock().clone();
-        self.call("Page.setDocumentContent", json!({"frameId": frame, "html": html})).await?;
+        self.call("Page.setDocumentContent", json!({"frameId": frame, "html": format!("{PREVIEW_POLICY}{html}")})).await?;
         tokio::time::sleep(Duration::from_millis(800)).await;
         self.refresh_title().await;
         let mut page = self.page();

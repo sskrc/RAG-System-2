@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight, ExternalLink, Globe, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Globe, MonitorPlay, X } from 'lucide-react';
 import type { BrowserScreenEntry } from './browserScreens';
 import { useAttachmentUrls } from './attachmentUrls';
 import { safeLink } from './safeLink';
@@ -22,6 +22,8 @@ interface BrowserPanelProps {
      * place of the screenshots while it is open (browser-server-chromium-2026-11-29.md).
      */
     liveSocketUrl?: string | null;
+    /** Where the server has the browser: shows the conversation's page live in place of its screens. */
+    onGoLive?: () => void;
 }
 
 const isHttpUrl = (url?: string): url is string =>
@@ -40,6 +42,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
     loading,
     compact = false,
     liveSocketUrl = null,
+    onGoLive,
 }) => {
     const { t } = useTranslation();
     const { attachmentUrl } = useAttachmentUrls();
@@ -119,6 +122,17 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                         </div>
                     )}
                     {compact && external}
+                    {!liveSocketUrl && onGoLive && (
+                        <button
+                            type="button"
+                            className={`${controls.plainButton} ${styles.iconButton} ${chatHover.browserIcon}`}
+                            onClick={onGoLive}
+                            aria-label={t('chat.browserPanel.goLive')}
+                            title={t('chat.browserPanel.goLive')}
+                        >
+                            <MonitorPlay size={iconSize} />
+                        </button>
+                    )}
                     <button
                         type="button"
                         className={`${controls.plainButton} ${styles.iconButton} ${chatHover.browserIcon}`}

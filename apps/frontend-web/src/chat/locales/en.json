@@ -496,7 +496,8 @@
                 "gone": "The browser stopped. Reopen it to start it again.",
                 "crashed": "The page crashed. Reopen it for a new page.",
                 "invalid": "That cannot be sent to the browser."
-            }
+            },
+            "idle": "Left the browser after a while unused (its logins stay)."
         },
         "canvas": {
             "toggle": "Open or close the design area",
@@ -511,7 +512,8 @@
             "prevStep": "Previous step",
             "nextStep": "Next step",
             "openExternal": "Open in new tab",
-            "close": "Close browser screen"
+            "close": "Close browser screen",
+            "goLive": "Watch live (and take over)"
         },
         "score": {
             "text": "ABC text",

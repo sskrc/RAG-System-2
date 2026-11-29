@@ -176,8 +176,9 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         if (browserScreens.length > prevBrowserCount) {
             if (!browserPanelDismissed && !compactHeader) {
                 setBrowserPanelOpen(true);
-                // The page the tools act on, live: the user watches it and may take it over.
-                setBrowserLive(true);
+                // While a turn uses the browser, its page live (the user watches it and may take it over);
+                // a conversation opened later shows the screens it left, and the live page on the button.
+                if (thread.loading) setBrowserLive(true);
             }
             setSelectedBrowserStep(null);
         } else if (browserScreens.length === 0) {
@@ -194,6 +195,12 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         setBrowserLive(false);
         setBrowserPanelDismissed(true);
     };
+    const goLive = agent.browserOffered && sessions.activeId && transport.browserLiveUrl
+        ? () => {
+            setBrowserLive(true);
+            setSelectedBrowserStep(null);
+        }
+        : undefined;
     const toggleBrowserPanel = () => {
         if (browserLiveUrl || browserPanelOpen) {
             closeBrowserPanel();
@@ -522,6 +529,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                     onClose={closeBrowserPanel}
                                     loading={thread.loading}
                                     liveSocketUrl={browserLiveUrl}
+                                    onGoLive={goLive}
                                     compact
                                 />
                             )}
@@ -603,6 +611,7 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                 onClose={closeBrowserPanel}
                                 loading={thread.loading}
                                 liveSocketUrl={browserLiveUrl}
+                                onGoLive={goLive}
                             />
                         )}
                         </div>

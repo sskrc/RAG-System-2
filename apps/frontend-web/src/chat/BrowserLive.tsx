@@ -42,6 +42,11 @@ const PHONE_WIDTH = 768;
 const TAP_SLOP = 8;
 /** The wheel's lines, in pixels. */
 const LINE_PIXELS = 40;
+/**
+ * A view no one touched and whose page did not change for this long lets go of the browser
+ * (the server stops one that no one watches): it says so, and a click opens it again.
+ */
+const IDLE_MS = 15 * 60 * 1000;
 
 const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socketUrl, compact = false }) => {
     const { t } = useTranslation();
@@ -59,8 +64,14 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
     const [address, setAddress] = useState<string | null>(null);
     const [attempt, setAttempt] = useState(0);
     const [note, setNote] = useState<Failure | null>(null);
+    // A tab out of sight lets go of the browser, and takes it again when it is shown.
+    const [visible, setVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
+    const [idle, setIdle] = useState(false);
+    // When the user last did something here, or the page last changed (a frame came).
+    const lastSeen = useRef(Date.now());
 
     const send = (message: Record<string, unknown>) => {
+        lastSeen.current = Date.now();
         const socket = socketRef.current;
         if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
     };
@@ -72,8 +83,16 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
         return pagePoint({ x: clientX - rect.left, y: clientY - rect.top }, { width: rect.width, height: rect.height }, pageSize.current);
     };
 
+    useEffect(() => {
+        const shown = () => setVisible(!document.hidden);
+        document.addEventListener('visibilitychange', shown);
+        return () => document.removeEventListener('visibilitychange', shown);
+    }, []);
+
     // The socket: frames in, the page's state in, and the view's size out when it opens.
     useEffect(() => {
+        if (!visible || idle) return undefined;
+        lastSeen.current = Date.now();
         const socket = new WebSocket(socketUrl);
         socket.binaryType = 'arraybuffer';
         socketRef.current = socket;
@@ -131,6 +150,7 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
         socket.onmessage = (event: MessageEvent) => {
             if (event.data instanceof ArrayBuffer) {
                 shown = true;
+                lastSeen.current = Date.now();
                 setPhase('live');
                 if (drawing) waiting = event.data;
                 else void draw(event.data);
@@ -163,6 +183,9 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
         };
         socket.onclose = () => setPhase((now) => (now === 'error' ? now : 'closed'));
         let noteTimer: ReturnType<typeof setTimeout> | undefined;
+        const watch = setInterval(() => {
+            if (Date.now() - lastSeen.current > IDLE_MS) setIdle(true);
+        }, 30_000);
         const observer = new ResizeObserver(() => {
             clearTimeout(timer);
             timer = setTimeout(sizeChanged, 250);
@@ -170,6 +193,7 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
         if (boxRef.current) observer.observe(boxRef.current);
         return () => {
             observer.disconnect();
+            clearInterval(watch);
             clearTimeout(timer);
             clearTimeout(noteTimer);
             socket.onopen = null;
@@ -178,7 +202,7 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
             socket.close();
             if (socketRef.current === socket) socketRef.current = null;
         };
-    }, [socketUrl, attempt]);
+    }, [socketUrl, attempt, visible, idle]);
 
     // The wheel: not passive, so the panel itself does not scroll under it.
     useEffect(() => {
@@ -287,7 +311,9 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
         const words = t(`chat.browserLive.errors.${said.code}`);
         return said.detail ? `${words} (${said.detail})` : words;
     };
-    const status = phase === 'error'
+    const status = idle
+        ? t('chat.browserLive.idle')
+        : phase === 'error'
         ? failure ? wordsOf(failure) : t('chat.browserLive.failed')
         : phase === 'closed'
             ? t('chat.browserLive.closed')
@@ -356,9 +382,10 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean }> = ({ socke
                 {status && (
                     <div className={styles.status} role="status">
                         <span>{status}</span>
-                        {(phase === 'closed' || phase === 'error') && (
+                        {(idle || phase === 'closed' || phase === 'error') && (
                             <button type="button" className={`${controls.plainButton} ${styles.retry}`} onClick={() => {
                                 setFailure(null);
+                                setIdle(false);
                                 setPhase('connecting');
                                 setAttempt((count) => count + 1);
                             }}>

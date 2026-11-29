@@ -1168,11 +1168,13 @@ export const chatScenarios = {
       await sleep(600);
     },
   },
-  // The same on a desktop: the panel beside the thread, open with the conversation's browser screens.
+  // The same on a desktop: the panel beside the thread shows the conversation's screens, and its
+  // "watch live" button the page itself.
   'ch-browser-live': {
     path: '/chat', shell: SHELL, init: FAKE_LIVE_SOCKET, routes: chatRoutes({ active: browserConversation, status: BROWSER_STATUS }), appRoutes: browserAppRoutes, ready: threadReady(2),
     act: async (cdp) => {
       await imagesSettled(cdp);
+      await jsClick(cdp, `document.querySelector('button[aria-label="ライブで見る (操作もできます)"]')`);
       await must(cdp, liveShown, 'the live page drawn');
       await sleep(600);
     },

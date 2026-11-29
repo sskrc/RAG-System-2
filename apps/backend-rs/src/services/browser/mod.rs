@@ -301,7 +301,13 @@ impl Browsers {
         let (cdp, events) = Cdp::start(started.to, started.from);
         let version = cdp.call_within(None, "Browser.getVersion", json!({}), START_WAIT).await.map_err(|error| BrowserError::Unavailable(format!("ブラウザが起動しませんでした: {error}")))?;
         let agents = tab::Agents::from_product(version.get("product").and_then(Value::as_str).unwrap_or_default());
-        for (method, params) in [("Target.setDiscoverTargets", json!({"discover": true})), ("Browser.setDownloadBehavior", json!({"behavior": "deny"}))] {
+        // Every new page is held before it loads anything (`follow_browser` lets it go, or closes
+        // one a preview opened), so a page with its network shut cannot reach out through a window.
+        for (method, params) in [
+            ("Target.setDiscoverTargets", json!({"discover": true})),
+            ("Target.setAutoAttach", json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true})),
+            ("Browser.setDownloadBehavior", json!({"behavior": "deny"})),
+        ] {
             cdp.call(None, method, params).await.map_err(|error| BrowserError::Unavailable(format!("ブラウザの準備に失敗しました: {error}")))?;
         }
         // The page it starts with is no conversation's.
@@ -422,6 +428,33 @@ async fn follow_browser(browser: std::sync::Weak<UserBrowser>, mut events: tokio
         let field = |key: &str| info.and_then(|info| info.get(key)).and_then(Value::as_str).unwrap_or_default().to_string();
         let (target, kind, url) = (field("targetId"), field("type"), field("url"));
         match event.method.as_str() {
+            // Only the ones held by the auto-attach: a page's own attach (`Tab::open`) is not waiting.
+            "Target.attachedToTarget" if event.params.get("waitingForDebugger").and_then(Value::as_bool) == Some(true) => {
+                // A new target, held before it starts. One a preview opened is closed as it is;
+                // the rest go on (the conversations' own pages are attached to apart from this).
+                let session = event.params.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
+                let opener = field("openerId");
+                let previewing = !opener.is_empty() && browser.tab_by_target(&opener).await.is_some_and(|tab| tab.is_offline());
+                if session.is_empty() {
+                    continue;
+                }
+                let cdp = browser.cdp.clone();
+                if previewing && kind == "page" {
+                    browser.popups.lock().remove(&target);
+                    // Its every request held and never let go (no one listens to this session), then
+                    // it is let start and closed: nothing of it reaches out.
+                    tokio::spawn(async move {
+                        let _ = cdp.call(Some(&session), "Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]})).await;
+                        let _ = cdp.call(Some(&session), "Runtime.runIfWaitingForDebugger", json!({})).await;
+                        let _ = cdp.call(None, "Target.closeTarget", json!({"targetId": target})).await;
+                    });
+                } else {
+                    tokio::spawn(async move {
+                        let _ = cdp.call(Some(&session), "Runtime.runIfWaitingForDebugger", json!({})).await;
+                        let _ = cdp.call(None, "Target.detachFromTarget", json!({"sessionId": session})).await;
+                    });
+                }
+            }
             "Target.targetCreated" if kind == "page" => {
                 let opener = field("openerId");
                 if !opener.is_empty() && browser.tab_by_target(&opener).await.is_some() {
@@ -446,15 +479,22 @@ async fn follow_browser(browser: std::sync::Weak<UserBrowser>, mut events: tokio
 }
 
 /// A page a page opened, once it has an address: closed, and the address opened in
-/// the page that opened it (a web address only).
+/// the page that opened it (a web address only). One a preview opened is left to the
+/// hold of `follow_browser`, which closes it before it reaches out: the preview's network is
+/// shut, and its address may carry what the conversation read.
 async fn redirect_popup(browser: &UserBrowser, target: &str, url: &str) {
-    if url.is_empty() || url == "about:blank" {
+    let opener = browser.popups.lock().get(target).cloned();
+    let opener_tab = match &opener {
+        Some(opener) => browser.tab_by_target(opener).await,
+        None => None,
+    };
+    // One a preview opened is closed where it was held (`Target.attachedToTarget`).
+    if opener_tab.as_ref().is_some_and(|tab| tab.is_offline()) || url.is_empty() || url == "about:blank" {
         return;
     }
-    let opener = browser.popups.lock().remove(target);
+    browser.popups.lock().remove(target);
     let _ = browser.cdp.call(None, "Target.closeTarget", json!({"targetId": target})).await;
-    let Some(opener) = opener else { return };
-    if let (Some(tab), Some(url)) = (browser.tab_by_target(&opener).await, tab::web_address(url)) {
+    if let (Some(tab), Some(url)) = (opener_tab, tab::web_address(url)) {
         let _ = tab.input(LiveInput::Nav { action: "go".to_string(), url: Some(url) }).await;
     }
 }

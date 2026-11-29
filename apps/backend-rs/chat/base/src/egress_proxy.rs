@@ -941,7 +941,8 @@ mod tests {
                 .spawn()
                 .unwrap()
         };
-        let (a, b) = (3_130_001u32, 3_130_002u32);
+        // Uids of no pool: the installer's rule holds the MCP servers' and the browsers' to their proxies.
+        let (a, b) = (3_160_001u32, 3_160_002u32);
         let hold = format!("import socket,time; s=socket.create_connection(('127.0.0.1',{port})); print('connected', flush=True); time.sleep(30)");
         // A client turned away is told 503, or finds the connection reset (the proxy closes without reading the request).
         let probe = format!(
