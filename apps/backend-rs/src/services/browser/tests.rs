@@ -37,6 +37,20 @@ async fn site() -> (String, Arc<AtomicUsize>) {
                 } else if path.starts_with("/form") {
                     let query = path.split_once('?').map(|(_, query)| query).unwrap_or_default();
                     format!("<title>Form {query}</title><p>got</p>")
+                } else if path.starts_with("/frames") {
+                    let other = path.split_once("other=").map(|(_, other)| other.to_string()).unwrap_or_default();
+                    let many: String = (0..150).map(|n| format!("<button onclick=\"document.title='b{n}'\">b{n}</button>")).collect();
+                    format!(
+                        r#"<title>frames</title>
+<label><input type="checkbox" id="agree" checked> 同意する</label>
+<iframe id="inner" srcdoc="&lt;button onclick=&quot;parent.document.title='from-frame'&quot;&gt;in frame&lt;/button&gt;&lt;p&gt;frame words&lt;/p&gt;"></iframe>
+<iframe src="{other}/next"></iframe>
+<x-card></x-card>
+<script>
+customElements.define('x-card', class extends HTMLElement {{ constructor() {{ super(); const root = this.attachShadow({{ mode: 'open' }}); root.innerHTML = '<button id="deep">in shadow</button>'; root.getElementById('deep').onclick = () => {{ document.title = 'from-shadow'; }}; }} }});
+</script>
+{many}"#
+                    )
                 } else if path.starts_with("/ops") {
                     r#"<title>ops</title>
 <input id="field" value="abc">
@@ -198,6 +212,58 @@ async fn keys_choices_hover_drag_history_and_waiting() {
     assert_eq!(forward["title"], "ops", "{forward}");
     let again = tab.history("reload").await.unwrap();
     assert_eq!(again["timedOut"], false, "{again}");
+    browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn frames_shadow_roots_states_and_reading_on() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let (other, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/frames?other={other}"), Duration::from_secs(20)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let first = tab.snapshot_from(2000, 300, 0, 0).await.unwrap();
+    let elements = first["elements"].as_array().unwrap().clone();
+    let checkbox = elements.iter().find(|element| element["type"] == "checkbox").expect("the checkbox").clone();
+    assert_eq!(checkbox["role"], "checkbox");
+    assert_eq!(checkbox["states"], json!(["checked"]), "{checkbox}");
+    assert_eq!(checkbox["text"], "同意する", "its label: {checkbox}");
+    let framed = elements.iter().find(|element| element["text"] == "in frame").expect("the frame's button").clone();
+    assert!(framed.get("frame").is_some(), "{framed}");
+    let shadowed = elements.iter().find(|element| element["text"] == "in shadow").expect("the shadow root's button").clone();
+    assert_eq!(shadowed["shadow"], true);
+    assert!(first["text"].as_str().unwrap().contains("frame words"), "the frame's words");
+    assert!(first["foreignFrames"].as_array().unwrap().iter().any(|frame| frame.as_str().unwrap_or_default().starts_with(&other)), "{}", first["foreignFrames"]);
+    let total = first["totalElements"].as_u64().unwrap();
+    assert!(total > 150 && first["moreElements"].as_u64().unwrap() == 0, "{total}");
+    let part = tab.snapshot_from(2000, 40, 0, 0).await.unwrap();
+    assert_eq!(part["moreElements"].as_u64().unwrap(), total - 40, "a part of them, and how many are left");
+    // Clicks into the frame and into the shadow root.
+    let clicked = tab.click(&json!({"ref": framed["ref"]})).await.unwrap();
+    assert_eq!(clicked["page"]["title"], "from-frame", "{clicked}");
+    let clicked = tab.click(&json!({"ref": shadowed["ref"]})).await.unwrap();
+    assert_eq!(clicked["page"]["title"], "from-shadow", "{clicked}");
+    // Reading on keeps the numbers: an element of the second part is the one it was.
+    let second = tab.snapshot_from(2000, 40, 0, 40).await.unwrap();
+    let later = second["elements"].as_array().unwrap()[0].clone();
+    assert_eq!(later["ref"].as_u64().unwrap(), 41, "{later}");
+    let last = tab.snapshot_from(2000, 200, 0, 40).await.unwrap();
+    let b149 = last["elements"].as_array().unwrap().iter().find(|element| element["text"] == "b149").expect("the last button").clone();
+    let clicked = tab.click(&json!({"ref": b149["ref"]})).await.unwrap();
+    assert_eq!(clicked["page"]["title"], "b149");
+    // The words read on from where the last part ended.
+    let words = tab.snapshot_from(10, 1, 0, 0).await.unwrap();
+    assert_eq!(words["truncated"], true);
+    let on = tab.snapshot_from(10, 1, 10, 0).await.unwrap();
+    assert_eq!(on["textOffset"], 10);
+    assert_ne!(words["text"], on["text"]);
     browsers.stop_all().await;
     let _ = std::fs::remove_dir_all(homes);
 }

@@ -21,70 +21,184 @@ pub const WHERE: &str = r#"function () {
   return { state: document.readyState, url: location.href, title: document.title };
 }"#;
 
-/// The text of the page and a numbered list of what can be clicked or typed into
-/// (`{maxChars, maxElements}`). What a password field holds is not read out.
-pub const SNAPSHOT: &str = r#"function (arg) {
-  const maxChars = arg.maxChars;
-  const maxElements = arg.maxElements;
-  for (const old of document.querySelectorAll('[data-rag-ref]')) old.removeAttribute('data-rag-ref');
+/// What every script that finds an element starts with: the documents of the page
+/// (the top one, the frames of its origin, every open shadow root), each with the offset
+/// of its frame in the viewport (`roots()`), the frames of another origin it cannot read
+/// (`foreign`), and the element a `{ref}` (the number a snapshot gave) or a `{selector}`
+/// names, with its root (`find(arg)`).
+macro_rules! documents {
+    () => {
+        r#"
+  const foreign = [];
+  const roots = () => {
+    const out = [];
+    const walk = (root, dx, dy, frame) => {
+      out.push({ root, dx, dy, frame });
+      for (const el of root.querySelectorAll('*')) {
+        if (el.shadowRoot) walk(el.shadowRoot, dx, dy, frame);
+        if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+          let doc = null;
+          try { doc = el.contentDocument; } catch (e) { doc = null; }
+          const r = el.getBoundingClientRect();
+          if (doc && doc.documentElement) walk(doc, dx + r.left + el.clientLeft, dy + r.top + el.clientTop, el.src || 'about:srcdoc');
+          else foreign.push(el.src || el.getAttribute('src') || '(frame)');
+        }
+      }
+    };
+    walk(document, 0, 0, null);
+    return out;
+  };
+  const find = (arg) => {
+    const all = roots();
+    for (const at of all) {
+      let el = null;
+      if (arg.ref !== undefined && arg.ref !== null) el = at.root.querySelector('[data-rag-ref="' + Number(arg.ref) + '"]');
+      else if (arg.selector) {
+        try { el = at.root.querySelector(arg.selector); } catch (e) { return { error: 'invalid selector' }; }
+      }
+      if (el) return { el, at };
+    }
+    return { error: 'no such element (take a new browser_snapshot: the numbers change when the page does)' };
+  };
+"#
+    };
+}
+
+/// The text of the page and a numbered list of what can be clicked or typed into, with
+/// each element's role and state (`{maxChars, maxElements, textOffset, elementOffset}`), the
+/// frames of the page's origin and its open shadow roots included. The numbers are given to
+/// every element at the first call (`textOffset` and `elementOffset` 0), and kept by the
+/// calls that read on, so a number one call gave is the same element in the next. What a
+/// password field holds is not read out.
+pub const SNAPSHOT: &str = concat!(
+    "function (arg) {",
+    documents!(),
+    r#"
+  const maxChars = arg.maxChars, maxElements = arg.maxElements;
+  const textOffset = arg.textOffset || 0, elementOffset = arg.elementOffset || 0;
+  const renumber = !textOffset && !elementOffset;
+  const all = roots();
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) return false;
-    const style = getComputedStyle(el);
+    const style = el.ownerDocument.defaultView.getComputedStyle(el);
     return style.visibility !== 'hidden' && style.display !== 'none';
   };
   const label = (el) => {
-    const text = (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
-    return text.slice(0, 120);
+    let text = el.getAttribute('aria-label') || '';
+    const by = el.getAttribute('aria-labelledby');
+    if (!text && by) text = by.split(/\s+/).map((id) => { const named = el.ownerDocument.getElementById(id); return named ? named.innerText || named.textContent : ''; }).join(' ');
+    if (!text && el.labels && el.labels.length) text = Array.from(el.labels).map((l) => l.innerText).join(' ');
+    text = text || el.innerText || el.value || el.getAttribute('title') || el.getAttribute('alt') || '';
+    return String(text).replace(/\s+/g, ' ').trim().slice(0, 120);
   };
-  const found = document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=tab], [role=menuitem], [onclick], [contenteditable=""], [contenteditable=true]');
-  const elements = [];
-  let n = 0;
-  for (const el of found) {
-    if (!visible(el)) continue;
-    n += 1;
-    if (elements.length >= maxElements) continue;
-    el.setAttribute('data-rag-ref', String(n));
-    const entry = { ref: n, tag: el.tagName.toLowerCase(), text: label(el) };
+  const implicit = (el) => {
+    const tag = el.tagName.toLowerCase(), type = (el.getAttribute('type') || '').toLowerCase();
+    if (tag === 'a') return 'link';
+    if (tag === 'button' || tag === 'summary') return 'button';
+    if (tag === 'select') return el.multiple ? 'listbox' : 'combobox';
+    if (tag === 'textarea') return 'textbox';
+    if (tag === 'input') {
+      if (['checkbox', 'radio', 'range'].includes(type)) return type === 'range' ? 'slider' : type;
+      if (['button', 'submit', 'reset', 'image'].includes(type)) return 'button';
+      return type === 'search' ? 'searchbox' : 'textbox';
+    }
+    if (el.isContentEditable) return 'textbox';
+    return '';
+  };
+  const wanted = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem], [role=option], [role=combobox], [role=textbox], [role=slider], [onclick], [contenteditable=""], [contenteditable=true], [tabindex]:not([tabindex="-1"])';
+  let found = [];
+  if (renumber) {
+    for (const at of all) for (const old of at.root.querySelectorAll('[data-rag-ref]')) old.removeAttribute('data-rag-ref');
+    let n = 0;
+    for (const at of all) {
+      for (const el of at.root.querySelectorAll(wanted)) {
+        if (el.hasAttribute('data-rag-ref') || !visible(el)) continue;
+        n += 1;
+        el.setAttribute('data-rag-ref', String(n));
+        found.push({ el, at, n });
+      }
+    }
+  } else {
+    for (const at of all) for (const el of at.root.querySelectorAll('[data-rag-ref]')) found.push({ el, at, n: Number(el.getAttribute('data-rag-ref')) });
+    found.sort((a, b) => a.n - b.n);
+  }
+  const elements = found.slice(elementOffset, elementOffset + maxElements).map(({ el, at, n }) => {
+    const tag = el.tagName.toLowerCase();
+    const role = el.getAttribute('role') || implicit(el);
+    const entry = { ref: n, tag, text: label(el) };
+    if (role && role !== tag) entry.role = role;
     const type = el.getAttribute('type');
     if (type) entry.type = type;
     if (el.href) entry.href = String(el.href);
     if (el.name) entry.name = String(el.name);
     if (el.placeholder) entry.placeholder = String(el.placeholder);
-    if ('value' in el && el.value && type !== 'password' && el.tagName !== 'BUTTON') entry.value = String(el.value).slice(0, 200);
-    elements.push(entry);
+    if ('value' in el && el.value && type !== 'password' && tag !== 'button' && tag !== 'select') entry.value = String(el.value).slice(0, 200);
+    if (tag === 'select' && el.selectedOptions && el.selectedOptions.length) entry.value = Array.from(el.selectedOptions).map((o) => (o.label || o.text).trim()).join(', ').slice(0, 200);
+    const states = [];
+    const aria = (name) => el.getAttribute('aria-' + name);
+    if (el.checked === true || aria('checked') === 'true') states.push('checked');
+    if (aria('selected') === 'true') states.push('selected');
+    if (aria('expanded') === 'true') states.push('expanded');
+    if (aria('expanded') === 'false') states.push('collapsed');
+    if (el.disabled || aria('disabled') === 'true') states.push('disabled');
+    if (el.required || aria('required') === 'true') states.push('required');
+    if (aria('pressed') === 'true') states.push('pressed');
+    if (states.length) entry.states = states;
+    if (at.frame) entry.frame = at.frame;
+    if (at.root.host) entry.shadow = true;
+    return entry;
+  });
+  let text = (document.body && document.body.innerText) || '';
+  for (const at of all) {
+    if (at.frame && at.root.body) text += '\n\n--- frame ' + at.frame + ' ---\n' + at.root.body.innerText;
   }
-  const body = (document.body && document.body.innerText) || '';
   return {
     url: location.href,
     title: document.title,
-    text: body.slice(0, maxChars),
-    truncated: body.length > maxChars,
+    text: text.slice(textOffset, textOffset + maxChars),
+    textOffset,
+    totalChars: text.length,
+    truncated: textOffset + maxChars < text.length,
     elements,
-    moreElements: Math.max(0, n - elements.length),
+    elementOffset,
+    totalElements: found.length,
+    moreElements: Math.max(0, found.length - elementOffset - elements.length),
+    foreignFrames: foreign.slice(0, 10),
   };
-}"#;
+}"#
+);
 
-/// The element `{ref}` or `{selector}` names, brought into view: where its middle
-/// is (CSS pixels of the viewport) and whether something else is on top of it
-/// there. `{focus: true}` also focuses it and selects what it holds (for typing).
-pub const LOCATE: &str = r#"function (arg) {
-  let el = null;
-  if (arg.ref !== undefined && arg.ref !== null) el = document.querySelector('[data-rag-ref="' + Number(arg.ref) + '"]');
-  else if (arg.selector) {
-    try { el = document.querySelector(arg.selector); } catch (e) { return { ok: false, error: 'invalid selector' }; }
-  }
-  if (!el) return { ok: false, error: 'no such element (take a new browser_snapshot: the numbers change when the page does)' };
+/// The element `{ref}` or `{selector}` names (in a frame of the page's origin or a shadow
+/// root too), brought into view: where its middle is (CSS pixels of the viewport) and
+/// whether something else is on top of it there (asked of its own document). `{focus: true}`
+/// also focuses it and selects what it holds (for typing); `{focusAny}` focuses whatever it is;
+/// `{noScroll}` leaves the page where it is.
+pub const LOCATE: &str = concat!(
+    "function (arg) {",
+    documents!(),
+    r#"
+  const hit = find(arg);
+  if (hit.error) return { ok: false, error: hit.error };
+  const el = hit.el, at = hit.at;
   if (!arg.noScroll) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
   const r = el.getBoundingClientRect();
   if (r.width === 0 && r.height === 0) return { ok: false, error: 'the element is not shown' };
-  const x = Math.min(Math.max(r.left + r.width / 2, 0), window.innerWidth - 1);
-  const y = Math.min(Math.max(r.top + r.height / 2, 0), window.innerHeight - 1);
-  const hit = document.elementFromPoint(x, y);
+  const view = el.ownerDocument.defaultView;
+  const lx = Math.min(Math.max(r.left + r.width / 2, 0), view.innerWidth - 1);
+  const ly = Math.min(Math.max(r.top + r.height / 2, 0), view.innerHeight - 1);
+  // The frame may have moved with the scroll: its offset again.
+  let dx = 0, dy = 0;
+  if (at.frame) {
+    const again = roots().find((other) => other.root === at.root || (other.root.contains && other.root.contains(el)));
+    if (again) { dx = again.dx; dy = again.dy; } else { dx = at.dx; dy = at.dy; }
+  }
+  const x = lx + dx, y = ly + dy;
+  const covering = (at.root.elementFromPoint ? at.root : el.ownerDocument).elementFromPoint(lx, ly);
   const text = (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const result = { ok: true, x, y, tag: el.tagName.toLowerCase(), text };
-  if (hit && hit !== el && !el.contains(hit) && !hit.contains(el)) {
-    result.coveredBy = hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '');
+  if (covering && covering !== el && !el.contains(covering) && !covering.contains(el)) {
+    result.coveredBy = covering.tagName.toLowerCase() + (covering.id ? '#' + covering.id : '');
   }
   if (el.disabled) result.disabled = true;
   if (arg.focusAny) el.focus();
@@ -94,16 +208,17 @@ pub const LOCATE: &str = r#"function (arg) {
     el.focus();
     if (el.select) el.select();
     else if (el.isContentEditable) {
-      const range = document.createRange();
+      const range = el.ownerDocument.createRange();
       range.selectNodeContents(el);
-      const selection = window.getSelection();
+      const selection = view.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
     }
     result.password = el.type === 'password';
   }
   return result;
-}"#;
+}"#
+);
 
 /// What the focused field holds now (not a password's).
 pub const FOCUSED_VALUE: &str = r#"function () {
@@ -169,13 +284,13 @@ pub const CARET: &str = r#"function () {
 
 /// Chooses an option of the `<select>` `{ref}` or `{selector}` names by its value or its
 /// label (`{value?, label?}`), as a user's choice would (input and change are fired).
-pub const SELECT: &str = r#"function (arg) {
-  let el = null;
-  if (arg.ref !== undefined && arg.ref !== null) el = document.querySelector('[data-rag-ref="' + Number(arg.ref) + '"]');
-  else if (arg.selector) {
-    try { el = document.querySelector(arg.selector); } catch (e) { return { ok: false, error: 'invalid selector' }; }
-  }
-  if (!el) return { ok: false, error: 'no such element (take a new browser_snapshot: the numbers change when the page does)' };
+pub const SELECT: &str = concat!(
+    "function (arg) {",
+    documents!(),
+    r#"
+  const hit = find(arg);
+  if (hit.error) return { ok: false, error: hit.error };
+  const el = hit.el;
   if (el.tagName !== 'SELECT') return { ok: false, error: 'the element is no <select> (a list the page draws itself is opened with browser_click, and its item clicked)' };
   if (el.disabled) return { ok: false, error: 'the element is disabled' };
   const options = Array.from(el.options);
@@ -190,7 +305,8 @@ pub const SELECT: &str = r#"function (arg) {
   el.dispatchEvent(new Event('input', { bubbles: true }));
   el.dispatchEvent(new Event('change', { bubbles: true }));
   return { ok: true, value: chosen.value, label: norm(chosen.label || chosen.text) };
-}"#;
+}"#
+);
 
 /// Whether the page has `{text}` in its words, or an element `{selector}`.
 pub const PRESENT: &str = r#"function (arg) {

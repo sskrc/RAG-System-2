@@ -568,11 +568,19 @@ impl Tab {
         Ok(page)
     }
 
+    /// The page's words and its elements, from `text_offset` and `element_offset` (both 0:
+    /// the elements numbered again; otherwise the numbers of the last are kept).
     pub async fn snapshot(&self, max_chars: usize, max_elements: usize) -> Result<Value, TabError> {
+        self.snapshot_from(max_chars, max_elements, 0, 0).await
+    }
+
+    pub async fn snapshot_from(&self, max_chars: usize, max_elements: usize, text_offset: usize, element_offset: usize) -> Result<Value, TabError> {
         let _turn = self.turns.lock().await;
         self.touch();
         self.check()?;
-        let mut found = self.evaluate(scripts::SNAPSHOT, &json!({"maxChars": max_chars, "maxElements": max_elements})).await?;
+        let mut found = self
+            .evaluate(scripts::SNAPSHOT, &json!({"maxChars": max_chars, "maxElements": max_elements, "textOffset": text_offset, "elementOffset": element_offset}))
+            .await?;
         if let Some(dialog) = self.page().get("dialog") {
             found["dialog"] = dialog.clone();
         }
