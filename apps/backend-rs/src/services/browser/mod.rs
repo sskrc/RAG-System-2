@@ -31,6 +31,8 @@ const START_WAIT: Duration = Duration::from_secs(30);
 const COOKIE_EVERY: Duration = Duration::from_secs(120);
 /// The pages one user's browser keeps at once: one more closes the one used least lately.
 const MAX_TABS: usize = 8;
+/// The biggest download taken: one past it is cancelled on its way.
+pub const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
 
 /// What the settings say of the browsers.
 #[derive(Debug, Clone, Copy)]
@@ -114,6 +116,9 @@ struct UserBrowser {
     cdp: Arc<Cdp>,
     agents: tab::Agents,
     tabs: tokio::sync::Mutex<HashMap<String, Arc<Tab>>>,
+    /// Where the browser saves what it downloads (in its home, under its own name for each:
+    /// the download's guid).
+    downloads: PathBuf,
     /// Pages a page opened (`window.open`, `target=_blank`): the page that opened each.
     popups: Mutex<HashMap<String, String>>,
     used: Mutex<Instant>,
@@ -134,6 +139,17 @@ impl UserBrowser {
 
     async fn tab_by_target(&self, target: &str) -> Option<Arc<Tab>> {
         self.tabs.lock().await.values().find(|tab| tab.target == target).cloned()
+    }
+
+    async fn tab_by_frame(&self, frame: &str) -> Option<Arc<Tab>> {
+        self.tabs.lock().await.values().find(|tab| tab.has_frame(frame)).cloned()
+    }
+}
+
+impl Drop for UserBrowser {
+    /// What it downloaded and nobody took goes with it.
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.downloads);
     }
 }
 
@@ -297,6 +313,13 @@ impl Browsers {
             }
         };
         unlock_profile(&home.join("profile"));
+        // Its downloads' place, empty: what a browser that died left is nobody's now.
+        let downloads = home.join("downloads");
+        let _ = std::fs::remove_dir_all(&downloads);
+        std::fs::create_dir_all(&downloads).map_err(|error| BrowserError::Unavailable(format!("ダウンロードの置き場を作れません: {error}")))?;
+        if let Some(lease) = &lease {
+            std::os::unix::fs::chown(&downloads, Some(lease.uid()), Some(lease.gid())).map_err(|error| BrowserError::Unavailable(format!("ダウンロードの置き場を作れません: {error}")))?;
+        }
         let started = launch::spawn(&program, &args).map_err(|error| BrowserError::Unavailable(format!("ブラウザを起動できません: {error}")))?;
         let (cdp, events) = Cdp::start(started.to, started.from);
         let version = cdp.call_within(None, "Browser.getVersion", json!({}), START_WAIT).await.map_err(|error| BrowserError::Unavailable(format!("ブラウザが起動しませんでした: {error}")))?;
@@ -306,7 +329,7 @@ impl Browsers {
         for (method, params) in [
             ("Target.setDiscoverTargets", json!({"discover": true})),
             ("Target.setAutoAttach", json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true})),
-            ("Browser.setDownloadBehavior", json!({"behavior": "deny"})),
+            ("Browser.setDownloadBehavior", json!({"behavior": "allowAndName", "downloadPath": downloads, "eventsEnabled": true})),
         ] {
             cdp.call(None, method, params).await.map_err(|error| BrowserError::Unavailable(format!("ブラウザの準備に失敗しました: {error}")))?;
         }
@@ -331,6 +354,7 @@ impl Browsers {
             cdp: cdp.clone(),
             agents,
             tabs: tokio::sync::Mutex::new(HashMap::new()),
+            downloads,
             popups: Mutex::new(HashMap::new()),
             used: Mutex::new(Instant::now()),
         });
@@ -358,6 +382,16 @@ impl Browsers {
             #[cfg(test)]
             Launcher::Unconfined { homes, .. } => homes.join("state"),
         }
+    }
+
+    /// The address of `conversation`'s page in `uid`'s browser, when the browser runs and the
+    /// page is there (nothing is started for it).
+    pub async fn page_url(&self, uid: u32, conversation: &str) -> Option<String> {
+        let slot = self.slot(uid);
+        let held = slot.lock().await;
+        let browser = held.as_ref().filter(|browser| !browser.cdp.is_closed())?;
+        let tab = browser.tabs.lock().await.get(conversation).cloned()?;
+        tab.page().get("url").and_then(Value::as_str).map(str::to_string)
     }
 
     /// Stops `uid`'s browser: its session cookies kept, asked to close (it writes
@@ -467,6 +501,41 @@ async fn follow_browser(browser: std::sync::Weak<UserBrowser>, mut events: tokio
                     redirect_popup(&browser, &target, &url).await;
                 } else if let Some(tab) = browser.tab_by_target(&target).await {
                     tab.take_info(&url, &field("title"));
+                }
+            }
+            "Browser.downloadWillBegin" => {
+                let params = &event.params;
+                let text = |key: &str| params.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+                let guid = text("guid");
+                match browser.tab_by_frame(&text("frameId")).await {
+                    // A preview's network is shut: nothing of it is saved.
+                    Some(tab) if !tab.is_offline() => tab.download_began(tab::Download {
+                        guid,
+                        name: tab::download_name(&text("suggestedFilename")),
+                        url: text("url"),
+                        bytes: 0,
+                        state: tab::DownloadState::Going,
+                    }),
+                    _ => {
+                        let _ = browser.cdp.call(None, "Browser.cancelDownload", json!({"guid": guid})).await;
+                    }
+                }
+            }
+            "Browser.downloadProgress" => {
+                let params = &event.params;
+                let guid = params.get("guid").and_then(Value::as_str).unwrap_or_default().to_string();
+                let number = |key: &str| params.get(key).and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u64;
+                let state = params.get("state").and_then(Value::as_str).unwrap_or_default();
+                let path = browser.downloads.join(&guid);
+                let tabs: Vec<Arc<Tab>> = browser.tabs.lock().await.values().cloned().collect();
+                for tab in tabs {
+                    if let Some(cancel) = tab.download_went(&guid, number("receivedBytes"), number("totalBytes"), state, path.clone(), MAX_DOWNLOAD_BYTES) {
+                        if cancel {
+                            let _ = browser.cdp.call(None, "Browser.cancelDownload", json!({"guid": guid})).await;
+                            let _ = std::fs::remove_file(&path);
+                        }
+                        break;
+                    }
                 }
             }
             "Target.targetDestroyed" => {

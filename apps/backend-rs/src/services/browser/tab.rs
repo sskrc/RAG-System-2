@@ -10,6 +10,7 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -139,6 +140,34 @@ impl From<CdpError> for TabError {
     }
 }
 
+/// A file the page downloads.
+#[derive(Debug, Clone)]
+pub struct Download {
+    pub guid: String,
+    /// The name it suggests (only a plain file name: no folder).
+    pub name: String,
+    pub url: String,
+    pub bytes: u64,
+    pub state: DownloadState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DownloadState {
+    Going,
+    /// Saved, at this place (the browser's, to be taken in and removed).
+    Done(PathBuf),
+    /// Not saved: why.
+    Failed(String),
+}
+
+/// A name a download suggests, as a file of the conversation may be called: its last part,
+/// with nothing that walks out of a folder or that a shell would read.
+pub fn download_name(suggested: &str) -> String {
+    let last = suggested.rsplit(['/', '\\']).next().unwrap_or_default();
+    let cleaned: String = last.chars().filter(|c| !c.is_control()).collect::<String>().trim().trim_start_matches('.').chars().take(150).collect();
+    if cleaned.is_empty() { "download".to_string() } else { cleaned }
+}
+
 /// What the live view is sent.
 #[derive(Debug, Clone)]
 pub enum Live {
@@ -193,6 +222,10 @@ pub struct Tab {
     last_frame: Mutex<Option<Bytes>>,
     /// What a native drag carried, while `drag` holds drags (`Input.dragIntercepted`).
     dragged: Mutex<Option<Value>>,
+    /// The frames of the page (the main one and the ones in it): whose a download is.
+    frames: Mutex<std::collections::HashSet<String>>,
+    /// The downloads of the page, from their start until a call takes them.
+    downloads: Mutex<Vec<Download>>,
     /// One call of the model's at a time.
     turns: tokio::sync::Mutex<()>,
     used: Mutex<Instant>,
@@ -222,6 +255,8 @@ impl Tab {
             pending_ack: Mutex::new(None),
             last_frame: Mutex::new(None),
             dragged: Mutex::new(None),
+            frames: Mutex::new(std::collections::HashSet::new()),
+            downloads: Mutex::new(Vec::new()),
             turns: tokio::sync::Mutex::new(()),
             used: Mutex::new(Instant::now()),
         });
@@ -286,8 +321,16 @@ impl Tab {
                 self.state.lock().loading = true;
                 let _ = self.live.send(Live::State);
             }
+            "Page.frameAttached" => {
+                if let Some(id) = params.get("frameId").and_then(Value::as_str) {
+                    self.frames.lock().insert(id.to_string());
+                }
+            }
             "Page.frameNavigated" => {
                 let frame = params.get("frame");
+                if let Some(id) = frame.and_then(|frame| frame.get("id")).and_then(Value::as_str) {
+                    self.frames.lock().insert(id.to_string());
+                }
                 if frame.and_then(|frame| frame.get("parentId")).is_none() {
                     if let Some(id) = frame.and_then(|frame| frame.get("id")).and_then(Value::as_str) {
                         *self.frame.lock() = id.to_string();
@@ -363,6 +406,49 @@ impl Tab {
         if changed {
             let _ = self.live.send(Live::State);
         }
+    }
+
+    /// Whether `frame` is this page's (its main frame, or one in it).
+    pub fn has_frame(&self, frame: &str) -> bool {
+        *self.frame.lock() == frame || self.frames.lock().contains(frame)
+    }
+
+    /// A download of this page began.
+    pub fn download_began(&self, download: Download) {
+        self.downloads.lock().push(download);
+    }
+
+    /// What a download of this page did: its bytes so far, and its end. One past `limit`
+    /// is to be cancelled (true).
+    pub fn download_went(&self, guid: &str, received: u64, total: u64, state: &str, path: PathBuf, limit: u64) -> Option<bool> {
+        let mut downloads = self.downloads.lock();
+        let download = downloads.iter_mut().find(|download| download.guid == guid)?;
+        download.bytes = received;
+        if matches!(download.state, DownloadState::Going) {
+            if received > limit || total > limit {
+                download.state = DownloadState::Failed(format!("{} MiB を超えるので止めました", limit / (1024 * 1024)));
+                return Some(true);
+            }
+            match state {
+                "completed" => download.state = DownloadState::Done(path),
+                "canceled" => download.state = DownloadState::Failed("止まりました".to_string()),
+                _ => {}
+            }
+        }
+        Some(false)
+    }
+
+    /// Whether a download of this page is under way.
+    pub fn downloading(&self) -> bool {
+        self.downloads.lock().iter().any(|download| matches!(download.state, DownloadState::Going))
+    }
+
+    /// The downloads of this page that ended (done or not), taken.
+    pub fn take_downloads(&self) -> Vec<Download> {
+        let mut downloads = self.downloads.lock();
+        let (ended, going): (Vec<Download>, Vec<Download>) = downloads.drain(..).partition(|download| !matches!(download.state, DownloadState::Going));
+        *downloads = going;
+        ended
     }
 
     /// Whether the page shows a preview, with its network shut.
@@ -553,6 +639,14 @@ impl Tab {
         let seen = *self.loads.borrow();
         let answer = self.call("Page.navigate", json!({"url": url})).await?;
         if let Some(error) = answer.get("errorText").and_then(Value::as_str).filter(|error| !error.is_empty()) {
+            // An address that is a file to save: the browser aborts the page and downloads it.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            if error.contains("ERR_ABORTED") && !self.downloads.lock().is_empty() {
+                let mut page = self.page();
+                page["timedOut"] = Value::Bool(false);
+                page["download"] = Value::Bool(true);
+                return Ok(page);
+            }
             let mut page = self.page();
             page["timedOut"] = Value::Bool(false);
             page["error"] = Value::String(error.to_string());

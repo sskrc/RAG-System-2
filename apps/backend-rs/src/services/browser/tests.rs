@@ -29,6 +29,12 @@ async fn site() -> (String, Arc<AtomicUsize>) {
                 let read = stream.read(&mut head).await.unwrap_or(0);
                 let head = String::from_utf8_lossy(&head[..read]).to_string();
                 let path = head.split_whitespace().nth(1).unwrap_or("/").to_string();
+                if path.starts_with("/file.csv") {
+                    let body = "a,b\n1,2\n";
+                    let answer = format!("HTTP/1.1 200 OK\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename=\"data.csv\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    let _ = stream.write_all(answer.as_bytes()).await;
+                    return;
+                }
                 let body = if path.starts_with("/pixel") {
                     counted.fetch_add(1, Ordering::SeqCst);
                     String::new()
@@ -51,6 +57,8 @@ customElements.define('x-card', class extends HTMLElement {{ constructor() {{ su
 </script>
 {many}"#
                     )
+                } else if path.starts_with("/dl") {
+                    r#"<title>dl</title><a id="get" href="/file.csv">get the file</a>"#.to_string()
                 } else if path.starts_with("/ops") {
                     r#"<title>ops</title>
 <input id="field" value="abc">
@@ -265,6 +273,44 @@ async fn frames_shadow_roots_states_and_reading_on() {
     assert_eq!(on["textOffset"], 10);
     assert_ne!(words["text"], on["text"]);
     browsers.stop_all().await;
+    let _ = std::fs::remove_dir_all(homes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_is_saved_where_it_can_be_taken() {
+    let Some(program) = chromium() else {
+        rag_core::converter::skipped("RAG_TEST_CHROMIUM names no Chromium");
+        return;
+    };
+    let homes = homes();
+    let browsers = Browsers::for_tests(program, homes.clone(), true);
+    let (base, _) = site().await;
+    let tab = browsers.tab(1000, "c1", LIMITS).await.unwrap();
+    tab.navigate(&format!("{base}/dl"), Duration::from_secs(20)).await.unwrap();
+    tab.click(&json!({"selector": "#get"})).await.unwrap();
+    let began = std::time::Instant::now();
+    while tab.downloading() && began.elapsed() < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let taken = tab.take_downloads();
+    assert_eq!(taken.len(), 1, "{taken:?}");
+    assert_eq!(taken[0].name, "data.csv");
+    let tab::DownloadState::Done(path) = &taken[0].state else { panic!("saved: {taken:?}") };
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "a,b\n1,2\n");
+    assert!(tab.take_downloads().is_empty(), "taken once");
+    // An address that is a file: the page stays, and the file is saved.
+    let page = tab.navigate(&format!("{base}/file.csv"), Duration::from_secs(20)).await.unwrap();
+    assert_eq!(page["download"], true, "{page}");
+    let began = std::time::Instant::now();
+    while tab.downloading() && began.elapsed() < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(matches!(tab.take_downloads().first().map(|download| &download.state), Some(tab::DownloadState::Done(_))));
+    // What nobody took goes with the browser.
+    let place = homes.join("1000/downloads");
+    assert!(place.exists());
+    browsers.stop_all().await;
+    assert!(!place.exists(), "the downloads' place goes with the browser");
     let _ = std::fs::remove_dir_all(homes);
 }
 
