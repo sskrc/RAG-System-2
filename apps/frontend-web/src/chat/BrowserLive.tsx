@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, ArrowRight, RotateCw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Highlighter, RotateCw } from 'lucide-react';
 import { controls } from './chatControls';
 import { chatHover } from './chatHover';
 import styles from './BrowserLive.module.css';
-import { modifiersOf, pagePoint, sentAsKey, viewPoint } from './browserLiveInput';
+import { markedArea, modifiersOf, pagePoint, sentAsKey, viewPoint } from './browserLiveInput';
 
 /**
  * The live view of the conversation's page in the user's browser on the server
@@ -16,6 +16,9 @@ import { modifiersOf, pagePoint, sentAsKey, viewPoint } from './browserLiveInput
  * Keys go through a hidden text field that has the focus while the view does: what
  * an IME or a phone's keyboard composes arrives as text (`input`), and only the keys
  * that type nothing (Enter, the arrows, Backspace, a shortcut) go as keys.
+ *
+ * "印を付ける" (browser-tools-more-2026-11-29.md L10): the next drag on the screen draws a box
+ * instead of reaching the page, and the frame with the box drawn on it goes to `onMark`.
  */
 
 /** What the server says of the page. */
@@ -48,11 +51,15 @@ const LINE_PIXELS = 40;
  */
 const IDLE_MS = 15 * 60 * 1000;
 
+/** A box smaller than this on a side (CSS pixels of the view) is a slip, not a mark. */
+const MARK_MIN = 6;
+
 /**
  * `startUrl`: what the page opens when it is empty (a new page, the browser started again): the
- * address of the screen the view was opened from.
+ * address of the screen the view was opened from. `onMark`: a marked frame (a PNG) and the page's
+ * address; without it there is no marking.
  */
-const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean; startUrl?: string | null }> = ({ socketUrl, compact = false, startUrl = null }) => {
+const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean; startUrl?: string | null; onMark?: (picture: File, url: string) => void }> = ({ socketUrl, compact = false, startUrl = null, onMark }) => {
     const { t } = useTranslation();
     const boxRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -76,6 +83,10 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean; startUrl?: s
     const [idle, setIdle] = useState(false);
     // When the user last did something here, or the page last changed (a frame came).
     const lastSeen = useRef(Date.now());
+    // Marking: whether the next drag draws a box, and the box being drawn (the screen's CSS pixels).
+    const [marking, setMarking] = useState(false);
+    const [markBox, setMarkBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+    const markRef = useRef<HTMLDivElement>(null);
 
     const send = (message: Record<string, unknown>) => {
         lastSeen.current = Date.now();
@@ -254,7 +265,45 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean; startUrl?: s
 
     const buttonOf = (button: number) => (button === 1 ? 'middle' : button === 2 ? 'right' : 'left');
 
+    /** Where a pointer is on the screen's box (CSS pixels from its corner). */
+    const onScreen = (event: React.PointerEvent<HTMLCanvasElement>) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    };
+
+    /** The frame as it is drawn now, with the box on it, to `onMark`. */
+    const finishMark = (box: { x0: number; y0: number; x1: number; y1: number }) => {
+        const canvas = canvasRef.current;
+        const color = markRef.current ? getComputedStyle(markRef.current).borderTopColor : '';
+        setMarking(false);
+        setMarkBox(null);
+        if (!canvas || !onMark || canvas.width === 0 || canvas.height === 0) return;
+        const area = markedArea(box, { width: canvas.clientWidth, height: canvas.clientHeight }, { width: canvas.width, height: canvas.height });
+        if (!area) return;
+        const copy = document.createElement('canvas');
+        copy.width = canvas.width;
+        copy.height = canvas.height;
+        const context = copy.getContext('2d');
+        if (!context) return;
+        context.drawImage(canvas, 0, 0);
+        // The box's own colour (a token): the picture's box is the one the user drew.
+        if (color) context.strokeStyle = color;
+        context.lineWidth = Math.max(3, Math.round(Math.max(canvas.width, canvas.height) / 300));
+        context.strokeRect(area.x, area.y, area.width, area.height);
+        const url = page.url;
+        copy.toBlob((blob) => {
+            if (blob) onMark(new File([blob], 'browser-mark.png', { type: 'image/png' }), url);
+        }, 'image/png');
+    };
+
     const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+        if (marking) {
+            event.preventDefault();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            const at = onScreen(event);
+            setMarkBox({ x0: at.x, y0: at.y, x1: at.x, y1: at.y });
+            return;
+        }
         // The page's own mousedown would move the focus off the keys' field (to the body, the canvas
         // taking none): cancelled, and the field focused, so what is typed next goes to the browser.
         event.preventDefault();
@@ -268,6 +317,13 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean; startUrl?: s
     };
 
     const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+        if (marking) {
+            if (markBox) {
+                const at = onScreen(event);
+                setMarkBox({ ...markBox, x1: at.x, y1: at.y });
+            }
+            return;
+        }
         const held = touch.current;
         if (event.pointerType === 'touch') {
             if (!held || held.id !== event.pointerId) return;
@@ -292,6 +348,17 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean; startUrl?: s
     };
 
     const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+        if (marking) {
+            if (!markBox) return;
+            const at = onScreen(event);
+            const box = { ...markBox, x1: at.x, y1: at.y };
+            if (Math.abs(box.x1 - box.x0) < MARK_MIN || Math.abs(box.y1 - box.y0) < MARK_MIN) {
+                setMarkBox(null);
+                return;
+            }
+            finishMark(box);
+            return;
+        }
         const held = touch.current;
         if (event.pointerType === 'touch') {
             touch.current = null;
@@ -367,6 +434,22 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean; startUrl?: s
                 <button type="button" className={`${controls.plainButton} ${styles.barButton} ${chatHover.browserIcon}`} onClick={() => send({ t: 'nav', action: 'reload' })} aria-label={t('chat.browserLive.reload')} title={t('chat.browserLive.reload')}>
                     <RotateCw size={14} className={page.loading ? styles.spinning : undefined} />
                 </button>
+                {onMark && (
+                    <button
+                        type="button"
+                        className={`${controls.plainButton} ${styles.barButton} ${chatHover.browserIcon}${marking ? ` ${styles.barButtonOn}` : ''}`}
+                        onClick={() => {
+                            setMarking((on) => !on);
+                            setMarkBox(null);
+                        }}
+                        disabled={phase !== 'live'}
+                        aria-pressed={marking}
+                        aria-label={t('chat.browserLive.mark')}
+                        title={t('chat.browserLive.mark')}
+                    >
+                        <Highlighter size={14} />
+                    </button>
+                )}
                 <input
                     className={styles.address}
                     value={address ?? page.url}
@@ -388,13 +471,14 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean; startUrl?: s
             <div ref={boxRef} className={styles.screen}>
                 <canvas
                     ref={canvasRef}
-                    className={styles.canvas}
+                    className={`${styles.canvas}${marking ? ` ${styles.canvasMarking}` : ''}`}
                     aria-label={page.title || t('chat.browserPanel.title')}
                     onPointerDown={onPointerDown}
                     onPointerMove={onPointerMove}
                     onPointerUp={onPointerUp}
                     onPointerCancel={() => {
                         touch.current = null;
+                        setMarkBox(null);
                     }}
                     onContextMenu={(event) => event.preventDefault()}
                 />
@@ -423,7 +507,16 @@ const BrowserLive: React.FC<{ socketUrl: string; compact?: boolean; startUrl?: s
                     }}
                     style={caretAt ? { left: caretAt.left, top: caretAt.top, height: caretAt.height, fontSize: caretAt.height * 0.8, lineHeight: `${caretAt.height}px` } : undefined}
                 />
-                {note && !status && <div className={styles.note} role="status">{wordsOf(note)}</div>}
+                {marking && (
+                    <div
+                        ref={markRef}
+                        className={styles.markBox}
+                        hidden={!markBox}
+                        style={markBox ? { left: Math.min(markBox.x0, markBox.x1), top: Math.min(markBox.y0, markBox.y1), width: Math.abs(markBox.x1 - markBox.x0), height: Math.abs(markBox.y1 - markBox.y0) } : undefined}
+                    />
+                )}
+                {marking && !markBox && <div className={styles.note} role="status">{t('chat.browserLive.markHint')}</div>}
+                {note && !status && !marking && <div className={styles.note} role="status">{wordsOf(note)}</div>}
                 {status && (
                     <div className={styles.status} role="status">
                         <span>{status}</span>

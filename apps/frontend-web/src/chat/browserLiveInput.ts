@@ -50,3 +50,27 @@ export const viewPoint = (
         scale,
     };
 };
+
+/**
+ * A box drawn on the view (`box`'s CSS pixels, corners in any order) as the frame's own pixels
+ * (`bitmap`: the canvas's, drawn whole and centred in `view`), held to the frame; null when it
+ * misses the frame.
+ */
+export const markedArea = (
+    box: { x0: number; y0: number; x1: number; y1: number },
+    view: { width: number; height: number },
+    bitmap: { width: number; height: number },
+): { x: number; y: number; width: number; height: number } | null => {
+    if (view.width <= 0 || view.height <= 0 || bitmap.width <= 0 || bitmap.height <= 0) return null;
+    const scale = Math.min(view.width / bitmap.width, view.height / bitmap.height);
+    const left = (view.width - bitmap.width * scale) / 2;
+    const top = (view.height - bitmap.height * scale) / 2;
+    const toX = (x: number) => Math.max(0, Math.min(bitmap.width, (x - left) / scale));
+    const toY = (y: number) => Math.max(0, Math.min(bitmap.height, (y - top) / scale));
+    const x0 = toX(Math.min(box.x0, box.x1));
+    const x1 = toX(Math.max(box.x0, box.x1));
+    const y0 = toY(Math.min(box.y0, box.y1));
+    const y1 = toY(Math.max(box.y0, box.y1));
+    if (x1 - x0 < 1 || y1 - y0 < 1) return null;
+    return { x: Math.round(x0), y: Math.round(y0), width: Math.round(x1 - x0), height: Math.round(y1 - y0) };
+};

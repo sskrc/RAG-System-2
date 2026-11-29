@@ -126,4 +126,52 @@ describe('the live view of the browser', () => {
         act(() => other.onmessage!({ data: JSON.stringify({ t: 'state', url: 'https://news.example.org/', title: 'N', loading: false }) }));
         expect(other.sent.map((text) => JSON.parse(text)).filter((message) => message.t === 'nav')).toEqual([]);
     });
+
+    it('draws a box instead of reaching the page while marking, and gives the frame with it', async () => {
+        const i18n = createInstance();
+        await i18n.use(initReactI18next).init({ lng: 'ja', resources: { ja: { translation: resources.ja } }, interpolation: { escapeValue: false } });
+        const marked: Array<{ picture: File; url: string }> = [];
+        act(() => root.render(<I18nextProvider i18n={i18n}><BrowserLive socketUrl="ws://x/live" onMark={(picture, url) => marked.push({ picture, url })} /></I18nextProvider>));
+        const socket = FakeSocket.last!;
+        act(() => socket.onmessage!({ data: JSON.stringify({ t: 'state', url: 'https://example.com/', title: 'E', loading: false }) }));
+        const mark = host.querySelector<HTMLButtonElement>('button[aria-label="印を付ける"]')!;
+        act(() => mark.click());
+        expect(mark.getAttribute('aria-pressed')).toBe('true');
+        const canvas = host.querySelector('canvas')!;
+        canvas.setPointerCapture = () => {};
+        Object.defineProperty(canvas, 'clientWidth', { value: 200 });
+        Object.defineProperty(canvas, 'clientHeight', { value: 100 });
+        canvas.width = 400;
+        canvas.height = 200;
+        // jsdom draws nothing: a 2D context that only takes the calls, and a blob for the picture.
+        const strokes: number[][] = [];
+        const context = { drawImage: () => {}, strokeRect: (...box: number[]) => strokes.push(box), strokeStyle: '', lineWidth: 0 };
+        const create = document.createElement.bind(document);
+        vi.spyOn(document, 'createElement').mockImplementation((name: string) => {
+            const made = create(name);
+            if (name === 'canvas') {
+                Object.assign(made, { getContext: () => context, toBlob: (done: (blob: Blob) => void) => done(new Blob(['png'], { type: 'image/png' })) });
+            }
+            return made;
+        });
+        const pointer = (type: string, x: number, y: number) => {
+            const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+            Object.assign(event, { pointerId: 1, pointerType: 'mouse' });
+            act(() => {
+                canvas.dispatchEvent(event);
+            });
+        };
+        const before = socket.sent.length;
+        pointer('pointerdown', 20, 10);
+        pointer('pointermove', 60, 40);
+        expect(host.querySelector('[class*="markBox"]')?.hasAttribute('hidden')).toBe(false);
+        pointer('pointerup', 60, 40);
+        expect(socket.sent.slice(before).map((text) => JSON.parse(text)).filter((message) => message.t === 'mouse'), 'nothing reached the page').toEqual([]);
+        expect(strokes).toEqual([[40, 20, 80, 60]]);
+        expect(marked).toHaveLength(1);
+        expect(marked[0].url).toBe('https://example.com/');
+        expect(marked[0].picture.type).toBe('image/png');
+        expect(mark.getAttribute('aria-pressed'), 'one mark, then the page again').toBe('false');
+    });
 });
+

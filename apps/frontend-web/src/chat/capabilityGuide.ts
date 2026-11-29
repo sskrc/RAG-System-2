@@ -63,7 +63,6 @@ const TOOL_GROUP: Readonly<Record<string, ToolGroupId>> = {
     browser_network: 'browser',
     browser_evaluate: 'browser',
     browser_pdf: 'browser',
-    browser_pdf: 'browser',
     yt_dlp_info: 'yt_dlp',
     yt_dlp_search: 'yt_dlp',
     yt_dlp_download: 'yt_dlp',

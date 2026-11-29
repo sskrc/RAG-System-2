@@ -177,6 +177,18 @@ export const useChatComposer = () => {
         });
     });
 
+    /** A line added below what is typed (the browser's marked spot), the caret at the end. */
+    const addLine = useEventCallback((line: string) => {
+        setInput((current) => (current.trim() ? `${current.replace(/\s+$/, '')}\n${line}` : line));
+        window.requestAnimationFrame(() => {
+            const textarea = textareaRef.current;
+            if (!textarea) return;
+            focus();
+            const end = textarea.value.length;
+            textarea.setSelectionRange(end, end);
+        });
+    });
+
     /** Words heard by the microphone, added to the box (and not sent). The whole replaces what was heard so far. */
     const insertDictation = useEventCallback((words: string) => {
         setInput((current) => appendDictation(current, words));
@@ -248,6 +260,7 @@ export const useChatComposer = () => {
         }),
         insertDictation,
         showDictation,
+        addLine,
         /** Files taken in the page (the camera's picture), attached as if chosen. */
         attachFiles: addFiles,
         onChange,

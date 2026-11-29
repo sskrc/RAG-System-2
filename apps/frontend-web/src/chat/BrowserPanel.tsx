@@ -28,6 +28,8 @@ interface BrowserPanelProps {
     liveStartUrl?: string | null;
     /** A hand-off the model asked of the user: its words, and the card's two answers. */
     handoff?: (BrowserHandoff & { onDone: () => void; onCancel: () => void }) | null;
+    /** A spot marked on the live page: the frame with its box, and the page's address. */
+    onMark?: (picture: File, url: string) => void;
 }
 
 const isHttpUrl = (url?: string): url is string =>
@@ -49,6 +51,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
     onGoLive,
     liveStartUrl = null,
     handoff = null,
+    onMark,
 }) => {
     const { t } = useTranslation();
     const { attachmentUrl } = useAttachmentUrls();
@@ -173,7 +176,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
                 </div>
             )}
             {liveSocketUrl ? (
-                <BrowserLive socketUrl={liveSocketUrl} compact={compact} startUrl={liveStartUrl} />
+                <BrowserLive socketUrl={liveSocketUrl} compact={compact} startUrl={liveStartUrl} onMark={onMark} />
             ) : (
                 <div className={styles.viewportWrap}>
                     <ZoomableImage

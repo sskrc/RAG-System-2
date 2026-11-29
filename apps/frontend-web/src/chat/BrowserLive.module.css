@@ -36,6 +36,12 @@
   background: var(--chat-hv-browser-icon-background, transparent);
 }
 
+/* "印を付ける" while it is on. */
+.barButtonOn {
+  color: var(--chat-x-accent-primary);
+  background: var(--chat-x-accent-soft);
+}
+
 .spinning {
   animation: browserLiveSpin 1s linear infinite;
 }
@@ -71,6 +77,18 @@
   object-fit: contain;
   touch-action: none;
   cursor: default;
+}
+
+/* While marking, the screen draws a box and nothing reaches the page. */
+.canvasMarking {
+  cursor: crosshair;
+}
+
+/* The box being drawn: its colour is the one drawn on the picture too. */
+.markBox {
+  position: absolute;
+  border: 3px solid var(--chat-x-danger-solid);
+  pointer-events: none;
 }
 
 /* The field the keys go through: focused, out of sight, and not zoomed into on a phone. */

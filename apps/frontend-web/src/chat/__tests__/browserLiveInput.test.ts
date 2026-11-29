@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modifiersOf, pagePoint, sentAsKey, viewPoint } from '../browserLiveInput';
+import { markedArea, modifiersOf, pagePoint, sentAsKey, viewPoint } from '../browserLiveInput';
 
 describe('the live view of the browser', () => {
     it('counts the modifier keys as CDP does', () => {
@@ -28,5 +28,15 @@ describe('the live view of the browser', () => {
         expect(viewPoint({ x: 500, y: 400 }, box, page)).toEqual({ x: 250, y: 250, scale: 0.5 });
         const back = viewPoint({ x: 120, y: 60 }, box, page);
         expect(pagePoint(back, box, page)).toEqual({ x: 120, y: 60 });
+    });
+
+    it("takes a box drawn on the view to the frame's own pixels, held to the frame", () => {
+        // A 2000x1600 frame in a 500x500 view: drawn 500x400 (a quarter), 50 from the top.
+        const view = { width: 500, height: 500 };
+        const bitmap = { width: 2000, height: 1600 };
+        expect(markedArea({ x0: 100, y0: 150, x1: 200, y1: 250 }, view, bitmap)).toEqual({ x: 400, y: 400, width: 400, height: 400 });
+        expect(markedArea({ x0: 200, y0: 250, x1: 100, y1: 150 }, view, bitmap), 'drawn the other way').toEqual({ x: 400, y: 400, width: 400, height: 400 });
+        expect(markedArea({ x0: 400, y0: 0, x1: 600, y1: 100 }, view, bitmap), 'held to the frame').toEqual({ x: 1600, y: 0, width: 400, height: 200 });
+        expect(markedArea({ x0: 10, y0: 0, x1: 100, y1: 40 }, view, bitmap), 'only above the frame').toBeNull();
     });
 });
