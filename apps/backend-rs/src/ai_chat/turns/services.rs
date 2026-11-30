@@ -262,6 +262,9 @@ mod tests {
         assert_eq!(said(JobState::Queued, None, None, None), serde_json::json!({"type": "tool_progress", "call_id": "c1", "message": "", "state": "queued"}), "the first, with none counted");
         assert_eq!(said(JobState::Loading, Some("loading"), None, Some(1)), serde_json::json!({"type": "tool_progress", "call_id": "c1", "message": "", "state": "loading"}), "a loading model has no one ahead");
         assert_eq!(said(JobState::Running, Some("生成中"), Some(0.426), None)["message"], "43% 生成中");
+        // TRELLIS.2 says its stage and how far it is (generate_3d_hq, issue #18), as AI-Router passes them on.
+        assert_eq!(said(JobState::Running, Some("sparse_structure"), Some(0.12), None)["message"], "12% sparse_structure");
+        assert_eq!(said(JobState::Running, Some("bake"), None, None)["message"], "bake");
         assert_eq!(said(JobState::Running, None, Some(1.0), None)["message"], "100%");
         assert_eq!(said(JobState::Running, None, None, None)["message"], "");
         assert_eq!(said(JobState::Running, None, Some(0.5), Some(3)).get("ahead"), None, "only a queued job counts those ahead");

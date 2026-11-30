@@ -59,6 +59,13 @@ impl Liveness {
         self.app.router().engines().and_then(|engines| engines.music.as_ref()).map(|music| music.engines.clone()).unwrap_or_default()
     }
 
+    /// What AI-Router last said a `mesh` job may ask for (`GET /v1/engines`,
+    /// `mesh-gen`): the TRELLIS.2 engine's pipelines and ranges are what
+    /// `generate_3d_hq` is described and held by. None before it has said.
+    pub fn mesh_engines(&self) -> Option<ai_router_client::engines::MeshEngines> {
+        self.app.router().engines().and_then(|engines| engines.mesh_gen.clone())
+    }
+
     /// [`Self::router`], and while no round has asked yet, the first answer
     /// waited for `max` at most (a turn's start).
     pub async fn router_waiting(&self, max: Duration) -> RouterNow {

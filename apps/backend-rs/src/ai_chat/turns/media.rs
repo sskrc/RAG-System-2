@@ -48,6 +48,7 @@ use ai_router_client::engines::MusicEngine;
 use ai_router_client::jobs::{JobKind, JobRequest};
 use ai_router_client::services::ImageRequest;
 use serde_json::{json, Value};
+use super::make3d::{def_3d_hq, Engine, TRELLIS2, TRIPOSR};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -67,6 +68,7 @@ pub const MUSIC_TURBO: &str = "generate_music_turbo";
 pub const COVER: &str = "cover_music";
 pub const TRANSCRIBE: &str = "transcribe_music";
 pub const MESH: &str = "generate_3d";
+pub const MESH_HQ: &str = "generate_3d_hq";
 pub const VIDEO: &str = "generate_video";
 pub const SPEAK: &str = "speak";
 pub const YT_INFO: &str = "yt_dlp_info";
@@ -424,6 +426,9 @@ const SEPARATION: Switch = Switch::new(|offer| router_offers(offer, ServiceKind:
 const IMAGE_GEN: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::ImageGen), not_on_router);
 const SONGS: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::Music), not_on_router);
 const MESHES: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::MeshGen), not_on_router);
+/// TRELLIS.2 is offered only when AI-Router said what its engines take (`mesh-gen.trellis2`):
+/// the pipelines and the texture sizes the tool's fields are made of.
+const MESHES_HQ: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::MeshGen) && offer.liveness.mesh_engines().is_some_and(|mesh| mesh.trellis2.is_some()), not_on_router);
 const VIDEOS: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::VideoGen), not_on_router);
 const SPEECH: Switch = Switch::new(|offer| router_offers(offer, ServiceKind::Tts), not_on_router);
 
@@ -471,8 +476,9 @@ pub fn table() -> Vec<Tool> {
         job: Some(ToolJob::YtDlp),
         ..row(name, P::Web, Outbound, Switch::ALWAYS, definition, Detail::Args(args), Sources::Dropped)
     };
-    // A job that holds the GPU for minutes is a card every time (`approval_of`), as
-    // yt-dlp's are: the call is `Outbound`, and what it starts is a generation.
+    // A job that holds the GPU for up to ten minutes and more (a video) is a card every
+    // time (`approval_of`), as yt-dlp's are: the call is `Outbound`, and what it starts is
+    // a generation. A song or a 3D model of a few minutes is not (`approval_of`).
     let heavy = |name, provider, switch: Switch, definition: fn(&Offer) -> ToolDef, args: &'static [&'static str]| ToolSpec {
         defer: true,
         heavy: true,
@@ -498,7 +504,9 @@ pub fn table() -> Vec<Tool> {
         // A score alone, of a recording: a `cover` of `music-gen` with `only_score` (issue #16).
         Tool { spec: reading(make(TRANSCRIBE, P::Generate, SONGS, def_transcribe, &["target"], ToolJob::Generation)), needs: Needs::Router { service: ServiceKind::Music, engine: Some(MUSIC_GEN), jobs: true, transcribes: true }, makes_files: true },
         // The model and the video are jobs, one file each; the sound comes back in the answer.
-        Tool { spec: reading(make(MESH, P::Generate, MESHES, def_3d, &["target"], ToolJob::Generation)), needs: router(ServiceKind::MeshGen, None, true), makes_files: true },
+        // Each 3D tool names its engine: with both in AI-Router's table, a job that names none goes to either.
+        Tool { spec: reading(make(MESH, P::Generate, MESHES, def_3d, &["target"], ToolJob::Generation)), needs: router(ServiceKind::MeshGen, Some(TRIPOSR), true), makes_files: true },
+        Tool { spec: reading(make(MESH_HQ, P::Generate, MESHES_HQ, def_3d_hq, &["target"], ToolJob::Generation)), needs: router(ServiceKind::MeshGen, Some(TRELLIS2), true), makes_files: true },
         Tool { spec: reading(heavy(VIDEO, P::Generate, VIDEOS, def_video, &["prompt"])), needs: router(ServiceKind::VideoGen, None, true), makes_files: true },
         Tool { spec: make(SPEAK, P::Generate, SPEECH, def_speak, &["text"], ToolJob::Generation), needs: router(ServiceKind::Tts, None, false), makes_files: true },
         Tool { spec: outbound(YT_INFO, def_yt_info, &["url"]), needs: Needs::YtDlp, makes_files: false },
@@ -533,8 +541,11 @@ pub fn is_own(name: &str) -> bool {
     table().iter().any(|tool| tool.spec.name == name)
 }
 
-/// When a call of `name` is a card: a video holds the GPU for minutes (a card every
-/// time), and yt-dlp sends the model's URL or words to a site, as `http_request` and
+/// When a call of `name` is a card: a video holds the GPU for minutes to more than ten
+/// (a card every time). A song and a 3D model are not: TRELLIS.2's (`generate_3d_hq`)
+/// takes about a minute at its default and 4 to 5 at `1024_cascade` (and about 3 more
+/// to load a cold engine), and the turn's stop ends it within half a minute (AI-Router's
+/// trellis2.md), as a song's (github-issues-12-18-2026-11-30.md, B3). And yt-dlp sends the model's URL or words to a site, as `http_request` and
 /// `web_search` do. A lookup or a search is a card
 /// once the conversation has read something (what it read may be in the URL or
 /// the words), a download is a card every time (ai-router-security-review-2026-11-01.md
@@ -691,6 +702,11 @@ impl ChatMedia {
 
     pub(super) fn progress_target<'a>(&'a self, call_id: &'a str) -> Option<(&'a tokio::sync::mpsc::Sender<Value>, &'a str)> {
         self.progress.as_ref().map(|tx| (tx, call_id))
+    }
+
+    /// What AI-Router last said its TRELLIS.2 engines take (`mesh-gen.trellis2`).
+    pub(super) fn trellis2_engines(&self) -> Option<&ai_router_client::engines::Trellis2Engines> {
+        self.reach.mesh.as_ref().and_then(|mesh| mesh.trellis2.as_ref())
     }
 
     pub(super) fn router(&self) -> Result<&RouterSide, Failure> {
@@ -1018,7 +1034,8 @@ impl ChatMedia {
                 let params = transcription_params(self.reach.music_engine(Family::MusicGen), args)?;
                 self.job_filtered(JobKind::Cover, Some(target()?), Some(Family::MusicGen), params, &[Kind::Audio, Kind::Video], OutputFilter::ScoreOnly, call_id).await
             }
-            MESH => self.make_3d(args, call_id).await,
+            MESH => self.make_3d(args, call_id, Engine::Triposr).await,
+            MESH_HQ => self.make_3d(args, call_id, Engine::Trellis2).await,
             VIDEO => self.make_video(args, call_id).await,
             SPEAK => self.speak(args).await,
             YT_INFO => self.yt_info(args).await,
@@ -1411,7 +1428,7 @@ mod tests {
     #[test]
     fn the_table_says_what_each_tool_is() {
         let tools = table();
-        assert_eq!(tools.len(), 18);
+        assert_eq!(tools.len(), 19);
         for tool in &tools {
             let spec = &tool.spec;
             assert!(spec.defer && spec.heavy, "{}", spec.name);
@@ -1438,6 +1455,10 @@ mod tests {
             fn router_service(&self, kind: ServiceKind) -> Option<bool> {
                 Some(kind == self.0)
             }
+            fn mesh_engines(&self) -> Option<&ai_router_client::engines::MeshEngines> {
+                static SAID: std::sync::OnceLock<ai_router_client::engines::MeshEngines> = std::sync::OnceLock::new();
+                (self.0 == ServiceKind::MeshGen).then(|| SAID.get_or_init(|| ai_router_client::engines::MeshEngines { trellis2: Some(Default::default()), ..Default::default() }))
+            }
         }
         let settings = TurnSettings::default();
         for tool in table() {
@@ -1447,6 +1468,53 @@ mod tests {
                 assert_eq!(tool.spec.switch.on(&Offer::new(&settings, &only, &[])), kind == service, "{} and {kind:?}", tool.spec.name);
             }
         }
+    }
+
+    /// A machine whose AI-Router says `mesh-gen` is up, and what it said of the mesh engines.
+    struct Meshes(Option<ai_router_client::engines::MeshEngines>);
+    impl ai_harness::Reachability for Meshes {
+        fn deployment(&self) -> &dyn ai_harness::Deployment {
+            static MACHINE: std::sync::OnceLock<ai_harness::FixedDeployment> = std::sync::OnceLock::new();
+            MACHINE.get_or_init(Default::default)
+        }
+        fn router_service(&self, kind: ServiceKind) -> Option<bool> {
+            Some(kind == ServiceKind::MeshGen)
+        }
+        fn mesh_engines(&self) -> Option<&ai_router_client::engines::MeshEngines> {
+            self.0.as_ref()
+        }
+    }
+
+    /// Each 3D tool names its engine, is offered only while a row of it answers
+    /// (`Needs::Router`'s engine), and TRELLIS.2's only once AI-Router said what its
+    /// engines take; its fields are what was said (issue #18).
+    #[test]
+    fn each_3d_tool_names_its_engine_and_trellis2_is_described_by_what_was_said() {
+        let row = |name: &str| table().into_iter().find(|tool| tool.spec.name == name).unwrap();
+        assert!(matches!(row(MESH).needs, Needs::Router { service: ServiceKind::MeshGen, engine: Some("triposr"), jobs: true, .. }));
+        assert!(matches!(row(MESH_HQ).needs, Needs::Router { service: ServiceKind::MeshGen, engine: Some("trellis2"), jobs: true, .. }));
+        assert_eq!(approval_of(MESH_HQ), HostApproval::None, "a few minutes, stopped with the turn: no card (B3)");
+        let settings = TurnSettings::default();
+        let trellis2 = ai_router_client::engines::Trellis2Engines {
+            formats: vec!["glb".to_string()],
+            pipelines: vec!["512".to_string(), "1024_cascade".to_string()],
+            texture_sizes: vec![1024, 2048],
+            ..Default::default()
+        };
+        let said = Meshes(Some(ai_router_client::engines::MeshEngines { trellis2: Some(trellis2), ..Default::default() }));
+        let triposr_only = Meshes(Some(ai_router_client::engines::MeshEngines { formats: vec!["glb".to_string()], min_mc_resolution: 32, max_mc_resolution: 320, trellis2: None }));
+        for (reach, offered) in [(&said, true), (&triposr_only, false), (&Meshes(None), false)] {
+            let offer = Offer::new(&settings, reach, &[]);
+            assert_eq!(row(MESH_HQ).spec.switch.on(&offer), offered, "{:?}", reach.0);
+            assert!(row(MESH).spec.switch.on(&offer), "TripoSR's switch asks only for the service");
+        }
+        let parameters = def_3d_hq(&Offer::new(&settings, &said, &[])).parameters;
+        assert_eq!(parameters["properties"]["format"]["enum"], json!(["glb"]));
+        assert_eq!(parameters["properties"]["pipeline"]["enum"], json!(["512", "1024_cascade"]));
+        assert_eq!(parameters["properties"]["texture_size"]["enum"], json!([1024, 2048]));
+        assert_eq!(parameters["properties"]["seed"]["maximum"], json!(2_147_483_647u64));
+        assert_eq!(parameters["required"], json!(["target"]));
+        assert!(parameters["properties"].get("mc_resolution").is_none());
     }
 
     /// A machine whose AI-Router said one music engine.

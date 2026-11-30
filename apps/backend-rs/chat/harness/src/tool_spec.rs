@@ -15,7 +15,7 @@
 
 use super::*;
 use ai_contract::ai_services::{Family, ServiceKind};
-use ai_router_client::engines::MusicEngine;
+use ai_router_client::engines::{MeshEngines, MusicEngine};
 use ai_host_contract::tool_policy::{ToolPolicy, ToolProvider as P};
 
 // A tool's failure is the contract's: the app's tools answer with it too.
@@ -165,6 +165,14 @@ pub trait Reachability: Send + Sync {
     fn music_engine(&self, _family: Family) -> Option<&MusicEngine> {
         None
     }
+
+    /// What AI-Router said a `mesh` job may ask for (`GET /v1/engines`, `mesh-gen`):
+    /// the TRELLIS.2 engine's pipelines and ranges, when one answers. A tool that
+    /// makes 3D models describes its fields by it and is offered only when it is
+    /// said; not known (`None`, the default) is not offered.
+    fn mesh_engines(&self) -> Option<&MeshEngines> {
+        None
+    }
 }
 
 impl<T: Reachability + ?Sized> Reachability for Arc<T> {
@@ -178,6 +186,10 @@ impl<T: Reachability + ?Sized> Reachability for Arc<T> {
 
     fn music_engine(&self, family: Family) -> Option<&MusicEngine> {
         (**self).music_engine(family)
+    }
+
+    fn mesh_engines(&self) -> Option<&MeshEngines> {
+        (**self).mesh_engines()
     }
 }
 

@@ -699,7 +699,8 @@ mod tests {
         assert_eq!(none.reach(), Reach::Up, "the router answers; it has no engines to say");
     }
 
-    /// AI-Router v0.5.0 added video-gen, mesh-gen and the tts-wrapper family. They are the
+    /// AI-Router v0.5.0 added video-gen, mesh-gen and the tts-wrapper family (and v0.8.0
+    /// TRELLIS.2, another engine of mesh-gen: github-issues-12-18-2026-11-30.md). They are the
     /// chat's tools (`src/ai_chat/turns/`): the rest of this system does not make video or meshes and does not name them
     /// (ai-router-v0-5-0-adoption-2026-11-15.md). A router that offers them changes nothing
     /// here: no state of ours holds them, and no code of ours matches on them.
@@ -708,7 +709,7 @@ mod tests {
         use crate::common::source_scan::{production_lines, rust_sources};
         let engines = test_engines();
         assert!(engines.video_gen.is_none() && engines.mesh_gen.is_none(), "the test's router has no video or mesh engine");
-        let named = regex::Regex::new(r"\b(VideoGen|MeshGen|TtsWrapper|Triposr|Hyperflow|video_gen|mesh_gen)\b|JobKind::(Video|Mesh)\b").unwrap();
+        let named = regex::Regex::new(r"\b(VideoGen|MeshGen|TtsWrapper|Triposr|Trellis2|Hyperflow|video_gen|mesh_gen|trellis2)\b|JobKind::(Video|Mesh)\b").unwrap();
         let mut found = Vec::new();
         for (rel, file) in rust_sources() {
             // The chat's tools are in the process again (ai-chat-move-back-2026-11-20.md): a song, a video

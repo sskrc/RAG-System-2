@@ -29,6 +29,7 @@ export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {
     cover_music: { class: 'bookkeeping', provider: 'builtin:generate', job: 'generation' },
     transcribe_music: { class: 'bookkeeping', provider: 'builtin:generate', job: 'generation' },
     generate_3d: { class: 'bookkeeping', provider: 'builtin:generate', job: 'generation' },
+    generate_3d_hq: { class: 'bookkeeping', provider: 'builtin:generate', job: 'generation' },
     generate_video: { class: 'outbound', provider: 'builtin:generate', job: 'generation' },
     speak: { class: 'bookkeeping', provider: 'builtin:generate', job: 'generation' },
     yt_dlp_info: { class: 'outbound', provider: 'builtin:web', job: 'yt_dlp' },

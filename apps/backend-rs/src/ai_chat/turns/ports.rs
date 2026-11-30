@@ -46,6 +46,9 @@ pub struct ChatReach {
     /// The music engines AI-Router last said it has (`liveness::Liveness::music_engines`):
     /// what decides a song's length, for the tools that make songs.
     pub music: Vec<ai_router_client::engines::MusicEngine>,
+    /// What AI-Router last said a `mesh` job may ask for (`liveness::Liveness::mesh_engines`):
+    /// the TRELLIS.2 engine's pipelines and ranges, for `generate_3d_hq`.
+    pub mesh: Option<ai_router_client::engines::MeshEngines>,
 }
 
 impl Reachability for ChatReach {
@@ -59,6 +62,10 @@ impl Reachability for ChatReach {
 
     fn music_engine(&self, family: ai_contract::ai_services::Family) -> Option<&ai_router_client::engines::MusicEngine> {
         self.music.iter().find(|engine| engine.family == family)
+    }
+
+    fn mesh_engines(&self) -> Option<&ai_router_client::engines::MeshEngines> {
+        self.mesh.as_ref()
     }
 }
 
@@ -726,13 +733,24 @@ mod tests {
         let client = ai_router_client::RouterClient::of(&reqwest::Client::new(), "http://127.0.0.1:1", "air_x").unwrap();
         let router = RouterSide::new(client, Arc::new(capabilities), Arc::new(tokio::sync::Semaphore::new(1)), ai_contract::lease::LeaseClass::Interactive);
         assert!(!router.runs_jobs());
-        let reach = ChatReach { deployment: Arc::default(), router: Some(Arc::new(router)), music: Vec::new() };
+        let reach = ChatReach { deployment: Arc::default(), router: Some(Arc::new(router)), music: Vec::new(), mesh: None };
         assert_eq!(reach.router_service(ServiceKind::Whisper), Some(true));
         assert_eq!(reach.router_service(ServiceKind::Search), Some(false), "not asked yet by AI-Router is not offered");
         assert_eq!(reach.router_service(ServiceKind::Music), Some(false), "found down");
         assert_eq!(reach.router_service(ServiceKind::ImageGen), Some(false), "not the token's");
-        let alone = ChatReach { deployment: Arc::default(), router: None, music: Vec::new() };
+        let alone = ChatReach { deployment: Arc::default(), router: None, music: Vec::new(), mesh: None };
         assert_eq!(alone.router_service(ServiceKind::Whisper), None);
+    }
+
+    /// What AI-Router said of the mesh engines reaches a tool through the `Arc` the
+    /// turn holds the reach by (the trait's default would say nothing).
+    #[test]
+    fn the_mesh_engines_said_are_read_through_the_turns_arc() {
+        let mesh = ai_router_client::engines::MeshEngines { trellis2: Some(Default::default()), ..Default::default() };
+        let reach: Arc<ChatReach> = Arc::new(ChatReach { deployment: Arc::default(), router: None, music: Vec::new(), mesh: Some(mesh.clone()) });
+        assert_eq!(Reachability::mesh_engines(&reach), Some(&mesh));
+        let said: &dyn Reachability = &reach;
+        assert!(said.mesh_engines().is_some_and(|engines| engines.trellis2.is_some()));
     }
 
     /// A card that ran out is taken out of `chat.db` by the sweep, though no new
