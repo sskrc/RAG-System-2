@@ -50,3 +50,33 @@ ERROR conf - mount_entry:2202 - Failed to mount ".../devices/gpu-probe-tmp/cdi.d
 
 - `rag-system-dev` は GPU の機器なしで動いている。ffmpeg の HW 加速 (CUDA/NVENC) は使えず、ソフトウェアに落ちる。
 - 戻す行: `lxc config device add rag-system-dev gpu gpu gputype=physical id=nvidia.com/gpu=all mode=0666`。今のまま足すと、次の起動で同じように失敗する。
+
+## 原因 (2026-11-30 に追記)
+
+- LXD は CDI の spec を**自分の中で作る**。ホストの `/var/run/cdi/nvidia.yaml` は読まない。LXD のデーモンの本体
+  (`/snap/lxd/<rev>/sbin/lxd`) が、NVIDIA Container Toolkit の Go のライブラリを抱えている。
+- 2 つの版で、抱えているライブラリの版と、問題のマウントの有無が違う。
+
+| snap の rev | LXD | 抱えている toolkit | `/var/run/nvidia-container-devices` の文字列 |
+| --- | --- | --- | --- |
+| 41296 (今は disabled、残っている) | 5.21.9 | v1.20.1 | 無い |
+| 41505 (11-27 10:39 に自動で更新、今の版) | 5.21.10 | v1.20.2 | ある |
+
+- snap に入っている `nvidia-ctk` の CLI は、どちらの rev も 1.20.1。CLI ではなく、デーモンが抱えるライブラリの差。
+- toolkit 1.20.2 は、CDI の spec に `/dev/null` を `/var/run/nvidia-container-devices/void` へ bind するマウントを足した。
+  1.20.1 では、ここは環境変数 (`void`) だけだった。上流の報告: NVIDIA/nvidia-container-toolkit#2226
+  (user namespace の中のコンテナで、このマウントが失敗する。報告は Kubernetes の `hostUsers: false`。1.20.1 に戻して
+  spec を作り直すと直る、とある)。
+- LXC は、そのマウント先をコンテナの rootfs の中に作ろうとする。`/var/run` は `/run` への symlink なので、作れずに止まる
+  (11-28 の記録のエラー)。
+- まとめ: 11-27 の LXD の自動更新が、toolkit 1.20.2 の spec の変更を持ち込んだ。コンテナや GPU の設定の問題ではない。
+- ホストの toolkit (`nvidia-container-toolkit` 1.20.2、`nvidia-cdi-refresh` のユニットが `/var/run/cdi/nvidia.yaml` を作る) は、
+  LXD のコンテナの起動には関わらない。
+
+## インストーラの関わり (2026-11-30 に追記)
+
+- `setup/host/40-lxd.sh` の `launch_container` は、GPU を付けるとき、毎回コンテナを `lxc stop --force` してから起動する。
+- 起動に失敗したら GPU を外して起動し直す道 (`start_lxd_container_with_fallback`) がある。ただし、失敗の判定
+  `is_lxd_gpu_start_failure` は `lxc start` の出力の文字で見る。この失敗の言葉 (`Failed to setup mount entries` など) は
+  `lxc info --show-log` に出て、判定の文字のどれにも当たらない。そのため、11-29 に dev のインストーラを流したとき、
+  コンテナは止まったまま戻らなかった。
