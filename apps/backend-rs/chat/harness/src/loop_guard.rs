@@ -71,6 +71,101 @@ impl RepeatGuard {
     }
 }
 
+/// A call that came back the same, again and again (chat-thinking-loop-2026-11-30.md,
+/// the loop across steps).
+///
+/// A small model goes round in its calls as well as in its thinking: on dev the
+/// same `browser_navigate` ran 38 times in a row, each time with the same page,
+/// and the same snapshot 30 times. [`RepeatGuard`] counts failures only; this
+/// counts a call that succeeds with the same arguments and brings back the same
+/// result as the one just before it. A call whose result changes (a scroll, a
+/// picture made again) is no repeat. The web search's results and a request's
+/// answer differ a little each time (an ordering, a snippet), so for the tools
+/// that reach the web the same arguments are the same call.
+#[derive(Debug, Default)]
+pub struct UnchangedCalls {
+    /// The last call that went through: its signature and what it came back with.
+    last: Option<(String, u64)>,
+    /// How many times in a row it came back unchanged after the first.
+    repeats: usize,
+    /// How many times a call was refused for it.
+    refusals: usize,
+}
+
+/// How many times in a row a call may come back unchanged: the next one is refused.
+pub const UNCHANGED_REPEATS: usize = 1;
+/// Refusals after which the turn stops ([`UnchangedCalls::gave_up`]).
+pub const UNCHANGED_REFUSALS: usize = 2;
+
+impl UnchangedCalls {
+    /// What a call is compared by: its result, or for a tool that reaches the
+    /// web nothing but its arguments.
+    fn result_key(index: &ToolIndex, tool: &str, content: &str) -> u64 {
+        use std::hash::{Hash, Hasher};
+        if matches!(index.class(tool), Some(ToolClass::WebSearch | ToolClass::HttpRequest)) {
+            return 0;
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        content.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// Whether `signature` would be refused now: it is the call that just came
+    /// back unchanged as often as it may.
+    pub fn refuses(&self, signature: &str) -> bool {
+        self.repeats >= UNCHANGED_REPEATS && self.last.as_ref().is_some_and(|(last, _)| last == signature)
+    }
+
+    /// The refusal of `signature`, when it is refused ([`Self::refuses`]), counted.
+    pub fn refusal(&mut self, tool: &str, signature: &str, language: language::Language) -> Option<ToolError> {
+        if !self.refuses(signature) {
+            return None;
+        }
+        self.refusals += 1;
+        let times = self.repeats + 1;
+        Some(ToolError::repeated(match language {
+            language::Language::En => format!("{tool} was called with the same arguments {times} times in a row and came back the same each time, so it is not run again. Use the result you have to go on, or answer."),
+            _ => format!("{tool} を同じ引数で {times} 回続けて呼び、毎回同じ結果でした。もう一度呼んでも変わらないので実行しません。前の結果を使って先へ進むか、答えてください。"),
+        }))
+    }
+
+    /// A call that went through, and what it came back with; the words for the
+    /// model when it came back as the one before it did.
+    pub fn record(&mut self, index: &ToolIndex, tool: &str, signature: &str, content: &str, language: language::Language) -> Option<&'static str> {
+        let key = (signature.to_string(), Self::result_key(index, tool, content));
+        if self.last.as_ref() == Some(&key) {
+            self.repeats += 1;
+            return Some(match language {
+                language::Language::En => "(This call had the same arguments as the one just before and came back the same: calling it again will not change it. Go on from this result.)",
+                _ => "(直前と同じ引数の呼び出しで、結果も同じでした。もう一度呼んでも変わりません。この結果を使って先へ進んでください。)",
+            });
+        }
+        self.last = Some(key);
+        self.repeats = 0;
+        None
+    }
+
+    /// A call failed: the run of unchanged calls is broken.
+    pub fn broken(&mut self) {
+        self.last = None;
+        self.repeats = 0;
+    }
+
+    /// The model was refused as often as the turn bears: it stops
+    /// (`AgentLoop::step`).
+    pub fn gave_up(&self) -> bool {
+        self.refusals >= UNCHANGED_REFUSALS
+    }
+}
+
+/// What the turn says when it stops because the same call kept coming back.
+pub fn unchanged_calls_said(language: language::Language) -> &'static str {
+    match language {
+        language::Language::En => "The same call kept being made with the same result, so the answer was stopped here. Please say what you need in other words, or what to try instead.",
+        _ => "同じ呼び出しを同じ結果のまま繰り返していたので、ここで止めました。言い方を変えるか、ほかに試すことを教えてください。",
+    }
+}
+
 /// A file operation that failed and has not since gone through for the same
 /// path.
 #[derive(Debug, Clone)]
@@ -346,5 +441,33 @@ mod tests {
         ledger.record(&files_index(), "write_file", &json!({"target": "/a/index.html"}), Some("boom"));
         ledger.record(&files_index(), "write_file", &json!({"target": "/a/other.html"}), None);
         assert_eq!(ledger.failed.len(), 1);
+    }
+
+    /// chat-thinking-loop-2026-11-30.md: the same call with the same result is
+    /// said to be so, then refused, and twice refused the turn gives up; a call
+    /// whose result changes, or a failure between, starts the count again.
+    #[test]
+    fn a_call_that_comes_back_unchanged_is_said_then_refused() {
+        let index = ToolIndex::default();
+        let ja = language::Language::Ja;
+        let mut guard = UnchangedCalls::default();
+        assert!(guard.record(&index, "look", "look:{}", "page", ja).is_none());
+        assert!(guard.record(&index, "look", "look:{}", "page", ja).is_some(), "said the second time");
+        assert!(guard.refuses("look:{}"));
+        assert!(!guard.refuses("look:{\"a\":1}"), "another call goes");
+        assert!(guard.refusal("look", "look:{}", ja).is_some());
+        assert!(!guard.gave_up());
+        assert!(guard.refusal("look", "look:{}", ja).is_some());
+        assert!(guard.gave_up());
+
+        let mut scrolling = UnchangedCalls::default();
+        for page in ["one", "two", "three", "four"] {
+            assert!(scrolling.record(&index, "scroll", "scroll:{}", page, ja).is_none(), "a result that changes is no repeat");
+        }
+        assert!(!scrolling.refuses("scroll:{}"));
+        let mut broken = UnchangedCalls::default();
+        broken.record(&index, "look", "look:{}", "page", ja);
+        broken.broken();
+        assert!(broken.record(&index, "look", "look:{}", "page", ja).is_none(), "a failure between starts again");
     }
 }

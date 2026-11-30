@@ -87,6 +87,8 @@ pub struct AgentLoop<'a> {
     /// Steps of the turn whose thinking went round in a circle and were
     /// asked again without thinking (`WOUND_THOUGHTS_PER_TURN`).
     pub wound_thoughts: usize,
+    /// Calls that came back the same, one after another (`UnchangedCalls`).
+    pub unchanged: UnchangedCalls,
     /// Stands in for the tools of a batch of reads (the tests').
     #[cfg(any(test, feature = "test-support"))]
     pub read_hook: Option<ReadHook>,
@@ -243,6 +245,7 @@ impl<'a> AgentLoop<'a> {
             refused_early_question: false,
             measured: None,
             wound_thoughts: 0,
+            unchanged: UnchangedCalls::default(),
             #[cfg(any(test, feature = "test-support"))]
             read_hook: None,
         }
@@ -418,6 +421,15 @@ impl<'a> AgentLoop<'a> {
                 return end;
             }
         }
+        // The model went on asking for a call it was told comes back the same:
+        // the turn stops here, and says why (chat-thinking-loop-2026-11-30.md).
+        if self.unchanged.gave_up() {
+            let said = unchanged_calls_said(self.ctx.language).to_string();
+            if self.streams() {
+                self.send(LoopEvent::Token { content: said.clone() }.into_value()).await;
+            }
+            return StepEnd::Answer(said);
+        }
         StepEnd::Next
     }
 
@@ -464,6 +476,7 @@ impl<'a> AgentLoop<'a> {
             && !Tool::named(&call.name).is_some_and(Tool::runs_in_the_conversation)
             && self.tools.loaded().iter().any(|def| def.name == call.name)
             && self.ctx.repeat_guard.refusal(&self.ctx.tools, &call.name, &call_signature(&self.ctx.tools, &call.name, &call.arguments)).is_none()
+            && !self.unchanged.refuses(&call_signature(&self.ctx.tools, &call.name, &call.arguments))
             && self.read_card(call, step).is_none()
     }
 
@@ -667,6 +680,15 @@ impl<'a> AgentLoop<'a> {
         }
         result.mode = Some(self.ctx.mode.clone());
         let failed = result.error.is_some();
+        // A call that came back as the one before it did is said to be one (the
+        // loop across steps, chat-thinking-loop-2026-11-30.md); a card waiting is no result.
+        if !failed && result.pending_operation.is_none() {
+            if let Some(note) = self.unchanged.record(&self.ctx.tools, &call.name, &signature, &result.content, self.ctx.language) {
+                result.content = format!("{}\n{note}", result.content);
+            }
+        } else if failed && !result.content.contains(REFUSAL_MARKER) && !self.unchanged.refuses(&signature) {
+            self.unchanged.broken();
+        }
         if failed {
             self.ctx.note_failed_call(call, signature, &result);
             self.had_retryable_error = result.retryable.unwrap_or(true) || self.had_retryable_error;
@@ -703,6 +725,9 @@ impl<'a> AgentLoop<'a> {
     /// and its scratch files removed (PA-194, SE-31).
     pub async fn route(&mut self, call: &ToolCall, step: usize, signature: &str) -> Result<ToolResult, ToolError> {
         if let Some(refusal) = self.ctx.repeat_guard.refusal(&self.ctx.tools, &call.name, signature) {
+            return Err(refusal);
+        }
+        if let Some(refusal) = self.unchanged.refusal(&call.name, signature, self.ctx.language) {
             return Err(refusal);
         }
         // Only a tool this loop offers runs; one it has not loaded yet is
@@ -1451,5 +1476,43 @@ mod tests {
         assert!(matches!(end, StepEnd::Failed(ref error) if error == WOUND_THOUGHT_ERROR));
         assert_eq!(bodies.len(), 2);
         assert_eq!(outcome.wound, 1);
+    }
+
+    /// chat-thinking-loop-2026-11-30.md (the loop across steps): a model that asks for
+    /// the same call step after step is told the result did not change, refused, and
+    /// after two refusals the turn stops and says why.
+    #[tokio::test]
+    async fn a_call_asked_again_and_again_unchanged_stops_the_turn() {
+        let call = json!({"tool_calls": [{"index": 0, "id": "c", "function": {"name": "tool_search", "arguments": "{\"query\": \"write\"}"}}]});
+        let base = scripted_model(vec![call.clone(); 8]).await;
+        let chat = test_chat();
+        chat.settings.edit(|layer| {
+            layer.llm_rows = Some(crate::testing::rows_of(json!([{"service": "openai", "url": base, "group": "gpu1", "model": "m", "id": "row"}])));
+        });
+        let state = chat.context.clone();
+        let models = TurnModels::resolve(&state, Some("row")).unwrap();
+        let tools = ToolSet::for_turn_with(&state, None, &files_hosts()).await;
+        let (tx, _rx) = mpsc::channel(4096);
+        let policy = ApprovalPolicy::default();
+        let messages = vec![json!({"role": "user", "content": "書いて"})];
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default())
+            .with_hosts(files_hosts());
+        let mut ends = Vec::new();
+        for step in 1..=6 {
+            match agent.step(step).await {
+                StepEnd::Next => ends.push("next".to_string()),
+                StepEnd::Answer(answer) => {
+                    ends.push(answer);
+                    break;
+                }
+                _ => panic!("step {step} ended otherwise"),
+            }
+        }
+        assert_eq!(ends.len(), 4, "the first, the one said, two refused and the stop: {ends:?}");
+        assert_eq!(ends.last().unwrap(), unchanged_calls_said(language::Language::Ja));
+        let told: Vec<String> = agent.messages.iter().filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap_or_default().to_string()).collect();
+        assert!(!told[0].contains("直前と同じ"), "the first is new");
+        assert!(told[1].contains("直前と同じ引数の呼び出しで、結果も同じでした"), "{}", told[1]);
+        assert!(told[2].contains("実行しません") && told[3].contains("実行しません"), "{told:?}");
     }
 }
