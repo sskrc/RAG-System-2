@@ -22,7 +22,7 @@
 | S1 | `src/api/shares.rs` (7,102 行、うち試験 約 4,250) | 試験を `shares/tests/` に出す → 処理の群ごと (作る・一覧・消す / アルバムの共有 / 公開のページ / 公開の共有への書き込みと分割アップロード / 共通の走査) | ✅ `backend-split-shares-2026-11-30.md` |
 | S2 | `src/ai_chat/fs_host.rs` の `run_tool` (567 行) | `FileTool` の `match` の腕を道具ごとの関数に | ✅ `backend-split-fs-host-run-tool-2026-11-30.md` |
 | S3 | `chat/harness/src/mcp.rs` (4,446 行) | 起動と stdio・パスと設定の手伝い・結果の文字・つなぎの表 | ✅ `backend-split-mcp-2026-11-30.md` |
-| S4 | `src/search/rag.rs` (2,371 行)、`search_units` (257)・`search_units_boolean` (352) | 普通の検索と論理式の検索・RRF の統合・投影のキャッシュ | |
+| S4 | `src/search/rag.rs` (2,371 行)、`search_units` (257)・`search_units_boolean` (352) | 普通の検索と論理式の検索・RRF の統合・投影のキャッシュ | ✅ `backend-split-search-rag-2026-11-30.md` |
 | S5 | `src/api/editor_collab.rs` (3,518 行) | セッションの表・WS の処理・保存・権限 | |
 | S6 | `src/api/files.rs` (3,425 行) | CRUD・一覧・ダウンロード・メタデータ・大きさの計算 | |
 | S7 | `src/storage/tree.rs`・`src/stores/ai_chat_store.rs`・`src/api/webdav.rs` | 責務ごと (research の表) | |
