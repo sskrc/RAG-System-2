@@ -49,6 +49,9 @@ pub struct ChatReach {
     /// What AI-Router last said a `mesh` job may ask for (`liveness::Liveness::mesh_engines`):
     /// the TRELLIS.2 engine's pipelines and ranges, for `generate_3d_hq`.
     pub mesh: Option<ai_router_client::engines::MeshEngines>,
+    /// The separation models AI-Router last said (`liveness::Liveness::separation_models`):
+    /// what `separate_audio` names.
+    pub separation: Vec<ai_contract::engine::SeparationModel>,
 }
 
 impl Reachability for ChatReach {
@@ -66,6 +69,10 @@ impl Reachability for ChatReach {
 
     fn mesh_engines(&self) -> Option<&ai_router_client::engines::MeshEngines> {
         self.mesh.as_ref()
+    }
+
+    fn separation_models(&self) -> &[ai_contract::engine::SeparationModel] {
+        &self.separation
     }
 }
 
@@ -733,12 +740,12 @@ mod tests {
         let client = ai_router_client::RouterClient::of(&reqwest::Client::new(), "http://127.0.0.1:1", "air_x").unwrap();
         let router = RouterSide::new(client, Arc::new(capabilities), Arc::new(tokio::sync::Semaphore::new(1)), ai_contract::lease::LeaseClass::Interactive);
         assert!(!router.runs_jobs());
-        let reach = ChatReach { deployment: Arc::default(), router: Some(Arc::new(router)), music: Vec::new(), mesh: None };
+        let reach = ChatReach { deployment: Arc::default(), router: Some(Arc::new(router)), music: Vec::new(), mesh: None, separation: Vec::new() };
         assert_eq!(reach.router_service(ServiceKind::Whisper), Some(true));
         assert_eq!(reach.router_service(ServiceKind::Search), Some(false), "not asked yet by AI-Router is not offered");
         assert_eq!(reach.router_service(ServiceKind::Music), Some(false), "found down");
         assert_eq!(reach.router_service(ServiceKind::ImageGen), Some(false), "not the token's");
-        let alone = ChatReach { deployment: Arc::default(), router: None, music: Vec::new(), mesh: None };
+        let alone = ChatReach { deployment: Arc::default(), router: None, music: Vec::new(), mesh: None, separation: Vec::new() };
         assert_eq!(alone.router_service(ServiceKind::Whisper), None);
     }
 
@@ -747,7 +754,7 @@ mod tests {
     #[test]
     fn the_mesh_engines_said_are_read_through_the_turns_arc() {
         let mesh = ai_router_client::engines::MeshEngines { trellis2: Some(Default::default()), ..Default::default() };
-        let reach: Arc<ChatReach> = Arc::new(ChatReach { deployment: Arc::default(), router: None, music: Vec::new(), mesh: Some(mesh.clone()) });
+        let reach: Arc<ChatReach> = Arc::new(ChatReach { deployment: Arc::default(), router: None, music: Vec::new(), mesh: Some(mesh.clone()), separation: Vec::new() });
         assert_eq!(Reachability::mesh_engines(&reach), Some(&mesh));
         let said: &dyn Reachability = &reach;
         assert!(said.mesh_engines().is_some_and(|engines| engines.trellis2.is_some()));

@@ -66,6 +66,12 @@ impl Liveness {
         self.app.router().engines().and_then(|engines| engines.mesh_gen.clone())
     }
 
+    /// The separation models AI-Router last said (`GET /v1/engines`, `separation.models`),
+    /// the first being its default: what `separate_audio` names. Empty before it has said.
+    pub fn separation_models(&self) -> Vec<ai_contract::engine::SeparationModel> {
+        self.app.router().separation_models()
+    }
+
     /// [`Self::router`], and while no round has asked yet, the first answer
     /// waited for `max` at most (a turn's start).
     pub async fn router_waiting(&self, max: Duration) -> RouterNow {

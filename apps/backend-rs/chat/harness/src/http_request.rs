@@ -69,7 +69,7 @@ pub fn public_url(raw: &str) -> Result<url::Url, String> {
 pub fn http_request_tool_definition() -> ToolDef {
     tool_def(
         HTTP_REQUEST_TOOL,
-        "公開ウェブへ HTTP 要求を送り、応答を読みます (curl のようなもの)。url は http/https の完全な URL (ポート 80/443、プライベートなアドレスは不可)。\
+        "公開ウェブへ HTTP 要求を送り、テキストの応答は読み、画像・PDF などは会話のファイル (chat:<id>) にダウンロードします (curl のようなもの)。url は http/https の完全な URL (ポート 80/443、プライベートなアドレスは不可)。\
          GET と HEAD は、会話がまだ何も読んでいなければ確認なしで動きます。それ以外の method (POST・PUT・PATCH・DELETE) と、ファイルや検索の結果を読んだ後の GET は、確認待ちになります。\
          テキストの応答は本文を読めます (1 MB まで)。テキストでない応答 (画像・PDF・zip など) は、会話のファイル (chat:<id>) として置きます。大きさの上限は、会話のファイルの残りの空きです。\
          置いたファイルは chat:<id> で run_code の input_files などに渡せ、画像は (モデルが画像を読めるなら) そのまま見られます。テキストもファイルとして置きたいときは save_as_file を true にします。\
@@ -729,6 +729,17 @@ pub async fn execute_http_request_operation(state: &ChatContext, operation: &Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tool is deferred: before it is loaded the model reads only the first
+    /// sentence of its description (`ToolSet::index_lines`), which has to say that
+    /// a picture or a PDF is downloaded as a file of the conversation, uncut
+    /// (chat-http-image-context-separation-2026-11-30.md, H1).
+    #[test]
+    fn the_line_a_deferred_tool_is_named_by_says_it_downloads_files() {
+        let line = crate::tool_set::summary(&http_request_tool_definition().description);
+        assert!(line.contains("画像") && line.contains("ダウンロード") && line.contains("chat:<id>"), "{line}");
+        assert!(line.ends_with('。'), "the sentence is whole, not cut at SUMMARY_CHARS: {line}");
+    }
     use ai_chat_base::egress_proxy::EgressPolicy;
     use std::sync::atomic::{AtomicUsize, Ordering};
 

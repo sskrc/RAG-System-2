@@ -154,8 +154,74 @@ fn def_upscale(_: &Offer) -> ToolDef {
     tool_def(UPSCALE, "画像を高解像度化し、新しいファイルを作ります。作ったファイルは chat:<id> で返ります。", target_schema(json!({"upscale_model": {"type": "string", "description": "高解像度化のモデル (省略可)。"}}), &[]))
 }
 
-fn def_separate(_: &Offer) -> ToolDef {
-    tool_def(SEPARATE, "音声や動画の音を、声と伴奏などの音源に分け、新しいファイルを作ります。作ったファイルは chat:<id> で返ります。", target_schema(json!({"stems": {"type": "array", "items": {"type": "string"}, "description": "取り出す音源の名前 (省略可)。"}}), &[]))
+/// `separate_audio`'s definition: the models AI-Router said (`GET /v1/engines`,
+/// `separation.models`) and the stems each makes, the first being its default.
+/// Not said: the fields without the lists (AI-Router holds the call).
+fn def_separate(offer: &Offer) -> ToolDef {
+    let models = offer.liveness.separation_models();
+    let mut description = "音声や動画の音を、声と伴奏などの音源に分け、音源ごとのファイルを作ります。作ったファイルは chat:<id> で返ります。".to_string();
+    let mut model = json!({"type": "string", "description": "分けるモデルの id (省略すると先頭のモデル)。"});
+    let mut stems = json!({"type": "array", "items": {"type": "string"}, "description": "取り出す音源の名前 (省略すると、そのモデルの全部)。選んだモデルが作るものだけ。"});
+    if let Some(first) = models.first() {
+        let each: Vec<String> = models.iter().map(|model| format!("{} ({})", model.id, model.stems.join("・"))).collect();
+        description.push_str(&format!(
+            "モデルごとに分けられる音源が違います: {}。省略すると {} です。ドラム・ベース・ギター・ピアノなどを分けたいときは、それを作るモデルを separation_model で選んでください。",
+            each.join("、"),
+            first.id
+        ));
+        model["enum"] = json!(models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>());
+        let mut names: Vec<&str> = models.iter().flat_map(|model| model.stems.iter().map(String::as_str)).collect();
+        names.sort_unstable();
+        names.dedup();
+        stems["items"]["enum"] = json!(names);
+    }
+    tool_def(SEPARATE, &description, target_schema(json!({"separation_model": model, "stems": stems}), &[]))
+}
+
+/// What a separation asks AI-Router (`params` of a `separation` job): the model
+/// the call named and the stems it named, held to what AI-Router said each model
+/// makes before anything is asked (a call out of them is the model's to correct).
+/// Nothing said of the models: the fields as given, for AI-Router to judge.
+fn separation_params(models: &[ai_contract::engine::SeparationModel], args: &Value) -> Result<Value, Failure> {
+    let given = |key: &str| args.get(key).filter(|value| !value.is_null());
+    let mut params = serde_json::Map::new();
+    let named = match given("separation_model") {
+        Some(value) => {
+            let Some(id) = value.as_str().map(str::trim).filter(|id| !id.is_empty()) else {
+                return Err(Failure::retryable("separation_model はモデルの id (文字列) です"));
+            };
+            params.insert("separation_model".to_string(), json!(id));
+            Some(id)
+        }
+        None => None,
+    };
+    let stems = match given("stems") {
+        Some(value) => {
+            let Some(list) = value.as_array().and_then(|list| list.iter().map(|stem| stem.as_str().map(str::trim)).collect::<Option<Vec<_>>>()) else {
+                return Err(Failure::retryable("stems は音源の名前の配列です"));
+            };
+            params.insert("stems".to_string(), json!(list));
+            Some(list)
+        }
+        None => None,
+    };
+    if models.is_empty() {
+        return Ok(Value::Object(params));
+    }
+    let ids = || models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>().join("・");
+    let model = match named {
+        Some(id) => models.iter().find(|model| model.id == id).ok_or_else(|| Failure::retryable(format!("separation_model は {} のどれかです", ids())))?,
+        None => &models[0],
+    };
+    if let Some(stems) = stems {
+        let missing: Vec<&str> = stems.iter().copied().filter(|stem| !model.stems.iter().any(|made| made == stem)).collect();
+        if !missing.is_empty() {
+            let makes: Vec<String> = models.iter().filter(|other| missing.iter().all(|stem| other.stems.iter().any(|made| made == stem))).map(|other| other.id.clone()).collect();
+            let hint = if makes.is_empty() { String::new() } else { format!("。{} を作るモデルは {}", missing.join("・"), makes.join("・")) };
+            return Err(Failure::retryable(format!("モデル {} が作る音源は {} です{hint}", model.id, model.stems.join("・"))));
+        }
+    }
+    Ok(Value::Object(params))
 }
 
 fn def_image(_: &Offer) -> ToolDef {
@@ -998,7 +1064,10 @@ impl ChatMedia {
             CONVERT => self.convert(args).await,
             IMAGE => self.pictures(args, call_id).await,
             UPSCALE => self.job(JobKind::Upscale, Some(target()?), None, some(&["upscale_model"]), &[Kind::Image], call_id).await,
-            SEPARATE => self.job(JobKind::Separation, Some(target()?), None, some(&["stems"]), &[Kind::Audio, Kind::Video], call_id).await,
+            SEPARATE => {
+                let params = separation_params(self.reach.separation_models(), args)?;
+                self.job(JobKind::Separation, Some(target()?), None, params, &[Kind::Audio, Kind::Video], call_id).await
+            }
             MUSIC => {
                 check_duration(self.reach.music_engine(Family::MusicGen), args)?;
                 let output = MusicOutput::parse(args)?;
@@ -1515,6 +1584,54 @@ mod tests {
         assert_eq!(parameters["properties"]["seed"]["maximum"], json!(2_147_483_647u64));
         assert_eq!(parameters["required"], json!(["target"]));
         assert!(parameters["properties"].get("mc_resolution").is_none());
+    }
+
+    /// A machine whose AI-Router said these separation models.
+    struct Separators(Vec<ai_contract::engine::SeparationModel>);
+    impl ai_harness::Reachability for Separators {
+        fn deployment(&self) -> &dyn ai_harness::Deployment {
+            static MACHINE: std::sync::OnceLock<ai_harness::FixedDeployment> = std::sync::OnceLock::new();
+            MACHINE.get_or_init(Default::default)
+        }
+        fn separation_models(&self) -> &[ai_contract::engine::SeparationModel] {
+            &self.0
+        }
+    }
+
+    fn separators() -> Vec<ai_contract::engine::SeparationModel> {
+        let model = |id: &str, stems: &[&str]| ai_contract::engine::SeparationModel { id: id.to_string(), label: None, stems: stems.iter().map(|stem| stem.to_string()).collect() };
+        vec![model("UVR-MDX-NET-Inst_HQ_3", &["vocals", "instrumental"]), model("htdemucs", &["vocals", "drums", "bass", "other"]), model("htdemucs_6s", &["vocals", "drums", "bass", "guitar", "piano", "other"])]
+    }
+
+    /// `separate_audio` names the models AI-Router said and what each makes, and
+    /// sends the model it was asked for: before, it sent the stems alone, so every
+    /// separation was the first model's vocals and instrumental
+    /// (chat-http-image-context-separation-2026-11-30.md, S1).
+    #[test]
+    fn a_separation_names_the_models_ai_router_said_and_sends_the_one_asked_for() {
+        let settings = TurnSettings::default();
+        let said = Separators(separators());
+        let definition = def_separate(&Offer::new(&settings, &said, &[]));
+        let parameters = &definition.parameters["properties"];
+        assert_eq!(parameters["separation_model"]["enum"], json!(["UVR-MDX-NET-Inst_HQ_3", "htdemucs", "htdemucs_6s"]));
+        assert_eq!(parameters["stems"]["items"]["enum"], json!(["bass", "drums", "guitar", "instrumental", "other", "piano", "vocals"]));
+        assert!(definition.description.contains("htdemucs (vocals・drums・bass・other)") && definition.description.contains("省略すると UVR-MDX-NET-Inst_HQ_3"), "{}", definition.description);
+        // Nothing said: the fields without the lists.
+        let unsaid = def_separate(&Offer::new(&settings, &Separators(Vec::new()), &[]));
+        assert!(unsaid.parameters["properties"]["separation_model"].get("enum").is_none());
+
+        let models = separators();
+        let ok = |args: Value| separation_params(&models, &args).unwrap_or_else(|failure| panic!("{args}: {}", failure.message));
+        assert_eq!(ok(json!({"target": "chat:a"})), json!({}), "AI-Router's default model and all its stems");
+        assert_eq!(ok(json!({"separation_model": "htdemucs", "stems": ["drums", " bass "]})), json!({"separation_model": "htdemucs", "stems": ["drums", "bass"]}));
+        assert_eq!(ok(json!({"stems": ["vocals"]})), json!({"stems": ["vocals"]}), "the default model makes vocals");
+        let refused = separation_params(&models, &json!({"stems": ["drums"]})).err().unwrap();
+        assert!(refused.retryable && refused.message.contains("htdemucs・htdemucs_6s"), "the model is told which models make drums: {}", refused.message);
+        for bad in [json!({"separation_model": "nope"}), json!({"separation_model": 3}), json!({"separation_model": "htdemucs", "stems": ["piano"]}), json!({"stems": "vocals"}), json!({"stems": [1]})] {
+            assert!(separation_params(&models, &bad).err().is_some_and(|failure| failure.retryable), "{bad}");
+        }
+        // Nothing said of the models: the fields as given, for AI-Router to judge.
+        assert_eq!(separation_params(&[], &json!({"separation_model": "x", "stems": ["y"]})).ok(), Some(json!({"separation_model": "x", "stems": ["y"]})));
     }
 
     /// A machine whose AI-Router said one music engine.
