@@ -127,7 +127,7 @@ async-trait = "0.1"
 # CRDT for the shared editor. Decoded with the patched copy in vendor/yrs
 # (see [patch.crates-io] below): a count read from the input is checked against
 # what is left of the input before memory is reserved for it, and the work of
-# integrating one is limited (yrs::work_limit, used by api/editor_collab.rs).
+# integrating one is limited (yrs::work_limit, used by api/editor_collab/integrate.rs).
 yrs = "0.24"
 # The time zones the user sends their messages from, and a schedule runs in
 # (chat-design-memory-schedule-2026-11-23.md T1, S1).

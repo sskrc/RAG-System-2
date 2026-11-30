@@ -113,9 +113,9 @@ export const adoptServerDocument = (doc: Y.Doc, text: Y.Text, serverUpdate: Uint
  */
 export type CollabStatus = 'connecting' | 'connected' | 'offline' | 'refused' | 'revoked';
 
-/** editor_collab.rs `COLLAB_REFUSED_CLOSE_CODE`. */
+/** editor_collab/socket.rs `COLLAB_REFUSED_CLOSE_CODE`. */
 const COLLAB_REFUSED_CLOSE_CODE = 4400;
-/** editor_collab.rs `COLLAB_REVOKED_CLOSE_CODE`. */
+/** editor_collab/socket.rs `COLLAB_REVOKED_CLOSE_CODE`. */
 const COLLAB_REVOKED_CLOSE_CODE = 4403;
 export type CollabContentSource = 'initial' | 'local' | 'remote';
 
@@ -181,7 +181,7 @@ interface CollabSessionEventMap {
     saved: string;
     peers: number;
     error: string;
-    /** `external_conflict`: see editor_collab.rs `CollabBroadcastEvent::Notice`. */
+    /** `external_conflict`: see editor_collab/mod.rs `CollabBroadcastEvent::Notice`. */
     notice: string;
 }
 

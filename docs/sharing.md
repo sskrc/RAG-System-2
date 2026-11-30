@@ -94,7 +94,7 @@ FUSE は、uid 0 の要求のうちバックエンド自身のもの (要求元�
 
 ## テキストの共同編集
 
-テキストファイルは Yjs (CRDT) ベースのリアルタイム共同編集に対応しています (実装: [apps/backend-rs/src/api/editor_collab.rs](../apps/backend-rs/src/api/editor_collab.rs)、フロントは Monaco Editor)。
+テキストファイルは Yjs (CRDT) ベースのリアルタイム共同編集に対応しています (実装: [apps/backend-rs/src/api/editor_collab/](../apps/backend-rs/src/api/editor_collab/)、フロントは Monaco Editor)。
 
 - 1 ファイル = 1 セッション (Y.Doc)。WebSocket で `doc_update` / `awareness_update` / `sync` メッセージを交換します
 - カーソル位置などのプレゼンス情報 (awareness) を共有し、UI に接続中の人数を表示します

@@ -19,7 +19,7 @@ const monacoBuffer = (raw: string) => {
 };
 
 // PA-186: the collaborative Y.Text is built on the server with the rule in
-// editor_collab.rs (`EditorText::from_file`), which reads the same cases. If
+// editor_collab/mod.rs (`EditorText::from_file`), which reads the same cases. If
 // Monaco ever changes how it builds its buffer, this fails before the offsets
 // drift apart in someone's saved file.
 describe('the server normalizes a file the way Monaco builds its buffer', () => {

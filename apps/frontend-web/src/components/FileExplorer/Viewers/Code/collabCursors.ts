@@ -36,7 +36,7 @@ export const remoteCursorCss = (clientKey: number, color: string): string => `
 /**
  * The name a peer's caret is shown under: `user.name` of its awareness state,
  * which the server writes from the peer's session over whatever the peer sent
- * (editor_collab.rs `stamp_awareness`, security-review-fixes-2026-10-06.md SR-56).
+ * (editor_collab/awareness.rs `stamp_awareness`, security-review-fixes-2026-10-06.md SR-56).
  * No other field the peer chose is read as who it is.
  */
 export const peerName = (state: unknown, clientKey: number): string => {

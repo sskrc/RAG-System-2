@@ -495,7 +495,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         // PA-186: y-monaco maps offsets one to one, so the model and the Y.Text
         // must hold the same string. Monaco strips a BOM and unifies line
         // endings; the server does the same before the text becomes the Y.Doc
-        // (editor_collab.rs `EditorText`). If they still differ, every keystroke
+        // (editor_collab/mod.rs `EditorText`). If they still differ, every keystroke
         // would land somewhere else in the saved document than on screen, so
         // the binding is refused and the editor stays read-only.
         if (model.getValue() !== session.text.toString()) {

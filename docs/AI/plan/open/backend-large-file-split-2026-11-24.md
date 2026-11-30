@@ -23,7 +23,7 @@
 | S2 | `src/ai_chat/fs_host.rs` の `run_tool` (567 行) | `FileTool` の `match` の腕を道具ごとの関数に | ✅ `backend-split-fs-host-run-tool-2026-11-30.md` |
 | S3 | `chat/harness/src/mcp.rs` (4,446 行) | 起動と stdio・パスと設定の手伝い・結果の文字・つなぎの表 | ✅ `backend-split-mcp-2026-11-30.md` |
 | S4 | `src/search/rag.rs` (2,371 行)、`search_units` (257)・`search_units_boolean` (352) | 普通の検索と論理式の検索・RRF の統合・投影のキャッシュ | ✅ `backend-split-search-rag-2026-11-30.md` |
-| S5 | `src/api/editor_collab.rs` (3,518 行) | セッションの表・WS の処理・保存・権限 | |
+| S5 | `src/api/editor_collab.rs` (3,518 行) | セッションの表・WS の処理・保存・権限 | ✅ `backend-split-editor-collab-2026-11-30.md` |
 | S6 | `src/api/files.rs` (3,425 行) | CRUD・一覧・ダウンロード・メタデータ・大きさの計算 | |
 | S7 | `src/storage/tree.rs`・`src/stores/ai_chat_store.rs`・`src/api/webdav.rs` | 責務ごと (research の表) | |
 | S8 | 長い関数: `ingestion.rs` `finalize_units` (318)・`music_score/parse.rs` `parse_tune` (281)・`thumbnail_maker.rs` `generate_thumbnail_data` (279)・`rag_index_worker/mod.rs` `run` (263)・`similarity.rs` `refresh_similarity_for_asset` (221)・`turn_loop.rs` `run_turn_over` (219) | 段落ごとに名前のある関数へ | |

@@ -19,7 +19,7 @@ pub enum Actor {
     /// A collaborative document saved by `saver`, with the rights of the
     /// saver, and written by everyone in the session: `author` is the one
     /// its writer records (the one participant other than the owner, the
-    /// owner, or nobody once two others wrote; editor_collab.rs).
+    /// owner, or nobody once two others wrote; editor_collab/mod.rs).
     Collaboration { saver: u32, author: u32 },
 }
 

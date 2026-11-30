@@ -145,7 +145,7 @@ mod mutable_statics {
         // (the GPU groups, the media tools' slots and their leases), the
         // code sandbox's containers.
         ("core/src/util.rs", "SLOTS"),
-        ("src/api/editor_collab.rs", "INTEGRATION_SLOTS"),
+        ("src/api/editor_collab/mod.rs", "INTEGRATION_SLOTS"),
         ("src/api/files.rs", "SLOTS"),
         ("src/common/heavy_read.rs", "READ"),
         ("src/common/heavy_read.rs", "STREAM"),

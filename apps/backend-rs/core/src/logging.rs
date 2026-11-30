@@ -102,7 +102,7 @@ mod tests {
     ///   when there is none on the PATH.
     /// - `core/src/converter.rs`: likewise the tests that need root to see
     ///   the converter become another user (one helper).
-    /// - `src/api/editor_collab.rs`: the test that measures how many blocks
+    /// - `src/api/editor_collab/tests.rs`: the test that measures how many blocks
     ///   and how much memory a saved state of replaced words takes prints the
     ///   measurement, which is where the limit's comment gets its numbers.
     #[test]
@@ -114,7 +114,7 @@ mod tests {
             ("core/src/setup_script.rs", 1),
             ("src/ai_chat/edit_match.rs", 5),
             ("src/ai_chat/fs_helpers.rs", 2),
-            ("src/api/editor_collab.rs", 1),
+            ("src/api/editor_collab/tests.rs", 1),
             ("src/common/archive.rs", 1),
             ("src/common/pe_icon.rs", 2),
         ];
