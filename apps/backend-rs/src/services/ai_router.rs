@@ -151,7 +151,7 @@ pub fn test_engines() -> Engines {
     use ai_contract::ai_services::Family;
     let model = |id: &str, label: &str, stems: &[&str]| SeparationModel { id: id.to_string(), label: Some(label.to_string()), stems: stems.iter().map(|stem| stem.to_string()).collect() };
     let upscale_model = |id: &str, scale: u32, label: &str| UpscaleModel { id: id.to_string(), scale, label: label.to_string(), description: format!("{scale}x") };
-    let voice = |id: &str, name: &str, lang: &str| Voice { id: id.to_string(), name: name.to_string(), lang: lang.to_string() };
+    let voice = |id: &str, name: &str, lang: &str| Voice::plain(id, name, lang);
     let yue2 = serde_json::from_value::<MusicCapabilities>(ai_contract::testing::yue2_music()).expect("YuE2's abilities");
     Engines {
         checked_at: Some(1),

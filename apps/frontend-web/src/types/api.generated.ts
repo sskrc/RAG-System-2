@@ -92,7 +92,14 @@ export type Voice = { id: string, name: string,
 /**
  * The language's primary tag (`ja`, `en`).
  */
-lang: string, };
+lang: string, 
+/**
+ * The character and the style of a voice of the VOICEVOX/COEIROINK wrapper (`ずんだもん`,
+ * `ノーマル`; `name` is both), and the character's id at its engine (what its pictures and
+ * terms are found by). The router writes them for the wrapper's voices only: a protocol
+ * engine's are not taken (sskrc/ai-router#23 D).
+ */
+speaker?: string | null, style?: string | null, speaker_uuid?: string | null, };
 
 export type ScoreRenderRequest = { 
 /**

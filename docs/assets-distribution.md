@@ -2,7 +2,7 @@
 
 数百 MB を超えるファイルは git のリポジトリに置けないので、GitHub Releases から配ります。リポジトリにコミットするのは manifest (リリースのタグ・束ごとの sha256) だけです。道具は [scripts/assets-dist.py](../scripts/assets-dist.py) の 1 つで、リポジトリ直下の `*.manifest.json` を同じ形で扱います (`files` の行は、Release の資産 1 つ (`asset`) か URL から取る 1 ファイルです。`asset` が同じ manifest の束の名前なら、束のアーカイブそのものを置く行で、取るのも置くのも 1 回です。`pack` が sha256 と大きさを束のものに合わせます。fm-audio のソースの束の配信がこの形です)。セットアップは直下の `*.manifest.json` を全部取ります (`setup/lib/assets.sh` の `asset_manifests`。取るのはホストだけ。コンテナはキャッシュから展開するだけで、トークンも非公開リポジトリへの道も持たない)。フロントエンドが要らない node (`INSTALL_FRONTEND=false`) は web-assets と fm-audio を取りません。
 
-RAG-System は AI を動かしません。AI-Router を使うための資産 (crate と画面のパッケージの tarball) は、AI-Router のリポジトリの Release から取ります (`v0.8.0`、非公開)。チャットは RAG-System の中に戻したので (ai-chat は廃止)、チャットの資産はありません。画面の共通の部品だった `ui-kit` は解体したので、取る資産はありません。llama.cpp・whisper.cpp・モデルなどの束 (旧 `native-stack.manifest.json`) は、AI-Router のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)) のものです。
+RAG-System は AI を動かしません。AI-Router を使うための資産 (crate と画面のパッケージの tarball) は、AI-Router のリポジトリの Release から取ります (`v0.9.0`、非公開)。チャットは RAG-System の中に戻したので (ai-chat は廃止)、チャットの資産はありません。画面の共通の部品だった `ui-kit` は解体したので、取る資産はありません。llama.cpp・whisper.cpp・モデルなどの束 (旧 `native-stack.manifest.json`) は、AI-Router のリポジトリ ([sskrc/ai-router](https://github.com/sskrc/ai-router)) のものです。
 
 | manifest | 中身 | 置き場所 |
 | --- | --- | --- |

@@ -24,7 +24,7 @@ open の調査と方針をすべて `done/` に移したとき (`open-docs-clean
 | U8 | 通話: AI-Router の `--mock` の haru-server で、順番待ち → 通話 → 終了 → 会話に答えが残るか。マイクの許可・echoCancellation (Chrome・Firefox)・スマホ。本物の haru-server で、無音 15 秒の終わり・長さの上限・`busy` の言葉 | `voice-call-dialogue-remaining-2026-11-21.md` (7b・7c) | |
 | U9 | 曲の長さ: ai-router-dev を v0.7.1 に (向こうの作業ツリーの別のセッションの作業がコミットされてから)・YuE2-V100 に `dcfac3e4` を入れる・長い歌詞で 30 秒ほどを頼んで長さを測る | `music-duration-cap-remaining-2026-11-22.md` (3〜5)・`yue2-music-backends-2026-10-29.md` (B0・B11) | |
 | U10 | FM 音源を耳で聴く (F13)。決めてほしいもの: 画面の細部とキーの離し (M3)・MGSDRV の版 (M5)。実物の `.syx` を渡してもらう (M9) | `fm-music-viewer-remaining-2026-11-15.md` | |
-| U17 | TRELLIS.2 (`generate_3d_hq`): ai-router-dev を v0.8.0 にし、V100 の機械の TRELLIS.2 のエンジンを `trellis2` の行として足す (向こうの #22 の T7 のあと)。会話で画像 1 枚から `generate_3d_hq` を頼み、進み具合に段と割合が出て、テクスチャ付きの glb が会話のファイルにできるか。`generate_3d` (TripoSR) が `triposr` の行へ行くか | `github-issues-12-18-2026-11-30.md` (B7)・Issue #18 | |
+| U17 | TRELLIS.2 (`generate_3d_hq`): ai-router-dev は 11-30 に v0.9.0 の後の HEAD になった。V100 の機械の TRELLIS.2 のエンジンを `trellis2` の行として足す (向こうの #22 の T7 のあと)。会話で画像 1 枚から `generate_3d_hq` を頼み、進み具合に段と割合が出て、テクスチャ付きの glb が会話のファイルにできるか。`generate_3d` (TripoSR) が `triposr` の行へ行くか | `github-issues-12-18-2026-11-30.md` (B7)・Issue #18 | |
 
 ## GitHub と秘密
 
