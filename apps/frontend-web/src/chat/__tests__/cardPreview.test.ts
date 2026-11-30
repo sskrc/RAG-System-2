@@ -87,9 +87,9 @@ describe('maskedJson', () => {
 
 describe('secret key words', () => {
     // The card of an MCP call hides the values of these keys on the server
-    // (`is_secret_mcp_key` in the harness's mcp.rs); an app's card is hidden the same way here.
+    // (`is_secret_mcp_key` in the harness's mcp/config.rs); an app's card is hidden the same way here.
     it('are the server\'s', () => {
-        const source = chatSource('harness/src/mcp.rs');
+        const source = chatSource('harness/src/mcp/config.rs');
         const body = source.match(/fn is_secret_mcp_key\(key: &str\) -> bool \{[\s\S]*?\[([\s\S]*?)\]\s*\.iter\(\)/)?.[1] ?? '';
         const words = [...body.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
         expect(words.length).toBeGreaterThan(5);

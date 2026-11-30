@@ -92,3 +92,11 @@ plan の 4 つ (起動と stdio・パスと設定の手伝い・結果の文字�
   16 バイト増えた)、2 回目が `workers::rag_index_worker::ingestion::window_wait_tests::a_file_fails_when_the_router_gave_no_window_past_the_limit`
   で、どちらも時間に頼る試験。ホストの load average は 17 (ほかのセッションの重い作業) だった。
   どちらも単独で流すと通り、もう一方の全体の回では通っている。`mcp` の片が触る道ではない。
+
+## 後から直したこと (同じ日)
+
+- 画面の試験 `src/chat/__tests__/cardPreview.test.ts` (`secret key words > are the server's`) が、`is_secret_mcp_key` を読むために
+  `harness/src/mcp.rs` を名指ししていて落ちた。分けたときの洗い出しが Rust の木の中だけで、画面の試験がバックエンドのソースを読む
+  道 (`backendSource`・`chatSource`) を見ていなかった。`harness/src/mcp/config.rs` に向け直した (`chatSource.ts` のコメントも)。
+  ほかに画面から読まれている Rust のファイルは `core/src/media_types.rs`・`src/api/files.rs` (S6 で分ける)・`src/api/upload.rs`・
+  `harness/src/simulation.rs`。
