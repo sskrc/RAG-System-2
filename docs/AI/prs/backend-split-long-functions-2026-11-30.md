@@ -268,3 +268,56 @@ ffmpeg と ImageMagick を起こす道 (`run_thumbnail_ffmpeg`・`run_thumbnail_
   そのコメントだけ。
 - clippy: 0 件。
 - `cargo test -p fs --lib`: 1,643 件が通り、落ちたものは無い (1 件は前からの ignore)。上の 3 つの番人を含む。
+
+## 5. `stores/photo_store/similarity.rs` の `refresh_similarity_for_asset`
+
+221 行が 94 行になった。写真 1 枚について、同じ持ち主の同じ時間帯の写真から近い写しを探し、近い写しのグループ
+(`pending`) を作り直す関数。呼ぶ側 (`refresh_similarity_for_asset_by_id`・`maintain_similarity_groups`) が開いた書き込みの
+トランザクション (`begin_write`) の中で、`&tx` を `conn` として受けて走る。
+
+| 段の関数 | 行 | 元の段落 |
+| --- | --- | --- |
+| `add_near_candidates` | 80 | 候補の SQL を組み (時間の窓・持ち主・近い順に 200)、行ごとに縦横比・同じモデルの埋め込み・知覚ハッシュで点を付けて `candidates` に足す |
+| `existing_pending_groups` | 33 | 新しいメンバーのどれかを持つ `pending` の近い写しのグループと、そのメンバー |
+| `write_similarity_group` | 57 | 新しいグループを書く (同じ `group_key` を消し、グループと、基の写真・候補の項目を入れる)。その id |
+
+**トランザクションと書き手 (SQLite の書き込みは `writer()` の 1 本と `begin_write` のトランザクションを通す、の不変条件)**: 段の関数はどれも呼ぶ側と同じ `conn: &Connection`
+(呼ぶ側のトランザクション) を受け、自分でトランザクションも接続も開かない。読み書きの文の順は元のまま
+(現在の行を読む → 自分の `pending` を消す → 持ち主を読む → 候補を読む → 既存のグループを読む → 包まれていれば返す /
+包むものを消す → 同じ鍵を消す → グループを入れる → 項目を入れる)。1 つのトランザクションを 2 つに分けたところも、文を
+トランザクションの外へ出したところも無い。
+
+呼ぶ側に残したもの:
+
+- 現在の写真の行を読む `query_row` (26 行)。段にすると、返す 6 つの `Option` の組の型を戻りの型に書き出すか、型の別名
+  (新しい項目) を足すことになるため。直後の `delete_pending_similarity_groups_for_asset` と `let … else { return Ok(None) }` も
+  呼ぶ側。
+- 持ち主を読む `let Some(owner) = … else { return Ok(None) }`、`candidates` が空のときの `return Ok(None)`、上位 20 の切り出しと
+  `member_ids` (4 行)。
+- 既存のグループに包まれていれば `return Ok(Some(*existing_id))` する `if let` と、新しいメンバーに包まれる既存のグループを消す
+  `for` (8 行)。早い `return` を持つ段落と、そのすぐ後の書き込みで、段にすると戻りの値を作り直すことになる。
+
+`return` の行き先: 段の中に早い `return` は無い。`?` は段の `rusqlite::Result` を通って、呼ぶ側の `?` で前と同じく
+`rusqlite::Error` を返す。`add_near_candidates` の中の `continue` 2 つは段の中の `for` のもの。
+
+ほかの移動でない差 (ロジックの文の増減は無い):
+
+- 段の関数の宣言・引数・戻りの型・`}`、呼ぶ行、段の最後の値 (`Ok(())`・`Ok(existing_groups)`・`Ok(group_id)`)。
+  呼ぶ側の最後の `Ok(Some(group_id))` は元のまま。
+- 既存のグループの表は、元は呼ぶ側の `let mut existing_groups … ; { … }` (塊は文を早く閉じるため) だった。段に塊ごと写し、
+  呼ぶ側は `let existing_groups = existing_pending_groups(…)?;` (書き換えないので `mut` は無い)。
+- 受け取りを借用にしたための差: `perceptual_similarity_score(&phash, …)` → `(phash, …)`、`perceptual_hash_key(&phash)` →
+  `(phash)`、`candidate_model == embedding_model` → `candidate_model == *embedding_model` (`embedding_model` が
+  `&Option<String>` になったので)。`match (&image_embedding, …)` は `&&Option<Vec<f32>>` になるが、型の合わせで同じ `left` に
+  なる (clippy も通る) ので字を変えていない。
+
+番人: `refresh_similarity_for_asset` の名前や中身を読む走査は無い (呼ぶのは同じファイルの 2 か所)。`photo_store` のファイルを
+道で読む番人も無い。段の関数の名前 3 個は、クレートのほかのどこにも無い。このファイルに環境変数の読みも `println!`・`eprintln!`
+も無い。
+
+確かめたこと:
+
+- 名前: 元の名前は全部残り、増えたのは段の関数 3 個だけ。関数の外の行は元と同じ。
+- clippy: 0 件。
+- `cargo test -p fs --lib`: 1,643 件が通り、落ちたものは無い (1 件は前からの ignore)。`photo_store` の近い写しの試験
+  (鏡写しの 2 つのグループを作らない・1 人の持ち主の写真だけ・2 つのモデルではグループにしない・見直しが収まる ほか) を含む。

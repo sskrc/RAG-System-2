@@ -514,6 +514,65 @@ pub(super) fn refresh_similarity_for_asset(
         return Ok(None);
     };
     let mut candidates = Vec::new();
+    add_near_candidates(
+        conn,
+        asset_id,
+        owner,
+        anchor_time,
+        &phash,
+        &image_embedding,
+        &embedding_model,
+        width,
+        height,
+        &mut candidates,
+    )?;
+
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+
+    candidates.sort_by(|left, right| right.1.total_cmp(&left.1));
+    let top_candidates: Vec<(i64, f32)> = candidates.into_iter().take(20).collect();
+    let mut member_ids: HashSet<i64> = top_candidates.iter().map(|(id, _)| *id).collect();
+    member_ids.insert(asset_id);
+
+    // 1↔2 の双方向登録で同一ペアが2グループ表示されるのを防ぐ:
+    // 既存 pending グループが新メンバー集合を包含していれば作成をスキップし、
+    // 逆に既存側が部分集合なら新グループで置き換える
+    let existing_groups = existing_pending_groups(conn, &member_ids)?;
+    if let Some((existing_id, _)) = existing_groups
+        .iter()
+        .find(|(_, members)| member_ids.is_subset(members))
+    {
+        return Ok(Some(*existing_id));
+    }
+    for (group_id, members) in &existing_groups {
+        if members.is_subset(&member_ids) {
+            conn.execute(
+                "DELETE FROM photo_similarity_groups WHERE id = ?1",
+                params![group_id],
+            )?;
+        }
+    }
+
+    let group_id = write_similarity_group(conn, asset_id, &phash, top_candidates, now)?;
+    Ok(Some(group_id))
+}
+
+/// The base photo's near copies among its owner's photos of the same hour
+/// (at most 200, nearest in time first), each with its score.
+fn add_near_candidates(
+    conn: &Connection,
+    asset_id: i64,
+    owner: i64,
+    anchor_time: i64,
+    phash: &str,
+    image_embedding: &Option<Vec<f32>>,
+    embedding_model: &Option<String>,
+    width: Option<i64>,
+    height: Option<i64>,
+    candidates: &mut Vec<(i64, f32)>,
+) -> rusqlite::Result<()> {
     let mut sql = String::from(
         r#"
         SELECT
@@ -570,29 +629,25 @@ pub(super) fn refresh_similarity_for_asset(
         }
         // Vectors of two models are not comparable: a model change leaves
         // photos analyzed before and after it side by side (AR-73).
-        let same_model = embedding_model.is_some() && candidate_model == embedding_model;
+        let same_model = embedding_model.is_some() && candidate_model == *embedding_model;
         let embedding_score = match (&image_embedding, candidate_embedding_blob.as_ref()) {
             (Some(left), Some(blob)) if same_model => same_picture_score(embedding_model.as_deref(), left, blob),
             _ => None,
         };
-        let score = perceptual_similarity_score(&phash, &candidate_hash, embedding_score);
+        let score = perceptual_similarity_score(phash, &candidate_hash, embedding_score);
         if let Some(score) = score {
             candidates.push((candidate_id, score));
         }
     }
+    Ok(())
+}
 
-    if candidates.is_empty() {
-        return Ok(None);
-    }
-
-    candidates.sort_by(|left, right| right.1.total_cmp(&left.1));
-    let top_candidates: Vec<(i64, f32)> = candidates.into_iter().take(20).collect();
-    let mut member_ids: HashSet<i64> = top_candidates.iter().map(|(id, _)| *id).collect();
-    member_ids.insert(asset_id);
-
-    // 1↔2 の双方向登録で同一ペアが2グループ表示されるのを防ぐ:
-    // 既存 pending グループが新メンバー集合を包含していれば作成をスキップし、
-    // 逆に既存側が部分集合なら新グループで置き換える
+/// The pending near-copy groups that hold any of `member_ids`, with their
+/// members.
+fn existing_pending_groups(
+    conn: &Connection,
+    member_ids: &HashSet<i64>,
+) -> rusqlite::Result<HashMap<i64, HashSet<i64>>> {
     let mut existing_groups: HashMap<i64, HashSet<i64>> = HashMap::new();
     {
         let placeholders = vec!["?"; member_ids.len()].join(", ");
@@ -620,26 +675,23 @@ pub(super) fn refresh_similarity_for_asset(
             existing_groups.entry(group_id).or_default().insert(member_id);
         }
     }
-    if let Some((existing_id, _)) = existing_groups
-        .iter()
-        .find(|(_, members)| member_ids.is_subset(members))
-    {
-        return Ok(Some(*existing_id));
-    }
-    for (group_id, members) in &existing_groups {
-        if members.is_subset(&member_ids) {
-            conn.execute(
-                "DELETE FROM photo_similarity_groups WHERE id = ?1",
-                params![group_id],
-            )?;
-        }
-    }
+    Ok(existing_groups)
+}
 
+/// Writes the new group: the base photo first, then the candidates by
+/// score. Its id.
+fn write_similarity_group(
+    conn: &Connection,
+    asset_id: i64,
+    phash: &str,
+    top_candidates: Vec<(i64, f32)>,
+    now: i64,
+) -> rusqlite::Result<i64> {
     let best_score = top_candidates
         .first()
         .map(|(_, score)| *score as f64)
         .unwrap_or(0.0);
-    let hash_prefix = perceptual_hash_key(&phash).unwrap_or_else(|| {
+    let hash_prefix = perceptual_hash_key(phash).unwrap_or_else(|| {
         phash
             .chars()
             .filter(|ch| ch.is_ascii_alphanumeric())
@@ -683,7 +735,7 @@ pub(super) fn refresh_similarity_for_asset(
             params![group_id, candidate_id, score as f64, rank as i64 + 1, now],
         )?;
     }
-    Ok(Some(group_id))
+    Ok(group_id)
 }
 
 pub(super) fn delete_pending_similarity_groups_for_asset(
