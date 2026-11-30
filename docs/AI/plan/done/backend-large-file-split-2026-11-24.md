@@ -1,5 +1,7 @@
 # バックエンドの大きいファイルと関数を分ける (2026-11-24)
 
+> 11-30: S1〜S8 が全部済んだ (各段の記録は `backend-split-*-2026-11-30.md`、prs)。Issue #13 を閉じた。
+
 出どころ: Issue #13。数字の裏取りは `github-issues-2-13-triage-2026-11-24.md` (research) の #13 の節で、
 行数と関数の長さは全部合っていた。分け方は前例 (09-12 の `api/photos/`・`stores/photo_store/`・
 `rag_index_worker/`) と同じにする: ファイルをフォルダにし、型 (DTO) は `mod.rs` に残し、各片は
