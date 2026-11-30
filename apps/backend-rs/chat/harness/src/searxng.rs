@@ -111,9 +111,9 @@ pub async fn run_web_search(
     call_id: &str,
     step: usize,
     turn: Option<&TurnRecord>,
-) -> Result<ToolResult, String> {
+) -> Result<ToolResult, ToolError> {
     let Some(way) = search_way(state) else {
-        return Err("web search is turned off".to_string());
+        return Err("web search is turned off".into());
     };
 
     let query = field_str(args, "query")
@@ -183,9 +183,12 @@ pub async fn run_web_search(
         .filter(|part| !part.is_empty())
         .collect::<HashSet<_>>();
 
-    if image_results.len() < 12 && !category_set.contains("images") {
+    // Pictures are asked for besides only when the search found something: a
+    // search that found nothing asks again of the same engines, which then
+    // refused more (web-search-unavailable-2026-12-01.md).
+    if !results.is_empty() && image_results.len() < 12 && !category_set.contains("images") {
         let images = match way {
-            SearchWay::Searxng => searxng_search_payload(state, query, "images", &language, page, &time_range, safesearch).await,
+            SearchWay::Searxng => searxng_search_payload(state, query, "images", &language, page, &time_range, safesearch).await.map_err(ToolError::from),
             SearchWay::Router(router) => router_search_payload(router, query, &["images".to_string()], &language, &time_range, 12).await,
         };
         if let Ok(image_payload) = images {
@@ -362,7 +365,7 @@ pub fn router_categories(asked: &str) -> Vec<String> {
 /// AI-Router answers the results, SearXNG's answers, infoboxes and suggestions
 /// (ai-router-web-search-w9-2026-11-08.md); its corrections and the engines that
 /// did not answer are not there, and the summary says none.
-pub async fn router_search_payload(router: &dyn RouterSearch, query: &str, categories: &[String], language: &str, time_range: &str, count: usize) -> Result<Value, String> {
+pub async fn router_search_payload(router: &dyn RouterSearch, query: &str, categories: &[String], language: &str, time_range: &str, count: usize) -> Result<Value, ToolError> {
     // The words as they were written (AI-Router takes 512 characters, and no control characters).
     let words: String = normalize_whitespace(&query.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>()).chars().take(512).collect();
     let request = SearchRequest {
@@ -374,7 +377,7 @@ pub async fn router_search_payload(router: &dyn RouterSearch, query: &str, categ
         ..SearchRequest::default()
     };
     // AI-Router's code alone, when it is one: neither its message nor an address reaches the model.
-    let answer = router.search(&request).await.map_err(|code| format!("web search failed: AI-Router answered {}", plain_code(&code).unwrap_or("an error")))?;
+    let answer = router.search(&request).await.map_err(|code| router_search_failure(plain_code(&code).unwrap_or("an error")))?;
     let results: Vec<Value> = answer
         .results
         .into_iter()
@@ -393,6 +396,25 @@ pub async fn router_search_payload(router: &dyn RouterSearch, query: &str, categ
     let answers: Vec<Value> = answer.answers.into_iter().map(|said| json!({"answer": said.text, "url": said.url})).collect();
     let infoboxes: Vec<Value> = answer.infoboxes.into_iter().map(|infobox| json!({"infobox": infobox.title, "content": infobox.content, "id": infobox.url})).collect();
     Ok(json!({"results": results, "answers": answers, "infoboxes": infoboxes, "suggestions": answer.suggestions}))
+}
+
+/// What the model is told of AI-Router's refusal of a search. `unavailable`
+/// (its search engines found nothing while some did not answer, or SearXNG is
+/// down) and `rate_limited` are met again by a search right after, whatever its
+/// words: the model searched again within a second, in other words, and each try
+/// kept the engines refused (web-search-unavailable-2026-12-01.md). They are
+/// final and say so; another code may be the call's own.
+fn router_search_failure(code: &str) -> ToolError {
+    let message = format!("web search failed: AI-Router answered {code}");
+    match code {
+        "unavailable" => ToolError::final_error(format!(
+            "{message}. The search engines are not answering for now; another search right away, in these or other words, meets the same. Answer from what you already have, and tell the user the web search is unavailable at the moment."
+        )),
+        "rate_limited" => ToolError::final_error(format!(
+            "{message}. The searches allowed for now are used up; another search right away, in these or other words, meets the same. Answer from what you already have, and tell the user the web search is unavailable at the moment."
+        )),
+        _ => ToolError::from(message),
+    }
 }
 
 /// How many thumbnails are fetched at once, the most one may weigh, how long
@@ -1153,6 +1175,27 @@ mod tests {
         through_switched(router, says, true)
     }
 
+    /// AI-Router's `unavailable` and `rate_limited` are final, and say that other
+    /// words meet the same; another code stays retryable. A search that found
+    /// nothing asks for no pictures besides (web-search-unavailable-2026-12-01.md).
+    #[tokio::test]
+    async fn an_outage_of_the_search_is_final_and_nothing_found_asks_no_more() {
+        for code in ["unavailable", "rate_limited"] {
+            let refused = Arc::new(FakeSearch { refusal: Some(code), ..FakeSearch::default() });
+            let error = run_web_search(&through(refused.clone(), Some(true)), &json!({"query": "双葉湊音 紡乃世詞音"}), "c1", 0, None).await.unwrap_err();
+            assert_eq!(error.kind, Failure::Final, "{code}");
+            assert!(error.message.starts_with(&format!("web search failed: AI-Router answered {code}. ")) && error.message.contains("other words") && error.message.contains("tell the user"), "{}", error.message);
+            assert_eq!(refused.asked.lock().unwrap().len(), 1, "{code}: no picture search after it");
+        }
+        let error = run_web_search(&through(Arc::new(FakeSearch { refusal: Some("invalid_query"), ..FakeSearch::default() }), Some(true)), &json!({"query": "q"}), "c1", 0, None).await.unwrap_err();
+        assert_eq!(error.kind, Failure::Retryable);
+
+        let empty = Arc::new(FakeSearch { answer: Some(SearchAnswer::default()), ..FakeSearch::default() });
+        let result = run_web_search(&through(empty.clone(), Some(true)), &json!({"query": "q"}), "c1", 0, None).await.unwrap();
+        assert!(result.content.contains("No results found"), "{}", result.content);
+        assert_eq!(empty.asked.lock().unwrap().len(), 1, "nothing found: no picture search besides");
+    }
+
     /// Without a SearXNG of the machine's, the search goes through AI-Router when
     /// AI-Router says the turn's token may use it: the model's words as one line,
     /// the count, the categories one name each, the time; the page and the
@@ -1170,19 +1213,19 @@ mod tests {
         assert_eq!(asked[0], SearchRequest { query: "灯台 の歴史".into(), count: Some(2), categories: vec!["general".into(), "images".into()], time_range: Some("day".into()), ..SearchRequest::default() });
         assert_eq!(result.raw.unwrap()["images"][0]["thumbnail_url"], "https://example.com/t.jpg");
 
-        let refused = Arc::new(FakeSearch { refusal: Some("rate_limited"), ..FakeSearch::default() });
+        let refused = Arc::new(FakeSearch { refusal: Some("not_a_category"), ..FakeSearch::default() });
         let error = run_web_search(&through(refused, Some(true)), &json!({"query": "q"}), "c1", 0, None).await.unwrap_err();
-        assert_eq!(error, "web search failed: AI-Router answered rate_limited");
+        assert_eq!(error, ToolError::from("web search failed: AI-Router answered not_a_category"));
 
         for says in [None, Some(false)] {
             let state = through(Arc::new(FakeSearch::default()), says);
-            assert_eq!(run_web_search(&state, &json!({"query": "q"}), "c1", 0, None).await.unwrap_err(), "web search is turned off");
+            assert_eq!(run_web_search(&state, &json!({"query": "q"}), "c1", 0, None).await.unwrap_err().message, "web search is turned off");
             let settings = TurnSettings::default();
             assert!(Tool::WebSearch.refusal(&Offer::new(&settings, state.liveness.as_ref(), &[])).is_some(), "{says:?}: not offered");
         }
         // The operator's switch off: no search, though AI-Router would.
         let switched_off = through_switched(Arc::new(FakeSearch::default()), Some(true), false);
-        assert_eq!(run_web_search(&switched_off, &json!({"query": "q"}), "c1", 0, None).await.unwrap_err(), "web search is turned off");
+        assert_eq!(run_web_search(&switched_off, &json!({"query": "q"}), "c1", 0, None).await.unwrap_err().message, "web search is turned off");
         let settings = TurnSettings::default();
         assert!(Tool::WebSearch.refusal(&Offer::new(&settings, switched_off.liveness.as_ref(), &[])).is_some(), "switched off: not offered");
         let offer = Offer::new(&settings, state.liveness.as_ref(), &[]);

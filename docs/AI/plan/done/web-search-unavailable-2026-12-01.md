@@ -1,10 +1,10 @@
 # web_search の unavailable: チャットの側の直し方の候補 (2026-12-01)
 
-調査は [web-search-unavailable-2026-12-01.md](../../research/open/web-search-unavailable-2026-12-01.md)。
+調査は [web-search-unavailable-2026-12-01.md](../../research/done/web-search-unavailable-2026-12-01.md)。
 元の原因 (SearXNG のエンジンが止められる) の直し方は AI-Router のリポジトリの `web-search-engines-blocked-2026-12-01.md` (plan) にあり、
 そちらが本筋。ここの段は、止められたときにチャットが事態を悪くしないためのもの。
 
-**どれを採るかは利用者が決める。** 決まるまで着手しない。
+12-01 に利用者の指示 (「両方修正して最新版にしておいて」) で W1・W2 を入れた。W3 は行わない。入れたものは [web-search-unavailable-2026-12-01.md](../../prs/web-search-unavailable-2026-12-01.md) (prs)。
 
 | 段 | 何をするか | 代償 |
 | --- | --- | --- |
@@ -16,4 +16,6 @@
 
 | 段 | 状態 |
 | --- | --- |
-| W1〜W3 のどれを採るか利用者が決める | 未 |
+| W1 | ✅ `unavailable`・`rate_limited` は `Failure::Final` にし、「言い換えてもすぐは同じ。手元の情報で答え、ウェブ検索が今使えないと利用者に伝える」と書く。`Retry-After` の秒は伝えない (モデルには待つ手段が無く、言っても繰り返しは減らない) |
+| W2 | ✅ 1 回目の検索が何も見つけなかったときは、画像の検索をしない |
+| W3 | 行わない。AI-Router は E4 (止められたことを別のコードで言う) を行わないと決めた (AI-Router の `web-search-engines-blocked-2026-12-01.md` の plan) |

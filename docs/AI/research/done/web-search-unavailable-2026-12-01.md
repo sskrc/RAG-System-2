@@ -2,7 +2,7 @@
 
 利用者の指摘: 「WebSearch ツールでスペース区切りで検索するとエラーになる」。
 原因の大部分は AI-Router の側で、調査は AI-Router のリポジトリの `web-search-engines-blocked-2026-12-01.md` (research) にある。
-ここにはチャット (RAG-System) の側で分かったことを書く。直し方は [web-search-unavailable-2026-12-01.md](../../plan/open/web-search-unavailable-2026-12-01.md) (方針)。
+ここにはチャット (RAG-System) の側で分かったことを書く。直し方は [web-search-unavailable-2026-12-01.md](../../plan/done/web-search-unavailable-2026-12-01.md) (方針)。
 
 ## 1. 結論
 
