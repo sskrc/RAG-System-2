@@ -135,3 +135,64 @@ plan の S8 の行の 6 つの長い関数を、段落ごとに名前のある�
 - `cargo test -p rag-core --lib`: 330 件が通る (分ける前と同じ数。`music_score::parse::tests` の 3 つの公式の例・タイ・拍子の
   変わり目・読めないものを全部問題にする試験ほかを含む)。
 - `cargo test -p fs --lib` (fs は rag-core を使う): 1,643 件が通り、落ちたものは無い (1 件は前からの ignore)。
+
+## 3. `common/thumbnail_maker.rs` の `render_upright` (plan の `generate_thumbnail_data`)
+
+plan の `generate_thumbnail_data` (279 行) は、11-24 のサムネイルの正方形化 (`efccd41b`) で中身が `render_upright` に移り、
+いまの `generate_*` の 3 つ (`generate_thumbnails`・`generate_square_thumbnail`・`generate_whole_thumbnail_data`) は
+`spawn_blocking` で `render_upright` を呼ぶだけの数行になっている。分けたのは、その長い中身の `render_upright` (269 行)。
+72 行になった。ファイルの種類ごとに、サムネイルの元の絵 (または PNG のバイト) を作る関数。
+
+| 段の関数 | 行 | 元の段落 |
+| --- | --- | --- |
+| `make_3d_placeholder` | 68 | 3D の形式の代わりの絵 (グラデーションに立方体の線)。元は関数の頭の同じ名前のクロージャ |
+| `program_icon` | 14 | Windows のプログラムのアイコン (`Thumb::Icon`) |
+| `video_frame_png` | 14 | 録画のポスターの 1 コマ、無ければ音声だけの入れ物のカバーアート |
+| `cover_art_png` | 13 | 音声のカバーアート |
+| `ani_frame_png` | 14 | アニメーションカーソル (ANI) の 1 コマを PNG に |
+| `heic_png` | 13 | HEIC の主画像 |
+| `jxr_png` | 13 | JPEG XR の主画像 |
+| `svg_png` | 10 | SVG を描く |
+| `imagemagick_png` | 53 | ImageMagick で PNG に (読めないとき `apng`・`avif` は ffmpeg で) |
+| `upright_raster` | 24 | バイトを絵にし、向きの印 (Orientation) を当てる |
+
+呼ぶ側に残したもの: 種類の判定 (`ext_info_at`・`thumb`)、形式の旗 (`is_video` ほか 16 個の `let`)、`raw_data` の `if`/`else if` の
+並び、その中の 3 行以下の腕 3 つ (`icns`・3D の `return make_3d_placeholder()`・利用者の絵の `decode_user_picture`)。
+旗の `let` は `imagemagick_png` に渡すもの (`is_xbm`・`is_xpm`・`is_xcf`・`needs_first_frame`・`needs_ffmpeg_image_fallback`) も
+含めて元の位置のまま残し、引数で渡した (段の中へ移すと文の順が変わるため)。`imagemagick_png` の引数は 7 個で、clippy の
+`too_many_arguments` (8 個から) に当たらない。
+
+`return` の行き先:
+
+- 腕の中の `return None` と `?` は、バイトを作る段 (`Option<Vec<u8>>` を返す) の中でそのまま `None` を返し、呼ぶ側の腕が
+  `段(…)?` で `render_upright` の `None` にする。前は腕から直に `render_upright` を抜けていた。返す値は同じ。
+- 腕の値 (`frame`・`output.stdout`・`buf.into_inner()`・`bytes`・`png`・`fallback.stdout`) は、段の最後で `Some(…)` に包んだ。
+- アイコンの腕の `return Some(Raster { … })` は `program_icon` の最後の値にし、呼ぶ側が `return program_icon(&read_path_buf);`。
+- 段の最後の位置に来た `return None;` 4 つ (`heic_png`・`jxr_png`・`svg_png` の `Err` の腕、`imagemagick_png` の最後の `else`) は
+  `None` にした (clippy の `needless_return`)。
+- `video_frame_png` の代わりの道は、元の `….map(|o| o.stdout)?` を `….map(|o| o.stdout)` にした。`Some(x?)` は clippy の
+  `needless_question_mark` に当たり、どちらも同じ `Option` になる。
+
+ほかの移動でない差 (ロジックの文の増減は無い):
+
+- 段の関数の宣言・引数・戻りの型・`}`、呼ぶ行。
+- `make_3d_placeholder` はクロージャ (`let make_3d_placeholder = || -> Option<Raster> { … };`) から同じ名前の私的な `fn` にした。
+  何も捕まえていないクロージャで、呼ぶのは 3D の腕の 1 か所だけ。中の線を引くクロージャ `line` (`size` を捕まえる) はそのまま。
+- `use image::{Rgba, RgbaImage};` は `make_3d_placeholder` へ、`use image::ImageFormat;` は `ani_frame_png` へ移した (使う場所)。
+- 受け取りを `&Path`・`&str`・`&[u8]` にしたための `&` の外し: `&read_path_buf` → `read_path_buf` (段の中の 12 か所)、
+  `&ext_string` → `ext_string` (4 か所)、`&raw_data` → `raw_data` (2 か所)。
+- 元の `render_upright` の中身は字下げが 8 だった (`spawn_blocking` のクロージャの中にあったころの名残)。残した部分も段の関数も 4 にした。
+
+番人: `render_upright` の名前や中身を読む走査は無い。外から呼ばれるのは `generate_*` の 3 つで、名前も型も変えていない。
+段の関数の名前 10 個は、クレートのほかのどこにも無い (`make_3d_placeholder` はこのファイルの元のクロージャの名前だけ)。
+ffmpeg と ImageMagick を起こす道 (`run_thumbnail_ffmpeg`・`run_thumbnail_imagemagick`) と補助 (`parse_helper`) の呼び出しは
+同じファイルの中で、数も変わらない (プログラムを起こす新しい呼び出しは無い)。環境変数を読む `configured_thumbnail_ffmpeg_hwaccel` は
+触っていない。このファイルに `println!`・`eprintln!` は無い。
+
+確かめたこと:
+
+- 名前: 元の名前は全部残り、増えたのは段の関数 10 個だけ (`make_3d_placeholder` は元はクロージャの `let` で、名前の集合には
+  入っていなかった)。関数の外の行は元と同じ。
+- clippy: 0 件。
+- `cargo test -p fs --lib`: 1,643 件が通り、落ちたものは無い (1 件は前からの ignore)。このファイルの `video_poster_tests`、
+  `generate_whole_thumbnail_data` を呼ぶ `common::thumbnail` と `common::converter_media_tests` の試験 (録画・PPM・巨大な PNG ほか) を含む。

@@ -400,273 +400,335 @@ pub async fn generate_whole_thumbnail_data(read_path: &std::path::Path, ext: &st
 
 /// The upright picture a file's thumbnails are made of.
 fn render_upright(read_path_buf: std::path::PathBuf, ext_string: String) -> Option<Raster> {
-        use image::ImageFormat;
-        use image::{Rgba, RgbaImage};
+    use crate::common::media_types::Thumb;
+    let thumb = crate::common::media_types::ext_info_at(&ext_string, &read_path_buf)?.thumb()?;
+    if thumb == Thumb::Icon {
+        return program_icon(&read_path_buf);
+    }
 
-        let make_3d_placeholder = || -> Option<Raster> {
-            let size = 256u32;
-            let mut img = RgbaImage::new(size, size);
+    let is_video = thumb == Thumb::Frame;
+    let is_audio = thumb == Thumb::CoverArt;
+    let is_3d = thumb == Thumb::Placeholder;
+    let needs_imagemagick = thumb == Thumb::ImageMagick;
+    let needs_ffmpeg_image_fallback = matches!(ext_string.as_str(), "apng" | "avif");
+    let is_heic = matches!(ext_string.as_str(), "heic" | "heif");
+    let is_jxr = ext_string == "jxr";
+    let needs_first_frame = matches!(
+        ext_string.as_str(),
+        "apng"
+            | "arw"
+            | "avif"
+            | "cr2"
+            | "cr3"
+            | "dng"
+            | "j2c"
+            | "j2k"
+            | "jp2"
+            | "jpc"
+            | "jxl"
+            | "nef"
+            | "orf"
+            | "psb"
+            | "psd"
+            | "raf"
+            | "rw2"
+    );
+    let is_xbm = ext_string == "xbm";
+    let is_xpm = ext_string == "xpm";
+    let is_xcf = ext_string == "xcf";
+    let is_svg = ext_string == "svg";
+    let is_icns = ext_string == "icns";
+    let is_ani = ext_string == "ani";
 
-            // Background gradient
-            for y in 0..size {
-                for x in 0..size {
-                    let t = y as f32 / (size - 1) as f32;
-                    let r = (16.0 + 24.0 * t) as u8;
-                    let g = (20.0 + 36.0 * t) as u8;
-                    let b = (34.0 + 72.0 * t) as u8;
-                    img.put_pixel(x, y, Rgba([r, g, b, 255]));
+    let raw_data = if is_video {
+        video_frame_png(&read_path_buf)?
+    } else if is_audio {
+        cover_art_png(&read_path_buf)?
+    } else if is_ani {
+        ani_frame_png(&read_path_buf)?
+    } else if is_icns {
+        // The icns crate reads it in the parser helper, which sends the
+        // largest icon as the PNG the crate wrote.
+        let png = crate::common::parse_helper::icns_png(&read_path_buf).ok()?;
+        return Some(Raster { image: crate::common::thumbnail::decode_image(&png).ok()?, lossless: true });
+    } else if is_heic {
+        heic_png(&read_path_buf)?
+    } else if is_jxr {
+        jxr_png(&read_path_buf)?
+    } else if is_svg {
+        svg_png(&read_path_buf)?
+    } else if needs_imagemagick {
+        imagemagick_png(&read_path_buf, &ext_string, needs_first_frame, needs_ffmpeg_image_fallback, is_xbm, is_xpm, is_xcf)?
+    } else if is_3d {
+        // 3D formats do not have a generic decoder here; provide a deterministic placeholder.
+        return make_3d_placeholder();
+    } else {
+        // The user's own picture: decoded in the parser helper, which
+        // holds it only if it is small enough to hold (SR-31).
+        let img = decode_user_picture(&read_path_buf, &ext_string)?;
+        return Some(Raster { image: img, lossless: false });
+    };
+
+    upright_raster(&read_path_buf, &ext_string, &raw_data, needs_imagemagick)
+}
+
+/// The picture of a 3D model: no generic decoder reads one here, so a
+/// deterministic placeholder (a cube's wireframe on a gradient).
+fn make_3d_placeholder() -> Option<Raster> {
+    use image::{Rgba, RgbaImage};
+
+    let size = 256u32;
+    let mut img = RgbaImage::new(size, size);
+
+    // Background gradient
+    for y in 0..size {
+        for x in 0..size {
+            let t = y as f32 / (size - 1) as f32;
+            let r = (16.0 + 24.0 * t) as u8;
+            let g = (20.0 + 36.0 * t) as u8;
+            let b = (34.0 + 72.0 * t) as u8;
+            img.put_pixel(x, y, Rgba([r, g, b, 255]));
+        }
+    }
+
+    // Draw a simple "cube-like" wireframe icon
+    let line =
+        |img: &mut RgbaImage, mut x0: i32, mut y0: i32, x1: i32, y1: i32, c: Rgba<u8>| {
+            let dx = (x1 - x0).abs();
+            let sx = if x0 < x1 { 1 } else { -1 };
+            let dy = -(y1 - y0).abs();
+            let sy = if y0 < y1 { 1 } else { -1 };
+            let mut err = dx + dy;
+            loop {
+                if x0 >= 0 && y0 >= 0 && (x0 as u32) < size && (y0 as u32) < size {
+                    img.put_pixel(x0 as u32, y0 as u32, c);
+                }
+                if x0 == x1 && y0 == y1 {
+                    break;
+                }
+                let e2 = 2 * err;
+                if e2 >= dy {
+                    err += dy;
+                    x0 += sx;
+                }
+                if e2 <= dx {
+                    err += dx;
+                    y0 += sy;
                 }
             }
-
-            // Draw a simple "cube-like" wireframe icon
-            let line =
-                |img: &mut RgbaImage, mut x0: i32, mut y0: i32, x1: i32, y1: i32, c: Rgba<u8>| {
-                    let dx = (x1 - x0).abs();
-                    let sx = if x0 < x1 { 1 } else { -1 };
-                    let dy = -(y1 - y0).abs();
-                    let sy = if y0 < y1 { 1 } else { -1 };
-                    let mut err = dx + dy;
-                    loop {
-                        if x0 >= 0 && y0 >= 0 && (x0 as u32) < size && (y0 as u32) < size {
-                            img.put_pixel(x0 as u32, y0 as u32, c);
-                        }
-                        if x0 == x1 && y0 == y1 {
-                            break;
-                        }
-                        let e2 = 2 * err;
-                        if e2 >= dy {
-                            err += dy;
-                            x0 += sx;
-                        }
-                        if e2 <= dx {
-                            err += dx;
-                            y0 += sy;
-                        }
-                    }
-                };
-
-            let c1 = Rgba([156, 163, 175, 255]);
-            let c2 = Rgba([99, 102, 241, 255]);
-            let (x, y, w, h) = (72i32, 84i32, 88i32, 72i32);
-            let ox = 24i32;
-            let oy = -20i32;
-
-            // front
-            line(&mut img, x, y, x + w, y, c1);
-            line(&mut img, x + w, y, x + w, y + h, c1);
-            line(&mut img, x + w, y + h, x, y + h, c1);
-            line(&mut img, x, y + h, x, y, c1);
-            // back
-            line(&mut img, x + ox, y + oy, x + w + ox, y + oy, c2);
-            line(&mut img, x + w + ox, y + oy, x + w + ox, y + h + oy, c2);
-            line(&mut img, x + w + ox, y + h + oy, x + ox, y + h + oy, c2);
-            line(&mut img, x + ox, y + h + oy, x + ox, y + oy, c2);
-            // connectors
-            line(&mut img, x, y, x + ox, y + oy, c2);
-            line(&mut img, x + w, y, x + w + ox, y + oy, c2);
-            line(&mut img, x + w, y + h, x + w + ox, y + h + oy, c2);
-            line(&mut img, x, y + h, x + ox, y + h + oy, c2);
-
-            Some(Raster { image: image::DynamicImage::ImageRgba8(img), lossless: true })
         };
 
-        use crate::common::media_types::Thumb;
-        let thumb = crate::common::media_types::ext_info_at(&ext_string, &read_path_buf)?.thumb()?;
-        if thumb == Thumb::Icon {
-            // Windows executables: render the embedded application icon
-            // (icon index 0) with its transparency preserved. No icon group
-            // means no thumbnail, and the client falls back to the generic icon.
-            // Read in the parser helper, which reduces it to 256 a side.
-            let icon = match crate::common::parse_helper::pe_icon(&read_path_buf, 256) {
-                Ok(icon) => icon.image,
-                Err(error) => {
-                    tracing::debug!(%error, "thumbnail: no icon of this program");
-                    return None;
-                }
-            };
-            return Some(Raster { image: icon, lossless: true });
+    let c1 = Rgba([156, 163, 175, 255]);
+    let c2 = Rgba([99, 102, 241, 255]);
+    let (x, y, w, h) = (72i32, 84i32, 88i32, 72i32);
+    let ox = 24i32;
+    let oy = -20i32;
+
+    // front
+    line(&mut img, x, y, x + w, y, c1);
+    line(&mut img, x + w, y, x + w, y + h, c1);
+    line(&mut img, x + w, y + h, x, y + h, c1);
+    line(&mut img, x, y + h, x, y, c1);
+    // back
+    line(&mut img, x + ox, y + oy, x + w + ox, y + oy, c2);
+    line(&mut img, x + w + ox, y + oy, x + w + ox, y + h + oy, c2);
+    line(&mut img, x + w + ox, y + h + oy, x + ox, y + h + oy, c2);
+    line(&mut img, x + ox, y + h + oy, x + ox, y + oy, c2);
+    // connectors
+    line(&mut img, x, y, x + ox, y + oy, c2);
+    line(&mut img, x + w, y, x + w + ox, y + oy, c2);
+    line(&mut img, x + w, y + h, x + w + ox, y + h + oy, c2);
+    line(&mut img, x, y + h, x + ox, y + h + oy, c2);
+
+    Some(Raster { image: image::DynamicImage::ImageRgba8(img), lossless: true })
+}
+
+/// A Windows program's picture: its application icon.
+fn program_icon(read_path_buf: &std::path::Path) -> Option<Raster> {
+    // Windows executables: render the embedded application icon
+    // (icon index 0) with its transparency preserved. No icon group
+    // means no thumbnail, and the client falls back to the generic icon.
+    // Read in the parser helper, which reduces it to 256 a side.
+    let icon = match crate::common::parse_helper::pe_icon(read_path_buf, 256) {
+        Ok(icon) => icon.image,
+        Err(error) => {
+            tracing::debug!(%error, "thumbnail: no icon of this program");
+            return None;
         }
+    };
+    Some(Raster { image: icon, lossless: true })
+}
 
-        let is_video = thumb == Thumb::Frame;
-        let is_audio = thumb == Thumb::CoverArt;
-        let is_3d = thumb == Thumb::Placeholder;
-        let needs_imagemagick = thumb == Thumb::ImageMagick;
-        let needs_ffmpeg_image_fallback = matches!(ext_string.as_str(), "apng" | "avif");
-        let is_heic = matches!(ext_string.as_str(), "heic" | "heif");
-        let is_jxr = ext_string == "jxr";
-        let needs_first_frame = matches!(
-            ext_string.as_str(),
-            "apng"
-                | "arw"
-                | "avif"
-                | "cr2"
-                | "cr3"
-                | "dng"
-                | "j2c"
-                | "j2k"
-                | "jp2"
-                | "jpc"
-                | "jxl"
-                | "nef"
-                | "orf"
-                | "psb"
-                | "psd"
-                | "raf"
-                | "rw2"
-        );
-        let is_xbm = ext_string == "xbm";
-        let is_xpm = ext_string == "xpm";
-        let is_xcf = ext_string == "xcf";
-        let is_svg = ext_string == "svg";
-        let is_icns = ext_string == "icns";
-        let is_ani = ext_string == "ani";
+/// A video's poster frame, else the cover art of an audio-only container.
+fn video_frame_png(read_path_buf: &std::path::Path) -> Option<Vec<u8>> {
+    if let Some(frame) = video_poster_frame(read_path_buf) {
+        Some(frame)
+    } else {
+        // FALLBACK: Try to extract cover art (for audio-only containers)
+        run_thumbnail_ffmpeg(
+            &[],
+            read_path_buf,
+            &["-an", "-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
+        )
+        .filter(|o| o.status.success() && !o.stdout.is_empty())
+        .map(|o| o.stdout)
+    }
+}
 
-        let raw_data = if is_video {
-            if let Some(frame) = video_poster_frame(&read_path_buf) {
-                frame
-            } else {
-                // FALLBACK: Try to extract cover art (for audio-only containers)
-                run_thumbnail_ffmpeg(
-                    &[],
-                    &read_path_buf,
-                    &["-an", "-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
-                )
-                .filter(|o| o.status.success() && !o.stdout.is_empty())
-                .map(|o| o.stdout)?
-            }
-        } else if is_audio {
-            // Extract cover art using ffmpeg
-            let output = run_thumbnail_ffmpeg(
-                &[],
-                &read_path_buf,
-                &["-an", "-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
-            )?;
+/// An audio file's cover art. `None` when it has none.
+fn cover_art_png(read_path_buf: &std::path::Path) -> Option<Vec<u8>> {
+    // Extract cover art using ffmpeg
+    let output = run_thumbnail_ffmpeg(
+        &[],
+        read_path_buf,
+        &["-an", "-vframes", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
+    )?;
 
-            if !output.status.success() || output.stdout.is_empty() {
-                return None; // No cover art
-            }
-            output.stdout
-        } else if is_ani {
-            // ImageMagick has no ANI reader (ani-thumbnail-imagemagick-2026-10-23.md).
-            let frame = match crate::common::parse_helper::ani_frame(&read_path_buf) {
-                Ok(frame) => frame.image,
-                Err(error) => {
-                    tracing::debug!(path = %read_path_buf.display(), %error, "thumbnail: not an ANI this reads");
-                    return None;
-                }
-            };
-            let mut buf = std::io::Cursor::new(Vec::new());
-            frame.write_to(&mut buf, ImageFormat::Png).ok()?;
-            buf.into_inner()
-        } else if is_icns {
-            // The icns crate reads it in the parser helper, which sends the
-            // largest icon as the PNG the crate wrote.
-            let png = crate::common::parse_helper::icns_png(&read_path_buf).ok()?;
-            return Some(Raster { image: crate::common::thumbnail::decode_image(&png).ok()?, lossless: true });
-        } else if is_heic {
-            match crate::common::thumbnail::decode_heic_primary_png(&read_path_buf, Some(512)) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    tracing::warn!(
-                        path = %read_path_buf.display(),
-                        %error,
-                        "thumbnail: failed to decode the HEIC primary image"
-                    );
-                    return None;
-                }
-            }
-        } else if is_jxr {
-            match crate::common::thumbnail::decode_jxr_primary_png(&read_path_buf, Some(512)) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    tracing::warn!(
-                        path = %read_path_buf.display(),
-                        %error,
-                        "thumbnail: failed to decode the JXR primary image"
-                    );
-                    return None;
-                }
-            }
-        } else if is_svg {
-            // Not ImageMagick, which draws SVG through MVG (PA-154).
-            match crate::common::thumbnail::render_svg_png(&read_path_buf, 512) {
-                Ok(png) => png,
-                Err(error) => {
-                    tracing::debug!(%error, "thumbnail: SVG could not be drawn");
-                    return None;
-                }
-            }
-        } else if needs_imagemagick {
-            // Convert layered, RAW, vector, and browser-unfriendly image formats to PNG.
-            // The input names its coder: the file is read as what its name
-            // says, or not at all (PA-154).
-            if crate::common::imagemagick::coder_for_extension(&ext_string).is_none() {
-                tracing::debug!(ext = ext_string, "thumbnail: no ImageMagick coder reads this extension");
-                return None;
-            }
-            let mut args = Vec::new();
-            if is_xbm {
-                // XBM is 1-bit; flatten to white background for predictable thumbnails.
-                args.push("-background".to_string());
-                args.push("white".to_string());
-                args.push("-alpha".to_string());
-                args.push("remove".to_string());
-            } else if is_xcf || is_xpm {
-                // For XCF/XPM, flatten to ensure alpha/layers are merged deterministically.
-                args.push("-flatten".to_string());
-            }
-            args.push("-auto-orient".to_string());
-            args.push("-thumbnail".to_string());
-            args.push("512x512>".to_string());
+    if !output.status.success() || output.stdout.is_empty() {
+        return None; // No cover art
+    }
+    Some(output.stdout)
+}
 
-            let output = run_thumbnail_imagemagick(&read_path_buf, &ext_string, needs_first_frame, &args);
-            if let Some(output) =
-                output.filter(|output| output.status.success() && !output.stdout.is_empty())
-            {
-                output.stdout
-            } else if needs_ffmpeg_image_fallback {
-                let fallback = run_thumbnail_ffmpeg(
-                    &[],
-                    &read_path_buf,
-                    &["-map", "0:v:0", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
-                )?;
-
-                if !fallback.status.success() || fallback.stdout.is_empty() {
-                    tracing::debug!(ext = ext_string, "ImageMagick conversion failed");
-                    return None;
-                }
-                fallback.stdout
-            } else {
-                tracing::debug!(ext = ext_string, "ImageMagick conversion failed");
-                return None;
-            }
-        } else if is_3d {
-            // 3D formats do not have a generic decoder here; provide a deterministic placeholder.
-            return make_3d_placeholder();
-        } else {
-            // The user's own picture: decoded in the parser helper, which
-            // holds it only if it is small enough to hold (SR-31).
-            let img = decode_user_picture(&read_path_buf, &ext_string)?;
-            return Some(Raster { image: img, lossless: false });
-        };
-
-        let (mut img, baked_orientation) =
-            decode_thumbnail_image(&read_path_buf, &ext_string, &raw_data, needs_imagemagick)?;
-        if !baked_orientation {
-            // Direct decodes keep the source orientation metadata, so normalize it here.
-            // The bytes are already in memory: read the tag from them and only
-            // fall back to exiftool for formats this reader does not parse.
-            let orientation = crate::common::exif_orientation::read_orientation_from_bytes(&raw_data)
-                .unwrap_or_else(|| {
-                    if crate::common::media_types::is_exif_rotatable_extension(&ext_string) {
-                        crate::common::exif_orientation::read_orientation_numeric(&read_path_buf)
-                    } else {
-                        1
-                    }
-                });
-            img = crate::common::exif_orientation::apply_orientation(img, orientation);
+/// An animated cursor's first frame, as PNG.
+fn ani_frame_png(read_path_buf: &std::path::Path) -> Option<Vec<u8>> {
+    use image::ImageFormat;
+    // ImageMagick has no ANI reader (ani-thumbnail-imagemagick-2026-10-23.md).
+    let frame = match crate::common::parse_helper::ani_frame(read_path_buf) {
+        Ok(frame) => frame.image,
+        Err(error) => {
+            tracing::debug!(path = %read_path_buf.display(), %error, "thumbnail: not an ANI this reads");
+            return None;
         }
-        Some(Raster { image: img, lossless: false })
+    };
+    let mut buf = std::io::Cursor::new(Vec::new());
+    frame.write_to(&mut buf, ImageFormat::Png).ok()?;
+    Some(buf.into_inner())
+}
+
+/// A HEIC's primary image, as PNG.
+fn heic_png(read_path_buf: &std::path::Path) -> Option<Vec<u8>> {
+    match crate::common::thumbnail::decode_heic_primary_png(read_path_buf, Some(512)) {
+        Ok(bytes) => Some(bytes),
+        Err(error) => {
+            tracing::warn!(
+                path = %read_path_buf.display(),
+                %error,
+                "thumbnail: failed to decode the HEIC primary image"
+            );
+            None
+        }
+    }
+}
+
+/// A JPEG XR's primary image, as PNG.
+fn jxr_png(read_path_buf: &std::path::Path) -> Option<Vec<u8>> {
+    match crate::common::thumbnail::decode_jxr_primary_png(read_path_buf, Some(512)) {
+        Ok(bytes) => Some(bytes),
+        Err(error) => {
+            tracing::warn!(
+                path = %read_path_buf.display(),
+                %error,
+                "thumbnail: failed to decode the JXR primary image"
+            );
+            None
+        }
+    }
+}
+
+/// An SVG drawn to PNG.
+fn svg_png(read_path_buf: &std::path::Path) -> Option<Vec<u8>> {
+    // Not ImageMagick, which draws SVG through MVG (PA-154).
+    match crate::common::thumbnail::render_svg_png(read_path_buf, 512) {
+        Ok(png) => Some(png),
+        Err(error) => {
+            tracing::debug!(%error, "thumbnail: SVG could not be drawn");
+            None
+        }
+    }
+}
+
+/// A picture ImageMagick reads, as PNG; `apng` and `avif` fall back to
+/// ffmpeg when ImageMagick fails.
+fn imagemagick_png(
+    read_path_buf: &std::path::Path,
+    ext_string: &str,
+    needs_first_frame: bool,
+    needs_ffmpeg_image_fallback: bool,
+    is_xbm: bool,
+    is_xpm: bool,
+    is_xcf: bool,
+) -> Option<Vec<u8>> {
+    // Convert layered, RAW, vector, and browser-unfriendly image formats to PNG.
+    // The input names its coder: the file is read as what its name
+    // says, or not at all (PA-154).
+    if crate::common::imagemagick::coder_for_extension(ext_string).is_none() {
+        tracing::debug!(ext = ext_string, "thumbnail: no ImageMagick coder reads this extension");
+        return None;
+    }
+    let mut args = Vec::new();
+    if is_xbm {
+        // XBM is 1-bit; flatten to white background for predictable thumbnails.
+        args.push("-background".to_string());
+        args.push("white".to_string());
+        args.push("-alpha".to_string());
+        args.push("remove".to_string());
+    } else if is_xcf || is_xpm {
+        // For XCF/XPM, flatten to ensure alpha/layers are merged deterministically.
+        args.push("-flatten".to_string());
+    }
+    args.push("-auto-orient".to_string());
+    args.push("-thumbnail".to_string());
+    args.push("512x512>".to_string());
+
+    let output = run_thumbnail_imagemagick(read_path_buf, ext_string, needs_first_frame, &args);
+    if let Some(output) =
+        output.filter(|output| output.status.success() && !output.stdout.is_empty())
+    {
+        Some(output.stdout)
+    } else if needs_ffmpeg_image_fallback {
+        let fallback = run_thumbnail_ffmpeg(
+            &[],
+            read_path_buf,
+            &["-map", "0:v:0", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
+        )?;
+
+        if !fallback.status.success() || fallback.stdout.is_empty() {
+            tracing::debug!(ext = ext_string, "ImageMagick conversion failed");
+            return None;
+        }
+        Some(fallback.stdout)
+    } else {
+        tracing::debug!(ext = ext_string, "ImageMagick conversion failed");
+        None
+    }
+}
+
+/// The decoded bytes turned upright: the orientation tag applied unless the
+/// decoder already did.
+fn upright_raster(
+    read_path_buf: &std::path::Path,
+    ext_string: &str,
+    raw_data: &[u8],
+    needs_imagemagick: bool,
+) -> Option<Raster> {
+    let (mut img, baked_orientation) =
+        decode_thumbnail_image(read_path_buf, ext_string, raw_data, needs_imagemagick)?;
+    if !baked_orientation {
+        // Direct decodes keep the source orientation metadata, so normalize it here.
+        // The bytes are already in memory: read the tag from them and only
+        // fall back to exiftool for formats this reader does not parse.
+        let orientation = crate::common::exif_orientation::read_orientation_from_bytes(raw_data)
+            .unwrap_or_else(|| {
+                if crate::common::media_types::is_exif_rotatable_extension(ext_string) {
+                    crate::common::exif_orientation::read_orientation_numeric(read_path_buf)
+                } else {
+                    1
+                }
+            });
+        img = crate::common::exif_orientation::apply_orientation(img, orientation);
+    }
+    Some(Raster { image: img, lossless: false })
 }
 
 #[cfg(test)]
