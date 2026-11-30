@@ -261,51 +261,78 @@ pub(super) async fn finalize_units(
     units: Vec<IndexUnit>,
     stage: &str,
 ) -> bool {
+    if units.is_empty() {
+        skip_empty_file(ctx, qdrant, stage).await;
+        return true;
+    }
+
+    let mut units = units;
+    add_name_unit(ctx, &mut units);
+    let unit_types = unit_types_of(&units);
+    announce_embedding(ctx, &units, &unit_types).await;
+    let Some(embeddings) = embed_units(ctx, &units).await else {
+        return false;
+    };
+    let points = unit_points(ctx, &units, &embeddings);
+    if drop_if_file_was_deleted(ctx, qdrant).await {
+        return true;
+    }
+    if !upsert_unit_points(ctx, qdrant, &points).await {
+        return false;
+    }
+    if !write_unit_words(ctx, &units).await {
+        return false;
+    }
+    let final_summary = final_summary_of(&units);
+    report_completed(ctx, &units, &unit_types, &final_summary).await;
+    true
+}
+
+/// A file with no units: drop its old vectors and finish it as skipped. The
+/// caller returns `true` after this.
+async fn skip_empty_file(ctx: &IngestionContext<'_>, qdrant: &Qdrant, stage: &str) {
     let IngestionContext {
-        config,
         backend,
         task_id,
         file_uuid,
         filename,
         path,
-        owner_uid,
-        acl_principals,
         ..
     } = *ctx;
-    if units.is_empty() {
-        // Empty files (e.g. a freshly created blank .txt) legitimately
-        // produce no units: retrying cannot change that, and the next
-        // FileModified re-enqueues once content exists. Drop any stale
-        // vectors so a file that was emptied stops matching its old text.
-        if let Err(error) = qdrant.delete_file_points(file_uuid).await {
-            // The vectors stay until the reconcile's sweep (or the file's next
-            // index): say so rather than finish as if they were gone
-            // (github-issues-2-13-2026-11-24.md A12).
-            tracing::warn!(file_uuid = %file_uuid, error = %error, "RAG index: stale vectors could not be removed");
-        }
-        log_index_event(
-            backend,
-            "SKIPPED",
-            Some(file_uuid),
-            Some(filename),
-            Some(path),
-            Some(task_id),
-            Some(stage),
-            0,
-            Some("no indexable content (empty file); skipping index"),
-        )
-        .await;
-        backend
-            .push_summary_event(file_uuid, empty_file_completed_event(stage))
-            .await;
-        return true;
+    // Empty files (e.g. a freshly created blank .txt) legitimately
+    // produce no units: retrying cannot change that, and the next
+    // FileModified re-enqueues once content exists. Drop any stale
+    // vectors so a file that was emptied stops matching its old text.
+    if let Err(error) = qdrant.delete_file_points(file_uuid).await {
+        // The vectors stay until the reconcile's sweep (or the file's next
+        // index): say so rather than finish as if they were gone
+        // (github-issues-2-13-2026-11-24.md A12).
+        tracing::warn!(file_uuid = %file_uuid, error = %error, "RAG index: stale vectors could not be removed");
     }
+    log_index_event(
+        backend,
+        "SKIPPED",
+        Some(file_uuid),
+        Some(filename),
+        Some(path),
+        Some(task_id),
+        Some(stage),
+        0,
+        Some("no indexable content (empty file); skipping index"),
+    )
+    .await;
+    backend
+        .push_summary_event(file_uuid, empty_file_completed_event(stage))
+        .await;
+}
 
+/// Adds the unit that carries the file's name when the branch made none.
+fn add_name_unit(ctx: &IngestionContext<'_>, units: &mut Vec<IndexUnit>) {
+    let IngestionContext { filename, path, .. } = *ctx;
     // Exactly one unit carries the file's name, so a rename only has to
     // re-embed that one. The modality branches that start
     // from `build_path_only_unit` already have it; text and document files
     // do not, so add it here — the single place all four branches converge.
-    let mut units = units;
     if !units.iter().any(|unit| unit.unit_type == "metadata") {
         let modality = units
             .first()
@@ -313,12 +340,32 @@ pub(super) async fn finalize_units(
             .unwrap_or_else(|| "file".to_string());
         units.insert(0, build_path_only_unit(filename, Some(path), &modality));
     }
+}
 
+/// How many units of each type, for the `EMBED` and `COMPLETE` log lines.
+fn unit_types_of(units: &[IndexUnit]) -> std::collections::BTreeMap<String, usize> {
     let mut unit_types = std::collections::BTreeMap::<String, usize>::new();
-    for unit in &units {
+    for unit in units {
         *unit_types.entry(unit.unit_type.clone()).or_default() += 1;
     }
+    unit_types
+}
 
+/// Tells the sidebar the file is being embedded and logs `EMBED`.
+async fn announce_embedding(
+    ctx: &IngestionContext<'_>,
+    units: &[IndexUnit],
+    unit_types: &std::collections::BTreeMap<String, usize>,
+) {
+    let IngestionContext {
+        config,
+        backend,
+        task_id,
+        file_uuid,
+        filename,
+        path,
+        ..
+    } = *ctx;
     backend
         .push_summary_event(
             file_uuid,
@@ -346,7 +393,20 @@ pub(super) async fn finalize_units(
         )),
     )
     .await;
+}
 
+/// One embedding per unit. `None` when the file stops here (it waits for the
+/// router's room, or failed and was reported); the caller returns `false`.
+async fn embed_units(ctx: &IngestionContext<'_>, units: &[IndexUnit]) -> Option<Vec<Vec<f64>>> {
+    let IngestionContext {
+        config,
+        backend,
+        task_id,
+        file_uuid,
+        filename,
+        path,
+        ..
+    } = *ctx;
     let embedding_inputs = units
         .iter()
         .map(|unit| unit_embedding_text(unit, filename, Some(path)))
@@ -360,7 +420,7 @@ pub(super) async fn finalize_units(
         Err(error) if error.waits() => {
             ctx.waits_for_room.store(true, std::sync::atomic::Ordering::Relaxed);
             log_index_event(backend, "WAIT", Some(file_uuid), Some(filename), Some(path), Some(task_id), Some("embed"), 0, Some(&error.to_string())).await;
-            return false;
+            return None;
         }
         Err(error) => {
             let error = error.to_string();
@@ -386,7 +446,7 @@ pub(super) async fn finalize_units(
                     }),
                 )
                 .await;
-            return false;
+            return None;
         }
     };
 
@@ -418,9 +478,20 @@ pub(super) async fn finalize_units(
                 }),
             )
             .await;
-        return false;
+        return None;
     }
+    Some(embeddings)
+}
 
+/// The Qdrant points: each unit's vector under its payload.
+fn unit_points(ctx: &IngestionContext<'_>, units: &[IndexUnit], embeddings: &[Vec<f64>]) -> Vec<Value> {
+    let IngestionContext {
+        file_uuid,
+        filename,
+        owner_uid,
+        acl_principals,
+        ..
+    } = *ctx;
     let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
     let mut points = Vec::new();
     for (index, (unit, vector)) in units.iter().zip(embeddings.iter()).enumerate() {
@@ -439,7 +510,20 @@ pub(super) async fn finalize_units(
             "payload": payload,
         }));
     }
+    points
+}
 
+/// `true` when the file is gone: its vectors are dropped and the caller
+/// returns `true` without writing the points.
+async fn drop_if_file_was_deleted(ctx: &IngestionContext<'_>, qdrant: &Qdrant) -> bool {
+    let IngestionContext {
+        backend,
+        task_id,
+        file_uuid,
+        filename,
+        path,
+        ..
+    } = *ctx;
     // The file may have been deleted while the models were working on it;
     // re-check just before the vectors land so we never leave orphaned
     // points for a file that no longer exists.
@@ -464,7 +548,20 @@ pub(super) async fn finalize_units(
         .await;
         return true;
     }
+    false
+}
 
+/// Writes the points over the file's old ones. `false` when Qdrant refused
+/// (reported); the caller returns `false`.
+async fn upsert_unit_points(ctx: &IngestionContext<'_>, qdrant: &Qdrant, points: &[Value]) -> bool {
+    let IngestionContext {
+        backend,
+        task_id,
+        file_uuid,
+        filename,
+        path,
+        ..
+    } = *ctx;
     log_index_event(
         backend,
         "UPSERT",
@@ -484,7 +581,7 @@ pub(super) async fn finalize_units(
     // Upsert first and drop only what the new units no longer cover: deleting
     // everything first lost the file's vectors whenever the upsert failed
     // (PA-37).
-    if let Err(error) = qdrant.replace_file_points(file_uuid, &points).await {
+    if let Err(error) = qdrant.replace_file_points(file_uuid, points).await {
         log_index_event(
             backend,
             "ERROR",
@@ -526,14 +623,32 @@ pub(super) async fn finalize_units(
         )),
     )
     .await;
+    true
+}
 
+/// Writes the units' words. `false` when that failed (reported); the caller
+/// returns `false`.
+async fn write_unit_words(ctx: &IngestionContext<'_>, units: &[IndexUnit]) -> bool {
+    let IngestionContext {
+        backend,
+        task_id,
+        file_uuid,
+        filename,
+        path,
+        ..
+    } = *ctx;
     // The words of the units, for the search that does not need the router.
-    if let Err(error) = write_lexical(backend, file_uuid, &units).await {
+    if let Err(error) = write_lexical(backend, file_uuid, units).await {
         log_index_event(backend, "ERROR", Some(file_uuid), Some(filename), Some(path), Some(task_id), Some("lexical"), 1, Some(&error)).await;
         backend.push_summary_event(file_uuid, json!({ "status": "error", "stage": "lexical", "message": error })).await;
         return false;
     }
+    true
+}
 
+/// The file's summary: the units' summaries joined, else the start of the
+/// first unit's text, else `Indexed.`.
+fn final_summary_of(units: &[IndexUnit]) -> String {
     let mut final_summary = units
         .iter()
         .filter(|unit| !unit.summary.trim().is_empty())
@@ -549,7 +664,24 @@ pub(super) async fn finalize_units(
     if final_summary.trim().is_empty() {
         final_summary = "Indexed.".to_string();
     }
+    final_summary
+}
 
+/// Tells the sidebar the file is indexed and logs `COMPLETE`.
+async fn report_completed(
+    ctx: &IngestionContext<'_>,
+    units: &[IndexUnit],
+    unit_types: &std::collections::BTreeMap<String, usize>,
+    final_summary: &str,
+) {
+    let IngestionContext {
+        backend,
+        task_id,
+        file_uuid,
+        filename,
+        path,
+        ..
+    } = *ctx;
     // Trimmed for the event: it is every unit's summary joined, which for a
     // file at the chunk limit is about a megabyte, cloned to every receiver
     // of the event bus. The only reader, the sidebar, uses the status and
@@ -559,7 +691,7 @@ pub(super) async fn finalize_units(
             file_uuid,
             json!({
                 "status": "completed",
-                "summary": trim_for_payload(&final_summary, 1000),
+                "summary": trim_for_payload(final_summary, 1000),
                 "units": units.len(),
             }),
         )
@@ -581,7 +713,6 @@ pub(super) async fn finalize_units(
         )),
     )
     .await;
-    true
 }
 
 /// The values every modality branch of [`process_ingestion`] reads.
