@@ -1,7 +1,10 @@
 /**
  * Minimal SVG sanitizer for markup produced by third-party renderers
  * (gerber-to-svg, etc.) that we inject into the app document via
- * dangerouslySetInnerHTML. The generated markup is expected to be pure
+ * dangerouslySetInnerHTML. The one copy: both Markdown image policies (the
+ * file viewer's and the chat's) read `cssFetchesOutside` from here (a second
+ * copy under `chat/ui/` differed only in its comments:
+ * svg-sanitize-one-copy-2026-11-30.md). The generated markup is expected to be pure
  * geometry; anything that could execute or load foreign content is removed:
  * script / foreignObject / iframe-like elements, event handler attributes,
  * and every URL that is not a reference inside the document.

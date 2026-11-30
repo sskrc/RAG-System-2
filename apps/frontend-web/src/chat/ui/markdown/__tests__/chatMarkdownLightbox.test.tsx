@@ -6,7 +6,7 @@ import ChatMarkdown from '../ChatMarkdown';
 import { WithWords } from './withWords';
 
 // A diagram or a picture of an answer opens in the chat's own lightbox, on the chat's layer. What the lightbox is
-// handed is what the page already shows: the frame's answer after it was cleaned. (`ui/svgSanitize.ts`, which is for
+// handed is what the page already shows: the frame's answer after it was cleaned. (`utils/svgSanitize.ts`, which is for
 // geometry, would take the diagram's `<style>` and the HTML of its labels: the diagram's own cleaner is `mermaidSvg.ts`.)
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

@@ -1,4 +1,4 @@
-import { cssFetchesOutside } from '../svgSanitize';
+import { cssFetchesOutside } from '../../../utils/svgSanitize';
 
 /**
  * Which images a rendered document may load by itself.

@@ -19,7 +19,7 @@ import './MediaLightbox.skin.css';
 
 /**
  * What it shows. **An `svg`'s `markup` is put into the page as it is** (`dangerouslySetInnerHTML`): this part does not clean it. A caller
- * hands over markup that is already safe to draw (the Markdown's, which `ui/svgSanitize.ts` has been through; a chart drawn under mermaid's
+ * hands over markup that is already safe to draw (the Markdown's, which `utils/svgSanitize.ts` has been through; a chart drawn under mermaid's
  * `securityLevel: 'strict'`), never a string it has not made safe. An image is a `src` the browser loads and draws.
  */
 export type LightboxMedia =
