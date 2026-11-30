@@ -102,14 +102,13 @@ describe('browserScreens', () => {
 });
 
 describe('BrowserScreenCard & BrowserPanel', () => {
-    it('renders inline browser screen card with URL, title, and screenshot', async () => {
+    it('renders the line a browser call leaves, with its URL and title, and no screenshot', async () => {
         await act(async () => draw(
             <BrowserScreenCard screen={{ url: 'https://example.com', title: 'Example Page', screenshot_id: 'file_1' }} />,
         ));
         expect(host.textContent).toContain('Example Page');
         expect(host.textContent).toContain('https://example.com');
-        const img = host.querySelector('img');
-        expect(img?.getAttribute('src')).toBe('/api/app/chat/attachments/file_1');
+        expect(host.querySelector('img')).toBeNull();
     });
 
     it('renders BrowserPanel and lets the user step through screens and close', async () => {

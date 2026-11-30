@@ -41,19 +41,21 @@ describe('the screen a browser call left, in the trace', () => {
         act(() => root.render(tree(<BrowserScreenCard screen={screen} />)));
     };
 
-    it('opens the browser panel when its picture is clicked', async () => {
+    it('opens the browser panel from its line, with no picture in the thread', async () => {
         const open = vi.fn();
         await render(open);
         const button = host.querySelector(`button[aria-label="ブラウザ欄で開く"]`) as HTMLButtonElement;
         expect(button).not.toBeNull();
-        expect(button.querySelector('img')?.getAttribute('src')).toContain('shot-1');
+        expect(host.querySelector('img')).toBeNull();
+        expect(host.textContent).toContain('Example Domain');
         act(() => button.click());
         expect(open).toHaveBeenCalledWith(screen);
     });
 
-    it('only zooms its picture where there is no panel', async () => {
+    it('names the page only where there is no panel', async () => {
         await render(null);
         expect(host.querySelector('button[aria-label="ブラウザ欄で開く"]')).toBeNull();
-        expect(host.querySelector('img')).not.toBeNull();
+        expect(host.querySelector('img')).toBeNull();
+        expect(host.textContent).toContain('https://example.com/');
     });
 });
