@@ -548,8 +548,6 @@
         "score": "Score",
         "renderingEngine": "Rendering Engine",
         "htmlPreview": "HTML Preview",
-        "htmlScriptsStopped": "Scripts in this page are not run: they could send the files it shows out of the preview.",
-        "htmlRunScripts": "Run scripts",
         "tsxPreview": "TSX Preview",
         "invalidDataStructure": "Invalid data structure",
         "textTruncated": "The file is large; only the first {{loaded}} of {{total}} is shown, read-only.",

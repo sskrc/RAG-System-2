@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useMemo, useRef } from 'react';
 
 /**
  * A sandboxed frame showing a document that runs its own inline scripts (the
- * HTML preview after "Run scripts", the .tsx preview).
+ * HTML preview of a document with scripts, the .tsx preview).
  *
  * Not `srcDoc`: a srcdoc document inherits the app's CSP, which allows no
  * inline script (spa-csp-2026-10-05.md). The frame loads `/preview-frame.html`

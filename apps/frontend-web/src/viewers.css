@@ -773,7 +773,6 @@
 
 /* `.vw-notice-bar`: the same strip over any viewer that shows less than the
    file holds (a PSD drawn flat by the server). */
-.vw-html-preview__notice,
 .vw-notice-bar {
   display: flex;
   align-items: center;
@@ -785,7 +784,6 @@
   font-size: var(--text-2);
 }
 
-.vw-html-preview__notice > span,
 .vw-notice-bar > span {
   flex: 1;
   min-width: 0;

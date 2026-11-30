@@ -39,13 +39,12 @@ const fetchInlineAsset = async (
 };
 
 /**
- * The embedded files of the document last shown, by resolved URL, and the file
- * whose scripts the reader let run. The pane is only mounted while it is on
- * screen; these outlive a switch to the editor and back, and another file
- * starts afresh. A file changed elsewhere shows its new bytes when reopened.
+ * The embedded files of the document last shown, by resolved URL. The pane is
+ * only mounted while it is on screen; they outlive a switch to the editor and
+ * back, and another file starts afresh. A file changed elsewhere shows its new
+ * bytes when reopened.
  */
 let assetCache: { fileUuid?: string; assets: Map<string, InlinedAsset> } = { assets: new Map() };
-let scriptsAllowedForFile: string | null = null;
 
 /**
  * An HTML document, beside the editor. It renders in a sandbox without
@@ -56,7 +55,7 @@ let scriptsAllowedForFile: string | null = null;
  * document's assets. Only what the document newly names, and never two passes
  * at once (PA-189): every keystroke used to re-download every referenced file.
  */
-const HtmlPreviewPane: React.FC<EditorPreviewProps> = ({ value, filename, fileUuid, resolveAssetUrl }) => {
+const HtmlPreviewPane: React.FC<EditorPreviewProps> = ({ value, fileUuid, resolveAssetUrl }) => {
     const { t } = useTranslation();
     const [inlinedHtml, setInlinedHtml] = useState<{ source: string; html: string } | null>(null);
     useEffect(() => {
@@ -94,35 +93,17 @@ const HtmlPreviewPane: React.FC<EditorPreviewProps> = ({ value, filename, fileUu
         () => withPreviewCsp(inlinedHtml?.source === value ? inlinedHtml.html : value),
         [inlinedHtml, value]
     );
-    // A document's scripts run only once the reader asks, per file. The
-    // preview embeds the files it names, the reader's own included, and a
-    // script can carry them out of the frame by navigating it or through a
-    // popup - which the CSP in the srcDoc does not stop (PA-315). Without
-    // scripts a page cannot read what it embeds.
+    // A document's scripts run as it opens (the owner's decision of 2026-11-30:
+    // html-preview-scripts-by-default-2026-11-30.md). Before, they waited for a
+    // click, because a script can carry the files the preview embeds (the
+    // reader's own) out of the frame by navigating it or through a popup, which
+    // the CSP in the srcDoc does not stop (PA-315). That is accepted now.
     const hasScripts = useMemo(() => HTML_SCRIPT_PATTERN.test(value), [value]);
-    const scriptsKey = fileUuid ?? filename;
-    const [allowedFor, setAllowedFor] = useState(scriptsAllowedForFile);
-    const scriptsRun = hasScripts && allowedFor === scriptsKey;
-    const allowScripts = () => {
-        scriptsAllowedForFile = scriptsKey;
-        setAllowedFor(scriptsKey);
-    };
 
     return (
         <div className="vw-html-preview">
-            {hasScripts && !scriptsRun && (
-                <div className="vw-html-preview__notice" role="status">
-                    <span>
-                        {t('preview.htmlScriptsStopped')}
-                    </span>
-                    <button type="button" className="ui-secondary-action" onClick={allowScripts}>
-                        {t('preview.htmlRunScripts')}
-                    </button>
-                </div>
-            )}
             {/* Preview untrusted HTML in an opaque-origin sandbox: without
-                `allow-same-origin` its scripts (when the reader runs them)
-                cannot touch the app's cookies/localStorage or make
+                `allow-same-origin` its scripts cannot touch the app's cookies/localStorage or make
                 authenticated same-origin requests. The document also carries
                 a CSP that shuts the network, because the embedded files are
                 the reader's (htmlPreviewSrcDoc.ts, PA-38).
@@ -132,7 +113,7 @@ const HtmlPreviewPane: React.FC<EditorPreviewProps> = ({ value, filename, fileUu
                 chrome. `data-theme` is matched at any depth, including on the
                 element carrying it, so `.vw-paper-frame`'s `--bg-elevated`
                 resolves white whichever theme the app is in. */}
-            {scriptsRun ? (
+            {hasScripts ? (
                 // Scripts run from a page of its own: a srcDoc would inherit
                 // the app's CSP, which allows no inline script.
                 <ScriptedPreviewFrame

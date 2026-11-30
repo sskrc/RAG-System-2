@@ -52,7 +52,7 @@ const LEADING_DOCTYPE = /^(?:\s|<!--[\s\S]*?-->)*(<!doctype[^>]*>)/i;
  * before that, a `<head` in a comment did the same, SR-77).
  *
  * A leading doctype is copied in front of the meta, so a document written into
- * a page (the "Run scripts" frame) keeps its mode; its own doctype then comes
+ * a page (the frame of a document with scripts) keeps its mode; its own doctype then comes
  * later and the parser drops it. (A srcdoc has no quirks mode either way.)
  */
 export function withLeadingMeta(html: string, meta: string): string {

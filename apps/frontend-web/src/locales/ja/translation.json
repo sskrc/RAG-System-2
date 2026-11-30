@@ -548,8 +548,6 @@
         "score": "楽譜",
         "renderingEngine": "レンダリングエンジン",
         "htmlPreview": "HTML プレビュー",
-        "htmlScriptsStopped": "このページのスクリプトは実行していません。スクリプトを動かすと、ページが表示しているファイルの内容をプレビューの外へ送信できてしまうためです。",
-        "htmlRunScripts": "スクリプトを実行",
         "tsxPreview": "TSX プレビュー",
         "invalidDataStructure": "無効なデータ構造です",
         "textTruncated": "ファイルが大きいため、先頭 {{loaded}} だけを表示しています (全 {{total}})。この表示では編集できません。",
