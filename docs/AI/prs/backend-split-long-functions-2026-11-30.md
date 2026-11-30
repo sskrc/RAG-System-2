@@ -33,7 +33,7 @@ plan の S8 の行の 6 つの長い関数を、段落ごとに名前のある�
 | 3 | `common/thumbnail_maker.rs` `render_upright` (plan の `generate_thumbnail_data`) | 269 | 72 | 10 | `a3a767e4` |
 | 4 | `rag_index_worker/mod.rs` `run` | 263 | 130 | 7 | `c90fe4f6` |
 | 5 | `stores/photo_store/similarity.rs` `refresh_similarity_for_asset` | 221 | 94 | 3 | `6e94d121` |
-| 6 | `chat/harness/src/turn_loop.rs` `run_turn_over` | 219 | 136 | 7 | この記録を閉じるコミット |
+| 6 | `chat/harness/src/turn_loop.rs` `run_turn_over` | 219 | 136 | 7 | `4f5efff7` |
 
 ## 1. `workers/rag_index_worker/ingestion.rs` の `finalize_units`
 
@@ -75,7 +75,7 @@ plan の S8 の行の 6 つの長い関数を、段落ごとに名前のある�
 
 - 段の関数の宣言・引数・戻りの型・`}`、呼ぶ行、段の最後の値 (`Some(embeddings)`・`points`・`unit_types`・`final_summary`・
   `true`・`false`)、`return false` を `return None` にした 3 か所 (上)。
-- 元の関数の頭の分解 1 つを、段ごとの分解 7 つ (`let IngestionContext { … } = *ctx;`) にした。呼ぶ側には分解が無い。
+- 元の関数の頭の分解 1 つを、段ごとの分解 9 つ (`unit_types_of`・`final_summary_of` のほかの段の頭の `let IngestionContext { … } = *ctx;`) にした。呼ぶ側には分解が無い。
 - 受け取りを借用にしたための `&` の外し: `for unit in &units` → `for unit in units`、`replace_file_points(file_uuid, &points)` →
   `(file_uuid, points)`、`write_lexical(backend, file_uuid, &units)` → `(…, units)`、`trim_for_payload(&final_summary, 1000)` →
   `trim_for_payload(final_summary, 1000)` (受け取りが `&str` で、clippy の `needless_borrow`)。
@@ -167,11 +167,11 @@ plan の `generate_thumbnail_data` (279 行) は、11-24 のサムネイルの�
 | `imagemagick_png` | 53 | ImageMagick で PNG に (読めないとき `apng`・`avif` は ffmpeg で) |
 | `upright_raster` | 24 | バイトを絵にし、向きの印 (Orientation) を当てる |
 
-呼ぶ側に残したもの: 種類の判定 (`ext_info_at`・`thumb`)、形式の旗 (`is_video` ほか 16 個の `let`)、`raw_data` の `if`/`else if` の
+呼ぶ側に残したもの: 種類の判定 (`ext_info_at`・`thumb`)、形式の旗 (`is_video` ほか 14 個の `let`)、`raw_data` の `if`/`else if` の
 並び、その中の 3 行以下の腕 3 つ (`icns`・3D の `return make_3d_placeholder()`・利用者の絵の `decode_user_picture`)。
 旗の `let` は `imagemagick_png` に渡すもの (`is_xbm`・`is_xpm`・`is_xcf`・`needs_first_frame`・`needs_ffmpeg_image_fallback`) も
-含めて元の位置のまま残し、引数で渡した (段の中へ移すと文の順が変わるため)。`imagemagick_png` の引数は 7 個で、clippy の
-`too_many_arguments` (8 個から) に当たらない。
+含めて元の位置のまま残し、引数で渡した (段の中へ移すと文の順が変わるため)。そのため `imagemagick_png` の引数は 7 個になる (clippy の
+`too_many_arguments` はワークスペースの `Cargo.toml` で切ってある)。
 
 `return` の行き先:
 
@@ -317,6 +317,9 @@ ffmpeg と ImageMagick を起こす道 (`run_thumbnail_ffmpeg`・`run_thumbnail_
   呼ぶ側の最後の `Ok(Some(group_id))` は元のまま。
 - 既存のグループの表は、元は呼ぶ側の `let mut existing_groups … ; { … }` (塊は文を早く閉じるため) だった。段に塊ごと写し、
   呼ぶ側は `let existing_groups = existing_pending_groups(…)?;` (書き換えないので `mut` は無い)。
+- 候補を読む文 (`stmt`) の生きる範囲: 元は関数の終わりまで生きていたが、いまは `add_near_candidates` の終わりで閉じる
+  (その後の既存のグループの読み・DELETE・INSERT より前)。同じ接続の同じトランザクションの中で、行は読み終えてから閉じる
+  ので、読み書きの中身と順は変わらない。既存のグループを読む文は、元も塊の終わりで閉じていた (段の中でも同じ)。
 - 受け取りを借用にしたための差: `perceptual_similarity_score(&phash, …)` → `(phash, …)`、`perceptual_hash_key(&phash)` →
   `(phash)`、`candidate_model == embedding_model` → `candidate_model == *embedding_model` (`embedding_model` が
   `&Option<String>` になったので)。`match (&image_embedding, …)` は `&&Option<Vec<f32>>` になるが、型の合わせで同じ `left` に
@@ -399,3 +402,10 @@ AI-Router のクレート) は中身の字句を見るもので、足した段�
 - `cargo test -p ai-harness --lib`: 290 件が通る (分ける前と同じ数。`turn_loop::tests` のターンの答え・道具のターン・カード・
   ファイルの注記の試験を含む)。
 - `cargo test -p fs --lib` (fs はハーネスを使う): 1,643 件が通り、落ちたものは無い (1 件は前からの ignore)。
+
+## 最後の確かめ
+
+6 つ目のコミット (`4f5efff7`) の上で `cargo test -p rag-core --lib` をもう一度流し、330 件が通った。rag-core の試験には fs の
+ソースを道で読む番人 (`core/src/http.rs` の AI のクライアントの表、`core/src/logging.rs` の数の表ほか) があり、fs の試験では
+走らないため (2 つ目のコミットの後の回は、3〜6 つ目の前だった)。`similarity.rs` の複数行の SQL の文字は、左の空白を除かずに
+比べても元と同じ (ほかの 5 つの関数に複数行の文字列は無い)。
