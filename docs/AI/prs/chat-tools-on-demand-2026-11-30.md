@@ -90,11 +90,20 @@ D4 (dev で 1 ターン目のトークン数を比べる) は残っている。
 - 新しい試験: 読み込んでいない道具を名前で呼ぶと読み込まれ、同じ呼び出しをもう一度すると動く (ループを通して。`host_tools`)。
   `tool_search` で読み込んだ呼び手の道具に、アプリの `tool_guides` が付く。
 
-## 残したこと
+## D5: 名前で呼んだ道具は、読み込んでそのまま走らせる (同じ日の後から)
 
-- 名前で呼んで読み込むときは前のまま、再試行できる失敗で返す (`ToolSet::check`)。ほとんどの道具が後で読むようになったので、
-  ループがこれを本物の失敗として扱うこと (`failed_calls`・「同じ引数で繰り返すな」・`ask_user` が 3 回目でカードになる・案内が出ない) が
-  目立つ。事実は research の 4。直すかどうか・どう直すかは決めていない (plan の D5)。
+- 前は、読み込んでいない道具を名前で呼ぶと、読み込んで「もう一度呼んで」と再試行できる失敗で返していた (`ToolSet::check`)。
+  ほとんどの道具が後で読み込むようになって、これがほぼ全部の道具の最初の 1 回に当たる (`failed_calls` に入る・「同じ引数で繰り返すな」と
+  食い違う・`ask_user` が 3 回目でカードになる・案内が出ない。事実は research の 4)。
+- 今は、名前で呼ばれた道具は読み込んで、その呼び出しをそのまま走らせる。引数が合うかは、読み込み済みの道具と同じく道具が判断する。
+  `ToolSet::check` は、このとき道具の案内の行 (`ToolSet::guide_lines`、ハーネスの表の道具もアプリの道具も) を返す。ループはそれを
+  呼び出しの id で覚え (`AgentLoop::loaded_guides`)、その結果をモデルに渡すメッセージの `tool_result.guide` に入れる
+  (`tool_result_message_with_guide`)。定義は次の段から送る (今までと同じ)。
+- 確認のカードで止まった呼び出し (`StepEnd::Pending`) は、結果のメッセージを作らないので案内は付かない。カードに答えた後のターンは、
+  道具を最初から読み込んでいる (`load_called`)。
+- 試験: `calling_a_tool_not_loaded_loads_it_and_lets_the_call_run`・`a_tool_called_by_name_before_it_is_loaded_runs_at_once_with_its_guide`
+  (1 回目で走り、失敗の出来事が無い)・`the_call_that_loaded_a_tool_carries_its_guide`・アプリの案内が名前で読み込んだときにも返ること。
+  harness 294 件・fs 1,646 件、clippy 0 件。
 
 ## 確かめたこと
 

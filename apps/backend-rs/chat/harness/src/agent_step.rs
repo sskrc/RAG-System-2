@@ -89,6 +89,9 @@ pub struct AgentLoop<'a> {
     pub wound_thoughts: usize,
     /// Calls that came back the same, one after another (`UnchangedCalls`).
     pub unchanged: UnchangedCalls,
+    /// The guide lines of tools loaded by a call of their name, by the call's id:
+    /// they go with that call's result to the model (`ToolSet::check`).
+    pub loaded_guides: HashMap<String, Vec<String>>,
     /// Stands in for the tools of a batch of reads (the tests').
     #[cfg(any(test, feature = "test-support"))]
     pub read_hook: Option<ReadHook>,
@@ -309,6 +312,7 @@ impl<'a> AgentLoop<'a> {
             measured: None,
             wound_thoughts: 0,
             unchanged: UnchangedCalls::default(),
+            loaded_guides: HashMap::new(),
             #[cfg(any(test, feature = "test-support"))]
             read_hook: None,
         }
@@ -778,7 +782,9 @@ impl<'a> AgentLoop<'a> {
         let event = if failed { result.clone() } else { event_result_for_user(&self.ctx.tools, &call.name, result.clone()) }.into_event();
         self.ctx.tool_trace.push(event.clone());
         self.send(event).await;
-        let tool_message = tool_result_message(&result, &self.ctx);
+        // A tool loaded by this call: how it is used goes with its result.
+        let guide = self.loaded_guides.remove(&call.id).unwrap_or_default();
+        let tool_message = tool_result_message_with_guide(&result, &self.ctx, &guide);
         self.had_result = true;
         log_chat_trace(&self.state.chat.trace, "tool_result_to_ai", || {
             json!({"step": step, "tool": call.name, "call_id": call.id, "tool_message": tool_message.clone()})
@@ -801,9 +807,11 @@ impl<'a> AgentLoop<'a> {
             return Err(refusal);
         }
         // Only a tool this loop offers runs; one it has not loaded yet is
-        // loaded and asked for again (`ToolSet::check`). The search for
-        // tools is the loop's own: it changes what the loop offers.
-        self.tools.check(&call.name)?;
+        // loaded and runs, its guide going with the result (`ToolSet::check`).
+        // The search for tools is the loop's own: it changes what the loop offers.
+        if let Some(guide) = self.tools.check(&call.name)?.filter(|guide| !guide.is_empty()) {
+            self.loaded_guides.insert(call.id.clone(), guide);
+        }
         if call.name == TOOL_SEARCH_TOOL {
             return Ok(self.tools.search(call, step));
         }

@@ -987,31 +987,31 @@ mod tests {
         assert_eq!(found.raw.as_ref().unwrap()["loaded"], json!(["archive_notes"]));
         assert!(found.content.contains("  - 書庫へ移す前に一覧を見せます。"), "an app's tool has no row: its lines are the app's: {}", found.content);
         assert_eq!(tools.names().last().map(String::as_str), Some("archive_notes"), "a loaded definition goes at the end");
-        // Named straight away, it is loaded too.
+        // Named straight away, it is loaded too, and the call that named it is
+        // given the app's guide lines for the tool.
         let mut again = ToolSet::for_turn_with(&state.context, None, &hosts).await;
-        assert!(again.check("archive_notes").is_err() && again.names().contains(&"archive_notes".to_string()));
+        again.app.tool_guides.insert("archive_notes".into(), vec!["書庫へ移す前に一覧を見せます。".into()]);
+        assert_eq!(again.check("archive_notes").ok(), Some(Some(vec!["書庫へ移す前に一覧を見せます。".to_string()])));
+        assert!(again.names().contains(&"archive_notes".to_string()));
     }
 
-    /// Through the loop: a tool not loaded, called by name, is loaded (the call is a
-    /// retryable error that says so), and the same call again runs with its
-    /// definition sent (chat-tools-on-demand-2026-11-30.md).
+    /// Through the loop: a tool not loaded, called by name, is loaded and the
+    /// call runs at once; its definition is sent from the next step.
     #[tokio::test]
-    async fn a_tool_called_by_name_before_it_is_loaded_runs_when_called_again() {
+    async fn a_tool_called_by_name_before_it_is_loaded_runs_at_once_with_its_guide() {
         let (base, seen) = recording_model(vec![
             calls("c1", "archive_notes", json!({"title": "古い"})),
-            calls("c2", "archive_notes", json!({"title": "古い"})),
             json!({"content": "移しました"}),
         ])
         .await;
         let state = state_on(&base);
         let host = Arc::new(NoteHost::default());
         let events = run_turn(&state, request(&set_of(&host))).await;
-        assert_eq!(host.log(), ["archive_notes:Execute:-"], "the first call only loaded it");
-        let loaded = events.iter().find(|event| event["call_id"] == "c1" && event["type"] == "tool_error").expect("the first call says it loaded");
-        assert!(loaded["error"].as_str().unwrap().contains("読み込みました") && loaded["retryable"] == true, "{loaded}");
-        assert!(events.iter().any(|event| event["call_id"] == "c2" && event["type"] == "tool_result"), "the same call again runs");
+        assert_eq!(host.log(), ["archive_notes:Execute:-"], "the call that loaded it ran: no step lost, no failure counted");
+        assert!(events.iter().any(|event| event["call_id"] == "c1" && event["type"] == "tool_result"), "{events:?}");
+        assert!(!events.iter().any(|event| event["type"] == "tool_error"), "{events:?}");
         let seen = seen.lock().unwrap();
-        assert_eq!(seen.len(), 3);
+        assert_eq!(seen.len(), 2);
         assert!(!tool_names(&seen[0]).contains(&"archive_notes".to_string()) && tool_names(&seen[1]).contains(&"archive_notes".to_string()), "the definition is sent from the next step");
     }
 

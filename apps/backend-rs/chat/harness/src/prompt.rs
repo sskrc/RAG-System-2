@@ -64,6 +64,13 @@ pub fn tool_message(name: &str, id: &str, content: &str) -> Value {
 }
 
 pub fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -> Value {
+    tool_result_message_with_guide(result, ctx, &[])
+}
+
+/// [`tool_result_message`], with the guide lines of the tool when this call is
+/// the one that loaded it (`ToolSet::check`): how the tool is used, which the
+/// model has not read, beside its first result.
+pub fn tool_result_message_with_guide(result: &ToolResult, ctx: &ChatSessionState, guide: &[String]) -> Value {
     let mut visible = Map::new();
     visible.insert(
         "tool_call_id".to_string(),
@@ -103,6 +110,9 @@ pub fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -> Value
             "hint".to_string(),
             Value::String(ai_visible_text(detail, 4_000)),
         );
+    }
+    if !guide.is_empty() {
+        visible.insert("guide".to_string(), json!(guide));
     }
     if !result.sources.is_empty() {
         visible.insert(
@@ -832,4 +842,19 @@ mod tests {
             ]
         );
     }
+
+    /// The call that loaded a tool by its name carries the tool's guide lines to
+    /// the model beside its result; any other call carries none
+    /// (chat-tools-on-demand-2026-11-30.md).
+    #[test]
+    fn the_call_that_loaded_a_tool_carries_its_guide() {
+        let result = ToolResult::ok("ask_user", "c1", 1, "聞きました".to_string());
+        let ctx = ChatSessionState::default();
+        let read = |message: Value| serde_json::from_str::<Value>(message["content"].as_str().unwrap()).unwrap();
+        let with = read(tool_result_message_with_guide(&result, &ctx, &["選択肢は 2〜4 つ".to_string()]));
+        assert_eq!(with["tool_result"]["guide"], json!(["選択肢は 2〜4 つ"]));
+        let without = read(tool_result_message(&result, &ctx));
+        assert!(without["tool_result"].get("guide").is_none());
+    }
+
 }

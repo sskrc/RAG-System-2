@@ -135,16 +135,18 @@ impl ToolSet {
     /// Whether a call of `name` may run now. The model may name a tool it
     /// was not given (one a switch turned off, an old alias): that is an
     /// error it reads, not a call that runs (AR-61). A tool not loaded yet, named
-    /// straight away, is loaded, and the model is told to call again with its
-    /// definition in hand (the arguments it guessed may not fit).
-    pub fn check(&mut self, name: &str) -> Result<(), ToolError> {
+    /// straight away, is loaded and the call runs: almost every tool starts
+    /// unloaded (chat-tools-on-demand-2026-11-30.md), so a call that only
+    /// loaded would cost every first use a step and count as a failure. Its
+    /// arguments are the tool's to judge, as any call's are. `Some` holds the
+    /// tool's guide lines, which the model has not read yet (they go with the
+    /// call's result, `AgentLoop::route`).
+    pub fn check(&mut self, name: &str) -> Result<Option<Vec<String>>, ToolError> {
         if self.loaded.iter().any(|def| def.name == name) {
-            return Ok(());
+            return Ok(None);
         }
         if self.load(name).is_some() {
-            return Err(ToolError::from(format!(
-                "{name} の定義を読み込みました。このターンの次の呼び出しから使えます。定義の引数に合わせて、もう一度呼んでください。"
-            )));
+            return Ok(Some(self.guide_lines(name)));
         }
         let mut message = format!("{name} は使えません。使える tools: {}", self.names().join(", "));
         if !self.deferred.is_empty() {
@@ -317,16 +319,15 @@ mod tests {
         assert_eq!(core.index_lines(), "");
     }
 
-    /// A tool not loaded, called by name, is loaded and the model is told to
-    /// call again; one not offered at all is a final error that names what
-    /// can be loaded.
+    /// A tool not loaded, called by name, is loaded and the call may run, with
+    /// its guide lines for the result (once: the next call has read them); one
+    /// not offered at all is a final error that names what can be loaded.
     #[test]
-    fn calling_a_tool_not_loaded_loads_it_and_asks_again() {
+    fn calling_a_tool_not_loaded_loads_it_and_lets_the_call_run() {
         let mut tools = set();
-        let error = tools.check("yt_dlp_download").unwrap_err();
-        assert_eq!(error.kind, Failure::Retryable, "{error}");
-        assert!(error.contains("読み込みました"), "{error}");
-        assert!(tools.check("yt_dlp_download").is_ok());
+        assert!(matches!(tools.check("yt_dlp_download"), Ok(Some(_))), "loaded by this call");
+        assert!(tools.names().contains(&"yt_dlp_download".to_string()));
+        assert_eq!(tools.check("yt_dlp_download").ok(), Some(None), "already loaded: nothing more to tell");
         let missing = tools.check("delete_everything").unwrap_err();
         assert_eq!(missing.kind, Failure::Final);
         assert!(missing.contains("delete_everything") && missing.contains("read_file") && missing.contains("mcp__s__issue"), "{missing}");
@@ -361,7 +362,7 @@ mod tests {
     fn a_call_in_the_request_loads_its_tool() {
         let mut tools = set();
         tools.load_called(&json!({"role": "assistant", "tool_calls": [{"id": "x", "function": {"name": "yt_dlp_download", "arguments": {}}}]}));
-        assert!(tools.check("yt_dlp_download").is_ok());
+        assert_eq!(tools.check("yt_dlp_download").ok(), Some(None));
     }
 
     /// A child keeps its share; the search stays only while there is
