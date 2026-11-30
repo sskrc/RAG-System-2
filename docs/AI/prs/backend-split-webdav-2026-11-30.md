@@ -70,9 +70,10 @@ plan の 2 つ (PROPFIND の XML の組み立て・HTTP のメソッドごとの
 763〜840・947〜1253・1626〜1640・1643〜1660 行、`proppatch.rs` が 842〜945・1255〜1285 行、`content.rs` が 1287〜1368・
 1607〜1624・1662〜1666 行、`mkcol_delete.rs` が 1375〜1455 行、`copy_move.rs` が 1457〜1606 行、`tests.rs` が 1670〜2589 行、
 `deep_tree_tests.rs` が 2596〜2672 行 (どちらも字下げを戻すと同じ)。範囲の間に落ちた行は、空行と、2 つの試験のモジュールの
-開きと閉じの行だけ。PROPPATCH の書き込み権の確かめ (PA-9)・本文を読む前の大きさの上限 (PA-46、`XML_BODY_LIMIT`)・
-XML の深さの確かめ (SR-19)・Depth の infinity の断り・COPY / MOVE の上書きの退避と戻し (SE-19)・パスの長さ (SE-54)・
-下限 (SE-59) は、どれも 1 つの関数の中で元の順のまま。
+開きと閉じの行だけ。PROPPATCH の書き込み権の確かめ (PA-9、`handle_proppatch`)・本文を読む前の大きさの上限 (PA-46、
+`handle` と `XML_BODY_LIMIT`)・XML の深さの確かめ (SR-19、`parse_body_xml`)・Depth の infinity の断り (`handle_propfind`)・
+COPY / MOVE の上書きの退避と戻し (SE-19、`handle_copy_move` が `fsops` の `set_aside`・`restore` を呼ぶ) は、どれも 1 つの関数の
+中で元の順のまま。パスの長さ (SE-54) と下限 (SE-59) は `fsops` と木の側で測っていて、このファイルは断りを答えに変えるだけ。
 
 ## 名前を名指す番人と道
 
