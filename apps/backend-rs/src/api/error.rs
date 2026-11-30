@@ -397,7 +397,7 @@ mod tests {
         let mut found = Vec::new();
         for (rel, path) in rust_sources() {
             let in_api = ["src/api/", "src/ai_chat/", "src/bootstrap/"].iter().any(|dir| rel.starts_with(dir));
-            if !in_api || rel == "src/api/webdav.rs" || rel == "src/api/error.rs" {
+            if !in_api || rel.starts_with("src/api/webdav/") || rel == "src/api/error.rs" {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
