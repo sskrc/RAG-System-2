@@ -136,6 +136,12 @@ state?: string,
  */
 ahead?: number, } | { "type": "session", session_id: string, user_seq?: number, assistant_seq?: number, 
 /**
+ * The rows' ids: a message just sent can be edited, and its answer's
+ * parts opened, without reading the conversation again
+ * (chat-message-edit-branch-2026-11-30.md).
+ */
+user_message_id?: string, assistant_message_id?: string, 
+/**
  * The row that answers.
  */
 row_id?: string, title?: string, 

@@ -625,6 +625,12 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/sessions/:session_id/truncate",
             post(ai_chat::truncate_session),
         )
+        // Another version of a message the user edited, put back on the line
+        // (chat-message-edit-branch-2026-11-30.md).
+        .route(
+            "/api/fs/ai/chat/sessions/:session_id/versions",
+            post(ai_chat::switch_version),
+        )
         .route(
             "/api/fs/ai/chat/search",
             get(ai_chat::search_sessions),

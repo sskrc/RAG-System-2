@@ -191,18 +191,19 @@ const TESTS = {
     const cdp = await openChat(routesFor([conv], extra));
     try {
       await evaluate(cdp, `(window.__sim = [], window.addEventListener('message', (e) => { if (e.data && e.data.type === 'simulation:ran') window.__sim.push(e.data.value); }), true)`);
-      const shown = await waitFor(cdp, `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '動かす')`, 10000);
-      // The code is read and shown at once (the reader runs what they could read); the frame is not there.
-      const codeShown = await waitFor(cdp, `[...document.querySelectorAll('pre')].some((p) => p.textContent.includes("inline-ok"))`, 10000);
-      const idleFetched = fetched;
-      const idleFrame = await evaluate(cdp, `!!document.querySelector('iframe[src="/simulation-host.html"]')`);
-      await jsClick(cdp, byButtonText('動かす'));
-      const frame = await waitFor(cdp, `!!document.querySelector('iframe[src="/simulation-host.html"]')`, 10000);
+      // The thread runs no page: its line puts the page on the work area beside it, which runs it
+      // (design-page-canvas; the thread's own run button went with chat-design-memory-schedule-2026-11-23.md).
+      const shown = await waitFor(cdp, `[...document.querySelectorAll('[data-row-key] button')].some((b) => b.textContent.trim() === '右に開く')`, 10000);
+      const noRunInThread = await evaluate(cdp, `![...document.querySelectorAll('[data-row-key] button')].some((b) => b.textContent.trim() === '動かす')`);
+      await jsClick(cdp, `[...document.querySelectorAll('[data-row-key] button')].filter((b) => b.textContent.trim() === '右に開く').pop()`);
+      // Drawn without its script; it runs when the user asks, in a frame that holds only scripts.
+      const drawnIdle = await waitFor(cdp, `[...document.querySelectorAll('iframe')].length > 0`, 10000) && !(await evaluate(cdp, `window.__sim.includes('inline-ok')`));
+      await jsClick(cdp, `document.querySelector('button[aria-label="スクリプトを動かす"]')`);
       const ran = await waitFor(cdp, `window.__sim.includes('inline-ok')`, 15000);
-      const sandbox = await evaluate(cdp, `document.querySelector('iframe[src="/simulation-host.html"]')?.getAttribute('sandbox')`);
-      await jsClick(cdp, byButtonText('止める'));
-      const stopped = await waitFor(cdp, `!document.querySelector('iframe[src="/simulation-host.html"]')`, 5000);
-      return { ok: shown && codeShown && idleFetched >= 1 && !idleFrame && frame && ran && sandbox === 'allow-scripts' && stopped, detail: { shown, codeShown, idleFetched, idleFrame, frame, ran, sandbox, stopped } };
+      const sandbox = await evaluate(cdp, `[...document.querySelectorAll('iframe')].map((f) => f.getAttribute('sandbox') || '').find((value) => value.includes('allow-scripts')) || null`);
+      await jsClick(cdp, `document.querySelector('button[aria-label="スクリプトを止める"]')`);
+      const stopped = await waitFor(cdp, `![...document.querySelectorAll('iframe')].some((f) => (f.getAttribute('sandbox') || '').includes('allow-scripts'))`, 5000);
+      return { ok: shown && noRunInThread && fetched >= 1 && drawnIdle && ran && sandbox !== null && !sandbox.includes('allow-same-origin') && stopped, detail: { shown, noRunInThread, fetched, drawnIdle, ran, sandbox, stopped } };
     } finally { cdp.close(); }
   },
 
@@ -248,6 +249,35 @@ const TESTS = {
       const redrawn = await waitFor(cdp, `!!${traceLine('コードを実行')}`, 8000);
       const codeAfter = await evaluate(cdp, `!!document.querySelector('[class*=codeSource]')`);
       return { ok: opened && inBubble && kept && cut && redrawn && !codeAfter, detail: { opened, inBubble, kept, cut, redrawn, codeAfter } };
+    } finally { cdp.close(); }
+  },
+
+  // A message the user edited pages through its versions: the previous one is put back on the line
+  // by the server, and the conversation is read again (chat-message-edit-branch-2026-11-30.md).
+  'versions-page-through': async () => {
+    const newer = conversation('c-ver', '版', [U('直した質問', { versions: ['c-ver-old', 'c-ver-m1'] }), A('直した質問への答え')]);
+    const older = conversation('c-ver', '版', [U('最初の質問', { versions: ['c-ver-old', 'c-ver-m1'] }), A('最初の質問への答え')]);
+    older.detail.messages[0].id = 'c-ver-old';
+    older.detail.messages[1].id = 'c-ver-old-a';
+    const asked = [];
+    const conv = { summary: newer.summary, detail: newer.detail };
+    const cdp = await openChat(routesFor([conv], (url, request) => {
+      if (url.pathname === '/api/fs/ai/chat/sessions/c-ver/versions') {
+        const body = JSON.parse(request.postData || '{}');
+        asked.push(body.message_id);
+        conv.detail = body.message_id === 'c-ver-old' ? older.detail : newer.detail;
+        return { status: 204, body: '' };
+      }
+      return undefined;
+    }));
+    try {
+      const position = await waitFor(cdp, `[...document.querySelectorAll('[data-row-key] [role=group]')].some((g) => g.textContent.includes('2 / 2'))`, 8000);
+      const nextOff = await evaluate(cdp, `document.querySelector('[data-row-key] button[aria-label="次の版"]').disabled`);
+      await jsClick(cdp, `document.querySelector('[data-row-key] button[aria-label="前の版"]')`);
+      const thread = `[...document.querySelectorAll('[data-row-key]')].map((r) => r.innerText).join(' ')`;
+      const switched = await waitFor(cdp, `${thread}.includes('最初の質問への答え') && !${thread}.includes('直した質問への答え')`, 8000);
+      const back = await waitFor(cdp, `[...document.querySelectorAll('[data-row-key] [role=group]')].some((g) => g.textContent.includes('1 / 2'))`, 5000);
+      return { ok: position && nextOff && switched && back && asked[0] === 'c-ver-old', detail: { position, nextOff, switched, back, asked } };
     } finally { cdp.close(); }
   },
 

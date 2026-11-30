@@ -109,6 +109,12 @@ pub struct ChatAttachmentRow {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MessageView {
     pub id: String,
+    /// The versions of a message of the user's that was edited, oldest first,
+    /// this one among them; left out when it has one
+    /// (chat-message-edit-branch-2026-11-30.md).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub versions: Option<Vec<String>>,
     pub seq: i64,
     pub role: MessageRole,
     pub content: String,

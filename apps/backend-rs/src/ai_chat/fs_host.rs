@@ -827,6 +827,8 @@ impl FsHost {
                         let full = state.app.metadata.full_path(inode.id).unwrap_or_else(|_| path.clone());
                         presented_files.push(build_presented_file(&full, &inode, &note));
                     }
+                    // A file of the conversation is no path: it is on the screen already.
+                    Err(_) if path.trim_start().starts_with(ai_harness::PREFIX) => errors.push(format!("{path}: {}", conversation_files_note(state, uid, session))),
                     Err(error) => errors.push(format!("{path}: {error}")),
                 }
             }
@@ -1085,6 +1087,21 @@ pub(super) async fn execute_file_operation(state: &ServerChat, uid: u32, tool: F
         | FileTool::PresentFiles
         | FileTool::CopyToChat => Err(ToolError::final_error(format!("unsupported operation kind: {}", tool.name()))),
     }
+}
+
+/// What `present_files` says of a `chat:` it was given: a file of the
+/// conversation is on the screen from the moment it is made, and the tool
+/// shows the app's files by their path; the conversation's files, by the
+/// `chat:<id>` the tools take, so a name written in place of an id is put
+/// right.
+fn conversation_files_note(state: &ServerChat, uid: u32, session: Option<&str>) -> String {
+    let mut note = "会話のファイルは、できた時点でチャット欄に出ているので、present_files で見せる必要はありません (present_files はアプリのファイルのパスに使います)。".to_string();
+    let listed = session.and_then(|session| state.chat_files.list(uid, session).ok()).unwrap_or_default();
+    if !listed.is_empty() {
+        let names: Vec<String> = listed.iter().take(8).map(|file| format!("{} {}", Value::from(file.row.name.as_str()), ai_harness::reference(&file.row.id))).collect();
+        note.push_str(&format!("この会話のファイル (ツールにはこの chat:<id> を渡します): {}", names.join("、")));
+    }
+    note
 }
 
 /// A call of a tool of the files as the files' app runs it (no turn around it),
@@ -1518,5 +1535,20 @@ mod tests {
         }
         out.push_str("};\n");
         crate::common::source_scan::settle_generated(crate::common::source_scan::GeneratedHome::Web, "fileTools.generated.ts", &out);
+    }
+
+    /// A `chat:` given to `present_files` is told what it is, with the conversation's
+    /// files by the `chat:<id>` the tools take (a name in place of an id is put right).
+    #[tokio::test]
+    async fn present_files_names_the_conversations_files_for_a_chat_reference() {
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let (turn, sent, made) = super::super::chat_files::test_conversation(&state, 1000, ("deck.pptx", "application/zip", b"PK"), ("revised.pptx", "application/zip", b"PK2")).await;
+        let note = conversation_files_note(&state, 1000, Some(&turn.session_id));
+        assert!(note.contains("チャット欄に出ている"), "{note}");
+        for id in [&sent, &made] {
+            assert!(note.contains(&ai_harness::reference(id)), "{note}");
+        }
+        assert!(!conversation_files_note(&state, 1000, None).contains("chat:"));
+        let _ = std::fs::remove_dir_all(pool);
     }
 }

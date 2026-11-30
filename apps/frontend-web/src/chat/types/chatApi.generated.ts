@@ -233,7 +233,13 @@ preview: string | null, };
 
 export type GenerationSpeed = { tokens: number, ms: number, };
 
-export type MessageView = { id: string, seq: number, role: MessageRole, content: string, 
+export type MessageView = { id: string, 
+/**
+ * The versions of a message of the user's that was edited, oldest first,
+ * this one among them; left out when it has one
+ * (chat-message-edit-branch-2026-11-30.md).
+ */
+versions?: Array<string>, seq: number, role: MessageRole, content: string, 
 /**
  * How long the thinking was (0 when there was none). Its text comes
  * from `details?part=thinking`.

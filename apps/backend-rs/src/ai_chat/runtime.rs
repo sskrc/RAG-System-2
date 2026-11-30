@@ -101,6 +101,9 @@ pub(crate) enum TurnRefusal {
     Busy(TurnBusy),
     /// What the request carries is past what a request or the user may.
     Attachments(AttachmentRefusal),
+    /// The message the request edits is no message of the user's on the
+    /// conversation's line (chat-message-edit-branch-2026-11-30.md).
+    EditNotFound,
     Store(String),
 }
 
@@ -123,7 +126,7 @@ impl TurnBinding {
 pub(crate) async fn start_turn(
     state: ServerChat,
     uid: u32,
-    request: ChatRequest,
+    mut request: ChatRequest,
     accept_language: Option<String>,
     binding: Option<TurnBinding>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, TurnRefusal> {
@@ -142,6 +145,23 @@ pub(crate) async fn start_turn(
             Ok(None) => return Err(TurnRefusal::SessionNotFound),
             Err(error) => return Err(TurnRefusal::Store(error.to_string())),
         }
+    }
+    // A new version of a message of the user's: found on the line, and its
+    // files sent again with it (chat-message-edit-branch-2026-11-30.md).
+    if let Some(edit_of) = request.edit_of.clone().map(|id| id.trim().to_string()).filter(|id| !id.is_empty()) {
+        let session_id = request.session_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).ok_or(TurnRefusal::EditNotFound)?.to_string();
+        let (seq, files) = super::versions::edited_message(&state, uid, &session_id, &edit_of)
+            .await
+            .map_err(TurnRefusal::Store)?
+            .ok_or(TurnRefusal::EditNotFound)?;
+        request.edit_seq = Some(seq);
+        request.edit_of = Some(edit_of);
+        // The bubble edits the words: the files are the message's own.
+        if request.attachments.is_empty() {
+            request.attachments = files;
+        }
+    } else {
+        request.edit_of = None;
     }
     // Held to what a request and a user may carry before a turn is made of it.
     check_request_attachments(&state, uid, &request).await.map_err(TurnRefusal::Attachments)?;

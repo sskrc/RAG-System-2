@@ -179,6 +179,7 @@ export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string
         generation: message.generation,
         rowKey: message.id,
         storedId: message.id,
+        versions: message.versions ?? undefined,
     };
 };
 

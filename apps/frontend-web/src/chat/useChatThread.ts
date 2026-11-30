@@ -35,7 +35,7 @@ import {
     withoutWait,
 } from './chatStreamEvents';
 import { readChatEvents } from './chatStream';
-import { isChatAbort, useChatTransport } from './chatTransport';
+import { chatErrorMessage, isChatAbort, useChatTransport } from './chatTransport';
 import type { ChatTurnRequest } from './chatTransport';
 import {
     fetchUserMessageSeq,
@@ -98,6 +98,12 @@ export interface ChatSendRequest {
     onStart?: () => void;
     /** The conversation was still answering an earlier message: the caller takes the message back. */
     onRefused?: () => void;
+    /**
+     * The message is a new version of the user's message `of` (its server id): the server sets
+     * the line from it on aside and sends its files again; the bubble shows `attachments`, the
+     * files it had (chat-message-edit-branch-2026-11-30.md).
+     */
+    edit?: { of: string; attachments?: ChatAttachment[] };
 }
 
 /**
@@ -238,7 +244,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
                 // The server has written this turn's rows. The numbers are
                 // what editing a message needs, and the title is what it just
                 // named the conversation (ai-chat-session-storage-2026-09-23.md).
-                setMessages((prev) => numberTurnRows(prev, event.user_seq, event.assistant_seq, cameraWordsFromEvent(event.camera), event.row_id));
+                setMessages((prev) => numberTurnRows(prev, event.user_seq, event.assistant_seq, cameraWordsFromEvent(event.camera), event.row_id, { user: event.user_message_id, assistant: event.assistant_message_id }));
                 if (event.title !== undefined) sessions.noteTitle(event.session_id, event.title);
                 return;
             }
@@ -454,6 +460,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         hidden: boolean;
         selectedFileId?: string;
         modelId?: string | null;
+        editOf?: string;
     }): ChatTurnRequest => {
         const settings = agent.current();
         return {
@@ -462,6 +469,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             session_id: fields.sessionId,
             operation_followup: fields.operationFollowUp ?? null,
             hidden_user_message: fields.hidden,
+            edit_of: fields.editOf,
             selected_file_id: fields.selectedFileId,
             language: i18n.language,
             time_zone: browserTimeZone(),
@@ -539,7 +547,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         if (turns.current()) return undefined;
         const text = request.text ?? '';
         const attachments = request.attachments ?? [];
-        const { operationFollowUp, onRefused } = request;
+        const { operationFollowUp, onRefused, edit } = request;
         if (!text.trim() && attachments.length === 0 && !operationFollowUp) return undefined;
         // Every turn belongs to a conversation; without one the server would
         // answer with no memory of the last message.
@@ -575,7 +583,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
             role: 'user',
             rowKey: randomUUID(),
             content: text,
-            attachments: sentAttachments(attachments, attachmentUrlsOf(transport, sessionId).attachmentUrl),
+            attachments: edit?.attachments ?? sentAttachments(attachments, attachmentUrlsOf(transport, sessionId).attachmentUrl),
         };
         const initialAssistantMsg: Message = { role: 'assistant', rowKey: randomUUID(), content: '', sources: [], presentedFiles: [], toolTrace: [], isStreaming: true };
         // A hidden follow-up continues the last answer's bubble.
@@ -618,6 +626,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
                 operationFollowUp: followUp,
                 hidden: suppressUserBubble,
                 selectedFileId: selectedFileId?.trim() || undefined,
+                editOf: edit?.of,
             }), turn.controller.signal);
             await readChatEvents(body, (event) => {
                 if (turns.isLive(turn)) applyStreamPayload(event, turn.answer);
@@ -740,6 +749,49 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
                 console.warn('Failed to truncate the conversation:', error);
             });
         })());
+    });
+
+    /**
+     * Send `text` as a new version of the user's message at `messageIndex`, edited in its
+     * bubble (chat-message-edit-branch-2026-11-30.md). Nothing is deleted: the server sets
+     * the line from the message on aside, to be picked again, and the new version's files
+     * are the message's own. A turn still running is stopped first (what it writes as it
+     * winds down goes to the line set aside). Once answered, the conversation is read again
+     * for the versions the bubble pages through.
+     */
+    const sendVersion = useEventCallback(async (messageIndex: number, message: Message, text: string, onRefused?: () => void) => {
+        const editOf = message.storedId;
+        if (message.role !== 'user' || !editOf) return;
+        const view = turns.view();
+        const running = turns.current();
+        takeSteers();
+        const runningEnded = running ? stopServerTurn(running.sessionId) : null;
+        if (running) {
+            turns.leave();
+            setLoading(false);
+        }
+        if (view.sessionId && runningEnded) turns.settle(view.sessionId, runningEnded);
+        setMessages((prev) => prev.slice(0, messageIndex));
+        await send({ text, attachments: [], origin: view, onRefused, edit: { of: editOf, attachments: message.attachments } });
+        if (turns.isShowing(view)) await reloadConversation();
+    });
+
+    /**
+     * Put another version of a message the user edited back on the line, and read the
+     * conversation again (chat-message-edit-branch-2026-11-30.md). Not while a turn is read.
+     */
+    const switchVersion = useEventCallback(async (messageId: string) => {
+        const view = turns.view();
+        if (!view.sessionId || turns.current()) return;
+        try {
+            await transport.switchVersion(view.sessionId, messageId);
+        } catch (error) {
+            notify(t('chat.versions.failed', { error: chatErrorMessage(error, '') }));
+            return;
+        }
+        if (turns.isShowing(view)) await reloadConversation();
+        // The list's line under the conversation is the version shown now.
+        void sessions.refresh();
     });
 
     /** Where an approval is clicked now. */
@@ -915,6 +967,8 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileId, 
         view: () => turns.view(),
         isShowing: (stamp: ViewStamp) => turns.isShowing(stamp),
         send,
+        sendVersion,
+        switchVersion,
         stop,
         truncateFrom,
         leave,

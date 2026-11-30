@@ -155,8 +155,10 @@ export interface Message {
     /** A stored message's thinking: how long it was, and its last line. */
     thinkingChars?: number;
     thinkingTail?: string;
-    /** The server's id of a stored message: what its details are fetched by. */
+    /** The server's id of a stored message: what its details are fetched by, and what an edit names. */
     storedId?: string;
+    /** The versions of a message of the user's that was edited, oldest first, this one among them (chat-message-edit-branch-2026-11-30.md). */
+    versions?: string[];
     attachments?: ChatAttachment[];
     /** The files of the app's the answer pointed at. */
     presentedFiles?: AppFile[];

@@ -58,15 +58,6 @@ pub struct FileRow {
     pub size: i64,
 }
 
-/// The id of a file a tool of the harness puts in the conversation (a
-/// download, an MCP server's picture): the form the chat's own tools' files
-/// have (`file_<hex>`). The screen takes a file of that form into the
-/// conversation as the call ends, and not again at the turn's end; a file
-/// under another id was taken in twice (chat-http-request-files-2026-11-30.md).
-pub fn tool_file_id() -> String {
-    format!("file_{}", uuid::Uuid::new_v4().simple())
-}
-
 /// A file of a conversation and whose it is.
 #[derive(Debug, Clone)]
 pub struct ListedFile {

@@ -217,7 +217,7 @@ export const applyMetadata = (message: Message, event: EventOf<'metadata'>): Mes
  * Two turns' speeds as one: a turn that goes on after an answered card
  * writes into the same answer, and the server keeps the two added up.
  */
-export const joinGeneration = (a?: GenerationSpeed, b?: GenerationSpeed): GenerationSpeed | undefined => (
+const joinGeneration = (a?: GenerationSpeed, b?: GenerationSpeed): GenerationSpeed | undefined => (
     a && b ? { tokens: a.tokens + b.tokens, ms: a.ms + b.ms } : a ?? b
 );
 
@@ -349,15 +349,17 @@ export const numberTurnRows = (
     assistantSeq: number | undefined,
     camera?: CameraWords,
     rowId?: string,
+    ids: { user?: string; assistant?: string } = {},
 ): Message[] => {
     const next = [...messages];
     for (let index = next.length - 1; index >= 0; index -= 1) {
         if (next[index].role === 'assistant' && next[index].seq === undefined) {
-            next[index] = { ...next[index], seq: assistantSeq, rowId };
+            next[index] = { ...next[index], seq: assistantSeq, rowId, storedId: next[index].storedId ?? ids.assistant };
             continue;
         }
         if (next[index].role === 'user' && next[index].seq === undefined) {
-            next[index] = { ...next[index], seq: userSeq, attachments: withCameraWords(next[index].attachments, camera) };
+            // The id an edit of the message just sent names (chat-message-edit-branch-2026-11-30.md).
+            next[index] = { ...next[index], seq: userSeq, storedId: next[index].storedId ?? ids.user, attachments: withCameraWords(next[index].attachments, camera) };
             break;
         }
     }

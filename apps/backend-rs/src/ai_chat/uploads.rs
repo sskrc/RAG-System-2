@@ -116,6 +116,24 @@ fn meta_path(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.json"))
 }
 
+/// A file the conversation keeps at `source`, staged again as if it were sent
+/// ahead (a hard link where the disk allows, else a copy): the edited message's
+/// files go with its new version this way (chat-message-edit-branch-2026-11-30.md).
+/// The upload's id.
+pub(super) async fn stage_again(storage: &crate::storage::Storage, uid: u32, source: &Path, name: &str, mime: &str) -> Result<String, String> {
+    let dir = upload_dir(storage, uid).ok_or_else(|| "no place for the chat's uploads".to_string())?;
+    fs::create_dir_all(&dir).await.map_err(|error| error.to_string())?;
+    let id = Uuid::new_v4().simple().to_string();
+    let path = dir.join(&id);
+    if fs::hard_link(source, &path).await.is_err() {
+        fs::copy(source, &path).await.map_err(|error| error.to_string())?;
+    }
+    let size = fs::metadata(&path).await.map(|meta| meta.len()).map_err(|error| error.to_string())?;
+    let meta = UploadMeta { name: name.to_string(), mime: mime.to_string(), size, uid, created_at: now_secs() };
+    fs::write(meta_path(&dir, &id), serde_json::to_vec(&meta).unwrap_or_default()).await.map_err(|error| error.to_string())?;
+    Ok(id)
+}
+
 pub(super) fn staged_upload(storage: &crate::storage::Storage, uid: u32, id: &str) -> Option<StagedUpload> {
     if !valid_upload_id(id) {
         return None;

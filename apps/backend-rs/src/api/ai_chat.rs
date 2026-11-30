@@ -72,6 +72,9 @@ pub async fn chat(
             };
             AppError::new(status, refusal.to_string()).into_response()
         }
+        Err(crate::ai_chat::TurnRefusal::EditNotFound) => {
+            AppError::not_found("The message to edit is not in the conversation").into_response()
+        }
         Err(crate::ai_chat::TurnRefusal::Store(error)) => internal_error(error),
     }
 }
@@ -218,6 +221,34 @@ pub struct CreateSessionRequest {
 #[derive(Debug, Deserialize)]
 pub struct TruncateRequest {
     pub from_seq: i64,
+}
+
+/// The version of a message of the user's to put back on the conversation's line.
+#[derive(Debug, Deserialize)]
+pub struct VersionRequest {
+    pub message_id: String,
+}
+
+/// `POST /ai/chat/sessions/:session_id/versions`: another version of a message
+/// the user edited, put back on the line the conversation shows, with what
+/// followed it (chat-message-edit-branch-2026-11-30.md). 409 while the
+/// conversation answers, or when the version is not one to pick from here.
+pub async fn switch_version(
+    AuthUid(uid): AuthUid,
+    Path(session_id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+    Json(request): Json<VersionRequest>,
+) -> impl IntoResponse {
+    if state.ai_chat_store.get_session(&session_id, uid).ok().flatten().is_none() {
+        return not_found();
+    }
+    match crate::ai_chat::switch_version(&state.chat_context(), uid, &session_id, request.message_id.trim()) {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(crate::ai_chat::VersionRefusal::Busy) => {
+            AppError::coded(StatusCode::CONFLICT, ErrorCode::TurnInProgress, "This conversation is already answering").into_response()
+        }
+        Err(crate::ai_chat::VersionRefusal::Refused(error)) => AppError::new(StatusCode::CONFLICT, error).into_response(),
+    }
 }
 
 fn internal_error(error: impl std::fmt::Display) -> axum::response::Response {

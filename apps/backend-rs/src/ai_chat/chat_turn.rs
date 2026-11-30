@@ -820,7 +820,9 @@ pub(super) async fn run(state: ServerChat, uid: u32, request: ChatRequest, accep
 
     // What the model has of the conversation so far, as the chat server wrote it.
     let messages = match session_id.as_deref() {
-        Some(session) => state.app.ai_chat_store.transcript_for_prompt(session, i64::MAX, chat_history_messages()).unwrap_or_else(|error| {
+        // A new version of a message reads what came before the message it edits
+        // (chat-message-edit-branch-2026-11-30.md).
+        Some(session) => state.app.ai_chat_store.transcript_for_prompt(session, request.edit_seq.unwrap_or(i64::MAX), chat_history_messages()).unwrap_or_else(|error| {
             tracing::warn!(%error, "AI chat: reading the conversation failed");
             Vec::new()
         }),

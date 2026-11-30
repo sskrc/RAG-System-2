@@ -77,6 +77,11 @@ export interface ChatTurnRequest {
     session_id: string;
     operation_followup: OperationFollowUp | null;
     hidden_user_message: boolean;
+    /**
+     * The message of the user's this one is a new version of: the line from it on is set
+     * aside, not deleted, and its files go with the new version (chat-message-edit-branch-2026-11-30.md).
+     */
+    edit_of?: string;
     /** The app's id of the file the user has open (`selected-file-id` of `<ai-chat>`), for an app that has one. */
     selected_file_id?: string;
     language: string;
@@ -103,8 +108,10 @@ export interface ChatTransport {
     patchSession(id: string, patch: ChatSessionPatch): Promise<ChatSessionSummary>;
     deleteSession(id: string): Promise<void>;
     searchSessions(q: string, signal?: AbortSignal): Promise<ChatSearchHit[]>;
-    /** Drop `fromSeq` and everything after it: editing or retrying a message. */
+    /** Drop `fromSeq` and everything after it: a message taken back by a stop. */
     truncateSession(id: string, fromSeq: number): Promise<void>;
+    /** Another version of a message the user edited, put back on the line the conversation shows (chat-message-edit-branch-2026-11-30.md). */
+    switchVersion(id: string, messageId: string): Promise<void>;
 
     // Turns.
     /** Send a message and read the answer as it streams. */

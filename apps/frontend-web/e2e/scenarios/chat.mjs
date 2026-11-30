@@ -156,6 +156,7 @@ const conversation = (id, title, msgs, extra = {}) => {
       id: messageId, seq: i + 1, role: m.role, content: m.content ?? '',
       thinking_chars: m.thinking ? [...m.thinking].length : 0, thinking_tail: m.thinking ? lastLine(m.thinking) : null,
       ...(m.row_id ? { row_id: m.row_id } : {}),
+      ...(m.versions ? { versions: m.versions } : {}),
       tool_trace: m.tool_trace ?? null, sources: m.sources ?? null,
       presented_files: m.presented_files ?? null, todos: m.todos ?? null,
       status: m.status ?? 'complete', created_at: T + i * 10, updated_at: T + i * 10,

@@ -100,6 +100,10 @@ export const ragChatTransport: ChatTransport = {
         await apiClient.post(apiUrl(routes.aiChatSessionTruncate, { session_id: id }), { from_seq: fromSeq });
     }),
 
+    switchVersion: (id, messageId) => told(async () => {
+        await apiClient.post(apiUrl(routes.aiChatSessionVersions, { session_id: id }), { message_id: messageId });
+    }),
+
     startTurn: (request, signal) => told(async () => {
         const response = await apiFetch(apiUrl(routes.aiChat), {
             method: 'POST',

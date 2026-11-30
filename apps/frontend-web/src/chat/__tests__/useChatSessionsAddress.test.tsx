@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatSessionDetail, ChatSessionSummary } from '../chatSessionsApi';
@@ -42,10 +42,14 @@ let root: Root;
 let sessions: UseChatSessions;
 let notFound = 0;
 
-const Probe = ({ wanted }: { wanted: string | null }) => {
-    sessions = useChatSessions(true, { wanted, onNotFound: () => { notFound += 1; } });
+// The hook's value handed out after each render (react-compiler-hook-order: a test's probe
+// gives what it holds through a prop, not by writing a variable of the module).
+const Probe = ({ wanted, out }: { wanted: string | null; out: (value: UseChatSessions) => void }) => {
+    const value = useChatSessions(true, { wanted, onNotFound: () => { notFound += 1; } });
+    useEffect(() => { out(value); });
     return null;
 };
+const seen = (value: UseChatSessions) => { sessions = value; };
 
 beforeEach(() => {
     host = document.createElement('div');
@@ -60,7 +64,7 @@ afterEach(() => {
 const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
 const mount = async (fake: ReturnType<typeof server>, wanted: string | null) => {
-    await act(async () => root.render(<WithChatHost transport={fake.transport}><Probe wanted={wanted} /></WithChatHost>));
+    await act(async () => root.render(<WithChatHost transport={fake.transport}><Probe wanted={wanted} out={seen} /></WithChatHost>));
     await flush();
     await flush();
 };

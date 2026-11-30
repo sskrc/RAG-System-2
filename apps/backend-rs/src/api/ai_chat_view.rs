@@ -48,6 +48,7 @@ impl From<ChatMessage> for MessageView {
             row_id: message.row_id,
             generation: message.generation,
             attachments: message.attachments,
+            versions: (!message.versions.is_empty()).then_some(message.versions),
         }
     }
 }

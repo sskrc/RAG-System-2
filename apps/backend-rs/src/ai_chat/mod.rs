@@ -65,6 +65,17 @@ pub struct ChatRequest {
     /// to carry on, which belongs in the prompt but not in a bubble.
     #[serde(default)]
     pub hidden_user_message: bool,
+    /// The message of the user's this one is a new version of, when the user
+    /// edited it (chat-message-edit-branch-2026-11-30.md): the line from it on
+    /// is set aside, not deleted, and the edited message's files go with the
+    /// new version.
+    #[serde(default)]
+    pub edit_of: Option<String>,
+    /// Where the edited message stands, which the server finds from
+    /// `edit_of`: the history the turn reads ends before it. Never the
+    /// client's.
+    #[serde(skip)]
+    pub edit_seq: Option<i64>,
     /// The file the screen has open, by the app's id of it, which is its uuid
     /// (the chat's request names it `selected_file_id`; `selected-file-id` of
     /// `<ai-chat>`).
@@ -127,6 +138,7 @@ struct ChatAttachmentContext {
 }
 
 mod attachments;
+mod versions;
 mod browser_host;
 mod chat_cards;
 mod chat_files;
@@ -211,6 +223,7 @@ pub(crate) use interrupted::{stop_interrupted_turns, turns_left_running, RESTART
 pub(crate) use attachments::{without_camera_block, AttachmentRefusal};
 pub(crate) use persistence::TurnBusy;
 pub(crate) use runtime::{run_operation, start_turn, OperationRefusal, TurnBinding, TurnRefusal};
+pub(crate) use versions::{switch_version, VersionRefusal};
 use safety::*;
 use text_diff::*;
 use tools::*;

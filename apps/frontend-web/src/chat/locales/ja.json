@@ -79,6 +79,13 @@
         },
         "copyMessage": "コピー",
         "editMessage": "編集",
+        "versions": {
+            "label": "このメッセージの版",
+            "previous": "前の版",
+            "next": "次の版",
+            "position": "{{at}} / {{of}}",
+            "failed": "版を切り替えられませんでした: {{error}}"
+        },
         "editing": {
             "label": "メッセージを直す",
             "cancel": "キャンセル",

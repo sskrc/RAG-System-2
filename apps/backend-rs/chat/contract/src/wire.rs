@@ -167,6 +167,13 @@ pub enum LoopEvent {
         user_seq: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         assistant_seq: Option<i64>,
+        /// The rows' ids: a message just sent can be edited, and its answer's
+        /// parts opened, without reading the conversation again
+        /// (chat-message-edit-branch-2026-11-30.md).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user_message_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        assistant_message_id: Option<String>,
         /// The row that answers.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         row_id: Option<String>,

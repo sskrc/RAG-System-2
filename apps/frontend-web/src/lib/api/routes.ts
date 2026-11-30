@@ -171,6 +171,8 @@ export const routes = {
     /** `?part=thinking|trace`: what a message's folded parts hold. */
     aiChatMessageDetails: fs('ai/chat/sessions/:session_id/messages/:message_id/details', 'GET'),
     aiChatSessionTruncate: fs('ai/chat/sessions/:session_id/truncate', 'POST'),
+    /** `{message_id}`: another version of a message the user edited, put back on the line (chat-message-edit-branch-2026-11-30.md). */
+    aiChatSessionVersions: fs('ai/chat/sessions/:session_id/versions', 'POST'),
     /** The next message the box offers after an answer, or null (chat-input-suggestion-2026-11-28.md). */
     aiChatSessionSuggestion: fs('ai/chat/sessions/:session_id/suggestion', 'POST'),
     /** The owner's links to a conversation; POST makes one (chat-share-link-2026-11-22.md). */

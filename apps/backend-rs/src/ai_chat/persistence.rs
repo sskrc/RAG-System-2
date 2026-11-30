@@ -435,18 +435,24 @@ pub(super) async fn begin_turn(
         }
     }
 
-    let (user_seq, camera_marker) = match store.append_message(
-        &session_id,
-        uid,
-        MessageRole::User,
-        &request.text,
-        Some(effective_prompt),
-        MessageStatus::Complete,
-        request.hidden_user_message,
-    ) {
+    // A new version of a message the user edited takes its place, and the line
+    // from it on is set aside with it (chat-message-edit-branch-2026-11-30.md).
+    let appended = match request.edit_of.as_deref() {
+        Some(edited) => store.append_version(&session_id, uid, edited, &request.text, Some(effective_prompt)),
+        None => store.append_message(
+            &session_id,
+            uid,
+            MessageRole::User,
+            &request.text,
+            Some(effective_prompt),
+            MessageStatus::Complete,
+            request.hidden_user_message,
+        ),
+    };
+    let (user_message_id, user_seq, camera_marker) = match appended {
         Ok((message_id, seq)) => {
             let marker = record_attachments(state, uid, &session_id, &message_id, request, attachment_ids, camera_words).await;
-            (seq, marker)
+            (message_id, seq, marker)
         }
         Err(error) => {
             tracing::warn!(%error, "AI chat: recording the user message failed");
@@ -504,6 +510,8 @@ pub(super) async fn begin_turn(
         session_id: session_id.clone(),
         user_seq: Some(user_seq),
         assistant_seq: Some(assistant_seq),
+        user_message_id: Some(user_message_id),
+        assistant_message_id: Some(assistant_message_id.clone()),
         row_id: Some(row_id.to_string()),
         title: title.clone(),
         camera,

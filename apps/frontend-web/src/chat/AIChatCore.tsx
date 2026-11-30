@@ -400,26 +400,12 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
     };
 
     /**
-     * A message of the user's, edited in its bubble, sent again with `text`
-     * (chat-message-edit-branch-2026-11-30.md): its attachments go with it.
-     * Nothing changed while it was being edited; the thread is cut only now.
+     * A message of the user's, edited in its bubble, sent again with `text` as a new version
+     * of it (chat-message-edit-branch-2026-11-30.md): nothing is deleted, the old version and
+     * what followed it can be picked again, and its files go with the new version.
      */
     const editMessage = useEventCallback((messageIndex: number, message: Message, text: string) => {
-        if (message.role !== 'user') return;
-        const view = thread.view();
-        const left = (message.attachments || []).filter((attachment) => !canRestoreForEditing(attachment));
-        if (left.length > 0) {
-            composerNotice.show(t('chat.attachments.notRestored', { name: left.map((item) => item.name).join(', ') }));
-        }
-        const restoring = restoreAttachmentsForEditing(message.attachments || [], {
-            text: (id) => fetchAttachmentText(transport, view.sessionId, id),
-            dataUrl: (id, mime) => fetchAttachmentDataUrl(transport, view.sessionId, id, mime),
-        });
-        thread.truncateFrom(messageIndex, message, restoring);
-        void restoring.then((attachments) => {
-            if (!thread.isShowing(view)) return;
-            void thread.send({ text, attachments, onRefused: () => composerNotice.show(t('chat.errors.turnInProgress')) });
-        });
+        void thread.sendVersion(messageIndex, message, text, () => composerNotice.show(t('chat.errors.turnInProgress')));
     });
 
     /**
@@ -614,6 +600,8 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
                                                 onOpenAttachment={filePreview.openAttachment}
                                                 onCopy={copyMessage}
                                                 onEdit={editMessage}
+                                                onSwitchVersion={thread.switchVersion}
+                                                answering={thread.loading}
                                                 onLoadDetails={thread.loadMessageDetails}
                                                 onDeleteCameraWords={thread.loading ? undefined : thread.deleteCameraWords}
                                             />

@@ -77,6 +77,7 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
                     apiUrl(routes.shareWopiToken, { token: shareToken }, { query: { uuid: fileUuid || undefined } }),
                     { credentials: 'include' },
                 );
+                if (!response.ok) throw new Error(`share wopi token: ${response.status}`);
                 const data = await response.json();
                 accessToken = data.access_token;
             } else {
@@ -85,6 +86,7 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
                 const response = await apiFetch(apiUrl(routes.wopiToken, { uuid: fileUuid }), {
                     credentials: 'include',
                 });
+                if (!response.ok) throw new Error(`wopi token: ${response.status}`);
                 const data = await response.json();
                 accessToken = data.access_token;
             }

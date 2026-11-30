@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import { useChatHost } from './chatHost';
 import { useChatReadOnly } from './chatReadOnly';
-import { Bot, Copy, Crown, Loader2, Pencil, User } from 'lucide-react';
+import { Bot, ChevronLeft, ChevronRight, Copy, Crown, Loader2, Pencil, User } from 'lucide-react';
 import ChatMarkdown from './ui/markdown/ChatMarkdown';
 import { formatSize } from './ui/fileKind';
 import { useChatPictures } from './chatImagePolicy';
@@ -54,6 +54,10 @@ interface ChatMessageProps {
      * and cancelling it, change nothing.
      */
     onEdit: (index: number, message: Message, text: string) => void;
+    /** Another version of a message the user edited, put back on the line (its server id). */
+    onSwitchVersion?: (messageId: string) => void;
+    /** A turn is being read: the versions are not paged through meanwhile. */
+    answering?: boolean;
     /** A stored message's folded part, fetched when it is opened (its row key). */
     onLoadDetails: (rowKey: string, part: 'thinking' | 'trace') => Promise<void>;
     /** Deletes the words a camera frame left in a message (its row key); absent while a turn is being read. */
@@ -97,6 +101,8 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     onOpenAttachment,
     onCopy,
     onEdit,
+    onSwitchVersion,
+    answering = false,
     onLoadDetails,
     onDeleteCameraWords,
 }) => {
@@ -111,6 +117,9 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     const rate = assistant && !message.isStreaming ? tokensPerSecond(message.generation) : undefined;
     // The user's message open for editing in its bubble: only this row knows.
     const [editing, setEditing] = useState(false);
+    // Which of its versions this message is, when it was edited.
+    const versions = message.versions ?? [];
+    const versionAt = message.storedId ? versions.indexOf(message.storedId) : -1;
     return (
         <motion.div
             className={`${styles.messageRow} ${assistant ? styles.messageRowAssistant : styles.messageRowUser}`}
@@ -198,9 +207,36 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                         >
                             <Copy size={14} />
                         </button>
+                        {versions.length > 1 && versionAt >= 0 && (
+                            <span className={styles.versions} role="group" aria-label={t('chat.versions.label')}>
+                                <button
+                                    type="button"
+                                    onClick={() => onSwitchVersion?.(versions[versionAt - 1])}
+                                    disabled={readOnly || answering || !onSwitchVersion || versionAt === 0}
+                                    aria-label={t('chat.versions.previous')}
+                                    title={t('chat.versions.previous')}
+                                    className={`${styles.messageAction} ${chatHover.messageAction}`}
+                                >
+                                    <ChevronLeft size={14} />
+                                </button>
+                                <span className={styles.versionPosition}>{t('chat.versions.position', { at: versionAt + 1, of: versions.length })}</span>
+                                <button
+                                    type="button"
+                                    onClick={() => onSwitchVersion?.(versions[versionAt + 1])}
+                                    disabled={readOnly || answering || !onSwitchVersion || versionAt === versions.length - 1}
+                                    aria-label={t('chat.versions.next')}
+                                    title={t('chat.versions.next')}
+                                    className={`${styles.messageAction} ${chatHover.messageAction}`}
+                                >
+                                    <ChevronRight size={14} />
+                                </button>
+                            </span>
+                        )}
                         {!readOnly && (
                             <button
                                 type="button"
+                                // A message just sent can be edited once the server has numbered it.
+                                disabled={!message.storedId}
                                 onClick={() => setEditing(true)}
                                 aria-label={t('chat.editMessage')}
                                 title={t('chat.editMessage')}

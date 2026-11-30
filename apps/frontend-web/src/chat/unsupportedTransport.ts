@@ -35,6 +35,7 @@ export const unsupportedTransport = (overrides: Partial<ChatTransport> = {}): Ch
     deleteSession: refused,
     searchSessions: refused,
     truncateSession: refused,
+    switchVersion: refused,
     startTurn: refused,
     followTurn: refused,
     stopTurn: refused,

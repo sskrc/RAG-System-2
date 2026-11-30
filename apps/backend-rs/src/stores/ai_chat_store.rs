@@ -113,6 +113,10 @@ pub struct ChatMessage {
     /// How fast the answer was written, when it was timed.
     pub generation: Option<GenerationSpeed>,
     pub attachments: Vec<ChatAttachmentRow>,
+    /// The versions of a user message the user edited, oldest first, this
+    /// one among them; empty when it has only the one
+    /// (chat-message-edit-branch-2026-11-30.md). Filled in by the page.
+    pub versions: Vec<String>,
 }
 
 /// A message as the conversation shows it, and the row that wrote an answer
@@ -251,6 +255,64 @@ fn search_snippet(content: &str, words: &[String]) -> String {
     snippet
 }
 
+/// The rows of the line a conversation shows (chat-message-edit-branch-2026-11-30.md):
+/// the rest are set aside under a version of a message the user left, and come
+/// back with it. Every read of a conversation's messages as a conversation (its
+/// page, the prompt, the preview, the search, the cards, its files) holds to
+/// it; the readers of every row (ownership, attachments, the room, `seq`, the
+/// sweeps) are named in `every_line_reader_says_so`.
+macro_rules! on_line {
+    () => {
+        "stashed_in IS NULL"
+    };
+}
+
+/// [`on_line`] for a query that names the messages `m`.
+macro_rules! m_on_line {
+    () => {
+        "m.stashed_in IS NULL"
+    };
+}
+
+/// The line of `session_id` from the user's message `edited` on set aside
+/// under `edited`'s id, for a new version to take its place; the versions'
+/// group (`fork_of`) the new one joins. Refused when `edited` is not a message
+/// of the user's on the line, or a turn still writes the line.
+fn set_line_aside_from(tx: &rusqlite::Transaction<'_>, session_id: &str, edited: &str) -> StoreResult<String> {
+    let found: Option<(i64, String, Option<String>)> = tx
+        .query_row(
+            concat!("SELECT seq, role, fork_of FROM ai_chat_messages WHERE id = ?1 AND session_id = ?2 AND ", on_line!()),
+            params![edited, session_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let Some((from, role, fork_of)) = found else {
+        return Err("the message is not on the conversation's line".into());
+    };
+    if role != MessageRole::User.as_str() {
+        return Err("only a message of the user's has versions".into());
+    }
+    refuse_while_written(tx, session_id)?;
+    tx.execute(
+        concat!("UPDATE ai_chat_messages SET stashed_in = ?3 WHERE session_id = ?1 AND seq >= ?2 AND ", on_line!()),
+        params![session_id, from, edited],
+    )?;
+    Ok(fork_of.unwrap_or_else(|| edited.to_string()))
+}
+
+/// A turn still writes the line: its rows are not set aside under it.
+fn refuse_while_written(tx: &rusqlite::Transaction<'_>, session_id: &str) -> StoreResult<()> {
+    let writing: i64 = tx.query_row(
+        concat!("SELECT COUNT(*) FROM ai_chat_messages WHERE session_id = ?1 AND status = 'streaming' AND ", on_line!()),
+        params![session_id],
+        |row| row.get(0),
+    )?;
+    if writing > 0 {
+        return Err("a turn is still writing the conversation".into());
+    }
+    Ok(())
+}
+
 fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
@@ -320,13 +382,16 @@ fn preview_of(content: &str) -> Option<String> {
     Some(clamp_chars(line, 120))
 }
 
-const SESSION_COLUMNS: &str = "s.id, s.title, s.title_overridden, s.model_id, s.pinned, \
+const SESSION_COLUMNS: &str = concat!(
+    "s.id, s.title, s.title_overridden, s.model_id, s.pinned, \
      s.last_prompt_tokens, s.last_context_length, s.created_at, s.updated_at, \
-     (SELECT COUNT(*) FROM ai_chat_messages m WHERE m.session_id = s.id AND m.hidden = 0), \
-     (SELECT m.content FROM ai_chat_messages m \
-        WHERE m.session_id = s.id AND m.hidden = 0 AND m.content <> '' \
-        ORDER BY m.seq DESC LIMIT 1), \
-     s.unread";
+     (SELECT COUNT(*) FROM ai_chat_messages m WHERE m.session_id = s.id AND m.hidden = 0 AND ",
+    m_on_line!(),
+    "), (SELECT m.content FROM ai_chat_messages m \
+        WHERE m.session_id = s.id AND m.hidden = 0 AND m.content <> '' AND ",
+    m_on_line!(),
+    " ORDER BY m.seq DESC LIMIT 1), s.unread"
+);
 
 fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
     let preview: Option<String> = row.get(10)?;
@@ -373,6 +438,7 @@ fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
             _ => None,
         },
         attachments: Vec::new(),
+        versions: Vec::new(),
     })
 }
 
@@ -685,7 +751,8 @@ impl AiChatStore {
         let conn = self.reader();
         let mut stmt = conn.prepare(&format!(
             "SELECT {MESSAGE_COLUMNS} FROM ai_chat_messages \
-             WHERE session_id = ?1 ORDER BY seq ASC"
+             WHERE session_id = ?1 AND {} ORDER BY seq ASC",
+            on_line!()
         ))?;
         let mut messages = stmt
             .query_map(params![session_id], map_message)?
@@ -722,8 +789,9 @@ impl AiChatStore {
         let limit = limit.clamp(1, 500);
         let mut stmt = conn.prepare(&format!(
             "SELECT {MESSAGE_COLUMNS} FROM ai_chat_messages \
-             WHERE session_id = ?1 AND seq < ?2 AND hidden = 0 AND role <> 'system' \
-             ORDER BY seq DESC LIMIT ?3"
+             WHERE session_id = ?1 AND seq < ?2 AND hidden = 0 AND role <> 'system' AND {} \
+             ORDER BY seq DESC LIMIT ?3",
+            on_line!()
         ))?;
         // One more than asked answers "is there an older page?".
         let mut messages = stmt
@@ -734,7 +802,143 @@ impl AiChatStore {
         messages.reverse();
         let from_seq = messages.first().map_or(0, |message| message.seq);
         Self::attach(&conn, session_id, (from_seq, before_seq), &mut messages)?;
+        Self::fill_versions(&conn, session_id, &mut messages)?;
         Ok(Some((messages, has_more)))
+    }
+
+    /// The versions of each user message of `messages` that was edited
+    /// (`ChatMessage::versions`): the message the group began with and every
+    /// later version (`fork_of`), oldest first.
+    fn fill_versions(conn: &Connection, session_id: &str, messages: &mut [ChatMessage]) -> StoreResult<()> {
+        let mut stmt = conn.prepare(
+            "SELECT id, COALESCE(fork_of, id) FROM ai_chat_messages \
+             WHERE session_id = ?1 AND role = 'user' \
+               AND (fork_of IS NOT NULL OR id IN (SELECT fork_of FROM ai_chat_messages WHERE session_id = ?1 AND fork_of IS NOT NULL)) \
+             ORDER BY seq",
+        )?;
+        let mut groups: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+        for row in stmt.query_map(params![session_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))? {
+            let (id, group) = row?;
+            groups.entry(group).or_default().push(id);
+        }
+        if groups.is_empty() {
+            return Ok(());
+        }
+        let group_of: std::collections::HashMap<&str, &str> =
+            groups.iter().flat_map(|(group, ids)| ids.iter().map(move |id| (id.as_str(), group.as_str()))).collect();
+        for message in messages.iter_mut().filter(|message| message.role == MessageRole::User) {
+            if let Some(versions) = group_of.get(message.id.as_str()).and_then(|group| groups.get(*group)) {
+                if versions.len() > 1 {
+                    message.versions = versions.clone();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A message of the user's on the line of `owner_uid`'s conversation, as a
+    /// new version of it is sent (chat-message-edit-branch-2026-11-30.md): its
+    /// place (`seq`) and its files, in their order. `None` when there is no
+    /// such message (another conversation's, one set aside, an answer).
+    pub fn version_target(&self, session_id: &str, owner_uid: u32, message_id: &str) -> StoreResult<Option<(i64, Vec<StoredAttachment>)>> {
+        let conn = self.reader();
+        let seq: Option<i64> = conn
+            .query_row(
+                concat!(
+                    "SELECT m.seq FROM ai_chat_messages m JOIN ai_chat_sessions s ON s.id = m.session_id \
+                     WHERE m.id = ?1 AND m.session_id = ?2 AND s.owner_uid = ?3 AND m.role = 'user' AND m.hidden = 0 AND ",
+                    m_on_line!()
+                ),
+                params![message_id, session_id, owner_uid as i64],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(seq) = seq else { return Ok(None) };
+        let mut stmt = conn.prepare(
+            "SELECT id, position, kind, name, mime, size, truncated, preview, server_file \
+             FROM ai_chat_attachments WHERE message_id = ?1 ORDER BY position",
+        )?;
+        let files = stmt
+            .query_map(params![message_id], |row| {
+                Ok(StoredAttachment {
+                    row: ChatAttachmentRow {
+                        id: row.get(0)?,
+                        position: row.get(1)?,
+                        kind: row.get(2)?,
+                        name: row.get(3)?,
+                        mime: row.get(4)?,
+                        size: row.get(5)?,
+                        truncated: row.get::<_, i64>(6)? != 0,
+                        preview: row.get(7)?,
+                    },
+                    server_file: row.get(8)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Some((seq, files)))
+    }
+
+    /// The version `chosen` of a message of the user's brought back onto the
+    /// line, and the version that was there set aside under its own id with
+    /// what follows it (chat-message-edit-branch-2026-11-30.md). `false` when
+    /// `chosen` is on the line already. Refused when it is no version of a
+    /// message whose place is on the line (one set aside inside another
+    /// version is picked from there), or a turn still writes the line.
+    pub fn switch_version(&self, session_id: &str, owner_uid: u32, chosen: &str) -> StoreResult<bool> {
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        let owned: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM ai_chat_sessions WHERE id = ?1 AND owner_uid = ?2",
+            params![session_id, owner_uid as i64],
+            |row| row.get(0),
+        )?;
+        if owned == 0 {
+            return Err("chat session not found".into());
+        }
+        let found: Option<(Option<String>, Option<String>, String)> = tx
+            .query_row(
+                "SELECT stashed_in, fork_of, role FROM ai_chat_messages WHERE id = ?1 AND session_id = ?2",
+                params![chosen, session_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let Some((stashed_in, fork_of, role)) = found else {
+            return Err("no such message in the conversation".into());
+        };
+        if role != MessageRole::User.as_str() {
+            return Err("only a message of the user's has versions".into());
+        }
+        match stashed_in.as_deref() {
+            None => return Ok(false),
+            Some(under) if under != chosen => return Err("the version is set aside inside another one".into()),
+            Some(_) => {}
+        }
+        let group = fork_of.unwrap_or_else(|| chosen.to_string());
+        let shown: Option<(String, i64)> = tx
+            .query_row(
+                concat!(
+                    "SELECT id, seq FROM ai_chat_messages WHERE session_id = ?1 AND role = 'user' AND (id = ?2 OR fork_of = ?2) AND ",
+                    on_line!()
+                ),
+                params![session_id, group],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((shown, from)) = shown else {
+            return Err("the message's place is not on the line".into());
+        };
+        refuse_while_written(&tx, session_id)?;
+        tx.execute(
+            concat!("UPDATE ai_chat_messages SET stashed_in = ?3 WHERE session_id = ?1 AND seq >= ?2 AND ", on_line!()),
+            params![session_id, from, shown],
+        )?;
+        tx.execute("UPDATE ai_chat_messages SET stashed_in = NULL WHERE session_id = ?1 AND stashed_in = ?2", params![session_id, chosen])?;
+        tx.execute(
+            "UPDATE ai_chat_sessions SET updated_at = ?2 WHERE id = ?1",
+            params![session_id, crate::common::util::unix_now_secs_i64()],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Whether the conversation showed the file of the tree `file_uuid`: a
@@ -751,9 +955,12 @@ impl AiChatStore {
         }
         let conn = self.reader();
         let mut stmt = conn.prepare_cached(
-            "SELECT presented_files, sources, tool_trace FROM ai_chat_messages \
-             WHERE session_id = ?1 AND hidden = 0 AND role <> 'system' \
-               AND (instr(presented_files, ?2) > 0 OR instr(sources, ?2) > 0 OR instr(tool_trace, ?2) > 0)",
+            concat!(
+                "SELECT presented_files, sources, tool_trace FROM ai_chat_messages \
+                 WHERE session_id = ?1 AND hidden = 0 AND role <> 'system' AND ",
+                on_line!(),
+                " AND (instr(presented_files, ?2) > 0 OR instr(sources, ?2) > 0 OR instr(tool_trace, ?2) > 0)"
+            ),
         )?;
         let rows = stmt.query_map(params![session_id, file_uuid], |row| {
             Ok((
@@ -849,10 +1056,13 @@ impl AiChatStore {
         }
         let conn = self.reader();
         let mut stmt = conn.prepare(
-            "SELECT role, COALESCE(NULLIF(model_content, ''), content) \
-             FROM ai_chat_messages \
-             WHERE session_id = ?1 AND seq < ?2 AND status <> 'streaming' \
-             ORDER BY seq DESC LIMIT ?3",
+            concat!(
+                "SELECT role, COALESCE(NULLIF(model_content, ''), content) \
+                 FROM ai_chat_messages \
+                 WHERE session_id = ?1 AND seq < ?2 AND status <> 'streaming' AND ",
+                on_line!(),
+                " ORDER BY seq DESC LIMIT ?3"
+            ),
         )?;
         let mut entries = stmt
             .query_map(params![session_id, before_seq, limit], |row| {
@@ -876,9 +1086,12 @@ impl AiChatStore {
         }
         let conn = self.reader();
         let mut stmt = conn.prepare(
-            "SELECT role, status, content, row_id FROM ai_chat_messages \
-             WHERE session_id = ?1 AND hidden = 0 AND role <> 'system' \
-             ORDER BY seq DESC LIMIT ?2",
+            concat!(
+                "SELECT role, status, content, row_id FROM ai_chat_messages \
+                 WHERE session_id = ?1 AND hidden = 0 AND role <> 'system' AND ",
+                on_line!(),
+                " ORDER BY seq DESC LIMIT ?2"
+            ),
         )?;
         let mut tail = stmt
             .query_map(params![session_id, limit], |row| {
@@ -938,6 +1151,38 @@ impl AiChatStore {
         status: MessageStatus,
         hidden: bool,
     ) -> StoreResult<(String, i64)> {
+        self.append_in(session_id, owner_uid, role, content, model_content, status, hidden, None)
+    }
+
+    /// The user's message sent again as a new version of `edited`, a message
+    /// of the user's on the line (chat-message-edit-branch-2026-11-30.md): the
+    /// line from `edited` on is set aside under `edited`'s id, and the new
+    /// version takes its place, in one transaction. Refused, with nothing set
+    /// aside, when `edited` is not such a message or a turn still writes the
+    /// line.
+    pub fn append_version(
+        &self,
+        session_id: &str,
+        owner_uid: u32,
+        edited: &str,
+        content: &str,
+        model_content: Option<&str>,
+    ) -> StoreResult<(String, i64)> {
+        self.append_in(session_id, owner_uid, MessageRole::User, content, model_content, MessageStatus::Complete, false, Some(edited))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn append_in(
+        &self,
+        session_id: &str,
+        owner_uid: u32,
+        role: MessageRole,
+        content: &str,
+        model_content: Option<&str>,
+        status: MessageStatus,
+        hidden: bool,
+        edited: Option<&str>,
+    ) -> StoreResult<(String, i64)> {
         let id = new_id();
         let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
@@ -950,6 +1195,11 @@ impl AiChatStore {
         if owned == 0 {
             return Err("chat session not found".into());
         }
+        let fork_of = match edited {
+            None => None,
+            Some(edited) => Some(set_line_aside_from(&tx, session_id, edited)?),
+        };
+        // Every row counts, the ones set aside too: a number is never given twice.
         let seq: i64 = tx.query_row(
             "SELECT COALESCE(MAX(seq), 0) + 1 FROM ai_chat_messages WHERE session_id = ?1",
             params![session_id],
@@ -957,8 +1207,8 @@ impl AiChatStore {
         )?;
         tx.execute(
             "INSERT INTO ai_chat_messages \
-             (id, session_id, seq, role, content, model_content, hidden, status, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+             (id, session_id, seq, role, content, model_content, hidden, status, created_at, updated_at, fork_of) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
             params![
                 id,
                 session_id,
@@ -969,6 +1219,7 @@ impl AiChatStore {
                 i64::from(hidden),
                 status.as_str(),
                 now,
+                fork_of,
             ],
         )?;
         tx.execute(
@@ -1072,10 +1323,13 @@ impl AiChatStore {
         }
         let conn = self.reader();
         let mut stmt = conn.prepare(
-            "SELECT role, COALESCE(NULLIF(model_content, ''), content), transcript \
-             FROM ai_chat_messages \
-             WHERE session_id = ?1 AND seq < ?2 AND status <> 'streaming' \
-             ORDER BY seq DESC LIMIT ?3",
+            concat!(
+                "SELECT role, COALESCE(NULLIF(model_content, ''), content), transcript \
+                 FROM ai_chat_messages \
+                 WHERE session_id = ?1 AND seq < ?2 AND status <> 'streaming' AND ",
+                on_line!(),
+                " ORDER BY seq DESC LIMIT ?3"
+            ),
         )?;
         let mut rows = stmt
             .query_map(params![session_id, before_seq, limit], |row| {
@@ -1167,21 +1421,40 @@ impl AiChatStore {
         if owned == 0 {
             return Err("chat session not found".into());
         }
-        let attachment_ids = {
-            let mut stmt = tx.prepare(
-                "SELECT a.id FROM ai_chat_attachments a \
-                 JOIN ai_chat_messages m ON m.id = a.message_id \
-                 WHERE m.session_id = ?1 AND m.seq >= ?2",
-            )?;
-            let ids = stmt
-                .query_map(params![session_id, from_seq], |row| row.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()?;
+        // The line from `from_seq` on, and what hangs under it: the other versions of a
+        // message that goes, and what was set aside under any of them. A version set aside
+        // before `from_seq` (and what follows it) is another branch, and stays
+        // (chat-message-edit-branch-2026-11-30.md).
+        let mut gone: Vec<String> = {
+            let mut stmt = tx.prepare(concat!("SELECT id FROM ai_chat_messages WHERE session_id = ?1 AND seq >= ?2 AND ", on_line!()))?;
+            let ids = stmt.query_map(params![session_id, from_seq], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
             ids
         };
-        tx.execute(
-            "DELETE FROM ai_chat_messages WHERE session_id = ?1 AND seq >= ?2",
-            params![session_id, from_seq],
-        )?;
+        let mut seen: std::collections::HashSet<String> = gone.iter().cloned().collect();
+        let mut at = 0;
+        while at < gone.len() {
+            let id = gone[at].clone();
+            at += 1;
+            let mut stmt = tx.prepare(
+                "SELECT id FROM ai_chat_messages WHERE session_id = ?1 AND ( \
+                   stashed_in = ?2 \
+                   OR fork_of = (SELECT COALESCE(fork_of, id) FROM ai_chat_messages WHERE id = ?2 AND role = 'user') \
+                   OR id = (SELECT COALESCE(fork_of, id) FROM ai_chat_messages WHERE id = ?2 AND role = 'user'))",
+            )?;
+            let hanging = stmt.query_map(params![session_id, id], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+            for next in hanging {
+                if seen.insert(next.clone()) {
+                    gone.push(next);
+                }
+            }
+        }
+        let mut attachment_ids = Vec::new();
+        for id in &gone {
+            let mut stmt = tx.prepare("SELECT id FROM ai_chat_attachments WHERE message_id = ?1")?;
+            let ids = stmt.query_map(params![id], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+            attachment_ids.extend(ids);
+            tx.execute("DELETE FROM ai_chat_messages WHERE id = ?1 AND session_id = ?2", params![id, session_id])?;
+        }
         tx.execute(
             "UPDATE ai_chat_sessions SET updated_at = ?2 WHERE id = ?1",
             params![session_id, crate::common::util::unix_now_secs_i64()],
@@ -1230,14 +1503,19 @@ impl AiChatStore {
             if hits.len() as i64 >= limit.clamp(1, 100) {
                 break;
             }
-            if !seen.insert(session_id.clone()) {
+            // A conversation counts once, by its best hit on the line it shows: a hit in
+            // a version set aside is passed over, not the conversation.
+            if seen.contains(&session_id) {
                 continue;
             }
             let hit = conn
                 .query_row(
-                    "SELECT s.id, s.title, s.updated_at, m.id, m.seq, m.role, m.content \
-                     FROM ai_chat_messages m JOIN ai_chat_sessions s ON s.id = m.session_id \
-                     WHERE m.id = ?1 AND s.owner_uid = ?2",
+                    concat!(
+                        "SELECT s.id, s.title, s.updated_at, m.id, m.seq, m.role, m.content \
+                         FROM ai_chat_messages m JOIN ai_chat_sessions s ON s.id = m.session_id \
+                         WHERE m.id = ?1 AND s.owner_uid = ?2 AND ",
+                        m_on_line!()
+                    ),
                     params![message_id, owner_uid as i64],
                     |row| {
                         Ok(ChatSearchHit {
@@ -1252,6 +1530,9 @@ impl AiChatStore {
                     },
                 )
                 .optional()?;
+            if hit.is_some() {
+                seen.insert(session_id.clone());
+            }
             hits.extend(hit);
         }
         Ok(hits)
@@ -1458,9 +1739,12 @@ impl AiChatStore {
         let conn = self.reader();
         Ok(conn
             .query_row(
-                "SELECT id FROM ai_chat_messages \
-                 WHERE session_id = ?1 AND role = 'assistant' AND instr(tool_trace, ?2) > 0 \
-                 ORDER BY seq DESC LIMIT 1",
+                concat!(
+                    "SELECT id FROM ai_chat_messages \
+                     WHERE session_id = ?1 AND role = 'assistant' AND instr(tool_trace, ?2) > 0 AND ",
+                    on_line!(),
+                    " ORDER BY seq DESC LIMIT 1"
+                ),
                 params![session_id, needle],
                 |row| row.get(0),
             )
@@ -1658,7 +1942,7 @@ impl AiChatStore {
              FROM ai_chat_attachments a \
              JOIN ai_chat_messages m ON m.id = a.message_id \
              JOIN ai_chat_sessions s ON s.id = m.session_id \
-             WHERE m.session_id = ?1 AND s.owner_uid = ?2 \
+             WHERE m.session_id = ?1 AND s.owner_uid = ?2 AND m.stashed_in IS NULL \
              ORDER BY m.seq DESC, a.position DESC",
         )?;
         let rows = statement
@@ -2417,5 +2701,175 @@ mod tests {
         store.end_running_turn("turn_b").unwrap();
         store.end_running_turn("turn_c").unwrap();
         assert!(store.running_turns().unwrap().is_empty());
+    }
+
+    /// chat-message-edit-branch-2026-11-30.md: the messages as a tree (a message
+    /// of the user's edited is a sibling of the version it was made from), and the
+    /// line the conversation shows is the path through the versions picked, after
+    /// any run of sends, edits and picks, a fork inside a fork among them. A cut
+    /// from a message of the line takes the path from it on and what hangs under
+    /// it, and leaves the other branches.
+    #[test]
+    fn the_line_is_the_path_through_the_versions_picked() {
+        use rand::{Rng, SeedableRng};
+        use std::collections::{HashMap, HashSet};
+        struct Node {
+            children: Vec<String>,
+            picked: usize,
+        }
+        fn path(tree: &HashMap<String, Node>) -> Vec<String> {
+            let mut out = Vec::new();
+            let mut at = String::new();
+            while let Some(next) = tree[&at].children.get(tree[&at].picked) {
+                out.push(next.clone());
+                at = next.clone();
+            }
+            out
+        }
+        fn grow(tree: &mut HashMap<String, Node>, parent_of: &mut HashMap<String, String>, parent: &str, id: &str) {
+            let node = tree.get_mut(parent).unwrap();
+            node.children.push(id.to_string());
+            node.picked = node.children.len() - 1;
+            tree.insert(id.to_string(), Node { children: Vec::new(), picked: 0 });
+            parent_of.insert(id.to_string(), parent.to_string());
+        }
+        fn subtree(tree: &HashMap<String, Node>, id: &str, out: &mut Vec<String>) {
+            out.push(id.to_string());
+            for child in &tree[id].children {
+                subtree(tree, child, out);
+            }
+        }
+        let count = |store: &AiChatStore, session: &str| -> i64 {
+            store.reader().query_row("SELECT COUNT(*) FROM ai_chat_messages WHERE session_id = ?1", params![session], |row| row.get(0)).unwrap()
+        };
+        for seed in 0..60u64 {
+            let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
+            let store = store();
+            let session = store.create_session(1000, None, None).unwrap().id;
+            let mut tree: HashMap<String, Node> = HashMap::new();
+            tree.insert(String::new(), Node { children: Vec::new(), picked: 0 });
+            let mut parent_of: HashMap<String, String> = HashMap::new();
+            let mut users: HashSet<String> = HashSet::new();
+            let answer = |store: &AiChatStore| store.append_message(&session, 1000, MessageRole::Assistant, "a", None, MessageStatus::Complete, false).unwrap().0;
+            for step in 0..40 {
+                let line = path(&tree);
+                let on_line: Vec<String> = line.iter().filter(|id| users.contains(*id)).cloned().collect();
+                let choice = if on_line.is_empty() { 0 } else { rng.gen_range(0..3) };
+                match choice {
+                    0 => {
+                        let parent = line.last().cloned().unwrap_or_default();
+                        let asked = store.append_message(&session, 1000, MessageRole::User, "q", None, MessageStatus::Complete, false).unwrap().0;
+                        grow(&mut tree, &mut parent_of, &parent, &asked);
+                        users.insert(asked.clone());
+                        let answered = answer(&store);
+                        grow(&mut tree, &mut parent_of, &asked, &answered);
+                    }
+                    1 => {
+                        let edited = on_line[rng.gen_range(0..on_line.len())].clone();
+                        let version = store.append_version(&session, 1000, &edited, "q2", None).unwrap().0;
+                        let parent = parent_of[&edited].clone();
+                        grow(&mut tree, &mut parent_of, &parent, &version);
+                        users.insert(version.clone());
+                        let answered = answer(&store);
+                        grow(&mut tree, &mut parent_of, &version, &answered);
+                    }
+                    _ => {
+                        let at = on_line[rng.gen_range(0..on_line.len())].clone();
+                        let parent = parent_of[&at].clone();
+                        let siblings = tree[&parent].children.clone();
+                        let chosen = rng.gen_range(0..siblings.len());
+                        let moved = store.switch_version(&session, 1000, &siblings[chosen]).unwrap();
+                        assert_eq!(moved, siblings[chosen] != at, "seed {seed} step {step}");
+                        tree.get_mut(&parent).unwrap().picked = chosen;
+                    }
+                }
+                let shown: Vec<String> = store.list_messages(&session).unwrap().into_iter().map(|message| message.id).collect();
+                assert_eq!(shown, path(&tree), "seed {seed} step {step}");
+            }
+            // The page names each edited message's versions, oldest first.
+            let (page, _) = store.list_visible_page(&session, None, 500).unwrap().unwrap();
+            for message in page.iter().filter(|message| message.role == MessageRole::User) {
+                let siblings = &tree[&parent_of[&message.id]].children;
+                let expected: Vec<String> = if siblings.len() > 1 { siblings.clone() } else { Vec::new() };
+                assert_eq!(message.versions, expected, "seed {seed}");
+            }
+            // A cut from a message of the line.
+            let line = path(&tree);
+            if line.is_empty() {
+                continue;
+            }
+            let from = rng.gen_range(0..line.len());
+            let cut_seq = store.list_messages(&session).unwrap()[from].seq;
+            let parent = parent_of[&line[from]].clone();
+            let mut gone = Vec::new();
+            for child in tree[&parent].children.clone() {
+                subtree(&tree, &child, &mut gone);
+            }
+            store.truncate_from(&session, 1000, cut_seq).unwrap();
+            let node = tree.get_mut(&parent).unwrap();
+            node.children.clear();
+            node.picked = 0;
+            for id in &gone {
+                tree.remove(id);
+            }
+            assert_eq!(store.list_messages(&session).unwrap().into_iter().map(|message| message.id).collect::<Vec<_>>(), path(&tree), "seed {seed}");
+            assert_eq!(count(&store, &session), tree.len() as i64 - 1, "seed {seed}: the other branches stay, nothing under the cut does");
+        }
+    }
+
+    /// A new version is refused, with nothing set aside, for an answer, a message
+    /// set aside, another conversation's, or while a turn writes the line.
+    #[test]
+    fn a_version_is_made_only_of_a_message_of_the_users_on_the_line() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap().id;
+        let other = store.create_session(1000, None, None).unwrap().id;
+        let (asked, _) = store.append_message(&session, 1000, MessageRole::User, "q", None, MessageStatus::Complete, false).unwrap();
+        let (answered, _) = store.append_message(&session, 1000, MessageRole::Assistant, "a", None, MessageStatus::Complete, false).unwrap();
+        assert!(store.append_version(&session, 1000, &answered, "x", None).is_err());
+        assert!(store.append_version(&other, 1000, &asked, "x", None).is_err());
+        assert!(store.append_version(&session, 2000, &asked, "x", None).is_err());
+        assert!(store.version_target(&session, 2000, &asked).unwrap().is_none(), "another user's");
+        let (writing, _) = store.append_message(&session, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false).unwrap();
+        assert!(store.append_version(&session, 1000, &asked, "x", None).is_err(), "a turn writes the line");
+        assert_eq!(store.list_messages(&session).unwrap().len(), 3, "nothing set aside");
+        store.truncate_from(&session, 1000, store.get_message(&writing).unwrap().unwrap().seq).unwrap();
+        let (version, _) = store.append_version(&session, 1000, &asked, "x", None).unwrap();
+        assert!(store.append_version(&session, 1000, &asked, "y", None).is_err(), "set aside now");
+        assert!(store.version_target(&session, 1000, &asked).unwrap().is_none());
+        assert_eq!(store.version_target(&session, 1000, &version).unwrap().map(|(seq, _)| seq), Some(3), "the number the cut freed");
+        // Back to the first: the answer comes back with it.
+        assert!(store.switch_version(&session, 1000, &asked).unwrap());
+        assert_eq!(store.list_messages(&session).unwrap().into_iter().map(|m| m.id).collect::<Vec<_>>(), vec![asked.clone(), answered]);
+        assert!(!store.switch_version(&session, 1000, &asked).unwrap(), "on the line already");
+        assert!(store.switch_version(&session, 2000, &version).is_err(), "another user's");
+    }
+
+    /// Every query of the conversation's messages holds to the line the
+    /// conversation shows, but the readers of every row, named here
+    /// (chat-message-edit-branch-2026-11-30.md).
+    #[test]
+    fn every_line_reader_says_so() {
+        const EVERY_ROW: &[&str] = &[
+            "index_message_text", "delete_empty_sessions", "attach", "get_owned_message", "append_in", "finish_message",
+            "append_transcript", "set_message_row", "get_message", "has_visible_messages", "truncate_from",
+            "backfill_search_index", "settle_trace_card", "sweep_orphan_streaming", "remove_camera_words", "find_attachment",
+            "attachment_id_in_session", "attachment_bytes_of", "fill_versions", "switch_version", "version_target",
+            "append_canvas_line", "remove_canvas_line", "set_canvas_trace", "list_visible_page", "search_messages",
+        ];
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/stores");
+        let mut found = Vec::new();
+        for file in ["ai_chat_store.rs", "ai_chat_store/canvas.rs"] {
+            let text = std::fs::read_to_string(dir.join(file)).unwrap();
+            let production = text.split("#[cfg(test)]").next().unwrap();
+            for piece in production.split("\n    pub fn ").flat_map(|piece| piece.split("\n    fn ")).flat_map(|piece| piece.split("\nfn ")).skip(1) {
+                let name = piece.split(['(', '<']).next().unwrap_or_default().trim().to_string();
+                let reads = piece.contains("FROM ai_chat_messages ") || piece.contains("FROM ai_chat_messages\"") || piece.contains("JOIN ai_chat_messages");
+                if reads && !piece.contains("on_line!()") && !piece.contains("stashed_in IS NULL") && !EVERY_ROW.contains(&name.as_str()) {
+                    found.push(format!("{file}: {name}"));
+                }
+            }
+        }
+        assert!(found.is_empty(), "a read of the conversation's messages that does not hold to the line (on_line!), or say it reads every row: {found:?}");
     }
 }

@@ -271,7 +271,7 @@ export const overlayTransform = (
  * same board's cutout has a 0.151 mm chamfer), which is why only loose ENDS
  * are joined and never the corners in between.
  */
-export const OUTLINE_GAP_MM = 0.3;
+const OUTLINE_GAP_MM = 0.3;
 
 type Point = readonly [number, number];
 

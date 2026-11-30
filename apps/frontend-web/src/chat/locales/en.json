@@ -79,6 +79,13 @@
         },
         "copyMessage": "Copy",
         "editMessage": "Edit",
+        "versions": {
+            "label": "Versions of this message",
+            "previous": "Previous version",
+            "next": "Next version",
+            "position": "{{at}} / {{of}}",
+            "failed": "Could not switch the version: {{error}}"
+        },
         "editing": {
             "label": "Edit the message",
             "cancel": "Cancel",

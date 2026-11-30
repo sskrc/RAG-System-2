@@ -70,7 +70,7 @@ pub trait PendingStore: Send + Sync {
 // What a file of a conversation is, how a tool names it and the trait of the app
 // that holds them are the contract's (the backend's own tools name them the same
 // way); the paths stay.
-pub use ai_host_contract::chat_files::{reference, tool_file_id, ChatFiles, FileRow, ImageCopy, ListedFile, Maker, StagedFile, MAX_EDGE, PREFIX, SEARCH_THUMBNAIL_PREFIX, THUMBNAIL_EDGE};
+pub use ai_host_contract::chat_files::{reference, ChatFiles, FileRow, ImageCopy, ListedFile, Maker, StagedFile, MAX_EDGE, PREFIX, SEARCH_THUMBNAIL_PREFIX, THUMBNAIL_EDGE};
 
 /// The coder of a picture fetched from the web, read off its first bytes:
 /// JPEG, PNG, GIF and WebP only, whatever the server said it was.
@@ -82,4 +82,13 @@ pub fn sniffed_coder(bytes: &[u8]) -> Option<&'static str> {
         [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("webp"),
         _ => None,
     }
+}
+
+/// The id of a file a tool of the harness puts in the conversation (a
+/// download, an MCP server's picture): the form the chat's own tools' files
+/// have (`file_<hex>`). The screen takes a file of that form into the
+/// conversation as the call ends, and not again at the turn's end; a file
+/// under another id was taken in twice (chat-http-request-files-2026-11-30.md).
+pub fn tool_file_id() -> String {
+    format!("file_{}", uuid::Uuid::new_v4().simple())
 }

@@ -955,10 +955,24 @@ CREATE TABLE ai_chat_messages (
     -- turn made it (a row the router's stream was lost for), and the next turn
     -- reads `model_content`/`content` of the pair instead.
     transcript      TEXT,
+    -- A message the user edited and sent again is a new version beside the
+    -- old one, which is kept (chat-message-edit-branch-2026-11-30.md). The
+    -- conversation shows one line of them, in `seq` order: the rows whose
+    -- `stashed_in` is NULL. The rest of a line the user left (from the
+    -- version they edited on) is set aside under that version's id, and comes
+    -- back when they pick it again; what was set aside inside it keeps its
+    -- own mark, so a branch picked inside another is still picked there.
+    stashed_in      TEXT,
+    -- A version's group (a user message): the id of the first version of the
+    -- message, on every later version. NULL on the first and on every other
+    -- message.
+    fork_of         TEXT,
     UNIQUE (session_id, seq)
 );
 -- Also the FK child index for session_id.
 CREATE INDEX idx_ai_chat_messages_session ON ai_chat_messages(session_id, seq);
+-- The rows set aside under a version, which come back with it.
+CREATE INDEX idx_ai_chat_messages_stashed ON ai_chat_messages(session_id, stashed_in);
 
 -- What the user attached to a message. Metadata only: the bytes live under
 -- `<pool>/ai-chat-attachments/<session_id>/<id>`, like every other
