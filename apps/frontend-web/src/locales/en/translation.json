@@ -609,6 +609,7 @@
             "drawioLoading": "Loading Diagram Editor...",
             "drawioLoadFailed": "Failed to load diagram data.",
             "officeInitializing": "Initializing Office Preview...",
+            "officeFailed": "This file could not be opened in Office. Download it to open it.",
             "loadingModel": "Loading 3D Model...",
             "resetView": "Reset View",
             "assemblyLimited": "Too many part references; some parts are left out",

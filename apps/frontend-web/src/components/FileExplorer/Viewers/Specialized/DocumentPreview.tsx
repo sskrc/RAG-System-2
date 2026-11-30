@@ -26,6 +26,8 @@ interface DocumentPreviewProps {
 const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, readOnly, shareToken, wopiFrom }) => {
     const { t, i18n } = useTranslation();
     const [iframeUrl, setIframeUrl] = useState<string>('');
+    // The token was refused or could not be had: said, not left loading.
+    const [failed, setFailed] = useState(false);
 
     // Fetches a WOPI token and (re)loads the Collabora iframe: only when the
     // document or its permissions change.
@@ -97,13 +99,17 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
             }
 
             if (!cancelled) {
+                setFailed(false);
                 setIframeUrl(url);
             }
         };
 
         buildIframeUrl().catch((err) => {
             console.error('Failed to initialize office preview:', err);
-            if (!cancelled) setIframeUrl('');
+            if (!cancelled) {
+                setIframeUrl('');
+                setFailed(true);
+            }
         });
 
         return () => {
@@ -115,6 +121,7 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
     // the app's shared "this pane is loading" panel rather than a padded line of
     // text. It is app chrome and follows the theme: nothing of the document is
     // on screen yet for it to agree with.
+    if (failed) return <StatusPane tone="error">{t('preview.specialized.officeFailed')}</StatusPane>;
     if (!iframeUrl) return <StatusPane tone="loading">{t('preview.specialized.officeInitializing')}</StatusPane>;
 
     return (

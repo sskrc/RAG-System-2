@@ -609,6 +609,7 @@
             "drawioLoading": "図エディタを読み込み中...",
             "drawioLoadFailed": "図データの読み込みに失敗しました。",
             "officeInitializing": "Office プレビューを初期化中...",
+            "officeFailed": "Office で開けませんでした。ダウンロードして開いてください。",
             "loadingModel": "3Dモデルを読み込み中...",
             "resetView": "表示をリセット",
             "assemblyLimited": "部品の参照が多すぎるため一部を省いています",
