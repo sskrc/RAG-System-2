@@ -82,3 +82,56 @@ plan の S8 の行の 6 つの長い関数を、段落ごとに名前のある�
 - clippy: 0 件 (初めは `trim_for_payload(&final_summary, …)` が `needless_borrow` で 1 件。上のとおり `&` を外した)。
 - `cargo test -p fs --lib`: 1,643 件が通り、落ちたものは無い (1 件は前からの ignore)。分ける前と同じ数。`finalize_units` を
   直に呼ぶ `window_wait_tests` の 5 件 (窓を待つ・キューへ返す・失敗にする・トークンを断られる・止める) も通る。
+
+## 2. `core/src/music_score/parse.rs` の `parse_tune` (rag-core)
+
+281 行が 135 行になった。ABC の譜面を読む関数で、頭 (8 行) を読んだ後、`% 名前` の節と `V: Vocal`・`V: Ins` の組を
+1 組ずつ読み、最後に 2 つの声が合っているかを確かめる。
+
+| 段の関数 | 行 | 元の段落 |
+| --- | --- | --- |
+| `section_label` | 8 | 組の前の `% 名前` の行 (最後のものが節の名前) |
+| `read_voice_fields` | 44 | 声の `V:` の後の `M:`・`K:` の行 (拍子と調、重なりは問題) |
+| `music_line_bars` | 40 | 音楽の行を小節に切る (`Zn` の全休符を n 小節に広げ、空の小節は問題)、1〜4 小節の確かめ |
+| `read_bars` | 47 | 小節を 1 つずつ `parse_bar` で読む (長すぎる譜面・読めない小節・`Ins` の和音) |
+| `check_group_counts` | 17 | 組の後: 2 つの声の小節の数が同じか |
+| `check_voices_agree` | 35 | 譜面が全部読めたとき: 開いたままのタイ・拍子の格子・調の変わり目が 2 つの声で同じか |
+
+呼ぶ側に残したもの (分けると制御の流れが変わるもの):
+
+- 組の外の `while` (`'groups`) と、声の `for`。声の `for` の中にある `break 'groups` 2 つ (`V:` の行が無い・音楽の行が無い) と
+  `continue` 1 つ (行の終わりが `|` でない) は、ラベル付きの `break` と `continue` なので、その `if` ごと呼ぶ側に残した。
+  声ごとの処理をまるごと 1 つの段にすると、`cursor`・`states`・`music_lines`・`counts`・`uncertain`・`bar_failed`・`problems`・
+  `lines`・`group`・`unit_ticks` の 10 個を渡し、3 通りの抜け方を列挙型で返すことになり、読みやすくならない。
+- 頭の確かめ (行が 12 未満・`read_header`) と `Score` を作る最後、節の `match` (4 行)。
+
+`return`・`break` の行き先:
+
+- `read_bars` の中の `complete = false; break 'groups;` (譜面が長すぎる) は、`read_bars` の `return false` にし、呼ぶ側が
+  `if !read_bars(…) { complete = false; break 'groups; }`。`false` を返すのはこの 1 か所だけで、ループを最後まで回ると `true`。
+- ほかの段に早い抜けは無い。
+
+段の間で共有する可変の値は `&mut` で渡した: `cursor` (`section_label`・`read_voice_fields`。中では `*cursor`)、`uncertain`
+(`music_line_bars`)、`bar_failed` (`read_bars`)、`grid_broken` (`check_group_counts`)、`problems` (全部)。値で返して代入し直す形に
+しなかったのは、文の並びを元のまま保つため (`uncertain |= empty` は 1〜4 小節の確かめの前のまま)。
+
+文の突き合わせで、移動でない差は次のものだけだった。ロジックの文の増減は無い。
+
+- 段の関数の宣言・引数・戻りの型・`}`、呼ぶ行、段の最後の値 (`label`・`bars`・`true`)、上の `return false`。
+- `&mut` で受けたための `*` の付け足し: `cursor` (`while` の条件 2 つ・`label =` と `let line =` の `lines[cursor]`・`Some(cursor)` 3 つ・`cursor += 1` 2 つ)、
+  `*uncertain |= empty`、`*bar_failed = true`、`*grid_broken = true` (2 つ)。
+- 組の番号 `group` は、元の関数で型の手がかりが無く `i32` に決まっていた (`let mut group = 0;`・`group += 1`・`group == 1`・
+  `format!`)。段の引数も `group: i32` にし、型を変えていない。
+- `check_voices_agree` の `[(Voice::Vocal, &vocal), (Voice::Ins, &ins)]` は、`vocal`・`ins` が `&VoiceState` になったので
+  `&&VoiceState` の組になるが、読むのはフィールドだけで同じ値になる (clippy も通る) ので字を変えていない。
+
+番人: `parse_tune` の名前や中身を読む走査は無い (呼ぶのは `music_score::parse`・`rewrite.rs`・`import/mod.rs` と試験)。
+段の関数の名前 6 個は、クレートのほかのどこにも無い。このファイルに環境変数の読みも `println!`・`eprintln!` も無い。
+
+確かめたこと:
+
+- 名前: 元の名前は全部残り、増えたのは段の関数 6 個だけ。関数の外の行は元と同じ。
+- clippy: 0 件。
+- `cargo test -p rag-core --lib`: 330 件が通る (分ける前と同じ数。`music_score::parse::tests` の 3 つの公式の例・タイ・拍子の
+  変わり目・読めないものを全部問題にする試験ほかを含む)。
+- `cargo test -p fs --lib` (fs は rag-core を使う): 1,643 件が通り、落ちたものは無い (1 件は前からの ignore)。

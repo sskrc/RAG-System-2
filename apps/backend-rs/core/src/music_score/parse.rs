@@ -216,11 +216,7 @@ pub(super) fn parse_tune(text: &str, line_offset: u32) -> Result<Score, Vec<Prob
             complete = false;
             break;
         }
-        let mut label = None;
-        while cursor < lines.len() && lines[cursor].starts_with("% ") {
-            label = Some(lines[cursor][2..].to_string());
-            cursor += 1;
-        }
+        let label = section_label(&lines, &mut cursor);
         if cursor == lines.len() {
             problems.push(
                 ProblemCode::Structure,
@@ -258,41 +254,7 @@ pub(super) fn parse_tune(text: &str, line_offset: u32) -> Result<Score, Vec<Prob
                 break 'groups;
             }
             cursor += 1;
-            let mut seen = [false; 2];
-            while cursor < lines.len() && (lines[cursor].starts_with("M:") || lines[cursor].starts_with("K:")) {
-                let line = lines[cursor];
-                let value = &line[2..];
-                let is_meter = line.starts_with('M');
-                let field = usize::from(!is_meter);
-                if seen[field] {
-                    let name = if is_meter { "M" } else { "K" };
-                    problems.push(
-                        ProblemCode::Structure,
-                        Some(voice),
-                        None,
-                        Some(cursor),
-                        format!("group {group}: duplicate {name}: field"),
-                    );
-                }
-                seen[field] = true;
-                if is_meter {
-                    match Meter::parse(value) {
-                        Ok(meter) => state.meter = meter,
-                        Err(message) => problems.push(ProblemCode::Meter, Some(voice), None, Some(cursor), message),
-                    }
-                } else {
-                    match Key::parse(value) {
-                        Some(key) => {
-                            state.key = key;
-                            state.track.keys.push((state.time, key));
-                        }
-                        None => {
-                            problems.push(ProblemCode::Key, Some(voice), None, Some(cursor), unsupported_key(value))
-                        }
-                    }
-                }
-                cursor += 1;
-            }
+            read_voice_fields(&lines, &mut cursor, state, voice, group, &mut problems);
             if cursor >= lines.len() {
                 problems.push(
                     ProblemCode::Structure,
@@ -319,126 +281,18 @@ pub(super) fn parse_tune(text: &str, line_offset: u32) -> Result<Score, Vec<Prob
                 continue;
             };
             music_lines.push((line_index, voice));
-            let mut bars = Vec::new();
-            let mut empty = false;
-            for bar in body.split('|') {
-                let bar = bar.trim_matches(is_space);
-                if bar.is_empty() {
-                    problems.push(
-                        ProblemCode::Structure,
-                        Some(voice),
-                        Some(state.track.bars.len() + bars.len() + 1),
-                        Some(line_index),
-                        "empty measure or unsupported double/repeat barline".into(),
-                    );
-                    empty = true;
-                    continue;
-                }
-                match full_rest_count(bar) {
-                    Some(count) => bars.extend(std::iter::repeat_n("Z", count)),
-                    None => bars.push(bar),
-                }
-            }
-            uncertain |= empty;
-            if !empty && !(1..=4).contains(&bars.len()) {
-                problems.push(
-                    ProblemCode::Structure,
-                    Some(voice),
-                    None,
-                    Some(line_index),
-                    format!("expected 1–4 measures after expanding Z rests, found {}", bars.len()),
-                );
-            }
+            let bars = music_line_bars(body, state, voice, line_index, &mut uncertain, &mut problems);
             counts[index] = bars.len();
-            for body in bars {
-                let number = state.track.bars.len() + 1;
-                let start = state.time;
-                // Every time inside the bar is at most its end, so this one
-                // check keeps all of them in range (a meter can be huge).
-                if start.checked_add(state.meter.ticks()).is_none() {
-                    problems.push(
-                        ProblemCode::Duration,
-                        Some(voice),
-                        Some(number),
-                        Some(line_index),
-                        "the score is too long".into(),
-                    );
-                    complete = false;
-                    break 'groups;
-                }
-                let chords_before = state.track.chords.len();
-                if let Err((code, message)) = parse_bar(body, state, unit_ticks) {
-                    problems.push(code, Some(voice), Some(number), Some(line_index), message);
-                    bar_failed = true;
-                    // The bar counts as a full one, so the bars after it
-                    // stay where they are.
-                    let length = state.meter.ticks();
-                    state.track.bars.push(Bar { start, length, meter: state.meter });
-                    state.time = start + length;
-                    state.pending = None;
-                }
-                if voice == Voice::Ins && state.track.chords.len() > chords_before {
-                    problems.push(
-                        ProblemCode::Chord,
-                        Some(voice),
-                        Some(number),
-                        Some(line_index),
-                        "chord symbols belong in Vocal, not Ins (write them in the Vocal bar at the same time, over its rests if it rests)".into(),
-                    );
-                }
+            if !read_bars(bars, state, voice, line_index, unit_ticks, &mut bar_failed, &mut problems) {
+                complete = false;
+                break 'groups;
             }
         }
-        if uncertain {
-            grid_broken = true;
-        } else if counts[0] != counts[1] {
-            problems.push(
-                ProblemCode::Structure,
-                None,
-                None,
-                None,
-                format!(
-                    "group {group}: voices have different measure counts (Vocal {}, Ins {})",
-                    counts[0], counts[1]
-                ),
-            );
-            grid_broken = true;
-        }
+        check_group_counts(uncertain, counts, group, &mut grid_broken, &mut problems);
     }
     let [vocal, ins] = states;
     if complete {
-        for (voice, state) in [(Voice::Vocal, &vocal), (Voice::Ins, &ins)] {
-            if state.pending.is_some() {
-                problems.push(
-                    ProblemCode::Tie,
-                    Some(voice),
-                    Some(state.track.bars.len()),
-                    None,
-                    "unresolved tie at end of score".into(),
-                );
-            }
-        }
-        if !grid_broken && vocal.track.bars != ins.track.bars {
-            let first = vocal.track.bars.iter().zip(&ins.track.bars).position(|(a, b)| a != b);
-            problems.push(
-                ProblemCode::Meter,
-                None,
-                first.map(|index| index + 1),
-                None,
-                "voice meter/time grids differ: write the same M: field in both voices' blocks".into(),
-            );
-        }
-        if !grid_broken && !bar_failed && vocal.track.keys != ins.track.keys {
-            let (a, b) = (&vocal.track.keys, &ins.track.keys);
-            let index = a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
-            let at = [a.get(index), b.get(index)].into_iter().flatten().map(|entry| entry.0).min().unwrap_or(0);
-            problems.push(
-                ProblemCode::Key,
-                None,
-                Some(vocal.track.bar_at(at) + 1),
-                None,
-                "voice key-change timelines differ: change the key in both voices at the same time".into(),
-            );
-        }
+        check_voices_agree(&vocal, &ins, grid_broken, bar_failed, &mut problems);
     }
     if !problems.list.is_empty() {
         return Err(problems.list);
@@ -455,6 +309,216 @@ pub(super) fn parse_tune(text: &str, line_offset: u32) -> Result<Score, Vec<Prob
         music_lines,
         sections,
     })
+}
+
+/// The `% name` comment lines before a group: the last one names the
+/// section. `cursor` is left on the first line after them.
+fn section_label(lines: &[&str], cursor: &mut usize) -> Option<String> {
+    let mut label = None;
+    while *cursor < lines.len() && lines[*cursor].starts_with("% ") {
+        label = Some(lines[*cursor][2..].to_string());
+        *cursor += 1;
+    }
+    label
+}
+
+/// The `M:` and `K:` lines after a voice's `V:` line, into the voice's meter
+/// and key. `cursor` is left on the first line after them.
+fn read_voice_fields(
+    lines: &[&str],
+    cursor: &mut usize,
+    state: &mut VoiceState,
+    voice: Voice,
+    group: i32,
+    problems: &mut Problems,
+) {
+    let mut seen = [false; 2];
+    while *cursor < lines.len() && (lines[*cursor].starts_with("M:") || lines[*cursor].starts_with("K:")) {
+        let line = lines[*cursor];
+        let value = &line[2..];
+        let is_meter = line.starts_with('M');
+        let field = usize::from(!is_meter);
+        if seen[field] {
+            let name = if is_meter { "M" } else { "K" };
+            problems.push(
+                ProblemCode::Structure,
+                Some(voice),
+                None,
+                Some(*cursor),
+                format!("group {group}: duplicate {name}: field"),
+            );
+        }
+        seen[field] = true;
+        if is_meter {
+            match Meter::parse(value) {
+                Ok(meter) => state.meter = meter,
+                Err(message) => problems.push(ProblemCode::Meter, Some(voice), None, Some(*cursor), message),
+            }
+        } else {
+            match Key::parse(value) {
+                Some(key) => {
+                    state.key = key;
+                    state.track.keys.push((state.time, key));
+                }
+                None => {
+                    problems.push(ProblemCode::Key, Some(voice), None, Some(*cursor), unsupported_key(value))
+                }
+            }
+        }
+        *cursor += 1;
+    }
+}
+
+/// A music line's bars, each `Zn` full rest expanded to `n` bars. An empty
+/// bar is a problem and makes the group `uncertain`.
+fn music_line_bars<'a>(
+    body: &'a str,
+    state: &VoiceState,
+    voice: Voice,
+    line_index: usize,
+    uncertain: &mut bool,
+    problems: &mut Problems,
+) -> Vec<&'a str> {
+    let mut bars = Vec::new();
+    let mut empty = false;
+    for bar in body.split('|') {
+        let bar = bar.trim_matches(is_space);
+        if bar.is_empty() {
+            problems.push(
+                ProblemCode::Structure,
+                Some(voice),
+                Some(state.track.bars.len() + bars.len() + 1),
+                Some(line_index),
+                "empty measure or unsupported double/repeat barline".into(),
+            );
+            empty = true;
+            continue;
+        }
+        match full_rest_count(bar) {
+            Some(count) => bars.extend(std::iter::repeat_n("Z", count)),
+            None => bars.push(bar),
+        }
+    }
+    *uncertain |= empty;
+    if !empty && !(1..=4).contains(&bars.len()) {
+        problems.push(
+            ProblemCode::Structure,
+            Some(voice),
+            None,
+            Some(line_index),
+            format!("expected 1–4 measures after expanding Z rests, found {}", bars.len()),
+        );
+    }
+    bars
+}
+
+/// Reads a music line's bars into the voice. `false` when the score grows
+/// too long: the caller stops reading the groups and the score is not
+/// complete.
+fn read_bars(
+    bars: Vec<&str>,
+    state: &mut VoiceState,
+    voice: Voice,
+    line_index: usize,
+    unit_ticks: Ticks,
+    bar_failed: &mut bool,
+    problems: &mut Problems,
+) -> bool {
+    for body in bars {
+        let number = state.track.bars.len() + 1;
+        let start = state.time;
+        // Every time inside the bar is at most its end, so this one
+        // check keeps all of them in range (a meter can be huge).
+        if start.checked_add(state.meter.ticks()).is_none() {
+            problems.push(
+                ProblemCode::Duration,
+                Some(voice),
+                Some(number),
+                Some(line_index),
+                "the score is too long".into(),
+            );
+            return false;
+        }
+        let chords_before = state.track.chords.len();
+        if let Err((code, message)) = parse_bar(body, state, unit_ticks) {
+            problems.push(code, Some(voice), Some(number), Some(line_index), message);
+            *bar_failed = true;
+            // The bar counts as a full one, so the bars after it
+            // stay where they are.
+            let length = state.meter.ticks();
+            state.track.bars.push(Bar { start, length, meter: state.meter });
+            state.time = start + length;
+            state.pending = None;
+        }
+        if voice == Voice::Ins && state.track.chords.len() > chords_before {
+            problems.push(
+                ProblemCode::Chord,
+                Some(voice),
+                Some(number),
+                Some(line_index),
+                "chord symbols belong in Vocal, not Ins (write them in the Vocal bar at the same time, over its rests if it rests)".into(),
+            );
+        }
+    }
+    true
+}
+
+/// After a group: its two voices must have as many bars. A group whose bars
+/// could not all be counted breaks the grid without a problem of its own.
+fn check_group_counts(uncertain: bool, counts: [usize; 2], group: i32, grid_broken: &mut bool, problems: &mut Problems) {
+    if uncertain {
+        *grid_broken = true;
+    } else if counts[0] != counts[1] {
+        problems.push(
+            ProblemCode::Structure,
+            None,
+            None,
+            None,
+            format!(
+                "group {group}: voices have different measure counts (Vocal {}, Ins {})",
+                counts[0], counts[1]
+            ),
+        );
+        *grid_broken = true;
+    }
+}
+
+/// At the end of a complete score: no tie left open, and the two voices
+/// share their meter grid and their key changes.
+fn check_voices_agree(vocal: &VoiceState, ins: &VoiceState, grid_broken: bool, bar_failed: bool, problems: &mut Problems) {
+    for (voice, state) in [(Voice::Vocal, &vocal), (Voice::Ins, &ins)] {
+        if state.pending.is_some() {
+            problems.push(
+                ProblemCode::Tie,
+                Some(voice),
+                Some(state.track.bars.len()),
+                None,
+                "unresolved tie at end of score".into(),
+            );
+        }
+    }
+    if !grid_broken && vocal.track.bars != ins.track.bars {
+        let first = vocal.track.bars.iter().zip(&ins.track.bars).position(|(a, b)| a != b);
+        problems.push(
+            ProblemCode::Meter,
+            None,
+            first.map(|index| index + 1),
+            None,
+            "voice meter/time grids differ: write the same M: field in both voices' blocks".into(),
+        );
+    }
+    if !grid_broken && !bar_failed && vocal.track.keys != ins.track.keys {
+        let (a, b) = (&vocal.track.keys, &ins.track.keys);
+        let index = a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
+        let at = [a.get(index), b.get(index)].into_iter().flatten().map(|entry| entry.0).min().unwrap_or(0);
+        problems.push(
+            ProblemCode::Key,
+            None,
+            Some(vocal.track.bar_at(at) + 1),
+            None,
+            "voice key-change timelines differ: change the key in both voices at the same time".into(),
+        );
+    }
 }
 
 struct Header {
