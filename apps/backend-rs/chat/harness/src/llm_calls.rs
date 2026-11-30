@@ -52,6 +52,12 @@ impl RowClient {
         Self { client: self.client.with_thinking(ask), ..self }
     }
 
+    /// The same row, asked not to think: a step asked again after its
+    /// thinking went round in a circle (`thought_loop`).
+    pub fn without_thinking(self) -> Self {
+        self.with_thinking(ThinkingAsk::Off)
+    }
+
     /// The same row, at the depth the user chose.
     fn with_thinking_level(self, level: Option<ThinkingLevel>) -> Self {
         Self { client: self.client.with_thinking_level(level), ..self }
@@ -253,7 +259,31 @@ pub struct StepEvents<'a> {
     pub drafts: llm_wire::tool_draft::DraftThrottle,
     /// How long the step wrote (`GenerationSpeed`).
     pub clock: WritingClock,
+    /// The watch over the step's thinking: once it goes round in a circle,
+    /// `cut` ends the step where it is (chat-thinking-loop-2026-11-30.md).
+    pub thought: ThoughtLoop,
+    pub cut: tokio_util::sync::CancellationToken,
 }
+
+impl<'a> StepEvents<'a> {
+    pub fn new(tx: Option<&'a mpsc::Sender<Value>>, step: Option<usize>) -> Self {
+        Self { tx, step, drafts: Default::default(), clock: WritingClock::default(), thought: ThoughtLoop::default(), cut: Default::default() }
+    }
+}
+
+/// A step's reply, how fast it wrote, and whether it was cut because its
+/// thinking went round in a circle (`ThoughtLoop`): its reply is then what
+/// had come, which is no answer.
+#[derive(Debug)]
+pub struct TimedStep {
+    pub reply: AssistantReply,
+    pub speed: Option<GenerationSpeed>,
+    pub wound: bool,
+}
+
+/// What a step whose thinking went round in a circle fails with, where the
+/// step is not asked again (`chat_once`).
+pub const WOUND_THOUGHT_ERROR: &str = "the model's thinking went round in a circle, and the step was cut";
 
 /// The clock of a step's writing (`GenerationSpeed`): it starts with the
 /// first piece that comes, of any kind, and stands still while AI-Router says
@@ -322,7 +352,13 @@ impl ReplySink for StepEvents<'_> {
 
     async fn thinking(&mut self, text: &str) {
         self.clock.piece(std::time::Instant::now());
+        if self.thought.wound() {
+            return;
+        }
         self.send(LoopEvent::Thinking { content: text.to_string(), step: self.step }).await;
+        if self.thought.feed(text) {
+            self.cut.cancel();
+        }
     }
 
     /// A file being written: which file, how many lines so far, never the
@@ -375,11 +411,16 @@ pub async fn chat_once(
     events: Option<&mpsc::Sender<Value>>,
     step: Option<usize>,
 ) -> Result<AssistantReply, String> {
-    chat_timed(state, call, messages, tools, drafted, stream, events, step).await.map(|(reply, _)| reply)
+    let timed = chat_timed(state, call, messages, tools, drafted, stream, events, step).await?;
+    if timed.wound {
+        return Err(WOUND_THOUGHT_ERROR.to_string());
+    }
+    Ok(timed.reply)
 }
 
-/// [`chat_once`], and how fast the step wrote when it was timed
-/// (`GenerationSpeed`).
+/// [`chat_once`], how fast the step wrote when it was timed
+/// (`GenerationSpeed`), and whether its thinking went round in a circle and
+/// the step was cut there (`TimedStep::wound`).
 pub async fn chat_timed(
     state: &ChatContext,
     call: &RowClient,
@@ -389,17 +430,26 @@ pub async fn chat_timed(
     stream: bool,
     events: Option<&mpsc::Sender<Value>>,
     step: Option<usize>,
-) -> Result<(AssistantReply, Option<GenerationSpeed>), String> {
-    let mut sink = StepEvents { tx: events, step, drafts: Default::default(), clock: WritingClock::default() };
+) -> Result<TimedStep, String> {
+    let mut sink = StepEvents::new(events, step);
+    let cut = sink.cut.clone();
+    // The turn's stop, or the step's own cut: either ends the reply where it is.
+    let stop = async move {
+        tokio::select! {
+            _ = until_turn_stopped() => {}
+            _ = cut.cancelled() => {}
+        }
+    };
     let reply = match call.row.router_link() {
-        Some(link) => router_step(state, call, link, messages, tools, drafted, stream, &mut sink).await,
+        Some(link) => router_step(state, call, link, messages, tools, drafted, stream, &mut sink, stop).await,
         None => {
             let client = call.client().clone().with_drafted(drafted.clone());
-            state.llm_models.chat(&client, messages, tools, stream, &mut sink, until_turn_stopped()).await
+            state.llm_models.chat(&client, messages, tools, stream, &mut sink, stop).await
         }
     }?;
+    let wound = sink.thought.wound();
     let speed = sink.clock.speed(&reply, std::time::Instant::now());
-    Ok((reply, speed))
+    Ok(TimedStep { reply, speed, wound })
 }
 
 /// A step on AI-Router (`router_call`): a place among the bound token's calls,
@@ -413,6 +463,7 @@ async fn router_step(
     drafted: &Drafted,
     stream: bool,
     sink: &mut StepEvents<'_>,
+    stop: impl std::future::Future<Output = ()>,
 ) -> Result<AssistantReply, String> {
     // AI-Router counts the token's calls at once and refuses one past them: a
     // step waits for a place here instead (the token's `concurrency`).
@@ -430,7 +481,7 @@ async fn router_step(
     };
     let endpoint = oai::Endpoint { base_url: call.row.wire.url.clone(), api_key: call.row.wire.api_key.clone() };
     let ask = RouterAsk { model: &call.row.wire.model, end_user: link.end_user.as_deref(), class: link.class, window: call.row.wire.context_length, idle: link.idle, drafted };
-    router_call::call(&state.clients.ai, &endpoint, &ask, &messages, tools.as_deref(), call.router_thinking(), stream, sink, until_turn_stopped()).await
+    router_call::call(&state.clients.ai, &endpoint, &ask, &messages, tools.as_deref(), call.router_thinking(), stream, sink, stop).await
 }
 
 /// The user the tests' calls are made for.
@@ -687,7 +738,7 @@ mod chat_once_tests {
     async fn a_draft_is_its_own_event_and_is_thinned_out() {
         use llm_wire::tool_draft::ToolDraft;
         let (tx, mut rx) = mpsc::channel(64);
-        let mut sink = StepEvents { tx: Some(&tx), step: Some(2), drafts: Default::default(), clock: WritingClock::default() };
+        let mut sink = StepEvents::new(Some(&tx), Some(2));
         let draft = |lines: usize| ToolDraft { index: 1, tool: "write_file".into(), target: Some("/a.md".into()), lines, bytes: lines * 9 };
         for lines in 0..10 {
             sink.tool_draft(&draft(lines)).await;
@@ -1198,7 +1249,7 @@ mod router_tests {
         let state = chat.context.clone();
         let models = TurnModels::resolve(&state, Some("anthropic")).unwrap();
         let started = std::time::Instant::now();
-        let (reply, speed) = chat_timed(&state, models.call(), vec![json!({"role": "user", "content": "x"})], None, &Drafted::default(), true, None, Some(1)).await.unwrap();
+        let TimedStep { reply, speed, .. } = chat_timed(&state, models.call(), vec![json!({"role": "user", "content": "x"})], None, &Drafted::default(), true, None, Some(1)).await.unwrap();
         let whole = started.elapsed();
         assert_eq!(reply.content, "t0t1t2t3t4");
         let speed = speed.expect("the step was timed");

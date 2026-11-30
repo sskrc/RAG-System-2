@@ -84,6 +84,9 @@ pub struct AgentLoop<'a> {
     /// The last step the server counted, against what it was sent: the
     /// gauge's guess before the next step starts from it.
     pub measured: Option<MeasuredStep>,
+    /// Steps of the turn whose thinking went round in a circle and were
+    /// asked again without thinking (`WOUND_THOUGHTS_PER_TURN`).
+    pub wound_thoughts: usize,
     /// Stands in for the tools of a batch of reads (the tests').
     #[cfg(any(test, feature = "test-support"))]
     pub read_hook: Option<ReadHook>,
@@ -239,6 +242,7 @@ impl<'a> AgentLoop<'a> {
             after_failure: false,
             refused_early_question: false,
             measured: None,
+            wound_thoughts: 0,
             #[cfg(any(test, feature = "test-support"))]
             read_hook: None,
         }
@@ -304,20 +308,47 @@ impl<'a> AgentLoop<'a> {
             }
         }
         let events = self.streams().then_some(self.tx);
-        let (reply, speed) = match chat_timed(
-            self.state,
-            self.models.call(),
-            self.messages.clone(),
-            tools_offered.then(|| self.tools.schema().to_vec()),
-            &self.hosts.drafted(),
-            true,
-            events,
-            Some(step),
-        )
-        .await
-        {
-            Ok(timed) => timed,
-            Err(error) => return StepEnd::Failed(error),
+        // A step whose thinking goes round in a circle is cut there and asked
+        // once more, not to think, with a word of why; its thought is not kept
+        // or sent back (chat-thinking-loop-2026-11-30.md).
+        let mut unwound = false;
+        let (reply, speed) = loop {
+            let call = if unwound { self.models.call().clone().without_thinking() } else { self.models.call().clone() };
+            let mut messages = self.messages.clone();
+            if unwound {
+                messages.push(wound_thought_reprompt(self.ctx.language));
+            }
+            let timed = match chat_timed(
+                self.state,
+                &call,
+                messages,
+                tools_offered.then(|| self.tools.schema().to_vec()),
+                &self.hosts.drafted(),
+                true,
+                events,
+                Some(step),
+            )
+            .await
+            {
+                Ok(timed) => timed,
+                Err(error) => return StepEnd::Failed(error),
+            };
+            if !timed.wound {
+                break (timed.reply, timed.speed);
+            }
+            if turn_stopped() {
+                return StepEnd::Stopped(None);
+            }
+            let said = wound_thought_said(self.ctx.language);
+            self.thinking.push_str(said);
+            if self.streams() {
+                self.send(LoopEvent::Thinking { content: said.to_string(), step: Some(step) }.into_value()).await;
+            }
+            if unwound || self.wound_thoughts >= WOUND_THOUGHTS_PER_TURN {
+                return StepEnd::Failed(WOUND_THOUGHT_ERROR.to_string());
+            }
+            self.wound_thoughts += 1;
+            unwound = true;
         };
         // How fast the turn writes: its own steps, all of them together
         // (chat-generation-speed-2026-11-26.md). A sub-agent's steps are on
@@ -1318,5 +1349,107 @@ mod tests {
             agent.run_call(ToolCall { id: "c1".into(), name: "find_doc".into(), arguments: arguments.clone() }, 1).await;
             assert_eq!(agent.ctx.has_read, read, "{arguments}");
         }
+    }
+
+    /// A model whose thinking goes round the same paragraphs for as long as it
+    /// is read, on the first `looping` calls; then it answers `答え`. Every
+    /// call's body is kept.
+    async fn looping_model(looping: usize) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+        use axum::routing::post;
+        let bodies = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = bodies.clone();
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(move |axum::Json(body): axum::Json<Value>| {
+                let seen = seen.clone();
+                async move {
+                    let call = {
+                        let mut seen = seen.lock().unwrap();
+                        seen.push(body);
+                        seen.len()
+                    };
+                    let chunk = |delta: Value| format!("data: {}\n\n", json!({"choices": [{"delta": delta}]}));
+                    let body: futures::stream::BoxStream<'static, Result<String, std::convert::Infallible>> = if call <= looping {
+                        let round = [
+                            "The question is whether to walk or to drive to the car wash fifty metres away.\n\n",
+                            "Wait — maybe the user means how to get there. Walking takes about a minute.\n\n",
+                            "Actually the car has to be there to be washed, so driving is the answer.\n\n",
+                            "Hmm, but maybe the user is asking about the mode of transportation instead.\n\n",
+                        ]
+                        .concat();
+                        Box::pin(futures::StreamExt::then(futures::stream::repeat(round), move |text| async move {
+                            tokio::time::sleep(Duration::from_millis(2)).await;
+                            Ok(chunk(json!({"reasoning_content": text})))
+                        }))
+                    } else {
+                        Box::pin(futures::stream::iter([Ok(chunk(json!({"content": "答え"}))), Ok("data: [DONE]\n\n".to_string())]))
+                    };
+                    axum::response::Response::builder().header("Content-Type", "text/event-stream").body(axum::body::Body::from_stream(body)).unwrap()
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{address}/v1"), bodies)
+    }
+
+    async fn loop_agent_step(looping: usize) -> (StepEnd, AgentLoopOutcome, Vec<Value>, Vec<Value>) {
+        let (base, bodies) = looping_model(looping).await;
+        let chat = test_chat();
+        chat.settings.edit(|layer| {
+            layer.llm_rows = Some(crate::testing::rows_of(json!([{"service": "openai", "url": base, "group": "gpu1", "model": "m", "id": "row"}])));
+        });
+        let state = chat.context.clone();
+        let models = TurnModels::resolve(&state, Some("row")).unwrap();
+        let (tx, mut rx) = mpsc::channel(100_000);
+        let policy = ApprovalPolicy::default();
+        let messages = vec![json!({"role": "user", "content": "洗車場に行くのは車? 徒歩?"})];
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", ToolSet::default(), &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default());
+        let end = tokio::time::timeout(Duration::from_secs(20), agent.step(1)).await.expect("the step ends");
+        let outcome = AgentLoopOutcome { thinking: agent.thinking.clone(), messages: agent.messages.clone(), wound: agent.wound_thoughts };
+        drop(agent);
+        drop(tx);
+        let mut events = Vec::new();
+        while let Some(event) = rx.recv().await {
+            events.push(event);
+        }
+        let bodies = bodies.lock().unwrap().clone();
+        (end, outcome, events, bodies)
+    }
+
+    struct AgentLoopOutcome {
+        thinking: String,
+        messages: Vec<Value>,
+        wound: usize,
+    }
+
+    /// chat-thinking-loop-2026-11-30.md: a step whose thinking goes round the
+    /// same paragraphs is cut, and asked once more with a word of why; the
+    /// circle is not kept or sent back, and the screen is told.
+    #[tokio::test]
+    async fn a_thought_that_goes_round_is_cut_and_the_step_asked_again() {
+        let (end, outcome, events, bodies) = loop_agent_step(1).await;
+        assert!(matches!(end, StepEnd::Answer(ref answer) if answer == "答え"), "the second asking answers");
+        assert_eq!(bodies.len(), 2);
+        let note = bodies[1]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
+        assert!(note.contains("繰り返し"), "{note}");
+        assert!(!outcome.messages.iter().any(|message| message.to_string().contains("car wash")), "the circle is not sent back");
+        assert!(!outcome.messages.iter().any(|message| message.to_string().contains("システムより")), "nor the word of why, after the step");
+        assert_eq!(outcome.thinking.trim(), wound_thought_said(language::Language::Ja).trim());
+        assert_eq!(outcome.wound, 1);
+        let thought: String = events.iter().filter(|event| event["type"] == "thinking").filter_map(|event| event["content"].as_str()).collect();
+        assert!(thought.contains("car wash") && thought.contains("打ち切りました"), "the screen saw the thought and the cut");
+        assert!(thought.len() < 20_000, "cut within a few rounds: {}", thought.len());
+    }
+
+    /// A step asked again that goes round once more ends the turn with the
+    /// error, instead of being asked a third time.
+    #[tokio::test]
+    async fn a_thought_that_goes_round_again_ends_the_step() {
+        let (end, outcome, _events, bodies) = loop_agent_step(usize::MAX).await;
+        assert!(matches!(end, StepEnd::Failed(ref error) if error == WOUND_THOUGHT_ERROR));
+        assert_eq!(bodies.len(), 2);
+        assert_eq!(outcome.wound, 1);
     }
 }
