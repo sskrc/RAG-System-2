@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import { useChatHost } from './chatHost';
@@ -21,6 +21,7 @@ import AnswerSources from './AnswerSources';
 import ToolTraceView, { TodoList } from './ToolTraceView';
 import type { QuestionAnswer } from './operationFollowUp';
 import { StoredThinking } from './ThinkingPanel';
+import MessageEditor from './MessageEditor';
 import { controls } from './chatControls';
 import styles from './ChatMessage.module.css';
 import { chatHover } from './chatHover';
@@ -47,7 +48,12 @@ interface ChatMessageProps {
     /** A file of the message (attached, or made by a call) opened: in the app's viewer, or a score in the chat's (paging through `siblings`). */
     onOpenAttachment: (attachment: ChatAttachment, siblings: ChatAttachment[]) => void;
     onCopy: (message: Message) => void;
-    onEdit: (index: number, message: Message) => void;
+    /**
+     * A message of the user's sent again with `text`, after it was edited in
+     * its bubble (chat-message-edit-branch-2026-11-30.md). Opening the editor,
+     * and cancelling it, change nothing.
+     */
+    onEdit: (index: number, message: Message, text: string) => void;
     /** A stored message's folded part, fetched when it is opened (its row key). */
     onLoadDetails: (rowKey: string, part: 'thinking' | 'trace') => Promise<void>;
     /** Deletes the words a camera frame left in a message (its row key); absent while a turn is being read. */
@@ -103,6 +109,8 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     // How fast the answer was written, once it is: a turn that goes on
     // after a card adds to it (chat-generation-speed-2026-11-26.md).
     const rate = assistant && !message.isStreaming ? tokensPerSecond(message.generation) : undefined;
+    // The user's message open for editing in its bubble: only this row knows.
+    const [editing, setEditing] = useState(false);
     return (
         <motion.div
             className={`${styles.messageRow} ${assistant ? styles.messageRowAssistant : styles.messageRowUser}`}
@@ -146,7 +154,18 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                         />
                     )}
                     {attachments && assistant && <MessageAttachments items={attachments} onOpenAttachment={onOpenAttachment} />}
-                    <ChatMarkdown content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} />
+                    {editing ? (
+                        <MessageEditor
+                            initial={message.content || ''}
+                            onCancel={() => setEditing(false)}
+                            onSubmit={(text) => {
+                                setEditing(false);
+                                onEdit(index, message, text);
+                            }}
+                        />
+                    ) : (
+                        <ChatMarkdown content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={pictures.mayLoad} />
+                    )}
                     {assistant && <PresentedFiles items={presentedFilesToShow(message)} onOpenPreview={onOpenPreview} />}
                     {assistant && !message.isStreaming && <AnswerSources items={message.sources ?? []} onOpenPreview={onOpenPreview} />}
                     {assistant && message.isStreaming && (!messageHasTimelineActivity(message) || waitingLabel(message, t, formatSize) !== undefined) && <StreamingStatus message={message} />}
@@ -168,7 +187,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                     </div>
                 )}
 
-                {!assistant && (
+                {!assistant && !editing && (
                     <div className={styles.userMessageActions}>
                         <button
                             type="button"
@@ -182,7 +201,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                         {!readOnly && (
                             <button
                                 type="button"
-                                onClick={() => onEdit(index, message)}
+                                onClick={() => setEditing(true)}
                                 aria-label={t('chat.editMessage')}
                                 title={t('chat.editMessage')}
                                 className={`${styles.messageAction} ${chatHover.messageAction}`}

@@ -79,6 +79,11 @@
         },
         "copyMessage": "コピー",
         "editMessage": "編集",
+        "editing": {
+            "label": "メッセージを直す",
+            "cancel": "キャンセル",
+            "send": "送信"
+        },
         "capabilities": {
             "button": "できること",
             "loading": "確認しています…",

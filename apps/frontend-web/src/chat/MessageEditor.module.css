@@ -1,0 +1,33 @@
+/* A message of the user's being edited in its bubble (chat-message-edit-branch-2026-11-30.md). */
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-x-space-3);
+  width: min(640px, 100%);
+}
+
+.input {
+  width: 100%;
+  min-height: 2.5em;
+  max-height: 50vh;
+  resize: none;
+  overflow-y: auto;
+  font: inherit;
+  line-height: var(--chat-x-leading-normal);
+  color: var(--chat-x-text-primary);
+  background: var(--chat-x-surface-color);
+  border: 1px solid var(--chat-x-border-color);
+  border-radius: var(--chat-x-radius-2);
+  padding: var(--chat-x-space-3) var(--chat-x-space-4);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--chat-x-accent-primary);
+  outline-offset: 1px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--chat-x-space-3);
+}

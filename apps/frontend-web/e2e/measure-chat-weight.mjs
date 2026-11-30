@@ -81,8 +81,8 @@ try {
   // A turn of thinking: CHUNKS chunks of ~40 characters, a line every 4.
   await evaluate(cdp, `(() => { const t = document.querySelector('[class*=composerInput]'); t.focus(); return true; })()`);
   await cdp.send('Input.insertText', { text: '続けて' });
-  await waitFor(cdp, `!document.querySelector('[class*="_sendButton_"]').disabled`, 5000);
-  await evaluate(cdp, `(document.querySelector('[class*="_sendButton_"]').click(), true)`);
+  await waitFor(cdp, `!document.querySelector('.chat-ctl-send-button').disabled`, 5000);
+  await evaluate(cdp, `(document.querySelector('.chat-ctl-send-button').click(), true)`);
   await waitFor(cdp, `typeof window.__chatPush === 'function'`, 10000);
   const before = { task: await metric(cdp, 'TaskDuration'), script: await metric(cdp, 'ScriptDuration'), layout: await metric(cdp, 'LayoutDuration') };
   const streamStart = Date.now();

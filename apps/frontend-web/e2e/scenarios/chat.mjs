@@ -758,9 +758,9 @@ const holdStreamWith = (events) => `(() => {
 const sendWithStream = (text, events) => async (cdp) => {
   await evaluate(cdp, holdStreamWith(events));
   await typeInto(cdp, '[class*=composerInput]', text);
-  await must(cdp, `!document.querySelector('[class*="_sendButton_"]').disabled`, 'send enabled');
-  await jsClick(cdp, `document.querySelector('[class*="_sendButton_"]')`);
-  await must(cdp, `!!document.querySelector('[class*="_sendButtonStop_"]')`, 'turn streaming');
+  await must(cdp, `!document.querySelector('.chat-ctl-send-button').disabled`, 'send enabled');
+  await jsClick(cdp, `document.querySelector('.chat-ctl-send-button')`);
+  await must(cdp, `!!document.querySelector('.chat-ctl-send-button-stop')`, 'turn streaming');
 };
 
 // Dropped on the chat (handleDrop): an image, a text file, a PDF, a

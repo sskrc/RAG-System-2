@@ -399,11 +399,27 @@ const ChatInterface: React.FC<AIChatCoreProps> = ({ onMenuClick, selectedFileId,
         thread.truncateFrom(messageIndex, message, restoring);
     };
 
-    /** Take a message back into the box: the thread is cut there, and its attachments come back. */
-    const editMessage = useEventCallback((messageIndex: number, message: Message) => {
+    /**
+     * A message of the user's, edited in its bubble, sent again with `text`
+     * (chat-message-edit-branch-2026-11-30.md): its attachments go with it.
+     * Nothing changed while it was being edited; the thread is cut only now.
+     */
+    const editMessage = useEventCallback((messageIndex: number, message: Message, text: string) => {
         if (message.role !== 'user') return;
-        takeBackMessage(messageIndex, message, false);
-        composer.editText(message.content || '');
+        const view = thread.view();
+        const left = (message.attachments || []).filter((attachment) => !canRestoreForEditing(attachment));
+        if (left.length > 0) {
+            composerNotice.show(t('chat.attachments.notRestored', { name: left.map((item) => item.name).join(', ') }));
+        }
+        const restoring = restoreAttachmentsForEditing(message.attachments || [], {
+            text: (id) => fetchAttachmentText(transport, view.sessionId, id),
+            dataUrl: (id, mime) => fetchAttachmentDataUrl(transport, view.sessionId, id, mime),
+        });
+        thread.truncateFrom(messageIndex, message, restoring);
+        void restoring.then((attachments) => {
+            if (!thread.isShowing(view)) return;
+            void thread.send({ text, attachments, onRefused: () => composerNotice.show(t('chat.errors.turnInProgress')) });
+        });
     });
 
     /**

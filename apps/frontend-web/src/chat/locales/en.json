@@ -79,6 +79,11 @@
         },
         "copyMessage": "Copy",
         "editMessage": "Edit",
+        "editing": {
+            "label": "Edit the message",
+            "cancel": "Cancel",
+            "send": "Send"
+        },
         "capabilities": {
             "button": "What it can do",
             "loading": "Checking…",
