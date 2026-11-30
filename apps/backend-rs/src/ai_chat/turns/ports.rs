@@ -428,6 +428,41 @@ impl ai_harness::ChatFiles for TurnFiles {
         }
     }
 
+    fn room_left(&self) -> Option<u64> {
+        Some(self.store.room_left(&self.holder))
+    }
+
+    fn scratch_path(&self) -> Option<PathBuf> {
+        self.store.temp_path().ok()
+    }
+
+    /// The file a tool wrote at `path` (`scratch_path`), taken in as the turn's
+    /// file `id` by a rename, with what the tool said of it when it said it
+    /// first (`append`), as [`Self::write_bytes`] keeps bytes.
+    async fn adopt(&self, _session_id: &str, id: &str, path: &std::path::Path) -> bool {
+        if !self.writable(id) {
+            return false;
+        }
+        let told = self.made.lock().get(id).map(|made| made.row.clone());
+        let (name, mime, kind) = match &told {
+            Some(row) => (row.name.clone(), row.mime.clone(), told_kind(&row.kind, &row.mime)),
+            None => (id.to_string(), "application/octet-stream".to_string(), Kind::Document),
+        };
+        match self.store.adopt(&self.holder, Some(id), path.to_path_buf(), &name, &mime, kind).await {
+            Ok(record) => {
+                let mut made = self.made.lock();
+                let entry = made.entry(id.to_string()).or_insert_with(|| Made { row: record.row(), stored: false });
+                entry.stored = true;
+                entry.row.size = record.bytes as i64;
+                true
+            }
+            Err(error) => {
+                tracing::warn!(code = error.code(), "a tool's file was not taken in");
+                false
+            }
+        }
+    }
+
     fn append(&self, _message_id: &str, id: Option<&str>, kind: &str, name: &str, mime: &str, size: i64) -> Result<String, String> {
         let id = id.map(str::to_string).unwrap_or_else(crate::ai_chat::turns::files::new_id);
         if !self.writable(&id) {
@@ -607,6 +642,31 @@ mod tests {
         }
         assert_eq!(kept, 3, "30 bytes each in a room of 100");
         assert_eq!(store.held(), 90);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// chat-http-request-files-2026-11-30.md: the room left shrinks as the
+    /// holder keeps files; a file written at the scratch path is taken in by a
+    /// rename, told as the turn's under the name the tool gives it; one past the
+    /// room is not, and its path is the caller's to remove.
+    #[tokio::test]
+    async fn a_downloaded_file_is_taken_in_to_the_room_left() {
+        use ai_harness::ChatFiles;
+        let (files, _store, dir) = turn_files(100);
+        assert_eq!(files.room_left(), Some(100));
+        let path = files.scratch_path().unwrap();
+        std::fs::write(&path, [7u8; 60]).unwrap();
+        let id = crate::ai_chat::turns::files::new_id();
+        assert!(files.adopt("turn_a", &id, &path).await);
+        assert!(!path.exists(), "moved, not copied");
+        files.append("m", Some(&id), "image", "photo.png", "image/png", 60).unwrap();
+        assert_eq!(files.room_left(), Some(40));
+        let found = files.find(0, &id).unwrap().unwrap().1;
+        assert_eq!((found.name.as_str(), found.size), ("photo.png", 60));
+        let path = files.scratch_path().unwrap();
+        std::fs::write(&path, [8u8; 50]).unwrap();
+        assert!(!files.adopt("turn_a", &crate::ai_chat::turns::files::new_id(), &path).await, "50 bytes in the 40 left");
+        let _ = std::fs::remove_file(&path);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

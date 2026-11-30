@@ -708,6 +708,24 @@ impl Files {
         self.commit(spooled, incoming).await
     }
 
+    /// How many bytes one more file of the holder's may hold now: what is left
+    /// of the holder's room and the token's, and no more than one file's limit
+    /// or the whole store (chat-http-request-files-2026-11-30.md). A file taken
+    /// in is counted again then (`commit_in`).
+    pub fn room_left(&self, holder: &Holder) -> u64 {
+        let used = self
+            .db
+            .with(|conn| {
+                let used_by = |column: &str, key: &str| -> rusqlite::Result<u64> {
+                    let used: i64 = conn.query_row(&format!("SELECT COALESCE(SUM(bytes), 0) FROM ai_chat_engine_blobs WHERE {column} = ?1"), [key], |row| row.get(0))?;
+                    Ok(used.max(0) as u64)
+                };
+                Ok((used_by("owner", &holder.key)?, used_by("token", &holder.token)?))
+            })
+            .unwrap_or((u64::MAX, u64::MAX));
+        holder.room.saturating_sub(used.0).min(holder.token_room.saturating_sub(used.1)).min(self.config.max_file_bytes()).min(self.config.total_bytes())
+    }
+
     /// What a tool says of its file `id` after its bytes (a name, a type, a
     /// kind), for the holder's file. Whether there was one.
     pub fn describe(&self, owner: &str, id: &str, name: &str, mime: &str, kind: Kind) -> bool {

@@ -6,7 +6,7 @@
 
 use crate::text::file_ext_lower;
 use crate::tool_error::ToolError;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The head of the name a tool is given in place of a path.
 pub const PREFIX: &str = "chat:";
@@ -109,6 +109,27 @@ pub trait ChatFiles: Send + Sync {
     /// `id` when one is given (the bytes were written under it first).
     /// Returns the file's id.
     fn append(&self, message_id: &str, id: Option<&str>, kind: &str, name: &str, mime: &str, size: i64) -> Result<String, String>;
+
+    /// How many bytes one more file may hold now: the room the store has
+    /// left for it (chat-http-request-files-2026-11-30.md). `None`: the store
+    /// does not say, and a file of a size not known ahead is not taken.
+    fn room_left(&self) -> Option<u64> {
+        None
+    }
+
+    /// A new path in the store's own place for a file being written, which
+    /// [`Self::adopt`] takes in without copying. `None`: no such place.
+    fn scratch_path(&self) -> Option<PathBuf> {
+        None
+    }
+
+    /// The file at `path` taken in as the file `id` of the conversation
+    /// `session_id` (moved, never read into memory), as [`Self::write_bytes`]
+    /// puts bytes. `false` when it was not (no room); the caller removes the
+    /// path then.
+    async fn adopt(&self, _session_id: &str, _id: &str, _path: &Path) -> bool {
+        false
+    }
 }
 
 /// The longer edge of the copy a model is shown: more than a vision model

@@ -83,6 +83,8 @@ pub struct MemoryFiles {
     bytes: Mutex<HashMap<(String, String), Vec<u8>>>,
     /// Where the bytes are also kept as files, for the tools that read a path.
     dir: Mutex<Option<PathBuf>>,
+    /// The room one more file has (`ChatFiles::room_left`); `None`: not said.
+    room: Mutex<Option<u64>>,
 }
 
 impl Drop for MemoryFiles {
@@ -133,6 +135,17 @@ impl MemoryFiles {
         self.lists.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// The store says one more file may hold `room` bytes.
+    pub fn with_room(self, room: u64) -> Self {
+        *self.room.lock().unwrap() = Some(room);
+        self
+    }
+
+    /// The rows filed in the conversation's message `message_id`.
+    pub fn filed_in(&self, message_id: &str) -> Vec<FileRow> {
+        self.rows.lock().unwrap().iter().filter(|row| row.0 == message_id).map(|row| row.3.clone()).collect()
+    }
+
     /// How many rows tools filed.
     pub fn made(&self) -> usize {
         self.rows.lock().unwrap().iter().filter(|row| row.4 == Maker::Assistant).count()
@@ -170,6 +183,25 @@ impl ChatFiles for MemoryFiles {
     async fn write_bytes(&self, session_id: &str, id: &str, bytes: &[u8]) -> bool {
         self.bytes.lock().unwrap().insert((session_id.to_string(), id.to_string()), bytes.to_vec());
         let _ = std::fs::write(self.place(session_id, id), bytes);
+        true
+    }
+
+    fn room_left(&self) -> Option<u64> {
+        *self.room.lock().unwrap()
+    }
+
+    fn scratch_path(&self) -> Option<PathBuf> {
+        let probe = self.place("scratch", "probe");
+        Some(probe.with_file_name(format!("part-{}", Uuid::new_v4())))
+    }
+
+    async fn adopt(&self, session_id: &str, id: &str, path: &std::path::Path) -> bool {
+        let place = self.place(session_id, id);
+        if std::fs::rename(path, &place).is_err() {
+            return false;
+        }
+        let bytes = std::fs::read(&place).unwrap_or_default();
+        self.bytes.lock().unwrap().insert((session_id.to_string(), id.to_string()), bytes);
         true
     }
 

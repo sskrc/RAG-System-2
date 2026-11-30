@@ -54,7 +54,7 @@ pub async fn dispatch_tool(
     match tool {
         Tool::RunCode => Ok(run_code_impl(state, uid, call, step, selected_parent_path, models, turn).await?),
         Tool::WebSearch => Ok(run_web_search(state, &call.arguments, &call.id, step, turn).await?),
-        Tool::HttpRequest => Ok(run_http_request(state, &call.arguments, &call.id, step).await?),
+        Tool::HttpRequest => Ok(run_http_request(state, &call.arguments, &call.id, step, turn, Some(models)).await?),
         Tool::CreateSimulation => create_simulation_impl(state, call, step, turn).await,
         Tool::UpdateSimulation => update_simulation_impl(state, uid, call, step, turn).await,
         // A design is filed as a simulation's page is; the screen tells them apart by the tool.
@@ -139,7 +139,7 @@ async fn execute_card(state: &ChatContext, uid: u32, operation: &Value, turn: Op
         }
         return match tool {
             Tool::WebSearch => unless_turn_stopped(async { Ok(execute_web_search_operation_in(state, operation, turn).await?) }).await,
-            Tool::HttpRequest => unless_turn_stopped(async { Ok(execute_http_request_operation(state, operation).await?) }).await,
+            Tool::HttpRequest => unless_turn_stopped(async { Ok(execute_http_request_operation(state, operation, turn).await?) }).await,
             // The tools whose calls are not cards.
             Tool::RunCode
             | Tool::TodoWrite

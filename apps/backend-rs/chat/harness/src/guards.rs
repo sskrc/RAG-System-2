@@ -253,6 +253,11 @@ fn app_word_findings(production: &str) -> Vec<(usize, String)> {
             if GONE.iter().any(|(gone, _)| line[hit.start()..].starts_with(gone)) {
                 continue;
             }
+            // A tool's name inside a longer word is not the name: `std::fs::remove_file` is no `move_file`.
+            let inside = line[..hit.start()].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+            if inside && hit.as_str().starts_with(|c: char| c.is_ascii_lowercase()) {
+                continue;
+            }
             found.push((n + 1, hit.as_str().to_string()));
         }
     }
@@ -295,6 +300,7 @@ fn the_app_words_guard_finds_what_it_looks_for() {
     ] {
         assert_eq!(app_word_findings(source).len(), 1, "{source:?} got past: {:?}", app_word_findings(source));
     }
+    assert_eq!(app_word_findings("let _ = std::fs::remove_file(path);\nconst T: &str = \"move_file\";"), vec![(2, "move_file".to_string())]);
     assert_eq!(app_word_findings("const A: &str = \"rag-system\";\n// RAG-System\nconst B: &str = \"rag-system.run-code=1\"; const C: &str = \"RagSystem\";"), vec![(1, "rag-system".to_string()), (3, "RagSystem".to_string())]);
     for quiet in [
         "// RAG-System's, before the chat was its own\nfn f() {}",
