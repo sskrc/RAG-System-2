@@ -94,13 +94,13 @@ D4 (dev で 1 ターン目のトークン数を比べる) は残っている。
 
 - 名前で呼んで読み込むときは前のまま、再試行できる失敗で返す (`ToolSet::check`)。ほとんどの道具が後で読むようになったので、
   ループがこれを本物の失敗として扱うこと (`failed_calls`・「同じ引数で繰り返すな」・`ask_user` が 3 回目でカードになる・案内が出ない) が
-  目立つ。事実は research の 4。直すかどうか・どう直すかは決めていない。
+  目立つ。事実は research の 4。直すかどうか・どう直すかは決めていない (plan の D5)。
 
 ## 確かめたこと
 
 - `cargo clippy --workspace --all-targets -- -D warnings` 0 件。
 - `cargo test -p ai-harness --lib` 293 件 (前 291、足した 2 件)。`cargo test -p fs --lib` 1,646 件・1 ignored (前 1,645、足した 1 件)。
   `cargo test -p ai-host-contract --features ts` 29 件 (`hostTools.generated.ts` を書き直した)。
-- `turn.generated.ts` は作る試験がもう無い (手で保つ) ので、`AppRules::tool_guides` の説明を手で合わせた。
+- `turn.generated.ts` は作る試験がもう無い (手で保つ) ので、`AppRules::tool_guides` の説明を手で合わせた (直した後に contract の試験 29 件をもう一度流した。`guards.rs` がこのファイルを読む)。
 - 画面: `tsc -p tsconfig.app.json --noEmit` 0 件、`vitest run src/chat` 907 件。
 - 本物のモデルではまだ試していない (D4)。

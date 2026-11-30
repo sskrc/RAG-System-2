@@ -64,7 +64,9 @@ D1 (`chat-tools-on-demand-2026-11-30.md`) で、`tool_search` と最初から渡
 - 名前で呼ぶと読み込み、「定義を読み込みました。…もう一度呼んでください」を**再試行できる失敗** (`tool_error`、`retryable: true`) で返す
   (`ToolSet::check`)。
 - ループはこれを本物の失敗として扱う (`AgentLoop::finish_call` → `note_failed_call`):
-  - `workflow_state.failed_calls` に 1 件入り、そのターンの後の道具の結果に (最新 12 件まで) 毎回付く。
+  - `workflow_state.failed_calls` に 1 件入り、そのターンの後の道具の結果に毎回付く。付くのはターンの**最初の** 12 件
+    (`ai_visible_items` は `take(12)`)。名前で呼んだ読み込みの知らせが先に枠を埋めると、ターンの後の方の本物の失敗が
+    `failed_calls` に出なくなる。
   - 道具の結果の `next_action_instruction` と retryable の催促は「同じ Tool を同じ引数で繰り返してはいけません」と言う
     (読み込みの知らせは「もう一度呼んで」と言う)。
   - 繰り返しの番人 (`RepeatGuard`、2 回で断る) が 1 回の失敗と数える。書き換える道具 (`write_file` など) は、やり残しの台帳にも入る。
@@ -74,3 +76,5 @@ D1 (`chat-tools-on-demand-2026-11-30.md`) で、`tool_search` と最初から渡
 - 名前で呼んで読み込んだ道具の案内 (`guide`・`tool_guides`) は、モデルに出ない。出るのは `tool_search` の答えだけ。
   前は `read_file` の「行頭の番号| は中身でない」や、編集の前に読む決まりなどが、いつもシステムプロンプトにあった。
 - 同じ呼び出しを 2 回目にすると動く (`a_tool_called_by_name_before_it_is_loaded_runs_when_called_again`)。
+- 前のターンの道具の呼び出しと結果は、履歴としてそのまま送る。道具の定義は読み込み直さない (ターンは `tool_search` と最初から渡す
+  道具から始まる。承認したカードの続きのターンだけ、カードの道具を読み込む)。前から後で読む道具についても同じだった。
