@@ -69,7 +69,7 @@ export function parseUsdData(buffer: ArrayBuffer): UsdDocumentData {
         for (const filename in zip) {
             const fileBytes = zip[filename];
             const ext = extensionOf(filename);
-            if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'avif') {
+            if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'jpe' || ext === 'avif') {
                 assets[filename] = fileBytes;
             } else if (ext === 'usd' || ext === 'usda' || ext === 'usdc') {
                 assets[filename] = isCrateFile(fileBytes)

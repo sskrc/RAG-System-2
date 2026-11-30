@@ -70,7 +70,7 @@ const RICH_METADATA_EXTENSIONS = new Set([
     'trp', 'ts', 'vob', 'vro', 'webm', 'wm', 'wmv', 'wtv', 'y4m',
     'apng', 'arw', 'avif', 'bmp', 'cin', 'cr2', 'cr3', 'cur', 'dds', 'dib', 'dng', 'dpx',
     'exr', 'gif', 'hdr', 'heic', 'heif', 'icns', 'ico', 'j2c', 'j2k', 'jfif', 'jp2',
-    'jpc', 'jpeg', 'jpg', 'jxr', 'jxl', 'mng', 'nef', 'pam', 'pbm', 'pcx', 'pfm', 'pgm',
+    'jpc', 'jpe', 'jpeg', 'jpg', 'jxr', 'jxl', 'mng', 'nef', 'pam', 'pbm', 'pcx', 'pfm', 'pgm',
     'png', 'pnm', 'ppm', 'psd', 'qoi', 'ras', 'rgb', 'sgi', 'svg', 'tga', 'tif', 'tiff',
     'webp', 'xbm', 'xpm',
     'zip',

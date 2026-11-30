@@ -7,7 +7,7 @@
 /** The extensions of a picture (what a browser or the server's preview can draw). */
 const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([
     'ani', 'apng', 'arw', 'avif', 'bmp', 'cr2', 'cr3', 'cur', 'dds', 'dng', 'eps', 'exr', 'gif',
-    'hdr', 'heic', 'heif', 'icns', 'ico', 'j2c', 'j2k', 'jfif', 'jp2', 'jpc', 'jpeg', 'jpg',
+    'hdr', 'heic', 'heif', 'icns', 'ico', 'j2c', 'j2k', 'jfif', 'jp2', 'jpc', 'jpe', 'jpeg', 'jpg',
     'jxr', 'jxl', 'ktx', 'ktx2', 'nef', 'orf', 'pam', 'pbm', 'pgm', 'png', 'pnm', 'ppm',
     'psb', 'psd', 'raf', 'rw2', 'svg', 'tga', 'tif', 'tiff', 'webp', 'xbm', 'xcf', 'xpm',
 ]);

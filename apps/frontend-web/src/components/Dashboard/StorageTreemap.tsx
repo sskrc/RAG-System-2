@@ -39,7 +39,7 @@ const getFileTypeColor = (name: string, isDir: boolean, isOthers?: boolean): str
     const ext = name.split('.').pop()?.toLowerCase();
     switch (ext) {
         case 'psd': case 'xcf': case 'ai': return '#8b5cf6'; // Indigo
-        case 'png': case 'jpg': case 'jpeg': case 'gif': case 'webp': return '#ec4899'; // Pink
+        case 'png': case 'jpg': case 'jpeg': case 'jpe': case 'gif': case 'webp': return '#ec4899'; // Pink
         case 'mp4': case 'mkv': case 'mov': return '#3b82f6'; // Blue
         case 'mp3': case 'wav': case 'mid': return '#06b6d4'; // Cyan
         case 'zip': case 'rar': case '7z': return '#f59e0b'; // Amber

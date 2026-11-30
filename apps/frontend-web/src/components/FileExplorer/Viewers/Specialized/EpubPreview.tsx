@@ -152,6 +152,7 @@ const getMimeType = (path: string, declaredType?: string) => {
         css: 'text/css',
         jpg: 'image/jpeg',
         jpeg: 'image/jpeg',
+        jpe: 'image/jpeg',
         png: 'image/png',
         gif: 'image/gif',
         svg: 'image/svg+xml',

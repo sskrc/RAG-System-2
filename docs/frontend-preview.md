@@ -36,7 +36,7 @@
 ## 画像
 
 対応拡張子:
-`png` `jpg` `jpeg` `jfif` `gif` `apng` `webp` `avif` `bmp` `svg` `ico` `cur` `ani` `icns` `tif` `tiff` `heic` `heif` `jxr` `jxl` `jp2` `j2k` `j2c` `jpc` `exr` `hdr` `dds` `tga` `ktx` `ktx2` `pam` `pbm` `pgm` `pnm` `ppm` `xbm` `xpm` `psd` `psb` `xcf` `eps`
+`png` `jpg` `jpeg` `jpe` `jfif` `gif` `apng` `webp` `avif` `bmp` `svg` `ico` `cur` `ani` `icns` `tif` `tiff` `heic` `heif` `jxr` `jxl` `jp2` `j2k` `j2c` `jpc` `exr` `hdr` `dds` `tga` `ktx` `ktx2` `pam` `pbm` `pgm` `pnm` `ppm` `xbm` `xpm` `psd` `psb` `xcf` `eps`
 および RAW 形式: `arw` (Sony) `cr2` `cr3` (Canon) `dng` `nef` (Nikon) `orf` (Olympus) `raf` (Fuji) `rw2` (Panasonic)
 
 ![画像プレビューと EXIF 表示](./assets/EXIF.gif)

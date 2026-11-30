@@ -107,7 +107,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
                 const entries: ArchiveEntryDto[] = await listRes.json();
                 const files = entries.filter(e => !e.is_dir);
 
-                const patterns = PREVIEW_CANDIDATES[ext] || [/\.(png|jpe?g)$/i];
+                const patterns = PREVIEW_CANDIDATES[ext] || [/\.(png|jpe?g|jpe)$/i];
                 let matched: string | null = null;
                 for (const pattern of patterns) {
                     const hit = files.find(f => pattern.test(f.name));

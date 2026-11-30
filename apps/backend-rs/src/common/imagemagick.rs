@@ -301,7 +301,7 @@ mod tests {
         assert!(shut.contains(&"*".to_string()), "every other coder is off");
 
         let magick = crate::common::media_types::FORMATS.iter().filter(|row| row.magick).map(|row| &row.ext);
-        for extension in magick.chain(&["jpg", "jpeg", "jfif", "png", "gif", "webp", "bmp", "ico", "tif", "tiff"]) {
+        for extension in magick.chain(&["jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "bmp", "ico", "tif", "tiff"]) {
             let Some(coder) = coder_for_extension(extension) else {
                 assert!(
                     matches!(*extension, "svg" | "ktx" | "ktx2"),

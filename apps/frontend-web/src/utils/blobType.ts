@@ -15,6 +15,7 @@ export const OPAQUE_BLOB_TYPE = 'application/octet-stream';
 const RASTER_IMAGE_TYPES: Readonly<Record<string, string>> = {
     jpg: 'image/jpeg',
     jpeg: 'image/jpeg',
+    jpe: 'image/jpeg',
     jfif: 'image/jpeg',
     png: 'image/png',
     gif: 'image/gif',

@@ -22,7 +22,7 @@ export const TEXT_ATTACHMENT_EXTENSIONS = new Set([
     'cpp', 'h', 'hpp', 'cs', 'rb', 'php', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'bat', 'cmd', 'sql',
     'diff', 'patch', 'tex', 'svg'
 ]);
-export const IMAGE_ATTACHMENT_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif']);
+export const IMAGE_ATTACHMENT_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'jpe', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif']);
 export const DOCUMENT_ATTACHMENT_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'odt', 'ods', 'odp', 'rtf']);
 /**
  * Recordings go to the upload endpoint rather than into the request
@@ -40,6 +40,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
     png: 'image/png',
     jpg: 'image/jpeg',
     jpeg: 'image/jpeg',
+    jpe: 'image/jpeg',
     webp: 'image/webp',
     gif: 'image/gif',
     bmp: 'image/bmp',
@@ -509,7 +510,7 @@ export const sentAttachments = (attachments: ChatAttachment[], attachmentUrl: At
 });
 
 /** Pictures a browser draws: a HEIC or a TIFF a job made is left to the app's viewer. */
-const DRAWN_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']);
+const DRAWN_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'jpe', 'webp', 'gif', 'bmp']);
 
 /** The type the backend gives a score in ABC notation (`media_types.rs`). */
 const SCORE_MIME = 'text/vnd.abc';

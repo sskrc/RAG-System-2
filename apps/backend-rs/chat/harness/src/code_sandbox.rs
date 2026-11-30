@@ -304,7 +304,7 @@ pub fn mime_for(name: &str) -> String {
         .to_ascii_lowercase();
     match ext.as_str() {
         "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
+        "jpg" | "jpeg" | "jpe" => "image/jpeg",
         "webp" => "image/webp",
         "gif" => "image/gif",
         "svg" => "image/svg+xml",

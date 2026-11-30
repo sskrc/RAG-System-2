@@ -306,6 +306,8 @@ pub const FORMATS: &[ExtInfo] = &[
     image("jfif").photo().convert().browser().upscale(),
     image("jp2").photo().convert().magick(),
     image("jpc").photo().convert().magick(),
+    // `.jpe` is JPEG's third registered extension (`image/jpeg`): treated as `.jpeg` is.
+    image("jpe").photo().convert().browser().rotate().upscale(),
     image("jpeg").photo().convert().browser().rotate().upscale(),
     image("jpg").photo().convert().browser().rotate().upscale(),
     text("js"),
@@ -706,7 +708,7 @@ fn content_type_override(extension: &str) -> Option<&'static str> {
         // one too, which no reader of it minds (`SHARED` decides what it is).
         "abc" => "text/vnd.abc",
         "png" => "image/png",
-        "jpg" | "jpeg" | "jfif" => "image/jpeg",
+        "jpg" | "jpeg" | "jpe" | "jfif" => "image/jpeg",
         "webp" => "image/webp",
         "gif" => "image/gif",
         "bmp" => "image/bmp",
@@ -1128,7 +1130,7 @@ mod tests {
     fn every_override_is_a_well_formed_media_type() {
         let extensions = [
             "mp4", "webm", "ogg", "mp3", "wav", "flac", "dsf", "dsd", "onnx", "tflite", "pdmodel",
-            "mlmodel", "mlpackage", "mid", "midi", "abc", "png", "jpg", "jpeg", "jfif", "webp", "gif",
+            "mlmodel", "mlpackage", "mid", "midi", "abc", "png", "jpg", "jpeg", "jpe", "jfif", "webp", "gif",
             "bmp", "svg", "heic", "heif", "xbm", "xpm", "pdf", "txt", "log", "php", "json", "ico",
             "woff", "woff2", "otf", "ttf", "pmx", "pmd", "vmd", "vpd", "sb", "sb2", "sb3", "tlh",
             "vbs", "bat", "vsh", "cmd", "ini", "htaccess", "ps1", "config", "ahk", "kt", "user",

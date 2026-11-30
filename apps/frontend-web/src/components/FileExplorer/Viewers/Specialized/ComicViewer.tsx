@@ -19,7 +19,7 @@ interface ArchiveEntryDto {
     size: number;
 }
 
-const IMAGE_EXT_RE = /\.(png|jpe?g|jfif|gif|webp|avif|bmp)$/i;
+const IMAGE_EXT_RE = /\.(png|jpe?g|jpe|jfif|gif|webp|avif|bmp)$/i;
 
 // Natural sort so "page2" comes before "page10"
 const naturalCompare = (a: string, b: string) =>
