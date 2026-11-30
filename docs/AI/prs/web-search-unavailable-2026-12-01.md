@@ -19,3 +19,11 @@
 ## 試験
 
 - `cargo test -p ai-harness --lib`: 295 件通った。`cargo clippy -p ai-harness --all-targets` は警告なし。`cargo check --workspace --all-targets` も通った。
+
+## dev と demo に入れたこと
+
+- dev (`rag-system-dev`): 00:14 にインストーラの dev の段 (`/root/rag-container-install.sh --phase dev`、2 分 9 秒、終了コード 0)。
+  走っているターンが 0 なのを見てから。`rag-backend`・`rag-index-worker`・`caddy`・`rag-frontend-dev` が active、起動後のログに error・panic なし。
+- demo (`rag-system-demo`): 00:17 に `./async-setup.sh rag-demo.toml` (3 分 55 秒、終了コード 0。今回はメモリ不足なし)。
+  `/api/fs/system/version` が `2087be16` (dirty なし)、`/api/fs/ai/chat/capabilities` で AI-Router と `search` が `up`、トップは 200。
+- 本物のモデルでのチャットの web_search は、どちらでも試していない。SearXNG への直の問い合わせで、前に落ちた語が結果を返すことは見た (AI-Router の `web-search-more-engines-2026-12-01.md`)。
