@@ -505,7 +505,7 @@ mod disk_floor_tests {
     fn the_writers_of_a_users_bytes_enter_the_floor() {
         for file in [
             "src/api/upload.rs",
-            "src/api/shares.rs",
+            "src/api/shares/write.rs",
             "src/ai_chat/uploads.rs",
             "src/ai_chat/server_ports.rs",
             "src/fsops/staging.rs",

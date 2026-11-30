@@ -19,7 +19,7 @@
 
 | # | 対象 | 分け方 | 状態 |
 | --- | --- | --- | --- |
-| S1 | `src/api/shares.rs` (7,102 行、うち試験 約 4,250) | 試験を `shares/tests/` に出す → 処理の群ごと (作る・一覧・消す / アルバムの共有 / 公開のページ / 公開の共有への書き込みと分割アップロード / 共通の走査) | |
+| S1 | `src/api/shares.rs` (7,102 行、うち試験 約 4,250) | 試験を `shares/tests/` に出す → 処理の群ごと (作る・一覧・消す / アルバムの共有 / 公開のページ / 公開の共有への書き込みと分割アップロード / 共通の走査) | ✅ `backend-split-shares-2026-11-30.md` |
 | S2 | `src/ai_chat/fs_host.rs` の `run_tool` (567 行) | `FileTool` の `match` の腕を道具ごとの関数に | |
 | S3 | `chat/harness/src/mcp.rs` (4,446 行) | 起動と stdio・パスと設定の手伝い・結果の文字・つなぎの表 | |
 | S4 | `src/search/rag.rs` (2,371 行)、`search_units` (257)・`search_units_boolean` (352) | 普通の検索と論理式の検索・RRF の統合・投影のキャッシュ | |
