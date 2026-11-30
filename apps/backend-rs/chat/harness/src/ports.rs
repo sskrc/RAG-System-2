@@ -70,7 +70,7 @@ pub trait PendingStore: Send + Sync {
 // What a file of a conversation is, how a tool names it and the trait of the app
 // that holds them are the contract's (the backend's own tools name them the same
 // way); the paths stay.
-pub use ai_host_contract::chat_files::{reference, ChatFiles, FileRow, ImageCopy, ListedFile, Maker, StagedFile, MAX_EDGE, PREFIX, SEARCH_THUMBNAIL_PREFIX, THUMBNAIL_EDGE};
+pub use ai_host_contract::chat_files::{reference, tool_file_id, ChatFiles, FileRow, ImageCopy, ListedFile, Maker, StagedFile, MAX_EDGE, PREFIX, SEARCH_THUMBNAIL_PREFIX, THUMBNAIL_EDGE};
 
 /// The coder of a picture fetched from the web, read off its first bytes:
 /// JPEG, PNG, GIF and WebP only, whatever the server said it was.

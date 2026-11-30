@@ -2500,7 +2500,7 @@ pub async fn file_media(sink: Option<&McpSink<'_>>, media: Vec<McpMedia>) -> Fil
 /// is no message to put it under or it did not land.
 pub async fn keep(sink: &McpSink<'_>, kind: &str, name: &str, mime: &str, bytes: &[u8]) -> Option<Value> {
     let file_to = sink.file_to?;
-    let id = Uuid::new_v4().to_string();
+    let id = tool_file_id();
     if !sink.state.chat_files.write_bytes(&file_to.session_id, &id, bytes).await {
         return None;
     }
@@ -4237,7 +4237,9 @@ mod server_free_tests {
             assert_eq!((image["kind"].as_str(), image["mime"].as_str(), image["name"].as_str()), (Some("image"), Some("image/jpeg"), Some("mcp-image-1.jpg")));
             assert_eq!((sound["kind"].as_str(), sound["mime"].as_str(), sound["name"].as_str()), (Some("document"), Some("audio/wav"), Some("mcp-audio-1.wav")));
             // What is on disk is the converter's JPEG, and the sound's own bytes.
-                let stored = |file: &Value| chat.files.bytes_of(&turn.session_id, file["id"].as_str().unwrap()).expect("filed");
+            let stored = |file: &Value| chat.files.bytes_of(&turn.session_id, file["id"].as_str().unwrap()).expect("filed");
+            // A tool's file id, which the screen takes in once (chat-http-request-files-2026-11-30.md).
+            assert!(files.iter().all(|file| file["id"].as_str().is_some_and(|id| id.starts_with("file_"))), "{files:?}");
             assert!(stored(image).starts_with(&[0xFF, 0xD8, 0xFF]), "not a JPEG the converter wrote");
             assert!(stored(sound).starts_with(b"RIFF"));
             // The model reads where they are, the text first; and not the bytes.

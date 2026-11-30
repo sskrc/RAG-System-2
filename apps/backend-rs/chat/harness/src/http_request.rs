@@ -557,9 +557,7 @@ async fn take_in(
     let mime = if mime.is_empty() { "application/octet-stream".to_string() } else { mime };
     let name = file_name(headers, url, &mime);
     let kind = if mime.starts_with("image/") { "image" } else { "document" };
-    // The chat's own form of a tool's file id: the screen takes such a file into the
-    // conversation as the call ends, and does not again at the turn's end.
-    let id = format!("file_{}", uuid::Uuid::new_v4().simple());
+    let id = tool_file_id();
     if !keeper.files.adopt(&keeper.file_to.session_id, &id, &path).await {
         lines.push("(会話のファイルの置き場がいっぱいで、置けませんでした。古い会話の添付を消すと空きます)".to_string());
         return Ok(None);
